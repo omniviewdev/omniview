@@ -1,7 +1,8 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
+import { boundTo } from './core/bindings';
 import type { CredentialsSnapshot } from './store';
 import { COALESCE_MS, createCredentialsStore, WAIT_MS, type CredentialsStore } from './store';
-import { connection, createTwin, fakeConnections, filled, FILLED_CONNECTIONS, manualClock, refusal, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
+import { connection, createTwin, fakeConnections, filled, FILLED_CONNECTIONS, manualClock, refusal, storeError, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
 
 // What the Credentials page holds and when it reads: the store over the in-memory service, with the page's two waits on a clock the test drives. It reads when it is shown, when a person asks and when the host says something changed; one call is
 // pending at a time; it listens to nothing while nobody listens to it; and a read that waits on the keychain can be given up.
@@ -772,3 +773,192 @@ describe('the reset of the credential store', () => {
     expect(snapshot(store).rows).toEqual([]);
   });
 });
+
+describe('a change of a binding a person confirmed', () => {
+  const asked = (twin: Twin, name: 'bind' | 'unbind') => twin.calls.filter((call) => call.name === name);
+  const heldBy = (store: CredentialsStore, connection: string, slot: string): string | undefined => boundTo(snapshot(store).rows, 'atlas', connection, slot)?.row.label;
+
+  it('asks the host once with what was chosen, says how it ended in the main area, and reads the plugin again so that the connection is among those that use the credential', async () => {
+    const { twin, store, show } = setup();
+    show();
+    await idle(store);
+    expect(await store.bind('atlas', 'review', 'deploy', 'cr-ci-token', 'next-start', '')).toEqual({ kind: 'done' });
+    await idle(store);
+    expect(asked(twin, 'bind')).toMatchObject([{ plugin: 'atlas', connection: 'review', slot: 'deploy', credential: 'cr-ci-token', apply: 'next-start' }]);
+    expect(snapshot(store)).toMatchObject({ change: { tone: 'info', title: 'Bound' }, body: { kind: 'panel', panel: { id: 'changed', tone: 'info', title: 'Bound', action: 'done' } } });
+    expect(snapshot(store).rows.find((row) => row.label === 'ci-token')?.usedBy.map((use) => `${use.name}:${use.slot}`)).toContain('Review apps:deploy');
+  });
+
+  it('names both credentials when a bind takes a slot off another one, in every way the connection can end up, and keeps each line to 80 characters whatever the names are', async () => {
+    const { twin, store, show } = setup();
+    twin.set({ running: [['atlas', 'production']], restarts: {} });
+    show();
+    await idle(store);
+    await store.bind('atlas', 'staging', 'api', 'cr-dev-login', 'next-start', 'cr-ci-token');
+    expect(snapshot(store).change).toEqual({ tone: 'info', title: 'Replaced', line: 'dev-login replaces ci-token from its next start.' });
+    await store.refresh();
+    await store.bind('atlas', 'production', 'api', 'cr-dev-login', 'now', 'cr-ci-token');
+    expect(snapshot(store).change).toEqual({ tone: 'info', title: 'Restarted', line: 'dev-login replaced ci-token. The connection restarted.' });
+    twin.set({ restarts: { 'atlas/production': 'CREDENTIAL_TARGET_MISMATCH' } });
+    await store.refresh();
+    await store.bind('atlas', 'production', 'api', 'cr-ci-token', 'now', 'cr-dev-login');
+    expect(snapshot(store).change).toEqual({ tone: 'warning', title: 'Saved, but it didn\'t start', line: 'Approved for another server. ci-token replaced dev-login.' });
+    for (const outcome of [snapshot(store).change]) {
+      expect((outcome?.line ?? '').length).toBeLessThanOrEqual(80);
+    }
+
+    expect(asked(twin, 'bind')).toHaveLength(3);
+  });
+
+  it('says a restart that was asked for and made, and one the host could not make: saved, but it did not start, with the page\'s words for the host\'s code', async () => {
+    const { twin, store, show } = setup();
+    twin.set({ running: [['atlas', 'review']], restarts: {} });
+    show();
+    await idle(store);
+    await store.bind('atlas', 'review', 'deploy', 'cr-ci-token', 'now', '');
+    expect(asked(twin, 'bind')).toMatchObject([{ apply: 'now' }]);
+    expect(snapshot(store).change).toEqual({ tone: 'info', title: 'Restarted', line: 'The connection restarted on this credential.' });
+    twin.set({ restarts: { 'atlas/review': 'CREDENTIAL_TARGET_MISMATCH' } });
+    await store.unbind('atlas', 'review', 'deploy', 'next-start', 'cr-ci-token');
+    await store.bind('atlas', 'review', 'deploy', 'cr-ci-token', 'now', '');
+    expect(snapshot(store).change).toEqual({ tone: 'warning', title: 'Saved, but it didn\'t start', line: 'Approved for another server' });
+  });
+
+  it('says a clear, one that found nothing to clear, a dangling binding that was removed and the damaged record of a connection\'s bindings that was removed', async () => {
+    const { twin, store, show } = setup();
+    show();
+    await idle(store);
+    await store.unbind('atlas', 'staging', 'api', 'next-start', 'cr-ci-token');
+    expect(snapshot(store).change).toMatchObject({ title: 'Cleared' });
+    await store.unbind('atlas', 'staging', 'api', 'next-start', '');
+    expect(snapshot(store).change).toEqual({ tone: 'info', title: 'Nothing changed', line: 'Nothing was bound there.' });
+    await store.unbind('atlas', 'legacy', 'api', 'next-start', 'cr-removed');
+    expect(twin.world().bindings.atlas?.some((entry) => entry.connection === 'legacy')).toBe(false);
+    await store.unbind('atlas', 'sandbox', '', 'next-start', undefined);
+    expect(twin.world().damaged?.atlas).toEqual([]);
+    expect(asked(twin, 'unbind')).toHaveLength(4);
+  });
+
+  it('says the host\'s refusal as an error, with the host\'s own sentence, and reads the plugin again all the same', async () => {
+    const { twin, store, show } = setup();
+    show();
+    await idle(store);
+    await store.bind('atlas', 'production', 'deploy', 'cr-dev-login', 'next-start', 'cr-active');
+    expect(snapshot(store).change).toEqual({ tone: 'error', title: 'Couldn\'t bind', line: 'The slot does not take a credential of this type.' });
+    await idle(store);
+    expect(names(twin).filter((call) => call === 'credentials:atlas')).toHaveLength(2);
+  });
+
+  it('gives way to the store when it is the store that refused: the status is read, no list is, and a store that cannot be used is the main area\'s state', async () => {
+    const { twin, store, show } = setup();
+    show();
+    await idle(store);
+    twin.set({ status: unusable('custody-locked', 'retry') });
+    const before = twin.calls.length;
+    await store.bind('atlas', 'review', 'deploy', 'cr-ci-token', 'next-start', '');
+    await idle(store);
+    // The host is asked what the slot holds first, and the store refuses that: nothing is bound, and the status is what is read.
+    expect(names(twin).slice(before)).toEqual(['bindings:atlas:review', 'status']);
+    expect(asked(twin, 'bind')).toEqual([]);
+    expect(snapshot(store)).toMatchObject({ change: undefined, body: { kind: 'panel', panel: { id: 'store', reason: 'custody-locked' } } });
+  });
+
+  it('is put away by Done, by a refresh and by a store that can no longer be used, and one change goes at a time', async () => {
+    const { twin, store, show } = setup();
+    show();
+    await idle(store);
+    twin.hold('bind', 'atlas');
+    const first = store.bind('atlas', 'review', 'deploy', 'cr-ci-token', 'next-start', '');
+    void store.bind('atlas', 'staging', 'deploy', 'cr-ci-token', 'next-start', '');
+    await turns();
+    expect(asked(twin, 'bind')).toHaveLength(1);
+    twin.release();
+    await first;
+    await idle(store);
+    expect(snapshot(store).change).toMatchObject({ title: 'Bound' });
+    store.dismissChange();
+    expect(snapshot(store)).toMatchObject({ change: undefined, body: { kind: 'list' } });
+    await store.bind('atlas', 'review', 'deploy', 'cr-ci-token', 'next-start', 'cr-ci-token');
+    expect(snapshot(store).change).toMatchObject({ title: 'Nothing changed' });
+    await store.refresh();
+    expect(snapshot(store).change).toBeUndefined();
+    await store.unbind('atlas', 'review', 'deploy', 'next-start', 'cr-ci-token');
+    expect(snapshot(store).change).toBeDefined();
+    twin.emit({ kind: 'status', status: unusable('custody-locked', 'retry') });
+    expect(snapshot(store).change).toBeUndefined();
+  });
+
+  it('asks the host for nothing while nobody listens to the store', async () => {
+    const { twin, store } = setup();
+    await store.bind('atlas', 'review', 'deploy', 'cr-ci-token', 'next-start', '');
+    await store.unbind('atlas', 'review', 'deploy', 'next-start', '');
+    expect(twin.calls).toEqual([]);
+  });
+
+  describe('a slot that another window changed, which is the host\'s word and not what this window last heard', () => {
+    it('is not changed over when the host says, as the person confirms, that the slot holds another credential than the sheet showed: nothing is asked of the host but what it holds, the answer says what it holds now, the main area says nothing, and the plugin is read again', async () => {
+      const { twin, store, show } = setup();
+      show();
+      await idle(store);
+      // Another window bound the slot, and the host's event has not reached this window yet: the host is asked, and it says.
+      twin.set({ bindings: { ...twin.world().bindings, atlas: [...(twin.world().bindings.atlas ?? []).filter((entry) => !(entry.connection === 'staging' && entry.slot === 'api')), { connection: 'staging', slot: 'api', credential: 'cr-dev-login', exists: true, status: 'ready', damaged: false }] } });
+      expect(heldBy(store, 'staging', 'api')).toBe('ci-token');
+      const before = twin.calls.length;
+      expect(await store.bind('atlas', 'staging', 'api', 'cr-active', 'next-start', 'cr-ci-token')).toEqual({ kind: 'moved', now: 'dev-login' });
+      expect(await store.unbind('atlas', 'staging', 'api', 'next-start', 'cr-ci-token')).toEqual({ kind: 'moved', now: 'dev-login' });
+      // Each was answered by the one read of what the connection's slots hold; the plugin is read again after.
+      const after = names(twin).slice(before);
+      expect(after.filter((call) => call === 'bindings:atlas:staging')).toHaveLength(2);
+      expect(after).toContain('credentials:atlas');
+      expect(asked(twin, 'bind')).toEqual([]);
+      expect(asked(twin, 'unbind')).toEqual([]);
+      expect(snapshot(store).change).toBeUndefined();
+      await idle(store);
+      expect(heldBy(store, 'staging', 'api')).toBe('dev-login');
+      expect(twin.world().bindings.atlas?.find((entry) => entry.connection === 'staging' && entry.slot === 'api')?.credential).toBe('cr-dev-login');
+    });
+
+    it('says nothing is bound when the other window cleared the slot, and changes nothing', async () => {
+      const { twin, store, show } = setup();
+      show();
+      await idle(store);
+      await twin.client.unbind('atlas', 'staging', 'api', 'next-start');
+      expect(await store.bind('atlas', 'staging', 'api', 'cr-dev-login', 'next-start', 'cr-ci-token')).toEqual({ kind: 'moved', now: undefined });
+      expect(asked(twin, 'bind')).toEqual([]);
+    });
+
+    it('reaches this window by the host\'s event: the rows say what the other window bound, so that what a sheet says is current', async () => {
+      const { twin, clock, store, show } = setup();
+      show();
+      await idle(store);
+      expect(heldBy(store, 'production', 'api')).toBe('ci-token');
+      // Another window's change: the host tells every window, this one reads the plugin's bindings after the burst.
+      await twin.client.bind('atlas', 'production', 'api', 'cr-dev-login', 'next-start');
+      expect(heldBy(store, 'production', 'api')).toBe('ci-token');
+      clock.fire(COALESCE_MS);
+      await idle(store);
+      expect(heldBy(store, 'production', 'api')).toBe('dev-login');
+      expect(snapshot(store).rows.find((row) => row.label === 'ci-token')?.usedBy.map((use) => `${use.name}:${use.slot}`)).not.toContain('Production:api');
+    });
+
+    it('goes on when the slot holds what the sheet showed, and a slot nothing was bound to is one whose expected credential is none', async () => {
+      const { twin, store, show } = setup();
+      show();
+      await idle(store);
+      expect(await store.bind('atlas', 'production', 'api', 'cr-dev-login', 'next-start', 'cr-ci-token')).toEqual({ kind: 'done' });
+      expect(await store.bind('atlas', 'review', 'deploy', 'cr-ci-token', 'next-start', '')).toEqual({ kind: 'done' });
+      expect(asked(twin, 'bind')).toHaveLength(2);
+    });
+
+    it('says the host\'s refusal of the read that asks what the slot holds as it says any refusal, and changes nothing', async () => {
+      const { twin, store, show } = setup();
+      show();
+      await idle(store);
+      twin.fail('bindings', 'atlas', refusal('omniview:credential/timeout', 'CREDENTIAL_TIMEOUT', 504, 'The credential store did not answer in time. Try again.'));
+      expect(await store.bind('atlas', 'review', 'deploy', 'cr-ci-token', 'next-start', '')).toEqual({ kind: 'done' });
+      expect(snapshot(store).change).toMatchObject({ tone: 'error', title: 'Couldn\'t bind' });
+      expect(asked(twin, 'bind')).toEqual([]);
+    });
+  });
+});
+

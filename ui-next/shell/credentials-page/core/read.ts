@@ -1,4 +1,4 @@
-import type { BindingFacts, CredentialEvent, CredentialFacts, CredentialKind, CredentialPlugin, CredentialStatus, InputFacts, IssuedFacts, LeaseFacts, LeaseFailure, LeaseState, Recovery, StoreStatus } from './types';
+import type { BindAnswer, BindingFacts, CredentialEvent, CredentialFacts, CredentialKind, CredentialPlugin, CredentialStatus, InputFacts, IssuedFacts, LeaseFacts, LeaseFailure, LeaseState, Recovery, StoreStatus } from './types';
 import { BOUNDS, countOf, instantOf, plain } from './text';
 
 // What the page keeps of what the service answers. Each reader takes the members it names and no others, and builds a new object from them: whatever else an answer carries (a member of a newer host, one that a defect put there) is not
@@ -145,6 +145,17 @@ export function pluginsOf(wire: unknown): readonly CredentialPlugin[] {
   }
 
   return plugins;
+}
+
+const ANSWERS: ReadonlyArray<BindAnswer['result']> = ['unchanged', 'next-start', 'restarted'];
+
+/**
+ * What the host answered of a change of a binding it accepted: the word for what became of the connection (`unknown` for one of a newer host), whether it stopped before the restart it was asked for, and the host's own error when that restart failed. That error is kept
+ * as the host sent it and is decoded by the store (`parseAppError`) into the one thing the page reads of it, its code: no text of it is drawn.
+ */
+export function bindAnswerOf(wire: unknown): BindAnswer {
+  const answer = looseOf(wire);
+  return { result: wordOf(answer.result, ANSWERS) ?? 'unknown', stopped: answer.stoppedMeanwhile === true, restart: answer.restart ?? undefined };
 }
 
 /** The names of the host's five events. */

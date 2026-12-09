@@ -6,7 +6,7 @@ import type { PluginFacts, Row, StorePanel } from './types';
 
 // What the main area is: the list, its skeleton, or ONE panel in place of the list. A panel is never a banner over a list: a store that cannot be used, a read that waits, nothing yet and every read failed each take the main area.
 
-const names = { loaded: true, find: () => undefined };
+const names = { loaded: true, find: () => undefined, of: () => [] };
 const plugin = (over: Partial<PluginFacts> = {}): PluginFacts => ({
   id: 'atlas', name: 'Atlas', running: true, credentials: credentialsOf([{ id: 'a', type: 'core.bearer/v1', label: 'ci-token', created: '2026-12-01T09:30:00.000Z', updated: '2026-12-01T09:30:00.000Z', revision: 1, status: 'ready', kind: 'stored' }]), bindings: bindingsOf([]), damaged: [], problem: undefined, ...over,
 });
@@ -15,7 +15,7 @@ const locked: StorePanel = { tone: 'warning', title: 'Keychain locked', line: 'U
 const damaged: StorePanel = { tone: 'error', title: 'Store damaged', line: 'It can\'t be used until it is reset.', recovery: 'person', reason: 'damaged', resettable: true };
 const noKeychain: StorePanel = { tone: 'info', title: 'No keychain', line: 'This build can\'t keep credentials.', recovery: 'build', reason: 'no-custody', resettable: true };
 
-const facts = (over: Partial<BodyFacts> = {}): BodyFacts => ({ loaded: true, inventory: 'ready', plugins: 1, store: undefined, statusFailed: false, waiting: false, cancelled: false, reset: undefined, rows: rowsFor(plugin()), ...over });
+const facts = (over: Partial<BodyFacts> = {}): BodyFacts => ({ loaded: true, inventory: 'ready', plugins: 1, store: undefined, statusFailed: false, waiting: false, cancelled: false, reset: undefined, change: undefined, rows: rowsFor(plugin()), ...over });
 
 describe('bodyOf', () => {
   it('is the list when there are credentials, and the skeleton until the first read has ended', () => {
@@ -80,5 +80,29 @@ describe('bodyOf', () => {
     expect(bodyOf(facts({ plugins: 2, rows: rowsFor(failed, other) }))).toEqual({ kind: 'list' });
     // One failed and the other holds nothing: the list says the failure, in its row.
     expect(bodyOf(facts({ plugins: 2, rows: rowsFor(failed, { ...other, credentials: [] }) }))).toEqual({ kind: 'list' });
+  });
+});
+
+describe('bodyOf: how a change of a binding ended', () => {
+  it('is one panel in place of the list, with its tone, its title and its line, and Done as the one action', () => {
+    expect(bodyOf(facts({ change: { tone: 'info', title: 'Bound', line: 'The connection uses it from its next start.' } }))).toEqual({
+      kind: 'panel',
+      panel: { id: 'changed', tone: 'info', title: 'Bound', line: 'The connection uses it from its next start.', action: 'done', reason: '', recovery: 'none' },
+    });
+    expect(bodyOf(facts({ change: { tone: 'warning', title: 'Saved, but it didn\'t start', line: 'Not valid for this server' } }))).toMatchObject({ kind: 'panel', panel: { id: 'changed', tone: 'warning', action: 'done' } });
+    expect(bodyOf(facts({ change: { tone: 'error', title: 'Couldn\'t bind', line: 'The credential was not found.' } }))).toMatchObject({ kind: 'panel', panel: { id: 'changed', tone: 'error', line: 'The credential was not found.' } });
+  });
+
+  it('gives way to the store\'s own state: a store that cannot be used is what a person has to deal with first', () => {
+    expect(bodyOf(facts({ store: locked, change: { tone: 'info', title: 'Bound', line: 'x' } }))).toMatchObject({ kind: 'panel', panel: { id: 'store', title: 'Keychain locked' } });
+  });
+
+  it('is not drawn before the first read has ended, and a read that waits on the keychain is the waiting panel', () => {
+    expect(bodyOf(facts({ loaded: false, rows: [], change: { tone: 'info', title: 'Bound', line: 'x' } }))).toEqual({ kind: 'loading' });
+    expect(bodyOf(facts({ waiting: true, rows: [], change: { tone: 'info', title: 'Bound', line: 'x' } }))).toMatchObject({ kind: 'panel', panel: { id: 'waiting' } });
+  });
+
+  it('is the list again when there is no outcome', () => {
+    expect(bodyOf(facts({ change: undefined }))).toEqual({ kind: 'list' });
   });
 });

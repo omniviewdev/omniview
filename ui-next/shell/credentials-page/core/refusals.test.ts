@@ -25,7 +25,8 @@ const facts: PluginFacts = {
 /** The window's connections: `mirror` fails to start, with the host's code when one is given. */
 const names = (code: string | undefined, listed = true): ConnectionNames => ({
   loaded: true,
-  find: (plugin, key) => (listed && plugin === 'atlas' && key === 'mirror' ? { name: 'Mirror', face: { role: 'error', word: 'Connection failed' }, code } : undefined),
+  find: (plugin, key) => (listed && plugin === 'atlas' && key === 'mirror' ? { name: 'Mirror', face: { role: 'error', word: 'Connection failed' }, connected: false, code } : undefined),
+  of: () => [],
 });
 
 describe('why the host refused to start a connection on a credential', () => {
@@ -44,6 +45,15 @@ describe('why the host refused to start a connection on a credential', () => {
     expect(audience?.usedBy[0]).toMatchObject({ name: 'Mirror', refusal: { label: 'Not valid for this server', line: 'Use another credential, or point the connection at the server it was issued for.' } });
     const [target] = rowsOf(facts, names('CREDENTIAL_TARGET_MISMATCH'));
     expect(target?.usedBy[0]?.refusal?.label).toBe('Approved for another server');
+  });
+
+  it('says a connection may be approved again only where the host refused it for a server that is not the one that was approved: binding the credential again is the answer to that, and to nothing else', () => {
+    expect(rowsOf(facts, names('CREDENTIAL_TARGET_MISMATCH'))[0]?.usedBy[0]?.approvable).toBe(true);
+    for (const code of ['CREDENTIAL_AUDIENCE_MISMATCH', 'CREDENTIAL_ISSUER_UNAVAILABLE', 'CREDENTIAL_RECORD_DAMAGED', 'UNAUTHORIZED', undefined]) {
+      expect(rowsOf(facts, names(code))[0]?.usedBy[0]?.approvable).toBe(false);
+    }
+
+    expect(rowsOf(facts, names('CREDENTIAL_TARGET_MISMATCH', false))[0]?.usedBy[0]?.approvable).toBe(false);
   });
 
   it('says nothing for a code the page has no words for, for a connection with none, and for one the window does not list', () => {

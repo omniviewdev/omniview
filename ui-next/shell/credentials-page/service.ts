@@ -2,10 +2,10 @@ import { PluginManager } from '@omniviewdev/runtime/api';
 import { PluginCapability } from '@omniviewdev/runtime/models';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import * as CredentialService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice';
-import { CredentialStoreErasure } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/models';
+import { BindingApplyMode, CredentialStoreErasure } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/models';
 import { readRunning, STATE_CHANGE_EVENT } from '../../plugins/host/lifecycle';
 import { eventOf, EVENTS } from './core/read';
-import type { CredentialsClient } from './core/types';
+import type { ApplyMode, CredentialsClient } from './core/types';
 
 // The credential service as the page uses it: the generated binding, over the seam the page is written against (`CredentialsClient`). The reads, and the one call that changes the store: the reset, which a person confirms in a dialog. Plugin code runs in this realm and imports
 // `@omniviewdev/runtime` and its entries, so a binding exported from any of them is one every plugin can call: this one is not exported from them, and is imported from here, as the host's other private bindings are (`shell/settings/visualService.ts`). That keeps
@@ -27,6 +27,9 @@ async function abortable<T>(call: Cancellable<T>, signal: AbortSignal): Promise<
     signal.removeEventListener('abort', cancel);
   }
 }
+
+/** The host's word for when a change of a binding reaches a connection that runs: at its next start (the default of the page), or now, which stops it and starts it again. */
+const applied = (apply: ApplyMode): BindingApplyMode => (apply === 'now' ? BindingApplyMode.BindingApplyModeNow : BindingApplyMode.BindingApplyModeNextStart);
 
 /** The events that say the inventory of installed plugins may have changed: the ones the window's own inventory reads again after (`useInstalledPlugins`, Settings' list of plugins), and a plugin that began to run. */
 const INVENTORY_EVENTS = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/enablement_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/dev_install_complete', 'plugin/dev_reload_complete', 'plugin/recovered', 'plugin/unloaded'] as const;
@@ -57,6 +60,9 @@ export const credentialsClient: CredentialsClient = {
   rename: async (plugin, id, label) => {
     await CredentialService.RenameCredential(plugin, id, label);
   },
+  // The change of a binding a person confirmed in the sheet. The host binds the slot of the plugin's connection (or clears it) and says what became of the connection; a refusal rejects with the host's error. The mode is one of the two the host knows: when a connection that runs takes it.
+  bind: async (plugin, connection, slot, credential, apply) => CredentialService.SetCredentialBinding(plugin, connection, slot, credential, applied(apply)),
+  unbind: async (plugin, connection, slot, apply) => CredentialService.ClearCredentialBinding(plugin, connection, slot, applied(apply)),
   bindings: async (plugin, connection, signal) => {
     signal.throwIfAborted();
     return abortable(CredentialService.ListCredentialBindings(plugin, connection), signal);

@@ -10,7 +10,7 @@ const connected: ConnectionName['face'] = { role: 'healthy', word: 'Connected' }
 
 /** The window's connections: the ones a test lists, by plugin and key. */
 function names(listed: Readonly<Record<string, string>>, loaded = true): ConnectionNames {
-  return { loaded, find: (plugin, key) => (Object.hasOwn(listed, `${plugin}/${key}`) ? { name: listed[`${plugin}/${key}`] ?? '', face: connected } : undefined) };
+  return { loaded, find: (plugin, key) => (Object.hasOwn(listed, `${plugin}/${key}`) ? { name: listed[`${plugin}/${key}`] ?? '', face: connected, connected: true } : undefined), of: () => [] };
 }
 
 const credential = (over: Record<string, unknown>): Record<string, unknown> => ({ type: 'core.bearer/v1', label: over.id, created: '2026-12-01T09:30:00.000Z', updated: '2026-12-01T09:30:00.000Z', revision: 1, status: 'ready', kind: 'stored', ...over });

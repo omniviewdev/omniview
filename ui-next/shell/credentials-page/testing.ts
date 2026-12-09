@@ -1,6 +1,6 @@
 import type { ConnectionState, HostConnection } from '../../plugins/host/connections';
 import { REASON_CODES } from './core/words';
-import type { CredentialEvent, CredentialPlugin, CredentialsClient, WireBinding, WireCredential, WireDeclarations, WireLease, WireStatus } from './core/types';
+import type { CredentialEvent, CredentialPlugin, CredentialsClient, WireBinding, WireBindingResult, WireCredential, WireDeclarations, WireLease, WireStatus } from './core/types';
 import type { ConnectionSource, Schedule } from './store';
 
 // The credential service in memory, for tests and probes; nothing in the product imports this file. It answers as the host's service does where the page depends on it: the status never waits on a prompt and a list may; a store that cannot be used
@@ -100,8 +100,12 @@ const DECLARED: Readonly<Record<string, Declarations>> = {
       { id: 'core.ssh-key/v1', fields: [field('private_key', true, { format: 'openssh-private-key', multiline: true, maxBytes: 65_536 })] },
       { id: 'core.ssh-cert/v1', fields: [field('certificate', false, { format: 'openssh-user-certificate', maxBytes: 65_536 }), field('private_key', true, { format: 'openssh-private-key', multiline: true, maxBytes: 65_536 })] },
     ],
+    slots: [
+      { name: 'api', accepts: ['core.bearer/v1', 'core.basic/v1', 'core.x509/v1'] },
+      { name: 'deploy', accepts: ['core.bearer/v1'] },
+    ],
   },
-  borealis: { reason: '', maxLabelBytes: 256, types: [{ id: 'core.opaque/v1', fields: [field('value', true)] }] },
+  borealis: { reason: '', maxLabelBytes: 256, types: [{ id: 'core.opaque/v1', fields: [field('value', true)] }], slots: [{ name: 'login', accepts: ['core.opaque/v1'] }] },
 };
 
 export type World = {
@@ -115,10 +119,14 @@ export type World = {
   readonly damaged?: Readonly<Record<string, readonly string[]>> | undefined;
   /** What each plugin lets a person enter; absent, the twin's own table. A plugin that is not running declares nothing: the host says it is not loaded. */
   readonly declarations?: Readonly<Record<string, Declarations>> | undefined;
+  /** The connections that run, as `[plugin, connection]` pairs: a change of a binding that applies now restarts these, and only these. */
+  readonly running?: ReadonlyArray<readonly [string, string]> | undefined;
+  /** The connections whose restart the host fails, by `plugin/connection`, with the code of the error it answers with. */
+  readonly restarts?: Readonly<Record<string, string>> | undefined;
 };
 
 export type Call = {
-  readonly name: 'status' | 'credentials' | 'bindings' | 'plugins' | 'reset' | 'remove' | 'declarations' | 'create' | 'replace' | 'rename';
+  readonly name: 'status' | 'credentials' | 'bindings' | 'plugins' | 'reset' | 'remove' | 'declarations' | 'create' | 'replace' | 'rename' | 'bind' | 'unbind';
   readonly plugin?: string | undefined;
   readonly connection?: string | undefined;
   readonly id?: string | undefined;
@@ -126,6 +134,10 @@ export type Call = {
   readonly type?: string | undefined;
   readonly label?: string | undefined;
   readonly material?: Readonly<Record<string, string>> | undefined;
+  /** What a person asked of a binding, kept for a test to read. */
+  readonly slot?: string | undefined;
+  readonly credential?: string | undefined;
+  readonly apply?: string | undefined;
 };
 
 export type Twin = {
@@ -206,6 +218,45 @@ export function createTwin(initial: World): Twin {
   /** Whether the store can be read now: usable, or a build with no keychain, whose lists are empty. */
   const readable = (): 'yes' | 'empty' | 'no' => (world.status.usable ? 'yes' : world.status.reason === 'no-custody' && world.status.recovery === 'user' ? 'empty' : 'no');
 
+  /** What a plugin declares: its types and slots, and nothing while it is not running (the host says it is not loaded). */
+  const declarationsOf = (plugin: string): Declarations => (world.plugins.some((candidate) => candidate.id === plugin && candidate.running) ? (world.declarations?.[plugin] ?? DECLARED[plugin] ?? NO_TYPES) : { ...NO_TYPES, reason: 'not-loaded' });
+
+  /**
+   * What a change of a binding comes to, as the host answers it: the binding is saved and the windows are told; one that was as asked already is `unchanged`; a connection that runs is restarted when the change applies now (`restarted`), and that restart may fail with the
+   * host's own error, the binding saved all the same. A clear removes a dangling binding, and the damaged record of a connection's bindings (whatever slot it is given).
+   */
+  const landed = (plugin: string, connection: string, slot: string, credential: string | undefined, apply: string): WireBindingResult => {
+    const list = world.bindings[plugin] ?? [];
+    const own = list.find((entry) => !entry.damaged && entry.connection === connection && entry.slot === slot);
+    const damagedHere = world.damaged?.[plugin]?.includes(connection) === true;
+    if (credential === undefined ? own === undefined && !damagedHere : own?.credential === credential) {
+      return { result: 'unchanged', stoppedMeanwhile: false };
+    }
+
+    let next = list.filter((entry) => entry !== own);
+    let damaged = world.damaged;
+    if (credential === undefined && damagedHere) {
+      damaged = { ...world.damaged, [plugin]: (world.damaged?.[plugin] ?? []).filter((key) => key !== connection) };
+      const record = next.findIndex((entry) => entry.damaged);
+      next = next.filter((_, index) => index !== record);
+    }
+
+    if (credential !== undefined) {
+      next = [...next, bound(connection, slot, credential)];
+    }
+
+    world = { ...world, bindings: { ...world.bindings, [plugin]: next }, damaged };
+    notify({ kind: 'binding', plugin, connection, slot, change: credential === undefined ? 'cleared' : 'set' });
+    if (apply !== 'now' || world.running?.some(([owner, key]) => owner === plugin && key === connection) !== true) {
+      return { result: 'next-start', stoppedMeanwhile: false };
+    }
+
+    const code = world.restarts?.[`${plugin}/${connection}`];
+    return code === undefined
+      ? { result: 'restarted', stoppedMeanwhile: false }
+      : { result: 'restarted', stoppedMeanwhile: false, restart: { type: 'omniview:credential/store-unavailable', title: 'Credential unavailable', status: 424, code, detail: 'The host could not start the connection on this credential.' } };
+  };
+
   const client: CredentialsClient = {
     status: async (signal) => serve({ name: 'status' }, signal, () => world.status),
     credentials: async (plugin, signal) => serve({ name: 'credentials', plugin }, signal, () => {
@@ -253,12 +304,8 @@ export function createTwin(initial: World): Twin {
         world = { ...world, credentials: { ...world.credentials, [plugin]: (world.credentials[plugin] ?? []).filter((credential) => credential.id !== id) } };
         notify({ kind: 'changed', plugin, credential: id, change: 'deleted' });
       }),
-    // What the plugin lets a person enter: its types, and nothing while it is not running (the host says it is not loaded).
-    declarations: async (plugin, signal) =>
-      serve({ name: 'declarations', plugin }, signal, () => {
-        const running = world.plugins.some((candidate) => candidate.id === plugin && candidate.running);
-        return running ? (world.declarations?.[plugin] ?? DECLARED[plugin] ?? NO_TYPES) : { ...NO_TYPES, reason: 'not-loaded' };
-      }),
+    // What the plugin lets a person enter: its types and slots, and nothing while it is not running (the host says it is not loaded).
+    declarations: async (plugin, signal) => serve({ name: 'declarations', plugin }, signal, () => declarationsOf(plugin)),
     // The host keeps what a person entered, checks it against the type as a new credential's, and tells the windows.
     create: async (plugin, request) =>
       serve({ name: 'create', plugin, type: request.type, label: request.label, material: request.material }, new AbortController().signal, () => {
@@ -277,6 +324,32 @@ export function createTwin(initial: World): Twin {
       serve({ name: 'rename', plugin, id, label }, new AbortController().signal, () => {
         world = { ...world, credentials: { ...world.credentials, [plugin]: (world.credentials[plugin] ?? []).map((credential) => (credential.id === id ? { ...credential, label } : credential)) } };
         notify({ kind: 'changed', plugin, credential: id, change: 'renamed' });
+      }),
+    // The host checks what a binding needs before it changes anything (the plugin runs, the slot is declared, the credential is the plugin's and of a type the slot takes) and refuses with its fixed codes.
+    bind: async (plugin, connection, slot, credential, apply) =>
+      serve({ name: 'bind', plugin, connection, slot, credential, apply }, new AbortController().signal, () => {
+        const declared = declarationsOf(plugin);
+        const slotted = declared.slots?.find((candidate) => candidate.name === slot);
+        const held = (world.credentials[plugin] ?? []).find((entry) => entry.id === credential);
+        if (declared.reason !== '') {
+          throw refusal('omniview:plugin/not-loaded', 'CREDENTIAL_PLUGIN_NOT_BOUND', 409, 'The plugin is not running with credential support.');
+        } else if (slotted === undefined) {
+          throw refusal('omniview:validation', 'CREDENTIAL_BINDING_SLOT_UNKNOWN', 422, 'The plugin declares no such slot.');
+        } else if (held === undefined) {
+          throw refusal('omniview:resource/not-found', 'CREDENTIAL_NOT_FOUND', 404, 'The credential was not found.');
+        } else if (!(slotted.accepts ?? []).includes(held.type)) {
+          throw refusal('omniview:validation', 'CREDENTIAL_BINDING_TYPE_MISMATCH', 422, 'The slot does not take a credential of this type.');
+        }
+
+        return landed(plugin, connection, slot, credential, apply);
+      }),
+    unbind: async (plugin, connection, slot, apply) =>
+      serve({ name: 'unbind', plugin, connection, slot, apply }, new AbortController().signal, () => {
+        if (declarationsOf(plugin).reason !== '') {
+          throw refusal('omniview:plugin/not-loaded', 'CREDENTIAL_PLUGIN_NOT_BOUND', 409, 'The plugin is not running with credential support.');
+        }
+
+        return landed(plugin, connection, slot, undefined, apply);
       }),
     onEvent: (listener) => {
       events.add(listener);

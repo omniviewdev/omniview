@@ -1,7 +1,7 @@
 // The Credentials page in the real window: the product's own shell and plugin host with the page registered over the credential service in memory (ui-next/shell/probes/credentials-fixture.tsx), opened by its address, in WebKit and
 // Chromium at 1440 x 900 and 1280 x 800, in six scenes (no plugin offers credentials, an empty store, a locked store, a build with no keychain, a damaged store, and a store of entered and issued credentials with each state of a lease,
 // bindings, a binding whose credential is gone and a connection's damaged record of bindings), and in the reset of the store (a damaged store, a build with no keychain, a reset the host refuses, and the states where it is not offered), the forms that enter a credential and
-// the ones that enter a key and a certificate (fields of several lines, pasted with the keys). The list is the host's list page and a state with no list to draw is one centred panel in the main area. No mock draws this page, so there is no
+// the ones that enter a key and a certificate (fields of several lines, pasted with the keys), and the sheets that bind a credential to a slot of a connection and clear one (how the change applies, and how each ends in the main area). The list is the host's list page and a state with no list to draw is one centred panel in the main area. No mock draws this page, so there is no
 // reference: the boxes are the page's own structure (a 360 px detail beside the list, the height of the page, rows of one height, a panel in the middle of its island, nothing wider than the window), the words are read from the page and are
 // few (the header is the page's name, a panel is a title and one short line), axe-core finds nothing, Tab reaches its controls in order, and an idle page, or one that is off the screen, asks the service for nothing. It builds its own
 // fixture into the shard's shared BUILD_CACHE, so it does not read PROBE_DIST.
@@ -15,22 +15,22 @@ export const units = [
     name: 'Probe the Credentials page in the real window',
     script: 'ui-next/shell/probes/credentials-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/credentials-probe.json' },
-    seconds: 135,
+    seconds: 175,
   },
 
   // The negative controls of the page's boxes and words, each a change to the loaded page right before it is read, run in Chromium with the clean page and the perturbed one side by side, passing only when the assertion it is named for holds
   // without it and fails with it and nothing else does but what follows from it: a detail of 420 px (`layout.detail`), a part of the list wider than the list (`layout.overflow`), a countdown that makes its row taller (`layout.rows`), a
   // locked store's panel that is not drawn (`scene.locked`), one that is off the middle of its island (`layout.centre`), one with a paragraph under its line (`text.short`), Kind words and the state lines of the detail that are cut
   // (`layout.cut`), an Id that wraps over lines (`layout.id`), a detail without the credentials an issued credential reads (`scene.chain`), a secret field of the entry form drawn as plain text (`scene.entry`), the covered field of a key that holds the
-  // key's text (`scene.multiline`) and the sheet that enters a key drawn 440 px wide (`scene.multiline`). With ASSERTION_OFF=<its assertion> the fault must pass undetected.
+  // key's text (`scene.multiline`), the sheet that enters a key drawn 440 px wide (`scene.multiline`), a sheet that draws no warning where Now is chosen (`scene.bind`), one that offers Now for a connection that does not run (`scene.bind`), one that does not say what the slot it replaces holds (`scene.bind`) and one that does not say that another window changed the slot it was opened on (`scene.bind`). With ASSERTION_OFF=<its assertion> the fault must pass undetected.
   {
     id: 'credentials-controls-boxes',
     name: 'Probe that the Credentials page probe sees a page whose boxes and words are wrong',
     script: 'ui-next/shell/probes/credentials-probe.mjs',
     env: { FONT_DELAY_MS: '40' },
-    controls: ['detail-wide', 'list-overflow', 'tall-row', 'state-hidden', 'off-centre', 'chatty', 'kind-cut', 'line-cut', 'id-wrap', 'chain-hidden', 'refusal-hidden', 'delete-hidden', 'secret-shown', 'key-shown', 'key-narrow'],
+    controls: ['detail-wide', 'list-overflow', 'tall-row', 'state-hidden', 'off-centre', 'chatty', 'kind-cut', 'line-cut', 'id-wrap', 'chain-hidden', 'refusal-hidden', 'delete-hidden', 'secret-shown', 'key-shown', 'key-narrow', 'now-silent', 'now-open', 'holds-silent', 'moved-silent'],
     plants: 'page',
-    seconds: 60,
+    seconds: 85,
   },
 
   // The negative controls of the names, the keys and the cost: a button with no name (axe), a cell that is a Tab stop, a page that asks the service for the status every 250 ms, one that reads when the window gets focus, and one that leaves

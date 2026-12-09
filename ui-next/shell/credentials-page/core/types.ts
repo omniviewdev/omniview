@@ -58,11 +58,22 @@ export type CredentialEvent =
   | { readonly kind: 'status'; readonly status: WireStatus }
   | { readonly kind: 'reset' };
 
-/** What `GetCredentialDeclarations` answers of a plugin: the types a person may enter, each with its fields (the SDK declares no label for a field and no display name for a type), and the longest label the host keeps, in bytes. `reason` says why there are no types while the plugin is not loaded. */
+/** What `GetCredentialDeclarations` answers of a plugin: the types a person may enter, each with its fields (the SDK declares no label for a field and no display name for a type), the slots of its connections, each with the ids of the types it takes, and the longest label the host keeps, in bytes. `reason` says why there are no types while the plugin is not loaded. */
 export type WireDeclarations = {
   readonly reason: string;
   readonly maxLabelBytes: number;
   readonly types: ReadonlyArray<{ readonly id: string; readonly fields: ReadonlyArray<{ readonly name: string; readonly secret: boolean; readonly required: boolean; readonly format: string; readonly multiline: boolean; readonly maxBytes: number }> }>;
+  readonly slots?: ReadonlyArray<{ readonly name: string; readonly accepts: readonly string[] | null }> | null | undefined;
+};
+
+/** When a change of a binding reaches a connection that runs: at its next start, or now, which stops it and starts it again (`BindingApplyMode`). */
+export type ApplyMode = 'next-start' | 'now';
+
+/** What `SetCredentialBinding` and `ClearCredentialBinding` answer when the host accepted the change: what became of the connection (`unchanged`, `next-start`, `restarted`), whether it stopped before the restart it was asked for, and, when that restart failed, the host's own error (its class, code and sentence: the binding is saved all the same). */
+export type WireBindingResult = {
+  readonly result: string;
+  readonly stoppedMeanwhile: boolean;
+  readonly restart?: unknown;
 };
 
 /**
@@ -94,6 +105,10 @@ export type CredentialsClient = {
   readonly replace: (plugin: string, id: string, material: Readonly<Record<string, string>>) => Promise<void>;
   /** `RenameCredential`: gives a credential another label. Rejects with the host's error. */
   readonly rename: (plugin: string, id: string, label: string) => Promise<void>;
+  /** `SetCredentialBinding`: binds a slot of a plugin's connection to a credential of the plugin, in place of the one it was bound to; `apply` says when a connection that runs takes it. Answers what became of the connection; rejects with the host's error. */
+  readonly bind: (plugin: string, connection: string, slot: string, credential: string, apply: ApplyMode) => Promise<WireBindingResult>;
+  /** `ClearCredentialBinding`: binds the slot to nothing (a damaged record of the connection's bindings is removed by it, whatever slot is given). Answers and rejects as `bind` does. */
+  readonly unbind: (plugin: string, connection: string, slot: string, apply: ApplyMode) => Promise<WireBindingResult>;
   /** Calls `listener` when the page's events connection came back after it dropped (server mode: nothing told while it was down is replayed). Absent where there is no such connection. */
   readonly onReconnect?: ((listener: () => void) => () => void) | undefined;
 };
@@ -157,12 +172,16 @@ export type PluginFacts = {
 // ---------------------------------------------------------------------------------------------------------------------------
 // What the page draws.
 
-/** A connection as the window knows it, by plugin and key: the name a person reads and where it stands, and the host's code for why its start failed when it classified one (`HostConnection.code`). The key is never drawn. */
-export type ConnectionName = { readonly name: string; readonly face: Face; readonly code?: string | undefined };
+/** A connection as the window knows it, by plugin and key: the name a person reads and where it stands (and whether it runs: a change that applies now restarts one that does), and the host's code for why its start failed when it classified one (`HostConnection.code`). The key is never drawn. */
+export type ConnectionName = { readonly name: string; readonly face: Face; readonly connected: boolean; readonly code?: string | undefined };
+/** A connection a person may choose: its key, which is what a binding is made by and is never drawn, the name, and whether it runs. */
+export type ConnectionChoice = { readonly key: string; readonly name: string; readonly connected: boolean };
 export type ConnectionNames = {
   /** The window has read its connections at least once: before that, no name is known, which is not the same as a connection that is gone. */
   readonly loaded: boolean;
   readonly find: (plugin: string, key: string) => ConnectionName | undefined;
+  /** The connections the window lists for a plugin, by name. */
+  readonly of: (plugin: string) => readonly ConnectionChoice[];
 };
 
 /** A connection that uses a credential, by a slot of its plugin. `listed`: the window lists it (name and face); `unlisted`: it does not; `unread`: the window has not read its connections yet. */
@@ -172,8 +191,12 @@ export type UsedBy = {
   readonly known: 'listed' | 'unlisted' | 'unread';
   readonly name: string;
   readonly face: Face | undefined;
+  /** Whether the window says the connection runs: only then does a change that applies now restart anything. */
+  readonly connected: boolean;
   /** Why the host refused to start the connection on this credential, in the page's words, when it said so by a code the page has words for. */
   readonly refusal: FailureWords | undefined;
+  /** The host refused to start the connection because the server it reports is not the one that was approved: binding this credential again approves it (`credential_binding.go`). */
+  readonly approvable: boolean;
 };
 
 /** A credential that an issued credential reads, as the page can say it: `listed` (the issuer's plugin lists it: its label, state and row), `missing` (that plugin's list was read and the credential is not in it) or `unread` (that list was not read, so nothing is known of it). */
@@ -254,3 +277,9 @@ export type Failure =
 
 /** What a failed read of one plugin's lists says. */
 export type PluginProblem = { readonly plugin: string; readonly pluginName: string; readonly problem: Problem };
+
+/** What the host answered when it accepted a change of a binding, as the page reads it (`read.ts`): `restart` is the host's own error when the start the change asked for failed, which the store decodes. A word the page has no entry for is `unknown`. */
+export type BindAnswer = { readonly result: 'unchanged' | 'next-start' | 'restarted' | 'unknown'; readonly stopped: boolean; readonly restart: unknown };
+
+/** What the main area says when a change of a binding ended: a tone, a title and one short line. It stays until the person is done with it. */
+export type ChangeOutcome = { readonly tone: PanelTone; readonly title: string; readonly line: string };

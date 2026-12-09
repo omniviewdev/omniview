@@ -1,0 +1,236 @@
+import { Field, FormActions, KeyValue, Notice, SectionCard, SegmentedControl, Select, Sheet, type KeyValueRow } from '@omniviewdev/kit';
+import { useEffect, useState } from 'react';
+import { boundTo, credentialsFor, heldWords, slotsFor } from './core/bindings';
+import type { Declared } from './core/entry';
+import type { ApplyMode, ConnectionChoice, Row, UsedBy } from './core/types';
+import { BIND } from './core/words';
+import type { CredentialsStore } from './store';
+
+// The form that binds a credential to a slot of a connection, changes the credential a slot is bound to, or clears the slot: kit `Sheet`, what the person chooses, and when the change applies. The choices are the plugin's own declarations and what the page holds: the
+// slots that take the credential's type, the connections the window lists for the plugin (by name: the key is what the host is asked by, and it is drawn nowhere, not even as the value of an option), the credentials that fit a slot (an issued one too). The change
+// applies AT NEXT START unless the person chooses Now, which the window offers only for a connection that runs and which says that it restarts it. Nothing goes to the host until the person confirms; how it ended is the main area's (the store's `change`), so
+// this form closes once the host has answered, whatever it said.
+//
+// WHAT THE SLOT HOLDS IS SAID BEFORE IT IS CHANGED. A bind puts a credential in place of the one the slot is bound to (the host binds "in place of"), so the sheet says what the chosen slot holds now ("Now: ci-token. Binding replaces it.") and its button says
+// Replace; the credential a slot holds already is not bound again, except to approve a server the host refused a connection for (below). And what the sheet says is what the page holds NOW (the rows are kept current by the host's events), never what was there when it was
+// opened: a change or a clear that was opened on a binding which another window has changed since is not made over it (the slot is said to have changed, and the person opens it again), and the store asks the host what the slot holds as the person confirms, which closes
+// the gap between the host's event and this window's read of it.
+
+export type BindMode =
+  | { readonly kind: 'bind'; readonly row: Row }
+  | { readonly kind: 'change' | 'clear'; readonly row: Row; readonly use: UsedBy };
+
+type BindSheetProps = {
+  readonly mode: BindMode;
+  /** Every credential the page holds, as it holds them now: a slot's choices are the plugin's, and what a slot is bound to is read from them. */
+  readonly rows: readonly Row[];
+  /** The connections the window lists for a plugin. */
+  readonly connectionsOf: (plugin: string) => readonly ConnectionChoice[];
+  readonly store: Pick<CredentialsStore, 'bind' | 'declared' | 'unbind'>;
+  readonly onClose: () => void;
+};
+
+const NO_CHOICES: readonly ConnectionChoice[] = [];
+
+export function BindSheet({ mode, rows, connectionsOf, store, onClose }: BindSheetProps) {
+  const { row } = mode;
+  const plugin = row.plugin;
+  const use = mode.kind === 'bind' ? undefined : mode.use;
+  // `null` while the host is read, `undefined` when it could not say; a clear needs no declaration.
+  const [declared, setDeclared] = useState<Declared | undefined | null>(mode.kind === 'clear' ? undefined : null);
+  const [connection, setConnection] = useState('');
+  const [slot, setSlot] = useState('');
+  const [credential, setCredential] = useState(mode.kind === 'change' && row.form === 'credential' ? row.id : '');
+  const [apply, setApply] = useState<ApplyMode>('next-start');
+  const [pending, setPending] = useState(false);
+  // What the host said the slot holds when the person confirmed and it was not what the sheet showed (`moved` of the store): shown until this window's own read has caught up.
+  const [told, setTold] = useState<{ readonly now: string | undefined } | undefined>(undefined);
+
+  useEffect(() => {
+    if (mode.kind === 'clear') {
+      return undefined;
+    }
+
+    let live = true;
+    void store.declared(plugin).then((read) => {
+      if (live) {
+        setDeclared(read);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [mode.kind, plugin, store]);
+
+  const ready = declared ?? undefined;
+  const choices = mode.kind === 'bind' ? connectionsOf(plugin) : NO_CHOICES;
+  const slots = mode.kind === 'bind' && ready !== undefined ? slotsFor(ready.slots, row.type) : [];
+  const declaredSlot = use === undefined || ready === undefined ? undefined : ready.slots.find((candidate) => candidate.name === use.slot);
+  const fits = declaredSlot === undefined ? [] : credentialsFor(rows, plugin, declaredSlot);
+
+  // What is chosen: the one thing there is to choose is chosen already, and what was chosen that is no longer offered (a connection the window dropped) is not.
+  const chosenConnection = mode.kind === 'bind' ? (connection === '' ? (choices.length === 1 ? choices[0] : undefined) : choices.find((choice) => choice.key === connection)) : undefined;
+  const chosenSlot = mode.kind === 'bind' ? (slot === '' ? (slots.length === 1 ? slots[0] : undefined) : slots.find((candidate) => candidate.name === slot)) : undefined;
+  const chosenCredential = mode.kind === 'change' ? fits.find((candidate) => candidate.id === credential) : undefined;
+
+  // The slot this is about: the one a change or a clear was opened on, or the one the person chose; and what it holds NOW.
+  const at = mode.kind === 'bind' ? (chosenConnection !== undefined && chosenSlot !== undefined ? { connection: chosenConnection.key, slot: chosenSlot.name } : undefined) : use === undefined ? undefined : { connection: use.connection, slot: use.slot };
+  const held = at === undefined ? undefined : boundTo(rows, plugin, at.connection, at.slot);
+  // A change or a clear was opened on one binding: a slot that holds another now was changed by another window, and is not changed over.
+  const changedMeanwhile = mode.kind !== 'bind' && held?.row.key !== row.key;
+  const target = mode.kind === 'bind' ? row : chosenCredential;
+  const same = held !== undefined && held.row.key === target?.key;
+  // Binding the credential a slot holds is the host's way to approve the server a connection reports now, which it refused the connection's start for: that, and nothing else, is a bind of what is bound already.
+  const approves = same && held.use.approvable;
+  // Every slot that holds something is replaced by a bind: a credential, one that is gone, and one the host cannot read (the notice says "Binding replaces it", and so does the button).
+  const replaces = mode.kind === 'bind' && held !== undefined && !same;
+
+  // Whether the connection runs is what the window says NOW, not what it said when the sheet opened: for a change or a clear it is read from the slot's use as the rows hold it (they follow the window's connections), and the opening snapshot is only for a slot nothing holds.
+  const connected = mode.kind === 'bind' ? chosenConnection?.connected === true : (held?.use ?? use)?.connected === true;
+  // Now restarts a connection that runs; it is never sent for one that does not.
+  const applied: ApplyMode = apply === 'now' && connected ? 'now' : 'next-start';
+  const known = mode.kind === 'bind' ? chosenConnection !== undefined : true;
+
+  const blocked =
+    mode.kind !== 'bind' && changedMeanwhile ? BIND.moved.off
+      : mode.kind === 'clear' ? undefined
+        : declared === null ? BIND.reading
+          : ready === undefined ? BIND.unread
+            : mode.kind === 'bind'
+              ? slots.length === 0 ? BIND.none.slot
+                : choices.length === 0 ? BIND.none.connection
+                  : chosenConnection === undefined ? BIND.choose.connection
+                    : chosenSlot === undefined ? BIND.choose.slot
+                      : same && !approves ? BIND.same.off
+                        : undefined
+              : declaredSlot === undefined ? BIND.none.declared
+                : fits.length === 0 ? BIND.none.credential
+                  : chosenCredential === undefined ? BIND.choose.credential
+                    : same && !approves ? BIND.same.off
+                      : undefined;
+
+  const submit = (): void => {
+    if (pending || blocked !== undefined) {
+      return;
+    }
+
+    // The credential the sheet believes the slot is bound to: what the host is asked to find there before anything is changed.
+    const expected = mode.kind === 'bind' ? (held?.row.id ?? '') : row.id;
+    const sent =
+      mode.kind === 'clear' && use !== undefined ? store.unbind(plugin, use.connection, use.slot, applied, use.slot === '' ? undefined : expected)
+        : mode.kind === 'change' && use !== undefined && chosenCredential !== undefined ? store.bind(plugin, use.connection, use.slot, chosenCredential.id, applied, expected)
+          : mode.kind === 'bind' && chosenConnection !== undefined && chosenSlot !== undefined ? store.bind(plugin, chosenConnection.key, chosenSlot.name, row.id, applied, expected)
+            : undefined;
+    if (sent === undefined) {
+      return;
+    }
+
+    setPending(true);
+    setTold(undefined);
+    void sent.then((result) => {
+      setPending(false);
+      if (result.kind === 'done') {
+        onClose();
+      } else {
+        setTold({ now: result.now });
+      }
+    });
+  };
+
+  // A binding that is only read: the connection and the slot a change or a clear is about, and the credential a clear takes away.
+  const facts: KeyValueRow[] =
+    use === undefined
+      ? []
+      : [
+        { label: BIND.field.connection, value: use.name },
+        ...(use.slot === '' ? [] : [{ label: BIND.field.slot, value: use.slot, mono: true }]),
+        ...(mode.kind === 'clear' && row.form === 'credential' ? [{ label: BIND.field.credential, value: row.label }] : []),
+      ];
+
+  const index = chosenConnection === undefined ? -1 : choices.indexOf(chosenConnection);
+  const ask = mode.kind === 'bind' || mode.kind === 'change';
+  const offline = mode.kind === 'bind' && chosenConnection === undefined ? BIND.choose.connection : BIND.apply.off;
+
+  // Cancel waits for the host as Close and Escape do: a sheet that went while its change ran would leave the next one to be refused as "one at a time", and the first one's end would close it.
+  const cancel = (): void => {
+    if (!pending) {
+      onClose();
+    }
+  };
+
+  const confirm = approves ? BIND.approve.confirm : replaces ? BIND.replace.confirm : BIND[mode.kind].confirm;
+  // What the slot holds now, for a person who was told it changed: what the host said as the person confirmed, while there is such a word, else what this window's rows say.
+  const now = told === undefined ? held?.row.label : told.now;
+  const moved = changedMeanwhile || told !== undefined;
+
+  return (
+    <Sheet
+      title={BIND[mode.kind].title}
+      icon={mode.kind === 'clear' ? 'unplug' : 'plug'}
+      size="narrow"
+      meta={row.label}
+      onClose={onClose}
+      closeDisabledReason={pending ? 'Working' : undefined}
+      data-cu-part="bind"
+      footer={<FormActions cancel={{ label: 'Cancel', onSelect: cancel }} primary={{ label: confirm, onSelect: submit, busy: pending, disabledReason: blocked }} />}
+    >
+      {declared === null ? <Notice tone="info">{BIND.reading}</Notice> : null}
+      {declared === undefined && mode.kind !== 'clear' ? <Notice tone="error">{BIND.unread}</Notice> : null}
+      {moved ? (
+        <Notice tone="warning" data-cu-part="moved">
+          {`${BIND.moved.line} ${now === undefined ? BIND.moved.none : BIND.moved.now(now)}`}
+        </Notice>
+      ) : null}
+      {ask && ready === undefined ? null : (
+        <SectionCard title="Binding" level={3} pad>
+          {facts.length === 0 ? null : <KeyValue rows={facts} />}
+          {mode.kind === 'bind' && ready !== undefined ? (
+            <>
+              <Field label={BIND.field.connection} required>
+                <Select
+                  value={index < 0 ? '' : String(index)}
+                  onValueChange={(next) => {
+                    setConnection(choices[Number(next)]?.key ?? '');
+                    // Now is chosen for the connection it was chosen for: another connection starts at the next start again.
+                    setApply('next-start');
+                  }}
+                  options={choices.map((choice, position) => ({ value: String(position), label: choice.name }))}
+                  placeholder={BIND.pick.connection}
+                />
+              </Field>
+              <Field label={BIND.field.slot} required>
+                <Select value={chosenSlot?.name ?? ''} onValueChange={setSlot} options={slots.map((candidate) => ({ value: candidate.name, label: candidate.name }))} placeholder={BIND.pick.slot} />
+              </Field>
+              {held === undefined ? null : (
+                <Notice tone={same || held.row.form !== 'credential' ? 'info' : 'warning'} data-cu-part="holds">
+                  {same ? (approves ? `${BIND.same.line} ${BIND.approve.line}` : BIND.same.line) : heldWords(held.row)}
+                </Notice>
+              )}
+            </>
+          ) : null}
+          {mode.kind === 'change' ? (
+            <Field label={BIND.field.credential} required help={approves ? BIND.approve.line : undefined}>
+              <Select value={chosenCredential?.id ?? ''} onValueChange={setCredential} options={fits.map((candidate) => ({ value: candidate.id, label: candidate.attention ? `${candidate.label} \u00b7 ${candidate.face.word}` : candidate.label }))} placeholder={BIND.pick.credential} />
+            </Field>
+          ) : null}
+          <Field label={BIND.apply.label} help={known && !connected ? BIND.apply.off : undefined}>
+            <SegmentedControl
+              label={BIND.apply.label}
+              value={applied}
+              onValueChange={setApply}
+              options={[
+                { value: 'next-start', label: BIND.apply.next },
+                { value: 'now', label: BIND.apply.now, disabledReason: connected ? undefined : offline },
+              ]}
+            />
+          </Field>
+        </SectionCard>
+      )}
+      {applied === 'now' ? (
+        <Notice tone="warning" data-cu-part="apply-warning">
+          {mode.kind === 'clear' ? BIND.warn.clear : BIND.warn.bind}
+        </Notice>
+      ) : null}
+    </Sheet>
+  );
+}

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import { Button, EmptyState, InspectorPanel, KeyValue, ListRows, MiddleEllipsis, MissingValue, Notice, SectionCard, Stack, Status, compactAge, useAge, type KeyValueRow, type ListRow, type PageHeaderState } from '@omniviewdev/kit';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Button, EmptyState, IconButton, InspectorPanel, KeyValue, ListRows, MiddleEllipsis, MissingValue, Notice, SectionCard, Stack, Status, compactAge, useAge, type KeyValueRow, type ListRow, type PageHeaderState } from '@omniviewdev/kit';
+import type { BindMode } from './BindSheet';
 import { capWords } from './core/leases';
 import { stampOf } from './core/text';
-import type { Face, Row } from './core/types';
-import { DELETE, ENTRY, MISSING, PAGE } from './core/words';
+import type { Face, Row, UsedBy as Use } from './core/types';
+import { BIND, DELETE, ENTRY, MISSING, PAGE } from './core/words';
 import styles from './CredentialsPage.module.css';
 import { DeleteDialog } from './DeleteDialog';
 import type { EntryMode } from './EntrySheet';
@@ -12,7 +13,8 @@ import type { CredentialsStore } from './store';
 
 // The detail of the credential on screen, as the quick-view panel of the window's other pages: its glyph, name and state at the top, its facts, and under them the sections of what it is: where its lease stands, which credentials it reads (the inputs of an
 // issued credential), and what uses it (the connections bound to it, and the issued credentials that read it). Metadata only, whatever the credential is: the host's service answers none of what a credential holds, and nothing here asks for it. Nothing here
-// changes a credential but its actions: Replace values and Rename (the form of `EntrySheet`) and Delete (which asks first: `DeleteDialog`).
+// changes a credential but its actions: Replace values and Rename (the form of `EntrySheet`) and Delete (which asks first: `DeleteDialog`); and nothing changes a binding but Bind, and Change and Clear on the line of a connection that uses the credential
+// (the form of `BindSheet`).
 
 const statusOf = (face: Face): PageHeaderState => (face.role === 'progress' ? { role: 'progress', label: face.word } : { role: face.role, label: face.word });
 
@@ -79,7 +81,7 @@ function Lease({ row }: { readonly row: Row }) {
  * A line of a list in the detail: a name, and under it where it stands (the host's word and glyph) and what it is to this credential. The state is on the second line and not at the end of the first: a long name and a long word are cut at their ends
  * by the row's width, and the state is what a person came to read. A line that has a row of its own shows that credential when it is chosen.
  */
-function lineOf(id: string, title: string, face: Face | undefined, text: string, key: string, select: (key: string) => void): ListRow {
+function lineOf(id: string, title: string, face: Face | undefined, text: string, key: string, select: (key: string) => void, aside?: ReactNode): ListRow {
   const detail = (
     <>
       {face === undefined ? null : <Status role={face.role}>{face.word}</Status>}
@@ -88,11 +90,12 @@ function lineOf(id: string, title: string, face: Face | undefined, text: string,
     </>
   );
   return key === ''
-    ? { id, title, detail }
+    ? { id, title, detail, aside }
     : {
       id,
       title,
       detail,
+      aside,
       onActivate: () => {
         select(key);
       },
@@ -113,14 +116,48 @@ function Inputs({ row, select }: { readonly row: Row; readonly select: (key: str
   );
 }
 
-/** What uses the credential: the connections bound to it, by the name the window knows each by and the slot of the plugin it is bound through, and the issued credentials that read it, by the input they read it through. A connection the window does not list says so, and is never named by its key. */
-function UsedBy({ row, select }: { readonly row: Row; readonly select: (key: string) => void }) {
+/** What uses the credential: the connections bound to it, by the name the window knows each by and the slot of the plugin it is bound through, and the issued credentials that read it, by the input they read it through. A connection the window does not list says so, and is never named by its key. A connection's line has what a person does with its binding: change the credential, or clear it. */
+function UsedBy({ row, select, onBind }: { readonly row: Row; readonly select: (key: string) => void; readonly onBind: (mode: BindMode) => void }) {
   if (row.form === 'problem') {
     return null;
   }
 
+  // A plugin that is not running is asked nothing, and a damaged record of a connection's bindings has no slot to change: it is cleared.
+  const asideOf = (use: Use): ReactNode => {
+    if (!row.pluginRunning) {
+      return undefined;
+    }
+
+    const named = (verb: string): string => (use.slot === '' ? `${verb} ${use.name}` : `${verb} ${use.name}, slot ${use.slot}`);
+    return (
+      <>
+        {use.slot === '' ? null : (
+          <IconButton
+            icon="pencil"
+            size="row"
+            label={named(BIND.change.confirm)}
+            onClick={(event) => {
+              // The sheet gives the focus back to what opened it, which must hold it when it opens: a Mac browser does not focus a button that was pressed.
+              event.currentTarget.focus();
+              onBind({ kind: 'change', row, use });
+            }}
+          />
+        )}
+        <IconButton
+          icon="unplug"
+          size="row"
+          label={named(BIND.clear.confirm)}
+          onClick={(event) => {
+            event.currentTarget.focus();
+            onBind({ kind: 'clear', row, use });
+          }}
+        />
+      </>
+    );
+  };
+
   const rows: readonly ListRow[] = [
-    ...row.usedBy.map((use, index) => lineOf(`c${String(index)}:${use.connection}:${use.slot}`, use.name, use.face, use.slot === '' ? '' : `Slot ${use.slot}`, '', select)),
+    ...row.usedBy.map((use, index) => lineOf(`c${String(index)}:${use.connection}:${use.slot}`, use.name, use.face, use.slot === '' ? '' : `Slot ${use.slot}`, '', select, asideOf(use))),
     ...row.readBy.map((reader, index) => lineOf(`r${String(index)}:${reader.key}:${reader.input}`, reader.label, reader.face, `Input ${reader.input}`, reader.key, select)),
   ];
   // A connection the host refused to start on this credential says why, under the list: the line names the connection, and what the page words of the host's code is the message.
@@ -139,7 +176,7 @@ function UsedBy({ row, select }: { readonly row: Row; readonly select: (key: str
   );
 }
 
-type DetailProps = { readonly row: Row | undefined; readonly store: Pick<CredentialsStore, 'dismiss' | 'remove' | 'retry' | 'select'>; readonly onEntry: (mode: EntryMode) => void };
+type DetailProps = { readonly row: Row | undefined; readonly store: Pick<CredentialsStore, 'dismiss' | 'remove' | 'retry' | 'select'>; readonly onEntry: (mode: EntryMode) => void; readonly onBind: (mode: BindMode) => void };
 
 /** A record the host can delete: a credential it can read, and one it cannot (it has an id and nothing more). A binding whose credential is gone, a damaged record of bindings and a plugin's problem are not credentials. */
 const deletable = (row: Row): boolean => row.id !== '' && (row.form === 'credential' || row.form === 'unreadable' || row.form === 'damaged');
@@ -147,7 +184,10 @@ const deletable = (row: Row): boolean => row.id !== '' && (row.form === 'credent
 /** A credential that was entered, which a person may replace the values of and rename; one a plugin issues holds no material and is not renamed here. */
 const editable = (row: Row): boolean => row.form === 'credential' && row.kind === 'stored';
 
-export function Detail({ row, store, onEntry }: DetailProps) {
+/** A credential the host can read, of a plugin that runs: a person may bind it to a slot of a connection, an issued one as much as one that was entered. */
+const bindable = (row: Row): boolean => row.form === 'credential' && row.pluginRunning;
+
+export function Detail({ row, store, onEntry, onBind }: DetailProps) {
   // The deletion a person is asked to confirm: the key of the row it is on (choosing another puts the dialog away), whether the host is deleting, and why it could not, in words.
   const [asked, setAsked] = useState<string | undefined>(undefined);
   const [pending, setPending] = useState(false);
@@ -208,8 +248,19 @@ export function Detail({ row, store, onEntry }: DetailProps) {
           }
           onClose={store.dismiss}
         >
-          {editable(row) || deletable(row) ? (
+          {bindable(row) || editable(row) || deletable(row) ? (
             <Stack direction="row" data-cu-part="actions">
+              {bindable(row) ? (
+                <Button
+                  size="compact"
+                  onClick={(event) => {
+                    event.currentTarget.focus();
+                    onBind({ kind: 'bind', row });
+                  }}
+                >
+                  {BIND.open}
+                </Button>
+              ) : null}
               {editable(row) ? (
                 <Button
                   size="compact"
@@ -248,7 +299,7 @@ export function Detail({ row, store, onEntry }: DetailProps) {
           {row.failure !== undefined && row.note !== row.failure.line ? <Notice tone="info">{row.failure.line}</Notice> : null}
           <Lease row={row} />
           <Inputs row={row} select={follow} />
-          <UsedBy row={row} select={follow} />
+          <UsedBy row={row} select={follow} onBind={onBind} />
         </InspectorPanel>
       )}
       {row !== undefined && asked === row.key ? (
