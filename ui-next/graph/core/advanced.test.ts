@@ -47,12 +47,11 @@ async function answered(
 const ROWS: ReadonlyArray<readonly [string, string]> = [['n.name', 'string']];
 const ONE = [[{ string: 'w1' }]];
 
+/** A row of the answer that says how the kinds are joined: stored from the kind that holds the relationship unless it says otherwise (`null`: in no sense that is known), and all there are. */
+const join = (type: string, from: string, to: string, count: number, inverse: boolean | null = false): Join => ({ type, from, to, inverse: inverse ?? undefined, count, exact: true });
+
 /** How the invented kinds are joined: sprockets hold the relationships of nine in all that widgets are on the other end of. */
-const JOINS: readonly Join[] = [
-  { type: 'owns', from: 'sprockets', to: 'widgets', count: 7 },
-  { type: 'owns', from: 'widgets', to: 'widgets', count: 2 },
-  { type: 'runs_on', from: 'widgets', to: 'sprockets', count: 2 },
-];
+const JOINS: readonly Join[] = [join('owns', 'sprockets', 'widgets', 7), join('owns', 'widgets', 'widgets', 2), join('runs_on', 'widgets', 'sprockets', 2)];
 
 /** Which kinds carry the key of the invented label: eight of the twelve widgets, and all three sprockets. */
 const CARRIERS: readonly Carrier[] = [
@@ -87,23 +86,31 @@ describe('the examples', () => {
 
     expect(examples.find((example) => example.id === 'list')?.text).toContain('`a`');
 
-    const tied = examplesOf(catalogOf(), [{ type: 'owns', from: 'widgets', to: 'sprockets', count: 4 }, { type: 'owns', from: 'sprockets', to: 'widgets', count: 4 }], CARRIERS, kindName);
+    const tied = examplesOf(catalogOf(), [join('owns', 'widgets', 'sprockets', 4), join('owns', 'sprockets', 'widgets', 4)], CARRIERS, kindName);
     expect(tied.find((example) => example.id === 'relationship')?.text).toBe('MATCH (a:`sprockets`)-[r:`owns`]-(b:`widgets`) RETURN r LIMIT 50');
   });
 
   it('start what follows a relationship from the end of the join that holds the fewer resources, since the history reads a statement from only part of a numerous kind, and the other end when the kind is not in the list', () => {
-    const fewer = examplesOf(catalogOf(), [{ type: 'owns', from: 'widgets', to: 'sprockets', count: 5 }], CARRIERS, kindName);
+    const fewer = examplesOf(catalogOf(), [join('owns', 'widgets', 'sprockets', 5)], CARRIERS, kindName);
     expect(fewer.find((example) => example.id === 'relationship')?.text).toBe('MATCH (a:`sprockets`)-[r:`owns`]-(b:`widgets`) RETURN r LIMIT 50');
 
-    const unlisted = examplesOf(catalogOf(), [{ type: 'owns', from: 'gadgets', to: 'sprockets', count: 5 }], CARRIERS, kindName);
+    const unlisted = examplesOf(catalogOf(), [join('owns', 'gadgets', 'sprockets', 5)], CARRIERS, kindName);
     expect(unlisted.find((example) => example.id === 'relationship')?.text).toBe('MATCH (a:`sprockets`)-[r:`owns`]-(b:`gadgets`) RETURN r LIMIT 50');
   });
 
   it('are made from a join of the most numerous relationship, and of another when the history tells of no join of it', () => {
-    const other = examplesOf(catalogOf(), [{ type: 'runs_on', from: 'widgets', to: 'sprockets', count: 2 }], CARRIERS, kindName);
+    const other = examplesOf(catalogOf(), [join('runs_on', 'widgets', 'sprockets', 2)], CARRIERS, kindName);
 
     expect(other.find((example) => example.id === 'relationship')?.text).toBe('MATCH (a:`sprockets`)-[r:`runs_on`]-(b:`widgets`) RETURN r LIMIT 50');
     expect(other.find((example) => example.id === 'relationship')?.title).toBe('Resources joined by “runs on”');
+  });
+
+  it('count the rows of a pair of kinds together, whichever sense its relationships were stored in, when they take the most numerous join', () => {
+    // Three relationships of one pair are stored from widgets and three more in no sense that is known: six in all, more than the five of the other pair, though no one row is.
+    const rows = [join('owns', 'widgets', 'gadgets', 3), join('owns', 'widgets', 'gadgets', 3, null), join('owns', 'sprockets', 'gadgets', 5)];
+    const examples = examplesOf(catalogOf(), rows, CARRIERS, kindName);
+
+    expect(examples.find((example) => example.id === 'relationship')?.text).toBe('MATCH (a:`widgets`)-[r:`owns`]-(b:`gadgets`) RETURN r LIMIT 50');
   });
 
   it('are the ones that need no join when the history has told of none, and never one that may read nothing', () => {

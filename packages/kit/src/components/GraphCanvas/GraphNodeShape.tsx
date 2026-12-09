@@ -114,7 +114,7 @@ function Shape({ node, selected = false, focused = false, hovered = false, showL
   const { centre } = node;
   const badge = badgeOf(node, inGap);
   const corner = badgeOffset(centre);
-  const anchor = labelAnchor(centre, node.labelSide, node.sublabel !== undefined && showSublabel);
+  const anchor = labelAnchor(centre, node.labelSide, node.sublabel !== undefined && showSublabel, node.hiddenConnections);
   const pill = pillOffset(centre);
   const pillSize = pillWidth(node.hiddenConnections);
   return (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addressKeyOf, paramsOf, requestOf } from '../route';
-import { answerRows, catalogOf, CONNECTION, info, PLUGIN, refusal, settle, wireMeta, wireNode, world, type World } from '../testing';
+import { answerRows, catalogOf, CONNECTION, info, joinsAnswer, PLUGIN, refusal, REQUEST, settle, wireMeta, wireNode, world, type World } from '../testing';
 import { CARRIERS_STATEMENT } from './carriers';
 import { JOINS_STATEMENT } from './joins';
 import { REMEMBER_MS, STATEMENT_ROWS } from './model';
@@ -14,11 +14,14 @@ const NOT_FOUND = { type: 'omniview:resource/not-found', title: 'Not found', sta
 const CANCELLED = { type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' };
 
 const ADVANCED = { plugin: PLUGIN, connection: CONNECTION, view: 'advanced' };
+/** The Advanced view of a page with a resource centred, and Explore of it: what Explore reads is the graph around the resource, and none of what the Advanced view reads. (Explore with nothing centred is the first open, which reads what is recorded and how the kinds are joined, for its map.) */
+const CENTRED_ADVANCED = paramsOf({ ...REQUEST, view: 'advanced' });
+const CENTRED_EXPLORE = paramsOf(REQUEST);
 const NAMES = answerRows([['n.name', 'string']], [[{ string: 'w1' }]]);
 
-/** What the history answers to the statement that reads how the kinds are joined: widgets hold three relationships to sprockets. */
-const JOIN_COLUMNS: ReadonlyArray<readonly [string, string]> = [['type', 'string'], ['src_kind', 'string'], ['dst_kind', 'string'], ['count', 'integer']];
-const JOINED = answerRows(JOIN_COLUMNS, [[{ string: 'owns' }, { string: 'widgets' }, { string: 'sprockets' }, { int: 3 }]]);
+/** What the history answers to the statement that reads how the kinds are joined: widgets hold three relationships to sprockets, stored from the widget. */
+const JOIN_COLUMNS: ReadonlyArray<readonly [string, string]> = [['type', 'string'], ['src_kind', 'string'], ['dst_kind', 'string'], ['inverse', 'bool'], ['count', 'integer'], ['exact', 'bool']];
+const JOINED = joinsAnswer([['owns', 'widgets', 'sprockets', false, 3]]);
 
 /** What the history answers to the statement that reads which kinds carry which label keys: eight widgets carry `app`. */
 const CARRIER_COLUMNS: ReadonlyArray<readonly [string, string]> = [['kind', 'string'], ['label', 'string'], ['count', 'integer']];
@@ -353,7 +356,7 @@ describe('the text of the statement in the memory of the tab', () => {
 
 describe('what the history holds, beside the statement', () => {
   it('is read when the Advanced view is shown, for the connection of the page, and not in another view', async () => {
-    const explore = await advanced({ params: { plugin: PLUGIN, connection: CONNECTION } });
+    const explore = await advanced({ params: CENTRED_EXPLORE });
     expect(explore.host.calls.catalog).toHaveLength(0);
 
     const made = await advanced();
@@ -365,7 +368,7 @@ describe('what the history holds, beside the statement', () => {
   });
 
   it('is read when the person comes to the view from another, and the list read before stays while it is read again', async () => {
-    const made = await advanced();
+    const made = await advanced({ params: CENTRED_ADVANCED });
     made.host.calls.catalog[0]?.resolve(catalogOf());
     await settle();
     made.model.setView('explore');
@@ -415,14 +418,14 @@ describe('how the kinds are joined, which the examples are made from', () => {
     made.host.calls.joins[0]?.resolve(JOINED);
     await settle();
 
-    expect(snapshot(made).joins).toEqual([{ type: 'owns', from: 'widgets', to: 'sprockets', count: 3 }]);
+    expect(snapshot(made).joins).toEqual([{ type: 'owns', from: 'widgets', to: 'sprockets', inverse: false, count: 3, exact: true }]);
   });
 
   it('is not read in another view, and the read ends when the view is left', async () => {
-    const explore = await advanced({ params: { plugin: PLUGIN, connection: CONNECTION } });
+    const explore = await advanced({ params: CENTRED_EXPLORE });
     expect(explore.host.calls.joins).toHaveLength(0);
 
-    const made = await advanced();
+    const made = await advanced({ params: CENTRED_ADVANCED });
     made.model.setView('explore');
     expect(made.host.calls.joins[0]?.cancelled()).toBe(true);
   });
@@ -463,9 +466,9 @@ describe('how the kinds are joined, which the examples are made from', () => {
 
   it('leaves out a row that is not one, and all of them when a column is missing', async () => {
     const made = await advanced();
-    made.host.calls.joins[0]?.resolve(answerRows(JOIN_COLUMNS, [[{ string: 'owns' }, { string: 'widgets' }, { string: 'sprockets' }, { int: 3 }], [{ string: 'owns' }, null, { string: 'sprockets' }, { int: 1 }], [{ string: 'uses' }, { string: 'widgets' }, { string: 'sprockets' }, { string: 'many' }]]));
+    made.host.calls.joins[0]?.resolve(answerRows(JOIN_COLUMNS, [[{ string: 'owns' }, { string: 'widgets' }, { string: 'sprockets' }, { bool: false }, { int: 3 }, { bool: true }], [{ string: 'owns' }, null, { string: 'sprockets' }, { bool: false }, { int: 1 }, { bool: true }], [{ string: 'uses' }, { string: 'widgets' }, { string: 'sprockets' }, { bool: false }, { string: 'many' }, { bool: true }], [{ string: 'uses' }, { string: 'gadgets' }, { string: 'sprockets' }, { string: 'no' }, { int: 2 }, { bool: true }]]));
     await settle();
-    expect(snapshot(made).joins).toEqual([{ type: 'owns', from: 'widgets', to: 'sprockets', count: 3 }]);
+    expect(snapshot(made).joins).toEqual([{ type: 'owns', from: 'widgets', to: 'sprockets', inverse: false, count: 3, exact: true }]);
 
     made.model.retry('catalog');
     made.host.calls.joins[1]?.resolve(answerRows([['type', 'string'], ['src_kind', 'string']], [[{ string: 'owns' }, { string: 'widgets' }]]));
@@ -489,7 +492,7 @@ describe('which kinds carry which label keys, which the example of a label is ma
   });
 
   it('is not read in another view, and the read ends when the view is left', async () => {
-    const explore = await advanced({ params: { plugin: PLUGIN, connection: CONNECTION } });
+    const explore = await advanced({ params: CENTRED_EXPLORE });
     expect(explore.host.calls.carriers).toHaveLength(0);
 
     const made = await advanced();

@@ -9,7 +9,7 @@ import styles from './Page.module.css';
 const glyph = (name: IconName) => <Icon name={name} size={16} />;
 
 /** The swatch of a band of the axis or a ring of the canvas, drawn as the part draws it. */
-const swatch = (kind: 'hatch' | 'ring' | 'frame' | 'dashed' | 'dotted') => <span className={styles.swatch} data-graph-swatch={kind} />;
+const swatch = (kind: 'hatch' | 'ring' | 'frame' | 'dashed' | 'dotted' | 'line') => <span className={styles.swatch} data-graph-swatch={kind} />;
 
 type Row = { readonly id: string; readonly mark: ReactNode; readonly words: { readonly name: string; readonly line?: string } };
 type Section = { readonly id: string; readonly title: string; readonly rows: readonly Row[] };
@@ -35,6 +35,8 @@ const SECTIONS: readonly Section[] = [
       { id: 'gap-frame', mark: swatch('frame'), words: rows.gapFrame },
       { id: 'last-seen', mark: swatch('ring'), words: rows.lastSeen },
       { id: 'referenced', mark: swatch('dotted'), words: rows.referenced },
+      { id: 'no-head', mark: swatch('line'), words: rows.senseNotKnown },
+      { id: 'itself', mark: <span className={styles.pill}>+3</span>, words: rows.joinedToItself },
       { id: 'partial', mark: glyph('circle-half'), words: rows.partial },
       { id: 'compared', mark: '+ \u2212 \u2260', words: rows.compared },
       { id: 'replaced', mark: glyph('repeat'), words: rows.replaced },
@@ -48,6 +50,7 @@ const SECTIONS: readonly Section[] = [
       { id: 'not-recorded', mark: glyph('eye-off'), words: rows.notRecorded },
       { id: 'by-name', mark: glyph('lock'), words: rows.byName },
       { id: 'sensitive', mark: glyph('shield'), words: rows.sensitive },
+      { id: 'at-least', mark: '12+', words: rows.atLeast },
       { id: 'recording', mark: <Badge icon="dot" tone="success" label={rows.recording.name} focusable={false} />, words: rows.recording },
       { id: 'cant-show', mark: glyph('circle-dashed'), words: rows.cantShow },
       { id: 'no-value', mark: '\u2014', words: rows.noValue },

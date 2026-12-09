@@ -86,8 +86,11 @@ export function truncateMiddle(text: string, max: number): string {
   return `${characters.slice(0, head).join('')}…${characters.slice(-tail).join('')}`;
 }
 
+/** How far a name below its node is moved down when the node has the "+N" pill, which hangs below and to the right of the body: the name starts under it. */
+const PILL_DROP = 6;
+
 /** Where a node's label is drawn, relative to the node: the baselines of its two lines and which end of the text is at `x`. A node with a second line puts the name above it (beside the node) or the second line next to the node (above it). */
-export function labelAnchor(centre: boolean, side: GraphLabelSide, hasSublabel: boolean): { readonly x: number; readonly y: number; readonly subY: number; readonly anchor: 'start' | 'middle' | 'end' } {
+export function labelAnchor(centre: boolean, side: GraphLabelSide, hasSublabel: boolean, hidden = 0): { readonly x: number; readonly y: number; readonly subY: number; readonly anchor: 'start' | 'middle' | 'end' } {
   const radius = bodyRadius(centre);
   if (side === 'right') {
     return { x: LABEL_GAP, y: hasSublabel ? -3 : 4, subY: 11, anchor: 'start' };
@@ -98,7 +101,8 @@ export function labelAnchor(centre: boolean, side: GraphLabelSide, hasSublabel: 
   }
 
   if (side === 'below') {
-    return { x: 0, y: radius + 15, subY: radius + 29, anchor: 'middle' };
+    const drop = hidden > 0 ? PILL_DROP : 0;
+    return { x: 0, y: radius + 15 + drop, subY: radius + 29 + drop, anchor: 'middle' };
   }
 
   return { x: 0, y: -(radius + 8) - (hasSublabel ? 14 : 0), subY: -(radius + 8), anchor: 'middle' };
@@ -110,8 +114,8 @@ export function labelWidth(centre: boolean, label: string, sublabel: string | un
 }
 
 /** The room a label takes, in the graph's units: its text block, from above the first baseline to below the last. */
-export function labelRect(x: number, y: number, centre: boolean, side: GraphLabelSide, label: string, sublabel: string | undefined): GraphRect {
-  const anchor = labelAnchor(centre, side, sublabel !== undefined);
+export function labelRect(x: number, y: number, centre: boolean, side: GraphLabelSide, label: string, sublabel: string | undefined, hidden = 0): GraphRect {
+  const anchor = labelAnchor(centre, side, sublabel !== undefined, hidden);
   const width = labelWidth(centre, label, sublabel);
   const x0 = anchor.anchor === 'start' ? x + anchor.x : anchor.anchor === 'end' ? x + anchor.x - width : x + anchor.x - width / 2;
   return { x0, y0: y + anchor.y - 11, x1: x0 + width, y1: y + (sublabel === undefined ? anchor.y : anchor.subY) + 4 };

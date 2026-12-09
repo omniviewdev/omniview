@@ -20,7 +20,7 @@ export type Vocabulary = {
   readonly types: ReadonlyArray<{ readonly token: string; readonly count: number }>;
   readonly labelKeys: ReadonlyArray<{ readonly key: string; readonly count: number }>;
   /** Which kinds each type joins. */
-  readonly joins: readonly Join[];
+  readonly joins: ReadonlyArray<Pick<Join, 'type' | 'from' | 'to' | 'count'>>;
   /** Which label keys each kind carries. */
   readonly carriers: readonly Carrier[];
   /** The provider of the connection's kinds, which the glyph of each is the plugin's for; empty while it is not known. */

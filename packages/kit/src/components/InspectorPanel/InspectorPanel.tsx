@@ -46,8 +46,8 @@ export type InspectorPanelMenu = {
 export type InspectorPanelProps = {
   /** What the panel is about, in a few words: its heading, an `h2`. */
   readonly title: string;
-  /** The user asks to close: the Close control. The panel never closes itself, and it takes no key: Escape and the focus are the region's that presents it. */
-  readonly onClose: () => void;
+  /** The user asks to close: the Close control. The panel never closes itself, and it takes no key: Escape and the focus are the region's that presents it. Absent: the panel is what its region holds when nothing else is, there is nothing to close, and no Close control is drawn. */
+  readonly onClose?: (() => void) | undefined;
   /** A glyph in a 20 px tile before the title. Decoration: the title names the panel. */
   readonly icon?: IconName | undefined;
   /**
@@ -58,6 +58,8 @@ export type InspectorPanelProps = {
   readonly meta?: string | undefined;
   /** The state of the thing, first in the line under the title: the platform's own word, and the role that chooses its glyph. */
   readonly status?: PageHeaderState | undefined;
+  /** A mark of the owner's own for a state that no role of the status has a glyph for (the window's static dot of a connection that records): one part, drawn in the line under the title, before the status and the meta. The owner gives a status or a mark, not both. */
+  readonly stateMark?: ReactNode;
   /** The facts, in a key-value list. */
   readonly rows?: readonly InspectorPanelRow[] | undefined;
   /** A message about the thing, under the facts. */
@@ -125,15 +127,16 @@ function factRows(rows: readonly InspectorPanelRow[], onCopy: InspectorPanelProp
  *
  * It fills the box it is given and draws nothing around it, so the region that presents it does what the part leaves out: it names itself (the landmark: the part has none, its body is a plain group), takes the focus
  * on an element of its own (`tabIndex={-1}`) when the panel opens, closes on Escape pressed from inside it (the part takes no key, and a key it does not handle goes on up to the region), and gives the focus back to
- * the opener when it closes. As `SheetFrame` does, the part asks to close through `onClose` and does nothing else. The notice is not a live region: a record swapped in later is not announced, and the owner says it
+ * the opener when it closes. As `SheetFrame` does, the part asks to close through `onClose` and does nothing else; without `onClose` it has no Close control, rather than one that does nothing. The notice is not a live region: a record swapped in later is not announced, and the owner says it
  * where that matters. Close is the first control. The body is a Tab stop, a group named by the title, only while its content overflows it (a scroller that holds no control could not be scrolled from the keyboard
  * otherwise); then come the primary action, which says why when it cannot run, and the menu trigger. The menu is the owner's (`useMenu`): the trigger only names it.
  *
  * `Sheet` is the modal dialog and this is the drawer of the mock's `.sheet`: the two stay apart. Props are closed: no `className`, no `style`; `data-*` passes through to the root.
  */
-export function InspectorPanel({ title, onClose, icon, visual, meta, status, rows, notice, primary, menu, onCopy, children, ...rest }: InspectorPanelProps) {
+export function InspectorPanel({ title, onClose, icon, visual, meta, status, stateMark, rows, notice, primary, menu, onCopy, children, ...rest }: InspectorPanelProps) {
   const titleId = useId();
   const hasMeta = meta !== undefined && meta !== '';
+  const hasMark = stateMark !== undefined && stateMark !== null && stateMark !== false;
   const body = useRef<HTMLDivElement>(null);
   const [scrolls, setScrolls] = useState(false);
 
@@ -178,8 +181,9 @@ export function InspectorPanel({ title, onClose, icon, visual, meta, status, row
         <h2 id={titleId} className={styles.title} data-ov-part="title">
           {title}
         </h2>
-        {status === undefined && !hasMeta ? null : (
+        {status === undefined && !hasMeta && !hasMark ? null : (
           <div className={styles.meta} data-ov-part="meta">
+            {hasMark ? stateMark : null}
             {status === undefined ? null : status.role === 'progress' ? (
               <Status role="progress" queued={status.queued}>
                 {status.label}
@@ -190,16 +194,18 @@ export function InspectorPanel({ title, onClose, icon, visual, meta, status, row
             {hasMeta ? meta : null}
           </div>
         )}
-        <IconButton
-          icon="close"
-          label="Close"
-          variant="ghost"
-          size="row"
-          data-ov-part="close"
-          onClick={() => {
-            onClose();
-          }}
-        />
+        {onClose === undefined ? null : (
+          <IconButton
+            icon="close"
+            label="Close"
+            variant="ghost"
+            size="row"
+            data-ov-part="close"
+            onClick={() => {
+              onClose();
+            }}
+          />
+        )}
       </div>
       <div ref={body} className={styles.body} data-ov-part="body" role={scrolls ? 'group' : undefined} aria-labelledby={scrolls ? titleId : undefined} tabIndex={scrolls ? 0 : undefined}>
         {rows === undefined ? null : <KeyValue rows={factRows(rows, onCopy)} />}

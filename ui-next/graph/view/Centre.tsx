@@ -2,7 +2,8 @@ import { adjacentChange, Disclosure, GraphCanvas, GraphViewToggle, isRangePreset
 import { useId } from 'react';
 import { NotLiveMark } from '../../shell/core/history/NotLive';
 import type { GraphModel, GraphSnapshot } from '../core/model';
-import { bannersOf, canvasLabelOf, canvasOf, compareBannersOf, connectionName, failureRows, presetOptionsOf, statusLineOf, whereAt, type BannerAction, type CanvasPlan, type Say } from '../core/present';
+import { bannersOf, canvasLabelOf, canvasOf, compareBannersOf, connectionName, failureRows, ignoredBanners, presetOptionsOf, statusLineOf, whereAt, type BannerAction, type CanvasPlan, type Say } from '../core/present';
+import { schemaBannersOf, schemaFailureRows, schemaStatusOf } from '../core/schema';
 import { AXIS, CANVAS, COMPARE, FAILURE, LANDMARK, stateWords, TOOLBAR } from '../words';
 import { AdvancedPanel } from './AdvancedCentre';
 import { Banners } from './Banners';
@@ -10,6 +11,7 @@ import { CompareToggle, RangeAxis } from './Compare';
 import { HistoryPanel } from './HistoryCentre';
 import { PageMenu } from './Legend';
 import styles from './Page.module.css';
+import { SchemaCanvas } from './Schema';
 import { AccessScreen } from './States';
 import { ViewTabs } from './ViewTabs';
 
@@ -69,15 +71,19 @@ function Toolbar({ model, state }: { readonly model: GraphModel; readonly state:
         </>
       }
     >
-      <Select
-        label={TOOLBAR.stepsLabel}
-        value={String(state.depth)}
-        options={STEPS}
-        onValueChange={(value) => {
-          model.setDepth(Number(value));
-        }}
-      />
-      <CompareToggle model={model} state={state} />
+      {state.schema.shown ? null : (
+        <>
+          <Select
+            label={TOOLBAR.stepsLabel}
+            value={String(state.depth)}
+            options={STEPS}
+            onValueChange={(value) => {
+              model.setDepth(Number(value));
+            }}
+          />
+          <CompareToggle model={model} state={state} />
+        </>
+      )}
     </WorkspaceToolbar>
   );
 }
@@ -214,10 +220,12 @@ function Axis({ model, state, timeZone, say, marked }: { readonly model: GraphMo
 /** What the Explore view shows under the strip of views: the toolbar, what the page says of what is drawn, the canvas, the time axis and the status line. */
 function ExplorePanel({ model, state, say, timeZone }: CentreProps) {
   const plan = canvasOf(state, say);
+  // The first open: with nothing centred the canvas draws the map of the kinds, and there is no time to move, no steps and nothing to compare yet.
+  const mapped = state.schema.shown;
   const comparing = state.request.compare !== undefined;
-  const banners = comparing ? compareBannersOf(state, say) : bannersOf(state, say);
+  const banners = mapped ? [...schemaBannersOf(state.schema), ...ignoredBanners(state)] : comparing ? compareBannersOf(state, say) : bannersOf(state, say);
   const marked = banners.some((banner) => banner.id === 'past' && banner.icon !== undefined);
-  const line = statusLineOf(state, say);
+  const line = mapped ? schemaStatusOf(state.schema) : statusLineOf(state, say);
   const where = whereAt(state.axis.bands, state.request.at);
   const time: GraphTime = state.request.at === undefined ? 'live' : where.state === 'not-observed' || where.state === 'before-start' ? 'gap' : 'past';
   const run = (action: BannerAction): void => {
@@ -234,6 +242,9 @@ function ExplorePanel({ model, state, say, timeZone }: CentreProps) {
       case 'retry-coverage':
         model.retry('coverage');
         break;
+      case 'retry-catalog':
+        model.retry('catalog');
+        break;
       case 'start-of-history':
         model.setInstant(state.access.kind === 'ready' ? state.access.historyStart : 'live');
         break;
@@ -246,17 +257,21 @@ function ExplorePanel({ model, state, say, timeZone }: CentreProps) {
         <Toolbar model={model} state={state} />
       </div>
       <Banners banners={banners} run={run} />
-      <div className={styles.canvas}>
-        <Canvas model={model} state={state} say={say} plan={plan} time={time} run={run} />
-      </div>
+      <div className={styles.canvas}>{mapped ? <SchemaCanvas model={model} state={state} /> : <Canvas model={model} state={state} say={say} plan={plan} time={time} run={run} />}</div>
       {plan.kind === 'failed' ? (
         <div className={styles.failure}>
           <Disclosure title={FAILURE.title}>
             <KeyValue rows={failureRows(state, 'graph', connectionName(state)).map((row) => ({ label: row.label, value: row.value, mono: row.mono }))} />
           </Disclosure>
         </div>
+      ) : mapped && state.schema.view.kind === 'failed' ? (
+        <div className={styles.failure}>
+          <Disclosure title={FAILURE.title}>
+            <KeyValue rows={schemaFailureRows(state.schema.view.problem, connectionName(state)).map((row) => ({ label: row.label, value: row.value, mono: row.mono }))} />
+          </Disclosure>
+        </div>
       ) : null}
-      <div className={styles.axis}>{comparing ? <RangeAxis model={model} state={state} timeZone={timeZone} /> : <Axis model={model} state={state} timeZone={timeZone} say={say} marked={marked} />}</div>
+      {mapped ? null : <div className={styles.axis}>{comparing ? <RangeAxis model={model} state={state} timeZone={timeZone} /> : <Axis model={model} state={state} timeZone={timeZone} say={say} marked={marked} />}</div>}
       {(comparing || line.length === 0) && state.live ? null : (
         <div className={styles.status}>
           {comparing || line.length === 0 ? <span /> : <StatusSummary label={LANDMARK.status} items={line} />}

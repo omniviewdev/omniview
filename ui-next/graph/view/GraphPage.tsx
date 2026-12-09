@@ -8,6 +8,7 @@ import { useDrawnPage, usePageLocation } from '../../shell/tabs/drawn';
 import { createGraphModel, type GraphModel, type GraphSnapshot } from '../core/model';
 import { sayOf, type Say } from '../core/present';
 import type { HistoryPort, KindsPort, Timers } from '../core/types';
+import { createWindowMemory, type WindowMemory } from '../core/windowMemory';
 import { GRAPH_PAGE, titleOf } from '../route';
 import { LANDMARK, PAGE } from '../words';
 import { Centre } from './Centre';
@@ -57,9 +58,9 @@ function Details({ model, state, say, timeZone }: { readonly model: GraphModel; 
   return <Inspector model={model} state={state} say={say} />;
 }
 
-type BodyProps = HostPageProps & { readonly deps: GraphPageDeps };
+type BodyProps = HostPageProps & { readonly deps: GraphPageDeps; readonly shared: WindowMemory };
 
-function GraphPageBody({ tabs, tabId, connections, openSettings, deps }: BodyProps) {
+function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }: BodyProps) {
   // The route of the entry this page was drawn for: a page the tab left, held on screen while the page it moved to loads, keeps its own and follows nothing.
   const location = usePageLocation(tabs, tabId);
   const route = location?.route;
@@ -91,6 +92,7 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps }: BodyPro
         clock: deps.clock,
         timers: deps.timers,
         follower: deps.follower,
+        window: shared,
       },
       params,
     ),
@@ -113,8 +115,9 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps }: BodyPro
   );
 }
 
-/** The page's definition for the window: registered with `registerHostPage`. Several tabs may show it, each with a model of its own; it is offered in a build that has a history, and a tab of it is named for the resource it shows. */
+/** The page's definition for the window: registered with `registerHostPage`. Several tabs may show it, each with a model of its own; it is offered in a build that has a history, and a tab of it is named for the resource it shows. The tabs of a window share what the page learnt of its connections and the resources it centred. */
 export function createGraphPage(deps: GraphPageDeps): HostPageDefinition {
+  const shared = createWindowMemory();
   return {
     id: GRAPH_PAGE,
     title: PAGE,
@@ -124,6 +127,6 @@ export function createGraphPage(deps: GraphPageDeps): HostPageDefinition {
     followsRoute: true,
     titleOf,
     unavailable: deps.unavailable,
-    Page: (props) => <GraphPageBody {...props} deps={deps} />,
+    Page: (props) => <GraphPageBody {...props} deps={deps} shared={shared} />,
   };
 }

@@ -162,7 +162,7 @@ describe('a layout made from the one before it', () => {
   const place = (graph: SampleGraph, seed?: GraphLayout, kind: GraphLayoutKind = 'rings'): GraphLayout => layoutGraph(buildModel(graph.nodes, graph.edges, 'c'), kind, 2, seed);
 
   /** What a node draws of itself that takes room: its body, and its label when it draws one. */
-  const shapes = (node: PlacedNode): GraphRect[] => [bodyBox(node.x, node.y, node.centre, node.hidden), ...(node.labelled ? [labelRect(node.x, node.y, node.centre, node.side, node.label, node.sublabel)] : [])];
+  const shapes = (node: PlacedNode): GraphRect[] => [bodyBox(node.x, node.y, node.centre, node.hidden), ...(node.labelled ? [labelRect(node.x, node.y, node.centre, node.side, node.label, node.sublabel, node.hidden)] : [])];
 
   /** No body and no label of a node is over the body or the label of another. */
   const apart = (layout: GraphLayout): void => {

@@ -57,6 +57,15 @@ const GAP_KEY: GraphLegend = {
   ],
 };
 
+const SENSE_KEY: GraphLegend = {
+  title: 'Key',
+  entries: [
+    { kind: 'node', state: 'present', label: 'Exists' },
+    { kind: 'edge', state: 'present', label: 'Sense known' },
+    { kind: 'edge', state: 'present', directed: false, label: 'Sense not known' },
+  ],
+};
+
 /** What a caller draws for a time in a gap: what stands is last seen, in its nodes and its connections. */
 const lastKnown = (graph: SampleGraph): SampleGraph => ({
   ...graph,
@@ -138,8 +147,12 @@ function Explore({ graph, label, layout, steps, time, legend, overlay, selected,
 /** The graph around one application, two steps out: select a node, move with the arrow keys, press `N` for its next connection, `L` for the list. */
 export const Live = () => <Explore graph={neighbourhoodGraph()} label="Graph, centred on checkout-api. 2 steps. Showing now." legend={KEY} />;
 
-/** A few nodes only: one step, the connections labelled. */
-export const Basic = () => <Explore graph={basicGraph()} label="Graph, 3 resources and 2 connections, centred on checkout-api." steps={1} />;
+/** A few nodes only: one step, the connections labelled. The application owns the release, a connection with a head; all that is known of the settings is that they are connected, so that line has none (`directed: false`), and the key says so. The list reads it from either end. */
+export const Basic = () => {
+  const graph = basicGraph();
+  const edges = graph.edges.map((edge) => (edge.id === 'e1' ? { ...edge, directed: false } : edge));
+  return <Explore graph={{ ...graph, edges }} label="Graph, 3 resources and 2 connections, centred on checkout-api." steps={1} legend={SENSE_KEY} />;
+};
 
 /** Three steps out, as a real application is: ten resources and seventeen connections. The graph is fitted whole where its labels can be read, with the words of the connections drawn from a scale of 0.6; a graph too large even for that is cut at the edges and reached by panning, and the fit tool shows the whole of it at any scale. */
 export const ThreeSteps = () => <Explore graph={reachGraph()} label="Graph, centred on checkout-api. 3 steps. Showing now." steps={3} />;

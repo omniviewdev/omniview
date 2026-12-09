@@ -12,12 +12,12 @@ export type Carrier = { readonly kind: string; readonly key: string; readonly co
 /** The statement that reads which kinds carry which label keys. */
 export const CARRIERS_STATEMENT = 'CALL graph.catalog({facet: \'labelKeys\'}) YIELD kind, label, count RETURN kind, label, count';
 
-/** The label keys the kinds carry, as an answer holds them, or none when it lacks a column of them: a row that is not one is left out. */
-export function carriersOf(envelope: Envelope): readonly Carrier[] {
+/** The label keys the kinds carry, as an answer holds them, or `undefined` when it lacks a column of them (it is not an answer of this statement): a row that is not one is left out. */
+export function carriersOf(envelope: Envelope): readonly Carrier[] | undefined {
   const at = (name: string): number => envelope.columns.findIndex((column) => column.name === name);
   const [kind, label, count] = [at('kind'), at('label'), at('count')];
   if (kind < 0 || label < 0 || count < 0) {
-    return [];
+    return undefined;
   }
 
   const carriers: Carrier[] = [];
@@ -31,8 +31,11 @@ export function carriersOf(envelope: Envelope): readonly Carrier[] {
   return carriers;
 }
 
-/** The label keys the kinds carry, as the history answered, or none when it refused the statement, did not answer it, or answered in a form the page does not read. Never a failure: the examples are made without them. */
-export function carriersFrom(result: GraphHistoryStatementResult): readonly Carrier[] {
+/** The label keys the kinds carry, as the history answered, or `undefined` when it refused the statement, did not answer it, or answered in a form the page does not read: which keys the kinds carry is then not known, which is not the same as none. */
+export function readCarriers(result: GraphHistoryStatementResult): readonly Carrier[] | undefined {
   const view = answerOf(result, { text: CARRIERS_STATEMENT, at: '' }, 0);
-  return view.kind === 'ready' ? carriersOf(view.envelope) : [];
+  return view.kind === 'ready' ? carriersOf(view.envelope) : undefined;
 }
+
+/** The label keys the kinds carry, as the history answered, or none when it refused the statement, did not answer it, or answered in a form the page does not read. Never a failure: the examples are made without them. */
+export const carriersFrom = (result: GraphHistoryStatementResult): readonly Carrier[] => readCarriers(result) ?? [];

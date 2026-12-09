@@ -6,6 +6,7 @@ import { dimensionLabel, INSPECTOR, LANDMARK, relationshipSense, relationshipTit
 import { Marks } from './Marks';
 import { RecordedFacts } from './RecordedFacts';
 import styles from './Page.module.css';
+import { SchemaCards } from './Schema';
 
 // The details of what is selected: a resource (its identity, the labels and the details that were recorded at the time shown, and the relationships it has in the graph) or a relationship (its two ends, and since when). A resource that is gone, last known or only referred to
 // says so with a mark and a status, and a tip is a name. Reading the details is the model's; this draws what it holds. No sentence stands in it.
@@ -88,12 +89,16 @@ function NodeDetails({ model, state, say, inspector }: Props & { readonly inspec
       meta={state.kindName(address.type)}
       status={node.unresolved ? { role: 'attention', label: INSPECTOR.onlyReferenced } : node.unobserved ? { role: 'attention', label: INSPECTOR.lastKnown } : node.state === 'live' ? { role: 'healthy', label: INSPECTOR.stateExists } : { role: 'stopped', label: node.state === 'historical' ? INSPECTOR.replaced : INSPECTOR.removedTitle }}
       rows={rows}
-      onClose={() => {
-        model.select(undefined);
-      }}
+      onClose={
+        state.selection === undefined
+          ? undefined
+          : () => {
+            model.select(undefined);
+          }
+      }
     >
       {mark === undefined ? null : <Marks marks={[mark]} />}
-      {node.unresolved ? null : <DetailsState model={model} details={details} />}
+      {node.unresolved || state.selection === undefined ? null : <DetailsState model={model} details={details} />}
       {ready?.scanCut === true ? <Marks marks={[{ icon: 'circle-half', tone: 'warning', ...INSPECTOR.marks.timesScan }]} /> : null}
       {ready === undefined ? null : <RecordedFacts recorded={ready.recorded} kindDetails={typeDetailsOf(state, address.type)} />}
       <Relationships state={state} inspector={inspector} />
@@ -127,10 +132,12 @@ function EdgeDetails({ model, state, say, inspector }: Props & { readonly inspec
 }
 
 export function Inspector({ model, state, say }: Props) {
-  const { inspector } = state;
+  const { inspector, schema } = state;
   return (
     <aside className={styles.details} aria-label={LANDMARK.inspector}>
-      {inspector === undefined ? (
+      {schema.shown ? (
+        <SchemaCards model={model} state={state} say={say} />
+      ) : inspector === undefined ? (
         <EmptyState compact icon={INSPECTOR.empty.icon} title={INSPECTOR.empty.title} />
       ) : inspector.kind === 'node' ? (
         <NodeDetails model={model} state={state} say={say} inspector={inspector} />

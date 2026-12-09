@@ -68,7 +68,7 @@ export function whereAt(bands: readonly TimeBand[] | undefined, at: string | und
 // ---- Banners ----
 
 /** What a banner's button does on the graph: the view maps each to the model. */
-export type BannerAction = 'live' | 'retry-graph' | 'retry-changes' | 'retry-coverage' | 'start-of-history';
+export type BannerAction = 'live' | 'retry-graph' | 'retry-changes' | 'retry-coverage' | 'retry-catalog' | 'start-of-history';
 
 /** What a banner's button does over the list of versions. */
 export type HistoryBannerAction = 'retry-history' | 'retry-gaps';

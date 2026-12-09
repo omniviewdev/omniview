@@ -68,7 +68,7 @@ export type GraphNode = {
   readonly visual?: VisualRef | undefined;
 };
 
-/** One connection, drawn from `from` to `to` with an arrow at `to`. An edge that names a node the graph does not hold, or the same node twice, is ignored. */
+/** One connection, drawn from `from` to `to` with an arrow at `to` unless `directed` is `false`. An edge that names a node the graph does not hold, or the same node twice, is ignored. */
 export type GraphEdge = {
   /** Unique in the graph. */
   readonly id: string;
@@ -79,6 +79,11 @@ export type GraphEdge = {
   readonly state: GraphEdgeState;
   readonly mark?: GraphMark | undefined;
   readonly dimmed?: boolean | undefined;
+  /**
+   * Whether the connection reads from `from` to `to`. Default `true`: an arrowhead at `to`. `false` says the sense of the connection is not known: it is drawn as a line with no head, and the list and the text alternative read it from either end ("Connected to Release, owns"),
+   * never as if it ran one way. Say it only of what is not known: a connection whose sense is known keeps its head.
+   */
+  readonly directed?: boolean | undefined;
 };
 
 /**
@@ -102,7 +107,7 @@ export type GraphNouns = { readonly node: GraphNoun; readonly edge: GraphNoun };
  */
 export type GraphLegendEntry =
   | { readonly kind: 'node'; readonly state: GraphNodeState; readonly mark?: GraphMark | undefined; readonly label: string }
-  | { readonly kind: 'edge'; readonly state: GraphEdgeState; readonly mark?: GraphMark | undefined; readonly label: string }
+  | { readonly kind: 'edge'; readonly state: GraphEdgeState; readonly mark?: GraphMark | undefined; readonly directed?: boolean | undefined; readonly label: string }
   | { readonly kind: 'frame'; readonly label: string }
   | { readonly kind: 'more'; readonly label: string; readonly count?: number | undefined };
 
