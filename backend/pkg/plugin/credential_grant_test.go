@@ -118,7 +118,7 @@ func (h *grantHost) requireNothingWritten(why string) {
 	require.Empty(h.t, h.summaries(bindingPluginA), why)
 	for _, seen := range h.events.getEvents() {
 		require.Equal(h.t, EventCredentialChanged, seen.event, "%s: no window is told of a binding", why)
-		require.Equal(h.t, []any{CredentialChangedPayload{PluginID: bindingPluginA, CredentialID: h.token, Change: CredentialChangeCreated}}, seen.data)
+		require.Equal(h.t, []any{CredentialChangedPayload{CredentialID: h.token, Change: CredentialChangeCreated}}, seen.data)
 	}
 }
 
@@ -306,13 +306,13 @@ func TestTheCredentialsAnIssuerReadsAreAllowedByAPersonBeforeARecipeIsMadeOfThem
 	svc := NewCredentialService(f.pm, &testRecordingEmitter{}, approver)
 	svc.grants = noGrants{}
 	recipesBefore := func() []credentialhost.CredentialID {
-		listed, err := svc.ListCredentials(t.Context(), bindingPluginA)
+		listed, err := svc.ListCredentials(t.Context())
 		require.NoError(t, err)
 		return idsOf(listed)
 	}
 	before := recipesBefore()
 
-	_, err := svc.CreateIssuedCredential(t.Context(), bindingPluginA, chainedRequest(map[string]string{"session": string(session), "backup": string(backup)}))
+	_, err := svc.CreateIssuedCredential(t.Context(), chainedRequest(map[string]string{"session": string(session), "backup": string(backup)}))
 
 	requireRefusal(t, err, "CREDENTIAL_GRANT_DENIED", apperror.TypeResourceForbidden)
 	require.Equal(t, []GrantRequest{{
@@ -322,7 +322,7 @@ func TestTheCredentialsAnIssuerReadsAreAllowedByAPersonBeforeARecipeIsMadeOfThem
 	require.Empty(t, f.client.asked(), "and the issuer is not asked for a lease")
 
 	approver.says(nil)
-	made, err := svc.CreateIssuedCredential(t.Context(), bindingPluginA,
+	made, err := svc.CreateIssuedCredential(t.Context(),
 		chainedRequest(map[string]string{"session": string(session), "backup": string(session)}))
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"session": string(session), "backup": string(session)}, made.Issued.Inputs)
@@ -337,7 +337,7 @@ func TestTheCredentialsAnIssuerReadsAreAllowedByAPersonBeforeARecipeIsMadeOfThem
 	// An input that the issuer's plugin cannot name is refused as the recipe refuses it, without a question and without its name: it is the
 	// first by name, so that nothing was asked of the person before it.
 	approver.says(ErrCredentialGrantDenied)
-	_, err = svc.CreateIssuedCredential(t.Context(), bindingPluginA, chainedRequest(map[string]string{"backup": "absent", "session": string(session)}))
+	_, err = svc.CreateIssuedCredential(t.Context(), chainedRequest(map[string]string{"backup": "absent", "session": string(session)}))
 	requireRefusal(t, err, "CREDENTIAL_ISSUER_INPUT_CREDENTIAL_INVALID", apperror.TypeValidation)
 	require.Len(t, approver.questions(), 2, "no question was put for it")
 }
@@ -488,7 +488,7 @@ func TestAFailedLookupOfTheGrantsRefusesTheCallAndNothingIsAskedOrWritten(t *tes
 			svc.grants = failingGrants{err: row.failure}
 
 			_, bindErr := svc.SetCredentialBinding(t.Context(), bindingPluginA, "conn-1", api, string(token), BindingApplyModeNextStart)
-			_, issueErr := svc.CreateIssuedCredential(t.Context(), bindingPluginA,
+			_, issueErr := svc.CreateIssuedCredential(t.Context(),
 				chainedRequest(map[string]string{"session": string(session), "backup": string(session)}))
 
 			for _, err := range []error{bindErr, issueErr} {
@@ -497,9 +497,9 @@ func TestAFailedLookupOfTheGrantsRefusesTheCallAndNothingIsAskedOrWritten(t *tes
 			}
 			require.Empty(t, yes.questions(), "nobody was asked, whoever would have said yes")
 			require.Empty(t, f.listed(bindingPluginA, ""), "no binding was written")
-			listed, err := svc.ListCredentials(t.Context(), bindingPluginA)
+			listed, err := svc.ListCredentials(t.Context())
 			require.NoError(t, err)
-			require.Equal(t, []credentialhost.CredentialID{token}, idsOf(listed), "and no recipe was made")
+			require.ElementsMatch(t, []credentialhost.CredentialID{token, session}, idsOf(listed), "the two that were entered are all that the host has: no recipe was made")
 		})
 	}
 }

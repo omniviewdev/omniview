@@ -19,9 +19,10 @@ import (
 
 func issuedFixtureInfo(p CredentialCreateIssuedParams) CredentialInfo {
 	return CredentialInfo{
-		ID: "issue-1", Plugin: p.PluginID, Type: "core.bearer/v1", Label: p.Label, Status: "ready", Kind: "issued",
+		ID: "issue-1", Type: "core.bearer/v1", Label: p.Label, Status: "ready", Kind: "issued",
 		Issued: &CredentialIssuance{
 			IssuerPlugin: p.IssuerPlugin, Issuer: p.Issuer, Parameters: p.Parameters, IssuerParameters: p.IssuerParameters, Lease: CredentialLease{State: "idle"},
+			Leases: []CredentialConsumerLease{},
 		},
 	}
 }
@@ -50,7 +51,7 @@ func (f *recordingCredentials) ResetRecipe(_ context.Context, p CredentialResetR
 
 func TestIssuedCredentialOperationsReachTheServiceWithTheirParameters(t *testing.T) {
 	create := CredentialCreateIssuedParams{
-		PluginID: "kubernetes", IssuerPlugin: "fakevault", Issuer: "token", Label: "fixture token",
+		IssuerPlugin: "fakevault", Issuer: "token", Label: "fixture token",
 		Parameters:       CredentialIssuedParameters{Candidate: "2m-renewable", MaxLeaseSeconds: 120},
 		IssuerParameters: map[string]string{"role": "view", "namespace": "team-a"},
 	}
@@ -65,12 +66,12 @@ func TestIssuedCredentialOperationsReachTheServiceWithTheirParameters(t *testing
 		{"credentials.candidates", map[string]any{"issuerPlugin": "fakevault", "issuer": "token"}, false, "candidates",
 			CredentialCandidatesParams{IssuerPlugin: "fakevault", Issuer: "token"}},
 		{"credentials.create-issued", map[string]any{
-			"pluginID": "kubernetes", "issuerPlugin": "fakevault", "issuer": "token", "label": "fixture token",
+			"issuerPlugin": "fakevault", "issuer": "token", "label": "fixture token",
 			"parameters":       map[string]any{"candidate": "2m-renewable", "maxLeaseSeconds": 120},
 			"issuerParameters": map[string]any{"role": "view", "namespace": "team-a"},
 		}, true, "create-issued", create},
-		{"credentials.reset-recipe", map[string]any{"pluginID": "kubernetes", "credentialID": "issue-1"}, true, "reset-recipe",
-			CredentialResetRecipeParams{PluginID: "kubernetes", CredentialID: "issue-1"}},
+		{"credentials.reset-recipe", map[string]any{"credentialID": "issue-1"}, true, "reset-recipe",
+			CredentialResetRecipeParams{CredentialID: "issue-1"}},
 	} {
 		t.Run(tt.operation, func(t *testing.T) {
 			service := &recordingCredentials{}
@@ -113,7 +114,7 @@ func TestIssuedCredentialResultsAreTheAnswersOfTheService(t *testing.T) {
 		t.Fatalf("candidates %s", read.Result)
 	}
 	change := waitOperation(t, s, send(t, s, "credentials.create-issued", map[string]any{
-		"pluginID": "kubernetes", "issuerPlugin": "fakevault", "issuer": "token", "label": "l",
+		"issuerPlugin": "fakevault", "issuer": "token", "label": "l",
 		"parameters":       map[string]any{"candidate": "c", "maxLeaseSeconds": 0},
 		"issuerParameters": map[string]any{"role": "view"},
 	}, nil))
@@ -123,7 +124,7 @@ func TestIssuedCredentialResultsAreTheAnswersOfTheService(t *testing.T) {
 		t.Fatalf("create-issued %s", change.Result)
 	}
 	var reset CredentialRecipeReset
-	change = waitOperation(t, s, send(t, s, "credentials.reset-recipe", map[string]any{"pluginID": "kubernetes", "credentialID": "issue-1"}, nil))
+	change = waitOperation(t, s, send(t, s, "credentials.reset-recipe", map[string]any{"credentialID": "issue-1"}, nil))
 	if json.Unmarshal(change.Result, &reset) != nil || !reset.Reset {
 		t.Fatalf("reset-recipe %s", change.Result)
 	}
@@ -133,7 +134,7 @@ func TestIssuedCredentialResultsAreTheAnswersOfTheService(t *testing.T) {
 func TestIssuedCredentialParametersAreHeldToTheirSchemas(t *testing.T) {
 	parameters := map[string]any{"candidate": "c", "maxLeaseSeconds": 120}
 	create := func(change func(map[string]any)) map[string]any {
-		params := map[string]any{"pluginID": "p", "issuerPlugin": "i", "issuer": "token", "label": "l", "parameters": parameters}
+		params := map[string]any{"issuerPlugin": "i", "issuer": "token", "label": "l", "parameters": parameters}
 		change(params)
 		return params
 	}
@@ -157,7 +158,9 @@ func TestIssuedCredentialParametersAreHeldToTheirSchemas(t *testing.T) {
 		{"an issuer parameter that is not text", "credentials.create-issued", create(func(p map[string]any) { p["issuerParameters"] = map[string]any{"role": 7} })},
 		{"an issuer parameter that is an object", "credentials.create-issued", create(func(p map[string]any) { p["issuerParameters"] = map[string]any{"role": map[string]any{"a": "b"}} })},
 		{"a recipe made as material is", "credentials.create-issued", create(func(p map[string]any) { p["material"] = map[string]string{"token": materialCanary} })},
-		{"a reset with a label", "credentials.reset-recipe", map[string]any{"pluginID": "p", "credentialID": "c", "label": "l"}},
+		{"a recipe for the plugin of a consumer, which a recipe has none of", "credentials.create-issued", create(func(p map[string]any) { p["pluginID"] = "p" })},
+		{"a reset with a label", "credentials.reset-recipe", map[string]any{"credentialID": "c", "label": "l"}},
+		{"a reset with a plugin", "credentials.reset-recipe", map[string]any{"pluginID": "p", "credentialID": "c"}},
 		{"a reset that is null", "credentials.reset-recipe", nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -207,8 +210,8 @@ func TestAnIssuedCredentialRefusalKeepsItsCodeItsSentenceAndItsExit(t *testing.T
 				t.Fatalf("read: %+v %v", read, err)
 			}
 			for operation, params := range map[string]any{
-				"credentials.create-issued": CredentialCreateIssuedParams{PluginID: "p", IssuerPlugin: "i", Issuer: "token", Label: "l"},
-				"credentials.reset-recipe":  CredentialResetRecipeParams{PluginID: "p", CredentialID: "c"},
+				"credentials.create-issued": CredentialCreateIssuedParams{IssuerPlugin: "i", Issuer: "token", Label: "l"},
+				"credentials.reset-recipe":  CredentialResetRecipeParams{CredentialID: "c"},
 			} {
 				accepted, callErr := client.Call(context.Background(), operation, params)
 				if callErr != nil {

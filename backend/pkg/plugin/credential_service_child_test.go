@@ -93,22 +93,22 @@ func TestAUserCarriesACredentialFromEntryToARunningConnectionThroughTheService(t
 	require.Contains(t, accepted, tokenOf(plugin), "the slot says which types it takes")
 
 	require.Equal(t, CredentialStoreStatus{Usable: true, Reason: "", Recovery: StoreRecoveryNone}, c.svc.GetCredentialStoreStatus(ctx))
-	listed, err := c.svc.ListCredentials(ctx, plugin)
+	listed, err := c.svc.ListCredentials(ctx)
 	require.NoError(t, err)
 	require.NotNil(t, listed)
 	require.Empty(t, listed, "a plugin has no credential until a user enters one")
 
-	first, err := c.svc.CreateCredential(ctx, plugin, tokenRequest(t, "work token", "secret-1"))
+	first, err := c.svc.CreateCredential(ctx, tokenRequest(t, "work token", "secret-1"))
 	require.NoError(t, err)
 	require.Equal(t, CredentialInfo{
-		ID: first.ID, Plugin: plugin, Type: tokenOf(plugin), Label: "work token", Created: first.Created, Updated: first.Updated,
+		ID: first.ID, Type: tokenOf(plugin), Label: "work token", Created: first.Created, Updated: first.Updated,
 		Revision: 1, Status: CredentialReady, Kind: CredentialKindStored,
 	}, first)
 	require.NotZero(t, first.Created)
-	listed, err = c.svc.ListCredentials(ctx, plugin)
+	listed, err = c.svc.ListCredentials(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []CredentialInfo{first}, listed)
-	require.Equal(t, []any{CredentialChangedPayload{PluginID: plugin, CredentialID: first.ID, Change: CredentialChangeCreated}},
+	require.Equal(t, []any{CredentialChangedPayload{CredentialID: first.ID, Change: CredentialChangeCreated}},
 		c.told(EventCredentialChanged))
 
 	result, err := c.svc.SetCredentialBinding(ctx, plugin, conn, api, string(first.ID), BindingApplyModeNextStart)
@@ -124,19 +124,19 @@ func TestAUserCarriesACredentialFromEntryToARunningConnectionThroughTheService(t
 	require.NoError(t, c.start(conn))
 	require.Equal(t, "ok:1:"+digestOf("secret-1"), c.check(conn), "the plugin's client leases what the user entered")
 
-	replaced, err := c.svc.ReplaceCredentialMaterial(ctx, plugin, string(first.ID), materialOf(t, map[string]string{"token": "secret-2"}))
+	replaced, err := c.svc.ReplaceCredentialMaterial(ctx, string(first.ID), materialOf(t, map[string]string{"token": "secret-2"}))
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), replaced.Revision)
 	require.Equal(t, first.ID, replaced.ID)
 	require.Equal(t, "ok:2:"+digestOf("secret-2"), c.check(conn), "the running client reads the replacement, at revision 2")
 
-	renamed, err := c.svc.RenameCredential(ctx, plugin, string(first.ID), "personal token")
+	renamed, err := c.svc.RenameCredential(ctx, string(first.ID), "personal token")
 	require.NoError(t, err)
 	require.Equal(t, "personal token", renamed.Label)
 	require.Equal(t, uint64(2), renamed.Revision, "a rename is not a change of what the credential holds")
 	require.Equal(t, "ok:2:"+digestOf("secret-2"), c.check(conn))
 
-	second, err := c.svc.CreateCredential(ctx, plugin, tokenRequest(t, "other token", "secret-3"))
+	second, err := c.svc.CreateCredential(ctx, tokenRequest(t, "other token", "secret-3"))
 	require.NoError(t, err)
 	result, err = c.svc.SetCredentialBinding(ctx, plugin, conn, api, string(second.ID), BindingApplyModeNow)
 	require.NoError(t, err)
@@ -156,7 +156,7 @@ func TestAUserCarriesACredentialFromEntryToARunningConnectionThroughTheService(t
 	result, err = c.svc.SetCredentialBinding(ctx, plugin, conn, api, string(first.ID), BindingApplyModeNextStart)
 	require.NoError(t, err)
 	require.Equal(t, BindingResultNextStart, result.Result)
-	require.NoError(t, c.svc.DeleteCredential(ctx, plugin, string(first.ID)))
+	require.NoError(t, c.svc.DeleteCredential(ctx, string(first.ID)))
 	views, err = c.svc.ListCredentialBindings(ctx, plugin, conn)
 	require.NoError(t, err)
 	require.Equal(t, []CredentialBindingView{{Plugin: plugin, Connection: conn, Slot: api, Credential: first.ID, Exists: false, Status: ""}}, views,
@@ -210,7 +210,7 @@ func TestAUserEntersAndBindsACredentialOfTheAWSTypeThatAPluginsSlotAcceptsThroug
 		"session_token secret=true required=false aws-session-token",
 	}, fields)
 
-	_, err := c.svc.CreateCredential(ctx, plugin, CreateCredentialRequest{
+	_, err := c.svc.CreateCredential(ctx, CreateCredentialRequest{
 		Type: credential.TypeAWSCredentials, Label: "AWS keys", Material: materialOf(t, map[string]string{"access_key_id": secret}),
 	})
 	refusal := asAppError(t, err)
@@ -218,7 +218,7 @@ func TestAUserEntersAndBindsACredentialOfTheAWSTypeThatAPluginsSlotAcceptsThroug
 	require.Equal(t, "secret_access_key", refusal.Instance)
 	require.NotContains(t, refusal.Error(), secret)
 
-	created, err := c.svc.CreateCredential(ctx, plugin, CreateCredentialRequest{
+	created, err := c.svc.CreateCredential(ctx, CreateCredentialRequest{
 		Type: credential.TypeAWSCredentials, Label: "AWS keys",
 		Material: materialOf(t, map[string]string{"access_key_id": "AKIAEXAMPLE", "secret_access_key": secret}),
 	})
@@ -237,7 +237,7 @@ func TestTheServiceRefusesWhatTheCredentialAPIRefusesWithTypedErrors(t *testing.
 	c := newServiceChain(t)
 	ctx := t.Context()
 	plugin := credentialPluginID
-	first, err := c.svc.CreateCredential(ctx, plugin, tokenRequest(t, "work token", "secret-1"))
+	first, err := c.svc.CreateCredential(ctx, tokenRequest(t, "work token", "secret-1"))
 	require.NoError(t, err)
 	before := c.told(EventCredentialChanged)
 
@@ -258,20 +258,18 @@ func TestTheServiceRefusesWhatTheCredentialAPIRefusesWithTypedErrors(t *testing.
 		"a label that is too long":                {longLabel, "CREDENTIAL_LABEL_INVALID", ""},
 		"a field that is too large":               {large, "CREDENTIAL_FIELD_TOO_LARGE", "token"},
 	} {
-		_, refused := c.svc.CreateCredential(ctx, plugin, row.request)
+		_, refused := c.svc.CreateCredential(ctx, row.request)
 		failure := asAppError(t, refused)
 		require.Equal(t, row.code, failure.Code, name)
 		require.Equal(t, apperror.TypeValidation, failure.Type, name)
 		require.Equal(t, row.field, failure.Instance, name)
 	}
 
-	_, err = c.svc.CreateCredential(ctx, "plugin-that-is-not-loaded", tokenRequest(t, "label", "secret-1"))
-	require.Equal(t, "CREDENTIAL_PLUGIN_NOT_BOUND", asAppError(t, err).Code)
-	_, err = c.svc.RenameCredential(ctx, plugin, "01234567890123456789012345", "label")
+	_, err = c.svc.RenameCredential(ctx, "01234567890123456789012345", "label")
 	require.Equal(t, "CREDENTIAL_NOT_FOUND", asAppError(t, err).Code)
-	_, err = c.svc.ReplaceCredentialMaterial(ctx, plugin, "01234567890123456789012345", materialOf(t, map[string]string{"token": "x"}))
+	_, err = c.svc.ReplaceCredentialMaterial(ctx, "01234567890123456789012345", materialOf(t, map[string]string{"token": "x"}))
 	require.Equal(t, "CREDENTIAL_NOT_FOUND", asAppError(t, err).Code)
-	require.Equal(t, "CREDENTIAL_NOT_FOUND", asAppError(t, c.svc.DeleteCredential(ctx, plugin, "01234567890123456789012345")).Code)
+	require.Equal(t, "CREDENTIAL_NOT_FOUND", asAppError(t, c.svc.DeleteCredential(ctx, "01234567890123456789012345")).Code)
 	_, err = c.svc.SetCredentialBinding(ctx, plugin, "conn-1", "no-such-slot", string(first.ID), BindingApplyModeNextStart)
 	require.Equal(t, "CREDENTIAL_BINDING_SLOT_UNKNOWN", asAppError(t, err).Code)
 	_, err = c.svc.SetCredentialBinding(ctx, plugin, "conn-1", api, "01234567890123456789012345", BindingApplyModeNextStart)
@@ -313,7 +311,7 @@ func TestAHostWithNoKeychainAndNoStoreFileAnswersEmptyAndRefusesToCreateAndWrite
 	before := filesOf(t, root)
 
 	require.Equal(t, CredentialStoreStatus{Usable: false, Reason: StoredReasonNoCustody, Recovery: StoreRecoveryUser}, c.svc.GetCredentialStoreStatus(ctx))
-	listed, err := c.svc.ListCredentials(ctx, credentialPluginID)
+	listed, err := c.svc.ListCredentials(ctx)
 	require.NoError(t, err)
 	require.NotNil(t, listed)
 	require.Empty(t, listed)
@@ -323,7 +321,7 @@ func TestAHostWithNoKeychainAndNoStoreFileAnswersEmptyAndRefusesToCreateAndWrite
 	require.Empty(t, views)
 	require.Equal(t, DeclarationsKnown, c.svc.GetCredentialDeclarations(credentialPluginID).Reason)
 
-	_, err = c.svc.CreateCredential(ctx, credentialPluginID, tokenRequest(t, "work token", "secret-1"))
+	_, err = c.svc.CreateCredential(ctx, tokenRequest(t, "work token", "secret-1"))
 	failure := asAppError(t, err)
 	require.Equal(t, "CREDENTIAL_NO_KEYCHAIN", failure.Code)
 	require.Equal(t, apperror.TypeCredentialStoreUnavailable, failure.Type)
@@ -339,7 +337,7 @@ func TestAHostWithNoKeychainAndNoStoreFileAnswersEmptyAndRefusesToCreateAndWrite
 func TestAStoreThatCannotBeUsedIsToldWithItsReasonAndTheWindowsAreToldOfEachChange(t *testing.T) {
 	c := newServiceChain(t)
 	ctx := t.Context()
-	first, err := c.svc.CreateCredential(ctx, credentialPluginID, tokenRequest(t, "work token", "secret-1"))
+	first, err := c.svc.CreateCredential(ctx, tokenRequest(t, "work token", "secret-1"))
 	require.NoError(t, err)
 	require.Equal(t, CredentialStoreStatus{Usable: true, Reason: "", Recovery: StoreRecoveryNone}, c.svc.GetCredentialStoreStatus(ctx))
 	require.Empty(t, c.told(EventCredentialStoreStatusChanged), "the first reading is not a change")
@@ -353,11 +351,11 @@ func TestAStoreThatCannotBeUsedIsToldWithItsReasonAndTheWindowsAreToldOfEachChan
 	require.Equal(t, status, c.svc.GetCredentialStoreStatus(ctx))
 	require.Len(t, c.told(EventCredentialStoreStatusChanged), 1, "the same state is told once")
 
-	_, err = c.svc.ListCredentials(ctx, credentialPluginID)
+	_, err = c.svc.ListCredentials(ctx)
 	failure := asAppError(t, err)
 	require.Equal(t, apperror.TypeCredentialStoreUnavailable, failure.Type)
 	require.Equal(t, 424, failure.Status)
-	_, err = c.svc.RenameCredential(ctx, credentialPluginID, string(first.ID), "label")
+	_, err = c.svc.RenameCredential(ctx, string(first.ID), "label")
 	require.Equal(t, apperror.TypeCredentialStoreUnavailable, asAppError(t, err).Type)
 
 	unlock()
@@ -383,13 +381,13 @@ func TestWhatAUserEntersAsMaterialLeavesTheHostNowhere(t *testing.T) {
 		}
 	}
 
-	created, err := c.svc.CreateCredential(ctx, plugin, tokenRequest(t, labelSentinel, serviceSentinel))
+	created, err := c.svc.CreateCredential(ctx, tokenRequest(t, labelSentinel, serviceSentinel))
 	require.NoError(t, err)
 	see("created", created)
-	replaced, err := c.svc.ReplaceCredentialMaterial(ctx, plugin, string(created.ID), materialOf(t, map[string]string{"token": serviceSentinel + "-2"}))
+	replaced, err := c.svc.ReplaceCredentialMaterial(ctx, string(created.ID), materialOf(t, map[string]string{"token": serviceSentinel + "-2"}))
 	require.NoError(t, err)
 	see("replaced", replaced)
-	listed, err := c.svc.ListCredentials(ctx, plugin)
+	listed, err := c.svc.ListCredentials(ctx)
 	require.NoError(t, err)
 	see("listed", listed)
 	result, err := c.svc.SetCredentialBinding(ctx, plugin, "conn-1", api, string(created.ID), BindingApplyModeNow)
@@ -413,12 +411,12 @@ func TestWhatAUserEntersAsMaterialLeavesTheHostNowhere(t *testing.T) {
 			Type: tokenOf(plugin), Label: serviceSentinel, Material: materialOf(t, map[string]string{"other": serviceSentinel}),
 		},
 	} {
-		_, refused := c.svc.CreateCredential(ctx, plugin, request)
+		_, refused := c.svc.CreateCredential(ctx, request)
 		require.Error(t, refused, name)
 		see(name, refused)
 		seen = append(seen, refused.Error(), fmt.Sprintf("%+v", asAppError(t, refused).Err))
 	}
-	_, err = c.svc.ReplaceCredentialMaterial(ctx, plugin, serviceSentinel, materialOf(t, map[string]string{"token": serviceSentinel}))
+	_, err = c.svc.ReplaceCredentialMaterial(ctx, serviceSentinel, materialOf(t, map[string]string{"token": serviceSentinel}))
 	require.Error(t, err)
 	seen = append(seen, err.Error())
 
@@ -457,7 +455,7 @@ func TestAChangeThatWasMadeIsToldAsMadeWhenTheStoreCannotBeReadAgainRightAfterIt
 	c := newServiceChain(t)
 	ctx := t.Context()
 	plugin := credentialPluginID
-	first, err := c.svc.CreateCredential(ctx, plugin, tokenRequest(t, "work token", "secret-1"))
+	first, err := c.svc.CreateCredential(ctx, tokenRequest(t, "work token", "secret-1"))
 	require.NoError(t, err)
 
 	var unlock func()
@@ -469,31 +467,31 @@ func TestAChangeThatWasMadeIsToldAsMadeWhenTheStoreCannotBeReadAgainRightAfterIt
 		return written
 	}
 	c.hooks().hooks(nil, lockedByTheWrite)
-	renamed, err := c.svc.RenameCredential(ctx, plugin, string(first.ID), "personal token")
+	renamed, err := c.svc.RenameCredential(ctx, string(first.ID), "personal token")
 	require.NoError(t, err, "a rename that was made is not a failure")
 	require.NotNil(t, unlock, "the keychain locked after the write")
 	require.Equal(t, CredentialInfo{
-		ID: first.ID, Plugin: plugin, Type: tokenOf(plugin), Label: "personal token", Created: first.Created, Updated: renamed.Updated,
+		ID: first.ID, Type: tokenOf(plugin), Label: "personal token", Created: first.Created, Updated: renamed.Updated,
 		Revision: 1, Status: CredentialReady, Kind: CredentialKindStored,
 	}, renamed, "the rename keeps the type, the revision and the status that the host knew")
 	require.False(t, renamed.Updated.Before(first.Updated))
 	unlock()
-	listed, err := c.svc.ListCredentials(ctx, plugin)
+	listed, err := c.svc.ListCredentials(ctx)
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
 	require.Equal(t, "personal token", listed[0].Label, "and the rename is in the store")
 
 	unlock = nil
 	c.hooks().hooks(nil, lockedByTheWrite)
-	replaced, err := c.svc.ReplaceCredentialMaterial(ctx, plugin, string(first.ID), materialOf(t, map[string]string{"token": "secret-2"}))
+	replaced, err := c.svc.ReplaceCredentialMaterial(ctx, string(first.ID), materialOf(t, map[string]string{"token": "secret-2"}))
 	require.NoError(t, err, "a replacement that was made is not a failure")
 	require.NotNil(t, unlock, "the keychain locked after the write")
 	require.Equal(t, CredentialInfo{
-		ID: first.ID, Plugin: plugin, Type: tokenOf(plugin), Label: "personal token", Created: first.Created, Updated: replaced.Updated,
+		ID: first.ID, Type: tokenOf(plugin), Label: "personal token", Created: first.Created, Updated: replaced.Updated,
 		Revision: 2, Status: CredentialReady, Kind: CredentialKindStored,
 	}, replaced, "the replacement is at the revision that it made, with the label and the type that the host knew")
 	unlock()
-	listed, err = c.svc.ListCredentials(ctx, plugin)
+	listed, err = c.svc.ListCredentials(ctx)
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), listed[0].Revision, "and the replacement is in the store")
 }

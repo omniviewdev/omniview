@@ -220,7 +220,7 @@ func (f *resetFixture) requireFirstRun(keyLeft bool) {
 	assert.Empty(f.t, f.table(resetPlugin, "conn-1"), "the table of the manager is dropped")
 	assert.Empty(f.t, f.table(resetPlugin, "conn-2"))
 	assert.Equal(f.t, credentialstore.Empty, f.open(f.t.Context()).State(), "a store opened now finds a first run")
-	listed, err := f.svc.ListCredentials(f.t.Context(), resetPlugin)
+	listed, err := f.svc.ListCredentials(f.t.Context())
 	require.NoError(f.t, err)
 	assert.Empty(f.t, listed)
 	bindings, err := f.svc.ListCredentialBindings(f.t.Context(), resetPlugin, "")
@@ -336,7 +336,7 @@ func TestAResetOfEachStateOfTheStoreEndsInAFirstRunStoreAndTellsEveryoneThroughT
 				assert.Equal(t, [][]any{{status}}, f.told(EventCredentialStoreStatusChanged), "a status that moved is told")
 			}
 			if state.usable {
-				created, createErr := f.svc.CreateCredential(t.Context(), resetPlugin, CreateCredentialRequest{
+				created, createErr := f.svc.CreateCredential(t.Context(), CreateCredentialRequest{
 					Type: tokenOf(resetPlugin), Label: "after", Material: materialOf(t, map[string]string{"token": "after-the-reset"}),
 				})
 				require.NoError(t, createErr, "a credential can be entered again")
@@ -366,7 +366,7 @@ func TestAResetThatIsNotAskedForByItsNameErasesNothingAndIsRefusedWithItsOwnCode
 	f.requireOnDisk()
 	assert.Empty(t, f.hooks.beside(), "the store was not asked for anything")
 	assert.Empty(t, f.told(EventCredentialStoreReset))
-	listed, err := f.svc.ListCredentials(t.Context(), resetPlugin)
+	listed, err := f.svc.ListCredentials(t.Context())
 	require.NoError(t, err)
 	assert.Len(t, listed, 2, "both credentials are there")
 	select {
@@ -521,7 +521,7 @@ func resetRivals() []resetRival {
 			},
 			resetWaits: [2]string{"(*CredentialRecords).reset", "select"}, waitsForReset: [2]string{"(*StoredCredentials).Create", "select"},
 			after: func(t *testing.T, f *resetFixture, _ resetHolds, resetFirst bool) {
-				listed, err := f.svc.ListCredentials(t.Context(), resetPlugin)
+				listed, err := f.svc.ListCredentials(t.Context())
 				require.NoError(t, err)
 				if resetFirst {
 					assert.Len(t, listed, 1, "a write that comes after the reset finds the store a first run's, and is the only record in it")
@@ -995,11 +995,11 @@ func TestTheResetRunsAmongWritesReadsAndChangesWithoutARaceAndLeavesAFirstRun(t 
 	}
 	ctx := t.Context()
 	spin(func(int) {
-		_, _ = f.svc.CreateCredential(ctx, resetPlugin, CreateCredentialRequest{
+		_, _ = f.svc.CreateCredential(ctx, CreateCredentialRequest{
 			Type: tokenOf(resetPlugin), Label: "racing", Material: materialOf(t, map[string]string{"token": "racing-" + resetSentinel}),
 		})
 	})
-	spin(func(int) { _, _ = f.svc.ListCredentials(ctx, resetPlugin) })
+	spin(func(int) { _, _ = f.svc.ListCredentials(ctx) })
 	spin(func(int) { _, _ = f.pm.StoredCredentials().Lease(ctx, who(resetPlugin), s.first) })
 	spin(func(int) {
 		_, _ = f.pm.SetCredentialBinding(ctx, resetPlugin, "conn-1", "api", s.first, BindingApplyAtNextStart)

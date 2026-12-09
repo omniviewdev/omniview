@@ -276,9 +276,9 @@ func (f *issuedService) requireAskRefused(t *testing.T, code string) {
 	t.Helper()
 	_, listErr := f.service.ListCredentialCandidates(t.Context(), issuerOne, "k8s")
 	requireTold(t, listErr, code)
-	_, createErr := f.service.CreateIssuedCredential(t.Context(), bindingPluginA, issuedRequest("ttl60s"))
+	_, createErr := f.service.CreateIssuedCredential(t.Context(), issuedRequest("ttl60s"))
 	requireTold(t, createErr, code)
-	recipes, err := f.service.ListCredentials(t.Context(), bindingPluginA)
+	recipes, err := f.service.ListCredentials(t.Context())
 	require.NoError(t, err)
 	require.Empty(t, recipes, "nothing was written")
 	require.Empty(t, f.events.names(), "and nobody was told")
@@ -310,10 +310,10 @@ func TestAPluginBuiltWithTheSDKIsAskedForItsCandidatesOverItsRealWireAndTheyAreL
 			TargetClaims:  []CredentialTargetClaim{{Kind: credential.ClaimOrigin, Value: "https://cluster.example"}},
 		},
 	}, candidates)
-	made, err := f.service.CreateIssuedCredential(t.Context(), bindingPluginA, issuedRequest("admin"))
+	made, err := f.service.CreateIssuedCredential(t.Context(), issuedRequest("admin"))
 	require.NoError(t, err)
 	require.Equal(t, "admin", made.Issued.Parameters.Candidate)
-	_, err = f.service.CreateIssuedCredential(t.Context(), bindingPluginA, issuedRequest("not-offered"))
+	_, err = f.service.CreateIssuedCredential(t.Context(), issuedRequest("not-offered"))
 	requireTold(t, err, "CREDENTIAL_CANDIDATE_INVALID")
 }
 
@@ -511,7 +511,7 @@ func TestAnAskOfAnIssuerForItsCandidatesHasADeadlineOfTenSecondsFromWhenItIsMade
 			return err
 		},
 		"when a recipe is made": func(f *issuedService) error {
-			_, err := f.service.CreateIssuedCredential(f.t.Context(), bindingPluginA, issuedRequest("ttl60s"))
+			_, err := f.service.CreateIssuedCredential(f.t.Context(), issuedRequest("ttl60s"))
 			return err
 		},
 	} {
@@ -567,7 +567,7 @@ func TestAnIssuerThatNeverAnswersIsLeftAtTheDeadlineOfTheAskAndTheCallToItIsEnde
 			return err
 		},
 		"when a recipe is made": func(ctx context.Context) error {
-			_, err := f.service.CreateIssuedCredential(ctx, bindingPluginA, issuedRequest("ttl60s"))
+			_, err := f.service.CreateIssuedCredential(ctx, issuedRequest("ttl60s"))
 			return err
 		},
 	} {
@@ -584,7 +584,7 @@ func TestAnIssuerThatNeverAnswersIsLeftAtTheDeadlineOfTheAskAndTheCallToItIsEnde
 			require.Zero(t, f.waiting(issuerOne, "k8s"), "and the ask is over")
 		})
 	}
-	recipes, err := f.service.ListCredentials(t.Context(), bindingPluginA)
+	recipes, err := f.service.ListCredentials(t.Context())
 	require.NoError(t, err)
 	require.Empty(t, recipes, "nothing was written")
 }
@@ -632,7 +632,7 @@ func TestCallersThatAskOneIssuerForItsCandidatesAtOnceAreAnsweredByOneAsk(t *tes
 	}
 	for i := range creators {
 		go func() {
-			_, err := f.service.CreateIssuedCredential(t.Context(), bindingPluginA, CreateIssuedCredentialRequest{
+			_, err := f.service.CreateIssuedCredential(t.Context(), CreateIssuedCredentialRequest{
 				IssuerPlugin: issuerOne, Issuer: "k8s", Label: fmt.Sprintf("the issued one, %d", i), Parameters: IssuedParameters{Candidate: "ttl60s"},
 			})
 			creations <- err
@@ -653,7 +653,7 @@ func TestCallersThatAskOneIssuerForItsCandidatesAtOnceAreAnsweredByOneAsk(t *tes
 		require.NoError(t, receive(t, creations, "a creation is answered"))
 	}
 	require.Equal(t, 1, script.count(), "and it was asked once for all of them")
-	recipes, err := f.service.ListCredentials(t.Context(), bindingPluginA)
+	recipes, err := f.service.ListCredentials(t.Context())
 	require.NoError(t, err)
 	require.Len(t, recipes, creators, "every recipe was made")
 	require.Zero(t, f.waiting(issuerOne, "k8s"), "and the ask is over")
@@ -842,7 +842,7 @@ func TestAnIssuedCredentialWhoseIssuerPluginRunsButDoesNotOfferTheIssuerAnyMoreI
 			lease := f.leaseState(id)
 			require.Equal(t, IssuedLeaseIssuerUnavailable, lease.State, "the plugin runs, and the credential cannot be asked of it")
 			require.Equal(t, served.Expires, lease.Expires, "and the lease that the host holds is served until it ends")
-			listed, err := f.service.ListCredentials(t.Context(), bindingPluginA)
+			listed, err := f.service.ListCredentials(t.Context())
 			require.NoError(t, err)
 			require.Equal(t, CredentialReady, listed[0].Status, "which is not a credential that needs a person")
 
@@ -869,7 +869,7 @@ func TestACallerThatHasGivenUpAlreadyBeginsNoAskOfTheIssuer(t *testing.T) {
 	cancel()
 
 	_, listErr := f.service.ListCredentialCandidates(gaveUp, issuerOne, "k8s")
-	_, createErr := f.service.CreateIssuedCredential(gaveUp, bindingPluginA, issuedRequest("ttl60s"))
+	_, createErr := f.service.CreateIssuedCredential(gaveUp, issuedRequest("ttl60s"))
 
 	require.Equal(t, apperror.Cancelled().Type, asAppError(t, listErr).Type)
 	require.Equal(t, apperror.Cancelled().Type, asAppError(t, createErr).Type)

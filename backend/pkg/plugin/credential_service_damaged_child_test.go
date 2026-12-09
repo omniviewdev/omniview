@@ -70,9 +70,9 @@ func TestAUserGetsOutOfADamagedCredentialThroughTheService(t *testing.T) {
 	c := newServiceChain(t)
 	ctx := t.Context()
 	plugin := credentialPluginID
-	good, err := c.svc.CreateCredential(ctx, plugin, tokenRequest(t, "good token", "secret-good"))
+	good, err := c.svc.CreateCredential(ctx, tokenRequest(t, "good token", "secret-good"))
 	require.NoError(t, err)
-	bad, err := c.svc.CreateCredential(ctx, plugin, tokenRequest(t, "bad token", "secret-bad"))
+	bad, err := c.svc.CreateCredential(ctx, tokenRequest(t, "bad token", "secret-bad"))
 	require.NoError(t, err)
 	for connection, credential := range map[string]credentialhost.CredentialID{"conn-1": good.ID, "conn-2": bad.ID} {
 		_, err = c.svc.SetCredentialBinding(ctx, plugin, connection, api, string(credential), BindingApplyModeNextStart)
@@ -81,10 +81,10 @@ func TestAUserGetsOutOfADamagedCredentialThroughTheService(t *testing.T) {
 	damage := damagingOverChain(c.bindingChain)
 	damage.mark(string(bad.ID))
 
-	listed, err := c.svc.ListCredentials(ctx, plugin)
+	listed, err := c.svc.ListCredentials(ctx)
 	require.NoError(t, err)
 	require.Len(t, listed, 2)
-	require.Equal(t, CredentialInfo{ID: bad.ID, Plugin: plugin, Status: CredentialDamaged}, listed[0],
+	require.Equal(t, CredentialInfo{ID: bad.ID, Status: CredentialDamaged}, listed[0],
 		"its id and that it is damaged: nothing else is known of it")
 	require.Equal(t, good, listed[1])
 	views, err := c.svc.ListCredentialBindings(ctx, plugin, "conn-2")
@@ -98,17 +98,17 @@ func TestAUserGetsOutOfADamagedCredentialThroughTheService(t *testing.T) {
 	require.NoError(t, c.start("conn-1"), "a connection bound to the other credential starts")
 	require.Equal(t, "ok:1:"+digestOf("secret-good"), c.check("conn-1"))
 
-	_, err = c.svc.ReplaceCredentialMaterial(ctx, plugin, string(bad.ID), materialOf(t, map[string]string{"token": "secret-new"}))
+	_, err = c.svc.ReplaceCredentialMaterial(ctx, string(bad.ID), materialOf(t, map[string]string{"token": "secret-new"}))
 	require.Equal(t, "CREDENTIAL_RECORD_UNREADABLE", asAppError(t, err).Code)
-	_, err = c.svc.RenameCredential(ctx, plugin, string(bad.ID), "renamed")
+	_, err = c.svc.RenameCredential(ctx, string(bad.ID), "renamed")
 	require.Equal(t, "CREDENTIAL_RECORD_UNREADABLE", asAppError(t, err).Code)
 	_, err = c.svc.SetCredentialBinding(ctx, plugin, "conn-3", api, string(bad.ID), BindingApplyModeNextStart)
 	require.Equal(t, "CREDENTIAL_RECORD_UNREADABLE", asAppError(t, err).Code)
 
-	require.NoError(t, c.svc.DeleteCredential(ctx, plugin, string(bad.ID)))
+	require.NoError(t, c.svc.DeleteCredential(ctx, string(bad.ID)))
 	told := c.told(EventCredentialChanged)
-	require.Equal(t, CredentialChangedPayload{PluginID: plugin, CredentialID: bad.ID, Change: CredentialChangeDeleted}, told[len(told)-1])
-	listed, err = c.svc.ListCredentials(ctx, plugin)
+	require.Equal(t, CredentialChangedPayload{CredentialID: bad.ID, Change: CredentialChangeDeleted}, told[len(told)-1])
+	listed, err = c.svc.ListCredentials(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []CredentialInfo{good}, listed)
 	views, err = c.svc.ListCredentialBindings(ctx, plugin, "conn-2")
@@ -126,7 +126,7 @@ func TestAPluginsRejectionOfACredentialIsToldToTheWindowsAndListsTheCredentialAs
 	c := newServiceChain(t)
 	ctx := t.Context()
 	plugin := credentialPluginID
-	created, err := c.svc.CreateCredential(ctx, plugin, tokenRequest(t, "work token", "secret-1"))
+	created, err := c.svc.CreateCredential(ctx, tokenRequest(t, "work token", "secret-1"))
 	require.NoError(t, err)
 	stored := c.pm.StoredCredentials()
 	who := credentialhost.Requester{Plugin: plugin, Connection: "conn-1", Slot: api}
@@ -141,13 +141,13 @@ func TestAPluginsRejectionOfACredentialIsToldToTheWindowsAndListsTheCredentialAs
 	told := c.told(EventCredentialLeaseChanged)
 	require.Len(t, told, before+1)
 	require.Equal(t, CredentialLeaseChangedPayload{PluginID: plugin, CredentialID: created.ID}, told[before])
-	listed, err := c.svc.ListCredentials(ctx, plugin)
+	listed, err := c.svc.ListCredentials(ctx)
 	require.NoError(t, err)
 	require.Equal(t, CredentialNeedsAttention, listed[0].Status)
 
 	require.NoError(t, stored.Reject(ctx, who, created.ID, handle, revision), "a rejection of a credential that needs attention already is dropped")
 	require.Len(t, c.told(EventCredentialLeaseChanged), before+1, "and is told to nobody")
-	replaced, err := c.svc.ReplaceCredentialMaterial(ctx, plugin, string(created.ID), materialOf(t, map[string]string{"token": "secret-2"}))
+	replaced, err := c.svc.ReplaceCredentialMaterial(ctx, string(created.ID), materialOf(t, map[string]string{"token": "secret-2"}))
 	require.NoError(t, err)
 	require.Equal(t, CredentialReady, replaced.Status, "a replacement of the material makes it ready again")
 }
@@ -158,9 +158,9 @@ func TestTheServiceSaysThatAConnectionStoppedMeanwhileWhenAStopCameBetweenTheCha
 	c := newServiceChain(t)
 	ctx := t.Context()
 	plugin := credentialPluginID
-	one, err := c.svc.CreateCredential(ctx, plugin, tokenRequest(t, "one", "secret-1"))
+	one, err := c.svc.CreateCredential(ctx, tokenRequest(t, "one", "secret-1"))
 	require.NoError(t, err)
-	two, err := c.svc.CreateCredential(ctx, plugin, tokenRequest(t, "two", "secret-2"))
+	two, err := c.svc.CreateCredential(ctx, tokenRequest(t, "two", "secret-2"))
 	require.NoError(t, err)
 	_, err = c.svc.SetCredentialBinding(ctx, plugin, "conn-1", api, string(one.ID), BindingApplyModeNextStart)
 	require.NoError(t, err)

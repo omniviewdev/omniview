@@ -780,15 +780,17 @@ that token, as installing a plugin does.
 | --- | --- | --- |
 | `credentials status` | none | Whether a credential can be stored now, and why not |
 | `credentials declarations` | `--plugin ID` | The credential types the plugin accepts, with their fields, and the slots of its connections |
-| `credentials list` | `--plugin ID` | Credentials, entered and issued: ID, kind, type, label, status, issuer, lease state and expiry (of an issued one), revision, time of the last change, and the values of the issuer's typed parameters (of an issued one) |
-| `credentials create` | `--plugin ID --type TYPE --label LABEL --material-file FILE` | Store a credential |
-| `credentials replace` | `--plugin ID --credential ID --material-file FILE` | Replace its material; a connection that runs on it reads the replacement without a restart |
-| `credentials rename` | `--plugin ID --credential ID --label LABEL` | Give it another label |
-| `credentials delete` | `--plugin ID --credential ID` | Delete it; this does not revoke it at the service that issued it |
+| `credentials list` | none | The credentials of the host, entered and issued: ID, kind, type, label, status, issuer, lease state and expiry (of an issued one), revision, time of the last change, the values of the issuer's typed parameters and the credentials that it reads (of an issued one), and, of an issued one, where its lease stands for each plugin that reads it (READ BY) |
+| `credentials types` | none | The credential types that a credential can be stored of now, with their fields: what the plugins that run declare and take |
+| `credentials uses` | `--credential ID` | Where a credential is used: the bindings that name it, by plugin, connection and slot, and the issued credentials that read it as an input |
+| `credentials create` | `--type TYPE --label LABEL --material-file FILE` | Store a credential |
+| `credentials replace` | `--credential ID --material-file FILE` | Replace its material; a connection that runs on it reads the replacement without a restart |
+| `credentials rename` | `--credential ID --label LABEL` | Give it another label |
+| `credentials delete` | `--credential ID` | Delete it; this does not revoke it at the service that issued it |
 | `credentials issuers` | none | The issuers that running plugins declare, the typed parameters and the inputs that each declares, and whether the host serves each, and why not |
 | `credentials candidates` | `--issuer-plugin ID --issuer NAME` | What an issuer offers to make a credential of; nothing is issued |
-| `credentials create-issued` | `--plugin ID --issuer-plugin ID --issuer NAME --label LABEL --parameters-file FILE [--issuer-parameters-file FILE] [--input NAME=ID]...` | Keep a recipe of a credential that an issuer makes for the plugin's connections |
-| `credentials reset-recipe` | `--plugin ID --credential ID` | Make the host ask the issuer again for a recipe that it stopped asking for |
+| `credentials create-issued` | `--issuer-plugin ID --issuer NAME --label LABEL --parameters-file FILE [--issuer-parameters-file FILE] [--input NAME=ID]...` | Keep a recipe of a credential that an issuer makes |
+| `credentials reset-recipe` | `--credential ID` | Make the host ask the issuer again for a recipe that it stopped asking for |
 | `credentials bindings` | `--plugin ID [--connection ID]` | The bindings of the plugin, or of one connection; a binding whose credential is gone is shown as dangling |
 | `credentials bind` | `--plugin ID --connection ID --slot SLOT --credential ID --apply now\|next-start` | Bind a credential to a slot of a connection |
 | `credentials unbind` | `--plugin ID --connection ID --slot SLOT --apply now\|next-start` | Bind the slot to nothing |
@@ -796,8 +798,14 @@ that token, as installing a plugin does.
 
 A list shows metadata only. The material of a credential is never returned.
 
+A credential is the host's, and belongs to no plugin: `list` shows every one, and a
+plugin reads one only through a binding that a person allowed it (see `bind`). Only the
+commands that address a connection take `--plugin` (`declarations`, `bindings`, `bind`
+and `unbind`).
+
 **Issued credentials.** A plugin that declares an issuer can make short-lived
-credentials for the connections of another plugin. The host serves an issuer that
+credentials, which the connections of any plugin read once a slot is bound to one. The
+host serves an issuer that
 takes no other credential as input, asks no person and makes leases that end of
 themselves; `credentials issuers` lists the issuers of the plugins that run, and
 says why the host does not serve one. `credentials candidates` asks an issuer what
@@ -808,7 +816,9 @@ lease when a connection that is bound to the recipe starts (bind it as a stored
 credential is bound, by its ID), renews the lease at a random point between 60 %
 and 80 % of its life, and asks for a new one when the issuer cannot renew it.
 `list` shows the recipe with its kind (`issued`; `stored` for one that was
-entered), its issuer and where its lease stands: `idle` (none is held), `issuing`,
+entered), its issuer and where its lease stands, which is the one of the plugins
+that read it that needs a person most (a recipe that two plugins read has a lease for
+each: `list` shows each in READ BY, and `create-issued` as `read by PLUGIN`): `idle` (none is held), `issuing`,
 `active`, `renewing`, `expired`, `needs-attention` (the issuer needed a person or
 refused what it was asked, or the target rejected a lease and then its
 replacement: the host stops asking until `reset-recipe` makes it ask again) or
@@ -831,7 +841,7 @@ is asked to make no lease that lives longer. No other name is accepted.
 
 ```sh
 printf '%s' '{"candidate":"KEY","maxLeaseSeconds":"3600"}' | "$DEV" credentials create-issued \
-  --workspace W --plugin PLUGIN --issuer-plugin ISSUER_PLUGIN --issuer ISSUER \
+  --workspace W --issuer-plugin ISSUER_PLUGIN --issuer ISSUER \
   --label LABEL --parameters-file -
 ```
 
@@ -855,20 +865,20 @@ a lease that cannot be renewed is replaced by a new one, which is made with them
 
 ```sh
 printf '%s' '{"role":"view","namespace":"team-a"}' > "$VALUES"
-"$DEV" credentials create-issued --workspace W --plugin PLUGIN --issuer-plugin ISSUER_PLUGIN \
+"$DEV" credentials create-issued --workspace W --issuer-plugin ISSUER_PLUGIN \
   --issuer ISSUER --label LABEL --parameters-file "$PARAMS" --issuer-parameters-file "$VALUES"
 ```
 
-An issuer may also declare inputs: credentials of its own plugin that the host reads
-for it when it asks for a lease, such as the login that a Vault issuer signs in with.
+An issuer may also declare inputs: credentials that the host reads for it when it
+asks for a lease, such as the login that a Vault issuer signs in with.
 `credentials issuers` lists them under INPUTS, each with the types that it takes
 (`vault (vault.token/v1)`). `--input NAME=CREDENTIAL_ID` names the credential that
 fills an input, once for each input; the ID is that of a credential that `credentials
-list --plugin ISSUER_PLUGIN` shows, which a person entered (`credentials create` for the
-issuer's plugin, from a file or standard input as any material) and whose type the input
-takes. The credential service checks them and writes nothing when it refuses: an input
-that the issuer declares must be given, a name that it does not declare, a credential
-that is not there or is not one that was entered for the issuer's plugin, one of a type
+list` shows, which a person entered (`credentials create`, from a file or standard input
+as any material) and whose type the input takes. `credentials uses` says which recipes
+read a credential. The credential service checks them and writes nothing when it
+refuses: an input that the issuer declares must be given, a name that it does not
+declare, a credential that is not there or is not one that was entered, one of a type
 that the input does not take, and a chain that is too long are refused. The refusal exits
 2 and names the input, except `CREDENTIAL_ISSUER_INPUT_UNKNOWN`, which would echo what was
 typed (`CREDENTIAL_ISSUER_INPUT_MISSING`, `_CREDENTIAL_INVALID`, `_TYPE_INVALID`, `_DEPTH`).
@@ -887,7 +897,7 @@ the issuer had refused. To read another credential, make another recipe and bind
 connection to it.
 
 ```sh
-"$DEV" credentials create-issued --workspace W --plugin PLUGIN --issuer-plugin ISSUER_PLUGIN \
+"$DEV" credentials create-issued --workspace W --issuer-plugin ISSUER_PLUGIN \
   --issuer ISSUER --label LABEL --parameters-file "$PARAMS" --input vault=TOKEN_CREDENTIAL_ID
 ```
 
@@ -897,7 +907,7 @@ or from standard input when that is `-`:
 
 ```sh
 TOKEN_COMMAND | jq -Rsc '{token: rtrimstr("\n")}' | "$DEV" credentials create --workspace W \
-  --plugin PLUGIN --type TYPE --label LABEL --material-file -
+  --type TYPE --label LABEL --material-file -
 ```
 
 No flag, positional argument or environment variable takes it, so it is in neither
@@ -910,13 +920,14 @@ it in a file that only you can read and remove the file once it is stored. It is
 never printed, logged or returned, by the CLI or by the host's route.
 A file that is not one JSON object of text values is refused without quoting
 what it holds, and the file's path is not quoted either. Read at most 1 MiB. Run
-`credentials declarations` for the type IDs, the field names and the slots of a
-plugin. A plugin that is not running with credential support has none, and says so.
+`credentials types` for the type IDs and the field names that a credential can be
+stored of, and `credentials declarations` for the slots of a plugin. A plugin that is
+not running with credential support has none, and says so.
 
 **Results.** The default output is for people; `--json` prints the response
 envelope that the other control commands print, with the answer in `result`.
 A refusal is printed as its code and its sentence, as the service gives them
-(`CREDENTIAL_TYPE_INVALID: This plugin does not accept that kind of credential. ...`),
+(`CREDENTIAL_TYPE_INVALID: No running plugin takes that kind of credential. ...`),
 and exits with the class of the code: 2 when what was asked is not valid
 (including a reset that was not confirmed), 3 for a credential that does not
 exist, a plugin that is not running with credential support or an issuer whose
@@ -948,12 +959,14 @@ and finds nothing bound at its next start.
 
 ```sh
 "$DEV" credentials status --workspace W
-"$DEV" credentials declarations --workspace W --plugin PLUGIN
-"$DEV" credentials create --workspace W --plugin PLUGIN --type TYPE --label LABEL \
+"$DEV" credentials types --workspace W
+"$DEV" credentials create --workspace W --type TYPE --label LABEL \
   --material-file ./material.json --json   # result.id is the credential ID
+"$DEV" credentials declarations --workspace W --plugin PLUGIN   # the slots of its connections
 "$DEV" credentials bind --workspace W --plugin PLUGIN --connection CONNECTION \
   --slot SLOT --credential CREDENTIAL --apply now
-"$DEV" credentials replace --workspace W --plugin PLUGIN --credential CREDENTIAL \
+"$DEV" credentials uses --workspace W --credential CREDENTIAL
+"$DEV" credentials replace --workspace W --credential CREDENTIAL \
   --material-file ./rotated.json
 "$DEV" credentials unbind --workspace W --plugin PLUGIN --connection CONNECTION \
   --slot SLOT --apply now
@@ -1016,14 +1029,14 @@ an issuer refuses a role that it does not have, so a recipe made with it is park
 (`needs-attention (refused)`) when it is first asked for a lease; any other role makes
 a token. The fixture's log and the presentations at `/fakevault/presented` tell the
 role and the namespace of a token by its ID, so that what reached the issuer can be
-read. The plugin also has a slot, `aws`, that takes the AWS credential type and has no
-connection to bind it to: it is there so that a recipe of an issuer of AWS credentials
-can be made for the plugin, where no other plugin takes the type yet.
-It declares one type as well, `fakevault.login/v1` (a bearer token with the address of the
-server, a namespace and a secrets engine), which a person may enter by hand: it is there for its
+read. The plugin also has two slots, with no connection to bind either to. `aws` takes the AWS
+credential type: it is there so that a recipe of an issuer of AWS credentials can be made, where no
+other plugin takes the type yet. `login` takes the plugin's own type, `fakevault.login/v1` (a bearer
+token with the address of the server, a namespace and a secrets engine), which is there for its
 words, the presentation that a plugin may declare (a title, labels, help, groups, a default and
-choices, and the same for the issuers and the slot), so that the Credentials page can be tried
-with a type whose words are a plugin's own.
+choices, and the same for the issuers and the slots), so that the Credentials page can be tried with
+a type whose words are a plugin's own. The host offers a person only the types that a plugin that
+runs takes, so that a type that no slot takes could not be entered.
 
 **The verification endpoint.** The fixture serves TLS on `127.0.0.1:18200` and
 nowhere else (`FAKEVAULT_PORT` sets another port, `0` any free one), with a
@@ -1049,6 +1062,12 @@ and the fixture. Each says whether it was run and what it showed. `$DEV` is the
 `omniview-dev` built from this change, `$COLLECTION` an empty directory for the
 collection, `$W` the directory of the workspace and `$CA` the file that the fixture
 writes its certificate to.
+
+Steps 1 to 11, and the run of the Vault plugin after them, were made when a recipe, and the list of
+credentials, belonged to one plugin: `create-issued` and `list` named it with `--plugin`, and an
+empty list said `for plugin kubernetes`. A credential is the host's now: those commands name no
+plugin (they are written so above), an empty list says `no credentials, stored or issued`, and the
+answers quoted below are as they were. Step 12 was run on the host-wide service.
 
 1. **Run.** Register the sources, with the fixture as a repository of its own, and
     create the workspace. A workspace builds and links only the plugins that it
@@ -1099,17 +1118,17 @@ writes its certificate to.
     # CREDENTIAL_ISSUER_NOT_RUNNING: The plugin that issues this credential is not running, so ...   (exit 3)
     ```
 
-4. **Run.** `create-issued` for the Kubernetes plugin's slot `access`, with the
-    parameters from a file (the recipes below were made with them on standard input,
+4. **Run.** `create-issued` of a recipe of the type that the Kubernetes plugin's slot `access` takes,
+    with the parameters from a file (the recipes below were made with them on standard input,
     `--parameters-file -`):
 
     ```sh
     printf '%s' '{"candidate":"renewable","maxLeaseSeconds":"30"}' > "$PARAMS"
-    "$DEV" credentials create-issued --workspace "$W" --plugin kubernetes \
+    "$DEV" credentials create-issued --workspace "$W" \
       --issuer-plugin fakevault --issuer token --label "fixture token" --parameters-file "$PARAMS"
     # created issued credential issue-HHFG... ... lease: idle
     # nothing is issued yet: the issuer is asked for a lease when a connection that is bound to the credential starts
-    "$DEV" credentials list --workspace "$W" --plugin kubernetes   # KIND issued, STATUS ready, LEASE idle, EXPIRES -
+    "$DEV" credentials list --workspace "$W"   # KIND issued, STATUS ready, LEASE idle, EXPIRES -
     ```
 
 5. **Run.** A connection whose cluster is the endpoint: a kubeconfig with
@@ -1137,7 +1156,7 @@ writes its certificate to.
     ```sh
     "$DEV" credentials bind --workspace "$W" --plugin kubernetes --connection "$CONNECTION" \
       --slot access --credential "$CREDENTIAL" --apply now
-    "$DEV" credentials list --workspace "$W" --plugin kubernetes   # LEASE active, EXPIRES 2026-12-08T00:23:51Z
+    "$DEV" credentials list --workspace "$W"   # LEASE active, EXPIRES 2026-12-08T00:23:51Z
     curl -s --cacert "$CA" https://127.0.0.1:18200/fakevault/presented
     # {"presented":[{"path":"/api","id":"tok-00abcfdddc3a5a01",...},{"path":"/apis","id":"tok-00abcfdddc3a5a01",...}]}
     ```
@@ -1183,6 +1202,22 @@ writes its certificate to.
     kubernetes`. Then `workspace down tryit --root "$COLLECTION"` and
     `workspace remove tryit --root "$COLLECTION" --delete-branches --delete-state`
     left no worktree or branch behind.
+
+12. **Run.** One credential read by two plugins, on the host-wide service, in a workspace of the
+    host (this change), the fixture and two throwaway consumer plugins, `readera` and `readerb`:
+    copies of one plugin of 170 lines, with the credential capability, a slot `access` that takes
+    `core.bearer/v1` and one connection that, when it starts, presents the token that it is leased
+    to the fixture's endpoint (they are not kept in the repository). One `create-issued`, which
+    names no plugin, one `bind --apply now` for each plugin and a `StartConnection` of each:
+    `list --json` showed the recipe `active` with a lease for each reader (`issued.leases`, each
+    with an expiry of its own), the endpoint was presented two token IDs, one from the path of
+    each reader, and the fixture's log showed two issues 61 ms apart and a renewal of each token
+    on its own. `plugin uninstall readera` left the recipe, the binding of `readerb` and its lease,
+    and `credentials uses` then listed `readerb` alone. A stored credential entered with
+    `credentials create`, which names no plugin, was bound to `readerb` with `--apply now`, which
+    restarted the running connection on it, and was replaced, renamed and deleted (`bindings` then
+    showed the binding dangling). No file of the profile or of the workspace held the text that
+    was entered.
 
 **Not run.** A discovery that fails (`CREDENTIAL_ISSUER_FAILED`,
 `CREDENTIAL_ISSUER_ACCESS_REQUIRED`, `CREDENTIAL_ISSUER_ANSWER_INVALID`): the
@@ -1252,7 +1287,9 @@ added them (`d11f2db8b`); nothing below depends on it.
 
 6. **Run.** The `aws` issuer. For the Kubernetes plugin, `create-issued` answered
     `CREDENTIAL_TYPE_INVALID: This plugin does not accept that kind of credential`, as no slot of
-    it takes the type. The fixture's `aws` slot takes it: `{"role":"iam-demo","ttl":"900"}` was
+    it takes the type (a recipe has no consumer now: it is refused with the same code, and
+    `No running plugin takes that kind of credential`, when no plugin that runs has a slot that
+    takes its type). The fixture's `aws` slot takes it: `{"role":"iam-demo","ttl":"900"}` was
     refused (`_UNKNOWN`: the profile has no `ttl` parameter), and `{"role":"iam-demo"}` made a
     recipe of type `core.aws-credentials/v1` that `list` showed `idle`, with `role=iam-demo`.
 

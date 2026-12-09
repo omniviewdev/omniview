@@ -162,15 +162,19 @@ export function bindAnswerOf(wire: unknown): BindAnswer {
 export const EVENTS = Object.freeze({ changed: 'credential/changed', lease: 'credential/lease_changed', binding: 'credential/binding_changed', status: 'credential/store_status_changed', reset: 'credential/store_reset' });
 
 /**
- * The event a payload says, or `undefined` for one that does not say what it should (no plugin named): the page reads again for a change it can place, and ignores a message it cannot. Only ids and fixed words are read: the host
+ * The event a payload says, or `undefined` for one that does not say what it should (no credential named, and for the events of a plugin no plugin): the page reads again for a change it can place, and ignores a message it cannot. Only ids and fixed words are read: the host
  * sends no label, no lease handle and no reference in any of them.
  */
 export function eventOf(name: string, data: unknown): CredentialEvent | undefined {
   const payload = looseOf(data);
   const plugin = idOf(payload.pluginID);
   switch (name) {
-    case EVENTS.changed:
-      return plugin === '' ? undefined : { kind: 'changed', plugin, credential: idOf(payload.credentialID), change: plain(payload.change, 32) };
+    case EVENTS.changed: {
+      // A credential is the host's, and the event names no plugin: every plugin's list may show it.
+      const credential = idOf(payload.credentialID);
+      return credential === '' ? undefined : { kind: 'changed', credential, change: plain(payload.change, 32) };
+    }
+
     case EVENTS.lease:
       return plugin === '' ? undefined : { kind: 'lease', plugin, credential: idOf(payload.credentialID) };
     case EVENTS.binding:

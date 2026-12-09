@@ -53,7 +53,9 @@ func (CredentialMaterial) LogValue() slog.Value { return slog.StringValue(redact
 type Credentials interface {
 	StoreStatus(context.Context) (any, error)
 	Declarations(context.Context, CredentialPluginParams) (any, error)
-	List(context.Context, CredentialPluginParams) (any, error)
+	List(context.Context) (any, error)
+	Types(context.Context) (any, error)
+	Uses(context.Context, CredentialUsesParams) (any, error)
 	Create(context.Context, CredentialCreateParams) (any, error)
 	Replace(context.Context, CredentialReplaceParams) (any, error)
 	Rename(context.Context, CredentialRenameParams) (any, error)
@@ -68,14 +70,18 @@ type Credentials interface {
 	ResetRecipe(context.Context, CredentialResetRecipeParams) (any, error)
 }
 
-// CredentialPluginParams addresses what one plugin declares or has stored.
+// CredentialPluginParams addresses what one plugin declares.
 type CredentialPluginParams struct {
 	PluginID string `json:"pluginID"`
 }
 
-// CredentialCreateParams is a credential to keep: one of the types that the plugin declares, a label and the text of the type's fields.
+// CredentialUsesParams names a credential whose uses are asked for.
+type CredentialUsesParams struct {
+	CredentialID string `json:"credentialID"`
+}
+
+// CredentialCreateParams is a credential to keep: one of the types that credentials.types lists, a label and the text of the type's fields.
 type CredentialCreateParams struct {
-	PluginID string             `json:"pluginID"`
 	Type     string             `json:"type"`
 	Label    string             `json:"label"`
 	Material CredentialMaterial `json:"material"`
@@ -83,21 +89,18 @@ type CredentialCreateParams struct {
 
 // CredentialReplaceParams is the new text of the fields of a stored credential.
 type CredentialReplaceParams struct {
-	PluginID     string             `json:"pluginID"`
 	CredentialID string             `json:"credentialID"`
 	Material     CredentialMaterial `json:"material"`
 }
 
 // CredentialRenameParams is the new label of a stored credential.
 type CredentialRenameParams struct {
-	PluginID     string `json:"pluginID"`
 	CredentialID string `json:"credentialID"`
 	Label        string `json:"label"`
 }
 
 // CredentialDeleteParams names a stored credential to remove.
 type CredentialDeleteParams struct {
-	PluginID     string `json:"pluginID"`
 	CredentialID string `json:"credentialID"`
 }
 
@@ -143,12 +146,11 @@ type CredentialIssuedParameters struct {
 	MaxLeaseSeconds int64  `json:"maxLeaseSeconds"`
 }
 
-// CredentialCreateIssuedParams is a credential that the issuer of one plugin makes for the connections of another: the issuer, what it is
-// asked for, the values of the typed parameters that it declares, the credentials that fill the inputs that it declares (by the name of the
-// input, each the ID of a credential of the issuer's plugin), and a label. Nothing is issued by it: the host asks the issuer for a lease
-// when a connection that is bound to it starts. The values are settings and no secret, so they are plain text here, unlike material.
+// CredentialCreateIssuedParams is a credential that the issuer of a plugin makes: the issuer, what it is asked for, the values of the typed
+// parameters that it declares, the credentials that fill the inputs that it declares (by the name of the input, each the ID of a credential
+// of the host), and a label. Nothing is issued by it: the host asks the issuer for a lease when a connection that is bound to it starts.
+// The values are settings and no secret, so they are plain text here, unlike material.
 type CredentialCreateIssuedParams struct {
-	PluginID         string                     `json:"pluginID"`
 	IssuerPlugin     string                     `json:"issuerPlugin"`
 	Issuer           string                     `json:"issuer"`
 	Parameters       CredentialIssuedParameters `json:"parameters"`
@@ -159,7 +161,6 @@ type CredentialCreateIssuedParams struct {
 
 // CredentialResetRecipeParams names an issued credential that the host stopped asking its issuer for.
 type CredentialResetRecipeParams struct {
-	PluginID     string `json:"pluginID"`
 	CredentialID string `json:"credentialID"`
 }
 
@@ -173,11 +174,10 @@ type CredentialStoreStatus struct {
 	Recovery string `json:"recovery"`
 }
 
-// CredentialInfo is a credential, entered or issued by a plugin, without its material. Kind says which, and Issued is there only for an
-// issued one.
+// CredentialInfo is a credential of the host, entered or issued by a plugin, without its material. Kind says which, and Issued is there
+// only for an issued one.
 type CredentialInfo struct {
 	ID       string              `json:"id"`
-	Plugin   string              `json:"plugin"`
 	Type     string              `json:"type"`
 	Label    string              `json:"label"`
 	Created  time.Time           `json:"created"`
@@ -205,6 +205,17 @@ type CredentialIssuance struct {
 type CredentialConsumerLease struct {
 	Plugin string          `json:"plugin"`
 	Lease  CredentialLease `json:"lease"`
+}
+
+// CredentialUse is one place that a credential is used by a plugin: a binding of one of its connections (Kind "binding", with the
+// connection and the slot) or an input of a recipe that it issues (Kind "input", with the recipe and the name of the input in Slot).
+type CredentialUse struct {
+	Kind       string `json:"kind"`
+	Plugin     string `json:"plugin"`
+	Connection string `json:"connection"`
+	Slot       string `json:"slot"`
+	Recipe     string `json:"recipe"`
+	Status     string `json:"status"`
 }
 
 // CredentialLease is where the lease of an issued credential stands: its state as a fixed word, when the lease that is served ends (absent

@@ -85,7 +85,7 @@ func logged(params CredentialCreateParams, material CredentialMaterial) string {
 // Material shows itself only in the JSON that is its wire form. Every other rendering, whatever holds it, is a fixed word.
 func TestCredentialMaterialShowsItselfInNoRenderingButItsWireForm(t *testing.T) {
 	material := CredentialMaterial{"token": materialCanary}
-	params := CredentialCreateParams{PluginID: "p", Type: "t", Label: "l", Material: material}
+	params := CredentialCreateParams{Type: "t", Label: "l", Material: material}
 	for _, shown := range []string{
 		material.String(), material.GoString(), fmt.Sprintf("%v", material), fmt.Sprintf("%+v", params), fmt.Sprintf("%#v", params),
 		fmt.Sprintf("%s", material), fmt.Sprintf("%q", material), fmt.Sprintf("%x", material), fmt.Sprint(params), fmt.Sprintln(&params),

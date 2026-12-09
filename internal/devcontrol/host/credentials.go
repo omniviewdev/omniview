@@ -32,9 +32,18 @@ func (c *credentials) Declarations(_ context.Context, p devcontrol.CredentialPlu
 	return c.service.GetCredentialDeclarations(p.PluginID), nil
 }
 
-func (c *credentials) List(ctx context.Context, p devcontrol.CredentialPluginParams) (any, error) {
-	infos, err := c.service.ListCredentials(ctx, p.PluginID)
+func (c *credentials) List(ctx context.Context) (any, error) {
+	infos, err := c.service.ListCredentials(ctx)
 	return infos, refusal(err)
+}
+
+func (c *credentials) Types(context.Context) (any, error) {
+	return c.service.ListCredentialTypes(), nil
+}
+
+func (c *credentials) Uses(ctx context.Context, p devcontrol.CredentialUsesParams) (any, error) {
+	uses, err := c.service.ListCredentialUses(ctx, p.CredentialID)
+	return uses, refusal(err)
 }
 
 func (c *credentials) Create(ctx context.Context, p devcontrol.CredentialCreateParams) (any, error) {
@@ -42,7 +51,7 @@ func (c *credentials) Create(ctx context.Context, p devcontrol.CredentialCreateP
 	if err != nil {
 		return nil, err
 	}
-	info, err := c.service.CreateCredential(ctx, p.PluginID, plugin.CreateCredentialRequest{Type: p.Type, Label: p.Label, Material: material})
+	info, err := c.service.CreateCredential(ctx, plugin.CreateCredentialRequest{Type: p.Type, Label: p.Label, Material: material})
 	return info, refusal(err)
 }
 
@@ -51,17 +60,17 @@ func (c *credentials) Replace(ctx context.Context, p devcontrol.CredentialReplac
 	if err != nil {
 		return nil, err
 	}
-	info, err := c.service.ReplaceCredentialMaterial(ctx, p.PluginID, p.CredentialID, material)
+	info, err := c.service.ReplaceCredentialMaterial(ctx, p.CredentialID, material)
 	return info, refusal(err)
 }
 
 func (c *credentials) Rename(ctx context.Context, p devcontrol.CredentialRenameParams) (any, error) {
-	info, err := c.service.RenameCredential(ctx, p.PluginID, p.CredentialID, p.Label)
+	info, err := c.service.RenameCredential(ctx, p.CredentialID, p.Label)
 	return info, refusal(err)
 }
 
 func (c *credentials) Delete(ctx context.Context, p devcontrol.CredentialDeleteParams) (any, error) {
-	return nil, refusal(c.service.DeleteCredential(ctx, p.PluginID, p.CredentialID))
+	return nil, refusal(c.service.DeleteCredential(ctx, p.CredentialID))
 }
 
 func (c *credentials) Bindings(ctx context.Context, p devcontrol.CredentialBindingsParams) (any, error) {
@@ -94,7 +103,7 @@ func (c *credentials) Candidates(ctx context.Context, p devcontrol.CredentialCan
 }
 
 func (c *credentials) CreateIssued(ctx context.Context, p devcontrol.CredentialCreateIssuedParams) (any, error) {
-	info, err := c.service.CreateIssuedCredential(ctx, p.PluginID, issuedRequest(p))
+	info, err := c.service.CreateIssuedCredential(ctx, issuedRequest(p))
 	return info, refusal(err)
 }
 
@@ -108,7 +117,7 @@ func issuedRequest(p devcontrol.CredentialCreateIssuedParams) plugin.CreateIssue
 }
 
 func (c *credentials) ResetRecipe(ctx context.Context, p devcontrol.CredentialResetRecipeParams) (any, error) {
-	reset, err := c.service.ResetIssuedCredential(ctx, p.PluginID, p.CredentialID)
+	reset, err := c.service.ResetIssuedCredential(ctx, p.CredentialID)
 	return reset, refusal(err)
 }
 

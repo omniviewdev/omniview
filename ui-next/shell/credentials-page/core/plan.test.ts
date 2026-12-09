@@ -13,14 +13,10 @@ describe('wantsAfter', () => {
     expect(isNothing(NOTHING)).toBe(true);
   });
 
-  it('reads the credentials of a plugin whose credential was made, replaced, renamed or marked as needing attention, and nothing else of it', () => {
-    for (const change of ['created', 'replaced', 'renamed', 'needs-attention']) {
-      expect(plain(apply([{ kind: 'changed', plugin: 'p', credential: 'c', change }]))).toEqual({ ...plain(NOTHING), credentials: ['p'] });
+  it('reads everything when a credential was changed, whatever the change: a credential is the host\'s, and any plugin\'s list, and the bindings that name it, may be what it changed', () => {
+    for (const change of ['created', 'replaced', 'renamed', 'needs-attention', 'deleted']) {
+      expect(plain(apply([{ kind: 'changed', credential: 'c', change }]))).toEqual({ ...plain(NOTHING), all: true });
     }
-  });
-
-  it('reads the bindings of a plugin as well when a credential was deleted: a binding that names it is dangling now', () => {
-    expect(plain(apply([{ kind: 'changed', plugin: 'p', credential: 'c', change: 'deleted' }]))).toEqual({ ...plain(NOTHING), credentials: ['p'], bindings: ['p'] });
   });
 
   it('reads the credentials of a plugin whose lease moved, and its bindings when one of its bindings changed', () => {
