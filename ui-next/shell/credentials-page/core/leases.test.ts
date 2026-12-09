@@ -50,10 +50,15 @@ describe('failureWords', () => {
     }
   });
 
-  it('names the input an input failure is about, and says the one thing that helps', () => {
+  it('names the input an input failure is about, and says the one thing that helps: a login the service rejected is rejected and is replaced, and the keychain is no part of it', () => {
     expect(failureWords('input-gone', '\u201cvault login\u201d')?.line).toBe('\u201cvault login\u201d was deleted. Make a new issued credential.');
-    expect(failureWords('input-sign-in', '\u201cvault login\u201d')?.line).toBe('\u201cvault login\u201d can\'t be used. Replace it or unlock the keychain.');
-    expect(failureWords('input-sign-in')?.line).toBe('An input can\'t be used. Replace it or unlock the keychain.');
+    expect(failureWords('input-sign-in', '\u201cvault login\u201d', true)?.line).toBe('\u201cvault login\u201d was rejected. Replace it.');
+    expect(failureWords('input-sign-in', '\u201cvault login\u201d')?.line).toBe('\u201cvault login\u201d can\'t be used now. Omniview tries again.');
+    expect(failureWords('input-sign-in')?.line).toBe('An input can\'t be used now. Omniview tries again.');
+    for (const rejected of [true, false]) {
+      expect(failureWords('input-sign-in', 'Input \u201clogin\u201d', rejected)?.line).not.toMatch(/keychain/i);
+    }
+
     expect(failureWords('sign-in')?.line).toBe('The issuer needs you to sign in. Sign in there, then ask again.');
   });
 

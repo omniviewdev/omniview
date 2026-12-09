@@ -103,7 +103,7 @@
   },
   "ui-next/shell/probes/credentials-probe.mjs": {
     "probe": true,
-    "controls": ["detail-wide", "list-overflow", "tall-row", "state-hidden", "off-centre", "chatty", "kind-cut", "line-cut", "id-wrap", "chain-hidden", "refusal-hidden", "delete-hidden", "secret-shown", "key-shown", "key-narrow", "now-silent", "now-open", "holds-silent", "moved-silent", "choose-hidden", "key-drawn", "unserved-open", "candidates-hidden", "invalid-silent", "no-name", "extra-stop", "poll", "focus-read", "hidden-listener", "hidden-reads", "visible-silent", "reset-everywhere", "dialog-wide", "tab-escape", "gate-open", "reset-twice", "result-hidden", "reset-chatty", "rail-floating", "rail-narrow", "rail-no-tip", "rail-no-current", "rail-no-stop", "rail-dead", "rail-stays", "result-covers", "toast-silent", "ask-silent"]
+    "controls": ["detail-wide", "list-overflow", "tall-row", "state-hidden", "off-centre", "chatty", "kind-cut", "line-cut", "id-wrap", "chain-hidden", "refusal-hidden", "delete-hidden", "secret-shown", "key-shown", "key-narrow", "now-silent", "now-open", "holds-silent", "moved-silent", "choose-hidden", "key-drawn", "unserved-open", "candidates-hidden", "invalid-silent", "no-name", "extra-stop", "poll", "focus-read", "hidden-listener", "hidden-reads", "visible-silent", "reset-everywhere", "dialog-wide", "tab-escape", "gate-open", "reset-twice", "result-hidden", "reset-chatty", "rail-floating", "rail-narrow", "rail-no-tip", "rail-no-current", "rail-no-stop", "rail-dead", "rail-stays", "result-covers", "toast-silent", "ask-silent", "used-connected", "used-bare", "used-invented"]
   },
   "ui-next/shell/probes/home-perf-probe.mjs": {
     "probe": true,

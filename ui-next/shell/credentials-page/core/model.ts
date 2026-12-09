@@ -3,7 +3,7 @@ import { offersReset } from './reset';
 import { BOUNDS, keyOf, plain } from './text';
 import type { BindingFacts, ConnectionNames, CredentialFacts, Face, InputUse, IssuedFacts, PluginFacts, ReadBy, Row, StorePanel, StoreStatus, UsedBy } from './types';
 import {
-  CONNECTION_UNLISTED, CONNECTION_UNREAD, DAMAGED_LABEL, entryOf, KIND_WORDS, MISSING, NO_KEYCHAIN_BUILD, PROBLEM, RECORD, REASONS, REFUSALS, STATUS_FACES, STATUS_NOTES, TARGET_MISMATCH, TYPE_WORDS, UNKNOWN_REASON, UNNAMED_CREDENTIAL, UNREADABLE_LABEL,
+  CANNOT_AUTHENTICATE, CONNECTION_UNLISTED, CONNECTION_UNREAD, DAMAGED_LABEL, entryOf, KIND_WORDS, MISSING, NO_KEYCHAIN_BUILD, PROBLEM, RECORD, REASONS, REFUSALS, STATUS_FACES, STATUS_NOTES, TARGET_MISMATCH, TYPE_WORDS, UNKNOWN_REASON, UNNAMED_CREDENTIAL, UNREADABLE_LABEL, USED_LEASE,
 } from './words';
 
 // What the page draws, from what it holds: the store's state as a panel, and every credential of every credential-capable plugin as a row, with the connections that use it. Pure: the rows are a function of the facts and the window's connection
@@ -123,14 +123,14 @@ function inputsOf(issued: IssuedFacts, chain: Chain): readonly InputUse[] {
   return issued.inputs.map((input): InputUse => {
     const found = chain.find(issued.issuerPlugin, input.credential);
     if (found === 'unread') {
-      return { name: input.name, known: 'unread', key: '', label: input.name, face: undefined };
+      return { name: input.name, known: 'unread', key: '', label: input.name, face: undefined, rejected: false };
     }
 
     if (found === 'missing') {
-      return { name: input.name, known: 'missing', key: '', label: input.name, face: MISSING.face };
+      return { name: input.name, known: 'missing', key: '', label: input.name, face: MISSING.face, rejected: false };
     }
 
-    return { name: input.name, known: 'listed', key: keyOf(issued.issuerPlugin, found.id), label: labelOf(found), face: faceOf(found) };
+    return { name: input.name, known: 'listed', key: keyOf(issued.issuerPlugin, found.id), label: labelOf(found), face: faceOf(found), rejected: found.status === 'needs-attention' };
   });
 }
 
@@ -144,10 +144,37 @@ function aboutOf(input: string, inputs: readonly InputUse[]): string | undefined
   return input === '' ? undefined : `Input \u201c${input}\u201d`;
 }
 
+/**
+ * The uses of a credential the host cannot serve now: a connection that says it is connected, or that it needs a sign-in, says that it cannot authenticate, as it will once it is checked. A connection that is starting, stopped or failed already says it is not working,
+ * and one the window does not list says nothing of its state.
+ */
+function unserved(uses: readonly UsedBy[]): readonly UsedBy[] {
+  return uses.map((use) => (use.face?.role === 'healthy' || use.face?.role === 'attention' ? { ...use, face: CANNOT_AUTHENTICATE } : use));
+}
+
+/**
+ * Whether the host cannot serve a credential at all: a record it cannot read, one the service rejected, or an issued credential it stopped asking the issuer for with no lease left to serve (a parked one is served until its lease ends). A lease that ended is not that: the
+ * issuer is asked again when the connection next needs one, so what the page knows is that, said beside the connection's own state (`leased`), and not a state it would make up.
+ */
+function cannotServe(credential: CredentialFacts): boolean {
+  if (credential.status === 'unreadable' || credential.status === 'damaged') {
+    return true;
+  }
+
+  const lease = credential.kind === 'issued' ? credential.issued?.lease : undefined;
+  return lease === undefined ? credential.status === 'needs-attention' : lease.state === 'needs-attention' && lease.expires === undefined;
+}
+
+/** The uses of an issued credential whose lease does not back them now (none is held, or it ended): each says so beside the connection's own state, in the host's meaning, and keeps that state. */
+function leased(uses: readonly UsedBy[], credential: CredentialFacts): readonly UsedBy[] {
+  const note = credential.kind === 'issued' ? entryOf(USED_LEASE, credential.issued?.lease.state ?? '') : undefined;
+  return note === undefined ? uses : uses.map((use) => ({ ...use, lease: note }));
+}
+
 function credentialRow(plugin: PluginFacts, credential: CredentialFacts, usedBy: readonly UsedBy[], issuers: ReadonlyMap<string, string>, chain: Chain): Row {
   const issuer = credential.issued?.issuerPlugin;
   const base = {
-    key: keyOf(plugin.id, credential.id), plugin: plugin.id, pluginName: plugin.name, pluginRunning: plugin.running, id: credential.id, usedBy, readBy: chain.readers(plugin.id, credential.id), created: credential.created, updated: credential.updated, revision: credential.revision,
+    key: keyOf(plugin.id, credential.id), plugin: plugin.id, pluginName: plugin.name, pluginRunning: plugin.running, id: credential.id, usedBy: cannotServe(credential) ? unserved(usedBy) : leased(usedBy, credential), readBy: chain.readers(plugin.id, credential.id), created: credential.created, updated: credential.updated, revision: credential.revision,
     issued: credential.issued, issuerName: issuer === undefined ? '' : issuers.get(issuer) ?? plain(issuer, BOUNDS.plugin),
   };
   if (credential.status === 'unreadable' || credential.status === 'damaged') {
@@ -158,7 +185,7 @@ function credentialRow(plugin: PluginFacts, credential: CredentialFacts, usedBy:
   const lease = credential.kind === 'issued' ? credential.issued?.lease : undefined;
   const inputs = credential.kind === 'issued' && credential.issued !== undefined ? inputsOf(credential.issued, chain) : NONE;
   // The words of why the last attempt failed name the input it is about, and a failure that needs a person is the line a person reads first: it says what the state alone cannot.
-  const failure = lease === undefined ? undefined : failureWords(lease.failure, aboutOf(lease.input, inputs));
+  const failure = lease === undefined ? undefined : failureWords(lease.failure, aboutOf(lease.input, inputs), inputs.find((candidate) => candidate.name === lease.input)?.rejected === true);
   const needsPerson = lease !== undefined && failureNeedsPerson(lease.failure);
   // An issued credential says where its lease stands; one that was entered says its status.
   const words = lease === undefined || lease.state === 'unknown' ? undefined : leaseWords(lease.state);
@@ -212,12 +239,12 @@ export function rowsOf(plugin: PluginFacts, names: ConnectionNames, issuers: Rea
 
   const dangling = new Set((plugin.bindings ?? []).filter((binding) => !binding.damaged && !binding.exists && binding.credential !== '' && !listed.has(binding.credential)).map((binding) => binding.credential));
   for (const id of dangling) {
-    rows.push(missingRow(plugin, id, uses.get(id) ?? []));
+    rows.push(missingRow(plugin, id, unserved(uses.get(id) ?? [])));
   }
 
   const records = (plugin.bindings ?? []).filter((binding) => binding.damaged).length;
   for (const connection of plugin.damaged) {
-    rows.push(recordRow(plugin, connection, [bindingUse(plugin.id, { connection, slot: '', credential: '', exists: false, damaged: true }, names)]));
+    rows.push(recordRow(plugin, connection, unserved([bindingUse(plugin.id, { connection, slot: '', credential: '', exists: false, damaged: true }, names)])));
   }
 
   for (let unnamed = plugin.damaged.length; unnamed < records; unnamed += 1) {

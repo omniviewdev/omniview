@@ -18,7 +18,7 @@ import { installPopover, teardown } from '../notices/testing';
 import type { WireCredential, WireDeclarations, WireStatus } from './core/types';
 import { createCredentialsPage } from './CredentialsPage';
 import { COALESCE_MS, WAIT_MS } from './store';
-import { connection, createTwin, fakeConnections, filled, FILLED_CONNECTIONS, issued, manualClock, refusal, storeError, stored, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
+import { bound, connection, createTwin, fakeConnections, filled, FILLED_CONNECTIONS, issued, manualClock, refusal, storeError, stored, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
 
 // The Credentials page over the in-memory service: what it draws for each state of the store and of a credential, what a person can do on it (choose a row, search, filter, sort, read again, stop waiting) and what it never does. It is the host's list page
 // with this page's columns and filters, a quick-view panel for the detail, and one centred panel in place of the list when there is no list to draw. jsdom lays nothing out, so the table's region gets the size a browser would give it.
@@ -264,7 +264,7 @@ describe('the detail', () => {
     await drawn();
     press('Show details of preview token');
     const detail = within(detailOf());
-    expect(detail.getByText('\u201cvault login\u201d can\'t be used. Replace it or unlock the keychain.')).toBeInTheDocument();
+    expect(detail.getByText('\u201cvault login\u201d was rejected. Replace it.')).toBeInTheDocument();
     expect(detail.getByText('Last failure', { selector: 'dt' }).nextElementSibling?.textContent).toBe('Input can\'t be used');
     press('Show details of nightly job');
     expect(within(detailOf()).getByText('The issuer needs access granted elsewhere. Omniview tries again.')).toBeInTheDocument();
@@ -708,6 +708,21 @@ describe('the Used by of a credential that recipes read', () => {
     expect(rowOf('vault login')).not.toHaveTextContent('2 recipes');
     press('Show details of vault login');
     expect(within(detailOf()).getByRole('list', { name: 'What uses this credential' })).toHaveTextContent('Input backup');
+  });
+
+  it('says beside a connection\'s own state, in the host\'s meaning, that the lease of the recipe it uses ended or was never made, and makes no verdict of the two', async () => {
+    const world = filled(NOW);
+    const atlas = (world.bindings.atlas ?? []).filter((entry) => !(entry.connection === 'production' && entry.slot === 'deploy'));
+    await drawn({ ...world, bindings: { ...world.bindings, atlas: [...atlas, bound('production', 'deploy', 'cr-expired'), bound('staging', 'deploy', 'cr-idle'), bound('production', 'api', 'cr-active')] } });
+    const used = () => within(detailOf()).getByRole('list', { name: 'What uses this credential' });
+    press('Show details of audit token');
+    expect(used()).toHaveTextContent('ProductionConnected · Lease ended · Slot deploy');
+    expect(used()).not.toHaveTextContent('Can\'t authenticate');
+    press('Show details of nightly job');
+    expect(used()).toHaveTextContent('StagingDisconnected · No lease · Slot deploy');
+    press('Show details of deploy token');
+    expect(used()).toHaveTextContent('ProductionConnected · Slot api');
+    expect(used()).not.toHaveTextContent('Lease');
   });
 });
 
@@ -2492,7 +2507,7 @@ describe('making an issued credential, and asking an issuer again', () => {
   });
 
   it('offers Ask again for an issued credential the host stopped asking the issuer for, and for no other, and says what the host answered', async () => {
-    const { twin, notices } = await drawn();
+    const { twin, notices } = await drawn(withLease(filled(NOW), 'atlas', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA', { failure: 'refused' }));
     for (const name of ['deploy token', 'nightly job', 'ci-token']) {
       press(`Show details of ${name}`);
       expect(within(detailOf()).queryByRole('button', { name: 'Ask again' })).toBeNull();
@@ -2507,7 +2522,7 @@ describe('making an issued credential, and asking an issuer again', () => {
   });
 
   it('says the host\'s refusal of Ask again in the detail, under the actions where it was pressed, and in a toast as well, until the person asks again', async () => {
-    const { twin, notices } = await drawn();
+    const { twin, notices } = await drawn(withLease(filled(NOW), 'atlas', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA', { failure: 'refused' }));
     twin.fail('resetRecipe', 'atlas', refusal('omniview:resource/not-found', 'CREDENTIAL_NOT_FOUND', 404, 'The credential was not found.'));
     const said = () => detailOf().querySelector<HTMLElement>('[data-cu-part="ask-refused"]');
     press('Show details of release token');
@@ -2527,7 +2542,7 @@ describe('making an issued credential, and asking an issuer again', () => {
   });
 
   it('puts the line of a refused Ask again away when the lease moved, which made it stale, and says it for no other credential', async () => {
-    const { twin, clock: timers } = await drawn();
+    const { twin, clock: timers } = await drawn(withLease(filled(NOW), 'atlas', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA', { failure: 'refused' }));
     twin.fail('resetRecipe', 'atlas', refusal('omniview:resource/not-found', 'CREDENTIAL_NOT_FOUND', 404, 'The credential was not found.'));
     const said = () => detailOf().querySelector<HTMLElement>('[data-cu-part="ask-refused"]');
     press('Show details of release token');
@@ -2538,12 +2553,33 @@ describe('making an issued credential, and asking an issuer again', () => {
     expect(said()).toBeNull();
     press('Show details of release token');
     expect(said()).not.toBeNull();
-    twin.set(withLease(twin.world(), 'atlas', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA', { failure: 'refused' }));
+    twin.set(withLease(twin.world(), 'atlas', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA', { failure: 'rejected' }));
     await act(async () => {
       twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA' });
       timers.fire(COALESCE_MS);
     });
     await flush();
     expect(said()).toBeNull();
+  });
+
+  it('offers no Ask again where the credential an input reads was deleted, which asking cannot help, and offers a new issued credential instead, which opens the sheet that makes one', async () => {
+    const { twin } = await drawn();
+    press('Show details of release token');
+    expect(within(detailOf()).queryByRole('button', { name: 'Ask again' })).toBeNull();
+    fireEvent.click(within(detailOf()).getByRole('button', { name: 'New issued credential' }));
+    await flush();
+    expect(issuedSheet()).toBeInTheDocument();
+    expect(asked(twin, 'resetRecipe')).toEqual([]);
+  });
+
+  it('gives the focus back to New issued credential in the detail of a recipe whose input was deleted when its sheet is cancelled, though a click does not focus a button on a Mac', async () => {
+    await drawn();
+    press('Show details of release token');
+    const opener = within(detailOf()).getByRole('button', { name: 'New issued credential' });
+    fireEvent.click(opener);
+    await flush();
+    fireEvent.click(within(issuedSheet()).getByRole('button', { name: 'Cancel' }));
+    await flush();
+    expect(opener).toHaveFocus();
   });
 });
