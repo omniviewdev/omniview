@@ -136,7 +136,8 @@ describe('the header', () => {
 
     expect(screen.getByRole('region', { name: 'Alpha' })).toBe(part('detail'));
     expect(screen.getByRole('heading', { level: 2, name: 'Alpha' })).toBe(part('head-title'));
-    const chips = Array.from(part('head-meta')?.children ?? [], (chip) => chip.getAttribute('data-pl-part'));
+    // The lane holds one line (a kit `Line`: the chips on one baseline), and the chips are its parts.
+    const chips = Array.from(part('head-meta')?.firstElementChild?.children ?? [], (chip) => chip.getAttribute('data-pl-part'));
     expect(chips).toEqual(['head-version', 'head-origin', 'head-chip']);
     expect(part('head-version')?.textContent).toBe('2.0.1');
     expect(part('head-origin')?.textContent).toBe('Built-in');

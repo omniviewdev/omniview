@@ -17,7 +17,6 @@ describe('a static chip with looks', () => {
   it('is a row of flex items with the glyph first, which is decorative, and the text in a piece of its own that gives way with an ellipsis', () => {
     const { container } = render(<Chip icon="lock">RO</Chip>);
     const chip = chipOf(container);
-    expect(chip.getAttribute('data-ov-flexed')).toBe('true');
     expect(chip.firstElementChild?.tagName.toLowerCase()).toBe('svg');
     expect(chip.querySelector('span')?.textContent).toBe('RO');
   });
@@ -63,11 +62,10 @@ describe('a static chip with looks', () => {
     expect(container.querySelector('[data-ov-clip]')?.textContent).toBe('A phrase that is longer than the room');
   });
 
-  it('is unchanged for text alone: an inline block with the text in it, and no flex marker', () => {
+  it('holds text alone in a piece of its own too, which is shown whole while it is cut', () => {
     const { container } = render(<Chip>Plain</Chip>);
     const chip = chipOf(container);
-    expect(chip.hasAttribute('data-ov-flexed')).toBe(false);
-    expect(chip.childElementCount).toBe(0);
-    expect(chip.textContent).toBe('Plain');
+    expect(chip.childElementCount).toBe(1);
+    expect(chip.querySelector('[data-ov-clip]')?.textContent).toBe('Plain');
   });
 });

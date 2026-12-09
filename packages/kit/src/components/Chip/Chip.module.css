@@ -27,18 +27,42 @@
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
     white-space: nowrap;
-    overflow: clip;
+    /* Across, the chip clips what does not fit; down, nothing of it is cut (a static chip's words sit up to a pixel lower than the middle of its box: below). */
+    overflow: clip visible;
   }
 
-  /* Text only: an inline block, which is the box an ellipsis works on (it does nothing on a flex container). */
-  .root[data-ov-shape='static']:not([data-ov-counted='true']):not([data-ov-flexed='true']) {
-    display: inline-block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    vertical-align: middle;
+  /* A static chip is a line of the text it stands in. Its box takes that text's type (its font size is the context's) and a line of it is the
+     first thing in the box: an empty line (a zero-width space, which takes no room and says nothing) on whose baseline the chip's 12 px words,
+     count and glyph are aligned. So the chip's baseline is the baseline of the words around it, and a 16 px chip in a 16 px line, a cell or a
+     lane, leaves the line its height, whatever the size of the words around it: beside 13 px words the 12 px ones sit a fraction of a pixel
+     lower in the box, where a chip whose baseline was its own stood a pixel above them or made the row a pixel taller. The words are a flex
+     item of their own, which is the box an ellipsis works on. */
+  .root[data-ov-shape='static'] {
+    align-items: baseline;
+    font-size: inherit;
   }
 
-  /* The pieces of a chip that is a row of flex items give way to the line, inside the chip, with an ellipsis. */
+  .root[data-ov-shape='static']::before {
+    content: '\200b';
+    content: '\200b' / '';
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the line takes no room: it gives back the gap that follows it */
+    margin-inline-end: calc(-1 * var(--ov-spacing-4));
+  }
+
+  /* The words, the count and the glyph are 12 px. The words' own line is the box inside the edge (14 px), which stands on the chip's line and
+     never reaches below it, so the chip keeps its height (18 px, 16 px small) beside words of any size. */
+  .root[data-ov-shape='static'] > * {
+    font-size: var(--ov-fs-12);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the words' line is the box inside the 1 px edge: one line of the scale less the two edges */
+    line-height: calc(var(--ov-lh-16) - 2px);
+  }
+
+  /* The glyph has no words: it is centred on the chip's line. */
+  .root[data-ov-shape='static'] > svg {
+    align-self: center;
+  }
+
+  /* The pieces of a chip give way to the line, inside the chip, with an ellipsis. */
   .label,
   .root > b {
     min-width: 0;
@@ -57,14 +81,15 @@
     color: var(--ov-icon);
   }
 
-  /* One line of text high, the edge inside the line: a cell of a 24 px row holds it and the row does not grow. An inline box sits at the top of its line box in a cell, as the table's own rule says. */
+  /* One line of text high, the edge inside the line: a cell of a 24 px row holds it and the row does not grow. Its line is the box inside the edge. */
   .root[data-ov-size='small'] {
     height: var(--ov-lh-16);
-    vertical-align: top;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the line is the box inside its 1 px edge: one line of the scale less the two edges */
+    line-height: calc(var(--ov-lh-16) - 2px);
   }
 
-  /* An identifier or a path: the code face, at the chip's size, without ligatures. */
-  .root[data-ov-mono='true'] {
+  /* An identifier or a path: the code face for the words, at the chip's size, without ligatures. The line they stand on keeps the context's face. */
+  .root[data-ov-mono='true'] > :not(svg) {
     font-family: var(--ov-font-code);
     font-variant-ligatures: none;
   }

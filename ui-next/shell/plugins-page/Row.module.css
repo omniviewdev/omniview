@@ -85,22 +85,8 @@
     color: var(--ov-fg-muted);
   }
 
-  /* Line 2: the chip, 6 px, then the text that clips. The line keeps its 16 px with nothing on it. */
-  .second {
-    display: flex;
-    align-items: center;
-    gap: var(--ov-spacing-6);
-    min-inline-size: 0;
-    min-block-size: var(--ov-lh-16);
-  }
-
-  .chip {
-    display: inline-flex;
-    flex: none;
-  }
-
+  /* Line 2 (a kit `Line`, 6 px apart): the chip, then the text that clips, on the chip's word's baseline. The line keeps its 16 px with nothing on it. */
   .clip {
-    flex: 1 1 auto;
     min-inline-size: 0;
     overflow: hidden;
     color: var(--ov-fg-muted);

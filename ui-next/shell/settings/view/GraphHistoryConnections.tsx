@@ -1,4 +1,4 @@
-import { Badge, Chip, EmptyState, Stack, Status, Text, Toggle, tip } from '@omniviewdev/kit';
+import { Badge, Chip, EmptyState, Line, Stack, Status, Text, Toggle, tip } from '@omniviewdev/kit';
 import { useContext, useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { SettingsWindowShown } from '../context';
 import { runtimeConnections, type ConnectionsClient, type ListedPlugin } from '../connectionsService';
@@ -273,11 +273,11 @@ function Editor({
           <ul aria-label={CONNECTIONS.unlistedGroup} className={styles.list}>
             {rows.unlisted.map(({ plugin, connection }) => (
               <li key={keyOf(plugin, connection)} className={styles.row}>
-                <span className={styles.name}>
+                <Line gap={8}>
                   <Badge icon="circle-dashed" label={CONNECTIONS.notListed} detail={CONNECTIONS.notListedDetail} />
                   <Text data-ov-prose="data">{connection}</Text>
                   <Chip size="small" tone="muted" data-ov-prose="data">{plugin}</Chip>
-                </span>
+                </Line>
                 <span className={styles.end}>
                   {failed(keyOf(plugin, connection))}
                   {clearing.menu(plugin, connection, connection)}

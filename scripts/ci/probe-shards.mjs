@@ -54,8 +54,13 @@ export const UNITS_DIRECTORY = 'scripts/ci/probe-units';
 /** The floor of what CI proves: `{ "<probe script>": { "probe": true, "controls": ["<control>", ...] } }`. */
 export const MANIFEST = 'scripts/ci/probe-units.manifest.json';
 
-/** Probe scripts CI does not run: each is run by hand, and is listed here, with the reason, so that "no unit runs it" is a decision someone wrote down and not something nobody noticed. Empty since N24 K2. */
-export const BY_HAND = [];
+/** Probe scripts CI does not run: each is run by hand, and is listed here, with the reason, so that "no unit runs it" is a decision someone wrote down and not something nobody noticed. Empty from N24 K2 to KB1. */
+export const BY_HAND = [
+  {
+    script: 'ui-next/shell/probes/baseline-probe.mjs',
+    reason: 'local only (KB1): words that share a line share a baseline, in both engines and with its four negative controls, run by the author before a push (docs/ui-next/AGENTS.md, Commands); it takes 16 s and no unit of the table runs it, so that the nightly run does not grow',
+  },
+];
 
 /** The wall time a shard job is held to when it is PLANNED: 9 minutes, the job (its setup and its units) from start to end. */
 export const WALL_BUDGET_SECONDS = 540;

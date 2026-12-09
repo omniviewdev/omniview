@@ -29,12 +29,13 @@
     text-align: start;
   }
 
+  /* The cells of a row share the baseline of their first lines: a cell that holds a list of connections grows down, and a name with its glyph stands on the same baseline as the kind beside it. */
   .table th,
   .table td {
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
     border-bottom: 1px solid var(--ov-border-subtle);
     text-align: start;
-    vertical-align: top;
+    vertical-align: baseline;
   }
 
   .table thead th {
@@ -47,10 +48,11 @@
     font-weight: 400;
   }
 
+  /* A name, or a connection, as a button: its words stand on the line's baseline, so the button's baseline is theirs, and the glyph before a name is centred on the line. */
   .select,
   .connection {
     display: inline-flex;
-    align-items: center;
+    align-items: baseline;
     gap: var(--ov-spacing-6);
     padding: 0;
     border: 0;
@@ -59,6 +61,10 @@
     font: inherit;
     text-align: start;
     cursor: default;
+  }
+
+  .select > :first-child {
+    align-self: center;
   }
 
   .select[aria-pressed='true'] {

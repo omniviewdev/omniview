@@ -8,7 +8,7 @@
   .chips {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: baseline;
     gap: var(--ov-spacing-4);
     min-inline-size: 0;
   }

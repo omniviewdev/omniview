@@ -956,7 +956,7 @@ test('the check passes on a tree that holds the scripts, the units and the manif
   const result = cli(root, ['check']);
   assert.equal(result.status, 0, result.stderr + result.stdout);
   const controls = sum(controlUnits, (entry) => entry.controls.length);
-  assert.match(result.stdout, new RegExp(`^probe-shards: ok \\(${UNITS.length} units, ${controlUnits.length} control units, ${controls} controls, ${new Set(UNITS.map((entry) => entry.script)).size} probe scripts, 0 by hand\\)$`, 'm'));
+  assert.match(result.stdout, new RegExp(`^probe-shards: ok \\(${UNITS.length} units, ${controlUnits.length} control units, ${controls} controls, ${new Set(UNITS.map((entry) => entry.script)).size} probe scripts, ${BY_HAND.length} by hand\\)$`, 'm'));
   writeFileSync(path.join(root, 'ui-next/shell/probes/forgotten-probe.mjs'), '');
   const plain = cli(root, ['check']);
   assert.equal(plain.status, 1);

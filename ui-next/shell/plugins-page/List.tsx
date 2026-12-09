@@ -1,4 +1,4 @@
-import { Button, CollectionFooter, EmptyBody, ErrorBody, IconButton, LoadingBody, Rating, RovingGroup, SearchField, SegmentedControl, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
+import { Button, CollectionFooter, EmptyBody, ErrorBody, IconButton, Line, LoadingBody, Rating, RovingGroup, SearchField, SegmentedControl, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
 import { memo, useDeferredValue, useMemo, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { compactCount, facetsOf, filterCount, hasNewerPublication, listEntry, marketplaceInstallation, ratingOf, SORTS, visibleIds, type CatalogPlugin, type Facet, type Filters, type Sort, type Source } from './core/catalog';
 import type { PluginsModel, Tile as TileSpec } from './core/model';
@@ -69,10 +69,10 @@ const MarketRow = memo(function MarketRow({ model, plugin, selected, choose, rel
           {version === '' ? null : <>{' '}<span className={rowStyles.version}>{version}</span></>}
         </span>
         {' '}
-        <span className={rowStyles.second}>
+        <Line gap={6}>
           {row !== undefined && row.state.word !== '' && !releaseBusy ? <StateChip state={row.state} /> : status === '' ? null : <span>{status}{' · '}</span>}
           <span className={rowStyles.clip} data-ov-clip="">{[plugin.publisher_name, plugin.description].filter(Boolean).join(' · ')}</span>
-        </span>
+        </Line>
       </span>
       <span className={styles.score}>
         {rating === undefined ? null : <><Rating value={rating} /><span aria-hidden="true">·</span></>}

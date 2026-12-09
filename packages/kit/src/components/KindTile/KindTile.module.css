@@ -1,5 +1,8 @@
 @layer ov.components {
-  /* A glyph in a square: no edge, no fill, the control radius. The glyph is ink, so it takes the colour of the tile; the tone sets it. */
+  /* A glyph in a square: no edge, no fill, the control radius. The glyph is ink, so it takes the colour of the tile; the tone sets it.
+     In a line of text the tile is centred on the capitals of the words around it, as a glyph is: its baseline is the bottom edge of its
+     artwork (the first thing in its box), which is centred in the square, so the artwork's own centring (16 px in the tiles of 16 and 20,
+     20 px in the tile of 24) centres the tile. */
   .root {
     --_tone: var(--ov-icon);
 
@@ -9,8 +12,6 @@
     flex-shrink: 0;
     align-items: center;
     justify-content: center;
-    /* Inline callers align the tile, not the changing baseline of its artwork. */
-    vertical-align: middle;
     border: 0;
     border-radius: var(--ov-radius-control);
     color: var(--_tone);
@@ -19,16 +20,19 @@
   .root[data-ov-size='24'] {
     width: 24px;
     height: 24px;
+    vertical-align: calc((1cap - 20px) / 2);
   }
 
   .root[data-ov-size='20'] {
     width: 20px;
     height: 20px;
+    vertical-align: calc((1cap - 16px) / 2);
   }
 
   .root[data-ov-size='16'] {
     width: 16px;
     height: 16px;
+    vertical-align: calc((1cap - 16px) / 2);
   }
 
   /* Artwork in the glyph's box: a fixed square whether it has loaded, failed or not arrived yet. */

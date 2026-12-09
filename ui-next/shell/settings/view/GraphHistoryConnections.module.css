@@ -20,14 +20,6 @@
     overflow-wrap: anywhere;
   }
 
-  /* The name of a connection that no plugin lists: its mark, its id and its plugin. */
-  .name {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ov-spacing-8);
-    min-inline-size: 0;
-  }
-
   /* The title of the section and, beside it, the one mark of a record the host lost. */
   .heading {
     display: flex;

@@ -40,6 +40,7 @@ export * from './components/KeyHint';
 export * from './components/KeyValue';
 export * from './components/KindLabel';
 export * from './components/KindTile';
+export * from './components/Line';
 export * from './components/Link';
 export * from './components/ListFilterBar';
 export * from './components/ListRows';

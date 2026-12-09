@@ -238,10 +238,10 @@ describe('the KindTile stylesheet', () => {
     expect(Object.keys(rule('.root'))).not.toContain('background');
   });
 
-  it('is 24, 20 or 16 px square', () => {
-    expect(rule('.root[data-ov-size=\'24\']')).toEqual({ width: '24px', height: '24px' });
-    expect(rule('.root[data-ov-size=\'20\']')).toEqual({ width: '20px', height: '20px' });
-    expect(rule('.root[data-ov-size=\'16\']')).toEqual({ width: '16px', height: '16px' });
+  it('is 24, 20 or 16 px square, and in a line of text centred on the capitals by its artwork (20 px in the tile of 24, 16 px in the others)', () => {
+    expect(rule('.root[data-ov-size=\'24\']')).toEqual({ width: '24px', height: '24px', 'vertical-align': 'calc((1cap - 20px) / 2)' });
+    expect(rule('.root[data-ov-size=\'20\']')).toEqual({ width: '20px', height: '20px', 'vertical-align': 'calc((1cap - 16px) / 2)' });
+    expect(rule('.root[data-ov-size=\'16\']')).toEqual({ width: '16px', height: '16px', 'vertical-align': 'calc((1cap - 16px) / 2)' });
   });
 
   it('lays nothing out that its art or its badge could change: a placed root, a positioned badge, fixed boxes for art', () => {

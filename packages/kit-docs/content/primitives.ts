@@ -162,6 +162,15 @@ export const entries = {
       'Text defaults to a span with the body variant. Use as="p" for paragraphs and tone="muted" for secondary text.',
     ],
   },
+  Line: {
+    category: 'Primitives',
+    summary: 'One line of parts side by side whose words are not all one size, standing on one baseline.',
+    guidance: [
+      'Use it for a title and the muted fragment after it, a stage and its state, or a name and its version: words of 13 and 12 px that must read as one line. Every part with words stands on one baseline; a glyph or a tile is centred on the line.',
+      'The line is one line of the surrounding type high, with its row centred in it, so a smaller text never makes it taller and a part taller than the line, such as an 18 px chip, stands out of it evenly.',
+      'Give gap one step of the spacing scale between the parts. Each part is as wide as it needs; when the room is short the short parts keep theirs and a long one gives way with its own ellipsis. The line does not wrap. Use as="div" or as="li" where a span may not stand.',
+    ],
+  },
   Avatar: {
     category: 'Primitives',
     summary: 'A small fixed-size box that stands for someone or something: initials, a glyph, or a picture.',

@@ -37,10 +37,17 @@
     gap: var(--ov-spacing-4);
   }
 
+  /* The trigger is one line of the chevron, the title and the meta: a grid of one row in which the words share the title's first baseline (the
+     12 px meta beside the 13 px title), the chevron is centred on the row, and the row is centred in the trigger's box. The title takes the
+     room there is and wraps; the meta keeps its own width at the end. */
   .trigger {
-    display: flex;
+    display: grid;
     box-sizing: border-box;
-    align-items: center;
+    grid-auto-columns: auto;
+    grid-auto-flow: column;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
+    align-items: baseline;
     justify-content: flex-start;
     gap: var(--ov-spacing-8);
     width: 100%;
@@ -74,7 +81,7 @@
   }
 
   .trigger > svg {
-    flex: 0 0 auto;
+    align-self: center;
   }
 
   .trigger[aria-expanded='true'] > svg {
@@ -88,7 +95,6 @@
 
   .meta {
     min-width: 0;
-    margin-inline-start: auto;
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     font-weight: 400;
