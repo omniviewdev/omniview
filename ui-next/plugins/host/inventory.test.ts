@@ -44,10 +44,20 @@ describe('describePlugins', () => {
 
   // A backend that works and has nothing to draw (its manifest lists `credential` and no `ui`) has no bundle: reading one was a load that failed, and the rail drew its mark with the badge "did not load".
   it('has no entry for a plugin whose manifest lists capabilities and not `ui`, whatever the host holds it as, and loads every plugin that lists `ui` or lists nothing', () => {
-    const backend = { id: 'backend', capabilities: ['credential'] };
+    const declared = (id: string, capabilities: readonly string[] | null | undefined, patch: Partial<InstalledPlugin> = {}) => plugin({ id, metadata: { name: `Name of ${id}`, ...(capabilities === undefined ? {} : { capabilities }) }, ...patch });
+    const backend = (id: string, patch: Partial<InstalledPlugin> = {}) => declared(id, ['credential'], patch);
 
-    expect(describePlugins([plugin(backend), plugin({ ...backend, id: 'down', phase: 'Failed' }), plugin({ ...backend, id: 'old', incompatible: { pluginProtocol: 9, accepted: { oldest: 1, newest: 2 } } })])).toEqual([]);
-    expect(describePlugins([plugin({ id: 'page', capabilities: ['ui', 'resource'] }), plugin({ id: 'unsaid', capabilities: [] }), plugin({ id: 'unknown', capabilities: null }), plugin({ id: 'older' })]).map((described) => described.id)).toEqual(['page', 'unsaid', 'unknown', 'older']);
+    expect(describePlugins([backend('backend'), backend('down', { phase: 'Failed' }), backend('old', { incompatible: { pluginProtocol: 9, accepted: { oldest: 1, newest: 2 } } })])).toEqual([]);
+    expect(describePlugins([declared('page', ['ui', 'resource']), declared('unsaid', []), declared('unknown', null), declared('older', undefined)]).map((described) => described.id)).toEqual(['page', 'unsaid', 'unknown', 'older']);
+  });
+
+  // `PluginInfo.capabilities` is what the process detected (credential, exec, log.v2, metric, networker, resource, settings), and never `ui`: a plugin with a page and a backend lists `ui` in its manifest only.
+  it('loads a plugin whose manifest lists `ui` with a backend, whatever its process detected, and still drops one whose manifest lists no `ui`', () => {
+    const detected = ['credential', 'exec', 'log.v2', 'metric', 'networker', 'resource', 'settings'];
+    const withPage = plugin({ id: 'acme', capabilities: detected, metadata: { name: 'Acme', capabilities: ['ui', ...detected] } });
+    const backendOnly = plugin({ id: 'store', capabilities: ['credential'], metadata: { name: 'Store', capabilities: ['credential'] } });
+
+    expect(describePlugins([withPage, backendOnly])).toEqual([{ id: 'acme', name: 'Acme' }]);
   });
 
   it.each(['Failed', 'BuildFailed'])('says the host holds a plugin as failed when its phase is %s', (phase) => {
