@@ -102,9 +102,10 @@ func (s *clearSettings) turnOff(plugin, connection string) {
 	s.off[plugin+"/"+connection] = true
 }
 
-func (s *clearSettings) NeighbourhoodDepth() int { return 2 }
-func (s *clearSettings) RetentionDays() int      { return 30 }
-func (s *clearSettings) MaxSizeBytes() int64     { return 1 << 30 }
+func (s *clearSettings) NeighbourhoodDepth() int             { return 2 }
+func (s *clearSettings) RetentionDays() int                  { return 30 }
+func (s *clearSettings) MaxSizeBytes() int64                 { return 1 << 30 }
+func (s *clearSettings) Promptness() graphhistory.Promptness { return graphhistory.PromptnessLive }
 
 // clearRig is a service over a history that clears as scripted, a record in a state root of the test, and the clock the loop waits on.
 type clearRig struct {

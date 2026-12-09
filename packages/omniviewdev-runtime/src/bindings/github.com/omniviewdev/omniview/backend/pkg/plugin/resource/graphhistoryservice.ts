@@ -269,6 +269,28 @@ export function StopClearing(target: $models.GraphHistoryTarget): $CancellablePr
     });
 }
 
+/**
+ * Subscribe asks to be told, through [EventGraphHistoryChanged], when something a window that shows the history of a connection reads again
+ * changed. It answers an identifier to give to Unsubscribe. Nothing is recorded differently for it: the history is written as promptly whether
+ * a window follows it or not, and what an interest changes is whether the host raises the signal, never what the history holds.
+ * 
+ * The connection is admitted as for a read of its history, so a window that may not read it cannot ask to hear of it. An interest is of one
+ * window and ends when its window's scope is retired, when it is let go, or when the page load that took it is replaced; a window holds a
+ * bounded number of them, and the earliest of its other page loads' are let go to make room.
+ */
+export function Subscribe(request: $models.GraphHistorySubscribeRequest): $CancellablePromise<string> {
+    return $Call.ByID(3168131304, request);
+}
+
+/**
+ * Unsubscribe lets go of an interest. An identifier that is none, or another window's, is no error and has no effect. It is admitted against
+ * the interest's own connection, before the window is compared, so a policy that refuses the connection refuses letting go of it too; the
+ * identifiers are random.
+ */
+export function Unsubscribe(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1719178765, id);
+}
+
 // Private type creation functions
 const $$createType0 = graphhistory$0.CatalogResult.createFrom;
 const $$createType1 = $models.GraphHistoryChanges.createFrom;

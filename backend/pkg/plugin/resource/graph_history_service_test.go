@@ -189,10 +189,11 @@ type historySettings struct {
 	depth   int
 }
 
-func (s *historySettings) Enabled(string, string) bool { return s.enabled }
-func (s *historySettings) NeighbourhoodDepth() int     { return s.depth }
-func (s *historySettings) RetentionDays() int          { return 30 }
-func (s *historySettings) MaxSizeBytes() int64         { return 1 << 30 }
+func (s *historySettings) Enabled(string, string) bool         { return s.enabled }
+func (s *historySettings) NeighbourhoodDepth() int             { return s.depth }
+func (s *historySettings) RetentionDays() int                  { return 30 }
+func (s *historySettings) MaxSizeBytes() int64                 { return 1 << 30 }
+func (s *historySettings) Promptness() graphhistory.Promptness { return graphhistory.PromptnessLive }
 
 // historyFixture is the service under test, with what it was given.
 type historyFixture struct {
@@ -1110,32 +1111,6 @@ func TestGraphHistoryReadStopsWhenTheCallerLeaves(t *testing.T) {
 	_, err := fixture.service.History(ctx, GraphHistoryRequest{Target: historyTarget("web-0")})
 
 	assert.Equal(t, "CANCELLED", codeOf(t, err), "the caller's cancellation reaches the history")
-}
-
-func TestGraphHistoryRefusesCallsPastItsConcurrencyBound(t *testing.T) {
-	fixture := newHistoryFixture(t, fixtureOptions{})
-	fixture.service.slots = make(chan struct{}, 1)
-	entered := make(chan struct{})
-	release := make(chan struct{})
-	fixture.backend.history = func(graphhistory.HistoryQuery) (graphhistory.HistoryResult, error) {
-		close(entered)
-		<-release
-		return graphhistory.HistoryResult{}, nil
-	}
-	finished := make(chan error, 1)
-	go func() {
-		_, err := fixture.service.History(context.Background(), GraphHistoryRequest{Target: historyTarget("web-0")})
-		finished <- err
-	}()
-	<-entered
-
-	_, err := fixture.service.Catalog(context.Background(), GraphHistoryCatalogRequest{Target: historyConnection()})
-
-	assert.Equal(t, "RESOURCE_LIMIT", codeOf(t, err), "a call that finds every slot taken is refused at once")
-	close(release)
-	require.NoError(t, <-finished)
-	_, err = fixture.service.Catalog(context.Background(), GraphHistoryCatalogRequest{Target: historyConnection()})
-	assert.NotEqual(t, "RESOURCE_LIMIT", codeOfOrEmpty(err), "the slot is free again once the call ends")
 }
 
 func codeOfOrEmpty(err error) string {

@@ -9,6 +9,16 @@ export * as GraphClient from './resource/v2/graph-client';
 export * as GraphHistoryClient from './resource/v2/graph-history-client';
 export { withCurrentAuthority } from './resource/v2/graph-history-authority';
 export type { AuthorityClient, Cancellable, GraphHistoryReads, ResolvedAuthority } from './resource/v2/graph-history-authority';
+export { createGraphHistoryFollower, graphHistoryFollower, GRAPH_HISTORY_CHANGED } from './resource/v2/graph-history-changes';
+export type {
+  GraphHistoryFollowed,
+  GraphHistoryFollower,
+  GraphHistoryFollowerDeps,
+  GraphHistoryFollowerStats,
+  GraphHistoryFollowOptions,
+  GraphHistorySignal,
+  GraphHistoryWatcher,
+} from './resource/v2/graph-history-changes';
 export * as SettingsService from './bindings/github.com/omniviewdev/omniview/backend/pkg/settings/binding';
 export type { AppearanceSnapshot, ConnectionResult } from './bindings/github.com/omniviewdev/omniview/backend/pkg/settings/models';
 export * as HostProfiling from './bindings/github.com/omniviewdev/omniview/internal/profiling/servicewrapper';

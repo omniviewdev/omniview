@@ -15,6 +15,7 @@ export {
     NodeState,
     Population,
     PopulationCoverage,
+    Promptness,
     Reason,
     Setting,
     Truncation,

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/plugin-sdk/settings"
 )
 
@@ -16,13 +17,15 @@ const (
 	settingGraphHistoryDepth       = "neighbourhoodDepth"
 	settingGraphHistoryRetention   = "retentionDays"
 	settingGraphHistorySize        = "maxSizeMiB"
+	settingGraphHistoryPromptness  = "promptness"
 
-	// graphHistoryConnectionsID, graphHistoryDepthID, graphHistoryRetentionID and graphHistorySizeID are the commit ids of the
-	// settings the host reads.
+	// graphHistoryConnectionsID, graphHistoryDepthID, graphHistoryRetentionID, graphHistorySizeID and graphHistoryPromptnessID are the
+	// commit ids of the settings the host reads.
 	graphHistoryConnectionsID = "graphHistory." + settingGraphHistoryConnections
 	graphHistoryDepthID       = "graphHistory." + settingGraphHistoryDepth
 	graphHistoryRetentionID   = "graphHistory." + settingGraphHistoryRetention
 	graphHistorySizeID        = "graphHistory." + settingGraphHistorySize
+	graphHistoryPromptnessID  = "graphHistory." + settingGraphHistoryPromptness
 
 	// defaultGraphHistoryDepth is how many steps around a resource a graph view shows to begin with. The least is one
 	// step, and the most is the deepest read the history answers.
@@ -94,6 +97,18 @@ var GraphHistory = settings.Category{
 			Default:     defaultGraphHistorySizeMiB,
 			Validator: terminalWholeNumber("graph_history_size", "Enter a whole number of mebibytes from 64 to 1048576.",
 				minGraphHistorySizeMiB, maxGraphHistorySizeMiB),
+		},
+		settingGraphHistoryPromptness: {
+			ID:          settingGraphHistoryPromptness,
+			Label:       "Updates",
+			Description: "How a change is recorded, and so how soon a graph can show it. Live records each change as it happens. Economy records the latest state at intervals: the history is smaller, and updates arrive later.",
+			Type:        settings.Text,
+			Default:     string(graphhistory.PromptnessLive),
+			Options: []settings.SettingOption{
+				{Value: string(graphhistory.PromptnessLive), Label: "Live", Description: "Records each change as it happens."},
+				{Value: string(graphhistory.PromptnessEconomy), Label: "Economy", Description: "Records the latest state at intervals. Smaller history; updates arrive later."},
+			},
+			Validator: validateGraphHistoryPromptness,
 		},
 	},
 }
@@ -213,4 +228,22 @@ func (r GraphHistoryReader) MaxSizeBytes() int64 {
 		mebibytes = defaultGraphHistorySizeMiB
 	}
 	return int64(mebibytes) << mebibyteShift
+}
+
+// Promptness is how soon the history commits what the host reports: the level the person chose, and the live one when the value
+// cannot be read or is not a level.
+func (r GraphHistoryReader) Promptness() graphhistory.Promptness {
+	text, err := r.provider.GetString(graphHistoryPromptnessID)
+	if level := graphhistory.Promptness(text); err == nil && level.Valid() {
+		return level
+	}
+	return graphhistory.PromptnessLive
+}
+
+// validateGraphHistoryPromptness accepts a level of promptness and nothing else.
+func validateGraphHistoryPromptness(value any) settings.ValidationResult {
+	if text, ok := value.(string); ok && graphhistory.Promptness(text).Valid() {
+		return settings.ValidationResult{Valid: true, Code: validValueCode, Message: validValueMessage}
+	}
+	return settings.ValidationResult{Valid: false, Code: "graph_history_promptness", Message: "Choose Live or Economy."}
 }

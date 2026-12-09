@@ -1,6 +1,8 @@
 import type { GraphHistoryInfo, GraphHistoryRecordedType } from '@omniviewdev/runtime/models';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { NOT_LIVE } from '../../core/history/NotLive';
+import { createFollowerDouble } from '../../../testing/followerDouble';
 import { expectNoProse } from '../../../testing/prose';
 import type { ConnectionsClient, ListedPlugin } from '../connectionsService';
 import { RECORDED_SETTING, type RecordedClient } from '../model/recordedConnections';
@@ -332,5 +334,32 @@ describe('a recorded connection that records nothing', () => {
     await waitFor(() => {
       expect(screen.queryByRole('img', { name: 'No access' })).toBeNull();
     });
+  });
+});
+
+describe('GraphHistoryConnections, when the window is not told of changes', () => {
+  it('draws the mark of a page that is not live beside the title, once the window has not been told for a while, and no sentence', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const double = createFollowerDouble();
+      double.live(false);
+      const host = hostWith('[{"plugin":"acme","connection":"west"}]');
+      const { container } = render(<GraphHistoryConnections level="h3" settings={host.client} connections={listing(PLUGINS)} access={following} changes={double.follower} />);
+      await screen.findByRole('switch', { name: 'Record history of East cluster' });
+      expect(screen.queryByRole('img', { name: NOT_LIVE })).toBeNull();
+
+      await act(async () => {
+        vi.advanceTimersByTime(10_000);
+      });
+      expect(screen.getByRole('img', { name: NOT_LIVE })).toBeInTheDocument();
+      expectNoProse(container);
+
+      await act(async () => {
+        double.live(true);
+      });
+      expect(screen.queryByRole('img', { name: NOT_LIVE })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

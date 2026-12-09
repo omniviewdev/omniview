@@ -39,6 +39,9 @@ type GraphHistoryInfo struct {
 	HistoryStart graphhistory.Instant `json:"historyStart"`
 	// Settings lists what the implementation runs with, for a person to read.
 	Settings []graphhistory.Setting `json:"settings"`
+	// Promptness is how soon the history commits what the host reports: the level the person chose, as the history says it runs
+	// with it. Empty when the history does not say, which a window takes for one that cannot follow changes as they happen.
+	Promptness graphhistory.Promptness `json:"promptness"`
 	// NeighbourhoodDepth is how many steps around a resource a graph view shows to begin with: the person's setting.
 	NeighbourhoodDepth int `json:"neighbourhoodDepth"`
 	// Recording says what the host records of the connection the request names, when recording is on for it.
@@ -221,6 +224,12 @@ type GraphHistoryNeighbourhood struct {
 	Edges      []GraphHistoryEdge      `json:"edges"`
 	Coverage   graphhistory.Coverage   `json:"coverage"`
 	Truncation graphhistory.Truncation `json:"truncation"`
+	// Settled is the instant up to which this answer is complete for what the caller may read: every change the history was given at
+	// or before it had been committed before the answer was read, so an answer as of now holds all of them and nothing recorded later
+	// can add to what happened at or before it. It is the history's claim for this answer and this caller alone, never broadcast, and
+	// the instants of two answers compare only when what the caller could read was the same for both. Empty when the history cannot
+	// say; a window then claims nothing of how complete the answer is. See graphhistory.HistoryResult.Settled.
+	Settled graphhistory.Instant `json:"settled,omitempty"`
 }
 
 // GraphHistoryFindRequest asks which resources of one type have a name that begins with a prefix, as of an instant or now.
@@ -283,6 +292,8 @@ type GraphHistoryMatches struct {
 	Next       string                  `json:"next"`
 	Coverage   graphhistory.Coverage   `json:"coverage"`
 	Truncation graphhistory.Truncation `json:"truncation"`
+	// Settled is the instant up to which this answer is complete for what the caller may read: see GraphHistoryNeighbourhood.Settled.
+	Settled graphhistory.Instant `json:"settled,omitempty"`
 }
 
 // GraphHistoryChangesRequest asks what changed among one resource and its neighbours in a window.
@@ -343,6 +354,10 @@ type GraphHistoryChanges struct {
 	Next       string                  `json:"next"`
 	Coverage   graphhistory.Coverage   `json:"coverage"`
 	Truncation graphhistory.Truncation `json:"truncation"`
+	// Settled is the instant up to which this answer is complete for what the caller may read: see GraphHistoryNeighbourhood.Settled.
+	// A window that has the changes up to the Settled of an answer reads the next ones after it, from the same list of what the
+	// caller may read.
+	Settled graphhistory.Instant `json:"settled,omitempty"`
 }
 
 // GraphHistoryUnit names a population of a connection: the resources of one type in one scope.
@@ -402,6 +417,8 @@ type GraphHistoryStatementResult struct {
 	// A statement refused without a diagnostic is not a result: it is the host's error for an invalid request. A
 	// diagnostic describes the statement the caller wrote and holds nothing else, so a window may show it beside the text.
 	Diagnostic *graphhistory.Diagnostic `json:"diagnostic"`
+	// Settled is the instant up to which this answer is complete for what the caller may read: see GraphHistoryNeighbourhood.Settled.
+	Settled graphhistory.Instant `json:"settled,omitempty"`
 }
 
 // GraphHistoryCatalogRequest asks what the history of a connection holds.

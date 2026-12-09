@@ -215,6 +215,12 @@ type GraphHistoryDetailsRecord struct {
 	// unreadableAt is the instant the host found the record before this one unreadable: a history that was being cleared when that happened is read as
 	// it was left, because the host cannot know which, and the record says so for a window to tell the person. It is in the file.
 	unreadableAt graphhistory.Instant
+	// notify says that the record changed: the ingest, which tells the windows that follow what the record says. It is set once, before the record
+	// is used by more than one goroutine, and never waits. It is called after the record's lock is released, so that what reads the record for the
+	// windows never waits behind the write of its file.
+	notify func()
+	// changed says that the record changed under the lock that is held: unlock tells notify.
+	changed bool
 }
 
 // NewGraphHistoryDetailsRecord opens the record in the state root. A file that cannot be read is moved aside, never copied:
@@ -224,7 +230,7 @@ func NewGraphHistoryDetailsRecord(root *appstate.ScopedRoot, log logging.Logger)
 	record := &GraphHistoryDetailsRecord{
 		root: root, log: log, mu: sync.Mutex{}, entries: make(map[detailsKey]*detailsEntry), questions: make(map[populationKey]*detailsQuestion),
 		clears: make(map[graphhistory.Environment]*detailsClear), histories: make(map[detailsHistory]struct{}), compactedAt: "", clearingNow: atomic.Pointer[clearingSet]{},
-		overflowed: make(map[graphhistory.Environment]struct{}), untracked: false, unreadableAt: "",
+		overflowed: make(map[graphhistory.Environment]struct{}), untracked: false, unreadableAt: "", notify: nil, changed: false,
 	}
 	if root == nil {
 		return record
@@ -442,7 +448,7 @@ func (d *GraphHistoryDetailsRecord) unreadableSince() graphhistory.Instant {
 		return ""
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	return d.unreadableAt
 }
 
@@ -510,6 +516,7 @@ func comparePopulations(a, b populationKey) int {
 // saveLocked writes the record: whole, to a file of its own, flushed to disk and renamed over the old one, so that a crash
 // leaves the old record or the new one and never half of either.
 func (d *GraphHistoryDetailsRecord) saveLocked() error {
+	d.touchLocked()
 	if d.root == nil {
 		return nil
 	}
@@ -548,5 +555,20 @@ func (d *GraphHistoryDetailsRecord) saveLocked() error {
 func (d *GraphHistoryDetailsRecord) saveQuietLocked() {
 	if err := d.saveLocked(); err != nil {
 		d.log.Warnw(context.Background(), "graph history could not write its record of details", "errorClass", telemetryutil.ErrorClass(err))
+	}
+}
+
+// touchLocked says that the record changed. The caller holds the lock, and unlock tells whoever follows the record.
+func (d *GraphHistoryDetailsRecord) touchLocked() {
+	d.changed = true
+}
+
+// unlock releases the record's lock, and then tells whoever follows the record if it changed while the lock was held.
+func (d *GraphHistoryDetailsRecord) unlock() {
+	changed := d.changed
+	d.changed = false
+	d.mu.Unlock()
+	if changed && d.notify != nil {
+		d.notify()
 	}
 }

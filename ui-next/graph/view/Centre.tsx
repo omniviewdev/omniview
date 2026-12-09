@@ -1,5 +1,6 @@
 import { adjacentChange, Disclosure, GraphCanvas, GraphViewToggle, isRangePresetValue, KeyValue, Select, StatusSummary, TabPanel, TimeAxis, WorkspaceToolbar, type GraphEdge, type GraphLegend, type GraphLegendEntry, type GraphNode, type GraphTime } from '@omniviewdev/kit';
 import { useId } from 'react';
+import { NotLiveMark } from '../../shell/core/history/NotLive';
 import { FOLLOW_MS, type GraphModel, type GraphSnapshot } from '../core/model';
 import { bannersOf, canvasLabelOf, canvasOf, compareBannersOf, connectionName, failureRows, presetOptionsOf, statusLineOf, whereAt, type BannerAction, type CanvasPlan, type Say } from '../core/present';
 import { AXIS, CANVAS, COMPARE, FAILURE, LANDMARK, stateWords, TOOLBAR } from '../words';
@@ -258,9 +259,10 @@ function ExplorePanel({ model, state, say, now, timeZone }: CentreProps) {
         </div>
       ) : null}
       <div className={styles.axis}>{comparing ? <RangeAxis model={model} state={state} now={now} timeZone={timeZone} /> : <Axis model={model} state={state} now={now} timeZone={timeZone} say={say} marked={marked} />}</div>
-      {comparing || line.length === 0 ? null : (
+      {(comparing || line.length === 0) && state.live ? null : (
         <div className={styles.status}>
-          <StatusSummary label={LANDMARK.status} items={line} />
+          {comparing || line.length === 0 ? <span /> : <StatusSummary label={LANDMARK.status} items={line} />}
+          <NotLiveMark live={state.live} />
         </div>
       )}
     </>

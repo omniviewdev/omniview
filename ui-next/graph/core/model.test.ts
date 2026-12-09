@@ -1355,3 +1355,68 @@ describe('the comparison of two times', () => {
     expect(made.model.getSnapshot().compare.selectedRowId).toBe(row?.id);
   });
 });
+
+describe('being told what the host records', () => {
+  it('follows what the host records of its connection while it is attached, and nothing of data, and stops when it is detached', async () => {
+    const made = await opened({ told: true });
+    const connection = made.model.getSnapshot().request.connection;
+
+    expect(made.follower?.followed()).toEqual([{ target: { pluginID: PLUGIN, connectionID: connection }, data: false }]);
+    made.detach();
+    expect(made.follower?.listening()).toEqual({ changes: 0, live: 0 });
+    made.attach();
+    expect(made.follower?.followed()).toHaveLength(1);
+  });
+
+  it('asks what the host records again when the host says that it changed, and not by the clock', async () => {
+    const made = await opened({ told: true });
+    const connection = made.model.getSnapshot().request.connection;
+    expect(made.host.calls.info).toHaveLength(1);
+
+    made.timers.tick(3 * (FOLLOW_MS / TICK_MS));
+    expect(made.host.calls.info, 'a page that is told asks nothing by the clock').toHaveLength(1);
+
+    made.follower?.signal({ data: true, record: true }, { pluginID: PLUGIN, connectionID: connection });
+    expect(made.host.calls.info, 'what the host says of data and of its record is none of what this asks').toHaveLength(1);
+    made.follower?.signal({ recording: true }, { pluginID: PLUGIN, connectionID: connection });
+    expect(made.host.calls.info).toHaveLength(2);
+    expect(made.host.calls.info[1]?.request).toEqual({ pluginID: PLUGIN, route: { connection } });
+  });
+
+  it('follows the connection the person chooses and no longer the one it showed', async () => {
+    const made = await opened({ told: true });
+    const before = made.model.getSnapshot().request.connection;
+
+    made.model.chooseConnection(PLUGIN, 'south');
+    expect(made.follower?.followed()).toEqual([{ target: { pluginID: PLUGIN, connectionID: 'south' }, data: false }]);
+    expect(before).not.toBe('south');
+    made.follower?.signal({ recording: true }, { pluginID: PLUGIN, connectionID: before });
+    expect(made.host.calls.info.filter((call) => call.request.route?.connection === before)).toHaveLength(1);
+  });
+
+  it('says that the page is not live until the host tells it that it is, and again when it stops being told', async () => {
+    const made = await opened({ told: true });
+    expect(made.model.getSnapshot().live, 'the follower tells a page that is told at once').toBe(true);
+
+    made.follower?.live(false);
+    expect(made.model.getSnapshot().live).toBe(false);
+    made.follower?.live(true);
+    expect(made.model.getSnapshot().live).toBe(true);
+
+    made.detach();
+    expect(made.model.getSnapshot().live, 'a page that follows nothing has nothing to be not live of').toBe(true);
+  });
+
+  it('is live when nothing tells it and nothing needs to: a page that asks by the clock', async () => {
+    const made = await opened({});
+    expect(made.model.getSnapshot().live).toBe(true);
+  });
+
+  it('asks again each tick while the kind is starting when the host cannot tell it, as it did', async () => {
+    const made = await opened({}, info({ recording: recording({ environment: false }) }));
+    const asked = made.host.calls.info.length;
+
+    made.timers.tick(1);
+    expect(made.host.calls.info.length).toBe(asked + 1);
+  });
+});

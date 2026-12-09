@@ -1,5 +1,6 @@
-import { withCurrentAuthority, type AuthorityClient, type Cancellable, type GraphHistoryReads } from '@omniviewdev/runtime/api';
+import { withCurrentAuthority, type AuthorityClient, type Cancellable, type GraphHistoryFollower, type GraphHistoryReads } from '@omniviewdev/runtime/api';
 import type {
+  HistoryChangeV1,
   HistoryChangesRequestV1,
   HistoryCoverageRequestV1,
   HistoryFindRequestV1,
@@ -33,6 +34,8 @@ export type HistoryOffered = () => boolean;
 export type HistorySource = {
   /** The reads of the history: the runtime's `GraphHistoryClient`, as it is. */
   readonly reads: GraphHistoryReads;
+  /** What tells the window that the history of a connection changed: the runtime's follower of the host's signal, one for the window, so that every page and plugin that listens to a connection shares one interest of the window's at the host. */
+  readonly changes: GraphHistoryFollower;
   /** The connection's plugin, asked for the authority that is current for the kind of a resource (`ResourceClient.ResolveTarget`). */
   readonly authority: AuthorityClient;
   /** The connections the window records: the store of the setting, read while something listens. */
@@ -127,7 +130,7 @@ async function ended<Answer>(start: () => Cancellable<Answer>, options: HistoryR
 }
 
 /** What `ctx.history` is for one plugin and one connection. */
-function handleFor(plugin: string, connection: string, reads: GraphHistoryReads, authority: AuthorityClient, open: (params: Params) => HistoryShowResultV1): HistoryHostV1 {
+function handleFor(plugin: string, connection: string, reads: GraphHistoryReads, authority: AuthorityClient, changes: GraphHistoryFollower, open: (params: Params) => HistoryShowResultV1): HistoryHostV1 {
   const route = { connection };
   const read = withCurrentAuthority(reads, authority);
   // The target of every call is this plugin's and this connection's. A resource is added to it only once it has been checked to be a reference.
@@ -165,6 +168,12 @@ function handleFor(plugin: string, connection: string, reads: GraphHistoryReads,
       // What the page opens on is its own default request, with what this handle chose: a field the page adds to its request is defaulted there, and not here.
       return open(paramsOf({ ...NO_REQUEST, plugin, connection, resource: request.reference.address, at: typeof request.at === 'string' && request.at !== '' ? request.at : undefined }));
     },
+    // The handle follows ITS connection and no other: the target is fixed here, and what the page is given is a copy of the flags, never the follower's own.
+    onChange: (listener: (change: HistoryChangeV1) => void) =>
+      changes.onChange({ pluginID: plugin, connectionID: connection }, ({ data, recording, record }) => {
+        listener({ data, recording, record });
+      }, { data: true }),
+    onLive: (listener: (live: boolean) => void) => changes.onLive({ pluginID: plugin, connectionID: connection }, listener),
   });
 }
 
@@ -186,7 +195,7 @@ export function historyHostsOf(source: HistorySource, open: (route: { readonly c
       const key = JSON.stringify([plugin, connection]);
       let handle = made.get(key);
       if (handle === undefined) {
-        handle = handleFor(plugin, connection, source.reads, source.authority, (params) => open({ contribution: GRAPH_PAGE, params }));
+        handle = handleFor(plugin, connection, source.reads, source.authority, source.changes, (params) => open({ contribution: GRAPH_PAGE, params }));
         made.set(key, handle);
       }
 

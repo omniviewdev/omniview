@@ -130,7 +130,23 @@ func (s *ingestSource) stop(reason graphhistory.ResetReason) {
 	}
 	s.mu.Unlock()
 	s.cancel()
+	s.changed()
 	<-s.done
+}
+
+// changed says that what the source observes, or what it is doing with its type, changed: the windows that follow the connection are told. It
+// never waits and takes no lock.
+func (s *ingestSource) changed() {
+	if s.conn != nil {
+		s.conn.ingest.stateChangedOf(s.conn.key)
+	}
+}
+
+// setRetrying says whether the source is trying again after an interruption.
+func (s *ingestSource) setRetrying(retrying bool) {
+	if s.retrying.Swap(retrying) != retrying {
+		s.changed()
+	}
 }
 
 func (s *ingestSource) reasonOfStop() graphhistory.ResetReason {
@@ -165,6 +181,7 @@ func (s *ingestSource) relistSoon() {
 	s.observed.asked++
 	s.observed.following, s.observed.units = false, nil
 	s.watching.Unlock()
+	s.changed()
 	select {
 	case s.relist <- struct{}{}:
 	default:
@@ -200,14 +217,20 @@ func (s *ingestSource) requested() uint64 {
 
 // listingTaken says that the history took a listing begun when the given number of requests had been made, whether the session
 // listed everything it was asked to, and the units it was complete for, none when it was not. A listing that a request outdated
-// while it was written observes nothing: the type is listed again.
+// while it was written observes nothing: the type is listed again. A listing taken changed what the history holds of the type even when the
+// source observes what it observed, so it tells the windows that read the connection's data on its own ([GraphIngest.listed]): what a
+// comparison of the connection finds is its types and scopes, which a relist that ends as it began does not change.
 func (s *ingestSource) listingTaken(asked uint64, units []string, whole bool) {
 	s.watching.Lock()
-	defer s.watching.Unlock()
 	if s.observed.asked != asked {
+		s.watching.Unlock()
 		return
 	}
 	s.observed.following, s.observed.units, s.observed.whole = true, units, whole
+	s.watching.Unlock()
+	if s.conn != nil {
+		s.conn.ingest.listed(s.conn.key)
+	}
 }
 
 // unobserved says that the source observes nothing: it was reset, or it ended.
@@ -215,6 +238,7 @@ func (s *ingestSource) unobserved() {
 	s.watching.Lock()
 	s.observed.following, s.observed.units = false, nil
 	s.watching.Unlock()
+	s.changed()
 }
 
 // following says whether the source holds a listing of its type that the history took and nothing has outdated.
@@ -267,6 +291,7 @@ func (s *ingestSource) delay() time.Duration {
 func (s *ingestSource) run() {
 	g := s.conn.ingest
 	defer g.work.Done()
+	defer g.stateChangedOf(s.conn.key)
 	defer close(s.done)
 	for {
 		interest, err := s.acquire()
@@ -278,7 +303,7 @@ func (s *ingestSource) run() {
 			return
 		}
 		s.failures++
-		s.retrying.Store(true)
+		s.setRetrying(true)
 		select {
 		case <-s.ctx.Done():
 			s.finish(s.ctx.Err())
@@ -360,7 +385,7 @@ func (s *ingestSource) follow(interest *sourceInterest) error {
 					"connectionID", s.conn.key.connection, "type", s.typ.typ, "errorClass", telemetryutil.ErrorClass(err))
 			}
 			s.reset(graphhistory.ResetOverflow)
-			s.retrying.Store(true)
+			s.setRetrying(true)
 			s.failures++
 			wait = s.conn.ingest.clock.After(s.delay())
 		case err != nil:
@@ -369,7 +394,7 @@ func (s *ingestSource) follow(interest *sourceInterest) error {
 			s.baseline, s.watermark, s.attempt = next.baseline, next.watermark, next.attempt
 			if next.baseline {
 				s.failures = 0
-				s.retrying.Store(false)
+				s.setRetrying(false)
 			}
 		}
 		select {

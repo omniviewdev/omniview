@@ -25,10 +25,11 @@ type maintenanceSettings struct {
 	maxSize       int64
 }
 
-func (s maintenanceSettings) Enabled(string, string) bool { return true }
-func (s maintenanceSettings) NeighbourhoodDepth() int     { return 2 }
-func (s maintenanceSettings) RetentionDays() int          { return s.retentionDays }
-func (s maintenanceSettings) MaxSizeBytes() int64         { return s.maxSize }
+func (s maintenanceSettings) Enabled(string, string) bool         { return true }
+func (s maintenanceSettings) NeighbourhoodDepth() int             { return 2 }
+func (s maintenanceSettings) RetentionDays() int                  { return s.retentionDays }
+func (s maintenanceSettings) MaxSizeBytes() int64                 { return s.maxSize }
+func (s maintenanceSettings) Promptness() graphhistory.Promptness { return graphhistory.PromptnessLive }
 
 // maintenanceClock is a clock that tells the time the test set, and waits until the test says so.
 type maintenanceClock struct {
@@ -301,4 +302,45 @@ func TestGraphHistoryCompactionCostDoesNotGuessTheFreeSpaceOfADiskItCannotRead(t
 	failed, err := rig.service.CompactionCost(context.Background())
 	require.NoError(t, err, "the size of the file is still told")
 	assert.Equal(t, GraphHistoryCompactionCost{FileBytes: 3_000, NeededBytes: 6_000, FreeBytes: 0, FreeKnown: false}, failed, "a figure that came with an error is not given")
+}
+
+// A pass of expiry that takes many steps raised a signal for each step to every window, so the number of signals said how much had expired, and a long
+// pass kept every page that follows a connection reading again once a second. The first step raises the history start to the horizon, whether or not it
+// deletes anything, so from then on a read returns what it returns when the pass is over: the windows are told when the first step that moved the start
+// or deleted something has, and when a pass of more than one step ends.
+func TestGraphHistoryAnExpiryPassIsToldToTheWindowsAtItsStartAndAtItsEnd(t *testing.T) {
+	began := graphhistory.InstantOf(maintenanceNow().AddDate(0, 0, -90))
+	moved := graphhistory.InstantOf(maintenanceNow().AddDate(0, 0, -30))
+	for name, test := range map[string]struct {
+		script []graphhistory.ExpireResult
+		told   uint64
+	}{
+		"a pass of three steps": {[]graphhistory.ExpireResult{
+			{HistoryStart: moved, Removed: 1000, More: true}, {HistoryStart: moved, Removed: 1000, More: true}, {HistoryStart: moved, Removed: 40, More: false},
+		}, 2},
+		"a pass of one step":                              {[]graphhistory.ExpireResult{{HistoryStart: moved, Removed: 10, More: false}}, 1},
+		"a pass that deleted nothing and left the start":  {[]graphhistory.ExpireResult{{HistoryStart: began, Removed: 0, More: false}}, 0},
+		"a pass that deleted nothing and moved the start": {[]graphhistory.ExpireResult{{HistoryStart: moved, Removed: 0, More: false}}, 1},
+		"a pass whose first step only moved the start":    {[]graphhistory.ExpireResult{{HistoryStart: moved, Removed: 0, More: true}, {HistoryStart: moved, Removed: 500, More: false}}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.TrustedUI))
+			t.Cleanup(func() { _ = rig.ingest.Shutdown(context.Background()) })
+			rig.backend.usage = graphhistory.Usage{UsedBytes: 1 << 20, HistoryStart: began}
+			rig.backend.script = test.script
+			_, err := rig.ingest.signals.subscribe("window", subscribeRequest{global: true, data: false, load: "load", replaces: ""})
+			require.NoError(t, err)
+			before := rig.ingest.signals.epoch.Load()
+			go func() {
+				for range 40 {
+					time.Sleep(5 * time.Millisecond)
+					rig.clock.fire()
+				}
+			}()
+
+			rig.service.trim(context.Background())
+
+			assert.Equal(t, before+test.told, rig.ingest.signals.epoch.Load(), "what Info says of every connection changed once when the pass began and once when it ended, and for no step between")
+		})
+	}
 }

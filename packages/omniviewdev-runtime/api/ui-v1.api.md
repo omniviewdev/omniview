@@ -372,6 +372,7 @@ export type GraphHistoryChanges = {
     readonly next: string;
     readonly coverage: GraphHistoryCoverage;
     readonly truncation: GraphHistoryTruncation;
+    readonly settled?: GraphHistoryInstant;
 };
 
 // @public
@@ -388,6 +389,7 @@ export type GraphHistoryCoverageResult = {
     readonly populations: readonly GraphHistoryPopulationCoverage[];
     readonly coverage: GraphHistoryCoverage;
     readonly truncation: GraphHistoryTruncation;
+    readonly settled?: GraphHistoryInstant;
 };
 
 // @public
@@ -447,6 +449,7 @@ export type GraphHistoryMatches = {
     readonly next: string;
     readonly coverage: GraphHistoryCoverage;
     readonly truncation: GraphHistoryTruncation;
+    readonly settled?: GraphHistoryInstant;
 };
 
 // @public
@@ -455,6 +458,7 @@ export type GraphHistoryNeighbourhood = {
     readonly edges: readonly GraphHistoryEdge[];
     readonly coverage: GraphHistoryCoverage;
     readonly truncation: GraphHistoryTruncation;
+    readonly settled?: GraphHistoryInstant;
 };
 
 // @public
@@ -580,6 +584,7 @@ export type GraphHistoryVersions = {
     readonly next: string;
     readonly coverage: GraphHistoryCoverage;
     readonly truncation: GraphHistoryTruncation;
+    readonly settled?: GraphHistoryInstant;
 };
 
 // @public
@@ -592,6 +597,13 @@ export type HistoryChangesRequestV1 = {
     readonly to?: GraphHistoryInstant | undefined;
     readonly limit?: number | undefined;
     readonly cursor?: string | undefined;
+};
+
+// @public
+export type HistoryChangeV1 = {
+    readonly data: boolean;
+    readonly recording: boolean;
+    readonly record: boolean;
 };
 
 // @public
@@ -608,6 +620,12 @@ export type HistoryDouble = {
     readonly reads: () => readonly HistoryDoubleRead[];
     readonly readsOf: <Operation extends HistoryOperation>(operation: Operation) => ReadonlyArray<HistoryDoubleRead<Operation>>;
     readonly shown: () => readonly HistoryShowRequestV1[];
+    readonly change: (flags?: Partial<HistoryChangeV1>) => void;
+    readonly live: (live: boolean) => void;
+    readonly listening: () => {
+        readonly changes: number;
+        readonly live: number;
+    };
 };
 
 // @public
@@ -641,6 +659,8 @@ export type HistoryHostV1 = {
     readonly coverage: (request: HistoryCoverageRequestV1, options?: HistoryReadOptionsV1) => Promise<GraphHistoryCoverageResult>;
     readonly find: (request: HistoryFindRequestV1, options?: HistoryReadOptionsV1) => Promise<GraphHistoryMatches>;
     readonly show: (request: HistoryShowRequestV1) => HistoryShowResultV1;
+    readonly onChange: (listener: (change: HistoryChangeV1) => void) => () => void;
+    readonly onLive: (listener: (live: boolean) => void) => () => void;
 };
 
 // @public

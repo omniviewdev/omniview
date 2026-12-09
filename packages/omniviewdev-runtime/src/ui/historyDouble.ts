@@ -1,4 +1,5 @@
 import type {
+  HistoryChangeV1,
   HistoryChangesRequestV1,
   HistoryCoverageRequestV1,
   HistoryFindRequestV1,
@@ -58,6 +59,12 @@ export type HistoryDouble = {
   readonly readsOf: <Operation extends HistoryOperation>(operation: Operation) => ReadonlyArray<HistoryDoubleRead<Operation>>;
   /** What `show` was asked, in order. */
   readonly shown: () => readonly HistoryShowRequestV1[];
+  /** Tells every page that listens (`host.onChange`) that the history changed, as the host does: the flags a test names are set and the others are not. */
+  readonly change: (flags?: Partial<HistoryChangeV1>) => void;
+  /** Says whether pages are told of changes (`host.onLive`): live until a test says otherwise. */
+  readonly live: (live: boolean) => void;
+  /** How many pages listen to changes and to liveness now: a test of a page that goes asks that it is none. */
+  readonly listening: () => { readonly changes: number; readonly live: number };
 };
 
 /** The rejection of a read whose view aborted its signal: a cancellation, as `isCancelledError` reads it. */
@@ -67,6 +74,9 @@ const cancellation = (): Error => Object.assign(new Error('The read was cancelle
 export function createHistoryDouble(show: (request: HistoryShowRequestV1) => HistoryShowResultV1 = () => ({ ok: true })): HistoryDouble {
   const made: HistoryDoubleRead[] = [];
   const shown: HistoryShowRequestV1[] = [];
+  const changeListeners = new Set<(change: HistoryChangeV1) => void>();
+  const liveListeners = new Set<(live: boolean) => void>();
+  let isLive = true;
 
   async function read<Operation extends HistoryOperation>(operation: Operation, request: HistoryOperations[Operation]['request'], options: HistoryReadOptionsV1 | undefined): Promise<HistoryOperations[Operation]['answer']> {
     const signal = options?.signal;
@@ -123,6 +133,19 @@ export function createHistoryDouble(show: (request: HistoryShowRequestV1) => His
       shown.push(request);
       return show(request);
     },
+    onChange: (listener) => {
+      changeListeners.add(listener);
+      return () => {
+        changeListeners.delete(listener);
+      };
+    },
+    onLive: (listener) => {
+      liveListeners.add(listener);
+      listener(isLive);
+      return () => {
+        liveListeners.delete(listener);
+      };
+    },
   });
 
   return {
@@ -131,5 +154,18 @@ export function createHistoryDouble(show: (request: HistoryShowRequestV1) => His
     // Each entry was made by `read` for the operation it names, so the ones of an operation hold that operation's request and answer.
     readsOf: <Operation extends HistoryOperation>(operation: Operation) => made.filter((entry) => entry.operation === operation) as unknown as ReadonlyArray<HistoryDoubleRead<Operation>>,
     shown: () => [...shown],
+    change: (flags) => {
+      const change: HistoryChangeV1 = { data: flags?.data ?? false, recording: flags?.recording ?? false, record: flags?.record ?? false };
+      for (const listener of [...changeListeners]) {
+        listener(change);
+      }
+    },
+    live: (live) => {
+      isLive = live;
+      for (const listener of [...liveListeners]) {
+        listener(live);
+      }
+    },
+    listening: () => ({ changes: changeListeners.size, live: liveListeners.size }),
   };
 }

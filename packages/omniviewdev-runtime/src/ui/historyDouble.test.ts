@@ -66,4 +66,22 @@ describe('the history double', () => {
     expect(double.shown()).toEqual([{ reference, at: '5' }]);
     expect(createHistoryDouble().host.show({ reference })).toEqual({ ok: true });
   });
+  it('tells the pages that listen what the test says changed, says whether they are live, and counts them', () => {
+    const double = createHistoryDouble();
+    const changes: unknown[] = [];
+    const lives: boolean[] = [];
+    const stopChanges = double.host.onChange((change) => changes.push(change));
+    const stopLive = double.host.onLive((live) => lives.push(live));
+    expect(double.listening()).toEqual({ changes: 1, live: 1 });
+
+    double.change({ data: true });
+    double.change();
+    double.live(false);
+    expect(changes).toEqual([{ data: true, recording: false, record: false }, { data: false, recording: false, record: false }]);
+    expect(lives, 'live until the test says otherwise').toEqual([true, false]);
+
+    stopChanges();
+    stopLive();
+    expect(double.listening()).toEqual({ changes: 0, live: 0 });
+  });
 });

@@ -58,6 +58,12 @@ export class CatalogResult {
     "coverage": Coverage;
     "truncation": Truncation;
 
+    /**
+     * Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up
+     * to" in the package documentation. Empty when the implementation cannot say.
+     */
+    "settled"?: Instant;
+
     /** Creates a new CatalogResult instance. */
     constructor($$source: Partial<CatalogResult> = {}) {
         if (!("types" in $$source)) {
@@ -260,6 +266,12 @@ export class CoverageResult {
     "coverage": Coverage;
     "truncation": Truncation;
 
+    /**
+     * Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up
+     * to" in the package documentation. Empty when the implementation cannot say.
+     */
+    "settled"?: Instant;
+
     /** Creates a new CoverageResult instance. */
     constructor($$source: Partial<CoverageResult> = {}) {
         if (!("populations" in $$source)) {
@@ -431,6 +443,12 @@ export class HistoryResult {
     "next": string;
     "coverage": Coverage;
     "truncation": Truncation;
+
+    /**
+     * Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up
+     * to" in the package documentation. Empty when the implementation cannot say.
+     */
+    "settled"?: Instant;
 
     /** Creates a new HistoryResult instance. */
     constructor($$source: Partial<HistoryResult> = {}) {
@@ -611,6 +629,39 @@ export class PopulationCoverage {
         return new PopulationCoverage($$parsedSource as Partial<PopulationCoverage>);
     }
 }
+
+/**
+ * Promptness says how soon the sink commits what the host reports: the person's one choice between a history that follows
+ * its resources as they change and a smaller one. It states an intent and no duration, so that each implementation chooses
+ * the spans that keep it, and it is about when changes are committed and never about what is recorded: every change the
+ * host reports is recorded either way, and a level that holds changes back may record the last state of a resource that
+ * changed several times meanwhile and not each of them. It applies to every population of every environment, so that how
+ * finely a resource was recorded never depends on who was looking at it.
+ * 
+ * The level is set with [Sink.SetPromptness], at any time, and reported in [Info.Promptness]. The members are declared
+ * together, in one block of one file, for the reason the reasons above are.
+ */
+export enum Promptness {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The levels of promptness.
+     *
+     * PromptnessLive commits a change as soon as the implementation can, so that a read a moment after the host reported it
+     * sees it, and keeps each state that lasts long enough to be read: a resource that changes several times in a burst may
+     * have a version for each of them. It is what a sink runs with until it is told another level.
+     */
+    PromptnessLive = "live",
+
+    /**
+     * PromptnessEconomy holds the changes of a population back and records what it holds when it writes, so that the history
+     * is smaller and a read sees a change later, by as long as the implementation holds it.
+     */
+    PromptnessEconomy = "economy",
+};
 
 /**
  * Reason says why graph history cannot be served. It is a closed set of words that the user interface chooses its

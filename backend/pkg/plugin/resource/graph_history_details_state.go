@@ -55,7 +55,7 @@ func (d *GraphHistoryDetailsRecord) observe(plugin, connection string, seen []de
 	}
 	at := graphhistory.InstantOf(now)
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	changed := false
 	present := make(map[string]bool, len(seen))
 	for _, one := range seen {
@@ -287,7 +287,7 @@ func (d *GraphHistoryDetailsRecord) probes() []detailsProbe {
 		return nil
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	var found []detailsProbe
 	for population, question := range d.questions {
 		if question.Probe != "" && d.withheldLocked(question) && !d.clearingLocked(population.environment) {
@@ -311,7 +311,7 @@ func (d *GraphHistoryDetailsRecord) probed(probe detailsProbe, held bool) {
 		return
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	question := d.questions[populationKey{environment: probe.environment, typ: probe.typ}]
 	if question == nil || question.Probe != probe.at || !d.withheldLocked(question) {
 		return
@@ -365,7 +365,7 @@ func (d *GraphHistoryDetailsRecord) decide(plugin, connection string, targets []
 	}
 	at := graphhistory.InstantOf(now)
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	chosen := make(map[populationKey]*detailsQuestion, len(targets))
 	for _, target := range targets {
 		question, err := d.questionLocked(plugin, connection, target)
@@ -449,7 +449,7 @@ func (d *GraphHistoryDetailsRecord) nextRemoval(skip map[populationKey]bool) (de
 		return none, false
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	var found *detailsQuestion
 	var foundKey populationKey
 	for key, question := range d.questions {
@@ -472,7 +472,7 @@ func (d *GraphHistoryDetailsRecord) beforeOf(population populationKey) graphhist
 		return ""
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	if question := d.questions[population]; question != nil && question.Older != nil && question.Older.State == GraphHistoryOlderDetailsRemoving {
 		return question.Older.Before
 	}
@@ -516,7 +516,7 @@ func (d *GraphHistoryDetailsRecord) stepped(pass detailsPass, result graphhistor
 		return false
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	question := d.sameLocked(pass)
 	if question == nil {
 		if stopped := d.stoppedLocked(pass); stopped != nil {
@@ -548,7 +548,7 @@ func (d *GraphHistoryDetailsRecord) failed(pass detailsPass, failure GraphHistor
 		return
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	if question := d.sameLocked(pass); question != nil && question.Older.Failure != failure {
 		question.Older.Failure = failure
 		d.saveQuietLocked()
@@ -561,7 +561,7 @@ func (d *GraphHistoryDetailsRecord) failedAll(failure GraphHistoryRemovalFailure
 		return
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	changed := false
 	for _, question := range d.questions {
 		if question.Older != nil && question.Older.State == GraphHistoryOlderDetailsRemoving && question.Older.Failure != failure {
@@ -581,8 +581,9 @@ func (d *GraphHistoryDetailsRecord) compacted(began time.Time) {
 		return
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	d.compactedAt = graphhistory.InstantOf(began)
+	d.touchLocked()
 	if len(d.entries) > 0 || len(d.questions) > 0 || len(d.clears) > 0 {
 		d.saveQuietLocked()
 	}
@@ -596,7 +597,7 @@ func (d *GraphHistoryDetailsRecord) prune(recorded func(plugin, connection strin
 		return
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	changed := false
 	for key := range d.entries {
 		if !recorded(key.plugin, key.connection) {
@@ -619,7 +620,7 @@ func (d *GraphHistoryDetailsRecord) forget(plugin, connection string) {
 		return
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	changed := false
 	for key := range d.entries {
 		if key.plugin == plugin && key.connection == connection {
@@ -680,7 +681,7 @@ func (d *GraphHistoryDetailsRecord) olderOf(plugin, connection, typ string) *Gra
 		return nil
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	entry := d.entries[detailsKey{plugin: plugin, connection: connection, typ: typ}]
 	if entry == nil {
 		return nil
@@ -699,7 +700,7 @@ func (d *GraphHistoryDetailsRecord) listing() []GraphHistoryConnectionOlderDetai
 		return []GraphHistoryConnectionOlderDetails{}
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	byConnection := make(map[detailsCover][]GraphHistoryOlderDetails)
 	for _, question := range d.questions {
 		if question.Older == nil {

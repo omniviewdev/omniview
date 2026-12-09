@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -52,6 +53,11 @@ type GraphIngest struct {
 	details *GraphHistoryDetailsRecord
 	// noRoom is set while the history is stopped for want of disk: the service lets it record again once it has freed some.
 	noRoom atomic.Bool
+	// signals raises the signal that tells the windows that the history changed (graph_history_signals.go), and keeps the interests of the
+	// windows that asked for it.
+	signals *graphHistorySignals
+	// promptness is the level the history was last given, so that a level that the person did not change is not told as a change.
+	promptness atomic.Pointer[graphhistory.Promptness]
 
 	// mu guards the fields below and nothing else: it is a leaf lock, never held across a call into the controller, the
 	// sink or a source.
@@ -70,6 +76,9 @@ func NewGraphIngest(ctrl Controller, sink graphhistory.Sink, settings GraphHisto
 	implementation, _ := ctrl.(*controller)
 	ingest := newGraphIngest(implementation, sink, settings, log, ingestSystemClock{})
 	ingest.details = details
+	if details != nil {
+		details.notify = ingest.stateChanged
+	}
 	if implementation != nil {
 		implementation.graphIngest.Store(ingest)
 	}
@@ -80,10 +89,33 @@ func newGraphIngest(ctrl *controller, sink graphhistory.Sink, settings GraphHist
 	ctx, cancel := context.WithCancel(context.Background())
 	ingest := &GraphIngest{
 		ctrl: ctrl, sink: sink, settings: settings, log: log, clock: clock, ctx: ctx, cancel: cancel,
-		work: sync.WaitGroup{}, details: nil, noRoom: atomic.Bool{}, mu: sync.Mutex{}, stopped: false, connections: make(map[ingestConnectionKey]*ingestConnection), ending: make(map[*ingestConnection]struct{}),
+		work: sync.WaitGroup{}, details: nil, noRoom: atomic.Bool{}, signals: nil, promptness: atomic.Pointer[graphhistory.Promptness]{},
+		mu: sync.Mutex{}, stopped: false, connections: make(map[ingestConnectionKey]*ingestConnection), ending: make(map[*ingestConnection]struct{}),
 	}
+	ingest.signals = newGraphHistorySignals(ingest, clock, func(payload GraphHistoryChangedPayload) {
+		if ctrl != nil && ctrl.emitter != nil {
+			ctrl.emitter.Emit(EventGraphHistoryChanged, payload)
+		}
+	})
 	sink.SetEventHandler(ingest.onSinkEvent)
+	ingest.applyPromptness()
 	return ingest
+}
+
+// applyPromptness gives the history the level the person chose. A history that is not there has no level to give it, and a level it already
+// has is not told as a change: what Info says of every connection changes when the level does.
+func (g *GraphIngest) applyPromptness() {
+	level := g.settings.Promptness()
+	err := g.sink.SetPromptness(level)
+	switch {
+	case err == nil:
+		if previous := g.promptness.Swap(&level); previous == nil || *previous != level {
+			g.signals.infoChanged()
+		}
+	case errors.Is(err, graphhistory.ErrUnavailable), errors.Is(err, graphhistory.ErrClosed):
+	default:
+		g.log.Warnw(context.Background(), "graph history could not take its promptness", "errorClass", telemetryutil.ErrorClass(err))
+	}
 }
 
 // connectionReady says that a connection is connected: what is recorded of it is decided from now on.
@@ -106,6 +138,7 @@ func (g *GraphIngest) connectionReady(pluginID, connection string) {
 	}
 	g.mu.Unlock()
 	held.wake()
+	g.stateChangedOf(key)
 }
 
 // connectionStopped says that a connection is no longer connected: what the ingest holds of it ends, and the units it
@@ -123,6 +156,7 @@ func (g *GraphIngest) connectionStopped(pluginID, connection string) {
 	if held != nil {
 		held.cancel()
 	}
+	g.stateChangedOf(key)
 }
 
 // pluginStopped says that a plugin is gone, and with it every connection it had.
@@ -143,6 +177,7 @@ func (g *GraphIngest) pluginStopped(pluginID string) {
 	for _, held := range gone {
 		held.cancel()
 	}
+	g.stateChanged()
 }
 
 // catalogObserved says that a source session read the catalog of a connection. A revision other than the one the
@@ -159,9 +194,15 @@ func (g *GraphIngest) catalogObserved(pluginID string, route resourcev2.AccessRo
 	}
 }
 
-// SettingsChanged says that the person's settings changed: every connection decides again what it records.
+// SettingsChanged says that the person's settings changed: the history is given the promptness the person chose, and every connection
+// decides again what it records.
 func (g *GraphIngest) SettingsChanged() {
+	if g == nil {
+		return
+	}
+	g.applyPromptness()
 	g.decideAgain()
+	g.stateChanged()
 }
 
 // decideAgain makes every connection decide again what it records.
@@ -237,6 +278,7 @@ func (g *GraphIngest) Shutdown(ctx context.Context) error {
 	g.stopped = true
 	g.mu.Unlock()
 	g.cancel()
+	g.signals.stop()
 	done := make(chan struct{})
 	go func() {
 		g.work.Wait()
@@ -259,6 +301,8 @@ func (g *GraphIngest) fail(err error) {
 	if !already {
 		g.log.Errorw(context.Background(), "graph history stopped recording", "errorClass", telemetryutil.ErrorClass(err))
 	}
+	// What Info says of every connection changes: the history is not available. The windows are told before the work of the ingest ends.
+	g.signals.infoChanged()
 	g.cancel()
 }
 
@@ -279,11 +323,15 @@ func (g *GraphIngest) onSinkEvent(event graphhistory.Event) {
 	case graphhistory.EventResumed:
 		g.noRoom.Store(false)
 		g.each((*ingestSource).relistSoon)
+		g.stateChanged()
 	case graphhistory.EventFailed:
 		g.fail(event.Err)
 	case graphhistory.EventStopped:
 		g.noRoom.Store(true)
 		g.log.Warnw(context.Background(), "graph history is stopped for want of disk space", "errorClass", telemetryutil.ErrorClass(event.Err))
+		g.stateChanged()
+	case graphhistory.EventCommitted:
+		g.signals.committed(event.Populations, event.Overflow)
 	}
 }
 

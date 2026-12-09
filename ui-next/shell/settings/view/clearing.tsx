@@ -1,5 +1,6 @@
 import { Badge, Button, IconButton, Notice, menuTrigger, tip, useMenu, type MenuItem } from '@omniviewdev/kit';
 import type { GraphHistoryConnectionClear } from '@omniviewdev/runtime/models';
+import type { GraphHistoryFollower } from '@omniviewdev/runtime/api';
 import { parseAppError } from '@omniviewdev/runtime/ui/v1';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { GraphHistoryClearClient } from './clearClient';
@@ -13,12 +14,8 @@ import { whenText } from './olderDetailsView';
 
 // Clearing the recorded history of a connection, as the Recorded connections rows offer it: one small control on a row whose history the host knows (its recording on or off) that opens the row's menu, the line under the row once the host
 // has begun, the confirm dialogs of a choice to clear and of a choice to stop a clearing that cannot go on, and the one mark of the section when the host lost its record. The host knows which connections have the same history and says so;
-// the dialog names them, and what is sent names exactly the ones it showed, so that the host refuses a choice about a history that other connections share by then. The host deletes a little at a time, so while any clearing is under way
-// the list is asked every two seconds, which is its progress; otherwise slowly.
-
-/** While a clearing is under way the list is asked every two seconds; otherwise slowly, since only a restart or another window changes it. */
-const POLL_CLEARING_MS = 2_000;
-const POLL_IDLE_MS = 15_000;
+// the dialog names them, and what is sent names exactly the ones it showed, so that the host refuses a choice about a history that other connections share by then. The host deletes a little at a time and tells the window at each step that its record
+// changed, so the list is read again then, which is its progress: nothing asks the host by the clock.
 
 /** What tells a connection from every other connection of every plugin. It is written as data, not joined, so that no id can run into another, and it is safe as the key of a menu. */
 const keyOf = (plugin: string, connection: string): string => JSON.stringify([plugin, connection]);
@@ -68,7 +65,7 @@ function ClearCompaction({ connection, compact, cost, serial, onCompacted }: { r
  * The clearing of the histories of the connections a page lists. `client` is the host's service; absent, nothing is offered and nothing is asked. `nameOf` names a connection by its plugin and id, for the dialog and for assistive technology;
  * `compact` and `cost` are the compaction's, for a history that was cleared, or stopped, and may still hold what was deleted in its files.
  */
-export function useClearing(client: GraphHistoryClearClient | undefined, nameOf: (plugin: string, connection: string) => string, compact: () => Promise<void>, cost: CompactionCostSource): Clearing {
+export function useClearing(client: GraphHistoryClearClient | undefined, nameOf: (plugin: string, connection: string) => string, compact: () => Promise<void>, cost: CompactionCostSource, changes: GraphHistoryFollower): Clearing {
   const [entries, setEntries] = useState<ReadonlyMap<string, GraphHistoryConnectionClear>>(new Map());
   const [serial, setSerial] = useState(0);
   const [choice, setChoice] = useState<Choice>();
@@ -76,17 +73,23 @@ export function useClearing(client: GraphHistoryClearClient | undefined, nameOf:
   const [failure, setFailure] = useState<string>();
   const [notice, setNotice] = useState<'changed' | 'retry'>();
   const [lostAt, setLostAt] = useState('');
-  const clearing = [...entries.values()].some(({ state }) => state === 'clearing');
 
-  // What the host says, asked at once and then again by the time above, and whenever a choice was made or failed or a history was compacted.
+  // What the host says, asked at once and then again when the host says that its record changed, and whenever a choice was made or failed or a history was compacted. A change that comes while the list is being read is read again when that ends.
   useEffect(() => {
     if (client === undefined) {
       return undefined;
     }
 
     let live = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let reading = false;
+    let again = false;
     const ask = (): void => {
+      if (reading) {
+        again = true;
+        return;
+      }
+
+      reading = true;
       client
         .list()
         .then(
@@ -98,18 +101,25 @@ export function useClearing(client: GraphHistoryClearClient | undefined, nameOf:
           () => undefined,
         )
         .finally(() => {
-          if (live) {
-            timer = setTimeout(ask, clearing ? POLL_CLEARING_MS : POLL_IDLE_MS);
+          reading = false;
+          if (live && again) {
+            again = false;
+            ask();
           }
         });
     };
 
     ask();
+    const stop = changes.onChange(undefined, ({ record }) => {
+      if (record) {
+        ask();
+      }
+    });
     return () => {
       live = false;
-      clearTimeout(timer);
+      stop();
     };
-  }, [client, clearing, serial]);
+  }, [client, changes, serial]);
 
   // Whether the host lost its record: asked once, since the host reads its record when it starts and never again.
   useEffect(() => {

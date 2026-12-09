@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { NO_REQUEST, requestOf } from '../../graph/route';
 import type { Params } from '../../shell/core/tabs/types';
 import type { RecordedState } from '../../shell/settings/model/recordedConnections';
+import { createFollowerDouble } from '../../testing/followerDouble';
 import { historyHostsOf, useHistory, type HistorySource } from './historyHost';
 
 // The plugin is invented: Acme, whose connections are `north` and `south`. What is under test is what the handle does with what a page of the plugin asks: it reads for the plugin and the connection it was made for, whatever the request carries, refuses a
@@ -118,10 +119,11 @@ function made(options: { readonly offered?: boolean; readonly provider?: string 
   const host = window('provider' in options ? options.provider : PLUGIN);
   const recorded = options.recorded ?? setting();
   const open = vi.fn(options.open ?? (() => ({ ok: true }) as const));
-  const source: HistorySource = { reads: host.reads, authority: host.authority, recorded, offered: () => options.offered ?? true };
+  const follower = createFollowerDouble();
+  const source: HistorySource = { reads: host.reads, changes: follower.follower, authority: host.authority, recorded, offered: () => options.offered ?? true };
   const hosts = historyHostsOf(source, open);
   const handle = (connection: string | undefined = NORTH, plugin = PLUGIN): HistoryHostV1 | undefined => hosts.handleOf(recorded.getSnapshot(), plugin, connection);
-  return { ...host, hosts, recorded, open, handle };
+  return { ...host, hosts, recorded, open, handle, follower };
 }
 
 const must = (handle: HistoryHostV1 | undefined): HistoryHostV1 => {
@@ -155,8 +157,8 @@ describe('when the window has a history handle for a page', () => {
     expect(Object.isFrozen(handle)).toBe(true);
   });
 
-  it('holds the typed reads and `show` and nothing else: no statement, no catalog, no maintenance', () => {
-    expect(Object.keys(must(made().handle())).sort()).toEqual(['changes', 'coverage', 'find', 'info', 'neighbourhood', 'show', 'versions']);
+  it('holds the typed reads, `show` and the two ways to listen to the connection, and nothing else: no statement, no catalog, no maintenance', () => {
+    expect(Object.keys(must(made().handle())).sort()).toEqual(['changes', 'coverage', 'find', 'info', 'neighbourhood', 'onChange', 'onLive', 'show', 'versions']);
   });
 
   it('appears and goes as the person turns recording on and off, for the page that reads it as an external store', () => {
@@ -405,5 +407,43 @@ describe('showing a resource in the Graph page', () => {
     const window = made();
     expect(must(window.handle()).show({} as never)).toEqual({ ok: false, reason: 'The request does not name a resource.' });
     expect(window.open).not.toHaveBeenCalled();
+  });
+});
+
+describe('listening to the history of the page\'s connection', () => {
+  it('follows the plugin and the connection the handle is for, with data, and tells the page a copy of the flags', () => {
+    const window = made();
+    const told: Array<{ readonly data: boolean; readonly recording: boolean; readonly record: boolean }> = [];
+
+    const stop = must(window.handle()).onChange((change) => told.push(change));
+    expect(window.follower.followed()).toEqual([{ target: { pluginID: PLUGIN, connectionID: NORTH }, data: true }]);
+    window.follower.signal({ data: true, record: true }, { pluginID: PLUGIN, connectionID: NORTH });
+    expect(told).toEqual([{ data: true, recording: false, record: true }]);
+
+    stop();
+    expect(window.follower.listening()).toEqual({ changes: 0, live: 0 });
+  });
+
+  it('is told of its own connection and of no other, and a handle of another connection follows that one', () => {
+    const window = made({ recorded: setting({ phase: 'ready', recorded: [{ plugin: PLUGIN, connection: NORTH }, { plugin: PLUGIN, connection: 'south' }] }) });
+    const north: unknown[] = [];
+    const south: unknown[] = [];
+    must(window.handle(NORTH)).onChange((change) => north.push(change));
+    must(window.handle('south')).onChange((change) => south.push(change));
+
+    window.follower.signal({ data: true }, { pluginID: PLUGIN, connectionID: 'south' });
+    expect(north).toEqual([]);
+    expect(south).toHaveLength(1);
+  });
+
+  it('says whether the page is told of changes, as the follower does', () => {
+    const window = made();
+    const lives: boolean[] = [];
+    const stop = must(window.handle()).onLive((live) => lives.push(live));
+    window.follower.live(false);
+    window.follower.live(true);
+    expect(lives).toEqual([true, false, true]);
+    stop();
+    expect(window.follower.listening().live).toBe(0);
   });
 });

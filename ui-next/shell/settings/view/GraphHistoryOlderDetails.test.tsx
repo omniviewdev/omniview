@@ -1,8 +1,10 @@
 import type { GraphHistoryConnectionOlderDetails, GraphHistoryOlderDetails } from '@omniviewdev/runtime/models';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installDialog } from '../../palette/testing';
 import { expectNoProse } from '../../../testing/prose';
+import { NOT_LIVE } from '../../core/history/NotLive';
+import { createFollowerDouble, type FollowerDouble } from '../../../testing/followerDouble';
 import type { ConnectionsClient } from '../connectionsService';
 import { GraphHistoryOlderDetails as View, type GraphHistoryOlderDetailsClient } from './GraphHistoryOlderDetails';
 
@@ -10,6 +12,10 @@ import { GraphHistoryOlderDetails as View, type GraphHistoryOlderDetailsClient }
 // each choice does is said in a confirm dialog, when the person makes it: nothing is sent before the person confirms, and a choice names exactly the questions the row showed (each type, with the instant its details stopped being recorded from).
 
 beforeAll(installDialog);
+let follower: FollowerDouble;
+beforeEach(() => {
+  follower = createFollowerDouble();
+});
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -58,7 +64,7 @@ const clientOf = (entries: readonly GraphHistoryConnectionOlderDetails[], answer
 };
 
 const roomy = async () => ({ fileBytes: 1_000_000_000, neededBytes: 2_000_000_000, freeBytes: 50_000_000_000, freeKnown: true });
-const shown = (client: GraphHistoryOlderDetailsClient, compact: () => Promise<void> = async () => undefined, cost = roomy) => render(<View level="h3" client={client} connections={names} compact={compact} cost={cost} />);
+const shown = (client: GraphHistoryOlderDetailsClient, compact: () => Promise<void> = async () => undefined, cost = roomy) => render(<View level="h3" client={client} connections={names} compact={compact} cost={cost} changes={follower.follower} />);
 const mark = (name: string) => screen.getByRole('img', { name });
 const tipOf = (name: string) => mark(name).getAttribute('data-ov-tip') ?? '';
 
@@ -186,8 +192,8 @@ describe('GraphHistoryOlderDetails', () => {
     expect(client.keep).toHaveBeenCalledExactlyOnceWith(decision('acme::Widget'));
   });
 
-  it('asks again while a removal is under way, so that its count moves', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  it('reads again when the host says that its record changed, so that the count moves, and never by the clock', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     let asked = 0;
     const client = clientOf([]);
     client.list.mockImplementation(async () => {
@@ -202,29 +208,91 @@ describe('GraphHistoryOlderDetails', () => {
     expect(container.querySelector('[data-ov-part="removed"] b')).toHaveTextContent(String(before * 100));
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
     });
+    expect(asked, 'nothing asks the host by the clock').toBe(before);
 
+    await act(async () => {
+      follower.signal({ record: true });
+      await vi.advanceTimersByTimeAsync(0);
+    });
     expect(asked).toBe(before + 1);
     expect(container.querySelector('[data-ov-part="removed"] b')).toHaveTextContent(String((before + 1) * 100));
+
+    await act(async () => {
+      follower.signal({ recording: true });
+      follower.signal({ data: true });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(asked, 'what the host says of recording and of data is none of this list').toBe(before + 1);
+  });
+
+  it('reads once more when the host says so while it is reading, and stops following when the page goes', async () => {
+    const gate = Promise.withResolvers<void>();
+    let asked = 0;
+    const client = clientOf([]);
+    client.list.mockImplementation(async () => {
+      asked += 1;
+      if (asked === 2) {
+        await gate.promise;
+      }
+
+      return [connection([type('Sprocket', 'removing', { removed: 100 * asked, before: MARCH })])];
+    });
+    shown(client);
+    await waitFor(() => {
+      expect(asked).toBe(1);
+    });
+
+    follower.signal({ record: true });
+    follower.signal({ record: true });
+    await waitFor(() => {
+      expect(asked).toBe(2);
+    });
+    gate.resolve();
+    await waitFor(() => {
+      expect(asked).toBe(3);
+    });
+
+    cleanup();
+    expect(follower.listening()).toEqual({ changes: 0, live: 0 });
   });
 
   it('marks a list that could not be refreshed as out of date, and dims it, instead of showing it as current', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const client = clientOf([connection([type('Sprocket', 'removing', { removed: 100, before: MARCH })])]);
     shown(client);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
+    await screen.findByText('North');
     expect(screen.queryByRole('img', { name: 'The list could not be refreshed. What is shown may be out of date.' })).toBeNull();
 
     client.list.mockRejectedValue(new Error('UNAVAILABLE'));
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
+      follower.signal({ record: true });
     });
 
-    expect(screen.getByRole('img', { name: 'The list could not be refreshed. What is shown may be out of date.' })).toBeInTheDocument();
+    expect(await screen.findByRole('img', { name: 'The list could not be refreshed. What is shown may be out of date.' })).toBeInTheDocument();
     expect(screen.getByText('North').closest('ul')?.getAttribute('data-ov-stale')).toBe('true');
+  });
+
+  it('draws the mark of a page that is not live when the window is no longer told of changes, and takes it away when it is told again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const client = clientOf([connection([type('Sprocket', 'removing', { removed: 100, before: MARCH })])]);
+    shown(client);
+    await screen.findByText('North');
+
+    await act(async () => {
+      follower.live(false);
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(await screen.findByRole('img', { name: NOT_LIVE })).toBeInTheDocument();
+
+    await act(async () => {
+      follower.live(true);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('img', { name: NOT_LIVE })).toBeNull();
+    });
   });
 
   it('offers to compact a removed row until the history was compacted, and asks first when the disk has less free than compacting may need', async () => {

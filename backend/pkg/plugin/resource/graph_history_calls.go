@@ -156,7 +156,7 @@ func (s *GraphHistoryService) Info(ctx context.Context, request GraphHistoryInfo
 			return nil
 		}
 		result = GraphHistoryInfo{
-			Available: true, Reason: "", Version: info.Version, Usage: info.Usage, HistoryStart: "", Settings: info.Settings,
+			Available: true, Reason: "", Version: info.Version, Usage: info.Usage, HistoryStart: "", Settings: info.Settings, Promptness: info.Promptness,
 			NeighbourhoodDepth: s.settings.NeighbourhoodDepth(), Recording: nil,
 		}
 		if result.Settings == nil {
@@ -178,7 +178,17 @@ func (s *GraphHistoryService) Info(ctx context.Context, request GraphHistoryInfo
 }
 
 func unavailableInfo(reason graphhistory.Reason) GraphHistoryInfo {
-	return GraphHistoryInfo{Available: false, Reason: reason, Version: "", Usage: graphhistory.Usage{FileBytes: 0, LogBytes: 0, UsedBytes: 0, FreeBytes: 0, HistoryStart: ""}, HistoryStart: "", Settings: []graphhistory.Setting{}, NeighbourhoodDepth: 0, Recording: nil}
+	return GraphHistoryInfo{Available: false, Reason: reason, Version: "", Usage: graphhistory.Usage{FileBytes: 0, LogBytes: 0, UsedBytes: 0, FreeBytes: 0, HistoryStart: ""}, HistoryStart: "", Settings: []graphhistory.Setting{}, Promptness: "", NeighbourhoodDepth: 0, Recording: nil}
+}
+
+// settledOf is the instant a history says its answer is complete up to, when it is one: an instant that is not in the form of
+// an instant is the history's fault and is no instant, so a window claims nothing of how complete the answer is. The history is
+// not trusted to have kept to its contract here, as it is not anywhere in this file.
+func settledOf(settled graphhistory.Instant) graphhistory.Instant {
+	if _, err := settled.Micros(); err != nil {
+		return ""
+	}
+	return settled
 }
 
 func historyStartOf(horizons []graphhistory.Horizon, environment graphhistory.Environment) graphhistory.Instant {
@@ -223,6 +233,7 @@ func (s *GraphHistoryService) History(ctx context.Context, request GraphHistoryR
 				out.Versions[i].WithheldLabels = []string{}
 			}
 		}
+		out.Settled = settledOf(out.Settled)
 		result = out
 		return nil
 	})
@@ -323,7 +334,7 @@ func (s *GraphHistoryService) translateNeighbourhood(ctx context.Context, call *
 		}
 		edges = append(edges, GraphHistoryEdge{Source: source, Target: target, Type: link.Relationship, Label: link.Label, From: link.From, To: link.To})
 	}
-	return GraphHistoryNeighbourhood{Nodes: nodes, Edges: edges, Coverage: out.Coverage, Truncation: out.Truncation}, nil
+	return GraphHistoryNeighbourhood{Nodes: nodes, Edges: edges, Coverage: out.Coverage, Truncation: out.Truncation, Settled: settledOf(out.Settled)}, nil
 }
 
 // Find returns the resources of one type whose names begin with a prefix, as of an instant or now, in order of scope and
@@ -453,7 +464,7 @@ func (s *GraphHistoryService) translateFind(ctx context.Context, call *graphHist
 		}
 		matches = append(matches, GraphHistoryMatch{Resource: resource, State: match.State, Removed: match.Removed, RemovedAt: match.RemovedAt, RemovedGap: match.RemovedGap})
 	}
-	return GraphHistoryMatches{Matches: matches, Next: out.Next, Coverage: out.Coverage, Truncation: out.Truncation}, nil
+	return GraphHistoryMatches{Matches: matches, Next: out.Next, Coverage: out.Coverage, Truncation: out.Truncation, Settled: settledOf(out.Settled)}, nil
 }
 
 // Changes returns what changed in a window among one resource and its neighbours, as slim entries in order of time, a
@@ -519,7 +530,7 @@ func (s *GraphHistoryService) translateChanges(ctx context.Context, call *graphH
 		}
 		edges = append(edges, GraphHistoryEdgeChange{Kind: change.Kind, At: change.At, AtGap: change.AtGap, Source: source, Target: target, Type: change.Link.Relationship, Label: change.Link.Label})
 	}
-	return GraphHistoryChanges{Nodes: nodes, Edges: edges, Next: out.Next, Coverage: out.Coverage, Truncation: out.Truncation}, nil
+	return GraphHistoryChanges{Nodes: nodes, Edges: edges, Next: out.Next, Coverage: out.Coverage, Truncation: out.Truncation, Settled: settledOf(out.Settled)}, nil
 }
 
 // Coverage says, for the populations a request names, or for those it finds when it names none, since when each has
@@ -575,6 +586,7 @@ func (s *GraphHistoryService) Coverage(ctx context.Context, request GraphHistory
 		if err = checkGraphHistoryFirstObserved(out.Populations); err != nil {
 			return err
 		}
+		out.Settled = settledOf(out.Settled)
 		result = out
 		return nil
 	})
@@ -690,7 +702,7 @@ func (s *GraphHistoryService) Statement(ctx context.Context, request GraphHistor
 			Text: request.Text, Params: request.Params, At: request.At, Explain: request.Explain, MaxRows: request.MaxRows, Allow: call.reach.Allow,
 		})
 		if diagnostic, refused := admitGraphHistoryDiagnostic(request.Text, err); refused {
-			result = GraphHistoryStatementResult{EnvelopeVersion: 0, Envelope: nil, Diagnostic: &diagnostic}
+			result = GraphHistoryStatementResult{EnvelopeVersion: 0, Envelope: nil, Diagnostic: &diagnostic, Settled: ""}
 			return nil
 		}
 		if err != nil {
@@ -701,7 +713,7 @@ func (s *GraphHistoryService) Statement(ctx context.Context, request GraphHistor
 			s.log.Warnw(ctx, "graph history returned an answer to a statement that breaks the seam", "operation", call.operation, "rule", err.Error())
 			return resourcev2.NewError("INTERNAL", "Graph history returned an answer that cannot be shown.")
 		}
-		result = GraphHistoryStatementResult{EnvelopeVersion: out.EnvelopeVersion, Envelope: out.Envelope, Diagnostic: nil}
+		result = GraphHistoryStatementResult{EnvelopeVersion: out.EnvelopeVersion, Envelope: out.Envelope, Diagnostic: nil, Settled: settledOf(out.Settled)}
 		return nil
 	})
 	return result, err
@@ -785,6 +797,7 @@ func (s *GraphHistoryService) Catalog(ctx context.Context, request GraphHistoryC
 		if err = checkGraphHistoryCatalogTypes(out.Types, call.reach.Allow); err != nil {
 			return err
 		}
+		out.Settled = settledOf(out.Settled)
 		result = out
 		return nil
 	})

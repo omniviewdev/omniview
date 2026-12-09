@@ -329,7 +329,7 @@ func (d *GraphHistoryDetailsRecord) claimClear(plugin, connection string, shown 
 	at := graphhistory.InstantOf(now)
 	self := detailsCover{Plugin: plugin, Connection: connection}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	environments := d.historiesOfLocked(self)
 	if len(environments) == 0 {
 		return errClearNothing
@@ -381,6 +381,7 @@ func (d *GraphHistoryDetailsRecord) clearingLocked(environment graphhistory.Envi
 // publishClearingLocked makes the histories that are being cleared now the ones clearingIn answers for. It is called after every change of
 // the clearings that the record keeps, and not before the change is on disk: a choice that could not be written is not made.
 func (d *GraphHistoryDetailsRecord) publishClearingLocked() {
+	d.touchLocked()
 	now := make(clearingSet)
 	for environment, held := range d.clears {
 		if held.State == GraphHistoryClearing {
@@ -413,7 +414,7 @@ func (d *GraphHistoryDetailsRecord) clearingOfConnection(plugin, connection stri
 		return false
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	return slices.ContainsFunc(d.knownOfLocked(detailsCover{Plugin: plugin, Connection: connection}), d.clearingLocked)
 }
 
@@ -424,7 +425,7 @@ func (d *GraphHistoryDetailsRecord) clearedIn(environments []graphhistory.Enviro
 		return ""
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	var latest graphhistory.Instant
 	for _, environment := range environments {
 		if held := d.clears[environment]; held != nil && instantMicros(held.Decided) > instantMicros(latest) {
@@ -441,7 +442,7 @@ func (d *GraphHistoryDetailsRecord) nextClear(skip map[graphhistory.Environment]
 		return none, false
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	var found *detailsClear
 	for environment, held := range d.clears {
 		if held.State != GraphHistoryClearing || skip[environment] {
@@ -482,7 +483,7 @@ func (d *GraphHistoryDetailsRecord) claimStop(plugin, connection string) error {
 		return errClearIdle
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	var chosen []*detailsClear
 	going, stopping := false, false
 	for _, environment := range d.knownOfLocked(detailsCover{Plugin: plugin, Connection: connection}) {
@@ -524,7 +525,7 @@ func (d *GraphHistoryDetailsRecord) clearStopped(pass clearPass, now time.Time) 
 		return steppedGone
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	held := d.sameClearLocked(pass)
 	if held == nil || !held.Stop {
 		return steppedGone
@@ -565,7 +566,7 @@ func (d *GraphHistoryDetailsRecord) clearStepped(pass clearPass, result graphhis
 		return steppedGone
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	held := d.sameClearLocked(pass)
 	if held == nil {
 		return steppedGone
@@ -621,7 +622,7 @@ func (d *GraphHistoryDetailsRecord) clearFailed(pass clearPass, failure GraphHis
 		return
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	if held := d.sameClearLocked(pass); held != nil {
 		held.Failure = failure
 		held.Failed++
@@ -635,7 +636,7 @@ func (d *GraphHistoryDetailsRecord) clearFailedAll() {
 		return
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	changed := false
 	for _, held := range d.clears {
 		if held.State == GraphHistoryClearing {
@@ -733,7 +734,7 @@ func (d *GraphHistoryDetailsRecord) clearListing() []GraphHistoryConnectionClear
 		return []GraphHistoryConnectionClear{}
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	defer d.unlock()
 	known, clearable := d.knownHistoriesLocked()
 	compacted := instantMicros(d.compactedAt)
 	listed := make([]GraphHistoryConnectionClear, 0, len(known))

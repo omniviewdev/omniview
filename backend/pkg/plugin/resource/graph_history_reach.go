@@ -55,12 +55,7 @@ func (g *GraphIngest) reach(ctx context.Context, boundary *invocation.Boundary, 
 		return none, resourcev2.NewError("UNAVAILABLE", "The connection is not connected.")
 	}
 	plan, _, sources := held.decided()
-	if held.planOutdated() {
-		// A catalog of another revision was read and no plan from it has taken the place of the one the sources were made from:
-		// what they observe is not known to be what the catalog says, so nothing is observed until a new plan is made.
-		sources = nil
-	}
-	observed := g.openHistories(observedTypes(sources))
+	observed := g.observedBy(held, sources)
 	environment, found := reachEnvironment(observed, target)
 	if !found {
 		return none, notObservedError(plan, target)
@@ -105,7 +100,7 @@ func (g *GraphIngest) ValidateReference(ctx context.Context, pluginID string, ro
 	return g.ctrl.validateBoundReference(ctx, pluginID, route, reference)
 }
 
-// ingestReached is a type of a connection that one of its sources observes now, in the scopes it listed.
+// ingestReached is a type of a connection that one of its sources observes now, and the scopes it listed.
 type ingestReached struct {
 	typ         string
 	environment graphhistory.Environment
@@ -122,6 +117,22 @@ func observedTypes(sources map[string]*ingestSource) []ingestReached {
 		}
 	}
 	return observed
+}
+
+// observedBy lists what a connection observes now from the sources it decided on, and leaves out what its plan and the clearings of histories
+// close: nothing is observed while a catalog of another revision was read and no plan from it has taken the place of the one the sources were
+// made from, because what they observe is not known to be what the catalog says, and nothing of a history that is being cleared.
+func (g *GraphIngest) observedBy(held *ingestConnection, sources map[string]*ingestSource) []ingestReached {
+	if held.planOutdated() {
+		sources = nil
+	}
+	return g.openHistories(observedTypes(sources))
+}
+
+// observedOf says what a connection observes now: what a read of it may reach before the boundary and the authority of the call are asked.
+func (g *GraphIngest) observedOf(held *ingestConnection) []ingestReached {
+	_, _, sources := held.decided()
+	return g.observedBy(held, sources)
 }
 
 // openHistories leaves out the types whose history is being cleared. A connection reads nothing from a history while a clearing of it
