@@ -7,7 +7,7 @@ import type { SlotSwitch } from './slotSwitch';
 
 // The pages the HOST itself offers, as tabs: the Plugins page today (ch16 S9: Settings, Plugins and Developer Tools are app-wide singleton tabs, rendered by the host through the same contract as any plugin, the plugin id `host`).
 // A host page is registered with one call (`registerHostPage`), and the places that ask what a route is (the tab model's `describe` and `availability`, the page host that draws it, the palette's command that opens it) read the
-// registry. The window's rail has no entry for a host page and the New tab menu is not built (docs/ui-next/status/PL1.md): the palette's command is how one is opened.
+// registry. A page that asks for it (`rail`) has an entry in the rail's bottom group, below the plugins; every page has the palette's command. The New tab menu is not built (docs/ui-next/status/PL1.md).
 
 /** The plugin id every host page's route carries. */
 export const HOST_PLUGIN = 'host';
@@ -35,6 +35,12 @@ export type HostPageProps = {
   readonly slots?: SlotSwitch | undefined;
   /** Opens a settings page in this window's Settings surface. */
   readonly openSettings?: ((target: string) => void) | undefined;
+};
+
+/** Where a host page stands in the rail's bottom group (`HostPageDefinition.rail`). */
+export type HostPageRail = {
+  /** The place among the pages that have an entry, lowest first; pages that tie are told apart by their id. */
+  readonly order: number;
 };
 
 export type HostPageDefinition = {
@@ -65,6 +71,11 @@ export type HostPageDefinition = {
    * graph-history: remove at publication. The hook, with its uses (`availability` and `restore` in `contributions.ts`, the filter in `palette.ts`, the wait for the offer in `PluginHostScreen.tsx`), exists only because the Graph page is offered only in a build that has graph history; once every build has it the page is always offered and the hook has no user.
    */
   readonly unavailable?: (() => string | undefined) | undefined;
+  /**
+   * The page has an entry in the rail's bottom group (CU7): below the plugins, pinned to the bottom of the column, named by `title`, drawn with `icon`, and current while the page is the tab on screen. Choosing it opens the page as the palette's command does. Absent: no entry; the
+   * page is opened from the palette. A page that is not offered (`unavailable`) has none.
+   */
+  readonly rail?: HostPageRail | undefined;
 };
 
 const pages = new Map<string, HostPageDefinition>();
@@ -81,3 +92,15 @@ export function hostPageOf(route: Route): HostPageDefinition | undefined {
 
 /** Every registered host page, in the order they were registered. */
 export const allHostPages = (): readonly HostPageDefinition[] => [...pages.values()];
+
+/** The host pages that have an entry in the rail's bottom group and are offered now, in the order of their `rail.order`. */
+export function railPages(): readonly HostPageDefinition[] {
+  return allHostPages()
+    .filter((page): page is HostPageDefinition & { readonly rail: HostPageRail } => page.rail !== undefined && page.unavailable?.() === undefined)
+    .sort((a, b) => a.rail.order - b.rail.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** Opens a host page the way every entry to it does, the palette's command and the rail's entry: a singleton is shown where it is open, any other page opens a new tab. */
+export function openHostPage(tabs: Pick<TabsStore, 'open'>, page: HostPageDefinition, source: string): ReturnType<TabsStore['open']> {
+  return tabs.open({ route: { plugin: HOST_PLUGIN, contribution: page.id } }, { how: page.singleton === false ? 'new' : 'smart', source });
+}

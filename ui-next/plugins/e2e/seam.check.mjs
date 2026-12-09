@@ -3351,7 +3351,7 @@ const WATCH_PLUGINS = `(() => {
         window.__plSeen.rows.push({ at, id, gone: true });
       }
     }
-    const rail = JSON.stringify([...document.querySelectorAll('[data-shell-part="rail"] button')].map((button) => button.getAttribute('aria-label')));
+    const rail = JSON.stringify([...document.querySelectorAll('[data-shell-part="rail"] [role="group"][aria-label="Plugins"] button')].map((button) => button.getAttribute('aria-label')));
     if (rail !== last.rail) {
       last.rail = rail;
       window.__plSeen.rail.push({ at, names: JSON.parse(rail) });
@@ -3533,7 +3533,7 @@ async function checkPluginsPage(browser, engine, binary, work) {
         selected: element.getAttribute('aria-current') === 'true',
       })),
     );
-  const railOf = async (target) => target.locator('[data-shell-part="rail"] button').evaluateAll((buttons) => buttons.map((button) => ({ name: button.getAttribute('aria-label'), tip: button.getAttribute('data-ov-tip') })));
+  const railOf = async (target) => target.locator('[data-shell-part="rail"] [role="group"][aria-label="Plugins"] button').evaluateAll((buttons) => buttons.map((button) => ({ name: button.getAttribute('aria-label'), tip: button.getAttribute('data-ov-tip') })));
   /** What the rail should list for the plugins the rows show, in the rail's own order: the plugins that run, in the order each declares (the fixture's two), then the ones that stopped, by name, with the row's word for them in lower case. A plugin that is turned off has no entry. */
   const railFor = (rows) => {
     const fixtures = [OK, DUP].map((id) => rows.find((entry) => entry.id === id)).filter((entry) => entry !== undefined);

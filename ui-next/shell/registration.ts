@@ -195,6 +195,20 @@ export type ShellRail = {
   readonly entries: readonly ShellRailEntry[];
   /** The entry whose sidebar is shown, an `id` of `entries`: selected (`aria-current`), and where the tab stop starts. Absent: none is, and the first holds the tab stop. */
   readonly current?: string | undefined;
+  /** The bottom group (CU7): places that are not plugins, pinned to the bottom of the column, apart from the entries. Absent or with no entries: none. */
+  readonly footer?: ShellRailFooter | undefined;
+};
+
+/**
+ * The rail's bottom group: a named group of its own and one more tab stop, with the keys of the rest. Its entries are chosen through `ShellProps.onSelectRailFooter`, which is told the entry's id among these and not among the plugins'. They have no overflow menu, no
+ * menu of their own and no move: the host decides which are there and in what order, and the column always has room for them (the entries above give way).
+ */
+export type ShellRailFooter = {
+  /** Names the group. */
+  readonly label: string;
+  readonly entries: readonly ShellRailEntry[];
+  /** The entry whose page is on screen: `aria-current`. Absent: none. */
+  readonly current?: string | undefined;
 };
 
 /**

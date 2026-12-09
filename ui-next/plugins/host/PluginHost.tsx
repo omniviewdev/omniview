@@ -52,6 +52,7 @@ import {
   type ShellInspector,
   type ShellLaneFace,
   type ShellRail,
+  type ShellRailFooter,
   type ShellRegistration,
   type ShellSidebar,
   type TabId,
@@ -87,7 +88,7 @@ import { ExtensionCommandQuestion } from './ExtensionCommandQuestion';
 import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './useViewNavigation';
 import { homePage } from './homePage';
-import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, registerHostPage } from './hostPages';
+import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, openHostPage, railPages, registerHostPage } from './hostPages';
 import { createLinkHandler } from './links';
 import { NoTabs } from './NoTabs';
 import { contributorName, createHostNotices, type HostNotices } from './notices';
@@ -649,6 +650,10 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
   })();
   // Every entry in the place the host gave it, the ones that did not load among them: a plugin that is being updated or failed is where the person put it, and not at the end.
   const listed = listedOf(rail, failed);
+  // The host's own pages that ask for an entry (`HostPageDefinition.rail`): the rail's bottom group, with the page on screen current.
+  const pages = railPages();
+  const hostOnScreen = route?.kind !== 'extension-view' && route?.plugin === HOST_PLUGIN ? route.contribution : undefined;
+  const footer: ShellRailFooter | undefined = pages.length === 0 ? undefined : { label: 'Pages', entries: pages.map(({ id, title, icon }) => ({ id, label: title, icon })), current: hostOnScreen };
   const railData: ShellRail | undefined =
     held || listed.length === 0
       ? undefined
@@ -665,6 +670,7 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
           ...(hidden.has(id) ? { hidden: true as const } : {}),
         })),
         current: railPlugin,
+        ...(footer === undefined ? {} : { footer }),
       };
 
   // The rail and the sidebar wait for the plugins: their regions are reserved, and no lane is (it is the frame's, and a frame that is known says whether it has one).
@@ -2155,6 +2161,15 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     }
   };
 
+  // An entry of the rail's bottom group opens its host page, as the palette's command does: a singleton is shown where it is open.
+  const selectRailFooter = (id: string): void => {
+    const page = railPages().find((candidate) => candidate.id === id);
+    const opened = page === undefined ? undefined : openHostPage(userTabs, page, 'rail');
+    if (opened?.status === 'refused') {
+      host.notices.announcer.polite.announce(opened.message);
+    }
+  };
+
   // The panel. What each plugin that is ready brings to it is registered in a layout effect, in the commit the plugin turned ready in, so a tool does not arrive a frame after the interface it
   // belongs to; a plugin that goes away takes its tools and sessions with it in the same transaction (PO1).
   const { panel, logs, terminals, ports, panelHosts } = host;
@@ -2330,6 +2345,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         onChoose={choose}
         onSidebarOpen={host.reportSidebarOpen}
         onSelectRail={selectRail}
+        onSelectRailFooter={selectRailFooter}
         onMoveRail={arrangement?.onMove}
         onHideRail={arrangement?.onHide}
         onNewTab={newTab}

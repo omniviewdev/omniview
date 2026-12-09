@@ -6,7 +6,7 @@ import { openSession, SESSION_VERSION } from '../../shell/session';
 import { createTabsStore, type Contributions, type Route, type TabsStore } from '../../shell';
 import { acme } from '../testing';
 import { createContributions, type PluginSource } from './contributions';
-import { allHostPages, HOST_PLUGIN, hostPageOf, registerHostPage, type HostPageDefinition, type HostPageProps } from './hostPages';
+import { allHostPages, HOST_PLUGIN, hostPageOf, openHostPage, railPages, registerHostPage, type HostPageDefinition, type HostPageProps } from './hostPages';
 import { createHostPalette, type HostPalette } from './palette';
 import type * as Host from './PluginHost';
 import type { PluginEntry } from './pluginStore';
@@ -393,5 +393,109 @@ describe('the window\'s frame for a host page', () => {
     });
 
     expect(mounts.leaves).toBe(2);
+  });
+
+  describe('with host pages that ask for an entry in the rail', () => {
+    const stand = (id: string, title: string, order: number | undefined, icon: HostPageDefinition['icon'] = 'layers'): HostPageDefinition => ({ id, title, icon, ...(order === undefined ? {} : { rail: { order } }), Page: () => createElement('p', null, `the page ${id}`) });
+    const pages = () => within(screen.getByRole('group', { name: 'Pages' }));
+    const current = () => pages().getAllByRole('button').filter((button) => button.hasAttribute('aria-current')).map((button) => button.getAttribute('aria-label'));
+
+    beforeAll(() => {
+      // The product's own Credentials page asks for an entry too: it is replaced by a stand-in that does not, so that the group holds what these tests registered.
+      registerHostPage(stand('credentials', 'Credentials', undefined, 'key-round'));
+      registerHostPage(stand('railed-two', 'Railed two', 2));
+      registerHostPage(stand('railed-one', 'Railed one', 1, 'key-round'));
+    });
+
+    it('draws the entries in the bottom group under the plugins, in order, named by the pages, and marks the page on screen', () => {
+      mountSaved([{ id: 'a', contribution: 'railed-two' }]);
+
+      expect(pages().getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Railed one', 'Railed two']);
+      expect(current()).toEqual(['Railed two']);
+      expect(railButtons().filter((button) => button.hasAttribute('aria-current'))).toEqual([]);
+    });
+
+    it('opens the page of the entry that is chosen as the palette\'s command does: in the tab on screen when it is a page of the host, and shown again where it is open, not in a second tab', async () => {
+      mountSaved([{ id: 'a', contribution: 'plugins' }]);
+      expect(current()).toEqual([]);
+      const user = userEvent.setup();
+      const choose = async (name: string) => {
+        await act(async () => {
+          await user.click(within(screen.getByRole('group', { name: 'Pages' })).getByRole('button', { name }));
+        });
+      };
+
+      const tabNames = () => within(screen.getByRole('tablist', { name: 'Open tabs' })).getAllByRole('tab').map((tab) => tab.textContent);
+
+      await choose('Railed one');
+      expect(screen.getByText('the page railed-one')).toBeInTheDocument();
+      expect(current()).toEqual(['Railed one']);
+      expect(tabNames()).toEqual(['Railed one']);
+
+      // A plugin's tab comes forward, and the entry brings the page's own tab back.
+      await act(async () => {
+        await user.click(railButtons().find((button) => button.getAttribute('aria-label') === 'Beta') ?? document.body);
+      });
+      expect(tabNames()).toEqual(['Railed one', 'Widgets']);
+      expect(current()).toEqual([]);
+      await choose('Railed one');
+      expect(tabNames()).toEqual(['Railed one', 'Widgets']);
+      expect(current()).toEqual(['Railed one']);
+    });
+
+    it('marks no page current while the tab on screen is a plugin\'s, and the plugin\'s entry is', async () => {
+      mountSaved([{ id: 'a', contribution: 'railed-one' }]);
+      await act(async () => {
+        await userEvent.setup().click(railButtons().find((button) => button.getAttribute('aria-label') === 'Beta') ?? document.body);
+      });
+
+      expect(current()).toEqual([]);
+      expect(railButtons().filter((button) => button.hasAttribute('aria-current')).map((button) => button.getAttribute('aria-label'))).toEqual(['Beta']);
+    });
+
+    it('has no group for a page the window does not offer', () => {
+      registerHostPage({ ...stand('railed-off', 'Railed off', 3), unavailable: () => 'Not in this version of Omniview.' });
+      mountSaved([{ id: 'a', contribution: 'plugins' }]);
+
+      expect(pages().getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Railed one', 'Railed two']);
+    });
+  });
+});
+
+describe('the host pages that ask for an entry in the rail', () => {
+  const railed = (id: string, order: number, extra: Partial<HostPageDefinition> = {}): HostPageDefinition => ({ ...page(id, id.toUpperCase()), rail: { order }, ...extra });
+  const mine = (): string[] => railPages().map((registered) => registered.id).filter((id) => id.startsWith('rail-'));
+
+  it('lists only the pages that asked for one, lowest order first, and tells pages of the same order apart by their id', () => {
+    registerHostPage(railed('rail-c', 2));
+    registerHostPage(railed('rail-b', 1));
+    registerHostPage(railed('rail-a', 1));
+    registerHostPage(page('rail-none', 'Rail none'));
+
+    expect(mine()).toEqual(['rail-a', 'rail-b', 'rail-c']);
+  });
+
+  it('leaves out a page the window does not offer, and takes it back when it is offered', () => {
+    let why: string | undefined = 'Not in this version of Omniview.';
+    registerHostPage(railed('rail-d', 5, { unavailable: () => why }));
+    expect(mine()).not.toContain('rail-d');
+
+    why = undefined;
+    expect(mine()).toContain('rail-d');
+  });
+
+  it('opens a singleton page in the one tab and shows that tab again, and opens another tab each time for a page that is not a singleton', () => {
+    registerHostPage(railed('rail-single', 1));
+    registerHostPage(railed('rail-many', 1, { singleton: false }));
+    const { tabs } = world();
+    const single = hostPageOf(route('rail-single'));
+    const many = hostPageOf(route('rail-many'));
+
+    expect(openHostPage(tabs, single!, 'rail').status).toBe('done');
+    expect(openHostPage(tabs, single!, 'rail').status).toBe('done');
+    expect(tabs.getSnapshot().order).toHaveLength(1);
+    openHostPage(tabs, many!, 'rail');
+    openHostPage(tabs, many!, 'rail');
+    expect(tabs.getSnapshot().order).toHaveLength(3);
   });
 });

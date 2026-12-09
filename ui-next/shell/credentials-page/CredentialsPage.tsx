@@ -85,13 +85,15 @@ function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps &
   );
 }
 
-/** The Credentials page over `deps`: the host page the window registers (`registerHostPage`). Its palette command, "Credentials", comes from the registry. */
+/** The Credentials page over `deps`: the host page the window registers (`registerHostPage`). Its palette command, "Credentials", and its entry in the rail's bottom group come from the registry. */
 export function createCredentialsPage(deps: CredentialsPageDeps): HostPageDefinition {
   return {
     id: CREDENTIALS_PAGE,
     title: PAGE.title,
     icon: 'key-round',
     layout: 'split',
+    // The rail's bottom group (CU7): the page is one click from every window.
+    rail: { order: 0 },
     Page: (props) => <CredentialsPageView {...props} deps={deps} />,
   };
 }

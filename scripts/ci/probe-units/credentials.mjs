@@ -14,7 +14,7 @@ export const units = [
     name: 'Probe the Credentials page in the real window',
     script: 'ui-next/shell/probes/credentials-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/credentials-probe.json' },
-    seconds: 130,
+    seconds: 135,
   },
 
   // The negative controls of the page's boxes and words, each a change to the loaded page right before it is read, run in Chromium with the clean page and the perturbed one side by side, passing only when the assertion it is named for holds
@@ -53,5 +53,17 @@ export const units = [
     controls: ['reset-everywhere', 'dialog-wide', 'tab-escape', 'gate-open', 'reset-twice', 'result-hidden', 'reset-chatty'],
     plants: 'page',
     seconds: 60,
+  },
+
+  // The negative controls of the rail's entry for the page (CU7): a bottom group that follows the last plugin entry (`rail.pinned`), a cell 32 px wide (`rail.cell`), one with no tip (`rail.tip`) or not marked current (`rail.current`), one that is no Tab stop
+  // (`rail.keys`) and one that does nothing when it is pressed (`rail.open`).
+  {
+    id: 'credentials-controls-rail',
+    name: 'Probe that the Credentials page probe sees a rail entry that is misplaced, mis-sized, unnamed, unmarked, out of the Tab order or dead',
+    script: 'ui-next/shell/probes/credentials-probe.mjs',
+    env: { FONT_DELAY_MS: '40' },
+    controls: ['rail-floating', 'rail-narrow', 'rail-no-tip', 'rail-no-current', 'rail-no-stop', 'rail-dead'],
+    plants: 'page',
+    seconds: 40,
   },
 ];

@@ -43,7 +43,7 @@ import { laneNameOf, type ConnectionNames } from './connectionName';
 import type { HostConnections } from './connections';
 import { faceOf } from './connections/words';
 import { connectionOf, routeKey, type PluginSource } from './contributions';
-import { allHostPages, HOST_PLUGIN } from './hostPages';
+import { allHostPages, openHostPage } from './hostPages';
 import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement, slotsChordText, type SlotSwitch } from './slotSwitch';
 import { commandOf, providersOf, runCommand } from './paletteProviders';
 import type { PluginEntry } from './pluginStore';
@@ -626,7 +626,7 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
       context: 'Window',
       icon: page.icon,
       run: () => {
-        const opened = tabs.open({ route: { plugin: HOST_PLUGIN, contribution: page.id } }, { how: page.singleton === false ? 'new' : 'smart', source: 'command' });
+        const opened = openHostPage(tabs, page, 'command');
         return opened.status === 'refused' ? { ok: false, reason: opened.message } : true;
       },
     });

@@ -2,7 +2,7 @@ import { RailItem, RovingGroup, menuTrigger, sortableItem, useMenu, useSortable 
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fitRail, placeAfter, slotsOf } from './core/rail';
 import { entryItems, menuRevision, overflowItems, type RailMenuActions } from './railMenus';
-import type { ShellRail } from './registration';
+import type { ShellRail, ShellRailEntry } from './registration';
 import styles from './Rail.module.css';
 
 type RailProps = {
@@ -10,6 +10,8 @@ type RailProps = {
   readonly rail: ShellRail | undefined;
   /** An entry was chosen: its id. What it shows is the host's to decide: the host registers it as `current`, and only then is it selected. */
   readonly onSelect: ((id: string) => void) | undefined;
+  /** An entry of the bottom group (`ShellRail.footer`) was chosen: its id among the group's. */
+  readonly onSelectFooter?: ((id: string) => void) | undefined;
   /** An entry was dropped before another (none: last), by the pointer, by Alt and the arrows, or from its menu. Absent: the entries stay where they are. */
   readonly onMove: ((id: string, before: string | undefined) => void) | undefined;
   /** An entry was taken off the rail, or put back. Absent: none can be. */
@@ -18,6 +20,8 @@ type RailProps = {
 
 /** The id the overflow button has for the focus: it is not an entry, and no entry has this id for the host. */
 const MORE = '\u0000more';
+
+const NO_FOOTER: readonly ShellRailEntry[] = [];
 
 /**
  * The rail (ch16 R5, ch12 section 4): a 40 px column of entries, each a kit `RailItem` as wide as the column and 40 px high with a 24 px mark in the middle of it (the plugin's own image, else its glyph, with what has happened to the place as a badge on it), so the room on both sides of the glyph is the
@@ -28,20 +32,25 @@ const MORE = '\u0000more';
  * (a right click or the Menu key); and it is taken off the rail from the same menu. The entries that were taken off, and the ones that do not fit the column (its height over an entry's, counted once and again only when the
  * column changes size), are the overflow button's menu, the last cell of the column: nothing is ever out of reach, and the rail never scrolls. The button is `aria-current` while the entry that is shown is one of them. Kit part
  * it should become: Rail.
+ *
+ * The bottom group (`ShellRail.footer`, CU7) is pinned to the bottom of the column, apart from the entries: the host's own pages, which are not places of a plugin. It is a named group of its own, one more tab stop with the same keys, its entries are named by the same tip and the one whose page is on screen is
+ * `aria-current`, and it holds the room it needs before the entries above it do: they give way to the overflow button. It is not arranged: no menu, no drag, no hiding.
  */
-export function Rail({ rail, onSelect, onMove, onHide }: RailProps) {
+export function Rail({ rail, onSelect, onSelectFooter, onMove, onHide }: RailProps) {
   if (rail === undefined || rail.entries.length === 0) {
     return <div className={styles.rail} data-shell-part="rail" aria-hidden="true" />;
   }
 
-  return <ArrangedRail rail={rail} onSelect={onSelect} onMove={onMove} onHide={onHide} />;
+  return <ArrangedRail rail={rail} onSelect={onSelect} onSelectFooter={onSelectFooter} onMove={onMove} onHide={onHide} />;
 }
 
-function ArrangedRail({ rail, onSelect, onMove, onHide }: RailProps & { readonly rail: ShellRail }) {
+function ArrangedRail({ rail, onSelect, onSelectFooter, onMove, onHide }: RailProps & { readonly rail: ShellRail }) {
   const { entries, current } = rail;
   // How many entries the column holds: counted when it is attached and again when it changes size, and the render is made again only when that number is another one.
   const [slots, setSlots] = useState(Number.POSITIVE_INFINITY);
-  const { drawn, more } = useMemo(() => fitRail(entries, slots), [entries, slots]);
+  const footer = rail.footer?.entries ?? NO_FOOTER;
+  // The bottom group takes its cells first: the entries are fitted to what is left.
+  const { drawn, more } = useMemo(() => fitRail(entries, slots - footer.length), [entries, slots, footer.length]);
   // What is said to a screen reader about a move, which the eye sees and the ear does not.
   const [said, setSaid] = useState('');
   const track = useRef<HTMLDivElement | null>(null);
@@ -91,7 +100,9 @@ function ArrangedRail({ rail, onSelect, onMove, onHide }: RailProps & { readonly
   const hasMore = more.length > 0;
   const holdsCurrent = more.some((entry) => entry.id === current);
   // The cell that holds the tab stop, and the one F6 lands on: the current entry, else the overflow button when the current entry is in its menu, else the first cell.
-  const focused = drawn.some((entry) => entry.id === current) ? current : holdsCurrent || drawn.length === 0 ? MORE : drawn[0]?.id;
+  // The page of the bottom group on screen is where F6 lands, and the entries above hold no landing then.
+  const footerCurrent = rail.footer?.entries.some((entry) => entry.id === rail.footer?.current) === true ? rail.footer?.current : undefined;
+  const focused = footerCurrent === undefined ? (drawn.some((entry) => entry.id === current) ? current : holdsCurrent || drawn.length === 0 ? MORE : drawn[0]?.id) : undefined;
   const arrangeable = onMove !== undefined || onHide !== undefined;
 
   // The kit's `useSortable` binds the track's pointer and key handlers; the track's height is counted here, once now and again when it changes.
@@ -128,38 +139,61 @@ function ArrangedRail({ rail, onSelect, onMove, onHide }: RailProps & { readonly
       onBlur={() => {
         held.current = null;
       }}
-      {...(onHide === undefined ? {} : { ...menuTrigger(overflow, undefined, 'context'), 'data-ov-menu-label': rail.label })}
     >
-      <RovingGroup label={rail.label} kind="column">
-        {drawn.map((entry) => (
-          <RailItem
-            key={entry.id}
-            icon={entry.icon}
-            image={entry.image}
-            status={entry.status}
-            label={entry.label}
-            problem={entry.problem}
-            current={entry.id === current}
-            data-shell-focus={entry.id === focused ? '' : undefined}
-            onClick={() => {
-              onSelect?.(entry.id);
-            }}
-            {...(onMove === undefined ? {} : sortableItem(entry.id))}
-            {...(arrangeable ? { ...menuTrigger(own, entry.id, 'context'), 'data-ov-menu-label': `${entry.label} actions` } : {})}
-          />
-        ))}
-        {hasMore ? (
-          <RailItem
-            icon="ellipsis"
-            label={rail.moreLabel ?? 'More'}
-            current={holdsCurrent}
-            aria-haspopup="menu"
-            data-shell-focus={focused === MORE ? '' : undefined}
-            data-shell-part="railMore"
-            {...menuTrigger(overflow)}
-          />
-        ) : null}
-      </RovingGroup>
+      <div className={styles.cells} {...(onHide === undefined ? {} : { ...menuTrigger(overflow, undefined, 'context'), 'data-ov-menu-label': rail.label })}>
+        <RovingGroup label={rail.label} kind="column">
+          {drawn.map((entry) => (
+            <RailItem
+              key={entry.id}
+              icon={entry.icon}
+              image={entry.image}
+              status={entry.status}
+              label={entry.label}
+              problem={entry.problem}
+              current={entry.id === current}
+              data-shell-focus={entry.id === focused ? '' : undefined}
+              onClick={() => {
+                onSelect?.(entry.id);
+              }}
+              {...(onMove === undefined ? {} : sortableItem(entry.id))}
+              {...(arrangeable ? { ...menuTrigger(own, entry.id, 'context'), 'data-ov-menu-label': `${entry.label} actions` } : {})}
+            />
+          ))}
+          {hasMore ? (
+            <RailItem
+              icon="ellipsis"
+              label={rail.moreLabel ?? 'More'}
+              current={holdsCurrent}
+              aria-haspopup="menu"
+              data-shell-focus={focused === MORE ? '' : undefined}
+              data-shell-part="railMore"
+              {...menuTrigger(overflow)}
+            />
+          ) : null}
+        </RovingGroup>
+      </div>
+      {footer.length === 0 ? null : (
+        <div className={styles.foot}>
+          <RovingGroup label={rail.footer?.label ?? ''} kind="column">
+            {footer.map((entry) => (
+              <RailItem
+                key={entry.id}
+                icon={entry.icon}
+                image={entry.image}
+                status={entry.status}
+                label={entry.label}
+                problem={entry.problem}
+                current={entry.id === footerCurrent}
+                data-shell-focus={entry.id === footerCurrent ? '' : undefined}
+                data-shell-part="railFooter"
+                onClick={() => {
+                  onSelectFooter?.(entry.id);
+                }}
+              />
+            ))}
+          </RovingGroup>
+        </div>
+      )}
       <span className={styles.said} role="status">
         {said}
       </span>

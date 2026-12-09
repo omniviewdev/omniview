@@ -619,7 +619,7 @@ async function load(browser, engine, viewportName, viewport, origin, query, labe
     unavailable: /This plugin is not installed, or is turned off\./.test(document.body.textContent ?? ''),
     kept: Object.keys(window.sessionStorage).filter((key) => key.includes(':session.invalid.')).length,
     notes: window.__sessionNotes ?? [],
-    rail: [...document.querySelectorAll('[data-shell-part="rail"] button')].map((button) => `${button.getAttribute('aria-label')}${button.getAttribute('aria-current') === 'true' ? '*' : ''}`),
+    rail: [...document.querySelectorAll('[data-shell-part="rail"] [role="group"][aria-label="Plugins"] button')].map((button) => `${button.getAttribute('aria-label')}${button.getAttribute('aria-current') === 'true' ? '*' : ''}`),
     sidebar: document.querySelector('[data-shell-region="sidebar"]')?.getAttribute('aria-label') ?? null,
   }));
   report.load[`${engine} ${viewportName} ${label}`] = { frames: result.frames, first: result.first, moves: result.moves, gone: result.gone, layoutShift: result.layoutShift, shiftSources: result.shiftSources, tabs: result.tabs, entries: result.entries, rows: result.rows, home: result.home, rail: result.rail, sidebar: result.sidebar, notes: result.notes };
