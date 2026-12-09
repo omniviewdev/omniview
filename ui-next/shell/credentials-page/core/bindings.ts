@@ -32,7 +32,7 @@ const cut = (name: string): string => {
 /** What a bind took a slot off, and what it put there: the names of two credentials, as the page knows them. */
 export type Replaced = { readonly from: string; readonly to: string };
 
-/** The longest a line of the main area may be. */
+/** The longest a line of a confirmation may be. */
 const LINE_MAX = 80;
 
 /**
@@ -47,28 +47,23 @@ export function outcomeOf(verb: Verb, result: BindAnswer['result'], stopped: boo
     const why = entryOf(REFUSALS, restart.code)?.label ?? words.failed.line;
     // The words end in a full stop or do not: the names follow a sentence, and a stop is not said twice.
     const named = swap === undefined ? why : words.replaced.failed(why.endsWith('.') ? why.slice(0, -1) : why, swap.to, swap.from);
-    return { tone: 'warning', title: words.failed.title, line: named.length <= LINE_MAX ? named : why };
+    return { severity: 'warning', title: words.failed.title, line: named.length <= LINE_MAX ? named : why };
   }
 
   switch (result) {
     case 'unchanged':
-      return { tone: 'info', ...words.unchanged[verb] };
+      return { severity: 'info', ...words.unchanged[verb] };
     case 'restarted':
-      return swap === undefined ? { tone: 'info', ...words.restarted[verb] } : { tone: 'info', title: words.replaced.restarted.title, line: words.replaced.restarted.line(swap.to, swap.from) };
+      return swap === undefined ? { severity: 'success', ...words.restarted[verb] } : { severity: 'success', title: words.replaced.restarted.title, line: words.replaced.restarted.line(swap.to, swap.from) };
     case 'next-start':
       if (stopped) {
-        return swap === undefined ? { tone: 'warning', ...words.stopped[verb] } : { tone: 'warning', title: words.replaced.stopped.title, line: words.replaced.stopped.line(swap.to, swap.from) };
+        return swap === undefined ? { severity: 'warning', ...words.stopped[verb] } : { severity: 'warning', title: words.replaced.stopped.title, line: words.replaced.stopped.line(swap.to, swap.from) };
       }
 
-      return swap === undefined ? { tone: 'info', ...words.next[verb] } : { tone: 'info', title: words.replaced.next.title, line: words.replaced.next.line(swap.to, swap.from) };
+      return swap === undefined ? { severity: 'success', ...words.next[verb] } : { severity: 'success', title: words.replaced.next.title, line: words.replaced.next.line(swap.to, swap.from) };
     case 'unknown':
-      return { tone: 'info', ...words.saved };
+      return { severity: 'info', ...words.saved };
   }
-}
-
-/** What the main area says when the host refused the change: what was asked, and the host's own sentence (fixed text: it carries nothing a plugin said). */
-export function refusedOutcome(verb: Verb, text: string): ChangeOutcome {
-  return { tone: 'error', title: BIND.outcome.refused[verb], line: text };
 }
 
 /** The slots of a plugin that take a credential of this type, in the order the plugin declares them. */

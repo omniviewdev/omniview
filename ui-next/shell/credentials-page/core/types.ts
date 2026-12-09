@@ -322,5 +322,8 @@ export type PluginProblem = { readonly plugin: string; readonly pluginName: stri
 /** What the host answered when it accepted a change of a binding, as the page reads it (`read.ts`): `restart` is the host's own error when the start the change asked for failed, which the store decodes. A word the page has no entry for is `unknown`. */
 export type BindAnswer = { readonly result: 'unchanged' | 'next-start' | 'restarted' | 'unknown'; readonly stopped: boolean; readonly restart: unknown };
 
-/** What the main area says when a change of a binding ended: a tone, a title and one short line. It stays until the person is done with it. */
-export type ChangeOutcome = { readonly tone: PanelTone; readonly title: string; readonly line: string };
+/** How serious what a change came to is: the shell's own four words for a notice (`success`: it was done; `info`: nothing was changed or it is under way; `warning`: it was done, with something the person should know; `error`: it was refused). */
+export type OutcomeSeverity = 'success' | 'info' | 'warning' | 'error';
+
+/** What a change that the host answered came to, in a title and one short line: the window says it in a short confirmation (a toast) while the list and the header stay as they were. A refusal that has a sheet to say it in is said there, in the host's own words. */
+export type ChangeOutcome = { readonly severity: OutcomeSeverity; readonly title: string; readonly line: string };

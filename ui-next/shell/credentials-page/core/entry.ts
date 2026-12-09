@@ -1,6 +1,6 @@
 import { BOUNDS, plain } from './text';
-import type { WireDeclarations } from './types';
-import { entryOf, TYPE_WORDS } from './words';
+import type { ChangeOutcome, WireDeclarations } from './types';
+import { DELETE, ENTRY, entryOf, TYPE_WORDS } from './words';
 
 // What a person may enter, read from what the plugin declares (`GetCredentialDeclarations`): the types, each with its fields. A declaration has no label for a field and no display name for a type, so the form names a field by its name and a type by the
 // host's word for a canonical one, else by its id. What a person types lives in the form's state while it is open, and nowhere else: nothing here keeps, logs or echoes a value.
@@ -107,4 +107,13 @@ export function materialOf(type: EntryType, draft: Draft): Record<string, string
 export function withoutSecrets(values: ReadonlyMap<string, string>, type: EntryType | undefined): ReadonlyMap<string, string> {
   const secret = new Set((type?.fields ?? []).filter((field) => field.secret).map((field) => field.name));
   return new Map([...values].filter(([name]) => !secret.has(name)));
+}
+
+/** The longest a credential's name is in the line of a confirmation: the line stays short whatever a person called it, and the list has the name whole. */
+const NAME_LINE = 60;
+
+/** What the window says once the host made a change to a credential that was entered (a new one, replaced values, a new name, a deletion): a title, and the credential's name as the line. A name the page does not have (a record it cannot read has none) leaves the line empty. */
+export function savedOutcome(verb: 'create' | 'replace' | 'rename' | 'delete', name: string | undefined): ChangeOutcome {
+  const title = verb === 'delete' ? DELETE.done : ENTRY[verb].done;
+  return { severity: 'success', title, line: name === undefined ? '' : plain(name, NAME_LINE) };
 }

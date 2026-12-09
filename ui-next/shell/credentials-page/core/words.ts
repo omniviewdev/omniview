@@ -144,8 +144,8 @@ export const REFUSALS: Readonly<Record<string, { readonly label: string; readonl
   CREDENTIAL_RECORD_DAMAGED: { label: 'A credential record is damaged', line: 'Delete the damaged credential, or clear the connection\'s credential.' },
 };
 
-/** The deletion of a credential: the dialog's title and verb. */
-export const DELETE = Object.freeze({ title: 'Delete credential', confirm: 'Delete' });
+/** The deletion of a credential: the dialog's title and verb, and what the window says once it is done. */
+export const DELETE = Object.freeze({ title: 'Delete credential', confirm: 'Delete', done: 'Deleted' });
 
 /** What the deletion of a credential does, in the dialog's words: what is removed, what becomes of what uses it (connections are refused their next start until bound to another credential or cleared, issued credentials that read it need attention), and what is not undone. */
 export function deleteMessage(issued: boolean, uses: number, readers: number): string {
@@ -155,11 +155,11 @@ export function deleteMessage(issued: boolean, uses: number, readers: number): s
   return [used, read, done].filter((part) => part !== '').join(' ');
 }
 
-/** The form that enters a credential, replaces what one holds, or renames it: the title and verb of each, and the words of its states. */
+/** The form that enters a credential, replaces what one holds, or renames it: the title and verb of each, what the window says once it is done (a title; its line is the credential's name), and the words of its states. */
 export const ENTRY = Object.freeze({
-  create: { title: 'New credential', confirm: 'Create' },
-  replace: { title: 'Replace values', confirm: 'Replace', note: 'Replaces everything it holds. Enter every required field again: the old values are not kept or shown.', untyped: 'Its type is not one this plugin declares now, so its values cannot be replaced here.' },
-  rename: { title: 'Rename credential', confirm: 'Rename' },
+  create: { title: 'New credential', confirm: 'Create', done: 'Created' },
+  replace: { title: 'Replace values', confirm: 'Replace', done: 'Values replaced', note: 'Replaces everything it holds. Enter every required field again: the old values are not kept or shown.', untyped: 'Its type is not one this plugin declares now, so its values cannot be replaced here.' },
+  rename: { title: 'Rename credential', confirm: 'Rename', done: 'Renamed' },
   reading: 'Reading what this plugin lets you enter…',
   unread: 'Couldn\'t read what this plugin lets you enter. Close this and try again.',
   nothing: 'This plugin declares no credential to enter, or it is not running.',
@@ -169,7 +169,7 @@ export const ENTRY = Object.freeze({
 });
 
 /**
- * The change of a binding: the sheet's titles and verbs, its fields, how the change applies, and what the main area says of how it ended (a title and one short line, as every state of this page is). The host says what became of the connection by a fixed word, `unchanged`,
+ * The change of a binding: the sheet's titles and verbs, its fields, how the change applies, and what the window says of how it ended (a title and one short line, as every state of this page is). The host says what became of the connection by a fixed word, `unchanged`,
  * `next-start` or `restarted`, and, when the restart it was asked for failed, by its own error: the page words each, and the line of a failed restart is the host's code in the page's words (`REFUSALS`).
  */
 export const BIND = Object.freeze({
@@ -237,7 +237,7 @@ export const SLOTS = Object.freeze({
 const ISSUER_REASONS: Readonly<Record<string, string>> = { 'asks-a-person': 'may ask you to sign in', revokes: 'revokes what it makes', unknown: 'not served' };
 
 /**
- * An issued credential: the recipe a person makes of an issuer's candidate, and what the main area says when it is made or the issuer is asked again. The sheet names each section by what it asks (the plugin that will use it, the issuer, the candidate, the
+ * An issued credential: the recipe a person makes of an issuer's candidate, and what the window says when it is made or the issuer is asked again. The sheet names each section by what it asks (the plugin that will use it, the issuer, the candidate, the
  * issuer's own settings, the credentials it reads, the name and the longest lease), and an issuer the host does not serve is listed with why. Nothing is issued when the recipe is made: the issuer is asked when a connection that uses it starts, and says so.
  */
 export const ISSUED = Object.freeze({
@@ -301,5 +301,4 @@ export const PAGE = Object.freeze({
   stopped: { title: 'Stopped waiting', hint: 'No credentials were read.' },
   failed: { title: 'Couldn\'t read credentials' },
   select: { title: 'Select a credential', hint: 'Its details appear here.' },
-  done: 'Done',
 });

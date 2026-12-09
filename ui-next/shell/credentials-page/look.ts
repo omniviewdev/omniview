@@ -42,8 +42,6 @@ export function glyphOf(panel: Panel): IconName {
       return 'circle-check';
     case 'resetFailed':
       return 'triangle-alert';
-    case 'changed':
-      return panel.tone === 'info' ? 'circle-check' : 'triangle-alert';
     case 'waiting':
       return 'hourglass';
     case 'stopped':

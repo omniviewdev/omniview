@@ -41,6 +41,11 @@ describe('wantsAfter', () => {
     expect(apply([{ kind: 'reconnect' }])).toMatchObject({ status: true, all: false, reset: false });
   });
 
+  it('reads everything when the window is shown again, as one plan with whatever was already wanted', () => {
+    expect(apply([{ kind: 'shown' }])).toMatchObject({ all: true, status: false, reset: false, inventory: false });
+    expect(plain(apply([{ kind: 'lease', plugin: 'p', credential: 'c' }, { kind: 'shown' }, { kind: 'shown' }]))).toMatchObject({ all: true, credentials: ['p'] });
+  });
+
   it('wants nothing for the new state of the store: the event carries it, and the store acts on it', () => {
     expect(isNothing(apply([{ kind: 'status', status: { usable: true, reason: '', recovery: 'none' } }]))).toBe(true);
   });
