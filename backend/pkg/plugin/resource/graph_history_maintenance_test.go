@@ -64,12 +64,11 @@ type maintenanceBackend struct {
 	// compactDuring runs inside a compaction, as another goroutine would act while it runs.
 	compactDuring func()
 
-	mu        sync.Mutex
-	usage     graphhistory.Usage
-	script    []graphhistory.ExpireResult
-	requests  []graphhistory.ExpireRequest
-	calls     []string
-	expireErr error
+	mu       sync.Mutex
+	usage    graphhistory.Usage
+	script   []graphhistory.ExpireResult
+	requests []graphhistory.ExpireRequest
+	calls    []string
 }
 
 func (b *maintenanceBackend) note(call string) {
@@ -94,10 +93,6 @@ func (b *maintenanceBackend) Expire(_ context.Context, request graphhistory.Expi
 	b.mu.Lock()
 	b.requests = append(b.requests, request)
 	b.calls = append(b.calls, "expire")
-	if err := b.expireErr; err != nil {
-		b.mu.Unlock()
-		return graphhistory.ExpireResult{}, err
-	}
 	var result graphhistory.ExpireResult
 	if len(b.script) > 0 {
 		result, b.script = b.script[0], b.script[1:]
@@ -236,85 +231,25 @@ func TestGraphHistoryTrimsAHistoryYoungerThanItsRetentionFromItsFirstWrite(t *te
 	assert.Equal(t, graphhistory.InstantOf(retention), empty.backend.requests[0].Horizon, "a history that has recorded nothing has no start to reckon a share from")
 }
 
-// A removed connection is listed for what it recorded, so that it can be cleared from its row. When the retention has deleted everything that ended before
-// the connection was removed (and a day more, for the source that its removal ended), nothing of it is left to clear, and the record forgets it.
-func TestRemovedConnectionsWhoseRecordingsTheRetentionDeletedAreForgottenWithTheirNamesAndNoOtherIs(t *testing.T) {
+// Removing a connection ends what its history covers and deletes none of it, and the last state seen of what it recorded does not expire: that the retention
+// has deleted everything that ended before the removal does not say that nothing of the connection is left, so it stays listed under its name.
+func TestARemovedConnectionStaysListedWithItsNameWhenTheRetentionHasDeletedWhatEndedBeforeItsRemoval(t *testing.T) {
 	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.TrustedUI))
 	details := NewGraphHistoryDetailsRecord(nil, logging.NewNop())
 	rig.ingest.details = details
 	now := maintenanceNow()
-	for _, removed := range []struct {
-		connection  string
-		environment graphhistory.Environment
-		at          time.Time
-	}{
-		{"long-gone", "env-shared", now.AddDate(0, 0, -45)},
-		{"gone-too", "env-shared", now.AddDate(0, 0, -40)},
-		{"just-past", "env-just-past", now.AddDate(0, 0, -30).Add(-time.Hour)},
-		{"recent", "env-recent", now.Add(-time.Hour)},
-	} {
-		recordsInto(details, "acme", removed.connection, removed.environment, GraphHistoryDetailsRecorded, "secrets")
-		details.forget("acme", removed.connection, "Name of "+removed.connection, removed.at)
-	}
-	recordsInto(details, "acme", "live", "env-shared", GraphHistoryDetailsRecorded, "secrets")
-	require.Len(t, clearListed(details.clearListing(), "acme", "live").Also, 2, "the control: the connection that is still there is told of the two that share its history")
+	recordsInto(details, "acme", "east", "env-shared", GraphHistoryDetailsRecorded, "secrets")
+	recordsInto(details, "acme", "west", "env-shared", GraphHistoryDetailsRecorded, "secrets")
+	details.forget("acme", "east", "East cluster", now.AddDate(0, 0, -400))
+	rig.backend.script = []graphhistory.ExpireResult{{Removed: 10, More: false}}
 
 	rig.service.trim(context.Background())
 
+	require.Equal(t, []string{"expire"}, rig.backend.called(), "the control: the deletion of what the retention keeps ran to its end")
 	listed := details.clearListing()
-	assert.False(t, isListed(listed, "acme", "long-gone"), "what it recorded ended before it was removed, which is further back than the retention and a day")
-	assert.False(t, isListed(listed, "acme", "gone-too"))
-	assert.True(t, isListed(listed, "acme", "just-past"), "one removed in the day before the retention horizon may still have written, as its source ended, what the retention keeps")
-	assert.True(t, isListed(listed, "acme", "recent"))
-	assert.Empty(t, clearListed(listed, "acme", "live").Also, "and a connection that is still there is not told of connections that have nothing left in its history")
-	assert.True(t, clearListed(listed, "acme", "live").Clearable)
-	assert.Equal(t, "Name of just-past", clearListed(listed, "acme", "just-past").Name, "the ones that are kept are listed under their names")
-}
-
-func TestRemovedConnectionsAreNotForgottenWhenTheDeletionDidNotRunToItsEndOrTheirHistoryIsBeingCleared(t *testing.T) {
-	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.TrustedUI))
-	details := NewGraphHistoryDetailsRecord(nil, logging.NewNop())
-	rig.ingest.details = details
-	now := maintenanceNow()
-	for _, connection := range []string{"failing", "clearing"} {
-		recordsInto(details, "acme", connection, graphhistory.Environment("env-"+connection), GraphHistoryDetailsRecorded, "secrets")
-		details.forget("acme", connection, connection, now.AddDate(0, 0, -45))
-	}
-	require.NoError(t, details.claimClear("acme", "clearing", nil, now))
-	rig.backend.expireErr = errors.New("the history could not delete")
-
-	rig.service.trim(context.Background())
-
-	assert.True(t, isListed(details.clearListing(), "acme", "failing"), "a deletion that failed deleted nothing that the record can count on")
-
-	rig.backend.expireErr = nil
-	rig.service.trim(context.Background())
-
-	listed := details.clearListing()
-	assert.False(t, isListed(listed, "acme", "failing"), "the control: when the deletion ran to its end it is forgotten")
-	assert.True(t, isListed(listed, "acme", "clearing"), "a connection whose history is being cleared is left to the clearing, which forgets it when it ends")
-}
-
-func TestAConnectionThatTheRetentionForgetsIsNotListedForTheClearingThatWasChosenForIt(t *testing.T) {
-	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.TrustedUI))
-	details := NewGraphHistoryDetailsRecord(nil, logging.NewNop())
-	rig.ingest.details = details
-	now := maintenanceNow()
-	recordsInto(details, "acme", "east", "env-1", GraphHistoryDetailsRecorded, "secrets")
-	recordsInto(details, "acme", "east", "env-2", GraphHistoryDetailsRecorded, "nodes")
-	recordsInto(details, "acme", "west", "env-1", GraphHistoryDetailsRecorded, "secrets")
-	details.forget("acme", "east", "East cluster", now.AddDate(0, 0, -45))
-	// west clears the history it shared with east, which was a cover of the clearing and has another history, so that the record keeps it when the clearing ends.
-	require.NoError(t, details.claimClear("acme", "west", coversOf("acme/east"), now.AddDate(0, 0, -44)))
-	pass, found := details.nextClear(nil)
-	require.True(t, found)
-	require.True(t, stepClear(details, pass, 4, true, now.AddDate(0, 0, -44)))
-	require.True(t, isListed(details.clearListing(), "acme", "east"), "the control: it is listed for its other history, and for the clearing that was chosen for it")
-
-	rig.service.trim(context.Background())
-
-	assert.False(t, isListed(details.clearListing(), "acme", "east"), "once nothing of it is left it is not listed for a clearing that was chosen for it either")
-	assert.True(t, isListed(details.clearListing(), "acme", "west"))
+	assert.True(t, isListed(listed, "acme", "east"), "what it recorded is not gone because it was removed long ago")
+	assert.Equal(t, "East cluster", clearListed(listed, "acme", "east").Name)
+	assert.Len(t, clearListed(listed, "acme", "west").Also, 1, "and a connection that shares its history is told of it")
 }
 
 func TestGraphHistoryLetsTheSinkRecordAgainAfterItFreedRoom(t *testing.T) {

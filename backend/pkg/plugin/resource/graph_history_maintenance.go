@@ -161,8 +161,7 @@ func (s *GraphHistoryService) maintain(ctx context.Context, done chan struct{}) 
 }
 
 // trim deletes the history that is older than the retention, and, when the history uses more than the size limit, the
-// oldest part of it too. It does nothing while the history is not open. When the deletion ran to its end it forgets the removed connections whose
-// recordings the retention was to delete (see forgetRemoved).
+// oldest part of it too. It does nothing while the history is not open.
 func (s *GraphHistoryService) trim(ctx context.Context) {
 	if info, err := s.backend.Info(ctx); err != nil || !info.Available {
 		return
@@ -172,23 +171,11 @@ func (s *GraphHistoryService) trim(ctx context.Context) {
 		return
 	}
 	now := s.clock.Now()
-	retention := now.Add(-time.Duration(s.settings.RetentionDays()) * graphHistoryDay)
-	horizon := retention
+	horizon := now.Add(-time.Duration(s.settings.RetentionDays()) * graphHistoryDay)
 	if usage.UsedBytes > s.settings.MaxSizeBytes() {
 		horizon = laterTime(horizon, sizeHorizon(usage.HistoryStart, now))
 	}
-	if s.expire(ctx, graphhistory.ExpireRequest{Horizon: graphhistory.InstantOf(horizon), MaxRows: graphhistory.DefaultExpireRows}, usage.HistoryStart) {
-		s.forgetRemoved(ctx, retention)
-	}
-}
-
-// forgetRemoved forgets the removed connections whose recordings the retention has deleted: the ones removed a day before the retention horizon, or earlier,
-// the day being what a source that the removal ended may still write after it, when it resets what it wrote. Size is no reason to: what the limit deleted
-// does not say what is left of a connection.
-func (s *GraphHistoryService) forgetRemoved(ctx context.Context, retention time.Time) {
-	if gone := s.details().forgetRemovedBefore(graphhistory.InstantOf(retention.Add(-graphHistoryDay))); len(gone) > 0 {
-		s.log.Infow(ctx, "graph history forgot removed connections whose history the retention deleted", "connections", len(gone))
-	}
+	s.expire(ctx, graphhistory.ExpireRequest{Horizon: graphhistory.InstantOf(horizon), MaxRows: graphhistory.DefaultExpireRows}, usage.HistoryStart)
 }
 
 // sizeHorizon is the horizon that deletes the oldest share of what is recorded, and never reaches into the last hour.
@@ -212,8 +199,7 @@ func laterTime(a, b time.Time) time.Time {
 }
 
 // expire runs a deletion step by step, with a wait after each step that grows with what the step cost. A deletion that
-// takes more than one step is reported to the activity list. The start is the history start that was read before the pass. It reports whether the deletion
-// ran to its last step.
+// takes more than one step is reported to the activity list. The start is the history start that was read before the pass.
 //
 // The windows are told twice for a pass, and not for each of its steps: when the first step that moved the history start or deleted something has, and
 // when a pass of more than one step ends. The first step raises the history start to the horizon ([graphhistory.Maintenance.Expire]), whether or not it
@@ -221,7 +207,7 @@ func laterTime(a, b time.Time) time.Time {
 // returns when the pass is over, and what is deleted after that is what no read reaches: only the size of the history, and the figures that say it,
 // change as the pass goes on. A signal for each step would tell every window, once for every second of a long pass, that something expired somewhere,
 // and the number of them would say how much.
-func (s *GraphHistoryService) expire(ctx context.Context, request graphhistory.ExpireRequest, start graphhistory.Instant) bool {
+func (s *GraphHistoryService) expire(ctx context.Context, request graphhistory.ExpireRequest, start graphhistory.Instant) {
 	var finish func(bool)
 	end := func(done bool) {
 		if finish != nil {
@@ -240,7 +226,7 @@ func (s *GraphHistoryService) expire(ctx context.Context, request graphhistory.E
 		if err != nil {
 			s.log.Warnw(ctx, "graph history could not delete old history", "errorClass", telemetryutil.ErrorClass(err))
 			end(false)
-			return false
+			return
 		}
 		steps++
 		if !told && movedHistory(result, start) {
@@ -259,7 +245,7 @@ func (s *GraphHistoryService) expire(ctx context.Context, request graphhistory.E
 		select {
 		case <-ctx.Done():
 			end(false)
-			return false
+			return
 		case <-s.clock.After(pause):
 		}
 	}
@@ -267,7 +253,6 @@ func (s *GraphHistoryService) expire(ctx context.Context, request graphhistory.E
 	if removed > 0 {
 		s.resumeAfterRoom(ctx)
 	}
-	return true
 }
 
 // movedHistory says whether a step of an expiry pass changed what a read of the history returns: it deleted something, or it raised the history start

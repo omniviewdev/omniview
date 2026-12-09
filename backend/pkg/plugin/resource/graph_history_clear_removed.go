@@ -22,9 +22,10 @@ import (
 //   - The record keeps at most graphHistoryDetailsRemoved removed connections, with names of at most graphhistory.MaxNameBytes. A removal past that
 //     forgets the connection that was removed longest ago, with the pairs it kept, which is what the host did with every removed connection before
 //     it kept any, and says so in the log.
-//   - A removed connection is forgotten, with its name and its pairs, once the retention has deleted everything that ended before it was removed (see
-//     forgetRemovedBefore): what it recorded is gone, and a name that outlived it would be kept for nothing. Nothing that the history tells the host says
-//     that an environment holds nothing (Info lists the horizon of each environment it knows), so the retention is what the host knows it from.
+//   - Time does not forget a removed connection. Removing a connection ends what its history covers and deletes none of it, and the last state seen of
+//     what it recorded never expires, so that the retention has deleted all that ended says nothing of what is left, and what Info says of the
+//     environments does not either. The entry, with the name its history is listed under, stays until the history is cleared, until the connection
+//     records again, or until the limit above forgets it.
 
 // detailsRemoved says that a person removed a connection that had recorded into a history, and what it was called.
 type detailsRemoved struct {
@@ -113,29 +114,4 @@ func (d *GraphHistoryDetailsRecord) forgetRemovedLocked(gone []detailsCover) {
 			held.Covers = slices.DeleteFunc(slices.Clone(held.Covers), func(cover detailsCover) bool { return slices.Contains(gone, cover) })
 		}
 	}
-}
-
-// forgetRemovedBefore forgets the connections that were removed before the instant, and says which. What a connection recorded ended no later than the
-// connection was removed, so when the retention has deleted everything that ended before the instant nothing of it is left to clear. A connection whose
-// histories are being cleared is left to the clearing, which forgets the ones it leaves with nothing.
-func (d *GraphHistoryDetailsRecord) forgetRemovedBefore(cutoff graphhistory.Instant) []detailsCover {
-	if d == nil {
-		return nil
-	}
-	d.mu.Lock()
-	defer d.unlock()
-	var gone []detailsCover
-	for cover, one := range d.removed {
-		if instantMicros(one.At) >= instantMicros(cutoff) || slices.ContainsFunc(d.historiesOfLocked(cover), d.clearingLocked) {
-			continue
-		}
-		gone = append(gone, cover)
-	}
-	if len(gone) == 0 {
-		return nil
-	}
-	slices.SortFunc(gone, compareCovers)
-	d.forgetRemovedLocked(gone)
-	d.saveQuietLocked()
-	return gone
 }
