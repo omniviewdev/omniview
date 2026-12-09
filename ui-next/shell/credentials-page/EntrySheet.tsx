@@ -1,6 +1,6 @@
 import { Field, FormActions, Notice, SectionCard, SecretInput, Select, Sheet, TextArea, TextInput, type SelectOption } from '@omniviewdev/kit';
 import { useEffect, useState } from 'react';
-import { hasProblems, materialOf, problemsOf, withoutSecrets, type Declared } from './core/entry';
+import { materialOf, problemsOf, reasonOf, withoutSecrets, type Declared } from './core/entry';
 import type { Row } from './core/types';
 import { ENTRY } from './core/words';
 import type { CredentialsStore } from './store';
@@ -25,9 +25,9 @@ type EntrySheetProps = {
   readonly onClose: () => void;
 };
 
-/** The form is made again for another plugin (keyed), so that nothing typed for one plugin is sent to another. */
+/** The form is made again for another plugin (keyed), so that nothing typed for one plugin is sent to another. A new credential is kept for the plugin the person chooses: none is chosen for them, unless only one is offered. */
 export function EntrySheet(props: EntrySheetProps) {
-  const [plugin, setPlugin] = useState(props.mode.kind === 'create' ? (props.offering[0]?.id ?? '') : props.mode.row.plugin);
+  const [plugin, setPlugin] = useState(props.mode.kind === 'create' ? (props.offering.length === 1 ? (props.offering[0]?.id ?? '') : '') : props.mode.row.plugin);
   return <EntryForm key={plugin} {...props} plugin={plugin} onPlugin={setPlugin} />;
 }
 
@@ -49,11 +49,15 @@ function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFo
   const [typeId, setTypeId] = useState(row?.type ?? '');
   const [label, setLabel] = useState(mode.kind === 'rename' ? mode.row.label : '');
   const [values, setValues] = useState(NOTHING_TYPED);
-  const [tried, setTried] = useState(false);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
 
   useEffect(() => {
+    // Nothing is read for a plugin that is not chosen yet.
+    if (plugin === '') {
+      return undefined;
+    }
+
     let live = true;
     void store.declared(plugin).then((read) => {
       if (live) {
@@ -71,13 +75,19 @@ function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFo
   const type = ready?.types.find((candidate) => candidate.id === typeId);
   const problems = problemsOf(withFields ? type : undefined, { label, values }, ready?.maxLabel ?? LABEL_BYTES, labelled);
   const options: SelectOption[] = (ready?.types ?? []).map((candidate) => ({ value: candidate.id, label: candidate.word }));
+  // The first thing to do, in the order the form is drawn: choose the plugin, wait for what it declares, choose the type, then the name and each required field.
   const blocked =
-    declared === null ? ENTRY.reading
-      : ready === undefined ? ENTRY.unread
-        : withFields && type === undefined ? (mode.kind === 'create' ? ENTRY.noType : ENTRY.replace.untyped)
-          : undefined;
+    mode.kind === 'create' && plugin === '' ? ENTRY.reason.plugin
+      : declared === null ? ENTRY.reading
+        : ready === undefined ? ENTRY.unread
+          : withFields && type === undefined ? (mode.kind === 'create' ? ENTRY.noType : ENTRY.replace.untyped)
+            : reasonOf(withFields ? type : undefined, { label, values }, ready.maxLabel, labelled);
   // A line of a key does not fit the narrow sheet: a type with a field of several lines is drawn in the standard one.
   const several = withFields && type?.fields.some((field) => field.multiline) === true;
+  // The plugin is asked for before anything is read; nothing is read, and nothing says so, for a plugin that is not chosen yet.
+  const choosing = mode.kind === 'create' && offering.length > 1;
+  const reading = plugin !== '' && declared === null;
+  const usable = ready !== undefined && ready.types.length > 0;
 
   const setValue = (name: string, text: string): void => {
     setValues((current) => new Map(current).set(name, text));
@@ -90,8 +100,7 @@ function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFo
   };
 
   const submit = (): void => {
-    setTried(true);
-    if (pending || blocked !== undefined || hasProblems(problems)) {
+    if (pending || blocked !== undefined) {
       return;
     }
 
@@ -127,63 +136,62 @@ function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFo
       footer={<FormActions cancel={{ label: 'Cancel', onSelect: onClose }} primary={{ label: ENTRY[mode.kind].confirm, onSelect: submit, busy: pending, disabledReason: blocked }} />}
     >
       {mode.kind === 'replace' ? <Notice tone="info">{ENTRY.replace.note}</Notice> : null}
-      {declared === null ? <Notice tone="info">{ENTRY.reading}</Notice> : null}
+      {reading ? <Notice tone="info">{ENTRY.reading}</Notice> : null}
       {declared === undefined ? <Notice tone="error">{ENTRY.unread}</Notice> : null}
       {ready?.types.length === 0 ? <Notice tone="info">{ENTRY.nothing}</Notice> : null}
-      {ready === undefined || ready.types.length === 0 ? null : (
-        <>
-          {labelled ? (
-            <SectionCard title="Credential" level={3} pad>
-              {mode.kind === 'create' && offering.length > 1 ? (
-                <Field label="Plugin">
-                  <Select value={plugin} onValueChange={onPlugin} options={offering.map((offered) => ({ value: offered.id, label: offered.name }))} />
-                </Field>
-              ) : null}
-              {mode.kind === 'create' ? (
-                <Field label="Type" required>
-                  <Select value={typeId} onValueChange={chooseType} options={options} placeholder="Choose a type" />
-                </Field>
-              ) : null}
-              <Field label="Name" required lane message={tried && problems.label !== undefined ? { kind: 'error', text: problems.label } : undefined}>
-                <TextInput value={label} onValueChange={setLabel} />
+      {labelled && (choosing || usable) ? (
+        <SectionCard title="Credential" level={3} pad>
+          {choosing ? (
+            <Field label="Plugin" required>
+              <Select value={plugin} onValueChange={onPlugin} options={offering.map((offered) => ({ value: offered.id, label: offered.name }))} placeholder="Choose a plugin" />
+            </Field>
+          ) : null}
+          {usable && mode.kind === 'create' ? (
+            <Field label="Type" required>
+              <Select value={typeId} onValueChange={chooseType} options={options} placeholder="Choose a type" />
+            </Field>
+          ) : null}
+          {usable ? (
+            <Field label="Name" required lane message={label.trim() !== '' && problems.label !== undefined ? { kind: 'error', text: problems.label } : undefined}>
+              <TextInput value={label} onValueChange={setLabel} />
+            </Field>
+          ) : null}
+        </SectionCard>
+      ) : null}
+      {withFields && type !== undefined ? (
+        <SectionCard title="Values" level={3} pad>
+          {type.fields.map((field) => {
+            // What is missing is the reason the command is off; what is there and wrong (too long) is said at its field.
+            const text = values.get(field.name) ?? '';
+            const problem = text === '' ? undefined : problems.fields.get(field.name);
+            const limit = field.maxBytes > 0 ? field.maxBytes : undefined;
+            const change = (next: string): void => {
+              setValue(field.name, next);
+            };
+
+            // Escape (or Clear) in a secret empties its box: the form forgets what it held, or the box would look empty and the host would be sent the text.
+            const forget = (): void => {
+              setValue(field.name, '');
+            };
+
+            return (
+              <Field key={field.name} label={field.name} required={field.required} aside={field.secret ? 'secret' : undefined} layout={field.multiline ? 'stacked' : undefined} lane message={problem === undefined ? undefined : { kind: 'error', text: problem }}>
+                {field.secret ? (
+                  field.multiline ? (
+                    <SecretInput multiline presence="unset" changed={text !== ''} rows={LINES} maxBytes={limit} onValueChange={change} onRevert={forget} />
+                  ) : (
+                    <SecretInput presence="unset" changed={text !== ''} onValueChange={change} onRevert={forget} />
+                  )
+                ) : field.multiline ? (
+                  <TextArea mono value={text} rows={LINES} maxBytes={limit} onValueChange={change} />
+                ) : (
+                  <TextInput value={text} onValueChange={change} />
+                )}
               </Field>
-            </SectionCard>
-          ) : null}
-          {withFields && type !== undefined ? (
-            <SectionCard title="Values" level={3} pad>
-              {type.fields.map((field) => {
-                const problem = tried ? problems.fields.get(field.name) : undefined;
-                const text = values.get(field.name) ?? '';
-                const limit = field.maxBytes > 0 ? field.maxBytes : undefined;
-                const change = (next: string): void => {
-                  setValue(field.name, next);
-                };
-
-                // Escape (or Clear) in a secret empties its box: the form forgets what it held, or the box would look empty and the host would be sent the text.
-                const forget = (): void => {
-                  setValue(field.name, '');
-                };
-
-                return (
-                  <Field key={field.name} label={field.name} required={field.required} aside={field.secret ? 'secret' : undefined} layout={field.multiline ? 'stacked' : undefined} lane message={problem === undefined ? undefined : { kind: 'error', text: problem }}>
-                    {field.secret ? (
-                      field.multiline ? (
-                        <SecretInput multiline presence="unset" changed={text !== ''} rows={LINES} maxBytes={limit} onValueChange={change} onRevert={forget} />
-                      ) : (
-                        <SecretInput presence="unset" changed={text !== ''} onValueChange={change} onRevert={forget} />
-                      )
-                    ) : field.multiline ? (
-                      <TextArea mono value={text} rows={LINES} maxBytes={limit} onValueChange={change} />
-                    ) : (
-                      <TextInput value={text} onValueChange={change} />
-                    )}
-                  </Field>
-                );
-              })}
-            </SectionCard>
-          ) : null}
-        </>
-      )}
+            );
+          })}
+        </SectionCard>
+      ) : null}
       {failure === undefined ? null : <Notice tone="error">{failure}</Notice>}
     </Sheet>
   );

@@ -498,4 +498,33 @@ describe('the host pages that ask for an entry in the rail', () => {
     openHostPage(tabs, many!, 'rail');
     expect(tabs.getSnapshot().order).toHaveLength(3);
   });
+
+  it('tells a page that asks which tab shows it, each time an entry opens it and the open is done, the tab that is shown again included, and tells it nothing when the open is refused', () => {
+    const told: string[] = [];
+    registerHostPage(
+      railed('rail-told', 1, {
+        opened: (_tabs, tab) => {
+          told.push(tab);
+        },
+      }),
+    );
+    registerHostPage(
+      railed('rail-told-off', 1, {
+        unavailable: () => 'Not in this version of Omniview.',
+        opened: (_tabs, tab) => {
+          told.push(`refused ${tab}`);
+        },
+      }),
+    );
+    const { tabs } = world();
+    const page = hostPageOf(route('rail-told'));
+    const first = openHostPage(tabs, page!, 'rail');
+    const second = openHostPage(tabs, page!, 'rail');
+
+    expect(first.status === 'done' && second.status === 'done' ? [first.id, second.id] : []).toEqual([told[0], told[1]]);
+    expect(told).toHaveLength(2);
+    expect(told[0]).toBe(told[1]);
+    expect(openHostPage(tabs, hostPageOf(route('rail-told-off'))!, 'rail').status).toBe('refused');
+    expect(told).toHaveLength(2);
+  });
 });

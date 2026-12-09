@@ -76,6 +76,11 @@ export type HostPageDefinition = {
    * page is opened from the palette. A page that is not offered (`unavailable`) has none.
    */
   readonly rail?: HostPageRail | undefined;
+  /**
+   * An entry to the page (the rail's key, the palette's command) opened it, and `tab` is the tab that shows it now: the page puts itself at its front. A page with sides, the Credentials page on its Connections side, is taken back to its first by the key that names it,
+   * which changes nothing of the tab (a singleton that is shown is shown again), so no navigation tells the page. Called once, after the open was done and not refused, with the window's tabs. Absent: the entry changes nothing of the page, as before.
+   */
+  readonly opened?: ((tabs: TabsStore, tab: TabId) => void) | undefined;
 };
 
 const pages = new Map<string, HostPageDefinition>();
@@ -100,7 +105,12 @@ export function railPages(): readonly HostPageDefinition[] {
     .sort((a, b) => a.rail.order - b.rail.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-/** Opens a host page the way every entry to it does, the palette's command and the rail's entry: a singleton is shown where it is open, any other page opens a new tab. */
-export function openHostPage(tabs: Pick<TabsStore, 'open'>, page: HostPageDefinition, source: string): ReturnType<TabsStore['open']> {
-  return tabs.open({ route: { plugin: HOST_PLUGIN, contribution: page.id } }, { how: page.singleton === false ? 'new' : 'smart', source });
+/** Opens a host page the way every entry to it does, the palette's command and the rail's entry: a singleton is shown where it is open, any other page opens a new tab. A page that asks (`opened`) is told which tab shows it. */
+export function openHostPage(tabs: TabsStore, page: HostPageDefinition, source: string): ReturnType<TabsStore['open']> {
+  const opened = tabs.open({ route: { plugin: HOST_PLUGIN, contribution: page.id } }, { how: page.singleton === false ? 'new' : 'smart', source });
+  if (opened.status === 'done') {
+    page.opened?.(tabs, opened.id);
+  }
+
+  return opened;
 }

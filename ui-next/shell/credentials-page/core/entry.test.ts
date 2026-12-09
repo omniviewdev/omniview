@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { declaredOf, hasProblems, materialOf, problemsOf, withoutSecrets, type Draft } from './entry';
+import { declaredOf, hasProblems, materialOf, problemsOf, reasonOf, withoutSecrets, type Draft } from './entry';
 import type { WireDeclarations } from './types';
 
 const field = (name: string, over: Partial<NonNullable<WireDeclarations>['types'][number]['fields'][number]> = {}) => ({ name, secret: false, required: true, format: 'text', multiline: false, maxBytes: 0, ...over });
@@ -65,6 +65,21 @@ describe('what a person may enter, from what the plugin declares', () => {
     // Eight characters of two bytes each are 16 bytes: over the field's 8, and a label of 9 such characters is over the host's 16.
     expect(problemsOf(type, typed('ééééééééé', [['username', 'éééééééé'], ['password', 'x']]), 16, true)).toEqual({ label: 'Too long. Use 16 bytes or fewer.', fields: new Map([['username', 'Too long. Use 8 bytes or fewer.']]) });
     expect(hasProblems(problemsOf(type, typed('staging', [['username', 'deploy'], ['password', 'x']]), 16, true))).toBe(false);
+  });
+
+  it('says the first thing to do before the form can be sent, in the order the form is drawn: the name, then each required field in its order, then what is too long, and nothing for a draft that is fine', () => {
+    const type = declaredOf(WIRE).types[0];
+    expect(reasonOf(type, typed(''), 16, true)).toBe('Name it.');
+    expect(reasonOf(type, typed('   '), 16, true)).toBe('Name it.');
+    expect(reasonOf(type, typed('staging'), 16, true)).toBe('Enter username.');
+    expect(reasonOf(type, typed('staging', [['username', 'deploy']]), 16, true)).toBe('Enter password.');
+    expect(reasonOf(type, typed('ééééééééé', [['username', 'deploy'], ['password', 'x']]), 16, true)).toBe('The name is too long.');
+    expect(reasonOf(type, typed('staging', [['username', 'éééééééé'], ['password', 'x']]), 16, true)).toBe('username is too long.');
+    expect(reasonOf(type, typed('staging', [['username', 'deploy'], ['password', 'x']]), 16, true)).toBeUndefined();
+    // A form with no label (the values of a credential are replaced) asks for the fields only; a rename has no fields.
+    expect(reasonOf(type, typed(''), 16, false)).toBe('Enter username.');
+    expect(reasonOf(undefined, typed(''), 16, true)).toBe('Name it.');
+    expect(reasonOf(undefined, typed('new name'), 16, true)).toBeUndefined();
   });
 
   it('holds a field of several lines to the same rules: required, and its limit in bytes, which a multi-byte character and a line break count in', () => {

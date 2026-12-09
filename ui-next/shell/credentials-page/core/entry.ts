@@ -72,27 +72,60 @@ const bytesOf = (text: string): number => encoder.encode(text).length;
 
 export const hasProblems = (problems: Problems): boolean => problems.label !== undefined || problems.fields.size > 0;
 
+/** One thing wrong with a draft: where (the label, or a field by its name), what (nothing entered, or more than the host keeps) and the limit in bytes. */
+type Wrong = { readonly at: string | undefined; readonly kind: 'missing' | 'long'; readonly limit: number };
+
+/** What is wrong with a draft, in the order the form draws it: the label, then each field. The host's rules, asked before anything is sent: a label of 1 byte to the host's longest (when the form has one), each required field present, no field longer than the type allows. */
+function wrongWith(type: EntryType | undefined, draft: Draft, maxLabel: number, labelled: boolean): Wrong[] {
+  const wrong: Wrong[] = [];
+  const label = draft.label.trim();
+  if (labelled) {
+    if (label === '') {
+      wrong.push({ at: undefined, kind: 'missing', limit: 0 });
+    } else if (bytesOf(label) > maxLabel) {
+      wrong.push({ at: undefined, kind: 'long', limit: maxLabel });
+    }
+  }
+
+  for (const field of type?.fields ?? []) {
+    const value = draft.values.get(field.name) ?? '';
+    if (field.required && value === '') {
+      wrong.push({ at: field.name, kind: 'missing', limit: 0 });
+    } else if (field.maxBytes > 0 && bytesOf(value) > field.maxBytes) {
+      wrong.push({ at: field.name, kind: 'long', limit: field.maxBytes });
+    }
+  }
+
+  return wrong;
+}
+
 /**
- * The host's rules, asked before anything is sent: a label of 1 byte to the host's longest (when the form has one), each required field present, no field longer than the type allows. The host checks the same again and has the last word.
+ * What is wrong with a draft, in short "Problem. Fix." lines, by where it is: the label, and each field by its name. The host's rules, asked before anything is sent; the host checks the same again and has the last word.
  * `type` is absent for a rename, which has no fields.
  */
 export function problemsOf(type: EntryType | undefined, draft: Draft, maxLabel: number, labelled: boolean): Problems {
   const fields = new Map<string, string>();
-  for (const field of type?.fields ?? []) {
-    const value = draft.values.get(field.name) ?? '';
-    if (field.required && value === '') {
-      fields.set(field.name, 'Required. Enter a value.');
-    } else if (field.maxBytes > 0 && bytesOf(value) > field.maxBytes) {
-      fields.set(field.name, `Too long. Use ${String(field.maxBytes)} bytes or fewer.`);
+  let label: string | undefined;
+  for (const { at, kind, limit } of wrongWith(type, draft, maxLabel, labelled)) {
+    const text = kind === 'missing' ? (at === undefined ? 'Required. Name it.' : 'Required. Enter a value.') : `Too long. Use ${String(limit)} bytes or fewer.`;
+    if (at === undefined) {
+      label = text;
+    } else {
+      fields.set(at, text);
     }
   }
 
-  const label = draft.label.trim();
-  if (!labelled) {
-    return { label: undefined, fields };
+  return { label, fields };
+}
+
+/** The first thing a person has to do before the form can be sent, in one short sentence, or nothing when the draft is fine: the reason its command is off. */
+export function reasonOf(type: EntryType | undefined, draft: Draft, maxLabel: number, labelled: boolean): string | undefined {
+  const first = wrongWith(type, draft, maxLabel, labelled)[0];
+  if (first === undefined) {
+    return undefined;
   }
 
-  return { label: label === '' ? 'Required. Name it.' : bytesOf(label) > maxLabel ? `Too long. Use ${String(maxLabel)} bytes or fewer.` : undefined, fields };
+  return first.at === undefined ? (first.kind === 'missing' ? ENTRY.reason.name : ENTRY.reason.nameLong) : first.kind === 'missing' ? ENTRY.reason.field(first.at) : ENTRY.reason.long(first.at);
 }
 
 /** The material of a draft: the text of each declared field that has a value, as it was typed, as members of the object the host is sent (a field named `__proto__` is an own member of it, not its prototype). */
