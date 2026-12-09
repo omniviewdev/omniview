@@ -92,6 +92,7 @@ export function badgeName(label: string, count: number | undefined, atLeast: boo
 export type BadgeProps = {
     readonly label: string;
     readonly detail?: string | undefined;
+    readonly description?: string | undefined;
     readonly icon?: IconName | undefined;
     readonly range?: boolean | undefined;
     readonly count?: number | undefined;
@@ -941,7 +942,7 @@ export type FilterListItem = {
     readonly count?: number | undefined;
     readonly visual?: VisualRef | undefined;
     readonly note?: string | undefined;
-    readonly mark?: Pick<BadgeProps, 'icon' | 'label' | 'detail' | 'tone'> | undefined;
+    readonly mark?: Pick<BadgeProps, 'icon' | 'label' | 'detail' | 'description' | 'tone'> | undefined;
     readonly disabledReason?: string | undefined;
 };
 
@@ -3026,6 +3027,15 @@ export type RovingGroupProps = {
 } & DataAttributes;
 
 // @public
+export function runChord(scope?: RunChordScope | undefined): string;
+
+// @public
+export type RunChordScope = {
+    readonly userAgent?: string | undefined;
+    readonly maxTouchPoints?: number | undefined;
+};
+
+// @public
 export function SearchField(input: SearchFieldProps): JSX.Element;
 
 // @public (undocumented)
@@ -3276,6 +3286,7 @@ export function StaleIndicator(input: StaleIndicatorProps): JSX.Element | null;
 // @public (undocumented)
 export type StaleIndicatorProps = {
     readonly label: string;
+    readonly description?: string | undefined;
     readonly graceMs?: number | undefined;
 } & DataAttributes;
 
@@ -3812,11 +3823,13 @@ export function tip(text: string | undefined, options?: TipOptions): TipAttribut
 export type TipAttributes = {
     readonly 'data-ov-tip'?: string;
     readonly 'data-ov-tip-delay'?: '0';
+    readonly 'data-ov-tip-shortcut'?: string;
 };
 
 // @public (undocumented)
 export type TipOptions = {
     readonly delay?: 0;
+    readonly shortcut?: string;
 };
 
 // @public

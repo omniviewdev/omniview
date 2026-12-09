@@ -514,3 +514,18 @@ export async function drawn(read: GraphHistoryNeighbourhood, options: Parameters
   await settle();
   return made;
 }
+
+/** jsdom has no `showModal` or `close`, which the Legend sheet uses: stand-ins that set and remove the attribute, as the markup would. The top layer, Tab wrapping and Escape belong to a real engine. */
+export function installDialog(): void {
+  const proto = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
+  proto.showModal ??= function showModal(this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+
+  proto.close ??= function close(this: HTMLDialogElement) {
+    this.removeAttribute('open');
+  };
+}
+
+/** The names the fixtures give to what the page draws (the kinds), which the guard of the tips does not count as words. */
+export const TIP_NAMES = ['Widget', 'Sprocket', 'Gadget', 'Cog', 'Report'] as const;

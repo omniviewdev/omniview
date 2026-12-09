@@ -7,7 +7,7 @@ import { Marks } from './Marks';
 import styles from './Page.module.css';
 
 // The comparison of the graph at two times, a mode of Explore: the switch that turns it on, what it counts, the list of the changes between the two times, the strip that chooses the times, and the pane that says how one resource stands at both. What the two reads make of
-// each other is `core/compare.ts`; the words are `words.ts`; this lays kit parts out. It carries no sentence and no note: what a comparison compares, what it could not see and what it leaves out are marks beside the counts, the marks on the canvas, and the page's details popover.
+// each other is `core/compare.ts`; the words are `words.ts`; this lays kit parts out. It carries no sentence and no note: what a comparison compares, what it could not see and what it leaves out are marks beside the counts and the marks on the canvas, each with a name for its tip, and the Legend.
 
 type Props = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say; readonly timeZone: string | undefined };
 
@@ -142,10 +142,10 @@ function markOf(state: GraphSnapshot, id: string): BadgeProps | undefined {
 
   const mark = view.data.marks.nodes.get(id);
   if (mark === undefined) {
-    return view.data.unknown.has(id) ? { icon: 'circle-dashed', label: INSPECTOR.notRecorded, detail: COMPARE.pane.unknown } : { icon: 'circle-check', label: COMPARE.pane.unchangedLabel, detail: COMPARE.pane.unchanged };
+    return view.data.unknown.has(id) ? { icon: 'circle-dashed', label: COMPARE.pane.unknownLabel, description: COMPARE.pane.unknown } : { icon: 'circle-check', label: COMPARE.pane.unchangedLabel, description: COMPARE.pane.unchanged };
   }
 
-  return mark === 'added' ? { icon: 'plus', tone: 'success', label: COMPARE.mark.added, detail: COMPARE.pane.added } : mark === 'removed' ? { icon: 'minus', tone: 'error', label: COMPARE.mark.removed, detail: COMPARE.pane.removed } : undefined;
+  return mark === 'added' ? { icon: 'plus', tone: 'success', label: COMPARE.mark.added, description: COMPARE.pane.added } : mark === 'removed' ? { icon: 'minus', tone: 'error', label: COMPARE.mark.removed, description: COMPARE.pane.removed } : undefined;
 }
 
 /** The two versions of a resource that changed, side by side: what was recorded of it at each time. */
@@ -181,7 +181,7 @@ function Versions({ model, state, timeZone, type }: Omit<Props, 'say'> & { reado
   }
 
   if (detail.before === undefined || detail.after === undefined) {
-    return <Marks marks={[{ icon: 'circle-dashed', label: COMPARE.pane.versionsMissingLabel, detail: COMPARE.pane.versionsMissing }]} />;
+    return <Marks marks={[{ icon: 'circle-dashed', label: COMPARE.pane.versionsMissingLabel, description: COMPARE.pane.versionsMissing }]} />;
   }
 
   const compare = versionsCompare(detail.before, detail.after, { a: request.at, b: request.compare }, typeDetailsOf(state, type));
@@ -256,7 +256,7 @@ export function ComparePane({ model, state, timeZone }: Omit<Props, 'say'>) {
         model.deselect('edge');
       }}
     >
-      {mark === 'added' ? <Badge icon="plus" tone="success" label={COMPARE.mark.added} detail={COMPARE.pane.added} /> : mark === 'removed' ? <Badge icon="minus" tone="error" label={COMPARE.mark.removed} detail={COMPARE.pane.removed} /> : <Badge icon="circle-check" label={COMPARE.pane.unchangedLabel} detail={COMPARE.pane.unchanged} />}
+      {mark === 'added' ? <Badge icon="plus" tone="success" label={COMPARE.mark.added} description={COMPARE.pane.added} /> : mark === 'removed' ? <Badge icon="minus" tone="error" label={COMPARE.mark.removed} description={COMPARE.pane.removed} /> : <Badge icon="circle-check" label={COMPARE.pane.unchangedLabel} description={COMPARE.pane.unchanged} />}
     </InspectorPanel>
   );
 }

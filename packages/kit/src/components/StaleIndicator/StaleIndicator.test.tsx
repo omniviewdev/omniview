@@ -92,6 +92,15 @@ describe('StaleIndicator', () => {
     expect(mark.textContent).toBe('');
   });
 
+  it('keeps a sentence for assistive technology in its description, and the tip stays the name: a tip is a name', () => {
+    render(<StaleIndicator label="Not live" description="Changes are not arriving, so what is shown may be out of date." graceMs={0} />);
+    const mark = screen.getByRole('img', { name: 'Not live' });
+    expect(mark.getAttribute('data-ov-tip')).toBe('Not live');
+    const described = document.getElementById(mark.getAttribute('aria-describedby') ?? '');
+    expect(described?.textContent).toBe('Changes are not arriving, so what is shown may be out of date.');
+    expect(described?.hasAttribute('hidden')).toBe(true);
+  });
+
   it('is one element with one glyph, and not a command', () => {
     const { container } = render(<StaleIndicator label={LABEL} graceMs={0} />);
     const mark = screen.getByRole('img', { name: LABEL });
@@ -175,7 +184,7 @@ describe('StaleIndicator', () => {
 
   it('has closed props: a label that is text and a grace that is a number, no className, no style', () => {
     // Types only: these are never rendered.
-    const accepted: StaleIndicatorProps[] = [{ label: LABEL }, { label: LABEL, graceMs: 0 }, { label: LABEL, graceMs: undefined }, { label: LABEL, 'data-testid': 'probe' }];
+    const accepted: StaleIndicatorProps[] = [{ label: LABEL }, { label: LABEL, graceMs: 0 }, { label: LABEL, graceMs: undefined }, { label: LABEL, description: 'More.' }, { label: LABEL, 'data-testid': 'probe' }];
     // @ts-expect-error a label is required: the glyph has no other name
     const withoutLabel: StaleIndicatorProps = {};
     // @ts-expect-error className is not a prop of a kit part

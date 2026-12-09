@@ -618,7 +618,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     if (!recording.environment) {
-      return { kind: 'starting' };
+      return { kind: 'starting', recording };
     }
 
     return { kind: 'ready', recording, historyStart: value.historyStart, depth: value.neighbourhoodDepth >= 1 ? Math.min(MAX_DEPTH, value.neighbourhoodDepth) : FALLBACK_DEPTH };

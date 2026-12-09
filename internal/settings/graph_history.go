@@ -95,7 +95,7 @@ var GraphHistory = settings.Category{
 		settingGraphHistoryEnabled: {
 			ID:          settingGraphHistoryEnabled,
 			Label:       "Enabled",
-			Description: "Turns resource history on or off as a whole. Off, nothing is recorded or read and the history files are left as they are. On, connections are recorded as Record says.",
+			Description: "Turns resource history on or off as a whole. Off, nothing is recorded or read and the history files are left as they are. On, connections are recorded as Record says, and Omniview keeps the watched kinds of each in memory for as long as the connection is open.",
 			Type:        settings.Toggle,
 			Default:     true,
 		},

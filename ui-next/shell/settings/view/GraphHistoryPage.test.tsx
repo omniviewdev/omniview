@@ -46,7 +46,7 @@ const clearing = (connection: string, rest: Partial<GraphHistoryConnectionClear>
 });
 
 const history = category('graphHistory', 'Resource history', '', 'LuHistory', [
-  setting('enabled', 'toggle', 'Enabled', 'Turns resource history on or off as a whole. Off, nothing is recorded or read and the history files are left as they are. On, the connections chosen below are recorded.', true),
+  setting('enabled', 'toggle', 'Enabled', 'Turns resource history on or off as a whole. Off, nothing is recorded or read and the history files are left as they are. On, connections are recorded as Record says, and Omniview keeps the watched kinds of each in memory for as long as the connection is open.', true),
   setting('record', 'text', 'Record', 'Which connections are recorded while they are connected: all of them, or only the ones chosen in the list. Managed with the control on this page.', 'all', {
     options: [
       { value: 'all', label: 'All', description: 'Records every connection while it is connected, except the ones left out.' },

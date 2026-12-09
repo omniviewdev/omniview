@@ -373,3 +373,9 @@ func TestTheHistoryIsOnUntilAPersonTurnsItOffAndWhileItIsOffNothingIsRecorded(t 
 	assert.True(t, undeclared.Active(), "a host that does not declare the category has no switch to turn off")
 	assert.False(t, undeclared.Enabled("kubernetes", "kind-dev"), "and records nothing, for want of a mode to read")
 }
+
+// Turning the history on holds the watched kinds of a recorded connection in memory while it is open: a person who reads what the switch does is told so, beside the switch (the Graph page does not carry the sentence).
+func TestTheSwitchOfTheHistoryTellsThatRecordingKeepsWatchedKindsInMemory(t *testing.T) {
+	enabled := GraphHistory.Settings[settingGraphHistoryEnabled]
+	assert.Contains(t, enabled.Description, "keeps the watched kinds of each in memory for as long as the connection is open")
+}

@@ -1,5 +1,5 @@
 // The words of the two lists that are decisions, not layout: the labels a row draws, and the sentences that keep a gap from being read as "nothing changed",
-// which the list does not draw: they are a row's tip and its accessible name. The footer's count, the states. Plain functions of state, so that a test pins each. The
+// which the list does not draw: they are a row's accessible name, and a row's tip is only its name (a tip is a name: a few words and the values of the row, no second line). The footer's count, the states. Plain functions of state, so that a test pins each. The
 // caller's words (a gap's reason, a headline, a chip) are never rewritten here; only the part's own are.
 import { grouped } from '../CollectionFooter/CollectionCount';
 import type { HistoryChangeKind, HistoryChip } from './types';
@@ -30,8 +30,8 @@ export const LOAD_MORE = 'Load more';
 export const RETRY = 'Try again';
 /** What the button that opens the cause of a failed read says. */
 export const DETAILS = 'Details';
-/** The mark of the footer that counts the gaps of a list of one day (its day header carries no count): its name and the sentence of its tip. */
-export const GAPS = { label: 'Gaps', detail: GAP_MEANING } as const;
+/** The mark of the footer that counts the gaps of a list of one day (its day header carries no count): its name, and the sentence a screen reader reads after it. */
+export const GAPS = { label: 'Gaps', description: GAP_MEANING } as const;
 
 /** What the time column draws for a change whose time is not known: a tilde, for "somewhere about here". The span it lies in is the tip of the column and part of the row's name. */
 export const UNDATED_CLOCK = '~';
@@ -52,17 +52,9 @@ export function joinSentences(...parts: ReadonlyArray<string | undefined>): stri
     .join(' ');
 }
 
-/** Lines joined with a newline, the blank ones left out: what a tooltip shows, a line each. */
-export function joinLines(...parts: ReadonlyArray<string | undefined>): string {
-  return parts
-    .map((part) => part?.trim() ?? '')
-    .filter((part) => part !== '')
-    .join('\n');
-}
-
-/** The tip of the time column of a change found after a gap: that it was, and the span it must have happened in when that is known. */
+/** The tip of the time column of a change found after a gap: the span it must have happened in, or that its time is unknown. The tilde says that it was found after a gap, and the row's name says so in words. */
 export function foundAfterGapTip(between: { readonly from: string; readonly to: string } | undefined): string {
-  return joinLines(FOUND_AFTER_GAP, between === undefined ? 'When it happened is unknown.' : `Between ${between.from} and ${between.to}`);
+  return between === undefined ? TIME_UNKNOWN : `Between ${between.from} and ${between.to}`;
 }
 
 /** The same, for a screen reader's name of the row: `Found after a gap, between Dec 6, 22:40 and Dec 7, 08:50.` */
@@ -85,9 +77,9 @@ export function gapDetail(from: string, to: string, reason: string): string {
   return joinSentences(`${from} to ${to}.`, sentence(reason), GAP_MEANING);
 }
 
-/** The tip of a gap, a line each: that it was not observed and how long, from when to when, why, and what it means. */
-export function gapTip(span: { readonly from: string; readonly to: string } | undefined, duration: string | undefined, reason: string): string {
-  return joinLines(gapTitle(duration), span === undefined ? undefined : `${span.from} to ${span.to}`, sentence(reason), GAP_MEANING);
+/** The tip of a gap, one line: that it was not observed, how long, and from when to when. Why, and what it means, are the row's accessible name. */
+export function gapTip(span: { readonly from: string; readonly to: string } | undefined, duration: string | undefined): string {
+  return [gapTitle(duration), span === undefined ? undefined : `${span.from} \u2013 ${span.to}`].filter((part): part is string => part !== undefined).join(' \u00b7 ');
 }
 
 /** A gap read whole: `Not observed from Dec 4, 16:22 to Dec 4, 16:49, 27 min. The connection was lost. Changes in this time are unknown, not absent.` */
@@ -102,9 +94,9 @@ export function startDetail(text: string | undefined): string {
   return joinSentences(sentence(text), START_MEANING);
 }
 
-/** The tip of the start row, a line each: when it starts, why, and what it means. */
-export function startTip(stamp: string | undefined, text: string | undefined): string {
-  return joinLines(stamp === undefined ? START_TITLE : `${START_TITLE} ${stamp}`, sentence(text), START_MEANING);
+/** The tip of the start row, one line: when the history starts. Why, and what it means, are the row's accessible name. */
+export function startTip(stamp: string | undefined): string {
+  return stamp === undefined ? START_TITLE : `${START_TITLE} ${stamp}`;
 }
 
 export function startName(stamp: string, text: string | undefined): string {

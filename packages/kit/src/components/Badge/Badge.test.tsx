@@ -23,6 +23,22 @@ describe('Badge', () => {
     expect(document.getElementById(describedBy)?.hasAttribute('hidden')).toBe(true);
   });
 
+  it('keeps a sentence for assistive technology in its description and out of the tip, which is then the name alone', () => {
+    render(<Badge icon="shield" label="Sensitive" description="Only identity and relationships are recorded." />);
+    const badge = screen.getByRole('img', { name: 'Sensitive' });
+    expect(badge.getAttribute('data-ov-tip')).toBe('Sensitive');
+    const describedBy = badge.getAttribute('aria-describedby') ?? '';
+    expect(document.getElementById(describedBy)?.textContent).toBe('Only identity and relationships are recorded.');
+    expect(document.getElementById(describedBy)?.hasAttribute('hidden')).toBe(true);
+  });
+
+  it('reads the detail and the description both when it is given both, and tips only the detail', () => {
+    render(<Badge icon="shield" label="Sensitive" detail="Identity only." description="No labels or details are kept." />);
+    const badge = screen.getByRole('img', { name: 'Sensitive' });
+    expect(badge.getAttribute('data-ov-tip')).toBe('Sensitive\nIdentity only.');
+    expect(document.getElementById(badge.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Identity only. No labels or details are kept.');
+  });
+
   it('draws a count after the glyph, and a plus after a count that is a lower bound, and says both in its name', () => {
     const { rerender } = render(<Badge count={250} atLeast label="Shown" />);
     const badge = screen.getByRole('img', { name: 'Shown: 250 or more' });

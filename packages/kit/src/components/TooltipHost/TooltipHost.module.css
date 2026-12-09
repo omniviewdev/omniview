@@ -50,6 +50,14 @@
     overflow-y: auto;
   }
 
+  /* The shortcut line of a tip, the one second line a tip has: the chord as a key, in the muted text colour, never split. */
+  .root [data-ov-tip-key] {
+    color: var(--ov-fg-muted);
+    font: inherit;
+    unicode-bidi: isolate;
+    white-space: nowrap;
+  }
+
   /* The bridge: the gap between the trigger and the tooltip is not empty to the pointer, which can cross it onto the tooltip (the host
      keeps the tip open while the tooltip is hovered). It is the gap of placement.ts, 8 px, and the border. */
   .root::before {
