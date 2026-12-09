@@ -66,18 +66,20 @@ function runsOf(records, on, until) {
 }
 
 /**
- * Per sidebar label, how many times a number went to nothing and came back; a frame with no sidebar at all says nothing. `before` is what each label last said before the records (a sidebar that is not on screen at
- * the click, another plugin's, and comes back with its counts blank is a blink of the counts it had).
+ * Per sidebar label, how many times a number went to nothing and came back; a frame with no sidebar at all says nothing, and neither does a frame of another plugin's sidebar (one that draws none of the labels
+ * drawn beside this one: the page at the click of a tab of another plugin). A row of this sidebar that is gone for a frame is nothing. `before` is what each label last said before the records (a sidebar that is not
+ * on screen at the click, another plugin's, and comes back with its counts blank is a blink of the counts it had).
  */
 export function countBlinks(records, before = null) {
   const byLabel = {};
   const labels = new Set([...Object.keys(before ?? {}), ...records.flatMap((record) => Object.keys(record.counts ?? {}))]);
   for (const label of labels) {
+    const beside = new Set(records.flatMap((record) => (record.counts && label in record.counts ? Object.keys(record.counts) : [])));
     let seen = /\d/.test(before?.[label] ?? '');
     let gone = false;
     let blinks = 0;
     for (const record of records) {
-      if (record.counts === null) {
+      if (record.counts === null || (!(label in record.counts) && !Object.keys(record.counts).some((other) => beside.has(other)))) {
         continue;
       }
 
