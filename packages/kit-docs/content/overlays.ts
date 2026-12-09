@@ -74,6 +74,16 @@ export const entries = {
       'The popover draws in the browser top layer rather than a portal. Text wraps within a 300 px cap or a narrower viewport, and the text body scrolls if height is constrained.',
     ],
   },
+  NavList: {
+    category: 'Navigation',
+    summary: 'NavList is a vertical list of entries that switches one panel, in groups under headings: the master list of a tool window.',
+    guidance: [
+      'Give the list an accessible label, each entry a stable id, and pass the id of the panel it switches as controls. Own selected and onSelect in the calling view, and give the panel role="tabpanel" with aria-labelledby set to navListTabId(controls, selected).',
+      'Group entries under a heading, or leave a group without a label for a lead entry. Set order="sequence" on a group of steps: they are numbered from 1 and joined by a line.',
+      'An entry has a label cut in the middle, a muted second line in detail, the glyph of what it stands for in visual, the role and word of its state in status, and up to two marks. The state is a glyph with its word as the tip, never a colour alone.',
+      'Tab enters the list once, on the selected entry. Up and Down move across groups and wrap, Home and End jump to the ends, and a letter goes to the next entry that starts with it. Moving focus with those keys also selects the entry.',
+    ],
+  },
   Tabs: {
     category: 'Navigation',
     summary: 'Tabs switches sections within one page and pairs with a single caller-rendered TabPanel.',

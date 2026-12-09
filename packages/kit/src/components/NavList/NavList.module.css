@@ -1,0 +1,173 @@
+@layer ov.components {
+  /* The groups of entries, one above the other, 8 px apart, in the UI face at the body size. The list draws no edge and no fill of its own: the pane it stands in owns them. */
+  .root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    min-width: 0;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  /* The entries of a group touch, so that the line that joins the steps of a sequence is unbroken from one to the next. */
+  .group {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  /* A heading is muted, 12/16 and semibold, over the text of its entries. */
+  .heading {
+    padding-block: var(--ov-spacing-2);
+    padding-inline: var(--ov-spacing-8);
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* An entry: as high as a row of a list at the density in force, a 1 px transparent edge that the selected one paints, the control radius. The button's own type is reset to the list's. */
+  .item {
+    position: relative;
+    display: flex;
+    box-sizing: border-box;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    inline-size: 100%;
+    min-inline-size: 0;
+    min-block-size: var(--ov-row-height);
+    margin: 0;
+    padding-block: var(--ov-spacing-2);
+    padding-inline: var(--ov-spacing-8);
+    border: 1px solid transparent;
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .item:not([data-ov-selected]):hover {
+    background-color: var(--ov-hover-row);
+  }
+
+  .item[data-ov-selected='true'] {
+    border-color: var(--ov-tab-border);
+    background-color: var(--ov-tab-bg);
+  }
+
+  .item:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+
+  /* The step of a sequence: a 16 px circle with its number in the figures of a table. The line that joins it to the step before and the step after is a 1 px rule on the circle's axis,
+     from the edge of the entry to the circle, so that the steps read as one chain whatever the height of an entry. */
+  .step {
+    display: inline-flex;
+    flex: none;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    inline-size: 16px;
+    block-size: 16px;
+    border: 1px solid var(--ov-border-control);
+    border-radius: 50%;
+    background-color: var(--ov-bg-inline);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+  }
+
+  .item[data-ov-selected='true'] > .step {
+    border-color: var(--ov-accent);
+    background-color: var(--ov-accent);
+    color: var(--ov-fg-over-accent);
+  }
+
+  .item[data-ov-join='before']::before,
+  .item[data-ov-join='both']::before,
+  .item[data-ov-join='after']::after,
+  .item[data-ov-join='both']::after {
+    content: '';
+    position: absolute;
+    inset-inline-start: calc(var(--ov-spacing-8) + 7.5px);
+    inline-size: 1px;
+    block-size: calc(50% - 7px);
+    background-color: var(--ov-border-control);
+    pointer-events: none;
+  }
+
+  .item[data-ov-join='before']::before,
+  .item[data-ov-join='both']::before {
+    inset-block-start: -1px;
+  }
+
+  .item[data-ov-join='after']::after,
+  .item[data-ov-join='both']::after {
+    inset-block-end: -1px;
+  }
+
+  /* The text: the label over the muted detail. It is the box that gives way when the row is short, so a glyph at either end is never cut. */
+  .text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .line {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+  }
+
+  .label {
+    display: block;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .mark {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    color: var(--ov-fg-muted);
+  }
+
+  .detail {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The state: the role's glyph at the end of the row, which pins its own paint. */
+  .status {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+  }
+}

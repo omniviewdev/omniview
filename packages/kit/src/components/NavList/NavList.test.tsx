@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { useState, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -46,6 +46,7 @@ describe('NavList structure', () => {
     for (const item of tabs()) {
       expect(item.getAttribute('aria-controls')).toBe('panel');
     }
+
     expect(tab('Whole set').getAttribute('id')).toBe(navListTabId('panel', 'all'));
     expect(tab('Whole set').getAttribute('aria-selected')).toBe('true');
     expect(tabs().filter((item) => item.getAttribute('aria-selected') === 'true')).toHaveLength(1);
@@ -125,7 +126,8 @@ describe('NavList keyboard', () => {
     expect(onSelect).toHaveBeenLastCalledWith('worker');
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowUp' });
     expect(document.activeElement).toBe(web);
-    expect(onSelect).toHaveBeenLastCalledWith('web');
+    // The caller never moved `selected`, so coming back to it reports nothing.
+    expect(onSelect).toHaveBeenCalledTimes(1);
 
     fireEvent.keyDown(web, { key: 'End' });
     expect(document.activeElement).toBe(tab('Units: wasm'));
@@ -207,6 +209,7 @@ describe('NavList as a controlled part', () => {
       const [selected, setSelected] = useState('all');
       return list({ selected, onSelect: setSelected });
     }
+
     render(<Host />);
     fireEvent.click(tab('Units: worker'));
     expect(tab('Units: worker').getAttribute('aria-selected')).toBe('true');
@@ -252,12 +255,11 @@ describe('the NavList examples', () => {
 
   it('switch the panel an example shows when a tab is selected', () => {
     render(<examples.Sequence />);
-    const first = within(screen.getByRole('tablist')).getAllByRole('tab')[0];
-    expect(first).toBeTruthy();
-    const second = within(screen.getByRole('tablist')).getAllByRole('tab')[1];
-    fireEvent.click(second as HTMLElement);
-    expect(second?.getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(second?.id);
+    const second = screen.getByRole('tab', { name: /Step 3: test/u });
+    expect(second.getAttribute('aria-selected')).toBe('false');
+    fireEvent.click(second);
+    expect(second.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(second.id);
   });
 });
 

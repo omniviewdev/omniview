@@ -1,0 +1,369 @@
+@layer ov.components {
+  /* One grid for the whole timeline, so that every row shares its columns: the label (a width of the closed set), a chip (as wide as the widest, at most 240 px), the lane (the rest) and the value
+     (as wide as the widest). A column that no row uses is not there. The axis, the lines under the rows and the moment over them are items of the same grid, in the lane's column. */
+  .root {
+    --_label: 130px;
+    --_plot: 2;
+
+    position: relative;
+    display: grid;
+    box-sizing: border-box;
+    grid-template-columns: var(--_label) minmax(0, 1fr);
+    column-gap: var(--ov-spacing-8);
+    inline-size: 100%;
+    min-inline-size: 0;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  .root[data-ov-meta='true'] {
+    --_plot: 3;
+
+    grid-template-columns: var(--_label) fit-content(240px) minmax(0, 1fr);
+  }
+
+  .root[data-ov-value='true'] {
+    grid-template-columns: var(--_label) minmax(0, 1fr) auto;
+  }
+
+  .root[data-ov-meta='true'][data-ov-value='true'] {
+    --_plot: 3;
+
+    grid-template-columns: var(--_label) fit-content(240px) minmax(0, 1fr) auto;
+  }
+
+  .root[data-ov-label-width='96'] {
+    --_label: 96px;
+  }
+
+  .root[data-ov-label-width='130'] {
+    --_label: 130px;
+  }
+
+  .root[data-ov-label-width='160'] {
+    --_label: 160px;
+  }
+
+  /* The lane is the plot's box with 8 px of air at each end, so that a mark or a label at an end of the axis stays whole. Everything that is placed by its place on the axis is placed in a lane. */
+  .lane {
+    position: absolute;
+    inset-block: 0;
+    inset-inline: 8px;
+  }
+
+  .axis {
+    position: relative;
+    grid-row: 1;
+    grid-column: var(--_plot) / span 1;
+    min-block-size: var(--ov-row-height);
+  }
+
+  /* A tick's text is centred on its place, or aligned to the end of the axis that it is near. It is muted 12/16 in the figures of a table. */
+  .tick {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: calc(var(--_at, 0) * 1%);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+    transform: translateX(-50%);
+  }
+
+  .tick[data-ov-align='start'] {
+    transform: none;
+  }
+
+  .tick[data-ov-align='end'] {
+    transform: translateX(-100%);
+  }
+
+  .tick:dir(rtl) {
+    transform: translateX(50%);
+  }
+
+  .tick[data-ov-align='start']:dir(rtl) {
+    transform: none;
+  }
+
+  .tick[data-ov-align='end']:dir(rtl) {
+    transform: translateX(100%);
+  }
+
+  /* The lines of the axis under the rows: in the lane's column, from the first row to the last, behind them. */
+  .grid,
+  .over {
+    position: relative;
+    grid-row: 1 / span var(--_rows, 1);
+    grid-column: var(--_plot) / span 1;
+    pointer-events: none;
+  }
+
+  .line {
+    position: absolute;
+    inset-block: var(--ov-row-height) 0;
+    inset-inline-start: calc(var(--_at, 0) * 1%);
+    inline-size: 1px;
+    background-color: var(--ov-border-subtle);
+  }
+
+  /* A row is one image over the columns of the whole timeline (a subgrid), as high as a row of a list. */
+  .row {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+    align-items: center;
+    min-block-size: var(--ov-row-height);
+  }
+
+  .label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .meta {
+    display: flex;
+    min-width: 0;
+  }
+
+  .plot {
+    position: relative;
+    align-self: stretch;
+    min-inline-size: 0;
+  }
+
+  .valueCell {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .value {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+
+  /* A stretch of work: a bar 8 px high on the middle of the row. Its colour is a private property that the tone sets. */
+  .span,
+  .tail {
+    --_fill: var(--ov-accent);
+
+    position: absolute;
+    inset-block-start: calc(50% - 4px);
+    inset-inline-start: calc(var(--_from, 0) * 1%);
+    box-sizing: border-box;
+    inline-size: calc(var(--_size, 0) * 1%);
+    min-inline-size: 2px;
+    block-size: 8px;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--_fill);
+  }
+
+  /* A wait: stripes of the colour inside a 1 px edge, so that it is never read as work. */
+  .span[data-ov-shape='hatch'] {
+    border: 1px solid var(--_fill);
+    background-color: transparent;
+    background-image: repeating-linear-gradient(135deg, var(--_fill) 0 2px, transparent 2px 5px);
+  }
+
+  /* A window: a bracket under the line of the row, open above, so that it can sit under ticks that it counts. */
+  .span[data-ov-shape='bracket'] {
+    inset-block-start: calc(50% + 2px);
+    block-size: 6px;
+    border-width: 1px;
+    border-color: var(--_fill);
+    border-style: solid;
+    border-block-start-style: none;
+    border-block-end-style: solid;
+    border-inline-style: solid;
+    border-radius: 0;
+    background-color: transparent;
+  }
+
+  /* The rest of a span that is still going on: the bar fades out toward the end of the axis. */
+  .tail {
+    background-color: transparent;
+    background-image: linear-gradient(90deg, var(--_fill), transparent);
+  }
+
+  .span[data-ov-tone='success'],
+  .tail[data-ov-tone='success'],
+  .span[data-ov-tone='green'],
+  .tail[data-ov-tone='green'] {
+    --_fill: var(--ov-success-fg);
+  }
+
+  .span[data-ov-tone='warning'],
+  .tail[data-ov-tone='warning'],
+  .span[data-ov-tone='amber'],
+  .tail[data-ov-tone='amber'] {
+    --_fill: var(--ov-warning-fg);
+  }
+
+  .span[data-ov-tone='error'],
+  .tail[data-ov-tone='error'],
+  .span[data-ov-tone='red'],
+  .tail[data-ov-tone='red'] {
+    --_fill: var(--ov-error-fg);
+  }
+
+  .span[data-ov-tone='info'],
+  .tail[data-ov-tone='info'],
+  .span[data-ov-tone='blue'],
+  .tail[data-ov-tone='blue'] {
+    --_fill: var(--ov-link);
+  }
+
+  .span[data-ov-tone='muted'],
+  .tail[data-ov-tone='muted'] {
+    --_fill: var(--ov-fg-secondary);
+  }
+
+  .span[data-ov-tone='neutral'],
+  .tail[data-ov-tone='neutral'],
+  .span[data-ov-tone='gray'],
+  .tail[data-ov-tone='gray'] {
+    --_fill: var(--ov-fg-muted);
+  }
+
+  .span[data-ov-tone='purple'],
+  .tail[data-ov-tone='purple'] {
+    --_fill: var(--ov-chart-purple);
+  }
+
+  .span[data-ov-tone='cyan'],
+  .tail[data-ov-tone='cyan'] {
+    --_fill: var(--ov-chart-teal);
+  }
+
+  /* Ticks at a cadence: ONE box with a repeating tick of 2 px in its background, as long as the ticks run, 1 px before its place so that a tick is centred on it. The gap between two ticks is the box's
+     length less the last tick, over the number of gaps: exactly the cadence. A single tick is a plain one. */
+  .cadence {
+    --_fill: var(--ov-fg-muted);
+
+    position: absolute;
+    inset-block-start: calc(50% - 4px);
+    inset-inline-start: calc(var(--_from, 0) * 1% - 1px);
+    inline-size: calc(var(--_size, 0) * 1% + 2px);
+    block-size: 8px;
+    background-image: repeating-linear-gradient(90deg, var(--_fill) 0 2px, transparent 2px calc((100% - 2px) / var(--_gaps, 1)));
+  }
+
+  .cadence[data-ov-single='true'] {
+    background-image: linear-gradient(90deg, var(--_fill) 0 2px, transparent 2px);
+  }
+
+  /* A mark is centred on its place: a diamond of the tone, or the glyph it asks for, whose ink is the tone. */
+  .mark {
+    --_tone: var(--ov-fg);
+
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: calc(var(--_at, 0) * 1%);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--_tone);
+    transform: translate(-50%, -50%);
+  }
+
+  .mark:dir(rtl) {
+    transform: translate(50%, -50%);
+  }
+
+  .mark:empty::before {
+    content: '';
+    inline-size: 7px;
+    block-size: 7px;
+    background-color: var(--_tone);
+    transform: rotate(45deg);
+  }
+
+  .mark[data-ov-tone='success'] {
+    --_tone: var(--ov-success-fg);
+  }
+
+  .mark[data-ov-tone='warning'] {
+    --_tone: var(--ov-warning-fg);
+  }
+
+  .mark[data-ov-tone='error'] {
+    --_tone: var(--ov-error-fg);
+  }
+
+  .mark[data-ov-tone='info'] {
+    --_tone: var(--ov-link);
+  }
+
+  .mark[data-ov-tone='muted'] {
+    --_tone: var(--ov-fg-secondary);
+  }
+
+  .mark[data-ov-tone='neutral'] {
+    --_tone: var(--ov-fg-muted);
+  }
+
+  /* The moment: a 2 px line across the axis and every row, with a box wider than the line so that it can be pointed at. A glyph, if it has one, sits on the line in the axis. */
+  .now {
+    --_tone: var(--ov-accent);
+
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(var(--_at, 0) * 1% - 1px);
+    display: flex;
+    justify-content: center;
+    inline-size: 2px;
+    background-color: var(--_tone);
+    color: var(--_tone);
+    pointer-events: auto;
+  }
+
+  .now::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline: -3px;
+  }
+
+  .now > svg {
+    position: absolute;
+    inset-block-start: 2px;
+    inline-size: 12px;
+    background-color: var(--ov-bg-island);
+  }
+
+  .now[data-ov-tone='success'] {
+    --_tone: var(--ov-success-fg);
+  }
+
+  .now[data-ov-tone='warning'] {
+    --_tone: var(--ov-warning-fg);
+  }
+
+  .now[data-ov-tone='error'] {
+    --_tone: var(--ov-error-fg);
+  }
+
+  .now[data-ov-tone='info'] {
+    --_tone: var(--ov-link);
+  }
+
+  .now[data-ov-tone='muted'] {
+    --_tone: var(--ov-fg-secondary);
+  }
+
+  .now[data-ov-tone='neutral'] {
+    --_tone: var(--ov-fg-muted);
+  }
+}

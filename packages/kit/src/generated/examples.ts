@@ -47,8 +47,10 @@ import * as logViewModule from '../components/LogView/LogView.examples';
 import * as logViewParityModule from '../components/LogView/LogView.parity.examples';
 import * as markdownModule from '../components/Markdown/Markdown.examples';
 import * as menuModule from '../components/Menu/Menu.examples';
+import * as meterModule from '../components/Meter/Meter.examples';
 import * as middleEllipsisModule from '../components/MiddleEllipsis/MiddleEllipsis.examples';
 import * as missingValueModule from '../components/MissingValue/MissingValue.examples';
+import * as navListModule from '../components/NavList/NavList.examples';
 import * as noticeModule from '../components/Notice/Notice.examples';
 import * as numberInputModule from '../components/NumberInput/NumberInput.examples';
 import * as pageHeaderModule from '../components/PageHeader/PageHeader.examples';
@@ -86,6 +88,7 @@ import * as textModule from '../components/Text/Text.examples';
 import * as textAreaModule from '../components/TextArea/TextArea.examples';
 import * as textInputModule from '../components/TextInput/TextInput.examples';
 import * as timeAxisModule from '../components/TimeAxis/TimeAxis.examples';
+import * as timelineModule from '../components/Timeline/Timeline.examples';
 import * as toggleModule from '../components/Toggle/Toggle.examples';
 import * as toolHeaderModule from '../components/ToolHeader/ToolHeader.examples';
 import * as tooltipHostModule from '../components/TooltipHost/TooltipHost.examples';
@@ -141,8 +144,10 @@ export const partExamples = {
   LogViewParity: logViewParityModule,
   Markdown: markdownModule,
   Menu: menuModule,
+  Meter: meterModule,
   MiddleEllipsis: middleEllipsisModule,
   MissingValue: missingValueModule,
+  NavList: navListModule,
   Notice: noticeModule,
   NumberInput: numberInputModule,
   PageHeader: pageHeaderModule,
@@ -180,6 +185,7 @@ export const partExamples = {
   TextArea: textAreaModule,
   TextInput: textInputModule,
   TimeAxis: timeAxisModule,
+  Timeline: timelineModule,
   Toggle: toggleModule,
   ToolHeader: toolHeaderModule,
   TooltipHost: tooltipHostModule,

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -13,7 +13,7 @@ const draw = (props: Partial<TimelineProps> & { readonly rows: readonly Timeline
   render(<Timeline label="Start" domain={[0, 100]} format={seconds} {...props} />);
 const root = () => screen.getByRole('group', { name: 'Start' });
 const parts = (name: string, within: ParentNode = root()) => [...within.querySelectorAll<HTMLElement>(`[data-ov-part="${name}"]`)];
-const row = (id: string) => root().querySelector<HTMLElement>(`[data-ov-row="${id}"]`) as HTMLElement;
+const row = (id: string) => root().querySelector<HTMLElement>(`[data-ov-row="${id}"]`)!;
 const custom = (node: HTMLElement | undefined, name: string) => node?.style.getPropertyValue(name);
 
 describe('Timeline axis', () => {
@@ -104,6 +104,7 @@ describe('Timeline rows', () => {
 
 describe('Timeline cadence', () => {
   const cadence = (from: number, every: number, until?: number, domain: readonly [number, number] = [0, 100]) => {
+    cleanup();
     draw({ domain, rows: [{ id: 'a', label: 'A', cadence: { from, every, until, label: 'Every check' } }] });
     return parts('cadence')[0];
   };
