@@ -18,6 +18,7 @@ import type {
   GraphHistoryRequest,
   GraphHistoryStatementRequest,
   GraphHistoryStatementResult,
+  GraphHistoryTypeState,
   GraphHistoryVersion,
   GraphHistoryVersions,
   ResourceAddress,
@@ -163,10 +164,12 @@ export type FinderMore =
 
 /**
  * What the finder has read: the matches of the pages so far, in the order the history gives them (by scope, then name), what the last page said of how far to trust them, whether the bound on its work ended it (`scanCut`: it may hold fewer matches than there
- * are, or none) and how many pages it has read since the person last asked for the search or for more of it (`pages`).
+ * are, or none) and how many pages it has read since the person last asked for the search or for more of it (`pages`). `waiting`: the host is not reading the kind just now (`state` is what it says it does with it, which is not recording), so nothing is asked and
+ * nothing failed: the finder asks when the host says it records the kind.
  */
 export type FinderResults =
   | { readonly kind: 'idle' }
+  | { readonly kind: 'waiting'; readonly state: GraphHistoryTypeState }
   | { readonly kind: 'loading' }
   | { readonly kind: 'ready'; readonly found: readonly Found[]; readonly more: FinderMore; readonly coverage: GraphHistoryCoverage; readonly scanCut: boolean; readonly pages: number }
   | { readonly kind: 'failed'; readonly problem: Problem };

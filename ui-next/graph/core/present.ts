@@ -414,6 +414,9 @@ const STATE_MARKS: Readonly<Record<GraphHistoryTypeState, Pick<BadgeProps, 'icon
   unsupportedScope: { icon: 'eye-off' },
 };
 
+/** The mark of what the host does with a kind, as it is drawn wherever the kind is: the glyph, the name of the state for its accessible name, and the sentence that says it as its tip. The finder draws it in place of a list while the host is not reading the kind. */
+export const kindStateMark = (state: GraphHistoryTypeState): BadgeProps => ({ ...STATE_MARKS[state], label: typeStateLabel(state), detail: typeStateWord(state) });
+
 /** What the host records of the connection, kind by kind, and the relationships it does not record. Nothing when the history is not ready for the connection; when none of its kinds can be recorded, the kinds with the reason, which is all there is. */
 export function recordedOf(state: GraphSnapshot): { readonly kinds: readonly RecordedRow[]; readonly unrecorded: readonly string[] } | undefined {
   const { access } = state;
@@ -491,7 +494,7 @@ export function olderDetailsMark(row: Pick<RecordedRow, 'label' | 'older'>, say:
 
 /** The marks of one kind of what is recorded, in the order of what matters: what the host does with it, that it is recorded as its resources are met, what it keeps of the resources, and what stands of the older details. No sentence: each is a glyph with a name, and its sentence is its tip. */
 export function recordedMarksOf(row: RecordedRow, say: Say): readonly BadgeProps[] {
-  const marks: BadgeProps[] = [{ ...STATE_MARKS[row.state], label: typeStateLabel(row.state), detail: typeStateWord(row.state) }];
+  const marks: BadgeProps[] = [kindStateMark(row.state)];
   if (row.partial) {
     marks.push({ icon: 'circle-half', ...RECORDED.partial });
   }

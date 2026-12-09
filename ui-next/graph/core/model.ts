@@ -1,5 +1,5 @@
 import { bucketMinutesFor, changeDensityOf, changeTimes, instantFromMillis, instantOf, isRangePresetValue, justBefore, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type AxisChange, type CodeEditorMarker, type RangePresetValue, type TimeSpan } from '@omniviewdev/kit';
-import type { GraphHistoryCatalogRequest, GraphHistoryChanges, GraphHistoryChangesRequest, GraphHistoryDetails, GraphHistoryFindRequest, GraphHistoryInfo, GraphHistoryMatches, GraphHistoryNeighbourhoodRequest, GraphHistoryRequest, GraphHistoryStatementRequest, GraphHistoryVersion, GraphHistoryVersions } from '@omniviewdev/runtime/models';
+import type { GraphHistoryCatalogRequest, GraphHistoryChanges, GraphHistoryChangesRequest, GraphHistoryDetails, GraphHistoryFindRequest, GraphHistoryInfo, GraphHistoryMatches, GraphHistoryNeighbourhoodRequest, GraphHistoryRequest, GraphHistoryStatementRequest, GraphHistoryTypeState, GraphHistoryVersion, GraphHistoryVersions } from '@omniviewdev/runtime/models';
 import { coverageUnitsOf } from '@omniviewdev/runtime/ui/v1';
 import type { GraphHistoryFollower } from '@omniviewdev/runtime/api';
 import type { PageMemory } from '../../page';
@@ -15,7 +15,7 @@ import { detailsOf, goneOf, inspectEdge, inspectNode, type Details, type EdgeIns
 import { carriersFrom, CARRIERS_STATEMENT, type Carrier } from './carriers';
 import { joinsFrom, JOINS_STATEMENT, type Join } from './joins';
 import { cancellable, createLane, type Cancellable } from './lane';
-import { problemOf, type Problem } from './problem';
+import { mayBeClosed, problemOf, type Problem } from './problem';
 import { entriesOf, joinTail, joinVersions, membersOf, sameNeighbourhood } from './refresh';
 import { ghostOf, sceneOf, withGhost, type Ghost, type Scene } from './scene';
 import { answerOf, failureOf, type Sent, type StatementView } from './statement';
@@ -55,7 +55,7 @@ import type {
 // the route changes some other way (`setRoute`: Back, Forward, a link). What the person chose that is not the route's (the filters, the view, the zone, the range, whether the axis shows) is the UI state, kept in the tab's memory.
 //
 // HOW IT READS. Each thing it reads has a lane (`lane.ts`): one read in flight, a new one ends the one before it, and an answer that arrives for a read that was ended is dropped. After every change `sync` compares what the state wants read with
-// what each lane last started, and starts what differs; a read that failed is not started again until the person asks (`retry`), so nothing loops. The reads: the access (`Info`: is the history on for the connection, and what it records), the
+// what each lane last started, and starts what differs; a read that failed is asked again for the next signal of the host, or when the person asks (`retry`), and never otherwise, so nothing loops. The reads: the access (`Info`: is the history on for the connection, and what it records), the
 // names of the types (the plugin's catalog), the neighbourhood, the coverage and the changes for the axis, the versions of the selected resource, and the finder.
 //
 // FOLLOWING LIVE. A graph that shows now is read again when the host says that the history of the connection changed (the `data` of its signal, through the window's follower), and on no other cause: no timer reads the history. Each part of the page that is
@@ -63,6 +63,10 @@ import type {
 // is in flight, so that any number of signals while a read is in flight is one more read, and never a pile. A page that is not told (the follower says it is not live, or the page is hidden and so holds nothing) reads nothing again, and reads once when it is told,
 // for what came while it was not. What the host records of the connection (the `recording` of its signal) is asked again when the host says so, which is how a history that is starting, or was cleared, is found out. The page's instant while it follows now is the instant
 // the last answer says it is complete up to (`settled`), or the clock when it names none: it moves when the page reads, and never by itself.
+//
+// WHAT IS REFUSED. A read that failed, was refused, or was left waiting is asked again for the next signal the page is told of, whatever the page shows. A refusal that can mean that the host closed the history (it has nothing recorded for the connection, it is not reading the kind
+// just now, the connection changed) is not told as a failure at once: the page asks what the host records of the connection again (`doubted`), and tells the refusal only if the host says the same. A clearing is said in that answer: the page ends every read, draws nothing of the
+// history but that it is clearing, and keeps what the person typed in the finder and selected. A read about a kind the host is listing or trying again (`starting`, `interrupted`) waits for it instead of failing, and the finder asks about no kind that is not recorded.
 
 /** How long a graph is read again before the page says it is being updated, and the least time it says so once it does: a read that is quick is not announced, and the mark does not blink. */
 export const UPDATING_AFTER_MS = 400;
@@ -317,6 +321,9 @@ const foundOf = (page: GraphHistoryMatches): Found[] =>
 type Reread = { seen: number; times: number };
 const pace = (): Reread => ({ seen: 0, times: 0 });
 
+/** What a lane's last read left in the page (see `startable`): what it read is drawn (`shown`), nothing is because it was refused or failed or waits for the host (`failed`), or no read of it was made (`nothing`). */
+type Drawn = 'nothing' | 'failed' | 'shown';
+
 /**
  * What the axis holds of the changes of its range: the state of the read, the changes (as the strip reads them) and the times and bars made of them, what they are a read of (`range`: the resource, the steps and the preset of the range; `read`: that, the retries and
  * what the host recorded when it was asked), the instant they are complete up to (`settled`, empty when the host named none: what comes after them can then not be joined to them), whether the bars are drawn while a read of the range is under way (`drawn`), how
@@ -413,7 +420,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   /** The data signals that came while the page was attached, and the times the host said what it records of the connection changed: a lane compares the first with how many had come when its last read began, and the second is part of what the bands and the gaps are read for. */
   let signals = 0;
   let epoch = 0;
-  const rereads = { graph: pace(), compare: pace(), changes: pace(), coverage: pace(), details: pace(), compareDetail: pace(), history: pace(), catalog: pace() };
+  const rereads = { graph: pace(), compare: pace(), changes: pace(), coverage: pace(), details: pace(), compareDetail: pace(), history: pace(), catalog: pace(), kinds: pace(), find: pace(), gone: pace(), gaps: pace() };
   /** The count of signals when the last read of the graph that has answered began: the changes after the ones the axis holds are read once a graph read that began after the last of theirs has answered, which says whether a resource came or went. */
   let graphAnswered = 0;
   /** What the last graph read was for, apart from reads again: a read for the same base that is asked again keeps drawing the last answer while it runs. */
@@ -442,23 +449,99 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let carriers: readonly Carrier[] = [];
   /** The provider that serves the kinds of the connection: what the address of a resource of an answer names. */
   let kindProvider = '';
+  /** The catalog of the kinds could not be read: the next signal asks for it again. */
+  let kindsFailed = false;
+  /** The reads of the history that wait for what the host says it records of the connection (see `doubted`): each is settled when an answer is in. */
+  const accessWaiters = new Set<() => void>();
   let rememberRest: (() => void) | undefined;
 
   // ---- Lanes ----
+  /** What the page knows of what the host reads of the connection, as one string: the access, and the state of each kind. Another one after a read was refused means that the host's word changed meanwhile (see `doubted`). */
+  const accessStamp = (): string => {
+    const now = accessOf(setupFor());
+    return now.kind === 'ready' || now.kind === 'unrecordable' ? JSON.stringify([now.kind, now.recording.types.map((type) => [type.type, type.state])]) : now.kind;
+  };
+
+  /** Asks the host what it records of the connection again, unless that is being asked, and settles once an answer is in; `leave` ends the wait for a read that was ended. */
+  const reasked = (): { readonly answer: Promise<void>; readonly leave: () => void } => {
+    let leave = (): void => undefined;
+    // The app's TypeScript library (ES2023) has no `Promise.withResolvers`: the promise is made with the executor.
+    const answer = new Promise<void>((resolve) => {
+      accessWaiters.add(resolve);
+      leave = () => {
+        accessWaiters.delete(resolve);
+      };
+    });
+    if (!infoLane.busy()) {
+      retries.access += 1;
+      sync();
+    }
+
+    return { answer, leave };
+  };
+
+  /** The answer about the connection is in: the reads that waited for it go on. */
+  const answered = (): void => {
+    const waiting = [...accessWaiters];
+    accessWaiters.clear();
+    for (const resolve of waiting) {
+      resolve();
+    }
+  };
+
+  /**
+   * A read of the history that is refused in a way that can mean the host has closed it (it has nothing recorded for the connection, it is not reading the kind just now, the connection changed) is not told as a failure at once. The host may have closed the history since the page
+   * last asked what it records of the connection (a person cleared it, a kind was interrupted), and it says so in `Info`: the page asks it again, and waits for the answer. When the answer says what it said before, the refusal is the read's own and is told. When it says
+   * another (the page is not ready to read, or a kind is in another state), the page has already decided what it reads, and a read that it still wants is asked once more: the refusal is not told, since it was of what the host no longer says.
+   */
+  function doubted<Request, Answer>(read: (request: Request) => Cancellable<Answer>): (request: Request) => Cancellable<Answer> {
+    return (asked) => {
+      let ended = false;
+      let current: Cancellable<Answer> | undefined;
+      let leave: (() => void) | undefined;
+      const promise = (async (): Promise<Answer> => {
+        current = read(asked);
+        try {
+          return await current;
+        } catch (error) {
+          if (ended || !mayBeClosed(error)) {
+            throw error;
+          }
+
+          const before = accessStamp();
+          const waiting = reasked();
+          leave = waiting.leave;
+          await waiting.answer;
+          if (ended || accessStamp() === before) {
+            throw error;
+          }
+
+          current = read(asked);
+          return current;
+        }
+      })();
+      return cancellable(promise, () => {
+        ended = true;
+        current?.cancel();
+        leave?.();
+      });
+    };
+  }
+
   const infoLane = createLane((asked: { readonly pluginID: string; readonly connection: string }) => history.info({ pluginID: asked.pluginID, route: { connection: asked.connection } }));
   const kindsLane = createLane((asked: { readonly plugin: string; readonly connection: string }) => kinds(asked.plugin, asked.connection));
-  const graphLane = createLane((asked: GraphHistoryNeighbourhoodRequest) => history.neighbourhood(asked));
-  const coverageLane = createLane((asked: Parameters<HistoryPort['coverage']>[0]) => history.coverage(asked));
-  const changesLane = createLane((asked: ChangesAsk) => readChanges(history, asked.request, asked.pages));
-  const detailsLane = createLane((asked: { readonly at: GraphHistoryRequest; readonly newest: GraphHistoryRequest | undefined }) => versionsRead(history, asked.at, asked.newest));
-  const findLane = createLane((asked: GraphHistoryFindRequest) => history.find(asked));
-  const goneLane = createLane((asked: GraphHistoryRequest) => history.history(asked));
-  const historyLane = createLane((asked: GraphHistoryRequest) => history.history(asked));
-  const gapsLane = createLane((asked: Parameters<HistoryPort['coverage']>[0]) => history.coverage(asked));
-  const compareLane = createLane((asked: CompareAsk) => readCompare(history, asked, CHANGES_PAGES));
-  const compareDetailLane = createLane((asked: { readonly at: GraphHistoryRequest; readonly newest: GraphHistoryRequest | undefined }) => versionsRead(history, asked.at, asked.newest));
+  const graphLane = createLane(doubted((asked: GraphHistoryNeighbourhoodRequest) => history.neighbourhood(asked)));
+  const coverageLane = createLane(doubted((asked: Parameters<HistoryPort['coverage']>[0]) => history.coverage(asked)));
+  const changesLane = createLane(doubted((asked: ChangesAsk) => readChanges(history, asked.request, asked.pages)));
+  const detailsLane = createLane(doubted((asked: { readonly at: GraphHistoryRequest; readonly newest: GraphHistoryRequest | undefined }) => versionsRead(history, asked.at, asked.newest)));
+  const findLane = createLane(doubted((asked: GraphHistoryFindRequest) => history.find(asked)));
+  const goneLane = createLane(doubted((asked: GraphHistoryRequest) => history.history(asked)));
+  const historyLane = createLane(doubted((asked: GraphHistoryRequest) => history.history(asked)));
+  const gapsLane = createLane(doubted((asked: Parameters<HistoryPort['coverage']>[0]) => history.coverage(asked)));
+  const compareLane = createLane(doubted((asked: CompareAsk) => readCompare(history, asked, CHANGES_PAGES)));
+  const compareDetailLane = createLane(doubted((asked: { readonly at: GraphHistoryRequest; readonly newest: GraphHistoryRequest | undefined }) => versionsRead(history, asked.at, asked.newest)));
   const statementLane = createLane((asked: GraphHistoryStatementRequest) => history.statement(asked));
-  const catalogLane = createLane((asked: GraphHistoryCatalogRequest) => history.catalog(asked));
+  const catalogLane = createLane(doubted((asked: GraphHistoryCatalogRequest) => history.catalog(asked)));
   const joinsLane = createLane((asked: GraphHistoryStatementRequest) => history.statement(asked));
   const carriersLane = createLane((asked: GraphHistoryStatementRequest) => history.statement(asked));
   /** Every lane, to end them all. */
@@ -744,16 +827,18 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   // ---- Reads ----
   /**
-   * The key of the read a lane is to start, or nothing when it has none to start. `shown`: what the lane reads is drawn already, so a read of it is a read again: it is made when a signal came after the last read of the lane began, none of its reads is in flight and the page
-   * `follows` (it is told of changes, and what it draws is what the host tells of). A page that does not follow is left with what it has, and reads when it does. A read of what is not drawn is made when it is not the one last started.
+   * The key of the read a lane is to start, or nothing when it has none to start. `drawn` is what the lane's last read left in the page. `shown`: what it read is drawn already, so a read of it is a read again: it is made when a signal came after the last read of the lane began,
+   * none of its reads is in flight and the page `follows` (it is told of changes, and what it draws is what the host tells of). `failed`: nothing of it is drawn, because the read was refused or failed, or because the host was not reading what it asked about and the read waits
+   * for it: it is made again for the next signal the page is told of, whether or not the page follows, once what the host says it records of the connection is answered if that is being asked (the refusal may have been of what it no longer says). A page that does not follow is
+   * left with what it has, and reads when it does. A read of what is not drawn is made when it is not the one last started.
    */
-  const startable = (counter: Reread, lane: { readonly key: () => string | undefined; readonly busy: () => boolean }, parts: readonly unknown[], shown: boolean, follows: boolean): string | undefined => {
-    if (shown && follows && !lane.busy() && signals > counter.seen) {
+  const startable = (counter: Reread, lane: { readonly key: () => string | undefined; readonly busy: () => boolean }, parts: readonly unknown[], drawn: Drawn, follows: boolean): string | undefined => {
+    if (told && !lane.busy() && signals > counter.seen && ((drawn === 'shown' && follows) || (drawn === 'failed' && !infoLane.busy()))) {
       counter.times += 1;
     }
 
     const key = JSON.stringify([parts, counter.times]);
-    if (lane.key() === key || (shown && !follows)) {
+    if (lane.key() === key || (drawn === 'shown' && !follows)) {
       return undefined;
     }
 
@@ -853,9 +938,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     infoLane.start(key, { pluginID: request.plugin, connection: request.connection }, (outcome) => {
       if (outcome.ok) {
         const cleared = outcome.answer.recording?.cleared ?? '';
-        // The history was cleared since the page read it: every answer it holds, and every read in flight, is of what was deleted, and none of it is drawn again. The host has no event for it, so this is how a page learns that: by the next time it asks.
+        // The history was cleared since the page read it: every answer it holds, and every read in flight, is of what was deleted, and none of it is drawn again. What the person typed and selected is theirs, and stays. The host has no event for it, so this is how a page
+        // learns that: by the next time it asks.
         if (clearedSeen !== undefined && clearedSeen !== cleared) {
-          resetConnection();
+          resetConnection(true);
         }
 
         clearedSeen = cleared;
@@ -866,6 +952,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
       sync();
       emit();
+      answered();
     });
   };
 
@@ -875,13 +962,15 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return;
     }
 
-    const key = connectionKey(request);
-    if (kindsLane.key() === key) {
+    // The catalog that could not be read is asked again for the next signal.
+    const key = startable(rereads.kinds, kindsLane, [connectionKey(request)], kindsFailed ? 'failed' : 'nothing', told);
+    if (key === undefined) {
       return;
     }
 
     kindsLane.start(key, { plugin: request.plugin, connection: request.connection }, (outcome) => {
       // The names are for reading: a catalog that cannot be read leaves each type under its own token, and nothing else is lost.
+      kindsFailed = !outcome.ok;
       kindNames = outcome.ok ? outcome.answer.names : new Map();
       kindProvider = outcome.ok ? outcome.answer.provider : '';
       emit();
@@ -896,8 +985,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return;
     }
 
-    // What is recorded is read again when the host says the history changed, while the page shows now; the last list stays until the next comes.
-    const key = startable(rereads.catalog, catalogLane, [request.plugin, request.connection, retries.catalog], catalog.kind === 'ready', told && request.at === undefined);
+    // What is recorded is read again when the host says the history changed, while the page shows now; the last list stays until the next comes. A list that could not be read is asked again for the next signal.
+    const key = startable(rereads.catalog, catalogLane, [request.plugin, request.connection, retries.catalog], catalog.kind === 'ready' ? 'shown' : catalog.kind === 'failed' ? 'failed' : 'nothing', told && request.at === undefined);
     if (key === undefined) {
       return;
     }
@@ -965,7 +1054,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const kindState = kindStateOf(access, request.resource);
     // What is drawn is read again when the host says the history changed, while the page is told and shows now: a graph of a time in the past is not read again, and the last graph stays drawn until the next comes.
     const shown = base === graphBase && graph.kind === 'ready';
-    const key = startable(rereads.graph, graphLane, [base, kindState ?? ''], shown, told && request.at === undefined);
+    // A graph that was refused or failed is asked again for the next signal, and when the host is not reading the kind just now it waits for it.
+    const unanswered = base === graphBase && (graph.kind === 'failed' || graph.kind === 'absent' || (graph.kind === 'loading' && !graphLane.busy()));
+    const key = startable(rereads.graph, graphLane, [base, kindState ?? ''], shown ? 'shown' : unanswered ? 'failed' : 'nothing', told && request.at === undefined);
     if (key === undefined) {
       return;
     }
@@ -995,9 +1086,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         }
 
         keepSelected(before);
+      } else if (shown && was.kind === 'ready') {
+        graph = { ...was, stale: problemOf(outcome.error) };
+      } else if (closedForNow(kindState)) {
+        // The host is not reading the kind just now: nothing of that is drawn as a failure, and the graph is read again when it is.
+        return;
       } else {
-        const problem = problemOf(outcome.error);
-        graph = shown && was.kind === 'ready' ? { ...was, stale: problem } : absentOr(problem, kindState);
+        graph = absentOr(problemOf(outcome.error), kindState);
       }
 
       sync();
@@ -1006,13 +1101,16 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   };
 
   /** What the host does with the kind of a resource, as the access says it: nothing is said until the host has said what it records of the connection. */
-  const kindStateOf = (access: Access, subject: { readonly type: string } | undefined): string | undefined => {
+  const kindStateOf = (access: Access, subject: { readonly type: string } | undefined): GraphHistoryTypeState | undefined => {
     if (subject === undefined || (access.kind !== 'ready' && access.kind !== 'unrecordable')) {
       return undefined;
     }
 
     return access.recording.types.find((type) => type.type === subject.type)?.state;
   };
+
+  /** A kind the host is not reading just now but will: it is listing it for the first time (`starting`), or trying it again after a wait (`interrupted`). What a read about it is refused with says no more than that, and it is not drawn as a failure: the read waits, and is asked again when the host says it reads the kind. */
+  const closedForNow = (state: GraphHistoryTypeState | undefined): boolean => state === 'starting' || state === 'interrupted';
 
   /** A resource the history answers is not there for is absent only while the host records its kind: while it is listing it, trying it again or reading only part of it, the resource is not being read, and the read is made again when the kind is recording. */
   const absentOr = (problem: Problem, state: string | undefined): { readonly kind: 'absent'; readonly problem: Problem } | { readonly kind: 'failed'; readonly problem: Problem } => (problem.kind === 'not-found' && (state === undefined || state === 'recording') ? { kind: 'absent', problem } : { kind: 'failed', problem });
@@ -1024,7 +1122,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const base = JSON.stringify([request.plugin, request.connection, request.resource === undefined ? '' : addressKeyOf(request.resource), from, to, depthOf(access), retries.graph]);
     const kindState = kindStateOf(access, request.resource);
     const shown = base === compareBase && compareView.kind === 'ready';
-    const key = startable(rereads.compare, compareLane, [base, kindState ?? ''], shown, told && to === 'live');
+    // A comparison that was refused or failed is asked again for the next signal, and when the host is not reading the kind just now it waits for it.
+    const unanswered = base === compareBase && (compareView.kind === 'failed' || compareView.kind === 'absent' || (compareView.kind === 'loading' && !compareLane.busy()));
+    const key = startable(rereads.compare, compareLane, [base, kindState ?? ''], shown ? 'shown' : unanswered ? 'failed' : 'nothing', told && to === 'live');
     if (key === undefined) {
       return;
     }
@@ -1055,15 +1155,16 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         }
 
         keepSelected(before);
+      } else if (shown && was.kind === 'ready' && wasGraph.kind === 'ready') {
+        compareView = was;
+        graph = { ...wasGraph, stale: problemOf(outcome.error) };
+      } else if (closedForNow(kindState)) {
+        // The host is not reading the kind just now: nothing of that is drawn as a failure, and the comparison is read again when it is.
+        return;
       } else {
         const problem = problemOf(outcome.error);
-        if (shown && was.kind === 'ready' && wasGraph.kind === 'ready') {
-          compareView = was;
-          graph = { ...wasGraph, stale: problem };
-        } else {
-          compareView = absentOr(problem, kindState);
-          graph = absentOr(problem, kindState);
-        }
+        compareView = absentOr(problem, kindState);
+        graph = absentOr(problem, kindState);
       }
 
       sync();
@@ -1085,7 +1186,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const to = request.compare;
     const base = JSON.stringify([request.plugin, request.connection, picked.id, from, to, retries.details]);
     const shown = compareDetail.kind === 'ready' && compareDetailBase === base;
-    const key = startable(rereads.compareDetail, compareDetailLane, [base], shown, told && to === 'live');
+    const key = startable(rereads.compareDetail, compareDetailLane, [base], shown ? 'shown' : compareDetailBase === base && compareDetail.kind === 'failed' ? 'failed' : 'nothing', told && to === 'live');
     if (key === undefined) {
       return;
     }
@@ -1125,6 +1226,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const preset = presetOf(access);
     const target = { pluginID: request.plugin, route: { connection: request.connection } };
     const follows = told && request.at === undefined;
+    const centreKind = kindStateOf(access, request.resource);
 
     // The changes of the range. What is held is a read of this range, resource and steps unless one of them changed, the person asked again, or the host said that what it records of the connection changed: the whole range is then read, and what is held stays drawn
     // (and ready) until it answers, unless the person asked again, which the strip says. What is held is read again when the host says the history changed and the page shows now. The host scopes the changes of a range to the resources of the neighbourhood, so when the graph
@@ -1153,8 +1255,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     if (held === undefined) {
-      // A whole read of what was held that failed is asked again by the next signal, and a first read that failed waits for the person.
-      if (changes.state === 'ready' && (again || moved)) {
+      // A whole read of what was held is asked again by the next signal. So is one that failed, or that the host was not reading the kind for just now and that waits: for any signal the page is told of.
+      const unanswered = changes.read === readId && (changes.state === 'failed' || (changes.state === 'loading' && !changesLane.busy()));
+      if ((changes.state === 'ready' && (again || moved)) || (unanswered && told && signals > turn.seen)) {
         turn.times += 1;
       }
 
@@ -1171,6 +1274,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
           if (outcome.ok) {
             changes = wholeChanges(outcome.answer, rangeId, readId, retries.changes, members);
           } else if (!background) {
+            // The host is not reading the kind just now: nothing of that is drawn as a failure, and the range is read again when it is.
+            if (closedForNow(centreKind)) {
+              return;
+            }
+
             changes = { ...IDLE_CHANGES, state: 'failed', range: rangeId, read: readId };
           }
 
@@ -1207,11 +1315,17 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const { units, cut } = coverageUnitsOf(graph.kind === 'ready' ? graph.data.read.nodes.map((node) => node.resource.reference.address) : [request.resource]);
     const coverageBase = JSON.stringify([request.plugin, request.connection, preset, units, retries.coverage]);
     const shown = coverage.base === coverageBase && (coverage.state === 'ready' || coverage.state === 'too-many-gaps');
-    const coverageKey = startable(rereads.coverage, coverageLane, [coverageBase], shown, follows);
+    // A read of the bands that was refused or failed is asked again for the next signal, and when the host is not reading the kind just now it waits for it.
+    const coverageUnanswered = coverage.base === coverageBase && (coverage.state === 'failed' || (coverage.state === 'loading' && !coverageLane.busy()));
+    const coverageKey = startable(rereads.coverage, coverageLane, [coverageBase], shown ? 'shown' : coverageUnanswered ? 'failed' : 'nothing', follows);
     if (coverageKey !== undefined) {
       coverage = shown ? coverage : { state: 'loading', bands: coverage.bands, unitsCut: cut, base: coverageBase };
       coverageLane.start(coverageKey, { target, units, from: range.from, to: range.to }, (outcome) => {
         if (!outcome.ok) {
+          if (!shown && closedForNow(centreKind)) {
+            return;
+          }
+
           coverage = shown ? coverage : { state: 'failed', bands: undefined, unitsCut: cut, base: coverageBase };
         } else {
           const bands = observedBandsOf({ coverage: outcome.answer, range, recordStart: parseInstant(access.historyStart), kindName: namesOf(kindNames) });
@@ -1252,7 +1366,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     // What is said of the resource is read again when the host says the history changed, while the page shows now, and what was said stays until it is: a resource that changed is not known by the graph, which holds none of what is recorded of it.
     const base = JSON.stringify([request.plugin, request.connection, picked.id, at ?? null, picked.state, retries.details]);
     const shown = details?.kind === 'ready' && detailsBase === base;
-    const key = startable(rereads.details, detailsLane, [base], shown, told && at === undefined);
+    const key = startable(rereads.details, detailsLane, [base], shown ? 'shown' : detailsBase === base && (details?.kind === 'failed' || (details?.kind === 'loading' && !detailsLane.busy())) ? 'failed' : 'nothing', told && at === undefined);
     if (key === undefined) {
       return;
     }
@@ -1265,6 +1379,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     detailsLane.start(key, { at: { target, ...(point === undefined ? {} : { to: instantOf(point + 1n) }), limit: 1 }, newest: picked.state === 'live' ? undefined : { target, limit: 1 } }, (outcome) => {
+      if (!outcome.ok && !shown && closedForNow(kindStateOf(access, picked.resource.reference.address))) {
+        return;
+      }
+
       if (!outcome.ok) {
         details = shown ? details : { kind: 'failed' };
       } else {
@@ -1289,6 +1407,24 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return;
     }
 
+    // The history reads a kind only while the host records it. A kind that is starting, was interrupted, stopped or is listed in part is refused, which says no more than what the host records of the connection says: the finder asks nothing of it and fails at nothing, and
+    // asks when the host says that it records the kind.
+    const state = kindStateOf(access, { type });
+    if (state !== 'recording') {
+      findLane.stop();
+      if (state === undefined) {
+        finderResults = { kind: 'idle' };
+      } else if (finderResults.kind !== 'waiting' || finderResults.state !== state) {
+        finderResults = { kind: 'waiting', state };
+      }
+
+      finderBase = '';
+      finderCursor = '';
+      finderRound = { pages: 0, gained: 0 };
+      finderAuto = false;
+      return;
+    }
+
     // The list is of one search: the connection, the kind, the start of the name, whether the removed resources are in it and the time. Another search starts the list again; the next page of the same one is added to it.
     const removed = includesRemoved();
     const base = JSON.stringify([request.plugin, request.connection, type, finderQuery, request.at ?? null, removed]);
@@ -1299,8 +1435,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       finderAuto = false;
     }
 
-    const key = JSON.stringify([base, finderCursor, retries.finder]);
-    if (findLane.key() === key) {
+    // A search that was refused or failed, or whose next page was, is asked again for the next signal.
+    const key = startable(rereads.find, findLane, [base, finderCursor, retries.finder], finderResults.kind === 'failed' || (finderResults.kind === 'ready' && finderResults.more.kind === 'failed') ? 'failed' : 'nothing', told);
+    if (key === undefined) {
       return;
     }
 
@@ -1349,13 +1486,18 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return;
     }
 
-    const key = JSON.stringify([request.plugin, request.connection, centre.id, retries.details]);
-    if (goneLane.key() === key) {
+    // What was refused or failed is asked again for the next signal, and when the host is not reading the kind just now it waits for it.
+    const key = startable(rereads.gone, goneLane, [request.plugin, request.connection, centre.id, retries.details], gone.kind === 'failed' || (gone.kind === 'loading' && !goneLane.busy()) ? 'failed' : 'nothing', told);
+    if (key === undefined) {
       return;
     }
 
     gone = { kind: 'loading' };
     goneLane.start(key, { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: centre.resource.reference }, limit: 1 }, (outcome) => {
+      if (!outcome.ok && closedForNow(kindStateOf(access, centre.resource.reference.address))) {
+        return;
+      }
+
       gone = outcome.ok ? { kind: 'ready', gone: goneOf(outcome.answer.versions[0]) } : { kind: 'failed' };
       emit();
     });
@@ -1387,11 +1529,18 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     const target = { pluginID: request.plugin, route: { connection: request.connection } };
     const kindState = kindStateOf(access, subject);
-    // The list is read again from its first page when the host says the history changed, and joined to what is held; a page of it is read when the person asks for one.
+    // The list is read again from its first page when the host says the history changed, and joined to what is held; a page of it is read when the person asks for one. A list that was refused or failed, or whose next page was, is asked again for the next signal, and when the
+    // host is not reading the kind just now it waits for it.
     const times = rereads.history.times;
-    const versionsKey = startable(rereads.history, historyLane, [base, historyCursor, retries.history, kindState ?? ''], versions.kind === 'ready', told);
+    const drawn: Drawn =
+      versions.kind === 'ready' && versions.more.kind !== 'failed'
+        ? 'shown'
+        : versions.kind === 'failed' || versions.kind === 'absent' || (versions.kind === 'ready' && versions.more.kind === 'failed') || (versions.kind === 'loading' && !historyLane.busy())
+          ? 'failed'
+          : 'nothing';
+    const versionsKey = startable(rereads.history, historyLane, [base, historyCursor, retries.history, kindState ?? ''], drawn, told);
     if (versionsKey !== undefined) {
-      const again = rereads.history.times !== times;
+      const again = drawn === 'shown' && rereads.history.times !== times;
       const before = !again && historyCursor !== '' && versions.kind === 'ready' ? versions : undefined;
       if (!again) {
         versions = before === undefined ? { kind: 'loading' } : { ...before, more: { kind: 'reading' } };
@@ -1420,6 +1569,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
           versions = { kind: 'ready', versions: [...(before?.versions ?? []), ...page.versions], more: page.next === '' ? { kind: 'end' } : { kind: 'available' }, scanCut: (before?.scanCut ?? false) || page.truncation.causes.includes('scan') };
         } else {
           const problem = problemOf(outcome.error);
+          if (before === undefined && closedForNow(kindState)) {
+            // The host is not reading the kind just now: nothing of that is drawn as a failure, and the list is read again when it is.
+            return;
+          }
+
           versions = before === undefined ? absentOr(problem, kindState) : { ...before, more: { kind: 'failed', problem } };
         }
 
@@ -1428,15 +1582,20 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       });
     }
 
-    // The gaps are read again when the host says what it records changed, which is when a kind stops or starts to be observed, and the last ones stay until they are.
-    const gapsKey = JSON.stringify([base, retries.gaps, epoch]);
-    if (gapsLane.key() !== gapsKey && !(gaps.kind === 'ready' && !told)) {
+    // The gaps are read again when the host says what it records changed, which is when a kind stops or starts to be observed, and the last ones stay until they are. Gaps that were refused or failed are asked again for the next signal, and when the host is not reading the kind
+    // just now they wait for it.
+    const gapsKey = startable(rereads.gaps, gapsLane, [base, retries.gaps, epoch], gaps.kind === 'failed' || (gaps.kind === 'loading' && !gapsLane.busy()) ? 'failed' : 'nothing', told);
+    if (gapsKey !== undefined && !(gaps.kind === 'ready' && !told)) {
       const shownGaps = gaps.kind === 'ready';
       if (!shownGaps) {
         gaps = { kind: 'loading' };
       }
 
       gapsLane.start(gapsKey, { target, units: coverageUnitsOf([subject]).units, from: '', to: '' }, (outcome) => {
+        if (!outcome.ok && !shownGaps && closedForNow(kindState)) {
+          return;
+        }
+
         gaps = outcome.ok ? { kind: 'ready', spans: spansOf(outcome.answer), cut: outcome.answer.truncation.truncated } : shownGaps ? gaps : { kind: 'failed' };
         emit();
       });
@@ -1480,14 +1639,23 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     syncCatalog(access);
   }
 
-  /** Forgets what was read for a connection when the page is about another, or when its history was cleared: nothing of one connection is drawn in another, and nothing of a history is drawn once it was deleted. */
-  function resetConnection(): void {
+  /**
+   * Forgets what was read for a connection when the page is about another, or when its history was cleared (`clearing`): nothing of one connection is drawn in another, and nothing of a history is drawn once it was deleted. What the person typed in the finder and what
+   * they selected are theirs, not the history's, so a clearing keeps them: the finder asks again with the name that is typed, and the selection stays while the graph is read again and is let go of, as for any graph, if the graph it reads does not hold it.
+   */
+  function resetConnection(clearing = false): void {
     for (const lane of lanes) {
-      lane.stop();
+      // The answer that says the history was cleared is the one the page holds: the lane that read it is not ended, so that the access is not read again at once.
+      if (!clearing || lane !== infoLane) {
+        lane.stop();
+      }
     }
 
-    findRest?.();
-    findRest = undefined;
+    if (!clearing) {
+      findRest?.();
+      findRest = undefined;
+    }
+
     info = { kind: 'idle' };
     clearedSeen = undefined;
     kindNames = new Map();
@@ -1502,8 +1670,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     details = undefined;
     gone = { kind: 'idle' };
     finderResults = { kind: 'idle' };
-    finderText = '';
-    finderQuery = '';
+    if (!clearing) {
+      finderText = '';
+      finderQuery = '';
+    }
+
     finderBase = '';
     finderCursor = '';
     finderNext = '';
@@ -1518,7 +1689,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     compareDetail = { kind: 'idle' };
     finderRound = { pages: 0, gained: 0 };
     finderAuto = false;
-    selection = undefined;
+    if (!clearing) {
+      selection = undefined;
+    }
+
     turningOn = { busy: false, failed: false };
     statementSent = undefined;
     statementView = { kind: 'idle' };
@@ -1526,6 +1700,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     joins = [];
     carriers = [];
     kindProvider = '';
+    kindsFailed = false;
   }
 
   // ---- The host's signal ----
@@ -1558,9 +1733,12 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       const stopChanges = follower.onChange(
         target,
         ({ data, recording }) => {
-          // What the host records of the connection changed: the access is asked again, and so is what the host reads with it, the whole range of the changes and the gaps among them.
-          if (recording) {
+          // What the host records of the connection changed: the access is asked again, and so is what the host reads with it, the whole range of the changes and the gaps among them. What the host records that could not be read is asked again for any signal.
+          if (recording || (data && info.kind === 'failed' && !infoLane.busy())) {
             retries.access += 1;
+          }
+
+          if (recording) {
             epoch += 1;
           }
 

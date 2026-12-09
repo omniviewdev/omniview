@@ -208,6 +208,8 @@ export type FakeHistoryCalls = {
 export type FakeHistory = {
   readonly port: HistoryPort;
   readonly calls: FakeHistoryCalls;
+  /** What the host last answered when it was asked what it records of the connection. */
+  readonly said: () => GraphHistoryInfo | undefined;
 };
 
 /** The host's graph history, answering nothing until the test says: each call is kept, in order, with what it asked. */
@@ -222,9 +224,20 @@ export function fakeHistory(): FakeHistory {
   const runs = make(calls.statement);
   const joins = make(calls.joins);
   const carriers = make(calls.carriers);
+  const infos = make(calls.info);
+  let said: GraphHistoryInfo | undefined;
 
   const port: HistoryPort = {
-    info: make(calls.info),
+    info: (request) => {
+      const call = infos(request);
+      void Promise.resolve(call).then(
+        (answer) => {
+          said = answer;
+        },
+        () => undefined,
+      );
+      return call;
+    },
     neighbourhood: make(calls.neighbourhood),
     changes: make(calls.changes),
     coverage: make(calls.coverage),
@@ -233,7 +246,7 @@ export function fakeHistory(): FakeHistory {
     statement: (request) => (request.text === JOINS_STATEMENT ? joins(request) : request.text === CARRIERS_STATEMENT ? carriers(request) : runs(request)),
     catalog: make(calls.catalog),
   };
-  return { port, calls };
+  return { port, calls, said: () => said };
 }
 
 /** An instant of the wire, as the history writes one in an answer to a statement. */
@@ -466,6 +479,17 @@ export const settle = async (): Promise<void> => {
     await Promise.resolve();
   }
 };
+
+/**
+ * Refuses a read of the history, as a host that has closed it does. The page tells such a refusal only once it has asked what the host records of the connection again and the answer is in: that is `said`, else what the host said last, else what a connection that
+ * records everything says.
+ */
+export async function refuse(host: FakeHistory, call: { readonly reject: (error: unknown) => void } | undefined, error: unknown, said?: GraphHistoryInfo): Promise<void> {
+  call?.reject(error);
+  await settle();
+  host.calls.info.at(-1)?.resolve(said ?? host.said() ?? info());
+  await settle();
+}
 
 export type World = ReturnType<typeof world>;
 

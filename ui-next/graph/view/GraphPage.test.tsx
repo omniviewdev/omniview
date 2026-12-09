@@ -26,6 +26,8 @@ afterEach(() => {
 const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout']];
 const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's2', 1, 'removed')], [edge(0, 1), edge(0, 2)]);
 const NOW_MS = 1_700_000_000_000;
+/** What a host that has the history closed answers a read with. */
+const NOT_FOUND = { type: 'omniview:resource/not-found', title: 'Not found', status: 404, detail: 'No history is recorded for this connection.' };
 
 /** The text nodes on the page that match: a sentence that is only a tip or a description is a `hidden` span, and is not on the page. */
 const visible = (pattern: RegExp): HTMLElement[] => screen.queryAllByText(pattern).filter((element) => element.closest('[hidden]') === null);
@@ -611,6 +613,78 @@ describe('the Graph page while the host has not started to record', () => {
     expect(screen.queryByText('Nothing recorded yet')).toBeNull();
     expect(screen.queryByText('Not recording')).toBeNull();
     expect(document.querySelector('[data-ov-glyph="loader-circle"]')).not.toBeNull();
+  });
+
+  it('says nothing of a failure when the history is cleared while the rail lists: the rail goes quiet, the name that was typed stays, and the list comes back by itself when the host says the kind records', async () => {
+    const made = await finding();
+    const target = { pluginID: PLUGIN, connectionID: 'north' };
+    const searchbox = () => screen.getByRole<HTMLInputElement>('searchbox', { name: 'Find by name' });
+    await act(async () => {
+      await userEvent.setup().type(searchbox(), 'c');
+    });
+    await act(async () => {
+      made.timers.rest();
+      await settle();
+    });
+    expect(made.history.calls.find.at(-1)?.request).toMatchObject({ prefix: 'c' });
+
+    // The host closes the history for the clearing, and the list that was asked for is refused before the page knows it.
+    await act(async () => {
+      made.follower.signal({ recording: true }, target);
+      made.history.calls.find.at(-1)?.reject(NOT_FOUND);
+      await settle();
+    });
+    expect(screen.queryByText('List failed')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+
+    // The host says it is clearing: the pane says so once, and the rail draws nothing.
+    await act(async () => {
+      made.history.calls.info.at(-1)?.resolve(info({ recording: recording({ environment: false, clearing: true, cleared: '1772366400000000' }) }));
+      await settle();
+    });
+    expect(screen.getAllByText('Clearing')).toHaveLength(1);
+    expect(screen.queryByText('List failed')).toBeNull();
+    expect(screen.queryByRole('searchbox', { name: 'Find by name' })).toBeNull();
+    expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]' });
+
+    // The history is open again and the kind is being listed: nothing is asked of it, and the rail says what the host says of it by a mark.
+    const finds = made.history.calls.find.length;
+    await act(async () => {
+      made.follower.signal({ recording: true }, target);
+      await settle();
+    });
+    await act(async () => {
+      made.history.calls.info.at(-1)?.resolve(info({ recording: recording({ cleared: '1772366400000000', types: [{ type: 'widgets', state: 'starting', partial: false }, { type: 'sprockets', state: 'recording', partial: false }] }) }));
+      await settle();
+    });
+    await act(async () => {
+      made.kinds.calls.at(-1)?.resolve(new Map([['widgets', 'Widget']]));
+      await settle();
+    });
+    expect(searchbox().value, 'what the person typed is theirs').toBe('c');
+    expect(within(screen.getByRole('region', { name: 'Find by name' })).getByRole('img', { name: 'Starting' })).toBeDefined();
+    expect(made.history.calls.find).toHaveLength(finds);
+    expect(screen.queryByText('List failed')).toBeNull();
+    expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]' });
+
+    // The kind records: the list comes back by itself, for the name that was typed.
+    await act(async () => {
+      made.follower.signal({ recording: true }, target);
+      await settle();
+    });
+    await act(async () => {
+      made.history.calls.info.at(-1)?.resolve(info({ recording: recording({ cleared: '1772366400000000' }) }));
+      await settle();
+    });
+    expect(made.history.calls.find.at(-1)?.request).toMatchObject({ type: 'widgets', prefix: 'c' });
+    await act(async () => {
+      made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'checkout-api', CHECKOUT)]));
+      await settle();
+    });
+    expect(screen.getByRole('button', { name: /checkout-api/u })).toBeDefined();
+    expect(screen.queryByText('List failed')).toBeNull();
+    expect(searchbox().value).toBe('c');
+    expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]' });
   });
 
   it('says in the pane that it records when the connection is connected, and that it does not record when history is off', async () => {
