@@ -1,4 +1,5 @@
 import { HoverCardHost, MenuHost, TooltipHost } from '@omniviewdev/kit';
+import { fieldLabel, typeTitle } from './core/titles';
 import { act, cleanup, createEvent, fireEvent, render, screen, within, type RenderResult } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
@@ -53,6 +54,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  plugins = emptyPlugins;
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -83,9 +85,12 @@ function stubTabs(): TabsStore {
 }
 
 let tabs: TabsStore = stubTabs();
-const plugins = { getSnapshot: () => [], subscribe: () => () => undefined } as unknown as PluginSource;
-
 type PluginSource = HostPageProps['plugins'];
+
+/** The window's plugin store as the page reads it: no plugin, in a snapshot that stays the same (the store's own does: a read that is new each time is an update that never ends). */
+const NO_PLUGINS: readonly never[] = [];
+const emptyPlugins = { getSnapshot: () => NO_PLUGINS, subscribe: () => () => undefined } as unknown as PluginSource;
+let plugins: PluginSource = emptyPlugins;
 
 function props(listed: readonly HostConnection[], connections: FakeConnections = fakeConnections(listed)): HostPageProps {
   return { tabs, tabId: 't1', plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source, recents: undefined, actions: undefined } as unknown as HostConnections };
@@ -1257,30 +1262,57 @@ describe('entering a credential', () => {
   const sheetOf = (title: string): HTMLElement => screen.getByRole('dialog', { name: title });
   const boxOf = (sheet: HTMLElement, name: RegExp): HTMLElement => within(sheet).getByLabelText(name);
   const writes = (twin: Twin, name: string) => twin.calls.filter((call) => call.name === name);
-  /** The sheet of a new credential, with the plugin chosen: none is chosen for the person, and nothing is read until it is. */
-  const openNew = async (plugin = 'atlas'): Promise<HTMLElement> => {
+  /** Chooses an option of a select whose options carry marks (`RichSelect`): it opens its list, a popup in the top layer outside the sheet, and chooses the row by its name. */
+  const choose = (select: HTMLElement, option: string): void => {
+    fireEvent.click(select);
+    fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: option }));
+  };
+
+  /** The sheet of a new credential, with the plugin chosen by its name: none is chosen for the person, and nothing is read until it is. */
+  const openNew = async (plugin = 'Atlas Deploy'): Promise<HTMLElement> => {
     press('New credential');
     await flush();
-    fireEvent.change(within(sheetOf('New credential')).getByRole('combobox', { name: /^Plugin/ }), { target: { value: plugin } });
+    choose(within(sheetOf('New credential')).getByRole('combobox', { name: /^Plugin/ }), plugin);
     await flush();
     return sheetOf('New credential');
   };
 
   const typeOf = (sheet: HTMLElement, id: string): void => {
-    fireEvent.change(within(sheet).getByRole('combobox', { name: /^Type/ }), { target: { value: id } });
+    choose(within(sheet).getByRole('combobox', { name: /^Type/ }), typeTitle(id));
   };
 
-  it('offers every type the plugin declares, one with fields of several lines too, and draws the fields of a type with the secret masked', async () => {
+  /** What a plugin that keeps AWS credentials declares for them: the SDK's canonical type, whose field names are names and not words. */
+  const AWS: WireDeclarations = {
+    reason: '',
+    maxLabelBytes: 256,
+    types: [
+      {
+        id: 'core.aws-credentials/v1',
+        fields: [
+          { name: 'access_key_id', secret: false, required: true, format: 'aws-access-key-id', multiline: false, maxBytes: 0 },
+          { name: 'secret_access_key', secret: true, required: true, format: 'aws-secret-access-key', multiline: false, maxBytes: 0 },
+          { name: 'session_token', secret: true, required: false, format: 'aws-session-token', multiline: false, maxBytes: 0 },
+        ],
+      },
+    ],
+  };
+
+  it('offers every type the plugin declares by its title, one with fields of several lines too, and draws the fields of a type with the secret masked', async () => {
     await drawn();
     const sheet = await openNew();
-    const type = within(sheet).getByRole('combobox', { name: /^Type/ });
-    expect(within(type).getByRole('option', { name: 'Bearer token' })).toBeEnabled();
-    expect(within(type).getByRole('option', { name: 'X.509 certificate' })).toBeEnabled();
-    expect(within(type).getByRole('option', { name: 'SSH key' })).toBeEnabled();
+    fireEvent.click(within(sheet).getByRole('combobox', { name: /^Type/ }));
+    const list = screen.getByRole('listbox', { name: /^Type/ });
+    for (const title of ['Bearer token', 'Username and password', 'X.509 certificate', 'SSH key', 'SSH certificate']) {
+      expect(within(list).getByRole('option', { name: title })).not.toHaveAttribute('aria-disabled');
+    }
+
+    // A type is known by its title and its glyph, and never by its id.
+    expect(list).not.toHaveTextContent('core.');
+    fireEvent.keyDown(list, { key: 'Escape' });
     expect(sheet).not.toHaveTextContent('not yet');
     typeOf(sheet, 'core.basic/v1');
-    expect(boxOf(sheet, /^username/)).not.toHaveAttribute('type', 'password');
-    expect(boxOf(sheet, /^password/)).toHaveAttribute('type', 'password');
+    expect(boxOf(sheet, /^Username/)).not.toHaveAttribute('type', 'password');
+    expect(boxOf(sheet, /^Password/)).toHaveAttribute('type', 'password');
   });
 
   it('creates what was entered once: the host gets the material of the declared fields, the secret is never drawn, and the list gains the credential', async () => {
@@ -1288,8 +1320,8 @@ describe('entering a credential', () => {
     const sheet = await openNew();
     typeOf(sheet, 'core.basic/v1');
     fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'staging login' } });
-    fireEvent.change(boxOf(sheet, /^username/), { target: { value: 'deploy' } });
-    fireEvent.change(boxOf(sheet, /^password/), { target: { value: SECRET } });
+    fireEvent.change(boxOf(sheet, /^Username/), { target: { value: 'deploy' } });
+    fireEvent.change(boxOf(sheet, /^Password/), { target: { value: SECRET } });
     expect(document.body.innerHTML).not.toContain(SECRET);
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     await flush();
@@ -1304,16 +1336,53 @@ describe('entering a credential', () => {
     press('New credential');
     await flush();
     const sheet = sheetOf('New credential');
-    expect(within(sheet).getByRole('combobox', { name: /^Plugin/ })).toHaveValue('');
+    expect(within(sheet).getByRole('combobox', { name: /^Plugin/ })).toHaveTextContent('Choose a plugin');
     expect(sheet).not.toHaveTextContent('Reading what this plugin lets you enter');
     expect(within(sheet).queryByRole('combobox', { name: /^Type/ })).toBeNull();
     expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAttribute('aria-disabled', 'true');
     expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Choose a plugin.');
     expect(twin.calls.filter((call) => call.name === 'declarations')).toEqual([]);
-    fireEvent.change(within(sheet).getByRole('combobox', { name: /^Plugin/ }), { target: { value: 'atlas' } });
+    choose(within(sheet).getByRole('combobox', { name: /^Plugin/ }), 'Atlas Deploy');
     await flush();
     expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas']);
     expect(within(sheetOf('New credential')).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Choose a type.');
+  });
+
+  it('labels the fields of a type by their names read as words, groups what must be entered from what may be left empty, and marks a secret by a lock, not by a word in or under its label', async () => {
+    await drawn({ ...filled(NOW), declarations: { atlas: AWS } });
+    const sheet = await openNew();
+    typeOf(sheet, 'core.aws-credentials/v1');
+    expect(within(sheet).getByRole('combobox', { name: /^Type/ })).toHaveTextContent('AWS credentials');
+    expect(within(sheet).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Credential', 'Values', 'Optional']);
+    expect([...sheet.querySelectorAll('label')].map((label) => label.textContent)).toEqual(['Plugin*', 'Type*', 'Name*', 'Access key ID*', 'Secret access key*', 'Session token']);
+    // No name of a field and no id of a type is said anywhere in the form.
+    expect(sheet).not.toHaveTextContent(/access_key_id|secret_access_key|session_token|core\.aws/);
+    // A secret has a lock beside its label, named Secret, which describes its field; a field that is no secret has none.
+    expect(within(sheet).getAllByRole('img', { name: 'Secret' })).toHaveLength(2);
+    expect(boxOf(sheet, /^Secret access key/)).toHaveAccessibleDescription(/Secret\. Hidden as you type it/);
+    expect(boxOf(sheet, /^Access key ID/)).not.toHaveAccessibleDescription(/Secret/);
+  });
+
+  it('says the label of a field where the host\'s refusal names it, as the form does: the name of the field is in no text and no attribute of the sheet', async () => {
+    const { twin } = await drawn({ ...filled(NOW), declarations: { atlas: AWS } });
+    const sheet = await openNew();
+    typeOf(sheet, 'core.aws-credentials/v1');
+    fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'prod keys' } });
+    fireEvent.change(boxOf(sheet, /^Access key ID/), { target: { value: 'AKIAEXAMPLE' } });
+    for (const [code, sentence, said] of [
+      ['CREDENTIAL_FIELD_MISSING', 'The field "access_key_id" is required. Enter a value for it.', 'The field "Access key ID" is required. Enter a value for it.'],
+      ['CREDENTIAL_FIELD_TOO_LARGE', 'The value of "secret_access_key" is too large. Shorten it.', 'The value of "Secret access key" is too large. Shorten it.'],
+    ] as const) {
+      twin.fail('create', 'atlas', refusal('omniview:validation', code, 422, sentence));
+      // A refusal drops the secrets, so the one that the form asks for is typed again.
+      fireEvent.change(boxOf(sheetOf('New credential'), /^Secret access key/), { target: { value: SECRET } });
+      fireEvent.click(within(sheetOf('New credential')).getByRole('button', { name: 'Create' }));
+      await flush();
+      const refused = sheetOf('New credential');
+      expect(within(refused).getByText(said)).toBeInTheDocument();
+      expect(refused.innerHTML).not.toContain('access_key_id');
+      expect(refused.innerHTML).not.toContain('secret_access_key');
+    }
   });
 
   it('chooses the plugin for the person when only one is offered, and reads what it declares at once', async () => {
@@ -1338,7 +1407,7 @@ describe('entering a credential', () => {
     expect(create()).toHaveAccessibleDescription('Enter token.');
     fireEvent.click(create());
     expect(writes(twin, 'create')).toEqual([]);
-    fireEvent.change(boxOf(sheet, /^token/), { target: { value: SECRET } });
+    fireEvent.change(boxOf(sheet, /^Token/), { target: { value: SECRET } });
     expect(create()).not.toHaveAttribute('aria-disabled', 'true');
   });
 
@@ -1348,8 +1417,8 @@ describe('entering a credential', () => {
     const sheet = await openNew();
     typeOf(sheet, 'core.basic/v1');
     fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'deploy login' } });
-    fireEvent.change(boxOf(sheet, /^username/), { target: { value: 'deploy' } });
-    fireEvent.change(boxOf(sheet, /^password/), { target: { value: SECRET } });
+    fireEvent.change(boxOf(sheet, /^Username/), { target: { value: 'deploy' } });
+    fireEvent.change(boxOf(sheet, /^Password/), { target: { value: SECRET } });
     const before = sheet.textContent ?? '';
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     await flush();
@@ -1358,15 +1427,15 @@ describe('entering a credential', () => {
     expect(labels()).not.toContain('deploy login');
     // What is not secret stays, and the secret is gone from the box.
     expect(boxOf(refused, /^Name/)).toHaveValue('deploy login');
-    expect(boxOf(refused, /^username/)).toHaveValue('deploy');
-    expect(boxOf(refused, /^password/)).toHaveValue('');
+    expect(boxOf(refused, /^Username/)).toHaveValue('deploy');
+    expect(boxOf(refused, /^Password/)).toHaveValue('');
     // The form is no buffer of it: asking again without typing it sends nothing, and says what is missing.
     twin.fail('create', 'atlas', undefined);
     fireEvent.click(within(refused).getByRole('button', { name: 'Create' }));
     await flush();
     expect(within(refused).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Enter password.');
     expect(writes(twin, 'create')).toHaveLength(1);
-    fireEvent.change(boxOf(refused, /^password/), { target: { value: SECRET } });
+    fireEvent.change(boxOf(refused, /^Password/), { target: { value: SECRET } });
     fireEvent.click(within(refused).getByRole('button', { name: 'Create' }));
     await flush();
     expect(writes(twin, 'create')).toMatchObject([{}, { label: 'deploy login', material: { username: 'deploy', password: SECRET } }]);
@@ -1380,10 +1449,10 @@ describe('entering a credential', () => {
     press('Show details of ci-token');
     fireEvent.click(within(detailOf()).getByRole('button', { name: 'Replace values' }));
     await flush();
-    fireEvent.change(boxOf(sheetOf('Replace values'), /^token/), { target: { value: SECRET } });
+    fireEvent.change(boxOf(sheetOf('Replace values'), /^Token/), { target: { value: SECRET } });
     fireEvent.click(within(sheetOf('Replace values')).getByRole('button', { name: 'Replace' }));
     await flush();
-    expect(boxOf(sheetOf('Replace values'), /^token/)).toHaveValue('');
+    expect(boxOf(sheetOf('Replace values'), /^Token/)).toHaveValue('');
     twin.fail('replace', 'atlas', undefined);
     fireEvent.click(within(sheetOf('Replace values')).getByRole('button', { name: 'Replace' }));
     expect(within(sheetOf('Replace values')).getByRole('button', { name: 'Replace' })).toHaveAccessibleDescription('Enter token.');
@@ -1396,9 +1465,9 @@ describe('entering a credential', () => {
     const sheet = await openNew();
     typeOf(sheet, 'vendor.a/v1');
     fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'either' } });
-    fireEvent.change(boxOf(sheet, /^token/), { target: { value: SECRET } });
+    fireEvent.change(boxOf(sheet, /^Token/), { target: { value: SECRET } });
     typeOf(sheet, 'vendor.b/v1');
-    expect(boxOf(sheet, /^token/)).toHaveValue('');
+    expect(boxOf(sheet, /^Token/)).toHaveValue('');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Enter token.');
     expect(writes(twin, 'create')).toEqual([]);
@@ -1416,7 +1485,7 @@ describe('entering a credential', () => {
       expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Name it.');
       expect(writes(twin, 'create')).toEqual([]);
       fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'odd one' } });
-      fireEvent.change(boxOf(sheet, new RegExp(`^${name}`)), { target: { value: SECRET } });
+      fireEvent.change(boxOf(sheet, new RegExp(`^${fieldLabel(name)}`)), { target: { value: SECRET } });
       fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
       await flush();
       expect(writes(twin, 'create').map((call) => JSON.stringify(call.material))).toEqual([JSON.stringify({ [name]: SECRET })]);
@@ -1452,7 +1521,7 @@ describe('entering a credential', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Replace' }));
     expect(within(sheet).getByRole('button', { name: 'Replace' })).toHaveAccessibleDescription('Enter token.');
     expect(writes(twin, 'replace')).toEqual([]);
-    fireEvent.change(boxOf(sheet, /^token/), { target: { value: SECRET } });
+    fireEvent.change(boxOf(sheet, /^Token/), { target: { value: SECRET } });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Replace' }));
     await flush();
     expect(writes(twin, 'replace')).toMatchObject([{ plugin: 'atlas', material: { token: SECRET } }]);
@@ -1468,11 +1537,11 @@ describe('entering a credential', () => {
     fireEvent.click(within(detailOf()).getByRole('button', { name: 'Replace values' }));
     await flush();
     const sheet = sheetOf('Replace values');
-    expect(boxOf(sheet, /^username/)).toHaveValue('ada@example.test');
-    expect(boxOf(sheet, /^password/)).toHaveValue('');
+    expect(boxOf(sheet, /^Username/)).toHaveValue('ada@example.test');
+    expect(boxOf(sheet, /^Password/)).toHaveValue('');
     expect(document.body.innerHTML).not.toContain('a-secret-the-host-should-not-have-sent');
     expect(within(sheet).getByRole('button', { name: 'Replace' })).toHaveAccessibleDescription('Enter password.');
-    fireEvent.change(boxOf(sheet, /^password/), { target: { value: SECRET } });
+    fireEvent.change(boxOf(sheet, /^Password/), { target: { value: SECRET } });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Replace' }));
     await flush();
     expect(writes(twin, 'replace')).toMatchObject([{ plugin: 'atlas', material: { username: 'ada@example.test', password: SECRET } }]);
@@ -1485,17 +1554,17 @@ describe('entering a credential', () => {
     press('Show details of dev-login');
     fireEvent.click(within(detailOf()).getByRole('button', { name: 'Replace values' }));
     await flush();
-    expect(boxOf(sheetOf('Replace values'), /^username/)).toHaveValue('');
+    expect(boxOf(sheetOf('Replace values'), /^Username/)).toHaveValue('');
     fireEvent.click(within(sheetOf('Replace values')).getByRole('button', { name: 'Cancel' }));
     twin.fail('plainFields', 'atlas', undefined);
     twin.hold('plainFields', 'atlas');
     fireEvent.click(within(detailOf()).getByRole('button', { name: 'Replace values' }));
     await flush();
     const sheet = sheetOf('Replace values');
-    fireEvent.change(boxOf(sheet, /^username/), { target: { value: 'typed@example.test' } });
+    fireEvent.change(boxOf(sheet, /^Username/), { target: { value: 'typed@example.test' } });
     twin.release();
     await flush();
-    expect(boxOf(sheet, /^username/)).toHaveValue('typed@example.test');
+    expect(boxOf(sheet, /^Username/)).toHaveValue('typed@example.test');
   });
 
   it('renames a stored credential from its own name, and the list shows the new one', async () => {
@@ -1538,8 +1607,8 @@ describe('entering a credential', () => {
     await drawn();
     const sheet = await openNew();
     typeOf(sheet, 'core.x509/v1');
-    const chain = boxOf(sheet, /^certificate_chain/);
-    const key = boxOf(sheet, /^private_key/);
+    const chain = boxOf(sheet, /^Certificate chain/);
+    const key = boxOf(sheet, /^Private key/);
     expect(chain.tagName).toBe('TEXTAREA');
     expect(chain).not.toHaveAttribute('data-ov-masked');
     expect(key.tagName).toBe('TEXTAREA');
@@ -1554,10 +1623,10 @@ describe('entering a credential', () => {
     const sheet = await openNew();
     typeOf(sheet, 'core.x509/v1');
     fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'mesh client' } });
-    fireEvent.change(boxOf(sheet, /^certificate_chain/), { target: { value: CHAIN } });
-    paste(boxOf(sheet, /^private_key/), KEY);
+    fireEvent.change(boxOf(sheet, /^Certificate chain/), { target: { value: CHAIN } });
+    paste(boxOf(sheet, /^Private key/), KEY);
     // The covered field holds a bullet for each unit of the key and its line breaks, never the key.
-    expect((boxOf(sheet, /^private_key/) as HTMLTextAreaElement).value).toMatch(/^[\u2022\n]+$/);
+    expect((boxOf(sheet, /^Private key/) as HTMLTextAreaElement).value).toMatch(/^[\u2022\n]+$/);
     expect(held(SENTINEL)).toBe(false);
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     await flush();
@@ -1576,7 +1645,7 @@ describe('entering a credential', () => {
     typeOf(sheet, 'core.ssh-key/v1');
     expect(within(sheet).getAllByRole('textbox')).toHaveLength(2);
     fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'deploy key' } });
-    paste(boxOf(sheet, /^private_key/), KEY);
+    paste(boxOf(sheet, /^Private key/), KEY);
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     await flush();
     expect(writes(twin, 'create')).toHaveLength(1);
@@ -1591,7 +1660,7 @@ describe('entering a credential', () => {
     const sheet = await openNew();
     typeOf(sheet, 'vendor.key/v1');
     fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'too big' } });
-    paste(boxOf(sheet, /^key/), KEY);
+    paste(boxOf(sheet, /^Key/), KEY);
     expect(within(sheet).getByText(/^Paste refused/)).toBeInTheDocument();
     expect(within(sheet).getByText('0 lines, 0 of 40 bytes')).toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
@@ -1605,7 +1674,7 @@ describe('entering a credential', () => {
     const sheet = await openNew();
     typeOf(sheet, 'vendor.cert/v1');
     fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'too long' } });
-    fireEvent.change(boxOf(sheet, /^chain/), { target: { value: CHAIN } });
+    fireEvent.change(boxOf(sheet, /^Chain/), { target: { value: CHAIN } });
     expect(within(sheet).getByText(`3 lines, ${String(CHAIN.length)} of 40 bytes, ${String(CHAIN.length - 40)} over`)).toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     expect(within(sheet).getByText('Too long. Use 40 bytes or fewer.')).toBeInTheDocument();
@@ -1618,20 +1687,20 @@ describe('entering a credential', () => {
     const sheet = await openNew();
     typeOf(sheet, 'core.ssh-key/v1');
     fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'deploy key' } });
-    paste(boxOf(sheet, /^private_key/), KEY);
+    paste(boxOf(sheet, /^Private key/), KEY);
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     await flush();
     const refused = sheetOf('New credential');
     expect(boxOf(refused, /^Name/)).toHaveValue('deploy key');
-    expect(boxOf(refused, /^private_key/)).toHaveValue('');
+    expect(boxOf(refused, /^Private key/)).toHaveValue('');
     expect(within(refused).getByText('0 lines, 0 of 65,536 bytes')).toBeInTheDocument();
     expect(held(SENTINEL)).toBe(false);
     twin.fail('create', 'atlas', undefined);
     fireEvent.click(within(refused).getByRole('button', { name: 'Create' }));
     await flush();
-    expect(within(refused).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Enter private_key.');
+    expect(within(refused).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Enter private key.');
     expect(writes(twin, 'create')).toHaveLength(1);
-    paste(boxOf(refused, /^private_key/), KEY);
+    paste(boxOf(refused, /^Private key/), KEY);
     fireEvent.click(within(refused).getByRole('button', { name: 'Create' }));
     await flush();
     expect(writes(twin, 'create')).toHaveLength(2);
@@ -1640,15 +1709,15 @@ describe('entering a credential', () => {
 
   // Escape is the field's while something is typed in a secret: it empties the box, and the form must forget the text with it, or the box would look empty and the host would be sent what it held.
   it.each<[string, string, RegExp, 'type' | 'paste']>([
-    ['a secret of one line', 'core.basic/v1', /^password/, 'type'],
-    ['a covered secret of several lines', 'core.ssh-key/v1', /^private_key/, 'paste'],
+    ['a secret of one line', 'core.basic/v1', /^Password/, 'type'],
+    ['a covered secret of several lines', 'core.ssh-key/v1', /^Private key/, 'paste'],
   ])('lets Escape empty %s, and the form forgets it: nothing is sent for it', async (_what, id, name, how) => {
     const { twin } = await drawn();
     const sheet = await openNew();
     typeOf(sheet, id);
     fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'forgotten' } });
     if (id === 'core.basic/v1') {
-      fireEvent.change(boxOf(sheet, /^username/), { target: { value: 'deploy' } });
+      fireEvent.change(boxOf(sheet, /^Username/), { target: { value: 'deploy' } });
     }
 
     if (how === 'paste') {
@@ -1674,8 +1743,8 @@ describe('entering a credential', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Replace' }));
     expect(within(sheet).getByRole('button', { name: 'Replace' })).toHaveAccessibleDescription(/^Enter /);
     expect(writes(twin, 'replace')).toEqual([]);
-    fireEvent.change(boxOf(sheet, /^certificate_chain/), { target: { value: CHAIN } });
-    paste(boxOf(sheet, /^private_key/), KEY);
+    fireEvent.change(boxOf(sheet, /^Certificate chain/), { target: { value: CHAIN } });
+    paste(boxOf(sheet, /^Private key/), KEY);
     fireEvent.click(within(sheet).getByRole('button', { name: 'Replace' }));
     await flush();
     expect(writes(twin, 'replace')).toHaveLength(1);
@@ -1694,6 +1763,84 @@ describe('entering a credential', () => {
     expect(size()).toBe('standard');
     typeOf(sheet, 'core.bearer/v1');
     expect(size()).toBe('narrow');
+  });
+});
+
+describe('the marks of the plugins', () => {
+  /** The window's plugin store as the rail reads it: each plugin names a glyph and a hue, and the host serves the image of one. */
+  const marked = (): PluginSource => {
+    const entry = (id: string, name: string, icon: string, accent: string, iconUrl?: string) => ({ id, name, phase: 'ready', ...(iconUrl === undefined ? {} : { iconUrl }), contribution: { plugin: { name, accent }, rail: { icon } } });
+    const entries = [entry('atlas', 'Atlas Deploy', 'rocket', 'teal', '/_/plugins/atlas/icon?v=1'), entry('borealis', 'Borealis Registry', 'package', 'blue'), entry('delta-vault', 'Delta Vault', 'lock', 'purple')];
+    return { getSnapshot: () => entries, subscribe: () => () => undefined } as unknown as PluginSource;
+  };
+
+  const IMAGE = '/_/plugins/atlas/icon?v=1';
+  /** What a mark draws: the plugin's image, or its glyph. */
+  const drawnBy = (scope: Element | null | undefined): string => scope?.querySelector('img')?.getAttribute('src') ?? scope?.querySelector('svg')?.getAttribute('data-ov-glyph') ?? 'nothing';
+  const sheetOf = (title: string): HTMLElement => screen.getByRole('dialog', { name: title });
+
+  it('draws each plugin in the Plugin column by the mark the rail draws for it: its own image where the host serves one, else its glyph', async () => {
+    plugins = marked();
+    await drawn();
+    const list = document.querySelector<HTMLElement>('[data-cu-part="list"]');
+    expect(list).not.toBeNull();
+    const markOf = (name: string): Element | null | undefined => within(list!).getAllByText(name)[0]?.parentElement?.querySelector('[data-cu-part="plugin-mark"]');
+    expect(drawnBy(markOf('Atlas Deploy'))).toBe(IMAGE);
+    expect(drawnBy(markOf('Borealis Registry'))).toBe('package');
+    expect(drawnBy(markOf('Delta Vault'))).toBe('lock');
+  });
+
+  it('draws a plugin the window does not list by the host\'s glyph for a plugin, and never fails for it', async () => {
+    await drawn();
+    const first = document.querySelector('[data-cu-part="list"] [data-cu-part="plugin-mark"]');
+    expect(drawnBy(first)).toBe('package');
+  });
+
+  it('draws the plugin by the same mark in the header of the detail and among its facts, and says the type by its title and its glyph', async () => {
+    plugins = marked();
+    await drawn();
+    press('Show details of ci-token');
+    const detail = detailOf();
+    expect(drawnBy(detail.querySelector('[data-ov-part="header"] [data-ov-part="icon"]'))).toBe(IMAGE);
+    expect(drawnBy(within(detail).getByText('Plugin', { selector: 'dt' }).nextElementSibling)).toBe(IMAGE);
+    const type = within(detail).getByText('Type', { selector: 'dt' }).nextElementSibling;
+    expect(type?.textContent).toBe('Bearer token');
+    expect(drawnBy(type)).toBe('key-round');
+    expect(within(detail).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Details', 'Used by']);
+  });
+
+  it('lays the detail\'s actions out as one group whose buttons are apart', async () => {
+    await drawn();
+    press('Show details of ci-token');
+    const actions = within(detailOf()).getByRole('group', { name: 'Actions' });
+    expect([...actions.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['Bind', 'Replace values', 'Rename credential', 'Delete']);
+    expect(actions).toHaveAttribute('data-cu-part', 'actions');
+  });
+
+  it('offers the Plugin filter as a choice of the plugins the rows are of, each with its mark', async () => {
+    plugins = marked();
+    await drawn();
+    fireEvent.click(document.querySelector<HTMLButtonElement>('button[data-ov-filter-field="plugin"]')!);
+    const editor = screen.getByRole('group', { name: 'Plugin values' });
+    const optionOf = (name: string): Element | null => within(editor).getByRole('checkbox', { name }).closest('label');
+    expect(drawnBy(optionOf('Atlas Deploy'))).toBe(IMAGE);
+    expect(drawnBy(optionOf('Borealis Registry'))).toBe('package');
+    expect(drawnBy(optionOf('Delta Vault'))).toBe('lock');
+    expect(within(editor).getAllByRole('checkbox').map((box) => box.closest('label')?.textContent)).toEqual(['Atlas Deploy', 'Borealis Registry', 'Delta Vault']);
+  });
+
+  it('offers the plugins in the New credential sheet by their marks, and shows the chosen one in the closed select', async () => {
+    plugins = marked();
+    await drawn();
+    press('New credential');
+    await flush();
+    const sheet = sheetOf('New credential');
+    fireEvent.click(within(sheet).getByRole('combobox', { name: /^Plugin/ }));
+    const list = screen.getByRole('listbox', { name: /^Plugin/ });
+    expect(drawnBy(within(list).getByRole('option', { name: 'Atlas Deploy' }))).toBe(IMAGE);
+    expect(drawnBy(within(list).getByRole('option', { name: 'Delta Vault' }))).toBe('lock');
+    fireEvent.click(within(list).getByRole('option', { name: 'Delta Vault' }));
+    expect(drawnBy(within(sheetOf('New credential')).getByRole('combobox', { name: /^Plugin/ }))).toBe('lock');
   });
 });
 

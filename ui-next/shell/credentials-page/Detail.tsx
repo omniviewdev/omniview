@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, EmptyState, IconButton, InspectorPanel, KeyValue, ListRows, MiddleEllipsis, MissingValue, Notice, SectionCard, Stack, Status, compactAge, useAge, type KeyValueRow, type ListRow, type PageHeaderState } from '@omniviewdev/kit';
+import { Button, EmptyState, IconButton, InspectorPanel, KeyValue, KindTile, ListRows, MiddleEllipsis, MissingValue, Notice, SectionCard, Status, compactAge, tip, useAge, type KeyValueRow, type ListRow, type PageHeaderState } from '@omniviewdev/kit';
 import type { BindMode } from './BindSheet';
 import { capWords } from './core/leases';
 import { stampOf } from './core/text';
@@ -8,13 +8,14 @@ import { BIND, DELETE, ENTRY, ISSUED, MISSING, PAGE } from './core/words';
 import styles from './CredentialsPage.module.css';
 import { DeleteDialog } from './DeleteDialog';
 import type { EntryMode } from './EntrySheet';
-import { tileOf } from './look';
+import { typeTileOf } from './look';
+import { PluginMarkIcon, useMark } from './marks';
 import type { CredentialsStore } from './store';
 
-// The detail of the credential on screen, as the quick-view panel of the window's other pages: its glyph, name and state at the top, its facts, and under them the sections of what it is: where its lease stands, which credentials it reads (the inputs of an
-// issued credential), and what uses it (the connections bound to it, and the issued credentials that read it). Metadata only, whatever the credential is: the host's service answers none of what a credential holds, and nothing here asks for it. Nothing here
-// changes a credential but its actions: Replace values and Rename (the form of `EntrySheet`) and Delete (which asks first: `DeleteDialog`); and nothing changes a binding but Bind, and Change and Clear on the line of a connection that uses the credential
-// (the form of `BindSheet`).
+// The detail of the credential on screen, as the quick-view panel of the window's other pages: the plugin's mark, its name and its state at the top, its actions, and under them the sections of what it is, each titled in the same way: its details (the plugin and
+// the type with their marks, the kind, the id and the times), where its lease stands, which credentials it reads (the inputs of an issued credential), and what uses it (the connections bound to it, and the issued credentials that read it). Metadata only,
+// whatever the credential is: the host's service answers none of what a credential holds, and nothing here asks for it. Nothing here changes a credential but its actions: Replace values and Rename (the form of `EntrySheet`) and Delete (which asks first:
+// `DeleteDialog`); and nothing changes a binding but Bind, and Change and Clear on the line of a connection that uses the credential (the form of `BindSheet`).
 
 /** A state's face as the header of a panel says it. */
 export const statusOf = (face: Face): PageHeaderState => (face.role === 'progress' ? { role: 'progress', label: face.word } : { role: face.role, label: face.word });
@@ -29,10 +30,37 @@ function Expiry({ at }: { readonly at: number }) {
   );
 }
 
-/** What the credential is, one value to a label: only what is known. The id is cut in the middle (its end tells ids apart), and the window's one tooltip says it whole while it is cut. */
+/**
+ * What the credential is, one value to a label under the section's title: only what is known. The plugin and the type have their marks before their words (the type's id is its tip, so the title never costs the id); the id is cut in the middle (its end tells
+ * ids apart), and the window's one tooltip says it whole while it is cut.
+ */
 function Facts({ row }: { readonly row: Row }) {
-  const facts: KeyValueRow[] = [{ label: 'Plugin', value: row.pluginRunning ? row.pluginName : `${row.pluginName} (stopped)` }];
+  const mark = useMark(row.plugin);
+  const facts: KeyValueRow[] = [
+    {
+      label: 'Plugin',
+      value: (
+        <span className={styles.facet}>
+          <PluginMarkIcon mark={mark} size={16} data-cu-part="plugin-mark" />
+          {row.pluginRunning ? row.pluginName : `${row.pluginName} (stopped)`}
+        </span>
+      ),
+    },
+  ];
   if (row.form === 'credential') {
+    if (row.typeWord !== '') {
+      const tile = typeTileOf(row.type);
+      facts.push({
+        label: 'Type',
+        value: (
+          <span className={styles.facet} {...tip(row.type)}>
+            <KindTile icon={tile.icon} tone={tile.tone} size={16} data-cu-part="type-tile" />
+            {row.typeWord}
+          </span>
+        ),
+      });
+    }
+
     facts.push({ label: 'Kind', value: row.kindWord });
   }
 
@@ -52,7 +80,11 @@ function Facts({ row }: { readonly row: Row }) {
     facts.push({ label: 'Revision', value: String(row.revision) });
   }
 
-  return <KeyValue rows={facts} />;
+  return (
+    <SectionCard title="Details" level={3} pad data-cu-part="facts">
+      <KeyValue rows={facts} labelWidth={96} />
+    </SectionCard>
+  );
 }
 
 /** Where the lease of an issued credential stands: the state, when it ends, how the last attempt failed, and what it is made of. Each is the host's fixed word or a plain text of the issuer's declarations. */
@@ -226,6 +258,8 @@ export function Detail({ row, store, onEntry, onBind, onIssued }: DetailProps) {
     }
   }, [shown]);
 
+  const mark = useMark(row?.plugin ?? '');
+
   const confirm = (target: Row): void => {
     setPending(true);
     void store.remove(target.plugin, target.id).then((why) => {
@@ -246,8 +280,7 @@ export function Detail({ row, store, onEntry, onBind, onIssued }: DetailProps) {
       ) : (
         <InspectorPanel
           title={row.label}
-          icon={tileOf(row).icon}
-          meta={row.form === 'credential' ? (row.typeWord !== '' ? row.typeWord : row.type) : undefined}
+          lead={<PluginMarkIcon mark={mark} size={20} data-cu-part="plugin-mark" />}
           status={statusOf(row.face)}
           primary={
             row.form === 'problem'
@@ -262,7 +295,7 @@ export function Detail({ row, store, onEntry, onBind, onIssued }: DetailProps) {
           onClose={store.dismiss}
         >
           {bindable(row) || askable(row) || recreatable(row) || editable(row) || deletable(row) ? (
-            <Stack direction="row" data-cu-part="actions">
+            <div role="group" aria-label="Actions" className={styles.actions} data-cu-part="actions">
               {bindable(row) ? (
                 <Button
                   size="compact"
@@ -327,6 +360,7 @@ export function Detail({ row, store, onEntry, onBind, onIssued }: DetailProps) {
                 <Button
                   size="compact"
                   tone="danger"
+                  data-cu-part="delete-action"
                   onClick={() => {
                     setAsked(row.key);
                   }}
@@ -334,7 +368,7 @@ export function Detail({ row, store, onEntry, onBind, onIssued }: DetailProps) {
                   {DELETE.confirm}
                 </Button>
               ) : null}
-            </Stack>
+            </div>
           ) : null}
           {refusal?.key === row.key && refusal.mark === leaseMark(row) ? (
             <Notice tone="error" title={ISSUED.outcome.refused.again} live="alert" data-cu-part="ask-refused">
