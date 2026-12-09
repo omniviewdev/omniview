@@ -187,12 +187,16 @@ function Editor({
     const plugins = listed.phase === 'ready' ? listed.plugins : [];
     const known = new Set(plugins.flatMap(({ plugin, connections: held }) => held.map(({ id }) => keyOf(plugin, id))));
     const unlisted = recorded.filter(({ plugin, connection }) => !known.has(keyOf(plugin, connection)));
-    return { plugins, unlisted };
+    return { plugins, unlisted, known };
   }, [listed, recorded]);
 
   /** The name a plugin gave a connection, for the dialog that clears its history: a connection that no plugin lists is named by its id. */
   const nameOf = (plugin: string, connection: string): string => rows.plugins.find((one) => one.plugin === plugin)?.connections.find((held) => held.id === connection)?.name ?? connection;
   const clearing = useClearing(clear, nameOf, compact, cost, changes);
+  // A connection a person removed that still has a history is listed as removed, by the name it had, unless a plugin lists it again, and is no longer one of the recorded connections that no plugin lists.
+  const removedRows = clearing.removed.filter(({ plugin, connection }) => !rows.known.has(keyOf(plugin, connection)));
+  const removedKeys = new Set(removedRows.map(({ plugin, connection }) => keyOf(plugin, connection)));
+  const unlisted = rows.unlisted.filter(({ plugin, connection }) => !removedKeys.has(keyOf(plugin, connection)));
 
   const blocked = pending !== undefined || phase !== 'ready' ? CONNECTIONS.unavailable : undefined;
   const record = async (plugin: string, connection: string, on: boolean): Promise<void> => {
@@ -258,7 +262,7 @@ function Editor({
         <NotLive changes={changes} />
       </div>
       {clearing.notice}
-      {rows.plugins.length === 0 && rows.unlisted.length === 0 ? <EmptyState compact icon="unplug" title={CONNECTIONS.empty} /> : null}
+      {rows.plugins.length === 0 && unlisted.length === 0 && removedRows.length === 0 ? <EmptyState compact icon="unplug" title={CONNECTIONS.empty} /> : null}
       {rows.plugins.map(({ plugin, connections: held }) => (
         <Stack key={plugin} gap={4}>
           <Text variant="caption" tone="muted" data-ov-prose="data">{plugin}</Text>
@@ -284,11 +288,11 @@ function Editor({
           </ul>
         </Stack>
       ))}
-      {rows.unlisted.length === 0 ? null : (
+      {unlisted.length === 0 ? null : (
         <Stack gap={4}>
           <Text variant="caption" tone="muted">{CONNECTIONS.notListed}</Text>
           <ul aria-label={CONNECTIONS.unlistedGroup} className={styles.list}>
-            {rows.unlisted.map(({ plugin, connection }) => (
+            {unlisted.map(({ plugin, connection }) => (
               <li key={keyOf(plugin, connection)} className={styles.row}>
                 <Line gap={8}>
                   <Badge icon="circle-dashed" label={CONNECTIONS.notListed} detail={CONNECTIONS.notListedDetail} />
@@ -305,6 +309,37 @@ function Editor({
                 {clearing.line(plugin, connection, connection)}
               </li>
             ))}
+          </ul>
+        </Stack>
+      )}
+      {removedRows.length === 0 ? null : (
+        <Stack gap={4}>
+          <Text variant="caption" tone="muted">{CONNECTIONS.removed}</Text>
+          <ul aria-label={CONNECTIONS.removedGroup} className={styles.list}>
+            {removedRows.map(({ plugin, connection, name }) => {
+              const key = keyOf(plugin, connection);
+              return (
+                <li key={key} className={styles.row}>
+                  <Line gap={8}>
+                    <Badge icon="circle-dashed" label={CONNECTIONS.removed} detail={CONNECTIONS.removedDetail} />
+                    <span className={styles.removed}>
+                      <Text tone="muted" data-ov-prose="data">{name}</Text>
+                    </span>
+                    <Chip size="small" tone="muted" data-ov-prose="data">{plugin}</Chip>
+                  </Line>
+                  <span className={styles.end}>
+                    {failed(key)}
+                    {clearing.menu(plugin, connection, name)}
+                    {isRecorded(recorded, { plugin, connection }) ? (
+                      <Toggle label={CONNECTIONS.toggle(name)} checked disabledReason={blocked} onCheckedChange={(on) => {
+                        void record(plugin, connection, on);
+                      }} />
+                    ) : null}
+                  </span>
+                  {clearing.line(plugin, connection, name)}
+                </li>
+              );
+            })}
           </ul>
         </Stack>
       )}

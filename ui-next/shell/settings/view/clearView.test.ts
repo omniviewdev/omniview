@@ -18,6 +18,8 @@ const entry = (rest: Partial<GraphHistoryConnectionClear>): GraphHistoryConnecti
   stoppable: false,
   stopping: false,
   compacted: false,
+  gone: false,
+  name: '',
   ...rest,
 });
 
@@ -93,5 +95,10 @@ describe('clearViewOf', () => {
     expect(compacted?.mark.detail).toContain('1 record deleted from the history');
     expect(compacted?.mark.detail).toContain('gone from the history’s files too');
     expect(clearViewOf(entry({ state: 'stopped', removed: 0, finished: MARCH }))?.deleted, 'a stop before anything was deleted says none were').toBe(0);
+  });
+
+  it('says how many records a clearing deleted when the host ended it in a single step, as for one that took many', () => {
+    // The first look at a clearing that took one step finds it already done, and a line that is a count of steps would have nothing to say.
+    expect(clearViewOf(entry({ state: 'cleared', removed: 874, finished: MARCH }))).toMatchObject({ state: 'cleared', deleted: 874 });
   });
 });

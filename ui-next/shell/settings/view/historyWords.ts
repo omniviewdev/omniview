@@ -19,6 +19,7 @@ export const GUIDE = {
     what: 'The host records how the resources of a connection and their relationships change while it is connected, so that you can look back at them.',
     access: 'A connection is recorded, and read, only as far as its own access reaches: a kind of resource it cannot read is left out.',
     notListed: 'Not listed: no plugin lists the connection now. It stays here until you turn it off.',
+    removed: 'Removed connection: the connection was removed, and what it recorded is still in the history. Clear history is in its menu, and the row goes when that history is cleared. Its switch, when it has one, is still on: recording goes on if the connection comes back, until you turn it off.',
     noAccess: 'No access: recording is on, but the connection can’t read any kind of its resources, so the host records nothing with it.',
     cannotRecord: 'Can’t record: recording is on, but the host can’t record any kind of the connection, so history can’t start.',
   },
@@ -148,6 +149,7 @@ export const CHOICE = {
   failed: 'The choice could not be saved.',
   also: 'Also for',
   connection: 'Connection',
+  removedConnection: 'Removed connection',
   remove: {
     title: 'Remove older details',
     confirm: 'Remove',
@@ -255,6 +257,8 @@ export const CONNECTIONS = {
   retry: 'Retry',
   notListed: 'Not listed',
   notListedDetail: 'No plugin lists this connection now. It can be turned off here.',
+  removed: 'Removed',
+  removedDetail: 'The connection was removed. What it recorded is still in the history, and Clear history is in its menu. When its switch is on, it records again if the connection comes back.',
   /** A recorded connection that records nothing, worded as the Graph page words its state: its own access reads no kind of it, or the host cannot record the kinds it reads. The word is drawn; the sentence is a tip and a description. */
   noAccess: {
     word: 'No access',
@@ -271,6 +275,7 @@ export const CONNECTIONS = {
   toggle: (name: string): string => `Record history of ${name}`,
   toggleUnlisted: (connection: string, plugin: string): string => `Record history of ${connection} of ${plugin}`,
   unlistedGroup: 'Recorded connections no plugin lists',
+  removedGroup: 'Removed connections',
 } as const;
 
 /** The compaction row: two numbers beside the button, and a tip for what the numbers are. */

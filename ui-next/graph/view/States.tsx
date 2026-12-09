@@ -134,6 +134,12 @@ export function AccessScreen({ model, state, say, openSettings }: ScreenProps) {
           <EmptyState icon={ACCESS.starting.icon} title={ACCESS.starting.title} />
         </Screen>
       );
+    case 'clearing':
+      return (
+        <Screen detail={ACCESS.clearing.detail}>
+          <EmptyState icon={ACCESS.clearing.icon} title={ACCESS.clearing.title} />
+        </Screen>
+      );
     case 'unrecordable': {
       const words = withoutAccess(access.recording) ? ACCESS.withoutAccess : ACCESS.unrecordable;
       return (

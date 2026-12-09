@@ -54,6 +54,8 @@ function RecordingStatus({ state }: { readonly state: GraphSnapshot }) {
       return <Status role="stopped">{CONNECTION.waiting}</Status>;
     case 'off':
       return <Status role="stopped">{CONNECTION.notRecording}</Status>;
+    // The pane says that the history is being cleared, and the rail does not say it twice.
+    case 'clearing':
     case 'loading':
     case 'choose':
     case 'none':

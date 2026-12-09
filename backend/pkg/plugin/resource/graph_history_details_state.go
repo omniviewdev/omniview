@@ -610,12 +610,14 @@ func (d *GraphHistoryDetailsRecord) prune(recorded func(plugin, connection strin
 	}
 }
 
-// forget takes a connection that a person removed out of the record: its entries, the histories it recorded into, and its place in the
-// questions it was one of the connections of and in the clearings that were chosen for it, so that no notice names a connection that is
-// gone. A question stays with the history it is about, as the details are still in it, and a connection that comes to the history later
-// is told of them. A clearing stays whatever its covers are: it is of the history, and the marker that says the history was cleared is
-// what a window that read it compares with.
-func (d *GraphHistoryDetailsRecord) forget(plugin, connection string) {
+// forget takes a connection that a person removed out of the record: its entries, and its place in the questions it was one of the connections of and in
+// the clearings that were chosen for it, so that no notice about older details names a connection that is gone. The histories it recorded into stay,
+// with the name it had, for as long as the history does (see detailsRemoved): a person who removed it without clearing them can still clear them, from
+// the row of the removed connection, and one that is removed again before it recorded anything since keeps what its first removal wrote of it. A question
+// stays with the history it is about, as the details are still in it, and a connection that comes to the
+// history later is told of them. A clearing stays whatever its covers are: it is of the history, and the marker that says the history was cleared is what
+// a window that read it compares with.
+func (d *GraphHistoryDetailsRecord) forget(plugin, connection, name string, now time.Time) {
 	if d == nil {
 		return
 	}
@@ -628,13 +630,19 @@ func (d *GraphHistoryDetailsRecord) forget(plugin, connection string) {
 			changed = true
 		}
 	}
+	gone := detailsCover{Plugin: plugin, Connection: connection}
 	for history := range d.histories {
 		if history.Plugin == plugin && history.Connection == connection {
-			delete(d.histories, history)
-			changed = true
+			// A connection that is removed again before it recorded anything since keeps what its first removal wrote of it: the name and the time belong to
+			// the history it left then, and the time says which of the removed connections the record forgets first.
+			if _, kept := d.removed[gone]; !kept {
+				d.removed[gone] = detailsRemoved{Plugin: plugin, Connection: connection, Name: clampText(name, graphhistory.MaxNameBytes), At: graphhistory.InstantOf(now)}
+				d.trimRemovedLocked()
+				changed = true
+			}
+			break
 		}
 	}
-	gone := detailsCover{Plugin: plugin, Connection: connection}
 	for _, question := range d.questions {
 		held := len(question.Covers)
 		question.Covers = slices.DeleteFunc(question.Covers, func(cover detailsCover) bool { return cover == gone })

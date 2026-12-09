@@ -142,10 +142,11 @@ func (g *GraphIngest) connectionReady(pluginID, connection string) {
 }
 
 // connectionStopped says that a connection is no longer connected: what the ingest holds of it ends, and the units it
-// wrote are reset as stopped, before the sources of the connection are closed.
-func (g *GraphIngest) connectionStopped(pluginID, connection string) {
+// wrote are reset as stopped, before the sources of the connection are closed. It returns the connection it ended, which a caller that must know that
+// no decision of it writes to the record needs (see ingestConnection.noting), and nil when the ingest held none.
+func (g *GraphIngest) connectionStopped(pluginID, connection string) *ingestConnection {
 	if g == nil {
-		return
+		return nil
 	}
 	key := ingestConnectionKey{pluginID: pluginID, connection: connection}
 	g.mu.Lock()
@@ -157,6 +158,7 @@ func (g *GraphIngest) connectionStopped(pluginID, connection string) {
 		held.cancel()
 	}
 	g.stateChangedOf(key)
+	return held
 }
 
 // pluginStopped says that a plugin is gone, and with it every connection it had.
@@ -220,6 +222,17 @@ func (g *GraphIngest) decideAgain() {
 // clearing that a restart cut holds the sources of the history off from the first decision of the connections that record it.
 func (g *GraphIngest) clearing(environment graphhistory.Environment) bool {
 	return g != nil && g.details.clearingIn(environment)
+}
+
+// clearingAny reports whether the history of one of the environments a connection decided on is being cleared: what Info says, so that a window does not
+// say a history is starting that is being cleared.
+func (g *GraphIngest) clearingAny(handles map[string]graphhistory.Environment) bool {
+	for _, environment := range handles {
+		if g.clearing(environment) {
+			return true
+		}
+	}
+	return false
 }
 
 // stopRecordingIn ends every source of every connection that records into the history, and returns when each has reset what it wrote.

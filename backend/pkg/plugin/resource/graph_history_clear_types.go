@@ -61,6 +61,12 @@ type GraphHistoryConnectionClear struct {
 	// Compacted is true when the history was compacted after the clearing ended, so that what was deleted is gone from its files too.
 	// Until then it may remain there, in pages that the history reuses, and a person who wants it gone from the disk compacts the history.
 	Compacted bool `json:"compacted"`
+	// Gone is true when a person removed the connection and the host keeps a history it recorded into: its plugin no longer lists it, and a window lists
+	// it as removed, under the name it had, until that history is cleared and no other connection has it. A window that lists the connection itself,
+	// because it was added again, draws it as listed.
+	Gone bool `json:"gone"`
+	// Name is what the connection was called when it was removed. It is empty for a connection that was not, and for one the host knew no name of.
+	Name string `json:"name"`
 }
 
 // GraphHistoryClearRequest is a person's choice to clear the history a connection records into. The connections it names are the ones

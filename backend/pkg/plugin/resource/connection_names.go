@@ -594,6 +594,20 @@ func (c *controller) displayedName(pluginID, connectionID, sourceName string) st
 	return sourceName
 }
 
+// connectionNameOf is the name a window says for a connection the host lists, and empty when it lists none by the id. It reads the cache a listing is made
+// from, and asks nothing of the plugin.
+func (c *controller) connectionNameOf(pluginID, connectionID string) string {
+	c.connsMu.RLock()
+	listed := c.connections[pluginID]
+	c.connsMu.RUnlock()
+	for _, connection := range listed {
+		if connection.ID == connectionID {
+			return c.displayedName(pluginID, connection.ID, connection.Name)
+		}
+	}
+	return ""
+}
+
 // displayedStatus is the answer of a start or a check as a window reads it: the connection it carries says its displayed name.
 func (c *controller) displayedStatus(pluginID string, status types.ConnectionStatus) types.ConnectionStatus {
 	if status.Connection != nil {

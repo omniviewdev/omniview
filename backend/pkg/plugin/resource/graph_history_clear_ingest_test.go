@@ -123,6 +123,7 @@ func TestAClearingEndsEverySourceThatRecordsTheHistoryAndNothingReadsOrWritesItU
 	before := rig.ingest.recording("p1", reachFull)
 	require.True(t, before.Environment)
 	require.Empty(t, before.Cleared)
+	require.False(t, before.Clearing)
 	ctx := context.Background()
 
 	answer, err := rig.service.ClearHistory(ctx, clearRequestOf("p1", reachFull, "p1/"+reachRestricted))
@@ -138,6 +139,7 @@ func TestAClearingEndsEverySourceThatRecordsTheHistoryAndNothingReadsOrWritesItU
 		recording := rig.ingest.recording("p1", connection)
 		assert.False(t, recording.Environment, connection+": the history is not there to read")
 		assert.NotEmpty(t, recording.Cleared, connection+": and the window is told the instant the person chose")
+		assert.True(t, recording.Clearing, connection+": it is being cleared, which is not what a history that is starting says")
 		for _, recorded := range recording.Types {
 			assert.Equal(t, GraphHistoryTypeStarting, recorded.State, connection+": "+recorded.Type)
 		}
@@ -177,6 +179,7 @@ func TestAClearingEndsEverySourceThatRecordsTheHistoryAndNothingReadsOrWritesItU
 	after := rig.ingest.recording("p1", reachFull)
 	assert.True(t, after.Environment)
 	assert.NotEmpty(t, after.Cleared, "and the window that drew what the history held before is told that it holds what was recorded since")
+	assert.False(t, after.Clearing, "and it is not being cleared any more")
 	assert.Empty(t, before.Cleared, "the control: nothing was chosen when the window first asked")
 }
 

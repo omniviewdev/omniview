@@ -511,6 +511,7 @@ export const ACCESS = {
   notInBuild: { icon: 'history', title: 'Not in this build', detail: 'This version doesn’t include resource history, so there is nothing to show.' },
   notConnected: { icon: 'unplug', title: 'Not connected', detail: 'History is read while the connection is connected. Connect it to see how its resources changed.' },
   starting: { icon: 'clock', title: 'Nothing recorded yet', detail: 'History starts when the connection has finished its first read. Earlier changes can’t be shown. This page asks again every few seconds.' },
+  clearing: { icon: 'loader-circle', title: 'Clearing', detail: 'A person chose to clear this history. Nothing is read from it until the host has deleted what was recorded, a little at a time. Then recording goes on. This page asks again every few seconds.' },
   unrecordable: {
     icon: 'triangle-alert',
     title: 'Nothing can be recorded',

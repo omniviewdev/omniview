@@ -103,8 +103,8 @@ func (s *GraphHistoryService) RetryClearing(ctx context.Context, target GraphHis
 // written before it returns, and the history stays closed until the loop has told the history to abandon the clearing and it has answered, which
 // is at once when it can and at the first look when it cannot, so that a history that still hides what it holds is never opened to the host's reads.
 // Then the history is open again as it is: what the clearing had deleted stays deleted, what it had not is read, and recording goes on, which the
-// record says as a clearing that stopped, with the count of what was deleted. A clearing that is going on, or none, is refused. It answers what stands of
-// the connection after the choice.
+// record says as a clearing that stopped, with the count of what was deleted. A clearing that is going on is refused as a conflict, and none as not found.
+// It answers what stands of the connection after the choice.
 func (s *GraphHistoryService) StopClearing(ctx context.Context, target GraphHistoryTarget) (GraphHistoryConnectionClear, error) {
 	var none GraphHistoryConnectionClear
 	if err := validateGraphHistoryTarget(target, targetConnection); err != nil {
@@ -178,7 +178,7 @@ func (s *GraphHistoryService) clearError(ctx context.Context, operation string, 
 	case errors.Is(err, errClearUnnamed):
 		return resourcev2.NewError("RESOURCE_LIMIT", "This history is shared by more connections than the host can name, so it cannot be cleared from here.")
 	case errors.Is(err, errClearGoing):
-		return resourcev2.NewError("RESET_REQUIRED", "The clearing is going on: it may be stopped when it cannot.")
+		return resourcev2.NewError("CONFLICT", "The clearing is going on: it may be stopped when it cannot go on.")
 	}
 	s.log.Warnw(ctx, "graph history could not write a choice to clear", "operation", operation, "errorClass", telemetryutil.ErrorClass(err))
 	return resourcev2.NewError("INTERNAL", "The choice could not be saved.")

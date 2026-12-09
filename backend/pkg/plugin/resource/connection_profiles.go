@@ -814,9 +814,14 @@ func (c *controller) RemoveConnection(ctx context.Context, pluginID, connectionI
 		return err
 	}
 	defer finishResource(ctx, &retErr)
+	// The name a window says of the connection is read before the removal takes it out of the list: the record keeps it for the history the connection leaves.
+	ingest, name := c.graphIngest.Load(), c.connectionNameOf(pluginID, connectionID)
+	ingest.connectionRemoving(pluginID, connectionID)
 	_, err = c.changeConnectionProfile(ctx, pluginID, connectionID, "remove", nil, nil)
-	if err == nil {
-		c.graphIngest.Load().connectionRemoved(pluginID, connectionID)
+	if err != nil {
+		ingest.connectionKept(pluginID, connectionID)
+		return err
 	}
-	return err
+	ingest.connectionRemoved(pluginID, connectionID, name)
+	return nil
 }

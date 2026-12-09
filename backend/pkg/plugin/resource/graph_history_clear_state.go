@@ -138,11 +138,14 @@ func environmentsOf(set map[graphhistory.Environment]struct{}) []graphhistory.En
 // the overflowed ones, which no choice can clear (see claimClear).
 func (d *GraphHistoryDetailsRecord) knowHistoryLocked(plugin, connection string, environment graphhistory.Environment) bool {
 	history := detailsHistory{Plugin: plugin, Connection: connection, Environment: environment}
+	// A connection that was removed and records again is the same connection: it takes its entry back, and is listed as it is by its plugin.
+	_, adopted := d.removed[detailsCover{Plugin: plugin, Connection: connection}]
+	delete(d.removed, detailsCover{Plugin: plugin, Connection: connection})
 	if _, known := d.histories[history]; known {
-		return false
+		return adopted
 	}
 	if len(d.histories) >= graphHistoryDetailsHistories && !d.makeRoomLocked() {
-		return d.overflowLocked(environment)
+		return d.overflowLocked(environment) || adopted
 	}
 	d.histories[history] = struct{}{}
 	return true
@@ -170,6 +173,7 @@ func (d *GraphHistoryDetailsRecord) makeRoomLocked() bool {
 			delete(d.histories, history)
 		}
 	}
+	d.pruneRemovedLocked()
 	d.overflowLocked(dropped)
 	return true
 }
@@ -234,6 +238,19 @@ func (c *detailsClear) valid() bool {
 	case GraphHistoryClearIdle:
 	}
 	return false
+}
+
+// repaired takes out of a clearing read from the file what a clearing that ended cannot hold: the choice to stop it, and the look that failed. An earlier
+// build wrote a clearing that said it ended and that a person chose to stop it, when the choice came while the last step ran, and what such a file holds is
+// a clearing that ended. It reports whether it changed anything. What else valid refuses is not repaired: a clearing that is under way and cannot be read
+// is one whose history may be half deleted, and the host cannot know which histories were being cleared once it has set the record aside.
+func (c *detailsClear) repaired() bool {
+	if c.State != GraphHistoryCleared && c.State != GraphHistoryClearStopped {
+		return false
+	}
+	changed := c.Stop || c.Failure != "" || c.Failed != 0
+	c.Stop, c.Failure, c.Failed = false, "", 0
+	return changed
 }
 
 func instantMicros(instant graphhistory.Instant) int64 {
@@ -571,7 +588,7 @@ func (d *GraphHistoryDetailsRecord) clearStepped(pass clearPass, result graphhis
 	if held == nil {
 		return steppedGone
 	}
-	kept, historiesBefore, questionsBefore, overflowedBefore := *held, maps.Clone(d.histories), maps.Clone(d.questions), maps.Clone(d.overflowed)
+	kept, historiesBefore, questionsBefore, overflowedBefore, removedBefore := *held, maps.Clone(d.histories), maps.Clone(d.questions), maps.Clone(d.overflowed), maps.Clone(d.removed)
 	durable := held.Before == "" || !result.More
 	if held.Before == "" {
 		held.Before = result.Before
@@ -579,13 +596,19 @@ func (d *GraphHistoryDetailsRecord) clearStepped(pass clearPass, result graphhis
 	held.Removed += result.Removed
 	held.Failure, held.Failed = "", 0
 	if !result.More {
-		held.State, held.Finished = GraphHistoryCleared, graphhistory.InstantOf(now)
+		// A person may have chosen to stop while this step ran, which the record took because the clearing had failed before: the clearing ended
+		// all the same, and a choice to stop what has ended is no choice that anything acts on. It is not kept: a file that said both is one that
+		// valid refuses.
+		held.State, held.Finished, held.Stop = GraphHistoryCleared, graphhistory.InstantOf(now), false
 		held.Covers = d.coversWithHistoryLocked(held)
 		for history := range d.histories {
 			if history.Environment == pass.environment {
 				delete(d.histories, history)
 			}
 		}
+		// A removed connection has nothing left of the history to be listed for: it is forgotten, and no clearing is said of it.
+		forgotten := d.pruneRemovedLocked()
+		held.Covers = slices.DeleteFunc(held.Covers, func(cover detailsCover) bool { return slices.Contains(forgotten, cover) })
 		// A question the host asked while the history was being cleared is about details that the clearing deleted.
 		d.dropQuestionsLocked(pass.environment)
 		// Every connection that records into the history from now on is named when it does: nothing of what it held is left to be deleted unnamed.
@@ -597,7 +620,7 @@ func (d *GraphHistoryDetailsRecord) clearStepped(pass clearPass, result graphhis
 		return steppedKept
 	}
 	if err := d.saveLocked(); err != nil {
-		*held, d.histories, d.questions, d.overflowed = kept, historiesBefore, questionsBefore, overflowedBefore
+		*held, d.histories, d.questions, d.overflowed, d.removed = kept, historiesBefore, questionsBefore, overflowedBefore, removedBefore
 		return steppedUnsaved
 	}
 	d.publishClearingLocked()
@@ -650,6 +673,14 @@ func (d *GraphHistoryDetailsRecord) clearFailedAll() {
 	}
 }
 
+// tells reports whether the listing says anything of the clearing. One that a person stopped before the history had answered a single step left the history
+// as it was, and the record keeps it for itself: nothing of the history is cleared, so no connection is told of a clearing. A step that was answered may
+// have deleted rows whatever the count says: the history may answer that it deleted none and that more is left, and the count of a step in between is
+// not on disk before the next one is, so the clearing is told of once the instant it clears before is known.
+func (c *detailsClear) tells() bool {
+	return c.State != GraphHistoryClearStopped || c.Removed > 0 || c.Before != ""
+}
+
 // tellsMoreThan reports whether a clearing is the one to tell of when a connection records into more than one history: one that is under
 // way, the first chosen, and else the one that ended last.
 func (c *detailsClear) tellsMoreThan(other *detailsClear) bool {
@@ -687,6 +718,9 @@ func (d *GraphHistoryDetailsRecord) knownHistoriesLocked() (map[detailsCover]map
 		clearable[cover] = !unnamed
 	}
 	for environment, held := range d.clears {
+		if !held.tells() {
+			continue
+		}
 		for _, cover := range held.Covers {
 			add(cover, environment)
 		}
@@ -702,7 +736,7 @@ func (d *GraphHistoryDetailsRecord) clearViewLocked(cover detailsCover, held map
 	stopping := false
 	for environment := range held {
 		one := d.clears[environment]
-		if one == nil {
+		if one == nil || !one.tells() {
 			continue
 		}
 		stopping = stopping || (one.State == GraphHistoryClearing && one.Stop)
@@ -717,12 +751,15 @@ func (d *GraphHistoryDetailsRecord) clearViewLocked(cover detailsCover, held map
 	}
 	view := GraphHistoryConnectionClear{
 		PluginID: cover.Plugin, Connection: cover.Connection, State: GraphHistoryClearIdle, Clearable: clearable, Histories: len(d.historiesOfLocked(cover)), Also: also, Removed: 0, Finished: "",
-		Failure: "", Stoppable: false, Stopping: false, Compacted: false,
+		Failure: "", Stoppable: false, Stopping: false, Compacted: false, Gone: false, Name: "",
 	}
 	if headline != nil {
 		view.State, view.Removed, view.Finished, view.Failure, view.Stoppable = headline.State, headline.Removed, headline.Finished, headline.Failure, headline.stoppable()
 		view.Stopping = stopping
 		view.Compacted = headline.State != GraphHistoryClearing && compacted > instantMicros(headline.Finished)
+	}
+	if gone, removed := d.removed[cover]; removed {
+		view.Gone, view.Name = true, gone.Name
 	}
 	return view
 }
@@ -753,6 +790,6 @@ func (d *GraphHistoryDetailsRecord) clearOf(plugin, connection string) GraphHist
 	}
 	return GraphHistoryConnectionClear{
 		PluginID: plugin, Connection: connection, State: GraphHistoryClearIdle, Clearable: false, Histories: 0, Also: []GraphHistoryCoveredConnection{}, Removed: 0, Finished: "", Failure: "", Stoppable: false, Stopping: false,
-		Compacted: false,
+		Compacted: false, Gone: false, Name: "",
 	}
 }

@@ -454,6 +454,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return { kind: 'not-connected' };
     }
 
+    // The history is being cleared: a person chose it, and nothing can be read until the host has finished. "Starting" would not be true.
+    if (recording.clearing === true) {
+      return { kind: 'clearing' };
+    }
+
     // A kind is followed while the host reads it with this connection. The environment the host names is shared by every connection to the same system, so its being named promises nothing of this one: when no kind is followed, because each is one the host will not record or one the connection's own access does not let it read, nothing is recorded with it and waiting would be a dead end.
     const following = recording.types.some((type) => type.state === 'recording' || type.state === 'starting' || type.state === 'interrupted');
     if (recording.types.length > 0 && !following) {
@@ -1277,7 +1282,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const access = accessOf(setupFor());
     // A resource whose kind the host is listing, trying again or reads only in part cannot be read yet. A page that the host tells (`follower`) asks the access when the host says that what it records changed, which is when the kind is recording; a page it cannot tell asks it again each tick, so that the read is made again as soon as the kind is recording.
     const state = kindStateOf(access, request.resource);
-    if (access.kind === 'starting' || access.kind === 'unrecordable' || state === 'starting' || state === 'interrupted' || state === 'incomplete') {
+    if (access.kind === 'starting' || access.kind === 'clearing' || access.kind === 'unrecordable' || state === 'starting' || state === 'interrupted' || state === 'incomplete') {
       if (follower === undefined) {
         retries.access += 1;
         sync();

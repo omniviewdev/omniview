@@ -28,6 +28,11 @@
     min-inline-size: 0;
   }
 
+  /* The name of a connection a person removed: struck, as the kit strikes a thing that is gone in its rows, and muted by its text. */
+  .removed {
+    text-decoration: line-through;
+  }
+
   /* What a row says of its last change, and its switch. */
   .end {
     display: inline-flex;

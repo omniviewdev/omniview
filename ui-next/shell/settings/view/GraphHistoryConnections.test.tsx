@@ -1,4 +1,4 @@
-import type { GraphHistoryInfo, GraphHistoryRecordedType } from '@omniviewdev/runtime/models';
+import type { GraphHistoryConnectionClear, GraphHistoryInfo, GraphHistoryRecordedType } from '@omniviewdev/runtime/models';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NOT_LIVE } from '../../core/history/NotLive';
@@ -8,6 +8,7 @@ import type { ConnectionsClient, ListedPlugin } from '../connectionsService';
 import { RECORDED_SETTING, type RecordedClient } from '../model/recordedConnections';
 import { category, setting } from '../model/testing';
 import type { HostCommit, HostSnapshot } from '../model/types';
+import type { GraphHistoryClearClient } from './clearClient';
 import { GraphHistoryConnections } from './GraphHistoryConnections';
 import type { AccessSource } from './recordedAccess';
 
@@ -113,6 +114,40 @@ describe('GraphHistoryConnections', () => {
     await waitFor(() => {
       expect(host.commits).toEqual(['[]']);
     });
+  });
+
+  it('keeps the switch of a removed connection that is still among the recorded ones, so that it can be turned off before it comes back, and draws none for one that is not', async () => {
+    const removed = (connection: string, name: string): GraphHistoryConnectionClear => ({
+      pluginID: 'acme', connection, state: 'idle', clearable: true, histories: 1, also: [], removed: 0, finished: '', stoppable: false, stopping: false, compacted: false, gone: true, name,
+    });
+    const clear: GraphHistoryClearClient = {
+      list: async () => [removed('gone', 'Old cluster'), removed('elsewhere', 'Other cluster')],
+      clear: vi.fn<GraphHistoryClearClient['clear']>(),
+      retry: vi.fn<GraphHistoryClearClient['retry']>(),
+      stop: vi.fn<GraphHistoryClearClient['stop']>(),
+      lost: async () => ({ unreadable: '' }),
+    };
+    const host = hostWith('[{"plugin":"acme","connection":"gone"}]');
+    const { container } = render(<GraphHistoryConnections level="h3" settings={host.client} connections={listing(PLUGINS)} access={following} clear={clear} />);
+
+    const gone = await screen.findByRole('switch', { name: 'Record history of Old cluster' });
+    await waitFor(() => {
+      expect(gone).not.toHaveAttribute('aria-disabled');
+    });
+    expect(gone).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getAllByRole('img', { name: 'Removed' }), 'both are drawn as removed').toHaveLength(2);
+    expect(screen.queryByRole('switch', { name: 'Record history of Other cluster' }), 'nothing records for a removed connection that is not among the recorded ones').toBeNull();
+    expect(screen.queryByRole('img', { name: 'Not listed' }), 'and the one that is recorded is drawn once, as removed, and not as one that no plugin lists').toBeNull();
+    expectNoProse(container);
+    fireEvent.click(gone);
+
+    await waitFor(() => {
+      expect(host.commits).toEqual(['[]']);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('switch', { name: 'Record history of Old cluster' }), 'it records no more, and the row stays for its history').toBeNull();
+    });
+    expect(screen.getByText('Old cluster')).toBeInTheDocument();
   });
 
   it('marks the connection whose change the host did not save, with the host’s words in its tip, and leaves the switch where it was', async () => {

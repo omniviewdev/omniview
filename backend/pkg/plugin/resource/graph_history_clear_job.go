@@ -25,8 +25,10 @@ import (
 // then on. A restart cuts a clearing and nothing else: the record holds it, the loop goes on with it at its first look with the instant it kept, and
 // the sources wait until it has.
 //
-// A step that fails, or takes longer than graphHistoryRedactTimeout, is cut and tried again at the next look; the rows it deleted stay deleted. A
-// history whose clearing fails stays closed: what it holds is half deleted, and it is not read.
+// A step that fails, or takes longer than graphHistoryRedactTimeout, is cut and tried again on the loop's own schedule: after 15 s, then after 30 s, 1 min, 2 min
+// and 4 min, and every 5 min for as long as it fails (graphHistoryClearRetryFirst, graphHistoryClearRetryMost), and at once when a person asks (Retry). The rows
+// it deleted stay deleted. A history whose clearing fails stays closed: what it holds is half deleted, and it is not read. The row says paused while the last
+// look failed, and says clearing again as soon as a step succeeds.
 //
 // A clearing that keeps failing leaves the history closed, which is safe and is no way out, so a person may stop it once it has failed
 // graphHistoryClearStopAfter looks in a row, or its last look found the history unavailable. A stop is a choice, written first as a choice is;

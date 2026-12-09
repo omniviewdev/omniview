@@ -13,6 +13,7 @@ export function GraphHistoryGuide() {
       <GuideRow mark={<Icon name="circle-minus" />}>{GUIDE.recordingRows.noAccess}</GuideRow>
       <GuideRow mark={<Icon name="circle-minus" />}>{GUIDE.recordingRows.cannotRecord}</GuideRow>
       <GuideRow mark={<Icon name="circle-dashed" />}>{GUIDE.recordingRows.notListed}</GuideRow>
+      <GuideRow mark={<Icon name="circle-dashed" />}>{GUIDE.recordingRows.removed}</GuideRow>
       <GuideNote>{GUIDE.recordingNotes.off}</GuideNote>
       <GuideNote>{GUIDE.recordingNotes.shown}</GuideNote>
       <GuideHeading>{GUIDE.older}</GuideHeading>

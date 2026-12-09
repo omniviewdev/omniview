@@ -212,23 +212,29 @@ func TestAChoiceToClearIsRefusedWhileTheHistoryCannotBeUsed(t *testing.T) {
 	assert.False(t, rig.ingest.clearing("env-1"))
 }
 
-func TestAClearingOutlivesTheConnectionThatChoseItAndTheListHasNothingToOfferThen(t *testing.T) {
+func TestAClearingOutlivesTheConnectionThatChoseItAndTheListSaysItOfTheRemovedConnectionUntilItEnds(t *testing.T) {
 	rig := newClearRigOf(t)
 	rig.records("acme", "east", "pods")
 	rig.choose(t, "acme", "east")
 
-	// The person removes the connection while it is being cleared: the record forgets the connection, and not the clearing.
-	rig.details.forget("acme", "east")
+	// The person removes the connection while it is being cleared: the record keeps the connection, as removed, and the clearing.
+	rig.details.forget("acme", "east", "East cluster", rig.clock.Now())
 	listed, err := rig.service.ListClearable(context.Background())
 	require.NoError(t, err)
-	assert.Empty(t, listed, "no connection records into the history any more, so a window has nothing to offer")
-	assert.True(t, rig.ingest.clearing("env-1"), "but the history stays closed until it is deleted")
+	require.Len(t, listed, 1, "a window says what is being done to the history of the removed connection")
+	assert.True(t, listed[0].Gone)
+	assert.Equal(t, "East cluster", listed[0].Name)
+	assert.Equal(t, GraphHistoryClearing, listed[0].State)
+	assert.True(t, rig.ingest.clearing("env-1"), "and the history stays closed until it is deleted")
 
 	rig.history.pushClear(clearStep{result: graphhistory.ClearResult{Removed: 12, More: false}})
 	rig.run(context.Background(), t, 0)
 
 	assert.Equal(t, GraphHistoryCleared, rig.state(t, "env-1").State, "and it is deleted")
 	assert.False(t, rig.ingest.clearing("env-1"))
+	listed, err = rig.service.ListClearable(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, listed, "and the removed connection, which has nothing left of the history, is listed no more")
 }
 
 func TestCompactingTheHistoryIsWhatMakesAClearingFinalInTheFiles(t *testing.T) {

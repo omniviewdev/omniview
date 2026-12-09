@@ -16,6 +16,8 @@ const entry = (rest: Partial<GraphHistoryConnectionClear>): GraphHistoryConnecti
   stoppable: false,
   stopping: false,
   compacted: false,
+  gone: false,
+  name: '',
   ...rest,
 });
 
@@ -31,6 +33,12 @@ describe('clearOffered', () => {
   it('offers nothing when another connection has the same history', () => {
     const shared = entry({ also: [{ pluginID: 'acme', connection: 'west' }] });
     expect(clearOffered([shared], 'acme', 'east')).toBe(false);
+  });
+
+  it('offers nothing when the connection that has the same history was removed: the history is cleared from the settings, where the removed connection is listed by the name it had and named', () => {
+    const east = entry({ also: [{ pluginID: 'acme', connection: 'gone' }] });
+    const gone = entry({ connection: 'gone', gone: true, name: 'Old cluster', also: [{ pluginID: 'acme', connection: 'east' }] });
+    expect(clearOffered([east, gone], 'acme', 'east')).toBe(false);
   });
 
   it('offers nothing of a history that is being cleared already, or that the host knows none of', () => {
