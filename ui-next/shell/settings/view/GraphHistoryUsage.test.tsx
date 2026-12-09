@@ -1,7 +1,7 @@
 import type { GraphHistoryCatalog, GraphHistoryInfo } from '@omniviewdev/runtime/models';
 import { act, cleanup, fireEvent, render, screen, waitFor, within, type RenderResult } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { expectNoProse, wordsOf } from '../../../testing/prose';
+import { expectNoProse, tipProse } from '../../../testing/prose';
 import type { ConnectionsClient, ListedPlugin } from '../connectionsService';
 import { EXCLUDED_SETTING, NOTICED_SETTING, RECORDED_SETTING, RECORD_SETTING, type RecordedClient } from '../model/recordedConnections';
 import { category, setting } from '../model/testing';
@@ -112,13 +112,16 @@ function draw(host: FakeHost, access: AccessSource, resources: ResourcesSource, 
   return render(<GraphHistoryConnections level="h3" settings={host.client} connections={listing(plugins)} access={access} resources={resources} now={() => NOW} />);
 }
 
-/** Every tip that the parts this slice adds carry has a first line of at most three words (values are no words), and a second line only for a shortcut, which none of them has. */
+/**
+ * Every tip that the parts this slice adds carry is a name, by the rule of the guard (`tipProse`): the first line has at most three words (values are no words), and a second line is only the shortcut a trigger names, which none of them has. It reads
+ * the tips of the gauge, of the figures of the rows, of the mark of a large connection and of the mode control, and fails when it finds none, so that a selector that drifts cannot make it pass for nothing.
+ */
 function expectTipsAreNames(container: HTMLElement): void {
   const added = container.querySelectorAll('[data-ov-part="usage"], [data-ov-part="usage"] *, [data-ov-part="figures"], [data-ov-part="figures"] *, [data-settings-part="large"], [data-ov-part="record-mode"], [data-ov-part="record-mode"] *');
-  const tips = [...added].flatMap((element) => (element.hasAttribute('data-ov-tip') ? [element.getAttribute('data-ov-tip') ?? ''] : []));
-  for (const text of tips) {
-    expect(text.includes('\n'), text).toBe(false);
-    expect(wordsOf(text).length, text).toBeLessThanOrEqual(3);
+  const tips = [...added].filter((element) => element.hasAttribute('data-ov-tip'));
+  expect(tips.length, 'a tip of the parts this slice adds').toBeGreaterThan(0);
+  for (const element of tips) {
+    expect(tipProse(element).map((entry) => `${entry.kind}: ${entry.text}`), element.getAttribute('data-ov-tip') ?? '').toEqual([]);
   }
 }
 

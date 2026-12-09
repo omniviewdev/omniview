@@ -217,11 +217,16 @@ describe('the Resource history page', () => {
       throw new Error('the page is not drawn');
     }
 
-    // The mode is the control of the connections section, and the lists and the memory of the notice are managed there too: none is a row of the generic form.
+    // The mode is the control of the connections section, and the lists and the memory of the notice are managed there too: none is a row of the generic form (a row's label is a text of its own; the help of another row may name the mode).
+    const rows = page.querySelector<HTMLElement>('[data-settings-part="rows"]');
+    if (rows === null) {
+      throw new Error('the rows are not drawn');
+    }
+
     expect(await screen.findByRole('radiogroup', { name: 'Record' })).toBeInTheDocument();
     expect(screen.getAllByRole('radiogroup')).toHaveLength(2);
     for (const label of ['Record', 'Left-out connections', 'Recorded connections', 'Recording notice']) {
-      expect(page.querySelector('[data-settings-part="rows"]')).not.toHaveTextContent(label);
+      expect(within(rows).queryByText(label), label).toBeNull();
     }
 
     // The history is near its limit (1.9 of 2 GiB, since March), and one connection holds most of the resources that are counted.
