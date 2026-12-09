@@ -2284,6 +2284,38 @@ export type MenuTriggerAttributes = {
 export type MenuTriggerMode = 'dropdown' | 'context';
 
 // @public
+export function Meter(input: MeterProps): JSX.Element;
+
+// @public (undocumented)
+export type MeterMark = {
+    readonly at: number;
+    readonly label: string;
+    readonly tone?: ChipTone | undefined;
+    readonly dashed?: boolean | undefined;
+};
+
+// @public (undocumented)
+export type MeterPart = {
+    readonly value: number;
+    readonly label: string;
+    readonly tone?: ChipTone | DataColor | undefined;
+    readonly hatch?: boolean | undefined;
+    readonly text?: string | undefined;
+};
+
+// @public (undocumented)
+export type MeterProps = {
+    readonly label: string;
+    readonly max: number;
+    readonly parts: readonly MeterPart[];
+    readonly marks?: readonly MeterMark[] | undefined;
+    readonly end?: 'closed' | 'open' | undefined;
+    readonly size?: 'micro' | 'standard' | 'tall' | undefined;
+    readonly valueText?: string | undefined;
+    readonly valueWidth?: 4 | 10 | 18 | undefined;
+} & DataAttributes;
+
+// @public
 export const MICROS: {
     readonly millisecond: 1000n;
     readonly second: 1000000n;
@@ -2309,6 +2341,40 @@ export function MissingValue(input: MissingValueProps): JSX.Element;
 export type MissingValueProps = {
     readonly name?: string | undefined;
     readonly reason?: string | undefined;
+} & DataAttributes;
+
+// @public
+export function NavList(input: NavListProps): ReactElement | null;
+
+// @public (undocumented)
+export type NavListGroup = {
+    readonly id: string;
+    readonly label?: string | undefined;
+    readonly order?: 'sequence' | undefined;
+    readonly items: readonly NavListItem[];
+};
+
+// @public (undocumented)
+export type NavListItem = {
+    readonly id: string;
+    readonly label: string;
+    readonly detail?: string | undefined;
+    readonly visual?: VisualRef | undefined;
+    readonly status?: {
+        readonly role: StatusRole;
+        readonly label: string;
+        readonly queued?: boolean | undefined;
+    } | undefined;
+    readonly marks?: readonly IdentityMark[] | undefined;
+};
+
+// @public (undocumented)
+export type NavListProps = {
+    readonly label: string;
+    readonly groups: readonly NavListGroup[];
+    readonly selected: string;
+    readonly onSelect: (id: string) => void;
+    readonly id: string;
 } & DataAttributes;
 
 // @public
@@ -3536,6 +3602,58 @@ export type TimeEnd = 'value' | 'compareWith';
 
 // @public
 export type TimeInstant = string;
+
+// @public
+export function Timeline(input: TimelineProps): JSX.Element;
+
+// @public (undocumented)
+export type TimelineCadence = {
+    readonly from: number;
+    readonly every: number;
+    readonly until?: number | undefined;
+    readonly label: string;
+};
+
+// @public (undocumented)
+export type TimelineMark = {
+    readonly at: number;
+    readonly label: string;
+    readonly icon?: IconName | undefined;
+    readonly tone?: ChipTone | undefined;
+};
+
+// @public (undocumented)
+export type TimelineProps = {
+    readonly label: string;
+    readonly domain: readonly [number, number];
+    readonly format: (value: number) => string;
+    readonly unit?: string | undefined;
+    readonly rows: readonly TimelineRow[];
+    readonly now?: TimelineMark | undefined;
+    readonly labelWidth?: 96 | 130 | 160 | undefined;
+    readonly metaWidth?: 160 | 240 | undefined;
+} & DataAttributes;
+
+// @public (undocumented)
+export type TimelineRow = {
+    readonly id: string;
+    readonly label: string;
+    readonly meta?: string | undefined;
+    readonly spans?: readonly TimelineSpan[] | undefined;
+    readonly cadence?: TimelineCadence | undefined;
+    readonly marks?: readonly TimelineMark[] | undefined;
+    readonly value?: string | undefined;
+};
+
+// @public (undocumented)
+export type TimelineSpan = {
+    readonly from: number;
+    readonly to: number;
+    readonly label: string;
+    readonly tone?: ChipTone | DataColor | undefined;
+    readonly shape?: 'bar' | 'hatch' | 'bracket' | undefined;
+    readonly open?: boolean | undefined;
+};
 
 // @public
 export function TimeRange(props: TimeRangeProps): JSX.Element;

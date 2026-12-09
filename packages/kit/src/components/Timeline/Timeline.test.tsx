@@ -1,0 +1,312 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { cleanup, render, screen } from '@testing-library/react';
+import axe from 'axe-core';
+import type { ReactElement } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { Timeline, type TimelineProps, type TimelineRow } from './Timeline';
+import * as examples from './Timeline.examples';
+
+const seconds = (value: number) => String(value);
+const draw = (props: Partial<TimelineProps> & { readonly rows: readonly TimelineRow[] }) =>
+  render(<Timeline label="Start" domain={[0, 100]} format={seconds} unit="s" {...props} />);
+const root = () => screen.getByRole('group', { name: 'Start' });
+const parts = (name: string, within: ParentNode = root()) => [...within.querySelectorAll<HTMLElement>(`[data-ov-part="${name}"]`)];
+const row = (id: string) => root().querySelector<HTMLElement>(`[data-ov-row="${id}"]`)!;
+const custom = (node: HTMLElement | undefined, name: string) => node?.style.getPropertyValue(name);
+
+describe('Timeline axis', () => {
+  it('draws at most five ticks on 1, 2 and 5, the number of each from the caller and the unit once, after the last', () => {
+    const format = vi.fn(seconds);
+    draw({ domain: [0, 160], format, rows: [] });
+    const ticks = parts('tick');
+    expect(ticks.map((tick) => tick.textContent)).toEqual(['0', '50', '100', '150 s']);
+    expect(ticks.map((tick) => custom(tick, '--_at'))).toEqual(['0', '31.25', '62.5', '93.75']);
+    expect(format.mock.calls.map(([value]) => value)).toEqual([0, 50, 100, 150]);
+  });
+
+  it('labels a range that 4 ticks left with two: 0 to 90 has five ticks', () => {
+    draw({ domain: [0, 90], rows: [] });
+    expect(parts('tick').map((tick) => tick.textContent)).toEqual(['0', '20', '40', '60', '80 s']);
+  });
+
+  it('draws no unit without one', () => {
+    draw({ domain: [0, 160], unit: undefined, rows: [] });
+    expect(parts('tick').map((tick) => tick.textContent)).toEqual(['0', '50', '100', '150']);
+  });
+
+  it('keeps a label at an end of the axis inside it', () => {
+    draw({ domain: [0, 160], rows: [] });
+    expect(parts('tick').map((tick) => tick.getAttribute('data-ov-align'))).toEqual(['start', 'center', 'center', 'end']);
+  });
+
+  it('has no tick and no place for a domain that is not a range, and does not throw', () => {
+    draw({ domain: [5, 5], rows: [{ id: 'a', label: 'A', spans: [{ from: 1, to: 9, label: 'x' }], marks: [{ at: 3, label: 'm' }] }] });
+    expect(parts('tick')).toHaveLength(0);
+    expect(custom(parts('span')[0], '--_size')).toBe('0');
+    expect(custom(parts('mark')[0], '--_at')).toBe('0');
+  });
+
+  it('is hidden from assistive technology: the rows say their own numbers', () => {
+    draw({ rows: [] });
+    expect(root().querySelector('[data-ov-part="axis"]')?.getAttribute('aria-hidden')).toBe('true');
+  });
+});
+
+describe('Timeline rows', () => {
+  it('is a group named by its label, with one image for each row', () => {
+    draw({ rows: [{ id: 'a', label: 'Alpha' }, { id: 'b', label: 'Beta' }] });
+    expect(screen.getAllByRole('img').map((image) => image.getAttribute('data-ov-row'))).toEqual(['a', 'b']);
+  });
+
+  it('scales a span from the domain, and keeps one that leaves the domain on the track', () => {
+    draw({ domain: [0, 200], rows: [{ id: 'a', label: 'A', spans: [{ from: 50, to: 100, label: 'in' }, { from: -40, to: 300, label: 'out' }, { from: 150, to: 120, label: 'back' }] }] });
+    expect(parts('span', row('a')).map((span) => [custom(span, '--_from'), custom(span, '--_size')])).toEqual([
+      ['25', '25'],
+      ['0', '100'],
+      ['60', '15'],
+    ]);
+  });
+
+  it('names the shape and the tone of a span, and tips its words', () => {
+    draw({ rows: [{ id: 'a', label: 'A', spans: [{ from: 0, to: 10, label: 'Run' }, { from: 10, to: 20, label: 'Wait', shape: 'hatch', tone: 'warning' }, { from: 20, to: 30, label: 'Window', shape: 'bracket', tone: 'purple' }] }] });
+    const spans = parts('span');
+    expect(spans.map((span) => span.getAttribute('data-ov-shape'))).toEqual(['bar', 'hatch', 'bracket']);
+    expect(spans.map((span) => span.getAttribute('data-ov-tone'))).toEqual([null, 'warning', 'purple']);
+    expect(spans.map((span) => span.getAttribute('data-ov-tip'))).toEqual(['Run', 'Wait', 'Window']);
+  });
+
+  it('draws the rest of an open span to the end of the domain, from where it stops', () => {
+    draw({ rows: [{ id: 'a', label: 'A', spans: [{ from: 20, to: 60, label: 'Running', open: true }, { from: 0, to: 10, label: 'Done' }] }] });
+    const tails = parts('tail');
+    expect(tails).toHaveLength(1);
+    expect(custom(tails[0], '--_from')).toBe('60');
+    expect(custom(tails[0], '--_size')).toBe('40');
+    expect(parts('span')[0]?.getAttribute('data-ov-open')).toBe('true');
+  });
+
+  it('draws no tail for an open span that already reaches the end', () => {
+    draw({ rows: [{ id: 'a', label: 'A', spans: [{ from: 20, to: 100, label: 'Running', open: true }] }] });
+    expect(parts('tail')).toHaveLength(0);
+  });
+
+  it('puts a mark at its place, with the glyph it asks for, and keeps one that is out of range on the track', () => {
+    draw({ rows: [{ id: 'a', label: 'A', marks: [{ at: 25, label: 'Start', icon: 'rotate-cw', tone: 'error' }, { at: 500, label: 'Late' }, { at: -5, label: 'Early' }] }] });
+    const marks = parts('mark');
+    expect(marks.map((mark) => custom(mark, '--_at'))).toEqual(['25', '100', '0']);
+    expect(marks[0]?.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('rotate-cw');
+    expect(marks[0]?.getAttribute('data-ov-tone')).toBe('error');
+    expect(marks[1]?.querySelector('svg')).toBeNull();
+    expect(marks.map((mark) => mark.getAttribute('data-ov-tip'))).toEqual(['Start', 'Late', 'Early']);
+  });
+
+  it('draws the label of a row and one code chip after it, with the whole text as the tip of a cut label', () => {
+    draw({ rows: [{ id: 'a', label: 'Liveness', meta: 'GET :http 8080 /healthz' }, { id: 'b', label: 'Startup' }] });
+    expect(parts('label', row('a'))[0]?.textContent).toBe('Liveness');
+    expect(parts('label', row('a'))[0]?.hasAttribute('data-ov-clip')).toBe(true);
+    const meta = parts('meta', row('a'));
+    expect(meta).toHaveLength(1);
+    expect(meta[0]?.textContent).toBe('GET :http 8080 /healthz');
+    expect(parts('meta', row('b'))).toHaveLength(0);
+  });
+});
+
+describe('Timeline cadence', () => {
+  const cadence = (from: number, every: number, until?: number, domain: readonly [number, number] = [0, 100]) => {
+    cleanup();
+    draw({ domain, rows: [{ id: 'a', label: 'A', cadence: { from, every, until, label: 'Every check' } }] });
+    return parts('cadence')[0];
+  };
+
+  it('is one box that repeats a tick, never one node for each tick', () => {
+    const drawn = cadence(10, 10, 50);
+    expect(parts('cadence')).toHaveLength(1);
+    expect([custom(drawn, '--_from'), custom(drawn, '--_size'), custom(drawn, '--_gaps')]).toEqual(['10', '40', '4']);
+  });
+
+  it('runs to the end of the domain without an end of its own', () => {
+    const drawn = cadence(0, 10);
+    expect([custom(drawn, '--_from'), custom(drawn, '--_size'), custom(drawn, '--_gaps')]).toEqual(['0', '100', '10']);
+  });
+
+  it('runs to the end however small the step is, so that the drawing never says the checks stop early', () => {
+    const drawn = cadence(0, 1, undefined, [0, 1000]);
+    expect([custom(drawn, '--_from'), custom(drawn, '--_size'), custom(drawn, '--_gaps')]).toEqual(['0', '100', '1000']);
+  });
+
+  it('starts at the first tick that is inside the domain', () => {
+    const drawn = cadence(-25, 10);
+    expect([custom(drawn, '--_from'), custom(drawn, '--_gaps')]).toEqual(['5', '9']);
+  });
+
+  it('is one tick when only one fits, and nothing when none does', () => {
+    const one = cadence(100, 10);
+    expect(one?.getAttribute('data-ov-single')).toBe('true');
+    expect(custom(one, '--_size')).toBe('0');
+    expect(cadence(120, 10)).toBeUndefined();
+  });
+
+  it('is nothing for a step that is not a positive number', () => {
+    expect(cadence(0, 0)).toBeUndefined();
+    expect(cadence(0, -5)).toBeUndefined();
+    expect(cadence(0, Number.NaN)).toBeUndefined();
+  });
+});
+
+describe('Timeline columns', () => {
+  it('has the label width the caller chose, 130 px by default', () => {
+    const { rerender } = draw({ rows: [{ id: 'a', label: 'A' }] });
+    expect(root().getAttribute('data-ov-label-width')).toBe('130');
+    rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={[{ id: 'a', label: 'A' }]} labelWidth={160} />);
+    expect(root().getAttribute('data-ov-label-width')).toBe('160');
+  });
+
+  it('draws a value column only when some row has a value, and a chip column only when some row has one', () => {
+    const { rerender } = draw({ rows: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] });
+    expect(root().hasAttribute('data-ov-value')).toBe(false);
+    expect(root().hasAttribute('data-ov-meta')).toBe(false);
+    expect(parts('value')).toHaveLength(0);
+    rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={[{ id: 'a', label: 'A', value: '30 s', meta: 'TCP :80' }, { id: 'b', label: 'B' }]} />);
+    expect(root().getAttribute('data-ov-value')).toBe('true');
+    expect(root().getAttribute('data-ov-meta')).toBe('true');
+    expect(parts('value').map((value) => value.textContent)).toEqual(['30 s']);
+    expect(parts('value', row('b'))).toHaveLength(0);
+  });
+
+  it('has the chip width the caller chose, 160 px by default', () => {
+    const rows = [{ id: 'a', label: 'A', meta: 'TCP :80' }];
+    const { rerender } = draw({ rows });
+    expect(root().getAttribute('data-ov-meta-width')).toBe('160');
+    rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={rows} metaWidth={240} />);
+    expect(root().getAttribute('data-ov-meta-width')).toBe('240');
+  });
+});
+
+describe('Timeline now', () => {
+  it('draws one line at the moment, named, over the rows', () => {
+    draw({ domain: [0, 200], now: { at: 50, label: 'Now', tone: 'info' }, rows: [{ id: 'a', label: 'A' }] });
+    const now = parts('now');
+    expect(now).toHaveLength(1);
+    expect(custom(now[0], '--_at')).toBe('25');
+    expect(now[0]?.getAttribute('data-ov-tip')).toBe('Now');
+    expect(now[0]?.getAttribute('data-ov-tone')).toBe('info');
+    expect(screen.getByRole('img', { name: 'Now' })).toBeTruthy();
+  });
+
+  it('draws no line without a moment', () => {
+    draw({ rows: [{ id: 'a', label: 'A' }] });
+    expect(parts('now')).toHaveLength(0);
+  });
+});
+
+describe('Timeline accessible names', () => {
+  it('names a row by its label, its chip, what it draws and its value', () => {
+    draw({
+      rows: [{
+        id: 'a',
+        label: 'Liveness',
+        meta: 'TCP :80',
+        spans: [{ from: 0, to: 10, label: 'Initial delay' }],
+        cadence: { from: 10, every: 10, label: 'Every 10 s' },
+        marks: [{ at: 30, label: 'Restart' }],
+        value: '30 s',
+      }],
+    });
+    expect(screen.getByRole('img', { name: 'Liveness, TCP :80: Initial delay; Every 10 s; Restart; 30 s' })).toBeTruthy();
+  });
+
+  it('is only the label for a row with nothing to draw', () => {
+    draw({ rows: [{ id: 'a', label: 'Alpha' }] });
+    expect(screen.getByRole('img', { name: 'Alpha' })).toBeTruthy();
+  });
+});
+
+describe('Timeline props', () => {
+  it('pass data attributes through but own the role, the name and the styling', () => {
+    const Loose = Timeline as unknown as (props: Record<string, unknown>) => ReactElement;
+    render(<Loose label="Start" domain={[0, 1]} format={seconds} rows={[]} data-testid="probe" role="list" aria-label="Other" className="restyled" style={{ width: 1 }} />);
+    const group = screen.getByTestId('probe');
+    expect(group.getAttribute('role')).toBe('group');
+    expect(group.getAttribute('aria-label')).toBe('Start');
+    expect(group.getAttribute('class')).not.toContain('restyled');
+    expect(group.hasAttribute('style')).toBe(false);
+  });
+
+  it('is typed closed', () => {
+    // @ts-expect-error the timeline needs its accessible name
+    const noLabel: TimelineProps = { domain: [0, 1], format: seconds, rows: [] };
+    // @ts-expect-error the label width comes from a closed set
+    const width: TimelineProps = { label: 'a', domain: [0, 1], format: seconds, rows: [], labelWidth: 100 };
+    // @ts-expect-error the chip width comes from a closed set
+    const meta: TimelineProps = { label: 'a', domain: [0, 1], format: seconds, rows: [], metaWidth: 200 };
+    // @ts-expect-error a span shape comes from a closed set
+    const shape: TimelineRow = { id: 'a', label: 'a', spans: [{ from: 0, to: 1, label: 'x', shape: 'wavy' }] };
+    // @ts-expect-error a consumer cannot restyle a kit part
+    const styled: TimelineProps = { label: 'a', domain: [0, 1], format: seconds, rows: [], style: { width: 1 } };
+    expect([noLabel, width, meta, shape, styled]).toHaveLength(5);
+  });
+});
+
+describe('the Timeline examples', () => {
+  it('render, and axe finds no violation in any of them', async () => {
+    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
+      const { container, unmount } = render(<Example />);
+      expect(screen.getAllByRole('group').length, name).toBeGreaterThan(0);
+      const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
+      expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`), name).toEqual([]);
+      unmount();
+    }
+  });
+});
+
+const css = await readFile(path.join(import.meta.dirname, 'Timeline.module.css'), 'utf8');
+
+describe('the Timeline stylesheet', () => {
+  it('writes only into the component layer', () => {
+    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
+  });
+
+  it('shares the columns of the whole timeline with every row, so that the labels and the lanes line up', () => {
+    expect(declarationsOf(css, '.row')).toMatchObject({ 'grid-template-columns': 'subgrid', 'grid-column': '1 / -1' });
+  });
+
+  it('takes the two layers behind and over the rows out of the placement, so that they span every row', () => {
+    for (const selector of ['.grid', '.over']) {
+      expect(declarationsOf(css, selector).position).toBe('absolute');
+    }
+  });
+
+  it('gives the chip and the value columns widths that do not depend on the rows, so that stacked timelines line up', () => {
+    const columns = cssRules(css).map((entry) => entry.declarations['grid-template-columns'] ?? '').join('\n');
+    expect(columns).not.toMatch(/fit-content|auto/u);
+    expect(columns).toContain('72px');
+    expect(columns).toContain('var(--_meta)');
+    for (const width of ['160', '240']) {
+      expect(declarationsOf(css, `.root[data-ov-meta-width='${width}']`)['--_meta']).toBe(`${width}px`);
+    }
+  });
+
+  it('does not pinch an open span where it meets its tail, and fades toward the end in either direction of writing', () => {
+    expect(declarationsOf(css, '.span[data-ov-open=\'true\']')).toMatchObject({ 'border-start-end-radius': '0', 'border-end-end-radius': '0' });
+    expect(declarationsOf(css, '.tail')).toMatchObject({ 'border-start-start-radius': '0', 'border-end-start-radius': '0' });
+    expect(declarationsOf(css, '.tail')['background-image']).toContain('var(--_direction)');
+    expect(declarationsOf(css, '.root')['--_direction']).toBe('to right');
+    expect(declarationsOf(css, '.root:dir(rtl)')['--_direction']).toBe('to left');
+  });
+
+  it('takes the label width from the closed set', () => {
+    for (const width of ['96', '130', '160']) {
+      expect(declarationsOf(css, `.root[data-ov-label-width='${width}']`)['--_label']).toBe(`${width}px`);
+    }
+  });
+
+  it('draws a waiting span hatched and a window as a bracket, never as colour alone', () => {
+    expect(declarationsOf(css, '.span[data-ov-shape=\'hatch\']')['background-image']).toMatch(/^repeating-linear-gradient\(/u);
+    expect(declarationsOf(css, '.span[data-ov-shape=\'bracket\']')).toMatchObject({ 'border-block-end-style': 'solid' });
+  });
+
+  it('draws cadence as a repeating tick of one box', () => {
+    expect(declarationsOf(css, '.cadence')['background-image']).toMatch(/^repeating-linear-gradient\(/u);
+  });
+});

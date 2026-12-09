@@ -1,0 +1,113 @@
+import { Meter, Text, type MeterMark, type MeterPart } from '@omniviewdev/kit';
+import type { ReactNode } from 'react';
+import styles from './Meter.examples.module.css';
+
+type RowProps = { readonly name: string; readonly children: ReactNode };
+
+const Row = ({ name, children }: RowProps) => (
+  <div className={styles.row}>
+    <Text variant="body">{name}</Text>
+    {children}
+  </div>
+);
+
+/** An amount against a bound: the fill is the amount, the line across the track is the bound, and the value stands beside the bar in a column of the width the caller chose, so that both tracks end at one place. */
+export const Default = () => (
+  <div className={styles.frame}>
+    <Row name="Compute">
+      <Meter label="Compute" max={1000} valueWidth={18} parts={[{ value: 250, label: 'Request 250 units' }]} marks={[{ at: 1000, label: 'Limit 1000 units', tone: 'error' }]} valueText="250 / 1000 units" />
+    </Row>
+    <Row name="Memory">
+      <Meter label="Memory" max={1000} valueWidth={18} parts={[{ value: 1000, label: 'Request 1000 MiB' }]} marks={[{ at: 1000, label: 'Limit 1000 MiB', tone: 'error' }]} valueText="1000 / 1000 MiB" />
+    </Row>
+  </div>
+);
+
+/** A quantity with no upper bound: the track fades out, and so does an amount that reaches the end of the scale. */
+export const OpenEnd = () => (
+  <div className={styles.frame}>
+    <Row name="Storage">
+      <Meter label="Storage" max={1024} end="open" valueWidth={10} parts={[{ value: 256, label: 'Request 256 MiB' }]} valueText="256 MiB / —" />
+    </Row>
+    <Row name="Largest">
+      <Meter label="Largest storage" max={1024} end="open" valueWidth={10} parts={[{ value: 1024, label: 'Request 1024 MiB' }]} valueText="1024 MiB / —" />
+    </Row>
+  </div>
+);
+
+/** An amount that is derived, not stated, is stripes of its colour. */
+export const Derived = () => (
+  <div className={styles.frame}>
+    <Row name="Memory">
+      <Meter label="Memory" max={512} valueWidth={18} parts={[{ value: 128, label: 'Derived 128 MiB', hatch: true }]} marks={[{ at: 128, label: 'Limit 128 MiB', tone: 'error' }]} valueText="128 MiB / 128 MiB" />
+    </Row>
+  </div>
+);
+
+const SHARED: ReadonlyArray<{ readonly name: string; readonly value: number }> = [
+  { name: 'api', value: 800 },
+  { name: 'worker', value: 400 },
+  { name: 'cache', value: 100 },
+];
+
+/** Meters that are compared share one scale: the same amount is the same length in every row. */
+export const SharedScale = () => (
+  <div className={styles.frame}>
+    {SHARED.map((entry) => (
+      <Row key={entry.name} name={entry.name}>
+        <Meter label={`${entry.name} memory`} max={1000} valueWidth={10} parts={[{ value: entry.value, label: `Request ${String(entry.value)} MiB` }]} valueText={`${String(entry.value)} MiB`} />
+      </Row>
+    ))}
+  </div>
+);
+
+const BUDGET_PARTS: readonly MeterPart[] = [
+  { value: 400, label: 'build 400 MiB', text: 'build', tone: 'blue' },
+  { value: 250, label: 'test 250 MiB', text: 'test', tone: 'purple' },
+  { value: 100, label: 'lint 100 MiB', text: 'lint', tone: 'cyan' },
+  { value: 50, label: 'Overhead 50 MiB', hatch: true, tone: 'gray' },
+];
+
+const BUDGET_MARKS: readonly MeterMark[] = [
+  { at: 900, label: 'Total bound 900 MiB', dashed: true, tone: 'error' },
+  { at: 640, label: 'Peak 640 MiB', tone: 'warning' },
+];
+
+/** A tall bar of stacked amounts: each part is named inside while it is wide enough, a dashed line is the sum of the bounds, and a stripe is an overhead. */
+export const Stacked = () => (
+  <div className={styles.frame}>
+    <Meter label="Memory budget" max={1000} size="tall" parts={BUDGET_PARTS} marks={BUDGET_MARKS} valueText="800 MiB / 900 MiB" />
+  </div>
+);
+
+/** The cell bar: 4 px, one line at most, and its value beside it. */
+export const Micro = () => (
+  <div className={styles.frame}>
+    <Row name="Weight">
+      <Meter label="Weight" max={100} size="micro" parts={[{ value: 60, label: 'Weight 60' }]} marks={[{ at: 80, label: 'Preferred 80', tone: 'warning' }]} valueText="60" valueWidth={4} />
+    </Row>
+    <Row name="Share">
+      <Meter label="Share" max={100} size="micro" parts={[{ value: 25, label: 'Share 25' }]} valueText="25" valueWidth={4} />
+    </Row>
+  </div>
+);
+
+/** Amounts take a state or a data hue; a hue never says anything the label does not. */
+export const Tones = () => (
+  <div className={styles.frame}>
+    {(['success', 'warning', 'error', 'info', 'muted', 'purple', 'cyan'] as const).map((tone, index) => (
+      <Row key={tone} name={tone}>
+        <Meter label={`${tone} amount`} max={7} parts={[{ value: index + 1, label: `${tone} ${String(index + 1)}`, tone }]} valueText={String(index + 1)} valueWidth={4} />
+      </Row>
+    ))}
+  </div>
+);
+
+/** An amount past the end of the track stays on it: the quota is exceeded, and the bar is full. */
+export const Clamped = () => (
+  <div className={styles.frame}>
+    <Row name="Disk">
+      <Meter label="Disk" max={100} valueWidth={18} parts={[{ value: 140, label: 'Used 140 GiB', tone: 'error' }]} marks={[{ at: 100, label: 'Quota 100 GiB' }]} valueText="140 GiB / 100 GiB" />
+    </Row>
+  </div>
+);

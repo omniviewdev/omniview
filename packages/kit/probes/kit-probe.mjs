@@ -19,6 +19,7 @@
 //   a11y        the accessibility tree of each example (Playwright aria snapshot), and axe-core when AXE is given
 //   lane        DataView/ToolbarLane at 1440, 1280, 1024, 800 and 520 wide: the search, the choice and the end group on one line (beside the strip while they fit, under it when not), the end group at the end of the line, and the end group the first to wrap
 //   applied     DataView/AppliedFilters: Enter on a focused Remove hands the focus to the next chip, then to the toolbar's search when none is left; Enter on Clear filters does the same; never the document, and with no toolbar to the region of the rows
+//   container   NavList, Meter and Timeline on the parts page: the now line and the grid lines reach the last row, a cadence reaches the end of its lane, stacked timelines share their lane edges, the tracks of meters on one scale end at one x
 //   commands    DataTable/CommandsInReach at 1440, 1280 and 1024 wide, wider than its two cells: the identity pinned at the start and the commands at the end, the commands whole inside the region, an edge line on them, the scroll padding the pinned columns cover, both pins held at their edges once the region has scrolled, the scroll left alone when the region takes the focus, and a focused control moved clear of both
 // Exit code 1 when anything outside KNOWN_DEVIATIONS differs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -34,7 +35,7 @@ const AXE = process.env.AXE ?? createRequire(import.meta.url).resolve('axe-core/
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(VIEWPORTS).join(',')).split(',');
 const SHOTS = process.env.SHOTS;
-// ONLY=busy, ONLY=commands or ONLY=glyphs runs just that section.
+// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail or ONLY=container runs just that section.
 const ONLY = process.env.ONLY;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
@@ -807,6 +808,56 @@ async function ellipsisName(page, where) {
   report.a11y[where].ellipsis = rows;
 }
 
+// The layout of NavList, Meter and Timeline is geometry that jsdom cannot see: a layer that collapsed to the height of the axis row passed every
+// unit test (review of PR 1022, P1-1). Measured on the parts page: the `now` line and the grid lines reach the last row; a cadence runs to the
+// end of its lane; stacked timelines share their lane edges; the tracks of meters on one scale end at one x.
+async function containerParts(page, where) {
+  const read = await page.evaluate(() => {
+    const rect = (el) => {
+      const b = el.getBoundingClientRect();
+      return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, height: b.height, width: b.width };
+    };
+    const within = (name, selector) => [...document.querySelectorAll(`[data-example="${name}"] ${selector}`)];
+    const timeline = within('Timeline/NowAndOpen', '[data-ov-part="timeline"]')[0];
+    const rows = timeline ? [...timeline.querySelectorAll('[data-ov-part="row"]')].map(rect) : [];
+    const dense = within('Timeline/DenseCadence', '[data-ov-part="timeline"]')[0];
+    const stacked = within('Timeline/SeveralAxes', '[data-ov-part="timeline"]');
+    const tracks = (name) => within(name, '[data-ov-part="track"]').map(rect);
+    return {
+      rows,
+      now: within('Timeline/NowAndOpen', '[data-ov-part="now"]').map(rect),
+      lines: within('Timeline/NowAndOpen', '[data-ov-part="grid-line"]').map(rect),
+      cadence: dense ? rect(dense.querySelector('[data-ov-part="cadence"]')) : undefined,
+      plot: dense ? rect(dense.querySelector('[data-ov-part="plot"]')) : undefined,
+      stacked: stacked.map((node) => rect(node.querySelector('[data-ov-part="plot"]'))),
+      shared: tracks('Meter/SharedScale'),
+      pair: tracks('Meter/Default'),
+    };
+  });
+  const last = read.rows.at(-1);
+  if (read.rows.length === 0 || read.now.length !== 1 || read.lines.length === 0 || last === undefined) {
+    fail(where, `Timeline/NowAndOpen: expected rows, one now line and grid lines, got ${read.rows.length}, ${read.now.length}, ${read.lines.length}`);
+  } else {
+    const [now] = read.now;
+    if (now.bottom < last.bottom - 1) fail(where, `Timeline/NowAndOpen: the now line ends at ${now.bottom} and the last row at ${last.bottom}: it crosses only the axis`);
+    for (const line of read.lines) {
+      if (line.height < last.bottom - read.rows[0].top - 1) fail(where, `Timeline/NowAndOpen: a grid line is ${line.height} px high, less than the rows it stands behind (${last.bottom - read.rows[0].top} px)`);
+    }
+  }
+
+  if (read.cadence === undefined || read.plot === undefined) fail(where, 'Timeline/DenseCadence: no cadence');
+  else if (Math.abs(read.cadence.right - (read.plot.right - 8)) > 1) fail(where, `Timeline/DenseCadence: the ticks end at ${read.cadence.right}, the lane at ${read.plot.right - 8}`);
+
+  const [first, ...others] = read.stacked;
+  if (first === undefined || others.length === 0) fail(where, 'Timeline/SeveralAxes: expected two timelines');
+  else for (const plot of others) if (Math.abs(plot.left - first.left) > 0.5 || Math.abs(plot.right - first.right) > 0.5) fail(where, `Timeline/SeveralAxes: lanes ${first.left}..${first.right} and ${plot.left}..${plot.right} differ`);
+
+  for (const [example, boxes] of [['Meter/SharedScale', read.shared], ['Meter/Default', read.pair]]) {
+    if (boxes.length < 2) fail(where, `${example}: expected two or more tracks`);
+    else if (boxes.some((box) => Math.abs(box.right - boxes[0].right) > 0.5 || Math.abs(box.width - boxes[0].width) > 0.5)) fail(where, `${example}: the tracks of one scale are ${boxes.map((box) => `${box.left}..${box.right}`).join(', ')}`);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------
 const dist = buildUiNext();
 const { server, partsUrl } = await serve(dist);
@@ -822,8 +873,8 @@ try {
       }
 
       const { page, context, errors } = await open(browser, partsUrl, viewport);
-      if (ONLY === 'glyphs' || ONLY === 'rail') {
-        await (ONLY === 'glyphs' ? glyphGeometry(page, where) : railGeometry(page, where));
+      if (ONLY === 'glyphs' || ONLY === 'rail' || ONLY === 'container') {
+        await (ONLY === 'glyphs' ? glyphGeometry(page, where) : ONLY === 'rail' ? railGeometry(page, where) : containerParts(page, where));
         if (errors.length) fail(where, `page errors: ${errors.join(' | ')}`);
         await context.close();
         continue;
@@ -836,6 +887,7 @@ try {
       await a11y(page, engineName, where);
       await ellipsisName(page, where);
       await railGeometry(page, where);
+      await containerParts(page, where);
       if (viewportName === viewportNames[0]) {
         await lane(browser, partsUrl, engineName);
         await applied(browser, partsUrl, engineName);

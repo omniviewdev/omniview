@@ -1,0 +1,79 @@
+import { Text, Timeline, type TimelineRow } from '@omniviewdev/kit';
+import styles from './Timeline.examples.module.css';
+
+const number = (value: number) => String(value);
+
+const STARTUP: readonly TimelineRow[] = [
+  { id: 'hook', label: 'Hook', meta: 'exec warmup.sh', spans: [{ from: 0, to: 4, label: 'Hook runs 4 s' }], marks: [{ at: 4, label: 'Hook done' }] },
+  {
+    id: 'probe',
+    label: 'Probe',
+    meta: 'GET :8080 /started',
+    spans: [{ from: 0, to: 10, label: 'Initial delay 10 s', shape: 'hatch' }, { from: 10, to: 60, label: 'Window 50 s', shape: 'bracket', tone: 'warning' }],
+    cadence: { from: 10, every: 5, label: 'Every 5 s' },
+    marks: [{ at: 60, label: 'Restart', icon: 'rotate-cw', tone: 'error' }],
+    value: '50 s',
+  },
+];
+
+/** Rows on one axis: a bar for work, stripes for a wait, a bracket for a window, ticks at a cadence and a glyph where something is done. A chip after each label and a value at its end; the unit is on the axis once. */
+export const Default = () => (
+  <div className={styles.frame}>
+    <Timeline label="Start" domain={[0, 120]} format={number} unit="s" rows={STARTUP} />
+  </div>
+);
+
+/** A line at the moment, over every row, while a row is still going on: its bar fades out toward the end. */
+export const NowAndOpen = () => (
+  <div className={styles.frame}>
+    <Timeline
+      label="Startup"
+      domain={[0, 300]}
+      format={number}
+      unit="s"
+      now={{ at: 120, label: 'Now', tone: 'info' }}
+      rows={[
+        { id: 'fetch', label: 'fetch', spans: [{ from: 0, to: 40, label: 'fetch 40 s', tone: 'success' }] },
+        { id: 'build', label: 'build', spans: [{ from: 40, to: 70, label: 'build 30 s', tone: 'error' }], marks: [{ at: 70, label: 'Exit 1', icon: 'close', tone: 'error' }] },
+        { id: 'serve', label: 'serve', spans: [{ from: 70, to: 120, label: 'serve, running', open: true }] },
+      ]}
+    />
+  </div>
+);
+
+const SEVERAL: ReadonlyArray<{ readonly label: string; readonly rows: readonly TimelineRow[] }> = [
+  { label: 'Start', rows: [{ id: 'delay', label: 'Delay', meta: 'GET :8080 /ready', spans: [{ from: 0, to: 10, label: 'Delay 10 s', shape: 'hatch' }], cadence: { from: 10, every: 5, label: 'Every 5 s' }, value: '10 s' }] },
+  {
+    label: 'Stop',
+    rows: [
+      { id: 'hook', label: 'Hook', meta: 'sleep 5 s', spans: [{ from: 0, to: 5, label: 'Hook 5 s', tone: 'purple' }] },
+      { id: 'grace', label: 'Grace', spans: [{ from: 0, to: 30, label: 'Grace 30 s', shape: 'bracket' }], marks: [{ at: 30, label: 'Killed', icon: 'close', tone: 'error' }], value: '30 s' },
+    ],
+  },
+];
+
+/** Timelines stacked with one label width, one chip width and each its own axis: the lanes start and end at the same places, so equal times stand at equal places. */
+export const SeveralAxes = () => (
+  <div className={styles.frame}>
+    {SEVERAL.map((entry) => (
+      <div key={entry.label} className={styles.frame}>
+        <Text variant="title">{entry.label}</Text>
+        <Timeline label={entry.label} domain={[0, 30]} format={number} unit="s" labelWidth={96} rows={entry.rows} />
+      </div>
+    ))}
+  </div>
+);
+
+/** A cadence is one box that runs to the end of its axis, whatever its step: where the ticks would be closer than 4 px every k-th check is drawn, and a cadence that starts before the axis begins at its first tick. */
+export const DenseCadence = () => (
+  <div className={styles.frame}>
+    <Timeline label="Checks" domain={[0, 600]} format={number} unit="s" labelWidth={160} rows={[{ id: 'fast', label: 'Every second', cadence: { from: 0, every: 1, label: 'Every second' } }, { id: 'slow', label: 'Every 30 s', cadence: { from: -10, every: 30, label: 'Every 30 s' } }]} />
+  </div>
+);
+
+/** No row to draw: the axis stands alone. */
+export const Empty = () => (
+  <div className={styles.frame}>
+    <Timeline label="Nothing yet" domain={[0, 90]} format={number} unit="s" rows={[]} />
+  </div>
+);

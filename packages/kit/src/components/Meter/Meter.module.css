@@ -1,0 +1,256 @@
+@layer ov.components {
+  /* The track and the value beside it, on one line. The track takes what the value leaves, and the value has a least width the caller chooses (`valueWidth`), so meters of one column that pass the same one have
+     tracks of one length whatever their values say. The height is one of three: a micro bar of 4 px (the mock's cell bar), a standard bar of 12 px, a tall bar of 24 px that has room for a word. The fade of an
+     open end runs toward the end of the track in either direction of writing. */
+  .root {
+    --_height: 12px;
+    --_direction: to right;
+
+    display: flex;
+    box-sizing: border-box;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .root:dir(rtl) {
+    --_direction: to left;
+  }
+
+  .root[data-ov-size='micro'] {
+    --_height: 4px;
+  }
+
+  .root[data-ov-size='standard'] {
+    --_height: 12px;
+  }
+
+  .root[data-ov-size='tall'] {
+    --_height: 24px;
+  }
+
+  .track {
+    position: relative;
+    display: block;
+    flex: 1 1 auto;
+    min-inline-size: 60px;
+    block-size: var(--_height);
+  }
+
+  /* The empty track. An open end fades it out; the marks stay whole where the quantity goes on. */
+  .rail {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-progress-track);
+  }
+
+  .root[data-ov-end='open'] > .track > .rail {
+    mask-image: linear-gradient(var(--_direction), var(--ov-fg) 60%, transparent);
+  }
+
+  /* The amounts fade over the last 16 px as well, so that an amount that reaches the end of the scale (the largest on it) still reads as open. */
+  .root[data-ov-end='open'] > .track > .fills {
+    mask-image: linear-gradient(var(--_direction), var(--ov-fg) calc(100% - 16px), transparent);
+  }
+
+  /* The amounts are clipped to the track's rounded box; the marks are not, so that a mark can stand out of the bar's top and bottom. */
+  .fills {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: var(--ov-radius-mark);
+  }
+
+  /* An amount: its place and its length are data (the share of the track, in percent). Its fill and the ink of a word on it are two private properties that the tone sets. The part is a size container,
+     so that a word in it is shown only while the part is wide enough for it. */
+  .part {
+    --_fill: var(--ov-accent);
+    --_ink: var(--ov-fg-over-accent);
+
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(var(--_start, 0) * 1%);
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    inline-size: calc(var(--_size, 0) * 1%);
+    container-type: inline-size;
+    background-color: var(--_fill);
+    color: var(--_ink);
+  }
+
+  /* A part that has no length draws nothing, not even its edge. */
+  .part[data-ov-empty='true'] {
+    display: none;
+  }
+
+  /* Parts are told apart by a 1 px edge of the surface between them. */
+  .part + .part {
+    border-inline-start: 1px solid var(--ov-bg-island);
+  }
+
+  .part[data-ov-tone='success'] {
+    --_fill: var(--ov-success-fg);
+    --_ink: var(--ov-fg-on-data);
+  }
+
+  .part[data-ov-tone='warning'] {
+    --_fill: var(--ov-warning-fg);
+    --_ink: var(--ov-fg-on-data);
+  }
+
+  .part[data-ov-tone='error'] {
+    --_fill: var(--ov-error-fg);
+    --_ink: var(--ov-fg-on-data);
+  }
+
+  .part[data-ov-tone='info'],
+  .part[data-ov-tone='blue'] {
+    --_fill: var(--ov-link);
+    --_ink: var(--ov-fg-on-data);
+  }
+
+  .part[data-ov-tone='muted'] {
+    --_fill: var(--ov-fg-secondary);
+    --_ink: var(--ov-fg-on-data);
+  }
+
+  .part[data-ov-tone='neutral'],
+  .part[data-ov-tone='gray'] {
+    --_fill: var(--ov-fg-muted);
+    --_ink: var(--ov-fg-on-data);
+  }
+
+  .part[data-ov-tone='green'] {
+    --_fill: var(--ov-success-fg);
+    --_ink: var(--ov-fg-on-data);
+  }
+
+  .part[data-ov-tone='amber'] {
+    --_fill: var(--ov-warning-fg);
+    --_ink: var(--ov-fg-on-data);
+  }
+
+  .part[data-ov-tone='red'] {
+    --_fill: var(--ov-error-fg);
+    --_ink: var(--ov-fg-on-data);
+  }
+
+  .part[data-ov-tone='purple'] {
+    --_fill: var(--ov-chart-purple);
+    --_ink: var(--ov-fg-on-data);
+  }
+
+  .part[data-ov-tone='cyan'] {
+    --_fill: var(--ov-chart-teal);
+    --_ink: var(--ov-fg-on-data);
+  }
+
+  /* An amount that is derived or assumed is stripes of its colour on the bare track, so that it never reads as a stated one. */
+  .part[data-ov-hatch='true'] {
+    --_ink: var(--ov-fg);
+
+    background-color: transparent;
+    background-image: repeating-linear-gradient(135deg, var(--_fill) 0 2px, transparent 2px 5px);
+  }
+
+  /* The word of a part: 12/16 on one line, cut at its end, and gone when the part is narrower than a glyph and its edges. */
+  .text {
+    min-inline-size: 0;
+    padding-inline: var(--ov-spacing-4);
+    overflow: hidden;
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-12);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  @container (inline-size < 28px) {
+    .text {
+      display: none;
+    }
+  }
+
+  /* A mark: a 2 px line across the track, standing 2 px out of it above and below, on the track even at its ends. Its box is wider than its line, so that it can be pointed at. */
+  .mark {
+    --_tone: var(--ov-fg);
+
+    position: absolute;
+    inset-block: -2px;
+    inset-inline-start: calc((100% - 2px) * var(--_at, 0) / 100);
+    inline-size: 2px;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--_tone);
+  }
+
+  .mark::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline: -3px;
+  }
+
+  .mark[data-ov-tone='success'] {
+    --_tone: var(--ov-success-fg);
+  }
+
+  .mark[data-ov-tone='warning'] {
+    --_tone: var(--ov-warning-fg);
+  }
+
+  .mark[data-ov-tone='error'] {
+    --_tone: var(--ov-error-fg);
+  }
+
+  .mark[data-ov-tone='info'] {
+    --_tone: var(--ov-link);
+  }
+
+  .mark[data-ov-tone='muted'] {
+    --_tone: var(--ov-fg-secondary);
+  }
+
+  .mark[data-ov-tone='neutral'] {
+    --_tone: var(--ov-fg-muted);
+  }
+
+  .mark[data-ov-dashed='true'] {
+    background-color: transparent;
+    background-image: repeating-linear-gradient(180deg, var(--_tone) 0 3px, transparent 3px 5px);
+  }
+
+  /* The value beside the bar: muted 12/16 in the figures of a table, on one line, whole. */
+  .value {
+    flex: none;
+    text-align: end;
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-12);
+    font-synthesis: none;
+    font-variant-numeric: tabular-nums;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+
+  .value[data-ov-width='4'] {
+    min-inline-size: 4ch;
+  }
+
+  .value[data-ov-width='10'] {
+    min-inline-size: 10ch;
+  }
+
+  .value[data-ov-width='18'] {
+    min-inline-size: 18ch;
+  }
+}
