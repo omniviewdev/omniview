@@ -1,15 +1,16 @@
-import { Field, FormActions, Notice, SectionCard, SecretInput, Select, Sheet, TextInput, type SelectOption } from '@omniviewdev/kit';
+import { Field, FormActions, Notice, SectionCard, SecretInput, Select, Sheet, TextArea, TextInput, type SelectOption } from '@omniviewdev/kit';
 import { useEffect, useState } from 'react';
 import { hasProblems, materialOf, problemsOf, withoutSecrets, type Declared } from './core/entry';
 import type { Row } from './core/types';
 import { ENTRY } from './core/words';
 import type { CredentialsStore } from './store';
 
-// The form that enters a stored credential, replaces what one holds, or renames it: kit `Sheet`, one `Field` for each field the plugin declares for the type (`GetCredentialDeclarations`), a secret in the kit's `SecretInput` (it draws no value and
-// echoes nothing) and the rest in a `TextInput`, grouped in the kit's sections. What a person types lives in this component's state while the form is open and is sent in the one call that keeps it: it goes to no query, no mutation hook, no
-// draft, no log, and the form is no buffer of a secret: once the host refuses, the name and what is not secret stay and the secrets are dropped (the person types them again), and another type starts with nothing typed. What was typed is kept
-// by the field's name in a `Map` (a name is the plugin's text, and `constructor` and `__proto__` are names objects have). Replacing replaces everything a credential holds (the host checks the new material against the type as a new
-// credential's), so every required field is entered again. A type with a field that takes several lines is listed and cannot be entered here yet.
+// The form that enters a stored credential, replaces what one holds, or renames it: kit `Sheet`, one `Field` for each field the plugin declares for the type (`GetCredentialDeclarations`), grouped in the kit's sections. A field is drawn as it is declared: a secret
+// in the kit's `SecretInput` (it draws no value and echoes nothing), the rest in a `TextInput`, and a field that takes several lines (a key, a certificate) in a `TextArea`, or, a secret, in `SecretInput` of several lines (it covers the text with bullets and
+// keeps it out of the page until Show), each held to the byte limit the type declares and keeping a paste as the field holds it (line endings are LF, as a textarea holds them). What a person types lives in this component's state while the form is open and is sent in the one call that keeps it: it goes to
+// no query, no mutation hook, no draft, no log, and the form is no buffer of a secret: once the host refuses, the name and what is not secret stay and the secrets are dropped (the person types them again), another type starts with nothing typed, and
+// Escape in a secret that holds text empties the box and the form with it. What was typed is kept by the field's name in a `Map` (a name is the plugin's text, and `constructor` and `__proto__` are names objects have). Replacing replaces everything a
+// credential holds (the host checks the new material against the type as a new credential's), so every required field is entered again.
 
 export type EntryMode =
   | { readonly kind: 'create' }
@@ -34,6 +35,9 @@ type EntryFormProps = EntrySheetProps & { readonly plugin: string; readonly onPl
 
 /** The longest label, in bytes, until the host has said. */
 const LABEL_BYTES = 256;
+
+/** The lines a field of several lines shows before it scrolls; the person can pull its lower edge to see more. */
+const LINES = 6;
 
 /** What a person has typed, when nothing yet. */
 const NOTHING_TYPED: ReadonlyMap<string, string> = new Map();
@@ -66,13 +70,14 @@ function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFo
   const ready = declared ?? undefined;
   const type = ready?.types.find((candidate) => candidate.id === typeId);
   const problems = problemsOf(withFields ? type : undefined, { label, values }, ready?.maxLabel ?? LABEL_BYTES, labelled);
-  const options: SelectOption[] = (ready?.types ?? []).map((candidate) => ({ value: candidate.id, label: candidate.enterable ? candidate.word : `${candidate.word} (${ENTRY.unfinished})`, disabled: !candidate.enterable }));
+  const options: SelectOption[] = (ready?.types ?? []).map((candidate) => ({ value: candidate.id, label: candidate.word }));
   const blocked =
     declared === null ? ENTRY.reading
       : ready === undefined ? ENTRY.unread
         : withFields && type === undefined ? (mode.kind === 'create' ? ENTRY.noType : ENTRY.replace.untyped)
-          : withFields && type?.enterable === false ? `${type.word}: ${ENTRY.unfinished}`
-            : undefined;
+          : undefined;
+  // A line of a key does not fit the narrow sheet: a type with a field of several lines is drawn in the standard one.
+  const several = withFields && type?.fields.some((field) => field.multiline) === true;
 
   const setValue = (name: string, text: string): void => {
     setValues((current) => new Map(current).set(name, text));
@@ -114,7 +119,7 @@ function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFo
     <Sheet
       title={ENTRY[mode.kind].title}
       icon="key-round"
-      size="narrow"
+      size={several ? 'standard' : 'narrow'}
       meta={row?.label}
       onClose={onClose}
       closeDisabledReason={pending ? 'Working' : undefined}
@@ -144,27 +149,33 @@ function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFo
               </Field>
             </SectionCard>
           ) : null}
-          {withFields && type?.enterable === true ? (
+          {withFields && type !== undefined ? (
             <SectionCard title="Values" level={3} pad>
               {type.fields.map((field) => {
                 const problem = tried ? problems.fields.get(field.name) : undefined;
+                const text = values.get(field.name) ?? '';
+                const limit = field.maxBytes > 0 ? field.maxBytes : undefined;
+                const change = (next: string): void => {
+                  setValue(field.name, next);
+                };
+
+                // Escape (or Clear) in a secret empties its box: the form forgets what it held, or the box would look empty and the host would be sent the text.
+                const forget = (): void => {
+                  setValue(field.name, '');
+                };
+
                 return (
-                  <Field key={field.name} label={field.name} required={field.required} aside={field.secret ? 'secret' : undefined} lane message={problem === undefined ? undefined : { kind: 'error', text: problem }}>
+                  <Field key={field.name} label={field.name} required={field.required} aside={field.secret ? 'secret' : undefined} layout={field.multiline ? 'stacked' : undefined} lane message={problem === undefined ? undefined : { kind: 'error', text: problem }}>
                     {field.secret ? (
-                      <SecretInput
-                        presence="unset"
-                        changed={(values.get(field.name) ?? '') !== ''}
-                        onValueChange={(text) => {
-                          setValue(field.name, text);
-                        }}
-                      />
+                      field.multiline ? (
+                        <SecretInput multiline presence="unset" changed={text !== ''} rows={LINES} maxBytes={limit} onValueChange={change} onRevert={forget} />
+                      ) : (
+                        <SecretInput presence="unset" changed={text !== ''} onValueChange={change} onRevert={forget} />
+                      )
+                    ) : field.multiline ? (
+                      <TextArea mono value={text} rows={LINES} maxBytes={limit} onValueChange={change} />
                     ) : (
-                      <TextInput
-                        value={values.get(field.name) ?? ''}
-                        onValueChange={(text) => {
-                          setValue(field.name, text);
-                        }}
-                      />
+                      <TextInput value={text} onValueChange={change} />
                     )}
                   </Field>
                 );

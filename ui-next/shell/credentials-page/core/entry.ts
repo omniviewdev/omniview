@@ -2,8 +2,8 @@ import { BOUNDS, plain } from './text';
 import type { WireDeclarations } from './types';
 import { entryOf, TYPE_WORDS } from './words';
 
-// What a person may enter, read from what the plugin declares (`GetCredentialDeclarations`): the types, each with its fields, and which of them the form can draw. A declaration has no label for a field and no display name for a type, so the form
-// names a field by its name and a type by the host's word for a canonical one, else by its id. What a person types lives in the form's state while it is open, and nowhere else: nothing here keeps, logs or echoes a value.
+// What a person may enter, read from what the plugin declares (`GetCredentialDeclarations`): the types, each with its fields. A declaration has no label for a field and no display name for a type, so the form names a field by its name and a type by the
+// host's word for a canonical one, else by its id. What a person types lives in the form's state while it is open, and nowhere else: nothing here keeps, logs or echoes a value.
 
 export type EntryField = { readonly name: string; readonly secret: boolean; readonly required: boolean; readonly multiline: boolean; readonly maxBytes: number };
 
@@ -12,8 +12,6 @@ export type EntryType = {
   /** What a person calls it: the host's word for a canonical type, else the id. */
   readonly word: string;
   readonly fields: readonly EntryField[];
-  /** The form draws one line for each field, so a type with a field that takes several lines (a key, a certificate) is listed and cannot be entered here yet. */
-  readonly enterable: boolean;
 };
 
 export type Declared = { readonly types: readonly EntryType[]; readonly maxLabel: number };
@@ -37,7 +35,7 @@ export function declaredOf(wire: WireDeclarations | null | undefined): Declared 
       const name = plain(field.name, BOUNDS.slot);
       return name === '' ? [] : [{ name, secret: field.secret, required: field.required, multiline: field.multiline, maxBytes: positive(field.maxBytes) }];
     });
-    return [{ id, word: entryOf(TYPE_WORDS, id) ?? id, fields, enterable: !fields.some((field) => field.multiline) }];
+    return [{ id, word: entryOf(TYPE_WORDS, id) ?? id, fields }];
   });
   return { types, maxLabel: positive(wire?.maxLabelBytes) || DEFAULT_LABEL };
 }
