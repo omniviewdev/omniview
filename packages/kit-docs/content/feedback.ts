@@ -31,6 +31,16 @@ export const entries = {
       'A table loads through DataTable and DataView instead: they keep their header and draw placeholder rows as tall as real rows.',
     ],
   },
+  Pending: {
+    category: 'Primitives',
+    summary: 'A word or a Status that the stylesheet shows 250 ms after it mounts, so a quick read never flashes it.',
+    guidance: [
+      'Use it for an indicator that is mere text or a Status, such as “Reading connections…”, where the wait has no end the view needs to know about. It is in the page from the start and costs no state, no timer and no render.',
+      'The stylesheet shows it 250 ms after it mounts with a 150 ms fade; under reduced motion it appears at 250 ms with no fade. A load that is faster than that never shows it.',
+      'Use usePendingVisible instead where the wait has an end that decides whether the indicator shows at all. Use LoadingRegion for a region of placeholder bars.',
+      'Props are closed: children only, no className and no style. data-* passes through.',
+    ],
+  },
   StaleIndicator: {
     category: 'Primitives',
     summary: 'The warning glyph a page shows when its rows may be out of date.',
