@@ -21,6 +21,9 @@ function rig(options: { readonly native?: boolean; readonly load?: string; reado
   const granted = new Map<string, GraphHistorySubscribeRequest>();
   const asked: GraphHistorySubscribeRequest[] = [];
   const released: string[] = [];
+  const reported: unknown[] = [];
+  let turnsRefused = false;
+  let documentBroken = false;
   let counter = 0;
   let refuse = options.refuse ?? false;
   let handler: ((payload: unknown) => void) | undefined;
@@ -66,7 +69,15 @@ function rig(options: { readonly native?: boolean; readonly load?: string; reado
         handler = undefined;
       };
     },
-    document: Object.defineProperty(target(document.listeners), 'visibilityState', { get: () => document.visibilityState }),
+    document: Object.defineProperty(target(document.listeners), 'visibilityState', {
+      get: () => {
+        if (documentBroken) {
+          throw new Error('the document is gone');
+        }
+
+        return document.visibilityState;
+      },
+    }),
     page: target(page.listeners),
     onReconnect:
       options.events?.subscribe ??
@@ -88,6 +99,10 @@ function rig(options: { readonly native?: boolean; readonly load?: string; reado
     native: options.native ?? false,
     load: options.load ?? 'load-1',
     schedule: (task: () => void) => {
+      if (turnsRefused) {
+        throw new TypeError('Illegal invocation');
+      }
+
       tasks.push(task);
     },
     delay: (task: () => void, milliseconds: number) => {
@@ -96,6 +111,9 @@ function rig(options: { readonly native?: boolean; readonly load?: string; reado
       return () => {
         wait.cancelled = true;
       };
+    },
+    report: (error: unknown) => {
+      reported.push(error);
     },
   } as unknown as GraphHistoryFollowerDeps;
   const follower = createGraphHistoryFollower(deps);
@@ -109,6 +127,8 @@ function rig(options: { readonly native?: boolean; readonly load?: string; reado
     asked,
     /** What the page let go of at the host, in order: an interest the host let go of itself is none of them. */
     released,
+    /** What the follower said through its report, in order. */
+    reported,
     /** What the host's event comes to, with the name of the window that emitted it when it was not the host. */
     told: (payload: unknown, sender?: string): void => {
       handler?.(sender === undefined ? { data: payload } : { data: payload, sender });
@@ -141,6 +161,14 @@ function rig(options: { readonly native?: boolean; readonly load?: string; reado
     },
     refuse: (value: boolean): void => {
       refuse = value;
+    },
+    /** The platform refuses to run a turn of the event loop, as a function that is called on the wrong object does. */
+    refuseTurns: (value: boolean): void => {
+      turnsRefused = value;
+    },
+    /** The page can no longer say whether it is shown. */
+    breakDocument: (value: boolean): void => {
+      documentBroken = value;
     },
     /** The waits that are pending before an ask is made again, in the order they were made. */
     waits: (): number[] => pending().map((wait) => wait.milliseconds),
@@ -366,7 +394,7 @@ describe('when a page is told', () => {
     expect([...host.granted.keys()]).not.toContain(first);
   });
 
-  it('does not let a page that throws keep the others from being told', async () => {
+  it('does not let a page that throws keep the others from being told, and says what it threw', async () => {
     const host = rig();
     const page = heard();
     host.follower.onChange(NORTH, () => {
@@ -374,13 +402,107 @@ describe('when a page is told', () => {
     });
     host.follower.onChange(NORTH, page.listener);
     await settle();
+    host.turn();
+    host.reported.length = 0;
+    page.calls.length = 0;
 
     host.told(signal({ record: true }));
     host.turn();
     expect(page.calls).toHaveLength(1);
-    expect(() => {
-      host.turn();
-    }).toThrow('a page that throws');
+    expect(host.reported.map(String)).toEqual(['Error: a page that throws']);
+  });
+
+  it('does not let a page that watches whether it is live, and throws, keep the others from hearing', async () => {
+    const host = rig();
+    const lives: boolean[] = [];
+    host.follower.onChange(NORTH, () => undefined);
+    host.follower.onLive(NORTH, (live) => {
+      if (live) {
+        throw new Error('a page that throws when it hears that it is live');
+      }
+    });
+    host.follower.onLive(NORTH, (live) => lives.push(live));
+    await settle();
+    expect(lives).toEqual([false, true]);
+    expect(host.reported.map(String)).toEqual(['Error: a page that throws when it hears that it is live']);
+  });
+});
+
+// What is told is told in a turn of the event loop that the platform runs. When it cannot be asked for, the follower must not go on as if it were: it used to set its flag, fail, and be told of nothing again, and the page said nothing of it.
+describe('when what a page is told cannot reach it', () => {
+  it('is not live, says why once, and is live again when a turn runs', async () => {
+    const host = rig();
+    const lives: boolean[] = [];
+    host.follower.onChange(NORTH, () => undefined);
+    host.follower.onLive(NORTH, (live) => lives.push(live));
+    await settle();
+    host.turn();
+    expect(lives).toEqual([false, true]);
+
+    host.refuseTurns(true);
+    host.told(signal({ record: true }));
+    expect(lives, 'a page that cannot be told draws that it is not live').toEqual([false, true, false]);
+    expect(host.reported.map(String)).toEqual(['TypeError: Illegal invocation']);
+
+    host.told(signal({ record: true }));
+    host.told(signal({ recording: true }));
+    expect(host.reported, 'the failure is said once for as long as it lasts, and not for each signal').toHaveLength(1);
+    expect(lives).toEqual([false, true, false]);
+
+    host.refuseTurns(false);
+    host.told(signal({ record: true }));
+    host.turn();
+    expect(lives, 'a turn that ran ends it').toEqual([false, true, false, true]);
+  });
+
+  it('does not wait on a turn that was never asked for: what came meanwhile is told when the next one is', async () => {
+    const host = rig();
+    const page = heard();
+    host.follower.onChange(NORTH, page.listener, { data: true });
+    await settle();
+    host.turn();
+    page.calls.length = 0;
+
+    host.refuseTurns(true);
+    host.told(signal({ record: true }));
+    host.told(signal({ recording: true }));
+    host.refuseTurns(false);
+    host.told(signal({ data: true }));
+    host.turn();
+    expect(page.calls, 'everything that came while turns were refused is told together, once').toEqual([EVERYTHING]);
+
+    host.told(signal({ data: true }));
+    host.turn();
+    expect(page.calls, 'and the flag is not left set: the next signal is told').toEqual([EVERYTHING, { data: true, recording: false, record: false }]);
+  });
+
+  it('says a failure of the telling itself once, is not live for as long as it lasts, and is told again when it passes', async () => {
+    const host = rig();
+    const page = heard();
+    const lives: boolean[] = [];
+    host.follower.onChange(NORTH, page.listener);
+    host.follower.onLive(NORTH, (live) => lives.push(live));
+    await settle();
+    host.turn();
+    page.calls.length = 0;
+
+    host.breakDocument(true);
+    host.told(signal({ record: true }));
+    host.turn();
+    expect(lives).toEqual([false, true, false]);
+    expect(host.reported.map(String)).toEqual(['Error: the document is gone']);
+
+    host.told(signal({ record: true }));
+    host.turn();
+    expect(host.reported, 'the same failure is not said again while it lasts').toHaveLength(1);
+    expect(lives, 'and the page does not flap').toEqual([false, true, false]);
+    expect(page.calls).toEqual([]);
+
+    host.breakDocument(false);
+    host.told(signal({ record: true }));
+    host.turn();
+    expect(lives).toEqual([false, true, false, true]);
+    expect(page.calls, 'what came while it lasted is told').toEqual([{ data: false, recording: false, record: true }]);
   });
 });
 

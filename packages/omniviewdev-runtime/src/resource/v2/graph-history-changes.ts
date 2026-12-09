@@ -28,6 +28,13 @@ import type { GraphHistorySubscribeRequest } from './graph-history';
 // names the interests it let go of by their identifiers, which it made when it granted them and which are used once, and not the page loads, whose identifiers a page chooses: a page drops the interests it is told of and no others, so that a notice that comes after the
 // page took another interest does not end that one, and an identifier that a window made up names nothing of this page. An interest that is named before the page has read the answer to the ask that took it is dropped when the answer is read.
 //
+// WHEN A PAGE CANNOT BE TOLD. What is told is told in a turn of the event loop that the follower asks the page's platform for (`schedule`). When that cannot be asked for, or the telling fails in a way that is not a page's own, nothing can be told: every page that follows draws that
+// it is not live, and the failure is said once for as long as it lasts, to the page's global error handler (`report`), which is where the app logs what it hears. A page that is told nothing and shows nothing of it is the failure this is for. The next signal asks again, and a turn
+// that runs ends it. A page whose own listener throws is not that: it is said, and the others are told.
+//
+// THE PLATFORM'S FUNCTIONS. A function of the platform (`queueMicrotask`, `setTimeout`, `crypto.randomUUID`, a method of the document or of the window) is refused by the engine when it is called on an object that is not the page's own ("Illegal invocation"), and
+// `deps.schedule(task)` calls a member of `deps` on `deps`. So none is stored as a member and called through it: each is called as itself, inside a function of this module's own, where `this` is nobody's.
+//
 // WHO IS HEARD. Only what the host emitted: Wails names the window that emitted an event (`sender`), empty when the host did, and an event of this name that has a sender was emitted by a window or by a plugin's code, which says nothing of the host's history.
 
 /** The host's event, `GraphHistoryChangedPayload`. */
@@ -101,6 +108,8 @@ export type GraphHistoryFollowerDeps = {
   readonly schedule: (task: () => void) => void;
   /** Runs a task after a time, and answers the function that cancels it: a refused ask is made again by it. */
   readonly delay: (task: () => void, milliseconds: number) => () => void;
+  /** Says an error where the page's global error handler hears it, as an uncaught exception is heard: a page whose listener threw, and a window whose pages cannot be told. It does not depend on `schedule`. */
+  readonly report: (error: unknown) => void;
 };
 
 type Flags = { readonly data: boolean; readonly recording: boolean; readonly record: boolean };
@@ -165,6 +174,8 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
   const entries = new Map<string, Entry>();
   let detach: (() => void) | undefined;
   let scheduled = false;
+  // Whether what a page is told can reach it at all: false from the moment a turn of the event loop could not be asked for until one has run.
+  let undeliverable = false;
   let linkDown = false;
   // Interests are let go while the page is not shown (`pagehide`): a page that is hidden by the back button keeps its listeners and takes the interests again when it is shown.
   let released = false;
@@ -179,41 +190,81 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
 
   const wantsData = (entry: Entry): boolean => [...entry.listeners].some((listener) => listener.data);
 
+  /** Says an error where it can be seen. What says it must not be able to stop the follower. */
+  const say = (error: unknown): void => {
+    try {
+      deps.report(error);
+    } catch {
+      // There is nothing left to say it with.
+    }
+  };
+
   const refresh = (entry: Entry): void => {
     // The interest the host holds serves a page that reads only when it has data.
     const granted = entry.interest?.id !== undefined && (entry.interest.data || !wantsData(entry));
-    const live = !released && (deps.native || !linkDown) && granted;
+    const live = !released && !undeliverable && (deps.native || !linkDown) && granted;
     if (live !== entry.live) {
       entry.live = live;
       for (const watcher of [...entry.watchers]) {
-        watcher(live);
+        try {
+          watcher(live);
+        } catch (error) {
+          // A page that throws is not the others' business.
+          say(error);
+        }
       }
     }
   };
 
-  const flush = (): void => {
-    scheduled = false;
-    if (hidden()) {
+  const refreshAll = (): void => {
+    for (const entry of [...entries.values()]) {
+      refresh(entry);
+    }
+  };
+
+  /** Pages that cannot be told are not live, and say so for as long as it lasts; the failure is said once for that long, and not for every signal that comes after it. */
+  const failedToDeliver = (error: unknown): void => {
+    if (undeliverable) {
       return;
     }
 
-    for (const entry of [...entries.values()]) {
-      for (const listener of [...entry.listeners]) {
-        const { pending } = listener;
-        if (pending === undefined) {
-          continue;
-        }
+    undeliverable = true;
+    refreshAll();
+    say(error);
+  };
 
-        listener.pending = undefined;
-        try {
-          listener.fn(pending);
-        } catch (error) {
-          // A page that throws is not the others' business: it is raised where it can be seen, after the rest have been told.
-          deps.schedule(() => {
-            throw error;
-          });
+  const flush = (): void => {
+    scheduled = false;
+    try {
+      const away = hidden();
+      if (undeliverable) {
+        // A turn of the event loop that was asked for has run, and the page could be asked whether it is shown: pages can be told again.
+        undeliverable = false;
+        refreshAll();
+      }
+
+      if (away) {
+        return;
+      }
+
+      for (const entry of [...entries.values()]) {
+        for (const listener of [...entry.listeners]) {
+          const { pending } = listener;
+          if (pending === undefined) {
+            continue;
+          }
+
+          listener.pending = undefined;
+          try {
+            listener.fn(pending);
+          } catch (error) {
+            // A page that throws is not the others' business: it is said where it can be seen, after the rest have been told.
+            say(error);
+          }
         }
       }
+    } catch (error) {
+      failedToDeliver(error);
     }
   };
 
@@ -227,7 +278,18 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     listener.pending = { data: (pending?.data ?? false) || own.data, recording: (pending?.recording ?? false) || own.recording, record: (pending?.record ?? false) || own.record };
     if (!scheduled) {
       scheduled = true;
-      deps.schedule(flush);
+      let asked = false;
+      try {
+        deps.schedule(flush);
+        asked = true;
+      } catch (error) {
+        failedToDeliver(error);
+      } finally {
+        // A turn that was not asked for will never clear the flag, and nothing would be told again.
+        if (!asked) {
+          scheduled = false;
+        }
+      }
     }
   };
 
@@ -566,6 +628,18 @@ function runsNatively(scope: unknown): boolean {
   }
 }
 
+/** Raises an error where the page's global error handler hears it, as an uncaught exception is heard (the app logs what it hears there). */
+function reportToPage(error: unknown): void {
+  if (typeof reportError === 'function') {
+    reportError(error);
+    return;
+  }
+
+  setTimeout(() => {
+    throw error;
+  }, 0);
+}
+
 let page: GraphHistoryWatcher | undefined;
 
 /** The watcher of this page, made on the first ask: one for the window and every page and plugin in it. */
@@ -585,13 +659,17 @@ export function graphHistoryFollower(): GraphHistoryFollower {
     observeLink: observeEventsLink,
     native: runsNatively(window),
     load: crypto.randomUUID(),
-    schedule: queueMicrotask,
+    // Each function of the platform is called as itself, in a function of ours: stored as a member of this object and called as `deps.schedule(task)`, it would be called on the object, which the engine refuses.
+    schedule: (task) => {
+      queueMicrotask(task);
+    },
     delay: (task, milliseconds) => {
       const timer = setTimeout(task, milliseconds);
       return () => {
         clearTimeout(timer);
       };
     },
+    report: reportToPage,
   });
   return page;
 }
