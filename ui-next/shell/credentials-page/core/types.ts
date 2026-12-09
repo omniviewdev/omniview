@@ -76,6 +76,39 @@ export type WireBindingResult = {
   readonly restart?: unknown;
 };
 
+/** An issuer a running plugin declares (`ListCredentialIssuers`): the type it makes, whether the host serves it and why not, the typed parameters it declares and the credentials it reads (its inputs). All of it is the plugin's own text. */
+export type WireIssuer = {
+  readonly plugin: string;
+  readonly issuer: string;
+  readonly produces: string;
+  readonly serving: boolean;
+  readonly reason: string;
+  readonly parameters?: ReadonlyArray<{ readonly name: string; readonly required: boolean; readonly format: string }> | null | undefined;
+  readonly inputs?: ReadonlyArray<{ readonly name: string; readonly accepts: readonly string[] | null }> | null | undefined;
+};
+
+/** One thing an issuer offers to make a credential of (`ListCredentialCandidates`), as the issuer describes it: text of the plugin's, held to printable text by the SDK. It holds no material. */
+export type WireCandidate = {
+  readonly key: string;
+  readonly type: string;
+  readonly identityLabel: string;
+  readonly provenance: string;
+  readonly privilegeTier?: { readonly scale: string; readonly ordinal: number } | null | undefined;
+  readonly targetClaims?: ReadonlyArray<{ readonly kind: string; readonly value: string }> | null | undefined;
+};
+
+/** What a person chose to have a credential issued for a plugin's connections (`CreateIssuedCredentialRequest`). */
+export type WireIssuedRequest = {
+  readonly issuerPlugin: string;
+  readonly issuer: string;
+  readonly parameters: { readonly candidate: string; readonly maxLeaseSeconds: number };
+  /** The values of the typed parameters the issuer declares, by name. */
+  readonly issuerParameters: Readonly<Record<string, string>>;
+  /** The credentials that fill the issuer's inputs, by the name of the input: ids of credentials of the issuer's plugin. */
+  readonly inputs: Readonly<Record<string, string>>;
+  readonly label: string;
+};
+
 /**
  * The credential service as the page needs it: a seam, so that a test and the probe's fixture answer from memory (`testing.ts`). The production one is `service.ts`.
  * Every read takes the signal that ends it: a read may wait on the keychain's prompt for as long as the person takes (the host holds the store's lock meanwhile), so a person must be able to give up on one.
@@ -109,6 +142,14 @@ export type CredentialsClient = {
   readonly bind: (plugin: string, connection: string, slot: string, credential: string, apply: ApplyMode) => Promise<WireBindingResult>;
   /** `ClearCredentialBinding`: binds the slot to nothing (a damaged record of the connection's bindings is removed by it, whatever slot is given). Answers and rejects as `bind` does. */
   readonly unbind: (plugin: string, connection: string, slot: string, apply: ApplyMode) => Promise<WireBindingResult>;
+  /** `ListCredentialIssuers`: the issuers the plugins that run declare, and whether the host serves each. */
+  readonly issuers: (signal: AbortSignal) => Promise<readonly WireIssuer[] | null>;
+  /** `ListCredentialCandidates`: what an issuer offers to make a credential of. It asks the issuer (a deadline of ten seconds is the host's), so it may fail in the issuer's own ways, told by the host's fixed codes. */
+  readonly candidates: (issuerPlugin: string, issuer: string, signal: AbortSignal) => Promise<readonly WireCandidate[] | null>;
+  /** `CreateIssuedCredential`: keeps a recipe of a credential the issuer makes for the plugin, and answers its id. Nothing is issued by it. Rejects with the host's error. */
+  readonly createIssued: (plugin: string, request: WireIssuedRequest) => Promise<string>;
+  /** `ResetIssuedCredential`: makes the host ask the issuer again for a credential it stopped asking for. Answers whether it had stopped; rejects with the host's error. */
+  readonly resetRecipe: (plugin: string, id: string) => Promise<{ readonly reset: boolean }>;
   /** Calls `listener` when the page's events connection came back after it dropped (server mode: nothing told while it was down is replayed). Absent where there is no such connection. */
   readonly onReconnect?: ((listener: () => void) => () => void) | undefined;
 };

@@ -4,7 +4,7 @@ import { ListPage, type ListFilterDefinition, type PageMemory } from '../../page
 import { filters, searchTextOf } from './catalog';
 import { stampOf } from './core/text';
 import type { Row } from './core/types';
-import { ENTRY, PAGE, SLOTS } from './core/words';
+import { ENTRY, ISSUED, PAGE, SLOTS } from './core/words';
 import styles from './CredentialsPage.module.css';
 import { tileOf } from './look';
 import { sourceOf } from './source';
@@ -170,11 +170,12 @@ type ListProps = {
   readonly onNew: () => void;
   /** Why a new credential cannot be made now; absent when it can. */
   readonly newReason: string | undefined;
-  /** The header's other command: the same facts from the connections' side. */
+  /** The header's other commands: a new issued credential (which says why where it cannot be made, as a new credential does), and the same facts from the connections' side. */
+  readonly onIssued: () => void;
   readonly onConnections: () => void;
 };
 
-export function CredentialsList({ snapshot, store, memory, onNew, newReason, onConnections }: ListProps) {
+export function CredentialsList({ snapshot, store, memory, onNew, newReason, onIssued, onConnections }: ListProps) {
   const source = useMemo(() => sourceOf(snapshot, store), [snapshot, store]);
   // The header's one filled command, which says why where it cannot be used now, and the one that shows the connections' side.
   const definition = useMemo<ListFilterDefinition<Row>>(
@@ -182,10 +183,13 @@ export function CredentialsList({ snapshot, store, memory, onNew, newReason, onC
       ...DEFINITION,
       commands: {
         primary: { id: 'new-credential', label: ENTRY.create.title, icon: 'plus', onSelect: onNew, disabledReason: newReason },
-        secondary: [{ id: 'connections', label: SLOTS.open, icon: 'plug', onSelect: onConnections }],
+        secondary: [
+          { id: 'new-issued', label: ISSUED.open, icon: 'plus', onSelect: onIssued, disabledReason: newReason },
+          { id: 'connections', label: SLOTS.open, icon: 'plug', onSelect: onConnections },
+        ],
       },
     }),
-    [onNew, newReason, onConnections],
+    [onNew, newReason, onIssued, onConnections],
   );
   const choice = useMemo<Choice>(() => ({ selected: snapshot.selected?.key, select: store.select, retry: store.retry }), [snapshot.selected?.key, store]);
   return (

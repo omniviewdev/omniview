@@ -63,6 +63,17 @@ export const credentialsClient: CredentialsClient = {
   // The change of a binding a person confirmed in the sheet. The host binds the slot of the plugin's connection (or clears it) and says what became of the connection; a refusal rejects with the host's error. The mode is one of the two the host knows: when a connection that runs takes it.
   bind: async (plugin, connection, slot, credential, apply) => CredentialService.SetCredentialBinding(plugin, connection, slot, credential, applied(apply)),
   unbind: async (plugin, connection, slot, apply) => CredentialService.ClearCredentialBinding(plugin, connection, slot, applied(apply)),
+  // The issuers the plugins that run declare, what one offers, the recipe a person made of a candidate (the host keeps it; nothing is issued by it) and the order to ask an issuer again for one it stopped asking for.
+  issuers: async (signal) => {
+    signal.throwIfAborted();
+    return abortable(CredentialService.ListCredentialIssuers(), signal);
+  },
+  candidates: async (issuerPlugin, issuer, signal) => {
+    signal.throwIfAborted();
+    return abortable(CredentialService.ListCredentialCandidates(issuerPlugin, issuer), signal);
+  },
+  createIssued: async (plugin, request) => String((await CredentialService.CreateIssuedCredential(plugin, request)).id),
+  resetRecipe: async (plugin, id) => CredentialService.ResetIssuedCredential(plugin, id),
   bindings: async (plugin, connection, signal) => {
     signal.throwIfAborted();
     return abortable(CredentialService.ListCredentialBindings(plugin, connection), signal);

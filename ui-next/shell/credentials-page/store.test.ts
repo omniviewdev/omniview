@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { boundTo } from './core/bindings';
+import type { IssuerFacts } from './core/issuers';
 import type { CredentialsSnapshot } from './store';
 import { COALESCE_MS, createCredentialsStore, WAIT_MS, type CredentialsStore } from './store';
 import { connection, createTwin, fakeConnections, filled, FILLED_CONNECTIONS, manualClock, refusal, storeError, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
@@ -962,3 +963,91 @@ describe('a change of a binding a person confirmed', () => {
   });
 });
 
+describe('the issued credentials a person makes, and asking an issuer again', () => {
+  const REQUEST = { issuerPlugin: 'delta-vault', issuer: 'tokens', parameters: { candidate: 'renewable', maxLeaseSeconds: 900 }, issuerParameters: { audience: 'https://deploy.example' }, inputs: { login: 'cr-vault-login' }, label: 'ci robot' };
+  const asked = (twin: Twin, name: 'createIssued' | 'resetRecipe' | 'issuers' | 'candidates') => twin.calls.filter((call) => call.name === name);
+  const first = async (store: CredentialsStore): Promise<IssuerFacts> => {
+    const issuer = (await store.issuers())?.[0];
+    if (issuer === undefined) {
+      throw new Error('The twin lists no issuer.');
+    }
+
+    return issuer;
+  };
+
+  it('lists the issuers of the plugins that run, with the ones the host does not serve and why, and nothing for a host that cannot say or a plugin that does not run', async () => {
+    const { twin, store } = setup();
+    const issuers = await store.issuers();
+    expect(issuers?.map((issuer) => `${issuer.issuer}:${issuer.serving ? 'served' : issuer.reason}`)).toEqual(['tokens:served', 'certs:served', 'sso:asks-a-person', 'burst:revokes']);
+    expect(issuers?.[0]).toMatchObject({ plugin: 'delta-vault', produces: 'core.bearer/v1', parameters: [{ name: 'audience', required: true }, { name: 'scope', required: false }], inputs: [{ name: 'login', accepts: ['delta.login/v1'] }] });
+    twin.fail('issuers', undefined, new Error('down'));
+    expect(await store.issuers()).toBeUndefined();
+    twin.fail('issuers', undefined, undefined);
+    twin.set({ plugins: filled(NOW).plugins.map((plugin) => (plugin.id === 'delta-vault' ? { ...plugin, running: false } : plugin)) });
+    expect(await store.issuers()).toEqual([]);
+  });
+
+  it('asks an issuer for its candidates in the order a person reads them, says a failure in the host\'s own words and nothing the issuer said, and gives an ask up', async () => {
+    const { twin, store } = setup();
+    const tokens = await first(store);
+    const answer = await store.candidates(tokens, new AbortController().signal);
+    expect(answer.kind === 'ok' ? answer.candidates.map((candidate) => candidate.label) : answer).toEqual(['Read-only auditor', 'Deploy robot', 'Ad hoc token']);
+    expect(asked(twin, 'candidates')).toMatchObject([{ plugin: 'delta-vault', issuer: 'tokens' }]);
+    twin.fail('candidates', 'delta-vault', refusal('omniview:credential/issuer', 'CREDENTIAL_ISSUER_FAILED', 502, 'The issuer did not answer. Try again.'));
+    expect(await store.candidates(tokens, new AbortController().signal)).toEqual({ kind: 'failed', text: 'The issuer did not answer. Try again.' });
+    twin.fail('candidates', 'delta-vault', undefined);
+    twin.hold('candidates', 'delta-vault');
+    const controller = new AbortController();
+    const pending = store.candidates(tokens, controller.signal);
+    await turns();
+    controller.abort();
+    expect(await pending).toEqual({ kind: 'cancelled' });
+  });
+
+  it('keeps a recipe once: the host gets what was chosen, the main area says nothing is issued yet, the new credential is the one on screen, and the plugin is read again', async () => {
+    const { twin, store, show } = setup();
+    show();
+    await idle(store);
+    expect(await store.createIssued('atlas', REQUEST)).toBeUndefined();
+    await idle(store);
+    expect(asked(twin, 'createIssued')).toMatchObject([{ plugin: 'atlas', issuer: 'tokens', candidate: 'renewable', label: 'ci robot', seconds: 900, parameters: { audience: 'https://deploy.example' }, inputs: { login: 'cr-vault-login' } }]);
+    expect(snapshot(store)).toMatchObject({ change: { tone: 'info', title: 'Created' }, body: { kind: 'panel', panel: { id: 'changed', action: 'done' } }, selected: { label: 'ci robot', kind: 'issued', typeWord: 'Bearer token' } });
+    store.dismissChange();
+    expect(snapshot(store).rows.map((row) => row.label)).toContain('ci robot');
+  });
+
+  it('says why the host refused in its own sentence, keeps nothing, and leaves the main area as it was', async () => {
+    const { twin, store, show } = setup();
+    show();
+    await idle(store);
+    expect(await store.createIssued('atlas', { ...REQUEST, parameters: { candidate: 'not-offered', maxLeaseSeconds: 0 } })).toBe('The issuer does not offer that candidate. Reload its candidates and choose one of them.');
+    expect(await store.createIssued('borealis', REQUEST)).toBe('That plugin does not offer that issuer, or Omniview does not serve it. Choose one of the issuers that the list shows as served.');
+    expect(await store.createIssued('atlas', { ...REQUEST, issuerParameters: {} })).toBe('The parameter "audience" is required. Enter a value for it.');
+    expect(await store.createIssued('atlas', { ...REQUEST, parameters: { candidate: 'renewable', maxLeaseSeconds: 1 } })).toBe('The longest lease must be 0, for the default, or from 2 to 86400 seconds. Enter another number of seconds.');
+    expect(asked(twin, 'createIssued')).toHaveLength(4);
+    await idle(store);
+    expect(snapshot(store)).toMatchObject({ change: undefined, body: { kind: 'list' } });
+    expect(snapshot(store).rows.map((row) => row.label)).not.toContain('ci robot');
+  });
+
+  it('asks the issuer again for a credential it stopped asking for, and says what the host answered: it had stopped, or it had not, or it refused', async () => {
+    const { twin, store, show } = setup();
+    show();
+    await idle(store);
+    await store.askAgain('atlas', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA');
+    expect(snapshot(store).change).toEqual({ tone: 'info', title: 'Asking again', line: 'The issuer is asked for a lease again.' });
+    await store.refresh();
+    await store.askAgain('atlas', 'cr-active');
+    expect(snapshot(store).change).toEqual({ tone: 'info', title: 'Nothing changed', line: 'Omniview had not stopped asking.' });
+    await store.refresh();
+    await store.askAgain('atlas', 'cr-nothing-like-it');
+    expect(snapshot(store).change).toEqual({ tone: 'error', title: 'Couldn\'t ask again', line: 'The credential was not found.' });
+    expect(asked(twin, 'resetRecipe')).toHaveLength(3);
+  });
+
+  it('asks the host for nothing while nobody listens to the store', async () => {
+    const { twin, store } = setup();
+    await store.askAgain('atlas', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA');
+    expect(asked(twin, 'resetRecipe')).toEqual([]);
+  });
+});

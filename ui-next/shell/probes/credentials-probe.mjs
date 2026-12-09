@@ -7,8 +7,8 @@
 //   node ui-next/shell/probes/credentials-probe.mjs     builds the fixture (OMNIVIEW_UI=next) into a temp dir (or BUILD_CACHE), serves it, probes it
 //
 //   FIXTURE_DIST=<dir>        probe an existing build                FONT_DELAY_MS=40   as a runner serves fonts      ENGINES=webkit,chromium      VIEWPORTS=1440x900,1280x800      REPORT=<file>   the report as JSON
-//   SECTIONS=<list>           scenes, a11y, keyboard, idle, live, reset, refusal, delete, entry, multiline, bind, connections, rail (default: all; keyboard, idle and live run at the first viewport only: they do not depend on it; reset runs its five flows at the first viewport and the one of a damaged store at the others)
-//   SHOTS=<dir>               writes a screenshot of every scene in every engine and viewport the run draws, as <scene>-<engine>-<viewport>.png, and of the reset's dialog, of the store once reset and of a reset that failed (reset-dialog, reset-done, reset-failed), of the entry forms (entry-form, entry-replace, entry-rename), of a key and a certificate entered (entry-ssh-key, entry-certificate) and of binding (bind-sheet, bind-replace, bind-replaced, bind-moved, bind-now, bind-done, bind-failed, bind-clear) and of the connections' side (connections-list, connections-choose)
+//   SECTIONS=<list>           scenes, a11y, keyboard, idle, live, reset, refusal, delete, entry, multiline, bind, connections, issued, rail (default: all; keyboard, idle and live run at the first viewport only: they do not depend on it; reset runs its five flows at the first viewport and the one of a damaged store at the others)
+//   SHOTS=<dir>               writes a screenshot of every scene in every engine and viewport the run draws, as <scene>-<engine>-<viewport>.png, and of the reset's dialog, of the store once reset and of a reset that failed (reset-dialog, reset-done, reset-failed), of the entry forms (entry-form, entry-replace, entry-rename), of a key and a certificate entered (entry-ssh-key, entry-certificate) and of binding (bind-sheet, bind-replace, bind-replaced, bind-moved, bind-now, bind-done, bind-failed, bind-clear) and of the connections' side (connections-list, connections-choose) and of issued credentials (issued-sheet, issued-invalid, issued-created, issued-failed, issued-again)
 //   DUMP=1                    prints what the probe read of each scene
 //   NEGATIVE_CONTROL=<name>   perturbs the loaded page right before the probe reads it and runs ONE section in Chromium, twice: without the perturbation (the assertion the control is named for must hold) and with it (it must fail,
 //                             and nothing else but what follows from it); "detected" and exit 0 when it did, "NOT DETECTED" and exit 1 when it did not. Each perturbation is the fault ONE assertion is there to see:
@@ -45,6 +45,9 @@
 //                               now-open         Now is offered for a connection that does not run                                               -> scene.bind
 //                               choose-hidden    the Choose… button of a slot's detail is not drawn                                              -> scene.connections
 //                               key-drawn        a connection's key is in an attribute of the connections' list                                  -> scene.connections
+//                               unserved-open    an issuer the host does not serve can be chosen                                                 -> scene.issued
+//                               candidates-hidden the list of an issuer's candidates is not drawn                                                -> scene.issued
+//                               invalid-silent   a setting the host would refuse (a no-break space) is refused without a word at its field       -> scene.issued
 //                               rail-floating    the rail's bottom group follows the last plugin entry instead of standing at the track's end -> rail.pinned
 //                               rail-narrow      the bottom group's cell is 32 px wide, not the track's 40                                      -> rail.cell
 //                               rail-no-tip      the bottom group's cell has no tip                                                             -> rail.tip
@@ -73,6 +76,7 @@
 //   scene.multiline   a key and a certificate, which have fields of several lines: the sheet is the 640 px one and inside the window; a field of several lines fills the sheet and shows six lines and the size line under it; a key pasted with the keys (the engine's own paste) is covered (the field holds bullets and line breaks, never the key, which is in no field or markup of the page), the size line says its lines and bytes against the host's 65,536, and Create sends the host what was pasted (LF line endings), once; a certificate chain is a text area that keeps what is typed; Escape in the covered field empties it and the form with it, and leaves the sheet open; a paste past the limit is refused whole, with its words, and nothing goes in
 //   scene.bind        a credential bound to a slot of a connection, one that replaces another, and a slot cleared: the sheet is inside the window, offers the connections of the plugin by name (no key of one anywhere in the page) and only the slots that take the credential's type; a slot that holds a credential is said before it is replaced ("Now: ci-token. Binding replaces it.") and the button says Replace; it applies at the next start, and Now is off for a connection that does not run and on for one that does, where choosing it says in a warning that it restarts the connection; the host is asked once with what was chosen; a Change that another window made stale says so, is off, and asks the host nothing; each change ends as one centred panel in the main area with Done (bound, replaced with both names, saved but not started with why, cleared), with no list and no detail; a binding whose credential is gone is cleared from the line of its connection, and leaves the list
 //   scene.connections the connections' side (the header's Connections command): the slots of each connection by name, with what is bound to each and a state (Not bound where nothing is, Missing, Damaged), the page's title and a command back to the credentials, a 360 px detail of the first slot, no key of a connection in the markup; choosing a credential for a slot nothing is bound to opens the sheet that binds (the connection and the slot read, only what the slot takes offered), asks the host once, says it in the main area, and the slot is bound when Done is pressed
+//   scene.issued      an issued credential: New issued credential opens a 640 px sheet inside the window that lists the issuers of the plugins that run, the two the host does not serve with why and off; choosing an issuer asks it for its candidates, listed in the order a person reads them (tier, provenance, claims), and offers only the plugin that has a slot for what it makes; the issuer's own settings and the credential it reads are drawn from what it declares; Create makes the recipe once with exactly what was chosen and typed, the sheet goes and the main area says that nothing is issued yet, and the credential that was made is the one in the detail, with Bind; a setting with a character the host does not keep (a no-break space) is refused at its field in the page's words and the host is asked nothing, and one with spaces at its ends is sent as it was typed (the host does not trim); an issuer that does not answer is said in the host's words with no list and Create off, and Try again asks it again; Ask again, for a credential the host stopped asking for, asks the host once and the main area says so
 //   rail.entry        the rail's bottom group (CU7) is a group named Pages after the plugins' group, with one entry, Credentials
 //   rail.cell         that entry is a whole cell as the plugins' are: as wide as the track (40 px) and 40 px high, from the track's left edge, with a 24 px glyph in the middle of it
 //   rail.pinned       the group stands at the end of the track, under every plugin entry with room between them, and a plugin entry is current only while a plugin's page is
@@ -80,7 +84,7 @@
 //   rail.tip          the entry is named by a tip that opens at once
 //   rail.keys         Tab from the plugins' tab stop reaches the entry (it is a Tab stop of its own, one), and Shift+Tab goes back to the plugins
 //   rail.open         from another page the entry opens the Credentials page in the tab, and pressed again it opens no second tab; the pointer over the entry fills it with the hover fill, and the keyboard focus draws the ring
-//   a11y.axe          axe-core finds no violation in the page, in every scene, nor with the sheet that binds a credential open, with the panel that says it is bound, and on the connections' side
+//   a11y.axe          axe-core finds no violation in the page, in every scene, nor with the sheet that binds a credential open, with the panel that says it is bound, on the connections' side, and with the sheet that makes an issued credential open
 //   keyboard.order    from Refresh, Tab reaches the search, Add filter, the three pinned filters, the table, the headers that sort and then the control of the first row, in that order; Enter on a row's control puts that credential in the detail
 //   idle.listeners    while the page is on screen the service has one listener of its events, one of the inventory and one of the connection coming back
 //   idle.calls        the service is asked nothing in 3 s of an idle page
@@ -110,7 +114,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(NATIVE_VIEWPORTS).join(',')).split(',');
-const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete,entry,multiline,bind,connections,rail').split(',');
+const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete,entry,multiline,bind,connections,issued,rail').split(',');
 const wants = (name) => SECTIONS.includes(name);
 const SHOTS = process.env.SHOTS ?? '';
 const DUMP = process.env.DUMP === '1';
@@ -254,6 +258,23 @@ Object.assign(CONTROLS, {
   'moved-silent': { section: 'bind', scenes: ['filled'], named: 'scene.bind', allowed: ['scene.bind'], plant: style('[data-cu-part="moved"] { display: none !important; }') },
   // Now restarts the connection, and the sheet says so where it is chosen: one that draws no warning has hidden the cost.
   'now-silent': { section: 'bind', scenes: ['filled'], named: 'scene.bind', allowed: ['scene.bind'], plant: style('[data-cu-part="apply-warning"] { display: none !important; }') },
+  // An issuer the host does not serve is listed with why and cannot be chosen: a sheet that lets one be chosen has promised what the host will refuse.
+  'unserved-open': {
+    section: 'issued',
+    scenes: ['filled'],
+    named: 'scene.issued',
+    allowed: ['scene.issued'],
+    plant: async (page) => page.evaluate(() => {
+      const open = () => {
+        for (const option of document.querySelectorAll('dialog[data-cu-part="issued"] option[disabled]')) option.removeAttribute('disabled');
+      };
+      new MutationObserver(open).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled'] });
+    }),
+  },
+  // What an issuer offers is what the recipe is made of: a sheet that does not draw it leaves the person nothing to choose.
+  'candidates-hidden': { section: 'issued', scenes: ['filled'], named: 'scene.issued', allowed: ['scene.issued'], plant: style('dialog[data-cu-part="issued"] [aria-label="Candidates"] { display: none !important; }') },
+  // What the host would refuse is said here, before anything is sent, by the field it is in: a sheet that does not say it leaves the person to learn it from the host, by the name of a setting, for a character that cannot be seen.
+  'invalid-silent': { section: 'issued', scenes: ['filled'], named: 'scene.issued', allowed: ['scene.issued'], plant: style('dialog[data-cu-part="issued"] [data-ov-part="message"] { display: none !important; }') },
   // A slot nothing is bound to is chosen for from its detail: a detail with no Choose… leaves the person nowhere.
   'choose-hidden': { section: 'connections', scenes: ['filled'], named: 'scene.connections', allowed: ['scene.connections'], plant: style('[data-cu-part="detail"] [data-cu-part="actions"] button { display: none !important; }') },
   // A connection's key is what the host is asked by and is drawn nowhere: one in an attribute is in the page.
@@ -1505,6 +1526,185 @@ async function bindSection(browser, engine, viewportName, viewport, origin, plan
   return out;
 }
 
+const ISSUED_DIALOG = 'dialog[data-cu-part="issued"]';
+const ISSUER_TOKENS = 'Delta Vault \u00b7 tokens \u00b7 Bearer token';
+
+/** What the sheet that makes an issued credential says and holds now, or null when it is not open: its frame in the window, its title, each select with what it holds and its options (and whether each is off), its text fields, the list of candidates (its height and what each row says), the notice of a failed ask and whether Create is off. */
+const ISSUED_READ = (selector) => {
+  const dialog = document.querySelector(selector);
+  if (dialog === null || !dialog.hasAttribute('open')) return null;
+  const frame = (dialog.querySelector('[data-ov-part="frame"]') ?? dialog).getBoundingClientRect();
+  const text = (element) => (element === null ? '' : (element.innerText ?? '').replace(/\s+/g, ' ').trim());
+  const list = dialog.querySelector('[aria-label="Candidates"]');
+  const primary = dialog.querySelector('[data-ov-part="primary"]');
+  const failed = dialog.querySelector('[data-cu-part="candidates-failed"]');
+  return {
+    iw: window.innerWidth,
+    ih: window.innerHeight,
+    frame: { x: Math.round(frame.left), y: Math.round(frame.top), r: Math.round(frame.right), b: Math.round(frame.bottom), w: Math.round(frame.width) },
+    title: text(dialog.querySelector('h2')),
+    selects: [...dialog.querySelectorAll('select')].map((select) => ({ label: (select.labels?.[0]?.textContent ?? '').replace(/\s+/g, ' ').trim(), value: select.value, options: [...select.options].filter((option) => option.value !== '').map((option) => ({ label: (option.textContent ?? '').trim(), off: option.disabled })) })),
+    fields: [...dialog.querySelectorAll('input')].map((input) => (input.labels?.[0]?.textContent ?? '').replace(/\s+/g, ' ').trim()),
+    candidates: list === null ? null : { h: Math.round(list.getBoundingClientRect().height), items: [...list.querySelectorAll('li')].map((item) => text(item)) },
+    failed: failed === null ? null : text(failed),
+    messages: [...dialog.querySelectorAll('[data-ov-part="message"]')].map((element) => text(element)).filter((line) => line !== ''),
+    createOff: primary !== null && primary.getAttribute('aria-disabled') === 'true',
+  };
+};
+
+/** The recipes the host was asked to keep, as the page sent them. */
+const KEPT = async (page) => page.evaluate(() => window.__twin.calls.filter((call) => call.name === 'createIssued').map((call) => JSON.stringify({ plugin: call.plugin, issuer: call.issuer, candidate: call.candidate, label: call.label, seconds: call.seconds, parameters: call.parameters, inputs: call.inputs })));
+
+/** An issued credential made from an issuer's candidate, and asking an issuer again: the sheet's choices (the issuers the host does not serve are listed and cannot be chosen; only the plugin that has a slot for what the issuer makes), the candidates in the order a person reads them, the issuer's own settings and the credential it reads, the host asked once with exactly what was chosen, nothing issued yet said in the main area, a failed ask of the issuer said in the host's words and asked again, and Ask again for a credential the host stopped asking for. */
+async function issuedSection(browser, engine, viewportName, viewport, origin, plant, axe) {
+  const { out, fail } = reporter(`${engine} ${viewportName}`);
+  const { page, context, errors } = await scenePage(browser, origin, viewport, 'filled');
+  const sheet = page.locator(ISSUED_DIALOG);
+  const read = async () => page.evaluate(ISSUED_READ, ISSUED_DIALOG);
+  const arrives = async () => page.waitForSelector(`${ISSUED_DIALOG}[open]`, { timeout: 4000 }).then(() => true, () => false);
+  const shot = async (name) => {
+    if (SHOTS === '') return;
+    mkdirSync(SHOTS, { recursive: true });
+    await page.mouse.move(1, 1);
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${engine}-${viewportName}.png`) });
+  };
+  const inWindow = (view) => view.frame.w > 200 && view.frame.x >= -1 && view.frame.y >= -1 && view.frame.r <= view.iw + 1 && view.frame.b <= view.ih + 1;
+  // A press that a fault may have made impossible fails the assertion and does not hang the run.
+  const tried = async (locator) => locator.click({ timeout: 3000 }).then(() => true, () => false);
+  const open = async () => {
+    if (!(await tried(page.getByRole('button', { name: 'New issued credential', exact: true })))) return false;
+    return arrives();
+  };
+  const choose = async (issuer) => {
+    await sheet.getByLabel(/^Issuer/).selectOption({ label: issuer });
+    await sleep(500);
+  };
+  const flip = (value) => (value ? 'on' : 'off');
+  try {
+    for (const error of errors) fail('page.error', `issued: ${error}`);
+    if (plant !== undefined) await plant(page);
+    // A: the sheet, filled as a person would, and the recipe it makes.
+    if (!(await open())) fail('scene.issued', 'the sheet is not open after New issued credential was pressed');
+    else {
+      const first = await read();
+      const lacks = [];
+      const issuers = first?.selects.find((select) => select.label.startsWith('Issuer'));
+      const want = [[ISSUER_TOKENS, false], ['Delta Vault \u00b7 certs \u00b7 X.509 certificate', false], ['Delta Vault \u00b7 sso \u00b7 Bearer token (may ask you to sign in)', true], ['Delta Vault \u00b7 burst \u00b7 Bearer token (revokes what it makes)', true]];
+      if (first === null || first.title !== 'New issued credential' || !inWindow(first) || first.frame.w !== 640) lacks.push(`the sheet is ${JSON.stringify(first?.frame)} in a window of ${first?.iw} x ${first?.ih}, titled "${first?.title}" (wanted New issued credential, 640 px wide, inside the window)`);
+      if (JSON.stringify(issuers?.options.map((option) => [option.label, option.off])) !== JSON.stringify(want)) lacks.push(`the issuers are ${JSON.stringify(issuers?.options)} (wanted ${JSON.stringify(want)}: the two the host does not serve are listed with why and off)`);
+      if (first?.createOff !== true) lacks.push('Create is on with nothing chosen (wanted off)');
+      await choose(ISSUER_TOKENS);
+      const chosen = await read();
+      const plugins = chosen?.selects.find((select) => select.label.startsWith('For plugin'));
+      const login = chosen?.selects.find((select) => select.label.startsWith('login'));
+      const wantRows = [
+        'Read-only auditor Vault role auditor \u00b7 level 1 of vault \u00b7 audience: https://audit.example \u00b7 region: eu',
+        'Deploy robot Vault role deploy-robot \u00b7 level 3 of vault \u00b7 audience: https://deploy.example',
+        'Ad hoc token Typed by an operator',
+      ];
+      if (chosen?.candidates == null || JSON.stringify(chosen.candidates.items) !== JSON.stringify(wantRows) || chosen.candidates.h < 60) lacks.push(`the candidates are ${JSON.stringify(chosen?.candidates)} (wanted ${JSON.stringify(wantRows)}, drawn: 60 px tall at least)`);
+      if (JSON.stringify(plugins?.options.map((option) => [option.label, option.off])) !== JSON.stringify([['Atlas Deploy', false], ['Borealis Registry', true], ['Delta Vault', true]]) || plugins?.value !== 'atlas') lacks.push(`the plugins are ${JSON.stringify(plugins?.options)} holding "${plugins?.value}" (wanted Atlas Deploy, the one with a slot for a bearer token, chosen, and the others off)`);
+      if (!chosen?.fields.some((field) => field.startsWith('audience')) || !chosen.fields.some((field) => field.startsWith('scope')) || login?.options.map((option) => option.label).join() !== 'vault login \u00b7 Needs attention') lacks.push(`the issuer's settings are ${JSON.stringify(chosen?.fields)} and the credentials it reads ${JSON.stringify(login?.options)} (wanted audience and scope, and the credentials it reads: vault login \u00b7 Needs attention)`);
+      const picked = await tried(sheet.getByRole('list', { name: 'Candidates' }).getByRole('button', { name: /Deploy robot/ }));
+      if (!picked) lacks.push('Deploy robot could not be chosen in the list of candidates');
+      await sheet.getByLabel(/^audience/).fill('https://deploy.example');
+      await sheet.getByLabel(/^login/).selectOption({ label: 'vault login \u00b7 Needs attention' });
+      await sheet.getByLabel(/^Name/).fill('ci robot');
+      await sheet.getByLabel(/^Longest lease/).selectOption({ label: '15 minutes' });
+      await sleep(150);
+      const filled = await read();
+      if (picked && filled?.createOff !== false) lacks.push('Create is off with everything chosen and typed (wanted on)');
+      if (lacks.length > 0) fail('scene.issued', lacks.join('; '));
+      const violations = await axeOf(page, axe);
+      if (violations.length > 0) fail('a11y.axe', `the sheet that makes an issued credential, open: ${violations.map((violation) => `${violation.id} (${violation.impact}, ${violation.nodes} nodes, first ${violation.first})`).join('; ')}`);
+      await shot('issued-sheet');
+      if (picked) {
+        await sheet.getByRole('button', { name: 'Create', exact: true }).click();
+        const ended = await changedPanel(page);
+        const wrong = ends(ended, { tone: 'info', words: ['Created', 'Nothing is issued yet. The issuer is asked at a connection\'s start.'] });
+        const kept = await KEPT(page);
+        const wanted = JSON.stringify({ plugin: 'atlas', issuer: 'tokens', candidate: 'renewable', label: 'ci robot', seconds: 900, parameters: { audience: 'https://deploy.example' }, inputs: { login: 'cr-vault-login' } });
+        if (kept.join('|') !== wanted) wrong.push(`the host was asked to keep ${JSON.stringify(kept)} (wanted once: ${wanted})`);
+        if ((await read()) !== null) wrong.push('the sheet is open (wanted gone)');
+        if (wrong.length > 0) fail('scene.issued', `after Create: ${wrong.join('; ')}`);
+        await shot('issued-created');
+        await page.locator('[data-cu-state="changed"]').getByRole('button', { name: 'Done', exact: true }).click();
+        await page.waitForSelector('[data-cu-part="detail"] h2', { timeout: 4000 }).catch(() => undefined);
+        await sleep(300);
+        const detail = await page.evaluate(DETAIL_READ);
+        const bind = await page.locator('[data-cu-part="detail"]').getByRole('button', { name: 'Bind', exact: true }).count();
+        if (detail === null || detail.heading !== 'ci robot' || bind !== 1) fail('scene.issued', `after Done the detail is "${detail?.heading}" with ${bind} Bind buttons (wanted the credential that was made, ci robot, with Bind)`);
+      }
+    }
+
+    // A2: a setting the host would refuse is refused here before anything is sent, by its own field and in the page's words; one that the host keeps is sent as it was typed, with its spaces (the host does not trim).
+    if (!(await open())) fail('scene.issued', 'the sheet is not open after New issued credential was pressed, for the settings');
+    else {
+      await choose(ISSUER_TOKENS);
+      const picked = await tried(sheet.getByRole('list', { name: 'Candidates' }).getByRole('button', { name: /Deploy robot/ }));
+      await sheet.getByLabel(/^login/).selectOption({ label: 'vault login \u00b7 Needs attention' });
+      await sheet.getByLabel(/^Name/).fill('ci robot two');
+      const before = (await KEPT(page)).length;
+      await sheet.getByLabel(/^audience/).fill('https://deploy.example/a\u00a0b');
+      const pressed = await tried(sheet.getByRole('button', { name: 'Create', exact: true }));
+      await sleep(250);
+      const view = await read();
+      const line = 'Not valid. Use plain text and ordinary spaces.';
+      const sent = (await KEPT(page)).length - before;
+      if (!picked || !pressed || view === null || !view.messages.includes(line) || sent !== 0) fail('scene.issued', `a setting with a no-break space: the sheet says ${JSON.stringify(view?.messages)} and the host was asked ${sent} times (wanted "${line}" drawn by the field, and nothing sent: the host refuses a character that is not printable, and a no-break space is not)`);
+      await shot('issued-invalid');
+      await sheet.getByLabel(/^audience/).fill(' https://deploy.example ');
+      const again = await tried(sheet.getByRole('button', { name: 'Create', exact: true }));
+      const ended = await changedPanel(page);
+      const wrong = ends(ended, { tone: 'info', words: ['Created', 'Nothing is issued yet. The issuer is asked at a connection\'s start.'] });
+      const kept = (await KEPT(page)).slice(before);
+      const wanted = JSON.stringify({ plugin: 'atlas', issuer: 'tokens', candidate: 'renewable', label: 'ci robot two', seconds: 0, parameters: { audience: ' https://deploy.example ' }, inputs: { login: 'cr-vault-login' } });
+      if (!again || kept.join('|') !== wanted) wrong.push(`the host was asked to keep ${JSON.stringify(kept)} (wanted once: ${wanted}, the setting with its spaces)`);
+      if (wrong.length > 0) fail('scene.issued', `after Create with a setting that has spaces at its ends: ${wrong.join('; ')}`);
+      await tried(page.locator('[data-cu-state="changed"]').getByRole('button', { name: 'Done', exact: true }));
+      await sleep(300);
+    }
+
+    // B: an issuer that does not answer: the host's own words, no candidate, Create off, and the issuer is asked again.
+    const failure = { type: 'omniview:credential/issuer', code: 'CREDENTIAL_ISSUER_FAILED', title: 'Credential operation failed', status: 502, detail: 'The issuer did not answer. Try again.' };
+    await page.evaluate((error) => window.__twin.fail('candidates', 'delta-vault', new Error(JSON.stringify(error))), failure);
+    if (!(await open())) fail('scene.issued', 'the sheet is not open after New issued credential was pressed, the second time');
+    else {
+      await choose(ISSUER_TOKENS);
+      const view = await read();
+      if (view === null || view.failed !== 'The issuer did not answer. Try again.' || view.candidates !== null || !view.createOff) fail('scene.issued', `an issuer that did not answer: the notice says ${JSON.stringify(view?.failed)}, the candidates are ${JSON.stringify(view?.candidates)} and Create is ${flip(!view?.createOff)} (wanted the host's words, no list, and Create off)`);
+      await shot('issued-failed');
+      await page.evaluate(() => window.__twin.fail('candidates', 'delta-vault', undefined));
+      await sheet.getByRole('button', { name: 'Try again', exact: true }).click();
+      await sleep(500);
+      const again = await read();
+      if (again === null || again.failed !== null || again.candidates === null || again.candidates.items.length !== 3) fail('scene.issued', `after Try again the notice is ${JSON.stringify(again?.failed)} and the candidates ${JSON.stringify(again?.candidates?.items.length)} (wanted none, and three candidates)`);
+      await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await sleep(250);
+    }
+
+    // C: Ask again, for a credential the host stopped asking the issuer for.
+    if (!(await page.evaluate(SELECT, 'release token'))) fail('scene.issued', 'no row "release token" to show in the detail');
+    else {
+      await sleep(150);
+      const asking = await tried(page.locator('[data-cu-part="detail"]').getByRole('button', { name: 'Ask again', exact: true }));
+      if (!asking) fail('scene.issued', 'Ask again could not be pressed in the detail of release token');
+      else {
+        const ended = await changedPanel(page);
+        const wrong = ends(ended, { tone: 'info', words: ['Asking again', 'The issuer is asked for a lease again.'] });
+        const sent = await page.evaluate(() => window.__twin.calls.filter((call) => call.name === 'resetRecipe').map((call) => `${call.plugin}:${call.id}`));
+        if (sent.join() !== 'atlas:issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA') wrong.push(`the host was asked ${JSON.stringify(sent)} (wanted once: atlas:issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA)`);
+        if (wrong.length > 0) fail('scene.issued', `after Ask again: ${wrong.join('; ')}`);
+        await shot('issued-again');
+      }
+    }
+  } finally {
+    await context.close();
+  }
+
+  return out;
+}
+
 const SLOT_ROWS = [
   'Main registry, slot login',
   'Production, slot api',
@@ -1735,7 +1935,7 @@ async function deleteSection(browser, engine, viewportName, viewport, origin, pl
 
 const dist = buildFixture();
 const { server, origin } = await serveFixtures(dist);
-const axe = wants('a11y') || wants('bind') || wants('connections') || CONTROL !== '' ? readFileSync(AXE, 'utf8') : '';
+const axe = wants('a11y') || wants('bind') || wants('connections') || wants('issued') || CONTROL !== '' ? readFileSync(AXE, 'utf8') : '';
 const uptime = execFileSync('uptime', { encoding: 'utf8' }).trim();
 console.log(`uptime: ${uptime}`);
 const report = { uptime, runs: {} };
@@ -1896,6 +2096,7 @@ async function runSection(browser, engine, section, viewportName, plant, scenes,
   if (section === 'multiline') return multilineSection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'bind') return bindSection(browser, engine, viewportName, viewport, origin, plant, axe);
   if (section === 'connections') return connectionsSection(browser, engine, viewportName, viewport, origin, plant, axe);
+  if (section === 'issued') return issuedSection(browser, engine, viewportName, viewport, origin, plant, axe);
   if (section === 'rail') return railSection(browser, engine, viewportName, viewport, origin, plant);
   return liveSection(browser, engine, viewportName, viewport, origin);
 }
