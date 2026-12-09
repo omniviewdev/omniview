@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isNothing, NOTHING, wantsAfter, type Occurrence, type Wants } from './plan';
+import { endedLeases, holdingIssued, isNothing, nextLeaseEnd, NOTHING, wantsAfter, type Occurrence, type Wants } from './plan';
+import type { CredentialFacts, LeaseFacts, PluginFacts } from './types';
 
 // What the page reads again, and when: an event adds to what is wanted, and a burst of them is one plan.
 
@@ -41,6 +42,11 @@ describe('wantsAfter', () => {
     expect(apply([{ kind: 'reconnect' }])).toMatchObject({ status: true, all: false, reset: false });
   });
 
+  it('reads everything when the window is shown again, as one plan with whatever was already wanted', () => {
+    expect(apply([{ kind: 'shown' }])).toMatchObject({ all: true, status: false, reset: false, inventory: false });
+    expect(plain(apply([{ kind: 'lease', plugin: 'p', credential: 'c' }, { kind: 'shown' }, { kind: 'shown' }]))).toMatchObject({ all: true, credentials: ['p'] });
+  });
+
   it('wants nothing for the new state of the store: the event carries it, and the store acts on it', () => {
     expect(isNothing(apply([{ kind: 'status', status: { usable: true, reason: '', recovery: 'none' } }]))).toBe(true);
   });
@@ -51,5 +57,47 @@ describe('wantsAfter', () => {
     expect([...before.credentials]).toEqual(['a']);
     expect([...after.credentials]).toEqual(['a', 'b']);
     expect(isNothing(after)).toBe(false);
+  });
+});
+
+const NOW = Date.UTC(2026, 11, 7, 10, 0, 0);
+const MINUTE = 60_000;
+
+const lease = (over: Partial<LeaseFacts> = {}): LeaseFacts => ({ state: 'active', expires: undefined, failure: 'none', input: '', ...over });
+const stored = (id: string): CredentialFacts => ({ id, type: 'core.bearer/v1', label: id, created: undefined, updated: undefined, revision: 1, status: 'ready', kind: 'stored', issued: undefined });
+const issued = (id: string, over: Partial<LeaseFacts> = {}): CredentialFacts => ({
+  ...stored(id),
+  kind: 'issued',
+  issued: { issuerPlugin: 'vault', issuer: 'tokens', candidate: 'fixed', maxLeaseSeconds: 0, inputs: [], lease: lease(over) },
+});
+const plugin = (id: string, credentials: readonly CredentialFacts[] | undefined): PluginFacts => ({ id, name: id, running: true, credentials, bindings: undefined, damaged: [], problem: undefined });
+
+describe('holdingIssued', () => {
+  it('names the plugins that hold a credential a plugin issues: where one stands depends on whether its issuer runs, which no event of the credentials says', () => {
+    expect(holdingIssued([plugin('a', [stored('s'), issued('i')]), plugin('b', [stored('s')]), plugin('c', []), plugin('d', undefined), plugin('e', [issued('j')])])).toEqual(['a', 'e']);
+  });
+});
+
+describe('nextLeaseEnd', () => {
+  it('is the nearest end, after now, of the leases the page holds, and none when no lease it holds ends later', () => {
+    const held = [plugin('a', [issued('x', { expires: NOW + 9 * MINUTE }), issued('y', { expires: NOW + 4 * MINUTE })]), plugin('b', [issued('z', { expires: NOW + 6 * MINUTE })])];
+    expect(nextLeaseEnd(held, NOW)).toBe(NOW + 4 * MINUTE);
+    expect(nextLeaseEnd(held, NOW + 5 * MINUTE)).toBe(NOW + 6 * MINUTE);
+    expect(nextLeaseEnd(held, NOW + 9 * MINUTE)).toBeUndefined();
+    expect(nextLeaseEnd([plugin('a', [stored('s'), issued('i')]), plugin('b', undefined)], NOW)).toBeUndefined();
+  });
+
+  it('does not count an end that is now, or has passed: a lease the host still says is served after its end is not asked about again until another ends', () => {
+    expect(nextLeaseEnd([plugin('a', [issued('x', { expires: NOW })])], NOW)).toBeUndefined();
+    expect(nextLeaseEnd([plugin('a', [issued('x', { expires: NOW - MINUTE })])], NOW)).toBeUndefined();
+  });
+});
+
+describe('endedLeases', () => {
+  it('names the plugins that hold a lease that ended by now, once each', () => {
+    const held = [plugin('a', [issued('x', { expires: NOW - MINUTE }), issued('y', { expires: NOW })]), plugin('b', [issued('z', { expires: NOW + MINUTE })]), plugin('c', [stored('s'), issued('i')])];
+    expect(endedLeases(held, NOW)).toEqual(['a']);
+    expect(endedLeases(held, NOW + MINUTE)).toEqual(['a', 'b']);
+    expect(endedLeases(held, NOW - 2 * MINUTE)).toEqual([]);
   });
 });

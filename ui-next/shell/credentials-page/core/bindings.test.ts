@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boundTo, credentialsFor, heldWords, outcomeOf, refusedOutcome, slotsFor } from './bindings';
+import { boundTo, credentialsFor, outcomeOf, replacesWords, slotsFor } from './bindings';
 import { rowsOf } from './model';
 import { bindingsOf, credentialsOf } from './read';
 import type { ConnectionNames, PluginFacts } from './types';
@@ -18,33 +18,33 @@ function plugin(id: string, credentials: ReadonlyArray<Record<string, unknown>>,
 
 describe('outcomeOf: what became of the connection, in a title and one short line', () => {
   it('says each answer the host gives, for a bind and for a clear', () => {
-    expect(outcomeOf('bind', 'next-start', false, undefined)).toEqual({ tone: 'info', title: 'Bound', line: 'The connection uses it from its next start.' });
-    expect(outcomeOf('clear', 'next-start', false, undefined)).toEqual({ tone: 'info', title: 'Cleared', line: 'The connection has none from its next start.' });
-    expect(outcomeOf('bind', 'restarted', false, undefined)).toEqual({ tone: 'info', title: 'Restarted', line: 'The connection restarted on this credential.' });
-    expect(outcomeOf('clear', 'restarted', false, undefined)).toEqual({ tone: 'info', title: 'Restarted', line: 'The connection restarted with none.' });
-    expect(outcomeOf('bind', 'unchanged', false, undefined)).toEqual({ tone: 'info', title: 'Nothing changed', line: 'It was bound this way already.' });
-    expect(outcomeOf('clear', 'unchanged', false, undefined)).toEqual({ tone: 'info', title: 'Nothing changed', line: 'Nothing was bound there.' });
+    expect(outcomeOf('bind', 'next-start', false, undefined)).toEqual({ severity: 'success', title: 'Bound', line: 'The connection uses it from its next start.' });
+    expect(outcomeOf('clear', 'next-start', false, undefined)).toEqual({ severity: 'success', title: 'Cleared', line: 'The connection has none from its next start.' });
+    expect(outcomeOf('bind', 'restarted', false, undefined)).toEqual({ severity: 'success', title: 'Restarted', line: 'The connection restarted on this credential.' });
+    expect(outcomeOf('clear', 'restarted', false, undefined)).toEqual({ severity: 'success', title: 'Restarted', line: 'The connection restarted with none.' });
+    expect(outcomeOf('bind', 'unchanged', false, undefined)).toEqual({ severity: 'info', title: 'Nothing changed', line: 'It was bound this way already.' });
+    expect(outcomeOf('clear', 'unchanged', false, undefined)).toEqual({ severity: 'info', title: 'Nothing changed', line: 'Nothing was bound there.' });
   });
 
   it('says a connection that stopped before it could restart as a warning: it takes the change when it is started', () => {
-    expect(outcomeOf('bind', 'next-start', true, undefined)).toEqual({ tone: 'warning', title: 'Saved', line: 'The connection stopped first. It uses it when started.' });
-    expect(outcomeOf('clear', 'next-start', true, undefined)).toMatchObject({ tone: 'warning', line: 'The connection stopped first. It starts with none.' });
+    expect(outcomeOf('bind', 'next-start', true, undefined)).toEqual({ severity: 'warning', title: 'Saved', line: 'The connection stopped first. It uses it when started.' });
+    expect(outcomeOf('clear', 'next-start', true, undefined)).toMatchObject({ severity: 'warning', line: 'The connection stopped first. It starts with none.' });
   });
 
   it('says a restart that failed as saved but not started, with the page\'s title for the host\'s code when it has one, and a plain line when it has none', () => {
     for (const [code, words] of Object.entries(REFUSALS)) {
-      expect(outcomeOf('bind', 'restarted', false, { code })).toEqual({ tone: 'warning', title: 'Saved, but it didn\'t start', line: words.label });
+      expect(outcomeOf('bind', 'restarted', false, { code })).toEqual({ severity: 'warning', title: 'Saved, but it didn\'t start', line: words.label });
     }
 
-    expect(outcomeOf('bind', 'next-start', false, { code: '' })).toEqual({ tone: 'warning', title: 'Saved, but it didn\'t start', line: 'The connection did not start.' });
-    expect(outcomeOf('clear', 'restarted', false, { code: 'CREDENTIAL_SOMETHING_NEW' })).toMatchObject({ tone: 'warning', line: 'The connection did not start.' });
+    expect(outcomeOf('bind', 'next-start', false, { code: '' })).toEqual({ severity: 'warning', title: 'Saved, but it didn\'t start', line: 'The connection did not start.' });
+    expect(outcomeOf('clear', 'restarted', false, { code: 'CREDENTIAL_SOMETHING_NEW' })).toMatchObject({ severity: 'warning', line: 'The connection did not start.' });
     // A code is looked up in a table the page has, never as a member an object inherits.
     expect(outcomeOf('bind', 'restarted', false, { code: 'constructor' })).toMatchObject({ line: 'The connection did not start.' });
     expect(outcomeOf('bind', 'restarted', false, { code: '__proto__' })).toMatchObject({ line: 'The connection did not start.' });
   });
 
   it('says an answer it has no word for as saved, which is all it knows', () => {
-    expect(outcomeOf('bind', 'unknown', false, undefined)).toEqual({ tone: 'info', title: 'Saved', line: 'The host did not say when it applies.' });
+    expect(outcomeOf('bind', 'unknown', false, undefined)).toEqual({ severity: 'info', title: 'Saved', line: 'The host did not say when it applies.' });
   });
 
   it('keeps every title to 32 characters and every line to 80: a state of this page is a title and one short line', () => {
@@ -62,15 +62,15 @@ describe('outcomeOf: what became of the connection, in a title and one short lin
 
   it('names both credentials when a bind took a slot off another one, in every way the change can have come out, and says nothing of them for a clear or for a bind that replaced nothing', () => {
     const replaced = { from: 'ci-token', to: 'dev-login' };
-    expect(outcomeOf('bind', 'next-start', false, undefined, replaced)).toEqual({ tone: 'info', title: 'Replaced', line: 'dev-login replaces ci-token from its next start.' });
-    expect(outcomeOf('bind', 'next-start', true, undefined, replaced)).toEqual({ tone: 'warning', title: 'Saved', line: 'dev-login replaces ci-token. The connection stopped first.' });
-    expect(outcomeOf('bind', 'restarted', false, undefined, replaced)).toEqual({ tone: 'info', title: 'Restarted', line: 'dev-login replaced ci-token. The connection restarted.' });
-    expect(outcomeOf('bind', 'restarted', false, { code: 'CREDENTIAL_TARGET_MISMATCH' }, replaced)).toEqual({ tone: 'warning', title: 'Saved, but it didn\'t start', line: 'Approved for another server. dev-login replaced ci-token.' });
+    expect(outcomeOf('bind', 'next-start', false, undefined, replaced)).toEqual({ severity: 'success', title: 'Replaced', line: 'dev-login replaces ci-token from its next start.' });
+    expect(outcomeOf('bind', 'next-start', true, undefined, replaced)).toEqual({ severity: 'warning', title: 'Saved', line: 'dev-login replaces ci-token. The connection stopped first.' });
+    expect(outcomeOf('bind', 'restarted', false, undefined, replaced)).toEqual({ severity: 'success', title: 'Restarted', line: 'dev-login replaced ci-token. The connection restarted.' });
+    expect(outcomeOf('bind', 'restarted', false, { code: 'CREDENTIAL_TARGET_MISMATCH' }, replaced)).toEqual({ severity: 'warning', title: 'Saved, but it didn\'t start', line: 'Approved for another server. dev-login replaced ci-token.' });
     expect(outcomeOf('bind', 'restarted', false, { code: '' }, replaced)).toMatchObject({ line: 'The connection did not start. dev-login replaced ci-token.' });
     // Nothing was replaced, or nothing is said of it.
-    expect(outcomeOf('bind', 'next-start', false, undefined, undefined)).toEqual({ tone: 'info', title: 'Bound', line: 'The connection uses it from its next start.' });
-    expect(outcomeOf('clear', 'next-start', false, undefined, replaced)).toEqual({ tone: 'info', title: 'Cleared', line: 'The connection has none from its next start.' });
-    expect(outcomeOf('bind', 'unchanged', false, undefined, replaced)).toEqual({ tone: 'info', title: 'Nothing changed', line: 'It was bound this way already.' });
+    expect(outcomeOf('bind', 'next-start', false, undefined, undefined)).toEqual({ severity: 'success', title: 'Bound', line: 'The connection uses it from its next start.' });
+    expect(outcomeOf('clear', 'next-start', false, undefined, replaced)).toEqual({ severity: 'success', title: 'Cleared', line: 'The connection has none from its next start.' });
+    expect(outcomeOf('bind', 'unchanged', false, undefined, replaced)).toEqual({ severity: 'info', title: 'Nothing changed', line: 'It was bound this way already.' });
   });
 
   it('cuts a long name so that a title and one line stay short whatever a person called a credential, and cuts by characters, never through one', () => {
@@ -89,11 +89,6 @@ describe('outcomeOf: what became of the connection, in a title and one short lin
 
     expect(outcomeOf('bind', 'next-start', false, undefined, long).line).toBe('another credentia\u2026 replaces a credential with\u2026 from its next start.');
     expect(outcomeOf('bind', 'next-start', false, undefined, emoji).line).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
-  });
-
-  it('says a refusal of the host as an error: what was asked, and the host\'s own sentence', () => {
-    expect(refusedOutcome('bind', 'The credential was not found.')).toEqual({ tone: 'error', title: 'Couldn\'t bind', line: 'The credential was not found.' });
-    expect(refusedOutcome('clear', 'The plugin is not running.')).toEqual({ tone: 'error', title: 'Couldn\'t clear', line: 'The plugin is not running.' });
   });
 
   it('has the words of the sheet and of the apply choice that the page draws', () => {
@@ -173,10 +168,10 @@ describe('boundTo: what a slot of a connection is bound to now, from the rows th
     expect(boundTo(moved, 'atlas', 'production', 'api')?.row.id).toBe('b');
   });
 
-  it('says what a slot holds in the words of the sheet that is about to take it off: the credential by name, and by what it is where it is gone or cannot be read', () => {
-    expect(heldWords(boundTo(rows, 'atlas', 'production', 'api')!.row)).toBe('Now: ci-token. Binding replaces it.');
-    expect(heldWords(boundTo(rows, 'atlas', 'staging', 'api')!.row)).toBe('Now: a credential that is gone. Binding replaces it.');
-    expect(heldWords(boundTo(rows, 'atlas', 'production', 'deploy')!.row)).toBe('Now: a credential Omniview cannot read. Binding replaces it.');
+  it('says what a bind replaces in the words beside its button: the credential by name, and by what it is where it is gone or cannot be read', () => {
+    expect(replacesWords(boundTo(rows, 'atlas', 'production', 'api')!.row)).toBe('Replaces ci-token');
+    expect(replacesWords(boundTo(rows, 'atlas', 'staging', 'api')!.row)).toBe('Replaces a credential that is gone');
+    expect(replacesWords(boundTo(rows, 'atlas', 'production', 'deploy')!.row)).toBe('Replaces a credential Omniview can\'t read');
   });
 });
 

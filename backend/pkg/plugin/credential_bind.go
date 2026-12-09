@@ -264,6 +264,12 @@ type credentialBinds struct {
 	// issuer attested for the credential. The start that the plugin failed for it is told as that. It is forgotten when a start of the
 	// connection begins, when it is taken, and when the plugin's table is dropped. It is guarded by mu.
 	targetRefused map[string]map[string]resource.TargetRefusal
+	// unusable is, for each plugin, the connections whose use of a credential could not be served since their last start began, for a reason
+	// that no start of the plugin ends (credential_unusable.go): the issuer refused for good, an input is gone or was rejected, a sign-in or
+	// access of the issuer's own is needed, no credential is configured under the id, or the keychain is locked. The start that the plugin
+	// failed for it is told as that. It is forgotten when a start of the connection begins, when it is taken, and when the plugin's table is
+	// dropped. It is guarded by mu.
+	unusable map[string]map[string]struct{}
 	// generation counts the changes that people made to bindings, over every plugin, and approvedAt is, for each plugin's connection, the
 	// count at the last one that was made to it (credential_pin.go). The count is never reset, so that a set that was attached before a
 	// change is never taken for one that was attached after it: an attachment is current, and its source may record the pin of a first

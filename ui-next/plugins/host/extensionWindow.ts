@@ -1,5 +1,5 @@
 import type { ExtensionAuthority, ExtensionSource, NotRunning } from './extensionAuthority';
-import type { InstalledPlugin } from './inventory';
+import { declaredCapabilities, type InstalledPlugin } from './inventory';
 import type { PluginStore } from './pluginStore';
 import { STATE_CHANGE_EVENT, UNLOADED_EVENT, type EventSource } from './lifecycle';
 
@@ -10,8 +10,7 @@ export const inventoryEvents = ['plugin/init_complete', 'plugin/inventory_change
  * interface, and one that runs and is read. `startupOff`: the host was started with every extension off, which it does by publishing no manifest, so a plugin that runs is not read either.
  */
 function absentOf(row: InstalledPlugin, startupOff: boolean): { readonly running: boolean; readonly plugin: NotRunning } | undefined {
-  // The interface is the manifest's to declare (`metadata.capabilities`): the row's own `capabilities` are what its process detected, and never hold `ui`.
-  if (row.origin === 'builtin' || !Array.isArray(row.metadata.capabilities) || !row.metadata.capabilities.includes('ui')) {
+  if (row.origin === 'builtin' || declaredCapabilities(row)?.includes('ui') !== true) {
     return undefined;
   }
 
@@ -78,7 +77,7 @@ export class ExtensionWindow {
       const { name, version } = row.metadata;
       sources.push({ id: row.id, generation: extension.generation, manifest: extension.manifest ?? '', ordinaryReady: owner && ready.get(row.id) === extension.generation,
         name: name === '' ? row.id : name, ...(version ? { version } : {}), ...(extension.error === undefined ? {} : { error: extension.error }),
-        ...(Array.isArray(row.capabilities) ? { backend: row.capabilities.some(capability => capability !== 'ui') } : {}), ...(row.devMode === true ? { dev: true } : {}) });
+        ...(Array.isArray(row.capabilities) ? { backend: row.capabilities.length > 0 } : {}), ...(row.devMode === true ? { dev: true } : {}) });
     }
 
     const startupOff = rows.some(row => row.extensionsOff === true);

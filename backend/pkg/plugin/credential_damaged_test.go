@@ -246,8 +246,8 @@ func TestADamagedCredentialIsListedWithItsIdRefusesOnlyTheConnectionsBoundToItAn
 	require.NoError(t, err)
 	require.Len(t, infos, 1)
 	require.Equal(t, good, infos[0].ID)
-	require.Equal(t, resource.ErrCredentialRequired, f.attach(bindingPluginA, two, 0),
-		"its credential is gone now: credential required, as it is for any binding whose credential was deleted")
+	require.Equal(t, resource.ErrCredentialUnusable, f.attach(bindingPluginA, two, 0),
+		"its credential is gone now: unusable, as it is for any binding whose credential was deleted")
 }
 
 // An owner removes a record that fails authentication only if the store lists it as the owner's: the owner of such a record cannot be

@@ -100,6 +100,13 @@ type CredentialRefusals interface {
 	// required, which is all that the SDK lets a host say to it, and fails its start as forbidden; the host is what knows better. It
 	// reads the host's own table, and makes no call to the plugin or to the controller.
 	TakeTargetRefusal(pluginID, connectionID string) TargetRefusal
+	// TakeUnusableCredential says whether, since the attach of the start that is ending, a credential of the connection could not be
+	// served at a use of it for a reason that no start of the plugin ends: its issuer refused for good, an input that it is made from is
+	// gone or was rejected, the issuer needs a person's sign-in or access of its own, no credential is configured under the id that the
+	// connection is bound to, or the keychain that holds it is locked. The plugin was told that a credential is required, which is all
+	// that the SDK lets a host say to it, and fails its start as unauthorized or forbidden: the host is what knows better. It forgets
+	// the refusal, so that it is told of once, and reads the host's own table, as TakeTargetRefusal does.
+	TakeUnusableCredential(pluginID, connectionID string) bool
 }
 
 // CredentialAttachment is what attaching the credential sources of a connection for a start would do to what its plugin
@@ -149,6 +156,15 @@ func refusedTarget(sources CredentialSources, pluginID, connectionID, code strin
 	return ""
 }
 
+// refusedUnusable says whether a start that failed with the class code was failed by a credential that the host could not serve (see
+// CredentialRefusals.TakeUnusableCredential): the plugin failed it as unauthorized, which asks a person to sign in to the connection, or
+// as forbidden, and the cause is the credential and not the connection. Asking takes the refusal, so it is asked once, of a start that
+// failed.
+func refusedUnusable(sources CredentialSources, pluginID, connectionID, code string) bool {
+	refusals, ok := sources.(CredentialRefusals)
+	return ok && (code == unauthorizedCode || code == forbiddenCode) && refusals.TakeUnusableCredential(pluginID, connectionID)
+}
+
 // CredentialRefusalError is why the credential sources of a connection could not be made current: a class, and nothing a
 // plugin said. The controller fails the start with the error of that class (UNAUTHORIZED, FORBIDDEN, CREDENTIAL_STORE_UNREADABLE,
 // CREDENTIAL_RECORD_DAMAGED, CREDENTIAL_REMOVAL_LIST_UNUSABLE or CREDENTIAL_ISSUER_UNAVAILABLE, with the text of the class) and never
@@ -182,6 +198,11 @@ const (
 	// can be made again then. It is told apart from ErrCredentialRequired, so that nobody is asked to sign in to a target whose
 	// credentials are fine, and from the failures of the store, which no start of a plugin ends.
 	ErrCredentialIssuerUnavailable
+	// ErrCredentialUnusable fails the start as CREDENTIAL_UNUSABLE: the connection is bound to a credential that is gone, is not the
+	// plugin's, is of a type that its slot no longer takes, or is a recipe whose issuer no longer declares what it was made for. The
+	// binding is held, so it is the credential that is at fault and no sign-in to the connection ends it, which is what tells it from
+	// ErrCredentialRequired for a plugin that lost its bind.
+	ErrCredentialUnusable
 )
 
 // Error is a fixed sentence of the class.
@@ -197,6 +218,8 @@ func (r CredentialRefusalError) Error() string {
 		return "The list of removed connections whose credential bindings are still to be deleted cannot be used."
 	case ErrCredentialIssuerUnavailable:
 		return "The plugin that issues a credential of the connection is not running."
+	case ErrCredentialUnusable:
+		return "A credential of the connection cannot be used."
 	case ErrCredentialRequired:
 		return "The credential sources of the connection are not available."
 	}
@@ -281,6 +304,8 @@ func credentialRefusal(ctx context.Context, attachErr error) error {
 		return resourcev2.NewError(apperror.CodeCredentialRemovalListUnusable, "")
 	case ErrCredentialIssuerUnavailable:
 		return resourcev2.NewError(apperror.CodeCredentialIssuerUnavailable, "")
+	case ErrCredentialUnusable:
+		return resourcev2.NewError(apperror.CodeCredentialUnusable, "")
 	case ErrCredentialRequired:
 		return resourcev2.NewError(unauthorizedCode, "")
 	}

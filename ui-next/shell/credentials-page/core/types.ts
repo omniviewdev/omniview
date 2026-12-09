@@ -238,6 +238,8 @@ export type UsedBy = {
   readonly refusal: FailureWords | undefined;
   /** The host refused to start the connection because the server it reports is not the one that was approved: binding this credential again approves it (`credential_binding.go`). */
   readonly approvable: boolean;
+  /** Where the lease of the issued credential stands where it does not back the connection now (none is held, or it ended with none made yet), in the host's meaning of the state. It is said beside the connection's own state, which is the window's, and never combined with it. */
+  readonly lease?: string | undefined;
 };
 
 /** A credential that an issued credential reads, as the page can say it: `listed` (the issuer's plugin lists it: its label, state and row), `missing` (that plugin's list was read and the credential is not in it) or `unread` (that list was not read, so nothing is known of it). */
@@ -250,6 +252,8 @@ export type InputUse = {
   /** What a person calls it: the credential's label when it is listed, else the input's name. */
   readonly label: string;
   readonly face: Face | undefined;
+  /** The service the credential is for rejected it (its status says it needs attention): a failure of the input is then about that, and replacing it is the fix. False for one that is not listed. */
+  readonly rejected: boolean;
 };
 
 /** An issued credential that reads a credential through one of its inputs: a row of its own (`key`). */
@@ -322,5 +326,8 @@ export type PluginProblem = { readonly plugin: string; readonly pluginName: stri
 /** What the host answered when it accepted a change of a binding, as the page reads it (`read.ts`): `restart` is the host's own error when the start the change asked for failed, which the store decodes. A word the page has no entry for is `unknown`. */
 export type BindAnswer = { readonly result: 'unchanged' | 'next-start' | 'restarted' | 'unknown'; readonly stopped: boolean; readonly restart: unknown };
 
-/** What the main area says when a change of a binding ended: a tone, a title and one short line. It stays until the person is done with it. */
-export type ChangeOutcome = { readonly tone: PanelTone; readonly title: string; readonly line: string };
+/** How serious what a change came to is: the shell's own four words for a notice (`success`: it was done; `info`: nothing was changed or it is under way; `warning`: it was done, with something the person should know; `error`: it was refused). */
+export type OutcomeSeverity = 'success' | 'info' | 'warning' | 'error';
+
+/** What a change that the host answered came to, in a title and one short line: the window says it in a short confirmation (a toast) while the list and the header stay as they were. A refusal that has a sheet to say it in is said there, in the host's own words. */
+export type ChangeOutcome = { readonly severity: OutcomeSeverity; readonly title: string; readonly line: string };

@@ -574,7 +574,7 @@ func resetRivals() []resetRival {
 				f.pm.credentialBinds.drop(resetPlugin) // The table is read again at the next start, as it is at the first start of a run.
 				return run(func() error { return f.pm.LoadCredentialBindings(ctx, resetPlugin, "conn-1") })
 			},
-			allowed:    []error{resource.ErrCredentialRequired},
+			allowed:    []error{resource.ErrCredentialRequired, resource.ErrCredentialUnusable},
 			resetWaits: [2]string{"(*pluginManager).ResetCredentialStore", "select"}, waitsForReset: [2]string{"(*credentialBinds).readRecords", "select"},
 			after: func(t *testing.T, f *resetFixture, _ resetHolds, _ bool) {
 				assert.Empty(t, f.table(resetPlugin, "conn-1"), "no binding of the connection is held, whichever came first")

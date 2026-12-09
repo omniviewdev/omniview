@@ -1,6 +1,6 @@
 import { Field, FormActions, KeyValue, Notice, SectionCard, SegmentedControl, Select, Sheet, type KeyValueRow } from '@omniviewdev/kit';
 import { useEffect, useState } from 'react';
-import { boundTo, credentialsFor, heldWords, slotsFor } from './core/bindings';
+import { boundTo, credentialsFor, replacesWords, slotsFor } from './core/bindings';
 import type { Declared } from './core/entry';
 import type { ApplyMode, ConnectionChoice, Row } from './core/types';
 import { BIND } from './core/words';
@@ -8,11 +8,11 @@ import type { CredentialsStore } from './store';
 
 // The form that binds a credential to a slot of a connection, changes the credential a slot is bound to, or clears the slot: kit `Sheet`, what the person chooses, and when the change applies. The choices are the plugin's own declarations and what the page holds: the
 // slots that take the credential's type, the connections the window lists for the plugin (by name: the key is what the host is asked by, and it is drawn nowhere, not even as the value of an option), the credentials that fit a slot (an issued one too). The change
-// applies AT NEXT START unless the person chooses Now, which the window offers only for a connection that runs and which says that it restarts it. Nothing goes to the host until the person confirms; how it ended is the main area's (the store's `change`), so
-// this form closes once the host has answered, whatever it said.
+// applies AT NEXT START unless the person chooses Now, which the window offers only for a connection that runs and which says that it restarts it. Nothing goes to the host until the person confirms; how it ended is said by a short confirmation of the window's (the store's
+// `announce`) and the list and the header stay, so this form closes once the host has answered, and the host's refusal is said here, in the host's own words, with the sheet open and what was chosen kept.
 //
-// WHAT THE SLOT HOLDS IS SAID BEFORE IT IS CHANGED. A bind puts a credential in place of the one the slot is bound to (the host binds "in place of"), so the sheet says what the chosen slot holds now ("Now: ci-token. Binding replaces it.") and its button says
-// Replace; the credential a slot holds already is not bound again, except to approve a server the host refused a connection for (below). And what the sheet says is what the page holds NOW (the rows are kept current by the host's events), never what was there when it was
+// WHAT A BIND REPLACES IS SAID BESIDE ITS BUTTON. A bind puts a credential in place of the one the slot is bound to (the host binds "in place of"), so the sheet says it beside the button ("Replaces ci-token") and the button keeps its one name, Bind, whatever it does;
+// the credential a slot holds already is not bound again, except to approve a server the host refused a connection for (below). And what the sheet says is what the page holds NOW (the rows are kept current by the host's events), never what was there when it was
 // opened: a change or a clear that was opened on a binding which another window has changed since is not made over it (the slot is said to have changed, and the person opens it again), and the store asks the host what the slot holds as the person confirms, which closes
 // the gap between the host's event and this window's read of it.
 
@@ -51,6 +51,8 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose }: BindShe
   const [pending, setPending] = useState(false);
   // What the host said the slot holds when the person confirmed and it was not what the sheet showed (`moved` of the store): shown until this window's own read has caught up.
   const [told, setTold] = useState<{ readonly now: string | undefined } | undefined>(undefined);
+  // What the host refused the change for, in its own words: the sheet stays open, with what was chosen.
+  const [refused, setRefused] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     if (mode.kind === 'clear') {
@@ -88,8 +90,6 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose }: BindShe
   const same = held !== undefined && held.row.key === target?.key;
   // Binding the credential a slot holds is the host's way to approve the server a connection reports now, which it refused the connection's start for: that, and nothing else, is a bind of what is bound already.
   const approves = same && held.use.approvable;
-  // Every slot that holds something is replaced by a bind: a credential, one that is gone, and one the host cannot read (the notice says "Binding replaces it", and so does the button).
-  const replaces = mode.kind === 'bind' && held !== undefined && !same;
 
   // Whether the connection runs is what the window says NOW, not what it said when the sheet opened: for a change or a clear it is read from the slot's use as the rows hold it (they follow the window's connections), and the opening snapshot is only for a slot nothing holds.
   const connected = mode.kind === 'bind' ? chosenConnection?.connected === true : (held?.use ?? use)?.connected === true;
@@ -133,10 +133,13 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose }: BindShe
 
     setPending(true);
     setTold(undefined);
+    setRefused(undefined);
     void sent.then((result) => {
       setPending(false);
       if (result.kind === 'done') {
         onClose();
+      } else if (result.kind === 'refused') {
+        setRefused(result.text);
       } else {
         setTold({ now: result.now });
       }
@@ -164,7 +167,8 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose }: BindShe
     }
   };
 
-  const confirm = approves ? BIND.approve.confirm : replaces ? BIND.replace.confirm : words.confirm;
+  // The one thing to say beside the main button, whose name never changes: the credential a bind takes the slot off, or, for the credential a slot holds already, the approval that binding it is.
+  const consequence = mode.kind !== 'bind' || held === undefined ? undefined : same ? (approves ? BIND.approve.line : BIND.same.line) : replacesWords(held.row);
   // What the slot holds now, for a person who was told it changed: what the host said as the person confirmed, while there is such a word, else what this window's rows say.
   const now = told === undefined ? held?.row.label : told.now;
   const moved = changedMeanwhile || told !== undefined;
@@ -178,7 +182,7 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose }: BindShe
       onClose={onClose}
       closeDisabledReason={pending ? 'Working' : undefined}
       data-cu-part="bind"
-      footer={<FormActions cancel={{ label: 'Cancel', onSelect: cancel }} primary={{ label: confirm, onSelect: submit, busy: pending, disabledReason: blocked }} />}
+      footer={<FormActions lead={consequence === undefined ? undefined : <span data-cu-part="holds">{consequence}</span>} cancel={{ label: 'Cancel', onSelect: cancel }} primary={{ label: words.confirm, onSelect: submit, busy: pending, disabledReason: blocked }} />}
     >
       {declared === null ? <Notice tone="info">{BIND.reading}</Notice> : null}
       {declared === undefined && mode.kind !== 'clear' ? <Notice tone="error">{BIND.unread}</Notice> : null}
@@ -207,11 +211,6 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose }: BindShe
               <Field label={BIND.field.slot} required>
                 <Select value={chosenSlot?.name ?? ''} onValueChange={setSlot} options={slots.map((candidate) => ({ value: candidate.name, label: candidate.name }))} placeholder={BIND.pick.slot} />
               </Field>
-              {held === undefined ? null : (
-                <Notice tone={same || held.row.form !== 'credential' ? 'info' : 'warning'} data-cu-part="holds">
-                  {same ? (approves ? `${BIND.same.line} ${BIND.approve.line}` : BIND.same.line) : heldWords(held.row)}
-                </Notice>
-              )}
             </>
           ) : null}
           {mode.kind === 'change' ? (
@@ -237,6 +236,11 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose }: BindShe
           {mode.kind === 'clear' ? BIND.warn.clear : BIND.warn.bind}
         </Notice>
       ) : null}
+      {refused === undefined ? null : (
+        <Notice tone="error" title={BIND.outcome.refused[mode.kind === 'clear' ? 'clear' : 'bind']} live="alert" data-cu-part="refused">
+          {refused}
+        </Notice>
+      )}
     </Sheet>
   );
 }

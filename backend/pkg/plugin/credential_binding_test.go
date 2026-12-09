@@ -417,9 +417,9 @@ func TestACredentialThatIsDeletedWhileItIsBoundLeavesItsBindingAndFailsTheStarts
 
 	require.Len(t, f.listed(bindingPluginA, one), 1, "and the binding stays, naming a credential that is gone")
 	require.True(t, f.pm.BindsCredentialSources(bindingPluginA, one))
-	require.Equal(t, resource.ErrCredentialRequired, f.attach(bindingPluginA, one, 0),
+	require.Equal(t, resource.ErrCredentialUnusable, f.attach(bindingPluginA, one, 0),
 		"the start of a connection whose set is current fails closed: it is not started on the set it has")
-	require.Equal(t, resource.ErrCredentialRequired, f.attach(bindingPluginA, one, 1), "and neither is one that a stop gave a new epoch")
+	require.Equal(t, resource.ErrCredentialUnusable, f.attach(bindingPluginA, one, 1), "and neither is one that a stop gave a new epoch")
 	require.Len(t, f.attached(bindingPluginA), 1, "nothing was attached")
 	require.NoError(t, f.attach(bindingPluginA, two, 0), "the connections that are bound to another credential are as they were")
 
@@ -455,7 +455,7 @@ func TestAPluginThatDeclaresItsSlotsAnotherWayFailsTheStartsOfTheConnectionsThat
 
 	// The slot is gone.
 	redeclare(credential.Slot{Name: "renamed", Accepts: []string{tokenOf(bindingPluginA)}})
-	require.Equal(t, resource.ErrCredentialRequired, f.attach(bindingPluginA, one, 0), "a slot that is gone fails the start closed")
+	require.Equal(t, resource.ErrCredentialUnusable, f.attach(bindingPluginA, one, 0), "a slot that is gone fails the start closed")
 	require.Empty(t, f.attached(bindingPluginA), "nothing was attached")
 	require.True(t, f.pm.BindsCredentialSources(bindingPluginA, one), "and the host says it binds the connection, so that a connection nobody lists is refused too")
 	require.NoError(t, f.attach(bindingPluginA, two, 0), "a connection that was bound to nothing starts as it did")
@@ -469,7 +469,7 @@ func TestAPluginThatDeclaresItsSlotsAnotherWayFailsTheStartsOfTheConnectionsThat
 	// The slot takes another type now.
 	f.set(bindingPluginA, one, "renamed", token)
 	redeclare(credential.Slot{Name: "renamed", Accepts: []string{loginOf(bindingPluginA)}})
-	require.Equal(t, resource.ErrCredentialRequired, f.attach(bindingPluginA, one, 5), "a type that the slot no longer takes fails the start closed")
+	require.Equal(t, resource.ErrCredentialUnusable, f.attach(bindingPluginA, one, 5), "a type that the slot no longer takes fails the start closed")
 	_, err = f.pm.SetCredentialBinding(t.Context(), bindingPluginA, one, "renamed", token, BindingApplyNow)
 	requireReason(t, err, BindingReasonType)
 	login := f.createLogin(bindingPluginA)

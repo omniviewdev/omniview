@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { listedPlugin } from '../testing';
 import { describePlugins, pluginsWithoutPage, type InstalledPlugin } from './inventory';
 
 // What the host's inventory (`PluginManager.ListPlugins`) says of each plugin, as the window reads it (PU2): which plugins have an interface to load, under what name, and which the host holds as failed. The phase is read and nothing else of
@@ -42,22 +43,42 @@ describe('describePlugins', () => {
     expect(describePlugins([plugin({ id: 'built', origin: 'builtin' }), plugin({ id: 'off', enabled: false }), plugin({ id: 'acme' })]).map((described) => described.id)).toEqual(['acme']);
   });
 
-  // A backend that works and has nothing to draw (its manifest lists `credential` and no `ui`) has no bundle: reading one was a load that failed, and the rail drew its mark with the badge "did not load".
-  it('has no entry for a plugin whose manifest lists capabilities and not `ui`, whatever the host holds it as, and loads every plugin that lists `ui` or lists nothing', () => {
-    const declared = (id: string, capabilities: readonly string[] | null | undefined, patch: Partial<InstalledPlugin> = {}) => plugin({ id, metadata: { name: `Name of ${id}`, ...(capabilities === undefined ? {} : { capabilities }) }, ...patch });
-    const backend = (id: string, patch: Partial<InstalledPlugin> = {}) => declared(id, ['credential'], patch);
+  // The entries below are what the real host sends (`listedPlugin`): `metadata.capabilities` is the manifest's list, the top-level `capabilities` is what the process detected, which never holds `ui` and is empty until the process runs. A backend that works and has
+  // nothing to draw (its manifest lists `credential` and no `ui`) has no bundle: reading one was a load that failed, and the rail drew its mark with the badge "did not load".
+  describe('the interface a plugin has, from its manifest', () => {
+    const ids = (plugins: readonly InstalledPlugin[]) => describePlugins(plugins).map((described) => described.id);
 
-    expect(describePlugins([backend('backend'), backend('down', { phase: 'Failed' }), backend('old', { incompatible: { pluginProtocol: 9, accepted: { oldest: 1, newest: 2 } } })])).toEqual([]);
-    expect(describePlugins([declared('page', ['ui', 'resource']), declared('unsaid', []), declared('unknown', null), declared('older', undefined)]).map((described) => described.id)).toEqual(['page', 'unsaid', 'unknown', 'older']);
-  });
+    it('loads a plugin whose manifest lists `ui` once its backend runs, though the process never detects `ui`', () => {
+      const running = listedPlugin('pager', ['ui', 'resource', 'credential']);
 
-  // `PluginInfo.capabilities` is what the process detected (credential, exec, log.v2, metric, networker, resource, settings), and never `ui`: a plugin with a page and a backend lists `ui` in its manifest only.
-  it('loads a plugin whose manifest lists `ui` with a backend, whatever its process detected, and still drops one whose manifest lists no `ui`', () => {
-    const detected = ['credential', 'exec', 'log.v2', 'metric', 'networker', 'resource', 'settings'];
-    const withPage = plugin({ id: 'acme', capabilities: detected, metadata: { name: 'Acme', capabilities: ['ui', ...detected] } });
-    const backendOnly = plugin({ id: 'store', capabilities: ['credential'], metadata: { name: 'Store', capabilities: ['credential'] } });
+      expect(running.capabilities).toEqual(['resource', 'credential', 'settings']);
+      expect(describePlugins([running])).toEqual([{ id: 'pager', name: 'Name of pager' }]);
+    });
 
-    expect(describePlugins([withPage, backendOnly])).toEqual([{ id: 'acme', name: 'Acme' }]);
+    it('loads a plugin whose manifest lists `ui` before its backend ran, while it runs and after it stopped', () => {
+      const [before, after] = [listedPlugin('pager', ['ui', 'resource'], { phase: 'Installed' }), listedPlugin('pager', ['ui', 'resource'], { phase: 'Stopped' })];
+
+      expect([before.capabilities, after.capabilities]).toEqual([null, null]);
+      expect(ids([before, after])).toEqual(['pager', 'pager']);
+    });
+
+    it('has no entry for a plugin whose manifest lists capabilities and not `ui`, whatever the host holds it as, in every state of its backend', () => {
+      const backend = listedPlugin('backend', ['credential']);
+
+      expect(describePlugins([backend, listedPlugin('backend', ['credential'], { phase: 'Failed' }), listedPlugin('backend', ['credential'], { phase: 'Installed' }),
+        listedPlugin('backend', ['credential'], { incompatible: { pluginProtocol: 9, accepted: { oldest: 1, newest: 2 } } })])).toEqual([]);
+    });
+
+    it('keeps the entry of a plugin with an interface that the host holds as failed, with its mark of failure', () => {
+      expect(describePlugins([listedPlugin('pager', ['ui', 'resource'], { phase: 'Failed' })])).toEqual([{ id: 'pager', name: 'Name of pager', failed: true }]);
+    });
+
+    it('loads a plugin whose manifest the inventory does not give, as it always loaded one, and does not read the detected set in its place', () => {
+      const unsaid = [listedPlugin('empty', []), listedPlugin('null', null), { ...listedPlugin('absent', null), metadata: { name: 'Name of absent' } }];
+
+      expect(ids(unsaid)).toEqual(['empty', 'null', 'absent']);
+      expect(ids([listedPlugin('detected-only', null, { capabilities: ['credential', 'settings'] })])).toEqual(['detected-only']);
+    });
   });
 
   it.each(['Failed', 'BuildFailed'])('says the host holds a plugin as failed when its phase is %s', (phase) => {

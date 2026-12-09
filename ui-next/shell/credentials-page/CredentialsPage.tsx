@@ -1,7 +1,9 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ConnectionsState } from '../../plugins/host/connections';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
 import { pageMemoryOf } from '../../plugins/host/pageMemory';
+import { isPlainObject } from '../core/tabs/json';
+import { useMaybeNotices } from '../notices/context';
 import { BindSheet, type BindMode } from './BindSheet';
 import type { CredentialsClient } from './core/types';
 import { ENTRY, PAGE } from './core/words';
@@ -17,7 +19,7 @@ import { StatePanel } from './StatePanel';
 import { createCredentialsStore, type ConnectionSource, type Schedule } from './store';
 
 // The Credentials page of the host: every credential of every credential-capable plugin, the ones that were entered and the ones a plugin issues, what state each is in, and which connections use it. The list is the host's list page, with the filter bar the
-// plugins' resource lists have, and the detail is the quick-view panel of the window's other pages; when there is no list to draw (the store cannot be used, nothing is there yet, a change of a binding just ended) the main area is one centred panel and the detail goes. This page READS, RESETS the store behind a typed confirmation where only a reset ends its state, and changes one credential at a time behind a form or a
+// plugins' resource lists have, and the detail is the quick-view panel of the window's other pages; when there is no list to draw (the store cannot be used, nothing is there yet) the main area is one centred panel and the detail goes. This page READS, RESETS the store behind a typed confirmation where only a reset ends its state, and changes one credential at a time behind a form or a
 // confirmation of its own (enter, replace, rename, delete) and one binding at a time behind the form of its own (bind, change, clear: it applies at the next start unless the person chooses to restart the connection): no secret comes back from the host (the service answers metadata only; what a person types goes in the one call that keeps it). The page keeps its store (`store.ts`) for as long as the tab lives, and the store listens
 // to the host only while the page is on screen.
 
@@ -36,16 +38,36 @@ export type CredentialsPageDeps = {
 const NONE: ConnectionsState = { loaded: true, failed: false, connections: [] };
 const NO_CONNECTIONS: ConnectionSource = { subscribe: () => () => undefined, getSnapshot: () => NONE, refresh: async () => undefined };
 
+/** The two sides of the same facts: the credentials, and the slots of each connection. */
+type View = 'credentials' | 'connections';
+
+/** The side a tab's memory says the page is on: the credentials, unless the person went to the connections. */
+const viewOf = (kept: unknown): View => (isPlainObject(kept) && kept.view === 'connections' ? 'connections' : 'credentials');
+
+/** The tab's memory with the side set; every other member of it (the list's own: its search, its filters, its scroll) is kept. */
+const withView = (kept: unknown, view: View): Record<string, unknown> => ({ ...(isPlainObject(kept) ? kept : {}), view });
+
 function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps & { readonly deps: CredentialsPageDeps }) {
-  const [store] = useState(() => createCredentialsStore({ client: deps.client, connections: connections?.store ?? NO_CONNECTIONS, schedule: deps.schedule }));
+  // How a change the host made ended is said in a short confirmation, a toast of the window's own: the sheet closes and the list and the header stay as they were. The window's notices are one object for as long as the window lives, and the store is made once with them.
+  const notices = useMaybeNotices();
+  const [store] = useState(() =>
+    createCredentialsStore({
+      client: deps.client,
+      connections: connections?.store ?? NO_CONNECTIONS,
+      schedule: deps.schedule,
+      announce: (outcome) => {
+        notices?.store.notify({ severity: outcome.severity, title: outcome.title, detail: outcome.line, initiator: 'user' });
+      },
+    }),
+  );
   const snapshot = useCredentials(store);
   const memory = useMemo(() => pageMemoryOf(tabs, tabId), [tabs, tabId]);
   const [asking, setAsking] = useState(false);
   const [entry, setEntry] = useState<EntryMode | undefined>(undefined);
   const [binding, setBinding] = useState<BindMode | undefined>(undefined);
   const [issuing, setIssuing] = useState(false);
-  // The two sides of the same facts: the credentials, and the slots of each connection. The page opens on the credentials.
-  const [side, setSide] = useState<'credentials' | 'connections'>('credentials');
+  // Which side the page is on is kept in the tab's memory, with what else the lists keep there, so that the page's own entry (the rail's key) can take it back to the credentials: the page opens on the credentials.
+  const side = useSyncExternalStore(tabs.subscribe, () => viewOf(memory.read()));
   const declarations = useSlotDeclarations(store, snapshot.offering, side === 'connections');
   const { body } = snapshot;
   // The dialog is open while the person is asked, and only where a reset may be made (a state that only a reset ends, or a reset that failed), and while the reset runs, whatever the host says of the store meanwhile: it goes when the reset ended (the main area
@@ -65,11 +87,11 @@ function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps &
   const newReason = snapshot.status?.usable === false ? ENTRY.unusable : snapshot.offering.length === 0 ? ENTRY.noPlugin : undefined;
 
   const showCredentials = useCallback((): void => {
-    setSide('credentials');
-  }, []);
+    memory.write(withView(memory.read(), 'credentials'));
+  }, [memory]);
   const showConnections = useCallback((): void => {
-    setSide('connections');
-  }, []);
+    memory.write(withView(memory.read(), 'connections'));
+  }, [memory]);
 
   return (
     <div className={styles.page} data-cu-page="" data-cu-body={body.kind}>
@@ -78,9 +100,9 @@ function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps &
       ) : (
         <>
           <div className={styles.list} data-cu-part="list" data-cu-body={body.kind}>
-            {body.kind === 'panel' ? <StatePanel panel={body.panel} store={store} reading={snapshot.reading} onReset={ask} covered={dialog || entry !== undefined || binding !== undefined || issuing} /> : <CredentialsList snapshot={snapshot} store={store} memory={memory} onNew={openNew} newReason={newReason} onIssued={openIssued} onConnections={showConnections} />}
+            {body.kind === 'panel' ? <StatePanel panel={body.panel} store={store} reading={snapshot.reading} onReset={ask} /> : <CredentialsList snapshot={snapshot} store={store} memory={memory} onNew={openNew} newReason={newReason} onIssued={openIssued} onConnections={showConnections} />}
           </div>
-          {body.kind === 'panel' ? null : <Detail row={snapshot.selected} store={store} onEntry={setEntry} onBind={setBinding} />}
+          {body.kind === 'panel' ? null : <Detail row={snapshot.selected} store={store} onEntry={setEntry} onBind={setBinding} onIssued={openIssued} />}
         </>
       )}
       {dialog ? (
@@ -139,6 +161,13 @@ export function createCredentialsPage(deps: CredentialsPageDeps): HostPageDefini
     layout: 'split',
     // The rail's bottom group (CU7): the page is one click from every window.
     rail: { order: 0 },
+    // The key that names the page, pressed while the page is on its Connections side, is the page's front again.
+    opened: (tabs, tab) => {
+      const memory = pageMemoryOf(tabs, tab);
+      if (viewOf(memory.read()) !== 'credentials') {
+        memory.write(withView(memory.read(), 'credentials'));
+      }
+    },
     Page: (props) => <CredentialsPageView {...props} deps={deps} />,
   };
 }

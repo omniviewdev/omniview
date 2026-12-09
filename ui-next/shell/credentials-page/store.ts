@@ -1,13 +1,13 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v1';
 import type { ConnectionsState, ConnectionsStore } from '../../plugins/host/connections';
 import { faceOf } from '../../plugins/host/connections/words';
-import { declaredOf, type Declared } from './core/entry';
+import { declaredOf, savedOutcome, type Declared } from './core/entry';
 import { failureOf } from './core/errors';
 import { bodyOf, type Body } from './core/body';
-import { outcomeOf, refusedOutcome, type Replaced, type Verb } from './core/bindings';
+import { outcomeOf, type Replaced, type Verb } from './core/bindings';
 import { panelOf, rowsOfAll } from './core/model';
 import { askedOutcome, candidatesOf, createdOutcome, issuersOf, refusedAskOutcome, type CandidateFacts, type IssuerFacts } from './core/issuers';
-import { isNothing, NOTHING, wantsAfter, type Occurrence, type Wants } from './core/plan';
+import { endedLeases, holdingIssued, isNothing, nextLeaseEnd, NOTHING, wantsAfter, type Occurrence, type Wants } from './core/plan';
 import { bindAnswerOf, bindingsOf, credentialsOf, pluginsOf, statusOf } from './core/read';
 import { canReset, type ResetOutcome } from './core/reset';
 import { BOUNDS, keyOf, plain } from './core/text';
@@ -17,8 +17,8 @@ import type { ApplyMode, ChangeOutcome, ConnectionChoice, ConnectionName, Connec
 // (`CredentialsClient`) and the window's connections, so that the page costs nothing while it is not on screen.
 //
 // IT LISTENS ONLY WHILE SOMEBODY LISTENS TO IT (a page that is hidden holds no subscription: React releases its effects). The first listener subscribes to the host's events, the inventory and the connections, and reads everything; the last one removes them all, cancels
-// what is pending and clears its timers, and what was read stays, so a page shown again has its rows at once while it reads again. There is no timer, no polling and no read on focus: the page reads when it is shown, when a person asks (`refresh`, `retry`) and when the host
-// says something changed (the events, 100 ms after the first of a burst, as the connection store reads).
+// what is pending and clears its timers, and what was read stays, so a page shown again has its rows at once while it reads again. There is no poll and no read on focus: the page reads when it is shown, when a person asks (`refresh`, `retry`), when the host
+// says something changed (the events, 100 ms after the first of a burst, as the connection store reads) and when a lease it shows ends (`watchEnd`: one timer, for the nearest end).
 //
 // READS ARE SERIAL AND CAN BE GIVEN UP. A read of the credentials may raise the keychain's prompt, which holds the store's lock for as long as the person takes: the status, every other plugin's reads and the start of a connection wait behind it. So one call is pending at a time, a
 // call that is pending for `WAIT_MS` says so (`waiting`, and the page offers to stop waiting: `cancel`), and nothing retries by itself. The lists are read only while the store is usable, or when a person asks and the store says that trying again can help (it is the list that
@@ -37,11 +37,31 @@ const timeout: Schedule = (run, ms) => {
   };
 };
 
+/** Hears that the window was shown again: calls the listener each time it is, and answers the function that stops. */
+export type Shown = (listener: () => void) => () => void;
+
+/** The document's `visibilitychange`, when it says visible: the window was hidden (minimised, occluded, suspended) and is on the screen again. The focus is no part of it. */
+const documentShown: Shown = (listener) => {
+  const hear = (): void => {
+    if (document.visibilityState === 'visible') {
+      listener();
+    }
+  };
+
+  document.addEventListener('visibilitychange', hear);
+  return () => {
+    document.removeEventListener('visibilitychange', hear);
+  };
+};
+
 /** How long a burst of events is gathered before the one read it asks for, as the connection store does. */
 export const COALESCE_MS = 100;
 
 /** How long a read may be pending before the page says it is waiting (a keychain's prompt takes as long as the person takes; a read that is quick never says it). */
 export const WAIT_MS = 750;
+
+/** How long after the end of a lease the page asks the host again: a lease the host made again, or one it ended, at that very instant has been told by then, and the instant the host counts is not the page's to the millisecond. */
+export const END_SLACK_MS = 1000;
 
 export type CredentialsSnapshot = {
   /** The first read has ended, whatever it came to. Until then there is nothing to say of the credentials, and the page says it is loading. */
@@ -58,8 +78,6 @@ export type CredentialsSnapshot = {
   readonly resetting: boolean;
   /** How the last reset a person confirmed ended: it stays until a person asks for a read, or the page is shown again. */
   readonly reset: ResetOutcome | undefined;
-  /** How the last change of a binding a person confirmed ended, in the words of the main area: it stays until the person is done with it, asks for a read, or the store is no longer usable. */
-  readonly change: ChangeOutcome | undefined;
   /** A person may reset now: the status is one that only a reset ends, or the reset they confirmed failed (it may be owed still). */
   readonly canReset: boolean;
   /** The last read of the status failed. */
@@ -97,11 +115,11 @@ export type CredentialsStore = {
   readonly cancel: () => void;
   /** A person confirmed the reset of the credential store (the page asks only through its dialog, and never for a store whose state a reset does not end, unless the reset a person confirmed failed). Erases every stored credential and binding, and reads everything again once it ended. Resolves when the reset ended, and never rejects: how it ended is `reset` of the snapshot. */
   readonly reset: () => Promise<void>;
-  /** A person confirmed the deletion of a credential (the page asks only through its dialog). Resolves with `undefined` once the host removed it, and with one line of why not otherwise; never rejects. The plugin's credentials and bindings are read again at once. */
+  /** A person confirmed the deletion of a credential (the page asks only through its dialog). Resolves with `undefined` once the host removed it (the window says so in a short confirmation), and with one line of why not otherwise; never rejects. The plugin's credentials and bindings are read again at once. */
   readonly remove: (plugin: string, id: string) => Promise<string | undefined>;
   /** What the plugin lets a person enter: its types, with their fields. `undefined` when the host could not say; it never rejects. */
   readonly declared: (plugin: string) => Promise<Declared | undefined>;
-  /** A person confirmed a new credential (the page asks only through its form). Resolves with `undefined` once the host kept it, and with one line of why not otherwise; never rejects. What was sent is kept nowhere. */
+  /** A person confirmed a new credential (the page asks only through its form). Resolves with `undefined` once the host kept it (the window says so in a short confirmation), and with one line of why not otherwise; never rejects. What was sent is kept nowhere. */
   readonly create: (plugin: string, type: string, label: string, material: Readonly<Record<string, string>>) => Promise<string | undefined>;
   /** A person confirmed the replacement of everything a stored credential holds: the same answer as `create`. */
   readonly replace: (plugin: string, id: string, material: Readonly<Record<string, string>>) => Promise<string | undefined>;
@@ -109,8 +127,8 @@ export type CredentialsStore = {
   readonly rename: (plugin: string, id: string, label: string) => Promise<string | undefined>;
   /**
    * A person confirmed the binding of a slot of a connection to a credential of the plugin (the page asks only through its sheet). `expected` is the id of the credential the sheet showed the slot bound to (empty: none): the host is asked what the slot is bound to as the
-   * person confirms, and a slot that is bound to another credential is NOT changed (another window changed it, and what the sheet said is stale): the answer is `moved`, with what it is bound to now. Otherwise the host's answer, or its refusal, is `change` of the snapshot;
-   * a bind that took the slot off another credential names both. The plugin's credentials and bindings are read again either way. Resolves when the host has answered; never rejects. What was sent is kept nowhere.
+   * person confirms, and a slot that is bound to another credential is NOT changed (another window changed it, and what the sheet said is stale): the answer is `moved`, with what it is bound to now. Otherwise the host's answer is the window's short confirmation (a bind
+   * that took the slot off another credential names both), and the host's refusal is the answer `refused`, in the host's own words, for the sheet that asked. The plugin's credentials and bindings are read again either way. Resolves when the host has answered; never rejects. What was sent is kept nowhere.
    */
   readonly bind: (plugin: string, connection: string, slot: string, credential: string, apply: ApplyMode, expected: string) => Promise<Bound>;
   /** A person confirmed that a slot of a connection is bound to nothing: the same answers as `bind`. A damaged record of a connection's bindings is removed by it, whatever slot is given: `expected` is `undefined` for it, which has no slot to check. */
@@ -119,20 +137,18 @@ export type CredentialsStore = {
   readonly issuers: () => Promise<readonly IssuerFacts[] | undefined>;
   /** What an issuer offers to make a credential of. It asks the issuer, which may take as long as the host's deadline of ten seconds: the signal gives the ask up. Never rejects; a failure is one line, the host's own words. */
   readonly candidates: (issuer: IssuerFacts, signal: AbortSignal) => Promise<CandidateAnswer>;
-  /** A person confirmed the recipe of an issued credential for a plugin (the page asks only through its sheet). Resolves with `undefined` once the host kept it, and with one line of why not otherwise; never rejects. Once kept, the main area says that nothing is issued yet, the credential is the one on screen, and the plugin is read again. */
+  /** A person confirmed the recipe of an issued credential for a plugin (the page asks only through its sheet). Resolves with `undefined` once the host kept it, and with one line of why not otherwise; never rejects. Once kept, the window says in a short confirmation that nothing is issued yet, the credential is the one on screen, and the plugin is read again. */
   readonly createIssued: (plugin: string, request: WireIssuedRequest) => Promise<string | undefined>;
-  /** A person asked the host to ask the issuer again for a credential it stopped asking for. How it ended is `change` of the snapshot. Resolves when the host has answered; never rejects. */
-  readonly askAgain: (plugin: string, id: string) => Promise<void>;
-  /** The person is done with how the last change ended: the list is the main area again. */
-  readonly dismissChange: () => void;
+  /** A person asked the host to ask the issuer again for a credential it stopped asking for. How it ended is the window's short confirmation: what the host answered, or its refusal, which the detail says where it was asked (there is no sheet) and the window says in a toast as well. Resolves when the host has answered, with `undefined` once it did and with the host's line of why not otherwise; never rejects. */
+  readonly askAgain: (plugin: string, id: string) => Promise<string | undefined>;
   /** The person chose a credential to see. */
   readonly select: (key: string) => void;
   /** The person closed the detail: nothing is shown until another credential is chosen. */
   readonly dismiss: () => void;
 };
 
-/** What a change of a binding came to for the sheet that asked for it: `done` (the host answered, or refused: how it ended is the main area's) or `moved` (the slot is bound to another credential than the sheet showed, so nothing was changed; `now` is what it is bound to, undefined for nothing). */
-export type Bound = { readonly kind: 'done' } | { readonly kind: 'moved'; readonly now: string | undefined };
+/** What a change of a binding came to for the sheet that asked for it: `done` (the host answered: how it ended is the window's confirmation), `refused` (the host refused it, with its own sentence, which the sheet says) or `moved` (the slot is bound to another credential than the sheet showed, so nothing was changed; `now` is what it is bound to, undefined for nothing). */
+export type Bound = { readonly kind: 'done' } | { readonly kind: 'refused'; readonly text: string } | { readonly kind: 'moved'; readonly now: string | undefined };
 
 const DONE: Bound = { kind: 'done' };
 
@@ -150,6 +166,12 @@ export type CredentialsStoreDeps = {
   readonly connections: ConnectionSource;
   /** Default: the platform's timers. */
   readonly schedule?: Schedule | undefined;
+  /** Where the page hears that its window was shown again. Default: the document's visibility. */
+  readonly shown?: Shown | undefined;
+  /** The window's clock, in milliseconds since the epoch: what the page counts the end of a lease against. Default: `Date.now`. */
+  readonly now?: (() => number) | undefined;
+  /** Where the short confirmation of a change the host made goes: told once for each, with what it came to. Default: nowhere (a window with no toasts). */
+  readonly announce?: ((outcome: ChangeOutcome) => void) | undefined;
 };
 
 const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -182,7 +204,7 @@ type Step = 'inventory' | 'all' | 'status' | { readonly plugin: string; readonly
 
 const NO_IDS: ReadonlySet<string> = new Set<string>();
 
-export function createCredentialsStore({ client, connections, schedule = timeout }: CredentialsStoreDeps): CredentialsStore {
+export function createCredentialsStore({ client, connections, schedule = timeout, shown = documentShown, now = Date.now, announce }: CredentialsStoreDeps): CredentialsStore {
   const listeners = new Set<() => void>();
   let status: StoreStatus | undefined;
   let statusFailed = false;
@@ -199,8 +221,6 @@ export function createCredentialsStore({ client, connections, schedule = timeout
   let stale = false;
   let resetting = false;
   let reset: ResetOutcome | undefined;
-  /** How the last change of a binding a person confirmed ended, until they are done with it. */
-  let change: ChangeOutcome | undefined;
   /** A change of a binding is with the host now: one at a time. */
   let binding = false;
   let wants: Wants = NOTHING;
@@ -213,6 +233,11 @@ export function createCredentialsStore({ client, connections, schedule = timeout
   let stops: Array<() => void> = [];
   let stopTimer: (() => void) | undefined;
   let stopWaiting: (() => void) | undefined;
+  /** The timer that asks the host again when the nearest lease the page shows ends, and the instant it was set for (`watchEnd`). */
+  let stopEnd: (() => void) | undefined;
+  let endAt: number | undefined;
+  /** The instant the end timer last fired: the lease ends up to it were read for. */
+  let handled: number | undefined;
   let revision = 0;
   let cached: { readonly revision: number; readonly value: CredentialsSnapshot } | undefined;
   let named: { readonly state: ConnectionsState; readonly names: ConnectionNames } | undefined;
@@ -243,6 +268,45 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       const before = held.get(plugin.id);
       return { id: plugin.id, name: plugin.name, running: plugin.running, credentials: before?.credentials, bindings: before?.bindings, damaged: before?.damaged ?? [], problem: before?.problem };
     });
+  };
+
+  const unwatchEnd = (): void => {
+    stopEnd?.();
+    stopEnd = undefined;
+    endAt = undefined;
+  };
+
+  /**
+   * Asks the host again when the nearest lease the page shows ends. What the page holds of a lease is true until the instant the host said it is served until: at that instant the host has made another or ended it, and the page has heard so from its event, unless
+   * that event did not reach it. One timer is held, for the nearest end after the instant the last timer fired (the instant the page first looked, before the first), and it is set again after each read, a failed one too: a lease that ended while another plugin was read is read for
+   * as well, and an end that was read for is not set for again, so a lease the host still says is served after its end is read once, and not in a loop. A person who gave up waiting (`cancel`) stops it until the next read.
+   */
+  const watchEnd = (): void => {
+    handled ??= now();
+    const at = listening ? nextLeaseEnd(plugins, handled) : undefined;
+    if (at === endAt) {
+      return;
+    }
+
+    unwatchEnd();
+    endAt = at;
+    if (at === undefined) {
+      return;
+    }
+
+    stopEnd = schedule(() => {
+      stopEnd = undefined;
+      endAt = undefined;
+      const ended = endedLeases(plugins, now(), handled);
+      handled = now();
+      if (ended.length === 0) {
+        watchEnd();
+        return;
+      }
+
+      wants = { ...wants, credentials: new Set([...wants.credentials, ...ended]) };
+      gather();
+    }, Math.max(at - now(), 0) + END_SLACK_MS);
   };
 
   /** Waits for a call, and says that the page is waiting when the call has been pending for `WAIT_MS`. */
@@ -287,10 +351,6 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       }
 
       status = next;
-      if (!next.usable) {
-        // A store that cannot be used is what a person has to deal with first: how a change ended is no longer what the main area says.
-        change = undefined;
-      }
 
       statusFailed = false;
       changed();
@@ -340,6 +400,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
         }
 
         patch(plugin, { credentials, problem: undefined });
+        watchEnd();
         changed();
       } catch (error) {
         const failure = refused(error, run);
@@ -349,6 +410,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
             wants = { ...wants, status: true };
           }
 
+          watchEnd();
           changed();
         }
 
@@ -400,6 +462,11 @@ export function createCredentialsStore({ client, connections, schedule = timeout
         await readPlugin(plugin, { credentials: true, bindings: true }, run, signal);
       }
 
+      if (run === epoch && !signal.aborted) {
+        // Every list was asked for again and answered, so what a person stopped waiting for is no longer missing, and the notice of the stop goes. A read nobody asked for never raises the keychain's prompt (`person` is false): a locked store is read for its status alone.
+        cancelled = false;
+      }
+
       if (!now.usable && run === epoch && !signal.aborted) {
         // The lists may have unlocked it, and the host told the window when its state moved: the status is the one thing read to be sure.
         await readStatus(run, signal);
@@ -412,7 +479,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     }
   };
 
-  /** The list of plugins that declare the capability. A plugin that is new is read, when the store can be. */
+  /** The list of plugins that declare the capability. A plugin that is new is read, when the store can be, and so is one that holds an issued credential: where such a credential stands depends on whether the plugin that issues it runs, which no credential event says. */
   const readInventory = async (run: number, signal: AbortSignal): Promise<void> => {
     try {
       const list = pluginsOf(await awaiting(client.plugins(signal)));
@@ -424,8 +491,8 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       setPlugins(list);
       inventory = 'ready';
       const fresh = plugins.filter(({ id }) => !known.has(id)).map(({ id }) => id);
-      if (status?.usable === true && fresh.length > 0) {
-        wants = { ...wants, credentials: new Set([...wants.credentials, ...fresh]), bindings: new Set([...wants.bindings, ...fresh]) };
+      if (status?.usable === true) {
+        wants = { ...wants, credentials: new Set([...wants.credentials, ...fresh, ...holdingIssued(plugins)]), bindings: new Set([...wants.bindings, ...fresh]) };
       }
 
       changed();
@@ -443,6 +510,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     if (wants.reset) {
       wants = { ...wants, reset: false, all: true };
       plugins = plugins.map((plugin) => ({ ...plugin, credentials: undefined, bindings: undefined, damaged: [], problem: undefined }));
+      watchEnd();
       selectedKey = undefined;
       changed();
     }
@@ -552,9 +620,6 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     // The new state is in the event: it is the banner at once, and a store that became usable is read.
     const before = status;
     status = statusOf(event.status);
-    if (!status.usable) {
-      change = undefined;
-    }
 
     statusFailed = false;
     if (status.usable && before !== undefined && !before.usable) {
@@ -570,7 +635,6 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     epoch += 1;
     cancelled = false;
     reset = undefined;
-    change = undefined;
     person = false;
     stops = [
       client.onEvent(hear),
@@ -578,6 +642,9 @@ export function createCredentialsStore({ client, connections, schedule = timeout
         want({ kind: 'inventory' });
       }),
       connections.subscribe(changed),
+      shown(() => {
+        want({ kind: 'shown' });
+      }),
     ];
     if (client.onReconnect !== undefined) {
       stops.push(client.onReconnect(() => {
@@ -606,6 +673,8 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     stopTimer = undefined;
     stopWaiting?.();
     stopWaiting = undefined;
+    unwatchEnd();
+    handled = undefined;
     controller?.abort();
     controller = undefined;
     running = -1;
@@ -629,10 +698,9 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       inventory,
       status,
       panel,
-      body: bodyOf({ loaded, inventory, plugins: plugins.length, store: panel, statusFailed, waiting, cancelled, reset, change, rows }),
+      body: bodyOf({ loaded, inventory, plugins: plugins.length, store: panel, statusFailed, waiting, cancelled, reset, rows }),
       resetting,
       reset,
-      change,
       canReset: canReset(status, reset),
       statusFailed,
       reading,
@@ -670,8 +738,8 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     void drain();
   };
 
-  /** A change a person confirmed: `undefined` once the host made it (and the plugin is read again), else one line of why not. It never rejects, and keeps nothing of what it sent. */
-  const written = async (send: () => Promise<void>, plugin: string): Promise<string | undefined> => {
+  /** A change a person confirmed: `undefined` once the host made it (the window says so in a short confirmation, and the plugin is read again), else one line of why not. It never rejects, and keeps nothing of what it sent. */
+  const written = async (send: () => Promise<void>, plugin: string, done: ChangeOutcome): Promise<string | undefined> => {
     try {
       await send();
     } catch (error) {
@@ -679,43 +747,36 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       return failure.kind === 'cancelled' ? undefined : failure.text;
     }
 
+    announce?.(done);
     readAgain(plugin);
     return undefined;
   };
 
-  /** The person is done with how the last change ended (or asked for a read, which puts the store's own state back). */
-  const forgetChange = (): void => {
-    if (change !== undefined) {
-      change = undefined;
-      changed();
-    }
-  };
-
   /**
-   * A change of a binding a person confirmed. The host's answer says what became of the connection and its refusal says why not: either is what the main area says until the person is done with it. The binding moved, so the plugin's credentials and bindings are read
-   * again, unless the store refused (the status is read instead: it may be what changed, and a list of a store that cannot be used is no read to make for a person who did not ask for it). A slot that was found bound to another credential than the sheet showed is not
-   * changed: `moved` is what the sheet is given, the main area says nothing, and the plugin is read again so that the page shows what the slot holds. One change at a time. It never rejects, and keeps nothing of what it sent.
+   * A change of a binding a person confirmed. The host's answer says what became of the connection, and the window says it in a short confirmation: the list and the header stay as they were. Its refusal says why not, in its own words, for the sheet that asked (a store that
+   * refused is the main area's as well: the status is read, and a list of a store that cannot be used is no read to make for a person who did not ask for it). The binding moved, so the plugin's credentials and bindings are read again. A slot that was found bound to another
+   * credential than the sheet showed is not changed: `moved` is what the sheet is given, nothing is said, and the plugin is read again so that the page shows what the slot holds. One change at a time. It never rejects, and keeps nothing of what it sent.
    */
-  const settle = async (plugin: string, send: () => Promise<ChangeOutcome | Moved>, refused: (text: string) => ChangeOutcome): Promise<Bound> => {
+  const settle = async (plugin: string, send: () => Promise<ChangeOutcome | Moved>): Promise<Bound> => {
     if (!listening || binding) {
       return DONE;
     }
 
     const run = epoch;
     let storeRefused = false;
-    let moved: Bound = DONE;
+    let answer: Bound = DONE;
     binding = true;
     try {
       const sent = await send();
       if ('moved' in sent) {
-        moved = { kind: 'moved', now: sent.now };
-      } else if (run === epoch) {
-        change = sent;
+        answer = { kind: 'moved', now: sent.now };
+      } else {
+        announce?.(sent);
       }
     } catch (error) {
       const failure = failureOf(parseAppError(error));
       if (run === epoch && failure.kind !== 'cancelled') {
-        change = refused(failure.text);
+        answer = { kind: 'refused', text: failure.text };
         storeRefused = failure.kind === 'store';
       }
     } finally {
@@ -733,7 +794,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       changed();
     }
 
-    return moved;
+    return answer;
   };
 
   /** The id of the credential the host says a slot of a connection is bound to now, or empty when it is bound to none: asked as a person confirms, so that what the sheet showed is checked against the host and not against what this window last heard. A read that fails is a refusal like any other. */
@@ -748,17 +809,20 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     return row?.form === 'credential' ? row.label : undefined;
   };
 
+  /** What the page calls a credential of the plugin, for the line that says what was done to it: the name of its row, whatever the row is (a record the host cannot read has the page's own words), and nothing for an id the page does not list. */
+  const calledBy = (plugin: string, id: string): string | undefined => current().rows.find((candidate) => candidate.plugin === plugin && candidate.id === id && candidate.id !== '')?.label;
+
   const movedTo = (plugin: string, id: string): Moved => ({ moved: true, now: id === '' ? undefined : (current().rows.find((candidate) => candidate.plugin === plugin && candidate.id === id)?.label ?? id) });
 
-  /** What a change that the host accepted says in the main area; a bind that took the slot off another credential names both. */
+  /** What a change that the host accepted says; a bind that took the slot off another credential names both. */
   const boundOutcome = (verb: Verb, answered: WireBindingResult, replaced: Replaced | undefined): ChangeOutcome => {
     const answer = bindAnswerOf(answered);
     return outcomeOf(verb, answer.result, answer.stopped, answer.restart === undefined ? undefined : { code: parseAppError(answer.restart).code ?? '' }, replaced);
   };
 
   /**
-   * A recipe a person confirmed. The host keeps it and answers its id: nothing is issued yet, which is what the main area says until the person is done with it, and the credential is the one on screen, so that it is a press away from Bind. A refusal is one line for the
-   * sheet, which keeps what was typed. The plugin is read again.
+   * A recipe a person confirmed. The host keeps it and answers its id: nothing is issued yet, which is what the window says, and the credential is the one on screen, so that it is a press away from Bind. A refusal is one line for the sheet, which keeps what was typed. The
+   * plugin is read again.
    */
   const created = async (plugin: string, request: WireIssuedRequest): Promise<string | undefined> => {
     const run = epoch;
@@ -770,8 +834,8 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       return failure.kind === 'cancelled' ? undefined : failure.text;
     }
 
+    announce?.(createdOutcome());
     if (listening && run === epoch) {
-      change = createdOutcome();
       selectedKey = keyOf(plugin, id);
       readAgain(plugin);
       changed();
@@ -802,7 +866,6 @@ export function createCredentialsStore({ client, connections, schedule = timeout
 
       cancelled = false;
       reset = undefined;
-      forgetChange();
       person = true;
       wants = { ...wants, inventory: true, all: true };
       const over = new Promise<void>((resolve) => {
@@ -813,7 +876,6 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       await Promise.all([over, states]);
     },
     retry: (plugin) => {
-      forgetChange();
       readAgain(plugin);
     },
     declared: async (plugin) => {
@@ -823,41 +885,33 @@ export function createCredentialsStore({ client, connections, schedule = timeout
         return undefined;
       }
     },
-    create: async (plugin, type, label, material) => written(async () => client.create(plugin, { type, label, material }), plugin),
-    replace: async (plugin, id, material) => written(async () => client.replace(plugin, id, material), plugin),
-    rename: async (plugin, id, label) => written(async () => client.rename(plugin, id, label), plugin),
-    remove: async (plugin, id) => written(async () => client.remove(plugin, id), plugin),
+    create: async (plugin, type, label, material) => written(async () => client.create(plugin, { type, label, material }), plugin, savedOutcome('create', label)),
+    replace: async (plugin, id, material) => written(async () => client.replace(plugin, id, material), plugin, savedOutcome('replace', calledBy(plugin, id))),
+    rename: async (plugin, id, label) => written(async () => client.rename(plugin, id, label), plugin, savedOutcome('rename', label)),
+    remove: async (plugin, id) => written(async () => client.remove(plugin, id), plugin, savedOutcome('delete', calledBy(plugin, id))),
     bind: async (plugin, connection, slot, credential, apply, expected) =>
-      settle(
-        plugin,
-        async () => {
+      settle(plugin, async () => {
+        const before = await heldNow(plugin, connection, slot);
+        if (before !== expected) {
+          return movedTo(plugin, before);
+        }
+
+        const answered = await client.bind(plugin, connection, slot, credential, apply);
+        const from = before === '' || before === credential ? undefined : nameOf(plugin, before);
+        const to = nameOf(plugin, credential);
+        return boundOutcome('bind', answered, from === undefined || to === undefined ? undefined : { from, to });
+      }),
+    unbind: async (plugin, connection, slot, apply, expected) =>
+      settle(plugin, async () => {
+        if (expected !== undefined) {
           const before = await heldNow(plugin, connection, slot);
           if (before !== expected) {
             return movedTo(plugin, before);
           }
+        }
 
-          const answered = await client.bind(plugin, connection, slot, credential, apply);
-          const from = before === '' || before === credential ? undefined : nameOf(plugin, before);
-          const to = nameOf(plugin, credential);
-          return boundOutcome('bind', answered, from === undefined || to === undefined ? undefined : { from, to });
-        },
-        (text) => refusedOutcome('bind', text),
-      ),
-    unbind: async (plugin, connection, slot, apply, expected) =>
-      settle(
-        plugin,
-        async () => {
-          if (expected !== undefined) {
-            const before = await heldNow(plugin, connection, slot);
-            if (before !== expected) {
-              return movedTo(plugin, before);
-            }
-          }
-
-          return boundOutcome('clear', await client.unbind(plugin, connection, slot, apply), undefined);
-        },
-        (text) => refusedOutcome('clear', text),
-      ),
+        return boundOutcome('clear', await client.unbind(plugin, connection, slot, apply), undefined);
+      }),
     issuers: async () => {
       try {
         return issuersOf(await client.issuers(new AbortController().signal));
@@ -875,9 +929,14 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     },
     createIssued: async (plugin, request) => created(plugin, request),
     askAgain: async (plugin, id) => {
-      await settle(plugin, async () => askedOutcome((await client.resetRecipe(plugin, id)).reset), refusedAskOutcome);
+      const answered = await settle(plugin, async () => askedOutcome((await client.resetRecipe(plugin, id)).reset));
+      if (answered.kind !== 'refused') {
+        return undefined;
+      }
+
+      announce?.(refusedAskOutcome(answered.text));
+      return answered.text;
     },
-    dismissChange: forgetChange,
     cancel: () => {
       if (!listening || !reading) {
         return;
@@ -886,6 +945,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       person = false;
       wants = NOTHING;
       controller?.abort();
+      unwatchEnd();
     },
     reset: async () => {
       // Only for a state that only a reset ends or a reset that failed, and one at a time.
@@ -896,7 +956,6 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       const run = epoch;
       resetting = true;
       reset = undefined;
-      change = undefined;
       changed();
       try {
         const after = statusOf(await client.reset());

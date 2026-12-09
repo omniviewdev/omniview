@@ -106,7 +106,7 @@ describe('rowsOf: a credential', () => {
 describe('rowsOf: how the last attempt to make a lease failed', () => {
   it('says a failure that needs a person in a line of its own, whatever the state, and keeps the state\'s word the host\'s', () => {
     const [active] = rowsOf(plugin([issued('a', 'active', { failure: 'input-sign-in', input: 'login' })]), names({}));
-    expect(active).toMatchObject({ face: { role: 'healthy', word: 'Active' }, attention: true, note: 'Input \u201clogin\u201d can\'t be used. Replace it or unlock the keychain.', failure: { label: 'Input can\'t be used' } });
+    expect(active).toMatchObject({ face: { role: 'healthy', word: 'Active' }, attention: true, note: 'Input \u201clogin\u201d can\'t be used now. Omniview tries again.', failure: { label: 'Input can\'t be used' } });
     const [parked] = rowsOf(plugin([issued('b', 'needs-attention', { failure: 'sign-in' })]), names({}));
     expect(parked).toMatchObject({ attention: true, note: 'The issuer needs you to sign in. Sign in there, then ask again.', failure: { label: 'Sign-in needed' } });
   });
@@ -142,7 +142,7 @@ describe('rowsOfAll: the chain, from an issued credential to the credentials it 
   it('shows the credential an issued credential reads, by its label and state, though it is a credential of another plugin', () => {
     const rows = rowsOfAll([plugin([reading('deploy', 'active', { login: 'cr-login' })]), issuer([login])], names({}));
     const deploy = rows.find((row) => row.label === 'deploy');
-    expect(deploy?.inputs).toEqual([{ name: 'login', known: 'listed', key: JSON.stringify(['delta', 'cr-login']), label: 'vault login', face: { role: 'attention', word: 'Needs attention' } }]);
+    expect(deploy?.inputs).toEqual([{ name: 'login', known: 'listed', key: JSON.stringify(['delta', 'cr-login']), label: 'vault login', face: { role: 'attention', word: 'Needs attention' }, rejected: true }]);
   });
 
   it('shows the issued credentials that read a credential, in the order of their names, one for each input it fills', () => {
@@ -156,16 +156,16 @@ describe('rowsOfAll: the chain, from an issued credential to the credentials it 
   it('says an input whose credential the issuer\'s plugin no longer holds as missing, and one whose plugin was not read as unread, which claims nothing', () => {
     const missing = rowsOfAll([plugin([reading('a', 'needs-attention', { login: 'cr-gone' }, { failure: 'input-gone', input: 'login' })]), issuer([login])], names({}));
     expect(missing.find((row) => row.label === 'a')).toMatchObject({
-      inputs: [{ name: 'login', known: 'missing', key: '', label: 'login', face: { word: 'Missing' } }], note: 'Input \u201clogin\u201d was deleted. Make a new issued credential.', failure: { label: 'Input deleted' },
+      inputs: [{ name: 'login', known: 'missing', key: '', label: 'login', face: { word: 'Missing' }, rejected: false }], note: 'Input \u201clogin\u201d was deleted. Make a new issued credential.', failure: { label: 'Input deleted' },
     });
     const unread = rowsOfAll([plugin([reading('a', 'active', { login: 'cr-login' })]), issuer(undefined)], names({}));
-    expect(unread.find((row) => row.label === 'a')?.inputs).toEqual([{ name: 'login', known: 'unread', key: '', label: 'login', face: undefined }]);
+    expect(unread.find((row) => row.label === 'a')?.inputs).toEqual([{ name: 'login', known: 'unread', key: '', label: 'login', face: undefined, rejected: false }]);
     expect(rowsOfAll([plugin([reading('a', 'active', { login: 'cr-login' })])], names({})).find((row) => row.label === 'a')?.inputs[0]?.known).toBe('unread');
   });
 
   it('names the credential an input failure is about by its label, where the page lists it, and bounds what it says of it', () => {
     const rows = rowsOfAll([plugin([reading('a', 'active', { login: 'cr-login' }, { failure: 'input-sign-in', input: 'login' })]), issuer([login])], names({}));
-    expect(rows.find((row) => row.label === 'a')?.note).toBe('\u201cvault login\u201d can\'t be used. Replace it or unlock the keychain.');
+    expect(rows.find((row) => row.label === 'a')?.note).toBe('\u201cvault login\u201d was rejected. Replace it.');
     const long = rowsOfAll([plugin([reading('a', 'active', { login: 'cr-login' }, { failure: 'input-sign-in', input: 'login' })]), issuer([credential({ id: 'cr-login', label: 'x'.repeat(200) })])], names({}));
     // A label of 200 characters is cut to what a line can hold: the note stays one short sentence, which the label's length does not set.
     expect(long.find((row) => row.label === 'a')?.note.length).toBeLessThan(100);
@@ -273,5 +273,55 @@ describe('rowsOfAll: the rows of every plugin', () => {
     expect(rows.map((row) => row.form)).toEqual(['credential', 'problem']);
     expect(rows[0]).toMatchObject({ label: 'ci-token' });
     expect(rows[1]).toMatchObject({ form: 'problem', label: 'Couldn\'t read credentials', face: { role: 'error', word: 'Failed' }, note: 'The credential operation took too long. Try again.', attention: true, usedBy: [], pluginName: 'Atlas' });
+  });
+});
+
+describe('rowsOf: the connections that use a credential the host cannot serve, or whose lease does not back them now', () => {
+  const faceOf: Readonly<Record<string, ConnectionName['face']>> = {
+    'atlas/a': connected,
+    'atlas/b': { role: 'attention', word: 'Needs sign-in' },
+    'atlas/c': { role: 'progress', word: 'Connecting\u2026' },
+    'atlas/d': { role: 'stopped', word: 'Disconnected' },
+    'atlas/e': { role: 'error', word: 'Connection failed' },
+  };
+  const states: ConnectionNames = { loaded: true, find: (owner, key) => (Object.hasOwn(faceOf, `${owner}/${key}`) ? { name: key, face: faceOf[`${owner}/${key}`] ?? connected, connected: false } : undefined), of: () => [] };
+  const uses = ['a', 'b', 'c', 'd', 'e'].map((key) => binding(key, 'api', 'x'));
+  const wordsOf = (credentials: ReadonlyArray<Record<string, unknown>>, over: Partial<PluginFacts> = {}) => rowsOf(plugin(credentials, uses, over), states).find((row) => row.id === 'x' || row.form === 'missing' || row.form === 'record')?.usedBy.map((use) => use.face?.word);
+  const SAME = ['Connected', 'Needs sign-in', 'Connecting\u2026', 'Disconnected', 'Connection failed'];
+  const CANNOT = ['Can\'t authenticate', 'Can\'t authenticate', 'Connecting\u2026', 'Disconnected', 'Connection failed'];
+
+  it('says a connection that says it is connected, or that it needs a sign-in, cannot authenticate where the host stopped asking the issuer and no lease is left to serve, and leaves the faces that already say the connection is not working', () => {
+    expect(wordsOf([issued('x', 'needs-attention', { failure: 'refused' })])).toEqual(CANNOT);
+    expect(rowsOf(plugin([issued('x', 'needs-attention', { failure: 'refused' })], uses), states)[0]?.usedBy[0]?.face).toEqual({ role: 'error', word: 'Can\'t authenticate' });
+  });
+
+  it('keeps the connection\'s own face for a credential the host can serve: a lease being made, held or renewed, an issuer that cannot be asked now, a lease that ended or was never made (the issuer is asked again), a parked recipe whose lease is served until it ends, and a stored credential that is ready', () => {
+    for (const state of ['idle', 'expired', 'issuing', 'active', 'renewing', 'issuer-unavailable']) {
+      expect({ state, words: wordsOf([issued('x', state)]) }).toEqual({ state, words: SAME });
+    }
+
+    expect(wordsOf([issued('x', 'needs-attention', { failure: 'refused', expires: '2026-12-07T10:42:00.000Z' })])).toEqual(SAME);
+    expect(wordsOf([credential({ id: 'x' })])).toEqual(SAME);
+  });
+
+  it('says where a lease does not back the connection now beside the connection\'s own state, in the host\'s meaning, and makes no state of the two: none held, or ended with none made yet', () => {
+    const leaseOf = (credentials: ReadonlyArray<Record<string, unknown>>) => rowsOf(plugin(credentials, uses), states)[0]?.usedBy.map((use) => [use.face?.word, use.lease]);
+    expect(leaseOf([issued('x', 'expired')])).toEqual(SAME.map((word) => [word, 'Lease ended']));
+    expect(leaseOf([issued('x', 'idle')])).toEqual(SAME.map((word) => [word, 'No lease']));
+    for (const state of ['issuing', 'active', 'renewing', 'issuer-unavailable']) {
+      expect({ state, said: leaseOf([issued('x', state)]) }).toEqual({ state, said: SAME.map((word) => [word, undefined]) });
+    }
+
+    expect(leaseOf([credential({ id: 'x' })])).toEqual(SAME.map((word) => [word, undefined]));
+    expect(leaseOf([issued('x', 'needs-attention', { failure: 'refused' })])).toEqual(CANNOT.map((word) => [word, undefined]));
+  });
+
+  it('says it of the connections that use a stored credential the service rejected, a record the host cannot read, a binding whose credential is gone and a damaged record of a connection\'s bindings', () => {
+    expect(wordsOf([credential({ id: 'x', status: 'needs-attention' })])).toEqual(CANNOT);
+    expect(wordsOf([credential({ id: 'x', status: 'unreadable' })])).toEqual(CANNOT);
+    expect(wordsOf([credential({ id: 'x', status: 'damaged' })])).toEqual(CANNOT);
+    expect(wordsOf([], { bindings: bindingsOf(uses.map((use) => ({ ...use, exists: false }))) })).toEqual(CANNOT);
+    const [record] = rowsOf(plugin([], [], { damaged: ['b'] }), states);
+    expect(record?.usedBy.map((use) => use.face?.word)).toEqual(['Can\'t authenticate']);
   });
 });

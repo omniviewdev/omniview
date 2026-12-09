@@ -1,14 +1,36 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { boundTo } from './core/bindings';
 import type { IssuerFacts } from './core/issuers';
+import type { ChangeOutcome } from './core/types';
 import type { CredentialsSnapshot } from './store';
-import { COALESCE_MS, createCredentialsStore, WAIT_MS, type CredentialsStore } from './store';
-import { connection, createTwin, fakeConnections, filled, FILLED_CONNECTIONS, manualClock, refusal, storeError, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
+import { COALESCE_MS, createCredentialsStore, END_SLACK_MS, WAIT_MS, type CredentialsStore, type Shown } from './store';
+import { connection, createTwin, fakeConnections, filled, FILLED_CONNECTIONS, issued, manualClock, refusal, storeError, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
 
 // What the Credentials page holds and when it reads: the store over the in-memory service, with the page's two waits on a clock the test drives. It reads when it is shown, when a person asks and when the host says something changed; one call is
 // pending at a time; it listens to nothing while nobody listens to it; and a read that waits on the keychain can be given up.
 
 const NOW = Date.UTC(2026, 11, 7, 10, 0, 0);
+
+/** The window's visibility, which a test drives: `again` is the window being shown again, and `listening` is how many are told of it. */
+type Visible = { readonly source: Shown; readonly again: () => void; readonly listening: () => number };
+
+function fakeVisibility(): Visible {
+  const told = new Set<() => void>();
+  return {
+    source: (listener) => {
+      told.add(listener);
+      return () => {
+        told.delete(listener);
+      };
+    },
+    again: () => {
+      for (const listener of [...told]) {
+        listener();
+      }
+    },
+    listening: () => told.size,
+  };
+}
 
 type Setup = {
   readonly twin: Twin;
@@ -16,16 +38,33 @@ type Setup = {
   readonly connections: FakeConnections;
   readonly store: CredentialsStore;
   readonly listener: Mock;
+  /** What the store told the window of each change that ended (its short confirmation); a refusal is the answer of the call and tells the window nothing. */
+  readonly said: ChangeOutcome[];
   readonly show: () => () => void;
+  readonly visible: Visible;
 };
 
-function setup(world: World = filled(NOW), listed = FILLED_CONNECTIONS): Setup {
+/** After the end of every lease of the worlds below, so that a store whose test says nothing of time has no lease that ends later: a test about the end of a lease gives the instant it means. */
+const LATER = NOW + 24 * 60 * 60_000;
+
+function setup(world: World = filled(NOW), listed = FILLED_CONNECTIONS, now: () => number = () => LATER): Setup {
   const twin = createTwin(world);
   const clock = manualClock();
   const connections = fakeConnections(listed);
-  const store = createCredentialsStore({ client: twin.client, connections: connections.source, schedule: clock.schedule });
+  const said: ChangeOutcome[] = [];
+  const visible = fakeVisibility();
+  const store = createCredentialsStore({
+    client: twin.client,
+    connections: connections.source,
+    schedule: clock.schedule,
+    shown: visible.source,
+    now,
+    announce: (outcome) => {
+      said.push(outcome);
+    },
+  });
   const listener = vi.fn();
-  return { twin, clock, connections, store, listener, show: () => store.subscribe(listener) };
+  return { twin, clock, connections, store, listener, said, visible, show: () => store.subscribe(listener) };
 }
 
 const snapshot = (store: CredentialsStore): CredentialsSnapshot => store.getSnapshot();
@@ -270,8 +309,49 @@ describe('what the host says changed', () => {
     twin.emitInventory();
     clock.fire(COALESCE_MS);
     await idle(store);
-    expect(names(twin).slice(before)).toEqual(['plugins', 'credentials:epsilon', 'bindings:epsilon:']);
+    // Atlas holds issued credentials, which are read again as well (the next test says why).
+    expect(names(twin).slice(before)).toEqual(['plugins', 'credentials:atlas', 'credentials:epsilon', 'bindings:epsilon:']);
     expect(snapshot(store).plugins).toBe(4);
+  });
+
+  it('reads the credentials of the plugins that hold an issued credential, and no other list, when the inventory changed: where one stands depends on whether its issuer runs, and no credential event says that', async () => {
+    const { twin, clock, store, show } = setup();
+    show();
+    await idle(store);
+    const before = twin.calls.length;
+    twin.emitInventory();
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(names(twin).slice(before)).toEqual(['plugins', 'credentials:atlas']);
+  });
+
+  it('shows an issued credential as it stands once the plugin that issues it began to run, though it was read before it did and no lease moved', async () => {
+    // The first read of a window that opens while the plugins are still starting: the issuer is not running, so the host says its recipes cannot be asked.
+    const away: World = { ...withLease(filled(NOW), 'atlas', 'cr-active', { state: 'issuer-unavailable', expires: undefined }), plugins: filled(NOW).plugins.map((plugin) => (plugin.id === 'delta-vault' ? { ...plugin, running: false } : plugin)) };
+    const { twin, clock, store, show } = setup(away);
+    show();
+    await idle(store);
+    const state = () => snapshot(store).rows.find((row) => row.label === 'deploy token')?.face.word;
+    expect(state()).toBe('Issuer unavailable');
+    // It began to run: the host says so by the inventory, and has no lease event for a recipe that nothing asked a lease of.
+    twin.set({ ...withLease(twin.world(), 'atlas', 'cr-active', { state: 'idle' }), plugins: filled(NOW).plugins });
+    twin.emitInventory();
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(state()).toBe('Idle');
+  });
+
+  it('reads no list for an inventory that moved while the store cannot be used: a read nobody asked for must not raise the keychain\'s prompt', async () => {
+    const { twin, clock, store, show } = setup();
+    show();
+    await idle(store);
+    // The keychain locked after the lists were read: the host says so, and the credentials that were read stay on the screen.
+    twin.emit({ kind: 'status', status: unusable('custody-locked', 'retry') });
+    const before = twin.calls.length;
+    twin.emitInventory();
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(names(twin).slice(before)).toEqual(['plugins']);
   });
 
   it('drops every list and reads everything after a reset', async () => {
@@ -304,6 +384,149 @@ describe('what the host says changed', () => {
     void store.refresh();
     await idle(store);
     expect(snapshot(store).stale).toBe(false);
+  });
+});
+
+describe('a lease that ends', () => {
+  const MINUTE = 60_000;
+  const at = (minutes: number): string => new Date(NOW + minutes * MINUTE).toISOString();
+
+  /** A store whose window tells the time a test says: the world has the build token ending in 7 minutes and the deploy token in 42. */
+  function clocked(world: World = filled(NOW)) {
+    let time = NOW;
+    const made = setup(world, FILLED_CONNECTIONS, () => time);
+    const move = (instant: number): void => {
+      time = instant;
+    };
+
+    return { ...made, now: () => time, move };
+  }
+
+  const word = (store: CredentialsStore, label: string) => snapshot(store).rows.find((row) => row.label === label)?.face.word;
+
+  it('asks the host once, a moment after the nearest lease it shows ends, and for no other', async () => {
+    const { clock, store, show } = clocked();
+    show();
+    await idle(store);
+    expect(clock.delays()).toEqual([7 * MINUTE + END_SLACK_MS]);
+  });
+
+  it('reads the plugin that holds the lease when it ends and shows what the host says: a lease that was made again, which nobody told', async () => {
+    const { twin, clock, store, show, move } = clocked();
+    show();
+    await idle(store);
+    const before = twin.calls.length;
+    twin.set(withLease(twin.world(), 'atlas', 'cr-renewing', { state: 'active', expires: at(19) }));
+    move(NOW + 7 * MINUTE + END_SLACK_MS);
+    clock.fire(7 * MINUTE + END_SLACK_MS);
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(names(twin).slice(before)).toEqual(['credentials:atlas']);
+    expect(word(store, 'build token')).toBe('Active');
+    expect(snapshot(store).rows.find((row) => row.label === 'build token')?.issued?.lease.expires).toBe(NOW + 19 * MINUTE);
+  });
+
+  it('shows that the lease ended when the host says so, though it never said it', async () => {
+    const { twin, clock, store, show, move } = clocked();
+    show();
+    await idle(store);
+    expect(word(store, 'build token')).toBe('Renewing');
+    twin.set(withLease(twin.world(), 'atlas', 'cr-renewing', { state: 'expired', expires: undefined }));
+    move(NOW + 7 * MINUTE + END_SLACK_MS);
+    clock.fire(7 * MINUTE + END_SLACK_MS);
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(word(store, 'build token')).toBe('Expired');
+  });
+
+  it('asks again for the next end, and never for one that has passed: a lease the host still says is served after its end is not read in a loop', async () => {
+    const { twin, clock, store, show, move, now } = clocked();
+    show();
+    await idle(store);
+    // The host's answer does not change: the build token still ends at the instant it ended.
+    move(NOW + 7 * MINUTE + END_SLACK_MS);
+    clock.fire(7 * MINUTE + END_SLACK_MS);
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(clock.delays()).toEqual([NOW + 42 * MINUTE - now() + END_SLACK_MS]);
+    const before = twin.calls.length;
+    await turns();
+    expect(twin.calls).toHaveLength(before);
+  });
+
+  it('reads the plugin whose lease ended while another plugin was being read, which no timer was set for', async () => {
+    const base = filled(NOW);
+    const world: World = { ...base, credentials: { ...base.credentials, borealis: [issued({ id: 'cr-borealis', label: 'borealis recipe', lease: { state: 'active', expires: new Date(NOW + 7 * MINUTE + 5_000).toISOString() }, inputs: {} })] } };
+    const { twin, clock, store, show, move } = clocked(world);
+    show();
+    await idle(store);
+    const before = twin.calls.length;
+    twin.hold('credentials', 'atlas');
+    twin.set(withLease(twin.world(), 'atlas', 'cr-renewing', { state: 'active', expires: at(19) }));
+    move(NOW + 7 * MINUTE + END_SLACK_MS);
+    clock.fire(7 * MINUTE + END_SLACK_MS);
+    clock.fire(COALESCE_MS);
+    await turns();
+    // Borealis's lease ends while Atlas's list is still being read.
+    move(NOW + 7 * MINUTE + 10_000);
+    twin.release();
+    await idle(store);
+    expect(clock.delays()).toEqual([END_SLACK_MS]);
+    clock.fire(END_SLACK_MS);
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(names(twin).slice(before)).toEqual(['credentials:atlas', 'credentials:borealis']);
+  });
+
+  it('keeps the timer for the next end when the read that an end asked for fails, and does not set it for the end it read for', async () => {
+    const { twin, clock, store, show, move } = clocked();
+    show();
+    await idle(store);
+    twin.fail('credentials', 'atlas', new Error('the host did not answer'));
+    move(NOW + 7 * MINUTE + END_SLACK_MS);
+    clock.fire(7 * MINUTE + END_SLACK_MS);
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(clock.delays()).toEqual([35 * MINUTE]);
+  });
+
+  it('leaves no timer for an end when a person stops waiting for a read, so that nothing is read after the stop', async () => {
+    const { twin, clock, store, show } = clocked();
+    show();
+    await idle(store);
+    expect(clock.delays()).toEqual([7 * MINUTE + END_SLACK_MS]);
+    twin.hold('credentials', 'atlas');
+    void store.refresh();
+    await turns();
+    clock.fire(WAIT_MS);
+    store.cancel();
+    await turns();
+    expect(twin.pending()).toBe(0);
+    expect(clock.pending()).toBe(0);
+  });
+
+  it('moves the instant when a read says a lease ends later, and holds one timer', async () => {
+    const { twin, clock, store, show } = clocked();
+    show();
+    await idle(store);
+    twin.set(withLease(twin.world(), 'atlas', 'cr-renewing', { expires: at(90) }));
+    twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'cr-renewing' });
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(clock.delays()).toEqual([42 * MINUTE + END_SLACK_MS]);
+  });
+
+  it('holds no timer once nobody listens, or when the host shows no lease that ends later', async () => {
+    const { clock, store, show } = clocked();
+    const stop = show();
+    await idle(store);
+    expect(clock.pending()).toBe(1);
+    stop();
+    expect(clock.pending()).toBe(0);
+    const none = setup({ ...filled(NOW), credentials: { ...filled(NOW).credentials, atlas: [] } }, FILLED_CONNECTIONS, () => NOW);
+    none.show();
+    await idle(none.store);
+    expect(none.clock.pending()).toBe(0);
   });
 });
 
@@ -779,60 +1002,61 @@ describe('a change of a binding a person confirmed', () => {
   const asked = (twin: Twin, name: 'bind' | 'unbind') => twin.calls.filter((call) => call.name === name);
   const heldBy = (store: CredentialsStore, connection: string, slot: string): string | undefined => boundTo(snapshot(store).rows, 'atlas', connection, slot)?.row.label;
 
-  it('asks the host once with what was chosen, says how it ended in the main area, and reads the plugin again so that the connection is among those that use the credential', async () => {
-    const { twin, store, show } = setup();
+  it('asks the host once with what was chosen, says how it ended in a short confirmation and leaves the list in the main area, and reads the plugin again so that the connection is among those that use the credential', async () => {
+    const { twin, store, said, show } = setup();
     show();
     await idle(store);
     expect(await store.bind('atlas', 'review', 'deploy', 'cr-ci-token', 'next-start', '')).toEqual({ kind: 'done' });
     await idle(store);
     expect(asked(twin, 'bind')).toMatchObject([{ plugin: 'atlas', connection: 'review', slot: 'deploy', credential: 'cr-ci-token', apply: 'next-start' }]);
-    expect(snapshot(store)).toMatchObject({ change: { tone: 'info', title: 'Bound' }, body: { kind: 'panel', panel: { id: 'changed', tone: 'info', title: 'Bound', action: 'done' } } });
+    expect(said).toEqual([{ severity: 'success', title: 'Bound', line: 'The connection uses it from its next start.' }]);
+    expect(snapshot(store).body).toEqual({ kind: 'list' });
     expect(snapshot(store).rows.find((row) => row.label === 'ci-token')?.usedBy.map((use) => `${use.name}:${use.slot}`)).toContain('Review apps:deploy');
   });
 
   it('names both credentials when a bind takes a slot off another one, in every way the connection can end up, and keeps each line to 80 characters whatever the names are', async () => {
-    const { twin, store, show } = setup();
+    const { twin, store, said, show } = setup();
     twin.set({ running: [['atlas', 'production']], restarts: {} });
     show();
     await idle(store);
     await store.bind('atlas', 'staging', 'api', 'cr-dev-login', 'next-start', 'cr-ci-token');
-    expect(snapshot(store).change).toEqual({ tone: 'info', title: 'Replaced', line: 'dev-login replaces ci-token from its next start.' });
+    expect(said.at(-1)).toEqual({ severity: 'success', title: 'Replaced', line: 'dev-login replaces ci-token from its next start.' });
     await store.refresh();
     await store.bind('atlas', 'production', 'api', 'cr-dev-login', 'now', 'cr-ci-token');
-    expect(snapshot(store).change).toEqual({ tone: 'info', title: 'Restarted', line: 'dev-login replaced ci-token. The connection restarted.' });
+    expect(said.at(-1)).toEqual({ severity: 'success', title: 'Restarted', line: 'dev-login replaced ci-token. The connection restarted.' });
     twin.set({ restarts: { 'atlas/production': 'CREDENTIAL_TARGET_MISMATCH' } });
     await store.refresh();
     await store.bind('atlas', 'production', 'api', 'cr-ci-token', 'now', 'cr-dev-login');
-    expect(snapshot(store).change).toEqual({ tone: 'warning', title: 'Saved, but it didn\'t start', line: 'Approved for another server. ci-token replaced dev-login.' });
-    for (const outcome of [snapshot(store).change]) {
-      expect((outcome?.line ?? '').length).toBeLessThanOrEqual(80);
+    expect(said.at(-1)).toEqual({ severity: 'warning', title: 'Saved, but it didn\'t start', line: 'Approved for another server. ci-token replaced dev-login.' });
+    for (const outcome of said) {
+      expect(outcome.line.length).toBeLessThanOrEqual(80);
     }
 
     expect(asked(twin, 'bind')).toHaveLength(3);
   });
 
   it('says a restart that was asked for and made, and one the host could not make: saved, but it did not start, with the page\'s words for the host\'s code', async () => {
-    const { twin, store, show } = setup();
+    const { twin, store, said, show } = setup();
     twin.set({ running: [['atlas', 'review']], restarts: {} });
     show();
     await idle(store);
     await store.bind('atlas', 'review', 'deploy', 'cr-ci-token', 'now', '');
     expect(asked(twin, 'bind')).toMatchObject([{ apply: 'now' }]);
-    expect(snapshot(store).change).toEqual({ tone: 'info', title: 'Restarted', line: 'The connection restarted on this credential.' });
+    expect(said.at(-1)).toEqual({ severity: 'success', title: 'Restarted', line: 'The connection restarted on this credential.' });
     twin.set({ restarts: { 'atlas/review': 'CREDENTIAL_TARGET_MISMATCH' } });
     await store.unbind('atlas', 'review', 'deploy', 'next-start', 'cr-ci-token');
     await store.bind('atlas', 'review', 'deploy', 'cr-ci-token', 'now', '');
-    expect(snapshot(store).change).toEqual({ tone: 'warning', title: 'Saved, but it didn\'t start', line: 'Approved for another server' });
+    expect(said.at(-1)).toEqual({ severity: 'warning', title: 'Saved, but it didn\'t start', line: 'Approved for another server' });
   });
 
   it('says a clear, one that found nothing to clear, a dangling binding that was removed and the damaged record of a connection\'s bindings that was removed', async () => {
-    const { twin, store, show } = setup();
+    const { twin, store, said, show } = setup();
     show();
     await idle(store);
     await store.unbind('atlas', 'staging', 'api', 'next-start', 'cr-ci-token');
-    expect(snapshot(store).change).toMatchObject({ title: 'Cleared' });
+    expect(said.at(-1)).toMatchObject({ title: 'Cleared' });
     await store.unbind('atlas', 'staging', 'api', 'next-start', '');
-    expect(snapshot(store).change).toEqual({ tone: 'info', title: 'Nothing changed', line: 'Nothing was bound there.' });
+    expect(said.at(-1)).toEqual({ severity: 'info', title: 'Nothing changed', line: 'Nothing was bound there.' });
     await store.unbind('atlas', 'legacy', 'api', 'next-start', 'cr-removed');
     expect(twin.world().bindings.atlas?.some((entry) => entry.connection === 'legacy')).toBe(false);
     await store.unbind('atlas', 'sandbox', '', 'next-start', undefined);
@@ -840,18 +1064,18 @@ describe('a change of a binding a person confirmed', () => {
     expect(asked(twin, 'unbind')).toHaveLength(4);
   });
 
-  it('says the host\'s refusal as an error, with the host\'s own sentence, and reads the plugin again all the same', async () => {
-    const { twin, store, show } = setup();
+  it('says the host\'s refusal to the one who asked, in its own sentence, tells the window nothing, and reads the plugin again all the same', async () => {
+    const { twin, store, said, show } = setup();
     show();
     await idle(store);
-    await store.bind('atlas', 'production', 'deploy', 'cr-dev-login', 'next-start', 'cr-active');
-    expect(snapshot(store).change).toEqual({ tone: 'error', title: 'Couldn\'t bind', line: 'The slot does not take a credential of this type.' });
+    expect(await store.bind('atlas', 'production', 'deploy', 'cr-dev-login', 'next-start', 'cr-active')).toEqual({ kind: 'refused', text: 'The slot does not take a credential of this type.' });
+    expect(said).toEqual([]);
     await idle(store);
     expect(names(twin).filter((call) => call === 'credentials:atlas')).toHaveLength(2);
   });
 
   it('gives way to the store when it is the store that refused: the status is read, no list is, and a store that cannot be used is the main area\'s state', async () => {
-    const { twin, store, show } = setup();
+    const { twin, store, said, show } = setup();
     show();
     await idle(store);
     twin.set({ status: unusable('custody-locked', 'retry') });
@@ -861,11 +1085,12 @@ describe('a change of a binding a person confirmed', () => {
     // The host is asked what the slot holds first, and the store refuses that: nothing is bound, and the status is what is read.
     expect(names(twin).slice(before)).toEqual(['bindings:atlas:review', 'status']);
     expect(asked(twin, 'bind')).toEqual([]);
-    expect(snapshot(store)).toMatchObject({ change: undefined, body: { kind: 'panel', panel: { id: 'store', reason: 'custody-locked' } } });
+    expect(said).toEqual([]);
+    expect(snapshot(store)).toMatchObject({ body: { kind: 'panel', panel: { id: 'store', reason: 'custody-locked' } } });
   });
 
-  it('is put away by Done, by a refresh and by a store that can no longer be used, and one change goes at a time', async () => {
-    const { twin, store, show } = setup();
+  it('asks one change at a time, and says how each ended once', async () => {
+    const { twin, store, said, show } = setup();
     show();
     await idle(store);
     twin.hold('bind', 'atlas');
@@ -876,17 +1101,12 @@ describe('a change of a binding a person confirmed', () => {
     twin.release();
     await first;
     await idle(store);
-    expect(snapshot(store).change).toMatchObject({ title: 'Bound' });
-    store.dismissChange();
-    expect(snapshot(store)).toMatchObject({ change: undefined, body: { kind: 'list' } });
+    expect(said).toEqual([{ severity: 'success', title: 'Bound', line: 'The connection uses it from its next start.' }]);
+    expect(snapshot(store).body).toEqual({ kind: 'list' });
     await store.bind('atlas', 'review', 'deploy', 'cr-ci-token', 'next-start', 'cr-ci-token');
-    expect(snapshot(store).change).toMatchObject({ title: 'Nothing changed' });
+    expect(said.at(-1)).toMatchObject({ severity: 'info', title: 'Nothing changed' });
     await store.refresh();
-    expect(snapshot(store).change).toBeUndefined();
-    await store.unbind('atlas', 'review', 'deploy', 'next-start', 'cr-ci-token');
-    expect(snapshot(store).change).toBeDefined();
-    twin.emit({ kind: 'status', status: unusable('custody-locked', 'retry') });
-    expect(snapshot(store).change).toBeUndefined();
+    expect(snapshot(store).body).toEqual({ kind: 'list' });
   });
 
   it('asks the host for nothing while nobody listens to the store', async () => {
@@ -898,7 +1118,7 @@ describe('a change of a binding a person confirmed', () => {
 
   describe('a slot that another window changed, which is the host\'s word and not what this window last heard', () => {
     it('is not changed over when the host says, as the person confirms, that the slot holds another credential than the sheet showed: nothing is asked of the host but what it holds, the answer says what it holds now, the main area says nothing, and the plugin is read again', async () => {
-      const { twin, store, show } = setup();
+      const { twin, store, said, show } = setup();
       show();
       await idle(store);
       // Another window bound the slot, and the host's event has not reached this window yet: the host is asked, and it says.
@@ -913,7 +1133,7 @@ describe('a change of a binding a person confirmed', () => {
       expect(after).toContain('credentials:atlas');
       expect(asked(twin, 'bind')).toEqual([]);
       expect(asked(twin, 'unbind')).toEqual([]);
-      expect(snapshot(store).change).toBeUndefined();
+      expect(said).toEqual([]);
       await idle(store);
       expect(heldBy(store, 'staging', 'api')).toBe('dev-login');
       expect(twin.world().bindings.atlas?.find((entry) => entry.connection === 'staging' && entry.slot === 'api')?.credential).toBe('cr-dev-login');
@@ -952,12 +1172,12 @@ describe('a change of a binding a person confirmed', () => {
     });
 
     it('says the host\'s refusal of the read that asks what the slot holds as it says any refusal, and changes nothing', async () => {
-      const { twin, store, show } = setup();
+      const { twin, store, said, show } = setup();
       show();
       await idle(store);
       twin.fail('bindings', 'atlas', refusal('omniview:credential/timeout', 'CREDENTIAL_TIMEOUT', 504, 'The credential store did not answer in time. Try again.'));
-      expect(await store.bind('atlas', 'review', 'deploy', 'cr-ci-token', 'next-start', '')).toEqual({ kind: 'done' });
-      expect(snapshot(store).change).toMatchObject({ tone: 'error', title: 'Couldn\'t bind' });
+      expect(await store.bind('atlas', 'review', 'deploy', 'cr-ci-token', 'next-start', '')).toEqual({ kind: 'refused', text: 'The credential store did not answer in time. Try again.' });
+      expect(said).toEqual([]);
       expect(asked(twin, 'bind')).toEqual([]);
     });
   });
@@ -1004,20 +1224,20 @@ describe('the issued credentials a person makes, and asking an issuer again', ()
     expect(await pending).toEqual({ kind: 'cancelled' });
   });
 
-  it('keeps a recipe once: the host gets what was chosen, the main area says nothing is issued yet, the new credential is the one on screen, and the plugin is read again', async () => {
-    const { twin, store, show } = setup();
+  it('keeps a recipe once: the host gets what was chosen, a short confirmation says nothing is issued yet, the new credential is the one on screen, and the plugin is read again', async () => {
+    const { twin, store, said, show } = setup();
     show();
     await idle(store);
     expect(await store.createIssued('atlas', REQUEST)).toBeUndefined();
     await idle(store);
     expect(asked(twin, 'createIssued')).toMatchObject([{ plugin: 'atlas', issuer: 'tokens', candidate: 'renewable', label: 'ci robot', seconds: 900, parameters: { audience: 'https://deploy.example' }, inputs: { login: 'cr-vault-login' } }]);
-    expect(snapshot(store)).toMatchObject({ change: { tone: 'info', title: 'Created' }, body: { kind: 'panel', panel: { id: 'changed', action: 'done' } }, selected: { label: 'ci robot', kind: 'issued', typeWord: 'Bearer token' } });
-    store.dismissChange();
+    expect(said).toEqual([{ severity: 'success', title: 'Created', line: 'Nothing is issued yet. The issuer is asked at a connection\'s start.' }]);
+    expect(snapshot(store)).toMatchObject({ body: { kind: 'list' }, selected: { label: 'ci robot', kind: 'issued', typeWord: 'Bearer token' } });
     expect(snapshot(store).rows.map((row) => row.label)).toContain('ci robot');
   });
 
   it('says why the host refused in its own sentence, keeps nothing, and leaves the main area as it was', async () => {
-    const { twin, store, show } = setup();
+    const { twin, store, said, show } = setup();
     show();
     await idle(store);
     expect(await store.createIssued('atlas', { ...REQUEST, parameters: { candidate: 'not-offered', maxLeaseSeconds: 0 } })).toBe('The issuer does not offer that candidate. Reload its candidates and choose one of them.');
@@ -1026,22 +1246,24 @@ describe('the issued credentials a person makes, and asking an issuer again', ()
     expect(await store.createIssued('atlas', { ...REQUEST, parameters: { candidate: 'renewable', maxLeaseSeconds: 1 } })).toBe('The longest lease must be 0, for the default, or from 2 to 86400 seconds. Enter another number of seconds.');
     expect(asked(twin, 'createIssued')).toHaveLength(4);
     await idle(store);
-    expect(snapshot(store)).toMatchObject({ change: undefined, body: { kind: 'list' } });
+    expect(said).toEqual([]);
+    expect(snapshot(store)).toMatchObject({ body: { kind: 'list' } });
     expect(snapshot(store).rows.map((row) => row.label)).not.toContain('ci robot');
   });
 
   it('asks the issuer again for a credential it stopped asking for, and says what the host answered: it had stopped, or it had not, or it refused', async () => {
-    const { twin, store, show } = setup();
+    const { twin, store, said, show } = setup();
     show();
     await idle(store);
-    await store.askAgain('atlas', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA');
-    expect(snapshot(store).change).toEqual({ tone: 'info', title: 'Asking again', line: 'The issuer is asked for a lease again.' });
+    expect(await store.askAgain('atlas', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA')).toBeUndefined();
+    expect(said.at(-1)).toEqual({ severity: 'info', title: 'Asking again', line: 'The issuer is asked for a lease again.' });
     await store.refresh();
-    await store.askAgain('atlas', 'cr-active');
-    expect(snapshot(store).change).toEqual({ tone: 'info', title: 'Nothing changed', line: 'Omniview had not stopped asking.' });
+    expect(await store.askAgain('atlas', 'cr-active')).toBeUndefined();
+    expect(said.at(-1)).toEqual({ severity: 'info', title: 'Nothing changed', line: 'Omniview had not stopped asking.' });
     await store.refresh();
-    await store.askAgain('atlas', 'cr-nothing-like-it');
-    expect(snapshot(store).change).toEqual({ tone: 'error', title: 'Couldn\'t ask again', line: 'The credential was not found.' });
+    // The refusal is the answer of the call, for the detail that asked, and the window says it in a toast as well.
+    expect(await store.askAgain('atlas', 'cr-nothing-like-it')).toBe('The credential was not found.');
+    expect(said.at(-1)).toEqual({ severity: 'error', title: 'Couldn\'t ask again', line: 'The credential was not found.' });
     expect(asked(twin, 'resetRecipe')).toHaveLength(3);
   });
 
@@ -1049,5 +1271,81 @@ describe('the issued credentials a person makes, and asking an issuer again', ()
     const { twin, store } = setup();
     await store.askAgain('atlas', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA');
     expect(asked(twin, 'resetRecipe')).toEqual([]);
+  });
+});
+
+describe('the window being shown again', () => {
+  const deployToken = (store: CredentialsStore) => snapshot(store).rows.find((row) => row.label === 'deploy token')?.issued?.lease.expires;
+
+  it('reads the status and every plugin once, as when the page is shown, and shows a lease that renewed while nobody told it', async () => {
+    const { twin, clock, store, visible, show } = setup();
+    show();
+    await idle(store);
+    const first = names(twin).filter((call) => call !== 'plugins');
+    const before = twin.calls.length;
+    twin.set(withLease(twin.world(), 'atlas', 'cr-active', { state: 'active', expires: new Date(NOW + 90 * 60_000).toISOString() }));
+    expect(deployToken(store)).toBe(NOW + 42 * 60_000);
+    visible.again();
+    expect(twin.calls.length).toBe(before);
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(names(twin).slice(before)).toEqual(first);
+    expect(deployToken(store)).toBe(NOW + 90 * 60_000);
+  });
+
+  it('makes one read of it and of an event that was already waiting, however many times it is told', async () => {
+    const { twin, clock, store, visible, show } = setup();
+    show();
+    await idle(store);
+    const first = names(twin).filter((call) => call !== 'plugins');
+    const before = twin.calls.length;
+    twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'cr-active' });
+    visible.again();
+    visible.again();
+    expect(clock.pending()).toBe(1);
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(names(twin).slice(before)).toEqual(first);
+  });
+
+  it('puts away the notice of a stop once every list is read again, and keeps it where only the status of a store that cannot be used was read', async () => {
+    const { twin, clock, store, visible, show } = setup();
+    twin.hold('credentials', 'atlas');
+    show();
+    await turns();
+    store.cancel();
+    await turns();
+    expect(snapshot(store)).toMatchObject({ cancelled: true });
+    twin.release();
+    twin.set({ status: unusable('custody-locked', 'retry') });
+    visible.again();
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(snapshot(store)).toMatchObject({ cancelled: true });
+    twin.set({ status: USABLE });
+    visible.again();
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(snapshot(store)).toMatchObject({ cancelled: false });
+    expect(snapshot(store).rows).toHaveLength(16);
+  });
+
+  it('reads only the status of a store that cannot be used, which never raises the keychain\'s prompt, and nothing once nobody listens', async () => {
+    const { twin, clock, store, visible, show } = setup();
+    const stop = show();
+    await idle(store);
+    expect(visible.listening()).toBe(1);
+    twin.set({ status: unusable('custody-locked', 'retry') });
+    const before = twin.calls.length;
+    visible.again();
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(names(twin).slice(before)).toEqual(['status']);
+    stop();
+    expect(visible.listening()).toBe(0);
+    const after = twin.calls.length;
+    visible.again();
+    expect(clock.pending()).toBe(0);
+    expect(twin.calls.length).toBe(after);
   });
 });
