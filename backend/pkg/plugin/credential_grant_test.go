@@ -18,11 +18,10 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 )
 
-// The grants, as the credential service asks for them (credential_grant.go). Every credential that a plugin can name is the plugin's own
-// today, so the service stands its grants on the owner wall, which grants every pair and asks nobody. A test of the question stands the
-// lookup that grants will stand on when a credential is the host's in its place: a pair has a grant on record when a binding of the plugin
-// names the credential (bindingGrants), or none has one (noGrants). The approver is a double that records each question it is put and
-// answers it as the test says, which a person answers in the host.
+// The grants, as the credential service asks for them (credential_grant.go). A credential is the host's, so a plugin has a grant of it when
+// a binding of its own names it, or a recipe that it issues reads it (recordedGrants), and a pair that has none is put to a person. A test of
+// the question stands a double in for the lookup where it needs a host in which no pair has a grant (noGrants). The approver is a double that
+// records each question it is put and answers it as the test says, which a person answers in the host.
 
 // answeringApprover records every question and answers each of them with its answer: nil is a yes.
 type answeringApprover struct {
@@ -71,24 +70,18 @@ func (w *waitingApprover) ApproveGrant(ctx context.Context, request GrantRequest
 	}
 }
 
+// allGrants is a host in which every pair has a grant on record: nobody is asked, whatever the call names.
+type allGrants struct{}
+
+func (allGrants) recorded(context.Context, string, credentialhost.CredentialID) (bool, error) {
+	return true, nil
+}
+
 // noGrants is a host in which no pair has a grant on record: every pair that a call names is put to a person.
 type noGrants struct{}
 
 func (noGrants) recorded(context.Context, string, credentialhost.CredentialID) (bool, error) {
 	return false, nil
-}
-
-// bindingGrants is the lookup that grants stand on when credentials are the host's: a pair has a grant on record when a binding of the
-// plugin names the credential, which is the record that the grant makes (a second connection of the plugin bound to the credential asks
-// nothing, and the grant ends with its last binding).
-type bindingGrants struct{ manager Manager }
-
-func (g bindingGrants) recorded(ctx context.Context, pluginID string, id credentialhost.CredentialID) (bool, error) {
-	listed, err := g.manager.CredentialBindings(ctx, pluginID, "")
-	if err != nil {
-		return false, err
-	}
-	return slices.ContainsFunc(listed, func(binding CredentialBinding) bool { return binding.Credential == id }), nil
 }
 
 const grantSecret = "grant-secret-9b41c0e7"
@@ -108,7 +101,6 @@ func newGrantHost(t *testing.T) *grantHost {
 	f.install(bindingPluginA, bindingInventory(bindingPluginA))
 	events, approver := &testRecordingEmitter{}, &answeringApprover{}
 	svc := NewCredentialService(f.pm, events, approver)
-	svc.grants = bindingGrants{manager: f.pm}
 	return &grantHost{bindingFixture: f, svc: svc, events: events, approver: approver, token: f.createToken(bindingPluginA, grantSecret)}
 }
 
@@ -127,30 +119,6 @@ func (h *grantHost) requireNothingWritten(why string) {
 	for _, seen := range h.events.getEvents() {
 		require.Equal(h.t, EventCredentialChanged, seen.event, "%s: no window is told of a binding", why)
 		require.Equal(h.t, []any{CredentialChangedPayload{PluginID: bindingPluginA, CredentialID: h.token, Change: CredentialChangeCreated}}, seen.data)
-	}
-}
-
-// Today every credential that a plugin can name was entered for it, and every pair is granted: whoever the approver is, nobody is asked, and
-// the binds and the recipes are made as they were.
-func TestTodayEveryPairIsGrantedSoNobodyIsAskedAndABindIsMadeAsItWas(t *testing.T) {
-	f := newBindingFixture(t)
-	f.install(bindingPluginA, bindingInventory(bindingPluginA))
-	token := f.createToken(bindingPluginA, grantSecret)
-	for name, approver := range map[string]GrantApprover{
-		"one that refuses everything": &answeringApprover{answer: ErrCredentialGrantDenied},
-		"none":                        nil,
-	} {
-		t.Run(name, func(t *testing.T) {
-			svc := NewCredentialService(f.pm, &testRecordingEmitter{}, approver)
-
-			result, err := svc.SetCredentialBinding(t.Context(), bindingPluginA, "conn-"+name, api, string(token), BindingApplyModeNextStart)
-
-			require.NoError(t, err)
-			require.Equal(t, CredentialBindingResult{Result: BindingResultNextStart}, result)
-			if asked, ok := approver.(*answeringApprover); ok {
-				require.Empty(t, asked.questions(), "a credential of the plugin's own is granted already")
-			}
-		})
 	}
 }
 
@@ -290,27 +258,28 @@ func TestAnApprovedPairIsRecordedByItsBindingAndAskedAgainOnlyOnceNoBindingNames
 	require.Equal(t, 3, asked(), "the grant ended with the last binding that named the credential")
 }
 
-// A credential that the plugin cannot name is not put to a person: it is refused as a credential that is not there, which is what it is to
-// the plugin, and one whose record cannot be read as an unreadable one, and nobody is asked about either.
-func TestACredentialThatThePluginCannotNameIsRefusedAsOneThatIsNotThereAndNotPutToAPerson(t *testing.T) {
+// A bind that the host would refuse is not put to a person: a credential that is not there, one whose type the slot does not take, a plugin
+// that is not bound, and a record that cannot be read are refused, and nobody is asked about any of them.
+func TestABindThatTheHostWouldRefuseIsNotPutToAPerson(t *testing.T) {
 	h := newGrantHost(t)
 	h.install(bindingPluginB, bindingInventory(bindingPluginB))
-	foreign := h.createToken(bindingPluginB, "of-another-plugin")
+	foreign := h.createToken(bindingPluginB, "of-another-type")
 
 	for name, row := range map[string]struct {
 		plugin string
 		id     credentialhost.CredentialID
+		code   string
+		kind   string
 	}{
-		"one that is not there":              {bindingPluginA, "absent-" + grantSecret},
-		"one of another plugin":              {bindingPluginA, foreign},
-		"none":                               {bindingPluginA, ""},
-		"a plugin that is not installed":     {"nobody", h.token},
-		"another plugin's view of the token": {bindingPluginB, h.token},
+		"one that is not there": {bindingPluginA, "absent-" + grantSecret, "CREDENTIAL_NOT_FOUND", apperror.TypeResourceNotFound},
+		"none":                  {bindingPluginA, "", "CREDENTIAL_NOT_FOUND", apperror.TypeResourceNotFound},
+		"one of a type that the slot does not take": {bindingPluginA, foreign, "CREDENTIAL_BINDING_TYPE_MISMATCH", apperror.TypeValidation},
+		"a plugin that is not installed":            {"nobody", h.token, "CREDENTIAL_PLUGIN_NOT_BOUND", apperror.TypePluginNotLoaded},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := h.svc.SetCredentialBinding(t.Context(), row.plugin, "conn-1", api, string(row.id), BindingApplyModeNextStart)
 
-			requireRefusal(t, err, "CREDENTIAL_NOT_FOUND", apperror.TypeResourceNotFound)
+			requireRefusal(t, err, row.code, row.kind)
 			require.Empty(t, h.approver.questions())
 		})
 	}

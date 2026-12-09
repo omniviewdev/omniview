@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -50,6 +51,9 @@ type rollbackHost struct {
 	child bool
 	// stages are the loads that tests hold, which a cleanup lets go before it waits for the installation that they hold.
 	stages []*loadStage
+
+	// entered says which credential of the host each record that the plugin owns binds, by the id of the record (mustOwn).
+	entered map[credentialhost.CredentialID]credentialhost.CredentialID
 
 	mu      sync.Mutex
 	front   *hookedStore
@@ -237,7 +241,7 @@ func (h *rollbackHost) installing(archive string) <-chan error {
 
 // enter is the credential that a user enters for the plugin, which is bound while it loads.
 func (h *rollbackHost) enter(secret string) (credentialhost.CredentialID, error) {
-	return h.pm.StoredCredentials().Create(h.t.Context(), credentialPluginID, NewCredential{
+	return h.pm.StoredCredentials().Create(h.t.Context(), NewCredential{
 		Type: tokenOf(credentialPluginID), Label: "a token", Material: tokenMaterial(secret),
 	})
 }
@@ -247,6 +251,36 @@ func (h *rollbackHost) mustEnter(secret string) credentialhost.CredentialID {
 	h.t.Helper()
 	id, err := h.enter(secret)
 	require.NoError(h.t, err, "a plugin that is bound can have a credential entered while it loads")
+	return id
+}
+
+// mustOwn is what a user does while the plugin loads: it enters a credential, which is the host's, and binds it to a connection of the
+// plugin, which is what the plugin owns of it. It answers the id of the record that is the plugin's, the binding: that is what the rollback
+// of an installation and the uninstall of a plugin erase, and the credential outlives it (credentialOf).
+func (h *rollbackHost) mustOwn(secret string) credentialhost.CredentialID {
+	h.t.Helper()
+	return h.mustOwnOn(fmt.Sprintf("owned-%d", len(h.entered)), secret)
+}
+
+// mustOwnOn is mustOwn for the connection.
+func (h *rollbackHost) mustOwnOn(connection, secret string) credentialhost.CredentialID {
+	h.t.Helper()
+	credentialID := h.mustEnter(secret)
+	_, err := h.pm.SetCredentialBinding(h.t.Context(), credentialPluginID, connection, api, credentialID, BindingApplyAtNextStart)
+	require.NoError(h.t, err, "a plugin that is bound can have its connection bound to a credential while it loads")
+	record := credentialhost.CredentialID(bindingRecordID(credentialPluginID, connection))
+	if h.entered == nil {
+		h.entered = make(map[credentialhost.CredentialID]credentialhost.CredentialID)
+	}
+	h.entered[record] = credentialID
+	return record
+}
+
+// credentialOf is the credential of the host that the record of the plugin binds.
+func (h *rollbackHost) credentialOf(record credentialhost.CredentialID) credentialhost.CredentialID {
+	h.t.Helper()
+	id, bound := h.entered[record]
+	require.True(h.t, bound, "the record binds a credential that mustOwn entered")
 	return id
 }
 
@@ -295,29 +329,32 @@ func (h *rollbackHost) requireRolledBack() {
 }
 
 // requireNothingOf requires that the store holds no record of the plugin, that the erasures owed are as given, and that no file
-// under the state root holds the id of the credential or what it was made of.
+// under the state root holds the id of the record that the plugin owned or what it was made of. The credentials of the host are not
+// the plugin's, and stay (requireServedNothing).
 func (h *rollbackHost) requireNothingOf(id credentialhost.CredentialID, owed []string) {
 	t := h.t
 	t.Helper()
 	assert.Empty(t, recordIDs(t, h.f.open(t, h.f.custody), credentialPluginID), "the store holds no record of the plugin")
 	assert.Equal(t, owed, owedOnDisk(t, h.root()))
-	assert.Empty(t, filesHolding(t, h.root(), string(id)), "no file under the state root holds the id of the credential")
+	assert.Empty(t, filesHolding(t, h.root(), string(id)), "no file under the state root holds the id of the record")
 	assert.Empty(t, filesHolding(t, h.root(), rollbackSentinel), "or its material")
 }
 
-// requireServedNothing requires that the plugin, bound, is served nothing of the credential and lists nothing.
-func (h *rollbackHost) requireServedNothing(id credentialhost.CredentialID) {
+// requireServedNothing requires that nothing is bound for the plugin once it is installed again, so that it is served nothing, and that
+// the credentials that were entered are the host's and are all still there.
+func (h *rollbackHost) requireServedNothing() {
 	t := h.t
 	t.Helper()
-	_, err := h.pm.StoredCredentials().Lease(t.Context(), who(credentialPluginID), id)
-	require.ErrorIs(t, err, credentialhost.ErrNotConfigured, "the plugin is served nothing of it")
-	infos, err := h.pm.StoredCredentials().List(t.Context(), credentialPluginID)
+	bindings, err := h.pm.CredentialBindings(t.Context(), credentialPluginID, "")
 	require.NoError(t, err)
-	require.Empty(t, infos, "and lists nothing")
+	require.Empty(t, bindings, "nothing is bound for the plugin")
+	infos, err := h.pm.StoredCredentials().List(t.Context())
+	require.NoError(t, err)
+	require.Len(t, infos, len(h.entered), "and the credentials that were entered are the host's, and stay")
 }
 
 // requireInstallsAgain requires that the plugin is installed under the same ID, with the failure of the first installation
-// ended, and that it is served nothing of the credential of the first.
+// ended, and that nothing of the record of the first is left bound.
 func (h *rollbackHost) requireInstallsAgain(archive string, id credentialhost.CredentialID) {
 	t := h.t
 	t.Helper()
@@ -327,11 +364,11 @@ func (h *rollbackHost) requireInstallsAgain(archive string, id credentialhost.Cr
 	record, listed := h.listed()
 	require.True(t, listed)
 	assert.Equal(t, lifecycle.PhaseRunning, record.Phase)
-	h.requireServedNothing(id)
+	h.requireServedNothing()
 	h.requireNothingOf(id, nil)
 }
 
-func TestACredentialEnteredWhileAFirstInstallationLoadsDoesNotSurviveItsRollback(t *testing.T) {
+func TestABindingMadeWhileAFirstInstallationLoadsDoesNotSurviveItsRollbackAndTheCredentialDoes(t *testing.T) {
 	h := newRollbackHost(t)
 	h.useChild()
 	archive := h.archive("1.0.0")
@@ -339,8 +376,8 @@ func TestACredentialEnteredWhileAFirstInstallationLoadsDoesNotSurviveItsRollback
 
 	installed := h.installing(archive)
 	receive(t, stage.entered, "the plugin is loading, with its bind in place")
-	id := h.mustEnter("secret-" + rollbackSentinel)
-	require.Len(t, recordIDs(t, h.f.store, credentialPluginID), 1, "precondition: the store holds it")
+	id := h.mustOwn("secret-" + rollbackSentinel)
+	require.Len(t, recordIDs(t, h.f.store, credentialPluginID), 1, "precondition: the store holds the plugin's binding")
 	require.Equal(t, []string{credentialStoreFile}, filesHolding(t, h.root(), string(id)), "precondition: the id is in the store file, in the clear")
 	stage.let()
 
@@ -407,7 +444,7 @@ func TestTheRollbackErasesAfterTheProcessIsGoneAndTheBindRetiredAndHoldsNoLockOf
 	}
 }
 
-func TestAnInstallationThatCommitsKeepsTheCredentialsEnteredWhileItLoaded(t *testing.T) {
+func TestAnInstallationThatCommitsKeepsTheBindingsMadeWhileItLoadedAndServesTheirCredentials(t *testing.T) {
 	h := newRollbackHost(t)
 	h.useFake()
 	archive := h.archive("1.0.0")
@@ -415,12 +452,13 @@ func TestAnInstallationThatCommitsKeepsTheCredentialsEnteredWhileItLoaded(t *tes
 
 	installed := h.installing(archive)
 	receive(t, stage.entered, "the plugin is loading")
-	id := h.mustEnter("secret-" + rollbackSentinel)
+	id := h.mustOwn("secret-" + rollbackSentinel)
 	stage.let()
 
 	require.NoError(t, receive(t, installed, "the installation"))
+	require.Equal(t, []string{string(id)}, recordIDs(t, h.f.open(t, h.f.custody), credentialPluginID), "the plugin's binding is kept")
 	revision, text := func() (uint64, string) {
-		lease, err := h.pm.StoredCredentials().Lease(t.Context(), who(credentialPluginID), id)
+		lease, err := h.pm.StoredCredentials().Lease(t.Context(), who(credentialPluginID), h.credentialOf(id))
 		require.NoError(t, err)
 		defer h.pm.StoredCredentials().Release(lease)
 		return lease.Revision, string(lease.Material["token"])
@@ -433,7 +471,7 @@ func TestAnInstallationThatCommitsKeepsTheCredentialsEnteredWhileItLoaded(t *tes
 // Each way a first installation is rolled back after files were placed: the plugin's process refuses to start, or to initialise,
 // or the bind is refused, or the inventory cannot be written, or the files do not validate, or the candidate cannot be moved
 // into place. A credential that was entered while the plugin was bound is erased with the rest, and the plugin installed again
-// is served nothing of it. Where no process ran, nothing could be entered, and a record that was put in the store stands for
+// is served nothing of it. Where no process ran, nothing could be bound, and a record that was put in the store stands for
 // one: the rollback does not depend on how a record came to be there.
 func TestEveryWayAFirstInstallationRollsBackLeavesNoRecordOfItsPlugin(t *testing.T) {
 	type attempt struct {
@@ -447,7 +485,7 @@ func TestEveryWayAFirstInstallationRollsBackLeavesNoRecordOfItsPlugin(t *testing
 			stage := h.holdLoad(step, err)
 			installed := h.installing(archive)
 			receive(t, stage.entered, "the plugin is loading, with its bind in place")
-			id := h.mustEnter("secret-" + rollbackSentinel)
+			id := h.mustOwn("secret-" + rollbackSentinel)
 			stage.let()
 			require.Error(t, receive(t, installed, "the first installation"))
 			if fix != nil {
@@ -552,9 +590,9 @@ func (o *occupiesBeforePublication) IsManaged(id string) bool {
 }
 
 // An update has an installation to go back to: the plugin stays installed, and its records are the user's. Whether the
-// credential was entered before the update or while the candidate loaded, it is there when the update is rolled back, and the
-// restored plugin is served it.
-func TestAFailedUpdateKeepsTheCredentialsOfItsPluginAndTheyAreStillServed(t *testing.T) {
+// binding was made before the update or while the candidate loaded, it is there when the update is rolled back, and the
+// restored plugin is served its credential.
+func TestAFailedUpdateKeepsTheBindingsOfItsPluginAndTheyAreStillServed(t *testing.T) {
 	t.Run("a real process, and the inventory cannot be written", func(t *testing.T) {
 		h := newRollbackHost(t)
 		h.useChild()
@@ -586,12 +624,12 @@ func (h *rollbackHost) requireUpdateKeepsCredentials(failure func(h *rollbackHos
 	t.Helper()
 	_, err := h.pm.InstallPluginFromPath(h.archive("1.0.0"))
 	require.NoError(t, err)
-	before := h.mustEnter("before-" + rollbackSentinel)
+	before := h.mustOwn("before-" + rollbackSentinel)
 	stage := failure(h)
 
 	installed := h.installing(h.archive("1.1.0"))
 	receive(t, stage.entered, "the candidate is loading")
-	during := h.mustEnter("during-" + rollbackSentinel)
+	during := h.mustOwn("during-" + rollbackSentinel)
 	stage.let()
 
 	require.Error(t, receive(t, installed, "the update"))
@@ -605,12 +643,12 @@ func (h *rollbackHost) requireUpdateKeepsCredentials(failure func(h *rollbackHos
 	assert.Empty(t, owedOnDisk(t, h.root()), "nothing is owed")
 	assert.ElementsMatch(t, []string{string(before), string(during)}, recordIDs(t, h.f.open(t, h.f.custody), credentialPluginID))
 	for id, want := range map[credentialhost.CredentialID]string{before: "before-" + rollbackSentinel, during: "during-" + rollbackSentinel} {
-		lease, leaseErr := h.pm.StoredCredentials().Lease(t.Context(), who(credentialPluginID), id)
+		lease, leaseErr := h.pm.StoredCredentials().Lease(t.Context(), who(credentialPluginID), h.credentialOf(id))
 		require.NoError(t, leaseErr, "the plugin is served the credential")
 		assert.Equal(t, want, string(lease.Material["token"]))
 		h.pm.StoredCredentials().Release(lease)
 	}
-	infos, err := h.pm.StoredCredentials().List(t.Context(), credentialPluginID)
+	infos, err := h.pm.StoredCredentials().List(t.Context())
 	require.NoError(t, err)
-	assert.Len(t, infos, 2, "and lists both")
+	assert.Len(t, infos, 2, "and lists both credentials")
 }

@@ -81,7 +81,7 @@ func TestAStartIsAttachedACredentialAtTheRevisionItHasWhenThePluginReadsItWhatev
 	go func() { started <- n.start("conn-1") }()
 	receive(t, reached, "the read of the first start to be held")
 
-	revision, err := n.pm.StoredCredentials().Replace(n.hostContext(), credentialPluginID, one, tokenMaterial("secret-1-replaced"))
+	revision, err := n.pm.StoredCredentials().Replace(n.hostContext(), one, tokenMaterial("secret-1-replaced"))
 
 	require.NoError(t, err, "the replacement completes while the read is held")
 	require.EqualValues(t, 2, revision)

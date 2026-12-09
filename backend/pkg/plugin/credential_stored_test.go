@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 	"sync"
@@ -117,7 +118,7 @@ func (f *storedFixture) start() {
 	logger := logging.New(logging.Config{Name: "omniview", Backend: f.logs, Level: logging.NewLevelController(logging.LevelDebug)})
 	f.store = store
 	f.records = NewCredentialRecords(f.svc.RootDir(), storeOf(store), f.custody.Kind(), logger)
-	f.stored = newStoredCredentials(f.records, f.pinned)
+	f.stored = newStoredCredentials(f.records, f.registry)
 }
 
 // through puts a store in front of the real one: the records and the stored credentials are made over it, as they are over the
@@ -126,7 +127,7 @@ func (f *storedFixture) through(wrap func(*credentialstore.Store) recordStore) {
 	f.t.Helper()
 	front := wrap(f.store)
 	f.records = recordsOver(f.svc.RootDir(), func(context.Context) (recordStore, error) { return front, nil }, f.custody.Kind(), f.records.logger)
-	f.stored = newStoredCredentials(f.records, f.pinned)
+	f.stored = newStoredCredentials(f.records, f.registry)
 }
 
 // bind pins the declarations of storedInventory for each plugin, as the bind of a loaded plugin does.
@@ -145,11 +146,11 @@ func (f *storedFixture) unbind(plugin string) {
 	delete(f.bound, plugin)
 }
 
-func (f *storedFixture) pinned(plugin string) (credential.Inventory, bool) {
+// registry is the types that the plugins bound now declare, as the host's registry is read at each call.
+func (f *storedFixture) registry() credentialRegistry {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	inventory, ok := f.bound[plugin]
-	return inventory, ok
+	return credentialRegistry{inventories: maps.Clone(f.bound)}
 }
 
 func who(plugin string) credentialhost.Requester {
@@ -159,7 +160,7 @@ func who(plugin string) credentialhost.Requester {
 // create makes a credential, and requires that it is made.
 func (f *storedFixture) create(plugin, typeID, label string, m credential.Material) credentialhost.CredentialID {
 	f.t.Helper()
-	id, err := f.stored.Create(context.Background(), plugin, NewCredential{Type: typeID, Label: label, Material: m})
+	id, err := f.stored.Create(context.Background(), NewCredential{Type: typeID, Label: label, Material: m})
 	require.NoError(f.t, err)
 	return id
 }
@@ -187,7 +188,7 @@ func (f *storedFixture) leased(plugin string, id credentialhost.CredentialID, fi
 // info is the information the plugin's list has of the credential.
 func (f *storedFixture) info(plugin string, id credentialhost.CredentialID) CredentialInfo {
 	f.t.Helper()
-	infos, err := f.stored.List(context.Background(), plugin)
+	infos, err := f.stored.List(context.Background())
 	require.NoError(f.t, err)
 	for _, info := range infos {
 		if info.ID == id {
@@ -228,7 +229,7 @@ func TestACredentialIsMadeListedRenamedReplacedAndDeleted(t *testing.T) {
 	require.Len(t, id, 26, "the id is 128 random bits as text")
 	info := f.info(storedPluginA, id)
 	require.Equal(t, CredentialInfo{
-		ID: id, Plugin: storedPluginA, Type: tokenOf(storedPluginA), Label: "Production token", Created: info.Created,
+		ID: id, Type: tokenOf(storedPluginA), Label: "Production token", Created: info.Created,
 		Updated: info.Updated, Revision: 1, Status: CredentialReady, Kind: CredentialKindStored,
 	}, info)
 	require.False(t, info.Created.IsZero())
@@ -237,7 +238,7 @@ func TestACredentialIsMadeListedRenamedReplacedAndDeleted(t *testing.T) {
 	require.EqualValues(t, 1, revision, "a credential starts at revision 1")
 	require.Equal(t, "secret-one", text)
 
-	require.NoError(t, f.stored.Rename(ctx, storedPluginA, id, "Staging token"))
+	require.NoError(t, f.stored.Rename(ctx, id, "Staging token"))
 	renamed := f.info(storedPluginA, id)
 	require.Equal(t, "Staging token", renamed.Label)
 	require.EqualValues(t, 1, renamed.Revision, "a rename changes nothing that a lease says, so the revision stays")
@@ -246,7 +247,7 @@ func TestACredentialIsMadeListedRenamedReplacedAndDeleted(t *testing.T) {
 	require.EqualValues(t, 1, revision)
 	require.Equal(t, "secret-one", text)
 
-	next, err := f.stored.Replace(ctx, storedPluginA, id, tokenMaterial("secret-two"))
+	next, err := f.stored.Replace(ctx, id, tokenMaterial("secret-two"))
 	require.NoError(t, err)
 	require.EqualValues(t, 2, next)
 	revision, text = f.leased(storedPluginA, id, "token")
@@ -254,23 +255,23 @@ func TestACredentialIsMadeListedRenamedReplacedAndDeleted(t *testing.T) {
 	require.Equal(t, "secret-two", text)
 	require.Equal(t, "Staging token", f.info(storedPluginA, id).Label, "a replacement keeps the label")
 
-	require.NoError(t, f.stored.Delete(ctx, storedPluginA, id))
-	infos, err := f.stored.List(ctx, storedPluginA)
+	require.NoError(t, f.stored.Delete(ctx, id))
+	infos, err := f.stored.List(ctx)
 	require.NoError(t, err)
 	require.Empty(t, infos)
 	_, err = f.lease(storedPluginA, id)
 	require.ErrorIs(t, err, credentialhost.ErrNotConfigured)
-	require.ErrorIs(t, f.stored.Delete(ctx, storedPluginA, id), ErrCredentialNotFound)
-	_, err = f.stored.Replace(ctx, storedPluginA, id, tokenMaterial("secret-three"))
+	require.ErrorIs(t, f.stored.Delete(ctx, id), ErrCredentialNotFound)
+	_, err = f.stored.Replace(ctx, id, tokenMaterial("secret-three"))
 	require.ErrorIs(t, err, ErrCredentialNotFound)
-	require.ErrorIs(t, f.stored.Rename(ctx, storedPluginA, id, "again"), ErrCredentialNotFound)
+	require.ErrorIs(t, f.stored.Rename(ctx, id, "again"), ErrCredentialNotFound)
 }
 
 func TestAListHasMetadataOnlyAndATypeThatCannotHoldAnythingElse(t *testing.T) {
 	f := newStoredFixture(t, storedPluginA)
 	id := f.create(storedPluginA, tokenOf(storedPluginA), "label-"+storedSentinel, tokenMaterial("secret-"+storedSentinel))
 
-	infos, err := f.stored.List(context.Background(), storedPluginA)
+	infos, err := f.stored.List(context.Background())
 	require.NoError(t, err)
 	require.Len(t, infos, 1)
 
@@ -353,7 +354,7 @@ func (s *idProbeStore) Get(ctx context.Context, id string) (credentialstore.Reco
 	}
 	s.mu.Unlock()
 	if occupied {
-		return credentialstore.Record{ID: id, Owner: storedPluginA, Kind: credentialstore.KindCredential}.WithSecret([]byte("occupied")), nil
+		return credentialstore.Record{ID: id, Owner: credentialstore.HostOwner, Kind: credentialstore.KindCredential}.WithSecret([]byte("occupied")), nil
 	}
 	return s.Store.Get(ctx, id)
 }
@@ -370,58 +371,6 @@ func (s *idProbeStore) Put(ctx context.Context, record credentialstore.Record) e
 		return credentialstore.ErrConflict
 	}
 	return s.Store.Put(ctx, record)
-}
-
-func TestAPluginCanNeitherLeaseListChangeNorDeleteAnotherPluginsCredentialWithItsExactId(t *testing.T) {
-	f := newStoredFixture(t, storedPluginA, storedPluginB)
-	ctx := context.Background()
-	id := f.createToken(storedPluginA, "secret-of-a")
-	other := f.createToken(storedPluginB, "secret-of-b")
-	unknown := credentialhost.CredentialID("abcdefghijklmnopqrstuvwxyz")
-
-	// The source: another plugin's id is an id that was never configured, whatever the call, and what an unknown id is.
-	for name, target := range map[string]credentialhost.CredentialID{"another plugin's": id, "unknown": unknown} {
-		_, err := f.lease(storedPluginB, target)
-		require.ErrorIs(t, err, credentialhost.ErrNotConfigured, name)
-		_, ok := f.stored.Current(ctx, who(storedPluginB), target)
-		require.False(t, ok, name)
-		_, _, err = f.stored.Subscribe(ctx, who(storedPluginB), target, func(credential.Replacement) {})
-		require.ErrorIs(t, err, credentialhost.ErrNotConfigured, name)
-	}
-	lease, errOwn := f.lease(storedPluginA, id)
-	require.NoError(t, errOwn)
-	f.stored.Release(lease)
-
-	// A rejection that plugin B reports of plugin A's credential, with the very handle and revision of its lease, does nothing.
-	lease, err := f.lease(storedPluginA, id)
-	require.NoError(t, err)
-	handle, revision := bytes.Clone(lease.Handle), lease.Revision
-	f.stored.Release(lease)
-	require.NoError(t, f.stored.Reject(ctx, who(storedPluginB), id, handle, revision))
-	require.Equal(t, CredentialReady, f.info(storedPluginA, id).Status)
-	require.EqualValues(t, 1, f.info(storedPluginA, id).Revision)
-
-	// The API: another plugin cannot list, replace, rename or delete it, and what it is told is what an unknown id is told.
-	infos, err := f.stored.List(ctx, storedPluginB)
-	require.NoError(t, err)
-	require.Len(t, infos, 1, "plugin B lists its own credential")
-	require.Equal(t, other, infos[0].ID)
-	_, replaceErr := f.stored.Replace(ctx, storedPluginB, id, tokenMaterial("stolen"))
-	_, unknownReplaceErr := f.stored.Replace(ctx, storedPluginB, unknown, tokenMaterial("stolen"))
-	renameErr := f.stored.Rename(ctx, storedPluginB, id, "stolen")
-	deleteErr := f.stored.Delete(ctx, storedPluginB, id)
-	for _, err := range []error{replaceErr, renameErr, deleteErr} {
-		require.ErrorIs(t, err, ErrCredentialNotFound)
-	}
-	require.Equal(t, unknownReplaceErr.Error(), replaceErr.Error(), "nothing tells another plugin's id from an unknown one")
-
-	// It is all as it was.
-	revision, text := f.leased(storedPluginA, id, "token")
-	require.EqualValues(t, 1, revision)
-	require.Equal(t, "secret-of-a", text)
-	require.Equal(t, "a token", f.info(storedPluginA, id).Label)
-	_, text = f.leased(storedPluginB, other, "token")
-	require.Equal(t, "secret-of-b", text)
 }
 
 func TestWhatALeaseCarriesAndThatEachLeaseIsACopyThatReleaseWipes(t *testing.T) {
@@ -468,7 +417,7 @@ func TestAReplacementChangesTheHandleAndTheNumberAndNeverWhatAnOldLeaseHolds(t *
 	require.Equal(t, credentialhost.LeaseIdentity{Revision: 1, HandleDigest: sha256.Sum256(old.Handle)}, oldIdentity)
 	oldHandle := bytes.Clone(old.Handle)
 
-	_, err = f.stored.Replace(context.Background(), storedPluginA, id, tokenMaterial("secret-two"))
+	_, err = f.stored.Replace(context.Background(), id, tokenMaterial("secret-two"))
 	require.NoError(t, err)
 
 	require.Equal(t, "secret-one", string(old.Material["token"]), "a lease is not changed under its reader by a replacement")
@@ -514,9 +463,12 @@ func TestARejectionOfTheCurrentLeaseMarksTheCredentialAndNothingServesItUntilItI
 	require.ErrorIs(t, err, credentialhost.ErrSignInRequired)
 	_, ok := f.stored.Current(ctx, who(storedPluginA), id)
 	require.False(t, ok, "no lease is the current one")
+	require.True(t, f.stored.Rejected(storedPluginA, id), "the plugin's grant needs attention")
 	info := f.info(storedPluginA, id)
-	require.Equal(t, CredentialNeedsAttention, info.Status)
-	require.EqualValues(t, 2, info.Revision, "a status that changes is a new revision")
+	require.Equal(t, CredentialReady, info.Status, "and the credential is the host's: no plugin's rejection writes it")
+	require.EqualValues(t, 1, info.Revision)
+	_, otherServed := f.stored.Current(ctx, who(storedPluginB), id)
+	require.True(t, otherServed, "and the lease of another plugin is the current one still")
 	again, againTold, _ := f.watch(storedPluginA, id)
 	require.Equal(t, credential.Replacement{Revision: 2, Status: credential.StatusNeedsInteraction}, again, "a new watcher is told")
 	nothingToldYet(t, againTold, "the snapshot is the only thing told")
@@ -525,14 +477,15 @@ func TestARejectionOfTheCurrentLeaseMarksTheCredentialAndNothingServesItUntilItI
 	// deleted and nothing is asked of it again.
 	require.NoError(t, f.stored.Reject(ctx, who(storedPluginA), id, handle, revision))
 	nothingToldYet(t, told, "a report that was acted on already")
-	require.Equal(t, CredentialNeedsAttention, f.info(storedPluginA, id).Status)
-	require.EqualValues(t, 2, f.info(storedPluginA, id).Revision)
+	require.True(t, f.stored.Rejected(storedPluginA, id))
+	require.EqualValues(t, 1, f.info(storedPluginA, id).Revision)
 
 	// The user replaces what the target rejected: the credential is served again, under a new handle and number.
-	next, err := f.stored.Replace(ctx, storedPluginA, id, tokenMaterial("secret-two"))
+	next, err := f.stored.Replace(ctx, id, tokenMaterial("secret-two"))
 	require.NoError(t, err)
-	require.EqualValues(t, 3, next)
-	require.Equal(t, credential.Replacement{Revision: 3, Status: credential.StatusActive}, <-told)
+	require.EqualValues(t, 2, next, "the credential's own revision counts replacements alone")
+	require.Equal(t, credential.Replacement{Revision: 3, Status: credential.StatusActive}, <-told, "and the grant is told a revision above the one it was rejected at")
+	require.False(t, f.stored.Rejected(storedPluginA, id), "a replacement ends the rejection")
 	revision, text := f.leased(storedPluginA, id, "token")
 	require.EqualValues(t, 3, revision)
 	require.Equal(t, "secret-two", text)
@@ -551,17 +504,17 @@ func TestAWatcherIsToldEachChangeInOrderWithAGreaterRevisionAndADeletionEndsIt(t
 	snapshot, told, cancel := f.watch(storedPluginA, id)
 	require.Equal(t, credential.Replacement{Revision: 1, Status: credential.StatusActive}, snapshot)
 
-	_, err := f.stored.Replace(ctx, storedPluginA, id, tokenMaterial("secret-two"))
+	_, err := f.stored.Replace(ctx, id, tokenMaterial("secret-two"))
 	require.NoError(t, err)
-	require.NoError(t, f.stored.Rename(ctx, storedPluginA, id, "renamed"))
+	require.NoError(t, f.stored.Rename(ctx, id, "renamed"))
 	lease, err := f.lease(storedPluginA, id)
 	require.NoError(t, err)
 	handle := bytes.Clone(lease.Handle)
 	f.stored.Release(lease)
 	require.NoError(t, f.stored.Reject(ctx, who(storedPluginA), id, handle, 2))
-	_, err = f.stored.Replace(ctx, storedPluginA, id, tokenMaterial("secret-three"))
+	_, err = f.stored.Replace(ctx, id, tokenMaterial("secret-three"))
 	require.NoError(t, err)
-	require.NoError(t, f.stored.Delete(ctx, storedPluginA, id))
+	require.NoError(t, f.stored.Delete(ctx, id))
 
 	require.Equal(t, []credential.Replacement{
 		{Revision: 2, Status: credential.StatusActive},
@@ -601,7 +554,7 @@ func TestASubscriptionThatEndedIsToldNothingMoreAndEndingItIsIdempotent(t *testi
 
 	end()
 	end()
-	_, err := f.stored.Replace(context.Background(), storedPluginA, id, tokenMaterial("secret-two"))
+	_, err := f.stored.Replace(context.Background(), id, tokenMaterial("secret-two"))
 	require.NoError(t, err)
 
 	require.Equal(t, []credential.Replacement{{Revision: 2, Status: credential.StatusActive}}, drain(kept))
@@ -615,7 +568,7 @@ func TestAnErrorOfTheAPICarriesNothingThatWasEnteredAndItsTypeSaysWhatWasWrong(t
 	f := newStoredFixture(t, storedPluginA)
 	ctx := context.Background()
 
-	_, err := f.stored.Create(ctx, storedPluginA, NewCredential{
+	_, err := f.stored.Create(ctx, NewCredential{
 		Type: tokenOf(storedPluginA), Label: "ok", Material: material(map[string]string{"token": "secret-" + storedSentinel, storedSentinel: "x"}),
 	})
 
@@ -626,7 +579,7 @@ func TestAnErrorOfTheAPICarriesNothingThatWasEnteredAndItsTypeSaysWhatWasWrong(t
 	require.NotContains(t, err.Error(), storedSentinel)
 	require.NotContains(t, fmt.Sprintf("%v|%+v|%#v", err, err, err), storedSentinel)
 
-	_, err = f.stored.Create(ctx, storedPluginA, NewCredential{Type: tokenOf(storedPluginA), Label: "ok", Material: material(map[string]string{})})
+	_, err = f.stored.Create(ctx, NewCredential{Type: tokenOf(storedPluginA), Label: "ok", Material: material(map[string]string{})})
 	require.ErrorAs(t, err, &invalid)
 	require.Equal(t, &CredentialInvalidError{Reason: StoredReasonFieldMissing, Field: "token"}, invalid, "a field that the type declares is named")
 	require.Equal(t, "plugin: the credential is not valid: field-missing (token)", err.Error())
@@ -664,16 +617,18 @@ func TestACredentialOfTheStoreThatIsNotInTheLayoutIsListedAsUnreadableAndCanBeDe
 	id := f.createToken(storedPluginA, "secret-one")
 	view, err := f.records.OwnerView(ctx, storedPluginA)
 	require.NoError(t, err)
+	host, err := f.records.HostView(ctx)
+	require.NoError(t, err)
 	foreign := credentialstore.Record{
 		ID: "damaged-record", Kind: credentialstore.KindCredential, Meta: map[string]string{"format": "2"},
 	}.WithSecret([]byte("not-a-layout"))
-	require.NoError(t, view.Put(ctx, foreign))
+	require.NoError(t, host.Put(ctx, foreign))
 	foreign.Wipe()
 	binding := credentialstore.Record{ID: "a-binding", Kind: credentialstore.KindBinding}.WithSecret([]byte("x"))
 	require.NoError(t, view.Put(ctx, binding))
 	binding.Wipe()
 
-	infos, err := f.stored.List(ctx, storedPluginA)
+	infos, err := f.stored.List(ctx)
 
 	require.NoError(t, err)
 	require.Len(t, infos, 2, "a record of another kind is not a credential: it is not listed")
@@ -684,7 +639,6 @@ func TestACredentialOfTheStoreThatIsNotInTheLayoutIsListedAsUnreadableAndCanBeDe
 		}
 	}
 	require.Equal(t, CredentialUnreadable, unreadable.Status)
-	require.Equal(t, storedPluginA, unreadable.Plugin)
 	require.Zero(t, unreadable.Revision)
 	require.Empty(t, unreadable.Type)
 	require.Empty(t, unreadable.Label)
@@ -694,21 +648,21 @@ func TestACredentialOfTheStoreThatIsNotInTheLayoutIsListedAsUnreadableAndCanBeDe
 	require.ErrorIs(t, err, errStoredInternal, "what the host does not read is not served")
 	_, ok := f.stored.Current(ctx, who(storedPluginA), "damaged-record")
 	require.False(t, ok)
-	_, err = f.stored.Replace(ctx, storedPluginA, "damaged-record", tokenMaterial("x"))
+	_, err = f.stored.Replace(ctx, "damaged-record", tokenMaterial("x"))
 	var unavailable *CredentialsUnavailableError
 	require.ErrorAs(t, err, &unavailable)
 	require.Equal(t, StoredReasonRecordUnreadable, unavailable.Reason)
 	_, err = f.lease(storedPluginA, "a-binding")
 	require.ErrorIs(t, err, credentialhost.ErrNotConfigured, "the record of a binding is not a credential to serve")
-	require.ErrorIs(t, f.stored.Delete(ctx, storedPluginA, "a-binding"), ErrCredentialNotFound, "nor one to delete")
+	require.ErrorIs(t, f.stored.Delete(ctx, "a-binding"), ErrCredentialNotFound, "nor one to delete")
 
-	require.NoError(t, f.stored.Delete(ctx, storedPluginA, "damaged-record"))
+	require.NoError(t, f.stored.Delete(ctx, "damaged-record"))
 	revision, text := f.leased(storedPluginA, id, "token")
 	require.EqualValues(t, 1, revision)
 	require.Equal(t, "secret-one", text, "and the credential beside it is as it was")
 }
 
-func TestTheDoorDeletesOnlyTheOwnersRecord(t *testing.T) {
+func TestTheDoorDeletesOnlyTheRecordsOfItsViewsKind(t *testing.T) {
 	f := newStoredFixture(t, storedPluginA, storedPluginB)
 	ctx := context.Background()
 	id := f.createToken(storedPluginA, "secret-of-a")
@@ -716,14 +670,17 @@ func TestTheDoorDeletesOnlyTheOwnersRecord(t *testing.T) {
 	require.NoError(t, err)
 	viewB, err := f.records.OwnerView(ctx, storedPluginB)
 	require.NoError(t, err)
+	host, err := f.records.HostView(ctx)
+	require.NoError(t, err)
 
-	require.ErrorIs(t, viewB.Delete(ctx, string(id)), credentialstore.ErrNotFound, "another owner's record is not found")
+	require.ErrorIs(t, viewB.Delete(ctx, string(id)), credentialstore.ErrNotFound, "a plugin's view does not reach a credential, which is the host's")
+	require.ErrorIs(t, viewA.Delete(ctx, string(id)), credentialstore.ErrNotFound)
 	_, text := f.leased(storedPluginA, id, "token")
 	require.Equal(t, "secret-of-a", text, "and it is still there")
-	require.ErrorIs(t, viewA.Delete(ctx, "no-such-record"), credentialstore.ErrNotFound)
+	require.ErrorIs(t, host.Delete(ctx, "no-such-record"), credentialstore.ErrNotFound)
 
-	require.NoError(t, viewA.Delete(ctx, string(id)))
-	_, err = viewA.Get(ctx, string(id))
+	require.NoError(t, host.Delete(ctx, string(id)))
+	_, err = host.Get(ctx, string(id))
 	require.ErrorIs(t, err, credentialstore.ErrNotFound)
 }
 
@@ -737,19 +694,19 @@ func TestNothingEnteredReachesALogAnErrorAFileOrAPrintWhateverTheAPIIsAskedToDo(
 	// Every way that the API refuses, with the canary in what it was given.
 	var failures []error
 	refuse := func(_ credentialhost.CredentialID, err error) { failures = append(failures, err) }
-	refuse(f.stored.Create(ctx, storedPluginA, NewCredential{Type: "x." + storedSentinel + "/v1", Label: "label", Material: tokenMaterial(canary)}))
-	refuse(f.stored.Create(ctx, storedPluginA, NewCredential{Type: tokenOf(storedPluginA), Label: "label", Material: tokenMaterial(strings.Repeat(canary, maxMaterialFieldBytes/len(canary)+1))}))
-	refuse(f.stored.Create(ctx, storedPluginA, NewCredential{Type: tokenOf(storedPluginA), Label: canary + "\n", Material: tokenMaterial(canary)}))
-	refuse(f.stored.Create(ctx, storedPluginA, NewCredential{
+	refuse(f.stored.Create(ctx, NewCredential{Type: "x." + storedSentinel + "/v1", Label: "label", Material: tokenMaterial(canary)}))
+	refuse(f.stored.Create(ctx, NewCredential{Type: tokenOf(storedPluginA), Label: "label", Material: tokenMaterial(strings.Repeat(canary, maxMaterialFieldBytes/len(canary)+1))}))
+	refuse(f.stored.Create(ctx, NewCredential{Type: tokenOf(storedPluginA), Label: canary + "\n", Material: tokenMaterial(canary)}))
+	refuse(f.stored.Create(ctx, NewCredential{
 		Type: tokenOf(storedPluginA), Label: "label", Material: material(map[string]string{"token": canary, storedSentinel: canary}),
 	}))
-	_, err := f.stored.Replace(ctx, storedPluginA, "unknown-id", tokenMaterial(canary))
+	_, err := f.stored.Replace(ctx, "unknown-id", tokenMaterial(canary))
 	failures = append(failures, err)
 	f.unbind(storedPluginA)
-	refuse(f.stored.Create(ctx, storedPluginA, NewCredential{Type: tokenOf(storedPluginA), Label: "label", Material: tokenMaterial(canary)}))
+	refuse(f.stored.Create(ctx, NewCredential{Type: tokenOf(storedPluginA), Label: "label", Material: tokenMaterial(canary)}))
 	f.bind(storedPluginA)
 	_, err = f.lease(storedPluginA, "unknown-id")
-	failures = append(failures, err, f.stored.Rename(ctx, storedPluginA, "unknown-id", canary))
+	failures = append(failures, err, f.stored.Rename(ctx, "unknown-id", canary))
 	for _, failure := range failures {
 		require.Error(t, failure)
 	}
@@ -757,9 +714,9 @@ func TestNothingEnteredReachesALogAnErrorAFileOrAPrintWhateverTheAPIIsAskedToDo(
 	// Every value that holds or stands next to what was entered, printed and logged in every way that a host may.
 	live, err := f.lease(storedPluginA, id)
 	require.NoError(t, err)
-	infos, err := f.stored.List(ctx, storedPluginA)
+	infos, err := f.stored.List(ctx)
 	require.NoError(t, err)
-	cur, err := f.stored.read(ctx, storedPluginA, id)
+	cur, err := f.stored.read(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, canary, string(cur.material["token"]), "a control: the credential holds the material that its rendering hides")
 	held := []any{live, infos, cur, f.stored, f.records}

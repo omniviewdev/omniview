@@ -31,7 +31,7 @@ func TestAHostThatHasNoRecipeStoredDoesWhatItDidWithTheCredentialsThatAreEntered
 
 	note("start with nothing bound: %s", code(c.start("conn-1")))
 	alpha, beta := c.enter("alpha-secret"), c.enter("beta-secret")
-	listed, err := c.pm.StoredCredentials().List(t.Context(), credentialPluginID)
+	listed, err := c.pm.StoredCredentials().List(t.Context())
 	require.NoError(t, err)
 	for _, info := range listed {
 		note("listed: %s %s", info.Type, info.Status)
@@ -43,7 +43,7 @@ func TestAHostThatHasNoRecipeStoredDoesWhatItDidWithTheCredentialsThatAreEntered
 	note("check conn-1: %s", c.check("conn-1"))
 	note("check conn-2: %s", c.check("conn-2"))
 
-	revision, err := c.pm.StoredCredentials().Replace(t.Context(), credentialPluginID, alpha, tokenMaterial("alpha-two"))
+	revision, err := c.pm.StoredCredentials().Replace(t.Context(), alpha, tokenMaterial("alpha-two"))
 	note("replace alpha: %s, revision %d", code(err), revision)
 	note("check conn-1: %s", c.check("conn-1"))
 
@@ -55,8 +55,8 @@ func TestAHostThatHasNoRecipeStoredDoesWhatItDidWithTheCredentialsThatAreEntered
 	_, err = c.pm.ClearCredentialBinding(c.hostContext(), credentialPluginID, "conn-2", api, BindingApplyNow)
 	note("unbind conn-2: %s", code(err))
 	note("bound conn-1: %d, conn-2: %d", len(c.bindings("conn-1")), len(c.bindings("conn-2")))
-	note("delete alpha: %s", code(c.pm.StoredCredentials().Delete(t.Context(), credentialPluginID, alpha)))
-	listed, err = c.pm.StoredCredentials().List(t.Context(), credentialPluginID)
+	note("delete alpha: %s", code(c.pm.StoredCredentials().Delete(t.Context(), alpha)))
+	listed, err = c.pm.StoredCredentials().List(t.Context())
 	require.NoError(t, err)
 	note("listed after the delete: %d", len(listed))
 

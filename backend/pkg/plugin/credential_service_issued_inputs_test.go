@@ -83,7 +83,7 @@ func TestACredentialIsMadeWithTheCredentialsThatFillTheInputsOfItsIssuerAndTheyA
 	require.NotContains(t, string(encoded), secret)
 	theirs, err := f.service.ListCredentials(ctx, issuerTwo)
 	require.NoError(t, err)
-	require.Equal(t, []credentialhost.CredentialID{session}, idsOf(theirs), "the credential that is read is the issuer's plugin's own, and listed as one that was entered")
+	require.Contains(t, idsOf(theirs), session, "the credential that is read is the host's, and the issuer's plugin takes its type for an input, so it lists it as one that was entered")
 }
 
 func TestACreateWhoseInputsTheIssuerDoesNotTakeIsRefusedWithATypedErrorAndNothingIsWrittenToldOrAsked(t *testing.T) {
@@ -100,9 +100,9 @@ func TestACreateWhoseInputsTheIssuerDoesNotTakeIsRefusedWithATypedErrorAndNothin
 		"none":                           {nil, "CREDENTIAL_ISSUER_INPUT_MISSING"},
 		"a name that is not declared":    {map[string]string{"session": string(session), "other": string(session)}, "CREDENTIAL_ISSUER_INPUT_UNKNOWN"},
 		"a credential that is not there": {map[string]string{"session": "absent"}, "CREDENTIAL_ISSUER_INPUT_CREDENTIAL_INVALID"},
-		"a credential of another plugin": {map[string]string{"session": string(foreign)}, "CREDENTIAL_ISSUER_INPUT_CREDENTIAL_INVALID"},
-		"a credential of another type":   {map[string]string{"session": string(login)}, "CREDENTIAL_ISSUER_INPUT_TYPE_INVALID"},
-		"a credential that is a recipe":  {map[string]string{"session": string(f.issue("ttl60s").ID)}, "CREDENTIAL_ISSUER_INPUT_CREDENTIAL_INVALID"},
+		"a credential of a type that another plugin declares": {map[string]string{"session": string(foreign)}, "CREDENTIAL_ISSUER_INPUT_TYPE_INVALID"},
+		"a credential of another type":                        {map[string]string{"session": string(login)}, "CREDENTIAL_ISSUER_INPUT_TYPE_INVALID"},
+		"a credential that is a recipe":                       {map[string]string{"session": string(f.issue("ttl60s").ID)}, "CREDENTIAL_ISSUER_INPUT_CREDENTIAL_INVALID"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			before, err := f.service.ListCredentials(t.Context(), bindingPluginA)

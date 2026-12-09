@@ -381,9 +381,9 @@ func (ic *issuedChain) typedRecipe(candidate string, parameters map[string]strin
 // leaseState says where the lease of the recipe stands, as a person is told it.
 func (ic *issuedChain) leaseState(id credentialhost.CredentialID) IssuedLease {
 	ic.t.Helper()
-	info, err := ic.pm.IssuedCredentials().Info(ic.t.Context(), credentialPluginID, id)
+	info, err := ic.pm.IssuedCredentials().Info(ic.t.Context(), id)
 	require.NoError(ic.t, err)
-	return ic.pm.IssuedCredentials().LeaseOf(info)
+	return ic.pm.IssuedCredentials().LeaseOf(credentialPluginID, info)
 }
 
 // ref is the reference of the api source that the host attached for the connection when it last started it: what the consumer's SDK

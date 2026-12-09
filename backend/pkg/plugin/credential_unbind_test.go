@@ -388,7 +388,7 @@ func TestAnOwedRemovalIsMadeByTheFirstReadOfThePluginsBindingsThatTheStoreAllows
 		"a listing of every kind of record": func(t *testing.T, r *removalFixture) {
 			view, err := r.records.OwnerView(t.Context(), bindingPluginA)
 			require.NoError(t, err)
-			_, err = view.List(t.Context(), "")
+			_, err = view.List(t.Context())
 			require.NoError(t, err)
 		},
 		"a listing of one connection's bindings": func(_ *testing.T, r *removalFixture) { _ = r.listed(bindingPluginA, r.kept) },
@@ -758,7 +758,7 @@ func TestAListOfRemovalsOwedThatCannotBeReliedOnRefusesTheBindingsOfEveryPluginA
 	require.NoError(t, r.attach(bindingPluginA, r.kept, 1), "a start that reads no binding is not held up")
 	require.NoError(t, r.attach(bindingPluginA, "unbound", 0))
 	_ = r.createToken(bindingPluginA, "another")
-	infos, err := r.pm.StoredCredentials().List(t.Context(), bindingPluginA)
+	infos, err := r.pm.StoredCredentials().List(t.Context())
 	require.NoError(t, err, "nor are the credentials")
 	require.NotEmpty(t, infos)
 

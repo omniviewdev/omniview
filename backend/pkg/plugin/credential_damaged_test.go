@@ -217,10 +217,10 @@ func TestADamagedCredentialIsListedWithItsIdRefusesOnlyTheConnectionsBoundToItAn
 	stored := f.pm.StoredCredentials()
 	ctx := t.Context()
 
-	infos, err := stored.List(ctx, bindingPluginA)
+	infos, err := stored.List(ctx)
 	require.NoError(t, err)
 	require.Len(t, infos, 2)
-	require.Equal(t, CredentialInfo{ID: bad, Plugin: bindingPluginA, Status: CredentialDamaged}, infos[0],
+	require.Equal(t, CredentialInfo{ID: bad, Status: CredentialDamaged}, infos[0],
 		"a damaged credential is its id and its status, and nothing else is known of it")
 	require.Equal(t, good, infos[1].ID)
 	require.Equal(t, CredentialReady, infos[1].Status)
@@ -234,15 +234,15 @@ func TestADamagedCredentialIsListedWithItsIdRefusesOnlyTheConnectionsBoundToItAn
 	var unavailable *CredentialsUnavailableError
 	require.ErrorAs(t, err, &unavailable, "nothing is bound to a damaged credential")
 	require.Equal(t, StoredReasonRecordUnreadable, unavailable.Reason)
-	_, err = stored.Info(ctx, bindingPluginA, bad)
+	_, err = stored.Info(ctx, bad)
 	require.ErrorAs(t, err, &unavailable)
 	require.Equal(t, StoredReasonRecordUnreadable, unavailable.Reason)
 	require.Len(t, f.attached(bindingPluginA), 2, "the connection that the damaged credential refused was attached nothing")
 	require.Equal(t, []string{api}, f.attached(bindingPluginA)[1].slots, "and the refusals changed nothing of a healthy connection's binding")
 
-	require.NoError(t, stored.Delete(ctx, bindingPluginA, bad), "the way out")
+	require.NoError(t, stored.Delete(ctx, bad), "the way out")
 	require.False(t, damage.has(string(bad)))
-	infos, err = stored.List(ctx, bindingPluginA)
+	infos, err = stored.List(ctx)
 	require.NoError(t, err)
 	require.Len(t, infos, 1)
 	require.Equal(t, good, infos[0].ID)
@@ -268,13 +268,13 @@ func TestAnOwnerCannotRemoveAnotherOwnersDamagedRecord(t *testing.T) {
 	require.NoError(t, err)
 
 	require.ErrorIs(t, other.Delete(ctx, id), credentialstore.ErrNotFound, "it is not found for another owner")
-	listed, err := owner.ListWithDamaged(ctx, credentialstore.KindBinding)
+	listed, err := owner.ListWithDamaged(ctx)
 	require.NoError(t, err)
 	require.Len(t, listed, 1, "and it is still there")
 	require.True(t, listed[0].Damaged)
 
 	require.NoError(t, owner.Delete(ctx, id))
-	listed, err = owner.ListWithDamaged(ctx, credentialstore.KindBinding)
+	listed, err = owner.ListWithDamaged(ctx)
 	require.NoError(t, err)
 	require.Empty(t, listed)
 }
@@ -316,6 +316,7 @@ func TestEachReasonOfAStoreThatCannotBeUsedSaysWhetherItClearsByItself(t *testin
 		StoredReasonKindMismatch:       {user, user},
 		StoredReasonDamaged:            {user, user},
 		StoredReasonUnsupportedVersion: {user, user},
+		StoredReasonLegacyRecords:      {user, user},
 		StoredReasonErasureOwed:        {user, user},
 		StoredReasonOwedListUnreadable: {user, user},
 		StoredReasonRecordUnreadable:   {user, user},
@@ -407,7 +408,7 @@ func TestDeletingACredentialWhoseRecordFailsAuthenticationEndsItsWatchersAtTheRe
 	t.Cleanup(cancel)
 
 	damage.mark(string(id))
-	require.NoError(t, stored.Delete(t.Context(), bindingPluginA, id))
+	require.NoError(t, stored.Delete(t.Context(), id))
 
 	gone := receive(t, told, "the watcher to be told that the credential is gone")
 	require.Equal(t, credential.StatusUnbound, gone.Status)

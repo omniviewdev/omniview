@@ -111,7 +111,7 @@ func newIssuedService(t *testing.T) *issuedService {
 	t.Helper()
 	host := newIssuedHost(t)
 	events := newLeaseEmitter()
-	return &issuedService{issuedHost: host, service: NewCredentialService(host.pm, events, nil), events: events}
+	return &issuedService{issuedHost: host, service: NewCredentialService(host.pm, events, &answeringApprover{answer: nil}), events: events}
 }
 
 // withIssuer gives the bind of a plugin the issuer calls of the client, as the SDK's client of a plugin that declares an issuer has them.
@@ -377,8 +377,9 @@ func TestAnIssuedCredentialIsMadeListedBesideTheOnesThatWereEnteredBoundAndDelet
 	views, err = f.service.ListCredentialBindings(ctx, bindingPluginA, "")
 	require.NoError(t, err)
 	require.False(t, views[0].Exists, "and a binding of it is dangling then")
-	changes := f.events.told(EventCredentialChanged)
-	require.Equal(t, CredentialChangedPayload{PluginID: bindingPluginA, CredentialID: made.ID, Change: CredentialChangeDeleted}, changes[len(changes)-1])
+	require.Contains(t, f.events.told(EventCredentialChanged),
+		any(CredentialChangedPayload{PluginID: bindingPluginA, CredentialID: made.ID, Change: CredentialChangeDeleted}),
+		"the windows are told that a credential was deleted, as they are told of one that was made: for each plugin that runs")
 }
 
 func TestACreateOfAnIssuedCredentialIsRefusedWithATypedErrorBeforeAnythingIsWrittenOrTold(t *testing.T) {
@@ -605,8 +606,6 @@ func TestAResetIsRefusedForWhatIsNotAnIssuedCredentialOfThePluginAndChangesNothi
 		"a credential that was entered":  {bindingPluginA, string(entered), "CREDENTIAL_NOT_FOUND"},
 		"a credential that is not there": {bindingPluginA, issuedIDPrefix + "NOTHINGTHERE", "CREDENTIAL_NOT_FOUND"},
 		"a credential that was deleted":  {bindingPluginA, string(deleted), "CREDENTIAL_NOT_FOUND"},
-		"another plugin's credential":    {issuerOne, string(issued), "CREDENTIAL_NOT_FOUND"},
-		"a plugin that does not run":     {"not-installed", string(issued), "CREDENTIAL_NOT_FOUND"},
 		"an id that is empty":            {bindingPluginA, "", "CREDENTIAL_ARGUMENT_INVALID"},
 		"an id that is not an id":        {bindingPluginA, "../../x", "CREDENTIAL_ARGUMENT_INVALID"},
 	} {
@@ -621,11 +620,18 @@ func TestAResetIsRefusedForWhatIsNotAnIssuedCredentialOfThePluginAndChangesNothi
 	}
 	require.Empty(t, f.client.asked(), "nothing was asked of the issuer")
 	require.Len(t, f.events.names(), before, "and nobody was told of anything")
+
+	// A recipe is the host's, and a plugin that holds no lease of it has nothing to reset: that is no refusal, and it changes nothing.
+	reset, err := f.service.ResetIssuedCredential(t.Context(), issuerOne, string(issued))
+	require.NoError(t, err)
+	require.Equal(t, IssuedCredentialReset{Reset: false}, reset)
+	require.Len(t, f.events.names(), before, "and nobody was told")
 }
 
 func TestAnIssuedCredentialIsNotAStoredOneAndTheCallsThatChangeTheMaterialOrTheLabelOfOneFindNoneAndChangeNothing(t *testing.T) {
 	f := newIssuedService(t)
 	made := f.issue("ttl60s")
+	told := f.events.names()
 	before, err := f.service.ListCredentials(t.Context(), bindingPluginA)
 	require.NoError(t, err)
 
@@ -637,7 +643,7 @@ func TestAnIssuedCredentialIsNotAStoredOneAndTheCallsThatChangeTheMaterialOrTheL
 	after, err := f.service.ListCredentials(t.Context(), bindingPluginA)
 	require.NoError(t, err)
 	require.Equal(t, before, after, "the credential is as it was")
-	require.Equal(t, []string{EventCredentialChanged}, f.events.names(), "and only its creation was told")
+	require.Equal(t, told, f.events.names(), "and nothing was told beyond its creation")
 }
 
 func TestTheStateOfALeaseIsToldInTheWordsOfTheStateWhateverCombinationTheCacheAndThePluginAreIn(t *testing.T) {

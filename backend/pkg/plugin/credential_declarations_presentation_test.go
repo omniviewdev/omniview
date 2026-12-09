@@ -14,13 +14,17 @@ import (
 // for a canonical type, the plugin's own for the rest, the presentation that a subtype inherits, and what is never told. The plugin that
 // declares it in a real process, and the plugin that does not (one built before SDK v0.35.0), are in credential_presentation_child_test.go.
 
+// servedPlugin is the plugin that servedDeclarations runs. The types that these tests declare are in its namespace, as the SDK requires of a
+// plugin's types: the host places a type with the plugin that its namespace names (declarerOf).
+const servedPlugin = "acme"
+
 // servedDeclarations is the credential service over a manager whose plugin pinned these declarations, as the bind of a plugin that declares
 // them does.
 func servedDeclarations(t *testing.T, inventory credential.Inventory) (*CredentialService, string) {
 	t.Helper()
 	f := newBindingFixture(t)
-	f.install(bindingPluginA, inventory)
-	return NewCredentialService(f.pm, &testRecordingEmitter{}, nil), bindingPluginA
+	f.install(servedPlugin, inventory)
+	return NewCredentialService(f.pm, &testRecordingEmitter{}, nil), servedPlugin
 }
 
 func typeDeclared(t *testing.T, declared CredentialDeclarations, id string) CredentialTypeDeclaration {
@@ -94,7 +98,7 @@ func TestAPluginsTypeIsToldWithItsOwnWordsItsOwnerAndThePresentationItInheritsFr
 				Choices: []credential.Choice{{Value: "us-east-1", Label: "US East"}, {Value: "eu-west-1", Label: "EU West"}},
 			},
 		},
-	}}})
+	}}, Slots: []credential.Slot{{Name: "api", Accepts: []string{"acme.login/v1"}}}})
 
 	told := typeDeclared(t, service.GetCredentialDeclarations(plugin), "acme.login/v1")
 
@@ -199,6 +203,7 @@ func TestNoSecretOrMultilineFieldIsToldWithADefaultOrChoicesWhateverTheDeclarati
 			{Name: "lines", Multiline: true, Label: "Lines", Default: "hunter2", Choices: choices},
 			{Name: "plain", Label: "Plain", Default: "a", Choices: choices},
 		}}},
+		Slots: []credential.Slot{{Name: "api", Accepts: []string{"acme.t/v1"}}},
 		Issuers: []credential.IssuerDeclaration{{
 			ID: "robot", Produces: "acme.t/v1", Revocation: credential.TTLBound,
 			Parameters: []credential.Field{

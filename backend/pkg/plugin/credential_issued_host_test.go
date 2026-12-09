@@ -171,7 +171,7 @@ func TestAResetOfTheCredentialStoreMakesTheLeaseCacheForgetTheRecipesItErasedAnd
 // whose issuer plugin is not installed is a credential that is not there, which nothing could make a lease of.
 func TestARecipeIsBoundWhenItsIssuerPluginIsInstalledWhetherOrNotItRunsAndNotWhenItIsNot(t *testing.T) {
 	f := newIssuedHost(t)
-	view, err := f.records.OwnerView(t.Context(), bindingPluginA)
+	view, err := f.records.HostView(t.Context())
 	require.NoError(t, err)
 	recipeOf := func(issuer, suffix string) credentialhost.CredentialID {
 		id := credentialhost.CredentialID(issuedIDPrefix + suffix)

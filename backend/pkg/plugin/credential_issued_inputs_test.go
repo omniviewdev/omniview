@@ -184,7 +184,7 @@ func TestARecipeThatNamesInputsIsWrittenInFormat4AndReadBackWholeAndListed(t *te
 
 	id := cf.create(in)
 
-	view, err := cf.records.OwnerView(t.Context(), issuedConsumer)
+	view, err := cf.records.HostView(t.Context())
 	require.NoError(t, err)
 	record, err := view.Get(t.Context(), string(id))
 	require.NoError(t, err)
@@ -199,11 +199,11 @@ func TestARecipeThatNamesInputsIsWrittenInFormat4AndReadBackWholeAndListed(t *te
 	require.Equal(t, secret, record.Secret(), "layout 2: no parameters, one input, which is the name of the input and the ID of the credential")
 	require.NotContains(t, string(record.Secret()), "parent-secret", "and nothing of the credential's material")
 
-	info, err := cf.issued.Info(t.Context(), issuedConsumer, id)
+	info, err := cf.issued.Info(t.Context(), id)
 	require.NoError(t, err)
 	require.Equal(t, map[string]credentialhost.CredentialID{"session": parent}, info.Inputs)
 	require.Equal(t, credential.TypeBearer, info.Type)
-	listed, err := cf.issued.List(t.Context(), issuedConsumer)
+	listed, err := cf.issued.List(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, []IssuedCredentialInfo{info}, listed, "the list says what the recipe reads: the IDs, which are no secret")
 	require.Equal(t, credentialhost.Recipe{
@@ -279,9 +279,9 @@ func TestAHostThatPredatesInputsRefusesTheRecipeThatNamesThemAndNoOther(t *testi
 	typed := cf.create(recipeWith(map[string]string{"role": "view"}))
 	entered := cf.createToken(issuedConsumer, "entered-secret")
 
-	view, err := cf.records.OwnerView(t.Context(), issuedConsumer)
+	view, err := cf.records.HostView(t.Context())
 	require.NoError(t, err)
-	summaries, err := view.ListWithDamaged(t.Context(), credentialstore.KindCredential)
+	summaries, err := view.ListWithDamaged(t.Context())
 	require.NoError(t, err, "the store reads, with the records in it")
 	require.Equal(t, credentialstore.Ready, cf.store.State())
 	read := map[credentialhost.CredentialID]string{}
@@ -300,7 +300,7 @@ func TestAHostThatPredatesInputsRefusesTheRecipeThatNamesThemAndNoOther(t *testi
 		}
 	}
 	require.Equal(t, map[credentialhost.CredentialID]string{
-		plain: "recipe", typed: "recipe", chained: "unreadable", chainedWithParameters: "unreadable", entered: "entered",
+		plain: "recipe", typed: "recipe", chained: "unreadable", chainedWithParameters: "unreadable", entered: "entered", parent: "entered",
 	}, read, "the recipes that name no input, and the credential that was entered, are read as they were")
 }
 
@@ -415,16 +415,16 @@ func TestARecipeWhoseInputsTheIssuerDoesNotTakeIsRefusedByTheInputAndNothingIsWr
 		"an empty ID": {func(*chainedFixture) map[string]credentialhost.CredentialID {
 			return map[string]credentialhost.CredentialID{"session": ""}
 		}, IssuedReasonInputCredential, "session"},
-		"a credential of another plugin": {func(cf *chainedFixture) map[string]credentialhost.CredentialID {
+		"a credential of a type that another plugin declares": {func(cf *chainedFixture) map[string]credentialhost.CredentialID {
 			return map[string]credentialhost.CredentialID{"session": cf.createToken(issuedConsumer, leak)}
-		}, IssuedReasonInputCredential, "session"},
+		}, IssuedReasonInputType, "session"},
 		"a credential of a type that the input does not take": {func(cf *chainedFixture) map[string]credentialhost.CredentialID {
 			return map[string]credentialhost.CredentialID{"session": cf.storedFixture.create(issuerOne, loginOf(issuerOne), "a login", material(map[string]string{
 				"user": "u", "secret": leak,
 			}))}
 		}, IssuedReasonInputType, "session"},
 		"a recipe, which is not read as an input yet": {func(cf *chainedFixture) map[string]credentialhost.CredentialID {
-			view, err := cf.records.OwnerView(t.Context(), issuerOne)
+			view, err := cf.records.HostView(t.Context())
 			require.NoError(t, err)
 			id := credentialhost.CredentialID(issuedIDPrefix + "ARECIPEOFTHEISSUERSOWN")
 			require.NoError(t, cf.issued.write(t.Context(), view, id, issuedMeta{
@@ -437,6 +437,7 @@ func TestARecipeWhoseInputsTheIssuerDoesNotTakeIsRefusedByTheInputAndNothingIsWr
 			cf := newChainedFixture(t)
 			in := goodRecipe()
 			in.Inputs = tc.make(cf)
+			recipes := cf.recipesOf(issuedConsumer)
 
 			_, err := cf.issued.Create(t.Context(), issuedConsumer, in)
 
@@ -449,7 +450,7 @@ func TestARecipeWhoseInputsTheIssuerDoesNotTakeIsRefusedByTheInputAndNothingIsWr
 			require.NotContains(t, told.Error(), leak)
 			require.NotContains(t, told.Detail, leak)
 			require.Equal(t, tc.parameter, told.Instance, "and the input is the instance of the error, so that a form can mark it")
-			require.Empty(t, cf.recipesOf(issuedConsumer), "nothing was written")
+			require.Equal(t, recipes, cf.recipesOf(issuedConsumer), "nothing was written")
 			require.Empty(t, cf.client.asked(), "and nothing was asked of the issuer")
 		})
 	}
@@ -471,7 +472,7 @@ func TestARecipeWhoseInputsTheIssuerDoesNotTakeIsRefusedByTheInputAndNothingIsWr
 func TestARecipeIsNotMadeOverACredentialThatIsDeletedFirstAndTheIssuerIsStillServedWhatItReads(t *testing.T) {
 	cf := newChainedFixture(t)
 	parent := cf.parent("parent-secret")
-	require.NoError(t, cf.stored.Delete(t.Context(), issuerOne, parent))
+	require.NoError(t, cf.stored.Delete(t.Context(), parent))
 
 	_, err := cf.issued.Create(t.Context(), issuedConsumer, recipeOver(parent))
 
@@ -498,7 +499,7 @@ func TestARecipeIsServedByAnIssuerThatDeclaresItsInputsAndByNoOtherByNameOrByCou
 	cf := newChainedFixture(t)
 	parent := cf.parent("parent-secret")
 	id := cf.create(recipeOver(parent))
-	info, err := cf.issued.Info(t.Context(), issuedConsumer, id)
+	info, err := cf.issued.Info(t.Context(), id)
 	require.NoError(t, err)
 	require.True(t, cf.issued.canAsk(info))
 	recipe := cf.recipeOf(id)
@@ -570,13 +571,16 @@ func TestAnInputThatCannotBeReadEndsTheAttemptBeforeTheIssuerIsAskedWithWhatTheI
 		other   error
 	}{
 		"a credential that was deleted": {func(cf *chainedFixture, parent credentialhost.CredentialID) func() {
-			require.NoError(t, cf.stored.Delete(t.Context(), issuerOne, parent))
+			require.NoError(t, cf.stored.Delete(t.Context(), parent))
 			return func() {}
 		}, credentialhost.InputGone, nil},
 		"a credential that the target rejected": {func(cf *chainedFixture, parent credentialhost.CredentialID) func() {
-			lease, err := cf.lease(issuerOne, parent)
+			// The read of an input is the issuer plugin's, through no connection and with the name of the input for its slot: that is the grant
+			// that its target rejects.
+			read := credentialhost.Requester{Plugin: issuerOne, Slot: "session", Input: true}
+			lease, err := cf.stored.Lease(t.Context(), read, parent)
 			require.NoError(t, err)
-			require.NoError(t, cf.stored.Reject(t.Context(), who(issuerOne), parent, lease.Handle, lease.Revision))
+			require.NoError(t, cf.stored.Reject(t.Context(), read, parent, lease.Handle, lease.Revision))
 			return func() {}
 		}, credentialhost.InputSignIn, nil},
 		"a store that is locked": {func(cf *chainedFixture, _ credentialhost.CredentialID) func() {
@@ -668,9 +672,7 @@ func TestAnIssuerThatBlamesItsInputHasWhatItReadRejectedAndIsNotAskedAgainUntilT
 	require.Equal(t, "session", input.Slot)
 	require.NotErrorIs(t, err, credentialhost.ErrPermanent)
 	require.Equal(t, []uint64{1}, cf.spy.rejected, "the lease that the issuer read is the one that was reported rejected")
-	info, err := cf.stored.Info(t.Context(), issuerOne, parent)
-	require.NoError(t, err)
-	require.Equal(t, CredentialNeedsAttention, info.Status, "which is the credential that needs attention now")
+	require.True(t, cf.stored.Rejected(issuerOne, parent), "which is the credential that needs attention now, for the issuer's plugin")
 
 	_, err = cf.issueOnce(id, time.Hour)
 	require.ErrorAs(t, err, &input)
@@ -678,9 +680,9 @@ func TestAnIssuerThatBlamesItsInputHasWhatItReadRejectedAndIsNotAskedAgainUntilT
 	require.Len(t, cf.client.asked(), 1, "the next attempt is not made of the issuer: it finds that the credential needs attention")
 
 	blame = false
-	revision, err := cf.stored.Replace(t.Context(), issuerOne, parent, tokenMaterial("a-new-secret"))
+	revision, err := cf.stored.Replace(t.Context(), parent, tokenMaterial("a-new-secret"))
 	require.NoError(t, err)
-	require.Equal(t, uint64(3), revision)
+	require.Equal(t, uint64(2), revision, "a rejection is the grant's and writes no revision of the credential")
 	issued, err := cf.issueOnce(id, time.Hour)
 	require.NoError(t, err, "and the next one is served")
 	require.Equal(t, "chain.a-new-secret.an-operation", string(issued.Material["token"]))
@@ -708,7 +710,7 @@ func TestAnIssuerThatNeedsAPersonOfItsOwnIsParkedAndOneThatBlamesAnInputItNeverR
 	_, err = cf.issueOnce(id, time.Hour)
 	require.ErrorAs(t, err, &input)
 	require.Empty(t, cf.spy.rejected, "an input that was not read has no lease to report")
-	info, err := cf.stored.Info(t.Context(), issuerOne, parent)
+	info, err := cf.stored.Info(t.Context(), parent)
 	require.NoError(t, err)
 	require.Equal(t, CredentialReady, info.Status)
 
@@ -802,11 +804,11 @@ func TestTheLeaseOfARecipeIsWithdrawnWhenItsInputIsDeletedAndTheRecipeIsStoppedF
 	_, cancel, err := router.Subscribe(t.Context(), asker, id, func(next credential.Replacement) { watching <- next })
 	require.NoError(t, err)
 	defer cancel()
-	info, err := cf.issued.Info(t.Context(), issuedConsumer, id)
+	info, err := cf.issued.Info(t.Context(), id)
 	require.NoError(t, err)
-	require.Equal(t, IssuedLeaseActive, cf.issued.LeaseOf(info).State)
+	require.Equal(t, IssuedLeaseActive, cf.issued.LeaseOf(issuedConsumer, info).State)
 
-	require.NoError(t, cf.stored.Delete(t.Context(), issuerOne, parent))
+	require.NoError(t, cf.stored.Delete(t.Context(), parent))
 
 	select {
 	case told := <-watching:
@@ -816,12 +818,12 @@ func TestTheLeaseOfARecipeIsWithdrawnWhenItsInputIsDeletedAndTheRecipeIsStoppedF
 	}
 	_, err = router.Lease(t.Context(), asker, id)
 	require.ErrorIs(t, err, credentialhost.ErrNotConfigured, "and is told that the credential is not configured")
-	stopped := cf.issued.LeaseOf(info)
+	stopped := cf.issued.LeaseOf(issuedConsumer, info)
 	require.Equal(t, IssuedLease{State: IssuedLeaseNeedsAttention, Expires: nil, Failure: IssuedFailureInputGone, Input: "session"}, stopped,
 		"the recipe is listed, with the words of what it waits for and the input")
 	require.True(t, cf.issued.Reset(issuedConsumer, id), "a reset asks again")
 	require.Eventually(t, func() bool {
-		return cf.issued.LeaseOf(info).Failure == IssuedFailureInputGone && cf.issued.LeaseOf(info).State == IssuedLeaseNeedsAttention
+		return cf.issued.LeaseOf(issuedConsumer, info).Failure == IssuedFailureInputGone && cf.issued.LeaseOf(issuedConsumer, info).State == IssuedLeaseNeedsAttention
 	}, 30*time.Second, 5*time.Millisecond, "and it is stopped again: the credential does not come back")
 	require.Len(t, cf.client.asked(), 1, "the issuer was asked once, and never for a credential that is gone")
 }
@@ -843,15 +845,15 @@ func TestARecipeThatTheIssuerRefusedForGoodIsStartedAgainWhenTheCredentialItRead
 	}
 	_, err = router.Lease(t.Context(), asker, refused)
 	require.ErrorIs(t, err, credentialhost.ErrSignInRequired, "the plugin is told as it is for any recipe that is parked")
-	info, err := cf.issued.Info(t.Context(), issuedConsumer, refused)
+	info, err := cf.issued.Info(t.Context(), refused)
 	require.NoError(t, err)
-	require.Equal(t, IssuedFailureRefused, cf.issued.LeaseOf(info).Failure, "the issuer refused what it read, for good")
+	require.Equal(t, IssuedFailureRefused, cf.issued.LeaseOf(issuedConsumer, info).Failure, "the issuer refused what it read, for good")
 	cf.readsInput()
 
-	_, err = cf.stored.Replace(t.Context(), issuerOne, parent, tokenMaterial("a-new-secret"))
+	_, err = cf.stored.Replace(t.Context(), parent, tokenMaterial("a-new-secret"))
 	require.NoError(t, err)
 
-	require.Eventually(t, func() bool { return cf.issued.LeaseOf(info).State == IssuedLeaseActive }, 30*time.Second, 5*time.Millisecond,
+	require.Eventually(t, func() bool { return cf.issued.LeaseOf(issuedConsumer, info).State == IssuedLeaseActive }, 30*time.Second, 5*time.Millisecond,
 		"the recipe that was refused is served, with what the issuer reads now")
 	again, err := router.Lease(t.Context(), asker, refused)
 	require.NoError(t, err)
@@ -860,42 +862,48 @@ func TestARecipeThatTheIssuerRefusedForGoodIsStartedAgainWhenTheCredentialItRead
 	require.Len(t, cf.client.asked(), issues+2, "the refused recipe was asked twice, and the healthy one is not asked again")
 }
 
-// Everything that a recipe holds goes with it: its inputs are in its record, which the consumer's uninstall, the issuer's uninstall and
-// a reset of the store erase, and the credential that it read is not touched by its deletion.
-func TestTheInputsOfARecipeGoWithItWhenItsPluginOrItsIssuerIsUninstalledOrTheStoreIsResetAndItsDeletionLeavesTheCredential(t *testing.T) {
-	for name, erase := range map[string]func(cf *chainedFixture){
-		"the consumer is uninstalled": func(cf *chainedFixture) {
-			require.NoError(t, cf.records.OnPluginUninstalled(t.Context(), issuedConsumer))
-		},
-		"the issuer is uninstalled": func(cf *chainedFixture) {
-			require.NoError(t, cf.records.OnPluginUninstalled(t.Context(), issuerOne))
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			cf := newChainedFixture(t)
-			parent := cf.parent("parent-secret")
-			id := cf.create(recipeOver(parent))
-			require.Equal(t, []credentialhost.CredentialID{id}, cf.recipesOf(issuedConsumer))
+// Everything that a recipe holds goes with it: its inputs are in its record, which the issuer's uninstall erases, and the credential that it
+// read is not touched by its deletion or by the uninstall of the issuer. A recipe is the host's: the uninstall of the plugin that it was made for
+// leaves it, and the credential that it reads.
+func TestTheInputsOfARecipeGoWithItWhenItsIssuerIsUninstalledAndTheUninstallOfItsConsumerLeavesBoth(t *testing.T) {
+	t.Run("the consumer is uninstalled", func(t *testing.T) {
+		cf := newChainedFixture(t)
+		parent := cf.parent("parent-secret")
+		id := cf.create(recipeOver(parent))
+		require.Equal(t, []credentialhost.CredentialID{id}, cf.recipesOf(issuedConsumer))
 
-			erase(cf)
+		require.NoError(t, cf.records.OnPluginUninstalled(t.Context(), issuedConsumer))
 
-			require.Empty(t, cf.recipesOf(issuedConsumer), "the recipe, with the inputs that its record held, is erased")
-			view, err := cf.records.OwnerView(t.Context(), issuedConsumer)
-			require.NoError(t, err)
-			summaries, err := view.ListWithDamaged(t.Context(), credentialstore.KindCredential)
-			require.NoError(t, err)
-			require.Empty(t, summaries)
-		})
-	}
+		require.Equal(t, []credentialhost.CredentialID{id}, cf.recipesOf(issuedConsumer), "the recipe is the host's, and stays")
+		_, err := cf.stored.Info(t.Context(), parent)
+		require.NoError(t, err, "and so does the credential that it reads")
+	})
+
+	t.Run("the issuer is uninstalled", func(t *testing.T) {
+		cf := newChainedFixture(t)
+		parent := cf.parent("parent-secret")
+		id := cf.create(recipeOver(parent))
+		require.Equal(t, []credentialhost.CredentialID{id}, cf.recipesOf(issuedConsumer))
+
+		require.NoError(t, cf.records.OnPluginUninstalled(t.Context(), issuerOne))
+
+		require.Empty(t, cf.recipesOf(issuedConsumer), "the recipe, with the inputs that its record held, is erased")
+		view, err := cf.records.HostView(t.Context())
+		require.NoError(t, err)
+		summaries, err := view.ListWithDamaged(t.Context())
+		require.NoError(t, err)
+		require.Len(t, summaries, 1, "and the credential that it read is all that is left of it")
+		require.Equal(t, string(parent), summaries[0].ID)
+	})
 
 	t.Run("the recipe is deleted", func(t *testing.T) {
 		cf := newChainedFixture(t)
 		parent := cf.parent("parent-secret")
 		id := cf.create(recipeOver(parent))
 
-		require.NoError(t, cf.issued.Delete(t.Context(), issuedConsumer, id))
+		require.NoError(t, cf.issued.Delete(t.Context(), id))
 
-		info, err := cf.stored.Info(t.Context(), issuerOne, parent)
+		info, err := cf.stored.Info(t.Context(), parent)
 		require.NoError(t, err, "the credential that it read is not deleted with it")
 		require.Equal(t, CredentialReady, info.Status)
 	})
@@ -924,7 +932,7 @@ func TestAStartIsRefusedForARecipeWhoseInputsTheIssuerRenamedAndAdmittedForOneTh
 		Requires: []credential.Slot{{Name: "login", Accepts: []string{tokenOf(issuerOne)}}},
 	}}
 	f.install(issuerOne, inventory)
-	view, err := f.records.OwnerView(t.Context(), bindingPluginA)
+	view, err := f.records.HostView(t.Context())
 	require.NoError(t, err)
 	recipe := func(suffix, input string) credentialhost.CredentialID {
 		id := credentialhost.CredentialID(issuedIDPrefix + suffix)
@@ -958,15 +966,15 @@ func TestTheDeletionOfTheCredentialThatARecipeReadsTakesThePlaceOfTheRefusalThat
 	}
 	_, err := router.Lease(t.Context(), asker, id)
 	require.ErrorIs(t, err, credentialhost.ErrSignInRequired, "the issuer refused what it read: the recipe is parked")
-	info, err := cf.issued.Info(t.Context(), issuedConsumer, id)
+	info, err := cf.issued.Info(t.Context(), id)
 	require.NoError(t, err)
-	require.Equal(t, IssuedLease{State: IssuedLeaseNeedsAttention, Expires: nil, Failure: IssuedFailureRefused, Input: ""}, cf.issued.LeaseOf(info))
+	require.Equal(t, IssuedLease{State: IssuedLeaseNeedsAttention, Expires: nil, Failure: IssuedFailureRefused, Input: ""}, cf.issued.LeaseOf(issuedConsumer, info))
 
-	require.NoError(t, cf.stored.Delete(t.Context(), issuerOne, parent))
+	require.NoError(t, cf.stored.Delete(t.Context(), parent))
 
 	_, err = router.Lease(t.Context(), asker, id)
 	require.ErrorIs(t, err, credentialhost.ErrNotConfigured)
 	require.NotErrorIs(t, err, credentialhost.ErrSignInRequired)
-	require.Equal(t, IssuedLease{State: IssuedLeaseNeedsAttention, Expires: nil, Failure: IssuedFailureInputGone, Input: "session"}, cf.issued.LeaseOf(info),
+	require.Equal(t, IssuedLease{State: IssuedLeaseNeedsAttention, Expires: nil, Failure: IssuedFailureInputGone, Input: "session"}, cf.issued.LeaseOf(issuedConsumer, info),
 		"the list says which input is gone, and no longer that the issuer refused")
 }

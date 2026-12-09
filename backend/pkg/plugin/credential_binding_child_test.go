@@ -264,7 +264,7 @@ func (c *bindingChain) restartWith(custody keycustody.Custody) *bindingChain {
 // enter is a credential that the user enters for the plugin: a token of the type that the plugin's slot takes.
 func (c *bindingChain) enter(secret string) credentialhost.CredentialID {
 	c.t.Helper()
-	id, err := c.pm.StoredCredentials().Create(c.t.Context(), credentialPluginID, NewCredential{
+	id, err := c.pm.StoredCredentials().Create(c.t.Context(), NewCredential{
 		Type: tokenOf(credentialPluginID), Label: "the token", Material: tokenMaterial(secret),
 	})
 	require.NoError(c.t, err)
@@ -381,7 +381,7 @@ func TestAStoredCredentialIsBoundServedFollowedThroughItsReplacementsClearedAndK
 	require.Equal(t, []string{api}, attached[0].slots)
 	require.Equal(t, "ok:1:"+digestOf("secret-1"), c.check("conn-1"), "the plugin's client takes the credential through its reference")
 
-	revision, err := c.pm.StoredCredentials().Replace(ctx, credentialPluginID, id, tokenMaterial("secret-2"))
+	revision, err := c.pm.StoredCredentials().Replace(ctx, id, tokenMaterial("secret-2"))
 	require.NoError(t, err)
 	require.EqualValues(t, 2, revision)
 	require.Equal(t, "ok:2:"+digestOf("secret-2"), c.check("conn-1"), "the client reads the replacement through its source")
@@ -590,7 +590,7 @@ func TestAStartOfABoundConnectionIsRefusedWhenItsCredentialIsGoneOrTheStoreIsLoc
 	require.NoError(t, c.start("conn-1"))
 	require.NoError(t, c.start("conn-2"))
 
-	require.NoError(t, c.pm.StoredCredentials().Delete(ctx, credentialPluginID, two))
+	require.NoError(t, c.pm.StoredCredentials().Delete(ctx, two))
 	// The connection's binding is held and its credential is gone, so the credential is what is at fault: the start is told in the class
 	// that sends the person to the credential, and not as the sign-in that a plugin that lost its bind is (UNAUTHORIZED, below).
 	requireCode(t, "CREDENTIAL_UNUSABLE", c.start("conn-2"))

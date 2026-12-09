@@ -17,6 +17,12 @@ const (
 	KindBinding Kind = "binding"
 )
 
+// HostOwner is the owner of the records of kind credential, which belong to the host and to no plugin: a credential is entered
+// once, whichever plugin uses it, and a plugin's own records are the bindings that say which credentials it is let use. It
+// is a name that the store accepts as an owner and that no plugin has: a trailing dot is not a plugin's ID, which the
+// host's door to the records also holds by refusing it by equality. The store neither knows nor checks what an owner stands for.
+const HostOwner = "host."
+
 // Limits. A call beyond one is refused, and a file beyond them is damaged.
 const (
 	// MaxRecords is the most records a store holds.
@@ -48,7 +54,7 @@ const (
 // Record is what the store keeps.
 //
 // ID is opaque to the store: 1 to MaxIDBytes of letters, digits, '.', '_' and '-'.
-// Owner is the plugin that owns the record, in the same charset up to MaxOwnerBytes.
+// Owner is the plugin that owns the record, or HostOwner for a credential that is the host's, in the same charset up to MaxOwnerBytes.
 // Meta is a small map of text for labels, and never for credential material: at most
 // MaxMetaEntries entries, keys in the charset of ids up to MaxMetaKeyBytes, values of
 // valid UTF-8 up to MaxMetaValueBytes, MaxMetaBytes in all. The store encrypts Meta at

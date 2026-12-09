@@ -20,6 +20,7 @@ export const REASONS: Readonly<Record<string, ReasonWords>> = {
   'kind-mismatch': { tone: 'error', title: 'Keychain mismatch', line: 'The store was made with another keychain.' },
   damaged: { tone: 'error', title: 'Store damaged', line: 'It can\'t be used until it is reset.' },
   'unsupported-version': { tone: 'warning', title: 'Store from a newer version', line: 'Update Omniview to read it.' },
+  'legacy-records': { tone: 'error', title: 'Store from an earlier version', line: 'Reset it to start again.' },
   'owed-list-unreadable': { tone: 'error', title: 'Erase list unreadable', line: 'Credentials stay unavailable until it is fixed.' },
   // The reasons a call names and the status never does.
   'erasure-owed': { tone: 'error', title: 'Erasure pending', line: 'Credentials stay unavailable until it ends.' },
@@ -40,6 +41,7 @@ export const REASON_CODES: Readonly<Record<string, string>> = {
   CREDENTIAL_KEYCHAIN_MISMATCH: 'kind-mismatch',
   CREDENTIAL_STORE_DAMAGED: 'damaged',
   CREDENTIAL_STORE_UNSUPPORTED_VERSION: 'unsupported-version',
+  CREDENTIAL_STORE_LEGACY_RECORDS: 'legacy-records',
   CREDENTIAL_ERASURE_OWED: 'erasure-owed',
   CREDENTIAL_ERASURE_LIST_UNREADABLE: 'owed-list-unreadable',
   CREDENTIAL_RECORD_UNREADABLE: 'record-unreadable',
