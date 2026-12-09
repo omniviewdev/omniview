@@ -47,6 +47,8 @@ type ViewEntry = {
 };
 type ViewRegistry = { views: Map<string, ViewEntry>; lingering: Map<string, ViewEntry> };
 const registries = new WeakMap<QueryClient, ViewRegistry>();
+/** The order in which lingering views close past the bounds, oldest first within each: those only reads ahead acquired (`speculative`), then those a page left. */
+const EVICTED_FIRST = [true, false] as const;
 
 function registryFor(client: QueryClient): ViewRegistry {
   let registry = registries.get(client);
@@ -130,14 +132,19 @@ function releaseView(registry: ViewRegistry, key: string, entry: ViewEntry) {
   entry.lingerTimer = setTimeout(() => {
     if (registry.views.get(key) === entry && entry.refs === 0) closeView(registry, key, entry);
   }, entry.speculative ? PREFETCH_VIEW_LINGER_MS : VIEW_LINGER_MS);
-  // Past either bound the views released longest ago close at once. The view just released always stays, so no page
-  // returns to less than it did when one view lingered. Records are counted now: a lingering view keeps following its source.
+  // Past either bound the views released longest ago close at once, those that only reads ahead acquired before those a page left:
+  // a pointer that rests on one row after another releases a view for each, and they must not cost a list the person left its
+  // linger. The view just released always stays, so no page returns to less than it did when one view lingered. Records are
+  // counted now: a lingering view keeps following its source.
   let records = 0;
   for (const held of registry.lingering.values()) records += held.attempt.view?.getSnapshot().records.size ?? 0;
-  for (const [oldestKey, oldest] of registry.lingering) {
-    if (oldest === entry || (registry.lingering.size <= MAX_LINGERING_VIEWS && records <= MAX_LINGERING_RECORDS)) break;
-    records -= oldest.attempt.view?.getSnapshot().records.size ?? 0;
-    closeView(registry, oldestKey, oldest);
+  for (const speculative of EVICTED_FIRST) {
+    for (const [oldestKey, oldest] of registry.lingering) {
+      if (registry.lingering.size <= MAX_LINGERING_VIEWS && records <= MAX_LINGERING_RECORDS) return;
+      if (oldest === entry || oldest.speculative !== speculative) continue;
+      records -= oldest.attempt.view?.getSnapshot().records.size ?? 0;
+      closeView(registry, oldestKey, oldest);
+    }
   }
 }
 
