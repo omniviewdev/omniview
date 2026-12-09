@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { Badge } from '../Badge';
 import { VisualSourceProvider, type VisualSource } from '../ResourceGlyph';
 import { InspectorPanel, type InspectorPanelProps } from './InspectorPanel';
 import * as examples from './InspectorPanel.examples';
@@ -37,6 +38,18 @@ describe('InspectorPanel', () => {
     // Work that waits to start is the clock, not the loader.
     rerender(<InspectorPanel title="orders-api" onClose={noop} status={{ role: 'progress', label: 'Pending', queued: true }} />);
     expect(container.querySelector('[data-ov-part="meta"] svg')?.getAttribute('data-ov-glyph')).toBe('clock');
+  });
+
+  it('holds one mark of the owner’s own in the line under the title, in the place of the status, and draws no such line for a mark that is not there', () => {
+    const { container, rerender } = render(<InspectorPanel title="North" onClose={noop} stateMark={<Badge icon="dot" tone="success" label="Recording" focusable={false} />} />);
+    const meta = container.querySelector('[data-ov-part="meta"]')!;
+    expect(meta.querySelector('[data-ov-part="badge"]')?.getAttribute('aria-label')).toBe('Recording');
+    expect(meta.querySelector('[data-ov-role]')).toBeNull();
+
+    rerender(<InspectorPanel title="North" onClose={noop} stateMark={null} />);
+    expect(container.querySelector('[data-ov-part="meta"]')).toBeNull();
+    rerender(<InspectorPanel title="North" onClose={noop} stateMark={false} />);
+    expect(container.querySelector('[data-ov-part="meta"]')).toBeNull();
   });
 
   it('draws the thing’s own glyph in the place of the icon: the window’s visual store first, then the reference’s fallback, then the icon, then the generic box', () => {
@@ -100,6 +113,15 @@ describe('InspectorPanel', () => {
     fireEvent.click(close);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('heading', { name: 'orders-api' })).toBeDefined();
+  });
+
+  it('draws no Close control when the owner cannot close it, and the panel is otherwise the same', () => {
+    render(<InspectorPanel title="orders-api" icon="server" status={{ role: 'healthy', label: 'Recording' }} rows={[{ label: 'Region', value: 'north-1' }]} primary={{ label: 'Open', onSelect: noop }} />);
+
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+    expect(screen.getAllByRole('button')[0]).toBe(screen.getByRole('button', { name: 'Open' }));
+    expect(screen.getByRole('heading', { name: 'orders-api' })).toBeDefined();
+    expect(screen.getByText('Recording')).toBeDefined();
   });
 
   it('leaves Escape to the region that presents it: it neither closes on it nor swallows it', () => {

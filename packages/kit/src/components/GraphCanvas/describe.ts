@@ -60,7 +60,7 @@ export function buildRows(model: GraphModel, layout: GraphLayout, kinds: Readonl
       for (const edge of edges) {
         const other = model.byId.get(direction === 'out' ? edge.to : edge.from);
         if (other !== undefined) {
-          connections.push({ edge, direction, other, text: WORDS.connection(edge.label, direction, `${kindLabel(kinds, other)} ${other.label}`) });
+          connections.push({ edge, direction, other, text: WORDS.connection(edge.label, direction, `${kindLabel(kinds, other)} ${other.label}`, edge.directed !== false) });
         }
       }
     }

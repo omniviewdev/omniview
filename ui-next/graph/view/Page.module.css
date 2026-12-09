@@ -337,6 +337,33 @@
   }
 
   /* What the Legend draws beside a name: the hatch of a time nobody observed, and the rings of the canvas, as they are drawn there. */
+
+  /* The cards of the first open: the chips of the resources centred earlier and of the label keys of a kind wrap, 8 px across and 4 px down, and a chip gives way to the line. */
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-4) var(--ov-spacing-8);
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .chips > li {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  /* How many there are of a relationship of the chosen kind: muted, at the end of the line. */
+  .joinCount {
+    margin-inline-start: auto;
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  /* What the details popover draws beside a sentence: the hatch of a time nobody observed, and the rings of the canvas, as they are drawn there. */
   .swatch {
     display: inline-block;
     box-sizing: border-box;
@@ -372,6 +399,24 @@
   .swatch[data-graph-swatch='dotted'] {
     border-style: dotted;
     border-radius: 50%;
+  }
+
+  /* The line of a relationship whose sense is not known: a plain line, where every other line has its head. */
+  .swatch[data-graph-swatch='line'] {
+    block-size: 0;
+    border: 0;
+    border-block-start: 1px solid var(--ov-fg-muted);
+    align-self: center;
+  }
+
+  /* The pill of a kind joined to itself, as the canvas draws it: a plus and the number, in a small rounded box. */
+  .pill {
+    display: inline-block;
+    padding: 0 var(--ov-spacing-4);
+    border: 1px solid var(--ov-fg-muted);
+    border-radius: var(--ov-radius-control);
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-12);
   }
 
   /* The Advanced view: the editor has the height of a few lines of a statement, the notes and the result take what is left, and the line under the result is the status line. The result is the answer's table, or the state that is not one. */

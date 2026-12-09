@@ -2,7 +2,7 @@ import type { BadgeProps, StatusSummaryItem } from '@omniviewdev/kit';
 import type { GraphHistoryCatalog, GraphHistoryCatalogEntry } from '@omniviewdev/runtime/models';
 import { BANNER, CATALOGUE, causeName, FAILURE, limitsName, relationshipTitle, relationshipWord, STATEMENT, STATUS_LINE } from '../words';
 import type { Carrier } from './carriers';
-import type { Join } from './joins';
+import { pairsOf, type Join, type Pair } from './joins';
 import { STATEMENT_ROWS, type GraphSnapshot } from './model';
 import { kindHintsOf, quoted, withToken } from './names';
 import type { Say } from './present';
@@ -19,16 +19,16 @@ export type Example = { readonly id: string; readonly title: string; readonly te
 const mostOf = (entries: readonly GraphHistoryCatalogEntry[]): GraphHistoryCatalogEntry | undefined =>
   entries.reduce<GraphHistoryCatalogEntry | undefined>((best, entry) => (best === undefined || entry.count > best.count || (entry.count === best.count && entry.name < best.name) ? entry : best), undefined);
 
-/** The most numerous of the joins, the first by name when they are as numerous. */
-const mostJoin = (joins: readonly Join[]): Join | undefined =>
-  joins.reduce<Join | undefined>((best, join) => (best === undefined || join.count > best.count || (join.count === best.count && `${join.type}/${join.from}/${join.to}` < `${best.type}/${best.from}/${best.to}`) ? join : best), undefined);
+/** The most numerous of the pairs of kinds that a relationship joins, the first by name when they are as numerous. */
+const mostJoin = (pairs: readonly Pair[]): Pair | undefined =>
+  pairs.reduce<Pair | undefined>((best, pair) => (best === undefined || pair.count > best.count || (pair.count === best.count && `${pair.type}/${pair.from}/${pair.to}` < `${best.type}/${best.from}/${best.to}`) ? pair : best), undefined);
 
 /**
  * Where the examples that follow relationships start: the join with the most relationships of the most numerous relationship (any join when the history names none of it), from the end that holds the fewer resources, so that the statement
  * reads all of them: the history reads a statement from at most a hundred resources of the kind it starts from, and a kind that is numerous and mostly unjoined (the configuration maps of a cluster) would read nothing. Nothing when the history
  * has told of no join: the examples are then only the ones that need none.
  */
-function startOf(catalog: GraphHistoryCatalog, joins: readonly Join[]): { readonly type: string; readonly start: string; readonly other: string } | undefined {
+function startOf(catalog: GraphHistoryCatalog, joins: readonly Pair[]): { readonly type: string; readonly start: string; readonly other: string } | undefined {
   const named = mostOf(catalog.relationships)?.name;
   const ofIt = joins.filter((join) => join.type === named);
   const join = mostJoin(ofIt.length > 0 ? ofIt : joins);
@@ -81,7 +81,7 @@ export function examplesOf(catalog: GraphHistoryCatalog, joins: readonly Join[],
     examples.push({ id: 'list', ...CATALOGUE.example.list(kindName(kind.name)), text: `MATCH (n:${quoted(kind.name)}) RETURN n.name AS name, n.scope AS scope LIMIT 50` });
   }
 
-  const joined = startOf(catalog, joins);
+  const joined = startOf(catalog, pairsOf(joins));
   if (joined !== undefined) {
     examples.push(
       { id: 'joined', ...CATALOGUE.example.joined(kindName(joined.start)), text: `MATCH (a:${quoted(joined.start)})-[r]-(b) RETURN a.name AS resource, type(r) AS relationship, b.kind AS kind, b.name AS other LIMIT 50` },

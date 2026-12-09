@@ -19,9 +19,9 @@ export type Words = {
   readonly ring: (step: number) => string;
   /**
    * A connection of a node, read from that node: `direction` is `out` when the node is where it starts and `in` when it is where it ends, `other` is the kind and name of the node at the other end. It puts the node
-   * first for `out` ("Owns Service checkout") and the other node first for `in` ("Service checkout owns"), so the node being read is the one the sentence is about in both.
+   * first for `out` ("Owns Service checkout") and the other node first for `in` ("Service checkout owns"), so the node being read is the one the sentence is about in both. A connection that is not `directed` has no sense to read it by: it says the same from either end ("Connected to Service checkout, owns").
    */
-  readonly connection: (label: string | undefined, direction: 'out' | 'in', other: string) => string;
+  readonly connection: (label: string | undefined, direction: 'out' | 'in', other: string, directed: boolean) => string;
   /** Said of a removed node: it has nothing to open. */
   readonly noLive: (kind: string) => string;
   /** The list's action on a node that may be opened. */
@@ -58,12 +58,17 @@ export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'l
   centre: 'centre',
   selected: 'Selected',
   ring: (step) => `${String(step)} ${plural(step, 'step', 'steps')}`,
-  connection: (label, direction, other) => {
-    if (label === undefined || label.trim() === '') {
+  connection: (label, direction, other, directed) => {
+    const named = label === undefined || label.trim() === '' ? undefined : label;
+    if (!directed) {
+      return named === undefined ? `Connected to ${other}` : `Connected to ${other}, ${named}`;
+    }
+
+    if (named === undefined) {
       return direction === 'out' ? `Connected to ${other}` : `${other} connected`;
     }
 
-    return direction === 'out' ? `${label.charAt(0).toUpperCase()}${label.slice(1)} ${other}` : `${other} ${label}`;
+    return direction === 'out' ? `${named.charAt(0).toUpperCase()}${named.slice(1)} ${other}` : `${other} ${named}`;
   },
   noLive: (kind) => `No current ${kind} to open`,
   open: 'Open',

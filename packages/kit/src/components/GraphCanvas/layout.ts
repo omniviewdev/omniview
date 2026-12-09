@@ -1075,7 +1075,7 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind, steps: num
     body: (id, x, y) => bodyBox(x, y, id === centreId, texts.get(id)!.hidden),
     label: (id, x, y, side, level = 0) => {
       const text = texts.get(id)!;
-      return labels ? labelRect(x, y, id === centreId, side, wording(text, level), level < SUBLABEL_LEVELS ? text.sublabel : undefined) : undefined;
+      return labels ? labelRect(x, y, id === centreId, side, wording(text, level), level < SUBLABEL_LEVELS ? text.sublabel : undefined, text.hidden) : undefined;
     },
     levels: new Map(),
   };

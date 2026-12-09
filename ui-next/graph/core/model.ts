@@ -12,8 +12,8 @@ import { changeRowsOf, compareOf, gapsIn, type ChangeRows, type CompareData, typ
 import { defaultSelection, detailOf, rowsOf, spansOf, type Entry, type HistoryRows, type VersionDetail } from './history';
 import { normalised } from './diagnostic';
 import { detailsOf, goneOf, inspectEdge, inspectNode, type Details, type EdgeInspector, type NodeInspector } from './inspector';
-import { carriersFrom, CARRIERS_STATEMENT, type Carrier } from './carriers';
-import { joinsFrom, JOINS_STATEMENT, type Join } from './joins';
+import { readCarriers, CARRIERS_STATEMENT, type Carrier } from './carriers';
+import { readJoins, JOINS_STATEMENT, type Join } from './joins';
 import { cancellable, createLane, type Cancellable } from './lane';
 import { mayBeClosed, problemOf, type Problem } from './problem';
 import { entriesOf, joinTail, joinVersions, membersOf, sameNeighbourhood } from './refresh';
@@ -21,6 +21,8 @@ import { ghostOf, sceneOf, withGhost, type Ghost, type Scene } from './scene';
 import { answerOf, failureOf, type Sent, type StatementView } from './statement';
 import type { ZoneMode } from './time';
 import { isStrings } from './wire';
+import { NO_SCHEMA, sameSchema, schemaOf, type Read, type SchemaMap, type SchemaState, type SchemaView } from './schema';
+import type { WindowMemory } from './windowMemory';
 import type {
   Access,
   AdvancedState,
@@ -129,6 +131,8 @@ export type GraphSnapshot = {
   readonly compare: CompareState;
   /** What the Advanced view is: the statement, what came of running it, and what the history holds. */
   readonly advanced: AdvancedState;
+  /** What the first open of Explore is, while Explore has nothing centred: the map of the connection's kinds, and what the pane beside it says of the connection and of the kind that is chosen on it. */
+  readonly schema: SchemaState;
 };
 
 export type GraphModelDeps = {
@@ -149,6 +153,8 @@ export type GraphModelDeps = {
    * of the versions are. Nothing the page reads is read by the clock. The window's follower, and a test's stand-in.
    */
   readonly follower: GraphHistoryFollower;
+  /** What the Graph pages of this window remember between them: how the relationships of a connection read, which is asked once, and the resources that were centred. */
+  readonly window: WindowMemory;
 };
 
 export type GraphModel = {
@@ -189,7 +195,8 @@ export type GraphModel = {
   readonly setAxisHidden: (hidden: boolean) => void;
   readonly setZone: (zone: ZoneMode) => void;
   readonly setPreset: (preset: UiState['preset']) => void;
-  readonly setFinderType: (type: string) => void;
+  /** Chooses the kind the finder looks through, or none (`undefined`). With nothing centred it is the kind chosen on the map. */
+  readonly setFinderType: (type: string | undefined) => void;
   readonly setFinderText: (text: string) => void;
   /** Turns on or off whether the finder includes the resources that were removed. */
   readonly setFinderRemoved: (on: boolean) => void;
@@ -366,7 +373,7 @@ const millisOf = (instant: string): number | undefined => {
 };
 
 export function createGraphModel(deps: GraphModelDeps, params: Params): GraphModel {
-  const { history, kinds, connections, recorded, writeRoute, memory, clock, timers, follower } = deps;
+  const { history, kinds, connections, recorded, writeRoute, memory, clock, timers, follower, window: shared } = deps;
   const listeners = new Set<() => void>();
   const first = requestOf(params);
   const remembered = uiOf(memory.read());
@@ -447,6 +454,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let joins: readonly Join[] = [];
   /** Which kinds of the connection carry which label keys, as the history says it: what the example of a label is made from. None until it says, and when it never does. */
   let carriers: readonly Carrier[] = [];
+  /** How the reads of how the kinds are joined, and of which keys they carry, have come to: the map says that it does not know when it was not read, and never draws it as none. */
+  let joinsRead: Read = 'idle';
+  /** The history stopped looking (`scan`) before it knew which way some of the relationships read: the map says that some lines are drawn with no head. */
+  let joinsCut = false;
+  let carriersRead: Read = 'idle';
+  /** The map is asked which keys the kinds carry once a kind has been chosen on it, and goes on asking for as long as it is shown. */
+  let labelKeysAsked = false;
   /** The provider that serves the kinds of the connection: what the address of a resource of an answer names. */
   let kindProvider = '';
   /** The catalog of the kinds could not be read: the next signal asks for it again. */
@@ -747,6 +761,39 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     };
   };
 
+  let schemaHeld: { readonly catalog: unknown; readonly joins: readonly Join[]; readonly joinsRead: Read; readonly joinsCut: boolean; readonly recording: unknown; readonly names: ReadonlyMap<string, string>; readonly provider: string; readonly map: SchemaMap } | undefined;
+
+  /** The map of the kinds of the connection. Made again only when what it is made of changed, and a read that says what the last said keeps the last map, so that what the canvas draws of it is not made again. */
+  const schemaMap = (access: Access, held: Extract<CatalogView, { readonly kind: 'ready' }>['catalog']): SchemaMap => {
+    const recording = access.kind === 'ready' ? access.recording : undefined;
+    if (schemaHeld?.catalog !== held || schemaHeld.joins !== joins || schemaHeld.joinsRead !== joinsRead || schemaHeld.joinsCut !== joinsCut || schemaHeld.recording !== recording || schemaHeld.names !== kindNames || schemaHeld.provider !== kindProvider) {
+      const made = schemaOf({ catalog: held, joins: joinsRead === 'ready' ? joins : [], sensesCut: joinsRead === 'ready' && joinsCut, recording, kindName: namesOf(kindNames), provider: kindProvider });
+      schemaHeld = { catalog: held, joins, joinsRead, joinsCut, recording, names: kindNames, provider: kindProvider, map: schemaHeld !== undefined && sameSchema(schemaHeld.map, made) ? schemaHeld.map : made };
+    }
+
+    return schemaHeld.map;
+  };
+
+  /** What the first open is: nothing unless Explore shows the map. */
+  const schemaNow = (access: Access): SchemaState => {
+    if (!mapShown(access)) {
+      return NO_SCHEMA;
+    }
+
+    const view: SchemaView = catalog.kind === 'ready' ? { kind: 'ready', map: schemaMap(access, catalog.catalog), stale: catalog.stale } : catalog.kind === 'failed' ? { kind: 'failed', problem: catalog.problem } : { kind: 'loading' };
+    const told = info.kind === 'ready' ? info.value : undefined;
+    return {
+      shown: true,
+      view,
+      joins: joinsRead,
+      labelKeys: { read: carriersRead, carriers },
+      selected: view.kind === 'ready' && ui.finderType !== undefined && view.map.byToken.has(ui.finderType) ? ui.finderType : undefined,
+      recent: shared.recent(connectionKey(request)),
+      usedBytes: told?.usage.usedBytes,
+      updates: told?.promptness === 'live' || told?.promptness === 'economy' ? told.promptness : undefined,
+    };
+  };
+
   const build = (): GraphSnapshot => {
     const view = setupFor();
     const access = accessOf(view);
@@ -760,6 +807,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const chosen = selection;
     const node = chosen?.kind === 'node' && now !== undefined ? inspectNode(now, chosen.id) : undefined;
     const edge = chosen?.kind === 'edge' && now !== undefined ? inspectEdge(now, chosen.id) : undefined;
+    // With a graph centred and nothing selected, the inspector says what is at the centre, the resource the graph is about, from what the graph holds of it: its versions are read when it is selected, as any resource's are.
+    const centre = chosen === undefined && request.compare === undefined && now !== undefined ? inspectNode(now, now.centreId) : undefined;
     return {
       request,
       ignored,
@@ -785,12 +834,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         preset: presetInForce(ui.preset, presets),
       },
       selection: node === undefined && edge === undefined ? undefined : chosen,
-      inspector: node ?? edge,
+      inspector: node ?? edge ?? centre,
       details: node === undefined ? undefined : details,
       centreGone: gone,
       history: historyOf(access),
       compare: compareStateNow(),
       advanced: advancedNow(),
+      schema: schemaNow(access),
       finder: finderOf(access),
       ui,
       now: nowInstant,
@@ -978,46 +1028,91 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     });
   };
 
+  /**
+   * Whether the first open's map is what Explore shows: the history can be read, no resource is centred, and it is now that is shown (what the history holds is not read as of a time). The map is made of the catalog and of how the kinds are joined, which the history says
+   * with the sense each relationship reads in, and these are asked while it is shown and at no other time.
+   */
+  const mapShown = (access: Access): boolean => access.kind === 'ready' && request.view === 'explore' && request.resource === undefined && request.at === undefined;
+
   const syncCatalog = (access: Access): void => {
-    if (request.view !== 'advanced' || access.kind !== 'ready') {
+    const advanced = request.view === 'advanced' && access.kind === 'ready';
+    const mapped = mapShown(access);
+    if (!advanced && !mapped) {
       catalogLane.stop();
       joinsLane.stop();
       carriersLane.stop();
+      labelKeysAsked = false;
       return;
+    }
+
+    if (mapped && ui.finderType !== undefined) {
+      labelKeysAsked = true;
     }
 
     // What is recorded is read again when the host says the history changed, while the page shows now; the last list stays until the next comes. A list that could not be read is asked again for the next signal.
     const key = startable(rereads.catalog, catalogLane, [request.plugin, request.connection, retries.catalog], catalog.kind === 'ready' ? 'shown' : catalog.kind === 'failed' ? 'failed' : 'nothing', told && request.at === undefined);
-    if (key === undefined) {
+    const target = { pluginID: request.plugin, route: { connection: request.connection } };
+    if (key !== undefined) {
+      // A first answer is waited for; a later one leaves the last list in place until it comes, and a later one that fails leaves it in place and says so.
+      if (catalog.kind !== 'ready') {
+        catalog = { kind: 'loading' };
+      }
+
+      catalogLane.start(key, { target }, (outcome) => {
+        if (outcome.ok) {
+          catalog = { kind: 'ready', catalog: outcome.answer, stale: undefined };
+        } else {
+          const problem = problemOf(outcome.error);
+          catalog = catalog.kind === 'ready' ? { ...catalog, stale: problem } : { kind: 'failed', problem };
+        }
+
+        sync();
+        emit();
+      });
+
+      // How the kinds are joined makes the examples and the map: a read that fails leaves what was read before, and none at all leaves the examples that need no join, and a map that says it does not know.
+      if (joinsRead !== 'ready') {
+        joinsRead = 'loading';
+      }
+
+      joinsLane.start(key, { target, text: JOINS_STATEMENT, at: '', explain: false, maxRows: STATEMENT_ROWS }, (outcome) => {
+        const read = outcome.ok ? readJoins(outcome.answer) : undefined;
+        if (outcome.ok) {
+          joins = read?.joins ?? [];
+          joinsCut = read?.cut ?? false;
+          joinsRead = read === undefined ? 'failed' : 'ready';
+        } else if (joinsRead !== 'ready') {
+          joinsRead = 'failed';
+        }
+
+        emit();
+      });
+    }
+
+    // Which kinds carry which label keys makes the example of a label and the card of a kind: the Advanced view reads it with the list, and the map once a kind has been chosen on it, and again with the list for as long as the map is shown. A read that fails leaves what was read before, and none at all leaves the examples without it.
+    const current = key ?? catalogLane.key();
+    if (!advanced && !labelKeysAsked) {
+      carriersLane.stop();
       return;
     }
 
-    // A first answer is waited for; a later one leaves the last list in place until it comes, and a later one that fails leaves it in place and says so.
-    if (catalog.kind !== 'ready') {
-      catalog = { kind: 'loading' };
+    if (current === undefined || carriersLane.key() === current) {
+      return;
     }
 
-    catalogLane.start(key, { target: { pluginID: request.plugin, route: { connection: request.connection } } }, (outcome) => {
+    if (carriersRead !== 'ready') {
+      carriersRead = 'loading';
+    }
+
+    carriersLane.start(current, { target, text: CARRIERS_STATEMENT, at: '', explain: false, maxRows: STATEMENT_ROWS }, (outcome) => {
+      const read = outcome.ok ? readCarriers(outcome.answer) : undefined;
       if (outcome.ok) {
-        catalog = { kind: 'ready', catalog: outcome.answer, stale: undefined };
-      } else {
-        const problem = problemOf(outcome.error);
-        catalog = catalog.kind === 'ready' ? { ...catalog, stale: problem } : { kind: 'failed', problem };
+        carriers = read ?? [];
+        carriersRead = read === undefined ? 'failed' : 'ready';
+      } else if (carriersRead !== 'ready') {
+        carriersRead = 'failed';
       }
 
-      sync();
-      emit();
-    });
-
-    // How the kinds are joined makes the examples and nothing else: a read that fails leaves what was read before, and none at all leaves the examples that need no join.
-    joinsLane.start(key, { target: { pluginID: request.plugin, route: { connection: request.connection } }, text: JOINS_STATEMENT, at: '', explain: false, maxRows: STATEMENT_ROWS }, (outcome) => {
-      joins = outcome.ok ? joinsFrom(outcome.answer) : joins;
-      emit();
-    });
-
-    // Which kinds carry which label keys makes the example of a label and nothing else: a read that fails leaves what was read before, and none at all leaves the examples without it.
-    carriersLane.start(key, { target: { pluginID: request.plugin, route: { connection: request.connection } }, text: CARRIERS_STATEMENT, at: '', explain: false, maxRows: STATEMENT_ROWS }, (outcome) => {
-      carriers = outcome.ok ? carriersFrom(outcome.answer) : carriers;
       emit();
     });
   };
@@ -1087,6 +1182,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         }
 
         keepSelected(before);
+        if (asked.target.reference !== undefined && outcome.answer.nodes.length > 0) {
+          shared.centred(connectionKey(request), asked.target.reference.address);
+        }
       } else if (shown && was.kind === 'ready') {
         graph = { ...was, stale: problemOf(outcome.error) };
       } else if (closedForNow(kindState)) {
@@ -1156,6 +1254,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         }
 
         keepSelected(before);
+        if (asked.target.reference !== undefined && data.read.nodes.length > 0) {
+          shared.centred(connectionKey(request), asked.target.reference.address);
+        }
       } else if (shown && was.kind === 'ready' && wasGraph.kind === 'ready') {
         compareView = was;
         graph = { ...wasGraph, stale: problemOf(outcome.error) };
@@ -1700,6 +1801,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     catalog = { kind: 'idle' };
     joins = [];
     carriers = [];
+    joinsRead = 'idle';
+    joinsCut = false;
+    carriersRead = 'idle';
+    labelKeysAsked = false;
+    schemaHeld = undefined;
     kindProvider = '';
     kindsFailed = false;
   }

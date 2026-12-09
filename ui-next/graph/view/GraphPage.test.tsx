@@ -2,19 +2,20 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MenuHost } from '@omniviewdev/kit';
-import type { GraphHistoryVersions } from '@omniviewdev/runtime/models';
+import { LinkProvider, MenuHost } from '@omniviewdev/kit';
+import type { GraphHistoryCatalog, GraphHistoryInfo, GraphHistoryStatementResult, GraphHistoryVersions } from '@omniviewdev/runtime/models';
 import { createTabsStore, Shell, type Location, type TabsStore } from '../../shell';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import type { HostConnections } from '../../plugins/host/connections';
 import { createContributions, type PluginSource } from '../../plugins/host/contributions';
 import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
+import { createLinkHandler } from '../../plugins/host/links';
 import { Published } from '../../plugins/host/published';
 import { addressKeyOf, GRAPH_PAGE, paramsOf } from '../route';
 import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';
 import { createFollowerDouble } from '../../testing/followerDouble';
 import { expectNoProse, MAX_TIP_WORDS, watchTips, wordsOf, type TipWatch } from '../../testing/prose';
-import { address, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, TIP_NAMES, version, versions } from '../testing';
+import { address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, TIP_NAMES, version, versions } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 
 // The page over a host whose every answer the test gives: what each pane draws for each state of the history, and what pressing a control does to the model and to the tab's route. The canvas, the axis and the rest are the kit's parts.
@@ -57,7 +58,14 @@ function mount(options: { readonly params?: Record<string, string>; readonly set
   tabs.open({ route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params: options.params ?? paramsOf(REQUEST) } }, { how: 'new' });
   const tabId = tabs.getSnapshot().order[0] ?? '';
   const openSettings = vi.fn();
-  render(createElement(MenuHost, null, createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, ...(options.settings === false ? {} : { openSettings }) })));
+  const handler = createLinkHandler({ tabs, platform: 'other', plugin: HOST_PLUGIN, connection: undefined });
+  render(
+    <MenuHost>
+      <LinkProvider handler={handler}>
+        {createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, ...(options.settings === false ? {} : { openSettings }) })}
+      </LinkProvider>
+    </MenuHost>,
+  );
   const params = () => {
     const route = tabs.getSnapshot().tabs[tabId]?.location.route;
     return route === undefined || route.kind === 'extension-view' ? {} : route.params;
@@ -134,7 +142,7 @@ describe('the Graph page: the Legend', () => {
     expect(screen.queryByRole('button', { name: 'About this page' })).toBeNull();
     const legend = await openLegend();
     const rows = Array.from(legend.querySelectorAll('[data-ov-part="list-row"]'));
-    expect(rows).toHaveLength(19);
+    expect(rows).toHaveLength(22);
     let lines = 0;
     for (const row of rows) {
       const name = row.querySelector('[data-ov-part="title"]')?.textContent ?? '';
@@ -171,8 +179,9 @@ describe('the Graph page', () => {
     // The switch of the filters is a line: its label and the switch at the two ends of one centred line, with no slot after it.
     const removed = within(regions[0]).getByRole('switch', { name: 'Show removed resources' });
     expect(removed.closest('[data-ov-layout]')?.getAttribute('data-ov-layout')).toBe('line');
-    // Nothing is selected: the details say so, and the filters count what was read.
-    expect(within(regions[2]).getByText('Nothing selected')).toBeDefined();
+    // Nothing is selected: the details say what is at the centre, with nothing to close, and the filters count what was read.
+    expect(within(regions[2]).getByRole('heading', { name: 'w1' })).toBeDefined();
+    expect(within(regions[2]).queryByRole('button', { name: 'Close' })).toBeNull();
     expect(within(regions[0]).getByRole('checkbox', { name: 'sprockets 2' })).toBeDefined();
   });
 
@@ -761,17 +770,212 @@ describe('the Graph page while the host has not started to record', () => {
 });
 
 describe('the Graph page: the axis and what was left out', () => {
-  it('draws the axis as off while no resource is chosen, with the reason as the name and the tip of the dimmed strip and none on the page, and never as one that could not be read', async () => {
+  it('draws no axis, no steps and no comparison while no resource is centred: there is no time to move yet', async () => {
     const made = mount({ params: { plugin: PLUGIN, connection: 'north' } });
     await act(async () => {
       made.history.calls.info[0]?.resolve(info());
       await settle();
     });
 
-    const off = screen.getByRole('img', { name: 'Choose a resource' });
-    expect(off.getAttribute('data-ov-tip')).toBe('Choose a resource');
-    expect(screen.queryByText('Choose a resource')).toBeNull();
-    expect(screen.queryByText(/could not be read/u)).toBeNull();
+    expect(screen.queryByRole('img', { name: 'Choose a resource' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Time axis' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Steps from the centre' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Compare two times' })).toBeNull();
+  });
+
+  const JOINED = joinsAnswer([['owns', 'widgets', 'sprockets', false, 9]]);
+
+  /** A page on a connection with nothing centred, answered what it records, the names of its kinds, what the history holds and how the kinds are joined: as the test says, or as an ordinary connection's. */
+  async function firstOpen(answers: { readonly info?: GraphHistoryInfo; readonly catalog?: GraphHistoryCatalog; readonly joins?: GraphHistoryStatementResult | 'fail' } = {}): Promise<Mounted> {
+    const made = mount({ params: { plugin: PLUGIN, connection: 'north' } });
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(answers.info ?? info());
+      await settle();
+    });
+    await act(async () => {
+      made.kinds.calls[0]?.resolve(new Map([['widgets', 'Widget'], ['sprockets', 'Sprocket'], ['gadgets', 'Gadget']]));
+      made.history.calls.catalog[0]?.resolve(answers.catalog ?? catalogOf());
+      if (answers.joins === 'fail') {
+        made.history.calls.joins[0]?.reject(new Error('boom'));
+      } else {
+        made.history.calls.joins[0]?.resolve(answers.joins ?? JOINED);
+      }
+
+      await settle();
+    });
+    return made;
+  }
+
+  /** What a surface of the map says: no sentence, and every tip a name. */
+  const NO_PROSE = { ignore: '[data-ov-part="graph-canvas"] [aria-live]', tips: true, names: TIP_NAMES } as const;
+
+  /** The kind at the centre of the map is chosen, as the keyboard chooses it. */
+  async function chooseCentre(): Promise<void> {
+    screen.getByRole('group', { name: /^Map of / }).focus();
+    await act(async () => {
+      await userEvent.setup().keyboard('{Enter}');
+    });
+  }
+
+  it('draws the first open: the map of the kinds, the card of the connection with nothing to close, and no sentence', async () => {
+    await firstOpen();
+
+    expect(screen.getByRole('group', { name: /^Map of 2 kinds and 1 relationship\./u })).toBeDefined();
+    const card = within(screen.getByRole('complementary', { name: 'Details' }));
+    expect(card.getByRole('heading', { name: 'North' })).toBeDefined();
+    // Recording is the dot, as the rail draws it, and its word.
+    expect(card.getByRole('img', { name: 'Recording' })).toBeDefined();
+    expect(card.getByText('Recording')).toBeDefined();
+    expect(card.getByText('15')).toBeDefined();
+    expect(card.queryByRole('button', { name: 'Close' })).toBeNull();
+    expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]', tips: true, names: TIP_NAMES });
+  });
+
+  it('chooses a kind on the map: its card says its token and count, the finder lists its resources 50 to a page, and choosing one centres Explore', async () => {
+    const made = await firstOpen();
+    screen.getByRole('group', { name: /^Map of / }).focus();
+    await act(async () => {
+      await userEvent.setup().keyboard('{Enter}');
+    });
+
+    const card = within(screen.getByRole('complementary', { name: 'Details' }));
+    expect(card.getByRole('heading', { name: 'Widget' })).toBeDefined();
+    expect(card.getByText('widgets')).toBeDefined();
+    expect(made.history.calls.find[0]?.request).toMatchObject({ type: 'widgets', prefix: '', limit: FIND_PAGE });
+    expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]', tips: true, names: TIP_NAMES });
+
+    await act(async () => {
+      made.history.calls.find[0]?.resolve(matches([match('widgets', 'w1', CHECKOUT)]));
+      await settle();
+    });
+    await act(async () => {
+      await userEvent.setup().click(card.getByText('w1'));
+    });
+
+    expect(made.params().resource).toBe(addressKeyOf(address('widgets', 'w1', CHECKOUT)));
+  });
+
+  /** The kind of the map is chosen (the centre of it), the finder answers one resource, and choosing it centres Explore. */
+  async function centredFromTheMap(made: Mounted): Promise<void> {
+    screen.getByRole('group', { name: /^Map of / }).focus();
+    await act(async () => {
+      await userEvent.setup().keyboard('{Enter}');
+    });
+    await act(async () => {
+      made.history.calls.find[0]?.resolve(matches([match('widgets', 'w1', CHECKOUT)]));
+      await settle();
+    });
+    await act(async () => {
+      await userEvent.setup().click(within(screen.getByRole('complementary', { name: 'Details' })).getByText('w1'));
+    });
+    await act(async () => {
+      made.history.calls.neighbourhood[0]?.resolve(READ);
+      await settle();
+    });
+  }
+
+  it('lists the resources centred earlier in the window under the card of the connection, as links that centre them again', async () => {
+    const made = await firstOpen();
+    expect(within(screen.getByRole('complementary', { name: 'Details' })).queryByRole('heading', { name: 'Recent' })).toBeNull();
+    await centredFromTheMap(made);
+    // Back to the map: the kind stays chosen, and closing its card leaves the card of the connection.
+    await act(async () => {
+      made.tabs.back(made.tabId);
+      await settle();
+    });
+    await act(async () => {
+      await userEvent.setup().click(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('button', { name: 'Close' }));
+    });
+
+    const card = within(screen.getByRole('complementary', { name: 'Details' }));
+    expect(card.getByRole('heading', { name: 'Recent' })).toBeDefined();
+    expect(card.getAllByRole('link')).toHaveLength(1);
+    expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]', tips: true, names: TIP_NAMES });
+    await act(async () => {
+      await userEvent.setup().click(card.getByRole('link', { name: /w1/u }));
+    });
+    expect(made.params().resource).toBe(addressKeyOf(address('widgets', 'w1', CHECKOUT)));
+  });
+
+  it('copies the token of the chosen kind from its card', async () => {
+    const user = userEvent.setup();
+    await firstOpen();
+    screen.getByRole('group', { name: /^Map of / }).focus();
+    await act(async () => {
+      await user.keyboard('{Enter}');
+    });
+    await act(async () => {
+      await user.click(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('button', { name: /^Copy/u }));
+    });
+
+    expect(await navigator.clipboard.readText()).toBe('widgets');
+  });
+
+  it('marks what the map may get wrong with a glyph and a name each, and a tip that is the name: a list the history cut, part not observed, how the kinds are joined not read', async () => {
+    await firstOpen({ catalog: catalogOf({ truncation: { truncated: true, causes: ['rows'] }, coverage: { ...COMPLETE, partial: true } }), joins: 'fail' });
+
+    for (const name of ['Not all listed', 'Partly observed', 'Joins not read']) {
+      expect(screen.getByRole('img', { name }).getAttribute('data-ov-tip'), name).toBe(name);
+    }
+
+    expectNoProse(document.body, NO_PROSE);
+  });
+
+  it('marks that the history stopped looking before it knew which way some relationships read with the mark of what was partly observed, and no sentence', async () => {
+    await firstOpen({ joins: joinsAnswer([['owns', 'widgets', 'sprockets', null, 9, false]], { meta: { truncated: ['scan'] } }) });
+
+    expect(screen.getByRole('img', { name: 'Partly observed' }).getAttribute('data-ov-tip')).toBe('Partly observed');
+    expectNoProse(document.body, NO_PROSE);
+  });
+
+  it('draws the card of a kind that is starting with its status and no count, and the card of a kind that a relationship only names with the dotted ring', async () => {
+    await firstOpen({ info: info({ recording: recording({ types: [{ type: 'widgets', state: 'starting', partial: false }] }) }), catalog: catalogOf({ types: [], relationships: [] }), joins: joinsAnswer([]) });
+    await chooseCentre();
+    const starting = within(screen.getByRole('complementary', { name: 'Details' }));
+    expect(starting.getByRole('heading', { name: 'Widget' })).toBeDefined();
+    expect(starting.getByText('Starting', { selector: '[data-ov-role="progress"]' })).toBeDefined();
+    expect(starting.queryByText('Count')).toBeNull();
+    expectNoProse(document.body, NO_PROSE);
+
+    cleanup();
+    await firstOpen({ catalog: catalogOf({ types: [{ name: 'widgets', count: 0 }], relationships: [{ name: 'owns', count: 3 }] }), joins: joinsAnswer([['owns', 'widgets', 'gadgets', false, 3]]) });
+    await chooseCentre();
+    const named = within(screen.getByRole('complementary', { name: 'Details' }));
+    expect(named.getByRole('heading', { name: 'Gadget' })).toBeDefined();
+    expect(named.getByRole('img', { name: 'Not recorded' }).getAttribute('data-ov-tip')).toBe('Not recorded');
+    expect(named.queryByText('Count')).toBeNull();
+    expectNoProse(document.body, NO_PROSE);
+  });
+
+  it('says that the label keys of a kind could not be read with a mark and a name, and not that it has none', async () => {
+    const made = await firstOpen();
+    await chooseCentre();
+    await act(async () => {
+      made.history.calls.carriers[0]?.reject(new Error('boom'));
+      await settle();
+    });
+
+    const card = within(screen.getByRole('complementary', { name: 'Details' }));
+    expect(card.getByRole('img', { name: 'Not read' }).getAttribute('data-ov-tip')).toBe('Not read');
+    expectNoProse(document.body, NO_PROSE);
+  });
+
+  it('says that a read again of the map failed with a banner of a title and a way out, and keeps the map', async () => {
+    const made = await firstOpen();
+    await act(async () => {
+      made.follower.signal({ data: true }, { pluginID: PLUGIN, connectionID: 'north' });
+      await settle();
+    });
+    await act(async () => {
+      made.history.calls.catalog[1]?.reject(new Error('boom'));
+      await settle();
+    });
+
+    const banner = screen.getByText('Read failed').closest('[data-ov-part="notice"]');
+    expect(banner).not.toBeNull();
+    expect(within(banner as HTMLElement).getByRole('button')).toBeDefined();
+    expect(screen.getByRole('group', { name: /^Map of / })).toBeDefined();
+    expectNoProse(document.body, NO_PROSE);
   });
 
   it('marks that the graph goes on beyond the steps asked for by a plus, with no banner: the steps are the select’s to change', async () => {

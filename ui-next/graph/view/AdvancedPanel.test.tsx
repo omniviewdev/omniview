@@ -12,7 +12,7 @@ import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../pl
 import { createLinkHandler } from '../../plugins/host/links';
 import { Published } from '../../plugins/host/published';
 import { addressKeyOf, GRAPH_PAGE, requestOf } from '../route';
-import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, PLUGIN, recording, refusal, settle, TIP_NAMES, wireNode } from '../testing';
+import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, joinsAnswer, PLUGIN, recording, refusal, settle, TIP_NAMES, wireNode } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 import { createFollowerDouble } from '../../testing/followerDouble';
 import { expectNoProse, watchTips, type TipWatch } from '../../testing/prose';
@@ -341,7 +341,7 @@ describe('the editor of the statement', () => {
     expect(await offers('MATCH (n:`sprockets`)-[r:§')).toEqual(['owns', 'runs_on']);
 
     await act(async () => {
-      made.history.calls.joins[0]?.resolve(answerRows([['type', 'string'], ['src_kind', 'string'], ['dst_kind', 'string'], ['count', 'integer']], [[{ string: 'runs_on' }, { string: 'sprockets' }, { string: 'widgets' }, { int: 2 }]]));
+      made.history.calls.joins[0]?.resolve(joinsAnswer([['runs_on', 'sprockets', 'widgets', false, 2]]));
       await settle();
     });
     expect(await offers('MATCH (n:`sprockets`)-[r:§')).toEqual(['runs_on', 'owns']);
@@ -402,7 +402,7 @@ describe('what is recorded, beside the statement', () => {
     expect(pane().queryByRole('button', { name: /^Joins of|Resources joined by/u })).toBeNull();
 
     await act(async () => {
-      made.history.calls.joins[0]?.resolve(answerRows([['type', 'string'], ['src_kind', 'string'], ['dst_kind', 'string'], ['count', 'integer']], [[{ string: 'owns' }, { string: 'sprockets' }, { string: 'widgets' }, { int: 7 }]]));
+      made.history.calls.joins[0]?.resolve(joinsAnswer([['owns', 'sprockets', 'widgets', false, 7]]));
       await settle();
     });
     expect(pane().getByRole('button', { name: /Joins of Sprocket/u })).toBeDefined();
@@ -450,7 +450,8 @@ describe('what is recorded, beside the statement', () => {
   });
 
   it('keeps the last list and says the read after it failed, when the person comes back to the view and the list is read again', async () => {
-    const made = await advanced();
+    // A resource is centred, so that Explore is not the first open, which reads what is recorded for its own map.
+    const made = await advanced({ plugin: PLUGIN, connection: 'north', view: 'advanced', resource: addressKeyOf({ provider: PLUGIN, authority: 'a', type: 'widgets', scope: [], id: 'w1' }) });
     await act(async () => {
       await userEvent.setup().click(screen.getByRole('tab', { name: 'Explore' }));
     });

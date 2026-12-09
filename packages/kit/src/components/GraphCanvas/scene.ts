@@ -173,7 +173,7 @@ export function buildScene(model: GraphModel, layout: GraphLayout, kinds: Readon
       y2: route.y2,
       cx: route.cx,
       cy: route.cy,
-      arrow: edge.state === 'unavailable' ? undefined : route.arrow,
+      arrow: edge.state === 'unavailable' || edge.directed === false ? undefined : route.arrow,
       label: placed.label,
       labelAt: route.labelAt,
       labelled: true,

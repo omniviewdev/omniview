@@ -326,6 +326,78 @@ export const TOOLBAR = {
   stepOption: (count: number): string => plural(count, 'step', 'steps'),
 } as const;
 
+/**
+ * The first open of Explore, with nothing centred: the map of the kinds of a connection and the cards beside it. A kind is its name and a count, a relationship its word and a count, a fact of the connection its value: nothing here is a sentence. A mark says its name, and the
+ * sentence behind it is its accessible description.
+ */
+export const SCHEMA = {
+  /** The accessible name of the map: never drawn. */
+  label: (kinds: number, relationships: number): string => `Map of ${plural(kinds, 'kind', 'kinds')} and ${plural(relationships, 'relationship', 'relationships')}. Showing now.`,
+  nouns: { node: { noun: 'kind', plural: 'kinds' }, edge: { noun: 'relationship', plural: 'relationships' } },
+  /** A count, with its thousands separated. */
+  count: (count: number): string => count.toLocaleString('en-US'),
+  /** The word on the line of a relationship, and how many of it there are (`atLeast`: at least so many). */
+  joined: (word: string, count: number, atLeast = false): string => `${word} ${count.toLocaleString('en-US')}${atLeast ? '+' : ''}`,
+  /** The node that stands for the kinds the map leaves out, and what it says of itself. */
+  more: (count: number): string => `+${count.toLocaleString('en-US')}`,
+  moreState: 'Kinds left out',
+  referred: 'Not recorded',
+  /** The word of the outer ring: the kinds that are joined to no kind the centre reaches. */
+  unjoined: 'Not joined',
+  /** The word of the last ring of joined kinds when kinds that are farther from the centre are on it too. */
+  further: '2+ steps',
+  /** The key of the map: what each sample of a node and a line means. */
+  key: { kind: 'Kind', starting: 'Starting', referred: 'Not recorded', joined: 'Relationship', undirected: 'Sense not known', itself: 'Joined to itself' },
+  /** The line under the map: what it holds, in numbers. */
+  status: {
+    kinds: (count: number): { readonly value: string; readonly label: string } => ({ value: count.toLocaleString('en-US'), label: count === 1 ? 'kind' : 'kinds' }),
+    types: (count: number): { readonly value: string; readonly label: string } => ({ value: count.toLocaleString('en-US'), label: count === 1 ? 'relationship type' : 'relationship types' }),
+  },
+  /** The marks of that line: the label is the name, which is the whole of the tip, and the description the sentence behind it, which assistive technology reads and the page does not draw. */
+  marks: {
+    cut: { label: 'Not all listed', description: 'The history lists the first thousand of each, and more are recorded, so a count may be low.' },
+    partial: { label: 'Partly observed', description: 'Part of what is recorded was not observed, so a count may be low: that is unknown, not absent.' },
+    /** The same mark and name when it is only which way some relationships read that the history did not look long enough to know. */
+    senses: { label: 'Partly observed', description: 'The history stopped looking before it knew which way some relationships read, so their lines have no head.' },
+    joinsUnread: { label: 'Joins not read', description: 'How the kinds are joined could not be read, so no relationship is drawn. That is unknown, not absent.' },
+  },
+  /** The banner of a map that was read again and the read failed. */
+  staleDetail: 'The latest read failed. The map is as it was before.',
+  failure: 'Reading what is recorded',
+  /** The card of the connection, shown when nothing is chosen on the map. */
+  connection: {
+    since: 'Since',
+    sinceValue: (moment: string, age: string): string => `${moment} · ${age}`,
+    kinds: 'Kinds',
+    resources: 'Resources',
+    relationships: 'Relationships',
+    disk: 'Disk',
+    updates: 'Updates',
+    recent: 'Recent',
+    /** The glyph and the word of how soon the history writes, as the setting says them in Settings. */
+    live: { icon: 'activity', label: 'Live' },
+    economy: { icon: 'hard-drive', label: 'Economy' },
+  },
+  /** The card of a kind, shown when one is chosen on the map. */
+  kind: {
+    token: 'Token',
+    copyToken: 'token',
+    count: 'Count',
+    relationships: 'Relationships',
+    labelKeys: 'Label keys',
+    resources: 'Resources',
+    close: 'Close',
+    copied: 'Copied to the clipboard.',
+    copyFailed: 'Couldn’t copy. The clipboard isn’t available here.',
+    /** The mark of a part of the card that could not be read: unknown, not none. */
+    notRead: { label: 'Not read', description: 'It could not be read, so none is listed. That is unknown, not absent.' },
+    /** The glyph before a relationship of the kind, by which end of it the kind is. */
+    out: 'Starts here',
+    in: 'Ends here',
+    none: 'Sense not known',
+  },
+} as const;
+
 export const AXIS = {
   label: 'Time axis',
   backToLive: 'Back to live',
@@ -603,6 +675,9 @@ export const LEGEND = {
     cantShow: { name: 'Can’t show', line: 'A value this version can’t show.' },
     noValue: { name: 'No value' },
     maybeIncomplete: { name: 'Maybe incomplete' },
+    senseNotKnown: { name: 'Sense not known' },
+    joinedToItself: { name: 'Joined to itself' },
+    atLeast: { name: 'At least' },
   },
 } as const;
 

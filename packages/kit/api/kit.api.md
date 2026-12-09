@@ -1167,6 +1167,7 @@ export type GraphEdge = {
     readonly state: GraphEdgeState;
     readonly mark?: GraphMark | undefined;
     readonly dimmed?: boolean | undefined;
+    readonly directed?: boolean | undefined;
 };
 
 // Warning: (ae-forgotten-export) The symbol "EdgeLabel" needs to be exported by the entry point index.d.ts
@@ -1269,6 +1270,7 @@ export type GraphLegendEntry = {
     readonly kind: 'edge';
     readonly state: GraphEdgeState;
     readonly mark?: GraphMark | undefined;
+    readonly directed?: boolean | undefined;
     readonly label: string;
 } | {
     readonly kind: 'frame';
@@ -1829,11 +1831,12 @@ export type InspectorPanelNotice = {
 // @public (undocumented)
 export type InspectorPanelProps = {
     readonly title: string;
-    readonly onClose: () => void;
+    readonly onClose?: (() => void) | undefined;
     readonly icon?: IconName | undefined;
     readonly visual?: VisualRef | undefined;
     readonly meta?: string | undefined;
     readonly status?: PageHeaderState | undefined;
+    readonly stateMark?: ReactNode;
     readonly rows?: readonly InspectorPanelRow[] | undefined;
     readonly notice?: InspectorPanelNotice | undefined;
     readonly primary?: FormAction | undefined;

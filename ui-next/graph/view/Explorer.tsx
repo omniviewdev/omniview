@@ -31,7 +31,7 @@ function optionsOf(state: GraphSnapshot): { readonly value: string; readonly opt
 }
 
 /** Recording, as the rail says it: the vocabulary's static dot and the word (the dot that pulses is Live, which follows now; the play glyph is Run). The dot names it, for the tip and for assistive technology, so the word is not read twice. */
-function Recording({ children }: { readonly children: string }) {
+export function Recording({ children }: { readonly children: string }) {
   return (
     <span className={styles.recording} data-graph-part="recording">
       <Badge icon="dot" tone="success" label={children} focusable={false} />
@@ -44,7 +44,7 @@ function Recording({ children }: { readonly children: string }) {
  * What the host does with the connection, in a word: it follows from the access and from what the host does with each kind, and says nothing while the access is still being read or has failed. It says "Recording" only of a connection whose kinds
  * are all recorded, and how many of them are when some are not.
  */
-function RecordingStatus({ state }: { readonly state: GraphSnapshot }) {
+export function RecordingStatus({ state }: { readonly state: GraphSnapshot }) {
   const { access } = state;
   switch (access.kind) {
     case 'ready': {
@@ -151,7 +151,7 @@ function More({ model, state }: PaneProps) {
   }
 }
 
-function Results({ model, state, say }: FinderProps) {
+export function Results({ model, state, say }: FinderProps) {
   const { results } = state.finder;
   const centre = state.request.resource === undefined ? '' : addressKeyOf(state.request.resource);
   switch (results.kind) {

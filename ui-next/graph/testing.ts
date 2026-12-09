@@ -40,6 +40,7 @@ import { cancellable, type Cancellable } from './core/lane';
 import type { HistoryPort, KindsPort } from './core/types';
 import { createFollowerDouble } from '../testing/followerDouble';
 import { addressKeyOf, paramsOf, type GraphRequest } from './route';
+import { createWindowMemory, type WindowMemory } from './core/windowMemory';
 
 // Test support for the Graph page: invented resources, the reads of the history as the host answers them, and a fake host whose every call waits for the test to answer it. Nothing here is a plugin's: the types are widgets and sprockets.
 
@@ -426,12 +427,13 @@ export function fakeMemory(initial?: unknown): PageMemory & { readonly writes: u
 export const REQUEST: GraphRequest = { plugin: PLUGIN, connection: CONNECTION, resource: address('widgets', 'w1', [['region', 'checkout']]), at: undefined, depth: undefined, compare: undefined, view: 'explore' };
 
 /** A model over a fake host, with the route written to a list instead of a tab. */
-export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly recordMode?: RecordedState['mode']; readonly memory?: unknown; readonly nowMs?: number } = {}) {
+export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly recordMode?: RecordedState['mode']; readonly memory?: unknown; readonly nowMs?: number; readonly window?: WindowMemory } = {}) {
   const host = fakeHistory();
   const kinds = fakeKinds();
   const connections = fakeConnections(options.connections);
   const recorded = fakeRecorded(options.recorded, options.historyOn, options.recordMode);
   const memory = fakeMemory(options.memory);
+  const shared = options.window ?? createWindowMemory();
   let now = options.nowMs ?? 1_700_000_000_000;
   let monotonic = 0;
   const start = { now, monotonic };
@@ -454,6 +456,7 @@ export function world(options: { readonly params?: Record<string, Json>; readonl
     clock: { now: () => now, tick: () => monotonic },
     timers: timers.timers,
     follower: follower.follower,
+    window: shared,
   };
   const params = options.params ?? paramsOf(REQUEST);
   const model: GraphModel = createGraphModel(deps, params);
@@ -464,6 +467,7 @@ export function world(options: { readonly params?: Record<string, Json>; readonl
     connections,
     recorded,
     memory,
+    window: shared,
     timers,
     follower,
     routes,
@@ -529,3 +533,13 @@ export function installDialog(): void {
 
 /** The names the fixtures give to what the page draws (the kinds), which the guard of the tips does not count as words. */
 export const TIP_NAMES = ['Widget', 'Sprocket', 'Gadget', 'Cog', 'Report'] as const;
+
+/** The columns of the statement that reads how the kinds are joined (`JOINS_STATEMENT`). */
+const JOINS_COLUMNS: ReadonlyArray<readonly [string, string]> = [['type', 'string'], ['src_kind', 'string'], ['dst_kind', 'string'], ['inverse', 'bool'], ['count', 'integer'], ['exact', 'bool']];
+
+/**
+ * What the history answers to the statement that reads how the kinds are joined: a row for each sense that the relationships of a pair are stored in (`inverse`: `false` from the kind that holds the relationship to the kind it names, `true` the other way, `null` when the history
+ * does not know), with how many there are and whether that is all of them. `over.meta` says what else of the answer: `{ truncated: ['scan'] }` when the history stopped looking before it knew the sense of some.
+ */
+export const joinsAnswer = (rows: ReadonlyArray<readonly [type: string, from: string, to: string, inverse: boolean | null, count: number, exact?: boolean]>, over: Parameters<typeof answerRows>[2] = {}): GraphHistoryStatementResult =>
+  answerRows(JOINS_COLUMNS, rows.map(([type, from, to, inverse, count, exact = true]) => [{ string: type }, { string: from }, { string: to }, inverse === null ? null : { bool: inverse }, { int: count }, { bool: exact }]), over);
