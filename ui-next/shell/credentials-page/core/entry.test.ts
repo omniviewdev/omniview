@@ -18,12 +18,13 @@ const WIRE: WireDeclarations = {
 const typed = (label: string, values: ReadonlyArray<readonly [string, string]> = []): Draft => ({ label, values: new Map(values) });
 
 describe('what a person may enter, from what the plugin declares', () => {
-  it('names a canonical type by the host\'s word and any other by its id, and lists a type with a field of several lines as one the form cannot draw yet', () => {
-    expect(declaredOf(WIRE).types.map(({ id, word, enterable }) => ({ id, word, enterable }))).toEqual([
-      { id: 'core.basic/v1', word: 'Username and password', enterable: true },
-      { id: 'core.x509/v1', word: 'X.509 certificate', enterable: false },
-      { id: 'vendor.custom/v2', word: 'vendor.custom/v2', enterable: true },
+  it('names a canonical type by the host\'s word and any other by its id, and offers every type: one with a field of several lines too, with what the form needs to draw it', () => {
+    expect(declaredOf(WIRE).types.map(({ id, word }) => ({ id, word }))).toEqual([
+      { id: 'core.basic/v1', word: 'Username and password' },
+      { id: 'core.x509/v1', word: 'X.509 certificate' },
+      { id: 'vendor.custom/v2', word: 'vendor.custom/v2' },
     ]);
+    expect(declaredOf(WIRE).types[1]?.fields).toEqual([{ name: 'key', secret: true, required: true, multiline: true, maxBytes: 100 }]);
   });
 
   it('has no type for a plugin that is not loaded, the host\'s longest label when it says none, and drops what has no name', () => {
@@ -38,6 +39,17 @@ describe('what a person may enter, from what the plugin declares', () => {
     // Eight characters of two bytes each are 16 bytes: over the field's 8, and a label of 9 such characters is over the host's 16.
     expect(problemsOf(type, typed('ééééééééé', [['username', 'éééééééé'], ['password', 'x']]), 16, true)).toEqual({ label: 'Too long. Use 16 bytes or fewer.', fields: new Map([['username', 'Too long. Use 8 bytes or fewer.']]) });
     expect(hasProblems(problemsOf(type, typed('staging', [['username', 'deploy'], ['password', 'x']]), 16, true))).toBe(false);
+  });
+
+  it('holds a field of several lines to the same rules: required, and its limit in bytes, which a multi-byte character and a line break count in', () => {
+    const type = declaredOf(WIRE).types[1];
+    expect(problemsOf(type, typed('mesh'), 16, true).fields).toEqual(new Map([['key', 'Required. Enter a value.']]));
+    // 33 characters of three bytes are 99 bytes, and a line feed makes 100: the limit. One more byte is over it.
+    const key = '\u20ac'.repeat(33);
+    expect(hasProblems(problemsOf(type, typed('mesh', [['key', `${key}\n`]]), 16, true))).toBe(false);
+    expect(problemsOf(type, typed('mesh', [['key', `${key}\n\n`]]), 16, true).fields).toEqual(new Map([['key', 'Too long. Use 100 bytes or fewer.']]));
+    // A key is sent exactly as it was typed or pasted: its last line break, and its blank lines, are part of it.
+    expect(materialOf(type, typed('mesh', [['key', 'a\n\nb\n']]))).toEqual({ key: 'a\n\nb\n' });
   });
 
   it('asks for no label where the form has none (a replacement), and for no field where it has none (a rename)', () => {

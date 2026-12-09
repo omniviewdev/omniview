@@ -7,8 +7,8 @@
 //   node ui-next/shell/probes/credentials-probe.mjs     builds the fixture (OMNIVIEW_UI=next) into a temp dir (or BUILD_CACHE), serves it, probes it
 //
 //   FIXTURE_DIST=<dir>        probe an existing build                FONT_DELAY_MS=40   as a runner serves fonts      ENGINES=webkit,chromium      VIEWPORTS=1440x900,1280x800      REPORT=<file>   the report as JSON
-//   SECTIONS=<list>           scenes, a11y, keyboard, idle, live, reset, refusal, delete, entry, rail (default: all; keyboard, idle and live run at the first viewport only: they do not depend on it; reset runs its five flows at the first viewport and the one of a damaged store at the others)
-//   SHOTS=<dir>               writes a screenshot of every scene in every engine and viewport the run draws, as <scene>-<engine>-<viewport>.png, and of the reset's dialog, of the store once reset and of a reset that failed (reset-dialog, reset-done, reset-failed)
+//   SECTIONS=<list>           scenes, a11y, keyboard, idle, live, reset, refusal, delete, entry, multiline, rail (default: all; keyboard, idle and live run at the first viewport only: they do not depend on it; reset runs its five flows at the first viewport and the one of a damaged store at the others)
+//   SHOTS=<dir>               writes a screenshot of every scene in every engine and viewport the run draws, as <scene>-<engine>-<viewport>.png, and of the reset's dialog, of the store once reset and of a reset that failed (reset-dialog, reset-done, reset-failed), of the entry forms (entry-form, entry-replace, entry-rename) and of a key and a certificate entered (entry-ssh-key, entry-certificate)
 //   DUMP=1                    prints what the probe read of each scene
 //   NEGATIVE_CONTROL=<name>   perturbs the loaded page right before the probe reads it and runs ONE section in Chromium, twice: without the perturbation (the assertion the control is named for must hold) and with it (it must fail,
 //                             and nothing else but what follows from it); "detected" and exit 0 when it did, "NOT DETECTED" and exit 1 when it did not. Each perturbation is the fault ONE assertion is there to see:
@@ -37,6 +37,8 @@
 //                               refusal-hidden   the notice of a refused connection under the credential's Used by is not drawn                -> scene.refusal
 //                               delete-hidden    the delete dialog is not drawn when Delete is pressed                                          -> scene.delete
 //                               secret-shown     a secret field of the entry form is drawn as plain text                                         -> scene.entry
+//                               key-shown        the covered field of a key holds the key's text, not bullets                                    -> scene.multiline
+//                               key-narrow       the sheet that enters a key is 440 px wide, not 640                                             -> scene.multiline
 //                               rail-floating    the rail's bottom group follows the last plugin entry instead of standing at the track's end -> rail.pinned
 //                               rail-narrow      the bottom group's cell is 32 px wide, not the track's 40                                      -> rail.cell
 //                               rail-no-tip      the bottom group's cell has no tip                                                             -> rail.tip
@@ -61,7 +63,8 @@
 //   scene.chain       the chain, in the filled store: an issued credential shows the credential it reads (its name and state, the input it fills), a credential shows the issued credentials that read it, and a failure of an input names it and says what helps; no word says Unknown
 //   scene.refusal     a connection the host refused to start on a credential: the credential's detail says why, in one notice inside the detail that names the connection and holds the page's words for the host's code
 //   scene.delete      Delete in the detail of a credential asks first, in a dialog that names it and is inside the window; one nothing uses is confirmed in one press, one that connections use asks for its name before Delete works; Cancel asks the host nothing, and the confirmed deletion reaches the host once and takes the credential off the list
-//   scene.entry       the forms that enter a credential, replace what one holds and rename it: each opens in a sheet inside the window; the new credential's lists the declared types (one that needs several lines is off, as not yet), draws a secret field masked and the others as text, never has the secret anywhere in the page, and sends the host the material once; replacing says every required field is entered again; renaming starts from the credential's own name
+//   scene.entry       the forms that enter a credential, replace what one holds and rename it: each opens in a sheet inside the window; the new credential's lists every declared type (one with fields of several lines too), draws a secret field masked and the others as text, never has the secret anywhere in the page, and sends the host the material once; replacing says every required field is entered again; renaming starts from the credential's own name
+//   scene.multiline   a key and a certificate, which have fields of several lines: the sheet is the 640 px one and inside the window; a field of several lines fills the sheet and shows six lines and the size line under it; a key pasted with the keys (the engine's own paste) is covered (the field holds bullets and line breaks, never the key, which is in no field or markup of the page), the size line says its lines and bytes against the host's 65,536, and Create sends the host what was pasted (LF line endings), once; a certificate chain is a text area that keeps what is typed; Escape in the covered field empties it and the form with it, and leaves the sheet open; a paste past the limit is refused whole, with its words, and nothing goes in
 //   rail.entry        the rail's bottom group (CU7) is a group named Pages after the plugins' group, with one entry, Credentials
 //   rail.cell         that entry is a whole cell as the plugins' are: as wide as the track (40 px) and 40 px high, from the track's left edge, with a 24 px glyph in the middle of it
 //   rail.pinned       the group stands at the end of the track, under every plugin entry with room between them, and a plugin entry is current only while a plugin's page is
@@ -99,7 +102,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(NATIVE_VIEWPORTS).join(',')).split(',');
-const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete,entry,rail').split(',');
+const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete,entry,multiline,rail').split(',');
 const wants = (name) => SECTIONS.includes(name);
 const SHOTS = process.env.SHOTS ?? '';
 const DUMP = process.env.DUMP === '1';
@@ -234,6 +237,9 @@ Object.assign(CONTROLS, {
   'refusal-hidden': { section: 'refusal', scenes: ['filled'], named: 'scene.refusal', allowed: ['scene.refusal'], plant: style('[data-cu-part="refusal"] { display: none !important; }') },
   'delete-hidden': { section: 'delete', scenes: ['filled'], named: 'scene.delete', allowed: ['scene.delete'], plant: style('dialog[data-cu-part="delete-dialog"] { display: none !important; }') },
   'secret-shown': { section: 'entry', scenes: ['filled'], named: 'scene.entry', allowed: ['scene.entry'], plant: async (page) => page.evaluate(() => { for (const input of document.querySelectorAll('dialog[data-cu-part="entry"] input[type="password"]')) input.type = 'text'; }) },
+  // The covered field of a key is the part's and holds bullets: one that holds the key's text has put the key in the page.
+  'key-shown': { section: 'multiline', scenes: ['filled'], named: 'scene.multiline', allowed: ['scene.multiline'], plant: async (page) => page.evaluate((text) => { const area = document.querySelector('dialog[data-cu-part="entry"] textarea[data-ov-masked]'); if (area !== null) area.value = text; }, MULTILINE_KEY) },
+  'key-narrow': { section: 'multiline', scenes: ['filled'], named: 'scene.multiline', allowed: ['scene.multiline'], plant: style('dialog[data-cu-part="entry"] [data-ov-part="frame"] { inline-size: 440px !important; }') },
 });
 const FOOTER_CELL = '[data-shell-part="railFooter"]';
 Object.assign(CONTROLS, {
@@ -1037,8 +1043,9 @@ async function entrySection(browser, engine, viewportName, viewport, origin, pla
       if (view === null || view.title !== 'New credential' || !inWindow(view)) lacks.push(`the sheet is ${JSON.stringify(view?.frame)} in a window of ${view?.iw} x ${view?.ih}, titled "${view?.title}" (wanted New credential, inside the window)`);
       if (view !== null) {
         const bearer = view.options.find((option) => option.label === 'Bearer token');
-        const certificate = view.options.find((option) => option.label === 'X.509 certificate (several lines: not yet)');
-        if (bearer === undefined || bearer.off || certificate === undefined || !certificate.off) lacks.push(`the types are ${JSON.stringify(view.options)} (wanted Bearer token on, and X.509 certificate (several lines: not yet) off)`);
+        const certificate = view.options.find((option) => option.label === 'X.509 certificate');
+        const key = view.options.find((option) => option.label === 'SSH key');
+        if (bearer === undefined || bearer.off || certificate === undefined || certificate.off || key === undefined || key.off || view.options.some((option) => option.label.includes('not yet'))) lacks.push(`the types are ${JSON.stringify(view.options)} (wanted Bearer token, X.509 certificate and SSH key on, and nothing that says not yet)`);
         if (password === undefined || password.type !== 'password' || username === undefined || username.type === 'password') lacks.push(`the secret field is ${JSON.stringify(password)} and the username ${JSON.stringify(username)} (wanted the secret masked and the username plain)`);
         if (view.leaked) lacks.push('the secret is in the markup of the page (wanted nowhere)');
       }
@@ -1073,6 +1080,159 @@ async function entrySection(browser, engine, viewportName, viewport, origin, pla
       const view = await read();
       if (view === null || view.title !== 'Rename credential' || !inWindow(view) || !view.inputs.some((input) => input.value === 'ci-token')) fail('scene.entry', `the rename sheet is ${JSON.stringify(view)} (wanted titled Rename credential, inside the window, with the name ci-token in its field)`);
       await shot('entry-rename');
+      await sheet.getByRole('button', { name: 'Cancel' }).click();
+      await sleep(250);
+    }
+  } finally {
+    await context.close();
+  }
+
+  return out;
+}
+
+/** A key of the shape OpenSSH writes: its armour and six lines of 70 characters. It is made up, and every line carries the sentinel the probe looks for in the page. */
+const MULTILINE_SENTINEL = 'probe-key-4c9e17ab';
+const MULTILINE_KEY = `-----BEGIN OPENSSH PRIVATE KEY-----\n${Array.from({ length: 6 }, (_, index) => `${MULTILINE_SENTINEL}${String(index)}`.padEnd(70, 'A')).join('\n')}\n-----END OPENSSH PRIVATE KEY-----\n`;
+const MULTILINE_CHAIN = '-----BEGIN CERTIFICATE-----\nMIIBzTCCAXOgAwIBAgIUdemoDemoDemoDemoDemoDemoDemoDemo\nMAoGCCqGSM49BAMCMBQxEjAQBgNVBAMMCW1lc2gtZGVtbzAeFw0y\n-----END CERTIFICATE-----\n';
+
+/** Copies `text` with the keys (a scratch field inside the dialog, which a modal leaves the only thing the page can focus) and pastes it into `locator` with the keys: the engine's own paste, which is what a person does. */
+async function pasteWithKeys(page, locator, text) {
+  await page.evaluate((text) => {
+    const source = document.createElement('textarea');
+    source.id = 'probe-clipboard-source';
+    source.value = text;
+    document.querySelector('dialog[data-cu-part="entry"]').append(source);
+    source.focus();
+    source.select();
+  }, text);
+  await page.keyboard.press('ControlOrMeta+c');
+  await page.evaluate(() => document.getElementById('probe-clipboard-source')?.remove());
+  await locator.focus();
+  await page.keyboard.press('ControlOrMeta+v');
+}
+
+/** What the entry sheet says and holds of its fields of several lines, or null when it is not open: its frame in the window, each textarea (whether it is covered, what it holds, its size line and its refusal, its box) and whether the key is anywhere in the page. */
+const MULTILINE_READ = ([selector, sentinel]) => {
+  const dialog = document.querySelector(selector);
+  if (dialog === null || !dialog.hasAttribute('open')) return null;
+  const frame = (dialog.querySelector('[data-ov-part="frame"]') ?? dialog).getBoundingClientRect();
+  const box = (element) => (({ left, top, width, height }) => ({ x: Math.round(left), y: Math.round(top), w: Math.round(width), h: Math.round(height) }))(element.getBoundingClientRect());
+  return {
+    iw: window.innerWidth,
+    ih: window.innerHeight,
+    frame: { x: Math.round(frame.left), y: Math.round(frame.top), r: Math.round(frame.right), b: Math.round(frame.bottom), w: Math.round(frame.width) },
+    body: box(dialog.querySelector('[data-ov-part="body"]')),
+    text: (dialog.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    areas: [...dialog.querySelectorAll('textarea')].filter((area) => area.id !== 'probe-clipboard-source').map((area) => {
+      const root = area.closest('[data-ov-part="secret"], [data-ov-part="textarea"]');
+      const size = root?.querySelector('[data-ov-part="size"]');
+      return {
+        label: (area.labels?.[0]?.textContent ?? '').replace(/\s+/g, ' ').trim(),
+        masked: area.getAttribute('data-ov-masked') === 'true',
+        bullets: /^[\u2022\n]*$/.test(area.value),
+        length: area.value.length,
+        box: box(area),
+        size: size === null || size === undefined ? null : { words: (size.textContent ?? '').trim(), y: Math.round(size.getBoundingClientRect().top), x: Math.round(size.getBoundingClientRect().left) },
+        refusal: root?.querySelector('[data-ov-part="refusal"]')?.textContent ?? null,
+        value: area.getAttribute('data-ov-masked') === 'true' ? '' : area.value,
+      };
+    }),
+    leaked: document.documentElement.outerHTML.includes(sentinel) || [...document.querySelectorAll('input, textarea')].some((field) => field.value.includes(sentinel)),
+  };
+};
+
+/** A key and a certificate: the fields of several lines of the entry sheet. */
+async function multilineSection(browser, engine, viewportName, viewport, origin, plant) {
+  const { out, fail } = reporter(`${engine} ${viewportName}`);
+  const { page, context, errors } = await scenePage(browser, origin, viewport, 'filled');
+  const sheet = page.locator(ENTRY_DIALOG);
+  const read = async () => page.evaluate(MULTILINE_READ, [ENTRY_DIALOG, MULTILINE_SENTINEL]);
+  const arrives = async () => page.waitForSelector(`${ENTRY_DIALOG}[open]`, { timeout: 4000 }).then(() => true, () => false);
+  const shot = async (name) => {
+    if (SHOTS === '') return;
+    mkdirSync(SHOTS, { recursive: true });
+    await page.mouse.move(1, 1);
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${engine}-${viewportName}.png`) });
+  };
+  const inWindow = (view) => view.frame.w > 200 && view.frame.x >= -1 && view.frame.y >= -1 && view.frame.r <= view.iw + 1 && view.frame.b <= view.ih + 1;
+  const bytes = (text) => new TextEncoder().encode(text).length;
+  const lines = (text) => text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
+  const creates = async () => page.evaluate(() => window.__twin.calls.filter((call) => call.name === 'create').map((call) => ({ type: call.type, label: call.label, material: call.material })));
+  const open = async (type, name) => {
+    await page.getByRole('button', { name: 'New credential' }).click();
+    if (!(await arrives())) return false;
+    await sheet.locator('select:has(option[value="core.basic/v1"])').selectOption(type);
+    await sheet.getByLabel(/^Name/).fill(name);
+    return true;
+  };
+  try {
+    for (const error of errors) fail('page.error', `multiline: ${error}`);
+    // An SSH key: one covered field of several lines, in the sheet a key fits in; what is copied is pasted with the keys and is sent as it was pasted (the key has LF line endings).
+    if (!(await open('core.ssh-key/v1', 'deploy key'))) fail('scene.multiline', 'the sheet is not open after New credential was pressed');
+    else {
+      await pasteWithKeys(page, sheet.getByLabel(/^private_key/), MULTILINE_KEY);
+      await sleep(250);
+      if (plant !== undefined) await plant(page);
+      const view = await read();
+      const lacks = [];
+      if (view === null || !inWindow(view) || view.frame.w < 600 || view.frame.w > 660) lacks.push(`the sheet is ${JSON.stringify(view?.frame)} in a window of ${view?.iw} x ${view?.ih} (wanted inside the window and about 640 px wide, the width a key fits in)`);
+      if (view !== null) {
+        const [key, ...others] = view.areas;
+        if (key === undefined || others.length > 0) lacks.push(`the sheet has ${view.areas.length} fields of several lines (wanted the key's one)`);
+        else {
+          if (!key.masked || !key.bullets) lacks.push(`the key's field is ${key.masked ? 'covered' : 'not covered'} and holds ${key.bullets ? 'bullets' : 'something else'} (wanted covered, holding bullets and line breaks and nothing of the key)`);
+          if (key.size === null || key.size.words !== `${lines(MULTILINE_KEY)} lines, ${bytes(MULTILINE_KEY)} of 65,536 bytes`) lacks.push(`the size line says ${JSON.stringify(key.size?.words)} (wanted ${lines(MULTILINE_KEY)} lines, ${bytes(MULTILINE_KEY)} of 65,536 bytes)`);
+          else if (key.size.y < key.box.y + key.box.h - 1) lacks.push(`the size line is not under the field: ${JSON.stringify(key.size)} against ${JSON.stringify(key.box)}`);
+          if (key.box.w < view.body.w - 60 || key.box.h < 80) lacks.push(`the field is ${key.box.w} x ${key.box.h} px in a body of ${view.body.w} px (wanted it to fill the body and show six lines, 80 px at the least)`);
+        }
+
+        if (view.leaked) lacks.push('the key is in a field or the markup of the page (wanted nowhere)');
+      }
+
+      if (lacks.length > 0) fail('scene.multiline', lacks.join('; '));
+      await shot('entry-ssh-key');
+      await sheet.getByRole('button', { name: 'Create' }).click();
+      await sleep(500);
+      const sent = await creates();
+      if (sent.length !== 1 || sent[0].type !== 'core.ssh-key/v1' || sent[0].label !== 'deploy key' || sent[0].material?.private_key !== MULTILINE_KEY || Object.keys(sent[0].material ?? {}).join() !== 'private_key' || (await read()) !== null) {
+        fail('scene.multiline', `after Create the host was sent ${sent.length} credentials, the first ${JSON.stringify(sent[0] === undefined ? null : { type: sent[0].type, label: sent[0].label, fields: Object.keys(sent[0].material ?? {}), keyExact: sent[0].material?.private_key === MULTILINE_KEY })} (wanted one SSH key, deploy key, with the key as it was pasted), the sheet is ${(await read()) === null ? 'gone' : 'open'} (wanted gone)`);
+      }
+    }
+
+    // A certificate: a chain in a text area that keeps what is typed, a key covered beside it. Escape in the covered field empties it and leaves the sheet; a paste past the limit is refused whole.
+    if (!(await open('core.x509/v1', 'mesh client'))) fail('scene.multiline', 'the sheet is not open after New credential was pressed for a certificate');
+    else {
+      await sheet.getByLabel(/^certificate_chain/).fill(MULTILINE_CHAIN);
+      await pasteWithKeys(page, sheet.getByLabel(/^private_key/), MULTILINE_KEY);
+      await sleep(250);
+      const view = await read();
+      const lacks = [];
+      if (view === null) lacks.push('the sheet of the certificate is gone');
+      else {
+        const chain = view.areas.find((area) => area.label.startsWith('certificate_chain'));
+        const key = view.areas.find((area) => area.label.startsWith('private_key'));
+        if (chain === undefined || chain.masked || chain.value !== MULTILINE_CHAIN) lacks.push(`the chain is ${JSON.stringify(chain === undefined ? null : { masked: chain.masked, kept: chain.value === MULTILINE_CHAIN })} (wanted a text area holding what was typed)`);
+        if (key === undefined || !key.masked || !key.bullets) lacks.push('the key beside the chain is not covered');
+        if (view.leaked) lacks.push('the key is in a field or the markup of the page (wanted nowhere)');
+      }
+
+      if (lacks.length > 0) fail('scene.multiline', lacks.join('; '));
+      await shot('entry-certificate');
+      await sheet.getByLabel(/^private_key/).focus();
+      await page.keyboard.press('Escape');
+      await sleep(250);
+      const emptied = await read();
+      const key = emptied?.areas.find((area) => area.label.startsWith('private_key'));
+      if (emptied === null || key === undefined || key.length !== 0 || key.size?.words !== '0 lines, 0 of 65,536 bytes') fail('scene.multiline', `after Escape in the covered field the sheet is ${emptied === null ? 'gone' : 'open'} and the field says ${JSON.stringify(key?.size?.words)} holding ${key?.length} characters (wanted the sheet open and the field empty: 0 lines, 0 of 65,536 bytes)`);
+      await sheet.getByRole('button', { name: 'Create' }).click();
+      await sleep(250);
+      if ((await creates()).length !== 1 || !(await sheet.getByText('Required. Enter a value.').count())) fail('scene.multiline', 'Create sent the certificate without its key after Escape emptied the field (wanted nothing sent, and the key asked for)');
+      // 70,000 bytes pass the host's 65,536: refused whole, with its words, and nothing goes in.
+      await pasteWithKeys(page, sheet.getByLabel(/^private_key/), 'A'.repeat(70_000));
+      await sleep(400);
+      const refused = await read();
+      const held = refused?.areas.find((area) => area.label.startsWith('private_key'));
+      if (held === undefined || held.length !== 0 || !(held.refusal ?? '').startsWith('Paste refused: 70,000 bytes would make 70,000 of 65,536 bytes, 4,464 over.')) fail('scene.multiline', `a paste of 70,000 bytes leaves ${held?.length} characters in the field and says ${JSON.stringify(held?.refusal)} (wanted it refused whole, with the words: Paste refused: 70,000 bytes would make 70,000 of 65,536 bytes, 4,464 over.)`);
       await sheet.getByRole('button', { name: 'Cancel' }).click();
       await sleep(250);
     }
@@ -1334,6 +1494,7 @@ async function runSection(browser, engine, section, viewportName, plant, scenes,
   if (section === 'refusal') return refusalSection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'delete') return deleteSection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'entry') return entrySection(browser, engine, viewportName, viewport, origin, plant);
+  if (section === 'multiline') return multilineSection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'rail') return railSection(browser, engine, viewportName, viewport, origin, plant);
   return liveSection(browser, engine, viewportName, viewport, origin);
 }

@@ -152,7 +152,7 @@ export function deleteMessage(issued: boolean, uses: number, readers: number): s
   return [used, read, done].filter((part) => part !== '').join(' ');
 }
 
-/** The form that enters a credential, replaces what one holds, or renames it: the title and verb of each, and the words of its states. A type the form cannot draw yet is listed with a note. */
+/** The form that enters a credential, replaces what one holds, or renames it: the title and verb of each, and the words of its states. */
 export const ENTRY = Object.freeze({
   create: { title: 'New credential', confirm: 'Create' },
   replace: { title: 'Replace values', confirm: 'Replace', note: 'Replaces everything it holds. Enter every required field again: the old values are not kept or shown.', untyped: 'Its type is not one this plugin declares now, so its values cannot be replaced here.' },
@@ -160,7 +160,6 @@ export const ENTRY = Object.freeze({
   reading: 'Reading what this plugin lets you enter…',
   unread: 'Couldn\'t read what this plugin lets you enter. Close this and try again.',
   nothing: 'This plugin declares no credential to enter, or it is not running.',
-  unfinished: 'several lines: not yet',
   noType: 'Choose a type.',
   noPlugin: 'No plugin that keeps credentials is running.',
   unusable: 'The credential store cannot be used now.',

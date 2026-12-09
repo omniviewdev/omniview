@@ -1,5 +1,5 @@
 import { HoverCardHost, MenuHost, TooltipHost } from '@omniviewdev/kit';
-import { act, cleanup, fireEvent, render, screen, within, type RenderResult } from '@testing-library/react';
+import { act, cleanup, createEvent, fireEvent, render, screen, within, type RenderResult } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -1156,12 +1156,14 @@ describe('entering a credential', () => {
     fireEvent.change(within(sheet).getByRole('combobox', { name: /^Type/ }), { target: { value: id } });
   };
 
-  it('opens a form for the types the plugin declares, lists one it cannot draw as not yet, and draws the fields of a type with the secret masked', async () => {
+  it('offers every type the plugin declares, one with fields of several lines too, and draws the fields of a type with the secret masked', async () => {
     await drawn();
     const sheet = await openNew();
     const type = within(sheet).getByRole('combobox', { name: /^Type/ });
     expect(within(type).getByRole('option', { name: 'Bearer token' })).toBeEnabled();
-    expect(within(type).getByRole('option', { name: 'X.509 certificate (several lines: not yet)' })).toBeDisabled();
+    expect(within(type).getByRole('option', { name: 'X.509 certificate' })).toBeEnabled();
+    expect(within(type).getByRole('option', { name: 'SSH key' })).toBeEnabled();
+    expect(sheet).not.toHaveTextContent('not yet');
     typeOf(sheet, 'core.basic/v1');
     expect(boxOf(sheet, /^username/)).not.toHaveAttribute('type', 'password');
     expect(boxOf(sheet, /^password/)).toHaveAttribute('type', 'password');
@@ -1332,6 +1334,182 @@ describe('entering a credential', () => {
     expect(within(detailOf()).queryByRole('button', { name: 'Replace values' })).toBeNull();
     expect(within(detailOf()).queryByRole('button', { name: 'Rename credential' })).toBeNull();
     expect(within(detailOf()).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+  });
+
+  // A key and a certificate: the fields the SDK declares for its canonical types, each of several lines (`core.x509/v1`: a certificate chain and a private key that is secret; `core.ssh-key/v1`: a private key that is secret).
+  const SENTINEL = 'b3BlbnNzaC1rZXktdjE-7f3a91c2';
+  const KEY = `-----BEGIN OPENSSH PRIVATE KEY-----\n${SENTINEL}\nAAAAB3NzaC1lZDI1NTE5AAAAIPRIVATEKEYDEMO\n-----END OPENSSH PRIVATE KEY-----\n`;
+  const CHAIN = '-----BEGIN CERTIFICATE-----\nMIIBdemoCertificateChain\n-----END CERTIFICATE-----\n';
+  const paste = (box: HTMLElement, text: string): void => {
+    fireEvent(box, createEvent.paste(box, { clipboardData: { getData: (kind: string) => (kind === 'text/plain' ? text : '') } }));
+  };
+
+  /** Whether a text is anywhere the page keeps one: its markup, the value of any field, either storage. */
+  const held = (text: string): boolean =>
+    document.documentElement.outerHTML.includes(text)
+    || [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].some((box) => box.value.includes(text))
+    || JSON.stringify({ ...localStorage, ...sessionStorage }).includes(text);
+
+  it('draws a certificate chain as a text area and a private key as a covered secret of several lines, each with the size line against the host\'s limit', async () => {
+    await drawn();
+    const sheet = await openNew();
+    typeOf(sheet, 'core.x509/v1');
+    const chain = boxOf(sheet, /^certificate_chain/);
+    const key = boxOf(sheet, /^private_key/);
+    expect(chain.tagName).toBe('TEXTAREA');
+    expect(chain).not.toHaveAttribute('data-ov-masked');
+    expect(key.tagName).toBe('TEXTAREA');
+    expect(key).toHaveAttribute('data-ov-masked', 'true');
+    expect(within(sheet).getAllByText('0 lines, 0 of 65,536 bytes')).toHaveLength(2);
+    paste(key, KEY);
+    expect(within(sheet).getByText(`4 lines, ${String(KEY.length)} of 65,536 bytes`)).toBeInTheDocument();
+  });
+
+  it('sends a pasted key to the host as it was pasted (LF line endings), with the chain typed beside it, and the key is in no field, markup or storage of the page', async () => {
+    const { twin } = await drawn();
+    const sheet = await openNew();
+    typeOf(sheet, 'core.x509/v1');
+    fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'mesh client' } });
+    fireEvent.change(boxOf(sheet, /^certificate_chain/), { target: { value: CHAIN } });
+    paste(boxOf(sheet, /^private_key/), KEY);
+    // The covered field holds a bullet for each unit of the key and its line breaks, never the key.
+    expect((boxOf(sheet, /^private_key/) as HTMLTextAreaElement).value).toMatch(/^[\u2022\n]+$/);
+    expect(held(SENTINEL)).toBe(false);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+    await flush();
+    expect(writes(twin, 'create')).toHaveLength(1);
+    expect(writes(twin, 'create')[0]).toMatchObject({ plugin: 'atlas', type: 'core.x509/v1', label: 'mesh client' });
+    expect(writes(twin, 'create')[0]?.material?.private_key).toBe(KEY);
+    expect(writes(twin, 'create')[0]?.material?.certificate_chain).toBe(CHAIN);
+    expect(screen.queryByRole('dialog', { name: 'New credential' })).toBeNull();
+    expect(labels()).toContain('mesh client');
+    expect(held(SENTINEL)).toBe(false);
+  });
+
+  it('enters an SSH key from one covered field of several lines', async () => {
+    const { twin } = await drawn();
+    const sheet = await openNew();
+    typeOf(sheet, 'core.ssh-key/v1');
+    expect(within(sheet).getAllByRole('textbox')).toHaveLength(2);
+    fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'deploy key' } });
+    paste(boxOf(sheet, /^private_key/), KEY);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+    await flush();
+    expect(writes(twin, 'create')).toHaveLength(1);
+    expect(writes(twin, 'create')[0]).toMatchObject({ type: 'core.ssh-key/v1', label: 'deploy key' });
+    expect(Object.keys(writes(twin, 'create')[0]?.material ?? {})).toEqual(['private_key']);
+    expect(writes(twin, 'create')[0]?.material?.private_key).toBe(KEY);
+  });
+
+  it('refuses a paste that would pass the limit of the field, whole and with its words: the field stays empty, and is asked for', async () => {
+    const small: WireDeclarations = { reason: '', maxLabelBytes: 256, types: [{ id: 'vendor.key/v1', fields: [{ name: 'key', secret: true, required: true, format: 'pem-private-key', multiline: true, maxBytes: 40 }] }] };
+    const { twin } = await drawn({ ...filled(NOW), declarations: { atlas: small } });
+    const sheet = await openNew();
+    typeOf(sheet, 'vendor.key/v1');
+    fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'too big' } });
+    paste(boxOf(sheet, /^key/), KEY);
+    expect(within(sheet).getByText(/^Paste refused/)).toBeInTheDocument();
+    expect(within(sheet).getByText('0 lines, 0 of 40 bytes')).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+    expect(within(sheet).getByText('Required. Enter a value.')).toBeInTheDocument();
+    expect(writes(twin, 'create')).toEqual([]);
+  });
+
+  it('says a text typed past the limit of a field is too long, in bytes, and sends nothing', async () => {
+    const small: WireDeclarations = { reason: '', maxLabelBytes: 256, types: [{ id: 'vendor.cert/v1', fields: [{ name: 'chain', secret: false, required: true, format: 'pem-certificate-chain', multiline: true, maxBytes: 40 }] }] };
+    const { twin } = await drawn({ ...filled(NOW), declarations: { atlas: small } });
+    const sheet = await openNew();
+    typeOf(sheet, 'vendor.cert/v1');
+    fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'too long' } });
+    fireEvent.change(boxOf(sheet, /^chain/), { target: { value: CHAIN } });
+    expect(within(sheet).getByText(`3 lines, ${String(CHAIN.length)} of 40 bytes, ${String(CHAIN.length - 40)} over`)).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+    expect(within(sheet).getByText('Too long. Use 40 bytes or fewer.')).toBeInTheDocument();
+    expect(writes(twin, 'create')).toEqual([]);
+  });
+
+  it('forgets a key the host refused, as it forgets any secret: the covered field is empty and asked for again, and the person pastes it again', async () => {
+    const { twin } = await drawn();
+    twin.fail('create', 'atlas', refusal('omniview:credential/store-unavailable', 'CREDENTIAL_STORE_IO', 424, 'Omniview could not read or write the credential store. Try again.'));
+    const sheet = await openNew();
+    typeOf(sheet, 'core.ssh-key/v1');
+    fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'deploy key' } });
+    paste(boxOf(sheet, /^private_key/), KEY);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+    await flush();
+    const refused = sheetOf('New credential');
+    expect(boxOf(refused, /^Name/)).toHaveValue('deploy key');
+    expect(boxOf(refused, /^private_key/)).toHaveValue('');
+    expect(within(refused).getByText('0 lines, 0 of 65,536 bytes')).toBeInTheDocument();
+    expect(held(SENTINEL)).toBe(false);
+    twin.fail('create', 'atlas', undefined);
+    fireEvent.click(within(refused).getByRole('button', { name: 'Create' }));
+    await flush();
+    expect(within(refused).getByText('Required. Enter a value.')).toBeInTheDocument();
+    expect(writes(twin, 'create')).toHaveLength(1);
+    paste(boxOf(refused, /^private_key/), KEY);
+    fireEvent.click(within(refused).getByRole('button', { name: 'Create' }));
+    await flush();
+    expect(writes(twin, 'create')).toHaveLength(2);
+    expect(writes(twin, 'create')[1]?.material?.private_key).toBe(KEY);
+  });
+
+  // Escape is the field's while something is typed in a secret: it empties the box, and the form must forget the text with it, or the box would look empty and the host would be sent what it held.
+  it.each<[string, string, RegExp, 'type' | 'paste']>([
+    ['a secret of one line', 'core.basic/v1', /^password/, 'type'],
+    ['a covered secret of several lines', 'core.ssh-key/v1', /^private_key/, 'paste'],
+  ])('lets Escape empty %s, and the form forgets it: nothing is sent for it', async (_what, id, name, how) => {
+    const { twin } = await drawn();
+    const sheet = await openNew();
+    typeOf(sheet, id);
+    fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'forgotten' } });
+    if (id === 'core.basic/v1') {
+      fireEvent.change(boxOf(sheet, /^username/), { target: { value: 'deploy' } });
+    }
+
+    if (how === 'paste') {
+      paste(boxOf(sheet, name), KEY);
+    } else {
+      fireEvent.change(boxOf(sheet, name), { target: { value: SECRET } });
+    }
+
+    fireEvent.keyDown(boxOf(sheet, name), { key: 'Escape' });
+    expect(boxOf(sheet, name)).toHaveValue('');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+    expect(within(sheet).getByText('Required. Enter a value.')).toBeInTheDocument();
+    expect(writes(twin, 'create')).toEqual([]);
+  });
+
+  it('replaces the values of a credential of a type with fields of several lines: every field is entered again, and the host gets the whole material', async () => {
+    const { twin } = await drawn();
+    press('Show details of mesh client certificate');
+    fireEvent.click(within(detailOf()).getByRole('button', { name: 'Replace values' }));
+    await flush();
+    const sheet = sheetOf('Replace values');
+    expect(sheet).toHaveTextContent('Replaces everything it holds. Enter every required field again');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Replace' }));
+    expect(within(sheet).getAllByText('Required. Enter a value.')).toHaveLength(2);
+    expect(writes(twin, 'replace')).toEqual([]);
+    fireEvent.change(boxOf(sheet, /^certificate_chain/), { target: { value: CHAIN } });
+    paste(boxOf(sheet, /^private_key/), KEY);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Replace' }));
+    await flush();
+    expect(writes(twin, 'replace')).toHaveLength(1);
+    expect(writes(twin, 'replace')[0]).toMatchObject({ plugin: 'atlas', id: 'cr-mesh-cert' });
+    expect(writes(twin, 'replace')[0]?.material?.private_key).toBe(KEY);
+    expect(writes(twin, 'replace')[0]?.material?.certificate_chain).toBe(CHAIN);
+    expect(held(SENTINEL)).toBe(false);
+  });
+
+  it('gives a type with fields of several lines a wider sheet than one of single lines: a line of a key fits in it', async () => {
+    await drawn();
+    const sheet = await openNew();
+    const size = (): string | null => sheet.querySelector('[data-ov-size]')?.getAttribute('data-ov-size') ?? null;
+    expect(size()).toBe('narrow');
+    typeOf(sheet, 'core.x509/v1');
+    expect(size()).toBe('standard');
+    typeOf(sheet, 'core.bearer/v1');
+    expect(size()).toBe('narrow');
   });
 });
 
