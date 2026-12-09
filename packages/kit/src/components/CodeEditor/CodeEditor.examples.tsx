@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CodeEditor, type CodeEditorMarker } from '@omniviewdev/kit';
+import { CodeEditor, type CodeEditorMarker, type EditorCompletion, type EditorCompletionItem, type EditorLanguageDefinition, type EditorToken } from '@omniviewdev/kit';
 import styles from './Editor.examples.module.css';
 
 const source = 'name: order-processor\nreplicas: two\n';
@@ -66,6 +66,48 @@ export const WrappedText = () => {
   return (
     <div className={styles.example}>
       <CodeEditor uri="long-statement.txt" accessibleLabel="Write a statement" language="text" value={value} onChange={setValue} wrap />
+    </div>
+  );
+};
+
+const FIND_WORDS: ReadonlySet<string> = new Set(['find', 'where', 'and', 'limit']);
+const FIND_NAMES: Readonly<Record<string, number>> = { gadgets: 1204, sprockets: 87, widgets: 312 };
+
+/** A language the caller defines (`find widgets where name = 'w1' limit 10`): how a line is read, and how each token is coloured. The kit knows no language, so the definition is the caller's, and it is registered once, by its `id`: give the same one each time. */
+const FIND: EditorLanguageDefinition = {
+  id: 'example-find',
+  // A tokenizer names the tokens of one line. A state is what a line leaves to the next (an open comment, a clause): here nothing, since no token runs over the end of a line.
+  tokenizer: {
+    start: undefined,
+    tokenize(line) {
+      const tokens: EditorToken[] = [];
+      for (const found of line.matchAll(/'[^']*'?|\d+|[A-Za-z_]+/gu)) {
+        const word = found[0];
+        const token = word.startsWith('\'') ? 'string' : /^\d/u.test(word) ? 'number' : FIND_WORDS.has(word.toLowerCase()) ? 'keyword' : Object.hasOwn(FIND_NAMES, word) ? 'name' : undefined;
+        if (token !== undefined) {
+          tokens.push({ start: found.index, end: found.index + word.length, token });
+        }
+      }
+
+      return { tokens, end: undefined };
+    },
+  },
+  // Each token is drawn in the colour the theme that is on holds for its role, so the language follows every theme.
+  tokens: { keyword: 'keyword', string: 'string', number: 'number', name: 'annotation' },
+};
+
+/** What is offered at the caret, from what the caller has in memory: the editor lists it, matches the typing and puts `insert` in place of the word being typed, which is `start` to `end` of the text. */
+const completeFind: EditorCompletion = ({ text, offset }) => {
+  const typed = /[A-Za-z_]*$/u.exec(text.slice(0, offset))?.[0] ?? '';
+  return Object.entries(FIND_NAMES).map(([name, count]): EditorCompletionItem => ({ label: name, kind: 'class', description: String(count), insert: name, start: offset - typed.length, end: offset }));
+};
+
+/** A language of the caller's own: its keywords, strings, numbers and names are coloured by the theme, and a word being typed is completed from the names the caller offers (type `find w`, or press Control and Space). */
+export const OwnLanguage = () => {
+  const [value, setValue] = useState('find widgets where name = \'w1\' limit 10');
+  return (
+    <div className={styles.example}>
+      <CodeEditor uri="find.txt" accessibleLabel="Write a find" language={FIND} completion={completeFind} value={value} onChange={setValue} />
     </div>
   );
 };

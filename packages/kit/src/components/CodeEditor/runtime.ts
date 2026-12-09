@@ -1,5 +1,7 @@
 import { editor, KeyCode, KeyMod, MarkerSeverity, type IDisposable } from 'monaco-editor/esm/vs/editor/editor.api.js';
-import type { CodeEditorMarker, CodeEditorProps, DiffEditorProps, EditorCommand, EditorControls, EditorProblems, EditorScope, EditorSurface } from './editorState';
+import type { VisualRef } from '../../shared/visualRef';
+import type { CodeEditorMarker, CodeEditorProps, DiffEditorProps, EditorCommand, EditorControls, EditorLanguage, EditorLanguageDefinition, EditorProblems, EditorScope, EditorSurface } from './editorState';
+import { attachSurface, languageOf } from './languages';
 import { diagnosticsOf, drawMarkers } from './markers';
 import type { ModelLease } from './models';
 import { models, mountAppearance, sharedOptions } from './platform';
@@ -59,7 +61,16 @@ function bindRegionKeys(container: HTMLElement) {
   };
 }
 
-export function createSource(container: HTMLElement, scope: EditorScope, onControls: ControlsListener): EditorSurface<CodeEditorProps> {
+/** The name the engine knows a language by: a language of the kit is its own name, and a definition is registered first. */
+const nameOf = (language: EditorLanguage | EditorLanguageDefinition): string => (typeof language === 'string' ? language : languageOf(language));
+
+/** The suggestions of an editor whose caller offers completions: the list opens as a word is typed, and Enter takes a row only when that changes the text, so that a line break stays a line break. */
+const COMPLETING = { quickSuggestions: { other: 'on', comments: 'off', strings: 'off' }, acceptSuggestionOnEnter: 'smart' } as const;
+/** What the editor does without them: the kit's own, which opens the list only for the person who asks. */
+const QUIET = { quickSuggestions: sharedOptions.quickSuggestions, acceptSuggestionOnEnter: 'on' } as const;
+
+/** `glyph` draws the glyph of a completion that has one, as a node (none: the row keeps the icon of its kind). */
+export function createSource(container: HTMLElement, scope: EditorScope, onControls: ControlsListener, glyph: (ref: VisualRef) => ChildNode | undefined = () => undefined): EditorSurface<CodeEditorProps> {
   const widget = editor.create(container, { ...sharedOptions, model: null });
   const disposeAppearance = mountAppearance((font) => {
     widget.updateOptions(font); 
@@ -83,6 +94,8 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
   let edited = false;
   let openingText = '';
   let disposed = false;
+  let completes = false;
+  let detachSurface: (() => void) | undefined;
 
   function run(command: EditorCommand) {
     if (disposed || !active) {
@@ -159,6 +172,8 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
   function detach() {
     content?.dispose();
     presentation?.detach(!composing && !disposed && (!edited || lease?.text() === openingText));
+    detachSurface?.();
+    detachSurface = undefined;
     if (lease && drawn !== undefined) {
       drawMarkers(lease.model, undefined);
     }
@@ -184,6 +199,8 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
     update(next, visible, canFocus) {
       const previous = input;
       input = next;
+      const language = nameOf(next.language);
+      const before = previous === undefined ? undefined : nameOf(previous.language);
       if (active !== visible) {
         active = visible;
         if (active) {
@@ -237,6 +254,11 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
         }) : undefined;
       }
 
+      if ((next.completion !== undefined) !== completes) {
+        completes = next.completion !== undefined;
+        widget.updateOptions(completes ? COMPLETING : QUIET);
+      }
+
       if (nextDiagnostics !== previousDiagnostics) {
         markers?.dispose();
         markers = nextDiagnostics ? editor.onDidChangeMarkers((resources) => {
@@ -253,8 +275,9 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
         detach();
         edited = false;
         openingText = next.value;
-        const current = models.acquire(scope, 'source', next.uri, next.language, next.value);
+        const current = models.acquire(scope, 'source', next.uri, language, next.value);
         lease = current;
+        detachSurface = attachSurface(current.model, { completion: () => input?.completion, glyph });
         widget.setModel(current.model);
         content = current.model.onDidChangeContent(() => {
           if (!current.muted) {
@@ -273,8 +296,8 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
         });
       }
 
-      if (next.uri !== previous?.uri || next.language !== previous.language || next.schema !== previous.schema) {
-        rejected = !lease.configure(next.language, next.schema);
+      if (next.uri !== previous?.uri || language !== before || next.schema !== previous.schema) {
+        rejected = !lease.configure(language, next.schema);
         publishProblems();
       } else if (nextDiagnostics !== previousDiagnostics) {
         publishProblems();

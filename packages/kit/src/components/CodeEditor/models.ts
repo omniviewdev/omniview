@@ -1,13 +1,16 @@
 import { editor, Uri } from 'monaco-editor/esm/vs/editor/editor.api.js';
 import type { EditorLanguage, EditorSchema, EditorScope } from './editorState';
 
+/** The language of a model: one of the kit's (`yaml`, `json`, `text`), or the name of one a caller defined, which the editor has registered with the engine before it asks for the model. Only `yaml` and `json` have schemas. */
+export type ModelLanguage = EditorLanguage | (string & Record<never, never>);
+
 type SchemaAssociation = { uri: string; fileMatch: string[]; schema: EditorSchema };
 type Owner = { schema: EditorSchema | undefined };
 type ModelEntry = {
   readonly model: editor.ITextModel;
   readonly owners: Set<Owner>;
   readonly schemaURI: string;
-  language: EditorLanguage;
+  language: ModelLanguage;
   muted: boolean;
   version: number;
   snapshot: string;
@@ -21,7 +24,7 @@ export type ModelLease = {
   readonly model: editor.ITextModel;
   readonly muted: boolean;
   readonly text: () => string;
-  readonly configure: (language: EditorLanguage, schema?: EditorSchema) => boolean;
+  readonly configure: (language: ModelLanguage, schema?: EditorSchema) => boolean;
   readonly sync: (value: string, undoable: boolean) => void;
   readonly release: () => void;
 };
@@ -82,11 +85,11 @@ function localSchema(schema: EditorSchema | undefined): EditorSchema | undefined
   return valid ? schema : undefined;
 }
 
-export function createModels(updateSchemas: (language: EditorLanguage, schemas: SchemaAssociation[]) => void) {
+export function createModels(updateSchemas: (language: ModelLanguage, schemas: SchemaAssociation[]) => void) {
   const workspaces = new Map<EditorScope, Map<string, ModelEntry>>();
-  const dirty = new Set<EditorLanguage>();
+  const dirty = new Set<ModelLanguage>();
   const pending = new Set<ModelEntry>();
-  const applied: Record<EditorLanguage, SchemaAssociation[]> = { yaml: [], json: [], text: [] };
+  const applied = new Map<ModelLanguage, SchemaAssociation[]>();
   let id = 0;
   let scheduled = false;
 
@@ -113,13 +116,13 @@ export function createModels(updateSchemas: (language: EditorLanguage, schemas: 
         }
       }
 
-      const previous = applied[language];
+      const previous = applied.get(language) ?? [];
       if (previous.length === schemas.length && schemas.every((schema, index) =>
         schema.uri === previous[index]?.uri && schema.schema === previous[index].schema)) {
         continue;
       }
 
-      applied[language] = schemas;
+      applied.set(language, schemas);
       updateSchemas(language, schemas);
     }
 
@@ -139,7 +142,7 @@ export function createModels(updateSchemas: (language: EditorLanguage, schemas: 
     }
   }
 
-  function acquire(scope: EditorScope, role: ModelRole, uri: string, language: EditorLanguage, value: string): ModelLease {
+  function acquire(scope: EditorScope, role: ModelRole, uri: string, language: ModelLanguage, value: string): ModelLease {
     let entries = workspaces.get(scope);
     if (!entries) {
       entries = new Map();
@@ -184,11 +187,11 @@ export function createModels(updateSchemas: (language: EditorLanguage, schemas: 
         return entry.muted; 
       },
       text,
-      configure(nextLanguage: EditorLanguage, nextSchema?: EditorSchema) {
+      configure(nextLanguage: ModelLanguage, nextSchema?: EditorSchema) {
         const oldSchema = schemaOf(entry);
         const oldLanguage = entry.language;
-        // Plain text has no schema to check it against: one that is given is not applied, and the part says so, as it does for a schema it cannot use.
-        const schema = nextLanguage === 'text' ? undefined : localSchema(nextSchema);
+        // Plain text and a language a caller defined have no schema to check the text against: one that is given is not applied, and the part says so, as it does for a schema it cannot use.
+        const schema = nextLanguage === 'yaml' || nextLanguage === 'json' ? localSchema(nextSchema) : undefined;
         owner.schema = schema;
         const newSchema = schemaOf(entry);
         if (oldLanguage !== nextLanguage) {
