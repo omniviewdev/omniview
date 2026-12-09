@@ -1,8 +1,8 @@
 import type { GraphHistoryStatementResult } from '@omniviewdev/runtime/models';
 import type { Envelope } from './envelope';
-import { answerOf } from './statement';
+import { answerOf, LIST_ROWS } from './statement';
 
-// Which kinds carry which label keys, as the history says it of what it holds: the kind, the key, and how many resources of the kind carry it. The example of a label in the Advanced view is made from it, because a statement that filters by a label
+// Which kinds carry which label keys, as the history says it of what it holds: the kind, the key, and how many resources of the kind carry it. The example of a label in the Query view is made from it, because a statement that filters by a label
 // key reads resources and filters them after, and the history reads only the first of a numerous kind, so one that starts from no kind may read none that carries the key. The page asks the history in the history's own language, with the procedure
 // that its documentation names for it, as it asks how the kinds are joined (`joins.ts`).
 
@@ -33,7 +33,7 @@ export function carriersOf(envelope: Envelope): readonly Carrier[] | undefined {
 
 /** The label keys the kinds carry, as the history answered, or `undefined` when it refused the statement, did not answer it, or answered in a form the page does not read: which keys the kinds carry is then not known, which is not the same as none. */
 export function readCarriers(result: GraphHistoryStatementResult): readonly Carrier[] | undefined {
-  const view = answerOf(result, { text: CARRIERS_STATEMENT, at: '' }, 0);
+  const view = answerOf(result, { text: CARRIERS_STATEMENT, at: '', rows: LIST_ROWS }, 0);
   return view.kind === 'ready' ? carriersOf(view.envelope) : undefined;
 }
 

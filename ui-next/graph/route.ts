@@ -11,7 +11,7 @@ import { pageTitle } from './words';
 //   resource            the resource the graph is centred on, as the host's canonical address key (`HostRecord.addressKey`: a JSON tuple, `["omniview.address.v1", provider, authority, type, [[dimension, value]…], id]`)
 //   at                  the instant the graph is shown as of: decimal microseconds since the epoch. Absent: now, and following it
 //   depth               how many steps around the resource, from 1 to 5. Absent: the person's setting
-//   view                which view of the page: absent for Explore (the neighbourhood of a resource at a time), `history` (the versions of the resource) or `advanced` (statements over what was recorded)
+//   view                which view of the page: absent for Explore (the neighbourhood of a resource at a time), `history` (the versions of the resource) or `query` (statements over what was recorded). A tab or a link made while the view was called `advanced` still opens it
 //   compare             the other end of a comparison of the neighbourhood between two times (Explore only): an instant or `live`. `at` is then the earlier end, and it must be given with it
 //
 // A parameter the page cannot read is ignored, and the page says so (`ignored`): a link that names a time it cannot read must not open on now without a word. The page keeps what it shows in the route (the model writes it back with `replace` and
@@ -40,8 +40,8 @@ export type GraphRequest = {
   readonly view: GraphPageView;
 };
 
-/** The views of the page: Explore, the neighbourhood of a resource at a time (the default), History, the versions of one resource, and Advanced, statements over what was recorded. */
-export type GraphPageView = 'explore' | 'history' | 'advanced';
+/** The views of the page: Explore, the neighbourhood of a resource at a time (the default), History, the versions of one resource, and Query, statements over what was recorded. */
+export type GraphPageView = 'explore' | 'history' | 'query';
 
 /** The parameters that were present and could not be read. */
 export type IgnoredParam = 'resource' | 'at' | 'depth' | 'view' | 'compare';
@@ -121,7 +121,8 @@ export function requestOf(params: Params): { readonly request: GraphRequest; rea
   }
 
   const viewText = textOf(params.view);
-  const view = viewText === '' || viewText === 'explore' ? 'explore' : viewText === 'history' || viewText === 'advanced' ? viewText : undefined;
+  // `advanced` is what the Query view was called: a route written then (a tab that was saved, a link that was copied) is read as the view it names, and the page writes `query` from then on.
+  const view = viewText === '' || viewText === 'explore' ? 'explore' : viewText === 'history' || viewText === 'query' ? viewText : viewText === 'advanced' ? 'query' : undefined;
   if (viewText !== '' && view === undefined) {
     ignored.push('view');
   }
@@ -132,14 +133,14 @@ export function requestOf(params: Params): { readonly request: GraphRequest; rea
     ignored.push('compare');
   }
 
-  // A statement reads as of one time: a link that says Advanced and a comparison is read without the comparison, and says so.
-  if (view === 'advanced' && compareAt !== undefined) {
+  // A statement reads as of one time: a link that says Query and a comparison is read without the comparison, and says so.
+  if (view === 'query' && compareAt !== undefined) {
     ignored.push('compare');
   }
 
   // A comparison has two ends, the earlier first: a link that names only the later one says so, and one that names them the wrong way round is read the right way round.
   let from = at;
-  let to = view === 'advanced' ? undefined : compareAt;
+  let to = view === 'query' ? undefined : compareAt;
   if (to !== undefined && from === undefined) {
     ignored.push('compare');
     to = undefined;

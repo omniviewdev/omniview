@@ -92,12 +92,18 @@ function CellView({ cell, type, read, link }: CellProps) {
   );
 }
 
-type ResultsProps = { readonly envelope: Envelope; readonly read: Reading; readonly link: LinkContext };
+type ResultsProps = {
+  /** What the rows answer: the statement that ran and the time it read. Another read of the same statement (Load more, another page size) is the same table, with its order. */
+  readonly of: string;
+  readonly envelope: Envelope;
+  readonly read: Reading;
+  readonly link: LinkContext;
+};
 
-export function Results({ envelope, read, link }: ResultsProps) {
-  // The sort is of the answer it was chosen in: another answer is in the order the statement gave it.
-  const [held, setHeld] = useState<{ readonly envelope: Envelope; readonly sort: DataTableSort } | undefined>();
-  const sort = held?.envelope === envelope ? held.sort : undefined;
+export function Results({ of, envelope, read, link }: ResultsProps) {
+  // The sort is of the statement it was chosen in, whatever page of its rows is shown: another statement is in the order it gave.
+  const [held, setHeld] = useState<{ readonly of: string; readonly sort: DataTableSort } | undefined>();
+  const sort = held?.of === of ? held.sort : undefined;
   const columns = envelope.columns.map((column, index): DataTableColumn<ResultRow> => {
     const numeric = isNumeric(envelope, index);
     return {
@@ -120,7 +126,7 @@ export function Results({ envelope, read, link }: ResultsProps) {
       columns={columns}
       sort={sort}
       onSortChange={(next) => {
-        setHeld({ envelope, sort: next });
+        setHeld({ of, sort: next });
       }}
       rowsAreImmutable
     />

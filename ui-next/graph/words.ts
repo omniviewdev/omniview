@@ -15,6 +15,9 @@ export const NOT_IN_THIS_BUILD = 'Resource history is not in this version of Omn
 
 const plural = (count: number, one: string, many: string): string => `${String(count)} ${count === 1 ? one : many}`;
 
+/** A count with its thousands set apart, the same in every locale: `1,000`. */
+export const grouped = (count: number): string => count.toLocaleString('en-US');
+
 /** A mark of the page: its name, which is its accessible name and the whole of its tip (a tip is a name), and the sentence behind it, which a screen reader reads and nothing draws. */
 export type Mark = { readonly label: string; readonly description: string };
 
@@ -27,7 +30,7 @@ export const LANDMARK = {
   toolbar: 'Graph view',
   versions: 'Versions of the resource',
   version: 'Version details',
-  advanced: 'Statements over the history',
+  query: 'Statements over the history',
   catalogue: 'What is recorded',
 } as const;
 
@@ -162,7 +165,7 @@ export const VIEWS = {
   label: 'Views of the graph',
   explore: 'Explore',
   history: 'History',
-  advanced: 'Advanced',
+  query: 'Query',
 } as const;
 
 export const HISTORY = {
@@ -525,7 +528,6 @@ export const STATUS_LINE = {
   resources: (count: number, atLeast = false): { readonly value: string; readonly label: string } => ({ value: `${String(count)}${atLeast ? '+' : ''}`, label: count === 1 ? 'resource' : 'resources' }),
   relationships: (count: number, atLeast = false): { readonly value: string; readonly label: string } => ({ value: `${String(count)}${atLeast ? '+' : ''}`, label: count === 1 ? 'relationship' : 'relationships' }),
   shown: (shown: number, read: number): { readonly value: string; readonly label: string } => ({ value: `${String(shown)}/${String(read)}`, label: 'shown' }),
-  readIn: (ms: number): string => `Read in ${String(ms)} ms`,
   /** The marks of the line: the label is the name and the whole of the tip, the description the sentence the line does not draw, for assistive technology. */
   marks: {
     cut: (names: readonly string[], cause: string): Mark => ({ label: limitsName(names), description: `${cause} Show fewer steps, hide kinds or start from a more specific resource to see the rest.` }),
@@ -678,6 +680,7 @@ export const LEGEND = {
     senseNotKnown: { name: 'Sense not known' },
     joinedToItself: { name: 'Joined to itself' },
     atLeast: { name: 'At least' },
+    limitReached: { name: 'Limit reached' },
   },
 } as const;
 
@@ -757,7 +760,7 @@ export const stateWords = {
 /** The name of an identity dimension as a label: `region` is `Region`. */
 export const dimensionLabel = (dimension: string): string => `${dimension.charAt(0).toUpperCase()}${dimension.slice(1)}`;
 
-// ---- The Advanced view ----
+// ---- The Query view ----
 
 /** The statement a person runs over what was recorded, and what came of it. A statement only reads. */
 export const STATEMENT = {
@@ -776,6 +779,8 @@ export const STATEMENT = {
     label: 'Time to read',
     live: 'Now',
     shown: (moment: string): string => `As of ${moment}`,
+    /** The time the statement names itself, with its AS OF: the name that is the tip of the chip that shows it in place of the control. */
+    own: 'Set by statement',
   },
   // The states of the result are a glyph and a title, and no tip: the sentence of each is `description`, what a screen reader reads after its title.
   idle: { icon: 'code', title: 'Run a statement', description: 'Write a statement over what was recorded, or start from an example, and run it with the button or with Command or Control and Enter. A statement only reads: it can’t change anything.' },
@@ -806,13 +811,23 @@ export const STATEMENT = {
     complete: { icon: 'list-filter', title: 'No match', description: 'The statement ran, and nothing matched.' },
     incomplete: { icon: 'circle-dashed', title: 'Maybe incomplete', description: 'Nothing was found in what could be read. The answer is not complete, so something may match.' },
   },
-  footerRows: (count: number): { readonly value: string; readonly label: string } => ({ value: String(count), label: count === 1 ? 'row' : 'rows' }),
+  /** The count of the footer: its thousands set apart, and `+` when something cut the rows and more exist. */
+  footerRows: (count: number, atLeast: boolean): { readonly value: string; readonly label: string } => ({ value: `${grouped(count)}${atLeast ? '+' : ''}`, label: count === 1 && !atLeast ? 'row' : 'rows' }),
+  /** How many rows a run is asked for: the label is the name of the control and its tip, and an option says its rows. */
+  pageSize: { label: 'Page size', option: (rows: number): string => `${grouped(rows)} per page` },
+  /** Asks for the next step of rows: the name of the button, and the reason it does nothing once the steps are used up. */
+  more: { label: 'Load more', maximum: 'Maximum reached' },
+  /** The tip of the statement's own LIMIT in the footer, which selects the clause in the editor. */
+  limit: 'Select clause',
+  /** The dialog that asks before an example replaces a statement that was edited and has not run: a dialog may hold words. */
+  replace: { title: 'Replace statement', message: 'The statement was edited and has not run.', confirm: 'Replace' },
+  /** How long a read took, in the line under the result. */
+  took: (ms: number): string => (ms >= 1_000 ? `${(ms / 1_000).toFixed(1)} s` : `${String(ms)} ms`),
   /** The marks of an answer that are not a note: a glyph with a name, which is the whole of its tip, and the sentence behind it for assistive technology. */
   marks: {
-    changed: { label: 'Out of date', description: 'The statement was changed after it ran. What follows is the answer to the statement as it was.' },
-    complete: { label: 'Complete', description: 'Nothing was left out.' },
+    /** The statement was edited after it ran: a pencil in the toolbar with this name, and the sentence behind it for assistive technology. */
+    edited: { label: 'Edited', description: 'The statement was edited after it ran. What follows is the answer to the statement as it was.' },
     unsure: { label: 'Maybe incomplete', description: 'It is not known whether the answer is complete.' },
-    timeUnknown: { label: 'Time unknown', description: 'The time it read is not known.' },
     /** The mark under the result of an answer that holds times that are only bounds: `rows` says what a counted row has, `instants` what the cells of bare instants can’t say. */
     ranges: {
       label: 'Times are ranges',
@@ -827,11 +842,6 @@ export const STATEMENT = {
     partialTitle: 'Partly observed',
     partial: (kinds: readonly string[], others: boolean): string => `${kinds.join(', ')}${others ? ' and others' : ''} ${kinds.length === 1 && !others ? 'was' : 'were'} not observed for part of the time the statement reads, so rows may be missing: that is unknown, not absent.`,
     partialUnnamed: 'Some of what the statement reads was not observed for part of the time it reads, so rows may be missing: that is unknown, not absent.',
-    limitTitle: 'Limit',
-    limit: 'The statement says LIMIT, and it held back more rows. Raise it or take it away to see them.',
-    instantTitle: 'Time not applied',
-    ignored: (moment: string): string => `This statement reads the state now, so it doesn’t take the time shown, ${moment}.`,
-    overridden: (moment: string): string => `The statement says AS OF ${moment}, which takes the place of the time shown.`,
     /** A label of the statement is the name this page gives a kind, and the history names the kind by its token: `tokens` are written as a statement writes them. The title is the tip of the button that puts the token in. */
     kindTitle: 'Kind token',
     kind: (name: string, tokens: readonly string[], others: boolean): string =>

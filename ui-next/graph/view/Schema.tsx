@@ -108,7 +108,7 @@ function connectionRows(state: GraphSnapshot, say: Say): readonly InspectorPanel
   return rows.flatMap(([label, value]) => (value === undefined ? [] : [{ label, value }]));
 }
 
-/** The resources centred earlier in this window, as chips that open them: each is a link to Explore on the resource, as a resource in the Advanced view's answer is. */
+/** The resources centred earlier in this window, as chips that open them: each is a link to Explore on the resource, as a resource in the Query view's answer is. */
 function Recent({ state }: { readonly state: GraphSnapshot }) {
   const { recent } = state.schema;
   if (recent.length === 0) {
@@ -179,7 +179,7 @@ function JoinRow({ join, state, map }: { readonly join: KindJoin; readonly state
   const other = map.byToken.get(join.other);
   const name = other?.name ?? state.kindName(join.other);
   const word = join.direction === 'none' ? relationshipTitle(join.type) : relationshipSense(join.type, join.direction === 'out' ? 'out' : 'up');
-  const { provider } = state.advanced;
+  const { provider } = state.query;
   return (
     <li className={styles.relation}>
       <Badge icon={JOIN_GLYPHS[join.direction]} label={SCHEMA.kind[join.direction]} focusable={false} />
@@ -197,7 +197,7 @@ function KindCard({ model, state, say, kind, map }: Props & { readonly say: Say;
   const announce = useMaybeNotices()?.announcer.polite.announce;
   const joins = joinsOfKind(map.joins, kind.token);
   const keys = labelKeysOf(schema.labelKeys.carriers, kind.token);
-  const { provider } = state.advanced;
+  const { provider } = state.query;
   const status: InspectorPanelProps['status'] = kind.referred || kind.state === undefined || kind.state === 'recording' ? undefined : { role: KIND_ROLES[kind.state], label: typeStateLabel(kind.state) };
   // The dot is Recording, and the dotted ring a kind that a relationship only names, as on the map; every other state is a status.
   const mark = kind.referred ? <Marks marks={[{ icon: 'circle-dashed', label: SCHEMA.referred }]} /> : kind.state === 'recording' ? <Recording>{CONNECTION.recording}</Recording> : undefined;

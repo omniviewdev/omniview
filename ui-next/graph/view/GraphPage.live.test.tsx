@@ -184,8 +184,8 @@ describe('the Graph page, told nothing', () => {
     expect(counts(made).history).toBe(before.history + 1);
   });
 
-  it('makes no call in ten minutes of the Advanced view', async () => {
-    const made = mount({ plugin: PLUGIN, connection: 'north', view: 'advanced' });
+  it('makes no call in ten minutes of the Query view', async () => {
+    const made = mount({ plugin: PLUGIN, connection: 'north', view: 'query' });
     await act(async () => {
       made.history.calls.info[0]?.resolve(info());
       await settle();

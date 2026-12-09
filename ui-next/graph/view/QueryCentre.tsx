@@ -1,7 +1,7 @@
-import { Button, Chip, CodeEditor, Disclosure, EmptyState, KeyValue, Notice, runChord, Select, Status, StatusSummary, tip, WorkspaceToolbar } from '@omniviewdev/kit';
+import { Button, Chip, CodeEditor, Disclosure, EmptyState, KeyValue, Notice, runChord, Select, Status, StatusSummary, tip, WorkspaceToolbar, type CodeEditorSelection } from '@omniviewdev/kit';
 import { useId, useState } from 'react';
-import { failureRowsOf, statementFooterOf, statementNotesOf, type StatementNote } from '../core/advanced';
-import { completionOf, STATEMENT_LANGUAGE } from '../core/language';
+import { failureRowsOf, isEdited, ownTimeOf, runIsPrimary, statementFooterOf, statementNotesOf, type StatementFooter, type StatementNote } from '../core/query';
+import { completionOf, limitOf, STATEMENT_LANGUAGE } from '../core/language';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { connectionName, ignoredBanners, type Say } from '../core/present';
 import type { StatementView } from '../core/statement';
@@ -13,18 +13,20 @@ import styles from './Page.module.css';
 import { Results } from './Results';
 import { Screen } from './States';
 
-// The Advanced view: a statement over what the history recorded, run on the person's word, and what came of it. The toolbar runs (and cancels while it runs) and says which time the statement reads as of; the editor takes the text (a refusal marks where the text is
-// wrong); the result is the answer's table, or the state that is not one (running, cancelled, denied, failed, refused, an answer this version cannot read, no history for the time, no rows), each a glyph and a title. What the answer leaves out is a mark under it, beside
-// the row count, and a tip is its name. No sentence stands on the view: what a mark means beyond its name is in the Legend, behind the overflow menu. A choice is a call on the model.
+// The Query view: a statement over what the history recorded, run on the person's word, and what came of it. The toolbar runs (and cancels while it runs) and says which time the statement reads as of; the editor takes the text (a refusal marks where the text is
+// wrong); the result is the answer's table, or the state that is not one (running, cancelled, denied, failed, refused, an answer this version cannot read, no history for the time, no rows), each a glyph and a title. Under the result is the footer of a grid: the count with what
+// the answer leaves out as marks, the statement's own LIMIT as a token that selects the clause, the page size and Load more, and the time it read and how long it took. A statement that was edited after it ran dims its answer and shows a pencil, and Run is the main command.
+// A tip is a name: no sentence stands on the view, and what a mark means beyond its name is in the Legend, behind the overflow menu. A choice is a call on the model.
 
 type PanelProps = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say };
 type NotedProps = PanelProps & { readonly notes: readonly StatementNote[] };
 
-function Toolbar({ model, state, say, notes }: NotedProps) {
-  const { advanced, request, ui } = state;
-  const running = advanced.view.kind === 'running';
-  const empty = advanced.text.trim() === '';
-  const changed = notes.find((note) => note.id === 'changed');
+function Toolbar({ model, state, say }: PanelProps) {
+  const { query, request, ui } = state;
+  const running = query.view.kind === 'running';
+  const empty = query.text.trim() === '';
+  // A statement that names its own time (AS OF) reads that one: the time shown does not apply, so the toolbar says which time it is, and there is nothing to choose.
+  const own = ownTimeOf(query.text, say);
   // The chord that runs it, written by the editor's own rule (the one that decides the key it answers to): the one second line of the tip of Run.
   const [chord] = useState(() => runChord());
   return (
@@ -32,7 +34,7 @@ function Toolbar({ model, state, say, notes }: NotedProps) {
       label={STATEMENT.landmark}
       end={
         <>
-          <Marks marks={changed === undefined ? [] : [{ icon: 'clock', tone: 'warning', label: changed.title, description: changed.message }]} />
+          <Marks marks={isEdited(query) ? [{ icon: 'pencil', ...STATEMENT.marks.edited }] : []} />
           <Chip tone="neutral" icon="eye">
             {STATEMENT.readOnly}
           </Chip>
@@ -40,11 +42,15 @@ function Toolbar({ model, state, say, notes }: NotedProps) {
         </>
       }
     >
-      <Button variant="primary" icon="play" busy={running} disabledReason={empty ? STATEMENT.emptyReason : undefined} {...tip(STATEMENT.run, { shortcut: chord })} onClick={model.runStatement}>
+      <Button variant={runIsPrimary(query) ? 'primary' : 'secondary'} icon="play" busy={running} disabledReason={empty ? STATEMENT.emptyReason : undefined} {...tip(STATEMENT.run, { shortcut: chord })} onClick={model.runStatement}>
         {STATEMENT.run}
       </Button>
       {running ? <Button onClick={model.cancelStatement}>{STATEMENT.cancel}</Button> : null}
-      {request.at === undefined ? (
+      {own !== undefined ? (
+        <Chip tone="neutral" icon="clock" mono={own.written} tip={STATEMENT.at.own}>
+          {own.text}
+        </Chip>
+      ) : request.at === undefined ? (
         <Chip tone="neutral" icon="clock">
           {STATEMENT.at.live}
         </Chip>
@@ -72,7 +78,7 @@ function refusalLine(view: Extract<StatementView, { readonly kind: 'refused' }>)
 }
 
 function Result({ model, state, say, notes }: NotedProps) {
-  const { view } = state.advanced;
+  const { view } = state.query;
   switch (view.kind) {
     case 'idle':
       return (
@@ -189,21 +195,68 @@ function Result({ model, state, say, notes }: NotedProps) {
       }
 
       const { meta } = envelope;
-      return <Results envelope={envelope} read={{ kindName: state.kindName, say }} link={{ plugin: state.request.plugin, connection: state.request.connection, provider: state.advanced.provider, asOf: meta.live || meta.asOf === '' ? undefined : meta.asOf }} />;
+      // The rows are the answer to the statement that ran, at the time it read: another read of the same statement (Load more, another page size) is the same table, so its order and its scroll stay.
+      const of = state.query.sent === undefined ? '' : `${state.query.sent.at}\n${state.query.sent.text}`;
+      return <Results of={of} envelope={envelope} read={{ kindName: state.kindName, say }} link={{ plugin: state.request.plugin, connection: state.request.connection, provider: state.query.provider, asOf: meta.live || meta.asOf === '' ? undefined : meta.asOf }} />;
     }
   }
 }
 
-export function AdvancedPanel({ model, state, say }: PanelProps) {
+type FooterProps = { readonly model: GraphModel; readonly footer: StatementFooter; readonly again: boolean; readonly onLimit: (() => void) | undefined };
+
+/**
+ * The line under the result, as the footer of a database tool's grid is: the count and the marks of what the answer may get wrong, the statement's own LIMIT as a token (it selects the clause in the editor while the editor still has one), the page size and
+ * Load more, and at the other end the time it read and how long it took. Load more is there only while the rows are what cut the answer, and says why it does nothing once the steps are used up.
+ */
+function Footer({ model, footer, again, onLimit }: FooterProps) {
+  const { more } = footer;
+  return (
+    <div className={styles.status} data-graph-part="result-footer">
+      <div className={styles.footerStart}>
+        <StatusSummary label={STATEMENT.footer} items={footer.start} />
+        {footer.limit === undefined ? null : onLimit === undefined ? (
+          <Chip tone="neutral" mono>
+            {footer.limit}
+          </Chip>
+        ) : (
+          <Chip tone="neutral" mono tip={STATEMENT.limit} onClick={onLimit}>
+            {footer.limit}
+          </Chip>
+        )}
+        <span className={styles.pageSize}>
+          <Select
+            label={STATEMENT.pageSize.label}
+            value={footer.size}
+            options={footer.sizes}
+            onValueChange={(value) => {
+              model.setStatementRows(Number(value));
+            }}
+          />
+        </span>
+        {more === undefined ? null : (
+          <Button size="row" icon="plus" busy={again} disabledReason={more.kind === 'maximum' ? STATEMENT.more.maximum : undefined} onClick={model.loadMoreRows}>
+            {STATEMENT.more.label}
+          </Button>
+        )}
+      </div>
+      <StatusSummary label={STATEMENT.footerEnd} items={footer.end} />
+    </div>
+  );
+}
+
+export function QueryPanel({ model, state, say }: PanelProps) {
   const id = useId();
-  const { advanced } = state;
-  const notes = statementNotesOf(state, say);
+  const { query } = state;
+  const notes = statementNotesOf(state);
   const footer = statementFooterOf(state, say);
   const ignored = ignoredBanners(state);
+  // What the editor is asked to select: each press of the LIMIT is a new request, and the same one is never asked twice. The range is read from the text as it is now, so a statement that was edited since it ran still finds its clause, and one that has none now selects nothing.
+  const [selected, setSelected] = useState<CodeEditorSelection | undefined>();
+  const limit = footer?.limit === undefined ? undefined : limitOf(query.text);
   return (
     <>
       <div className={styles.toolbar}>
-        <Toolbar model={model} state={state} say={say} notes={notes} />
+        <Toolbar model={model} state={state} say={say} />
       </div>
       <Banners banners={ignored} run={() => undefined} />
       <div className={styles.editor}>
@@ -212,21 +265,30 @@ export function AdvancedPanel({ model, state, say }: PanelProps) {
           language={STATEMENT_LANGUAGE}
           completion={completionOf(state)}
           accessibleLabel={STATEMENT.editor}
-          value={advanced.text}
+          value={query.text}
           onChange={model.setStatement}
-          markers={advanced.markers}
+          markers={query.markers}
+          select={selected}
           onRun={model.runStatement}
           wrap
         />
       </div>
-      <div className={styles.results} role="region" aria-label={STATEMENT.results} data-graph-stale={notes.some((note) => note.id === 'changed') ? 'true' : undefined}>
+      <div className={styles.results} role="region" aria-label={STATEMENT.results} aria-busy={query.again ? 'true' : undefined} data-graph-stale={isEdited(query) ? 'true' : undefined}>
         <Result model={model} state={state} say={say} notes={notes} />
       </div>
-      {footer.start.length === 0 ? null : (
-        <div className={styles.status}>
-          <StatusSummary label={STATEMENT.footer} items={footer.start} />
-          <StatusSummary label={STATEMENT.footerEnd} items={footer.end} />
-        </div>
+      {footer === undefined ? null : (
+        <Footer
+          model={model}
+          footer={footer}
+          again={query.again}
+          onLimit={
+            limit === undefined
+              ? undefined
+              : () => {
+                setSelected({ start: limit.start, end: limit.end });
+              }
+          }
+        />
       )}
     </>
   );

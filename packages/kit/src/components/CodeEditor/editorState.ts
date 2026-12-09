@@ -145,6 +145,9 @@ export type CodeEditorMarker = {
   readonly message: string;
 };
 
+/** A place in the text the editor holds, as offsets of UTF-16 units: from `start` up to `end`. An offset past the end of the text is the end of it. */
+export type CodeEditorSelection = { readonly start: number; readonly end: number };
+
 export type CodeEditorProps = {
   /** Document identity within the workspace. Change it to replace the draft and its undo history. */
   readonly uri: string;
@@ -168,6 +171,8 @@ export type CodeEditorProps = {
   readonly markers?: readonly CodeEditorMarker[] | undefined;
   /** Command or Control and Enter while the editor has the focus and no composition is in progress: the person asks to run what they wrote. `runChord()` writes the chord for a control that offers the same. */
   readonly onRun?: (() => void) | undefined;
+  /** Selects a place in the text and gives the editor the focus, so that the caller can point at a clause it names (a control that stands for it). A new object asks again, even for the same place; the same object never does. A range past the end of the text ends at the end of it. */
+  readonly select?: CodeEditorSelection | undefined;
   /** What the caller offers at the caret, for a language it defines: a view of what is in memory now, called for each request. Without it the editor offers nothing. */
   readonly completion?: EditorCompletion | undefined;
   /** Wrap long lines to the width of the editor instead of scrolling sideways. It is where the editor starts, and what it goes back to when the caller changes it: the Wrap command of the toolbar still switches it, and what the person chose stands until the caller asks for the other. The text is not changed, and a line and a column stay those of the text, so a marker is under the same character wrapped or not. Default: off. */

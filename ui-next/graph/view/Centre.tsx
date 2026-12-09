@@ -5,7 +5,7 @@ import type { GraphModel, GraphSnapshot } from '../core/model';
 import { bannersOf, canvasLabelOf, canvasOf, compareBannersOf, connectionName, failureRows, ignoredBanners, presetOptionsOf, statusLineOf, whereAt, type BannerAction, type CanvasPlan, type Say } from '../core/present';
 import { schemaBannersOf, schemaFailureRows, schemaStatusOf } from '../core/schema';
 import { AXIS, CANVAS, COMPARE, FAILURE, LANDMARK, stateWords, TOOLBAR } from '../words';
-import { AdvancedPanel } from './AdvancedCentre';
+import { QueryPanel } from './QueryCentre';
 import { Banners } from './Banners';
 import { CompareToggle, RangeAxis } from './Compare';
 import { HistoryPanel } from './HistoryCentre';
@@ -283,14 +283,14 @@ function ExplorePanel({ model, state, say, timeZone }: CentreProps) {
 }
 
 /** The panel of the view that is shown, and the name of the landmark it is. */
-const LANDMARKS = { explore: LANDMARK.canvas, history: LANDMARK.versions, advanced: LANDMARK.advanced } as const;
+const LANDMARKS = { explore: LANDMARK.canvas, history: LANDMARK.versions, query: LANDMARK.query } as const;
 
 function Panel(props: CentreProps) {
   switch (props.state.request.view) {
     case 'history':
       return <HistoryPanel model={props.model} state={props.state} timeZone={props.timeZone} />;
-    case 'advanced':
-      return <AdvancedPanel model={props.model} state={props.state} say={props.say} />;
+    case 'query':
+      return <QueryPanel model={props.model} state={props.state} say={props.say} />;
     case 'explore':
       return <ExplorePanel {...props} />;
   }

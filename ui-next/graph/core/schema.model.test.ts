@@ -3,7 +3,8 @@ import { addressKeyOf, paramsOf } from '../route';
 import { address, answerRows, catalogOf, CONNECTION, joinsAnswer, match, matches, opened, PLUGIN, REQUEST, settle, type World } from '../testing';
 import { CARRIERS_STATEMENT } from './carriers';
 import { JOINS_STATEMENT } from './joins';
-import { FIND_PAGE, STATEMENT_ROWS } from './model';
+import { FIND_PAGE } from './model';
+import { LIST_ROWS } from './statement';
 import type { SchemaMap } from './schema';
 
 // The first open in the model: Explore with nothing centred, on a connection that records, now. It reads what the connection records, what the history holds and how the kinds are joined, which way each relationship reads included, in one statement, and reads again
@@ -46,7 +47,7 @@ describe('what the first open reads', () => {
     expect(counts(made)).toEqual({ info: 1, neighbourhood: 0, changes: 0, coverage: 0, history: 0, find: 0, statement: 0, joins: 1, carriers: 0, catalog: 1 });
     expect(made.host.calls.joins[0]?.request).toMatchObject({ text: JOINS_STATEMENT });
     expect(made.host.calls.joins[0]?.request.maxRows).toBeGreaterThan(0);
-    expect(made.host.calls.joins[0]?.request.maxRows).toBeLessThanOrEqual(STATEMENT_ROWS);
+    expect(made.host.calls.joins[0]?.request.maxRows).toBeLessThanOrEqual(LIST_ROWS);
   });
 
   it('reads no more when the answers are in: the sense of each relationship came with the joins', async () => {

@@ -5,11 +5,11 @@ import { ENVELOPE_VERSION, readEnvelope, type Envelope } from './envelope';
 import type { Problem } from './problem';
 import { isRecord } from './wire';
 
-// What the Advanced view knows of a statement it ran: what it sent, and what came of it. The states are told apart so that none is drawn as another: a statement that was refused with a place in it, one the host would not run here (denied), one that
+// What the Query view knows of a statement it ran: what it sent, and what came of it. The states are told apart so that none is drawn as another: a statement that was refused with a place in it, one the host would not run here (denied), one that
 // failed, one that was cancelled, a time before the history starts, an answer the page cannot read (an envelope of a version it does not know, or one that is not what the seam says), and an answer that was read, which may be cut, partial or empty.
 
-/** What was sent: the text, with every line break a line feed, and the instant it was asked to read as of (`''`: now). */
-export type Sent = { readonly text: string; readonly at: string };
+/** What was sent: the text, with every line break a line feed, the instant it was asked to read as of (`''`: now), and how many rows it was asked for. */
+export type Sent = { readonly text: string; readonly at: string; readonly rows: number };
 
 export type StatementView =
   /** Nothing has been run in this tab. */
@@ -69,4 +69,35 @@ export function failureOf(problem: Problem, sent: Sent, historyStart: string): S
     case 'other':
       return { kind: 'failed', problem };
   }
+}
+
+/** The rows a statement is asked for, by the step the person chose: the size of the page of its result, and the rungs that Load more climbs. The last is the most the host returns (`graphhistory.MaxStatementRows`: 10 000). */
+export const STATEMENT_SIZES = [100, 500, 1_000, 5_000, 10_000] as const;
+
+/** Where a statement starts: 500 rows, which the table draws at once and the history reads in half the work of the 1 000 the page asked for before. */
+export const STATEMENT_PAGE = 500;
+
+/** The most rows the page asks for in the reads of its own that the examples are made from (how the kinds are joined, which carry which label keys): the host's own default. A statement of the person is asked for `STATEMENT_PAGE` rows, and more when they ask. */
+export const LIST_ROWS = 1_000;
+
+/** What Load more does for the answer that is shown: it asks for the next step (`available`), or cannot (`maximum`: the answer was cut at the most the host returns). None when it has nothing to do: the answer is whole, or what cut it is not the number of rows. */
+export type More = { readonly kind: 'available'; readonly rows: number } | { readonly kind: 'maximum' };
+
+/**
+ * Whether the rows of the shown answer, and no other bound, are what cut it: the history says it cut the rows (`rows`, and no other cause beside it), the answer holds as many as it was asked for, and the statement's own `LIMIT` did not hold it back. Then more rows
+ * exist, and asking for more shows them. When another bound cut it (the scan, the nodes, the depth), or a step of the statement stopped at its own limit with fewer rows than it was asked for, or the statement's `LIMIT` is what stopped it, more rows are not what
+ * the person needs: narrowing the statement is, and nothing here offers more.
+ */
+export function moreRowsOf(view: StatementView, sent: Sent | undefined): More | undefined {
+  if (view.kind !== 'ready' || sent === undefined) {
+    return undefined;
+  }
+
+  const { meta, rows } = view.envelope;
+  if (meta.cut.length === 0 || meta.cut.some((cause) => cause !== 'rows') || meta.limitReached || rows.length < (meta.maxRows ?? sent.rows)) {
+    return undefined;
+  }
+
+  const next = STATEMENT_SIZES.find((size) => size > sent.rows);
+  return next === undefined ? { kind: 'maximum' } : { kind: 'available', rows: next };
 }

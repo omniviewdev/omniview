@@ -5,6 +5,7 @@ export type {
   CodeEditorPresentation,
   CodeEditorPresentationMark,
   CodeEditorProps,
+  CodeEditorSelection,
   EditorCompletion,
   EditorCompletionItem,
   EditorCompletionKind,

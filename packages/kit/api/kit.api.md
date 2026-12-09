@@ -309,8 +309,15 @@ export type CodeEditorProps = {
     readonly onDismiss?: (() => void) | undefined;
     readonly markers?: readonly CodeEditorMarker[] | undefined;
     readonly onRun?: (() => void) | undefined;
+    readonly select?: CodeEditorSelection | undefined;
     readonly completion?: EditorCompletion | undefined;
     readonly wrap?: boolean | undefined;
+};
+
+// @public
+export type CodeEditorSelection = {
+    readonly start: number;
+    readonly end: number;
 };
 
 // @public

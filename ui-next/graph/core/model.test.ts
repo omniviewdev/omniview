@@ -612,7 +612,7 @@ describe('the selection and the inspector', () => {
   it('starts from the defaults when the memory is not what the model wrote', () => {
     const made = world({ memory: { display: 3, hiddenKinds: 'x', preset: 'forever', selection: { kind: 'planet' } } });
 
-    expect(made.model.getSnapshot().ui).toEqual({ display: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, finderRemoved: undefined, statementAt: 'shown' });
+    expect(made.model.getSnapshot().ui).toEqual({ display: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, finderRemoved: undefined, statementAt: 'shown', statementRows: 500 });
   });
 
   it('draws the graph without a kind that is turned off, without reading again', async () => {

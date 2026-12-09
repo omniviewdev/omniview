@@ -309,8 +309,8 @@ function Recorded({ state, say }: { readonly state: GraphSnapshot; readonly say:
 
 /** The body of the pane: the finder, the filters and what is recorded; while two times are compared the changes between them take its place, since a finder finds at one time and a comparison is about two. */
 function Listing({ model, state, say, timeZone }: FinderProps & { readonly timeZone: string | undefined }) {
-  // The Advanced view reads statements, not a resource: the pane lists what the history holds, which a statement is written from.
-  if (state.request.view === 'advanced') {
+  // The Query view reads statements, not a resource: the pane lists what the history holds, which a statement is written from.
+  if (state.request.view === 'query') {
     return <Catalogue model={model} state={state} />;
   }
 
@@ -338,7 +338,7 @@ function Listing({ model, state, say, timeZone }: FinderProps & { readonly timeZ
 
 export function Explorer({ model, state, say, timeZone }: FinderProps & { readonly timeZone: string | undefined }) {
   return (
-    <aside className={styles.explorer} aria-label={state.request.view === 'advanced' ? LANDMARK.catalogue : LANDMARK.explorer}>
+    <aside className={styles.explorer} aria-label={state.request.view === 'query' ? LANDMARK.catalogue : LANDMARK.explorer}>
       <div className={styles.head}>
         <Connection model={model} state={state} />
       </div>

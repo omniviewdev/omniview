@@ -174,6 +174,20 @@
     padding: var(--ov-spacing-8) var(--ov-spacing-12) var(--ov-spacing-12);
   }
 
+  /* The footer of the result, as the footer of a grid is: the count with its marks, the statement's own LIMIT, the page size and Load more at one end, the time and how long it took at the other. */
+  .footerStart {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-4) var(--ov-spacing-12);
+    min-inline-size: 0;
+  }
+
+  .pageSize {
+    flex: none;
+    inline-size: 148px;
+  }
+
   /* A state of the page: the history is off, nothing is recorded, a connection is to be chosen. Centred in the pane, with the way out under it. */
   .screen {
     display: flex;
@@ -419,7 +433,7 @@
     font-size: var(--ov-fs-12);
   }
 
-  /* The Advanced view: the editor has the height of a few lines of a statement, the notes and the result take what is left, and the line under the result is the status line. The result is the answer's table, or the state that is not one. */
+  /* The Query view: the editor has the height of a few lines of a statement, the notes and the result take what is left, and the line under the result is the status line. The result is the answer's table, or the state that is not one. */
   .editor {
     flex: none;
     box-sizing: border-box;
@@ -443,9 +457,9 @@
     min-block-size: 0;
   }
 
-  /* The answer of an earlier statement, while the text in the editor is another: dimmed, and marked out of date in the toolbar. */
+  /* The answer of an earlier statement, while the text in the editor is another: dimmed to the opacity the kit gives what is not current (a dimmed edge of the graph is .35, a disabled band of the time axis about .45), so that the rows read as past in every theme, and marked in the toolbar. */
   .results[data-graph-stale='true'] {
-    opacity: 0.6;
+    opacity: 0.4;
   }
 
   .catalogueMarks {

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { answerRows, catalogOf, CONNECTION, COMPLETE, info, PLUGIN, recording, refusal, settle, WIRE_TIME, wireNode, world, type World } from '../testing';
 import type { GraphHistoryCatalog } from '@omniviewdev/runtime/models';
-import { catalogueOf, examplesOf, failureRowsOf, statementFooterOf, statementNotesOf, type StatementNote } from './advanced';
+import { catalogueOf, examplesOf, failureRowsOf, isEdited, ownTimeOf, replacesUnrun, runIsPrimary, statementFooterOf, statementNotesOf, type StatementNote } from './query';
 import { instantOfWire } from './envelope';
 import type { Carrier } from './carriers';
 import type { Join } from './joins';
 import { sayOf } from './present';
 
-// What the Advanced view says: the examples and lists made from what the history holds, the notes about an answer, the line under the result and the facts of a failure. The answers come through the model, as they do in the page.
+// What the Query view says: the examples and lists made from what the history holds, the notes about an answer, the line under the result, what the toolbar says of a statement that was edited since it ran, and the facts of a failure. The answers come through the model, as they do in the page.
 
 const NOW = '1795000000000000';
 const say = sayOf('utc', 'UTC', NOW);
@@ -16,13 +16,13 @@ const kindName = (type: string): string => NAMES.get(type) ?? type;
 
 type Answer = Parameters<World['host']['calls']['statement'][number]['resolve']>[0] | { readonly reject: unknown };
 
-/** The page on the Advanced view after a statement was run and answered with `answer`. `read` is what the page read besides: the statement that was run, the names of the kinds, and what the history holds (not read when none is given). */
+/** The page on the Query view after a statement was run and answered with `answer`. `read` is what the page read besides: the statement that was run, the names of the kinds, and what the history holds (not read when none is given). */
 async function answered(
   answer: Answer,
   params: Record<string, string> = {},
-  read: { readonly text?: string; readonly names?: ReadonlyMap<string, string>; readonly catalog?: GraphHistoryCatalog } = {},
+  read: { readonly text?: string; readonly names?: ReadonlyMap<string, string>; readonly catalog?: GraphHistoryCatalog; readonly rows?: number } = {},
 ): Promise<World> {
-  const made = world({ params: { plugin: PLUGIN, connection: CONNECTION, view: 'advanced', ...params } });
+  const made = world({ params: { plugin: PLUGIN, connection: CONNECTION, view: 'query', ...params } });
   made.attach();
   made.host.calls.info[0]?.resolve(info());
   await settle();
@@ -32,6 +32,10 @@ async function answered(
   }
 
   await settle();
+  if (read.rows !== undefined) {
+    made.model.setStatementRows(read.rows);
+  }
+
   made.model.setStatement(read.text ?? 'MATCH (n) RETURN n.name LIMIT 5');
   made.model.runStatement();
   if ('reject' in answer) {
@@ -66,10 +70,10 @@ describe('the examples', () => {
     expect(examples.map((example) => example.id)).toEqual(['some', 'list', 'joined', 'relationship', 'label']);
     expect(examples.map((example) => example.text)).toEqual([
       'MATCH (n) RETURN n LIMIT 25',
-      'MATCH (n:`widgets`) RETURN n.name AS name, n.scope AS scope LIMIT 50',
-      'MATCH (a:`sprockets`)-[r]-(b) RETURN a.name AS resource, type(r) AS relationship, b.kind AS kind, b.name AS other LIMIT 50',
-      'MATCH (a:`sprockets`)-[r:`owns`]-(b:`widgets`) RETURN r LIMIT 50',
-      'MATCH (n:`sprockets`) WHERE n.labels.`app` IS NOT NULL RETURN n.name AS name, n.scope AS scope, n.labels.`app` AS value LIMIT 50',
+      'MATCH (n:`widgets`) RETURN n.name AS name, n.scope AS scope',
+      'MATCH (a:`sprockets`)-[r]-(b) RETURN a.name AS resource, type(r) AS relationship, b.kind AS kind, b.name AS other',
+      'MATCH (a:`sprockets`)-[r:`owns`]-(b:`widgets`) RETURN r',
+      'MATCH (n:`sprockets`) WHERE n.labels.`app` IS NOT NULL RETURN n.name AS name, n.scope AS scope, n.labels.`app` AS value',
     ]);
     expect(examples.map((example) => example.title)).toEqual(['Some resources', 'List Widget', 'Joins of Sprocket', 'Resources joined by “owns”', 'Sprocket label “app”']);
   });
@@ -87,21 +91,21 @@ describe('the examples', () => {
     expect(examples.find((example) => example.id === 'list')?.text).toContain('`a`');
 
     const tied = examplesOf(catalogOf(), [join('owns', 'widgets', 'sprockets', 4), join('owns', 'sprockets', 'widgets', 4)], CARRIERS, kindName);
-    expect(tied.find((example) => example.id === 'relationship')?.text).toBe('MATCH (a:`sprockets`)-[r:`owns`]-(b:`widgets`) RETURN r LIMIT 50');
+    expect(tied.find((example) => example.id === 'relationship')?.text).toBe('MATCH (a:`sprockets`)-[r:`owns`]-(b:`widgets`) RETURN r');
   });
 
   it('start what follows a relationship from the end of the join that holds the fewer resources, since the history reads a statement from only part of a numerous kind, and the other end when the kind is not in the list', () => {
     const fewer = examplesOf(catalogOf(), [join('owns', 'widgets', 'sprockets', 5)], CARRIERS, kindName);
-    expect(fewer.find((example) => example.id === 'relationship')?.text).toBe('MATCH (a:`sprockets`)-[r:`owns`]-(b:`widgets`) RETURN r LIMIT 50');
+    expect(fewer.find((example) => example.id === 'relationship')?.text).toBe('MATCH (a:`sprockets`)-[r:`owns`]-(b:`widgets`) RETURN r');
 
     const unlisted = examplesOf(catalogOf(), [join('owns', 'gadgets', 'sprockets', 5)], CARRIERS, kindName);
-    expect(unlisted.find((example) => example.id === 'relationship')?.text).toBe('MATCH (a:`sprockets`)-[r:`owns`]-(b:`gadgets`) RETURN r LIMIT 50');
+    expect(unlisted.find((example) => example.id === 'relationship')?.text).toBe('MATCH (a:`sprockets`)-[r:`owns`]-(b:`gadgets`) RETURN r');
   });
 
   it('are made from a join of the most numerous relationship, and of another when the history tells of no join of it', () => {
     const other = examplesOf(catalogOf(), [join('runs_on', 'widgets', 'sprockets', 2)], CARRIERS, kindName);
 
-    expect(other.find((example) => example.id === 'relationship')?.text).toBe('MATCH (a:`sprockets`)-[r:`runs_on`]-(b:`widgets`) RETURN r LIMIT 50');
+    expect(other.find((example) => example.id === 'relationship')?.text).toBe('MATCH (a:`sprockets`)-[r:`runs_on`]-(b:`widgets`) RETURN r');
     expect(other.find((example) => example.id === 'relationship')?.title).toBe('Resources joined by “runs on”');
   });
 
@@ -110,7 +114,7 @@ describe('the examples', () => {
     const rows = [join('owns', 'widgets', 'gadgets', 3), join('owns', 'widgets', 'gadgets', 3, null), join('owns', 'sprockets', 'gadgets', 5)];
     const examples = examplesOf(catalogOf(), rows, CARRIERS, kindName);
 
-    expect(examples.find((example) => example.id === 'relationship')?.text).toBe('MATCH (a:`widgets`)-[r:`owns`]-(b:`gadgets`) RETURN r LIMIT 50');
+    expect(examples.find((example) => example.id === 'relationship')?.text).toBe('MATCH (a:`widgets`)-[r:`owns`]-(b:`gadgets`) RETURN r');
   });
 
   it('are the ones that need no join when the history has told of none, and never one that may read nothing', () => {
@@ -124,7 +128,7 @@ describe('the examples', () => {
 
 describe('the example of a label', () => {
   const label = (catalog: GraphHistoryCatalog, carriers: readonly Carrier[]) => examplesOf(catalog, JOINS, carriers, kindName).find((example) => example.id === 'label');
-  const text = (kind: string, key: string) => `MATCH (n:\`${kind}\`) WHERE n.labels.\`${key}\` IS NOT NULL RETURN n.name AS name, n.scope AS scope, n.labels.\`${key}\` AS value LIMIT 50`;
+  const text = (kind: string, key: string) => `MATCH (n:\`${kind}\`) WHERE n.labels.\`${key}\` IS NOT NULL RETURN n.name AS name, n.scope AS scope, n.labels.\`${key}\` AS value`;
 
   it('starts from a kind that carries the key, which a statement that starts from no kind may not read any resource of, and says the kind', () => {
     const example = label(catalogOf(), CARRIERS);
@@ -178,7 +182,7 @@ describe('the example of a label', () => {
 
 describe('what is recorded, as a pane lists it', () => {
   async function pane(catalog = catalogOf(), access = recording(), joins: readonly Join[] = [], carriers: readonly Carrier[] = []) {
-    const made = world({ params: { plugin: PLUGIN, connection: CONNECTION, view: 'advanced' } });
+    const made = world({ params: { plugin: PLUGIN, connection: CONNECTION, view: 'query' } });
     made.attach();
     made.host.calls.info[0]?.resolve(info({ recording: access }));
     await settle();
@@ -224,12 +228,12 @@ describe('the notes about an answer', () => {
   it('say nothing of an answer that is whole and was read as asked', async () => {
     const made = await answered(answerRows(ROWS, ONE));
 
-    expect(statementNotesOf(made.model.getSnapshot(), say)).toEqual([]);
+    expect(statementNotesOf(made.model.getSnapshot())).toEqual([]);
   });
 
   it('say a cut by what cut it, in a sentence for each cause, and not the same twice', async () => {
     const made = await answered(answerRows(ROWS, [[{ string: 'w1' }], [{ string: 'w2' }], [{ string: 'w3' }]], { meta: { complete: false, truncated: ['rows', 'scan', 'rows'], budgets: { max_rows: 3 } } }));
-    const [note] = statementNotesOf(made.model.getSnapshot(), say);
+    const [note] = statementNotesOf(made.model.getSnapshot());
 
     expect(note).toMatchObject({ id: 'cut', tone: 'warning', title: 'Row limit +1' });
     expect(note?.message).toBe('The answer reached its limit of 3 rows, and more exist. The read stopped at its time limit before it had looked through everything.');
@@ -241,67 +245,145 @@ describe('the notes about an answer', () => {
     const none = await answered(answerRows(ROWS, [], { meta: { complete: false, truncated: ['rows'], budgets: { max_rows: 1000 } } }));
     const said = 'A step of the statement stopped at its limit on rows, and more qualified, so rows that match may be missing. Narrow the statement to read them.';
 
-    expect(statementNotesOf(few.model.getSnapshot(), say)[0]).toMatchObject({ id: 'cut', message: said });
-    expect(statementNotesOf(none.model.getSnapshot(), say)[0]).toMatchObject({ id: 'cut', message: said });
+    expect(statementNotesOf(few.model.getSnapshot())[0]).toMatchObject({ id: 'cut', message: said });
+    expect(statementNotesOf(none.model.getSnapshot())[0]).toMatchObject({ id: 'cut', message: said });
   });
 
   it('say a cause the page has no word for as the read being cut by a limit', async () => {
     const made = await answered(answerRows(ROWS, ONE, { meta: { complete: false, truncated: ['something_new'] } }));
 
-    expect(statementNotesOf(made.model.getSnapshot(), say)[0]?.message).toBe('The read was cut by a limit.');
+    expect(statementNotesOf(made.model.getSnapshot())[0]?.message).toBe('The read was cut by a limit.');
   });
 
   it('say which kinds were not observed, by the names the page gives them, and that there are others when the history named more', async () => {
     const some = await answered(answerRows(ROWS, ONE, { meta: { complete: false, partial: true, unobserved: [{ env: 'e1', kind: 'widgets', scope: 'a=1' }, { env: 'e1', kind: 'widgets', scope: 'a=2' }], unobserved_total: 2 } }));
-    expect(statementNotesOf(some.model.getSnapshot(), say)[0]).toMatchObject({ id: 'partial', tone: 'warning', message: 'Widget was not observed for part of the time the statement reads, so rows may be missing: that is unknown, not absent.' });
+    expect(statementNotesOf(some.model.getSnapshot())[0]).toMatchObject({ id: 'partial', tone: 'warning', message: 'Widget was not observed for part of the time the statement reads, so rows may be missing: that is unknown, not absent.' });
 
     const more = await answered(answerRows(ROWS, ONE, { meta: { complete: false, partial: true, unobserved: [{ env: 'e1', kind: 'widgets', scope: 'a=1' }], unobserved_total: 40 } }));
-    expect(statementNotesOf(more.model.getSnapshot(), say)[0]?.message).toContain('Widget and others were not observed');
+    expect(statementNotesOf(more.model.getSnapshot())[0]?.message).toContain('Widget and others were not observed');
 
     const unnamed = await answered(answerRows(ROWS, ONE, { meta: { complete: false, partial: true } }));
-    expect(statementNotesOf(unnamed.model.getSnapshot(), say)[0]?.message).toBe('Some of what the statement reads was not observed for part of the time it reads, so rows may be missing: that is unknown, not absent.');
+    expect(statementNotesOf(unnamed.model.getSnapshot())[0]?.message).toBe('Some of what the statement reads was not observed for part of the time it reads, so rows may be missing: that is unknown, not absent.');
   });
 
-  it('say the statement’s own limit held rows back, which is no cut', async () => {
+  it('say nothing of the statement’s own limit holding rows back, which is no cut: the footer shows the clause', async () => {
     const made = await answered(answerRows(ROWS, ONE, { meta: { limit_reached: true } }));
-    const notes = statementNotesOf(made.model.getSnapshot(), say);
 
-    expect(notes.map((note) => note.id)).toEqual(['limit']);
-    expect(notes[0]?.tone).toBe('info');
+    expect(statementNotesOf(made.model.getSnapshot())).toEqual([]);
   });
 
-  it('say the time shown was not applied when the statement read the state now, and what the statement’s own time took the place of when it read another', async () => {
+  it('say nothing of the time shown, whether the statement read it or took another: the toolbar shows the statement’s own time, and the footer the time the answer read', async () => {
     const ignored = await answered(answerRows(ROWS, ONE, { meta: { live: true } }), { at: '1500000' });
-    expect(statementNotesOf(ignored.model.getSnapshot(), say)).toEqual([
-      { id: 'instant', tone: 'info', title: 'Time not applied', message: `This statement reads the state now, so it doesn’t take the time shown, ${say.moment('1500000')}.` },
-    ]);
-
     const own = await answered(answerRows(ROWS, ONE, { meta: { live: false, as_of: '2026-11-16T00:00:00.000000Z' } }), { at: '1500000' });
-    expect(statementNotesOf(own.model.getSnapshot(), say)[0]?.message).toBe(`The statement says AS OF ${say.moment(instantOfWire('2026-11-16T00:00:00.000000Z') ?? '')}, which takes the place of the time shown.`);
 
-    const applied = await answered(answerRows(ROWS, ONE, { meta: { live: false, as_of: '1970-01-01T00:00:01.500000Z' } }), { at: '1500000' });
-    expect(statementNotesOf(applied.model.getSnapshot(), say)).toEqual([]);
+    expect(statementNotesOf(ignored.model.getSnapshot())).toEqual([]);
+    expect(statementNotesOf(own.model.getSnapshot())).toEqual([]);
   });
+});
 
-  it('say the statement was changed after it ran, for an answer, a refusal and a failure, and not before a run, while it runs or after it was cancelled', async () => {
+describe('a statement that was edited since it ran', () => {
+  /** The page on the Query view with a statement in the editor that was never run. */
+  async function opened(text: string): Promise<World> {
+    const made = world({ params: { plugin: PLUGIN, connection: CONNECTION, view: 'query' } });
+    made.attach();
+    made.host.calls.info[0]?.resolve(info());
+    await settle();
+    made.kinds.calls[0]?.resolve(NAMES);
+    await settle();
+    made.model.setStatement(text);
+    return made;
+  }
+
+  it('is edited for an answer, a refusal and a failure, and not before a run, while it runs or after it was cancelled', async () => {
     const ready = await answered(answerRows(ROWS, ONE));
+    expect(isEdited(ready.model.getSnapshot().query)).toBe(false);
     ready.model.setStatement('MATCH (n) RETURN n LIMIT 2');
-    expect(statementNotesOf(ready.model.getSnapshot(), say).map((note) => note.id)).toEqual(['changed']);
+    expect(isEdited(ready.model.getSnapshot().query)).toBe(true);
+    ready.model.setStatement('MATCH (n) RETURN n.name LIMIT 5');
+    expect(isEdited(ready.model.getSnapshot().query)).toBe(false);
 
     const refused = await answered(refusal('Expected RETURN.', 1, 1));
     refused.model.setStatement('MATCH (n) RETURN n LIMIT 2');
-    expect(statementNotesOf(refused.model.getSnapshot(), say).map((note) => note.id)).toEqual(['changed']);
+    expect(isEdited(refused.model.getSnapshot().query)).toBe(true);
 
     const failed = await answered({ reject: { type: 'omniview:internal', title: 'Internal error', status: 500, detail: 'The operation could not be completed.' } });
     failed.model.setStatement('MATCH (n) RETURN n LIMIT 2');
-    expect(statementNotesOf(failed.model.getSnapshot(), say).map((note) => note.id)).toEqual(['changed']);
+    expect(isEdited(failed.model.getSnapshot().query)).toBe(true);
+
+    const fresh = await opened('MATCH (n) RETURN n');
+    expect(isEdited(fresh.model.getSnapshot().query)).toBe(false);
 
     const running = await answered(answerRows(ROWS, ONE));
     running.model.runStatement();
     running.model.setStatement('MATCH (n) RETURN n LIMIT 3');
-    expect(statementNotesOf(running.model.getSnapshot(), say)).toEqual([]);
+    expect(isEdited(running.model.getSnapshot().query)).toBe(false);
     running.model.cancelStatement();
-    expect(statementNotesOf(running.model.getSnapshot(), say)).toEqual([]);
+    expect(isEdited(running.model.getSnapshot().query)).toBe(false);
+  });
+
+  it('is cleared by running it, which makes the answer the one of the text that is in the editor', async () => {
+    const made = await answered(answerRows(ROWS, ONE));
+    made.model.setStatement('MATCH (n) RETURN n LIMIT 2');
+    made.model.runStatement();
+    made.host.calls.statement[1]?.resolve(answerRows(ROWS, ONE));
+    await settle();
+
+    expect(isEdited(made.model.getSnapshot().query)).toBe(false);
+  });
+
+  it('makes Run the main command while there is something new to run: text that was edited, text that never ran, and while it runs; not for an answer that is the text’s own, or an empty editor', async () => {
+    const never = await opened('MATCH (n) RETURN n');
+    expect(runIsPrimary(never.model.getSnapshot().query)).toBe(true);
+
+    const empty = await opened('  \n ');
+    expect(runIsPrimary(empty.model.getSnapshot().query)).toBe(false);
+
+    const ran = await answered(answerRows(ROWS, ONE));
+    expect(runIsPrimary(ran.model.getSnapshot().query)).toBe(false);
+    ran.model.setStatement('MATCH (n) RETURN n LIMIT 2');
+    expect(runIsPrimary(ran.model.getSnapshot().query)).toBe(true);
+    ran.model.setStatement('MATCH (n) RETURN n.name LIMIT 5');
+    expect(runIsPrimary(ran.model.getSnapshot().query)).toBe(false);
+    ran.model.runStatement();
+    expect(runIsPrimary(ran.model.getSnapshot().query)).toBe(true);
+    ran.model.cancelStatement();
+    expect(runIsPrimary(ran.model.getSnapshot().query)).toBe(false);
+  });
+
+  it('asks before an example takes the place of text that was edited and has not run, and never for text that ran or for none', async () => {
+    const empty = await opened('   ');
+    expect(replacesUnrun(empty.model.getSnapshot().query)).toBe(false);
+
+    const never = await opened('MATCH (n) RETURN n');
+    expect(replacesUnrun(never.model.getSnapshot().query)).toBe(true);
+
+    const ran = await answered(answerRows(ROWS, ONE));
+    expect(replacesUnrun(ran.model.getSnapshot().query)).toBe(false);
+    ran.model.setStatement('MATCH (n) RETURN n LIMIT 2');
+    expect(replacesUnrun(ran.model.getSnapshot().query)).toBe(true);
+    ran.model.setStatement('MATCH (n) RETURN n.name LIMIT 5');
+    expect(replacesUnrun(ran.model.getSnapshot().query)).toBe(false);
+  });
+});
+
+describe('the time a statement names itself', () => {
+  it('is the instant it writes, said as the page says an instant, in place of the time to choose', () => {
+    expect(ownTimeOf('AS OF \'2026-11-16T00:00:00.000000Z\' MATCH (n) RETURN n', say)).toEqual({ text: `As of ${say.moment(instantOfWire('2026-11-16T00:00:00.000000Z') ?? '')}`, written: false });
+    expect(ownTimeOf('as of \'2026-11-16T00:00:00Z\'\nMATCH (n) RETURN n', say)).toEqual({ text: `As of ${say.moment(instantOfWire('2026-11-16T00:00:00Z') ?? '')}`, written: false });
+  });
+
+  it('is now for now(), and what is written for a time the page cannot read: a parameter, a call, a string that is no instant', () => {
+    expect(ownTimeOf('AS OF now() MATCH (n) RETURN n', say)).toEqual({ text: 'Now', written: false });
+    expect(ownTimeOf('AS OF NOW( ) MATCH (n) RETURN n', say)).toEqual({ text: 'Now', written: false });
+    expect(ownTimeOf('AS OF $at MATCH (n) RETURN n', say)).toEqual({ text: 'AS OF $at', written: true });
+    expect(ownTimeOf('AS OF now() - duration(\'PT1H\') MATCH (n) RETURN n', say)).toEqual({ text: 'AS OF now() - duration(\'PT1H\')', written: true });
+    expect(ownTimeOf('AS OF \'yesterday\' MATCH (n) RETURN n', say)).toEqual({ text: 'AS OF \'yesterday\'', written: true });
+  });
+
+  it('is none for a statement that names none, which reads the time of the page', () => {
+    expect(ownTimeOf('MATCH (n) RETURN n', say)).toBeUndefined();
+    expect(ownTimeOf('MATCH (n) WHERE n.name = \'AS OF now()\' RETURN n', say)).toBeUndefined();
+    expect(ownTimeOf('AS OF', say)).toBeUndefined();
   });
 });
 
@@ -310,7 +392,7 @@ describe('the note about a kind that the statement names as the page does', () =
   const SAME: ReadonlyMap<string, string> = new Map([['acme.example/reports', 'Report'], ['beta.example/reports', 'Report'], ['gamma.example/reports', 'Report'], ['widgets', 'Widget']]);
   const SHARED = catalogOf({ types: [{ name: 'acme.example/reports', count: 4 }, { name: 'beta.example/reports', count: 2 }, { name: 'widgets', count: 9 }] });
   const notes = async (text: string, answer: Answer = NONE, read: { readonly names?: ReadonlyMap<string, string>; readonly catalog?: GraphHistoryCatalog | undefined } = { catalog: catalogOf() }): Promise<readonly StatementNote[]> =>
-    statementNotesOf((await answered(answer, {}, { text, ...read })).model.getSnapshot(), say);
+    statementNotesOf((await answered(answer, {}, { text, ...read })).model.getSnapshot());
 
   it('says the history names the kind by its token, shows the token as a statement writes it, and offers the statement with the token in place of the name', async () => {
     expect(await notes('MATCH (n:Widget) RETURN n.name LIMIT 5')).toEqual([
@@ -387,93 +469,195 @@ describe('the note about a kind that the statement names as the page does', () =
   it('says nothing while the text is not the one that ran, and says it again when it is the same text: the note is of the statement that was answered', async () => {
     const made = await answered(NONE, {}, { text: 'MATCH (n:Widget)\nRETURN n.name', catalog: catalogOf() });
     made.model.setStatement('MATCH (n:Widget)\nRETURN n.name LIMIT 3');
-    expect(statementNotesOf(made.model.getSnapshot(), say).map((note) => note.id)).toEqual(['changed']);
+    expect(statementNotesOf(made.model.getSnapshot())).toEqual([]);
 
     made.model.setStatement('MATCH (n:Widget)\r\nRETURN n.name');
-    expect(statementNotesOf(made.model.getSnapshot(), say).map((note) => note.id)).toEqual(['kind:Widget']);
-    expect(statementNotesOf(made.model.getSnapshot(), say)[0]?.offers?.[0]?.text).toBe('MATCH (n:`widgets`)\r\nRETURN n.name');
+    expect(statementNotesOf(made.model.getSnapshot()).map((note) => note.id)).toEqual(['kind:Widget']);
+    expect(statementNotesOf(made.model.getSnapshot())[0]?.offers?.[0]?.text).toBe('MATCH (n:`widgets`)\r\nRETURN n.name');
   });
 
   it('puts it first, before what the answer leaves out', async () => {
-    const found = await notes('MATCH (n:Widget) RETURN n.name', answerRows(ROWS, [], { meta: { complete: false, limit_reached: true } }));
+    const found = await notes('MATCH (n:Widget) RETURN n.name', answerRows(ROWS, [], { meta: { complete: false, partial: true } }));
 
-    expect(found.map((note) => note.id)).toEqual(['kind:Widget', 'limit']);
+    expect(found.map((note) => note.id)).toEqual(['kind:Widget', 'partial']);
   });
 });
 
 describe('the line under the result', () => {
-  const footer = async (meta: Record<string, unknown> = {}, rows: readonly unknown[][] = ONE, params: Record<string, string> = {}) => {
-    const made = await answered(answerRows(ROWS, rows, { meta }), params);
-    return statementFooterOf(made.model.getSnapshot(), say);
+  const WHOLE = 'MATCH (n) RETURN n.name';
+  /** `count` rows of one column, named. */
+  const named = (count: number): unknown[][] => Array.from({ length: count }, (_, index) => [{ string: `w${String(index)}` }]);
+  const footer = async (meta: Record<string, unknown> = {}, rows: readonly unknown[][] = ONE, text = WHOLE, read: { readonly rows?: number } = {}) => {
+    const made = await answered(answerRows(ROWS, rows, { meta }), {}, { text, ...read });
+    const line = statementFooterOf(made.model.getSnapshot(), say);
+    if (line === undefined) {
+      throw new Error('There is no line under the result.');
+    }
+
+    return line;
   };
 
-  it('says how many rows, that nothing is left out, when it was read, and how long the read took', async () => {
-    const made = world({ params: { plugin: PLUGIN, connection: CONNECTION, view: 'advanced' } });
+  it('says how many rows when the answer is whole, the time it read and how long the read took, and no mark, no clause, no more rows', async () => {
+    const made = world({ params: { plugin: PLUGIN, connection: CONNECTION, view: 'query' } });
     made.attach();
     made.host.calls.info[0]?.resolve(info());
     await settle();
-    made.model.setStatement('MATCH (n) RETURN n.name LIMIT 5');
+    made.model.setStatement(WHOLE);
     made.model.runStatement();
     made.advance(120);
     made.host.calls.statement[0]?.resolve(answerRows(ROWS, [...ONE, ...ONE]));
     await settle();
 
     expect(statementFooterOf(made.model.getSnapshot(), say)).toEqual({
-      start: [{ value: '2', label: 'rows' }, { badge: { icon: 'circle-check', label: 'Complete', description: 'Nothing was left out.' } }],
-      end: [{ text: `Now, ${say.moment(instantOfWire(WIRE_TIME) ?? '')}`, tone: 'muted' }, { text: 'Read in 120 ms', tone: 'muted' }],
+      start: [{ value: '2', label: 'rows' }],
+      limit: undefined,
+      size: '500',
+      sizes: [
+        { value: '100', label: '100 per page' },
+        { value: '500', label: '500 per page' },
+        { value: '1000', label: '1,000 per page' },
+        { value: '5000', label: '5,000 per page' },
+        { value: '10000', label: '10,000 per page' },
+      ],
+      more: undefined,
+      end: [{ text: `Now, ${say.moment(instantOfWire(WIRE_TIME) ?? '')}`, tone: 'muted' }, { text: '120 ms', tone: 'muted' }],
     });
   });
 
-  it('says one row in the singular', async () => {
+  it('says one row in the singular, and thousands set apart', async () => {
     expect((await footer()).start[0]).toEqual({ value: '1', label: 'row' });
+    expect((await footer({}, named(1_200))).start[0]).toEqual({ value: '1,200', label: 'rows' });
   });
 
-  it('says what it is when it is not whole by a mark with a name: cut (the count itself, at least, in the warning tone, with what cut it as its tip, and no glyph beside it), partly observed, held back by the statement’s own limit (as the number of rows it held the answer to), or not known to be complete', async () => {
-    const cut = (await footer({ complete: false, truncated: ['rows'] })).start;
-    expect(cut).toHaveLength(1);
-    expect(cut[0]).toMatchObject({ value: '1+', label: 'row', tone: 'warning', detail: 'Row limit' });
+  it('says how long the read took in milliseconds, and in seconds from a second on', async () => {
+    const took = async (ms: number) => {
+      const made = world({ params: { plugin: PLUGIN, connection: CONNECTION, view: 'query' } });
+      made.attach();
+      made.host.calls.info[0]?.resolve(info());
+      await settle();
+      made.model.setStatement(WHOLE);
+      made.model.runStatement();
+      made.advance(ms);
+      made.host.calls.statement[0]?.resolve(answerRows(ROWS, ONE));
+      await settle();
+      return statementFooterOf(made.model.getSnapshot(), say)?.end.at(-1);
+    };
+
+    expect(await took(84)).toEqual({ text: '84 ms', tone: 'muted' });
+    expect(await took(999)).toEqual({ text: '999 ms', tone: 'muted' });
+    expect(await took(1_240)).toEqual({ text: '1.2 s', tone: 'muted' });
+  });
+
+  it('says a cut of the rows by the count itself, at least, in the warning tone, with the bound for its tip, and no glyph beside it', async () => {
+    const line = await footer({ complete: false, truncated: ['rows'], budgets: { max_rows: 500 } }, named(500));
+
+    expect(line.start).toEqual([{ value: '500+', label: 'rows', tone: 'warning', detail: 'Row limit' }]);
+    expect(line.limit).toBeUndefined();
+  });
+
+  it('says the statement’s own LIMIT holding the answer by the count at least, with no tone and no tip, and the clause as it is written beside it', async () => {
+    const line = await footer({ complete: false, limit_reached: true }, named(50), 'MATCH (n) RETURN n.name\nLIMIT   50');
+
+    expect(line.start).toEqual([{ value: '50+', label: 'rows' }]);
+    expect(line.limit).toBe('LIMIT 50');
+  });
+
+  it('says both when a bound cut the rows short of the statement’s own LIMIT, and the clause even when it held nothing back', async () => {
+    const both = await footer({ complete: false, truncated: ['rows'], budgets: { max_rows: 500 } }, named(500), 'MATCH (n) RETURN n.name LIMIT 2000');
+    expect(both.start).toEqual([{ value: '500+', label: 'rows', tone: 'warning', detail: 'Row limit' }]);
+    expect(both.limit).toBe('LIMIT 2000');
+
+    const whole = await footer({}, named(3), 'MATCH (n) RETURN n.name LIMIT $count');
+    expect(whole.start).toEqual([{ value: '3', label: 'rows' }]);
+    expect(whole.limit).toBe('LIMIT $count');
+  });
+
+  it('says no clause for a statement that has none, and never one that is only in a string or a comment', async () => {
+    expect((await footer({}, ONE, 'MATCH (n) WHERE n.name = \'LIMIT 5\' RETURN n.name // LIMIT 3')).limit).toBeUndefined();
+  });
+
+  it('says what the answer may get wrong by a mark with a name, and none when it is complete: partly observed, or not known to be complete', async () => {
     expect((await footer({ complete: false, partial: true })).start).toMatchObject([{ value: '1', label: 'row' }, { badge: { icon: 'circle-half', tone: 'warning', label: 'Partly observed' } }]);
-    expect((await footer({ limit_reached: true }, [...ONE, ...ONE, ...ONE])).start).toMatchObject([{ value: '3+', label: 'rows' }, { badge: { icon: 'sliders-horizontal', count: 3, label: 'Limit' } }]);
     expect((await footer({ complete: false })).start).toMatchObject([{ value: '1', label: 'row' }, { badge: { icon: 'circle-dashed', tone: 'warning', label: 'Maybe incomplete' } }]);
+    expect((await footer({ complete: true })).start).toEqual([{ value: '1', label: 'row' }]);
   });
 
-  it('says the time it was read as of when that is a past one, and says when it does not know', async () => {
+  it('does not say maybe incomplete when something else says what was left out: a bound, or the statement’s own LIMIT', async () => {
+    expect((await footer({ complete: false, truncated: ['scan'] })).start).toEqual([{ value: '1+', label: 'rows', tone: 'warning', detail: 'Scan limit' }]);
+    expect((await footer({ complete: false, limit_reached: true }, ONE, 'MATCH (n) RETURN n.name LIMIT 1')).start).toEqual([{ value: '1+', label: 'rows' }]);
+  });
+
+  it('says the time it was read as of when that is a past one, and nothing of the time when the answer reads no one instant', async () => {
     expect((await footer({ live: false, as_of: '2026-11-16T00:00:00.000000Z' })).end[0]).toEqual({ text: `As of ${say.moment(instantOfWire('2026-11-16T00:00:00.000000Z') ?? '')}`, tone: 'muted' });
-    expect((await footer({ live: false, as_of: undefined })).end[0]).toMatchObject({ badge: { icon: 'circle-dashed', label: 'Time unknown' } });
+    expect((await footer({ live: false, as_of: undefined })).end).toEqual([{ text: '0 ms', tone: 'muted' }]);
     expect((await footer({ live: true, as_of: undefined })).end[0]).toEqual({ text: 'Now', tone: 'muted' });
   });
 
-  it('says the times that are only bounds by one tilde after the mark of completeness, with the number of rows that hold a resource or a relationship found after a gap', async () => {
+  it('says the times that are only bounds by one tilde, with the number of rows that hold a resource or a relationship found after a gap', async () => {
     const gapped = { ...wireNode('widgets', 'w1'), valid_from_gap: '2026-11-17T02:00:00.000000Z' };
     const made = await answered(answerRows([['n', 'node']], [[{ node: 0 }], [{ node: 1 }], [{ node: 2 }]], { graph: { nodes: [gapped, wireNode('widgets', 'w2'), { ...gapped, ref: wireNode('widgets', 'w3').ref }], edges: [] } }));
 
-    expect(statementFooterOf(made.model.getSnapshot(), say).start).toEqual([
+    expect(statementFooterOf(made.model.getSnapshot(), say)?.start).toEqual([
       { value: '3', label: 'rows' },
-      { badge: { icon: 'circle-check', label: 'Complete', description: 'Nothing was left out.' } },
       { badge: { range: true, count: 2, label: 'Times are ranges', description: 'A resource or a relationship in these rows was found after a gap in what was observed, so its time is known only to lie between two moments.' } },
     ]);
   });
 
   it('says a bare instant that is a bound as the same mark with no number, since no row can be counted, and says both when both hold', async () => {
     const bare = await footer({ bounded_instants: true });
-    expect(bare.start).toMatchObject([{ value: '1', label: 'row' }, { badge: { icon: 'circle-check' } }, { badge: { range: true, label: 'Times are ranges', description: expect.stringContaining('A cell of a time can’t say which') as string } }]);
-    expect(bare.start[2]).not.toHaveProperty('badge.count');
+    expect(bare.start).toMatchObject([{ value: '1', label: 'row' }, { badge: { range: true, label: 'Times are ranges', description: expect.stringContaining('A cell of a time can’t say which') as string } }]);
+    expect(bare.start[1]).not.toHaveProperty('badge.count');
 
     const gapped = { ...wireNode('widgets', 'w1'), valid_from_gap: '2026-11-17T02:00:00.000000Z' };
     const both = await answered(answerRows([['n', 'node']], [[{ node: 0 }]], { graph: { nodes: [gapped], edges: [] }, meta: { bounded_instants: true } }));
-    expect(statementFooterOf(both.model.getSnapshot(), say).start[2]).toMatchObject({ badge: { range: true, count: 1, description: expect.stringMatching(/between two moments\. Some time in the cells/u) as string } });
+    expect(statementFooterOf(both.model.getSnapshot(), say)?.start[1]).toMatchObject({ badge: { range: true, count: 1, description: expect.stringMatching(/between two moments\. Some time in the cells/u) as string } });
   });
 
   it('says no such mark of an answer none of whose times is a bound, whatever its notices say', async () => {
     const made = await answered(answerRows([['n', 'node']], [[{ node: 0 }]], { graph: { nodes: [wireNode('widgets', 'w1')], edges: [] }, meta: { notices: ['valid_from or valid_to of some versions in this answer is a bound.'] } }));
 
-    expect(statementFooterOf(made.model.getSnapshot(), say).start).toEqual([{ value: '1', label: 'row' }, { badge: { icon: 'circle-check', label: 'Complete', description: 'Nothing was left out.' } }]);
+    expect(statementFooterOf(made.model.getSnapshot(), say)?.start).toEqual([{ value: '1', label: 'row' }]);
   });
 
   it('is none until there is an answer', async () => {
     const made = await answered({ reject: { type: 'omniview:internal', title: 'Internal error', status: 500, detail: 'The operation could not be completed.' } });
 
-    expect(statementFooterOf(made.model.getSnapshot(), say)).toEqual({ start: [], end: [] });
+    expect(statementFooterOf(made.model.getSnapshot(), say)).toBeUndefined();
+  });
+
+  describe('Load more', () => {
+    const cut = { complete: false, truncated: ['rows'], budgets: { max_rows: 500 } };
+
+    it('is offered, with the next step of rows, while the rows are what cut the answer and it holds as many as it was asked for', async () => {
+      expect((await footer(cut, named(500))).more).toEqual({ kind: 'available', rows: 1_000 });
+      expect((await footer({ ...cut, budgets: { max_rows: 100 } }, named(100), WHOLE, { rows: 100 })).more).toEqual({ kind: 'available', rows: 500 });
+      expect((await footer({ ...cut, budgets: { max_rows: 1000 } }, named(1_000), WHOLE, { rows: 1_000 })).more).toEqual({ kind: 'available', rows: 5_000 });
+      expect((await footer({ ...cut, budgets: { max_rows: 5000 } }, named(5_000), WHOLE, { rows: 5_000 })).more).toEqual({ kind: 'available', rows: 10_000 });
+    });
+
+    it('says the steps are used up at the most the host returns', async () => {
+      expect((await footer({ ...cut, budgets: { max_rows: 10000 } }, named(10_000), WHOLE, { rows: 10_000 })).more).toEqual({ kind: 'maximum' });
+    });
+
+    it('is not offered for an answer that is whole', async () => {
+      expect((await footer({}, named(500))).more).toBeUndefined();
+    });
+
+    it('is not offered when another bound cut the answer, alone or beside the rows: narrowing the statement is what shows more', async () => {
+      expect((await footer({ complete: false, truncated: ['scan'], budgets: { max_rows: 500 } }, named(500))).more).toBeUndefined();
+      expect((await footer({ complete: false, truncated: ['nodes'] }, named(500))).more).toBeUndefined();
+      expect((await footer({ complete: false, truncated: ['rows', 'scan'], budgets: { max_rows: 500 } }, named(500))).more).toBeUndefined();
+    });
+
+    it('is not offered when a step of the statement stopped at a bound of its own with fewer rows than the answer may hold', async () => {
+      expect((await footer(cut, named(40))).more).toBeUndefined();
+      expect((await footer(cut, [])).more).toBeUndefined();
+    });
+
+    it('is not offered when the statement’s own LIMIT held the answer, whatever else cut it', async () => {
+      expect((await footer({ ...cut, limit_reached: true }, named(500), 'MATCH (n) RETURN n.name LIMIT 500')).more).toBeUndefined();
+      expect((await footer({ complete: false, limit_reached: true }, named(50), 'MATCH (n) RETURN n.name LIMIT 50')).more).toBeUndefined();
+    });
   });
 });
 

@@ -21,7 +21,7 @@ const RESET = { type: 'omniview:resource/reset-required', title: 'Reset required
 const FORBIDDEN = { type: 'omniview:resource/forbidden', title: 'Forbidden', status: 403, detail: 'The host refuses it.' };
 
 const HISTORY = { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), view: 'history' };
-const ADVANCED = { plugin: PLUGIN, connection: 'north', view: 'advanced' };
+const QUERY = { plugin: PLUGIN, connection: 'north', view: 'query' };
 
 /** The host says the history changed (what is drawn is read again), or what it records of the connection changed (the access is asked again). */
 const tells = (made: World, flags: { readonly data?: boolean; readonly recording?: boolean } = { data: true }): void => {
@@ -168,16 +168,16 @@ describe('a read that failed', () => {
     expect(pages.model.getSnapshot().history.versions).toMatchObject({ kind: 'ready', more: { kind: 'reading' }, versions: [{ from: '2000' }] });
   });
 
-  it('is asked again for what the Advanced view holds, and for the names of the kinds', async () => {
-    const advanced = await opened({ params: ADVANCED });
-    advanced.host.calls.catalog[0]?.reject(BOOM);
+  it('is asked again for what the Query view holds, and for the names of the kinds', async () => {
+    const inQuery = await opened({ params: QUERY });
+    inQuery.host.calls.catalog[0]?.reject(BOOM);
     await settle();
-    expect(advanced.model.getSnapshot().advanced.catalog.kind).toBe('failed');
-    tells(advanced);
-    expect(advanced.host.calls.catalog).toHaveLength(2);
-    advanced.host.calls.catalog[1]?.resolve(catalogOf());
+    expect(inQuery.model.getSnapshot().query.catalog.kind).toBe('failed');
+    tells(inQuery);
+    expect(inQuery.host.calls.catalog).toHaveLength(2);
+    inQuery.host.calls.catalog[1]?.resolve(catalogOf());
     await settle();
-    expect(advanced.model.getSnapshot().advanced.catalog.kind).toBe('ready');
+    expect(inQuery.model.getSnapshot().query.catalog.kind).toBe('ready');
 
     const names = await opened();
     names.kinds.calls[0]?.reject(BOOM);
