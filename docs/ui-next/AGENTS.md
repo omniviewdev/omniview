@@ -47,6 +47,7 @@ node packages/kit/probes/kit-probe.mjs                  # the parts against the 
 node ui-next/shell/probes/shell-probe.mjs               # the shell frame against the mock (builds its own fixtures; CI runs it)
 node ui-next/shell/probes/strip-probe.mjs               # the tab strip, page host and load at 1440x900 and 1280x800 (CI runs it)
 node ui-next/shell/probes/rail-probe.mjs                # the rail against the mock's two rails (geometry, paint in six states) at 1440x900 and 1280x800 (CI runs it); `mock-rail-measure.mjs` re-measures the mock
+node ui-next/shell/probes/baseline-probe.mjs            # words that share a line share a baseline (every inline part, a table row, a key-value list, Home, the Dev plugins and Plugins pages) in both engines at both viewports (16 s); LOCAL ONLY, NOT RUN IN CI (BY_HAND in scripts/ci/probe-shards.mjs, so that the nightly run does not grow): run it after a change to an inline part, a lane of words of two sizes or a table cell; `NEGATIVE_CONTROL=part-baseline|lane-centred|glyph-off|line-grows` plants one fault and `ASSERTION_OFF=<its assertion, from CONTROLS=1>` must let it pass
 # FONT_DELAY_MS=40 in front of any probe holds every font file back, as a runner does: run all of them with it before reporting ready
 
 # run the new tree
