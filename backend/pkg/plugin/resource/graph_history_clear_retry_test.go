@@ -32,6 +32,19 @@ func TestTheWaitBeforeAClearingIsTriedAgainDoublesFromFifteenSecondsAndNeverPass
 	}
 }
 
+// startLoop starts the loop that maintains the history, with its first look on the clock. A choice wakes the loop, and a wake made before the loop starts
+// is taken at once: the loop looks without the test firing anything, and the wait it registered with the clock for its first look stays there beside
+// the next one. How many waits the clock holds then depends on how soon the test looks, and the test cannot tell which of them is the loop's, so the wake
+// is taken out before the start and the first wait is the only one.
+func (r *clearRig) startLoop(t *testing.T) {
+	t.Helper()
+	select {
+	case <-r.service.maintenance.wake:
+	default:
+	}
+	require.NoError(t, r.service.ServiceStartup(context.Background(), application.ServiceOptions{}))
+}
+
 func TestTheLoopTriesAClearingThatFailedAgainOnItsOwnAfterAGrowingWaitAndItEndsWhenAStepSucceeds(t *testing.T) {
 	rig := newClearRigOf(t)
 	rig.history.usage = graphhistory.Usage{UsedBytes: 1}
@@ -39,7 +52,7 @@ func TestTheLoopTriesAClearingThatFailedAgainOnItsOwnAfterAGrowingWaitAndItEndsW
 	rig.choose(t, "acme", "east")
 	locked := errors.New("the file is locked")
 	rig.history.pushClear(clearStep{err: locked}, clearStep{err: locked}, clearStep{err: locked}, clearStep{result: graphhistory.ClearResult{Removed: 5, More: false}})
-	require.NoError(t, rig.service.ServiceStartup(context.Background(), application.ServiceOptions{}))
+	rig.startLoop(t)
 	ctx := context.Background()
 	look := func(n int) {
 		require.Eventually(t, func() bool { return rig.clock.waiting() == 1 }, 10*time.Second, time.Millisecond, "the loop waits for its next look")
@@ -81,7 +94,7 @@ func TestTheLoopTriesAClearingAgainOnItsOwnWhileTheHistoryCannotBeUsedAndStopsWh
 	rig.history.info = func() (graphhistory.Info, error) {
 		return graphhistory.Info{Available: false, Reason: graphhistory.ReasonFile}, nil
 	}
-	require.NoError(t, rig.service.ServiceStartup(context.Background(), application.ServiceOptions{}))
+	rig.startLoop(t)
 	require.Eventually(t, func() bool { return rig.clock.waiting() == 1 }, 10*time.Second, time.Millisecond)
 
 	rig.clock.fire()
