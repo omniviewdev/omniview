@@ -3,7 +3,9 @@ package resource
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,6 +27,7 @@ type maintenanceSettings struct {
 	maxSize       int64
 }
 
+func (s maintenanceSettings) Active() bool                        { return true }
 func (s maintenanceSettings) Enabled(string, string) bool         { return true }
 func (s maintenanceSettings) NeighbourhoodDepth() int             { return 2 }
 func (s maintenanceSettings) RetentionDays() int                  { return s.retentionDays }
@@ -364,4 +367,72 @@ func TestGraphHistoryAnExpiryPassIsToldToTheWindowsAtItsStartAndAtItsEnd(t *test
 			assert.Equal(t, before+test.told, rig.ingest.signals.epoch.Load(), "what Info says of every connection changed once when the pass began and once when it ended, and for no step between")
 		})
 	}
+}
+
+// switchedSettings is maintenanceSettings with the person's first switch in the test's hand.
+type switchedSettings struct {
+	maintenanceSettings
+	off atomic.Bool
+}
+
+func (s *switchedSettings) Active() bool { return !s.off.Load() }
+
+func TestGraphHistoryThatIsOffIsNotLookedAtByTheLoopAndIsLookedAtWhenItIsOn(t *testing.T) {
+	settings := &switchedSettings{maintenanceSettings: maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}}
+	settings.off.Store(true)
+	clock := &maintenanceClock{now: maintenanceNow()}
+	backend := &maintenanceBackend{historyBackend: newHistoryBackend(), clock: clock, cost: 2 * time.Second}
+	backend.usage = graphhistory.Usage{UsedBytes: 1 << 20, HistoryStart: graphhistory.InstantOf(maintenanceNow().AddDate(0, 0, -90))}
+	ingest := newGraphIngest(nil, newIngestSink(), settings, logging.NewNop(), clock)
+	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
+		invocation.NewScope(invocation.TrustedUI), invocation.NewBoundary(nil), backend, settings, ingest, &activityRecord{}, logging.NewNop())
+	service.clock = clock
+	service.startMaintenance()
+	t.Cleanup(service.stopMaintenance)
+	waitForLooks := func(looks int) {
+		t.Helper()
+		require.Eventually(t, func() bool { return len(clock.delaysSoFar()) >= looks && clock.waiting() > 0 }, 5*time.Second, time.Millisecond, "the loop waits for its next look")
+	}
+
+	waitForLooks(1)
+	clock.fire()
+	waitForLooks(2)
+	assert.Empty(t, backend.called(), "a history that is off is not asked what to delete")
+	assert.Zero(t, backend.infoCount(), "nor whether it is open: its files are left alone")
+	assert.Equal(t, graphHistoryLookEvery, clock.delaysSoFar()[1], "the loop looks again later, as it always does")
+
+	settings.off.Store(false)
+	clock.fire()
+	require.Eventually(t, func() bool { return slices.Contains(backend.called(), "expire") }, 5*time.Second, time.Millisecond, "turned on, the history is looked at again")
+}
+
+// A history that was off is looked at when the switch is turned back on, and the loop does not wait for the end of its pause: the host tells the
+// ingest that a setting changed, whichever one, and the ingest wakes the loop. The clock is never fired in this test, so only the wake can reach it.
+func TestGraphHistoryIsLookedAtAtOnceWhenItsSwitchIsTurnedBackOn(t *testing.T) {
+	settings := &switchedSettings{maintenanceSettings: maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}}
+	settings.off.Store(true)
+	clock := &maintenanceClock{now: maintenanceNow()}
+	backend := &maintenanceBackend{historyBackend: newHistoryBackend(), clock: clock, cost: 2 * time.Second}
+	backend.usage = graphhistory.Usage{UsedBytes: 1 << 20, HistoryStart: graphhistory.InstantOf(maintenanceNow().AddDate(0, 0, -90))}
+	ingest := newGraphIngest(nil, newIngestSink(), settings, logging.NewNop(), clock)
+	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
+		invocation.NewScope(invocation.TrustedUI), invocation.NewBoundary(nil), backend, settings, ingest, &activityRecord{}, logging.NewNop())
+	service.clock = clock
+	service.startMaintenance()
+	t.Cleanup(service.stopMaintenance)
+	waitForLooks := func(looks int) {
+		t.Helper()
+		require.Eventually(t, func() bool { return len(clock.delaysSoFar()) >= looks && clock.waiting() > 0 }, 5*time.Second, time.Millisecond, "the loop waits for its next look")
+	}
+
+	waitForLooks(1)
+	// A setting changes while the history is off: the loop looks, finds nothing to do, and waits out its long pause.
+	ingest.SettingsChanged()
+	waitForLooks(2)
+	assert.Empty(t, backend.called(), "a history that is off is not asked what to delete")
+
+	settings.off.Store(false)
+	ingest.SettingsChanged()
+	require.Eventually(t, func() bool { return slices.Contains(backend.called(), "expire") }, 5*time.Second, time.Millisecond, "turned on, the history is looked at at once and not when the pause ends")
+	assert.Len(t, clock.delaysSoFar(), 3, "the pause of the loop was not waited out: it only waits again")
 }

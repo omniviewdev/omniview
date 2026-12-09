@@ -505,6 +505,11 @@ export const ACCESS = {
     failedTitle: 'Not turned on',
     failed: 'The setting could not be saved. Try again, or choose what is recorded in Settings.',
   },
+  offWhole: {
+    icon: 'history',
+    title: 'History is off',
+    detail: 'History is turned off for every connection. Turn on Enabled in the Resource history settings to record how resources and their relationships change, so you can look back in time. History starts when you turn it on. Earlier changes can’t be recovered.',
+  },
   file: { icon: 'triangle-alert', title: 'History unavailable', detail: 'The file that holds it couldn’t be opened. Nothing was changed. Omniview tries again each time it starts.' },
   // graph-history: remove at publication
   notInBuild: { icon: 'history', title: 'Not in this build', detail: 'This version doesn’t include resource history, so there is nothing to show.' },

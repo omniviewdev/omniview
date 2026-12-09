@@ -88,7 +88,7 @@ function Editor({
   readonly changes: GraphHistoryFollower;
 }) {
   const [store] = useState(() => createRecordedStore(settings ?? runtimeClient()));
-  const { phase, recorded } = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const { phase, recorded, on: historyOn } = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [listed, setListed] = useState<ListedState>({ phase: 'loading' });
   const [serial, setSerial] = useState(0);
   const [pending, setPending] = useState<string>();
@@ -121,7 +121,7 @@ function Editor({
   // The recorded connections that record nothing, as the host says now: asked once the list is drawn, again when the list, the recorded set or a status changes, and when the host says that what it records changed (a connection that was refused after it
   // began to record says so then). A batch still waiting is not asked again, and what is waiting is cancelled when the effect goes. A connection the host could not answer for is not marked.
   useEffect(() => {
-    if (phase !== 'ready' || listed.phase !== 'ready') {
+    if (!historyOn || phase !== 'ready' || listed.phase !== 'ready') {
       return undefined;
     }
 
@@ -180,7 +180,7 @@ function Editor({
       controller.abort();
       stop();
     };
-  }, [access, changes, phase, listed, recorded]);
+  }, [access, changes, phase, listed, recorded, historyOn]);
 
   // The connections a plugin lists, and then the ones only the list holds: a connection that was removed after it was turned on stays in the list until it is turned off.
   const rows = useMemo(() => {
@@ -197,7 +197,8 @@ function Editor({
   const removedKeys = new Set(clearing.removed.map(({ plugin, connection }) => keyOf(plugin, connection)));
   const unlisted = rows.unlisted.filter(({ plugin, connection }) => !removedKeys.has(keyOf(plugin, connection)));
 
-  const blocked = pending !== undefined || phase !== 'ready' ? CONNECTIONS.unavailable : undefined;
+  // While the whole history is off nothing is recorded, whatever the list holds: every switch is drawn off and cannot be pressed, and the switch of the whole history is the one way to turn it on.
+  const blocked = !historyOn ? CONNECTIONS.historyOff : pending !== undefined || phase !== 'ready' ? CONNECTIONS.unavailable : undefined;
   const record = async (plugin: string, connection: string, on: boolean): Promise<void> => {
     const key = keyOf(plugin, connection);
     setPending(key);
@@ -268,7 +269,7 @@ function Editor({
           <ul aria-label={CONNECTIONS.groupOf(plugin)} className={styles.list}>
             {held.map(({ id, name }) => {
               // What was read last stays until the next read; a connection that is not recorded any more shows none of it.
-              const why = isRecorded(recorded, { plugin, connection: id }) ? nothing.get(keyOf(plugin, id)) : undefined;
+              const why = historyOn && isRecorded(recorded, { plugin, connection: id }) ? nothing.get(keyOf(plugin, id)) : undefined;
               return (
                 <li key={id} className={styles.row}>
                   <Text data-ov-prose="data">{name}</Text>
@@ -276,7 +277,7 @@ function Editor({
                     {why === undefined ? null : <RecordsNothing why={why} />}
                     {failed(keyOf(plugin, id))}
                     {clearing.menu(plugin, id, name)}
-                    <Toggle label={CONNECTIONS.toggle(name)} checked={isRecorded(recorded, { plugin, connection: id })} disabledReason={blocked} onCheckedChange={(on) => {
+                    <Toggle label={CONNECTIONS.toggle(name)} checked={historyOn && isRecorded(recorded, { plugin, connection: id })} disabledReason={blocked} onCheckedChange={(on) => {
                       void record(plugin, id, on);
                     }} />
                   </span>
@@ -301,7 +302,7 @@ function Editor({
                 <span className={styles.end}>
                   {failed(keyOf(plugin, connection))}
                   {clearing.menu(plugin, connection, connection)}
-                  <Toggle label={CONNECTIONS.toggleUnlisted(connection, plugin)} checked disabledReason={blocked} onCheckedChange={(on) => {
+                  <Toggle label={CONNECTIONS.toggleUnlisted(connection, plugin)} checked={historyOn} disabledReason={blocked} onCheckedChange={(on) => {
                     void record(plugin, connection, on);
                   }} />
                 </span>

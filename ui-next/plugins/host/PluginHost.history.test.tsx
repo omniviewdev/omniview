@@ -94,7 +94,7 @@ function setting(initial: RecordedState) {
   };
 }
 
-const recording = (...connections: readonly string[]): RecordedState => ({ phase: 'ready', recorded: connections.map((connection) => ({ plugin: 'acme', connection })) });
+const recording = (...connections: readonly string[]): RecordedState => ({ phase: 'ready', recorded: connections.map((connection) => ({ plugin: 'acme', connection })), on: true });
 
 function sourceOf(recorded: HistorySource['recorded']): HistorySource {
   const never = (): Cancellable<never> => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });

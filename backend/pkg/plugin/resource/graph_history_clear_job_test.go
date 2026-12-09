@@ -102,6 +102,7 @@ func (s *clearSettings) turnOff(plugin, connection string) {
 	s.off[plugin+"/"+connection] = true
 }
 
+func (s *clearSettings) Active() bool                        { return true }
 func (s *clearSettings) NeighbourhoodDepth() int             { return 2 }
 func (s *clearSettings) RetentionDays() int                  { return 30 }
 func (s *clearSettings) MaxSizeBytes() int64                 { return 1 << 30 }

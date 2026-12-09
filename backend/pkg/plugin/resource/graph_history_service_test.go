@@ -36,6 +36,7 @@ type historyBackend struct {
 	statement     func(graphhistory.StatementQuery) (graphhistory.StatementResult, error)
 	catalog       func(graphhistory.CatalogQuery) (graphhistory.CatalogResult, error)
 	reads         int
+	infos         int
 	closed        int
 	entered       chan struct{}
 }
@@ -56,7 +57,16 @@ func (b *historyBackend) readCount() int {
 	return b.reads
 }
 
+func (b *historyBackend) infoCount() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.infos
+}
+
 func (b *historyBackend) Info(context.Context) (graphhistory.Info, error) {
+	b.mu.Lock()
+	b.infos++
+	b.mu.Unlock()
 	if b.info != nil {
 		return b.info()
 	}
@@ -185,10 +195,12 @@ func historyReach(located ...string) (graphHistoryReachFunc, *int) {
 
 // historySettings answers the graph history settings from memory.
 type historySettings struct {
-	enabled bool
-	depth   int
+	enabled  bool
+	depth    int
+	inactive bool
 }
 
+func (s *historySettings) Active() bool                        { return !s.inactive }
 func (s *historySettings) Enabled(string, string) bool         { return s.enabled }
 func (s *historySettings) NeighbourhoodDepth() int             { return s.depth }
 func (s *historySettings) RetentionDays() int                  { return 30 }
@@ -1127,4 +1139,36 @@ func TestGraphHistoryServiceShutdownClosesTheBackend(t *testing.T) {
 	require.NoError(t, fixture.service.ServiceShutdown())
 
 	assert.Equal(t, 1, fixture.backend.closed)
+}
+
+func TestGraphHistoryThatIsTurnedOffIsNotAskedAnything(t *testing.T) {
+	fixture := newHistoryFixture(t, fixtureOptions{})
+	fixture.settings.inactive = true
+	ctx := context.Background()
+
+	for name, request := range map[string]GraphHistoryInfoRequest{
+		"the history as a whole": {PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}},
+		"a connection":           {PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}},
+	} {
+		info, err := fixture.service.Info(ctx, request)
+		require.NoError(t, err, name)
+		assert.False(t, info.Available, name)
+		assert.Equal(t, graphhistory.ReasonOff, info.Reason, name)
+	}
+	_, historyErr := fixture.service.History(ctx, GraphHistoryRequest{Target: historyTarget("web-0")})
+	_, statementErr := fixture.service.Statement(ctx, GraphHistoryStatementRequest{Target: historyConnection(), Text: "any statement text"})
+	_, costErr := fixture.service.CompactionCost(ctx)
+	compactErr := fixture.service.Compact(ctx)
+	for name, err := range map[string]error{"History": historyErr, "Statement": statementErr, "CompactionCost": costErr, "Compact": compactErr} {
+		assert.Equal(t, "UNAVAILABLE", codeOf(t, err), name)
+	}
+	assert.Zero(t, fixture.backend.readCount(), "nothing was read")
+	assert.Zero(t, fixture.backend.infoCount(), "a history that is off is not even asked whether it is open: its files are left alone")
+
+	// The negative control: the switch is what answered above, and the connection was on.
+	fixture.settings.inactive = false
+	info, err := fixture.service.Info(ctx, GraphHistoryInfoRequest{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}})
+	require.NoError(t, err)
+	assert.True(t, info.Available)
+	assert.Positive(t, fixture.backend.infoCount())
 }

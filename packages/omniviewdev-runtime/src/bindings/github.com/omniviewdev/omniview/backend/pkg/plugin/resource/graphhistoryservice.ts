@@ -140,11 +140,12 @@ export function History(request: $models.GraphHistoryRequest): $CancellablePromi
 }
 
 /**
- * Info says whether the history can be read, and why not when it cannot. A request that names a connection also asks
- * whether recording is on for it; one that names none asks about the history as a whole. An unavailable history is an
- * answer and never an error, so a window can ask before it shows anything. What it says of a connection is what that
- * connection observes: the start of the history is told only to a connection that reaches something of it, and a connection
- * that reaches nothing is told nothing of the environment it shares. The size and the settings are those of the whole history.
+ * Info says whether the history can be read, and why not when it cannot. A history that is turned off says so without being asked
+ * anything, so that its files are left alone. A request that names a connection also asks whether recording is on for it; one that
+ * names none asks about the history as a whole. An unavailable history is an answer and never an error, so a window can ask before
+ * it shows anything. What it says of a connection is what that connection observes: the start of the history is told only to a
+ * connection that reaches something of it, and a connection that reaches nothing is told nothing of the environment it shares. The
+ * size and the settings are those of the whole history.
  */
 export function Info(request: $models.GraphHistoryInfoRequest): $CancellablePromise<$models.GraphHistoryInfo> {
     return $Call.ByID(1506179548, request).then(($result: any) => {

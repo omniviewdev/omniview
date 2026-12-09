@@ -143,6 +143,11 @@ func (s *GraphHistoryService) maintain(ctx context.Context, done chan struct{}) 
 		case <-s.clock.After(wait):
 		case <-s.maintenance.wake:
 		}
+		if !s.settings.Active() {
+			// A history that is off is left alone: what a person asked of it waits for the switch, and the loop looks again later.
+			wait = graphHistoryLookEvery
+			continue
+		}
 		s.trim(ctx)
 		wait = graphHistoryLookEvery
 		// A clearing goes before a removal of details: it takes the questions of the history it clears out of the record, which cancels a

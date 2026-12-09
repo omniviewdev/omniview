@@ -13,14 +13,16 @@ import (
 )
 
 const (
+	settingGraphHistoryEnabled     = "enabled"
 	settingGraphHistoryConnections = "connections"
 	settingGraphHistoryDepth       = "neighbourhoodDepth"
 	settingGraphHistoryRetention   = "retentionDays"
 	settingGraphHistorySize        = "maxSizeMiB"
 	settingGraphHistoryPromptness  = "promptness"
 
-	// graphHistoryConnectionsID, graphHistoryDepthID, graphHistoryRetentionID, graphHistorySizeID and graphHistoryPromptnessID are the
-	// commit ids of the settings the host reads.
+	// graphHistoryEnabledID, graphHistoryConnectionsID, graphHistoryDepthID, graphHistoryRetentionID, graphHistorySizeID and
+	// graphHistoryPromptnessID are the commit ids of the settings the host reads.
+	graphHistoryEnabledID     = "graphHistory." + settingGraphHistoryEnabled
 	graphHistoryConnectionsID = "graphHistory." + settingGraphHistoryConnections
 	graphHistoryDepthID       = "graphHistory." + settingGraphHistoryDepth
 	graphHistoryRetentionID   = "graphHistory." + settingGraphHistoryRetention
@@ -51,10 +53,12 @@ const (
 	maxGraphHistoryName = settings.MaxConnectionIDBytes
 )
 
-// GraphHistory is the person's choice of what the host records of how connections change over time. Nothing is
-// recorded until a person turns a connection on: the one switch is the connection's own entry in the list, and no
-// connection has one. The page has no line under its title and a label of a few words for each setting: what a setting
-// means is its description, which the window shows in a tip and not on the page.
+// GraphHistory is the person's choice of what the host records of how connections change over time. The first row is the
+// switch of the whole history: on, which changes nothing by itself, because nothing is recorded until a person turns a
+// connection on (the connection's own entry in the list, and no connection has one); off, nothing is recorded or read
+// and the history files are left as they are, whatever else is set. A build that has no history provider, or whose
+// shell does not draw this page, never reads any of it. The page has no line under its title and a label of a few words
+// for each setting: what a setting means is its description, which the window shows in a tip and not on the page.
 //
 //nolint:gochecknoglobals // host setting declaration
 var GraphHistory = settings.Category{
@@ -63,6 +67,13 @@ var GraphHistory = settings.Category{
 	Description: "",
 	Icon:        "LuHistory",
 	Settings: map[string]settings.Setting{
+		settingGraphHistoryEnabled: {
+			ID:          settingGraphHistoryEnabled,
+			Label:       "Enabled",
+			Description: "Turns resource history on or off as a whole. Off, nothing is recorded or read and the history files are left as they are. On, the connections chosen below are recorded.",
+			Type:        settings.Toggle,
+			Default:     true,
+		},
 		settingGraphHistoryConnections: {
 			ID:          settingGraphHistoryConnections,
 			Label:       "Recorded connections",
@@ -171,9 +182,20 @@ func validateGraphHistoryConnections(value any) settings.ValidationResult {
 	return settings.ValidationResult{Valid: true, Code: validValueCode, Message: validValueMessage}
 }
 
-// GraphHistoryEnabled reports whether recording is on for a connection of a plugin: it is when the person has put the
-// connection in the list. A list that cannot be read turns nothing on.
+// GraphHistoryActive reports whether the history is on as a whole: the person's first switch, which is on until it is
+// turned off. A host that does not declare the category has no such switch, and the history is as on as that host lets it
+// be: with no list of recorded connections it records nothing, and the build that has no history says so itself.
+func GraphHistoryActive(provider settings.Provider) bool {
+	on, err := provider.GetBool(graphHistoryEnabledID)
+	return err != nil || on
+}
+
+// GraphHistoryEnabled reports whether recording is on for a connection of a plugin: it is when the history is on and the
+// person has put the connection in the list. A list that cannot be read turns nothing on.
 func GraphHistoryEnabled(provider settings.Provider, plugin, connection string) bool {
+	if !GraphHistoryActive(provider) {
+		return false
+	}
 	text, err := provider.GetString(graphHistoryConnectionsID)
 	if err != nil {
 		return false
@@ -193,6 +215,11 @@ type GraphHistoryReader struct {
 // NewGraphHistoryReader returns the reader of the settings of a provider.
 func NewGraphHistoryReader(provider settings.Provider) GraphHistoryReader {
 	return GraphHistoryReader{provider: provider}
+}
+
+// Active reports whether the history is on as a whole.
+func (r GraphHistoryReader) Active() bool {
+	return GraphHistoryActive(r.provider)
 }
 
 // Enabled reports whether recording is on for a connection of a plugin.

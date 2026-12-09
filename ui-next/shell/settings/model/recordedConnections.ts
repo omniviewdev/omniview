@@ -6,6 +6,9 @@ import { HOST_SCOPE, type HostSnapshot, type SettingsClient } from './types';
 /** The commit id of the list. */
 export const RECORDED_SETTING = 'graphHistory.connections';
 
+/** The commit id of the switch of the whole history, which is on until a person turns it off. */
+export const ENABLED_SETTING = 'graphHistory.enabled';
+
 /** How many connections the host's list can name. */
 export const MAX_RECORDED_CONNECTIONS = 1024;
 
@@ -14,13 +17,14 @@ export type RecordedConnection = { readonly plugin: string; readonly connection:
 /** What the editor needs of the host's settings service. */
 export type RecordedClient = Pick<SettingsClient, 'snapshot' | 'commit' | 'onChanged' | 'onReconnect'>;
 
-export type RecordedState = { readonly phase: 'loading' | 'ready' | 'failed'; readonly recorded: readonly RecordedConnection[] };
+/** `on` says whether the whole history is on, which is a switch of its own beside the list: while it is off nothing is recorded, whatever the list holds. */
+export type RecordedState = { readonly phase: 'loading' | 'ready' | 'failed'; readonly recorded: readonly RecordedConnection[]; readonly on: boolean };
 
 export type RecordedStore = {
   readonly getSnapshot: () => RecordedState;
   readonly subscribe: (listener: () => void) => () => void;
   readonly refresh: () => Promise<void>;
-  /** Turns recording on or off for one connection, over the list the host holds when the write begins. One write at a time; a write that changes nothing is not made. */
+  /** Turns recording on or off for one connection, over the list the host holds when the write begins. One write at a time; a write that changes nothing is not made. It never touches the switch of the whole history: that switch is turned on in its own row of Settings, and only there. */
   readonly record: (entry: RecordedConnection, on: boolean) => Promise<void>;
 };
 
@@ -70,18 +74,24 @@ function storedText(snapshot: HostSnapshot): string {
   return raw;
 }
 
+/** Whether the whole history is on: its first switch, on until a person turns it off. A host that declares none has none that is off. */
+function historyIsOn(snapshot: HostSnapshot): boolean {
+  const setting = snapshot.categories.graphHistory?.settings.enabled;
+  return (setting?.value ?? setting?.default) !== false;
+}
+
 /** The stored list, read while something listens, and written one change at a time over what the host holds then. */
 export function createRecordedStore(client: RecordedClient): RecordedStore {
   const listeners = new Set<() => void>();
-  let state: RecordedState = { phase: 'loading', recorded: NONE };
+  let state: RecordedState = { phase: 'loading', recorded: NONE, on: true };
   let held: string | undefined;
   let reads = 0;
   let writing: Promise<unknown> = Promise.resolve();
   let stops: ReadonlyArray<() => void> = [];
 
-  const publish = (phase: RecordedState['phase'], recorded = state.recorded): void => {
-    if (state.phase !== phase || state.recorded !== recorded) {
-      state = { phase, recorded };
+  const publish = (phase: RecordedState['phase'], recorded = state.recorded, on = state.on): void => {
+    if (state.phase !== phase || state.recorded !== recorded || state.on !== on) {
+      state = { phase, recorded, on };
       for (const listener of [...listeners]) {
         listener();
       }
@@ -101,9 +111,10 @@ export function createRecordedStore(client: RecordedClient): RecordedStore {
   const refresh = async (): Promise<void> => {
     const read = ++reads;
     try {
-      const recorded = remember(storedText(await client.snapshot(HOST_SCOPE)));
+      const snapshot = await client.snapshot(HOST_SCOPE);
+      const recorded = remember(storedText(snapshot));
       if (read === reads) {
-        publish('ready', recorded);
+        publish('ready', recorded, historyIsOn(snapshot));
       }
     } catch {
       if (read === reads) {
@@ -147,7 +158,8 @@ export function createRecordedStore(client: RecordedClient): RecordedStore {
     refresh,
     record: async (entry, on) => {
       const write = writing.then(async () => {
-        const text = storedText(await client.snapshot(HOST_SCOPE));
+        const snapshot = await client.snapshot(HOST_SCOPE);
+        const text = storedText(snapshot);
         const current = text === held ? state.recorded : recordedOf(text);
         const next = withRecording(current, entry, on);
         if (next === current) {
@@ -164,7 +176,7 @@ export function createRecordedStore(client: RecordedClient): RecordedStore {
         }
 
         ++reads;
-        publish('ready', remember(storedText(result.snapshot)));
+        publish('ready', remember(storedText(result.snapshot)), historyIsOn(result.snapshot));
       });
       writing = write.catch(() => undefined);
       return write;

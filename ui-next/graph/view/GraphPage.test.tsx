@@ -31,11 +31,11 @@ const NOW_MS = 1_700_000_000_000;
 const visible = (pattern: RegExp): HTMLElement[] => screen.queryAllByText(pattern).filter((element) => element.closest('[hidden]') === null);
 
 /** A window with one Graph tab on `params`, over fakes. */
-function mount(options: { readonly params?: Record<string, string>; readonly settings?: boolean; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }> } = {}) {
+function mount(options: { readonly params?: Record<string, string>; readonly settings?: boolean; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean } = {}) {
   const history = fakeHistory();
   const kinds = fakeKinds();
   const connections = fakeConnections();
-  const recorded = fakeRecorded(options.recorded);
+  const recorded = fakeRecorded(options.recorded, options.historyOn);
   const timers = fakeTimers();
   const follower = createFollowerDouble();
   const deps: GraphPageDeps = {
@@ -143,6 +143,25 @@ describe('the Graph page', () => {
       await userEvent.setup().click(screen.getByRole('button', { name: 'Turn on history' }));
     });
     expect(made.recorded.written).toEqual([{ plugin: PLUGIN, connection: 'north', on: true }]);
+  });
+
+  it('offers the page of Settings, and no switch of the connection, when the whole history is off: the switch of the history is the one way to turn it on', async () => {
+    const made = mount({ historyOn: false });
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(off());
+      await settle();
+    });
+
+    expect(screen.getByText('History is off')).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Turn on history' })).toBeNull();
+    expect(visible(/^History is turned off/u)).toHaveLength(0);
+    expect(document.querySelector('[data-ov-tip^="History is turned off for every connection"]')).not.toBeNull();
+    await act(async () => {
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Open settings' }));
+    });
+
+    expect(made.openSettings).toHaveBeenCalledWith('/settings?category=graphHistory');
+    expect(made.recorded.written).toEqual([]);
   });
 
   it('offers the page of Settings that holds what is recorded as the one action of the screen that says nothing is recorded, where the window has one', async () => {

@@ -94,7 +94,12 @@ export function AccessScreen({ model, state, say, openSettings }: ScreenProps) {
         </Screen>
       );
     case 'off':
-      return (
+      // The whole history is off: its own switch in Settings is the one way to turn it on, so the screen offers the way there, and not a switch of this connection.
+      return access.whole ? (
+        <Screen detail={ACCESS.offWhole.detail}>
+          <EmptyState icon={ACCESS.offWhole.icon} title={ACCESS.offWhole.title} action={settings} />
+        </Screen>
+      ) : (
         <Screen detail={ACCESS.off.detail}>
           <EmptyState icon={ACCESS.off.icon} title={ACCESS.off.title} />
           <div className={styles.actions}>

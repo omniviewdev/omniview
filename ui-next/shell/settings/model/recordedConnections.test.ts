@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { RECORDED_SETTING, createRecordedStore, recordedOf, recordedText, withRecording, type RecordedClient, type RecordedConnection } from './recordedConnections';
+import { ENABLED_SETTING, RECORDED_SETTING, createRecordedStore, recordedOf, recordedText, withRecording, type RecordedClient, type RecordedConnection } from './recordedConnections';
 import { category, setting } from './testing';
 import type { HostCommit, HostSnapshot } from './types';
 
@@ -8,11 +8,19 @@ import type { HostCommit, HostSnapshot } from './types';
 
 const entry = (plugin: string, connection: string): RecordedConnection => ({ plugin, connection });
 
-function hostWith(initial: string) {
+/** The host holding a list; `enabled` is the first switch of the whole history, and a host that declares none leaves it out. */
+function hostWith(initial: string, enabled?: boolean) {
   let stored = initial;
+  let on = enabled;
   const commits: string[] = [];
+  const switches: unknown[] = [];
   const snapshot = (): HostSnapshot => ({
-    categories: { graphHistory: category('graphHistory', 'Resource history', '', 'LuHistory', [setting('connections', 'text', 'Recorded connections', '', stored)]) },
+    categories: {
+      graphHistory: category('graphHistory', 'Resource history', '', 'LuHistory', [
+        ...(on === undefined ? [] : [setting('enabled', 'toggle', 'Enabled', '', on)]),
+        setting('connections', 'text', 'Recorded connections', '', stored),
+      ]),
+    },
   });
   const client: RecordedClient = {
     snapshot: async () => snapshot(),
@@ -23,6 +31,11 @@ function hostWith(initial: string) {
         stored = text;
       }
 
+      if (ENABLED_SETTING in values) {
+        switches.push(values[ENABLED_SETTING]);
+        on = values[ENABLED_SETTING] === true;
+      }
+
       return { snapshot: snapshot(), applied: true, uncertain: false, message: '' };
     },
     onChanged: () => () => undefined,
@@ -30,8 +43,12 @@ function hostWith(initial: string) {
   return {
     client,
     commits,
+    switches,
     elsewhere: (text: string) => {
       stored = text;
+    },
+    switchedElsewhere: (value: boolean) => {
+      on = value;
     },
   };
 }
@@ -67,7 +84,7 @@ describe('the store of the list', () => {
     const host = hostWith('[{"plugin":"acme","connection":"east"}]');
     const store = createRecordedStore(host.client);
     await store.refresh();
-    expect(store.getSnapshot()).toEqual({ phase: 'ready', recorded: [entry('acme', 'east')] });
+    expect(store.getSnapshot()).toEqual({ phase: 'ready', recorded: [entry('acme', 'east')], on: true });
 
     host.elsewhere('[{"plugin":"acme","connection":"east"},{"plugin":"acme","connection":"north"}]');
     await store.record(entry('acme', 'west'), true);
@@ -116,6 +133,58 @@ describe('the store of the list', () => {
 
     await store.refresh();
 
-    expect(store.getSnapshot()).toEqual({ phase: 'failed', recorded: [] });
+    expect(store.getSnapshot()).toEqual({ phase: 'failed', recorded: [], on: true });
+  });
+});
+
+describe('the switch of the whole history', () => {
+  it('is only read: a connection turned on under a history that is off is added to the list, and the switch stays where it is', async () => {
+    const host = hostWith('[]', false);
+    const store = createRecordedStore(host.client);
+
+    await store.record(entry('acme', 'east'), true);
+
+    expect(host.commits).toEqual(['[{"plugin":"acme","connection":"east"}]']);
+    expect(host.switches).toEqual([]);
+    expect(store.getSnapshot()).toEqual({ phase: 'ready', recorded: [entry('acme', 'east')], on: false });
+  });
+
+  it('is never written by a connection, whichever way the connection is turned', async () => {
+    for (const enabled of [true, false, undefined]) {
+      const host = hostWith('[{"plugin":"acme","connection":"east"}]', enabled);
+      const store = createRecordedStore(host.client);
+
+      await store.record(entry('acme', 'east'), false);
+      await store.record(entry('acme', 'west'), true);
+
+      expect(host.switches, String(enabled)).toEqual([]);
+      expect(host.commits, String(enabled)).toEqual(['[]', '[{"plugin":"acme","connection":"west"}]']);
+    }
+  });
+
+  it('says whether the history is on: on until it is turned off, and on for a host that declares none', async () => {
+    for (const [enabled, expected] of [[true, true], [false, false], [undefined, true]] as const) {
+      const store = createRecordedStore(hostWith('[]', enabled).client);
+
+      await store.refresh();
+
+      expect(store.getSnapshot().on, String(enabled)).toBe(expected);
+    }
+  });
+
+  it('follows the host when the switch is turned elsewhere, and tells those who listen', async () => {
+    const host = hostWith('[]', true);
+    const store = createRecordedStore(host.client);
+    await store.refresh();
+    const listener = vi.fn();
+    store.subscribe(listener);
+    await store.refresh();
+    listener.mockClear();
+
+    host.switchedElsewhere(false);
+    await store.refresh();
+
+    expect(store.getSnapshot().on).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 });

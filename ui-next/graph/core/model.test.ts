@@ -65,10 +65,19 @@ describe('the access to a connection’s history', () => {
   it('is off, not an empty graph, when recording is off for the connection, and reads nothing of it', async () => {
     const made = await opened({}, off());
 
-    expect(made.model.getSnapshot().access).toEqual({ kind: 'off' });
+    expect(made.model.getSnapshot().access).toEqual({ kind: 'off', whole: false });
     expect(made.host.calls.neighbourhood).toHaveLength(0);
     expect(made.host.calls.changes).toHaveLength(0);
     expect(made.host.calls.coverage).toHaveLength(0);
+  });
+
+  it('is off for the whole history, and offers nothing to turn on for the connection, when the switch of the history is off', async () => {
+    const made = await opened({ historyOn: false }, off());
+
+    expect(made.model.getSnapshot().access).toEqual({ kind: 'off', whole: true });
+    await made.model.turnOn();
+    expect(made.recorded.written).toEqual([]);
+    expect(made.model.getSnapshot().turningOn).toEqual({ busy: false, failed: false });
   });
 
   it('is unavailable when the history cannot be opened, and when this build has none', async () => {
@@ -239,7 +248,7 @@ describe('the access to a connection’s history', () => {
 
   it('is asked again when the connection connects or recording is turned on, and keeps the last answer drawn until the new one comes', async () => {
     const made = await opened();
-    made.recorded.set({ phase: 'ready', recorded: [] });
+    made.recorded.set({ phase: 'ready', recorded: [], on: true });
 
     expect(made.host.calls.info).toHaveLength(2);
     expect(made.model.getSnapshot().access.kind).toBe('ready');

@@ -186,3 +186,28 @@ func TestHowLongAndHowMuchIsKeptAreBoundedAndReadWithDefaults(t *testing.T) {
 	assert.Equal(t, 365, empty.RetentionDays(), "a host that does not declare the category has no say")
 	assert.Equal(t, int64(2048)<<20, empty.MaxSizeBytes())
 }
+
+func TestTheHistoryIsOnUntilAPersonTurnsItOffAndWhileItIsOffNothingIsRecorded(t *testing.T) {
+	master := GraphHistory.Settings[settingGraphHistoryEnabled]
+	assert.Equal(t, settings.Toggle, master.Type)
+	assert.Equal(t, any(true), master.Default, "a person who chose connections before the switch existed keeps recording them")
+	assert.False(t, master.RequiresRestart, "turned off, it applies as it is turned")
+
+	provider := settings.NewProvider(settings.ProviderOpts{PluginSettings: []settings.Category{GraphHistory}})
+	reader := NewGraphHistoryReader(provider)
+	require.NoError(t, provider.SetSetting(graphHistoryConnectionsID, `[{"plugin":"kubernetes","connection":"kind-dev"}]`))
+	assert.True(t, reader.Active())
+	assert.True(t, reader.Enabled("kubernetes", "kind-dev"))
+
+	require.NoError(t, provider.SetSetting(graphHistoryEnabledID, false))
+	assert.False(t, reader.Active())
+	assert.False(t, reader.Enabled("kubernetes", "kind-dev"), "a connection in the list is not recorded while the history is off")
+	assert.False(t, GraphHistoryEnabled(provider, "kubernetes", "kind-dev"))
+
+	require.NoError(t, provider.SetSetting(graphHistoryEnabledID, true))
+	assert.True(t, reader.Enabled("kubernetes", "kind-dev"), "the list was kept while the history was off")
+
+	undeclared := NewGraphHistoryReader(settings.NewProvider(settings.ProviderOpts{PluginSettings: nil}))
+	assert.True(t, undeclared.Active(), "a host that does not declare the category has no switch to turn off")
+	assert.False(t, undeclared.Enabled("kubernetes", "kind-dev"), "and records nothing, for want of a list of connections")
+}
