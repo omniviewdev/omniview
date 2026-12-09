@@ -17,6 +17,24 @@ export function perfMark(stage: string, detail?: Record<string, number>): void {
   (window as MarkedWindow).__omniviewWKPerf?.mark?.(stage, detail);
 }
 
+const noSpan = () => undefined;
+
+/**
+ * Marks `<stage>.start` now and returns what marks `<stage>.end`, with its own `detail` and the milliseconds since the start (`ms`). Outside the profiling build it marks nothing and reads no clock: the
+ * function it returns does nothing.
+ */
+export function perfSpan(stage: string): (detail?: Record<string, number>) => void {
+  if (!OMNIVIEW_WKPERF_BUILD) {
+    return noSpan;
+  }
+
+  const started = performance.now();
+  perfMark(`${stage}.start`);
+  return (detail) => {
+    perfMark(`${stage}.end`, { ...detail, ms: performance.now() - started });
+  };
+}
+
 const markCommit: ProfilerOnRenderCallback = (_id, _phase, actualDuration) => {
   perfMark('react.commit', { actualMs: actualDuration });
 };

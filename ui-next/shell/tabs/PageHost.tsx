@@ -1,5 +1,6 @@
 import { Activity, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { keepScroll, keptScroll } from '../../page/kept';
+import { perfSpan } from '../../perf/perfMark';
 import type { Location, TabId, TabsStore } from '../core/tabs';
 import { useTabs } from './context';
 import { useActiveId, useLocation, useMountedIds } from './hooks';
@@ -213,14 +214,21 @@ function PageSlot({ id, visible, layout, renderPage, pageKey }: Slot) {
   }, []);
   const holding = held !== null;
   // One deadline for the hold, from the first move: a page the tab moves to meanwhile replaces the one that waits, and never makes the page that is held stay longer than `PAGE_HOLD_MS`.
+  // The profiling build marks the hold on its timeline: `page.hold.start`, and `page.hold.end` with how long it held and whether the deadline ended it (`deadline: 1`) rather than the page settling, the tab hiding or going back.
   useEffect(() => {
     if (!holding) {
       return undefined;
     }
 
-    const timer = setTimeout(release, PAGE_HOLD_MS);
+    const end = perfSpan('page.hold');
+    let deadline = 0;
+    const timer = setTimeout(() => {
+      deadline = 1;
+      release();
+    }, PAGE_HOLD_MS);
     return () => {
       clearTimeout(timer);
+      end({ deadline });
     };
   }, [holding, release]);
 
