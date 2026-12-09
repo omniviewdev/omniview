@@ -1,5 +1,5 @@
 import { place } from './placement';
-import { CLIP_ATTRIBUTE, FULL_ATTRIBUTE, TIP_ATTRIBUTE, TIP_DELAY_ATTRIBUTE } from './tip';
+import { CLIP_ATTRIBUTE, FULL_ATTRIBUTE, SENSITIVE_ATTRIBUTE, TIP_ATTRIBUTE, TIP_DELAY_ATTRIBUTE } from './tip';
 
 /**
  * The delegated tooltip: ONE set of listeners on the document and the window serves every trigger in the application, however many
@@ -33,6 +33,7 @@ export const DELAY_MS = 500;
 const MOVED_PX = 1;
 
 const TRIGGER = `[${TIP_ATTRIBUTE}], [${CLIP_ATTRIBUTE}]`;
+const SENSITIVE = `[${SENSITIVE_ATTRIBUTE}]`;
 const WATCHED = [TIP_ATTRIBUTE, FULL_ATTRIBUTE, CLIP_ATTRIBUTE, 'inert', 'aria-expanded', 'popovertarget'];
 
 /** A host is attached once per document: a second one would be a second popup, which is what this exists to prevent. */
@@ -61,6 +62,11 @@ function clipText(element: Element): string {
   const named = element.getAttribute(FULL_ATTRIBUTE)?.trim();
   if (named !== undefined && named !== '') {
     return named;
+  }
+
+  // What a clipping element shows could be a value that the page keeps only while the person asks for it: the tip would copy it out of its part and keep it in its own body. Unless a caller named the element, one that holds or is inside such a part says nothing.
+  if (element.closest(SENSITIVE) !== null || element.querySelector(SENSITIVE) !== null) {
+    return '';
   }
 
   const shown = element instanceof HTMLElement && typeof element.innerText === 'string' ? element.innerText : (element.textContent ?? '');
@@ -232,6 +238,8 @@ export function attachTooltips(host: HTMLElement): () => void {
       }
     }
 
+    // A tip that has closed leaves no text in the page: what it said was copied from the page, and nothing should keep it there.
+    body.textContent = '';
     observer?.disconnect();
   }
 

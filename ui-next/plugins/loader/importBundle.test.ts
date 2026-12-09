@@ -23,6 +23,14 @@ const absentSchema: Runtime.EditorSchemaResult = {
   type: 'items', target: { representation: schemaOptions.representation }, observation: 'read', status: 'absent',
 };
 
+const ACTION = 'System.register(["@omniviewdev/runtime/ui/v1"],function(e){return{setters:[function(m){e("act",m.callAction)}],execute:function(){}}});';
+const actionOptions: Runtime.CallActionOptions = {
+  pluginID: 'action-owner',
+  request: { route: { connection: 'dev' }, action: 'items.touch.v1', input: { kind: 'null' }, typeTarget: { provider: 'native', authority: 'test', type: 'items', scope: [] } },
+};
+type ActionPage = { act: typeof Runtime.callAction };
+const touched: Runtime.Value = { kind: 'string', value: 'touched' };
+
 type Served = { readonly status?: number; readonly body: string } | 'hang';
 
 let files: Record<string, Served> = {};
@@ -120,6 +128,81 @@ describe('importBundle', () => {
       request.abort();
       owner.abort();
       expect(read.mock.lastCall?.[0].signal?.aborted).toBe(false);
+    } finally {
+      clearBundle(pluginID);
+    }
+  });
+
+  it('binds callAction to the plugin the page belongs to, and refuses another plugin before anything is asked', async () => {
+    const { pluginID } = actionOptions;
+    const run = vi.fn<typeof Runtime.callAction>().mockResolvedValue(touched);
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V1).mockResolvedValue({ callAction: run });
+    files[entryUrl(pluginID)] = { body: ACTION };
+    try {
+      const page = await importBundle(pluginID) as ActionPage;
+      await expect(page.act({ ...actionOptions, pluginID: 'other' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      expect(run).not.toHaveBeenCalled();
+      await expect(page.act(actionOptions)).resolves.toBe(touched);
+      expect(run).toHaveBeenCalledOnce();
+      expect(run.mock.lastCall?.[0]).toMatchObject({ pluginID, request: actionOptions.request });
+    } finally {
+      clearBundle(pluginID);
+    }
+  });
+
+  it('refuses a call from a page whose load was withdrawn, and asks nothing', async () => {
+    const { pluginID } = actionOptions;
+    const run = vi.fn<typeof Runtime.callAction>().mockResolvedValue(touched);
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V1).mockResolvedValue({ callAction: run });
+    files[entryUrl(pluginID)] = { body: ACTION };
+    try {
+      const page = await importBundle(pluginID) as ActionPage;
+      clearBundle(pluginID);
+      await expect(page.act(actionOptions)).rejects.toMatchObject({ name: 'AbortError' });
+      expect(run).not.toHaveBeenCalled();
+    } finally {
+      clearBundle(pluginID);
+    }
+  });
+
+  it.each(['request', 'plugin'] as const)('cancels a call in flight when the %s ends without AbortSignal.any', async (source) => {
+    const { pluginID } = actionOptions;
+    const pending = Promise.withResolvers<void>();
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V1).mockResolvedValue({
+      callAction: async ({ signal }: Runtime.CallActionOptions) => {
+        await pending.promise;
+        signal?.throwIfAborted();
+        return touched;
+      },
+    });
+    files[entryUrl(pluginID)] = { body: ACTION };
+    const owner = new AbortController();
+    const request = new AbortController();
+    const reason = new DOMException('Action stopped', 'AbortError');
+    try {
+      const page = await importBundle(pluginID, undefined, owner.signal) as ActionPage;
+      const rejected = expect(page.act({ ...actionOptions, signal: request.signal })).rejects.toBe(reason);
+      (source === 'request' ? request : owner).abort(reason);
+      pending.resolve();
+      await rejected;
+    } finally {
+      clearBundle(pluginID);
+    }
+  });
+
+  it('detaches both abort sources when the call settles', async () => {
+    const { pluginID } = actionOptions;
+    const run = vi.fn<typeof Runtime.callAction>().mockResolvedValue(touched);
+    vi.spyOn(SHARED_V1, UI_RUNTIME_V1).mockResolvedValue({ callAction: run });
+    files[entryUrl(pluginID)] = { body: ACTION };
+    const owner = new AbortController();
+    const request = new AbortController();
+    try {
+      const page = await importBundle(pluginID, undefined, owner.signal) as ActionPage;
+      await expect(page.act({ ...actionOptions, signal: request.signal })).resolves.toBe(touched);
+      request.abort();
+      owner.abort();
+      expect(run.mock.lastCall?.[0].signal?.aborted).toBe(false);
     } finally {
       clearBundle(pluginID);
     }

@@ -4,7 +4,7 @@
 //   node packages/kit/probes/kit-probe.mjs              # builds ui-next (OMNIVIEW_UI=next) into a temp dir, serves it, probes it
 //
 //   DIST=<dir>     probe an existing build instead of building one
-//   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1030x720   (defaults: both of each)
+//   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1030x720   (defaults: both of each; 1280x800, the native window's minimum, is there too: VIEWPORTS=1440x900,1280x800)
 //   AXE=<path to axe.min.js>  also run axe-core over the parts (a dev dependency is the lead's call: `npm i axe-core` in a temp dir)
 //   SHOTS=<dir>    write a screenshot of the parts section per engine and viewport
 //   REPORT=<file>  write the full report as JSON
@@ -20,6 +20,9 @@
 //   lane        DataView/ToolbarLane at 1440, 1280, 1024, 800 and 520 wide: the search, the choice and the end group on one line (beside the strip while they fit, under it when not), the end group at the end of the line, and the end group the first to wrap
 //   applied     DataView/AppliedFilters: Enter on a focused Remove hands the focus to the next chip, then to the toolbar's search when none is left; Enter on Clear filters does the same; never the document, and with no toolbar to the region of the rows
 //   container   NavList, Meter and Timeline on the parts page: the now line and the grid lines reach the last row, a cadence reaches the end of its lane, stacked timelines share their lane edges, the tracks of meters on one scale end at one x
+//               and, for container views v2: the Timeline's caption on the line of its ticks and its windows on the line of the row (a capped window ends where its mark starts, centred on the line), LevelMeter's pips and caption, PathTree's rows
+//               (tiled, indented by the step, guides the height of the row, trails at one edge, words on one baseline), Matrix's cells (centred, rows as high as a row, the names kept in view when it scrolls), SensitiveValue's button (it stays where
+//               it was when the value is shown, and the value does not leave its place)
 //   commands    DataTable/CommandsInReach at 1440, 1280 and 1024 wide, wider than its two cells: the identity pinned at the start and the commands at the end, the commands whole inside the region, an edge line on them, the scroll padding the pinned columns cover, both pins held at their edges once the region has scrolled, the scroll left alone when the region takes the focus, and a focused control moved clear of both
 // Exit code 1 when anything outside KNOWN_DEVIATIONS differs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -33,6 +36,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const reference = JSON.parse(readFileSync(path.join(here, 'mock-reference.json'), 'utf8'));
 const AXE = process.env.AXE ?? createRequire(import.meta.url).resolve('axe-core/axe.min.js');
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
+// 1280 x 800 is the native window's minimum (AGENTS rule 21); it is a choice (VIEWPORTS=1440x900,1280x800), not one of the defaults, which are the viewports the references were measured at.
+const ALL_VIEWPORTS = { ...VIEWPORTS, '1280x800': { width: 1280, height: 800 } };
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(VIEWPORTS).join(',')).split(',');
 const SHOTS = process.env.SHOTS;
 // ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail or ONLY=container runs just that section.
@@ -858,6 +863,272 @@ async function containerParts(page, where) {
   }
 }
 
+// Container views v2: the Timeline's caption and windows, LevelMeter, PathTree, Matrix and SensitiveValue. jsdom has no layout, so what these parts promise in
+// pixels is read here, on the parts page: boxes that tile, centres that agree, edges that meet, words on one baseline, and a button that stays where the pointer found it.
+async function containerPartsV2(page, where) {
+  await awaitFonts(page);
+  const read = await page.evaluate(() => {
+    const rect = (el) => {
+      const b = el.getBoundingClientRect();
+      return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height };
+    };
+    const within = (name, selector) => [...document.querySelectorAll(`[data-example="${name}"] ${selector}`)];
+    const among = (prefix, selector) => [...document.querySelectorAll(`[data-example^="${prefix}"] ${selector}`)];
+    // Where the first line of the first words of an element stands: a box of no size placed before them has its bottom on the baseline.
+    const baselineOf = (el) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let text = walker.nextNode();
+      while (text !== null && (text.nodeValue ?? '').trim() === '') text = walker.nextNode();
+      if (text === null || text.parentNode === null) return undefined;
+      const marker = document.createElement('span');
+      marker.style.cssText = 'display:inline-block;width:0;height:0';
+      text.parentNode.insertBefore(marker, text);
+      const bottom = marker.getBoundingClientRect().bottom;
+      marker.remove();
+      return bottom;
+    };
+    const custom = (el, name) => parseFloat(el.style.getPropertyValue(name));
+    const pseudo = (el, which) => {
+      const style = getComputedStyle(el, which);
+      return { width: parseFloat(style.width), height: parseFloat(style.height) };
+    };
+
+    const windows = within('Timeline/Windows', '[data-ov-part="row"]').map((row) => ({
+      id: row.getAttribute('data-ov-row'),
+      row: rect(row),
+      capped: [...row.querySelectorAll('[data-ov-capped]')].map((span) => ({ cap: span.getAttribute('data-ov-capped'), box: rect(span) })),
+      ends: [...row.querySelectorAll('[data-ov-edge="end"]')].map((mark) => rect(mark)),
+      boxes: [...row.querySelectorAll('[data-ov-part="span"]')].map((span) => rect(span)),
+    }));
+    const captions = ['Timeline/Windows', 'Timeline/SeveralAxes'].flatMap((name) =>
+      within(name, '[data-ov-part="timeline"]').map((timeline) => {
+        const caption = timeline.querySelector('[data-ov-part="caption"]');
+        const tick = timeline.querySelector('[data-ov-part="tick"]');
+        const label = timeline.querySelector('[data-ov-part="row"] [data-ov-part="label"]');
+        const style = caption === null ? null : getComputedStyle(caption);
+        return {
+          name,
+          caption: caption === null ? null : rect(caption),
+          tick: tick === null ? null : rect(tick),
+          label: label === null ? null : rect(label),
+          captionBaseline: caption === null ? undefined : baselineOf(caption),
+          tickBaseline: tick === null ? undefined : baselineOf(tick),
+          size: style === null ? undefined : style.fontSize,
+          weight: style === null ? undefined : style.fontWeight,
+        };
+      }),
+    );
+
+    const meters = among('LevelMeter/', '[data-ov-part="level-meter"]').map((meter) => ({
+      example: meter.closest('[data-example]').getAttribute('data-example'),
+      pips: [...meter.querySelectorAll('[data-ov-part="pip"]')].map((pip) => rect(pip)),
+      colors: [...meter.querySelectorAll('[data-ov-part="pip"]')].map((pip) => getComputedStyle(pip).backgroundColor),
+      caption: rect(meter.querySelector('[data-ov-part="caption"]')),
+    }));
+
+    const trees = among('PathTree/', '[data-ov-part="path-tree"]').map((tree) => ({
+      example: tree.closest('[data-example]').getAttribute('data-example'),
+      rows: [...tree.querySelectorAll('[data-ov-part="row"]')].map((row) => {
+        const label = row.querySelector('[data-ov-part="label"]');
+        const lead = row.querySelector('[data-ov-part="lead"]');
+        const trail = row.querySelector('[data-ov-part="trail"]');
+        const name = label.firstElementChild;
+        return {
+          box: rect(row),
+          depth: custom(row, '--_depth'),
+          label: rect(label),
+          lead: lead === null ? null : rect(lead),
+          trail: trail === null ? null : rect(trail),
+          guides: pseudo(row, '::before'),
+          cut: name === null ? false : name.scrollWidth > name.clientWidth + 1,
+          plain: name !== null && name.getAttribute('data-ov-shape') === 'plain',
+          labelBaseline: baselineOf(label),
+          trailBaseline: trail === null ? undefined : baselineOf(trail),
+        };
+      }),
+    }));
+
+    const matrices = among('Matrix/', '[data-ov-part="matrix"]').map((region) => {
+      const table = region.querySelector('table');
+      const head = [...table.querySelectorAll('thead th')];
+      return {
+        example: region.closest('[data-example]').getAttribute('data-example'),
+        region: rect(region),
+        table: rect(table),
+        scrolls: region.scrollWidth > region.clientWidth + 1,
+        upright: table.getAttribute('data-ov-vertical') === 'true',
+        rows: [...table.querySelectorAll('tbody tr')].map((tr) => rect(tr)),
+        cells: [...table.querySelectorAll('tbody td')].map((td) => ({ cell: rect(td), content: td.firstElementChild === null ? null : rect(td.firstElementChild) })),
+        headings: head.slice(1).map((th) => ({ cell: rect(th), heading: th.querySelector('[data-ov-part="heading"]') === null ? null : rect(th.querySelector('[data-ov-part="heading"]')) })),
+      };
+    });
+
+    return { windows, captions, meters, trees, matrices };
+  });
+
+  const near = (a, b, within) => Math.abs(a - b) <= within;
+  const centre = (box, axis) => (axis === 'x' ? (box.left + box.right) / 2 : (box.top + box.bottom) / 2);
+
+  // Timeline: a window is on the line of the row, a mark at its end caps it, a caption is on the line of the ticks.
+  if (read.windows.length === 0) fail(where, 'Timeline/Windows: no row');
+  for (const row of read.windows) {
+    for (const { cap, box } of row.capped) {
+      const [mark] = row.ends;
+      if (mark === undefined) {
+        fail(where, `Timeline/Windows ${row.id}: a capped window has no mark at its end`);
+        continue;
+      }
+      if (!near(centre(mark, 'y'), box.top + 3.5, 1)) fail(where, `Timeline/Windows ${row.id}: the cap is centred at ${centre(mark, 'y')}, the line of the window is at ${box.top + 3.5}`);
+      const half = cap === 'glyph' ? 6 : 5;
+      if (!near(box.right, centre(mark, 'x') - half, 1)) fail(where, `Timeline/Windows ${row.id}: the line ends at ${box.right}, the cap starts at ${centre(mark, 'x') - half}`);
+    }
+    const [first, ...others] = row.boxes;
+    if (first !== undefined) for (const box of others) if (!near(box.top, first.top, 0.5) || !near(box.height, first.height, 0.5)) fail(where, `Timeline/Windows ${row.id}: the spans of a row are not as high as one another, ${JSON.stringify(first)} and ${JSON.stringify(box)}`);
+  }
+  if (!read.windows.some((row) => row.capped.length > 0)) fail(where, 'Timeline/Windows: no capped window: the check of a cap proves nothing');
+
+  if (read.captions.length === 0) fail(where, 'Timeline: no caption on the parts page');
+  for (const entry of read.captions) {
+    if (entry.caption === null || entry.tick === null || entry.label === null) {
+      fail(where, `${entry.name}: a timeline without a caption, a tick or a label`);
+      continue;
+    }
+    if (!near(entry.caption.top, entry.tick.top, 0.5)) fail(where, `${entry.name}: the caption is at ${entry.caption.top}, the ticks at ${entry.tick.top}`);
+    if (!near(entry.captionBaseline, entry.tickBaseline, 0.1)) fail(where, `${entry.name}: the caption's baseline is ${entry.captionBaseline}, the ticks' ${entry.tickBaseline}`);
+    if (!near(entry.caption.left, entry.label.left, 0.5)) fail(where, `${entry.name}: the caption starts at ${entry.caption.left}, the labels at ${entry.label.left}`);
+    if (entry.caption.right > entry.label.right + 0.5) fail(where, `${entry.name}: the caption ends at ${entry.caption.right}, past the label column's ${entry.label.right}`);
+    if (entry.size !== '12px' || entry.weight !== '600') fail(where, `${entry.name}: the caption is ${entry.size} at weight ${entry.weight}, expected 12px at 600`);
+  }
+
+  // LevelMeter: 8 px pips, 2 px apart, on one line, the caption 8 px after them and centred on them; the filled ones are painted, the empty ones are not.
+  if (read.meters.length === 0) fail(where, 'LevelMeter: no meter on the parts page');
+  for (const meter of read.meters) {
+    const [first, ...others] = meter.pips;
+    if (first === undefined) { fail(where, `${meter.example}: a meter without a pip`); continue; }
+    for (const pip of meter.pips) if (!near(pip.width, 8, 0.5) || !near(pip.height, 8, 0.5)) fail(where, `${meter.example}: a pip is ${pip.width} x ${pip.height}, expected 8 x 8`);
+    others.forEach((pip, index) => {
+      const before = meter.pips[index];
+      if (!near(pip.top, first.top, 0.5)) fail(where, `${meter.example}: the pips are not on one line`);
+      if (before !== undefined && !near(pip.left - before.right, 2, 0.5)) fail(where, `${meter.example}: pips are ${pip.left - before.right} px apart, expected 2`);
+    });
+    const last = meter.pips.at(-1);
+    if (!near(meter.caption.left - last.right, 8, 0.5)) fail(where, `${meter.example}: the caption starts ${meter.caption.left - last.right} px after the pips, expected 8`);
+    if (!near(centre(meter.caption, 'y'), centre(first, 'y'), 1)) fail(where, `${meter.example}: the caption is centred at ${centre(meter.caption, 'y')}, the pips at ${centre(first, 'y')}`);
+  }
+  const filledLevel = read.meters.find((meter) => meter.example === 'LevelMeter/Default');
+  if (filledLevel === undefined || filledLevel.colors.length < 3) fail(where, 'LevelMeter/Default: no meter with at least three pips');
+  else if (filledLevel.colors[0] === filledLevel.colors.at(-1) || filledLevel.colors[0] !== filledLevel.colors[1]) fail(where, `LevelMeter/Default: the pips are painted ${filledLevel.colors.join(' | ')}: the filled ones must differ from the empty ones`);
+  const rowsOfMeters = read.meters.filter((meter) => meter.example === 'LevelMeter/InRows');
+  if (rowsOfMeters.length < 2) fail(where, 'LevelMeter/InRows: expected two or more meters');
+  else if (rowsOfMeters.some((meter) => !near(meter.pips[0].left, rowsOfMeters[0].pips[0].left, 0.5))) fail(where, 'LevelMeter/InRows: the pips of the rows do not start at one place');
+
+  // PathTree: rows that tile, indent by 16 px, guides as high as the row, trails that end at one edge, words that share a baseline.
+  if (read.trees.length === 0) fail(where, 'PathTree: no tree on the parts page');
+  for (const tree of read.trees) {
+    tree.rows.forEach((row, index) => {
+      const at = `${tree.example} row ${index}`;
+      if (!near(row.box.height, 24, 0.5)) fail(where, `${at}: ${row.box.height} px high, expected the 24 px of a row`);
+      const above = tree.rows[index - 1];
+      if (above !== undefined && !near(row.box.top, above.box.bottom, 0.5)) fail(where, `${at}: starts at ${row.box.top}, the row above ends at ${above.box.bottom}: the guides are not one line`);
+      const wanted = row.box.left + 8 + 16 * row.depth + (row.lead === null ? 0 : row.lead.width + 4);
+      if (!near(row.label.left, wanted, 0.75)) fail(where, `${at}: the path starts at ${row.label.left}, expected ${wanted} (depth ${row.depth})`);
+      if (!near(row.guides.width, 16 * row.depth, 0.5) || !near(row.guides.height, row.box.height, 0.5)) fail(where, `${at}: the guides are ${row.guides.width} x ${row.guides.height}, expected ${16 * row.depth} x ${row.box.height}`);
+      if (row.trail !== null) {
+        if (!near(row.trail.right, row.box.right - 8, 0.75)) fail(where, `${at}: the trail ends at ${row.trail.right}, expected ${row.box.right - 8}`);
+        if (row.label.right > row.trail.left + 0.5) fail(where, `${at}: the path (to ${row.label.right}) runs into the trail (from ${row.trail.left})`);
+        if (row.plain && row.trailBaseline !== undefined && !near(row.labelBaseline, row.trailBaseline, 0.1)) fail(where, `${at}: the path's baseline is ${row.labelBaseline}, the trail's ${row.trailBaseline}`);
+      }
+    });
+  }
+  if (!read.trees.some((tree) => tree.rows.some((row) => row.cut))) fail(where, 'PathTree: no path is cut on the parts page: the check of a cut path proves nothing');
+  if (!read.trees.some((tree) => tree.rows.some((row) => row.depth >= 2))) fail(where, 'PathTree: no row at depth 2 on the parts page');
+
+  // Matrix: marks centred in their cells, names centred over their columns, rows as high as a row, content-sized, and the row names kept in view.
+  if (read.matrices.length === 0) fail(where, 'Matrix: no matrix on the parts page');
+  for (const matrix of read.matrices) {
+    for (const row of matrix.rows) if (!near(row.height, 24, 0.5)) fail(where, `${matrix.example}: a row is ${row.height} px high, expected 24`);
+    for (const { cell, content } of matrix.cells) if (content !== null && !near(centre(content, 'x'), centre(cell, 'x'), 1)) fail(where, `${matrix.example}: a mark is centred at ${centre(content, 'x')}, its cell at ${centre(cell, 'x')}`);
+    if (!matrix.upright) for (const { cell, heading } of matrix.headings) if (heading !== null && !near(centre(heading, 'x'), centre(cell, 'x'), 1)) fail(where, `${matrix.example}: a column name is centred at ${centre(heading, 'x')}, its column at ${centre(cell, 'x')}`);
+    if (matrix.upright) for (const { cell, heading } of matrix.headings) {
+      if (heading === null) continue;
+      if (!(heading.height > heading.width)) fail(where, `${matrix.example}: an upright column name is ${heading.width} x ${heading.height}`);
+      if (heading.height > 97) fail(where, `${matrix.example}: an upright column name is ${heading.height} px high, past its 96`);
+      if (!near(heading.bottom, cell.bottom - 4, 1.5)) fail(where, `${matrix.example}: an upright column name ends at ${heading.bottom}, its cell's padding at ${cell.bottom - 4}`);
+    }
+    if (matrix.example === 'Matrix/Default' && (!near(matrix.region.width, matrix.table.width, 1) || matrix.scrolls)) fail(where, `${matrix.example}: the region is ${matrix.region.width} wide, its table ${matrix.table.width}, and it ${matrix.scrolls ? 'scrolls' : 'does not scroll'}: a matrix is as wide as its content`);
+  }
+  const wide = read.matrices.find((matrix) => matrix.example === 'Matrix/Wide');
+  if (wide === undefined || !wide.scrolls) fail(where, 'Matrix/Wide: the matrix does not scroll: the check of its pinned names proves nothing');
+  else {
+    const kept = await page.evaluate(() => {
+      const region = document.querySelector('[data-example="Matrix/Wide"] [data-ov-part="matrix"]');
+      region.scrollLeft = region.scrollWidth;
+      const left = region.getBoundingClientRect().left;
+      const first = region.querySelector('[data-ov-part="row-header"]').getBoundingClientRect();
+      const corner = region.querySelector('[data-ov-part="corner"]').getBoundingClientRect();
+      const last = region.querySelector('tbody tr:first-child td:last-child').getBoundingClientRect();
+      const result = { left, first: first.left, corner: corner.left, edge: region.getBoundingClientRect().right, last: last.right, scrolled: region.scrollLeft };
+      region.scrollLeft = 0;
+      return result;
+    });
+    if (kept.scrolled === 0) fail(where, 'Matrix/Wide: the region would not scroll');
+    if (!near(kept.first, kept.left, 1) || !near(kept.corner, kept.left, 1)) fail(where, `Matrix/Wide: the row names are at ${kept.first} and the corner at ${kept.corner} once scrolled, the region starts at ${kept.left}`);
+    if (kept.last > kept.edge + 1) fail(where, `Matrix/Wide: the last cell ends at ${kept.last}, past the region's ${kept.edge}`);
+  }
+
+  // SensitiveValue: the button leads and stays where it was when the value is shown; the value stays in its place; one row is one row high.
+  const spots = async (example) => {
+    const root = page.locator(`[data-example="${example}"] [data-ov-part="sensitive-value"]`).first();
+    const toggle = root.getByRole('button').first();
+    const box = async (locator) => {
+      const b = await locator.boundingBox();
+      return b === null ? undefined : { left: b.x, right: b.x + b.width, top: b.y, bottom: b.y + b.height, width: b.width, height: b.height };
+    };
+    await toggle.scrollIntoViewIfNeeded();
+    const before = { root: await box(root), toggle: await box(toggle) };
+    await toggle.click();
+    await page.locator(`[data-example="${example}"] [data-ov-part="sensitive-value"][data-ov-state="revealed"]`).first().waitFor({ timeout: 4000 });
+    const field = root.getByRole('textbox').first();
+    const stage = page.locator(`[data-example="${example}"]`).first();
+    const after = { root: await box(root), toggle: await box(toggle), field: await box(field), stage: await box(stage) };
+    const scroll = await field.evaluate((el) => ({ scrolls: el.scrollHeight > el.clientHeight + 1 }));
+    await toggle.click();
+    return { before, after, scroll };
+  };
+  const covered = await page.evaluate(() => {
+    const rect = (el) => { const b = el.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height }; };
+    const root = document.querySelector('[data-example="SensitiveValue/Default"] [data-ov-part="sensitive-value"]');
+    const baselineOf = (el) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const text = walker.nextNode();
+      const marker = document.createElement('span');
+      marker.style.cssText = 'display:inline-block;width:0;height:0';
+      text.parentNode.insertBefore(marker, text);
+      const bottom = marker.getBoundingClientRect().bottom;
+      marker.remove();
+      return bottom;
+    };
+    return { root: rect(root), toggle: rect(root.querySelector('button')), mask: baselineOf(root.querySelector('[data-ov-part="mask"]')), size: baselineOf(root.querySelector('[data-ov-part="size"]')) };
+  });
+  if (!near(covered.toggle.left, covered.root.left, 0.5)) fail(where, `SensitiveValue/Default: the button is at ${covered.toggle.left}, the part starts at ${covered.root.left}: the button must lead`);
+  if (!near(covered.root.height, 24, 0.5) || !near(covered.toggle.height, 24, 0.5)) fail(where, `SensitiveValue/Default: the part is ${covered.root.height} px high and its button ${covered.toggle.height}, expected 24`);
+  if (!near(covered.mask, covered.size, 0.1)) fail(where, `SensitiveValue/Default: the mask's baseline is ${covered.mask}, the size's ${covered.size}`);
+  for (const example of ['SensitiveValue/Default', 'SensitiveValue/Document', 'SensitiveValue/InRows']) {
+    const { before, after, scroll } = await spots(example);
+    if (before.toggle === undefined || after.toggle === undefined || after.field === undefined || after.stage === undefined) { fail(where, `${example}: no button, field or stage`); continue; }
+    // The part's place in the page may move (a figure centres what it holds, and the value is taller); where the button stands in the part may not.
+    const was = { left: before.toggle.left - before.root.left, top: before.toggle.top - before.root.top };
+    const now = { left: after.toggle.left - after.root.left, top: after.toggle.top - after.root.top };
+    if (!near(now.left, was.left, 0.5) || !near(now.top, was.top, 0.5)) fail(where, `${example}: the button stood ${was.left},${was.top} from the part's corner and stands ${now.left},${now.top} when the value is shown`);
+    if (!near(now.left, 0, 0.5) || !near(now.top, 0, 0.5)) fail(where, `${example}: the button is ${now.left},${now.top} from the part's corner, expected the corner (it leads, at the top)`);
+    if (after.field.right > after.stage.right + 0.5) fail(where, `${example}: the value ends at ${after.field.right}, past its place's ${after.stage.right}`);
+    if (example === 'SensitiveValue/Document') {
+      if (!scroll.scrolls) fail(where, `${example}: a value of many lines does not scroll`);
+      if (after.field.height > 121) fail(where, `${example}: the value is ${after.field.height} px high, past its 7 lines`);
+    } else if (!near(after.field.height, 24, 0.5) && example === 'SensitiveValue/Default') fail(where, `${example}: a value of one line is ${after.field.height} px high, expected 24`);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------
 const dist = buildUiNext();
 const { server, partsUrl } = await serve(dist);
@@ -865,7 +1136,7 @@ try {
   for (const engineName of engineNames) {
     const browser = await launch(engineName);
     for (const viewportName of viewportNames) {
-      const viewport = VIEWPORTS[viewportName];
+      const viewport = ALL_VIEWPORTS[viewportName];
       const where = `${engineName} ${viewportName}`;
       if (ONLY === 'busy' || ONLY === 'commands') {
         await (ONLY === 'busy' ? busy(browser, partsUrl, viewport, where) : commands(browser, partsUrl, engineName));
@@ -874,7 +1145,12 @@ try {
 
       const { page, context, errors } = await open(browser, partsUrl, viewport);
       if (ONLY === 'glyphs' || ONLY === 'rail' || ONLY === 'container') {
-        await (ONLY === 'glyphs' ? glyphGeometry(page, where) : ONLY === 'rail' ? railGeometry(page, where) : containerParts(page, where));
+        if (ONLY === 'container') {
+          await containerParts(page, where);
+          await containerPartsV2(page, where);
+        } else {
+          await (ONLY === 'glyphs' ? glyphGeometry(page, where) : railGeometry(page, where));
+        }
         if (errors.length) fail(where, `page errors: ${errors.join(' | ')}`);
         await context.close();
         continue;
@@ -888,6 +1164,7 @@ try {
       await ellipsisName(page, where);
       await railGeometry(page, where);
       await containerParts(page, where);
+      await containerPartsV2(page, where);
       if (viewportName === viewportNames[0]) {
         await lane(browser, partsUrl, engineName);
         await applied(browser, partsUrl, engineName);

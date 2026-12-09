@@ -45,11 +45,12 @@ describe('registered in SystemJS', () => {
     expect(served.useTheme).toBe(kit.useTheme);
   });
 
-  it('shares the host hooks but leaves the editor resolver to plugin page loads', async () => {
+  it('shares the host hooks but leaves the calls that are bound to an owner to plugin page loads', async () => {
     const served = await systemJs.import<typeof runtime>('@omniviewdev/runtime/ui/v1');
 
-    expect(Object.keys(served).sort()).toEqual(Object.keys(runtime).filter(name => name !== 'resolveResourceSchema').sort());
+    expect(Object.keys(served).sort()).toEqual(Object.keys(runtime).filter(name => name !== 'callAction' && name !== 'resolveResourceSchema').sort());
     expect(served.resolveResourceSchema).toBeUndefined();
+    expect(served.callAction).toBeUndefined();
     expect(served.useResources).toBe(runtime.useResources);
     expect(served.useConnections).toBe(runtime.useConnections);
     expect(served.parseAppError).toBe(runtime.parseAppError);

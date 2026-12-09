@@ -58,32 +58,63 @@ function forwardAbort(source: AbortSignal, target: AbortController): () => void 
   };
 }
 
+/** What a call that is bound to a page runs under: the page's load, and the signal of the request when it brings one. `release` lets go of both links when the call settles. */
+function underLoad(load: AbortSignal, requested: AbortSignal | undefined): { readonly signal: AbortSignal; readonly release: () => void } {
+  if (requested === undefined) {
+    return { signal: load, release: () => undefined };
+  }
+
+  requested.throwIfAborted();
+  const stop = new AbortController();
+  const unlinkLoad = forwardAbort(load, stop);
+  const unlinkRequested = forwardAbort(requested, stop);
+  return {
+    signal: stop.signal,
+    release: () => {
+      unlinkLoad();
+      unlinkRequested();
+    },
+  };
+}
+
+const forbidden = (what: string): Error => Object.assign(new Error(`A page can ${what} only for its own plugin.`), { code: 'FORBIDDEN', title: 'Access denied' });
+
+/**
+ * The curated entry as one page load is given it: the calls that act for a plugin (a schema read, an action) run only for the plugin the page belongs to, and under the load's own signal, so that a page that was
+ * withdrawn asks nothing more and a call in flight when it is withdrawn is stopped.
+ */
 async function ownerRuntime(pluginID: string, signal: AbortSignal): Promise<typeof Runtime> {
   const runtime = await SHARED_V1[UI_RUNTIME_V1]() as typeof Runtime;
   signal.throwIfAborted();
   const resolveResourceSchema: typeof Runtime.resolveResourceSchema = async ({ pluginID: requested, target, representation, signal: requestSignal }) => {
     signal.throwIfAborted();
     if (requested !== pluginID) {
-      throw Object.assign(new Error('A page can resolve schemas only for its own plugin.'), { code: 'FORBIDDEN', title: 'Access denied' });
+      throw forbidden('resolve schemas');
     }
 
-    if (requestSignal === undefined) {
-      return runtime.resolveResourceSchema({ pluginID, target, representation, signal });
-    }
-
-    requestSignal.throwIfAborted();
-    const stop = new AbortController();
-    const unlinkOwner = forwardAbort(signal, stop);
-    const unlinkRequest = forwardAbort(requestSignal, stop);
+    const bound = underLoad(signal, requestSignal);
     try {
-      return await runtime.resolveResourceSchema({ pluginID, target, representation, signal: stop.signal });
+      return await runtime.resolveResourceSchema({ pluginID, target, representation, signal: bound.signal });
     } finally {
-      unlinkOwner();
-      unlinkRequest();
+      bound.release();
     }
   };
 
-  return Object.freeze({ ...runtime, resolveResourceSchema });
+  const callAction: typeof Runtime.callAction = async ({ pluginID: requested, request, signal: requestSignal }) => {
+    signal.throwIfAborted();
+    if (requested !== pluginID) {
+      throw forbidden('run actions');
+    }
+
+    const bound = underLoad(signal, requestSignal);
+    try {
+      return await runtime.callAction({ pluginID, request, signal: bound.signal });
+    } finally {
+      bound.release();
+    }
+  };
+
+  return Object.freeze({ ...runtime, callAction, resolveResourceSchema });
 }
 
 /**

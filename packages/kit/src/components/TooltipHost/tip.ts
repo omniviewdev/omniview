@@ -7,6 +7,9 @@ export const CLIP_ATTRIBUTE = 'data-ov-clip';
 /** The full text of a clipping element, when the element does not hold it as its own text. */
 export const FULL_ATTRIBUTE = 'data-ov-full';
 
+/** The marker of a part that holds a value the page keeps only while it is asked for (`SensitiveValue`): the tooltip says nothing from the text of an element that holds the part or is inside it. */
+export const SENSITIVE_ATTRIBUTE = 'data-ov-sensitive';
+
 export type TipOptions = {
   /** `0`: open at once instead of after 500 ms, for a control whose name is all it has (a rail tool). The one delay a trigger may ask for. */
   readonly delay?: 0;

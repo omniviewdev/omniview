@@ -112,6 +112,107 @@ describe('Timeline rows', () => {
   });
 });
 
+describe('Timeline caption', () => {
+  it('draws the caption in the cell of the axis row that is left of the ticks, as words for the eye', () => {
+    draw({ label: 'Start', caption: 'Run', rows: [{ id: 'a', label: 'A' }] });
+    const caption = parts('caption');
+    expect(caption).toHaveLength(1);
+    expect(caption[0]?.textContent).toBe('Run');
+    expect(caption[0]?.getAttribute('aria-hidden')).toBe('true');
+    expect(caption[0]?.hasAttribute('data-ov-clip')).toBe(true);
+  });
+
+  it('leaves the name of the timeline to its label: the caption is not read, and does not rename the group or a row', () => {
+    draw({ label: 'Start', caption: 'Run', rows: [{ id: 'a', label: 'A', spans: [{ from: 0, to: 10, label: 'Span' }] }] });
+    expect(root().getAttribute('aria-label')).toBe('Start');
+    expect(row('a').getAttribute('aria-label')).toBe('A: Span');
+    expect(screen.queryByText('Run', { ignore: '[aria-hidden="true"]' })).toBeNull();
+  });
+
+  it('draws no caption without one, and one for the timeline however many rows it has', () => {
+    const { unmount } = draw({ rows: [{ id: 'a', label: 'A' }] });
+    expect(parts('caption')).toHaveLength(0);
+    unmount();
+    draw({ caption: 'Run', rows: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] });
+    expect(parts('caption')).toHaveLength(1);
+  });
+
+  it('draws the caption with an axis that has no rows', () => {
+    draw({ caption: 'Run', rows: [] });
+    expect(parts('caption')[0]?.textContent).toBe('Run');
+  });
+});
+
+describe('Timeline windows', () => {
+  const window = (spans: TimelineRow['spans'], marks: TimelineRow['marks'], domain: readonly [number, number] = [0, 100]) => {
+    cleanup();
+    draw({ domain, rows: [{ id: 'a', label: 'A', spans, marks }] });
+    return { spans: parts('span'), marks: parts('mark') };
+  };
+
+  const BRACKET = { from: 10, to: 60, label: 'Window', shape: 'bracket' } as const;
+
+  it('is capped by the glyph that stands at its end: its line ends in it, and the glyph knows it is at an end', () => {
+    const drawn = window([BRACKET], [{ at: 60, label: 'Restart', icon: 'rotate-cw', tone: 'error' }]);
+    expect(drawn.spans[0]?.getAttribute('data-ov-capped')).toBe('glyph');
+    expect(drawn.marks[0]?.getAttribute('data-ov-edge')).toBe('end');
+  });
+
+  it('is capped by a diamond, a mark with no glyph, as by a glyph, and says which', () => {
+    const drawn = window([BRACKET], [{ at: 60, label: 'Signal' }]);
+    expect(drawn.spans[0]?.getAttribute('data-ov-capped')).toBe('diamond');
+    expect(drawn.marks[0]?.getAttribute('data-ov-edge')).toBe('end');
+  });
+
+  it('is capped for the larger of the marks at its end', () => {
+    const drawn = window([BRACKET], [{ at: 60, label: 'Signal' }, { at: 60, label: 'Restart', icon: 'rotate-cw' }]);
+    expect(drawn.spans[0]?.getAttribute('data-ov-capped')).toBe('glyph');
+  });
+
+  it('keeps its wall and its length when no mark stands at its end: a mark at its start or in the middle is on the line, not a cap', () => {
+    const drawn = window([BRACKET], [{ at: 10, label: 'Start' }, { at: 35, label: 'Middle', icon: 'close' }, { at: 80, label: 'After' }]);
+    expect(drawn.spans[0]?.hasAttribute('data-ov-capped')).toBe(false);
+    expect(drawn.marks.map((mark) => mark.hasAttribute('data-ov-edge'))).toEqual([false, false, false]);
+  });
+
+  it('takes the end of a window that is given back to front as its end', () => {
+    const drawn = window([{ from: 60, to: 10, label: 'Window', shape: 'bracket' }], [{ at: 60, label: 'Restart', icon: 'rotate-cw' }]);
+    expect(drawn.spans[0]?.getAttribute('data-ov-capped')).toBe('glyph');
+  });
+
+  it('takes an end that the domain cuts as the end of the axis, for a window and for its mark alike', () => {
+    const drawn = window([{ from: 10, to: 500, label: 'Window', shape: 'bracket' }], [{ at: 900, label: 'Kill', icon: 'close' }]);
+    expect(drawn.spans[0]?.getAttribute('data-ov-capped')).toBe('glyph');
+    expect(drawn.marks[0]?.getAttribute('data-ov-edge')).toBe('end');
+  });
+
+  it('compares places as a drawing does, not as arithmetic does: 0.1 and 0.2 end where 0.3 does', () => {
+    const drawn = window([{ from: 0, to: 0.3, label: 'Window', shape: 'bracket' }], [{ at: 0.1 + 0.2, label: 'Kill', icon: 'close' }], [0, 1]);
+    expect(drawn.spans[0]?.getAttribute('data-ov-capped')).toBe('glyph');
+  });
+
+  it('is not capped by a mark of another row, and a bar is never capped, whatever stands at its end', () => {
+    cleanup();
+    draw({
+      rows: [
+        { id: 'a', label: 'A', spans: [BRACKET] },
+        { id: 'b', label: 'B', spans: [{ from: 10, to: 60, label: 'Work' }, { from: 60, to: 80, label: 'Wait', shape: 'hatch' }], marks: [{ at: 60, label: 'Done', icon: 'check' }, { at: 80, label: 'Gone', icon: 'close' }] },
+      ],
+    });
+    expect(parts('span').map((span) => span.hasAttribute('data-ov-capped'))).toEqual([false, false, false]);
+    expect(parts('mark').map((mark) => mark.hasAttribute('data-ov-edge'))).toEqual([false, false]);
+  });
+
+  it('caps each window by the mark at its own end', () => {
+    const drawn = window(
+      [BRACKET, { from: 70, to: 90, label: 'Second', shape: 'bracket' }],
+      [{ at: 90, label: 'Signal' }, { at: 60, label: 'Restart', icon: 'rotate-cw' }],
+    );
+    expect(drawn.spans.map((span) => span.getAttribute('data-ov-capped'))).toEqual(['glyph', 'diamond']);
+    expect(drawn.marks.map((mark) => mark.getAttribute('data-ov-edge'))).toEqual(['end', 'end']);
+  });
+});
+
 describe('Timeline cadence', () => {
   const cadence = (from: number, every: number, until?: number, domain: readonly [number, number] = [0, 100]) => {
     cleanup();
@@ -301,9 +402,28 @@ describe('the Timeline stylesheet', () => {
     }
   });
 
-  it('draws a waiting span hatched and a window as a bracket, never as colour alone', () => {
+  it('draws a waiting span hatched, never as colour alone', () => {
     expect(declarationsOf(css, '.span[data-ov-shape=\'hatch\']')['background-image']).toMatch(/^repeating-linear-gradient\(/u);
-    expect(declarationsOf(css, '.span[data-ov-shape=\'bracket\']')).toMatchObject({ 'border-block-end-style': 'solid' });
+  });
+
+  it('draws a window on the line of the row: a line of 1 px through a box as high as a bar, with a wall at each end, so that the marks of the row stand on it', () => {
+    const bracket = declarationsOf(css, '.span[data-ov-shape=\'bracket\']');
+    expect(bracket).toMatchObject({ 'border-style': 'none solid', 'border-radius': '0', 'background-color': 'transparent', 'background-size': '100% 1px', 'background-repeat': 'no-repeat' });
+    expect(bracket['background-image']).toMatch(/^linear-gradient\(/u);
+    // The box is the bar's (8 px on the middle of the row): the rule sets no place and no height of its own.
+    expect(bracket['inset-block-start']).toBeUndefined();
+    expect(bracket['block-size']).toBeUndefined();
+    expect(declarationsOf(css, '.span')).toMatchObject({ 'inset-block-start': 'calc(50% - 4px)', 'block-size': '8px' });
+  });
+
+  it('ends the line of a capped window at the mark that caps it: no wall, and shorter by half of the mark', () => {
+    expect(declarationsOf(css, '.span[data-ov-capped=\'glyph\']')).toMatchObject({ 'border-inline-end-style': 'none', 'inline-size': 'calc(var(--_size, 0) * 1% - 6px)' });
+    expect(declarationsOf(css, '.span[data-ov-capped=\'diamond\']')).toMatchObject({ 'border-inline-end-style': 'none', 'inline-size': 'calc(var(--_size, 0) * 1% - 5px)' });
+  });
+
+  it('draws the caption in the first cell of the first row of the grid, beside the axis, on the line of its ticks', () => {
+    expect(declarationsOf(css, '.caption')).toMatchObject({ 'grid-row': '1', 'grid-column': '1', 'align-self': 'start', 'font-size': 'var(--ov-fs-12)', 'font-weight': '600', 'line-height': 'var(--ov-lh-16)', 'text-overflow': 'ellipsis' });
+    expect(declarationsOf(css, '.tick')).toMatchObject({ 'inset-block-start': '0', 'font-size': 'var(--ov-fs-12)', 'line-height': 'var(--ov-lh-16)' });
   });
 
   it('draws cadence as a repeating tick of one box', () => {

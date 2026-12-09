@@ -27,8 +27,8 @@ type Passed = 'connectionVisualKey' | 'coverageUnitsOf' | 'folderVisualKey' | 'i
   | 'unobservedSet' | 'useVisual' | 'useWatchedVisual' | 'valueToJSON' | 'visualSource';
 /** Given as a frozen copy: the entry's own object is shared by every plugin and by the host. */
 type Copied = 'ErrorTypes';
-/** Native roots, owner data and editor schemas are capabilities of a plugin's own pages, not its contributions. The stand-in for the history handle is a test of the owner's own pages (a contribution is given no history handle, and so has nothing to stand in for). */
-type Withheld = 'createHistoryDouble' | 'extensionRootOf' | 'pluginData' | 'resolveResourceSchema';
+/** Native roots, owner data, editor schemas and the running of a backend's action are capabilities of a plugin's own pages, not its contributions: the copy a contributor is given is made for reads, and an action changes or reveals something on a person's press. The stand-in for the history handle is a test of the owner's own pages (a contribution is given no history handle, and so has nothing to stand in for). */
+type Withheld = 'callAction' | 'createHistoryDouble' | 'extensionRootOf' | 'pluginData' | 'resolveResourceSchema';
 /** Every other export reads or opens something of a plugin, so each is bound. A name added to the entry does not build here until it is classified. */
 type Bound = Exclude<keyof typeof Runtime, Passed | Copied | Withheld>;
 

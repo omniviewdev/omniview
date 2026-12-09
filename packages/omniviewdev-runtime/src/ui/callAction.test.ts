@@ -1,0 +1,413 @@
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createElement, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ActivityActionsContext, NotificationCountContext } from '../activity/context';
+import { parseAppError } from '../errors/parseAppError';
+import { ErrorTypes } from '../errors/types';
+import { useExecuteAction } from '../hooks/resource/useResourceActions';
+import type { ActionRequest, Value } from '../resource/v2/domain';
+import { setFrontendSpanRecorder } from '../telemetry/frontendSpans';
+import { callAction } from './callAction';
+
+const transport = vi.hoisted(() => ({
+  call: vi.fn<(method: string, plugin: string, payload: string) => unknown>(),
+  check: vi.fn(),
+  start: vi.fn(),
+  emit: vi.fn(),
+  listeners: new Map<string, (event: { data: unknown }) => void>(),
+}));
+vi.mock('@wailsio/runtime', () => ({
+  Call: { ByName: transport.call },
+  Create: { Any: (value: unknown) => value, Array: (fn: unknown) => fn, Nullable: (fn: unknown) => fn, Map: (_key: unknown, fn: unknown) => fn },
+  Events: {
+    Emit: transport.emit,
+    On: (name: string, listener: (event: { data: unknown }) => void) => {
+      transport.listeners.set(name, listener);
+      return () => transport.listeners.delete(name);
+    },
+  },
+}));
+vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({
+  CheckConnection: transport.check,
+  StartConnection: transport.start,
+}));
+
+// A call that runs one action of a plugin and hands its value to the page that asked, and to nothing else. The value is what a page reveals or what it submitted: the two sentinels
+// stand for a stored secret that the plugin answers and for a credential that the page sends, and neither may be found anywhere but where its owner put it.
+const pluginID = 'inventory/plugin';
+const service = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper';
+const SENT = 'sent-credential-4c1f7a9e';
+const ANSWERED = 'answered-secret-b2d8e350';
+
+const text = (value: string): Value => ({ kind: 'string', value });
+const request: ActionRequest = {
+  route: { connection: 'east/β' },
+  action: 'widgets.secret-value.v1',
+  input: { kind: 'map', value: { key: text('password'), proof: text(SENT) } },
+  reference: {
+    address: { provider: 'inventory.provider', authority: 'host-authority', type: 'widgets/v2', id: 'note/α', scope: [{ dimension: 'site', value: 'one' }] },
+    incarnation: 'uid-1/rv-7',
+  },
+};
+const answer: Value = { kind: 'map', value: { key: text('password'), size: { kind: 'int64', value: '12' }, encoding: text('base64'), value: text(ANSWERED) } };
+
+const denied = {
+  type: ErrorTypes.RESOURCE_FORBIDDEN, title: 'Access denied', status: 403, code: 'FORBIDDEN',
+  detail: 'The operation is not permitted.', recovery: 'none', requestId: 'action-403',
+};
+const refused = (detail: string) => new Error(JSON.stringify({ ...denied, code: 'INVALID_REQUEST', detail }));
+
+/** What Wails hands back for a call in flight: a promise that can be cancelled. */
+function inFlight() {
+  const { promise, resolve } = Promise.withResolvers<Value>();
+  const cancel = vi.fn(async () => Promise.resolve());
+  return { call: Object.assign(promise, { cancel }), resolve, cancel };
+}
+function emitConnectionStatus(status: string) {
+  transport.listeners.get('connection/status')?.({ data: { pluginID, connectionID: request.route.connection, status } });
+}
+const settle = async () => {
+  for (let turn = 0; turn < 8; turn++) await Promise.resolve();
+};
+/** The request as the host received it: the encoded text of the nth call. */
+function sentAt(index = 0): unknown {
+  const call = transport.call.mock.calls[index];
+  if (call === undefined) throw new Error(`The host was asked ${String(transport.call.mock.calls.length)} times, not ${String(index + 1)}.`);
+  return JSON.parse(call[2]);
+}
+/** Everything an error shows to a reader or to a log: its name, words and stack, every member it has, and what its cause chain holds. */
+function everythingOf(error: unknown, seen = new Set<unknown>()): string {
+  if (typeof error !== 'object' || error === null) return String(error);
+  if (seen.has(error)) return '';
+  seen.add(error);
+  const parts = error instanceof Error ? [error.name, error.message, error.stack ?? ''] : [];
+  for (const key of Reflect.ownKeys(error)) parts.push(String(key), everythingOf(Reflect.get(error, key), seen));
+  return parts.join('\n');
+}
+async function failureOf(work: Promise<unknown>): Promise<Error> {
+  try {
+    await work;
+  } catch (error) {
+    if (error instanceof Error) return error;
+    throw new Error('The call rejected with something that is not an Error.');
+  }
+  throw new Error('The call was expected to reject.');
+}
+
+/** A window as a page sees it: a query client, the notification centre and the spans the runtime records, and what each of them was asked to hold. */
+function surface() {
+  const queryClient = new QueryClient();
+  const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+  const notify = vi.fn(async () => Promise.resolve(undefined));
+  const spans: Array<{ name: string; attrs: unknown }> = [];
+  setFrontendSpanRecorder((name, attrs) => spans.push({ name, attrs }));
+  const wrapper = ({ children }: { children: ReactNode }) => createElement(
+    QueryClientProvider, { client: queryClient },
+    createElement(
+      ActivityActionsContext.Provider, { value: { notify, openNotifications: vi.fn(), startResourceAction: vi.fn(), requestCancellation: vi.fn() } },
+      createElement(NotificationCountContext.Provider, { value: 0 }, children),
+    ),
+  );
+  return {
+    wrapper, spans, notify,
+    traces: () => ({
+      queries: queryClient.getQueryCache().getAll().length,
+      mutations: queryClient.getMutationCache().getAll().length,
+      invalidations: invalidate.mock.calls.length,
+      notifications: notify.mock.calls.length,
+    }),
+    held: () => JSON.stringify([...queryClient.getQueryCache().getAll().map((query) => query.state.data), ...queryClient.getMutationCache().getAll().map((mutation) => mutation.state)]),
+  };
+}
+
+const consoles = ['log', 'info', 'warn', 'error', 'debug', 'trace'] as const;
+
+beforeEach(() => {
+  transport.call.mockReset();
+  transport.check.mockReset().mockResolvedValue({ status: 'CONNECTED' });
+  transport.start.mockReset();
+  transport.emit.mockReset();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+afterEach(() => {
+  cleanup();
+  setFrontendSpanRecorder(null);
+  vi.restoreAllMocks();
+});
+
+describe('callAction', () => {
+  it('asks the host once, through its finite Action call, and answers the value as it came', async () => {
+    transport.call.mockResolvedValueOnce(answer);
+
+    const value = await callAction({ pluginID, request });
+
+    expect(value).toBe(answer);
+    expect(transport.call).toHaveBeenCalledOnce();
+    expect(transport.call.mock.calls[0]?.slice(0, 2)).toEqual([`${service}.Action`, pluginID]);
+    // Exactly what the page asked: the options that are the call's own never travel in the request.
+    expect(sentAt()).toEqual(request);
+    expect(transport.check).toHaveBeenCalledExactlyOnceWith(pluginID, 'east/β');
+    expect(transport.start).not.toHaveBeenCalled();
+  });
+
+  it('runs a type-scoped action as well as an instance-scoped one', async () => {
+    transport.call.mockResolvedValueOnce(answer);
+    const { reference: _instance, ...common } = request;
+    const typeScoped: ActionRequest = { ...common, typeTarget: { provider: 'inventory.provider', authority: 'host-authority', type: 'widgets/v2', scope: [] } };
+
+    await callAction({ pluginID, request: typeScoped });
+
+    expect(sentAt()).toEqual(typeScoped);
+  });
+
+  it('keeps no copy: each call asks the host again and answers its own value', async () => {
+    const newer: Value = { kind: 'map', value: { value: text('a-newer-value') } };
+    transport.call.mockResolvedValueOnce(answer).mockResolvedValueOnce(newer);
+
+    const first = await callAction({ pluginID, request });
+    const next = await callAction({ pluginID, request });
+
+    expect([first, next]).toEqual([answer, newer]);
+    expect(transport.call).toHaveBeenCalledTimes(2);
+
+    // Two presses at once are two calls: a value is never handed from one caller's call to another's.
+    transport.call.mockReset().mockResolvedValueOnce(answer).mockResolvedValueOnce(newer);
+    expect(await Promise.all([callAction({ pluginID, request }), callAction({ pluginID, request })])).toEqual([answer, newer]);
+    expect(transport.call).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends the request to the connection it checked, whatever the caller does to its object while it waits', async () => {
+    const checking = Promise.withResolvers<void>();
+    transport.check.mockImplementationOnce(async () => checking.promise.then(() => ({ status: 'CONNECTED' })));
+    transport.call.mockResolvedValueOnce(answer);
+    const mine = structuredClone(request);
+
+    const pending = callAction({ pluginID, request: mine });
+    mine.route.connection = 'west';
+    checking.resolve();
+    await pending;
+
+    expect(transport.check).toHaveBeenCalledExactlyOnceWith(pluginID, 'east/β');
+    expect(sentAt()).toMatchObject({ route: { connection: 'east/β' } });
+  });
+
+  it('never connects: a connection that is not ready is refused in the host\'s words and nothing is sent', async () => {
+    transport.check.mockResolvedValue({ status: 'DISCONNECTED' });
+
+    const error = await failureOf(callAction({ pluginID, request }));
+
+    expect(error).toMatchObject({ code: 'CONNECTION_ERROR', detail: 'Connection east/β is disconnected. Connect before continuing.' });
+    expect(transport.start).not.toHaveBeenCalled();
+    expect(transport.call).not.toHaveBeenCalled();
+  });
+
+  it('does not send when the connection changed while it was being checked', async () => {
+    const checking = Promise.withResolvers<void>();
+    const checked = Promise.withResolvers<void>();
+    transport.check.mockImplementationOnce(async () => {
+      checking.resolve();
+      return checked.promise.then(() => ({ status: 'CONNECTED' }));
+    });
+
+    const pending = callAction({ pluginID, request });
+    await checking.promise;
+    emitConnectionStatus('DISCONNECTED');
+    emitConnectionStatus('CONNECTED');
+    checked.resolve();
+
+    expect(await failureOf(pending)).toMatchObject({ code: 'RESET_REQUIRED' });
+    expect(transport.call).not.toHaveBeenCalled();
+  });
+
+  it('drops a value that arrives after the connection changed, and says so without it', async () => {
+    const sent = Promise.withResolvers<void>();
+    const reply = Promise.withResolvers<Value>();
+    transport.call.mockImplementationOnce(() => {
+      sent.resolve();
+      return reply.promise;
+    });
+
+    const pending = callAction({ pluginID, request });
+    await sent.promise;
+    emitConnectionStatus('DISCONNECTED');
+    emitConnectionStatus('CONNECTED');
+    reply.resolve(answer);
+
+    const error = await failureOf(pending);
+    expect(error).toMatchObject({ code: 'RESET_REQUIRED', title: 'Connection changed' });
+    expect(everythingOf(error)).not.toContain(ANSWERED);
+  });
+
+  describe('when it fails', () => {
+    it('rejects with the host\'s public problem and with nothing else: no request, no cause, no value', async () => {
+      transport.call.mockRejectedValueOnce(new Error(JSON.stringify(denied)));
+
+      const error = await failureOf(callAction({ pluginID, request }));
+
+      expect({ ...error }).toEqual(denied);
+      expect(error.message).toBe(denied.detail);
+      expect(Reflect.has(error, 'cause')).toBe(false);
+      expect(parseAppError(error)).toEqual(denied);
+      expect(everythingOf(error)).not.toContain(SENT);
+    });
+
+    it.each([
+      ['a transport error that echoes the request', () => Object.assign(new Error(`could not write ${SENT}`), { cause: { echoed: request.input }, details: SENT })],
+      ['a transport error that carries the answer', () => Object.assign(new Error(`late reply ${ANSWERED}`), { reply: answer })],
+      ['a plain string', () => `failed on ${SENT}`],
+      ['a structured error whose cause is not the host\'s', () => ({ message: JSON.stringify({ code: 'ODD', note: SENT }), cause: SENT })],
+    ])('says nothing of %s but that the operation failed', async (_name, make) => {
+      transport.call.mockRejectedValueOnce(make());
+
+      const error = await failureOf(callAction({ pluginID, request }));
+
+      expect(error).toMatchObject({ type: ErrorTypes.INTERNAL, detail: 'The operation could not be completed.' });
+      expect(everythingOf(error)).not.toContain(SENT);
+      expect(everythingOf(error)).not.toContain(ANSWERED);
+      expect(Reflect.has(error, 'cause')).toBe(false);
+    });
+
+    it('says nothing of a request the wire cannot carry, and sends none', async () => {
+      const unwritable: ActionRequest = { ...request, input: { kind: 'map', value: { proof: text(`${SENT}\ud800`) } } };
+
+      const error = await failureOf(callAction({ pluginID, request: unwritable }));
+
+      expect(error).toMatchObject({ type: ErrorTypes.INTERNAL, detail: 'The operation could not be completed.' });
+      expect(everythingOf(error)).not.toContain(SENT);
+      expect(transport.call).not.toHaveBeenCalled();
+    });
+
+    it('names a plugin to ask, and asks none otherwise', async () => {
+      await expect(callAction({ pluginID: '', request })).rejects.toThrow(/needs the plugin/);
+      expect(transport.check).not.toHaveBeenCalled();
+      expect(transport.call).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('when the caller stops waiting', () => {
+    const reason = new DOMException('The page moved on', 'AbortError');
+
+    it('rejects with the reason of an aborted signal at once and starts nothing', async () => {
+      const stop = new AbortController();
+      stop.abort(reason);
+
+      await expect(callAction({ pluginID, request, signal: stop.signal })).rejects.toBe(reason);
+
+      expect(transport.check).not.toHaveBeenCalled();
+      expect(transport.call).not.toHaveBeenCalled();
+    });
+
+    it('stops waiting for the connection and never sends the request afterwards', async () => {
+      const checking = Promise.withResolvers<void>();
+      transport.check.mockImplementationOnce(async () => checking.promise.then(() => ({ status: 'CONNECTED' })));
+      const stop = new AbortController();
+
+      const pending = callAction({ pluginID, request, signal: stop.signal });
+      stop.abort(reason);
+      await expect(pending).rejects.toBe(reason);
+      checking.resolve();
+      await settle();
+
+      expect(transport.call).not.toHaveBeenCalled();
+    });
+
+    it('cancels the host call in flight, and drops the value that arrives anyway', async () => {
+      const running = inFlight();
+      const sent = Promise.withResolvers<void>();
+      transport.call.mockImplementationOnce(() => {
+        sent.resolve();
+        return running.call;
+      });
+      const stop = new AbortController();
+
+      const pending = callAction({ pluginID, request, signal: stop.signal });
+      await sent.promise;
+      stop.abort(reason);
+
+      await expect(pending).rejects.toBe(reason);
+      expect(running.cancel).toHaveBeenCalledOnce();
+      // The late answer settles nothing: a second settlement or an unhandled rejection would fail this run.
+      running.resolve(answer);
+      await settle();
+    });
+
+    it('leaves a finished call alone: aborting afterwards cancels nothing', async () => {
+      const running = inFlight();
+      transport.call.mockReturnValueOnce(running.call);
+      const stop = new AbortController();
+
+      const pending = callAction({ pluginID, request, signal: stop.signal });
+      await vi.waitFor(() => { expect(transport.call).toHaveBeenCalledOnce(); });
+      running.resolve(answer);
+      expect(await pending).toBe(answer);
+      stop.abort(reason);
+
+      expect(running.cancel).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('what it leaves behind', () => {
+    // The main entry's hook is how an action ran before this call. It is the control for every assertion below: the same surface, asked the same way, must show its traces, or an
+    // assertion of none proves nothing.
+    it('control: the hook of the main entry keeps the result in the query client, invalidates every resource query and tells the notification centre what failed', async () => {
+      const surfaced = surface();
+      const { result, unmount } = renderHook(() => useExecuteAction({ pluginID }), { wrapper: surfaced.wrapper });
+      transport.call.mockResolvedValueOnce(answer).mockRejectedValueOnce(refused(`refused ${ANSWERED}`));
+
+      await act(async () => { await result.current.executeAction(request); });
+      await act(async () => { await result.current.executeAction(request).catch(() => undefined); });
+      unmount();
+
+      expect(surfaced.traces()).toMatchObject({ mutations: 2, invalidations: 1, notifications: 1 });
+      expect(surfaced.held()).toContain(ANSWERED);
+      expect(JSON.stringify(surfaced.notify.mock.calls)).toContain(ANSWERED);
+    });
+
+    it('puts nothing in a query client, invalidates nothing and tells the notification centre nothing, on success or on failure', async () => {
+      const surfaced = surface();
+      renderHook(() => undefined, { wrapper: surfaced.wrapper });
+      transport.call.mockResolvedValueOnce(answer).mockRejectedValueOnce(refused('The key is not in the record.'));
+
+      expect(await callAction({ pluginID, request })).toBe(answer);
+      await failureOf(callAction({ pluginID, request }));
+
+      expect(surfaced.traces()).toEqual({ queries: 0, mutations: 0, invalidations: 0, notifications: 0 });
+      expect(surfaced.held()).not.toContain(ANSWERED);
+    });
+
+    it('asks the host for the action and for nothing else: no activity, no notification, no event, no connection started', async () => {
+      transport.call.mockResolvedValueOnce(answer).mockRejectedValueOnce(new Error(JSON.stringify(denied)));
+
+      await callAction({ pluginID, request });
+      await failureOf(callAction({ pluginID, request }));
+
+      // Activity records and notifications are made by calls to the host's activity service and by events: neither is made.
+      expect(transport.call.mock.calls.map(([method]) => method)).toEqual([`${service}.Action`, `${service}.Action`]);
+      expect(transport.emit).not.toHaveBeenCalled();
+      expect(transport.start).not.toHaveBeenCalled();
+    });
+
+    it('records a span of the call with no member of the request or of the answer, and writes no log line and no stored copy', async () => {
+      const surfaced = surface();
+      const logs = consoles.map((name) => vi.spyOn(console, name).mockImplementation(() => undefined));
+      transport.call.mockResolvedValueOnce(answer).mockRejectedValueOnce(new Error(`write failed near ${SENT}`));
+
+      await callAction({ pluginID, request });
+      await failureOf(callAction({ pluginID, request }));
+      await settle();
+
+      // The connection's readiness check records its own spans as well: what matters is that each call has its one span, and that no span of any kind holds a member of either side.
+      expect(surfaced.spans.filter((span) => span.name === 'frontend.resource.call')).toHaveLength(2);
+      // An Error serializes to `{}`, so what was logged is read with the same reader as an error that is thrown.
+      const everything = [JSON.stringify([surfaced.spans, { ...localStorage }, { ...sessionStorage }]), everythingOf(logs.map((log) => log.mock.calls))].join('\n');
+      expect(everything).not.toContain(SENT);
+      expect(everything).not.toContain(ANSWERED);
+      expect(everything).not.toContain('password');
+      expect(logs.flatMap((log) => log.mock.calls)).toEqual([]);
+      expect(localStorage).toHaveLength(0);
+      expect(sessionStorage).toHaveLength(0);
+    });
+  });
+});

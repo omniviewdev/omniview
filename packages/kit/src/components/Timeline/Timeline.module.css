@@ -79,6 +79,22 @@
     min-block-size: var(--ov-row-height);
   }
 
+  /* The caption: words in the empty cell of the axis row, left of the ticks, on the line of the ticks (the same top, the same size of type and line, so that its baseline is theirs). It is the name of the group of rows
+     under it: muted and semibold, as a heading of a list is. It gives way at its end when the label column is narrower. */
+  .caption {
+    grid-row: 1;
+    grid-column: 1;
+    align-self: start;
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   /* A tick's text is centred on its place, or aligned to the end of the axis that it is near. It is muted 12/16 in the figures of a table. */
   .tick {
     position: absolute;
@@ -194,18 +210,30 @@
     background-image: repeating-linear-gradient(135deg, var(--_fill) 0 2px, transparent 2px 5px);
   }
 
-  /* A window: a bracket under the line of the row, open above, so that it can sit under ticks that it counts. */
+  /* A window: a line of 1 px through the middle of the row, in a box as high as a bar, with a wall of 1 px at each end. It is on the line of the ticks it counts and of the marks of the row, so that a glyph or a diamond at
+     either end is on the window. The line is a background that the box's own colour paints: the 1 px starts 3 px into the 8 px of the box, which is the pixel above the middle of the row. */
   .span[data-ov-shape='bracket'] {
-    inset-block-start: calc(50% + 2px);
-    block-size: 6px;
     border-width: 1px;
     border-color: var(--_fill);
-    border-style: solid;
-    border-block-start-style: none;
-    border-block-end-style: solid;
-    border-inline-style: solid;
+    border-style: none solid;
     border-radius: 0;
     background-color: transparent;
+    background-image: linear-gradient(var(--_fill), var(--_fill));
+    background-position: 0 3px;
+    background-repeat: no-repeat;
+    background-size: 100% 1px;
+  }
+
+  /* A window that a mark caps ends in the mark: no wall at the end, and the line is shorter by half of the mark, where it stops at the glyph (12 px, so 6) or the diamond (7 px, turned, so 5 from its middle to its point). The
+     mark stays centred on the place it is at. */
+  .span[data-ov-capped='glyph'] {
+    border-inline-end-style: none;
+    inline-size: calc(var(--_size, 0) * 1% - 6px);
+  }
+
+  .span[data-ov-capped='diamond'] {
+    border-inline-end-style: none;
+    inline-size: calc(var(--_size, 0) * 1% - 5px);
   }
 
   /* The rest of a span that is still going on: the bar fades out toward the end of the axis. */

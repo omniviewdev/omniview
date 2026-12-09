@@ -228,7 +228,7 @@ test('a view and a feature may import the curated runtime entry, and no other pa
 
   // Owner-page capabilities are refused by name before contribution code can run.
   for (const [file, text] of [[body, views], [featureFile, features]] as const) {
-    for (const [name, type] of [['extensionRootOf', 'ExtensionRootV1'], ['pluginData', 'PluginData'], ['resolveResourceSchema', 'ResolveResourceSchemaOptions']] as const) {
+    for (const [name, type] of [['callAction', 'CallActionOptions'], ['extensionRootOf', 'ExtensionRootV1'], ['pluginData', 'PluginData'], ['resolveResourceSchema', 'ResolveResourceSchemaOptions']] as const) {
       for (const statement of [`import { ${name} } from '${RUNTIME}'; void ${name};`, `import { ${name} as root } from '${RUNTIME}'; void root;`, `export { ${name} } from '${RUNTIME}';`]) {
         write(file, `${text}\n${statement}`);
         await assert.rejects(compile(root), new RegExp(`gives a contribution no ${name}:`), `${path.basename(file)}: ${statement}`);

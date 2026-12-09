@@ -10,6 +10,7 @@ const runtime = '@omniviewdev/runtime/ui/v1';
 const productionViews = ['react', 'react/jsx-runtime', 'react/compiler-runtime', '@omniviewdev/kit', runtime];
 /** What the host's copy of the runtime entry leaves out for a contribution, and why (A29, LH2): the names that stay with the owner's own pages. */
 const withheldNames: Readonly<Record<string, string>> = {
+  callAction: 'running an action of the backend stays with the plugin\'s own pages',
   extensionRootOf: 'the handle of the owner\'s native root stays with the owner\'s own page',
   pluginData: 'a plugin\'s own saved data stays with the plugin\'s own pages',
   resolveResourceSchema: 'editor schema resolution belongs to the plugin\'s own pages',
@@ -49,7 +50,7 @@ export async function moduleBytes(root: string, role: Role, program: ts.Program,
           const source = node.moduleSpecifier.text;
           if (allowed.has(source)) {
             publishedTypes(source, sf.fileName, options);
-            // The copy that the host links to this import leaves those names out: refuse them here, where a build says so, and not at run time with a TypeError.
+            // The copy that the host links to this import leaves those names out: refuse a named import of them here, where a build says so. A namespace import (`import * as rt`) is not read here: it builds, and its call fails at run time with a TypeError, because the copy has no such name.
             const clause = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : node.exportClause;
             const named: ReadonlyArray<ts.ImportSpecifier | ts.ExportSpecifier> = clause && (ts.isNamedImports(clause) || ts.isNamedExports(clause)) ? clause.elements : [];
             const refused = source === runtime ? named.find(element => !element.isTypeOnly && Object.hasOwn(withheldNames, (element.propertyName ?? element.name).text)) : undefined;

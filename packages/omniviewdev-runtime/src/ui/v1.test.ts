@@ -6,6 +6,7 @@ import * as curated from './v1';
 // is a reviewed change to the contract (and to `api/ui-v1.api.md`), not a side effect of a re-export. The types are checked by the API report.
 const VALUES = [
   'ErrorTypes',
+  'callAction',
   'connectionVisualKey',
   'coverageUnitsOf',
   'createHistoryDouble',
@@ -39,7 +40,7 @@ const VALUES = [
 
 // These names belong only to this entry. Its useConnectionMetadata wraps the main entry's positional function.
 const ONLY_HERE: readonly string[] = [
-  'connectionVisualKey', 'coverageUnitsOf', 'createHistoryDouble', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'openLogSession', 'pluginData', 'populationOf', 'resolveResourceSchema',
+  'callAction', 'connectionVisualKey', 'coverageUnitsOf', 'createHistoryDouble', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'openLogSession', 'pluginData', 'populationOf', 'resolveResourceSchema',
   'resourceKeyOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'useConnectionMetadata', 'useVisual', 'useWatchedVisual', 'visualSource',
 ];
 

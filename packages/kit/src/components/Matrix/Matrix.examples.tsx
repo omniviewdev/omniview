@@ -1,0 +1,115 @@
+import { LinkProvider, Matrix, type LinkHandler, type LinkTarget, type MatrixHeader, type MatrixMark } from '@omniviewdev/kit';
+import styles from './Matrix.examples.module.css';
+
+const hrefOf = (target: LinkTarget) => `#/${target.page}/${target.params?.name ?? ''}`;
+
+// A handler that goes nowhere: the examples are about the look of the matrix.
+const QUIET: LinkHandler = { hrefOf, onOpen: () => undefined };
+
+const UNITS: readonly MatrixHeader[] = [
+  { id: 'api', label: 'api', visual: { fallback: 'server' } },
+  { id: 'worker', label: 'worker', visual: { fallback: 'server' } },
+  { id: 'cache', label: 'cache', visual: { fallback: 'server' } },
+];
+
+const SOURCES: readonly MatrixHeader[] = [
+  { id: 'settings', label: 'settings' },
+  { id: 'tls', label: 'tls' },
+  { id: 'queue', label: 'queue' },
+];
+
+const VARIABLE: MatrixMark = { label: 'Read as a variable', icon: 'code' };
+const FILE: MatrixMark = { label: 'Read as a file', icon: 'file-cog' };
+const PULL: MatrixMark = { label: 'Used to pull an image', icon: 'download' };
+
+const RELATIONS: Readonly<Record<string, MatrixMark | readonly MatrixMark[]>> = {
+  'api/settings': [VARIABLE, FILE],
+  'api/tls': FILE,
+  'worker/settings': VARIABLE,
+  'worker/queue': { label: 'Read as a variable, 4 times', icon: 'code', text: '4' },
+  'cache/tls': PULL,
+};
+
+const relation = (row: string, column: string) => RELATIONS[`${row}/${column}`] ?? null;
+
+/** Rows and columns are things, and a cell is one mark of how a row relates to a column: a glyph with a short text, or several marks in one cell, or a dash for none. Every mark has its words as its tip. */
+export const Default = () => (
+  <div className={styles.frame}>
+    <Matrix label="Sources used by each unit" corner="Units" rows={UNITS} columns={SOURCES} cell={relation} />
+  </div>
+);
+
+const CHECKS: readonly MatrixHeader[] = [
+  { id: 'escalation', label: 'Escalation' },
+  { id: 'root', label: 'Root' },
+  { id: 'caps', label: 'Capabilities' },
+  { id: 'profile', label: 'Profile' },
+];
+
+const PASS = (what: string): MatrixMark => ({ label: `${what} passes`, icon: 'check', tone: 'success' });
+const WARN = (what: string): MatrixMark => ({ label: `${what} needs attention`, icon: 'triangle-alert', tone: 'warning' });
+const FAIL = (what: string): MatrixMark => ({ label: `${what} fails`, icon: 'status-error', tone: 'error' });
+
+const RESULTS: Readonly<Record<string, MatrixMark>> = {
+  'api/escalation': PASS('Escalation'),
+  'api/root': PASS('Root'),
+  'api/caps': PASS('Capabilities'),
+  'worker/escalation': WARN('Escalation'),
+  'worker/root': PASS('Root'),
+  'worker/caps': WARN('Capabilities'),
+  'cache/escalation': FAIL('Escalation'),
+  'cache/root': FAIL('Root'),
+};
+
+/** A mark in a state: the glyph is the state's, and its colour is the role's, so that the state is never colour alone; the words are the tip. */
+export const States = () => (
+  <div className={styles.frame}>
+    <Matrix label="Checks by unit" corner="Units" rows={UNITS} columns={CHECKS} cell={(row, column) => RESULTS[`${row}/${column}`] ?? null} />
+  </div>
+);
+
+const MANY: readonly MatrixMark[] = ['One', 'Two', 'Three', 'Four', 'Five'].map((name) => ({ label: `Used by ${name}`, text: name.slice(0, 1) }));
+
+/** A cell with more than three marks draws three and counts the rest, whose words are the tip of the count. */
+export const ManyMarks = () => (
+  <div className={styles.frame}>
+    <Matrix label="Uses" corner="Units" rows={UNITS.slice(0, 2)} columns={SOURCES.slice(0, 2)} cell={(row, column) => (row === 'api' && column === 'settings' ? MANY : null)} />
+  </div>
+);
+
+const LONG: readonly MatrixHeader[] = [
+  { id: 'settings', label: 'database-settings', visual: { fallback: 'database' } },
+  { id: 'tls', label: 'certificate-bundle', visual: { fallback: 'key-round' } },
+  { id: 'queue', label: 'queue' },
+];
+
+/** A column name longer than twelve characters turns every column name upright, so that the columns are as narrow as their marks; a glyph stays upright over its name, and the whole name is the tip. */
+export const UprightNames = () => (
+  <div className={styles.frame}>
+    <Matrix label="Sources used by each unit" corner="Units" rows={UNITS} columns={LONG} cell={relation} />
+  </div>
+);
+
+/** Row and column names that go somewhere are links, through the window's link handler. */
+export const Links = () => (
+  <LinkProvider handler={QUIET}>
+    <div className={styles.frame}>
+      <Matrix
+        label="Sources used by each unit"
+        corner="Units"
+        rows={UNITS.map((unit) => ({ ...unit, to: { page: 'units', params: { name: unit.id } } }))}
+        columns={SOURCES.map((source) => ({ ...source, to: { page: 'sources', params: { name: source.id } } }))}
+        cell={relation}
+      />
+    </div>
+  </LinkProvider>
+);
+
+const WIDE: readonly MatrixHeader[] = Array.from({ length: 14 }, (_, index) => ({ id: `s${String(index)}`, label: `source ${String(index + 1)}` }));
+
+/** A matrix wider than its place is as wide as its content and scrolls, with the row names kept at the start edge; its region is a Tab stop, so that a keyboard can scroll it. */
+export const Wide = () => (
+  <div className={styles.narrow}>
+    <Matrix label="Sources used by each unit" corner="Units" rows={UNITS} columns={WIDE} cell={(row, column) => (row.length + column.length) % 3 === 0 ? VARIABLE : null} />
+  </div>
+);

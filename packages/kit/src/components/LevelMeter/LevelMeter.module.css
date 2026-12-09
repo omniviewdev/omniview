@@ -1,0 +1,72 @@
+@layer ov.components {
+  /* The pips and the level in words, on one line, as wide as what they hold (the mock's inline meter: 8 px squares with the caption after them). The filled pips take the accent, or the tone that is
+     set; the empty ones are the progress track. The type is the 12/16 muted of a caption: the words are what says the level, the pips are what the eye finds first. */
+  .root {
+    --_fill: var(--ov-accent);
+
+    display: inline-flex;
+    box-sizing: border-box;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    vertical-align: middle;
+  }
+
+  .root[data-ov-tone='success'] {
+    --_fill: var(--ov-success-fg);
+  }
+
+  .root[data-ov-tone='warning'] {
+    --_fill: var(--ov-warning-fg);
+  }
+
+  .root[data-ov-tone='error'] {
+    --_fill: var(--ov-error-fg);
+  }
+
+  .root[data-ov-tone='info'] {
+    --_fill: var(--ov-link);
+  }
+
+  .root[data-ov-tone='muted'] {
+    --_fill: var(--ov-fg-secondary);
+  }
+
+  .root[data-ov-tone='neutral'] {
+    --_fill: var(--ov-fg-muted);
+  }
+
+  .pips {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-2);
+  }
+
+  .pip {
+    inline-size: 8px;
+    block-size: 8px;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-progress-track);
+  }
+
+  .pip[data-ov-filled='true'] {
+    background-color: var(--_fill);
+  }
+
+  .caption {
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-12);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

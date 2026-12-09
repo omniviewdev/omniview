@@ -22,6 +22,45 @@ export interface AcquiredResourcePage {
     request: HostEnumerateRequest;
 }
 
+// @public (undocumented)
+export interface ActionDescriptor {
+    // (undocumented)
+    dangerous?: boolean;
+    // (undocumented)
+    description: string;
+    // (undocumented)
+    icon: string;
+    // (undocumented)
+    id: string;
+    // (undocumented)
+    label: string;
+    // (undocumented)
+    outputSchema?: Schema;
+    // (undocumented)
+    paramsSchema?: Schema;
+    // (undocumented)
+    scope: ActionScope;
+    // (undocumented)
+    streaming: boolean;
+}
+
+// @public (undocumented)
+export type ActionRequest = {
+    route: AccessRoute;
+    action: string;
+    input: Value;
+    expectedDescriptor?: ActionDescriptor;
+} & ({
+    reference: ResourceReference;
+    typeTarget?: never;
+} | {
+    reference?: never;
+    typeTarget: TypeActionTarget;
+});
+
+// @public (undocumented)
+export type ActionScope = 'instance' | 'type';
+
 // @public
 export interface AppError {
     // (undocumented)
@@ -97,6 +136,16 @@ export interface AuxiliarySchemaTarget {
     reference: ResourceReference;
     // (undocumented)
     sourceRevision?: string;
+}
+
+// @public
+export function callAction(input: CallActionOptions): Promise<Value>;
+
+// @public (undocumented)
+export interface CallActionOptions {
+    pluginID: string;
+    request: ActionRequest;
+    signal?: AbortSignal;
 }
 
 // @public
@@ -1429,6 +1478,18 @@ export interface SourcePage {
 
 // @public (undocumented)
 export type SourceSessionState = 'opening' | 'snapshotting' | 'following' | 'finished' | 'resetRequired' | 'failed' | 'closed';
+
+// @public
+export interface TypeActionTarget {
+    // (undocumented)
+    authority: string;
+    // (undocumented)
+    provider: string;
+    // (undocumented)
+    scope: QueryScope;
+    // (undocumented)
+    type: string;
+}
 
 // @public
 export function typeVisualKey(provider: string, type: string): VisualKey;
