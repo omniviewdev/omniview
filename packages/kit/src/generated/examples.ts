@@ -10,6 +10,7 @@ import * as changeListModule from '../components/ChangeList/ChangeList.examples'
 import * as checkboxModule from '../components/Checkbox/Checkbox.examples';
 import * as chipModule from '../components/Chip/Chip.examples';
 import * as chipRowModule from '../components/ChipRow/ChipRow.examples';
+import * as choiceCardsModule from '../components/ChoiceCards/ChoiceCards.examples';
 import * as codeEditorModule from '../components/CodeEditor/CodeEditor.examples';
 import * as collectionFooterModule from '../components/CollectionFooter/CollectionFooter.examples';
 import * as confirmDialogModule from '../components/ConfirmDialog/ConfirmDialog.examples';
@@ -115,6 +116,7 @@ export const partExamples = {
   Checkbox: checkboxModule,
   Chip: chipModule,
   ChipRow: chipRowModule,
+  ChoiceCards: choiceCardsModule,
   CodeEditor: codeEditorModule,
   CollectionFooter: collectionFooterModule,
   ConfirmDialog: confirmDialogModule,

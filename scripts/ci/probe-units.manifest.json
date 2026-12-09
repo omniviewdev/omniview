@@ -45,7 +45,15 @@
       "row-reset-ring",
       "rich-tab-stop",
       "rich-closed-typing",
-      "rich-open-typing"
+      "rich-open-typing",
+      "cards-tab-stop",
+      "cards-arrows",
+      "cards-enter",
+      "cards-ring",
+      "cards-focus",
+      "cards-stay",
+      "cards-row",
+      "cards-unavailable"
     ]
   },
   "packages/kit/probes/kit-probe-bc.mjs": {

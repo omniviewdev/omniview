@@ -52,6 +52,7 @@ export type IconName =
   | 'clipboard-check'
   | 'clock'
   | 'close'
+  | 'cloud'
   | 'code'
   | 'columns'
   | 'copy'
@@ -71,6 +72,7 @@ export type IconName =
   | 'folder-plus'
   | 'folder-tree'
   | 'gauge'
+  | 'git-branch'
   | 'globe'
   | 'grip-vertical'
   | 'hard-drive'
@@ -233,6 +235,8 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
   clock: { box: 16, layers: [{ d: 'M1.5 8A6.5 6.5 0 1 0 14.5 8A6.5 6.5 0 1 0 1.5 8ZM8 5V8L10.5 9.5', stroke: 'ink', cap: 'round', join: 'round' }] },
   /* Int UI general/close_dark.svg. Copyright 2000-2025 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. Mock keys: LuX. */
   close: { box: 16, layers: [{ d: 'M3.5 12.5L12.5 3.5M12.5 12.5L3.5 3.5', stroke: 'ink', cap: 'round' }] },
+  /* Lucide cloud (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Added for the Credentials page: the glyph of a cloud provider's credentials and the one a plugin names as `cloud`. */
+  cloud: { box: 24, layers: [{ d: 'M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide code (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuCode. */
   code: { box: 24, layers: [{ d: 'M16 18L22 12L16 6M8 6L2 12L8 18', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide columns-3 (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuColumns3. */
@@ -276,6 +280,8 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
   'folder-tree': { box: 24, layers: [{ d: 'M20 10a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2.5a1 1 0 0 1-.8-.4l-.9-1.2A1 1 0 0 0 15 3h-2a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1ZM20 21a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1h-2.9a1 1 0 0 1-.88-.55l-.42-.85a1 1 0 0 0-.92-.6H13a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1ZM3 5a2 2 0 0 0 2 2h3M3 3v13a2 2 0 0 0 2 2h3', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide gauge (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuGauge. */
   gauge: { box: 24, layers: [{ d: 'M12 14l4-4M3.34 19a10 10 0 1 1 17.32 0', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
+  /* Lucide git-branch (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Added for the Credentials page: the glyph of source control. The line and the two circles are merged into one path, as the other glyphs' shapes are. */
+  'git-branch': { box: 24, layers: [{ d: 'M6 3v12M15 6A3 3 0 1 0 21 6A3 3 0 1 0 15 6ZM3 18A3 3 0 1 0 9 18A3 3 0 1 0 3 18ZM18 9a9 9 0 0 1-9 9', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide globe (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuGlobe. */
   globe: { box: 24, layers: [{ d: 'M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12ZM12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide grip-vertical (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuGripVertical. */
