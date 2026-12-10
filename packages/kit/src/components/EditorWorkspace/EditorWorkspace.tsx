@@ -1,4 +1,4 @@
-import { createContext, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import type { EditorCommand, EditorControls, EditorScope } from '../CodeEditor/editorState';
 import editorStyles from '../CodeEditor/Editor.module.css';
 import { EditorProblemIndicator } from '../CodeEditor/EditorStatus';
@@ -21,12 +21,16 @@ export type EditorWorkspaceProps = {
   readonly onViewChange: (view: EditorView) => void;
   /** Keep the source child mounted and hidden during review to retain selection and undo. */
   readonly children: ReactNode;
-  /** Only when the surrounding surface does not already identify the document. */
-  readonly identity?: string | undefined;
+  /** A caller-owned command at the start of the toolbar, ahead of the document identity. */
+  readonly leading?: ReactNode;
+  /** A document label, or an interactive identity and status that can shrink with the toolbar. */
+  readonly identity?: string | ReactElement | undefined;
   /** Opens the same document in a sheet, if the caller can do so. */
   readonly onOpenInSheet?: (() => void) | undefined;
   /** Essential caller-owned controls that must remain reachable at narrow widths. */
   readonly actions?: ReactNode;
+  /** Caller-owned commands and settings kept in More editor actions. */
+  readonly moreActions?: readonly MenuItem[] | undefined;
 };
 
 type Slot = 'source' | 'review';
@@ -57,7 +61,7 @@ const descriptions = {
 } as const satisfies Record<EditorCommand, { label: string; icon: IconName }>;
 
 /** One command lane for source, optional form and review. Editor children publish only capabilities, never source. */
-export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInSheet, actions, children }: EditorWorkspaceProps) {
+export function EditorWorkspace({ view, views, onViewChange, leading, identity, onOpenInSheet, actions, moreActions, children }: EditorWorkspaceProps) {
   const [scope] = useState<EditorScope>(() => ({}));
   const [registered, setRegistered] = useState<Record<Slot, readonly Registration[]>>(() => ({ source: [], review: [] }));
   const publish = useCallback<WorkspaceLink['publish']>((slot, owner, controls) => {
@@ -79,11 +83,15 @@ export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInS
   const composing = controls?.composing === true;
   const navigation = view === 'source' ? sourceNavigation : view === 'review' ? diffNavigation : noNavigation;
   const lane = useRef<HTMLDivElement>(null);
+  const leadingGroup = useRef<HTMLDivElement>(null);
   const selector = useRef<HTMLDivElement>(null);
   const essentials = useRef<HTMLDivElement>(null);
   const optional = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
-  const hasMore = view !== 'form' || onOpenInSheet !== undefined;
+  const hasLeading = leading != null;
+  const interactiveIdentity = identity !== undefined && typeof identity !== 'string';
+  const alwaysMore = view !== 'form' || (moreActions?.length ?? 0) > 0;
+  const hasMore = alwaysMore || onOpenInSheet !== undefined;
 
   useLayoutEffect(() => {
     const toolbar = lane.current;
@@ -92,9 +100,11 @@ export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInS
     }
 
     const measure = () => {
-      // Each command is 28 px; reserve the lane's 8 px gap per control. Measure caller-owned
-      // essentials and the mode face separately, so compacting does not change the cutoff.
-      const fixed = (selector.current?.offsetWidth ?? 0) + (essentials.current?.offsetWidth ?? 0) + (hasMore ? 52 : 16);
+      // Optional controls move to More before they crowd out an interactive identity.
+      // Measure the fixed groups separately, so compacting does not change the cutoff.
+      const fixed = (selector.current?.offsetWidth ?? 0) + (essentials.current?.offsetWidth ?? 0) +
+        (hasLeading ? (leadingGroup.current?.offsetWidth ?? 0) + 8 : 0) +
+        (interactiveIdentity ? 208 : 0) + (hasMore ? 52 : 16);
       const next = toolbar.clientWidth < fixed + (navigation.length + Number(onOpenInSheet !== undefined)) * 36;
       if (next && optional.current?.contains(document.activeElement)) {
         toolbar.querySelector<HTMLButtonElement>('[data-ov-editor-more]')?.focus();
@@ -105,6 +115,10 @@ export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInS
 
     const observer = new ResizeObserver(measure);
     observer.observe(toolbar);
+    if (leadingGroup.current) {
+      observer.observe(leadingGroup.current);
+    }
+
     if (selector.current) {
       observer.observe(selector.current);
     }
@@ -116,7 +130,7 @@ export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInS
     return () => {
       observer.disconnect(); 
     };
-  }, [hasMore, navigation.length, onOpenInSheet]);
+  }, [hasLeading, hasMore, interactiveIdentity, navigation.length, onOpenInSheet]);
 
   const mode = useMenu(() => [{
     kind: 'radio', id: 'view', value: view,
@@ -141,6 +155,8 @@ export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInS
     return undefined;
   };
 
+  const editorRevision = `${view}:${registration?.owner}:${compact}:${controls?.hasChanges}:${controls?.wrapping}:${controls?.inline}:${controls?.toggleLayout !== undefined}:${controls?.hasAnnotations}`;
+  const moreRevision = useMemo(() => ({ editorRevision, moreActions }), [editorRevision, moreActions]);
   const more = useMenu(() => {
     const items: MenuItem[] = [];
     const add = (command: EditorCommand) => {
@@ -179,14 +195,22 @@ export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInS
       add('commands');
     }
 
+    if (moreActions) {
+      for (const item of moreActions) {
+        items.push(item);
+      }
+    }
+
     return items;
-  }, `${view}:${registration?.owner}:${compact}:${controls?.hasChanges}:${controls?.wrapping}:${controls?.inline}:${controls?.toggleLayout !== undefined}:${controls?.hasAnnotations}`);
+  }, moreRevision);
   const picked = views.find((entry) => entry.value === view);
   const modeLabel = picked ? `Editor view: ${picked.label}` : '';
   return (
     <EditorWorkspaceContext.Provider value={{ view, scope, publish }}>
       <div className={editorStyles.workspace} data-ov-editor-workspace="">
-        <div className={editorStyles.lane} role="group" aria-label="Editor toolbar" data-ov-editor-toolbar="" ref={lane}>
+        <div className={editorStyles.lane} role="group" aria-label="Editor toolbar" data-ov-editor-toolbar="" data-ov-editor-context={interactiveIdentity ? '' : undefined} ref={lane}>
+          {hasLeading && <div className={editorStyles.laneGroup} ref={leadingGroup}>{leading}</div>}
+          {interactiveIdentity && <div className={editorStyles.context}>{identity}</div>}
           <div className={editorStyles.laneGroup} ref={selector}>
             {views.length > 1 && picked && (
               <IconButton icon={viewIcon[view]} label={modeLabel} {...menuTrigger(mode)}
@@ -194,7 +218,7 @@ export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInS
                 disabledReason={composing ? 'Finish text composition to change views.' : undefined} />
             )}
           </div>
-          {identity && <span className={editorStyles.identity} data-ov-tip={identity}>{identity}</span>}
+          {typeof identity === 'string' && identity && <span className={editorStyles.identity} data-ov-tip={identity}>{identity}</span>}
           <div className={editorStyles.optional} ref={optional} hidden={compact}>
             {navigation.map((command) => (
               <IconButton key={command} variant="ghost" icon={descriptions[command].icon} label={descriptions[command].label} data-ov-tip={descriptions[command].label}
@@ -206,7 +230,7 @@ export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInS
             {controls?.problems && <EditorProblemIndicator problems={controls.problems} />}
             {actions}
           </div>
-          {hasMore && (view !== 'form' || compact) && (
+          {(alwaysMore || (hasMore && compact)) && (
             <IconButton variant="ghost" icon="ellipsis" label="More editor actions" {...menuTrigger(more)} data-ov-tip="More editor actions"
               data-ov-editor-more="" data-ov-menu-label="More editor actions" />
           )}

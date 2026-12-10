@@ -20,6 +20,20 @@
     background-color: var(--ov-bg-island);
   }
 
+  .lane[data-ov-editor-context] {
+    flex-basis: 36px;
+    gap: var(--ov-spacing-4);
+  }
+
+  .lane[data-ov-editor-context] .essentials {
+    gap: var(--ov-spacing-4);
+  }
+
+  .context {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
   .laneGroup,
   .optional,
   .essentials {

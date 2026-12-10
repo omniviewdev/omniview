@@ -1,5 +1,5 @@
 @layer ov.reset {
-  *, *::before, *::after { box-sizing: border-box; }
+  :global(#root), :global(#root) *, :global(#root) *::before, :global(#root) *::after { box-sizing: border-box; }
 
   :global(html), :global(body), :global(#root) {
     block-size: 100%;
@@ -15,8 +15,6 @@
 
 @layer ov.shell {
   .surface {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
     block-size: 100%;
     min-inline-size: 0;
   }
@@ -29,36 +27,111 @@
 
   .pane[hidden] { display: none; }
 
-  /* Keep consent controls anchored while panel geometry, target labels or feedback reflow. */
-  .commandRow, .leading, .actions {
+  .consent > button { inline-size: 6rem; }
+
+  .context { container: manifest-identity / inline-size; }
+
+  .context, .targetFace {
     display: flex;
-    gap: var(--ov-spacing-8);
-  }
-
-  .commandRow {
-    align-items: flex-start;
-    min-block-size: var(--ov-spacing-40);
-    border-block-end: 1px solid var(--ov-border-subtle);
-    padding: var(--ov-spacing-4) var(--ov-spacing-8);
-  }
-
-  .leading {
-    display: grid;
-    flex-shrink: 0;
-    grid-template-columns: 10rem 2rem;
-    align-items: start;
-  }
-
-  /* A second click after selection must not strike Apply or the preference control. */
-  .selection { grid-column: 3; }
-
-  .target {
-    display: grid;
+    align-items: center;
+    gap: var(--ov-spacing-4);
     min-inline-size: 0;
-    overflow-wrap: anywhere;
   }
-  .target > [role='group'] { display: grid; }
-  .actions { flex-shrink: 0; justify-content: flex-end; }
+
+  .target { min-inline-size: 0; }
+
+  .target > button, .feedback > button {
+    max-inline-size: 100%;
+    justify-content: flex-start;
+  }
+
+  .target > button { padding-inline: var(--ov-spacing-4); }
+
+  .targetFace > svg, .targetLabel, .targetSeparator { flex-shrink: 0; color: var(--ov-fg-muted); }
+  .targetLabel, .targetSeparator, .targetConnection { font-size: var(--ov-fs-12); }
+
+  /* Keep the distinguishing end of a long identifier visible, without changing its text direction. */
+  .targetName, .targetConnection {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    direction: rtl;
+  }
+
+  .targetName { font-weight: 600; }
+  .targetConnection { color: var(--ov-fg-muted); }
+
+  .targetDetails {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--ov-spacing-8);
+    margin: 0;
+  }
+
+  .targetDetails dt { color: var(--ov-fg-muted); }
+  .targetDetails dd { margin: 0; overflow-wrap: anywhere; }
+
+  .feedback {
+    flex-shrink: 2;
+    min-inline-size: 34px;
+    max-inline-size: 45%;
+  }
+
+  .feedback p { overflow-wrap: anywhere; }
+
+  .feedbackFace, .feedbackFace > span, .sourceStatus {
+    display: block;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .feedbackFace svg {
+    margin-inline-end: var(--ov-spacing-4);
+    vertical-align: middle;
+  }
+
+  .sourceStatus {
+    flex-shrink: 0;
+    margin-inline-start: var(--ov-spacing-4);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  @container manifest-identity (max-width: 22rem) {
+    .targetLabel, .targetQualifier, .sourceStatus[data-draft] > span { display: none; }
+
+    .targetName {
+      flex-shrink: 0;
+      max-inline-size: 65%;
+      direction: ltr;
+    }
+
+    .sourceStatus[data-draft]::before {
+      content: '';
+      display: block;
+      inline-size: var(--ov-spacing-6);
+      block-size: var(--ov-spacing-6);
+      border-radius: var(--ov-radius-mark);
+      background-color: var(--ov-fg-muted);
+    }
+  }
+
+  @container manifest-identity (max-width: 11rem) {
+    .targetSeparator, .targetConnection { display: none; }
+    .targetName { flex-shrink: 1; max-inline-size: 100%; }
+  }
+
+  .announcement {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .actions { display: flex; gap: var(--ov-spacing-8); justify-content: flex-end; }
 
   .loading, .sheetBody { padding: var(--ov-spacing-12); }
 
