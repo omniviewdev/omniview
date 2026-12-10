@@ -74,7 +74,9 @@ export class ActivityStore {
       this.diagnostics.delete(id);
       changed = true;
     }
-    if (change.record) changed = this.put(change.record) || changed;
+    for (const record of change.records ?? []) {
+      if (record.revision > this.snapshotRevision && this.put(record)) changed = true;
+    }
     if (changed) this.emit();
   };
   private put(record: ActivityRecord) {
@@ -86,7 +88,9 @@ export class ActivityStore {
     this.records.set(record.id, record);
     return true;
   }
-  applyRecord = (record: ActivityRecord) => this.applyChange({ revision: record.revision, record });
+  applyRecord = (record: ActivityRecord) => {
+    if (record.revision > this.snapshotRevision && this.put(record)) this.emit();
+  };
   applySnapshot = (snapshot: ActivitySnapshot) => {
     if (snapshot.revision < this.snapshotRevision) return;
     const present = new Set(snapshot.records.map((record) => record.id));

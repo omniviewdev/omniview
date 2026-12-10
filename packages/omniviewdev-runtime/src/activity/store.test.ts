@@ -24,14 +24,14 @@ function record(
 describe('revisioned activity read model', () => {
   it('merges hydration without rolling back newer records or removals', () => {
     const store = new ActivityStore();
-    store.applyChange({ revision: 6, record: record('task', 6, 'succeeded') });
+    store.applyChange({ revision: 6, records: [record('task', 6, 'succeeded')] });
     store.applyChange({ revision: 7, removedIds: ['removed'] });
     store.applySnapshot({ revision: 5, records: [record('task', 5), record('removed', 4)] });
     expect(store.getSnapshot().records.map((item) => [item.id, item.revision])).toEqual([
       ['task', 6],
     ]);
-    store.applyChange({ revision: 3, record: record('stale', 3) });
-    store.applyChange({ revision: 6, record: record('removed', 6) });
+    store.applyChange({ revision: 3, records: [record('stale', 3)] });
+    store.applyChange({ revision: 6, records: [record('removed', 6)] });
     expect(store.getSnapshot().records).toHaveLength(1);
   });
 
@@ -40,8 +40,19 @@ describe('revisioned activity read model', () => {
     store.applyRecord(record('gone', 2));
     store.applySnapshot({ revision: 5, records: [] });
     store.applySnapshot({ revision: 3, records: [record('gone', 2)] });
-    store.applyChange({ revision: 4, record: record('gone', 4) });
+    store.applyChange({ revision: 4, records: [record('gone', 4)] });
     expect(store.getSnapshot().records).toEqual([]);
+  });
+
+  it('merges every newer record from a batch without reviving records absent at hydration', () => {
+    const store = new ActivityStore();
+    store.applySnapshot({ revision: 5, records: [record('removed', 5)] });
+    store.applyChange({
+      revision: 8,
+      records: [record('stale', 4), record('one', 6), record('two', 8, 'succeeded')],
+      removedIds: ['removed'],
+    });
+    expect(store.getSnapshot().records.map(({ id, revision }) => [id, revision])).toEqual([['one', 6], ['two', 8]]);
   });
 
   it('accepts independent out-of-order events without losing unaffected records', () => {
@@ -84,7 +95,7 @@ describe('revisioned activity read model', () => {
     const controller = new AbortController();
     const connection = connectActivityStore(store, client, controller.signal);
     await Promise.resolve();
-    listener({ revision: 2, record: record('task', 2, 'succeeded') });
+    listener({ revision: 2, records: [record('task', 2, 'succeeded')] });
     attachment.resolve({ revision: 1, records: [record('task', 1)] });
     await connection;
     expect(order).toEqual(['listen', 'attach']);

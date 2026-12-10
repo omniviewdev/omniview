@@ -185,10 +185,12 @@ remain requested until an observed outcome; a request never proves rollback.
 
 The frontend binding is `backend/pkg/activity.FrontendService`. Call `Subscribe`,
 install the `activity/change/<id>` listener, then call `Attach`. Buffer changes
-while attaching and apply only increasing revisions. Subscriptions own views,
-not producers. The subscription ID also grants a document-scoped producer
-capability bound to its native caller window. Generic producer methods take this
-ID before their request. The root provider renews `Heartbeat(id)` every ten
+while attaching. Each change can include an ordered `records` batch and removed
+IDs. Apply only records newer than the snapshot and any version of that record
+already shown. Subscriptions own views, not producers. The subscription ID also
+grants a document-scoped producer capability bound to its native caller window.
+Generic producer methods take this ID before their request. The root provider
+renews `Heartbeat(id)` every ten
 seconds; report-only UI work becomes unknown after thirty seconds without
 producer observation. Another document cannot renew that capability. Expired
 capabilities require a fresh session, without replaying mutations. Native adopted
