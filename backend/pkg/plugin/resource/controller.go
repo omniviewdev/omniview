@@ -200,6 +200,7 @@ type controller struct {
 	actions   *actionRegistry
 	finite    finiteState
 	inventory inventorySubscriptions
+
 	changes              resourceChangeReviews
 	resourceChangePrompt func(context.Context, *preparedResourceChange, func() error) error
 

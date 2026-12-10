@@ -244,7 +244,7 @@ func (s *Service) RequestCancellation(id string) (sdk.Record, error) {
 	s.mu.Lock()
 	v, ok := s.state.Records[id]
 	cancel := s.cancellations[id]
-	if !ok || !active(v.Record) || cancel == nil {
+	if !ok || !active(v.Record) || cancel == nil || s.producerUnavailableLocked(v.Owner) {
 		s.mu.Unlock()
 		return sdk.Record{}, errors.New("cancellation unavailable")
 	}
