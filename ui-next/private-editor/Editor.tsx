@@ -1,14 +1,12 @@
 import { Button, CodeEditor, ConfirmDialog, DiffEditor, EditorWorkspace, IconButton, Status, Text, tip, type EditorView, type StatusRole } from '@omniviewdev/kit';
 import { useFieldOwnershipLens } from '@omniviewdev/manifest-field-ownership';
-import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
-import { parseDocument } from 'yaml';
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type MouseEvent } from 'react';
 
-import { jsonToValue } from '../../packages/omniviewdev-runtime/src/resource/v2/value';
-
-import type { ShellCommand } from './bridge';
+import type { ApplyIntent, ShellCommand } from './bridge';
 import styles from './Editor.module.css';
 import { PolicySheet, ReviewSheet } from './Sheets';
-import type { EditorStore } from './state';
+import { readEditorMetadata } from './sourceMetadata';
+import { hasFreshSource, type EditorStore } from './state';
 
 const views = [{ value: 'source', label: 'YAML' }, { value: 'review', label: 'Review changes' }] as const;
 
@@ -32,12 +30,14 @@ const feedback: Readonly<Record<string, Feedback>> = {
   POLICY_FAILED: { role: 'error', text: 'Could not save this Apply preference.' },
   POLICY_UNAVAILABLE: { role: 'attention', text: 'The Keychain preference is unavailable. Changes require review.' },
   UNCHANGED: { role: 'info', text: 'No resource fields changed.' },
+  REBASED: { role: 'info', text: 'Draft rebased onto the latest saved source. Review the new changes before applying.' },
+  REBASE_INVALID: { role: 'error', text: 'The draft could not be rebased. Check the YAML or reset from saved source.' },
 };
 const problem: Feedback = { role: 'error', text: 'Could not finish this request. Your draft is kept.' };
 
 export function Editor({ store }: { readonly store: EditorStore }) {
   const state = useSyncExternalStore(store.subscribe, store.read);
-  const { document, lease, schema, focus, preview, operation, result, stale } = state;
+  const { document, lease, selected, schema, focus, preview, operation, pending, result, stale, conflictField } = state;
   const [view, setView] = useState<EditorView>('source');
   const [modal, setModal] = useState<{ kind: 'policy' | 'reset'; lease: string }>();
   const focused = useRef<HTMLElement | null>(null);
@@ -45,16 +45,7 @@ export function Editor({ store }: { readonly store: EditorStore }) {
   const composing = useRef(false);
   const modalKind = modal?.lease === lease ? modal?.kind : undefined;
   const baseline = document?.baseline;
-  const identity = useMemo(() => {
-    if (baseline === undefined) {
-      return undefined;
-    }
-
-    const source = parseDocument(baseline, { prettyErrors: false, intAsBigInt: true });
-    const fields = source.getIn(['metadata', 'managedFields']);
-    return { kind: source.get('kind'), version: source.get('apiVersion'),
-      ownership: fields === undefined ? undefined : jsonToValue(source.toJS({ maxAliasCount: 0 })) };
-  }, [baseline]);
+  const identity = useMemo(() => baseline === undefined ? undefined : readEditorMetadata(baseline), [baseline]);
   const ownership = useFieldOwnershipLens({
     active: view === 'source',
     baseline: identity?.ownership,
@@ -72,6 +63,8 @@ export function Editor({ store }: { readonly store: EditorStore }) {
     const previous = focused.current;
     if (previous?.isConnected && previous.getClientRects().length > 0) {
       previous.focus({ preventScroll: true });
+    } else if (window.document.activeElement instanceof HTMLElement) {
+      window.document.activeElement.blur();
     }
   }, [focus, lease]);
 
@@ -109,86 +102,115 @@ export function Editor({ store }: { readonly store: EditorStore }) {
 
   const { session, draft, version } = document;
   const { target } = session;
-  const kind = typeof identity?.kind === 'string' ? identity.kind : 'Resource';
-  const qualifier = target.scope?.map(entry => entry.value).join('/') ?? '';
+  const kind = identity?.kind ?? 'Resource';
+  const qualifier = target.scope.map(entry => entry.value).join('/');
   const qualifiedName = qualifier.length === 0 ? target.name : `${qualifier}/${target.name}`;
   const subject = `${kind} ${qualifiedName} · ${target.connection}`;
-  const gvr = typeof identity?.version === 'string' ? `${identity.version} · ${target.type.split('/').at(-1)}` : target.type;
+  const apiVersion = target.apiVersion ?? identity?.apiVersion;
+  const gvr = apiVersion === undefined ? target.type : `${apiVersion} · ${target.type.split('/').at(-1)}`;
   const sourceUri = `file:///omniview/private-manifest/${version}/source.yaml`;
   const dirty = draft !== baseline;
   const latest = session.text !== baseline;
   const busy = operation !== undefined;
   const readOnly = !session.editable || lease === '' || busy || preview !== undefined;
+  const canRebase = stale && dirty && hasFreshSource(state);
   const blocked = !session.editable ? 'This manifest is read-only.' : stale ? 'Read the latest saved resource before applying again.' :
     !dirty ? 'There are no draft changes.' : lease === '' || preview !== undefined ? 'The editor is not active.' : undefined;
-  const status: Feedback = operation === 'apply' ? { role: 'progress', text: 'Checking the draft on the cluster.' } :
+  const status: Feedback = operation === 'apply' ? { role: 'progress', text: pending?.mayWrite === true ? 'Checking and applying changes.' : 'Checking the draft on the cluster.' } :
     operation === 'confirm' ? { role: 'progress', text: 'Applying changes.' } :
-      result !== undefined ? feedback[result] ?? problem : stale ? feedback.STALE :
-        dirty ? { role: 'attention', text: 'Local draft' } : session.editable ? { role: 'info', text: 'Saved source' } :
-          { role: 'info', text: 'Read-only source' };
+      result === 'REBASE_CONFLICT'
+        ? { role: 'attention', text: `Both versions changed ${conflictField}. Keep the latest value there or reset from saved source.` } :
+        result !== undefined ? feedback[result] ?? problem : stale ? feedback.STALE :
+          dirty ? { role: 'attention', text: 'Local draft' } : session.editable ? { role: 'info', text: 'Saved source' } :
+            { role: 'info', text: 'Read-only source' };
 
-  function apply(event: MouseEvent<HTMLButtonElement>) {
+  function rememberInput(event: FocusEvent<HTMLElement>) {
+    const { target } = event;
+    if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement || (target instanceof HTMLElement && target.isContentEditable)) {
+      focused.current = target;
+    }
+  }
+
+  function apply(event: MouseEvent<HTMLButtonElement>, intent: ApplyIntent | { readonly previewId: string }) {
     if (!event.nativeEvent.isTrusted || composing.current) {
       return;
     }
 
     event.currentTarget.focus();
-    store.apply();
+    store.apply(intent);
   }
 
   return <>
-    <section className={styles.surface} aria-label={`${kind} manifest editor`} onFocusCapture={event => {
-      if (event.target instanceof HTMLElement) {
-        focused.current = event.target;
-      }
-    }} onCompositionStart={() => {
+    <section className={styles.surface} aria-label={`${kind} manifest editor`} onCompositionStart={() => {
       composing.current = true;
     }} onCompositionEnd={() => {
       composing.current = false;
     }}>
+      <div className={styles.commandRow} aria-label="Manifest editor actions">
+        {!session.editable ? null : <div className={styles.leading}>
+          {selected ? <>
+            <Button icon={session.requireReview ? 'split' : 'check'} variant="primary"
+              disabledReason={blocked} busy={busy && operation !== 'policy'} onClick={event => {
+                apply(event, { action: session.requireReview ? 'review' : 'direct', policyStamp: session.policyStamp });
+              }}>
+              {session.requireReview ? 'Review changes…' : 'Apply'}
+            </Button>
+            <IconButton label="Apply preferences" icon="settings" variant="ghost" {...tip('Apply preferences')}
+              disabledReason={busy ? 'Wait for the active request.' : stale ? 'Read the latest saved resource first.' : undefined} onClick={event => {
+                event.currentTarget.focus();
+                setModal({ kind: 'policy', lease });
+              }} />
+          </> : <Button icon="check" disabledReason={busy || lease === '' ? 'Wait for the active request.' : undefined}
+            onClick={event => {
+              if (event.nativeEvent.isTrusted) {
+                store.selectResource();
+              }
+            }}>Use this resource</Button>}
+        </div>}
+        <div className={styles.target}>
+          <div role="group" aria-label="Apply target">
+            <Text variant="title" selectable>{kind} {qualifiedName}</Text>
+            <Text variant="caption" tone="muted" selectable>{target.connection} · {gvr}</Text>
+          </div>
+          <div role="status"><Status role={status.role}>{status.text}</Status></div>
+        </div>
+      </div>
       <EditorWorkspace view={view} views={views} onViewChange={setView}
-        actions={<>{ownership.picker}<IconButton label="Reset from saved source…" icon="rotate-cw" variant="ghost"
+        actions={<>{view === 'review' && canRebase ? <Button icon="rotate-cw" disabledReason={busy || !selected ? 'Wait for the active editor.' : undefined}
+          onClick={event => {
+            if (event.nativeEvent.isTrusted) {
+              store.rebase();
+            }
+          }}>Rebase draft</Button> : null}{ownership.picker}<IconButton label="Reset from saved source…" icon="rotate-cw" variant="ghost"
           disabledReason={dirty && !busy ? undefined : 'There are no draft changes to reset.'}
           {...tip('Reset from saved source…')} onClick={event => {
             event.currentTarget.focus();
             setModal({ kind: 'reset', lease });
           }} /></>}>
-        <div className={styles.pane} hidden={view !== 'source'}>
+        <div className={styles.pane} hidden={view !== 'source'} onFocusCapture={rememberInput}>
           <CodeEditor uri={sourceUri} language="yaml" value={draft} schema={schema} onChange={store.edit}
             accessibleLabel={`${kind} YAML · ${target.name}`} autoFocus diagnostics readOnly={readOnly} presentation={ownership.presentation} />
         </div>
-        {view !== 'review' ? null : <div className={styles.pane}>
+        {view !== 'review' ? null : <div className={styles.pane} onFocusCapture={rememberInput}>
           <DiffEditor uri={latest || stale ? `${sourceUri}/compare` : sourceUri} language="yaml"
             original={session.text} modified={draft} accessibleLabel={latest ? 'Latest saved YAML compared with local draft' : 'Local YAML changes'}
             schema={schema} onChange={latest || stale || readOnly ? undefined : store.edit} />
         </div>}
       </EditorWorkspace>
-      <footer className={styles.footer} aria-label="Manifest editor actions">
-        <div className={styles.feedback} role="status"><Status role={status.role}>{status.text}</Status></div>
-        {session.editable ? <div className={styles.actions}>
-          <IconButton label="Apply preferences" icon="settings" variant="ghost" {...tip('Apply preferences')}
-            disabledReason={busy ? 'Wait for the active request.' : undefined} onClick={event => {
-              event.currentTarget.focus();
-              setModal({ kind: 'policy', lease });
-            }} />
-          <Button icon={session.requireReview ? 'split' : 'check'} variant="primary"
-            disabledReason={blocked} busy={busy && operation !== 'policy'} onClick={apply}>
-            {session.requireReview ? 'Review changes…' : 'Apply'}
-          </Button>
-        </div> : null}
-      </footer>
     </section>
-    {preview === undefined ? null : <ReviewSheet key={preview.previewId} subject={subject} preview={preview}
-      applying={operation === 'confirm'} cancel={store.cancelReview} apply={apply} />}
-    {modalKind === 'policy' && preview === undefined ? <PolicySheet policy={session} gvr={gvr} connection={target.connection}
+    {preview === undefined ? null : <ReviewSheet key={preview.previewId} subject={`${subject} · ${gvr}`} preview={preview}
+      applying={operation === 'confirm'} cancel={store.cancelReview} apply={event => {
+        apply(event, { previewId: preview.previewId });
+      }} />}
+    {selected && modalKind === 'policy' && preview === undefined ? <PolicySheet policy={session} gvr={gvr} connection={target.connection}
       busy={operation === 'policy'} feedback={result?.startsWith('POLICY_') === true ? status : undefined}
       close={() => {
-        setModal(undefined); 
+        setModal(undefined);
       }} save={store.setPolicy} /> : null}
     {modalKind !== 'reset' ? null : <ConfirmDialog title="Reset editor" icon="rotate-cw" tone="danger"
       subject={{ name: qualifiedName, kind }} message="Replace the local draft with the saved source." confirmLabel="Reset"
       onCancel={() => {
-        setModal(undefined); 
+        setModal(undefined);
       }} onConfirm={() => {
         store.reset();
         setView('source');

@@ -1,4 +1,4 @@
-import { useContext } from 'react';
+import { useContext, useEffect } from 'react';
 import type { DiffEditorProps } from '../CodeEditor/editorState';
 import { EditorPlaceholder } from '../CodeEditor/EditorStatus';
 import { useEditorSurface } from '../CodeEditor/useEditorSurface';
@@ -9,6 +9,12 @@ const reviewView: readonly EditorViewOption[] = [{ value: 'review', label: 'Revi
 
 function DiffSurface({ input: props }: { readonly input: DiffEditorProps }) {
   const { container, phase } = useEditorSurface('review', props, (runtime, node, scope, notify) => runtime.createDiff(node, scope, notify));
+  const { onComparisonChange } = props;
+  useEffect(() => {
+    if (phase === 'error') {
+      onComparisonChange?.('unavailable');
+    }
+  }, [onComparisonChange, phase]);
   return (
     <div className={styles.surface}>
       <div ref={container} className={styles.viewport} aria-busy={phase === 'loading'} data-ov-editor-diff="" data-ov-selectable="" />

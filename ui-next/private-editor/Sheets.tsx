@@ -1,10 +1,17 @@
-import { Button, Checkbox, Sheet, Status, Text, type StatusRole } from '@omniviewdev/kit';
+import { Button, DiffEditor, SegmentedControl, Sheet, Status, Text, type DiffEditorProps, type SegmentedOption, type StatusRole } from '@omniviewdev/kit';
 import { useState, type MouseEvent } from 'react';
 
-import type { FieldChange, ReviewPolicy, ReviewPreview } from './bridge';
+import type { FieldChange, ManifestReviewRule, PolicyIntent, ReviewPolicy, ReviewPreview } from './bridge';
 import styles from './Editor.module.css';
 
 type Feedback = { readonly role: StatusRole; readonly text: string };
+type Comparison = Parameters<NonNullable<DiffEditorProps['onComparisonChange']>>[0];
+
+const ruleOptions: ReadonlyArray<SegmentedOption<ManifestReviewRule>> = [
+  { value: 'inherit', label: 'Cluster default' },
+  { value: 'require', label: 'Require review' },
+  { value: 'direct', label: 'Apply directly' },
+];
 
 function ChangeTable({ title, changes }: { readonly title: string; readonly changes: readonly FieldChange[] | null }) {
   if (changes === null || changes.length === 0) {
@@ -31,15 +38,23 @@ export function ReviewSheet({ subject, preview, applying, cancel, apply }: {
   readonly cancel: () => void;
   readonly apply: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
+  const [comparison, setComparison] = useState<Comparison>('pending');
   const blocked = applying ? 'Applying changes' : undefined;
+  const notReady = comparison === 'ready' ? undefined : comparison === 'pending'
+    ? 'Wait for the complete server comparison.' : 'The complete server comparison could not be displayed.';
   return (
     <Sheet title="Review manifest changes" icon="split" meta={subject} size="wide" onClose={cancel} closeDisabledReason={blocked}
       footer={<div className={styles.actions}>
         <Button disabledReason={blocked} onClick={cancel}>Cancel</Button>
-        <Button variant="primary" icon="check" busy={applying} onClick={apply}>Apply changes</Button>
+        <Button variant="primary" icon="check" busy={applying} disabledReason={notReady} onClick={apply}>Apply changes</Button>
       </div>}>
       <div className={styles.sheetBody}>
         <Text as="p">Review the cluster’s dry-run result before applying these changes.</Text>
+        <div className={styles.reviewDiff}>
+          <DiffEditor uri={`file:///omniview/server-review/${encodeURIComponent(preview.previewId)}.yaml`}
+            language="yaml" original={preview.beforeText} modified={preview.effectiveText}
+            accessibleLabel="Saved YAML and server dry-run" onComparisonChange={setComparison} />
+        </div>
         <ChangeTable title="Changes on the cluster" changes={preview.changes} />
         <ChangeTable title="Differences from your draft" changes={preview.differences} />
         {preview.retained !== null && preview.retained.length > 0 ? <section aria-label="Fields kept by the server">
@@ -58,33 +73,36 @@ export function PolicySheet({ policy, gvr, connection, busy, feedback, close, sa
   readonly busy: boolean;
   readonly feedback: Feedback | undefined;
   readonly close: () => void;
-  readonly save: (op: 'setRequireReview' | 'enrollDirect', required: boolean) => void;
+  readonly save: (intent: PolicyIntent) => void;
 }) {
-  const [keepReview, setKeepReview] = useState(true);
-  const [choice, setChoice] = useState<boolean>();
-  const enrolled = policy.directByDefault;
-  const required = enrolled ? choice ?? policy.requireReview : keepReview;
+  const [choice, setChoice] = useState<{ stamp: string; rule: ManifestReviewRule }>();
+  const rule = choice?.stamp === policy.policyStamp ? choice.rule : policy.rule;
   const blocked = busy ? 'Saving preference' : undefined;
-  const reason = !policy.policyAvailable ? 'The Keychain or cluster identity is unavailable.' :
-    enrolled && required === policy.requireReview ? 'No preference change.' : undefined;
+  const unavailable = policy.policyAvailable ? undefined : 'The Keychain or cluster identity is unavailable.';
+  const disabled = blocked ?? unavailable;
   return (
     <Sheet title="Apply preferences" icon="settings" meta={connection} size="narrow" onClose={close} closeDisabledReason={blocked}
-      footer={<div className={styles.actions}>
-        <Button disabledReason={blocked} onClick={close}>Close</Button>
-        <Button variant="primary" busy={busy} disabledReason={reason} onClick={event => {
-          if (event.nativeEvent.isTrusted) {
-            save(enrolled ? 'setRequireReview' : 'enrollDirect', required);
-            setChoice(undefined);
-          }
-        }}>{enrolled ? 'Save resource preference' : 'Apply directly by default on this cluster'}</Button>
-      </div>}>
+      footer={<div className={styles.actions}><Button disabledReason={blocked} onClick={close}>Close</Button></div>}>
       <div className={styles.sheetBody}>
-        <Text as="p">{enrolled
-          ? 'This setting applies only to this exact resource type on this cluster.'
-          : 'Enable one-click Apply for eligible changes on this cluster. Risky changes and server adjustments still require review.'}</Text>
+        <Text variant="title">This resource type</Text>
         <Text tone="muted" selectable>{gvr}</Text>
-        <Checkbox checked={required} onCheckedChange={enrolled ? setChoice : setKeepReview}
-          label="Require review for this resource type" disabledReason={blocked ?? (!policy.policyAvailable ? reason : undefined)} />
+        <SegmentedControl label="Review preference for this resource type" value={rule}
+          options={disabled === undefined ? ruleOptions : ruleOptions.map(option => ({ ...option, disabledReason: disabled }))}
+          onValueChange={rule => {
+            setChoice({ stamp: policy.policyStamp, rule });
+          }} />
+        <Button disabledReason={disabled ?? (rule === policy.rule ? 'No preference change.' : undefined)} onClick={event => {
+          if (event.nativeEvent.isTrusted) {
+            save({ op: 'setRule', rule, policyStamp: policy.policyStamp });
+          }
+        }}>Save resource preference</Button>
+        <Text variant="title">Cluster default</Text>
+        <Text as="p">Unlisted resource types use this default. Server adjustments still require review.</Text>
+        <Button disabledReason={disabled} onClick={event => {
+          if (event.nativeEvent.isTrusted) {
+            save({ op: 'setDefault', direct: !policy.directByDefault, policyStamp: policy.policyStamp });
+          }
+        }}>{policy.directByDefault ? 'Require review by default on this cluster' : 'Apply directly by default on this cluster'}</Button>
         {feedback === undefined ? null : <div role="status"><Status role={feedback.role}>{feedback.text}</Status></div>}
       </div>
     </Sheet>

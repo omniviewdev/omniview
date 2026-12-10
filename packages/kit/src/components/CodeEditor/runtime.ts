@@ -402,6 +402,7 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
   let hasChanges = false;
   let disposed = false;
   let composing = false;
+  let comparison: 'pending' | 'ready' = 'pending';
 
   function toggleLayout() {
     if (disposed || !active || input?.layout !== undefined) {
@@ -438,7 +439,15 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
     });
   }
 
+  function reportComparison(next: typeof comparison) {
+    if (comparison !== next && !disposed) {
+      comparison = next;
+      input?.onComparisonChange?.(next);
+    }
+  }
+
   function invalidateDiff() {
+    reportComparison('pending');
     if (hasChanges) {
       hasChanges = false;
       publish();
@@ -459,7 +468,9 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
   }
 
   const diffChanges = widget.onDidUpdateDiff(() => {
-    const next = (widget.getLineChanges()?.length ?? 0) !== 0;
+    const lines = widget.getLineChanges();
+    reportComparison(lines === null ? 'pending' : 'ready');
+    const next = (lines?.length ?? 0) !== 0;
     if (next !== hasChanges) {
       hasChanges = next;
       publish();
@@ -495,6 +506,10 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
     update(next, visible) {
       const previous = input;
       input = next;
+      if (next.onComparisonChange !== previous?.onComparisonChange) {
+        next.onComparisonChange?.(comparison);
+      }
+
       const editable = next.onChange !== undefined;
       const wasEditable = previous?.onChange !== undefined;
       if (!previous || editable !== wasEditable || Boolean(next.schema) !== Boolean(previous.schema)) {

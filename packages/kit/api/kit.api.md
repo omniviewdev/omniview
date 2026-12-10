@@ -645,6 +645,7 @@ export type DiffEditorProps = {
     readonly onChange?: ((value: string) => void) | undefined;
     readonly schema?: EditorSchema | undefined;
     readonly layout?: 'inline' | 'split' | undefined;
+    readonly onComparisonChange?: ((phase: 'pending' | 'ready' | 'unavailable') => void) | undefined;
 };
 
 // @public
