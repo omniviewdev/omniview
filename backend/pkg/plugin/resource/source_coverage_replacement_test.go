@@ -117,7 +117,7 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 	b := coverageObservation(target.Target, "B", "uid-b", "opaque:z/b")
 	firstEnd := finishCoverageSnapshot(t, events, view, first.stream, resourcev2.EnumerationExhausted, "initial", a, b)
 	firstRows := requireCoverageRows(t, events, view, firstEnd, "A", "B")
-	_, err := ctrl.lookupExtensionRoot(ctx, firstRows["B"], nil, nil)
+	_, err := ctrl.extensionRootMember(ctx, firstRows["B"], nil)
 	require.NoError(t, err)
 	keyA, keyB := coverageAddress(t, a), coverageAddress(t, b)
 	s.mu.Lock()
@@ -148,15 +148,15 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 	require.NotSame(t, originalB.ref, currentB.ref)
 	require.NotEqual(t, originalB.header.memberRevision, currentB.header.memberRevision)
 	require.Equal(t, b2.Record.SourceRevision, currentB.header.sourceRevision)
-	_, err = ctrl.lookupExtensionRoot(ctx, partialRows["B"], nil, nil)
+	_, err = ctrl.extensionRootMember(ctx, partialRows["B"], nil)
 	require.NoError(t, err)
 	replayed := partialRows["B"]
 	replayed.ViewGeneration = partialEnd.ViewGeneration + ":" + originalB.header.memberRevision
-	_, err = ctrl.lookupExtensionRoot(ctx, replayed, nil, nil)
+	_, err = ctrl.extensionRootMember(ctx, replayed, nil)
 	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
 	staleProof := firstRows["A"]
 	staleProof.ViewGeneration = partialEnd.ViewGeneration + ":" + originalA.header.memberRevision
-	_, err = ctrl.lookupExtensionRoot(ctx, staleProof, nil, nil)
+	_, err = ctrl.extensionRootMember(ctx, staleProof, nil)
 	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
 	body, guard, err := ctrl.ReadObservedResource(ctx, "p1", target.Target.Route, a.Record.Reference, []string{"/name"})
 	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
@@ -174,7 +174,7 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 		return e.Kind == "changes" && e.ViewGeneration == partialEnd.ViewGeneration
 	})
 	assertCoverageGraph(ctx, t, ctrl, interest, "B", "C")
-	_, err = ctrl.lookupExtensionRoot(ctx, partialRows["B"], nil, nil)
+	_, err = ctrl.extensionRootMember(ctx, partialRows["B"], nil)
 	require.NoError(t, err, "coverage progress does not replace a current member receipt")
 	s.mu.Lock()
 	progressStamp := s.provenance

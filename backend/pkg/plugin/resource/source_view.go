@@ -48,7 +48,7 @@ type sourceView struct {
 	deliveryRevision    uint64
 	closed              bool
 	synced              bool
-	rootRead            *extensionRootWatch
+	rootWatches         [extensionRootWatchKinds]*extensionRootWatch
 	snapshot            []sourceMember
 	snapshotArrayBytes  int
 	snapshotOffset      int
@@ -337,10 +337,10 @@ func (v *sourceView) retrySnapshotLocked(required int) {
 	}()
 }
 
-// Reset, replacement, failure and close all retire the previous delivery, including its selected root read.
+// Reset, replacement, failure and close retire the previous delivery and its root watches.
 func (v *sourceView) retireDeliveryLocked() {
 	v.deliveryRevision++
-	v.cancelRootReadLocked()
+	v.cancelRootWatchesLocked()
 	if v.retryCancel != nil {
 		close(v.retryCancel)
 		v.retryCancel = nil
@@ -619,8 +619,8 @@ func (v *sourceView) syncLocked(reason string) {
 }
 func (v *sourceView) statusLocked() {
 	v.mu.Lock()
-	if v.rootRead != nil && (v.session.status.State != sourceStateFollowing || v.session.status.Error != nil) {
-		v.cancelRootReadLocked()
+	if v.session.status.State != sourceStateFollowing || v.session.status.Error != nil {
+		v.cancelRootWatchesLocked()
 	}
 	if v.closed {
 		v.mu.Unlock()
@@ -733,8 +733,10 @@ func (v *sourceView) changesLocked(members []sourceMember, refs []resourcev2.Res
 	overflow := func() bool {
 		v.mu.Lock()
 		defer v.mu.Unlock()
-		if w := v.rootRead; w != nil && v.session.members[w.header.key].header != w.header {
-			v.cancelRootReadLocked()
+		for kind, w := range v.rootWatches {
+			if w != nil && v.session.members[w.header.key].header != w.header {
+				v.cancelRootWatchLocked(extensionRootWatchKind(kind))
+			}
 		}
 		if v.closed || !v.synced {
 			return false

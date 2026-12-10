@@ -95,6 +95,7 @@ type Controller interface {
 	// plugin contexts are built from, says the source's name.
 	GetDisplayedConnection(context.Context, string, string) (types.Connection, error)
 	SetCrashCallback(cb func(pluginID string))
+	reviewResourceChange(context.Context, resourceChangeReviewRequest) error
 	// RediscoverConnections runs the plugin's connection discovery again and tells every window the result: new connections
 	// appear, and ones the plugin no longer finds are retired as for any other discovery change. It is what a setting that declares
 	// the connection discovery effect asks for.
@@ -199,6 +200,8 @@ type controller struct {
 	actions   *actionRegistry
 	finite    finiteState
 	inventory inventorySubscriptions
+	changes              resourceChangeReviews
+	resourceChangePrompt func(context.Context, *preparedResourceChange, func() error) error
 
 	// scopeWatches keeps one watch of each scope dimension a window shows (scope_values_watch.go). Its mutex is a leaf lock: never call
 	// into the controller while holding it.
@@ -265,6 +268,7 @@ func NewController(
 		autoConnectAttempts: make(map[string]string),
 		boundary:            boundary,
 		actions:             newActionRegistry(),
+		changes:             resourceChangeReviews{now: time.Now},
 		onCrashCallback:     nil,
 		pluginStoreFn:       pluginStoreFn,
 		lastKnown:           newLastKnownMetadata(logger.Named("ResourceController"), pluginStoreFn),
@@ -277,6 +281,7 @@ func NewController(
 	c.sources = newSourceCoordinator(c)
 	c.scopeWatches = newScopeValuesWatches(c)
 	c.actions.emit = func(id string, snapshot ActionSnapshot) { c.emitter.Emit("action/stream/"+id, snapshot) }
+	c.resourceChangePrompt = c.showResourceChangeReview
 	return c
 }
 
@@ -308,6 +313,7 @@ func (c *controller) ServiceStartup(_ context.Context, _ application.ServiceOpti
 func (c *controller) ServiceShutdown() error {
 	c.actions.stopAll()
 	c.scopeWatches.stopAll()
+	c.changes.clear()
 	c.lastKnown.shutdown()
 	c.visualDemand.stop()
 	return nil

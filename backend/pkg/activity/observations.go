@@ -261,7 +261,16 @@ func (s *Service) RequestCancellation(id string) (sdk.Record, error) {
 		return r, err
 	}
 	if err = cancel(); err != nil {
-		return r, err
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		current, ok := s.state.Records[id]
+		if !ok || !active(current.Record) {
+			return r, err
+		}
+		current = detach(current)
+		current.Record.Task.Cancellation = "available"
+		record, persistErr := s.commitLocked(current)
+		return record, errors.Join(err, persistErr)
 	}
 	return r, nil
 }
@@ -285,6 +294,7 @@ func (s *Service) retire(owner, reason string) error {
 			v.Record.Task.State = "unknown"
 			v.Record.Task.UnknownReason = reason
 			v.Record.Task.Cancellation = "unsupported"
+			v.Record.Task.CancelEffect = ""
 			changed = true
 		}
 		if v.Record.Alert != nil && v.Record.Alert.State == "firing" {
@@ -319,12 +329,13 @@ func (s *Service) Shutdown() error {
 type reporter struct {
 	s               *Service
 	owner, pluginID string
+	cancelTask      func(string) error
 }
 
-func (s *Service) Reporter(pluginID, generation string) sdk.Reporter {
+func (s *Service) Reporter(pluginID, generation string, cancelTask func(string) error) sdk.Reporter {
 	owner := "plugin:" + pluginID + ":" + generation
 	_ = s.ActivateProducer(owner)
-	return &reporter{s: s, owner: owner, pluginID: pluginID}
+	return &reporter{s: s, owner: owner, pluginID: pluginID, cancelTask: cancelTask}
 }
 
 func (r *reporter) spec(spec sdk.Spec) (sdk.Spec, error) {
@@ -344,12 +355,20 @@ func (r *reporter) spec(spec sdk.Spec) (sdk.Spec, error) {
 	return spec, nil
 }
 
-func (r *reporter) BeginTask(ctx context.Context, spec sdk.Spec) (sdk.Record, error) {
-	spec, err := r.spec(spec)
+func (r *reporter) BeginTask(_ context.Context, req sdk.BeginTaskRequest) (sdk.Record, error) {
+	spec, err := r.spec(req.Spec)
 	if err != nil {
 		return sdk.Record{}, err
 	}
-	return r.s.BeginOwnedTask(r.owner, spec, nil)
+	switch req.Cancellation {
+	case "":
+		return r.s.BeginOwnedTask(r.owner, spec, nil)
+	case "stop", "detach":
+		if r.cancelTask != nil {
+			return r.s.beginOwnedTask(r.owner, spec, req.Cancellation, r.cancelTask)
+		}
+	}
+	return sdk.Record{}, resourcev2.NewError("UNSUPPORTED", "Producer cancellation is unavailable.")
 }
 
 func (r *reporter) ReportTask(ctx context.Context, req sdk.ReportTaskRequest) (sdk.Record, error) {

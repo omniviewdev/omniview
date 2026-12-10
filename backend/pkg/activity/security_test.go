@@ -13,7 +13,7 @@ func TestReporterRejectsMismatchedSourceConnection(t *testing.T) {
 	for _, connection := range []string{"", "different-connection"} {
 		t.Run("source-"+connection, func(t *testing.T) {
 			s, root := testService(t)
-			reporter := s.Reporter("alpha", "generation")
+			reporter := s.Reporter("alpha", "generation", nil)
 			spec := taskSpec("resource observation")
 			spec.Source = &sdk.Source{
 				PluginID: "alpha", ConnectionID: connection,
@@ -26,7 +26,7 @@ func TestReporterRejectsMismatchedSourceConnection(t *testing.T) {
 				},
 			}
 			ctx := context.Background()
-			if _, err := reporter.BeginTask(ctx, spec); err == nil {
+			if _, err := reporter.BeginTask(ctx, sdk.BeginTaskRequest{Spec: spec}); err == nil {
 				t.Fatal("task accepted a mismatched source connection")
 			}
 			if _, err := reporter.PublishMessage(ctx, spec); err == nil {

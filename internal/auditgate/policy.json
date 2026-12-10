@@ -291,6 +291,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.ResolveRelationships", "decision": "allow", "reason": "read-side resource, catalog or schema query forwarded to the provider plugin"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.ResolveTarget", "decision": "allow", "reason": "read-side resource, catalog or schema query forwarded to the provider plugin"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.RetryConnectionSources", "decision": "allow", "reason": "re-binds the source sessions of an existing connection; user-approved (Q2)"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.ReviewResourceChange", "decision": "deny", "reason": "reserves or requests host-only consent to write changes to a live resource"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.SaveConnectionProfile", "decision": "deny", "reason": "writes or removes connection profiles and credentials"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.ScopeValues", "decision": "allow", "reason": "read of provider scope values used by filters; provider-defined and read-only"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.StartConnection", "decision": "allow", "reason": "starts an existing saved connection (provider client, may run credential helpers); user-approved view prerequisite (Q2)"},

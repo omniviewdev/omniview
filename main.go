@@ -345,6 +345,7 @@ func main() {
 		Server: application.ServerOptions{Host: serverModeHost, Port: serverModePort},
 		Mac:    macApplicationOptions(),
 		Linux:  application.LinuxOptions{ProgramName: appName},
+		Flags:  map[string]any{"nativeResourceChangeReview": resource.NativeResourceChangeReviewAvailable},
 	}
 	// The outer wrapper sees embedded assets and the internal Vite proxy alike.
 	options.Assets.Middleware = func(next http.Handler) http.Handler {

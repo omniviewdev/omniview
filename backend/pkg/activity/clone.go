@@ -30,9 +30,9 @@ func cloneSource(source sdk.Source) sdk.Source {
 }
 
 func cloneChange(change sdk.Change) sdk.Change {
-	if change.Record != nil {
-		record := cloneRecord(*change.Record)
-		change.Record = &record
+	change.Records = slices.Clone(change.Records)
+	for i := range change.Records {
+		change.Records[i] = cloneRecord(change.Records[i])
 	}
 	change.RemovedIDs = slices.Clone(change.RemovedIDs)
 	return change

@@ -332,7 +332,7 @@ func TestActionEventPreservesCanonicalValueAndCopiesSnapshot(t *testing.T) {
 }
 
 func TestActionEventRequiresDataOnlyForProgressAndOutput(t *testing.T) {
-	for _, eventType := range []string{"progress", "output"} {
+	for _, eventType := range []resource.ActionEventType{"progress", "output"} {
 		_, err := actionEvent(resource.ActionEvent{Type: eventType}, "request")
 		require.Error(t, err)
 	}

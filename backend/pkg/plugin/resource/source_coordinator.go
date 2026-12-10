@@ -700,6 +700,7 @@ func (c *controller) RetireSourceOwner(owner string) {
 	}
 	sc.mu.Unlock()
 	c.scopeWatches.retireOwner(owner)
+	c.changes.retireOwner(owner)
 	c.graphIngest.Load().retireInterests(owner)
 	// Never acquire a session lock or join a stream while holding sc.mu.
 	sc.closeSessions(closing)

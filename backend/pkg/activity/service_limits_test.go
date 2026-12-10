@@ -50,22 +50,22 @@ func TestSubscriptionAdmissionAndViewCleanup(t *testing.T) {
 func TestRetirementReleasesProducerAdmissionWithoutReauthorizingOldReporter(t *testing.T) {
 	service, _ := testService(t)
 	ctx := context.Background()
-	old := service.Reporter("alpha", "old")
+	old := service.Reporter("alpha", "old", nil)
 	if err := service.RetireProducer("alpha", "old"); err != nil {
 		t.Fatal(err)
 	}
 	for i := range maxProducerOwners * 2 {
 		generation := fmt.Sprint(i)
-		service.Reporter("alpha", generation)
+		service.Reporter("alpha", generation, nil)
 		if err := service.RetireProducer("alpha", generation); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := old.BeginTask(ctx, taskSpec("late replay")); err == nil {
+	if _, err := old.BeginTask(ctx, sdk.BeginTaskRequest{Spec: taskSpec("late replay")}); err == nil {
 		t.Fatal("retired producer became authorized after cleanup")
 	}
-	current := service.Reporter("alpha", "current")
-	if _, err := current.BeginTask(ctx, taskSpec("current work")); err != nil {
+	current := service.Reporter("alpha", "current", nil)
+	if _, err := current.BeginTask(ctx, sdk.BeginTaskRequest{Spec: taskSpec("current work")}); err != nil {
 		t.Fatal("retirement leaked producer admission", err)
 	}
 }

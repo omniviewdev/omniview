@@ -283,6 +283,14 @@ export function RetryConnectionSources(pluginID: string, route: resourcev2$0.Acc
     return $Call.ByID(2909799537, pluginID, route);
 }
 
+/**
+ * ReviewResourceChange requests trusted native review or discards one window's pending work.
+ * The renderer receives only the outcome, never the preview or an approval capability.
+ */
+export function ReviewResourceChange(encoded: string): $CancellablePromise<void> {
+    return $Call.ByID(2023631825, encoded);
+}
+
 export function SaveConnectionProfile(pluginID: string, encoded: string, credentials: $models.ConnectionProfileCredentials | null): $CancellablePromise<$models.ConnectionProfileResult> {
     return $Call.ByID(2048532053, pluginID, encoded, credentials).then(($result: any) => {
         return $$createType25($result);

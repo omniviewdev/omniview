@@ -79,10 +79,10 @@ func (f *fakeReporter) attempt(method string) (activity.Record, error) {
 	return activity.Record{ID: fmt.Sprintf("rec-%d", f.succeeded)}, nil
 }
 
-func (f *fakeReporter) BeginTask(_ context.Context, spec activity.Spec) (activity.Record, error) {
+func (f *fakeReporter) BeginTask(_ context.Context, req activity.BeginTaskRequest) (activity.Record, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.begins = append(f.begins, spec)
+	f.begins = append(f.begins, req.Spec)
 
 	return f.attempt("BeginTask")
 }

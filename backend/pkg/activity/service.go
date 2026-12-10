@@ -100,6 +100,7 @@ func NewService(root *appstate.ScopedRoot, emit func(string, sdk.Change)) (*Serv
 			v.Record.Task.State = "unknown"
 			v.Record.Task.UnknownReason = "host-restarted"
 			v.Record.Task.Cancellation = "unsupported"
+			v.Record.Task.CancelEffect = ""
 			changed = true
 		}
 		if v.Record.Alert != nil && v.Record.Alert.State == "firing" {
@@ -259,7 +260,7 @@ func (s *Service) commitLocked(v storedRecord) (sdk.Record, error) {
 	}
 	removed = append(removed, fitted...)
 	r := cloneRecord(v.Record)
-	s.publishLocked(sdk.Change{Revision: s.state.Revision, Record: &r, RemovedIDs: removed})
+	s.publishLocked(sdk.Change{Revision: s.state.Revision, Records: []sdk.Record{r}, RemovedIDs: removed})
 	return r, nil
 }
 
@@ -387,6 +388,13 @@ func (s *Service) specLocked(owner string, spec sdk.Spec) (sdk.Record, error) {
 }
 
 func (s *Service) BeginOwnedTask(owner string, spec sdk.Spec, cancel func() error) (sdk.Record, error) {
+	if cancel == nil {
+		return s.beginOwnedTask(owner, spec, "", nil)
+	}
+	return s.beginOwnedTask(owner, spec, "stop", func(string) error { return cancel() })
+}
+
+func (s *Service) beginOwnedTask(owner string, spec sdk.Spec, cancelEffect string, cancel func(string) error) (sdk.Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.admitRecordLocked(owner, "task"); err != nil {
@@ -400,10 +408,12 @@ func (s *Service) BeginOwnedTask(owner string, spec sdk.Spec, cancel func() erro
 	r.Task = &sdk.Task{State: "starting", Cancellation: "unsupported"}
 	if cancel != nil {
 		r.Task.Cancellation = "available"
+		r.Task.CancelEffect = cancelEffect
 	}
 	r, err = s.commitLocked(storedRecord{Record: r, Owner: owner})
 	if err == nil && cancel != nil {
-		s.cancellations[r.ID] = cancel
+		id := r.ID
+		s.cancellations[id] = func() error { return cancel(id) }
 	}
 	return r, err
 }
