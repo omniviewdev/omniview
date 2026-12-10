@@ -947,6 +947,88 @@ async function matrixWindowTracks(page, list, where) {
   }
 }
 
+// Sample the actual rendered perimeter, including the pixels beside the sticky heading and the platform scrollbar.
+// A computed focus outline alone cannot show whether an opaque table cell painted over it.
+async function matrixFramePaint(region, focused, where) {
+  const shot = await region.screenshot({ scale: 'css', animations: 'disabled' });
+  const result = await region.evaluate(async (el, { focused, base64 }) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${base64}`;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    const w = canvas.width = image.width, h = canvas.height = image.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const data = ctx.getImageData(0, 0, w, h).data;
+    const style = getComputedStyle(el);
+    ctx.fillStyle = style.backgroundColor;
+    ctx.fillRect(0, 0, 1, 1);
+    ctx.fillStyle = style.getPropertyValue(focused ? '--ov-accent' : '--ov-border-subtle').trim();
+    ctx.fillRect(0, 0, 1, 1);
+    const wanted = ctx.getImageData(0, 0, 1, 1).data.slice(0, 3);
+    const matches = (x, y) => {
+      const i = (y * w + x) * 4;
+      return Math.abs(wanted[0] - data[i]) <= 5 && Math.abs(wanted[1] - data[i + 1]) <= 5 && Math.abs(wanted[2] - data[i + 2]) <= 5;
+    };
+    // An element screenshot can begin/end at a fractional CSS pixel; look within the reserved two-pixel perimeter.
+    const inset = Math.ceil(Math.max(parseFloat(style.borderTopLeftRadius), parseFloat(style.borderBottomRightRadius))) + 2;
+    const missing = { top: 0, left: 0, right: 0, bottom: 0 };
+    for (let x = inset; x < w - inset; x++) {
+      if (![0, 1, 2].some((y) => matches(x, y))) missing.top++;
+      if (![0, 1, 2].some((y) => matches(x, h - y - 1))) missing.bottom++;
+    }
+    for (let y = inset; y < h - inset; y++) {
+      if (![0, 1, 2].some((x) => matches(x, y))) missing.left++;
+      if (![0, 1, 2].some((x) => matches(w - x - 1, y))) missing.right++;
+    }
+    return { missing, focusVisible: el.matches(':focus-visible'), wanted: [...wanted],
+      joined: el.hasAttribute('data-ov-joined-start') ? parseFloat(style.borderStartStartRadius) === 0 && parseFloat(style.borderStartEndRadius) === 0 && parseFloat(style.borderEndEndRadius) > 0 : true };
+  }, { focused, base64: shot.toString('base64') });
+  if (result.focusVisible !== focused || !result.joined || Object.values(result.missing).some((pixels) => pixels > 0)) fail(where, `Matrix: ${focused ? 'focus' : 'neutral'} perimeter not continuous: ${JSON.stringify(result)}`);
+}
+
+async function matrixFillHeight(page, where) {
+  const region = page.getByRole('region', { name: 'Inventory in the available space' });
+  const options = page.getByRole('radiogroup', { name: 'Fill inventory' });
+  const peek = (el) => {
+    const rect = el.getBoundingClientRect(), parent = el.parentElement.getBoundingClientRect(), tools = el.previousElementSibling.getBoundingClientRect();
+    const rows = [...el.querySelectorAll('tr[data-ov-part="row"]')], heights = rows.map((r) => r.getBoundingClientRect().height);
+    const body = el.querySelector('th[scope="row"]').getBoundingClientRect(), head = el.querySelector('thead [data-ov-part="corner"]');
+    const corner = head.getBoundingClientRect(), end = el.querySelector('thead th:last-child').getBoundingClientRect(), value = rows.at(-1).lastElementChild.getBoundingClientRect();
+    return { height: rect.height, bottom: parent.bottom - rect.bottom, gap: rect.top - tools.bottom, w: el.clientWidth, y: el.scrollTop, x: el.scrollLeft,
+      available: el.clientHeight - corner.height, h: heights[0], sameHeight: heights.every((h) => Math.abs(h - heights[0]) < 1),
+      mounted: rows.length, scrolls: el.scrollHeight > el.clientHeight + 1, space: rect.bottom - el.querySelector('table').getBoundingClientRect().bottom,
+      aligned: Math.abs(corner.left - body.left) < 1 && Math.abs(corner.width - body.width) < 1 && Math.abs(end.right - value.right) < 1,
+      seam: Math.abs(corner.top - (rect.top + el.clientTop)) < 1 && getComputedStyle(head).borderBottomWidth === '1px',
+      cornerOnTop: head.contains(document.elementFromPoint(corner.left + 4, corner.top + 4)) };
+  };
+  const samples = [];
+  for (const [width, height] of [[420, 440], [1440, 960], [420, 440]]) {
+    await page.setViewportSize({ width, height });
+    await region.scrollIntoViewIfNeeded();
+    await region.evaluate((el) => { el.scrollTop = el.scrollHeight; el.scrollLeft = el.scrollWidth; });
+    await region.getByRole('rowheader', { name: 'Source 180', exact: true }).waitFor({ timeout: 3000 });
+    const mounted = region.locator('tr[data-ov-part="row"]');
+    // A resize delivers asynchronously. Wait for the actual larger/smaller mounted range, not an arbitrary timer.
+    if (samples.length === 1) await mounted.nth(samples[0].mounted).waitFor({ state: 'attached', timeout: 3000 });
+    if (samples.length === 2) await mounted.nth(samples[1].mounted - 1).waitFor({ state: 'detached', timeout: 3000 });
+    const at = await region.evaluate(peek);
+    if (!(Math.abs(at.bottom) <= 1 && Math.abs(at.gap) <= 1 && at.sameHeight && at.aligned && at.seam && at.cornerOnTop && at.y > 0 && (width === 420 ? at.x > 0 : at.x === 0)
+      && at.mounted >= Math.floor(at.available / at.h) && at.mounted <= Math.ceil(at.available / at.h) + 24)) fail(where, `Matrix: allocated track, attached header, or body window is wrong at ${width}x${height}: ${JSON.stringify(at)}`);
+    samples.push(at);
+    await options.getByRole('radio', { name: 'All sources' }).focus();
+    await matrixFramePaint(region, false, where);
+    await page.keyboard.press('Tab');
+    await matrixFramePaint(region, true, where);
+  }
+  if (!(samples[1].height > samples[0].height + 180 && samples[1].mounted > samples[0].mounted && samples[2].mounted === samples[0].mounted && samples[2].height === samples[0].height)) fail(where, 'Matrix: the window did not gain and lose real rows with its parent');
+  await options.getByRole('radio', { name: 'Two sources' }).click();
+  await region.getByRole('rowheader', { name: 'Source 1', exact: true }).waitFor({ timeout: 3000 });
+  const few = await region.evaluate(peek);
+  if (few.height !== samples[2].height || few.mounted !== 2 || few.h !== samples[2].h || few.scrolls || few.space < few.h || !few.seam) fail(where, `Matrix: short data stretched or collapsed the fill viewport: ${JSON.stringify(few)}`);
+  report.notes.push(`${where} Matrix/FillViewport: short/tall/short frames ${samples.map((s) => s.height).join('/')} px with ${samples.map((s) => s.mounted).join('/')} mounted rows of 180; two rows stayed ${few.h}px high; neutral and focused perimeter pixel checks passed`);
+}
+
 async function matrixColumnSizing(browser, url, where) {
   const selector = '[data-example="Matrix/ContentColumns"] [data-ov-part="matrix"]';
   const { page, context, errors } = await open(browser, `${url}&part=Matrix`, { width: 420, height: 900 }, { reducedMotion: 'reduce' }, selector);
@@ -999,7 +1081,7 @@ async function matrixColumnSizing(browser, url, where) {
   await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await list.getByRole('rowheader', { name: 'Source 180' }).waitFor({ timeout: 3000 });
   const tail = await list.evaluate((el) => ({ offset: el.scrollTop, mounted: el.querySelectorAll('tr[data-ov-part="row"]').length,
-    headerOffset: el.querySelector('thead th').getBoundingClientRect().top - el.getBoundingClientRect().top }));
+    headerOffset: el.querySelector('thead th').getBoundingClientRect().top - (el.getBoundingClientRect().top + el.clientTop) }));
   if (!(tail.offset > 0 && tail.mounted < 32 && Math.abs(tail.headerOffset) <= 1)) fail(where, `Matrix: last row should be in a bounded window under its sticky header: ${JSON.stringify(tail)}`);
   const tailToggle = list.getByRole('button', { name: 'Collection 6' });
   await tailToggle.focus();
@@ -1017,6 +1099,11 @@ async function matrixColumnSizing(browser, url, where) {
   await list.getByRole('rowheader', { name: 'Source 1', exact: true }).waitFor({ timeout: 3000 });
   if (!(priorOffset > 0) || await list.evaluate((el) => el.scrollTop !== 0) || !await active.evaluate((option) => option === document.activeElement)) fail(where, 'Matrix: an accepted scope did not return to the first row with its control still focused');
   report.notes.push(`${where} Matrix/ScrollableGroups: ${tail.mounted} of 180 rows mounted at the tail; first scroll, keyboard group toggle, sticky header and focused scope reset checked`);
+  await page.getByRole('radiogroup', { name: 'Activity preview' }).getByRole('radio', { checked: true }).focus();
+  await matrixFramePaint(list, false, where);
+  await page.keyboard.press('Tab');
+  await matrixFramePaint(list, true, where);
+  await matrixFillHeight(page, where);
   if (errors.length) fail(where, `matrix page errors: ${errors.join(' | ')}`);
   await context.close();
 }

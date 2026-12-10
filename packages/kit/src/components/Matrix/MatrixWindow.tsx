@@ -1,14 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { useVirtualRows } from '../../table/useVirtualRows';
 import { heightOf, useMeasure } from '../DataTable/useMeasure';
-import type { MatrixProps } from './Matrix';
+import type { MatrixViewport } from './Matrix';
 import { runAt, type RowPlan } from './rowGroups';
 import styles from './Matrix.module.css';
+
+const OVERSCAN = 8;
 
 type WindowProps = {
   readonly region: HTMLDivElement | null;
   readonly probe: RefObject<HTMLSpanElement | null>;
-  readonly viewport: NonNullable<MatrixProps['viewport']>;
+  readonly viewport: MatrixViewport;
   readonly plan: RowPlan;
   readonly count: number;
   readonly tail: string | undefined;
@@ -24,9 +26,11 @@ function Spacer({ height, span, extent }: { readonly height: number; readonly sp
 
 export function MatrixWindow({ region, probe, viewport, plan, count, tail, loaded, span, children }: WindowProps) {
   const height = useMeasure(probe, heightOf, 24);
-  const { items, scrollToIndex } = useVirtualRows({ count, getScrollElement: () => region, rowHeight: height, overscan: 8 });
+  const { items, scrollToIndex } = useVirtualRows({ count, getScrollElement: () => region, rowHeight: height, overscan: OVERSCAN });
   const first = Math.min(count, items[0]?.index ?? 0);
-  const last = Math.min(count, (items.at(-1)?.index ?? viewport.maxRows - 1) + 1);
+  const lastItem = items.at(-1);
+  // With no layout yet (including SSR), a fill viewport starts with one overscan block, never the whole inventory.
+  const last = Math.min(count, lastItem === undefined ? viewport.maxRows ?? OVERSCAN : lastItem.index + 1);
   const { resetKey, onRangeChange, endKey, onEndReached } = viewport;
   const range = useRef<{ start: number; end: number; collapsed: RowPlan['collapsed'] } | null>(null);
   const reported = useRef<{ key: string | undefined; loaded: number; tail: string | undefined } | null>(null);

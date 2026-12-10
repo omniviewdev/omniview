@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { useState, type ReactElement } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { LinkProvider, type LinkHandler } from '../Link';
 import { Matrix, type MatrixHeader, type MatrixMark, type MatrixProps } from './Matrix';
@@ -325,6 +325,23 @@ describe('Matrix headers', () => {
     rerender(view(undefined));
     expect(within(region).queryByRole('status')).toBeNull();
     expect(document.activeElement).toBe(region);
+  });
+
+  it('seeds an allocated viewport with a bounded window and preserves its focused frame when matching rows disappear', () => {
+    const rows = Array.from({ length: 400 }, (_, i) => ({ id: String(i), label: `Part ${String(i)}` }));
+    const viewport = { height: 'fill' } as const;
+    expectTypeOf<{ height: 'fill'; maxRows: number }>().not.toExtend<NonNullable<MatrixProps['viewport']>>();
+    expectTypeOf<{ joinedStart: true }>().not.toExtend<NonNullable<MatrixProps['viewport']>>();
+    const cell = vi.fn<Cell>(() => null);
+    const { rerender } = render(matrix({ viewport, rows, cell }));
+    const frame = screen.getByRole('region', { name: 'Usage' });
+    frame.focus();
+    expect(screen.getByRole('rowheader', { name: 'Part 0' })).toBeTruthy();
+    expect(cell.mock.calls.every(([id]) => Number(id) < 24)).toBe(true);
+    rerender(matrix({ viewport, rows: [], cell }));
+    expect(document.activeElement).toBe(frame);
+    expect(within(frame).getByRole('table').getAttribute('aria-rowcount')).toBe('1');
+    expect(within(frame).queryByRole('rowheader')).toBeNull();
   });
 
   it('rearms a reused cursor on a new snapshot without replacing the focused header control', () => {

@@ -43,12 +43,43 @@
 
   .root[data-ov-windowed] {
     --_head-height: calc(var(--ov-control-height) + 2 * var(--ov-spacing-4) + 1px);
+    --_frame: 2px;
 
     position: relative;
-    max-block-size: calc(var(--_head-height) + var(--_max-rows, 1) * var(--ov-row-height));
+    max-block-size: calc(2 * var(--_frame) + var(--_head-height) + var(--_max-rows, 1) * var(--ov-row-height));
     overflow: auto;
     overflow-anchor: none;
+    border: var(--_frame) solid var(--ov-bg-island);
+    border-radius: var(--ov-radius-control);
+    outline: 1px solid var(--ov-border-subtle);
+    outline-offset: -1px;
+    background-color: var(--ov-bg-island);
     scroll-padding-block-start: var(--_head-height);
+  }
+
+  /* Reserve the perimeter outside the scrollport. Opaque sticky cells and platform scrollbars cannot paint over
+     it; focus recolours those same two pixels without moving a single row. The resting perimeter is one hairline. */
+  .root[data-ov-windowed]:focus-visible {
+    border-color: var(--ov-accent);
+    outline: none;
+  }
+
+  .root[data-ov-height='fill'] {
+    block-size: 100%;
+    min-block-size: 0;
+    max-block-size: none;
+  }
+
+  .root[data-ov-joined-start] {
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+  }
+
+  @media (forced-colors: active) {
+    .root[data-ov-windowed]:focus-visible {
+      outline: var(--_frame) solid Highlight;
+      outline-offset: -2px;
+    }
   }
 
   .root[data-ov-windowed]:not([data-ov-controls]) {
@@ -60,7 +91,13 @@
     z-index: 2;
     inset-block-start: 0;
     block-size: var(--_head-height);
+    border-block-end: 1px solid var(--ov-border-subtle);
     background-color: var(--ov-bg-inline);
+  }
+
+  /* The pinned target heading is both a column head and the left edge as the table scrolls on both axes. */
+  .root[data-ov-windowed] thead .corner {
+    z-index: 3;
   }
 
   /* Persistent header footprints, not whichever rows happen to be mounted, own each windowed track. The browser
@@ -427,6 +464,12 @@
 
   tbody[data-ov-group] > .row:not(:last-child) > .rowHeader {
     border-block-end: 0;
+  }
+
+  /* The frame already closes the final data row and its spanning group heading. Keep their native row metrics. */
+  tbody[data-ov-tail] > .row:last-child > *,
+  tbody[data-ov-tail] .groupHeader {
+    border-block-end-color: transparent;
   }
 
   .mark[data-ov-detail-trigger] {

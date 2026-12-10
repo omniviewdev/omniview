@@ -191,6 +191,19 @@ export function ScrollableGroups() {
   );
 }
 
+const FEW_SOURCES = INVENTORY.slice(0, 2);
+const WINDOW_CHOICES = [{ value: 'all', label: 'All sources' }, { value: 'few', label: 'Two sources' }] as const;
+
+/** An allocated pane, not a row-count limit. Resize the window: more rows become visible. Short data stays aligned to the header. */
+export function FillViewport() {
+  const [scope, setScope] = useState<'all' | 'few'>('all');
+  return <div className={styles.pane}>
+    <div className={styles.paneTools}><SegmentedControl label="Fill inventory" options={WINDOW_CHOICES} value={scope} onValueChange={setScope} /></div>
+    <Matrix label="Inventory in the available space" corner="Source" rows={scope === 'all' ? INVENTORY : FEW_SOURCES} columns={ACTIONS}
+      layout="expanded" columnSizing="content" viewport={{ height: 'fill', joinedStart: true, resetKey: scope }} cell={() => SUPPORTED} />
+  </div>;
+}
+
 /** The quiet first-load state keeps the actual headings in place, without inventing rows or marks. */
 export const Pending = () => (
   <div className={styles.frame}>

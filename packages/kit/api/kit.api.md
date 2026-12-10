@@ -2293,6 +2293,7 @@ export const Matrix: {
     readonly supportsCellDetails: true;
     readonly supportsViewport: true;
     readonly supportsActivity: true;
+    readonly supportsFillViewport: true;
     readonly notApplicable: 'not-applicable';
 };
 
@@ -2337,13 +2338,7 @@ export type MatrixProps = {
         readonly collapsed: ReadonlySet<string>;
         readonly onToggle: (groupId: string) => void;
     } | undefined;
-    readonly viewport?: {
-        readonly maxRows: number;
-        readonly resetKey?: unknown;
-        readonly onRangeChange?: ((startIndex: number, endExclusive: number) => void) | undefined;
-        readonly endKey?: string | undefined;
-        readonly onEndReached?: (() => void) | undefined;
-    } | undefined;
+    readonly viewport?: MatrixViewport | undefined;
     readonly pending?: boolean | undefined;
     readonly activity?: {
         readonly label: string;
@@ -2351,6 +2346,21 @@ export type MatrixProps = {
     } | undefined;
     readonly cell: (row: string, column: string) => MatrixMark | readonly MatrixMark[] | 'not-applicable' | null;
 } & DataAttributes;
+
+// @public
+export type MatrixViewport = ({
+    readonly maxRows: number;
+    readonly height?: never;
+} | {
+    readonly height: 'fill';
+    readonly maxRows?: never;
+}) & {
+    readonly joinedStart?: boolean | undefined;
+    readonly resetKey?: unknown;
+    readonly onRangeChange?: ((startIndex: number, endExclusive: number) => void) | undefined;
+    readonly endKey?: string | undefined;
+    readonly onEndReached?: (() => void) | undefined;
+};
 
 // @public (undocumented)
 export type MenuAction = MenuEntry & {

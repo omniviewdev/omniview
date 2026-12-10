@@ -42,6 +42,21 @@ export type MatrixHeader = {
   readonly markSample?: ReadonlyArray<{ readonly icon?: boolean; readonly text?: string }> | undefined;
 };
 
+/** A virtualized, independently scrolling table with sticky column headings. `maxRows` hugs short data up to a cap;
+ * `height: 'fill'` uses the full block size of its parent or grid track. Give that track a definite height and allow it to shrink.
+ * Neither mode stretches the table rows themselves. */
+export type MatrixViewport = ({ readonly maxRows: number; readonly height?: never } | { readonly height: 'fill'; readonly maxRows?: never }) & {
+  /** Join the block-start edge to a preceding surface. Its corners become square, but its full focus perimeter and divider remain. */
+  readonly joinedStart?: boolean | undefined;
+  /** Identity of the accepted dataset (by `Object.is`). Change it to return to the top and rearm range/tail notifications without moving focus off the controls. Keep it stable when appending rows. */
+  readonly resetKey?: unknown;
+  /** Report mounted input indices including overscan after a range or disclosure change. The exclusive end of a collapsed group points just after its representative. */
+  readonly onRangeChange?: ((startIndex: number, endExclusive: number) => void) | undefined;
+  readonly endKey?: string | undefined;
+  /** At the loaded tail, notify once per continuation (`endKey`) or new tail. */
+  readonly onEndReached?: (() => void) | undefined;
+};
+
 export type MatrixProps = {
   /** What the matrix relates ("Sources used by each unit"): the name of the table and of its scrolling region. */
   readonly label: string;
@@ -57,17 +72,8 @@ export type MatrixProps = {
   readonly columnSizing?: 'content' | 'stretch' | undefined;
   /** Turn named row groups into disclosures. The caller supplies a stable immutable set, replacing it when membership changes. A collapsed group needs only one representative row; no hidden relation is resolved. */
   readonly groupDisclosure?: { readonly collapsed: ReadonlySet<string>; readonly onToggle: (groupId: string) => void } | undefined;
-  /** Bound the body to `maxRows` visible rows with a sticky header. Rows remain available even when the data axis is empty. */
-  readonly viewport?: {
-    readonly maxRows: number;
-    /** Identity of the accepted dataset (by `Object.is`). Change it to return to the top and rearm range/tail notifications without moving focus off the controls. Keep it stable when appending rows. */
-    readonly resetKey?: unknown;
-    /** Report mounted input indices including overscan after a range or disclosure change. The exclusive end of a collapsed group points just after its representative. */
-    readonly onRangeChange?: ((startIndex: number, endExclusive: number) => void) | undefined;
-    readonly endKey?: string | undefined;
-    /** At the loaded tail, notify once per continuation (`endKey`) or new tail. */
-    readonly onEndReached?: (() => void) | undefined;
-  } | undefined;
+  /** Render a window of rows, with its own framed scroll region. Rows remain available even when the data axis is empty. */
+  readonly viewport?: MatrixViewport | undefined;
   /** Show a static loading placeholder when there are no real rows. The caller can gate this with `usePendingVisible`; loaded rows are never replaced. */
   readonly pending?: boolean | undefined;
   /** A caller-delayed, non-interactive status at the top or bottom edge of an existing matrix. It neither replaces rows nor consumes space. */
@@ -256,7 +262,7 @@ function MatrixRows({ rows, columns, cell, plan, start, end, onToggle, showRow, 
       }
     }
 
-    bodies.push(<tbody key={run.key} data-ov-group={first.group?.id}>{leadingLine}{lines}</tbody>);
+    bodies.push(<tbody key={run.key} data-ov-group={first.group?.id} data-ov-tail={windowed && until === plan.count ? '' : undefined}>{leadingLine}{lines}</tbody>);
   }
 
   return bodies;
@@ -279,7 +285,7 @@ function MatrixView({ label, corner, cornerControl, rows, columns, layout, colum
   const skeleton = pending === true && rows.length === 0;
   const showRows = rows.length > 0 && (viewport !== undefined || columns.length > 0);
   const hasControl = Boolean(cornerControl);
-  if (!showRows && !hasControl && !skeleton) {
+  if (!showRows && !hasControl && !skeleton && viewport?.height !== 'fill') {
     return null;
   }
 
@@ -294,7 +300,7 @@ function MatrixView({ label, corner, cornerControl, rows, columns, layout, colum
   return (
     <div {...dataAttributes(rest)} ref={viewport === undefined ? undefined : setRegion} className={styles.root} role="region" aria-label={label} tabIndex={0} data-ov-part="matrix" data-ov-layout={layout}
       data-ov-column-sizing={layout === 'expanded' ? columnSizing ?? 'stretch' : undefined} data-ov-controls={hasControl ? '' : undefined}
-      data-ov-windowed={viewport === undefined ? undefined : ''} style={{ '--_max-rows': viewport?.maxRows }}>
+      data-ov-windowed={viewport === undefined ? undefined : ''} data-ov-height={viewport?.height} data-ov-joined-start={viewport?.joinedStart ? '' : undefined} style={{ '--_max-rows': viewport?.maxRows }}>
       {viewport === undefined ? null : <span ref={probe} className={styles.probe} aria-hidden="true" />}
       {skeleton ? <span role="status" className={styles.visuallyHidden} aria-label={`Loading ${label}`}>Loading {label}</span> : null}
       {!skeleton && activity?.placement === 'header' ? <ActivityCue status={activity} /> : null}
@@ -342,6 +348,8 @@ export const Matrix: {
   readonly supportsViewport: true;
   /** The host supports edge activity indicators and subscribable sources for `usePendingVisible`. */
   readonly supportsActivity: true;
+  /** The host can size a virtualized viewport to its parent instead of a row-count ceiling. */
+  readonly supportsFillViewport: true;
   /** A known-impossible relation, distinct from an absent mark. Returning it does not allocate a mark, a component or a focus target. */
   readonly notApplicable: 'not-applicable';
-} = Object.assign(MatrixView, { supportsCellDetails: true as const, supportsViewport: true as const, supportsActivity: true as const, notApplicable: 'not-applicable' as const });
+} = Object.assign(MatrixView, { supportsCellDetails: true as const, supportsViewport: true as const, supportsActivity: true as const, supportsFillViewport: true as const, notApplicable: 'not-applicable' as const });
