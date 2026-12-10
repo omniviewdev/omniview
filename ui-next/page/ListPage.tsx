@@ -518,7 +518,8 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     rowsAreImmutable: true,
   }, [projection, snapshotRows]);
   const snapshotRefresh = inSnapshot ? {
-    scope: acceptedSelection === undefined ? null : JSON.stringify([providerScope, snapshotValues]),
+    // Hiding the document retires the reader even though the selection stays.
+    scope: snapshot === undefined ? null : JSON.stringify([providerScope, snapshotValues]),
     run: async () => askSnapshot(true),
   } : undefined;
   const observedScope = acceptedSelection === undefined ? undefined : available?.scopeLabel;

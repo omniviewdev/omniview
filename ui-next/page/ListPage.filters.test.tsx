@@ -2034,6 +2034,62 @@ describe('the scoped snapshot facet', () => {
     expect(screen.getByText('2 of 70 Items')).toBeVisible();
   });
 
+  it('does not acknowledge a refresh retired while hidden, but acknowledges a refresh of the reopened snapshot', async () => {
+    const retired = Promise.withResolvers<typeof reply>();
+    const reopened = Promise.withResolvers<typeof reply>();
+    const observed = (name: string) => ({
+      ...reply, rows: [{ key: name, name, qualifier: 'West', value: 'a' }], count: '1', truncated: false,
+    });
+    const read = vi.fn<SnapshotReader['read']>()
+      .mockResolvedValueOnce(reply)
+      .mockResolvedValueOnce(reply)
+      .mockReturnValueOnce(retired.promise)
+      .mockReturnValueOnce(reopened.promise)
+      .mockResolvedValueOnce(observed('Refreshed row'));
+    const { provider } = snapshotProvider(read);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const setHidden = (value: boolean) => {
+      hidden.mockReturnValue(value);
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    };
+
+    try {
+      render(page(provider));
+      await act(async () => fireEvent.click(facet('class')));
+      await act(async () => fireEvent.click(option('Class', 'A')));
+      dismissPanel();
+      press('Refresh Items');
+      expect(screen.getByRole('article', { name: 'Info: Refresh Items' })).toHaveTextContent('Refreshing…');
+
+      setHidden(true);
+      expect(read.mock.calls[2]?.[1].aborted).toBe(true);
+      setHidden(false);
+      await act(async () => {
+        retired.resolve(observed('Retired row'));
+        await vi.advanceTimersByTimeAsync(FELT_MS);
+      });
+      expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
+      expect(screen.queryByRole('cell', { name: 'Retired row' })).toBeNull();
+      expect(screen.queryByText('Updated')).toBeNull();
+
+      await act(async () => {
+        reopened.resolve(observed('Reopened row'));
+      });
+      expect(screen.getByRole('cell', { name: 'Reopened row' })).toBeVisible();
+      expect(screen.queryByText('Updated')).toBeNull();
+
+      await act(async () => press('Refresh Items'));
+      expect(screen.getByRole('cell', { name: 'Refreshed row' })).toBeVisible();
+      expect(screen.queryByText('Updated')).toBeNull();
+      await act(async () => vi.advanceTimersByTimeAsync(FELT_MS));
+      expect(screen.getByRole('article', { name: 'Success: Refresh Items' })).toHaveTextContent('Updated');
+    } finally {
+      hidden.mockRestore();
+    }
+  });
+
   it('restores saved live criteria on return, not on the active independent snapshot', async () => {
     const { provider } = snapshotProvider(async () => reply);
     const memory: PageMemory = {
