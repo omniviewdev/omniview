@@ -259,7 +259,8 @@ func (h *harness) observed(i item, previous *FactSet) Observed {
 			h.t.Fatal(err)
 		}
 	}
-	return Observed{Key: key, Reference: ref, Name: i.id, Labels: i.labels, HasLabels: i.labels != nil, Facts: facts}
+	return Observed{Key: key, Reference: ref, Representation: resourcev2.Representation{}, Route: resourcev2.AccessRoute{},
+		Complete: true, Name: i.id, Labels: i.labels, HasLabels: i.labels != nil, Facts: facts}
 }
 
 // upsert observes items through holder (the harness's own when nil) and settles.

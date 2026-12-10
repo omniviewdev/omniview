@@ -23,6 +23,7 @@ type queuedSourceViewEvent struct {
 	target     resourcev2.ReadTarget
 	binding    resourcev2.Representation
 	generation string
+	sidecars   bool
 	provenance *sourceMemberProvenance
 }
 
@@ -58,6 +59,7 @@ type sourceView struct {
 	snapshotTarget      resourcev2.ReadTarget
 	snapshotBinding     resourcev2.Representation
 	snapshotGeneration  string
+	snapshotSidecars    bool
 	retryCancel         chan struct{}
 	snapshotMode        string
 }
@@ -214,7 +216,9 @@ func (v *sourceView) appendReservedLocked(event HostSourceViewEvent, transient i
 	if len(b) > sourceViewQueueBytes-v.bytes {
 		return false
 	}
-	v.queue = append(v.queue, queuedSourceViewEvent{event: event, bytes: len(b), transient: transient})
+	var item queuedSourceViewEvent
+	item.event, item.bytes, item.transient = event, len(b), transient
+	v.queue = append(v.queue, item)
 	v.bytes += len(b)
 	v.signal()
 	return true
@@ -266,7 +270,7 @@ func (item queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID 
 		if err != nil {
 			return event, err
 		}
-		envelope.Visuals = ctrl.visualsOf(envelope.AddressKey)
+		ctrl.attachRecordSidecars(&envelope, item.sidecars)
 		records = append(records, envelope)
 		if event.MemberRevisions != nil {
 			event.MemberRevisions[i] = member.header.memberRevision
@@ -559,6 +563,7 @@ func (v *sourceView) syncLocked(reason string) {
 	v.snapshot = make([]sourceMember, 0, count)
 	v.snapshotTarget = v.session.target
 	v.snapshotGeneration = v.session.pluginGeneration.generationID
+	v.snapshotSidecars = !v.session.isolated
 	if len(v.session.members) > 0 {
 		v.snapshotBinding = v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
 	}
@@ -781,7 +786,7 @@ func (v *sourceView) changesLocked(members []sourceMember, refs []resourcev2.Res
 		v.queue = append(v.queue, queuedSourceViewEvent{
 			event: event, bytes: size, transient: transient, members: owned,
 			target: v.session.target, binding: v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation,
-			generation: v.session.pluginGeneration.generationID,
+			generation: v.session.pluginGeneration.generationID, sidecars: !v.session.isolated,
 		})
 		v.bytes += size
 		transient = 0
@@ -876,6 +881,7 @@ func (v *sourceView) emitLoop() {
 						item.event.Kind = "snapshot"
 						item.transient = transient
 						item.target, item.binding, item.generation = v.snapshotTarget, v.snapshotBinding, v.snapshotGeneration
+						item.sidecars = v.snapshotSidecars
 						// Transfer references into a bounded chunk. A concurrent reset
 						// cannot release these handles or retain the full snapshot array.
 						item.members = append([]sourceMember(nil), v.snapshot[v.snapshotOffset:end]...)

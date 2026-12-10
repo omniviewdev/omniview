@@ -73,6 +73,7 @@ type finiteQueryTarget struct {
 	representation     resourcev2.Representation
 	admission          catalogAdmission
 	catalog            resourcev2.Catalog
+	privateSource      bool
 }
 
 type finiteQuerySchema struct {
@@ -197,7 +198,7 @@ func (c *controller) executeFiniteQuery(work *finiteQueryWork, pluginID string, 
 		viewID = *spec.SourceViewID
 	}
 	sourceRevision, err := c.openFiniteQuerySource(work, &bound, schema.grant, sourceDemand{
-		viewID: viewID, queryOnly: spec.Facet != nil, retainOnly: false,
+		viewID: viewID, queryOnly: spec.Facet != nil || bound.privateSource, retainOnly: false,
 	})
 	if err != nil {
 		return out, err
@@ -263,6 +264,7 @@ func (c *controller) bindFiniteQueryTarget(work *finiteQueryWork, pluginID strin
 	return finiteQueryTarget{
 		pluginID: pluginID, targetID: selection.TargetID, read: target, grant: effective,
 		representation: descriptor.Representations[representationIndex], admission: admission, catalog: catalog,
+		privateSource: !addressSidecarRepresentation(descriptor, target.Representation),
 	}, nil
 }
 
@@ -324,6 +326,11 @@ func (c *controller) openFiniteQuerySource(work *finiteQueryWork, bound *finiteQ
 	if err != nil {
 		return "", err
 	}
+	if demand.viewID != "" {
+		if _, err = c.boundary.Admit(ctx, openSourceViewOperation, bound.grant); err != nil {
+			return "", err
+		}
+	}
 	interest, err := c.sources.acquireBound(ctx, bound.pluginID, bound.read, "none", demand)
 	if err != nil {
 		return "", err
@@ -353,7 +360,7 @@ func (c *controller) openFiniteQuerySource(work *finiteQueryWork, bound *finiteQ
 }
 
 func (c *controller) finishFiniteQueryRead(work *finiteQueryWork, bound *finiteQueryTarget, schema *finiteQuerySchema, watermark sourceReadWatermark, sourceRevision string) error {
-	if err := c.checkFiniteGrants(work.ctx, bound.grant, schema.grant); err != nil {
+	if err := c.checkFiniteGrants(work.ctx, bound.grant, schema.grant, work.interest.viewID != ""); err != nil {
 		return err
 	}
 	if watermark.epoch != "" {
@@ -366,7 +373,7 @@ func (c *controller) finishFiniteQueryRead(work *finiteQueryWork, bound *finiteQ
 
 func (c *controller) refreshFiniteQuerySchema(work *finiteQueryWork, bound *finiteQueryTarget, schema *finiteQuerySchema) error {
 	_, current, err := c.admitSchemaTarget(schema.ctx, bound.pluginID, schema.provider, schema.generation, schema.request)
-	if grantErr := c.checkFiniteGrants(work.ctx, bound.grant, schema.grant); grantErr != nil {
+	if grantErr := c.checkFiniteGrants(work.ctx, bound.grant, schema.grant, work.interest.viewID != ""); grantErr != nil {
 		return grantErr
 	}
 	if err != nil {
@@ -390,19 +397,24 @@ func (c *controller) admitFiniteTarget(ctx context.Context, target invocation.Ta
 	return ctx, err
 }
 
-func (c *controller) checkFiniteGrants(ctx context.Context, target, schema invocation.Target) error {
+func (c *controller) checkFiniteGrants(ctx context.Context, target, schema invocation.Target, held bool) error {
 	if _, err := c.admitFiniteTarget(ctx, target); err != nil {
 		return err
+	}
+	if held {
+		if _, err := c.boundary.Admit(ctx, openSourceViewOperation, target); err != nil {
+			return err
+		}
 	}
 	_, err := c.boundary.Admit(ctx, finiteSchemaOperation, schema)
 	return err
 }
 
-func (c *controller) checkFiniteSourceGrants(ctx context.Context, pluginID string, target resourcev2.ReadTarget) error {
+func (c *controller) checkFiniteSourceGrants(ctx context.Context, pluginID string, target resourcev2.ReadTarget, held bool) error {
 	var ref resourcev2.ResourceReference
 	schema := ancillaryTarget(pluginID, target.Route, target.Type, ref, "")
 	schema.Scope[representationScope] = target.Representation
-	return c.checkFiniteGrants(ctx, readTarget(pluginID, target), schema)
+	return c.checkFiniteGrants(ctx, readTarget(pluginID, target), schema, held)
 }
 
 func readFiniteQuerySnapshot(ctx context.Context, interest *sourceInterest, plan *query.FinitePlan, schema *resourcecatalog.Schema, target *finiteQueryTarget, out *FiniteQueryResult) (sourceReadWatermark, error) {

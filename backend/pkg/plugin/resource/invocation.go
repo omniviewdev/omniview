@@ -34,9 +34,13 @@ func readTarget(pluginID string, target sdkresource.ReadTarget) invocation.Targe
 	// Query scope contains only strings and string slices, so encoding cannot fail.
 	encoded, _ := json.Marshal(target.Scope)
 	grant := invocation.Target{Provider: pluginID, Connection: target.Route.Connection,
-		ResourceType: target.Type, Scope: map[string]string{"query-scope": string(encoded), "authority": target.Authority}}
-	if target.Representation != "" {
-		grant.Scope[representationScope] = target.Representation
+		ResourceType: target.Type, Object: "", Action: "", Scope: map[string]string{"query-scope": string(encoded), "authority": target.Authority}}
+	return withRepresentation(grant, target.Representation)
+}
+
+func withRepresentation(grant invocation.Target, representation string) invocation.Target {
+	if representation != "" {
+		grant.Scope[representationScope] = representation
 	}
 	return grant
 }

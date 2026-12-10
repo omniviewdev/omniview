@@ -3,6 +3,7 @@ package query
 import "encoding/json"
 
 const projectionField = "projection"
+const versionField = "version"
 
 // objectFields rejects null, absent required fields and explicit null optionals.
 func objectFields(raw json.RawMessage, required, optional []string) (map[string]json.RawMessage, error) {
@@ -29,7 +30,7 @@ func objectFields(raw json.RawMessage, required, optional []string) (map[string]
 	return m, nil
 }
 func validateRequestShape(raw []byte) error {
-	root, err := objectFields(raw, []string{"version", "targets", "predicate", "declarations", "bindings", projectionField, "order", "delivery"}, []string{"text", "facet", "sourceViewId"})
+	root, err := objectFields(raw, []string{versionField, "targets", "predicate", "declarations", "bindings", projectionField, "order", "delivery"}, []string{"text", "facet", "sourceViewId"})
 	if err != nil {
 		return err
 	}
@@ -76,7 +77,7 @@ func validateRequestShape(raw []byte) error {
 	case "cel":
 		_, err = objectFields(root["predicate"], []string{"language", "profile", "source"}, nil)
 	case "builder":
-		_, err = objectFields(root["predicate"], []string{"language", "version", "document"}, nil)
+		_, err = objectFields(root["predicate"], []string{"language", versionField, "document"}, nil)
 	default:
 		return invalid("unknown predicate language")
 	}

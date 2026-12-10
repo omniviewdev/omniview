@@ -38,6 +38,8 @@ type sourceSession struct {
 	target               resourcev2.ReadTarget
 	mode                 string
 	queryOnly            bool
+	isolated             bool
+	retained             bool
 	opener               resourcev2.SourceStreamOpener
 	pluginGeneration     *pluginState
 	ctx                  context.Context
@@ -237,8 +239,10 @@ func (s *sourceSession) sourceCatalog(ctx context.Context, request resourcev2.So
 	if err != nil {
 		return resourcev2.Catalog{}, resourcev2.ResourceType{}, err
 	}
-	if err := s.coordinator.observeConnectionPolicies(ctx, s.pluginID, target.Route, catalog, admission); err != nil {
-		return resourcev2.Catalog{}, resourcev2.ResourceType{}, err
+	if !s.isolated {
+		if err = s.coordinator.observeConnectionPolicies(ctx, s.pluginID, target.Route, catalog, admission); err != nil {
+			return resourcev2.Catalog{}, resourcev2.ResourceType{}, err
+		}
 	}
 	accepted := resourcev2.WithCatalogRevision(ctx, binding.CatalogRevision)
 	if err := resourcev2.CheckSourceCatalog(accepted, catalog, request, binding.Descriptor); err != nil {
@@ -256,6 +260,9 @@ func (s *sourceSession) sourceCatalog(ctx context.Context, request resourcev2.So
 		operation = target
 	}
 	descriptor, err := resourcev2.AdmitCatalogOperation(catalog, operation)
+	if err == nil && !s.queryOnly && s.isolated == addressSidecarRepresentation(descriptor, target.Representation) {
+		err = resourcev2.NewError("RESET_REQUIRED", "Resource representation visibility changed.")
+	}
 	return catalog, descriptor, err
 }
 
@@ -285,7 +292,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 		return
 	}
 	if s.queryOnly {
-		if err = s.coordinator.ctrl.checkFiniteSourceGrants(operationCtx, s.pluginID, request.Target); err != nil {
+		if err = s.coordinator.ctrl.checkFiniteSourceGrants(operationCtx, s.pluginID, request.Target, s.retained); err != nil {
 			s.receiveError(request.Generation, err)
 			return
 		}

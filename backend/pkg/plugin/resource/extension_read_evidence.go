@@ -159,11 +159,11 @@ func (e *relatedEvidence) admitSource(t resourcev2.ReadTarget) bool {
 }
 
 func (e *relatedEvidence) objectPermission(ref resourcev2.ResourceReference, t resourcev2.ReadTarget) context.Context {
-	ctx, err := e.ctrl.admit(e.ctx, "resource.Get", referenceTarget(e.owner, e.route, ref))
+	ctx, err := e.ctrl.admit(e.ctx, "resource.Get", withRepresentation(referenceTarget(e.owner, e.route, ref), t.Representation))
 	if err != nil {
 		return nil
 	}
-	ctx, err = e.ctrl.boundary.Reauthorize(ctx, referenceQueryTarget(e.owner, t, ref))
+	ctx, err = e.ctrl.boundary.Reauthorize(ctx, withRepresentation(referenceQueryTarget(e.owner, t, ref), t.Representation))
 	if err != nil {
 		return nil
 	}

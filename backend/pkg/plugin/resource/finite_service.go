@@ -31,12 +31,22 @@ type HostRecord struct {
 	Record     resourcev2.Record      `json:"record"`
 	Route      resourcev2.AccessRoute `json:"route"`
 	Visuals    *derived.Visuals       `json:"visuals,omitempty"`
-	facts      *resourcev2.DerivedFacts
+
+	facts           *resourcev2.DerivedFacts
+	addressSidecars bool
 }
 
 // PluginFacts is the derived facts the plugin returned with the record, not
 // checked against the type's declaration; nil when it returned none.
 func (r *HostRecord) PluginFacts() *resourcev2.DerivedFacts { return r.facts }
+
+// HeldFactsKey identifies the admitted address-wide facts lane, if any.
+func (r *HostRecord) HeldFactsKey() string {
+	if !r.addressSidecars {
+		return ""
+	}
+	return r.AddressKey
+}
 
 type HostSourcePage struct {
 	Records    []HostRecord       `json:"records"`
@@ -303,5 +313,5 @@ func envelopeRecord(generationID, owner, targetID string, target resourcev2.Read
 	}
 	facts := record.Derived
 	record.Derived = nil
-	return HostRecord{Key: key, AddressKey: addressKey, TargetID: targetID, Record: record, Route: target.Route, Visuals: nil, facts: facts}, nil
+	return HostRecord{Key: key, AddressKey: addressKey, TargetID: targetID, Record: record, Route: target.Route, Visuals: nil, facts: facts, addressSidecars: false}, nil
 }

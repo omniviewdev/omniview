@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/query"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -51,6 +52,7 @@ func (p finiteFixtureProvider) ResolveSchema(context.Context, resourcev2.SchemaR
 type finiteFixtureHooks struct {
 	beforeResolve func()
 	editCatalog   func(resourcev2.Catalog) resourcev2.Catalog
+	get           func(context.Context, *struct{}, resourcev2.GetRequest) (resourcev2.Record, error)
 	source        func(context.Context, *struct{}, resourcev2.SourceRequest, resourcev2.SourceEmitter) error
 	beforeClose   func()
 }
@@ -103,6 +105,9 @@ func newFiniteQueryFixture(t *testing.T, schema string, modify func(context.Cont
 	}
 	catalog := canonicalTestCatalog("finite-provider", finiteFixtureType)
 	catalog.Types[0].Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationEnumerate}}
+	if hook.get != nil {
+		catalog.Types[0].Capabilities = append(catalog.Types[0].Capabilities, resourcev2.Capability{Operation: resourcev2.OperationGet})
+	}
 	calls := new(atomic.Int32)
 	provider, err := resourcev2.NewController(resourcev2.Config[struct{}]{
 		Catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
@@ -113,6 +118,7 @@ func newFiniteQueryFixture(t *testing.T, schema string, modify func(context.Cont
 		},
 		Registrations: []resourcev2.Registration[struct{}]{{
 			Type: finiteFixtureType,
+			Get:  hook.get,
 			Enumerate: func(ctx context.Context, _ *struct{}, r resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 				calls.Add(1)
 				makeRow := func(id, score string, enabled bool) resourcev2.Record {
@@ -426,7 +432,7 @@ func TestQueryOnceRetainedSourceRetiresOnRouteInvalidation(t *testing.T) {
 }
 
 func TestRetainedSourceOpenRequiresEveryFiniteGrant(t *testing.T) {
-	for _, denied := range []string{"resource.QueryOnce", "resource.Enumerate", "resource.GetSchemaFields", "stale authority"} {
+	for _, denied := range []string{openSourceViewOperation, finiteQueryOperation, "resource.Enumerate", finiteSchemaOperation, "stale authority"} {
 		t.Run(denied, func(t *testing.T) {
 			fixture := newFiniteQueryFixture(t, facetFixtureSchema(), nil)
 			fixture.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, _ invocation.Target) error {
@@ -453,11 +459,34 @@ func TestRetainedSourceOpenRequiresEveryFiniteGrant(t *testing.T) {
 	}
 }
 
+func TestRetainedSourceRechecksOpenGrantBeforeDispatch(t *testing.T) {
+	fixture := newFiniteQueryFixture(t, facetFixtureSchema(), nil)
+	var admissions atomic.Int32
+	fixture.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, op string, _ invocation.Target) error {
+		// Admit the original invocation and its normalized target, then revoke
+		// before either the asynchronous producer or the RPC can proceed.
+		if op == openSourceViewOperation && admissions.Add(1) > 2 {
+			return errors.New("source access revoked")
+		}
+		return nil
+	}))
+	opened, err := fixture.wrapper.OpenSourceView(fixture.ctx, finiteFixturePlugin, fixture.sourceRequest(true))
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+	require.Equal(t, HostSourceViewOpened{}, opened)
+	require.Zero(t, fixture.opens.Load())
+	require.Zero(t, fixture.pages.Load())
+	fixture.ctrl.sources.mu.Lock()
+	retained, sessions := len(fixture.ctrl.sources.interests), len(fixture.ctrl.sources.sessions)
+	fixture.ctrl.sources.mu.Unlock()
+	require.Zero(t, retained)
+	require.Zero(t, sessions)
+}
+
 func TestRetainedSourceGrantDistinguishesRepresentations(t *testing.T) {
 	raw := canonicalTestRepresentation()
 	narrow := raw
 	narrow.ID = "fixture-summary"
-	var schemaReads atomic.Int32
+	var schemaReads, gets atomic.Int32
 	fixture := newFiniteQueryFixture(t, facetFixtureSchema(), func(_ context.Context, page int, p *resourcev2.SourcePage) error {
 		if page == 1 {
 			p.Records[0].Body.Map["label"] = resourcev2.Value{Kind: "string", String: "Running"}
@@ -465,16 +494,27 @@ func TestRetainedSourceGrantDistinguishesRepresentations(t *testing.T) {
 		return nil
 	}, finiteFixtureHooks{
 		beforeResolve: func() { schemaReads.Add(1) },
+		get: func(_ context.Context, _ *struct{}, req resourcev2.GetRequest) (resourcev2.Record, error) {
+			gets.Add(1)
+			a := req.Reference.Address
+			row := canonicalTestRecord(a.Provider, a.Authority, a.Type, a.ID)
+			row.Representation.ID = req.Representation
+			return row, nil
+		},
 		editCatalog: func(c resourcev2.Catalog) resourcev2.Catalog {
 			c.Types[0].Representations = []resourcev2.Representation{raw, narrow}
+			c.Types[0].DefaultRepresentation = raw.ID
 			return c
 		},
 	})
 	fixture.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {
 		switch operation {
-		case finiteQueryOperation, finiteSchemaOperation, "resource.OpenSourceView", "resource.Enumerate", "resource.ResolveSchema":
+		case finiteQueryOperation, finiteSchemaOperation, openSourceViewOperation, "resource.Get", "resource.Enumerate", "resource.NativeQuery", "resource.ResolveSchema":
 			if target.Scope[representationScope] != narrow.ID {
 				return errors.New("raw representation denied")
+			}
+			if operation == "resource.Get" && gets.Load() > 1 {
+				return errors.New("narrow Get revoked during the provider call")
 			}
 		}
 		return nil
@@ -499,6 +539,15 @@ func TestRetainedSourceGrantDistinguishesRepresentations(t *testing.T) {
 		TargetID: rawRequest.TargetID, Request: resourcev2.EnumerateRequest{Target: rawRequest.Target},
 	})
 	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+	encodedNative, err := json.Marshal(HostNativeQueryRequest{
+		TargetID: rawRequest.TargetID,
+		Request: resourcev2.NativeQueryRequest{
+			Target: rawRequest.Target, Language: "fixture.native.v1", Query: resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}},
+		},
+	})
+	require.NoError(t, err)
+	_, err = fixture.wrapper.NativeQuery(fixture.ctx, finiteFixturePlugin, string(encodedNative))
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
 	fixture.spec.Targets[0].Representation.ID = raw.ID
 	denied, err := fixture.call(t)
 	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
@@ -513,16 +562,133 @@ func TestRetainedSourceGrantDistinguishesRepresentations(t *testing.T) {
 	_, err = fixture.wrapper.GetSchemaFields(fixture.ctx, finiteFixturePlugin, SchemaFieldsRequest{Request: schemaRequest})
 	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
 	require.Equal(t, resolves, schemaReads.Load())
+	get := HostGetRequest{TargetID: rawRequest.TargetID, Request: resourcev2.GetRequest{
+		Route: rawRequest.Target.Route, Reference: result.Rows[0].Reference, Representation: raw.ID,
+	}}
+	_, err = fixture.wrapper.Get(fixture.ctx, finiteFixturePlugin, get)
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+	require.Zero(t, gets.Load())
+	get.Request.Representation = narrow.ID
+	row, err := fixture.wrapper.Get(fixture.ctx, finiteFixturePlugin, get)
+	require.NoError(t, err)
+	require.Equal(t, narrow.ID, row.Record.Representation.ID)
+	require.EqualValues(t, 1, gets.Load())
+	row, err = fixture.wrapper.Get(fixture.ctx, finiteFixturePlugin, get)
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+	require.Equal(t, HostRecord{}, row)
+	require.EqualValues(t, 2, gets.Load())
 	require.EqualValues(t, 3, fixture.pages.Load())
 	require.EqualValues(t, 1, fixture.opens.Load())
+}
+
+func TestAlternateRepresentationViewsAndQueriesDoNotPublishAddressSidecars(t *testing.T) {
+	raw := canonicalTestRepresentation()
+	narrow := raw
+	narrow.ID = "fixture-summary"
+	fixture := newFiniteQueryFixture(t, facetFixtureSchema(), func(_ context.Context, _ int, page *resourcev2.SourcePage) error {
+		for i := range page.Records {
+			page.Records[i].Derived = &resourcev2.DerivedFacts{
+				Facts: map[string]resourcev2.FactValue{"tier": resourcev2.StringFact("gold")},
+			}
+		}
+		return nil
+	}, finiteFixtureHooks{
+		editCatalog: func(c resourcev2.Catalog) resourcev2.Catalog {
+			c.Types[0].Representations = []resourcev2.Representation{raw, narrow}
+			c.Types[0].DefaultRepresentation = raw.ID
+			c.Types[0].Facts = []resourcev2.FactField{{Name: "tier", Kind: resourcev2.FactKindString}}
+			return c
+		},
+	})
+	engine := derived.NewEngine(derived.Options{})
+	engine.Start()
+	fixture.ctrl.SetDerived(engine)
+	t.Cleanup(func() {
+		fixture.ctrl.visualDemand.stop()
+		engine.Stop()
+	})
+	fixture.spec.Targets[0].Representation.ID = narrow.ID
+	result, err := fixture.call(t) // No facet or retained-view hint.
+	require.NoError(t, err)
+	require.Equal(t, "3", *result.Count.Value)
+	require.Empty(t, fixture.events.EventsWithKey(EventSourceState))
+
+	request := fixture.sourceRequest(false)
+	view, err := fixture.wrapper.OpenSourceView(fixture.ctx, finiteFixturePlugin, request)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, fixture.wrapper.CloseSourceView(fixture.ctx, finiteFixturePlugin, view.ViewID))
+	})
+	require.NoError(t, fixture.wrapper.SyncSourceView(fixture.ctx, finiteFixturePlugin, view.ViewID))
+	snapshot := waitSourceView(t, fixture.events, view.Topic, func(e HostSourceViewEvent) bool {
+		return e.Kind == "snapshot" && len(e.Records) != 0
+	})
+	for _, row := range snapshot.Records {
+		require.Equal(t, narrow.ID, row.Record.Representation.ID)
+		require.Nil(t, row.Visuals)
+		_, held := engine.Facts(row.AddressKey)
+		require.False(t, held)
+	}
+	states, err := fixture.wrapper.GetSourceStates(fixture.ctx, finiteFixturePlugin, request.Target.Route)
+	require.NoError(t, err)
+	require.Empty(t, states.Types)
+	require.Empty(t, fixture.events.EventsWithKey(EventSourceState))
+}
+
+func TestAlternateCELRechecksGrantsBeforeProviderDispatch(t *testing.T) {
+	for _, denied := range []string{"resource.Enumerate", finiteSchemaOperation} {
+		t.Run(denied, func(t *testing.T) {
+			testAlternateCELLateRevocation(t, denied)
+		})
+	}
+}
+
+func testAlternateCELLateRevocation(t *testing.T, denied string) {
+	t.Helper()
+	raw := canonicalTestRepresentation()
+	narrow := raw
+	narrow.ID = "fixture-summary"
+	var schemaBound, armed, revoked atomic.Bool
+	var catalogCalls atomic.Int32
+	fixture := newFiniteQueryFixture(t, facetFixtureSchema(), nil, finiteFixtureHooks{
+		beforeResolve: func() { schemaBound.Store(true) },
+		editCatalog: func(c resourcev2.Catalog) resourcev2.Catalog {
+			// Revoke during the producer's final catalog lookup, after prepare.
+			if armed.Load() && catalogCalls.Add(1) == 2 {
+				revoked.Store(true)
+			}
+			c.Types[0].Representations = []resourcev2.Representation{raw, narrow}
+			c.Types[0].DefaultRepresentation = raw.ID
+			return c
+		},
+	})
+	fixture.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, op string, target invocation.Target) error {
+		if target.Scope[representationScope] != narrow.ID {
+			return nil
+		}
+		if op == "resource.Enumerate" && schemaBound.Load() {
+			armed.Store(true)
+		}
+		if op == denied && revoked.Load() {
+			return errors.New("alternate source access revoked")
+		}
+		return nil
+	}))
+	fixture.spec.Targets[0].Representation.ID = narrow.ID
+	result, err := fixture.call(t)
+	require.True(t, revoked.Load(), "the test must revoke during the acquisition")
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+	require.Equal(t, FiniteQueryResult{}, result)
+	require.Zero(t, fixture.opens.Load())
+	require.Zero(t, fixture.pages.Load())
 }
 
 func TestRetainedSourceOwnerCanCloseAfterGrantRevocation(t *testing.T) {
 	fixture := newFiniteQueryFixture(t, facetFixtureSchema(), nil)
 	var revoked atomic.Bool
-	fixture.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
-		if revoked.Load() && target.Connection == fixture.spec.Targets[0].AccessRoute.Connection {
-			return errors.New("target access revoked")
+	fixture.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, op string, _ invocation.Target) error {
+		if revoked.Load() && op == openSourceViewOperation {
+			return errors.New("source view grant revoked")
 		}
 		return nil
 	}))
@@ -540,6 +706,8 @@ func TestRetainedSourceOwnerCanCloseAfterGrantRevocation(t *testing.T) {
 	result, err := fixture.call(t)
 	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
 	require.Equal(t, FiniteQueryResult{}, result)
+	err = fixture.wrapper.RefreshSourceView(fixture.ctx, finiteFixturePlugin, held.ViewID)
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
 	require.NoError(t, fixture.wrapper.CloseSourceView(fixture.ctx, finiteFixturePlugin, held.ViewID))
 	sc := fixture.ctrl.sources
 	sc.mu.Lock()
@@ -552,6 +720,10 @@ func TestRetainedSourceOwnerCanCloseAfterGrantRevocation(t *testing.T) {
 	require.Zero(t, sessions)
 	require.Zero(t, readRoutes)
 	require.EqualValues(t, 1, fixture.opens.Load())
+	fixture.spec.SourceViewID = nil
+	result, err = fixture.call(t)
+	require.NoError(t, err, "standalone QueryOnce does not require OpenSourceView")
+	require.Equal(t, "3", *result.Count.Value)
 }
 
 func TestRetainedQueryDoesNotMaskDeniedLiveSource(t *testing.T) {

@@ -20,19 +20,23 @@ const (
 // entity is one resource in the store, keyed by its canonical address. Its
 // strings and maps are the admitted member's own immutable values.
 type entity struct {
-	key       string
-	visualKey string
-	provider  string
-	typ       string
-	scope     []resourcev2.ScopeEntry
-	uid       string
-	name      string
-	labels    map[string]string
-	hasLabels bool
-	facts     *FactSet
-	holders   []*Holder
-	deleted   bool
-	flags     uint8
+	key            string
+	visualKey      string
+	provider       string
+	typ            string
+	scope          []resourcev2.ScopeEntry
+	uid            string
+	representation resourcev2.Representation
+	route          resourcev2.AccessRoute
+	complete       bool
+	observedBy     *Holder
+	name           string
+	labels         map[string]string
+	hasLabels      bool
+	facts          *FactSet
+	holders        []*Holder
+	deleted        bool
+	flags          uint8
 
 	parentKey string
 	parentUID string

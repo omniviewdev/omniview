@@ -81,12 +81,15 @@ func (c *Change) Watched() bool { return c.route != routeHolders }
 // Observed is one admitted source member as the store reads it. Every field is
 // immutable and owned by the member; the store keeps references, not copies.
 type Observed struct {
-	Key       string
-	Reference *resourcev2.ResourceReference
-	Name      string
-	Labels    map[string]string
-	HasLabels bool
-	Facts     *FactSet
+	Key            string
+	Reference      *resourcev2.ResourceReference
+	Representation resourcev2.Representation
+	Route          resourcev2.AccessRoute
+	Complete       bool
+	Name           string
+	Labels         map[string]string
+	HasLabels      bool
+	Facts          *FactSet
 }
 
 // Engine is the derived-metadata store and its visual projection.
@@ -351,6 +354,7 @@ func (t Tx) Upsert(o Observed) {
 	if n == nil {
 		n = e.addEntity(o)
 		n.holders = append(n.holders, t.h)
+		n.observedBy = t.h
 		e.touchLocal(n, flagUser|flagPack|flagParts|flagDirty)
 		return
 	}
@@ -367,6 +371,8 @@ func (t Tx) Upsert(o Observed) {
 	} else {
 		n.labels = o.Labels // the current member's equal map; the old one can go
 	}
+	n.representation = o.Representation
+	n.route, n.complete, n.observedBy = o.Route, o.Complete, t.h
 	if uid := incarnation(o.Reference); uid != n.uid {
 		n.uid = uid
 		e.relinkChildren(n)
@@ -394,6 +400,9 @@ func (e *Engine) drop(key string, h *Holder, removed bool) {
 		e.retract(n, []*Holder{h}, routeHolders)
 	}
 	n.holders = slices.Delete(n.holders, at, at+1)
+	if n.observedBy == h {
+		n.observedBy = nil
+	}
 	if len(n.holders) != 0 {
 		return
 	}
@@ -433,6 +442,7 @@ func (e *Engine) addEntity(o Observed) *entity {
 	n := &entity{
 		key: o.Key, visualKey: ResourceKeyPrefix + o.Key, provider: address.Provider, typ: address.Type, scope: address.Scope,
 		uid: incarnation(o.Reference), name: o.Name, labels: o.Labels, hasLabels: o.HasLabels, facts: o.Facts,
+		representation: o.Representation, route: o.Route, complete: o.Complete, observedBy: nil,
 		holders: nil, deleted: false, flags: 0,
 		parentKey: "", parentUID: "", parent: nil, cycle: nil, graphWalk: 0, graphFrom: 0, settled: 0,
 		user: nil, pack: nil, inherited: nil, lastParent: nil, style: nil, parts: nil, visuals: nil,

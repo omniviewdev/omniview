@@ -182,6 +182,23 @@ func (b *Boundary) Admit(ctx context.Context, operation string, target Target) (
 	return context.WithValue(ctx, requestKey{}, request), nil
 }
 
+// Recheck checks the unchanged admitted request before delivering a result.
+func (b *Boundary) Recheck(ctx context.Context) error {
+	request, ok := FromContext(ctx)
+	if !ok || request.boundary != b || !request.OwnedBy(ctx) {
+		return apperror.ForResource(apperror.Forbidden("Access denied", "An existing host-issued invocation is required."), "")
+	}
+	if err := ctx.Err(); err != nil {
+		return apperror.ForResource(err, request.id)
+	}
+	if b != nil && b.authorizer != nil {
+		if err := b.authorizer.Authorize(request.principal, request.operation, request.target.clone()); err != nil {
+			return apperror.ForResource(apperror.Forbidden("Access denied", "The operation is not permitted."), request.id)
+		}
+	}
+	return nil
+}
+
 // Reauthorize refines an existing reference request with its catalogue-derived
 // query scope. It never issues a new identity, changes the bound resource, or
 // treats an earlier allow decision as permission for the refined scope.

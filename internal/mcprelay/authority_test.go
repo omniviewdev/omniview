@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math"
 	"strings"
 	"sync"
@@ -491,7 +492,7 @@ func routeLaneBound(t *testing.T, operation string) (*Authority, context.Context
 	descriptor := resourcev2.ResourceType{
 		Type: "items", IdentityDimensions: []resourcev2.Dimension{}, QueryDimensions: []resourcev2.Dimension{},
 	}
-	readTarget := resourcev2.ReadTarget{Provider: "native", Authority: "auth", Type: "items"}
+	readTarget := resourcev2.ReadTarget{Provider: "native", Authority: "auth", Type: "items", Representation: "model"}
 	routeType := RouteType{Descriptor: descriptor, Target: readTarget}
 	binding := &ResourceBinding{
 		PluginID: "plugin", Route: resourcev2.AccessRoute{Connection: "conn"}, Operation: operation,
@@ -516,6 +517,7 @@ func routeLaneBound(t *testing.T, operation string) (*Authority, context.Context
 
 func TestAuthorityHealthAdmitsOnlyItsOwnGet(t *testing.T) {
 	a, bound, target := routeLaneBound(t, "resource.GetHealth")
+	require.Equal(t, "model", target.Scope["representation"])
 	require.NoError(t, a.Dispatch(bound, func(ctx context.Context) error {
 		boundary := invocation.NewBoundary(a)
 		_, err := boundary.Admit(ctx, "resource.Get", target)
@@ -524,6 +526,11 @@ func TestAuthorityHealthAdmitsOnlyItsOwnGet(t *testing.T) {
 		require.NoError(t, err)
 		other := target
 		other.Object = "two"
+		_, err = boundary.Admit(ctx, "resource.Get", other)
+		require.Error(t, err)
+		other = target
+		other.Scope = maps.Clone(target.Scope)
+		other.Scope["representation"] = "raw"
 		_, err = boundary.Admit(ctx, "resource.Get", other)
 		require.Error(t, err)
 		_, err = boundary.Admit(ctx, "resource.GetResourceEvents", target)

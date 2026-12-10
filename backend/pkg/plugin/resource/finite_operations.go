@@ -147,7 +147,7 @@ func (c *controller) Get(ctx context.Context, pluginID string, input HostGetRequ
 // Keep the same catalog, authority, Get permission, provider and delivery checks as an ordinary Get.
 func (c *controller) getExpected(ctx context.Context, pluginID string, input HostGetRequest, expected *catalogAdmission) (HostRecord, error) {
 	request := input.Request
-	ctx, err := c.admit(ctx, "resource.Get", referenceTarget(pluginID, request.Route, request.Reference))
+	ctx, err := c.admit(ctx, "resource.Get", withRepresentation(referenceTarget(pluginID, request.Route, request.Reference), request.Representation))
 	if err != nil {
 		var noRecord HostRecord
 		return noRecord, err
@@ -183,7 +183,7 @@ func (c *controller) getAdmitted(ctx context.Context, pluginID string, input *Ho
 	if err != nil {
 		return noRecord, err
 	}
-	ctx, err = c.boundary.Reauthorize(ctx, referenceQueryTarget(pluginID, target, request.Reference))
+	ctx, err = c.boundary.Reauthorize(ctx, withRepresentation(referenceQueryTarget(pluginID, target, request.Reference), target.Representation))
 	if err != nil {
 		return noRecord, err
 	}
@@ -209,7 +209,10 @@ func (c *controller) getAdmitted(ctx context.Context, pluginID string, input *Ho
 	if err != nil {
 		return noRecord, err
 	}
-	out.Visuals = c.visualsOf(out.AddressKey)
+	c.attachRecordSidecars(&out, addressSidecarRepresentation(descriptor, record.Representation.ID))
+	if err = c.boundary.Recheck(ctx); err != nil {
+		return noRecord, err
+	}
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	if err = c.currentGenerationLocked(ctx, pluginID, generation); err != nil {
@@ -278,8 +281,11 @@ func (c *controller) Enumerate(ctx context.Context, pluginID string, input HostE
 	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
 		return _result, err
 	}
-	out, err := c.hostPage(ctx, generation, input.TargetID, request.Target, page)
+	out, err := c.hostPage(ctx, generation, input.TargetID, request.Target, descriptor, page)
 	if err != nil {
+		return _result, err
+	}
+	if err = c.boundary.Recheck(ctx); err != nil {
 		return _result, err
 	}
 	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
@@ -340,8 +346,11 @@ func (c *controller) NativeQuery(ctx context.Context, pluginID string, input Hos
 	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
 		return _result, err
 	}
-	out, err := c.hostPage(ctx, generation, input.TargetID, request.Target, page)
+	out, err := c.hostPage(ctx, generation, input.TargetID, request.Target, descriptor, page)
 	if err != nil {
+		return _result, err
+	}
+	if err = c.boundary.Recheck(ctx); err != nil {
 		return _result, err
 	}
 	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
@@ -351,9 +360,10 @@ func (c *controller) NativeQuery(ctx context.Context, pluginID string, input Hos
 	return out, nil
 }
 
-func (c *controller) hostPage(ctx context.Context, generation *pluginState, targetID string, target resourcev2.ReadTarget, page resourcev2.SourcePage) (HostSourcePage, error) {
+func (c *controller) hostPage(ctx context.Context, generation *pluginState, targetID string, target resourcev2.ReadTarget, descriptor resourcev2.ResourceType, page resourcev2.SourcePage) (HostSourcePage, error) {
 	principal, _ := invocation.FromContext(ctx)
 	out := HostSourcePage{Records: make([]HostRecord, 0, len(page.Records)), SourcePage: SourcePageMetadata{NextCursor: page.NextCursor, Count: page.Count, Coverage: page.Coverage, Consistency: page.Consistency, SourceRevision: page.SourceRevision}}
+	sidecars := addressSidecarRepresentation(descriptor, target.Representation)
 	for _, record := range page.Records {
 		if err := ctx.Err(); err != nil {
 			return HostSourcePage{}, err
@@ -362,7 +372,7 @@ func (c *controller) hostPage(ctx context.Context, generation *pluginState, targ
 		if err != nil {
 			return HostSourcePage{}, err
 		}
-		row.Visuals = c.visualsOf(row.AddressKey)
+		c.attachRecordSidecars(&row, sidecars)
 		out.Records = append(out.Records, row)
 	}
 	return out, nil

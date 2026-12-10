@@ -62,12 +62,13 @@ func TestRemovedStyledPartLeavesTheRecord(t *testing.T) {
 	pod := item{typ: "pod", id: "p", parts: []resourcev2.DerivedPart{container("a"), container("b")}}
 	h.upsert(nil, pod)
 	key := h.keyOf(pod)
-	if visuals := h.engine.VisualsOf(key); visuals == nil || visuals.Parts["container/a"] == nil {
+	record := resourcev2.Record{Reference: *pod.reference(), Coverage: resourcev2.Coverage{Kind: "complete"}}
+	if visuals := h.engine.VisualsOf(key, resourcev2.AccessRoute{}, &record); visuals == nil || visuals.Parts["container/a"] == nil {
 		t.Fatalf("visuals %+v, want container/a styled", visuals)
 	}
 	pod.parts = []resourcev2.DerivedPart{container("b")}
 	h.upsert(nil, pod)
-	if visuals := h.engine.VisualsOf(key); visuals != nil && visuals.Parts["container/a"] != nil {
+	if visuals := h.engine.VisualsOf(key, resourcev2.AccessRoute{}, &record); visuals != nil && visuals.Parts["container/a"] != nil {
 		t.Fatalf("the removed part is still in the record's visuals: %+v", visuals.Parts)
 	}
 	if h.sink.keyed(ResourceKeyPrefix+key+"#container/a") != 2 {
@@ -95,7 +96,8 @@ func TestEqualFactsFromAnotherSessionRequeueNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	tx := other.Begin()
-	tx.Upsert(Observed{Key: held.key, Reference: release.reference(), Name: "r", Facts: equal})
+	tx.Upsert(Observed{Key: held.key, Reference: release.reference(), Representation: held.representation, Route: held.route,
+		Complete: true, Name: "r", Labels: nil, HasLabels: false, Facts: equal})
 	tx.Commit()
 	h.engine.mu.RLock()
 	queued, facts := len(h.engine.queue)-h.engine.head, held.facts

@@ -270,7 +270,7 @@ func (c *controller) GetHealth(ctx context.Context, pluginID string, request res
 		attribute.String("resource_type", request.Reference.Address.Type),
 	)
 	defer end(&retErr)
-	ctx, err := c.admit(ctx, "resource.GetHealth", ancillaryTarget(pluginID, request.Route, request.Reference.Address.Type, request.Reference, ""))
+	ctx, err := c.admit(ctx, "resource.GetHealth", withRepresentation(referenceTarget(pluginID, request.Route, request.Reference), request.Representation))
 	if err != nil {
 		return out, err
 	}

@@ -48,6 +48,7 @@ func tierFacts(values map[string]string) *resourcev2.DerivedFacts {
 func TestResourceReadsCarryDerivedFactsAndIdentity(t *testing.T) {
 	ctrl, source := generatedController(t)
 	source.gets = true
+	source.alternateRepresentation = "summary"
 	source.facts = tierFacts(map[string]string{"tier": "gold"})
 	engine := derived.NewEngine(derived.Options{})
 	engine.Start()
@@ -99,7 +100,10 @@ func TestResourceReadsCarryDerivedFactsAndIdentity(t *testing.T) {
 	require.NoError(t, err)
 	holder := engine.NewHolder("window")
 	tx := holder.Begin()
-	tx.Upsert(derived.Observed{Key: held.AddressKey, Reference: &held.Record.Reference, Name: "1", Facts: facts})
+	tx.Upsert(derived.Observed{
+		Key: held.AddressKey, Reference: &held.Record.Reference, Representation: held.Record.Representation, Route: held.Route,
+		Complete: true, Name: "1", Labels: nil, HasLabels: false, Facts: facts,
+	})
 	tx.Commit()
 	require.Eventually(t, func() bool {
 		known, ok := engine.Facts(held.AddressKey)
@@ -109,4 +113,19 @@ func TestResourceReadsCarryDerivedFactsAndIdentity(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"facts":{"name":"1","tier":"gold","type":"opaque/items"},"identity":"gold"}`, derivedJSON(t, collectionOf(t, value).Records[1].Derived))
 	require.Equal(t, pages+1, source.pages, "describing records costs no plugin call beyond the read")
+
+	// The same address through an alternate representation cannot pick up
+	// either held tier facts or type-wide plugin facts from its response.
+	value, err = DispatchResource(invocation.HostContext(context.Background()), ctrl, list, json.RawMessage(`{"limit":2,"representation":"summary"}`))
+	require.NoError(t, err)
+	narrow := collectionOf(t, value).Records[1]
+	require.Equal(t, held.AddressKey, narrow.AddressKey)
+	require.Equal(t, "summary", narrow.Record.Representation.ID)
+	require.JSONEq(t, `{"facts":{"name":"1","type":"opaque/items"}}`, derivedJSON(t, narrow.Derived))
+	require.Nil(t, narrow.Visuals)
+	require.Equal(t, pages+2, source.pages)
+	args := map[string]any{"reference": laneReference(get, "opaque/items"), "representation": "summary"}
+	value, err = laneCall(t, ctrl, get, args)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"facts":{"name":"item","type":"opaque/items"}}`, derivedJSON(t, recordOf(t, value).Derived))
 }

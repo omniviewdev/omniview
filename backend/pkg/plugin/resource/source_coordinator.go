@@ -170,7 +170,7 @@ func newSourceCoordinator(c *controller) *sourceCoordinator {
 	return sc
 }
 func (sc *sourceCoordinator) emitSourceState(s *sourceSession) {
-	if s.queryOnly {
+	if s.isolated {
 		return
 	}
 	key := sourceStateKey{pluginID: s.pluginID, route: s.target.Route, kind: s.target.Type}
@@ -242,6 +242,8 @@ func sourceKey(pluginID, owner string, target resourcev2.ReadTarget, mode string
 	return string(b)
 }
 
+const openSourceViewOperation = "resource.OpenSourceView"
+
 type sourceBindingKey struct{}
 
 type sourceRecoveryFailureKey struct{}
@@ -269,7 +271,8 @@ func boundSourceKey(pluginID, owner string, target resourcev2.ReadTarget, mode s
 	// Native identity and the selected body format form a stable lookup key.
 	// SDK comparison below admits the exact operation/scope contract; unrelated
 	// capabilities, defaults, presentation and catalog revisions are not keys.
-	b, err := json.Marshal([]any{sourceKey(pluginID, owner, target, mode), binding.Representation, binding.Epoch})
+	sidecars := addressSidecarRepresentation(binding.Descriptor, target.Representation)
+	b, err := json.Marshal([]any{sourceKey(pluginID, owner, target, mode), binding.Representation, binding.Epoch, sidecars})
 	if err != nil {
 		logging.Default().Debugw(
 			context.Background(),
@@ -381,21 +384,35 @@ type sourceDemand struct {
 	queryOnly  bool
 }
 
+func (d sourceDemand) sourceLane() (string, bool) {
+	switch {
+	case d.retainOnly || d.viewID != "":
+		return "\x00retained", true
+	case d.queryOnly:
+		return "\x00query", false
+	default:
+		return "", false
+	}
+}
+
 // acquireBound never opens a source if a retained view was requested.
-func (sc *sourceCoordinator) acquireBound(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string, demand sourceDemand) (_ *sourceInterest, retErr error) {
+func (sc *sourceCoordinator) acquireBound(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string, demand sourceDemand) (*sourceInterest, error) {
 	interest, err := sc.reserveInterest(ctx, pluginID, target, demand)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if retErr != nil {
-			sc.releaseInterest(interest)
-		}
-	}()
-	target = interest.target
+	if err = sc.acquireSession(interest, pluginID, updates, demand); err != nil {
+		sc.releaseInterest(interest)
+		return nil, err
+	}
+	return interest, nil
+}
+
+func (sc *sourceCoordinator) acquireSession(interest *sourceInterest, pluginID, updates string, demand sourceDemand) error {
+	ctx, target := interest.ctx, interest.target
 	opener, generation, opctx, cancel, mode, owner, err := sc.prepare(ctx, pluginID, target, updates)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() {
 		if cancel != nil {
@@ -406,59 +423,63 @@ func (sc *sourceCoordinator) acquireBound(ctx context.Context, pluginID string, 
 	if demand.retainOnly {
 		target, err = sc.admitRetainedTarget(interest, pluginID, target, binding.Descriptor)
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
 	admission := captureCatalogAdmission(opctx, generation)
-	key := boundSourceKey(pluginID, owner, target, mode, binding)
-	queryOnly := demand.queryOnly || demand.retainOnly || demand.viewID != ""
-	if queryOnly {
-		// Never join row delivery or contribute a scoped count to
-		// connection-wide status.
-		key += "\x00query"
-	}
+	lane, held := demand.sourceLane()
+	key := boundSourceKey(pluginID, owner, target, mode, binding) + lane
+	queryOnly := lane != ""
+	isolated := queryOnly || !addressSidecarRepresentation(binding.Descriptor, target.Representation)
 	var links linkAuthorities
-	if !queryOnly {
+	if !isolated && sc.ctrl.visuals != nil {
 		links = sc.ctrl.linkAuthoritiesFor(pluginID, target.Route.Connection)
 	}
 retry:
 	sc.mu.Lock()
-	if err = sc.checkAcquisitionLocked(interest, pluginID, key, opctx, admission); err != nil {
+	if err = sc.checkAcquisitionLocked(opctx, interest, pluginID, key, admission); err != nil {
 		sc.mu.Unlock()
-		return nil, err
+		return err
 	}
 	if existing := sc.sessions[key]; existing != nil {
 		sc.mu.Unlock()
 		joined, joinErr := sc.joinAcquisition(interest, existing, key, target, binding, admission)
 		if joinErr != nil {
-			return nil, joinErr
+			return joinErr
 		}
 		if !joined {
 			goto retry
 		}
-		return interest, nil
+		return nil
 	}
 	if err = sc.checkPriorBindingLocked(pluginID, owner, target, admission, queryOnly); err != nil {
 		sc.mu.Unlock()
-		return nil, err
+		return err
 	}
 	s := new(sourceSession)
 	s.coordinator, s.key, s.pluginID, s.owner = sc, key, pluginID, owner
 	s.target, s.mode, s.queryOnly, s.opener = target, mode, queryOnly, opener
+	s.isolated, s.retained = isolated, held
 	s.pluginGeneration, s.ctx, s.cancel = generation, opctx, cancel
 	cancel = nil // The session now owns producer cancellation.
 	s.members = make(map[string]sourceMember)
-	if !queryOnly {
-		s.views = make(map[string]*sourceView)
-		s.visuals, s.links = sc.ctrl.newVisualHolder(owner), links
-	}
+	s.initDelivery(links)
 	interest.session, interest.target, interest.readAdmission = s, target, admission
-	s.status = HostSourceStatus{State: "opening", Mode: mode}
+	s.status.State, s.status.Mode = "opening", mode
 	s.updateCount()
 	sc.sessions[key] = s
 	sc.mu.Unlock()
 	go s.run()
-	return interest, nil
+	return nil
+}
+
+func (s *sourceSession) initDelivery(links linkAuthorities) {
+	if !s.queryOnly {
+		s.views = make(map[string]*sourceView)
+	}
+	if !s.isolated {
+		s.visuals, s.links = s.coordinator.ctrl.newVisualHolder(s.owner), links
+	}
 }
 
 func (sc *sourceCoordinator) admitRetainedTarget(interest *sourceInterest, pluginID string, target resourcev2.ReadTarget, descriptor resourcev2.ResourceType) (resourcev2.ReadTarget, error) {
@@ -467,10 +488,7 @@ func (sc *sourceCoordinator) admitRetainedTarget(interest *sourceInterest, plugi
 	if err != nil {
 		return target, err
 	}
-	if _, err = sc.ctrl.boundary.Admit(interest.ctx, interest.operation, readTarget(pluginID, target)); err != nil {
-		return target, err
-	}
-	return target, sc.ctrl.checkFiniteSourceGrants(interest.ctx, pluginID, target)
+	return target, sc.ctrl.checkFiniteSourceGrants(interest.ctx, pluginID, target, true)
 }
 
 func (sc *sourceCoordinator) reserveInterest(ctx context.Context, pluginID string, target resourcev2.ReadTarget, demand sourceDemand) (*sourceInterest, error) {
@@ -481,8 +499,8 @@ func (sc *sourceCoordinator) reserveInterest(ctx context.Context, pluginID strin
 	target.Scope = append(resourcev2.QueryScope(nil), target.Scope...)
 	for i := range target.Scope {
 		if values := target.Scope[i].Values; values != nil {
-			copy := append([]string(nil), (*values)...)
-			target.Scope[i].Values = &copy
+			ownedValues := append([]string(nil), (*values)...)
+			target.Scope[i].Values = &ownedValues
 		}
 	}
 	interest := new(sourceInterest)
@@ -511,7 +529,7 @@ func (sc *sourceCoordinator) reserveInterest(ctx context.Context, pluginID strin
 }
 
 // Caller holds the coordinator lock.
-func (sc *sourceCoordinator) checkAcquisitionLocked(interest *sourceInterest, pluginID, key string, opctx context.Context, admission catalogAdmission) error {
+func (sc *sourceCoordinator) checkAcquisitionLocked(opctx context.Context, interest *sourceInterest, pluginID, key string, admission catalogAdmission) error {
 	if err := interest.ctx.Err(); err != nil {
 		return err
 	}
@@ -815,13 +833,13 @@ func (c *controller) RetireSourceOwner(owner string) {
 func (c *controller) OpenSourceView(ctx context.Context, pluginID string, request HostSourceViewRequest) (opened HostSourceViewOpened, retErr error) {
 	ctx, end := h3StartOperation(
 		ctx,
-		"resource.OpenSourceView",
+		openSourceViewOperation,
 		attribute.String("plugin_id", pluginID),
 		attribute.String("connection_id", request.Target.Route.Connection),
 		attribute.String("resource_type", request.Target.Type),
 	)
 	defer end(&retErr)
-	ctx, err := c.admit(ctx, "resource.OpenSourceView", readTarget(pluginID, request.Target))
+	ctx, err := c.admit(ctx, openSourceViewOperation, readTarget(pluginID, request.Target))
 	if err != nil {
 		return HostSourceViewOpened{}, err
 	}
@@ -853,8 +871,15 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 		if err = c.sources.attachReadInterest(interest); err != nil {
 			return HostSourceViewOpened{}, err
 		}
+		if err = c.checkFiniteSourceGrants(ctx, pluginID, interest.target, true); err != nil {
+			return HostSourceViewOpened{}, err
+		}
 		return HostSourceViewOpened{ViewID: interest.id, Topic: "", Mode: resourcev2.SourceModeSnapshot}, nil
 	}
+	return c.attachSourceView(ctx, request.TargetID, interest)
+}
+
+func (c *controller) attachSourceView(ctx context.Context, targetID string, interest *sourceInterest) (HostSourceViewOpened, error) {
 	s, owner := interest.session, interest.owner
 	sc := c.sources
 	s.mu.Lock()
@@ -870,7 +895,7 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 		return HostSourceViewOpened{}, resourcev2.NewError("RESOURCE_LIMIT", "Source view limit reached or source retired.")
 	}
 	id := uuid.NewString()
-	v := newSourceView(s, id, owner, request.TargetID)
+	v := newSourceView(s, id, owner, targetID)
 	sc.views[id] = v
 	if sc.viewInterests == nil {
 		sc.viewInterests = make(map[string]*sourceInterest)
@@ -968,7 +993,7 @@ func (c *controller) refreshRetainedSource(ctx context.Context, interest *source
 	if _, err := c.admit(ctx, "resource.RefreshSourceView", readTarget(s.pluginID, s.target)); err != nil {
 		return err
 	}
-	if err := c.checkFiniteSourceGrants(ctx, s.pluginID, s.target); err != nil {
+	if err := c.checkFiniteSourceGrants(ctx, s.pluginID, s.target, true); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -1039,7 +1064,7 @@ func (c *controller) GetSourceStates(
 	c.sources.mu.Lock()
 	var sessions []*sourceSession
 	for _, s := range c.sources.sessions {
-		if !s.queryOnly && s.pluginID == pluginID && s.target.Route == route {
+		if !s.isolated && s.pluginID == pluginID && s.target.Route == route {
 			sessions = append(sessions, s)
 		}
 	}
@@ -1074,7 +1099,7 @@ func (c *controller) RetryConnectionSources(
 	c.sources.mu.Lock()
 	var sessions []*sourceSession
 	for _, s := range c.sources.sessions {
-		if !s.queryOnly && s.pluginID == pluginID && s.target.Route == route {
+		if !s.isolated && s.pluginID == pluginID && s.target.Route == route {
 			sessions = append(sessions, s)
 		}
 	}
