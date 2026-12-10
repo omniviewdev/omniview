@@ -1,5 +1,6 @@
 import { editor, KeyCode, KeyMod, MarkerSeverity, type IDisposable } from 'monaco-editor/esm/vs/editor/editor.api.js';
 import type { VisualRef } from '../../shared/visualRef';
+import { diffReadiness, type DiffReadiness } from './diffReadiness';
 import type { CodeEditorMarker, CodeEditorProps, CodeEditorSelection, DiffEditorProps, EditorCommand, EditorControls, EditorLanguage, EditorLanguageDefinition, EditorProblems, EditorScope, EditorSurface } from './editorState';
 import { attachSurface, languageOf } from './languages';
 import { diagnosticsOf, drawMarkers } from './markers';
@@ -402,7 +403,7 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
   let hasChanges = false;
   let disposed = false;
   let composing = false;
-  let comparison: 'pending' | 'ready' = 'pending';
+  let comparison: DiffReadiness = 'pending';
 
   function toggleLayout() {
     if (disposed || !active || input?.layout !== undefined) {
@@ -469,7 +470,9 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
 
   const diffChanges = widget.onDidUpdateDiff(() => {
     const lines = widget.getLineChanges();
-    reportComparison(lines === null ? 'pending' : 'ready');
+    if (input?.onComparisonChange !== undefined) {
+      reportComparison(diffReadiness(widget, lines));
+    }
     const next = (lines?.length ?? 0) !== 0;
     if (next !== hasChanges) {
       hasChanges = next;

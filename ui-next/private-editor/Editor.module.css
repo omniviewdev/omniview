@@ -45,9 +45,12 @@
   .leading {
     display: grid;
     flex-shrink: 0;
-    grid-template-columns: 10rem auto;
-    justify-items: stretch;
+    grid-template-columns: 10rem var(--ov-spacing-32);
+    align-items: start;
   }
+
+  /* A second click after selection must not strike Apply or the preference control. */
+  .selection { grid-column: 3; }
 
   .target {
     display: grid;

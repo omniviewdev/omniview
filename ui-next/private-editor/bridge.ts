@@ -57,7 +57,7 @@ export type EditorMutation = ({ readonly op: 'apply'; readonly draft: string } &
 export type EditorAction = (EditorMutation & { readonly requestId: number }) |
   { readonly op: 'cancelReview'; readonly previewId: string } |
   { readonly op: 'selectResource' } |
-  { readonly op: 'draftState'; readonly dirty: boolean } |
+  { readonly op: 'draftState'; readonly dirty: boolean; readonly snapshotId: string } |
   { readonly op: 'command'; readonly command: ShellCommand };
 
 type Packet = { readonly op: 'ready' } | (EditorAction & { readonly lease: string });

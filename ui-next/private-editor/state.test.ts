@@ -129,7 +129,7 @@ describe('private manifest draft', () => {
     show({ event: 'visibility', lease: 'unselected', selected: false });
     store.apply(review);
     store.setPolicy({ op: 'setRule', rule: 'direct', policyStamp: session.policyStamp });
-    expect(messages.map(({ op }) => op)).toEqual(['ready', 'draftState']);
+    expect(messages.map(({ op }) => op)).toEqual(['ready', 'draftState', 'draftState']);
     store.selectResource();
     expect(messages.at(-1)).toEqual({ op: 'selectResource', lease: 'unselected' });
     expect(store.read().document?.draft).toBe(edited);
@@ -141,6 +141,7 @@ describe('private manifest draft', () => {
     show(preview);
     show({ event: 'visibility', lease: '', selected: false });
     show({ ...session, snapshotId: 'status-tick', text: `${baseline}status: ready\n` });
+    expect(messages.at(-1)).toMatchObject({ op: 'draftState', snapshotId: 'status-tick', dirty: true });
     show({ event: 'visibility', lease: 'new-visit', selected: true });
     store.rebase();
     expect(store.read().document?.draft).toContain('status: ready');

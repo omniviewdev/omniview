@@ -92,7 +92,10 @@ export function createEditorStore(bridge: EditorBridge): EditorStore {
   }
 
   function reportDirty(value: boolean) {
-    bridge.send({ op: 'draftState', lease: state.lease, dirty: value });
+    const snapshotId = state.document?.session.snapshotId;
+    if (snapshotId !== undefined) {
+      send({ op: 'draftState', dirty: value, snapshotId });
+    }
   }
 
   function receive(event: EditorEvent) {
@@ -106,13 +109,15 @@ export function createEditorStore(bridge: EditorBridge): EditorStore {
         if (current === undefined || state.operation === 'refresh' || !dirty(current)) {
           const changed = current?.baseline !== event.text;
           publish({ ...state, stale: false, staleAt: undefined, operation: undefined, pending: undefined, preview: undefined,
+            result: state.operation === 'refresh' ? 'SAVED' : state.result,
             document: { session: event, draft: event.text, baseline: event.text, baseSnapshot: event.snapshotId,
               version: changed ? ++version : current.version } });
-          if (dirty(current)) {
-            reportDirty(false);
-          }
         } else {
           publish({ ...state, stale: state.stale || event.text !== current.baseline, document: { ...current, session: event } });
+        }
+
+        if (current?.session.snapshotId !== event.snapshotId) {
+          reportDirty(dirty());
         }
 
         return;

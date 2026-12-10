@@ -16,6 +16,7 @@ const feedback: Readonly<Record<string, Feedback>> = {
   applied: { role: 'healthy', text: 'Changes applied. Reading the saved resource.' },
   POLICY_SAVED: { role: 'healthy', text: 'Apply preference saved.' },
   REVIEW_CANCELLED: { role: 'info', text: 'Review canceled. Your draft is kept.' },
+  SAVED: { role: 'healthy', text: 'Changes applied.' },
   INVALID_INPUT: { role: 'error', text: 'The draft must contain one valid YAML manifest for this resource.' },
   INVALID_REQUEST: { role: 'error', text: 'The cluster rejected this draft. Check the manifest identity and editable fields.' },
   RESOURCE_LIMIT: { role: 'error', text: 'This change exceeds the complete review limit. Split it into smaller changes.' },
@@ -26,6 +27,7 @@ const feedback: Readonly<Record<string, Feedback>> = {
   STALE: { role: 'attention', text: 'The saved source could not be verified. Your draft is kept.' },
   CONFLICT: { role: 'attention', text: 'The saved resource changed. Your draft is kept.' },
   RESET_REQUIRED: { role: 'attention', text: 'Read the latest saved resource before trying again.' },
+  APPLY_CONFLICT: { role: 'attention', text: 'The cluster reported a field conflict. Your draft is kept.' },
   POLICY_CHANGED: { role: 'attention', text: 'Apply preferences changed. Review the current setting before trying again.' },
   POLICY_FAILED: { role: 'error', text: 'Could not save this Apply preference.' },
   POLICY_UNAVAILABLE: { role: 'attention', text: 'The Keychain preference is unavailable. Changes require review.' },
@@ -160,12 +162,12 @@ export function Editor({ store }: { readonly store: EditorStore }) {
                 event.currentTarget.focus();
                 setModal({ kind: 'policy', lease });
               }} />
-          </> : <Button icon="check" disabledReason={busy || lease === '' ? 'Wait for the active request.' : undefined}
+          </> : <div className={styles.selection}><Button icon="check" disabledReason={busy || lease === '' ? 'Wait for the active request.' : undefined}
             onClick={event => {
               if (event.nativeEvent.isTrusted) {
                 store.selectResource();
               }
-            }}>Use this resource</Button>}
+            }}>Use this resource</Button></div>}
         </div>}
         <div className={styles.target}>
           <div role="group" aria-label="Apply target">
