@@ -72,6 +72,7 @@
     "@opentelemetry/sdk-trace": "2.12.0"
   },
   "devDependencies": {
+    "@omniviewdev/manifest-field-ownership": "file:ui-next/private-editor/vendor/omniviewdev-manifest-field-ownership-1.0.0.tgz",
     "@stylistic/eslint-plugin": "5.10.0",
     "@tanstack/react-query-devtools": "5.105.0",
     "@testing-library/dom": "10.4.2",

@@ -8,6 +8,7 @@ import { dirname } from 'path';
 import { workspaceViteCacheDirectory, workspaceVitePort, workspaceViteRoots } from './packages/omniviewdev-vite-plugin/src/workspace';
 import { managedViteFeedback } from './packages/omniviewdev-vite-plugin/src/feedback';
 import { vitestCaches } from './vitest.cache';
+import { privateEditor } from './vite.privateEditor';
 
 // if in ESM context
 const __filename = fileURLToPath(import.meta.url);
@@ -160,6 +161,7 @@ export default defineConfig({
   } : uiNextRoot ? { exclude: nextAssets } : undefined,
   plugins: [
     managedViteFeedback(),
+    uiNextRoot && privateEditor(uiNextRoot, path.resolve(__dirname, buildOutputDirectory)),
     {
       name: 'managed-yaml-worker-stage',
       enforce: 'pre',

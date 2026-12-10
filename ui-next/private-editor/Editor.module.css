@@ -1,0 +1,77 @@
+@layer ov.reset {
+  *, *::before, *::after { box-sizing: border-box; }
+
+  :global(html), :global(body), :global(#root) {
+    block-size: 100%;
+    overflow: hidden;
+  }
+
+  :global(body) {
+    margin: 0;
+    background: var(--ov-surface-content);
+    color: var(--ov-fg);
+  }
+}
+
+@layer ov.shell {
+  .surface {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    block-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .pane {
+    block-size: 100%;
+    min-block-size: 0;
+    min-inline-size: 0;
+  }
+
+  .pane[hidden] { display: none; }
+
+  .footer, .actions {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .footer {
+    justify-content: space-between;
+    min-block-size: var(--ov-spacing-40);
+    border-block-start: 1px solid var(--ov-border-subtle);
+    padding: var(--ov-spacing-4) var(--ov-spacing-8);
+  }
+
+  .feedback { min-inline-size: 0; }
+  .actions { flex-shrink: 0; justify-content: flex-end; }
+
+  .loading, .sheetBody { padding: var(--ov-spacing-12); }
+
+  .sheetBody {
+    display: grid;
+    gap: var(--ov-spacing-12);
+  }
+
+  .changes {
+    table-layout: fixed;
+    inline-size: 100%;
+    border-collapse: collapse;
+    font-size: var(--ov-fs-12);
+  }
+
+  .changes caption, .changes th {
+    text-align: start;
+    font-weight: 600;
+  }
+
+  .changes caption { margin-block-end: var(--ov-spacing-4); }
+  .changes th, .changes td {
+    border-block-end: 1px solid var(--ov-border-subtle);
+    padding: var(--ov-spacing-4);
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+
+  .changes pre { margin: 0; white-space: pre-wrap; }
+  .retained { margin: 0; overflow-wrap: anywhere; }
+}

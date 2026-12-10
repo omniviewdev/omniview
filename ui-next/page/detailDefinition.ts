@@ -148,8 +148,8 @@ export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTa
 type DetailOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
 
 /**
- * What a tab shows. The Overview is typed data the page lays out; any other tab is the plugin's own content, drawn as given. `kind: 'overview'` here is the typed content of a TAB, which any tab of a detail page or of an overview page may hold: it is neither the kind of an overview PAGE (`OverviewPageV1`) nor the id of a tab
- * a plugin happens to call "overview" (`DetailTab.id`).
+ * What a tab shows. An Overview is typed data; custom content is drawn as given. An admitted manifest editor
+ * uses a private host surface. `kind: 'overview'` names a content shape, not the page kind or a plugin's tab id.
  */
 export type DetailTabContent =
   | {
@@ -165,6 +165,11 @@ export type DetailTabContent =
     readonly content: ReactNode;
     /** Fill the remaining page height. The content owns its own scrolling. */
     readonly fill?: boolean | undefined;
+  }
+  | {
+    readonly kind: 'manifest-editor';
+    /** The local-only tab content when the private surface cannot be opened. */
+    readonly content: ReactNode;
   };
 
 /** The object, as the page draws it: the header, the counts of the tabs, and what each tab shows. A function of the object alone. */
