@@ -171,6 +171,75 @@ func TestSourceRecordsCarryVisualsAndDropUndeclaredFacts(t *testing.T) {
 	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
 }
 
+func TestSourceViewWithdrawsAddressSidecarsWithoutReplacingProducer(t *testing.T) {
+	var demoted atomic.Bool
+	catalog := func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		current, err := visualCatalog(ctx, request)
+		current.Types = current.Types[:1] // No related visual-demand sources.
+		if demoted.Load() {
+			pod := &current.Types[0]
+			pod.Representations = append(pod.Representations, resourcev2.Representation{ID: "other-format", Revision: "other-r1"})
+			pod.DefaultRepresentation = "other-format"
+			current.Revision = "presentation-only"
+		}
+		return current, err
+	}
+	ctrl, events, provider, resolved, engine, _ := visualFixtureWith(t, catalog)
+	target := resolved.Target
+	ctx := testInvocationContext()
+	openView := func() HostSourceViewOpened {
+		view := sourceTestOpen(t, ctrl, resolved)
+		t.Cleanup(func() { require.NoError(t, ctrl.CloseSourceView(ctx, "p1", view.ViewID)) })
+		return view
+	}
+	snapshot := func(view HostSourceViewOpened) HostRecord {
+		record := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+			return e.Kind == "snapshot" && len(e.Records) == 1
+		}).Records[0]
+		waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+			return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
+		})
+		return record
+	}
+	first := openView()
+	producer := sourceNextOpen(t, provider)
+	sourceSend(producer.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{
+		Observations: []resourcev2.SourceObservation{tiered(target, "pod", "gold", nil)},
+	}})
+	sourceSend(producer.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+	ordinary := snapshot(first)
+	require.NotNil(t, ordinary.Visuals)
+
+	demoted.Store(true)
+	second := openView()
+	require.Nil(t, snapshot(second).Visuals)
+	_, held := engine.Facts(ordinary.AddressKey)
+	require.False(t, held, "a demoted producer cannot contribute held facts")
+	states, err := ctrl.GetSourceStates(ctx, "p1", target.Route)
+	require.NoError(t, err)
+	require.Empty(t, states.Types, "the demoted producer no longer participates in connection status")
+	withdrawn := events.EventsWithKey(EventSourceState)
+	require.NotEmpty(t, withdrawn)
+	state, ok := withdrawn[len(withdrawn)-1].Data[0].(HostSourceStateEvent)
+	require.True(t, ok)
+	require.Equal(t, sourceStateClosed, state.Status.State)
+	require.Equal(t, sourceCountUnknown, state.Status.Count.Kind)
+
+	demoted.Store(false)
+	third := openView()
+	require.Nil(t, snapshot(third).Visuals, "a running isolated producer cannot become a public sidecar lane")
+	sourceSend(producer.stream, upsert(tiered(target, "later", "gold", nil)))
+	for _, view := range []HostSourceViewOpened{first, second, third} {
+		update := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+			return e.Kind == "changes" && len(e.Upserts) == 1
+		})
+		require.Equal(t, "later", update.Upserts[0].Record.Reference.Address.ID)
+		require.Nil(t, update.Upserts[0].Visuals)
+	}
+	require.Len(t, events.EventsWithKey(EventSourceState), len(withdrawn))
+	require.Empty(t, provider.opens, "presentation changes must never open a second producer")
+}
+
 func controllerLink(target resourcev2.ReadTarget, id, uid string) resourcev2.DerivedLink {
 	return resourcev2.DerivedLink{Relation: resourcev2.LinkRelationController, UID: uid, Target: resourcev2.ResourceReference{
 		Address: resourcev2.ResourceAddress{Provider: target.Provider, Authority: target.Authority, Type: visualOwnerType, ID: id, Scope: []resourcev2.ScopeEntry{}},

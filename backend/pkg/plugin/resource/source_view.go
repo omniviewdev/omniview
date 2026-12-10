@@ -59,7 +59,6 @@ type sourceView struct {
 	snapshotTarget      resourcev2.ReadTarget
 	snapshotBinding     resourcev2.Representation
 	snapshotGeneration  string
-	snapshotSidecars    bool
 	retryCancel         chan struct{}
 	snapshotMode        string
 }
@@ -563,7 +562,6 @@ func (v *sourceView) syncLocked(reason string) {
 	v.snapshot = make([]sourceMember, 0, count)
 	v.snapshotTarget = v.session.target
 	v.snapshotGeneration = v.session.pluginGeneration.generationID
-	v.snapshotSidecars = !v.session.isolated
 	if len(v.session.members) > 0 {
 		v.snapshotBinding = v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
 	}
@@ -786,7 +784,7 @@ func (v *sourceView) changesLocked(members []sourceMember, refs []resourcev2.Res
 		v.queue = append(v.queue, queuedSourceViewEvent{
 			event: event, bytes: size, transient: transient, members: owned,
 			target: v.session.target, binding: v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation,
-			generation: v.session.pluginGeneration.generationID, sidecars: !v.session.isolated,
+			generation: v.session.pluginGeneration.generationID, sidecars: false,
 		})
 		v.bytes += size
 		transient = 0
@@ -881,7 +879,6 @@ func (v *sourceView) emitLoop() {
 						item.event.Kind = "snapshot"
 						item.transient = transient
 						item.target, item.binding, item.generation = v.snapshotTarget, v.snapshotBinding, v.snapshotGeneration
-						item.sidecars = v.snapshotSidecars
 						// Transfer references into a bounded chunk. A concurrent reset
 						// cannot release these handles or retain the full snapshot array.
 						item.members = append([]sourceMember(nil), v.snapshot[v.snapshotOffset:end]...)
@@ -923,6 +920,7 @@ func (v *sourceView) emitLoop() {
 			v.mu.Unlock()
 			func() {
 				defer item.release(v.transientLedger)
+				item.sidecars = len(item.members) != 0 && !v.session.isolated.Load()
 				event, err := item.materialize(v.ctrl, v.owner, v.targetID)
 				if err != nil {
 					v.logError("materialize", err)
@@ -933,6 +931,13 @@ func (v *sourceView) emitLoop() {
 				if revision != v.deliveryRevision && event.Kind != "reset" {
 					v.mu.Unlock()
 					return
+				}
+				if item.sidecars && v.session.isolated.Load() {
+					for _, rows := range [][]HostRecord{event.Records, event.Upserts} {
+						for i := range rows {
+							v.ctrl.attachRecordSidecars(&rows[i], false)
+						}
+					}
 				}
 				if retirement != nil {
 					v.snapshotStatus = nil

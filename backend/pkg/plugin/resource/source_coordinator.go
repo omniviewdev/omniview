@@ -170,26 +170,32 @@ func newSourceCoordinator(c *controller) *sourceCoordinator {
 	return sc
 }
 func (sc *sourceCoordinator) emitSourceState(s *sourceSession) {
-	if s.isolated {
-		return
+	if !s.isolated.Load() {
+		sc.publishSourceState(s, s.status)
 	}
+}
+
+func (sc *sourceCoordinator) publishSourceState(s *sourceSession, publication HostSourceStatus) {
 	key := sourceStateKey{pluginID: s.pluginID, route: s.target.Route, kind: s.target.Type}
 	sc.stateMu.Lock()
 	defer sc.stateMu.Unlock()
-	if sc.states == nil {
-		sc.states = make(map[sourceStateKey]*sourceAggregate)
-	}
 	aggregate := sc.states[key]
 	if aggregate == nil {
+		if publication.State == sourceStateClosed {
+			return
+		}
+		if sc.states == nil {
+			sc.states = make(map[sourceStateKey]*sourceAggregate)
+		}
 		aggregate = &sourceAggregate{sessions: make(map[*sourceSession]HostSourceStatus)}
 		sc.states[key] = aggregate
 	}
-	delete(sc.policyFailures, key)
 	previous, hadPrevious := aggregate.status, aggregate.selected != nil
-	if s.status.State == "closed" {
+	if publication.State == sourceStateClosed {
 		delete(aggregate.sessions, s)
 	} else {
-		aggregate.sessions[s] = s.status
+		delete(sc.policyFailures, key)
+		aggregate.sessions[s] = publication
 	}
 	selected := aggregate.selected
 	status, ok := aggregate.sessions[selected]
@@ -203,7 +209,10 @@ func (sc *sourceCoordinator) emitSourceState(s *sourceSession) {
 	}
 	aggregate.selected = selected
 	if selected == nil {
-		status = s.status
+		status = publication
+		if failure, hasFailure := sc.policyFailures[key]; hasFailure {
+			status = failure
+		}
 		delete(sc.states, key)
 	}
 	aggregate.status = status
@@ -271,8 +280,7 @@ func boundSourceKey(pluginID, owner string, target resourcev2.ReadTarget, mode s
 	// Native identity and the selected body format form a stable lookup key.
 	// SDK comparison below admits the exact operation/scope contract; unrelated
 	// capabilities, defaults, presentation and catalog revisions are not keys.
-	sidecars := addressSidecarRepresentation(binding.Descriptor, target.Representation)
-	b, err := json.Marshal([]any{sourceKey(pluginID, owner, target, mode), binding.Representation, binding.Epoch, sidecars})
+	b, err := json.Marshal([]any{sourceKey(pluginID, owner, target, mode), binding.Representation, binding.Epoch})
 	if err != nil {
 		logging.Default().Debugw(
 			context.Background(),
@@ -459,7 +467,8 @@ retry:
 	s := new(sourceSession)
 	s.coordinator, s.key, s.pluginID, s.owner = sc, key, pluginID, owner
 	s.target, s.mode, s.queryOnly, s.opener = target, mode, queryOnly, opener
-	s.isolated, s.retained = isolated, held
+	s.isolated.Store(isolated)
+	s.retained = held
 	s.pluginGeneration, s.ctx, s.cancel = generation, opctx, cancel
 	cancel = nil // The session now owns producer cancellation.
 	s.members = make(map[string]sourceMember)
@@ -477,7 +486,7 @@ func (s *sourceSession) initDelivery(links linkAuthorities) {
 	if !s.queryOnly {
 		s.views = make(map[string]*sourceView)
 	}
-	if !s.isolated {
+	if !s.isolated.Load() {
 		s.visuals, s.links = s.coordinator.ctrl.newVisualHolder(s.owner), links
 	}
 }
@@ -553,7 +562,13 @@ func (sc *sourceCoordinator) checkAcquisitionLocked(opctx context.Context, inter
 
 func (sc *sourceCoordinator) joinAcquisition(interest *sourceInterest, s *sourceSession, key string, target resourcev2.ReadTarget, binding sourceBinding, admission catalogAdmission) (bool, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	var disablePublication bool
+	defer func() {
+		if disablePublication {
+			s.stopAddressPublicationLocked()
+		}
+		s.mu.Unlock()
+	}()
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
 	if sc.sessions[key] != s {
@@ -574,6 +589,7 @@ func (sc *sourceCoordinator) joinAcquisition(interest *sourceInterest, s *source
 		return false, errSourceReadClosed
 	}
 	interest.session, interest.target, interest.readAdmission = s, target, admission
+	disablePublication = !addressSidecarRepresentation(binding.Descriptor, target.Representation)
 	return true, nil
 }
 
@@ -1064,13 +1080,17 @@ func (c *controller) GetSourceStates(
 	c.sources.mu.Lock()
 	var sessions []*sourceSession
 	for _, s := range c.sources.sessions {
-		if !s.isolated && s.pluginID == pluginID && s.target.Route == route {
+		if !s.isolated.Load() && s.pluginID == pluginID && s.target.Route == route {
 			sessions = append(sessions, s)
 		}
 	}
 	c.sources.mu.Unlock()
 	for _, s := range sessions {
 		s.mu.Lock()
+		if s.isolated.Load() {
+			s.mu.Unlock()
+			continue
+		}
 		status := s.status
 		resourceType := s.target.Type
 		if old, ok := out.Types[resourceType]; !ok || sourceStateRank(status.State) > sourceStateRank(old.State) || (sourceStateRank(status.State) == sourceStateRank(old.State) && preferred[resourceType] == s) {
@@ -1099,13 +1119,13 @@ func (c *controller) RetryConnectionSources(
 	c.sources.mu.Lock()
 	var sessions []*sourceSession
 	for _, s := range c.sources.sessions {
-		if !s.isolated && s.pluginID == pluginID && s.target.Route == route {
+		if !s.isolated.Load() && s.pluginID == pluginID && s.target.Route == route {
 			sessions = append(sessions, s)
 		}
 	}
 	c.sources.mu.Unlock()
 	for _, s := range sessions {
-		if !c.sources.retryBinding(s) {
+		if !s.isolated.Load() && !c.sources.retryBinding(s) {
 			s.refresh()
 		}
 	}

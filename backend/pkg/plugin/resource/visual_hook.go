@@ -251,6 +251,7 @@ func addressSidecarRepresentation(descriptor resourcev2.ResourceType, representa
 func (c *controller) attachRecordSidecars(row *HostRecord, allowed bool) {
 	row.addressSidecars = allowed
 	if !allowed {
+		row.Visuals = nil
 		row.facts = nil
 		return
 	}

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,6 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -28,6 +30,7 @@ const (
 	sourceStateFinished           = "finished"
 	sourceStateResetRequired      = "resetRequired"
 	sourceCountUnknown            = "unknown"
+	sourceStateClosed             = "closed"
 	maxSourceMemberRevisionDigits = 20 // Longest decimal representation of a uint64.
 	sourceStaleMapCompactRatio    = 4  // Rebuild only when the surviving table is at most a quarter full.
 )
@@ -38,7 +41,7 @@ type sourceSession struct {
 	target               resourcev2.ReadTarget
 	mode                 string
 	queryOnly            bool
-	isolated             bool
+	isolated             atomic.Bool // Once isolated, a producer never publishes address-wide data.
 	retained             bool
 	opener               resourcev2.SourceStreamOpener
 	pluginGeneration     *pluginState
@@ -239,11 +242,6 @@ func (s *sourceSession) sourceCatalog(ctx context.Context, request resourcev2.So
 	if err != nil {
 		return resourcev2.Catalog{}, resourcev2.ResourceType{}, err
 	}
-	if !s.isolated {
-		if err = s.coordinator.observeConnectionPolicies(ctx, s.pluginID, target.Route, catalog, admission); err != nil {
-			return resourcev2.Catalog{}, resourcev2.ResourceType{}, err
-		}
-	}
 	accepted := resourcev2.WithCatalogRevision(ctx, binding.CatalogRevision)
 	if err := resourcev2.CheckSourceCatalog(accepted, catalog, request, binding.Descriptor); err != nil {
 		return resourcev2.Catalog{}, resourcev2.ResourceType{}, err
@@ -260,10 +258,52 @@ func (s *sourceSession) sourceCatalog(ctx context.Context, request resourcev2.So
 		operation = target
 	}
 	descriptor, err := resourcev2.AdmitCatalogOperation(catalog, operation)
-	if err == nil && !s.queryOnly && s.isolated == addressSidecarRepresentation(descriptor, target.Representation) {
-		err = resourcev2.NewError("RESET_REQUIRED", "Resource representation visibility changed.")
+	if err == nil {
+		s.observePublicationPolicy(request.Generation, descriptor, target.Representation)
+		if !s.isolated.Load() {
+			err = s.coordinator.observeConnectionPolicies(ctx, s.pluginID, target.Route, catalog, admission)
+		}
 	}
 	return catalog, descriptor, err
+}
+
+func (s *sourceSession) observePublicationPolicy(generation string, descriptor resourcev2.ResourceType, representation string) {
+	if s.isolated.Load() || addressSidecarRepresentation(descriptor, representation) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.closed && s.generation == generation {
+		s.stopAddressPublicationLocked()
+	}
+}
+
+// Changing the catalog's presentation selection can withdraw publication
+// without changing the admitted source contract or losing renderer interest.
+func (s *sourceSession) stopAddressPublicationLocked() {
+	if s.isolated.Swap(true) {
+		return
+	}
+	s.visualDetachLocked()
+	s.visuals, s.links = nil, linkAuthorities{resolver: nil, plugin: "", connection: ""}
+	status := HostSourceStatus{
+		State: sourceStateClosed, Mode: s.mode, Continuity: "", Coverage: nil, Error: nil,
+		Count: resourcev2.Count{Kind: sourceCountUnknown, Value: nil},
+	}
+	s.coordinator.publishSourceState(s, status)
+}
+
+func (s *sourceSession) needsFiniteSourceGrants(ctx context.Context) bool {
+	if s.queryOnly {
+		return true
+	}
+	if !s.isolated.Load() {
+		return false
+	}
+	// A previously ordinary QueryOnce may acquire just as the provider
+	// demotes the selected representation. It still needs a dispatch fence.
+	request, _ := invocation.FromContext(ctx)
+	return request.Operation() == finiteQueryOperation
 }
 
 func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOpenRequest, done chan struct{}, opener resourcev2.SourceStreamOpener, expected *pluginState) {
@@ -291,7 +331,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 		}
 		return
 	}
-	if s.queryOnly {
+	if s.needsFiniteSourceGrants(operationCtx) {
 		if err = s.coordinator.ctrl.checkFiniteSourceGrants(operationCtx, s.pluginID, request.Target, s.retained); err != nil {
 			s.receiveError(request.Generation, err)
 			return

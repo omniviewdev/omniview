@@ -401,7 +401,7 @@ func decodeObservedBody(session *sourceSession, member sourceMember) (resourcev2
 }
 
 func observedSessionCurrent(session *sourceSession, pluginID, owner string, route resourcev2.AccessRoute, generation *pluginState, catalog resourcev2.Catalog) bool {
-	if session.isolated {
+	if session.isolated.Load() {
 		return false
 	}
 	binding, ok := session.ctx.Value(sourceBindingKey{}).(sourceBinding)
