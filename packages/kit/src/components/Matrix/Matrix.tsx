@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import type { ChipTone } from '../Chip';
@@ -27,7 +27,7 @@ export type MatrixMark = {
 export type MatrixHeader = {
   /** Names the row or the column to `cell`, and keys it. Unique among the rows, or among the columns. */
   readonly id: string;
-  /** The name. A row or an upright column cuts long text in the middle; an expanded column shows the full name on a slope. */
+  /** The name. A row or an upright column cuts long text in the middle; an expanded column shows the full name horizontally. */
   readonly label: string;
   /** Where the name goes: it is a link to the destination, through the window's `LinkProvider`. Absent: text. */
   readonly to?: LinkTarget | undefined;
@@ -42,12 +42,14 @@ export type MatrixProps = {
   readonly label: string;
   /** What the rows are ("Units"): printed in the corner. An empty string omits the visible heading; assistive technology still names the target column. */
   readonly corner: string;
+  /** A control for this view, in the existing row-header corner. With a control the header remains available even when the current view has no rows or columns. */
+  readonly cornerControl?: ReactNode;
   readonly rows: readonly MatrixHeader[];
   readonly columns: readonly MatrixHeader[];
-  /** By default the matrix fits its content. `expanded` fills its container and angles column labels over their marks. Both layouts scroll when necessary. */
+  /** By default the matrix fits its content. `expanded` fills its container with horizontal column labels. Both layouts scroll when necessary. */
   readonly layout?: 'content' | 'expanded' | undefined;
-  /** The relation of one row to one column, by their ids: a mark, several marks, or `null` for none (a dash). Called once for each pair on every render, so it must be cheap and have no effect. */
-  readonly cell: (row: string, column: string) => MatrixMark | readonly MatrixMark[] | null;
+  /** A mark (or several) at a pair of ids, `null` for an unmarked pair (a dash), or `Matrix.notApplicable` when the relation is impossible (a shaded cell). Called once per pair; keep it cheap and without effects. */
+  readonly cell: (row: string, column: string) => MatrixMark | readonly MatrixMark[] | 'not-applicable' | null;
 } & DataAttributes;
 
 /** How many marks a cell draws before it counts the rest. */
@@ -129,14 +131,9 @@ function RowName({ header }: { readonly header: MatrixHeader }) {
   );
 }
 
-/** The glyph stays upright. Only the name (including its link) turns with the layout. */
-function ColumnName({ header, upright, expanded }: { readonly header: MatrixHeader; readonly upright: boolean; readonly expanded: boolean }) {
+/** The glyph stays upright, even when the default layout turns a long name. */
+function ColumnName({ header, upright }: { readonly header: MatrixHeader; readonly upright: boolean }) {
   const name = upright ? <MiddleEllipsis {...dataAttributes(tip(header.label))}>{header.label}</MiddleEllipsis> : header.label;
-  const text = (
-    <span className={styles.headingText} data-ov-part="heading-text">
-      {header.to === undefined ? name : <Link to={header.to}>{name}</Link>}
-    </span>
-  );
   return (
     <span {...dataAttributes(upright ? tip(header.label) : {})} className={styles.heading} data-ov-part="heading">
       {header.visual === undefined ? null : (
@@ -144,7 +141,9 @@ function ColumnName({ header, upright, expanded }: { readonly header: MatrixHead
           <ResourceGlyph visual={header.visual.visual} type={header.visual.type} fallback={fallbackOf(header.visual)} size={16} />
         </span>
       )}
-      {expanded ? <span className={styles.slope}>{text}</span> : text}
+      <span className={styles.headingText} data-ov-part="heading-text">
+        {header.to === undefined ? name : <Link to={header.to}>{name}</Link>}
+      </span>
     </span>
   );
 }
@@ -171,11 +170,16 @@ function MatrixRows({ rows, columns, cell, grouped }: Pick<MatrixProps, 'rows' |
             </th>
           ) : null}
           <th className={styles.rowHeader} scope="row" data-ov-part="row-header"><RowName header={row} /></th>
-          {columns.map((column) => (
-            <td key={column.id} className={styles.cell} data-ov-part="cell">
-              <Relation row={row} column={column} value={cell(row.id, column.id)} />
-            </td>
-          ))}
+          {columns.map((column) => {
+            const value = cell(row.id, column.id);
+            return value === Matrix.notApplicable ? (
+              <td key={column.id} className={styles.cell} data-ov-part="cell" data-ov-state={value} aria-label={`${row.label}, ${column.label}: not applicable`} data-ov-tip="Not applicable" />
+            ) : (
+              <td key={column.id} className={styles.cell} data-ov-part="cell">
+                <Relation row={row} column={column} value={value} />
+              </td>
+            );
+          })}
         </tr>,
       );
     }
@@ -187,31 +191,33 @@ function MatrixRows({ rows, columns, cell, grouped }: Pick<MatrixProps, 'rows' |
   return bodies;
 }
 
-function MatrixView({ label, corner, rows, columns, layout, cell, ...rest }: MatrixProps): ReactElement | null {
-  if (rows.length === 0 || columns.length === 0) {
+function MatrixView({ label, corner, cornerControl, rows, columns, layout, cell, ...rest }: MatrixProps): ReactElement | null {
+  const hasCells = rows.length > 0 && columns.length > 0;
+  const hasControl = Boolean(cornerControl);
+  if (!hasCells && !hasControl) {
     return null;
   }
 
-  const expanded = layout === 'expanded';
-  const grouped = rows.some((row) => row.group !== undefined);
-  const upright = !expanded && columns.some((column) => Array.from(column.label.trim()).length > LEVEL_NAME_LENGTH);
+  const grouped = hasCells && rows.some((row) => row.group !== undefined);
+  const upright = layout !== 'expanded' && columns.some((column) => Array.from(column.label.trim()).length > LEVEL_NAME_LENGTH);
+  const cornerName = corner === '' ? <span className={styles.visuallyHidden}>Target</span> : corner;
   return (
     <div {...dataAttributes(rest)} className={styles.root} role="region" aria-label={label} tabIndex={0} data-ov-part="matrix" data-ov-layout={layout}>
       <table className={styles.table} aria-label={label} data-ov-vertical={upright ? 'true' : undefined}>
         <thead>
           <tr>
             {grouped ? <th className={styles.groupCorner} scope="col" data-ov-part="group-corner"><span className={styles.visuallyHidden}>Group</span></th> : null}
-            <th className={styles.corner} scope="col" data-ov-part="corner">
-              {corner === '' ? <span className={styles.visuallyHidden}>Target</span> : corner}
+            <th className={styles.corner} scope="col" data-ov-part="corner" aria-label={hasControl ? corner || 'Target' : undefined}>
+              {hasControl ? <div className={styles.cornerControl} data-ov-part="corner-control">{cornerName}{cornerControl}</div> : cornerName}
             </th>
             {columns.map((column) => (
               <th key={column.id} className={styles.column} scope="col" data-ov-part="column">
-                <ColumnName header={column} upright={upright} expanded={expanded} />
+                <ColumnName header={column} upright={upright} />
               </th>
             ))}
           </tr>
         </thead>
-        <MatrixRows rows={rows} columns={columns} cell={cell} grouped={grouped} />
+        {hasCells ? <MatrixRows rows={rows} columns={columns} cell={cell} grouped={grouped} /> : null}
       </table>
     </div>
   );
@@ -220,11 +226,13 @@ function MatrixView({ label, corner, rows, columns, layout, cell, ...rest }: Mat
 /**
  * A table of relations: each cell holds one or more named marks, or a dash for none. Row names stay in view in a keyboard-scrollable region. The default layout fits its
  * content; a column name longer than twelve characters turns the column names upright and cuts them in the middle at 96 px, with a tip for the full name. The expanded
- * layout fills the available width and angles the full column names. Headers may have links and glyphs. Rows may share a group; a mark may open a preview of its own values.
- * It draws nothing without a row or a column. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * layout fills the available width and keeps the full column names horizontal. Headers may have links and glyphs. Rows may share a group; a mark may open a preview of its own values.
+ * Without a row or a column it draws only a header if there is a corner control; otherwise nothing. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
 export const Matrix: {
   (props: MatrixProps): ReactElement | null;
   /** The host supports details on individual marks; a consumer relying on those details can detect an older host. */
   readonly supportsCellDetails: true;
-} = Object.assign(MatrixView, { supportsCellDetails: true as const });
+  /** A known-impossible relation, distinct from an absent mark. Returning it does not allocate a mark, a component or a focus target. */
+  readonly notApplicable: 'not-applicable';
+} = Object.assign(MatrixView, { supportsCellDetails: true as const, notApplicable: 'not-applicable' as const });

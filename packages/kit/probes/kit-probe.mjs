@@ -950,6 +950,10 @@ async function containerPartsV2(page, where) {
       const table = region.querySelector('table');
       const head = [...table.querySelectorAll('thead [data-ov-part="column"]')];
       const expanded = region.getAttribute('data-ov-layout') === 'expanded';
+      const scope = region.querySelector('[data-ov-part="corner-control"] [role="radiogroup"]');
+      const unavailable = table.querySelector('td[data-ov-state="not-applicable"]');
+      const dash = [...table.querySelectorAll('td')].find((td) => td.textContent === '—');
+      const paint = (cell) => [getComputedStyle(cell).backgroundColor, getComputedStyle(cell).backgroundImage].join(' ');
       return {
         example: region.closest('[data-example]').getAttribute('data-example'),
         frame: rect(region.parentElement),
@@ -957,6 +961,8 @@ async function containerPartsV2(page, where) {
         table: rect(table),
         scrolls: region.scrollWidth > region.clientWidth + 1,
         upright: table.getAttribute('data-ov-vertical') === 'true',
+        scope: scope === null ? null : { box: rect(scope), corner: rect(scope.closest('th')), options: [...scope.querySelectorAll('[role="radio"]')].map(rect) },
+        distinguishesUnavailable: unavailable !== null && dash !== undefined && paint(unavailable) !== paint(dash),
         rows: [...table.querySelectorAll('tbody tr')].map((tr) => {
           const target = tr.querySelector('[scope="row"]');
           const group = tr.querySelector('[scope="rowgroup"]');
@@ -978,8 +984,8 @@ async function containerPartsV2(page, where) {
             start: start === undefined ? null : { box: rect(start), text: start.getAttribute('data-ov-text'), cut: start.scrollHeight > start.clientHeight + 1, overflow: getComputedStyle(start).textOverflow },
             end: end === undefined ? null : { box: rect(end), text: end.getAttribute('data-ov-text') },
           };
-          // Follow the ink, not the CSS transform: in a sloped name the last letter is both above and to the right of the first.
-          let slope = null;
+          // Measure the first and last letters as actually drawn, including long names that would turn upright by default.
+          let advance = null;
           if (expanded) {
             const node = document.createTreeWalker(th.querySelector('[data-ov-part="heading-text"]'), NodeFilter.SHOW_TEXT).nextNode();
             if (node !== null && node.length > 1) {
@@ -991,10 +997,10 @@ async function containerPartsV2(page, where) {
               };
               const first = letter(0);
               const last = letter(node.length - 1);
-              slope = { x: (last.left + last.right - first.left - first.right) / 2, y: (last.top + last.bottom - first.top - first.bottom) / 2 };
+              advance = { x: (last.left + last.right - first.left - first.right) / 2, y: (last.top + last.bottom - first.top - first.bottom) / 2 };
             }
           }
-          return { cell: rect(th), label: th.textContent, heading: piece('heading'), glyph: piece('glyph'), text: piece('heading-text'), link: piece('link'), cut, slope };
+          return { cell: rect(th), label: th.textContent, heading: piece('heading'), glyph: piece('glyph'), text: piece('heading-text'), link: piece('link'), cut, advance };
         }),
       };
     });
@@ -1135,15 +1141,17 @@ async function containerPartsV2(page, where) {
     }
     if (matrix.example === 'Matrix/Expanded' || matrix.example === 'Matrix/ExpandedWide') {
       if (!near(matrix.region.width, matrix.frame.width, 1)) fail(where, `${matrix.example}: the region does not fill its frame`);
-      for (const { cell, label, text, glyph, slope } of matrix.headings) {
-        const tilt = slope === null ? 0 : Math.atan2(-slope.y, slope.x) * 180 / Math.PI;
-        if (!near(tilt, 20, 1.5)) fail(where, `${matrix.example}: "${label}" is tilted ${tilt.toFixed(1)} degrees, expected 20 from horizontal`);
-        if (text === null || !near(centre(text, 'x'), centre(cell, 'x'), 1) || text.left < cell.left - 1 || text.right > cell.right + 1 || text.top < cell.top - 1 || text.bottom > (glyph?.top ?? cell.bottom) + 1) fail(where, `${matrix.example}: "${label}" is not wholly over its own column`);
+      for (const { cell, label, text, advance } of matrix.headings) {
+        if (advance === null || advance.x <= 0 || !near(advance.y, 0, 0.5)) fail(where, `${matrix.example}: "${label}" does not read horizontally`);
+        if (text === null || text.left < cell.left - 1 || text.right > cell.right + 1 || text.top < cell.top - 1 || text.bottom > cell.bottom + 1) fail(where, `${matrix.example}: "${label}" is not wholly over its own column`);
       }
       if (matrix.example === 'Matrix/Expanded') {
         if (matrix.scrolls || !near(matrix.table.width, matrix.region.width, 1)) fail(where, `${matrix.example}: the table should fill the region without scrolling`);
         if (!matrix.rows.some((row) => row.withinGroup)) fail(where, `${matrix.example}: no multi-row group exercises the row dividers`);
-        if (matrix.headings.some(({ cell }) => cell.height > 60)) fail(where, `${matrix.example}: the short tilted names occupy more than 60 px of height`);
+        if (matrix.headings.some(({ cell }) => cell.height > 30)) fail(where, `${matrix.example}: headers are taller than one line of controls`);
+        if (!matrix.distinguishesUnavailable) fail(where, `${matrix.example}: an impossible relation has the same fill as an unmarked one`);
+        const scope = matrix.scope;
+        if (scope === null || scope.options.length !== 2 || scope.options.some((box) => box.left < Math.max(scope.box.left, scope.corner.left) - 1 || box.right > Math.min(scope.box.right, scope.corner.right) + 1 || box.top < scope.corner.top - 1 || box.bottom > scope.corner.bottom + 1)) fail(where, `${matrix.example}: the scope choices do not fit inside the corner`);
       }
     }
     if (matrix.example === 'Matrix/Default' && (!near(matrix.region.width, matrix.table.width, 1) || matrix.scrolls)) fail(where, `${matrix.example}: the region is ${matrix.region.width} wide, its table ${matrix.table.width}, and it ${matrix.scrolls ? 'scrolls' : 'does not scroll'}: a matrix is as wide as its content`);

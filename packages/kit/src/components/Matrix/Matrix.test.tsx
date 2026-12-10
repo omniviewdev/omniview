@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { LinkProvider, type LinkHandler } from '../Link';
@@ -55,6 +55,30 @@ describe('Matrix structure', () => {
     rerender(matrix({ columns: [] }));
     expect(container.firstChild).toBeNull();
   });
+
+  it('keeps a scope control in the same named corner even when its scope starts with no rows or columns', () => {
+    const grouped = ROWS.map((row) => ({ ...row, group: { id: 'run', label: 'Runtime' } }));
+    function Scope() {
+      const [all, setAll] = useState(false);
+      const toggle = () => {
+        setAll(!all);
+      };
+
+      return matrix({ corner: '', rows: all ? grouped : [], columns: all ? COLUMNS : [], cornerControl: <button type="button" onClick={toggle}>All units</button> });
+    }
+
+    render(<Scope />);
+    const button = within(screen.getByRole('columnheader', { name: 'Target' })).getByRole('button', { name: 'All units' });
+    expect(screen.getAllByRole('row')).toHaveLength(1);
+    button.focus();
+    fireEvent.click(button);
+    expect(screen.getAllByRole('row')).toHaveLength(1 + ROWS.length);
+    expect(document.activeElement).toBe(button);
+    expect(within(screen.getByRole('columnheader', { name: 'Target' })).getByRole('button')).toBe(button);
+    fireEvent.click(button);
+    expect(screen.getAllByRole('row')).toHaveLength(1);
+    expect(document.activeElement).toBe(button);
+  });
 });
 
 describe('Matrix cells', () => {
@@ -65,6 +89,15 @@ describe('Matrix cells', () => {
       ['api', 'config'], ['api', 'tls'], ['api', 'queue'],
       ['worker', 'config'], ['worker', 'tls'], ['worker', 'queue'],
     ]);
+  });
+
+  it('distinguishes an impossible intersection from an unmarked one without making the unavailable cell interactive', () => {
+    render(matrix({ cell: (row, column) => row === 'worker' && column === 'tls' ? Matrix.notApplicable : null }));
+    const unavailable = screen.getByRole('cell', { name: 'worker, tls: not applicable' });
+    expect(unavailable.textContent).toBe('');
+    expect(unavailable.tabIndex).toBe(-1);
+    expect(within(unavailable).queryByRole('button')).toBeNull();
+    expect(within(cellOf('api', 'tls') as HTMLElement).getByRole('img', { name: 'api, tls: none' }).textContent).toBe('—');
   });
 
   it('draws a mark as an image named by its label, with its glyph and its text, in the tone it has', () => {

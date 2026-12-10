@@ -2291,6 +2291,7 @@ export type MarkdownProps = {
 export const Matrix: {
     (props: MatrixProps): ReactElement | null;
     readonly supportsCellDetails: true;
+    readonly notApplicable: 'not-applicable';
 };
 
 // @public (undocumented)
@@ -2321,10 +2322,11 @@ export type MatrixMark = {
 export type MatrixProps = {
     readonly label: string;
     readonly corner: string;
+    readonly cornerControl?: ReactNode;
     readonly rows: readonly MatrixHeader[];
     readonly columns: readonly MatrixHeader[];
     readonly layout?: 'content' | 'expanded' | undefined;
-    readonly cell: (row: string, column: string) => MatrixMark | readonly MatrixMark[] | null;
+    readonly cell: (row: string, column: string) => MatrixMark | readonly MatrixMark[] | 'not-applicable' | null;
 } & DataAttributes;
 
 // @public (undocumented)

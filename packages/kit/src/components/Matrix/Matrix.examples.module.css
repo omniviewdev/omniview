@@ -14,4 +14,9 @@
   [data-example^='Matrix/'] {
     grid-column: span 2;
   }
+
+  /* Show the two-way scope and the data columns together at the detail pane's sample width. */
+  [data-example='Matrix/Expanded'] {
+    grid-column: 1 / -1;
+  }
 }

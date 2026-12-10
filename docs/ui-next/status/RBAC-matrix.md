@@ -1,13 +1,13 @@
-# Expanded matrices with grouped targets and cell details
+# Grouped permission matrix
 
-Host: `~/Repos/omniviewdev/worktrees/rbac-matrix-host`, branch `wip/ui-next-rbac-matrix-kit`. [Host PR #1063](https://github.com/omniviewdev/omniview/pull/1063). Consumer: `~/Repos/omniviewdev/worktrees/rbac-matrix-k8s`, from `origin/feature/ui-next`; [Kubernetes PR #377](https://github.com/omniviewdev/omniview-plugin-kubernetes/pull/377).
+[Host PR #1063](https://github.com/omniviewdev/omniview/pull/1063) supplies the kit component for [Kubernetes PR #377](https://github.com/omniviewdev/omniview-plugin-kubernetes/pull/377) on `feature/ui-next`.
 
-- 2026-12-10: The initial compact permission matrix matched live cluster rules, but left most of the page unused. The first expanded layout put names below the row title. The owner rejected that layout because its button and expanding list displaced adjacent rows.
-- 2026-12-10: The replacement uses consecutive row groups, a separate aligned target column, and no internal dividers in those two columns. Access cells retain their dividers. Expanded mode fills the available width; its headers tilt 20° from horizontal. The default layout remains content-width.
-- 2026-12-10: A constrained cell can supply exact values on its mark. Hover and focus preview them in an anchored panel; touch or click pins the panel. Only an open panel materializes its values. No row disclosure remains. The plugin checks support before rendering a grid with this contract.
+Expanded mode fills the available width. Its headers are horizontal. Group and target columns align, with dividers only between groups; access cells retain their dividers. The compact layout used by Pod views is unchanged.
 
-## Dev tools and checks
+A mark can show its values in a floating panel without moving the row. Hover and focus preview the panel; clicking or tapping pins it. Only an open panel reads the values. `Matrix.notApplicable` renders an inert shaded, hatched cell distinct from an unmarked relation. `cornerControl` puts a scope control in the existing header, including when no targets match.
 
-`kit verify`: 6,003 tests passed, including API and vocabulary checks. Scoped ESLint passed. The container probe checks geometry in Chromium and WebKit at 1440×900 and 1280×800. All matrix geometry assertions passed; the probe also reported unrelated fixture asset 404s. No native WKWebView run.
+## Verification
 
-Production React static rendering: 32 rows × 8 verbs, 12 warmups, median of 41 runs. Compact: 0.258 ms. Grouped expanded: 0.247 ms. Grouped expanded with one constrained mark referencing 5,000 names per row: 0.248 ms. Closed panels did not serialize the names. Host `uptime` immediately before measurement: `14:19 up 9 days, 21:01, 4 users, load averages: 16.55 9.17 6.90`. These are render timings under load, not browser paint times or a speedup claim.
+`kit verify`: 6,005 tests passed. Component typecheck, lint, and API report passed. Geometry assertions passed in Chromium and WebKit at 1440×900 and 1280×800. The surrounding fixture reports a missing-plugin-icon 404 unrelated to the matrix. Native WKWebView was not tested.
+
+Production React static rendering: 32 rows × 8 verbs, 12 warmups, median of 41 runs. Compact: 0.275 ms. Grouped expanded: 0.252 ms. Grouped expanded with one constrained mark referencing 5,000 names per row: 0.255 ms. Closed panels did not serialize the names. Host `uptime` immediately before measurement: `14:37 up 9 days, 21:19, 4 users, load averages: 21.34 10.09 7.85`. These are render timings under load, not browser paint times or a speedup claim.

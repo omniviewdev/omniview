@@ -68,6 +68,17 @@
     white-space: nowrap;
   }
 
+  .cornerControl {
+    display: flex;
+    align-items: center;
+    inline-size: max-content;
+    gap: var(--ov-spacing-8);
+  }
+
+  .root[data-ov-layout='expanded'] .cornerControl {
+    max-inline-size: 60cqi;
+  }
+
   /* A column is as wide as its mark or its name, whichever is more, and its name is centred over its marks. A head has 8 px of air at each side, so that the head of one glyph or one upright name is 32 px wide, which is a column of one
      mark (24 px at the least, with 4 px of air at each side in its cell): the columns of a matrix are never closer than that. */
   .column {
@@ -115,31 +126,10 @@
     display: block;
   }
 
-  .root[data-ov-layout='expanded'] .heading {
-    flex-direction: column-reverse;
-    vertical-align: bottom;
-  }
-
-  /* The advance of the real (horizontal) line gives the column its width. Its height on the slope is advance × sin(tilt)
-     plus the projected line thickness, reserved by the block padding. Rotating just the text leaves glyphs upright. */
-  .slope {
-    --_tilt: 20deg;
-
-    display: inline-grid;
-    box-sizing: content-box;
-    place-items: center;
-    inline-size: max-content;
-    aspect-ratio: 1 / sin(var(--_tilt));
-    padding-block: var(--ov-spacing-8);
-  }
-
-  .slope > .headingText {
-    transform: rotate(calc(-1 * var(--_tilt)));
-  }
-
   .root[data-ov-layout='expanded'] .column {
     padding-block: var(--ov-spacing-2);
     padding-inline: var(--ov-spacing-4);
+    vertical-align: middle;
   }
 
   /* A row: as high as a row of a list at the density in force, with a hairline under it and the hover of a row. The hover is a layer over each cell's own fill, so that the sticky name keeps its opaque surface. */
@@ -245,6 +235,19 @@
     padding-inline: var(--ov-spacing-4);
     text-align: center;
     white-space: nowrap;
+  }
+
+  /* No mark and no focus target: an impossible intersection is shaded and hatched, unlike the dash for a possible but
+     unmarked relation. The pattern survives the high-contrast themes whose window and inline fills are identical. */
+  .cell[data-ov-state='not-applicable'] {
+    background-color: var(--ov-bg-inline);
+    background-image: repeating-linear-gradient(135deg, transparent 0 7px, var(--ov-border-subtle) 7px 8px);
+  }
+
+  @media (forced-colors: active) {
+    .cell[data-ov-state='not-applicable']::before {
+      content: 'N/A';
+    }
   }
 
   /* A mark: a glyph and a short text on one line, a line high and at least as wide as a row's target, so that every column is as wide as its marks and no row grows; in the figures of a table, in the colour of its state. */

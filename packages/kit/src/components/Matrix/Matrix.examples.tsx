@@ -1,4 +1,5 @@
-import { LinkProvider, Matrix, type LinkHandler, type LinkTarget, type MatrixHeader, type MatrixMark } from '@omniviewdev/kit';
+import { LinkProvider, Matrix, SegmentedControl, type LinkHandler, type LinkTarget, type MatrixHeader, type MatrixMark } from '@omniviewdev/kit';
+import { useState } from 'react';
 import styles from './Matrix.examples.module.css';
 
 const hrefOf = (target: LinkTarget) => `#/${target.page}/${target.params?.name ?? ''}`;
@@ -103,13 +104,34 @@ const NAMED_SOURCES: readonly MatrixHeader[] = [
 ];
 
 const PROFILE_READ: MatrixMark = { label: 'Read for two profiles', icon: 'key-round', text: '2', tone: 'info', details: { label: 'Profiles', values: ['nightly-reporting', 'on-demand'] } };
+const RUNNING = GROUPED.slice(0, 2);
+const SCOPES = [{ value: 'declared', label: 'Declared' }, { value: 'discovered', label: 'Discovered' }] as const;
 
-/** A full-width table with aligned groups and targets. Hover, focus or press the keyed mark to inspect just that relation. */
-export const Expanded = () => (
-  <div className={styles.frame}>
-    <Matrix layout="expanded" label="Sources used by profile" corner="" rows={GROUPED} columns={NAMED_SOURCES} cell={(row, column) => row === 'api' && column === 'settings' ? PROFILE_READ : relation(row, column)} />
-  </div>
-);
+function profileUsage(row: string, column: string) {
+  if (row === 'api' && column === 'settings') {
+    return PROFILE_READ;
+  }
+
+  return row === 'worker' && column === 'tls' ? Matrix.notApplicable : relation(row, column);
+}
+
+/** Change the scope right in the corner. An unavailable source is shaded; a source that could be used but isn't has a dash. */
+export function Expanded() {
+  const [scope, setScope] = useState<'declared' | 'discovered'>('discovered');
+  return (
+    <div className={styles.frame}>
+      <Matrix
+        layout="expanded"
+        label="Sources used by profile"
+        corner=""
+        cornerControl={<SegmentedControl label="Unit scope" options={SCOPES} value={scope} onValueChange={setScope} />}
+        rows={scope === 'discovered' ? GROUPED : RUNNING}
+        columns={NAMED_SOURCES}
+        cell={profileUsage}
+      />
+    </div>
+  );
+}
 
 const SIBLINGS: readonly MatrixHeader[] = [
   { id: 'templates', label: 'nightly-report-templates', visual: { fallback: 'file-cog' } },
