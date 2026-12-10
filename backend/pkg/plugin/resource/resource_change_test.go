@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
@@ -107,28 +108,35 @@ func newChangeFixture(t *testing.T, kind string, configure func(*changeFixturePr
 		configure(provider)
 	}
 	registerMockPlugin(ctrl, "p1", provider)
-	target, err := ctrl.ResolveTarget(ctx, "p1", ResolveTargetRequest{
-		Route: resourcev2.AccessRoute{Connection: "conn-1"}, Type: kind, Representation: "native", Scope: all,
+	return (changeFixture{ctx: ctx, ctrl: ctrl, p: provider, events: events}).follow(t, kind, "conn-1")
+}
+
+func (f changeFixture) follow(t *testing.T, kind, connection string) changeFixture {
+	t.Helper()
+	all := resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}}
+	target, err := f.ctrl.ResolveTarget(f.ctx, "p1", ResolveTargetRequest{
+		Route: resourcev2.AccessRoute{Connection: connection}, Type: kind, Representation: "native", Scope: all,
 	})
 	require.NoError(t, err)
-	view, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+	view, err := f.ctrl.OpenSourceView(f.ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 	require.NoError(t, err)
 	require.Equal(t, resourcev2.SourceModeSnapshotAndUpdates, view.Mode)
-	t.Cleanup(func() { require.NoError(t, ctrl.CloseSourceView(context.WithoutCancel(ctx), "p1", view.ViewID)) })
-	require.NoError(t, ctrl.SyncSourceView(ctx, "p1", view.ViewID))
-	stream := sourceNextOpen(t, provider.scriptedSourceProvider).stream
+	t.Cleanup(func() { require.NoError(t, f.ctrl.CloseSourceView(context.WithoutCancel(f.ctx), "p1", view.ViewID)) })
+	require.NoError(t, f.ctrl.SyncSourceView(f.ctx, "p1", view.ViewID))
+	stream := sourceNextOpen(t, f.p.scriptedSourceProvider).stream
 	row := sourceTestRecord(target.Target, "selected", "original-uid")
 	revision := changeBaseline
 	row.SourceRevision = &revision
-	row.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: namespaces[0]}}
+	row.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "test-namespace"}}
 	sourceSend(stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(row)}}}})
 	sourceSend(stream, sourceBoundary(resourcev2.EnumerationExhausted))
-	snapshot := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshot" && len(e.Records) == 1 })
-	waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
+	snapshot := waitSourceView(t, f.events, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshot" && len(e.Records) == 1 })
+	waitSourceView(t, f.events, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
 	member := snapshot.Records[0]
-	proof := ExtensionRootProof{Owner: "p1", Connection: member.Route.Connection, Reference: member.Record.Reference,
+	f.proof = ExtensionRootProof{Owner: "p1", Connection: member.Route.Connection, Reference: member.Record.Reference,
 		ViewID: view.ViewID, ViewGeneration: snapshot.ViewGeneration + ":" + snapshot.MemberRevisions[0], RowKey: member.Key}
-	return changeFixture{ctx: ctx, ctrl: ctrl, p: provider, view: view, stream: stream, events: events, proof: proof}
+	f.stream, f.view = stream, view
+	return f
 }
 
 func changeWindowContext(ctx context.Context) context.Context {
@@ -136,11 +144,22 @@ func changeWindowContext(ctx context.Context) context.Context {
 	return invocation.NewScope(invocation.TrustedUI).Context(ctx)
 }
 
-type changeSurface struct{ events chan map[string]any }
+type changeSurface struct {
+	events chan map[string]any
+	hides  atomic.Int32
+	closes atomic.Int32
+}
 
-func (s changeSurface) place(*resourceEditorRect) bool { return true }
-func (s changeSurface) close()                         {}
-func (s changeSurface) send(packet any) bool {
+func (s *changeSurface) place(rect *resourceEditorRect) int {
+	if rect == nil {
+		s.hides.Add(1)
+	}
+	return 1
+}
+
+func (s *changeSurface) close() { s.closes.Add(1) }
+
+func (s *changeSurface) send(packet any) bool {
 	s.events <- packet.(map[string]any)
 	return true
 }
@@ -159,30 +178,37 @@ func nextEditorEvent(t *testing.T, events <-chan map[string]any) map[string]any 
 func (f changeFixture) session(t *testing.T) (*resourceEditorSession, <-chan map[string]any) {
 	t.Helper()
 	lifetime, cancel := context.WithCancel(f.ctx)
-	surface := changeSurface{make(chan map[string]any, 8)}
-	s := &resourceEditorSession{ctrl: f.ctrl, ctx: lifetime, cancel: cancel, surface: surface, emit: func(map[string]any) {}, changed: make(chan struct{}, 1),
-		watch: extensionRootWatch{kind: extensionRootReview, lifetime: lifetime, cancel: cancel}}
-	var err error
-	s.plan, err = f.ctrl.resourceEditorPlan(lifetime, f.proof, &s.watch)
+	surface := &changeSurface{events: make(chan map[string]any, 8)}
+	s := &resourceEditorSession{ctrl: f.ctrl, ctx: lifetime, cancel: cancel, surface: surface,
+		key: resourceEditorKey{"proof-window", uuid.NewString()}, wake: func() {}, changed: make(chan struct{}, 1)}
+	require.NoError(t, f.ctrl.editors.add(s))
+	b, initial, policy, err := s.loadSnapshot(lifetime, f.proof, nil)
 	require.NoError(t, err)
-	s.baseline, err = f.ctrl.readApplyBaseline(lifetime, &s.plan)
-	require.NoError(t, err)
-	t.Cleanup(func() { cancel(); s.watch.detach() })
+	s.snapshot, s.initial, s.policy = b, initial, policy
+	s.watchSnapshot(b)
+	t.Cleanup(func() { cancel(); s.dispose(); f.ctrl.editors.remove(s) })
 	s.visibility(true)
 	return s, surface.events
 }
 
+var editorTestRequestID atomic.Uint32
+
 func resourceEditorPacketFor(s *resourceEditorSession, operation, draft string) resourceEditorPacket {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return resourceEditorPacket{Op: operation, Lease: s.lease, Draft: draft, activated: true}
+	action := "review"
+	if !s.policy.decision.RequireReview {
+		action = "direct"
+	}
+	return resourceEditorPacket{Op: operation, Lease: s.lease, Draft: draft, Action: action,
+		PolicyStamp: s.policy.stamp, RequestID: editorTestRequestID.Add(1), activated: true}
 }
 
 func TestResourceEditorCommitsOnlyOriginalVisibleDraftOnce(t *testing.T) {
 	f := newChangeFixture(t, "native::Pod", nil)
 	s, events := f.session(t)
-	notifications := make(chan string, 2)
-	s.emit = func(event map[string]any) { notifications <- event["command"].(string) }
+	notifications := make(chan struct{}, 3)
+	s.wake = func() { notifications <- struct{}{} }
 	go s.run()
 	var dryRun, commit resourcev2.ApplyRequest
 	f.p.apply = func(ctx context.Context, req resourcev2.ApplyRequest) (resourcev2.ApplyResult, error) {
@@ -196,7 +222,7 @@ func TestResourceEditorCommitsOnlyOriginalVisibleDraftOnce(t *testing.T) {
 			// A source update caused by the write is not grounds to replay it.
 			record := changeResult(req).Record
 			sourceSend(f.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{
-				Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)},
+				Kind: resourcev2.SourceChangeRemove, Reference: &record.Reference,
 			}}}})
 			waitSourceView(t, f.events, f.view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "changes" })
 		}
@@ -213,15 +239,22 @@ func TestResourceEditorCommitsOnlyOriginalVisibleDraftOnce(t *testing.T) {
 	forged.activated = false
 	s.handle(forged)
 	require.Zero(t, f.p.commits.Load())
+	require.Equal(t, "REVIEW_CANCELLED", nextEditorEvent(t, events)["code"])
+	packet.RequestID = editorTestRequestID.Add(1)
 	s.handle(packet)
-	for _, want := range []string{"applied", "withdrawn"} {
+	for range 3 {
 		select {
-		case got := <-notifications:
-			require.Equal(t, want, got)
+		case <-notifications:
 		case <-time.After(3 * time.Second):
-			t.Fatalf("missing %s after the write's watch update", want)
+			t.Fatal("missing terminal receipt or withdrawal")
 		}
 	}
+	statuses := f.ctrl.editors.status(s.key, 0)
+	require.Len(t, statuses, 3)
+	require.Equal(t, "writePending", statuses[0].Command)
+	require.Equal(t, "applied", statuses[1].Command)
+	require.Equal(t, packet.RequestID, statuses[1].Attempt)
+	require.Equal(t, "withdrawn", statuses[2].Command)
 	s.handle(packet)
 	require.EqualValues(t, 1, f.p.commits.Load())
 	require.Equal(t, "18446744073709551615", commit.Input.Map["exact"].Uint)
@@ -253,7 +286,7 @@ func TestResourceEditorDifferentDraftAndHiddenLeaseCannotConfirm(t *testing.T) {
 				s.preview.expires = time.Time{}
 				s.mu.Unlock()
 			}
-			a, _ := s.begin(packet)
+			a, _, _ := s.begin(packet)
 			require.Nil(t, a)
 			require.Zero(t, f.p.commits.Load())
 		})
@@ -364,12 +397,13 @@ func TestResourceEditorLayoutCannotCarryWriteAuthority(t *testing.T) {
 		`{"confirm":{"previewId":"id","draft":"name: changed"}}`,
 		`{"open":{"sessionId":"id","root":{},"draft":"name: omitted"}}`,
 		`{"rect":{"sessionId":"id","required":false}}`,
+		`{"rect":{"sessionId":"id","focus":true}}`,
 	} {
 		var request resourceEditorLayoutRequest
 		require.Error(t, transportjson.Decode(payload, &request))
 	}
 	var request resourceEditorLayoutRequest
-	require.NoError(t, transportjson.Decode(`{"rect":{"sessionId":"id","revision":2,"x":231,"y":127,"width":911,"height":500,"viewportWidth":1300,"viewportHeight":800,"inspector":false,"panelHeight":0,"focus":true}}`, &request))
+	require.NoError(t, transportjson.Decode(`{"rect":{"sessionId":"id","revision":2,"x":231,"y":127,"width":911,"height":500,"viewportWidth":1300,"viewportHeight":800,"inspector":false,"panelHeight":0}}`, &request))
 	require.EqualValues(t, 2, request.Rect.Revision)
 }
 
@@ -417,15 +451,18 @@ func TestResourceEditorYAMLPreservesWideValuesAndRefusesUnsafeInput(t *testing.T
 }
 
 func TestResourceEditorPolicyContinuityTrustsOnlyExactCatalogIdentity(t *testing.T) {
-	plan := resourceChangePlan{proof: ExtensionRootProof{Owner: "owner"}, request: resourcev2.ApplyRequest{
+	plan := resourceChangePlan{proof: ExtensionRootProof{Owner: "kubernetes"}, request: resourcev2.ApplyRequest{
 		Route: resourcev2.AccessRoute{Connection: "conn"}, Representation: resourcev2.Representation{ID: "kubernetes.object.v1/apps/v1"},
-		Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Authority: "canonical", Provider: "provider", Type: "k8s:apps/deployments"}},
+		Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Authority: "canonical", Provider: "kubernetes", Type: "k8s:apps/deployments"}},
 	}}
 	uid := resourcev2.EnvironmentIdentity{Scheme: "kubernetes.namespace-uid.v1", ID: "cluster-a", Strength: resourcev2.EnvironmentStrong, Exclusive: true}
 	descriptor := resourcev2.ResourceType{Environment: []resourcev2.EnvironmentIdentity{uid}}
 	scope, gvr := resourceEditorPolicyTarget(&plan, descriptor)
 	require.NotEmpty(t, scope.Continuity)
 	require.Equal(t, "v1", gvr.Version)
+	plan.request.Reference.Address.Authority = "rotated-on-restart"
+	restarted, _ := resourceEditorPolicyTarget(&plan, descriptor)
+	require.Equal(t, scope, restarted)
 	uid.ID = "cluster-b"
 	descriptor.Environment = append(descriptor.Environment, uid)
 	ambiguous, _ := resourceEditorPolicyTarget(&plan, descriptor)

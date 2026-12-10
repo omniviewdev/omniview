@@ -4,8 +4,8 @@
 #import <WebKit/WebKit.h>
 #include <stdint.h>
 
-extern void *ovInlineSlotCreate(void *window, void *editor);
-extern int ovInlineSlotSet(void *slot, double x, double y, double width, double height, double viewportWidth, double viewportHeight, int inspector, double panelHeight, int focus);
+extern void *ovInlineSlotCreate(void *window, void *editor, const char *sessionID);
+extern int ovInlineSlotSet(void *slot, double x, double y, double width, double height, double viewportWidth, double viewportHeight, int inspector, double panelHeight);
 extern void ovInlineSlotHide(void *slot);
 extern int ovInlineSlotVisible(void *slot);
 extern int ovInlineSlotCanActivate(void *slot);
@@ -153,7 +153,7 @@ static NSString *ovInlineEditorMIME(NSString *extension) {
 
 @end
 
-void *ovInlineEditorCreate(void *window, uintptr_t handle) {
+void *ovInlineEditorCreate(void *window, uintptr_t handle, const char *sessionID) {
 	@autoreleasepool {
 		NSWindow *owner = (__bridge NSWindow *)window;
 		if (!owner || !owner.isVisible || owner.isMiniaturized) return NULL;
@@ -171,7 +171,7 @@ void *ovInlineEditorCreate(void *window, uintptr_t handle) {
 		view.navigationDelegate = editor;
 		view.UIDelegate = editor;
 		if (@available(macOS 13.3, *)) view.inspectable = NO;
-		editor.slot = ovInlineSlotCreate(window, (__bridge void *)view);
+		editor.slot = ovInlineSlotCreate(window, (__bridge void *)view, sessionID);
 		if (!editor.slot) {
 			[editor close];
 			return NULL;
@@ -188,10 +188,10 @@ void *ovInlineEditorCreate(void *window, uintptr_t handle) {
 	}
 }
 
-int ovInlineEditorPlace(void *value, double x, double y, double width, double height, double viewportWidth, double viewportHeight, int inspector, double panelHeight, int focus) {
+int ovInlineEditorPlace(void *value, double x, double y, double width, double height, double viewportWidth, double viewportHeight, int inspector, double panelHeight) {
 	OVInlineEditor *editor = (__bridge OVInlineEditor *)value;
 	if (editor.retired || !editor.slot) return 0;
-	int shown = ovInlineSlotSet(editor.slot, x, y, width, height, viewportWidth, viewportHeight, inspector, panelHeight, focus);
+	int shown = ovInlineSlotSet(editor.slot, x, y, width, height, viewportWidth, viewportHeight, inspector, panelHeight);
 	[editor refreshVisibility:nil];
 	return shown;
 }

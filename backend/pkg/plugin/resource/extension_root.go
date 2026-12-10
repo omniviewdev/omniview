@@ -49,7 +49,43 @@ type extensionRootWatch struct {
 	kind       extensionRootWatchKind
 	lifetime   context.Context
 	cancel     context.CancelFunc
+	advance    context.CancelFunc // optional: same exact editor resource changed revision
+	document   *extensionRootDocument
 	stopSource func() bool
+}
+
+// A retained private document can outlive one member receipt, never its
+// original source view, incarnation, representation or access generation.
+type extensionRootDocument struct {
+	view       *sourceView
+	header     *sourceMemberHeader
+	lifetime   context.Context
+	cancel     context.CancelFunc
+	stopSource func() bool
+}
+
+func (d *extensionRootDocument) detach() {
+	if v := d.view; v != nil {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		if v.rootDocument == d {
+			v.rootDocument = nil
+			d.stopSource()
+		}
+	}
+}
+
+func (v *sourceView) cancelRootDocumentLocked() {
+	if d := v.rootDocument; d != nil {
+		v.rootDocument = nil
+		d.stopSource()
+		d.cancel()
+	}
+}
+
+func rootDocumentContinues(prior, next *sourceMemberHeader) bool {
+	return next != nil && next.coverage.Kind == "complete" &&
+		next.representation == prior.representation && exactRootReference(next.reference, prior.reference)
 }
 
 func (c *controller) watchExtensionRoot(ctx context.Context, owner string, proof ExtensionRootProof, cancel context.CancelFunc) (func(), error) {
@@ -74,17 +110,21 @@ func (w *extensionRootWatch) detach() {
 }
 
 // Called under view.mu; invoke only native cancellation, never callbacks or provider I/O.
-func (v *sourceView) cancelRootWatchLocked(kind extensionRootWatchKind) {
+func (v *sourceView) cancelRootWatchLocked(kind extensionRootWatchKind, next *sourceMemberHeader) {
 	if w := v.rootWatches[kind]; w != nil {
 		v.rootWatches[kind] = nil
 		w.stopSource()
-		w.cancel()
+		if w.advance != nil && rootDocumentContinues(w.header, next) {
+			w.advance()
+		} else {
+			w.cancel()
+		}
 	}
 }
 
 func (v *sourceView) cancelRootWatchesLocked() {
 	for kind := range extensionRootWatchKinds {
-		v.cancelRootWatchLocked(kind)
+		v.cancelRootWatchLocked(kind, nil)
 	}
 }
 
@@ -207,10 +247,18 @@ func (c *controller) bindExtensionRootMemberLocked(v *sourceView, window invocat
 			if current.lifetime.Err() == nil {
 				return zero, unavailableExtensionRoot()
 			}
-			v.cancelRootWatchLocked(watch.kind)
+			v.cancelRootWatchLocked(watch.kind, nil)
 		}
 		if err := watch.lifetime.Err(); err != nil {
 			return zero, err
+		}
+		if d := watch.document; d != nil && v.rootDocument != d {
+			if d.view != nil || v.rootDocument != nil && v.rootDocument.lifetime.Err() == nil {
+				return zero, unavailableExtensionRoot()
+			}
+			d.view, d.header = v, member.header
+			d.stopSource = context.AfterFunc(s.ctx, d.cancel)
+			v.rootDocument = d
 		}
 		watch.view, watch.header = v, member.header
 		watch.stopSource = context.AfterFunc(s.ctx, watch.cancel)

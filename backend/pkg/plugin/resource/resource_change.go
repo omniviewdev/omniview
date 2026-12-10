@@ -24,6 +24,9 @@ type resourceChangePlan struct {
 }
 
 var errResourceChangeUnknown = errors.New("resource change outcome unknown")
+var errResourceEditorReadDenied = errors.New("private manifest baseline is no longer readable")
+var errResourceEditorBaselineChanged = errors.New("the exact readable manifest baseline has changed")
+var errResourceEditorLayoutUnsupported = errors.New("the native inline editor cannot occupy this layout")
 
 func publicResourceChangeError(err error) error {
 	if err == nil {
@@ -32,6 +35,11 @@ func publicResourceChangeError(err error) error {
 	if err == errResourceChangeUnknown {
 		out := apperror.New(apperror.TypeResourceProvider, 502, "Apply outcome unknown", "Refresh the resource before taking further action. The change may have been applied.")
 		out.Code = "OUTCOME_UNKNOWN"
+		return out
+	}
+	if err == errResourceEditorLayoutUnsupported {
+		out := apperror.ForResource(resourcev2.NewError("UNSUPPORTED", ""), "")
+		out.Code = "LAYOUT_UNSUPPORTED"
 		return out
 	}
 	// Even an otherwise public provider sentence could quote private values.
@@ -235,17 +243,27 @@ func (c *controller) readApplyBaseline(ctx context.Context, plan *resourceChange
 		},
 	}, &plan.member.admission)
 	if err != nil {
+		switch apperror.ForResource(err, "").Code {
+		case "FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED":
+			return empty, errors.Join(err, errResourceEditorReadDenied)
+		}
 		return empty, err
 	}
 	record := fresh.Record
+	if record.Coverage.Kind != "complete" {
+		return empty, errors.Join(resourcev2.NewError("FORBIDDEN", "The full manifest is no longer readable."), errResourceEditorReadDenied)
+	}
 	if fresh.Key != plan.proof.RowKey || !exactRootReference(record.Reference, req.Reference) || record.Representation != req.Representation ||
 		record.SourceRevision == nil || *record.SourceRevision != req.ExpectedRevision {
-		return empty, resourcev2.NewError("CONFLICT", "The draft baseline is no longer current.")
+		return empty, errors.Join(resourcev2.NewError("CONFLICT", "The draft baseline is no longer current."), errResourceEditorBaselineChanged)
 	}
 	if err := boundResourceChangeRecord(record); err != nil {
 		return empty, err
 	}
 	if err := resourceEditorProjection(ctx, record.Body); err != nil {
+		if resourcev2.ErrorCode(err) == "UNSUPPORTED" {
+			return empty, errors.Join(resourcev2.NewError("FORBIDDEN", "The manifest contains protected data."), errResourceEditorReadDenied)
+		}
 		return empty, err
 	}
 	return record.Body, nil
@@ -262,7 +280,7 @@ func (c *controller) recheckApplyBaseline(ctx context.Context, plan *resourceCha
 		return err
 	}
 	if !same {
-		return resourcev2.NewError("CONFLICT", "The manifest no longer matches the editor snapshot.")
+		return errors.Join(resourcev2.NewError("CONFLICT", "The manifest no longer matches the editor snapshot."), errResourceEditorBaselineChanged)
 	}
 	return nil
 }

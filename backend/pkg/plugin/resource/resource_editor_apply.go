@@ -2,10 +2,8 @@ package resource
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 	"time"
 
@@ -20,14 +18,19 @@ const resourceEditorReviewTTL = 2 * time.Minute
 // Only the sealed main frame can submit this envelope. It cannot nominate a
 // window, resource, provider, revision or representation.
 type resourceEditorPacket struct {
-	Op        string `json:"op"`
-	Lease     string `json:"lease,omitempty"`
-	Draft     string `json:"draft,omitempty"`
-	PreviewID string `json:"previewId,omitempty"`
-	Required  *bool  `json:"required,omitempty"`
-	Dirty     *bool  `json:"dirty,omitempty"`
-	Command   string `json:"command,omitempty"`
-	activated bool
+	Op          string               `json:"op"`
+	Lease       string               `json:"lease,omitempty"`
+	RequestID   uint32               `json:"requestId,omitempty"`
+	SnapshotID  string               `json:"snapshotId,omitempty"`
+	PolicyStamp string               `json:"policyStamp,omitempty"`
+	Action      string               `json:"action,omitempty"`
+	Draft       string               `json:"draft,omitempty"`
+	PreviewID   string               `json:"previewId,omitempty"`
+	Rule        applypolicy.RuleMode `json:"rule,omitempty"`
+	Direct      *bool                `json:"direct,omitempty"`
+	Dirty       *bool                `json:"dirty,omitempty"`
+	Command     string               `json:"command,omitempty"`
+	activated   bool
 }
 
 type resourceEditorIncoming struct {
@@ -37,6 +40,9 @@ type resourceEditorIncoming struct {
 
 type resourceEditorAttempt struct {
 	lease      string
+	id         uint32
+	snapshot   *resourceEditorSnapshot
+	policy     resourceEditorPolicyView
 	ctx        context.Context
 	cancel     context.CancelFunc
 	dispatched bool
@@ -45,48 +51,83 @@ type resourceEditorAttempt struct {
 }
 
 type resourceEditorPreview struct {
-	id       string
-	draft    string
-	plan     resourceChangePlan
-	decision applypolicy.Decision
-	expires  time.Time
-	timer    *time.Timer
+	id        string
+	lease     string
+	attempt   uint32
+	draft     string
+	plan      resourceChangePlan
+	policy    resourceEditorPolicyView
+	expires   time.Time
+	timer     *time.Timer
 }
 
-func (s *resourceEditorSession) liveLease(lease string) bool {
+func (s *resourceEditorSession) validLeaseLocked(lease string) bool {
+	return lease != "" && s.lease == lease && !s.readDenied && s.ctx.Err() == nil && s.snapshot != nil && s.snapshot.ctx.Err() == nil
+}
+
+func (s *resourceEditorSession) currentLease(lease string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.validLeaseLocked(lease)
 }
 
-func (s *resourceEditorSession) validLeaseLocked(lease string) bool {
-	return lease != "" && s.lease == lease && s.ctx.Err() == nil && !s.frozen
+// Ambiguous native placement never grants authority. A distinct sealed control
+// can select the visible target, without staging or dispatching anything.
+func (s *resourceEditorSession) selectResource(packet resourceEditorPacket) {
+	s.mu.Lock()
+	if !packet.activated || !s.validLeaseLocked(packet.Lease) || s.attempt != nil || s.preview != nil || s.frozen {
+		s.mu.Unlock()
+		return
+	}
+	s.window.mu.Lock()
+	s.window.selected = s.visit
+	s.window.mu.Unlock()
+	s.lease = uuid.NewString()
+	s.mu.Unlock()
+	s.signalVisibility()
 }
 
-func (s *resourceEditorSession) begin(packet resourceEditorPacket) (*resourceEditorAttempt, *resourceEditorPreview) {
+func (s *resourceEditorSession) begin(packet resourceEditorPacket) (*resourceEditorAttempt, *resourceEditorPreview, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !packet.activated || !s.validLeaseLocked(packet.Lease) || s.attempt != nil {
-		return nil, nil
+	if packet.RequestID <= s.lastRequest {
+		return nil, nil, ""
+	}
+	s.lastRequest = packet.RequestID
+	if !packet.activated || !s.validLeaseLocked(packet.Lease) {
+		return nil, nil, "REVIEW_CANCELLED"
+	}
+	if s.frozen || s.attempt != nil || !s.window.inspect(s.visit, false) {
+		return nil, nil, "UNAVAILABLE"
 	}
 	var preview *resourceEditorPreview
+	policy := s.policy
 	if packet.Op == "confirm" {
 		preview = s.preview
 		if preview == nil || preview.id != packet.PreviewID || !time.Now().Before(preview.expires) || preview.draft != packet.Draft {
 			s.clearPreviewLocked()
-			return nil, nil
+			return nil, nil, "UNAVAILABLE"
 		}
-	} else if s.preview != nil {
-		return nil, nil
+		policy = preview.policy
+	} else {
+		if s.preview != nil {
+			return nil, nil, "UNAVAILABLE"
+		}
+		if packet.PolicyStamp == "" || packet.PolicyStamp != policy.stamp ||
+			packet.Op == "apply" && (packet.Action != "review" && packet.Action != "direct" ||
+				packet.Action == "direct" && policy.decision.RequireReview) {
+			return nil, nil, "POLICY_CHANGED"
+		}
 	}
 	s.clearPreviewLocked()
-	ctx, cancel := context.WithCancel(s.ctx)
-	a := &resourceEditorAttempt{lease: packet.Lease, ctx: ctx, cancel: cancel}
+	ctx, cancel := context.WithCancel(s.snapshot.ctx)
+	a := &resourceEditorAttempt{lease: packet.Lease, id: packet.RequestID, snapshot: s.snapshot,
+		policy: policy, ctx: ctx, cancel: cancel}
 	if preview != nil {
 		a.expires = preview.expires
 	}
 	s.attempt = a
-	return a, preview
+	return a, preview, ""
 }
 
 func (s *resourceEditorSession) clearPreviewLocked() {
@@ -99,11 +140,16 @@ func (s *resourceEditorSession) clearPreviewLocked() {
 func (s *resourceEditorSession) handle(packet resourceEditorPacket) {
 	switch packet.Op {
 	case "draftState":
-		if packet.Dirty != nil {
-			s.emit(map[string]any{"sessionId": s.key.id, "command": "draft", "dirty": *packet.Dirty})
+		s.mu.Lock()
+		b := s.snapshot
+		s.mu.Unlock()
+		if packet.Dirty != nil && b != nil && packet.SnapshotID == b.id && b.ctx.Err() == nil {
+			s.notice(ResourceEditorStatus{Command: "draft", Dirty: packet.Dirty, Receipt: b.receipt()})
 		}
+	case "selectResource":
+		s.selectResource(packet)
 	case "command":
-		if packet.activated && s.liveLease(packet.Lease) {
+		if packet.activated && s.currentLease(packet.Lease) {
 			switch packet.Command {
 			case "palette", "nextTab", "previousTab":
 				s.visibility(false)
@@ -117,24 +163,27 @@ func (s *resourceEditorSession) handle(packet resourceEditorPacket) {
 			s.clearPreviewLocked()
 		}
 		s.mu.Unlock()
-	case "apply", "confirm", "setRequireReview", "enrollDirect":
-		if (packet.Op == "setRequireReview" || packet.Op == "enrollDirect") && packet.Required == nil {
+	case "apply", "confirm", "setRule", "setDefault":
+		if packet.Op == "setDefault" && packet.Direct == nil {
 			return
 		}
-		a, preview := s.begin(packet)
+		a, preview, refusal := s.begin(packet)
 		if a == nil {
-			if packet.activated && s.liveLease(packet.Lease) {
-				s.result(packet.Lease, "UNAVAILABLE")
+			if refusal != "" {
+				s.sendResult(packet.Lease, packet.RequestID, refusal)
+				if refusal == "POLICY_CHANGED" {
+					s.signalVisibility()
+				}
 			}
 			return
 		}
 		switch packet.Op {
 		case "apply":
-			go s.apply(a, packet.Draft)
+			go s.apply(a, packet.Action, packet.Draft)
 		case "confirm":
-			go s.commit(a, &preview.plan, preview.decision)
+			go s.commit(a, &preview.plan)
 		default:
-			go s.changePolicy(a, packet.Op == "enrollDirect", *packet.Required)
+			go s.changePolicy(a, packet)
 		}
 	}
 }
@@ -147,51 +196,70 @@ func (s *resourceEditorSession) end(a *resourceEditorAttempt, freeze bool) bool 
 		return false
 	}
 	s.attempt = nil
-	current := s.validLeaseLocked(a.lease)
-	s.frozen = freeze
-	return current
+	if s.snapshot == a.snapshot {
+		s.frozen = freeze
+	}
+	return true
 }
 
-func (s *resourceEditorSession) apply(a *resourceEditorAttempt, text string) {
+func (s *resourceEditorSession) apply(a *resourceEditorAttempt, action, text string) {
 	ctx, finish := context.WithTimeout(a.ctx, resourceChangeTimeout)
 	defer finish()
+	b := a.snapshot
+	decision := s.ctrl.editors.policyStore().Current(ctx, b.scope, b.gvr)
+	if decision != a.policy.decision {
+		s.report(a, applypolicy.ErrChanged)
+		return
+	}
 	draft, err := parseEditorYAML(ctx, text)
 	if err != nil {
 		s.report(a, err)
 		return
 	}
-	decision := s.ctrl.editors.policy.Current(ctx, s.scope, s.gvr)
-	plan, prediction, err := s.ctrl.previewResourceChange(ctx, &s.plan, s.baseline, draft)
+	plan, prediction, err := s.ctrl.previewResourceChange(ctx, &b.plan, b.baseline, draft)
 	if err != nil {
 		s.report(a, err)
 		return
 	}
-	if !decision.RequireReview {
-		material, err := resourcePreviewMaterial(ctx, s.baseline, draft, prediction)
+	if action == "direct" && !a.policy.decision.RequireReview {
+		material, err := resourcePreviewMaterial(ctx, b.baseline, draft, prediction)
 		if err != nil {
 			s.report(a, err)
 			return
 		}
 		if !material {
-			s.commit(a, &plan, decision)
+			s.commit(a, &plan)
 			return
 		}
 	}
-	diff, err := buildResourceEditorDiff(ctx, s.baseline, draft, prediction)
+	diff, err := buildResourceEditorDiff(ctx, b.baseline, draft, prediction)
 	if err != nil {
 		s.report(a, err)
 		return
 	}
-	review := &resourceEditorPreview{
-		id: uuid.NewString(), draft: text, plan: plan, decision: decision, expires: time.Now().Add(resourceEditorReviewTTL),
+	beforeText, err := formatEditorYAML(ctx, reviewEditorValue(b.baseline))
+	if err != nil {
+		s.report(a, err)
+		return
 	}
+	effectiveText, err := formatEditorYAML(ctx, reviewEditorValue(prediction))
+	if err != nil {
+		s.report(a, err)
+		return
+	}
+	if len(beforeText)+len(effectiveText) > maxResourceEditorDisplay {
+		s.report(a, errResourceReviewLimit)
+		return
+	}
+	review := &resourceEditorPreview{id: uuid.NewString(), lease: a.lease, attempt: a.id, draft: text,
+		plan: plan, policy: a.policy, expires: time.Now().Add(resourceEditorReviewTTL)}
 	_, err = s.ctrl.lookupExtensionRoot(ctx, plan.proof, &plan.member, nil, func() error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if s.attempt != a || !s.validLeaseLocked(a.lease) || a.ctx.Err() != nil {
+		if !s.attemptCurrentLocked(a) {
 			return unavailableResourceChange()
 		}
-		review.timer = time.AfterFunc(resourceEditorReviewTTL, func() { s.discardReview(a.lease, review, "EXPIRED") })
+		review.timer = time.AfterFunc(resourceEditorReviewTTL, func() { s.discardReview(review, "EXPIRED") })
 		s.preview, s.attempt = review, nil
 		return nil
 	})
@@ -200,25 +268,49 @@ func (s *resourceEditorSession) apply(a *resourceEditorAttempt, text string) {
 		return
 	}
 	a.cancel()
-	if !s.surface.send(map[string]any{"event": "preview", "lease": a.lease, "previewId": review.id,
+	if !s.surface.send(map[string]any{"event": "preview", "lease": a.lease, "requestId": a.id, "previewId": review.id,
+		"beforeText": beforeText, "effectiveText": effectiveText,
 		"changes": diff.Changes, "differences": diff.Differences, "retained": diff.Retained}) {
-		s.discardReview(a.lease, review, "RESOURCE_LIMIT")
+		s.discardReview(review, "RESOURCE_LIMIT")
 	}
 }
 
-func (s *resourceEditorSession) discardReview(lease string, review *resourceEditorPreview, code string) {
+func reviewEditorValue(value resourcev2.Value) resourcev2.Value {
+	metadata := value.Map["metadata"]
+	var filtered map[string]resourcev2.Value
+	path := [1]reviewPathPart{reviewField("metadata")}
+	for key := range metadata.Map {
+		if volatileReviewField(path[:], key) {
+			if filtered == nil {
+				filtered = maps.Clone(metadata.Map)
+			}
+			delete(filtered, key)
+		}
+	}
+	if _, status := value.Map["status"]; status || filtered != nil {
+		value.Map = maps.Clone(value.Map)
+		delete(value.Map, "status")
+		if filtered != nil {
+			metadata.Map = filtered
+			value.Map["metadata"] = metadata
+		}
+	}
+	return value
+}
+
+func (s *resourceEditorSession) discardReview(review *resourceEditorPreview, code string) {
 	s.mu.Lock()
-	current := s.preview == review && s.validLeaseLocked(lease)
+	current := s.preview == review
 	if current {
 		s.clearPreviewLocked()
 	}
 	s.mu.Unlock()
 	if current {
-		s.result(lease, code)
+		s.sendResult(review.lease, review.attempt, code)
 	}
 }
 
-func (s *resourceEditorSession) commit(a *resourceEditorAttempt, plan *resourceChangePlan, decision applypolicy.Decision) {
+func (s *resourceEditorSession) commit(a *resourceEditorAttempt, plan *resourceChangePlan) {
 	defer func() {
 		if a.writing != nil {
 			s.mu.Lock()
@@ -234,38 +326,45 @@ func (s *resourceEditorSession) commit(a *resourceEditorAttempt, plan *resourceC
 	defer cancel()
 	stop := context.AfterFunc(a.ctx, cancel)
 	defer stop()
-	err := s.ctrl.commitResourceChange(ctx, plan, s.baseline, func(ctx context.Context) error {
-		return s.ctrl.editors.policy.IfCurrent(ctx, s.scope, s.gvr, decision, func() error {
+	b := a.snapshot
+	err := s.ctrl.commitResourceChange(ctx, plan, b.baseline, func(ctx context.Context) error {
+		err := s.ctrl.editors.policyStore().IfCurrent(ctx, b.scope, b.gvr, a.policy.decision, func() error {
 			return s.fence(ctx, a, stop)
 		})
-	})
-	if err == nil || err == errResourceChangeUnknown {
-		if s.end(a, true) {
-			if err == nil {
-				s.result(a.lease, "applied")
-			} else {
-				s.result(a.lease, "OUTCOME_UNKNOWN")
-			}
-		}
 		if err == nil {
-			s.notify("applied")
-		} else {
-			s.notify("outcomeUnknown")
+			s.notice(ResourceEditorStatus{Command: "writePending", Receipt: b.receipt(), Attempt: a.id})
 		}
-		s.cancel()
+		return err
+	})
+	if err != nil && err != errResourceChangeUnknown {
+		if a.writing != nil {
+			s.notice(ResourceEditorStatus{Command: "writeRejected", Receipt: b.receipt(), Attempt: a.id})
+		}
+		s.report(a, err)
 		return
 	}
-	s.report(a, err)
+	code, command := "applied", "applied"
+	if err == errResourceChangeUnknown {
+		code, command = "OUTCOME_UNKNOWN", "outcomeUnknown"
+	}
+	if s.end(a, true) {
+		s.sendResult(a.lease, a.id, code)
+	}
+	s.notice(ResourceEditorStatus{Command: command, Receipt: b.receipt(), Attempt: a.id})
+}
+
+func (s *resourceEditorSession) attemptCurrentLocked(a *resourceEditorAttempt) bool {
+	return s.snapshot == a.snapshot && s.attempt == a && s.validLeaseLocked(a.lease) &&
+		!s.frozen && a.ctx.Err() == nil && s.window.inspect(s.visit, false)
 }
 
 func (s *resourceEditorSession) fence(ctx context.Context, a *resourceEditorAttempt, detach func() bool) error {
-	_, err := s.ctrl.lookupExtensionRoot(ctx, s.plan.proof, &s.plan.member, nil, func() error {
+	plan := &a.snapshot.plan
+	_, err := s.ctrl.lookupExtensionRoot(ctx, plan.proof, &plan.member, nil, func() error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if !s.validLeaseLocked(a.lease) || s.attempt != a || a.dispatched || a.ctx.Err() != nil || ctx.Err() != nil {
-			return unavailableResourceChange()
-		}
-		if !a.expires.IsZero() && !time.Now().Before(a.expires) {
+		if !s.attemptCurrentLocked(a) || a.dispatched || ctx.Err() != nil ||
+			!a.expires.IsZero() && !time.Now().Before(a.expires) {
 			return unavailableResourceChange()
 		}
 		if detach != nil {
@@ -281,56 +380,92 @@ func (s *resourceEditorSession) fence(ctx context.Context, a *resourceEditorAtte
 	return err
 }
 
-func (s *resourceEditorSession) result(lease, code string) {
-	s.surface.send(map[string]any{"event": "result", "lease": lease, "code": code})
+func (s *resourceEditorSession) sendResult(lease string, id uint32, code string) {
+	s.surface.send(map[string]any{"event": "result", "lease": lease, "requestId": id, "code": code})
 }
 
 func (s *resourceEditorSession) report(a *resourceEditorAttempt, err error) {
+	if errors.Is(err, errResourceEditorReadDenied) {
+		s.denyRead(a.snapshot)
+	}
 	code := apperror.ForResource(err, "").Code
+	if !a.dispatched && a.ctx.Err() != nil && code != "FORBIDDEN" && code != "UNAUTHORIZED" && code != "PERMISSION_DENIED" {
+		code = "REVIEW_CANCELLED"
+	}
 	if errors.Is(err, applypolicy.ErrChanged) {
 		code = "POLICY_CHANGED"
 	}
-	if s.end(a, false) {
-		s.result(a.lease, code)
+	stale := code == "RESET_REQUIRED" || code == "CONFLICT" && errors.Is(err, errResourceEditorBaselineChanged)
+	if code == "CONFLICT" && !stale {
+		code = "APPLY_CONFLICT"
+	}
+	if s.end(a, stale) {
+		s.sendResult(a.lease, a.id, code)
+		if stale {
+			s.notifyReceipt("refreshNeeded", a.snapshot.receipt())
+		}
+		if code == "POLICY_CHANGED" {
+			go s.refreshPolicy(a.snapshot)
+		}
 	}
 }
 
-func (s *resourceEditorSession) changePolicy(a *resourceEditorAttempt, enroll, required bool) {
+func (s *resourceEditorSession) sendPolicy(lease string, policy resourceEditorPolicyView) {
+	event := map[string]any{"event": "policy", "lease": lease}
+	policy.appendTo(event)
+	s.surface.send(event)
+}
+
+func (s *resourceEditorSession) refreshPolicy(b *resourceEditorSnapshot) {
+	ctx, finish := context.WithTimeout(b.ctx, resourceChangeTimeout)
+	defer finish()
+	decision := s.ctrl.editors.policyStore().Current(ctx, b.scope, b.gvr)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.snapshot == b && b.ctx.Err() == nil && s.policy.decision != decision {
+		s.policy = resourceEditorPolicyView{decision: decision, stamp: uuid.NewString()}
+		s.signalVisibility()
+	}
+}
+
+func (s *resourceEditorSession) changePolicy(a *resourceEditorAttempt, packet resourceEditorPacket) {
 	ctx, finish := context.WithTimeout(a.ctx, resourceChangeTimeout)
 	defer finish()
-	store := s.ctrl.editors.policy
-	decision := store.Current(ctx, s.scope, s.gvr)
-	if !decision.Editable {
-		s.report(a, resourcev2.NewError("UNAVAILABLE", "The confirmation policy is unavailable."))
-		return
-	}
-	if err := s.fence(ctx, a, nil); err != nil {
-		s.report(a, err)
-		return
-	}
+	b := a.snapshot
+	store := s.ctrl.editors.policyStore()
+	expected := a.policy.decision
+	ctx = applypolicy.WithEditFence(ctx, func() error { return s.fence(ctx, a, nil) })
 	var err error
-	if enroll {
-		var review []applypolicy.GVR
-		if required {
-			review = []applypolicy.GVR{s.gvr}
-		}
-		err = store.Enroll(ctx, s.scope, s.gvr, decision, review)
+	if packet.Op == "setDefault" {
+		err = store.SetDefault(ctx, b.scope, b.gvr, expected, *packet.Direct)
 	} else {
-		err = store.SetReview(ctx, s.scope, s.gvr, decision, required)
+		err = store.SetRule(ctx, b.scope, b.gvr, expected, packet.Rule)
 	}
 	if err != nil {
 		s.report(a, err)
 		return
 	}
-	current := store.Current(ctx, s.scope, s.gvr)
+	current := store.Current(ctx, b.scope, b.gvr)
+	s.mu.Lock()
+	policy := s.policy
+	if s.snapshot == b && ctx.Err() == nil && policy.decision != current {
+		policy = resourceEditorPolicyView{decision: current, stamp: uuid.NewString()}
+		s.policy = policy
+	}
+	s.mu.Unlock()
 	if s.end(a, false) {
-		s.surface.send(map[string]any{"event": "policy", "lease": a.lease, "requireReview": current.RequireReview,
-			"policyAvailable": current.Editable, "directByDefault": current.Enrolled})
+		event := map[string]any{"event": "policy", "lease": a.lease, "requestId": a.id}
+		policy.appendTo(event)
+		s.surface.send(event)
+		s.signalVisibility()
 	}
 }
 
 func resourceEditorPolicyTarget(plan *resourceChangePlan, descriptor resourcev2.ResourceType) (applypolicy.Scope, applypolicy.GVR) {
 	address := plan.request.Reference.Address
+	if plan.proof.Owner != "kubernetes" || address.Provider != "kubernetes" || address.Authority == "" {
+		return applypolicy.Scope{}, applypolicy.GVR{}
+	}
 	name, kubernetes := strings.CutPrefix(address.Type, "k8s:")
 	group, plural, typed := strings.Cut(name, "/")
 	version, native := strings.CutPrefix(plan.request.Representation.ID, "kubernetes.object.v1/")
@@ -354,11 +489,11 @@ func resourceEditorPolicyTarget(plan *resourceChangePlan, descriptor resourcev2.
 		}
 		uid = evidence.ID
 	}
-	if uid == "" || address.Authority == "" {
+	if uid == "" {
 		return applypolicy.Scope{}, applypolicy.GVR{}
 	}
-	binding, _ := json.Marshal([2]string{uid, address.Authority})
-	identity := sha256.Sum256(binding)
+	// The opaque native authority is fresh every process and stays in every
+	// runtime source and dispatch fence. Only verified cluster continuity is durable.
 	return applypolicy.Scope{Owner: plan.proof.Owner, Provider: address.Provider, Connection: plan.request.Route.Connection,
-		Continuity: hex.EncodeToString(identity[:])}, applypolicy.GVR{Group: group, Version: version, Resource: plural}
+		Continuity: uid}, applypolicy.GVR{Group: group, Version: version, Resource: plural}
 }

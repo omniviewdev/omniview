@@ -8,8 +8,8 @@ package resource
 #include <stdint.h>
 #include <stdlib.h>
 
-void *ovInlineEditorCreate(void *window, uintptr_t handle);
-int ovInlineEditorPlace(void *editor, double x, double y, double width, double height, double viewportWidth, double viewportHeight, int inspector, double panelHeight, int focus);
+void *ovInlineEditorCreate(void *window, uintptr_t handle, const char *sessionID);
+int ovInlineEditorPlace(void *editor, double x, double y, double width, double height, double viewportWidth, double viewportHeight, int inspector, double panelHeight);
 void ovInlineEditorHide(void *editor);
 int ovInlineEditorSend(void *editor, const void *bytes, size_t length);
 void ovInlineEditorClose(void *editor);
@@ -42,7 +42,9 @@ func newResourceEditorSurface(window *application.WebviewWindow, assets fs.FS, s
 			return nil
 		}
 		e.handle = cgo.NewHandle(e)
-		e.pointer = C.ovInlineEditorCreate(window.NativeWindow(), C.uintptr_t(e.handle))
+		id := C.CString(session.key.id)
+		defer C.free(unsafe.Pointer(id))
+		e.pointer = C.ovInlineEditorCreate(window.NativeWindow(), C.uintptr_t(e.handle), id)
 		if e.pointer == nil {
 			e.handle.Delete()
 			return nil
@@ -51,17 +53,17 @@ func newResourceEditorSurface(window *application.WebviewWindow, assets fs.FS, s
 	})
 }
 
-func (e *cocoaResourceEditor) place(rect *resourceEditorRect) bool {
-	return application.InvokeSyncWithResult(func() bool {
+func (e *cocoaResourceEditor) place(rect *resourceEditorRect) int {
+	return application.InvokeSyncWithResult(func() int {
 		if e.pointer == nil {
-			return false
+			return 0
 		}
 		if rect == nil {
 			C.ovInlineEditorHide(e.pointer)
-			return true
+			return 1
 		}
-		return C.ovInlineEditorPlace(e.pointer, C.double(rect.X), C.double(rect.Y), C.double(rect.Width), C.double(rect.Height),
-			C.double(rect.ViewportWidth), C.double(rect.ViewportHeight), C.int(boolInt(rect.Inspector)), C.double(rect.PanelHeight), C.int(boolInt(rect.Focus))) != 0
+		return int(C.ovInlineEditorPlace(e.pointer, C.double(rect.X), C.double(rect.Y), C.double(rect.Width), C.double(rect.Height),
+			C.double(rect.ViewportWidth), C.double(rect.ViewportHeight), C.int(boolInt(rect.Inspector)), C.double(rect.PanelHeight)))
 	})
 }
 

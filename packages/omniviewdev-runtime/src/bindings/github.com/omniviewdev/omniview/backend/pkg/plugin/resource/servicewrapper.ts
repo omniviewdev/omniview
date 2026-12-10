@@ -287,6 +287,16 @@ export function ResourceEditor(encoded: string): $CancellablePromise<void> {
     return $Call.ByID(3151518552, encoded);
 }
 
+/**
+ * ResourceEditorStatus reads native presentation facts for the invoking window
+ * alone. It exposes neither a draft nor a capability to edit or apply.
+ */
+export function ResourceEditorStatus(sessionID: string, after: number): $CancellablePromise<$models.ResourceEditorStatus[]> {
+    return $Call.ByID(2606254650, sessionID, after).then(($result: any) => {
+        return $$createType41($result);
+    });
+}
+
 export function RetryConnectionSources(pluginID: string, route: resourcev2$0.AccessRoute): $CancellablePromise<void> {
     return $Call.ByID(2909799537, pluginID, route);
 }
@@ -368,3 +378,5 @@ const $$createType36 = resourcev2$0.ResolvedRelationship.createFrom;
 const $$createType37 = $Create.Array($$createType36);
 const $$createType38 = $models.ResolvedTarget.createFrom;
 const $$createType39 = $models.TargetEditorSchemaResult.createFrom;
+const $$createType40 = $models.ResourceEditorStatus.createFrom;
+const $$createType41 = $Create.Array($$createType40);

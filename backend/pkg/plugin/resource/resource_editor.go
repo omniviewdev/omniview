@@ -33,25 +33,32 @@ func NativeResourceEditorAvailable(assets embed.FS) bool {
 }
 
 // ConfigureResourceEditor installs only assets compiled into the executable.
-// It is native startup composition, not a renderer service.
+// It also configures policy retirement independently of the UI bundle.
 func ConfigureResourceEditor(ctrl Controller, assets embed.FS, policy *applypolicy.Store) {
-	if c, ok := ctrl.(*controller); ok && NativeResourceEditorAvailable(assets) {
-		c.editors.assets, _ = fs.Sub(assets, "dist/private-editor")
+	if c, ok := ctrl.(*controller); ok {
 		c.editors.policy = policy
+		if NativeResourceEditorAvailable(assets) {
+			c.editors.assets, _ = fs.Sub(assets, "dist/private-editor")
+		}
 	}
 }
 
 type resourceEditorLayoutRequest struct {
-	Open  *resourceEditorOpen  `json:"open,omitempty"`
-	Rect  *resourceEditorRect  `json:"rect,omitempty"`
-	Hide  *resourceEditorPlace `json:"hide,omitempty"`
-	Close string               `json:"close,omitempty"`
+	Open   *resourceEditorOpen   `json:"open,omitempty"`
+	Rebind *resourceEditorRebind `json:"rebind,omitempty"`
+	Rect   *resourceEditorRect   `json:"rect,omitempty"`
+	Hide   *resourceEditorPlace  `json:"hide,omitempty"`
+	Close  string                `json:"close,omitempty"`
+}
+
+type resourceEditorRebind struct {
+	SessionID string             `json:"sessionId"`
+	Root      ExtensionRootProof `json:"root"`
 }
 
 type resourceEditorOpen struct {
-	SessionID string             `json:"sessionId"`
-	Root      ExtensionRootProof `json:"root"`
-	Theme     string             `json:"theme,omitempty"`
+	resourceEditorRebind
+	Theme string `json:"theme,omitempty"`
 }
 
 type resourceEditorPlace struct {
@@ -69,7 +76,6 @@ type resourceEditorRect struct {
 	ViewportHeight float64 `json:"viewportHeight"`
 	Inspector      bool    `json:"inspector"`
 	PanelHeight    float64 `json:"panelHeight"`
-	Focus          bool    `json:"focus"`
 }
 
 // ResourceEditor controls only which admitted source occupies the inline slot.
@@ -79,13 +85,29 @@ func (s *ServiceWrapper) ResourceEditor(ctx context.Context, encoded string) err
 	return publicResourceChangeError(s.resourceEditorLayout(ctx, c, encoded))
 }
 
-func (s *ServiceWrapper) resourceEditorLayout(ctx context.Context, c *controller, encoded string) error {
+func (s *ServiceWrapper) admitResourceEditor(ctx context.Context, c *controller, operation string) (context.Context, *application.WebviewWindow, string, error) {
 	if !nativeResourceEditor || c == nil || c.editors.assets == nil {
-		return resourcev2.NewError("UNSUPPORTED", "The native manifest editor is unavailable.")
+		return ctx, nil, "", resourcev2.NewError("UNSUPPORTED", "The native manifest editor is unavailable.")
 	}
 	window, _ := ctx.Value(application.WindowKey).(*application.WebviewWindow)
 	if window == nil {
-		return unavailableResourceChange()
+		return ctx, nil, "", unavailableResourceChange()
+	}
+	ctx, err := c.admit(s.realmContext(ctx), operation, invocation.Target{})
+	if err != nil {
+		return ctx, nil, "", err
+	}
+	principal, _ := invocation.FromContext(ctx)
+	if principal.Principal().Origin() != invocation.TrustedUI {
+		return ctx, nil, "", unavailableResourceChange()
+	}
+	return ctx, window, principal.Principal().Owner(), nil
+}
+
+func (s *ServiceWrapper) resourceEditorLayout(ctx context.Context, c *controller, encoded string) error {
+	ctx, window, owner, err := s.admitResourceEditor(ctx, c, resourceEditorBinding)
+	if err != nil {
+		return err
 	}
 	if len(encoded) > maxEditorLayoutBytes {
 		return errResourceReviewLimit
@@ -95,7 +117,7 @@ func (s *ServiceWrapper) resourceEditorLayout(ctx context.Context, c *controller
 		return err
 	}
 	var count int
-	for _, present := range [...]bool{request.Open != nil, request.Rect != nil, request.Hide != nil, request.Close != ""} {
+	for _, present := range [...]bool{request.Open != nil, request.Rebind != nil, request.Rect != nil, request.Hide != nil, request.Close != ""} {
 		if present {
 			count++
 		}
@@ -103,15 +125,6 @@ func (s *ServiceWrapper) resourceEditorLayout(ctx context.Context, c *controller
 	if count != 1 {
 		return resourcev2.NewError("INVALID_REQUEST", "Specify one editor layout operation.")
 	}
-	ctx, err := c.admit(s.realmContext(ctx), resourceEditorBinding, invocation.Target{})
-	if err != nil {
-		return err
-	}
-	principal, _ := invocation.FromContext(ctx)
-	if principal.Principal().Origin() != invocation.TrustedUI {
-		return unavailableResourceChange()
-	}
-	owner := principal.Principal().Owner()
 	if request.Open != nil {
 		if !validEditorID(request.Open.SessionID) {
 			return resourcev2.NewError("INVALID_REQUEST", "Invalid editor session identity.")
@@ -119,10 +132,13 @@ func (s *ServiceWrapper) resourceEditorLayout(ctx context.Context, c *controller
 		return c.openResourceEditor(ctx, owner, window, *request.Open)
 	}
 	place := resourceEditorPlace{SessionID: request.Close}
-	if request.Rect != nil {
+	switch {
+	case request.Rect != nil:
 		place = request.Rect.resourceEditorPlace
-	} else if request.Hide != nil {
+	case request.Hide != nil:
 		place = *request.Hide
+	case request.Rebind != nil:
+		place.SessionID = request.Rebind.SessionID
 	}
 	editor := c.editors.get(owner, place.SessionID)
 	if editor == nil {
@@ -131,11 +147,15 @@ func (s *ServiceWrapper) resourceEditorLayout(ctx context.Context, c *controller
 		}
 		return unavailableResourceChange()
 	}
-	if request.Close != "" {
+	switch {
+	case request.Close != "":
 		editor.cancel()
 		return nil
+	case request.Rebind != nil:
+		return editor.rebind(ctx, request.Rebind.Root)
+	default:
+		return editor.place(place.Revision, request.Rect)
 	}
-	return editor.place(place.Revision, request.Rect)
 }
 
 func validEditorID(s string) bool {
@@ -148,32 +168,88 @@ func validEditorID(s string) bool {
 
 type resourceEditorKey struct{ owner, id string }
 
+type resourceEditorPolicyStore interface {
+	Current(context.Context, applypolicy.Scope, applypolicy.GVR) applypolicy.Decision
+	IfCurrent(context.Context, applypolicy.Scope, applypolicy.GVR, applypolicy.Decision, func() error) error
+	SetRule(context.Context, applypolicy.Scope, applypolicy.GVR, applypolicy.Decision, applypolicy.RuleMode) error
+	SetDefault(context.Context, applypolicy.Scope, applypolicy.GVR, applypolicy.Decision, bool) error
+	Invalidate(context.Context, applypolicy.Scope) error
+}
+
 type resourceEditors struct {
 	assets fs.FS
-	policy *applypolicy.Store
+	policy resourceEditorPolicyStore
 
 	mu       sync.Mutex
 	sessions map[resourceEditorKey]*resourceEditorSession
+	windows  map[string]*resourceEditorWindow
+	logs     map[resourceEditorKey]*resourceEditorLog
+}
+
+func (r *resourceEditors) policyStore() resourceEditorPolicyStore {
+	if r.policy == nil {
+		return (*applypolicy.Store)(nil)
+	}
+	return r.policy
+}
+
+// Window selection tracks native document instances, not renderer-supplied IDs.
+// It survives public close and persists until the invoking native window retires.
+type resourceEditorWindow struct {
+	mu       sync.Mutex
+	next     uint64
+	count    int
+	seen     bool
+	selected uint64
+
+	// Guarded by resourceEditors.mu, independent of native selection.
+	expired    [maxResourceEditorTombstones]resourceEditorTombstone
+	expireNext int
+	expireGap  bool
+}
+
+func (w *resourceEditorWindow) inspect(id uint64, firstPresentation bool) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if firstPresentation && !w.seen {
+		w.seen = true
+		if w.count == 1 {
+			w.selected = id
+		}
+	}
+	return w.selected == id
 }
 
 func (r *resourceEditors) add(s *resourceEditorSession) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.sessions) >= maxResourceEditors || r.sessions[s.key] != nil {
-		return errResourceReviewLimit
-	}
-	var count int
-	for key := range r.sessions {
-		if key.owner == s.key.owner {
-			count++
-		}
-	}
-	if count >= maxWindowResourceEditors {
+	r.pruneLogsLocked()
+	if len(r.sessions) >= maxResourceEditors || r.logs[s.key] != nil {
 		return errResourceReviewLimit
 	}
 	if r.sessions == nil {
 		r.sessions = make(map[resourceEditorKey]*resourceEditorSession)
+		r.windows = make(map[string]*resourceEditorWindow)
+		r.logs = make(map[resourceEditorKey]*resourceEditorLog)
 	}
+	w := r.windows[s.key.owner]
+	if w != nil && w.tombstone(s.key.id) != nil {
+		return errResourceReviewLimit
+	}
+	if w == nil {
+		w = &resourceEditorWindow{}
+		r.windows[s.key.owner] = w
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.count >= maxWindowResourceEditors {
+		return errResourceReviewLimit
+	}
+	w.count++
+	w.next++
+	s.window, s.visit = w, w.next
+	s.log = &resourceEditorLog{}
+	r.logs[s.key] = s.log
 	r.sessions[s.key] = s
 	return nil
 }
@@ -189,12 +265,22 @@ func (r *resourceEditors) remove(s *resourceEditorSession) {
 	defer r.mu.Unlock()
 	if r.sessions[s.key] == s {
 		delete(r.sessions, s.key)
+		s.window.mu.Lock()
+		s.window.count--
+		s.window.mu.Unlock()
+		s.log.retired = time.Now()
 	}
 }
 
 func (r *resourceEditors) retireOwner(owner string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	delete(r.windows, owner)
+	for key := range r.logs {
+		if key.owner == owner {
+			delete(r.logs, key)
+		}
+	}
 	for key, s := range r.sessions {
 		if key.owner == owner {
 			s.cancel()
@@ -205,13 +291,15 @@ func (r *resourceEditors) retireOwner(owner string) {
 func (r *resourceEditors) clear() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	clear(r.windows)
+	clear(r.logs)
 	for _, s := range r.sessions {
 		s.cancel()
 	}
 }
 
 type resourceEditorSurface interface {
-	place(*resourceEditorRect) bool
+	place(*resourceEditorRect) int // 1: placed, 2: independently verified native focus change
 	send(any) bool
 	close()
 }
@@ -222,45 +310,51 @@ type resourceEditorTarget struct {
 	Type       string                  `json:"type"`
 	Name       string                  `json:"name"`
 	Scope      []resourcev2.ScopeEntry `json:"scope"`
+	APIVersion string                  `json:"apiVersion,omitempty"`
 }
 
 type resourceEditorSession struct {
 	key    resourceEditorKey
 	ctrl   *controller
-	emit   func(map[string]any)
+	wake   func()
 	ctx    context.Context
 	cancel context.CancelFunc
-	watch  extensionRootWatch
+	window *resourceEditorWindow
+	visit  uint64
+	log    *resourceEditorLog
+	theme  string
+	root   extensionRootDocument
 
-	plan     resourceChangePlan
-	baseline resourcev2.Value
-	scope    applypolicy.Scope
-	gvr      applypolicy.GVR
-	initial  map[string]any
-	surface  resourceEditorSurface
-	packets  chan resourceEditorIncoming
-	changed  chan struct{}
+	surface resourceEditorSurface
+	packets chan resourceEditorIncoming
+	changed chan struct{}
 
-	// The native callback takes only mu. Never enter AppKit or the controller
-	// while holding it; source-watch cancellation must also remain a leaf.
-	mu      sync.Mutex
-	lease   string
-	focus   bool
-	attempt *resourceEditorAttempt
-	preview *resourceEditorPreview
-	writing chan struct{} // kept through terminal notification after source withdrawal
-	frozen  bool
+	// Source fences may take mu and then the window selection lock. Neither
+	// lock enters AppKit, the policy store, or the source coordinator.
+	mu                  sync.Mutex
+	snapshot            *resourceEditorSnapshot
+	policy              resourceEditorPolicyView
+	lease, revokedLease string
+	revokedAttempt      uint32
+	lastRequest         uint32
+	focus               bool
+	attempt             *resourceEditorAttempt
+	preview             *resourceEditorPreview
+	writing             chan struct{}
+	frozen, rebinding   bool
+	readDenied          bool
 
-	layoutMu sync.Mutex
-	revision uint32
+	layoutMu   sync.Mutex
+	revision   uint32
+	initial    map[string]any
+	ready      bool
 }
 
 func (c *controller) openResourceEditor(ctx context.Context, owner string, window *application.WebviewWindow, request resourceEditorOpen) (retErr error) {
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s := &resourceEditorSession{
-		key: resourceEditorKey{owner, request.SessionID}, ctrl: c, ctx: lifetime, cancel: cancel,
-		emit:    func(payload map[string]any) { window.EmitEvent(resourceEditorEvent, payload) },
-		watch:   extensionRootWatch{kind: extensionRootReview, lifetime: lifetime, cancel: cancel},
+		key: resourceEditorKey{owner, request.SessionID}, ctrl: c, ctx: lifetime, cancel: cancel, theme: request.Theme,
+		wake:    func() { window.EmitEvent(resourceEditorEvent) },
 		packets: make(chan resourceEditorIncoming, 2), changed: make(chan struct{}, 1),
 	}
 	if err := c.editors.add(s); err != nil {
@@ -274,75 +368,38 @@ func (c *controller) openResourceEditor(ctx context.Context, owner string, windo
 			c.editors.remove(s)
 		}
 	}()
-	ctx, finish := context.WithTimeout(ctx, resourceChangeTimeout)
-	defer finish()
-	stop := context.AfterFunc(lifetime, finish)
-	defer stop()
-	var err error
-	s.plan, err = c.resourceEditorPlan(ctx, request.Root, &s.watch)
+	snapshot, initial, policy, err := s.loadSnapshot(ctx, request.Root, nil)
 	if err != nil {
 		return err
-	}
-	s.baseline, err = c.readApplyBaseline(ctx, &s.plan)
-	if err != nil {
-		return err
-	}
-	check := s.plan
-	check.request.Input = s.baseline
-	if err := resourcev2.ValidateApplyRequest(check.request); err != nil {
-		return err
-	}
-	_, operation, cleanup, err := c.admitResourceApply(ctx, &check)
-	if err != nil {
-		return err
-	}
-	cleanup()
-	s.scope, s.gvr = resourceEditorPolicyTarget(&s.plan, operation.descriptor)
-	policy := c.editors.policy.Current(ctx, s.scope, s.gvr)
-	text, err := formatEditorYAML(ctx, s.baseline)
-	if err != nil {
-		return err
-	}
-	if _, err := c.extensionRootMember(ctx, s.plan.proof, &s.plan.member); err != nil {
-		return err
-	}
-	address := s.plan.request.Reference.Address
-	scope := make([]resourcev2.ScopeEntry, 0, len(address.Scope))
-	for _, entry := range address.Scope {
-		scope = append(scope, resourcev2.ScopeEntry{Dimension: safeReviewText(entry.Dimension), Value: safeReviewText(entry.Value)})
-	}
-	s.initial = map[string]any{
-		"event": "session", "text": text, "editable": true,
-		"target": resourceEditorTarget{Provider: safeReviewText(address.Provider), Connection: safeReviewText(s.plan.request.Route.Connection),
-			Type: safeReviewText(address.Type), Name: safeReviewText(address.ID), Scope: scope},
-		"requireReview": policy.RequireReview, "policyAvailable": policy.Editable, "directByDefault": policy.Enrolled,
-	}
-	if request.Theme == "light" || request.Theme == "dark" {
-		s.initial["theme"] = request.Theme
 	}
 	s.layoutMu.Lock()
+	s.mu.Lock()
+	s.snapshot, s.policy, s.initial = snapshot, policy, initial
+	s.mu.Unlock()
 	s.surface = newResourceEditorSurface(window, c.editors.assets, s)
 	s.layoutMu.Unlock()
-	if s.surface == nil {
+	if s.surface == nil || snapshot.ctx.Err() != nil {
 		return unavailableResourceChange()
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+	s.watchSnapshot(snapshot)
 	go s.run()
 	return nil
 }
 
 func (s *resourceEditorSession) dispose() {
-	s.visibility(false)
 	s.layoutMu.Lock()
+	defer s.layoutMu.Unlock()
+	s.visibility(false)
 	if s.surface != nil {
 		s.surface.close()
 	}
-	s.layoutMu.Unlock()
-	if s.watch.view != nil {
-		s.watch.detach()
+	s.mu.Lock()
+	b := s.snapshot
+	s.mu.Unlock()
+	if b != nil {
+		b.release()
 	}
+	s.root.detach()
 }
 
 func (s *resourceEditorSession) place(revision uint32, rect *resourceEditorRect) error {
@@ -352,16 +409,33 @@ func (s *resourceEditorSession) place(revision uint32, rect *resourceEditorRect)
 		return unavailableResourceChange()
 	}
 	if revision <= s.revision {
+		if rect != nil {
+			return unavailableResourceChange()
+		}
 		return nil
 	}
 	s.revision = revision
 	if rect == nil {
 		s.visibility(false)
+	} else {
+		s.mu.Lock()
+		usable := !s.readDenied && s.snapshot != nil && s.snapshot.ctx.Err() == nil
+		s.mu.Unlock()
+		if !usable {
+			return unavailableResourceChange()
+		}
 	}
-	if !s.surface.place(rect) {
+	flags := s.surface.place(rect)
+	if flags&1 == 0 {
+		s.mu.Lock()
+		usable := !s.readDenied && s.ctx.Err() == nil && s.snapshot != nil && s.snapshot.ctx.Err() == nil
+		s.mu.Unlock()
+		if rect != nil && usable {
+			return errResourceEditorLayoutUnsupported
+		}
 		return unavailableResourceChange()
 	}
-	if rect != nil && rect.Focus {
+	if flags&2 != 0 {
 		s.mu.Lock()
 		s.focus = s.lease != ""
 		s.mu.Unlock()
@@ -372,13 +446,18 @@ func (s *resourceEditorSession) place(revision uint32, rect *resourceEditorRect)
 
 func (s *resourceEditorSession) visibility(visible bool) {
 	s.mu.Lock()
+	visible = visible && !s.readDenied && s.ctx.Err() == nil && s.snapshot != nil && s.snapshot.ctx.Err() == nil
 	if (s.lease != "") == visible {
 		s.mu.Unlock()
 		return
 	}
+	if s.preview != nil {
+		s.revokedLease, s.revokedAttempt = s.preview.lease, s.preview.attempt
+	}
 	s.lease = ""
 	s.focus = false
-	if visible && s.ctx.Err() == nil {
+	if visible {
+		s.window.inspect(s.visit, true)
 		s.lease = uuid.NewString()
 	}
 	s.clearPreviewLocked()
@@ -396,25 +475,29 @@ func (s *resourceEditorSession) signalVisibility() {
 	}
 }
 
-func (s *resourceEditorSession) notify(command string) {
-	s.emit(map[string]any{"sessionId": s.key.id, "command": command})
-}
-
 func (s *resourceEditorSession) sendVisibility() {
 	s.mu.Lock()
-	lease, focus := s.lease, s.focus
-	s.focus = false
+	lease, focus, revoked, attempt := s.lease, s.focus, s.revokedLease, s.revokedAttempt
+	selected := lease != "" && s.window.inspect(s.visit, false)
+	policy := s.policy
+	s.focus, s.revokedLease, s.revokedAttempt = false, "", 0
 	s.mu.Unlock()
-	s.surface.send(map[string]any{"event": "visibility", "lease": lease})
-	if focus && lease != "" {
-		s.surface.send(map[string]any{"event": "focus", "lease": lease})
+	s.surface.send(map[string]any{"event": "visibility", "lease": lease, "selected": selected})
+	if revoked != "" {
+		s.sendResult(revoked, attempt, "REVIEW_CANCELLED")
+	}
+	if lease != "" {
+		s.sendPolicy(lease, policy)
+		if focus {
+			s.surface.send(map[string]any{"event": "focus", "lease": lease})
+		}
 	}
 }
 
-func (s *resourceEditorSession) resolveSchema() {
-	ctx, finish := context.WithTimeout(s.ctx, resourceChangeTimeout)
+func (s *resourceEditorSession) resolveSchema(b *resourceEditorSnapshot) {
+	ctx, finish := context.WithTimeout(b.ctx, resourceChangeTimeout)
 	defer finish()
-	plan := &s.plan
+	plan := &b.plan
 	ref := plan.request.Reference.Address
 	schema, err := s.ctrl.ResolveTargetEditorSchema(ctx, plan.proof.Owner, TargetEditorSchemaRequest{
 		Request: resourcev2.SchemaRequest{Route: plan.request.Route, Type: ref.Type,
@@ -451,7 +534,7 @@ func (s *resourceEditorSession) run() {
 				lease := s.lease
 				s.mu.Unlock()
 				if lease != "" {
-					s.result(lease, "RESOURCE_LIMIT")
+					s.sendResult(lease, 0, "RESOURCE_LIMIT")
 				}
 				continue
 			}
@@ -464,14 +547,20 @@ func (s *resourceEditorSession) run() {
 				if packet.Op != "ready" {
 					continue
 				}
-				if !s.surface.send(s.initial) {
+				s.layoutMu.Lock()
+				s.mu.Lock()
+				b := s.snapshot
+				s.mu.Unlock()
+				if b.ctx.Err() == nil && !s.surface.send(s.initial) {
+					s.layoutMu.Unlock()
 					return
 				}
-				s.initial = nil
+				s.initial, s.ready = nil, true
+				s.layoutMu.Unlock()
 				ready = true
 				startup.Stop()
 				s.sendVisibility()
-				go s.resolveSchema()
+				go s.resolveSchema(b)
 				continue
 			}
 			s.handle(packet)
@@ -485,14 +574,14 @@ func (s *resourceEditorSession) withdraw() {
 	s.mu.Lock()
 	writing := s.writing
 	s.mu.Unlock()
-	// A successful write can withdraw its own row. Remove the native view
-	// immediately, but let the terminal receipt reach the shell before withdrawal.
+	// A terminal receipt can follow source withdrawal. Remove the native
+	// view immediately and keep the matching notification log until it settles.
 	if writing != nil {
 		select {
 		case <-writing:
 		case <-time.After(resourceChangeTimeout):
 		}
 	}
-	s.ctrl.editors.remove(s)
 	s.notify("withdrawn")
+	s.ctrl.editors.remove(s)
 }
