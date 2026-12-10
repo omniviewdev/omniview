@@ -1,7 +1,8 @@
 import { Link, MenuHost } from '@omniviewdev/kit';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
+import type * as Wails from '@wailsio/runtime';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FELT_MS } from '../../page/useRefreshFeedback';
 import { createPanelStore, type PanelStore, type TabsStore } from '../../shell';
@@ -11,9 +12,22 @@ import { admitOrThrow } from '../contract/admit';
 import type { DetailPageV1, FilterListPageV1, ListFilterSource, ListPageV1 } from '../contract/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
 import { pluginSource } from './homeTesting';
+import { listProviderAccess } from './listProviderAccess';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE } from './route';
+
+const snapshotWire = vi.hoisted(() => vi.fn<(method: string, ...args: unknown[]) => unknown>());
+vi.mock('@wailsio/runtime', async load => {
+  const wails = await load<typeof Wails>();
+  return { ...wails, Call: {
+    ...wails.Call,
+    // eslint-disable-next-line @typescript-eslint/promise-function-async -- An async wrapper drops Wails' cancellation methods.
+    ByName: (method: string, ...args: unknown[]) => args[0] === 'snapshot-owner'
+      ? wails.CancellablePromise.resolve(snapshotWire(method.slice(method.lastIndexOf('.') + 1), ...args))
+      : wails.Call.ByName(method, ...args),
+  } };
+});
 
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
   return this.getAttribute('role') === 'region' ? 600 : 0;
@@ -163,11 +177,53 @@ describe('a filter list under contributionV1', () => {
       },
     };
     const { user } = mount(entry(offered, 'new'));
-    await user.click(screen.getByRole('button', { name: 'Class', exact: true }));
+    await user.click(screen.getByRole('button', { name: 'Class' }));
     const editor = within(screen.getByRole('group', { name: 'Class values' }));
     expect(editor.getByRole('status')).toHaveTextContent('Snapshot scope is not available.');
-    expect(editor.getByRole('checkbox', { name: 'Active' })).toBeDisabled();
+    expect(editor.queryByRole('checkbox')).toBeNull();
     expect(screen.getByRole('link', { name: 'alpha' })).toBeVisible();
+  });
+
+  it('uses the published scope and path even if the owner edits its descriptor before opening', async () => {
+    const path = ['status', 'class'];
+    const selected = ['West'];
+    const scope = [{ dimension: 'region', match: 'oneOf', values: selected }];
+    const descriptor = { field: 'class', contextKey: 'original', scopeLabel: 'West', qualifierLabel: 'Region',
+      qualifierDimension: 'region', representationRevision: '1', path, target: {
+        route: { connection: 'east' }, provider: 'registry', authority: 'owner', type: 'Widget', representation: 'class', scope,
+      } };
+    const access = listProviderAccess('snapshot-owner', 'east', descriptor);
+    selected[0] = 'East';
+    path[1] = 'anotherField';
+    if (access === undefined || !('reader' in access)) {
+      throw new Error('The scoped descriptor was not admitted.');
+    }
+
+    const reader = access.reader();
+    snapshotWire.mockReturnValueOnce({ viewId: 'held' }).mockReturnValueOnce({
+      count: { kind: 'exact', value: '1' }, truncated: false, source: { observedAt: '2026-12-04T09:45:30Z' },
+      facet: { id: 'class', buckets: [{ value: { kind: 'string', value: 'active' }, count: '1' }], missingCount: '0', nullCount: '0', otherCount: '0' },
+    });
+    try {
+      const result = await reader.read([], new AbortController().signal, false);
+      expect(result).toMatchObject({ kind: 'ready', count: '1' });
+      expect(snapshotWire).toHaveBeenCalledWith('OpenSourceView', 'snapshot-owner', {
+        targetId: 'list-facet', updates: 'none', retainOnly: true,
+        target: { ...descriptor.target, scope: [{ dimension: 'region', match: 'oneOf', values: ['West'] }] },
+      });
+      const query = snapshotWire.mock.calls.find(([name]) => name === 'QueryOnce')?.[2];
+      expect(typeof query === 'string' ? JSON.parse(query) : query).toMatchObject({
+        sourceViewId: 'held',
+        targets: [{ scope: [{ dimension: 'region', match: 'oneOf', values: ['West'] }] }],
+        facet: { path: [{ kind: 'member', name: 'status' }, { kind: 'member', name: 'class' }] },
+      });
+    } finally {
+      reader.close();
+    }
+
+    await waitFor(() => {
+      expect(snapshotWire).toHaveBeenCalledWith('CloseSourceView', 'snapshot-owner', 'held');
+    });
   });
 
   it.each(['Node', 'text'] as const)('blocks same-tab rollback with saved %s until the user clears it', async (kind) => {

@@ -268,12 +268,10 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   const adapter = facet !== undefined && provider?.field === facet.id ? provider : undefined;
   const available = adapter !== undefined && 'reader' in adapter ? adapter : undefined;
   const providerScope = available?.contextKey;
-  const toolbarScope = scope ?? providerScope;
-  const pickerKey = useMemo(() => providerScope === undefined ? undefined : JSON.stringify([toolbarScope, providerScope]), [providerScope, toolbarScope]);
   const [openedPicker, setOpenedPicker] = useState<string>();
   const setPickerOpen = useCallback((open: boolean) => {
-    setOpenedPicker(previous => open ? pickerKey : previous === pickerKey ? undefined : previous);
-  }, [pickerKey]);
+    setOpenedPicker(previous => open ? providerScope : previous === providerScope ? undefined : previous);
+  }, [providerScope]);
   const [snapshotSelection, setSnapshotSelection] = useState<SnapshotSelection>();
   const inSnapshot = snapshotSelection !== undefined;
   const acceptedSelection = snapshotSelection !== undefined && snapshotSelection !== 'retired' && snapshotSelection.contextKey === providerScope
@@ -288,8 +286,8 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     ? 'The snapshot scope changed. Return to the live list before choosing another snapshot.'
     : available === undefined ? adapter !== undefined && 'unavailable' in adapter ? adapter.unavailable : 'Snapshot scope is not available.'
       : localActive && !inSnapshot ? 'Clear live search and filters before opening a snapshot.' : undefined;
-  const pickerOpen = pickerKey !== undefined && openedPicker === pickerKey;
-  const { view: snapshot, ask: askSnapshot } = useListProviderSnapshot(available, snapshotValues, snapshotBlocked === undefined && (inSnapshot || pickerOpen));
+  const pickerOpen = providerScope !== undefined && openedPicker === providerScope;
+  const { view: snapshot, counts, ask: askSnapshot } = useListProviderSnapshot(available, snapshotValues, snapshotBlocked === undefined && (inSnapshot || pickerOpen));
   const qualifier = available?.qualifierLabel ?? 'Scope';
   const snapshotLabel = facet?.label ?? 'Filter';
   const projection = useMemo(() => inSnapshot ? snapshotColumns(qualifier, snapshotLabel) : undefined, [inSnapshot, qualifier, snapshotLabel]);
@@ -521,14 +519,14 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   }, [projection, snapshotRows]);
   const snapshotRefresh = inSnapshot ? {
     scope: acceptedSelection === undefined ? null : JSON.stringify([providerScope, snapshotValues]),
-    run: () => askSnapshot(true),
+    run: async () => askSnapshot(true),
   } : undefined;
   const observedScope = acceptedSelection === undefined ? undefined : available?.scopeLabel;
   const snapshotStatus = inSnapshot ? (
     <div className={styles.snapshot} data-ov-part="snapshot-provenance">
       <p role="status">{snapshot?.kind === 'ready'
-        ? `${snapshotLabel} snapshot · ${observedScope} · observed ${snapshotTime(snapshot.observedAt)} · Resource address order. Not live. Live filters and sort do not apply.`
-        : `${snapshotLabel} snapshot${observedScope === undefined ? '' : ` · ${observedScope}`}. Not live.`}</p>
+        ? `${snapshotLabel} snapshot · ${observedScope} · observed ${snapshotTime(snapshot.observedAt)} · Resource address order.`
+        : `${snapshotLabel} snapshot${observedScope === undefined ? '' : ` · ${observedScope}`}.`} Not live. Live filters and sort do not apply.</p>
       <Button size="compact" variant="ghost" onClick={(event) => {
         event.currentTarget.closest('[data-ov-block="toolbar"]')?.querySelector<HTMLButtonElement>('[data-ov-part="add-filter"]')?.focus();
         selectSnapshot(NO_ROWS);
@@ -569,7 +567,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
               faultReason={faultReason} pending={pending} onActiveHintFault={setHintFault} commit={commit ?? NO_COMMIT} pinned={pinned} pin={pin}
               localEnabled={localTools && !inSnapshot}
               snapshot={facet === undefined ? undefined : { field: facet.id, selected: snapshotValues, scopeLabel: available?.scopeLabel,
-                blocked: snapshotBlocked, view: snapshot, onDemand: setPickerOpen, onSelect: selectSnapshot, retry: retrySnapshot }} />
+                blocked: snapshotBlocked, view: snapshot, counts, onDemand: setPickerOpen, onSelect: selectSnapshot, retry: retrySnapshot }} />
           )}
           {snapshotStatus}
         </>
@@ -625,6 +623,22 @@ type ListLayoutProps<TRow> = ListShellProps<TRow> &
 function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, refreshAvailability = 'allowed', staleReply = false, snapshotRefresh, verifyFilter, actionRows, withMenus, ...collection }: ListLayoutProps<TRow>) {
   const [chosenSort, setChosenSort] = useState<DataTableSort | undefined>(() => keptSort(definition.columns, opened));
   const page = useRef<HTMLDivElement>(null);
+  const snapshotMode = snapshotRefresh !== undefined;
+  const previousMode = useRef(snapshotMode);
+  // The same region serves both row sets. Reset its offset on a mode change,
+  // then let the live list restore its own saved position.
+  useLayoutEffect(() => {
+    if (previousMode.current === snapshotMode) {
+      return;
+    }
+
+    previousMode.current = snapshotMode;
+    const region = page.current?.querySelector<HTMLElement>('[data-ov-part="body"] [role="region"]');
+    if (region != null) {
+      region.scrollTop = 0;
+      region.scrollLeft = 0;
+    }
+  }, [snapshotMode]);
   // Rows on screen that nothing vouches for (a stale reply's last rows): the table is there, so the list restores its scroll and records it as it does for a readable one.
   const kept = collection.stale !== undefined;
   const asks = snapshotRefresh === undefined && (kept || staleReply);

@@ -1095,7 +1095,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
     </>
   );
   const providerQuery = page.kind === 'filter-list' ? ownData(source, 'providerQuery') : undefined;
-  const provider = useMemo(() => listProviderAccess(entry.id, readIn ?? connection, providerQuery), [entry.id, readIn, connection, providerQuery]);
+  const provider = useMemo(() => listProviderAccess(entry.id, readIn, providerQuery), [entry.id, readIn, providerQuery]);
   // Before the first paint, so the scope lane and the tab's words are there with the page; a frame equal to the one held changes nothing.
   useLayoutEffect(() => {
     frames.publish(routeKey(route), frame);

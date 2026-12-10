@@ -1,5 +1,6 @@
 import { HoverCardHost, MenuHost, STALE_GRACE_MS, type MenuItem } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { Activity } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIMITS } from '../shell/core/tabs/types';
 import { installPopover, teardown } from '../shell/notices/testing';
@@ -1907,7 +1908,7 @@ describe('the scoped snapshot facet', () => {
     filters: { ...DEFINITION.filters, pinned: ['state', 'class'], fields: [
       ...DEFINITION.filters.fields,
       { id: 'class', label: 'Class', kind: 'provider-choice', options: [
-        { value: 'a', label: 'A' }, { value: 'b', label: 'B' }, { value: 'c', label: 'C' },
+        { value: 'c', label: 'C' }, { value: 'a', label: 'A' },
       ] },
     ] },
   };
@@ -1916,10 +1917,10 @@ describe('the scoped snapshot facet', () => {
     rows: [{ key: '3', name: 'zebra', qualifier: 'West', value: 'a' }, { key: '1', name: 'amber', qualifier: 'West', value: 'a' }],
     count: '70',
     truncated: true,
-    buckets: new Map([['a', '70'], ['b', '0']]),
-    missingCount: '2',
-    nullCount: '1',
-    otherCount: '1',
+    buckets: new Map([['b', 0], ['a', 70]]),
+    missingCount: 2,
+    nullCount: 1,
+    otherCount: 1,
     observedAt: '2026-12-04T09:45:30Z',
   };
   function snapshotProvider(read: SnapshotReader['read'], scopeLabel = 'West') {
@@ -1934,7 +1935,8 @@ describe('the scoped snapshot facet', () => {
   );
 
   it('opens on demand, keeps the live list for counts, then displays the exact ordered window', async () => {
-    const read = vi.fn<SnapshotReader['read']>().mockResolvedValue(reply);
+    const opening = Promise.withResolvers<typeof reply>();
+    const read = vi.fn<SnapshotReader['read']>().mockResolvedValue(reply).mockReturnValueOnce(opening.promise);
     const { provider, reader, close } = snapshotProvider(read);
     render(page(provider, source({ enumeration: 'partial', received: 'page' }, ITEMS.slice(0, 1))));
     expect(read).not.toHaveBeenCalled();
@@ -1942,17 +1944,23 @@ describe('the scoped snapshot facet', () => {
     submitSearch('alpha');
     fireEvent.click(facet('class'));
     expect(values('Class').getByRole('status')).toHaveTextContent('Clear live search and filters');
-    expect(option('Class', 'A')).toBeDisabled();
+    expect(values('Class').queryByRole('checkbox')).toBeNull();
     expect(read).not.toHaveBeenCalled();
     dismissPanel();
     submitSearch('');
 
-    await act(async () => fireEvent.click(facet('class')));
+    fireEvent.click(facet('class'));
+    expect(values('Class').getByRole('status')).toHaveTextContent('Reading scoped snapshot');
+    expect(values('Class').queryByRole('checkbox')).toBeNull();
+    await act(async () => {
+      opening.resolve(reply);
+    });
     expect(names()).toEqual(['alpha/core']);
     expect(screen.getByText('1 Item loaded')).toBeVisible();
     expect(option('Class', 'A')).toHaveAccessibleDescription('70');
-    expect(option('Class', 'B')).toHaveAccessibleDescription('0');
-    expect(option('Class', 'C')).toBeDisabled();
+    expect(option('Class', 'b')).toHaveAccessibleDescription('0');
+    expect(values('Class').getAllByRole('checkbox')).toEqual([option('Class', 'b'), option('Class', 'A')]);
+    expect(values('Class').queryByRole('checkbox', { name: 'C' })).toBeNull();
     expect(values('Class').getByRole('button', { name: 'Any class' })).toHaveAccessibleDescription('74');
     expect(values('Class').getByRole('status')).toHaveTextContent('Snapshot counts · West · observed');
     expect(values('Class').getByText('Outside these choices: 2 missing, 1 null, 1 other.')).toBeVisible();
@@ -1983,7 +1991,7 @@ describe('the scoped snapshot facet', () => {
     const { rerender } = render(page(west.provider));
     await act(async () => fireEvent.click(facet('class')));
     fireEvent.click(option('Class', 'A'));
-    fireEvent.click(option('Class', 'B'));
+    fireEvent.click(option('Class', 'b'));
     expect(read.mock.calls[1]?.[1].aborted).toBe(true);
     expect(read.mock.calls[2]?.[0]).toEqual(['a', 'b']);
     await act(async () => {
@@ -2071,7 +2079,7 @@ describe('the scoped snapshot facet', () => {
       await act(async () => {
         pending.resolve(reply);
       });
-      expect(option('Class', 'A')).not.toHaveAccessibleDescription();
+      expect(values('Class').queryByRole('checkbox')).toBeNull();
       hidden.mockReturnValue(false);
       await act(async () => {
         document.dispatchEvent(new Event('visibilitychange'));
@@ -2081,5 +2089,50 @@ describe('the scoped snapshot facet', () => {
     } finally {
       hidden.mockRestore();
     }
+  });
+
+  it('keeps open counts when the independent live list arrives and republishes the adapter', async () => {
+    const read = vi.fn<SnapshotReader['read']>().mockResolvedValue(reply);
+    const { provider, close } = snapshotProvider(read);
+    const { rerender } = render(page(provider, source({ received: 'none' }, [])));
+    await act(async () => fireEvent.click(facet('class')));
+    expect(option('Class', 'A')).toHaveAccessibleDescription('70');
+
+    rerender(page({ ...provider }, source()));
+    expect(option('Class', 'A')).toHaveAccessibleDescription('70');
+    expect(names()).toEqual(ITEMS.map(row => row.name));
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('resumes a kept-alive lens with the same choice and no rows from its retired holder', async () => {
+    const selected = { ...reply, rows: [{ key: '4', name: 'birch', qualifier: 'West', value: 'b' }], count: '1', truncated: false };
+    const reopened = Promise.withResolvers<typeof reply>();
+    const read = vi.fn<SnapshotReader['read']>()
+      .mockResolvedValueOnce({ ...reply, buckets: new Map([['b', 1]]) })
+      .mockResolvedValueOnce(selected)
+      .mockReturnValueOnce(reopened.promise);
+    const west = snapshotProvider(read);
+    const draw = (mode: 'visible' | 'hidden') => <Activity mode={mode}>{page(west.provider)}</Activity>;
+    const { rerender } = render(draw('visible'));
+    await act(async () => fireEvent.click(facet('class')));
+    await act(async () => fireEvent.click(option('Class', 'b')));
+    dismissPanel();
+    expect(facet('class')).toHaveAccessibleName(/Class\s+b/);
+    expect(screen.getByRole('cell', { name: 'birch' })).toBeVisible();
+
+    rerender(draw('hidden'));
+    expect(west.close).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('cell', { name: 'birch' })).toBeNull();
+    rerender(draw('visible'));
+    expect(facet('class')).toHaveAccessibleName(/Class\s+b/);
+    expect(screen.queryByRole('cell', { name: 'birch' })).toBeNull();
+    expect(west.reader).toHaveBeenCalledTimes(2);
+    expect(read.mock.calls[2]?.[0]).toEqual(['b']);
+
+    await act(async () => {
+      reopened.resolve({ ...selected, rows: [{ key: '5', name: 'ash', qualifier: 'West', value: 'b' }] });
+    });
+    expect(screen.getByRole('cell', { name: 'ash' })).toBeVisible();
   });
 });

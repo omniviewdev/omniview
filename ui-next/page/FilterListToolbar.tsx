@@ -43,6 +43,7 @@ type SnapshotFacet = {
   readonly scopeLabel: string | undefined;
   readonly blocked: string | undefined;
   readonly view: SnapshotRead | undefined;
+  readonly counts: Extract<SnapshotRead, { readonly kind: 'ready' }> | undefined;
   readonly onDemand: (open: boolean) => void;
   readonly onSelect: (values: readonly string[]) => void;
   readonly retry: () => void;
@@ -119,6 +120,11 @@ function selectionReader<TRow>(
     if (field.kind === 'choice' || field.kind === 'provider-choice') {
       const option = field.options.find((candidate) => candidate.value === value);
       if (option === undefined) {
+        if (field.kind === 'provider-choice') {
+          values.push({ label: listFilterValueLabel(field, value) });
+          continue;
+        }
+
         return () => ({ withheld: 1 });
       }
 
@@ -219,7 +225,7 @@ function Problem({ message }: { readonly message: string | undefined }) {
 
 function OptionCount({ id, count, partial }: {
   readonly id: string;
-  readonly count: number | string | undefined;
+  readonly count: number | undefined;
   readonly partial: boolean | undefined;
 }) {
   return count === undefined ? null : (
@@ -232,7 +238,7 @@ function SnapshotEditor({ field, snapshot }: {
   readonly field: Extract<ListFilterField<never>, { kind: 'provider-choice' }>;
   readonly snapshot: SnapshotFacet;
 }) {
-  const { selected, blocked, view, scopeLabel, onDemand, onSelect, retry } = snapshot;
+  const { selected, blocked, view, counts, scopeLabel, onDemand, onSelect, retry } = snapshot;
   const id = useId();
   useLayoutEffect(() => {
     if (blocked === undefined) {
@@ -243,50 +249,48 @@ function SnapshotEditor({ field, snapshot }: {
     }
   }, [blocked, onDemand]);
 
-  const counts = blocked === undefined && view?.kind === 'ready' ? view : undefined;
-  let total: string | undefined;
+  let total: number | undefined;
   if (counts !== undefined) {
-    let base = BigInt(counts.missingCount) + BigInt(counts.nullCount) + BigInt(counts.otherCount);
+    total = counts.missingCount + counts.nullCount + counts.otherCount;
     for (const count of counts.buckets.values()) {
-      base += BigInt(count);
+      total += count;
     }
-
-    total = String(base);
   }
 
   const failure = view?.kind === 'failed' ? view : undefined;
   const status = blocked ?? failure?.message ?? (counts === undefined
     ? 'Reading scoped snapshot…'
     : `Snapshot counts · ${scopeLabel} · observed ${snapshotTime(counts.observedAt)}`);
-  const unavailable = blocked !== undefined || (failure !== undefined && !failure.retryable);
   return (
     <div className={styles.editor} role="group" aria-label={`${field.label} values`}>
       <p className={styles.status}>Choose values to open a snapshot, not a live filter.</p>
       <p role="status" className={styles.status}>{status}</p>
       <div className={styles.options}>
-        <div className={styles.counted} data-ov-part="filter-option">
-          <button type="button" className={styles.option} aria-pressed={selected.length === 0}
-            aria-describedby={total === undefined ? undefined : id} onClick={() => {
-              onSelect(EMPTY);
-            }}>
-            <span data-ov-part="option-label">{`Any ${field.label.toLowerCase()}`}</span>
-          </button>
-          <OptionCount id={id} count={total} partial={false} />
-        </div>
-        {field.options.map(({ value, label, visual, description }, index) => {
+        {counts === undefined && selected.length === 0 ? null : (
+          <div className={styles.counted} data-ov-part="filter-option">
+            <button type="button" className={styles.option} aria-pressed={selected.length === 0}
+              aria-describedby={total === undefined ? undefined : id} onClick={() => {
+                onSelect(EMPTY);
+              }}>
+              <span data-ov-part="option-label">{`Any ${field.label.toLowerCase()}`}</span>
+            </button>
+            <OptionCount id={id} count={total} partial={false} />
+          </div>
+        )}
+        {counts === undefined ? null : Array.from(counts.buckets, ([value, count], index) => {
+          const option = field.options.find(candidate => candidate.value === value);
+          const label = option?.label ?? listFilterValueLabel(field, value);
           const checked = selected.includes(value);
-          const count = counts?.buckets.get(value);
           const optionId = `${id}-${index}`;
           return (
             <div key={value} className={styles.counted} data-ov-part="filter-option">
               <label className={styles.option}>
-                <input type="checkbox" checked={checked} disabled={unavailable || (!checked && counts !== undefined && count === undefined)}
-                  aria-describedby={count === undefined ? undefined : optionId} onChange={() => {
-                    onSelect(checked ? selected.filter(item => item !== value) : [...selected, value]);
-                  }} />
+                <input type="checkbox" checked={checked} aria-describedby={optionId} onChange={() => {
+                  onSelect(checked ? selected.filter(item => item !== value) : [...selected, value]);
+                }} />
                 <span className={styles.optionText}>
-                  <span className={styles.label} data-ov-part="option-label"><FacetLabel visual={visual}>{label}</FacetLabel></span>
-                  {description === undefined ? null : <span className={styles.description} aria-hidden="true">{description}</span>}
+                  <span className={styles.label} data-ov-part="option-label"><FacetLabel visual={option?.visual}>{label}</FacetLabel></span>
+                  {option?.description === undefined ? null : <span className={styles.description} aria-hidden="true">{option.description}</span>}
                 </span>
               </label>
               <OptionCount id={optionId} count={count} partial={false} />
@@ -294,7 +298,7 @@ function SnapshotEditor({ field, snapshot }: {
           );
         })}
       </div>
-      {counts !== undefined && (counts.missingCount !== '0' || counts.nullCount !== '0' || counts.otherCount !== '0') ? (
+      {counts !== undefined && (counts.missingCount !== 0 || counts.nullCount !== 0 || counts.otherCount !== 0) ? (
         <p className={styles.status}>{`Outside these choices: ${counts.missingCount} missing, ${counts.nullCount} null, ${counts.otherCount} other.`}</p>
       ) : null}
       {selected.length === 0 && blocked === undefined && failure?.retryable === true ? (
@@ -670,8 +674,8 @@ export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
       return problem === undefined;
     },
   });
-  // What was typed while the list loaded is applied when it can be; a saved search the person did not touch is put in the field. Every transition out of pending is seen, whichever way the toolbar came to it. The draft hook is told
-  // what the list really applies first, and applies the draft through its own path, so a later clear is a change like any other.
+  // Resume a live draft only when the live list can apply it. A saved search
+  // the person did not change replaces the field's text on return.
   useLayoutEffect(() => {
     const resumed = wasPaused.current && !paused;
     wasPaused.current = paused;

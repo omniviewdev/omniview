@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 export type SnapshotRow = { readonly key: string; readonly name: string; readonly qualifier: string; readonly value: string };
 
@@ -6,10 +6,10 @@ type SnapshotResult = {
   readonly kind: 'ready';
   readonly rows: readonly SnapshotRow[];
   readonly count: string;
-  readonly buckets: ReadonlyMap<string, string>;
-  readonly missingCount: string;
-  readonly nullCount: string;
-  readonly otherCount: string;
+  readonly buckets: ReadonlyMap<string, number>;
+  readonly missingCount: number;
+  readonly nullCount: number;
+  readonly otherCount: number;
   readonly truncated: boolean;
   readonly observedAt: string;
 };
@@ -49,20 +49,19 @@ function subscribeVisibility(change: () => void) {
   };
 }
 
-type Request = { readonly reader: SnapshotReader; readonly selected: readonly string[] };
-type Active = { readonly request: Request; controller?: AbortController };
+type Request = { readonly scope: string; readonly selected: readonly string[] };
+type Active = { readonly reader: SnapshotReader; request?: Request; controller?: AbortController };
 type Publication = { readonly request: Request; readonly result: SnapshotAnswer };
 
-async function read(active: Active, replace: boolean, publish: (value: Publication | undefined) => void) {
+async function read(active: Active, request: Request, replace: boolean, publish: (value: Publication) => void) {
   active.controller?.abort();
   const controller = new AbortController();
   active.controller = controller;
-  const { request } = active;
+  active.request = request;
   const { signal } = controller;
-  publish(undefined);
   let result: SnapshotAnswer;
   try {
-    result = await request.reader.read(request.selected, signal, replace);
+    result = await active.reader.read(request.selected, signal, replace);
   } catch {
     result = READ_FAILED;
   }
@@ -76,34 +75,47 @@ async function read(active: Active, replace: boolean, publish: (value: Publicati
 export function useListProviderSnapshot(access: ListProviderAccess | undefined, selected: readonly string[], wanted: boolean) {
   const visible = useSyncExternalStore(wanted ? subscribeVisibility : noVisibilitySubscription, documentVisible);
   const available = wanted && visible && access !== undefined && 'reader' in access ? access : undefined;
-  const reader = useMemo(() => available?.reader(), [available]);
-  const request = useMemo(() => reader === undefined ? undefined : { reader, selected }, [reader, selected]);
+  const scope = available?.contextKey;
+  const request = useMemo(() => scope === undefined ? undefined : { scope, selected }, [scope, selected]);
   const [reply, setReply] = useState<Publication>();
   const current = useRef<Active | undefined>(undefined);
 
-  useLayoutEffect(() => () => reader?.close(), [reader]);
-  useLayoutEffect(() => {
-    if (request === undefined) {
+  const connect = useEffectEvent(() => {
+    if (available === undefined) {
       return;
     }
 
-    const job: Active = { request };
-    current.current = job;
-    void read(job, false, setReply);
-    // Activity also disconnects these effects when the tab is hidden.
+    const active: Active = { reader: available.reader() };
+    current.current = active;
+    // Activity disconnects this effect even if the scope is unchanged on return.
     return () => {
-      job.controller?.abort();
+      active.controller?.abort();
+      active.reader.close();
       current.current = undefined;
       setReply(undefined);
     };
+  });
+  useLayoutEffect(() => connect(), [scope]);
+  useLayoutEffect(() => {
+    const active = current.current;
+    if (active !== undefined && request !== undefined) {
+      void read(active, request, false, setReply);
+      return () => active.controller?.abort();
+    }
   }, [request]);
 
   const ask = useCallback(async (replace: boolean) => {
     const active = current.current;
-    return active === undefined ? Promise.resolve() : read(active, replace, setReply);
+    if (active?.request !== undefined) {
+      setReply(undefined);
+      await read(active, active.request, replace, setReply);
+    }
   }, []);
   return {
     view: request === undefined ? undefined : reply?.request === request ? reply.result : LOADING,
+    // Counts exclude the facet's own selection. Keep them while a new window
+    // is read from this holder, but not across a refresh or change of scope.
+    counts: request !== undefined && reply?.request.scope === request.scope && reply.result.kind === 'ready' ? reply.result : undefined,
     ask,
   };
 }

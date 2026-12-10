@@ -349,8 +349,8 @@ describe('admit: the filter list', () => {
     expect(openable([{ id: 'widgets', label: 'Widgets', icon: 'box' }], value.pages as Loose)).toHaveLength(1);
   });
 
-  it('admits a provider-backed choice without a local evaluator', () => {
-    const value = contribution({ pages: { widgets: filtered({ filters: { fields: [field, facet], pinned: ['site'] } }) } });
+  it('admits a provider-backed choice without a local evaluator or bucket labels', () => {
+    const value = contribution({ pages: { widgets: filtered({ filters: { fields: [field, { ...facet, options: [] }], pinned: ['site'] } }) } });
     expect(problemsOf(value)).toEqual([]);
   });
 

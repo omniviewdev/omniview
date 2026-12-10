@@ -6,13 +6,17 @@ import { ownData } from './detailScope';
 
 const TARGET_ID = 'list-facet';
 const PAGE_SIZE = 64;
+const MAX_PATH_DEPTH = 32;
+const MAX_SCOPE_DIMENSIONS = 32;
 const NO_ROWS: readonly SnapshotRow[] = [];
 
-type Description = Exclude<ListProviderQuery, { readonly unavailable: string }>;
+type Description = Pick<Exclude<ListProviderQuery, { readonly unavailable: string }>, 'field' | 'target' | 'representationRevision' | 'qualifierDimension'> & {
+  readonly path: Array<{ readonly kind: 'member'; readonly name: string }>;
+};
 type RetainedView = { readonly viewId: string };
 
-function failure(code: string | undefined): SnapshotFailure {
-  switch (code ?? '') {
+function failure(code: string | undefined, status?: number): SnapshotFailure {
+  switch (code ?? (status === 403 ? 'FORBIDDEN' : status === 401 ? 'UNAUTHORIZED' : '')) {
     case 'FORBIDDEN':
     case 'UNAUTHORIZED':
       return { kind: 'failed', message: 'Access to this scoped snapshot was denied.', retryable: false };
@@ -29,8 +33,7 @@ function failure(code: string | undefined): SnapshotFailure {
   }
 }
 
-function reader(plugin: string, { field, target, representationRevision, path: names, qualifierDimension }: Description) {
-  const path = names.map(name => ({ kind: 'member' as const, name }));
+function reader(plugin: string, { field, target, representationRevision, path, qualifierDimension }: Description) {
   const scopedTarget = { targetId: TARGET_ID, target, updates: 'none' as const, retainOnly: true };
   const base = {
     version: 'omniview.query.v1',
@@ -66,7 +69,8 @@ function reader(plugin: string, { field, target, representationRevision, path: n
           held = undefined;
         }
 
-        return failure(parseAppError(error).code);
+        const { code, status } = parseAppError(error);
+        return failure(code, status);
       }
 
       try {
@@ -90,13 +94,14 @@ function reader(plugin: string, { field, target, representationRevision, path: n
           return unsupportedResult();
         }
 
-        const buckets = new Map<string, string>();
+        // The finite scan caps successfully counted rows well below MAX_SAFE_INTEGER.
+        const buckets = new Map<string, number>();
         for (const { value, count } of facet.buckets) {
           if (value.kind !== 'string') {
             return unsupportedResult();
           }
 
-          buckets.set(value.value, count);
+          buckets.set(value.value, Number(count));
         }
 
         let rows = NO_ROWS;
@@ -116,11 +121,11 @@ function reader(plugin: string, { field, target, representationRevision, path: n
         }
 
         return { kind: 'ready' as const, rows, count: result.count.value,
-          buckets, missingCount: facet.missingCount, nullCount: facet.nullCount, otherCount: facet.otherCount,
+          buckets, missingCount: Number(facet.missingCount), nullCount: Number(facet.nullCount), otherCount: Number(facet.otherCount),
           truncated: !countsOnly && result.truncated, observedAt: result.source.observedAt };
       } catch (error) {
         const { code, status } = parseAppError(error);
-        const problem = failure(code ?? (status === 403 ? 'FORBIDDEN' : status === 401 ? 'UNAUTHORIZED' : undefined));
+        const problem = failure(code, status);
         if (!signal.aborted && held === opening && code !== 'TIMEOUT') {
           close();
         }
@@ -129,6 +134,69 @@ function reader(plugin: string, { field, target, representationRevision, path: n
       }
     },
   };
+}
+
+function boundedLength(value: unknown, max: number): number | undefined {
+  try {
+    const length: unknown = Array.isArray(value) ? Object.getOwnPropertyDescriptor(value, 'length')?.value : undefined;
+    return typeof length === 'number' && Number.isInteger(length) && length >= 0 && length <= max ? length : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function snapshotPath(value: unknown): Description['path'] | undefined {
+  const length = boundedLength(value, MAX_PATH_DEPTH);
+  if (length === undefined || length === 0) {
+    return undefined;
+  }
+
+  const path: Description['path'] = [];
+  for (let index = 0; index < length; index += 1) {
+    const name = ownData(value, String(index));
+    if (typeof name !== 'string') {
+      return undefined;
+    }
+
+    path.push({ kind: 'member', name });
+  }
+
+  return path;
+}
+
+function snapshotScope(value: unknown, qualifier: string): Description['target']['scope'] | undefined {
+  const length = boundedLength(value, MAX_SCOPE_DIMENSIONS);
+  if (length === undefined) {
+    return undefined;
+  }
+
+  const scope: Array<Description['target']['scope'][number]> = [];
+  let qualified = false;
+  for (let index = 0; index < length; index += 1) {
+    const constraint = ownData(value, String(index));
+    const dimension = ownData(constraint, 'dimension');
+    const match = ownData(constraint, 'match');
+    if (typeof dimension !== 'string') {
+      return undefined;
+    }
+
+    if (dimension === qualifier) {
+      const names = ownData(constraint, 'values');
+      const name = boundedLength(names, 1) === 1 ? ownData(names, '0') : undefined;
+      if (qualified || match !== 'oneOf' || typeof name !== 'string') {
+        return undefined;
+      }
+
+      scope.push({ dimension, match, values: [name] });
+      qualified = true;
+    } else if (match === 'any') {
+      scope.push({ dimension, match });
+    } else {
+      return undefined;
+    }
+  }
+
+  return qualified ? scope : undefined;
 }
 
 /** Bind the contributing page's snapshot to its connection and owning plugin. No bundle receives the RPC. */
@@ -148,28 +216,27 @@ export function listProviderAccess(plugin: string, connection: string | undefine
   const qualifierLabel = ownData(value, 'qualifierLabel');
   const qualifierDimension = ownData(value, 'qualifierDimension');
   const representationRevision = ownData(value, 'representationRevision');
-  const path = ownData(value, 'path');
+  const path = snapshotPath(ownData(value, 'path'));
   const target = ownData(value, 'target');
   const route = ownData(target, 'route');
   const provider = ownData(target, 'provider');
   const authority = ownData(target, 'authority');
   const type = ownData(target, 'type');
   const representation = ownData(target, 'representation');
-  const scope = ownData(target, 'scope');
   if (connection === undefined || ownData(route, 'connection') !== connection) {
     return { field, unavailable: 'The snapshot connection could not be verified.' };
   }
 
+  const scope = typeof qualifierDimension === 'string' ? snapshotScope(ownData(target, 'scope'), qualifierDimension) : undefined;
   if (typeof contextKey !== 'string' || contextKey === '' || typeof scopeLabel !== 'string' || typeof qualifierLabel !== 'string'
-    || typeof qualifierDimension !== 'string' || typeof representationRevision !== 'string' ||
-    !Array.isArray(path) || path.length === 0 || !path.every(name => typeof name === 'string') ||
-    typeof provider !== 'string' || typeof authority !== 'string' || typeof type !== 'string' ||
-    typeof representation !== 'string' || !Array.isArray(scope)) {
+    || typeof qualifierDimension !== 'string' || typeof representationRevision !== 'string' || path === undefined || scope === undefined
+    || typeof provider !== 'string' || typeof authority !== 'string' || typeof type !== 'string' || typeof representation !== 'string') {
     return { field, unavailable: 'This plugin did not supply a valid snapshot scope.' };
   }
 
-  // The backend validates the scope constraints and the declared facet against the current catalog.
-  const descriptor: Description = { field, contextKey, scopeLabel, qualifierLabel, qualifierDimension, path, representationRevision,
+  // Seal the target before an editor acquires it, and key ownership by the sealed terms.
+  const key = JSON.stringify([contextKey, field, connection, provider, authority, type, representation, representationRevision, path, scope, qualifierDimension]);
+  const descriptor: Description = { field, qualifierDimension, path, representationRevision,
     target: { route: { connection }, provider, authority, type, representation, scope } };
-  return { field, contextKey, scopeLabel, qualifierLabel, reader: () => reader(plugin, descriptor) };
+  return { field, contextKey: key, scopeLabel, qualifierLabel, reader: () => reader(plugin, descriptor) };
 }

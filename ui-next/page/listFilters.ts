@@ -36,8 +36,15 @@ export const EMPTY_LIST_FILTER: AppliedListFilter = Object.freeze({ version: 1, 
 
 /** Display an exact operand without changing what the filter matches. */
 export function listFilterValueLabel<TRow>(field: ListFilterField<TRow>, value: string): string {
-  if (field.kind === 'choice' || field.kind === 'provider-choice') {
+  if (field.kind === 'choice') {
     return field.options.find(option => option.value === value)?.label ?? value;
+  }
+
+  if (field.kind === 'provider-choice') {
+    const option = field.options.find(candidate => candidate.value === value);
+    if (option !== undefined) {
+      return option.label;
+    }
   }
 
   if (value === '') {
@@ -211,7 +218,8 @@ export function isListFilterCatalog(value: unknown): boolean {
 
       domains.set(field.id, 'string');
     } else {
-      if (!isDataArray(field.options) || field.options.length === 0) {
+      // A provider field may leave every bucket label to the admitted response.
+      if (!isDataArray(field.options) || (!provider && field.options.length === 0)) {
         return false;
       }
 
