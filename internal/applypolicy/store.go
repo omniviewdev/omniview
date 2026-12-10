@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -23,7 +24,6 @@ var (
 	ErrLimit           = errors.New("Apply confirmation policy exceeds storage limits")
 	ErrNotEditable     = errors.New("Apply confirmation policy is unavailable")
 	ErrAlreadyEnrolled = errors.New("Apply confirmation policy is already enrolled")
-	ErrNotEnrolled     = errors.New("Apply confirmation policy is not enrolled")
 )
 
 // Scope combines an installed plugin, its provider and a host connection with
@@ -72,7 +72,31 @@ type items interface {
 // create any policy. The runtime generation is deliberately not part of the
 // profile: a verified connection can use its enrollment after a host restart.
 func Open(profile devcontract.InstanceDescriptor) *Store {
-	return open(profile, keycustody.ApplyPolicyKeychain())
+	if profile.Kind != "development" {
+		return open(profile, keycustody.ApplyPolicyKeychain(""))
+	}
+	// A development profile never uses the production login keychain.
+	path := os.Getenv("OMNIVIEW_DEV_APPLY_KEYCHAIN")
+	if !filepath.IsAbs(path) {
+		return nil
+	}
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil
+	}
+	root, err := filepath.EvalSymlinks(profile.StateRoot)
+	if err != nil {
+		return nil
+	}
+	rel, err := filepath.Rel(root, path)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	return open(profile, keycustody.ApplyPolicyKeychain(path))
 }
 
 func open(profile devcontract.InstanceDescriptor, storage items) *Store {
@@ -197,47 +221,47 @@ func (s *Store) IfCurrent(ctx context.Context, scope Scope, gvr GVR, expected De
 // unlisted GVRs. Only an already-authorized native control may call it. Missing
 // or mismatched enrollment never implies this choice and is never auto-repaired.
 func (s *Store) Enroll(ctx context.Context, scope Scope, gvr GVR, expected Decision, review []GVR) error {
-	return s.edit(ctx, scope, gvr, expected, func(snap snapshot) ([]GVR, bool, error) {
-		if snap.state == enrolled {
-			return nil, false, ErrAlreadyEnrolled
+	return s.edit(ctx, scope, gvr, expected, func(snap snapshot) (snapshot, bool, error) {
+		if snap.state == enrolled && snap.direct {
+			return snap, false, ErrAlreadyEnrolled
 		}
 		if len(review) > maxRules {
-			return nil, false, ErrLimit
+			return snap, false, ErrLimit
 		}
 		ordered := slices.Clone(review)
 		slices.SortFunc(ordered, compareGVR)
 		for i, gvr := range ordered {
 			if !gvr.valid() || i > 0 && ordered[i-1] == gvr {
-				return nil, false, ErrInvalid
+				return snap, false, ErrInvalid
 			}
 		}
-		return ordered, true, nil
+		snap.direct, snap.rules = true, ordered
+		return snap, true, nil
 	})
 }
 
-// SetReview changes only the exact displayed GVR in an existing enrollment.
-// Pass true to tighten policy. This is a trusted native setting action.
+// SetReview changes only the exact displayed GVR. Before direct-by-default
+// enrollment, an exception permits routine Apply only for that GVR.
 func (s *Store) SetReview(ctx context.Context, scope Scope, gvr GVR, expected Decision, require bool) error {
-	return s.edit(ctx, scope, gvr, expected, func(snap snapshot) ([]GVR, bool, error) {
-		if snap.state != enrolled {
-			return nil, false, ErrNotEnrolled
-		}
+	return s.edit(ctx, scope, gvr, expected, func(snap snapshot) (snapshot, bool, error) {
 		index, found := slices.BinarySearchFunc(snap.rules, gvr, compareGVR)
+		exception := require == snap.direct
 		switch {
-		case require && !found:
+		case exception && !found:
 			if len(snap.rules) == maxRules {
-				return nil, false, ErrLimit
+				return snap, false, ErrLimit
 			}
-			return slices.Insert(snap.rules, index, gvr), true, nil
-		case !require && found:
-			return slices.Delete(snap.rules, index, index+1), true, nil
+			snap.rules = slices.Insert(snap.rules, index, gvr)
+		case !exception && found:
+			snap.rules = slices.Delete(snap.rules, index, index+1)
 		default:
-			return nil, false, nil
+			return snap, false, nil
 		}
+		return snap, true, nil
 	})
 }
 
-func (s *Store) edit(ctx context.Context, scope Scope, gvr GVR, expected Decision, change func(snapshot) ([]GVR, bool, error)) error {
+func (s *Store) edit(ctx context.Context, scope Scope, gvr GVR, expected Decision, change func(snapshot) (snapshot, bool, error)) error {
 	t, ok := s.target(scope, gvr)
 	if !ok || !t.verified {
 		return ErrInvalid
@@ -257,11 +281,11 @@ func (s *Store) edit(ctx context.Context, scope Scope, gvr GVR, expected Decisio
 	if !current.Editable {
 		return ErrNotEditable
 	}
-	rules, changed, err := change(snap)
+	next, changed, err := change(snap)
 	if err != nil || !changed {
 		return err
 	}
-	return s.save(ctx, t, rules)
+	return s.save(ctx, t, next.direct, next.rules)
 }
 
 // Invalidate revokes enrollment for the route, even if continuity can no longer

@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -48,6 +50,7 @@ import (
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	"github.com/omniviewdev/omniview/backend/window"
+	"github.com/omniviewdev/omniview/internal/applypolicy"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/auditgate"
 	"github.com/omniviewdev/omniview/internal/bootstrap"
@@ -104,6 +107,22 @@ const (
 
 //go:embed all:dist
 var assets embed.FS
+
+// Give Wails a root index.html so it does not walk into the filtered private
+// directory while trying to discover the public shell.
+func publicFrontendAssets(embedded fs.FS) fs.FS {
+	dist, _ := fs.Sub(embedded, "dist")
+	return publicAppAssets{dist: dist}
+}
+
+type publicAppAssets struct{ dist fs.FS }
+
+func (a publicAppAssets) Open(name string) (fs.File, error) {
+	if name == "private-editor" || strings.HasPrefix(name, "private-editor/") {
+		return nil, fs.ErrNotExist
+	}
+	return a.dist.Open(name)
+}
 
 //go:embed build/appicon.png
 var icon []byte
@@ -340,17 +359,22 @@ func main() {
 		Description: appName + " " + version.Version,
 		Icon:        icon,
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
+			Handler: application.AssetFileServerFS(publicFrontendAssets(assets)),
 		},
 		Server: application.ServerOptions{Host: serverModeHost, Port: serverModePort},
 		Mac:    macApplicationOptions(),
 		Linux:  application.LinuxOptions{ProgramName: appName},
-		Flags:  map[string]any{"nativeResourceChangeReview": resource.NativeResourceChangeReviewAvailable},
+		Flags:  map[string]any{"nativeResourceEditor": resource.NativeResourceEditorAvailable(assets)},
 	}
 	// The outer wrapper sees embedded assets and the internal Vite proxy alike.
 	options.Assets.Middleware = func(next http.Handler) http.Handler {
 		defaultAssets = next
 		dispatch := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assetPath := path.Clean(r.URL.Path)
+			if assetPath == "/private-editor" || strings.HasPrefix(assetPath, "/private-editor/") {
+				http.NotFound(w, r)
+				return
+			}
 			if pluginAssets != nil {
 				pluginAssets.ServeHTTP(w, r)
 				return
@@ -649,6 +673,7 @@ func main() {
 	visualEngine := derived.NewEngine(derived.Options{Assets: visualAssets, Artwork: visualArtwork,
 		UnsavedRules: settingsStore == nil, Logger: log.Named("visuals")})
 	resourceController := resource.NewController(log, settingsProvider, stateDir.PluginStore, resourceBoundary)
+	resource.ConfigureResourceEditor(resourceController, assets, applypolicy.Open(profile.Descriptor))
 	resourceController.SetDerived(visualEngine)
 	resourceUIRealm := invocation.NewWindowRealm(resourceController.RetireSourceOwner, invocation.WithLogger(log.Named("window-realm")))
 	resourceVisuals := derived.NewResourceVisuals(visualEngine, resourceUIRealm, visualAssets)

@@ -166,11 +166,11 @@ func TestAuditGatewayKeepsAcquiredTargetSchemaLocal(t *testing.T) {
 	}
 }
 
-func TestAuditGatewayKeepsResourceChangePrivate(t *testing.T) {
+func TestAuditGatewayCannotPlaceNativeResourceEditor(t *testing.T) {
 	policy := defaultPolicy(t)
 	const resource = pluginPkg + "/resource.ServiceWrapper."
 	for _, call := range []func(string, string) string{callByName, callByID} {
-		verdict := policy.EvaluateRuntime(post(call(resource+"ReviewResourceChange", `["opaque"]`)))
+		verdict := policy.EvaluateRuntime(post(call(resource+"ResourceEditor", `["opaque"]`)))
 		require.Equal(t, ReasonMethodDenied, verdict.Reason)
 		require.Nil(t, verdict.Forward)
 	}

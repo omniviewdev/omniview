@@ -17,9 +17,10 @@ const (
 	maxRules = 128
 	maxBytes = keycustody.MaxApplyPolicyItemBytes
 
-	recordVersion = 1
+	recordVersion = 2
 	nonceBytes    = 16
-	headerBytes   = 1 + sha256.Size*2 + nonceBytes + 1
+	modeOffset    = 1 + sha256.Size*2 + nonceBytes
+	headerBytes   = modeOffset + 2
 	headBytes     = sha256.Size + 2
 )
 
@@ -73,13 +74,15 @@ const (
 type snapshot struct {
 	state state
 	head  [sha256.Size]byte
+	direct bool
 	rules []GVR
 }
 
 func (s snapshot) decision(t target) Decision {
-	d := Decision{RequireReview: true, Editable: s.state != unavailable, Enrolled: s.state == enrolled}
-	if d.Enrolled {
-		_, d.RequireReview = slices.BinarySearchFunc(s.rules, t.gvr, compareGVR)
+	d := Decision{RequireReview: true, Editable: s.state != unavailable, Enrolled: s.state == enrolled && s.direct}
+	if s.state == enrolled {
+		_, exception := slices.BinarySearchFunc(s.rules, t.gvr, compareGVR)
+		d.RequireReview = s.direct == exception
 	}
 	d.Generation.digest = digestParts("decision", string(t.route[:]), string(t.continuity[:]),
 		t.gvr.Group, t.gvr.Version, t.gvr.Resource, string([]byte{byte(s.state)}), string(s.head[:]))
@@ -124,6 +127,7 @@ func (s *Store) read(ctx context.Context, t target) snapshot {
 		return snap
 	}
 	snap.rules, snap.state = decodeRecord(payload, t)
+	snap.direct = snap.state == enrolled && payload[modeOffset] == 1
 	return snap
 }
 
@@ -143,8 +147,8 @@ func (s *Store) remove(ctx context.Context, route [sha256.Size]byte) error {
 	return s.items.Remove(ctx, route)
 }
 
-func (s *Store) save(ctx context.Context, t target, rules []GVR) error {
-	payload, err := encodeRecord(t, rules)
+func (s *Store) save(ctx context.Context, t target, direct bool, rules []GVR) error {
+	payload, err := encodeRecord(t, direct, rules)
 	if err != nil {
 		return err
 	}
@@ -163,7 +167,7 @@ func (s *Store) save(ctx context.Context, t target, rules []GVR) error {
 // The versioned encoding contains a fixed header followed by counted triples
 // of length-prefixed ASCII DNS names. Every successful write has a fresh nonce,
 // even when the user's final settings equal an earlier generation.
-func encodeRecord(t target, rules []GVR) ([]byte, error) {
+func encodeRecord(t target, direct bool, rules []GVR) ([]byte, error) {
 	size := headerBytes
 	for _, gvr := range rules {
 		size += 3 + len(gvr.Group) + len(gvr.Version) + len(gvr.Resource)
@@ -178,6 +182,11 @@ func encodeRecord(t target, rules []GVR) ([]byte, error) {
 	data = append(data, t.route[:]...)
 	data = append(data, t.continuity[:]...)
 	data = append(data, nonce[:]...)
+	var mode byte
+	if direct {
+		mode = 1
+	}
+	data = append(data, mode)
 	data = append(data, byte(len(rules)))
 	for _, gvr := range rules {
 		for _, part := range [...]string{gvr.Group, gvr.Version, gvr.Resource} {
@@ -189,7 +198,7 @@ func encodeRecord(t target, rules []GVR) ([]byte, error) {
 }
 
 func decodeRecord(data []byte, t target) ([]GVR, state) {
-	if len(data) < headerBytes || len(data) > maxBytes || data[0] != recordVersion || data[headerBytes-1] > maxRules {
+	if len(data) < headerBytes || len(data) > maxBytes || data[0] != recordVersion || data[modeOffset] > 1 || data[headerBytes-1] > maxRules {
 		return nil, invalid
 	}
 	if [sha256.Size]byte(data[1:]) != t.route {

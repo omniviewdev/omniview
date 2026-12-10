@@ -9,4 +9,4 @@ package keycustody
 func ForProduction(ProductionMarker) Custody { return Unavailable{} }
 
 // ApplyPolicyKeychain has no storage on this platform. There is no file fallback.
-func ApplyPolicyKeychain() ApplyPolicyItems { return ApplyPolicyItems{} }
+func ApplyPolicyKeychain(string) ApplyPolicyItems { return ApplyPolicyItems{} }

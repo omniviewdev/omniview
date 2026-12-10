@@ -1,33 +1,25 @@
-//go:build darwin && !ios && cgo && !server
-
 package resource
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"html"
 	"math"
-	"strconv"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/google/uuid"
-	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-const changeDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-
-// Distinct fixture data for source, fresh Get, and provider prediction detects substitution.
-const changeBaseline = "native-rv/18446744073709551615"
+const (
+	changeDigest   = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	changeBaseline = "native-rv/18446744073709551615"
+)
 
 type changeFixtureProvider struct {
 	*scriptedSourceProvider
@@ -78,20 +70,19 @@ func changeGet(req resourcev2.GetRequest) resourcev2.Record {
 }
 
 type changeFixture struct {
-	wrapper ServiceWrapper
-	ctx     context.Context
-	input   resourceChangeInput
-	view    HostSourceViewOpened
-	stream  *scriptedSourceStream
-	events  *recordingEmitter
-	ctrl    *controller
-	p       *changeFixtureProvider
+	ctx    context.Context
+	proof  ExtensionRootProof
+	view   HostSourceViewOpened
+	stream *scriptedSourceStream
+	events *recordingEmitter
+	ctrl   *controller
+	p      *changeFixtureProvider
 }
 
 func newChangeFixture(t *testing.T, kind string, configure func(*changeFixtureProvider)) changeFixture {
 	t.Helper()
 	ctrl, events := newTestControllerWithEmitter(t)
-	ctx := changeWindowContext()
+	ctx := changeWindowContext(t.Context())
 	all := resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}}
 	namespaces := []string{"test-namespace"}
 	allowed := resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: &namespaces}}
@@ -123,10 +114,7 @@ func newChangeFixture(t *testing.T, kind string, configure func(*changeFixturePr
 	view, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
 	require.NoError(t, err)
 	require.Equal(t, resourcev2.SourceModeSnapshotAndUpdates, view.Mode)
-	t.Cleanup(func() {
-		ctrl.changes.clear()
-		require.NoError(t, ctrl.CloseSourceView(ctx, "p1", view.ViewID))
-	})
+	t.Cleanup(func() { require.NoError(t, ctrl.CloseSourceView(context.WithoutCancel(ctx), "p1", view.ViewID)) })
 	require.NoError(t, ctrl.SyncSourceView(ctx, "p1", view.ViewID))
 	stream := sourceNextOpen(t, provider.scriptedSourceProvider).stream
 	row := sourceTestRecord(target.Target, "selected", "original-uid")
@@ -138,71 +126,74 @@ func newChangeFixture(t *testing.T, kind string, configure func(*changeFixturePr
 	snapshot := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshot" && len(e.Records) == 1 })
 	waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool { return e.Kind == "snapshotEnd" })
 	member := snapshot.Records[0]
-	input := resourceChangeInput{ReviewID: uuid.NewString(), Root: ExtensionRootProof{Owner: "p1", Connection: member.Route.Connection,
-		Reference: member.Record.Reference, ViewID: view.ViewID, ViewGeneration: snapshot.ViewGeneration + ":" + snapshot.MemberRevisions[0], RowKey: member.Key},
-		ExpectedRevision: changeBaseline, Representation: row.Representation,
-		Input: resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
-			"exact":        {Kind: "uint64", Uint: "18446744073709551615"},
-			"negativeZero": {Kind: "double", Double: math.Copysign(0, -1)},
-		}},
-	}
-	return changeFixture{wrapper: ServiceWrapper{Ctrl: ctrl}, ctx: ctx, input: input, view: view, stream: stream, events: events, ctrl: ctrl, p: provider}
+	proof := ExtensionRootProof{Owner: "p1", Connection: member.Route.Connection, Reference: member.Record.Reference,
+		ViewID: view.ViewID, ViewGeneration: snapshot.ViewGeneration + ":" + snapshot.MemberRevisions[0], RowKey: member.Key}
+	return changeFixture{ctx: ctx, ctrl: ctrl, p: provider, view: view, stream: stream, events: events, proof: proof}
 }
 
-func changeWindowContext() context.Context {
-	ctx := context.WithValue(context.Background(), application.WindowKey, &application.WebviewWindow{})
+func changeWindowContext(ctx context.Context) context.Context {
+	ctx = context.WithValue(ctx, application.WindowKey, &application.WebviewWindow{})
 	return invocation.NewScope(invocation.TrustedUI).Context(ctx)
 }
 
-func (f changeFixture) reserve(t *testing.T) {
-	t.Helper()
-	require.NoError(t, f.wrapper.ReviewResourceChange(f.ctx, reviewJSON(t, resourceChangeReviewRequest{Reserve: f.input.ReviewID})))
+type changeSurface struct{ events chan map[string]any }
+
+func (s changeSurface) place(*resourceEditorRect) bool { return true }
+func (s changeSurface) close()                         {}
+func (s changeSurface) send(packet any) bool {
+	s.events <- packet.(map[string]any)
+	return true
 }
 
-func (f changeFixture) prepare(t *testing.T) *preparedResourceChange {
+func nextEditorEvent(t *testing.T, events <-chan map[string]any) map[string]any {
 	t.Helper()
-	f.reserve(t)
-	var decoded resourceChangeReviewRequest
-	require.NoError(t, transportjson.Decode(reviewJSON(t, resourceChangeReviewRequest{Prepare: &f.input}), &decoded))
-	out, err := f.ctrl.prepareResourceChange(f.ctx, decoded.Prepare)
+	select {
+	case event := <-events:
+		return event
+	case <-time.After(3 * time.Second):
+		t.Fatal("private editor did not report its result")
+		return nil
+	}
+}
+
+func (f changeFixture) session(t *testing.T) (*resourceEditorSession, <-chan map[string]any) {
+	t.Helper()
+	lifetime, cancel := context.WithCancel(f.ctx)
+	surface := changeSurface{make(chan map[string]any, 8)}
+	s := &resourceEditorSession{ctrl: f.ctrl, ctx: lifetime, cancel: cancel, surface: surface, emit: func(map[string]any) {}, changed: make(chan struct{}, 1),
+		watch: extensionRootWatch{kind: extensionRootReview, lifetime: lifetime, cancel: cancel}}
+	var err error
+	s.plan, err = f.ctrl.resourceEditorPlan(lifetime, f.proof, &s.watch)
 	require.NoError(t, err)
-	return out
-}
-
-func (f changeFixture) confirm(ctx context.Context, prepared *preparedResourceChange) error {
-	return publicResourceChangeError(f.ctrl.confirmResourceChange(ctx, prepared.review))
-}
-
-func reviewJSON(t *testing.T, r resourceChangeReviewRequest) string {
-	t.Helper()
-	encoded, err := json.Marshal(r)
+	s.baseline, err = f.ctrl.readApplyBaseline(lifetime, &s.plan)
 	require.NoError(t, err)
-	return string(encoded)
+	t.Cleanup(func() { cancel(); s.watch.detach() })
+	s.visibility(true)
+	return s, surface.events
 }
 
-func requireChangeError(t *testing.T, code string, err error) {
-	t.Helper()
-	var problem *apperror.AppError
-	require.ErrorAs(t, err, &problem)
-	require.Equal(t, code, problem.Code)
+func resourceEditorPacketFor(s *resourceEditorSession, operation, draft string) resourceEditorPacket {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return resourceEditorPacket{Op: operation, Lease: s.lease, Draft: draft, activated: true}
 }
 
-func TestResourceChangeConfirmsOnlyOriginalInputOnce(t *testing.T) {
+func TestResourceEditorCommitsOnlyOriginalVisibleDraftOnce(t *testing.T) {
 	f := newChangeFixture(t, "native::Pod", nil)
-	var preview, commit resourcev2.ApplyRequest
+	s, events := f.session(t)
+	notifications := make(chan string, 2)
+	s.emit = func(event map[string]any) { notifications <- event["command"].(string) }
+	go s.run()
+	var dryRun, commit resourcev2.ApplyRequest
 	f.p.apply = func(ctx context.Context, req resourcev2.ApplyRequest) (resourcev2.ApplyResult, error) {
-		call, ok := invocation.FromContext(ctx)
-		require.True(t, ok)
+		call, _ := invocation.FromContext(ctx)
 		require.Equal(t, resourceApplyOperation, call.Operation())
-		target := call.Target()
-		require.Equal(t, "apply", target.Action)
-		require.Equal(t, "selected", target.Object)
-		require.Contains(t, target.Scope["query-scope"], "test-namespace")
+		require.Contains(t, call.Target().Scope["query-scope"], "test-namespace")
 		if req.Mode == resourcev2.ApplyPreview {
-			preview = req
+			dryRun = req
 		} else {
 			commit = req
-			// Acknowledgement can follow the source update produced by the write itself.
+			// A source update caused by the write is not grounds to replay it.
 			record := changeResult(req).Record
 			sourceSend(f.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{
 				Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)},
@@ -211,547 +202,235 @@ func TestResourceChangeConfirmsOnlyOriginalInputOnce(t *testing.T) {
 		}
 		return changeResult(req), nil
 	}
-	out := f.prepare(t)
-	require.Equal(t, "selected", out.before.Map["name"].String)
-	require.Equal(t, "predicted", out.preview.Map["name"].String)
-	requireChangeError(t, "UNAVAILABLE", f.confirm(changeWindowContext(), out))
-	requireChangeError(t, "UNAVAILABLE", f.confirm(testInvocationContext(), out))
+	const draft = "exact: 18446744073709551615\nnegativeZero: -0.0\n"
+	s.handle(resourceEditorPacketFor(s, "apply", draft))
+	review := nextEditorEvent(t, events)
+	require.Equal(t, "preview", review["event"], "%v", review)
+	packet := resourceEditorPacketFor(s, "confirm", draft)
+	packet.PreviewID = review["previewId"].(string)
+	// An exact snapshot which was not activated cannot consume the preview.
+	forged := packet
+	forged.activated = false
+	s.handle(forged)
 	require.Zero(t, f.p.commits.Load())
-
-	f.input.Input.Map["exact"] = resourcev2.Value{Kind: "uint64", Uint: "5"}
-	require.NoError(t, f.confirm(f.ctx, out))
-	requireChangeError(t, "UNAVAILABLE", f.confirm(f.ctx, out))
+	s.handle(packet)
+	for _, want := range []string{"applied", "withdrawn"} {
+		select {
+		case got := <-notifications:
+			require.Equal(t, want, got)
+		case <-time.After(3 * time.Second):
+			t.Fatalf("missing %s after the write's watch update", want)
+		}
+	}
+	s.handle(packet)
 	require.EqualValues(t, 1, f.p.commits.Load())
 	require.Equal(t, "18446744073709551615", commit.Input.Map["exact"].Uint)
 	require.True(t, math.Signbit(commit.Input.Map["negativeZero"].Double))
-	require.Empty(t, preview.IntentDigest)
+	require.Empty(t, dryRun.IntentDigest)
 	require.Equal(t, changeDigest, commit.IntentDigest)
-	preview.Mode, preview.IntentDigest = resourcev2.ApplyCommit, changeDigest
-	require.Equal(t, preview, commit)
+	dryRun.Mode, dryRun.IntentDigest = resourcev2.ApplyCommit, changeDigest
+	require.Equal(t, dryRun, commit)
 }
 
-func TestResourceChangeBindingNeedsTrustedNativeConsent(t *testing.T) {
-	f := newChangeFixture(t, "native::Pod", nil)
-	f.reserve(t)
-	requireChangeError(t, "INVALID_REQUEST", f.wrapper.ReviewResourceChange(f.ctx, `{"approve":true}`))
-	var asked int
-	f.ctrl.resourceChangePrompt = func(_ context.Context, prepared *preparedResourceChange, _ func() error) error {
-		asked++
-		require.Equal(t, "selected", prepared.review.plan.request.Reference.Address.ID)
-		require.Equal(t, "predicted", prepared.preview.Map["name"].String)
-		return context.Canceled
-	}
-	prepare := reviewJSON(t, resourceChangeReviewRequest{Prepare: &f.input})
-	requireChangeError(t, "REVIEW_CANCELLED", f.wrapper.ReviewResourceChange(f.ctx, prepare))
-	require.Equal(t, 1, asked)
-	require.Zero(t, f.p.commits.Load())
-
-	f.input.ReviewID = uuid.NewString()
-	f.reserve(t)
-	require.NoError(t, f.wrapper.ReviewResourceChange(f.ctx, reviewJSON(t, resourceChangeReviewRequest{Discard: f.input.ReviewID})))
-	requireChangeError(t, "REVIEW_CANCELLED", f.wrapper.ReviewResourceChange(f.ctx, reviewJSON(t, resourceChangeReviewRequest{Prepare: &f.input})))
-	require.Equal(t, 1, asked, "a late prepare must not reopen cancelled consent")
-	require.EqualValues(t, 1, f.p.previews.Load(), "a discarded reservation must not dry-run")
-	require.Zero(t, f.p.commits.Load())
-}
-
-func TestResourceChangeRetiresReservationWhenPrepareRejects(t *testing.T) {
-	f := newChangeFixture(t, "native::Pod", nil)
-	f.reserve(t)
-	invalid := f.input
-	invalid.Root.ViewGeneration += "1"
-	requireChangeError(t, "UNAVAILABLE", f.wrapper.ReviewResourceChange(f.ctx, reviewJSON(t, resourceChangeReviewRequest{Prepare: &invalid})))
-	requireChangeError(t, "REVIEW_CANCELLED", f.wrapper.ReviewResourceChange(f.ctx, reviewJSON(t, resourceChangeReviewRequest{Prepare: &f.input})))
-	require.Zero(t, f.p.previews.Load())
-}
-
-func TestResourceChangeWithdrawalWinsQueuedAssent(t *testing.T) {
-	for _, withdrawal := range []string{"close", "discard"} {
-		t.Run(withdrawal, func(t *testing.T) {
+func TestResourceEditorDifferentDraftAndHiddenLeaseCannotConfirm(t *testing.T) {
+	for _, withdraw := range []string{"draft changed", "hidden", "expired"} {
+		t.Run(withdraw, func(t *testing.T) {
 			f := newChangeFixture(t, "native::Pod", nil)
-			f.ctrl.resourceChangePrompt = func(ctx context.Context, prepared *preparedResourceChange, confirm func() error) error {
-				answer := make(chan bool, 1)
-				answer <- true
-				review := prepared.review
-				if withdrawal == "discard" {
-					require.NoError(t, f.wrapper.ReviewResourceChange(f.ctx, reviewJSON(t, resourceChangeReviewRequest{Discard: f.input.ReviewID})))
-				} else {
-					f.ctrl.changes.finish(review.owner, review)
-				}
-				if err := waitResourceReviewAssent(ctx, review, answer); err != nil {
-					return err
-				}
-				return confirm()
+			s, events := f.session(t)
+			s.handle(resourceEditorPacketFor(s, "apply", "name: draft"))
+			review := nextEditorEvent(t, events)
+			require.Equal(t, "preview", review["event"], "%v", review)
+			packet := resourceEditorPacketFor(s, "confirm", "name: draft")
+			packet.PreviewID = review["previewId"].(string)
+			switch withdraw {
+			case "draft changed":
+				packet.Draft += "\n"
+			case "hidden":
+				s.visibility(false)
+				s.visibility(true)
+			case "expired":
+				s.mu.Lock()
+				s.preview.expires = time.Time{}
+				s.mu.Unlock()
 			}
-			f.reserve(t)
-			requireChangeError(t, "REVIEW_CANCELLED", f.wrapper.ReviewResourceChange(f.ctx, reviewJSON(t, resourceChangeReviewRequest{Prepare: &f.input})))
+			a, _ := s.begin(packet)
+			require.Nil(t, a)
 			require.Zero(t, f.p.commits.Load())
 		})
 	}
 }
 
-func TestResourceChangeReviewShowsRetainedListAndEscapesMarkup(t *testing.T) {
-	const hostile = `<img src=x onerror=alert(1)>`
-	container := func(name string) resourcev2.Value {
-		return resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
-			"name": {Kind: "string", String: name},
-		}}
-	}
-	manifest := func(containers ...resourcev2.Value) resourcev2.Value {
-		return resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
-			"spec": {Kind: "map", Map: map[string]resourcev2.Value{
-				"containers": {Kind: "list", List: containers},
-			}},
-		}}
-	}
-	saved := manifest(container("app"), container(hostile))
-	draft := manifest(container("app"))
-	page, err := buildResourceReviewPage(context.Background(), reviewPageFixture(saved, draft, saved))
-	require.NoError(t, err)
-	require.Empty(t, page.Changes)
-	require.Len(t, page.DraftDifferences, 1)
-	require.Equal(t, `"/spec/containers"`, page.DraftDifferences[0].Path)
-	require.NotContains(t, page.DraftDifferences[0].Before, "onerror")
-	require.Contains(t, page.DraftDifferences[0].After, "onerror")
-	html, err := renderResourceReviewPage(&page)
-	require.NoError(t, err)
-	require.NotContains(t, html, hostile)
-	require.Contains(t, html, "onerror=alert(1)")
-}
-
-func reviewPageFixture(before, draft, preview resourcev2.Value) *preparedResourceChange {
-	return &preparedResourceChange{
-		review: &resourceChangeReview{
-			lifetime: context.Background(),
-			plan:     &resourceChangePlan{request: resourcev2.ApplyRequest{Input: draft}},
-		},
-		before: before, preview: preview,
-	}
-}
-
-func TestResourceChangeReviewShowsExactWideDoubles(t *testing.T) {
-	draft := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
-		"positive": {Kind: "double", Double: 1 << 60},
-		"negative": {Kind: "double", Double: -(1 << 60)},
-	}}
-	predicted := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
-		"positive": {Kind: "int64", Int: "1152921504606846976"},
-		"negative": {Kind: "int64", Int: "-1152921504606846976"},
-	}}
-	page, err := buildResourceReviewPage(context.Background(), reviewPageFixture(predicted, draft, predicted))
-	require.NoError(t, err)
-	require.Contains(t, page.Draft, `"positive": 1152921504606846976.0`)
-	require.Contains(t, page.Draft, `"negative": -1152921504606846976.0`)
-	require.Equal(t, []resourceReviewDifference{
-		{Path: `"/negative"`, Before: "-1152921504606846976.0", After: "-1152921504606846976"},
-		{Path: `"/positive"`, Before: "1152921504606846976.0", After: "1152921504606846976"},
-	}, page.DraftDifferences)
-}
-
-func TestResourceChangeReviewDistinguishesWhitespaceInPointers(t *testing.T) {
-	manifest := func(keys []string, value string) resourcev2.Value {
-		fields := make(map[string]resourcev2.Value, len(keys))
-		for _, key := range keys {
-			fields[key] = resourcev2.Value{Kind: "string", String: value}
-		}
-		return resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
-			"branch/~": {Kind: "map", Map: fields},
-		}}
-	}
-	keys := []string{"a b", "a  b", "a\tb", `a\tb`}
-	saved := manifest(keys, "saved")
-	draft := manifest(keys[:1], "requested")
-	predicted := manifest(keys, "predicted")
-	page, err := buildResourceReviewPage(context.Background(), reviewPageFixture(saved, draft, predicted))
-	require.NoError(t, err)
-	pointers := []string{`"/branch~1~0/a b"`, `"/branch~1~0/a  b"`, `"/branch~1~0/a\tb"`, `"/branch~1~0/a\\tb"`}
-	rendered := make([]string, 0, len(page.Changes))
-	for _, change := range page.Changes {
-		rendered = append(rendered, change.Path)
-	}
-	require.ElementsMatch(t, pointers, rendered)
-	require.ElementsMatch(t, pointers[1:], page.Retained)
-	content, err := renderResourceReviewPage(&page)
-	require.NoError(t, err)
-	for _, pointer := range pointers {
-		require.Contains(t, content, html.EscapeString(pointer))
-	}
-}
-
-type reviewTraversalCancellation struct {
-	context.Context
-	cancel    context.CancelFunc
-	remaining int
-}
-
-func (c *reviewTraversalCancellation) Err() error {
-	c.remaining--
-	if c.remaining == 0 {
-		c.cancel()
-	}
-	return c.Context.Err()
-}
-
-func TestResourceChangeReviewAbandonsTraversalOnSourceWithdrawal(t *testing.T) {
-	body := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
-		"items": {Kind: "list", List: []resourcev2.Value{{Kind: "string", String: "item"}}},
-	}}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	prepared := reviewPageFixture(body, body, body)
-	prepared.review.lifetime = &reviewTraversalCancellation{Context: ctx, cancel: cancel, remaining: 5}
-	_, err := buildResourceReviewPage(context.Background(), prepared)
-	require.ErrorIs(t, err, context.Canceled)
-}
-
-func BenchmarkResourceChangeReviewPaths(b *testing.B) {
-	for _, size := range []int{8, 4096} {
-		b.Run(strconv.Itoa(size), func(b *testing.B) {
-			fields := make(map[string]resourcev2.Value, 384)
-			for i := range 384 {
-				fields[strconv.Itoa(i)] = resourcev2.Value{Kind: "string", String: "unchanged"}
-			}
-			body := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
-				strings.Repeat("x", size): {Kind: "map", Map: fields},
-			}}
-			prepared := reviewPageFixture(body, body, body)
-			b.ReportAllocs()
-			for b.Loop() {
-				if _, err := buildResourceReviewPage(context.Background(), prepared); err != nil {
-					b.Fatal(err)
-				}
-			}
-		})
-	}
-}
-
-func TestResourceChangeRechecksAfterNativeAssent(t *testing.T) {
+func TestResourceEditorWithdrawalCancelsFinalGet(t *testing.T) {
 	f := newChangeFixture(t, "native::Pod", nil)
-	f.ctrl.resourceChangePrompt = func(_ context.Context, _ *preparedResourceChange, confirm func() error) error {
-		f.p.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
-			record := changeGet(req)
-			revision := "changed-during-question"
-			record.SourceRevision = &revision
-			return record, nil
-		}
-		return confirm()
-	}
-	f.reserve(t)
-	requireChangeError(t, "CONFLICT", f.wrapper.ReviewResourceChange(f.ctx, reviewJSON(t, resourceChangeReviewRequest{Prepare: &f.input})))
-	require.Zero(t, f.p.commits.Load())
-}
-
-func TestResourceChangeRejectsWrongOrUnreadableEvidence(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		code string
-		edit func(*changeFixture)
-	}{
-		{"forged receipt", "UNAVAILABLE", func(f *changeFixture) { f.input.Root.ViewGeneration += "1" }},
-		{"different window", "UNAVAILABLE", func(f *changeFixture) { f.ctx = changeWindowContext() }},
-		{"older revision", "CONFLICT", func(f *changeFixture) { f.input.ExpectedRevision += "-old" }},
-		{"different representation", "CONFLICT", func(f *changeFixture) { f.input.Representation.Revision += "-old" }},
-		{"unsupported provider", "UNSUPPORTED", func(f *changeFixture) { f.p.negotiated = false }},
-		{"partially readable Get", "UNAVAILABLE", func(f *changeFixture) {
-			f.p.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
-				record := changeGet(req)
-				record.Coverage = resourcev2.Coverage{Kind: "partial", Paths: []string{"/data"}, Reason: "Redacted."}
-				return record, nil
-			}
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newChangeFixture(t, "native::Pod", nil)
-			tc.edit(&f)
-			f.reserve(t)
-			err := f.wrapper.ReviewResourceChange(f.ctx, reviewJSON(t, resourceChangeReviewRequest{Prepare: &f.input}))
-			requireChangeError(t, tc.code, err)
-			require.Zero(t, f.p.previews.Load())
-			require.Zero(t, f.p.commits.Load())
-		})
-	}
-
-	f := newChangeFixture(t, "k8s:/secrets", nil)
-	f.input.Input.Map["data"] = resourcev2.Value{Kind: "string", String: "a2VlcC1zZWNyZXQ="}
-	f.reserve(t)
-	err := f.wrapper.ReviewResourceChange(f.ctx, reviewJSON(t, resourceChangeReviewRequest{Prepare: &f.input}))
-	requireChangeError(t, "UNAVAILABLE", err)
-	require.Zero(t, f.p.previews.Load())
-}
-
-func TestResourceChangeRequiresFreshRightsAndRevision(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		code string
-		edit func(*changeFixture)
-	}{
-		{"write withdrawn", "FORBIDDEN", func(f *changeFixture) {
-			f.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, op string, target invocation.Target) error {
-				if op == resourceApplyOperation && target.Scope["query-scope"] != "" {
-					return errors.New("denied scoped write")
-				}
-				return nil
-			}))
-		}},
-		{"read withdrawn", "FORBIDDEN", func(f *changeFixture) {
-			f.p.GetFunc = func(context.Context, resourcev2.GetRequest) (resourcev2.Record, error) {
-				return resourcev2.Record{}, resourcev2.NewError("FORBIDDEN", "read denied")
-			}
-		}},
-		{"new revision not seen by source", "CONFLICT", func(f *changeFixture) {
-			f.p.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
-				row := changeGet(req)
-				revision := "newer"
-				row.SourceRevision = &revision
-				return row, nil
-			}
-		}},
-		{"catalog changed", "RESET_REQUIRED", func(f *changeFixture) {
-			catalog := f.p.CatalogFunc
-			f.p.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-				out, err := catalog(ctx, req)
-				out.Revision = "new-catalog"
-				return out, err
-			}
-		}},
-		{"source generation retired", "RESET_REQUIRED", func(f *changeFixture) {
-			f.ctrl.pluginsMu.Lock()
-			generation := f.ctrl.plugins["p1"]
-			generation.sourceEpoch = map[string]uint64{"conn-1": 1}
-			f.ctrl.pluginsMu.Unlock()
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newChangeFixture(t, "native::Pod", nil)
-			out := f.prepare(t)
-			tc.edit(&f)
-			requireChangeError(t, tc.code, f.confirm(f.ctx, out))
-			requireChangeError(t, "UNAVAILABLE", f.confirm(f.ctx, out))
-			require.Zero(t, f.p.commits.Load())
-		})
-	}
-}
-
-func TestResourceChangeRequiresScopeQualifiedCapability(t *testing.T) {
-	f := newChangeFixture(t, "native::Pod", func(provider *changeFixtureProvider) {
-		catalog := provider.CatalogFunc
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-			out, err := catalog(ctx, req)
-			capabilities := out.Types[0].Capabilities
-			other := []string{"other-namespace"}
-			capabilities[len(capabilities)-1].Scope = resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: &other}}
-			return out, err
-		}
-	})
-	f.reserve(t)
-	err := f.wrapper.ReviewResourceChange(f.ctx, reviewJSON(t, resourceChangeReviewRequest{Prepare: &f.input}))
-	requireChangeError(t, "UNSUPPORTED", err)
-	require.Zero(t, f.p.previews.Load())
-}
-
-func TestResourceChangeCancelsSupersededAndExpiredReviews(t *testing.T) {
-	f := newChangeFixture(t, "native::Pod", nil)
-	now := time.Unix(100, 0)
-	f.ctrl.changes.now = func() time.Time { return now }
-	old := f.prepare(t)
-	oldID := f.input.ReviewID
-	f.input.ReviewID = uuid.NewString()
-	out := f.prepare(t)
-	err := f.wrapper.ReviewResourceChange(f.ctx, reviewJSON(t, resourceChangeReviewRequest{Discard: oldID}))
-	require.NoError(t, err)
-	requireChangeError(t, "UNAVAILABLE", f.confirm(f.ctx, old))
-	foreign := changeWindowContext()
-	discard := reviewJSON(t, resourceChangeReviewRequest{Discard: f.input.ReviewID})
-	require.NoError(t, f.wrapper.ReviewResourceChange(foreign, discard))
-	require.NoError(t, f.confirm(f.ctx, out))
-
-	f.input.ReviewID = uuid.NewString()
-	out = f.prepare(t)
-	require.NoError(t, f.wrapper.ReviewResourceChange(f.ctx, reviewJSON(t, resourceChangeReviewRequest{Discard: f.input.ReviewID})))
-	requireChangeError(t, "UNAVAILABLE", f.confirm(f.ctx, out))
-
-	f.input.ReviewID = uuid.NewString()
-	out = f.prepare(t)
-	require.Equal(t, now.Add(2*time.Minute), out.review.expires)
-	// The approval can expire during the final independently authorized Get.
-	f.p.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
-		now = now.Add(2 * time.Minute)
-		return changeGet(req), nil
-	}
-	requireChangeError(t, "UNAVAILABLE", f.confirm(f.ctx, out))
-	require.EqualValues(t, 1, f.p.commits.Load())
-}
-
-func TestResourceChangeDiscardsPreviewOnReadLossAndRedactsErrors(t *testing.T) {
-	f := newChangeFixture(t, "native::Pod", nil)
-	const private = "draft-credentials-deliberately-omitted"
-	f.p.apply = func(context.Context, resourcev2.ApplyRequest) (resourcev2.ApplyResult, error) {
-		return resourcev2.ApplyResult{}, resourcev2.NewError("CONFLICT", private)
-	}
-	encoded := reviewJSON(t, resourceChangeReviewRequest{Prepare: &f.input})
-	f.reserve(t)
-	err := f.wrapper.ReviewResourceChange(f.ctx, encoded)
-	requireChangeError(t, "CONFLICT", err)
-	require.NotContains(t, err.Error(), private)
-
-	f.p.apply = func(_ context.Context, req resourcev2.ApplyRequest) (resourcev2.ApplyResult, error) {
-		f.p.GetFunc = func(context.Context, resourcev2.GetRequest) (resourcev2.Record, error) {
-			return resourcev2.Record{}, resourcev2.NewError("FORBIDDEN", private)
-		}
-		result := changeResult(req)
-		result.Record.Body.Map["value"] = resourcev2.Value{Kind: "string", String: private}
-		return result, nil
-	}
-	f.reserve(t)
-	err = f.wrapper.ReviewResourceChange(f.ctx, encoded)
-	requireChangeError(t, "FORBIDDEN", err)
-	require.NotContains(t, err.Error(), private)
-	require.Zero(t, f.p.commits.Load())
-}
-
-func TestResourceChangeCancelsPendingPreviewAndPreflight(t *testing.T) {
-	t.Run("discard interrupts dry run", func(t *testing.T) {
-		f := newChangeFixture(t, "native::Pod", nil)
-		entered := make(chan struct{})
-		f.p.apply = func(ctx context.Context, _ resourcev2.ApplyRequest) (resourcev2.ApplyResult, error) {
-			close(entered)
-			<-ctx.Done()
-			return resourcev2.ApplyResult{}, ctx.Err()
-		}
-		ctx, cancel := context.WithCancel(f.ctx)
-		defer cancel()
-		encoded := reviewJSON(t, resourceChangeReviewRequest{Prepare: &f.input})
-		f.reserve(t)
-		done := make(chan error, 1)
-		go func() {
-			done <- f.wrapper.ReviewResourceChange(ctx, encoded)
-		}()
-		select {
-		case <-entered:
-		case err := <-done:
-			t.Fatalf("preview failed before dry run: %v", err)
-		case <-time.After(5 * time.Second):
-			t.Fatal("dry run did not start")
-		}
-		require.NoError(t, f.wrapper.ReviewResourceChange(f.ctx, reviewJSON(t, resourceChangeReviewRequest{Discard: f.input.ReviewID})))
-		select {
-		case err := <-done:
-			requireChangeError(t, "REVIEW_CANCELLED", err)
-		case <-time.After(5 * time.Second):
-			t.Fatal("discard did not cancel dry run")
-		}
-		require.Zero(t, f.p.commits.Load())
-	})
-
-	t.Run("member retirement interrupts final Get", func(t *testing.T) {
-		f := newChangeFixture(t, "native::Pod", nil)
-		out := f.prepare(t)
-		entered := make(chan struct{})
-		f.p.GetFunc = func(ctx context.Context, _ resourcev2.GetRequest) (resourcev2.Record, error) {
-			close(entered)
-			<-ctx.Done()
-			return resourcev2.Record{}, ctx.Err()
-		}
-		ctx, cancel := context.WithCancel(f.ctx)
-		defer cancel()
-		done := make(chan error, 1)
-		go func() { done <- f.confirm(ctx, out) }()
-		select {
-		case <-entered:
-		case err := <-done:
-			t.Fatalf("confirmation failed before final Get: %v", err)
-		case <-time.After(5 * time.Second):
-			t.Fatal("final Get did not start")
-		}
-		sourceSend(f.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{
-			Kind: resourcev2.SourceChangeRemove, Reference: &f.input.Root.Reference,
-		}}}})
-		select {
-		case err := <-done:
-			requireChangeError(t, "REVIEW_CANCELLED", err)
-		case <-time.After(5 * time.Second):
-			t.Fatal("source retirement did not cancel final Get")
-		}
-		require.Zero(t, f.p.commits.Load())
-	})
-}
-
-func TestResourceChangeConcurrentLostAcknowledgementDoesNotReplay(t *testing.T) {
-	f := newChangeFixture(t, "native::Pod", nil)
-	entered, release := make(chan struct{}), make(chan struct{})
-	ctx, cancel := context.WithCancel(f.ctx)
-	defer cancel()
-	f.p.apply = func(ctx context.Context, req resourcev2.ApplyRequest) (resourcev2.ApplyResult, error) {
-		if req.Mode == resourcev2.ApplyPreview {
-			return changeResult(req), nil
-		}
+	s, events := f.session(t)
+	const draft = "name: draft"
+	s.handle(resourceEditorPacketFor(s, "apply", draft))
+	review := nextEditorEvent(t, events)
+	entered, interrupted := make(chan struct{}), make(chan struct{})
+	f.p.GetFunc = func(ctx context.Context, _ resourcev2.GetRequest) (resourcev2.Record, error) {
 		close(entered)
-		select {
-		case <-release:
-			return resourcev2.ApplyResult{}, errors.New("transport lost after dispatch: do not display this text")
-		case <-ctx.Done():
-			return resourcev2.ApplyResult{}, ctx.Err()
-		}
+		<-ctx.Done()
+		close(interrupted)
+		return resourcev2.Record{}, ctx.Err()
 	}
-	out := f.prepare(t)
-	finished := make(chan error, 1)
-	go func() { finished <- f.confirm(ctx, out) }()
+	packet := resourceEditorPacketFor(s, "confirm", draft)
+	packet.PreviewID = review["previewId"].(string)
+	s.handle(packet)
 	select {
 	case <-entered:
-	case err := <-finished:
-		t.Fatalf("confirmation failed before dispatch: %v", err)
-	case <-time.After(5 * time.Second):
-		t.Fatal("confirmation did not dispatch")
+	case <-time.After(3 * time.Second):
+		t.Fatal("confirmation never reached final Get")
 	}
-	requireChangeError(t, "UNAVAILABLE", f.confirm(f.ctx, out))
-	require.EqualValues(t, 1, f.p.commits.Load())
-	// Removing this window's review after dispatch must not re-arm the consumed ticket.
-	require.NoError(t, f.wrapper.ReviewResourceChange(f.ctx, reviewJSON(t, resourceChangeReviewRequest{Discard: f.input.ReviewID})))
-	close(release)
+	sourceSend(f.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{
+		Kind: resourcev2.SourceChangeRemove, Reference: &f.proof.Reference,
+	}}}})
 	select {
-	case err := <-finished:
-		requireChangeError(t, "OUTCOME_UNKNOWN", err)
-		require.NotContains(t, err.Error(), "transport lost")
-	case <-time.After(5 * time.Second):
-		t.Fatal("confirmation did not report its ambiguous outcome")
+	case <-interrupted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("source withdrawal did not cancel final Get")
 	}
-	requireChangeError(t, "UNAVAILABLE", f.confirm(f.ctx, out))
+	require.Zero(t, f.p.commits.Load())
+}
+
+func TestResourceEditorCommitRechecksExactBodyAndPermission(t *testing.T) {
+	for _, fault := range []string{"same revision different body", "scoped write withdrawn"} {
+		t.Run(fault, func(t *testing.T) {
+			f := newChangeFixture(t, "native::Pod", nil)
+			s, events := f.session(t)
+			const draft = "name: draft"
+			s.handle(resourceEditorPacketFor(s, "apply", draft))
+			review := nextEditorEvent(t, events)
+			want := "CONFLICT"
+			if fault == "same revision different body" {
+				f.p.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+					record := changeGet(req)
+					record.Body.Map["name"] = resourcev2.Value{Kind: "string", String: "different"}
+					return record, nil
+				}
+			} else {
+				want = "FORBIDDEN"
+				f.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, op string, target invocation.Target) error {
+					if op == resourceApplyOperation && target.Scope["query-scope"] != "" {
+						return errors.New("denied scoped write")
+					}
+					return nil
+				}))
+			}
+			packet := resourceEditorPacketFor(s, "confirm", draft)
+			packet.PreviewID = review["previewId"].(string)
+			s.handle(packet)
+			require.Equal(t, want, nextEditorEvent(t, events)["code"])
+			require.Zero(t, f.p.commits.Load())
+		})
+	}
+}
+
+func TestResourceEditorOutcomeUnknownNeverRetries(t *testing.T) {
+	f := newChangeFixture(t, "native::Pod", nil)
+	s, events := f.session(t)
+	f.p.apply = func(_ context.Context, req resourcev2.ApplyRequest) (resourcev2.ApplyResult, error) {
+		if req.Mode == resourcev2.ApplyCommit {
+			return resourcev2.ApplyResult{}, errors.New("lost acknowledgement; do not display private details")
+		}
+		return changeResult(req), nil
+	}
+	const draft = "name: draft"
+	s.handle(resourceEditorPacketFor(s, "apply", draft))
+	review := nextEditorEvent(t, events)
+	packet := resourceEditorPacketFor(s, "confirm", draft)
+	packet.PreviewID = review["previewId"].(string)
+	s.handle(packet)
+	result := nextEditorEvent(t, events)
+	require.Equal(t, "OUTCOME_UNKNOWN", result["code"])
+	s.handle(packet)
 	require.EqualValues(t, 1, f.p.commits.Load())
 }
 
-func TestResourceChangeUnknownOnBadAcknowledgementOrGeneration(t *testing.T) {
-	for _, fault := range []string{"missing preview digest", "bad acknowledgement", "generation retired after dispatch"} {
-		t.Run(fault, func(t *testing.T) {
-			f := newChangeFixture(t, "native::Pod", nil)
-			f.p.apply = func(_ context.Context, req resourcev2.ApplyRequest) (resourcev2.ApplyResult, error) {
-				result := changeResult(req)
-				if req.Mode == resourcev2.ApplyPreview && fault == "missing preview digest" {
-					result.IntentDigest = ""
-				}
-				if req.Mode == resourcev2.ApplyCommit {
-					switch fault {
-					case "bad acknowledgement":
-						result.Record.SourceRevision = nil
-					case "generation retired after dispatch":
-						f.ctrl.pluginsMu.Lock()
-						f.ctrl.plugins["p1"].cancel()
-						f.ctrl.pluginsMu.Unlock()
-					}
-				}
-				return result, nil
-			}
-			if fault == "missing preview digest" {
-				f.reserve(t)
-				err := f.wrapper.ReviewResourceChange(f.ctx, reviewJSON(t, resourceChangeReviewRequest{Prepare: &f.input}))
-				requireChangeError(t, "INTERNAL", err)
-				return
-			}
-			out := f.prepare(t)
-			err := f.confirm(f.ctx, out)
-			requireChangeError(t, "OUTCOME_UNKNOWN", err)
-			require.ErrorContains(t, err, "Refresh the resource")
-			requireChangeError(t, "UNAVAILABLE", f.confirm(f.ctx, out))
-			require.EqualValues(t, 1, f.p.commits.Load())
-		})
+func TestResourceEditorRejectsForeignOrForgedSourceAndSecret(t *testing.T) {
+	f := newChangeFixture(t, "native::Pod", nil)
+	_, err := f.ctrl.resourceEditorPlan(changeWindowContext(t.Context()), f.proof, nil)
+	require.Equal(t, "UNAVAILABLE", apperror.ForResource(err, "").Code)
+	forged := f.proof
+	forged.ViewGeneration += "1"
+	_, err = f.ctrl.resourceEditorPlan(f.ctx, forged, nil)
+	require.Equal(t, "UNAVAILABLE", apperror.ForResource(err, "").Code)
+	secret := newChangeFixture(t, "k8s:/secrets", nil)
+	_, err = secret.ctrl.resourceEditorPlan(secret.ctx, secret.proof, nil)
+	require.Equal(t, "UNAVAILABLE", apperror.ForResource(err, "").Code)
+}
+
+func TestResourceEditorLayoutCannotCarryWriteAuthority(t *testing.T) {
+	for _, payload := range []string{
+		`{"confirm":{"previewId":"id","draft":"name: changed"}}`,
+		`{"open":{"sessionId":"id","root":{},"draft":"name: omitted"}}`,
+		`{"rect":{"sessionId":"id","required":false}}`,
+	} {
+		var request resourceEditorLayoutRequest
+		require.Error(t, transportjson.Decode(payload, &request))
 	}
+	var request resourceEditorLayoutRequest
+	require.NoError(t, transportjson.Decode(`{"rect":{"sessionId":"id","revision":2,"x":231,"y":127,"width":911,"height":500,"viewportWidth":1300,"viewportHeight":800,"inspector":false,"panelHeight":0,"focus":true}}`, &request))
+	require.EqualValues(t, 2, request.Rect.Revision)
+}
+
+func TestResourceEditorPreviewOnlyInjectionIsMaterial(t *testing.T) {
+	yaml := func(text string) resourcev2.Value {
+		v, err := parseEditorYAML(t.Context(), text)
+		require.NoError(t, err)
+		return v
+	}
+	before := yaml("metadata: {resourceVersion: '1'}\nspec: {replicas: 1}\n")
+	draft := yaml("metadata: {resourceVersion: '1'}\nspec: {replicas: 2}\n")
+	prediction := yaml("metadata: {resourceVersion: '2', labels: {injected: yes}}\nspec: {replicas: 2}\n")
+	material, err := resourcePreviewMaterial(t.Context(), before, draft, prediction)
+	require.NoError(t, err)
+	require.True(t, material)
+	predictionWithoutInjection := yaml("metadata: {resourceVersion: '2'}\nspec: {replicas: 2}\n")
+	material, err = resourcePreviewMaterial(t.Context(), before, draft, predictionWithoutInjection)
+	require.NoError(t, err)
+	require.False(t, material, "bookkeeping-only changes must not require extra approval")
+	diff, err := buildResourceEditorDiff(t.Context(), before, draft, prediction)
+	require.NoError(t, err)
+	require.Equal(t, []resourceReviewDifference{{Path: `"/metadata/labels"`, Before: "(absent)", After: `{"injected": "yes"}`}}, diff.Differences)
+	require.Len(t, diff.Changes, 2)
+}
+
+func TestResourceEditorYAMLPreservesWideValuesAndRefusesUnsafeInput(t *testing.T) {
+	const mixed = "exact: 18446744073709551615\nnegativeZero: -0.0\nwide: 1152921504606846976.0\nquoted: 'true'\n"
+	value, err := parseEditorYAML(t.Context(), mixed)
+	require.NoError(t, err)
+	text, err := formatEditorYAML(t.Context(), value)
+	require.NoError(t, err)
+	require.Contains(t, text, "18446744073709551615")
+	require.Contains(t, text, "1152921504606846976.0")
+	roundTrip, err := parseEditorYAML(t.Context(), text)
+	require.NoError(t, err)
+	walk := resourceReviewWalk{ctx: t.Context()}
+	equal, err := walk.sameValue(value, roundTrip)
+	require.NoError(t, err)
+	require.True(t, equal)
+	for _, invalid := range []string{"k: 1\nk: 2", "k: &x 1\na: *x", "k: 1\n---\nk: 2", "k: .nan", "k: 18446744073709551616", "1: value",
+		"spec: {nested: {metadata: {annotations: {credential: private}}}}", "apiVersion: v1\nkind: Secret\ndata: {hidden: payload}"} {
+		_, err := parseEditorYAML(t.Context(), invalid)
+		require.Error(t, err, "%s", invalid)
+	}
+}
+
+func TestResourceEditorPolicyContinuityTrustsOnlyExactCatalogIdentity(t *testing.T) {
+	plan := resourceChangePlan{proof: ExtensionRootProof{Owner: "owner"}, request: resourcev2.ApplyRequest{
+		Route: resourcev2.AccessRoute{Connection: "conn"}, Representation: resourcev2.Representation{ID: "kubernetes.object.v1/apps/v1"},
+		Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Authority: "canonical", Provider: "provider", Type: "k8s:apps/deployments"}},
+	}}
+	uid := resourcev2.EnvironmentIdentity{Scheme: "kubernetes.namespace-uid.v1", ID: "cluster-a", Strength: resourcev2.EnvironmentStrong, Exclusive: true}
+	descriptor := resourcev2.ResourceType{Environment: []resourcev2.EnvironmentIdentity{uid}}
+	scope, gvr := resourceEditorPolicyTarget(&plan, descriptor)
+	require.NotEmpty(t, scope.Continuity)
+	require.Equal(t, "v1", gvr.Version)
+	uid.ID = "cluster-b"
+	descriptor.Environment = append(descriptor.Environment, uid)
+	ambiguous, _ := resourceEditorPolicyTarget(&plan, descriptor)
+	require.Empty(t, ambiguous.Continuity)
+	descriptor.Environment = descriptor.Environment[1:]
+	retarget, _ := resourceEditorPolicyTarget(&plan, descriptor)
+	require.NotEqual(t, scope.Continuity, retarget.Continuity)
 }

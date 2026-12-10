@@ -11,11 +11,11 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-func TestResourceChangeRejectsNativeLookingRequestWithoutSheetSupport(t *testing.T) {
+func TestResourceEditorRejectsNativeLookingRequestWithoutNativeSurface(t *testing.T) {
 	ctx := context.WithValue(context.Background(), application.WindowKey, &application.WebviewWindow{})
 	service := &ServiceWrapper{}
 	var problem *apperror.AppError
-	err := service.ReviewResourceChange(ctx, `{"reserve":"123e4567-e89b-42d3-a456-426614174000"}`)
+	err := service.ResourceEditor(ctx, `{"open":{"sessionId":"123e4567-e89b-42d3-a456-426614174000","root":{}}}`)
 	require.ErrorAs(t, err, &problem)
 	require.Equal(t, "UNSUPPORTED", problem.Code)
 }

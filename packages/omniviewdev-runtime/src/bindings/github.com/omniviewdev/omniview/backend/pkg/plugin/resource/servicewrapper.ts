@@ -279,16 +279,16 @@ export function ResolveTargetEditorSchema(pluginID: string, request: $models.Tar
     });
 }
 
-export function RetryConnectionSources(pluginID: string, route: resourcev2$0.AccessRoute): $CancellablePromise<void> {
-    return $Call.ByID(2909799537, pluginID, route);
+/**
+ * ResourceEditor controls only which admitted source occupies the inline slot.
+ * No public call can provide a draft, select a policy or approve a write.
+ */
+export function ResourceEditor(encoded: string): $CancellablePromise<void> {
+    return $Call.ByID(3151518552, encoded);
 }
 
-/**
- * ReviewResourceChange requests trusted native review or discards one window's pending work.
- * The renderer receives only the outcome, never the preview or an approval capability.
- */
-export function ReviewResourceChange(encoded: string): $CancellablePromise<void> {
-    return $Call.ByID(2023631825, encoded);
+export function RetryConnectionSources(pluginID: string, route: resourcev2$0.AccessRoute): $CancellablePromise<void> {
+    return $Call.ByID(2909799537, pluginID, route);
 }
 
 export function SaveConnectionProfile(pluginID: string, encoded: string, credentials: $models.ConnectionProfileCredentials | null): $CancellablePromise<$models.ConnectionProfileResult> {

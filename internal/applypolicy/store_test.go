@@ -77,7 +77,6 @@ func TestApplyPolicyEnrollmentIsScopedToExactServedGVR(t *testing.T) {
 	require.True(t, absent.RequireReview)
 	require.False(t, absent.Enrolled)
 	require.True(t, absent.Editable)
-	require.ErrorIs(t, store.SetReview(ctx, scope, deployments, absent, false), ErrNotEnrolled)
 
 	namespaces := GVR{Version: "v1", Resource: "namespaces"}
 	require.NoError(t, store.Enroll(ctx, scope, deployments, absent, []GVR{deployments, namespaces}))
@@ -120,6 +119,22 @@ func TestApplyPolicyEnrollmentIsScopedToExactServedGVR(t *testing.T) {
 	}
 	profile.StateRoot = t.TempDir()
 	require.True(t, open(profile, items).Current(ctx, scope, routine).RequireReview)
+}
+
+func TestApplyPolicyExactOptOutDoesNotEnrollTheCluster(t *testing.T) {
+	ctx := t.Context()
+	profile, items, store, scope := policyFixture(t)
+	before := store.Current(ctx, scope, deployments)
+	require.NoError(t, store.SetReview(ctx, scope, deployments, before, false))
+	reopened := open(profile, items)
+	selected := reopened.Current(ctx, scope, deployments)
+	require.False(t, selected.RequireReview)
+	require.False(t, selected.Enrolled)
+	unselected := GVR{Group: "apps", Version: "v2", Resource: "deployments"}
+	require.True(t, reopened.Current(ctx, scope, unselected).RequireReview)
+	require.NoError(t, reopened.Enroll(ctx, scope, deployments, selected, []GVR{deployments}))
+	require.True(t, reopened.Current(ctx, scope, deployments).RequireReview)
+	require.False(t, reopened.Current(ctx, scope, unselected).RequireReview)
 }
 
 func TestApplyPolicyRetargetAndWithdrawalRequireExplicitEnrollment(t *testing.T) {
@@ -198,18 +213,18 @@ func TestApplyPolicyRejectsInvalidRecordsEvenWithMatchingCommitment(t *testing.T
 	profile, items, store, scope := policyFixture(t)
 	target, ok := store.target(scope, deployments)
 	require.True(t, ok)
-	good, err := encodeRecord(target, []GVR{deployments})
+	good, err := encodeRecord(target, true, []GVR{deployments})
 	require.NoError(t, err)
 	badVersion := slices.Clone(good)
 	badVersion[0]++
-	invalidRule, err := encodeRecord(target, []GVR{{Group: "*", Version: "v1", Resource: "deployments"}})
+	invalidRule, err := encodeRecord(target, true, []GVR{{Group: "*", Version: "v1", Resource: "deployments"}})
 	require.NoError(t, err)
 
 	other := scope
 	other.Connection = "foreign"
 	foreign, ok := store.target(other, deployments)
 	require.True(t, ok)
-	foreignBody, err := encodeRecord(foreign, nil)
+	foreignBody, err := encodeRecord(foreign, true, nil)
 	require.NoError(t, err)
 	for name, data := range map[string][]byte{
 		"absent": nil, "prior version": badVersion, "truncated": good[:len(good)-1], "oversized": make([]byte, maxBytes+1),
