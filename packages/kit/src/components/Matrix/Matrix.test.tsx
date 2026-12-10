@@ -56,7 +56,7 @@ describe('Matrix structure', () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it('keeps a scope control in the same named corner even when its scope starts with no rows or columns', () => {
+  it('keeps the focused scope control in the leading header even when groups appear or the scope has no rows or columns', () => {
     const grouped = ROWS.map((row) => ({ ...row, group: { id: 'run', label: 'Runtime' } }));
     function Scope() {
       const [all, setAll] = useState(false);
@@ -74,10 +74,25 @@ describe('Matrix structure', () => {
     fireEvent.click(button);
     expect(screen.getAllByRole('row')).toHaveLength(1 + ROWS.length);
     expect(document.activeElement).toBe(button);
-    expect(within(screen.getByRole('columnheader', { name: 'Target' })).getByRole('button')).toBe(button);
+    expect(within(screen.getByRole('columnheader', { name: 'Group' })).getByRole('button')).toBe(button);
     fireEvent.click(button);
     expect(screen.getAllByRole('row')).toHaveLength(1);
     expect(document.activeElement).toBe(button);
+  });
+
+  it('keeps real headers and scope available while loading without resolving or announcing invented rows', () => {
+    const cell = vi.fn<Cell>(() => null);
+    const control = <button type="button">Scope</button>;
+    const { rerender } = render(matrix({ pending: true, rows: [], cornerControl: control, cell }));
+    const button = screen.getByRole('button', { name: 'Scope' });
+    expect(screen.getByRole('status').textContent).toBe('Loading Usage');
+    expect(screen.getByRole('columnheader', { name: 'tls' })).toBeTruthy();
+    expect(screen.queryAllByRole('cell')).toHaveLength(0);
+    expect(cell).not.toHaveBeenCalled();
+    rerender(matrix({ pending: true, cornerControl: control, cell }));
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Scope' })).toBe(button);
+    expect(screen.getAllByRole('rowheader')).toHaveLength(ROWS.length);
   });
 });
 
@@ -224,6 +239,89 @@ describe('Matrix headers', () => {
     expect(reds[0]?.closest('tbody')).toBe(screen.getByRole('rowheader', { name: 'two' }).closest('tbody'));
     expect(reds[0]?.closest('tbody')).not.toBe(screen.getByRole('rowheader', { name: 'three' }).closest('tbody'));
     expect(screen.getByRole('rowheader', { name: 'Ungrouped' }).closest('tr')).toBe(screen.getByRole('rowheader', { name: 'last' }).closest('tr'));
+  });
+
+  it('folds by stable group id without resolving hidden cells, retains its button and reveals the current rows on expansion', () => {
+    const group = { id: 'red', label: 'Red' };
+    const rows = ROWS.map((r) => ({ ...r, group }));
+    const cell = vi.fn<Cell>(() => null);
+    const onToggle = vi.fn<(id: string) => void>();
+    const open = { collapsed: new Set<string>(), onToggle };
+    const closed = { collapsed: new Set(['red']), onToggle };
+    const { rerender } = render(matrix({ rows, cell, groupDisclosure: open }));
+    const button = screen.getByRole('button', { name: 'Red', expanded: true });
+    button.focus();
+    fireEvent.click(button);
+    expect(onToggle).toHaveBeenCalledWith('red');
+    cell.mockClear();
+    rerender(matrix({ rows: rows.slice(1), cell, groupDisclosure: closed }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Red', expanded: false }));
+    expect(screen.queryByRole('rowheader', { name: 'api' })).toBeNull();
+    expect(cell).not.toHaveBeenCalled();
+    rerender(matrix({ rows, cell, groupDisclosure: open }));
+    expect(screen.getByRole('button', { name: 'Red', expanded: true })).toBe(button);
+    expect(screen.getByRole('rowheader', { name: 'worker' })).toBeTruthy();
+  });
+
+  it('bounds resolution to the first mounted window and requests a short loaded tail once per continuation', () => {
+    const many = Array.from({ length: 450 }, (_, id) => ({ id: String(id), label: `Item ${String(id)}` }));
+    const cell = vi.fn<Cell>(() => null);
+    const onEndReached = vi.fn<() => void>();
+    const viewport = { maxRows: 8, endKey: 'first', onEndReached };
+    const { rerender } = render(matrix({ rows: many, viewport, cell }));
+    expect(screen.getByRole('rowheader', { name: 'Item 0' })).toBeTruthy();
+    expect(grid().getAttribute('aria-rowcount')).toBe('451');
+    expect(cell.mock.calls.every(([id]) => Number(id) < 24)).toBe(true);
+    expect(onEndReached).not.toHaveBeenCalled();
+    rerender(matrix({ viewport, cell }));
+    rerender(matrix({ viewport: { ...viewport }, cell }));
+    expect(onEndReached).toHaveBeenCalledTimes(1);
+    rerender(matrix({ viewport: { ...viewport, endKey: 'second' }, cell }));
+    expect(onEndReached).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports input row indices rather than folded offsets so that a visible group can fetch its next members', () => {
+    const closed = { id: 'closed', label: 'Closed' };
+    const open = { id: 'open', label: 'Open' };
+    const rows = Array.from({ length: 65 }, (_, index) => ({ id: String(index), label: String(index), group: index < 60 ? closed : open }));
+    const onRangeChange = vi.fn<(start: number, end: number) => void>();
+    render(matrix({ rows, groupDisclosure: { collapsed: new Set(['closed']), onToggle: vi.fn() }, viewport: { maxRows: 8, onRangeChange } }));
+    expect(onRangeChange).toHaveBeenCalledWith(0, 65);
+    expect(screen.queryByRole('rowheader', { name: '59' })).toBeNull();
+    expect(screen.getByRole('rowheader', { name: '64' })).toBeTruthy();
+  });
+
+  it('exposes an identity-only window and reports newly opened rows inside unchanged raw bounds', () => {
+    const rows = [...ROWS.map((row) => ({ ...row, group: { id: 'batch', label: 'Batch' } })), { id: 'last', label: 'Last' }];
+    const onRangeChange = vi.fn<(start: number, end: number) => void>();
+    const cell = vi.fn<Cell>(() => null);
+    const view = (collapsed: ReadonlySet<string>) => matrix({ rows, columns: [], cell,
+      groupDisclosure: { collapsed, onToggle: vi.fn() }, viewport: { maxRows: 5, onRangeChange } });
+    const { rerender } = render(view(new Set(['batch'])));
+    expect(screen.getByRole('button', { name: 'Batch' }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('rowheader', { name: 'Last' })).toBeTruthy();
+    expect(screen.queryByRole('rowheader', { name: 'worker' })).toBeNull();
+    expect(onRangeChange).toHaveBeenCalledWith(0, rows.length);
+    onRangeChange.mockClear();
+    rerender(view(new Set()));
+    expect(screen.getByRole('rowheader', { name: 'worker' })).toBeTruthy();
+    expect(onRangeChange).toHaveBeenCalledWith(0, rows.length);
+    expect(cell).not.toHaveBeenCalled();
+  });
+
+  it('rearms a reused cursor on a new snapshot without replacing the focused header control', () => {
+    const more = vi.fn<() => void>();
+    const range = vi.fn<(start: number, end: number) => void>();
+    const view = (resetKey: string, enabled: boolean) => matrix({ cornerControl: <button type="button">Choose scope</button>,
+      viewport: { maxRows: 5, resetKey, endKey: 'same-cursor', onRangeChange: enabled ? range : undefined, onEndReached: enabled ? more : undefined } });
+    const { rerender } = render(view('a', true));
+    const control = screen.getByRole('button', { name: 'Choose scope' });
+    control.focus();
+    rerender(view('b', false));
+    rerender(view('a', true));
+    expect(more).toHaveBeenCalledTimes(2);
+    expect(range).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(control);
   });
 
   it('previews only the selected relation without taking focus; a press opens its scrollable dialog and Escape returns to the same mark', () => {

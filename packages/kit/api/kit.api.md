@@ -2291,6 +2291,7 @@ export type MarkdownProps = {
 export const Matrix: {
     (props: MatrixProps): ReactElement | null;
     readonly supportsCellDetails: true;
+    readonly supportsViewport: true;
     readonly notApplicable: 'not-applicable';
 };
 
@@ -2327,6 +2328,18 @@ export type MatrixProps = {
     readonly columns: readonly MatrixHeader[];
     readonly layout?: 'content' | 'expanded' | undefined;
     readonly columnSizing?: 'content' | 'stretch' | undefined;
+    readonly groupDisclosure?: {
+        readonly collapsed: ReadonlySet<string>;
+        readonly onToggle: (groupId: string) => void;
+    } | undefined;
+    readonly viewport?: {
+        readonly maxRows: number;
+        readonly resetKey?: unknown;
+        readonly onRangeChange?: ((startIndex: number, endExclusive: number) => void) | undefined;
+        readonly endKey?: string | undefined;
+        readonly onEndReached?: (() => void) | undefined;
+    } | undefined;
+    readonly pending?: boolean | undefined;
     readonly cell: (row: string, column: string) => MatrixMark | readonly MatrixMark[] | 'not-applicable' | null;
 } & DataAttributes;
 

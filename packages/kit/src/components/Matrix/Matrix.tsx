@@ -1,5 +1,6 @@
-import type { ReactElement, ReactNode } from 'react';
+import { Fragment, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import bars from '../../shared/placeholder.module.css';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import type { ChipTone } from '../Chip';
 import { Icon, type IconName } from '../Icon';
@@ -9,6 +10,8 @@ import { MissingValue } from '../MissingValue';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { tip } from '../TooltipHost';
 import { MarkDetails } from './MarkDetails';
+import { MatrixWindow } from './MatrixWindow';
+import { planRows, runAt, type RowPlan } from './rowGroups';
 import styles from './Matrix.module.css';
 
 export type MatrixMark = {
@@ -42,14 +45,29 @@ export type MatrixProps = {
   readonly label: string;
   /** What the rows are ("Units"): printed in the corner. An empty string omits the visible heading; assistive technology still names the target column. */
   readonly corner: string;
-  /** A control for this view, in the existing row-header corner. With a control the header remains available even when the current view has no rows or columns. */
+  /** A control for this view, in the leading header. With a control the header remains available even when the current view has no rows or columns. */
   readonly cornerControl?: ReactNode;
   readonly rows: readonly MatrixHeader[];
   readonly columns: readonly MatrixHeader[];
   /** By default the matrix fits its content. `expanded` fills its container with horizontal column labels. Both layouts scroll when necessary. */
   readonly layout?: 'content' | 'expanded' | undefined;
-  /** In an expanded layout, `stretch` (the default) gives spare width to the data columns. `content` fits each data column to its heading and marks, giving spare width to the row names and, when present, their group names. */
+  /** In an expanded layout, `stretch` (the default) gives spare width to the data columns. `content` fits each heading and its marks with a bounded minimum that grows with the pane; row and group names share the remaining width. */
   readonly columnSizing?: 'content' | 'stretch' | undefined;
+  /** Turn named row groups into disclosures. The caller supplies a stable immutable set, replacing it when membership changes. A collapsed group needs only one representative row; no hidden relation is resolved. */
+  readonly groupDisclosure?: { readonly collapsed: ReadonlySet<string>; readonly onToggle: (groupId: string) => void } | undefined;
+  /** Bound the body to `maxRows` visible rows with a sticky header. Rows remain available even when the data axis is empty. */
+  readonly viewport?: {
+    readonly maxRows: number;
+    /** Identity of the accepted dataset (by `Object.is`). Change it to return to the top and rearm range/tail notifications without moving focus off the controls. Keep it stable when appending rows. */
+    readonly resetKey?: unknown;
+    /** Report mounted input indices including overscan after a range or disclosure change. The exclusive end of a collapsed group points just after its representative. */
+    readonly onRangeChange?: ((startIndex: number, endExclusive: number) => void) | undefined;
+    readonly endKey?: string | undefined;
+    /** At the loaded tail, notify once per continuation (`endKey`) or new tail. */
+    readonly onEndReached?: (() => void) | undefined;
+  } | undefined;
+  /** Show a static loading placeholder when there are no real rows. The caller can gate this with `usePendingVisible`; loaded rows are never replaced. */
+  readonly pending?: boolean | undefined;
   /** A mark (or several) at a pair of ids, `null` for an unmarked pair (a dash), or `Matrix.notApplicable` when the relation is impossible (a shaded cell). Called once per pair; keep it cheap and without effects. */
   readonly cell: (row: string, column: string) => MatrixMark | readonly MatrixMark[] | 'not-applicable' | null;
 } & DataAttributes;
@@ -150,69 +168,126 @@ function ColumnName({ header, upright }: { readonly header: MatrixHeader; readon
   );
 }
 
-/** Native row groups keep a spanning heading associated with just its contiguous run, even if the same id recurs later. */
-function MatrixRows({ rows, columns, cell, grouped }: Pick<MatrixProps, 'rows' | 'columns' | 'cell'> & { readonly grouped: boolean }) {
+function GroupName({ group, closed, onToggle }: {
+  readonly group: MatrixHeader['group']; readonly closed: boolean; readonly onToggle: ((id: string) => void) | undefined;
+}) {
+  if (group === undefined) {
+    return <span className={styles.visuallyHidden}>Ungrouped</span>;
+  }
+
+  const name = <MiddleEllipsis>{group.label}</MiddleEllipsis>;
+  if (onToggle === undefined) {
+    return <span className={styles.groupName} {...dataAttributes(tip(group.label))}>{name}</span>;
+  }
+
+  return <button type="button" className={styles.groupName} data-ov-part="group-toggle" aria-expanded={!closed} aria-label={group.label} onClick={() => {
+    onToggle(group.id);
+  }}><Icon name="chevron-right" />{name}</button>;
+}
+
+/** Render only the overlapping runs. A clipped row span keeps its own header as its group enters or leaves the window. */
+function MatrixRows({ rows, columns, cell, plan, start, end, onToggle, showRow, windowed }: Pick<MatrixProps, 'rows' | 'columns' | 'cell'> & {
+  readonly plan: RowPlan; readonly start: number; readonly end: number; readonly onToggle: ((id: string) => void) | undefined;
+  readonly showRow?: ((index: number) => void) | undefined; readonly windowed: boolean;
+}) {
   const bodies: ReactElement[] = [];
-  for (let start = 0; start < rows.length;) {
-    const first = rows.at(start)!;
-    const group = first.group;
-    let end = grouped ? start + 1 : rows.length;
-    while (end < rows.length && rows[end]?.group?.id === group?.id) {
-      end++;
+  for (let g = runAt(plan.runs, start); g < plan.runs.length; g++) {
+    const run = plan.runs.at(g)!;
+    if (run.start >= end) {
+      break;
     }
 
+    const first = rows.at(run.source)!;
+    const from = Math.max(run.start, start);
+    const until = Math.min(run.end, end);
     const lines: ReactElement[] = [];
-    for (let i = start; i < end; i++) {
-      const row = rows.at(i)!;
-      lines.push(
-        <tr key={row.id} className={styles.row} data-ov-part="row">
-          {grouped && i === start ? (
-            <th className={styles.groupHeader} scope="rowgroup" rowSpan={end - start} data-ov-part="group-header">
-              {group === undefined ? <span className={styles.visuallyHidden}>Ungrouped</span> : <span className={styles.groupName} {...dataAttributes(tip(group.label))}><MiddleEllipsis>{group.label}</MiddleEllipsis></span>}
-            </th>
-          ) : null}
-          <th className={styles.rowHeader} scope="row" data-ov-part="row-header"><RowName header={row} /></th>
-          {columns.map((column) => {
-            const value = cell(row.id, column.id);
-            return value === Matrix.notApplicable ? (
-              <td key={column.id} className={styles.cell} data-ov-part="cell" data-ov-state={value} aria-label={`${row.label}, ${column.label}: not applicable`} data-ov-tip="Not applicable" />
-            ) : (
-              <td key={column.id} className={styles.cell} data-ov-part="cell">
-                <Relation row={row} column={column} value={value} />
-              </td>
-            );
-          })}
-        </tr>,
+    let leadingLine: ReactElement | null = null;
+    for (let i = from; i < until; i++) {
+      const row = rows.at(run.source + i - run.start)!;
+      const leading = i === from && plan.grouped;
+      const line = (
+        <tr key={leading ? undefined : row.id} className={styles.row} aria-rowindex={windowed ? i + 2 : undefined} data-ov-part="row">
+          {leading ? <th className={styles.groupHeader} scope="rowgroup" rowSpan={until - from} data-ov-part="group-header">
+            <GroupName group={first.group} closed={run.closed} onToggle={onToggle === undefined || showRow === undefined ? onToggle : (id) => {
+              // Clicking the sticky name in the middle of a long group should leave its folded row, and the keyboard focus, in view.
+              showRow(run.start);
+              onToggle(id);
+            }} />
+          </th> : null}
+          {run.closed ? <td colSpan={1 + columns.length} aria-hidden="true" /> : <Fragment key={row.id}>
+            <th className={styles.rowHeader} scope="row" data-ov-part="row-header"><RowName header={row} /></th>
+            {columns.map((column) => {
+              const value = cell(row.id, column.id);
+              return value === Matrix.notApplicable ? (
+                <td key={column.id} className={styles.cell} data-ov-part="cell" data-ov-state={value} aria-label={`${row.label}, ${column.label}: not applicable`} data-ov-tip="Not applicable" />
+              ) : (
+                <td key={column.id} className={styles.cell} data-ov-part="cell">
+                  <Relation row={row} column={column} value={value} />
+                </td>
+              );
+            })}
+          </Fragment>}
+        </tr>
       );
+      if (leading) {
+        leadingLine = line;
+      } else {
+        lines.push(line);
+      }
     }
 
-    bodies.push(<tbody key={first.id} data-ov-group={group?.id}>{lines}</tbody>);
-    start = end;
+    bodies.push(<tbody key={run.key} data-ov-group={first.group?.id}>{leadingLine}{lines}</tbody>);
   }
 
   return bodies;
 }
 
-function MatrixView({ label, corner, cornerControl, rows, columns, layout, columnSizing, cell, ...rest }: MatrixProps): ReactElement | null {
-  const hasCells = rows.length > 0 && columns.length > 0;
+/** Static layout only: no interactive cells and no call to the consumer's relation resolver. */
+function Skeleton({ span, identities }: { readonly span: number; readonly identities: number }) {
+  return <tbody aria-hidden="true" data-ov-part="skeleton">{Array.from({ length: 4 }, (_, row) => (
+    <tr key={row} className={styles.row}>{Array.from({ length: identities + span }, (_, index) => (
+      <td key={index} className={styles.skeletonCell}><span className={bars.bar} /></td>
+    ))}</tr>
+  ))}</tbody>;
+}
+
+function MatrixView({ label, corner, cornerControl, rows, columns, layout, columnSizing, cell, groupDisclosure, viewport, pending, ...rest }: MatrixProps): ReactElement | null {
+  const plan = useMemo(() => planRows(rows, groupDisclosure?.collapsed), [rows, groupDisclosure?.collapsed]);
+  // The window subscribes in a child layout effect, before a parent's DOM ref would be attached on the first commit.
+  const [region, setRegion] = useState<HTMLDivElement | null>(null);
+  const probe = useRef<HTMLSpanElement>(null);
+  const skeleton = pending === true && rows.length === 0;
+  const showRows = rows.length > 0 && (viewport !== undefined || columns.length > 0);
   const hasControl = Boolean(cornerControl);
-  if (!hasCells && !hasControl) {
+  if (!showRows && !hasControl && !skeleton) {
     return null;
   }
 
-  const grouped = hasCells && rows.some((row) => row.group !== undefined);
+  const grouped = (showRows && plan.grouped) || (skeleton && groupDisclosure !== undefined);
   const upright = layout !== 'expanded' && columns.some((column) => Array.from(column.label.trim()).length > LEVEL_NAME_LENGTH);
   const cornerName = corner === '' ? <span className={styles.visuallyHidden}>Target</span> : corner;
+  const groupName = <span className={styles.visuallyHidden}>Group</span>;
+  const controlInGroup = grouped && hasControl;
+  const body = (start: number, end: number, showRow?: (index: number) => void) => <MatrixRows rows={rows} columns={columns} cell={cell} plan={plan} start={start} end={end}
+    onToggle={groupDisclosure?.onToggle} windowed={viewport !== undefined} showRow={showRow} />;
+  const span = columns.length || (skeleton ? 4 : 0);
   return (
-    <div {...dataAttributes(rest)} className={styles.root} role="region" aria-label={label} tabIndex={0} data-ov-part="matrix" data-ov-layout={layout}
-      data-ov-column-sizing={layout === 'expanded' ? columnSizing ?? 'stretch' : undefined}>
-      <table className={styles.table} aria-label={label} data-ov-vertical={upright ? 'true' : undefined}>
+    <div {...dataAttributes(rest)} ref={viewport === undefined ? undefined : setRegion} className={styles.root} role="region" aria-label={label} tabIndex={0} data-ov-part="matrix" data-ov-layout={layout}
+      data-ov-column-sizing={layout === 'expanded' ? columnSizing ?? 'stretch' : undefined} data-ov-controls={hasControl ? '' : undefined}
+      data-ov-windowed={viewport === undefined ? undefined : ''} style={{ '--_max-rows': viewport?.maxRows }}>
+      {viewport === undefined ? null : <span ref={probe} className={styles.probe} aria-hidden="true" />}
+      {skeleton ? <span role="status" className={styles.visuallyHidden} aria-label={`Loading ${label}`}>Loading {label}</span> : null}
+      <table className={styles.table} aria-label={label} aria-busy={skeleton || undefined} aria-rowcount={viewport === undefined || skeleton ? undefined : plan.count + 1}
+        data-ov-vertical={upright ? 'true' : undefined}>
         <thead>
           <tr>
-            {grouped ? <th className={styles.groupCorner} scope="col" data-ov-part="group-corner"><span className={styles.visuallyHidden}>Group</span></th> : null}
-            <th className={styles.corner} scope="col" data-ov-part="corner" aria-label={hasControl ? corner || 'Target' : undefined}>
-              {hasControl ? <div className={styles.cornerControl} data-ov-part="corner-control">{cornerName}{cornerControl}</div> : cornerName}
+            {grouped && !hasControl ? <th className={styles.groupCorner} scope="col" data-ov-part="group-corner">{groupName}</th> : null}
+            <th className={controlInGroup ? styles.groupCorner : styles.corner} scope="col" data-ov-part={controlInGroup ? 'group-corner' : 'corner'}
+              aria-label={hasControl ? controlInGroup ? 'Group' : corner || 'Target' : undefined}>
+              {hasControl ? <div className={styles.cornerControl} data-ov-part="corner-control">{controlInGroup ? groupName : cornerName}{cornerControl}</div> : cornerName}
             </th>
+            {controlInGroup ? <th className={styles.corner} scope="col" data-ov-part="corner">{cornerName}</th> : null}
+            {skeleton && !columns.length ? Array.from({ length: span }, (_, i) => <th key={i} className={styles.column} aria-hidden="true"><span className={bars.bar} /></th>) : null}
             {columns.map((column) => (
               <th key={column.id} className={styles.column} scope="col" data-ov-part="column">
                 <ColumnName header={column} upright={upright} />
@@ -220,7 +295,11 @@ function MatrixView({ label, corner, cornerControl, rows, columns, layout, colum
             ))}
           </tr>
         </thead>
-        {hasCells ? <MatrixRows rows={rows} columns={columns} cell={cell} grouped={grouped} /> : null}
+        {skeleton ? <Skeleton span={span} identities={grouped ? 2 : 1} /> : viewport !== undefined ? (
+          <MatrixWindow region={region} probe={probe} viewport={viewport} plan={plan} count={plan.count} span={span + (grouped ? 2 : 1)} loaded={rows.length} tail={rows.at(-1)?.id}>
+            {body}
+          </MatrixWindow>
+        ) : showRows ? body(0, plan.count) : null}
       </table>
     </div>
   );
@@ -230,12 +309,14 @@ function MatrixView({ label, corner, cornerControl, rows, columns, layout, colum
  * A table of relations: each cell holds one or more named marks, or a dash for none. Row names stay in view in a keyboard-scrollable region. The default layout fits its
  * content; a column name longer than twelve characters turns the column names upright and cuts them in the middle at 96 px, with a tip for the full name. The expanded
  * layout fills the available width and keeps the full column names horizontal, with stretched or content-sized columns. Headers may have links and glyphs. Rows may share a group; a mark may open a preview of its own values.
- * Without a row or a column it draws only a header if there is a corner control; otherwise nothing. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * `viewport` bounds the mounted rows and `groupDisclosure` folds named groups by id. `pending` can show a quiet placeholder under the real controls. An empty view otherwise keeps only its scope control, if any. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
 export const Matrix: {
   (props: MatrixProps): ReactElement | null;
   /** The host supports details on individual marks; a consumer relying on those details can detect an older host. */
   readonly supportsCellDetails: true;
+  /** The host supports windowed rows, group disclosures, and the loading placeholder. */
+  readonly supportsViewport: true;
   /** A known-impossible relation, distinct from an absent mark. Returning it does not allocate a mark, a component or a focus target. */
   readonly notApplicable: 'not-applicable';
-} = Object.assign(MatrixView, { supportsCellDetails: true as const, notApplicable: 'not-applicable' as const });
+} = Object.assign(MatrixView, { supportsCellDetails: true as const, supportsViewport: true as const, notApplicable: 'not-applicable' as const });

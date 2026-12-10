@@ -41,6 +41,57 @@
     z-index: 1;
   }
 
+  .root[data-ov-windowed] {
+    --_head-height: calc(var(--ov-control-height) + 2 * var(--ov-spacing-4) + 1px);
+
+    position: relative;
+    max-block-size: calc(var(--_head-height) + var(--_max-rows, 1) * var(--ov-row-height));
+    overflow: auto;
+    overflow-anchor: none;
+    scroll-padding-block-start: var(--_head-height);
+  }
+
+  .root[data-ov-windowed]:not([data-ov-controls]) {
+    --_head-height: var(--ov-row-height);
+  }
+
+  .root[data-ov-windowed] thead th {
+    position: sticky;
+    z-index: 2;
+    inset-block-start: 0;
+    block-size: var(--_head-height);
+    background-color: var(--ov-bg-inline);
+  }
+
+  .probe {
+    position: absolute;
+    inline-size: 0;
+    block-size: var(--ov-row-height);
+    visibility: hidden;
+  }
+
+  .spacer {
+    block-size: var(--_height, 0);
+    padding: 0;
+    border: 0;
+  }
+
+  /* Replacing one set of rows briefly shortens a native table in WebKit and clamps the scroll offset. Keep its
+     real scroll extent through the whole commit, from the first body cell so even a taller header is accounted for. */
+  .spacer[data-ov-origin] {
+    position: relative;
+  }
+
+  .spacer[data-ov-origin]::after {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    inline-size: 1px;
+    block-size: var(--_extent, 0);
+    pointer-events: none;
+    content: '';
+  }
+
   .corner,
   .column,
   .groupCorner,
@@ -75,6 +126,19 @@
 
   .root[data-ov-layout='expanded'] .cornerControl {
     max-inline-size: 60cqi;
+  }
+
+  /* The scope lives at the leading edge of one continuous header band, not a loose control above the marks. */
+  .root[data-ov-layout='expanded'][data-ov-controls] thead th {
+    padding-block: var(--ov-spacing-4);
+    border-block-end: 1px solid var(--ov-border-subtle);
+    background-color: var(--ov-bg-inline);
+    vertical-align: middle;
+  }
+
+  .root[data-ov-controls] .groupCorner {
+    padding-inline: var(--ov-spacing-8);
+    text-align: start;
   }
 
   /* A column is as wide as its mark or its name, whichever is more, and its name is centred over its marks. A head has 8 px of air at each side, so that the head of one glyph or one upright name is 32 px wide, which is a column of one
@@ -130,10 +194,23 @@
     vertical-align: middle;
   }
 
-  /* An absolute width hint makes these columns constrained in the native table layout. Their unwrapped headings and
-     marks set their actual minimums; only the unconstrained row and group headings share the table's spare width. */
+  /* Constrained data tracks have a small, responsive floor and breathing room; the group and target tracks still
+     receive the remaining width, and longer labels can exceed the floor without clipping. */
+  .root[data-ov-column-sizing='content'] {
+    --_column-floor: clamp(40px, 5cqi, 56px);
+  }
+
   .root[data-ov-column-sizing='content'] .column {
     inline-size: 1px;
+  }
+
+  .root[data-ov-column-sizing='content'] .heading {
+    justify-content: center;
+    min-inline-size: calc(var(--_column-floor) - 2 * var(--ov-spacing-8));
+  }
+
+  .root[data-ov-column-sizing='content'] :is(.column, .cell) {
+    padding-inline: var(--ov-spacing-8);
   }
 
   /* A row: as high as a row of a list at the density in force, with a hairline under it and the hover of a row. The hover is a layer over each cell's own fill, so that the sticky name keeps its opaque surface. */
@@ -203,6 +280,51 @@
 
   .root[data-ov-layout='expanded'] .groupName {
     max-inline-size: min(180px, 28cqi);
+  }
+
+  .groupName[aria-expanded] {
+    box-sizing: border-box;
+    gap: var(--ov-spacing-4);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: transparent;
+    color: var(--ov-fg);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .groupName[aria-expanded] > svg {
+    flex: none;
+    color: var(--ov-icon);
+  }
+
+  .groupName[aria-expanded='true'] > svg {
+    transform: rotate(90deg);
+  }
+
+  .groupName[aria-expanded]:hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .groupName[aria-expanded]:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+
+  .root[data-ov-windowed] .groupName {
+    position: sticky;
+    inset-block-start: var(--_head-height);
+  }
+
+  .skeletonCell {
+    padding-inline: var(--ov-spacing-8);
+  }
+
+  .skeletonCell > span {
+    margin-inline: auto;
   }
 
   tbody[data-ov-group] > .row:not(:last-child) > .rowHeader {

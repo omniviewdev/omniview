@@ -898,22 +898,66 @@ async function matrixColumnSizing(browser, url, where) {
     await region.getByRole('checkbox', { name: 'Group units' }).setChecked(grouped);
     const label = `${where} Matrix/ContentColumns (${grouped ? 'grouped' : 'ungrouped'})`;
     const sizes = [];
-    for (const width of [420, 1000, 1440]) {
+    for (const width of [420, 1000, 1440, 2000]) {
       await page.setViewportSize({ width, height: 900 });
       const at = await region.evaluate(matrixDimensions);
       if (!at.fillsFrame || Math.abs(at.left) > 1 || !at.endVisible || at.clipped.length > 0) fail(`${label} at ${width}`, `the region clips or shifts: ${JSON.stringify(at)}`);
       if (!(at.data.get < at.data.deletecollection && at.data.list < at.data.deletecollection)) fail(label, `the short operations are not narrower than deletecollection: ${JSON.stringify(at.data)}`);
       sizes.push(at);
     }
-    const [narrow, medium, wide] = sizes;
-    if (narrow.distance <= 0 || [medium, wide].some((at) => at.distance !== 0 || Math.abs(at.table - at.viewport) > 1)) fail(label, 'expected a scrollable narrow table and two full-width tables without scrolling');
-    for (const [name, width] of Object.entries(narrow.data)) {
-      if (sizes.some((at) => Math.abs(at.data[name] - width) > 1)) fail(label, `"${name}" changed width as its pane grew: ${sizes.map((at) => at.data[name]).join(', ')}`);
+    const [narrow, medium, wide, widest] = sizes;
+    if (narrow.distance <= 0 || sizes.slice(1).some((at) => at.distance !== 0 || Math.abs(at.table - at.viewport) > 1)) fail(label, 'expected a scrollable narrow table and full-width wider tables without scrolling');
+    for (const verb of ['get', 'list']) {
+      const tracks = sizes.map((at) => at.data[verb]);
+      if (!(narrow.data[verb] >= 39 && medium.data[verb] > narrow.data[verb] + 2 && wide.data[verb] > medium.data[verb] + 2 && wide.data[verb] <= 60 && Math.abs(widest.data[verb] - wide.data[verb]) <= 1)) fail(label, `"${verb}" needs bounded breathing room as the pane grows: ${tracks.join(', ')}`);
     }
+    for (const verb of Object.keys(wide.data)) if (Math.abs(widest.data[verb] - wide.data[verb]) > 1) fail(label, `"${verb}" continues to stretch after its breathing room reaches the cap`);
     if (wide.names.length !== (grouped ? 2 : 1) || wide.names.some((width, i) => !(width > medium.names[i] + 1))) fail(label, `not every identity column grew: ${medium.names} to ${wide.names}`);
     const rounded = (widths) => widths.map(Math.round).join('/');
-    report.notes.push(`${label}: panes ${rounded(sizes.map((at) => at.viewport))} px; names ${rounded(medium.names)} to ${rounded(wide.names)} px; get/list/deletecollection ${rounded([wide.data.get, wide.data.list, wide.data.deletecollection])} px`);
+    report.notes.push(`${label}: panes ${rounded(sizes.map((at) => at.viewport))} px; short tracks ${rounded(sizes.map((at) => at.data.get))} px; names ${rounded(medium.names)} to ${rounded(wide.names)} px; wide get/list/deletecollection ${rounded([wide.data.get, wide.data.list, wide.data.deletecollection])} px`);
   }
+  const scope = page.locator('[data-example="Matrix/Expanded"] [data-ov-part="corner-control"]');
+  const inBand = await scope.evaluate((control) => {
+    const corner = control.closest('th');
+    const rect = corner.getBoundingClientRect();
+    const inside = control.getBoundingClientRect();
+    const style = getComputedStyle(corner);
+    return corner.cellIndex === 0 && inside.left >= rect.left + 4 && inside.top >= rect.top + 3 && inside.bottom <= rect.bottom - 3
+      && style.backgroundColor === getComputedStyle(corner.parentElement.lastElementChild).backgroundColor && parseFloat(style.borderBottomWidth) >= 1;
+  });
+  if (!inBand) fail(where, 'Matrix: the scope is not inset in a continuous header band at its leading edge');
+  const list = page.locator('[data-example="Matrix/ScrollableGroups"] [data-ov-windowed]');
+  // No disclosure or parent rerender first: the initial viewport must already observe this scroll element.
+  await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await list.getByRole('rowheader', { name: 'Source 180' }).waitFor({ timeout: 3000 });
+  await list.evaluate((el) => { el.scrollTop = 0; });
+  const toggle = list.getByRole('button', { name: 'Collection 1' });
+  await toggle.focus();
+  await page.keyboard.press('Space');
+  if (await toggle.getAttribute('aria-expanded') !== 'false' || await list.getByRole('rowheader', { name: 'Source 1', exact: true }).count()) fail(where, 'Matrix: Space did not fold the focused group');
+  await page.keyboard.press('Enter');
+  if (await toggle.getAttribute('aria-expanded') !== 'true') fail(where, 'Matrix: Enter did not reopen the same group');
+  await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await list.getByRole('rowheader', { name: 'Source 180' }).waitFor({ timeout: 3000 });
+  const tail = await list.evaluate((el) => ({ offset: el.scrollTop, mounted: el.querySelectorAll('tr[data-ov-part="row"]').length,
+    headerOffset: el.querySelector('thead th').getBoundingClientRect().top - el.getBoundingClientRect().top }));
+  if (!(tail.offset > 0 && tail.mounted < 32 && Math.abs(tail.headerOffset) <= 1)) fail(where, `Matrix: last row should be in a bounded window under its sticky header: ${JSON.stringify(tail)}`);
+  const tailToggle = list.getByRole('button', { name: 'Collection 6' });
+  await tailToggle.focus();
+  await page.keyboard.press('Space');
+  const foldedInView = await tailToggle.evaluate((button) => {
+    const frame = button.closest('[data-ov-windowed]').getBoundingClientRect();
+    const rect = button.getBoundingClientRect();
+    return button === document.activeElement && button.getAttribute('aria-expanded') === 'false' && rect.top >= frame.top && rect.bottom <= frame.bottom + 1;
+  });
+  if (!foldedInView) fail(where, 'Matrix: collapsing a sticky tail group lost the visible keyboard focus');
+  const active = list.getByRole('radio', { name: 'Active' });
+  await active.focus();
+  const priorOffset = await list.evaluate((el) => el.scrollTop);
+  await page.keyboard.press('Space');
+  await list.getByRole('rowheader', { name: 'Source 1', exact: true }).waitFor({ timeout: 3000 });
+  if (!(priorOffset > 0) || await list.evaluate((el) => el.scrollTop !== 0) || !await active.evaluate((option) => option === document.activeElement)) fail(where, 'Matrix: an accepted scope did not return to the first row with its control still focused');
+  report.notes.push(`${where} Matrix/ScrollableGroups: ${tail.mounted} of 180 rows mounted at the tail; first scroll, keyboard group toggle, sticky header and focused scope reset checked`);
   if (errors.length) fail(where, `matrix page errors: ${errors.join(' | ')}`);
   await context.close();
 }
@@ -1017,14 +1061,14 @@ async function containerPartsV2(page, where) {
         upright: table.getAttribute('data-ov-vertical') === 'true',
         scope: scope === null ? null : { box: rect(scope), corner: rect(scope.closest('th')), options: [...scope.querySelectorAll('[role="radio"]')].map(rect) },
         distinguishesUnavailable: unavailable !== null && dash !== undefined && paint(unavailable) !== paint(dash),
-        rows: [...table.querySelectorAll('tbody tr')].map((tr) => {
+        rows: [...table.querySelectorAll('tr[data-ov-part="row"]:has(th[scope="row"])')].map((tr) => {
           const target = tr.querySelector('[scope="row"]');
           const group = tr.querySelector('[scope="rowgroup"]');
           const divider = (el) => parseFloat(getComputedStyle(el).borderBlockEndWidth);
           return { box: rect(tr), target: rect(target), targetLine: divider(target), cellsLined: [...tr.querySelectorAll('td')].every((td) => divider(td) > 0),
             withinGroup: tr.parentElement.hasAttribute('data-ov-group') && tr.nextElementSibling !== null, group: group && { box: rect(group), span: group.rowSpan, line: divider(group) } };
         }),
-        cells: [...table.querySelectorAll('tbody td')].map((td) => ({ cell: rect(td), content: td.firstElementChild === null ? null : rect(td.firstElementChild) })),
+        cells: [...table.querySelectorAll('td[data-ov-part="cell"]')].map((td) => ({ cell: rect(td), content: td.firstElementChild === null ? null : rect(td.firstElementChild) })),
         headings: head.map((th) => {
           const piece = (part) => (th.querySelector(`[data-ov-part="${part}"]`) === null ? null : rect(th.querySelector(`[data-ov-part="${part}"]`)));
           // The middle cut of the name, when the kit drew the name with it: the root, its two halves (the start gives way, the end stays) and whether the start is cut.
@@ -1202,7 +1246,7 @@ async function containerPartsV2(page, where) {
       if (matrix.example === 'Matrix/Expanded') {
         if (matrix.scrolls || !near(matrix.table.width, matrix.region.width, 1)) fail(where, `${matrix.example}: the table should fill the region without scrolling`);
         if (!matrix.rows.some((row) => row.withinGroup)) fail(where, `${matrix.example}: no multi-row group exercises the row dividers`);
-        if (matrix.headings.some(({ cell }) => cell.height > 30)) fail(where, `${matrix.example}: headers are taller than one line of controls`);
+        if (matrix.headings.some(({ cell }) => cell.height > 42)) fail(where, `${matrix.example}: the scoped header is taller than one inset line of controls`);
         if (!matrix.distinguishesUnavailable) fail(where, `${matrix.example}: an impossible relation has the same fill as an unmarked one`);
         const scope = matrix.scope;
         if (scope === null || scope.options.length !== 2 || scope.options.some((box) => box.left < Math.max(scope.box.left, scope.corner.left) - 1 || box.right > Math.min(scope.box.right, scope.corner.right) + 1 || box.top < scope.corner.top - 1 || box.bottom > scope.corner.bottom + 1)) fail(where, `${matrix.example}: the scope choices do not fit inside the corner`);

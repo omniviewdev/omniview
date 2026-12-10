@@ -135,8 +135,47 @@ export function Expanded() {
 
 const ACTIONS: readonly MatrixHeader[] = ['get', 'list', 'open', 'add', 'copy', 'move', 'rename', 'archive', 'restore', 'delete', 'deletecollection'].map((label) => ({ id: label, label }));
 const SUPPORTED: MatrixMark = { label: 'Supported', icon: 'check', tone: 'success' };
+const INVENTORY: readonly MatrixHeader[] = Array.from({ length: 180 }, (_, i) => {
+  const section = String(Math.floor(i / 30) + 1);
+  return { id: String(i), label: `Source ${String(i + 1)}`, group: { id: section, label: `Collection ${section}` } };
+});
+const ACTIVE_SOURCES = INVENTORY.slice(0, 90);
+const SOURCE_SCOPES = [{ value: 'all', label: 'All' }, { value: 'active', label: 'Active' }] as const;
 
-/** The table fills the pane. Its operations stay compact while its unit names get more room. Group the units to share that room with their group names. */
+/** A bounded scrolling inventory. Fold a collection with its name; the retained group id also survives a new set of rows. */
+export function ScrollableGroups() {
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const [scope, setScope] = useState<'all' | 'active'>('all');
+  const toggle = (id: string) => {
+    setCollapsed((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+
+      return next;
+    });
+  };
+
+  return (
+    <div className={styles.frame}>
+      <Matrix layout="expanded" columnSizing="content" label="Operations by source" corner="Source" rows={scope === 'all' ? INVENTORY : ACTIVE_SOURCES} columns={NAMED_SOURCES}
+        cornerControl={<SegmentedControl label="Source scope" options={SOURCE_SCOPES} value={scope} onValueChange={setScope} />}
+        viewport={{ maxRows: 8, resetKey: scope }} groupDisclosure={{ collapsed, onToggle: toggle }} cell={() => SUPPORTED} />
+    </div>
+  );
+}
+
+/** The quiet first-load state keeps the actual headings in place, without inventing rows or marks. */
+export const Pending = () => (
+  <div className={styles.frame}>
+    <Matrix layout="expanded" columnSizing="content" label="Sources used by profile" corner="Units" rows={[]} columns={NAMED_SOURCES} pending cell={profileUsage} />
+  </div>
+);
+
+/** Operations gain a little room as the pane grows, up to a cap. The group and unit names share the remaining width. */
 export function ContentColumns() {
   const [grouped, setGrouped] = useState(true);
   return (
