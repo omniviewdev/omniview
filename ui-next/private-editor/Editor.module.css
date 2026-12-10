@@ -45,7 +45,7 @@
   .leading {
     display: grid;
     flex-shrink: 0;
-    grid-template-columns: 10rem var(--ov-spacing-32);
+    grid-template-columns: 10rem 2rem;
     align-items: start;
   }
 
