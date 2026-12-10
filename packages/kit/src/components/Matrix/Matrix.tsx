@@ -48,7 +48,7 @@ export type MatrixProps = {
   readonly columns: readonly MatrixHeader[];
   /** By default the matrix fits its content. `expanded` fills its container with horizontal column labels. Both layouts scroll when necessary. */
   readonly layout?: 'content' | 'expanded' | undefined;
-  /** In an expanded layout, `stretch` (the default) distributes spare room across the data columns. `content` keeps each column just wide enough for its heading and marks, leaving spare room after the table. */
+  /** In an expanded layout, `stretch` (the default) gives spare width to the data columns. `content` fits each data column to its heading and marks, giving spare width to the row names and, when present, their group names. */
   readonly columnSizing?: 'content' | 'stretch' | undefined;
   /** A mark (or several) at a pair of ids, `null` for an unmarked pair (a dash), or `Matrix.notApplicable` when the relation is impossible (a shaded cell). Called once per pair; keep it cheap and without effects. */
   readonly cell: (row: string, column: string) => MatrixMark | readonly MatrixMark[] | 'not-applicable' | null;

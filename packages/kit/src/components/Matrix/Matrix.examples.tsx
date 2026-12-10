@@ -1,4 +1,4 @@
-import { LinkProvider, Matrix, SegmentedControl, type LinkHandler, type LinkTarget, type MatrixHeader, type MatrixMark } from '@omniviewdev/kit';
+import { Checkbox, LinkProvider, Matrix, SegmentedControl, type LinkHandler, type LinkTarget, type MatrixHeader, type MatrixMark } from '@omniviewdev/kit';
 import { useState } from 'react';
 import styles from './Matrix.examples.module.css';
 
@@ -136,13 +136,18 @@ export function Expanded() {
 const ACTIONS: readonly MatrixHeader[] = ['get', 'list', 'open', 'add', 'copy', 'move', 'rename', 'archive', 'restore', 'delete', 'deletecollection'].map((label) => ({ id: label, label }));
 const SUPPORTED: MatrixMark = { label: 'Supported', icon: 'check', tone: 'success' };
 
-/** Each operation is only as wide as its name or its marks. A wider pane leaves room after the table; a narrower pane scrolls. */
-export const ContentColumns = () => (
-  <div className={styles.fluid}>
-    <Matrix layout="expanded" columnSizing="content" label="Supported operations by unit" corner="Units" rows={GROUPED} columns={ACTIONS}
-      cell={(row, column) => row === 'cache' && column !== 'get' && column !== 'list' ? null : SUPPORTED} />
-  </div>
-);
+/** The table fills the pane. Its operations stay compact while its unit names get more room. Group the units to share that room with their group names. */
+export function ContentColumns() {
+  const [grouped, setGrouped] = useState(true);
+  return (
+    <div className={styles.fluid}>
+      <Matrix layout="expanded" columnSizing="content" label="Supported operations by unit" corner="Units"
+        cornerControl={<Checkbox label="Group units" checked={grouped} onCheckedChange={setGrouped} />}
+        rows={grouped ? GROUPED : UNITS} columns={ACTIONS}
+        cell={(row, column) => row === 'cache' && column !== 'get' && column !== 'list' ? null : SUPPORTED} />
+    </div>
+  );
+}
 
 const SIBLINGS: readonly MatrixHeader[] = [
   { id: 'templates', label: 'nightly-report-templates', visual: { fallback: 'file-cog' } },

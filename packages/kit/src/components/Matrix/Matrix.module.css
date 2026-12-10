@@ -33,7 +33,7 @@
     overflow-y: hidden;
   }
 
-  .root[data-ov-column-sizing='stretch'] .table {
+  .root[data-ov-layout='expanded'] .table {
     inline-size: 100%;
   }
 
@@ -130,6 +130,12 @@
     vertical-align: middle;
   }
 
+  /* An absolute width hint makes these columns constrained in the native table layout. Their unwrapped headings and
+     marks set their actual minimums; only the unconstrained row and group headings share the table's spare width. */
+  .root[data-ov-column-sizing='content'] .column {
+    inline-size: 1px;
+  }
+
   /* A row: as high as a row of a list at the density in force, with a hairline under it and the hover of a row. The hover is a layer over each cell's own fill, so that the sticky name keeps its opaque surface. */
   .row > * {
     block-size: var(--ov-row-height);
@@ -173,8 +179,7 @@
     white-space: nowrap;
   }
 
-  /* Percentage hints keep the identity columns tight when the table stretches. In an intrinsically sized table, let
-     those columns contribute their own widths instead; a percentage would feed back into the table's preferred width. */
+  /* Conversely, a stretching data grid keeps its row and group headings at their content widths. */
   .root[data-ov-column-sizing='stretch'] .corner,
   .root:not([data-ov-column-sizing='content']) .groupCorner {
     inline-size: 1%;
