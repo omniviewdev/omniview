@@ -787,7 +787,7 @@ async function phase(page, _engine, scope) {
     const picker = page.getByRole('dialog', { name: 'Filter fields' });
     const values = picker.getByRole('group', { name: 'Phase values' });
     const choice = (value) => values.getByRole('checkbox', { name: value, exact: true });
-    check(scope, 'no provider facet read while the picker is closed', calls.every(({ method }) => method !== 'OpenSourceView' && method !== 'QueryOnce'), calls);
+    check(scope, 'no provider facet read while the picker is closed', calls.every(({ method }) => method !== 'OpenSourceView' && method !== 'QueryOnce'), calls.slice());
     const cold = performance.now();
     if (await field.isVisible()) {
       await field.click();
@@ -840,12 +840,12 @@ async function phase(page, _engine, scope) {
     check(scope, 'picker and toggles reuse one held source and only bounded replies', typeof holder === 'string' &&
       calls.filter(({ method }) => method === 'OpenSourceView').length === 1 &&
       queries.length === 3 && queries.every((query, index) => query.holder === holder && query.size <= 64 &&
-        JSON.stringify(query.selected.map(({ value }) => value)) === JSON.stringify(selections[index])), calls);
+        JSON.stringify(query.selected.map(({ value }) => value)) === JSON.stringify(selections[index])), calls.slice());
     await picker.getByRole('button', { name: 'Close filter fields' }).click();
     const refresh = page.getByRole('button', { name: 'Refresh Pods', exact: true });
     const refreshed = await sample('Explicit refresh', [initial, other], () => refresh.click());
     await page.waitForFunction(() => window.__p.pane()?.querySelector('[data-ov-slot]')?.textContent?.includes('Updated'));
-    check(scope, 'Refresh targets the held snapshot', calls.some((call) => call.method === 'RefreshSourceView' && call.holder === holder), calls);
+    check(scope, 'Refresh targets the held snapshot', calls.some((call) => call.method === 'RefreshSourceView' && call.holder === holder), calls.slice());
     const closed = page.waitForRequest((request) => {
       if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/wails/runtime')) return false;
       const call = request.postDataJSON()?.args;

@@ -38,6 +38,18 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	}
 	readErr := sc.ctrl.sourceReadRetirementLocked(s.pluginID, captureCatalogAdmission(s.ctx, s.pluginGeneration))
 	sc.ctrl.pluginsMu.RUnlock()
+	if s.queryOnly {
+		// Retained finite snapshots cannot acquire a replacement authority.
+		if readErr != nil {
+			sc.retireSessionLocked(s, readErr)
+		}
+		sc.mu.Unlock()
+		s.mu.Unlock()
+		if readErr != nil {
+			s.closeWithoutJoin()
+		}
+		return
+	}
 	if readErr != nil && len(s.readers) != 0 {
 		s.retireMembersLocked()
 		s.discardStagingLocked()

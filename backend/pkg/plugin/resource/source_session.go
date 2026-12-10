@@ -37,6 +37,7 @@ type sourceSession struct {
 	key, pluginID, owner string
 	target               resourcev2.ReadTarget
 	mode                 string
+	queryOnly            bool
 	opener               resourcev2.SourceStreamOpener
 	pluginGeneration     *pluginState
 	ctx                  context.Context
@@ -282,6 +283,12 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 			s.receiveError(request.Generation, err)
 		}
 		return
+	}
+	if s.queryOnly {
+		if err = s.coordinator.ctrl.checkFiniteSourceGrants(operationCtx, s.pluginID, request.Target); err != nil {
+			s.receiveError(request.Generation, err)
+			return
+		}
 	}
 	// Each dispatch pins its exact admitted observation. The source lifetime
 	// remains fenced by the original native epoch and selected contract.
@@ -578,6 +585,9 @@ func (s *sourceSession) resetLocked(message string) {
 		v.resetLocked("sourceReset", message)
 		v.syncLocked("")
 	}
+	if s.queryOnly {
+		return
+	}
 	now := s.coordinator.now()
 	recent := s.attempts[:0]
 	for _, t := range s.attempts {
@@ -624,6 +634,10 @@ func (s *sourceSession) resetLocked(message string) {
 func (s *sourceSession) refresh() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.refreshLocked()
+}
+
+func (s *sourceSession) refreshLocked() {
 	if s.closed {
 		return
 	}

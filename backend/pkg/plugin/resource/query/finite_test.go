@@ -18,7 +18,7 @@ import (
 
 const finiteTestSchema = `{
  "type":"object","additionalProperties":false,"properties":{
- "score":{"type":["number","null"]},
+ "score":{"type":["number","null"],"x-omniview-facet-values":[0,9007199254740993,9007199254740992.0,18446744073709551615]},
  "signed":{"type":"integer","format":"int64"},
  "enabled":{"type":"boolean"},
  "name":{"type":"string"},
@@ -114,16 +114,16 @@ func addFinite(t *testing.T, w *FiniteWindow, r resourcev2.Record) error {
 
 func finiteResult(t *testing.T, w *FiniteWindow) ([]string, []FiniteRow, uint64) {
 	t.Helper()
-	rows, count, err := w.Result(t.Context())
+	result, err := w.Result(t.Context())
 	require.NoError(t, err)
-	ids := make([]string, len(rows))
-	for i, row := range rows {
+	ids := make([]string, len(result.Rows))
+	for i, row := range result.Rows {
 		ids[i] = row.Reference.Address.ID
 		if row.Reference.Incarnation != nil {
 			ids[i] += ":" + *row.Reference.Incarnation
 		}
 	}
-	return ids, rows, count
+	return ids, result.Rows, result.Count
 }
 
 func finiteErrorCode(t *testing.T, code string, err error) {
@@ -303,10 +303,9 @@ func TestFiniteProjectionBudgetAppliesOnlyToFinalWinners(t *testing.T) {
 
 	w := plan.NewWindow()
 	require.NoError(t, addFinite(t, w, big))
-	rows, count, err := w.Result(t.Context())
+	result, err := w.Result(t.Context())
 	finiteErrorCode(t, "RESOURCE_LIMIT", err)
-	require.Nil(t, rows)
-	require.Zero(t, count)
+	require.Equal(t, FiniteWindowResult{}, result)
 }
 
 func TestFiniteOrderTimestampsByInstantAndRejectsMixedDomains(t *testing.T) {
@@ -374,11 +373,51 @@ func TestFiniteNativeNumericAndDynamicResultErrors(t *testing.T) {
 	} {
 		failing := f.plan(t, finiteRequest(t, celPredicate(tc.source))).NewWindow()
 		finiteErrorCode(t, "INVALID_REQUEST", addFinite(t, failing, f.row(t, "bad", tc.body)))
-		rows, count, err := failing.Result(t.Context())
+		result, err := failing.Result(t.Context())
 		finiteErrorCode(t, "INVALID_REQUEST", err)
-		require.Nil(t, rows)
-		require.Zero(t, count)
+		require.Equal(t, FiniteWindowResult{}, result)
 	}
+}
+
+func TestFiniteFacetMatchesCheckedCELNumericEquality(t *testing.T) {
+	f := finiteCatalog(t)
+	spec := finiteRequest(t, celPredicate("true"))
+	spec.Delivery.PageSize = 2
+	spec.Order = []OrderTerm{orderPath("score", "desc", "last", "last")}
+	exact := resourcev2.Value{Kind: "int64", Int: "9007199254740993"}
+	equalUint := resourcev2.Value{Kind: "uint64", Uint: exact.Int}
+	rounded := resourcev2.Value{Kind: "double", Double: 9007199254740992}
+	largest := resourcev2.Value{Kind: "uint64", Uint: "18446744073709551615"}
+	zero := resourcev2.Value{Kind: "int64", Int: "0"}
+	spec.Facet = &Facet{ID: "score", Path: memberPath("score"), Selected: []resourcev2.Value{equalUint, largest, zero}}
+	records := []resourcev2.Value{rounded, exact, equalUint, largest, {Kind: "double", Double: 0x1p64}, {Kind: "double", Double: 0}}
+	run := func(spec QuerySpec) FiniteWindowResult {
+		t.Helper()
+		w := f.plan(t, spec).NewWindow()
+		for i, value := range records {
+			row := f.row(t, fmt.Sprintf("row-%d", i), map[string]resourcev2.Value{"score": value})
+			require.NoError(t, addFinite(t, w, row))
+		}
+		result, err := w.Result(t.Context())
+		require.NoError(t, err)
+		return result
+	}
+	grouped := run(spec)
+	require.Equal(t, &FiniteFacetResult{
+		ID: "score",
+		Buckets: []FiniteFacetBucket{
+			{Value: zero, Count: "1"}, {Value: exact, Count: "2"},
+			{Value: rounded, Count: "1"}, {Value: largest, Count: "1"},
+		},
+		MissingCount: "0", NullCount: "0", OtherCount: "1",
+	}, grouped.Facet)
+	require.EqualValues(t, 4, grouped.Count)
+	require.Len(t, grouped.Rows, 2)
+	spec.Facet = nil
+	spec.Predicate = celPredicate("resource.score == 9007199254740993u || resource.score == 18446744073709551615u || resource.score == 0")
+	equivalent := run(spec)
+	require.Equal(t, equivalent.Count, grouped.Count)
+	require.Equal(t, equivalent.Rows, grouped.Rows)
 }
 
 func TestFiniteCompileRefusesUnsupportedBeforeScan(t *testing.T) {
@@ -511,10 +550,9 @@ func TestFiniteCumulativeCostAndCancellation(t *testing.T) {
 		}
 	}
 	finiteErrorCode(t, "RESOURCE_LIMIT", err)
-	rows, count, err := w.Result(t.Context())
+	result, err := w.Result(t.Context())
 	finiteErrorCode(t, "RESOURCE_LIMIT", err)
-	require.Nil(t, rows)
-	require.Zero(t, count)
+	require.Equal(t, FiniteWindowResult{}, result)
 
 	w = f.plan(t, finiteRequest(t, celPredicate(`resource.scores.all(a, resource.scores.all(b, resource.scores.all(c, a+b+c > 0)))`))).NewWindow()
 	finiteErrorCode(t, "RESOURCE_LIMIT", addFinite(t, w, r))
@@ -528,8 +566,7 @@ func TestFiniteCumulativeCostAndCancellation(t *testing.T) {
 	require.NoError(t, addFinite(t, w, r))
 	deadline, cancelDeadline := context.WithDeadline(t.Context(), time.Unix(0, 0))
 	defer cancelDeadline()
-	rows, count, err = w.Result(deadline)
+	result, err = w.Result(deadline)
 	finiteErrorCode(t, "TIMEOUT", err)
-	require.Nil(t, rows)
-	require.Zero(t, count)
+	require.Equal(t, FiniteWindowResult{}, result)
 }

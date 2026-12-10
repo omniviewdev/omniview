@@ -199,6 +199,9 @@ func (i *sourceInterest) readAdmissionLocked() error {
 	if i.closed {
 		return errSourceReadClosed
 	}
+	if i.viewID != "" && sc.interests[i.viewID] == nil {
+		return errSourceReadClosed
+	}
 	if i.read != nil && i.read.end != nil {
 		return i.read.end
 	}

@@ -42,6 +42,9 @@ type HostSourceViewRequest struct {
 	TargetID string                `json:"targetId"`
 	Target   resourcev2.ReadTarget `json:"target"`
 	Updates  string                `json:"updates"`
+
+	// RetainOnly pins a snapshot for finite queries without observing rows.
+	RetainOnly bool `json:"retainOnly,omitempty"`
 }
 type HostSourceViewOpened struct {
 	ViewID string `json:"viewId"`
@@ -167,6 +170,9 @@ func newSourceCoordinator(c *controller) *sourceCoordinator {
 	return sc
 }
 func (sc *sourceCoordinator) emitSourceState(s *sourceSession) {
+	if s.queryOnly {
+		return
+	}
 	key := sourceStateKey{pluginID: s.pluginID, route: s.target.Route, kind: s.target.Type}
 	sc.stateMu.Lock()
 	defer sc.stateMu.Unlock()
@@ -364,7 +370,110 @@ func (sc *sourceCoordinator) prepare(ctx context.Context, pluginID string, targe
 	return opener, generation, opctx, cleanup, mode, req.Principal().Owner(), nil
 }
 
-func (sc *sourceCoordinator) acquire(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string) (_ *sourceInterest, retErr error) {
+func (sc *sourceCoordinator) acquire(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string) (*sourceInterest, error) {
+	var demand sourceDemand
+	return sc.acquireBound(ctx, pluginID, target, updates, demand)
+}
+
+type sourceDemand struct {
+	viewID     string
+	retainOnly bool
+	queryOnly  bool
+}
+
+// acquireBound never opens a source if a retained view was requested.
+func (sc *sourceCoordinator) acquireBound(ctx context.Context, pluginID string, target resourcev2.ReadTarget, updates string, demand sourceDemand) (_ *sourceInterest, retErr error) {
+	interest, err := sc.reserveInterest(ctx, pluginID, target, demand)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if retErr != nil {
+			sc.releaseInterest(interest)
+		}
+	}()
+	target = interest.target
+	opener, generation, opctx, cancel, mode, owner, err := sc.prepare(ctx, pluginID, target, updates)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if cancel != nil {
+			cancel()
+		}
+	}()
+	binding, _ := opctx.Value(sourceBindingKey{}).(sourceBinding)
+	if demand.retainOnly {
+		target, err = sc.admitRetainedTarget(interest, pluginID, target, binding.Descriptor)
+		if err != nil {
+			return nil, err
+		}
+	}
+	admission := captureCatalogAdmission(opctx, generation)
+	key := boundSourceKey(pluginID, owner, target, mode, binding)
+	queryOnly := demand.queryOnly || demand.retainOnly || demand.viewID != ""
+	if queryOnly {
+		// Never join row delivery or contribute a scoped count to
+		// connection-wide status.
+		key += "\x00query"
+	}
+	var links linkAuthorities
+	if !queryOnly {
+		links = sc.ctrl.linkAuthoritiesFor(pluginID, target.Route.Connection)
+	}
+retry:
+	sc.mu.Lock()
+	if err = sc.checkAcquisitionLocked(interest, pluginID, key, opctx, admission); err != nil {
+		sc.mu.Unlock()
+		return nil, err
+	}
+	if existing := sc.sessions[key]; existing != nil {
+		sc.mu.Unlock()
+		joined, joinErr := sc.joinAcquisition(interest, existing, key, target, binding, admission)
+		if joinErr != nil {
+			return nil, joinErr
+		}
+		if !joined {
+			goto retry
+		}
+		return interest, nil
+	}
+	if err = sc.checkPriorBindingLocked(pluginID, owner, target, admission, queryOnly); err != nil {
+		sc.mu.Unlock()
+		return nil, err
+	}
+	s := new(sourceSession)
+	s.coordinator, s.key, s.pluginID, s.owner = sc, key, pluginID, owner
+	s.target, s.mode, s.queryOnly, s.opener = target, mode, queryOnly, opener
+	s.pluginGeneration, s.ctx, s.cancel = generation, opctx, cancel
+	cancel = nil // The session now owns producer cancellation.
+	s.members = make(map[string]sourceMember)
+	if !queryOnly {
+		s.views = make(map[string]*sourceView)
+		s.visuals, s.links = sc.ctrl.newVisualHolder(owner), links
+	}
+	interest.session, interest.target, interest.readAdmission = s, target, admission
+	s.status = HostSourceStatus{State: "opening", Mode: mode}
+	s.updateCount()
+	sc.sessions[key] = s
+	sc.mu.Unlock()
+	go s.run()
+	return interest, nil
+}
+
+func (sc *sourceCoordinator) admitRetainedTarget(interest *sourceInterest, pluginID string, target resourcev2.ReadTarget, descriptor resourcev2.ResourceType) (resourcev2.ReadTarget, error) {
+	var err error
+	target.Scope, err = normalizeQueryScope(descriptor, target.Scope)
+	if err != nil {
+		return target, err
+	}
+	if _, err = sc.ctrl.boundary.Admit(interest.ctx, interest.operation, readTarget(pluginID, target)); err != nil {
+		return target, err
+	}
+	return target, sc.ctrl.checkFiniteSourceGrants(interest.ctx, pluginID, target)
+}
+
+func (sc *sourceCoordinator) reserveInterest(ctx context.Context, pluginID string, target resourcev2.ReadTarget, demand sourceDemand) (*sourceInterest, error) {
 	request, ok := invocation.FromContext(ctx)
 	if !ok || !request.OwnedBy(ctx) {
 		return nil, resourcev2.NewError("FORBIDDEN", "Source interests require an admitted original principal.")
@@ -376,121 +485,103 @@ func (sc *sourceCoordinator) acquire(ctx context.Context, pluginID string, targe
 			target.Scope[i].Values = &copy
 		}
 	}
-	interest := &sourceInterest{id: uuid.NewString(), owner: request.Principal().Owner(), ctx: ctx, operation: request.Operation(), target: target}
+	interest := new(sourceInterest)
+	interest.id, interest.owner = uuid.NewString(), request.Principal().Owner()
+	interest.ctx, interest.operation = ctx, request.Operation()
+	interest.target, interest.viewID, interest.retainOnly = target, demand.viewID, demand.retainOnly
 	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	if _, retired := sc.retiredOwners[interest.owner]; retired {
+		return nil, resourcev2.NewError("NOT_FOUND", "Source owner retired.")
+	}
+	if interest.viewID != "" {
+		held := sc.interests[interest.viewID]
+		if held == nil || !held.retainOnly || held.owner != interest.owner || held.session == nil || held.session.pluginID != pluginID {
+			return nil, resourcev2.NewError("NOT_FOUND", "Retained source view not found.")
+		}
+	}
+	if len(sc.interests) >= maxSourceViews {
+		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Source interest limit reached.")
+	}
 	if sc.interests == nil {
 		sc.interests = make(map[string]*sourceInterest)
 	}
-	_, retired := sc.retiredOwners[interest.owner]
-	if retired {
-		sc.mu.Unlock()
-		return nil, resourcev2.NewError("NOT_FOUND", "Source owner retired.")
-	}
-	if len(sc.interests) >= maxSourceViews {
-		sc.mu.Unlock()
-		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Source interest limit reached.")
-	}
 	sc.interests[interest.id] = interest
-	sc.mu.Unlock()
-	defer func() {
-		if retErr != nil {
-			sc.releaseInterest(interest)
-		}
-	}()
-	opener, generation, opctx, cancel, mode, owner, err := sc.prepare(ctx, pluginID, target, updates)
-	if err != nil {
-		return nil, err
-	}
-	key := boundSourceKey(pluginID, owner, target, mode, opctx.Value(sourceBindingKey{}).(sourceBinding))
-	links := sc.ctrl.linkAuthoritiesFor(pluginID, target.Route.Connection)
-retry:
-	sc.mu.Lock()
-	_, retired = sc.retiredOwners[owner]
-	if err := ctx.Err(); err != nil || retired || interest.closed {
-		sc.mu.Unlock()
-		cancel()
-		if err != nil {
-			return nil, err
-		}
-		return nil, resourcev2.NewError("NOT_FOUND", "Source owner retired.")
-	}
-	if err := sc.ctrl.currentGeneration(opctx, pluginID, generation); err != nil {
-		sc.mu.Unlock()
-		cancel()
-		return nil, err
-	}
-	if existing := sc.sessions[key]; existing != nil {
-		sc.mu.Unlock()
-		existing.mu.Lock()
-		sc.mu.Lock()
-		if sc.sessions[key] != existing {
-			sc.mu.Unlock()
-			existing.mu.Unlock()
-			goto retry
-		}
-		if sc.ctrl.currentGeneration(existing.ctx, pluginID, existing.pluginGeneration) != nil {
-			err := sourceRecoveryError(existing.ctx, opctx.Value(sourceBindingKey{}).(sourceBinding).Epoch.Epoch)
-			sc.mu.Unlock()
-			existing.mu.Unlock()
-			cancel()
-			return nil, err
-		}
-		previous := existing.ctx.Value(sourceBindingKey{}).(sourceBinding)
-		current := opctx.Value(sourceBindingKey{}).(sourceBinding)
-		request := resourcev2.SourceOpenRequest{Target: target, Mode: mode, Acquisition: resourcev2.SourceAcquisition{Kind: resourcev2.SourceAcquisitionEnumerate}, Binding: resourcev2.RepresentationBinding{Representation: current.Representation}}
-		if !resourcev2.SourceOperationalContractEqual(previous.Descriptor, current.Descriptor, request) {
-			sc.mu.Unlock()
-			existing.mu.Unlock()
-			cancel()
-			return nil, resourcev2.NewError("RESET_REQUIRED", "Selected source operational contract changed.")
-		}
-		if interest.closed || ctx.Err() != nil {
-			sc.mu.Unlock()
-			existing.mu.Unlock()
-			cancel()
-			return nil, resourcev2.NewError("CANCELLED", "Source interest cancelled.")
-		}
-		interest.session = existing
-		interest.readAdmission = captureCatalogAdmission(opctx, generation)
-		sc.mu.Unlock()
-		existing.mu.Unlock()
-		cancel()
-		return interest, nil
-	}
-	// A retired session still owns its logical source until recovery rekeys it.
-	// Its provider and authority can change during that recovery.
-	binding := opctx.Value(sourceBindingKey{}).(sourceBinding)
-	logicalKey := recoveringSourceKey(pluginID, owner, target)
-	for _, existing := range sc.sessions {
-		oldBinding, ok := existing.ctx.Value(sourceBindingKey{}).(sourceBinding)
-		if ok && existing.pluginGeneration == generation && oldBinding.Epoch.Epoch < binding.Epoch.Epoch &&
-			recoveringSourceKey(existing.pluginID, existing.owner, existing.target) == logicalKey {
-			err := sourceRecoveryError(existing.ctx, binding.Epoch.Epoch)
-			sc.mu.Unlock()
-			cancel()
-			return nil, err
-		}
-	}
-	s := &sourceSession{coordinator: sc, key: key, pluginID: pluginID, owner: owner, target: target, mode: mode, opener: opener, pluginGeneration: generation, ctx: opctx, cancel: cancel, members: make(map[string]sourceMember), views: make(map[string]*sourceView)}
-	s.visuals, s.links = sc.ctrl.newVisualHolder(owner), links
-	interest.session = s
-	interest.readAdmission = captureCatalogAdmission(opctx, generation)
-	s.status = HostSourceStatus{State: "opening", Mode: mode}
-	s.updateCount()
-	sc.sessions[key] = s
-	sc.mu.Unlock()
-	go s.run()
 	return interest, nil
 }
 
+// Caller holds the coordinator lock.
+func (sc *sourceCoordinator) checkAcquisitionLocked(interest *sourceInterest, pluginID, key string, opctx context.Context, admission catalogAdmission) error {
+	if err := interest.ctx.Err(); err != nil {
+		return err
+	}
+	if interest.closed {
+		if _, retired := sc.retiredOwners[interest.owner]; retired {
+			return resourcev2.NewError("NOT_FOUND", "Source owner retired.")
+		}
+		return errSourceReadClosed
+	}
+	if err := sc.ctrl.currentGeneration(opctx, pluginID, admission.generation); err != nil {
+		return err
+	}
+	if interest.viewID != "" {
+		held := sc.interests[interest.viewID]
+		if held == nil || sc.sessions[key] != held.session || held.readAdmission != admission {
+			return errSourceReadResetRequired
+		}
+	}
+	return nil
+}
+
+func (sc *sourceCoordinator) joinAcquisition(interest *sourceInterest, s *sourceSession, key string, target resourcev2.ReadTarget, binding sourceBinding, admission catalogAdmission) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	if sc.sessions[key] != s {
+		return false, nil
+	}
+	if sc.ctrl.currentGeneration(s.ctx, s.pluginID, s.pluginGeneration) != nil {
+		return false, sourceRecoveryError(s.ctx, admission.epoch.Epoch)
+	}
+	previous, _ := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
+	var request resourcev2.SourceOpenRequest
+	request.Target, request.Mode = target, s.mode
+	request.Acquisition.Kind = resourcev2.SourceAcquisitionEnumerate
+	request.Binding.Representation = binding.Representation
+	if !resourcev2.SourceOperationalContractEqual(previous.Descriptor, binding.Descriptor, request) {
+		return false, resourcev2.NewError("RESET_REQUIRED", "Selected source operational contract changed.")
+	}
+	if interest.closed || interest.ctx.Err() != nil {
+		return false, errSourceReadClosed
+	}
+	interest.session, interest.target, interest.readAdmission = s, target, admission
+	return true, nil
+}
+
+// A retiring source still owns its logical key until recovery releases it.
+// Caller holds the coordinator lock.
+func (sc *sourceCoordinator) checkPriorBindingLocked(pluginID, owner string, target resourcev2.ReadTarget, admission catalogAdmission, queryOnly bool) error {
+	logicalKey := recoveringSourceKey(pluginID, owner, target)
+	for _, existing := range sc.sessions {
+		oldBinding, ok := existing.ctx.Value(sourceBindingKey{}).(sourceBinding)
+		if ok && existing.queryOnly == queryOnly && existing.pluginGeneration == admission.generation && oldBinding.Epoch.Epoch < admission.epoch.Epoch &&
+			recoveringSourceKey(existing.pluginID, existing.owner, existing.target) == logicalKey {
+			return sourceRecoveryError(existing.ctx, admission.epoch.Epoch)
+		}
+	}
+	return nil
+}
+
 type sourceInterest struct {
-	id, owner, operation string
-	ctx                  context.Context
-	target               resourcev2.ReadTarget
-	session              *sourceSession
-	closed               bool
-	readAdmission        catalogAdmission // Fixed at acquisition.
-	read                 *sourceInterestRead
+	id, owner, operation, viewID string
+	ctx                          context.Context
+	target                       resourcev2.ReadTarget
+	session                      *sourceSession
+	closed                       bool
+	retainOnly                   bool
+	readAdmission                catalogAdmission // Fixed at acquisition.
+	read                         *sourceInterestRead
 }
 
 // Caller holds sc.mu. A pending open is an interest before provider I/O.
@@ -526,15 +617,25 @@ func (sc *sourceCoordinator) detachInterests(interests []*sourceInterest) []*sou
 	sc.mu.Lock()
 	candidates := make(map[*sourceSession]struct{}, len(interests))
 	var closedReads []*sourceInterest
-	for _, interest := range interests {
-		if interest == nil || interest.closed {
-			continue
-		}
+	detach := func(interest *sourceInterest) {
 		interest.closed = true
 		delete(sc.interests, interest.id)
 		if s := interest.session; s != nil {
 			candidates[s] = struct{}{}
 			closedReads = append(closedReads, interest)
+		}
+	}
+	for _, interest := range interests {
+		if interest == nil || interest.closed {
+			continue
+		}
+		detach(interest)
+		if interest.retainOnly {
+			for _, dependent := range sc.interests {
+				if dependent.viewID == interest.id {
+					detach(dependent)
+				}
+			}
 		}
 	}
 	for key, interest := range sc.connectionInterests {
@@ -591,31 +692,36 @@ func (sc *sourceCoordinator) invalidate(pluginID, connectionID string) {
 		readErr := sc.ctrl.sourceReadRetirementLocked(pluginID, captureCatalogAdmission(s.ctx, s.pluginGeneration))
 		sc.ctrl.pluginsMu.RUnlock()
 		if sc.sessions[s.key] == s && s.pluginID == pluginID && (connectionID == "" || s.target.Route.Connection == connectionID) && readErr != nil {
-			s.retireMembersLocked()
-			s.discardStagingLocked()
-			s.endReadEpochLocked(readErr)
-			delete(sc.sessions, s.key)
-			for id, interest := range sc.interests {
-				if interest.session == s && interest.read == nil {
-					interest.closed = true
-					delete(sc.interests, id)
-				}
-			}
-			for key, interest := range sc.connectionInterests {
-				if interest.session == s {
-					delete(sc.connectionInterests, key)
-				}
-			}
-			for id := range s.views {
-				delete(sc.views, id)
-				delete(sc.viewInterests, id)
-			}
+			sc.retireSessionLocked(s, readErr)
 			closing = append(closing, s)
 		}
 		sc.mu.Unlock()
 		s.mu.Unlock()
 	}
 	sc.closeSessions(closing)
+}
+
+// Caller holds the session and coordinator locks.
+func (sc *sourceCoordinator) retireSessionLocked(s *sourceSession, err error) {
+	s.retireMembersLocked()
+	s.discardStagingLocked()
+	s.endReadEpochLocked(err)
+	delete(sc.sessions, s.key)
+	for id, interest := range sc.interests {
+		if interest.session == s && (interest.read == nil || interest.retainOnly) {
+			interest.closed = true
+			delete(sc.interests, id)
+		}
+	}
+	for key, interest := range sc.connectionInterests {
+		if interest.session == s {
+			delete(sc.connectionInterests, key)
+		}
+	}
+	for id := range s.views {
+		delete(sc.views, id)
+		delete(sc.viewInterests, id)
+	}
 }
 func (sc *sourceCoordinator) closeSessions(sessions []*sourceSession) {
 	if len(sessions) == 0 {
@@ -705,7 +811,8 @@ func (c *controller) RetireSourceOwner(owner string) {
 	sc.closeSessions(closing)
 }
 
-func (c *controller) OpenSourceView(ctx context.Context, pluginID string, request HostSourceViewRequest) (_ HostSourceViewOpened, retErr error) {
+//nolint:nonamedreturns // Deferred admission recheck clears a cancelled retained handle.
+func (c *controller) OpenSourceView(ctx context.Context, pluginID string, request HostSourceViewRequest) (opened HostSourceViewOpened, retErr error) {
 	ctx, end := h3StartOperation(
 		ctx,
 		"resource.OpenSourceView",
@@ -718,16 +825,35 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 	if err != nil {
 		return HostSourceViewOpened{}, err
 	}
-	defer finishResource(ctx, &retErr)
+	var retained *sourceInterest
+	defer func() {
+		finishResource(ctx, &retErr)
+		if retErr != nil && retained != nil {
+			c.sources.releaseInterest(retained)
+			var empty HostSourceViewOpened
+			opened = empty
+		}
+	}()
 	if request.Updates != "none" && request.Updates != "ifSupported" {
 		return HostSourceViewOpened{}, resourcev2.NewError("INVALID_REQUEST", "Invalid updates mode.")
+	}
+	if request.RetainOnly && request.Updates != "none" {
+		return HostSourceViewOpened{}, resourcev2.NewError("INVALID_REQUEST", "A retained source view must be snapshot-only.")
 	}
 	if err = validateTargetLabel(request.TargetID); err != nil {
 		return HostSourceViewOpened{}, err
 	}
-	interest, err := c.sources.acquire(ctx, pluginID, request.Target, request.Updates)
+	demand := sourceDemand{viewID: "", retainOnly: request.RetainOnly, queryOnly: false}
+	interest, err := c.sources.acquireBound(ctx, pluginID, request.Target, request.Updates, demand)
 	if err != nil {
 		return HostSourceViewOpened{}, err
+	}
+	if request.RetainOnly {
+		retained = interest
+		if err = c.sources.attachReadInterest(interest); err != nil {
+			return HostSourceViewOpened{}, err
+		}
+		return HostSourceViewOpened{ViewID: interest.id, Topic: "", Mode: resourcev2.SourceModeSnapshot}, nil
 	}
 	s, owner := interest.session, interest.owner
 	sc := c.sources
@@ -779,6 +905,21 @@ func (c *controller) sourceView(ctx context.Context, pluginID, id, operation str
 	return v, nil
 }
 
+// Retained views are native read interests, never renderer delivery views.
+func (c *controller) retainedSource(ctx context.Context, pluginID, id string) *sourceInterest {
+	c.sources.mu.Lock()
+	defer c.sources.mu.Unlock()
+	interest := c.sources.interests[id]
+	if interest == nil || !interest.retainOnly || interest.session == nil || interest.session.pluginID != pluginID {
+		return nil
+	}
+	original, _ := invocation.FromContext(interest.ctx)
+	if !original.OwnedBy(ctx) {
+		return nil
+	}
+	return interest
+}
+
 //nolint:nonamedreturns // Deferred span completion observes the returned error.
 func (c *controller) SyncSourceView(ctx context.Context, pluginID, id string) (retErr error) {
 	ctx, end := h3StartOperation(ctx, "resource.SyncSourceView", attribute.String("plugin_id", pluginID))
@@ -788,6 +929,9 @@ func (c *controller) SyncSourceView(ctx context.Context, pluginID, id string) (r
 		return err
 	}
 	if v == nil {
+		if c.retainedSource(ctx, pluginID, id) != nil {
+			return resourcev2.NewError("UNSUPPORTED", "A retained source view does not deliver rows.")
+		}
 		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
 	}
 	v.session.mu.Lock()
@@ -805,13 +949,44 @@ func (c *controller) RefreshSourceView(ctx context.Context, pluginID, id string)
 		return err
 	}
 	if v == nil {
-		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
+		held := c.retainedSource(ctx, pluginID, id)
+		if held == nil {
+			return resourcev2.NewError("NOT_FOUND", "Source view not found.")
+		}
+		return c.refreshRetainedSource(ctx, held)
 	}
 	if c.sources.retryBinding(v.session) {
 		return ctx.Err()
 	}
 	v.session.refresh()
 	return ctx.Err()
+}
+
+func (c *controller) refreshRetainedSource(ctx context.Context, interest *sourceInterest) error {
+	s := interest.session
+	// This session cannot rebind, so its target is immutable.
+	if _, err := c.admit(ctx, "resource.RefreshSourceView", readTarget(s.pluginID, s.target)); err != nil {
+		return err
+	}
+	if err := c.checkFiniteSourceGrants(ctx, s.pluginID, s.target); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c.sources.mu.Lock()
+	closed := interest.closed
+	c.sources.mu.Unlock()
+	if closed || s.closed {
+		return resourcev2.NewError("NOT_FOUND", "Retained source view not found.")
+	}
+	if err := c.currentGeneration(s.ctx, s.pluginID, s.pluginGeneration); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.refreshLocked()
+	return nil
 }
 
 //nolint:nonamedreturns // Deferred span completion observes the returned error.
@@ -824,7 +999,10 @@ func (c *controller) CloseSourceView(ctx context.Context, pluginID, id string) (
 	}
 	if v != nil {
 		c.sources.release(v.session, v)
+		return nil
 	}
+	// The original owner can relinquish this demand after read access is lost.
+	c.sources.releaseInterest(c.retainedSource(ctx, pluginID, id))
 	return nil
 }
 func (c *controller) GetSourceStates(
@@ -861,7 +1039,7 @@ func (c *controller) GetSourceStates(
 	c.sources.mu.Lock()
 	var sessions []*sourceSession
 	for _, s := range c.sources.sessions {
-		if s.pluginID == pluginID && s.target.Route == route {
+		if !s.queryOnly && s.pluginID == pluginID && s.target.Route == route {
 			sessions = append(sessions, s)
 		}
 	}
@@ -896,7 +1074,7 @@ func (c *controller) RetryConnectionSources(
 	c.sources.mu.Lock()
 	var sessions []*sourceSession
 	for _, s := range c.sources.sessions {
-		if s.pluginID == pluginID && s.target.Route == route {
+		if !s.queryOnly && s.pluginID == pluginID && s.target.Route == route {
 			sessions = append(sessions, s)
 		}
 	}

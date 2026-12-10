@@ -777,6 +777,9 @@ func (binding *ResourceBinding) InvocationTarget(raw []byte) (invocation.Target,
 	} else {
 		encoded, _ := json.Marshal(target.Scope)
 		out.Scope = map[string]string{"query-scope": string(encoded), "authority": target.Authority}
+		if !binding.TypeAction && target.Representation != "" {
+			out.Scope["representation"] = target.Representation
+		}
 	}
 	if binding.Verb != "" {
 		out.Action = binding.Verb

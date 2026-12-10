@@ -18,6 +18,8 @@ type QuerySpec struct {
 	Declarations map[string]BindingType      `json:"declarations"`
 	Bindings     map[string]resourcev2.Value `json:"bindings"`
 	Text         *TextConstraint             `json:"text,omitempty"`
+	Facet        *Facet                      `json:"facet,omitempty"`
+	SourceViewID *string                     `json:"sourceViewId,omitempty"`
 	Projection   []Projection                `json:"projection"`
 	Order        []OrderTerm                 `json:"order"`
 	Delivery     Delivery                    `json:"delivery"`
@@ -60,6 +62,15 @@ type TextConstraint struct {
 	Case    string              `json:"case"`
 	Combine string              `json:"combine"`
 }
+
+// Facet selects zero or more of the admitted field's declared scalar values.
+// Predicate and Text are the base query, before this selection.
+type Facet struct {
+	ID       string             `json:"id"`
+	Path     DocumentFieldPath  `json:"path"`
+	Selected []resourcev2.Value `json:"selected"`
+}
+
 type Projection struct {
 	ID   string            `json:"id"`
 	Path DocumentFieldPath `json:"path"`
@@ -81,6 +92,7 @@ const (
 	maxRequestBytes  = 65536
 	maxRequestValues = 4096
 	maxDeclarations  = 128
+	maxFacetValues   = 32
 )
 
 const (
@@ -97,6 +109,7 @@ const (
 	typeToken     = "type"
 	resourceRoot  = "resource"
 	segmentIndex  = "index"
+	segmentMember = "member"
 	orderFirst    = "first"
 	stateAbsent   = "absent"
 	valueToken    = "value"
@@ -240,6 +253,25 @@ func (q QuerySpec) validate() error {
 	if q.Delivery.After != nil && *q.Delivery.After == "" {
 		return invalid("empty continuation")
 	}
+	if q.SourceViewID != nil && *q.SourceViewID == "" {
+		return invalid("empty retained source view ID")
+	}
+	if f := q.Facet; f != nil {
+		if f.ID == "" || len(f.Path) == 0 || f.Selected == nil {
+			return invalid("invalid facet")
+		}
+		if err := validatePath(f.Path); err != nil {
+			return err
+		}
+		for _, step := range f.Path {
+			if step.Kind != segmentMember {
+				return unsupported("finite facets require declared object member paths")
+			}
+		}
+		if len(f.Selected) > maxFacetValues {
+			return limit("too many selected facet values")
+		}
+	}
 	if q.Text != nil {
 		if q.Text.Match != "substring" || q.Text.Case != "sensitive" || q.Text.Combine != "any" || q.Text.Fields == nil || q.Text.Term != "" && len(q.Text.Fields) == 0 {
 			return invalid("invalid text constraint")
@@ -298,7 +330,7 @@ func validatePath(p DocumentFieldPath) error {
 	}
 	for _, s := range p {
 		switch s.Kind {
-		case "member":
+		case segmentMember:
 			if s.Name == nil || s.Index != nil {
 				return invalid("invalid member segment")
 			}

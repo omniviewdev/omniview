@@ -31,10 +31,11 @@ const (
 // FiniteQueryResult is the first globally ordered window of one exact snapshot.
 // Truncated reports more matches than fit in this window; there is no continuation.
 type FiniteQueryResult struct {
-	Rows      []FiniteQueryRow  `json:"rows"`
-	Count     resourcev2.Count  `json:"count"`
-	Truncated bool              `json:"truncated"`
-	Source    FiniteQuerySource `json:"source"`
+	Rows      []FiniteQueryRow         `json:"rows"`
+	Count     resourcev2.Count         `json:"count"`
+	Truncated bool                     `json:"truncated"`
+	Source    FiniteQuerySource        `json:"source"`
+	Facet     *query.FiniteFacetResult `json:"facet,omitempty"`
 }
 
 type FiniteQueryRow struct {
@@ -178,11 +179,26 @@ func (c *controller) executeFiniteQuery(work *finiteQueryWork, pluginID string, 
 		return out, err
 	}
 	defer cleanup()
+	if spec.Facet != nil {
+		parts := make([]string, len(spec.Facet.Path))
+		for i, step := range spec.Facet.Path {
+			parts[i] = *step.Name
+		}
+		if err = approveObservedSchemaPath(schema.ctx, schema.document, parts); err != nil {
+			return out, err
+		}
+	}
 	plan, err := query.CompileFinite(schema.ctx, *spec, bound.catalog.Revision+"\x00"+schema.observation, schema.target.entry, schema.document)
 	if err != nil {
 		return out, err
 	}
-	sourceRevision, err := c.openFiniteQuerySource(work, &bound, schema.grant)
+	var viewID string
+	if spec.SourceViewID != nil {
+		viewID = *spec.SourceViewID
+	}
+	sourceRevision, err := c.openFiniteQuerySource(work, &bound, schema.grant, sourceDemand{
+		viewID: viewID, queryOnly: spec.Facet != nil, retainOnly: false,
+	})
 	if err != nil {
 		return out, err
 	}
@@ -299,7 +315,7 @@ func (c *controller) bindFiniteQuerySchema(schema *finiteQuerySchema, bound *fin
 	return nil
 }
 
-func (c *controller) openFiniteQuerySource(work *finiteQueryWork, bound *finiteQueryTarget, schemaGrant invocation.Target) (string, error) {
+func (c *controller) openFiniteQuerySource(work *finiteQueryWork, bound *finiteQueryTarget, schemaGrant invocation.Target, demand sourceDemand) (string, error) {
 	if _, err := c.boundary.Admit(work.ctx, finiteSchemaOperation, schemaGrant); err != nil {
 		return "", err
 	}
@@ -308,7 +324,7 @@ func (c *controller) openFiniteQuerySource(work *finiteQueryWork, bound *finiteQ
 	if err != nil {
 		return "", err
 	}
-	interest, err := c.sources.acquire(ctx, bound.pluginID, bound.read, "none")
+	interest, err := c.sources.acquireBound(ctx, bound.pluginID, bound.read, "none", demand)
 	if err != nil {
 		return "", err
 	}
@@ -380,6 +396,13 @@ func (c *controller) checkFiniteGrants(ctx context.Context, target, schema invoc
 	}
 	_, err := c.boundary.Admit(ctx, finiteSchemaOperation, schema)
 	return err
+}
+
+func (c *controller) checkFiniteSourceGrants(ctx context.Context, pluginID string, target resourcev2.ReadTarget) error {
+	var ref resourcev2.ResourceReference
+	schema := ancillaryTarget(pluginID, target.Route, target.Type, ref, "")
+	schema.Scope[representationScope] = target.Representation
+	return c.checkFiniteGrants(ctx, readTarget(pluginID, target), schema)
 }
 
 func readFiniteQuerySnapshot(ctx context.Context, interest *sourceInterest, plan *query.FinitePlan, schema *resourcecatalog.Schema, target *finiteQueryTarget, out *FiniteQueryResult) (sourceReadWatermark, error) {
@@ -489,14 +512,15 @@ func admitFiniteQueryDocument(ctx context.Context, schema *resourcecatalog.Schem
 }
 
 func fillFiniteQueryWindow(ctx context.Context, interest *sourceInterest, window *query.FiniteWindow, target *finiteQueryTarget, schemaRevision string, out *FiniteQueryResult) error {
-	rows, count, err := window.Result(ctx)
+	result, err := window.Result(ctx)
 	if err != nil {
 		return err
 	}
-	out.Count = resourcev2.Count{Kind: "exact", Value: new(strconv.FormatUint(count, 10))}
-	out.Truncated = count > uint64(len(rows))
-	out.Rows = make([]FiniteQueryRow, 0, len(rows))
-	for _, row := range rows {
+	out.Count = resourcev2.Count{Kind: "exact", Value: new(strconv.FormatUint(result.Count, 10))}
+	out.Truncated = result.Count > uint64(len(result.Rows))
+	out.Facet = result.Facet
+	out.Rows = make([]FiniteQueryRow, 0, len(result.Rows))
+	for _, row := range result.Rows {
 		key, keyErr := rowMembershipKey(interest.readAdmission.generation.generationID, interest.owner, target.targetID, interest.target, row.AddressKey, row.Reference.Incarnation)
 		if keyErr != nil {
 			return keyErr

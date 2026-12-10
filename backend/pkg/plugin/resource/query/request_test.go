@@ -43,6 +43,19 @@ func TestRejectedRequests(t *testing.T) {
 			}
 		})
 	}
+	const validFacet = `"facet":{"id":"choice","path":[{"kind":"member","name":"choice"}],"selected":[]},`
+	for _, facet := range []string{
+		`"facet":null,`,
+		strings.Replace(validFacet, `"selected":[]`, `"selected":[],"values":[]`, 1),
+		strings.Replace(validFacet, `[{"kind":"member","name":"choice"}]`, `[]`, 1),
+		strings.Replace(validFacet, `"selected":[]`, `"selected":["x"]`, 1),
+		`"sourceViewId":"",` + validFacet,
+	} {
+		input := strings.Replace(request, `"projection":[]`, facet+`"projection":[]`, 1)
+		if _, err := Decode([]byte(input)); err == nil {
+			t.Fatalf("accepted invalid facet or source option: %s", facet)
+		}
+	}
 }
 func TestParseBuilderAndCancellation(t *testing.T) {
 	input := strings.Replace(request, `{"language":"cel","profile":"omniview.resource-predicate.v1","source":"resource.enabled && threshold > 2"}`, `{"language":"builder","version":"omniview.builder.v1","document":{"version":"omniview.builder.v1","root":{"kind":"exists","path":{"root":"resource","segments":[{"kind":"member","name":"items"}]},"element":"item","child":{"kind":"state","path":{"root":{"element":"item"},"segments":[]},"state":"present"}}}}`, 1)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -50,18 +51,24 @@ func (p finiteFixtureProvider) ResolveSchema(context.Context, resourcev2.SchemaR
 type finiteFixtureHooks struct {
 	beforeResolve func()
 	editCatalog   func(resourcev2.Catalog) resourcev2.Catalog
+	source        func(context.Context, *struct{}, resourcev2.SourceRequest, resourcev2.SourceEmitter) error
 	beforeClose   func()
 }
 
-type finiteFixtureSlowCloseClient struct {
+type finiteFixtureClient struct {
 	*resourceplugin.Client
+	opens       *atomic.Int32
 	beforeClose func()
 }
 
-func (c finiteFixtureSlowCloseClient) OpenSourceStream(ctx context.Context, request resourcev2.SourceOpenRequest) (resourcev2.SourceStream, error) {
+func (c finiteFixtureClient) OpenSourceStream(ctx context.Context, request resourcev2.SourceOpenRequest) (resourcev2.SourceStream, error) {
+	c.opens.Add(1)
 	stream, err := c.Client.OpenSourceStream(ctx, request)
 	if err != nil {
 		return nil, err
+	}
+	if c.beforeClose == nil {
+		return stream, nil
 	}
 	return finiteFixtureSlowCloseStream{SourceStream: stream, beforeClose: c.beforeClose}, nil
 }
@@ -82,6 +89,8 @@ type finiteQueryFixture struct {
 	ctx     context.Context
 	spec    query.QuerySpec
 	pages   *atomic.Int32
+	opens   *atomic.Int32
+	events  *recordingEmitter
 }
 
 // The real SDK controller paginates and serves the native gRPC source. The
@@ -108,6 +117,7 @@ func newFiniteQueryFixture(t *testing.T, schema string, modify func(context.Cont
 				calls.Add(1)
 				makeRow := func(id, score string, enabled bool) resourcev2.Record {
 					row := canonicalTestRecord(r.Target.Provider, r.Target.Authority, r.Target.Type, id)
+					row.Representation.ID = r.Target.Representation
 					row.Body.Map = map[string]resourcev2.Value{
 						"score": {Kind: "int64", Int: score}, "enabled": {Kind: "bool", Bool: enabled},
 						"outside": {Kind: "string", String: finiteFixtureSecret},
@@ -141,16 +151,15 @@ func newFiniteQueryFixture(t *testing.T, schema string, modify func(context.Cont
 				}
 				return page, nil
 			},
+			Source: hook.source,
 		}},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, provider.Close()) })
-	ctrl, _ := newTestControllerWithEmitter(t)
+	ctrl, events := newTestControllerWithEmitter(t)
 	client := setupGRPCProvider(t, finiteFixtureProvider{Controller: provider, schema: schema, beforeResolve: hook.beforeResolve})
-	var transport resourcev2.Provider = client
-	if hook.beforeClose != nil {
-		transport = finiteFixtureSlowCloseClient{Client: client, beforeClose: hook.beforeClose}
-	}
+	opens := new(atomic.Int32)
+	transport := finiteFixtureClient{Client: client, opens: opens, beforeClose: hook.beforeClose}
 	registerMockPlugin(ctrl, finiteFixturePlugin, transport)
 	wrapper := ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewWindowRealm(ctrl.RetireSourceOwner)}
 	ctx := context.WithValue(context.Background(), application.WindowKey, &graphPageWindow{id: 1})
@@ -161,7 +170,7 @@ func newFiniteQueryFixture(t *testing.T, schema string, modify func(context.Cont
 	})
 	require.NoError(t, err)
 	score := query.DocumentFieldPath{{Kind: "member", Name: new("score")}}
-	return finiteQueryFixture{ctrl: ctrl, wrapper: wrapper, ctx: ctx, pages: calls, spec: query.QuerySpec{
+	return finiteQueryFixture{ctrl: ctrl, wrapper: wrapper, ctx: ctx, pages: calls, opens: opens, events: events, spec: query.QuerySpec{
 		Version: "omniview.query.v1",
 		Targets: []query.Target{{
 			TargetID: resolved.TargetID, Provider: resolved.Target.Provider, Authority: resolved.Target.Authority,
@@ -187,6 +196,445 @@ func (f finiteQueryFixture) encode(t *testing.T) string {
 func (f finiteQueryFixture) call(t *testing.T) (FiniteQueryResult, error) {
 	t.Helper()
 	return f.wrapper.QueryOnce(f.ctx, finiteFixturePlugin, f.encode(t))
+}
+
+func (f finiteQueryFixture) sourceRequest(retainOnly bool) HostSourceViewRequest {
+	selection := f.spec.Targets[0]
+	return HostSourceViewRequest{
+		TargetID: selection.TargetID, Updates: "none", RetainOnly: retainOnly,
+		Target: resourcev2.ReadTarget{Provider: selection.Provider, Authority: selection.Authority, Type: selection.Type,
+			Route: selection.AccessRoute, Scope: selection.Scope, Representation: selection.Representation.ID},
+	}
+}
+
+func (f finiteQueryFixture) retain(t *testing.T) HostSourceViewOpened {
+	t.Helper()
+	opened, err := f.wrapper.OpenSourceView(f.ctx, finiteFixturePlugin, f.sourceRequest(true))
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, f.wrapper.CloseSourceView(f.ctx, finiteFixturePlugin, opened.ViewID))
+	})
+	return opened
+}
+
+func facetFixtureSchema() string {
+	return strings.Replace(finiteFixtureSchema, `"label":{"type":["string","null"]}`, `"label":{"type":["string","null"],"x-omniview-facet-values":["Running","Pending","Unknown"]}`, 1)
+}
+
+func TestQueryOnceRetainedFacetWindowAcrossNativePages(t *testing.T) {
+	var refresh, revoked atomic.Bool
+	running := resourcev2.Value{Kind: "string", String: "Running"}
+	pending := resourcev2.Value{Kind: "string", String: "Pending"}
+	unknown := resourcev2.Value{Kind: "string", String: "Unknown"}
+	const future = "unlisted-provider-value"
+	fixture := newFiniteQueryFixture(t, facetFixtureSchema(), func(_ context.Context, page int, p *resourcev2.SourcePage) error {
+		switch page {
+		case 1:
+			p.Records[0].Body.Map["label"] = running
+			if refresh.Load() {
+				p.Records[0].Body.Map["label"] = unknown
+			}
+		case 2:
+			p.Records[0].Body.Map["label"] = running
+			p.Records[1].Body.Map["label"] = pending
+		case 3:
+			p.Records[0].Body.Map["label"] = pending
+			for _, name := range []string{"missing", "null", "unlisted", "text-excluded"} {
+				row := p.Records[0]
+				row.Reference.Address.ID = name
+				row.Body.Map = maps.Clone(row.Body.Map)
+				row.Body.Map["enabled"] = resourcev2.Value{Kind: "bool", Bool: true}
+				switch name {
+				case "missing":
+					delete(row.Body.Map, "label")
+				case "null":
+					row.Body.Map["label"] = resourcev2.Value{Kind: "null"}
+				case "unlisted":
+					row.Body.Map["label"] = resourcev2.Value{Kind: "string", String: future}
+				case "text-excluded":
+					row.Body.Map["outside"] = resourcev2.Value{Kind: "string", String: "does not match"}
+				}
+				p.Records = append(p.Records, row)
+			}
+		}
+		return nil
+	})
+	fixture.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, _ invocation.Target) error {
+		if operation == "resource.Enumerate" && revoked.Load() {
+			return errors.New("read revoked")
+		}
+		return nil
+	}))
+	held := fixture.retain(t)
+	require.Equal(t, resourcev2.SourceModeSnapshot, held.Mode)
+	require.Empty(t, held.Topic)
+	err := fixture.wrapper.SyncSourceView(fixture.ctx, finiteFixturePlugin, held.ViewID)
+	require.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(err))
+	fixture.spec.SourceViewID = &held.ViewID
+	fixture.spec.Delivery.PageSize = 1
+	fixture.spec.Text = &query.TextConstraint{
+		Term: "unprojected", Fields: []query.DocumentFieldPath{{{Kind: "member", Name: new("outside")}}},
+		Match: "substring", Case: "sensitive", Combine: "any",
+	}
+	facet := &query.Facet{ID: "label", Path: fixture.spec.Projection[1].Path, Selected: []resourcev2.Value{}}
+	fixture.spec.Facet = facet
+	base, err := fixture.call(t)
+	require.NoError(t, err)
+	require.Equal(t, "6", *base.Count.Value)
+	require.True(t, base.Truncated)
+	require.Equal(t, &query.FiniteFacetResult{
+		ID: "label", Buckets: []query.FiniteFacetBucket{
+			{Value: running, Count: "2"}, {Value: pending, Count: "1"}, {Value: unknown, Count: "0"},
+		},
+		MissingCount: "1", NullCount: "1", OtherCount: "1",
+	}, base.Facet)
+
+	facet.Selected = []resourcev2.Value{running}
+	filtered, err := fixture.call(t)
+	require.NoError(t, err)
+	require.Equal(t, "2", *filtered.Count.Value)
+	require.True(t, filtered.Truncated)
+	require.Len(t, filtered.Rows, 1)
+	require.Equal(t, "z-last", filtered.Rows[0].Reference.Address.ID)
+	require.Equal(t, base.Facet, filtered.Facet)
+	require.Equal(t, base.Source, filtered.Source)
+	wire, err := json.Marshal(filtered)
+	require.NoError(t, err)
+	require.NotContains(t, string(wire), future)
+	require.NotContains(t, string(wire), finiteFixtureSecret)
+
+	facet.Selected = append(facet.Selected, pending)
+	union, err := fixture.call(t)
+	require.NoError(t, err)
+	require.Equal(t, "3", *union.Count.Value)
+	require.Len(t, union.Rows, 1)
+	require.Equal(t, "a-first", union.Rows[0].Reference.Address.ID)
+	basePredicate := fixture.spec.Predicate
+	fixture.spec.Facet = nil
+	fixture.spec.Predicate.Source += ` && has(resource.label) && resource.label in ["Running", "Pending"]`
+	equivalent, err := fixture.call(t)
+	require.NoError(t, err)
+	require.Nil(t, equivalent.Facet)
+	require.Equal(t, union.Rows, equivalent.Rows)
+	require.Equal(t, union.Count, equivalent.Count)
+	require.Equal(t, filtered.Source, equivalent.Source)
+	require.EqualValues(t, 3, fixture.pages.Load(), "faceting and toggles must not relist")
+	require.EqualValues(t, 1, fixture.opens.Load())
+
+	facet.Selected = facet.Selected[:1]
+	fixture.spec.Predicate, fixture.spec.Facet = basePredicate, facet
+	revoked.Store(true)
+	denied, err := fixture.call(t)
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+	require.Equal(t, FiniteQueryResult{}, denied)
+	require.EqualValues(t, 3, fixture.pages.Load())
+	require.Equal(t, "FORBIDDEN", requireAppError(t, fixture.wrapper.RefreshSourceView(fixture.ctx, finiteFixturePlugin, held.ViewID)).Code)
+	require.EqualValues(t, 1, fixture.opens.Load())
+	revoked.Store(false)
+	refresh.Store(true)
+	require.NoError(t, fixture.wrapper.RefreshSourceView(fixture.ctx, finiteFixturePlugin, held.ViewID))
+	replacement, err := fixture.call(t)
+	require.NoError(t, err)
+	require.NotEqual(t, filtered.Source.Attempt, replacement.Source.Attempt)
+	require.NotEqual(t, filtered.Source.Revision, replacement.Source.Revision)
+	require.Equal(t, "1", *replacement.Count.Value)
+	require.False(t, replacement.Truncated)
+	require.Equal(t, "1", replacement.Facet.Buckets[0].Count)
+	require.Equal(t, "1", replacement.Facet.Buckets[2].Count)
+	require.EqualValues(t, 6, fixture.pages.Load())
+	require.EqualValues(t, 2, fixture.opens.Load())
+
+	require.NoError(t, fixture.wrapper.CloseSourceView(fixture.ctx, finiteFixturePlugin, held.ViewID))
+	require.Empty(t, fixture.events.EventsWithKey("resource/source-view/"), "retain-only views must never emit materialized row events")
+	closed, err := fixture.call(t)
+	require.Equal(t, "NOT_FOUND", requireAppError(t, err).Code)
+	require.Equal(t, FiniteQueryResult{}, closed)
+	require.EqualValues(t, 6, fixture.pages.Load(), "closed holder must not fall back to a new acquisition")
+	fresh := fixture.retain(t)
+	fixture.spec.SourceViewID = &fresh.ViewID
+	reopened, err := fixture.call(t)
+	require.NoError(t, err)
+	require.NotEqual(t, replacement.Source.Epoch, reopened.Source.Epoch)
+	require.EqualValues(t, 9, fixture.pages.Load(), "last close must release the previous snapshot")
+	require.EqualValues(t, 3, fixture.opens.Load())
+}
+
+func TestQueryOnceRetainedSourceRejectsOtherOwnerAndScope(t *testing.T) {
+	fixture := newFiniteQueryFixture(t, facetFixtureSchema(), nil, finiteFixtureHooks{editCatalog: func(c resourcev2.Catalog) resourcev2.Catalog {
+		c.Types[0].QueryDimensions = []resourcev2.Dimension{{Name: "region"}}
+		c.Types[0].Capabilities[0].Scope = resourcev2.QueryScope{{Dimension: "region", Match: resourcev2.ScopeAny}}
+		return c
+	}})
+	held := fixture.retain(t)
+	fixture.spec.SourceViewID = &held.ViewID
+	_, err := fixture.call(t)
+	require.NoError(t, err)
+	otherWindow := context.WithValue(context.Background(), application.WindowKey, &graphPageWindow{id: 2})
+	result, err := fixture.wrapper.QueryOnce(otherWindow, finiteFixturePlugin, fixture.encode(t))
+	require.Equal(t, "NOT_FOUND", requireAppError(t, err).Code)
+	require.Equal(t, FiniteQueryResult{}, result)
+
+	fixture.spec.Targets[0].Scope = resourcev2.QueryScope{{Dimension: "region", Match: resourcev2.ScopeOneOf, Values: new([]string{"other"})}}
+	result, err = fixture.call(t)
+	require.Equal(t, "RESET_REQUIRED", requireAppError(t, err).Code)
+	require.Equal(t, FiniteQueryResult{}, result)
+	require.EqualValues(t, 3, fixture.pages.Load(), "mismatched holder must not open a source")
+	require.EqualValues(t, 1, fixture.opens.Load())
+}
+
+func TestQueryOnceRetainedSourceRetiresOnRouteInvalidation(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		recovery bool
+	}{{"stop", false}, {"binding recovery", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := newFiniteQueryFixture(t, facetFixtureSchema(), nil)
+			held := fixture.retain(t)
+			fixture.spec.SourceViewID = &held.ViewID
+			_, err := fixture.call(t)
+			require.NoError(t, err)
+
+			ctrl := fixture.ctrl
+			connection := fixture.spec.Targets[0].AccessRoute.Connection
+			ctrl.pluginsMu.Lock()
+			generation := ctrl.plugins[finiteFixturePlugin]
+			if generation.sourceEpoch == nil {
+				generation.sourceEpoch = make(map[string]uint64)
+			}
+			generation.sourceEpoch[connection]++
+			epoch := generation.sourceEpoch[connection]
+			ctrl.pluginsMu.Unlock()
+			if tc.recovery {
+				ctrl.sources.recoverBinding(finiteFixturePlugin, connection, generation, epoch)
+			} else {
+				ctrl.sources.invalidate(finiteFixturePlugin, connection)
+			}
+
+			require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(fixture.wrapper.RefreshSourceView(fixture.ctx, finiteFixturePlugin, held.ViewID)))
+			result, err := fixture.call(t)
+			require.Equal(t, "NOT_FOUND", requireAppError(t, err).Code)
+			require.Equal(t, FiniteQueryResult{}, result)
+			ctrl.sources.mu.Lock()
+			views, viewInterests, interests := len(ctrl.sources.views), len(ctrl.sources.viewInterests), len(ctrl.sources.interests)
+			ctrl.sources.mu.Unlock()
+			require.Zero(t, views)
+			require.Zero(t, viewInterests)
+			require.Zero(t, interests)
+			require.EqualValues(t, 1, fixture.opens.Load())
+		})
+	}
+}
+
+func TestRetainedSourceOpenRequiresEveryFiniteGrant(t *testing.T) {
+	for _, denied := range []string{"resource.QueryOnce", "resource.Enumerate", "resource.GetSchemaFields", "stale authority"} {
+		t.Run(denied, func(t *testing.T) {
+			fixture := newFiniteQueryFixture(t, facetFixtureSchema(), nil)
+			fixture.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, _ invocation.Target) error {
+				if operation == denied {
+					return errors.New("independent denial")
+				}
+				return nil
+			}))
+			request := fixture.sourceRequest(true)
+			code := "FORBIDDEN"
+			if denied == "stale authority" {
+				request.Target.Authority = "stale"
+				code = "RESET_REQUIRED"
+			}
+			opened, err := fixture.wrapper.OpenSourceView(fixture.ctx, finiteFixturePlugin, request)
+			require.Equal(t, code, requireAppError(t, err).Code)
+			require.Equal(t, HostSourceViewOpened{}, opened)
+			require.Zero(t, fixture.opens.Load())
+			fixture.ctrl.sources.mu.Lock()
+			retained := len(fixture.ctrl.sources.interests)
+			fixture.ctrl.sources.mu.Unlock()
+			require.Zero(t, retained)
+		})
+	}
+}
+
+func TestRetainedSourceGrantDistinguishesRepresentations(t *testing.T) {
+	raw := canonicalTestRepresentation()
+	narrow := raw
+	narrow.ID = "fixture-summary"
+	var schemaReads atomic.Int32
+	fixture := newFiniteQueryFixture(t, facetFixtureSchema(), func(_ context.Context, page int, p *resourcev2.SourcePage) error {
+		if page == 1 {
+			p.Records[0].Body.Map["label"] = resourcev2.Value{Kind: "string", String: "Running"}
+		}
+		return nil
+	}, finiteFixtureHooks{
+		beforeResolve: func() { schemaReads.Add(1) },
+		editCatalog: func(c resourcev2.Catalog) resourcev2.Catalog {
+			c.Types[0].Representations = []resourcev2.Representation{raw, narrow}
+			return c
+		},
+	})
+	fixture.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {
+		switch operation {
+		case finiteQueryOperation, finiteSchemaOperation, "resource.OpenSourceView", "resource.Enumerate", "resource.ResolveSchema":
+			if target.Scope[representationScope] != narrow.ID {
+				return errors.New("raw representation denied")
+			}
+		}
+		return nil
+	}))
+	rawRequest := fixture.sourceRequest(false)
+	fixture.spec.Targets[0].Representation.ID = narrow.ID
+	held := fixture.retain(t)
+	fixture.spec.SourceViewID = &held.ViewID
+	fixture.spec.Facet = &query.Facet{ID: "label", Path: fixture.spec.Projection[1].Path,
+		Selected: []resourcev2.Value{{Kind: "string", String: "Running"}},
+	}
+	result, err := fixture.call(t)
+	require.NoError(t, err)
+	require.Equal(t, "1", *result.Count.Value)
+	require.Equal(t, "1", result.Facet.Buckets[0].Count)
+	require.Len(t, result.Rows, 1)
+	require.Equal(t, narrow.ID, result.Rows[0].Representation.ID)
+	resolves := schemaReads.Load()
+	require.Positive(t, resolves)
+
+	_, err = fixture.wrapper.Enumerate(fixture.ctx, finiteFixturePlugin, HostEnumerateRequest{
+		TargetID: rawRequest.TargetID, Request: resourcev2.EnumerateRequest{Target: rawRequest.Target},
+	})
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+	fixture.spec.Targets[0].Representation.ID = raw.ID
+	denied, err := fixture.call(t)
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+	require.Equal(t, FiniteQueryResult{}, denied)
+
+	schemaRequest := resourcev2.SchemaRequest{
+		Route: rawRequest.Target.Route, Type: rawRequest.Target.Type,
+		Target: resourcev2.SchemaTarget{Representation: &raw},
+	}
+	_, err = fixture.wrapper.ResolveSchema(fixture.ctx, finiteFixturePlugin, schemaRequest)
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+	_, err = fixture.wrapper.GetSchemaFields(fixture.ctx, finiteFixturePlugin, SchemaFieldsRequest{Request: schemaRequest})
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+	require.Equal(t, resolves, schemaReads.Load())
+	require.EqualValues(t, 3, fixture.pages.Load())
+	require.EqualValues(t, 1, fixture.opens.Load())
+}
+
+func TestRetainedSourceOwnerCanCloseAfterGrantRevocation(t *testing.T) {
+	fixture := newFiniteQueryFixture(t, facetFixtureSchema(), nil)
+	var revoked atomic.Bool
+	fixture.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
+		if revoked.Load() && target.Connection == fixture.spec.Targets[0].AccessRoute.Connection {
+			return errors.New("target access revoked")
+		}
+		return nil
+	}))
+	held := fixture.retain(t)
+	fixture.spec.SourceViewID = &held.ViewID
+	_, err := fixture.call(t)
+	require.NoError(t, err)
+
+	otherWindow := context.WithValue(context.Background(), application.WindowKey, &graphPageWindow{id: 2})
+	require.NoError(t, fixture.wrapper.CloseSourceView(otherWindow, finiteFixturePlugin, held.ViewID))
+	_, err = fixture.call(t)
+	require.NoError(t, err, "another window must not release the owner's demand")
+
+	revoked.Store(true)
+	result, err := fixture.call(t)
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+	require.Equal(t, FiniteQueryResult{}, result)
+	require.NoError(t, fixture.wrapper.CloseSourceView(fixture.ctx, finiteFixturePlugin, held.ViewID))
+	sc := fixture.ctrl.sources
+	sc.mu.Lock()
+	interests, sessions := len(sc.interests), len(sc.sessions)
+	sc.mu.Unlock()
+	sc.readRouteMu.Lock()
+	readRoutes := len(sc.readRoutes)
+	sc.readRouteMu.Unlock()
+	require.Zero(t, interests)
+	require.Zero(t, sessions)
+	require.Zero(t, readRoutes)
+	require.EqualValues(t, 1, fixture.opens.Load())
+}
+
+func TestRetainedQueryDoesNotMaskDeniedLiveSource(t *testing.T) {
+	fixture := newFiniteQueryFixture(t, facetFixtureSchema(), nil, finiteFixtureHooks{
+		editCatalog: func(c resourcev2.Catalog) resourcev2.Catalog {
+			c.Types[0].Capabilities = append(c.Types[0].Capabilities, resourcev2.Capability{
+				Operation: resourcev2.OperationSourceUpdates, Guarantee: resourcev2.ContinuityBestEffort,
+			})
+			return c
+		},
+		source: func(context.Context, *struct{}, resourcev2.SourceRequest, resourcev2.SourceEmitter) error {
+			return resourcev2.NewError("FORBIDDEN", "watch denied")
+		},
+	})
+	request := fixture.sourceRequest(false)
+	request.Updates = "ifSupported"
+	watch, err := fixture.wrapper.OpenSourceView(fixture.ctx, finiteFixturePlugin, request)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, fixture.wrapper.CloseSourceView(fixture.ctx, finiteFixturePlugin, watch.ViewID))
+	})
+	require.Equal(t, resourcev2.SourceModeSnapshotAndUpdates, watch.Mode)
+	require.NoError(t, fixture.wrapper.SyncSourceView(fixture.ctx, finiteFixturePlugin, watch.ViewID))
+	waitSourceView(t, fixture.events, watch.Topic, func(e HostSourceViewEvent) bool {
+		return e.Status != nil && e.Status.Error != nil && e.Status.Error.Code == "FORBIDDEN"
+	})
+
+	held := fixture.retain(t)
+	fixture.spec.SourceViewID = &held.ViewID
+	result, err := fixture.call(t)
+	require.NoError(t, err)
+	require.Equal(t, "3", *result.Count.Value)
+	states, err := fixture.wrapper.GetSourceStates(fixture.ctx, finiteFixturePlugin, request.Target.Route)
+	require.NoError(t, err)
+	status := states.Types[finiteFixtureType]
+	require.Equal(t, "failed", status.State)
+	require.NotNil(t, status.Error)
+	require.Equal(t, "FORBIDDEN", status.Error.Code)
+	for _, event := range fixture.events.EventsWithKey(EventSourceState) {
+		state, ok := event.Data[0].(HostSourceStateEvent)
+		require.True(t, ok)
+		require.NotEqual(t, sourceStateFinished, state.Status.State, "private query status must not reach the connection summary")
+	}
+}
+
+func TestQueryOnceFacetRejectsUndeclaredOrSensitiveBuckets(t *testing.T) {
+	for _, tc := range []struct {
+		name, schema, selected, code string
+	}{
+		{"unapproved", finiteFixtureSchema, "", "UNSUPPORTED"},
+		{"unknown selection", facetFixtureSchema(), "not-declared", "INVALID_REQUEST"},
+		{"duplicate declaration", strings.Replace(facetFixtureSchema(), `"Running","Pending"`, `"Running","Running"`, 1), "", "INVALID_REQUEST"},
+		{"sensitive parent", strings.Replace(facetFixtureSchema(), `"type":"object"`, `"type":"object","writeOnly":true`, 1), "", "FORBIDDEN"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := newFiniteQueryFixture(t, tc.schema, nil)
+			facet := &query.Facet{ID: "label", Path: fixture.spec.Projection[1].Path, Selected: []resourcev2.Value{}}
+			if tc.selected != "" {
+				facet.Selected = append(facet.Selected, resourcev2.Value{Kind: "string", String: tc.selected})
+			}
+			fixture.spec.Facet = facet
+			result, err := fixture.call(t)
+			require.Equal(t, tc.code, requireAppError(t, err).Code)
+			require.Equal(t, FiniteQueryResult{}, result)
+			require.Zero(t, fixture.pages.Load())
+		})
+	}
+}
+
+func TestQueryOnceFacetRejectsMaskedAbsenceOutsideSelection(t *testing.T) {
+	fixture := newFiniteQueryFixture(t, facetFixtureSchema(), func(_ context.Context, page int, p *resourcev2.SourcePage) error {
+		if page == 3 {
+			p.Records[0].Coverage = resourcev2.Coverage{Kind: "partial", Paths: []string{"/label"}, Reason: "Field masked."}
+		}
+		return nil
+	})
+	fixture.spec.Facet = &query.Facet{ID: "label", Path: fixture.spec.Projection[1].Path,
+		Selected: []resourcev2.Value{{Kind: "string", String: "Running"}},
+	}
+	result, err := fixture.call(t)
+	require.Equal(t, "UNSUPPORTED", requireAppError(t, err).Code)
+	require.Equal(t, FiniteQueryResult{}, result)
+	require.EqualValues(t, 3, fixture.pages.Load())
 }
 
 func TestQueryOnceGlobalWindowAcrossNativePages(t *testing.T) {

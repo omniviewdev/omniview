@@ -140,7 +140,11 @@ func schemaInvocationTarget(pluginID string, request resourcev2.SchemaRequest) i
 	if reference := schemaReference(request); reference != nil {
 		ref = *reference
 	}
-	return ancillaryTarget(pluginID, request.Route, request.Type, ref, "")
+	grant := ancillaryTarget(pluginID, request.Route, request.Type, ref, "")
+	if representation := request.Target.Representation; representation != nil {
+		grant.Scope[representationScope] = representation.ID
+	}
+	return grant
 }
 
 type schemaTargetAdmission struct {
