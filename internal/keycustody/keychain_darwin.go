@@ -499,10 +499,18 @@ func ForProduction(marker ProductionMarker) Custody {
 	return custody
 }
 
+// ApplyPolicyKeychainSupported reports build support, not Keychain reachability.
+const ApplyPolicyKeychainSupported = true
+
+// ApplyPolicyKeychain selects the isolated policy namespace. An empty path is
+// the production login keychain; the caller guards explicit development paths.
+func ApplyPolicyKeychain(path string) ApplyPolicyItems {
+	return newApplyPolicyItems(systemKeychain{path: path}, processGate)
+}
+
 // systemKeychain is the keychain of the operating system, through the SecItem calls of Security.framework.
 type systemKeychain struct {
-	// path is the keychain file to use in place of the login keychain. The tests of this package use it, to put a keychain of
-	// their own, locked or not, where the login keychain is; the host never sets it.
+	// path selects an explicit keychain for a test or isolated host development.
 	path string
 	// ui is the process's setting of whether the keychain may wait for a person, which a call that may not prompt changes for its
 	// length, and lock is the lock of the keychain file. nil is the operating system's for each; the tests of this package put

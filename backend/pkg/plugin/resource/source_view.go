@@ -48,7 +48,8 @@ type sourceView struct {
 	deliveryRevision    uint64
 	closed              bool
 	synced              bool
-	rootRead            *extensionRootWatch
+	rootWatches         [extensionRootWatchKinds]*extensionRootWatch
+	rootDocument        *extensionRootDocument
 	snapshot            []sourceMember
 	snapshotArrayBytes  int
 	snapshotOffset      int
@@ -337,10 +338,10 @@ func (v *sourceView) retrySnapshotLocked(required int) {
 	}()
 }
 
-// Reset, replacement, failure and close all retire the previous delivery, including its selected root read.
+// Reset, replacement, failure and close retire the previous delivery and its root watches.
 func (v *sourceView) retireDeliveryLocked() {
 	v.deliveryRevision++
-	v.cancelRootReadLocked()
+	v.cancelRootWatchesLocked()
 	if v.retryCancel != nil {
 		close(v.retryCancel)
 		v.retryCancel = nil
@@ -619,8 +620,11 @@ func (v *sourceView) syncLocked(reason string) {
 }
 func (v *sourceView) statusLocked() {
 	v.mu.Lock()
-	if v.rootRead != nil && (v.session.status.State != sourceStateFollowing || v.session.status.Error != nil) {
-		v.cancelRootReadLocked()
+	if v.session.status.State != sourceStateFollowing || v.session.status.Error != nil {
+		v.cancelRootWatchesLocked()
+	}
+	if v.session.status.State == sourceStateFailed || v.session.status.State == "finished" {
+		v.cancelRootDocumentLocked()
 	}
 	if v.closed {
 		v.mu.Unlock()
@@ -733,8 +737,16 @@ func (v *sourceView) changesLocked(members []sourceMember, refs []resourcev2.Res
 	overflow := func() bool {
 		v.mu.Lock()
 		defer v.mu.Unlock()
-		if w := v.rootRead; w != nil && v.session.members[w.header.key].header != w.header {
-			v.cancelRootReadLocked()
+		for kind, w := range v.rootWatches {
+			if w != nil {
+				next := v.session.members[w.header.key].header
+				if next != w.header {
+					v.cancelRootWatchLocked(extensionRootWatchKind(kind), next)
+				}
+			}
+		}
+		if d := v.rootDocument; d != nil && !rootDocumentContinues(d.header, v.session.members[d.header.key].header) {
+			v.cancelRootDocumentLocked()
 		}
 		if v.closed || !v.synced {
 			return false
@@ -800,6 +812,7 @@ func (v *sourceView) close() {
 		return
 	}
 	v.closed = true
+	v.cancelRootDocumentLocked()
 	// Native closure can race delivery to still-mounted consumers. Deliver
 	// pending retirement before replacing its control with "closed".
 	if !v.retirementPendingLocked() {
@@ -828,6 +841,7 @@ func (v *sourceView) emitLoop() {
 		v.mu.Lock()
 		defer v.mu.Unlock()
 		v.retireDeliveryLocked()
+		v.cancelRootDocumentLocked()
 		v.releaseQueueLocked()
 		v.closed = true
 		v.control = nil

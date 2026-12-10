@@ -324,6 +324,9 @@ importers:
         specifier: 2.9.1
         version: 2.9.1
     devDependencies:
+      '@omniviewdev/manifest-field-ownership':
+        specifier: file:ui-next/private-editor/vendor/omniviewdev-manifest-field-ownership-1.0.0.tgz
+        version: file:ui-next/private-editor/vendor/omniviewdev-manifest-field-ownership-1.0.0.tgz(@omniviewdev/kit@packages+kit)(@omniviewdev/runtime@packages+omniviewdev-runtime)(react@19.3.1)
       '@stylistic/eslint-plugin':
         specifier: 5.10.0
         version: 5.10.0(eslint@10.13.0(supports-color@8.1.1))
@@ -1317,6 +1320,14 @@ packages:
       '@omniviewdev/base-ui': 0.17.3
       react: ^19.3.1
       react-dom: ^19.3.1
+
+  '@omniviewdev/manifest-field-ownership@file:ui-next/private-editor/vendor/omniviewdev-manifest-field-ownership-1.0.0.tgz':
+    resolution: {integrity: sha512-9tk7epNrE8MhSvmub0xbe01S+6ExYRfPoxalys28euEdiyZw8rL9SKKx7o1IjnNv7evuswx/fRoTEichnj9irA==, tarball: file:ui-next/private-editor/vendor/omniviewdev-manifest-field-ownership-1.0.0.tgz}
+    version: 1.0.0
+    peerDependencies:
+      '@omniviewdev/kit': '*'
+      '@omniviewdev/runtime': '*'
+      react: ^19.0.0
 
   '@opentelemetry/api-logs@0.223.0':
     resolution: {integrity: sha512-Oepm6etVPFCn0VWB1t833iOTgz1eYBDUPxcrOR/XvwzD1+Ag9VzSPSrrKAFNJ/haatj+8CXbG47pZXvdNQKDJw==}
@@ -5693,6 +5704,13 @@ snapshots:
     transitivePeerDependencies:
       - '@types/react'
       - supports-color
+
+  '@omniviewdev/manifest-field-ownership@file:ui-next/private-editor/vendor/omniviewdev-manifest-field-ownership-1.0.0.tgz(@omniviewdev/kit@packages+kit)(@omniviewdev/runtime@packages+omniviewdev-runtime)(react@19.3.1)':
+    dependencies:
+      '@omniviewdev/kit': link:packages/kit
+      '@omniviewdev/runtime': link:packages/omniviewdev-runtime
+      react: 19.3.1
+      yaml: 2.9.1
 
   '@opentelemetry/api-logs@0.223.0':
     dependencies:

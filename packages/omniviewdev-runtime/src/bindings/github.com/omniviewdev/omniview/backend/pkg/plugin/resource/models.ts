@@ -3630,6 +3630,41 @@ export class ResolvedTarget {
 }
 
 /**
+ * ResourceEditorStatus is a bounded native fact about one editor document. A
+ * Wails event only wakes the reader and is never evidence of this fact.
+ */
+export class ResourceEditorStatus {
+    "sequence": number;
+    "command": string;
+    "sourceReceipt": string;
+    "attempt"?: number;
+    "dirty"?: boolean | null;
+
+    /** Creates a new ResourceEditorStatus instance. */
+    constructor($$source: Partial<ResourceEditorStatus> = {}) {
+        if (!("sequence" in $$source)) {
+            this["sequence"] = 0;
+        }
+        if (!("command" in $$source)) {
+            this["command"] = "";
+        }
+        if (!("sourceReceipt" in $$source)) {
+            this["sourceReceipt"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ResourceEditorStatus instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ResourceEditorStatus {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ResourceEditorStatus($$parsedSource as Partial<ResourceEditorStatus>);
+    }
+}
+
+/**
  * SchemaFieldsRequest selects one navigation position in one admitted target.
  */
 export class SchemaFieldsRequest {

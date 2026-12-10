@@ -1174,7 +1174,7 @@ export interface NativeQueryDescriptor {
 export function openLogSession(request: LogSessionOpenRequest, options?: LogSessionOpenOptions): LogSession;
 
 // @public (undocumented)
-export type Operation = 'enumerate' | 'get' | 'nativeQuery' | 'sourceUpdates' | 'create' | 'mutationUpdate' | 'delete' | 'action';
+export type Operation = 'enumerate' | 'get' | 'nativeQuery' | 'sourceUpdates' | 'create' | 'mutationUpdate' | 'delete' | 'action' | 'apply';
 
 // @public
 export function parseAppError(error: unknown): AppError;

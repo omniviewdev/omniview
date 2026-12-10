@@ -190,6 +190,8 @@ export type DiffEditorProps = {
   readonly schema?: EditorSchema | undefined;
   /** Defaults to split when there is room. Without a fixed layout the toolbar can switch to inline. */
   readonly layout?: 'inline' | 'split' | undefined;
+  /** Reports when change navigation can use a comparison of the current texts. An empty diff can be ready. */
+  readonly onComparisonChange?: ((phase: 'pending' | 'ready' | 'unavailable') => void) | undefined;
 };
 
 export type EditorSurface<T> = {

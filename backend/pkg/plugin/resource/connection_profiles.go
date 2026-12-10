@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"unicode/utf8"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/utils"
+	"github.com/omniviewdev/omniview/internal/applypolicy"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -26,6 +28,8 @@ import (
 const connectionProfileStoreName = "connection-profiles-v1"
 const maxConnectionProfiles = 4096
 const maxConnectionProfileStoreBytes = 32 << 20
+
+const nativeApplyPolicyProvider = "kubernetes"
 
 // ConnectionProfile separates source facts, explicit desired state, and passive
 // legacy review candidates. Active means effective source inventory membership,
@@ -501,6 +505,9 @@ func applyDesiredConnections(ctx context.Context, source connectionProfileSource
 	if err != nil {
 		return nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := source.ApplyConnectionOverlay(ctx, next.overlay()); err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return nil, err
@@ -699,12 +706,44 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 		return ConnectionProfileResult{}, err
 	}
 	routes, retire := profileConnectionChanges(current, native, next)
-	release, err := c.beginConfigurationChanges(ctx, pluginID, generation, routes, retire)
+	// An explicit reset/removal retires consent even if its effective client
+	// configuration is unchanged. A save/import retires it only when it
+	// replaces the client configuration or creates/reuses an ID.
+	revokeApplyPolicy := pluginID == nativeApplyPolicyProvider &&
+		(operation == "reset" || operation == "remove" || slices.Contains(retire, id))
+	retireNow := retire
+	if revokeApplyPolicy {
+		// Block both acquisition and final dispatch first, without removing
+		// the still-valid connection if durable revocation fails.
+		if !slices.Contains(routes, id) {
+			routes = append(routes, id)
+		}
+		if !slices.Contains(retire, id) {
+			retire = append(retire, id)
+		}
+		retireNow = nil
+	}
+	release, err := c.beginConfigurationChanges(ctx, pluginID, generation, routes, retireNow)
 	if err != nil {
 		return ConnectionProfileResult{}, err
 	}
 	if release != nil {
 		defer release()
+	}
+	if revokeApplyPolicy {
+		// The route is blocked, but pluginsMu is not held: final Apply takes
+		// the policy lock before rechecking the source. Never restore revoked
+		// consent on provider rejection or profile rollback.
+		scope := applypolicy.Scope{Owner: pluginID, Provider: nativeApplyPolicyProvider, Connection: id}
+		if err := c.editors.policyStore().Invalidate(ctx, scope); err != nil {
+			if err := ctx.Err(); err != nil {
+				return ConnectionProfileResult{}, err
+			}
+			return ConnectionProfileResult{}, resourcev2.NewError("UNAVAILABLE", "The connection profile was not changed because its Apply confirmation settings could not be cleared.")
+		}
+		if err := c.retireBlockedConfigurationRoutes(ctx, pluginID, generation, retire); err != nil {
+			return ConnectionProfileResult{}, err
+		}
 	}
 	effective, err := applyDesiredConnections(ctx, source, root, previous, next)
 	if err != nil {

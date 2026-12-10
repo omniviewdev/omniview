@@ -5,13 +5,36 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
+
+func TestPublicShellAssetsKeepPrivateEditorSealed(t *testing.T) {
+	t.Setenv("FRONTEND_DEVSERVER_URL", "")
+	bundle := fstest.MapFS{
+		"dist/index.html":                 {Data: []byte("<!doctype html>public shell")},
+		"dist/private-editor/index.html":  {Data: []byte("<!doctype html>private editor")},
+		"dist/private-editor/assets/a.js": {Data: []byte("private editor worker")},
+	}
+	handler := application.AssetFileServerFS(publicFrontendAssets(bundle))
+	for _, url := range []string{"/", "/index.html"} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, url, nil))
+		require.Equal(t, http.StatusOK, response.Code, "%s: %s", url, response.Body)
+		require.Equal(t, string(bundle["dist/index.html"].Data), response.Body.String())
+	}
+	for _, url := range []string{"/private-editor/index.html", "/private-editor/assets/a.js", "/assets/../private-editor/index.html"} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, url, nil))
+		require.Equal(t, http.StatusNotFound, response.Code, "%s: %s", url, response.Body)
+	}
+}
 
 func TestPluginAssetUpgradeDoesNotCacheStableChunkNames(t *testing.T) {
 	state := appstate.NewTestService(t)

@@ -127,7 +127,24 @@ func (pm *pluginManager) bindActivities(id string, backend plugintypes.PluginBac
 	generation := uuid.NewString()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	stop, err := client.ServeActivities(ctx, pm.activities.service.Reporter(id, generation))
+	var cancelTask func(string) error
+	if canceller, ok := raw.(interface {
+		CancelTask(context.Context, string) (bool, error)
+	}); ok {
+		cancelTask = func(taskID string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			found, err := canceller.CancelTask(ctx, taskID)
+			if err != nil {
+				return err
+			}
+			if !found {
+				return resourcev2.NewError("UNAVAILABLE", "The producer no longer has this task.")
+			}
+			return nil
+		}
+	}
+	stop, err := client.ServeActivities(ctx, pm.activities.service.Reporter(id, generation, cancelTask))
 	if err != nil {
 		retirementErr := pm.activities.service.RetireProducer(id, generation)
 		if status.Code(err) == codes.Unimplemented {

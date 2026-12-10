@@ -1,10 +1,11 @@
 import { isIconName } from '@omniviewdev/kit';
 import { isExtensionIdSegment } from '@omniviewdev/runtime/internal/extensions-v1';
+import type { DetailIdentity } from '../../page/detailDefinition';
 import { isListFilterCatalog } from '../../page/listFilters';
 import { ContractError } from '../loader/failure';
 import { PALETTE_LIMITS } from './paletteRows';
 import { dressed, dressProblems, readTarget } from './sidebarTargets';
-import type { ContributionV1, SidebarNodeV1 } from './v1';
+import type { ContributionV1, DetailPageV1, SidebarNodeV1 } from './v1';
 import { isVisualKey } from './visualRef';
 
 // Admission: what a bundle's exports must be before the host builds anything from them. A bundle is plugin code, and what it hands over is
@@ -28,6 +29,18 @@ const isText = (value: unknown): value is string => typeof value === 'string' &&
 const isFunction = (value: unknown): boolean => typeof value === 'function';
 
 type Problems = string[];
+
+export type ReviewRoute = {
+  readonly type: string | { readonly param: string };
+  readonly identity: DetailIdentity;
+};
+
+const reviewRoutes = new WeakMap<Readonly<Record<string, unknown>>, ReviewRoute>();
+
+/** The identity is copied at admission; a hook cannot change it by editing the contribution. */
+export function admittedReviewRoute(page: DetailPageV1): ReviewRoute | undefined {
+  return reviewRoutes.get(page);
+}
 
 /**
  * What an entry's count may be: absent, a number (as it always was), `null` (the entry has a count slot and no number yet) or an approximate count. Whether a number is a count (a whole number of at least zero) is not
@@ -244,6 +257,31 @@ function checkLanding(landing: unknown, pages: Readonly<Record<string, unknown>>
   }
 }
 
+function checkReviewRoute(page: Readonly<Record<string, unknown>>, definition: Readonly<Record<string, unknown>>, at: string, problems: Problems): void {
+  const locator = page.reviewResourceType;
+  if (locator === undefined) {
+    return;
+  }
+
+  const identity = definition.identity;
+  if (!isRecord(identity) || !isText(identity.name)) {
+    return;
+  }
+
+  const facets = Array.isArray(identity.facets) ? identity.facets.filter(isText) : [];
+  const param = isRecord(locator) ? locator.param : undefined;
+  const type = isText(locator) ? locator : isText(param) && facets.includes(param) ? Object.freeze({ param }) : undefined;
+  if (type === undefined || identity.name === 'connection' || facets.includes(identity.name) ||
+    facets.includes('connection') || new Set(facets).size !== facets.length) {
+    problems.push(`${at}.reviewResourceType needs an exact type or a distinct declared identity facet`);
+    return;
+  }
+
+  if (!reviewRoutes.has(page)) {
+    reviewRoutes.set(page, Object.freeze({ type, identity: Object.freeze({ name: identity.name, facets: Object.freeze(facets) }) }));
+  }
+}
+
 function checkPage(page: unknown, at: string, problems: Problems): void {
   if (!isRecord(page)) {
     problems.push(`${at} is not an object`);
@@ -273,6 +311,7 @@ function checkPage(page: unknown, at: string, problems: Problems): void {
 
   if (page.kind === 'detail') {
     checkDetailDefinition(definition, `${at}.definition`, problems);
+    checkReviewRoute(page, definition, at, problems);
     return;
   }
 

@@ -39,9 +39,9 @@ func mustRecord(t *testing.T, r sdk.Record, err error) sdk.Record {
 func TestProducerOwnershipAndRetirement(t *testing.T) {
 	s, _ := testService(t)
 	ctx := context.Background()
-	a := s.Reporter("alpha", "generation-one")
-	b := s.Reporter("beta", "generation-one")
-	r, err := a.BeginTask(ctx, taskSpec("work"))
+	a := s.Reporter("alpha", "generation-one", nil)
+	b := s.Reporter("beta", "generation-one", nil)
+	r, err := a.BeginTask(ctx, sdk.BeginTaskRequest{Spec: taskSpec("work")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestProducerOwnershipAndRetirement(t *testing.T) {
 	}
 	spoof := taskSpec("spoof")
 	spoof.Source = &sdk.Source{PluginID: "beta"}
-	if _, err = a.BeginTask(ctx, spoof); err == nil {
+	if _, err = a.BeginTask(ctx, sdk.BeginTaskRequest{Spec: spoof}); err == nil {
 		t.Fatal("spoofed source accepted")
 	}
 	if err = s.RetireProducer("alpha", "generation-one"); err != nil {
@@ -103,10 +103,51 @@ func TestCancellationAndPresentationStayIndependent(t *testing.T) {
 	}
 }
 
+func TestReportedCancellationReachesOnlyTheBoundProducer(t *testing.T) {
+	s, _ := testService(t)
+	var alphaCalls, betaCalls []string
+	alpha := s.Reporter("alpha", "one", func(id string) error {
+		alphaCalls = append(alphaCalls, id)
+		return nil
+	})
+	beta := s.Reporter("beta", "one", func(id string) error {
+		betaCalls = append(betaCalls, id)
+		return nil
+	})
+	request := sdk.BeginTaskRequest{Spec: taskSpec("work"), Cancellation: "detach"}
+	ctx := context.Background()
+	r, err := alpha.BeginTask(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Task.CancelEffect != "detach" || r.Task.Cancellation != "available" {
+		t.Fatalf("advertised task cancellation differs from the producer's: %+v", r.Task)
+	}
+	if _, err = beta.FinishTask(ctx, sdk.FinishTaskRequest{ID: r.ID, State: "cancelled"}); err == nil {
+		t.Fatal("another producer changed this task's state")
+	}
+	if _, err = s.RequestCancellation(r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RetireProducer("alpha", "one"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.RequestCancellation(r.ID); err == nil {
+		t.Fatal("retired task remained cancellable")
+	}
+	unavailable := s.Reporter("beta", "two", nil)
+	if _, err = unavailable.BeginTask(ctx, request); err == nil {
+		t.Fatal("task advertised cancellation without a broker")
+	}
+	if len(alphaCalls) != 1 || alphaCalls[0] != r.ID || len(betaCalls) != 0 {
+		t.Fatalf("cancellation went to the wrong producer: alpha=%v beta=%v", alphaCalls, betaCalls)
+	}
+}
+
 func TestAlertFreshnessAndRestartGeneration(t *testing.T) {
 	s, root := testService(t)
 	ctx := context.Background()
-	p := s.Reporter("alpha", "one")
+	p := s.Reporter("alpha", "one", nil)
 	at := time.Now().UTC()
 	req := sdk.AlertRequest{
 		Spec: taskSpec("pressure"), Key: "connection/resource/rule/dimension",
@@ -131,7 +172,7 @@ func TestAlertFreshnessAndRestartGeneration(t *testing.T) {
 	if restarted.Snapshot().Records[0].Alert.State != "unknown" {
 		t.Fatal("restart retained false live observation")
 	}
-	p2 := restarted.Reporter("alpha", "two")
+	p2 := restarted.Reporter("alpha", "two", nil)
 	req.ObservedAt = at.Add(time.Second).Format(time.RFC3339Nano)
 	r2, err := p2.UpsertAlert(ctx, req)
 	if err != nil {
@@ -178,7 +219,7 @@ func TestSubscriptionAttachAndRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(changes) != 1 || changes[0].Revision <= snapshot.Revision || changes[0].Record.Revision != r.Revision {
+	if len(changes) != 1 || changes[0].Revision <= snapshot.Revision || len(changes[0].Records) != 1 || changes[0].Records[0].Revision != r.Revision {
 		t.Fatal("revision not monotonic")
 	}
 	if err = s.Unsubscribe("view", sub.ID); err != nil {

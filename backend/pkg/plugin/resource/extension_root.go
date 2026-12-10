@@ -28,44 +28,103 @@ type extensionRootMember struct {
 	header           *sourceMemberHeader // immutable revision; do not pin a source body or view
 	sourceGeneration string
 	admission        catalogAdmission
+	catalogRevision  string
 	window           invocation.Request
 	route            resourcev2.AccessRoute
 	targetID         string
 }
 
-// One selected related read per window; no second source interest, goroutine or work for unrelated rows.
+type extensionRootWatchKind int
+
+const (
+	extensionRootRead extensionRootWatchKind = iota
+	extensionRootReview
+	extensionRootWatchKinds
+)
+
+// Related reads and manifest reviews have independent slots. Neither acquires a new source.
 type extensionRootWatch struct {
 	view       *sourceView
 	header     *sourceMemberHeader
+	kind       extensionRootWatchKind
+	lifetime   context.Context
+	cancel     context.CancelFunc
+	advance    context.CancelFunc // optional: same exact editor resource changed revision
+	document   *extensionRootDocument
+	stopSource func() bool
+}
+
+// A retained private document can outlive one member receipt, never its
+// original source view, incarnation, representation or access generation.
+type extensionRootDocument struct {
+	view       *sourceView
+	header     *sourceMemberHeader
+	lifetime   context.Context
 	cancel     context.CancelFunc
 	stopSource func() bool
+}
+
+func (d *extensionRootDocument) detach() {
+	if v := d.view; v != nil {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		if v.rootDocument == d {
+			v.rootDocument = nil
+			d.stopSource()
+		}
+	}
+}
+
+func (v *sourceView) cancelRootDocumentLocked() {
+	if d := v.rootDocument; d != nil {
+		v.rootDocument = nil
+		d.stopSource()
+		d.cancel()
+	}
+}
+
+func rootDocumentContinues(prior, next *sourceMemberHeader) bool {
+	return next != nil && next.coverage.Kind == "complete" &&
+		next.representation == prior.representation && exactRootReference(next.reference, prior.reference)
 }
 
 func (c *controller) watchExtensionRoot(ctx context.Context, owner string, proof ExtensionRootProof, cancel context.CancelFunc) (func(), error) {
 	if proof.Owner != owner || cancel == nil {
 		return nil, unavailableExtensionRoot()
 	}
-	watch := &extensionRootWatch{view: nil, header: nil, cancel: cancel, stopSource: nil}
-	if _, err := c.lookupExtensionRoot(ctx, proof, nil, watch); err != nil {
+	watch := &extensionRootWatch{kind: extensionRootRead, lifetime: ctx, cancel: cancel}
+	if _, err := c.lookupExtensionRoot(ctx, proof, nil, watch, nil); err != nil {
 		return nil, err
 	}
-	return func() {
-		v := watch.view
-		v.mu.Lock()
-		defer v.mu.Unlock()
-		if v.rootRead == watch {
-			watch.stopSource()
-			v.rootRead = nil
-		}
-	}, nil
+	return watch.detach, nil
 }
 
-// Called under view.mu only with a native cancellation function; no subscriber or provider I/O runs here.
-func (v *sourceView) cancelRootReadLocked() {
-	if w := v.rootRead; w != nil {
-		v.rootRead = nil
+func (w *extensionRootWatch) detach() {
+	v := w.view
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.rootWatches[w.kind] == w {
+		v.rootWatches[w.kind] = nil
 		w.stopSource()
-		w.cancel()
+	}
+}
+
+// Called under view.mu; invoke only native cancellation, never callbacks or provider I/O.
+func (v *sourceView) cancelRootWatchLocked(kind extensionRootWatchKind, next *sourceMemberHeader) {
+	if w := v.rootWatches[kind]; w != nil {
+		v.rootWatches[kind] = nil
+		w.stopSource()
+		if w.advance != nil && rootDocumentContinues(w.header, next) {
+			w.advance()
+		} else {
+			w.cancel()
+		}
+	}
+}
+
+func (v *sourceView) cancelRootWatchesLocked() {
+	for kind := range extensionRootWatchKinds {
+		v.cancelRootWatchLocked(kind, nil)
 	}
 }
 
@@ -82,10 +141,12 @@ func exactRootReference(a, b resourcev2.ResourceReference) bool {
 // extensionRootMember resolves one indexed view and one indexed member. Rechecks compare the immutable
 // member header, not just its UID: a result admitted before a same-incarnation update must not publish.
 func (c *controller) extensionRootMember(ctx context.Context, proof ExtensionRootProof, expected *extensionRootMember) (extensionRootMember, error) {
-	return c.lookupExtensionRoot(ctx, proof, expected, nil)
+	return c.lookupExtensionRoot(ctx, proof, expected, nil, nil)
 }
 
-func (c *controller) lookupExtensionRoot(ctx context.Context, proof ExtensionRootProof, expected *extensionRootMember, watch *extensionRootWatch) (extensionRootMember, error) {
+// A native fence can publish or consume a review under the same locks as member validation.
+// The fence must not call the controller or do provider I/O.
+func (c *controller) lookupExtensionRoot(ctx context.Context, proof ExtensionRootProof, expected *extensionRootMember, watch *extensionRootWatch, fence func() error) (extensionRootMember, error) {
 	var zero extensionRootMember
 	if ctx == nil || proof.Owner == "" || proof.Connection == "" || proof.ViewID == "" || len(proof.ViewGeneration) > maxExtensionViewReceiptBytes ||
 		proof.RowKey == "" || proof.Reference.Incarnation == nil || *proof.Reference.Incarnation == "" {
@@ -126,7 +187,7 @@ func (c *controller) lookupExtensionRoot(ctx context.Context, proof ExtensionRoo
 	if v.closed || !v.synced || v.snapshotStatus != nil || v.generation != viewGeneration {
 		return zero, unavailableExtensionRoot()
 	}
-	return c.bindExtensionRootMemberLocked(v, window, &proof, memberRevision, expected, watch)
+	return c.bindExtensionRootMemberLocked(v, window, &proof, memberRevision, expected, watch, fence)
 }
 
 func (s *sourceSession) followsExtensionRootLocked(connection string) bool {
@@ -146,7 +207,7 @@ func (sc *sourceCoordinator) extensionRootWindowLocked(ctx context.Context, v *s
 }
 
 // The caller holds the session, coordinator and view locks, in that order.
-func (c *controller) bindExtensionRootMemberLocked(v *sourceView, window invocation.Request, proof *ExtensionRootProof, memberRevision string, expected *extensionRootMember, watch *extensionRootWatch) (extensionRootMember, error) {
+func (c *controller) bindExtensionRootMemberLocked(v *sourceView, window invocation.Request, proof *ExtensionRootProof, memberRevision string, expected *extensionRootMember, watch *extensionRootWatch, fence func() error) (extensionRootMember, error) {
 	var zero extensionRootMember
 	s := v.session
 
@@ -166,9 +227,11 @@ func (c *controller) bindExtensionRootMemberLocked(v *sourceView, window invocat
 		!exactRootReference(member.header.reference, proof.Reference) {
 		return zero, unavailableExtensionRoot()
 	}
+	binding, _ := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
 	admission := captureCatalogAdmission(s.ctx, s.pluginGeneration)
 	if admission.epoch.Connection != proof.Connection || (expected != nil &&
-		(expected.header != member.header || expected.sourceGeneration != s.generation || expected.admission != admission)) {
+		(expected.header != member.header || expected.sourceGeneration != s.generation || expected.admission != admission ||
+			expected.catalogRevision != binding.CatalogRevision)) {
 		return zero, unavailableExtensionRoot()
 	}
 	c.pluginsMu.RLock()
@@ -180,15 +243,34 @@ func (c *controller) bindExtensionRootMemberLocked(v *sourceView, window invocat
 		return zero, unavailableExtensionRoot()
 	}
 	if watch != nil {
-		if v.rootRead != nil {
-			return zero, unavailableExtensionRoot()
+		if current := v.rootWatches[watch.kind]; current != nil {
+			if current.lifetime.Err() == nil {
+				return zero, unavailableExtensionRoot()
+			}
+			v.cancelRootWatchLocked(watch.kind, nil)
+		}
+		if err := watch.lifetime.Err(); err != nil {
+			return zero, err
+		}
+		if d := watch.document; d != nil && v.rootDocument != d {
+			if d.view != nil || v.rootDocument != nil && v.rootDocument.lifetime.Err() == nil {
+				return zero, unavailableExtensionRoot()
+			}
+			d.view, d.header = v, member.header
+			d.stopSource = context.AfterFunc(s.ctx, d.cancel)
+			v.rootDocument = d
 		}
 		watch.view, watch.header = v, member.header
 		watch.stopSource = context.AfterFunc(s.ctx, watch.cancel)
-		v.rootRead = watch
+		v.rootWatches[watch.kind] = watch
+	}
+	if fence != nil {
+		if err := fence(); err != nil {
+			return zero, err
+		}
 	}
 	return extensionRootMember{header: member.header, sourceGeneration: s.generation, admission: admission,
-		window: window, route: s.target.Route, targetID: v.targetID}, nil
+		catalogRevision: binding.CatalogRevision, window: window, route: s.target.Route, targetID: v.targetID}, nil
 }
 
 // AdmitExtensionRoot never turns list membership alone into Get permission. Check the exact resource under

@@ -645,6 +645,7 @@ export type DiffEditorProps = {
     readonly onChange?: ((value: string) => void) | undefined;
     readonly schema?: EditorSchema | undefined;
     readonly layout?: 'inline' | 'split' | undefined;
+    readonly onComparisonChange?: ((phase: 'pending' | 'ready' | 'unavailable') => void) | undefined;
 };
 
 // @public
@@ -877,9 +878,11 @@ export type EditorWorkspaceProps = {
     readonly views: readonly EditorViewOption[];
     readonly onViewChange: (view: EditorView) => void;
     readonly children: ReactNode;
-    readonly identity?: string | undefined;
+    readonly leading?: ReactNode;
+    readonly identity?: string | ReactElement | undefined;
     readonly onOpenInSheet?: (() => void) | undefined;
     readonly actions?: ReactNode;
+    readonly moreActions?: readonly MenuItem[] | undefined;
 };
 
 // @public

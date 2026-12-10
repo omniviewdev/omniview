@@ -200,6 +200,8 @@ type controller struct {
 	finite    finiteState
 	inventory inventorySubscriptions
 
+	editors resourceEditors
+
 	// scopeWatches keeps one watch of each scope dimension a window shows (scope_values_watch.go). Its mutex is a leaf lock: never call
 	// into the controller while holding it.
 	scopeWatches *scopeValuesWatches
@@ -308,6 +310,7 @@ func (c *controller) ServiceStartup(_ context.Context, _ application.ServiceOpti
 func (c *controller) ServiceShutdown() error {
 	c.actions.stopAll()
 	c.scopeWatches.stopAll()
+	c.editors.clear()
 	c.lastKnown.shutdown()
 	c.visualDemand.stop()
 	return nil

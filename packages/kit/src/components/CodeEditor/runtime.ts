@@ -1,5 +1,6 @@
 import { editor, KeyCode, KeyMod, MarkerSeverity, type IDisposable } from 'monaco-editor/esm/vs/editor/editor.api.js';
 import type { VisualRef } from '../../shared/visualRef';
+import { diffReadiness, type DiffReadiness } from './diffReadiness';
 import type { CodeEditorMarker, CodeEditorProps, CodeEditorSelection, DiffEditorProps, EditorCommand, EditorControls, EditorLanguage, EditorLanguageDefinition, EditorProblems, EditorScope, EditorSurface } from './editorState';
 import { attachSurface, languageOf } from './languages';
 import { diagnosticsOf, drawMarkers } from './markers';
@@ -402,6 +403,7 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
   let hasChanges = false;
   let disposed = false;
   let composing = false;
+  let comparison: DiffReadiness = 'pending';
 
   function toggleLayout() {
     if (disposed || !active || input?.layout !== undefined) {
@@ -438,7 +440,15 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
     });
   }
 
+  function reportComparison(next: typeof comparison) {
+    if (comparison !== next && !disposed) {
+      comparison = next;
+      input?.onComparisonChange?.(next);
+    }
+  }
+
   function invalidateDiff() {
+    reportComparison('pending');
     if (hasChanges) {
       hasChanges = false;
       publish();
@@ -459,7 +469,11 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
   }
 
   const diffChanges = widget.onDidUpdateDiff(() => {
-    const next = (widget.getLineChanges()?.length ?? 0) !== 0;
+    const lines = widget.getLineChanges();
+    if (input?.onComparisonChange !== undefined) {
+      reportComparison(diffReadiness(widget, lines));
+    }
+    const next = (lines?.length ?? 0) !== 0;
     if (next !== hasChanges) {
       hasChanges = next;
       publish();
@@ -495,6 +509,10 @@ export function createDiff(container: HTMLElement, scope: EditorScope, onControl
     update(next, visible) {
       const previous = input;
       input = next;
+      if (next.onComparisonChange !== previous?.onComparisonChange) {
+        next.onComparisonChange?.(comparison);
+      }
+
       const editable = next.onChange !== undefined;
       const wasEditable = previous?.onChange !== undefined;
       if (!previous || editable !== wasEditable || Boolean(next.schema) !== Boolean(previous.schema)) {

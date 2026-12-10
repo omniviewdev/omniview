@@ -1,9 +1,11 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Cards } from './Cards';
 import { platformOf } from './core/chords';
 import type { ModifierEvent, TabId, TabsStore } from './core/tabs';
 import { createTreeMemory } from './core/tree';
 import { InspectorSlot } from './Inspector';
+import { InlineDetailContext } from './InlineDetailSlot';
+import { InlineDetailLayout, inlineDetailAvailable } from './inlineDetailLayout';
 import { DEFAULT_TAB_LABELS, TabLabelsContext, type TabLabels } from './labels';
 import { NoticesProvider } from './notices/context';
 import type { NoticesBindings } from './notices/host';
@@ -120,6 +122,11 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
   const prefix = `${ids}-tab`;
   const panelId = `${ids}-panel`;
   const root = useRef<HTMLDivElement>(null);
+  const [inlineLayout] = useState(() => inlineDetailAvailable() ? new InlineDetailLayout(tabs) : null);
+  useLayoutEffect(() => {
+    const element = root.current;
+    if (element !== null) return inlineLayout?.connect(element, palette, notices?.store);
+  }, [inlineLayout, palette, notices?.store]);
   const [platform] = useState(() => platformOf(navigator));
   // What the window remembers of its sidebars' trees, for as long as it lives: the sidebar itself goes away while its plugin is not running, and its groups are what the user left open (S3).
   const [treeMemory] = useState(createTreeMemory);
@@ -167,5 +174,6 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
   );
   const noticed = notices === undefined ? framed : <NoticesProvider notices={notices}>{framed}</NoticesProvider>;
   const settled = settings === undefined ? noticed : <SettingsProvider settings={settings}>{noticed}</SettingsProvider>;
-  return palette === undefined ? settled : <PaletteProvider palette={palette}>{settled}</PaletteProvider>;
+  const presented = palette === undefined ? settled : <PaletteProvider palette={palette}>{settled}</PaletteProvider>;
+  return <InlineDetailContext value={inlineLayout}>{presented}</InlineDetailContext>;
 }

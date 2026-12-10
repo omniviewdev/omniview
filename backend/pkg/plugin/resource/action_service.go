@@ -216,7 +216,7 @@ func actionEvent(event resource.ActionEvent, requestID string) (ActionEventDTO, 
 	if data == nil && event.Activity == nil && event.Type != "complete" {
 		return ActionEventDTO{}, actionProtocolError("The provider omitted action data.")
 	}
-	encoded, err := json.Marshal(ActionSnapshot{Sequence: 9007199254740991, Event: ActionEventDTO{Type: event.Type, Data: data, Activity: event.Activity}, Terminal: true})
+	encoded, err := json.Marshal(ActionSnapshot{Sequence: 9007199254740991, Event: ActionEventDTO{Type: string(event.Type), Data: data, Activity: event.Activity}, Terminal: true})
 	if err != nil {
 		return ActionEventDTO{}, actionProtocolError("The provider sent invalid action data.")
 	}

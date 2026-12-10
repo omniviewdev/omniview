@@ -290,6 +290,8 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.ResolveReference", "decision": "allow", "reason": "read-side resource, catalog or schema query forwarded to the provider plugin"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.ResolveRelationships", "decision": "allow", "reason": "read-side resource, catalog or schema query forwarded to the provider plugin"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.ResolveTarget", "decision": "allow", "reason": "read-side resource, catalog or schema query forwarded to the provider plugin"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.ResourceEditor", "decision": "deny", "reason": "changes the layout of a native window's protected manifest editor; cannot write resources"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.ResourceEditorStatus", "decision": "deny", "reason": "reads native editor presentation and terminal status for the owning window only"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.RetryConnectionSources", "decision": "allow", "reason": "re-binds the source sessions of an existing connection; user-approved (Q2)"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.SaveConnectionProfile", "decision": "deny", "reason": "writes or removes connection profiles and credentials"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.ScopeValues", "decision": "allow", "reason": "read of provider scope values used by filters; provider-defined and read-only"},

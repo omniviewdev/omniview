@@ -114,7 +114,7 @@ func (p *activityBrokerPlugin) Call(ctx context.Context, request *structpb.Struc
 		var value sdkactivity.Spec
 		if err = json.Unmarshal([]byte(payload), &value); err == nil {
 			if operation == "begin" {
-				record, err = p.binding.BeginTask(ctx, value)
+				record, err = p.binding.BeginTask(ctx, sdkactivity.BeginTaskRequest{Spec: value})
 			} else {
 				record, err = p.binding.PublishMessage(ctx, value)
 			}
@@ -172,7 +172,9 @@ func TestActivityBrokerChildProcess(t *testing.T) {
 					metadata.HostConnectionsVersion = 1
 				}
 				if _, binding := request.(*activitypb.BindRequest); binding && err == nil && bindsThenReports {
-					record, reportErr := implementation.binding.BeginTask(ctx, sdkactivity.Spec{Presentation: sdkactivity.Presentation{Title: "Accepted before negotiation failed"}})
+					record, reportErr := implementation.binding.BeginTask(ctx, sdkactivity.BeginTaskRequest{Spec: sdkactivity.Spec{
+						Presentation: sdkactivity.Presentation{Title: "Accepted before negotiation failed"},
+					}})
 					if reportErr != nil {
 						return nil, reportErr
 					}
@@ -314,7 +316,7 @@ func TestActivityBrokerIdentityAndRetirement(t *testing.T) {
 			Route: navigation.Route, Reference: navigation.Reference, Action: "refresh", Input: v2.Value{Kind: "map", Map: map[string]v2.Value{}},
 		}},
 	}}}}
-	require.NoError(t, sdkactivity.ValidateRequest("begin-task", actionSpoof), "spoof must reach host, not fail SDK shape validation")
+	require.NoError(t, sdkactivity.ValidateRequest("begin-task", sdkactivity.BeginTaskRequest{Spec: actionSpoof}), "spoof must reach host, not fail SDK shape validation")
 	alpha.call(t, "begin", actionSpoof, true)
 	alpha.call(t, "begin", sdkactivity.Spec{Presentation: plain.Presentation, ParentID: foreign.ID}, true)
 	alpha.call(t, "report", sdkactivity.ReportTaskRequest{ID: foreign.ID, Presentation: plain.Presentation}, true)

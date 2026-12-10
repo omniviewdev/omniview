@@ -83,6 +83,7 @@ export {
     ResolveTargetRequest,
     ResolvedReference,
     ResolvedTarget,
+    ResourceEditorStatus,
     SchemaFieldsRequest,
     SchemaFieldsResult,
     ScopeValuesChangedPayload,

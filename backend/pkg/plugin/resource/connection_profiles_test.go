@@ -56,6 +56,23 @@ func TestConnectionProfilesExplicitSaveRestartNativeDisableRestore(t *testing.T)
 	require.Equal(t, "fresh-native", result.Profile.Connection.Data["endpoint"])
 }
 
+func TestKubernetesProfilesCanChangeWithoutApplyPolicyStorage(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	native := profileTestConnection("route", "first")
+	provider := connectionOverlayTestProvider(native)
+	registerMockPlugin(ctrl, "kubernetes", provider)
+	ctx := testInvocationContext()
+	_, err := ctrl.replayConnectionProfiles(ctx, "kubernetes", []types.Connection{native})
+	require.NoError(t, err)
+	saved, err := ctrl.SaveConnectionProfile(ctx, "kubernetes", profileTestConnection(native.ID, "second"), nil)
+	require.NoError(t, err)
+	require.Equal(t, "second", saved.Profile.Connection.Data["endpoint"])
+	require.NoError(t, ctrl.RemoveConnection(ctx, "kubernetes", native.ID))
+	active, err := provider.ListConnections(ctx)
+	require.NoError(t, err)
+	require.Empty(t, active)
+}
+
 func TestConnectionProfilesManualRemovalAndFreshNativePriority(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	native := profileTestConnection("matching", "current-source")

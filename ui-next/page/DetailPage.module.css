@@ -14,6 +14,15 @@
     min-width: 0;
   }
 
+  /* The shared shell reserves the native slot below the 60px header, 12px gap and 40px tabs.
+     The native layout checks the live aperture against this track before placing any controls. */
+  .page :global([data-inline-detail] > [data-ov-part='view-frame-chrome']) {
+    display: flex;
+    block-size: 112px;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
   /* The Overview with an aside: a main column that takes two shares and an aside that takes one, side by side from 992 px of page width (680 + 12 + 300) and stacked below it. */
   .pair {
     display: flex;

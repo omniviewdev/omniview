@@ -66,6 +66,7 @@ import {
 } from '../../shell';
 import type { ExtensionViewRoute, History, NavigationOrigin, TabRoute } from '../../shell/core/tabs';
 import type { PaletteState } from '../../shell/core/palette';
+import { InlineDetailContext, InlineDetailReadBoundary, useInlineDetailRead } from '../../shell/InlineDetailSlot';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
 import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../../shell/panel/operations';
@@ -73,7 +74,7 @@ import { createProblems, ProblemsBody, PROBLEMS_TOOL, PROBLEMS_TOOL_ID, type Pro
 import type { OpenSubject } from '../../shell/panel/subject';
 import { pluginsPage } from '../../shell/plugins-page';
 import { credentialsPage } from '../../shell/credentials-page';
-import { openable } from '../contract/admit';
+import { admittedReviewRoute, openable } from '../contract/admit';
 import { currentOf, leafOf, readTarget, type LeafTarget } from '../contract/sidebarTargets';
 import type { ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, FilterListPageV1, FrameV1, ListPageV1, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '../contract/v1';
 import { canRetry } from '../loader/failure';
@@ -105,6 +106,7 @@ import { watchRecordingNotice } from './recordingNotice';
 import { createResourceShells } from './resourceShells';
 import { contextResolver } from './tabContext';
 import { createResourceDeletes, deleteIdentity, listDeleteActions, listRowWitness, matchesDeleteSelection, ResourceDeleteQuestion, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
+import { inlineEditorSource } from './resourceReview';
 import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './terminalExtensionMenu';
 import { TerminalMenuContent } from './TerminalMenuContent';
 import { attachPanelTools, badgesOf, cancelFailed, resolverOf, subjectOpener } from './panelTools';
@@ -1199,20 +1201,30 @@ function watchDraftOwners(plugins: PluginSource, tabs: TabsStore): () => void {
   });
 }
 
-function useDraftFlag(tabs: TabsStore, tabId: TabId, location: PageTab['location'], unsaved: boolean | undefined): void {
+function useDraftFlag(tabs: TabsStore, tabId: TabId, location: PageTab['location'], unsaved: boolean | undefined, keepsNativeDraft = false): void {
+  const localDraft = useRef(false);
   useLayoutEffect(() => {
     if (typeof unsaved === 'boolean' && tabs.getSnapshot().tabs[tabId]?.location === location) {
-      tabs.setUnsaved(tabId, unsaved);
+      if (!keepsNativeDraft || unsaved || localDraft.current) tabs.setUnsaved(tabId, unsaved);
+      localDraft.current = unsaved;
     }
     // No cleanup: Activity hides effects but keeps the draft. Departure, owner retirement and error fallbacks clear lost drafts.
-  }, [tabs, tabId, location, unsaved]);
+  }, [tabs, tabId, location, unsaved, keepsNativeDraft]);
 }
 
 /**
  * The detail page's own component, as the list's: its data hook runs here with the route's parameters, and the scope lane's faces it answers are published for the frame to read. The tab's
  * title, glyph and path are not the hook's: the tab model gets them from the route and the definition (`describeDetail`), even before this component mounts.
  */
-function DetailContribution({ entry, route, page: pageId, frames, names, tabs, tabId, location, connections, entries, panelHost, historyHosts, connectionSettings, memory, selection, readIn, deletes, plugins }: OwnerPageProps & Pick<ListProps, 'deletes' | 'plugins'>) {
+type DetailContributionProps = OwnerPageProps & Pick<ListProps, 'deletes' | 'plugins'>;
+
+function DetailContribution(props: DetailContributionProps) {
+  return <InlineDetailReadBoundary tab={props.tabId} location={props.location}>
+    {withdrawn => <DetailContributionPage {...props} readWithdrawn={withdrawn} />}
+  </InlineDetailReadBoundary>;
+}
+
+function DetailContributionPage({ entry, route, page: pageId, frames, names, tabs, tabId, location, connections, entries, panelHost, historyHosts, connectionSettings, memory, selection, readIn, deletes, plugins, readWithdrawn }: DetailContributionProps & { readonly readWithdrawn: boolean }) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'detail') {
     throw new Error(`The plugin has no detail page "${pageId}"`);
@@ -1221,12 +1233,20 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const connection = connectionOf(route);
   const chosen = useScope(selection, entry.id, readIn, entry.contribution.scopes);
   const params = useMemo(() => textParamsOf(route), [route]);
-  const host = { entry, route, tabs, tabId, connections: connections?.store };
+  const connectionStore = connections?.store;
+  const host = useMemo(() => ({ entry, route, tabs, tabId, connections: connectionStore }), [entry, route, tabs, tabId, connectionStore]);
   const { bind, ask } = usePageResourceDelete(deletes, plugins, host, readIn);
   const history = useHistory(historyHosts, entry.id, readIn);
-  const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, ...(history === undefined ? {} : { history }), ...(connectionSettings === undefined ? {} : { settings: { connection: connectionSettings } }), ...(chosen === undefined ? {} : { scope: chosen }), ...(ask === undefined ? {} : { deleteResources: ask }) }), [entry.id, pageId, connection, params, panelHost, history, connectionSettings, chosen, ask]);
-  const { scope, source, resourceReference, unsaved } = page.usePage(context);
-  useDraftFlag(tabs, tabId, location, unsaved);
+  const reviewRoute = admittedReviewRoute(page);
+  const inlineEditor = useContext(InlineDetailContext) !== null && reviewRoute !== undefined && readIn !== undefined && connectionStore !== undefined;
+  const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, ...(history === undefined ? {} : { history }), ...(connectionSettings === undefined ? {} : { settings: { connection: connectionSettings } }), ...(chosen === undefined ? {} : { scope: chosen }), ...(ask === undefined ? {} : { deleteResources: ask }), ...(inlineEditor ? { inlineResourceEditor: true as const } : {}) }), [entry.id, pageId, connection, params, panelHost, history, connectionSettings, chosen, ask, inlineEditor]);
+  const { scope, source: observed, resourceReference, resourceChangeSource, unsaved } = page.usePage(context);
+  useDraftFlag(tabs, tabId, location, unsaved, inlineEditor);
+  const { refresh, state: observedState } = observed;
+  const inlineRecord = inlineEditor && observedState.kind === 'ready' ? resourceChangeSource : undefined;
+  const inlineSource = useMemo(() => inlineEditorSource(plugins, host, location, reviewRoute, readIn, inlineRecord, refresh),
+    [plugins, host, location, reviewRoute, readIn, inlineRecord, refresh]);
+  const source = useInlineDetailRead(observed, inlineSource, tabId, location, readWithdrawn);
   const key = useMemo(() => resourceReference === undefined ? undefined : deleteIdentity(resourceReference), [resourceReference]);
   const [lastKey, setLastKey] = useState(key);
   if (key !== undefined && key !== lastKey) {
@@ -1237,7 +1257,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const requested = useSyncExternalStore(identity === undefined ? ABSENT.subscribe : deletes.subscribeReceipts, () => (
     readIn !== undefined && identity !== undefined && deletes.wasRequested(entry, readIn, identity)
   ));
-  const { refresh, refreshing, state, view } = source;
+  const { refreshing, state, view } = source;
   useReportSettled(detailSettled(source));
   useLayoutEffect(() => {
     bind(state.kind === 'ready' && view !== undefined ? { ready: !refreshing, scope: chosen, key, refresh } : null);
@@ -1291,6 +1311,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
       operationFallback={requested && !gone && view !== undefined ? DELETE_PENDING : undefined}
       memory={memory}
       guardedCommands={guardedCommands}
+      inlineEditor={inlineSource}
       renderStrip={outlets.renderStrip}
       extendMenu={outlets.extendMenu}
     />

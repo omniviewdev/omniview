@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ShellTreeNode } from '../../shell';
 import { ContractError } from '../loader/failure';
-import { admit, admitOrThrow, openable, CONTRIBUTION_EXPORT_V1 } from './admit';
+import { admit, admittedReviewRoute, admitOrThrow, openable, CONTRIBUTION_EXPORT_V1 } from './admit';
 import type { ContributionV1, ListPageDefinition, PageV1, PanelV1, ScopeDimensionV1, SidebarNodeV1 } from './v1';
 
 // Admission reads what a bundle hands the host as `unknown`. Each test breaks one thing in an otherwise good contribution, and the problem must name it:
@@ -265,6 +265,28 @@ describe('admit: the detail page (a minor addition to version 1)', () => {
     const value = contribution({ pages: { widgets: page(), widget: detailPage() } });
 
     expect(admit(exportsOf(value)).ok).toBe(true);
+  });
+
+  it('does not let the bundle retarget review after admission', () => {
+    const identity = { name: 'name', facets: ['type', 'bay'] };
+    const locator = { param: 'type' };
+    const widget = detailPage({ definition: detailDefinition({ identity }), reviewResourceType: locator });
+    const result = admit(exportsOf(contribution({ pages: { widgets: page(), widget } })));
+    const admitted = result.ok ? result.contribution.pages.widget : undefined;
+    if (admitted?.kind !== 'detail') {
+      throw new Error('Expected an admitted detail page');
+    }
+
+    identity.name = 'other';
+    identity.facets.pop();
+    locator.param = 'other';
+    expect(admittedReviewRoute(admitted)).toEqual({ type: { param: 'type' }, identity: { name: 'name', facets: ['type', 'bay'] } });
+  });
+
+  it('rejects an undeclared type parameter instead of using unscoped review', () => {
+    const widget = detailPage({ reviewResourceType: { param: 'type' } });
+    const value = contribution({ pages: { widgets: page(), widget } });
+    expect(problemsOf(value)).toContain('pages.widget.reviewResourceType needs an exact type or a distinct declared identity facet');
   });
 
   it('still admits, unchanged, a contribution written before the detail page existed: list pages only, no route parameters, no member this host added', () => {
