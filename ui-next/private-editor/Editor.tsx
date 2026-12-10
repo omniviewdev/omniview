@@ -1,4 +1,4 @@
-import { Button, CodeEditor, ConfirmDialog, DiffEditor, EditorWorkspace, Icon, IconButton, Popover, Status, Text, tip, type EditorView, type MenuItem, type StatusRole } from '@omniviewdev/kit';
+import { Button, CodeEditor, ConfirmDialog, DiffEditor, EditorWorkspace, Icon, Popover, Text, type EditorView, type IconName, type MenuItem } from '@omniviewdev/kit';
 import { useFieldOwnershipLens } from '@omniviewdev/manifest-field-ownership';
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type MouseEvent } from 'react';
 
@@ -10,7 +10,15 @@ import { hasFreshSource, type EditorStore } from './state';
 
 const views = [{ value: 'source', label: 'YAML' }, { value: 'review', label: 'Diff' }] as const;
 
-type Feedback = { readonly role: StatusRole; readonly text: string };
+const feedbackIcons = {
+  progress: 'loader-circle',
+  healthy: 'status-success',
+  info: 'status-info',
+  attention: 'status-warning',
+  error: 'status-error',
+} as const satisfies Readonly<Record<string, IconName>>;
+
+type Feedback = { readonly role: keyof typeof feedbackIcons; readonly text: string };
 const feedback: Readonly<Record<string, Feedback>> = {
   EXPIRED: { role: 'attention', text: 'The preview expired. Review your draft again before applying.' },
   applied: { role: 'progress', text: 'Changes applied. Reading the saved resource.' },
@@ -42,6 +50,8 @@ export function Editor({ store }: { readonly store: EditorStore }) {
   const { document, lease, selected, schema, focus, preview, operation, pending, result, stale, conflictField } = state;
   const [view, setView] = useState<EditorView>('source');
   const [modal, setModal] = useState<{ kind: 'policy' | 'reset'; lease: string }>();
+  const [targetOpen, setTargetOpen] = useState(false);
+  const targetDisclosure = useRef<HTMLDivElement>(null);
   const focused = useRef<HTMLElement | null>(null);
   const focusedOn = useRef(0);
   const composing = useRef(false);
@@ -102,30 +112,29 @@ export function Editor({ store }: { readonly store: EditorStore }) {
   const busy = operation !== undefined;
   const canRebase = stale && dirty && hasFreshSource(state);
   const editable = document?.session.editable === true;
-  const moreActions = useMemo<readonly MenuItem[] | undefined>(() => {
-    if (!editable) {
-      return undefined;
-    }
-
-    const items: MenuItem[] = [{
+  const canRequest = lease !== '' && preview === undefined;
+  const moreActions = useMemo<readonly MenuItem[]>(() => {
+    const blocked = !editable ? 'This manifest is read-only.' :
+      !canRequest || busy ? 'Wait for the active request.' : undefined;
+    return [{ kind: 'group', id: 'manifest', label: 'Manifest', items: [{
+      kind: 'action', id: 'rebase', label: 'Rebase draft', icon: 'arrow-down',
+      disabled: blocked ?? (!selected ? 'Select this resource first.' : !canRebase
+        ? 'There is no newer saved source to rebase onto.' : view !== 'review' ? 'Open Diff to rebase your draft.' : undefined),
+      onSelect: store.rebase,
+    }, {
       kind: 'action', id: 'reset', label: 'Reset from saved source…', icon: 'rotate-cw',
-      disabled: busy ? 'Wait for the active request.' : !dirty ? 'There are no draft changes to reset.' : undefined,
+      disabled: blocked ?? (!dirty ? 'There are no draft changes to reset.' : undefined),
       onSelect: () => {
         setModal({ kind: 'reset', lease });
       },
-    }];
-    if (selected) {
-      items.push({
-        kind: 'action', id: 'apply-preferences', label: 'Apply preferences', icon: 'settings',
-        disabled: busy ? 'Wait for the active request.' : stale ? 'Read the latest saved resource first.' : undefined,
-        onSelect: () => {
-          setModal({ kind: 'policy', lease });
-        },
-      });
-    }
-
-    return [{ kind: 'group', id: 'manifest', label: 'Manifest', items }];
-  }, [busy, dirty, editable, lease, selected, stale]);
+    }, {
+      kind: 'action', id: 'apply-preferences', label: 'Apply preferences', icon: 'settings',
+      disabled: blocked ?? (!selected ? 'Select this resource first.' : stale ? 'Read the latest saved resource first.' : undefined),
+      onSelect: () => {
+        setModal({ kind: 'policy', lease });
+      },
+    }] }];
+  }, [busy, canRebase, canRequest, dirty, editable, lease, selected, stale, store, view]);
 
   if (document === undefined) {
     return <div className={styles.loading} role="status"><Text>Loading manifest editor</Text></div>;
@@ -142,15 +151,17 @@ export function Editor({ store }: { readonly store: EditorStore }) {
   const sourceUri = `file:///omniview/private-manifest/${version}/source.yaml`;
   const latest = session.text !== baseline;
   const readOnly = !session.editable || lease === '' || busy || preview !== undefined;
-  const blocked = !session.editable ? 'This manifest is read-only.' : stale ? 'Read the latest saved resource before applying again.' :
-    !dirty ? 'There are no draft changes.' : lease === '' || preview !== undefined ? 'The editor is not active.' : undefined;
+  const blocked = stale ? 'Read the latest saved resource before applying again.' :
+    !dirty ? 'There are no draft changes.' : !canRequest ? 'The editor is not active.' : undefined;
   const status: Feedback | undefined = operation === 'apply' ? { role: 'progress', text: pending?.mayWrite === true ? 'Checking and applying changes.' : 'Checking the draft on the cluster.' } :
     operation === 'confirm' ? { role: 'progress', text: 'Applying changes.' } :
       result === 'REBASE_CONFLICT'
         ? { role: 'attention', text: `Both versions changed ${conflictField}. Keep the latest value there or reset from saved source.` } :
         result !== undefined ? feedback[result] ?? problem : stale ? feedback.STALE : undefined;
-  const sourceStatus = !session.editable ? 'Read-only' : dirty ? 'Local draft' : undefined;
   const canSelect = session.editable && !selected;
+  const statusText = status?.text ?? (!session.editable ? 'Read-only' : dirty ? 'Local draft' :
+    canSelect ? 'Open the target details to select this resource before applying.' : 'Saved source');
+  const statusIcon = status === undefined ? !session.editable || canSelect ? 'status-info' : dirty ? 'pencil' : 'circle' : feedbackIcons[status.role];
 
   function rememberInput(event: FocusEvent<HTMLElement>) {
     const { target } = event;
@@ -175,22 +186,27 @@ export function Editor({ store }: { readonly store: EditorStore }) {
       composing.current = false;
     }}>
       <EditorWorkspace view={view} views={views} onViewChange={setView}
-        leading={session.editable && selected ? <div className={styles.consent}>
-          <Button size="compact" icon={session.requireReview ? 'split' : 'check'} variant="primary"
-            disabledReason={blocked} busy={busy && operation !== 'policy'} onClick={event => {
-              apply(event, { action: session.requireReview ? 'review' : 'direct', policyStamp: session.policyStamp });
-            }}>
-            {session.requireReview ? 'Review…' : 'Apply'}
-          </Button>
-        </div> : undefined}
+        leading={<div className={styles.consent}>
+          {session.editable && selected
+            ? <Button size="row" icon={session.requireReview ? 'split' : 'check'} variant="primary"
+              disabledReason={blocked} busy={busy && operation !== 'policy'} onClick={event => {
+                apply(event, { action: session.requireReview ? 'review' : 'direct', policyStamp: session.policyStamp });
+              }}>
+              {session.requireReview ? 'Review…' : 'Apply'}
+            </Button>
+            : <span className={styles.consentBadge}>
+              <Icon name="lock" size={12} />
+              <Text tone="muted">{session.editable ? 'Inactive' : 'Read-only'}</Text>
+            </span>}
+        </div>}
         identity={<div className={styles.context}>
-          <div className={styles.target}>
+          <div className={styles.target} ref={targetDisclosure}>
             <Popover
               label={session.editable ? 'Apply target' : 'Resource identity'}
-              description={sourceStatus === undefined ? `${subject} · ${gvr}` : `${subject} · ${gvr} · ${sourceStatus}`}
+              open={targetOpen} onOpenChange={setTargetOpen}
+              description={`${subject} · ${gvr}`}
               face={
                 <span className={styles.targetFace}>
-                  <span className={styles.targetLabel}>Target</span>
                   <span className={styles.targetName}><bdi>
                     {qualifier !== '' && <span className={styles.targetQualifier}>{qualifier}/</span>}{target.name}
                   </bdi></span>
@@ -203,37 +219,27 @@ export function Editor({ store }: { readonly store: EditorStore }) {
                 <dt>Resource</dt><dd><Text selectable>{kind} {qualifiedName}</Text></dd>
                 <dt>Connection</dt><dd><Text selectable>{target.connection}</Text></dd>
                 <dt>API resource</dt><dd><Text selectable>{gvr}</Text></dd>
+                {ownership.picker !== null && <><dt>Field managers</dt><dd>{ownership.picker}</dd></>}
               </dl>
+              {canSelect && <div className={styles.selectResource}>
+                <Button size="row" disabledReason={busy || !canRequest ? 'Wait for the active request.' : undefined} onClick={event => {
+                  if (event.nativeEvent.isTrusted) {
+                    // Close selection away from the consent target and return focus to the disclosure.
+                    targetDisclosure.current?.querySelector('button')?.focus({ preventScroll: true });
+                    setTargetOpen(false);
+                    store.selectResource();
+                  }
+                }}>Use resource</Button>
+              </div>}
             </Popover>
           </div>
-          <span role="status" className={styles.announcement}>{status?.text ?? sourceStatus}</span>
-          {status !== undefined ? <div className={styles.feedback}>
-            <Popover label="Editor status" description={status.text} face={
-              status.role === 'healthy' ? <Icon name="status-success" /> :
-                <span className={styles.feedbackFace}><Status role={status.role}>{status.text}</Status></span>
-            }>
-              <Text as="p" selectable>{status.text}</Text>
+          <span role="status" className={styles.announcement}>{status !== undefined || dirty || !session.editable ? statusText : undefined}</span>
+          <div className={styles.status}>
+            <Popover label="Editor status" description={statusText} busy={status?.role === 'progress'} face={<Icon name={statusIcon} />}>
+              <Text as="p" selectable>{statusText}</Text>
             </Popover>
-          </div> : sourceStatus !== undefined && <span className={styles.sourceStatus} data-draft={session.editable ? '' : undefined} {...tip(sourceStatus)}>
-            <span>{sourceStatus}</span>
-          </span>}
+          </div>
         </div>}
-        actions={<>
-          {view === 'review' && canRebase && <IconButton icon="rotate-cw" label="Rebase draft" variant="ghost"
-            {...tip('Rebase draft')} disabledReason={busy || !selected ? 'Wait for the active editor.' : undefined} onClick={event => {
-              if (event.nativeEvent.isTrusted) {
-                store.rebase();
-              }
-            }} />}
-          {ownership.picker}
-          {/* Selection stays in the tools group, away from the leading consent hit target. */}
-          {canSelect && <Button size="compact" disabledReason={busy || lease === '' ? 'Wait for the active request.' : undefined}
-            onClick={event => {
-              if (event.nativeEvent.isTrusted) {
-                store.selectResource();
-              }
-            }}>Use this resource</Button>}
-        </>}
         moreActions={moreActions}>
         <div className={styles.pane} hidden={view !== 'source'} onFocusCapture={rememberInput}>
           <CodeEditor uri={sourceUri} language="yaml" value={draft} schema={schema} onChange={store.edit}

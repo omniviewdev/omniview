@@ -174,6 +174,22 @@ async function exercisePeerToolbar(page, editor) {
   const search = editor.locator('.find-widget.visible');
   await search.getByRole('textbox', { name: /^Find/ }).fill('example.test/api:1');
   await search.locator('.matchesCount').filter({ hasText: '1 of 1' }).waitFor();
+  await page.keyboard.press('Escape');
+
+  await find.focus();
+  for (const width of [320, 949]) {
+    await page.setViewportSize({ width, height: 800 });
+    await frames(page);
+    assert.ok(await find.evaluate(button => document.activeElement === button), 'Find stays focused when the toolbar resizes');
+    assert.equal(await page.getByRole('button', { name: 'Symbols', exact: true }).count(), 0);
+    const overflow = page.getByRole('button', { name: 'More editor actions' });
+    await overflow.click();
+    const menu = page.getByRole('menu', { name: 'More editor actions' });
+    await menu.getByRole('menuitem', { name: 'Symbols', exact: true }).waitFor();
+    assert.equal(await menu.getByRole('menuitem', { name: 'Find', exact: true }).count(), 0);
+    await page.keyboard.press('Escape');
+    await find.focus();
+  }
 }
 
 async function exerciseReviewState(page, editor) {

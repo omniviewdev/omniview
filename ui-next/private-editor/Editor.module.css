@@ -27,7 +27,22 @@
 
   .pane[hidden] { display: none; }
 
-  .consent > button { inline-size: 6rem; }
+  .consent { inline-size: 6rem; }
+
+  .consent > button {
+    inline-size: 100%;
+    padding-inline: var(--ov-spacing-4);
+  }
+
+  .consentBadge {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ov-spacing-4);
+    min-block-size: var(--ov-row-target);
+    color: var(--ov-fg-muted);
+    white-space: nowrap;
+  }
 
   .context { container: manifest-identity / inline-size; }
 
@@ -40,25 +55,21 @@
 
   .target { min-inline-size: 0; }
 
-  .target > button, .feedback > button {
+  .target > button {
     max-inline-size: 100%;
     justify-content: flex-start;
+    padding-inline: var(--ov-spacing-4);
   }
 
-  .target > button { padding-inline: var(--ov-spacing-4); }
+  .targetFace > svg, .targetSeparator { flex-shrink: 0; color: var(--ov-fg-muted); }
 
-  .targetFace > svg, .targetLabel, .targetSeparator { flex-shrink: 0; color: var(--ov-fg-muted); }
-  .targetLabel, .targetSeparator, .targetConnection { font-size: var(--ov-fs-12); }
-
-  /* Keep the distinguishing end of a long identifier visible, without changing its text direction. */
   .targetName, .targetConnection {
     overflow: hidden;
     text-overflow: ellipsis;
-    direction: rtl;
   }
 
-  .targetName { font-weight: 600; }
-  .targetConnection { color: var(--ov-fg-muted); }
+  /* Show the distinguishing end of a clipped connection; its bdi keeps the actual text direction. */
+  .targetConnection { color: var(--ov-fg-muted); direction: rtl; }
 
   .targetDetails {
     display: grid;
@@ -70,50 +81,26 @@
   .targetDetails dt { color: var(--ov-fg-muted); }
   .targetDetails dd { margin: 0; overflow-wrap: anywhere; }
 
-  .feedback {
-    flex-shrink: 2;
-    min-inline-size: 34px;
-    max-inline-size: 45%;
+  .selectResource { margin-block-start: var(--ov-spacing-8); }
+
+  .status {
+    flex: none;
+    margin-inline-start: auto;
   }
 
-  .feedback p { overflow-wrap: anywhere; }
-
-  .feedbackFace, .feedbackFace > span, .sourceStatus {
-    display: block;
-    min-inline-size: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .status > button {
+    inline-size: var(--ov-row-target);
+    padding: 0;
   }
 
-  .feedbackFace svg {
-    margin-inline-end: var(--ov-spacing-4);
-    vertical-align: middle;
-  }
-
-  .sourceStatus {
-    flex-shrink: 0;
-    margin-inline-start: var(--ov-spacing-4);
-    color: var(--ov-fg-muted);
-    font-size: var(--ov-fs-12);
-  }
+  .status p { overflow-wrap: anywhere; }
 
   @container manifest-identity (max-width: 22rem) {
-    .targetLabel, .targetQualifier, .sourceStatus[data-draft] > span { display: none; }
+    .targetQualifier { display: none; }
 
     .targetName {
       flex-shrink: 0;
       max-inline-size: 65%;
-      direction: ltr;
-    }
-
-    .sourceStatus[data-draft]::before {
-      content: '';
-      display: block;
-      inline-size: var(--ov-spacing-6);
-      block-size: var(--ov-spacing-6);
-      border-radius: var(--ov-radius-mark);
-      background-color: var(--ov-fg-muted);
     }
   }
 

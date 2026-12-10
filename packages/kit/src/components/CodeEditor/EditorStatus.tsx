@@ -1,5 +1,5 @@
 import { Icon } from '../Icon';
-import { IconButton } from '../IconButton';
+import { IconButton, type IconButtonSize } from '../IconButton';
 import type { EditorProblems } from './editorState';
 import styles from './Editor.module.css';
 
@@ -23,7 +23,7 @@ export function EditorPlaceholder({ phase, kind }: {
   );
 }
 
-export function EditorProblemIndicator({ problems }: { readonly problems: EditorProblems }) {
+export function EditorProblemIndicator({ problems, size }: { readonly problems: EditorProblems; readonly size?: IconButtonSize | undefined }) {
   const { errors, warnings, schemaUnavailable, goToFirst } = problems;
   const count = errors + warnings;
   const summary = count > 0
@@ -34,10 +34,10 @@ export function EditorProblemIndicator({ problems }: { readonly problems: Editor
   return (
     <div className={styles.diagnostics}>
       <span role="status" className={styles.statusMessage}>{message}</span>
-      <IconButton variant="ghost" icon={errors > 0 ? 'status-error' : warnings > 0 || schemaUnavailable ? 'status-warning' : 'status-success'}
+      <IconButton size={size} variant="ghost" icon={errors > 0 ? 'status-error' : warnings > 0 || schemaUnavailable ? 'status-warning' : 'status-success'}
         label={count > 0 ? 'Go to problem' : 'Document diagnostics'} disabledReason={count > 0 ? undefined : message}
         data-ov-tip={count > 0 ? `Go to problem\n${message}` : message} onClick={goToFirst} />
-      {count > 0 && <span aria-hidden="true">{count}</span>}
+      {count > 0 && size !== 'row' && <span aria-hidden="true">{count}</span>}
     </div>
   );
 }

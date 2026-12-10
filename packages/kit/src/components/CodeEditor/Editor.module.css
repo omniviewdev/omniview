@@ -35,7 +35,6 @@
   }
 
   .laneGroup,
-  .optional,
   .essentials {
     display: flex;
     flex: 0 0 auto;
@@ -43,9 +42,7 @@
     gap: var(--ov-spacing-8);
   }
 
-  .optional[hidden],
   .laneGroup:empty,
-  .optional:empty,
   .essentials:empty {
     display: none;
   }
