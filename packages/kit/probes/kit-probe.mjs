@@ -948,7 +948,7 @@ async function containerPartsV2(page, where) {
 
     const matrices = among('Matrix/', '[data-ov-part="matrix"]').map((region) => {
       const table = region.querySelector('table');
-      const head = [...table.querySelectorAll('thead th')];
+      const head = [...table.querySelectorAll('thead [data-ov-part="column"]')];
       const expanded = region.getAttribute('data-ov-layout') === 'expanded';
       return {
         example: region.closest('[data-example]').getAttribute('data-example'),
@@ -958,17 +958,14 @@ async function containerPartsV2(page, where) {
         scrolls: region.scrollWidth > region.clientWidth + 1,
         upright: table.getAttribute('data-ov-vertical') === 'true',
         rows: [...table.querySelectorAll('tbody tr')].map((tr) => {
-          const header = tr.querySelector('th');
-          const qualifier = header.querySelector('[data-ov-part="row-qualifier"]');
-          if (qualifier === null) return { box: rect(tr), qualifier: null };
-          const name = header.querySelector('[data-ov-part="row-name"]');
-          const glyph = name.querySelector('svg, img');
-          const range = document.createRange();
-          range.selectNodeContents(qualifier.querySelector('[data-ov-part="qualifier-value"]'));
-          return { box: rect(tr), qualifier: { header: rect(header), name: rect(name), glyph: glyph && rect(glyph), lines: [...range.getClientRects()].map(({ left, right, top, bottom }) => ({ left, right, top, bottom })) } };
+          const target = tr.querySelector('[scope="row"]');
+          const group = tr.querySelector('[scope="rowgroup"]');
+          const divider = (el) => parseFloat(getComputedStyle(el).borderBlockEndWidth);
+          return { box: rect(tr), target: rect(target), targetLine: divider(target), cellsLined: [...tr.querySelectorAll('td')].every((td) => divider(td) > 0),
+            withinGroup: tr.parentElement.hasAttribute('data-ov-group') && tr.nextElementSibling !== null, group: group && { box: rect(group), span: group.rowSpan, line: divider(group) } };
         }),
         cells: [...table.querySelectorAll('tbody td')].map((td) => ({ cell: rect(td), content: td.firstElementChild === null ? null : rect(td.firstElementChild) })),
-        headings: head.slice(1).map((th) => {
+        headings: head.map((th) => {
           const piece = (part) => (th.querySelector(`[data-ov-part="${part}"]`) === null ? null : rect(th.querySelector(`[data-ov-part="${part}"]`)));
           // The middle cut of the name, when the kit drew the name with it: the root, its two halves (the start gives way, the end stays) and whether the start is cut.
           const root = th.querySelector('[data-ov-part="heading-text"] [data-ov-clip]');
@@ -1094,14 +1091,11 @@ async function containerPartsV2(page, where) {
   // Matrix: marks centred in their cells, names centred over their columns, rows as high as a row, content-sized, and the row names kept in view.
   if (read.matrices.length === 0) fail(where, 'Matrix: no matrix on the parts page');
   for (const matrix of read.matrices) {
-    for (const { box, qualifier } of matrix.rows) {
-      if (qualifier === null) {
-        if (!near(box.height, 24, 0.5)) fail(where, `${matrix.example}: an ordinary row is ${box.height} px high, expected 24`);
-      } else {
-        const { header, name, glyph, lines } = qualifier;
-        if (box.height <= 24 || lines.length === 0 || lines.some((line) => line.left < header.left - 1 || line.right > header.right + 1 || line.top < name.bottom - 1 || line.bottom > header.bottom + 1)) fail(where, `${matrix.example}: qualifier text is not fully visible below its own row name`);
-        if (glyph !== null && !near(centre(glyph, 'y'), centre(name, 'y'), 1)) fail(where, `${matrix.example}: the row glyph does not line up with its target`);
-      }
+    for (const { box, group, target, withinGroup, cellsLined, targetLine } of matrix.rows) {
+      if (!near(box.height, 24, 0.5)) fail(where, `${matrix.example}: a row is ${box.height} px high, expected 24`);
+      if (!near(target.left, matrix.rows[0].target.left, 1)) fail(where, `${matrix.example}: target columns are not aligned`);
+      if (!cellsLined || (targetLine === 0) !== withinGroup) fail(where, `${matrix.example}: missing grid divider or incorrect divider within a group`);
+      if (group !== null && (!near(group.box.height, group.span * 24, 1) || group.line === 0)) fail(where, `${matrix.example}: a group cell doesn't span its rows with a final divider`);
     }
     for (const { cell, content } of matrix.cells) if (content !== null && !near(centre(content, 'x'), centre(cell, 'x'), 1)) fail(where, `${matrix.example}: a mark is centred at ${centre(content, 'x')}, its cell at ${centre(cell, 'x')}`);
     if (!matrix.upright) for (const { cell, heading } of matrix.headings) if (heading !== null && !near(centre(heading, 'x'), centre(cell, 'x'), 1)) fail(where, `${matrix.example}: a column name is centred at ${centre(heading, 'x')}, its column at ${centre(cell, 'x')}`);
@@ -1142,16 +1136,32 @@ async function containerPartsV2(page, where) {
     if (matrix.example === 'Matrix/Expanded' || matrix.example === 'Matrix/ExpandedWide') {
       if (!near(matrix.region.width, matrix.frame.width, 1)) fail(where, `${matrix.example}: the region does not fill its frame`);
       for (const { cell, label, text, glyph, slope } of matrix.headings) {
-        if (slope === null || slope.x < 1 || slope.y > -1) fail(where, `${matrix.example}: "${label}" does not read up a diagonal`);
+        const tilt = slope === null ? 0 : Math.atan2(-slope.y, slope.x) * 180 / Math.PI;
+        if (!near(tilt, 20, 1.5)) fail(where, `${matrix.example}: "${label}" is tilted ${tilt.toFixed(1)} degrees, expected 20 from horizontal`);
         if (text === null || !near(centre(text, 'x'), centre(cell, 'x'), 1) || text.left < cell.left - 1 || text.right > cell.right + 1 || text.top < cell.top - 1 || text.bottom > (glyph?.top ?? cell.bottom) + 1) fail(where, `${matrix.example}: "${label}" is not wholly over its own column`);
       }
       if (matrix.example === 'Matrix/Expanded') {
         if (matrix.scrolls || !near(matrix.table.width, matrix.region.width, 1)) fail(where, `${matrix.example}: the table should fill the region without scrolling`);
-        if (!matrix.rows.some((row) => row.qualifier?.lines.length > 1)) fail(where, `${matrix.example}: no qualifier wraps, so its full value is not tested`);
+        if (!matrix.rows.some((row) => row.withinGroup)) fail(where, `${matrix.example}: no multi-row group exercises the row dividers`);
+        if (matrix.headings.some(({ cell }) => cell.height > 60)) fail(where, `${matrix.example}: the short tilted names occupy more than 60 px of height`);
       }
     }
     if (matrix.example === 'Matrix/Default' && (!near(matrix.region.width, matrix.table.width, 1) || matrix.scrolls)) fail(where, `${matrix.example}: the region is ${matrix.region.width} wide, its table ${matrix.table.width}, and it ${matrix.scrolls ? 'scrolls' : 'does not scroll'}: a matrix is as wide as its content`);
   }
+  // Opening, reading and dismissing one mark must not move a single row or column.
+  const example = page.locator('[data-example="Matrix/Expanded"]');
+  const trigger = example.locator('[data-ov-detail-trigger]');
+  await trigger.scrollIntoViewIfNeeded();
+  const layout = () => example.locator('table').evaluate((table) => [...table.querySelectorAll('tr,th,td')].map((el) => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight].join(':')).join(';'));
+  const closed = await layout();
+  await trigger.hover();
+  const popup = example.getByRole('dialog', { name: 'Profiles' });
+  await popup.hover({ timeout: 3000 });
+  if (await layout() !== closed) fail(where, 'Matrix/Expanded: previewing a mark moved the table');
+  await page.keyboard.press('Escape');
+  await popup.waitFor({ state: 'hidden', timeout: 3000 });
+  if (await layout() !== closed) fail(where, 'Matrix/Expanded: closing the preview moved the table');
+
   for (const example of ['Matrix/Wide', 'Matrix/ExpandedWide']) {
     const wide = read.matrices.find((matrix) => matrix.example === example);
     if (!wide?.scrolls) { fail(where, `${example}: the matrix does not scroll: the check of its pinned names proves nothing`); continue; }

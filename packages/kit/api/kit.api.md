@@ -2290,7 +2290,7 @@ export type MarkdownProps = {
 // @public
 export const Matrix: {
     (props: MatrixProps): ReactElement | null;
-    readonly supportsRowQualifiers: true;
+    readonly supportsCellDetails: true;
 };
 
 // @public (undocumented)
@@ -2299,9 +2299,9 @@ export type MatrixHeader = {
     readonly label: string;
     readonly to?: LinkTarget | undefined;
     readonly visual?: VisualRef | undefined;
-    readonly qualifier?: {
+    readonly group?: {
+        readonly id: string;
         readonly label: string;
-        readonly values: readonly string[];
     } | undefined;
 };
 
@@ -2311,6 +2311,10 @@ export type MatrixMark = {
     readonly icon?: IconName | undefined;
     readonly text?: string | undefined;
     readonly tone?: ChipTone | undefined;
+    readonly details?: {
+        readonly label: string;
+        readonly values: readonly string[];
+    } | undefined;
 };
 
 // @public (undocumented)

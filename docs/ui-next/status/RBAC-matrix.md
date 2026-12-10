@@ -1,15 +1,13 @@
-# Expanded matrix and inline row qualifiers
+# Expanded matrices with grouped targets and cell details
 
-Goal: let dense relationship tables use the available width, with angled column labels and inline constraints on a row. Preserve the content-width matrix used by the Pod and Containers views.
+Host: `~/Repos/omniviewdev/worktrees/rbac-matrix-host`, branch `wip/ui-next-rbac-matrix-kit`. [Host PR #1063](https://github.com/omniviewdev/omniview/pull/1063). Consumer: `~/Repos/omniviewdev/worktrees/rbac-matrix-k8s`, from `origin/feature/ui-next`; [Kubernetes PR #377](https://github.com/omniviewdev/omniview-plugin-kubernetes/pull/377).
 
-Worktree: `~/Repos/omniviewdev/worktrees/rbac-matrix-host`, branch `wip/ui-next-rbac-matrix-kit`, from `origin/main`. Plugin integration: `~/Repos/omniviewdev/worktrees/rbac-matrix-k8s`, from `origin/feature/ui-next`.
+- 2026-12-10: The initial compact permission matrix matched live cluster rules, but left most of the page unused. The first expanded layout put names below the row title. The owner rejected that layout because its button and expanding list displaced adjacent rows.
+- 2026-12-10: The replacement uses consecutive row groups, a separate aligned target column, and no internal dividers in those two columns. Access cells retain their dividers. Expanded mode fills the available width; its headers tilt 20° from horizontal. The default layout remains content-width.
+- 2026-12-10: A constrained cell can supply exact values on its mark. Hover and focus preview them in an anchored panel; touch or click pins the panel. Only an open panel materializes its values. No row disclosure remains. The plugin checks support before rendering a grid with this contract.
 
-- 2026-12-10: The first real-host RBAC proof matched kubectl for one restricted Role target and 73 aggregated ClusterRole targets. The owner requested an opt-in expanded layout and inline name restrictions after viewing the compact matrix. The plugin retains its existing SDK and finite action lane.
+## Dev tools and checks
 
-## Dev tools
+`kit verify`: 6,003 tests passed, including API and vocabulary checks. Scoped ESLint passed. The container probe checks geometry in Chromium and WebKit at 1440×900 and 1280×800. All matrix geometry assertions passed; the probe also reported unrelated fixture asset 404s. No native WKWebView run.
 
-Use the kit Matrix tests and an isolated browser-mode Go host against the local kind cluster. Verify both screen sizes in Chromium and WebKit, native table semantics, inline qualifiers, custom glyphs, and no change to compact callers. Browser-mode checks are not native WKWebView verification.
-
-- 2026-12-10: Expanded mode fills the available width and angles column labels 30° from vertical. A generic row qualifier displays its first value inline. Additional values mount only on disclosure, as one text node. An older kit can be detected before rendering a restricted row.
-- `kit verify`: all 6,001 tests passed, including the API and vocabulary guards. The container probe passed every geometry assertion in both engines at both viewports. Its only errors were the existing missing-plugin-icon fixture 404s documented in CV2 and CV3.
-- Production React static rendering, 32 rows × 8 verbs, 31 measured runs after warmup: compact 0.325 ms median; expanded 0.235 ms; expanded with 5,000 collapsed qualifier values per row 0.276 ms. Last values were absent from markup. These are render costs, not interaction or paint timings.
+Production React static rendering: 32 rows × 8 verbs, 12 warmups, median of 41 runs. Compact: 0.258 ms. Grouped expanded: 0.247 ms. Grouped expanded with one constrained mark referencing 5,000 names per row: 0.248 ms. Closed panels did not serialize the names. Host `uptime` immediately before measurement: `14:19 up 9 days, 21:01, 4 users, load averages: 16.55 9.17 6.90`. These are render timings under load, not browser paint times or a speedup claim.

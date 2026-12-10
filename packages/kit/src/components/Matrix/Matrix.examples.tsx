@@ -90,22 +90,24 @@ export const UprightNames = () => (
   </div>
 );
 
-const QUALIFIED: readonly MatrixHeader[] = [
-  { id: 'api', label: 'api', visual: { fallback: 'server' }, qualifier: { label: 'Profiles', values: ['nightlyreportingconfigurationwithanunbrokenidentifier', 'on-demand', 'weekly'] } },
-  { id: 'worker', label: 'worker', visual: { fallback: 'server' }, qualifier: { label: 'Profiles', values: ['batch'] } },
-  { id: 'cache', label: 'cache', visual: { fallback: 'server' } },
+const GROUPED: readonly MatrixHeader[] = [
+  { id: 'api', label: 'api', visual: { fallback: 'server' }, group: { id: 'run', label: 'Runtime' } },
+  { id: 'worker', label: 'worker', visual: { fallback: 'server' }, group: { id: 'run', label: 'Runtime' } },
+  { id: 'cache', label: 'cache', visual: { fallback: 'database' }, group: { id: 'store', label: 'Storage' } },
 ];
 
 const NAMED_SOURCES: readonly MatrixHeader[] = [
   { id: 'queue', label: 'Queue' },
   { id: 'settings', label: 'Settings' },
-  { id: 'tls', label: 'Certificate bundle', visual: { fallback: 'key-round' } },
+  { id: 'tls', label: 'Credential bundle' },
 ];
 
-/** The table fills its frame. Column names sit on a slope; row conditions stay with their target and reveal any extra values in place. */
+const PROFILE_READ: MatrixMark = { label: 'Read for two profiles', icon: 'key-round', text: '2', tone: 'info', details: { label: 'Profiles', values: ['nightly-reporting', 'on-demand'] } };
+
+/** A full-width table with aligned groups and targets. Hover, focus or press the keyed mark to inspect just that relation. */
 export const Expanded = () => (
   <div className={styles.frame}>
-    <Matrix layout="expanded" label="Sources used by profile" corner="Units" rows={QUALIFIED} columns={NAMED_SOURCES} cell={relation} />
+    <Matrix layout="expanded" label="Sources used by profile" corner="" rows={GROUPED} columns={NAMED_SOURCES} cell={(row, column) => row === 'api' && column === 'settings' ? PROFILE_READ : relation(row, column)} />
   </div>
 );
 

@@ -161,28 +161,55 @@ describe('Matrix headers', () => {
     expect(link.querySelector('[data-ov-shape="split"]')?.getAttribute('data-ov-full')).toBe('nightly-report-templates');
   });
 
-  it('shows exact qualifier values only in their own row, disclosing additional values only on demand', () => {
-    const first = 'nightlyreportingconfigurationwithanunbrokenidentifier';
-    render(matrix({ layout: 'expanded', rows: [
-      { id: 'one', label: 'worker', qualifier: { label: 'Profiles', values: [first, 'weekly', 'on-demand'] } },
-      { id: 'two', label: 'worker', qualifier: { label: 'Profiles', values: ['batch'] } },
-      { id: 'three', label: 'cache' },
+  it('gives each contiguous group a spanning header, even when a group recurs after another, with the target column aligned across all rows', () => {
+    const red = { id: 'red', label: 'Red' };
+    const blue = { id: 'blue', label: 'Blue' };
+    render(matrix({ corner: '', rows: [
+      { id: 'one', label: 'one', group: red }, { id: 'two', label: 'two', group: red }, { id: 'three', label: 'three', group: blue },
+      { id: 'four', label: 'four', group: red }, { id: 'last', label: 'last' },
     ] }));
-    const qualified = within(screen.getByRole('rowheader', { name: new RegExp(first, 'u') }));
-    expect(qualified.getByText(first).textContent).toBe(first);
-    expect(screen.queryByText('weekly')).toBeNull();
-    const toggle = qualified.getByRole('button', { name: '+2: Profiles for worker' });
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    const more = qualified.getByText('weekly on-demand');
-    expect(more.textContent).toBe('weekly\non-demand');
-    expect(document.getElementById(toggle.getAttribute('aria-controls') ?? '')).toBe(more);
-    expect(within(screen.getByRole('rowheader', { name: 'worker Profiles: batch' })).queryByRole('button')).toBeNull();
+    expect(screen.getAllByRole('columnheader').slice(0, 2)).toEqual([
+      screen.getByRole('columnheader', { name: 'Group' }), screen.getByRole('columnheader', { name: 'Target' }),
+    ]);
+    const reds = screen.getAllByRole('rowheader', { name: 'Red' });
+    expect(reds.map((header) => header.getAttribute('rowspan'))).toEqual(['2', '1']);
+    expect(reds[0]?.getAttribute('scope')).toBe('rowgroup');
+    expect(reds[0]?.closest('tbody')).toBe(screen.getByRole('rowheader', { name: 'two' }).closest('tbody'));
+    expect(reds[0]?.closest('tbody')).not.toBe(screen.getByRole('rowheader', { name: 'three' }).closest('tbody'));
+    expect(screen.getByRole('rowheader', { name: 'Ungrouped' }).closest('tr')).toBe(screen.getByRole('rowheader', { name: 'last' }).closest('tr'));
+  });
+
+  it('previews only the selected relation without taking focus; a press opens its scrollable dialog and Escape returns to the same mark', () => {
+    const names = ['nightly-reporting', 'on-demand'];
+    const limited: MatrixMark = { label: 'Read in two profiles', icon: 'key-round', text: '2', details: { label: 'Profiles', values: names } };
+    render(matrix({ cell: (row, column) => row === 'api' && column === 'tls' ? limited : { label: 'Read', icon: 'check' } }));
+    const button = within(cellOf('api', 'tls') as HTMLElement).getByRole('button', { name: limited.label });
     expect(screen.getAllByRole('button')).toHaveLength(1);
-    fireEvent.click(toggle);
-    expect(qualified.queryByText(/weekly/u)).toBeNull();
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText(/nightly-reporting/u)).toBeNull();
+    fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+    const preview = screen.getByRole('dialog', { name: 'Profiles' });
+    expect(within(preview).getByText('nightly-reporting on-demand').textContent).toBe(names.join('\n'));
+    expect(document.activeElement).not.toBe(preview);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.focus(button);
+    expect(screen.getByRole('dialog', { name: 'Profiles' }).id).toBe(button.getAttribute('aria-controls'));
+    fireEvent.click(button);
+    expect(document.activeElement).toBe(screen.getByRole('dialog', { name: 'Profiles' }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('keeps the details of a fourth mark reachable, and keeps a pinned detail open while the pointer crosses another mark', () => {
+    const first: MatrixMark = { label: 'First', icon: 'key-round', details: { label: 'First profiles', values: ['nightly'] } };
+    const last: MatrixMark = { label: 'Last', icon: 'key-round', details: { label: 'Last profiles', values: ['weekly'] } };
+    render(matrix({ cell: (row, column) => row === 'api' && column === 'tls' ? [first, { label: 'Two', text: '2' }, { label: 'Three', text: '3' }, last] : null }));
+    const trigger = screen.getByRole('button', { name: 'Last' });
+    fireEvent.click(trigger);
+    fireEvent.pointerOver(screen.getByRole('button', { name: 'First' }), { pointerType: 'mouse' });
+    expect(screen.getAllByRole('dialog')).toEqual([screen.getByRole('dialog', { name: 'Last profiles' })]);
+    expect(screen.getByRole('dialog', { name: 'Last profiles' }).textContent).toContain('weekly');
   });
 
   it('makes a header a link to where it goes, and leaves one with no destination as text', () => {
