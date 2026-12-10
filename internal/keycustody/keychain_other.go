@@ -7,3 +7,6 @@ package keycustody
 // build, which runs headless and has no one to answer the keychain. A store file that a build with a keystore keyed is then
 // locked here, and untouched.
 func ForProduction(ProductionMarker) Custody { return Unavailable{} }
+
+// ApplyPolicyKeychain has no storage on this platform. There is no file fallback.
+func ApplyPolicyKeychain() ApplyPolicyItems { return ApplyPolicyItems{} }

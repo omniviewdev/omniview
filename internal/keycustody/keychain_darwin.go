@@ -499,6 +499,11 @@ func ForProduction(marker ProductionMarker) Custody {
 	return custody
 }
 
+// ApplyPolicyKeychain returns the isolated host policy storage in the login keychain.
+func ApplyPolicyKeychain() ApplyPolicyItems {
+	return newApplyPolicyItems(systemKeychain{}, processGate)
+}
+
 // systemKeychain is the keychain of the operating system, through the SecItem calls of Security.framework.
 type systemKeychain struct {
 	// path is the keychain file to use in place of the login keychain. The tests of this package use it, to put a keychain of
