@@ -116,6 +116,25 @@ func (c *controller) beginConfigurationChanges(ctx context.Context, pluginID str
 	}, nil
 }
 
+// Retire only after a blocked transaction has revoked its durable Apply
+// policy. A locked Keychain must not evict a connection we did not change.
+func (c *controller) retireBlockedConfigurationRoutes(ctx context.Context, pluginID string, generation *pluginState, retire []string) error {
+	c.pluginsMu.Lock()
+	err := ctx.Err()
+	if err == nil {
+		if c.plugins[pluginID] != generation || generation.provider == nil || generation.ctx.Err() != nil {
+			err = resourcev2.NewError("RESET_REQUIRED", "Provider generation retired during profile apply.")
+		} else {
+			err = c.invalidateProfileRoutesLocked(pluginID, retire)
+		}
+	}
+	c.pluginsMu.Unlock()
+	if err == nil {
+		c.revokeCredentialSources(pluginID, retire)
+	}
+	return err
+}
+
 // Plan the exact effective overlay before native mutation. Display-only edits
 // block transient publication but retain authority; endpoint/auth or membership
 // changes retire the existing source epoch.
