@@ -139,54 +139,129 @@ func editorYAMLNode(ctx context.Context, v resourcev2.Value, depth int, remainin
 }
 
 func parseEditorYAML(ctx context.Context, draft string) (resourcev2.Value, error) {
+	return parseEditorYAMLWithin(ctx, draft, resourcev2.MaxValueNodes)
+}
+
+type editorYAMLReader struct {
+	ctx context.Context
+	strings.Reader
+}
+
+func (r *editorYAMLReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(p)
+}
+
+func parseEditorYAMLWithin(ctx context.Context, draft string, nodes int) (resourcev2.Value, error) {
 	var empty resourcev2.Value
+	if err := ctx.Err(); err != nil {
+		return empty, err
+	}
 	if len(draft) > maxResourceEditorDisplay {
 		return empty, errResourceReviewLimit
 	}
-	d := yaml.NewDecoder(strings.NewReader(draft))
-	var doc, extra yaml.Node
+	// yaml.v3 materializes a document before exposing any structural nodes.
+	// Bound its input and stop reading on withdrawal; then admit the complete
+	// structure before allocating a second tree of tagged values.
+	reader := &editorYAMLReader{ctx: ctx}
+	reader.Reset(draft)
+	d := yaml.NewDecoder(reader)
+	var doc yaml.Node
 	if err := d.Decode(&doc); err != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+		if err := ctx.Err(); err != nil {
+			return empty, err
+		}
 		return empty, errEditorDraft
 	}
+	root := doc.Content[0]
+	if err := admitEditorYAMLStructure(ctx, root, 0, &nodes); err != nil {
+		return empty, err
+	}
+	var extra yaml.Node
 	if err := d.Decode(&extra); !errors.Is(err, io.EOF) {
+		if err := ctx.Err(); err != nil {
+			return empty, err
+		}
 		return empty, errEditorDraft
 	}
-	value, err := editorYAMLValue(ctx, doc.Content[0], 0)
+	value, err := editorYAMLValue(ctx, root)
 	if err != nil {
 		return empty, err
 	}
 	if err := resourcev2.ValidateValue(value); err != nil {
 		return empty, err
 	}
-	return value, resourceEditorProjection(ctx, value)
-}
-
-func editorYAMLValue(ctx context.Context, n *yaml.Node, depth int) (resourcev2.Value, error) {
-	var empty resourcev2.Value
-	if err := ctx.Err(); err != nil {
+	if err := resourceEditorProjection(ctx, value); err != nil {
 		return empty, err
 	}
-	if depth > resourcev2.MaxValueDepth {
-		return empty, errResourceReviewLimit
+	return value, nil
+}
+
+func admitEditorYAMLStructure(ctx context.Context, n *yaml.Node, depth int, remaining *int) error {
+	if err := ctx.Err(); err != nil {
+		return err
 	}
-	if n.Anchor != "" || n.Kind == yaml.AliasNode {
-		return empty, errEditorDraft
+	if depth > resourcev2.MaxValueDepth || *remaining == 0 {
+		return errResourceReviewLimit
+	}
+	(*remaining)--
+	if n.Anchor != "" {
+		return errEditorDraft
 	}
 	switch n.Kind {
 	case yaml.MappingNode:
 		if n.Tag != "!!map" {
-			return empty, errEditorDraft
+			return errEditorDraft
 		}
-		fields := make(map[string]resourcev2.Value, len(n.Content)/2)
+		if len(n.Content)/2 > *remaining {
+			return errResourceReviewLimit
+		}
 		for i := 0; i < len(n.Content); i += 2 {
 			key := n.Content[i]
 			if key.Kind != yaml.ScalarNode || key.Tag != "!!str" || key.Anchor != "" {
-				return empty, errEditorDraft
+				return errEditorDraft
 			}
+			if err := admitEditorYAMLStructure(ctx, n.Content[i+1], depth+1, remaining); err != nil {
+				return err
+			}
+		}
+	case yaml.SequenceNode:
+		if n.Tag != "!!seq" {
+			return errEditorDraft
+		}
+		if len(n.Content) > *remaining {
+			return errResourceReviewLimit
+		}
+		for _, child := range n.Content {
+			if err := admitEditorYAMLStructure(ctx, child, depth+1, remaining); err != nil {
+				return err
+			}
+		}
+	case yaml.ScalarNode:
+	default:
+		return errEditorDraft
+	}
+	return nil
+}
+
+// Structure, collection sizes and the string-key policy are already admitted.
+// Duplicate keys are checked in the bounded destination map.
+func editorYAMLValue(ctx context.Context, n *yaml.Node) (resourcev2.Value, error) {
+	var empty resourcev2.Value
+	if err := ctx.Err(); err != nil {
+		return empty, err
+	}
+	switch n.Kind {
+	case yaml.MappingNode:
+		fields := make(map[string]resourcev2.Value, len(n.Content)/2)
+		for i := 0; i < len(n.Content); i += 2 {
+			key := n.Content[i]
 			if _, duplicate := fields[key.Value]; duplicate {
 				return empty, errEditorDraft
 			}
-			child, err := editorYAMLValue(ctx, n.Content[i+1], depth+1)
+			child, err := editorYAMLValue(ctx, n.Content[i+1])
 			if err != nil {
 				return empty, err
 			}
@@ -194,22 +269,17 @@ func editorYAMLValue(ctx context.Context, n *yaml.Node, depth int) (resourcev2.V
 		}
 		return resourcev2.Value{Kind: "map", Map: fields}, nil
 	case yaml.SequenceNode:
-		if n.Tag != "!!seq" {
-			return empty, errEditorDraft
-		}
 		items := make([]resourcev2.Value, len(n.Content))
 		for i, child := range n.Content {
-			v, err := editorYAMLValue(ctx, child, depth+1)
+			v, err := editorYAMLValue(ctx, child)
 			if err != nil {
 				return empty, err
 			}
 			items[i] = v
 		}
 		return resourcev2.Value{Kind: "list", List: items}, nil
-	case yaml.ScalarNode:
-		return editorYAMLScalar(n)
 	default:
-		return empty, errEditorDraft
+		return editorYAMLScalar(n)
 	}
 }
 
