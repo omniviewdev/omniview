@@ -223,7 +223,11 @@ func TestResourceEditorExpirySeparatesMissedDispatchFromReadOnly(t *testing.T) {
 	s, _ := f.session(t)
 	pending := ResourceEditorStatus{Command: "writePending", Receipt: s.snapshot.receipt(), Attempt: 1}
 	readonly := resourceEditorKey{owner: s.key.owner, id: "readonly"}
-	require.Equal(t, []ResourceEditorStatus{{Sequence: 1, Command: "statusExpired"}}, f.ctrl.editors.status(readonly, 0))
+	f.ctrl.editors.mu.Lock()
+	f.ctrl.editors.logs[readonly] = &resourceEditorLog{retired: time.Now().Add(-resourceEditorStatusTTL)}
+	f.ctrl.editors.logs[readonly].record(ResourceEditorStatus{Command: "withdrawn", Receipt: s.snapshot.receipt()})
+	f.ctrl.editors.mu.Unlock()
+	require.Equal(t, []ResourceEditorStatus{{Sequence: 2, Command: "statusExpired"}}, f.ctrl.editors.status(readonly, 1))
 	f.ctrl.editors.mu.Lock()
 	// Exhaust compact retention without a live session or user interaction.
 	for i := range maxResourceEditorTombstones + 1 {

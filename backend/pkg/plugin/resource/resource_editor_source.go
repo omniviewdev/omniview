@@ -12,14 +12,15 @@ import (
 var errResourceEditorAdvanced = errors.New("the same manifest has a newer source revision")
 
 type resourceEditorSnapshot struct {
-	id       string
-	ctx      context.Context
-	cancel   context.CancelCauseFunc
-	watch    extensionRootWatch
-	plan     resourceChangePlan
-	baseline resourcev2.Value
-	scope    applypolicy.Scope
-	gvr      applypolicy.GVR
+	id        string
+	schemaKey string
+	ctx       context.Context
+	cancel    context.CancelCauseFunc
+	watch     extensionRootWatch
+	plan      resourceChangePlan
+	baseline  resourcev2.Value
+	scope     applypolicy.Scope
+	gvr       applypolicy.GVR
 }
 
 func (b *resourceEditorSnapshot) receipt() string { return b.plan.proof.ViewGeneration }
@@ -38,6 +39,20 @@ func (b *resourceEditorSnapshot) sameTarget(other *resourceEditorSnapshot) bool 
 		a.proof.Owner == z.proof.Owner && a.request.Route == z.request.Route &&
 		a.request.Representation == z.request.Representation && a.member.admission == z.member.admission &&
 		exactRootReference(a.request.Reference, z.request.Reference)
+}
+
+func (s *resourceEditorSession) snapshotCurrentLocked(b *resourceEditorSnapshot) bool {
+	return b != nil && s.snapshot == b && !s.readDenied && s.ctx.Err() == nil && b.ctx.Err() == nil
+}
+
+func (s *resourceEditorSession) snapshotCurrent(b *resourceEditorSnapshot) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.snapshotCurrentLocked(b)
+}
+
+func (s *resourceEditorSession) sendSnapshot(b *resourceEditorSnapshot, event map[string]any) bool {
+	return s.surface.send(event, func() bool { return s.snapshotCurrent(b) })
 }
 
 type resourceEditorPolicyView struct {
@@ -80,6 +95,11 @@ func (s *resourceEditorSession) loadSnapshot(ctx context.Context, proof Extensio
 	if prior != nil && !b.sameTarget(prior) {
 		return nil, nil, policy, unavailableResourceChange()
 	}
+	if prior != nil && prior.plan.member.catalogRevision == b.plan.member.catalogRevision {
+		b.schemaKey = prior.schemaKey
+	} else {
+		b.schemaKey = uuid.NewString()
+	}
 	b.baseline, err = s.ctrl.readApplyBaseline(ctx, &b.plan)
 	if err != nil {
 		return nil, nil, policy, err
@@ -109,6 +129,7 @@ func (s *resourceEditorSession) loadSnapshot(ctx context.Context, proof Extensio
 		scope = append(scope, resourcev2.ScopeEntry{Dimension: safeReviewText(entry.Dimension), Value: safeReviewText(entry.Value)})
 	}
 	event := map[string]any{
+		"schemaKey": b.schemaKey,
 		"event": "session", "text": text, "editable": true, "sourceReceipt": b.receipt(), "snapshotId": b.id,
 		"target": resourceEditorTarget{Provider: safeReviewText(address.Provider), Connection: safeReviewText(b.plan.request.Route.Connection),
 			Type: safeReviewText(address.Type), Name: safeReviewText(address.ID), Scope: scope,
@@ -175,8 +196,8 @@ func (s *resourceEditorSession) rebind(ctx context.Context, proof ExtensionRootP
 		return err
 	}
 	s.layoutMu.Lock()
-	defer s.layoutMu.Unlock()
 	if s.ctx.Err() != nil || next.ctx.Err() != nil || context.Cause(prior.ctx) != errResourceEditorAdvanced {
+		s.layoutMu.Unlock()
 		next.release()
 		return unavailableResourceChange()
 	}
@@ -184,18 +205,22 @@ func (s *resourceEditorSession) rebind(ctx context.Context, proof ExtensionRootP
 	s.surface.place(nil)
 	s.mu.Lock()
 	s.snapshot, s.policy, s.frozen = next, policy, false
+	needsSchema := s.sentSchema != next.schemaKey
 	s.mu.Unlock()
 	prior.release()
-	if s.ready {
-		if !s.surface.send(initial) {
-			s.cancel()
-			return unavailableResourceChange()
-		}
-	} else {
+	ready := s.ready
+	if !ready {
 		s.initial = initial
 	}
 	s.watchSnapshot(next)
-	if prior.plan.member.catalogRevision != next.plan.member.catalogRevision && s.ready {
+	s.layoutMu.Unlock()
+	if ready && !s.sendSnapshot(next, initial) {
+		if s.snapshotCurrent(next) {
+			s.cancel()
+		}
+		return unavailableResourceChange()
+	}
+	if ready && needsSchema {
 		go s.resolveSchema(next)
 	}
 	return nil

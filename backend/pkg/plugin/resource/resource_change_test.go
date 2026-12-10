@@ -145,21 +145,27 @@ func changeWindowContext(ctx context.Context) context.Context {
 }
 
 type changeSurface struct {
-	events chan map[string]any
-	hides  atomic.Int32
-	closes atomic.Int32
+	events         chan map[string]any
+	hides          atomic.Int32
+	closes         atomic.Int32
+	refuseGeometry bool
 }
 
 func (s *changeSurface) place(rect *resourceEditorRect) int {
 	if rect == nil {
 		s.hides.Add(1)
+	} else if s.refuseGeometry {
+		return 0
 	}
 	return 1
 }
 
 func (s *changeSurface) close() { s.closes.Add(1) }
 
-func (s *changeSurface) send(packet any) bool {
+func (s *changeSurface) send(packet any, current func() bool) bool {
+	if current != nil && !current() {
+		return false
+	}
 	s.events <- packet.(map[string]any)
 	return true
 }

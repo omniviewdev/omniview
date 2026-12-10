@@ -300,7 +300,7 @@ func (r *resourceEditors) clear() {
 
 type resourceEditorSurface interface {
 	place(*resourceEditorRect) int // 1: placed, 2: independently verified native focus change
-	send(any) bool
+	send(any, func() bool) bool // optional authorization checked on the native delivery turn
 	close()
 }
 
@@ -334,6 +334,7 @@ type resourceEditorSession struct {
 	mu                  sync.Mutex
 	snapshot            *resourceEditorSnapshot
 	policy              resourceEditorPolicyView
+	sentSchema          string
 	lease, revokedLease string
 	revokedAttempt      uint32
 	lastRequest         uint32
@@ -344,10 +345,10 @@ type resourceEditorSession struct {
 	frozen, rebinding   bool
 	readDenied          bool
 
-	layoutMu   sync.Mutex
-	revision   uint32
-	initial    map[string]any
-	ready      bool
+	layoutMu sync.Mutex
+	revision uint32
+	initial  map[string]any
+	ready    bool
 }
 
 func (c *controller) openResourceEditor(ctx context.Context, owner string, window *application.WebviewWindow, request resourceEditorOpen) (retErr error) {
@@ -419,7 +420,7 @@ func (s *resourceEditorSession) place(revision uint32, rect *resourceEditorRect)
 		s.visibility(false)
 	} else {
 		s.mu.Lock()
-		usable := !s.readDenied && s.snapshot != nil && s.snapshot.ctx.Err() == nil
+		usable := !s.rebinding && s.snapshotCurrentLocked(s.snapshot)
 		s.mu.Unlock()
 		if !usable {
 			return unavailableResourceChange()
@@ -428,7 +429,7 @@ func (s *resourceEditorSession) place(revision uint32, rect *resourceEditorRect)
 	flags := s.surface.place(rect)
 	if flags&1 == 0 {
 		s.mu.Lock()
-		usable := !s.readDenied && s.ctx.Err() == nil && s.snapshot != nil && s.snapshot.ctx.Err() == nil
+		usable := !s.rebinding && s.snapshotCurrentLocked(s.snapshot)
 		s.mu.Unlock()
 		if rect != nil && usable {
 			return errResourceEditorLayoutUnsupported
@@ -446,7 +447,7 @@ func (s *resourceEditorSession) place(revision uint32, rect *resourceEditorRect)
 
 func (s *resourceEditorSession) visibility(visible bool) {
 	s.mu.Lock()
-	visible = visible && !s.readDenied && s.ctx.Err() == nil && s.snapshot != nil && s.snapshot.ctx.Err() == nil
+	visible = visible && !s.rebinding && s.snapshotCurrentLocked(s.snapshot)
 	if (s.lease != "") == visible {
 		s.mu.Unlock()
 		return
@@ -482,14 +483,14 @@ func (s *resourceEditorSession) sendVisibility() {
 	policy := s.policy
 	s.focus, s.revokedLease, s.revokedAttempt = false, "", 0
 	s.mu.Unlock()
-	s.surface.send(map[string]any{"event": "visibility", "lease": lease, "selected": selected})
+	s.surface.send(map[string]any{"event": "visibility", "lease": lease, "selected": selected}, nil)
 	if revoked != "" {
 		s.sendResult(revoked, attempt, "REVIEW_CANCELLED")
 	}
 	if lease != "" {
 		s.sendPolicy(lease, policy)
 		if focus {
-			s.surface.send(map[string]any{"event": "focus", "lease": lease})
+			s.surface.send(map[string]any{"event": "focus", "lease": lease}, nil)
 		}
 	}
 }
@@ -507,8 +508,13 @@ func (s *resourceEditorSession) resolveSchema(b *resourceEditorSnapshot) {
 	if err != nil || schema.Document == nil || len(schema.Document.Schema) > maxResourceChangeBytes/2 {
 		return
 	}
-	if _, err := s.ctrl.extensionRootMember(ctx, plan.proof, &plan.member); err == nil {
-		s.surface.send(map[string]any{"event": "schema", "schema": schema.Document.Schema})
+	if _, err := s.ctrl.extensionRootMember(ctx, plan.proof, &plan.member); err == nil &&
+		s.sendSnapshot(b, map[string]any{"event": "schema", "snapshotId": b.id, "schemaKey": b.schemaKey, "schema": schema.Document.Schema}) {
+		s.mu.Lock()
+		if s.snapshot == b {
+			s.sentSchema = b.schemaKey
+		}
+		s.mu.Unlock()
 	}
 }
 
@@ -551,12 +557,12 @@ func (s *resourceEditorSession) run() {
 				s.mu.Lock()
 				b := s.snapshot
 				s.mu.Unlock()
-				if b.ctx.Err() == nil && !s.surface.send(s.initial) {
-					s.layoutMu.Unlock()
-					return
-				}
+				initial := s.initial
 				s.initial, s.ready = nil, true
 				s.layoutMu.Unlock()
+				if b.ctx.Err() == nil && !s.sendSnapshot(b, initial) && s.snapshotCurrent(b) {
+					return
+				}
 				ready = true
 				startup.Stop()
 				s.sendVisibility()

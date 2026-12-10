@@ -62,7 +62,7 @@ type resourceEditorPreview struct {
 }
 
 func (s *resourceEditorSession) validLeaseLocked(lease string) bool {
-	return lease != "" && s.lease == lease && !s.readDenied && s.ctx.Err() == nil && s.snapshot != nil && s.snapshot.ctx.Err() == nil
+	return lease != "" && s.lease == lease && !s.rebinding && s.snapshotCurrentLocked(s.snapshot)
 }
 
 func (s *resourceEditorSession) currentLease(lease string) bool {
@@ -268,10 +268,20 @@ func (s *resourceEditorSession) apply(a *resourceEditorAttempt, action, text str
 		return
 	}
 	a.cancel()
+	current := func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.snapshot == b && s.preview == review && s.validLeaseLocked(review.lease) &&
+			s.window.inspect(s.visit, false) && time.Now().Before(review.expires)
+	}
 	if !s.surface.send(map[string]any{"event": "preview", "lease": a.lease, "requestId": a.id, "previewId": review.id,
 		"beforeText": beforeText, "effectiveText": effectiveText,
-		"changes": diff.Changes, "differences": diff.Differences, "retained": diff.Retained}) {
-		s.discardReview(review, "RESOURCE_LIMIT")
+		"changes": diff.Changes, "differences": diff.Differences, "retained": diff.Retained}, current) {
+		code := "REVIEW_CANCELLED"
+		if current() {
+			code = "RESOURCE_LIMIT"
+		}
+		s.discardReview(review, code)
 	}
 }
 
@@ -381,7 +391,7 @@ func (s *resourceEditorSession) fence(ctx context.Context, a *resourceEditorAtte
 }
 
 func (s *resourceEditorSession) sendResult(lease string, id uint32, code string) {
-	s.surface.send(map[string]any{"event": "result", "lease": lease, "requestId": id, "code": code})
+	s.surface.send(map[string]any{"event": "result", "lease": lease, "requestId": id, "code": code}, nil)
 }
 
 func (s *resourceEditorSession) report(a *resourceEditorAttempt, err error) {
@@ -413,7 +423,7 @@ func (s *resourceEditorSession) report(a *resourceEditorAttempt, err error) {
 func (s *resourceEditorSession) sendPolicy(lease string, policy resourceEditorPolicyView) {
 	event := map[string]any{"event": "policy", "lease": lease}
 	policy.appendTo(event)
-	s.surface.send(event)
+	s.surface.send(event, nil)
 }
 
 func (s *resourceEditorSession) refreshPolicy(b *resourceEditorSnapshot) {
@@ -456,7 +466,7 @@ func (s *resourceEditorSession) changePolicy(a *resourceEditorAttempt, packet re
 	if s.end(a, false) {
 		event := map[string]any{"event": "policy", "lease": a.lease, "requestId": a.id}
 		policy.appendTo(event)
-		s.surface.send(event)
+		s.surface.send(event, nil)
 		s.signalVisibility()
 	}
 }

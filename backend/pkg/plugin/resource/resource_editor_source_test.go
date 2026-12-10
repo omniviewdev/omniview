@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/stretchr/testify/require"
 )
@@ -197,4 +198,20 @@ func TestResourceEditorHideDuringPreflightReturnsNotDispatched(t *testing.T) {
 	require.Equal(t, confirm.RequestID, response["requestId"])
 	require.Equal(t, confirm.Lease, response["lease"])
 	require.Zero(t, f.p.commits.Load())
+}
+
+func TestResourceEditorLayoutFallbackRequiresLiveSnapshot(t *testing.T) {
+	f := newChangeFixture(t, "native::Pod", nil)
+	s, _ := f.session(t)
+	s.surface.(*changeSurface).refuseGeometry = true
+	rect := &resourceEditorRect{}
+	code := func(revision uint32) string {
+		var err *apperror.AppError
+		require.ErrorAs(t, publicResourceChangeError(s.place(revision, rect)), &err)
+		return err.Code
+	}
+	require.Equal(t, "LAYOUT_UNSUPPORTED", code(1))
+	require.Equal(t, "UNAVAILABLE", code(1), "a replayed rectangle must not authorize fallback")
+	f.advance(t)
+	require.Equal(t, "UNAVAILABLE", code(2), "a hidden stale proof must not authorize fallback")
 }

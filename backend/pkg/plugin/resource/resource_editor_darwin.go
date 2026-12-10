@@ -67,13 +67,13 @@ func (e *cocoaResourceEditor) place(rect *resourceEditorRect) int {
 	})
 }
 
-func (e *cocoaResourceEditor) send(packet any) bool {
+func (e *cocoaResourceEditor) send(packet any, current func() bool) bool {
 	data, err := json.Marshal(packet)
 	if err != nil || len(data) == 0 || len(data) > maxResourceChangeBytes {
 		return false
 	}
 	return application.InvokeSyncWithResult(func() bool {
-		return e.pointer != nil && e.session.ctx.Err() == nil &&
+		return e.pointer != nil && e.session.ctx.Err() == nil && (current == nil || current()) &&
 			C.ovInlineEditorSend(e.pointer, unsafe.Pointer(unsafe.SliceData(data)), C.size_t(len(data))) != 0
 	})
 }
