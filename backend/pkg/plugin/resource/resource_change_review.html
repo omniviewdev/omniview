@@ -12,7 +12,8 @@
     main, section, article { display: grid; gap: .75rem; }
     h1 { font-size: 1.5rem; }
     h2 { font-size: 1.15rem; }
-    h3 { font-size: 1rem; overflow-wrap: anywhere; }
+    h3 { font-size: 1rem; }
+    .field-path { white-space: pre-wrap; overflow-wrap: anywhere; }
     dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .35rem 1rem; margin: 0; }
     dt { font-weight: 600; }
     dd { margin: 0; overflow-wrap: anywhere; }
@@ -44,7 +45,7 @@
       <h2>Server dry-run changes</h2>
       {{range .Changes}}
       <article>
-        <h3>{{.Path}}</h3>
+        <h3 class="field-path">{{.Path}}</h3>
         <div class="comparison">
           <div><strong>Saved value</strong><pre>{{if .Before}}{{.Before}}{{else}}Not present{{end}}</pre></div>
           <div><strong>Predicted value</strong><pre>{{if .After}}{{.After}}{{else}}Not present{{end}}</pre></div>
@@ -58,7 +59,7 @@
     <section aria-label="Retained fields">
       <h2>Fields the server keeps</h2>
       <p>These fields were removed in the draft and remain in the prediction.</p>
-      <ul>{{range .}}<li>{{.}}</li>{{end}}</ul>
+      <ul>{{range .}}<li class="field-path">{{.}}</li>{{end}}</ul>
     </section>
     {{end}}
     {{with .DraftDifferences}}
@@ -66,7 +67,7 @@
       <h2>Draft values that differ from the prediction</h2>
       {{range .}}
       <article>
-        <h3>{{.Path}}</h3>
+        <h3 class="field-path">{{.Path}}</h3>
         <div class="comparison">
           <div><strong>Draft value</strong><pre>{{.Before}}</pre></div>
           <div><strong>Predicted value</strong><pre>{{.After}}</pre></div>

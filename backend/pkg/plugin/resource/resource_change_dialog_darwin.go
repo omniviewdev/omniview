@@ -23,7 +23,13 @@ static void *ovResourceReviewShow(void *nativeParent, const char *detail, size_t
 		[alert addButtonWithTitle:@"Cancel"];
 		[alert addButtonWithTitle:@"Apply changes"].keyEquivalent = @"";
 		[alert beginSheetModalForWindow:parent completionHandler:^(NSModalResponse response) {
-			ovResourceReviewAnswer(handle, response == NSAlertSecondButtonReturn);
+			int accepted = response == NSAlertSecondButtonReturn;
+			if (accepted) {
+				// Hide the diff before Go can block on provider I/O. The
+				// parent stays alive so its close hook can still revoke consent.
+				[parent orderOut:nil];
+			}
+			ovResourceReviewAnswer(handle, accepted);
 		}];
 		return (__bridge_retained void *)alert;
 	}

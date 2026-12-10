@@ -41,7 +41,6 @@ type resourceReviewPage struct {
 	Changes, DraftDifferences               []resourceReviewDifference
 	Retained                                []string
 	Draft, ReadyEvent, RequestEvent, Nonce   string
-	remaining                               int
 }
 
 type resourceReviewDifference struct{ Path, Before, After string }
@@ -54,7 +53,7 @@ func (c *controller) showResourceChangeReview(ctx context.Context, prepared *pre
 	if c.app == nil {
 		return unavailableResourceChange()
 	}
-	page, err := buildResourceReviewPage(prepared)
+	page, err := buildResourceReviewPage(ctx, prepared)
 	if err != nil {
 		return err
 	}
@@ -140,7 +139,7 @@ func resourceReviewContextError(ctx context.Context, review *resourceChangeRevie
 	return ctx.Err()
 }
 
-func buildResourceReviewPage(prepared *preparedResourceChange) (resourceReviewPage, error) {
+func buildResourceReviewPage(ctx context.Context, prepared *preparedResourceChange) (resourceReviewPage, error) {
 	plan := prepared.review.plan
 	req := plan.request
 	address := req.Reference.Address
@@ -149,7 +148,6 @@ func buildResourceReviewPage(prepared *preparedResourceChange) (resourceReviewPa
 		Type: safeReviewText(address.Type), Name: safeReviewText(address.ID), Scope: "Cluster-scoped",
 		Representation: safeReviewText(req.Representation.ID + " (" + req.Representation.Revision + ")"),
 		Kind: safeReviewText(prepared.before.Map["kind"].String), APIVersion: safeReviewText(prepared.before.Map["apiVersion"].String),
-		remaining: maxResourceReviewHTML,
 	}
 	if len(address.Scope) != 0 {
 		var scope strings.Builder
@@ -163,10 +161,23 @@ func buildResourceReviewPage(prepared *preparedResourceChange) (resourceReviewPa
 		}
 		page.Scope = scope.String()
 	}
-	page.Draft = resourceReviewJSON(req.Input, true)
-	page.remaining -= len(page.Draft)
-	if page.remaining < 0 || !page.diff("", &prepared.before, &prepared.preview) || !page.compareRequested("", prepared.before, req.Input, prepared.preview) {
-		return resourceReviewPage{}, errResourceReviewLimit
+	walk := resourceReviewWalk{ctx: ctx, review: prepared.review, page: &page, remaining: maxResourceReviewHTML}
+	draft, err := walk.formatValue(req.Input)
+	if err != nil {
+		return resourceReviewPage{}, err
+	}
+	if err := walk.charge(len(draft)); err != nil {
+		return resourceReviewPage{}, err
+	}
+	page.Draft = draft
+	// Validated values fit this stack. Traversal reuses its slots across
+	// siblings and only escapes ancestors when emitting a displayed path.
+	var path [resourcev2.MaxValueDepth + 1]reviewPathPart
+	if err := walk.diff(path[:0], &prepared.before, &prepared.preview); err != nil {
+		return resourceReviewPage{}, err
+	}
+	if err := walk.compareRequested(path[:0], prepared.before, req.Input, prepared.preview); err != nil {
+		return resourceReviewPage{}, err
 	}
 	return page, nil
 }
@@ -203,64 +214,117 @@ func (b *resourceReviewHTMLBuffer) WriteString(s string) (int, error) {
 	return b.Builder.WriteString(s)
 }
 
-func reviewPath(parent, key string) string {
-	return parent + "/" + strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1")
+type resourceReviewWalk struct {
+	ctx       context.Context
+	review    *resourceChangeReview
+	page      *resourceReviewPage
+	remaining int
 }
 
-func (p *resourceReviewPage) diff(path string, before, after *resourcev2.Value) bool {
+func (w *resourceReviewWalk) check() error {
+	return resourceReviewContextError(w.ctx, w.review)
+}
+
+func (w *resourceReviewWalk) charge(bytes int) error {
+	w.remaining -= bytes
+	if w.remaining < 0 {
+		return errResourceReviewLimit
+	}
+	return nil
+}
+
+type reviewPathPart struct {
+	key   string
+	index int // -1 if this component names a field rather than a list item
+}
+
+func reviewField(key string) reviewPathPart { return reviewPathPart{key: key, index: -1} }
+
+var reviewPointerEscapes = strings.NewReplacer("~", "~0", "/", "~1")
+
+func quoteReviewPath(path []reviewPathPart) string {
+	var pointer strings.Builder
+	var number [20]byte
+	for _, part := range path {
+		pointer.WriteByte('/')
+		if part.index >= 0 {
+			pointer.Write(strconv.AppendInt(number[:0], int64(part.index), 10))
+		} else {
+			reviewPointerEscapes.WriteString(&pointer, part.key)
+		}
+	}
+	return strconv.Quote(pointer.String())
+}
+
+func (w *resourceReviewWalk) diff(path []reviewPathPart, before, after *resourcev2.Value) error {
+	if err := w.check(); err != nil {
+		return err
+	}
 	if before != nil && after != nil && before.Kind == after.Kind {
 		switch before.Kind {
 		case "map":
 			for _, key := range slices.Sorted(maps.Keys(before.Map)) {
 				old := before.Map[key]
 				next, exists := after.Map[key]
-				if !p.diff(reviewPath(path, key), &old, reviewValueIf(next, exists)) {
-					return false
+				if err := w.diff(append(path, reviewField(key)), &old, reviewValueIf(next, exists)); err != nil {
+					return err
 				}
 			}
 			for _, key := range slices.Sorted(maps.Keys(after.Map)) {
+				if err := w.check(); err != nil {
+					return err
+				}
 				if _, existed := before.Map[key]; !existed {
 					next := after.Map[key]
-					if !p.diff(reviewPath(path, key), nil, &next) {
-						return false
+					if err := w.diff(append(path, reviewField(key)), nil, &next); err != nil {
+						return err
 					}
 				}
 			}
-			return true
+			return nil
 		case "list":
 			for i := range max(len(before.List), len(after.List)) {
-				if !p.diff(reviewPath(path, strconv.Itoa(i)), reviewValueAt(before.List, i), reviewValueAt(after.List, i)) {
-					return false
+				if err := w.diff(append(path, reviewPathPart{index: i}), reviewValueAt(before.List, i), reviewValueAt(after.List, i)); err != nil {
+					return err
 				}
 			}
-			return true
+			return nil
 		default:
 			if sameReviewScalar(*before, *after) {
-				return true
+				return nil
 			}
 		}
 	}
-	return p.addDifference(&p.Changes, path, before, after)
+	return w.addDifference(&w.page.Changes, path, before, after)
 }
 
-func (p *resourceReviewPage) addDifference(rows *[]resourceReviewDifference, path string, before, after *resourcev2.Value) bool {
-	difference := resourceReviewDifference{Path: safeReviewText(path), Before: "(absent)", After: "(absent)"}
+func (w *resourceReviewWalk) addDifference(rows *[]resourceReviewDifference, path []reviewPathPart, before, after *resourcev2.Value) error {
+	difference := resourceReviewDifference{Path: quoteReviewPath(path), Before: "(absent)", After: "(absent)"}
+	if err := w.charge(len(difference.Path) + 64); err != nil {
+		return err
+	}
+	var err error
 	if before != nil {
-		difference.Before = resourceReviewJSON(*before, true)
+		difference.Before, err = w.formatValue(*before)
+		if err != nil {
+			return err
+		}
 	}
 	if after != nil {
-		difference.After = resourceReviewJSON(*after, true)
+		difference.After, err = w.formatValue(*after)
+		if err != nil {
+			return err
+		}
 	}
 	if before != nil && after != nil && before.Kind != after.Kind && difference.Before == difference.After {
 		difference.Before += " (" + before.Kind + ")"
 		difference.After += " (" + after.Kind + ")"
 	}
-	p.remaining -= len(difference.Path) + len(difference.Before) + len(difference.After) + 64
-	if p.remaining < 0 {
-		return false
+	if err := w.charge(len(difference.Before) + len(difference.After)); err != nil {
+		return err
 	}
 	*rows = append(*rows, difference)
-	return true
+	return nil
 }
 
 func reviewValueIf(v resourcev2.Value, present bool) *resourcev2.Value {
@@ -277,77 +341,94 @@ func reviewValueAt(list []resourcev2.Value, i int) *resourcev2.Value {
 	return &list[i]
 }
 
-func (p *resourceReviewPage) compareRequested(path string, before, draft, preview resourcev2.Value) bool {
+func (w *resourceReviewWalk) compareRequested(path []reviewPathPart, before, draft, preview resourcev2.Value) error {
+	if err := w.check(); err != nil {
+		return err
+	}
 	if draft.Kind != "map" || preview.Kind != "map" {
 		// Without SSA topology the host cannot pair list members by index.
 		// Show the exact differing values, including whole lists.
-		return sameReviewValue(draft, preview) || p.addDifference(&p.DraftDifferences, path, &draft, &preview)
+		equal, err := w.sameValue(draft, preview)
+		if err != nil || equal {
+			return err
+		}
+		return w.addDifference(&w.page.DraftDifferences, path, &draft, &preview)
 	}
 	for _, key := range slices.Sorted(maps.Keys(preview.Map)) {
-		if path == "" && key == "status" || path == "/metadata" && resourceReviewServerMetadata(key) {
+		if err := w.check(); err != nil {
+			return err
+		}
+		if skipReviewRequestedField(path, key) {
 			continue
 		}
-		predicted := preview.Map[key]
-		child := reviewPath(path, key)
-		requested, present := draft.Map[key]
-		if present {
-			if !p.compareRequested(child, before.Map[key], requested, predicted) {
-				return false
+		if requested, present := draft.Map[key]; present {
+			if err := w.compareRequested(append(path, reviewField(key)), before.Map[key], requested, preview.Map[key]); err != nil {
+				return err
 			}
-			continue
+		} else if _, existed := before.Map[key]; existed {
+			label := quoteReviewPath(append(path, reviewField(key)))
+			if err := w.charge(len(label) + 16); err != nil {
+				return err
+			}
+			w.page.Retained = append(w.page.Retained, label)
 		}
-		if _, existed := before.Map[key]; !existed {
-			continue
-		}
-		child = safeReviewText(child)
-		p.remaining -= len(child) + 16
-		if p.remaining < 0 {
-			return false
-		}
-		p.Retained = append(p.Retained, child)
 	}
 	for _, key := range slices.Sorted(maps.Keys(draft.Map)) {
-		if path == "" && key == "status" || path == "/metadata" && resourceReviewServerMetadata(key) {
+		if err := w.check(); err != nil {
+			return err
+		}
+		if skipReviewRequestedField(path, key) {
 			continue
 		}
 		if _, exists := preview.Map[key]; !exists {
 			requested := draft.Map[key]
-			if !p.addDifference(&p.DraftDifferences, reviewPath(path, key), &requested, nil) {
-				return false
+			if err := w.addDifference(&w.page.DraftDifferences, append(path, reviewField(key)), &requested, nil); err != nil {
+				return err
 			}
 		}
 	}
-	return true
+	return nil
 }
 
-func sameReviewValue(a, b resourcev2.Value) bool {
+func skipReviewRequestedField(path []reviewPathPart, key string) bool {
+	return len(path) == 0 && key == "status" ||
+		len(path) == 1 && path[0].key == "metadata" && resourceReviewServerMetadata(key)
+}
+
+func (w *resourceReviewWalk) sameValue(a, b resourcev2.Value) (bool, error) {
+	if err := w.check(); err != nil {
+		return false, err
+	}
 	if a.Kind != b.Kind {
-		return false
+		return false, nil
 	}
 	switch a.Kind {
 	case "map":
 		if len(a.Map) != len(b.Map) {
-			return false
+			return false, nil
 		}
 		for key, x := range a.Map {
 			y, present := b.Map[key]
-			if !present || !sameReviewValue(x, y) {
-				return false
+			if !present {
+				return false, nil
+			}
+			if equal, err := w.sameValue(x, y); err != nil || !equal {
+				return false, err
 			}
 		}
 	case "list":
 		if len(a.List) != len(b.List) {
-			return false
+			return false, nil
 		}
 		for i, x := range a.List {
-			if !sameReviewValue(x, b.List[i]) {
-				return false
+			if equal, err := w.sameValue(x, b.List[i]); err != nil || !equal {
+				return false, err
 			}
 		}
 	default:
-		return sameReviewScalar(a, b)
+		return sameReviewScalar(a, b), nil
 	}
-	return true
+	return true, nil
 }
 
 func sameReviewScalar(a, b resourcev2.Value) bool {
@@ -365,19 +446,24 @@ func resourceReviewServerMetadata(key string) bool {
 }
 
 // The values were already validated. Write exact numbers rather than passing them through JavaScript.
-func resourceReviewJSON(value resourcev2.Value, indent bool) string {
-	compact := appendResourceReviewJSON(nil, value)
-	if indent {
-		var formatted bytes.Buffer
-		if json.Indent(&formatted, compact, "", "  ") == nil {
-			return safeReviewText(formatted.String())
-		}
+func (w *resourceReviewWalk) formatValue(value resourcev2.Value) (string, error) {
+	compact, err := w.appendJSON(nil, value)
+	if err != nil {
+		return "", err
 	}
-	return safeReviewText(string(compact))
+	var formatted bytes.Buffer
+	if err := json.Indent(&formatted, compact, "", "  "); err != nil {
+		return "", err
+	}
+	return safeReviewText(formatted.String()), nil
 }
 
-func appendResourceReviewJSON(out []byte, v resourcev2.Value) []byte {
+func (w *resourceReviewWalk) appendJSON(out []byte, v resourcev2.Value) ([]byte, error) {
+	if err := w.check(); err != nil {
+		return nil, err
+	}
 	quote := func(text string) { encoded, _ := json.Marshal(text); out = append(out, encoded...) }
+	var err error
 	switch v.Kind {
 	case "map":
 		out = append(out, '{')
@@ -386,34 +472,45 @@ func appendResourceReviewJSON(out []byte, v resourcev2.Value) []byte {
 				out = append(out, ',')
 			}
 			quote(key)
-			out = appendResourceReviewJSON(append(out, ':'), v.Map[key])
+			out, err = w.appendJSON(append(out, ':'), v.Map[key])
+			if err != nil {
+				return nil, err
+			}
 		}
-		return append(out, '}')
+		return append(out, '}'), nil
 	case "list":
 		out = append(out, '[')
 		for i, item := range v.List {
 			if i != 0 {
 				out = append(out, ',')
 			}
-			out = appendResourceReviewJSON(out, item)
+			out, err = w.appendJSON(out, item)
+			if err != nil {
+				return nil, err
+			}
 		}
-		return append(out, ']')
+		return append(out, ']'), nil
 	case "null":
-		return append(out, "null"...)
+		return append(out, "null"...), nil
 	case "bool":
-		return strconv.AppendBool(out, v.Bool)
+		return strconv.AppendBool(out, v.Bool), nil
 	case "int64":
-		return append(out, v.Int...)
+		return append(out, v.Int...), nil
 	case "uint64":
-		return append(out, v.Uint...)
+		return append(out, v.Uint...), nil
 	case "double":
-		return strconv.AppendFloat(out, v.Double, 'g', -1, 64)
+		if math.Abs(v.Double) >= 1<<53 {
+			// Every finite double this wide is integral. Shortest round-trip
+			// notation may denote a nearby integer instead of this exact one.
+			return append(strconv.AppendFloat(out, v.Double, 'f', 0, 64), '.', '0'), nil
+		}
+		return strconv.AppendFloat(out, v.Double, 'g', -1, 64), nil
 	case "timestamp":
 		quote(v.Timestamp)
 	default: // string, the only remaining validated value kind
 		quote(v.String)
 	}
-	return out
+	return out, nil
 }
 
 // Explicitly show bidi controls instead of letting manifest data reorder review labels.

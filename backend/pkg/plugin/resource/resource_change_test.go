@@ -6,7 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"html"
 	"math"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -262,21 +265,29 @@ func TestResourceChangeRetiresReservationWhenPrepareRejects(t *testing.T) {
 	require.Zero(t, f.p.previews.Load())
 }
 
-func TestResourceChangeReviewCloseWinsQueuedAssent(t *testing.T) {
-	f := newChangeFixture(t, "native::Pod", nil)
-	f.ctrl.resourceChangePrompt = func(ctx context.Context, prepared *preparedResourceChange, confirm func() error) error {
-		answer := make(chan bool, 1)
-		answer <- true
-		review := prepared.review
-		f.ctrl.changes.finish(review.owner, review)
-		if err := waitResourceReviewAssent(ctx, review, answer); err != nil {
-			return err
-		}
-		return confirm()
+func TestResourceChangeWithdrawalWinsQueuedAssent(t *testing.T) {
+	for _, withdrawal := range []string{"close", "discard"} {
+		t.Run(withdrawal, func(t *testing.T) {
+			f := newChangeFixture(t, "native::Pod", nil)
+			f.ctrl.resourceChangePrompt = func(ctx context.Context, prepared *preparedResourceChange, confirm func() error) error {
+				answer := make(chan bool, 1)
+				answer <- true
+				review := prepared.review
+				if withdrawal == "discard" {
+					require.NoError(t, f.wrapper.ReviewResourceChange(f.ctx, reviewJSON(t, resourceChangeReviewRequest{Discard: f.input.ReviewID})))
+				} else {
+					f.ctrl.changes.finish(review.owner, review)
+				}
+				if err := waitResourceReviewAssent(ctx, review, answer); err != nil {
+					return err
+				}
+				return confirm()
+			}
+			f.reserve(t)
+			requireChangeError(t, "REVIEW_CANCELLED", f.wrapper.ReviewResourceChange(f.ctx, reviewJSON(t, resourceChangeReviewRequest{Prepare: &f.input})))
+			require.Zero(t, f.p.commits.Load())
+		})
 	}
-	f.reserve(t)
-	requireChangeError(t, "REVIEW_CANCELLED", f.wrapper.ReviewResourceChange(f.ctx, reviewJSON(t, resourceChangeReviewRequest{Prepare: &f.input})))
-	require.Zero(t, f.p.commits.Load())
 }
 
 func TestResourceChangeReviewShowsRetainedListAndEscapesMarkup(t *testing.T) {
@@ -295,20 +306,123 @@ func TestResourceChangeReviewShowsRetainedListAndEscapesMarkup(t *testing.T) {
 	}
 	saved := manifest(container("app"), container(hostile))
 	draft := manifest(container("app"))
-	page, err := buildResourceReviewPage(&preparedResourceChange{
-		review: &resourceChangeReview{plan: &resourceChangePlan{request: resourcev2.ApplyRequest{Input: draft}}},
-		before: saved, preview: saved,
-	})
+	page, err := buildResourceReviewPage(context.Background(), reviewPageFixture(saved, draft, saved))
 	require.NoError(t, err)
 	require.Empty(t, page.Changes)
 	require.Len(t, page.DraftDifferences, 1)
-	require.Equal(t, "/spec/containers", page.DraftDifferences[0].Path)
+	require.Equal(t, `"/spec/containers"`, page.DraftDifferences[0].Path)
 	require.NotContains(t, page.DraftDifferences[0].Before, "onerror")
 	require.Contains(t, page.DraftDifferences[0].After, "onerror")
 	html, err := renderResourceReviewPage(&page)
 	require.NoError(t, err)
 	require.NotContains(t, html, hostile)
 	require.Contains(t, html, "onerror=alert(1)")
+}
+
+func reviewPageFixture(before, draft, preview resourcev2.Value) *preparedResourceChange {
+	return &preparedResourceChange{
+		review: &resourceChangeReview{
+			lifetime: context.Background(),
+			plan:     &resourceChangePlan{request: resourcev2.ApplyRequest{Input: draft}},
+		},
+		before: before, preview: preview,
+	}
+}
+
+func TestResourceChangeReviewShowsExactWideDoubles(t *testing.T) {
+	draft := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+		"positive": {Kind: "double", Double: 1 << 60},
+		"negative": {Kind: "double", Double: -(1 << 60)},
+	}}
+	predicted := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+		"positive": {Kind: "int64", Int: "1152921504606846976"},
+		"negative": {Kind: "int64", Int: "-1152921504606846976"},
+	}}
+	page, err := buildResourceReviewPage(context.Background(), reviewPageFixture(predicted, draft, predicted))
+	require.NoError(t, err)
+	require.Contains(t, page.Draft, `"positive": 1152921504606846976.0`)
+	require.Contains(t, page.Draft, `"negative": -1152921504606846976.0`)
+	require.Equal(t, []resourceReviewDifference{
+		{Path: `"/negative"`, Before: "-1152921504606846976.0", After: "-1152921504606846976"},
+		{Path: `"/positive"`, Before: "1152921504606846976.0", After: "1152921504606846976"},
+	}, page.DraftDifferences)
+}
+
+func TestResourceChangeReviewDistinguishesWhitespaceInPointers(t *testing.T) {
+	manifest := func(keys []string, value string) resourcev2.Value {
+		fields := make(map[string]resourcev2.Value, len(keys))
+		for _, key := range keys {
+			fields[key] = resourcev2.Value{Kind: "string", String: value}
+		}
+		return resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+			"branch/~": {Kind: "map", Map: fields},
+		}}
+	}
+	keys := []string{"a b", "a  b", "a\tb", `a\tb`}
+	saved := manifest(keys, "saved")
+	draft := manifest(keys[:1], "requested")
+	predicted := manifest(keys, "predicted")
+	page, err := buildResourceReviewPage(context.Background(), reviewPageFixture(saved, draft, predicted))
+	require.NoError(t, err)
+	pointers := []string{`"/branch~1~0/a b"`, `"/branch~1~0/a  b"`, `"/branch~1~0/a\tb"`, `"/branch~1~0/a\\tb"`}
+	rendered := make([]string, 0, len(page.Changes))
+	for _, change := range page.Changes {
+		rendered = append(rendered, change.Path)
+	}
+	require.ElementsMatch(t, pointers, rendered)
+	require.ElementsMatch(t, pointers[1:], page.Retained)
+	content, err := renderResourceReviewPage(&page)
+	require.NoError(t, err)
+	for _, pointer := range pointers {
+		require.Contains(t, content, html.EscapeString(pointer))
+	}
+}
+
+type reviewTraversalCancellation struct {
+	context.Context
+	cancel    context.CancelFunc
+	remaining int
+}
+
+func (c *reviewTraversalCancellation) Err() error {
+	c.remaining--
+	if c.remaining == 0 {
+		c.cancel()
+	}
+	return c.Context.Err()
+}
+
+func TestResourceChangeReviewAbandonsTraversalOnSourceWithdrawal(t *testing.T) {
+	body := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+		"items": {Kind: "list", List: []resourcev2.Value{{Kind: "string", String: "item"}}},
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	prepared := reviewPageFixture(body, body, body)
+	prepared.review.lifetime = &reviewTraversalCancellation{Context: ctx, cancel: cancel, remaining: 5}
+	_, err := buildResourceReviewPage(context.Background(), prepared)
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+func BenchmarkResourceChangeReviewPaths(b *testing.B) {
+	for _, size := range []int{8, 4096} {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
+			fields := make(map[string]resourcev2.Value, 384)
+			for i := range 384 {
+				fields[strconv.Itoa(i)] = resourcev2.Value{Kind: "string", String: "unchanged"}
+			}
+			body := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+				strings.Repeat("x", size): {Kind: "map", Map: fields},
+			}}
+			prepared := reviewPageFixture(body, body, body)
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := buildResourceReviewPage(context.Background(), prepared); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
 }
 
 func TestResourceChangeRechecksAfterNativeAssent(t *testing.T) {
