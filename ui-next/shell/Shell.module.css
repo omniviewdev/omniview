@@ -80,4 +80,11 @@
     min-inline-size: 0;
     min-block-size: 0;
   }
+
+  .inlineDetailSlot > :global([data-inline-fallback]:not([hidden])) {
+    display: flex;
+    block-size: 100%;
+    min-inline-size: 0;
+    min-block-size: 0;
+  }
 }

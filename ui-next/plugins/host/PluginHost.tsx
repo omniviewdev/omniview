@@ -66,7 +66,7 @@ import {
 } from '../../shell';
 import type { ExtensionViewRoute, History, NavigationOrigin, TabRoute } from '../../shell/core/tabs';
 import type { PaletteState } from '../../shell/core/palette';
-import { InlineDetailContext } from '../../shell/InlineDetailSlot';
+import { InlineDetailContext, InlineDetailReadBoundary, useInlineDetailRead } from '../../shell/InlineDetailSlot';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
 import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../../shell/panel/operations';
@@ -1216,7 +1216,15 @@ function useDraftFlag(tabs: TabsStore, tabId: TabId, location: PageTab['location
  * The detail page's own component, as the list's: its data hook runs here with the route's parameters, and the scope lane's faces it answers are published for the frame to read. The tab's
  * title, glyph and path are not the hook's: the tab model gets them from the route and the definition (`describeDetail`), even before this component mounts.
  */
-function DetailContribution({ entry, route, page: pageId, frames, names, tabs, tabId, location, connections, entries, panelHost, historyHosts, connectionSettings, memory, selection, readIn, deletes, plugins }: OwnerPageProps & Pick<ListProps, 'deletes' | 'plugins'>) {
+type DetailContributionProps = OwnerPageProps & Pick<ListProps, 'deletes' | 'plugins'>;
+
+function DetailContribution(props: DetailContributionProps) {
+  return <InlineDetailReadBoundary tab={props.tabId} location={props.location}>
+    {withdrawn => <DetailContributionPage {...props} readWithdrawn={withdrawn} />}
+  </InlineDetailReadBoundary>;
+}
+
+function DetailContributionPage({ entry, route, page: pageId, frames, names, tabs, tabId, location, connections, entries, panelHost, historyHosts, connectionSettings, memory, selection, readIn, deletes, plugins, readWithdrawn }: DetailContributionProps & { readonly readWithdrawn: boolean }) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'detail') {
     throw new Error(`The plugin has no detail page "${pageId}"`);
@@ -1232,8 +1240,13 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const reviewRoute = admittedReviewRoute(page);
   const inlineEditor = useContext(InlineDetailContext) !== null && reviewRoute !== undefined && readIn !== undefined && connectionStore !== undefined;
   const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, ...(history === undefined ? {} : { history }), ...(connectionSettings === undefined ? {} : { settings: { connection: connectionSettings } }), ...(chosen === undefined ? {} : { scope: chosen }), ...(ask === undefined ? {} : { deleteResources: ask }), ...(inlineEditor ? { inlineResourceEditor: true as const } : {}) }), [entry.id, pageId, connection, params, panelHost, history, connectionSettings, chosen, ask, inlineEditor]);
-  const { scope, source, resourceReference, resourceChangeSource, unsaved } = page.usePage(context);
+  const { scope, source: observed, resourceReference, resourceChangeSource, unsaved } = page.usePage(context);
   useDraftFlag(tabs, tabId, location, unsaved, inlineEditor);
+  const { refresh, state: observedState } = observed;
+  const inlineRecord = inlineEditor && observedState.kind === 'ready' ? resourceChangeSource : undefined;
+  const inlineSource = useMemo(() => inlineEditorSource(plugins, host, location, reviewRoute, readIn, inlineRecord, refresh),
+    [plugins, host, location, reviewRoute, readIn, inlineRecord, refresh]);
+  const source = useInlineDetailRead(observed, inlineSource, tabId, location, readWithdrawn);
   const key = useMemo(() => resourceReference === undefined ? undefined : deleteIdentity(resourceReference), [resourceReference]);
   const [lastKey, setLastKey] = useState(key);
   if (key !== undefined && key !== lastKey) {
@@ -1244,14 +1257,11 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const requested = useSyncExternalStore(identity === undefined ? ABSENT.subscribe : deletes.subscribeReceipts, () => (
     readIn !== undefined && identity !== undefined && deletes.wasRequested(entry, readIn, identity)
   ));
-  const { refresh, refreshing, state, view } = source;
+  const { refreshing, state, view } = source;
   useReportSettled(detailSettled(source));
   useLayoutEffect(() => {
     bind(state.kind === 'ready' && view !== undefined ? { ready: !refreshing, scope: chosen, key, refresh } : null);
   }, [bind, state.kind, view, refreshing, chosen, key, refresh]);
-  const inlineRecord = inlineEditor && state.kind === 'ready' && !refreshing ? resourceChangeSource : undefined;
-  const inlineSource = useMemo(() => inlineEditorSource(plugins, host, location, reviewRoute, readIn, inlineRecord, refresh),
-    [plugins, host, location, reviewRoute, readIn, inlineRecord, refresh]);
   const guardedCommands = useGuardedHeader(view?.commands, entry.id);
   const outlets = useOwnerOutlets({ ...host, source }, entries, headingOf(page.definition, route.params));
   const { definition } = page;

@@ -185,7 +185,8 @@ function Body({ body, name, afterMainSections, notFoundAction, inlineEditor }: {
         return null;
       }
 
-      if (body.content.kind === 'manifest-editor' && inlineEditor !== undefined) {
+      if (body.content.kind === 'manifest-editor') {
+        if (inlineEditor === undefined) return <span role="status">Waiting for the current editor source…</span>;
         const { root } = inlineEditor;
         return <InlineDetailSlot key={`${root.viewId}/${root.viewGeneration}/${root.rowKey}`} source={inlineEditor} fallback={body.content.content} />;
       }

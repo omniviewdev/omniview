@@ -13,7 +13,7 @@ static NSString *const OVInlineObserverName = @"ovInlineShellLayout";
 static NSString *const OVInlineShellObserver = @"(() => {"
 	"globalThis.ovInlineStop?.();"
 	"const send = window.webkit.messageHandlers.ovInlineShellLayout;"
-	"const aperture = '[data-page-layer=\"shown\"] [data-shell-part=\"inlineDetailSlot\"]';"
+	"const aperture = '[data-page-layer=\"shown\"] [data-shell-part=\"inlineDetailSlot\"][data-inline-session]';"
 	"const inspect = '[data-shell-part=\"frame\"][data-rail][data-sidebar]';"
 	"const popovers = '[popover]:popover-open:not([role=\"tooltip\"])';"
 	"const modal = 'dialog[open], [data-ov-menu-popup]:not([popover]), [data-ov-part=\"popover\"]:not([popover])';"
@@ -30,12 +30,13 @@ static NSString *const OVInlineShellObserver = @"(() => {"
 	"  if (outlet !== next) { if (outlet) resize.unobserve(outlet); outlet = next; if (outlet) resize.observe(outlet); }"
 	"  const shell = outlet?.closest('[data-shell-part=\"window\"]');"
 	"  const pane = outlet?.closest(inspect);"
+	"  const session = outlet?.getAttribute('data-inline-session');"
 	"  if (!shell || !pane || document.hidden || outlet.closest('[hidden], [inert]') || !outlet.getClientRects().length ||"
-	"      shell.hasAttribute('data-resizing') || layerOn()) { publish([]); return; }"
+	"      session?.length !== 36 || shell.hasAttribute('data-resizing') || layerOn()) { publish([]); return; }"
 	"  const panel = shell.querySelector('[data-shell-part=\"panel\"]:not([hidden])');"
 	"  if (panel?.hasAttribute('data-maximized')) { publish([]); return; }"
 	"  const {x, y, width, height} = outlet.getBoundingClientRect();"
-	"  publish([x, y, width, height, innerWidth, innerHeight, Number(pane.hasAttribute('data-inspector')), panel?.getBoundingClientRect().height ?? 0]);"
+	"  publish([x, y, width, height, innerWidth, innerHeight, Number(pane.hasAttribute('data-inspector')), panel?.getBoundingClientRect().height ?? 0, session]);"
 	"}"
 	"const before = (event) => {"
 	"  if (event.newState === 'open' && event.target.matches('dialog, [popover]:not([role=\"tooltip\"])')) publish([]);"
@@ -44,7 +45,7 @@ static NSString *const OVInlineShellObserver = @"(() => {"
 	"const hidden = () => { if (document.hidden) publish([]); schedule(); };"
 	"const changes = new MutationObserver(() => { if (layerOn()) publish([]); schedule(); });"
 	"changes.observe(document.body, {childList:true, subtree:true, attributes:true, attributeFilter:["
-	"  'open','hidden','inert','popover','class','style','data-inspector','data-rail','data-sidebar','data-resizing','data-maximized','data-page-layer']});"
+	"  'open','hidden','inert','popover','class','style','data-inline-session','data-inspector','data-rail','data-sidebar','data-resizing','data-maximized','data-page-layer']});"
 	"document.addEventListener('beforetoggle', before, true);"
 	"document.addEventListener('toggle', schedule, true);"
 	"document.addEventListener('visibilitychange', hidden);"
@@ -70,7 +71,7 @@ static NSString *const OVInlineShellObserver = @"(() => {"
 @property(nonatomic, weak) WKWebView *shell;
 @property(nonatomic, strong) WKContentWorld *world;
 @property(nonatomic, strong) NSHashTable<OVInlineSlot *> *slots;
-@property(nonatomic, copy) NSArray<NSNumber *> *sample;
+@property(nonatomic, copy) NSArray *sample;
 - (void)stop;
 @end
 static NSString *const OVInlineSlotInvalidated = @"OVInlineSlotInvalidated";
@@ -99,15 +100,18 @@ static const CGFloat OVInlineBottom = 32 + 5 + 12;
 @property(nonatomic, weak) WKWebView *shell;
 @property(nonatomic, strong) WKWebView *editor;
 @property(nonatomic, strong) OVInlineSlotView *view;
+@property(nonatomic, copy) NSString *sessionID;
 @property(nonatomic, strong) NSMutableIndexSet *keys;
 @property(nonatomic) NSUInteger buttons;
 @property(nonatomic, strong) id monitor;
 @property(nonatomic, strong) OVInlineOverlayObserver *overlay;
 @property(nonatomic) BOOL resumeFocus;
+@property(nonatomic) BOOL hasPresented;
 - (BOOL)visible;
 - (BOOL)focused;
 - (void)invalidate;
 - (void)hide;
+- (BOOL)entryGesture;
 @end
 
 static WKWebView *ovInlineShell(NSView *view) {
@@ -127,9 +131,46 @@ static NSMapTable<NSWindow *, OVInlineSlot *> *ovInlineVisibleSlots(void) {
 }
 
 @implementation OVInlineSlot
+// This is native input evidence, not a flag supplied by a renderer or a claim about which resource it opened.
+static BOOL ovInlineTabChord(NSEvent *event) {
+	NSEventModifierFlags mods = event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption);
+	return event.keyCode == 48 && mods == NSEventModifierFlagControl;
+}
+
+static BOOL ovInlinePaletteChord(NSEvent *event) {
+	NSEventModifierFlags mods = event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption | NSEventModifierFlagShift);
+	return event.keyCode == 40 && mods == NSEventModifierFlagCommand;
+}
+
 - (BOOL)focused {
 	NSResponder *responder = self.window.firstResponder;
 	return [responder isKindOfClass:NSView.class] && [(NSView *)responder isDescendantOf:self.editor];
+}
+
+- (BOOL)entryGesture {
+	NSEvent *event = NSApp.currentEvent;
+	if (event.window != self.window) return NO;
+	NSTimeInterval age = NSProcessInfo.processInfo.systemUptime - event.timestamp;
+	if (age < 0 || age > 0.6) return NO;
+	WKWebView *shell = self.shell;
+	NSPoint point;
+	if (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeLeftMouseUp) {
+		point = [shell convertPoint:event.locationInWindow fromView:nil];
+	} else if ((event.type == NSEventTypeKeyDown || event.type == NSEventTypeKeyUp) &&
+		(event.keyCode == 36 || event.keyCode == 49 || event.keyCode == 76)) {
+		id<NSAccessibility> target = [shell accessibilityFocusedUIElement];
+		if (![target respondsToSelector:@selector(accessibilityFrame)] ||
+			![[target accessibilityRole] isEqualToString:NSAccessibilityRadioButtonRole]) return NO;
+		NSRect frame = [target accessibilityFrame];
+		NSPoint center = [self.window convertPointFromScreen:NSMakePoint(NSMidX(frame), NSMidY(frame))];
+		point = [shell convertPoint:center fromView:nil];
+	} else {
+		return NO;
+	}
+	NSRect viewport = shell.bounds;
+	CGFloat y = shell.isFlipped ? point.y - NSMinY(viewport) : NSMaxY(viewport) - point.y;
+	return point.x >= NSMinX(viewport) + OVInlineLeft && point.x < NSMaxX(viewport) - OVInlineRight &&
+		y >= OVInlineTop - 40 && y < OVInlineTop;
 }
 
 - (BOOL)visible {
@@ -164,6 +205,7 @@ static NSMapTable<NSWindow *, OVInlineSlot *> *ovInlineVisibleSlots(void) {
 }
 
 - (void)ownerBlurred:(NSNotification *)notification {
+	self.resumeFocus = NO;
 	if ([self visible]) [self invalidate];
 }
 
@@ -173,11 +215,25 @@ static NSMapTable<NSWindow *, OVInlineSlot *> *ovInlineVisibleSlots(void) {
 }
 
 - (NSEvent *)event:(NSEvent *)event {
-	if (event.window != self.window || ![self visible]) return event;
+	if (event.window != self.window) return event;
+	if (![self visible]) {
+		if (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeRightMouseDown || event.type == NSEventTypeOtherMouseDown) {
+			self.resumeFocus = NO;
+		} else if (self.hasPresented && event.type == NSEventTypeKeyDown && !event.isARepeat && ovInlineTabChord(event)) {
+			self.resumeFocus = YES;
+		} else if (event.type == NSEventTypeKeyDown &&
+			(event.keyCode == 36 || event.keyCode == 48 || event.keyCode == 49 || event.keyCode == 76)) {
+			self.resumeFocus = NO;
+		}
+		return event;
+	}
 	if (event.type == NSEventTypeKeyDown || event.type == NSEventTypeKeyUp) {
 		if (![self focused]) return event;
 		BOOL down = event.type == NSEventTypeKeyDown;
-		if (down && !event.isARepeat) [self.keys addIndex:event.keyCode];
+		if (down && !event.isARepeat) {
+			[self.keys addIndex:event.keyCode];
+			if (ovInlinePaletteChord(event) || ovInlineTabChord(event)) self.resumeFocus = YES;
+		}
 		BOOL fresh = [self.keys containsIndex:event.keyCode];
 		if (!down) [self.keys removeIndex:event.keyCode];
 		return fresh ? event : nil;
@@ -189,7 +245,10 @@ static NSMapTable<NSWindow *, OVInlineSlot *> *ovInlineVisibleSlots(void) {
 	NSUInteger bit = (NSUInteger)1 << event.buttonNumber;
 	switch (event.type) {
 	case NSEventTypeLeftMouseDown: case NSEventTypeRightMouseDown: case NSEventTypeOtherMouseDown:
-		if (!inside) return event;
+		if (!inside) {
+			self.resumeFocus = NO;
+			return event;
+		}
 		if (!self.view.freshPointer) return nil;
 		self.buttons |= bit;
 		return event;
@@ -214,17 +273,20 @@ static NSMapTable<WKWebView *, OVInlineOverlayObserver *> *ovInlineObservers(voi
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
 	if (message.webView != self.shell || !message.frameInfo.mainFrame || ![message.body isKindOfClass:NSArray.class]) return;
 	NSArray *sample = message.body;
-	if (sample.count != 0 && sample.count != 8) return;
-	for (id value in sample) {
-		if (![value isKindOfClass:NSNumber.class] || !isfinite([value doubleValue])) return;
+	if (sample.count != 0) {
+		if (sample.count != 9 || ![sample.lastObject isKindOfClass:NSString.class]) return;
+		for (NSUInteger index = 0; index < 8; index++) {
+			id value = sample[index];
+			if (![value isKindOfClass:NSNumber.class] || !isfinite([value doubleValue])) return;
+		}
 	}
 	if ([sample isEqualToArray:self.sample]) return;
 	self.sample = sample;
-	for (OVInlineSlot *slot in self.slots) {
-		BOOL refocus = sample.count != 0 && [slot focused];
+	// Visibility notifications can synchronously close or attach an editor.
+	for (OVInlineSlot *slot in self.slots.allObjects) {
+		BOOL matches = [slot.sessionID isEqualToString:sample.lastObject];
 		[slot hide];
-		slot.resumeFocus |= refocus;
-		if (sample.count != 0) {
+		if (matches) {
 			[NSNotificationCenter.defaultCenter postNotificationName:OVInlineSlotRelayout object:slot.editor];
 		}
 	}
@@ -255,7 +317,7 @@ static OVInlineOverlayObserver *ovInlineObserveShell(WKWebView *shell) {
 	return observer;
 }
 
-void *ovInlineSlotCreate(void *ownerPointer, void *editorPointer) {
+void *ovInlineSlotCreate(void *ownerPointer, void *editorPointer, const char *sessionID) {
 	NSWindow *owner = (__bridge NSWindow *)ownerPointer;
 	WKWebView *editor = (__bridge WKWebView *)editorPointer;
 	WKWebView *shell = ovInlineShell(owner.contentView);
@@ -273,6 +335,7 @@ void *ovInlineSlotCreate(void *ownerPointer, void *editorPointer) {
 	slot.shell = shell;
 	slot.editor = editor;
 	slot.keys = NSMutableIndexSet.indexSet;
+	slot.sessionID = [NSString stringWithUTF8String:sessionID];
 	slot.view = [[OVInlineSlotView alloc] initWithFrame:NSZeroRect];
 	slot.view.hidden = YES;
 	slot.view.wantsLayer = YES;
@@ -317,9 +380,8 @@ static BOOL ovInlineEqual(CGFloat actual, CGFloat expected) {
 	return isfinite(actual) && fabs(actual - expected) <= 1;
 }
 
-int ovInlineSlotSet(void *pointer, double x, double y, double width, double height, double viewportWidth, double viewportHeight, int inspector, double panelHeight, int focus) {
+int ovInlineSlotSet(void *pointer, double x, double y, double width, double height, double viewportWidth, double viewportHeight, int inspector, double panelHeight) {
 	OVInlineSlot *slot = (__bridge OVInlineSlot *)pointer;
-	if (focus) slot.resumeFocus = YES;
 	NSWindow *window = slot.window;
 	WKWebView *shell = slot.shell;
 	NSRect viewport = shell.bounds;
@@ -334,14 +396,17 @@ int ovInlineSlotSet(void *pointer, double x, double y, double width, double heig
 		[slot hide];
 		return 0;
 	}
-	NSArray<NSNumber *> *sample = slot.overlay.sample;
-	if (sample.count != 8 || !ovInlineEqual(x, sample[0].doubleValue) || !ovInlineEqual(y, sample[1].doubleValue) ||
-		!ovInlineEqual(width, sample[2].doubleValue) || !ovInlineEqual(height, sample[3].doubleValue) ||
-		!ovInlineEqual(viewportWidth, sample[4].doubleValue) || !ovInlineEqual(viewportHeight, sample[5].doubleValue) ||
-		inspector != sample[6].intValue || !ovInlineEqual(panelHeight, sample[7].doubleValue)) {
+	NSArray *sample = slot.overlay.sample;
+	if (sample.count != 9 || ![slot.sessionID isEqualToString:sample[8]] || !ovInlineEqual(x, [sample[0] doubleValue]) ||
+		!ovInlineEqual(y, [sample[1] doubleValue]) || !ovInlineEqual(width, [sample[2] doubleValue]) ||
+		!ovInlineEqual(height, [sample[3] doubleValue]) || !ovInlineEqual(viewportWidth, [sample[4] doubleValue]) ||
+		!ovInlineEqual(viewportHeight, [sample[5] doubleValue]) || inspector != [sample[6] intValue] ||
+		!ovInlineEqual(panelHeight, [sample[7] doubleValue])) {
 		[slot hide];
 		return 0;
 	}
+	OVInlineSlot *prior = [ovInlineVisibleSlots() objectForKey:window];
+	if (prior != nil && prior != slot) return 0;
 
 	CGFloat localY = shell.isFlipped ? NSMinY(viewport) + OVInlineTop : NSMaxY(viewport) - OVInlineTop - paneHeight;
 	NSRect frame = [shell convertRect:NSMakeRect(NSMinX(viewport) + OVInlineLeft, localY, paneWidth, paneHeight) toView:shell.superview];
@@ -349,21 +414,20 @@ int ovInlineSlotSet(void *pointer, double x, double y, double width, double heig
 	if (!NSEqualRects(frame, slot.view.frame) && !newlyShown) {
 		[slot invalidate];
 	}
-	OVInlineSlot *prior = [ovInlineVisibleSlots() objectForKey:window];
-	if (prior != slot) [prior hide];
 	slot.view.frame = frame;
 	[ovInlineVisibleSlots() setObject:slot forKey:window];
 	slot.view.hidden = NO;
 	slot.editor.accessibilityHidden = NO;
-	if (slot.resumeFocus && window.isKeyWindow) [window makeFirstResponder:slot.editor];
-	slot.resumeFocus = NO;
+	BOOL takeFocus = newlyShown && window.isKeyWindow && (slot.resumeFocus || (!slot.hasPresented && [slot entryGesture]));
+	BOOL focused = takeFocus && [window makeFirstResponder:slot.editor];
+	slot.hasPresented = YES;
+	if (newlyShown) slot.resumeFocus = NO;
 	if (newlyShown) NSAccessibilityPostNotification(window, NSAccessibilityLayoutChangedNotification);
-	return 1;
+	return focused ? 3 : 1;
 }
 
 void ovInlineSlotHide(void *pointer) {
 	OVInlineSlot *slot = (__bridge OVInlineSlot *)pointer;
-	slot.resumeFocus = NO;
 	[slot hide];
 }
 

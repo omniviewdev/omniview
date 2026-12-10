@@ -37,11 +37,15 @@ export function inlineEditorSource(
     record.record.coverage.paths.length !== 0 || !record.record.sourceRevision) return undefined;
   const readiness = captureConnectionReadiness(entry.id, connection);
   if (readiness === undefined) return undefined;
+  const available = () => {
+    if (tabs.getSnapshot().tabs[tabId]?.location !== location || !readiness.current() ||
+      !sameLoad(plugins.getSnapshot().find(candidate => candidate.id === entry.id), entry)) return false;
+    const row = connections.getSnapshot().connections.find(candidate => candidate.plugin === entry.id && candidate.key === connection);
+    return row !== undefined && row.busy === undefined;
+  };
   return {
     root: proof, tab: tabId, location, refresh,
-    current: () => tabs.getSnapshot().tabs[tabId]?.location === location && readiness.current() &&
-      sameLoad(plugins.getSnapshot().find(candidate => candidate.id === entry.id), entry) && extensionRootProof(root) === proof &&
-      connections.getSnapshot().connections.find(row => row.plugin === entry.id && row.key === connection)?.busy === undefined,
+    available, current: () => available() && extensionRootProof(root) === proof,
     watch: changed => {
       const release = [plugins.subscribe(changed), subscribeExtensionRoot(root, changed), connections.subscribe(changed),
         connectionReadinessStore(entry.id, connection).subscribe(changed)];
