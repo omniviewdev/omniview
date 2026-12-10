@@ -832,8 +832,15 @@ async function phase(page, _engine, scope) {
     };
     const firstMs = await sample('First choice', [initial], () => choice(initial).check());
     const toggleMs = await sample('Two choices', [initial, other], () => choice(other).check());
-    check(scope, 'snapshot has no live sort, selection or search controls', await region.getByRole('button').count() === 0 &&
-      await region.getByRole('checkbox').count() === 0 && await filterRow(page).getByRole('searchbox').count() === 0);
+    const controls = {
+      tableButtons: await region.getByRole('button').count(),
+      tableCheckboxes: await region.getByRole('checkbox').count(),
+      // The open picker still searches field names. That is not the live collection's search.
+      liveSearches: await filterRow(page).getByRole('searchbox').evaluateAll(inputs =>
+        inputs.filter(input => input.closest('[role="dialog"]') === null).length),
+    };
+    check(scope, 'snapshot has no live sort, selection or search controls',
+      controls.tableButtons === 0 && controls.tableCheckboxes === 0 && controls.liveSearches === 0, controls);
     const provenance = await page.locator('[data-ov-part=snapshot-provenance]').innerText();
     check(scope, 'snapshot identifies scope, observation and nonlive mode', provenance.includes(namespace) &&
       provenance.includes('observed') && provenance.includes('Not live. Live filters and sort do not apply.'), provenance);
