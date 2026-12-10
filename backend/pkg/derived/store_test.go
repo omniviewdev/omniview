@@ -80,6 +80,7 @@ func TestRemovedStyledPartLeavesTheRecord(t *testing.T) {
 // the held set and requeues none of the release's members.
 func TestEqualFactsFromAnotherSessionRequeueNothing(t *testing.T) {
 	h := newHarness(t)
+	h.userRules(Rule{ID: "helm", Target: target("release"), When: []Selector{eq("tier", StringScalar("gold"))}, Style: Style{Icon: "helm", Identity: "chart"}})
 	links := make([]resourcev2.DerivedLink, 0, 50)
 	members := make([]item, 0, 50)
 	for i := range 50 {
@@ -87,17 +88,22 @@ func TestEqualFactsFromAnotherSessionRequeueNothing(t *testing.T) {
 		links = append(links, member("pod", id, map[string]resourcev2.FactValue{"chart": str("nginx")}))
 		members = append(members, item{typ: "pod", id: id})
 	}
-	release := item{typ: "release", id: "r", links: links}
+	release := item{typ: "release", id: "r", uid: "live", facts: map[string]resourcev2.FactValue{"tier": str("gold")}, links: links}
 	h.upsert(nil, append(members, release)...)
 	held := h.entity("release", "r")
 	other := h.engine.NewHolder("other")
-	equal, err := NewFactSet(&resourcev2.DerivedFacts{Links: links}, nil)
+	equal, err := NewFactSet(&resourcev2.DerivedFacts{Facts: release.facts, Links: links}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tx := other.Begin()
-	tx.Upsert(Observed{Key: held.key, Reference: release.reference(), Representation: held.representation, Route: held.route,
-		Complete: true, Name: "r", Labels: nil, HasLabels: false, Facts: equal})
+	observed := h.observed(release, equal)
+	observed.Representation = resourcev2.Representation{ID: "model", Revision: "r1"}
+	observed.Route = resourcev2.AccessRoute{Connection: "local"}
+	tx := h.holder.Begin()
+	tx.Upsert(observed)
+	tx.Commit()
+	tx = other.Begin()
+	tx.Upsert(observed)
 	tx.Commit()
 	h.engine.mu.RLock()
 	queued, facts := len(h.engine.queue)-h.engine.head, held.facts
@@ -107,6 +113,30 @@ func TestEqualFactsFromAnotherSessionRequeueNothing(t *testing.T) {
 	}
 	if facts == equal {
 		t.Fatal("the store replaced its held set with an equal one")
+	}
+	h.detach(other, held.key)
+	record := resourcev2.Record{Reference: *observed.Reference, Representation: observed.Representation, Coverage: resourcev2.Coverage{Kind: "complete"}}
+	model := DescribeInput{AddressKey: observed.Key, Route: observed.Route, Record: &record}
+	visuals := h.engine.VisualsOf(model.AddressKey, model.Route, &record)
+	classified := h.engine.Describe([]DescribeInput{model})[0]
+	if visuals == nil || visuals.Self == nil || visuals.Self.Icon != "helm" || classified.Identity != "chart" {
+		t.Fatalf("the identical surviving model holder lost visuals or identity: %+v, %+v", visuals, classified)
+	}
+
+	// Copies in a different route or representation are not proof of that
+	// lane after its sole holder leaves, even when all derived facts are equal.
+	alternate := observed
+	alternate.Route.Connection = "alias"
+	alternate.Representation.ID = "alternate"
+	tx = other.Begin()
+	tx.Upsert(alternate)
+	tx.Commit()
+	h.detach(other, held.key)
+	record.Representation = alternate.Representation
+	alt := DescribeInput{AddressKey: alternate.Key, Route: alternate.Route, Record: &record}
+	described := h.engine.Describe([]DescribeInput{alt})[0]
+	if h.engine.VisualsOf(alt.AddressKey, alt.Route, &record) != nil || described.Identity != "" {
+		t.Fatal("a remaining holder in another lane lent its provenance to the detached observation")
 	}
 }
 

@@ -29,14 +29,15 @@ type entity struct {
 	representation resourcev2.Representation
 	route          resourcev2.AccessRoute
 	complete       bool
-	observedBy     *Holder
 	name           string
 	labels         map[string]string
 	hasLabels      bool
 	facts          *FactSet
 	holders        []*Holder
-	deleted        bool
-	flags          uint8
+	// The prefix still attests the current observation, not just its address.
+	matchingHolders int
+	deleted         bool
+	flags           uint8
 
 	parentKey string
 	parentUID string

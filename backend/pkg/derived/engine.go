@@ -354,26 +354,36 @@ func (t Tx) Upsert(o Observed) {
 	if n == nil {
 		n = e.addEntity(o)
 		n.holders = append(n.holders, t.h)
-		n.observedBy = t.h
+		n.matchingHolders = 1
 		e.touchLocal(n, flagUser|flagPack|flagParts|flagDirty)
 		return
 	}
-	if !slices.Contains(n.holders, t.h) {
+	at := slices.Index(n.holders, t.h)
+	if at < 0 {
+		at = len(n.holders)
 		n.holders = append(n.holders, t.h)
 	}
 	if o.Facts != n.facts && n.facts.equal(o.Facts) {
 		o.Facts = n.facts
 	}
-	if n.name != o.Name || n.hasLabels != o.HasLabels || n.facts != o.Facts || !sameDict(n.labels, o.Labels) {
+	sameFacts := n.name == o.Name && n.hasLabels == o.HasLabels && n.facts == o.Facts && sameDict(n.labels, o.Labels)
+	if !sameFacts {
 		if flags := e.observeChange(n, o); flags != 0 {
 			e.touchLocal(n, flags)
 		}
 	} else {
 		n.labels = o.Labels // the current member's equal map; the old one can go
 	}
-	n.representation = o.Representation
-	n.route, n.complete, n.observedBy = o.Route, o.Complete, t.h
-	if uid := incarnation(o.Reference); uid != n.uid {
+	uid := incarnation(o.Reference)
+	if !sameFacts || n.uid != uid || n.representation != o.Representation || n.route != o.Route || n.complete != o.Complete {
+		n.matchingHolders = 0
+		n.representation, n.route, n.complete = o.Representation, o.Route, o.Complete
+	}
+	if head := n.matchingHolders; at >= head {
+		n.holders[head], n.holders[at] = n.holders[at], n.holders[head]
+		n.matchingHolders++
+	}
+	if uid != n.uid {
 		n.uid = uid
 		e.relinkChildren(n)
 	}
@@ -400,8 +410,8 @@ func (e *Engine) drop(key string, h *Holder, removed bool) {
 		e.retract(n, []*Holder{h}, routeHolders)
 	}
 	n.holders = slices.Delete(n.holders, at, at+1)
-	if n.observedBy == h {
-		n.observedBy = nil
+	if at < n.matchingHolders {
+		n.matchingHolders--
 	}
 	if len(n.holders) != 0 {
 		return
@@ -442,7 +452,7 @@ func (e *Engine) addEntity(o Observed) *entity {
 	n := &entity{
 		key: o.Key, visualKey: ResourceKeyPrefix + o.Key, provider: address.Provider, typ: address.Type, scope: address.Scope,
 		uid: incarnation(o.Reference), name: o.Name, labels: o.Labels, hasLabels: o.HasLabels, facts: o.Facts,
-		representation: o.Representation, route: o.Route, complete: o.Complete, observedBy: nil,
+		representation: o.Representation, route: o.Route, complete: o.Complete, matchingHolders: 0,
 		holders: nil, deleted: false, flags: 0,
 		parentKey: "", parentUID: "", parent: nil, cycle: nil, graphWalk: 0, graphFrom: 0, settled: 0,
 		user: nil, pack: nil, inherited: nil, lastParent: nil, style: nil, parts: nil, visuals: nil,

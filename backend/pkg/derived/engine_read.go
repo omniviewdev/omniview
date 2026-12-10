@@ -25,7 +25,7 @@ func (e *Engine) heldRecordLocked(addressKey string, route resourcev2.AccessRout
 		return nil
 	}
 	n := e.entities[addressKey]
-	if n == nil || n.observedBy == nil || !n.complete || n.route != route ||
+	if n == nil || n.matchingHolders == 0 || !n.complete || n.route != route ||
 		n.representation != record.Representation || n.uid != incarnation(&record.Reference) {
 		return nil
 	}
