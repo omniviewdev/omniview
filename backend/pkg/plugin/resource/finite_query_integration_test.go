@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -50,17 +51,28 @@ func (p finiteFixtureProvider) ResolveSchema(context.Context, resourcev2.SchemaR
 }
 
 type finiteFixtureHooks struct {
-	beforeResolve func()
-	editCatalog   func(resourcev2.Catalog) resourcev2.Catalog
-	get           func(context.Context, *struct{}, resourcev2.GetRequest) (resourcev2.Record, error)
-	source        func(context.Context, *struct{}, resourcev2.SourceRequest, resourcev2.SourceEmitter) error
-	beforeClose   func()
+	beforeResolve       func()
+	beforeSourceCatalog func(context.Context) error
+	editCatalog         func(resourcev2.Catalog) resourcev2.Catalog
+	get                 func(context.Context, *struct{}, resourcev2.GetRequest) (resourcev2.Record, error)
+	source              func(context.Context, *struct{}, resourcev2.SourceRequest, resourcev2.SourceEmitter) error
+	beforeClose         func()
 }
 
 type finiteFixtureClient struct {
 	*resourceplugin.Client
-	opens       *atomic.Int32
-	beforeClose func()
+	opens               *atomic.Int32
+	beforeSourceCatalog func(context.Context) error
+	beforeClose         func()
+}
+
+func (c finiteFixtureClient) Catalog(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	if _, producer := ctx.Value(sourceBindingKey{}).(sourceBinding); producer && c.beforeSourceCatalog != nil {
+		if err := c.beforeSourceCatalog(ctx); err != nil {
+			return resourcev2.Catalog{}, err
+		}
+	}
+	return c.Client.Catalog(ctx, request)
 }
 
 func (c finiteFixtureClient) OpenSourceStream(ctx context.Context, request resourcev2.SourceOpenRequest) (resourcev2.SourceStream, error) {
@@ -165,7 +177,7 @@ func newFiniteQueryFixture(t *testing.T, schema string, modify func(context.Cont
 	ctrl, events := newTestControllerWithEmitter(t)
 	client := setupGRPCProvider(t, finiteFixtureProvider{Controller: provider, schema: schema, beforeResolve: hook.beforeResolve})
 	opens := new(atomic.Int32)
-	transport := finiteFixtureClient{Client: client, opens: opens, beforeClose: hook.beforeClose}
+	transport := finiteFixtureClient{Client: client, opens: opens, beforeSourceCatalog: hook.beforeSourceCatalog, beforeClose: hook.beforeClose}
 	registerMockPlugin(ctrl, finiteFixturePlugin, transport)
 	wrapper := ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewWindowRealm(ctrl.RetireSourceOwner)}
 	ctx := context.WithValue(context.Background(), application.WindowKey, &graphPageWindow{id: 1})
@@ -221,6 +233,13 @@ func (f finiteQueryFixture) retain(t *testing.T) HostSourceViewOpened {
 		require.NoError(t, f.wrapper.CloseSourceView(f.ctx, finiteFixturePlugin, opened.ViewID))
 	})
 	return opened
+}
+
+func (f finiteQueryFixture) retainedSession(t *testing.T, id string) *sourceSession {
+	t.Helper()
+	interest := f.ctrl.retainedSource(f.wrapper.realmContext(f.ctx), finiteFixturePlugin, id)
+	require.NotNil(t, interest)
+	return interest.session
 }
 
 func facetFixtureSchema() string {
@@ -431,6 +450,54 @@ func TestQueryOnceRetainedSourceRetiresOnRouteInvalidation(t *testing.T) {
 	}
 }
 
+func TestQueryOnceRetainedSourcePreservesProfileDenialWhileWaiting(t *testing.T) {
+	enumerating := make(chan struct{})
+	started := sync.OnceFunc(func() { close(enumerating) })
+	fixture := newFiniteQueryFixture(t, facetFixtureSchema(), func(ctx context.Context, _ int, _ *resourcev2.SourcePage) error {
+		started()
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	held := fixture.retain(t)
+	session := fixture.retainedSession(t, held.ViewID)
+	waitSourceViewTransient(t, enumerating)
+	fixture.spec.SourceViewID = &held.ViewID
+	encoded := fixture.encode(t)
+	type outcome struct {
+		result FiniteQueryResult
+		err    error
+	}
+	replied := make(chan outcome, 1)
+	go func() {
+		result, err := fixture.wrapper.QueryOnce(fixture.ctx, finiteFixturePlugin, encoded)
+		replied <- outcome{result: result, err: err}
+	}()
+	require.Eventually(t, func() bool {
+		session.mu.Lock()
+		defer session.mu.Unlock()
+		for interest := range session.readers {
+			if interest.viewID == held.ViewID {
+				return true
+			}
+		}
+		return false
+	}, time.Second, time.Millisecond, "the dependent QueryOnce must have joined the pending snapshot")
+
+	ctrl := fixture.ctrl
+	ctrl.pluginsMu.Lock()
+	err := ctrl.invalidateSourceRoutesLocked(finiteFixturePlugin, []string{session.target.Route.Connection}, true)
+	ctrl.pluginsMu.Unlock()
+	require.NoError(t, err)
+	select {
+	case got := <-replied:
+		require.Equal(t, "FORBIDDEN", requireAppError(t, got.err).Code)
+		require.Equal(t, FiniteQueryResult{}, got.result)
+	case <-time.After(2 * time.Second):
+		t.Fatal("profile retirement did not unblock the retained query")
+	}
+	require.EqualValues(t, 1, fixture.opens.Load())
+}
+
 func TestRetainedSourceOpenRequiresEveryFiniteGrant(t *testing.T) {
 	for _, denied := range []string{openSourceViewOperation, finiteQueryOperation, "resource.Enumerate", finiteSchemaOperation, "stale authority"} {
 		t.Run(denied, func(t *testing.T) {
@@ -460,26 +527,47 @@ func TestRetainedSourceOpenRequiresEveryFiniteGrant(t *testing.T) {
 }
 
 func TestRetainedSourceRechecksOpenGrantBeforeDispatch(t *testing.T) {
-	fixture := newFiniteQueryFixture(t, facetFixtureSchema(), nil)
-	var admissions atomic.Int32
+	atCatalog, resume := make(chan struct{}), make(chan struct{})
+	entered := sync.OnceFunc(func() { close(atCatalog) })
+	release := sync.OnceFunc(func() { close(resume) })
+	defer release()
+	fixture := newFiniteQueryFixture(t, facetFixtureSchema(), nil, finiteFixtureHooks{
+		beforeSourceCatalog: func(ctx context.Context) error {
+			entered()
+			select {
+			case <-resume:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		},
+	})
+	var revoked atomic.Bool
 	fixture.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, op string, _ invocation.Target) error {
-		// Admit the original invocation and its normalized target, then revoke
-		// before either the asynchronous producer or the RPC can proceed.
-		if op == openSourceViewOperation && admissions.Add(1) > 2 {
+		if op == openSourceViewOperation && revoked.Load() {
 			return errors.New("source access revoked")
 		}
 		return nil
 	}))
-	opened, err := fixture.wrapper.OpenSourceView(fixture.ctx, finiteFixturePlugin, fixture.sourceRequest(true))
+	held := fixture.retain(t) // The renderer RPC succeeds before revocation.
+	waitSourceViewTransient(t, atCatalog)
+	session := fixture.retainedSession(t, held.ViewID)
+	session.mu.Lock()
+	producerDone := session.done
+	session.mu.Unlock()
+	revoked.Store(true)
+	release()
+	waitSourceViewTransient(t, producerDone)
+
+	// Restore authorization to inspect the producer's terminal outcome, not
+	// a denial from QueryOnce's independent invocation grants.
+	revoked.Store(false)
+	fixture.spec.SourceViewID = &held.ViewID
+	result, err := fixture.call(t)
 	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
-	require.Equal(t, HostSourceViewOpened{}, opened)
+	require.Equal(t, FiniteQueryResult{}, result)
 	require.Zero(t, fixture.opens.Load())
 	require.Zero(t, fixture.pages.Load())
-	fixture.ctrl.sources.mu.Lock()
-	retained, sessions := len(fixture.ctrl.sources.interests), len(fixture.ctrl.sources.sessions)
-	fixture.ctrl.sources.mu.Unlock()
-	require.Zero(t, retained)
-	require.Zero(t, sessions)
 }
 
 func TestRetainedSourceGrantDistinguishesRepresentations(t *testing.T) {

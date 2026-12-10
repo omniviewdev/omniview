@@ -199,11 +199,11 @@ func (i *sourceInterest) readAdmissionLocked() error {
 	if i.closed {
 		return errSourceReadClosed
 	}
-	if i.viewID != "" && sc.interests[i.viewID] == nil {
-		return errSourceReadClosed
-	}
 	if i.read != nil && i.read.end != nil {
 		return i.read.end
+	}
+	if i.viewID != "" && sc.interests[i.viewID] == nil {
+		return errSourceReadClosed
 	}
 	c := sc.ctrl
 	if err := c.sourceReadRetirementLocked(s.pluginID, admission); err != nil {

@@ -202,7 +202,7 @@ func (s *sourceSession) publishStatusLocked(state string, err error) {
 
 func (s *sourceSession) run() {
 	s.mu.Lock()
-	if s.closed {
+	if s.closed || s.generation != "" {
 		s.mu.Unlock()
 		return
 	}

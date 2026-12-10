@@ -562,12 +562,15 @@ func (sc *sourceCoordinator) checkAcquisitionLocked(opctx context.Context, inter
 
 func (sc *sourceCoordinator) joinAcquisition(interest *sourceInterest, s *sourceSession, key string, target resourcev2.ReadTarget, binding sourceBinding, admission catalogAdmission) (bool, error) {
 	s.mu.Lock()
-	var disablePublication bool
+	var disablePublication, retireReset bool
 	defer func() {
 		if disablePublication {
 			s.stopAddressPublicationLocked()
 		}
 		s.mu.Unlock()
+		if retireReset {
+			s.closeWithoutJoin()
+		}
 	}()
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
@@ -577,6 +580,16 @@ func (sc *sourceCoordinator) joinAcquisition(interest *sourceInterest, s *source
 	if sc.ctrl.currentGeneration(s.ctx, s.pluginID, s.pluginGeneration) != nil {
 		return false, sourceRecoveryError(s.ctx, admission.epoch.Epoch)
 	}
+	if interest.closed || interest.ctx.Err() != nil {
+		return false, errSourceReadClosed
+	}
+	if interest.retainOnly && s.status.State == sourceStateResetRequired {
+		// An explicit new hold may replace this terminal attempt. Existing
+		// handles end with it and never move to the replacement.
+		sc.retireSessionLocked(s, errSourceReadResetRequired)
+		retireReset = true
+		return false, nil
+	}
 	previous, _ := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
 	var request resourcev2.SourceOpenRequest
 	request.Target, request.Mode = target, s.mode
@@ -584,9 +597,6 @@ func (sc *sourceCoordinator) joinAcquisition(interest *sourceInterest, s *source
 	request.Binding.Representation = binding.Representation
 	if !resourcev2.SourceOperationalContractEqual(previous.Descriptor, binding.Descriptor, request) {
 		return false, resourcev2.NewError("RESET_REQUIRED", "Selected source operational contract changed.")
-	}
-	if interest.closed || interest.ctx.Err() != nil {
-		return false, errSourceReadClosed
 	}
 	interest.session, interest.target, interest.readAdmission = s, target, admission
 	disablePublication = !addressSidecarRepresentation(binding.Descriptor, target.Representation)
