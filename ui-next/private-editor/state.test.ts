@@ -5,7 +5,7 @@ import { createEditorStore } from './state';
 
 const baseline = 'kind: Test\ncount: 1\n';
 const edited = 'kind: Test\ncount: 2\n';
-const session: EditorSession = { event: 'session', snapshotId: 'opening', text: baseline, editable: true,
+const session: EditorSession = { event: 'session', snapshotId: 'opening', schemaKey: 'catalog-1', text: baseline, editable: true,
   target: { provider: 'test', connection: 'local', type: 'tests', name: 'object', scope: [] },
   requireReview: true, directByDefault: false, policyAvailable: true, rule: 'inherit', policyStamp: 'review-v1' };
 const review = { action: 'review', policyStamp: session.policyStamp } as const;
@@ -211,4 +211,22 @@ it('checks the encoded private envelope and permits a smaller edit after a local
   expect(JSON.parse(messages.at(-1) ?? '')).toEqual({
     op: 'apply', lease: 'first', requestId: 2, draft: edited, ...direct,
   });
+});
+
+it('keeps current schema on a watch tick but never adopts a delayed or mismatched schema', () => {
+  const { store, show } = fixture();
+  const schema = { type: 'object', required: ['count'] };
+  show({ event: 'schema', snapshotId: 'opening', schemaKey: 'catalog-1', schema });
+  show({ ...session, snapshotId: 'watch-tick' });
+  expect(store.read().schema).toBe(schema);
+
+  show({ ...session, snapshotId: 'catalog-update', schemaKey: 'catalog-2' });
+  show({ event: 'schema', snapshotId: 'watch-tick', schemaKey: 'catalog-1', schema });
+  show({ event: 'schema', snapshotId: 'watch-tick', schemaKey: 'catalog-2', schema });
+  show({ event: 'schema', snapshotId: 'catalog-update', schemaKey: 'catalog-1', schema });
+  expect(store.read().schema).toBeUndefined();
+
+  const next = { type: 'object', required: ['value'] };
+  show({ event: 'schema', snapshotId: 'catalog-update', schemaKey: 'catalog-2', schema: next });
+  expect(store.read().schema).toBe(next);
 });

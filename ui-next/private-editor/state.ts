@@ -105,15 +105,17 @@ export function createEditorStore(bridge: EditorBridge): EditorStore {
         return;
       case 'session': {
         const current = state.document;
+        const schema = current?.session.schemaKey === event.schemaKey ? state.schema : undefined;
         // The host retires the WebView when its exact resource/visit is replaced.
         if (current === undefined || state.operation === 'refresh' || !dirty(current)) {
           const changed = current?.baseline !== event.text;
           publish({ ...state, stale: false, staleAt: undefined, operation: undefined, pending: undefined, preview: undefined,
+            schema,
             result: state.operation === 'refresh' ? 'SAVED' : state.result,
             document: { session: event, draft: event.text, baseline: event.text, baseSnapshot: event.snapshotId,
               version: changed ? ++version : current.version } });
         } else {
-          publish({ ...state, stale: state.stale || event.text !== current.baseline, document: { ...current, session: event } });
+          publish({ ...state, schema, stale: state.stale || event.text !== current.baseline, document: { ...current, session: event } });
         }
 
         if (current?.session.snapshotId !== event.snapshotId) {
@@ -139,9 +141,15 @@ export function createEditorStore(bridge: EditorBridge): EditorStore {
         }
 
         return;
-      case 'schema':
-        publish({ ...state, schema: event.schema });
+      case 'schema': {
+        const current = state.document?.session;
+        if (current?.snapshotId === event.snapshotId && current?.schemaKey === event.schemaKey) {
+          publish({ ...state, schema: event.schema });
+        }
+
         return;
+      }
+
       case 'policy':
       case 'preview':
       case 'result':

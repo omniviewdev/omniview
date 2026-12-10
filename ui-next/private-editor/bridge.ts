@@ -19,6 +19,7 @@ export type ReviewPolicy = {
 
 export type EditorSession = ReviewPolicy & {
   readonly snapshotId: string;
+  readonly schemaKey: string;
   readonly event: 'session';
   readonly text: string;
   readonly target: EditorTarget;
@@ -44,7 +45,7 @@ export type EditorEvent = EditorSession | ReviewPreview |
   ({ readonly event: 'policy'; readonly lease: string; readonly requestId?: number | undefined } & ReviewPolicy) |
   { readonly event: 'result'; readonly lease: string; readonly requestId: number; readonly code: string } |
   { readonly event: 'visibility'; readonly lease: string; readonly selected: boolean } |
-  { readonly event: 'schema'; readonly schema?: Readonly<Record<string, unknown>> | undefined } |
+  { readonly event: 'schema'; readonly snapshotId: string; readonly schemaKey: string; readonly schema?: Readonly<Record<string, unknown>> | undefined } |
   { readonly event: 'focus'; readonly lease: string } | { readonly event: 'clear' };
 
 export type ShellCommand = 'palette' | 'nextTab' | 'previousTab';
