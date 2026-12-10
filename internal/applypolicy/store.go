@@ -27,9 +27,10 @@ var (
 )
 
 // Scope combines an installed plugin, its provider and a host connection with
-// positive continuity evidence. Continuity must include both the verified
-// native cluster identity and the current canonical host binding. Leave it
-// empty when either is absent or ambiguous. Never take it from a renderer.
+// stable, reverified backing-cluster evidence, such as the kube-system namespace
+// UID. Leave Continuity empty when that evidence is missing or ambiguous. Never
+// take it from a renderer. Local authorities and source epochs instead belong in
+// the separate in-flight resource fence: they can retire on an ordinary restart.
 type Scope struct {
 	Owner, Provider, Connection, Continuity string
 }
@@ -288,8 +289,8 @@ func (s *Store) edit(ctx context.Context, scope Scope, gvr GVR, expected Decisio
 	return s.save(ctx, t, next.direct, next.rules)
 }
 
-// Invalidate revokes enrollment for the route, even if continuity can no longer
-// be established. It never creates a more permissive setting.
+// Invalidate revokes policy on explicit route retirement, even if continuity can
+// no longer be established. A failure does not guarantee durable revocation.
 func (s *Store) Invalidate(ctx context.Context, scope Scope) error {
 	route, ok := s.route(scope)
 	if !ok {

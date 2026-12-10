@@ -67,7 +67,7 @@ func policyFixture(t *testing.T) (devcontract.InstanceDescriptor, *testItems, *S
 	items := &testItems{data: make(map[[sha256.Size]byte][]byte)}
 	store := open(profile, items)
 	require.NotNil(t, store)
-	return profile, items, store, Scope{Owner: "kubernetes", Provider: "kubernetes", Connection: "fixture", Continuity: "cluster-uid\x00local:binding"}
+	return profile, items, store, Scope{Owner: "kubernetes", Provider: "kubernetes", Connection: "fixture", Continuity: "cluster-uid"}
 }
 
 func TestApplyPolicyEnrollmentIsScopedToExactServedGVR(t *testing.T) {
@@ -150,24 +150,22 @@ func TestApplyPolicyRetargetAndWithdrawalRequireExplicitEnrollment(t *testing.T)
 	require.False(t, store.Current(ctx, unknown, deployments).Editable)
 	require.ErrorIs(t, store.Enroll(ctx, unknown, deployments, store.Current(ctx, unknown, deployments), nil), ErrInvalid)
 
-	for _, continuity := range []string{"other-uid\x00local:binding", "cluster-uid\x00local:other-binding"} {
-		retarget := scope
-		retarget.Continuity = continuity
-		decision := store.Current(ctx, retarget, deployments)
-		require.True(t, decision.RequireReview)
-		require.False(t, decision.Enrolled)
-		require.True(t, decision.Editable)
-	}
 	retarget := scope
-	retarget.Continuity = "cluster-uid\x00local:other-binding"
+	retarget.Continuity = "other-uid"
+	decision := store.Current(ctx, retarget, deployments)
+	require.True(t, decision.RequireReview)
+	require.False(t, decision.Enrolled)
+	require.True(t, decision.Editable)
 	require.NoError(t, store.Enroll(ctx, retarget, deployments, store.Current(ctx, retarget, deployments), nil))
 	require.True(t, store.Current(ctx, scope, deployments).RequireReview, "fresh enrollment must not preserve the former cluster's grant")
-	require.False(t, store.Current(ctx, retarget, deployments).RequireReview)
+	beforeRetirement := store.Current(ctx, retarget, deployments)
+	require.False(t, beforeRetirement.RequireReview)
 
 	require.NoError(t, store.Invalidate(ctx, unknown))
-	require.True(t, store.Current(ctx, retarget, deployments).RequireReview)
-	require.NoError(t, store.Enroll(ctx, scope, deployments, store.Current(ctx, scope, deployments), nil))
-	require.ErrorIs(t, store.IfCurrent(ctx, scope, deployments, before, func() error {
+	reused := store.Current(ctx, retarget, deployments)
+	require.True(t, reused.RequireReview, "explicit route retirement revokes policy even when the cluster UID is unchanged")
+	require.NoError(t, store.Enroll(ctx, retarget, deployments, reused, nil))
+	require.ErrorIs(t, store.IfCurrent(ctx, retarget, deployments, beforeRetirement, func() error {
 		t.Fatal("a newly enrolled route consumed an old activation")
 		return nil
 	}), ErrChanged)
