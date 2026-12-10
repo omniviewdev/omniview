@@ -73,7 +73,7 @@ import { createProblems, ProblemsBody, PROBLEMS_TOOL, PROBLEMS_TOOL_ID, type Pro
 import type { OpenSubject } from '../../shell/panel/subject';
 import { pluginsPage } from '../../shell/plugins-page';
 import { credentialsPage } from '../../shell/credentials-page';
-import { openable } from '../contract/admit';
+import { admittedReviewRoute, openable } from '../contract/admit';
 import { currentOf, leafOf, readTarget, type LeafTarget } from '../contract/sidebarTargets';
 import type { ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, FilterListPageV1, FrameV1, ListPageV1, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '../contract/v1';
 import { canRetry } from '../loader/failure';
@@ -105,6 +105,7 @@ import { watchRecordingNotice } from './recordingNotice';
 import { createResourceShells } from './resourceShells';
 import { contextResolver } from './tabContext';
 import { createResourceDeletes, deleteIdentity, listDeleteActions, listRowWitness, matchesDeleteSelection, ResourceDeleteQuestion, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
+import { createResourceReviews, usePageResourceReview, type ResourceReviews } from './resourceReview';
 import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './terminalExtensionMenu';
 import { TerminalMenuContent } from './TerminalMenuContent';
 import { attachPanelTools, badgesOf, cancelFailed, resolverOf, subjectOpener } from './panelTools';
@@ -292,6 +293,7 @@ type Host = {
   /** What the verbs of `context.connections` do and the question they ask (KL4; `connections/verbs.ts`): made with the connections, so absent when the window has none. The window draws the question (`ConnectionQuestion`). */
   readonly verbs: ConnectionVerbs | undefined;
   readonly deletes: ResourceDeletes;
+  readonly reviews: ResourceReviews;
   /** The Problems and Operations tools of the bottom panel: their models, fed by what the window already holds (`panelTools.ts`), the badges their tabs carry, and the answer to "what is this plugin or connection called". */
   readonly problems: Problems;
   readonly operations: Operations;
@@ -692,6 +694,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     warmup,
     verbs,
     deletes: createResourceDeletes(notices.store),
+    reviews: createResourceReviews(notices.store),
     problems,
     operations,
     toolBadges: badgesOf(problems, operations),
@@ -1212,7 +1215,7 @@ function useDraftFlag(tabs: TabsStore, tabId: TabId, location: PageTab['location
  * The detail page's own component, as the list's: its data hook runs here with the route's parameters, and the scope lane's faces it answers are published for the frame to read. The tab's
  * title, glyph and path are not the hook's: the tab model gets them from the route and the definition (`describeDetail`), even before this component mounts.
  */
-function DetailContribution({ entry, route, page: pageId, frames, names, tabs, tabId, location, connections, entries, panelHost, historyHosts, connectionSettings, memory, selection, readIn, deletes, plugins }: OwnerPageProps & Pick<ListProps, 'deletes' | 'plugins'>) {
+function DetailContribution({ entry, route, page: pageId, frames, names, tabs, tabId, location, connections, entries, panelHost, historyHosts, connectionSettings, memory, selection, readIn, deletes, reviews, plugins }: OwnerPageProps & Pick<ListProps, 'deletes' | 'plugins'> & { readonly reviews: ResourceReviews }) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'detail') {
     throw new Error(`The plugin has no detail page "${pageId}"`);
@@ -1224,8 +1227,9 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const host = { entry, route, tabs, tabId, connections: connections?.store };
   const { bind, ask } = usePageResourceDelete(deletes, plugins, host, readIn);
   const history = useHistory(historyHosts, entry.id, readIn);
-  const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, ...(history === undefined ? {} : { history }), ...(connectionSettings === undefined ? {} : { settings: { connection: connectionSettings } }), ...(chosen === undefined ? {} : { scope: chosen }), ...(ask === undefined ? {} : { deleteResources: ask }) }), [entry.id, pageId, connection, params, panelHost, history, connectionSettings, chosen, ask]);
-  const { scope, source, resourceReference, unsaved } = page.usePage(context);
+  const { bind: bindReview, reviewResourceChange } = usePageResourceReview(reviews, plugins, host, readIn, admittedReviewRoute(page));
+  const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, ...(history === undefined ? {} : { history }), ...(connectionSettings === undefined ? {} : { settings: { connection: connectionSettings } }), ...(chosen === undefined ? {} : { scope: chosen }), ...(ask === undefined ? {} : { deleteResources: ask }), ...(reviewResourceChange === undefined ? {} : { reviewResourceChange }) }), [entry.id, pageId, connection, params, panelHost, history, connectionSettings, chosen, ask, reviewResourceChange]);
+  const { scope, source, resourceReference, resourceChangeSource, unsaved } = page.usePage(context);
   useDraftFlag(tabs, tabId, location, unsaved);
   const key = useMemo(() => resourceReference === undefined ? undefined : deleteIdentity(resourceReference), [resourceReference]);
   const [lastKey, setLastKey] = useState(key);
@@ -1242,6 +1246,10 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   useLayoutEffect(() => {
     bind(state.kind === 'ready' && view !== undefined ? { ready: !refreshing, scope: chosen, key, refresh } : null);
   }, [bind, state.kind, view, refreshing, chosen, key, refresh]);
+  const reviewedRecord = state.kind === 'ready' && view !== undefined && !refreshing ? resourceChangeSource : undefined;
+  useLayoutEffect(() => {
+    bindReview(reviewedRecord, refresh);
+  }, [bindReview, reviewedRecord, refresh]);
   const guardedCommands = useGuardedHeader(view?.commands, entry.id);
   const outlets = useOwnerOutlets({ ...host, source }, entries, headingOf(page.definition, route.params));
   const { definition } = page;
@@ -1574,6 +1582,7 @@ type HostPageProps = {
   /** What the person chose in each connection (SC1), told to the pages of a connection. Absent: the window keeps no choice. */
   readonly selection: ScopeSelectionStore | undefined;
   readonly deletes: ResourceDeletes;
+  readonly reviews: ResourceReviews;
   /** Whoever holds `key` is about to open `route` (`createWarmup`): the pointer resting on a link of a page says so, and what the link opens is read ahead. */
   readonly intent: Warmup['intent'];
 };
@@ -1704,7 +1713,7 @@ function FailedPluginPage({ tabs, tabId, location, title, retry }: Pick<HostPage
  * way (a tab restored from a session is drawn before any plugin is known), says the list could not be read when it could not, and says the plugin is not installed, or is turned off, when the
  * list was read and the plugin is not in it. The tab stays in every case: the plugin may come back, and the tab is the user's.
  */
-function HostPage({ entries, route, tabId, location, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, historyHosts, connectionsHosts, source, connections, openPlugin, canOpenPlugin, slots, settings, inspectors, selection, deletes, intent }: HostPageProps) {
+function HostPage({ entries, route, tabId, location, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, historyHosts, connectionsHosts, source, connections, openPlugin, canOpenPlugin, slots, settings, inspectors, selection, deletes, reviews, intent }: HostPageProps) {
   // What the page asks of the bottom panel is bound to the connection it is read in, which is the route's or, when the route names none, the plugin's only one (`usePanelConnection`).
   const panelConnection = usePanelConnection(connections, route);
   // The links of the page open where the page is: its plugin, and the connection it is read in. The handler changes only when the page moves.
@@ -1744,7 +1753,7 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
       <ContributionBoundary name={`${entry.id} page ${page}`} resetKey={page}
         fallback={(retry) => <FailedPluginPage tabs={tabs} tabId={tabId} location={location} title={title} retry={retry} />}>
         {found?.kind === 'detail' ? (
-          <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} historyHosts={historyHosts} connectionSettings={connectionSettings(entry.id)} memory={memory} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
+          <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} historyHosts={historyHosts} connectionSettings={connectionSettings(entry.id)} memory={memory} selection={selection} readIn={panelConnection} deletes={deletes} reviews={reviews} plugins={source} />
         ) : found?.kind === 'overview' ? (
           <OverviewContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} historyHosts={historyHosts} memory={memory} selection={selection} readIn={panelConnection} />
         ) : found?.kind === 'custom' ? (
@@ -2604,6 +2613,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
               inspectors={host.inspectors}
               selection={host.scopes?.selection}
               deletes={host.deletes}
+              reviews={host.reviews}
               intent={host.warmup.intent}
             />
           )}

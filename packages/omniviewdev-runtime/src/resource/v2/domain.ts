@@ -42,7 +42,7 @@ export interface SchemaRequest { route: AccessRoute; type: string; target: Schem
 export interface SchemaDocumentRequest { request: SchemaRequest; reference: SchemaDocumentReference }
 export interface Dimension { name: string; allowEmpty: boolean }
 // "sourceUpdates" describes source sessions; "mutationUpdate" is a native write.
-export type Operation = 'enumerate' | 'get' | 'nativeQuery' | 'sourceUpdates' | 'create' | 'mutationUpdate' | 'delete' | 'action';
+export type Operation = 'enumerate' | 'get' | 'nativeQuery' | 'sourceUpdates' | 'create' | 'mutationUpdate' | 'delete' | 'action' | 'apply';
 export interface ResourceCapability { operation: Operation; scope: QueryScope; guarantee?: string }
 /** Declared native query input; capability and source-page coverage remain independent. */
 export interface NativeQueryDescriptor { language: string; description?: string; inputSchema: Schema }
