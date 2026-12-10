@@ -15,5 +15,6 @@ func TestApplyPolicyUnavailableBuildDoesNotEnroll(t *testing.T) {
 	decision := store.Current(ctx, scope, deployments)
 	require.True(t, decision.RequireReview)
 	require.False(t, decision.Editable)
-	require.ErrorIs(t, store.Enroll(ctx, scope, deployments, decision, nil), ErrNotEditable)
+	require.ErrorIs(t, store.SetDefault(ctx, scope, deployments, decision, true), ErrNotEditable)
+	require.NoError(t, store.Invalidate(ctx, scope), "a build with no policy grant cannot block route retirement")
 }

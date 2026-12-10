@@ -499,6 +499,9 @@ func ForProduction(marker ProductionMarker) Custody {
 	return custody
 }
 
+// ApplyPolicyKeychainSupported reports build support, not Keychain reachability.
+const ApplyPolicyKeychainSupported = true
+
 // ApplyPolicyKeychain selects the isolated policy namespace. An empty path is
 // the production login keychain; the caller guards explicit development paths.
 func ApplyPolicyKeychain(path string) ApplyPolicyItems {

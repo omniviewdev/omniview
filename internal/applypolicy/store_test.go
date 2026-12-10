@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -75,14 +76,17 @@ func TestApplyPolicyEnrollmentIsScopedToExactServedGVR(t *testing.T) {
 	profile, items, store, scope := policyFixture(t)
 	absent := store.Current(ctx, scope, deployments)
 	require.True(t, absent.RequireReview)
-	require.False(t, absent.Enrolled)
+	require.False(t, absent.DirectByDefault)
 	require.True(t, absent.Editable)
 
 	namespaces := GVR{Version: "v1", Resource: "namespaces"}
-	require.NoError(t, store.Enroll(ctx, scope, deployments, absent, []GVR{deployments, namespaces}))
+	require.NoError(t, store.SetDefault(ctx, scope, deployments, absent, true))
+	for _, gvr := range []GVR{deployments, namespaces} {
+		require.NoError(t, store.SetRule(ctx, scope, gvr, store.Current(ctx, scope, gvr), RuleRequire))
+	}
 	for _, gvr := range []GVR{deployments, namespaces} {
 		decision := store.Current(ctx, scope, gvr)
-		require.True(t, decision.Enrolled)
+		require.True(t, decision.DirectByDefault)
 		require.True(t, decision.RequireReview)
 	}
 	for _, gvr := range []GVR{
@@ -92,7 +96,7 @@ func TestApplyPolicyEnrollmentIsScopedToExactServedGVR(t *testing.T) {
 		{Group: "example.test", Version: "v1", Resource: "namespaces"},
 	} {
 		decision := store.Current(ctx, scope, gvr)
-		require.True(t, decision.Enrolled)
+		require.True(t, decision.DirectByDefault)
 		require.False(t, decision.RequireReview)
 	}
 
@@ -121,26 +125,53 @@ func TestApplyPolicyEnrollmentIsScopedToExactServedGVR(t *testing.T) {
 	require.True(t, open(profile, items).Current(ctx, scope, routine).RequireReview)
 }
 
-func TestApplyPolicyExactOptOutDoesNotEnrollTheCluster(t *testing.T) {
+func TestApplyPolicyClusterDefaultAndExactOverridesAreIndependent(t *testing.T) {
 	ctx := t.Context()
 	profile, items, store, scope := policyFixture(t)
-	before := store.Current(ctx, scope, deployments)
-	require.NoError(t, store.SetReview(ctx, scope, deployments, before, false))
+	unlisted := GVR{Group: "apps", Version: "v2", Resource: "deployments"}
+	namespaces := GVR{Version: "v1", Resource: "namespaces"}
+
+	require.NoError(t, store.SetRule(ctx, scope, deployments, store.Current(ctx, scope, deployments), RuleDirect))
+	require.NoError(t, store.SetRule(ctx, scope, namespaces, store.Current(ctx, scope, namespaces), RuleRequire))
+	before := store.Current(ctx, scope, unlisted)
+	require.True(t, before.RequireReview, "an exact direct rule does not enroll the cluster")
+	require.NoError(t, store.SetDefault(ctx, scope, unlisted, before, true))
+
 	reopened := open(profile, items)
+	direct := reopened.Current(ctx, scope, unlisted)
+	require.True(t, direct.DirectByDefault)
+	require.False(t, direct.RequireReview)
+	require.Equal(t, RuleInherit, direct.Rule)
+	strictOverride := reopened.Current(ctx, scope, namespaces)
+	require.True(t, strictOverride.RequireReview)
+	require.Equal(t, RuleRequire, strictOverride.Rule)
+	require.ErrorIs(t, reopened.SetDefault(ctx, scope, unlisted, before, false), ErrChanged)
+	require.NoError(t, reopened.SetDefault(ctx, scope, unlisted, direct, false))
+
+	reopened = open(profile, items)
+	restored := reopened.Current(ctx, scope, unlisted)
+	require.False(t, restored.DirectByDefault)
+	require.True(t, restored.RequireReview)
+	require.ErrorIs(t, reopened.SetRule(ctx, scope, namespaces, strictOverride, RuleDirect), ErrChanged)
 	selected := reopened.Current(ctx, scope, deployments)
-	require.False(t, selected.RequireReview)
-	require.False(t, selected.Enrolled)
-	unselected := GVR{Group: "apps", Version: "v2", Resource: "deployments"}
-	require.True(t, reopened.Current(ctx, scope, unselected).RequireReview)
-	require.NoError(t, reopened.Enroll(ctx, scope, deployments, selected, []GVR{deployments}))
+	require.Equal(t, RuleDirect, selected.Rule)
+	require.False(t, selected.RequireReview, "restoring the default preserves explicit direct overrides")
+	require.NoError(t, reopened.SetRule(ctx, scope, deployments, selected, RuleInherit))
 	require.True(t, reopened.Current(ctx, scope, deployments).RequireReview)
-	require.False(t, reopened.Current(ctx, scope, unselected).RequireReview)
+
+	require.NoError(t, reopened.SetDefault(ctx, scope, unlisted, reopened.Current(ctx, scope, unlisted), true))
+	selected = reopened.Current(ctx, scope, namespaces)
+	require.True(t, selected.RequireReview, "explicit review survives both default changes")
+	require.NoError(t, reopened.SetRule(ctx, scope, namespaces, selected, RuleInherit))
+	cleared := reopened.Current(ctx, scope, namespaces)
+	require.Equal(t, RuleInherit, cleared.Rule)
+	require.False(t, cleared.RequireReview)
 }
 
 func TestApplyPolicyRetargetAndWithdrawalRequireExplicitEnrollment(t *testing.T) {
 	ctx := t.Context()
-	_, _, store, scope := policyFixture(t)
-	require.NoError(t, store.Enroll(ctx, scope, deployments, store.Current(ctx, scope, deployments), nil))
+	_, items, store, scope := policyFixture(t)
+	require.NoError(t, store.SetDefault(ctx, scope, deployments, store.Current(ctx, scope, deployments), true))
 	before := store.Current(ctx, scope, deployments)
 	require.False(t, before.RequireReview)
 
@@ -148,23 +179,29 @@ func TestApplyPolicyRetargetAndWithdrawalRequireExplicitEnrollment(t *testing.T)
 	unknown.Continuity = ""
 	require.True(t, store.Current(ctx, unknown, deployments).RequireReview)
 	require.False(t, store.Current(ctx, unknown, deployments).Editable)
-	require.ErrorIs(t, store.Enroll(ctx, unknown, deployments, store.Current(ctx, unknown, deployments), nil), ErrInvalid)
+	require.ErrorIs(t, store.SetDefault(ctx, unknown, deployments, store.Current(ctx, unknown, deployments), true), ErrInvalid)
 
 	retarget := scope
 	retarget.Continuity = "other-uid"
 	decision := store.Current(ctx, retarget, deployments)
 	require.True(t, decision.RequireReview)
-	require.False(t, decision.Enrolled)
+	require.False(t, decision.DirectByDefault)
 	require.True(t, decision.Editable)
-	require.NoError(t, store.Enroll(ctx, retarget, deployments, store.Current(ctx, retarget, deployments), nil))
+	require.NoError(t, store.SetDefault(ctx, retarget, deployments, decision, true))
 	require.True(t, store.Current(ctx, scope, deployments).RequireReview, "fresh enrollment must not preserve the former cluster's grant")
 	beforeRetirement := store.Current(ctx, retarget, deployments)
 	require.False(t, beforeRetirement.RequireReview)
+	incomplete := scope
+	incomplete.Provider = ""
+	require.ErrorIs(t, store.Invalidate(ctx, incomplete), ErrInvalid, "retirement must not wildcard the provider")
+	items.locked = true
+	require.ErrorIs(t, store.Invalidate(ctx, unknown), keycustody.ErrLocked, "a locked store cannot confirm revocation")
+	items.locked = false
 
 	require.NoError(t, store.Invalidate(ctx, unknown))
 	reused := store.Current(ctx, retarget, deployments)
 	require.True(t, reused.RequireReview, "explicit route retirement revokes policy even when the cluster UID is unchanged")
-	require.NoError(t, store.Enroll(ctx, retarget, deployments, reused, nil))
+	require.NoError(t, store.SetDefault(ctx, retarget, deployments, reused, true))
 	require.ErrorIs(t, store.IfCurrent(ctx, retarget, deployments, beforeRetirement, func() error {
 		t.Fatal("a newly enrolled route consumed an old activation")
 		return nil
@@ -174,7 +211,7 @@ func TestApplyPolicyRetargetAndWithdrawalRequireExplicitEnrollment(t *testing.T)
 func TestApplyPolicyLockAndReplayedBodyNeverAllowRoutine(t *testing.T) {
 	ctx := t.Context()
 	profile, items, store, scope := policyFixture(t)
-	require.NoError(t, store.Enroll(ctx, scope, deployments, store.Current(ctx, scope, deployments), nil))
+	require.NoError(t, store.SetDefault(ctx, scope, deployments, store.Current(ctx, scope, deployments), true))
 	routine := store.Current(ctx, scope, deployments)
 	require.False(t, routine.RequireReview)
 	route, ok := store.route(scope)
@@ -184,14 +221,14 @@ func TestApplyPolicyLockAndReplayedBodyNeverAllowRoutine(t *testing.T) {
 	items.locked = true
 	locked := store.Current(ctx, scope, deployments)
 	require.True(t, locked.RequireReview)
-	require.False(t, locked.Enrolled)
+	require.False(t, locked.DirectByDefault)
 	require.False(t, locked.Editable)
-	require.ErrorIs(t, store.Enroll(ctx, scope, deployments, locked, nil), ErrNotEditable)
+	require.ErrorIs(t, store.SetDefault(ctx, scope, deployments, locked, true), ErrNotEditable)
 	items.locked = false
 
-	require.NoError(t, store.SetReview(ctx, scope, deployments, routine, true))
+	require.NoError(t, store.SetRule(ctx, scope, deployments, routine, RuleRequire))
 	tightened := store.Current(ctx, scope, deployments)
-	require.True(t, tightened.Enrolled)
+	require.True(t, tightened.DirectByDefault)
 	require.True(t, tightened.RequireReview)
 	require.ErrorIs(t, store.IfCurrent(ctx, scope, deployments, routine, func() error {
 		t.Fatal("policy tightening must reject the staged routine action")
@@ -201,7 +238,7 @@ func TestApplyPolicyLockAndReplayedBodyNeverAllowRoutine(t *testing.T) {
 	items.data[route] = oldBody
 	replayed := open(profile, items).Current(ctx, scope, deployments)
 	require.True(t, replayed.RequireReview)
-	require.False(t, replayed.Enrolled)
+	require.False(t, replayed.DirectByDefault)
 	delete(items.data, headAccount(route))
 	require.True(t, open(profile, items).Current(ctx, scope, deployments).RequireReview, "body alone must not enroll")
 }
@@ -211,11 +248,15 @@ func TestApplyPolicyRejectsInvalidRecordsEvenWithMatchingCommitment(t *testing.T
 	profile, items, store, scope := policyFixture(t)
 	target, ok := store.target(scope, deployments)
 	require.True(t, ok)
-	good, err := encodeRecord(target, true, []GVR{deployments})
+	good, err := encodeRecord(target, true, []rule{{gvr: deployments, mode: RuleRequire}})
 	require.NoError(t, err)
 	badVersion := slices.Clone(good)
-	badVersion[0]++
-	invalidRule, err := encodeRecord(target, true, []GVR{{Group: "*", Version: "v1", Resource: "deployments"}})
+	badVersion[0]--
+	badMode := slices.Clone(good)
+	badMode[headerBytes] = 0
+	invalidRule, err := encodeRecord(target, true, []rule{{gvr: GVR{Group: "*", Version: "v1", Resource: "deployments"}, mode: RuleDirect}})
+	require.NoError(t, err)
+	duplicates, err := encodeRecord(target, true, []rule{{gvr: deployments, mode: RuleDirect}, {gvr: deployments, mode: RuleRequire}})
 	require.NoError(t, err)
 
 	other := scope
@@ -227,6 +268,7 @@ func TestApplyPolicyRejectsInvalidRecordsEvenWithMatchingCommitment(t *testing.T
 	for name, data := range map[string][]byte{
 		"absent": nil, "prior version": badVersion, "truncated": good[:len(good)-1], "oversized": make([]byte, maxBytes+1),
 		"trailing bytes": append(slices.Clone(good), 0), "wildcard": invalidRule, "foreign route": foreignBody,
+		"unknown mode": badMode, "duplicate GVR": duplicates,
 	} {
 		t.Run(name, func(t *testing.T) {
 			body := data
@@ -240,7 +282,7 @@ func TestApplyPolicyRejectsInvalidRecordsEvenWithMatchingCommitment(t *testing.T
 			items.data[headAccount(target.route)] = head[:]
 			decision := open(profile, items).Current(ctx, scope, deployments)
 			require.True(t, decision.RequireReview)
-			require.False(t, decision.Enrolled)
+			require.False(t, decision.DirectByDefault)
 		})
 	}
 }
@@ -248,45 +290,49 @@ func TestApplyPolicyRejectsInvalidRecordsEvenWithMatchingCommitment(t *testing.T
 func TestApplyPolicyFailedPublicationLeavesReviewRequired(t *testing.T) {
 	ctx := t.Context()
 	profile, items, store, scope := policyFixture(t)
-	require.NoError(t, store.Enroll(ctx, scope, deployments, store.Current(ctx, scope, deployments), nil))
+	require.NoError(t, store.SetDefault(ctx, scope, deployments, store.Current(ctx, scope, deployments), true))
 	route, ok := store.route(scope)
 	require.True(t, ok)
 	items.failAdd = headAccount(route)
-	err := store.SetReview(ctx, scope, deployments, store.Current(ctx, scope, deployments), true)
+	err := store.SetDefault(ctx, scope, deployments, store.Current(ctx, scope, deployments), false)
 	require.ErrorIs(t, err, keycustody.ErrUnavailable)
 	after := open(profile, items).Current(ctx, scope, deployments)
 	require.True(t, after.RequireReview)
-	require.False(t, after.Enrolled)
+	require.False(t, after.DirectByDefault)
 }
 
-func TestApplyPolicyRuleBoundsDoNotPublishPartialEnrollment(t *testing.T) {
+func TestApplyPolicyRuleBoundsDoNotChangeExistingPolicy(t *testing.T) {
 	ctx := t.Context()
-	_, _, store, scope := policyFixture(t)
-	absent := store.Current(ctx, scope, deployments)
-	tooMany := make([]GVR, maxRules+1)
-	require.ErrorIs(t, store.Enroll(ctx, scope, deployments, absent, tooMany), ErrLimit)
-	wide := make([]GVR, maxRules)
-	for i := range wide {
-		wide[i] = GVR{Group: strings.Repeat("a", 63) + "." + strings.Repeat("b", 63) + fmt.Sprintf(".g%d", i), Version: "v1", Resource: "deployments"}
+	for name, group := range map[string]string{"count": "", "bytes": strings.Repeat("a", 63) + "." + strings.Repeat("b", 63) + ".test"} {
+		t.Run(name, func(t *testing.T) {
+			_, _, store, scope := policyFixture(t)
+			first := GVR{Group: group, Version: "v1", Resource: "resources0"}
+			for i := 0; i <= maxRules; i++ {
+				gvr := GVR{Group: group, Version: "v1", Resource: fmt.Sprintf("resources%d", i)}
+				before := store.Current(ctx, scope, gvr)
+				err := store.SetRule(ctx, scope, gvr, before, RuleDirect)
+				if err == nil {
+					continue
+				}
+				require.ErrorIs(t, err, ErrLimit)
+				if group == "" {
+					require.Equal(t, maxRules, i)
+				} else {
+					require.Less(t, i, maxRules)
+				}
+				require.Equal(t, before, store.Current(ctx, scope, gvr), "rejected rule must not publish a new policy")
+				require.False(t, store.Current(ctx, scope, first).RequireReview, "the previous valid policy remains intact")
+				return
+			}
+			t.Fatal("rule limit was not enforced")
+		})
 	}
-	require.ErrorIs(t, store.Enroll(ctx, scope, deployments, absent, wide), ErrLimit)
-	require.ErrorIs(t, store.Enroll(ctx, scope, deployments, absent, []GVR{deployments, deployments}), ErrInvalid)
-	require.True(t, store.Current(ctx, scope, deployments).RequireReview)
-
-	rules := make([]GVR, maxRules)
-	for i := range rules {
-		rules[i] = GVR{Version: "v1", Resource: fmt.Sprintf("resources%d", i)}
-	}
-	require.NoError(t, store.Enroll(ctx, scope, deployments, absent, rules))
-	before := store.Current(ctx, scope, deployments)
-	require.ErrorIs(t, store.SetReview(ctx, scope, deployments, before, true), ErrLimit)
-	require.True(t, store.Current(ctx, scope, rules[len(rules)-1]).RequireReview)
 }
 
 func TestApplyPolicyTwoSettersCannotUseTheSameGeneration(t *testing.T) {
 	ctx := t.Context()
 	profile, items, store, scope := policyFixture(t)
-	require.NoError(t, store.Enroll(ctx, scope, deployments, store.Current(ctx, scope, deployments), nil))
+	require.NoError(t, store.SetDefault(ctx, scope, deployments, store.Current(ctx, scope, deployments), true))
 	before := store.Current(ctx, scope, deployments)
 	other := open(profile, items)
 	result := make(chan error, 2)
@@ -294,7 +340,7 @@ func TestApplyPolicyTwoSettersCannotUseTheSameGeneration(t *testing.T) {
 	for _, handle := range []*Store{store, other} {
 		go func() {
 			<-start
-			result <- handle.SetReview(ctx, scope, deployments, before, true)
+			result <- handle.SetRule(ctx, scope, deployments, before, RuleRequire)
 		}()
 	}
 	close(start)
@@ -306,9 +352,37 @@ func TestApplyPolicyTwoSettersCannotUseTheSameGeneration(t *testing.T) {
 	require.ErrorIs(t, second, ErrChanged)
 	tightened := store.Current(ctx, scope, deployments)
 	require.True(t, tightened.RequireReview)
-	require.NoError(t, store.SetReview(ctx, scope, deployments, tightened, false))
+	require.NoError(t, store.SetRule(ctx, scope, deployments, tightened, RuleInherit))
 	require.ErrorIs(t, store.IfCurrent(ctx, scope, deployments, before, func() error {
 		t.Fatal("return to the same setting must not revive the old activation")
 		return nil
 	}), ErrChanged)
+}
+
+func TestApplyPolicyEditFenceCanRefuseAnOtherwiseCurrentChange(t *testing.T) {
+	ctx := t.Context()
+	_, _, store, scope := policyFixture(t)
+	before := store.Current(ctx, scope, deployments)
+	fenced := WithEditFence(ctx, func() error { return context.Canceled })
+	require.ErrorIs(t, store.SetDefault(fenced, scope, deployments, before, true), context.Canceled)
+	require.ErrorIs(t, store.SetRule(fenced, scope, deployments, before, RuleDirect), context.Canceled)
+	require.Equal(t, before, store.Current(ctx, scope, deployments))
+}
+
+func TestApplyPolicyMissingConfiguredKeychainCannotConfirmRevocation(t *testing.T) {
+	if !keycustody.ApplyPolicyKeychainSupported {
+		t.Skip("requires a native Keychain build")
+	}
+	ctx := t.Context()
+	profile := testProfile(t)
+	profile.Kind, profile.Channel = "development", "local"
+	profile.InstanceID, profile.WorkspaceID = "disposable", "disposable"
+	scope := Scope{Owner: "kubernetes", Provider: "kubernetes", Connection: "fixture", Continuity: "cluster-uid"}
+	t.Setenv("OMNIVIEW_DEV_APPLY_KEYCHAIN", filepath.Join(profile.StateRoot, "absent.keychain-db"))
+	store := Open(profile)
+	require.True(t, store.Current(ctx, scope, deployments).RequireReview)
+	require.ErrorIs(t, store.Invalidate(ctx, scope), keycustody.ErrUnavailable)
+
+	t.Setenv("OMNIVIEW_DEV_APPLY_KEYCHAIN", "")
+	require.NoError(t, Open(profile).Invalidate(ctx, scope))
 }

@@ -8,5 +8,8 @@ package keycustody
 // locked here, and untouched.
 func ForProduction(ProductionMarker) Custody { return Unavailable{} }
 
+// ApplyPolicyKeychainSupported reports build support, not Keychain reachability.
+const ApplyPolicyKeychainSupported = false
+
 // ApplyPolicyKeychain has no storage on this platform. There is no file fallback.
 func ApplyPolicyKeychain(string) ApplyPolicyItems { return ApplyPolicyItems{} }

@@ -17,11 +17,13 @@ const (
 	maxRules = 128
 	maxBytes = keycustody.MaxApplyPolicyItemBytes
 
-	recordVersion = 2
+	recordVersion = 3
 	nonceBytes    = 16
 	modeOffset    = 1 + sha256.Size*2 + nonceBytes
 	headerBytes   = modeOffset + 2
 	headBytes     = sha256.Size + 2
+	storedRequire = 1
+	storedDirect  = 2
 )
 
 func (g GVR) valid() bool {
@@ -71,18 +73,32 @@ const (
 	enrolled
 )
 
+type rule struct {
+	gvr  GVR
+	mode RuleMode
+}
+
 type snapshot struct {
-	state state
-	head  [sha256.Size]byte
+	state  state
+	head   [sha256.Size]byte
 	direct bool
-	rules []GVR
+	rules  []rule
+}
+
+func (s snapshot) ruleIndex(gvr GVR) (int, bool) {
+	return slices.BinarySearchFunc(s.rules, gvr, func(r rule, gvr GVR) int {
+		return compareGVR(r.gvr, gvr)
+	})
 }
 
 func (s snapshot) decision(t target) Decision {
-	d := Decision{RequireReview: true, Editable: s.state != unavailable, Enrolled: s.state == enrolled && s.direct}
+	d := Decision{RequireReview: true, Rule: RuleInherit, Editable: s.state != unavailable}
 	if s.state == enrolled {
-		_, exception := slices.BinarySearchFunc(s.rules, t.gvr, compareGVR)
-		d.RequireReview = s.direct == exception
+		d.DirectByDefault = s.direct
+		if index, found := s.ruleIndex(t.gvr); found {
+			d.Rule = s.rules[index].mode
+		}
+		d.RequireReview = d.Rule == RuleRequire || d.Rule == RuleInherit && !d.DirectByDefault
 	}
 	d.Generation.digest = digestParts("decision", string(t.route[:]), string(t.continuity[:]),
 		t.gvr.Group, t.gvr.Version, t.gvr.Resource, string([]byte{byte(s.state)}), string(s.head[:]))
@@ -147,7 +163,7 @@ func (s *Store) remove(ctx context.Context, route [sha256.Size]byte) error {
 	return s.items.Remove(ctx, route)
 }
 
-func (s *Store) save(ctx context.Context, t target, direct bool, rules []GVR) error {
+func (s *Store) save(ctx context.Context, t target, direct bool, rules []rule) error {
 	payload, err := encodeRecord(t, direct, rules)
 	if err != nil {
 		return err
@@ -164,13 +180,13 @@ func (s *Store) save(ctx context.Context, t target, direct bool, rules []GVR) er
 	return s.items.Add(ctx, headAccount(t.route), head[:])
 }
 
-// The versioned encoding contains a fixed header followed by counted triples
-// of length-prefixed ASCII DNS names. Every successful write has a fresh nonce,
-// even when the user's final settings equal an earlier generation.
-func encodeRecord(t target, direct bool, rules []GVR) ([]byte, error) {
+// The encoding stores the cluster default and counted exact GVR overrides.
+// Every successful write has a fresh nonce, even when the final settings equal
+// an earlier generation.
+func encodeRecord(t target, direct bool, rules []rule) ([]byte, error) {
 	size := headerBytes
-	for _, gvr := range rules {
-		size += 3 + len(gvr.Group) + len(gvr.Version) + len(gvr.Resource)
+	for _, r := range rules {
+		size += 4 + len(r.gvr.Group) + len(r.gvr.Version) + len(r.gvr.Resource)
 	}
 	if size > maxBytes {
 		return nil, ErrLimit
@@ -188,8 +204,13 @@ func encodeRecord(t target, direct bool, rules []GVR) ([]byte, error) {
 	}
 	data = append(data, mode)
 	data = append(data, byte(len(rules)))
-	for _, gvr := range rules {
-		for _, part := range [...]string{gvr.Group, gvr.Version, gvr.Resource} {
+	for _, r := range rules {
+		mode := byte(storedRequire)
+		if r.mode == RuleDirect {
+			mode = storedDirect
+		}
+		data = append(data, mode)
+		for _, part := range [...]string{r.gvr.Group, r.gvr.Version, r.gvr.Resource} {
 			data = append(data, byte(len(part)))
 			data = append(data, part...)
 		}
@@ -197,7 +218,7 @@ func encodeRecord(t target, direct bool, rules []GVR) ([]byte, error) {
 	return data, nil
 }
 
-func decodeRecord(data []byte, t target) ([]GVR, state) {
+func decodeRecord(data []byte, t target) ([]rule, state) {
 	if len(data) < headerBytes || len(data) > maxBytes || data[0] != recordVersion || data[modeOffset] > 1 || data[headerBytes-1] > maxRules {
 		return nil, invalid
 	}
@@ -209,11 +230,23 @@ func decodeRecord(data []byte, t target) ([]GVR, state) {
 	}
 	count := int(data[headerBytes-1])
 	data = data[headerBytes:]
-	if count > len(data)/5 { // Three lengths, with nonempty version and resource.
+	if count > len(data)/6 { // Override tag, three lengths, nonempty version and resource.
 		return nil, invalid
 	}
-	rules := make([]GVR, count)
+	rules := make([]rule, count)
 	for i := range rules {
+		if len(data) == 0 {
+			return nil, invalid
+		}
+		switch data[0] {
+		case storedRequire:
+			rules[i].mode = RuleRequire
+		case storedDirect:
+			rules[i].mode = RuleDirect
+		default:
+			return nil, invalid
+		}
+		data = data[1:]
 		var names [3]string
 		for j := range names {
 			if len(data) == 0 || len(data) <= int(data[0]) {
@@ -223,8 +256,8 @@ func decodeRecord(data []byte, t target) ([]GVR, state) {
 			names[j] = string(data[1:n])
 			data = data[n:]
 		}
-		rules[i] = GVR{Group: names[0], Version: names[1], Resource: names[2]}
-		if !rules[i].valid() || i > 0 && compareGVR(rules[i-1], rules[i]) >= 0 {
+		rules[i].gvr = GVR{Group: names[0], Version: names[1], Resource: names[2]}
+		if !rules[i].gvr.valid() || i > 0 && compareGVR(rules[i-1].gvr, rules[i].gvr) >= 0 {
 			return nil, invalid
 		}
 	}
