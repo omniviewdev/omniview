@@ -21,6 +21,7 @@
 
   /* The scope and intrinsic sizing examples use a full pane. */
   [data-example='Matrix/Expanded'],
+  [data-example='Matrix/ScrollableGroups'],
   [data-example='Matrix/ContentColumns'] {
     grid-column: 1 / -1;
   }

@@ -889,6 +889,64 @@ function matrixDimensions(region) {
     table: tableBox.width, left: tableBox.left - bounds.left, data, names, clipped, distance, endVisible: end.left >= pinnedEnd - 1 && end.right <= bounds.right + 1 };
 }
 
+// Horizontal geometry belongs to the axes, not the vertical window. Exercise undersized and roomy panes with a
+// long group/name and two different multi-mark cells that exist only in the middle window.
+async function matrixWindowTracks(page, list, where) {
+  const peek = (el) => {
+    const rect = el.getBoundingClientRect();
+    const box = (node) => node.getBoundingClientRect();
+    return { x: el.scrollLeft, w: el.scrollWidth, h: el.scrollHeight, frame: rect.height, next: box(el.nextElementSibling).top - rect.top,
+      tracks: [...el.querySelectorAll('thead th')].map((th) => [box(th).left - rect.left, box(th).width]),
+      rows: [...el.querySelectorAll('tr[data-ov-part="row"]')].map((tr) => [tr.rowIndex, box(tr).top - rect.top, box(tr).height]) };
+  };
+  const preview = page.getByRole('radiogroup', { name: 'Activity preview' });
+  for (const width of [420, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await list.evaluate((el) => { el.scrollTop = 0; el.scrollLeft = el.scrollWidth; });
+    await list.getByRole('rowheader', { name: 'Source 1', exact: true }).waitFor({ timeout: 3000 });
+    const top = await list.evaluate(peek);
+    if ((width === 420) !== (top.x > 0)) fail(where, `Matrix: expected only the narrow window to overflow horizontally (${width}: ${top.x})`);
+    await list.evaluate((el) => { el.scrollTop = 65 * el.querySelector('tr[data-ov-part="row"]').getBoundingClientRect().height; });
+    const varied = list.locator('tr[aria-rowindex="67"]');
+    await varied.getByRole('img', { name: '256 deliveries' }).waitFor({ timeout: 3000 });
+    const middle = await list.evaluate(peek);
+    const faces = await varied.evaluate((tr) => {
+      const [sampled, free] = tr.querySelectorAll('[data-ov-part="window-face"]');
+      free.scrollLeft = free.scrollWidth;
+      return { sampledFits: sampled.scrollWidth <= sampled.clientWidth + 1, reachable: free.scrollLeft > 0 && free.tabIndex === 0
+        && free.querySelector('[aria-label="Retryable"]').getBoundingClientRect().right <= free.getBoundingClientRect().right + 1 };
+    });
+    if (!faces.sampledFits || !faces.reachable) fail(where, `Matrix: representative marks must fit; wider unhinted marks must remain reachable (${JSON.stringify(faces)})`);
+    await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await list.getByRole('rowheader', { name: 'Source 180', exact: true }).waitFor({ timeout: 3000 });
+    await list.focus();
+    const tail = await list.evaluate(peek);
+    for (const at of [middle, tail]) if (at.w !== top.w || at.x !== top.x || at.tracks.some((track, i) => track.some((v, p) => Math.abs(top.tracks[i][p] - v) > 1))) {
+      fail(where, `Matrix: tracks or horizontal position changed when the mounted rows changed at ${width}px: ${JSON.stringify([top.tracks, at.tracks, top.x, at.x])}`);
+    }
+    for (const [placement, name] of [['Header', 'Updating sources'], ['Tail', 'Loading more sources'], ['None', null]]) {
+      // A network notification does not take focus: dispatch the real example control's activation without focusing it.
+      await preview.getByRole('radio', { name: placement }).dispatchEvent('click');
+      if (name === null) await list.getByRole('status').waitFor({ state: 'detached', timeout: 3000 });
+      else {
+        const cue = list.getByRole('status', { name });
+        await cue.waitFor({ state: 'attached', timeout: 3000 });
+        const seen = await cue.evaluate((status) => {
+          const el = status.closest('[data-ov-windowed]'), frame = el.getBoundingClientRect(), line = status.firstElementChild.getBoundingClientRect();
+          // The visible palette ends above a classic horizontal scrollbar, not at the outer border of the scroller.
+          const top = frame.top + el.clientTop, left = frame.left + el.clientLeft;
+          return { edge: status.dataset.ovPlacement === 'header' ? line.top - top : line.bottom - (top + el.clientHeight),
+            x: line.left - left, right: line.right - left, width: line.width, height: line.height, available: el.clientWidth };
+        });
+        if (!(seen.width >= 16 && seen.height >= 1 && Math.abs(seen.edge) <= 1 && seen.x >= -1 && seen.right <= seen.available + 1)) fail(where, `Matrix: ${placement} cue is outside the visible viewport edge (${width}px): ${JSON.stringify(seen)}`);
+      }
+      const after = await list.evaluate(peek);
+      if (JSON.stringify(after) !== JSON.stringify(tail) || !await list.evaluate((el) => document.activeElement === el)) fail(where, `Matrix: ${placement} activity changed rows, scroll extent/position, focus, or the following table (${width}px)`);
+    }
+    report.notes.push(`${where} Matrix/ScrollableGroups: ${width}px viewport; stable tracks ${top.tracks.map(([, w]) => Math.round(w)).join('/')} px, horizontal offset ${top.x}; status swaps preserve rows, focus and following view`);
+  }
+}
+
 async function matrixColumnSizing(browser, url, where) {
   const selector = '[data-example="Matrix/ContentColumns"] [data-ov-part="matrix"]';
   const { page, context, errors } = await open(browser, `${url}&part=Matrix`, { width: 420, height: 900 }, { reducedMotion: 'reduce' }, selector);
@@ -930,6 +988,7 @@ async function matrixColumnSizing(browser, url, where) {
   // No disclosure or parent rerender first: the initial viewport must already observe this scroll element.
   await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await list.getByRole('rowheader', { name: 'Source 180' }).waitFor({ timeout: 3000 });
+  await matrixWindowTracks(page, list, where);
   await list.evaluate((el) => { el.scrollTop = 0; });
   const toggle = list.getByRole('button', { name: 'Collection 1' });
   await toggle.focus();

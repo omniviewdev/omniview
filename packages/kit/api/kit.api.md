@@ -2292,6 +2292,7 @@ export const Matrix: {
     (props: MatrixProps): ReactElement | null;
     readonly supportsCellDetails: true;
     readonly supportsViewport: true;
+    readonly supportsActivity: true;
     readonly notApplicable: 'not-applicable';
 };
 
@@ -2305,6 +2306,10 @@ export type MatrixHeader = {
         readonly id: string;
         readonly label: string;
     } | undefined;
+    readonly markSample?: ReadonlyArray<{
+        readonly icon?: boolean;
+        readonly text?: string;
+    }> | undefined;
 };
 
 // @public (undocumented)
@@ -2340,6 +2345,10 @@ export type MatrixProps = {
         readonly onEndReached?: (() => void) | undefined;
     } | undefined;
     readonly pending?: boolean | undefined;
+    readonly activity?: {
+        readonly label: string;
+        readonly placement: 'header' | 'tail';
+    } | undefined;
     readonly cell: (row: string, column: string) => MatrixMark | readonly MatrixMark[] | 'not-applicable' | null;
 } & DataAttributes;
 
@@ -2891,6 +2900,12 @@ export const PENDING_MIN_VISIBLE_MS = 300;
 export type PendingProps = {
     readonly children: ReactNode;
 } & DataAttributes;
+
+// @public
+export type PendingSource = {
+    readonly getSnapshot: () => boolean;
+    readonly subscribe: (listener: () => void) => () => void;
+};
 
 // @public (undocumented)
 export type PendingVisibleOptions = {
@@ -4078,7 +4093,7 @@ export function useHoverCard(content: HoverCardContent | undefined): HoverCardAt
 export function useMenu(definition: MenuDefinition, revision?: unknown): string;
 
 // @public
-export function usePendingVisible(pending: boolean, input?: PendingVisibleOptions): boolean;
+export function usePendingVisible(pending: boolean | PendingSource, input?: PendingVisibleOptions): boolean;
 
 // @public
 export function useSortable(options: SortableOptions): RefCallback<HTMLElement>;

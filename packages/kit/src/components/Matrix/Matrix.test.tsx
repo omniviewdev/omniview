@@ -309,6 +309,24 @@ describe('Matrix headers', () => {
     expect(cell).not.toHaveBeenCalled();
   });
 
+  it('keeps delayed status with its own table and never exposes the sizing example as data or a control', () => {
+    const column = { id: 'items', label: 'Items', markSample: [{ icon: true, text: '999' }] };
+    const props = { viewport: { maxRows: 4 }, columns: [column], cell: () => ({ icon: 'check' as const, label: 'Available' }) };
+    const view = (placement: 'header' | 'tail' | undefined) => matrix({ ...props, activity: placement && { placement, label: placement === 'tail' ? 'Loading more results' : 'Updating results' } });
+    const { rerender } = render(view('header'));
+    const region = screen.getByRole('region', { name: 'Usage' });
+    region.focus();
+    expect(within(region).getByRole('status', { name: 'Updating results' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Items' })).toBeTruthy();
+    expect(screen.queryByRole('img', { name: '999' })).toBeNull();
+    rerender(view('tail'));
+    expect(within(region).getByRole('status', { name: 'Loading more results' })).toBeTruthy();
+    expect(within(region).getAllByRole('img', { name: 'Available' })).toHaveLength(ROWS.length);
+    rerender(view(undefined));
+    expect(within(region).queryByRole('status')).toBeNull();
+    expect(document.activeElement).toBe(region);
+  });
+
   it('rearms a reused cursor on a new snapshot without replacing the focused header control', () => {
     const more = vi.fn<() => void>();
     const range = vi.fn<(start: number, end: number) => void>();

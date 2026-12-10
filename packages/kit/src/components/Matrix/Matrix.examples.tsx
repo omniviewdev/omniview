@@ -137,15 +137,35 @@ const ACTIONS: readonly MatrixHeader[] = ['get', 'list', 'open', 'add', 'copy', 
 const SUPPORTED: MatrixMark = { label: 'Supported', icon: 'check', tone: 'success' };
 const INVENTORY: readonly MatrixHeader[] = Array.from({ length: 180 }, (_, i) => {
   const section = String(Math.floor(i / 30) + 1);
-  return { id: String(i), label: `Source ${String(i + 1)}`, group: { id: section, label: `Collection ${section}` } };
+  const label = i === 65 ? 'Archive-aware telemetry source with a deliberately long display name' : `Source ${String(i + 1)}`;
+  return { id: String(i), label, group: { id: section, label: section === '3' ? 'Collection with retained diagnostic sources' : `Collection ${section}` } };
 });
 const ACTIVE_SOURCES = INVENTORY.slice(0, 90);
 const SOURCE_SCOPES = [{ value: 'all', label: 'All' }, { value: 'active', label: 'Active' }] as const;
+const ACTIVITY_CHOICES = [{ value: 'none', label: 'None' }, { value: 'header', label: 'Header' }, { value: 'tail', label: 'Tail' }] as const;
+const WINDOW_COLUMNS: readonly MatrixHeader[] = [{ id: 'queue', label: 'Queue', markSample: [{ icon: true, text: '999' }, { icon: true }] }, ...NAMED_SOURCES.slice(1)];
+const BUSY_MARKS: readonly MatrixMark[] = [{ label: '256 deliveries', icon: 'key-round', text: '256' }, SUPPORTED];
+const UNHINTED_MARKS: readonly MatrixMark[] = [SUPPORTED, { label: 'Archived deliveries', text: '10240' }, { label: 'Retryable', icon: 'check' }];
+function sourceUse(row: string, column: string) {
+  const index = Number(row);
+  if (index >= 60 && index < 90) {
+    if (column === 'queue') {
+      return BUSY_MARKS;
+    }
+
+    if (column === 'settings') {
+      return UNHINTED_MARKS;
+    }
+  }
+
+  return SUPPORTED;
+}
 
 /** A bounded scrolling inventory. Fold a collection with its name; the retained group id also survives a new set of rows. */
 export function ScrollableGroups() {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [scope, setScope] = useState<'all' | 'active'>('all');
+  const [cue, setCue] = useState<'none' | 'header' | 'tail'>('none');
   const toggle = (id: string) => {
     setCollapsed((previous) => {
       const next = new Set(previous);
@@ -160,10 +180,13 @@ export function ScrollableGroups() {
   };
 
   return (
-    <div className={styles.frame}>
-      <Matrix layout="expanded" columnSizing="content" label="Operations by source" corner="Source" rows={scope === 'all' ? INVENTORY : ACTIVE_SOURCES} columns={NAMED_SOURCES}
+    <div className={styles.fluid}>
+      <SegmentedControl label="Activity preview" options={ACTIVITY_CHOICES} value={cue} onValueChange={setCue} />
+      <Matrix layout="expanded" columnSizing="content" label="Operations by source" corner="Source" rows={scope === 'all' ? INVENTORY : ACTIVE_SOURCES} columns={WINDOW_COLUMNS}
+        activity={cue === 'none' ? undefined : { placement: cue, label: cue === 'header' ? 'Updating sources' : 'Loading more sources' }}
         cornerControl={<SegmentedControl label="Source scope" options={SOURCE_SCOPES} value={scope} onValueChange={setScope} />}
-        viewport={{ maxRows: 8, resetKey: scope }} groupDisclosure={{ collapsed, onToggle: toggle }} cell={() => SUPPORTED} />
+        viewport={{ maxRows: 8, resetKey: scope }} groupDisclosure={{ collapsed, onToggle: toggle }} cell={sourceUse} />
+      <Matrix label="Recent source usage" corner="Units" rows={UNITS} columns={SOURCES} cell={relation} />
     </div>
   );
 }

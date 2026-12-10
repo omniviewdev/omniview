@@ -63,6 +63,104 @@
     background-color: var(--ov-bg-inline);
   }
 
+  /* Persistent header footprints, not whichever rows happen to be mounted, own each windowed track. The browser
+     still distributes spare width and lays out the real labels, including when fonts, zoom or pane widths change. */
+  .root[data-ov-windowed] {
+    --_target-basis: 240px;
+    --_group-basis: 180px;
+  }
+
+  .root[data-ov-windowed][data-ov-layout='expanded'] {
+    --_target-basis: min(240px, 45cqi);
+    --_group-basis: min(180px, 28cqi);
+  }
+
+  .root[data-ov-windowed] .corner::before,
+  .root[data-ov-windowed] .groupCorner::before {
+    display: block;
+    inline-size: var(--_target-basis);
+    block-size: 0;
+    content: '';
+  }
+
+  .root[data-ov-windowed] .groupCorner::before {
+    inline-size: var(--_group-basis);
+  }
+
+  .root[data-ov-windowed] .table :is(.rowName, .groupName) {
+    contain: inline-size;
+    inline-size: 100%;
+    max-inline-size: none;
+  }
+
+  .windowFace {
+    display: flex;
+    contain: inline-size;
+    align-items: center;
+    justify-content: safe center;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .windowFace > * {
+    flex: none;
+  }
+
+  .windowFace:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+
+  .root[data-ov-windowed][data-ov-column-sizing='content'] .cell,
+  .windowFace .mark {
+    padding-inline: var(--ov-spacing-2);
+  }
+
+  .sample {
+    display: block;
+    inline-size: max-content;
+    block-size: 0;
+    overflow: hidden;
+    visibility: hidden;
+    white-space: nowrap;
+  }
+
+  .sampleIcon {
+    inline-size: 16px;
+  }
+
+  /* Both sticky anchors have zero area. The thin cue uses only the existing edge of the scroller, leaving every
+     control, mark and following view in place; the name belongs to a live status inside the matrix region. */
+  .activity {
+    position: sticky;
+    z-index: 3;
+    inset-inline-start: 0;
+    inline-size: 0;
+    block-size: 0;
+    pointer-events: none;
+  }
+
+  .activity[data-ov-placement='header'] {
+    inset-block-start: 0;
+  }
+
+  .activity[data-ov-placement='tail'] {
+    inset-block-end: 0;
+  }
+
+  .activityLine {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    inline-size: min(72px, 30cqi);
+    block-size: 2px;
+    background: repeating-linear-gradient(90deg, var(--ov-fg-muted) 0 6px, transparent 6px 10px);
+  }
+
+  .activity[data-ov-placement='tail'] :is(.activityLine, .visuallyHidden) {
+    inset-block: auto 0;
+  }
+
   .probe {
     position: absolute;
     inline-size: 0;

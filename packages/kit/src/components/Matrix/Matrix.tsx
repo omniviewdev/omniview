@@ -38,6 +38,8 @@ export type MatrixHeader = {
   readonly visual?: VisualRef | undefined;
   /** Rows only: consecutive rows with this group id share a single row-group heading, in a separate column. */
   readonly group?: { readonly id: string; readonly label: string } | undefined;
+  /** Columns only, in a windowed matrix. Reserve room for a representative series of mark faces without resolving any cells. These are sizing hints, never data, accessible content or action targets. */
+  readonly markSample?: ReadonlyArray<{ readonly icon?: boolean; readonly text?: string }> | undefined;
 };
 
 export type MatrixProps = {
@@ -68,6 +70,8 @@ export type MatrixProps = {
   } | undefined;
   /** Show a static loading placeholder when there are no real rows. The caller can gate this with `usePendingVisible`; loaded rows are never replaced. */
   readonly pending?: boolean | undefined;
+  /** A caller-delayed, non-interactive status at the top or bottom edge of an existing matrix. It neither replaces rows nor consumes space. */
+  readonly activity?: { readonly label: string; readonly placement: 'header' | 'tail' } | undefined;
   /** A mark (or several) at a pair of ids, `null` for an unmarked pair (a dash), or `Matrix.notApplicable` when the relation is impossible (a shaded cell). Called once per pair; keep it cheap and without effects. */
   readonly cell: (row: string, column: string) => MatrixMark | readonly MatrixMark[] | 'not-applicable' | null;
 } & DataAttributes;
@@ -168,6 +172,19 @@ function ColumnName({ header, upright }: { readonly header: MatrixHeader; readon
   );
 }
 
+function MarkSample({ sample }: { readonly sample: NonNullable<MatrixHeader['markSample']> }) {
+  return <span className={styles.sample} aria-hidden="true">{sample.map((face, i) => <span key={i} className={styles.mark}>
+    {face.icon ? <span className={styles.sampleIcon} /> : null}
+    {face.text ? <span>{face.text}</span> : null}
+  </span>)}</span>;
+}
+
+function ActivityCue({ status }: { readonly status: NonNullable<MatrixProps['activity']> }) {
+  return <div className={styles.activity} role="status" aria-label={status.label} data-ov-part="activity" data-ov-placement={status.placement}>
+    <span className={styles.activityLine} aria-hidden="true" /><span className={styles.visuallyHidden}>{status.label}</span>
+  </div>;
+}
+
 function GroupName({ group, closed, onToggle }: {
   readonly group: MatrixHeader['group']; readonly closed: boolean; readonly onToggle: ((id: string) => void) | undefined;
 }) {
@@ -222,7 +239,10 @@ function MatrixRows({ rows, columns, cell, plan, start, end, onToggle, showRow, 
                 <td key={column.id} className={styles.cell} data-ov-part="cell" data-ov-state={value} aria-label={`${row.label}, ${column.label}: not applicable`} data-ov-tip="Not applicable" />
               ) : (
                 <td key={column.id} className={styles.cell} data-ov-part="cell">
-                  <Relation row={row} column={column} value={value} />
+                  {windowed && value !== null ? <div className={styles.windowFace} data-ov-part="window-face"
+                    tabIndex={column.markSample === undefined && ('label' in value ? value.text && !value.details : value.length > 1) ? 0 : undefined}>
+                    <Relation row={row} column={column} value={value} />
+                  </div> : <Relation row={row} column={column} value={value} />}
                 </td>
               );
             })}
@@ -251,7 +271,7 @@ function Skeleton({ span, identities }: { readonly span: number; readonly identi
   ))}</tbody>;
 }
 
-function MatrixView({ label, corner, cornerControl, rows, columns, layout, columnSizing, cell, groupDisclosure, viewport, pending, ...rest }: MatrixProps): ReactElement | null {
+function MatrixView({ label, corner, cornerControl, rows, columns, layout, columnSizing, cell, groupDisclosure, viewport, pending, activity, ...rest }: MatrixProps): ReactElement | null {
   const plan = useMemo(() => planRows(rows, groupDisclosure?.collapsed), [rows, groupDisclosure?.collapsed]);
   // The window subscribes in a child layout effect, before a parent's DOM ref would be attached on the first commit.
   const [region, setRegion] = useState<HTMLDivElement | null>(null);
@@ -277,6 +297,7 @@ function MatrixView({ label, corner, cornerControl, rows, columns, layout, colum
       data-ov-windowed={viewport === undefined ? undefined : ''} style={{ '--_max-rows': viewport?.maxRows }}>
       {viewport === undefined ? null : <span ref={probe} className={styles.probe} aria-hidden="true" />}
       {skeleton ? <span role="status" className={styles.visuallyHidden} aria-label={`Loading ${label}`}>Loading {label}</span> : null}
+      {!skeleton && activity?.placement === 'header' ? <ActivityCue status={activity} /> : null}
       <table className={styles.table} aria-label={label} aria-busy={skeleton || undefined} aria-rowcount={viewport === undefined || skeleton ? undefined : plan.count + 1}
         data-ov-vertical={upright ? 'true' : undefined}>
         <thead>
@@ -291,6 +312,7 @@ function MatrixView({ label, corner, cornerControl, rows, columns, layout, colum
             {columns.map((column) => (
               <th key={column.id} className={styles.column} scope="col" data-ov-part="column">
                 <ColumnName header={column} upright={upright} />
+                {viewport !== undefined && column.markSample?.length ? <MarkSample sample={column.markSample} /> : null}
               </th>
             ))}
           </tr>
@@ -301,6 +323,7 @@ function MatrixView({ label, corner, cornerControl, rows, columns, layout, colum
           </MatrixWindow>
         ) : showRows ? body(0, plan.count) : null}
       </table>
+      {!skeleton && activity?.placement === 'tail' ? <ActivityCue status={activity} /> : null}
     </div>
   );
 }
@@ -317,6 +340,8 @@ export const Matrix: {
   readonly supportsCellDetails: true;
   /** The host supports windowed rows, group disclosures, and the loading placeholder. */
   readonly supportsViewport: true;
+  /** The host supports edge activity indicators and subscribable sources for `usePendingVisible`. */
+  readonly supportsActivity: true;
   /** A known-impossible relation, distinct from an absent mark. Returning it does not allocate a mark, a component or a focus target. */
   readonly notApplicable: 'not-applicable';
-} = Object.assign(MatrixView, { supportsCellDetails: true as const, supportsViewport: true as const, notApplicable: 'not-applicable' as const });
+} = Object.assign(MatrixView, { supportsCellDetails: true as const, supportsViewport: true as const, supportsActivity: true as const, notApplicable: 'not-applicable' as const });
