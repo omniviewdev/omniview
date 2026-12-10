@@ -140,6 +140,88 @@ func TestEqualFactsFromAnotherSessionRequeueNothing(t *testing.T) {
 	}
 }
 
+func TestEqualOrdinaryRepresentationsKeepTheirOwnSidecars(t *testing.T) {
+	h := newHarness(t, Rule{ID: "owner", Target: target("deployment"), Style: Style{Icon: "web", Identity: "owner"}})
+	h.upsert(nil, item{typ: "deployment", id: "parent", uid: "parent-uid"})
+	row := item{typ: "pod", id: "pod", uid: "pod-uid", facts: map[string]resourcev2.FactValue{"tier": str("gold")},
+		links: []resourcev2.DerivedLink{controller("deployment", "parent", "parent-uid")}}
+	object, model := h.observed(row, nil), h.observed(row, nil)
+	object.Representation = resourcev2.Representation{ID: "object", Revision: "r1"}
+	model.Representation = resourcev2.Representation{ID: "model", Revision: "r1"}
+	object.Route = resourcev2.AccessRoute{Connection: "local"}
+	model.Route = object.Route
+	other := h.engine.NewHolder("other")
+	upsert := func(holder *Holder, observation Observed) {
+		tx := holder.Begin()
+		tx.Upsert(observation)
+		tx.Commit()
+	}
+	check := func(observation Observed, wantTier string) {
+		t.Helper()
+		record := resourcev2.Record{Reference: *observation.Reference, Representation: observation.Representation,
+			Coverage: resourcev2.Coverage{Kind: "complete"}}
+		input := DescribeInput{AddressKey: observation.Key, Route: observation.Route, Record: &record}
+		visuals := h.engine.VisualsOf(input.AddressKey, input.Route, &record)
+		facts := h.engine.Describe([]DescribeInput{input})[0]
+		tier, found := facts.Facts["tier"]
+		if wantTier == "" {
+			if visuals != nil || facts.Identity != "" || found {
+				t.Fatalf("%+v on %+v borrowed sidecars: %+v, %+v", record.Representation, input.Route, visuals, facts)
+			}
+		} else if visuals == nil || visuals.Self == nil || visuals.Self.Identity != "owner" || facts.Identity != "owner" || tier.text != wantTier {
+			t.Fatalf("%+v on %+v lost tier %q or the inherited identity: %+v, %+v", record.Representation, input.Route, wantTier, visuals, facts)
+		}
+	}
+
+	for range 2 {
+		upsert(h.holder, object)
+		upsert(other, model)
+		check(object, "gold")
+		check(model, "gold")
+	}
+	h.detach(other, model.Key)
+	check(object, "gold")
+	check(model, "")
+
+	model.Route.Connection = "alias"
+	upsert(other, model)
+	check(object, "gold")
+	check(model, "gold")
+	crossed := model
+	crossed.Representation = object.Representation
+	check(crossed, "")
+	crossed = object
+	crossed.Representation = model.Representation
+	check(crossed, "")
+
+	incomplete := model
+	incomplete.Complete = false
+	upsert(other, incomplete)
+	check(object, "gold")
+	check(model, "")
+
+	row.facts = map[string]resourcev2.FactValue{"tier": str("silver")}
+	changed := h.observed(row, nil)
+	changed.Representation, changed.Route = model.Representation, model.Route
+	upsert(other, changed)
+	check(object, "")
+	check(changed, "silver")
+	h.detach(other, changed.Key)
+	check(object, "")
+
+	upsert(h.holder, object)
+	check(object, "gold")
+	replaced := model
+	ref := *replaced.Reference
+	ref.Incarnation = new("replacement")
+	replaced.Reference = &ref
+	upsert(other, replaced)
+	check(object, "")
+	object.Reference = replaced.Reference
+	check(object, "")
+	check(replaced, "gold")
+}
+
 type serviceWindow struct {
 	application.Window
 	id uint

@@ -20,21 +20,19 @@ const (
 // entity is one resource in the store, keyed by its canonical address. Its
 // strings and maps are the admitted member's own immutable values.
 type entity struct {
-	key            string
-	visualKey      string
-	provider       string
-	typ            string
-	scope          []resourcev2.ScopeEntry
-	uid            string
-	representation resourcev2.Representation
-	route          resourcev2.AccessRoute
-	complete       bool
-	name           string
-	labels         map[string]string
-	hasLabels      bool
-	facts          *FactSet
-	holders        []*Holder
-	// The prefix still attests the current observation, not just its address.
+	key       string
+	visualKey string
+	provider  string
+	typ       string
+	scope     []resourcev2.ScopeEntry
+	uid       string
+	name      string
+	labels    map[string]string
+	hasLabels bool
+	facts     *FactSet
+	holders   []entityHolder
+	// Only the prefix attests the current facts and incarnation. Each member
+	// attests only its own route and representation, and only when complete.
 	matchingHolders int
 	deleted         bool
 	flags           uint8
@@ -57,6 +55,50 @@ type entity struct {
 
 	// layers caches this release's membership styles by supplying chart.
 	layers map[layerKey]*releaseLayer
+}
+
+type entityHolder struct {
+	holder         *Holder
+	representation resourcev2.Representation
+	route          resourcev2.AccessRoute
+}
+
+func (n *entity) holderIndex(h *Holder) int {
+	for i := range n.holders {
+		if n.holders[i].holder == h {
+			return i
+		}
+	}
+	return -1
+}
+
+func (n *entity) observeHolder(h *Holder, o *Observed) {
+	at := n.holderIndex(h)
+	if at < 0 {
+		at = len(n.holders)
+		n.holders = append(n.holders, entityHolder{holder: h})
+	}
+	head := n.matchingHolders
+	if !o.Complete {
+		if at < head {
+			head--
+			if at != head {
+				n.holders[at] = n.holders[head]
+			}
+			n.holders[head] = entityHolder{holder: h}
+			n.matchingHolders = head
+		}
+		return
+	}
+	if member := &n.holders[at]; member.representation != o.Representation || member.route != o.Route {
+		member.representation, member.route = o.Representation, o.Route
+	}
+	if at >= head {
+		if at != head {
+			n.holders[head], n.holders[at] = n.holders[at], n.holders[head]
+		}
+		n.matchingHolders++
+	}
 }
 
 type partState struct {

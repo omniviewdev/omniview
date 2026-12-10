@@ -414,8 +414,8 @@ func TestStatusOnlyObservationAllocatesNothing(t *testing.T) {
 			t.Fatal("equal facts compared unequal")
 		}
 		tx := h.holder.Begin()
-		tx.Upsert(Observed{Key: held.key, Reference: ref, Representation: held.representation, Route: held.route,
-			Complete: true, Name: "d", Labels: nextLabels, HasLabels: true, Facts: facts})
+		tx.Upsert(Observed{Key: held.key, Reference: ref, Complete: true,
+			Name: "d", Labels: nextLabels, HasLabels: true, Facts: facts})
 		tx.Commit()
 	})
 	if allocs != 0 {
@@ -439,8 +439,8 @@ func BenchmarkStatusOnlyObservation(b *testing.B) {
 			b.Fatal("equal facts compared unequal")
 		}
 		tx := h.holder.Begin()
-		tx.Upsert(Observed{Key: held.key, Reference: ref, Representation: held.representation, Route: held.route,
-			Complete: true, Name: "d", Labels: next, HasLabels: true, Facts: facts})
+		tx.Upsert(Observed{Key: held.key, Reference: ref, Complete: true,
+			Name: "d", Labels: next, HasLabels: true, Facts: facts})
 		tx.Commit()
 	}
 }
@@ -469,6 +469,24 @@ func BenchmarkHeldRecordVisuals(b *testing.B) {
 	b.Run("AdmittedRecord", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
+			_ = h.engine.VisualsOf(o.Key, o.Route, &record)
+		}
+	})
+	b.Run("AlternatingHolders", func(b *testing.B) {
+		other := h.engine.NewHolder("other")
+		alternate := o
+		alternate.Representation.ID = "object"
+		tx := other.Begin()
+		tx.Upsert(alternate)
+		tx.Commit()
+		b.ReportAllocs()
+		for b.Loop() {
+			tx := h.holder.Begin()
+			tx.Upsert(o)
+			tx.Commit()
+			tx = other.Begin()
+			tx.Upsert(alternate)
+			tx.Commit()
 			_ = h.engine.VisualsOf(o.Key, o.Route, &record)
 		}
 	})

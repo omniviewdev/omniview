@@ -9,8 +9,8 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// VisualsOf returns bindings of the same admitted representation and
-// incarnation, never a richer record that happens to have the same address.
+// VisualsOf returns bindings attested by a complete observation of the same
+// route, representation and incarnation, never by another record at that address.
 func (e *Engine) VisualsOf(addressKey string, route resourcev2.AccessRoute, record *resourcev2.Record) *Visuals {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
@@ -25,11 +25,16 @@ func (e *Engine) heldRecordLocked(addressKey string, route resourcev2.AccessRout
 		return nil
 	}
 	n := e.entities[addressKey]
-	if n == nil || n.matchingHolders == 0 || !n.complete || n.route != route ||
-		n.representation != record.Representation || n.uid != incarnation(&record.Reference) {
+	if n == nil || n.uid != incarnation(&record.Reference) {
 		return nil
 	}
-	return n
+	for i := range n.holders[:n.matchingHolders] {
+		member := &n.holders[i]
+		if member.route == route && member.representation == record.Representation {
+			return n
+		}
+	}
+	return nil
 }
 
 // Visual is the current binding of a visual key; nil for the default.
@@ -116,7 +121,7 @@ type DescribeInput struct {
 }
 
 // Describe reads what the store derived of each record. It only reuses held
-// facts and inherited identities in the same representation and incarnation.
+// facts and inherited identities attested for the same route, representation and incarnation.
 // Other records resolve from their own address, plugin facts and type rules.
 // Record conversion runs outside locks; held entities are read under the read
 // lock, and only the unheld identities are classified under the write lock.
