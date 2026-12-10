@@ -84,7 +84,12 @@ it.each(['draft edit', 'visit or access withdrawal'] as const)('withdraws exactl
   expect(refresh).not.toHaveBeenCalled();
 });
 
-it.each([['TIMEOUT', 408, 'timeout'], ['PROVIDER_ERROR', 502, 'unavailable'], ['INTERNAL', 500, 'unavailable']] as const)(
+it.each([
+  ['TIMEOUT', 408, 'timeout'],
+  ['PROVIDER_ERROR', 502, 'unavailable'],
+  ['INTERNAL', 500, 'unavailable'],
+  ['CREDENTIAL_TARGET_MISMATCH', 424, 'unavailable'],
+] as const)(
   'treats an explicit native %s as definite non-submission', async (code, status, expected) => {
     const { reviews, origin, reserved, started, reviewed, signal, refresh, transport } = scenario();
     const result = reviews.open(origin, draft, signal.signal);

@@ -29,7 +29,10 @@ function failureResult(error: unknown): ResourceChangeReviewResultV1 {
     case 'UNSUPPORTED': return 'unsupported';
     case 'TIMEOUT': return 'timeout';
     case 'RESET_REQUIRED': case 'UNAVAILABLE': case 'PROVIDER_ERROR': case 'INTERNAL':
-    case 'CONNECTION_ERROR': case 'CERTIFICATE_ERROR': case 'PARTIAL_RESULT': return 'unavailable';
+    case 'CONNECTION_ERROR': case 'CERTIFICATE_ERROR': case 'PARTIAL_RESULT': case 'CONTINUATION_EXPIRED':
+    case 'CREDENTIAL_STORE_UNREADABLE': case 'CREDENTIAL_RECORD_DAMAGED': case 'CREDENTIAL_REMOVAL_LIST_UNUSABLE':
+    case 'CREDENTIAL_ISSUER_UNAVAILABLE': case 'CREDENTIAL_TARGET_MISMATCH': case 'CREDENTIAL_AUDIENCE_MISMATCH':
+    case 'CREDENTIAL_UNUSABLE': return 'unavailable';
     case 'REVIEW_CANCELLED': return 'cancelled';
     case 'OUTCOME_UNKNOWN': case undefined: default: return 'outcome-unknown';
   }
@@ -157,6 +160,19 @@ export function reviewAddressMatches(address: ResourceAddress, locator: ReviewRo
     address.scope.some(entry => entry.dimension === dimension && entry.value === params[dimension]));
 }
 
+function nativeReviewAvailable(): boolean {
+  if (!isNativeWindow()) {
+    return false;
+  }
+
+  try {
+    return Flags.GetFlag('nativeResourceChangeReview') === true;
+  } catch {
+    // Wails installs flags after the native message handler exists.
+    return false;
+  }
+}
+
 export function usePageResourceReview(reviews: ResourceReviews, plugins: PluginSource, host: PlaceHost, connection: string | undefined, routeIdentity: ReviewRoute | undefined) {
   const { entry, route, tabs, tabId, connections } = host;
   const shown = useRef<{ record: HostRecord; refresh: () => Promise<void> } | undefined>(undefined);
@@ -221,6 +237,6 @@ export function usePageResourceReview(reviews: ResourceReviews, plugins: PluginS
   }, [connection, connections, entry, plugins, reviews, route, routeIdentity, tabId, tabs]);
 
   const available = routeIdentity !== undefined && connection !== undefined && connections !== undefined &&
-    isNativeWindow() && Flags.GetFlag('nativeResourceChangeReview') === true;
+    nativeReviewAvailable();
   return { bind, reviewResourceChange: available ? review : undefined };
 }

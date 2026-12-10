@@ -1246,7 +1246,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   useLayoutEffect(() => {
     bind(state.kind === 'ready' && view !== undefined ? { ready: !refreshing, scope: chosen, key, refresh } : null);
   }, [bind, state.kind, view, refreshing, chosen, key, refresh]);
-  const reviewedRecord = state.kind === 'ready' && view !== undefined && !refreshing ? resourceChangeSource : undefined;
+  const reviewedRecord = reviewResourceChange !== undefined && state.kind === 'ready' && view !== undefined && !refreshing ? resourceChangeSource : undefined;
   useLayoutEffect(() => {
     bindReview(reviewedRecord, refresh);
   }, [bindReview, reviewedRecord, refresh]);
