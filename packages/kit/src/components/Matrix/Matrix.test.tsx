@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -159,6 +159,30 @@ describe('Matrix headers', () => {
     const link = screen.getByRole('link', { name: 'nightly-report-templates' });
     expect(link.closest('[data-ov-part="heading-text"]')).not.toBeNull();
     expect(link.querySelector('[data-ov-shape="split"]')?.getAttribute('data-ov-full')).toBe('nightly-report-templates');
+  });
+
+  it('shows exact qualifier values only in their own row, disclosing additional values only on demand', () => {
+    const first = 'nightlyreportingconfigurationwithanunbrokenidentifier';
+    render(matrix({ layout: 'expanded', rows: [
+      { id: 'one', label: 'worker', qualifier: { label: 'Profiles', values: [first, 'weekly', 'on-demand'] } },
+      { id: 'two', label: 'worker', qualifier: { label: 'Profiles', values: ['batch'] } },
+      { id: 'three', label: 'cache' },
+    ] }));
+    const qualified = within(screen.getByRole('rowheader', { name: new RegExp(first, 'u') }));
+    expect(qualified.getByText(first).textContent).toBe(first);
+    expect(screen.queryByText('weekly')).toBeNull();
+    const toggle = qualified.getByRole('button', { name: '+2: Profiles for worker' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const more = qualified.getByText('weekly on-demand');
+    expect(more.textContent).toBe('weekly\non-demand');
+    expect(document.getElementById(toggle.getAttribute('aria-controls') ?? '')).toBe(more);
+    expect(within(screen.getByRole('rowheader', { name: 'worker Profiles: batch' })).queryByRole('button')).toBeNull();
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(toggle);
+    expect(qualified.queryByText(/weekly/u)).toBeNull();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('makes a header a link to where it goes, and leaves one with no destination as text', () => {

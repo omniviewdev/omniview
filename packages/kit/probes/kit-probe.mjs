@@ -949,13 +949,24 @@ async function containerPartsV2(page, where) {
     const matrices = among('Matrix/', '[data-ov-part="matrix"]').map((region) => {
       const table = region.querySelector('table');
       const head = [...table.querySelectorAll('thead th')];
+      const expanded = region.getAttribute('data-ov-layout') === 'expanded';
       return {
         example: region.closest('[data-example]').getAttribute('data-example'),
+        frame: rect(region.parentElement),
         region: rect(region),
         table: rect(table),
         scrolls: region.scrollWidth > region.clientWidth + 1,
         upright: table.getAttribute('data-ov-vertical') === 'true',
-        rows: [...table.querySelectorAll('tbody tr')].map((tr) => rect(tr)),
+        rows: [...table.querySelectorAll('tbody tr')].map((tr) => {
+          const header = tr.querySelector('th');
+          const qualifier = header.querySelector('[data-ov-part="row-qualifier"]');
+          if (qualifier === null) return { box: rect(tr), qualifier: null };
+          const name = header.querySelector('[data-ov-part="row-name"]');
+          const glyph = name.querySelector('svg, img');
+          const range = document.createRange();
+          range.selectNodeContents(qualifier.querySelector('[data-ov-part="qualifier-value"]'));
+          return { box: rect(tr), qualifier: { header: rect(header), name: rect(name), glyph: glyph && rect(glyph), lines: [...range.getClientRects()].map(({ left, right, top, bottom }) => ({ left, right, top, bottom })) } };
+        }),
         cells: [...table.querySelectorAll('tbody td')].map((td) => ({ cell: rect(td), content: td.firstElementChild === null ? null : rect(td.firstElementChild) })),
         headings: head.slice(1).map((th) => {
           const piece = (part) => (th.querySelector(`[data-ov-part="${part}"]`) === null ? null : rect(th.querySelector(`[data-ov-part="${part}"]`)));
@@ -970,7 +981,23 @@ async function containerPartsV2(page, where) {
             start: start === undefined ? null : { box: rect(start), text: start.getAttribute('data-ov-text'), cut: start.scrollHeight > start.clientHeight + 1, overflow: getComputedStyle(start).textOverflow },
             end: end === undefined ? null : { box: rect(end), text: end.getAttribute('data-ov-text') },
           };
-          return { cell: rect(th), label: th.textContent, heading: piece('heading'), glyph: piece('glyph'), text: piece('heading-text'), link: piece('link'), cut };
+          // Follow the ink, not the CSS transform: in a sloped name the last letter is both above and to the right of the first.
+          let slope = null;
+          if (expanded) {
+            const node = document.createTreeWalker(th.querySelector('[data-ov-part="heading-text"]'), NodeFilter.SHOW_TEXT).nextNode();
+            if (node !== null && node.length > 1) {
+              const range = document.createRange();
+              const letter = (at) => {
+                range.setStart(node, at);
+                range.setEnd(node, at + 1);
+                return range.getBoundingClientRect();
+              };
+              const first = letter(0);
+              const last = letter(node.length - 1);
+              slope = { x: (last.left + last.right - first.left - first.right) / 2, y: (last.top + last.bottom - first.top - first.bottom) / 2 };
+            }
+          }
+          return { cell: rect(th), label: th.textContent, heading: piece('heading'), glyph: piece('glyph'), text: piece('heading-text'), link: piece('link'), cut, slope };
         }),
       };
     });
@@ -1067,7 +1094,15 @@ async function containerPartsV2(page, where) {
   // Matrix: marks centred in their cells, names centred over their columns, rows as high as a row, content-sized, and the row names kept in view.
   if (read.matrices.length === 0) fail(where, 'Matrix: no matrix on the parts page');
   for (const matrix of read.matrices) {
-    for (const row of matrix.rows) if (!near(row.height, 24, 0.5)) fail(where, `${matrix.example}: a row is ${row.height} px high, expected 24`);
+    for (const { box, qualifier } of matrix.rows) {
+      if (qualifier === null) {
+        if (!near(box.height, 24, 0.5)) fail(where, `${matrix.example}: an ordinary row is ${box.height} px high, expected 24`);
+      } else {
+        const { header, name, glyph, lines } = qualifier;
+        if (box.height <= 24 || lines.length === 0 || lines.some((line) => line.left < header.left - 1 || line.right > header.right + 1 || line.top < name.bottom - 1 || line.bottom > header.bottom + 1)) fail(where, `${matrix.example}: qualifier text is not fully visible below its own row name`);
+        if (glyph !== null && !near(centre(glyph, 'y'), centre(name, 'y'), 1)) fail(where, `${matrix.example}: the row glyph does not line up with its target`);
+      }
+    }
     for (const { cell, content } of matrix.cells) if (content !== null && !near(centre(content, 'x'), centre(cell, 'x'), 1)) fail(where, `${matrix.example}: a mark is centred at ${centre(content, 'x')}, its cell at ${centre(cell, 'x')}`);
     if (!matrix.upright) for (const { cell, heading } of matrix.headings) if (heading !== null && !near(centre(heading, 'x'), centre(cell, 'x'), 1)) fail(where, `${matrix.example}: a column name is centred at ${centre(heading, 'x')}, its column at ${centre(cell, 'x')}`);
     if (matrix.upright) for (const { cell, label, heading, glyph, text, link, cut } of matrix.headings) {
@@ -1104,25 +1139,37 @@ async function containerPartsV2(page, where) {
       if (!matrix.headings.every(({ cut }) => cut !== null && cut.scrolls)) fail(where, `${matrix.example}: the names are not all cut: the check that their ends tell them apart proves nothing`);
       if (new Set(ends).size !== ends.length || ends.includes(undefined)) fail(where, `${matrix.example}: the ends of the names that stay are ${ends.join(', ')}: they do not tell the columns apart`);
     }
+    if (matrix.example === 'Matrix/Expanded' || matrix.example === 'Matrix/ExpandedWide') {
+      if (!near(matrix.region.width, matrix.frame.width, 1)) fail(where, `${matrix.example}: the region does not fill its frame`);
+      for (const { cell, label, text, glyph, slope } of matrix.headings) {
+        if (slope === null || slope.x < 1 || slope.y > -1) fail(where, `${matrix.example}: "${label}" does not read up a diagonal`);
+        if (text === null || !near(centre(text, 'x'), centre(cell, 'x'), 1) || text.left < cell.left - 1 || text.right > cell.right + 1 || text.top < cell.top - 1 || text.bottom > (glyph?.top ?? cell.bottom) + 1) fail(where, `${matrix.example}: "${label}" is not wholly over its own column`);
+      }
+      if (matrix.example === 'Matrix/Expanded') {
+        if (matrix.scrolls || !near(matrix.table.width, matrix.region.width, 1)) fail(where, `${matrix.example}: the table should fill the region without scrolling`);
+        if (!matrix.rows.some((row) => row.qualifier?.lines.length > 1)) fail(where, `${matrix.example}: no qualifier wraps, so its full value is not tested`);
+      }
+    }
     if (matrix.example === 'Matrix/Default' && (!near(matrix.region.width, matrix.table.width, 1) || matrix.scrolls)) fail(where, `${matrix.example}: the region is ${matrix.region.width} wide, its table ${matrix.table.width}, and it ${matrix.scrolls ? 'scrolls' : 'does not scroll'}: a matrix is as wide as its content`);
   }
-  const wide = read.matrices.find((matrix) => matrix.example === 'Matrix/Wide');
-  if (wide === undefined || !wide.scrolls) fail(where, 'Matrix/Wide: the matrix does not scroll: the check of its pinned names proves nothing');
-  else {
-    const kept = await page.evaluate(() => {
-      const region = document.querySelector('[data-example="Matrix/Wide"] [data-ov-part="matrix"]');
+  for (const example of ['Matrix/Wide', 'Matrix/ExpandedWide']) {
+    const wide = read.matrices.find((matrix) => matrix.example === example);
+    if (!wide?.scrolls) { fail(where, `${example}: the matrix does not scroll: the check of its pinned names proves nothing`); continue; }
+    const kept = await page.evaluate((name) => {
+      const region = document.querySelector(`[data-example="${name}"] [data-ov-part="matrix"]`);
       region.scrollLeft = region.scrollWidth;
       const left = region.getBoundingClientRect().left;
       const first = region.querySelector('[data-ov-part="row-header"]').getBoundingClientRect();
       const corner = region.querySelector('[data-ov-part="corner"]').getBoundingClientRect();
       const last = region.querySelector('tbody tr:first-child td:last-child').getBoundingClientRect();
-      const result = { left, first: first.left, corner: corner.left, edge: region.getBoundingClientRect().right, last: last.right, scrolled: region.scrollLeft };
+      const text = region.querySelector('thead th:last-child [data-ov-part="heading-text"]').getBoundingClientRect();
+      const result = { left, first: first.left, corner: corner.left, edge: region.getBoundingClientRect().right, last: last.right, pinnedEnd: first.right, textStart: text.left, textEnd: text.right, scrolled: region.scrollLeft };
       region.scrollLeft = 0;
       return result;
-    });
-    if (kept.scrolled === 0) fail(where, 'Matrix/Wide: the region would not scroll');
-    if (!near(kept.first, kept.left, 1) || !near(kept.corner, kept.left, 1)) fail(where, `Matrix/Wide: the row names are at ${kept.first} and the corner at ${kept.corner} once scrolled, the region starts at ${kept.left}`);
-    if (kept.last > kept.edge + 1) fail(where, `Matrix/Wide: the last cell ends at ${kept.last}, past the region's ${kept.edge}`);
+    }, example);
+    if (kept.scrolled === 0) fail(where, `${example}: the region would not scroll`);
+    if (!near(kept.first, kept.left, 1) || !near(kept.corner, kept.left, 1)) fail(where, `${example}: the row names and corner did not stay at the start edge`);
+    if (kept.last > kept.edge + 1 || kept.textEnd > kept.edge + 1 || kept.textStart < kept.pinnedEnd - 1) fail(where, `${example}: the last column is not fully in view when scrolled to the end`);
   }
 
   // SensitiveValue: the button leads and stays where it was when the value is shown; the value stays in its place; one row is one row high.

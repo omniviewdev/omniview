@@ -1,6 +1,5 @@
 @layer ov.components {
-  /* The matrix is as wide as its content (the mock's table fit rule: a matrix is never stretched), left in its place, and it scrolls in this region when its place is narrower. The region is a Tab stop, so
-     that a keyboard can scroll it; the row names stay in view while it does. */
+  /* The default matrix fits its content; either layout scrolls in its own focusable region and keeps the row names in view. */
   .root {
     box-sizing: border-box;
     inline-size: fit-content;
@@ -26,6 +25,21 @@
     inline-size: max-content;
     border-collapse: separate;
     border-spacing: 0;
+  }
+
+  .root[data-ov-layout='expanded'] {
+    container-type: inline-size;
+    inline-size: 100%;
+  }
+
+  .root[data-ov-layout='expanded'] .table {
+    inline-size: 100%;
+  }
+
+  /* Keep the identity column at its content width and give spare space to the data columns. */
+  .root[data-ov-layout='expanded'] .corner {
+    inline-size: 1%;
+    z-index: 1;
   }
 
   .corner,
@@ -98,6 +112,29 @@
     display: block;
   }
 
+  .root[data-ov-layout='expanded'] .heading {
+    flex-direction: column-reverse;
+    vertical-align: bottom;
+  }
+
+  /* In vertical writing the text advance sets the height. At 30 degrees from vertical its horizontal projection is half that
+     advance: reserve it in layout (including in the last column), then turn the real text about its centre. The cell padding
+     and the slope's inset account for the line thickness. No duplicate text, fixed header height or measuring on resize. */
+  .slope {
+    display: inline-grid;
+    box-sizing: content-box;
+    place-items: center;
+    inline-size: max-content;
+    aspect-ratio: 1 / 2;
+    padding: var(--ov-spacing-4);
+    writing-mode: vertical-rl;
+    text-orientation: sideways;
+  }
+
+  .slope > .headingText {
+    transform: rotate(210deg);
+  }
+
   /* A row: as high as a row of a list at the density in force, with a hairline under it and the hover of a row. The hover is a layer over each cell's own fill, so that the sticky name keeps its opaque surface. */
   .row > * {
     block-size: var(--ov-row-height);
@@ -124,6 +161,52 @@
     gap: var(--ov-spacing-8);
     max-inline-size: 240px;
     min-inline-size: 0;
+  }
+
+  /* A sticky identity column must leave the marks in reach even in a narrow pane. Give it its natural width up to that limit,
+     rather than letting the table squeeze names or qualified values to one character per line. */
+  .root[data-ov-layout='expanded'] .rowName,
+  .root[data-ov-layout='expanded'] .qualifier {
+    inline-size: max-content;
+    max-inline-size: 45cqi;
+  }
+
+  .rowHeader:has(> .qualifier) {
+    padding-block: var(--ov-spacing-4);
+  }
+
+  .qualifier {
+    max-inline-size: 240px;
+    font-size: var(--ov-fs-12);
+    overflow-wrap: anywhere;
+  }
+
+  .qualifierLabel {
+    color: var(--ov-fg-muted);
+  }
+
+  .qualifier [data-ov-part='qualifier-value'],
+  .values {
+    white-space: pre-wrap;
+  }
+
+  .toggle {
+    min-block-size: var(--ov-row-target);
+    padding: 0 var(--ov-spacing-4);
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: transparent;
+    color: var(--ov-link);
+    cursor: pointer;
+    font: inherit;
+  }
+
+  .toggle:hover {
+    text-decoration: underline;
+  }
+
+  .toggle:focus-visible {
+    outline: 2px solid var(--ov-accent);
   }
 
   .cell {

@@ -2288,7 +2288,10 @@ export type MarkdownProps = {
 } & DataAttributes;
 
 // @public
-export function Matrix(input: MatrixProps): ReactElement | null;
+export const Matrix: {
+    (props: MatrixProps): ReactElement | null;
+    readonly supportsRowQualifiers: true;
+};
 
 // @public (undocumented)
 export type MatrixHeader = {
@@ -2296,6 +2299,10 @@ export type MatrixHeader = {
     readonly label: string;
     readonly to?: LinkTarget | undefined;
     readonly visual?: VisualRef | undefined;
+    readonly qualifier?: {
+        readonly label: string;
+        readonly values: readonly string[];
+    } | undefined;
 };
 
 // @public (undocumented)
@@ -2312,6 +2319,7 @@ export type MatrixProps = {
     readonly corner: string;
     readonly rows: readonly MatrixHeader[];
     readonly columns: readonly MatrixHeader[];
+    readonly layout?: 'content' | 'expanded' | undefined;
     readonly cell: (row: string, column: string) => MatrixMark | readonly MatrixMark[] | null;
 } & DataAttributes;
 

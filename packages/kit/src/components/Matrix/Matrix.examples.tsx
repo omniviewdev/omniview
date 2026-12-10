@@ -90,6 +90,25 @@ export const UprightNames = () => (
   </div>
 );
 
+const QUALIFIED: readonly MatrixHeader[] = [
+  { id: 'api', label: 'api', visual: { fallback: 'server' }, qualifier: { label: 'Profiles', values: ['nightlyreportingconfigurationwithanunbrokenidentifier', 'on-demand', 'weekly'] } },
+  { id: 'worker', label: 'worker', visual: { fallback: 'server' }, qualifier: { label: 'Profiles', values: ['batch'] } },
+  { id: 'cache', label: 'cache', visual: { fallback: 'server' } },
+];
+
+const NAMED_SOURCES: readonly MatrixHeader[] = [
+  { id: 'queue', label: 'Queue' },
+  { id: 'settings', label: 'Settings' },
+  { id: 'tls', label: 'Certificate bundle', visual: { fallback: 'key-round' } },
+];
+
+/** The table fills its frame. Column names sit on a slope; row conditions stay with their target and reveal any extra values in place. */
+export const Expanded = () => (
+  <div className={styles.frame}>
+    <Matrix layout="expanded" label="Sources used by profile" corner="Units" rows={QUALIFIED} columns={NAMED_SOURCES} cell={relation} />
+  </div>
+);
+
 const SIBLINGS: readonly MatrixHeader[] = [
   { id: 'templates', label: 'nightly-report-templates', visual: { fallback: 'file-cog' } },
   { id: 'datasets', label: 'nightly-report-datasets', visual: { fallback: 'database' } },
@@ -141,5 +160,12 @@ const WIDE: readonly MatrixHeader[] = Array.from({ length: 14 }, (_, index) => (
 export const Wide = () => (
   <div className={styles.narrow}>
     <Matrix label="Sources used by each unit" corner="Units" rows={UNITS} columns={WIDE} cell={(row, column) => (row.length + column.length) % 3 === 0 ? VARIABLE : null} />
+  </div>
+);
+
+/** In a narrow pane the expanded matrix scrolls its columns, not its row names. */
+export const ExpandedWide = () => (
+  <div className={styles.narrow}>
+    <Matrix layout="expanded" label="Sources used by each unit" corner="Units" rows={UNITS} columns={WIDE} cell={(row, column) => (row.length + column.length) % 3 === 0 ? VARIABLE : null} />
   </div>
 );

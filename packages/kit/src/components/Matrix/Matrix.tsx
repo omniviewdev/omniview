@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import { useId, useState, type ReactElement } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import type { ChipTone } from '../Chip';
@@ -24,12 +24,14 @@ export type MatrixMark = {
 export type MatrixHeader = {
   /** Names the row or the column to `cell`, and keys it. Unique among the rows, or among the columns. */
   readonly id: string;
-  /** The name, in one line: cut in the middle when it is too long, so that its end stays (a column with a long name is turned upright). */
+  /** The name. A row or an upright column cuts long text in the middle; an expanded column shows the full name on a slope. */
   readonly label: string;
   /** Where the name goes: it is a link to the destination, through the window's `LinkProvider`. Absent: text. */
   readonly to?: LinkTarget | undefined;
   /** The glyph of the thing the header stands for, as the window's visual store has it, drawn before the name. */
   readonly visual?: VisualRef | undefined;
+  /** Row headers only: a condition shared by all marks in this row. The first value is shown in full, with a disclosure for any others. */
+  readonly qualifier?: { readonly label: string; readonly values: readonly string[] } | undefined;
 };
 
 export type MatrixProps = {
@@ -39,6 +41,8 @@ export type MatrixProps = {
   readonly corner: string;
   readonly rows: readonly MatrixHeader[];
   readonly columns: readonly MatrixHeader[];
+  /** By default the matrix fits its content. `expanded` fills its container and angles column labels over their marks. Both layouts scroll when necessary. */
+  readonly layout?: 'content' | 'expanded' | undefined;
   /** The relation of one row to one column, by their ids: a mark, several marks, or `null` for none (a dash). Called once for each pair on every render, so it must be cheap and have no effect. */
   readonly cell: (row: string, column: string) => MatrixMark | readonly MatrixMark[] | null;
 } & DataAttributes;
@@ -94,20 +98,64 @@ function Relation({ row, column, value }: CellProps) {
   );
 }
 
+type Qualifier = NonNullable<MatrixHeader['qualifier']>;
+
+/** Only a row with multiple values needs disclosure state; only an open disclosure visits the remaining values. */
+function MoreValues({ qualifier, row }: { readonly qualifier: Qualifier; readonly row: string }) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  const caption = open ? 'Show fewer' : `+${String(qualifier.values.length - 1)}`;
+  return (
+    <>
+      {' '}
+      <button
+        type="button"
+        tabIndex={0}
+        className={styles.toggle}
+        aria-label={`${caption}: ${qualifier.label} for ${row}`}
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        onClick={() => setOpen(!open)}
+      >
+        {caption}
+      </button>
+      {open ? (
+        <div id={listId} className={styles.values} data-ov-part="qualifier-values">
+          {qualifier.values.slice(1).join('\n')}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 /** The name of a row: its glyph, when it has one, and a line that is cut in the middle, or a link. */
 function RowName({ header }: { readonly header: MatrixHeader }) {
   const name = <MiddleEllipsis>{header.label}</MiddleEllipsis>;
   return (
-    <span className={styles.rowName} data-ov-part="row-name">
-      {header.visual === undefined ? null : <ResourceGlyph visual={header.visual.visual} type={header.visual.type} fallback={fallbackOf(header.visual)} size={16} />}
-      {header.to === undefined ? name : <Link to={header.to}>{name}</Link>}
-    </span>
+    <>
+      <span className={styles.rowName} data-ov-part="row-name">
+        {header.visual === undefined ? null : <ResourceGlyph visual={header.visual.visual} type={header.visual.type} fallback={fallbackOf(header.visual)} size={16} />}
+        {header.to === undefined ? name : <Link to={header.to}>{name}</Link>}
+      </span>
+      {header.qualifier !== undefined && header.qualifier.values.length > 0 ? (
+        <div className={styles.qualifier} data-ov-part="row-qualifier">
+          <span className={styles.qualifierLabel}>{header.qualifier.label}:</span>{' '}
+          <span data-ov-part="qualifier-value">{header.qualifier.values[0]}</span>
+          {header.qualifier.values.length > 1 ? <MoreValues qualifier={header.qualifier} row={header.label} /> : null}
+        </div>
+      ) : null}
+    </>
   );
 }
 
-/** The name of a column: its glyph, when it has one, and its text or a link, which the column turns upright when any column name is long and then cuts in the middle (`MiddleEllipsis`) with the whole name as its tip. The glyph and the text are two pieces of one heading: only the text is turned, so that the glyph stays upright on the text's axis. */
-function ColumnName({ header, upright }: { readonly header: MatrixHeader; readonly upright: boolean }) {
+/** The glyph stays upright. Only the name (including its link) turns with the layout. */
+function ColumnName({ header, upright, expanded }: { readonly header: MatrixHeader; readonly upright: boolean; readonly expanded: boolean }) {
   const name = upright ? <MiddleEllipsis {...dataAttributes(tip(header.label))}>{header.label}</MiddleEllipsis> : header.label;
+  const text = (
+    <span className={styles.headingText} data-ov-part="heading-text">
+      {header.to === undefined ? name : <Link to={header.to}>{name}</Link>}
+    </span>
+  );
   return (
     <span {...dataAttributes(upright ? tip(header.label) : {})} className={styles.heading} data-ov-part="heading">
       {header.visual === undefined ? null : (
@@ -115,27 +163,20 @@ function ColumnName({ header, upright }: { readonly header: MatrixHeader; readon
           <ResourceGlyph visual={header.visual.visual} type={header.visual.type} fallback={fallbackOf(header.visual)} size={16} />
         </span>
       )}
-      <span className={styles.headingText} data-ov-part="heading-text">
-        {header.to === undefined ? name : <Link to={header.to}>{name}</Link>}
-      </span>
+      {expanded ? <span className={styles.slope}>{text}</span> : text}
     </span>
   );
 }
 
-/**
- * Rows and columns are things, and each cell is one mark of how a row relates to a column (a glyph with a short text, in a state), or a dash for none. It is a table that is as wide as its content and scrolls, with
- * the row names kept in view, in a region that a keyboard can scroll; a mark is an image named by its words and has its words as its tip; a cell with more than three marks counts the rest. A column name longer than twelve
- * characters turns every column name upright, so that the columns stay as narrow as their marks; an upright name that does not fit 96 px is cut in the middle, so that its end stays, and has the whole name as its tip. Row and
- * column names may be links and may have a glyph. It draws nothing without a row or a column. Props are closed: no `className`, no `style`; `data-*` passes through.
- */
-export function Matrix({ label, corner, rows, columns, cell, ...rest }: MatrixProps): ReactElement | null {
+function MatrixView({ label, corner, rows, columns, layout, cell, ...rest }: MatrixProps): ReactElement | null {
   if (rows.length === 0 || columns.length === 0) {
     return null;
   }
 
-  const upright = columns.some((column) => Array.from(column.label.trim()).length > LEVEL_NAME_LENGTH);
+  const expanded = layout === 'expanded';
+  const upright = !expanded && columns.some((column) => Array.from(column.label.trim()).length > LEVEL_NAME_LENGTH);
   return (
-    <div {...dataAttributes(rest)} className={styles.root} role="region" aria-label={label} tabIndex={0} data-ov-part="matrix">
+    <div {...dataAttributes(rest)} className={styles.root} role="region" aria-label={label} tabIndex={0} data-ov-part="matrix" data-ov-layout={layout}>
       <table className={styles.table} aria-label={label} data-ov-vertical={upright ? 'true' : undefined}>
         <thead>
           <tr>
@@ -144,7 +185,7 @@ export function Matrix({ label, corner, rows, columns, cell, ...rest }: MatrixPr
             </th>
             {columns.map((column) => (
               <th key={column.id} className={styles.column} scope="col" data-ov-part="column">
-                <ColumnName header={column} upright={upright} />
+                <ColumnName header={column} upright={upright} expanded={expanded} />
               </th>
             ))}
           </tr>
@@ -167,3 +208,15 @@ export function Matrix({ label, corner, rows, columns, cell, ...rest }: MatrixPr
     </div>
   );
 }
+
+/**
+ * A table of relations: each cell holds one or more named marks, or a dash for none. Row names stay in view in a keyboard-scrollable region. The default layout fits its
+ * content; a column name longer than twelve characters turns the column names upright and cuts them in the middle at 96 px, with a tip for the full name. The expanded
+ * layout fills the available width and angles the full column names. Headers may have links and glyphs. A row qualifier shows its first value and can reveal the rest.
+ * It draws nothing without a row or a column. Props are closed: no `className`, no `style`; `data-*` passes through.
+ */
+export const Matrix: {
+  (props: MatrixProps): ReactElement | null;
+  /** The host renders row qualifiers. A consumer that relies on a qualifier for meaning must not drop it on an older host. */
+  readonly supportsRowQualifiers: true;
+} = Object.assign(MatrixView, { supportsRowQualifiers: true as const });
