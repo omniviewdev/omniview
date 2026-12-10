@@ -76,7 +76,7 @@ func (n *entity) observeHolder(h *Holder, o *Observed) {
 	at := n.holderIndex(h)
 	if at < 0 {
 		at = len(n.holders)
-		n.holders = append(n.holders, entityHolder{holder: h})
+		n.holders = append(n.holders, entityHolder{holder: h, representation: o.Representation, route: o.Route})
 	}
 	head := n.matchingHolders
 	if !o.Complete {
@@ -85,7 +85,9 @@ func (n *entity) observeHolder(h *Holder, o *Observed) {
 			if at != head {
 				n.holders[at] = n.holders[head]
 			}
-			n.holders[head] = entityHolder{holder: h}
+			n.holders[head] = entityHolder{
+				holder: h, representation: resourcev2.Representation{ID: "", Revision: ""}, route: resourcev2.AccessRoute{Connection: ""},
+			}
 			n.matchingHolders = head
 		}
 		return

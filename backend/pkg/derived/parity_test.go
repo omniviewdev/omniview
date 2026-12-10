@@ -450,9 +450,9 @@ func BenchmarkHeldRecordVisuals(b *testing.B) {
 	o := h.observed(item{typ: "deployment", id: "dashboard", uid: "live", labels: map[string]string{"app": "dashboard"}}, nil)
 	o.Route = resourcev2.AccessRoute{Connection: "local"}
 	o.Representation = resourcev2.Representation{ID: "model", Revision: "r1"}
-	tx := h.holder.Begin()
-	tx.Upsert(o)
-	tx.Commit()
+	initial := h.holder.Begin()
+	initial.Upsert(o)
+	initial.Commit()
 	record := resourcev2.Record{
 		Reference: *o.Reference, Representation: o.Representation, Coverage: resourcev2.Coverage{Kind: "complete"},
 	}
@@ -481,7 +481,7 @@ func BenchmarkHeldRecordVisuals(b *testing.B) {
 		tx.Commit()
 		b.ReportAllocs()
 		for b.Loop() {
-			tx := h.holder.Begin()
+			tx = h.holder.Begin()
 			tx.Upsert(o)
 			tx.Commit()
 			tx = other.Begin()

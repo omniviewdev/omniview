@@ -452,13 +452,10 @@ retry:
 	if existing := sc.sessions[key]; existing != nil {
 		sc.mu.Unlock()
 		joined, joinErr := sc.joinAcquisition(interest, existing, key, target, binding, admission)
-		if joinErr != nil {
-			return joinErr
-		}
-		if !joined {
+		if !joined && joinErr == nil {
 			goto retry
 		}
-		return nil
+		return joinErr
 	}
 	if err = sc.checkPriorBindingLocked(pluginID, owner, target, admission, queryOnly); err != nil {
 		sc.mu.Unlock()

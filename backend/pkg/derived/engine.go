@@ -398,7 +398,9 @@ func (e *Engine) drop(key string, h *Holder, removed bool) {
 		return
 	}
 	if removed {
-		e.retract(n, []entityHolder{{holder: h}}, routeHolders)
+		e.retract(n, []entityHolder{{
+			holder: h, representation: resourcev2.Representation{ID: "", Revision: ""}, route: resourcev2.AccessRoute{Connection: ""},
+		}}, routeHolders)
 	}
 	n.holders = slices.Delete(n.holders, at, at+1)
 	if at < n.matchingHolders {
