@@ -367,12 +367,6 @@ export type ResourceDeleteTargetV1 = {
   readonly expectedRevision?: string | undefined;
 };
 
-/** The result of a host review. Neither the review ticket nor its preview documents leave the host. */
-export type ResourceChangeReviewResultV1 = 'applied' | 'cancelled' | 'conflict' | 'outcome-unknown' | 'unavailable' | 'forbidden' | 'invalid' | 'unsupported' | 'timeout';
-
-/** Review an existing object using its original live record and lossless checked draft. Abort withdraws unconfirmed approval only. */
-export type ReviewResourceChangeV1 = (record: HostRecord, input: Value, signal: AbortSignal) => Promise<ResourceChangeReviewResultV1>;
-
 /** What the host tells a contribution's hooks: which plugin it is (the id it is installed under), the route it is shown for and, on a host that has it, what the plugin may ask of the window's bottom panel. */
 export type ContextV1 = {
   readonly plugin: string;
@@ -387,8 +381,6 @@ export type ContextV1 = {
   readonly scope?: readonly ScopeSelectionV1[] | undefined;
   /** From an action on a ready list or detail page only. Opens the host confirmation for exact, observed targets; never supplies a plugin or connection. Absent when the host cannot offer it. */
   readonly deleteResources?: ((targets: readonly ResourceDeleteTargetV1[]) => void) | undefined;
-  /** Only on connected owner detail pages when the desktop host supports native confirmation. On macOS the host presents the server preview and owns approval; other hosts remain inspection-only. */
-  readonly reviewResourceChange?: ReviewResourceChangeV1 | undefined;
   /** The owner detail outlet can display a private manifest editor. This is not a write capability. */
   readonly inlineResourceEditor?: true | undefined;
 };

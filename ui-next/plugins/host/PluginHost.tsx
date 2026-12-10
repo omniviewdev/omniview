@@ -66,6 +66,7 @@ import {
 } from '../../shell';
 import type { ExtensionViewRoute, History, NavigationOrigin, TabRoute } from '../../shell/core/tabs';
 import type { PaletteState } from '../../shell/core/palette';
+import { InlineDetailContext } from '../../shell/InlineDetailSlot';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
 import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../../shell/panel/operations';
@@ -105,7 +106,7 @@ import { watchRecordingNotice } from './recordingNotice';
 import { createResourceShells } from './resourceShells';
 import { contextResolver } from './tabContext';
 import { createResourceDeletes, deleteIdentity, listDeleteActions, listRowWitness, matchesDeleteSelection, ResourceDeleteQuestion, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
-import { createResourceReviews, usePageResourceReview, type ResourceReviews } from './resourceReview';
+import { inlineEditorSource } from './resourceReview';
 import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './terminalExtensionMenu';
 import { TerminalMenuContent } from './TerminalMenuContent';
 import { attachPanelTools, badgesOf, cancelFailed, resolverOf, subjectOpener } from './panelTools';
@@ -293,7 +294,6 @@ type Host = {
   /** What the verbs of `context.connections` do and the question they ask (KL4; `connections/verbs.ts`): made with the connections, so absent when the window has none. The window draws the question (`ConnectionQuestion`). */
   readonly verbs: ConnectionVerbs | undefined;
   readonly deletes: ResourceDeletes;
-  readonly reviews: ResourceReviews;
   /** The Problems and Operations tools of the bottom panel: their models, fed by what the window already holds (`panelTools.ts`), the badges their tabs carry, and the answer to "what is this plugin or connection called". */
   readonly problems: Problems;
   readonly operations: Operations;
@@ -694,7 +694,6 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     warmup,
     verbs,
     deletes: createResourceDeletes(notices.store),
-    reviews: createResourceReviews(notices.store),
     problems,
     operations,
     toolBadges: badgesOf(problems, operations),
@@ -1202,20 +1201,22 @@ function watchDraftOwners(plugins: PluginSource, tabs: TabsStore): () => void {
   });
 }
 
-function useDraftFlag(tabs: TabsStore, tabId: TabId, location: PageTab['location'], unsaved: boolean | undefined): void {
+function useDraftFlag(tabs: TabsStore, tabId: TabId, location: PageTab['location'], unsaved: boolean | undefined, keepsNativeDraft = false): void {
+  const localDraft = useRef(false);
   useLayoutEffect(() => {
     if (typeof unsaved === 'boolean' && tabs.getSnapshot().tabs[tabId]?.location === location) {
-      tabs.setUnsaved(tabId, unsaved);
+      if (!keepsNativeDraft || unsaved || localDraft.current) tabs.setUnsaved(tabId, unsaved);
+      localDraft.current = unsaved;
     }
     // No cleanup: Activity hides effects but keeps the draft. Departure, owner retirement and error fallbacks clear lost drafts.
-  }, [tabs, tabId, location, unsaved]);
+  }, [tabs, tabId, location, unsaved, keepsNativeDraft]);
 }
 
 /**
  * The detail page's own component, as the list's: its data hook runs here with the route's parameters, and the scope lane's faces it answers are published for the frame to read. The tab's
  * title, glyph and path are not the hook's: the tab model gets them from the route and the definition (`describeDetail`), even before this component mounts.
  */
-function DetailContribution({ entry, route, page: pageId, frames, names, tabs, tabId, location, connections, entries, panelHost, historyHosts, connectionSettings, memory, selection, readIn, deletes, reviews, plugins }: OwnerPageProps & Pick<ListProps, 'deletes' | 'plugins'> & { readonly reviews: ResourceReviews }) {
+function DetailContribution({ entry, route, page: pageId, frames, names, tabs, tabId, location, connections, entries, panelHost, historyHosts, connectionSettings, memory, selection, readIn, deletes, plugins }: OwnerPageProps & Pick<ListProps, 'deletes' | 'plugins'>) {
   const page = entry.contribution.pages[pageId];
   if (page?.kind !== 'detail') {
     throw new Error(`The plugin has no detail page "${pageId}"`);
@@ -1224,13 +1225,15 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const connection = connectionOf(route);
   const chosen = useScope(selection, entry.id, readIn, entry.contribution.scopes);
   const params = useMemo(() => textParamsOf(route), [route]);
-  const host = { entry, route, tabs, tabId, connections: connections?.store };
+  const connectionStore = connections?.store;
+  const host = useMemo(() => ({ entry, route, tabs, tabId, connections: connectionStore }), [entry, route, tabs, tabId, connectionStore]);
   const { bind, ask } = usePageResourceDelete(deletes, plugins, host, readIn);
   const history = useHistory(historyHosts, entry.id, readIn);
-  const { bind: bindReview, reviewResourceChange } = usePageResourceReview(reviews, plugins, host, readIn, admittedReviewRoute(page));
-  const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, ...(history === undefined ? {} : { history }), ...(connectionSettings === undefined ? {} : { settings: { connection: connectionSettings } }), ...(chosen === undefined ? {} : { scope: chosen }), ...(ask === undefined ? {} : { deleteResources: ask }), ...(reviewResourceChange === undefined ? {} : { reviewResourceChange }) }), [entry.id, pageId, connection, params, panelHost, history, connectionSettings, chosen, ask, reviewResourceChange]);
+  const reviewRoute = admittedReviewRoute(page);
+  const inlineEditor = useContext(InlineDetailContext) !== null && reviewRoute !== undefined && readIn !== undefined && connectionStore !== undefined;
+  const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params }, panel: panelHost, ...(history === undefined ? {} : { history }), ...(connectionSettings === undefined ? {} : { settings: { connection: connectionSettings } }), ...(chosen === undefined ? {} : { scope: chosen }), ...(ask === undefined ? {} : { deleteResources: ask }), ...(inlineEditor ? { inlineResourceEditor: true as const } : {}) }), [entry.id, pageId, connection, params, panelHost, history, connectionSettings, chosen, ask, inlineEditor]);
   const { scope, source, resourceReference, resourceChangeSource, unsaved } = page.usePage(context);
-  useDraftFlag(tabs, tabId, location, unsaved);
+  useDraftFlag(tabs, tabId, location, unsaved, inlineEditor);
   const key = useMemo(() => resourceReference === undefined ? undefined : deleteIdentity(resourceReference), [resourceReference]);
   const [lastKey, setLastKey] = useState(key);
   if (key !== undefined && key !== lastKey) {
@@ -1246,10 +1249,9 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   useLayoutEffect(() => {
     bind(state.kind === 'ready' && view !== undefined ? { ready: !refreshing, scope: chosen, key, refresh } : null);
   }, [bind, state.kind, view, refreshing, chosen, key, refresh]);
-  const reviewedRecord = reviewResourceChange !== undefined && state.kind === 'ready' && view !== undefined && !refreshing ? resourceChangeSource : undefined;
-  useLayoutEffect(() => {
-    bindReview(reviewedRecord, refresh);
-  }, [bindReview, reviewedRecord, refresh]);
+  const inlineRecord = inlineEditor && state.kind === 'ready' && !refreshing ? resourceChangeSource : undefined;
+  const inlineSource = useMemo(() => inlineEditorSource(plugins, host, location, reviewRoute, readIn, inlineRecord, refresh),
+    [plugins, host, location, reviewRoute, readIn, inlineRecord, refresh]);
   const guardedCommands = useGuardedHeader(view?.commands, entry.id);
   const outlets = useOwnerOutlets({ ...host, source }, entries, headingOf(page.definition, route.params));
   const { definition } = page;
@@ -1299,6 +1301,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
       operationFallback={requested && !gone && view !== undefined ? DELETE_PENDING : undefined}
       memory={memory}
       guardedCommands={guardedCommands}
+      inlineEditor={inlineSource}
       renderStrip={outlets.renderStrip}
       extendMenu={outlets.extendMenu}
     />
@@ -1582,7 +1585,6 @@ type HostPageProps = {
   /** What the person chose in each connection (SC1), told to the pages of a connection. Absent: the window keeps no choice. */
   readonly selection: ScopeSelectionStore | undefined;
   readonly deletes: ResourceDeletes;
-  readonly reviews: ResourceReviews;
   /** Whoever holds `key` is about to open `route` (`createWarmup`): the pointer resting on a link of a page says so, and what the link opens is read ahead. */
   readonly intent: Warmup['intent'];
 };
@@ -1713,7 +1715,7 @@ function FailedPluginPage({ tabs, tabId, location, title, retry }: Pick<HostPage
  * way (a tab restored from a session is drawn before any plugin is known), says the list could not be read when it could not, and says the plugin is not installed, or is turned off, when the
  * list was read and the plugin is not in it. The tab stays in every case: the plugin may come back, and the tab is the user's.
  */
-function HostPage({ entries, route, tabId, location, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, historyHosts, connectionsHosts, source, connections, openPlugin, canOpenPlugin, slots, settings, inspectors, selection, deletes, reviews, intent }: HostPageProps) {
+function HostPage({ entries, route, tabId, location, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, historyHosts, connectionsHosts, source, connections, openPlugin, canOpenPlugin, slots, settings, inspectors, selection, deletes, intent }: HostPageProps) {
   // What the page asks of the bottom panel is bound to the connection it is read in, which is the route's or, when the route names none, the plugin's only one (`usePanelConnection`).
   const panelConnection = usePanelConnection(connections, route);
   // The links of the page open where the page is: its plugin, and the connection it is read in. The handler changes only when the page moves.
@@ -1753,7 +1755,7 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
       <ContributionBoundary name={`${entry.id} page ${page}`} resetKey={page}
         fallback={(retry) => <FailedPluginPage tabs={tabs} tabId={tabId} location={location} title={title} retry={retry} />}>
         {found?.kind === 'detail' ? (
-          <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} historyHosts={historyHosts} connectionSettings={connectionSettings(entry.id)} memory={memory} selection={selection} readIn={panelConnection} deletes={deletes} reviews={reviews} plugins={source} />
+          <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} historyHosts={historyHosts} connectionSettings={connectionSettings(entry.id)} memory={memory} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
         ) : found?.kind === 'overview' ? (
           <OverviewContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} historyHosts={historyHosts} memory={memory} selection={selection} readIn={panelConnection} />
         ) : found?.kind === 'custom' ? (
@@ -2613,7 +2615,6 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
               inspectors={host.inspectors}
               selection={host.scopes?.selection}
               deletes={host.deletes}
-              reviews={host.reviews}
               intent={host.warmup.intent}
             />
           )}

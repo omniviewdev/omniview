@@ -75,4 +75,9 @@
   .island:focus-visible {
     outline: 0;
   }
+  .inlineDetailSlot {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    min-block-size: 0;
+  }
 }

@@ -22,6 +22,8 @@ import {
   ViewFrame,
 } from '@omniviewdev/kit';
 import { useId, useRef, useState, type ReactNode } from 'react';
+import { InlineDetailSlot } from '../shell/InlineDetailSlot';
+import type { InlineDetailSource } from '../shell/inlineDetailLayout';
 import styles from './DetailPage.module.css';
 import type { DetailPageDefinition, DetailSection, DetailSource, DetailTabContent } from './detailDefinition';
 import type { RouteParams } from './detailIdentity';
@@ -37,6 +39,7 @@ import { useScrollMemory } from './useScrollMemory';
 export type OwnerDetailStrip = Pick<TabsProps, 'id' | 'label' | 'tabs' | 'selected' | 'onSelect'> & {
   readonly overview: Extract<DetailTabContent, { kind: 'overview' }> | undefined;
   readonly fill: boolean;
+  readonly inlineEditor: boolean;
   /** The name of the frame's scroll region (not the tablist's). */
   readonly region: string;
   /** The page header, as the frame's fixed chrome above the strip: the renderer draws it in the frame it builds. */
@@ -56,6 +59,7 @@ export type DetailPageProps = {
   /** Host-only, as `renderStrip` is: what the header's overflow menu is extended with when it opens, after the owner's own items. */
   readonly extendMenu?: PageHeaderProps['extendMenu'];
   readonly guardedCommands?: Omit<PageHeaderCommands, 'utility'> | undefined;
+  readonly inlineEditor?: InlineDetailSource | undefined;
   /** Host-only return action after a confirmed deletion is observed. */
   readonly notFoundAction?: FormAction | undefined;
   /** Host progress follows the plugin's native operation and the detail's own read feedback. */
@@ -166,7 +170,7 @@ function Overview({ content, name, afterMainSections }: OverviewProps) {
 }
 
 /** What the panel shows: the state's own words in the kit's state bodies, or the tab's content. */
-function Body({ body, name, afterMainSections, notFoundAction }: { readonly body: DetailBody; readonly name: string; readonly afterMainSections?: ReactNode; readonly notFoundAction?: FormAction | undefined }) {
+function Body({ body, name, afterMainSections, notFoundAction, inlineEditor }: { readonly body: DetailBody; readonly name: string; readonly afterMainSections?: ReactNode; readonly notFoundAction?: FormAction | undefined; readonly inlineEditor?: InlineDetailSource | undefined }) {
   switch (body.kind) {
     case 'loading':
       return <LoadingRegion label={body.label} lines={SKELETON_LINES} />;
@@ -179,6 +183,11 @@ function Body({ body, name, afterMainSections, notFoundAction }: { readonly body
     case 'tab':
       if (body.content === undefined) {
         return null;
+      }
+
+      if (body.content.kind === 'manifest-editor' && inlineEditor !== undefined) {
+        const { root } = inlineEditor;
+        return <InlineDetailSlot key={`${root.viewId}/${root.viewGeneration}/${root.rowKey}`} source={inlineEditor} fallback={body.content.content} />;
       }
 
       // The plugin's own content, as given: a fragment keeps this a plain component (a node may be a promise in React's types, which only a server component can await).
@@ -197,7 +206,7 @@ function Body({ body, name, afterMainSections, notFoundAction }: { readonly body
  * the identity line is always present (a progress word while the object is on its way, the kind when the plugin gives no fact), and the Refresh command is the page's. The user's own
  * Refresh is felt in the header's slot, as the list's is.
  */
-export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, notFoundAction, operationFallback }: DetailPageProps) {
+export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, inlineEditor, notFoundAction, operationFallback }: DetailPageProps) {
   const [chosen, setChosen] = useState(() => keptDetailTab(memory?.read()));
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const id = useId();
@@ -210,7 +219,9 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   const waiting = model.body.kind === 'loading';
   const regionLabel = `${definition.kind} content`;
   const scroll = useScrollMemory({ root, memory, opened, label: regionLabel, settled: !waiting, availability: undefined });
-  const fill = model.body.kind === 'tab' && model.body.content?.kind === 'custom' && model.body.content.fill === true;
+  const manifest = model.body.kind === 'tab' && model.body.content?.kind === 'manifest-editor';
+  const inline = manifest && inlineEditor !== undefined;
+  const fill = manifest || (model.body.kind === 'tab' && model.body.content?.kind === 'custom' && model.body.content.fill === true);
 
   // A read that failed while the object stays on screen is said in the header's slot, where the page's other acknowledgements go, with the plugin's Retry; it moves nothing below it. It is put
   // away with Dismiss until the failure is another one or has gone: state adjusted while rendering, as React documents for state that follows what it is given.
@@ -269,11 +280,11 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   return (
     <div ref={root} className={styles.page} onScrollCapture={scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
       {renderStrip ? renderStrip({
-        ...strip, header, fill, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
-        panel: afterMainSections => <Body body={model.body} name={model.heading} afterMainSections={afterMainSections} notFoundAction={notFoundAction} />,
+        ...strip, header, fill, inlineEditor: inline, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
+        panel: afterMainSections => <Body body={model.body} name={model.heading} afterMainSections={afterMainSections} notFoundAction={notFoundAction} inlineEditor={inlineEditor} />,
       }) : (
-        <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />}>
-          <TabPanel id={id} selected={model.selected}><Body body={model.body} name={model.heading} notFoundAction={notFoundAction} /></TabPanel>
+        <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />} data-inline-detail={inline ? '' : undefined}>
+          <TabPanel id={id} selected={model.selected}><Body body={model.body} name={model.heading} notFoundAction={notFoundAction} inlineEditor={inlineEditor} /></TabPanel>
         </ViewFrame>
       )}
       <span className={styles.live} role="status">

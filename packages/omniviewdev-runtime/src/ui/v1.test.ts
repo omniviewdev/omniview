@@ -62,7 +62,7 @@ describe('@omniviewdev/runtime/ui/v1', () => {
   it('keeps the previous UI library, the router and the activity surfaces out of it', () => {
     const names = new Set(Object.keys(curated));
     for (const name of ['ActivityProvider', 'ConnectionBoundary', 'usePluginRouter', 'Link', 'useResourceMutations', 'useResourceSearch',
-      'extensionRootProof', 'subscribeExtensionRoot', 'CollectionRootSource', 'reviewResourceChange', 'confirmResourceChange', 'resourceReviewTransport']) {
+      'extensionRootProof', 'subscribeExtensionRoot', 'CollectionRootSource']) {
       expect(names.has(name), name).toBe(false);
     }
   });
