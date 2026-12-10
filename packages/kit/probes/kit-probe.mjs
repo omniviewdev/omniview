@@ -24,6 +24,7 @@
 //               (tiled, indented by the step, guides the height of the row, trails at one edge, words on one baseline), Matrix's cells (centred, rows as high as a row, the names kept in view when it scrolls), SensitiveValue's button (it stays where
 //               it was when the value is shown, and the value does not leave its place)
 //               and SensitiveValue in the rows of a DataTable of thirty rows, scrolled to its start, middle and end, covered and shown: every row is the table's row height and stands where the table puts it, the table is as tall as its rows, and a shown value is one line
+//   matrix      content-sized columns across narrow and wide panes: spare room after the last column, intrinsic widths unchanged and the last label scrolls fully into view
 //   commands    DataTable/CommandsInReach at 1440, 1280 and 1024 wide, wider than its two cells: the identity pinned at the start and the commands at the end, the commands whole inside the region, an edge line on them, the scroll padding the pinned columns cover, both pins held at their edges once the region has scrolled, the scroll left alone when the region takes the focus, and a focused control moved clear of both
 // Exit code 1 when anything outside KNOWN_DEVIATIONS differs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -41,7 +42,7 @@ const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).spli
 const ALL_VIEWPORTS = { ...VIEWPORTS, '1280x800': { width: 1280, height: 800 } };
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(VIEWPORTS).join(',')).split(',');
 const SHOTS = process.env.SHOTS;
-// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail or ONLY=container runs just that section.
+// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container or ONLY=matrix runs just that section.
 const ONLY = process.env.ONLY;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
@@ -116,7 +117,7 @@ const CONTEXTS = {
   compact: { textScale: null, density: 'compact' },
 };
 
-async function open(browser, url, viewport, options = {}) {
+async function open(browser, url, viewport, options = {}, ready = '[data-example="Button/Secondary"]') {
   const context = await browser.newContext({ viewport, ...options });
   const page = await context.newPage();
   const errors = [];
@@ -129,7 +130,7 @@ async function open(browser, url, viewport, options = {}) {
     if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) errors.push(message.text().slice(0, 200));
   });
   await page.goto(url, { waitUntil: 'load' });
-  await page.waitForSelector('[data-example="Button/Secondary"]');
+  await page.waitForSelector(ready);
   return { page, context, errors };
 }
 
@@ -864,6 +865,49 @@ async function containerParts(page, where) {
   }
 }
 
+// Measure the same real table as the viewport grows. Include the two identifier columns: unused width must not end up there either.
+async function matrixColumnSizing(browser, url, where) {
+  const selector = '[data-example="Matrix/ContentColumns"] [data-ov-part="matrix"]';
+  const { page, context, errors } = await open(browser, `${url}&part=Matrix`, { width: 420, height: 900 }, { reducedMotion: 'reduce' }, selector);
+  await awaitFonts(page);
+  const sizes = [];
+  for (const width of [420, 1000, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const at = await page.locator(selector).evaluate((region) => {
+      const table = region.querySelector('table');
+      const heads = [...table.tHead.rows[0].cells];
+      const last = heads.at(-1).querySelector('[data-ov-part="heading-text"]');
+      const bounds = region.getBoundingClientRect();
+      const clipped = [];
+      for (const cell of table.querySelectorAll('th[data-ov-part="column"], td')) {
+        const content = cell.firstElementChild?.getBoundingClientRect();
+        const box = cell.getBoundingClientRect();
+        if (content && (content.left < box.left - 1 || content.right > box.right + 1 || content.top < box.top - 1 || content.bottom > box.bottom + 1)) clipped.push(cell.textContent || cell.getAttribute('aria-label'));
+      }
+      const tableBox = table.getBoundingClientRect();
+      const widths = Object.fromEntries(heads.map((head) => [head.textContent, head.getBoundingClientRect().width]));
+      region.scrollLeft = region.scrollWidth;
+      const distance = region.scrollLeft;
+      const end = last.getBoundingClientRect();
+      const pinnedEnd = table.querySelector('th[scope="row"]').getBoundingClientRect().right;
+      region.scrollLeft = 0;
+      return { viewport: bounds.width, fillsFrame: Math.abs(region.parentElement.getBoundingClientRect().width - bounds.width) < 1,
+        table: tableBox.width, left: tableBox.left - bounds.left, spare: bounds.right - tableBox.right, widths, clipped, distance, endVisible: end.left >= pinnedEnd - 1 && end.right <= bounds.right + 1 };
+    });
+    if (!at.fillsFrame || Math.abs(at.left) > 1 || !at.endVisible || at.clipped.length > 0) fail(`${where} matrix at ${width}`, `the region or table clips, shifts or fails to fill its frame: ${JSON.stringify(at)}`);
+    if (!(at.widths.get < at.widths.deletecollection && at.widths.list < at.widths.deletecollection)) fail(`${where} matrix at ${width}`, `the short operations are not narrower than deletecollection: ${JSON.stringify(at.widths)}`);
+    sizes.push(at);
+  }
+  const [narrow, medium, wide] = sizes;
+  if (!(narrow.distance > 0 && medium.distance === 0 && wide.distance === 0 && medium.spare > 1 && wide.spare > medium.spare + 1)) fail(where, 'Matrix/ContentColumns: expected overflow only in the narrow pane and increasing space after the table');
+  for (const [name, width] of Object.entries(narrow.widths)) {
+    if (sizes.some((at) => Math.abs(at.widths[name] - width) > 1)) fail(where, `Matrix/ContentColumns: "${name}" grew when only its pane grew: ${sizes.map((at) => at.widths[name]).join(', ')}`);
+  }
+  report.notes.push(`${where} Matrix/ContentColumns: panes ${sizes.map((at) => Math.round(at.viewport)).join('/')} px, table ${Math.round(wide.table)} px, get/list/deletecollection ${[wide.widths.get, wide.widths.list, wide.widths.deletecollection].map(Math.round).join('/')} px`);
+  if (errors.length) fail(where, `matrix page errors: ${errors.join(' | ')}`);
+  await context.close();
+}
+
 // Container views v2: the Timeline's caption and windows, LevelMeter, PathTree, Matrix and SensitiveValue. jsdom has no layout, so what these parts promise in
 // pixels is read here, on the parts page: boxes that tile, centres that agree, edges that meet, words on one baseline, and a button that stays where the pointer found it.
 async function containerPartsV2(page, where) {
@@ -1139,7 +1183,7 @@ async function containerPartsV2(page, where) {
       if (!matrix.headings.every(({ cut }) => cut !== null && cut.scrolls)) fail(where, `${matrix.example}: the names are not all cut: the check that their ends tell them apart proves nothing`);
       if (new Set(ends).size !== ends.length || ends.includes(undefined)) fail(where, `${matrix.example}: the ends of the names that stay are ${ends.join(', ')}: they do not tell the columns apart`);
     }
-    if (matrix.example === 'Matrix/Expanded' || matrix.example === 'Matrix/ExpandedWide') {
+    if (matrix.example === 'Matrix/Expanded' || matrix.example === 'Matrix/ExpandedWide' || matrix.example === 'Matrix/ContentColumns') {
       if (!near(matrix.region.width, matrix.frame.width, 1)) fail(where, `${matrix.example}: the region does not fill its frame`);
       for (const { cell, label, text, advance } of matrix.headings) {
         if (advance === null || advance.x <= 0 || !near(advance.y, 0, 0.5)) fail(where, `${matrix.example}: "${label}" does not read horizontally`);
@@ -1484,6 +1528,11 @@ const { server, partsUrl } = await serve(dist);
 try {
   for (const engineName of engineNames) {
     const browser = await launch(engineName);
+    if (ONLY === undefined || ONLY === 'container' || ONLY === 'matrix') await matrixColumnSizing(browser, partsUrl, engineName);
+    if (ONLY === 'matrix') {
+      await browser.close();
+      continue;
+    }
     for (const viewportName of viewportNames) {
       const viewport = ALL_VIEWPORTS[viewportName];
       const where = `${engineName} ${viewportName}`;

@@ -48,6 +48,8 @@ export type MatrixProps = {
   readonly columns: readonly MatrixHeader[];
   /** By default the matrix fits its content. `expanded` fills its container with horizontal column labels. Both layouts scroll when necessary. */
   readonly layout?: 'content' | 'expanded' | undefined;
+  /** In an expanded layout, `stretch` (the default) distributes spare room across the data columns. `content` keeps each column just wide enough for its heading and marks, leaving spare room after the table. */
+  readonly columnSizing?: 'content' | 'stretch' | undefined;
   /** A mark (or several) at a pair of ids, `null` for an unmarked pair (a dash), or `Matrix.notApplicable` when the relation is impossible (a shaded cell). Called once per pair; keep it cheap and without effects. */
   readonly cell: (row: string, column: string) => MatrixMark | readonly MatrixMark[] | 'not-applicable' | null;
 } & DataAttributes;
@@ -191,7 +193,7 @@ function MatrixRows({ rows, columns, cell, grouped }: Pick<MatrixProps, 'rows' |
   return bodies;
 }
 
-function MatrixView({ label, corner, cornerControl, rows, columns, layout, cell, ...rest }: MatrixProps): ReactElement | null {
+function MatrixView({ label, corner, cornerControl, rows, columns, layout, columnSizing, cell, ...rest }: MatrixProps): ReactElement | null {
   const hasCells = rows.length > 0 && columns.length > 0;
   const hasControl = Boolean(cornerControl);
   if (!hasCells && !hasControl) {
@@ -202,7 +204,8 @@ function MatrixView({ label, corner, cornerControl, rows, columns, layout, cell,
   const upright = layout !== 'expanded' && columns.some((column) => Array.from(column.label.trim()).length > LEVEL_NAME_LENGTH);
   const cornerName = corner === '' ? <span className={styles.visuallyHidden}>Target</span> : corner;
   return (
-    <div {...dataAttributes(rest)} className={styles.root} role="region" aria-label={label} tabIndex={0} data-ov-part="matrix" data-ov-layout={layout}>
+    <div {...dataAttributes(rest)} className={styles.root} role="region" aria-label={label} tabIndex={0} data-ov-part="matrix" data-ov-layout={layout}
+      data-ov-column-sizing={layout === 'expanded' ? columnSizing ?? 'stretch' : undefined}>
       <table className={styles.table} aria-label={label} data-ov-vertical={upright ? 'true' : undefined}>
         <thead>
           <tr>
@@ -226,7 +229,7 @@ function MatrixView({ label, corner, cornerControl, rows, columns, layout, cell,
 /**
  * A table of relations: each cell holds one or more named marks, or a dash for none. Row names stay in view in a keyboard-scrollable region. The default layout fits its
  * content; a column name longer than twelve characters turns the column names upright and cuts them in the middle at 96 px, with a tip for the full name. The expanded
- * layout fills the available width and keeps the full column names horizontal. Headers may have links and glyphs. Rows may share a group; a mark may open a preview of its own values.
+ * layout fills the available width and keeps the full column names horizontal, with stretched or content-sized columns. Headers may have links and glyphs. Rows may share a group; a mark may open a preview of its own values.
  * Without a row or a column it draws only a header if there is a corner control; otherwise nothing. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
 export const Matrix: {

@@ -10,13 +10,18 @@
     max-width: 360px;
   }
 
+  .fluid {
+    width: 100%;
+  }
+
   /* The parts page lays its examples out in cells of about 200 px, which is less than this part needs: its figures take 2 cells. */
   [data-example^='Matrix/'] {
     grid-column: span 2;
   }
 
-  /* Show the two-way scope and the data columns together at the detail pane's sample width. */
-  [data-example='Matrix/Expanded'] {
+  /* The scope and intrinsic sizing examples use a full pane. */
+  [data-example='Matrix/Expanded'],
+  [data-example='Matrix/ContentColumns'] {
     grid-column: 1 / -1;
   }
 }

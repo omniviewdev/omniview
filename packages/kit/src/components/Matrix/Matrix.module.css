@@ -33,13 +33,11 @@
     overflow-y: hidden;
   }
 
-  .root[data-ov-layout='expanded'] .table {
+  .root[data-ov-column-sizing='stretch'] .table {
     inline-size: 100%;
   }
 
-  /* Keep the identity column at its content width and give spare space to the data columns. */
   .root[data-ov-layout='expanded'] .corner {
-    inline-size: 1%;
     z-index: 1;
   }
 
@@ -175,7 +173,10 @@
     white-space: nowrap;
   }
 
-  .groupCorner {
+  /* Percentage hints keep the identity columns tight when the table stretches. In an intrinsically sized table, let
+     those columns contribute their own widths instead; a percentage would feed back into the table's preferred width. */
+  .root[data-ov-column-sizing='stretch'] .corner,
+  .root:not([data-ov-column-sizing='content']) .groupCorner {
     inline-size: 1%;
   }
 

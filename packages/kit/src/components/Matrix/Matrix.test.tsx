@@ -162,6 +162,20 @@ describe('Matrix headers', () => {
     expect(grid().getAttribute('data-ov-vertical')).toBeNull();
   });
 
+  it('preserves the same named rows and columns and their relationships when switching from stretch to intrinsic sizing', () => {
+    const columns = [{ id: 'get', label: 'get' }, { id: 'clear', label: 'deletecollection' }];
+    const available: MatrixMark = { label: 'worker can clear', icon: 'check' };
+    const props: Partial<MatrixProps> = { layout: 'expanded', columns, cell: (row, column) => row === 'worker' && column === 'clear' ? available : null };
+    const { rerender } = render(matrix(props));
+    const headers = screen.getAllByRole('columnheader');
+    const mark = screen.getByRole('img', { name: available.label });
+    rerender(matrix({ ...props, columnSizing: 'content' }));
+    expect(screen.getAllByRole('columnheader')).toEqual(headers);
+    expect(headers.map((th) => th.textContent)).toEqual(['Units', 'get', 'deletecollection']);
+    expect(within(cellOf('worker', 'deletecollection') as HTMLElement).getByRole('img', { name: available.label })).toBe(mark);
+    expect(screen.getAllByRole('cell')).toHaveLength(ROWS.length * columns.length);
+  });
+
   it('says a column name that is turned upright whole in its tip', () => {
     render(matrix({ columns: [{ id: 'long', label: 'database-credentials' }] }));
     expect(screen.getByRole('columnheader', { name: 'database-credentials' }).querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip')).toBe('database-credentials');

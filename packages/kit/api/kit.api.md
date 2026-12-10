@@ -2326,6 +2326,7 @@ export type MatrixProps = {
     readonly rows: readonly MatrixHeader[];
     readonly columns: readonly MatrixHeader[];
     readonly layout?: 'content' | 'expanded' | undefined;
+    readonly columnSizing?: 'content' | 'stretch' | undefined;
     readonly cell: (row: string, column: string) => MatrixMark | readonly MatrixMark[] | 'not-applicable' | null;
 } & DataAttributes;
 

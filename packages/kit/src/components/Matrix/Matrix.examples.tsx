@@ -133,6 +133,17 @@ export function Expanded() {
   );
 }
 
+const ACTIONS: readonly MatrixHeader[] = ['get', 'list', 'open', 'add', 'copy', 'move', 'rename', 'archive', 'restore', 'delete', 'deletecollection'].map((label) => ({ id: label, label }));
+const SUPPORTED: MatrixMark = { label: 'Supported', icon: 'check', tone: 'success' };
+
+/** Each operation is only as wide as its name or its marks. A wider pane leaves room after the table; a narrower pane scrolls. */
+export const ContentColumns = () => (
+  <div className={styles.fluid}>
+    <Matrix layout="expanded" columnSizing="content" label="Supported operations by unit" corner="Units" rows={GROUPED} columns={ACTIONS}
+      cell={(row, column) => row === 'cache' && column !== 'get' && column !== 'list' ? null : SUPPORTED} />
+  </div>
+);
+
 const SIBLINGS: readonly MatrixHeader[] = [
   { id: 'templates', label: 'nightly-report-templates', visual: { fallback: 'file-cog' } },
   { id: 'datasets', label: 'nightly-report-datasets', visual: { fallback: 'database' } },
