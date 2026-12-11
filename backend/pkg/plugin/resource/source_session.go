@@ -144,6 +144,9 @@ func (s *sourceSession) statusLocked(state string, err error) {
 
 func (s *sourceSession) publishStatusLocked(state string, err error) {
 	lostContinuity := s.status.State == sourceStateFollowing && (state == sourceStateFailed || state == sourceStateResetRequired)
+	if lostContinuity {
+		s.recordEvidenceGapLocked()
+	}
 	s.status.State = state
 	if state == sourceStateFailed {
 		s.discardStagingLocked()
@@ -669,6 +672,9 @@ func (s *sourceSession) refresh() {
 }
 
 func (s *sourceSession) refreshLocked(refresh *sourceSearchRefresh) {
+	if s.status.State == sourceStateFollowing {
+		s.recordEvidenceGapLocked()
+	}
 	s.attempts = nil
 	s.autoReopening = false
 	if s.generationCancel != nil {

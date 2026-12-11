@@ -220,8 +220,8 @@ func rememberedOrdinary(tx *bolt.Tx, pluginID string) (map[string]struct{}, bool
 // removed when no value is kept; while kept values remain the remembered schema
 // stays, so that uninstalling a reinstalled plugin that never started again
 // classifies them the same way. An entry that cannot be decoded is removed whole
-// with its schema, because its values cannot be told apart. It is a no-op if the
-// plugin has no entry.
+// with its schema, because its values cannot be told apart. Host audit selections
+// are revoked even when the plugin has no values to erase.
 //
 // The erase reaches the file too, not only the live database. bbolt is
 // copy-on-write and does not zero the pages it frees, so the erased value would
@@ -252,7 +252,10 @@ func (s *Store) erasePluginSettings(pluginID string, current *DeclaredSettings) 
 	err := s.db.Update(func(tx *bolt.Tx) error {
 		var eraseErr error
 		result, eraseErr = eraseInTx(tx, pluginID, current)
-		return eraseErr
+		if eraseErr != nil {
+			return eraseErr
+		}
+		return resetAuditSelections(tx, []byte(pluginID))
 	})
 	if err != nil {
 		return EraseResult{}, err

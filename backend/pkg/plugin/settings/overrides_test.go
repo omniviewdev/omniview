@@ -70,7 +70,7 @@ func startFlux(t *testing.T, declared map[string]pkgsettings.Setting, dial ...gr
 	conn, err := grpc.NewClient("passthrough:///flux", append([]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()), dialer}, dial...)...)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close(); server.Stop() })
-	raw, err := (&sdksettings.SettingsPlugin{}).GRPCClient(t.Context(), nil, conn)
+	raw, err := (&sdksettings.SettingsPlugin{AllowNativeManaged: true}).GRPCClient(t.Context(), nil, conn)
 	require.NoError(t, err)
 	client, ok := raw.(*sdksettings.Client)
 	require.True(t, ok)

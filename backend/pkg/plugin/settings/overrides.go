@@ -33,7 +33,22 @@ type OverrideChange struct {
 	Connection string
 	Patch      map[string]any
 	Clear      bool
+	// Current, when supplied by a native operation, must be a nonblocking
+	// lifetime check. A delayed picker cannot persist a retired selection.
+	Current func() bool `json:"-"`
+	// NativeOnly restricts a native connector to its class of setting.
+	NativeOnly bool `json:"-"`
+	// Selection and ExpectedSelectionRevision belong to the same native
+	// commit as Patch. A nil selection disconnects.
+	Selection                 *AuditSelection `json:"-"`
+	ExpectedSelectionRevision string          `json:"-"`
 }
+
+// AuditSelection is the host's private approval for one connection.
+type AuditSelection = settingsstore.AuditSelection
+
+// ErrAuditSelectionChanged means the approval changed before a native commit.
+var ErrAuditSelectionChanged = settingsstore.ErrAuditSelectionChanged
 
 // ConnectionView is a connection's settings as stored, not as read from the plugin: a Value is in effect only while Running and InSync. InSync is true only once the plugin has
 // acknowledged the stored table: not from a start until it is sent, nor from the store of a change until it is acknowledged, nor after a send that may not have arrived, until the
@@ -42,6 +57,7 @@ type ConnectionView struct {
 	Settings        []settingsservice.ConnectionSetting
 	Running, InSync bool
 	Withheld        int
+	Selection       AuditSelection `json:"-"`
 }
 
 type overridesSlot struct {
@@ -53,44 +69,99 @@ type overridesSlot struct {
 // ChangeOverrides changes one connection's overrides of a running plugin: the stored table with the change applied is sent whole, and the plugin's echo stored.
 // Nothing is stored when it refuses (*pkgsettings.ValidationError), is not running (apperror.PluginNotFound), holds no table (ErrOverridesUnsupported) or the table is unreadable.
 func (c *controller) ChangeOverrides(ctx context.Context, pluginID string, change OverrideChange) (ConnectionView, error) {
+	return c.changeOverrides(ctx, pluginID, change, nil)
+}
+
+func (c *controller) changeOverrides(ctx context.Context, pluginID string, change OverrideChange, public *publicOverridePatch) (ConnectionView, error) {
 	slot := c.slot(pluginID)
 	if err := slot.lock.Acquire(ctx, 1); err != nil {
 		return ConnectionView{}, err
 	}
 	defer slot.lock.Release(1)
+	if change.Current != nil && !change.Current() {
+		return ConnectionView{}, context.Canceled
+	}
 	client, schema, err := c.running(pluginID) // after the lock: the plugin may have been reloaded while this change waited
 	if err != nil {
 		return ConnectionView{}, err
+	}
+	if change.NativeOnly {
+		if change.Clear {
+			return ConnectionView{}, settingsstore.ErrNotOverridable
+		}
+		for id := range change.Patch {
+			setting := schema[id]
+			if !setting.NativeManaged || !setting.Overridable() {
+				return ConnectionView{}, settingsstore.ErrNotOverridable
+			}
+		}
 	}
 	committer, ok := client.(sdksettings.OverridesCommitter)
 	if !ok || !declares(schema) {
 		return ConnectionView{}, sdksettings.ErrOverridesUnsupported
 	}
-	table, err := c.store.LoadOverrides(pluginID)
+	if public != nil && !change.Clear {
+		change.Patch, err = public.validate(ctx, client, schema)
+		if err != nil {
+			return ConnectionView{}, err
+		}
+	}
+	var table pkgsettings.Overrides
+	if change.NativeOnly {
+		var selected AuditSelection
+		table, selected, err = c.store.LoadOverridesWithAuditSelection(pluginID, change.Connection)
+		if err == nil && selected.Revision != change.ExpectedSelectionRevision {
+			return ConnectionView{}, ErrAuditSelectionChanged
+		}
+	} else {
+		table, err = c.store.LoadOverrides(pluginID)
+	}
 	if err != nil {
 		return ConnectionView{}, err
 	}
 	if change.Clear {
-		delete(table, change.Connection)
+		if public != nil {
+			clearPublicOverrides(table, change.Connection, schema)
+		} else {
+			delete(table, change.Connection)
+		}
 	} else if table, err = settingsstore.ApplyOverridePatch(table, schema, change.Connection, change.Patch); err != nil {
 		return ConnectionView{}, err
 	}
 	if err = c.deliver(ctx, pluginID, committer, schema, table, change); err != nil {
 		return ConnectionView{}, err
 	}
-	return c.ConnectionSettings(pluginID, change.Connection)
+	return c.connectionSettings(pluginID, change.Connection, public != nil)
+}
+
+// AuditSelection returns the private approval or the connection's off-state revision.
+func (c *controller) AuditSelection(pluginID, connection string) (AuditSelection, error) {
+	return c.store.AuditSelection(pluginID, connection)
 }
 
 // ConnectionSettings is the view of one connection of a plugin that has hydrated in this session, running or not; an error comes with no view.
 func (c *controller) ConnectionSettings(pluginID, connection string) (ConnectionView, error) {
+	return c.connectionSettings(pluginID, connection, false)
+}
+
+func (c *controller) connectionSettings(pluginID, connection string, public bool) (ConnectionView, error) {
 	c.mu.RLock()
+	// Keep the classification stable until the values have been read. A
+	// replacement plugin may mark a once-public setting as native-managed.
+	defer c.mu.RUnlock()
 	schema, known := c.schemaCache[pluginID]
 	_, running := c.clients[pluginID]
-	c.mu.RUnlock()
 	if !known {
 		return ConnectionView{}, apperror.PluginNotFound(pluginID)
 	}
-	table, err := c.store.LoadOverrides(pluginID)
+	var table pkgsettings.Overrides
+	var selection AuditSelection
+	var err error
+	if public {
+		table, err = c.store.LoadOverrides(pluginID)
+	} else {
+		table, selection, err = c.store.LoadOverridesWithAuditSelection(pluginID, connection)
+	}
 	if err != nil {
 		return ConnectionView{}, err
 	}
@@ -98,42 +169,82 @@ func (c *controller) ConnectionSettings(pluginID, connection string) (Connection
 	if err != nil {
 		return ConnectionView{}, err
 	}
-	refused, _ := c.slot(pluginID).refused.Load().(map[string]bool)
-	held, stored := accepted(schema, refused), len(entries(table))
-	table = without(table, func(conn, id string) bool { return !held(conn, id) }) // what the plugin holds
-	view := ConnectionView{Settings: nil, Running: running, InSync: running && !c.slot(pluginID).unsynced.Load(), Withheld: stored - len(entries(table))}
-	for _, id := range slices.Sorted(maps.Keys(schema)) {
-		if setting := schema[id]; setting.Overridable() {
-			view.Settings = append(view.Settings, settingsservice.ConnectionSetting{ID: id, Label: setting.Label, Type: setting.Type, Inherited: cmp.Or(saved[id], setting.Value, setting.Default), Value: table[connection][id]})
+	slot := c.slot(pluginID)
+	refused, _ := slot.refused.Load().(map[string]bool)
+	held := accepted(schema, refused)
+	view := ConnectionView{Running: running, InSync: running && !slot.unsynced.Load(), Selection: selection}
+	for conn, values := range table {
+		for id := range values {
+			if (!public || !schema[id].NativeManaged) && !held(conn, id) {
+				view.Withheld++
+			}
 		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(schema)) {
+		setting := schema[id]
+		if !setting.Overridable() || (public && setting.NativeManaged) {
+			continue
+		}
+		var value any
+		if held(connection, id) {
+			value = table[connection][id]
+		}
+		view.Settings = append(view.Settings, settingsservice.ConnectionSetting{ID: id, Label: setting.Label, Type: setting.Type, Inherited: cmp.Or(saved[id], setting.Value, setting.Default), Value: value})
 	}
 	return view, nil
 }
 
 // ResetOverrides empties a plugin's stored table, the one way out of an unreadable one, and the running plugin's with it. A plugin that has not run in this session and has nothing stored is not found, and nothing is written for it.
 func (c *controller) ResetOverrides(ctx context.Context, pluginID string) error {
-	c.mu.RLock()
-	_, known := c.schemaCache[pluginID]
-	c.mu.RUnlock()
-	if table, err := c.store.LoadOverrides(pluginID); !known && err == nil && len(table) == 0 {
-		return apperror.PluginNotFound(pluginID)
-	}
+	return c.resetOverrides(ctx, pluginID, false)
+}
+
+func (c *controller) resetOverrides(ctx context.Context, pluginID string, public bool) error {
 	slot := c.slot(pluginID)
 	if err := slot.lock.Acquire(ctx, 1); err != nil {
 		return err
 	}
 	defer slot.lock.Release(1)
-	client, schema, err := c.running(pluginID)
-	committer, ok := client.(sdksettings.OverridesCommitter)
-	live := err == nil && ok && declares(schema)
-	c.markSync(pluginID, live) // until a running plugin holds the empty table; set before the table is replaced, so that no read sees it empty and in sync
-	if _, err = c.store.ReplaceOverrides(pluginID, nil); err != nil {
+	c.mu.RLock()
+	schema, known := c.schemaCache[pluginID]
+	committer, supported := c.clients[pluginID].(sdksettings.OverridesCommitter)
+	hydrated := c.hydrated[pluginID]
+	c.mu.RUnlock()
+	if !known {
+		// Without a schema a generic caller cannot tell which entries it owns.
+		if public {
+			return apperror.PluginNotFound(pluginID)
+		}
+		if table, err := c.store.LoadOverrides(pluginID); err == nil && len(table) == 0 {
+			return apperror.PluginNotFound(pluginID)
+		}
+	}
+	var table pkgsettings.Overrides
+	if public && hasNativeSettings(schema) {
+		var err error
+		table, err = c.store.LoadOverrides(pluginID)
+		if err != nil {
+			return err
+		}
+		for conn := range table {
+			clearPublicOverrides(table, conn, schema)
+		}
+	}
+	live := hydrated && supported && declares(schema)
+	c.markSync(pluginID, live) // the running plugin must acknowledge the replacement table
+	var err error
+	if public {
+		_, err = c.store.ReplaceOverrides(pluginID, table)
+	} else {
+		err = c.store.ResetOverrides(pluginID)
+	}
+	if err != nil {
 		return err
 	}
 	if !live {
 		return nil
 	}
-	return c.deliver(ctx, pluginID, committer, schema, nil, OverrideChange{Connection: "", Patch: nil, Clear: false})
+	return c.deliver(ctx, pluginID, committer, schema, table, OverrideChange{})
 }
 
 // resendOverrides gives a plugin that has just hydrated its stored table, which a restart emptied; one that declares nothing overridable gets no call and is not out of sync.
@@ -153,9 +264,13 @@ func (c *controller) resendOverrides(ctx context.Context, pluginID string, schem
 func (c *controller) deliver(ctx context.Context, pluginID string, committer sdksettings.OverridesCommitter, schema map[string]pkgsettings.Setting, table pkgsettings.Overrides, change OverrideChange) error {
 	refused := map[string]bool{}
 	held := accepted(schema, refused)
+	persisted := false
 	for round := 0; ; round++ {
 		send := without(table, func(connection, id string) bool { return !held(connection, id) })
 		persist := func(echo pkgsettings.Overrides) error {
+			if !persisted && change.Current != nil && !change.Current() {
+				return context.Canceled
+			}
 			if !slices.Equal(entries(echo), entries(send)) {
 				return errors.New("the plugin's table does not hold the entries it was sent") // both keep the table they had
 			}
@@ -164,12 +279,20 @@ func (c *controller) deliver(ctx context.Context, pluginID string, committer sdk
 				maps.Copy(stored[connection], values)
 			}
 			c.markSync(pluginID, true) // the plugin holds the old table until it acknowledges this one
-			_, err := c.store.ReplaceOverrides(pluginID, stored)
+			var err error
+			if change.NativeOnly {
+				_, err = c.store.ReplaceOverridesWithAuditSelection(pluginID, stored, change.Connection, change.ExpectedSelectionRevision, change.Selection)
+			} else {
+				_, err = c.store.ReplaceOverrides(pluginID, stored)
+			}
+			persisted = err == nil
 			return err
 		}
 		result, err := committer.CommitOverrides(ctx, send, persist)
 		if err == nil {
-			if result.Uncertain { // the stream broke after the echo was stored: the plugin may not hold it, so send it once more
+			// A native approval has one CAS and one revision. On an uncertain
+			// ACK it stays durable, but out of sync until the table is replayed.
+			if result.Uncertain && !change.NativeOnly {
 				result, err = committer.CommitOverrides(ctx, send, persist)
 			}
 			c.slot(pluginID).refused.Store(refused)
@@ -271,45 +394,77 @@ func (c *controller) slot(pluginID string) *overridesSlot {
 }
 
 func (c *controller) ReadConnection(pluginID, connection string) settingsservice.ConnectionResult {
-	return resultOf(c.ConnectionSettings(pluginID, connection))
+	return resultOf(c.connectionSettings(pluginID, connection, true))
 }
 
-// WriteConnection checks each value with the plugin's own validator before anything is stored, so that a refusal has the setting's words and not the SDK's fixed text. A number arrives as its digits
-// and goes on as a json.Number, which the plugin reads exactly (Wails would decode a JSON number into a float64). With clearAll that is the whole change.
 func (c *controller) WriteConnection(ctx context.Context, pluginID, connection string, set map[string]any, unset []string, clearAll bool) settingsservice.ConnectionResult {
-	if clearAll {
-		return resultOf(c.ChangeOverrides(ctx, pluginID, OverrideChange{Connection: connection, Patch: nil, Clear: true}))
-	}
-	c.mu.RLock()
-	schema := c.schemaCache[pluginID]
-	c.mu.RUnlock()
-	patch, bad := make(map[string]any, len(set)+len(unset)), []pkgsettings.FieldViolation{}
-	for _, id := range slices.Sorted(maps.Keys(set)) {
-		if err := ctx.Err(); err != nil {
-			return resultOf(ConnectionView{Settings: nil, Running: false, InSync: false, Withheld: 0}, err)
+	return resultOf(c.changeOverrides(ctx, pluginID, OverrideChange{Connection: connection, Clear: clearAll}, &publicOverridePatch{set: set, unset: unset}))
+}
+
+type publicOverridePatch struct {
+	set   map[string]any
+	unset []string
+}
+
+// validate runs against the same schema and plugin as the transaction. Numbers
+// arrive as digits because a page would otherwise round them before we see them.
+func (p publicOverridePatch) validate(ctx context.Context, client Provider, schema map[string]pkgsettings.Setting) (map[string]any, error) {
+	for id := range p.set {
+		setting := schema[id]
+		if !setting.Overridable() || setting.NativeManaged {
+			return nil, settingsstore.ErrNotOverridable
 		}
-		value := set[id]
+	}
+	for _, id := range p.unset {
+		if schema[id].NativeManaged {
+			return nil, settingsstore.ErrNotOverridable
+		}
+	}
+	patch := make(map[string]any, len(p.set)+len(p.unset))
+	var bad []pkgsettings.FieldViolation
+	for _, id := range slices.Sorted(maps.Keys(p.set)) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		value := p.set[id]
 		if text, ok := value.(string); ok && (schema[id].Type == pkgsettings.Integer || schema[id].Type == pkgsettings.Float) {
 			if _, err := json.Marshal(json.Number(text)); text != "" && err == nil { // a text that is not a JSON number stays text, which the plugin refuses; json.Number("") would be 0
 				value = json.Number(text)
 			}
 		}
-		if check, err := c.ValidateSetting(pluginID, id, value); err == nil && !check.Valid {
+		if check, err := client.ValidateSetting(id, value); err == nil && !check.Valid {
 			bad = append(bad, pkgsettings.FieldViolation{Field: id, Description: check.Message})
 		}
 		patch[id] = value
 	}
 	if len(bad) > 0 {
-		return resultOf(ConnectionView{Settings: nil, Running: false, InSync: false, Withheld: 0}, &pkgsettings.ValidationError{Err: errors.New("connection settings refused"), Violations: bad})
+		return nil, &pkgsettings.ValidationError{Err: errors.New("connection settings refused"), Violations: bad}
 	}
-	for _, id := range unset {
+	for _, id := range p.unset {
 		patch[id] = nil
 	}
-	return resultOf(c.ChangeOverrides(ctx, pluginID, OverrideChange{Connection: connection, Patch: patch, Clear: false}))
+	return patch, nil
+}
+
+func clearPublicOverrides(table pkgsettings.Overrides, connection string, schema map[string]pkgsettings.Setting) {
+	values := table[connection]
+	maps.DeleteFunc(values, func(id string, _ any) bool { return !schema[id].NativeManaged })
+	if len(values) == 0 {
+		delete(table, connection)
+	}
+}
+
+func hasNativeSettings(schema map[string]pkgsettings.Setting) bool {
+	for _, setting := range schema {
+		if setting.NativeManaged {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *controller) ResetConnections(ctx context.Context, pluginID string) settingsservice.ConnectionResult {
-	return resultOf(ConnectionView{Settings: nil, Running: false, InSync: false, Withheld: 0}, c.ResetOverrides(ctx, pluginID))
+	return resultOf(ConnectionView{}, c.resetOverrides(ctx, pluginID, true))
 }
 
 // digits is a number as the text a page reads exactly (its JSON.parse rounds 9007199254740993); a value that is no number, such as a text stored before its setting became one, is left as it is.

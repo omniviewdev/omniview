@@ -28,6 +28,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/evidence"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
@@ -103,6 +104,8 @@ type Controller interface {
 	RetireSourceOwner(owner string)
 	ValidateReference(context.Context, string, resource.AccessRoute, resource.ResourceReference) error
 	SetConnectionChangeHook(func(pluginID, connectionID string) func())
+	SetEvidenceContinuityBarrier(func(pluginID, connection string))
+	ResolveEvidenceOwner(context.Context, evidence.Route) (evidence.OwnerLease, error)
 	AdmitReference(context.Context, string, string, resource.AccessRoute, resource.ResourceReference) (context.Context, error)
 	// AdmitExtensionRoot binds one live collection member to the invoking window. It is not a Wails method.
 	AdmitExtensionRoot(context.Context, string, ExtensionRootProof) (resource.ResourceReference, resource.AccessRoute, func(context.Context) error, error)
@@ -201,6 +204,8 @@ type controller struct {
 	inventory inventorySubscriptions
 
 	searchObservations observedSearchStore
+
+	evidenceContinuityBarrier atomic.Pointer[func(pluginID, connection string)]
 
 	// scopeWatches keeps one watch of each scope dimension a window shows (scope_values_watch.go). Its mutex is a leaf lock: never call
 	// into the controller while holding it.

@@ -25,7 +25,11 @@ func (c *controller) ReadObservedResource(ctx context.Context, pluginID string, 
 			return nil, nil, err
 		}
 	}
-	return c.readObservedResource(ctx, "resource.Get", pluginID, route, reference, paths, nil, false)
+	body, guard, err := c.readObservedResource(ctx, "resource.Get", pluginID, route, reference, paths, nil, observeBody)
+	if err != nil {
+		return nil, nil, err
+	}
+	return body, guard.deliver, nil
 }
 
 // GuardObservedReference authorizes native metrics without resource.Get or a
@@ -35,9 +39,21 @@ func (c *controller) GuardObservedReference(ctx context.Context, operation, plug
 	if operation != "metric.Query" && operation != "metric.Subscribe" {
 		return nil, resourcev2.NewError("INVALID_REQUEST", "Unsupported observed identity operation.")
 	}
-	_, guard, err := c.readObservedResource(ctx, operation, pluginID, route, reference, nil, nil, true)
-	return guard, err
+	_, guard, err := c.readObservedResource(ctx, operation, pluginID, route, reference, nil, nil, observeIdentity)
+	if err != nil {
+		return nil, err
+	}
+	return guard.deliver, nil
 }
+
+type observationMode uint8
+
+const (
+	observeBody observationMode = iota
+	observeIdentity
+	// Pin the original row's membership revision without reading its body.
+	observeMembership
+)
 
 type observedResourceAccess struct {
 	pluginID, owner, key string
@@ -45,7 +61,7 @@ type observedResourceAccess struct {
 	reference            resourcev2.ResourceReference
 	generation           *pluginState
 	admission            ancillaryCatalogAdmission
-	identityOnly         bool
+	mode                 observationMode
 }
 
 // A receipt identifies the authorized row and schema without owning row data.
@@ -64,7 +80,7 @@ type observedResourceSelection struct {
 }
 
 //nolint:nonamedreturns // Deferred finishResource classifies the returned error.
-func (c *controller) readObservedResource(ctx context.Context, operation, pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference, paths []string, expected *observedResourceReceipt, identityOnly bool) (_ *resourcev2.Value, _ func(context.Context) error, retErr error) {
+func (c *controller) readObservedResource(ctx context.Context, operation, pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference, paths []string, expected *observedResourceReceipt, mode observationMode) (_ *resourcev2.Value, _ *observedResourceGuard, retErr error) {
 	ctx, err := c.admit(ctx, operation, referenceTarget(pluginID, route, reference))
 	if err != nil {
 		return nil, nil, err
@@ -94,7 +110,7 @@ func (c *controller) readObservedResource(ctx context.Context, operation, plugin
 	if representation == "" {
 		representation = "native"
 	}
-	if !identityOnly {
+	if mode == observeBody {
 		if _, err := resourcev2.AdmitCatalogOperation(catalog, resourcev2.GetRequest{Route: route, Reference: reference, Representation: representation}); err != nil {
 			return nil, nil, err
 		}
@@ -114,7 +130,7 @@ func (c *controller) readObservedResource(ctx context.Context, operation, plugin
 	if err != nil {
 		return nil, nil, err
 	}
-	access := observedResourceAccess{pluginID: pluginID, owner: owner, key: key, route: route, reference: reference, generation: generation, admission: admission, identityOnly: identityOnly}
+	access := observedResourceAccess{pluginID: pluginID, owner: owner, key: key, route: route, reference: reference, generation: generation, admission: admission, mode: mode}
 	representations := []string{representation}
 	if descriptor.ModelRepresentation != "" && descriptor.ModelRepresentation != representation {
 		representations = append(representations, descriptor.ModelRepresentation)
@@ -122,13 +138,13 @@ func (c *controller) readObservedResource(ctx context.Context, operation, plugin
 	return c.readObservedSource(ctx, operation, provider, &access, representations, paths, expected)
 }
 
-func (c *controller) readObservedSource(ctx context.Context, operation string, provider ResourceProvider, access *observedResourceAccess, representations, paths []string, expected *observedResourceReceipt) (*resourcev2.Value, func(context.Context) error, error) {
+func (c *controller) readObservedSource(ctx context.Context, operation string, provider ResourceProvider, access *observedResourceAccess, representations, paths []string, expected *observedResourceReceipt) (*resourcev2.Value, *observedResourceGuard, error) {
 	selected, err := c.selectObservedSource(ctx, access, representations)
 	if err != nil {
 		return nil, nil, err
 	}
 	var projected *resourcev2.Value
-	if !access.identityOnly {
+	if access.mode == observeBody {
 		defer selected.member.release()
 		projected, err = c.projectObservedMember(ctx, provider, access, &selected, paths, expected)
 		if err != nil {
@@ -162,7 +178,7 @@ func (c *controller) selectObservedSource(ctx context.Context, access *observedR
 	}
 	c.sources.mu.Unlock()
 	slices.SortFunc(candidates, func(a, b observedSourceCandidate) int { return strings.Compare(a.key, b.key) })
-	if access.identityOnly {
+	if access.mode != observeBody {
 		if err := access.checkObservedIncarnations(candidates, representations); err != nil {
 			return observedResourceSelection{}, err
 		}
@@ -240,8 +256,11 @@ func (c *controller) matchObservedSource(ctx context.Context, access *observedRe
 	if err != nil {
 		return observedResourceSelection{}, err
 	}
-	receipt := observedResourceReceipt{session: session, sourceGeneration: session.generation, revision: nil, entry: nil, observation: ""}
-	if !access.identityOnly {
+	receipt := observedResourceReceipt{session: session, sourceGeneration: session.generation}
+	if access.mode == observeMembership {
+		receipt.revision = member.ref
+	}
+	if access.mode == observeBody {
 		member.retain()
 		receipt.revision = member.ref
 	}
@@ -292,7 +311,7 @@ func (a *observedResourceAccess) sessionCurrent(session *sourceSession) bool {
 // The caller holds the source lock for the row and source-generation checks.
 func (r *observedResourceReceipt) rowCurrent(access *observedResourceAccess, row sourceReadMember) bool {
 	return access.sessionCurrent(r.session) && r.session.generation == r.sourceGeneration &&
-		!row.stale && row.member.header != nil && (access.identityOnly || row.member.ref == r.revision)
+		!row.stale && row.member.header != nil && (access.mode == observeIdentity || row.member.ref == r.revision)
 }
 
 func (r *observedResourceReceipt) checkSchema() error {
@@ -317,7 +336,7 @@ func (c *controller) finishObservedRead(access *observedResourceAccess, receipt 
 	session.mu.Lock()
 	row := session.readMemberLocked(access.key)
 	valid := receipt.rowCurrent(access, row) &&
-		(!access.identityOnly || sameIncarnation(row.member.header.reference.Incarnation, access.reference.Incarnation))
+		(access.mode == observeBody || sameIncarnation(row.member.header.reference.Incarnation, access.reference.Incarnation))
 	c.pluginsMu.RLock()
 	err := c.checkObservedAuthorityLocked(access, session)
 	c.pluginsMu.RUnlock()
@@ -331,28 +350,44 @@ func (c *controller) finishObservedRead(access *observedResourceAccess, receipt 
 	return receipt.checkSchema()
 }
 
-func (c *controller) newObservedGuard(operation string, access observedResourceAccess, paths []string, receipt observedResourceReceipt) func(context.Context) error {
+type observedResourceGuard struct {
+	controller *controller
+	operation  string
+	access     observedResourceAccess
+	paths      []string
+	receipt    observedResourceReceipt
+}
+
+func (c *controller) newObservedGuard(operation string, access observedResourceAccess, paths []string, receipt observedResourceReceipt) *observedResourceGuard {
 	access.reference.Address.Scope = append([]resourcev2.ScopeEntry(nil), access.reference.Address.Scope...)
 	if access.reference.Incarnation != nil {
 		token := *access.reference.Incarnation
 		access.reference.Incarnation = &token
 	}
-	return func(delivery context.Context) (retErr error) { //nolint:nonamedreturns // Deferred finishResource classifies the returned error.
-		pluginID, route, reference := access.pluginID, access.route, access.reference
-		delivery, err := c.admit(delivery, operation, referenceTarget(pluginID, route, reference))
-		if err != nil {
-			return err
-		}
-		defer finishResource(delivery, &retErr)
-		request, ok := invocation.FromContext(delivery)
-		if !ok || request.Principal().Owner() != access.owner {
-			return resourcev2.NewError("FORBIDDEN", "Observation belongs to another principal.")
-		}
-		if _, _, err = c.readObservedResource(delivery, operation, pluginID, route, reference, paths, &receipt, access.identityOnly); err != nil {
-			return err
-		}
-		return c.finishObservedDelivery(&access, &receipt)
+	return &observedResourceGuard{controller: c, operation: operation, access: access, paths: paths, receipt: receipt}
+}
+
+// current uses the original receipt, never a new catalog or observation.
+func (g *observedResourceGuard) current() bool {
+	return g.controller.finishObservedDelivery(&g.access, &g.receipt) == nil
+}
+
+func (g *observedResourceGuard) deliver(delivery context.Context) (retErr error) { //nolint:nonamedreturns // Deferred finishResource classifies the returned error.
+	c, access := g.controller, &g.access
+	pluginID, route, reference := access.pluginID, access.route, access.reference
+	delivery, err := c.admit(delivery, g.operation, referenceTarget(pluginID, route, reference))
+	if err != nil {
+		return err
 	}
+	defer finishResource(delivery, &retErr)
+	request, ok := invocation.FromContext(delivery)
+	if !ok || request.Principal().Owner() != access.owner {
+		return resourcev2.NewError("FORBIDDEN", "Observation belongs to another principal.")
+	}
+	if _, _, err = c.readObservedResource(delivery, g.operation, pluginID, route, reference, g.paths, &g.receipt, access.mode); err != nil {
+		return err
+	}
+	return c.finishObservedDelivery(access, &g.receipt)
 }
 
 func (c *controller) finishObservedDelivery(access *observedResourceAccess, receipt *observedResourceReceipt) error {
@@ -363,7 +398,7 @@ func (c *controller) finishObservedDelivery(access *observedResourceAccess, rece
 	if !receipt.rowCurrent(access, row) {
 		return resourcev2.NewError("UNAVAILABLE", "Source observation retired before projection delivery.")
 	}
-	if access.identityOnly && !sameIncarnation(row.member.header.reference.Incarnation, access.reference.Incarnation) {
+	if access.mode != observeBody && !sameIncarnation(row.member.header.reference.Incarnation, access.reference.Incarnation) {
 		return resourcev2.NewError("RESET_REQUIRED", "Observed identity changed before delivery.")
 	}
 	c.pluginsMu.RLock()

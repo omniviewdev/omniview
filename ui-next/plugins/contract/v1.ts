@@ -663,7 +663,11 @@ export type CustomPageContextV1 = ContextV1 & {
    * What the page asks of the window's Settings (LH1). `open` shows Settings on THIS plugin's own page and no other: in the desktop app the Settings window, on that page, and in a browser the Settings sheet, which it opens on that page. The plugin is not in the call: the host binds it to the plugin whose page makes it. A plugin
    * that declares no settings has no page there, and Settings opens on its first page. For a person's action; a call is held to the page that made it, as `setParams` is. Absent on a host that predates it: a plugin tests for it.
    */
-  readonly settings?: { readonly open: () => void } | undefined;
+  readonly settings?: {
+    readonly open: () => void;
+    /** Host-owned Audit logs section for this page's connection or declared connection subject. Absent where the host does not offer audit configuration. Render it in the connection's settings; it does not expose settings, credentials, or setup verbs to the page. */
+    readonly auditLogs?: ReactNode;
+  } | undefined;
   /**
    * The quick view of one thing the page shows (LH4c): `show(record)` draws it in the window's right region beside the page, `show(null)` drops it, and a new record replaces the old in place. Its admission, its lifecycle (what drops it, and that the host does not call `onClose` for that), its callbacks and its bounds are written once, in the paragraph at the head of this file and in `InspectRecordV1`. Call it from a
    * person's action or from `useEffect`, never while rendering. A page that keeps something open mirrors its own state, which brings the view back after the host dropped it with the page: `useEffect(() => { inspector?.show(open === undefined ? null : { ...recordOf(open), onClose: () => { setOpen(undefined); } }); }, [inspector, open]);` where `onClose` only means "the person closed it". A call is held to

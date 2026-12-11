@@ -139,24 +139,49 @@ func newDialogApprover(reach func() error, show questionDialog) *dialogApprover 
 // ApproveGrant shows request as its Prompt says it, and waits for the person, for the time to be up, or for the caller to give up. A
 // question that is refused for any of the last two stands on the screen all the same (dialogApprover).
 func (a *dialogApprover) ApproveGrant(ctx context.Context, request plugin.GrantRequest) error {
+	title, message := request.Prompt()
+	return a.confirm(ctx, grantPair{plugin: request.Plugin, credential: string(request.Credential)}, title, message, a.reach, a.show)
+}
+
+// confirm serializes native permission questions and discards late answers.
+func (a *dialogApprover) confirm(ctx context.Context, pair grantPair, title, message string, reach func() error, show questionDialog) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	pair := grantPair{plugin: request.Plugin, credential: string(request.Credential)}
 	if err := a.take(pair); err != nil {
 		return err
 	}
-	if a.reach() != nil {
+	if reach() != nil {
 		a.release()
 		return plugin.ErrCredentialGrantNoWindow
 	}
-	return a.ask(ctx, pair, request)
+	if err := ctx.Err(); err != nil {
+		a.release()
+		return err
+	}
+	return a.ask(ctx, pair, title, message, show)
+}
+
+// An evidence prompt belongs to the window that requested the read, not the main window.
+func (a *dialogApprover) confirmEvidence(ctx context.Context, pair grantPair, title, message string) error {
+	window, ok := ctx.Value(application.WindowKey).(application.Window)
+	app := application.Get()
+	if !ok || app == nil || serverBuild {
+		return errNoQuestionDialog
+	}
+	return a.confirm(ctx, pair, title, message, func() error {
+		window.Show().Focus()
+		return nil
+	}, func(title, message string, allow, deny func()) error {
+		grantDialog(app.Dialog, title, message, buttonsFor(runtime.GOOS), allow, deny).AttachToWindow(window).Show()
+		return nil
+	})
 }
 
 // ask puts the question, whose turn the caller holds, and waits. Once the dialog is up the turn is given back by the answer of the person
 // and by nothing else: not by the time being up and not by the caller giving up. A dialog that could not be shown gives it back at once,
 // whether or not the caller is still waiting to be told.
-func (a *dialogApprover) ask(ctx context.Context, pair grantPair, request plugin.GrantRequest) error {
+func (a *dialogApprover) ask(ctx context.Context, pair grantPair, title, message string, show questionDialog) error {
 	decided := make(chan error, 1)
 	var once sync.Once
 	answer := func(err error) func() {
@@ -167,10 +192,9 @@ func (a *dialogApprover) ask(ctx context.Context, pair grantPair, request plugin
 			})
 		}
 	}
-	title, message := request.Prompt()
 	shown := make(chan error, 1)
 	go func(done chan<- error) {
-		err := a.show(title, message, answer(nil), answer(plugin.ErrCredentialGrantDenied))
+		err := show(title, message, answer(nil), answer(plugin.ErrCredentialGrantDenied))
 		if err != nil {
 			a.release()
 		}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	audit "github.com/omniviewdev/plugin-sdk/pkg/audit/v1"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	ep "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
@@ -54,9 +55,10 @@ func capabilityClients() goplugin.PluginSet {
 		"networker": &np.Plugin{Plugin: nil, Impl: nil},
 		"log":       &lp.Plugin{Plugin: nil, Impl: nil},
 		"metric":    &mp.Plugin{Plugin: nil, Impl: nil},
-		"settings":  &sp.SettingsPlugin{Plugin: nil, Impl: nil},
+		"settings":  &sp.SettingsPlugin{Plugin: nil, Impl: nil, AllowNativeManaged: true},
 		"tools":     &tp.Plugin{Plugin: nil, Impl: nil},
 		"lifecycle": &lc.Plugin{Plugin: nil, Impl: nil},
+		audit.Capability: new(audit.GRPCPlugin),
 
 		// Contract v2 of the logs, logs for a set of sources, is a capability of its own with a controller of its own: a plugin serves it beside "log", or instead of it.
 		lpv2.PluginID: &lpv2.Plugin{NetRPCUnsupportedPlugin: goplugin.NetRPCUnsupportedPlugin{}, Impl: nil},

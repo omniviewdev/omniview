@@ -189,7 +189,7 @@ func TestCommitSettings_PersistsToBbolt(t *testing.T) {
 		store:          store,
 		clients:        map[string]Provider{"testplugin": mock},
 		hydrated:       map[string]bool{"testplugin": true},
-		schemaCache:    make(map[string]map[string]pkgsettings.Setting),
+		schemaCache:    map[string]map[string]pkgsettings.Setting{"testplugin": mock.ListSettings()},
 		pendingChanges: make(map[string][]pendingChange),
 	}
 
@@ -220,7 +220,7 @@ func TestCommitSettings_GRPCFails_NoPersistence(t *testing.T) {
 		store:          store,
 		clients:        map[string]Provider{"testplugin": mock},
 		hydrated:       map[string]bool{"testplugin": true},
-		schemaCache:    make(map[string]map[string]pkgsettings.Setting),
+		schemaCache:    map[string]map[string]pkgsettings.Setting{"testplugin": mock.ListSettings()},
 		pendingChanges: make(map[string][]pendingChange),
 	}
 
@@ -333,11 +333,11 @@ func TestSnapshot_UsesSavedValuesWithoutRemoteRead(t *testing.T) {
 func TestValidateSettingRequiresLivePluginAndPreservesFeedback(t *testing.T) {
 	ctrl, ok := NewController(logging.NewNop(), openTestStore(t)).(*controller)
 	require.True(t, ok)
-	ctrl.clients["fixture"] = newMockProvider(map[string]pkgsettings.Setting{
+	install(ctrl, "fixture", newMockProvider(map[string]pkgsettings.Setting{
 		"tool": {ID: "tool", Type: pkgsettings.Text, Value: "saved", Validator: func(value any) pkgsettings.ValidationResult {
 			return pkgsettings.ValidationResult{Valid: value == "good", Code: "tool_check", Message: "Tool check completed."}
 		}},
-	})
+	}))
 	result, err := ctrl.ValidateSetting("fixture", "tool", "bad")
 	require.NoError(t, err)
 	require.False(t, result.Valid)

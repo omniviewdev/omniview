@@ -18,8 +18,7 @@ func TestCommitPersistenceFailureDoesNotPublish(t *testing.T) {
 	})
 	ctrl, ok := NewController(logging.NewNop(), store).(*controller)
 	require.True(t, ok, "settings controller must expose its concrete implementation")
-	ctrl.clients["fixture"] = provider
-	ctrl.hydrated["fixture"] = true
+	install(ctrl, "fixture", provider)
 	result, err := ctrl.CommitSettings(
 		context.Background(), "fixture", map[string]any{"raw.dotted.id": "new"},
 		func(map[string]any) error { return assert.AnError },

@@ -62,8 +62,7 @@ func TestSettingsTransaction_PreservesValidationHooksAndPersistence(t *testing.T
 	})
 	ctrl, ok := NewController(logging.NewNop(), store).(*controller)
 	require.True(t, ok)
-	ctrl.clients["fixture"] = transactionSDKProvider{provider}
-	ctrl.hydrated["fixture"] = true
+	install(ctrl, "fixture", transactionSDKProvider{provider})
 	require.NoError(t, store.SavePluginSettings("fixture", map[string]any{"limits.count": 3}))
 
 	persist := func(values map[string]any) error { return store.PatchPluginSettings("fixture", values) }
