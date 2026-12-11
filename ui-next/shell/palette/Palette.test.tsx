@@ -890,6 +890,38 @@ describe('what the sources say (S72)', () => {
     expect(m.f.errors.length).toBeGreaterThan(calls);
   });
 
+  it('does not retry when a pointer release lands on the same button in a newer frame', async () => {
+    const m = mount();
+    const search = vi.fn(async (_query: string): Promise<never> => {
+      throw new Error('It did not answer.');
+    });
+    m.store.registerProvider({ id: 'flaky:lookup', plugin: 'flaky', title: 'Lookup', section: { id: 'lookup', title: 'Lookup' }, search });
+    const dialog = open(m, { query: 'vol' });
+    const settle = async () => act(async () => {
+      await m.f.clock.advance(TIMING.debounce);
+    });
+    const retryButton = () => within(partOf(dialog, 'band')).getByRole('button', { name: 'Retry Flaky · Lookup' });
+    await settle();
+    const button = retryButton();
+
+    fireEvent.change(field(), { target: { value: 'ins' } });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.pointerDown(button, { pointerType: 'mouse', button: 0 });
+    await settle();
+    expect(retryButton()).toBe(button);
+    expect(button).not.toHaveAttribute('aria-disabled');
+    fireEvent.pointerUp(button, { pointerType: 'mouse', button: 0 });
+    fireEvent.click(button, { detail: 1 });
+    expect(search.mock.calls.map(([query]) => query)).toEqual(['vol', 'ins']);
+
+    await m.user.click(button);
+    await settle();
+    button.focus();
+    await m.user.keyboard('{Enter}');
+    await settle();
+    expect(search.mock.calls.map(([query]) => query)).toEqual(['vol', 'ins', 'ins', 'ins']);
+  });
+
   it('draws nothing in the band when every source answered: no Ready, no collapsed details', async () => {
     const m = mount();
     const dialog = open(m);

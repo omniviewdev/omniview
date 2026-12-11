@@ -159,7 +159,7 @@ describe('the runner', () => {
     const clock = manualClock();
     const { runner } = setup(clock);
     const started: number[] = [];
-    const sources = Array.from({ length: 6 }, (_, index) => source(`p${String(index)}:x`, (query, _scope, signal) => {
+    const sources = Array.from({ length: 6 }, (_, index) => source(`p${String(index)}:x`, async (query, _scope, signal) => {
       started.push(index);
       return after(clock, 100, named(query), signal);
     }));
@@ -180,7 +180,7 @@ describe('the runner', () => {
     const ignored: Call[] = [];
     const running: AbortSignal[] = [];
     const queued: Call[] = [];
-    const stuck = Array.from({ length: 3 }, (_, index) => source(`stuck${String(index)}:x`, (_query, _scope, signal) => {
+    const stuck = Array.from({ length: 3 }, (_, index) => source(`stuck${String(index)}:x`, async (_query, _scope, signal) => {
       running.push(signal);
       return new Promise<never>(() => undefined);
     }));
@@ -215,6 +215,45 @@ describe('the runner', () => {
     await clock.advance(400);
     expect(changes).toEqual([5150, 5250]);
     expect(runner.answers()[1]).toMatchObject({ state: 'timeout', rows: [] });
+  });
+
+  it('rejects results that miss the source or batch deadline even when the timer callbacks lag', async () => {
+    const clock = manualClock();
+    let elapsedWithoutTimers = 0;
+    const now = () => clock.now() + elapsedWithoutTimers;
+    const { runner, changes } = setup({ ...clock, now, scheduler: { ...clock.scheduler, now } });
+    const local = Promise.withResolvers<readonly Candidate[]>();
+    const queued = Promise.withResolvers<readonly Candidate[]>();
+    const calls: Call[] = [];
+    const siblings = Array.from({ length: 3 }, (_, index) =>
+      source(`stack:${String(index)}`, slow(clock, 4750, () => named(`sibling-${String(index)}`))));
+    const sources = [
+      source('host:index', async () => local.promise, true),
+      ...siblings,
+      source('stack:queued', async (query, _scope, signal) => {
+        calls.push({ query, signal, at: now() });
+        return queued.promise;
+      }),
+    ];
+    runner.begin({ query: 'car', scope }, sources, { immediate: false });
+    await clock.advance(4900);
+    expect(calls[0]?.at).toBe(4900);
+
+    // The tasks that dispatch timeout callbacks have not run yet, but time has moved on.
+    elapsedWithoutTimers = 125;
+    local.resolve(named('late-local'));
+    await clock.flush();
+    expect(runner.answers()[0]).toMatchObject({ state: 'timeout', rows: [] });
+    expect(changes).toEqual([]);
+
+    elapsedWithoutTimers = 251;
+    queued.resolve(named('late-queued'));
+    await clock.flush();
+    expect(changes).toEqual([5151]);
+    expect(runner.answers()[4]).toMatchObject({ state: 'timeout', rows: [] });
+    expect(runner.answers().slice(1, 4).map((sibling) => sibling.rows[0]?.title)).toEqual(['sibling-0-api', 'sibling-1-api', 'sibling-2-api']);
+    await clock.advance(300);
+    expect(changes).toEqual([5151]);
   });
 
   it('contains a provider that throws, rejects, or answers nonsense: its answer is an error, the others are not touched', async () => {
@@ -263,7 +302,7 @@ describe('the runner', () => {
     const clock = manualClock();
     const { runner, changes } = setup(clock);
     const retried: number[] = [];
-    const sources = Array.from({ length: 5 }, (_, index) => source(`stack:${String(index)}`, (query, _scope, signal) => {
+    const sources = Array.from({ length: 5 }, (_, index) => source(`stack:${String(index)}`, async (query, _scope, signal) => {
       if (clock.now() === 0) {
         throw new Error('down');
       }
@@ -323,7 +362,7 @@ describe('the runner', () => {
   it('times the early local run out on its own clock without settling the remote lane', async () => {
     const clock = manualClock();
     const { runner, changes } = setup(clock);
-    const local = source('host:index', () => new Promise<never>(() => undefined), true);
+    const local = source('host:index', async () => new Promise<never>(() => undefined), true);
     runner.begin({ query: 'car', scope }, [local, source('stack:later', slow(clock, 4900, named))], { immediate: false });
     await clock.advance(5024);
     expect(runner.answers().map(({ state }) => state)).toEqual(['timeout', 'pending']);
@@ -337,7 +376,7 @@ describe('the runner', () => {
     const clock = manualClock();
     const { runner, changes } = setup(clock);
     const calls: Call[] = [];
-    const local = source('host:index', (query, _scope, signal) => {
+    const local = source('host:index', async (query, _scope, signal) => {
       calls.push({ query, signal, at: clock.now() });
       const attempt = calls.length;
       return after(clock, attempt === 2 ? 500 : 10, named(`${query}-${String(attempt)}`));

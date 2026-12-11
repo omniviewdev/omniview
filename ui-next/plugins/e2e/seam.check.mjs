@@ -16685,12 +16685,14 @@ async function checkRename(browser, engine, binary, work) {
     await until('the host to start north', hostSays, hostNames(SOURCE, 'CONNECTED', 'DISCONNECTED'));
     await openPalette(page);
     await page.keyboard.type('Items', { delay: 20 });
+    await waitForPaletteResponse(palette(page));
     await palette(page).getByRole('option', { name: 'Page: Items, Things', exact: true }).waitFor({ timeout: 15_000 });
     await page.keyboard.press(`${mac ? 'Meta' : 'Control'}+Enter`);
     await tabNamed(page, `Items, ${SOURCE}`).waitFor({ timeout: 30_000 });
     await closePalette(page);
     await openPalette(page);
     await page.keyboard.type('home', { delay: 20 });
+    await waitForPaletteResponse(palette(page));
     await palette(page).getByRole('option', { name: 'Command: Home, Window', exact: true }).waitFor({ timeout: 15_000 });
     await page.keyboard.press('Enter');
     await tabNamed(page, 'Home').waitFor({ timeout: 30_000 });

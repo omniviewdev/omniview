@@ -192,13 +192,12 @@ export function createRunner(options: RunnerOptions): Runner {
     update(previous.id, { ms: Math.round(now - startedAt), doneAt, ...result });
   };
 
-  function expire(cutoff: Deadline): void {
+  function expire(cutoff: Deadline, now: number): void {
     if (deadline !== cutoff) {
       return;
     }
 
     const current = generation;
-    const now = scheduler.now();
     // Completed answers survive. A queued source cannot get another full timeout budget.
     for (const { previous } of queue) {
       update(previous.id, { ...timeoutOf(previous.source, 0), ms: 0, doneAt: now });
@@ -221,7 +220,9 @@ export function createRunner(options: RunnerOptions): Runner {
       const wait = delay + TIMING.timeout;
       const cutoff: Deadline = { at: scheduler.now() + wait, timer: undefined };
       deadline = cutoff;
-      cutoff.timer = scheduler.setTimeout(() => expire(cutoff), wait);
+      cutoff.timer = scheduler.setTimeout(() => {
+        expire(cutoff, scheduler.now());
+      }, wait);
     }
   };
 
@@ -240,7 +241,7 @@ export function createRunner(options: RunnerOptions): Runner {
         }
 
         queue.splice(index, 1);
-        start(work, deadline.at);
+        start(work, deadline);
       }
     } finally {
       pumping = false;
@@ -253,26 +254,51 @@ export function createRunner(options: RunnerOptions): Runner {
     }
   }
 
-  function start(work: Work, cutoff: number): void {
+  function start(work: Work, cutoff: Deadline): void {
     const { mode, previous } = work;
     const { id, query, source } = previous;
     const run: Run = { work, controller: new AbortController(), startedAt: scheduler.now(), timer: undefined };
+    const timeoutAt = Math.min(run.startedAt + TIMING.timeout, cutoff.at);
     runs.set(id, run);
     const current = (): boolean => runs.get(id) === run;
-    const finish = (result: Partial<Answer>): void => {
+    const finish = (result: Partial<Answer>, now: number): void => {
       if (!current()) {
         return;
       }
 
       runs.delete(id);
-      complete(run, result, scheduler.now());
+      complete(run, result, now);
       // Release resources after the answer is recorded. Late answers cannot modify it.
       abort(run);
       pump();
     };
 
-    const fail = (error: unknown): void => {
+    const timedOut = (now: number): void => {
+      if (now >= cutoff.at) {
+        expire(cutoff, now);
+      } else {
+        finish(timeoutOf(source, now - run.startedAt), now);
+      }
+    };
+
+    // Promise callbacks can run before a due timer. Only accept answers observed before the cutoff.
+    const observedAt = (): number | undefined => {
       if (!current()) {
+        return undefined;
+      }
+
+      const now = scheduler.now();
+      if (now >= timeoutAt) {
+        timedOut(now);
+        return undefined;
+      }
+
+      return now;
+    };
+
+    const fail = (error: unknown): void => {
+      const now = observedAt();
+      if (now === undefined) {
         return;
       }
 
@@ -280,12 +306,14 @@ export function createRunner(options: RunnerOptions): Runner {
         onError(error, `search() of ${id}`);
       }
 
-      finish(failure('error', wordOf(error), messageOf(error, `${source.title} did not answer.`)));
+      finish(failure('error', wordOf(error), messageOf(error, `${source.title} did not answer.`)), now);
     };
 
     // An early local run still gets no more than its own timeout.
-    if (run.startedAt + TIMING.timeout < cutoff) {
-      run.timer = scheduler.setTimeout(() => finish(timeoutOf(source, TIMING.timeout)), TIMING.timeout);
+    if (timeoutAt < cutoff.at) {
+      run.timer = scheduler.setTimeout(() => {
+        timedOut(scheduler.now());
+      }, TIMING.timeout);
     }
 
     let answer: Promise<unknown>;
@@ -297,8 +325,9 @@ export function createRunner(options: RunnerOptions): Runner {
     }
 
     answer.then((result) => {
-      if (current()) {
-        finish(normalise(source, result));
+      const now = observedAt();
+      if (now !== undefined) {
+        finish(normalise(source, result), now);
       }
     }).catch(fail);
   }

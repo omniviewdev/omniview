@@ -190,6 +190,43 @@ describe('settled result frames', () => {
     expect(matches).toBe(1);
   });
 
+  it.each([false, true])('guards the default resource on a context refresh only if the query is unchanged (typed a new query: %s)', async (changed) => {
+    const opened: string[] = [];
+    const f = makePalette({ openDeferred: async (ref) => {
+      opened.push(ref);
+      return { status: 'noop' };
+    } });
+    let context = 'before';
+    f.palette.registerProvider({
+      id: 'host:observed', plugin: 'host', local: true, section: { id: 'observed', title: 'Resources' },
+      search: async (query) => after(f.clock, 300, [{ id: context, kind: 'resource', title: `${query} ${context}`, openRef: context }]),
+    });
+    f.palette.open({ query: 'cart' });
+    await f.clock.advance(300);
+    const prior = state(f);
+    expect(prior.rows[prior.activeIndex]?.action).toEqual({ type: 'resolve', ref: 'before' });
+
+    const query = changed ? 'chart' : 'cart';
+    if (changed) {
+      f.palette.setQuery(query);
+      expect(state(f).rows).toBe(prior.rows);
+    }
+
+    context = 'after';
+    expect(f.palette.refreshSource('host:observed', true)).toBe(true);
+    await f.clock.advance(TIMING.localDebounce + 300);
+    expect(titles(f)).toEqual([`${query} after`]);
+    const { result } = f.palette.key({ key: 'Enter' });
+    if (changed) {
+      expect(result?.status).toBe('resolving');
+      await (result?.status === 'resolving' ? result.done : undefined);
+      expect(opened).toEqual(['after']);
+    } else {
+      expect(result?.status).toBe('refused');
+      expect(opened).toEqual([]);
+    }
+  });
+
   it('is asked once for fifty keystrokes 20 ms apart, and shows no row of any other query (no stale result is ever delivered)', async () => {
     const f = makePalette();
     staticWorld(f);

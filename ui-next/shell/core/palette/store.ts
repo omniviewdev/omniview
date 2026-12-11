@@ -1430,8 +1430,8 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         }
 
         const active = results.rows[results.activeIndex];
-        if (core.active === '' && active?.action.type === 'resolve') {
-          // Background changes must not silently redirect Enter to a replacement resource.
+        if (resultsCurrent && core.active === '' && active?.action.type === 'resolve') {
+          // Guard a default choice for this query, not one from a display-only frame.
           core = { ...core, ...selectionOf(active) };
         }
 

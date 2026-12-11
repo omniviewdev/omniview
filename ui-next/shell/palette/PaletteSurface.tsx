@@ -142,7 +142,9 @@ export function PaletteSurface() {
 
     if (reveal.current) {
       reveal.current = false;
-      if (state.frameCurrent) document.getElementById(domId(ids, state.active))?.scrollIntoView({ block: 'nearest' });
+      if (state.frameCurrent) {
+        document.getElementById(domId(ids, state.active))?.scrollIntoView({ block: 'nearest' });
+      }
     }
   });
 
@@ -359,7 +361,7 @@ export function PaletteSurface() {
             onAuxClick={onListAuxClick}
             onPointerDown={(event) => {
               const id = rowIdOf(event.target);
-              press.current = id === undefined ? undefined : { id, revision: state.frameRevision };
+              press.current = id === undefined || !state.frameCurrent ? undefined : { id, revision: state.frameRevision };
             }}
             onPointerCancel={() => {
               press.current = undefined;

@@ -13,7 +13,7 @@
 //                             see it, and exit 0 when it did and 1 when it did not (Chromium at 1440 x 900 unless ENGINES and VIEWPORTS say otherwise)
 //   ASSERTION_OFF=<regex>     drops the failures whose line matches, as if the assertion that says them were not there: a control is shown to depend on its assertion by running it with its own pattern
 //                             (PERTURBATIONS[<name>].expected) here, and it must then print NOT DETECTED (the rule for a negative control)
-//   PARTS=<a,b>               (section plugins) runs only those parts of it (timeline, typing, focus, commits, shift, closed, states, aliases, connection, names): a developer's shortcut, never a CI step
+//   PARTS=<a,b>               (section plugins) runs only those parts of it (timeline, typing, focus, retry, commits, shift, closed, states, aliases, connection, names): a developer's shortcut, never a CI step
 //
 // What it checks, per engine and viewport:
 //   geometry   the seven scenes of the mock (the closed field; open with nothing typed; narrowed to the tab's place, with its two chips; a query that matches in two sections; one that matches

@@ -9,6 +9,7 @@
 //   typing     a key is pressed while the slow provider is working: it costs the page what a key costs (under 100 ms from the keydown to the end of its input event, and the text in the input before anything else), and the
 //              slow provider is told to stop. A provider that holds the thread (the fixture's `spin`) is a plugin that makes the palette wait: that is what the negative control `slow-blocks` does, and it must be seen.
 //   focus      when Retry adds rows to the same query, the result the user moved to stays active and the rows above it stay in place.
+//   retry      a Retry button stays put across failures; pointer and Space releases begun in an old frame cannot retry the new query, but a fresh key press can.
 //   commits    (development build) a character, a Backspace and an ArrowDown cost one React commit each at most; all answers to a query share one result commit.
 //   shift      the sampler watches the window's regions and the Search control at every frame while the palette is used with the providers answering late: nothing outside the palette moves, and the engine's layout-shift
 //              observer reads 0 (null where it has none: WebKit).
@@ -184,7 +185,7 @@ const marked = (...names) => names;
 
 export async function plugins({ browser, engine, viewportName, viewport, production, development, report, fail, control, only, axe, shots }) {
   const where = `${engine} ${viewportName}`;
-  const result = { timeline: null, typing: null, focus: null, commits: null, shift: null, closed: null, states: null, aliases: null, connection: null, names: null, seconds: {} };
+  const result = { timeline: null, typing: null, focus: null, retry: null, commits: null, shift: null, closed: null, states: null, aliases: null, connection: null, names: null, seconds: {} };
   report.plugins ??= {};
   report.plugins[where] = result;
 
@@ -473,6 +474,63 @@ export async function plugins({ browser, engine, viewportName, viewport, product
 
     const moved = before.ids.findIndex((id, index) => after.ids[index] !== id);
     if (moved >= 0 && moved <= before.active) fail(where, `plugins focus: a row above or at the active row changed when Retry answered (row ${moved}: ${before.ids[moved]}, then ${after.ids[moved]})`);
+  });
+
+  await part('retry', production.origin, 'slow=700', {}, async (page) => {
+    await page.evaluate(() => Object.assign(window.__fixturePalette.quick, { fail: 'reject' }));
+    await openPalette(page);
+    const retry = page.getByRole('button', { name: /^Retry .*Items$/ });
+    const ready = () => page.locator('dialog [role="listbox"][aria-busy="false"]').waitFor({ timeout: WAIT });
+    const calls = async () => (await statsOf(page))['Seam Fixture/quick'].calls;
+    await page.keyboard.type('alpha', { delay: 35 });
+    await ready();
+    const before = await calls();
+    const box = await retry.boundingBox();
+
+    await page.keyboard.press('x');
+    if (await retry.getAttribute('aria-disabled') !== 'true') {
+      fail(where, 'plugins retry: the Retry button was not retained and unavailable during the draft');
+    }
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await ready();
+    await page.mouse.up();
+    await nextPaint(page);
+    const afterPointer = await calls();
+    if (afterPointer !== before + 1) {
+      fail(where, 'plugins retry: a pointer press from the previous frame retried the replacement query');
+    }
+
+    await retry.focus();
+    await page.keyboard.down('Space');
+    await page.evaluate(() => window.__palette.setQuery('alpha'));
+    await ready();
+    await page.keyboard.up('Space');
+    await nextPaint(page);
+    const afterSpace = await calls();
+    if (afterSpace !== afterPointer + 1) {
+      fail(where, 'plugins retry: a held Space from the previous frame retried the replacement query');
+    }
+
+    await retry.press('Space');
+    await nextPaint(page);
+    const afterFreshSpace = await calls();
+    if (afterFreshSpace !== afterSpace + 1) {
+      fail(where, 'plugins retry: a fresh Space press did not retry the current response');
+    }
+
+    await retry.press('Enter');
+    await nextPaint(page);
+    const afterEnter = await calls();
+    if (afterEnter !== afterFreshSpace + 1) {
+      fail(where, 'plugins retry: a fresh keyboard activation did not retry the current response');
+    }
+    result.retry = {
+      extraPointerRequests: afterPointer - before - 1,
+      extraSpaceRequests: afterSpace - afterPointer - 1,
+      freshSpaceRequests: afterFreshSpace - afterSpace,
+      freshEnterRequests: afterEnter - afterFreshSpace,
+    };
   });
 
   // 4. The commits of a key, with every provider registered (React's development build: the Profiler calls its callback there and not in a production build).
