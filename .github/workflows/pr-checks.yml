@@ -397,6 +397,9 @@ jobs:
 
       # The build, and the guards that read its output.
       # Needs only the installed dependencies, so it runs before the build.
+      - name: Test shared view lint rules
+        run: node --test packages/omniviewdev-vite-plugin/eslint/*.test.mjs
+
       - name: Check React compiler source admission
         run: node --test scripts/react-compiler.test.mjs
 
