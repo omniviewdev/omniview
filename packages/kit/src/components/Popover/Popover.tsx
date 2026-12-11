@@ -80,9 +80,9 @@ export function Popover({ label, description, face, width = 'standard', align = 
         </span>
       )}
       {open ? (
-        <Panel id={bodyId} label={label} anchor={trigger} width={WIDTHS[width]} align={align} onClose={close}>
+        <PopoverPanel id={bodyId} label={label} anchor={trigger} width={WIDTHS[width]} align={align} onClose={close}>
           {children}
-        </Panel>
+        </PopoverPanel>
       ) : null}
     </>
   );
@@ -104,11 +104,14 @@ type PanelProps = {
   readonly width: number;
   readonly align: 'start' | 'end';
   readonly onClose: (restoreFocus: boolean) => void;
+  readonly focus?: boolean | undefined;
+  readonly onPointerEnter?: (() => void) | undefined;
+  readonly onPointerLeave?: (() => void) | undefined;
   readonly children: ReactNode;
 };
 
 /** The panel: in the top layer, placed against its trigger once it is measured, drawn only then. */
-function Panel({ id, label, anchor, width, align, onClose, children }: PanelProps) {
+export function PopoverPanel({ id, label, anchor, width, align, onClose, focus = true, onPointerEnter, onPointerLeave, children }: PanelProps) {
   // The place is made again when what the panel holds changes its height: one that opens above its trigger keeps its lower edge on it.
   const [height, setHeight] = useState(0);
   const { popup, placement } = usePopup({
@@ -139,10 +142,10 @@ function Panel({ id, label, anchor, width, align, onClose, children }: PanelProp
 
   // The focus goes in once the panel is placed: a box that is not drawn yet takes no focus.
   useLayoutEffect(() => {
-    if (ready) {
+    if (ready && focus) {
       popup.current?.focus({ preventScroll: true });
     }
-  }, [ready, popup]);
+  }, [ready, focus, popup]);
 
   return (
     <div
@@ -156,6 +159,9 @@ function Panel({ id, label, anchor, width, align, onClose, children }: PanelProp
       popover={typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function' ? 'manual' : undefined}
       data-ov-part="popover"
       data-ov-side={placement?.side}
+      data-ov-previewable={onPointerEnter === undefined ? undefined : ''}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
       style={{
         '--_x': placement === undefined ? undefined : `${String(placement.left)}px`,
         '--_y': placement === undefined ? undefined : `${String(placement.top)}px`,

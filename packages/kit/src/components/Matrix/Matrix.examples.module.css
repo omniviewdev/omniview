@@ -10,8 +10,35 @@
     max-width: 360px;
   }
 
+  .fluid {
+    width: 100%;
+  }
+
+  .pane {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    inline-size: 100%;
+    block-size: clamp(140px, 50vh, 480px);
+    row-gap: var(--ov-spacing-4);
+  }
+
+  .paneTools {
+    padding: var(--ov-spacing-4) var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-inline);
+  }
+
   /* The parts page lays its examples out in cells of about 200 px, which is less than this part needs: its figures take 2 cells. */
   [data-example^='Matrix/'] {
     grid-column: span 2;
+  }
+
+  /* The scope and intrinsic sizing examples use a full pane. */
+  [data-example='Matrix/Expanded'],
+  [data-example='Matrix/FillViewport'],
+  [data-example='Matrix/ScrollableGroups'],
+  [data-example='Matrix/ContentColumns'] {
+    grid-column: 1 / -1;
   }
 }

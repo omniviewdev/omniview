@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
-import type { ReactElement } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { useState, type ReactElement } from 'react';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { LinkProvider, type LinkHandler } from '../Link';
 import { Matrix, type MatrixHeader, type MatrixMark, type MatrixProps } from './Matrix';
@@ -55,6 +55,45 @@ describe('Matrix structure', () => {
     rerender(matrix({ columns: [] }));
     expect(container.firstChild).toBeNull();
   });
+
+  it('keeps the focused scope control in the leading header even when groups appear or the scope has no rows or columns', () => {
+    const grouped = ROWS.map((row) => ({ ...row, group: { id: 'run', label: 'Runtime' } }));
+    function Scope() {
+      const [all, setAll] = useState(false);
+      const toggle = () => {
+        setAll(!all);
+      };
+
+      return matrix({ corner: '', rows: all ? grouped : [], columns: all ? COLUMNS : [], cornerControl: <button type="button" onClick={toggle}>All units</button> });
+    }
+
+    render(<Scope />);
+    const button = within(screen.getByRole('columnheader', { name: 'Target' })).getByRole('button', { name: 'All units' });
+    expect(screen.getAllByRole('row')).toHaveLength(1);
+    button.focus();
+    fireEvent.click(button);
+    expect(screen.getAllByRole('row')).toHaveLength(1 + ROWS.length);
+    expect(document.activeElement).toBe(button);
+    expect(within(screen.getByRole('columnheader', { name: 'Group' })).getByRole('button')).toBe(button);
+    fireEvent.click(button);
+    expect(screen.getAllByRole('row')).toHaveLength(1);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('keeps real headers and scope available while loading without resolving or announcing invented rows', () => {
+    const cell = vi.fn<Cell>(() => null);
+    const control = <button type="button">Scope</button>;
+    const { rerender } = render(matrix({ pending: true, rows: [], cornerControl: control, cell }));
+    const button = screen.getByRole('button', { name: 'Scope' });
+    expect(screen.getByRole('status').textContent).toBe('Loading Usage');
+    expect(screen.getByRole('columnheader', { name: 'tls' })).toBeTruthy();
+    expect(screen.queryAllByRole('cell')).toHaveLength(0);
+    expect(cell).not.toHaveBeenCalled();
+    rerender(matrix({ pending: true, cornerControl: control, cell }));
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Scope' })).toBe(button);
+    expect(screen.getAllByRole('rowheader')).toHaveLength(ROWS.length);
+  });
 });
 
 describe('Matrix cells', () => {
@@ -65,6 +104,15 @@ describe('Matrix cells', () => {
       ['api', 'config'], ['api', 'tls'], ['api', 'queue'],
       ['worker', 'config'], ['worker', 'tls'], ['worker', 'queue'],
     ]);
+  });
+
+  it('distinguishes an impossible intersection from an unmarked one without making the unavailable cell interactive', () => {
+    render(matrix({ cell: (row, column) => row === 'worker' && column === 'tls' ? Matrix.notApplicable : null }));
+    const unavailable = screen.getByRole('cell', { name: 'worker, tls: not applicable' });
+    expect(unavailable.textContent).toBe('');
+    expect(unavailable.tabIndex).toBe(-1);
+    expect(within(unavailable).queryByRole('button')).toBeNull();
+    expect(within(cellOf('api', 'tls') as HTMLElement).getByRole('img', { name: 'api, tls: none' }).textContent).toBe('—');
   });
 
   it('draws a mark as an image named by its label, with its glyph and its text, in the tone it has', () => {
@@ -129,6 +177,20 @@ describe('Matrix headers', () => {
     expect(grid().getAttribute('data-ov-vertical')).toBeNull();
   });
 
+  it('preserves the same named rows and columns and their relationships when switching from stretch to intrinsic sizing', () => {
+    const columns = [{ id: 'get', label: 'get' }, { id: 'clear', label: 'deletecollection' }];
+    const available: MatrixMark = { label: 'worker can clear', icon: 'check' };
+    const props: Partial<MatrixProps> = { layout: 'expanded', columns, cell: (row, column) => row === 'worker' && column === 'clear' ? available : null };
+    const { rerender } = render(matrix(props));
+    const headers = screen.getAllByRole('columnheader');
+    const mark = screen.getByRole('img', { name: available.label });
+    rerender(matrix({ ...props, columnSizing: 'content' }));
+    expect(screen.getAllByRole('columnheader')).toEqual(headers);
+    expect(headers.map((th) => th.textContent)).toEqual(['Units', 'get', 'deletecollection']);
+    expect(within(cellOf('worker', 'deletecollection') as HTMLElement).getByRole('img', { name: available.label })).toBe(mark);
+    expect(screen.getAllByRole('cell')).toHaveLength(ROWS.length * columns.length);
+  });
+
   it('says a column name that is turned upright whole in its tip', () => {
     render(matrix({ columns: [{ id: 'long', label: 'database-credentials' }] }));
     expect(screen.getByRole('columnheader', { name: 'database-credentials' }).querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip')).toBe('database-credentials');
@@ -159,6 +221,183 @@ describe('Matrix headers', () => {
     const link = screen.getByRole('link', { name: 'nightly-report-templates' });
     expect(link.closest('[data-ov-part="heading-text"]')).not.toBeNull();
     expect(link.querySelector('[data-ov-shape="split"]')?.getAttribute('data-ov-full')).toBe('nightly-report-templates');
+  });
+
+  it('gives each contiguous group a spanning header, even when a group recurs after another, with the target column aligned across all rows', () => {
+    const red = { id: 'red', label: 'Red' };
+    const blue = { id: 'blue', label: 'Blue' };
+    render(matrix({ corner: '', rows: [
+      { id: 'one', label: 'one', group: red }, { id: 'two', label: 'two', group: red }, { id: 'three', label: 'three', group: blue },
+      { id: 'four', label: 'four', group: red }, { id: 'last', label: 'last' },
+    ] }));
+    expect(screen.getAllByRole('columnheader').slice(0, 2)).toEqual([
+      screen.getByRole('columnheader', { name: 'Group' }), screen.getByRole('columnheader', { name: 'Target' }),
+    ]);
+    const reds = screen.getAllByRole('rowheader', { name: 'Red' });
+    expect(reds.map((header) => header.getAttribute('rowspan'))).toEqual(['2', '1']);
+    expect(reds[0]?.getAttribute('scope')).toBe('rowgroup');
+    expect(reds[0]?.closest('tbody')).toBe(screen.getByRole('rowheader', { name: 'two' }).closest('tbody'));
+    expect(reds[0]?.closest('tbody')).not.toBe(screen.getByRole('rowheader', { name: 'three' }).closest('tbody'));
+    expect(screen.getByRole('rowheader', { name: 'Ungrouped' }).closest('tr')).toBe(screen.getByRole('rowheader', { name: 'last' }).closest('tr'));
+  });
+
+  it('folds by stable group id without resolving hidden cells, retains its button and reveals the current rows on expansion', () => {
+    const group = { id: 'red', label: 'Red' };
+    const rows = ROWS.map((r) => ({ ...r, group }));
+    const cell = vi.fn<Cell>(() => null);
+    const onToggle = vi.fn<(id: string) => void>();
+    const open = { collapsed: new Set<string>(), onToggle };
+    const closed = { collapsed: new Set(['red']), onToggle };
+    const { rerender } = render(matrix({ rows, cell, groupDisclosure: open }));
+    const button = screen.getByRole('button', { name: 'Red', expanded: true });
+    button.focus();
+    fireEvent.click(button);
+    expect(onToggle).toHaveBeenCalledWith('red');
+    cell.mockClear();
+    rerender(matrix({ rows: rows.slice(1), cell, groupDisclosure: closed }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Red', expanded: false }));
+    expect(screen.queryByRole('rowheader', { name: 'api' })).toBeNull();
+    expect(cell).not.toHaveBeenCalled();
+    rerender(matrix({ rows, cell, groupDisclosure: open }));
+    expect(screen.getByRole('button', { name: 'Red', expanded: true })).toBe(button);
+    expect(screen.getByRole('rowheader', { name: 'worker' })).toBeTruthy();
+  });
+
+  it('bounds resolution to the first mounted window and requests a short loaded tail once per continuation', () => {
+    const many = Array.from({ length: 450 }, (_, id) => ({ id: String(id), label: `Item ${String(id)}` }));
+    const cell = vi.fn<Cell>(() => null);
+    const onEndReached = vi.fn<() => void>();
+    const viewport = { maxRows: 8, endKey: 'first', onEndReached };
+    const { rerender } = render(matrix({ rows: many, viewport, cell }));
+    expect(screen.getByRole('rowheader', { name: 'Item 0' })).toBeTruthy();
+    expect(grid().getAttribute('aria-rowcount')).toBe('451');
+    expect(cell.mock.calls.every(([id]) => Number(id) < 24)).toBe(true);
+    expect(onEndReached).not.toHaveBeenCalled();
+    rerender(matrix({ viewport, cell }));
+    rerender(matrix({ viewport: { ...viewport }, cell }));
+    expect(onEndReached).toHaveBeenCalledTimes(1);
+    rerender(matrix({ viewport: { ...viewport, endKey: 'second' }, cell }));
+    expect(onEndReached).toHaveBeenCalledTimes(2);
+  });
+
+  it('refreshes visible relations when the resolver changes and the header axes stay the same', () => {
+    const viewport = { maxRows: 4 };
+    const { rerender } = render(matrix({ viewport, cell: (row, column) => row === 'api' && column === 'tls' ? { label: 'Old relation' } : null }));
+    expect(screen.getByRole('img', { name: 'Old relation' })).toBeTruthy();
+    rerender(matrix({ viewport, cell: (row, column) => row === 'api' && column === 'tls' ? { label: 'New relation' } : null }));
+    expect(screen.queryByRole('img', { name: 'Old relation' })).toBeNull();
+    expect(screen.getByRole('img', { name: 'New relation' })).toBeTruthy();
+  });
+
+  it('reports input row indices rather than folded offsets so that a visible group can fetch its next members', () => {
+    const closed = { id: 'closed', label: 'Closed' };
+    const open = { id: 'open', label: 'Open' };
+    const rows = Array.from({ length: 65 }, (_, index) => ({ id: String(index), label: String(index), group: index < 60 ? closed : open }));
+    const onRangeChange = vi.fn<(start: number, end: number) => void>();
+    render(matrix({ rows, groupDisclosure: { collapsed: new Set(['closed']), onToggle: vi.fn() }, viewport: { maxRows: 8, onRangeChange } }));
+    expect(onRangeChange).toHaveBeenCalledWith(0, 65);
+    expect(screen.queryByRole('rowheader', { name: '59' })).toBeNull();
+    expect(screen.getByRole('rowheader', { name: '64' })).toBeTruthy();
+  });
+
+  it('exposes an identity-only window and reports newly opened rows inside unchanged raw bounds', () => {
+    const rows = [...ROWS.map((row) => ({ ...row, group: { id: 'batch', label: 'Batch' } })), { id: 'last', label: 'Last' }];
+    const onRangeChange = vi.fn<(start: number, end: number) => void>();
+    const cell = vi.fn<Cell>(() => null);
+    const view = (collapsed: ReadonlySet<string>) => matrix({ rows, columns: [], cell,
+      groupDisclosure: { collapsed, onToggle: vi.fn() }, viewport: { maxRows: 5, onRangeChange } });
+    const { rerender } = render(view(new Set(['batch'])));
+    expect(screen.getByRole('button', { name: 'Batch' }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('rowheader', { name: 'Last' })).toBeTruthy();
+    expect(screen.queryByRole('rowheader', { name: 'worker' })).toBeNull();
+    expect(onRangeChange).toHaveBeenCalledWith(0, rows.length);
+    onRangeChange.mockClear();
+    rerender(view(new Set()));
+    expect(screen.getByRole('rowheader', { name: 'worker' })).toBeTruthy();
+    expect(onRangeChange).toHaveBeenCalledWith(0, rows.length);
+    expect(cell).not.toHaveBeenCalled();
+  });
+
+  it('keeps delayed status with its own table and never exposes the sizing example as data or a control', () => {
+    const column = { id: 'items', label: 'Items', markSample: [{ icon: true, text: '999' }] };
+    const props = { viewport: { maxRows: 4 }, columns: [column], cell: () => ({ icon: 'check' as const, label: 'Available' }) };
+    const view = (placement: 'header' | 'tail' | undefined) => matrix({ ...props, activity: placement && { placement, label: placement === 'tail' ? 'Loading more results' : 'Updating results' } });
+    const { rerender } = render(view('header'));
+    const region = screen.getByRole('region', { name: 'Usage' });
+    region.focus();
+    expect(within(region).getByRole('status', { name: 'Updating results' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Items' })).toBeTruthy();
+    expect(screen.queryByRole('img', { name: '999' })).toBeNull();
+    rerender(view('tail'));
+    expect(within(region).getByRole('status', { name: 'Loading more results' })).toBeTruthy();
+    expect(within(region).getAllByRole('img', { name: 'Available' })).toHaveLength(ROWS.length);
+    rerender(view(undefined));
+    expect(within(region).queryByRole('status')).toBeNull();
+    expect(document.activeElement).toBe(region);
+  });
+
+  it('seeds an allocated viewport with a bounded window and preserves its focused frame when matching rows disappear', () => {
+    const rows = Array.from({ length: 400 }, (_, i) => ({ id: String(i), label: `Part ${String(i)}` }));
+    const viewport = { height: 'fill' } as const;
+    expectTypeOf<{ height: 'fill'; maxRows: number }>().not.toExtend<NonNullable<MatrixProps['viewport']>>();
+    const cell = vi.fn<Cell>(() => null);
+    const { rerender } = render(matrix({ viewport, rows, cell }));
+    const frame = screen.getByRole('region', { name: 'Usage' });
+    frame.focus();
+    expect(screen.getByRole('rowheader', { name: 'Part 0' })).toBeTruthy();
+    expect(cell.mock.calls.every(([id]) => Number(id) < 24)).toBe(true);
+    rerender(matrix({ viewport, rows: [], cell }));
+    expect(document.activeElement).toBe(frame);
+    expect(within(frame).getByRole('table').getAttribute('aria-rowcount')).toBe('1');
+    expect(within(frame).queryByRole('rowheader')).toBeNull();
+  });
+
+  it('rearms a reused cursor on a new snapshot without replacing the focused header control', () => {
+    const more = vi.fn<() => void>();
+    const range = vi.fn<(start: number, end: number) => void>();
+    const view = (resetKey: string, enabled: boolean) => matrix({ cornerControl: <button type="button">Choose scope</button>,
+      viewport: { maxRows: 5, resetKey, endKey: 'same-cursor', onRangeChange: enabled ? range : undefined, onEndReached: enabled ? more : undefined } });
+    const { rerender } = render(view('a', true));
+    const control = screen.getByRole('button', { name: 'Choose scope' });
+    control.focus();
+    rerender(view('b', false));
+    rerender(view('a', true));
+    expect(more).toHaveBeenCalledTimes(2);
+    expect(range).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(control);
+  });
+
+  it('previews only the selected relation without taking focus; a press opens its scrollable dialog and Escape returns to the same mark', () => {
+    const names = ['nightly-reporting', 'on-demand'];
+    const limited: MatrixMark = { label: 'Read in two profiles', icon: 'key-round', text: '2', details: { label: 'Profiles', values: names } };
+    render(matrix({ cell: (row, column) => row === 'api' && column === 'tls' ? limited : { label: 'Read', icon: 'check' } }));
+    const button = within(cellOf('api', 'tls') as HTMLElement).getByRole('button', { name: limited.label });
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    expect(screen.queryByText(/nightly-reporting/u)).toBeNull();
+    fireEvent.pointerEnter(button, { pointerType: 'mouse' });
+    const preview = screen.getByRole('dialog', { name: 'Profiles' });
+    expect(within(preview).getByText('nightly-reporting on-demand').textContent).toBe(names.join('\n'));
+    expect(document.activeElement).not.toBe(preview);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.focus(button);
+    expect(screen.getByRole('dialog', { name: 'Profiles' }).id).toBe(button.getAttribute('aria-controls'));
+    fireEvent.click(button);
+    expect(document.activeElement).toBe(screen.getByRole('dialog', { name: 'Profiles' }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('keeps the details of a fourth mark reachable, and keeps a pinned detail open while the pointer crosses another mark', () => {
+    const first: MatrixMark = { label: 'First', icon: 'key-round', details: { label: 'First profiles', values: ['nightly'] } };
+    const last: MatrixMark = { label: 'Last', icon: 'key-round', details: { label: 'Last profiles', values: ['weekly'] } };
+    render(matrix({ cell: (row, column) => row === 'api' && column === 'tls' ? [first, { label: 'Two', text: '2' }, { label: 'Three', text: '3' }, last] : null }));
+    const trigger = screen.getByRole('button', { name: 'Last' });
+    fireEvent.click(trigger);
+    fireEvent.pointerOver(screen.getByRole('button', { name: 'First' }), { pointerType: 'mouse' });
+    expect(screen.getAllByRole('dialog')).toEqual([screen.getByRole('dialog', { name: 'Last profiles' })]);
+    expect(screen.getByRole('dialog', { name: 'Last profiles' }).textContent).toContain('weekly');
   });
 
   it('makes a header a link to where it goes, and leaves one with no destination as text', () => {

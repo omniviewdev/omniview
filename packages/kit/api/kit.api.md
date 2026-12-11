@@ -2288,7 +2288,14 @@ export type MarkdownProps = {
 } & DataAttributes;
 
 // @public
-export function Matrix(input: MatrixProps): ReactElement | null;
+export const Matrix: {
+    (props: MatrixProps): ReactElement | null;
+    readonly supportsCellDetails: true;
+    readonly supportsViewport: true;
+    readonly supportsActivity: true;
+    readonly supportsFillViewport: true;
+    readonly notApplicable: 'not-applicable';
+};
 
 // @public (undocumented)
 export type MatrixHeader = {
@@ -2296,6 +2303,14 @@ export type MatrixHeader = {
     readonly label: string;
     readonly to?: LinkTarget | undefined;
     readonly visual?: VisualRef | undefined;
+    readonly group?: {
+        readonly id: string;
+        readonly label: string;
+    } | undefined;
+    readonly markSample?: ReadonlyArray<{
+        readonly icon?: boolean;
+        readonly text?: string;
+    }> | undefined;
 };
 
 // @public (undocumented)
@@ -2304,16 +2319,47 @@ export type MatrixMark = {
     readonly icon?: IconName | undefined;
     readonly text?: string | undefined;
     readonly tone?: ChipTone | undefined;
+    readonly details?: {
+        readonly label: string;
+        readonly values: readonly string[];
+    } | undefined;
 };
 
 // @public (undocumented)
 export type MatrixProps = {
     readonly label: string;
     readonly corner: string;
+    readonly cornerControl?: ReactNode;
     readonly rows: readonly MatrixHeader[];
     readonly columns: readonly MatrixHeader[];
-    readonly cell: (row: string, column: string) => MatrixMark | readonly MatrixMark[] | null;
+    readonly layout?: 'content' | 'expanded' | undefined;
+    readonly columnSizing?: 'content' | 'stretch' | undefined;
+    readonly groupDisclosure?: {
+        readonly collapsed: ReadonlySet<string>;
+        readonly onToggle: (groupId: string) => void;
+    } | undefined;
+    readonly viewport?: MatrixViewport | undefined;
+    readonly pending?: boolean | undefined;
+    readonly activity?: {
+        readonly label: string;
+        readonly placement: 'header' | 'tail';
+    } | undefined;
+    readonly cell: (row: string, column: string) => MatrixMark | readonly MatrixMark[] | 'not-applicable' | null;
 } & DataAttributes;
+
+// @public
+export type MatrixViewport = ({
+    readonly maxRows: number;
+    readonly height?: never;
+} | {
+    readonly height: 'fill';
+    readonly maxRows?: never;
+}) & {
+    readonly resetKey?: unknown;
+    readonly onRangeChange?: ((startIndex: number, endExclusive: number) => void) | undefined;
+    readonly endKey?: string | undefined;
+    readonly onEndReached?: (() => void) | undefined;
+};
 
 // @public (undocumented)
 export type MenuAction = MenuEntry & {
@@ -2863,6 +2909,12 @@ export const PENDING_MIN_VISIBLE_MS = 300;
 export type PendingProps = {
     readonly children: ReactNode;
 } & DataAttributes;
+
+// @public
+export type PendingSource = {
+    readonly getSnapshot: () => boolean;
+    readonly subscribe: (listener: () => void) => () => void;
+};
 
 // @public (undocumented)
 export type PendingVisibleOptions = {
@@ -4050,7 +4102,7 @@ export function useHoverCard(content: HoverCardContent | undefined): HoverCardAt
 export function useMenu(definition: MenuDefinition, revision?: unknown): string;
 
 // @public
-export function usePendingVisible(pending: boolean, input?: PendingVisibleOptions): boolean;
+export function usePendingVisible(pending: boolean | PendingSource, input?: PendingVisibleOptions): boolean;
 
 // @public
 export function useSortable(options: SortableOptions): RefCallback<HTMLElement>;
