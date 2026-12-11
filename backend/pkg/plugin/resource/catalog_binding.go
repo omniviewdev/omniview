@@ -6,6 +6,8 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+var errCatalogRevisionChanged = resourcev2.NewError(scopeCodeResetRequired, "Catalog changed during authority resolution.")
+
 // catalogAdmission retains the route epoch captured before acquisition. Looking
 // up the current epoch after fetching a catalog would bless stale source data.
 type catalogAdmission struct {
@@ -78,6 +80,10 @@ func (c *controller) resolveCatalogAuthorities(ctx context.Context, pluginID str
 	if err := c.observeCatalogBinding(ctx, pluginID, route, catalog, admission); err != nil {
 		return nil, err
 	}
+	return c.resolveObservedCatalogAuthorities(pluginID, route, catalog, admission)
+}
+
+func (c *controller) resolveObservedCatalogAuthorities(pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission) (map[string]AuthorityResolution, error) {
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	generation := admission.generation
@@ -92,7 +98,7 @@ func (c *controller) resolveCatalogAuthorities(ctx context.Context, pluginID str
 	// A later observation can take the write fence before this call takes
 	// the read fence. Only the current catalog may update route authority.
 	if generation.catalogBindings[route.Connection].revision != catalog.Revision {
-		return nil, resourcev2.NewError(scopeCodeResetRequired, "Catalog changed during authority resolution.")
+		return nil, errCatalogRevisionChanged
 	}
 	c.finite.mu.Lock()
 	defer c.finite.mu.Unlock()

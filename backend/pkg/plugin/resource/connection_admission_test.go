@@ -75,6 +75,80 @@ func TestConnectionAdmissionReacquiresOnlyItsNativeRetirement(t *testing.T) {
 	require.False(t, ctrl.finite.authorities["p1"].Matches("p1", route.Connection, oldCatalog.Provider, "objects", old.Authority))
 }
 
+func TestConnectionAdmissionReacquiresSameEpochCatalogRevision(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		retire func(*testing.T, *controller, resourcev2.AccessRoute, ResourceProvider)
+		rotate bool
+	}{
+		{name: "display revision only"},
+		{name: "retry cannot cross native rotation", rotate: true},
+		{name: "route epoch retired", retire: func(t *testing.T, ctrl *controller, route resourcev2.AccessRoute, _ ResourceProvider) {
+			t.Helper()
+			require.NoError(t, ctrl.invalidateProfileRoutes("p1", []string{route.Connection}))
+		}},
+		{name: "provider replaced", retire: func(t *testing.T, ctrl *controller, _ resourcev2.AccessRoute, provider ResourceProvider) {
+			t.Helper()
+			registerMockPlugin(ctrl, "p1", provider)
+		}},
+		{name: "provider canceled", retire: func(t *testing.T, ctrl *controller, _ resourcev2.AccessRoute, _ ResourceProvider) {
+			t.Helper()
+			ctrl.plugins["p1"].cancel()
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl, _ := newTestControllerWithEmitter(t)
+			epoch := bindingTestEpoch(t)
+			catalog := bindingTestCatalog(t, epoch, "before", "native")
+			newer := bindingTestCatalog(t, epoch, "after", "native")
+			newer.Types[0].DisplayName = "Renamed objects"
+			calls := 0
+			provider := &bindingTestProvider{mockProvider: &mockProvider{}, catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+				calls++
+				return catalog, nil
+			}}
+			registerMockPlugin(ctrl, "p1", provider)
+			parent := testInvocationContext()
+			request := bindingTestRequest()
+			route := request.Route
+			admission, stale, err := ctrl.routeCatalog(parent, "p1", route)
+			require.NoError(t, err)
+			require.NoError(t, ctrl.observeCatalogBinding(parent, "p1", route, stale, admission))
+
+			// Another window observes the new catalog after the first write
+			// fence and before the stale admission takes the authority fence.
+			catalog = newer
+			current, err := ctrl.ResolveTarget(parent, "p1", request)
+			require.NoError(t, err)
+			_, cause := ctrl.resolveObservedCatalogAuthorities("p1", route, stale, admission)
+			require.Equal(t, scopeCodeResetRequired, resourcev2.ErrorCode(cause))
+
+			before := calls
+			if tc.retire != nil {
+				tc.retire(t, ctrl, route, provider)
+			} else if tc.rotate {
+				catalog = bindingTestCatalog(t, bindingTestEpoch(t), "replacement", "native")
+			}
+			fresh, accepted, err := ctrl.reacquireConnectionCatalog(parent, "p1", route, stale, admission, cause)
+			if tc.retire != nil {
+				require.Error(t, err)
+				require.Equal(t, before, calls, "retired admission must not ask the provider again")
+				return
+			}
+			if tc.rotate {
+				require.Equal(t, scopeCodeResetRequired, resourcev2.ErrorCode(err))
+				require.Equal(t, before+1, calls, "a revision conflict spends the single reacquisition")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, before+1, calls)
+			require.Equal(t, admission, fresh)
+			require.Equal(t, newer.Revision, accepted.Revision)
+			require.True(t, ctrl.finite.authorities["p1"].Matches("p1", route.Connection, accepted.Provider, request.Type, current.Target.Authority))
+		})
+	}
+}
+
 func TestConnectionAdmissionReacquisitionCannotCrossProfileReset(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	catalog := admissionTestCatalog(t, "before")
