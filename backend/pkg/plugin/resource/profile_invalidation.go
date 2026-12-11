@@ -68,6 +68,7 @@ func (c *controller) invalidateSourceRoutesWithRecoveryLocked(pluginID string, c
 	for connection := range seen {
 		admission := catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: connection, Epoch: generation.sourceEpoch[connection]}}
 		c.sources.retireReadRoute(admission, readErr)
+		c.searchObservations.dropRoute(pluginID, connection)
 		generation.sourceEpoch[connection]++
 		c.schemas.DropConnection(pluginID, connection)
 		if removeConnections {

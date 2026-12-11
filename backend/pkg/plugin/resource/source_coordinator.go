@@ -656,6 +656,9 @@ func (sc *sourceCoordinator) release(s *sourceSession, v *sourceView) {
 	interest := sc.viewInterests[v.id]
 	delete(sc.viewInterests, v.id)
 	sc.mu.Unlock()
+	if len(s.views) == 0 {
+		s.closeSearchSourceLocked()
+	}
 	s.mu.Unlock()
 	v.close()
 	sc.releaseInterest(interest)
@@ -674,6 +677,7 @@ func (c *controller) RetireSourceOwner(owner string) {
 		sc.retiredOwners = make(map[string]struct{})
 	}
 	sc.retiredOwners[owner] = struct{}{}
+	c.searchObservations.dropActor(owner)
 	for _, interest := range sc.interests {
 		if interest.owner == owner {
 			interest.closed = true
@@ -729,6 +733,7 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 	if err != nil {
 		return HostSourceViewOpened{}, err
 	}
+	searchAllowed := c.allowSearchWatch(ctx, pluginID, request.Target)
 	s, owner := interest.session, interest.owner
 	sc := c.sources
 	s.mu.Lock()
@@ -753,7 +758,18 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 	mode := s.mode
 	s.views[id] = v
 	s.visualViewsLocked()
+	searchAttached := false
+	if searchAllowed && s.searchOwner == nil {
+		principal, _ := invocation.FromContext(ctx)
+		s.searchOwner = c.searchObservations.attach(principal.Principal())
+		searchAttached = s.searchOwner != nil
+	}
 	sc.mu.Unlock()
+	if searchAttached && s.hasSnapshot && (s.status.State == sourceStateFollowing || s.status.State == sourceStateFinished) {
+		c.pluginsMu.RLock()
+		s.publishSearchSnapshotLocked(s.ctx, true, false)
+		c.pluginsMu.RUnlock()
+	}
 	s.mu.Unlock()
 	go v.emitLoop()
 	return HostSourceViewOpened{ViewID: id, Topic: "resource/source-view/" + id, Mode: mode}, nil

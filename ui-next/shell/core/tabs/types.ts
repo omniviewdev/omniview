@@ -402,10 +402,12 @@ export type TabReceiver = (at: WindowPoint | undefined) => TabPlace | undefined;
 export type TabWindows = {
   /** The other workspace windows, in creation order, named by that order. */
   readonly others: () => ReadonlyArray<{ readonly name: string; readonly label: string }>;
+  /** Why a tab cannot leave this window. Returns `undefined` when it can move. */
+  readonly moveUnavailable: (id: TabId) => string | undefined;
   readonly moveToNew: (id: TabId, guard?: Guard) => Done | Noop | Refused;
   readonly moveTo: (window: string, id: TabId, guard?: Guard) => Done | Noop | Refused;
-  /** The pointer takes a tab out of its strip: it goes over the other windows, and released over a strip of one it moves there; released over none it opens a window of its own under the pointer (the only tab of a window other than the main one moves that window instead). */
-  readonly dragOut: (id: TabId) => DragOut;
+  /** The pointer takes a tab out of its strip: it goes over the other windows, and released over a strip of one it moves there; released over none it opens a window of its own under the pointer (the only tab of a window other than the main one moves that window instead). Returns `undefined` if an outgoing drag cannot start. */
+  readonly dragOut: (id: TabId) => DragOut | undefined;
   /** Makes `strip` the place a tab dragged in from another window lands. Answers the way to stop. */
   readonly receive: (strip: TabReceiver) => () => void;
 };

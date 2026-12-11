@@ -38,6 +38,16 @@ An asynchronous provider's rows always form a section of its own (`{ id, title }
 
 The palette never holds the objects of a connection. A plugin does **not** register "every workload" as commands or entries: that is a registry whose size is the cluster's, rebuilt when the cluster changes, and ranked by the host on every keystroke. It answers `search(query, scope, signal)` instead: the question is asked after 150 ms of quiet, the request is aborted when the query moves on (the signal), the plugin returns the best 20, and the model says how many there were (`limited`: "first 20 of 5,000"). The chips narrow the question (connection, then type, then resource) so the plugin queries one list, not all of them. The same rule decides the deferred **log target picker** (decision A20: a session starts from the resource): a picker that lists every target is a registry; "Open logs" is a command row on the resource's own row (`command` with a `target`), found by the same query. Ranking stays local only for what is small and static, where ten thousand commands rank in a few milliseconds (`perf.test.ts`).
 
+### Resources observed by this window
+
+In All or Go to, type a resource name to search observations already admitted to this window. Connection and plugin chips narrow the search. Use `kind:` or `scope:` to filter by resource kind or scope value. The host searches public names, or the unmodified resource identifier when a provider supplies no name. Typing does not start a connection, list resources, or open a watch. A missing result is not evidence that the resource does not exist.
+
+Use double quotes around a name or filter value to keep it together. Inside quotes, enter `\"` for a literal double quote and `\\` for a literal backslash. For example, `"\"edge"` searches for a name that starts with a double quote.
+
+Literal names outrank weaker matches. You can type separate words instead of a punctuated identifier, or make a single spelling error in a sufficiently long word. Enter verifies the selected identity before opening its read-only snapshot; it never retries by name against a replacement.
+
+The ranking comparison lives in `bench/resourcenamesearch`. From that directory, `GOWORK=off GOMAXPROCS=2 go run -mod=readonly . -short` compares the host index, an exhaustive scan, and an in-memory Bleve index against identical queries. Bleve is not a desktop dependency.
+
 ## What the snapshot says, and the rules it keeps
 
 - **Sections** in the order Recent, Tabs, Go to, Commands, Settings, then one per plugin source; with a query the section that holds the best match leads (SE1: `cart` before Helm Charts), equal sections keep the order, rows of an earlier query do not lead. At most 50 rows, taken from the longest section one at a time; "N more in X" opens the kind.

@@ -1,0 +1,376 @@
+package resource
+
+import (
+	"context"
+	"time"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+const observedWatchOperation = "resource.OpenSourceView"
+
+type observedSearchCatalog struct {
+	revision string
+	changes  uint64
+}
+
+type observedSearchGetCatalogKey struct{}
+
+func (catalog observedSearchCatalog) matches(state catalogBindingState) bool {
+	return catalog.revision == state.revision && catalog.changes == state.changes
+}
+
+func (c *controller) observedSearchCatalogState(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute) observedSearchCatalog {
+	var empty observedSearchCatalog
+	request, ok := invocation.FromContext(ctx)
+	if !ok || request.Principal().Origin() != invocation.TrustedUI {
+		return empty
+	}
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	if c.currentGenerationLocked(ctx, pluginID, generation) != nil {
+		return empty
+	}
+	state := generation.catalogBindings[route.Connection]
+	return observedSearchCatalog{revision: state.revision, changes: state.changes}
+}
+
+// Capture the accepted catalog before provider IO. A revision can recur
+// after another revision retired it, so the change count also fences it.
+func (c *controller) observedSearchCatalogFor(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute) observedSearchCatalog {
+	catalog := c.observedSearchCatalogState(ctx, pluginID, generation, route)
+	revision, _ := resourcev2.CatalogRevisionFromContext(ctx)
+	if catalog.revision != revision {
+		var empty observedSearchCatalog
+		return empty
+	}
+	return catalog
+}
+
+func (c *controller) currentGetGeneration(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute) error {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	if err := c.currentGenerationLocked(ctx, pluginID, generation); err != nil {
+		return err
+	}
+	if catalog, ok := ctx.Value(observedSearchGetCatalogKey{}).(observedSearchCatalog); ok && !catalog.matches(generation.catalogBindings[route.Connection]) {
+		return resourcev2.NewError(scopeCodeResetRequired, "Observed resource catalog retired before Get.")
+	}
+	return nil
+}
+
+func (c *controller) searchActor(ctx context.Context) *observedSearchActor {
+	request, ok := invocation.FromContext(ctx)
+	if !ok || request.Principal().Origin() != invocation.TrustedUI {
+		return nil
+	}
+	c.sources.mu.Lock()
+	defer c.sources.mu.Unlock()
+	if _, retired := c.sources.retiredOwners[request.Principal().Owner()]; retired {
+		return nil
+	}
+	return c.searchObservations.attach(request.Principal())
+}
+
+func (c *controller) beginObservedSearchRead(ctx context.Context, pluginID string, target resourcev2.ReadTarget) observedSearchRouteRead {
+	request, ok := invocation.FromContext(ctx)
+	if !ok || request.Principal().Origin() != invocation.TrustedUI {
+		var empty observedSearchRouteRead
+		return empty
+	}
+	scope := observedSearchScopeDigest(request.Principal().Owner(), target.Type, target.Authority, encodeInvocationQueryScope(target.Scope))
+	return c.searchObservations.beginTrackedRouteRead(observedSearchRouteKey{pluginID, target.Route.Connection}, &scope)
+}
+
+func observedSearchKey(pluginID string, target resourcev2.ReadTarget, operation string, admission catalogAdmission, catalog observedSearchCatalog, kindName string) observedSearchScopeKey {
+	queryScope := encodeInvocationQueryScope(target.Scope)
+	if len(kindName) > maxObservedSearchNameBytes {
+		kindName = ""
+	}
+	return observedSearchScopeKey{pluginID: pluginID, connectionID: target.Route.Connection, resourceKey: target.Type,
+		authority: target.Authority, provider: target.Provider, operation: operation, queryScope: queryScope,
+		generationID: admission.generation.generationID, catalog: catalog, kindName: kindName, epoch: admission.epoch.Epoch}
+}
+
+// Caller holds pluginsMu. Only local generations and authority are consulted.
+func (c *controller) observedSearchScopeCurrentLocked(key observedSearchScopeKey) bool {
+	generation := c.plugins[key.pluginID]
+	if generation == nil || generation.provider == nil || generation.generationID != key.generationID || generation.ctx.Err() != nil ||
+		generation.sourceChanging[key.connectionID] || generation.sourceEpoch[key.connectionID] != key.epoch {
+		return false
+	}
+	if !key.catalog.matches(generation.catalogBindings[key.connectionID]) {
+		return false
+	}
+	return c.authorityCurrentLocked(key.pluginID, resourcev2.AccessRoute{Connection: key.connectionID}, key.provider, key.resourceKey, key.authority)
+}
+
+func (c *controller) observeSearchPage(ctx context.Context, pluginID string, generation *pluginState, target resourcev2.ReadTarget, catalog observedSearchCatalog, read observedSearchRouteRead, kindName string, page *HostSourcePage) {
+	if catalog.revision == "" {
+		return
+	}
+	var actor *observedSearchActor
+	if len(page.Records) != 0 {
+		actor = c.searchActor(ctx)
+	}
+	request, _ := invocation.FromContext(ctx)
+	admission := captureCatalogAdmission(ctx, generation)
+	key := observedSearchKey(pluginID, target, request.Operation(), admission, catalog, kindName)
+	if _, err := c.boundary.Admit(ctx, key.operation, key.target()); err != nil {
+		return
+	}
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	if c.currentGenerationLocked(ctx, key.pluginID, generation) != nil || !c.observedSearchScopeCurrentLocked(key) {
+		return
+	}
+	st := &c.searchObservations
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if read.retiredLocked() {
+		return
+	}
+	owner := request.Principal().Owner()
+	if read.scope != nil {
+		st.noteSearchSuccessLocked(key, owner)
+	}
+	if actor == nil {
+		return
+	}
+	now, current := st.beginBatchLocked(actor)
+	if !current {
+		return
+	}
+	scope := actor.batchScopeLocked(now, key)
+	if scope == nil {
+		return
+	}
+	// Missing ordering evidence is a coverage limit, never permission to
+	// publish a page that may have crossed retirement.
+	if read.scope == nil || read.clock.floor > read.removal {
+		scope.limitedUntil = now.Add(observedSearchTTL)
+		return
+	}
+	for i := range page.Records {
+		row := &page.Records[i]
+		ref := row.Record.Reference
+		if read.removedLocked(owner, row.AddressKey, ref.Incarnation) {
+			continue
+		}
+		proof := observedSearchEvidence{scope: scope, name: ref.Address.ID, representation: row.Record.Representation.ID, source: ""}
+		st.upsertLocked(actor, proof, now, false, row.AddressKey, ref)
+	}
+}
+
+func (c *controller) observeSearchPageFailure(ctx context.Context, pluginID string, generation *pluginState, target resourcev2.ReadTarget, catalog observedSearchCatalog, read observedSearchRouteRead, err error) {
+	if catalog.revision == "" {
+		return
+	}
+	stopped := resourcev2.ErrorCode(err) == scopeCodeConnectionNotStarted
+	if _, denied := sourceFailureClass(err); !stopped && !denied {
+		return
+	}
+	request, _ := invocation.FromContext(ctx)
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	if c.currentGenerationLocked(ctx, pluginID, generation) != nil || !catalog.matches(generation.catalogBindings[target.Route.Connection]) {
+		return
+	}
+	if stopped {
+		c.searchObservations.dropRouteIfUnchanged(read)
+	} else {
+		c.searchObservations.denyQuery(request.Principal().Owner(), readTarget(pluginID, target), catalog, &read)
+	}
+}
+
+func (st *observedSearchStore) beginBatchLocked(actor *observedSearchActor) (time.Time, bool) {
+	now := time.Now()
+	st.pruneLocked(now)
+	return now, st.actors[actor.principal.Owner()] == actor
+}
+
+func (a *observedSearchActor) batchScopeLocked(now time.Time, key observedSearchScopeKey) *observedSearchScope {
+	var scope *observedSearchScope
+	if len(key.queryScope) <= maxObservedSearchKeyBytes {
+		scope = a.scopeLocked(now, key)
+	}
+	if scope == nil {
+		a.omittedUntil = now.Add(observedSearchTTL)
+	}
+	return scope
+}
+
+// Recheck the host's window policy before taking a source or publication lock.
+// This does not call the plugin, open a view, or change delivery to the view.
+func (c *controller) allowSearchWatch(ctx context.Context, pluginID string, target resourcev2.ReadTarget) bool {
+	request, ok := invocation.FromContext(ctx)
+	if !ok || request.Principal().Origin() != invocation.TrustedUI {
+		return false
+	}
+	_, err := c.boundary.Admit(ctx, observedWatchOperation, readTarget(pluginID, target))
+	return err == nil
+}
+
+// Source helpers run under the session and provider generation fences. They
+// consume only committed identity/display headers, never a member body.
+func (s *sourceSession) observeSearchSnapshotLocked(frame sourceFrameContext) {
+	if frame.descriptor == nil {
+		return
+	}
+	s.searchSensitive = frame.descriptor.History != nil && frame.descriptor.History.Sensitive
+	s.searchKindName = frame.descriptor.DisplayName
+	s.publishSearchSnapshotLocked(frame.ctx, frame.searchAllowed, true)
+}
+
+// Caller holds the session and provider generation locks.
+func (s *sourceSession) searchScopeKey(ctx context.Context) (observedSearchScopeKey, bool) {
+	c := s.coordinator.ctrl
+	if s.searchCatalog.revision == "" || c.currentGenerationLocked(ctx, s.pluginID, s.pluginGeneration) != nil {
+		var empty observedSearchScopeKey
+		return empty, false
+	}
+	key := observedSearchKey(s.pluginID, s.target, observedWatchOperation, captureCatalogAdmission(s.ctx, s.pluginGeneration), s.searchCatalog, s.searchKindName)
+	return key, c.observedSearchScopeCurrentLocked(key)
+}
+
+func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed, committed bool) {
+	key, ok := s.searchScopeKey(ctx)
+	if !ok {
+		return
+	}
+	st := &s.coordinator.ctrl.searchObservations
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	// Replaying a cached snapshot for a newly attached view is not new IO.
+	if allowed && committed {
+		st.noteSearchSuccessLocked(key, s.owner)
+	}
+	actor := s.searchOwner
+	if actor == nil {
+		return
+	}
+	if !allowed {
+		st.dropScopeLocked(actor, actor.scopes[key])
+		return
+	}
+	st.clearSourceOmissionsLocked(actor.scopes[key], s.generation)
+	if len(s.members) == 0 {
+		return
+	}
+	now, current := st.beginBatchLocked(actor)
+	if !current {
+		return
+	}
+	scope := actor.batchWatchScopeLocked(now, key, s.mode == resourcev2.SourceModeSnapshotAndUpdates)
+	if scope == nil {
+		return
+	}
+	for _, member := range s.members {
+		s.observeSearchMemberLocked(st, scope, now, member.header)
+	}
+}
+
+type observedSearchRemoval struct {
+	addressKey  string
+	incarnation *string
+}
+
+func (s *sourceSession) observeSearchChangesLocked(frame sourceFrameContext, upserts []sourceMember, touched map[string]*sourceMember, removes []observedSearchRemoval) {
+	if frame.descriptor == nil {
+		return
+	}
+	key, ok := s.searchScopeKey(frame.ctx)
+	if !ok {
+		return
+	}
+	st := &s.coordinator.ctrl.searchObservations
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	actor := st.actors[s.owner]
+	if !frame.searchAllowed {
+		if s.searchOwner != nil {
+			st.dropScopeLocked(s.searchOwner, s.searchOwner.scopes[key])
+		}
+		return
+	}
+	st.noteSearchSuccessLocked(key, s.owner)
+	canObserve := actor != nil && actor == s.searchOwner && len(upserts) != 0
+	for _, remove := range removes {
+		// A deletion also fences older pages when this frame replaces it.
+		st.recordRemovalLocked(key.routeKey(), s.owner, remove)
+		if actor != nil && (!canObserve || touched[remove.addressKey] == nil) {
+			st.removeObservedMemberLocked(actor, key, s.generation, remove)
+		}
+	}
+	if !canObserve {
+		return
+	}
+	now := time.Now()
+	st.pruneLocked(now)
+	scope := actor.batchWatchScopeLocked(now, key, s.mode == resourcev2.SourceModeSnapshotAndUpdates)
+	if scope == nil || scope.omissionOnly {
+		st.removeUnpublishedReplacementsLocked(actor, key, s.generation, touched, removes)
+	}
+	if scope == nil {
+		return
+	}
+	for _, member := range upserts {
+		s.observeSearchMemberLocked(st, scope, now, member.header)
+	}
+}
+
+// If this view cannot index a replacement, still apply its explicit deletion.
+func (st *observedSearchStore) removeUnpublishedReplacementsLocked(actor *observedSearchActor, key observedSearchScopeKey, source string, touched map[string]*sourceMember, removes []observedSearchRemoval) {
+	for _, remove := range removes {
+		if touched[remove.addressKey] != nil {
+			st.removeObservedMemberLocked(actor, key, source, remove)
+		}
+	}
+}
+
+func (st *observedSearchStore) removeObservedMemberLocked(actor *observedSearchActor, key observedSearchScopeKey, source string, remove observedSearchRemoval) {
+	st.accountLiveMemberLocked(actor.scopes[key], source, remove.addressKey, remove.incarnation)
+	address := observedSearchAddress{pluginID: key.pluginID, connectionID: key.connectionID, addressKey: remove.addressKey}
+	old := actor.byAddress[address]
+	if old == nil || remove.incarnation != nil && old.reference.Incarnation != nil && !sameIncarnation(old.reference.Incarnation, remove.incarnation) {
+		return
+	}
+	if old.isLive() {
+		st.releaseWatchLocked(old, source, time.Time{})
+	} else {
+		st.removeLocked(old)
+	}
+}
+
+func (s *sourceSession) observeSearchMemberLocked(st *observedSearchStore, scope *observedSearchScope, now time.Time, h *sourceMemberHeader) {
+	proof := observedSearchEvidence{
+		scope: scope, name: observedSearchName(h.reference, h.displayName, s.searchSensitive), representation: h.representation.ID, source: s.generation,
+	}
+	st.upsertLocked(s.searchOwner, proof, now, s.mode == resourcev2.SourceModeSnapshotAndUpdates, h.key, h.reference)
+}
+
+func (s *sourceSession) closeSearchSourceLocked() {
+	if s.searchOwner != nil {
+		s.coordinator.ctrl.searchObservations.releaseWatch(s.searchOwner, s.generation, true)
+		s.searchOwner = nil
+	}
+}
+
+func (s *sourceSession) dropSearchSourceLocked() {
+	if s.searchOwner != nil {
+		s.coordinator.ctrl.searchObservations.releaseWatch(s.searchOwner, s.generation, false)
+	}
+}
+
+func (s *sourceSession) denySearchSourceLocked() {
+	if s.searchCatalog.revision == "" {
+		return
+	}
+	c := s.coordinator.ctrl
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	if key, ok := s.searchScopeKey(s.ctx); ok {
+		c.searchObservations.denyQuery(s.owner, key.target(), key.catalog, nil)
+	}
+}

@@ -7,7 +7,7 @@ import type { SlotSwitch } from './slotSwitch';
 
 // The pages the HOST itself offers, as tabs: the Plugins page today (ch16 S9: Settings, Plugins and Developer Tools are app-wide singleton tabs, rendered by the host through the same contract as any plugin, the plugin id `host`).
 // A host page is registered with one call (`registerHostPage`), and the places that ask what a route is (the tab model's `describe` and `availability`, the page host that draws it, the palette's command that opens it) read the
-// registry. A page that asks for it (`rail`) has an entry in the rail's bottom group, below the plugins; every page has the palette's command. The New tab menu is not built (docs/ui-next/status/PL1.md).
+// Ordinary pages have a palette command; those with `rail` also appear below the plugins. Transient pages open only through their window action.
 
 /** The plugin id every host page's route carries. */
 export const HOST_PLUGIN = 'host';
@@ -55,6 +55,8 @@ export type HostPageDefinition = {
    * Whether the page is one tab in the whole window (ch16 S9, S26): Plugins is. Absent: it is. `false` is an ordinary tab, of which several may exist (Home), and the palette's command for it opens a new tab every time, as the design lab's does (`openHostPage`, `plain: 'new'`).
    */
   readonly singleton?: boolean | undefined;
+  /** Opened through a guarded, window-local action. It is not offered as a command, transferred to another window, or restored from a saved session. */
+  readonly transient?: true | undefined;
   /** How the shell presents the page: bounded `pane` by default, `document` to scroll it as a whole, or `split` when the page paints its own islands. */
   readonly layout?: ShellRegistration['layout'];
   /**

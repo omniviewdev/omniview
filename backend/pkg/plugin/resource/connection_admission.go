@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"errors"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -20,6 +21,9 @@ func (c *controller) admitConnectionCatalogCurrent(parent context.Context, plugi
 		return catalogAdmission{}, resourcev2.Catalog{}, err
 	}
 	defer cleanup()
+	if generationErr := generation.ctx.Err(); generationErr != nil {
+		return catalogAdmission{}, resourcev2.Catalog{}, generationErr
+	}
 	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: route})
 	if err == nil {
 		err = resourcev2.ValidateCatalog(catalog)
@@ -35,12 +39,25 @@ func (c *controller) admitConnectionCatalogCurrent(parent context.Context, plugi
 	if err == nil {
 		return admission, catalog, c.currentGeneration(ctx, pluginID, generation)
 	}
-	if !reacquire || resourcev2.ErrorCode(err) != "RESET_REQUIRED" {
+	if !reacquire {
 		return catalogAdmission{}, resourcev2.Catalog{}, err
+	}
+	return c.reacquireConnectionCatalog(parent, pluginID, route, catalog, admission, err)
+}
+
+func (c *controller) reacquireConnectionCatalog(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission, cause error) (catalogAdmission, resourcev2.Catalog, error) {
+	if errors.Is(cause, errCatalogRevisionChanged) {
+		// A revision conflict did not retire the source. Reacquire only under
+		// the same provider generation and route epoch.
+		return c.admitConnectionCatalogCurrent(ctx, pluginID, route, false, &admission)
+	}
+	if resourcev2.ErrorCode(cause) != scopeCodeResetRequired {
+		return catalogAdmission{}, resourcev2.Catalog{}, cause
 	}
 	// Only this observation's single retirement permits reacquisition. An
 	// intervening reset, provider replacement, or configuration change cannot.
 	binding, bindingErr := resourcev2.CatalogBindingEpoch(catalog.Revision)
+	generation := admission.generation
 	c.pluginsMu.RLock()
 	retiredByObservation := bindingErr == nil &&
 		c.plugins[pluginID] == generation && generation.ctx.Err() == nil &&
@@ -49,8 +66,8 @@ func (c *controller) admitConnectionCatalogCurrent(parent context.Context, plugi
 		generation.catalogBindings[route.Connection].active == binding
 	c.pluginsMu.RUnlock()
 	if !retiredByObservation {
-		return catalogAdmission{}, resourcev2.Catalog{}, err
+		return catalogAdmission{}, resourcev2.Catalog{}, cause
 	}
 	next := catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: route.Connection, Epoch: admission.epoch.Epoch + 1}}
-	return c.admitConnectionCatalogCurrent(parent, pluginID, route, false, &next)
+	return c.admitConnectionCatalogCurrent(ctx, pluginID, route, false, &next)
 }
