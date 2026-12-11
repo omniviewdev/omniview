@@ -3464,7 +3464,7 @@ export class ObservedResourceHit {
     "connectionID": string;
     "resourceKey": string;
     "id": string;
-    "namespace": string;
+    "scopeValue": string;
     "name": string;
     "addressKey": string;
     "tier": string;
@@ -3486,8 +3486,8 @@ export class ObservedResourceHit {
         if (!("id" in $$source)) {
             this["id"] = "";
         }
-        if (!("namespace" in $$source)) {
-            this["namespace"] = "";
+        if (!("scopeValue" in $$source)) {
+            this["scopeValue"] = "";
         }
         if (!("name" in $$source)) {
             this["name"] = "";
@@ -3517,7 +3517,7 @@ export class ObservedResourceResolution {
     "connectionID": string;
     "resourceKey": string;
     "id": string;
-    "namespace": string;
+    "scopeValue": string;
     "name": string;
     "addressKey": string;
     "tier": string;
@@ -3541,8 +3541,8 @@ export class ObservedResourceResolution {
         if (!("id" in $$source)) {
             this["id"] = "";
         }
-        if (!("namespace" in $$source)) {
-            this["namespace"] = "";
+        if (!("scopeValue" in $$source)) {
+            this["scopeValue"] = "";
         }
         if (!("name" in $$source)) {
             this["name"] = "";
@@ -3608,6 +3608,7 @@ export class ObservedResourceScope {
 export class ObservedResourceSearchResult {
     "hits": ObservedResourceHit[];
     "limited": boolean;
+    "nameWordCount": number;
 
     /** Creates a new ObservedResourceSearchResult instance. */
     constructor($$source: Partial<ObservedResourceSearchResult> = {}) {
@@ -3616,6 +3617,9 @@ export class ObservedResourceSearchResult {
         }
         if (!("limited" in $$source)) {
             this["limited"] = false;
+        }
+        if (!("nameWordCount" in $$source)) {
+            this["nameWordCount"] = 0;
         }
 
         Object.assign(this, $$source);

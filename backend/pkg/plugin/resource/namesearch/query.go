@@ -91,6 +91,7 @@ type queryPlan struct {
 	context   facets
 	allow     func(string) bool
 	limit     int
+	nameWords int
 	valid     bool
 	limited   bool
 }
@@ -101,14 +102,12 @@ func compileQuery(q Query) queryPlan {
 		p.limited = true
 		return p
 	}
-	if !utf8.ValidString(q.Text) {
-		return p
-	}
-	parsed, ok := parseText(strings.TrimSpace(q.Text))
+	parsed, ok := parseText(q.Text)
 	if !ok || !p.setFilters(q.Filter, parsed.inline) {
 		var invalid queryPlan
 		return invalid
 	}
+	p.nameWords = parsed.nameWords
 
 	p.allow, p.context, p.limit = q.Allow, foldContext(q.Context), defaultLimit
 	if q.Limit > 0 {
@@ -153,10 +152,25 @@ type parsedText struct {
 	free        []string
 	inline      facets
 	firstQuoted bool
+	nameWords   int
+}
+
+// NameWordCount counts whitespace-separated words in the explicit name text.
+// Qualifiers are excluded; punctuation inside a name does not split a word.
+func NameWordCount(text string) int {
+	parsed, ok := parseText(text)
+	if !ok {
+		return 0
+	}
+	return parsed.nameWords
 }
 
 func parseText(text string) (parsedText, bool) {
 	var parsed parsedText
+	if len(text) > maxQueryBytes || !utf8.ValidString(text) {
+		return parsed, false
+	}
+	text = strings.TrimSpace(text)
 	var extracted bool
 	for rest := text; rest != ""; {
 		atom, trailing := cutWord(rest)
@@ -183,9 +197,13 @@ func parseText(text string) (parsedText, bool) {
 			}
 			parsed.firstQuoted = parsed.firstQuoted || len(parsed.free) == 0
 			parsed.free = append(parsed.free, atom)
+			for range strings.FieldsSeq(atom) {
+				parsed.nameWords++
+			}
 			extracted = true
 		default:
 			parsed.free = append(parsed.free, atom)
+			parsed.nameWords++
 		}
 		rest = strings.TrimLeftFunc(trailing, unicode.IsSpace)
 	}
@@ -231,7 +249,7 @@ func qualifier(label string) (field, bool) {
 		return connectionField, true
 	case "kind":
 		return kindField, true
-	case "namespace", "ns":
+	case "scope", "namespace", "ns":
 		return namespaceField, true
 	default:
 		return 0, false

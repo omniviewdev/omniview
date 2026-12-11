@@ -1,6 +1,7 @@
 # Observed resource search
 
 Workspace: `~/Repos/omniviewdev/worktrees/resource-search-audit`, branch `feat/observed-resource-search`, based on `93a7d02`.
+Pull request: [#1064](https://github.com/omniviewdev/omniview/pull/1064).
 
 Goal: find resources by their observed public names in the new shell, without adding a plugin SDK operation. Exact names outrank near matches. Searching must not connect, enumerate, or watch upstream resources.
 

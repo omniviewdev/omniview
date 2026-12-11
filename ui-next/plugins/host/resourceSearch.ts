@@ -5,7 +5,6 @@ import type { PaletteCandidate, PaletteScope, PaletteSeam, PaletteSource, Palett
 import { navigationOrigin, staleOrigin, type Destination } from '../../shell/core/tabs';
 import { isPlainObject } from '../../shell/core/tabs/json';
 import { LIMITS, type PaletteState } from '../../shell/core/palette/types';
-import { wordsOf } from '../../shell/core/palette/match';
 import type { PluginSource } from './contributions';
 import { HOST_PLUGIN } from './hostPages';
 import type { AskDiscard } from './useViewNavigation';
@@ -57,7 +56,7 @@ type Hit = {
   readonly id: string;
   readonly resourceKey: string;
   readonly name: string;
-  readonly namespace: string;
+  readonly scopeValue: string;
   readonly addressKey: string;
   readonly tier: string | undefined;
 };
@@ -65,7 +64,7 @@ type Hit = {
 export type ObservedIdentity = {
   readonly name: string;
   readonly identifierOnly: boolean;
-  readonly namespace: string;
+  readonly scopeValue: string;
   readonly kind: string;
   readonly plugin: string;
   readonly connection: string;
@@ -82,10 +81,10 @@ function readHit(value: unknown): Hit | undefined {
     return undefined;
   }
 
-  const { handle, pluginID, connectionID, id, resourceKey, name, namespace, addressKey, tier } = value;
+  const { handle, pluginID, connectionID, id, resourceKey, name, scopeValue, addressKey, tier } = value;
   return shownText(handle) && shownText(pluginID) && shownText(connectionID) && shownText(id) && shownText(resourceKey) &&
-    shownText(name) && typeof namespace === 'string' && shownText(addressKey)
-    ? { handle, pluginID, connectionID, id, resourceKey, name, namespace, addressKey, tier: typeof tier === 'string' ? tier : undefined }
+    shownText(name) && typeof scopeValue === 'string' && shownText(addressKey)
+    ? { handle, pluginID, connectionID, id, resourceKey, name, scopeValue, addressKey, tier: typeof tier === 'string' ? tier : undefined }
     : undefined;
 }
 
@@ -119,13 +118,12 @@ async function resolveObserved(transport: ObservedResourceTransport, handle: str
     return undefined;
   }
 
-  return { name: hit.name, identifierOnly: hit.name === hit.id, namespace: hit.namespace, kind: kindOf(hit.resourceKey), plugin: hit.pluginID, connection: hit.connectionID,
+  return { name: hit.name, identifierOnly: hit.name === hit.id, scopeValue: hit.scopeValue, kind: kindOf(hit.resourceKey), plugin: hit.pluginID, connection: hit.connectionID,
     id: address.id, addressKey: hit.addressKey, provider: address.provider, type: address.type };
 }
 
 // Calibrated against a single word on the shell's title scale. The backend's order within Resources is authoritative.
 const RANK = { exact: 600, prefix: 528, phrase: 456, tokens: 420, substring: 348, typo: 144, context: 60 } as const;
-const FILTER = /^(?:plugin|connection|conn|kind|namespace|ns):/;
 const eligibleKind = (kind: PaletteScope['kind']): boolean => kind === 'all' || kind === 'goto';
 
 export function observedResourceSource(transport: ObservedResourceTransport, plugins: PluginSource, connectionName?: (plugin: string, id: string) => string | undefined): PaletteSource {
@@ -150,12 +148,13 @@ export function observedResourceSource(transport: ObservedResourceTransport, plu
       }
 
       signal.throwIfAborted();
-      if (!isPlainObject(answer) || !Array.isArray(answer.hits)) {
+      if (!isPlainObject(answer) || !Array.isArray(answer.hits) || typeof answer.nameWordCount !== 'number' ||
+          !Number.isSafeInteger(answer.nameWordCount) || answer.nameWordCount < 0) {
         throw new Error(SEARCH_FAILED);
       }
 
       const rows: PaletteCandidate[] = [];
-      const terms = wordsOf(query).reduce((count, word) => count + (FILTER.test(word) ? 0 : 1), 0);
+      const terms = answer.nameWordCount;
       const hits: readonly unknown[] = answer.hits;
       for (let index = 0, end = Math.min(hits.length, LIMITS.rowsPerProvider); index < end; index += 1) {
         const hit = readHit(hits[index]);
@@ -167,7 +166,7 @@ export function observedResourceSource(transport: ObservedResourceTransport, plu
         const rank = RANK[tier] * terms + (terms > 1 && (tier === 'exact' || tier === 'prefix') ? 120 : 0);
         rows.push({
           id: hit.handle, kind: 'resource', title: hit.name, openRef: hit.handle, rank,
-          context: [hit.name === hit.id ? 'Identifier' : '', kindOf(hit.resourceKey), hit.namespace, connectionName?.(hit.pluginID, hit.connectionID), observedPluginName(plugins, hit.pluginID)].filter(Boolean).join(' · '),
+          context: [hit.name === hit.id ? 'Identifier' : '', kindOf(hit.resourceKey), hit.scopeValue, connectionName?.(hit.pluginID, hit.connectionID), observedPluginName(plugins, hit.pluginID)].filter(Boolean).join(' · '),
           icon: 'box', subject: { visual: resourceVisualKey(hit.addressKey), fallback: 'box' },
         });
       }

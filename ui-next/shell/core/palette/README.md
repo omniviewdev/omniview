@@ -40,7 +40,7 @@ The palette never holds the objects of a connection. A plugin does **not** regis
 
 ### Resources observed by this window
 
-In All or Go to, type a resource name to search observations already admitted to this window. Connection and plugin chips narrow the search. `kind:` and `ns:` narrow by kind and namespace. The host searches public names, or the unmodified resource identifier when a provider supplies no name. Typing does not start a connection, list resources, or open a watch. A missing result is not evidence that the resource does not exist.
+In All or Go to, type a resource name to search observations already admitted to this window. Connection and plugin chips narrow the search. Use `kind:` or `scope:` to filter by resource kind or scope value. The host searches public names, or the unmodified resource identifier when a provider supplies no name. Typing does not start a connection, list resources, or open a watch. A missing result is not evidence that the resource does not exist.
 
 Literal names outrank weaker matches. You can type separate words instead of a punctuated identifier, or make a single spelling error in a sufficiently long word. Enter verifies the selected identity before opening its read-only snapshot; it never retries by name against a replacement.
 

@@ -17,11 +17,11 @@ const (
 // improve top-K or a work bound is reached. A canceled search is incomplete.
 func (i *Index) SearchContext(ctx context.Context, q Query) Result {
 	if ctx.Err() != nil {
-		return emptyResult(true)
+		return emptyResult(true, 0)
 	}
 	p := compileQuery(q)
 	if !p.valid {
-		return emptyResult(p.limited)
+		return emptyResult(p.limited, p.nameWords)
 	}
 
 	i.mu.RLock()
@@ -32,7 +32,7 @@ func (i *Index) SearchContext(ctx context.Context, q Query) Result {
 	for n, f := range p.filters {
 		list := i.facets[f]
 		if list == nil {
-			return emptyResult(p.limited)
+			return emptyResult(p.limited, p.nameWords)
 		}
 		r.filterLists[n] = list
 		r.scope = smaller(r.scope, list)
@@ -52,7 +52,7 @@ func (i *Index) SearchContext(ctx context.Context, q Query) Result {
 	default:
 		r.search()
 	}
-	return r.out.result(p.limited || r.stopped || ctx.Err() != nil)
+	return r.out.result(p.limited || r.stopped || ctx.Err() != nil, p.nameWords)
 }
 
 type retrieval struct {

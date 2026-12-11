@@ -86,6 +86,65 @@ func TestObservedSearchFinitePageIsWindowScopedAndNeverQueriesUpstream(t *testin
 	require.Empty(t, provider.opens, "search may not start a watch")
 }
 
+func TestObservedSearchReportsNameWordsAndApprovedScope(t *testing.T) {
+	ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
+		original := p.CatalogFunc
+		p.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			catalog, err := original(ctx, request)
+			typ := &catalog.Types[0]
+			typ.IdentityDimensions = []resourcev2.Dimension{{Name: "namespace"}, {Name: "region"}}
+			typ.QueryDimensions = typ.IdentityDimensions
+			wide := resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}, {Dimension: "region", Match: resourcev2.ScopeAny}}
+			typ.Capabilities = []resourcev2.Capability{
+				{Operation: resourcev2.OperationEnumerate, Scope: wide},
+				{Operation: resourcev2.OperationGet, Scope: wide},
+			}
+			return catalog, err
+		}
+	})
+	const identifier = "system:controller:certificate-controller"
+	const phrase = "Cart worker"
+	records := []resourcev2.Record{sourceTestRecord(target.Target, identifier, "uid-1"), sourceTestRecord(target.Target, phrase, "uid-2")}
+	for i := range records {
+		records[i].Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "east team"}, {Dimension: "region", Value: "internal"}}
+	}
+	provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		return resourcev2.SourcePage{Records: records, Count: resourcev2.Count{Kind: "exact", Value: new("2")}, Coverage: records[0].Coverage, Consistency: resourcev2.ConsistencyBestEffort}, nil
+	}
+	provider.GetFunc = func(context.Context, resourcev2.GetRequest) (resourcev2.Record, error) {
+		return records[0], nil
+	}
+	owner := invocation.NewScope(invocation.TrustedUI)
+	service := NewObservedResourceSearch(ctrl, owner)
+	result := searchObserved(t, service, `scope:"east team" "Cart worker"`, ObservedResourceScope{})
+	require.Empty(t, result.Hits)
+	require.Equal(t, 2, result.NameWordCount, "metadata is available before any observation")
+
+	_, err := ctrl.Enumerate(owner.Context(t.Context()), "p1", HostEnumerateRequest{TargetID: target.TargetID, Request: resourcev2.EnumerateRequest{Target: target.Target, PageSize: 2}})
+	require.NoError(t, err)
+	result = searchObserved(t, service, `scope:"east team" `+identifier, ObservedResourceScope{})
+	require.Len(t, result.Hits, 1)
+	require.Equal(t, identifier, result.Hits[0].ID)
+	require.Equal(t, "east team", result.Hits[0].ScopeValue)
+	require.Equal(t, 1, result.NameWordCount, "punctuation does not split an identifier")
+	resolved, err := service.ResolveObservedResource(t.Context(), result.Hits[0].Handle)
+	require.NoError(t, err)
+	require.Equal(t, "east team", resolved.ScopeValue)
+
+	for _, alias := range []string{"scope", "ns", "namespace"} {
+		result = searchObserved(t, service, alias+`:"east team" "`+phrase+`"`, ObservedResourceScope{})
+		require.Len(t, result.Hits, 1)
+		require.Equal(t, phrase, result.Hits[0].ID)
+		require.Equal(t, 2, result.NameWordCount)
+	}
+	result = searchObserved(t, service, `scope:"east team"`, ObservedResourceScope{})
+	require.NotEmpty(t, result.Hits)
+	require.Zero(t, result.NameWordCount)
+	result = searchObserved(t, service, "scope:internal "+identifier, ObservedResourceScope{})
+	require.Empty(t, result.Hits, "unapproved dimensions do not become display facets")
+	require.Equal(t, 1, result.NameWordCount)
+}
+
 func TestObservedSearchWatchPublishesOnlyCommittedRowsAndRetiresHandles(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)

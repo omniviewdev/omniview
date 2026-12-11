@@ -242,7 +242,7 @@ func Select(q Query, candidates iter.Seq[Document]) Result {
 func SelectAnalyzed(q Query, candidates iter.Seq[CandidateDocument]) Result {
 	p := compileQuery(q)
 	if !p.valid {
-		return emptyResult(p.limited)
+		return emptyResult(p.limited, p.nameWords)
 	}
 	var out collector
 	out.limit = p.limit
@@ -256,7 +256,7 @@ func SelectAnalyzed(q Query, candidates iter.Seq[CandidateDocument]) Result {
 		}
 		out.score(&p, &e)
 	}
-	return out.result(p.limited)
+	return out.result(p.limited, p.nameWords)
 }
 
 func (p *queryPlan) accept(e *entry) bool {
@@ -322,7 +322,7 @@ func (c *collector) complete(tier Tier) bool {
 	return len(c.hits) == c.limit && priority(c.hits[0].Tier) <= priority(tier)
 }
 
-func (c *collector) result(limited bool) Result {
+func (c *collector) result(limited bool, nameWords int) Result {
 	slices.SortFunc(c.hits, Compare)
-	return Result{Hits: c.hits, Limited: limited, Examined: c.examined}
+	return Result{Hits: c.hits, Limited: limited, Examined: c.examined, NameWordCount: nameWords}
 }

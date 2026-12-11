@@ -12,7 +12,7 @@ const TITLE = 'Observed resource';
 
 function isIdentity(value: unknown): value is ObservedIdentity {
   return isPlainObject(value) && typeof value.identifierOnly === 'boolean' &&
-    typeof value.name === 'string' && typeof value.namespace === 'string' && typeof value.kind === 'string' &&
+    typeof value.name === 'string' && typeof value.scopeValue === 'string' && typeof value.kind === 'string' &&
     typeof value.plugin === 'string' && typeof value.connection === 'string' && typeof value.id === 'string' &&
     typeof value.addressKey === 'string' && typeof value.provider === 'string' && typeof value.type === 'string';
 }
@@ -33,7 +33,7 @@ function Identity({ identity, plugins, connections }: {
           { label: 'Kind', value: identity.kind },
           { label: 'Plugin', value: plugin },
           ...(connection === undefined ? [] : [{ label: 'Connection', value: connection }]),
-          ...(identity.namespace === '' ? [] : [{ label: 'Namespace', value: identity.namespace }]),
+          ...(identity.scopeValue === '' ? [] : [{ label: 'Scope', value: identity.scopeValue }]),
           { label: 'ID', value: identity.id, mono: true },
         ]} />
       </Stack>

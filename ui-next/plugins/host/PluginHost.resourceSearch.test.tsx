@@ -11,19 +11,20 @@ import { deferred } from './scopes/testing';
 
 const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme', phase: 'ready', contribution: acme() }];
 type SearchHit = {
-  readonly handle: string; readonly name: string; readonly tier: string; readonly namespace: string;
+  readonly handle: string; readonly name: string; readonly tier: string; readonly scopeValue: string;
   readonly pluginID: string; readonly connectionID: string; readonly resourceKey: string; readonly id: string; readonly addressKey: string;
 };
 const hit = (handle: string, name: string, tier = 'exact', id = `object-${name}`): SearchHit => ({
-  handle, name, tier, namespace: 'east', pluginID: 'acme', connectionID: 'north', resourceKey: 'catalog::v1::Widget', id,
-  addressKey: JSON.stringify(['omniview.address.v1', 'catalog', 'north', 'widget', [['namespace', 'east']], id]),
+  handle, name, tier, scopeValue: 'east', pluginID: 'acme', connectionID: 'north', resourceKey: 'catalog::v1::Widget', id,
+  addressKey: JSON.stringify(['omniview.address.v1', 'catalog', 'north', 'widget', [['area', 'east']], id]),
 });
 const resolution = (item: SearchHit) => ({
   ...item, route: { connection: item.connectionID }, reference: {
-    address: { provider: 'catalog', authority: 'north', type: 'widget', scope: [{ dimension: 'namespace', value: item.namespace }], id: item.id },
+    address: { provider: 'catalog', authority: 'north', type: 'widget', scope: [{ dimension: 'area', value: item.scopeValue }], id: item.id },
     incarnation: 'incarnation-1',
   },
 });
+const searchAnswer = (hits: readonly SearchHit[], limited = false) => ({ hits, limited, nameWordCount: 1 });
 const dialog = HTMLDialogElement.prototype;
 const nativeShowModal = Object.getOwnPropertyDescriptor(dialog, 'showModal');
 beforeAll(() => {
@@ -79,9 +80,9 @@ afterEach(() => {
 
 describe('observed resources through the host palette', () => {
   it('queries the local host before the remote debounce, ranks actual name matches and speaks incomplete coverage', async () => {
-    const search = vi.fn(async (text: string) => ({
-      hits: [text === 'widge' ? hit('exact', 'widge') : hit('near', 'wigdet', 'typo')], limited: true,
-    }));
+    const search = vi.fn(async (text: string) => searchAnswer([
+      text === 'widge' ? hit('exact', 'widge') : hit('near', 'wigdet', 'typo'),
+    ], true));
     mount({ search, resolve: async () => undefined }, true);
     show();
     await advance(40);
@@ -104,7 +105,7 @@ describe('observed resources through the host palette', () => {
   });
 
   it('sends exact chip filters before the cap and never searches from Commands', async () => {
-    const search = vi.fn<ObservedResourceTransport['search']>(async () => ({ hits: [], limited: false }));
+    const search = vi.fn<ObservedResourceTransport['search']>(async () => searchAnswer([]));
     const { store } = mount({ search, resolve: async () => undefined });
     const chip = { plugin: 'acme', icon: '', noun: 'scope' };
     act(() => {
@@ -114,9 +115,9 @@ describe('observed resources through the host palette', () => {
         { ...chip, kind: 'type', id: 'catalog::v1::Widget', label: 'Widgets' },
       ] });
     });
-    query('ns:east widget');
+    query('scope:east widget');
     await advance(40);
-    expect(search).toHaveBeenCalledWith('ns:east widget', expect.any(Number), { pluginID: 'acme', connectionID: 'north : East', resourceKey: 'catalog::v1::Widget' }, expect.any(AbortSignal));
+    expect(search).toHaveBeenCalledWith('scope:east widget', expect.any(Number), { pluginID: 'acme', connectionID: 'north : East', resourceKey: 'catalog::v1::Widget' }, expect.any(AbortSignal));
     fireEvent.click(screen.getByRole('tab', { name: 'Commands' }));
     await advance(1500);
     expect(search).toHaveBeenCalledOnce();
@@ -126,7 +127,7 @@ describe('observed resources through the host palette', () => {
     const found = hit('first', 'pump');
     const late = deferred<unknown>();
     const resolve = vi.fn<ObservedResourceTransport['resolve']>(async () => late.promise);
-    const { tabs } = mount({ search: async text => ({ hits: text === 'pump' ? [found] : [], limited: false }), resolve });
+    const { tabs } = mount({ search: async text => searchAnswer(text === 'pump' ? [found] : []), resolve });
     show();
     query('pump');
     await advance(40);
@@ -149,7 +150,7 @@ describe('observed resources through the host palette', () => {
     const item = hit('pump', 'pump');
     const late = deferred<unknown>();
     const { tabs } = mount({
-      search: async () => ({ hits: [item] }),
+      search: async () => searchAnswer([item]),
       resolve: async () => late.promise,
     }, true);
     show();
@@ -169,7 +170,7 @@ describe('observed resources through the host palette', () => {
 
   it.each([false, true])('does not hand Enter to a refreshed replacement (explicit selection: %s)', async (explicit) => {
     let item = hit('original', 'pump');
-    const search = vi.fn(async () => ({ hits: [item], limited: false }));
+    const search = vi.fn(async () => searchAnswer([item]));
     const resolve = vi.fn<ObservedResourceTransport['resolve']>(async () => undefined);
     const remote = vi.fn(async () => []);
     const contribution = acme({ palette: { providers: { elsewhere: { kind: 'search', section: 'Remote', search: remote } } } });
@@ -203,7 +204,7 @@ describe('observed resources through the host palette', () => {
     const item = hit('opaque-pick', 'object-valve', 'exact', 'object-valve');
     let allowed = false;
     const resolve = vi.fn<ObservedResourceTransport['resolve']>(async () => allowed ? resolution(item) : undefined);
-    const { tabs, store } = mount({ search: async () => ({ hits: [item], limited: false }), resolve });
+    const { tabs, store } = mount({ search: async () => searchAnswer([item]), resolve });
     show();
     query('object-valve');
     await advance(40);
@@ -218,6 +219,8 @@ describe('observed resources through the host palette', () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'object-valve' })).toBeVisible();
     expect(screen.getByText('Resource identifier')).toBeVisible();
+    expect(screen.getByText('Scope')).toBeVisible();
+    expect(screen.getByText('east')).toBeVisible();
     expect(screen.getByText('Read-only identity. Verified when opened.')).toBeVisible();
     expect(JSON.stringify(tabs.serialise())).not.toContain('opaque-pick');
     expect(JSON.stringify(tabs.serialise())).not.toContain('object-valve');

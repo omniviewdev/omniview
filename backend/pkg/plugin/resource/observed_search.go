@@ -51,15 +51,16 @@ type ObservedResourceHit struct {
 	ConnectionID string `json:"connectionID"`
 	ResourceKey  string `json:"resourceKey"`
 	ID           string `json:"id"`
-	Namespace    string `json:"namespace"`
+	ScopeValue   string `json:"scopeValue"`
 	Name         string `json:"name"`
 	AddressKey   string `json:"addressKey"`
 	Tier         string `json:"tier"`
 }
 
 type ObservedResourceSearchResult struct {
-	Hits    []ObservedResourceHit `json:"hits"`
-	Limited bool                  `json:"limited"`
+	Hits          []ObservedResourceHit `json:"hits"`
+	Limited       bool                  `json:"limited"`
+	NameWordCount int                   `json:"nameWordCount"`
 }
 
 type ObservedResourceResolution struct {
@@ -86,7 +87,8 @@ func (scope ObservedResourceScope) matches(key observedSearchScopeKey) bool {
 }
 
 func (s *ObservedResourceSearch) SearchObservedResources(ctx context.Context, query string, limit int, scope ObservedResourceScope) (ObservedResourceSearchResult, error) {
-	out := emptyObservedSearchResult()
+	var out ObservedResourceSearchResult
+	out.Hits = []ObservedResourceHit{}
 	if len(query) > maxObservedSearchQuery || !utf8.ValidString(query) || limit < 0 || limit > maxObservedSearchLimit ||
 		len(scope.PluginID)+len(scope.ConnectionID)+len(scope.ResourceKey)+len(scope.ID) > maxObservedSearchKeyBytes {
 		return out, resourcev2.NewError("INVALID_REQUEST", "Invalid observed resource search.")
@@ -98,30 +100,26 @@ func (s *ObservedResourceSearch) SearchObservedResources(ctx context.Context, qu
 		return out, err
 	}
 	var unscoped ObservedResourceScope
-	if limit > 0 && (scope != unscoped || strings.TrimSpace(query) != "") {
-		out = s.search(ctx, principal, query, limit, scope)
+	searched := limit > 0 && (scope != unscoped || strings.TrimSpace(query) != "") && s.search(ctx, principal, query, limit, scope, &out)
+	if !searched && ctx.Err() == nil {
+		out.NameWordCount = namesearch.NameWordCount(query)
 	}
 	finishResource(ctx, &err)
 	return out, err
 }
 
-func emptyObservedSearchResult() ObservedResourceSearchResult {
-	return ObservedResourceSearchResult{Hits: []ObservedResourceHit{}, Limited: false}
-}
-
-func (s *ObservedResourceSearch) search(ctx context.Context, principal invocation.Principal, query string, limit int, scope ObservedResourceScope) ObservedResourceSearchResult {
+func (s *ObservedResourceSearch) search(ctx context.Context, principal invocation.Principal, query string, limit int, scope ObservedResourceScope, out *ObservedResourceSearchResult) bool {
 	c := s.ctrl
 	st := &c.searchObservations
-	out := emptyObservedSearchResult()
 	actor, eligible := st.candidateScopes(principal, scope)
 	if actor == nil {
-		return out
+		return false
 	}
 	// Re-admit acquisition scopes, not individual documents. Policy runs
 	// outside both the store and generation locks.
 	for candidate := range eligible {
 		if ctx.Err() != nil {
-			return out
+			return false
 		}
 		eligible[candidate] = s.allowSearchScope(ctx, candidate)
 	}
@@ -138,13 +136,14 @@ func (s *ObservedResourceSearch) search(ctx context.Context, principal invocatio
 	now := time.Now()
 	st.pruneLocked(now)
 	if actor != st.actors[principal.Owner()] || ctx.Err() != nil {
-		return out
+		return false
 	}
 	out.Limited = st.filterSearchScopesLocked(actor, eligible, now)
-	if len(eligible) != 0 {
-		actor.findLocked(ctx, query, limit, scope, eligible, &out)
+	if len(eligible) == 0 {
+		return false
 	}
-	return out
+	actor.findLocked(ctx, query, limit, scope, eligible, out)
+	return true
 }
 
 func (st *observedSearchStore) candidateScopes(principal invocation.Principal, scope ObservedResourceScope) (*observedSearchActor, map[*observedSearchScope]bool) {
@@ -196,6 +195,7 @@ func (a *observedSearchActor) findLocked(ctx context.Context, query string, limi
 		return eligible[row.scope] && (scope.ID == "" || row.reference.Address.ID == scope.ID)
 	}
 	result := a.index.SearchContext(ctx, q)
+	out.NameWordCount = result.NameWordCount
 	out.Limited = out.Limited || result.Limited || len(result.Hits) > limit
 	if size := min(limit, len(result.Hits)); size != 0 {
 		out.Hits = make([]ObservedResourceHit, 0, size)
@@ -225,7 +225,7 @@ func (s *ObservedResourceSearch) allowSearchScope(ctx context.Context, scope *ob
 
 func (r *observedSearchRecord) hit(tier string) ObservedResourceHit {
 	return ObservedResourceHit{Handle: r.handle, PluginID: r.address.pluginID, ConnectionID: r.address.connectionID,
-		ResourceKey: r.reference.Address.Type, ID: r.reference.Address.ID, Namespace: r.namespace, Name: r.name, AddressKey: r.address.addressKey, Tier: tier}
+		ResourceKey: r.reference.Address.Type, ID: r.reference.Address.ID, ScopeValue: r.scopeValue, Name: r.name, AddressKey: r.address.addressKey, Tier: tier}
 }
 
 func unavailableObservedSearchResult() error {

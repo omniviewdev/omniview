@@ -90,13 +90,13 @@ type observedSearchEvidence struct {
 
 type observedSearchRecord struct {
 	observedSearchEvidence
-	address   observedSearchAddress
-	actor     *observedSearchActor
-	cost      int
-	handle    string
-	stableKey string
-	namespace string
-	reference resourcev2.ResourceReference
+	address    observedSearchAddress
+	actor      *observedSearchActor
+	cost       int
+	handle     string
+	stableKey  string
+	scopeValue string
+	reference  resourcev2.ResourceReference
 	// Other live watches attesting the same incarnation, possibly with a
 	// different display name from another representation.
 	watches  []observedSearchEvidence
@@ -432,7 +432,8 @@ func observedSearchName(ref resourcev2.ResourceReference, displayName *string, s
 	return ref.Address.ID
 }
 
-func observedSearchNamespace(ref resourcev2.ResourceReference) string {
+// The display facet is the previously approved dimension, not arbitrary scope data.
+func observedSearchScopeValue(ref resourcev2.ResourceReference) string {
 	for _, entry := range ref.Address.Scope {
 		if entry.Dimension == "namespace" {
 			return entry.Value
@@ -548,7 +549,7 @@ func (st *observedSearchStore) insertLocked(actor *observedSearchActor, proof ob
 	}
 	row := new(observedSearchRecord)
 	row.observedSearchEvidence, row.address, row.actor, row.reference = proof, address, actor, ref
-	row.stableKey, row.namespace = observedSearchOrderKey(address, ref.Incarnation), observedSearchNamespace(ref)
+	row.stableKey, row.scopeValue = observedSearchOrderKey(address, ref.Incarnation), observedSearchScopeValue(ref)
 	if !st.indexNameLocked(row, proof) {
 		scope.limitedUntil = now.Add(observedSearchTTL)
 		return
@@ -573,7 +574,7 @@ func (st *observedSearchStore) indexNameLocked(row *observedSearchRecord, proof 
 	key, actor := proof.scope.key, row.actor
 	var document namesearch.Document
 	document.ID, document.StableKey, document.Name = handle, row.stableKey, proof.name
-	document.Plugin, document.Connection, document.Kind, document.Namespace = key.pluginID, key.connectionID, key.resourceKey, row.namespace
+	document.Plugin, document.Connection, document.Kind, document.Namespace = key.pluginID, key.connectionID, key.resourceKey, row.scopeValue
 	document.Aliases.Kind = key.kindName
 	if !actor.index.Upsert(document) {
 		return false

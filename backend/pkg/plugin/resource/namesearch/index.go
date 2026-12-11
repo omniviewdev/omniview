@@ -77,14 +77,16 @@ type Hit struct {
 // Result holds ordered hits and the number of eligible documents scored.
 // Limited means a work bound or cancellation prevented a complete search;
 // the ordinary top-K result limit is not a work bound.
+// NameWordCount counts explicit name words, excluding structured qualifiers.
 type Result struct {
-	Hits     []Hit
-	Limited  bool
-	Examined int
+	Hits          []Hit
+	Limited       bool
+	Examined      int
+	NameWordCount int
 }
 
-func emptyResult(limited bool) Result {
-	return Result{Hits: nil, Limited: limited, Examined: 0}
+func emptyResult(limited bool, nameWords int) Result {
+	return Result{Hits: nil, Limited: limited, Examined: 0, NameWordCount: nameWords}
 }
 
 const maxNameBytes = 1024

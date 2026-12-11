@@ -343,7 +343,7 @@ func TestRankedPostingUsesRemainingVisitBudget(t *testing.T) {
 		steps: maxPostingVisits - remaining, out: collector{limit: p.limit},
 	}
 	r.stage(&p.primary, Exact, false)
-	expectHits(t, r.out.result(r.stopped), judgment{"best", Exact})
+	expectHits(t, r.out.result(r.stopped, p.nameWords), judgment{"best", Exact})
 }
 
 func TestSelectiveTrailingPrefixKeepsQueryComplete(t *testing.T) {
