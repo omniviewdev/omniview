@@ -42,6 +42,8 @@ The palette never holds the objects of a connection. A plugin does **not** regis
 
 In All or Go to, type a resource name to search observations already admitted to this window. Connection and plugin chips narrow the search. Use `kind:` or `scope:` to filter by resource kind or scope value. The host searches public names, or the unmodified resource identifier when a provider supplies no name. Typing does not start a connection, list resources, or open a watch. A missing result is not evidence that the resource does not exist.
 
+Use double quotes around a name or filter value to keep it together. Inside quotes, enter `\"` for a literal double quote and `\\` for a literal backslash. For example, `"\"edge"` searches for a name that starts with a double quote.
+
 Literal names outrank weaker matches. You can type separate words instead of a punctuated identifier, or make a single spelling error in a sufficiently long word. Enter verifies the selected identity before opening its read-only snapshot; it never retries by name against a replacement.
 
 The ranking comparison lives in `bench/resourcenamesearch`. From that directory, `GOWORK=off GOMAXPROCS=2 go run -mod=readonly . -short` compares the host index, an exhaustive scan, and an in-memory Bleve index against identical queries. Bleve is not a desktop dependency.

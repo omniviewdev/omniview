@@ -116,6 +116,44 @@ func TestJudgedResourceNameRelevance(t *testing.T) {
 			want: []judgment{{"good", TokenPhrase}},
 		},
 		{
+			name: "canonical equivalents split at the same case boundaries in names",
+			docs: []Document{
+				{ID: "composed", Name: "AÉc"},
+				{ID: "decomposed", Name: "AE\u0301c"},
+			},
+			q:    Query{Text: "éc a"},
+			want: []judgment{{"composed", AllTokens}, {"decomposed", AllTokens}},
+		},
+		{
+			name: "decomposed query splits at the canonical case boundary",
+			docs: []Document{{ID: "target", Name: "a-éc"}},
+			q:    Query{Text: "AE\u0301c"},
+			want: []judgment{{"target", TokenPhrase}},
+		},
+		{
+			name: "escaped quote can start an exact name",
+			docs: []Document{
+				{ID: "quoted", Name: `"edge`},
+				{ID: "plain", Name: "edge"},
+			},
+			q:    Query{Text: `"\"edge"`},
+			want: []judgment{{"quoted", Exact}, {"plain", TokenPhrase}},
+		},
+		{
+			name: "escapes work in names and explicit facet values",
+			docs: []Document{
+				{ID: "target", Name: `rack\path "east"\`, Kind: `Workload "blue"`},
+				{ID: "other-kind", Name: `rack\path "east"\`, Kind: "Workload"},
+			},
+			q:    Query{Text: `kind:"Workload \"blue\"" "rack\path \"east\"\\"`},
+			want: []judgment{{"target", Exact}},
+		},
+		{
+			name: "an escaped quote does not close a quoted name",
+			docs: []Document{{ID: "target", Name: "edge"}},
+			q:    Query{Text: `"edge\"`},
+		},
+		{
 			name: "short or purely numeric terms do not expand",
 			docs: []Document{
 				{ID: "similar-digits", Name: "job-12346-apj"},
@@ -146,6 +184,32 @@ func TestJudgedResourceNameRelevance(t *testing.T) {
 			expectHits(t, i.Search(tt.q), tt.want...)
 			expectHits(t, Select(tt.q, slices.Values(tt.docs)), tt.want...)
 			expectHits(t, SelectAnalyzed(tt.q, slices.Values(analyzed)), tt.want...)
+		})
+	}
+}
+
+func TestInlineFiltersPreserveNameSeparators(t *testing.T) {
+	i := New()
+	i.Upsert(Document{ID: "single", Name: "edge proxy", Kind: "Worker"})
+	i.Upsert(Document{ID: "double", Name: "edge  proxy", Kind: "Worker"})
+	i.Upsert(Document{ID: "unicode", Name: "edge\u00a0proxy", Kind: "Worker"})
+	i.Upsert(Document{ID: "excluded", Name: "edge  proxy", Kind: "Other", Signals: Signals{Usage: 1000}})
+	for _, tt := range []struct {
+		query string
+		want  string
+	}{
+		{"kind:Worker edge  proxy", "double"},
+		{"edge  proxy kind:Worker", "double"},
+		{`kind:Worker "edge"  proxy`, "double"},
+		{"kind:Worker edge\u00a0proxy", "unicode"},
+		{"edge  kind:Worker  proxy", "single"},
+	} {
+		t.Run(tt.query, func(t *testing.T) {
+			r := i.Search(Query{Text: tt.query, Limit: 1})
+			expectHits(t, r, judgment{tt.want, Exact})
+			if r.NameWordCount != 2 {
+				t.Errorf("name word count = %d, want 2", r.NameWordCount)
+			}
 		})
 	}
 }
@@ -409,5 +473,31 @@ func TestCanceledSearchReportsIncomplete(t *testing.T) {
 	r := i.SearchContext(ctx, Query{Text: "api"})
 	if !r.Limited || len(r.Hits) != 0 {
 		t.Fatalf("canceled search returned %+v", r)
+	}
+}
+
+// Cancel after the search observes its live context, without racing the read lock.
+type cancelAfterFirstErr struct {
+	context.Context
+	cancel context.CancelFunc
+}
+
+func (c cancelAfterFirstErr) Err() error {
+	err := c.Context.Err()
+	c.cancel()
+	return err
+}
+
+func TestMissingFilterReportsCancellationAfterStart(t *testing.T) {
+	i := New()
+	i.Upsert(Document{ID: "api", Name: "api-server", Kind: "Worker"})
+	q := Query{Text: "api kind:Missing"}
+	expectHits(t, i.Search(q))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := i.SearchContext(cancelAfterFirstErr{ctx, cancel}, q)
+	if !r.Limited || len(r.Hits) != 0 {
+		t.Fatalf("canceled search with an absent filter returned %+v", r)
 	}
 }

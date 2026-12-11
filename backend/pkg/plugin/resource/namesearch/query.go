@@ -30,6 +30,7 @@ func fold(s string) string {
 // Tokenization uses letter/number boundaries and case transitions, but does
 // not change the punctuation-preserving text used for literal matching.
 func tokenize(s string) []string {
+	s = norm.NFC.String(s)
 	var terms []string
 	start := -1
 	var previous rune
@@ -115,12 +116,12 @@ func compileQuery(q Query) queryPlan {
 	}
 	p.primary, p.limited = makeNeedle(parsed.text)
 	p.valid = p.primary.literal != "" || len(p.filters) != 0 || p.allow != nil
-	if len(parsed.free) > 1 && !parsed.firstQuoted {
+	if parsed.leading != "" && len(parsed.leading) < len(parsed.text) {
 		// A leading word can name a facet instead of being part of the name.
 		var limited bool
-		p.alternate, limited = makeNeedle(strings.Join(parsed.free[1:], " "))
+		p.alternate, limited = makeNeedle(parsed.text[len(parsed.leading):])
 		if p.alternate.literal != "" {
-			p.implied = fold(parsed.free[0])
+			p.implied = fold(parsed.leading)
 		}
 		p.limited = p.limited || limited
 	}
@@ -148,11 +149,10 @@ func (p *queryPlan) setFilters(filter Context, inline facets) bool {
 }
 
 type parsedText struct {
-	text        string
-	free        []string
-	inline      facets
-	firstQuoted bool
-	nameWords   int
+	text      string
+	leading   string
+	inline    facets
+	nameWords int
 }
 
 // NameWordCount counts whitespace-separated words in the explicit name text.
@@ -171,7 +171,10 @@ func parseText(text string) (parsedText, bool) {
 		return parsed, false
 	}
 	text = strings.TrimSpace(text)
-	var extracted bool
+	var name strings.Builder
+	// Keep a source span for adjacent unquoted name atoms.
+	var start, end int
+	var afterFilter bool
 	for rest := text; rest != ""; {
 		atom, trailing := cutWord(rest)
 		label, value, hasColon := strings.Cut(atom, ":")
@@ -188,40 +191,51 @@ func parseText(text string) (parsedText, bool) {
 			if !parsed.setFacet(f, fold(value)) {
 				return parsed, false
 			}
-			extracted = true
-		case strings.HasPrefix(atom, `"`):
-			var ok bool
-			trailing, ok = parsed.takeQuotedName(rest)
-			if !ok {
-				return parsed, false
-			}
-			extracted = true
+			afterFilter = true
 		default:
-			parsed.free = append(parsed.free, atom)
-			parsed.nameWords++
+			at := len(text) - len(rest)
+			isQuoted := strings.HasPrefix(atom, `"`)
+			if isQuoted {
+				var ok bool
+				atom, trailing, ok = quoted(rest)
+				if !ok {
+					return parsed, false
+				}
+				for range strings.FieldsSeq(atom) {
+					parsed.nameWords++
+				}
+			} else {
+				parsed.nameWords++
+				if end == 0 {
+					parsed.leading = atom
+				}
+			}
+			if isQuoted || afterFilter || start == end {
+				name.WriteString(text[start:end])
+				if end != 0 {
+					if afterFilter {
+						name.WriteByte(' ')
+					} else {
+						name.WriteString(text[end:at])
+					}
+				}
+				start = at
+			}
+			end = len(text) - len(trailing)
+			if isQuoted {
+				name.WriteString(atom)
+				start = end
+			}
+			afterFilter = false
 		}
 		rest = strings.TrimLeftFunc(trailing, unicode.IsSpace)
 	}
-	if extracted {
-		text = strings.Join(parsed.free, " ")
+	parsed.text = text[start:end]
+	if name.Len() != 0 {
+		name.WriteString(parsed.text)
+		parsed.text = name.String()
 	}
-	parsed.text = text
 	return parsed, true
-}
-
-func (p *parsedText) takeQuotedName(text string) (string, bool) {
-	name, rest, ok := quoted(text)
-	if !ok {
-		return "", false
-	}
-	if len(p.free) == 0 {
-		p.firstQuoted = true
-	}
-	p.free = append(p.free, name)
-	for range strings.FieldsSeq(name) {
-		p.nameWords++
-	}
-	return rest, true
 }
 
 func (p *parsedText) setFacet(f field, value string) bool {
@@ -240,15 +254,30 @@ func cutWord(s string) (string, string) {
 }
 
 func quoted(s string) (string, string, bool) {
-	end := strings.IndexByte(s[1:], '"') + 1
-	if end == 0 {
-		return "", "", false
+	var decoded strings.Builder
+	start := 1
+	for at := 1; at < len(s); at++ {
+		switch s[at] {
+		case '\\':
+			if at+1 < len(s) && (s[at+1] == '"' || s[at+1] == '\\') {
+				decoded.WriteString(s[start:at])
+				at++
+				decoded.WriteByte(s[at])
+				start = at + 1
+			}
+		case '"':
+			trailing := s[at+1:]
+			if r, _ := utf8.DecodeRuneInString(trailing); trailing != "" && !unicode.IsSpace(r) {
+				return "", "", false
+			}
+			if start == 1 {
+				return s[1:at], trailing, true
+			}
+			decoded.WriteString(s[start:at])
+			return decoded.String(), trailing, true
+		}
 	}
-	trailing := s[end+1:]
-	if r, _ := utf8.DecodeRuneInString(trailing); trailing != "" && !unicode.IsSpace(r) {
-		return "", "", false
-	}
-	return s[1:end], trailing, true
+	return "", "", false
 }
 
 func qualifier(label string) (field, bool) {

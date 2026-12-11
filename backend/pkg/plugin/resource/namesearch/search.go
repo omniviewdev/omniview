@@ -21,18 +21,21 @@ func (i *Index) SearchContext(ctx context.Context, q Query) Result {
 	}
 	p := compileQuery(q)
 	if !p.valid {
-		return emptyResult(p.limited, p.nameWords)
+		return emptyResult(p.limited || ctx.Err() != nil, p.nameWords)
 	}
 
 	i.mu.RLock()
 	defer i.mu.RUnlock()
+	if ctx.Err() != nil {
+		return emptyResult(true, p.nameWords)
+	}
 	var r retrieval
 	r.index, r.plan, r.ctx = i, &p, ctx
 	r.out.limit, r.tier = p.limit, ContextOnly
 	for n, f := range p.filters {
 		list := i.facets[f]
 		if list == nil {
-			return emptyResult(p.limited, p.nameWords)
+			return emptyResult(p.limited || ctx.Err() != nil, p.nameWords)
 		}
 		r.filterLists[n] = list
 		r.scope = smaller(r.scope, list)
