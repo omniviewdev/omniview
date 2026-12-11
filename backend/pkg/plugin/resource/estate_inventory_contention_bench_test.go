@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	estateScanWaves        = 32
-	estateScanBeat         = 10 * time.Millisecond
-	estateScanSkew         = 500 * time.Microsecond
+	estateScanWaves = 32
+	estateScanBeat  = 10 * time.Millisecond
+	estateScanSkew  = 500 * time.Microsecond
 )
 
 // BenchmarkHostEstateInventoryDuringScan measures reads while the first
