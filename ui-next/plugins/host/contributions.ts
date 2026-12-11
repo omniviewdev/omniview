@@ -432,7 +432,10 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
     },
     // A saved tab of a host page the window does not offer (the Graph page, in a build with no graph history) is not brought back, and neither is an entry of a tab's history that names it: a window that has no page does not draw one.
     // graph-history: remove at publication (`HostPageDefinition.unavailable`).
-    restore: (route) => (hostPageOf(route)?.unavailable?.() === undefined ? route : false),
+    restore: (route) => {
+      const page = hostPageOf(route);
+      return page?.transient === true || page?.unavailable?.() !== undefined ? false : route;
+    },
     // A saved tab's face, as the host lets it stand: a build before the names saved the key in it, and a tab drawn while its plugin loads must say none (`restoredFace`).
     restoreFace: (face, route) => restoredContext(restoredFace(face, route, names), route, names),
     // The window opens no page of its own (decision A17: it is empty, and the session brings back what the user had): a home is a plugin's, asked for by its id.

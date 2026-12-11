@@ -24,6 +24,7 @@ import type { HistorySource } from './historyHost';
 import { PluginStore } from './pluginStore';
 import type { PortForwardNetwork } from './portForward';
 import { createRailLayout, hostRailClient, type RailControls } from './railLayout';
+import { observedResourceTransport } from './resourceSearch';
 import { useHashLink } from './route';
 import { useInstalledPlugins } from './useInstalledPlugins';
 import type { WindowService } from './windows';
@@ -302,6 +303,7 @@ export function PluginHostScreen({ statusItems }: { readonly statusItems?: React
               savedNotices={loaded.notices}
               scopes={loaded.scopes}
               connections={productionApi}
+              resourceSearch={observedResourceTransport}
               terminals={loaded.terminals}
               activity={activity.feed}
               networker={networker}

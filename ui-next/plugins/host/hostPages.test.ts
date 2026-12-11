@@ -242,17 +242,21 @@ describe('a host page the window does not offer', () => {
 });
 
 describe('the palette\'s commands for the host\'s pages', () => {
-  it('has exactly one command for each registered page: host.<id>, its title, the Window context and its glyph, placed after Previous tab', () => {
+  it('offers a command for each ordinary host page, but does not offer or restore a transient page', () => {
     registerHostPage(page('alpha', 'Alpha', 'layers'));
     registerHostPage(page('beta', 'Beta', 'server'));
+    registerHostPage({ ...page('verified-identity', 'Verified identity'), transient: true });
     const { plugins, contributions, tabs } = world();
     openTwo(tabs);
 
     const commands = commandsOf(paletteOver(tabs, contributions, plugins));
 
     const own = commands.filter((command) => command.command?.startsWith('host.') === true && !command.command.startsWith('host.tab.'));
-    expect(own).toEqual(allHostPages().map((registered) => ({ title: registered.title, context: 'Window', icon: registered.icon, command: `host.${registered.id}` })));
+    expect(own).toEqual(allHostPages().filter((registered) => registered.transient !== true)
+      .map((registered) => ({ title: registered.title, context: 'Window', icon: registered.icon, command: `host.${registered.id}` })));
     expect(own.map((command) => command.command)).toEqual(expect.arrayContaining(['host.alpha', 'host.beta']));
+    expect(commands.map((command) => command.command)).not.toContain('host.verified-identity');
+    expect(contributions.restore?.(route('verified-identity'))).toBe(false);
     const titles = commands.map((command) => command.title);
     expect(titles[0]).toBe('Close tab');
     expect(titles.indexOf('Alpha')).toBeGreaterThan(titles.indexOf('Previous tab'));
