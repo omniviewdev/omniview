@@ -119,7 +119,8 @@ func main() {
 func run() error {
 	short := flag.Bool("short", false, "1,000 documents and two rounds")
 	size := flag.Int("size", 0, "one corpus size: 1000, 20000, or 100000 (default: all)")
-	rounds := flag.Int("rounds", 0, "number of timed trace and mutation rounds")
+	const maxRounds = 1000
+	rounds := flag.Int("rounds", 0, "number of timed trace and mutation rounds (0 uses the default)")
 	raw := flag.Bool("raw", false, "include individual warm and mixed query samples")
 	engine := flag.String("arm", "", "run just one arm: scan, go, or bleve")
 	flag.Parse()
@@ -129,8 +130,8 @@ func run() error {
 	if *size != 0 && !slices.Contains(sizes, *size) {
 		return errors.New("-size must be 1000, 20000, or 100000")
 	}
-	if *rounds < 0 {
-		return errors.New("-rounds must be positive when supplied")
+	if *rounds < 0 || *rounds > maxRounds {
+		return fmt.Errorf("-rounds must be between 0 and %d", maxRounds)
 	}
 	if *rounds == 0 {
 		*rounds = 8
@@ -555,8 +556,7 @@ func benchmark(name string, size, rounds int, raw bool) error {
 	metadata["resource_cost"] = costs
 
 	err = func() error {
-		// Warm the fixed trace before timing it. Keep validation and sorting
-		// outside the measured query and mixed-workload phases.
+		// Prime the index before collecting warm-query samples.
 		samples := make([]sample, 0, rounds*len(trace))
 		for _, t := range trace {
 			t.Query.Limit = primaryLimit
@@ -581,7 +581,7 @@ func benchmark(name string, size, rounds int, raw bool) error {
 		if err != nil {
 			return err
 		}
-		costs["mixed_rounds"] = mixedPhase.finish(rounds)
+		costs["mixed_rounds_including_validation"] = mixedPhase.finish(rounds)
 		metadata["mixed_reads"] = summarize(mixedRun.readers, raw)
 		metadata["mutations"] = mixedRun.mutationMetrics()
 

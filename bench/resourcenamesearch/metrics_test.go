@@ -55,7 +55,10 @@ func TestPartialRecallDoesNotExcuseIncorrectOrder(t *testing.T) {
 	})
 	q := namesearch.Query{Text: "api-gateway", Limit: recallLimit}
 	want := namesearch.SelectAnalyzed(q, slices.Values(o.docs))
-	got := namesearch.Result{Limited: true, Hits: []namesearch.Hit{want.Hits[1], want.Hits[0]}}
+	got := namesearch.Result{Limited: true, Hits: []namesearch.Hit{
+		{ID: "ordinary", Tier: namesearch.Exact},
+		{ID: "used", Tier: namesearch.Exact},
+	}}
 	m, failures := o.compare("gateway", q, got, want)
 	if m.Recall != 1 || !slices.ContainsFunc(failures, func(err error) bool {
 		return strings.Contains(err.Error(), "out-of-order hits")

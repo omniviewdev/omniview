@@ -105,9 +105,8 @@ func (o searchOracle) compare(label string, q namesearch.Query, got, want namese
 	if len(got.Hits) > q.Limit {
 		failures = append(failures, fmt.Errorf("%q top-%d returned %d hits", label, q.Limit, len(got.Hits)))
 	}
-	if !slices.IsSortedFunc(got.Hits, namesearch.Compare) {
-		failures = append(failures, fmt.Errorf("%q top-%d returned out-of-order hits", label, q.Limit))
-	}
+	var previous namesearch.Hit
+	havePrevious, ordered := false, true
 	seen := make(map[string]bool, len(got.Hits))
 	for _, hit := range got.Hits {
 		i, ok := o.byID[hit.ID]
@@ -119,7 +118,16 @@ func (o searchOracle) compare(label string, q namesearch.Query, got, want namese
 		verified := namesearch.SelectAnalyzed(q, slices.Values(o.docs[i:i+1]))
 		if len(verified.Hits) != 1 || !sameHit(hit, verified.Hits[0]) {
 			failures = append(failures, fmt.Errorf("%q returned ineligible hit %q", label, hit.ID))
+			continue
 		}
+		current := verified.Hits[0]
+		if havePrevious && namesearch.Compare(previous, current) > 0 {
+			ordered = false
+		}
+		previous, havePrevious = current, true
+	}
+	if !ordered {
+		failures = append(failures, fmt.Errorf("%q top-%d returned out-of-order hits", label, q.Limit))
 	}
 	return m, failures
 }
