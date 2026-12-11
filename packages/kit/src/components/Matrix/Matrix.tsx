@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { memo, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import bars from '../../shared/placeholder.module.css';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
@@ -46,8 +46,6 @@ export type MatrixHeader = {
  * `height: 'fill'` uses the full block size of its parent or grid track. Give that track a definite height and allow it to shrink.
  * Neither mode stretches the table rows themselves. */
 export type MatrixViewport = ({ readonly maxRows: number; readonly height?: never } | { readonly height: 'fill'; readonly maxRows?: never }) & {
-  /** Join the block-start edge to a preceding surface. Its corners become square, but its full focus perimeter and divider remain. */
-  readonly joinedStart?: boolean | undefined;
   /** Identity of the accepted dataset (by `Object.is`). Change it to return to the top and rearm range/tail notifications without moving focus off the controls. Keep it stable when appending rows. */
   readonly resetKey?: unknown;
   /** Report mounted input indices including overscan after a range or disclosure change. The exclusive end of a collapsed group points just after its representative. */
@@ -78,7 +76,7 @@ export type MatrixProps = {
   readonly pending?: boolean | undefined;
   /** A caller-delayed, non-interactive status at the top or bottom edge of an existing matrix. It neither replaces rows nor consumes space. */
   readonly activity?: { readonly label: string; readonly placement: 'header' | 'tail' } | undefined;
-  /** A mark (or several) at a pair of ids, `null` for an unmarked pair (a dash), or `Matrix.notApplicable` when the relation is impossible (a shaded cell). Called once per pair; keep it cheap and without effects. */
+  /** A mark (or several) at a pair of ids, `null` for an unmarked pair (a dash), or `Matrix.notApplicable` when the relation is impossible (a shaded cell). Resolves mounted pairs; keep it cheap and without effects. */
   readonly cell: (row: string, column: string) => MatrixMark | readonly MatrixMark[] | 'not-applicable' | null;
 } & DataAttributes;
 
@@ -208,6 +206,28 @@ function GroupName({ group, closed, onToggle }: {
   }}><Icon name="chevron-right" />{name}</button>;
 }
 
+/** A window step changes the row span and positions, not the contents of retained rows. */
+const MatrixRowCells = memo(function MatrixRowCells({ row, columns, cell, windowed }: Pick<MatrixProps, 'columns' | 'cell'> & {
+  readonly row: MatrixHeader; readonly windowed: boolean;
+}) {
+  return <>
+    <th className={styles.rowHeader} scope="row" data-ov-part="row-header"><RowName header={row} /></th>
+    {columns.map((column) => {
+      const value = cell(row.id, column.id);
+      return value === Matrix.notApplicable ? (
+        <td key={column.id} className={styles.cell} data-ov-part="cell" data-ov-state={value} aria-label={`${row.label}, ${column.label}: not applicable`} data-ov-tip="Not applicable" />
+      ) : (
+        <td key={column.id} className={styles.cell} data-ov-part="cell">
+          {windowed && value !== null ? <div className={styles.windowFace} data-ov-part="window-face"
+            tabIndex={column.markSample === undefined && ('label' in value ? value.text && !value.details : value.length > 1) ? 0 : undefined}>
+            <Relation row={row} column={column} value={value} />
+          </div> : <Relation row={row} column={column} value={value} />}
+        </td>
+      );
+    })}
+  </>;
+});
+
 /** Render only the overlapping runs. A clipped row span keeps its own header as its group enters or leaves the window. */
 function MatrixRows({ rows, columns, cell, plan, start, end, onToggle, showRow, windowed }: Pick<MatrixProps, 'rows' | 'columns' | 'cell'> & {
   readonly plan: RowPlan; readonly start: number; readonly end: number; readonly onToggle: ((id: string) => void) | undefined;
@@ -237,22 +257,7 @@ function MatrixRows({ rows, columns, cell, plan, start, end, onToggle, showRow, 
               onToggle(id);
             }} />
           </th> : null}
-          {run.closed ? <td colSpan={1 + columns.length} aria-hidden="true" /> : <Fragment key={row.id}>
-            <th className={styles.rowHeader} scope="row" data-ov-part="row-header"><RowName header={row} /></th>
-            {columns.map((column) => {
-              const value = cell(row.id, column.id);
-              return value === Matrix.notApplicable ? (
-                <td key={column.id} className={styles.cell} data-ov-part="cell" data-ov-state={value} aria-label={`${row.label}, ${column.label}: not applicable`} data-ov-tip="Not applicable" />
-              ) : (
-                <td key={column.id} className={styles.cell} data-ov-part="cell">
-                  {windowed && value !== null ? <div className={styles.windowFace} data-ov-part="window-face"
-                    tabIndex={column.markSample === undefined && ('label' in value ? value.text && !value.details : value.length > 1) ? 0 : undefined}>
-                    <Relation row={row} column={column} value={value} />
-                  </div> : <Relation row={row} column={column} value={value} />}
-                </td>
-              );
-            })}
-          </Fragment>}
+          {run.closed ? <td colSpan={1 + columns.length} aria-hidden="true" /> : <MatrixRowCells key={row.id} row={row} columns={columns} cell={cell} windowed={windowed} />}
         </tr>
       );
       if (leading) {
@@ -300,7 +305,7 @@ function MatrixView({ label, corner, cornerControl, rows, columns, layout, colum
   return (
     <div {...dataAttributes(rest)} ref={viewport === undefined ? undefined : setRegion} className={styles.root} role="region" aria-label={label} tabIndex={0} data-ov-part="matrix" data-ov-layout={layout}
       data-ov-column-sizing={layout === 'expanded' ? columnSizing ?? 'stretch' : undefined} data-ov-controls={hasControl ? '' : undefined}
-      data-ov-windowed={viewport === undefined ? undefined : ''} data-ov-height={viewport?.height} data-ov-joined-start={viewport?.joinedStart ? '' : undefined} style={{ '--_max-rows': viewport?.maxRows }}>
+      data-ov-windowed={viewport === undefined ? undefined : ''} data-ov-height={viewport?.height} style={{ '--_max-rows': viewport?.maxRows }}>
       {viewport === undefined ? null : <span ref={probe} className={styles.probe} aria-hidden="true" />}
       {skeleton ? <span role="status" className={styles.visuallyHidden} aria-label={`Loading ${label}`}>Loading {label}</span> : null}
       {!skeleton && activity?.placement === 'header' ? <ActivityCue status={activity} /> : null}
@@ -324,7 +329,7 @@ function MatrixView({ label, corner, cornerControl, rows, columns, layout, colum
           </tr>
         </thead>
         {skeleton ? <Skeleton span={span} identities={grouped ? 2 : 1} /> : viewport !== undefined ? (
-          <MatrixWindow region={region} probe={probe} viewport={viewport} plan={plan} count={plan.count} span={span + (grouped ? 2 : 1)} loaded={rows.length} tail={rows.at(-1)?.id}>
+          <MatrixWindow region={region} probe={probe} viewport={viewport} plan={plan} span={span + (grouped ? 2 : 1)} loaded={rows.length} tail={rows.at(-1)?.id}>
             {body}
           </MatrixWindow>
         ) : showRows ? body(0, plan.count) : null}

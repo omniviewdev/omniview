@@ -12,7 +12,6 @@ type WindowProps = {
   readonly probe: RefObject<HTMLSpanElement | null>;
   readonly viewport: MatrixViewport;
   readonly plan: RowPlan;
-  readonly count: number;
   readonly tail: string | undefined;
   readonly loaded: number;
   readonly span: number;
@@ -24,7 +23,8 @@ function Spacer({ height, span, extent }: { readonly height: number; readonly sp
     style={{ '--_height': `${height}px`, '--_extent': extent === undefined ? undefined : `${extent}px` }} /></tr></tbody>;
 }
 
-export function MatrixWindow({ region, probe, viewport, plan, count, tail, loaded, span, children }: WindowProps) {
+export function MatrixWindow({ region, probe, viewport, plan, tail, loaded, span, children }: WindowProps) {
+  const { count } = plan;
   const height = useMeasure(probe, heightOf, 24);
   const { items, scrollToIndex } = useVirtualRows({ count, getScrollElement: () => region, rowHeight: height, overscan: OVERSCAN });
   const first = Math.min(count, items[0]?.index ?? 0);

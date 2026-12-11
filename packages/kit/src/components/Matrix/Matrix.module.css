@@ -70,11 +70,6 @@
     max-block-size: none;
   }
 
-  .root[data-ov-joined-start] {
-    border-start-start-radius: 0;
-    border-start-end-radius: 0;
-  }
-
   @media (forced-colors: active) {
     .root[data-ov-windowed]:focus-visible {
       outline: var(--_frame) solid Highlight;

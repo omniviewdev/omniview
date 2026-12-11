@@ -280,6 +280,15 @@ describe('Matrix headers', () => {
     expect(onEndReached).toHaveBeenCalledTimes(2);
   });
 
+  it('refreshes visible relations when the resolver changes and the header axes stay the same', () => {
+    const viewport = { maxRows: 4 };
+    const { rerender } = render(matrix({ viewport, cell: (row, column) => row === 'api' && column === 'tls' ? { label: 'Old relation' } : null }));
+    expect(screen.getByRole('img', { name: 'Old relation' })).toBeTruthy();
+    rerender(matrix({ viewport, cell: (row, column) => row === 'api' && column === 'tls' ? { label: 'New relation' } : null }));
+    expect(screen.queryByRole('img', { name: 'Old relation' })).toBeNull();
+    expect(screen.getByRole('img', { name: 'New relation' })).toBeTruthy();
+  });
+
   it('reports input row indices rather than folded offsets so that a visible group can fetch its next members', () => {
     const closed = { id: 'closed', label: 'Closed' };
     const open = { id: 'open', label: 'Open' };
@@ -331,7 +340,6 @@ describe('Matrix headers', () => {
     const rows = Array.from({ length: 400 }, (_, i) => ({ id: String(i), label: `Part ${String(i)}` }));
     const viewport = { height: 'fill' } as const;
     expectTypeOf<{ height: 'fill'; maxRows: number }>().not.toExtend<NonNullable<MatrixProps['viewport']>>();
-    expectTypeOf<{ joinedStart: true }>().not.toExtend<NonNullable<MatrixProps['viewport']>>();
     const cell = vi.fn<Cell>(() => null);
     const { rerender } = render(matrix({ viewport, rows, cell }));
     const frame = screen.getByRole('region', { name: 'Usage' });

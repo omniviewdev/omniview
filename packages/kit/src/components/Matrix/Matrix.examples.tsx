@@ -200,7 +200,7 @@ export function FillViewport() {
   return <div className={styles.pane}>
     <div className={styles.paneTools}><SegmentedControl label="Fill inventory" options={WINDOW_CHOICES} value={scope} onValueChange={setScope} /></div>
     <Matrix label="Inventory in the available space" corner="Source" rows={scope === 'all' ? INVENTORY : FEW_SOURCES} columns={ACTIONS}
-      layout="expanded" columnSizing="content" viewport={{ height: 'fill', joinedStart: true, resetKey: scope }} cell={() => SUPPORTED} />
+      layout="expanded" columnSizing="content" viewport={{ height: 'fill', resetKey: scope }} cell={() => SUPPORTED} />
   </div>;
 }
 

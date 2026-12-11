@@ -19,14 +19,13 @@
     grid-template-rows: auto minmax(0, 1fr);
     inline-size: 100%;
     block-size: clamp(140px, 50vh, 480px);
+    row-gap: var(--ov-spacing-4);
   }
 
   .paneTools {
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
     border: 1px solid var(--ov-border-subtle);
-    border-block-end: 0;
-    border-start-start-radius: var(--ov-radius-control);
-    border-start-end-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-control);
     background-color: var(--ov-bg-inline);
   }
 

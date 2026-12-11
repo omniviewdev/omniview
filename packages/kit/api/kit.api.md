@@ -2355,7 +2355,6 @@ export type MatrixViewport = ({
     readonly height: 'fill';
     readonly maxRows?: never;
 }) & {
-    readonly joinedStart?: boolean | undefined;
     readonly resetKey?: unknown;
     readonly onRangeChange?: ((startIndex: number, endExclusive: number) => void) | undefined;
     readonly endKey?: string | undefined;
