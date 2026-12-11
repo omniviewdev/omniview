@@ -13,14 +13,15 @@ const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme', phase: 'rea
 type SearchHit = {
   readonly handle: string; readonly name: string; readonly tier: string; readonly scopeValue: string;
   readonly pluginID: string; readonly connectionID: string; readonly resourceKey: string; readonly id: string; readonly addressKey: string;
+  readonly kindLabel?: string | undefined;
 };
 const hit = (handle: string, name: string, tier = 'exact', id = `object-${name}`): SearchHit => ({
   handle, name, tier, scopeValue: 'east', pluginID: 'acme', connectionID: 'north', resourceKey: 'catalog::v1::Widget', id,
-  addressKey: JSON.stringify(['omniview.address.v1', 'catalog', 'north', 'widget', [['area', 'east']], id]),
+  addressKey: JSON.stringify(['omniview.address.v1', 'catalog', 'north', 'catalog::v1::Widget', [['area', 'east']], id]),
 });
 const resolution = (item: SearchHit) => ({
   ...item, route: { connection: item.connectionID }, reference: {
-    address: { provider: 'catalog', authority: 'north', type: 'widget', scope: [{ dimension: 'area', value: item.scopeValue }], id: item.id },
+    address: { provider: 'catalog', authority: 'north', type: item.resourceKey, scope: [{ dimension: 'area', value: item.scopeValue }], id: item.id },
     incarnation: 'incarnation-1',
   },
 });
@@ -198,6 +199,24 @@ describe('observed resources through the host palette', () => {
     const calls = search.mock.calls.length;
     await advance(2000);
     expect(search).toHaveBeenCalledTimes(calls);
+  });
+
+  it.each([
+    ['Control assembly', 'Control assembly'],
+    [undefined, 'catalog::v1::Widget'],
+    [' ', 'catalog::v1::Widget'],
+  ])('shows catalog kind presentation %j or the intact native type', async (kindLabel, kind) => {
+    const item = { ...hit('opaque-pick', 'valve'), kindLabel };
+    mount({ search: async () => searchAnswer([item]), resolve: async () => resolution(item) });
+    show();
+    query('valve');
+    await advance(40);
+    expect(screen.getByRole('option', { name: /^Resource: valve,/ })).toHaveTextContent(kind);
+
+    enter();
+    await advance(0);
+    expect(screen.getByRole('heading', { name: 'valve' })).toBeVisible();
+    expect(screen.getByText(kind, { exact: true })).toBeVisible();
   });
 
   it('resolves the chosen identity, refuses a retired row, then opens only a read-only, transient identity page', async () => {

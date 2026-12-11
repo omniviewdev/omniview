@@ -17,8 +17,8 @@ export type TablistOptions = {
   readonly onClose?: ((id: string) => boolean) | undefined;
   /** The tab moves to an index of `ids`: Alt+Shift with an arrow, Home or End on a tab asks for it, and so does the pointer dropping one (`stripDrag.ts`), which says too, beside the separator of the pinned tabs, which side of it the drop is on (`pinned`). It answers whether the tab moved: the focus then stays on it. Absent: the strip can move a tab neither way. */
   readonly onMove?: ((id: string, to: number, pinned?: boolean) => boolean) | undefined;
-  /** The pointer takes a tab out of the strip (`stripDrag.ts`: 18 px below it, or outside the window): asked for the tab's way out, which is told where the pointer goes and how the drag ends there, and the strip outlines the page as the place it goes to. Absent: the drag puts the tab back. */
-  readonly onDragOut?: ((id: string) => DragOut) | undefined;
+  /** The pointer takes a tab out of the strip (`stripDrag.ts`: 18 px below it, or outside the window): asked for the tab's way out, which is told where the pointer goes and how the drag ends there, and the strip outlines the page as the place it goes to. If no way out is given, the drag puts the tab back. */
+  readonly onDragOut?: ((id: string) => DragOut | undefined) | undefined;
 };
 
 export type Tablist = {

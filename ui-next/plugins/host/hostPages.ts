@@ -55,7 +55,7 @@ export type HostPageDefinition = {
    * Whether the page is one tab in the whole window (ch16 S9, S26): Plugins is. Absent: it is. `false` is an ordinary tab, of which several may exist (Home), and the palette's command for it opens a new tab every time, as the design lab's does (`openHostPage`, `plain: 'new'`).
    */
   readonly singleton?: boolean | undefined;
-  /** Opened through a guarded, window-local action, never offered as a command or restored from a saved session. */
+  /** Opened through a guarded, window-local action. It is not offered as a command, transferred to another window, or restored from a saved session. */
   readonly transient?: true | undefined;
   /** How the shell presents the page: bounded `pane` by default, `document` to scroll it as a whole, or `split` when the page paints its own islands. */
   readonly layout?: ShellRegistration['layout'];

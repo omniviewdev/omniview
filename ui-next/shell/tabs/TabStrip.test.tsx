@@ -583,7 +583,7 @@ describe('dragging a tab with the pointer (ch16 S45, S56 to S59)', () => {
     const windows = () => {
       const way = { move: vi.fn<(x: number, y: number) => void>(), drop: vi.fn<(x: number, y: number) => void>(), cancel: vi.fn<() => void>() };
       const stop = vi.fn();
-      return { way, stop, others: () => [], moveToNew: vi.fn<TabWindows['moveToNew']>(() => ({ status: 'done' })), moveTo: vi.fn<TabWindows['moveTo']>(() => ({ status: 'noop' })), dragOut: vi.fn<TabWindows['dragOut']>(() => way), receive: vi.fn<TabWindows['receive']>(() => stop) };
+      return { way, stop, others: () => [], moveUnavailable: () => undefined, moveToNew: vi.fn<TabWindows['moveToNew']>(() => ({ status: 'done' })), moveTo: vi.fn<TabWindows['moveTo']>(() => ({ status: 'noop' })), dragOut: vi.fn<TabWindows['dragOut']>(() => way), receive: vi.fn<TabWindows['receive']>(() => stop) };
     };
 
     it('takes a tab out through them: asked for the way out when the pointer leaves the strip, told where it goes and where it is released, and the tab stays where it is until a window has it', async () => {
@@ -599,6 +599,18 @@ describe('dragging a tab with the pointer (ch16 S45, S56 to S59)', () => {
       expect(given.way.drop.mock.calls).toEqual([[300, 70]]);
       expect(h.titles()).toEqual(['Alpha', 'Beta', 'Gamma', 'Delta']);
       expect(document.querySelector('[data-tab-dragging], [data-dragging], [data-shell-part="tabDrag"]')).toBeNull();
+    });
+
+    it('keeps the tab and hides the drop outline when the window refuses to take it out', async () => {
+      const given = windows();
+      given.dragOut.mockReturnValue(undefined);
+      const { h } = mountDraggable(given);
+
+      await drag(/^Alpha/, 50, 300, 70);
+      const visible = document.querySelectorAll('[data-shell-part="tabDrag"] > :not([hidden])');
+      expect([...visible].map((part) => part.getAttribute('data-shell-part'))).toEqual(['tabGhost']);
+      release(300, 70);
+      expect(h.titles()).toEqual(['Alpha', 'Beta', 'Gamma', 'Delta']);
     });
 
     it('is the place a tab dragged in from another window lands, for as long as the strip is there: it marks the gap the point is over, answers the index the tab takes, and takes the marker away', () => {

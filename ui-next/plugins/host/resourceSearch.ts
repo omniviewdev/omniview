@@ -55,6 +55,7 @@ type Hit = {
   readonly connectionID: string;
   readonly id: string;
   readonly resourceKey: string;
+  readonly kindLabel: string | undefined;
   readonly name: string;
   readonly scopeValue: string;
   readonly addressKey: string;
@@ -81,16 +82,11 @@ function readHit(value: unknown): Hit | undefined {
     return undefined;
   }
 
-  const { handle, pluginID, connectionID, id, resourceKey, name, scopeValue, addressKey, tier } = value;
+  const { handle, pluginID, connectionID, id, resourceKey, kindLabel, name, scopeValue, addressKey, tier } = value;
   return shownText(handle) && shownText(pluginID) && shownText(connectionID) && shownText(id) && shownText(resourceKey) &&
     shownText(name) && typeof scopeValue === 'string' && shownText(addressKey)
-    ? { handle, pluginID, connectionID, id, resourceKey, name, scopeValue, addressKey, tier: typeof tier === 'string' ? tier : undefined }
+    ? { handle, pluginID, connectionID, id, resourceKey, kindLabel: shownText(kindLabel) ? kindLabel : undefined, name, scopeValue, addressKey, tier: typeof tier === 'string' ? tier : undefined }
     : undefined;
-}
-
-function kindOf(key: string): string {
-  const separator = key.lastIndexOf('::');
-  return separator === -1 || separator + 2 === key.length ? key : key.slice(separator + 2);
 }
 
 export function observedPluginName(plugins: PluginSource, id: string): string {
@@ -118,7 +114,7 @@ async function resolveObserved(transport: ObservedResourceTransport, handle: str
     return undefined;
   }
 
-  return { name: hit.name, identifierOnly: hit.name === hit.id, scopeValue: hit.scopeValue, kind: kindOf(hit.resourceKey), plugin: hit.pluginID, connection: hit.connectionID,
+  return { name: hit.name, identifierOnly: hit.name === hit.id, scopeValue: hit.scopeValue, kind: hit.kindLabel ?? address.type, plugin: hit.pluginID, connection: hit.connectionID,
     id: address.id, addressKey: hit.addressKey, provider: address.provider, type: address.type };
 }
 
@@ -166,7 +162,7 @@ export function observedResourceSource(transport: ObservedResourceTransport, plu
         const rank = RANK[tier] * terms + (terms > 1 && (tier === 'exact' || tier === 'prefix') ? 120 : 0);
         rows.push({
           id: hit.handle, kind: 'resource', title: hit.name, openRef: hit.handle, rank,
-          context: [hit.name === hit.id ? 'Identifier' : '', kindOf(hit.resourceKey), hit.scopeValue, connectionName?.(hit.pluginID, hit.connectionID), observedPluginName(plugins, hit.pluginID)].filter(Boolean).join(' · '),
+          context: [hit.name === hit.id ? 'Identifier' : '', hit.kindLabel ?? hit.resourceKey, hit.scopeValue, connectionName?.(hit.pluginID, hit.connectionID), observedPluginName(plugins, hit.pluginID)].filter(Boolean).join(' · '),
           icon: 'box', subject: { visual: resourceVisualKey(hit.addressKey), fallback: 'box' },
         });
       }

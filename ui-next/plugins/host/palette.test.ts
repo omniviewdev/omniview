@@ -393,7 +393,7 @@ describe('the pages source', () => {
   });
 
   it('says New window and opens the place in a window of its own on Shift+Enter where the app has windows', () => {
-    const windows: NonNullable<TabsStore['windows']> = { others: () => [], moveToNew: vi.fn(), moveTo: vi.fn(), dragOut: vi.fn(), receive: vi.fn() };
+    const windows: NonNullable<TabsStore['windows']> = { others: () => [], moveUnavailable: () => undefined, moveToNew: vi.fn(), moveTo: vi.fn(), dragOut: vi.fn(), receive: vi.fn() };
     const w = build({ tabs: (real) => ({ ...real, windows }) });
     w.store.open({ kind: 'goto' });
     expect(w.store.getSnapshot().hints.map((hint) => hint.label)).toEqual(['Open', 'Here', 'New tab', 'Background tab', 'New window']);

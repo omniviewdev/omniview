@@ -73,7 +73,7 @@ export function tabCommands({ tabs, platform, native, onNewTab }: Deps, id: TabI
   const others = state.order.length > 1 ? undefined : 'There is no other tab.';
   const { windows } = tabs;
   const elsewhere = windows?.others() ?? [];
-  const moveUnavailable = none ?? (tab?.flags.unsaved ? 'Discard the local draft before moving this tab.' : undefined);
+  const moveUnavailable = tab === undefined ? NO_TAB : windows?.moveUnavailable(tab.id);
   return {
     'new-right': {
       title: 'New tab to the right',
