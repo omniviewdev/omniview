@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { checkListener, command, until, WAIT } from './estate-inventory.lib.mjs';
+import { checkListener, command, summarizeGateReads, until, WAIT } from './estate-inventory.lib.mjs';
 
 const SECONDS = 5;
 const QUIET_MS = 1500;
@@ -207,31 +207,43 @@ export async function profileTrial({ kind, disabled, pageSize, host, home, gates
     console.log(`Overview-triggered snapshots started ${overlapped ? 'before' : 'after'} the last observed reviewed-shape page completed.`);
   }
 
-  const pagedRead = (event) => event.limit > 0 && !event.watch;
-  await until(() => gate.requests.every((event) => !pagedRead(event) ||
-    (event.done !== undefined && performance.now() - event.done >= QUIET_MS)), 'quiet enumeration period');
+  const teardownAt = performance.now();
+  const workload = await prepareSearch();
+  try {
+    await until(() => {
+      const quietBefore = performance.now() - QUIET_MS;
+      return gates.every(({ requests }) => requests.every(({ done, closed, watch }) => watch || (closed ?? done) <= quietBefore));
+    }, 'quiet upstream after closing provider pages');
+  } catch (error) {
+    const { unexpected } = summarizeGateReads(gates, teardownAt, performance.now());
+    throw new Error(`${error.message}: ${unexpected || 'no new GETs after teardown began'}`, { cause: error });
+  }
+  let retiredWatches = 0;
+  for (const { requests } of gates) {
+    for (const event of requests) {
+      if (event.watch && event.at < teardownAt && event.closed >= teardownAt) retiredWatches += 1;
+    }
+  }
+  console.log(`${label}: closed Overview and landing before idle/ranking; ${retiredWatches} existing Watch connection(s) closed during teardown/drain.`);
   const idleLabel = `idle-${state}`;
   const idle = await timedCapture(processes, {
     kind, home, label: idleLabel,
     workload: kind === 'trace' ? async () => ({ dumps: await snapshots(processes, home, idleLabel) }) : undefined,
   });
-  assert(!gate.requests.some((event) => pagedRead(event) && inWindow(event, idle.began, idle.ended)), `${kind} ${idleLabel} picked up paged reads`);
-  console.log(`${kind} ${idleLabel}: ${SECONDS}s captures; no paged GETs in shared window.`);
+  const idleReads = summarizeGateReads(gates, idle.began, idle.ended, { allowSourceHealth: true });
+  assert(!idleReads.unexpected, `${kind} ${idleLabel} control observed unexpected upstream GETs: ${idleReads.unexpected}`);
+  console.log(`${kind} ${idleLabel}: ${SECONDS}s no-input control on the ranking surface; no resource reads; ${idleReads.sourceProbes} source liveness probe(s).`);
 
   let ranking;
   const rankingLabel = `ranking-${state}`;
   if (kind === 'profile') {
-    const workload = await prepareSearch();
-    await until(() => {
-      const quietBefore = performance.now() - QUIET_MS;
-      return gates.every(({ requests }) => requests.every(({ done, watch }) => watch || done <= quietBefore));
-    }, 'quiet upstream before ranking');
+    // Same open palette and live connections as idle; only the input changes.
     ranking = await timedCapture(processes, { kind, home, label: rankingLabel, workload });
     assert(ranking.started - ranking.began <= MAX_START_SKEW_MS && ranking.finished <= ranking.ended,
       `${rankingLabel} did not complete in the shared capture`);
-    assert(gates.every(({ requests }) => !requests.some((event) => inWindow(event, ranking.began, ranking.ended))),
-      `${rankingLabel} observed an upstream GET during the capture`);
-    console.log(`${kind} ${rankingLabel}: ${ranking.count} settled browser searches in ${Math.round(ranking.finished - ranking.started)} ms of ${SECONDS}s captures; no upstream GETs. CPU samples are process-wide.`);
+    const reads = summarizeGateReads(gates, ranking.began, ranking.ended, { allowSourceHealth: true });
+    assert(!reads.unexpected, `${rankingLabel} observed unexpected upstream GETs: ${reads.unexpected}`);
+    console.log(`${kind} ${rankingLabel}: ${ranking.count} settled browser searches in ${Math.round(ranking.finished - ranking.started)} ms of ${SECONDS}s captures; no resource reads; ${reads.sourceProbes} source liveness probe(s). CPU samples are process-wide.`);
   }
 
   await decode({ kind, label, ...active, host, home });

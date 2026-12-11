@@ -115,8 +115,17 @@ async function fillSearch(page, input, query) {
 }
 
 async function prepareMeasuredSearch(page, disabled) {
-  // The landing keeps the started connection but does not drive Overview reads.
-  await tabs(page).getByRole('tab', { name: /^Kubernetes(?:,|$)/ }).click();
+  // Selecting another tab parks Overview; closing it retires its page sources.
+  // Close the landing too: it subscribes to per-connection facts.
+  const strip = tabs(page);
+  const overviewTab = strip.getByRole('tab', { selected: true });
+  const id = await overviewTab.getAttribute('data-tab-id');
+  assert(id, 'Cannot identify the Overview tab to retire its sources');
+  await overviewTab.press('Delete');
+  await strip.locator(`[role=tab][data-tab-id=${JSON.stringify(id)}]`).waitFor({ state: 'detached' });
+  const landing = strip.getByRole('tab', { name: /^Kubernetes(?:,|$)/ });
+  await landing.press('Delete');
+  await landing.waitFor({ state: 'detached' });
   const input = await openSearch(page);
   const queries = [
     [role.name, role],

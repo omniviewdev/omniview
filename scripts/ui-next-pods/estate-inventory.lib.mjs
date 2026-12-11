@@ -17,6 +17,11 @@ export const WAIT = 15_000;
 const CHANNEL = 'feature-ui-next';
 const KUBE_ROOTS = new Set(['api', 'apis', 'openapi', 'version', 'healthz', 'livez', 'readyz']);
 const DENIED_SEGMENTS = new Set(['exec', 'attach', 'portforward', 'proxy', 'secrets', 'token']);
+const READ_KINDS = new Set([
+  'pods', 'services', 'deployments', 'serviceaccounts', 'namespaces', 'clusterroles',
+  'nodes', 'customresourcedefinitions', 'apiservices',
+]);
+const MAX_REPORTED_READS = 8;
 
 export async function command(file, args, env, input) {
   const result = exec(file, args, { encoding: 'buffer', timeout: WAIT, maxBuffer: 32 << 20, env });
@@ -61,6 +66,48 @@ export function readPath(method, raw) {
   const [root, ...segments] = pathname.slice(1).split('/');
   if (!KUBE_ROOTS.has(root) || segments.some((part) => part === '.' || part === '..' || DENIED_SEGMENTS.has(part.toLowerCase()))) return null;
   return pathname;
+}
+
+function classifyRead({ pathname, watch, limit, continuation, hasResourceVersion, bare }) {
+  const [, root, ...route] = pathname.replace(/\/$/, '').split('/');
+  if (root === 'version') return bare ? 'bare version probe' : 'version probe';
+  if (root === 'openapi') return 'API discovery';
+  if (root !== 'api' && root !== 'apis') return 'health probe';
+  const target = route.slice(root === 'api' ? 1 : 2);
+  if (!target.length) return 'API discovery';
+  const namespaced = target[0] === 'namespaces' && target.length > 2;
+  const [resource, object] = namespaced ? target.slice(2) : target;
+  const kind = READ_KINDS.has(resource) ? resource : 'other';
+  const operation = watch ? 'Watch' : object ? 'Get' : continuation ? 'Continuation' : limit > 0 ? 'Paged List' : 'List';
+  return `${operation} ${kind} (${namespaced ? 'namespace' : 'cluster'}${hasResourceVersion ? ', rv set' : ''})`;
+}
+
+export function summarizeGateReads(gates, began, ended, { allowSourceHealth = false } = {}) {
+  const samples = [];
+  let count = 0;
+  let sourceProbes = 0;
+  for (const [index, { requests }] of gates.entries()) {
+    let sourceProbeSeen = false;
+    for (const event of requests) {
+      if (event.at < began || event.at > ended) continue;
+      // The plugin's following-source monitor issues a bare /version GET every
+      // 8–12 s. Client-go REST reads send Accept. Only excuse one such probe
+      // from a route that already had a live watch before this 5 s window.
+      if (allowSourceHealth && !sourceProbeSeen && event.pathname === '/version' && event.bare && event.status === 200 &&
+          requests.some((prior) => prior.watch && prior.status === 200 && prior.at < began &&
+            (prior.closed ?? prior.done ?? Infinity) > event.at)) {
+        sourceProbeSeen = true;
+        sourceProbes += 1;
+        continue;
+      }
+      count += 1;
+      if (samples.length < MAX_REPORTED_READS) {
+        samples.push(`route ${index + 1} +${Math.round(event.at - began)}ms ${classifyRead(event)} HTTP ${event.status ?? 'pending'}`);
+      }
+    }
+  }
+  const unexpected = count ? `${count} request(s): ${samples.join('; ')}${count > samples.length ? '; …' : ''}` : '';
+  return { unexpected, sourceProbes };
 }
 
 async function listen(server) {
@@ -132,6 +179,8 @@ export async function openKind(home) {
         const event = {
           pathname, at: performance.now(), limit: Number(searchParams.get('limit')),
           watch: searchParams.get('watch') === 'true', continuation: searchParams.has('continue'),
+          hasResourceVersion: searchParams.has('resourceVersion'),
+          bare: incoming.url === pathname && incoming.headers.accept === undefined,
         };
         requests.push(event);
         const headers = {};
@@ -150,7 +199,10 @@ export async function openKind(home) {
           response.on('error', () => outgoing.destroy());
         });
         outgoing.on('finish', () => { event.done = performance.now(); });
-        outgoing.on('close', () => req.destroy());
+        outgoing.on('close', () => {
+          event.closed = performance.now();
+          req.destroy();
+        });
         req.on('error', () => {
           if (!outgoing.headersSent) outgoing.writeHead(502).end();
           else outgoing.destroy();
