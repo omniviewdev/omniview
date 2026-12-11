@@ -86,11 +86,12 @@ func (k observedSearchScopeKey) target() invocation.Target {
 }
 
 type observedSearchScope struct {
-	key           observedSearchScopeKey
-	rows          int
-	limitedUntil  time.Time
-	liveOmissions map[string]observedSearchOmittedMembers
-	omissionOnly  bool
+	key            observedSearchScopeKey
+	navigationKind string
+	rows           int
+	limitedUntil   time.Time
+	liveOmissions  map[string]observedSearchOmittedMembers
+	omissionOnly   bool
 }
 
 type observedSearchEvidence struct {
@@ -542,6 +543,12 @@ func (a *observedSearchActor) scopeLocked(now time.Time, key observedSearchScope
 		scope = new(observedSearchScope)
 		scope.key = key
 	}
+	// Match the shell's type visual key using the admitted native catalog.
+	// Never derive this identity from a kind label or plugin ID.
+	const typeVisualPrefix = "type:"
+	if len(typeVisualPrefix)+len(key.provider)+1+len(key.resourceKey) <= maxObservedTypeVisualKey {
+		scope.navigationKind = typeVisualPrefix + key.provider + "/" + key.resourceKey
+	}
 	scope.omissionOnly = false
 	a.scopes[key] = scope
 	a.scopeCount++
@@ -727,6 +734,7 @@ func (st *observedSearchStore) indexNameLocked(row *observedSearchRecord, proof 
 	var document namesearch.Document
 	document.ID, document.StableKey, document.Name = handle, row.stableKey, proof.name
 	document.Plugin, document.Connection, document.Kind, document.Namespace = key.pluginID, key.connectionID, key.resourceKey, row.scopeValue
+	document.NavigationKind = proof.scope.navigationKind
 	document.Aliases.Kind = key.kindName
 	if !actor.index.Upsert(document) {
 		return false

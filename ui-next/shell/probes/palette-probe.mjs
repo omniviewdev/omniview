@@ -24,6 +24,7 @@
 //              (an axis follows the TEXT OF A KEY: the Search control, its glyph and its hint, and the footer's keys). A key is written for the platform (the Command sign and K on a Mac, Ctrl+K on Linux and Windows)
 //              and the mock was measured on a Mac, so the widths of those boxes are not compared on any platform: their heights, edges and gaps are. `keyWidths` keeps both widths (a Linux page here gives the
 //              runner's widths exactly) and `keyFonts` (Chromium) the fonts that draw the keys, as the evidence of why
+//              The observed search adds a scene with colliding names, catalog glyphs, and long text, also at a narrow 540 px browser viewport.
 //   paint      the fill, edge, colour, radius and weight of the frame, the input, the kinds, the heading, the active row and another, the context, the glyph, the band, the footer, its keys and the Search
 //              control, exactly
 //   keyboard   with real key presses: the chord opens it and the focus is in the input; Down, Up, PageDown, PageUp, Home, End; Enter opens and Command or Control Enter opens in the background; Escape
@@ -300,6 +301,19 @@ async function platformFontsOf(page) {
   }
 }
 
+/** The palette has 112 px more room for identities; its vertical tracks and within-frame offsets are unchanged. */
+function resizedReference(parts) {
+  const adjusted = { ...parts };
+  for (const [names, offset, added] of [
+    [['frame', 'input', 'kinds', 'results', 'note', 'group', 'label', 'row', 'rowText', 'band', 'foot'], -56, 112],
+    [['glyph', 'glyphSvg', 'chips', 'chip', 'kind', 'rowIcon', 'hint'], -56, 0],
+    [['rowBody', 'rowMeta'], 56, 0],
+  ]) {
+    for (const name of names) adjusted[name] = parts[name].map(([x, y, width, height]) => [x + offset, y, width + added, height]);
+  }
+  return adjusted;
+}
+
 async function geometry(browser, engine, viewportName, viewport, origin, only) {
   const rows = reference.data[engine][viewportName];
   for (const scene of only ?? Object.keys(SCENES)) {
@@ -313,7 +327,7 @@ async function geometry(browser, engine, viewportName, viewport, origin, only) {
         if (!names.some((name) => name?.startsWith(wanted))) fail(`geometry ${where}`, `ranked list does not contain ${wanted}: ${JSON.stringify(names)}`);
       }
     }
-    const result = compareScene(where, scene, rows[scene].parts, shellParts);
+    const result = compareScene(where, scene, resizedReference(rows[scene].parts), shellParts);
     for (const problem of result.problems) fail(`geometry ${where}`, problem);
     const paint = compareStyles(rows[scene].styles, shellStyles, scene);
     for (const problem of paint) fail(`paint ${where}`, problem);
@@ -336,6 +350,77 @@ async function geometry(browser, engine, viewportName, viewport, origin, only) {
     for (const error of errors) fail(`errors ${where}`, error);
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `palette-${scene}-${engine}-${viewportName}.png`) });
     await context.close();
+  }
+}
+
+/** Compare resource metadata in a mixed list. Unlike the mock, these rows use catalog visuals and can run in a narrow browser window. */
+async function observedGeometry(browser, engine, viewportName, viewport, origin) {
+  for (const scoped of [false, true]) {
+    const scene = scoped ? 'resources-scoped' : 'resources';
+    const where = `${engine} ${viewportName} ${scene}`;
+    const { page, context, errors } = await open(browser, fixtureUrl(origin, 'case=resources'), viewport);
+    try {
+      if (scoped) await page.evaluate(() => { window.__scoped = true; });
+      await openPalette(page);
+      await page.keyboard.insertText('widget');
+      const resources = page.locator('[data-palette-part="row"][data-kind="resource"]');
+      await resources.first().waitFor({ timeout: 2_500 });
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `palette-${scene}-${engine}-${viewportName}.png`) });
+      const readRows = () => resources.evaluateAll((rows) => rows.map((row) => {
+        const part = (name) => row.querySelector(`[data-palette-part="${name}"]`);
+        const identity = part('identity');
+        const glyph = part('type-glyph');
+        const kind = part('resource-kind');
+        const scope = part('resource-scope');
+        const connection = part('resource-connection');
+        const text = part('text');
+        const rowBox = row.getBoundingClientRect();
+        const cells = [text, glyph, kind, scope, connection].filter(Boolean);
+        const boxes = cells.map((cell) => cell.getBoundingClientRect());
+        return {
+          label: row.getAttribute('aria-label'),
+          metadata: [kind?.textContent, scope?.textContent ?? '', connection?.textContent ?? '', glyph?.querySelector('svg')?.getAttribute('data-ov-glyph')],
+          grouped: [glyph, kind, scope].every((cell) => cell === null || identity?.contains(cell)) && (connection === null || !identity?.contains(connection)),
+          fits: boxes.every((box, index) => box.width > 0 && box.left >= rowBox.left && box.right <= rowBox.right && (index === 0 || boxes[index - 1].right <= box.left)),
+          clipped: cells.filter((cell) => cell.scrollWidth > cell.clientWidth).map((cell) => getComputedStyle(cell).textOverflow),
+        };
+      }));
+      const sets = await readRows();
+      const expectations = [
+        ['Control Assembly', 'east', scoped ? '' : 'Northern lab', 'layers'],
+        ['Signal Relay', 'east', scoped ? '' : 'Northern lab', 'network'],
+        ['Control Assembly', 'west', scoped ? '' : 'Northern lab', 'layers'],
+        ...(scoped ? [] : [
+          ['Control Assembly', 'east', 'Southern lab', 'layers'],
+          ['example/undocumented', '', 'unlisted', 'box'],
+        ]),
+      ];
+      for (const [kind, scope, connection, glyph] of expectations) {
+        const label = ['Resource: widget', kind, scope, connection].filter(Boolean).join(', ');
+        const found = sets.filter((row) => row.label === label && row.metadata.every((value, index) => value === [kind, scope, connection, glyph][index]));
+        if (found.length !== 1 || !found[0].grouped) fail(`geometry ${where}`, `expected one ${label} with ${glyph} beside its kind and scope; saw ${JSON.stringify(sets)}`);
+      }
+      if (!sets.every((row) => row.fits)) fail(`geometry ${where}`, 'resource metadata overlaps or escapes its row');
+      if (!scoped) {
+        await page.getByRole('tab', { name: 'Go to' }).click();
+        await page.getByRole('option', { name: /^Resource: widget-long/ }).waitFor({ timeout: 2_500 });
+        const long = (await readRows()).find((row) => row.label.startsWith('Resource: widget-long'));
+        if (long === undefined || !long.fits || long.clipped.length !== 4 || !long.clipped.every((mode) => mode === 'ellipsis')) {
+          fail(`geometry ${where}`, 'long resource title, kind, scope and connection must each ellipsize');
+        }
+      }
+      if (viewport.width < 752) {
+        const frame = await page.locator('[data-palette-part="frame"]').boundingBox();
+        const field = await page.locator('[data-palette-part="input"]').boundingBox();
+        if (frame.x !== 16 || frame.width !== viewport.width - 32 || field.x + field.width > frame.x + frame.width) {
+          fail(`geometry ${where}`, 'narrow palette needs working input and an inset on both edges');
+        }
+      }
+      for (const error of errors) fail(`errors ${where}`, error);
+    } finally {
+      await context.close();
+    }
   }
 }
 
@@ -559,6 +644,63 @@ async function keyboard(browser, engine, viewportName, viewport, origin, control
   await context.close();
 }
 
+/** Sample each visible frame while a real key waits for the resolver and the tab model replaces the current route. */
+async function activationPaint(browser, engine, viewportName, viewport, origin) {
+  const where = `activation ${engine} ${viewportName}`;
+  const { page, context, errors } = await open(browser, fixtureUrl(origin, 'case=activation'), viewport);
+  try {
+    await page.keyboard.press(await chordOf(page));
+    await page.getByRole('combobox').fill('valve');
+    const rows = page.locator('dialog [data-palette-row]');
+    await rows.nth(1).waitFor({ timeout: 3000 });
+    const before = await page.evaluate(() => {
+      const sample = () => ({
+        active: document.querySelector('dialog[open] [role=combobox]')?.getAttribute('aria-activedescendant') ?? null,
+        rows: [...document.querySelectorAll('dialog[open] [data-palette-row]')].map((row) => ({
+          id: row.id,
+          selected: row.getAttribute('aria-selected'),
+          fill: getComputedStyle(row).backgroundColor,
+          top: row.getBoundingClientRect().top,
+        })),
+      });
+      const frames = [];
+      window.__activationPaint = frames;
+      requestAnimationFrame(function tick() {
+        if (document.querySelector('dialog[open]') !== null) {
+          frames.push(sample());
+          requestAnimationFrame(tick);
+        }
+      });
+      return sample();
+    });
+    if (before.rows.length !== 2 || before.active !== before.rows[0].id || before.rows[0].fill === before.rows[1].fill) {
+      fail(where, `expected the first of two rows selected and painted before Enter: ${JSON.stringify(before)}`);
+      return;
+    }
+
+    await page.keyboard.press('Enter');
+    await rows.nth(1).hover({ timeout: 3000 });
+    await page.keyboard.press('ArrowDown');
+    // Wait for an actual browser frame with the resolver still held, then let native navigation dismiss the modal.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.evaluate(() => window.__releaseActivation());
+    await page.locator('dialog[open]').waitFor({ state: 'hidden', timeout: 3000 });
+    await page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab', { selected: true }).filter({ hasText: 'Gadgets' }).waitFor({ timeout: 3000 });
+
+    const frames = await page.evaluate(() => window.__activationPaint);
+    const expected = JSON.stringify(before);
+    const changed = frames.find((frame) => JSON.stringify(frame) !== expected);
+    if (frames.length === 0 || changed !== undefined) {
+      fail(where, `selection or paint changed before dismissal: expected ${expected}, got ${JSON.stringify(changed ?? [])}`);
+    }
+
+    console.log(`${where}: ${frames.length} sampled frames through dismissal`);
+    for (const error of errors) fail(where, error);
+  } finally {
+    await context.close();
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------
 // The states a user can be in, and what each says to a screen reader.
 /** axe over the document, or over the part of it a selector names (the closed window has findings of the page that are the shell's, not the palette's: its top row is what this step adds to it). */
@@ -642,7 +784,7 @@ async function states(browser, engine, viewportName, viewport, origin, axe) {
 // The negative controls: one perturbation of one measured value, made in the page after it loaded (or, for the keys, in what is pressed). The probe must see it. With NEGATIVE_CONTROL the exit
 // code is 0 when it did.
 const PERTURBATIONS = {
-  'frame-width': { css: '[data-palette-part="frame"] { inline-size: 643px !important; }', sections: ['geometry'], scenes: ['empty'], expected: /^geometry .* empty: frame\[w\]/ },
+  'frame-width': { css: '[data-palette-part="frame"] { inline-size: 755px !important; }', sections: ['geometry'], scenes: ['empty'], expected: /^geometry .* empty: frame\[w\]/ },
   'row-height': { css: '[data-palette-part="row"] { block-size: 26px !important; min-block-size: 26px !important; }', sections: ['geometry'], scenes: ['empty'], expected: /^geometry .* empty: row 1\[h\]/ },
   'foot-height': { css: '[data-palette-part="foot"] { block-size: 36px !important; }', sections: ['geometry'], scenes: ['empty'], expected: /^geometry .* empty: foot\[h\]/ },
   'search-place': { css: '[data-shell-part="search"] { transform: translateX(-4px) !important; }', sections: ['geometry'], scenes: ['closed'], expected: /^geometry .* closed: search right edge\[x\]/ },
@@ -670,7 +812,7 @@ const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
 if (CONTROL !== '' && PERTURBATIONS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);
 
 // ---------------------------------------------------------------------------------------------------------------------------
-/** SECTIONS=geometry,keyboard,states,perf,plugins runs some of them: the default is the first four. The plugins' section is palette-plugins-probe.mjs (the same code, a script of its own so that CI runs it in a shard of its own). */
+/** SECTIONS selects checks. `resources` and `activation` isolate observed-result geometry or deferred-open paint. */
 const SECTIONS = (process.env.SECTIONS ?? 'geometry,keyboard,states,perf').split(',');
 const pluginParts = CONTROL === '' ? process.env.PARTS?.split(',') : PERTURBATIONS[CONTROL].parts;
 const wants = (section) => (CONTROL === '' ? SECTIONS.includes(section) : PERTURBATIONS[CONTROL].sections.includes(section));
@@ -714,7 +856,14 @@ for (const engineName of CONTROL === '' ? engineNames : [process.env.ENGINES ===
       }
       await geometry(browser, engineName, viewportName, viewport, production.origin, CONTROL === '' ? undefined : PERTURBATIONS[CONTROL].scenes);
     }
+    if (CONTROL === '' && (wants('geometry') || wants('resources'))) {
+      await observedGeometry(browser, engineName, viewportName, viewport, production.origin);
+      if (viewportName === viewportNames[0]) await observedGeometry(browser, engineName, '540x720', { width: 540, height: 720 }, production.origin);
+    }
     if (wants('keyboard')) await keyboard(browser, engineName, viewportName, viewport, production.origin, CONTROL);
+    if (CONTROL === '' && (wants('keyboard') || wants('activation'))) {
+      await activationPaint(browser, engineName, viewportName, viewport, production.origin);
+    }
     if (wants('states')) await states(browser, engineName, viewportName, viewport, production.origin, axe);
     if (wants('perf')) {
       const { perf } = await import('./palette-perf.mjs');

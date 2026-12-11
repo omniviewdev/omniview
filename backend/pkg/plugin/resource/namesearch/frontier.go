@@ -135,9 +135,11 @@ func (f *exactFacet) blockMask(block uint32) uint64 {
 }
 
 type preferredRoute struct {
-	first  exactFacet
-	second exactFacet
-	scope  exactFacet
+	first      exactFacet
+	second     exactFacet
+	scope      exactFacet
+	active     postingProbe
+	activeRank uint8
 }
 
 func (p *preferredRoute) best(block uint32, mask uint64) (uint64, uint8) {
@@ -149,10 +151,52 @@ func (p *preferredRoute) best(block uint32, mask uint64) (uint64, uint8) {
 	if route == 0 {
 		return mask, 0
 	}
+	affinity := uint8(hostRouteAffinity * hostRouteRankWeight)
 	if scope := route & p.scope.blockMask(block); scope != 0 {
-		return scope, hostScopeAffinity
+		route, affinity = scope, hostScopeAffinity*hostRouteRankWeight
 	}
-	return route, hostRouteAffinity
+	if active := route & p.active.blockMask(block); active != 0 {
+		return active, affinity + hostKindRankWeight + p.activeRank
+	}
+	return route, affinity
+}
+
+type preferredKinds struct {
+	// High postings grow from the front, low postings from the back.
+	// compileQuery bounds their combined count.
+	lists     [MaxKindPriorities]*posting
+	high, low int
+}
+
+func (p *preferredKinds) add(list *posting, priority KindPriority) {
+	switch priority {
+	case HighKindPriority:
+		p.lists[p.high] = list
+		p.high++
+	case LowKindPriority:
+		p.low++
+		p.lists[len(p.lists)-p.low] = list
+	}
+}
+
+// Find the best priority within the winning route, scope and active-kind
+// mask. A slot has only one native kind, so high and low cannot overlap.
+func (p *preferredKinds) best(block uint32, mask uint64) (uint64, uint8) {
+	var high uint64
+	for _, list := range p.lists[:p.high] {
+		high |= list.blockMask(block) & mask
+	}
+	if high != 0 {
+		return high, kindRankHigh
+	}
+	neutral := mask
+	for _, list := range p.lists[len(p.lists)-p.low:] {
+		neutral &^= list.blockMask(block)
+	}
+	if neutral != 0 {
+		return neutral, kindRankNormal
+	}
+	return mask, kindRankLow
 }
 
 type rankCursor struct {
@@ -168,6 +212,14 @@ func (r *retrieval) cursor(block uint32, mask uint64, route *preferredRoute) ran
 	var affinity uint8
 	if r.plan.profile == HostContextProfile {
 		top, affinity = route.best(block, mask)
+		// The active-kind mask already has a single kind's rank.
+		if affinity&hostKindRankWeight == 0 {
+			priority := uint8(kindRankNormal)
+			if affinity != 0 || r.plan.plugin != "" {
+				top, priority = r.kinds.best(block, top)
+			}
+			affinity += priority
+		}
 	} else {
 		top, affinity = r.bestFoldedAffinity(block, mask)
 	}
@@ -259,6 +311,12 @@ func (r *retrieval) rankMask(w word, driver, anchor *posting, implied bool, matc
 	mask := match.restrict(w.index, w.mask)
 	if anchor != driver {
 		mask &= anchor.blockMask(w.index)
+	}
+	if plugin := r.pluginFilter.include.list; plugin != nil {
+		if plugin != driver {
+			mask &= plugin.blockMask(w.index)
+		}
+		mask &^= r.pluginFilter.exclude.list.blockMask(w.index)
 	}
 	for _, f := range r.filterLists[:len(r.plan.filters)] {
 		if mask == 0 {

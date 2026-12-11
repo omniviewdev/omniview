@@ -103,7 +103,7 @@ import { panelHostsOf } from './panelHost';
 import { historyHostsOf, useHistory, type HistoryHosts, type HistorySource } from './historyHost';
 import { watchRecordingNotice } from './recordingNotice';
 import { createResourceShells } from './resourceShells';
-import { openObservedResource, type ObservedRankingContext, type ObservedResourceTransport } from './resourceSearch';
+import { activeResourceTypeOf, createObservedKindHints, openObservedResource, type ObservedRankingContext, type ObservedResourceTransport } from './resourceSearch';
 import { contextResolver } from './tabContext';
 import { createResourceDeletes, deleteIdentity, listDeleteActions, listRowWitness, matchesDeleteSelection, ResourceDeleteQuestion, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
 import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './terminalExtensionMenu';
@@ -374,7 +374,8 @@ function observedRankingContext(tabs: TabsStore, ownerOf: (plugin: string) => Pl
     return undefined;
   }
 
-  const context = { pluginID, connectionID };
+  const activeTypeVisualKey = activeResourceTypeOf(page);
+  const context = { pluginID, connectionID, ...(activeTypeVisualKey === undefined ? {} : { activeTypeVisualKey }) };
   const dimensions = contribution.scopes;
   if (dimensions === undefined || dimensions.length === 0) {
     return context;
@@ -677,6 +678,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     transport: resourceSearch,
     context: {
       read: () => observedRankingContext(tabs, ownerOf, connections, scopes?.saved.store),
+      kindHints: createObservedKindHints(ownerOf),
       subscribe: (listener: () => void) => {
         const stops = [tabs.subscribe(listener), plugins.subscribe(listener), connections?.store.subscribe(listener), scopes?.saved.store.subscribe(listener)];
         return () => {

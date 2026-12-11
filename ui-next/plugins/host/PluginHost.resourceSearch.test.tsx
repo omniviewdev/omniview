@@ -1,8 +1,8 @@
 import { typeVisualKey } from '@omniviewdev/runtime/ui/v1';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DetailPageV1 } from '../contract/v1';
-import { acme, startedOn } from '../testing';
+import type { DetailPageV1, FilterListPageV1, PaletteV1 } from '../contract/v1';
+import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
 import { HOME_ROUTE } from './hostPages';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import * as palette from './palette';
@@ -101,19 +101,27 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('draws only the connection and optional scope as separate resource metadata', async () => {
+it('distinguishes identical resource names by catalog kind, scope, and connection', async () => {
   const scoped = { ...hit('scoped', 'valve', 'exact', 'valve'), kindLabel: 'Control assembly' };
-  const unscoped = { ...hit('unscoped', 'valve-global', 'prefix'), scopeValue: ' ', connectionID: 'west' };
-  mount({ search: async () => searchAnswer([scoped, unscoped]), resolve: async () => undefined });
+  const otherKind = { ...scoped, handle: 'different-kind', resourceKey: 'catalog::v1::Relay', kindLabel: 'Signal relay' };
+  const otherScope = { ...scoped, handle: 'different-scope', scopeValue: 'west' };
+  const otherConnection = { ...scoped, handle: 'different-connection', connectionID: 'south' };
+  const unscoped = { ...hit('unscoped', 'valve-global', 'prefix'), kindLabel: ' ', scopeValue: ' ', connectionID: 'west' };
+  mount({ search: async () => searchAnswer([scoped, otherKind, otherScope, otherConnection, unscoped]), resolve: async () => undefined });
   show();
   query('valve');
   await advance(40);
 
-  const scopedRow = screen.getByRole('option', { name: 'Resource: valve, north, east' });
-  expect(within(scopedRow).getByText('north')).toBeVisible();
+  const scopedRow = screen.getByRole('option', { name: 'Resource: valve, Control assembly, east, north' });
+  expect(within(scopedRow).getByText('Control assembly')).toBeVisible();
   expect(within(scopedRow).getByText('east')).toBeVisible();
-  expect(scopedRow).toHaveTextContent(/^valve north east$/);
-  expect(screen.getByRole('option', { name: 'Resource: valve-global, west' })).toHaveTextContent(/^valve-global west$/);
+  expect(within(scopedRow).getByText('north')).toBeVisible();
+  for (const name of ['Signal relay, east, north', 'Control assembly, west, north', 'Control assembly, east, south']) {
+    expect(screen.getByRole('option', { name: `Resource: valve, ${name}` })).toBeVisible();
+  }
+
+  const unscopedRow = screen.getByRole('option', { name: 'Resource: valve-global, catalog::v1::Widget, west' });
+  expect(within(unscopedRow).getByText('catalog::v1::Widget')).toBeVisible();
 });
 
 describe('observed resources through the host palette', () => {
@@ -312,6 +320,132 @@ describe('observed resources through the host palette', () => {
     expect(search.mock.lastCall?.[2].rankingContext).toEqual({ pluginID: 'acme', connectionID: 'north', scopeDimension: 'zone', scopeValue: 'outer' });
   });
 
+  it('refreshes when the active kind changes on the same connection and drops it on an unbound list', async () => {
+    const gadgetType = typeVisualKey('catalog', 'catalog::v1::Gadget');
+    const widgetType = typeVisualKey('catalog', 'catalog::v1::Widget');
+    const base = widgetPage('Gadgets', answering(WIDGETS, 'Gadgets'));
+    const { title, nouns, lines, columns, getRowKey, searchText } = base.definition;
+    const gadgets: FilterListPageV1<Widget> = {
+      kind: 'filter-list',
+      resourceType: gadgetType,
+      definition: { title, nouns, lines, columns, getRowKey, searchText, filters: { fields: [{ id: 'name', label: 'Name', kind: 'string', suggest: 'observed', read: row => row.name }] } },
+      usePage: (context) => {
+        const { frame, source } = base.usePage(context);
+        return { frame, source: { ...source, filtering: { contextKey: 'north', access: 'readable', received: 'snapshot', enumeration: 'exhausted' } } };
+      },
+    };
+    const priorities = { [gadgetType]: 'high', [widgetType]: 'low' } as const;
+    const contribution = acme({
+      pages: { ...acmeEntry.contribution.pages, gadgets, 'widget-inspector': widgetDetail },
+      palette: { resourcePriorities: priorities },
+    });
+    const late = deferred<unknown>();
+    const search = vi.fn<ObservedResourceTransport['search']>(async () => searchAnswer([]))
+      .mockImplementationOnce(async () => late.promise);
+    const { tabs, store } = mount({ search, resolve: async () => undefined }, false, [{ ...acmeEntry, contribution }]);
+    const open = (page: string, params: Record<string, string> = {}) => {
+      act(() => {
+        tabs.open({ route: { plugin: 'acme', contribution: page, params: { connection: 'north', ...params } } }, { how: 'new' });
+      });
+    };
+
+    open('gadgets');
+    show();
+    act(() => {
+      store.clearChips();
+    });
+    query('pump');
+    await advance(40);
+    const first = search.mock.lastCall;
+    const rankingContext = { pluginID: 'acme', connectionID: 'north' };
+    const kindHints = { acme: { priorities } };
+    expect(first?.[2]).toEqual({ rankingContext: { ...rankingContext, activeTypeVisualKey: gadgetType }, kindHints });
+
+    open('widget-inspector', { serial: 'pump', area: 'east' });
+    await advance(40);
+    expect(first?.[3].aborted).toBe(true);
+    expect(search.mock.lastCall?.[2]).toEqual({ rankingContext: { ...rankingContext, activeTypeVisualKey: widgetType }, kindHints });
+    await act(async () => {
+      late.resolve(searchAnswer([hit('late', 'pump')]));
+    });
+    expect(screen.queryByRole('option', { name: /^Resource: pump,/ })).not.toBeInTheDocument();
+
+    open('widgets');
+    await advance(40);
+    expect(search.mock.lastCall?.[2]).toEqual({ rankingContext, kindHints });
+  });
+
+  it.each([false, true])('keeps invalid metadata neutral (oversized declaration: %s)', async (oversized) => {
+    const widgetType = typeVisualKey('catalog', 'catalog::v1::Widget');
+    const longType = typeVisualKey('catalog', '台'.repeat(350));
+    const resourcePriorities = oversized ? Object.fromEntries(Array.from({ length: 65 }, (_, index) => [
+      typeVisualKey('catalog', `catalog::v1::Type${String(index)}`), 'high',
+    ] as const)) : {
+      [widgetType]: 'high', [longType]: 'high', widgets: 'high',
+      [typeVisualKey('catalog', 'neutral')]: 'normal',
+      [typeVisualKey('catalog', 'invalid-band')]: 'urgent',
+    };
+    const contribution = acme({
+      pages: { ...acmeEntry.contribution.pages, widgets: { ...widgetPage('Widgets', answering(WIDGETS)), resourceType: longType } },
+      palette: { resourcePriorities: resourcePriorities as PaletteV1['resourcePriorities'] },
+    });
+    const search = vi.fn<ObservedResourceTransport['search']>(async () => searchAnswer([]));
+    const { tabs } = mount({ search, resolve: async () => undefined }, false, [{ ...acmeEntry, contribution }]);
+    act(() => {
+      tabs.open({ route: { plugin: 'acme', contribution: 'widgets', params: { connection: 'north' } } }, { how: 'new' });
+    });
+    show();
+    query('pump');
+    await advance(40);
+    expect(search.mock.lastCall?.[2]).toEqual({
+      pluginID: 'acme', connectionID: 'north', rankingContext: { pluginID: 'acme', connectionID: 'north' },
+      ...(oversized ? {} : { kindHints: { acme: { priorities: { [widgetType]: 'high' } } } }),
+    });
+  });
+
+  it('sends only the requested or active plugin policy, and stays neutral without either plugin', async () => {
+    const widgetType = typeVisualKey('catalog', 'catalog::v1::Widget');
+    const installed = [
+      { ...acmeEntry, contribution: acme({ palette: { resourcePriorities: { [widgetType]: 'high' } } }) },
+      { ...acmeEntry, id: 'other', name: 'Other', contribution: acme({ palette: { resourcePriorities: { [widgetType]: 'low' } } }) },
+    ];
+    const search = vi.fn<ObservedResourceTransport['search']>(async () => searchAnswer([]));
+    const { tabs, store } = mount({ search, resolve: async () => undefined }, false, installed);
+    const narrowTo = (plugin: string) => {
+      act(() => {
+        store.close();
+        store.open({ scope: [{ plugin, kind: 'plugin', id: plugin, label: plugin, icon: '', noun: 'plugin' }] });
+      });
+      query('pump');
+    };
+
+    act(() => {
+      tabs.open({ route: { plugin: 'acme', contribution: 'widgets', params: { connection: 'north' } } }, { how: 'new' });
+    });
+    narrowTo('other');
+    await advance(40);
+    expect(search.mock.lastCall?.[2]).toEqual({ pluginID: 'other', kindHints: { other: { priorities: { [widgetType]: 'low' } } } });
+
+    narrowTo('missing');
+    await advance(40);
+    expect(search.mock.lastCall?.[2]).toEqual({ pluginID: 'missing' });
+
+    act(() => {
+      store.clearChips();
+    });
+    await advance(40);
+    expect(search.mock.lastCall?.[2]).toEqual({
+      rankingContext: { pluginID: 'acme', connectionID: 'north' },
+      kindHints: { acme: { priorities: { [widgetType]: 'high' } } },
+    });
+
+    act(() => {
+      tabs.open({ route: HOME_ROUTE }, { how: 'new' });
+    });
+    await advance(40);
+    expect(search.mock.lastCall?.[2]).toEqual({});
+  });
+
   it('supersedes an in-flight resource search as the active tab changes, without re-asking plugin providers', async () => {
     const late = deferred<unknown>();
     const remote = vi.fn(async () => []);
@@ -428,6 +562,69 @@ describe('observed resources through the host palette', () => {
     const calls = search.mock.calls.length;
     await advance(2000);
     expect(search).toHaveBeenCalledTimes(calls);
+  });
+
+  it.each(['Enter', 'click'])('keeps the exact observed row highlighted from %s through native navigation', async (gesture) => {
+    const leading = hit('leading', 'valve', 'exact', 'valve-1');
+    const other = hit('other', 'valve', 'exact', 'valve-2');
+    let hits = [leading, other];
+    const selected = gesture === 'Enter' ? leading : other;
+    const late = deferred<unknown>();
+    const search = vi.fn<ObservedResourceTransport['search']>(async () => searchAnswer(hits));
+    const resolve = vi.fn<ObservedResourceTransport['resolve']>(async () => late.promise);
+    const { store } = mount({ search, resolve }, false, [nativeEntry]);
+    show();
+    query('valve');
+    await advance(40);
+
+    const twins = screen.getAllByRole('option', { name: /^Resource: valve,/ });
+    const picked = twins[gesture === 'Enter' ? 0 : 1];
+    const alternate = twins[gesture === 'Enter' ? 1 : 0];
+    if (picked === undefined || alternate === undefined) {
+      throw new Error('Both observed rows must be visible.');
+    }
+
+    const activeWhileOpen = new Set<string>();
+    const stop = store.subscribe(() => {
+      const snapshot = store.getSnapshot();
+      if (snapshot.open) {
+        activeWhileOpen.add(snapshot.active);
+      }
+    });
+
+    if (gesture === 'Enter') {
+      enter();
+    } else {
+      fireEvent.pointerDown(picked, { pointerType: 'mouse' });
+      fireEvent.click(picked, { detail: 1 });
+    }
+
+    expect(picked).toHaveAttribute('data-active', '');
+    expect(input()).toHaveAttribute('aria-activedescendant', picked.id);
+    expect(picked).toHaveAttribute('aria-selected', 'true');
+    expect(picked).toHaveAttribute('aria-disabled', 'true');
+    expect(alternate).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.pointerMove(alternate, { clientX: 40, clientY: 90, pointerType: 'mouse' });
+    fireEvent.keyDown(input(), { key: 'ArrowDown' });
+    fireEvent.keyDown(input(), { key: 'Enter', repeat: true });
+    enter();
+    fireEvent.click(alternate);
+    expect(resolve.mock.calls.map(([ref]) => ref)).toEqual([selected.handle]);
+
+    hits = [...hits].reverse();
+    await advance(1100);
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(picked).toHaveAttribute('data-active', '');
+    expect(input()).toHaveAttribute('aria-activedescendant', picked.id);
+    expect(alternate).not.toHaveAttribute('data-active');
+
+    await act(async () => {
+      late.resolve(resolution(selected));
+    });
+    stop();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: selected.id })).toBeVisible();
+    expect([...activeWhileOpen]).toEqual([picked.getAttribute('data-palette-row')]);
   });
 
   it('opens the registered native detail only after the host verifies the selected resource', async () => {

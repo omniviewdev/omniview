@@ -7,15 +7,19 @@
 //                   searchable inside), two tabs, forty commands (some bound to a chord); what a scene is is driven by the probe with real key presses
 //   ?case=perf      one probe-only provider of 1,000 host rows (`bulk`), the tabs and the commands: what a keystroke costs with a thousand rows registered
 //   ?case=runs      the geometry's sources and five that fail (a `match` that throws), so the status band has more runs than it shows
+//   ?case=resources the real observed search source, over records with colliding names and one oversized identity
+//   ?case=activation two lookalike results whose dispatch waits for the probe and whose opened row leaves the search
 //
 // `window.__palette` is the model's store; `window.__scoped = true` makes the palette open narrowed to the tab on screen's plugin and scope (S69); `window.__commits` lists every commit of the tree (React's
 // profiler; the probe builds this entry with the development build of React DOM for the counts); `window.__announced` lists what the live region was told; `window.__tabs` is the tab model.
 import '@omniviewdev/kit/styles.css';
 import '../../global.css';
-import { ThemeProvider, TooltipHost } from '@omniviewdev/kit';
+import { ThemeProvider, TooltipHost, VisualSourceProvider, type TileVisual } from '@omniviewdev/kit';
+import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v1';
 import { Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createAnnouncer, createPaletteStore, seedChips, type PaletteBindings, type PaletteCandidate, type PaletteSource } from '..';
+import { observedResourceSource } from '../../plugins/host/resourceSearch';
 import { StaticShell, staticTabs, STATIC_RAIL } from '../testing';
 
 const params = new URLSearchParams(window.location.search);
@@ -106,6 +110,46 @@ const bulk: readonly PaletteCandidate[] = Array.from({ length: 1000 }, (_, index
   return { id: `bulk:${String(index)}`, kind: 'page' as const, title: `${first} ${second} ${String(index)}`, context: `Group ${String(index % 13)}`, icon: GLYPHS[index % GLYPHS.length], route: route(`bulk-${String(index)}`) };
 });
 
+const CATALOG = 'example-catalog';
+const ASSEMBLY = 'example/assembly';
+const RELAY = 'example/relay';
+const UNKNOWN_KIND = 'example/undocumented';
+const long = (word: string) => `${word}-${'long'.repeat(25)}`;
+
+function resourceHit(handle: string, name: string, resourceKey: string, kindLabel: string | undefined, scopeValue: string, connectionID: string) {
+  return {
+    handle, name, resourceKey, kindLabel, scopeValue, connectionID,
+    pluginID: 'acme', id: name, tier: name === 'widget' ? 'exact' : 'prefix',
+    addressKey: JSON.stringify(['omniview.address.v1', CATALOG, connectionID, resourceKey, scopeValue === '' ? [] : [['area', scopeValue]], name]),
+  };
+}
+
+const brandedResource = resourceHit('assembly-east', 'widget', ASSEMBLY, 'Control Assembly', 'east', 'north');
+
+const resourceHits = [
+  brandedResource,
+  resourceHit('relay-east', 'widget', RELAY, 'Signal Relay', 'east', 'north'),
+  resourceHit('assembly-west', 'widget', ASSEMBLY, 'Control Assembly', 'west', 'north'),
+  resourceHit('assembly-peer', 'widget', ASSEMBLY, 'Control Assembly', 'east', 'south'),
+  resourceHit('unknown-kind', 'widget', UNKNOWN_KIND, ' ', '', 'unlisted'),
+  resourceHit('long-identity', long('widget'), ASSEMBLY, long('Assembly'), long('zone'), long('connection')),
+];
+const visuals = new Map<string, TileVisual>([
+  [typeVisualKey(CATALOG, ASSEMBLY), { icon: 'layers', tone: 'blue' }],
+  [typeVisualKey(CATALOG, RELAY), { icon: 'network', tone: 'teal' }],
+  [resourceVisualKey(brandedResource.addressKey), { icon: 'rocket', tone: 'orange' }],
+]);
+const visualSource = { get: (key: string) => visuals.get(key), subscribe: () => () => undefined };
+
+const observed = observedResourceSource({
+  search: async (_query, _limit, { connectionID }) => ({
+    hits: connectionID === undefined ? resourceHits : resourceHits.filter((hit) => hit.connectionID === connectionID),
+    nameWordCount: 1,
+  }),
+  resolve: async () => undefined,
+}, { read: () => undefined, kindHints: () => undefined, subscribe: () => () => undefined },
+(_plugin, id) => id === 'north' ? 'Northern lab' : id === 'south' ? 'Southern lab' : undefined);
+
 const failing = (id: string, name: string): PaletteSource => ({
   id: `${id}:pages`,
   plugin: id,
@@ -117,8 +161,16 @@ const failing = (id: string, name: string): PaletteSource => ({
   },
 });
 
+const activation = CASE === 'activation' ? new Promise<void>((resolve) => {
+  Reflect.set(window, '__releaseActivation', resolve);
+}) : undefined;
+
 const store = createPaletteStore({
   open: (destination, options) => tabs.open(destination, options),
+  openDeferred: activation === undefined ? undefined : async (ref, options) => {
+    await activation;
+    return () => tabs.open({ route: route(ref) }, options);
+  },
   activate: (id) => tabs.activate(id),
   run: () => true,
   announce: (text) => {
@@ -144,10 +196,26 @@ const sources: PaletteSource[] =
       { id: 'acme:homes', plugin: 'acme', pluginName: 'Acme Cloud', pluginIcon: 'layers', title: 'Homes', section: 'goto', match: () => homes },
       { id: 'host:tabs', plugin: 'host', pluginName: 'Omniview', title: 'Tabs', section: 'tabs', match: tabsSource },
       { id: 'host:commands', plugin: 'host', pluginName: 'Omniview', title: 'Commands', section: 'commands', match: () => commands },
+      ...(CASE === 'resources' ? [observed] : []),
       ...(CASE === 'runs' ? ['One', 'Two', 'Three', 'Four', 'Five'].map((name) => failing(`bad-${name.toLowerCase()}`, name)) : []),
     ];
-for (const source of sources) {
-  store.registerProvider(source);
+if (activation === undefined) {
+  for (const source of sources) {
+    store.registerProvider(source);
+  }
+} else {
+  const before = tabs.getSnapshot().active;
+  const first: PaletteCandidate = { id: 'first-valve', kind: 'resource', title: 'Valve', context: 'North lab', openRef: 'p1' };
+  const second: PaletteCandidate = { id: 'second-valve', kind: 'resource', title: 'Valve', context: 'North lab', openRef: 'p0' };
+  store.registerProvider({
+    id: 'host:activation', plugin: 'host', section: 'goto',
+    match: () => tabs.getSnapshot().active === before ? [first, second] : [second],
+  });
+  tabs.subscribe(() => {
+    const current = tabs.getSnapshot();
+    const shown = current.active === null ? undefined : current.tabs[current.active]?.location.route;
+    store.refresh({ route: shown?.kind === 'extension-view' ? undefined : shown });
+  });
 }
 
 const palette: PaletteBindings = {
@@ -163,16 +231,18 @@ Reflect.set(window, '__commits', commits);
 
 createRoot(document.getElementById('root')!).render(
   <ThemeProvider>
-    <Profiler
-      id="shell"
-      onRender={(_id, phase, actualDuration) => {
-        commits.push({ phase, actualDuration });
-      }}
-    >
-      <StaticShell registration={{ plugin: { name: 'Acme' }, rail: STATIC_RAIL }} tabs={tabs} palette={palette}>
-        <button type="button">A control in the page</button>
-      </StaticShell>
-    </Profiler>
+    <VisualSourceProvider source={visualSource}>
+      <Profiler
+        id="shell"
+        onRender={(_id, phase, actualDuration) => {
+          commits.push({ phase, actualDuration });
+        }}
+      >
+        <StaticShell registration={{ plugin: { name: 'Acme' }, rail: STATIC_RAIL }} tabs={tabs} palette={palette}>
+          <button type="button">A control in the page</button>
+        </StaticShell>
+      </Profiler>
+    </VisualSourceProvider>
     <TooltipHost />
   </ThemeProvider>,
 );

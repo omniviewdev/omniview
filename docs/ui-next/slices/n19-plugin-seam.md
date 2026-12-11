@@ -165,6 +165,28 @@ The native window loads `/` and cannot take a parameter (N12a finding F1; `mainW
 
 They import the kit's types (`IconName`, `DataTableColumn`, `ChipTone`) and the page and shell types, so they cannot live in the kit (D2.3: the kit knows nothing of plugins). Recommended: the same curated runtime entry, `@omniviewdev/runtime/ui/v1`, which then holds the contract's types and the data hooks together under one API report (R11). Until then they sit in `ui-next/plugins/contract/v1.ts`, which the fixture imports as types only (erased at build; the build fails on any other import out of the plugin). Owner call: whether the runtime package takes a build-time dependency on the kit's types.
 
+### 2.3.2 Observed resource search
+
+Use `typeVisualKey` from `@omniviewdev/runtime/ui/v1` with the native provider ID and exact catalog type key, not the plugin ID, page ID or display label. Set `resourceType` on a `list` or `filter-list` page that shows one resource type; omit it for mixed or non-resource pages. A `detail` page already declares its type in `definition.tile.type`. The active page's declared type is preferred only on its own plugin and connection.
+
+Set optional `palette.resourcePriorities` to give your own types `low`, `normal` or `high` priority. Unlisted types default to `normal`. Declare at most 64 entries, with keys of at most 1,024 UTF-8 bytes. An oversized map is ignored, and invalid entries have no effect. The palette uses only the scoped plugin's policy. When searching everywhere, it uses only the active route's policy, on that route's plugin and connection; without such a route it stays neutral. These are soft tie-breaks before the result limit. They do not change text match tiers, explicit filters or access.
+
+Import the contribution types from your local copy of the [V1 source contract](../../../ui-next/plugins/contract/v1.ts); the runtime package exports the key helper, not the contribution types.
+
+```ts
+import { typeVisualKey } from '@omniviewdev/runtime/ui/v1';
+import type { DetailPageV1, ListPageV1, PaletteV1 } from './contract/v1';
+
+const widget = typeVisualKey('inventory', 'inventory::v1::Widget');
+const audit = typeVisualKey('inventory', 'inventory::v1::AuditRecord');
+
+const listBinding = { resourceType: widget } satisfies Pick<ListPageV1<unknown>, 'resourceType'>;
+const detailTile = { icon: 'box', type: widget } satisfies DetailPageV1['definition']['tile'];
+const palette = { resourcePriorities: { [widget]: 'high', [audit]: 'low' } } satisfies PaletteV1;
+```
+
+The resource name remains the result's primary label. The kind label comes from the native catalog, or the native type key when no label is available. The palette resolves the actual observed type's glyph from the host visual store. A type with no registered visual uses the generic fallback; the ranking metadata does not set a label or override a glyph.
+
 ### 2.4 Containment and failure states
 
 - **Per contribution.** The sidebar's hook runs in its own boundary (a throw keeps the skeleton and the page); each page's hook and the whole page run in another (a throw is the kit's failure notice where the page was, the sidebar still there, a Retry that renders it again). A plugin's page does not take down another plugin's, nor the frame [ran, unit and browser]. A boundary catches render and lifecycle errors; a handler or an async callback is the plugin's own.

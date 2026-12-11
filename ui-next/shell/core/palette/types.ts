@@ -108,8 +108,8 @@ export type SearchScope = {
   readonly kind: PaletteKind;
 };
 
-/** Two aligned cells of context; an empty secondary cell is omitted. */
-type ContextColumns = readonly [primary: string, secondary: string];
+/** Catalog kind and where the resource lives. Empty scope and connection are omitted. */
+type ResourceContext = { readonly kindLabel: string; readonly scope: string; readonly connection: string };
 
 /** One thing a provider offers. Everything but `id`, `kind` and `title` is optional; a place has a `route`, a command has a `command`, a tab names its `tab`. */
 export type Candidate = {
@@ -120,7 +120,7 @@ export type Candidate = {
   /** The muted words after the title: where it is. A place a title does not name says it here once (a path, a scope). */
   readonly context?: string | undefined;
   /** Host-only replacement for plain context on a deferred result. */
-  readonly contextColumns?: ContextColumns | undefined;
+  readonly resourceContext?: ResourceContext | undefined;
   /** Words that match but are never drawn. They match whole words; the title also matches loosely. */
   readonly keywords?: string | undefined;
   /**
@@ -268,7 +268,7 @@ export type Row = {
   readonly noun: string;
   readonly title: Label;
   readonly context: Label;
-  readonly contextColumns?: ContextColumns | undefined;
+  readonly resourceContext?: ResourceContext | undefined;
   readonly tile: Tile | undefined;
   readonly plugin: string;
   /** The canonical route a place opens, for its address and for the recent list. */
@@ -389,7 +389,7 @@ export type PaletteState = {
   readonly frameQuery: string;
   /** Identifies the visible frame, so gestures from an older rendering cannot act on its replacement. */
   readonly frameRevision: number;
-  /** The visible rows can be used. Retained results and IME drafts are display-only. */
+  /** The visible rows can be used. Retained results, IME drafts and a deferred open's frame are display-only. */
   readonly frameCurrent: boolean;
   /** The source sections, in order for the grouped view. */
   readonly sections: readonly Section[];
@@ -398,7 +398,7 @@ export type PaletteState = {
   /** The selected row in the visible frame. Enter can use it only while the frame is current. */
   readonly active: string;
   readonly activeIndex: number;
-  /** The user moved to the active row (an arrow key, the pointer). It is then kept by id while the list changes and nothing above it moves; until then it is the first row that can be opened. */
+  /** The user chose a row; keep it by id while the list changes. Until then, select the first row that can be opened. */
   readonly focused: boolean;
   readonly note: Note | undefined;
   /** Results counted for the sentence: the rows that are results, not the rows the model made. */
@@ -456,8 +456,8 @@ export type PaletteSeam = {
   /** Places open through the tab model (S64): `open` with `source: 'search'`, and `activate` for a tab's own row. */
   readonly open: (destination: Destination, options: OpenOptions) => OpenResult;
   readonly activate?: ((id: TabId) => TabResult) | undefined;
-  /** Resolves an indexed place and calls `current` immediately before committing its navigation. */
-  readonly openDeferred?: ((ref: string, options: OpenOptions, signal: AbortSignal, current: () => boolean) => Promise<OpenResult | undefined>) | undefined;
+  /** Resolves an indexed place to a synchronous dispatch, called only while the result is still authorized. */
+  readonly openDeferred?: ((ref: string, options: OpenOptions, signal: AbortSignal) => Promise<(() => OpenResult | undefined) | undefined>) | undefined;
   /** Runs a command of the host's registry. Revalidated by the host immediately before it runs. */
   readonly run?: ((command: CommandRef, context: { readonly source: 'palette' }) => CommandOutcome | Promise<CommandOutcome>) | undefined;
   /** Whether a route can open (S65). The tab model's own `Contributions.availability`. Absent: every route is available. */

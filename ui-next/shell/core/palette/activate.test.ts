@@ -164,52 +164,129 @@ describe('opening a deferred result', () => {
     match: () => [{ id: 'observed', kind: 'resource', title: 'Observed object', openRef: 'ref' }],
   };
 
-  it('closes after its own authorized navigation invalidates the frame', async () => {
+  it('dismisses without publishing the replacement frame after its own tab navigation', async () => {
     const ready = Promise.withResolvers<void>();
     const route = { plugin: 'cloud', contribution: 'instances', params: {} };
     const f: Fixture = makePalette({
-      openDeferred: async (_ref, options, _signal, current) => {
+      openDeferred: async (_ref, options) => {
         await ready.promise;
-        if (!current()) {
-          return undefined;
-        }
-
-        const opened = f.tabs.store.open({ route }, options);
-        f.palette.refresh({ route });
-        return opened;
+        return () => f.tabs.store.open({ route }, options);
       },
     });
-    f.palette.registerProvider(observed);
+    f.palette.registerProvider({
+      ...observed,
+      match: () => f.tabs.ids().length === 0
+        ? [{ id: 'observed', kind: 'resource', title: 'Observed object', openRef: 'ref' }]
+        : [{ id: 'replacement', kind: 'resource', title: 'Observed object', openRef: 'other' }],
+    });
+    f.tabs.store.subscribe(() => {
+      f.palette.refresh({ route });
+    });
     f.palette.open({ query: 'observed' });
     const result = f.palette.activate();
     expect(result.status).toBe('resolving');
+    const repainted: string[] = [];
+    f.palette.subscribe(() => {
+      if (state(f).open) {
+        repainted.push(state(f).active);
+      }
+    });
     ready.resolve();
     await expect(result.status === 'resolving' ? result.done : undefined).resolves.toMatchObject({ status: 'done' });
     expect(state(f).open).toBe(false);
+    expect(repainted).toEqual([]);
     expect(f.tabs.ids()).toHaveLength(1);
     expect(f.announced).toEqual([]);
   });
 
-  it('cancels an open started before navigation and ignores its late result', async () => {
+  it.each(['navigation', 'authorization'])('cancels a pending open on %s and ignores its late dispatch', async (boundary) => {
     const ready = Promise.withResolvers<void>();
     let signal: AbortSignal | undefined;
     const f: Fixture = makePalette({
-      openDeferred: async (_ref, options, opening, current) => {
+      openDeferred: async (_ref, options, opening) => {
         signal = opening;
         await ready.promise;
-        return current() ? f.tabs.store.open({ route: { plugin: 'cloud', contribution: 'instances' } }, options) : undefined;
+        return () => f.tabs.store.open({ route: { plugin: 'cloud', contribution: 'instances' } }, options);
       },
     });
     f.palette.registerProvider(observed);
     f.palette.open({ query: 'observed' });
     const result = f.palette.activate();
     expect(result.status).toBe('resolving');
-    f.palette.refresh({ route: { plugin: 'cloud', contribution: 'volumes', params: {} } });
+    if (boundary === 'navigation') {
+      f.palette.refresh({ route: { plugin: 'cloud', contribution: 'volumes', params: {} } });
+    } else {
+      f.palette.invalidate();
+    }
+
     expect(signal?.aborted).toBe(true);
     ready.resolve();
     await expect(result.status === 'resolving' ? result.done : undefined).resolves.toBeUndefined();
     expect(state(f)).toMatchObject({ open: true, running: '', notice: '' });
     expect(f.tabs.ids()).toEqual([]);
+  });
+
+  it('does not dispatch a result that a poll replaced with a lookalike during resolution', async () => {
+    const ready = Promise.withResolvers<void>();
+    let ref = 'original';
+    const f: Fixture = makePalette({
+      openDeferred: async (_ref, options) => {
+        await ready.promise;
+        return () => f.tabs.store.open({ route: { plugin: 'cloud', contribution: 'instances' } }, options);
+      },
+    });
+    f.palette.registerProvider({
+      id: 'host:observed', plugin: 'host', section: { id: 'observed', title: 'Resources' }, local: true,
+      search: async () => [{ id: ref, kind: 'resource', title: 'Observed object', openRef: ref }],
+    });
+    f.palette.open({ query: 'observed' });
+    await f.clock.advance(0);
+    const result = f.palette.activate();
+    expect(result.status).toBe('resolving');
+
+    ref = 'lookalike';
+    expect(f.palette.refreshSource('host:observed')).toBe(true);
+    await f.clock.flush();
+    expect(rows(f).map((row) => row.action)).toEqual([{ type: 'resolve', ref: 'lookalike' }]);
+
+    ready.resolve();
+    await expect(result.status === 'resolving' ? result.done : undefined).resolves.toBeUndefined();
+    expect(state(f)).toMatchObject({ open: true, active: '', running: '', notice: '' });
+    expect(f.tabs.ids()).toEqual([]);
+  });
+
+  it.each(['resolution', 'dispatch'])('keeps the row selected and retryable when %s fails', async (stage) => {
+    const error = new Error('Open failed');
+    let attempts = 0;
+    const f: Fixture = makePalette({
+      openDeferred: async (_ref, options) => {
+        const first = ++attempts === 1;
+        if (first && stage === 'resolution') {
+          throw error;
+        }
+
+        return () => {
+          if (first) {
+            throw error;
+          }
+
+          return f.tabs.store.open({ route: { plugin: 'cloud', contribution: 'instances' } }, options);
+        };
+      },
+    });
+    f.palette.registerProvider(observed);
+    f.palette.open({ query: 'observed' });
+    const active = state(f).active;
+    const first = f.palette.activate();
+    await expect(first.status === 'resolving' ? first.done : undefined).resolves.toBeUndefined();
+    expect(state(f)).toMatchObject({ open: true, active, running: '', notice: 'This observed resource is no longer available.' });
+    expect(f.errors.map((failure) => failure.error)).toEqual([error]);
+    expect(f.tabs.ids()).toEqual([]);
+
+    const retry = f.palette.activate();
+    await expect(retry.status === 'resolving' ? retry.done : undefined).resolves.toMatchObject({ status: 'done' });
+    expect(state(f).open).toBe(false);
+    expect(pageTabOf(f.tabs, f.tabs.current()).location.route.contribution).toBe('instances');
   });
 });
 

@@ -193,8 +193,10 @@ describe('settled result frames', () => {
   it.each([false, true])('guards the default resource on a context refresh only if the query is unchanged (typed a new query: %s)', async (changed) => {
     const opened: string[] = [];
     const f = makePalette({ openDeferred: async (ref) => {
-      opened.push(ref);
-      return { status: 'noop' };
+      return () => {
+        opened.push(ref);
+        return { status: 'noop' };
+      };
     } });
     let context = 'before';
     f.palette.registerProvider({

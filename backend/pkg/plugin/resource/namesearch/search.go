@@ -40,6 +40,14 @@ func (i *Index) SearchContext(ctx context.Context, q Query) Result {
 		r.filterLists[n] = list
 		r.scope = smaller(r.scope, list)
 	}
+	if p.plugin != "" {
+		r.pluginFilter = i.exactFacet(pluginField, p.plugin)
+		if list := r.pluginFilter.include.list; list != nil {
+			r.scope = smaller(r.scope, list)
+		} else {
+			return emptyResult(p.limited || ctx.Err() != nil, p.nameWords)
+		}
+	}
 	r.preparePreference()
 	switch {
 	case p.primary.literal == "" && r.scope == nil:
@@ -55,20 +63,22 @@ func (i *Index) SearchContext(ctx context.Context, q Query) Result {
 }
 
 type retrieval struct {
-	index       *Index
-	plan        *queryPlan
-	ctx         context.Context
-	out         collector
-	scope       *posting
-	filterLists [2 * fieldCount]*posting
-	preferred   [fieldCount]*posting
-	route       preferredRoute
-	implied     [fieldCount]*posting
-	frontier    []rankCursor
-	seen        visitedSlots
-	tier        Tier
-	steps       int
-	stopped     bool
+	index        *Index
+	plan         *queryPlan
+	ctx          context.Context
+	out          collector
+	scope        *posting
+	filterLists  [2 * fieldCount]*posting
+	pluginFilter exactFacet
+	preferred    [fieldCount]*posting
+	route        preferredRoute
+	kinds        preferredKinds
+	implied      [fieldCount]*posting
+	frontier     []rankCursor
+	seen         visitedSlots
+	tier         Tier
+	steps        int
+	stopped      bool
 }
 
 func (r *retrieval) preparePreference() {
@@ -79,7 +89,16 @@ func (r *retrieval) preparePreference() {
 			if first.include.list.size() > second.include.list.size() {
 				first, second = second, first
 			}
-			r.route = preferredRoute{first: first, second: second, scope: r.index.exactFacet(namespaceField, host.Scope)}
+			r.route = preferredRoute{
+				first: first, second: second, scope: r.index.exactFacet(namespaceField, host.Scope),
+				active:     postingProbe{list: r.index.navigationKinds[r.plan.activeKind], nextWord: 0},
+				activeRank: kindRank(r.plan.kindPriorities[r.plan.activeKind]),
+			}
+		}
+		for kind, priority := range r.plan.kindPriorities {
+			if list := r.index.navigationKinds[kind]; list != nil {
+				r.kinds.add(list, priority)
+			}
 		}
 		return
 	}
@@ -412,19 +431,21 @@ func (r *retrieval) step() bool {
 
 func (r *retrieval) score(slot uint32, implied bool) bool {
 	e := &r.index.entries[slot]
-	if implied && !e.hasFacet(r.plan.implied) ||
-		r.plan.primary.literal != "" && !r.seen.add(slot) || !r.plan.accept(e) {
+	if implied && !e.hasFacet(r.plan.implied) || r.plan.primary.literal != "" && !r.seen.add(slot) {
+		return true
+	}
+	var route HostContext
+	if r.plan.wantsRawRoute() {
+		route = r.index.hostContext(slot, e)
+	}
+	if !r.plan.accept(e, route.Plugin) {
 		return true
 	}
 	if r.out.examined == maxCandidates {
 		r.stopped = true
 		return false
 	}
-	var affinity uint8
-	if r.plan.host.hasRoute() {
-		affinity = r.plan.host.affinity(r.index.hostContext(slot, e))
-	}
-	r.out.score(r.plan, e, affinity)
+	r.out.score(r.plan, e, r.plan.hostAffinity(route, e.navigationKind))
 	return true
 }
 

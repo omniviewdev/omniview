@@ -1,4 +1,4 @@
-/* The command palette (ch16 S66 to S73; the mock's shell-search.css). One modal dialog per window, 640 px wide and 64 px from the top, a frame of 480 px whose rows never depend on the results:
+/* The command palette (ch16 S66 to S73; the mock's shell-search.css). One modal dialog per window, up to 752 px wide and 64 px from the top, a frame of 480 px whose rows never depend on the results:
    the input 40, the kinds 40, the list (the rest), the status band 24, the footer 33 (S72: nothing moves when a source answers late). The dialog is the scrim: the whole window, transparent, in
    the browser's top layer, so no z-index is needed and the page behind it is inert. The shell's own metrics are the exceptions to the closed scales that the chapter names (the frame's
    width and height, the row's 24 px, the offset from the top): they are track sizes and sizes, not spacing. */
@@ -13,7 +13,7 @@
     position: fixed;
     inset: 0;
     display: grid;
-    grid-template-columns: minmax(0, 640px);
+    grid-template-columns: minmax(0, 752px);
     grid-template-rows: 64px minmax(0, auto);
     justify-content: center;
     align-content: start;
@@ -23,7 +23,7 @@
     max-inline-size: none;
     max-block-size: none;
     margin: 0;
-    padding: 0;
+    padding: 0 var(--ov-spacing-16);
     overflow: visible;
     border: 0;
     background-color: transparent;
@@ -38,7 +38,7 @@
     position: relative;
     grid-row: 2;
     display: grid;
-    grid-template-columns: 40px auto minmax(0, 1fr);
+    grid-template-columns: 40px auto minmax(120px, 1fr);
     grid-template-rows: 40px 40px minmax(0, 1fr) 24px 33px;
     box-sizing: border-box;
     min-inline-size: 0;
@@ -255,6 +255,7 @@
     --_icon: 2;
     --_text: 2;
     --_body: 3;
+    --_body-track: minmax(0, min(38%, 232px));
     --_meta: 3;
 
     display: grid;
@@ -270,7 +271,7 @@
   }
 
   .rows[data-body] {
-    grid-template-columns: 4px minmax(64px, 1fr) minmax(0, 232px) 4px;
+    grid-template-columns: 4px minmax(64px, 1fr) var(--_body-track) 4px;
   }
 
   .rows[data-meta] {
@@ -280,7 +281,7 @@
   .rows[data-icon][data-body] {
     --_body: 4;
 
-    grid-template-columns: 4px auto minmax(64px, 1fr) minmax(0, 232px) 4px;
+    grid-template-columns: 4px auto minmax(64px, 1fr) var(--_body-track) 4px;
   }
 
   .rows[data-icon][data-meta] {
@@ -292,25 +293,27 @@
   .rows[data-body][data-meta] {
     --_meta: 4;
 
-    grid-template-columns: 4px minmax(64px, 1fr) minmax(0, 232px) fit-content(33%) 4px;
+    grid-template-columns: 4px minmax(64px, 1fr) var(--_body-track) fit-content(33%) 4px;
   }
 
   .rows[data-icon][data-body][data-meta] {
     --_body: 4;
     --_meta: 5;
 
-    grid-template-columns: 4px auto minmax(64px, 1fr) minmax(0, 232px) fit-content(33%) 4px;
+    grid-template-columns: 4px auto minmax(64px, 1fr) var(--_body-track) fit-content(33%) 4px;
   }
 
-  /* When results use two context cells, share the row grid across groups so their first cell aligns with ordinary context. */
+  /* Resource metadata has more room than a plain context. The grid aligns both across groups, and leaves room for names in a narrow window. */
   .list[data-aligned-columns] {
+    --_identity-track: minmax(0, min(58%, 392px));
+
     display: grid;
-    grid-template-columns: 4px auto minmax(64px, 1fr) minmax(0, 232px) 4px;
+    grid-template-columns: 4px auto minmax(64px, 1fr) var(--_identity-track) 4px;
     column-gap: var(--ov-spacing-8);
   }
 
   .list[data-aligned-columns]:has(.rows[data-meta]) {
-    grid-template-columns: 4px auto minmax(64px, 1fr) minmax(0, 232px) fit-content(33%) 4px;
+    grid-template-columns: 4px auto minmax(64px, 1fr) var(--_identity-track) fit-content(33%) 4px;
   }
 
   .list[data-aligned-columns] .group,
@@ -391,6 +394,10 @@
 
   .icon {
     grid-column: var(--_icon);
+  }
+
+  .icon,
+  .resourceGlyph {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -398,7 +405,8 @@
   }
 
   /* A glyph the window's visual store draws is a tile of the kit, which paints itself in a colour of its own: a tile that names no tone takes the row's glyph colour, so that the glyph of a row that cannot be opened is dimmed as every other. */
-  .icon > [data-ov-tone='neutral'] {
+  .icon > [data-ov-tone='neutral'],
+  .resourceGlyph > [data-ov-tone='neutral'] {
     color: inherit;
   }
 
@@ -427,14 +435,30 @@
     white-space: nowrap;
   }
 
-  .body[data-columns] {
+  .body[data-resource-context] {
     display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    gap: var(--ov-spacing-8);
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: var(--ov-spacing-12);
   }
 
-  .body[data-columns] .context:only-child {
-    grid-column: 1 / -1;
+  .body[data-resource-context][data-connection] {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+
+  .resourceIdentity {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  .resourceIdentity[data-scope] .context {
+    max-inline-size: 60%;
+  }
+
+  .resourceGlyph,
+  .separator {
+    flex: none;
   }
 
   .context {

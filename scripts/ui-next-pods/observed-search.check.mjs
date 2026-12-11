@@ -71,15 +71,18 @@ async function verifyConnectionIsolation(page, peerName) {
   const landing = page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab', { name: /^Kubernetes(?:,|$)/ });
   const input = page.getByRole('dialog').getByRole('combobox');
   const copies = page.locator('[role="option"][data-kind="resource"]').filter({ hasText: name });
-  const peer = copies.filter({ hasText: peerName });
+  const inputReady = page.locator('dialog [role="listbox"][aria-busy="false"]');
 
   await landing.click();
   await openFromLanding(page, peerName);
   const href = await observeRoles(page);
   await page.keyboard.press(chord);
   await input.fill(name);
-  await peer.waitFor();
+  await inputReady.waitFor();
+  await copies.first().waitFor();
   assert.equal(await copies.count(), 1, 'connection chip admitted a foreign result');
+  const scopedRow = await copies.first().getAttribute('data-palette-row');
+  assert(scopedRow, 'scoped hit must identify the resource');
 
   await input.fill('');
   await input.press('Backspace');
@@ -87,6 +90,9 @@ async function verifyConnectionIsolation(page, peerName) {
   await input.fill(name);
   await copies.nth(1).waitFor();
   assert.equal(await copies.count(), 2, 'unscoped search must preserve both connection identities');
+  const peer = copies.filter({ hasText: peerName });
+  assert.equal(await peer.count(), 1, 'global search must name the peer connection');
+  assert.equal(await peer.getAttribute('data-palette-row'), scopedRow, 'connection chip must select that peer’s resource');
   assert((await copies.first().innerText()).includes(peerName), 'global exact-name ties must prefer the active connection');
   await input.press('Enter');
   await verifyNativeRole(page, href);

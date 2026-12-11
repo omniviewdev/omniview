@@ -82,6 +82,7 @@ export {
     HostSourceViewOpened,
     HostSourceViewRequest,
     ObservedResourceHit,
+    ObservedResourceKindHints,
     ObservedResourceRankingContext,
     ObservedResourceResolution,
     ObservedResourceScope,

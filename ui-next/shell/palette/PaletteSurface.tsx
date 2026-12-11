@@ -50,12 +50,13 @@ type GroupProps = {
   readonly rows: Section['rows'];
   readonly section?: Section;
   readonly active: string;
+  readonly selected: string;
   readonly current: boolean;
   readonly prefix: string;
 };
 
 /** Rows in shared columns, with a named group when they belong to one section. */
-function Group({ rows, section, active, current, prefix }: GroupProps) {
+function Group({ rows, section, active, selected, current, prefix }: GroupProps) {
   const trailing = rows.map((row): Trailing | undefined => trailingOf(row));
   const headingId = section === undefined || section.title === '' ? undefined : domId(prefix, `heading|${section.id}`);
   return (
@@ -69,12 +70,12 @@ function Group({ rows, section, active, current, prefix }: GroupProps) {
       ) : null}
       <div
         className={styles.rows}
-        data-icon={rows.some((row) => row.tile !== undefined) ? '' : undefined}
+        data-icon={rows.some((row) => row.tile !== undefined && row.resourceContext === undefined) ? '' : undefined}
         data-body={rows.some((row) => row.context.text !== '') ? '' : undefined}
         data-meta={trailing.some((one) => one !== undefined) ? '' : undefined}
       >
         {rows.map((row, index) => (
-          <PaletteRow key={row.id} row={row} id={domId(prefix, row.id)} active={row.id === active} current={current} trailing={trailing[index]} />
+          <PaletteRow key={row.id} row={row} id={domId(prefix, row.id)} active={row.id === active} selected={row.id === selected} current={current} trailing={trailing[index]} />
         ))}
       </div>
     </div>
@@ -252,6 +253,8 @@ export function PaletteSurface() {
   const sources = state.view === 'sources';
   const ranked = state.total > 0 && state.kind === 'all' && state.frameQuery.trim() !== '';
   const active = state.rows[state.activeIndex];
+  // A pending open keeps its selected option named, but never makes a retained search frame interactive.
+  const selected = active !== undefined && (state.frameCurrent || (active.action.type === 'resolve' && active.id === state.running)) ? active.id : '';
   const note = noteText(state.note);
   return (
     <dialog
@@ -310,7 +313,7 @@ export function PaletteSurface() {
           aria-haspopup="listbox"
           aria-expanded="true"
           aria-controls={listId}
-          aria-activedescendant={!state.frameCurrent || active === undefined ? undefined : domId(ids, active.id)}
+          aria-activedescendant={selected === '' ? undefined : domId(ids, selected)}
           autoComplete="off"
           autoCapitalize="off"
           spellCheck={false}
@@ -352,7 +355,7 @@ export function PaletteSurface() {
           )}
           <div
             className={styles.list}
-            data-aligned-columns={state.rows.some((row) => row.contextColumns !== undefined) ? '' : undefined}
+            data-aligned-columns={state.rows.some((row) => row.resourceContext !== undefined) ? '' : undefined}
             id={listId}
             role="listbox"
             aria-label={sources ? 'Sources' : 'Results'}
@@ -372,8 +375,8 @@ export function PaletteSurface() {
             }}
             onPointerMove={onPointerMove}
           >
-            {ranked ? <Group rows={state.rows} active={state.active} current={state.frameCurrent} prefix={ids} /> : state.sections.map((section) => (
-              <Group key={section.id} rows={section.rows} section={section} active={state.active} current={state.frameCurrent} prefix={ids} />
+            {ranked ? <Group rows={state.rows} active={state.active} selected={selected} current={state.frameCurrent} prefix={ids} /> : state.sections.map((section) => (
+              <Group key={section.id} rows={section.rows} section={section} active={state.active} selected={selected} current={state.frameCurrent} prefix={ids} />
             ))}
           </div>
         </div>
