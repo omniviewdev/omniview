@@ -23,6 +23,7 @@ type queuedSourceViewEvent struct {
 	target     resourcev2.ReadTarget
 	binding    resourcev2.Representation
 	generation string
+	sidecars   bool
 	provenance *sourceMemberProvenance
 }
 
@@ -214,7 +215,9 @@ func (v *sourceView) appendReservedLocked(event HostSourceViewEvent, transient i
 	if len(b) > sourceViewQueueBytes-v.bytes {
 		return false
 	}
-	v.queue = append(v.queue, queuedSourceViewEvent{event: event, bytes: len(b), transient: transient})
+	var item queuedSourceViewEvent
+	item.event, item.bytes, item.transient = event, len(b), transient
+	v.queue = append(v.queue, item)
 	v.bytes += len(b)
 	v.signal()
 	return true
@@ -266,7 +269,7 @@ func (item queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID 
 		if err != nil {
 			return event, err
 		}
-		envelope.Visuals = ctrl.visualsOf(envelope.AddressKey)
+		ctrl.attachRecordSidecars(&envelope, item.sidecars)
 		records = append(records, envelope)
 		if event.MemberRevisions != nil {
 			event.MemberRevisions[i] = member.header.memberRevision
@@ -781,7 +784,7 @@ func (v *sourceView) changesLocked(members []sourceMember, refs []resourcev2.Res
 		v.queue = append(v.queue, queuedSourceViewEvent{
 			event: event, bytes: size, transient: transient, members: owned,
 			target: v.session.target, binding: v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation,
-			generation: v.session.pluginGeneration.generationID,
+			generation: v.session.pluginGeneration.generationID, sidecars: false,
 		})
 		v.bytes += size
 		transient = 0
@@ -917,6 +920,7 @@ func (v *sourceView) emitLoop() {
 			v.mu.Unlock()
 			func() {
 				defer item.release(v.transientLedger)
+				item.sidecars = len(item.members) != 0 && !v.session.isolated.Load()
 				event, err := item.materialize(v.ctrl, v.owner, v.targetID)
 				if err != nil {
 					v.logError("materialize", err)
@@ -927,6 +931,13 @@ func (v *sourceView) emitLoop() {
 				if revision != v.deliveryRevision && event.Kind != "reset" {
 					v.mu.Unlock()
 					return
+				}
+				if item.sidecars && v.session.isolated.Load() {
+					for _, rows := range [][]HostRecord{event.Records, event.Upserts} {
+						for i := range rows {
+							v.ctrl.attachRecordSidecars(&rows[i], false)
+						}
+					}
 				}
 				if retirement != nil {
 					v.snapshotStatus = nil

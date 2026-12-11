@@ -167,13 +167,26 @@ func (c *controller) selectObservedSource(ctx context.Context, access *observedR
 			return observedResourceSelection{}, err
 		}
 	}
+	request, _ := invocation.FromContext(ctx)
+	allowed := access.identityOnly
+	var denied error
 	for _, representation := range representations {
+		if !access.identityOnly {
+			_, denied = c.boundary.Admit(ctx, request.Operation(), withRepresentation(request.Target(), representation))
+			if denied != nil {
+				continue
+			}
+			allowed = true
+		}
 		for _, candidate := range candidates {
 			selected, err := c.matchObservedSource(ctx, access, candidate.session, representation)
 			if err != nil || selected.receipt.session != nil {
 				return selected, err
 			}
 		}
+	}
+	if !allowed {
+		return observedResourceSelection{}, denied
 	}
 	return observedResourceSelection{}, resourcev2.NewError("UNAVAILABLE", "No current authorized source observation is available.")
 }
@@ -388,6 +401,9 @@ func decodeObservedBody(session *sourceSession, member sourceMember) (resourcev2
 }
 
 func observedSessionCurrent(session *sourceSession, pluginID, owner string, route resourcev2.AccessRoute, generation *pluginState, catalog resourcev2.Catalog) bool {
+	if session.isolated.Load() {
+		return false
+	}
 	binding, ok := session.ctx.Value(sourceBindingKey{}).(sourceBinding)
 	if !ok || session.pluginID != pluginID || session.owner != owner || session.pluginGeneration != generation ||
 		session.target.Route != route || session.closed || session.ctx.Err() != nil || !session.hasSnapshot ||

@@ -38,11 +38,14 @@ func (c *controller) observedSearchCatalogState(ctx context.Context, pluginID st
 
 // Capture the accepted catalog before provider IO. A revision can recur
 // after another revision retired it, so the change count also fences it.
-func (c *controller) observedSearchCatalogFor(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute) observedSearchCatalog {
-	catalog := c.observedSearchCatalogState(ctx, pluginID, generation, route)
+func (c *controller) observedSearchCatalogFor(ctx context.Context, pluginID string, generation *pluginState, target resourcev2.ReadTarget, descriptor resourcev2.ResourceType) observedSearchCatalog {
+	var empty observedSearchCatalog
+	if !addressSidecarRepresentation(descriptor, target.Representation) {
+		return empty
+	}
+	catalog := c.observedSearchCatalogState(ctx, pluginID, generation, target.Route)
 	revision, _ := resourcev2.CatalogRevisionFromContext(ctx)
 	if catalog.revision != revision {
-		var empty observedSearchCatalog
 		return empty
 	}
 	return catalog
@@ -79,7 +82,7 @@ func (c *controller) beginObservedSearchRead(ctx context.Context, pluginID strin
 		var empty observedSearchRouteRead
 		return empty
 	}
-	scope := observedSearchScopeDigest(request.Principal().Owner(), target.Type, target.Authority, encodeInvocationQueryScope(target.Scope))
+	scope := observedSearchScopeDigest(request.Principal().Owner(), target.Type, target.Authority, target.Representation, encodeInvocationQueryScope(target.Scope))
 	return c.searchObservations.beginTrackedRouteRead(observedSearchRouteKey{pluginID, target.Route.Connection}, &scope)
 }
 
@@ -89,7 +92,7 @@ func observedSearchKey(pluginID string, target resourcev2.ReadTarget, operation 
 		kindName = ""
 	}
 	return observedSearchScopeKey{pluginID: pluginID, connectionID: target.Route.Connection, resourceKey: target.Type,
-		authority: target.Authority, provider: target.Provider, operation: operation, queryScope: queryScope,
+		authority: target.Authority, provider: target.Provider, representation: target.Representation, operation: operation, queryScope: queryScope,
 		generationID: admission.generation.generationID, catalog: catalog, kindName: kindName, epoch: admission.epoch.Epoch}
 }
 
@@ -158,7 +161,7 @@ func (c *controller) observeSearchPage(ctx context.Context, pluginID string, gen
 		if read.removedLocked(owner, row.AddressKey, ref.Incarnation) {
 			continue
 		}
-		proof := observedSearchEvidence{scope: scope, name: ref.Address.ID, representation: row.Record.Representation.ID, source: ""}
+		proof := observedSearchEvidence{scope: scope, name: ref.Address.ID, source: ""}
 		st.upsertLocked(actor, proof, now, false, row.AddressKey, ref)
 	}
 }
@@ -226,7 +229,7 @@ func (s *sourceSession) observeSearchSnapshotLocked(frame sourceFrameContext) {
 // Caller holds the session and provider generation locks.
 func (s *sourceSession) searchScopeKey(ctx context.Context) (observedSearchScopeKey, bool) {
 	c := s.coordinator.ctrl
-	if s.searchCatalog.revision == "" || c.currentGenerationLocked(ctx, s.pluginID, s.pluginGeneration) != nil {
+	if s.isolated.Load() || s.searchCatalog.revision == "" || c.currentGenerationLocked(ctx, s.pluginID, s.pluginGeneration) != nil {
 		var empty observedSearchScopeKey
 		return empty, false
 	}
@@ -345,7 +348,7 @@ func (st *observedSearchStore) removeObservedMemberLocked(actor *observedSearchA
 
 func (s *sourceSession) observeSearchMemberLocked(st *observedSearchStore, scope *observedSearchScope, now time.Time, h *sourceMemberHeader) {
 	proof := observedSearchEvidence{
-		scope: scope, name: observedSearchName(h.reference, h.displayName, s.searchSensitive), representation: h.representation.ID, source: s.generation,
+		scope: scope, name: observedSearchName(h.reference, h.displayName, s.searchSensitive), source: s.generation,
 	}
 	st.upsertLocked(s.searchOwner, proof, now, s.mode == resourcev2.SourceModeSnapshotAndUpdates, h.key, h.reference)
 }

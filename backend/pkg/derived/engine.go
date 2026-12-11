@@ -51,7 +51,7 @@ type Change struct {
 	Style  *VisualStyle
 	// Shared changes (types, connections, folders) concern every window.
 	Shared  bool
-	holders []*Holder
+	holders []entityHolder
 	route   route
 }
 
@@ -68,7 +68,8 @@ func (c *Change) Owners(visit func(owner string)) {
 	if c.route == routeWatchers {
 		return
 	}
-	for _, holder := range c.holders {
+	for i := range c.holders {
+		holder := c.holders[i].holder
 		if holder.views > 0 {
 			visit(holder.owner)
 		}
@@ -81,12 +82,15 @@ func (c *Change) Watched() bool { return c.route != routeHolders }
 // Observed is one admitted source member as the store reads it. Every field is
 // immutable and owned by the member; the store keeps references, not copies.
 type Observed struct {
-	Key       string
-	Reference *resourcev2.ResourceReference
-	Name      string
-	Labels    map[string]string
-	HasLabels bool
-	Facts     *FactSet
+	Key            string
+	Reference      *resourcev2.ResourceReference
+	Representation resourcev2.Representation
+	Route          resourcev2.AccessRoute
+	Complete       bool
+	Name           string
+	Labels         map[string]string
+	HasLabels      bool
+	Facts          *FactSet
 }
 
 // Engine is the derived-metadata store and its visual projection.
@@ -350,24 +354,27 @@ func (t Tx) Upsert(o Observed) {
 	n := e.entities[o.Key]
 	if n == nil {
 		n = e.addEntity(o)
-		n.holders = append(n.holders, t.h)
+		n.observeHolder(t.h, &o)
 		e.touchLocal(n, flagUser|flagPack|flagParts|flagDirty)
 		return
-	}
-	if !slices.Contains(n.holders, t.h) {
-		n.holders = append(n.holders, t.h)
 	}
 	if o.Facts != n.facts && n.facts.equal(o.Facts) {
 		o.Facts = n.facts
 	}
-	if n.name != o.Name || n.hasLabels != o.HasLabels || n.facts != o.Facts || !sameDict(n.labels, o.Labels) {
+	sameFacts := n.name == o.Name && n.hasLabels == o.HasLabels && n.facts == o.Facts && sameDict(n.labels, o.Labels)
+	uid := incarnation(o.Reference)
+	if !sameFacts || n.uid != uid {
+		n.matchingHolders = 0
+	}
+	n.observeHolder(t.h, &o)
+	if !sameFacts {
 		if flags := e.observeChange(n, o); flags != 0 {
 			e.touchLocal(n, flags)
 		}
 	} else {
 		n.labels = o.Labels // the current member's equal map; the old one can go
 	}
-	if uid := incarnation(o.Reference); uid != n.uid {
+	if uid != n.uid {
 		n.uid = uid
 		e.relinkChildren(n)
 	}
@@ -386,14 +393,19 @@ func (e *Engine) drop(key string, h *Holder, removed bool) {
 	if n == nil {
 		return
 	}
-	at := slices.Index(n.holders, h)
+	at := n.holderIndex(h)
 	if at < 0 {
 		return
 	}
 	if removed {
-		e.retract(n, []*Holder{h}, routeHolders)
+		e.retract(n, []entityHolder{{
+			holder: h, representation: resourcev2.Representation{ID: "", Revision: ""}, route: resourcev2.AccessRoute{Connection: ""},
+		}}, routeHolders)
 	}
 	n.holders = slices.Delete(n.holders, at, at+1)
+	if at < n.matchingHolders {
+		n.matchingHolders--
+	}
 	if len(n.holders) != 0 {
 		return
 	}
@@ -407,7 +419,7 @@ func (e *Engine) drop(key string, h *Holder, removed bool) {
 }
 
 // retract tells the routed windows that n's bindings are gone.
-func (e *Engine) retract(n *entity, holders []*Holder, to route) {
+func (e *Engine) retract(n *entity, holders []entityHolder, to route) {
 	if e.sink == nil {
 		return
 	}
@@ -433,7 +445,7 @@ func (e *Engine) addEntity(o Observed) *entity {
 	n := &entity{
 		key: o.Key, visualKey: ResourceKeyPrefix + o.Key, provider: address.Provider, typ: address.Type, scope: address.Scope,
 		uid: incarnation(o.Reference), name: o.Name, labels: o.Labels, hasLabels: o.HasLabels, facts: o.Facts,
-		holders: nil, deleted: false, flags: 0,
+		holders: nil, matchingHolders: 0, deleted: false, flags: 0,
 		parentKey: "", parentUID: "", parent: nil, cycle: nil, graphWalk: 0, graphFrom: 0, settled: 0,
 		user: nil, pack: nil, inherited: nil, lastParent: nil, style: nil, parts: nil, visuals: nil,
 		layers: nil,

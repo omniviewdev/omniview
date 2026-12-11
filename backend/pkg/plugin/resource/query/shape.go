@@ -2,6 +2,9 @@ package query
 
 import "encoding/json"
 
+const projectionField = "projection"
+const versionField = "version"
+
 // objectFields rejects null, absent required fields and explicit null optionals.
 func objectFields(raw json.RawMessage, required, optional []string) (map[string]json.RawMessage, error) {
 	var m map[string]json.RawMessage
@@ -27,7 +30,7 @@ func objectFields(raw json.RawMessage, required, optional []string) (map[string]
 	return m, nil
 }
 func validateRequestShape(raw []byte) error {
-	root, err := objectFields(raw, []string{"version", "targets", "predicate", "declarations", "bindings", "projection", "order", "delivery"}, []string{"text"})
+	root, err := objectFields(raw, []string{versionField, "targets", "predicate", "declarations", "bindings", projectionField, "order", "delivery"}, []string{"text", "facet", "sourceViewId"})
 	if err != nil {
 		return err
 	}
@@ -44,14 +47,14 @@ func validateRequestShape(raw []byte) error {
 			return err
 		}
 	}
-	for _, collection := range []string{"projection", "order"} {
+	for _, collection := range []string{projectionField, "order"} {
 		var entries []json.RawMessage
 		if json.Unmarshal(root[collection], &entries) != nil || entries == nil {
 			return invalid("invalid query collection")
 		}
 		for _, entry := range entries {
 			var fields map[string]json.RawMessage
-			if collection == "projection" {
+			if collection == projectionField {
 				fields, err = objectFields(entry, []string{"id", "path"}, nil)
 			} else {
 				fields, err = objectFields(entry, []string{"path", "direction", "missing", "null"}, nil)
@@ -74,7 +77,7 @@ func validateRequestShape(raw []byte) error {
 	case "cel":
 		_, err = objectFields(root["predicate"], []string{"language", "profile", "source"}, nil)
 	case "builder":
-		_, err = objectFields(root["predicate"], []string{"language", "version", "document"}, nil)
+		_, err = objectFields(root["predicate"], []string{"language", versionField, "document"}, nil)
 	default:
 		return invalid("unknown predicate language")
 	}
@@ -92,6 +95,15 @@ func validateRequestShape(raw []byte) error {
 	}
 	if _, err = objectFields(root["delivery"], []string{"mode", "pageSize"}, []string{"after", "allowPartial"}); err != nil {
 		return err
+	}
+	if facet, ok := root["facet"]; ok {
+		fields, facetErr := objectFields(facet, []string{"id", "path", "selected"}, nil)
+		if facetErr != nil {
+			return facetErr
+		}
+		if facetErr = validatePathShape(fields["path"]); facetErr != nil {
+			return facetErr
+		}
 	}
 	if text, ok := root["text"]; ok {
 		fields, err := objectFields(text, []string{"term", "fields", "match", "case", "combine"}, nil)
@@ -126,7 +138,7 @@ func validatePathShape(raw json.RawMessage) error {
 		}
 		var err error
 		switch kind {
-		case "member":
+		case segmentMember:
 			_, err = objectFields(raw, []string{"kind", "name"}, nil)
 		case segmentIndex:
 			_, err = objectFields(raw, []string{"kind", "index"}, nil)

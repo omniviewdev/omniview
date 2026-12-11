@@ -37,6 +37,7 @@ type generatedNativeSource struct {
 	typeCount                 int
 	displayName               string
 	onActions                 func()
+	alternateRepresentation   string
 	// facts, when set, is declared as a "tier" fact and returned with every record.
 	facts *resourcev2.DerivedFacts
 }
@@ -52,6 +53,11 @@ func (source *generatedNativeSource) Catalog(_ context.Context, request resource
 		capabilities = append(capabilities, resourcev2.Capability{Operation: resourcev2.OperationEnumerate, Scope: resourcev2.QueryScope{}}, resourcev2.Capability{Operation: resourcev2.OperationNativeQuery, Scope: resourcev2.QueryScope{}})
 	}
 	descriptor := resourcev2.ResourceType{Type: "opaque/items", DisplayName: "Items", IdentityDimensions: []resourcev2.Dimension{}, QueryDimensions: []resourcev2.Dimension{}, Representations: []resourcev2.Representation{generatedRepresentation()}, DefaultRepresentation: "native", ModelRepresentation: "native", Capabilities: capabilities}
+	if source.alternateRepresentation != "" {
+		alternate := generatedRepresentation()
+		alternate.ID = source.alternateRepresentation
+		descriptor.Representations = append(descriptor.Representations, alternate)
+	}
 	if source.displayName != "" {
 		descriptor.DisplayName = source.displayName
 	}
@@ -93,7 +99,13 @@ func generatedRepresentation() resourcev2.Representation {
 	return resourcev2.Representation{ID: "native", Revision: "one"}
 }
 func generatedRecord(target resourcev2.ReadTarget, id string) resourcev2.Record {
-	return resourcev2.Record{Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: target.Provider, Authority: target.Authority, Type: target.Type, ID: id, Scope: []resourcev2.ScopeEntry{}}}, Body: resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"uint": {Kind: "uint64", Uint: "18446744073709551615"}, "int": {Kind: "int64", Int: "-9223372036854775808"}, "time": {Kind: "timestamp", Timestamp: "2026-10-30T12:00:00.123456789Z"}, "zero": {Kind: "double", Double: math.Copysign(0, -1)}}}, Representation: generatedRepresentation(), Coverage: resourcev2.Coverage{Kind: "complete", Paths: []string{}}}
+	representation := generatedRepresentation()
+	if target.Representation != "" {
+		representation.ID = target.Representation
+	}
+	return resourcev2.Record{Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: target.Provider, Authority: target.Authority, Type: target.Type, ID: id, Scope: []resourcev2.ScopeEntry{}}},
+		Body:           resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"uint": {Kind: "uint64", Uint: "18446744073709551615"}, "int": {Kind: "int64", Int: "-9223372036854775808"}, "time": {Kind: "timestamp", Timestamp: "2026-10-30T12:00:00.123456789Z"}, "zero": {Kind: "double", Double: math.Copysign(0, -1)}}},
+		Representation: representation, Coverage: resourcev2.Coverage{Kind: "complete", Paths: []string{}}}
 }
 func (source *generatedNativeSource) Enumerate(ctx context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 	source.pages++
@@ -131,7 +143,9 @@ func (source *generatedNativeSource) Enumerate(ctx context.Context, request reso
 	return resourcev2.SourcePage{Records: records, NextCursor: next, Count: resourcev2.Count{Kind: "unknown"}, Coverage: resourcev2.Coverage{Kind: "partial", Paths: []string{}, Reason: "Native source page only."}, Consistency: "bestEffort", SourceRevision: &revision}, nil
 }
 func (source *generatedNativeSource) Get(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
-	record := generatedRecord(addressTarget(request.Route, request.Reference.Address), request.Reference.Address.ID)
+	target := addressTarget(request.Route, request.Reference.Address)
+	target.Representation = request.Representation
+	record := generatedRecord(target, request.Reference.Address.ID)
 	record.Derived = source.facts
 	return record, nil
 }

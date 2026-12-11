@@ -187,7 +187,7 @@ func TestParityControllerCyclesBreakAndRemovalRetracts(t *testing.T) {
 	if len(h.sink.changes) != 0 {
 		t.Fatalf("a closed session retracted %d bindings", len(h.sink.changes))
 	}
-	if h.engine.VisualsOf(keys[0]) != nil {
+	if _, held := h.engine.Facts(keys[0]); held {
 		t.Fatal("an entity no session holds stayed in the store")
 	}
 
@@ -332,7 +332,9 @@ func TestPartsMatchTheirOwnFactsAndNeverInherit(t *testing.T) {
 	image := map[string]resourcev2.FactValue{"image": str("docker.io/library/nginx")}
 	h.upsert(nil, item{typ: "deployment", id: "d"}, item{typ: "pod", id: "p", links: []resourcev2.DerivedLink{controller("deployment", "d", "")},
 		parts: []resourcev2.DerivedPart{{Category: "container", Name: "web", Facts: image}, {Category: "initContainer", Name: "setup", Facts: image}}})
-	visuals := h.engine.VisualsOf(h.key("pod", "p"))
+	pod := item{typ: "pod", id: "p"}
+	record := resourcev2.Record{Reference: *pod.reference(), Coverage: resourcev2.Coverage{Kind: "complete"}}
+	visuals := h.engine.VisualsOf(h.keyOf(pod), resourcev2.AccessRoute{}, &record)
 	if visuals == nil || visuals.Self == nil || visuals.Self.Icon != "owner" {
 		t.Fatalf("pod visuals %+v", visuals)
 	}
@@ -412,7 +414,8 @@ func TestStatusOnlyObservationAllocatesNothing(t *testing.T) {
 			t.Fatal("equal facts compared unequal")
 		}
 		tx := h.holder.Begin()
-		tx.Upsert(Observed{Key: held.key, Reference: ref, Name: "d", Labels: nextLabels, HasLabels: true, Facts: facts})
+		tx.Upsert(Observed{Key: held.key, Reference: ref, Complete: true,
+			Name: "d", Labels: nextLabels, HasLabels: true, Facts: facts})
 		tx.Commit()
 	})
 	if allocs != 0 {
@@ -436,7 +439,55 @@ func BenchmarkStatusOnlyObservation(b *testing.B) {
 			b.Fatal("equal facts compared unequal")
 		}
 		tx := h.holder.Begin()
-		tx.Upsert(Observed{Key: held.key, Reference: ref, Name: "d", Labels: next, HasLabels: true, Facts: facts})
+		tx.Upsert(Observed{Key: held.key, Reference: ref, Complete: true,
+			Name: "d", Labels: next, HasLabels: true, Facts: facts})
 		tx.Commit()
 	}
+}
+
+func BenchmarkHeldRecordVisuals(b *testing.B) {
+	h := newHarness(&testing.T{}, dashboardRule())
+	o := h.observed(item{typ: "deployment", id: "dashboard", uid: "live", labels: map[string]string{"app": "dashboard"}}, nil)
+	o.Route = resourcev2.AccessRoute{Connection: "local"}
+	o.Representation = resourcev2.Representation{ID: "model", Revision: "r1"}
+	initial := h.holder.Begin()
+	initial.Upsert(o)
+	initial.Commit()
+	record := resourcev2.Record{
+		Reference: *o.Reference, Representation: o.Representation, Coverage: resourcev2.Coverage{Kind: "complete"},
+	}
+	key := ResourceKeyPrefix + o.Key
+	if h.engine.VisualsOf(o.Key, o.Route, &record) == nil {
+		b.Fatal("the warm record must have visual bindings")
+	}
+	b.Run("AddressWatch", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_ = h.engine.Visual(key)
+		}
+	})
+	b.Run("AdmittedRecord", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_ = h.engine.VisualsOf(o.Key, o.Route, &record)
+		}
+	})
+	b.Run("AlternatingHolders", func(b *testing.B) {
+		other := h.engine.NewHolder("other")
+		alternate := o
+		alternate.Representation.ID = "object"
+		tx := other.Begin()
+		tx.Upsert(alternate)
+		tx.Commit()
+		b.ReportAllocs()
+		for b.Loop() {
+			tx = h.holder.Begin()
+			tx.Upsert(o)
+			tx.Commit()
+			tx = other.Begin()
+			tx.Upsert(alternate)
+			tx.Commit()
+			_ = h.engine.VisualsOf(o.Key, o.Route, &record)
+		}
+	})
 }

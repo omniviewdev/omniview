@@ -71,6 +71,9 @@ type Node struct {
 	Enum         []resourcev2.Value
 	Const        *resourcev2.Value
 	Format       string
+	// FacetValues is the provider's explicit, non-exhaustive finite bucket
+	// declaration. It does not constrain the underlying resource value.
+	FacetValues []resourcev2.Value `json:"-"`
 	// Sensitive marks annotations that forbid host public-scalar projection.
 	// This is projection policy, not a resource admission constraint.
 	Sensitive bool `json:"-"`

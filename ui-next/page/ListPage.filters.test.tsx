@@ -1,11 +1,13 @@
 import { HoverCardHost, MenuHost, STALE_GRACE_MS, type MenuItem } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { Activity } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIMITS } from '../shell/core/tabs/types';
 import { installPopover, teardown } from '../shell/notices/testing';
 import type { ListFilterDefinition, ListFilterSource } from './definition';
 import { ListPage } from './ListPage';
 import type { PageMemory } from './memory';
+import type { ListProviderAccess, SnapshotReader } from './providerSnapshot';
 import { FELT_MS, REFRESH_LIMIT_MS } from './useRefreshFeedback';
 import { SEARCH_DELAY_MS } from './useSearchDraft';
 
@@ -1900,3 +1902,293 @@ describe('a stale reply: the last rows stay on screen', () => {
   });
 });
 
+describe('the scoped snapshot facet', () => {
+  const definition: ListFilterDefinition<Item> = {
+    ...DEFINITION,
+    filters: { ...DEFINITION.filters, pinned: ['state', 'class'], fields: [
+      ...DEFINITION.filters.fields,
+      { id: 'class', label: 'Class', kind: 'provider-choice', options: [
+        { value: 'c', label: 'C' }, { value: 'a', label: 'A' },
+      ] },
+    ] },
+  };
+  const reply = {
+    kind: 'ready' as const,
+    rows: [{ key: '3', name: 'zebra', qualifier: 'West', value: 'a' }, { key: '1', name: 'amber', qualifier: 'West', value: 'a' }],
+    count: '70',
+    truncated: true,
+    buckets: new Map([['b', 0], ['a', 70]]),
+    missingCount: 2,
+    nullCount: 1,
+    otherCount: 1,
+    observedAt: '2026-12-04T09:45:30Z',
+  };
+  function snapshotProvider(read: SnapshotReader['read'], scopeLabel = 'West') {
+    const close = vi.fn();
+    const reader = vi.fn((): SnapshotReader => ({ read, close }));
+    const provider: ListProviderAccess = { field: 'class', contextKey: scopeLabel, qualifierLabel: 'Region', scopeLabel, reader };
+    return { provider, reader, close };
+  }
+
+  const page = (provider: ListProviderAccess | undefined, publication = source()) => (
+    <ListPage kind="filter-list" definition={definition} provider={provider} source={publication} />
+  );
+
+  it('opens on demand, keeps the live list for counts, then displays the exact ordered window', async () => {
+    const opening = Promise.withResolvers<typeof reply>();
+    const read = vi.fn<SnapshotReader['read']>().mockResolvedValue(reply).mockReturnValueOnce(opening.promise);
+    const { provider, reader, close } = snapshotProvider(read);
+    render(page(provider, source({ enumeration: 'partial', received: 'page' }, ITEMS.slice(0, 1))));
+    expect(read).not.toHaveBeenCalled();
+    expect(names()).toEqual(['alpha/core']);
+    submitSearch('alpha');
+    fireEvent.click(facet('class'));
+    expect(values('Class').getByRole('status')).toHaveTextContent('Clear live search and filters');
+    expect(values('Class').queryByRole('checkbox')).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+    dismissPanel();
+    submitSearch('');
+
+    fireEvent.click(facet('class'));
+    expect(values('Class').getByRole('status')).toHaveTextContent('Reading scoped snapshot');
+    expect(values('Class').queryByRole('checkbox')).toBeNull();
+    await act(async () => {
+      opening.resolve(reply);
+    });
+    expect(names()).toEqual(['alpha/core']);
+    expect(screen.getByText('1 Item loaded')).toBeVisible();
+    expect(option('Class', 'A')).toHaveAccessibleDescription('70');
+    expect(option('Class', 'b')).toHaveAccessibleDescription('0');
+    expect(values('Class').getAllByRole('checkbox')).toEqual([option('Class', 'b'), option('Class', 'A')]);
+    expect(values('Class').queryByRole('checkbox', { name: 'C' })).toBeNull();
+    expect(values('Class').getByRole('button', { name: 'Any class' })).toHaveAccessibleDescription('74');
+    expect(values('Class').getByRole('status')).toHaveTextContent('Snapshot counts · West · observed');
+    expect(values('Class').getByText('Outside these choices: 2 missing, 1 null, 1 other.')).toBeVisible();
+
+    await act(async () => fireEvent.click(option('Class', 'A')));
+    expect(screen.getByText('2 of 70 Items')).toBeVisible();
+    expect(screen.getByText('First 2 matches')).toBeVisible();
+    expect(screen.getByText(/Class snapshot · West · observed .* Resource address order. Not live./)).toBeVisible();
+    expect(within(screen.getByRole('table')).getAllByRole('row').slice(1).map(row =>
+      within(row).getAllByRole('cell').map(cell => cell.textContent),
+    )).toEqual([['zebra', 'West', 'a'], ['amber', 'West', 'a']]);
+    expect(screen.queryByText('alpha/core')).not.toBeInTheDocument();
+    expect(read.mock.calls.map(([selected]) => selected)).toEqual([[], ['a']]);
+    expect(reader).toHaveBeenCalledTimes(1);
+    dismissPanel();
+    expect(close).not.toHaveBeenCalled();
+    press('Return to live list');
+    expect(names()).toEqual(['alpha/core']);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels a replaced read and retires both its rows and picker on a scope change', async () => {
+    const slow = Promise.withResolvers<typeof reply>();
+    const recent = Promise.withResolvers<typeof reply>();
+    const read = vi.fn<SnapshotReader['read']>().mockResolvedValueOnce(reply).mockReturnValueOnce(slow.promise).mockReturnValueOnce(recent.promise);
+    const west = snapshotProvider(read);
+    const east = snapshotProvider(async () => reply, 'East');
+    const { rerender } = render(page(west.provider));
+    await act(async () => fireEvent.click(facet('class')));
+    fireEvent.click(option('Class', 'A'));
+    fireEvent.click(option('Class', 'b'));
+    expect(read.mock.calls[1]?.[1].aborted).toBe(true);
+    expect(read.mock.calls[2]?.[0]).toEqual(['a', 'b']);
+    await act(async () => {
+      slow.resolve(reply);
+    });
+    expect(screen.queryByText('zebra')).not.toBeInTheDocument();
+
+    rerender(page(east.provider, source({ contextKey: 'items/east-2' })));
+    expect(west.close).toHaveBeenCalledTimes(1);
+    expect(read.mock.calls[2]?.[1].aborted).toBe(true);
+    expect(east.reader).not.toHaveBeenCalled();
+    await act(async () => {
+      recent.resolve(reply);
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('The snapshot scope changed');
+    expect(screen.queryByText('2 of 70 Items')).not.toBeInTheDocument();
+    expect(screen.queryByText('zebra')).not.toBeInTheDocument();
+    press('Return to live list');
+    expect(names()).toEqual(ITEMS.map(row => row.name));
+  });
+
+  it('offers the independently scoped facet without a live receipt and does not call a failed refresh updated', async () => {
+    const blocked = { kind: 'failed', message: 'Could not read an exact window.', retryable: true } as const;
+    const read = vi.fn<SnapshotReader['read']>().mockResolvedValue(reply).mockResolvedValueOnce(reply).mockResolvedValueOnce(reply).mockResolvedValueOnce(blocked);
+    const { provider } = snapshotProvider(read);
+    render(page(provider, { ...source({ access: 'denied', received: 'none' }), state: { kind: 'failed' } }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Access to Items denied');
+    await act(async () => fireEvent.click(facet('class')));
+    await act(async () => fireEvent.click(option('Class', 'A')));
+    dismissPanel();
+    await act(async () => press('Refresh Items'));
+    expect(read.mock.calls[2]?.[2]).toBe(true);
+    expect(refresh).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTimeAsync(FELT_MS));
+    expect(screen.getByRole('alert')).toHaveTextContent(blocked.message);
+    expect(screen.queryByText('Updated')).not.toBeInTheDocument();
+    expect(screen.queryByText('2 of 70 Items')).not.toBeInTheDocument();
+    await act(async () => press('Retry'));
+    expect(read.mock.calls[3]?.[2]).toBe(false);
+    expect(screen.getByText('2 of 70 Items')).toBeVisible();
+  });
+
+  it('does not acknowledge a refresh retired while hidden, but acknowledges a refresh of the reopened snapshot', async () => {
+    const retired = Promise.withResolvers<typeof reply>();
+    const reopened = Promise.withResolvers<typeof reply>();
+    const observed = (name: string) => ({
+      ...reply, rows: [{ key: name, name, qualifier: 'West', value: 'a' }], count: '1', truncated: false,
+    });
+    const read = vi.fn<SnapshotReader['read']>()
+      .mockResolvedValueOnce(reply)
+      .mockResolvedValueOnce(reply)
+      .mockReturnValueOnce(retired.promise)
+      .mockReturnValueOnce(reopened.promise)
+      .mockResolvedValueOnce(observed('Refreshed row'));
+    const { provider } = snapshotProvider(read);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const setHidden = (value: boolean) => {
+      hidden.mockReturnValue(value);
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    };
+
+    try {
+      render(page(provider));
+      await act(async () => fireEvent.click(facet('class')));
+      await act(async () => fireEvent.click(option('Class', 'A')));
+      dismissPanel();
+      press('Refresh Items');
+      expect(screen.getByRole('article', { name: 'Info: Refresh Items' })).toHaveTextContent('Refreshing…');
+
+      setHidden(true);
+      expect(read.mock.calls[2]?.[1].aborted).toBe(true);
+      setHidden(false);
+      await act(async () => {
+        retired.resolve(observed('Retired row'));
+        await vi.advanceTimersByTimeAsync(FELT_MS);
+      });
+      expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
+      expect(screen.queryByRole('cell', { name: 'Retired row' })).toBeNull();
+      expect(screen.queryByText('Updated')).toBeNull();
+
+      await act(async () => {
+        reopened.resolve(observed('Reopened row'));
+      });
+      expect(screen.getByRole('cell', { name: 'Reopened row' })).toBeVisible();
+      expect(screen.queryByText('Updated')).toBeNull();
+
+      await act(async () => press('Refresh Items'));
+      expect(screen.getByRole('cell', { name: 'Refreshed row' })).toBeVisible();
+      expect(screen.queryByText('Updated')).toBeNull();
+      await act(async () => vi.advanceTimersByTimeAsync(FELT_MS));
+      expect(screen.getByRole('article', { name: 'Success: Refresh Items' })).toHaveTextContent('Updated');
+    } finally {
+      hidden.mockRestore();
+    }
+  });
+
+  it('restores saved live criteria on return, not on the active independent snapshot', async () => {
+    const { provider } = snapshotProvider(async () => reply);
+    const memory: PageMemory = {
+      read: () => ({ listFilters: {
+        contextKey: JSON.stringify([null, 'items/east']), version: 1, text: 'beta',
+        clauses: [{ field: 'state', values: ['pending'] }],
+      } }),
+      write: vi.fn(),
+    };
+    const draw = (publication: ListFilterSource<Item>) => (
+      <ListPage kind="filter-list" definition={definition} source={publication} provider={provider} memory={memory} />
+    );
+    const { rerender } = render(draw(source({ received: 'none' }, [])));
+    await act(async () => fireEvent.click(facet('class')));
+    await act(async () => fireEvent.click(option('Class', 'A')));
+
+    rerender(draw(source()));
+    expect(facet('class')).toHaveAccessibleName(/Class\s+A/);
+    expect(facet('state')).toHaveAccessibleName('State');
+    expect(screen.getByText('2 of 70 Items')).toBeVisible();
+    press('Return to live list');
+    expect(facet('state')).toHaveAccessibleName(/State\s+Pending/);
+    expect(search()).toHaveValue('beta');
+    expect(names()).toEqual(['beta/core']);
+    expect(memory.write).not.toHaveBeenCalled();
+  });
+
+  it('closes and forgets a pending snapshot when the document is hidden', async () => {
+    const pending = Promise.withResolvers<typeof reply>();
+    const read = vi.fn<SnapshotReader['read']>().mockResolvedValue(reply).mockReturnValueOnce(pending.promise);
+    const { provider, close } = snapshotProvider(read);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    try {
+      render(page(provider));
+      fireEvent.click(facet('class'));
+      expect(read).toHaveBeenCalledTimes(1);
+      hidden.mockReturnValue(true);
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(read.mock.calls[0]?.[1].aborted).toBe(true);
+      expect(close).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        pending.resolve(reply);
+      });
+      expect(values('Class').queryByRole('checkbox')).toBeNull();
+      hidden.mockReturnValue(false);
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(option('Class', 'A')).toHaveAccessibleDescription('70');
+    } finally {
+      hidden.mockRestore();
+    }
+  });
+
+  it('keeps open counts when the independent live list arrives and republishes the adapter', async () => {
+    const read = vi.fn<SnapshotReader['read']>().mockResolvedValue(reply);
+    const { provider, close } = snapshotProvider(read);
+    const { rerender } = render(page(provider, source({ received: 'none' }, [])));
+    await act(async () => fireEvent.click(facet('class')));
+    expect(option('Class', 'A')).toHaveAccessibleDescription('70');
+
+    rerender(page({ ...provider }, source()));
+    expect(option('Class', 'A')).toHaveAccessibleDescription('70');
+    expect(names()).toEqual(ITEMS.map(row => row.name));
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('resumes a kept-alive lens with the same choice and no rows from its retired holder', async () => {
+    const selected = { ...reply, rows: [{ key: '4', name: 'birch', qualifier: 'West', value: 'b' }], count: '1', truncated: false };
+    const reopened = Promise.withResolvers<typeof reply>();
+    const read = vi.fn<SnapshotReader['read']>()
+      .mockResolvedValueOnce({ ...reply, buckets: new Map([['b', 1]]) })
+      .mockResolvedValueOnce(selected)
+      .mockReturnValueOnce(reopened.promise);
+    const west = snapshotProvider(read);
+    const draw = (mode: 'visible' | 'hidden') => <Activity mode={mode}>{page(west.provider)}</Activity>;
+    const { rerender } = render(draw('visible'));
+    await act(async () => fireEvent.click(facet('class')));
+    await act(async () => fireEvent.click(option('Class', 'b')));
+    dismissPanel();
+    expect(facet('class')).toHaveAccessibleName(/Class\s+b/);
+    expect(screen.getByRole('cell', { name: 'birch' })).toBeVisible();
+
+    rerender(draw('hidden'));
+    expect(west.close).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('cell', { name: 'birch' })).toBeNull();
+    rerender(draw('visible'));
+    expect(facet('class')).toHaveAccessibleName(/Class\s+b/);
+    expect(screen.queryByRole('cell', { name: 'birch' })).toBeNull();
+    expect(west.reader).toHaveBeenCalledTimes(2);
+    expect(read.mock.calls[2]?.[0]).toEqual(['b']);
+
+    await act(async () => {
+      reopened.resolve({ ...selected, rows: [{ key: '5', name: 'ash', qualifier: 'West', value: 'b' }] });
+    });
+    expect(screen.getByRole('cell', { name: 'ash' })).toBeVisible();
+  });
+});

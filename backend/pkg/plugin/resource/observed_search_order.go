@@ -106,7 +106,7 @@ func (st *observedSearchStore) noteSearchSuccessLocked(key observedSearchScopeKe
 		return
 	}
 	clock.success++
-	if scope := st.findScopeClockLocked(route, owner, key.resourceKey, key.authority, key.queryScope); scope != nil {
+	if scope := st.findScopeClockLocked(route, owner, key.resourceKey, key.authority, key.representation, key.queryScope); scope != nil {
 		scope.success = clock.success
 	}
 }
@@ -136,10 +136,10 @@ type observedSearchScopeClock struct {
 	success, retirement uint64
 }
 
-func observedSearchScopeDigest(owner, resourceKey, authority, queryScope string) [sha256.Size]byte {
+func observedSearchScopeDigest(owner, resourceKey, authority, representation, queryScope string) [sha256.Size]byte {
 	digest := sha256.New()
 	var length [binary.MaxVarintLen64]byte
-	for _, value := range [...]string{owner, resourceKey, authority, queryScope} {
+	for _, value := range [...]string{owner, resourceKey, authority, representation, queryScope} {
 		n := binary.PutUvarint(length[:], uint64(len(value)))
 		_, _ = digest.Write(length[:n])
 		_, _ = io.WriteString(digest, value)
@@ -167,21 +167,21 @@ func (st *observedSearchStore) beginScopeReadLocked(clock *observedSearchRouteCl
 	return scope
 }
 
-func (st *observedSearchStore) findScopeClockLocked(route observedSearchRouteKey, owner, resourceKey, authority, queryScope string) *observedSearchScopeClock {
+func (st *observedSearchStore) findScopeClockLocked(route observedSearchRouteKey, owner, resourceKey, authority, representation, queryScope string) *observedSearchScopeClock {
 	if clock := st.routeClocks[route]; clock == nil || clock.scopes == 0 {
 		return nil
 	}
-	key := observedSearchScopeClockKey{route: route, scope: observedSearchScopeDigest(owner, resourceKey, authority, queryScope)}
+	key := observedSearchScopeClockKey{route: route, scope: observedSearchScopeDigest(owner, resourceKey, authority, representation, queryScope)}
 	return st.scopeClocks[key]
 }
 
-func (st *observedSearchStore) retireDeniedScopeLocked(read *observedSearchRouteRead, route observedSearchRouteKey, owner, resourceKey, authority, queryScope string) bool {
+func (st *observedSearchStore) retireDeniedScopeLocked(read *observedSearchRouteRead, route observedSearchRouteKey, owner, resourceKey, authority, representation, queryScope string) bool {
 	if read != nil && read.scope != nil {
 		if read.scope.success > read.success || read.retiredLocked() {
 			return false
 		}
 		read.scope.retirement++
-	} else if scope := st.findScopeClockLocked(route, owner, resourceKey, authority, queryScope); scope != nil {
+	} else if scope := st.findScopeClockLocked(route, owner, resourceKey, authority, representation, queryScope); scope != nil {
 		// Without captured ordering evidence, honor a native denial.
 		scope.retirement++
 	}

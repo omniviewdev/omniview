@@ -9,13 +9,30 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// VisualsOf is the entity's bindings as a view record carries them, read when
-// the record is emitted; nil when it has none.
-func (e *Engine) VisualsOf(addressKey string) *Visuals {
+// VisualsOf returns bindings attested by a complete observation of the same
+// route, representation and incarnation, never by another record at that address.
+func (e *Engine) VisualsOf(addressKey string, route resourcev2.AccessRoute, record *resourcev2.Record) *Visuals {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	if n := e.entities[addressKey]; n != nil {
+	if n := e.heldRecordLocked(addressKey, route, record); n != nil {
 		return n.visuals
+	}
+	return nil
+}
+
+func (e *Engine) heldRecordLocked(addressKey string, route resourcev2.AccessRoute, record *resourcev2.Record) *entity {
+	if addressKey == "" || record == nil || record.Coverage.Kind != "complete" {
+		return nil
+	}
+	n := e.entities[addressKey]
+	if n == nil || n.uid != incarnation(&record.Reference) {
+		return nil
+	}
+	for i := range n.holders[:n.matchingHolders] {
+		member := &n.holders[i]
+		if member.route == route && member.representation == record.Representation {
+			return n
+		}
 	}
 	return nil
 }
@@ -99,17 +116,15 @@ func (e *Engine) heldFacts(n *entity) EntityFacts {
 // record's type (nil when it did not).
 type DescribeInput struct {
 	AddressKey string
+	Route      resourcev2.AccessRoute
 	Record     *resourcev2.Record
 }
 
-// Describe reads what the store derived of each record. A record the store
-// holds reads as Facts does, with inherited and release identities. A record
-// it does not hold is resolved on its own: its address facts, the plugin facts
-// it carries and the identity its type's own rules and default give it;
-// inheritance and release layers need the entities it links to and are
-// absent. Records are read before any lock (links never: the description does
-// not use them); held entities are read under the read lock, and only the
-// identities of the others are classified under the write lock.
+// Describe reads what the store derived of each record. It only reuses held
+// facts and inherited identities attested for the same route, representation and incarnation.
+// Other records resolve from their own address, plugin facts and type rules.
+// Record conversion runs outside locks; held entities are read under the read
+// lock, and only the unheld identities are classified under the write lock.
 func (e *Engine) Describe(inputs []DescribeInput) []*EntityFacts {
 	out := make([]*EntityFacts, len(inputs))
 	unheld := make([]*entity, len(inputs))
@@ -134,7 +149,7 @@ func (e *Engine) Describe(inputs []DescribeInput) []*EntityFacts {
 	classify := false
 	e.mu.RLock()
 	for i, input := range inputs {
-		if n := e.entities[input.AddressKey]; n != nil && input.AddressKey != "" {
+		if n := e.heldRecordLocked(input.AddressKey, input.Route, input.Record); n != nil {
 			facts := e.heldFacts(n)
 			out[i], unheld[i] = &facts, nil
 		}

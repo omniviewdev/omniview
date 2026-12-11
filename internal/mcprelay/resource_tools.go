@@ -774,9 +774,15 @@ func (binding *ResourceBinding) InvocationTarget(raw []byte) (invocation.Target,
 		encoded, _ := json.Marshal(args.Reference.Address.Scope)
 		out.Object = args.Reference.Address.ID
 		out.Scope = map[string]string{"resource-scope": string(encoded), "authority": target.Authority}
+		if (binding.Operation == opGet || binding.Operation == opGetHealth) && target.Representation != "" {
+			out.Scope["representation"] = target.Representation
+		}
 	} else {
 		encoded, _ := json.Marshal(target.Scope)
 		out.Scope = map[string]string{"query-scope": string(encoded), "authority": target.Authority}
+		if !binding.TypeAction && target.Representation != "" {
+			out.Scope["representation"] = target.Representation
+		}
 	}
 	if binding.Verb != "" {
 		out.Action = binding.Verb

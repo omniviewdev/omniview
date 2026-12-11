@@ -260,7 +260,7 @@ func (s *ObservedResourceSearch) resolve(ctx context.Context, principal invocati
 	}
 	key := claim.scope.key
 	route := resourcev2.AccessRoute{Connection: key.connectionID}
-	resolveTarget := referenceTarget(key.pluginID, route, claim.reference)
+	resolveTarget := withRepresentation(referenceTarget(key.pluginID, route, claim.reference), key.representation)
 	if !s.allowResolution(ctx, &claim, resolveTarget) {
 		return out, unavailableObservedSearchResult()
 	}
@@ -278,7 +278,7 @@ func (s *ObservedResourceSearch) resolve(ctx context.Context, principal invocati
 	}
 	// Get independently admits the exact reference and pins the catalog
 	// revision as well as the expected native generation and route epoch.
-	get := resourcev2.GetRequest{Route: route, Reference: copySourceReference(claim.reference), Representation: claim.representation}
+	get := resourcev2.GetRequest{Route: route, Reference: copySourceReference(claim.reference), Representation: key.representation}
 	getCtx := context.WithValue(ctx, observedSearchGetCatalogKey{}, key.catalog)
 	getCtx = resourcev2.WithCatalogRevision(getCtx, key.catalog.revision)
 	read := st.beginRouteRead(key.pluginID, key.connectionID)
@@ -341,7 +341,7 @@ func (st *observedSearchStore) claim(principal invocation.Principal, handle stri
 }
 
 func (st *observedSearchStore) claimCurrentLocked(row, claim *observedSearchRecord) bool {
-	return row.handle == claim.handle && row.actor.byHandle[claim.handle] == row && row.scope == claim.scope && row.representation == claim.representation &&
+	return row.handle == claim.handle && row.actor.byHandle[claim.handle] == row && row.scope == claim.scope &&
 		(row.isLive() || time.Now().Before(row.deadline))
 }
 

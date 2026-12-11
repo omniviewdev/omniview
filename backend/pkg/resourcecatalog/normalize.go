@@ -2,18 +2,22 @@ package resourcecatalog
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"math/big"
 	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"unsafe"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // nodeOverheadBytes is the fixed per-node retention charge (spec §2.3).
 const nodeOverheadBytes = 128
+
+const facetValuesKeyword = "x-omniview-facet-values"
 
 // documentDigest is the content address of one normalized document.
 func documentDigest(dialect string, raw []byte) [32]byte {
@@ -425,7 +429,9 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 		case "oneOf":
 			b.node.OneOf, err = b.branches(keyword, value)
 		case "enum":
-			err = b.enum(value)
+			b.node.Enum, err = b.valueList(keyword, value)
+		case facetValuesKeyword:
+			b.node.FacetValues, err = b.valueList(keyword, value)
 		case "const":
 			var v resourcev2.Value
 			v, err = jsonValue(value, childPointer(b.pointer, keyword))
@@ -582,23 +588,31 @@ func (b *nodeBuilder) branches(keyword string, value any) ([]NodeID, error) {
 	return ids, nil
 }
 
-func (b *nodeBuilder) enum(value any) error {
+func (b *nodeBuilder) valueList(keyword string, value any) ([]resourcev2.Value, error) {
 	raw, ok := value.([]any)
 	if !ok || len(raw) == 0 {
-		return invalidf("schema keyword \"enum\" at %q must be a non-empty array", b.pointer)
+		return nil, invalidf("schema keyword %q at %q must be a non-empty array", keyword, b.pointer)
 	}
+	pointer := childPointer(b.pointer, keyword)
 	if len(raw) > b.n.policy.MaxEnumValues {
-		return limitf("MaxEnumValues", int64(b.n.policy.MaxEnumValues), childPointer(b.pointer, "enum"))
+		return nil, limitf("MaxEnumValues", int64(b.n.policy.MaxEnumValues), pointer)
 	}
-	b.node.Enum = make([]resourcev2.Value, len(raw))
+	values := make([]resourcev2.Value, len(raw))
 	for i, item := range raw {
-		v, err := jsonValue(item, childPointer(b.pointer, "enum", strconv.Itoa(i)))
-		if err != nil {
-			return err
+		if keyword == facetValuesKeyword {
+			switch item.(type) {
+			case bool, string, json.Number:
+			default:
+				return nil, invalidf("schema keyword %q at %q requires non-null scalar values", keyword, b.pointer)
+			}
 		}
-		b.node.Enum[i] = v
+		v, err := jsonValue(item, childPointer(pointer, strconv.Itoa(i)))
+		if err != nil {
+			return nil, err
+		}
+		values[i] = v
 	}
-	return nil
+	return values, nil
 }
 
 // exclusiveBounds applies boolean (OpenAPI) or numeric (JSON Schema)
@@ -820,6 +834,9 @@ func retainedSize(d *Document, rawBytes int) int64 {
 		}
 		for _, value := range node.Enum {
 			size += retainedValueStrings(value)
+		}
+		for _, value := range node.FacetValues {
+			size += int64(unsafe.Sizeof(value)) + retainedValueStrings(value)
 		}
 		if node.Const != nil {
 			size += retainedValueStrings(*node.Const)

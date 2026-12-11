@@ -223,6 +223,9 @@ func (vd *visualDemand) reconcile(s *sourceSession) {
 			delete(vd.retries, s)
 		}
 	}
+	if s.isolated.Load() {
+		desired = nil
+	}
 	acquire, released := vd.moveLocked(s, desired)
 	vd.mu.Unlock()
 	vd.c.sources.releaseInterests(released)
@@ -248,7 +251,7 @@ type demandSubject struct {
 func demandSubjectOf(s *sourceSession) demandSubject {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	subject := demandSubject{closed: s.closed, base: nil, owner: s.owner, plugin: s.pluginID, route: s.target.Route,
+	subject := demandSubject{closed: s.closed || s.isolated.Load(), base: nil, owner: s.owner, plugin: s.pluginID, route: s.target.Route,
 		provider: s.target.Provider, own: s.target.Type, scope: s.target.Scope, linked: make([]string, 0, len(s.visualLinks)), release: false}
 	for typ := range s.visualLinks {
 		subject.linked = append(subject.linked, typ)

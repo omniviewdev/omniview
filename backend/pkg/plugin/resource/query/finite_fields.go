@@ -1,8 +1,10 @@
 package query
 
 import (
+	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
@@ -134,6 +136,13 @@ func (p *FinitePlan) compileFields(spec QuerySpec, schema *resourcecatalog.Schem
 			return err
 		}
 	}
+	if spec.Facet != nil {
+		facet, err := compileFacet(spec.Facet, schema)
+		if err != nil {
+			return err
+		}
+		p.facet = facet
+	}
 	for _, field := range spec.Projection {
 		selection, err := compileProjection(field, schema)
 		if err != nil {
@@ -171,6 +180,120 @@ func (t *finiteText) compile(text *TextConstraint, schema *resourcecatalog.Schem
 }
 
 const scalarNumbers = resourcecatalog.TypeInteger | resourcecatalog.TypeNumber
+
+type finiteFacet struct {
+	id       string
+	path     finitePath
+	values   []resourcev2.Value
+	indices  map[finiteFacetKey]uint32
+	selected uint32
+}
+
+func compileFacet(spec *Facet, schema *resourcecatalog.Schema) (*finiteFacet, error) {
+	path := compileFinitePath(spec.Path)
+	leaf, err := path.shape(schema)
+	if err != nil {
+		return nil, err
+	}
+	const scalar = resourcecatalog.TypeNull | resourcecatalog.TypeBoolean | resourcecatalog.TypeString | scalarNumbers
+	if leaf.Types == 0 || leaf.Types&^scalar != 0 || len(leaf.FacetValues) == 0 {
+		return nil, unsupported("finite facet requires a schema-declared scalar bucket list")
+	}
+	if len(leaf.FacetValues) > maxFacetValues {
+		return nil, limit("finite facet exceeds bucket limit")
+	}
+	facet := &finiteFacet{id: spec.ID, path: path, values: leaf.FacetValues, indices: make(map[finiteFacetKey]uint32, len(leaf.FacetValues)), selected: 0}
+	for i, value := range facet.values {
+		key := facetKey(value)
+		if key.kind == 0 || !facetTypeAccepts(leaf.Types, value.Kind) {
+			return nil, invalid("declared facet value does not match its schema type")
+		}
+		if _, exists := facet.indices[key]; exists {
+			return nil, invalid("duplicate declared facet value")
+		}
+		facet.indices[key] = uint32(i)
+	}
+	for _, value := range spec.Selected {
+		i, exists := facet.indices[facetKey(value)]
+		if !exists {
+			return nil, invalid("selected facet value is not declared")
+		}
+		bit := uint32(1) << i
+		if facet.selected&bit != 0 {
+			return nil, invalid("duplicate selected facet value")
+		}
+		facet.selected |= bit
+	}
+	return facet, nil
+}
+
+func facetTypeAccepts(types resourcecatalog.TypeSet, kind string) bool {
+	switch kind {
+	case kindBool:
+		return types&resourcecatalog.TypeBoolean != 0
+	case kindString:
+		return types&resourcecatalog.TypeString != 0
+	case kindInt64, kindUint64:
+		return types&scalarNumbers != 0
+	case kindDouble:
+		return types&resourcecatalog.TypeNumber != 0
+	default:
+		return false
+	}
+}
+
+type finiteFacetKey struct {
+	text     string
+	bits     uint64
+	negative int64
+	kind     uint8
+}
+
+const (
+	facetKeyString = iota + 1
+	facetKeyBool
+	facetKeyUint
+	facetKeyNegative
+	facetKeyDouble
+)
+
+// facetKey implements the checked CEL equality domains of declared JSON
+// scalars. Equal mixed numbers have one key without rounding exact integers.
+func facetKey(value resourcev2.Value) finiteFacetKey {
+	var key finiteFacetKey
+	switch value.Kind {
+	case kindBool:
+		key.kind = facetKeyBool
+		if value.Bool {
+			key.bits = 1
+		}
+	case kindString:
+		key.kind, key.text = facetKeyString, value.String
+	case kindInt64:
+		n, _ := strconv.ParseInt(value.Int, 10, 64)
+		if n < 0 {
+			key.kind, key.negative = facetKeyNegative, n
+		} else {
+			key.kind, key.bits = facetKeyUint, uint64(n)
+		}
+	case kindUint64:
+		key.kind = facetKeyUint
+		key.bits, _ = strconv.ParseUint(value.Uint, 10, 64)
+	case kindDouble:
+		n := value.Double
+		switch {
+		case n != math.Trunc(n):
+			key.kind, key.bits = facetKeyDouble, math.Float64bits(n)
+		case n >= 0 && n < 0x1p64:
+			key.kind, key.bits = facetKeyUint, uint64(n)
+		case n < 0 && n >= -0x1p63:
+			key.kind, key.negative = facetKeyNegative, int64(n)
+		default:
+			key.kind, key.bits = facetKeyDouble, math.Float64bits(n)
+		}
+	}
+	return key
+}
 
 func compileProjection(field Projection, schema *resourcecatalog.Schema) (finiteProjection, error) {
 	var selection finiteProjection

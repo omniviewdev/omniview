@@ -74,6 +74,83 @@ func observedEvidenceRemoves(stream *scriptedSourceStream, records ...resourcev2
 	synctest.Wait()
 }
 
+func TestObservedSearchFiniteReadsExcludeAlternateRepresentation(t *testing.T) {
+	for _, op := range []struct {
+		name   string
+		native bool
+	}{{name: "Enumerate"}, {name: "NativeQuery", native: true}} {
+		t.Run(op.name, func(t *testing.T) {
+			ctrl, _, provider, normal := sourceTestFixture(t)
+			alternate := normal
+			alternate.Target.Representation = "private-projection"
+			baseCatalog := provider.CatalogFunc
+			var catalogDenied bool
+			provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+				if catalogDenied {
+					return resourcev2.Catalog{}, resourcev2.NewError("FORBIDDEN", "Catalog denied.")
+				}
+				catalog, err := baseCatalog(ctx, req)
+				catalog.Revision = "with-alternate"
+				desc := &catalog.Types[0]
+				desc.DefaultRepresentation = normal.Target.Representation
+				desc.Representations = append(desc.Representations, resourcev2.Representation{ID: alternate.Target.Representation, Revision: "r1"})
+				return catalog, err
+			}
+			ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
+				if target.Scope[invocationAuthority] != "" && target.Scope[representationScope] == "" {
+					return resourcev2.NewError("FORBIDDEN", "Representation grant required.")
+				}
+				return nil
+			}))
+			owner := invocation.NewScope(invocation.TrustedUI)
+			ctx := owner.Context(t.Context())
+			service := NewObservedResourceSearch(ctrl, owner)
+			read := observedEvidenceRead(ctrl, provider.mockProvider, op.native, func(target resourcev2.ReadTarget) (resourcev2.SourcePage, error) {
+				id := "ordinary-page"
+				if target.Representation == alternate.Target.Representation {
+					id = "private-page"
+				}
+				record := sourceTestRecord(target, id, "page-instance")
+				record.Representation.ID = target.Representation
+				return observedEvidencePage(record), nil
+			})
+			provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+				ref := req.Reference
+				row := canonicalTestRecord(ref.Address.Provider, ref.Address.Authority, ref.Address.Type, ref.Address.ID)
+				row.Reference, row.Representation.ID = ref, req.Representation
+				return row, nil
+			}
+
+			_, err := read(ctx, normal)
+			require.NoError(t, err)
+			hits := searchObserved(t, service, "ordinary-page", ObservedResourceScope{}).Hits
+			require.Len(t, hits, 1)
+			selected, err := service.ResolveObservedResource(t.Context(), hits[0].Handle)
+			require.NoError(t, err)
+			require.Equal(t, "ordinary-page", selected.Reference.Address.ID)
+
+			page, err := read(ctx, alternate)
+			require.NoError(t, err)
+			require.Len(t, page.Records, 1)
+			require.Equal(t, "private-page", page.Records[0].Record.Reference.Address.ID)
+			ref := page.Records[0].Record.Reference
+			ref.Address.ID = "private-get"
+			row, err := ctrl.Get(ctx, "p1", HostGetRequest{TargetID: alternate.TargetID, Request: resourcev2.GetRequest{
+				Route: alternate.Target.Route, Reference: ref, Representation: alternate.Target.Representation,
+			}})
+			require.NoError(t, err)
+			require.Equal(t, "private-get", row.Record.Reference.Address.ID)
+			require.Empty(t, searchObserved(t, service, "private-page", ObservedResourceScope{ID: "private-page"}).Hits)
+			require.Empty(t, searchObserved(t, service, "private-get", ObservedResourceScope{ID: "private-get"}).Hits)
+
+			catalogDenied = true
+			_, err = read(ctx, alternate)
+			require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
+			require.Len(t, searchObserved(t, service, "ordinary-page", ObservedResourceScope{}).Hits, 1)
+		})
+	}
+}
+
 func TestObservedSearchDelayedPageCannotRepublishDeletion(t *testing.T) {
 	for _, native := range []bool{false, true} {
 		t.Run(strconv.FormatBool(native), func(t *testing.T) {

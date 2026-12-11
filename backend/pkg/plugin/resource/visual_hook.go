@@ -96,7 +96,7 @@ func (s *sourceSession) priorFacts(key string, touched map[string]*sourceMember)
 	return s.stale[key].facts
 }
 
-func observedOf(key string, member sourceMember) derived.Observed {
+func observedOf(key string, member sourceMember, route resourcev2.AccessRoute) derived.Observed {
 	h := member.header
 	name := h.reference.Address.ID
 	if h.displayName != nil {
@@ -107,7 +107,10 @@ func observedOf(key string, member sourceMember) derived.Observed {
 	if hasLabels {
 		labels = member.metadata.Labels
 	}
-	return derived.Observed{Key: key, Reference: &h.reference, Name: name, Labels: labels, HasLabels: hasLabels, Facts: member.facts}
+	return derived.Observed{
+		Key: key, Reference: &h.reference, Representation: h.representation, Route: route, Complete: h.coverage.Kind == readCoverageComplete,
+		Name: name, Labels: labels, HasLabels: hasLabels, Facts: member.facts,
+	}
 }
 
 // visualReplaceLocked counts the controller links a snapshot replacement
@@ -152,7 +155,7 @@ func (s *sourceSession) visualSnapshotLocked(replaced map[string]sourceMember, e
 	}
 	for key, member := range s.members {
 		if member.header != nil {
-			batch.tx().Upsert(observedOf(key, member))
+			batch.tx().Upsert(observedOf(key, member, s.target.Route))
 		}
 	}
 	batch.commit()
@@ -208,7 +211,7 @@ func (s *sourceSession) visualChangesLocked(touched map[string]*sourceMember, go
 	}
 	for key, next := range touched {
 		if next != nil && next.header != nil {
-			batch.tx().Upsert(observedOf(key, *next))
+			batch.tx().Upsert(observedOf(key, *next, s.target.Route))
 		}
 	}
 	batch.commit()
@@ -237,12 +240,24 @@ func (s *sourceSession) visualViewsLocked() {
 	}
 }
 
-// visualsOf is a record's bindings when it is emitted.
-func (c *controller) visualsOf(addressKey string) *derived.Visuals {
-	if c == nil || c.visuals == nil {
-		return nil
+// Only the provider's normal representation lanes contribute address-wide
+// sidecars. Model and default remain separate provenance inside those lanes.
+func addressSidecarRepresentation(descriptor resourcev2.ResourceType, representation string) bool {
+	return representation != "" && (representation == descriptor.DefaultRepresentation ||
+		representation == descriptor.ModelRepresentation ||
+		len(descriptor.Representations) == 1 && representation == descriptor.Representations[0].ID)
+}
+
+func (c *controller) attachRecordSidecars(row *HostRecord, allowed bool) {
+	row.addressSidecars = allowed
+	if !allowed {
+		row.Visuals = nil
+		row.facts = nil
+		return
 	}
-	return c.visuals.VisualsOf(addressKey)
+	if c != nil && c.visuals != nil {
+		row.Visuals = c.visuals.VisualsOf(row.AddressKey, row.Route, &row.Record)
+	}
 }
 
 // A record's visuals JSON is bounded before the record is queued: its own

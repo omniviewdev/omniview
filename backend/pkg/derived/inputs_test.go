@@ -279,7 +279,7 @@ func TestDescribeReadsHeldAndUnheldRecords(t *testing.T) {
 		facts: map[string]resourcev2.FactValue{"chart": str("nginx")},
 		parts: []resourcev2.DerivedPart{{Category: "container", Name: "app", Facts: map[string]resourcev2.FactValue{"image": str("nginx:1")}}}}
 	record := func(i item) *resourcev2.Record {
-		return &resourcev2.Record{Reference: *i.reference(), Derived: &resourcev2.DerivedFacts{Facts: i.facts, Parts: i.parts, Links: i.links}}
+		return &resourcev2.Record{Reference: *i.reference(), Coverage: resourcev2.Coverage{Kind: "complete"}, Derived: &resourcev2.DerivedFacts{Facts: i.facts, Parts: i.parts, Links: i.links}}
 	}
 	encode := func(facts *EntityFacts) string {
 		t.Helper()
@@ -291,7 +291,10 @@ func TestDescribeReadsHeldAndUnheldRecords(t *testing.T) {
 	}
 	want := `{"facts":{"chart":"nginx","name":"web","namespace":"default","type":"deployments"},"identity":"nginx",` +
 		`"parts":[{"category":"container","name":"app","facts":{"image":"nginx:1"},"identity":"web"}]}`
-	unheld := h.engine.Describe([]DescribeInput{{AddressKey: h.key("deployments", "web", "default"), Record: record(deployment)}, {AddressKey: "unknown"}})
+	unheld := h.engine.Describe([]DescribeInput{
+		{AddressKey: h.key("deployments", "web", "default"), Route: resourcev2.AccessRoute{}, Record: record(deployment)},
+		{AddressKey: "unknown", Route: resourcev2.AccessRoute{}, Record: nil},
+	})
 	if got := encode(unheld[0]); got != want {
 		t.Fatalf("unheld record reads %s, want %s", got, want)
 	}
@@ -303,8 +306,52 @@ func TestDescribeReadsHeldAndUnheldRecords(t *testing.T) {
 	owner.Target.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "default"}}
 	pod := item{typ: "pods", id: "web-1", ns: "default", links: []resourcev2.DerivedLink{owner}}
 	h.upsert(nil, deployment, pod)
-	held := h.engine.Describe([]DescribeInput{{AddressKey: h.key("pods", "web-1", "default"), Record: record(item{typ: "pods", id: "web-1", ns: "default"})}})
+	held := h.engine.Describe([]DescribeInput{{
+		AddressKey: h.key("pods", "web-1", "default"), Route: resourcev2.AccessRoute{},
+		Record: record(item{typ: "pods", id: "web-1", ns: "default"}),
+	}})
 	if got := encode(held[0]); got != `{"facts":{"name":"web-1","namespace":"default","type":"pods"},"identity":"nginx"}` {
 		t.Fatalf("held record reads %s: the identity it inherits is missing", got)
+	}
+}
+
+func TestHeldSidecarsRequireMatchingObservation(t *testing.T) {
+	h := newHarness(t, Rule{ID: "style", Target: target("pods"), When: []Selector{eq("tier", StringScalar("gold"))}, Style: Style{Icon: "gold"}})
+	pod := item{typ: "pods", id: "web", uid: "live", facts: map[string]resourcev2.FactValue{"tier": str("gold")}}
+	observation := h.observed(pod, nil)
+	observation.Route = resourcev2.AccessRoute{Connection: "local"}
+	observation.Representation = resourcev2.Representation{ID: "model", Revision: "r1"}
+	tx := h.holder.Begin()
+	tx.Upsert(observation)
+	tx.Commit()
+	plain := resourcev2.Record{
+		Reference: *observation.Reference, Representation: observation.Representation, Coverage: resourcev2.Coverage{Kind: "complete"},
+	}
+	input := DescribeInput{AddressKey: observation.Key, Route: observation.Route, Record: &plain}
+	facts := h.engine.Describe([]DescribeInput{input})[0]
+	_, hasTier := facts.Facts["tier"]
+	if !hasTier || h.engine.VisualsOf(input.AddressKey, input.Route, &plain) == nil {
+		t.Fatal("the exact ordinary model read lost its held facts or visuals")
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*DescribeInput, *resourcev2.Record)
+	}{
+		{"route", func(i *DescribeInput, _ *resourcev2.Record) { i.Route.Connection = "alias" }},
+		{"representation", func(_ *DescribeInput, r *resourcev2.Record) { r.Representation.ID = "summary" }},
+		{"revision", func(_ *DescribeInput, r *resourcev2.Record) { r.Representation.Revision = "r2" }},
+		{"incarnation", func(_ *DescribeInput, r *resourcev2.Record) { r.Reference.Incarnation = new("replaced") }},
+		{"coverage", func(_ *DescribeInput, r *resourcev2.Record) { r.Coverage.Kind = "partial" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			next, record := input, plain
+			next.Record = &record
+			tc.change(&next, &record)
+			mismatched := h.engine.Describe([]DescribeInput{next})[0]
+			_, leakedTier := mismatched.Facts["tier"]
+			if leakedTier || h.engine.VisualsOf(next.AddressKey, next.Route, &record) != nil {
+				t.Fatalf("mismatched observation leaked facts or visuals: %+v", mismatched)
+			}
+		})
 	}
 }

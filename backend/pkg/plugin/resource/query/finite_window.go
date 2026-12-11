@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"sort"
+	"strconv"
 	"strings"
 
 	"cel.dev/cel-go/common/types"
@@ -35,6 +36,33 @@ type FiniteRow struct {
 	Values         map[string]ProjectedValue
 }
 
+// FiniteWindowResult is published only after the complete scan succeeds.
+type FiniteWindowResult struct {
+	Rows  []FiniteRow
+	Count uint64
+	Facet *FiniteFacetResult
+}
+
+// FiniteFacetResult counts the base query before applying the facet selection.
+// Every base match contributes to one declared bucket, Missing, Null or Other.
+type FiniteFacetResult struct {
+	ID           string              `json:"id"`
+	Buckets      []FiniteFacetBucket `json:"buckets"`
+	MissingCount string              `json:"missingCount"`
+	NullCount    string              `json:"nullCount"`
+	OtherCount   string              `json:"otherCount"`
+}
+
+type FiniteFacetBucket struct {
+	Value resourcev2.Value `json:"value"`
+	Count string           `json:"count"`
+}
+
+type finiteFacetCounts struct {
+	buckets              [maxFacetValues]uint64
+	missing, null, other uint64
+}
+
 // FiniteWindow consumes one complete admitted scan sequentially. It counts
 // every match and retains at most pageSize candidates in a max-heap.
 type FiniteWindow struct {
@@ -44,6 +72,7 @@ type FiniteWindow struct {
 	visited int
 	count   uint64
 	cost    uint64
+	facet   *finiteFacetCounts
 	failure error
 }
 
@@ -75,6 +104,9 @@ type windowEntry struct {
 func (p *FinitePlan) NewWindow() *FiniteWindow {
 	window := new(FiniteWindow)
 	window.plan = p
+	if p.facet != nil {
+		window.facet = new(finiteFacetCounts)
+	}
 	return window
 }
 
@@ -106,7 +138,7 @@ func (w *FiniteWindow) add(ctx context.Context, addressKey string, record resour
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return contextError(ctxErr)
 	}
-	if !match {
+	if !match || !w.addFacet(record.Body) {
 		return nil
 	}
 	var entry windowEntry
@@ -124,6 +156,29 @@ func (w *FiniteWindow) add(ctx context.Context, addressKey string, record resour
 	w.project(&entry, record.Body)
 	w.retain(entry)
 	return nil
+}
+
+// Count only base matches, but count them regardless of the facet selection.
+// The same scalar lookup decides whether a row reaches the top-k window.
+func (w *FiniteWindow) addFacet(body resourcev2.Value) bool {
+	f := w.plan.facet
+	if f == nil {
+		return true
+	}
+	value, present := f.path.lookup(body)
+	switch {
+	case !present:
+		w.facet.missing++
+	case value.Kind == kindNull:
+		w.facet.null++
+	default:
+		if index, declared := f.indices[facetKey(value)]; declared {
+			w.facet.buckets[index]++
+			return f.selected == 0 || f.selected&(uint32(1)<<index) != 0
+		}
+		w.facet.other++
+	}
+	return f.selected == 0
 }
 
 func (w *FiniteWindow) readOrderKeys(entry *windowEntry, body resourcev2.Value) error {
@@ -251,19 +306,19 @@ func (w *FiniteWindow) retain(entry windowEntry) {
 
 // Result consumes the finished window, applying the payload budget only to
 // final winners. No body or compound projected value survives a row visit.
-func (w *FiniteWindow) Result(ctx context.Context) ([]FiniteRow, uint64, error) {
+func (w *FiniteWindow) Result(ctx context.Context) (FiniteWindowResult, error) {
 	defer func() { w.top = nil }()
 	if w.failure != nil {
-		return nil, 0, w.failure
+		return FiniteWindowResult{}, w.failure
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, 0, contextError(err)
+		return FiniteWindowResult{}, contextError(err)
 	}
 	var payloadBytes int
 	for i := range w.top {
 		payloadBytes += w.top[i].payloadBytes
 		if payloadBytes > maxProjectionPayloadBytes {
-			return nil, 0, limit("finite result exceeds projection payload limit")
+			return FiniteWindowResult{}, limit("finite result exceeds projection payload limit")
 		}
 	}
 	sort.Slice(w.top, func(i, j int) bool { return w.compare(&w.top[i], &w.top[j]) < 0 })
@@ -272,7 +327,19 @@ func (w *FiniteWindow) Result(ctx context.Context) ([]FiniteRow, uint64, error) 
 		rows[i] = w.top[i].row
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, 0, contextError(err)
+		return FiniteWindowResult{}, contextError(err)
 	}
-	return rows, w.count, nil
+	result := FiniteWindowResult{Rows: rows, Count: w.count, Facet: nil}
+	if f := w.plan.facet; f != nil {
+		result.Facet = &FiniteFacetResult{
+			ID: f.id, Buckets: make([]FiniteFacetBucket, len(f.values)),
+			MissingCount: strconv.FormatUint(w.facet.missing, 10),
+			NullCount:    strconv.FormatUint(w.facet.null, 10),
+			OtherCount:   strconv.FormatUint(w.facet.other, 10),
+		}
+		for i, value := range f.values {
+			result.Facet.Buckets[i] = FiniteFacetBucket{Value: value, Count: strconv.FormatUint(w.facet.buckets[i], 10)}
+		}
+	}
+	return result, nil
 }

@@ -32,9 +32,9 @@ func BenchmarkObservedSearchWindowFootprint(b *testing.B) {
 				now := time.Now()
 				for c := range connections {
 					connection := "route-" + strconv.Itoa(c)
-					key := observedSearchScopeKey{pluginID: "example", connectionID: connection, provider: "example", authority: connection, resourceKey: "workload", kindName: "Workload", operation: "resource.Enumerate"}
+					key := observedSearchScopeKey{pluginID: "example", connectionID: connection, provider: "example", authority: connection, resourceKey: "workload", kindName: "Workload", operation: "resource.Enumerate", representation: "default"}
 					scope := actor.scopeLocked(now, key)
-					proof := observedSearchEvidence{scope: scope, representation: "default"}
+					proof := observedSearchEvidence{scope: scope}
 					for n := range maxObservedSearchActorRows / connections {
 						name := "web-controller-" + strconv.Itoa(n)
 						ref := resourcev2.ResourceReference{Incarnation: new(connection + "-" + name)}

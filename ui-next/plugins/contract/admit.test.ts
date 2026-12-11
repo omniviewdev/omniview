@@ -341,6 +341,7 @@ describe('admit: the filter list', () => {
     },
   };
   const filtered = (patch: Loose) => page({ kind: 'filter-list', definition: definition({ filters: { fields: [field], primary: 'node' }, ...patch }) });
+  const facet = { kind: 'provider-choice', id: 'site', label: 'Site', options: [{ value: 'east', label: 'East' }] };
 
   it('admits the filter list as home and as the list of its detail page without calling its field reader', () => {
     const value = contribution({ pages: { widgets: filtered({}), widget: detailPage() } });
@@ -348,10 +349,17 @@ describe('admit: the filter list', () => {
     expect(openable([{ id: 'widgets', label: 'Widgets', icon: 'box' }], value.pages as Loose)).toHaveLength(1);
   });
 
+  it('admits a provider-backed choice without a local evaluator or bucket labels', () => {
+    const value = contribution({ pages: { widgets: filtered({ filters: { fields: [field, { ...facet, options: [] }], pinned: ['site'] } }) } });
+    expect(problemsOf(value)).toEqual([]);
+  });
+
   it.each([
     { filters: undefined },
     { filters: { fields: [field, field] } },
     { filters: { fields: [{ ...field, read: 'node' }] } },
+    { filters: { fields: [{ ...facet, read: field.read }] } },
+    { filters: { fields: [facet, { ...facet, id: 'other-site' }] } },
     { filters: { fields: [{
       kind: 'choice', id: 'site', label: 'Site', read: field.read,
       options: [{ value: 'east', label: 'East', visual: { role: 'running', queued: true } }],

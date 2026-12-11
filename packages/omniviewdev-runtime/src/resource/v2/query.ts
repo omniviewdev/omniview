@@ -1,6 +1,6 @@
 import type { AccessRoute, QueryScope, Value } from './domain';
 
-export type QuerySpec = { version: string; targets: Target[]; predicate: Predicate; declarations: Record<string, BindingType>; bindings: Record<string, Value>; text?: TextConstraint; projection: Projection[]; order: OrderTerm[]; delivery: Delivery };
+export type QuerySpec = { version: string; targets: Target[]; predicate: Predicate; declarations: Record<string, BindingType>; bindings: Record<string, Value>; text?: TextConstraint; facet?: Facet; sourceViewId?: string; projection: Projection[]; order: OrderTerm[]; delivery: Delivery };
 export type Target = { targetId: string; provider: string; authority: string; type: string; accessRoute: AccessRoute; representation: RepresentationSelector; scope: QueryScope };
 export type RepresentationSelector = { id: string; revision: string };
 export type Predicate = { language: 'cel'; profile: 'omniview.resource-predicate.v1'; source: string } | { language: 'builder'; version: 'omniview.builder.v1'; document: Builder };
@@ -8,6 +8,8 @@ export type BindingType = { kind: 'bool' | 'string' | 'int64' | 'uint64' | 'doub
 export type PathSegment = { kind: 'member'; name: string } | { kind: 'index'; index: number };
 export type DocumentFieldPath = PathSegment[];
 export type TextConstraint = { term: string; fields: DocumentFieldPath[]; match: 'substring'; case: 'sensitive'; combine: 'any' };
+/** A finite selection from provider-declared buckets. Predicate and text exclude this selection. */
+export type Facet = { id: string; path: DocumentFieldPath; selected: Value[] };
 export type Projection = { id: string; path: DocumentFieldPath };
 export type OrderTerm = { path: DocumentFieldPath; direction: 'asc' | 'desc'; missing: 'first' | 'last'; null: 'first' | 'last' };
 export type Delivery = { mode: 'once' | 'follow'; pageSize: number; after?: string; allowPartial?: boolean };

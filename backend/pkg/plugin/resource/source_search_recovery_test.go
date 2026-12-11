@@ -67,6 +67,47 @@ func TestObservedSearchCatalogChangeRefreshesOnlyFreshWatchEvidence(t *testing.T
 	})
 }
 
+func TestObservedSearchDemotionKeepsRendererButWithdrawsNames(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		epoch := bindingTestEpoch(t)
+		catalog := searchRecoveryCatalog(t, epoch, "ordinary")
+		ctrl, events, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
+			p.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+		})
+		owner := invocation.NewScope(invocation.TrustedUI)
+		ctx := owner.Context(t.Context())
+		service := NewObservedResourceSearch(ctrl, owner)
+		view, stream, closeView := observedEvidenceView(ctx, t, ctrl, provider, target)
+		defer closeView()
+		require.NoError(t, ctrl.SyncSourceView(ctx, "p1", view.ViewID))
+		ordinary := sourceTestRecord(target.Target, "observed-before", "old")
+		observedEvidenceSnapshot(stream, observedEvidenceMember(ordinary, "Ordinary Alias"))
+		require.Len(t, searchObserved(t, service, "ordinary alias", ObservedResourceScope{}).Hits, 1)
+
+		catalog = searchRecoveryCatalog(t, epoch, "demoted")
+		desc := &catalog.Types[0]
+		desc.DefaultRepresentation = "new-default"
+		desc.Representations = append(desc.Representations, resourcev2.Representation{ID: desc.DefaultRepresentation, Revision: "r1"})
+		_, _, err := ctrl.ObserveCatalog(testInvocationContext(), "p1", target.Target.Route)
+		require.NoError(t, err)
+		require.Empty(t, searchObserved(t, service, "ordinary alias", ObservedResourceScope{}).Hits)
+
+		private := sourceTestRecord(target.Target, "renderer-only", "private")
+		observedEvidenceReplace(stream, ordinary, private, "Private Alias")
+		delta := waitSourceView(t, events, view.Topic, func(event HostSourceViewEvent) bool {
+			return event.Kind == "changes" && len(event.Upserts) == 1
+		})
+		require.Equal(t, private.Reference, delta.Upserts[0].Record.Reference)
+		require.Empty(t, searchObserved(t, service, "private alias", ObservedResourceScope{}).Hits)
+
+		require.NoError(t, ctrl.RefreshSourceView(ctx, "p1", view.ViewID))
+		reopened := sourceNextOpen(t, provider)
+		observedEvidenceSnapshot(reopened.stream, observedEvidenceMember(private, "Private Alias"))
+		require.Empty(t, searchObserved(t, service, "private alias", ObservedResourceScope{}).Hits)
+		require.Empty(t, searchObserved(t, service, "", ObservedResourceScope{ID: private.Reference.Address.ID}).Hits)
+	})
+}
+
 func TestObservedSearchCatalogChangeCannotRenewRetiredWatchAuthority(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		epoch := bindingTestEpoch(t)

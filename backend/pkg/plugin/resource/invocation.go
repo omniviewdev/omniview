@@ -10,7 +10,10 @@ import (
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
-const invocationAuthority = "authority"
+const (
+	invocationAuthority = "authority"
+	representationScope = "representation"
+)
 
 // Admission retains the declared sequence until domain validation rejects
 // duplicate dimensions. Invocation targets are route inputs, never grants.
@@ -29,8 +32,17 @@ func referenceQueryTarget(pluginID string, target sdkresource.ReadTarget, refere
 }
 
 func readTarget(pluginID string, target sdkresource.ReadTarget) invocation.Target {
-	return invocation.Target{Provider: pluginID, Connection: target.Route.Connection,
-		ResourceType: target.Type, Scope: map[string]string{"query-scope": encodeInvocationQueryScope(target.Scope), invocationAuthority: target.Authority}}
+	var grant invocation.Target
+	grant.Provider, grant.Connection, grant.ResourceType = pluginID, target.Route.Connection, target.Type
+	grant.Scope = map[string]string{"query-scope": encodeInvocationQueryScope(target.Scope), invocationAuthority: target.Authority}
+	return withRepresentation(grant, target.Representation)
+}
+
+func withRepresentation(grant invocation.Target, representation string) invocation.Target {
+	if representation != "" {
+		grant.Scope[representationScope] = representation
+	}
+	return grant
 }
 
 func encodeInvocationQueryScope(scope sdkresource.QueryScope) string {

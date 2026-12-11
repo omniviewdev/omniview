@@ -583,6 +583,73 @@ func sourceDirectTestSession(t *testing.T, opener resourcev2.SourceStreamOpener,
 	return &sourceSession{coordinator: ctrl.sources, pluginID: "p1", target: target.Target, pluginGeneration: generation, opener: opener, ctx: ctx, cancel: cancel, mode: mode, members: make(map[string]sourceMember), views: make(map[string]*sourceView)}
 }
 
+func TestFreshRetainedOpenReplacesTerminalReset(t *testing.T) {
+	ctrl, _, provider, target := sourceTestFixture(t)
+	ctx := testInvocationContext()
+	request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "none", RetainOnly: true}
+	open := func() HostSourceViewOpened {
+		held, err := ctrl.OpenSourceView(ctx, "p1", request)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, ctrl.CloseSourceView(ctx, "p1", held.ViewID)) })
+		return held
+	}
+	first := open()
+	stale := sourceNextOpen(t, provider)
+	sourceSend(stale.stream, resourcev2.SourceFrame{Reset: &resourcev2.SourceReset{Reason: resourcev2.SourceResetContinuityLost}})
+	waitSourceViewTransient(t, stale.stream.closed)
+
+	// The original handle was never closed. Only the fresh open may start a
+	// replacement; refreshing the old ID must not address that replacement.
+	next := open()
+	fresh := sourceNextOpen(t, provider)
+	require.NotEqual(t, stale.request.Generation, fresh.request.Generation)
+	require.NotEqual(t, first.ViewID, next.ViewID)
+	require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(ctrl.RefreshSourceView(ctx, "p1", first.ViewID)))
+
+	shared := open()
+	require.NoError(t, ctrl.CloseSourceView(ctx, "p1", next.ViewID))
+	select {
+	case <-fresh.stream.closed:
+		t.Fatal("a healthy matching retained open did not share the replacement")
+	default:
+	}
+	require.NoError(t, ctrl.CloseSourceView(ctx, "p1", shared.ViewID))
+	waitSourceViewTransient(t, fresh.stream.closed)
+	require.Empty(t, provider.opens)
+}
+
+func TestDelayedInitialSourceStartDoesNotSupersedeRetainedRefresh(t *testing.T) {
+	provider := &scriptedSourceProvider{opens: make(chan scriptedSourceOpen, 2)}
+	session := sourceDirectTestSession(t, provider, resourcev2.SourceModeSnapshot)
+	session.retained, session.queryOnly = true, true
+	session.isolated.Store(true)
+	t.Cleanup(session.close)
+
+	// Drive the two entry points in the bad order without relying on which
+	// goroutine wins mutex scheduling during an ordinary source open.
+	session.refresh()
+	first := sourceNextOpen(t, provider)
+	session.mu.Lock()
+	refreshDone := session.done
+	session.mu.Unlock()
+	session.run()
+	record := sourceTestRecord(session.target, "from-refresh", "")
+	sourceSend(first.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{
+		Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}},
+	}})
+	end := sourceBoundary(resourcev2.EnumerationExhausted)
+	end.SnapshotEnd.Continuity = resourcev2.ContinuityNotApplicable
+	sourceSend(first.stream, end)
+	waitSourceViewTransient(t, refreshDone)
+
+	session.mu.Lock()
+	state, rows := session.status.State, len(session.members)
+	session.mu.Unlock()
+	require.Equal(t, sourceStateFinished, state, "the refresh's snapshot must reach its commit boundary")
+	require.Equal(t, 1, rows)
+	require.Empty(t, provider.opens, "the delayed initializer must not dispatch another attempt")
+}
+
 func TestSourceStateEventsAggregateAcrossScopes(t *testing.T) {
 	ctrl, events := newTestControllerWithEmitter(t)
 	base := &mockProvider{

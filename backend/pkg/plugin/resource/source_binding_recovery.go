@@ -38,6 +38,18 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	}
 	readErr := sc.ctrl.sourceReadRetirementLocked(s.pluginID, captureCatalogAdmission(s.ctx, s.pluginGeneration))
 	sc.ctrl.pluginsMu.RUnlock()
+	if s.queryOnly {
+		// Retained finite snapshots cannot acquire a replacement authority.
+		if readErr != nil {
+			sc.retireSessionLocked(s, readErr)
+		}
+		sc.mu.Unlock()
+		s.mu.Unlock()
+		if readErr != nil {
+			s.closeWithoutJoin()
+		}
+		return
+	}
 	if readErr != nil && len(s.readers) != 0 {
 		s.retireMembersLocked()
 		s.discardStagingLocked()
@@ -62,8 +74,13 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	s.mu.Unlock()
 	ctx := context.WithValue(context.WithoutCancel(oldCtx), sourceEpochKey{}, sourceEpochSnapshot{Connection: target.Route.Connection, Epoch: epoch})
 	admission, catalog, err := sc.ctrl.routeCatalog(ctx, s.pluginID, target.Route)
-	if err == nil {
-		err = sc.observeConnectionPolicies(ctx, s.pluginID, target.Route, catalog, admission)
+	if err == nil && !s.isolated.Load() {
+		for _, descriptor := range catalog.Types {
+			if descriptor.Type == target.Type && addressSidecarRepresentation(descriptor, target.Representation) {
+				err = sc.observeConnectionPolicies(ctx, s.pluginID, target.Route, catalog, admission)
+				break
+			}
+		}
 	}
 	if err == nil {
 		var authority AuthorityResolution
@@ -121,10 +138,14 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 		return
 	}
 	if err == nil {
-		key := boundSourceKey(s.pluginID, owner, target, nextMode, nextCtx.Value(sourceBindingKey{}).(sourceBinding))
+		binding, _ := nextCtx.Value(sourceBindingKey{}).(sourceBinding)
+		key := boundSourceKey(s.pluginID, owner, target, nextMode, binding)
 		if existing := sc.sessions[key]; existing != nil && existing != s {
 			err = resourcev2.NewError("RESET_REQUIRED", "A source session already exists for the new binding.")
 		} else {
+			if !addressSidecarRepresentation(binding.Descriptor, target.Representation) {
+				s.stopAddressPublicationLocked()
+			}
 			delete(sc.sessions, s.key)
 			s.key = key
 			sc.sessions[key] = s

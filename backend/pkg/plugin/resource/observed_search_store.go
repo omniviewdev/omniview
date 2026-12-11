@@ -68,10 +68,10 @@ type observedSearchAddress struct {
 }
 
 type observedSearchScopeKey struct {
-	pluginID, connectionID, resourceKey, authority, provider string
-	operation, queryScope, generationID, kindName            string
-	catalog                                                  observedSearchCatalog
-	epoch                                                    uint64
+	pluginID, connectionID, resourceKey, authority, provider      string
+	representation, operation, queryScope, generationID, kindName string
+	catalog                                                       observedSearchCatalog
+	epoch                                                         uint64
 }
 
 func (k observedSearchScopeKey) routeKey() observedSearchRouteKey {
@@ -82,7 +82,7 @@ func (k observedSearchScopeKey) target() invocation.Target {
 	var target invocation.Target
 	target.Provider, target.Connection, target.ResourceType = k.pluginID, k.connectionID, k.resourceKey
 	target.Scope = map[string]string{"query-scope": k.queryScope, invocationAuthority: k.authority}
-	return target
+	return withRepresentation(target, k.representation)
 }
 
 type observedSearchScope struct {
@@ -94,19 +94,17 @@ type observedSearchScope struct {
 }
 
 type observedSearchEvidence struct {
-	scope          *observedSearchScope
-	name           string
-	representation string
-	source         string // Source generation, not a provider cursor or revision.
+	scope  *observedSearchScope
+	name   string
+	source string // Source generation, not a provider cursor or revision.
 }
 
 // A finite page can outlive a retiring watch alias. It retains its own
 // acquisition grant and expiry, but only the primary name is indexed.
 type observedSearchFiniteProof struct {
-	scope          *observedSearchScope
-	representation string
-	deadline       time.Time
-	expiry         *list.Element
+	scope    *observedSearchScope
+	deadline time.Time
+	expiry   *list.Element
 }
 
 type observedSearchRecord struct {
@@ -210,7 +208,8 @@ func (st *observedSearchStore) denyQuery(owner string, target invocation.Target,
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	route := observedSearchRouteKey{target.Provider, target.Connection}
-	if !st.retireDeniedScopeLocked(read, route, owner, target.ResourceType, target.Scope[invocationAuthority], target.Scope["query-scope"]) {
+	representation := target.Scope[representationScope]
+	if !st.retireDeniedScopeLocked(read, route, owner, target.ResourceType, target.Scope[invocationAuthority], representation, target.Scope["query-scope"]) {
 		return
 	}
 	actor := st.actors[owner]
@@ -219,7 +218,7 @@ func (st *observedSearchStore) denyQuery(owner string, target invocation.Target,
 	}
 	for key, scope := range actor.scopes {
 		if key.catalog == catalog && key.pluginID == target.Provider && key.connectionID == target.Connection && key.resourceKey == target.ResourceType &&
-			key.queryScope == target.Scope["query-scope"] && key.authority == target.Scope[invocationAuthority] {
+			key.representation == representation && key.queryScope == target.Scope["query-scope"] && key.authority == target.Scope[invocationAuthority] {
 			st.dropScopeLocked(actor, scope)
 		}
 	}
@@ -376,7 +375,6 @@ func (st *observedSearchStore) rememberFiniteLocked(row *observedSearchRecord, p
 		}
 		st.expiry.MoveToBack(finite.expiry)
 	}
-	finite.representation = proof.representation
 	finite.deadline = now.Add(observedSearchTTL)
 	row.touchRouteLocked()
 }
@@ -393,7 +391,7 @@ func (st *observedSearchStore) promoteFiniteLocked(row *observedSearchRecord, no
 	if finite == nil || !now.Before(finite.deadline) {
 		return false
 	}
-	proof := observedSearchEvidence{scope: finite.scope, name: row.reference.Address.ID, representation: finite.representation, source: ""}
+	proof := observedSearchEvidence{scope: finite.scope, name: row.reference.Address.ID, source: ""}
 	if !st.indexNameLocked(row, proof) {
 		proof.scope.limitedUntil = finite.deadline
 		return false

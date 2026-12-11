@@ -35,7 +35,7 @@ func describeRecords(reader ResourceFactsReader, descriptor resourcev2.ResourceT
 		if facts := records[i].PluginFacts(); facts != nil && resourcev2.ValidateDerivedFacts(descriptor, *facts) == nil {
 			record.Derived = facts
 		}
-		inputs[i] = derived.DescribeInput{AddressKey: records[i].AddressKey, Record: &record}
+		inputs[i] = derived.DescribeInput{AddressKey: records[i].HeldFactsKey(), Route: records[i].Route, Record: &record}
 	}
 	for i, facts := range reader.Describe(inputs) {
 		out[i].Derived = facts

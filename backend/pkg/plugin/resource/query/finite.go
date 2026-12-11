@@ -39,6 +39,7 @@ type FinitePlan struct {
 	bindings   map[string]ref.Val
 	pageSize   int
 	text       finiteText
+	facet      *finiteFacet
 	projection []finiteProjection
 	order      []finiteOrder
 }
