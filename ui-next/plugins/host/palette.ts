@@ -51,7 +51,7 @@ import { commandOf, providersOf, runCommand } from './paletteProviders';
 import type { PluginEntry } from './pluginStore';
 import type { Published } from './published';
 import { DEFAULT_RAIL_ICON, failedOf, inRailOrder, railOf } from './rail';
-import { observedResourceSource, refreshObservedResources, type ObservedResourceTransport } from './resourceSearch';
+import { observedResourceSource, refreshObservedResources, type ObservedRankingContextSource, type ObservedResourceTransport } from './resourceSearch';
 import type { TabNavigation } from './useViewNavigation';
 
 type Ready = Extract<PluginEntry, { readonly phase: 'ready' }>;
@@ -121,7 +121,7 @@ export type HostPaletteDeps = {
   readonly connections?: HostConnections | undefined;
   /** The slot overlay's switch, and where what a choice came to is said (EX5b). Absent: the window has no extension slots, and the command is not offered. */
   readonly slots?: { readonly overlay: SlotSwitch; readonly say: (text: string) => void } | undefined;
-  readonly resources?: { readonly transport: ObservedResourceTransport; readonly open: NonNullable<PaletteSeam['openDeferred']> } | undefined;
+  readonly resources?: { readonly transport: ObservedResourceTransport; readonly open: NonNullable<PaletteSeam['openDeferred']>; readonly context: ObservedRankingContextSource } | undefined;
 };
 
 /** A thing a plugin's provider did that the palette did not take: which provider (`<plugin>:<its own id>`), and a sentence for the plugin's author. */
@@ -806,7 +806,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       match: () =>
         commandsOf(deps).map(({ id, title, context, icon, shortcut, unavailable }) => ({ id, kind: 'command', title, context, icon, shortcut, unavailable, keywords: title.toLowerCase(), command: { id } })),
     },
-    ...(deps.resources === undefined ? [] : [observedResourceSource(deps.resources.transport, plugins, names?.named.bind(names))]),
+    ...(deps.resources === undefined ? [] : [observedResourceSource(deps.resources.transport, plugins, deps.resources.context, names?.named.bind(names))]),
   ];
   for (const source of sources) {
     const registration = store.registerProvider(source);
@@ -963,7 +963,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       // A connection that connects, fails or appears while the palette is open changes its rows: the state each says.
       ...(deps.connections === undefined ? [] : [deps.connections.store.subscribe(refresh)]),
       ...(frames === undefined ? [] : [frames.subscribe(refresh)]),
-      ...(deps.resources === undefined ? [] : [refreshObservedResources(store)]),
+      ...(deps.resources === undefined ? [] : [refreshObservedResources(store, deps.resources.context)]),
     ];
     return () => {
       for (const stop of stops) {

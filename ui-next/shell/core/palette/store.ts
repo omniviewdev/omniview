@@ -79,8 +79,8 @@ export type PaletteStore = {
    * user is on, so it is the new one; the query and the chips stay.
    */
   readonly refresh: (moved?: { readonly route: Route | undefined }) => void;
-  /** Refreshes one settled local provider against the current query. */
-  readonly refreshSource: (id: string) => boolean;
+  /** Refreshes one local provider against the current query; invalidation supersedes its current run. */
+  readonly refreshSource: (id: string, invalidate?: boolean) => boolean;
 
   readonly open: (options?: OpenPalette) => boolean;
   readonly close: () => boolean;
@@ -1247,18 +1247,26 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         }
       });
     },
-    refreshSource: (id) => {
-      if (!core.open || core.composing || core.view !== 'results' || !runner.refresh(id)) {
+    refreshSource: (id, invalidate) => {
+      if (!core.open || core.composing || (!invalidate && core.view !== 'results')) {
         return false;
       }
 
-      const active = rowOf(undefined);
-      if (core.active === '' && active?.action.type === 'resolve') {
-        // A background refresh must not replace the default choice under Enter either.
-        core = { ...core, ...selectionOf(active) };
-      }
+      const refresh = (): boolean => {
+        if (!runner.refresh(id, invalidate)) {
+          return false;
+        }
 
-      return true;
+        const active = rowOf(undefined);
+        if (core.active === '' && active?.action.type === 'resolve') {
+          // A background refresh must not replace the default choice under Enter either.
+          core = { ...core, ...selectionOf(active) };
+        }
+
+        return true;
+      };
+
+      return invalidate ? act(refresh) : refresh();
     },
 
     open,

@@ -65,8 +65,8 @@ export type Runner = {
   readonly retry: (id: string) => boolean;
   /** Asks again every source that failed. Returns how many. */
   readonly retryAll: () => number;
-  /** Refreshes one settled local source without invalidating its current-query rows or touching other sources. */
-  readonly refresh: (id: string) => boolean;
+  /** Refreshes one local source. Invalidating makes its rows inert and aborts any current run of that source. */
+  readonly refresh: (id: string, invalidate?: boolean) => boolean;
   /** The sources that `leaving` names are gone (a plugin left, PO1): their requests are aborted, their answers dropped. */
   readonly forget: (leaving: (source: AsyncSource) => boolean) => boolean;
   /** Aborts everything, clears the timers and drops every answer. */
@@ -345,10 +345,33 @@ export function createRunner(options: RunnerOptions): Runner {
 
       return count;
     },
-    refresh: (id) => {
+    refresh: (id, invalidate) => {
       const answer = answers.get(id);
-      if (answer === undefined || answer.state === 'pending' || !local(answer.source) ||
-          runs.size >= LIMITS.inFlight || running(answer.source)) {
+      if (answer === undefined || !local(answer.source)) {
+        return false;
+      }
+
+      if (invalidate) {
+        for (const run of runs) {
+          if (run.source === answer.source) {
+            abort(run);
+            runs.delete(run);
+            break;
+          }
+        }
+
+        if (!localLane.queue.includes(answer.source)) {
+          localLane.queue.unshift(answer.source);
+        }
+
+        update(id, { state: 'pending', since: scheduler.now() });
+        pump();
+        startLoader();
+        onChange();
+        return true;
+      }
+
+      if (answer.state === 'pending' || runs.size >= LIMITS.inFlight || running(answer.source)) {
         return false;
       }
 

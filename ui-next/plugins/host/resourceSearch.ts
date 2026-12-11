@@ -16,11 +16,24 @@ const SOURCE = 'host:resources';
 const SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ObservedResourceSearch';
 const SEARCH_FAILED = 'Observed resources could not be searched.';
 
+export type ObservedRankingContext = {
+  readonly pluginID: string;
+  readonly connectionID: string;
+  readonly scopeDimension?: string | undefined;
+  readonly scopeValue?: string | undefined;
+};
+
+export type ObservedRankingContextSource = {
+  readonly read: () => ObservedRankingContext | undefined;
+  readonly subscribe: (listener: () => void) => () => void;
+};
+
 export type ObservedSearchScope = {
   readonly pluginID?: string | undefined;
   readonly connectionID?: string | undefined;
   readonly resourceKey?: string | undefined;
   readonly id?: string | undefined;
+  readonly rankingContext?: ObservedRankingContext | undefined;
 };
 
 export type ObservedResourceTransport = {
@@ -122,7 +135,7 @@ async function resolveObserved(transport: ObservedResourceTransport, handle: str
 const RANK = { exact: 600, prefix: 528, phrase: 456, tokens: 420, substring: 348, typo: 144, context: 60 } as const;
 const eligibleKind = (kind: PaletteScope['kind']): boolean => kind === 'all' || kind === 'goto';
 
-export function observedResourceSource(transport: ObservedResourceTransport, plugins: PluginSource, connectionName?: (plugin: string, id: string) => string | undefined): PaletteSource {
+export function observedResourceSource(transport: ObservedResourceTransport, plugins: PluginSource, context: ObservedRankingContextSource, connectionName?: (plugin: string, id: string) => string | undefined): PaletteSource {
   return {
     id: SOURCE, plugin: HOST_PLUGIN, pluginName: 'Omniview', title: 'Resources', section: { id: 'resources', title: 'Resources' }, local: true,
     supports: (scope, query) => eligibleKind(scope.kind) && query !== '',
@@ -132,11 +145,13 @@ export function observedResourceSource(transport: ObservedResourceTransport, plu
       const id = scope.chips.find((chip) => chip.kind === 'resource')?.id;
       let answer: unknown;
       try {
+        const rankingContext = context.read();
         answer = await transport.search(query, LIMITS.rowsPerProvider, {
           ...(scope.plugin === null ? {} : { pluginID: scope.plugin }),
           ...(connectionID === undefined ? {} : { connectionID }),
           ...(resourceKey === undefined ? {} : { resourceKey }),
           ...(id === undefined ? {} : { id }),
+          ...(rankingContext === undefined ? {} : { rankingContext }),
         }, signal);
       } catch {
         signal.throwIfAborted();
@@ -178,9 +193,11 @@ export function observedResourceSource(transport: ObservedResourceTransport, plu
   };
 }
 
-/** No actor-wide event exposes index activity. Refresh just this read while a query is visible. */
-export function refreshObservedResources(store: PaletteStore): () => void {
-  const visibleQuery = (state: PaletteState): string => state.open && !state.composing && state.view === 'results' && eligibleKind(state.kind) ? state.query.trim() : '';
+/** Poll for index activity while visible; refresh separately when the shell context moves. */
+export function refreshObservedResources(store: PaletteStore, context: ObservedRankingContextSource): () => void {
+  const queryOf = (state: PaletteState): string => state.open && !state.composing && eligibleKind(state.kind) ? state.query.trim() : '';
+  const visibleQuery = (state: PaletteState): string => state.view === 'results' ? queryOf(state) : '';
+  let rankedIn: ObservedRankingContext | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tick = (): void => {
     timer = setTimeout(tick, REFRESH_MS);
@@ -189,13 +206,30 @@ export function refreshObservedResources(store: PaletteStore): () => void {
 
   const schedule = (query: string): void => {
     clearTimeout(timer);
+    if (query !== '') {
+      rankedIn = context.read();
+    }
+
     timer = query === '' ? undefined : setTimeout(tick, REFRESH_MS);
   };
 
   const stop = store.subscribeTo(visibleQuery, schedule);
+  const stopContext = context.subscribe(() => {
+    if (queryOf(store.getSnapshot()) === '') {
+      return;
+    }
+
+    const next = context.read();
+    if (next?.pluginID !== rankedIn?.pluginID || next?.connectionID !== rankedIn?.connectionID ||
+        next?.scopeDimension !== rankedIn?.scopeDimension || next?.scopeValue !== rankedIn?.scopeValue) {
+      rankedIn = next;
+      store.refreshSource(SOURCE, true);
+    }
+  });
   schedule(visibleQuery(store.getSnapshot()));
   return () => {
     stop();
+    stopContext();
     clearTimeout(timer);
   };
 }

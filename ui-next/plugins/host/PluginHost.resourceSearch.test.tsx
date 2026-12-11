@@ -2,14 +2,16 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { acme, startedOn } from '../testing';
 import { HOME_ROUTE } from './hostPages';
-import { PluginHost } from './PluginHost';
+import { PluginHost, type PluginHostProps } from './PluginHost';
 import * as palette from './palette';
 import type { PluginEntry } from './pluginStore';
 import type { ObservedResourceTransport } from './resourceSearch';
 import { NO_ROUTE } from './route';
-import { deferred } from './scopes/testing';
+import { createScopeValues, loadScopes } from './scopes';
+import { deferred, zones } from './scopes/testing';
 
-const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme', phase: 'ready', contribution: acme() }];
+const acmeEntry = { id: 'acme', name: 'Acme', phase: 'ready' as const, contribution: acme() };
+const entries: readonly PluginEntry[] = [acmeEntry];
 type SearchHit = {
   readonly handle: string; readonly name: string; readonly tier: string; readonly scopeValue: string;
   readonly pluginID: string; readonly connectionID: string; readonly resourceKey: string; readonly id: string; readonly addressKey: string;
@@ -41,11 +43,11 @@ afterAll(() => {
   }
 });
 
-function mount(transport: ObservedResourceTransport, started = false, installed = entries) {
+function mount(transport: ObservedResourceTransport, started = false, installed = entries, scopes?: PluginHostProps['scopes']) {
   const create = vi.spyOn(palette, 'createHostPalette');
   const plugins = { getSnapshot: () => installed, subscribe: () => () => undefined };
   render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined}
-    resourceSearch={transport} session={started ? startedOn(installed) : undefined} />);
+    resourceSearch={transport} session={started ? startedOn(installed) : undefined} scopes={scopes} />);
   const captured = create.mock.results[0]?.value as palette.HostPalette | undefined;
   const deps = create.mock.calls[0]?.[0];
   if (captured === undefined || deps === undefined) {
@@ -122,6 +124,107 @@ describe('observed resources through the host palette', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Commands' }));
     await advance(1500);
     expect(search).toHaveBeenCalledOnce();
+  });
+
+  it('drops hard filters on Search everywhere but keeps the active connection and its single scope', async () => {
+    const saved = await loadScopes({ read: async () => undefined, write: async () => undefined });
+    const contribution = acme({ scopes: [zones] });
+    const search = vi.fn<ObservedResourceTransport['search']>(async () => searchAnswer([]));
+    const { tabs } = mount({ search, resolve: async () => undefined }, false, [{ ...acmeEntry, contribution }], {
+      saved, values: createScopeValues(async () => []),
+    });
+    act(() => {
+      saved.store.set('acme', 'north', zones, ['inner']);
+      tabs.open({ route: { plugin: 'acme', contribution: 'widgets', params: { connection: 'north' } } }, { how: 'new' });
+    });
+    show();
+    query('pump');
+    await advance(40);
+    const rankingContext = { pluginID: 'acme', connectionID: 'north', scopeDimension: 'zone', scopeValue: 'inner' };
+    expect(search.mock.lastCall?.[2]).toEqual({ pluginID: 'acme', connectionID: 'north', rankingContext });
+    fireEvent.click(screen.getByRole('option', { name: /^Search everywhere/ }));
+    await advance(40);
+    expect(search.mock.lastCall?.[2]).toEqual({ rankingContext });
+
+    act(() => {
+      saved.store.set('acme', 'north', zones, ['inner', 'outer']);
+    });
+    await advance(40);
+    expect(search.mock.lastCall?.[2]).toEqual({ rankingContext: { pluginID: 'acme', connectionID: 'north' } });
+
+    act(() => {
+      saved.store.set('acme', 'north', zones, []);
+    });
+    await advance(40);
+    expect(search).toHaveBeenCalledTimes(3);
+  });
+
+  it('ranks from a declared detail scope facet instead of the connection selection', async () => {
+    const saved = await loadScopes({ read: async () => undefined, write: async () => undefined });
+    saved.store.set('acme', 'north', zones, ['inner']);
+    const contribution = acme({
+      scopes: [zones],
+      pages: {
+        ...acmeEntry.contribution.pages,
+        widget: {
+          kind: 'detail',
+          definition: { kind: 'Widget', tile: { icon: 'box' }, identity: { name: 'name', facets: ['zone'] }, tabs: [{ id: 'overview', label: 'Overview' }] },
+          usePage: () => ({ source: { state: { kind: 'loading' }, view: undefined, refreshing: false, refresh: async () => undefined } }),
+        },
+      },
+    });
+    const search = vi.fn<ObservedResourceTransport['search']>(async () => searchAnswer([]));
+    const { tabs } = mount({ search, resolve: async () => undefined }, false, [{ ...acmeEntry, contribution }], {
+      saved, values: createScopeValues(async () => []),
+    });
+    act(() => {
+      tabs.open({ route: { plugin: 'acme', contribution: 'widget', params: { connection: 'north', name: 'turbine', zone: 'outer' } } }, { how: 'new' });
+    });
+    show();
+    query('pump');
+    await advance(40);
+    expect(search.mock.lastCall?.[2].rankingContext).toEqual({ pluginID: 'acme', connectionID: 'north', scopeDimension: 'zone', scopeValue: 'outer' });
+  });
+
+  it('supersedes an in-flight resource search as the active tab changes, without re-asking plugin providers', async () => {
+    const late = deferred<unknown>();
+    const remote = vi.fn(async () => []);
+    const contribution = acme({ palette: { providers: { elsewhere: { kind: 'search', section: 'Remote', search: remote } } } });
+    const search = vi.fn<ObservedResourceTransport['search']>(async (_query, _limit, filters) =>
+      filters.rankingContext?.connectionID === 'north' ? late.promise : searchAnswer([]));
+    const { tabs, store } = mount({ search, resolve: async () => undefined }, false, [{ ...acmeEntry, contribution }]);
+    const open = (connection: string) => {
+      act(() => {
+        tabs.open({ route: { plugin: 'acme', contribution: 'widgets', params: { connection } } }, { how: 'new' });
+      });
+    };
+
+    open('north');
+    show();
+    act(() => {
+      store.clearChips();
+    });
+    query('pump');
+    await advance(200);
+    const first = search.mock.lastCall;
+    expect(first?.[2]).toEqual({ rankingContext: { pluginID: 'acme', connectionID: 'north' } });
+    expect(remote).toHaveBeenCalledOnce();
+
+    open('south');
+    await advance(40);
+    expect(first?.[3].aborted).toBe(true);
+    expect(search.mock.lastCall?.[2]).toEqual({ rankingContext: { pluginID: 'acme', connectionID: 'south' } });
+    await act(async () => {
+      late.resolve(searchAnswer([hit('old', 'pump')]));
+    });
+    expect(screen.queryByRole('option', { name: /^Resource: pump,/ })).not.toBeInTheDocument();
+
+    act(() => {
+      tabs.open({ route: HOME_ROUTE }, { how: 'new' });
+    });
+    await advance(200);
+    expect(search.mock.lastCall?.[2]).toEqual({});
+    expect(remote).toHaveBeenCalledOnce();
   });
 
   it('holds out-of-date rows inert, aborts an entered result on new input and ignores its late resolution', async () => {

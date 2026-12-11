@@ -42,6 +42,10 @@ func decodeFixture[T any](data []byte, rows []T) []T {
 // not more examples learned from the held-out queries.
 func Corpus(size int) []namesearch.Document {
 	docs := decodeFixture(resourceFixture, make([]namesearch.Document, 0, size))
+	return fillCorpus(size, docs)
+}
+
+func fillCorpus(size int, docs []namesearch.Document) []namesearch.Document {
 	if size < len(docs) {
 		return docs[:size]
 	}
@@ -159,6 +163,10 @@ func HeldOut() []Judgment {
 // five. Miss judgments have neither score; check their false positives directly.
 func Scores(hits []namesearch.Hit, grades map[string]uint8) (float64, float64) {
 	const depth = 5
+	return scoresAt(hits, grades, depth)
+}
+
+func scoresAt(hits []namesearch.Hit, grades map[string]uint8, depth int) (float64, float64) {
 	var rr, ndcg float64
 	gain := func(grade uint8, rank int) float64 {
 		return float64((uint64(1)<<grade)-1) / math.Log2(float64(rank+1))

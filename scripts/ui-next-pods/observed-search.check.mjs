@@ -52,7 +52,7 @@ async function searchFromOverview(page) {
 async function verifyConnectionIsolation(page, peerName) {
   const landing = page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab', { name: /^Kubernetes(?:,|$)/ });
   const input = page.getByRole('dialog').getByRole('combobox');
-  const copies = page.getByRole('option').filter({ hasText: name }).filter({ hasText: /clusterroles/i });
+  const copies = page.getByRole('option').filter({ hasText: name }).filter({ hasText: /clusterrole/i });
   const peer = copies.filter({ hasText: peerName });
 
   await landing.click();
@@ -63,12 +63,13 @@ async function verifyConnectionIsolation(page, peerName) {
   await peer.waitFor();
   assert.equal(await copies.count(), 1, 'connection chip admitted a foreign result');
 
-  await input.press('Escape');
-  await landing.click();
-  await page.keyboard.press(chord);
+  await input.fill('');
+  await input.press('Backspace');
+  await input.press('Backspace');
   await input.fill(name);
   await copies.nth(1).waitFor();
   assert.equal(await copies.count(), 2, 'unscoped search must preserve both connection identities');
+  assert((await copies.first().innerText()).includes(peerName), 'global exact-name ties must prefer the active connection');
   await peer.click();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
   await page.getByText('Read-only identity. Verified when opened.').waitFor();

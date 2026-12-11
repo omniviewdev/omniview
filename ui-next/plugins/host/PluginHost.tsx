@@ -104,7 +104,7 @@ import { panelHostsOf } from './panelHost';
 import { historyHostsOf, useHistory, type HistoryHosts, type HistorySource } from './historyHost';
 import { watchRecordingNotice } from './recordingNotice';
 import { createResourceShells } from './resourceShells';
-import { openObservedResource, type ObservedResourceTransport } from './resourceSearch';
+import { openObservedResource, type ObservedRankingContext, type ObservedResourceTransport } from './resourceSearch';
 import { contextResolver } from './tabContext';
 import { createResourceDeletes, deleteIdentity, listDeleteActions, listRowWitness, matchesDeleteSelection, ResourceDeleteQuestion, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
 import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './terminalExtensionMenu';
@@ -347,6 +347,73 @@ function choiceOf(connections: HostConnections | undefined, plugin: string): Plu
  */
 function usePanelConnection(connections: HostConnections | undefined, route: Route | undefined): string | undefined {
   return useSyncExternalStore(connections?.store.subscribe ?? ABSENT.subscribe, () => (route === undefined ? undefined : panelConnectionOf(route, choiceOf(connections, route.plugin))));
+}
+
+/** The active page's locator and scope, never the rail's remembered route or the palette's chips. */
+function observedRankingContext(tabs: TabsStore, ownerOf: (plugin: string) => PluginEntry | undefined, connections: HostConnections | undefined, selection: ScopeSelectionStore | undefined): ObservedRankingContext | undefined {
+  const state = tabs.getSnapshot();
+  const route = state.active === null ? undefined : state.tabs[state.active]?.location.route;
+  const owner = route === undefined ? undefined : ownerOf(route.plugin);
+  if (route === undefined || owner?.phase !== 'ready') {
+    return undefined;
+  }
+
+  const known = connections?.store.getSnapshot();
+  const pluginID = owner.id;
+  if (route.kind === 'extension-view') {
+    const connectionID = sidebarScope(owner, route, known);
+    return connectionID ? { pluginID, connectionID } : undefined;
+  }
+
+  const { contribution } = owner;
+  const page = contribution.pages[pageOf(contribution, route)];
+  if (page === undefined || readsNoConnection(page)) {
+    return undefined;
+  }
+
+  const connectionID = connectionOf(route) ?? panelConnectionOf(route, choiceOf(connections, pluginID));
+  if (!connectionID || (known?.loaded === true && !known.connections.some(row => row.plugin === pluginID && row.key === connectionID && row.state === 'connected'))) {
+    return undefined;
+  }
+
+  const context = { pluginID, connectionID };
+  const dimensions = contribution.scopes;
+  if (dimensions === undefined || dimensions.length === 0) {
+    return context;
+  }
+
+  let scopeDimension: string | undefined;
+  let scopeValue: string | undefined;
+  if (page.kind === 'detail') {
+    // A declared identity facet names the object's scope more precisely than the window's choice.
+    for (const { dimension } of dimensions) {
+      const value = route.params[dimension];
+      if (page.definition.identity.facets?.includes(dimension) && typeof value === 'string' && value.trim() !== '') {
+        if (scopeDimension !== undefined) {
+          return context;
+        }
+
+        scopeDimension = dimension;
+        scopeValue = value;
+      }
+    }
+  }
+
+  if (scopeDimension === undefined && selection !== undefined) {
+    for (const chosen of selection.get(pluginID, connectionID, dimensions)) {
+      if (chosen.match === 'oneOf') {
+        const value = chosen.values[0];
+        if (scopeDimension !== undefined || chosen.values.length !== 1 || !value?.trim()) {
+          return context;
+        }
+
+        scopeDimension = chosen.dimension;
+        scopeValue = value;
+      }
+    }
+  }
+
+  return scopeDimension === undefined ? context : { ...context, scopeDimension, scopeValue };
 }
 
 /**
@@ -610,6 +677,17 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const notices = createHostNotices({ tabs, plugins, contributions, platform: platformOf(navigator), saved, authority });
   const resources = resourceSearch === undefined ? undefined : {
     transport: resourceSearch,
+    context: {
+      read: () => observedRankingContext(tabs, ownerOf, connections, scopes?.saved.store),
+      subscribe: (listener: () => void) => {
+        const stops = [tabs.subscribe(listener), plugins.subscribe(listener), connections?.store.subscribe(listener), scopes?.saved.store.subscribe(listener)];
+        return () => {
+          for (const stop of stops) {
+            stop?.();
+          }
+        };
+      },
+    },
     open: openObservedResource(resourceSearch, tabs, navigation.ask, (message) => {
       notices.store.notify({ severity: 'warning', title: 'Could not open resource', detail: message, initiator: 'user' });
     }),
