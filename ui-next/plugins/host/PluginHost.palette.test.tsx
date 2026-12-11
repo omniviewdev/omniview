@@ -188,32 +188,31 @@ describe('the providers of the plugins, through the window', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
-  it('draws what a plugin that is ready brings in a section of its own, and opens a row in the tab on screen with Enter', async () => {
+  it('shows a ready plugin’s result and opens it in the active tab on Enter', async () => {
     const plugins = source([bringing('acme', 'Acme', { providers: { things: matching([widgetsRow('s1', 'Sprocket box')]) } })]);
     const { user } = open(plugins);
     await search(user, 'sprocket');
 
-    await screen.findByRole('option', { name: 'Page: Sprocket box, Hardware' });
-    expect(screen.getByRole('option', { name: 'Page: Sprocket box, Hardware' })).toHaveAttribute('aria-selected', 'true');
-    expect(within(screen.getByRole('dialog', { name: 'Search' })).getByText('Acme · Hardware')).toBeInTheDocument();
+    const result = await screen.findByRole('option', { name: 'Page: Sprocket box, Hardware' });
+    expect(result).toBeVisible();
+    expect(result).toHaveAttribute('aria-selected', 'true');
     await user.keyboard('{Enter}');
 
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(strip()).toEqual(['Gadgets*']);
   });
 
-  it('opens the same row on every run, whichever of two plugins that bring equal rows loaded first: their sections follow the rail, so Enter stays in the plugin the rail puts first (a race between two loads decided it)', async () => {
-    const first = bringing('acme', 'Acme', { providers: { things: matching([widgetsRow('a1', 'Sprocket box')]) } });
-    const second = bringing('bolt', 'Bolt', { providers: { things: matching([widgetsRow('b1', 'Sprocket box')]) } });
-    // Bolt is ready first and Acme, which the rail puts before it, after it. The window starts on Acme's page, as a session left it.
-    const plugins = source([loading(first), second]);
+  it.each(['Acme', 'Bolt'])('opens the rail’s first result on a score tie when %s loads first', async (readyFirst) => {
+    const first = bringing('acme', 'Acme', { providers: { things: matching([widgetsRow('a1', 'Sprocket box', 'Acme hardware')]) } });
+    const second = bringing('bolt', 'Bolt', { providers: { things: matching([widgetsRow('b1', 'Sprocket box', 'Bolt hardware')]) } });
+    const plugins = source(readyFirst === 'Acme' ? [first, loading(second)] : [loading(first), second]);
     const { user } = open(plugins, { session: startedOn([first, second]) });
     plugins.set([first, second]);
     await search(user, 'sprocket');
 
-    await screen.findAllByRole('option', { name: 'Page: Sprocket box, Hardware' });
-    expect(screen.getAllByRole('option').map((option) => option.getAttribute('data-palette-row')?.split('|')[0])).toEqual(['acme:things', 'bolt:things']);
-    expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
+    expect(optionNames()).toEqual(['Page: Sprocket box, Acme hardware', 'Page: Sprocket box, Bolt hardware']);
+    const list = screen.getByRole('listbox', { name: 'Results' });
+    expect(within(list).getByRole('option', { selected: true })).toHaveAccessibleName('Page: Sprocket box, Acme hardware');
     await user.keyboard('{Enter}');
 
     expect(strip()).toEqual(['Gadgets*']);
@@ -234,7 +233,7 @@ describe('the providers of the plugins, through the window', () => {
     expect(strip()).toEqual(wanted);
   });
 
-  it('asks a provider that answers on demand once the typing has been still, and shows its rows below the host\'s, as resources', async () => {
+  it('asks a provider that answers on demand once the typing has been still, and shows its resources', async () => {
     const lookup = vi.fn(async (query: string) => [widgetsRow('l1', `${query} found`, 'Lookup')]);
     const plugins = source([bringing('acme', 'Acme', { providers: { lookups: { kind: 'search', section: 'Lookups', search: lookup } } })]);
     const { user } = open(plugins);
@@ -248,7 +247,7 @@ describe('the providers of the plugins, through the window', () => {
   it.each([
     ['is loaded again', loading],
     ['does not load', failed],
-  ])('takes a plugin\'s section and its pending request away when the plugin %s, and the palette stays as it was for the rest', async (_name, leave) => {
+  ])('takes a plugin’s results and its pending request away when the plugin %s, and leaves the other results', async (_name, leave) => {
     let signal: AbortSignal | undefined;
     const pending = bringing('acme', 'Acme', {
       providers: {
@@ -279,7 +278,7 @@ describe('the providers of the plugins, through the window', () => {
     expect(screen.getByRole('combobox')).toHaveValue('sprocket');
   });
 
-  it('brings the section back when the plugin is ready again, without a keystroke', async () => {
+  it('shows the results again when the plugin is ready, without a keystroke', async () => {
     const west = bringing('acme', 'Acme', { providers: { things: matching([widgetsRow('s1', 'Sprocket box')]) } });
     const plugins = source([west]);
     const { user } = open(plugins);
@@ -387,14 +386,12 @@ describe('the providers of the plugins, through the window', () => {
     expect(networker.start).not.toHaveBeenCalled();
   });
 
-  it('still loads a plugin written before the palette, and draws the window as it always did: the palette lists the host\'s sources and no section of the plugin\'s', async () => {
+  it('finds a sidebar page of a plugin that predates palette providers', async () => {
     const plugins = source([{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() }]);
     const { user } = open(plugins);
     await search(user, 'gadgets');
 
-    await screen.findByRole('option', { name: /^Page: Gadgets/ });
-    expect(screen.queryAllByRole('group').map((group) => group.getAttribute('aria-labelledby')).filter((id) => id !== null)).toHaveLength(1);
-    expect(optionNames().filter((name) => name?.startsWith('Resource:'))).toEqual([]);
+    expect(optionNames()).toEqual(['Page: Gadgets, Group']);
     expect(strip()).toEqual(['Widgets*']);
   });
 
@@ -405,8 +402,8 @@ describe('the providers of the plugins, through the window', () => {
     const user = userEvent.setup();
     const view = render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} session={startedOn(plugins.getSnapshot())} />, { reactStrictMode: true });
     await search(user, 'sprocket');
-    await screen.findByRole('option', { name: 'Page: Sprocket box, Hardware' });
-    expect(screen.getAllByText('Acme · Hardware')).toHaveLength(1);
+    const list = screen.getByRole('listbox', { name: 'Results' });
+    expect(within(list).getByRole('option', { name: 'Page: Sprocket box, Hardware' })).toBeVisible();
 
     view.unmount();
 
@@ -416,7 +413,7 @@ describe('the providers of the plugins, through the window', () => {
         palette.store.open({ kind: 'goto' });
         palette.store.setQuery('sprocket');
       });
-      expect(palette.store.getSnapshot().sections.map((section) => section.id).filter((id) => id.includes(':'))).toEqual([]);
+      expect(palette.store.getSnapshot().rows.map((row) => row.title.text)).not.toContain('Sprocket box');
     }
   });
 });
