@@ -68,8 +68,7 @@ type Store struct {
 }
 
 // Open opens (or creates) a bbolt database at path.
-// The top-level buckets ("core", "plugins", "mcp", "plugin-schemas", "connection-settings" and "meta")
-// are pre-created.
+// The settings, audit selection and metadata buckets are pre-created.
 // If the file is corrupt, it is renamed with a .corrupt.<unix-timestamp> suffix
 // and a fresh database is created in its place; corrupt.go says how long that
 // copy is kept. A scrub that a crash interrupted is resolved before the file is
@@ -154,7 +153,11 @@ func openDatabase(path string, cfg config) (*bolt.DB, string, error) {
 func prepareBuckets(db *bolt.DB) (bool, error) {
 	scrubIsOwed := false
 	err := db.Update(func(tx *bolt.Tx) error {
-		for _, name := range [][]byte{coreBucket, pluginsBucket, mcpBucket, []byte(pluginSchemasBucketName), []byte(overridesBucketName), []byte(metaBucketName)} {
+		buckets := [][]byte{
+			coreBucket, pluginsBucket, mcpBucket, []byte(pluginSchemasBucketName),
+			[]byte(overridesBucketName), []byte(auditSelectionsBucketName), []byte(metaBucketName),
+		}
+		for _, name := range buckets {
 			if _, bucketErr := tx.CreateBucketIfNotExists(name); bucketErr != nil {
 				return fmt.Errorf("create %s bucket: %w", name, bucketErr)
 			}
@@ -434,10 +437,10 @@ func (s *Store) LoadPluginSettings(pluginID string) (map[string]any, error) {
 	return result, nil
 }
 
-// DeletePluginSettings removes a plugin's settings from the "plugins" bucket and
-// scrubs the database file of any credential they held (see scrub.go). It is a
-// no-op if the plugin does not exist. An error that wraps ErrScrubFailed means the
-// settings are gone but their old bytes may remain in the file.
+// DeletePluginSettings removes a plugin's settings from the "plugins" bucket,
+// revokes its audit selections, and scrubs any erased credentials (see scrub.go).
+// An error that wraps ErrScrubFailed means the settings are gone but their old
+// bytes may remain in the file.
 func (s *Store) DeletePluginSettings(pluginID string) error {
 	if s == nil || s.db == nil {
 		return ErrUnavailable
@@ -451,7 +454,10 @@ func (s *Store) DeletePluginSettings(pluginID string) error {
 				return markErr
 			}
 		}
-		return b.Delete(key)
+		if err := b.Delete(key); err != nil {
+			return err
+		}
+		return resetAuditSelections(tx, key)
 	})
 	if err != nil {
 		return err

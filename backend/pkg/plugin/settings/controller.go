@@ -10,6 +10,9 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	internaltypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
@@ -24,6 +27,8 @@ const (
 	PluginName = "settings"
 )
 
+var errUnavailableSetting = status.Error(codes.InvalidArgument, "setting is not available")
+
 // Controller owns settings capability discovery, connections, and hydration.
 // Scoped operations implement the canonical settings service's plugin contract.
 type Controller interface {
@@ -32,6 +37,7 @@ type Controller interface {
 	Reactive
 	ChangeOverrides(ctx context.Context, pluginID string, change OverrideChange) (ConnectionView, error)
 	ConnectionSettings(pluginID, connection string) (ConnectionView, error)
+	AuditSelection(pluginID, connection string) (AuditSelection, error)
 	ResetOverrides(ctx context.Context, pluginID string) error
 	OnConnectionSettingsChange(told func(pluginID string))
 }
@@ -258,7 +264,7 @@ func (c *controller) hydratePlugin(
 	c.notify(pluginID) // for a page that read the plugin as not running while it started
 
 	// 7. Drain pending changes
-	c.drainPendingChanges(pluginID, client)
+	c.drainPendingChanges(pluginID, client, schema)
 	c.resendOverrides(ctx, pluginID, schema, logger)
 }
 
@@ -315,6 +321,7 @@ func (c *controller) failPendingChanges(pluginID string, err error) {
 func (c *controller) drainPendingChanges(
 	pluginID string,
 	client Provider,
+	schema map[string]pkgsettings.Setting,
 ) {
 	c.pendingMu.Lock()
 	pending := c.pendingChanges[pluginID]
@@ -322,7 +329,7 @@ func (c *controller) drainPendingChanges(
 	c.pendingMu.Unlock()
 
 	for _, p := range pending {
-		result, err := c.commit(p.ctx, pluginID, client, p.settings, p.persist)
+		result, err := c.commit(p.ctx, pluginID, client, schema, p.settings, p.persist)
 		if p.done != nil {
 			p.done <- commitOutcome{result: result, err: err}
 		}
@@ -433,13 +440,14 @@ func (c *controller) HasPlugin(pluginID string) bool {
 	return hasClient
 }
 
-// ValidateSetting requires a live plugin; persisted schema cannot execute callbacks.
+// ValidateSetting uses the live plugin only after its schema can authorize the request.
 func (c *controller) ValidateSetting(plugin, id string, value any) (pkgsettings.ValidationResult, error) {
-	c.mu.RLock()
-	client, ok := c.clients[plugin]
-	c.mu.RUnlock()
-	if !ok {
-		return pkgsettings.ValidationResult{}, apperror.PluginNotFound(plugin)
+	client, schema, err := c.running(plugin)
+	if err != nil {
+		return pkgsettings.ValidationResult{}, err
+	}
+	if setting, known := schema[id]; !known || setting.NativeManaged {
+		return pkgsettings.ValidationResult{}, errUnavailableSetting
 	}
 	return client.ValidateSetting(id, value)
 }
@@ -452,19 +460,19 @@ func (c *controller) CommitSettings(
 	values map[string]any,
 	persist pkgsettings.PersistFunc,
 ) (pkgsettings.CommitResult, error) {
-	c.mu.RLock()
-	client, ok := c.clients[plugin]
-	c.mu.RUnlock()
-	if !ok {
-		return pkgsettings.CommitResult{}, apperror.PluginNotFound(plugin)
-	}
 	c.pendingMu.Lock()
 	c.mu.RLock()
+	client, ok := c.clients[plugin]
 	hydrated := c.hydrated[plugin]
+	schema := c.schemaCache[plugin]
 	c.mu.RUnlock()
+	if !ok {
+		c.pendingMu.Unlock()
+		return pkgsettings.CommitResult{}, apperror.PluginNotFound(plugin)
+	}
 	if hydrated {
 		c.pendingMu.Unlock()
-		return c.commit(ctx, plugin, client, values, persist)
+		return c.commit(ctx, plugin, client, schema, values, persist)
 	}
 	cloned := make(map[string]any, len(values))
 	for id, value := range values {
@@ -504,11 +512,17 @@ func (c *controller) commit(
 	ctx context.Context,
 	pluginID string,
 	client Provider,
+	schema map[string]pkgsettings.Setting,
 	values map[string]any,
 	persist pkgsettings.PersistFunc,
 ) (pkgsettings.CommitResult, error) {
 	if err := ctx.Err(); err != nil {
 		return pkgsettings.CommitResult{}, err
+	}
+	for id := range values {
+		if setting, known := schema[id]; !known || setting.NativeManaged {
+			return pkgsettings.CommitResult{}, errUnavailableSetting
+		}
 	}
 	if persist == nil {
 		return pkgsettings.CommitResult{}, errors.New("settings persistence unavailable")
@@ -517,6 +531,11 @@ func (c *controller) commit(
 	// the plugin's own commit, so values are recorded in the order the plugin applies them.
 	generation := c.react.generation(pluginID)
 	recorded := func(normalized map[string]any) error {
+		for id := range normalized {
+			if _, requested := values[id]; !requested {
+				return errors.New("the plugin prepared an unrequested setting")
+			}
+		}
 		if err := persist(normalized); err != nil {
 			return err
 		}
@@ -530,6 +549,7 @@ func (c *controller) commit(
 
 // Snapshot projects saved values through authoritative plugin schema. Unknown
 // persisted values remain secret, including when no plugin connection exists.
+// Native-managed settings are omitted even from mutation snapshots.
 func (c *controller) Snapshot(pluginID string) (pkgsettings.Category, error) {
 	c.tryHydrate(context.Background(), pluginID)
 	c.mu.RLock()
@@ -538,7 +558,9 @@ func (c *controller) Snapshot(pluginID string) (pkgsettings.Category, error) {
 	baseline := c.baseline[pluginID]
 	projected := make(map[string]pkgsettings.Setting, len(schema))
 	for id, setting := range schema {
-		projected[id] = setting
+		if !setting.NativeManaged {
+			projected[id] = setting
+		}
 	}
 	if c.store != nil {
 		saved, err := c.store.LoadPluginSettings(pluginID)
@@ -546,6 +568,9 @@ func (c *controller) Snapshot(pluginID string) (pkgsettings.Category, error) {
 			return pkgsettings.Category{}, err
 		}
 		for id, value := range saved {
+			if schema[id].NativeManaged {
+				continue
+			}
 			setting, known := projected[id]
 			if !known {
 				setting = pkgsettings.Setting{ID: id}

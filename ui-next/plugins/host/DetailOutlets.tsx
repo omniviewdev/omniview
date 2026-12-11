@@ -1,6 +1,6 @@
 import { TabPanel, Tabs, ViewFrame, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
 import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v1';
-import { useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useMaybeNotices } from '../../shell/notices/context';
 import { DetailFocus } from './DetailFocus';
@@ -17,7 +17,32 @@ import type { PluginEntry } from './pluginStore';
 
 type Face = TabsItem & { readonly binding: ExtensionBinding };
 type Selection = { readonly placement: ExtensionPlacement; readonly offer: string; readonly generation: number; readonly focusPanel: boolean };
+type HostTab = { readonly label: string; readonly panel: ReactNode };
 const NO_FACES: readonly Face[] = [];
+
+function hostFace(owner: readonly TabsItem[], label: string): TabsItem {
+  let id = '~host/detail';
+  for (;;) {
+    const candidate = id;
+    if (!owner.some(tab => tab.id === candidate)) {
+      break;
+    }
+
+    id = `~${candidate}`;
+  }
+
+  let name = label;
+  for (;;) {
+    const candidate = name;
+    if (!owner.some(tab => tab.label === candidate)) {
+      break;
+    }
+
+    name = `${candidate} (host)`;
+  }
+
+  return { id, label: name };
+}
 
 function tabFaces(owner: readonly TabsItem[], point: DetailPoint | undefined): readonly Face[] {
   if (!point) {
@@ -123,25 +148,34 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
 }
 
 /** What an object's page and the page of a connection give their owner's outlets: the header's menu extension and the strip, from the one scope they share. `about` is the page's heading, which the header's commands say they were chosen for. */
-export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[], about: string) {
+export function useOwnerOutlets(host: DetailHost, entries: readonly PluginEntry[], about: string, hostTab?: HostTab) {
   const owner = useOwnerScope(host);
   const extendMenu = useHeaderMenu(owner.scope, ownData(host.source.view, 'headerMenuOutlet'), entries, about);
   const { entry, route, tabs, tabId, source } = host;
   return {
     extendMenu,
-    renderStrip: entry.generation === undefined ? undefined : (strip: OwnerDetailStrip) => <DetailOutlets strip={strip} owner={owner} route={route} tabs={tabs} tabId={tabId} source={source} />,
+    renderStrip: entry.generation === undefined && hostTab === undefined ? undefined : (strip: OwnerDetailStrip) => (
+      <DetailOutlets strip={strip} owner={owner} route={route} tabs={tabs} tabId={tabId} source={source} hostTab={hostTab} />
+    ),
   };
 }
 
 /** Only the strip and its one tabpanel change. No document navigation, peer page hook or persisted peer selection. */
-function DetailOutlets({ strip, owner, ...host }: Pick<DetailHost, 'route' | 'tabs' | 'tabId' | 'source'> & { readonly strip: OwnerDetailStrip; readonly owner: OwnerScope }) {
+function DetailOutlets({ strip, owner, hostTab, ...host }: Pick<DetailHost, 'route' | 'tabs' | 'tabId' | 'source'> & { readonly strip: OwnerDetailStrip; readonly owner: OwnerScope; readonly hostTab: HostTab | undefined }) {
   const { scope, pending } = owner;
   const requests = useMemo(() => detailTabPoint(scope, host.source.view), [scope, host.source.view]);
   const overview = useMemo(() => scope && strip.overview ? overviewPoints(scope, strip.overview) : undefined, [scope, strip.overview]);
   const { displayed, snapshot } = useDetailPoints(scope, requests);
   const point = displayed[0];
   const navigation = useContext(ExtensionMenuNavigationContext);
-  const faces = tabFaces(strip.tabs, point);
+  const extra = hostTab && hostFace(strip.tabs, hostTab.label);
+  const ownTabs = extra ? [...strip.tabs, extra] : strip.tabs;
+  const faces = tabFaces(ownTabs, point);
+  const [hostSelected, selectHost] = useState(false);
+  if (hostSelected && extra === undefined) {
+    selectHost(false);
+  }
+
   const [choice, choose] = useState<Selection>();
   const selected = choice?.placement === point?.placement && choice
     ? faces.find(face => face.binding.offer === choice.offer && face.binding.generation === choice.generation) : undefined;
@@ -166,10 +200,11 @@ function DetailOutlets({ strip, owner, ...host }: Pick<DetailHost, 'route' | 'ta
         return false;
       }
 
+      selectHost(false);
       choose({ placement: point.placement, offer, generation: row.generation, focusPanel: true });
       return true;
     };
-  }, [scope, point, choose]);
+  }, [scope, point, selectHost, choose]);
   const { tabs, tabId, route, source } = host;
   useLayoutEffect(() => {
     // A layout reconciliation may just have queued a more current membership. Let that commit own the one-use handoff. A page that is refreshing names no scope key (`useOwnerScope`), so it is not settled either: the handoff waits for the refresh to end, which runs this effect again.
@@ -193,21 +228,30 @@ function DetailOutlets({ strip, owner, ...host }: Pick<DetailHost, 'route' | 'ta
     }
   }, [choice, strip.id, peerId, scope]);
 
-  const selectedId = selected?.id ?? strip.selected;
+  const selectedHost = hostSelected ? extra : undefined;
+  const selectedId = selectedHost?.id ?? selected?.id ?? strip.selected;
   return <DetailFocus id={strip.id} selected={selectedId}>
-    <ViewFrame label={strip.region} header={strip.header} fill={!selected && strip.fill} resetKey={selectedId} tabs={<Tabs id={strip.id} label={strip.label} tabs={point ? [...strip.tabs, ...faces] : strip.tabs} selected={selectedId} data-extension-slot={requests[0]?.point} onSelect={id => {
+    <ViewFrame label={strip.region} header={strip.header} fill={!selected && !selectedHost && strip.fill} resetKey={selectedId} tabs={<Tabs id={strip.id} label={strip.label} tabs={point ? [...ownTabs, ...faces] : ownTabs} selected={selectedId} data-extension-slot={requests[0]?.point} onSelect={id => {
+      if (id === extra?.id) {
+        choose(undefined);
+        selectHost(true);
+        return;
+      }
+
       const peer = faces.find(face => face.id === id);
       if (peer && point && scope) {
         if (scope.current() && scope.authority.eligible(point.placement).includes(peer.binding) && scope.current()) {
+          selectHost(false);
           choose({ placement: point.placement, offer: peer.binding.offer, generation: peer.binding.generation, focusPanel: false });
         }
       } else if (strip.tabs.some(tab => tab.id === id)) {
+        selectHost(false);
         choose(undefined);
         strip.onSelect(id);
       }
     }} />}>
-      <TabPanel id={strip.id} selected={selectedId} data-extension-slot={selected ? undefined : overview?.requests.map(request => request.point).join(' ')}>
-        {selected && point ? <ExtensionView key={`${point.placement.generation}/${selected.binding.generation}`} placement={point.placement} binding={selected.binding}
+      <TabPanel id={strip.id} selected={selectedId} data-extension-slot={selected !== undefined || selectedHost ? undefined : overview?.requests.map(request => request.point).join(' ')}>
+        {selectedHost ? hostTab?.panel : selected && point ? <ExtensionView key={`${point.placement.generation}/${selected.binding.generation}`} placement={point.placement} binding={selected.binding}
           root={selected.binding.read ? ownData(host.source.view, 'extensionRoot') as ExtensionRootV1 | undefined : undefined} />
           : strip.panel(scope && overview && <OverviewOutlets key={strip.selected} scope={scope} overview={overview} strip={strip} />)}
       </TabPanel>

@@ -210,7 +210,7 @@ func TestClearAllClearsEverythingOneConnectionHoldsTheWithheldToo(t *testing.T) 
 	assert.Equal(t, "base", image)
 }
 
-func TestAResetOfAPluginThatNeverRanAndHoldsNothingIsNotFoundAndWritesNothing(t *testing.T) {
+func TestPublicResetRequiresAnAuthoritativeSchemaAndDoesNotWriteWhenUnknown(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.db")
 	store, err := settingsstore.Open(path)
 	require.NoError(t, err)
@@ -219,14 +219,15 @@ func TestAResetOfAPluginThatNeverRanAndHoldsNothingIsNotFoundAndWritesNothing(t 
 	require.NoError(t, err)
 
 	assert.Equal(t, "notRunning", ctrl.ResetConnections(t.Context(), "never-ran").Refusal)
-	assert.Empty(t, ctrl.ResetConnections(t.Context(), "left-behind").Refusal, "what a plugin that is not running holds is reset")
+	assert.Equal(t, "notRunning", ctrl.ResetConnections(t.Context(), "left-behind").Refusal)
+	assert.Equal(t, tbl{"a": {"image": "x"}}, stored(t, ctrl, "left-behind"), "a cold host cannot classify the saved value")
 
 	require.NoError(t, store.Close())
 	db, err := bolt.Open(path, 0o600, &bolt.Options{ReadOnly: true})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	require.NoError(t, db.View(func(tx *bolt.Tx) error {
-		assert.Equal(t, 1, tx.Bucket([]byte("connection-settings")).Stats().KeyN, "the key of the plugin that held a table, and none for the one that never ran")
+		assert.Equal(t, 1, tx.Bucket([]byte("connection-settings")).Stats().KeyN, "a refused reset writes no keys")
 		return nil
 	}))
 }

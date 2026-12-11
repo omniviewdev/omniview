@@ -77,8 +77,10 @@ import { openable } from '../contract/admit';
 import { currentOf, leafOf, readTarget, type LeafTarget } from '../contract/sidebarTargets';
 import type { ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, FilterListPageV1, FrameV1, ListPageV1, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '../contract/v1';
 import { canRetry } from '../loader/failure';
+import { AuditLogSettings } from './AuditLogSettings';
 import { ContributionBoundary } from './ContributionBoundary';
 import { useOwnerOutlets } from './DetailOutlets';
+import { placeNow } from './detailScope';
 import { ConnectionNames, connectionNameOf, laneFor } from './connectionName';
 import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, pickerOf, reachOf, usesOf, type ConnectionsApi, type ConnectionVerbs, type HostConnections } from './connections';
 import { connectionSettingsOf } from './connectionSettings';
@@ -103,6 +105,8 @@ import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1,
 import { panelHostsOf } from './panelHost';
 import { historyHostsOf, useHistory, type HistoryHosts, type HistorySource } from './historyHost';
 import { watchRecordingNotice } from './recordingNotice';
+import { ResourceEvidencePanel } from './ResourceEvidencePanel';
+import { ResourceEvidenceContext } from './resourceEvidence';
 import { createResourceShells } from './resourceShells';
 import { openObservedResource, type ObservedResourceTransport } from './resourceSearch';
 import { contextResolver } from './tabContext';
@@ -1254,7 +1258,24 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
     bind(state.kind === 'ready' && view !== undefined ? { ready: !refreshing, scope: chosen, key, refresh } : null);
   }, [bind, state.kind, view, refreshing, chosen, key, refresh]);
   const guardedCommands = useGuardedHeader(view?.commands, entry.id);
-  const outlets = useOwnerOutlets({ ...host, source }, entries, headingOf(page.definition, route.params));
+  const evidence = useContext(ResourceEvidenceContext);
+  const evidenceTab = evidence !== undefined && readIn !== undefined && state.kind === 'ready' && view !== undefined && resourceReference?.address.provider === entry.id
+    ? {
+      label: 'Evidence',
+      panel: <ResourceEvidencePanel
+        key={JSON.stringify([readIn, key, entry.generation])}
+        client={evidence}
+        subject={{ pluginID: entry.id, connectionID: readIn, reference: resourceReference }}
+        generation={entry.generation}
+        resourceKind={page.definition.kind}
+        place={() => {
+          const active = placeNow(host, false);
+          return active?.connection === readIn ? active : undefined;
+        }}
+      />,
+    }
+    : undefined;
+  const outlets = useOwnerOutlets({ ...host, source }, entries, headingOf(page.definition, route.params), evidenceTab);
   const { definition } = page;
   const gone = requested && state.kind === 'not-found';
   const displayed = gone
@@ -1495,6 +1516,9 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
     },
     [tabs, entry.id, contribution, pageId, connection, standing, newTabs],
   );
+  const auditClient = useContext(ResourceEvidenceContext)?.auditLogs;
+  const auditConnection = page.scope === 'connection' ? connection : page.subject === undefined ? undefined : params[page.subject];
+  const auditPlace = useCallback(() => placeNow({ entry, route, tabs, tabId, connections: undefined }, true), [entry, route, tabs, tabId]);
   // Settings is asked for the page of this page's plugin, which the host names: the page names none.
   const settings = useMemo<NonNullable<CustomPageContextV1['settings']>>(
     () => ({
@@ -1504,8 +1528,12 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
         }
       },
       connection: connectionSettings,
+      ...(auditClient === undefined || auditConnection === undefined ? {} : {
+        auditLogs: <AuditLogSettings key={JSON.stringify([entry.id, entry.generation, auditConnection])}
+          client={auditClient} location={{ pluginID: entry.id, connectionID: auditConnection, generation: entry.generation, place: auditPlace }} />,
+      }),
     }),
-    [settingsControl, entry.id, standing, connectionSettings],
+    [settingsControl, entry.id, entry.generation, standing, connectionSettings, auditClient, auditConnection, auditPlace],
   );
   // The quick view: a call that finds the page gone does nothing, and a record that is not admitted draws nothing and takes the one on screen away, so that the region never says more than the page's last call.
   const inspector = useMemo<NonNullable<CustomPageContextV1['inspector']>>(

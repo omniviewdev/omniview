@@ -5,6 +5,165 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as resourcev2$0 from "../plugin-sdk/pkg/resource/v2/models.js";
+
+export class AuditLogConfiguration {
+    "state": string;
+    "sources"?: AuditLogSource[];
+    "activeSourceID"?: string;
+    "activeConnectorID"?: string;
+    "revision"?: string;
+    "activeLabel"?: string;
+    "activeScopes"?: string[];
+    "activeTypes"?: string[];
+
+    /** Creates a new AuditLogConfiguration instance. */
+    constructor($$source: Partial<AuditLogConfiguration> = {}) {
+        if (!("state" in $$source)) {
+            this["state"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AuditLogConfiguration instance from a string or object.
+     */
+    static createFrom($$source: any = {}): AuditLogConfiguration {
+        const $$createField1_0 = $$createType1;
+        const $$createField6_0 = $$createType2;
+        const $$createField7_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("sources" in $$parsedSource) {
+            $$parsedSource["sources"] = $$createField1_0($$parsedSource["sources"]);
+        }
+        if ("activeScopes" in $$parsedSource) {
+            $$parsedSource["activeScopes"] = $$createField6_0($$parsedSource["activeScopes"]);
+        }
+        if ("activeTypes" in $$parsedSource) {
+            $$parsedSource["activeTypes"] = $$createField7_0($$parsedSource["activeTypes"]);
+        }
+        return new AuditLogConfiguration($$parsedSource as Partial<AuditLogConfiguration>);
+    }
+}
+
+/**
+ * The renderer selects a declared connector and a scope, never a path, credential or override patch.
+ */
+export class AuditLogConnectRequest {
+    "pluginID": string;
+    "connectionID": string;
+    "sourceID": string;
+    "connectorID": string;
+    "resourceType": string;
+    "scope": string;
+    "expectedRevision": string;
+    "reference"?: resourcev2$0.ResourceReference | null;
+
+    /** Creates a new AuditLogConnectRequest instance. */
+    constructor($$source: Partial<AuditLogConnectRequest> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("connectionID" in $$source)) {
+            this["connectionID"] = "";
+        }
+        if (!("sourceID" in $$source)) {
+            this["sourceID"] = "";
+        }
+        if (!("connectorID" in $$source)) {
+            this["connectorID"] = "";
+        }
+        if (!("resourceType" in $$source)) {
+            this["resourceType"] = "";
+        }
+        if (!("scope" in $$source)) {
+            this["scope"] = "";
+        }
+        if (!("expectedRevision" in $$source)) {
+            this["expectedRevision"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AuditLogConnectRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): AuditLogConnectRequest {
+        const $$createField7_0 = $$createType4;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("reference" in $$parsedSource) {
+            $$parsedSource["reference"] = $$createField7_0($$parsedSource["reference"]);
+        }
+        return new AuditLogConnectRequest($$parsedSource as Partial<AuditLogConnectRequest>);
+    }
+}
+
+export class AuditLogConnector {
+    "id": string;
+    "label": string;
+    "kind": string;
+
+    /** Creates a new AuditLogConnector instance. */
+    constructor($$source: Partial<AuditLogConnector> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AuditLogConnector instance from a string or object.
+     */
+    static createFrom($$source: any = {}): AuditLogConnector {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new AuditLogConnector($$parsedSource as Partial<AuditLogConnector>);
+    }
+}
+
+export class AuditLogSource {
+    "id": string;
+    "label": string;
+    "connectors": AuditLogConnector[];
+
+    /** Creates a new AuditLogSource instance. */
+    constructor($$source: Partial<AuditLogSource> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("connectors" in $$source)) {
+            this["connectors"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AuditLogSource instance from a string or object.
+     */
+    static createFrom($$source: any = {}): AuditLogSource {
+        const $$createField2_0 = $$createType6;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("connectors" in $$parsedSource) {
+            $$parsedSource["connectors"] = $$createField2_0($$parsedSource["connectors"]);
+        }
+        return new AuditLogSource($$parsedSource as Partial<AuditLogSource>);
+    }
+}
+
 export class ChannelList {
     "current": string;
     "options": ChannelOption[];
@@ -29,7 +188,7 @@ export class ChannelList {
      * Creates a new ChannelList instance from a string or object.
      */
     static createFrom($$source: any = {}): ChannelList {
-        const $$createField1_0 = $$createType1;
+        const $$createField1_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("options" in $$parsedSource) {
             $$parsedSource["options"] = $$createField1_0($$parsedSource["options"]);
@@ -94,12 +253,167 @@ export class ChannelOption {
      * Creates a new ChannelOption instance from a string or object.
      */
     static createFrom($$source: any = {}): ChannelOption {
-        const $$createField9_0 = $$createType2;
+        const $$createField9_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("stateFileModifiedAt" in $$parsedSource) {
             $$parsedSource["stateFileModifiedAt"] = $$createField9_0($$parsedSource["stateFileModifiedAt"]);
         }
         return new ChannelOption($$parsedSource as Partial<ChannelOption>);
+    }
+}
+
+export class EvidenceWindowActor {
+    "role": string;
+    "realm": string;
+    "subject": string;
+
+    /** Creates a new EvidenceWindowActor instance. */
+    constructor($$source: Partial<EvidenceWindowActor> = {}) {
+        if (!("role" in $$source)) {
+            this["role"] = "";
+        }
+        if (!("realm" in $$source)) {
+            this["realm"] = "";
+        }
+        if (!("subject" in $$source)) {
+            this["subject"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new EvidenceWindowActor instance from a string or object.
+     */
+    static createFrom($$source: any = {}): EvidenceWindowActor {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new EvidenceWindowActor($$parsedSource as Partial<EvidenceWindowActor>);
+    }
+}
+
+export class EvidenceWindowRequest {
+    "pluginID": string;
+    "connectionID": string;
+    "reference": resourcev2$0.ResourceReference;
+    "from": string;
+    "to": string;
+    "limit": number;
+    "cursor"?: string;
+    "clientToken": string;
+
+    /** Creates a new EvidenceWindowRequest instance. */
+    constructor($$source: Partial<EvidenceWindowRequest> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("connectionID" in $$source)) {
+            this["connectionID"] = "";
+        }
+        if (!("reference" in $$source)) {
+            this["reference"] = (new resourcev2$0.ResourceReference());
+        }
+        if (!("from" in $$source)) {
+            this["from"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("to" in $$source)) {
+            this["to"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("limit" in $$source)) {
+            this["limit"] = 0;
+        }
+        if (!("clientToken" in $$source)) {
+            this["clientToken"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new EvidenceWindowRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): EvidenceWindowRequest {
+        const $$createField2_0 = $$createType3;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("reference" in $$parsedSource) {
+            $$parsedSource["reference"] = $$createField2_0($$parsedSource["reference"]);
+        }
+        return new EvidenceWindowRequest($$parsedSource as Partial<EvidenceWindowRequest>);
+    }
+}
+
+export class EvidenceWindowResult {
+    "state": string;
+    "sourceID"?: string;
+    "rows"?: EvidenceWindowRow[];
+    "coverage"?: string;
+    "continuity"?: string;
+    "cursor"?: string;
+
+    /** Creates a new EvidenceWindowResult instance. */
+    constructor($$source: Partial<EvidenceWindowResult> = {}) {
+        if (!("state" in $$source)) {
+            this["state"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new EvidenceWindowResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): EvidenceWindowResult {
+        const $$createField2_0 = $$createType11;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("rows" in $$parsedSource) {
+            $$parsedSource["rows"] = $$createField2_0($$parsedSource["rows"]);
+        }
+        return new EvidenceWindowResult($$parsedSource as Partial<EvidenceWindowResult>);
+    }
+}
+
+export class EvidenceWindowRow {
+    "key": string;
+    "time": string;
+    "action": string;
+    "stage": string;
+    "outcome": string;
+    "match": string;
+    "actors"?: EvidenceWindowActor[];
+
+    /** Creates a new EvidenceWindowRow instance. */
+    constructor($$source: Partial<EvidenceWindowRow> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("time" in $$source)) {
+            this["time"] = "";
+        }
+        if (!("action" in $$source)) {
+            this["action"] = "";
+        }
+        if (!("stage" in $$source)) {
+            this["stage"] = "";
+        }
+        if (!("outcome" in $$source)) {
+            this["outcome"] = "";
+        }
+        if (!("match" in $$source)) {
+            this["match"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new EvidenceWindowRow instance from a string or object.
+     */
+    static createFrom($$source: any = {}): EvidenceWindowRow {
+        const $$createField6_0 = $$createType13;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("actors" in $$parsedSource) {
+            $$parsedSource["actors"] = $$createField6_0($$parsedSource["actors"]);
+        }
+        return new EvidenceWindowRow($$parsedSource as Partial<EvidenceWindowRow>);
     }
 }
 
@@ -150,7 +464,7 @@ export class FileDialogOptions {
      * Creates a new FileDialogOptions instance from a string or object.
      */
     static createFrom($$source: any = {}): FileDialogOptions {
-        const $$createField3_0 = $$createType4;
+        const $$createField3_0 = $$createType15;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("filters" in $$parsedSource) {
             $$parsedSource["filters"] = $$createField3_0($$parsedSource["filters"]);
@@ -236,8 +550,19 @@ export class UpdateStatus {
 }
 
 // Private type creation functions
-const $$createType0 = ChannelOption.createFrom;
+const $$createType0 = AuditLogSource.createFrom;
 const $$createType1 = $Create.Array($$createType0);
-const $$createType2 = $Create.Map($Create.Any, $Create.Any);
-const $$createType3 = FileFilter.createFrom;
-const $$createType4 = $Create.Array($$createType3);
+const $$createType2 = $Create.Array($Create.Any);
+const $$createType3 = resourcev2$0.ResourceReference.createFrom;
+const $$createType4 = $Create.Nullable($$createType3);
+const $$createType5 = AuditLogConnector.createFrom;
+const $$createType6 = $Create.Array($$createType5);
+const $$createType7 = ChannelOption.createFrom;
+const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = $Create.Map($Create.Any, $Create.Any);
+const $$createType10 = EvidenceWindowRow.createFrom;
+const $$createType11 = $Create.Array($$createType10);
+const $$createType12 = EvidenceWindowActor.createFrom;
+const $$createType13 = $Create.Array($$createType12);
+const $$createType14 = FileFilter.createFrom;
+const $$createType15 = $Create.Array($$createType14);

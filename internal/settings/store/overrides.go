@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -88,8 +87,13 @@ func ApplyOverridePatch(table settings.Overrides, schema map[string]settings.Set
 	return next, nil
 }
 
-// ReplaceOverrides stores table as the plugin's whole table, without reading what it replaces (so it also replaces an unreadable one), and returns it as stored.
+// ReplaceOverrides stores the plugin's whole table, leaving host audit selections unchanged.
+// It can replace an unreadable table and returns the replacement as stored.
 func (s *Store) ReplaceOverrides(pluginID string, table settings.Overrides) (settings.Overrides, error) {
+	return s.replaceOverrides(pluginID, table, nil)
+}
+
+func (s *Store) replaceOverrides(pluginID string, table settings.Overrides, selection func(*bolt.Tx, []byte) error) (settings.Overrides, error) {
 	if s == nil || s.db == nil {
 		return nil, ErrUnavailable
 	}
@@ -100,7 +104,13 @@ func (s *Store) ReplaceOverrides(pluginID string, table settings.Overrides) (set
 			return err
 		}
 		return s.db.Update(func(tx *bolt.Tx) error {
-			if err = tx.Bucket([]byte(overridesBucketName)).Put([]byte(pluginID), data); err == nil {
+			key := []byte(pluginID)
+			if selection != nil {
+				if selectionErr := selection(tx, key); selectionErr != nil {
+					return selectionErr
+				}
+			}
+			if err = tx.Bucket([]byte(overridesBucketName)).Put(key, data); err == nil {
 				stored, err = decodeOverrides(data)
 			}
 			return err
@@ -140,7 +150,17 @@ func decodeOverrides(data []byte) (settings.Overrides, error) {
 }
 
 func validConnections(table settings.Overrides) bool {
-	return len(table) <= settings.MaxOverrideConnections && !slices.ContainsFunc(slices.Collect(maps.Keys(table)), func(id string) bool {
-		return id == "" || len(id) > settings.MaxConnectionIDBytes || !utf8.ValidString(id) || strings.ContainsFunc(id, unicode.IsControl)
-	})
+	if len(table) > settings.MaxOverrideConnections {
+		return false
+	}
+	for id := range table {
+		if !validStoredID(id) {
+			return false
+		}
+	}
+	return true
+}
+
+func validStoredID(id string) bool {
+	return id != "" && len(id) <= settings.MaxConnectionIDBytes && utf8.ValidString(id) && !strings.ContainsFunc(id, unicode.IsControl)
 }

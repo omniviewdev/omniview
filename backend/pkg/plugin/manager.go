@@ -107,6 +107,8 @@ type Manager interface {
 	ReadExtensionAsset(id, generation, role string) (string, error)
 	// ResolveExtensionRead is native broker authority, never a Wails method.
 	ResolveExtensionRead(key extensionread.Binding) (extensionread.Contract, bool)
+	// AuditEvidence resolves a native provider load. It is never a Wails method.
+	AuditEvidence(providerID string) (AuditEvidenceLoad, error)
 	// PluginIcon is the image a plugin declares for itself, for the host's asset handler; never a Wails method.
 	PluginIcon(id string) (IconImage, error)
 	GetPluginMeta(id string) (config.PluginMeta, error)
@@ -261,6 +263,8 @@ type pluginManager struct {
 	catalog             *Catalog
 	icons               iconCache                                 // the icons the host has described; its own lock
 	extensionInstalls   map[string]*extensionInstall              // recordsMu; bound to one runtime state machine
+	auditEvidenceRuns   map[string]*auditEvidenceRun              // recordsMu; one negotiated contract per process
+	auditEvidenceSerial uint64                                    // recordsMu
 	extensionsOff       bool                                      // startup-only emergency override
 	pendingArchiveState map[string]*plugintypes.PluginStateRecord // recordsMu protects durable preimages until archive commit
 	connlessControllers map[sdktypes.Capability]plugintypes.Controller
@@ -384,6 +388,7 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 	crashSpan, endCrash := pm.lifecycleScope("plugin.Crash", pluginID)
 	var crashErr error
 	defer func() { endCrash(crashErr) }()
+	pm.retireAuditEvidence(pluginID)
 	pm.retireExtension(pluginID)
 	pm.retireConnectionSharing(pluginID)
 	pm.retireActivities(pluginID)

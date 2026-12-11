@@ -67,6 +67,11 @@ export enum Capability {
     CapabilityCredential = "credential",
 
     /**
+     * CapabilityAuditEvidence enables finite, typed audit evidence reads.
+     */
+    CapabilityAuditEvidence = "audit.evidence",
+
+    /**
      * CapabilityUI enables frontend components without requiring a backend process.
      */
     CapabilityUI = "ui",

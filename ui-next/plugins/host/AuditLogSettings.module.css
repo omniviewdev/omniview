@@ -1,0 +1,57 @@
+@layer ov.shell {
+  .summary,
+  .lane {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .summary {
+    padding-block: var(--ov-spacing-8);
+  }
+
+  .inputs {
+    display: grid;
+    gap: var(--ov-spacing-4);
+  }
+
+  .input {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-control);
+    background: transparent;
+    color: var(--ov-fg);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .input:hover:not([aria-disabled='true']) {
+    background: var(--ov-hover-row);
+  }
+
+  .input[aria-pressed='true'] {
+    border-color: var(--ov-accent);
+    background: var(--ov-selection-inactive);
+  }
+
+  .input:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: 2px;
+  }
+
+  .input[aria-disabled='true'] {
+    cursor: default;
+  }
+
+  .inputLabel {
+    display: grid;
+    overflow-wrap: anywhere;
+  }
+}

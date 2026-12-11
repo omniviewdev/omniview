@@ -1,0 +1,20 @@
+{
+  "Schema": "omniview/evidence-epoch-fixture/v1",
+  "ClusterNameDigest": "fixture-cluster",
+  "EndpointAlias": "fixture-owner-view",
+  "NamespaceBeforeDigest": "fixture-namespace",
+  "NamespaceAfterDigest": "fixture-namespace",
+  "SnapshotCut": {"Name": "fixture-object", "UIDDigest": "fixture-incarnation", "Revision": "41"},
+  "PreRestoreMutation": {"Name": "fixture-object", "UIDDigest": "fixture-incarnation", "Revision": "52"},
+  "Restored": {"Name": "fixture-object", "UIDDigest": "fixture-incarnation", "Revision": "41"},
+  "SnapshotCutRevision": 41,
+  "OldListCursor": "fixture-before-restore",
+  "OldWatchCursor": "fixture-before-restore",
+  "NewListCursor": "fixture-after-restore",
+  "OldWatchHTTPStatus": 200,
+  "OldWatchError": 410,
+  "CreateAfterRestoreHTTPStatus": 404,
+  "LogicalClusterChanged": true,
+  "ProjectedPatch": {"Key": "fixture-patch", "Stage": "ResponseComplete", "Time": "2026-01-01T12:00:00.123456Z", "HTTPStatus": 200},
+  "ProjectedCreate": {"Key": "fixture-create", "HTTPStatus": 201}
+}

@@ -25,6 +25,8 @@ import { PluginStore } from './pluginStore';
 import type { PortForwardNetwork } from './portForward';
 import { createRailLayout, hostRailClient, type RailControls } from './railLayout';
 import { observedResourceTransport } from './resourceSearch';
+import { ResourceEvidenceContext } from './resourceEvidence';
+import { resourceEvidenceService } from './resourceEvidenceService';
 import { useHashLink } from './route';
 import { useInstalledPlugins } from './useInstalledPlugins';
 import type { WindowService } from './windows';
@@ -279,7 +281,7 @@ export function PluginHostScreen({ statusItems }: { readonly statusItems?: React
     }
   }, [plugins, withoutPage, store]);
 
-  return (
+  return <ResourceEvidenceContext.Provider value={resourceEvidenceService}>
     <ExtensionAuthorityContext.Provider value={authority}>
       <ExtensionSettingsContext.Provider value={extensionSettings}>
         <ActivityProvider>
@@ -316,5 +318,5 @@ export function PluginHostScreen({ statusItems }: { readonly statusItems?: React
         </ActivityProvider>
       </ExtensionSettingsContext.Provider>
     </ExtensionAuthorityContext.Provider>
-  );
+  </ResourceEvidenceContext.Provider>;
 }

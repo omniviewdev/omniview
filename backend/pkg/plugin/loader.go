@@ -256,12 +256,14 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		}
 	}
 
+	evidenceRun := negotiateAuditEvidence(record, backend)
 	record.Phase = lifecycle.PhaseRunning
 	record.Backend = backend
 	// What the dev server of a development link compiled is fetched here, for at most devExtensionFirstWait, outside recordsMu and inside the plugin's operations lock.
 	linked := pm.devExtensionFor(record)
 	pm.recordsMu.Lock()
 	pm.records[id] = record
+	pm.publishAuditEvidenceLocked(id, evidenceRun)
 	pm.setExtensionLocked(record, linked)
 	pm.recordsMu.Unlock()
 	if ctrl, ok := pm.connlessControllers[sdktypes.CapabilityTools].(interface{ Refresh() }); ok {
@@ -955,6 +957,7 @@ func (pm *pluginManager) stopPlugin(record *plugintypes.PluginRecord) error {
 
 	ctx := context.Background()
 	pluginID := record.ID
+	pm.retireAuditEvidence(pluginID)
 	pm.retireExtension(pluginID)
 	pm.retireConnectionSharing(pluginID)
 	pm.retireActivities(pluginID)
@@ -990,6 +993,7 @@ func (pm *pluginManager) shutdownPlugin(pluginID string, record *plugintypes.Plu
 	if record == nil {
 		return errors.New("record is nil")
 	}
+	pm.retireAuditEvidence(pluginID)
 	pm.retireExtension(pluginID)
 	pm.retireConnectionSharing(pluginID)
 	pm.retireActivities(pluginID)

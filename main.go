@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -30,6 +31,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/data"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devtools"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/evidence"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
 	pluginlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	pluginlogsv2 "github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2"
@@ -147,6 +149,8 @@ func boundServiceTypes() []any {
 		(*resource.ServiceWrapper)(nil),
 		(*resource.ObservedResourceSearch)(nil),
 		(*resource.ExtensionReadService)(nil),
+		(*EvidenceWindowService)(nil),
+		(*AuditLogConfigurationService)(nil),
 		(*resource.GraphService)(nil),
 		(*resource.GraphHistoryService)(nil),
 		(*derived.ResourceVisuals)(nil),
@@ -694,13 +698,11 @@ func main() {
 
 	settingsController := settings.NewController(log, settingsStore)
 	coreSettings.AttachPlugins(settingsController)
-	settingsController.OnConnectionSettingsChange(coreSettings.ConnectionChanged)
 	defer settingseffects.Wire(settingsController, resourceController, log.Named("settings-effects"))()
 
 	execController, networkerController, logsController, logsV2Controller, metricController := newUICapabilityControllers(
 		log, settingsProvider, resourceController, resourceUIRealm,
 	)
-	resourceController.SetConnectionChangeHook(metricController.BeginConnectionChange)
 	metricController.SetMetricPreferencesStore(settingsStore)
 	metricController.SetMetricStateRoot(stateDir.RootDir())
 	toolsController := tools.NewController(log, resourceBoundary)
@@ -922,6 +924,58 @@ func main() {
 	// development instance's approver says yes, and every other instance's puts the question in a dialog (credentialApprover).
 	credentialService := plugin.NewCredentialService(
 		pluginManager, resource.NewAppEmitter(app), credentialApprover(profile.Descriptor, raiseMainWindow))
+	epochs := &evidence.Epochs{}
+	evidenceOptions := evidence.Options{
+		Realm: resourceUIRealm, Boundary: resourceBoundary, Epochs: epochs,
+		ResolveOwner: resourceController.ResolveEvidenceOwner,
+		ResolveProvider: func(id string) (evidence.ProviderLease, error) {
+			load, loadErr := pluginManager.AuditEvidence(id)
+			if loadErr != nil {
+				return evidence.ProviderLease{}, loadErr
+			}
+			return evidence.ProviderLease{
+				Client: load.Client, Description: load.Description, Generation: load.Generation,
+				Artifact: load.Artifact, Fingerprint: load.Fingerprint, Life: load.Life, Current: load.Current,
+			}, nil
+		},
+	}
+	evidenceReads := evidence.NewService(evidenceOptions)
+	auditConfiguration := &AuditLogConfigurationService{
+		options: evidenceOptions, resources: resourceController, settings: settingsController,
+		pick: pickAuditFile, revoke: nil, pending: atomic.Pointer[auditSetupAttempt]{},
+	}
+	resourceController.SetEvidenceContinuityBarrier(func(pluginID, connectionID string) {
+		epochs.RecordGap(pluginID, connectionID)
+		auditConfiguration.invalidate(pluginID, connectionID)
+	})
+	evidenceWindow := new(EvidenceWindowService)
+	evidenceWindow.options = evidenceOptions
+	evidenceWindow.reads = evidenceReads
+	evidenceWindow.settings = settingsController
+	evidenceWindow.validate = resourceController.ValidateReference
+	evidenceWindow.confirm = newDialogApprover(raiseMainWindow, nativeQuestion).confirmEvidence
+	auditConfiguration.revoke = func(route evidence.Route) {
+		evidenceWindow.intents.cancelRoute(route)
+		evidenceReads.RevokeRoute(route)
+	}
+	resourceUIRealm.OnScopeRetire(func(_ invocation.WindowIdentity, scope *invocation.Scope) {
+		if scope != nil {
+			auditConfiguration.retire(scope.Principal())
+			evidenceWindow.intents.retirePrincipal(scope.Principal())
+		}
+	})
+	settingsController.OnConnectionSettingsChange(func(id string) {
+		auditConfiguration.invalidate(id, "")
+		evidenceWindow.intents.cancelProvider(id)
+		evidenceReads.RevokeProvider(id)
+		coreSettings.ConnectionChanged(id)
+	})
+	resourceController.SetConnectionChangeHook(func(id, connection string) func() {
+		auditConfiguration.invalidate(id, connection)
+		evidenceWindow.intents.cancelRoute(evidence.Route{PluginID: id, ConnectionID: connection})
+		evidenceReads.RevokeRoute(evidence.Route{PluginID: id, ConnectionID: connection})
+		return metricController.BeginConnectionChange(id, connection)
+	})
 	var borrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
 	if borrower, ok := pluginManager.(interface {
 		BorrowedConnections(context.Context, string, string, bool) ([]sdktypes.Connection, error)
@@ -977,6 +1031,8 @@ func main() {
 		application.NewService(&resource.ServiceWrapper{Ctrl: resourceController, Realm: resourceUIRealm}),
 		application.NewService(resource.NewObservedResourceSearch(resourceController, resourceUIRealm)),
 		application.NewService(extensionReads),
+		application.NewService(evidenceWindow),
+		application.NewService(auditConfiguration),
 		application.NewService(graphService),
 		application.NewService(graphHistory),
 		application.NewService(resourceVisuals),
