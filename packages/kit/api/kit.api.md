@@ -1808,7 +1808,7 @@ export type IconButtonProps = {
 export type IconButtonSize = 'standard' | 'row';
 
 // @public
-export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-right' | 'arrow-up' | 'arrow-up-wide-narrow' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'brick-wall' | 'calendar-clock' | 'case-sensitive' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-dashed' | 'circle-half' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'code' | 'columns' | 'copy' | 'cpu' | 'database' | 'dot' | 'download' | 'ellipsis' | 'eraser' | 'external-link' | 'eye' | 'eye-off' | 'file-cog' | 'filter-x' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'globe' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'history' | 'hourglass' | 'house' | 'info' | 'key-round' | 'layers' | 'layout-grid' | 'layout-list' | 'layout-template' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'lock' | 'log-in' | 'minus' | 'network' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'refresh' | 'regex' | 'repeat' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'ruler' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'shield' | 'shield-check' | 'ship' | 'sliders-horizontal' | 'split' | 'square-terminal' | 'star' | 'star-filled' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'target' | 'trash' | 'triangle-alert' | 'umbrella' | 'undo' | 'unplug' | 'waypoints' | 'whole-word' | 'wrap-text' | 'wrench';
+export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-right' | 'arrow-up' | 'arrow-up-wide-narrow' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'brick-wall' | 'calendar-clock' | 'case-sensitive' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-dashed' | 'circle-dashed-check' | 'circle-half' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'code' | 'columns' | 'copy' | 'cpu' | 'database' | 'dot' | 'download' | 'ellipsis' | 'eraser' | 'external-link' | 'eye' | 'eye-off' | 'file-cog' | 'filter-x' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'globe' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'history' | 'hourglass' | 'house' | 'info' | 'key-round' | 'layers' | 'layout-grid' | 'layout-list' | 'layout-template' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'lock' | 'log-in' | 'minus' | 'network' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'refresh' | 'regex' | 'repeat' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'ruler' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'shield' | 'shield-check' | 'ship' | 'sliders-horizontal' | 'split' | 'square-terminal' | 'star' | 'star-filled' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'target' | 'trash' | 'triangle-alert' | 'umbrella' | 'undo' | 'unplug' | 'waypoints' | 'whole-word' | 'wrap-text' | 'wrench';
 
 // @public (undocumented)
 export type IconProps = {
@@ -2291,6 +2291,7 @@ export type MarkdownProps = {
 export const Matrix: {
     (props: MatrixProps): ReactElement | null;
     readonly supportsCellDetails: true;
+    readonly supportsStructuredCellDetails: true;
     readonly supportsViewport: true;
     readonly supportsActivity: true;
     readonly supportsFillViewport: true;
@@ -2319,10 +2320,14 @@ export type MatrixMark = {
     readonly icon?: IconName | undefined;
     readonly text?: string | undefined;
     readonly tone?: ChipTone | undefined;
-    readonly details?: {
+    readonly details?: ({
         readonly label: string;
+    } & ({
         readonly values: readonly string[];
-    } | undefined;
+    } | {
+        readonly render: () => ReactNode;
+        readonly width?: number;
+    })) | undefined;
 };
 
 // @public (undocumented)

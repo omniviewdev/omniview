@@ -47,6 +47,7 @@ export type IconName =
   | 'circle'
   | 'circle-check'
   | 'circle-dashed'
+  | 'circle-dashed-check'
   | 'circle-half'
   | 'circle-minus'
   | 'clipboard-check'
@@ -223,6 +224,7 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
   'circle-check': { box: 24, layers: [{ d: 'M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12ZM9 12l2 2 4-4', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide circle-dashed (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). A ring drawn in eight dashes: what is named and not recorded. */
   'circle-dashed': { box: 24, layers: [{ d: 'M10.1 2.182a10 10 0 0 1 3.8 0M13.9 21.818a10 10 0 0 1-3.8 0M17.609 3.721a10 10 0 0 1 2.69 2.7M2.182 13.9a10 10 0 0 1 0-3.8M20.279 17.609a10 10 0 0 1-2.7 2.69M21.818 10.1a10 10 0 0 1 0 3.8M3.721 6.391a10 10 0 0 1 2.7-2.69M6.391 20.279a10 10 0 0 1-2.69-2.7', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
+  'circle-dashed-check': { box: 24, layers: [{ d: 'M9 3a10 10 0 0 1 6 0M19 5a10 10 0 0 1 3 6M21 15a10 10 0 0 1-5 6M12 22a10 10 0 0 1-7-3M3 15a10 10 0 0 1 0-6M5 6l1-1M7.5 12l3 3 6-6', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide contrast (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE), drawn with its right half filled: a record that is partly there. */
   'circle-half': { box: 24, layers: [{ d: 'M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12Z', stroke: 'ink', width: 2, cap: 'round', join: 'round' }, { d: 'M12 18a6 6 0 0 0 0-12z', fill: 'ink', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide circle-minus (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuCircleMinus. */

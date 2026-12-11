@@ -101,10 +101,10 @@ export function MarkDetails({ mark, details, children }: Props) {
         {children}
       </button>
       {open ? (
-        <PopoverPanel id={panelId} label={details.label} anchor={anchor} width={280} align="start" onClose={close} focus={mode === 'pinned'} onPointerEnter={cancelLeave} onPointerLeave={leave}>
+        <PopoverPanel id={panelId} label={details.label} anchor={anchor} width={'render' in details ? details.width ?? 280 : 280} align="start" onClose={close} focus={mode === 'pinned'} onPointerEnter={cancelLeave} onPointerLeave={leave}>
           <div className={styles.details} data-ov-part="mark-details">
             <strong>{details.label}</strong>
-            <div className={styles.detailValues} data-ov-part="detail-values">{details.values.join('\n')}</div>
+            {'render' in details ? details.render() : <div className={styles.detailValues} data-ov-part="detail-values">{details.values.join('\n')}</div>}
           </div>
         </PopoverPanel>
       ) : null}
