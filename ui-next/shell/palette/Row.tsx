@@ -97,7 +97,7 @@ type RowProps = {
 };
 
 export function PaletteRow({ row, id, active, trailing }: RowProps) {
-  const { availability, tile } = row;
+  const { availability, contextColumns, tile } = row;
   const reason = availability.state === 'available' ? '' : (availability.reason ?? '');
   return (
     <button
@@ -128,10 +128,22 @@ export function PaletteRow({ row, id, active, trailing }: RowProps) {
       {row.context.text === '' ? null : (
         <>
           {' '}
-          <span className={styles.body} data-palette-part="body">
-            <span className={styles.context}>
-              <Label label={row.context} />
-            </span>
+          <span className={styles.body} data-palette-part="body" data-columns={contextColumns === undefined ? undefined : ''}>
+            {contextColumns === undefined ? (
+              <span className={styles.context}>
+                <Label label={row.context} />
+              </span>
+            ) : (
+              <>
+                <span className={styles.context}>{contextColumns[0]}</span>
+                {contextColumns[1] === '' ? null : (
+                  <>
+                    {' '}
+                    <span className={styles.context}>{contextColumns[1]}</span>
+                  </>
+                )}
+              </>
+            )}
           </span>
         </>
       )}

@@ -261,16 +261,15 @@ describe('a query (S68, SE1)', () => {
     expect(state(f).total).toBe(0);
   });
 
-  it('ranks the unavailable like the rest once a query matches them, and says what they are (S73)', () => {
+  it('shows unavailable matches but puts actionable results first in a typed All search', () => {
     const f = makePalette();
     f.palette.registerProvider(cloud(() => [page('off', 'Instances', { unavailable: 'Cloud is disabled in Plugins' }), page('on', 'Instance types')]));
     f.palette.open();
     expect(titles(f)).toEqual([]);
     f.palette.setQuery('instance');
-    expect(titles(f)).toEqual(['Instances', 'Instance types']);
-    expect(rows(f)[0]).toMatchObject({ word: 'Unavailable', availability: { state: 'unavailable', reason: 'Cloud is disabled in Plugins' } });
-    // Enter would refuse it, so it is not the pre-selected row.
-    expect(state(f).active).toBe(rows(f)[1]?.id);
+    expect(titles(f)).toEqual(['Instance types', 'Instances']);
+    expect(rows(f)[1]).toMatchObject({ word: 'Unavailable', availability: { state: 'unavailable', reason: 'Cloud is disabled in Plugins' } });
+    expect(state(f).active).toBe(rows(f)[0]?.id);
   });
 
   it('keeps each section to its cap in All and says how many more it holds, as a row that opens its kind (S68)', () => {

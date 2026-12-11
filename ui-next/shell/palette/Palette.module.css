@@ -302,6 +302,32 @@
     grid-template-columns: 4px auto minmax(64px, 1fr) minmax(0, 232px) fit-content(33%) 4px;
   }
 
+  /* When results use two context cells, share the row grid across groups so their first cell aligns with ordinary context. */
+  .list[data-aligned-columns] {
+    display: grid;
+    grid-template-columns: 4px auto minmax(64px, 1fr) minmax(0, 232px) 4px;
+    column-gap: var(--ov-spacing-8);
+  }
+
+  .list[data-aligned-columns]:has(.rows[data-meta]) {
+    grid-template-columns: 4px auto minmax(64px, 1fr) minmax(0, 232px) fit-content(33%) 4px;
+  }
+
+  .list[data-aligned-columns] .group,
+  .list[data-aligned-columns] .group .rows {
+    --_text: 3;
+    --_body: 4;
+    --_meta: 5;
+
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+  }
+
+  .list[data-aligned-columns] .label {
+    grid-column: 1 / -1;
+  }
+
   /* ---- a row (S68): 24 px, a glyph, the name (the matched run in weight 600), the muted context, the trailing slot. One native button with the role option; the container owns the keys. ---- */
   .row {
     --_sub: var(--ov-fg-muted);
@@ -409,6 +435,16 @@
     font-size: var(--ov-fs-12);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .body[data-columns] {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: var(--ov-spacing-8);
+  }
+
+  .body[data-columns] .context:only-child {
+    grid-column: 1 / -1;
   }
 
   .context {

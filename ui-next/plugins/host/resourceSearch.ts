@@ -1,16 +1,18 @@
-import { resourceVisualKey } from '@omniviewdev/runtime/ui/v1';
+import { resourceVisualKey, typeVisualKey, type ScopeEntry } from '@omniviewdev/runtime/ui/v1';
 import { Call } from '@omniviewdev/runtime/runtime';
 import type { CancellablePromise } from '@wailsio/runtime';
-import type { PaletteCandidate, PaletteScope, PaletteSeam, PaletteSource, PaletteStore, TabsStore } from '../../shell';
-import { navigationOrigin, staleOrigin, type Destination } from '../../shell/core/tabs';
+import type { PaletteCandidate, PaletteScope, PaletteSeam, PaletteSource, PaletteStore, Route, TabsStore } from '../../shell';
+import { navigationOrigin, sameRoute, staleOrigin } from '../../shell/core/tabs';
 import { isPlainObject } from '../../shell/core/tabs/json';
+import { exactTitleScore, PHRASE_BONUS } from '../../shell/core/palette/match';
 import { LIMITS, type PaletteState } from '../../shell/core/palette/types';
+import type { DetailPageV1 } from '../contract/v1';
 import type { PluginSource } from './contributions';
 import { HOST_PLUGIN } from './hostPages';
 import type { AskDiscard } from './useViewNavigation';
 
-export const OBSERVED_RESOURCE_PAGE = 'observed-resource';
-export const OBSERVED_UNAVAILABLE = 'This observed resource is no longer available.';
+const OBSERVED_UNAVAILABLE = 'This observed resource is no longer available.';
+const DETAIL_UNAVAILABLE = 'No detail page is available for this resource.';
 const REFRESH_MS = 1_000;
 const SOURCE = 'host:resources';
 const SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ObservedResourceSearch';
@@ -75,19 +77,6 @@ type Hit = {
   readonly tier: string | undefined;
 };
 
-export type ObservedIdentity = {
-  readonly name: string;
-  readonly identifierOnly: boolean;
-  readonly scopeValue: string;
-  readonly kind: string;
-  readonly plugin: string;
-  readonly connection: string;
-  readonly id: string;
-  readonly addressKey: string;
-  readonly provider: string;
-  readonly type: string;
-};
-
 const shownText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
 
 function readHit(value: unknown): Hit | undefined {
@@ -102,13 +91,20 @@ function readHit(value: unknown): Hit | undefined {
     : undefined;
 }
 
-export function observedPluginName(plugins: PluginSource, id: string): string {
-  const entry = plugins.getSnapshot().find((item) => item.id === id);
-  return entry?.phase === 'ready' ? entry.contribution.plugin.name : entry?.name ?? id;
+type ObservedTarget = {
+  readonly plugin: string;
+  readonly connection: string;
+  readonly id: string;
+  readonly typeKey: string;
+  readonly scope: readonly ScopeEntry[];
+};
+
+function isScopeEntry(value: unknown): value is ScopeEntry {
+  return isPlainObject(value) && shownText(value.dimension) && shownText(value.value);
 }
 
-/** Checks the selection through the host. The window receives public identity, never a resource body or a guessed route. */
-async function resolveObserved(transport: ObservedResourceTransport, handle: string, signal: AbortSignal): Promise<ObservedIdentity | undefined> {
+/** The host verifies the handle with an authorized Get of the exact reference and incarnation. */
+async function resolveObserved(transport: ObservedResourceTransport, handle: string, signal: AbortSignal): Promise<ObservedTarget | undefined> {
   let value: unknown;
   try {
     value = await transport.resolve(handle, signal);
@@ -116,26 +112,75 @@ async function resolveObserved(transport: ObservedResourceTransport, handle: str
     return undefined;
   }
 
-  if (signal.aborted || !isPlainObject(value) || !isPlainObject(value.reference) || !isPlainObject(value.route)) {
+  if (signal.aborted || !isPlainObject(value) || value.handle !== handle ||
+      !isPlainObject(value.reference) || !isPlainObject(value.route)) {
     return undefined;
   }
 
-  const hit = readHit(value);
-  const { address } = value.reference;
-  if (hit?.handle !== handle || value.route.connection !== hit.connectionID || !isPlainObject(address) ||
-      !shownText(address.id) || !shownText(address.provider) || !shownText(address.type)) {
+  const { pluginID } = value;
+  const { connection } = value.route;
+  const { address, incarnation } = value.reference;
+  if (!shownText(pluginID) || !shownText(connection) || connection !== value.connectionID ||
+      !isPlainObject(address) || !shownText(incarnation)) {
     return undefined;
   }
 
-  return { name: hit.name, identifierOnly: hit.name === hit.id, scopeValue: hit.scopeValue, kind: hit.kindLabel ?? address.type, plugin: hit.pluginID, connection: hit.connectionID,
-    id: address.id, addressKey: hit.addressKey, provider: address.provider, type: address.type };
+  const { provider, type, id, scope } = address;
+  if (!shownText(provider) || !shownText(type) || type !== value.resourceKey || !shownText(id) || id !== value.id ||
+      !Array.isArray(scope) || !scope.every(isScopeEntry)) {
+    return undefined;
+  }
+
+  return { plugin: pluginID, connection, id, typeKey: typeVisualKey(provider, type), scope };
 }
 
-// Calibrated against a single word on the shell's title scale. The backend's order within Resources is authoritative.
-const RANK = { exact: 600, prefix: 528, phrase: 456, tokens: 420, substring: 348, typo: 144, context: 60 } as const;
+/** Match the plugin's declared detail type and exact identity; never infer a route from display text. */
+function detailRoute(plugins: PluginSource, { plugin, connection, id, typeKey, scope }: ObservedTarget): Route | undefined {
+  const owner = plugins.getSnapshot().find((entry) => entry.id === plugin);
+  if (owner?.phase !== 'ready') {
+    return undefined;
+  }
+
+  let match: readonly [string, DetailPageV1] | undefined;
+  for (const [pageId, page] of Object.entries(owner.contribution.pages)) {
+    if (page.kind === 'detail' && page.definition.tile.type === typeKey) {
+      if (match !== undefined) {
+        return undefined;
+      }
+
+      match = [pageId, page];
+    }
+  }
+
+  if (match === undefined) {
+    return undefined;
+  }
+
+  const [contribution, page] = match;
+  const { name, facets = [] } = page.definition.identity;
+  if (name === 'connection' || name === '__proto__' || facets.length !== scope.length) {
+    return undefined;
+  }
+
+  const params: Record<string, string> = { connection, [name]: id };
+  for (const facet of facets) {
+    const value = scope.find((entry) => entry.dimension === facet)?.value;
+    if (value === undefined || facet === '__proto__' || Object.hasOwn(params, facet)) {
+      return undefined;
+    }
+
+    params[facet] = value;
+  }
+
+  return { plugin, contribution, params };
+}
+
+// Strong name matches beat generic title prefixes (528), but not a whole title (600).
+// A typo beats loose title matches, not a literal substring. The index owns order within Resources.
+const RANK = { exact: exactTitleScore(1), prefix: 576, phrase: 552, tokens: 540, substring: 348, typo: 324, context: 0 } as const;
 const eligibleKind = (kind: PaletteScope['kind']): boolean => kind === 'all' || kind === 'goto';
 
-export function observedResourceSource(transport: ObservedResourceTransport, plugins: PluginSource, context: ObservedRankingContextSource, connectionName?: (plugin: string, id: string) => string | undefined): PaletteSource {
+export function observedResourceSource(transport: ObservedResourceTransport, context: ObservedRankingContextSource, connectionName?: (plugin: string, id: string) => string | undefined): PaletteSource {
   return {
     id: SOURCE, plugin: HOST_PLUGIN, pluginName: 'Omniview', title: 'Resources', section: { id: 'resources', title: 'Resources' }, local: true,
     supports: (scope, query) => eligibleKind(scope.kind) && query !== '',
@@ -165,7 +210,7 @@ export function observedResourceSource(transport: ObservedResourceTransport, plu
       }
 
       const rows: PaletteCandidate[] = [];
-      const terms = answer.nameWordCount;
+      const terms = Math.min(answer.nameWordCount, LIMITS.words);
       const hits: readonly unknown[] = answer.hits;
       for (let index = 0, end = Math.min(hits.length, LIMITS.rowsPerProvider); index < end; index += 1) {
         const hit = readHit(hits[index]);
@@ -173,22 +218,16 @@ export function observedResourceSource(transport: ObservedResourceTransport, plu
           continue;
         }
 
-        const tier = hit.tier as keyof typeof RANK;
-        const rank = RANK[tier] * terms + (terms > 1 && (tier === 'exact' || tier === 'prefix') ? 120 : 0);
+        const perTerm = RANK[hit.tier as keyof typeof RANK];
+        const rank = perTerm * terms + (terms > 1 && perTerm >= RANK.tokens ? PHRASE_BONUS : 0);
         rows.push({
           id: hit.handle, kind: 'resource', title: hit.name, openRef: hit.handle, rank,
-          context: [hit.name === hit.id ? 'Identifier' : '', hit.kindLabel ?? hit.resourceKey, hit.scopeValue, connectionName?.(hit.pluginID, hit.connectionID), observedPluginName(plugins, hit.pluginID)].filter(Boolean).join(' · '),
+          contextColumns: [connectionName?.(hit.pluginID, hit.connectionID) ?? hit.connectionID, hit.scopeValue],
           icon: 'box', subject: { visual: resourceVisualKey(hit.addressKey), fallback: 'box' },
         });
       }
 
-      const limited = answer.limited === true;
-      return {
-        rows,
-        partial: true,
-        coverage: limited ? 'Observed results limited' : 'Observed resources only',
-        message: limited ? 'Only previously observed resources are searched. Results reached a local search limit.' : 'Only previously observed resources are searched. This is not a full inventory.',
-      };
+      return rows;
     },
   };
 }
@@ -234,17 +273,20 @@ export function refreshObservedResources(store: PaletteStore, context: ObservedR
   };
 }
 
-export function openObservedResource(transport: ObservedResourceTransport, tabs: TabsStore, ask: AskDiscard, refused: (message: string) => void): NonNullable<PaletteSeam['openDeferred']> {
-  let visit = 0;
+export function openObservedResource(transport: ObservedResourceTransport, plugins: PluginSource, tabs: TabsStore, ask: AskDiscard, refused: (message: string) => void): NonNullable<PaletteSeam['openDeferred']> {
   return async (handle, options, signal, current) => {
     const origin = navigationOrigin(tabs.getSnapshot());
-    const identity = await resolveObserved(transport, handle, signal);
-    if (identity === undefined || !current() || staleOrigin(tabs.getSnapshot(), origin)) {
+    const target = await resolveObserved(transport, handle, signal);
+    if (target === undefined || !current() || staleOrigin(tabs.getSnapshot(), origin)) {
       return undefined;
     }
 
-    // The visit number is not a locator. Only the verified public identity reaches the transient reveal.
-    const destination: Destination = { route: { plugin: HOST_PLUGIN, contribution: OBSERVED_RESOURCE_PAGE, params: { visit: ++visit } }, reveal: identity };
+    const route = detailRoute(plugins, target);
+    if (route === undefined) {
+      return { status: 'refused', reason: 'unavailable', message: DETAIL_UNAVAILABLE };
+    }
+
+    const destination = { route };
     const result = tabs.open(destination, { ...options, origin });
     if (result.status === 'confirm') {
       ask(result, () => {
@@ -259,7 +301,13 @@ export function openObservedResource(transport: ObservedResourceTransport, tabs:
             return;
           }
 
-          const opened = tabs.open({ ...destination, reveal: resolved }, { ...options, origin, confirmed: true });
+          const next = detailRoute(plugins, resolved);
+          if (next === undefined || !sameRoute(route, next)) {
+            refused(DETAIL_UNAVAILABLE);
+            return;
+          }
+
+          const opened = tabs.open(destination, { ...options, origin, confirmed: true });
           if (opened.status === 'refused') {
             refused(opened.message);
           }

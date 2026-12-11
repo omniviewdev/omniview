@@ -97,7 +97,6 @@ import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, openHostPage, railPages, registe
 import { createLinkHandler } from './links';
 import { NoTabs } from './NoTabs';
 import { contributorName, createHostNotices, type HostNotices } from './notices';
-import { observedResourcePage } from './ObservedResourcePage';
 import { createHostPalette, type HostPalette } from './palette';
 import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1, toolOf } from './panel';
 import { panelHostsOf } from './panelHost';
@@ -147,7 +146,6 @@ registerHostPage(extensionsPage);
 registerHostPage(graphPage);
 registerHostPage(credentialsPage);
 registerHostPage(devPluginsPage);
-registerHostPage(observedResourcePage);
 
 // The host of contributed pages: given what each installed plugin's interface came to (`PluginStore`), it drives the shell's tab model with them. A tab is a route in a plugin; the model asks
 // the host what a route is called (`contributions.ts`) and the host draws each mounted tab's page, the list page for the plugin's contribution, or the kit's collection state where there
@@ -688,7 +686,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
         };
       },
     },
-    open: openObservedResource(resourceSearch, tabs, navigation.ask, (message) => {
+    open: openObservedResource(resourceSearch, plugins, tabs, navigation.ask, (message) => {
       notices.store.notify({ severity: 'warning', title: 'Could not open resource', detail: message, initiator: 'user' });
     }),
   };

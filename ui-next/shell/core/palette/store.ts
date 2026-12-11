@@ -1,6 +1,6 @@
 import { dispositionOf } from '../tabs/disposition';
 import { isObject } from '../tabs/json';
-import { arrange, composeAsync, composeStatic, participates, TITLES, type ComposeInput, type Entry, type Seam, type StaticResult } from './compose';
+import { arrange, canPreselect, composeAsync, composeStatic, participates, rankAllRows, TITLES, type ComposeInput, type Entry, type Seam, type StaticResult } from './compose';
 import { wordsOf } from './match';
 import { record, recentOf, routeKey, serialiseRecents } from './recents';
 import { AVAILABLE, chipOf, clip, ownRow, sentenceCase } from './results';
@@ -381,7 +381,9 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       sections = sections.map((section) => (section.rows.some((row) => row.id === core.running) ? { ...section, rows: section.rows.map((row) => (row.id === core.running ? Object.freeze({ ...row, inert: true }) : row)) } : section));
     }
 
-    const rows = sections.flatMap((section) => section.rows);
+    const rows = total > 0 && core.kind === 'all' && input.words.length > 0
+      ? rankAllRows(input, sections, core.active === '' ? undefined : state.rows)
+      : sections.flatMap((section) => section.rows);
     // Keep the user's row by ID. Only ordinary rows may fall back to a neighbor if removed.
     let index = -1;
     let focused = false;
@@ -394,7 +396,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
           core = { ...core, ...selectionOf(rows[index]) };
         }
       } else {
-        index = rows.findIndex((row) => !row.inert && row.availability.state !== 'unavailable');
+        index = rows.findIndex(canPreselect);
         index = index < 0 ? 0 : index;
       }
     } else if (core.active !== '' && !core.guardedFocus) {
@@ -952,8 +954,8 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   const openDeferred = (row: Row, ref: string, how: OpenHow): ActivateResult => {
     const open = options.openDeferred;
-    if (open === undefined || how === 'window') {
-      return refuse('invalid', 'This result can only open in this window.', true);
+    if (open === undefined) {
+      return refuse('invalid', `${row.title.text} cannot be opened.`, true);
     }
 
     if (core.running !== '') {
@@ -1030,12 +1032,12 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       }
 
       const disposition: OpenHow = typeof how === 'string' ? how : dispositionOf(how, { platform });
-      if (action.type === 'resolve') {
-        return openDeferred(row, action.ref, disposition);
-      }
-
       if (disposition === 'window' && options.windows !== true) {
         return refuse('invalid', 'This window cannot open another one yet.', true);
+      }
+
+      if (action.type === 'resolve') {
+        return openDeferred(row, action.ref, disposition);
       }
 
       const result = guarded(
