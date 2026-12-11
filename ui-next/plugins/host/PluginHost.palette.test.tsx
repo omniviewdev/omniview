@@ -253,7 +253,9 @@ describe('the providers of the plugins, through the window', () => {
       providers: {
         things: matching([widgetsRow('s1', 'Sprocket box')]),
         lookups: { kind: 'search', section: 'Lookups', search: async (_query, _scope, given) => {
-          signal = given; return new Promise<never>(() => undefined); 
+          const first = signal === undefined;
+          signal = given;
+          return first ? [] : new Promise<never>(() => undefined);
         } },
       },
     });
@@ -261,9 +263,12 @@ describe('the providers of the plugins, through the window', () => {
     const plugins = source([pending, other]);
     const { user } = open(plugins);
     await search(user, 'sprocket');
-    await screen.findByRole('option', { name: 'Page: Sprocket box, Hardware' });
+    const row = await screen.findByRole('option', { name: 'Page: Sprocket box, Hardware' });
+    const first = signal;
+    await user.keyboard('{Backspace}');
+    expect(row).toHaveAttribute('aria-disabled', 'true');
     await waitFor(() => {
-      expect(signal).toBeDefined();
+      expect(signal).not.toBe(first);
     });
     expect(signal?.aborted).toBe(false);
 
@@ -275,7 +280,7 @@ describe('the providers of the plugins, through the window', () => {
     expect(signal?.aborted).toBe(true);
     expect(optionNames()).toContain('Page: Sprocket crate, Storage');
     expect(screen.getByRole('dialog', { name: 'Search' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox')).toHaveValue('sprocket');
+    expect(screen.getByRole('combobox')).toHaveValue('sprocke');
   });
 
   it('shows the results again when the plugin is ready, without a keystroke', async () => {

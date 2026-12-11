@@ -357,8 +357,8 @@
     cursor: default;
   }
 
-  /* The active row is the one blue fill, shared by the keyboard and the pointer (ch05:57). */
-  .row[aria-selected='true'] {
+  /* The visible selection stays with the published frame while the input has no active descendant. */
+  .row[data-active] {
     --_sub: var(--ov-fg-editor);
 
     background-color: var(--ov-selection-active);
@@ -373,7 +373,7 @@
     color: var(--ov-fg-disabled);
   }
 
-  .row[data-state='unavailable'][aria-selected='true'] {
+  .row[data-state='unavailable'][data-active] {
     --_sub: var(--ov-fg-muted);
     --_glyph: var(--ov-fg-secondary);
 
@@ -381,19 +381,9 @@
     color: var(--ov-fg-muted);
   }
 
-  /* A stale row (S71) is inert but not dimmed: it stays where it was until its source answers. */
-  .row[data-inert] {
-    background-color: transparent;
-    color: var(--ov-fg);
-  }
-
-  .row[data-inert][aria-selected='true'] {
-    background-color: var(--ov-selection-active);
-  }
-
   /* A fill is not drawn in forced colours: the active row is an outline there. */
   @media (forced-colors: active) {
-    .row[aria-selected='true'] {
+    .row[data-active] {
       outline: 2px solid currentcolor;
       outline-offset: -2px;
     }

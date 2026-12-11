@@ -33,11 +33,11 @@
 //   a11y       axe-core on the open palette in each of those
 //   perf       (palette-perf.mjs) open to first paint, keystroke to rows painted with 1,000 host rows registered, one commit per keystroke at most, no layout shift outside the palette, and a closed
 //              palette that holds one listener and no timer
-//   plugins    (palette-plugins.mjs, over palette-plugins-fixture.tsx: the host's own wiring of the fixture plugin's providers) what a plugin's providers do to the palette: the order things happen in with a slow provider
-//              present (typing never waits, the fast providers' rows paint first, the 5,000-row answer comes to 20), a key pressed while the slow provider works, the row the user moved to when a late section arrives, one
-//              commit per key and per answer, no layout shift outside the palette, a closed palette that does no provider work, and the states with axe: a provider that rejects, answers what is not a list, never
-//              answers, is deaf to its signal or has a row that is not valid, and a plugin that leaves while the palette is open; and (C1e) a page found by the keyword its sidebar entry carries: first in the list, ahead of a loose
-//              match in a title, nothing of the keyword drawn, and a plain Enter opens it
+//   plugins    (palette-plugins.mjs, over palette-plugins-fixture.tsx: the host's own wiring of the fixture plugin's providers) typed text never waits; the result rows, footer and status band
+//              keep their previous paint until one complete response replaces it (and the 5,000-row answer comes to 20). Real keys and clicks cannot use the previous frame;
+//              clearing resets it, and a retry for the same query preserves the selection. Also checks one result commit per settled query, no layout shift outside the palette, a closed palette
+//              that does no provider work, and states with axe: a provider that rejects, returns invalid data, times out or ignores its signal, and a plugin that leaves while the palette is open.
+//              Also checks that a keyword ranks its sidebar page above a loose title match without appearing in the result.
 // Exit code 1 when anything differs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -652,9 +652,9 @@ const PERTURBATIONS = {
   'no-restore': { sections: ['keyboard'], expected: /^keyboard .*: Escape did not give the focus back/ },
   // The plugins' providers (palette-plugins.mjs): each perturbation makes the page do what the assertion named is there to see, and runs only the part (`parts`) it perturbs.
   'slow-blocks': { sections: ['plugins'], parts: ['typing'], expected: /^[^:]+: plugins typing: a key pressed while the slow provider worked waited/ },
-  'quick-late': { sections: ['plugins'], parts: ['timeline'], expected: /^[^:]+: plugins timeline: the fast provider's rows did not paint before the slow one's/ },
-  'focus-moves': { sections: ['plugins'], parts: ['focus'], expected: /^[^:]+: plugins focus: the active row moved when a late section arrived/ },
-  'extra-commit': { sections: ['plugins'], parts: ['commits'], development: true, expected: /^[^:]+: plugins commits: .* made 2 commits/ },
+  'quick-late': { sections: ['plugins'], parts: ['timeline'], expected: /^[^:]+: plugins timeline: results, footer and status did not paint atomically/ },
+  'focus-moves': { sections: ['plugins'], parts: ['focus'], expected: /^[^:]+: plugins focus: the active row moved when Retry answered/ },
+  'extra-commit': { sections: ['plugins'], parts: ['commits'], expected: /^[^:]+: plugins commits: .* made 2 commits/ },
   'plugin-shift': { sections: ['plugins'], parts: ['shift'], expected: /^[^:]+: plugins shift: \d+ moves outside the palette/ },
   'closed-work': { sections: ['plugins'], parts: ['closed'], expected: /^[^:]+: plugins closed: a provider was asked before the palette had been opened/ },
   'stale-shown': { sections: ['plugins'], parts: ['states'], expected: /^[^:]+: plugins states: \d+ rows of an answer that came after the provider was told to stop are on screen/ },
@@ -672,10 +672,11 @@ if (CONTROL !== '' && PERTURBATIONS[CONTROL] === undefined) throw new Error(`NEG
 // ---------------------------------------------------------------------------------------------------------------------------
 /** SECTIONS=geometry,keyboard,states,perf,plugins runs some of them: the default is the first four. The plugins' section is palette-plugins-probe.mjs (the same code, a script of its own so that CI runs it in a shard of its own). */
 const SECTIONS = (process.env.SECTIONS ?? 'geometry,keyboard,states,perf').split(',');
+const pluginParts = CONTROL === '' ? process.env.PARTS?.split(',') : PERTURBATIONS[CONTROL].parts;
 const wants = (section) => (CONTROL === '' ? SECTIONS.includes(section) : PERTURBATIONS[CONTROL].sections.includes(section));
 const production = await serveFixtures(buildFixtures('production'));
-// React's development build is for the commit counts: the perf section's, and the plugins section's (not one of its negative controls that does not count commits).
-const needsDevelopment = wants('perf') || (wants('plugins') && (CONTROL === '' || PERTURBATIONS[CONTROL].development === true));
+// React's development build is needed only by sections that count commits.
+const needsDevelopment = wants('perf') || (wants('plugins') && (pluginParts?.includes('commits') ?? true));
 const development = needsDevelopment ? await serveFixtures(buildFixtures('development')) : null;
 const axe = readFileSync(AXE, 'utf8');
 const css = CONTROL === '' ? undefined : PERTURBATIONS[CONTROL].css;
@@ -721,7 +722,7 @@ for (const engineName of CONTROL === '' ? engineNames : [process.env.ENGINES ===
     }
     if (wants('plugins')) {
       const { plugins } = await import('./palette-plugins.mjs');
-      await plugins({ browser, engine: engineName, viewportName, viewport, production, development, report, fail, control: CONTROL, only: CONTROL === '' ? process.env.PARTS?.split(',') : PERTURBATIONS[CONTROL].parts, axe, shots: SHOTS });
+      await plugins({ browser, engine: engineName, viewportName, viewport, production, development, report, fail, control: CONTROL, only: pluginParts, axe, shots: SHOTS });
     }
     console.log(engineName, viewportName, 'done');
   }

@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LIMITS, seedChips } from '../core/palette';
+import { LIMITS, TIMING, seedChips } from '../core/palette';
 import { command, manyCommands, mount, page, teardown, type Mounted } from './testing';
 
 // The palette's view over the real store and the real tab model (ch16 S66 to S73, ch05 "Keyboard shortcuts and command palette"): what it draws, which roles and names it has, what each key and
@@ -446,6 +446,44 @@ describe('opening a row', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(m.h.active()).toBe(volumes);
     expect(m.h.titles().filter((title) => title === 'Volumes')).toHaveLength(1);
+  });
+
+  it.each(['all', 'commands'] as const)('keeps the %s frame painted while blocking stale Enter, clicks and a press across frames', async (kind) => {
+    const m = mount({ register: false });
+    m.store.registerProvider({
+      id: 'host:commands', plugin: 'host', section: 'commands',
+      match: (query) => [command('action', `${query} action`, { command: { id: 'action', arg: query } })],
+    });
+    m.store.registerProvider({
+      id: 'cloud:lookup', plugin: 'cloud', section: { id: 'lookup', title: 'Lookup', kind: 'commands' },
+      supports: (_scope, query) => query === 'beta',
+      search: async () => [],
+    });
+    const dialog = open(m, { kind, query: 'alpha' });
+    const row = optionOf('alpha action');
+    const foot = partOf(dialog, 'foot').textContent;
+    expect(foot).toContain('Run');
+
+    fireEvent.change(field(), { target: { value: 'beta' } });
+    expect(field()).toHaveValue('beta');
+    expect(field()).not.toHaveAttribute('aria-activedescendant');
+    expect(optionOf('alpha action')).toBe(row);
+    expect(row).toHaveAttribute('aria-disabled', 'true');
+    expect(partOf(dialog, 'foot').textContent).toBe(foot);
+    expect(fireEvent.keyDown(field(), { key: 'Enter' })).toBe(false);
+    fireEvent.click(row);
+    fireEvent.pointerDown(row, { pointerType: 'mouse' });
+    expect(m.f.ran).toEqual([]);
+
+    await act(async () => {
+      await m.f.clock.advance(TIMING.debounce);
+    });
+    expect(optionOf('beta action')).toBe(row);
+    expect(field()).toHaveAttribute('aria-activedescendant', row.id);
+    fireEvent.click(row, { detail: 1 });
+    expect(m.f.ran).toEqual([]);
+    await m.user.click(row);
+    expect(m.f.ran).toEqual([{ id: 'action', arg: 'beta', target: undefined }]);
   });
 
   it('opens a row with the middle button in the background', () => {

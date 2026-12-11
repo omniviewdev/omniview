@@ -295,13 +295,12 @@ export function composeStatic(input: ComposeInput): StaticResult {
   return { sections, reports };
 }
 
-/** What the asynchronous providers said, as sections: a source's rows are held (pending, inert) until it answers the new query (S71). */
+/** The settled answers for one request, as sections. A pending source never supplies visible results. */
 export function composeAsync(input: ComposeInput, answers: readonly Answer[]): Section[] {
-  const entries = new Map(input.entries.map((entry) => [entry.provider.id, entry]));
-  const groups = new Map<string, { readonly entry: Entry; readonly cands: Array<{ readonly cand: Cand; readonly inert: boolean }>; readonly source: string }>();
+  const groups = new Map<string, { readonly entry: Entry; readonly cands: Cand[]; readonly source: string }>();
   for (const answer of answers) {
-    const entry = entries.get(answer.id);
-    if (entry === undefined || answer.state === 'error' || answer.state === 'timeout' || answer.state === 'idle') {
+    const entry = input.entries.find(({ provider }) => provider.id === answer.id);
+    if (entry === undefined || answer.state === 'pending' || answer.state === 'error' || answer.state === 'timeout' || answer.state === 'idle') {
       continue;
     }
 
@@ -309,7 +308,7 @@ export function composeAsync(input: ComposeInput, answers: readonly Answer[]): S
     groups.set(entry.ref.id, group);
     for (const cand of answer.rows) {
       if (input.kind !== 'commands' || cand.kind === 'command') {
-        group.cands.push({ cand, inert: answer.state === 'pending' });
+        group.cands.push(cand);
       }
     }
   }
@@ -317,7 +316,7 @@ export function composeAsync(input: ComposeInput, answers: readonly Answer[]): S
   const out: Section[] = [];
   for (const [id, group] of groups) {
     const cap = capOf(id, input.kind);
-    const rows = group.cands.slice(0, cap).map(({ cand, inert }) => rowFor(cand, { section: id, words: input.words, availability: input.seam.availability, inert, score: cand.rank ?? scoreCandidate(input.words, cand) ?? 0 }));
+    const rows = group.cands.slice(0, cap).map((cand) => rowFor(cand, { section: id, words: input.words, availability: input.seam.availability, inert: false, score: cand.rank ?? scoreCandidate(input.words, cand) ?? 0 }));
     if (rows.length > 0) {
       out.push(section(id, group.entry.ref.title, rows, group.cands.length - rows.length, input.kind === 'commands' ? 'commands' : group.entry.ref.kind, group.source));
     }
@@ -395,10 +394,9 @@ export function rankAllRows(input: ComposeInput, sections: readonly Section[], p
  * The sections in order, bounded to 50 rows, with the "N more" rows and any empty state. The leading usable row sets a section's rank; equal sections keep the default order (SE1).
  * `pinned` is the order the user has the list in: once they have moved to a row it is kept, and a section that is new comes after them (S71: the list does not move under the cursor).
  */
-export function arrange(input: ComposeInput, fixed: readonly Section[], dynamic: readonly Section[], options: { readonly pending: number; readonly pinned: readonly string[] | undefined }): Arranged {
+export function arrange(input: ComposeInput, fixed: readonly Section[], dynamic: readonly Section[], pinned: readonly string[] | undefined): Arranged {
   const groups = [...fixed, ...dynamic].filter((made) => made.rows.length > 0);
   const lead = new Map(groups.map((made) => [made, input.words.length === 0 ? 0 : made.rows.find(canPreselect)?.score ?? Number.NEGATIVE_INFINITY]));
-  const { pinned } = options;
   const compare = (a: Section, b: Section): number => (lead.get(b) ?? 0) - (lead.get(a) ?? 0) || defaultOrder(a.id, input.entries) - defaultOrder(b.id, input.entries);
   groups.sort((a, b) => {
     const [pa, pb] = [pinned?.indexOf(a.id) ?? -1, pinned?.indexOf(b.id) ?? -1];
@@ -436,7 +434,7 @@ export function arrange(input: ComposeInput, fixed: readonly Section[], dynamic:
   });
 
   let summary: Note | undefined;
-  if (counted === 0 && options.pending === 0) {
+  if (counted === 0) {
     summary = input.query.trim() === '' ? { type: 'nothing' } : { type: 'no-results', query: input.query.trim() };
     if (input.chips.length > 0) {
       const everywhere = ownRow({ id: `${ACTIONS}|everywhere`, section: ACTIONS, kind: 'everywhere', title: 'Search everywhere', context: 'Remove the scope', icon: 'globe', action: { type: 'everywhere' }, availability: AVAILABLE, word: '' });

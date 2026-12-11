@@ -93,10 +93,11 @@ type RowProps = {
   /** The id of the element, which the input names as the active descendant. */
   readonly id: string;
   readonly active: boolean;
+  readonly current: boolean;
   readonly trailing: Trailing | undefined;
 };
 
-export function PaletteRow({ row, id, active, trailing }: RowProps) {
+export function PaletteRow({ row, id, active, current, trailing }: RowProps) {
   const { availability, contextColumns, tile } = row;
   const reason = availability.state === 'available' ? '' : (availability.reason ?? '');
   return (
@@ -106,13 +107,14 @@ export function PaletteRow({ row, id, active, trailing }: RowProps) {
       id={id}
       className={styles.row}
       tabIndex={-1}
-      aria-selected={active}
-      aria-disabled={availability.state === 'unavailable' || row.inert ? true : undefined}
+      aria-selected={current && active}
+      aria-disabled={!current || availability.state === 'unavailable' || row.inert ? true : undefined}
       aria-label={nameOf(row, trailing)}
       data-palette-part="row"
       data-palette-row={row.id}
       data-kind={row.kind}
       data-state={availability.state}
+      data-active={active ? '' : undefined}
       data-inert={row.inert ? '' : undefined}
       {...tip(reason)}
     >
