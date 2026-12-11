@@ -3463,6 +3463,7 @@ export class ObservedResourceHit {
     "pluginID": string;
     "connectionID": string;
     "resourceKey": string;
+    "kindLabel"?: string;
     "id": string;
     "scopeValue": string;
     "name": string;
@@ -3516,6 +3517,7 @@ export class ObservedResourceResolution {
     "pluginID": string;
     "connectionID": string;
     "resourceKey": string;
+    "kindLabel"?: string;
     "id": string;
     "scopeValue": string;
     "name": string;
@@ -3567,14 +3569,14 @@ export class ObservedResourceResolution {
      * Creates a new ObservedResourceResolution instance from a string or object.
      */
     static createFrom($$source: any = {}): ObservedResourceResolution {
-        const $$createField9_0 = $$createType21;
-        const $$createField10_0 = $$createType46;
+        const $$createField10_0 = $$createType21;
+        const $$createField11_0 = $$createType46;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
-            $$parsedSource["reference"] = $$createField9_0($$parsedSource["reference"]);
+            $$parsedSource["reference"] = $$createField10_0($$parsedSource["reference"]);
         }
         if ("route" in $$parsedSource) {
-            $$parsedSource["route"] = $$createField10_0($$parsedSource["route"]);
+            $$parsedSource["route"] = $$createField11_0($$parsedSource["route"]);
         }
         return new ObservedResourceResolution($$parsedSource as Partial<ObservedResourceResolution>);
     }

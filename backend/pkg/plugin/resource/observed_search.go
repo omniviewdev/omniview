@@ -50,6 +50,7 @@ type ObservedResourceHit struct {
 	PluginID     string `json:"pluginID"`
 	ConnectionID string `json:"connectionID"`
 	ResourceKey  string `json:"resourceKey"`
+	KindLabel    string `json:"kindLabel,omitempty"`
 	ID           string `json:"id"`
 	ScopeValue   string `json:"scopeValue"`
 	Name         string `json:"name"`
@@ -178,7 +179,7 @@ func (st *observedSearchStore) filterSearchScopesLocked(actor *observedSearchAct
 			st.dropScopeLocked(actor, candidate)
 			delete(eligible, candidate)
 		default:
-			limited = limited || now.Before(candidate.limitedUntil)
+			limited = limited || candidate.limited(now)
 		}
 	}
 	return limited
@@ -225,7 +226,8 @@ func (s *ObservedResourceSearch) allowSearchScope(ctx context.Context, scope *ob
 
 func (r *observedSearchRecord) hit(tier string) ObservedResourceHit {
 	return ObservedResourceHit{Handle: r.handle, PluginID: r.address.pluginID, ConnectionID: r.address.connectionID,
-		ResourceKey: r.reference.Address.Type, ID: r.reference.Address.ID, ScopeValue: r.scopeValue, Name: r.name, AddressKey: r.address.addressKey, Tier: tier}
+		ResourceKey: r.reference.Address.Type, KindLabel: r.scope.key.kindName, ID: r.reference.Address.ID,
+		ScopeValue: r.scopeValue, Name: r.name, AddressKey: r.address.addressKey, Tier: tier}
 }
 
 func unavailableObservedSearchResult() error {
@@ -269,16 +271,23 @@ func (s *ObservedResourceSearch) resolve(ctx context.Context, principal invocati
 	if !current || !st.claimCurrent(ctx, row, &claim) {
 		return out, unavailableObservedSearchResult()
 	}
+	// A matching address alone cannot verify the instance the window saw.
+	if claim.reference.Incarnation == nil {
+		st.rejectClaim(row, &claim)
+		return out, unavailableObservedSearchResult()
+	}
 	// Get independently admits the exact reference and pins the catalog
 	// revision as well as the expected native generation and route epoch.
 	get := resourcev2.GetRequest{Route: route, Reference: copySourceReference(claim.reference), Representation: claim.representation}
 	getCtx := context.WithValue(ctx, observedSearchGetCatalogKey{}, key.catalog)
 	getCtx = resourcev2.WithCatalogRevision(getCtx, key.catalog.revision)
+	read := st.beginRouteRead(key.pluginID, key.connectionID)
+	defer st.endRouteRead(read)
 	record, err := c.getExpected(getCtx, key.pluginID, HostGetRequest{TargetID: handle, Request: get}, &admission)
 	if err != nil {
 		if resourcev2.ErrorCode(err) == scopeCodeConnectionNotStarted {
-			c.retireObservedStoppedRoute(key)
-		} else if code, denied := sourceFailureClass(err); denied || code == "NOT_FOUND" || code == scopeCodeResetRequired {
+			c.retireObservedStoppedRoute(key, read)
+		} else if code, denied := sourceFailureClass(err); denied || code == "NOT_FOUND" || code == scopeCodeResetRequired || code == scopeCodeUnsupported {
 			st.rejectClaim(row, &claim)
 		}
 		return out, unavailableObservedSearchResult()
@@ -345,17 +354,16 @@ func (st *observedSearchStore) claimCurrent(ctx context.Context, row, claim *obs
 func (st *observedSearchStore) rejectClaim(row, claim *observedSearchRecord) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if st.claimCurrentLocked(row, claim) {
+	if row.revision == claim.revision && st.claimCurrentLocked(row, claim) {
 		st.removeLocked(row)
 	}
 }
 
-func (c *controller) retireObservedStoppedRoute(key observedSearchScopeKey) {
+func (c *controller) retireObservedStoppedRoute(key observedSearchScopeKey, read observedSearchRouteRead) {
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
-	// A native stop retires the route even if the selected row expired
-	// or its window closed during the Get.
+	// A current stop retires the route even after its selecting window closes.
 	if c.observedSearchScopeCurrentLocked(key) {
-		c.searchObservations.dropRoute(key.pluginID, key.connectionID)
+		c.searchObservations.dropRouteIfUnchanged(read)
 	}
 }

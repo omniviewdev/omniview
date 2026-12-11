@@ -105,7 +105,9 @@ func TestObservedSearchKeepsIndependentLiveProofWhenOneWatchCloses(t *testing.T)
 		defer func() { _ = ctrl.CloseSourceView(ctx, "p1", first.ViewID) }()
 		second, stream := open(one, "Cart scoped")
 		defer func() { _ = ctrl.CloseSourceView(ctx, "p1", second.ViewID) }()
-		hits := searchObserved(t, service, "cart", ObservedResourceScope{}).Hits
+		result, err := service.SearchObservedResources(t.Context(), "cart", 2, ObservedResourceScope{})
+		require.NoError(t, err)
+		hits := result.Hits
 		require.Len(t, hits, 1, "overlapping watches share one identity result")
 		require.NoError(t, ctrl.CloseSourceView(ctx, "p1", first.ViewID))
 		time.Sleep(observedSearchTTL + time.Second)

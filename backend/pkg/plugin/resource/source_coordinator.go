@@ -767,7 +767,7 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 	sc.mu.Unlock()
 	if searchAttached && s.hasSnapshot && (s.status.State == sourceStateFollowing || s.status.State == sourceStateFinished) {
 		c.pluginsMu.RLock()
-		s.publishSearchSnapshotLocked(s.ctx, true)
+		s.publishSearchSnapshotLocked(s.ctx, true, false)
 		c.pluginsMu.RUnlock()
 	}
 	s.mu.Unlock()

@@ -1201,9 +1201,9 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 					removedRevisions[key] = prior.header.sourceRevision
 				}
 			}
-			// An admitted deletion may also invalidate a finite-page result
-			// that was outside the retained watch membership.
-			if change.Reference != nil && s.searchOwner != nil && frameContext.searchAllowed {
+			// Deletions also invalidate finite and retained watch hits when
+			// the source has no list view to publish new observations.
+			if change.Reference != nil && frameContext.searchAllowed {
 				searchRemoves = append(searchRemoves, observedSearchRemoval{addressKey: key, incarnation: change.Reference.Incarnation})
 			}
 			touched[key] = next

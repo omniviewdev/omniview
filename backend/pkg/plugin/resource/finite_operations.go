@@ -271,16 +271,19 @@ func (c *controller) Enumerate(ctx context.Context, pluginID string, input HostE
 	if !ok {
 		return _result, resourcev2.NewError("UNSUPPORTED", "Enumeration is not supported.")
 	}
+	searchRead := c.beginObservedSearchRead(ctx, pluginID, request.Target.Route)
+	defer func() { c.searchObservations.endRouteRead(searchRead) }()
 	beforeCatalog := c.observedSearchCatalogState(ctx, pluginID, generation, request.Target.Route)
 	ctx, descriptor, err := c.admitOperationCatalog(ctx, pluginID, provider, generation, request.Target.Route, request.Target.Authority, request.Target.Provider, request)
 	if err != nil {
-		c.observeSearchPageFailure(ctx, pluginID, generation, request.Target, beforeCatalog, err)
+		c.observeSearchPageFailure(ctx, pluginID, generation, request.Target, beforeCatalog, searchRead, err)
 		return _result, err
 	}
 	searchCatalog := c.observedSearchCatalogFor(ctx, pluginID, generation, request.Target.Route)
+	c.searchObservations.beginRoutePage(&searchRead)
 	page, err := enumerator.Enumerate(ctx, request)
 	if err != nil {
-		c.observeSearchPageFailure(ctx, pluginID, generation, request.Target, searchCatalog, err)
+		c.observeSearchPageFailure(ctx, pluginID, generation, request.Target, searchCatalog, searchRead, err)
 		c.checkConnectionError(pluginID, err)
 		return _result, err
 	}
@@ -297,7 +300,7 @@ func (c *controller) Enumerate(ctx context.Context, pluginID string, input HostE
 	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
 		return _result, err
 	}
-	c.observeSearchPage(ctx, pluginID, generation, request.Target, searchCatalog, descriptor.DisplayName, &out)
+	c.observeSearchPage(ctx, pluginID, generation, request.Target, searchCatalog, searchRead, descriptor.DisplayName, &out)
 	telemetry.RecordResourceRecords(ctx, "enumerate", int64(len(out.Records)))
 	return out, nil
 }
@@ -335,19 +338,22 @@ func (c *controller) NativeQuery(ctx context.Context, pluginID string, input Hos
 	if !ok {
 		return _result, resourcev2.NewError("UNSUPPORTED", "Native query is not supported.")
 	}
+	searchRead := c.beginObservedSearchRead(ctx, pluginID, request.Target.Route)
+	defer func() { c.searchObservations.endRouteRead(searchRead) }()
 	beforeCatalog := c.observedSearchCatalogState(ctx, pluginID, generation, request.Target.Route)
 	ctx, descriptor, err := c.admitOperationCatalog(ctx, pluginID, provider, generation, request.Target.Route, request.Target.Authority, request.Target.Provider, request)
 	if err != nil {
-		c.observeSearchPageFailure(ctx, pluginID, generation, request.Target, beforeCatalog, err)
+		c.observeSearchPageFailure(ctx, pluginID, generation, request.Target, beforeCatalog, searchRead, err)
 		return _result, err
 	}
 	if err := resourcev2.ValidateNativeQueryInput(descriptor, request); err != nil {
 		return _result, err
 	}
 	searchCatalog := c.observedSearchCatalogFor(ctx, pluginID, generation, request.Target.Route)
+	c.searchObservations.beginRoutePage(&searchRead)
 	page, err := querier.NativeQuery(ctx, request)
 	if err != nil {
-		c.observeSearchPageFailure(ctx, pluginID, generation, request.Target, searchCatalog, err)
+		c.observeSearchPageFailure(ctx, pluginID, generation, request.Target, searchCatalog, searchRead, err)
 		c.checkConnectionError(pluginID, err)
 		return _result, err
 	}
@@ -364,7 +370,7 @@ func (c *controller) NativeQuery(ctx context.Context, pluginID string, input Hos
 	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
 		return _result, err
 	}
-	c.observeSearchPage(ctx, pluginID, generation, request.Target, searchCatalog, descriptor.DisplayName, &out)
+	c.observeSearchPage(ctx, pluginID, generation, request.Target, searchCatalog, searchRead, descriptor.DisplayName, &out)
 	telemetry.RecordResourceRecords(ctx, "query", int64(len(out.Records)))
 	return out, nil
 }

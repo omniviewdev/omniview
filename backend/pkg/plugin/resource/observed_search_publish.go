@@ -73,6 +73,15 @@ func (c *controller) searchActor(ctx context.Context) *observedSearchActor {
 	return c.searchObservations.attach(request.Principal())
 }
 
+func (c *controller) beginObservedSearchRead(ctx context.Context, pluginID string, route resourcev2.AccessRoute) observedSearchRouteRead {
+	request, ok := invocation.FromContext(ctx)
+	if !ok || request.Principal().Origin() != invocation.TrustedUI {
+		var empty observedSearchRouteRead
+		return empty
+	}
+	return c.searchObservations.beginRouteRead(pluginID, route.Connection)
+}
+
 func observedSearchKey(pluginID string, target resourcev2.ReadTarget, operation string, admission catalogAdmission, catalog observedSearchCatalog, kindName string) observedSearchScopeKey {
 	queryScope := encodeInvocationQueryScope(target.Scope)
 	if len(kindName) > maxObservedSearchNameBytes {
@@ -96,13 +105,13 @@ func (c *controller) observedSearchScopeCurrentLocked(key observedSearchScopeKey
 	return c.authorityCurrentLocked(key.pluginID, resourcev2.AccessRoute{Connection: key.connectionID}, key.provider, key.resourceKey, key.authority)
 }
 
-func (c *controller) observeSearchPage(ctx context.Context, pluginID string, generation *pluginState, target resourcev2.ReadTarget, catalog observedSearchCatalog, kindName string, page *HostSourcePage) {
-	if catalog.revision == "" || len(page.Records) == 0 {
+func (c *controller) observeSearchPage(ctx context.Context, pluginID string, generation *pluginState, target resourcev2.ReadTarget, catalog observedSearchCatalog, read observedSearchRouteRead, kindName string, page *HostSourcePage) {
+	if catalog.revision == "" {
 		return
 	}
-	actor := c.searchActor(ctx)
-	if actor == nil {
-		return
+	var actor *observedSearchActor
+	if len(page.Records) != 0 {
+		actor = c.searchActor(ctx)
 	}
 	request, _ := invocation.FromContext(ctx)
 	admission := captureCatalogAdmission(ctx, generation)
@@ -118,6 +127,10 @@ func (c *controller) observeSearchPage(ctx context.Context, pluginID string, gen
 	st := &c.searchObservations
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	st.noteRouteSuccessLocked(key.routeKey())
+	if actor == nil {
+		return
+	}
 	now, current := st.beginBatchLocked(actor)
 	if !current {
 		return
@@ -126,15 +139,22 @@ func (c *controller) observeSearchPage(ctx context.Context, pluginID string, gen
 	if scope == nil {
 		return
 	}
+	if read.clock == nil || read.clock.floor > read.removal {
+		scope.limitedUntil = now.Add(observedSearchTTL)
+		return
+	}
 	for i := range page.Records {
 		row := &page.Records[i]
 		ref := row.Record.Reference
+		if read.removedLocked(request.Principal().Owner(), row.AddressKey, ref.Incarnation) {
+			continue
+		}
 		proof := observedSearchEvidence{scope: scope, name: ref.Address.ID, representation: row.Record.Representation.ID, source: ""}
 		st.upsertLocked(actor, proof, now, false, row.AddressKey, ref)
 	}
 }
 
-func (c *controller) observeSearchPageFailure(ctx context.Context, pluginID string, generation *pluginState, target resourcev2.ReadTarget, catalog observedSearchCatalog, err error) {
+func (c *controller) observeSearchPageFailure(ctx context.Context, pluginID string, generation *pluginState, target resourcev2.ReadTarget, catalog observedSearchCatalog, read observedSearchRouteRead, err error) {
 	if catalog.revision == "" {
 		return
 	}
@@ -149,7 +169,7 @@ func (c *controller) observeSearchPageFailure(ctx context.Context, pluginID stri
 		return
 	}
 	if stopped {
-		c.searchObservations.dropRoute(pluginID, target.Route.Connection)
+		c.searchObservations.dropRouteIfUnchanged(read)
 	} else {
 		c.searchObservations.denyQuery(request.Principal().Owner(), readTarget(pluginID, target), catalog)
 	}
@@ -191,13 +211,13 @@ func (s *sourceSession) observeSearchSnapshotLocked(frame sourceFrameContext) {
 	}
 	s.searchSensitive = frame.descriptor.History != nil && frame.descriptor.History.Sensitive
 	s.searchKindName = frame.descriptor.DisplayName
-	s.publishSearchSnapshotLocked(frame.ctx, frame.searchAllowed)
+	s.publishSearchSnapshotLocked(frame.ctx, frame.searchAllowed, true)
 }
 
 // Caller holds the session and provider generation locks.
-func (s *sourceSession) searchPublicationKey(ctx context.Context) (observedSearchScopeKey, bool) {
+func (s *sourceSession) searchScopeKey(ctx context.Context) (observedSearchScopeKey, bool) {
 	c := s.coordinator.ctrl
-	if s.searchOwner == nil || s.searchCatalog.revision == "" || c.currentGenerationLocked(ctx, s.pluginID, s.pluginGeneration) != nil {
+	if s.searchCatalog.revision == "" || c.currentGenerationLocked(ctx, s.pluginID, s.pluginGeneration) != nil {
 		var empty observedSearchScopeKey
 		return empty, false
 	}
@@ -205,22 +225,31 @@ func (s *sourceSession) searchPublicationKey(ctx context.Context) (observedSearc
 	return key, c.observedSearchScopeCurrentLocked(key)
 }
 
-func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed bool) {
-	key, ok := s.searchPublicationKey(ctx)
+func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed, committed bool) {
+	key, ok := s.searchScopeKey(ctx)
 	if !ok {
 		return
 	}
 	st := &s.coordinator.ctrl.searchObservations
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if !allowed {
-		st.dropScopeLocked(s.searchOwner, s.searchOwner.scopes[key])
+	// Replaying a cached snapshot for a newly attached view is not new IO.
+	if allowed && committed {
+		st.noteRouteSuccessLocked(key.routeKey())
+	}
+	actor := s.searchOwner
+	if actor == nil {
 		return
 	}
+	if !allowed {
+		st.dropScopeLocked(actor, actor.scopes[key])
+		return
+	}
+	st.clearSourceOmissionsLocked(actor.scopes[key], s.generation)
 	if len(s.members) == 0 {
 		return
 	}
-	now, current := st.beginBatchLocked(s.searchOwner)
+	now, current := st.beginBatchLocked(actor)
 	if !current {
 		return
 	}
@@ -242,32 +271,36 @@ func (s *sourceSession) observeSearchChangesLocked(frame sourceFrameContext, ups
 	if frame.descriptor == nil {
 		return
 	}
-	key, ok := s.searchPublicationKey(frame.ctx)
+	key, ok := s.searchScopeKey(frame.ctx)
 	if !ok {
 		return
 	}
 	st := &s.coordinator.ctrl.searchObservations
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	actor := st.actors[s.owner]
 	if !frame.searchAllowed {
-		st.dropScopeLocked(s.searchOwner, s.searchOwner.scopes[key])
+		if s.searchOwner != nil {
+			st.dropScopeLocked(s.searchOwner, s.searchOwner.scopes[key])
+		}
 		return
 	}
-	if len(upserts)+len(removes) == 0 {
-		return
-	}
-	now, current := st.beginBatchLocked(s.searchOwner)
-	if !current {
-		return
-	}
+	st.noteRouteSuccessLocked(key.routeKey())
 	// A removal does not need space for a new scope. Apply every admitted
 	// removal at an address unless the final change left an upsert there.
 	for _, remove := range removes {
 		if touched[remove.addressKey] == nil {
-			st.removeObservedMemberLocked(s.searchOwner, key, s.generation, remove)
+			st.recordRemovalLocked(key.routeKey(), s.owner, remove)
+			if actor != nil {
+				st.removeObservedMemberLocked(actor, key, s.generation, remove)
+			}
 		}
 	}
-	if len(upserts) == 0 {
+	if s.searchOwner == nil || len(upserts) == 0 {
+		return
+	}
+	now, current := st.beginBatchLocked(s.searchOwner)
+	if !current {
 		return
 	}
 	scope := s.searchOwner.batchScopeLocked(now, key)
@@ -280,6 +313,7 @@ func (s *sourceSession) observeSearchChangesLocked(frame sourceFrameContext, ups
 }
 
 func (st *observedSearchStore) removeObservedMemberLocked(actor *observedSearchActor, key observedSearchScopeKey, source string, remove observedSearchRemoval) {
+	st.accountLiveMemberLocked(actor.scopes[key], source, remove.addressKey, remove.incarnation)
 	address := observedSearchAddress{pluginID: key.pluginID, connectionID: key.connectionID, addressKey: remove.addressKey}
 	old := actor.byAddress[address]
 	if old == nil || remove.incarnation != nil && old.reference.Incarnation != nil && !sameIncarnation(old.reference.Incarnation, remove.incarnation) {
@@ -313,7 +347,13 @@ func (s *sourceSession) dropSearchSourceLocked() {
 }
 
 func (s *sourceSession) denySearchSourceLocked() {
-	if s.searchOwner != nil && s.searchCatalog.revision != "" {
-		s.coordinator.ctrl.searchObservations.denyQuery(s.owner, readTarget(s.pluginID, s.target), s.searchCatalog)
+	if s.searchCatalog.revision == "" {
+		return
+	}
+	c := s.coordinator.ctrl
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	if key, ok := s.searchScopeKey(s.ctx); ok {
+		c.searchObservations.denyQuery(s.owner, key.target(), key.catalog)
 	}
 }

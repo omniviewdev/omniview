@@ -2,6 +2,7 @@ package resource
 
 import (
 	"container/heap"
+	"crypto/sha256"
 	"time"
 )
 
@@ -151,13 +152,92 @@ func (st *observedSearchStore) planRouteReclaimLocked(actor *observedSearchActor
 }
 
 func (st *observedSearchStore) reclaimRouteRowsLocked(donor *observedSearchRoute, count int, now time.Time) {
-	until := now.Add(observedSearchTTL)
 	for range count {
 		row := donor.oldest
-		row.scope.limitedUntil = until
+		st.omitMemberLocked(row.observedSearchEvidence, now, row.isLive(), row.address.addressKey, row.reference.Incarnation)
+		if row.finite != nil {
+			row.finite.scope.limitedUntil = now.Add(observedSearchTTL)
+		}
 		for _, proof := range row.watches {
-			proof.scope.limitedUntil = until
+			st.omitLiveMemberLocked(proof, row.address.addressKey, row.reference.Incarnation)
 		}
 		st.removeLocked(row)
 	}
+}
+
+// Index no bodies or references for missing members. If the bounded identity
+// budget fills, the affected source stays limited until rebuilt or retired.
+type observedSearchOmittedMembers map[[sha256.Size]byte][sha256.Size]byte
+
+func (scope *observedSearchScope) limited(now time.Time) bool {
+	return len(scope.liveOmissions) != 0 || now.Before(scope.limitedUntil)
+}
+
+func (st *observedSearchStore) omitMemberLocked(proof observedSearchEvidence, now time.Time, live bool, address string, incarnation *string) {
+	if live {
+		st.omitLiveMemberLocked(proof, address, incarnation)
+	} else {
+		proof.scope.limitedUntil = now.Add(observedSearchTTL)
+	}
+}
+
+func (st *observedSearchStore) omitLiveMemberLocked(proof observedSearchEvidence, address string, incarnation *string) {
+	scope := proof.scope
+	members, known := scope.liveOmissions[proof.source]
+	if known && members == nil {
+		return // This source already overflowed the precise omission budget.
+	}
+	key := sha256.Sum256([]byte(address))
+	if _, exists := members[key]; exists {
+		members[key] = observedSearchIncarnationDigest(incarnation)
+		return
+	}
+	if scope.liveOmissions == nil {
+		scope.liveOmissions = make(map[string]observedSearchOmittedMembers)
+	}
+	if st.liveOmissions >= maxObservedSearchRows {
+		st.liveOmissions -= len(members)
+		scope.liveOmissions[proof.source] = nil
+		return
+	}
+	if members == nil {
+		members = make(observedSearchOmittedMembers)
+		scope.liveOmissions[proof.source] = members
+	}
+	st.liveOmissions++
+	members[key] = observedSearchIncarnationDigest(incarnation)
+}
+
+func (st *observedSearchStore) accountLiveMemberLocked(scope *observedSearchScope, source, address string, incarnation *string) {
+	if scope == nil {
+		return
+	}
+	members := scope.liveOmissions[source]
+	if len(members) == 0 {
+		return
+	}
+	key := sha256.Sum256([]byte(address))
+	previous, exists := members[key]
+	if !exists || incarnation != nil && previous != ([sha256.Size]byte{}) && previous != observedSearchIncarnationDigest(incarnation) {
+		return
+	}
+	delete(members, key)
+	st.liveOmissions--
+	if len(members) == 0 {
+		delete(scope.liveOmissions, source)
+	}
+}
+
+func (st *observedSearchStore) clearSourceOmissionsLocked(scope *observedSearchScope, source string) {
+	if scope != nil {
+		st.liveOmissions -= len(scope.liveOmissions[source])
+		delete(scope.liveOmissions, source)
+	}
+}
+
+func (st *observedSearchStore) clearScopeOmissionsLocked(scope *observedSearchScope) {
+	for _, members := range scope.liveOmissions {
+		st.liveOmissions -= len(members)
+	}
+	scope.liveOmissions = nil
 }
