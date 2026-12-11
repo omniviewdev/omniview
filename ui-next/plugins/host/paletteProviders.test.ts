@@ -108,8 +108,8 @@ describe('providersOf: what a plugin\'s palette becomes in the model', () => {
     const [plain, tested] = providersOf(ready({ providers: { pages: match([]), things: match([], { supports }) } }), options());
 
     expect(plain?.supports).toBeUndefined();
-    expect(tested?.supports?.({ ...NOWHERE, plugin: 'acme' })).toBe(true);
-    expect(tested?.supports?.(NOWHERE)).toBe(false);
+    expect(tested?.supports?.({ ...NOWHERE, plugin: 'acme' }, 'widget')).toBe(true);
+    expect(tested?.supports?.(NOWHERE, 'widget')).toBe(false);
   });
 });
 

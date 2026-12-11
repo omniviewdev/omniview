@@ -330,13 +330,13 @@ export function scoreCandidate(words: readonly string[], fields: Fields): number
  * The ranges to draw, word by word: the title where it matches the word, the context for a word the title does not hold. A word that matched only a keyword is drawn nowhere: the
  * user cannot see a keyword, and a run that points at nothing is noise.
  */
-export function highlight(words: readonly string[], title: string, context: string): { readonly title: Range[]; readonly context: Range[] } {
+export function highlight(words: readonly string[], title: string, context: string, loose = true): { readonly title: Range[]; readonly context: Range[] } {
   const inTitle: Range[] = [];
   const inContext: Range[] = [];
   const titleLower = fold(title);
   const contextLower = context === '' ? '' : fold(context);
   for (const word of words) {
-    const hit = matchFolded(word, title, titleLower, true);
+    const hit = matchFolded(word, title, titleLower, loose);
     if (hit !== undefined) {
       inTitle.push(...hit.runs);
       continue;

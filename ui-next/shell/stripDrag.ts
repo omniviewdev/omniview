@@ -163,18 +163,25 @@ export function bindStripDrag(scroller: HTMLElement, onMove: (id: string, to: nu
     const box = scroller.getBoundingClientRect();
     const { x, y } = pressed;
     const below = y - (box.bottom + ROW);
-    dragged.out = x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight || (dragged.out ? below >= RETURN : below > LEAVE);
+    const wasOut = dragged.out;
+    dragged.out = x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight || (wasOut ? below >= RETURN : below > LEAVE);
     dragged.marker.hidden = dragged.out;
-    dragged.zone?.toggleAttribute('hidden', !dragged.out);
     dragged.ghost.style.translate = `${String(x + OFFSET)}px ${String(y + OFFSET)}px`;
     if (dragged.out) {
-      dragged.away ??= onDragOut?.(pressed.id);
+      if (!wasOut) {
+        dragged.away = onDragOut?.(pressed.id);
+        dragged.zone?.toggleAttribute('hidden', dragged.away === undefined);
+      }
+
       dragged.away?.move(x, y);
       return;
     }
 
-    dragged.away?.cancel();
-    dragged.away = undefined;
+    if (wasOut) {
+      dragged.zone?.setAttribute('hidden', '');
+      dragged.away?.cancel();
+      dragged.away = undefined;
+    }
 
     // The strip scrolls before the faces are measured, so that the marker is drawn where they are; it goes on in the next frame for as long as it moves.
     const was = scroller.scrollLeft;

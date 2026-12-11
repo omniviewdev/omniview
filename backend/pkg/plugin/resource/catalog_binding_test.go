@@ -254,7 +254,7 @@ func TestCatalogBindingInvalidRevisionFailsClosed(t *testing.T) {
 			registerMockPlugin(ctrl, "p1", &bindingTestProvider{mockProvider: &mockProvider{}, catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }})
 			route := bindingTestRequest().Route
 			generation := ctrl.plugins["p1"]
-			err := ctrl.observeCatalogBinding(testInvocationContext(), "p1", route, catalog, catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: route.Connection}})
+			_, err := ctrl.observeCatalogBinding(testInvocationContext(), "p1", route, catalog, catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: route.Connection}})
 			require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
 			require.Empty(t, generation.catalogBindings)
 			require.Empty(t, ctrl.finite.authorities)
@@ -305,7 +305,7 @@ func TestCatalogBindingExplicitAdmissionEpochRejectsLateObservation(t *testing.T
 	disk := authorityDiskBytes(t, ctrl)
 	// This caller has no sourceEpochKey: only the explicit captured admission
 	// can prevent an observation from reacquiring the current route epoch.
-	err = ctrl.observeCatalogBinding(testInvocationContext(), "p1", request.Route, stale, admission)
+	_, err = ctrl.observeCatalogBinding(testInvocationContext(), "p1", request.Route, stale, admission)
 	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
 	requireCurrentAuthoritySurvivesRestart(t, ctrl, request.Route, catalog, fresh.Target.Authority, disk)
 }
@@ -317,7 +317,7 @@ func TestCatalogBindingChangingSourceRejectsObservation(t *testing.T) {
 	request := bindingTestRequest()
 	generation := ctrl.plugins["p1"]
 	generation.sourceChanging = map[string]bool{request.Route.Connection: true}
-	err := ctrl.observeCatalogBinding(testInvocationContext(), "p1", request.Route, catalog, catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: request.Route.Connection}})
+	_, err := ctrl.observeCatalogBinding(testInvocationContext(), "p1", request.Route, catalog, catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: request.Route.Connection}})
 	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
 	require.Empty(t, generation.catalogBindings)
 	require.Empty(t, ctrl.finite.authorities)

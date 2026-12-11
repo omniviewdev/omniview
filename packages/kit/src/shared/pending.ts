@@ -21,6 +21,9 @@ export const PENDING_MIN_VISIBLE_MS = 300;
 /** How long a wait runs before it is called slow ("Still loading…"); also how long a command is busy before its icon becomes the loader. */
 export const SLOW_PENDING_MS = 1000;
 
+/** A stable source of raw pending edges. Subscribing does not itself render: `usePendingVisible` publishes only visible changes. */
+export type PendingSource = { readonly getSnapshot: () => boolean; readonly subscribe: (listener: () => void) => () => void };
+
 export type PendingVisibleOptions = {
   /** How long the wait runs before the indicator shows. `PENDING_DELAY_MS` when absent. */
   readonly delayMs?: number | undefined;
@@ -41,53 +44,68 @@ type Machine = {
  * Whether the indicator of a wait is on screen: the wait must run for `delayMs` before it shows, and a shown indicator stays for `minVisibleMs`
  * from the moment it showed, so a quick load draws nothing and a slow one never blinks. One timer at a time: idle, waiting (the delay), shown,
  * holding (the rest of the minimum), idle. A wait shorter than the delay makes no render of its own; a longer one makes two (show, hide).
- * It sets no state on hover and starts no timer while idle.
+ * A subscribable boolean feeds the same timer directly: changing its raw snapshot need not rerender a collection or its controls.
  */
-export function usePendingVisible(pending: boolean, { delayMs = PENDING_DELAY_MS, minVisibleMs = PENDING_MIN_VISIBLE_MS }: PendingVisibleOptions = {}): boolean {
+export function usePendingVisible(pending: boolean | PendingSource, { delayMs = PENDING_DELAY_MS, minVisibleMs = PENDING_MIN_VISIBLE_MS }: PendingVisibleOptions = {}): boolean {
   const [visible, setVisible] = useState(false);
   const machine = useRef<Machine>({ phase: 'idle', timer: undefined, shownAt: 0 });
 
   useEffect(() => {
-    const state = machine.current;
-    if (pending) {
-      if (state.phase === 'holding') {
-        // The wait is back inside the minimum: the indicator never left, and it stays.
-        clearTimeout(state.timer);
-        state.phase = 'shown';
-      } else if (state.phase === 'idle') {
-        state.phase = 'waiting';
-        state.timer = setTimeout(() => {
+    const update = (busy: boolean) => {
+      const state = machine.current;
+      if (busy) {
+        if (state.phase === 'holding') {
+          // The wait is back inside the minimum: the indicator never left, and it stays.
+          clearTimeout(state.timer);
           state.phase = 'shown';
-          state.shownAt = Date.now();
-          setVisible(true);
-        }, delayMs);
+        } else if (state.phase === 'idle') {
+          state.phase = 'waiting';
+          state.timer = setTimeout(() => {
+            state.phase = 'shown';
+            state.shownAt = Date.now();
+            setVisible(true);
+          }, delayMs);
+        }
+
+        return;
       }
 
-      return;
+      if (state.phase === 'waiting') {
+        clearTimeout(state.timer);
+        state.phase = 'idle';
+        return;
+      }
+
+      if (state.phase !== 'shown') {
+        return;
+      }
+
+      const rest = minVisibleMs - (Date.now() - state.shownAt);
+      if (rest <= 0) {
+        state.phase = 'idle';
+        setVisible(false);
+        return;
+      }
+
+      state.phase = 'holding';
+      state.timer = setTimeout(() => {
+        state.phase = 'idle';
+        setVisible(false);
+      }, rest);
+    };
+
+    if (typeof pending === 'boolean') {
+      update(pending);
+      return undefined;
     }
 
-    if (state.phase === 'waiting') {
-      clearTimeout(state.timer);
-      state.phase = 'idle';
-      return;
-    }
+    const sync = () => {
+      update(pending.getSnapshot());
+    };
 
-    if (state.phase !== 'shown') {
-      return;
-    }
-
-    const rest = minVisibleMs - (Date.now() - state.shownAt);
-    if (rest <= 0) {
-      state.phase = 'idle';
-      setVisible(false);
-      return;
-    }
-
-    state.phase = 'holding';
-    state.timer = setTimeout(() => {
-      state.phase = 'idle';
-      setVisible(false);
-    }, rest);
+    const unsubscribe = pending.subscribe(sync);
+    sync();
+    return unsubscribe;
   }, [pending, delayMs, minVisibleMs]);
 
   // The timer belongs to the machine, not to one run of the effect above (which would clear a holding timer when the wait ends): only the effects going away clear it. An unmount does, and so does a hidden tab (`Activity` cleans
@@ -102,5 +120,5 @@ export function usePendingVisible(pending: boolean, { delayMs = PENDING_DELAY_MS
   );
 
   // With no minimum nothing is held: the commit that ends the wait already draws nothing, before the effect says so.
-  return pending ? visible : visible && minVisibleMs > 0;
+  return visible && (pending !== false || minVisibleMs > 0);
 }

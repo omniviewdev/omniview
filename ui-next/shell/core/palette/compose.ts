@@ -74,13 +74,13 @@ function capOf(id: string, kind: PaletteKind): number {
 const shows = (section: SectionRef['kind'], kind: PaletteKind): boolean => kind === 'all' || section === kind;
 
 /** A provider is asked when the palette is not narrowed to another plugin: the host's are always asked (S69). Its own `supports` may say it has nothing to say here. */
-export function participates(entry: Entry, scope: SearchScope, onError: ErrorHook): boolean {
+export function participates(entry: Entry, scope: SearchScope, onError: ErrorHook, query: string): boolean {
   if (scope.plugin !== null && entry.provider.plugin !== scope.plugin && entry.provider.plugin !== 'host') {
     return false;
   }
 
   try {
-    return entry.provider.supports?.(scope) !== false;
+    return entry.provider.supports?.(scope, query) !== false;
   } catch (error) {
     onError(error, `supports() of ${entry.provider.id}`);
     return true;
@@ -252,7 +252,7 @@ function recentSection(input: ComposeInput): Section | undefined {
 
 /** The places the plugins offer before anything is typed: the plugin homes, or when narrowed to a plugin, its own suggestions for the scope (S73). */
 function places(input: ComposeInput, id: string, reports: Map<string, SyncReport>, cap: number): Section {
-  const entries = input.entries.filter((entry) => entry.mode === 'match' && entry.ref.kind === 'goto' && participates(entry, input.scope, input.seam.onError));
+  const entries = input.entries.filter((entry) => entry.mode === 'match' && entry.ref.kind === 'goto' && participates(entry, input.scope, input.seam.onError, ''));
   const made = listed(input, id, entries, reports, { cap, homesOnly: input.scope.plugin === null });
   return { ...made, id, title: TITLES[id] ?? '', to: id === 'goto' ? 'goto' : undefined };
 }
@@ -278,8 +278,9 @@ export function composeStatic(input: ComposeInput): StaticResult {
   }
 
   const groups = new Map<string, Entry[]>();
+  const query = input.query.trim();
   for (const entry of input.entries) {
-    if (entry.mode === 'match' && shows(entry.ref.kind, input.kind) && participates(entry, input.scope, input.seam.onError)) {
+    if (entry.mode === 'match' && shows(entry.ref.kind, input.kind) && participates(entry, input.scope, input.seam.onError, query)) {
       groups.set(entry.ref.id, [...(groups.get(entry.ref.id) ?? []), entry]);
     }
   }
@@ -316,7 +317,7 @@ export function composeAsync(input: ComposeInput, answers: readonly Answer[]): S
   const out: Section[] = [];
   for (const [id, group] of groups) {
     const cap = capOf(id, input.kind);
-    const rows = group.cands.slice(0, cap).map(({ cand, inert }) => rowFor(cand, { section: id, words: input.words, availability: input.seam.availability, inert, score: scoreCandidate(input.words, cand) ?? 0 }));
+    const rows = group.cands.slice(0, cap).map(({ cand, inert }) => rowFor(cand, { section: id, words: input.words, availability: input.seam.availability, inert, score: cand.rank ?? scoreCandidate(input.words, cand) ?? 0 }));
     if (rows.length > 0) {
       out.push(section(id, group.entry.ref.title, rows, group.cands.length - rows.length, input.kind === 'commands' ? 'commands' : group.entry.ref.kind, group.source));
     }

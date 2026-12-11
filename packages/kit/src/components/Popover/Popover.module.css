@@ -52,6 +52,11 @@
     cursor: default;
   }
 
+  /* A preview stays small enough to leave its surrounding content in view. The panel itself scrolls by mouse or keyboard. */
+  .panel[data-ov-previewable] {
+    max-height: min(18rem, 45vh, var(--_max, 100vh));
+  }
+
   /* The popover API hides a popover that is not open, and `display` here would show it again. */
   .panel[popover]:not(:popover-open) {
     display: none;

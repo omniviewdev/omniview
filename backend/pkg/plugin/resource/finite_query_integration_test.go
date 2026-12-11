@@ -322,6 +322,10 @@ func TestQueryOnceRetainedFacetWindowAcrossNativePages(t *testing.T) {
 	require.Len(t, filtered.Rows, 1)
 	require.Equal(t, "z-last", filtered.Rows[0].Reference.Address.ID)
 	require.Equal(t, base.Facet, filtered.Facet)
+	search := NewObservedResourceSearch(fixture.ctrl, fixture.wrapper.Realm)
+	matches, err := search.SearchObservedResources(fixture.ctx, "z-last", 1, ObservedResourceScope{ID: "z-last"})
+	require.NoError(t, err)
+	require.Empty(t, matches.Hits, "retained-only rows do not become palette evidence")
 	require.Equal(t, base.Source, filtered.Source)
 	wire, err := json.Marshal(filtered)
 	require.NoError(t, err)
@@ -717,6 +721,11 @@ func TestAlternateRepresentationViewsAndQueriesDoNotPublishAddressSidecars(t *te
 		_, held := engine.Facts(row.AddressKey)
 		require.False(t, held)
 	}
+	search := NewObservedResourceSearch(fixture.ctrl, fixture.wrapper.Realm)
+	firstID := snapshot.Records[0].Record.Reference.Address.ID
+	matches, err := search.SearchObservedResources(fixture.ctx, firstID, 1, ObservedResourceScope{ID: firstID})
+	require.NoError(t, err)
+	require.Empty(t, matches.Hits, "an alternate renderer does not publish palette evidence")
 	states, err := fixture.wrapper.GetSourceStates(fixture.ctx, finiteFixturePlugin, request.Target.Route)
 	require.NoError(t, err)
 	require.Empty(t, states.Types)

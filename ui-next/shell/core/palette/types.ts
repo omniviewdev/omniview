@@ -134,6 +134,10 @@ export type Candidate = {
   readonly route?: RouteInput | undefined;
   /** What the page is asked to show once it draws (a row of Settings, an object of a list): never part of the route (ch16 K1). */
   readonly reveal?: Json | undefined;
+  /** A host-only locator for a place that must be resolved anew on activation. Never a navigable route. */
+  readonly openRef?: string | undefined;
+  /** A host-only match score on the palette's scale, for a local index that does its own matching. */
+  readonly rank?: number | undefined;
   readonly command?: CommandRef | undefined;
   readonly tab?: TabId | undefined;
   readonly into?: Into | undefined;
@@ -155,6 +159,8 @@ export type ProviderAnswer = {
   /** Its results do not refresh until live updates resume. */
   readonly live?: boolean | undefined;
   readonly message?: string | undefined;
+  /** A short, visible qualification of coverage when retrying cannot make it complete. */
+  readonly coverage?: string | undefined;
 };
 
 /**
@@ -180,8 +186,10 @@ export type Provider = {
   readonly search?: ((query: string, scope: SearchScope, signal: AbortSignal) => Promise<readonly Candidate[] | ProviderAnswer>) | undefined;
   /** An asynchronous provider's rows at most; never above `LIMITS.rowsPerProvider`. */
   readonly limit?: number | undefined;
-  /** False: the provider has nothing to say in this scope and is not asked (S69). */
-  readonly supports?: ((scope: SearchScope) => boolean) | undefined;
+  /** False: the provider has nothing to say for this scope or query and is not asked (S69). */
+  readonly supports?: ((scope: SearchScope, query: string) => boolean) | undefined;
+  /** The host's local index need not wait for the remote-provider debounce. */
+  readonly local?: true | undefined;
 };
 
 /** Where a provider's rows go: the section's id, heading and kind filter. */
@@ -217,6 +225,8 @@ export const LIMITS = Object.freeze({
 export const TIMING = Object.freeze({
   /** Quiet time after the last keystroke before the asynchronous providers are asked (S71). */
   debounce: 150,
+  /** Coalesce quick keystrokes without waiting for the remote-provider debounce. */
+  localDebounce: 24,
   /** An asynchronous provider that has not answered by then has failed (S71). */
   timeout: 5000,
   /** The loader appears after this long (ch 05: progress is shown only for work that lasts more than a second). */
@@ -236,6 +246,7 @@ export type Label = { readonly text: string; readonly ranges: readonly Range[]; 
 /** What `Enter` (or a click) does with a row. A view reads this and nothing else. */
 export type RowAction =
   | { readonly type: 'open'; readonly destination: Destination }
+  | { readonly type: 'resolve'; readonly ref: string }
   | { readonly type: 'activate'; readonly tab: TabId; readonly destination: Destination | undefined }
   | { readonly type: 'run'; readonly command: CommandRef }
   | { readonly type: 'kind'; readonly kind: PaletteKind }
@@ -405,6 +416,7 @@ export type CommandOutcome = boolean | void | { readonly ok?: boolean | undefine
 export type ActivateResult =
   /** A place went through the tab model; the palette closed unless the model refused. */
   | { readonly status: 'opened'; readonly result: OpenResult | TabResult }
+  | { readonly status: 'resolving'; readonly done: Promise<OpenResult | undefined> }
   | { readonly status: 'ran'; readonly outcome: 'done' | 'refused' | 'pending'; readonly done: Promise<CommandOutcome> | undefined }
   /** The row changed the palette itself: a kind, the scope, a retry. */
   | { readonly status: 'changed' }
@@ -433,6 +445,8 @@ export type PaletteSeam = {
   /** Places open through the tab model (S64): `open` with `source: 'search'`, and `activate` for a tab's own row. */
   readonly open: (destination: Destination, options: OpenOptions) => OpenResult;
   readonly activate?: ((id: TabId) => TabResult) | undefined;
+  /** Resolves and opens an indexed place only while its activation and navigation origin still apply. */
+  readonly openDeferred?: ((ref: string, options: OpenOptions, signal: AbortSignal, current: () => boolean) => Promise<OpenResult | undefined>) | undefined;
   /** Runs a command of the host's registry. Revalidated by the host immediately before it runs. */
   readonly run?: ((command: CommandRef, context: { readonly source: 'palette' }) => CommandOutcome | Promise<CommandOutcome>) | undefined;
   /** Whether a route can open (S65). The tab model's own `Contributions.availability`. Absent: every route is available. */

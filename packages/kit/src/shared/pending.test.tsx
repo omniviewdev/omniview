@@ -6,7 +6,7 @@ import { PENDING_DELAY_MS, PENDING_MIN_VISIBLE_MS, SLOW_PENDING_MS, usePendingVi
 type Options = Parameters<typeof usePendingVisible>[1];
 
 /** Draws the hook's answer and tells the test, in order, every answer that was drawn: one entry for each commit. */
-function Probe({ pending, options, seen }: { readonly pending: boolean; readonly options?: Options; readonly seen: boolean[] }): ReactElement {
+function Probe({ pending, options, seen }: { readonly pending: Parameters<typeof usePendingVisible>[0]; readonly options?: Options; readonly seen: boolean[] }): ReactElement {
   const visible = usePendingVisible(pending, options);
   useEffect(() => {
     seen.push(visible);
@@ -33,6 +33,47 @@ describe('the pending convention', () => {
 });
 
 describe('usePendingVisible', () => {
+  it('observes fast source transitions without committing and unsubscribes when the collection changes', () => {
+    let busy = false;
+    const listeners = new Set<() => void>();
+    const source = { getSnapshot: () => busy, subscribe: (fn: () => void) => {
+      listeners.add(fn);
+      return () => {
+        listeners.delete(fn);
+      };
+    } };
+    const set = (next: boolean) => {
+      busy = next;
+      for (const fn of listeners) {
+        fn();
+      }
+    };
+
+    const seen: boolean[] = [];
+    const { rerender } = render(<Probe pending={source} options={{ minVisibleMs: 0 }} seen={seen} />);
+    act(() => {
+      set(true);
+      vi.advanceTimersByTime(PENDING_DELAY_MS - 1);
+      set(false);
+      vi.advanceTimersByTime(PENDING_DELAY_MS);
+    });
+    expect(seen).toEqual([false]);
+    act(() => {
+      set(true);
+      vi.advanceTimersByTime(PENDING_DELAY_MS);
+    });
+    expect(seen).toEqual([false, true]);
+    rerender(<Probe pending={false} options={{ minVisibleMs: 0 }} seen={seen} />);
+    const commits = seen.length;
+    act(() => {
+      set(false);
+      set(true);
+      vi.advanceTimersByTime(PENDING_DELAY_MS);
+    });
+    expect(seen).toHaveLength(commits);
+    expect(seen.at(-1)).toBe(false);
+  });
+
   it('shows nothing, and renders nothing more, for a wait shorter than the delay', () => {
     const seen: boolean[] = [];
     const { container, rerender } = render(<Probe pending={false} seen={seen} />);

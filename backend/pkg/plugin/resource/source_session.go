@@ -93,6 +93,12 @@ type sourceSession struct {
 	visualLinks        map[string]int
 	visualLinksChanged bool
 	visualDemandSeen   bool
+	// Search retains only admitted names and exact references, not source rows.
+	searchOwner      *observedSearchActor
+	searchCatalog    observedSearchCatalog
+	searchKindName   string
+	searchSensitive  bool
+	searchResnapshot bool
 }
 
 func (s *sourceSession) updateCount() {
@@ -162,6 +168,7 @@ func (s *sourceSession) publishStatusLocked(state string, err error) {
 		}
 	}
 	if accessLost {
+		s.denySearchSourceLocked()
 		// Fence every worker before replacing the view generation. An empty
 		// failed boundary clears the client without claiming an empty population.
 		for _, v := range s.views {
@@ -174,6 +181,7 @@ func (s *sourceSession) publishStatusLocked(state string, err error) {
 			v.syncLocked("")
 		}
 	} else if lostContinuity {
+		s.dropSearchSourceLocked()
 		s.staleReadRowsLocked()
 	}
 	if err != nil && s.coordinator != nil && s.coordinator.ctrl != nil && s.coordinator.ctrl.logger != nil {
@@ -206,16 +214,19 @@ func (s *sourceSession) run() {
 		s.mu.Unlock()
 		return
 	}
-	s.startLocked()
+	s.startLocked(nil)
 	s.mu.Unlock()
 }
-func (s *sourceSession) startLocked() {
+func (s *sourceSession) startLocked(refresh *sourceSearchRefresh) {
 	if s.closed {
 		return
 	}
 	if s.generationCancel != nil {
 		s.generationCancel()
 	}
+	s.dropSearchSourceLocked()
+	s.searchCatalog.revision, s.searchCatalog.changes = "", 0
+	s.searchResnapshot = refresh != nil
 	generation := uuid.NewString()
 	s.generation = generation
 	s.admission = nil
@@ -224,15 +235,27 @@ func (s *sourceSession) startLocked() {
 	s.staging = make(map[string]sourceMember)
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.generationCancel = cancel
+	if refresh != nil {
+		ctx = context.WithValue(ctx, sourceSearchRefreshKey{}, refresh)
+	}
 	done := make(chan struct{})
 	s.done = done
 	s.status.Continuity = ""
 	s.status.Coverage = nil
 	s.statusLocked("opening", nil)
 	binding := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
-	req := resourcev2.SourceOpenRequest{SessionID: uuid.NewString(), Generation: generation, Target: s.target, Mode: s.mode, Acquisition: resourcev2.SourceAcquisition{Kind: resourcev2.SourceAcquisitionEnumerate}, Limits: resourcev2.SourceLimits{MaxFrameBytes: defaultSourceMaxFrameBytes, MaxBatchItems: defaultSourceMaxBatchItems}, Binding: resourcev2.RepresentationBinding{Representation: binding.Representation}}
+	req := s.sourceOpenRequest(binding, uuid.NewString(), generation)
 	s.sessionID = req.SessionID
 	go s.receive(ctx, req, done, s.opener, s.pluginGeneration)
+}
+
+func (s *sourceSession) sourceOpenRequest(binding sourceBinding, sessionID, generation string) resourcev2.SourceOpenRequest {
+	return resourcev2.SourceOpenRequest{
+		SessionID: sessionID, Generation: generation, Target: s.target, Mode: s.mode,
+		Acquisition: resourcev2.SourceAcquisition{Kind: resourcev2.SourceAcquisitionEnumerate, Language: "", Query: nil},
+		Limits:      resourcev2.SourceLimits{MaxFrameBytes: defaultSourceMaxFrameBytes, MaxBatchItems: defaultSourceMaxBatchItems},
+		Binding:     resourcev2.RepresentationBinding{Representation: binding.Representation},
+	}
 }
 
 func (s *sourceSession) sourceCatalog(ctx context.Context, request resourcev2.SourceOpenRequest, binding sourceBinding) (resourcev2.Catalog, resourcev2.ResourceType, error) {
@@ -284,6 +307,8 @@ func (s *sourceSession) stopAddressPublicationLocked() {
 	if s.isolated.Swap(true) {
 		return
 	}
+	s.dropSearchSourceLocked()
+	s.searchOwner = nil
 	s.visualDetachLocked()
 	s.visuals, s.links = nil, linkAuthorities{resolver: nil, plugin: "", connection: ""}
 	status := HostSourceStatus{
@@ -308,38 +333,45 @@ func (s *sourceSession) needsFiniteSourceGrants(ctx context.Context) bool {
 
 func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOpenRequest, done chan struct{}, opener resourcev2.SourceStreamOpener, expected *pluginState) {
 	defer close(done)
+	c := s.coordinator.ctrl
 	epoch, ok := ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot)
-	if !ok || s.coordinator.ctrl.currentGeneration(ctx, s.pluginID, expected) != nil {
+	if !ok || c.currentGeneration(ctx, s.pluginID, expected) != nil {
 		return
 	}
 	admission := catalogAdmission{generation: expected, epoch: epoch}
-	_, _, operationCtx, cleanup, err := s.coordinator.ctrl.operationGenerationExpected(ctx, s.pluginID, request.Target.Route, &admission)
+	_, _, operationCtx, cleanup, err := c.operationGenerationExpected(ctx, s.pluginID, request.Target.Route, &admission)
 	if err != nil {
-		if s.coordinator.ctrl.currentGeneration(ctx, s.pluginID, expected) == nil {
+		if c.currentGeneration(ctx, s.pluginID, expected) == nil {
 			s.receiveError(request.Generation, err)
 		}
 		return
 	}
 	defer cleanup()
 	binding := ctx.Value(sourceBindingKey{}).(sourceBinding)
-	catalog, descriptor, err := s.sourceCatalog(operationCtx, request, binding)
+	ctx, descriptor, searchCatalog, err := s.sourceStreamCatalog(operationCtx, request, expected, binding)
+	s.mu.Lock()
+	if s.closed || s.generation != request.Generation {
+		s.mu.Unlock()
+		return
+	}
+	// A denial before the snapshot must still be bound to this attempt.
+	s.searchCatalog = searchCatalog
+	searchResnapshot := s.searchResnapshot
+	s.mu.Unlock()
 	if err != nil {
-		if resourcev2.ErrorCode(err) == "RESET_REQUIRED" {
+		if !searchResnapshot && resourcev2.ErrorCode(err) == scopeCodeResetRequired {
 			s.invalidateBinding(request.Generation, expected, binding.Epoch)
 		} else {
 			s.receiveError(request.Generation, err)
 		}
 		return
 	}
-	if s.needsFiniteSourceGrants(operationCtx) {
-		if err = s.coordinator.ctrl.checkFiniteSourceGrants(operationCtx, s.pluginID, request.Target, s.retained); err != nil {
+	if s.needsFiniteSourceGrants(ctx) {
+		if err = c.checkFiniteSourceGrants(ctx, s.pluginID, request.Target, s.retained); err != nil {
 			s.receiveError(request.Generation, err)
 			return
 		}
 	}
-	// Each dispatch pins its exact admitted observation. The source lifetime
-	// remains fenced by the original native epoch and selected contract.
-	ctx = resourcev2.WithCatalogRevision(operationCtx, catalog.Revision)
 	ctx = context.WithValue(ctx, legacySourceTransientKey{}, &s.legacyTransientLedger)
 	openCtx, endOpen := h3StartOperation(
 		ctx,
@@ -421,6 +453,8 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 				)
 			}
 		}
+		searchAllowed := !s.isolated.Load() && searchCatalog.revision != "" && (frame.SnapshotEnd != nil || frame.Changes != nil) &&
+			c.allowSearchWatch(ctx, s.pluginID, request.Target)
 		s.mu.Lock()
 		if s.closed || s.generation != request.Generation {
 			s.mu.Unlock()
@@ -464,22 +498,27 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 			if frame.Reset != nil && frame.Reset.Reason == resourcev2.SourceResetBindingChanged {
 				return true, true
 			}
-			terminal, err := s.applyLocked(frame, sourceFrameContext{ctx: ctx, target: request.Target, descriptor: &descriptor, frameReserved: frameBytes})
-			if err != nil {
-				if errors.Is(err, errSourceReadTransition) {
+			terminal, applyErr := s.applyLocked(frame, sourceFrameContext{
+				ctx: ctx, target: request.Target, descriptor: &descriptor, frameReserved: frameBytes, searchAllowed: searchAllowed,
+			})
+			if applyErr != nil {
+				if errors.Is(applyErr, errSourceReadTransition) {
 					return true, true
 				}
-				s.statusLocked("failed", err)
+				s.statusLocked("failed", applyErr)
 				return true, false
 			}
 			return terminal, false
 		}()
+		checkBinding := rebind && !s.searchResnapshot
 		if rebind {
 			s.retireMismatchedBindingLocked("Source binding does not match the current catalog.")
 		}
 		s.mu.Unlock()
 		if rebind {
-			s.checkBindingMismatch(operationCtx, request, expected, binding)
+			if checkBinding {
+				s.checkBindingMismatch(operationCtx, request, expected, binding)
+			}
 			return
 		}
 		if terminal {
@@ -537,6 +576,7 @@ func (s *sourceSession) invalidateBinding(generation string, expected *pluginSta
 }
 
 func (s *sourceSession) retireMismatchedBindingLocked(detail string) {
+	s.dropSearchSourceLocked()
 	s.readBindingRetired = true
 	for _, v := range s.views {
 		v.resetLocked("sourceReset", "Source binding changed.")
@@ -570,7 +610,7 @@ func (s *sourceSession) receiveError(generation string, err error) {
 			return
 		}
 	}
-	if code == "RESET_REQUIRED" || errors.Is(err, io.EOF) || (s.autoReopening && sourceTransientError(code)) {
+	if !s.searchResnapshot && (code == "RESET_REQUIRED" || errors.Is(err, io.EOF) || s.autoReopening && sourceTransientError(code)) {
 		s.resetLocked("Source continuity lost.")
 		return
 	}
@@ -674,17 +714,17 @@ func (s *sourceSession) resetLocked(message string) {
 				)
 			}
 			s.autoReopening = true
-			s.startLocked()
+			s.startLocked(nil)
 		}
 	}()
 }
 func (s *sourceSession) refresh() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.refreshLocked()
+	s.refreshLocked(nil)
 }
 
-func (s *sourceSession) refreshLocked() {
+func (s *sourceSession) refreshLocked(refresh *sourceSearchRefresh) {
 	if s.closed {
 		return
 	}
@@ -701,7 +741,7 @@ func (s *sourceSession) refreshLocked() {
 		v.resetLocked("sourceReset", "Source refreshed.")
 		v.syncLocked("")
 	}
-	s.startLocked()
+	s.startLocked(refresh)
 }
 
 // Caller holds both coordinator and session locks.
@@ -727,11 +767,12 @@ func (s *sourceSession) rebindLocked(target resourcev2.ReadTarget, opener resour
 	for _, v := range s.views {
 		v.resetLocked("sourceReset", "Source binding changed.")
 	}
-	s.startLocked()
+	s.startLocked(nil)
 }
 
 // Caller holds both coordinator and session locks.
 func (s *sourceSession) rebindFailedLocked(err error) {
+	s.dropSearchSourceLocked()
 	if s.generationCancel != nil {
 		s.generationCancel()
 	}
@@ -771,6 +812,7 @@ func (s *sourceSession) closeWithoutJoin() <-chan struct{} {
 	}
 	stream := s.stream
 	done := s.done
+	s.dropSearchSourceLocked()
 	s.retireMembersLocked()
 	s.discardStagingLocked()
 	s.endReadEpochLocked(errSourceReadClosed)
@@ -798,6 +840,7 @@ type sourceFrameContext struct {
 	target        resourcev2.ReadTarget
 	descriptor    *resourcev2.ResourceType
 	frameReserved int
+	searchAllowed bool
 }
 
 // prevalidateFrameReference checks generation and authority before a complete
@@ -901,6 +944,8 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 	s.trackReadReplacementLocked(exhausted, provenance)
 	replaced := s.visualReplaceLocked()
 	s.replaceSnapshotLocked(exhausted, provenance)
+	s.searchResnapshot = false
+	s.observeSearchSnapshotLocked(frame)
 	c.pluginsMu.RUnlock()
 	s.visualSnapshotLocked(replaced, exhausted)
 	s.status.Coverage = &provenance.coverage
@@ -1192,6 +1237,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		// Only a remove of an earlier same-frame upsert needs extra
 		// evidence. Keep its revision, not the discarded row or body.
 		var removedRevisions map[string]*string
+		var searchRemoves []observedSearchRemoval
 		for i, change := range frame.Changes.Changes {
 			var key string
 			var next *sourceMember
@@ -1229,6 +1275,11 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 					}
 					removedRevisions[key] = prior.header.sourceRevision
 				}
+			}
+			// Deletions also invalidate finite and retained watch hits when
+			// the source has no list view to publish new observations.
+			if change.Reference != nil && frameContext.searchAllowed {
+				searchRemoves = append(searchRemoves, observedSearchRemoval{addressKey: key, incarnation: change.Reference.Incarnation})
 			}
 			touched[key] = next
 		}
@@ -1365,6 +1416,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			s.provenance = provenance
 		}
 		s.memberBytes = nextBytes
+		s.observeSearchChangesLocked(frameContext, upserts, touched, searchRemoves)
 		c.pluginsMu.RUnlock()
 		s.visualChangesLocked(touched, gone)
 		if frame.Changes.Coverage != nil {

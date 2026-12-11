@@ -803,6 +803,9 @@ func (sc *sourceCoordinator) release(s *sourceSession, v *sourceView) {
 	interest := sc.viewInterests[v.id]
 	delete(sc.viewInterests, v.id)
 	sc.mu.Unlock()
+	if len(s.views) == 0 {
+		s.closeSearchSourceLocked()
+	}
 	s.mu.Unlock()
 	v.close()
 	sc.releaseInterest(interest)
@@ -821,6 +824,7 @@ func (c *controller) RetireSourceOwner(owner string) {
 		sc.retiredOwners = make(map[string]struct{})
 	}
 	sc.retiredOwners[owner] = struct{}{}
+	c.searchObservations.dropActor(owner)
 	for _, interest := range sc.interests {
 		if interest.owner == owner {
 			interest.closed = true
@@ -899,10 +903,11 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 		}
 		return HostSourceViewOpened{ViewID: interest.id, Topic: "", Mode: resourcev2.SourceModeSnapshot}, nil
 	}
-	return c.attachSourceView(ctx, request.TargetID, interest)
+	searchAllowed := !interest.session.isolated.Load() && c.allowSearchWatch(ctx, pluginID, request.Target)
+	return c.attachSourceView(ctx, request.TargetID, interest, searchAllowed)
 }
 
-func (c *controller) attachSourceView(ctx context.Context, targetID string, interest *sourceInterest) (HostSourceViewOpened, error) {
+func (c *controller) attachSourceView(ctx context.Context, targetID string, interest *sourceInterest, searchAllowed bool) (HostSourceViewOpened, error) {
 	s, owner := interest.session, interest.owner
 	sc := c.sources
 	s.mu.Lock()
@@ -927,7 +932,18 @@ func (c *controller) attachSourceView(ctx context.Context, targetID string, inte
 	mode := s.mode
 	s.views[id] = v
 	s.visualViewsLocked()
+	searchAttached := false
+	if searchAllowed && !s.isolated.Load() && s.searchOwner == nil {
+		principal, _ := invocation.FromContext(ctx)
+		s.searchOwner = c.searchObservations.attach(principal.Principal())
+		searchAttached = s.searchOwner != nil
+	}
 	sc.mu.Unlock()
+	if searchAttached && s.hasSnapshot && (s.status.State == sourceStateFollowing || s.status.State == sourceStateFinished) {
+		c.pluginsMu.RLock()
+		s.publishSearchSnapshotLocked(s.ctx, true, false)
+		c.pluginsMu.RUnlock()
+	}
 	s.mu.Unlock()
 	go v.emitLoop()
 	return HostSourceViewOpened{ViewID: id, Topic: "resource/source-view/" + id, Mode: mode}, nil
@@ -1033,7 +1049,7 @@ func (c *controller) refreshRetainedSource(ctx context.Context, interest *source
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	s.refreshLocked()
+	s.refreshLocked(nil)
 	return nil
 }
 

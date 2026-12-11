@@ -1,4 +1,5 @@
-import { LinkProvider, Matrix, type LinkHandler, type LinkTarget, type MatrixHeader, type MatrixMark } from '@omniviewdev/kit';
+import { Checkbox, LinkProvider, Matrix, SegmentedControl, type LinkHandler, type LinkTarget, type MatrixHeader, type MatrixMark } from '@omniviewdev/kit';
+import { useState } from 'react';
 import styles from './Matrix.examples.module.css';
 
 const hrefOf = (target: LinkTarget) => `#/${target.page}/${target.params?.name ?? ''}`;
@@ -90,6 +91,139 @@ export const UprightNames = () => (
   </div>
 );
 
+const GROUPED: readonly MatrixHeader[] = [
+  { id: 'api', label: 'api', visual: { fallback: 'server' }, group: { id: 'run', label: 'Runtime' } },
+  { id: 'worker', label: 'worker', visual: { fallback: 'server' }, group: { id: 'run', label: 'Runtime' } },
+  { id: 'cache', label: 'cache', visual: { fallback: 'database' }, group: { id: 'store', label: 'Storage' } },
+];
+
+const NAMED_SOURCES: readonly MatrixHeader[] = [
+  { id: 'queue', label: 'Queue' },
+  { id: 'settings', label: 'Settings' },
+  { id: 'tls', label: 'Credential bundle' },
+];
+
+const PROFILE_READ: MatrixMark = { label: 'Read for two profiles', icon: 'key-round', text: '2', tone: 'info', details: { label: 'Profiles', values: ['nightly-reporting', 'on-demand'] } };
+const RUNNING = GROUPED.slice(0, 2);
+const SCOPES = [{ value: 'declared', label: 'Declared' }, { value: 'discovered', label: 'Discovered' }] as const;
+
+function profileUsage(row: string, column: string) {
+  if (row === 'api' && column === 'settings') {
+    return PROFILE_READ;
+  }
+
+  return row === 'worker' && column === 'tls' ? Matrix.notApplicable : relation(row, column);
+}
+
+/** Change the scope right in the corner. An unavailable source is shaded; a source that could be used but isn't has a dash. */
+export function Expanded() {
+  const [scope, setScope] = useState<'declared' | 'discovered'>('discovered');
+  return (
+    <div className={styles.frame}>
+      <Matrix
+        layout="expanded"
+        label="Sources used by profile"
+        corner=""
+        cornerControl={<SegmentedControl label="Unit scope" options={SCOPES} value={scope} onValueChange={setScope} />}
+        rows={scope === 'discovered' ? GROUPED : RUNNING}
+        columns={NAMED_SOURCES}
+        cell={profileUsage}
+      />
+    </div>
+  );
+}
+
+const ACTIONS: readonly MatrixHeader[] = ['get', 'list', 'open', 'add', 'copy', 'move', 'rename', 'archive', 'restore', 'delete', 'deletecollection'].map((label) => ({ id: label, label }));
+const SUPPORTED: MatrixMark = { label: 'Supported', icon: 'check', tone: 'success' };
+const INVENTORY: readonly MatrixHeader[] = Array.from({ length: 180 }, (_, i) => {
+  const section = String(Math.floor(i / 30) + 1);
+  const label = i === 65 ? 'Archive-aware telemetry source with a deliberately long display name' : `Source ${String(i + 1)}`;
+  return { id: String(i), label, group: { id: section, label: section === '3' ? 'Collection with retained diagnostic sources' : `Collection ${section}` } };
+});
+const ACTIVE_SOURCES = INVENTORY.slice(0, 90);
+const SOURCE_SCOPES = [{ value: 'all', label: 'All' }, { value: 'active', label: 'Active' }] as const;
+const ACTIVITY_CHOICES = [{ value: 'none', label: 'None' }, { value: 'header', label: 'Header' }, { value: 'tail', label: 'Tail' }] as const;
+const WINDOW_COLUMNS: readonly MatrixHeader[] = [{ id: 'queue', label: 'Queue', markSample: [{ icon: true, text: '999' }, { icon: true }] }, ...NAMED_SOURCES.slice(1)];
+const BUSY_MARKS: readonly MatrixMark[] = [{ label: '256 deliveries', icon: 'key-round', text: '256' }, SUPPORTED];
+const UNHINTED_MARKS: readonly MatrixMark[] = [SUPPORTED, { label: 'Archived deliveries', text: '10240' }, { label: 'Retryable', icon: 'check' }];
+function sourceUse(row: string, column: string) {
+  const index = Number(row);
+  if (index >= 60 && index < 90) {
+    if (column === 'queue') {
+      return BUSY_MARKS;
+    }
+
+    if (column === 'settings') {
+      return UNHINTED_MARKS;
+    }
+  }
+
+  return SUPPORTED;
+}
+
+/** A bounded scrolling inventory. Fold a collection with its name; the retained group id also survives a new set of rows. */
+export function ScrollableGroups() {
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const [scope, setScope] = useState<'all' | 'active'>('all');
+  const [cue, setCue] = useState<'none' | 'header' | 'tail'>('none');
+  const toggle = (id: string) => {
+    setCollapsed((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+
+      return next;
+    });
+  };
+
+  return (
+    <div className={styles.fluid}>
+      <SegmentedControl label="Activity preview" options={ACTIVITY_CHOICES} value={cue} onValueChange={setCue} />
+      <Matrix layout="expanded" columnSizing="content" label="Operations by source" corner="Source" rows={scope === 'all' ? INVENTORY : ACTIVE_SOURCES} columns={WINDOW_COLUMNS}
+        activity={cue === 'none' ? undefined : { placement: cue, label: cue === 'header' ? 'Updating sources' : 'Loading more sources' }}
+        cornerControl={<SegmentedControl label="Source scope" options={SOURCE_SCOPES} value={scope} onValueChange={setScope} />}
+        viewport={{ maxRows: 8, resetKey: scope }} groupDisclosure={{ collapsed, onToggle: toggle }} cell={sourceUse} />
+      <Matrix label="Recent source usage" corner="Units" rows={UNITS} columns={SOURCES} cell={relation} />
+    </div>
+  );
+}
+
+const FEW_SOURCES = INVENTORY.slice(0, 2);
+const WINDOW_CHOICES = [{ value: 'all', label: 'All sources' }, { value: 'few', label: 'Two sources' }] as const;
+
+/** An allocated pane, not a row-count limit. Resize the window: more rows become visible. Short data stays aligned to the header. */
+export function FillViewport() {
+  const [scope, setScope] = useState<'all' | 'few'>('all');
+  return <div className={styles.pane}>
+    <div className={styles.paneTools}><SegmentedControl label="Fill inventory" options={WINDOW_CHOICES} value={scope} onValueChange={setScope} /></div>
+    <Matrix label="Inventory in the available space" corner="Source" rows={scope === 'all' ? INVENTORY : FEW_SOURCES} columns={ACTIONS}
+      layout="expanded" columnSizing="content" viewport={{ height: 'fill', resetKey: scope }} cell={() => SUPPORTED} />
+  </div>;
+}
+
+/** The quiet first-load state keeps the actual headings in place, without inventing rows or marks. */
+export const Pending = () => (
+  <div className={styles.frame}>
+    <Matrix layout="expanded" columnSizing="content" label="Sources used by profile" corner="Units" rows={[]} columns={NAMED_SOURCES} pending cell={profileUsage} />
+  </div>
+);
+
+/** Operations gain a little room as the pane grows, up to a cap. The group and unit names share the remaining width. */
+export function ContentColumns() {
+  const [grouped, setGrouped] = useState(true);
+  return (
+    <div className={styles.fluid}>
+      <Matrix layout="expanded" columnSizing="content" label="Supported operations by unit" corner="Units"
+        cornerControl={<Checkbox label="Group units" checked={grouped} onCheckedChange={setGrouped} />}
+        rows={grouped ? GROUPED : UNITS} columns={ACTIONS}
+        cell={(row, column) => row === 'cache' && column !== 'get' && column !== 'list' ? null : SUPPORTED} />
+    </div>
+  );
+}
+
 const SIBLINGS: readonly MatrixHeader[] = [
   { id: 'templates', label: 'nightly-report-templates', visual: { fallback: 'file-cog' } },
   { id: 'datasets', label: 'nightly-report-datasets', visual: { fallback: 'database' } },
@@ -141,5 +275,12 @@ const WIDE: readonly MatrixHeader[] = Array.from({ length: 14 }, (_, index) => (
 export const Wide = () => (
   <div className={styles.narrow}>
     <Matrix label="Sources used by each unit" corner="Units" rows={UNITS} columns={WIDE} cell={(row, column) => (row.length + column.length) % 3 === 0 ? VARIABLE : null} />
+  </div>
+);
+
+/** In a narrow pane the expanded matrix scrolls its columns, not its row names. */
+export const ExpandedWide = () => (
+  <div className={styles.narrow}>
+    <Matrix layout="expanded" label="Sources used by each unit" corner="Units" rows={UNITS} columns={WIDE} cell={(row, column) => (row.length + column.length) % 3 === 0 ? VARIABLE : null} />
   </div>
 );

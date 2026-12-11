@@ -10,7 +10,10 @@ import (
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
-const representationScope = "representation"
+const (
+	invocationAuthority = "authority"
+	representationScope = "representation"
+)
 
 // Admission retains the declared sequence until domain validation rejects
 // duplicate dimensions. Invocation targets are route inputs, never grants.
@@ -19,22 +22,18 @@ func referenceTarget(pluginID string, route sdkresource.AccessRoute, reference s
 	encoded, _ := json.Marshal(reference.Address.Scope)
 	return invocation.Target{Provider: pluginID, Connection: route.Connection,
 		ResourceType: reference.Address.Type, Object: reference.Address.ID,
-		Scope: map[string]string{"resource-scope": string(encoded), "authority": reference.Address.Authority}}
+		Scope: map[string]string{"resource-scope": string(encoded), invocationAuthority: reference.Address.Authority}}
 }
 
 func referenceQueryTarget(pluginID string, target sdkresource.ReadTarget, reference sdkresource.ResourceReference) invocation.Target {
 	out := referenceTarget(pluginID, target.Route, reference)
-	// Query scope contains only strings and string slices, so encoding cannot fail.
-	encoded, _ := json.Marshal(target.Scope)
-	out.Scope["query-scope"] = string(encoded)
+	out.Scope["query-scope"] = encodeInvocationQueryScope(target.Scope)
 	return out
 }
 
 func readTarget(pluginID string, target sdkresource.ReadTarget) invocation.Target {
-	// Query scope contains only strings and string slices, so encoding cannot fail.
-	encoded, _ := json.Marshal(target.Scope)
 	grant := invocation.Target{Provider: pluginID, Connection: target.Route.Connection,
-		ResourceType: target.Type, Object: "", Action: "", Scope: map[string]string{"query-scope": string(encoded), "authority": target.Authority}}
+		ResourceType: target.Type, Scope: map[string]string{"query-scope": encodeInvocationQueryScope(target.Scope), invocationAuthority: target.Authority}}
 	return withRepresentation(grant, target.Representation)
 }
 
@@ -43,6 +42,12 @@ func withRepresentation(grant invocation.Target, representation string) invocati
 		grant.Scope[representationScope] = representation
 	}
 	return grant
+}
+
+func encodeInvocationQueryScope(scope sdkresource.QueryScope) string {
+	// Query scope contains only strings and string slices, so encoding cannot fail.
+	encoded, _ := json.Marshal(scope)
+	return string(encoded)
 }
 
 func finishResource(ctx context.Context, err *error) {

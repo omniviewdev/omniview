@@ -40,6 +40,8 @@ export type Cand = {
   readonly noun: string;
   readonly route: Route | undefined;
   readonly reveal: Json | undefined;
+  readonly openRef?: string | undefined;
+  readonly rank?: number | undefined;
   readonly command: CommandRef | undefined;
   readonly tab: TabId | undefined;
   readonly into: Into | undefined;
@@ -165,7 +167,8 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
     return undefined;
   }
 
-  if (isOpener(kind) && kind !== 'tab' && route === undefined) {
+  const openRef = owner.plugin === 'host' && kind === 'resource' && route === undefined ? nonEmpty(raw.openRef) : undefined;
+  if (isOpener(kind) && kind !== 'tab' && route === undefined && openRef === undefined) {
     return undefined;
   }
 
@@ -192,6 +195,8 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
     noun: nonEmpty(raw.noun) ?? NOUNS[kind],
     route,
     reveal,
+    ...(openRef === undefined ? {} : { openRef }),
+    ...(owner.plugin === 'host' && typeof raw.rank === 'number' && Number.isFinite(raw.rank) ? { rank: raw.rank } : {}),
     command,
     tab,
     into: kind === 'command' || kind === 'tool' ? undefined : readInto(raw.into),
@@ -241,6 +246,10 @@ function actionOf(cand: Cand): RowAction {
     return { type: 'run', command: cand.command };
   }
 
+  if (cand.openRef !== undefined) {
+    return { type: 'resolve', ref: cand.openRef };
+  }
+
   const destination = cand.route === undefined ? undefined : Object.freeze({ route: cand.route, ...(cand.reveal === undefined ? {} : { reveal: cand.reveal }) });
   if (cand.tab !== undefined) {
     return { type: 'activate', tab: cand.tab, destination };
@@ -258,7 +267,7 @@ export function rowFor(cand: Cand, options: RowOptions): Row {
     availability = options.availability(cand.route);
   }
 
-  const marks = options.words.length === 0 ? { title: [], context: [] } : highlight(options.words, cand.title, cand.context);
+  const marks = options.words.length === 0 ? { title: [], context: [] } : highlight(options.words, cand.title, cand.context, cand.openRef === undefined);
   return Object.freeze({
     id: `${options.section}|${cand.key}`,
     key: cand.key,
