@@ -1,5 +1,3 @@
-import { LIMITS, type LabelPart, type Range } from './types';
-
 // Matching and ranking of one text against the words of a query: a port of the design lab's matcher (`shell-search.js`, "Matching and ranking (S68, S71)"), kept as it is so that the
 // palette ranks as the mock does, with the cost taken out of the path every candidate takes: no allocation for a text that cannot match, and the lower-cased text made once.
 //
@@ -13,12 +11,17 @@ import { LIMITS, type LabelPart, type Range } from './types';
 // never matches loosely. The mock's keywords keep their weight on purpose: a keyword is a word a row is found by, not a name, and many keywords the host writes are its own (a tab carries its plugin's name),
 // which an exact keyword that ranked as a title would tie with the plugin's own home row.
 
+/** An inclusive start and exclusive end, as UTF-16 string offsets. */
+export type Range = readonly [start: number, end: number];
+export type LabelPart = { readonly text: string; readonly match: boolean };
+
 export type Match = { readonly score: number; readonly runs: readonly Range[] };
 
 /** A separator of words: white space and `- _ . / : · › ( ) [ ]`. */
 const SEPARATOR = /[\s\-_./:·›()[\]]/;
 const LETTER = /[A-Za-z]/;
 const WHITE = /\s/;
+const MAX_WORDS = 8;
 
 const isSeparator = (character: string): boolean => SEPARATOR.test(character);
 
@@ -42,13 +45,13 @@ function fold(text: string): string {
   return out;
 }
 
-/** The words of a query: lower case, split on white space, at most `LIMITS.words`: the rest never narrow a search. */
+/** Lower-case words split on white space. Only the first eight narrow the search. */
 export function wordsOf(query: string): string[] {
   const words: string[] = [];
   for (const word of query.trim().split(/\s+/)) {
     if (word !== '') {
       words.push(fold(word));
-      if (words.length === LIMITS.words) {
+      if (words.length === MAX_WORDS) {
         break;
       }
     }
@@ -379,3 +382,9 @@ export function partsOf(text: string, ranges: readonly Range[]): LabelPart[] {
 
   return parts;
 }
+
+/**
+ * A unique DOM id for an active descendant. Anything outside letters, digits and hyphen is encoded as its UTF-16 code unit,
+ * so for example a space cannot collide with an underscore or a hyphen, and distinct emoji never share an id.
+ */
+export const domId = (prefix: string, id: string): string => `${prefix}-${id.replace(/[^A-Za-z0-9-]/g, (unit) => `_${unit.charCodeAt(0).toString(16).padStart(4, '0')}`)}`;

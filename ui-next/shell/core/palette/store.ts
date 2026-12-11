@@ -1,7 +1,7 @@
+import { searchWords as wordsOf } from '@omniviewdev/kit';
 import { dispositionOf } from '../tabs/disposition';
 import { isObject } from '../tabs/json';
 import { arrange, composeAsync, composeStatic, participates, TITLES, type ComposeInput, type Entry, type Seam, type StaticResult } from './compose';
-import { wordsOf } from './match';
 import { record, recentOf, routeKey, serialiseRecents } from './recents';
 import { AVAILABLE, chipOf, clip, ownRow, sentenceCase } from './results';
 import { createRunner, type AsyncSource, type Runner } from './runner';

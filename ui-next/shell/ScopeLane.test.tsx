@@ -8,12 +8,15 @@ import { ScopeLane } from './ScopeLane';
 
 afterEach(cleanup);
 
-const picker: ShellScopePicker = {
+const base = {
   title: 'Connections',
   placeholder: 'Search connections',
   empty: 'No connections',
   icon: 'server',
   options: [{ id: 'north', label: 'north', state: { role: 'healthy', word: 'Connected' } }],
+} as const;
+const picker: ShellScopePicker = {
+  ...base,
   current: 'north',
   onChoose: vi.fn(),
 };
@@ -185,17 +188,17 @@ describe('a face whose picker chooses several', () => {
     icon: 'folder-tree',
     text: chosen.length === 0 ? 'All zones' : chosen.join(', '),
     dimension: 'zone',
-    picker: { ...picker, current: undefined, many: { all: 'All zones', chosen, onChange: vi.fn() } },
+    picker: { ...base, many: { all: 'All zones', chosen, onChange: vi.fn() } },
   });
 
   it('stays open when the choice changes, and says the new value', async () => {
     const { rerender } = render(<ScopeLane label="Acme scope" faces={[faceOf([])]} />);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Zones: All zones' }));
-    expect(document.querySelector('[data-shell-part="picker"]')).not.toBeNull();
+    expect(document.querySelector('[data-ov-scope-picker="popup"]')).not.toBeNull();
 
     rerender(<ScopeLane label="Acme scope" faces={[faceOf(['north'])]} />);
 
-    expect(document.querySelector('[data-shell-part="picker"]')).not.toBeNull();
+    expect(document.querySelector('[data-ov-scope-picker="popup"]')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Zones: north' })).toHaveAttribute('aria-expanded', 'true');
   });
 });

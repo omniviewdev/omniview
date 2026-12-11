@@ -1,4 +1,4 @@
-import { Icon, Tabs } from '@omniviewdev/kit';
+import { Icon, Tabs, searchDomId as domId } from '@omniviewdev/kit';
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { platformOf } from '../core/chords';
 import { KINDS, type Focus, type KeyInput, type PaletteKind, type PaletteState, type Section } from '../core/palette';
@@ -10,7 +10,7 @@ import { rememberFocus, restoreFocus } from './focus';
 import { LiveRegion } from './LiveRegion';
 import styles from './Palette.module.css';
 import { PaletteRow, trailingOf, type Trailing } from './Row';
-import { domId, inputLabel, noteText } from './words';
+import { inputLabel, noteText } from './words';
 
 // The command palette's surface (ch16 S66 to S73, ch05 "Keyboard shortcuts and command palette"): one modal dialog per window, drawn from the store's snapshot and nothing else. The model decides
 // ranking, order, what the active row is and what a key does; this draws it and turns the platform's events into the model's calls. The focus stays in the input and names the active row

@@ -1,8 +1,8 @@
+import { scoreTextMatch as scoreCandidate } from '@omniviewdev/kit';
 import { normaliseSubject } from '../tabs/subject';
 import type { VisualSubject } from '../tabs/types';
 import { contextOf, routeKey } from './recents';
 import { rank, type RankSource } from './rank';
-import { scoreCandidate } from './match';
 import { AVAILABLE, candidateOf, ownRow, rowFor, type Cand, type Owner } from './results';
 import type { Answer } from './runner';
 import type { SyncReport } from './status';

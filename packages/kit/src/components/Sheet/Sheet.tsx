@@ -1,7 +1,8 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { restoreFocus } from '../../shared/restoreFocus';
 import type { IconName } from '../Icon';
-import { opener, restoreFocus, tabStops, wrapTarget } from './focus';
+import { opener, tabStops, wrapTarget } from './focus';
 import { SheetFrame, type SheetSize } from './SheetFrame';
 import styles from './Sheet.module.css';
 

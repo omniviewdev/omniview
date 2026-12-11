@@ -171,8 +171,8 @@ describe('the picker of a dimension that takes one value', () => {
     const onChange = vi.fn();
     const picker = make({ dimension: tiers, values: ready('gold'), onChange });
 
-    picker.onChoose('gold');
-    picker.onChoose(ALL_OPTION);
+    picker.onChoose?.('gold');
+    picker.onChoose?.(ALL_OPTION);
 
     expect(onChange.mock.calls).toEqual([[['gold']], [[]]]);
   });

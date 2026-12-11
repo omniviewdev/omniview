@@ -5,8 +5,10 @@
 ```ts
 
 import { JSX } from 'react';
+import { KeyboardEvent as KeyboardEvent_2 } from 'react';
 import { MemoExoticComponent } from 'react';
 import { MouseEvent as MouseEvent_2 } from 'react';
+import type { PointerEvent as PointerEvent_2 } from 'react';
 import { ReactElement } from 'react';
 import { ReactNode } from 'react';
 import { RefCallback } from 'react';
@@ -123,8 +125,10 @@ export type ButtonProps = {
     readonly 'aria-controls'?: string | undefined;
     readonly description?: string | undefined;
     readonly disabledReason?: string | undefined;
-    readonly 'aria-haspopup'?: 'menu' | undefined;
+    readonly 'aria-haspopup'?: 'menu' | 'listbox' | undefined;
     readonly onClick?: ((event: MouseEvent_2<HTMLButtonElement>) => void) | undefined;
+    readonly onKeyDown?: ((event: KeyboardEvent_2<HTMLButtonElement>) => void) | undefined;
+    readonly onPointerDown?: ((event: PointerEvent_2<HTMLButtonElement>) => void) | undefined;
 } & DataAttributes;
 
 // @public
@@ -1620,6 +1624,12 @@ export type HandleLabelProps = {
 
 // @public
 export type HandleLabelTone = 'neutral' | 'a' | 'b';
+
+// @public
+export function highlightText(words: readonly string[], title: string, context: string, loose?: boolean): {
+    readonly title: TextMatchRange[];
+    readonly context: TextMatchRange[];
+};
 
 // @public
 export type HistoryAction = {
@@ -3228,6 +3238,80 @@ export type RunChordScope = {
 };
 
 // @public
+export function ScopePicker(input: ScopePickerProps): JSX.Element;
+
+// @public (undocumented)
+export type ScopePickerControl = {
+    readonly triggerProps: {
+        readonly 'aria-haspopup': 'listbox';
+        readonly 'aria-expanded': boolean;
+        readonly 'aria-controls': string | undefined;
+        readonly onPointerDown: () => void;
+        readonly onClick: (event: MouseEvent_2<HTMLButtonElement>) => void;
+        readonly onKeyDown: (event: KeyboardEvent_2<HTMLButtonElement>) => void;
+    };
+    readonly popupProps: ScopePickerProps | null;
+};
+
+// @public
+export type ScopePickerMany = {
+    readonly all: string;
+    readonly chosen: readonly string[];
+    readonly onChange: (ids: readonly string[]) => void;
+    readonly accept?: boolean | undefined;
+};
+
+// @public (undocumented)
+export type ScopePickerModel = {
+    readonly title: string;
+    readonly placeholder: string;
+    readonly empty: string;
+    readonly icon: IconName;
+    readonly options: readonly ScopePickerOption[];
+    readonly note?: string | undefined;
+} & ({
+    readonly many?: undefined;
+    readonly current: string | undefined;
+    readonly onChoose: (id: string) => void;
+} | {
+    readonly many: ScopePickerMany;
+    readonly current?: undefined;
+    readonly onChoose?: undefined;
+});
+
+// @public (undocumented)
+export type ScopePickerOption = {
+    readonly id: string;
+    readonly label: string;
+    readonly detail?: string | undefined;
+    readonly state: ScopePickerState;
+    readonly reason?: string | undefined;
+    readonly busy?: boolean | undefined;
+    readonly disabled?: boolean | undefined;
+};
+
+// @public (undocumented)
+export type ScopePickerProps = {
+    readonly picker: ScopePickerModel;
+    readonly anchor: HTMLElement;
+    readonly id: string;
+    readonly onClose: () => void;
+    readonly onFocusLost?: ((anchor: HTMLElement) => void) | undefined;
+};
+
+// @public
+export type ScopePickerState = {
+    readonly role: StatusRole;
+    readonly word: string;
+};
+
+// @public
+export function scoreTextMatch(words: readonly string[], fields: TextMatchFields): number | undefined;
+
+// @public
+export const searchDomId: (prefix: string, id: string) => string;
+
+// @public
 export function SearchField(input: SearchFieldProps): JSX.Element;
 
 // @public (undocumented)
@@ -3242,6 +3326,9 @@ export type SearchFieldProps = {
     readonly pending?: boolean | undefined;
     readonly size?: 'standard' | 'row' | undefined;
 } & DataAttributes;
+
+// @public
+export function searchWords(query: string): string[];
 
 // @public (undocumented)
 export function SecretInput(input: SecretInputProps): JSX.Element;
@@ -3463,6 +3550,9 @@ export type SparklineTone = 'neutral' | 'info' | 'success' | 'warning' | 'error'
 
 // @public
 export type SparklineWidth = 48 | 64 | 96;
+
+// @public
+export function splitMatchedText(text: string, ranges: readonly TextMatchRange[]): TextMatchPart[];
 
 // @public
 export function Stack(input: StackProps): JSX.Element;
@@ -3711,6 +3801,24 @@ export type TextInputProps = {
 
 // @public
 export type TextInputWidth = 'short' | 'normal' | 'wide' | 'fill';
+
+// @public (undocumented)
+export type TextMatchFields = {
+    readonly title: string;
+    readonly context?: string | undefined;
+    readonly keywords?: string | undefined;
+    readonly aliases?: string | undefined;
+    readonly matchContext?: string | undefined;
+};
+
+// @public (undocumented)
+export type TextMatchPart = {
+    readonly text: string;
+    readonly match: boolean;
+};
+
+// @public
+export type TextMatchRange = readonly [start: number, end: number];
 
 // @public (undocumented)
 export type TextProps = {
@@ -4108,6 +4216,9 @@ export function useMenu(definition: MenuDefinition, revision?: unknown): string;
 
 // @public
 export function usePendingVisible(pending: boolean | PendingSource, input?: PendingVisibleOptions): boolean;
+
+// @public
+export function useScopePicker(picker: ScopePickerModel, onOpen?: () => void): ScopePickerControl;
 
 // @public
 export function useSortable(options: SortableOptions): RefCallback<HTMLElement>;

@@ -1,3 +1,4 @@
+import type { TextMatchPart, TextMatchRange } from '@omniviewdev/kit';
 import type { Availability, Description, Destination, Json, ModifierEvent, OpenHow, OpenOptions, OpenResult, Route, RouteInput, TabId, TabResult, VisualSubject } from '../tabs/types';
 
 // The command palette's model: its data, and the seam it calls through (ch16 section D, SE1; design lab `shell-search.js`). Plain data only: no React, no DOM, nothing a
@@ -198,8 +199,6 @@ export type SectionRef = { readonly id: SectionId; readonly title: string; reado
 export const LIMITS = Object.freeze({
   /** The input's `maxlength`. */
   query: 256,
-  /** Words of a query that count; the rest are ignored. */
-  words: 8,
   /** Destinations remembered (S73). */
   recents: 8,
   /** The plugin's chip and three under it (S69). */
@@ -235,13 +234,8 @@ export const TIMING = Object.freeze({
   announce: 450,
 });
 
-/** A range of a text, by the index of its first character and the index after its last. */
-export type Range = readonly [start: number, end: number];
-
-export type LabelPart = { readonly text: string; readonly match: boolean };
-
 /** A label as data: its text, the ranges of it that matched the query, and the text cut at them. The view draws the matched parts in weight 600, never in colour alone. */
-export type Label = { readonly text: string; readonly ranges: readonly Range[]; readonly parts: readonly LabelPart[] };
+export type Label = { readonly text: string; readonly ranges: readonly TextMatchRange[]; readonly parts: readonly TextMatchPart[] };
 
 /** What `Enter` (or a click) does with a row. A view reads this and nothing else. */
 export type RowAction =

@@ -1,8 +1,7 @@
-import { highlight, scoreCandidate, wordsOf } from '../palette/match';
-import type { Range } from '../palette/types';
+import { highlight, scoreCandidate, wordsOf, type Range } from '../../../shared/textMatch';
 
-// Narrowing the options of a scope picker by what a person types (HM1). Framework-free: no React, no DOM, nothing a plugin owns. It is the palette's matcher and nothing else, so a picker finds and ranks a name as the palette does:
-// every word of the query must match (AND), a whole word beats the start of the name, which beats a match inside it, and the first letters of words ("ei" for EC2 Instances) and the letters of one word in order ("dply") match too.
+// Framework-free. Use the same matcher as command search: every query word must match, whole words outrank prefixes and substrings,
+// and title matches also include initials and letters in order within one word.
 
 /** What the filter needs of an option: the name a person reads, and types against, and the secondary text under it, which counts when the name does not say it. */
 type Named = { readonly label: string; readonly detail?: string | undefined };
