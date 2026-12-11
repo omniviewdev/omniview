@@ -191,14 +191,9 @@ func parseText(text string) (parsedText, bool) {
 			extracted = true
 		case strings.HasPrefix(atom, `"`):
 			var ok bool
-			atom, trailing, ok = quoted(rest)
+			trailing, ok = parsed.takeQuotedName(rest)
 			if !ok {
 				return parsed, false
-			}
-			parsed.firstQuoted = parsed.firstQuoted || len(parsed.free) == 0
-			parsed.free = append(parsed.free, atom)
-			for range strings.FieldsSeq(atom) {
-				parsed.nameWords++
 			}
 			extracted = true
 		default:
@@ -212,6 +207,21 @@ func parseText(text string) (parsedText, bool) {
 	}
 	parsed.text = text
 	return parsed, true
+}
+
+func (p *parsedText) takeQuotedName(text string) (string, bool) {
+	name, rest, ok := quoted(text)
+	if !ok {
+		return "", false
+	}
+	if len(p.free) == 0 {
+		p.firstQuoted = true
+	}
+	p.free = append(p.free, name)
+	for range strings.FieldsSeq(name) {
+		p.nameWords++
+	}
+	return rest, true
 }
 
 func (p *parsedText) setFacet(f field, value string) bool {
