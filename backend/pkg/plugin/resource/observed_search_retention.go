@@ -158,6 +158,13 @@ func (st *observedSearchStore) reclaimRouteRowsLocked(donor *observedSearchRoute
 		if row.finite != nil {
 			row.finite.scope.limitedUntil = now.Add(observedSearchTTL)
 		}
+		if row.inventory != nil {
+			if row.inventory.scope.rows == 1 {
+				row.actor.inventoryLimitedUntil = now.Add(observedSearchTTL)
+			} else if !row.inventoryPrimary() {
+				row.inventory.scope.limitedUntil = now.Add(observedSearchTTL)
+			}
+		}
 		for _, proof := range row.watches {
 			st.omitLiveMemberLocked(proof, row.address.addressKey, row.reference.Incarnation)
 		}

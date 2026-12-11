@@ -187,6 +187,20 @@ type entry struct {
 	navigationKind string
 }
 
+// CanIndexName reports whether the engine can retain this display name.
+func CanIndexName(name string) bool {
+	_, ok := normalizedName(name)
+	return ok
+}
+
+func normalizedName(name string) (string, bool) {
+	if len(name) > maxNameBytes || !utf8.ValidString(name) {
+		return "", false
+	}
+	name = fold(name)
+	return name, name != "" && len(name) <= maxNameBytes
+}
+
 func prepare(d Document, previous *entry) (entry, bool) {
 	var invalid entry
 	if d.ID == "" || len(d.Name) > maxNameBytes {
@@ -198,11 +212,9 @@ func prepare(d Document, previous *entry) (entry, bool) {
 	if previous != nil && previous.sourceName == d.Name {
 		name, terms, length = previous.name, previous.terms, previous.length
 	} else {
-		if !utf8.ValidString(d.Name) {
-			return invalid, false
-		}
-		name = fold(d.Name)
-		if name == "" || len(name) > maxNameBytes {
+		var ok bool
+		name, ok = normalizedName(d.Name)
+		if !ok {
 			return invalid, false
 		}
 		terms = tokenize(d.Name)

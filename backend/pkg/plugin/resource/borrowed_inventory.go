@@ -73,5 +73,6 @@ func (c *controller) commitBorrowableStart(ctx context.Context, pluginID, connec
 		state.borrowableStarts = make(map[string]uint64)
 	}
 	state.borrowableStarts[connection] = state.sourceEpoch[connection]
+	c.estateInventory.Load().connectionReady(pluginID, connection)
 	return nil
 }

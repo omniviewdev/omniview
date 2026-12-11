@@ -24,10 +24,14 @@ func captureCatalogAdmission(ctx context.Context, generation *pluginState) catal
 }
 
 func (c *controller) routeCatalog(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (catalogAdmission, resourcev2.Catalog, error) {
+	return c.routeCatalogExpected(ctx, pluginID, route, nil)
+}
+
+func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, route resourcev2.AccessRoute, expected *catalogAdmission) (catalogAdmission, resourcev2.Catalog, error) {
 	if route.Connection == "" {
 		return catalogAdmission{}, resourcev2.Catalog{}, resourcev2.NewError("INVALID_REQUEST", "An explicit access route is required.")
 	}
-	provider, generation, ctx, cleanup, err := c.operationGeneration(ctx, pluginID, route)
+	provider, generation, ctx, cleanup, err := c.operationGenerationExpected(ctx, pluginID, route, expected)
 	if err != nil {
 		return catalogAdmission{}, resourcev2.Catalog{}, err
 	}

@@ -58,6 +58,7 @@ import (
 	appdiagnostics "github.com/omniviewdev/omniview/internal/diagnostics"
 	diagnosticshost "github.com/omniviewdev/omniview/internal/diagnostics/host"
 	"github.com/omniviewdev/omniview/internal/diskspace"
+	"github.com/omniviewdev/omniview/internal/estatepolicy"
 	"github.com/omniviewdev/omniview/internal/hostruntime"
 	"github.com/omniviewdev/omniview/internal/instance"
 	"github.com/omniviewdev/omniview/internal/mcprelay"
@@ -146,6 +147,7 @@ func boundServiceTypes() []any {
 		(*activity.FrontendService)(nil),
 		(*resource.ServiceWrapper)(nil),
 		(*resource.ObservedResourceSearch)(nil),
+		(*resource.EstateInventoryBinding)(nil),
 		(*resource.ExtensionReadService)(nil),
 		(*resource.GraphService)(nil),
 		(*resource.GraphHistoryService)(nil),
@@ -371,8 +373,11 @@ func main() {
 		}))
 	}
 	// Inside the policy, so a refused request is never held.
-	if sockets := hostruntime.EventsSocketMiddleware(); sockets != nil {
-		options.Assets.Middleware = application.ChainMiddleware(sockets, options.Assets.Middleware)
+	browserSockets := hostruntime.EventsSocketMiddleware()
+	if browserSockets != nil {
+		options.Assets.Middleware = application.ChainMiddleware(browserSockets, options.Assets.Middleware)
+	} else {
+		options.Assets.Middleware = application.ChainMiddleware(hostruntime.NativeWindowIdentityMiddleware(), options.Assets.Middleware)
 	}
 	if policy := hostruntime.DevelopmentServerMiddleware(profile); policy != nil {
 		options.Assets.Middleware = application.ChainMiddleware(policy, options.Assets.Middleware)
@@ -650,7 +655,25 @@ func main() {
 		UnsavedRules: settingsStore == nil, Logger: log.Named("visuals")})
 	resourceController := resource.NewController(log, settingsProvider, stateDir.PluginStore, resourceBoundary)
 	resourceController.SetDerived(visualEngine)
-	resourceUIRealm := invocation.NewWindowRealm(resourceController.RetireSourceOwner, invocation.WithLogger(log.Named("window-realm")))
+	windowRealmOptions := make([]invocation.WindowRealmOption, 1, 2)
+	windowRealmOptions[0] = invocation.WithLogger(log.Named("window-realm"))
+	if browserSockets == nil {
+		// Server-mode registry windows never emit a native close event.
+		windowRealmOptions = append(windowRealmOptions, invocation.WithNativeWindowCreation(app.Window.OnCreate))
+	}
+	resourceUIRealm := invocation.NewWindowRealm(resourceController.RetireSourceOwner, windowRealmOptions...)
+	authenticatedWindows := invocation.NewAuthenticatedWindows(resourceUIRealm)
+	inventoryPolicy, policyErr := estatepolicy.Load(stateDir.RootDir().FS(), os.Getenv("OMNIVIEW_DISABLE_ESTATE_INVENTORY") == "1")
+	if policyErr != nil {
+		log.Warnw(context.Background(), "background resource inventory disabled", "error", policyErr)
+	}
+	var attachInventory func(context.Context) (func(), error)
+	if inventoryPolicy != nil {
+		inventory := resourceController.ConfigureEstateInventory(inventoryPolicy)
+		attachInventory = inventory.Attach
+		app.OnShutdown(inventory.Close)
+	}
+	inventoryBinding := resource.NewEstateInventoryBinding(authenticatedWindows, attachInventory)
 	resourceVisuals := derived.NewResourceVisuals(visualEngine, resourceUIRealm, visualAssets)
 	activityService, err := activity.NewService(stateDir.RootDir(), func(topic string, change sdkactivity.Change) {
 		app.Event.Emit(topic, change)
@@ -975,7 +998,8 @@ func main() {
 		// 1. Controllers — need ctx before plugin loading
 		application.NewService(&activity.FrontendService{Service: activityService, Realm: resourceUIRealm}),
 		application.NewService(&resource.ServiceWrapper{Ctrl: resourceController, Realm: resourceUIRealm}),
-		application.NewService(resource.NewObservedResourceSearch(resourceController, resourceUIRealm)),
+		application.NewService(resource.NewObservedResourceSearch(resourceController, authenticatedWindows)),
+		application.NewService(inventoryBinding),
 		application.NewService(extensionReads),
 		application.NewService(graphService),
 		application.NewService(graphHistory),

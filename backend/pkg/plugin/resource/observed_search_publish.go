@@ -100,6 +100,12 @@ func (c *controller) observedSearchScopeCurrentLocked(key observedSearchScopeKey
 		generation.sourceChanging[key.connectionID] || generation.sourceEpoch[key.connectionID] != key.epoch {
 		return false
 	}
+	if key.inventoryEpoch != 0 {
+		epoch, started := generation.borrowableStarts[key.connectionID]
+		if !started || epoch != key.epoch {
+			return false
+		}
+	}
 	if !key.catalog.matches(generation.catalogBindings[key.connectionID]) {
 		return false
 	}
@@ -245,6 +251,12 @@ func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed
 	// Replaying a cached snapshot for a newly attached view is not new IO.
 	if allowed && committed {
 		st.noteSearchSuccessLocked(key, s.owner)
+		if actor := st.actors[s.owner]; st.tracksInventoryLocked(actor, key.routeKey()) {
+			for _, member := range s.members {
+				h := member.header
+				st.observeInventoryReplacementLocked(actor, key.routeKey(), s.owner, h.key, h.reference.Incarnation)
+			}
+		}
 	}
 	actor := s.searchOwner
 	if actor == nil {
@@ -299,8 +311,15 @@ func (s *sourceSession) observeSearchChangesLocked(frame sourceFrameContext, ups
 	for _, remove := range removes {
 		// A deletion also fences older pages when this frame replaces it.
 		st.recordRemovalLocked(key.routeKey(), s.owner, remove)
+		st.removeInventoryMemberLocked(actor, key.routeKey(), remove)
 		if actor != nil && (!canObserve || touched[remove.addressKey] == nil) {
 			st.removeObservedMemberLocked(actor, key, s.generation, remove)
+		}
+	}
+	if st.tracksInventoryLocked(actor, key.routeKey()) {
+		for _, member := range upserts {
+			h := member.header
+			st.observeInventoryReplacementLocked(actor, key.routeKey(), s.owner, h.key, h.reference.Incarnation)
 		}
 	}
 	if !canObserve {

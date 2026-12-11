@@ -73,31 +73,31 @@ func (w *nativeMetricWindow) close() {
 
 type browserPages struct {
 	mu   sync.Mutex
-	open map[string]bool
+	open map[string]application.Window
 }
 
-func (p *browserPages) set(client string, connected bool) {
+func (p *browserPages) set(client string, window application.Window) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.open[client] = connected
+	p.open[client] = window
 }
-func (p *browserPages) connected(client string) bool {
+func (p *browserPages) window(client string) application.Window {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.open[client]
 }
 
 func metricPageFixture() (*ServiceWrapper, *retiredSessions, *browserPages) {
-	pages := &browserPages{open: map[string]bool{}}
+	pages := &browserPages{open: make(map[string]application.Window)}
 	ctrl := &retiredSessions{}
-	realm := invocation.NewWindowRealm(nil, invocation.WithPageSweep(pages.connected, 5*time.Millisecond))
+	realm := invocation.NewWindowRealm(nil, invocation.WithPageSweep(pages.window, 5*time.Millisecond))
 	return &ServiceWrapper{Ctrl: ctrl, Realm: realm}, ctrl, pages
 }
 
 func openMetricPage(t *testing.T, wrapper *ServiceWrapper, pages *browserPages, id uint) *browserMetricWindow {
 	t.Helper()
 	window := &browserMetricWindow{id: id, client: "page-" + strconv.FormatUint(uint64(id), 10)}
-	pages.set(window.client, true)
+	pages.set(window.client, window)
 	_, _, err := wrapper.metricSession(context.WithValue(context.Background(), application.WindowKey, window))
 	require.NoError(t, err, "page %d was refused a metric session", id)
 	return window
@@ -115,7 +115,7 @@ func TestMetricSessionsAreReleasedWhenAServerModePageCloses(t *testing.T) {
 	wrapper, ctrl, pages := metricPageFixture()
 	for id := uint(1); id <= 65; id++ {
 		window := openMetricPage(t, wrapper, pages, id)
-		pages.set(window.client, false)
+		pages.set(window.client, nil)
 		// retireWindow frees the slot first, then cancels the lifetime and tells the controller after the lock is released:
 		// the slot being free does not yet mean the page's observations are retired, so wait for both effects (docs/ui-next/status/INV3.md).
 		require.Eventually(t, func() bool { return sessionCount(wrapper) == 0 && ctrl.count() == int(id) }, 10*time.Second, time.Millisecond,
@@ -134,7 +134,7 @@ func TestMetricSessionLimitIsForLivePagesAndAnswersWithALimitCode(t *testing.T) 
 		openMetricPage(t, wrapper, pages, id)
 	}
 	window := &browserMetricWindow{id: 65, client: "page-65"}
-	pages.set(window.client, true)
+	pages.set(window.client, window)
 	_, _, err := wrapper.metricSession(context.WithValue(context.Background(), application.WindowKey, window))
 	var app *apperror.AppError
 	require.ErrorAs(t, err, &app)
@@ -142,7 +142,7 @@ func TestMetricSessionLimitIsForLivePagesAndAnswersWithALimitCode(t *testing.T) 
 	require.ErrorIs(t, err, invocation.ErrWindowLimit)
 
 	// A page that closes gives its slot to the next.
-	pages.set("page-1", false)
+	pages.set("page-1", nil)
 	require.Eventually(t, func() bool {
 		_, _, retry := wrapper.metricSession(context.WithValue(context.Background(), application.WindowKey, window))
 		return retry == nil
@@ -167,7 +167,7 @@ func TestMetricSessionsAreReleasedWhenANativeWindowCloses(t *testing.T) {
 func TestMetricSessionOfARetiredWindowIsNotRecreated(t *testing.T) {
 	wrapper, _, pages := metricPageFixture()
 	window := openMetricPage(t, wrapper, pages, 1)
-	pages.set(window.client, false)
+	pages.set(window.client, nil)
 	require.Eventually(t, func() bool { return sessionCount(wrapper) == 0 }, 10*time.Second, time.Millisecond)
 	_, _, err := wrapper.metricSession(context.WithValue(context.Background(), application.WindowKey, window))
 	require.Error(t, err, "a call that arrives after the page's retirement must not open a session nobody will release")

@@ -1,6 +1,6 @@
 import { scoreExactTextMatch, TEXT_MATCH_MAX_WORDS, TEXT_MATCH_PHRASE_BONUS } from '@omniviewdev/kit';
 import { resourceVisualKey, typeVisualKey, type ScopeEntry } from '@omniviewdev/runtime/ui/v1';
-import { Call } from '@omniviewdev/runtime/runtime';
+import { Call, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import type { CancellablePromise } from '@wailsio/runtime';
 import { addressOfKey } from '../../graph/route';
 import type { PaletteCandidate, PaletteScope, PaletteSeam, PaletteSource, PaletteStore, Route, TabsStore } from '../../shell';
@@ -126,9 +126,9 @@ function rankingFor(source: ObservedRankingContextSource, plugin: string | null)
   return { rankingContext, kindHints: owner === undefined ? undefined : source.kindHints(owner) };
 }
 
-async function receive(method: 'SearchObservedResources' | 'ResolveObservedResource', signal: AbortSignal, ...args: readonly unknown[]): Promise<unknown> {
+async function receive(method: string, signal: AbortSignal, ...args: readonly unknown[]): Promise<unknown> {
   signal.throwIfAborted();
-  const call: CancellablePromise<unknown> = Call.ByName(`${SERVICE}.${method}`, ...args);
+  const call: CancellablePromise<unknown> = Call.ByName(method, ...args);
   const cancel = () => {
     void call.cancel().catch(() => undefined);
   };
@@ -143,9 +143,47 @@ async function receive(method: 'SearchObservedResources' | 'ResolveObservedResou
 
 /** These locators and calls belong to this window, not to plugin providers. */
 export const observedResourceTransport: ObservedResourceTransport = {
-  search: async (query, limit, scope, signal) => receive('SearchObservedResources', signal, query, limit, scope),
-  resolve: async (handle, signal) => receive('ResolveObservedResource', signal, handle),
+  search: async (query, limit, scope, signal) => receive(`${SERVICE}.SearchObservedResources`, signal, query, limit, scope),
+  resolve: async (handle, signal) => receive(`${SERVICE}.ResolveObservedResource`, signal, handle),
 };
+
+const ATTACH_INVENTORY = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.EstateInventoryBinding.AttachEstateInventory';
+const ATTACH_RETRY_MS = 500;
+const ATTACH_RETRIES = 8;
+
+/** Attach beside first paint, not on search. A socket made before we subscribed may still be opening. */
+export function startEstateInventory(): () => void {
+  let active: AbortController | undefined;
+  let timer: number | undefined;
+  const clear = () => {
+    active?.abort();
+    window.clearTimeout(timer);
+  };
+
+  const attach = () => {
+    clear();
+    const controller = new AbortController();
+    active = controller;
+    const attempt = (remaining: number) => {
+      void receive(ATTACH_INVENTORY, controller.signal).then((retry) => {
+        if (retry === true && remaining > 0 && !controller.signal.aborted) {
+          timer = window.setTimeout(() => {
+            attempt(remaining - 1);
+          }, ATTACH_RETRY_MS);
+        }
+      }, () => undefined);
+    };
+
+    attempt(ATTACH_RETRIES);
+  };
+
+  const stop = onEventsReconnect(attach);
+  attach();
+  return () => {
+    stop();
+    clear();
+  };
+}
 
 type Hit = {
   readonly handle: string;

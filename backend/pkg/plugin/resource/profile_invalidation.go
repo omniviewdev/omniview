@@ -70,6 +70,7 @@ func (c *controller) invalidateSourceRoutesWithRecoveryLocked(pluginID string, c
 		c.sources.retireReadRoute(admission, readErr)
 		c.searchObservations.dropRoute(pluginID, connection)
 		generation.sourceEpoch[connection]++
+		c.estateInventory.Load().retireRoute(pluginID, connection)
 		c.schemas.DropConnection(pluginID, connection)
 		if removeConnections {
 			generation.connectionLifecycleEpoch[connection]++

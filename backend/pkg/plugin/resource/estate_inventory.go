@@ -1,0 +1,636 @@
+package resource
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+const (
+	estateInventoryWorkers    = 3
+	estateInventoryMaxBatches = 256 // window × started route
+	estateInventoryMaxScopes  = 2048
+	estateInventoryMaxPages   = 64
+	estateInventoryPageSize   = 128
+	estateInventoryPace       = 10 * time.Millisecond
+	estateInventoryBackoff    = 100 * time.Millisecond
+	estateInventoryRefresh    = 2 * time.Minute
+	estateInventoryTimeout    = 8 * time.Second
+	estateInventoryRetries    = 2
+)
+
+// EstateInventoryRule is a native, reviewed allowlist entry for one exact type.
+// Scope explicitly binds all dimensions except PartitionDimension, if set. That
+// dimension is split into singleton selections of the advertised scope values;
+// an explicit OneOf constraint on it intersects, never expands, those values.
+// Query-only dimensions may explicitly use Any. A partition or fixed singleton
+// must bind a dimension verified by native record identity.
+type EstateInventoryRule struct {
+	PluginID, ResourceType, Representation, PartitionDimension string
+	Scope resourcev2.QueryScope
+}
+
+// EstateInventoryPolicy returns reviewed rules for the plugin currently installed.
+// It reads host state only, never calls a provider, and returns immutable rules.
+// Rules remain fixed for each running plugin generation. Nil disables inventory.
+type EstateInventoryPolicy func(pluginID string) []EstateInventoryRule
+
+// EstateInventoryReport contains counts only. Exhausted is cursor exhaustion
+// without a known acquisition/retention limit, not proof of resource absence.
+// Pages and Records count accepted page responses, including omitted records.
+type EstateInventoryReport struct {
+	Enabled bool
+	Windows, Routes, Pending, Running, Exhausted, Partial, Denied, Retained int
+	PeakRunning, PeakRouteRunning int
+	Pages, Records, Omitted, Retries, Resets, Refreshes, Canceled, Limited uint64
+	Saturations uint64
+}
+
+// EstateInventory runs bounded native work for attached window principals. One
+// worker slot is released after each setup or page, not after a cursor chain.
+// A route keeps its slot until canceled work returns, including across restart.
+type EstateInventory struct {
+	ctrl *controller
+	policy EstateInventoryPolicy
+
+	// Attachments serialize epoch activation/deactivation outside mu. mu never
+	// enters controller lifecycle or admission locks; route retirement can call
+	// into this scheduler while holding the native route fence.
+	attachments sync.Mutex
+	mu sync.Mutex
+	windows map[string]*estateInventoryWindow
+	lanes map[observedSearchRouteKey]*estateInventoryLane
+	serial uint64
+	batches, scopes, running int
+	closed bool
+	saturatedUntil time.Time
+	counts EstateInventoryReport
+	changed chan struct{}
+	discover, wake, done chan struct{}
+	unsubscribe func()
+}
+
+type estateInventoryWindow struct {
+	saturatedUntil, reportedPressure time.Time
+	principal invocation.Principal
+	epoch uint64
+	ctx context.Context
+	cancel context.CancelFunc
+	stop func() bool
+}
+
+type estateInventoryLane struct {
+	key observedSearchRouteKey
+	batches map[string]*estateInventoryBatch
+	active *estateInventoryJob
+	ready time.Time
+	created, turn uint64
+	start uint64
+	stopped bool
+}
+
+type estateInventoryBatch struct {
+	window *estateInventoryWindow
+	lane *estateInventoryLane
+	admission catalogAdmission
+	rules []EstateInventoryRule
+	ctx context.Context
+	cancel context.CancelFunc
+	planner estateInventoryJob
+	jobs []*estateInventoryJob
+	refresh time.Time
+	replans, partial, denied int
+	scopeBudget, ruleTurn int
+	partitionCursors map[string]estateInventoryPartitionCursor
+	refreshOnly bool
+}
+
+type estateInventoryState uint8
+
+const (
+	estateInventoryIdle estateInventoryState = iota
+	estateInventoryPending
+	estateInventoryRunning
+	estateInventoryExhausted
+	estateInventoryPartial
+	estateInventoryDenied
+)
+
+type estateInventoryJob struct {
+	scope estateInventoryScope
+	state estateInventoryState
+	ready time.Time
+	turn uint64
+	start uint64
+	cursor *string
+	seen [][32]byte
+	pages, retries, resets int
+	position, lastAdmitted, refreshLimit int
+	incomplete bool
+	run, previous *inventorySearchRun
+}
+
+// ConfigureEstateInventory installs one scheduler for this controller. Host
+// composition calls it at startup; a second call returns the original instance.
+func (c *controller) ConfigureEstateInventory(policy EstateInventoryPolicy) *EstateInventory {
+	if existing := c.estateInventory.Load(); existing != nil {
+		return existing
+	}
+	s := &EstateInventory{
+		ctrl: c, policy: policy, windows: make(map[string]*estateInventoryWindow), lanes: make(map[observedSearchRouteKey]*estateInventoryLane),
+		discover: make(chan struct{}, 1), wake: make(chan struct{}, 1), done: make(chan struct{}),
+	}
+	s.attachments.Lock()
+	defer s.attachments.Unlock()
+	if !c.estateInventory.CompareAndSwap(nil, s) {
+		return c.estateInventory.Load()
+	}
+	if policy != nil {
+		s.unsubscribe = c.OnInventoryChange(func() { signalEstateInventory(s.discover) })
+		go s.loop()
+	}
+	return s
+}
+
+// Attach takes a native window's lifetime context, not a renderer request.
+// The returned release is idempotent; closing the context also retires the work.
+func (s *EstateInventory) Attach(ctx context.Context) (func(), error) {
+	if s == nil || s.policy == nil {
+		return func() {}, nil
+	}
+	ctx, err := s.ctrl.admit(ctx, inventoryAttachOperation, invocation.Target{})
+	if err != nil {
+		return nil, err
+	}
+	request, _ := invocation.FromContext(ctx)
+	principal := request.Principal()
+	if principal.Origin() != invocation.TrustedUI {
+		return nil, resourcev2.NewError("FORBIDDEN", "Inventory requires a native window principal.")
+	}
+	s.attachments.Lock()
+	defer s.attachments.Unlock()
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil, resourcev2.NewError("UNAVAILABLE", "Inventory is closed.")
+	}
+	if w := s.windows[principal.Owner()]; w != nil {
+		s.mu.Unlock()
+		return func() { s.detach(w) }, nil
+	}
+	s.serial++
+	epoch := s.serial
+	s.mu.Unlock()
+	if ctx.Err() != nil || !s.ctrl.setInventorySearchEpoch(principal, epoch, true) {
+		return nil, resourcev2.NewError("UNAVAILABLE", "Window inventory has retired.")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	w := &estateInventoryWindow{principal: principal, epoch: epoch, ctx: ctx, cancel: cancel}
+	s.mu.Lock()
+	s.windows[principal.Owner()] = w
+	w.stop = context.AfterFunc(ctx, func() { s.detach(w) })
+	s.changedLocked()
+	s.mu.Unlock()
+	signalEstateInventory(s.discover)
+	return func() { s.detach(w) }, nil
+}
+
+func (s *EstateInventory) retireOwner(owner string) {
+	if s == nil {
+		return
+	}
+	s.attachments.Lock()
+	defer s.attachments.Unlock()
+	s.mu.Lock()
+	w := s.windows[owner]
+	s.mu.Unlock()
+	if w != nil {
+		s.detachLocked(w)
+	}
+}
+
+func (s *EstateInventory) detach(w *estateInventoryWindow) {
+	s.attachments.Lock()
+	defer s.attachments.Unlock()
+	s.detachLocked(w)
+}
+
+func (s *EstateInventory) detachLocked(w *estateInventoryWindow) {
+	s.mu.Lock()
+	owner := w.principal.Owner()
+	if s.windows[owner] != w {
+		s.mu.Unlock()
+		return
+	}
+	w.stop()
+	w.cancel()
+	delete(s.windows, owner)
+	for _, lane := range s.lanes {
+		if batch := lane.batches[owner]; batch != nil {
+			s.removeBatchLocked(batch)
+		}
+	}
+	s.changedLocked()
+	s.mu.Unlock()
+	s.ctrl.setInventorySearchEpoch(w.principal, w.epoch, false)
+	signalEstateInventory(s.discover)
+}
+
+// Close cancels all work and releases its window epochs. It does not wait for
+// wedged providers; canceled jobs cannot deliver or free a slot prematurely.
+func (s *EstateInventory) Close() {
+	if s == nil {
+		return
+	}
+	s.attachments.Lock()
+	defer s.attachments.Unlock()
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return
+	}
+	s.closed = true
+	close(s.done)
+	windows := s.windows
+	s.windows = nil
+	for _, w := range windows {
+		w.stop()
+		w.cancel()
+	}
+	for _, lane := range s.lanes {
+		for _, batch := range lane.batches {
+			s.removeBatchLocked(batch)
+		}
+	}
+	s.changedLocked()
+	s.mu.Unlock()
+	if s.unsubscribe != nil {
+		s.unsubscribe()
+	}
+	for _, w := range windows {
+		s.ctrl.setInventorySearchEpoch(w.principal, w.epoch, false)
+	}
+}
+
+// Changed returns a channel closed by the next scheduler change. Native
+// diagnostics can read this before Report to wait without polling providers.
+func (s *EstateInventory) Changed() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.changed == nil {
+		s.changed = make(chan struct{})
+	}
+	return s.changed
+}
+
+// Report reads scan coverage and counts retained inventory across the active
+// windows. It does not acquire or re-authorize a provider route.
+func (s *EstateInventory) Report() EstateInventoryReport {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.counts
+	r.Enabled = s.policy != nil && !s.closed
+	r.Windows, r.Running = len(s.windows), s.running
+	if r.Windows != 0 {
+		st := &s.ctrl.searchObservations
+		st.mu.Lock()
+		st.pruneLocked(time.Now())
+		for owner, window := range s.windows {
+			if actor := st.actors[owner]; actor != nil && actor.principal == window.principal && actor.inventoryEpoch == window.epoch && actor.inventoryEnabled {
+				r.Retained += actor.inventoryRows
+			}
+		}
+		st.mu.Unlock()
+	}
+	for _, lane := range s.lanes {
+		if len(lane.batches) != 0 {
+			r.Routes++
+		}
+		for _, batch := range lane.batches {
+			if batch.planner.state != estateInventoryIdle {
+				r.add(batch.planner.state, false)
+				continue
+			}
+			r.Partial += batch.partial
+			r.Denied += batch.denied
+			for _, j := range batch.jobs {
+				partial := j.state == estateInventoryExhausted && j.run != nil && j.run.Coverage().Partial
+				r.add(j.state, partial)
+			}
+		}
+	}
+	return r
+}
+
+func (r *EstateInventoryReport) add(state estateInventoryState, partial bool) {
+	switch state {
+	case estateInventoryPending:
+		r.Pending++
+	case estateInventoryExhausted:
+		if !partial {
+			r.Exhausted++
+		} else {
+			r.Partial++
+		}
+	case estateInventoryPartial:
+		r.Partial++
+	case estateInventoryDenied:
+		r.Denied++
+	}
+}
+
+func signalEstateInventory(ch chan struct{}) {
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
+func (s *EstateInventory) changedLocked() {
+	if s.changed != nil {
+		close(s.changed)
+		s.changed = nil
+	}
+}
+
+func (s *EstateInventory) retireRoute(pluginID, connection string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	if lane := s.lanes[observedSearchRouteKey{pluginID, connection}]; lane != nil {
+		for _, batch := range lane.batches {
+			s.removeBatchLocked(batch)
+		}
+		s.changedLocked()
+	}
+	s.mu.Unlock()
+	signalEstateInventory(s.discover)
+}
+
+// Called at the host's successful start commit, under the native route fence.
+func (s *EstateInventory) connectionReady(pluginID, connection string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	lane := s.lanes[observedSearchRouteKey{pluginID, connection}]
+	if lane == nil {
+		return
+	}
+	lane.start++
+	if !lane.stopped {
+		return
+	}
+	lane.stopped = false
+	for _, batch := range lane.batches {
+		batch.planner = estateInventoryJob{}
+		batch.replans = 0
+		s.enqueueLocked(&batch.planner, time.Time{})
+	}
+	s.changedLocked()
+	signalEstateInventory(s.wake)
+}
+
+func (s *EstateInventory) removeBatchLocked(batch *estateInventoryBatch) {
+	batch.cancel()
+	s.saturatedUntil = time.Time{}
+	batch.window.saturatedUntil = time.Time{}
+	for _, job := range batch.jobs {
+		if job != batch.lane.active && job.run != nil {
+			job.run.Close()
+		}
+	}
+	s.scopes -= len(batch.jobs)
+	s.batches--
+	lane := batch.lane
+	delete(lane.batches, batch.window.principal.Owner())
+	s.dropLaneLocked(lane)
+	s.counts.Canceled++
+}
+
+func (s *EstateInventory) dropLaneLocked(lane *estateInventoryLane) {
+	if lane.active == nil && len(lane.batches) == 0 {
+		delete(s.lanes, lane.key)
+	}
+}
+
+func (s *EstateInventory) loop() {
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	for {
+		timer.Stop()
+		next := s.dispatch()
+		var tick <-chan time.Time
+		if !next.IsZero() {
+			timer.Reset(time.Until(next))
+			tick = timer.C
+		}
+		select {
+		case <-s.done:
+			return
+		case <-s.discover:
+			s.reconcile()
+		case <-s.wake:
+		case <-tick:
+		}
+	}
+}
+
+func (s *EstateInventory) reconcile() {
+	s.mu.Lock()
+	idle := s.closed || len(s.windows) == 0
+	s.mu.Unlock()
+	if idle {
+		return
+	}
+	c := s.ctrl
+	routes := c.estateInventoryRoutes(s.policy)
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	for _, lane := range s.lanes {
+		for _, batch := range lane.batches {
+			if batch.ctx.Err() != nil || !c.estateInventoryStartedLocked(lane.key, batch.admission) {
+				s.removeBatchLocked(batch)
+			}
+		}
+	}
+	for _, route := range routes {
+		if !c.estateInventoryStartedLocked(route.key, route.admission) {
+			continue
+		}
+		for owner, w := range s.windows {
+			if w.ctx.Err() != nil {
+				continue
+			}
+			lane := s.lanes[route.key]
+			if lane != nil && lane.batches[owner] != nil {
+				continue
+			}
+			if s.batches == estateInventoryMaxBatches {
+				s.counts.Limited++
+				s.ctrl.markEstateInventoryLimited(w.principal, w.epoch)
+				continue
+			}
+			if lane == nil {
+				s.serial++
+				lane = &estateInventoryLane{key: route.key, created: s.serial, batches: make(map[string]*estateInventoryBatch)}
+				s.lanes[route.key] = lane
+			}
+			ctx, cancel := context.WithCancel(w.ctx)
+			batch := &estateInventoryBatch{window: w, lane: lane, admission: route.admission, rules: route.rules, ctx: ctx, cancel: cancel}
+			lane.batches[owner] = batch
+			s.batches++
+			if lane.stopped {
+				batch.planner.state = estateInventoryPartial
+				s.ctrl.markEstateInventoryLimited(w.principal, w.epoch)
+			} else {
+				s.enqueueLocked(&batch.planner, time.Time{})
+			}
+		}
+	}
+	s.changedLocked()
+}
+
+func (s *EstateInventory) enqueueLocked(j *estateInventoryJob, ready time.Time) {
+	s.serial++
+	j.turn, j.ready, j.state = s.serial, ready, estateInventoryPending
+}
+
+func (s *EstateInventory) dispatch() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for !s.closed && s.running < estateInventoryWorkers {
+		now := time.Now()
+		batch, job, next := s.nextLocked(now)
+		if job == nil {
+			return next
+		}
+		s.serial++
+		batch.lane.turn, batch.lane.active = s.serial, job
+		job.state, job.start = estateInventoryRunning, batch.lane.start
+		if job == &batch.planner {
+			batch.scopeBudget = min(estateInventoryScopesPerRoute, estateInventoryMaxScopes/s.batches)
+			batch.refreshOnly = s.pressureUntil(batch).After(now)
+		}
+		s.running++
+		s.counts.PeakRunning = max(s.counts.PeakRunning, s.running)
+		s.counts.PeakRouteRunning = 1
+		s.changedLocked()
+		go s.work(batch, job)
+	}
+	return time.Time{}
+}
+
+// Choose the least recently served ready route, then its oldest queued job.
+// Throttled routes and backing-off partitions do not block other lanes.
+func (s *EstateInventory) nextLocked(now time.Time) (*estateInventoryBatch, *estateInventoryJob, time.Time) {
+	var next time.Time
+	var chosen *estateInventoryBatch
+	var job *estateInventoryJob
+	for _, lane := range s.lanes {
+		if lane.active != nil || lane.stopped {
+			continue
+		}
+		for _, batch := range lane.batches {
+			if batch.ctx.Err() != nil {
+				continue
+			}
+			if !batch.refresh.IsZero() {
+				if batch.refresh.After(now) {
+					next = earlierEstateInventory(next, batch.refresh)
+					continue
+				}
+				s.startRefreshLocked(batch)
+			}
+			if batch.planner.state != estateInventoryIdle {
+				if batch.planner.state == estateInventoryPending && len(batch.jobs) == 0 && s.pressureUntil(batch).After(now) {
+					s.limitForPressureLocked(batch, &batch.planner)
+					batch.refresh = now.Add(estateInventoryRefresh)
+					next = earlierEstateInventory(next, batch.refresh)
+					continue
+				}
+				s.considerLocked(batch, &batch.planner, now, &chosen, &job, &next)
+				continue
+			}
+			for _, candidate := range batch.jobs {
+				if candidate.state == estateInventoryPending && candidate.position >= candidate.refreshLimit && s.pressureUntil(batch).After(now) {
+					s.limitForPressureLocked(batch, candidate)
+					continue
+				}
+				s.considerLocked(batch, candidate, now, &chosen, &job, &next)
+			}
+			s.finishBatchLocked(batch, now)
+			if !batch.refresh.IsZero() {
+				next = earlierEstateInventory(next, batch.refresh)
+			}
+		}
+	}
+	return chosen, job, next
+}
+
+func (s *EstateInventory) considerLocked(batch *estateInventoryBatch, candidate *estateInventoryJob, now time.Time, chosen **estateInventoryBatch, job **estateInventoryJob, next *time.Time) {
+	if candidate.state != estateInventoryPending {
+		return
+	}
+	lane := batch.lane
+	ready := lane.ready
+	if candidate.ready.After(ready) {
+		ready = candidate.ready
+	}
+	if ready.After(now) {
+		*next = earlierEstateInventory(*next, ready)
+		return
+	}
+	if *chosen != nil {
+		last := (*chosen).lane
+		if lane.turn > last.turn || (lane.turn == last.turn && (lane.created > last.created || (lane == last && candidate.turn >= (*job).turn))) {
+			return
+		}
+	}
+	*chosen, *job = batch, candidate
+}
+
+func (s *EstateInventory) pressureUntil(batch *estateInventoryBatch) time.Time {
+	if batch.window.saturatedUntil.After(s.saturatedUntil) {
+		return batch.window.saturatedUntil
+	}
+	return s.saturatedUntil
+}
+
+func (s *EstateInventory) limitForPressureLocked(batch *estateInventoryBatch, job *estateInventoryJob) {
+	s.counts.Limited++
+	job.finish(estateInventoryPartial)
+	w, until := batch.window, s.pressureUntil(batch)
+	if until.After(w.reportedPressure) {
+		w.reportedPressure = until
+		s.ctrl.markEstateInventoryLimited(w.principal, w.epoch)
+	}
+	s.changedLocked()
+}
+
+func earlierEstateInventory(current, candidate time.Time) time.Time {
+	if current.IsZero() || candidate.Before(current) {
+		return candidate
+	}
+	return current
+}
+
+func (s *EstateInventory) startRefreshLocked(batch *estateInventoryBatch) {
+	batch.refresh = time.Time{}
+	batch.replans = 0
+	batch.ruleTurn = (batch.ruleTurn + 1) % len(batch.rules)
+	batch.planner = estateInventoryJob{}
+	s.enqueueLocked(&batch.planner, time.Time{})
+	s.counts.Refreshes++
+	s.changedLocked()
+}

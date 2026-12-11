@@ -1,0 +1,27 @@
+# Reviewed Kubernetes v2 model representations. Select namespaces individually;
+# name is a query-only dimension and is explicitly unrestricted per partition.
+# Never infer additional types from discovery, including Secrets or ConfigMaps.
+plugins:
+  kubernetes:
+    - type: k8s:/namespaces
+      representation: kubernetes.model.v1/v1
+      scope: [{dimension: name, match: any}]
+    - type: k8s:rbac.authorization.k8s.io/clusterroles
+      representation: kubernetes.model.v1/rbac.authorization.k8s.io/v1
+      scope: [{dimension: name, match: any}]
+    - type: k8s:/pods
+      representation: kubernetes.model.v1/v1
+      partition_by: namespace
+      scope: [{dimension: name, match: any}]
+    - type: k8s:/services
+      representation: kubernetes.model.v1/v1
+      partition_by: namespace
+      scope: [{dimension: name, match: any}]
+    - type: k8s:apps/deployments
+      representation: kubernetes.model.v1/apps/v1
+      partition_by: namespace
+      scope: [{dimension: name, match: any}]
+    - type: k8s:/serviceaccounts
+      representation: kubernetes.model.v1/v1
+      partition_by: namespace
+      scope: [{dimension: name, match: any}]

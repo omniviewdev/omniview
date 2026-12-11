@@ -1,0 +1,483 @@
+package resource
+
+import (
+	"context"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+func inventoryProofStart(t *testing.T, ctrl *controller, window *invocation.Scope, target ResolvedTarget, epoch uint64) *inventorySearchRun {
+	t.Helper()
+	connection := target.Target.Route.Connection
+	ctrl.pluginsMu.Lock()
+	gen := ctrl.plugins["p1"]
+	if gen.borrowableStarts == nil {
+		gen.borrowableStarts = make(map[string]uint64)
+	}
+	gen.borrowableStarts[connection] = gen.sourceEpoch[connection]
+	admission := catalogAdmission{generation: gen, epoch: sourceEpochSnapshot{Connection: connection, Epoch: gen.sourceEpoch[connection]}}
+	catalog := gen.catalogBindings[connection]
+	ctrl.pluginsMu.Unlock()
+	require.True(t, ctrl.setInventorySearchEpoch(window.Principal(), epoch, true))
+	run, err := ctrl.beginInventorySearch(window.Context(t.Context()), "p1", target.Target, admission, observedSearchCatalog{revision: catalog.revision, changes: catalog.changes}, target.Target.Type, epoch)
+	require.NoError(t, err)
+	return run
+}
+
+func inventoryProofRead(t *testing.T, run *inventorySearchRun, ctrl *controller, window *invocation.Scope, target ResolvedTarget, cursor *string) (SourcePageMetadata, inventoryPageAdmission) {
+	t.Helper()
+	page, admitted, err := ctrl.enumerateInventory(window.Context(t.Context()), "p1", HostEnumerateRequest{
+		TargetID: target.TargetID, Request: resourcev2.EnumerateRequest{Target: target.Target, PageSize: 16, Cursor: cursor},
+	}, run)
+	require.NoError(t, err)
+	return page, admitted
+}
+
+func TestInventoryProofDisableKeepsIndependentWindowEvidence(t *testing.T) {
+	ctrl, _, provider, target := sourceTestFixture(t)
+	window, other := invocation.NewScope(invocation.TrustedUI), invocation.NewScope(invocation.TrustedUI)
+	service := NewObservedResourceSearch(ctrl, window)
+	shared := sourceTestRecord(target.Target, "shared-cart", "one")
+	only := sourceTestRecord(target.Target, "inventory-cart", "two")
+	run := inventoryProofStart(t, ctrl, window, target, 1)
+	defer run.Close()
+	provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		return observedEvidencePage(shared, only), nil
+	}
+	_, admission := inventoryProofRead(t, run, ctrl, window, target, nil)
+	require.Equal(t, inventoryPageAdmission{Admitted: 2}, admission)
+	run.Close()
+	observeActivationRecord(t, ctrl, provider, window, target, shared)
+	require.Equal(t, inventoryRetainedCoverage{Retained: 2}, run.Coverage())
+	require.Empty(t, searchObserved(t, NewObservedResourceSearch(ctrl, other), "cart", ObservedResourceScope{}).Hits)
+	require.Len(t, searchObserved(t, service, "shared-cart", ObservedResourceScope{ID: "shared-cart"}).Hits, 1)
+	provider.GetFunc = func(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
+		require.Equal(t, target.Target.Route, request.Route)
+		require.Equal(t, only.Reference, request.Reference)
+		return only, nil
+	}
+	inventoryHits := searchObserved(t, service, "inventory-cart", ObservedResourceScope{ID: "inventory-cart"}).Hits
+	require.Len(t, inventoryHits, 1)
+	inventoryHit := inventoryHits[0]
+	resolved, err := service.ResolveObservedResource(t.Context(), inventoryHit.Handle)
+	require.NoError(t, err)
+	require.Equal(t, only.Reference, resolved.Reference)
+
+	require.True(t, ctrl.setInventorySearchEpoch(window.Principal(), 1, false))
+	require.Equal(t, inventoryRetainedCoverage{Partial: true}, run.Coverage())
+	hits := searchObserved(t, service, "cart", ObservedResourceScope{}).Hits
+	require.Len(t, hits, 1)
+	require.Equal(t, "shared-cart", hits[0].ID)
+	_, err = service.ResolveObservedResource(t.Context(), inventoryHit.Handle)
+	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
+}
+
+func TestInventoryProofExpiresWithoutRenewingPassiveEvidence(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target := sourceTestFixture(t)
+		window := invocation.NewScope(invocation.TrustedUI)
+		service := NewObservedResourceSearch(ctrl, window)
+		passiveFirst := sourceTestRecord(target.Target, "older-cart", "one")
+		inventoryFirst := sourceTestRecord(target.Target, "newer-cart", "two")
+		observeActivationRecord(t, ctrl, provider, window, target, passiveFirst)
+		time.Sleep(time.Second)
+		run := inventoryProofStart(t, ctrl, window, target, 1)
+		defer run.Close()
+		provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			return observedEvidencePage(passiveFirst, inventoryFirst), nil
+		}
+		inventoryProofRead(t, run, ctrl, window, target, nil)
+		time.Sleep(time.Second)
+		observeActivationRecord(t, ctrl, provider, window, target, inventoryFirst)
+		time.Sleep(observedSearchTTL - 2*time.Second)
+		require.Equal(t, inventoryRetainedCoverage{Retained: 2}, run.Coverage())
+		require.Len(t, searchObserved(t, service, "older-cart", ObservedResourceScope{ID: "older-cart"}).Hits, 1, "inventory can outlive an expired passive proof")
+		require.Len(t, searchObserved(t, service, "newer-cart", ObservedResourceScope{ID: "newer-cart"}).Hits, 1)
+		time.Sleep(time.Second)
+		require.Equal(t, inventoryRetainedCoverage{Partial: true}, run.Coverage())
+		hits := searchObserved(t, service, "cart", ObservedResourceScope{}).Hits
+		require.Len(t, hits, 1, "inventory expiry must not cut short independent passive evidence")
+		require.Equal(t, "newer-cart", hits[0].ID)
+		time.Sleep(time.Second)
+		require.Empty(t, searchObserved(t, service, "cart", ObservedResourceScope{}).Hits)
+	})
+}
+
+func TestInventoryProofRejectsStaleCursorRowsAfterWatchChanges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target := sourceTestFixture(t)
+		window := invocation.NewScope(invocation.TrustedUI)
+		ctx := window.Context(t.Context())
+		service := NewObservedResourceSearch(ctrl, window)
+		deleted := sourceTestRecord(target.Target, "deleted-cart", "gone")
+		previous := sourceTestRecord(target.Target, "replaced-cart", "old")
+		current := sourceTestRecord(target.Target, "replaced-cart", "new")
+		good := sourceTestRecord(target.Target, "remaining-cart", "good")
+		_, stream, closeView := observedEvidenceView(ctx, t, ctrl, provider, target)
+		defer closeView()
+		observedEvidenceSnapshot(stream)
+		run := inventoryProofStart(t, ctrl, window, target, 1)
+		defer run.Close()
+		cursor := "opaque-continuation"
+		provider.EnumerateFunc = func(_ context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			if request.Cursor == nil {
+				page := observedEvidencePage(deleted)
+				page.NextCursor = &cursor
+				return page, nil
+			}
+			require.Equal(t, &cursor, request.Cursor)
+			return observedEvidencePage(deleted, previous, good), nil
+		}
+		first, admitted := inventoryProofRead(t, run, ctrl, window, target, nil)
+		require.Equal(t, inventoryPageAdmission{Admitted: 1}, admitted)
+		observedEvidenceRemoves(stream, deleted)
+		member := observedEvidenceMember(current, "Current checkout queue")
+		sourceSend(stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &member}}}})
+		synctest.Wait()
+		closeView()
+		_, admitted = inventoryProofRead(t, run, ctrl, window, target, first.NextCursor)
+		require.Equal(t, inventoryPageAdmission{Admitted: 1, Omitted: 2}, admitted)
+		require.Equal(t, inventoryRetainedCoverage{Retained: 1, Partial: true}, run.Coverage())
+		require.Empty(t, searchObserved(t, service, "deleted-cart", ObservedResourceScope{ID: "deleted-cart"}).Hits)
+		hits := searchObserved(t, service, "checkout queue", ObservedResourceScope{ID: "replaced-cart"}).Hits
+		require.Len(t, hits, 1)
+		require.Equal(t, "Current checkout queue", hits[0].Name)
+	})
+}
+
+func TestInventoryProofReportsUnretainedRowsBeforeResultLimit(t *testing.T) {
+	ctrl, _, provider, target := sourceTestFixture(t)
+	window := invocation.NewScope(invocation.TrustedUI)
+	service := NewObservedResourceSearch(ctrl, window)
+	run := inventoryProofStart(t, ctrl, window, target, 1)
+	defer run.Close()
+	oversized := strings.Repeat("x", maxObservedSearchNameBytes+1)
+	kept := sourceTestRecord(target.Target, "retained", "ok")
+	provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		return observedEvidencePage(kept, sourceTestRecord(target.Target, oversized, "too-long")), nil
+	}
+	page, admitted := inventoryProofRead(t, run, ctrl, window, target, nil)
+	require.Nil(t, page.NextCursor)
+	require.Equal(t, inventoryPageAdmission{Admitted: 1, Omitted: 1}, admitted)
+	run.Close()
+	require.Equal(t, inventoryRetainedCoverage{Retained: 1, Partial: true}, run.Coverage())
+	miss := searchObserved(t, service, "absent", ObservedResourceScope{PluginID: "p1", ConnectionID: target.Target.Route.Connection, ResourceKey: target.Target.Type, ID: "absent"})
+	require.Empty(t, miss.Hits)
+	require.True(t, miss.Limited)
+}
+
+func TestInventoryProofDisableKeepsLiveAlias(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target := sourceTestFixture(t)
+		window := invocation.NewScope(invocation.TrustedUI)
+		ctx := window.Context(t.Context())
+		run := inventoryProofStart(t, ctrl, window, target, 1)
+		defer run.Close()
+		record := sourceTestRecord(target.Target, "opaque-cart-id", "instance")
+		provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			return observedEvidencePage(record), nil
+		}
+		inventoryProofRead(t, run, ctrl, window, target, nil)
+		_, stream, closeView := observedEvidenceView(ctx, t, ctrl, provider, target)
+		defer closeView()
+		observedEvidenceSnapshot(stream, observedEvidenceMember(record, "Checkout queue"))
+		require.True(t, ctrl.setInventorySearchEpoch(window.Principal(), 1, false))
+		time.Sleep(observedSearchTTL + time.Second)
+		service := NewObservedResourceSearch(ctrl, window)
+		hits := searchObserved(t, service, "checkout queue", ObservedResourceScope{ID: "opaque-cart-id"}).Hits
+		require.Len(t, hits, 1)
+		require.Equal(t, "Checkout queue", hits[0].Name)
+	})
+}
+
+func TestInventoryProofNativeMutationFencesLaterCursorPages(t *testing.T) {
+	ctrl, _, provider, target := sourceTestFixture(t)
+	window, other := invocation.NewScope(invocation.TrustedUI), invocation.NewScope(invocation.TrustedUI)
+	run := inventoryProofStart(t, ctrl, window, target, 1)
+	defer run.Close()
+	record := sourceTestRecord(target.Target, "deleted-cart", "instance")
+	cursor := "opaque-continuation"
+	provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		page := observedEvidencePage(record)
+		if req.Cursor == nil {
+			page.NextCursor = &cursor
+		}
+		return page, nil
+	}
+	provider.MutateFunc = func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error) {
+		return record, nil
+	}
+	page, _ := inventoryProofRead(t, run, ctrl, window, target, nil)
+	mutation := resourcev2.MutationRequest{
+		Route: target.Target.Route, Reference: record.Reference, Operation: "delete", Input: resourcev2.Value{Kind: "null"},
+	}
+	_, err := ctrl.Mutate(other.Context(t.Context()), "p1", mutation)
+	require.NoError(t, err)
+	require.Equal(t, inventoryRetainedCoverage{Retained: 1}, run.Coverage(), "native mutation evidence is window-local")
+	_, err = ctrl.Mutate(window.Context(t.Context()), "p1", mutation)
+	require.NoError(t, err)
+	require.Equal(t, inventoryRetainedCoverage{Partial: true}, run.Coverage())
+	_, admitted := inventoryProofRead(t, run, ctrl, window, target, page.NextCursor)
+	require.Equal(t, inventoryPageAdmission{Omitted: 1}, admitted)
+	require.Empty(t, searchObserved(t, NewObservedResourceSearch(ctrl, window), "deleted-cart", ObservedResourceScope{ID: "deleted-cart"}).Hits)
+}
+
+func TestInventoryProofInFlightPageCannotSurviveRevocation(t *testing.T) {
+	for _, reason := range []string{"disable", "profile", "policy"} {
+		t.Run(reason, func(t *testing.T) {
+			ctrl, _, provider, target := sourceTestFixture(t)
+			window := invocation.NewScope(invocation.TrustedUI)
+			ctx := window.Context(t.Context())
+			var denied atomic.Bool
+			ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, operation string, selected invocation.Target) error {
+				if denied.Load() && principal == window.Principal() && operation == inventoryAttachOperation &&
+					selected.Provider == "p1" && selected.Connection == target.Target.Route.Connection && selected.ResourceType == target.Target.Type &&
+					selected.Scope["query-scope"] == encodeInvocationQueryScope(target.Target.Scope) {
+					return resourcev2.NewError("FORBIDDEN", "Inventory scope revoked.")
+				}
+				return nil
+			}))
+			old := sourceTestRecord(target.Target, "old-cart", "old")
+			late := sourceTestRecord(target.Target, "late-cart", "late")
+			run := inventoryProofStart(t, ctrl, window, target, 1)
+			defer run.Close()
+			entered, release := make(chan struct{}), make(chan struct{})
+			cursor := "next"
+			provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+				if req.Cursor == nil {
+					page := observedEvidencePage(old)
+					page.NextCursor = &cursor
+					return page, nil
+				}
+				close(entered)
+				<-release
+				return observedEvidencePage(late), nil
+			}
+			page, _ := inventoryProofRead(t, run, ctrl, window, target, nil)
+			done := make(chan error, 1)
+			go func() {
+				_, _, err := ctrl.enumerateInventory(ctx, "p1", HostEnumerateRequest{
+					TargetID: target.TargetID, Request: resourcev2.EnumerateRequest{Target: target.Target, PageSize: 16, Cursor: page.NextCursor},
+				}, run)
+				done <- err
+			}()
+			<-entered
+			var retired bool
+			var resetErr error
+			switch reason {
+			case "disable":
+				retired = ctrl.setInventorySearchEpoch(window.Principal(), 1, false)
+			case "profile":
+				resetErr = ctrl.invalidateProfileRoutes("p1", []string{target.Target.Route.Connection})
+			case "policy":
+				denied.Store(true)
+			}
+			close(release)
+			require.Error(t, <-done)
+			require.NoError(t, resetErr)
+			if reason == "disable" {
+				require.True(t, retired)
+				require.False(t, ctrl.setInventorySearchEpoch(window.Principal(), 1, true), "a retired policy epoch cannot restart")
+			}
+			denied.Store(false)
+			require.Equal(t, inventoryRetainedCoverage{Partial: true}, run.Coverage())
+			service := NewObservedResourceSearch(ctrl, window)
+			require.Empty(t, searchObserved(t, service, "old-cart", ObservedResourceScope{ID: "old-cart"}).Hits)
+			require.Empty(t, searchObserved(t, service, "late-cart", ObservedResourceScope{ID: "late-cart"}).Hits)
+		})
+	}
+}
+
+func TestInventoryProofClaimsOnlyRetainedRowsAcrossRefreshes(t *testing.T) {
+	ctrl, _, provider, target := sourceTestFixture(t)
+	window := invocation.NewScope(invocation.TrustedUI)
+	provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		return observedEvidencePage(sourceTestRecord(target.Target, "old-cart", "one")), nil
+	}
+	first := inventoryProofStart(t, ctrl, window, target, 1)
+	inventoryProofRead(t, first, ctrl, window, target, nil)
+	first.Close()
+
+	provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		return observedEvidencePage(sourceTestRecord(target.Target, "new-cart", "two")), nil
+	}
+	refresh := inventoryProofStart(t, ctrl, window, target, 1)
+	page, _ := inventoryProofRead(t, refresh, ctrl, window, target, nil)
+	require.Nil(t, page.NextCursor)
+	refresh.Close()
+	require.Equal(t, inventoryRetainedCoverage{Retained: 1}, refresh.Coverage())
+	require.Equal(t, inventoryRetainedCoverage{Retained: 2}, refresh.ScopeCoverage())
+	service := NewObservedResourceSearch(ctrl, window)
+	require.Len(t, searchObserved(t, service, "old-cart", ObservedResourceScope{ID: "old-cart"}).Hits, 1, "cursor exhaustion is not absence proof")
+	refresh.Revoke()
+	require.Empty(t, searchObserved(t, service, "old-cart", ObservedResourceScope{ID: "old-cart"}).Hits)
+	require.Equal(t, inventoryRetainedCoverage{Partial: true}, first.Coverage())
+}
+
+func TestInventoryProofPressureDistinguishesCapacityFromOmissions(t *testing.T) {
+	ctrl, _, provider, target := sourceTestFixture(t)
+	window := invocation.NewScope(invocation.TrustedUI)
+	run := inventoryProofStart(t, ctrl, window, target, 1)
+	defer run.Close()
+	prefix := strings.Repeat("quota-", 80)
+	first := sourceTestRecord(target.Target, prefix+"0", "one")
+	var next int
+	provider.EnumerateFunc = func(_ context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		records := make([]resourcev2.Record, 0, request.PageSize)
+		for range request.PageSize {
+			records = append(records, sourceTestRecord(target.Target, prefix+strconv.Itoa(next), "one"))
+			next++
+		}
+		page := observedEvidencePage(records...)
+		page.NextCursor = new(strconv.Itoa(next))
+		return page, nil
+	}
+	var cursor *string
+	var admission inventoryPageAdmission
+	for range 48 {
+		var page SourcePageMetadata
+		page, admission = inventoryProofRead(t, run, ctrl, window, target, cursor)
+		cursor = page.NextCursor
+		if admission.Saturated != 0 {
+			break
+		}
+	}
+	require.Equal(t, inventoryPageAdmission{Omitted: 16, Saturated: inventorySaturatedActor}, admission)
+
+	provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		return observedEvidencePage(sourceTestRecord(target.Target, prefix+"overflow", "one"), sourceTestRecord(target.Target, "unverifiable", "")), nil
+	}
+	_, admission = inventoryProofRead(t, run, ctrl, window, target, cursor)
+	require.Equal(t, inventoryPageAdmission{Omitted: 2}, admission, "a malformed row makes this an omission, not a pressure signal")
+
+	provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		return observedEvidencePage(first, sourceTestRecord(target.Target, prefix+"overflow", "one")), nil
+	}
+	_, admission = inventoryProofRead(t, run, ctrl, window, target, cursor)
+	require.Equal(t, inventoryPageAdmission{Admitted: 1, Omitted: 1}, admission, "refreshing a retained proof does not spend capacity")
+	run.Close()
+
+	observeActivationRecord(t, ctrl, provider, window, target, sourceTestRecord(target.Target, "window-only", "known"))
+	require.Len(t, searchObserved(t, NewObservedResourceSearch(ctrl, window), "window-only", ObservedResourceScope{ID: "window-only"}).Hits, 1)
+}
+
+func TestInventoryProofMissingExactGetFencesRemainingCursor(t *testing.T) {
+	ctrl, _, provider, target := sourceTestFixture(t)
+	window := invocation.NewScope(invocation.TrustedUI)
+	run := inventoryProofStart(t, ctrl, window, target, 1)
+	defer run.Close()
+	record := sourceTestRecord(target.Target, "removed-cart", "instance")
+	cursor := "next"
+	provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		page := observedEvidencePage(record)
+		if req.Cursor == nil {
+			page.NextCursor = &cursor
+		}
+		return page, nil
+	}
+	page, _ := inventoryProofRead(t, run, ctrl, window, target, nil)
+	service := NewObservedResourceSearch(ctrl, window)
+	hits := searchObserved(t, service, "removed-cart", ObservedResourceScope{ID: "removed-cart"}).Hits
+	require.Len(t, hits, 1)
+	provider.GetFunc = func(context.Context, resourcev2.GetRequest) (resourcev2.Record, error) {
+		return resourcev2.Record{}, resourcev2.NewError("NOT_FOUND", "The resource was removed.")
+	}
+	_, err := service.ResolveObservedResource(t.Context(), hits[0].Handle)
+	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
+	_, admitted := inventoryProofRead(t, run, ctrl, window, target, page.NextCursor)
+	require.Equal(t, inventoryPageAdmission{Omitted: 1}, admitted)
+	require.Empty(t, searchObserved(t, service, "removed-cart", ObservedResourceScope{ID: "removed-cart"}).Hits)
+}
+
+func TestInventoryProofPolicyEligibilityPrecedesResultTruncation(t *testing.T) {
+	ctrl, _, provider, first := sourceTestFixture(t)
+	second := admittedReadTarget(t, ctrl, "p1", "conn-2", first.Target.Type)
+	window := invocation.NewScope(invocation.TrustedUI)
+	var denied atomic.Bool
+	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {
+		if denied.Load() && operation == inventoryAttachOperation && target.Connection == first.Target.Route.Connection {
+			return resourcev2.NewError("FORBIDDEN", "Inventory route revoked.")
+		}
+		return nil
+	}))
+	provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		id := "cart"
+		if req.Target.Route == second.Target.Route {
+			id = "cart-worker"
+		}
+		return observedEvidencePage(sourceTestRecord(req.Target, id, "instance")), nil
+	}
+	for _, target := range []ResolvedTarget{first, second} {
+		run := inventoryProofStart(t, ctrl, window, target, 1)
+		inventoryProofRead(t, run, ctrl, window, target, nil)
+		run.Close()
+	}
+	provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		t.Error("search must not enumerate")
+		return resourcev2.SourcePage{}, resourcev2.NewError("UNAVAILABLE", "Unexpected upstream search.")
+	}
+	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		t.Error("search must not reacquire catalog")
+		return resourcev2.Catalog{}, resourcev2.NewError("UNAVAILABLE", "Unexpected upstream search.")
+	}
+	service := NewObservedResourceSearch(ctrl, window)
+	denied.Store(true)
+	result, err := service.SearchObservedResources(t.Context(), "cart", 1, ObservedResourceScope{})
+	require.NoError(t, err)
+	require.Len(t, result.Hits, 1)
+	require.Equal(t, "cart-worker", result.Hits[0].ID)
+	denied.Store(false)
+	require.Empty(t, searchObserved(t, service, "cart", ObservedResourceScope{ConnectionID: first.Target.Route.Connection, ID: "cart"}).Hits)
+}
+
+func TestInventoryProofScopeQuotaDoesNotRetainEmptyDiagnostics(t *testing.T) {
+	ctrl, _, provider, wide := sourceTestFixture(t, observedEvidenceScopedCatalog)
+	window := invocation.NewScope(invocation.TrustedUI)
+	ctx := window.Context(t.Context())
+	provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		page := observedEvidencePage()
+		page.Coverage = resourcev2.Coverage{Kind: "partial", Reason: "Some rows were unavailable."}
+		return page, nil
+	}
+	for i := range maxObservedInventoryScopes {
+		target := observedEvidenceNamespace(ctx, t, ctrl, wide, "diagnostic-"+strconv.Itoa(i))
+		run := inventoryProofStart(t, ctrl, window, target, 1)
+		inventoryProofRead(t, run, ctrl, window, target, nil)
+		run.Close()
+		require.Equal(t, inventoryRetainedCoverage{Partial: true}, run.ScopeCoverage())
+	}
+
+	provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		namespace := (*req.Target.Scope[0].Values)[0]
+		record := sourceTestRecord(req.Target, "cart-"+namespace, "instance")
+		record.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: namespace}}
+		return observedEvidencePage(record), nil
+	}
+	for i := range maxObservedInventoryScopes {
+		target := observedEvidenceNamespace(ctx, t, ctrl, wide, "retained-"+strconv.Itoa(i))
+		run := inventoryProofStart(t, ctrl, window, target, 1)
+		_, result := inventoryProofRead(t, run, ctrl, window, target, nil)
+		run.Close()
+		require.Equal(t, inventoryPageAdmission{Admitted: 1}, result)
+	}
+	overflow := observedEvidenceNamespace(ctx, t, ctrl, wide, "overflow")
+	run := inventoryProofStart(t, ctrl, window, overflow, 1)
+	_, result := inventoryProofRead(t, run, ctrl, window, overflow, nil)
+	run.Close()
+	require.Equal(t, inventoryPageAdmission{Omitted: 1, ScopeLimited: true}, result)
+
+	target := observedEvidenceNamespace(ctx, t, ctrl, wide, "retained-0")
+	run = inventoryProofStart(t, ctrl, window, target, 1)
+	_, result = inventoryProofRead(t, run, ctrl, window, target, nil)
+	run.Close()
+	require.Equal(t, inventoryPageAdmission{Admitted: 1}, result, "scope pressure cannot block an existing scope refresh")
+}

@@ -72,16 +72,16 @@ func (w *terminalNativeWindow) closes() {
 // terminalPages stands for Wails' registry of connected pages.
 type terminalPages struct {
 	mu   sync.Mutex
-	open map[string]bool
+	open map[string]application.Window
 }
 
-func (p *terminalPages) set(client string, connected bool) {
+func (p *terminalPages) set(client string, window application.Window) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.open[client] = connected
+	p.open[client] = window
 }
 
-func (p *terminalPages) connected(client string) bool {
+func (p *terminalPages) window(client string) application.Window {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.open[client]
@@ -109,8 +109,8 @@ func newTerminalFixture(t *testing.T) *terminalFixture {
 func newTerminalFixtureLogged(t *testing.T, logger logging.Logger) *terminalFixture {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
-	pages := &terminalPages{open: map[string]bool{}}
-	realm := invocation.NewWindowRealm(nil, invocation.WithPageSweep(pages.connected, 5*time.Millisecond))
+	pages := &terminalPages{open: make(map[string]application.Window)}
+	realm := invocation.NewWindowRealm(nil, invocation.WithPageSweep(pages.window, 5*time.Millisecond))
 	ctrl, ok := NewController(logger, nil, nil).(*controller)
 	require.True(t, ok)
 	fx := &terminalFixture{t: t, ctrl: ctrl, pages: pages, realm: realm, wrapper: &ServiceWrapper{Ctrl: ctrl, Realm: realm}}
@@ -128,7 +128,7 @@ func newTerminalFixtureLogged(t *testing.T, logger logging.Logger) *terminalFixt
 func (fx *terminalFixture) page(id uint) *terminalPage {
 	fx.t.Helper()
 	page := &terminalPage{id: id, client: "page-" + strconv.FormatUint(uint64(id), 10)}
-	fx.pages.set(page.client, true)
+	fx.pages.set(page.client, page)
 	return page
 }
 
@@ -295,7 +295,7 @@ func TestCreateTerminalRefusesAWindowThatIsAlreadyRetired(t *testing.T) {
 	fx := newTerminalFixture(t)
 	page := fx.page(3)
 	info := fx.open(page, terminal.Options{})
-	fx.pages.set(page.client, false)
+	fx.pages.set(page.client, nil)
 	require.Eventually(t, func() bool { return len(fx.ctrl.terminalManager.ListSessions()) == 0 }, 20*time.Second, 5*time.Millisecond)
 	// The list leaves a session out as soon as it is ending, not when its shell is reaped: the test ends with no shell of its own left alive,
 	// so the next test counts the children of the process on a clean table.
@@ -381,7 +381,7 @@ func TestHundredTerminalsAcrossTwentyRetiredPagesLeaveNoShellAlive(t *testing.T)
 	require.Len(t, fx.ctrl.terminalManager.ListSessions(), 102)
 
 	for _, page := range pages {
-		fx.pages.set(page.client, false)
+		fx.pages.set(page.client, nil)
 	}
 	require.Eventually(t, func() bool { return allGone(pids) }, 60*time.Second, 10*time.Millisecond,
 		"%d of the 100 shells are still alive", aliveOf(pids))
@@ -453,7 +453,7 @@ func TestAWindowRetiredWhileItsTerminalStartsLeavesNoShell(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			time.Sleep(time.Duration(rand.IntN(25)) * time.Millisecond)
-			fx.pages.set(page.client, false)
+			fx.pages.set(page.client, nil)
 		}()
 		wg.Wait()
 	}

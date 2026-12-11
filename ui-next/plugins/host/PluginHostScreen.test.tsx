@@ -1,4 +1,4 @@
-import { Browser } from '@omniviewdev/runtime/runtime';
+import { Browser, type Call } from '@omniviewdev/runtime/runtime';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { useContext } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -41,6 +41,7 @@ const world = vi.hoisted(() => {
     openExternal: vi.fn<(...args: unknown[]) => Promise<void>>(),
     /** The runtime's `Events.On`, which the screen's lifecycle listeners and its networker's closed feed subscribe through. */
     on: vi.fn<(name: string, callback: (event: { readonly data?: unknown }) => void) => () => void>(),
+    attachInventory: vi.fn<() => Promise<unknown>>(),
     /** The host's answer to a question of its own settings, which the screen's switches of extension points ask. */
     settings: vi.fn<() => Promise<unknown>>(),
     /** The host's `OpenSettings` of the runtime's window client, which the screen's way to show the Settings window calls through to. */
@@ -76,13 +77,23 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
   },
 }));
 
-vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  Window: { Name: async () => Promise.resolve('main'), Close: async () => Promise.resolve() },
-  Events: { On: (name: string, callback: (event: { readonly data?: unknown }) => void) => world.on(name, callback) },
-  // eslint-disable-next-line @typescript-eslint/naming-convention -- the runtime names its browser call `OpenURL`
-  Browser: { OpenURL: vi.fn() }, // a direct call of it is a failure of the tests below
-}));
+vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => {
+  const runtime = await importOriginal<Record<string, unknown> & { Call: typeof Call }>();
+  return {
+    ...runtime,
+    Call: {
+      ...runtime.Call,
+      // eslint-disable-next-line @typescript-eslint/promise-function-async -- An async wrapper loses the binding promise's cancel method.
+      ByName: (name: string, ...args: unknown[]) => name.endsWith('.EstateInventoryBinding.AttachEstateInventory')
+        ? Object.assign(world.attachInventory(), { cancel: async () => Promise.resolve() })
+        : runtime.Call.ByName(name, ...args),
+    },
+    Window: { Name: async () => Promise.resolve('main'), Close: async () => Promise.resolve() },
+    Events: { On: (name: string, callback: (event: { readonly data?: unknown }) => void) => world.on(name, callback) },
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- the runtime names its browser call `OpenURL`
+    Browser: { OpenURL: vi.fn() }, // a direct call of it is a failure of the tests below
+  };
+});
 
 vi.mock('../../shell/panel/terminal/localShell', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), restoreLocalTerminals: vi.fn(), attachLocalTerminal: vi.fn(), localRestartTarget: vi.fn() }));
 vi.mock('../../shell/panel/terminal/terminalChannel', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), loadAppTerminalChannels: vi.fn() }));
@@ -112,6 +123,8 @@ beforeEach(() => {
   world.close.mockReset();
   world.on.mockReset();
   world.on.mockImplementation(() => () => undefined);
+  world.attachInventory.mockReset();
+  world.attachInventory.mockResolvedValue(undefined);
   world.settings.mockReset();
   world.openSettings.mockReset();
   world.settings.mockResolvedValue({ categories: {} });
@@ -142,6 +155,27 @@ async function turns(): Promise<void> {
     await Promise.resolve();
   }
 }
+
+it('draws the shell while background resource inventory cannot answer', async () => {
+  world.attachInventory.mockReturnValue(new Promise<never>(() => undefined));
+  render(<PluginHostScreen />);
+  await waitFor(() => {
+    expect(drawn()).toBeDefined();
+  });
+  expect(world.attachInventory).toHaveBeenCalledOnce();
+});
+
+it('attaches after a browser socket registers late', async () => {
+  vi.useFakeTimers();
+  world.attachInventory.mockResolvedValueOnce(true).mockResolvedValue(false);
+  render(<PluginHostScreen />);
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1_000);
+  });
+
+  expect(world.attachInventory).toHaveBeenCalledTimes(2);
+});
 
 describe('the terminal channels the screen gives the Terminal tool', () => {
   it('are loaded from the tab\'s storage once, before the host is drawn, and the host is drawn with them', async () => {
