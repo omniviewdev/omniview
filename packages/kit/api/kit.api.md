@@ -4291,6 +4291,7 @@ export type WorkspaceToolbarProps = {
     readonly label: string;
     readonly children: ReactNode;
     readonly end?: ReactNode;
+    readonly endSizing?: 'natural' | 'remaining';
 } & DataAttributes;
 
 // @public
