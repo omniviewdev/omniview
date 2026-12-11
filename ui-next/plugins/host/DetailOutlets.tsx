@@ -252,7 +252,7 @@ function DetailOutlets({ strip, owner, hostTab, ...host }: Pick<DetailHost, 'rou
     }} />}>
       <TabPanel id={strip.id} selected={selectedId} data-extension-slot={selected !== undefined || selectedHost ? undefined : overview?.requests.map(request => request.point).join(' ')}>
         {selectedHost ? hostTab?.panel : selected && point ? <ExtensionView key={`${point.placement.generation}/${selected.binding.generation}`} placement={point.placement} binding={selected.binding}
-          root={selected.binding.read ? ownData(host.source.view, 'extensionRoot') : undefined} />
+          root={selected.binding.read ? ownData(host.source.view, 'extensionRoot') as ExtensionRootV1 | undefined : undefined} />
           : strip.panel(scope && overview && <OverviewOutlets key={strip.selected} scope={scope} overview={overview} strip={strip} />)}
       </TabPanel>
     </ViewFrame>
