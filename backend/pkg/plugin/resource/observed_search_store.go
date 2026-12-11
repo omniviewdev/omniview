@@ -43,6 +43,7 @@ type observedSearchStore struct {
 	actors          map[string]*observedSearchActor
 	expiry          list.List // Earliest expiry first, across all actors.
 	routeClocks     map[observedSearchRouteKey]*observedSearchRouteClock
+	scopeClocks     map[observedSearchScopeClockKey]*observedSearchScopeClock
 	removalVersions int
 	liveOmissions   int
 	cost            int
@@ -58,6 +59,7 @@ type observedSearchActor struct {
 	routes       map[observedSearchRouteKey]*observedSearchRoute
 	donors       observedSearchDonors
 	cost         int
+	scopeCount   int // Indexable scopes, excluding live omission markers.
 	omittedUntil time.Time
 }
 
@@ -88,6 +90,7 @@ type observedSearchScope struct {
 	rows          int
 	limitedUntil  time.Time
 	liveOmissions map[string]observedSearchOmittedMembers
+	omissionOnly  bool
 }
 
 type observedSearchEvidence struct {
@@ -197,15 +200,19 @@ func (st *observedSearchStore) dropRouteLocked(pluginID, connectionID string) {
 		for key, scope := range actor.scopes {
 			if key.pluginID == pluginID && (connectionID == "" || key.connectionID == connectionID) {
 				st.clearScopeOmissionsLocked(scope)
-				delete(actor.scopes, key)
+				actor.deleteScopeLocked(scope)
 			}
 		}
 	}
 }
 
-func (st *observedSearchStore) denyQuery(owner string, target invocation.Target, catalog observedSearchCatalog) {
+func (st *observedSearchStore) denyQuery(owner string, target invocation.Target, catalog observedSearchCatalog, read *observedSearchRouteRead) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	route := observedSearchRouteKey{target.Provider, target.Connection}
+	if !st.retireDeniedScopeLocked(read, route, owner, target.ResourceType, target.Scope[invocationAuthority], target.Scope["query-scope"]) {
+		return
+	}
 	actor := st.actors[owner]
 	if actor == nil {
 		return
@@ -410,11 +417,11 @@ func (st *observedSearchStore) dropScopeLocked(actor *observedSearchActor, scope
 		return
 	}
 	st.clearScopeOmissionsLocked(scope)
-	route := actor.routes[scope.key.routeKey()]
-	if route == nil {
-		delete(actor.scopes, scope.key)
+	if scope.rows == 0 {
+		actor.deleteScopeLocked(scope)
 		return
 	}
+	route := actor.routes[scope.key.routeKey()]
 	for row := route.oldest; row != nil; {
 		next := row.newer
 		if row.finite != nil && row.finite.scope == scope {
@@ -430,7 +437,7 @@ func (st *observedSearchStore) dropScopeLocked(actor *observedSearchActor, scope
 		}
 		row = next
 	}
-	delete(actor.scopes, scope.key)
+	actor.deleteScopeLocked(scope)
 }
 
 func (st *observedSearchStore) pruneLocked(now time.Time) {
@@ -498,7 +505,17 @@ func (a *observedSearchActor) releaseScopeLocked(scope *observedSearchScope) {
 
 func (a *observedSearchActor) removeUnusedScopeLocked(scope *observedSearchScope) {
 	if scope.rows == 0 && scope.limitedUntil.IsZero() && len(scope.liveOmissions) == 0 {
-		delete(a.scopes, scope.key)
+		a.deleteScopeLocked(scope)
+	}
+}
+
+func (a *observedSearchActor) deleteScopeLocked(scope *observedSearchScope) {
+	if a.scopes[scope.key] != scope {
+		return
+	}
+	delete(a.scopes, scope.key)
+	if !scope.omissionOnly {
+		a.scopeCount--
 	}
 }
 
@@ -511,25 +528,30 @@ func (a *observedSearchActor) replaceSearchEvidence(current *observedSearchEvide
 }
 
 func (a *observedSearchActor) scopeLocked(now time.Time, key observedSearchScopeKey) *observedSearchScope {
-	if scope := a.scopes[key]; scope != nil {
+	scope := a.scopes[key]
+	if scope != nil && !scope.omissionOnly {
 		return scope
 	}
-	if len(a.scopes) >= maxObservedSearchScopes {
+	if a.scopeCount >= maxObservedSearchScopes {
 		a.pruneScopesLocked(now)
-		if len(a.scopes) >= maxObservedSearchScopes {
+		if a.scopeCount >= maxObservedSearchScopes {
 			return nil
 		}
 	}
-	scope := new(observedSearchScope)
-	scope.key = key
+	if scope == nil {
+		scope = new(observedSearchScope)
+		scope.key = key
+	}
+	scope.omissionOnly = false
 	a.scopes[key] = scope
+	a.scopeCount++
 	return scope
 }
 
 func (a *observedSearchActor) pruneScopesLocked(now time.Time) {
-	for key, scope := range a.scopes {
+	for _, scope := range a.scopes {
 		if scope.rows == 0 && !scope.limited(now) {
-			delete(a.scopes, key)
+			a.deleteScopeLocked(scope)
 		}
 	}
 }
@@ -555,6 +577,10 @@ func observedSearchScopeValue(ref resourcev2.ResourceReference) string {
 
 func (st *observedSearchStore) upsertLocked(actor *observedSearchActor, proof observedSearchEvidence, now time.Time, live bool, addressKey string, ref resourcev2.ResourceReference) {
 	scope := proof.scope
+	if scope.omissionOnly {
+		st.omitLiveMemberLocked(proof, addressKey, ref.Incarnation)
+		return
+	}
 	key := scope.key
 	address := observedSearchAddress{pluginID: key.pluginID, connectionID: key.connectionID, addressKey: addressKey}
 	old := actor.byAddress[address]
@@ -600,9 +626,6 @@ func (st *observedSearchStore) refreshLocked(row *observedSearchRecord, proof ob
 	proof.name = row.name
 	row.actor.replaceSearchEvidence(&row.observedSearchEvidence, proof)
 	if live {
-		if row.finite != nil {
-			st.discardFiniteLocked(row)
-		}
 		st.accountLiveMemberLocked(proof.scope, proof.source, row.address.addressKey, nil)
 		st.clearExpiryLocked(row)
 	} else {

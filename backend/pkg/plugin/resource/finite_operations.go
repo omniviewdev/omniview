@@ -271,7 +271,7 @@ func (c *controller) Enumerate(ctx context.Context, pluginID string, input HostE
 	if !ok {
 		return _result, resourcev2.NewError("UNSUPPORTED", "Enumeration is not supported.")
 	}
-	searchRead := c.beginObservedSearchRead(ctx, pluginID, request.Target.Route)
+	searchRead := c.beginObservedSearchRead(ctx, pluginID, request.Target)
 	defer func() { c.searchObservations.endRouteRead(searchRead) }()
 	beforeCatalog := c.observedSearchCatalogState(ctx, pluginID, generation, request.Target.Route)
 	ctx, descriptor, err := c.admitOperationCatalog(ctx, pluginID, provider, generation, request.Target.Route, request.Target.Authority, request.Target.Provider, request)
@@ -338,7 +338,7 @@ func (c *controller) NativeQuery(ctx context.Context, pluginID string, input Hos
 	if !ok {
 		return _result, resourcev2.NewError("UNSUPPORTED", "Native query is not supported.")
 	}
-	searchRead := c.beginObservedSearchRead(ctx, pluginID, request.Target.Route)
+	searchRead := c.beginObservedSearchRead(ctx, pluginID, request.Target)
 	defer func() { c.searchObservations.endRouteRead(searchRead) }()
 	beforeCatalog := c.observedSearchCatalogState(ctx, pluginID, generation, request.Target.Route)
 	ctx, descriptor, err := c.admitOperationCatalog(ctx, pluginID, provider, generation, request.Target.Route, request.Target.Authority, request.Target.Provider, request)

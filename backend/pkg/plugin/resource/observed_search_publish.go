@@ -73,13 +73,14 @@ func (c *controller) searchActor(ctx context.Context) *observedSearchActor {
 	return c.searchObservations.attach(request.Principal())
 }
 
-func (c *controller) beginObservedSearchRead(ctx context.Context, pluginID string, route resourcev2.AccessRoute) observedSearchRouteRead {
+func (c *controller) beginObservedSearchRead(ctx context.Context, pluginID string, target resourcev2.ReadTarget) observedSearchRouteRead {
 	request, ok := invocation.FromContext(ctx)
 	if !ok || request.Principal().Origin() != invocation.TrustedUI {
 		var empty observedSearchRouteRead
 		return empty
 	}
-	return c.searchObservations.beginRouteRead(pluginID, route.Connection)
+	scope := observedSearchScopeDigest(request.Principal().Owner(), target.Type, target.Authority, encodeInvocationQueryScope(target.Scope))
+	return c.searchObservations.beginTrackedRouteRead(observedSearchRouteKey{pluginID, target.Route.Connection}, &scope)
 }
 
 func observedSearchKey(pluginID string, target resourcev2.ReadTarget, operation string, admission catalogAdmission, catalog observedSearchCatalog, kindName string) observedSearchScopeKey {
@@ -127,7 +128,13 @@ func (c *controller) observeSearchPage(ctx context.Context, pluginID string, gen
 	st := &c.searchObservations
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	st.noteRouteSuccessLocked(key.routeKey())
+	if read.retiredLocked() {
+		return
+	}
+	owner := request.Principal().Owner()
+	if read.scope != nil {
+		st.noteSearchSuccessLocked(key, owner)
+	}
 	if actor == nil {
 		return
 	}
@@ -139,14 +146,16 @@ func (c *controller) observeSearchPage(ctx context.Context, pluginID string, gen
 	if scope == nil {
 		return
 	}
-	if read.clock == nil || read.clock.floor > read.removal {
+	// Missing ordering evidence is a coverage limit, never permission to
+	// publish a page that may have crossed retirement.
+	if read.scope == nil || read.clock.floor > read.removal {
 		scope.limitedUntil = now.Add(observedSearchTTL)
 		return
 	}
 	for i := range page.Records {
 		row := &page.Records[i]
 		ref := row.Record.Reference
-		if read.removedLocked(request.Principal().Owner(), row.AddressKey, ref.Incarnation) {
+		if read.removedLocked(owner, row.AddressKey, ref.Incarnation) {
 			continue
 		}
 		proof := observedSearchEvidence{scope: scope, name: ref.Address.ID, representation: row.Record.Representation.ID, source: ""}
@@ -171,7 +180,7 @@ func (c *controller) observeSearchPageFailure(ctx context.Context, pluginID stri
 	if stopped {
 		c.searchObservations.dropRouteIfUnchanged(read)
 	} else {
-		c.searchObservations.denyQuery(request.Principal().Owner(), readTarget(pluginID, target), catalog)
+		c.searchObservations.denyQuery(request.Principal().Owner(), readTarget(pluginID, target), catalog, &read)
 	}
 }
 
@@ -235,7 +244,7 @@ func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed
 	defer st.mu.Unlock()
 	// Replaying a cached snapshot for a newly attached view is not new IO.
 	if allowed && committed {
-		st.noteRouteSuccessLocked(key.routeKey())
+		st.noteSearchSuccessLocked(key, s.owner)
 	}
 	actor := s.searchOwner
 	if actor == nil {
@@ -253,7 +262,7 @@ func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed
 	if !current {
 		return
 	}
-	scope := s.searchOwner.batchScopeLocked(now, key)
+	scope := actor.batchWatchScopeLocked(now, key, s.mode == resourcev2.SourceModeSnapshotAndUpdates)
 	if scope == nil {
 		return
 	}
@@ -285,30 +294,38 @@ func (s *sourceSession) observeSearchChangesLocked(frame sourceFrameContext, ups
 		}
 		return
 	}
-	st.noteRouteSuccessLocked(key.routeKey())
-	// A removal does not need space for a new scope. Apply every admitted
-	// removal at an address unless the final change left an upsert there.
+	st.noteSearchSuccessLocked(key, s.owner)
+	canObserve := actor != nil && actor == s.searchOwner && len(upserts) != 0
 	for _, remove := range removes {
-		if touched[remove.addressKey] == nil {
-			st.recordRemovalLocked(key.routeKey(), s.owner, remove)
-			if actor != nil {
-				st.removeObservedMemberLocked(actor, key, s.generation, remove)
-			}
+		// A deletion also fences older pages when this frame replaces it.
+		st.recordRemovalLocked(key.routeKey(), s.owner, remove)
+		if actor != nil && (!canObserve || touched[remove.addressKey] == nil) {
+			st.removeObservedMemberLocked(actor, key, s.generation, remove)
 		}
 	}
-	if s.searchOwner == nil || len(upserts) == 0 {
+	if !canObserve {
 		return
 	}
-	now, current := st.beginBatchLocked(s.searchOwner)
-	if !current {
-		return
+	now := time.Now()
+	st.pruneLocked(now)
+	scope := actor.batchWatchScopeLocked(now, key, s.mode == resourcev2.SourceModeSnapshotAndUpdates)
+	if scope == nil || scope.omissionOnly {
+		st.removeUnpublishedReplacementsLocked(actor, key, s.generation, touched, removes)
 	}
-	scope := s.searchOwner.batchScopeLocked(now, key)
 	if scope == nil {
 		return
 	}
 	for _, member := range upserts {
 		s.observeSearchMemberLocked(st, scope, now, member.header)
+	}
+}
+
+// If this view cannot index a replacement, still apply its explicit deletion.
+func (st *observedSearchStore) removeUnpublishedReplacementsLocked(actor *observedSearchActor, key observedSearchScopeKey, source string, touched map[string]*sourceMember, removes []observedSearchRemoval) {
+	for _, remove := range removes {
+		if touched[remove.addressKey] != nil {
+			st.removeObservedMemberLocked(actor, key, source, remove)
+		}
 	}
 }
 
@@ -354,6 +371,6 @@ func (s *sourceSession) denySearchSourceLocked() {
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	if key, ok := s.searchScopeKey(s.ctx); ok {
-		c.searchObservations.denyQuery(s.owner, key.target(), key.catalog)
+		c.searchObservations.denyQuery(s.owner, key.target(), key.catalog, nil)
 	}
 }

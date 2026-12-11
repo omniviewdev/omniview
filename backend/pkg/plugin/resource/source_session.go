@@ -88,10 +88,11 @@ type sourceSession struct {
 	visualLinksChanged bool
 	visualDemandSeen   bool
 	// Search retains only admitted names and exact references, not source rows.
-	searchOwner     *observedSearchActor
-	searchCatalog   observedSearchCatalog
-	searchKindName  string
-	searchSensitive bool
+	searchOwner      *observedSearchActor
+	searchCatalog    observedSearchCatalog
+	searchKindName   string
+	searchSensitive  bool
+	searchResnapshot bool
 }
 
 func (s *sourceSession) updateCount() {
@@ -207,10 +208,10 @@ func (s *sourceSession) run() {
 		s.mu.Unlock()
 		return
 	}
-	s.startLocked()
+	s.startLocked(nil)
 	s.mu.Unlock()
 }
-func (s *sourceSession) startLocked() {
+func (s *sourceSession) startLocked(refresh *sourceSearchRefresh) {
 	if s.closed {
 		return
 	}
@@ -219,6 +220,7 @@ func (s *sourceSession) startLocked() {
 	}
 	s.dropSearchSourceLocked()
 	s.searchCatalog.revision, s.searchCatalog.changes = "", 0
+	s.searchResnapshot = refresh != nil
 	generation := uuid.NewString()
 	s.generation = generation
 	s.admission = nil
@@ -227,15 +229,27 @@ func (s *sourceSession) startLocked() {
 	s.staging = make(map[string]sourceMember)
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.generationCancel = cancel
+	if refresh != nil {
+		ctx = context.WithValue(ctx, sourceSearchRefreshKey{}, refresh)
+	}
 	done := make(chan struct{})
 	s.done = done
 	s.status.Continuity = ""
 	s.status.Coverage = nil
 	s.statusLocked("opening", nil)
 	binding := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
-	req := resourcev2.SourceOpenRequest{SessionID: uuid.NewString(), Generation: generation, Target: s.target, Mode: s.mode, Acquisition: resourcev2.SourceAcquisition{Kind: resourcev2.SourceAcquisitionEnumerate}, Limits: resourcev2.SourceLimits{MaxFrameBytes: defaultSourceMaxFrameBytes, MaxBatchItems: defaultSourceMaxBatchItems}, Binding: resourcev2.RepresentationBinding{Representation: binding.Representation}}
+	req := s.sourceOpenRequest(binding, uuid.NewString(), generation)
 	s.sessionID = req.SessionID
 	go s.receive(ctx, req, done, s.opener, s.pluginGeneration)
+}
+
+func (s *sourceSession) sourceOpenRequest(binding sourceBinding, sessionID, generation string) resourcev2.SourceOpenRequest {
+	return resourcev2.SourceOpenRequest{
+		SessionID: sessionID, Generation: generation, Target: s.target, Mode: s.mode,
+		Acquisition: resourcev2.SourceAcquisition{Kind: resourcev2.SourceAcquisitionEnumerate, Language: "", Query: nil},
+		Limits:      resourcev2.SourceLimits{MaxFrameBytes: defaultSourceMaxFrameBytes, MaxBatchItems: defaultSourceMaxBatchItems},
+		Binding:     resourcev2.RepresentationBinding{Representation: binding.Representation},
+	}
 }
 
 func (s *sourceSession) sourceCatalog(ctx context.Context, request resourcev2.SourceOpenRequest, binding sourceBinding) (resourcev2.Catalog, resourcev2.ResourceType, error) {
@@ -284,14 +298,7 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 	}
 	defer cleanup()
 	binding := ctx.Value(sourceBindingKey{}).(sourceBinding)
-	searchCatalog := c.observedSearchCatalogState(operationCtx, s.pluginID, expected, request.Target.Route)
-	catalog, descriptor, err := s.sourceCatalog(operationCtx, request, binding)
-	if err == nil {
-		// Each dispatch pins its exact admitted observation. The source lifetime
-		// remains fenced by the original native epoch and selected contract.
-		ctx = resourcev2.WithCatalogRevision(operationCtx, catalog.Revision)
-		searchCatalog = c.observedSearchCatalogFor(ctx, s.pluginID, expected, request.Target.Route)
-	}
+	ctx, descriptor, searchCatalog, err := s.sourceStreamCatalog(operationCtx, request, expected, binding)
 	s.mu.Lock()
 	if s.closed || s.generation != request.Generation {
 		s.mu.Unlock()
@@ -299,9 +306,10 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 	}
 	// A denial before the snapshot must still be bound to this attempt.
 	s.searchCatalog = searchCatalog
+	searchResnapshot := s.searchResnapshot
 	s.mu.Unlock()
 	if err != nil {
-		if resourcev2.ErrorCode(err) == "RESET_REQUIRED" {
+		if !searchResnapshot && resourcev2.ErrorCode(err) == scopeCodeResetRequired {
 			s.invalidateBinding(request.Generation, expected, binding.Epoch)
 		} else {
 			s.receiveError(request.Generation, err)
@@ -446,12 +454,15 @@ func (s *sourceSession) receive(ctx context.Context, request resourcev2.SourceOp
 			}
 			return terminal, false
 		}()
+		checkBinding := rebind && !s.searchResnapshot
 		if rebind {
 			s.retireMismatchedBindingLocked("Source binding does not match the current catalog.")
 		}
 		s.mu.Unlock()
 		if rebind {
-			s.checkBindingMismatch(operationCtx, request, expected, binding)
+			if checkBinding {
+				s.checkBindingMismatch(operationCtx, request, expected, binding)
+			}
 			return
 		}
 		if terminal {
@@ -543,7 +554,7 @@ func (s *sourceSession) receiveError(generation string, err error) {
 			return
 		}
 	}
-	if code == "RESET_REQUIRED" || errors.Is(err, io.EOF) || (s.autoReopening && sourceTransientError(code)) {
+	if !s.searchResnapshot && (code == "RESET_REQUIRED" || errors.Is(err, io.EOF) || s.autoReopening && sourceTransientError(code)) {
 		s.resetLocked("Source continuity lost.")
 		return
 	}
@@ -644,7 +655,7 @@ func (s *sourceSession) resetLocked(message string) {
 				)
 			}
 			s.autoReopening = true
-			s.startLocked()
+			s.startLocked(nil)
 		}
 	}()
 }
@@ -654,6 +665,10 @@ func (s *sourceSession) refresh() {
 	if s.closed {
 		return
 	}
+	s.refreshLocked(nil)
+}
+
+func (s *sourceSession) refreshLocked(refresh *sourceSearchRefresh) {
 	s.attempts = nil
 	s.autoReopening = false
 	if s.generationCancel != nil {
@@ -667,7 +682,7 @@ func (s *sourceSession) refresh() {
 		v.resetLocked("sourceReset", "Source refreshed.")
 		v.syncLocked("")
 	}
-	s.startLocked()
+	s.startLocked(refresh)
 }
 
 // Caller holds both coordinator and session locks.
@@ -693,7 +708,7 @@ func (s *sourceSession) rebindLocked(target resourcev2.ReadTarget, opener resour
 	for _, v := range s.views {
 		v.resetLocked("sourceReset", "Source binding changed.")
 	}
-	s.startLocked()
+	s.startLocked(nil)
 }
 
 // Caller holds both coordinator and session locks.
@@ -870,6 +885,7 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 	s.trackReadReplacementLocked(exhausted, provenance)
 	replaced := s.visualReplaceLocked()
 	s.replaceSnapshotLocked(exhausted, provenance)
+	s.searchResnapshot = false
 	s.observeSearchSnapshotLocked(frame)
 	c.pluginsMu.RUnlock()
 	s.visualSnapshotLocked(replaced, exhausted)

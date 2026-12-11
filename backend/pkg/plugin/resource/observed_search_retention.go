@@ -165,6 +165,25 @@ func (st *observedSearchStore) reclaimRouteRowsLocked(donor *observedSearchRoute
 	}
 }
 
+// A full indexable-scope budget must not turn a synchronized watch into a
+// finite omission. Retain only missing identities until the source accounts
+// for them. These scopes require a live view and are bounded by that view cap.
+func (a *observedSearchActor) batchWatchScopeLocked(now time.Time, key observedSearchScopeKey, live bool) *observedSearchScope {
+	if !live || len(key.queryScope) > maxObservedSearchKeyBytes {
+		return a.batchScopeLocked(now, key)
+	}
+	if scope := a.scopeLocked(now, key); scope != nil {
+		return scope
+	}
+	if scope := a.scopes[key]; scope != nil {
+		return scope
+	}
+	scope := new(observedSearchScope)
+	scope.key, scope.omissionOnly = key, true
+	a.scopes[key] = scope
+	return scope
+}
+
 // Index no bodies or references for missing members. If the bounded identity
 // budget fills, the affected source stays limited until rebuilt or retired.
 type observedSearchOmittedMembers map[[sha256.Size]byte][sha256.Size]byte

@@ -1,29 +1,37 @@
 package resource
 
-import "crypto/sha256"
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"io"
+)
 
 // Keep clocks only for routes with a read that can still publish or invalidate
 // search evidence. Watch commits do not allocate a route clock on their own.
 type observedSearchRouteClock struct {
-	reads, pages            int
-	success, removal, floor uint64
-	removals                map[observedSearchRemovalKey]observedSearchRemovalVersion
+	reads, pages, scopes                int
+	success, retirement, removal, floor uint64
+	removals                            map[observedSearchRemovalKey]observedSearchRemovalVersion
 }
 
 type observedSearchRouteRead struct {
-	key     observedSearchRouteKey
-	clock   *observedSearchRouteClock
-	success uint64
-	removal uint64
-	page    bool
+	key                                           observedSearchRouteKey
+	clock                                         *observedSearchRouteClock
+	scope                                         *observedSearchScopeClock
+	success, retirement, scopeRetirement, removal uint64
+	page                                          bool
 }
 
 func (st *observedSearchStore) beginRouteRead(pluginID, connectionID string) observedSearchRouteRead {
+	return st.beginTrackedRouteRead(observedSearchRouteKey{pluginID, connectionID}, nil)
+}
+
+func (st *observedSearchStore) beginTrackedRouteRead(key observedSearchRouteKey, scope *[sha256.Size]byte) observedSearchRouteRead {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	var read observedSearchRouteRead
-	read.key = observedSearchRouteKey{pluginID, connectionID}
-	clock := st.routeClocks[read.key]
+	read.key = key
+	clock := st.routeClocks[key]
 	if clock == nil {
 		if len(st.routeClocks) >= maxObservedSearchRows {
 			return read
@@ -32,10 +40,16 @@ func (st *observedSearchStore) beginRouteRead(pluginID, connectionID string) obs
 			st.routeClocks = make(map[observedSearchRouteKey]*observedSearchRouteClock)
 		}
 		clock = new(observedSearchRouteClock)
-		st.routeClocks[read.key] = clock
+		st.routeClocks[key] = clock
 	}
 	clock.reads++
-	read.clock, read.success = clock, clock.success
+	read.clock, read.success, read.retirement = clock, clock.success, clock.retirement
+	if scope != nil {
+		read.scope = st.beginScopeReadLocked(clock, observedSearchScopeClockKey{route: key, scope: *scope})
+		if read.scope != nil {
+			read.scopeRetirement = read.scope.retirement
+		}
+	}
 	return read
 }
 
@@ -48,7 +62,10 @@ func (st *observedSearchStore) beginRoutePage(read *observedSearchRouteRead) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	read.clock.pages++
-	read.success, read.removal, read.page = read.clock.success, read.clock.removal, true
+	read.success, read.retirement, read.removal, read.page = read.clock.success, read.clock.retirement, read.clock.removal, true
+	if read.scope != nil {
+		read.scopeRetirement = read.scope.retirement
+	}
 }
 
 func (st *observedSearchStore) endRouteRead(read observedSearchRouteRead) {
@@ -58,6 +75,13 @@ func (st *observedSearchStore) endRouteRead(read observedSearchRouteRead) {
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	if scope := read.scope; scope != nil {
+		scope.reads--
+		if scope.reads == 0 {
+			delete(st.scopeClocks, scope.key)
+			clock.scopes--
+		}
+	}
 	if read.page {
 		clock.pages--
 		if clock.pages == 0 {
@@ -70,9 +94,20 @@ func (st *observedSearchStore) endRouteRead(read observedSearchRouteRead) {
 	}
 }
 
-func (st *observedSearchStore) noteRouteSuccessLocked(key observedSearchRouteKey) {
-	if clock := st.routeClocks[key]; clock != nil {
-		clock.success++
+func (read observedSearchRouteRead) retiredLocked() bool {
+	return read.clock != nil && read.clock.retirement != read.retirement ||
+		read.scope != nil && read.scope.retirement != read.scopeRetirement
+}
+
+func (st *observedSearchStore) noteSearchSuccessLocked(key observedSearchScopeKey, owner string) {
+	route := key.routeKey()
+	clock := st.routeClocks[route]
+	if clock == nil {
+		return
+	}
+	clock.success++
+	if scope := st.findScopeClockLocked(route, owner, key.resourceKey, key.authority, key.queryScope); scope != nil {
+		scope.success = clock.success
 	}
 }
 
@@ -82,9 +117,75 @@ func (st *observedSearchStore) dropRouteIfUnchanged(read observedSearchRouteRead
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if read.clock.success == read.success {
+	if read.clock.success == read.success && read.clock.retirement == read.retirement {
+		read.clock.retirement++
 		st.dropRouteLocked(read.key.pluginID, read.key.connectionID)
 	}
+}
+
+// Scope clocks are subscribed only while native finite reads can still report
+// a denial. They match the query grant irrespective of which read published it.
+type observedSearchScopeClockKey struct {
+	route observedSearchRouteKey
+	scope [sha256.Size]byte
+}
+
+type observedSearchScopeClock struct {
+	key                 observedSearchScopeClockKey
+	reads               int
+	success, retirement uint64
+}
+
+func observedSearchScopeDigest(owner, resourceKey, authority, queryScope string) [sha256.Size]byte {
+	digest := sha256.New()
+	var length [binary.MaxVarintLen64]byte
+	for _, value := range [...]string{owner, resourceKey, authority, queryScope} {
+		n := binary.PutUvarint(length[:], uint64(len(value)))
+		_, _ = digest.Write(length[:n])
+		_, _ = io.WriteString(digest, value)
+	}
+	var sum [sha256.Size]byte
+	_ = digest.Sum(sum[:0])
+	return sum
+}
+
+func (st *observedSearchStore) beginScopeReadLocked(clock *observedSearchRouteClock, key observedSearchScopeClockKey) *observedSearchScopeClock {
+	scope := st.scopeClocks[key]
+	if scope == nil {
+		if len(st.scopeClocks) >= maxObservedSearchActors*maxObservedSearchScopes {
+			return nil
+		}
+		if st.scopeClocks == nil {
+			st.scopeClocks = make(map[observedSearchScopeClockKey]*observedSearchScopeClock)
+		}
+		scope = new(observedSearchScopeClock)
+		scope.key = key
+		st.scopeClocks[key] = scope
+		clock.scopes++
+	}
+	scope.reads++
+	return scope
+}
+
+func (st *observedSearchStore) findScopeClockLocked(route observedSearchRouteKey, owner, resourceKey, authority, queryScope string) *observedSearchScopeClock {
+	if clock := st.routeClocks[route]; clock == nil || clock.scopes == 0 {
+		return nil
+	}
+	key := observedSearchScopeClockKey{route: route, scope: observedSearchScopeDigest(owner, resourceKey, authority, queryScope)}
+	return st.scopeClocks[key]
+}
+
+func (st *observedSearchStore) retireDeniedScopeLocked(read *observedSearchRouteRead, route observedSearchRouteKey, owner, resourceKey, authority, queryScope string) bool {
+	if read != nil && read.scope != nil {
+		if read.scope.success > read.success || read.retiredLocked() {
+			return false
+		}
+		read.scope.retirement++
+	} else if scope := st.findScopeClockLocked(route, owner, resourceKey, authority, queryScope); scope != nil {
+		// Without captured ordering evidence, honor a native denial.
+		scope.retirement++
+	}
+	return true
 }
 
 // A canonical address carries the provider, authority, type and identity scope.

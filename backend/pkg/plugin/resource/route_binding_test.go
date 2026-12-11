@@ -365,6 +365,37 @@ func TestRouteBindingAReadThatWaitedForAFetchFromBeforeAnEventDoesNotUseWhatItRe
 	assert.Positive(t, bench.catalogReads.Load(), "and the plugin was asked for its catalog again")
 }
 
+func TestRouteBindingRetriesCatalogAuthorityConflict(t *testing.T) {
+	bench := smallReadBench(t)
+	old := bench.binding(t)
+	before := bench.catalogReads.Load()
+	bench.forgetBinding()
+	started, release := make(chan struct{}), make(chan struct{})
+	first := bench.ctrl.bindingFlights.DoChan("p1\x00"+reachFull, func() (any, error) {
+		close(started)
+		<-release
+		return nil, errCatalogRevisionChanged
+	})
+	<-started
+	type result struct {
+		bound *routeBinding
+		err   error
+	}
+	results := make(chan result, 1)
+	go func() {
+		bound, err := bench.ctrl.bindingOf(testInvocationContext(), "p1", bench.route())
+		results <- result{bound: bound, err: err}
+	}()
+	waitUntilBlockedIn(t, "(*controller).fetchBinding", 1)
+	close(release)
+	<-first
+	taken := <-results
+	require.NoError(t, taken.err)
+	require.NotSame(t, old, taken.bound)
+	require.Equal(t, old.revision, taken.bound.revision)
+	require.Equal(t, before+1, bench.catalogReads.Load(), "the conflict triggers one fresh provider acquisition")
+}
+
 // A binding belongs to the generation of the plugin that gave it, whatever else it says: one that a fetch from before the plugin
 // started again returns is not used, though its epoch, its native client and its revision are those of the generation that runs.
 func TestRouteBindingOfAnotherGenerationIsNotUsedWhateverItSays(t *testing.T) {

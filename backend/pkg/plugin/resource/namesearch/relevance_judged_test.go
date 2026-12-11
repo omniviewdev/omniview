@@ -476,28 +476,44 @@ func TestCanceledSearchReportsIncomplete(t *testing.T) {
 	}
 }
 
-// Cancel after the search observes its live context, without racing the read lock.
-type cancelAfterFirstErr struct {
+// Cancel after a chosen check observes the live context, without a timing race.
+type cancelAfterChecks struct {
 	context.Context
-	cancel context.CancelFunc
+	cancel    context.CancelFunc
+	remaining int
 }
 
-func (c cancelAfterFirstErr) Err() error {
+func (c *cancelAfterChecks) Err() error {
 	err := c.Context.Err()
-	c.cancel()
+	c.remaining--
+	if c.remaining == 0 {
+		c.cancel()
+	}
 	return err
 }
 
-func TestMissingFilterReportsCancellationAfterStart(t *testing.T) {
+func TestSearchReportsCancellationAtPostLockCheck(t *testing.T) {
+	i := New()
+	i.Upsert(Document{ID: "api", Name: "api-server"})
+	expectCanceledAfterChecks(t, i, Query{Text: "api"}, 1)
+}
+
+func TestMissingFilterReportsCancellationAfterLock(t *testing.T) {
 	i := New()
 	i.Upsert(Document{ID: "api", Name: "api-server", Kind: "Worker"})
 	q := Query{Text: "api kind:Missing"}
 	expectHits(t, i.Search(q))
+	// Let both entry and post-lock checks see nil; the missing filter must
+	// still return an incomplete result.
+	expectCanceledAfterChecks(t, i, q, 2)
+}
 
+func expectCanceledAfterChecks(t *testing.T, i *Index, q Query, checks int) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	r := i.SearchContext(cancelAfterFirstErr{ctx, cancel}, q)
+	r := i.SearchContext(&cancelAfterChecks{Context: ctx, cancel: cancel, remaining: checks}, q)
 	if !r.Limited || len(r.Hits) != 0 {
-		t.Fatalf("canceled search with an absent filter returned %+v", r)
+		t.Fatalf("search %q canceled after check %d returned %+v", q.Text, checks, r)
 	}
 }

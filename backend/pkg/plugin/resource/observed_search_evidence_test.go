@@ -366,3 +366,225 @@ func TestObservedSearchReclaimedLiveCoveragePersists(t *testing.T) {
 		require.False(t, removed.Limited, "the committed deletion accounts for the missing member")
 	})
 }
+
+func TestObservedSearchRetirementFencesInflightPages(t *testing.T) {
+	for _, tc := range []struct {
+		name, code string
+		native     bool
+	}{
+		{name: "enumerate-stop", code: scopeCodeConnectionNotStarted},
+		{name: "query-stop", code: scopeCodeConnectionNotStarted, native: true},
+		{name: "enumerate-denial", code: "FORBIDDEN"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, _, provider, target := sourceTestFixture(t)
+				owner := invocation.NewScope(invocation.TrustedUI)
+				ctx := owner.Context(t.Context())
+				service := NewObservedResourceSearch(ctrl, owner)
+				cart := sourceTestRecord(target.Target, "Cart", "same-object")
+				recovered := sourceTestRecord(target.Target, "Recovered", "current-object")
+				entered, release := make(chan struct{}), make(chan struct{})
+				var calls atomic.Int32
+				read := observedEvidenceRead(ctrl, provider.mockProvider, tc.native, func(resourcev2.ReadTarget) (resourcev2.SourcePage, error) {
+					switch calls.Add(1) {
+					case 1:
+						close(entered)
+						<-release
+						return observedEvidencePage(cart), nil
+					case 2:
+						return resourcev2.SourcePage{}, resourcev2.NewError(tc.code, "Native read retired.")
+					}
+					return observedEvidencePage(recovered), nil
+				})
+				done := make(chan error, 1)
+				go func() {
+					_, err := read(ctx, target)
+					done <- err
+				}()
+				<-entered
+				_, retireErr := read(ctx, target)
+				_, recoveryErr := read(ctx, target)
+				close(release)
+				require.Equal(t, tc.code, resourcev2.ErrorCode(retireErr))
+				require.NoError(t, <-done, "the first caller still receives its provider page")
+				require.Empty(t, searchObserved(t, service, "cart", ObservedResourceScope{ID: "Cart"}).Hits)
+				require.NoError(t, recoveryErr)
+				require.Len(t, searchObserved(t, service, "recovered", ObservedResourceScope{ID: "Recovered"}).Hits, 1, "a read dispatched after retirement can publish while the older read is still in flight")
+			})
+		})
+	}
+}
+
+func observedEvidenceScopedCatalog(p *scriptedSourceProvider) {
+	read := p.CatalogFunc
+	p.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog, err := read(ctx, req)
+		typ := &catalog.Types[0]
+		typ.IdentityDimensions = []resourcev2.Dimension{{Name: "namespace"}}
+		typ.QueryDimensions = typ.IdentityDimensions
+		wide := resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}}
+		typ.Capabilities = []resourcev2.Capability{
+			{Operation: resourcev2.OperationGet, Scope: wide},
+			{Operation: resourcev2.OperationEnumerate, Scope: wide},
+			{Operation: resourcev2.OperationNativeQuery, Scope: wide},
+		}
+		return catalog, err
+	}
+}
+
+func observedEvidenceNamespace(ctx context.Context, t *testing.T, ctrl *controller, base ResolvedTarget, namespace string) ResolvedTarget {
+	t.Helper()
+	target, err := ctrl.ResolveTarget(ctx, "p1", ResolveTargetRequest{
+		Route: base.Target.Route, Type: base.Target.Type, Representation: base.Target.Representation,
+		Scope: resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: new([]string{namespace})}},
+	})
+	require.NoError(t, err)
+	return target
+}
+
+func TestObservedSearchDelayedDenialUsesExactOwnerScope(t *testing.T) {
+	for _, mode := range []string{"same-scope", "other-query", "other-window"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, _, provider, base := sourceTestFixture(t, observedEvidenceScopedCatalog)
+				owner := invocation.NewScope(invocation.TrustedUI)
+				ctx := owner.Context(t.Context())
+				service := NewObservedResourceSearch(ctrl, owner)
+				target := observedEvidenceNamespace(ctx, t, ctrl, base, "dev")
+				nextOwner, nextTarget := owner, target
+				switch mode {
+				case "other-query":
+					nextTarget = observedEvidenceNamespace(ctx, t, ctrl, base, "stage")
+				case "other-window":
+					nextOwner = invocation.NewScope(invocation.TrustedUI)
+				}
+				next := NewObservedResourceSearch(ctrl, nextOwner)
+				entered, release := make(chan struct{}), make(chan struct{})
+				denied := resourcev2.NewError("FORBIDDEN", "Native query denied.")
+				var calls atomic.Int32
+				read := observedEvidenceRead(ctrl, provider.mockProvider, true, func(target resourcev2.ReadTarget) (resourcev2.SourcePage, error) {
+					name := "Recovered"
+					switch calls.Add(1) {
+					case 1:
+						name = "Original"
+					case 2:
+						close(entered)
+						<-release
+						return resourcev2.SourcePage{}, denied
+					case 3:
+						// A later success under this call's admitted query scope.
+					default:
+						return resourcev2.SourcePage{}, denied
+					}
+					record := sourceTestRecord(target, name, "same-object")
+					record.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: (*target.Scope[0].Values)[0]}}
+					return observedEvidencePage(record), nil
+				})
+				_, err := read(ctx, target)
+				require.NoError(t, err)
+				original := ObservedResourceScope{ID: "Original"}
+				recovered := ObservedResourceScope{ID: "Recovered"}
+				require.Len(t, searchObserved(t, service, "original", original).Hits, 1)
+				done := make(chan error, 1)
+				go func() {
+					_, delayedErr := read(ctx, target)
+					done <- delayedErr
+				}()
+				<-entered
+				_, nextErr := read(nextOwner.Context(t.Context()), nextTarget)
+				close(release)
+				require.NoError(t, nextErr)
+				require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(<-done))
+				require.Len(t, searchObserved(t, next, "recovered", recovered).Hits, 1)
+				if mode != "same-scope" {
+					require.Empty(t, searchObserved(t, service, "original", original).Hits, "unrelated success cannot mask a current denial")
+				}
+
+				_, err = read(ctx, target)
+				require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
+				if mode == "same-scope" {
+					require.Empty(t, searchObserved(t, service, "recovered", recovered).Hits, "a current denial retires the recovered scope")
+				} else {
+					require.Len(t, searchObserved(t, next, "recovered", recovered).Hits, 1, "a denial does not retire independent observations")
+				}
+			})
+		})
+	}
+}
+
+func observedEvidenceReplace(stream *scriptedSourceStream, previous, current resourcev2.Record, displayName string) {
+	member := observedEvidenceMember(current, displayName)
+	sourceSend(stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{
+		{Kind: resourcev2.SourceChangeRemove, Reference: &previous.Reference},
+		{Kind: resourcev2.SourceChangeUpsert, Observation: &member},
+	}}})
+	synctest.Wait()
+}
+
+func TestObservedSearchJournalsDeletionInReplacementFrame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target := sourceTestFixture(t)
+		owner := invocation.NewScope(invocation.TrustedUI)
+		ctx := owner.Context(t.Context())
+		service := NewObservedResourceSearch(ctrl, owner)
+		_, stream, closeView := observedEvidenceView(ctx, t, ctrl, provider, target)
+		defer closeView()
+		old := sourceTestRecord(target.Target, "Cart", "old")
+		current := sourceTestRecord(target.Target, "Cart", "replacement")
+		observedEvidenceSnapshot(stream, observedEvidenceMember(old, ""))
+		entered, release := make(chan struct{}), make(chan struct{})
+		var calls atomic.Int32
+		read := observedEvidenceRead(ctrl, provider.mockProvider, false, func(resourcev2.ReadTarget) (resourcev2.SourcePage, error) {
+			if calls.Add(1) == 1 {
+				close(entered)
+				<-release
+				return observedEvidencePage(old), nil
+			}
+			return observedEvidencePage(sourceTestRecord(target.Target, "Cart", "fresh")), nil
+		})
+		done := make(chan error, 1)
+		go func() {
+			_, err := read(ctx, target)
+			done <- err
+		}()
+		<-entered
+		observedEvidenceReplace(stream, old, current, "Recreated queue")
+		replacement := searchObserved(t, service, "recreated queue", ObservedResourceScope{})
+		observedEvidenceRemoves(stream, current)
+		close(release)
+		require.Len(t, replacement.Hits, 1, "the final replacement in the frame is published")
+		require.NoError(t, <-done)
+		require.Empty(t, searchObserved(t, service, "cart", ObservedResourceScope{}).Hits, "neither deletion lets the old page republish the address")
+
+		_, err := read(ctx, target)
+		require.NoError(t, err)
+		require.Len(t, searchObserved(t, service, "cart", ObservedResourceScope{}).Hits, 1)
+	})
+}
+
+func TestObservedSearchRemovesReplacementWithoutPublishingFromGraph(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target := sourceTestFixture(t)
+		owner := invocation.NewScope(invocation.TrustedUI)
+		ctx := owner.Context(t.Context())
+		service := NewObservedResourceSearch(ctrl, owner)
+		view, stream, closeView := observedEvidenceView(ctx, t, ctrl, provider, target)
+		defer closeView()
+		admitted, err := ctrl.admit(ctx, "resource.GetRelated", readTarget("p1", target.Target))
+		require.NoError(t, err)
+		graph, err := ctrl.sources.acquire(admitted, "p1", target.Target, "ifSupported")
+		require.NoError(t, err)
+		defer ctrl.sources.releaseInterest(graph)
+		old := sourceTestRecord(target.Target, "Cart", "old")
+		observedEvidenceSnapshot(stream, observedEvidenceMember(old, ""))
+		require.NoError(t, ctrl.CloseSourceView(ctx, "p1", view.ViewID))
+		require.Len(t, searchObserved(t, service, "cart", ObservedResourceScope{}).Hits, 1)
+
+		current := sourceTestRecord(target.Target, "Cart", "replacement")
+		observedEvidenceReplace(stream, old, current, "Recreated queue")
+		hits, err := service.SearchObservedResources(t.Context(), "", 2, ObservedResourceScope{ID: "Cart"})
+		require.NoError(t, err)
+		require.Empty(t, hits.Hits, "a graph-only stream must remove A without adding B")
+	})
+}
