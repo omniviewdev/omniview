@@ -46,7 +46,8 @@ func negotiateAuditEvidence(record *plugintypes.PluginRecord, backend plugintype
 	if !declared && !advertised {
 		return nil
 	}
-	refused := &auditEvidenceRun{err: audit.ErrIncompatible}
+	refused := new(auditEvidenceRun)
+	refused.err = audit.ErrIncompatible
 	external, ok := backend.(*plugintypes.ExternalBackend)
 	if !declared || !advertised || !ok {
 		return refused
@@ -78,7 +79,7 @@ func negotiateAuditEvidence(record *plugintypes.PluginRecord, backend plugintype
 	if !ok {
 		return refused
 	}
-	description, err := reader.Describe(ctx, &audit.DescribeRequest{SupportedMajors: []uint32{audit.Major}})
+	description, err := reader.Describe(ctx, &audit.DescribeRequest{SupportedMajors: []uint32{audit.Major}, Profile: nil})
 	if err != nil {
 		return refused
 	}
@@ -88,11 +89,12 @@ func negotiateAuditEvidence(record *plugintypes.PluginRecord, backend plugintype
 	}
 	fingerprint := sha256.Sum256(encoded)
 	life, retire := context.WithCancel(context.Background())
-	return &auditEvidenceRun{backend: external, cancel: retire, load: AuditEvidenceLoad{
-		Client: reader, Description: description, PluginID: record.ID, Life: life,
-		Fingerprint: hex.EncodeToString(fingerprint[:]),
+	return &auditEvidenceRun{backend: external, cancel: retire, err: nil, load: AuditEvidenceLoad{
+		Client: reader, Description: description, PluginID: record.ID, Generation: 0,
+		Fingerprint: hex.EncodeToString(fingerprint[:]), Life: life, current: nil,
 		// The install record is not a durable artifact attestation. Do not
 		// promote a package version, metadata claim, or revision to one.
+		Artifact: "",
 	}}
 }
 

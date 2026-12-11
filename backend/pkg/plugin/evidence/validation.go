@@ -7,16 +7,17 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	audit "github.com/omniviewdev/plugin-sdk/pkg/audit/v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	audit "github.com/omniviewdev/plugin-sdk/pkg/audit/v1"
 )
 
 const maxQueryRange = 31 * 24 * time.Hour
 
-func text(s string, max int, required bool) bool {
-	return (s != "" || !required) && len(s) <= max && utf8.ValidString(s) &&
+func text(s string, maxBytes int, required bool) bool {
+	return (s != "" || !required) && len(s) <= maxBytes && utf8.ValidString(s) &&
 		!strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) })
 }
 
@@ -27,13 +28,14 @@ func known(m proto.Message) bool { return len(m.ProtoReflect().GetUnknown()) == 
 func validRoute(r Route) bool { return id(r.PluginID) && id(r.ConnectionID) }
 
 func validRef(r *audit.ResourceRef) bool {
-	return r != nil && known(r) && id(r.Provider) && text(r.Authority, maxDisplay, true) &&
-		text(r.Type, maxDisplay, true) && text(r.Id, maxDisplay, true) &&
-		text(r.Scope, maxDisplay, false) && text(r.Incarnation, maxDisplay, false)
+	return r != nil && known(r) && id(r.GetProvider()) && text(r.GetAuthority(), maxDisplay, true) &&
+		text(r.GetType(), maxDisplay, true) && text(r.GetId(), maxDisplay, true) &&
+		text(r.GetScope(), maxDisplay, false) && text(r.GetIncarnation(), maxDisplay, false)
 }
 
 func sameAddress(a, b *audit.ResourceRef) bool {
-	return a.Provider == b.Provider && a.Authority == b.Authority && a.Type == b.Type && a.Scope == b.Scope && a.Id == b.Id
+	return a.GetProvider() == b.GetProvider() && a.GetAuthority() == b.GetAuthority() && a.GetType() == b.GetType() &&
+		a.GetScope() == b.GetScope() && a.GetId() == b.GetId()
 }
 
 func allowedRole(role audit.ActorRole) bool {
@@ -41,8 +43,8 @@ func allowedRole(role audit.ActorRole) bool {
 }
 
 func validActor(a *audit.ActorRef) bool {
-	return a != nil && known(a) && id(a.Realm) && id(a.Subject) && allowedRole(a.Role) &&
-		text(a.Label, maxDisplay, false) && text(a.SearchValue, maxIdentifier, false)
+	return a != nil && known(a) && id(a.GetRealm()) && id(a.GetSubject()) && allowedRole(a.GetRole()) &&
+		text(a.GetLabel(), maxDisplay, false) && text(a.GetSearchValue(), maxIdentifier, false)
 }
 
 func validSet(values []string) bool {
@@ -58,8 +60,8 @@ func validSet(values []string) bool {
 }
 
 func validScope(scope *audit.Scope) bool {
-	return scope != nil && known(scope) && text(scope.Authority, maxDisplay, true) && len(scope.Types) != 0 &&
-		(len(scope.Scopes) != 0 || scope.IncludeUnscoped) && validSet(scope.Types) && validSet(scope.Scopes)
+	return scope != nil && known(scope) && text(scope.GetAuthority(), maxDisplay, true) && len(scope.GetTypes()) != 0 &&
+		(len(scope.GetScopes()) != 0 || scope.GetIncludeUnscoped()) && validSet(scope.GetTypes()) && validSet(scope.GetScopes())
 }
 
 func validModes(modes []audit.Mode) bool {
@@ -105,21 +107,21 @@ func cloneRequest(r Request) Request {
 }
 
 func scopeAllows(s *audit.Scope, r *audit.ResourceRef) bool {
-	return s.Authority == r.Authority && slices.Contains(s.Types, r.Type) &&
-		((r.Scope == "" && s.IncludeUnscoped) || slices.Contains(s.Scopes, r.Scope))
+	return s.GetAuthority() == r.GetAuthority() && slices.Contains(s.GetTypes(), r.GetType()) &&
+		((r.GetScope() == "" && s.GetIncludeUnscoped()) || slices.Contains(s.GetScopes(), r.GetScope()))
 }
 
 func scopeCovers(outer, inner *audit.Scope) bool {
-	if outer.Authority != inner.Authority || (inner.IncludeUnscoped && !outer.IncludeUnscoped) {
+	if outer.GetAuthority() != inner.GetAuthority() || (inner.GetIncludeUnscoped() && !outer.GetIncludeUnscoped()) {
 		return false
 	}
-	for _, kind := range inner.Types {
-		if !slices.Contains(outer.Types, kind) {
+	for _, kind := range inner.GetTypes() {
+		if !slices.Contains(outer.GetTypes(), kind) {
 			return false
 		}
 	}
-	for _, scope := range inner.Scopes {
-		if !slices.Contains(outer.Scopes, scope) {
+	for _, scope := range inner.GetScopes() {
+		if !slices.Contains(outer.GetScopes(), scope) {
 			return false
 		}
 	}
@@ -138,9 +140,9 @@ func checkRequest(r Request) (audit.Mode, State) {
 	switch {
 	case r.Resource != nil && r.Actor == nil && r.Literal == nil && validRef(r.Resource):
 		return audit.Mode_RESOURCE, StateOK
-	case r.Resource == nil && r.Actor != nil && r.Literal == nil && validActor(r.Actor) && r.Actor.Label == "" && r.Actor.SearchValue == "":
+	case r.Resource == nil && r.Actor != nil && r.Literal == nil && validActor(r.Actor) && r.Actor.GetLabel() == "" && r.Actor.GetSearchValue() == "":
 		return audit.Mode_ACTOR_REF, StateOK
-	case r.Resource == nil && r.Actor == nil && r.Literal != nil && known(r.Literal) && id(r.Literal.Value) && allowedRole(r.Literal.Role):
+	case r.Resource == nil && r.Actor == nil && r.Literal != nil && known(r.Literal) && id(r.Literal.GetValue()) && allowedRole(r.Literal.GetRole()):
 		return audit.Mode_LITERAL_EXACT, StateOK
 	default:
 		return 0, StateInvalidRequest
@@ -148,10 +150,10 @@ func checkRequest(r Request) (audit.Mode, State) {
 }
 
 func invocationTarget(r Request, mode audit.Mode) invocation.Target {
-	target := invocation.Target{Provider: r.Route.PluginID, Connection: r.Route.ConnectionID, Action: mode.String()}
+	target := invocation.Target{Provider: r.Route.PluginID, Connection: r.Route.ConnectionID, Action: mode.String(), ResourceType: "", Object: "", Scope: nil}
 	if ref := r.Resource; ref != nil {
-		target.ResourceType, target.Object = ref.Type, ref.Id
-		target.Scope = map[string]string{"authority": ref.Authority, "scope": ref.Scope, "incarnation": ref.Incarnation}
+		target.ResourceType, target.Object = ref.GetType(), ref.GetId()
+		target.Scope = map[string]string{"authority": ref.GetAuthority(), "scope": ref.GetScope(), "incarnation": ref.GetIncarnation()}
 	}
 	return target
 }
@@ -161,10 +163,10 @@ func (b *Binding) accepts(r Request, mode audit.Mode) State {
 		return StateForbidden
 	}
 	if r.Resource != nil && (!scopeAllows(b.Scope, r.Resource) ||
-		(b.Resource != nil && (!sameAddress(b.Resource, r.Resource) || b.Resource.Incarnation != r.Resource.Incarnation))) {
+		(b.Resource != nil && (!sameAddress(b.Resource, r.Resource) || b.Resource.GetIncarnation() != r.Resource.GetIncarnation()))) {
 		return StateForbidden
 	}
-	if r.Actor != nil && r.Actor.Realm != b.ActorRealm {
+	if r.Actor != nil && r.Actor.GetRealm() != b.ActorRealm {
 		return StateForbidden
 	}
 	return StateOK
@@ -174,7 +176,8 @@ func queryFor(b *Binding, r Request) *audit.QueryRequest {
 	q := &audit.QueryRequest{
 		Major: audit.Major, SourceId: b.SourceID, ProfileId: b.ProfileID, ProfileRevision: b.ProfileRevision,
 		Scope: b.Scope, Limit: r.Limit,
-		Window: &audit.Window{From: timestamppb.New(r.From), To: timestamppb.New(r.To)},
+		Window:   &audit.Window{From: timestamppb.New(r.From), To: timestamppb.New(r.To)},
+		Selector: nil, SnapshotId: "", Continuation: nil,
 	}
 	switch {
 	case r.Resource != nil:
@@ -192,27 +195,28 @@ func withinSource(r Request, maxRange, maxCount uint32) bool {
 }
 
 func beforeTimestamp(a, b *timestamppb.Timestamp) bool {
-	return a.Seconds < b.Seconds || a.Seconds == b.Seconds && a.Nanos < b.Nanos
+	return a.GetSeconds() < b.GetSeconds() || a.GetSeconds() == b.GetSeconds() && a.GetNanos() < b.GetNanos()
 }
 
 // completeCoverage uses SDK-validated intervals. A gap never certifies
 // absence, and noncontiguous attestations do not cover the entire request.
 func completeCoverage(c *audit.Coverage) bool {
-	if len(c.Gaps) != 0 {
+	if len(c.GetGaps()) != 0 {
 		return false
 	}
-	next := c.Requested.From
-	for range c.Attested {
+	next := c.GetRequested().GetFrom()
+	attested := c.GetAttested()
+	for range attested {
 		farthest := next
-		for _, w := range c.Attested {
-			if !beforeTimestamp(next, w.From) && beforeTimestamp(farthest, w.To) {
-				farthest = w.To
+		for _, w := range attested {
+			if !beforeTimestamp(next, w.GetFrom()) && beforeTimestamp(farthest, w.GetTo()) {
+				farthest = w.GetTo()
 			}
 		}
 		if farthest == next {
 			break
 		}
-		if !beforeTimestamp(farthest, c.Requested.To) {
+		if !beforeTimestamp(farthest, c.GetRequested().GetTo()) {
 			return true
 		}
 		next = farthest
@@ -222,7 +226,7 @@ func completeCoverage(c *audit.Coverage) bool {
 
 func selectorAllows(q *audit.QueryRequest, row *audit.Evidence, realm string) bool {
 	literal := q.GetLiteral()
-	return literal == nil || slices.ContainsFunc(row.Actors, func(a *audit.ActorRef) bool {
-		return a.Realm == realm && a.Role == literal.Role && a.SearchValue == literal.Value
+	return literal == nil || slices.ContainsFunc(row.GetActors(), func(a *audit.ActorRef) bool {
+		return a.GetRealm() == realm && a.GetRole() == literal.GetRole() && a.GetSearchValue() == literal.GetValue()
 	})
 }

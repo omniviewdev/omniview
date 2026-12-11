@@ -83,6 +83,7 @@ export function createEvidenceRead(client: EvidenceWindow) {
       if (session.call) {
         void session.call.cancel().catch(() => undefined);
       }
+
       client.close(session.request.pluginID, session.request.connectionID, session.request.clientToken);
     }
   }
@@ -113,13 +114,16 @@ export function createEvidenceRead(client: EvidenceWindow) {
         clear({ kind: 'changed' });
         return;
       }
+
       if (result.state !== 'ok') {
         clear({ kind: 'refused', state: result.state });
         return;
       }
 
       session.cursor = result.cursor;
-      session.expiry = window.setTimeout(() => clear({ kind: 'expired' }), VIEW_LIFETIME_MS);
+      session.expiry = window.setTimeout(() => {
+        clear({ kind: 'expired' }); 
+      }, VIEW_LIFETIME_MS);
       publish({ kind: 'ready', result, range: { from: session.request.from, to: session.request.to } });
     }, () => {
       if (current === session) {
@@ -141,10 +145,12 @@ export function createEvidenceRead(client: EvidenceWindow) {
       if (current?.call) {
         return;
       }
+
       if (!place?.current()) {
         clear({ kind: 'disconnected' });
         return;
       }
+
       if (typeof crypto.randomUUID !== 'function') {
         clear({ kind: 'failed' });
         return;
@@ -162,6 +168,7 @@ export function createEvidenceRead(client: EvidenceWindow) {
           clear({ kind: 'changed' });
         }
       };
+
       const stopPlace = place.watch(() => {
         if (!place.current()) {
           invalidate();
@@ -172,6 +179,7 @@ export function createEvidenceRead(client: EvidenceWindow) {
         stopPlace();
         stopClient();
       };
+
       if (current === session) {
         load(session);
       } else {
@@ -183,7 +191,9 @@ export function createEvidenceRead(client: EvidenceWindow) {
         load(current);
       }
     },
-    cancel: () => clear({ kind: 'cancelled' }),
+    cancel: () => {
+      clear({ kind: 'cancelled' }); 
+    },
     clear,
   };
 }

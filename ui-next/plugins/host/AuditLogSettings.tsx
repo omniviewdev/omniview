@@ -33,7 +33,10 @@ function connectorChoices(sources: AuditLogState['sources']): readonly SourceCho
 
 // An empty scope represents a type with no identity dimension, never all values of a dimension.
 function observedScope({ address }: ResourceReference): AuditScope | undefined {
-  if (address.scope.length > 1 || address.scope[0]?.value === '') return undefined;
+  if (address.scope.length > 1 || address.scope[0]?.value === '') {
+    return undefined;
+  }
+
   return { resourceType: address.type, scope: address.scope[0]?.value ?? '' };
 }
 
@@ -50,7 +53,10 @@ function canRead(type: ResourceType, value?: string): boolean {
 function typeOptions(catalog: readonly ResourceType[]) {
   const supported = catalog.filter(type => type.displayName !== '' && type.identityDimensions.length <= 1 && canRead(type));
   const counts = new Map<string, number>();
-  for (const { displayName } of supported) counts.set(displayName, (counts.get(displayName) ?? 0) + 1);
+  for (const { displayName } of supported) {
+    counts.set(displayName, (counts.get(displayName) ?? 0) + 1);
+  }
+
   return supported.map(type => ({
     type,
     value: type.type,
@@ -73,7 +79,10 @@ function failureText(state: string): string {
 
 function currentScope(state: AuditLogState, catalog: readonly ResourceType[], observed: AuditLocation['observed']): string | undefined {
   const typeIDs = state.activeTypes;
-  if (!typeIDs?.length) return undefined;
+  if (!typeIDs?.length) {
+    return undefined;
+  }
+
   const typeName = typeIDs.length === 1
     ? (observed?.reference.address.type === typeIDs[0] ? observed.kind : catalog.find(type => type.type === typeIDs[0])?.displayName) ?? '1 resource type'
     : `${String(typeIDs.length)} resource types`;
@@ -111,7 +120,7 @@ function ConfigureAuditLogs({ client, location, state, choices, catalog, catalog
   const option = choices.find(entry => entry.sourceID === choice?.sourceID && entry.connector.id === choice.connector.id);
   const types = useMemo(() => typeOptions(catalog ?? NO_TYPES), [catalog]);
   const type = types.find(entry => entry.type.type === typeID)?.type;
-  const dimension = type?.identityDimensions[0]?.name;
+  const dimension: string | undefined = type?.identityDimensions[0]?.name;
   const label = dimension === undefined ? 'Scope' : dimension.charAt(0).toUpperCase() + dimension.slice(1);
   const { values } = useScopeValues({ pluginID, route, dimension: dimension ?? '', enabled: observed === undefined && connected && dimension !== undefined });
   const scopes = useMemo(() => values.data?.filter(id => id !== '' && type !== undefined && canRead(type, id)).map(id => ({ value: id, label: id })), [values.data, type]);
@@ -126,20 +135,33 @@ function ConfigureAuditLogs({ client, location, state, choices, catalog, catalog
   const staleReason = stale ? 'Audit log settings changed. Reopen setup.' : undefined;
   const expectedRevision = state.revision ?? '';
   let blocked: string | undefined;
-  if (!connected) blocked = 'Open the connection to choose an audit source.';
-  else if (choices.length === 0) blocked = 'No file-based log inputs are available.';
-  else if (observed !== undefined && target === undefined) blocked = 'This resource scope cannot be configured here.';
-  else if (observed === undefined && catalog === undefined) blocked = catalogFailed ? 'Could not load resource types.' : 'Loading resource types…';
-  else if (observed === undefined && types.length === 0) blocked = 'No readable resource types.';
-  else if (option === undefined) blocked = 'Select a log input.';
-  else if (observed === undefined && type === undefined) blocked = 'Select a resource type.';
-  else if (dimension !== undefined && !scopes?.length) blocked = values.isError ? 'Could not load scope values.' : values.isPending ? 'Loading scope values…' : 'No readable scope values.';
-  else if (target === undefined) blocked = `Select one ${label.toLowerCase()}.`;
+  if (!connected) {
+    blocked = 'Open the connection to choose an audit source.';
+  } else if (choices.length === 0) {
+    blocked = 'No file-based log inputs are available.';
+  } else if (observed !== undefined && target === undefined) {
+    blocked = 'This resource scope cannot be configured here.';
+  } else if (observed === undefined && catalog === undefined) {
+    blocked = catalogFailed ? 'Could not load resource types.' : 'Loading resource types…';
+  } else if (observed === undefined && types.length === 0) {
+    blocked = 'No readable resource types.';
+  } else if (option === undefined) {
+    blocked = 'Select a log input.';
+  } else if (observed === undefined && type === undefined) {
+    blocked = 'Select a resource type.';
+  } else if (dimension !== undefined && !scopes?.length) {
+    blocked = values.isError ? 'Could not load scope values.' : values.isPending ? 'Loading scope values…' : 'No readable scope values.';
+  } else if (target === undefined) {
+    blocked = `Select one ${label.toLowerCase()}.`;
+  }
 
   async function apply(action: NonNullable<typeof busy>, request: (signal: AbortSignal) => PromiseLike<AuditLogState>) {
-    if (pending.current !== undefined) return;
+    if (pending.current !== undefined) {
+      return;
+    }
+
     const at = place();
-    if (at === undefined || !at.current()) {
+    if (!at?.current()) {
       setFailure(failureText('changed'));
       return;
     }
@@ -147,13 +169,18 @@ function ConfigureAuditLogs({ client, location, state, choices, catalog, catalog
     const controller = new AbortController();
     pending.current = controller;
     const stop = at.watch(() => {
-      if (!at.current()) controller.abort();
+      if (!at.current()) {
+        controller.abort();
+      }
     });
     setBusy(action);
     setFailure(undefined);
     try {
       const result = await request(controller.signal);
-      if (pending.current !== controller) return;
+      if (pending.current !== controller) {
+        return;
+      }
+
       if (!at.current() || controller.signal.aborted) {
         setFailure(failureText('changed'));
       } else if (action === 'connect' ? result.state === 'connected' || result.state === 'saved' : result.state === 'off' || (
@@ -162,10 +189,14 @@ function ConfigureAuditLogs({ client, location, state, choices, catalog, catalog
         onApplied();
       } else if (result.state !== 'cancelled') {
         setFailure(failureText(result.state));
-        if (result.state === 'changed') onRefresh();
+        if (result.state === 'changed') {
+          onRefresh();
+        }
       }
     } catch {
-      if (pending.current === controller) setFailure(failureText(controller.signal.aborted ? 'changed' : 'failed'));
+      if (pending.current === controller) {
+        setFailure(failureText(controller.signal.aborted ? 'changed' : 'failed'));
+      }
     } finally {
       stop();
       if (pending.current === controller) {
@@ -183,7 +214,10 @@ function ConfigureAuditLogs({ client, location, state, choices, catalog, catalog
           void apply('disconnect', signal => client.disconnect(pluginID, connectionID, source, expectedRevision, signal));
         } }]}
         primary={{ label: 'Choose file & connect…', icon: 'folder', busy: busy === 'connect', disabledReason: waiting ?? staleReason ?? blocked, onSelect: () => {
-          if (option === undefined || target === undefined || stale || blocked !== undefined) return;
+          if (option === undefined || target === undefined || stale || blocked !== undefined) {
+            return;
+          }
+
           void apply('connect', signal => client.connect({
             pluginID, connectionID, sourceID: option.sourceID, connectorID: option.connector.id, expectedRevision, ...target,
             ...(observed === undefined ? {} : { reference: observed.reference }),
@@ -254,20 +288,26 @@ function ConfigureAuditLogs({ client, location, state, choices, catalog, catalog
 export function AuditLogSettings({ client, location, onChanged }: { readonly client: AuditLogConfiguration; readonly location: AuditLocation; readonly onChanged?: () => void }) {
   const { pluginID, connectionID, generation, observed, place } = location;
   const [setup, setSetup] = useState<{ readonly state: AuditLogState; readonly choices: readonly SourceChoice[] }>();
-  useLayoutEffect(() => () => setSetup(undefined), []);
+  useLayoutEffect(() => () => {
+    setSetup(undefined); 
+  }, []);
   const { data, refetch, isError } = useQuery({
     queryKey: ['audit-log-configuration', pluginID, connectionID, generation],
     queryFn: async ({ signal }) => client.state(pluginID, connectionID, signal),
     gcTime: 0,
     retry: false,
   });
-  useEffect(() => client.follow(pluginID, () => { void refetch(); }), [client, pluginID, refetch]);
+  useEffect(() => client.follow(pluginID, () => {
+    void refetch(); 
+  }), [client, pluginID, refetch]);
   const choices = useMemo(() => connectorChoices(data?.sources), [data?.sources]);
   const route = useMemo(() => ({ connection: connectionID }), [connectionID]);
   const connected = useConnectionReadiness({ pluginID, connectionID }).phase === 'connected';
   const active = data?.state === 'connected';
   const { resourceTypes } = useResourceTypes({ pluginID, route, enabled: connected && (active || (setup !== undefined && observed === undefined)) });
-  if (data?.state === 'unsupported') return null;
+  if (data?.state === 'unsupported') {
+    return null;
+  }
 
   const saved = data?.activeSourceID !== undefined;
   const currentInput = choices.find(entry => entry.sourceID === data?.activeSourceID && entry.connector.id === data.activeConnectorID);
@@ -281,14 +321,21 @@ export function AuditLogSettings({ client, location, onChanged }: { readonly cli
     <SectionCard title="Audit logs" actions={
       <Stack direction="row" align="center" gap={8}>
         <span role="status"><Chip size="small" tone={active ? 'success' : needsRetry ? 'warning' : 'muted'}>{stated}</Chip></span>
-        {saved && needsRetry && <IconButton size="row" icon="refresh" label="Refresh audit log status" onClick={() => { void refetch(); }} />}
+        {saved && needsRetry && <IconButton size="row" icon="refresh" label="Refresh audit log status" onClick={() => {
+          void refetch(); 
+        }} />}
         {canOpen && data !== undefined ? (
           <Button size="row" icon={saved ? 'settings-2' : 'plug'} disabledReason={saved || connected ? undefined : 'Open the connection first.'} onClick={event => {
-            if (!place()?.current()) return;
+            if (!place()?.current()) {
+              return;
+            }
+
             event.currentTarget.focus();
             setSetup({ state: data, choices });
           }}>{saved ? 'Manage…' : 'Connect…'}</Button>
-        ) : needsRetry ? <Button size="row" variant="ghost" icon="refresh" onClick={() => { void refetch(); }}>Retry</Button> : null}
+        ) : needsRetry ? <Button size="row" variant="ghost" icon="refresh" onClick={() => {
+          void refetch(); 
+        }}>Retry</Button> : null}
       </Stack>
     }>
       <div className={styles.summary}>
@@ -313,7 +360,11 @@ export function AuditLogSettings({ client, location, onChanged }: { readonly cli
       {setup !== undefined && (
         <ConfigureAuditLogs client={client} location={location} state={setup.state} choices={setup.choices} catalog={resourceTypes.data} catalogFailed={resourceTypes.isError} connected={connected}
           stale={data !== undefined && (data.revision ?? '') !== (setup.state.revision ?? '')}
-          onClose={() => setSetup(undefined)} onRefresh={() => { void refetch(); }} onApplied={() => {
+          onClose={() => {
+            setSetup(undefined); 
+          }} onRefresh={() => {
+            void refetch(); 
+          }} onApplied={() => {
             setSetup(undefined);
             onChanged?.();
             void refetch();

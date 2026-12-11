@@ -106,8 +106,8 @@ func (s *Store) replaceOverrides(pluginID string, table settings.Overrides, sele
 		return s.db.Update(func(tx *bolt.Tx) error {
 			key := []byte(pluginID)
 			if selection != nil {
-				if err := selection(tx, key); err != nil {
-					return err
+				if selectionErr := selection(tx, key); selectionErr != nil {
+					return selectionErr
 				}
 			}
 			if err = tx.Bucket([]byte(overridesBucketName)).Put(key, data); err == nil {
@@ -154,13 +154,13 @@ func validConnections(table settings.Overrides) bool {
 		return false
 	}
 	for id := range table {
-		if !validStoredID(id, settings.MaxConnectionIDBytes) {
+		if !validStoredID(id) {
 			return false
 		}
 	}
 	return true
 }
 
-func validStoredID(id string, maxBytes int) bool {
-	return id != "" && len(id) <= maxBytes && utf8.ValidString(id) && !strings.ContainsFunc(id, unicode.IsControl)
+func validStoredID(id string) bool {
+	return id != "" && len(id) <= settings.MaxConnectionIDBytes && utf8.ValidString(id) && !strings.ContainsFunc(id, unicode.IsControl)
 }

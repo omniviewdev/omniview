@@ -16,8 +16,10 @@ type edge struct {
 }
 
 func (e edge) precedes(r *audit.Evidence) bool {
-	return e.key == "" || e.key != r.Key && (e.seconds > r.Time.Seconds || e.seconds == r.Time.Seconds &&
-		(e.nanos > r.Time.Nanos || e.nanos == r.Time.Nanos && e.key < r.Key))
+	key := r.GetKey()
+	seconds, nanos := r.GetTime().GetSeconds(), r.GetTime().GetNanos()
+	return e.key == "" || e.key != key && (e.seconds > seconds || e.seconds == seconds &&
+		(e.nanos > nanos || e.nanos == nanos && e.key < key))
 }
 
 type continuation struct {
@@ -39,7 +41,7 @@ func validToken(token string) bool {
 	}
 	for i := range len(token) {
 		c := token[i]
-		if !(c >= 'A' && c <= 'Z' || c >= '2' && c <= '7') {
+		if (c < 'A' || c > 'Z') && (c < '2' || c > '7') {
 			return false
 		}
 	}
@@ -97,7 +99,9 @@ func (s *Service) putCursorLocked(c *continuation, lives []context.Context) stri
 	} else if len(s.cursors) >= maxCursors {
 		s.dropCursorLocked(oldest.token, oldest)
 	}
-	for c.token = rand.Text(); s.cursors[c.token] != nil; c.token = rand.Text() {
+	c.token = rand.Text()
+	for s.cursors[c.token] != nil {
+		c.token = rand.Text()
 	}
 	s.order++
 	c.order = s.order

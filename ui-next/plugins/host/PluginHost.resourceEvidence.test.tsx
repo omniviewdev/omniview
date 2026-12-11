@@ -22,7 +22,9 @@ vi.mock('@omniviewdev/runtime/runtime', async original => {
     const listeners = eventListeners.get(name) ?? new Set([notify]);
     listeners.add(notify);
     eventListeners.set(name, listeners);
-    return () => { listeners.delete(notify); };
+    return () => {
+      listeners.delete(notify); 
+    };
   } } };
 });
 
@@ -37,10 +39,11 @@ const refresh = async () => undefined;
 const noShells: readonly never[] = [];
 
 function mount(watch?: EvidenceWindow['watch']) {
-  const requests: { readonly request: EvidenceRequest; readonly answer: (result: EvidenceResult) => void; readonly cancel: () => Promise<void> }[] = [];
+  const requests: Array<{ readonly request: EvidenceRequest; readonly answer: (result: EvidenceResult) => void; readonly cancel: () => Promise<void> }> = [];
   const close = vi.fn<EvidenceWindow['close']>();
   const invalidations = new Set<() => void>();
   const reader: EvidenceWindow = {
+    // eslint-disable-next-line @typescript-eslint/promise-function-async -- Keep the cancellation method on the returned promise, as Wails does.
     read(request) {
       const reply = Promise.withResolvers<EvidenceResult>();
       const cancel = vi.fn(async () => undefined);
@@ -50,15 +53,20 @@ function mount(watch?: EvidenceWindow['watch']) {
     close,
     watch: watch ?? ((_subject, _token, invalidate) => {
       invalidations.add(invalidate);
-      return () => { invalidations.delete(invalidate); };
+      return () => {
+        invalidations.delete(invalidate); 
+      };
     }),
   };
   const refs = new Set<() => void>();
   let reference = original;
   const subscribe = (notify: () => void) => {
     refs.add(notify);
-    return () => { refs.delete(notify); };
+    return () => {
+      refs.delete(notify); 
+    };
   };
+
   const page: DetailPageV1 = {
     kind: 'detail', definition: { kind: 'Widget', tile: { icon: 'box' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] },
     usePage() {
@@ -83,15 +91,25 @@ function mount(watch?: EvidenceWindow['watch']) {
   </ResourceEvidenceContext.Provider></MenuHost>);
   return {
     requests, close, user,
-    invalidate: () => act(() => { invalidations.forEach(fn => { fn(); }); }),
-    replace: () => act(() => {
-      reference = { ...original, incarnation: 'replacement' };
-      refs.forEach(fn => { fn(); });
-    }),
+    invalidate: () => {
+      act(() => {
+        invalidations.forEach(fn => {
+          fn(); 
+        }); 
+      }); 
+    },
+    replace: () => {
+      act(() => {
+        reference = { ...original, incarnation: 'replacement' };
+        refs.forEach(fn => {
+          fn(); 
+        });
+      }); 
+    },
   };
 }
 
-const evidenceTab = () => screen.findByRole('tab', { name: 'Evidence' });
+const evidenceTab = async () => screen.findByRole('tab', { name: 'Evidence' });
 const readButton = () => screen.getByRole('button', { name: 'Read evidence' });
 
 beforeEach(() => {
@@ -122,7 +140,9 @@ it('waits for a deliberate, bounded resource read and separates unknown coverage
   expect(request).toMatchObject({ pluginID: 'acme', connectionID: 'north', reference: original, limit: 25 });
   expect(request.cursor).toBeUndefined();
   expect(Date.parse(request.to) - Date.parse(request.from)).toBe(3_600_000);
-  await act(async () => { answer({ state: 'ok', rows: [row], coverage: 'unknown', continuity: 'unverified' }); });
+  await act(async () => {
+    answer({ state: 'ok', rows: [row], coverage: 'unknown', continuity: 'unverified' }); 
+  });
   expect(await screen.findByText('Coverage unknown')).toBeVisible();
   expect(screen.getByText('Continuity unverified')).toBeVisible();
   expect(screen.getByRole('cell', { name: 'Same address only' })).toBeVisible();
@@ -139,7 +159,9 @@ it('drops results and continuation after a scope change and rejects late results
   const { requests, close, user, invalidate, replace } = mount();
   await user.click(await evidenceTab());
   await user.click(readButton());
-  await act(async () => { requests[0].answer({ state: 'ok', rows: [row], cursor: 'visible-page' }); });
+  await act(async () => {
+    requests[0].answer({ state: 'ok', rows: [row], cursor: 'visible-page' }); 
+  });
   expect(await screen.findByText(row.action)).toBeVisible();
   invalidate();
   expect(screen.queryByText(row.action)).not.toBeInTheDocument();
@@ -150,7 +172,9 @@ it('drops results and continuation after a scope change and rejects late results
   const retired = requests[1];
   replace();
   expect(retired.cancel).toHaveBeenCalledOnce();
-  await act(async () => { retired.answer({ state: 'ok', rows: [row], cursor: 'late-page' }); });
+  await act(async () => {
+    retired.answer({ state: 'ok', rows: [row], cursor: 'late-page' }); 
+  });
   expect(screen.queryByText(row.action)).not.toBeInTheDocument();
   expect(close.mock.calls.filter(([, , token]) => token === retired.request.clientToken)).toHaveLength(2);
   await user.click(readButton());
@@ -161,13 +185,17 @@ it('continues only on request, then forgets the page when leaving Evidence', asy
   const { requests, close, user } = mount();
   await user.click(await evidenceTab());
   await user.click(readButton());
-  await act(async () => { requests[0].answer({ state: 'ok', rows: [row], cursor: 'continue-here' }); });
+  await act(async () => {
+    requests[0].answer({ state: 'ok', rows: [row], cursor: 'continue-here' }); 
+  });
   expect(requests).toHaveLength(1);
   await user.click(screen.getByRole('button', { name: 'Read next page' }));
   expect(requests[1].request).toEqual({ ...requests[0].request, cursor: 'continue-here' });
   expect(screen.queryByText(row.action)).not.toBeInTheDocument();
   const later = { ...row, key: 'event-2', action: 'Check wheel' };
-  await act(async () => { requests[1].answer({ state: 'ok', rows: [later], cursor: 'after-next' }); });
+  await act(async () => {
+    requests[1].answer({ state: 'ok', rows: [later], cursor: 'after-next' }); 
+  });
   expect(await screen.findByText(later.action)).toBeVisible();
   await user.click(screen.getByRole('tab', { name: 'Overview' }));
   expect(close).toHaveBeenCalledWith('acme', 'north', requests[0].request.clientToken);
@@ -180,13 +208,17 @@ it('never turns a denied or unobserved read into a certified zero', async () => 
   const { requests, user } = mount();
   await user.click(await evidenceTab());
   await user.click(readButton());
-  await act(async () => { requests[0].answer({ state: 'denied' }); });
+  await act(async () => {
+    requests[0].answer({ state: 'denied' }); 
+  });
   expect(await screen.findByText('Evidence access not granted')).toBeVisible();
   expect(screen.getByText('Coverage unknown')).toBeVisible();
   expect(screen.queryByText(/no evidence matched/i)).not.toBeInTheDocument();
 
   await user.click(readButton());
-  await act(async () => { requests[1].answer({ state: 'ok', coverage: 'partial' }); });
+  await act(async () => {
+    requests[1].answer({ state: 'ok', coverage: 'partial' }); 
+  });
   expect(await screen.findByText('Coverage partial')).toBeVisible();
   expect(screen.getByText('No records returned. Activity may still have occurred.')).toBeVisible();
 });
@@ -195,7 +227,9 @@ it('keeps visible records on unrelated settings edits and discards them when the
   const { requests, user } = mount(resourceEvidenceService.watch);
   await user.click(await evidenceTab());
   await user.click(readButton());
-  await act(async () => { requests[0].answer({ state: 'ok', rows: [row] }); });
+  await act(async () => {
+    requests[0].answer({ state: 'ok', rows: [row] }); 
+  });
   expect(await screen.findByText(row.action)).toBeVisible();
   const listeners = eventListeners.get('settings/changed');
   act(() => {
@@ -205,6 +239,10 @@ it('keeps visible records on unrelated settings edits and discards them when the
     }
   });
   expect(screen.getByText(row.action)).toBeVisible();
-  act(() => { for (const notify of listeners ?? []) notify({ data: { kind: 'connection', pluginId: 'acme' } }); });
+  act(() => {
+    for (const notify of listeners ?? []) {
+      notify({ data: { kind: 'connection', pluginId: 'acme' } });
+    } 
+  });
   expect(screen.queryByText(row.action)).not.toBeInTheDocument();
 });

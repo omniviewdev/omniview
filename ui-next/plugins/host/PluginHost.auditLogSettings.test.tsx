@@ -72,7 +72,9 @@ function mount(route: HostRoute, saved: Record<string, AuditLogState> = {}) {
     state, connect, disconnect,
     follow: (_plugin, listener) => {
       listeners.add(listener);
-      return () => { listeners.delete(listener); };
+      return () => {
+        listeners.delete(listener); 
+      };
     },
   }, read, close: vi.fn(), watch: () => () => undefined };
   const contribution = acme({ pages: { ...acme().pages, 'connection-settings': settings, widget: detail } });
@@ -87,15 +89,21 @@ function mount(route: HostRoute, saved: Record<string, AuditLogState> = {}) {
   const view = render(draw(route));
   return {
     connect, disconnect, read, user: userEvent.setup(),
-    open: (next: HostRoute) => view.rerender(draw(next)),
+    open: (next: HostRoute) => {
+      view.rerender(draw(next)); 
+    },
     changed: (connection: string, update: AuditLogState) => {
       configured.set(connection, update);
-      act(() => { for (const listener of listeners) listener(); });
+      act(() => {
+        for (const listener of listeners) {
+          listener();
+        } 
+      });
     },
   };
 }
 
-const launch = () => screen.findByRole('button', { name: 'Connect…' });
+const launch = async () => screen.findByRole('button', { name: 'Connect…' });
 const sheet = () => within(screen.getByRole('dialog', { name: 'Connect audit logs' }));
 const choose = () => sheet().getByRole('button', { name: 'Choose file & connect…' });
 
@@ -174,7 +182,9 @@ it('does not carry a pending chooser or a previous scope across connection setti
   open(settingsRoute('south'));
   expect(await launch()).toBeVisible();
   expect(connect.mock.calls[0][1].aborted).toBe(true);
-  await act(async () => { result.resolve({ ...off, state: 'connected', activeLabel: 'North audit logs' }); });
+  await act(async () => {
+    result.resolve({ ...off, state: 'connected', activeLabel: 'North audit logs' }); 
+  });
   expect(screen.queryByText('North audit logs')).not.toBeInTheDocument();
   await user.click(await launch());
   expect(sheet().getByRole('combobox', { name: 'Resource type' })).toHaveValue('');

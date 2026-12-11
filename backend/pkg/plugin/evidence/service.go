@@ -5,9 +5,10 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	audit "github.com/omniviewdev/plugin-sdk/pkg/audit/v1"
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 var (
@@ -51,9 +52,11 @@ type Service struct {
 func NewService(options Options) *Service {
 	s := &Service{
 		options: options,
+		mu:      sync.Mutex{},
 		grants:  make(map[grantKey]*grant),
 		active:  make(map[invocation.Principal]*readCall),
 		cursors: make(map[string]*continuation),
+		order:   0,
 	}
 	if options.Realm != nil {
 		options.Realm.OnScopeRetire(func(_ invocation.WindowIdentity, scope *invocation.Scope) {
@@ -98,7 +101,7 @@ func (s *Service) Bind(principal invocation.Principal, b Binding) error {
 	if prior != nil {
 		notify = s.retireLocked(prior)
 	}
-	g := &grant{key: key, binding: b, dropEpoch: dropEpoch}
+	g := &grant{key: key, binding: b, stop: [4]func() bool{}, dropEpoch: dropEpoch, retired: ""}
 	s.grants[key] = g
 	for i, life := range [...]context.Context{b.Epoch.Context(), b.OwnerLife, b.ProviderLife, b.ViewLife} {
 		if life != nil {
@@ -201,49 +204,53 @@ func (s *Service) retireLocked(g *grant) func() {
 	return g.binding.OnRetire
 }
 
+func stateResult(state State) Result { return Result{State: state, Page: nil} }
+
 // Read returns one owned page. A stalled provider cannot delay cancellation at
 // the caller or create replacement workers. Its reservation remains charged
 // until the provider returns and its acquired lease is released.
 func (s *Service) Read(ctx context.Context, r Request) Result {
 	if ctx == nil || s.options.Realm == nil || s.options.Boundary == nil || s.options.ResolveOwner == nil || s.options.ResolveProvider == nil {
-		return Result{State: StateUnavailable}
+		return stateResult(StateUnavailable)
 	}
 	mode, state := checkRequest(r)
 	if state != StateOK {
-		return Result{State: state}
+		return stateResult(state)
 	}
 	window, _ := ctx.Value(application.WindowKey).(application.Window)
 	scope, err := s.options.Realm.AdmitWindow(window)
 	if errors.Is(err, invocation.ErrWindowLimit) {
-		return Result{State: StateResourceLimit}
+		return stateResult(StateResourceLimit)
 	}
 	if err != nil {
-		return Result{State: StateForbidden}
+		return stateResult(StateForbidden)
 	}
-	if err := ctx.Err(); err != nil {
-		return Result{State: rpcState(err)}
+	if stop := ctx.Err(); stop != nil {
+		return stateResult(rpcState(stop))
 	}
 	target := invocationTarget(r, mode)
 	ctx, err = s.options.Boundary.Admit(scope.Context(ctx), ReadOperation, target)
 	if err != nil {
 		if stop := ctx.Err(); stop != nil {
-			return Result{State: rpcState(stop)}
+			return stateResult(rpcState(stop))
 		}
-		return Result{State: StateForbidden}
+		return stateResult(StateForbidden)
 	}
 	request, ok := invocation.FromContext(ctx)
 	if !ok || request.Principal() != scope.Principal() || request.Principal().Origin() != invocation.TrustedUI || !request.OwnedBy(ctx) {
-		return Result{State: StateForbidden}
+		return stateResult(StateForbidden)
 	}
 
 	c, state := s.reserve(ctx, request.Principal(), r, mode)
 	if state != StateOK {
-		return Result{State: state}
+		return stateResult(state)
 	}
 	r = cloneRequest(r)
 	reply := make(chan readOutcome)
 	go func() {
-		proof := readProof{service: s, call: c, request: request, window: window, scope: scope, target: target}
+		var proof readProof
+		proof.service, proof.call, proof.request = s, c, request
+		proof.window, proof.scope, proof.target = window, scope, target
 		out := proof.checkDelivery(proof.read(r, mode))
 		if proof.owner.Release != nil {
 			proof.owner.Release()
@@ -257,11 +264,11 @@ func (s *Service) Read(ctx context.Context, r Request) Result {
 	}()
 	select {
 	case <-c.ctx.Done():
-		state := s.stopped(c)
+		state = s.stopped(c)
 		if state == StateRevoked {
 			s.retireGrant(c.grant)
 		}
-		return Result{State: state}
+		return stateResult(state)
 	case out := <-reply:
 		defer out.proof.finish()
 		return s.disclose(out)
@@ -296,7 +303,7 @@ func (s *Service) reserve(ctx context.Context, p invocation.Principal, r Request
 	}
 	deadline, stop := context.WithTimeout(ctx, readTimeout)
 	ctx, cancel := context.WithCancelCause(deadline)
-	c := &readCall{grant: g, prior: cursor, ctx: ctx, cancel: cancel, stop: stop}
+	c := &readCall{grant: g, prior: cursor, ctx: ctx, cancel: cancel, stop: stop, lives: [2]context.Context{}}
 	s.active[p] = c
 	return c, StateOK
 }

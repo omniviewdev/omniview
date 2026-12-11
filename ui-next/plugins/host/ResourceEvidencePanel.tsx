@@ -43,7 +43,7 @@ function matchOf({ match }: EvidenceRow): string {
   }
 }
 
-const BASE_COLUMNS: readonly DataTableColumn<EvidenceRow>[] = [
+const BASE_COLUMNS: ReadonlyArray<DataTableColumn<EvidenceRow>> = [
   { id: 'time', header: 'Time (UTC)', fit: 'fixed', width: 155, cell: row => row.time ? <time dateTime={row.time}>{utc(row.time)}</time> : 'Unknown' },
   { id: 'action', header: 'Action', fit: 'flex', text: row => row.action, cell: row => row.action || 'Unknown' },
   { id: 'stage', header: 'Stage', fit: 'flex', text: row => row.stage, cell: row => row.stage || 'Unknown' },
@@ -57,7 +57,8 @@ function EvidenceRecords({ rows, next }: { readonly rows: readonly EvidenceRow[]
   if (picked !== selected) {
     select(undefined);
   }
-  const columns = useMemo<readonly DataTableColumn<EvidenceRow>[]>(() => [
+
+  const columns = useMemo<ReadonlyArray<DataTableColumn<EvidenceRow>>>(() => [
     ...BASE_COLUMNS,
     { id: 'inspect', header: 'Inspect evidence', fit: 'fixed', width: 40, hideHeader: true, cell: row => (
       <IconButton icon={selected === row ? 'chevron-up' : 'chevron-down'} variant="ghost" size="row" pressed={selected === row}
@@ -96,6 +97,7 @@ function coverageOf(coverage: string | undefined): string {
   switch (coverage) {
     case 'attested': return 'Coverage attested';
     case 'partial': return 'Coverage partial';
+    case undefined:
     default: return 'Coverage unknown';
   }
 }
@@ -104,6 +106,7 @@ function continuityOf(continuity: string | undefined): string {
   switch (continuity) {
     case 'restored': return 'Source restored';
     case 'unverified': return 'Continuity unverified';
+    case undefined:
     default: return 'Continuity unknown';
   }
 }
@@ -155,7 +158,9 @@ export function ResourceEvidencePanel({ client, subject, generation, resourceKin
               model.read(subject, Number(range), place());
             }}>Read evidence</Button>
             {reading && <Button size="compact" variant="ghost" onClick={model.cancel}>Cancel read</Button>}
-            {state.kind === 'ready' && <Button size="compact" variant="ghost" onClick={() => { model.clear(); }}>Clear results</Button>}
+            {state.kind === 'ready' && <Button size="compact" variant="ghost" onClick={() => {
+              model.clear(); 
+            }}>Clear results</Button>}
           </div>
           {state.kind === 'idle' && (
             <div className={styles.lane}>

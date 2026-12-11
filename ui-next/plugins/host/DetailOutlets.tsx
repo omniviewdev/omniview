@@ -22,13 +22,23 @@ const NO_FACES: readonly Face[] = [];
 
 function hostFace(owner: readonly TabsItem[], label: string): TabsItem {
   let id = '~host/detail';
-  while (owner.some(tab => tab.id === id)) {
-    id = `~${id}`;
+  for (;;) {
+    const candidate = id;
+    if (!owner.some(tab => tab.id === candidate)) {
+      break;
+    }
+
+    id = `~${candidate}`;
   }
 
   let name = label;
-  while (owner.some(tab => tab.label === name)) {
-    name += ' (host)';
+  for (;;) {
+    const candidate = name;
+    if (!owner.some(tab => tab.label === candidate)) {
+      break;
+    }
+
+    name = `${candidate} (host)`;
   }
 
   return { id, label: name };
@@ -194,7 +204,7 @@ function DetailOutlets({ strip, owner, hostTab, ...host }: Pick<DetailHost, 'rou
       choose({ placement: point.placement, offer, generation: row.generation, focusPanel: true });
       return true;
     };
-  }, [scope, point, choose]);
+  }, [scope, point, selectHost, choose]);
   const { tabs, tabId, route, source } = host;
   useLayoutEffect(() => {
     // A layout reconciliation may just have queued a more current membership. Let that commit own the one-use handoff. A page that is refreshing names no scope key (`useOwnerScope`), so it is not settled either: the handoff waits for the refresh to end, which runs this effect again.
@@ -240,9 +250,9 @@ function DetailOutlets({ strip, owner, hostTab, ...host }: Pick<DetailHost, 'rou
         strip.onSelect(id);
       }
     }} />}>
-      <TabPanel id={strip.id} selected={selectedId} data-extension-slot={selected || selectedHost ? undefined : overview?.requests.map(request => request.point).join(' ')}>
+      <TabPanel id={strip.id} selected={selectedId} data-extension-slot={selected !== undefined || selectedHost ? undefined : overview?.requests.map(request => request.point).join(' ')}>
         {selectedHost ? hostTab?.panel : selected && point ? <ExtensionView key={`${point.placement.generation}/${selected.binding.generation}`} placement={point.placement} binding={selected.binding}
-          root={selected.binding.read ? ownData(host.source.view, 'extensionRoot') as ExtensionRootV1 | undefined : undefined} />
+          root={selected.binding.read ? ownData(host.source.view, 'extensionRoot') : undefined} />
           : strip.panel(scope && overview && <OverviewOutlets key={strip.selected} scope={scope} overview={overview} strip={strip} />)}
       </TabPanel>
     </ViewFrame>

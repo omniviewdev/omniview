@@ -69,8 +69,8 @@ func TestEvidenceEpochCapacityOnlyEvictsIdleBoundaries(t *testing.T) {
 
 	var first EpochPin
 	for i := range maxEpochRoutes - 1 {
-		pin, release, err := epochs.Pin(Route{PluginID: "owner", ConnectionID: strconv.Itoa(i)})
-		require.NoError(t, err)
+		pin, release, pinErr := epochs.Pin(Route{PluginID: "owner", ConnectionID: strconv.Itoa(i)})
+		require.NoError(t, pinErr)
 		t.Cleanup(release)
 		if i == 0 {
 			first = pin

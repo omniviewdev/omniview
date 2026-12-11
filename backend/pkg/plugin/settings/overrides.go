@@ -85,16 +85,8 @@ func (c *controller) changeOverrides(ctx context.Context, pluginID string, chang
 	if err != nil {
 		return ConnectionView{}, err
 	}
-	if change.NativeOnly {
-		if change.Clear {
-			return ConnectionView{}, settingsstore.ErrNotOverridable
-		}
-		for id := range change.Patch {
-			setting := schema[id]
-			if !setting.NativeManaged || !setting.Overridable() {
-				return ConnectionView{}, settingsstore.ErrNotOverridable
-			}
-		}
+	if err = change.checkNative(schema); err != nil {
+		return ConnectionView{}, err
 	}
 	committer, ok := client.(sdksettings.OverridesCommitter)
 	if !ok || !declares(schema) {
@@ -106,16 +98,7 @@ func (c *controller) changeOverrides(ctx context.Context, pluginID string, chang
 			return ConnectionView{}, err
 		}
 	}
-	var table pkgsettings.Overrides
-	if change.NativeOnly {
-		var selected AuditSelection
-		table, selected, err = c.store.LoadOverridesWithAuditSelection(pluginID, change.Connection)
-		if err == nil && selected.Revision != change.ExpectedSelectionRevision {
-			return ConnectionView{}, ErrAuditSelectionChanged
-		}
-	} else {
-		table, err = c.store.LoadOverrides(pluginID)
-	}
+	table, err := c.loadOverridesForChange(pluginID, change)
 	if err != nil {
 		return ConnectionView{}, err
 	}
@@ -132,6 +115,33 @@ func (c *controller) changeOverrides(ctx context.Context, pluginID string, chang
 		return ConnectionView{}, err
 	}
 	return c.connectionSettings(pluginID, change.Connection, public != nil)
+}
+
+func (change OverrideChange) checkNative(schema map[string]pkgsettings.Setting) error {
+	if !change.NativeOnly {
+		return nil
+	}
+	if change.Clear {
+		return settingsstore.ErrNotOverridable
+	}
+	for id := range change.Patch {
+		setting := schema[id]
+		if !setting.NativeManaged || !setting.Overridable() {
+			return settingsstore.ErrNotOverridable
+		}
+	}
+	return nil
+}
+
+func (c *controller) loadOverridesForChange(pluginID string, change OverrideChange) (pkgsettings.Overrides, error) {
+	if !change.NativeOnly {
+		return c.store.LoadOverrides(pluginID)
+	}
+	table, selected, err := c.store.LoadOverridesWithAuditSelection(pluginID, change.Connection)
+	if err == nil && selected.Revision != change.ExpectedSelectionRevision {
+		return nil, ErrAuditSelectionChanged
+	}
+	return table, err
 }
 
 // AuditSelection returns the private approval or the connection's off-state revision.
@@ -172,13 +182,9 @@ func (c *controller) connectionSettings(pluginID, connection string, public bool
 	slot := c.slot(pluginID)
 	refused, _ := slot.refused.Load().(map[string]bool)
 	held := accepted(schema, refused)
-	view := ConnectionView{Running: running, InSync: running && !slot.unsynced.Load(), Selection: selection}
-	for conn, values := range table {
-		for id := range values {
-			if (!public || !schema[id].NativeManaged) && !held(conn, id) {
-				view.Withheld++
-			}
-		}
+	view := ConnectionView{
+		Settings: nil, Running: running, InSync: running && !slot.unsynced.Load(),
+		Selection: selection, Withheld: withheldOverrides(table, schema, held, public),
 	}
 	for _, id := range slices.Sorted(maps.Keys(schema)) {
 		setting := schema[id]
@@ -192,6 +198,18 @@ func (c *controller) connectionSettings(pluginID, connection string, public bool
 		view.Settings = append(view.Settings, settingsservice.ConnectionSetting{ID: id, Label: setting.Label, Type: setting.Type, Inherited: cmp.Or(saved[id], setting.Value, setting.Default), Value: value})
 	}
 	return view, nil
+}
+
+func withheldOverrides(table pkgsettings.Overrides, schema map[string]pkgsettings.Setting, held func(connection, id string) bool, public bool) int {
+	count := 0
+	for conn, values := range table {
+		for id := range values {
+			if (!public || !schema[id].NativeManaged) && !held(conn, id) {
+				count++
+			}
+		}
+	}
+	return count
 }
 
 // ResetOverrides empties a plugin's stored table, the one way out of an unreadable one, and the running plugin's with it. A plugin that has not run in this session and has nothing stored is not found, and nothing is written for it.
@@ -244,7 +262,8 @@ func (c *controller) resetOverrides(ctx context.Context, pluginID string, public
 	if !live {
 		return nil
 	}
-	return c.deliver(ctx, pluginID, committer, schema, table, OverrideChange{})
+	var change OverrideChange
+	return c.deliver(ctx, pluginID, committer, schema, table, change)
 }
 
 // resendOverrides gives a plugin that has just hydrated its stored table, which a restart emptied; one that declares nothing overridable gets no call and is not out of sync.
@@ -398,7 +417,11 @@ func (c *controller) ReadConnection(pluginID, connection string) settingsservice
 }
 
 func (c *controller) WriteConnection(ctx context.Context, pluginID, connection string, set map[string]any, unset []string, clearAll bool) settingsservice.ConnectionResult {
-	return resultOf(c.changeOverrides(ctx, pluginID, OverrideChange{Connection: connection, Clear: clearAll}, &publicOverridePatch{set: set, unset: unset}))
+	change := OverrideChange{
+		Connection: connection, Patch: nil, Clear: clearAll,
+		Current: nil, NativeOnly: false, Selection: nil, ExpectedSelectionRevision: "",
+	}
+	return resultOf(c.changeOverrides(ctx, pluginID, change, &publicOverridePatch{set: set, unset: unset}))
 }
 
 type publicOverridePatch struct {
@@ -409,16 +432,8 @@ type publicOverridePatch struct {
 // validate runs against the same schema and plugin as the transaction. Numbers
 // arrive as digits because a page would otherwise round them before we see them.
 func (p publicOverridePatch) validate(ctx context.Context, client Provider, schema map[string]pkgsettings.Setting) (map[string]any, error) {
-	for id := range p.set {
-		setting := schema[id]
-		if !setting.Overridable() || setting.NativeManaged {
-			return nil, settingsstore.ErrNotOverridable
-		}
-	}
-	for _, id := range p.unset {
-		if schema[id].NativeManaged {
-			return nil, settingsstore.ErrNotOverridable
-		}
+	if err := p.authorize(schema); err != nil {
+		return nil, err
 	}
 	patch := make(map[string]any, len(p.set)+len(p.unset))
 	var bad []pkgsettings.FieldViolation
@@ -446,6 +461,21 @@ func (p publicOverridePatch) validate(ctx context.Context, client Provider, sche
 	return patch, nil
 }
 
+func (p publicOverridePatch) authorize(schema map[string]pkgsettings.Setting) error {
+	for id := range p.set {
+		setting := schema[id]
+		if !setting.Overridable() || setting.NativeManaged {
+			return settingsstore.ErrNotOverridable
+		}
+	}
+	for _, id := range p.unset {
+		if schema[id].NativeManaged {
+			return settingsstore.ErrNotOverridable
+		}
+	}
+	return nil
+}
+
 func clearPublicOverrides(table pkgsettings.Overrides, connection string, schema map[string]pkgsettings.Setting) {
 	values := table[connection]
 	maps.DeleteFunc(values, func(id string, _ any) bool { return !schema[id].NativeManaged })
@@ -464,7 +494,8 @@ func hasNativeSettings(schema map[string]pkgsettings.Setting) bool {
 }
 
 func (c *controller) ResetConnections(ctx context.Context, pluginID string) settingsservice.ConnectionResult {
-	return resultOf(ConnectionView{}, c.resetOverrides(ctx, pluginID, true))
+	var view ConnectionView
+	return resultOf(view, c.resetOverrides(ctx, pluginID, true))
 }
 
 // digits is a number as the text a page reads exactly (its JSON.parse rounds 9007199254740993); a value that is no number, such as a text stored before its setting became one, is left as it is.

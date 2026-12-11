@@ -5,8 +5,9 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
-	"github.com/omniviewdev/plugin-sdk/settings"
 	bolt "go.etcd.io/bbolt"
+
+	"github.com/omniviewdev/plugin-sdk/settings"
 )
 
 const (
@@ -15,9 +16,6 @@ const (
 	// Connection IDs cannot contain a NUL. An absent receipt uses this revision.
 	auditAbsentRevisionKey = "\x00"
 )
-
-// Bound the on-disk receipt independently of the provider SDK version.
-const maxAuditSelectionIDBytes = 256
 
 // ErrAuditSelectionChanged means the caller's selection snapshot no longer matches the store.
 var ErrAuditSelectionChanged = errors.New("stored audit selection changed")
@@ -84,7 +82,7 @@ func (s *Store) LoadOverridesWithAuditSelection(pluginID, connection string) (se
 // ReplaceOverridesWithAuditSelection replaces the override table and commits a new receipt in the same transaction.
 // Nil next disconnects. The store assigns the revision independently of any provider value or caller-supplied revision.
 func (s *Store) ReplaceOverridesWithAuditSelection(pluginID string, table settings.Overrides, connection, expectedRevision string, next *AuditSelection) (settings.Overrides, error) {
-	if !validStoredID(connection, settings.MaxConnectionIDBytes) || (next != nil && !validAuditSelection(*next)) {
+	if !validStoredID(connection) || (next != nil && !validAuditSelection(*next)) {
 		return nil, errAuditSelectionInvalid
 	}
 	return s.replaceOverrides(pluginID, table, func(tx *bolt.Tx, key []byte) error {
@@ -103,7 +101,7 @@ func (s *Store) ReplaceOverridesWithAuditSelection(pluginID string, table settin
 				return err
 			}
 		}
-		selection := AuditSelection{}
+		var selection AuditSelection
 		if next != nil {
 			selection = *next
 		}
@@ -120,8 +118,9 @@ func (s *Store) ResetOverrides(pluginID string) error {
 }
 
 func loadAuditSelection(bucket *bolt.Bucket, connection string) (AuditSelection, error) {
+	var off AuditSelection
 	if bucket == nil {
-		return AuditSelection{}, nil
+		return off, nil
 	}
 	if data := bucket.Get([]byte(connection)); data != nil && connection != auditAbsentRevisionKey {
 		return decodeAuditSelection(data)
@@ -131,9 +130,10 @@ func loadAuditSelection(bucket *bolt.Bucket, connection string) (AuditSelection,
 		if !validAuditRevision(revision) {
 			return AuditSelection{}, errAuditSelectionCorrupt
 		}
-		return AuditSelection{Revision: revision}, nil
+		off.Revision = revision
+		return off, nil
 	}
-	return AuditSelection{}, nil
+	return off, nil
 }
 
 func decodeAuditSelection(data []byte) (AuditSelection, error) {
@@ -143,7 +143,9 @@ func decodeAuditSelection(data []byte) (AuditSelection, error) {
 	}
 	selection := record.AuditSelection
 	if selection.SourceID == "" {
-		if selection != (AuditSelection{Revision: selection.Revision}) {
+		var off AuditSelection
+		off.Revision = selection.Revision
+		if selection != off {
 			return AuditSelection{}, errAuditSelectionCorrupt
 		}
 	} else if !validAuditSelection(selection) {
@@ -153,11 +155,11 @@ func decodeAuditSelection(data []byte) (AuditSelection, error) {
 }
 
 func validAuditSelection(selection AuditSelection) bool {
-	return validStoredID(selection.SourceID, maxAuditSelectionIDBytes) &&
-		validStoredID(selection.ConnectorID, maxAuditSelectionIDBytes) &&
-		validStoredID(selection.Authority, maxAuditSelectionIDBytes) &&
-		validStoredID(selection.ResourceType, maxAuditSelectionIDBytes) &&
-		(selection.Scope == "" || validStoredID(selection.Scope, maxAuditSelectionIDBytes))
+	return validStoredID(selection.SourceID) &&
+		validStoredID(selection.ConnectorID) &&
+		validStoredID(selection.Authority) &&
+		validStoredID(selection.ResourceType) &&
+		(selection.Scope == "" || validStoredID(selection.Scope))
 }
 
 func validAuditRevision(revision string) bool {
@@ -166,25 +168,11 @@ func validAuditRevision(revision string) bool {
 }
 
 func putAuditSelection(bucket *bolt.Bucket, connection string, selection AuditSelection) error {
-	key, absent := []byte(connection), []byte(auditAbsentRevisionKey)
+	key := []byte(connection)
 	if bucket.Get(key) == nil {
-		count := bucket.Stats().KeyN
-		if bucket.Get(absent) != nil {
-			count--
-		}
-		if count >= settings.MaxOverrideConnections {
-			// Reclaim a tombstone only when needed. Rotate the fallback revision
-			// so forgetting an off record cannot revive an old empty revision.
-			reclaimed, err := reclaimAuditTombstone(bucket)
-			if err != nil {
-				return err
-			}
-			if !reclaimed && selection.SourceID != "" {
-				return ErrOverridesLimit
-			}
-			if err := bucket.Put(absent, []byte(selection.Revision)); err != nil || !reclaimed {
-				return err
-			}
+		writeRecord, reserveErr := reserveAuditSelectionSlot(bucket, selection.Revision, selection.SourceID != "")
+		if reserveErr != nil || !writeRecord {
+			return reserveErr
 		}
 	}
 	data, err := json.Marshal(auditSelectionDocument{Version: auditSelectionVersion, AuditSelection: selection})
@@ -192,6 +180,29 @@ func putAuditSelection(bucket *bolt.Bucket, connection string, selection AuditSe
 		return err
 	}
 	return bucket.Put(key, data)
+}
+
+// reserveAuditSelectionSlot reports whether a new selection gets a record.
+// An off selection can use the fallback revision when every record is active.
+func reserveAuditSelectionSlot(bucket *bolt.Bucket, revision string, selected bool) (bool, error) {
+	absent := []byte(auditAbsentRevisionKey)
+	count := bucket.Stats().KeyN
+	if bucket.Get(absent) != nil {
+		count--
+	}
+	if count < settings.MaxOverrideConnections {
+		return true, nil
+	}
+	reclaimed, err := reclaimAuditTombstone(bucket)
+	if err != nil {
+		return false, err
+	}
+	if !reclaimed && selected {
+		return false, ErrOverridesLimit
+	}
+	// Rotate the fallback revision so forgetting an off record cannot revive
+	// an old empty revision.
+	return reclaimed, bucket.Put(absent, []byte(revision))
 }
 
 func reclaimAuditTombstone(bucket *bolt.Bucket) (bool, error) {

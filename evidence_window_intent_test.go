@@ -8,12 +8,13 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/evidence"
-	"github.com/stretchr/testify/require"
 )
 
-func reserveTestEvidenceWindowIntent(t *testing.T, r *evidenceWindowIntents, ctx context.Context, p invocation.Principal, route evidence.Route, token string) *evidenceWindowIntent {
+func reserveTestEvidenceWindowIntent(ctx context.Context, t *testing.T, r *evidenceWindowIntents, p invocation.Principal, route evidence.Route, token string) *evidenceWindowIntent {
 	t.Helper()
 	i, err := r.reserve(ctx, p, route, token)
 	require.NoError(t, err)
@@ -28,9 +29,9 @@ func TestEvidenceWindowIntentCloseBeforeReserve(t *testing.T) {
 	_, err := r.reserve(t.Context(), p, route, "view")
 	require.ErrorIs(t, err, errEvidenceWindowIntentRetired)
 
-	next := reserveTestEvidenceWindowIntent(t, &r, t.Context(), p, route, "new-view")
+	next := reserveTestEvidenceWindowIntent(t.Context(), t, &r, p, route, "new-view")
 	defer next.abort()
-	other := reserveTestEvidenceWindowIntent(t, &r, t.Context(), invocation.NewScope(invocation.TrustedUI).Principal(), route, "view")
+	other := reserveTestEvidenceWindowIntent(t.Context(), t, &r, invocation.NewScope(invocation.TrustedUI).Principal(), route, "view")
 	defer other.abort()
 }
 
@@ -41,7 +42,7 @@ func TestEvidenceWindowIntentCloseWhilePending(t *testing.T) {
 				var r evidenceWindowIntents
 				p := invocation.NewScope(invocation.TrustedUI).Principal()
 				route := evidence.Route{PluginID: "ledger", ConnectionID: "north"}
-				i := reserveTestEvidenceWindowIntent(t, &r, t.Context(), p, route, "closed-view")
+				i := reserveTestEvidenceWindowIntent(t.Context(), t, &r, p, route, "closed-view")
 				defer i.abort()
 				entered := make(chan context.Context, 1)
 				finish := make(chan struct{})
@@ -75,10 +76,10 @@ func TestEvidenceWindowIntentCloseDoesNotCancelReplacement(t *testing.T) {
 	var r evidenceWindowIntents
 	p := invocation.NewScope(invocation.TrustedUI).Principal()
 	route := evidence.Route{PluginID: "ledger", ConnectionID: "north"}
-	old := reserveTestEvidenceWindowIntent(t, &r, t.Context(), p, route, "old-view")
+	old := reserveTestEvidenceWindowIntent(t.Context(), t, &r, p, route, "old-view")
 	old.abort()
 
-	next := reserveTestEvidenceWindowIntent(t, &r, t.Context(), p, route, "new-view")
+	next := reserveTestEvidenceWindowIntent(t.Context(), t, &r, p, route, "new-view")
 	defer next.abort()
 	var view context.Context
 	var retire context.CancelFunc
@@ -118,7 +119,7 @@ func TestEvidenceWindowIntentBarriersCancelOnlyMatchingPending(t *testing.T) {
 			var r evidenceWindowIntents
 			var pending [5]*evidenceWindowIntent
 			for j, owner := range owners {
-				pending[j] = reserveTestEvidenceWindowIntent(t, &r, t.Context(), owner.principal, owner.route, "view")
+				pending[j] = reserveTestEvidenceWindowIntent(t.Context(), t, &r, owner.principal, owner.route, "view")
 				defer pending[j].abort()
 			}
 			tc.cancel(&r)
@@ -140,7 +141,7 @@ func TestEvidenceWindowIntentRetiredProofInterruptsConfirmation(t *testing.T) {
 				var r evidenceWindowIntents
 				p := invocation.NewScope(invocation.TrustedUI).Principal()
 				route := evidence.Route{PluginID: "ledger", ConnectionID: "north"}
-				i := reserveTestEvidenceWindowIntent(t, &r, t.Context(), p, route, "view")
+				i := reserveTestEvidenceWindowIntent(t.Context(), t, &r, p, route, "view")
 				defer i.abort()
 				var cancel [3]context.CancelFunc
 				for j := range cancel {
@@ -177,7 +178,7 @@ func TestEvidenceWindowIntentCloseFenceCapacity(t *testing.T) {
 		require.ErrorIs(t, err, errEvidenceWindowIntentBusy, "overflow must fail closed")
 
 		time.Sleep(evidenceWindowPendingTTL)
-		i := reserveTestEvidenceWindowIntent(t, &r, t.Context(), p, route, "new-view")
+		i := reserveTestEvidenceWindowIntent(t.Context(), t, &r, p, route, "new-view")
 		defer i.abort()
 	})
 }
@@ -187,7 +188,7 @@ func TestEvidenceWindowIntentCanceledAttemptStillUsesItsSlot(t *testing.T) {
 	p := invocation.NewScope(invocation.TrustedUI).Principal()
 	var pending [maxEvidenceWindowIntents]*evidenceWindowIntent
 	for j := range pending {
-		pending[j] = reserveTestEvidenceWindowIntent(t, &r, t.Context(), p, evidence.Route{PluginID: "ledger", ConnectionID: strconv.Itoa(j)}, "view")
+		pending[j] = reserveTestEvidenceWindowIntent(t.Context(), t, &r, p, evidence.Route{PluginID: "ledger", ConnectionID: strconv.Itoa(j)}, "view")
 	}
 	defer func() {
 		for _, i := range pending[1:] {
@@ -199,7 +200,7 @@ func TestEvidenceWindowIntentCanceledAttemptStillUsesItsSlot(t *testing.T) {
 	_, err := r.reserve(t.Context(), p, evidence.Route{PluginID: "ledger", ConnectionID: "extra"}, "new-view")
 	require.ErrorIs(t, err, errEvidenceWindowIntentBusy, "canceled lookup can still be running")
 	first.abort()
-	i := reserveTestEvidenceWindowIntent(t, &r, t.Context(), p, first.key.owner.route, "new-view")
+	i := reserveTestEvidenceWindowIntent(t.Context(), t, &r, p, first.key.owner.route, "new-view")
 	defer i.abort()
 }
 
@@ -210,7 +211,7 @@ func TestEvidenceWindowIntentInstalledViewHasIndependentHardTTL(t *testing.T) {
 		route := evidence.Route{PluginID: "ledger", ConnectionID: "north"}
 		caller, stopCaller := context.WithCancel(t.Context())
 		defer stopCaller()
-		i := reserveTestEvidenceWindowIntent(t, &r, caller, p, route, "view")
+		i := reserveTestEvidenceWindowIntent(caller, t, &r, p, route, "view")
 		time.Sleep(evidenceWindowPendingTTL / 2)
 		var view context.Context
 		var retire context.CancelFunc
@@ -234,7 +235,7 @@ func TestEvidenceWindowIntentFailedInstallCancelsPermit(t *testing.T) {
 	var r evidenceWindowIntents
 	p := invocation.NewScope(invocation.TrustedUI).Principal()
 	route := evidence.Route{PluginID: "ledger", ConnectionID: "north"}
-	i := reserveTestEvidenceWindowIntent(t, &r, t.Context(), p, route, "view")
+	i := reserveTestEvidenceWindowIntent(t.Context(), t, &r, p, route, "view")
 	defer i.abort()
 	var view context.Context
 	bindError := errors.New("binding unavailable")

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -9,14 +10,20 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/evidence"
 	pluginsettings "github.com/omniviewdev/omniview/backend/pkg/plugin/settings"
 	audit "github.com/omniviewdev/plugin-sdk/pkg/audit/v1"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/wailsapp/wails/v3/pkg/application"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
+)
+
+const (
+	evidenceWindowOK            = "ok"
+	evidenceWindowLookupTimeout = 5 * time.Second
 )
 
 // A single legacy source needs no setup extension. Multiple sources must have
@@ -25,35 +32,35 @@ func (s *EvidenceWindowService) resourceSource(route evidence.Route, d *audit.De
 	var only *audit.Source
 	resources := 0
 	for _, x := range d.GetSources() {
-		if x != nil && slices.Contains(x.Modes, audit.Mode_RESOURCE) {
+		if x != nil && slices.Contains(x.GetModes(), audit.Mode_RESOURCE) {
 			only = x
 			resources++
 		}
 	}
 	if resources == 1 && only.GetSetupEnabledKey() == "" && len(only.GetSetupConnectors()) == 0 {
-		return only, nil, "ok"
+		return only, nil, evidenceWindowOK
 	}
 	if resources == 0 || s.settings == nil {
-		return nil, nil, "unsupported"
+		return nil, nil, auditUnsupported
 	}
 	view, err := s.settings.ConnectionSettings(route.PluginID, route.ConnectionID)
 	if err != nil || !view.Running || !view.InSync {
-		return nil, nil, "unavailable"
+		return nil, nil, auditUnavailable
 	}
 	selection := view.Selection
 	if selection.SourceID == "" {
-		return nil, nil, "disabled"
+		return nil, nil, auditDisabled
 	}
 	source := setupSource(d, selection.SourceID)
 	if source == nil || !enabledSource(view, source) {
-		return nil, nil, "disabled"
+		return nil, nil, auditDisabled
 	}
-	for _, other := range d.Sources {
+	for _, other := range d.GetSources() {
 		if other.GetId() != selection.SourceID && other.GetSetupEnabledKey() != "" && enabledSource(view, other) {
-			return nil, nil, "unsupported"
+			return nil, nil, auditUnsupported
 		}
 	}
-	return source, &selection, "ok"
+	return source, &selection, evidenceWindowOK
 }
 
 // EvidenceWindowService exposes reads, not grant creation, provider selection or credentials.
@@ -111,29 +118,36 @@ func validEvidenceViewToken(id string) bool {
 func (s *EvidenceWindowService) Read(ctx context.Context, in EvidenceWindowRequest) EvidenceWindowResult {
 	addr := in.Reference.Address
 	if !validEvidenceViewToken(in.ClientToken) {
-		return EvidenceWindowResult{State: "invalid"}
+		return evidenceWindowFailure(auditInvalid)
 	}
 	if in.PluginID == "" || in.ConnectionID == "" || len(in.PluginID) > 256 || len(in.ConnectionID) > 256 || len(addr.ID) > 256 || len(addr.Type) > 256 || len(addr.Authority) > 256 || len(addr.Provider) > 256 || len(addr.Scope) > 1 || in.Limit == 0 || in.Limit > 100 || in.From.IsZero() || !in.From.Before(in.To) || len(in.Cursor) > 256 || resourcev2.ValidateAddress(addr) != nil {
-		return EvidenceWindowResult{State: "invalid"}
+		return evidenceWindowFailure(auditInvalid)
 	}
-	target := &audit.ResourceRef{Provider: addr.Provider, Authority: addr.Authority, Type: addr.Type, Id: addr.ID}
+	var scope, incarnation string
 	if len(addr.Scope) == 1 {
 		if addr.Scope[0].Value == "" || len(addr.Scope[0].Value) > 256 || len(addr.Scope[0].Dimension) > 256 {
-			return EvidenceWindowResult{State: "invalid"}
+			return evidenceWindowFailure(auditInvalid)
 		}
-		target.Scope = addr.Scope[0].Value
+		scope = addr.Scope[0].Value
 	}
 	if in.Reference.Incarnation != nil {
 		if *in.Reference.Incarnation == "" || len(*in.Reference.Incarnation) > 256 {
-			return EvidenceWindowResult{State: "invalid"}
+			return evidenceWindowFailure(auditInvalid)
 		}
-		target.Incarnation = *in.Reference.Incarnation
+		incarnation = *in.Reference.Incarnation
 	}
-	route := evidence.Route{PluginID: in.PluginID, ConnectionID: in.ConnectionID}
-	req := evidence.Request{Route: route, Resource: target, From: in.From, To: in.To, Limit: in.Limit, Cursor: in.Cursor, ViewID: in.ClientToken}
+	req := evidence.Request{
+		Route: evidence.Route{PluginID: in.PluginID, ConnectionID: in.ConnectionID},
+		Resource: &audit.ResourceRef{
+			Provider: addr.Provider, Authority: addr.Authority, Type: addr.Type, Id: addr.ID,
+			Scope: scope, Incarnation: incarnation,
+		},
+		Actor: nil, Literal: nil,
+		From: in.From, To: in.To, Limit: in.Limit, Cursor: in.Cursor, ViewID: in.ClientToken,
+	}
 	if in.Cursor == "" {
-		if state := s.approve(ctx, in, req); state != "ok" {
-			return EvidenceWindowResult{State: state}
+		if state := s.approve(ctx, in.Reference, req); state != evidenceWindowOK {
+			return evidenceWindowFailure(state)
 		}
 	}
 	return windowEvidenceResult(s.reads.Read(ctx, req))
@@ -143,67 +157,91 @@ func (s *EvidenceWindowService) Close(ctx context.Context, pluginID, connectionI
 	if !validEvidenceViewToken(clientToken) || pluginID == "" || connectionID == "" || len(pluginID) > 256 || len(connectionID) > 256 {
 		return
 	}
-	admitted, err := s.options.Boundary.Admit(s.options.Realm.Context(ctx), evidence.ReadOperation, invocation.Target{Provider: pluginID, Connection: connectionID})
-	caller, ok := invocation.FromContext(admitted)
-	if err == nil && ok && caller.Principal().Origin() == invocation.TrustedUI && caller.OwnedBy(admitted) {
-		s.intents.close(caller.Principal(), evidence.Route{PluginID: pluginID, ConnectionID: connectionID}, clientToken)
-		s.reads.RevokeView(caller.Principal(), evidence.Route{PluginID: pluginID, ConnectionID: connectionID}, clientToken)
+	target := invocation.Target{Provider: pluginID, Connection: connectionID, ResourceType: "", Object: "", Action: "", Scope: nil}
+	if _, principal, ok := s.admitRead(ctx, target); ok {
+		route := evidence.Route{PluginID: pluginID, ConnectionID: connectionID}
+		s.intents.close(principal, route, clientToken)
+		s.reads.RevokeView(principal, route, clientToken)
 	}
 }
 
-func (s *EvidenceWindowService) approve(ctx context.Context, in EvidenceWindowRequest, req evidence.Request) string {
-	t := invocation.Target{Provider: in.PluginID, Connection: in.ConnectionID, ResourceType: req.Resource.Type, Object: req.Resource.Id}
-	admit := func(ctx context.Context) (context.Context, invocation.Principal, bool) {
-		caller, err := s.options.Boundary.Admit(s.options.Realm.Context(ctx), evidence.ReadOperation, t)
-		r, ok := invocation.FromContext(caller)
-		return caller, r.Principal(), err == nil && ok && r.OwnedBy(caller) && r.Principal().Origin() == invocation.TrustedUI
+func (s *EvidenceWindowService) admitRead(ctx context.Context, target invocation.Target) (context.Context, invocation.Principal, bool) {
+	admitted, err := s.options.Boundary.Admit(s.options.Realm.Context(ctx), evidence.ReadOperation, target)
+	caller, ok := invocation.FromContext(admitted)
+	principal := caller.Principal()
+	return admitted, principal, err == nil && ok && caller.OwnedBy(admitted) && principal.Origin() == invocation.TrustedUI
+}
+
+type evidenceWindowApproval struct {
+	request   evidence.Request
+	target    invocation.Target
+	principal invocation.Principal
+	window    application.Window
+	intent    *evidenceWindowIntent
+	pin       evidence.EpochPin
+	provider  evidence.ProviderLease
+}
+
+func (s *EvidenceWindowService) approve(ctx context.Context, ref resourcev2.ResourceReference, req evidence.Request) string {
+	target := invocation.Target{
+		Provider: req.Route.PluginID, Connection: req.Route.ConnectionID,
+		ResourceType: req.Resource.GetType(), Object: req.Resource.GetId(), Action: "", Scope: nil,
 	}
-	caller, principal, ok := admit(ctx)
+	caller, principal, ok := s.admitRead(ctx, target)
 	if !ok {
-		return "denied"
+		return auditDenied
 	}
-	intent, err := s.intents.reserve(caller, principal, req.Route, in.ClientToken)
-	if err != nil {
-		if err == errEvidenceWindowIntentBusy {
-			return "busy"
-		}
-		return "resetRequired"
+	intent, reserveErr := s.intents.reserve(caller, principal, req.Route, req.ViewID)
+	switch {
+	case errors.Is(reserveErr, errEvidenceWindowIntentBusy):
+		return auditBusy
+	case reserveErr != nil:
+		return auditResetRequired
 	}
 	defer intent.abort()
+
 	window, ok := ctx.Value(application.WindowKey).(application.Window)
 	if !ok {
-		return "denied"
+		return auditDenied
 	}
 	if scope := s.options.Realm.ScopeForWindow(window); scope == nil || scope.Principal() != principal {
-		return "resetRequired"
+		return auditResetRequired
 	}
-	pin, releasePin, err := s.options.Epochs.Pin(req.Route)
-	if err != nil {
-		return "busy"
+	pin, releasePin, pinErr := s.options.Epochs.Pin(req.Route)
+	if pinErr != nil {
+		return auditBusy
 	}
 	defer releasePin()
 	if !intent.watch(pin.Context()) {
-		return "resetRequired"
+		return auditResetRequired
 	}
-	load, err := s.options.ResolveProvider(in.PluginID)
-	if err != nil || load.Client == nil || load.Description == nil {
-		return "unsupported"
+	provider, loadErr := s.options.ResolveProvider(req.Route.PluginID)
+	if loadErr != nil || provider.Client == nil || provider.Description == nil {
+		return auditUnsupported
 	}
-	if !intent.watch(load.Life) {
-		return "resetRequired"
+	if !intent.watch(provider.Life) {
+		return auditResetRequired
 	}
-	source, selection, state := s.resourceSource(req.Route, load.Description)
+	return s.approvePinned(ctx, ref, &evidenceWindowApproval{
+		request: req, target: target, principal: principal, window: window,
+		intent: intent, pin: pin, provider: provider,
+	})
+}
+
+func (s *EvidenceWindowService) approvePinned(ctx context.Context, ref resourcev2.ResourceReference, approval *evidenceWindowApproval) string {
+	req, intent := approval.request, approval.intent
+	source, selection, state := s.resourceSource(req.Route, approval.provider.Description)
 	if source == nil {
 		return state
 	}
-	lookup, cancel := context.WithTimeout(intent.Context(), 5*time.Second)
+	lookup, cancel := context.WithTimeout(intent.Context(), evidenceWindowLookupTimeout)
 	defer cancel()
-	if err := s.validate(lookup, in.PluginID, resourcev2.AccessRoute{Connection: in.ConnectionID}, in.Reference); err != nil {
-		return "denied"
+	if s.validate(lookup, req.Route.PluginID, resourcev2.AccessRoute{Connection: req.Route.ConnectionID}, ref) != nil {
+		return auditDenied
 	}
-	owner, err := s.options.ResolveOwner(lookup, req.Route)
-	if err != nil {
-		return "denied"
+	owner, ownerErr := s.options.ResolveOwner(lookup, req.Route)
+	if ownerErr != nil {
+		return auditDenied
 	}
 	handedOff := false
 	defer func() {
@@ -212,153 +250,224 @@ func (s *EvidenceWindowService) approve(ctx context.Context, in EvidenceWindowRe
 		}
 	}()
 	if !intent.watch(owner.Life) {
-		return "resetRequired"
+		return auditResetRequired
 	}
 	if !owner.AdmitTarget(lookup, req.Resource) {
-		return "denied"
+		return auditDenied
 	}
-	described, err := load.Client.Describe(lookup, &audit.DescribeRequest{SupportedMajors: []uint32{1}, Profile: &audit.ProfileSelector{SourceId: source.Id, ProfileId: in.ConnectionID}})
+	profile, state := describeWindowProfile(lookup, approval.provider.Client, source.GetId(), req, selection)
+	if state != evidenceWindowOK {
+		return state
+	}
+	if consent := s.confirmApproval(intent, req, profile.sourceID); consent != evidenceWindowOK {
+		return consent
+	}
+	state, handedOff = s.bindApproval(ctx, approval, owner, profile)
+	return state
+}
+
+type evidenceWindowProfile struct {
+	sourceID  string
+	revision  string
+	scope     *audit.Scope
+	selection *pluginsettings.AuditSelection
+}
+
+func describeWindowProfile(ctx context.Context, client evidence.ProviderClient, sourceID string, req evidence.Request, selection *pluginsettings.AuditSelection) (evidenceWindowProfile, string) {
+	var approved evidenceWindowProfile
+	described, err := client.Describe(ctx, &audit.DescribeRequest{
+		SupportedMajors: []uint32{1},
+		Profile:         &audit.ProfileSelector{SourceId: sourceID, ProfileId: req.Route.ConnectionID},
+	})
 	if err != nil {
 		switch status.Code(err) {
 		case codes.NotFound, codes.FailedPrecondition:
-			return "disabled"
+			return approved, auditDisabled
 		case codes.PermissionDenied, codes.Unauthenticated:
-			return "denied"
+			return approved, auditDenied
+		case codes.OK, codes.Canceled, codes.Unknown, codes.InvalidArgument, codes.DeadlineExceeded,
+			codes.AlreadyExists, codes.ResourceExhausted, codes.Aborted, codes.OutOfRange,
+			codes.Unimplemented, codes.Internal, codes.Unavailable, codes.DataLoss:
+			fallthrough
 		default:
-			return "unavailable"
+			return approved, auditUnavailable
 		}
 	}
 	profile := described.GetProfile()
 	if selection != nil && !selectionMatches(*selection, profile) {
-		return "denied"
+		return approved, auditDenied
 	}
-	if described.GetMajor() != 1 || profile == nil || profile.SourceId != source.Id || profile.ProfileId != in.ConnectionID || profile.Revision == "" || !slices.Contains(profile.Modes, audit.Mode_RESOURCE) || profile.Scope.GetAuthority() != req.Resource.Authority || !slices.Contains(profile.Scope.Types, req.Resource.Type) {
-		return "denied"
+	target := req.Resource
+	authority, typ := target.GetAuthority(), target.GetType()
+	profileScope, revision := profile.GetScope(), profile.GetRevision()
+	if described.GetMajor() != 1 || profile.GetSourceId() != sourceID || profile.GetProfileId() != req.Route.ConnectionID ||
+		revision == "" || !slices.Contains(profile.GetModes(), audit.Mode_RESOURCE) ||
+		profileScope.GetAuthority() != authority || !slices.Contains(profileScope.GetTypes(), typ) {
+		return approved, auditDenied
 	}
-	scope := &audit.Scope{Authority: req.Resource.Authority, Types: []string{req.Resource.Type}}
-	if req.Resource.Scope == "" {
-		if !profile.Scope.IncludeUnscoped {
-			return "denied"
-		}
-		scope.IncludeUnscoped = true
-	} else {
-		if !slices.Contains(profile.Scope.Scopes, req.Resource.Scope) {
-			return "denied"
-		}
-		scope.Scopes = []string{req.Resource.Scope}
+	resourceScope := target.GetScope()
+	unscoped := resourceScope == ""
+	if (unscoped && !profileScope.GetIncludeUnscoped()) || (!unscoped && !slices.Contains(profileScope.GetScopes(), resourceScope)) {
+		return approved, auditDenied
 	}
-	if req.To.Sub(req.From) > time.Duration(profile.MaxRangeSeconds)*time.Second || req.Limit > profile.MaxRows {
-		return "invalid"
+	if req.To.Sub(req.From) > time.Duration(profile.GetMaxRangeSeconds())*time.Second || req.Limit > profile.GetMaxRows() {
+		return approved, auditInvalid
 	}
+	scope := &audit.Scope{Authority: authority, Types: []string{typ}, Scopes: nil, IncludeUnscoped: unscoped}
+	if !unscoped {
+		scope.Scopes = []string{resourceScope}
+	}
+	return evidenceWindowProfile{sourceID: sourceID, revision: revision, scope: scope, selection: selection}, evidenceWindowOK
+}
+
+func (s *EvidenceWindowService) confirmApproval(intent *evidenceWindowIntent, req evidence.Request, sourceID string) string {
 	// Quote the entire identity. In particular, do not truncate two different names to the same approval prompt.
 	q := strconv.QuoteToASCII
-	message := fmt.Sprintf("Plugin: %s\nConnection: %s\nEvidence source: %s\nAuthority: %s\nType: %s\nScope: %s\nResource: %s\nIncarnation: %s\nUTC: %s – %s\n\nAllow this window to read audit records, including actor identities, for this search?", q(in.PluginID), q(in.ConnectionID), q(source.Id), q(req.Resource.Authority), q(req.Resource.Type), q(req.Resource.Scope), q(req.Resource.Id), q(req.Resource.Incarnation), in.From.UTC().Format(time.RFC3339Nano), in.To.UTC().Format(time.RFC3339Nano))
+	target, route := req.Resource, req.Route
+	message := fmt.Sprintf(
+		"Plugin: %s\nConnection: %s\nEvidence source: %s\nAuthority: %s\nType: %s\nScope: %s\nResource: %s\nIncarnation: %s\nUTC: %s – %s\n\nAllow this window to read audit records, including actor identities, for this search?",
+		q(route.PluginID), q(route.ConnectionID), q(sourceID), q(target.GetAuthority()), q(target.GetType()), q(target.GetScope()),
+		q(target.GetId()), q(target.GetIncarnation()), req.From.UTC().Format(time.RFC3339Nano), req.To.UTC().Format(time.RFC3339Nano),
+	)
 	if !intent.current() {
-		return "resetRequired"
+		return auditResetRequired
 	}
-	if s.confirm(intent.Context(), grantPair{plugin: in.PluginID, credential: in.ConnectionID}, "Read resource audit evidence?", message) != nil {
+	if s.confirm(intent.Context(), grantPair{plugin: route.PluginID, credential: route.ConnectionID}, "Read resource audit evidence?", message) != nil {
 		if !intent.current() {
-			return "resetRequired"
+			return auditResetRequired
 		}
-		return "denied"
+		return auditDenied
 	}
-	final, who, ok := admit(intent.Context())
-	if !ok || who != principal || intent.Context().Err() != nil || !owner.Current() || !load.Current() || !pin.Current() {
-		return "resetRequired"
+	return evidenceWindowOK
+}
+
+func (s *EvidenceWindowService) bindApproval(ctx context.Context, approval *evidenceWindowApproval, owner evidence.OwnerLease, profile evidenceWindowProfile) (string, bool) {
+	req, intent, provider := approval.request, approval.intent, approval.provider
+	principal, pin, window := approval.principal, approval.pin, approval.window
+	final, who, ok := s.admitRead(intent.Context(), approval.target)
+	if !ok || who != principal || intent.Context().Err() != nil || !owner.Current() || !provider.Current() || !pin.Current() {
+		return auditResetRequired, false
 	}
-	check, stop := context.WithTimeout(final, 5*time.Second)
+	check, stop := context.WithTimeout(final, evidenceWindowLookupTimeout)
 	defer stop()
 	if !owner.AdmitTarget(check, req.Resource) {
-		return "denied"
+		return auditDenied, false
 	}
-	if selection != nil {
-		saved, err := s.settings.AuditSelection(in.PluginID, in.ConnectionID)
-		if err != nil || saved.Revision != selection.Revision {
-			return "resetRequired"
+	route := req.Route
+	if profile.selection != nil {
+		saved, err := s.settings.AuditSelection(route.PluginID, route.ConnectionID)
+		if err != nil || saved.Revision != profile.selection.Revision {
+			return auditResetRequired, false
 		}
 	}
-	grant := evidence.Binding{
-		Epoch: pin,
-		Route: req.Route, OwnerRevision: owner.Revision, ProviderID: in.PluginID, ProviderGeneration: load.Generation,
-		Artifact: load.Artifact, Fingerprint: load.Fingerprint, SourceID: source.Id, ProfileID: in.ConnectionID,
-		ProfileRevision: profile.Revision, Scope: scope, Modes: []audit.Mode{audit.Mode_RESOURCE}, Resource: req.Resource,
-		GuardApprovedTarget: func(delivery context.Context) bool { return owner.AdmitTarget(delivery, req.Resource) },
-	}
-	grant.ViewID, grant.OwnerLife, grant.ProviderLife = in.ClientToken, owner.Life, load.Life
-	err = intent.install(func(life context.Context, stopLife context.CancelFunc) error {
-		grant.ViewLife = life
-		grant.OnRetire = func() {
-			stopLife()
-			if owner.Release != nil {
-				owner.Release()
-			}
-			window.EmitEvent("evidence/retired/" + in.ClientToken)
+
+	target, token := req.Resource, req.ViewID
+	admit, release := owner.AdmitTarget, owner.Release
+	handedOff := false
+	bindErr := intent.install(func(life context.Context, stopLife context.CancelFunc) error {
+		grant := evidence.Binding{
+			Route: route, OwnerRevision: owner.Revision, ProviderID: route.PluginID, ProviderGeneration: provider.Generation,
+			Artifact: provider.Artifact, Fingerprint: provider.Fingerprint, SourceID: profile.sourceID, ProfileID: route.ConnectionID,
+			ProfileRevision: profile.revision, Scope: profile.scope, Modes: []audit.Mode{audit.Mode_RESOURCE}, Resource: target,
+			ActorRealm: "", ViewID: token, OwnerLife: owner.Life, Epoch: pin, ProviderLife: provider.Life, ViewLife: life,
+			GuardApprovedTarget: func(delivery context.Context) bool { return admit(delivery, target) },
+			OnRetire: func() {
+				stopLife()
+				if release != nil {
+					release()
+				}
+				window.EmitEvent("evidence/retired/" + token)
+			},
 		}
 		err := s.reads.Bind(principal, grant)
+		// Bind owns the release even if install then detects retirement.
 		handedOff = err == nil
 		return err
 	})
-	if err != nil {
-		if err == errEvidenceWindowIntentRetired {
-			return "resetRequired"
-		}
-		return "denied"
+	switch {
+	case errors.Is(bindErr, errEvidenceWindowIntentRetired):
+		return auditResetRequired, handedOff
+	case bindErr != nil:
+		return auditDenied, handedOff
 	}
 	// Retirement can win just before Bind. Do not retain a grant for a closed window.
 	if scope := s.options.Realm.ScopeForWindow(window); ctx.Err() != nil || scope == nil || scope.Principal() != principal {
-		s.reads.RevokeView(principal, req.Route, in.ClientToken)
-		return "resetRequired"
+		s.reads.RevokeView(principal, route, token)
+		return auditResetRequired, handedOff
 	}
-	return "ok"
+	return evidenceWindowOK, handedOff
+}
+
+func windowEvidenceState(state evidence.State) string {
+	switch state {
+	case evidence.StateOK, evidence.StatePartial:
+		return evidenceWindowOK
+	case evidence.StateForbidden, evidence.StateAuthenticationRequired:
+		return auditDenied
+	case evidence.StateRevoked, evidence.StateResetRequired:
+		return auditResetRequired
+	case evidence.StateNotConfigured:
+		return auditDisabled
+	case evidence.StateUnsupported, evidence.StateIncompatible:
+		return auditUnsupported
+	case evidence.StateInvalidRequest:
+		return auditInvalid
+	case evidence.StateRateLimited, evidence.StateResourceLimit:
+		return auditBusy
+	case evidence.StateUnavailable, evidence.StateTimeout, evidence.StateInvalidEvidence, evidence.StateCanceled:
+		fallthrough
+	default:
+		return auditUnavailable
+	}
+}
+
+func evidenceWindowFailure(state string) EvidenceWindowResult {
+	var result EvidenceWindowResult
+	result.State = state
+	return result
 }
 
 func windowEvidenceResult(result evidence.Result) EvidenceWindowResult {
-	var state string
-	switch result.State {
-	case evidence.StateOK, evidence.StatePartial:
-		state = "ok"
-	case evidence.StateForbidden, evidence.StateAuthenticationRequired:
-		state = "denied"
-	case evidence.StateRevoked, evidence.StateResetRequired:
-		state = "resetRequired"
-	case evidence.StateNotConfigured:
-		state = "disabled"
-	case evidence.StateUnsupported, evidence.StateIncompatible:
-		state = "unsupported"
-	case evidence.StateInvalidRequest:
-		state = "invalid"
-	case evidence.StateRateLimited, evidence.StateResourceLimit:
-		state = "busy"
-	default:
-		state = "unavailable"
-	}
-	if state != "ok" {
-		return EvidenceWindowResult{State: state}
+	state := windowEvidenceState(result.State)
+	if state != evidenceWindowOK {
+		return evidenceWindowFailure(state)
 	}
 	p := result.Page
 	if p == nil {
-		return EvidenceWindowResult{State: "unavailable"}
+		return evidenceWindowFailure(auditUnavailable)
 	}
-	out := EvidenceWindowResult{State: state, SourceID: p.Provenance.SourceID, Continuity: p.Continuity, Cursor: p.Cursor, Coverage: "unknown", Rows: make([]EvidenceWindowRow, 0, len(p.Rows))}
-	if c := p.Coverage; c != nil {
-		if len(c.Attested) > 0 || len(c.Gaps) > 0 {
-			out.Coverage = "partial"
+	rows := make([]EvidenceWindowRow, len(p.Rows))
+	for i, r := range p.Rows {
+		var actors []EvidenceWindowActor
+		if entries := r.GetActors(); len(entries) > 0 {
+			actors = make([]EvidenceWindowActor, len(entries))
+			for j, a := range entries {
+				actors[j] = EvidenceWindowActor{Role: strings.ToLower(a.GetRole().String()), Realm: a.GetRealm(), Subject: a.GetSubject()}
+			}
 		}
-		if result.State == evidence.StateOK && len(c.Gaps) == 0 && c.Requested != nil {
-			for _, w := range c.Attested {
-				if w.GetFrom().AsTime().Equal(c.Requested.From.AsTime()) && w.GetTo().AsTime().Equal(c.Requested.To.AsTime()) {
-					out.Coverage = "attested"
-					break
-				}
+		rows[i] = EvidenceWindowRow{
+			Key: r.GetKey(), Time: r.GetTime().AsTime().UTC().Format(time.RFC3339Nano), Action: r.GetAction(), Stage: r.GetStage(),
+			Outcome: strings.ToLower(r.GetOutcome().String()), Match: strings.ToLower(r.GetMatch().String()), Actors: actors,
+		}
+	}
+	return EvidenceWindowResult{
+		State: state, SourceID: p.Provenance.SourceID, Rows: rows, Coverage: windowEvidenceCoverage(result.State, p.Coverage),
+		Continuity: p.Continuity, Cursor: p.Cursor,
+	}
+}
+
+func windowEvidenceCoverage(state evidence.State, coverage *audit.Coverage) string {
+	attested, gaps := coverage.GetAttested(), coverage.GetGaps()
+	if len(attested) == 0 && len(gaps) == 0 {
+		return auditUnknown
+	}
+	if requested := coverage.GetRequested(); state == evidence.StateOK && len(gaps) == 0 && requested != nil {
+		from, to := requested.GetFrom().AsTime(), requested.GetTo().AsTime()
+		for _, w := range attested {
+			if w.GetFrom().AsTime().Equal(from) && w.GetTo().AsTime().Equal(to) {
+				return "attested"
 			}
 		}
 	}
-	for _, r := range p.Rows {
-		row := EvidenceWindowRow{Key: r.Key, Time: r.Time.AsTime().UTC().Format(time.RFC3339Nano), Action: r.Action, Stage: r.Stage, Outcome: strings.ToLower(r.Outcome.String()), Match: strings.ToLower(r.Match.String())}
-		for _, a := range r.Actors {
-			row.Actors = append(row.Actors, EvidenceWindowActor{Role: strings.ToLower(a.Role.String()), Realm: a.Realm, Subject: a.Subject})
-		}
-		out.Rows = append(out.Rows, row)
-	}
-	return out
+	return "partial"
 }

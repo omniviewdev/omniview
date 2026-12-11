@@ -7,6 +7,9 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/evidence"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
@@ -15,8 +18,6 @@ import (
 	"github.com/omniviewdev/omniview/internal/auditgate"
 	audit "github.com/omniviewdev/plugin-sdk/pkg/audit/v1"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/stretchr/testify/require"
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type configFixture struct {
@@ -33,18 +34,18 @@ type configFixture struct {
 
 func (f *configFixture) Materialize(_ context.Context, r *audit.MaterializeRequest, _ *audit.SetupConnector) (map[string]any, error) {
 	f.probes++
-	require.Equal(f.t, "/selected/reader", r.FilePath)
-	require.Equal(f.t, "tenant-north", r.Scope.Authority)
-	require.Equal(f.t, []string{"build"}, r.Scope.Types)
-	require.Equal(f.t, []string{"release"}, r.Scope.Scopes)
-	require.Equal(f.t, r.ConnectionId, r.ProfileId)
+	require.Equal(f.t, "/selected/reader", r.GetFilePath())
+	require.Equal(f.t, "tenant-north", r.GetScope().GetAuthority())
+	require.Equal(f.t, []string{"build"}, r.GetScope().GetTypes())
+	require.Equal(f.t, []string{"release"}, r.GetScope().GetScopes())
+	require.Equal(f.t, r.GetConnectionId(), r.GetProfileId())
 	if f.fail != nil {
 		return nil, f.fail
 	}
-	return map[string]any{"ledger_enabled": true, "ledger_private_path": r.FilePath}, nil
+	return map[string]any{"ledger_enabled": true, "ledger_private_path": r.GetFilePath()}, nil
 }
 func (f *configFixture) Describe(_ context.Context, r *audit.DescribeRequest) (*audit.Description, error) {
-	return &audit.Description{Major: audit.Major, Profile: &audit.ProfileReceipt{SourceId: r.Profile.SourceId, ProfileId: r.Profile.ProfileId, Label: "Build ledger", Scope: &audit.Scope{Authority: "tenant-north", Types: []string{"build"}, Scopes: []string{"release"}}}}, nil
+	return &audit.Description{Major: audit.Major, Profile: &audit.ProfileReceipt{SourceId: r.GetProfile().GetSourceId(), ProfileId: r.GetProfile().GetProfileId(), Label: "Build ledger", Scope: &audit.Scope{Authority: "tenant-north", Types: []string{"build"}, Scopes: []string{"release"}}}}, nil
 }
 func (f *configFixture) Query(context.Context, *audit.QueryRequest) (*audit.Page, error) {
 	f.t.Fatal("setup must not query evidence")
@@ -104,7 +105,13 @@ func newConfigurationFixture(t *testing.T) (*AuditLogConfigurationService, *conf
 	s := &AuditLogConfigurationService{resources: f, settings: f, options: evidence.Options{Realm: invocation.NewWindowRealm(nil), Boundary: invocation.NewBoundary(nil), ResolveProvider: func(string) (evidence.ProviderLease, error) {
 		return evidence.ProviderLease{Client: f, Life: f.life, Description: inventory, Current: func() bool { return f.life.Err() == nil }}, nil
 	}, ResolveOwner: func(context.Context, evidence.Route) (evidence.OwnerLease, error) {
-		return evidence.OwnerLease{Life: t.Context(), Current: func() bool { return true }, ObservationCurrent: func() bool { return !f.observationLost }, AdmitTarget: func(_ context.Context, r *audit.ResourceRef) bool { return !f.observationLost && r.Id == "observed" }}, nil
+		return evidence.OwnerLease{
+			Life: t.Context(), Current: func() bool { return true },
+			ObservationCurrent: func() bool { return !f.observationLost },
+			AdmitTarget: func(_ context.Context, r *audit.ResourceRef) bool {
+				return !f.observationLost && r.GetId() == "observed"
+			},
+		}, nil
 	}}, pick: func(context.Context, string, string) (string, error) { return "/selected/reader", nil }}
 	return s, f, ctx, AuditLogConnectRequest{PluginID: "ledger", ConnectionID: "north", SourceID: "records", ConnectorID: "key", ResourceType: "build", Scope: "release"}
 }
@@ -112,32 +119,34 @@ func newConfigurationFixture(t *testing.T) (*AuditLogConfigurationService, *conf
 func TestAuditLogConfigurationConnectsAndDisconnectsOnlySelectedScope(t *testing.T) {
 	s, f, ctx, in := newConfigurationFixture(t)
 	off := s.State(ctx, in.PluginID, in.ConnectionID)
-	require.Equal(t, "off", off.State)
+	require.Equal(t, auditOff, off.State)
 	require.Len(t, off.Sources, 2)
 	require.Zero(t, f.probes)
 	f.settings["other_enabled"] = true
 	connected := s.Connect(ctx, in)
-	require.Equal(t, "connected", connected.State)
+	require.Equal(t, auditConnected, connected.State)
 	require.Equal(t, "records", connected.ActiveSourceID)
 	require.Equal(t, []string{"release"}, connected.ActiveScopes)
 	require.Equal(t, false, f.settings["other_enabled"])
-	out, _ := json.Marshal(connected)
+	out, err := json.Marshal(connected)
+	require.NoError(t, err)
 	require.NotContains(t, string(out), "/selected/reader")
 	w := EvidenceWindowService{settings: f}
-	load, _ := s.options.ResolveProvider(in.PluginID)
+	load, err := s.options.ResolveProvider(in.PluginID)
+	require.NoError(t, err)
 	picked, _, state := w.resourceSource(evidence.Route{PluginID: in.PluginID, ConnectionID: in.ConnectionID}, load.Description)
 	require.Equal(t, "ok", state)
-	require.Equal(t, "records", picked.Id)
-	require.Equal(t, "changed", s.Disconnect(ctx, in.PluginID, in.ConnectionID, in.SourceID, "").State)
-	require.Equal(t, "connected", s.State(ctx, in.PluginID, in.ConnectionID).State)
+	require.Equal(t, "records", picked.GetId())
+	require.Equal(t, auditChanged, s.Disconnect(ctx, in.PluginID, in.ConnectionID, in.SourceID, "").State)
+	require.Equal(t, auditConnected, s.State(ctx, in.PluginID, in.ConnectionID).State)
 	f.unsynced = true
-	require.Equal(t, "saved", s.State(ctx, in.PluginID, in.ConnectionID).State)
+	require.Equal(t, auditSaved, s.State(ctx, in.PluginID, in.ConnectionID).State)
 	f.unsynced = false
 	f.selection.Scope = "different"
-	require.Equal(t, "changed", s.State(ctx, in.PluginID, in.ConnectionID).State)
-	require.Equal(t, "off", s.Disconnect(ctx, in.PluginID, in.ConnectionID, in.SourceID, connected.Revision).State)
-	_, _, state = w.resourceSource(evidence.Route{PluginID: in.PluginID, ConnectionID: in.ConnectionID}, &audit.Description{Sources: load.Description.Sources[:1]})
-	require.Equal(t, "disabled", state)
+	require.Equal(t, auditChanged, s.State(ctx, in.PluginID, in.ConnectionID).State)
+	require.Equal(t, auditOff, s.Disconnect(ctx, in.PluginID, in.ConnectionID, in.SourceID, connected.Revision).State)
+	_, _, state = w.resourceSource(evidence.Route{PluginID: in.PluginID, ConnectionID: in.ConnectionID}, &audit.Description{Sources: load.Description.GetSources()[:1]})
+	require.Equal(t, auditDisabled, state)
 	require.Equal(t, "/selected/reader", f.settings["ledger_private_path"])
 }
 
@@ -145,7 +154,7 @@ func TestAuditLogConfigurationObservationExpiresBeforeDurableWrite(t *testing.T)
 	s, f, ctx, in := newConfigurationFixture(t)
 	in.Reference = &resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: "ledger", Authority: "tenant-north", Type: "build", Scope: []resourcev2.ScopeEntry{{Dimension: "team", Value: "release"}}, ID: "observed"}}
 	f.saving = func() { f.observationLost = true }
-	require.Equal(t, "changed", s.Connect(ctx, in).State)
+	require.Equal(t, auditChanged, s.Connect(ctx, in).State)
 	require.Equal(t, 1, f.probes)
 	require.Zero(t, f.writes)
 }
@@ -154,7 +163,7 @@ func TestAuditLogConfigurationNoAmbientOrStaleEnabling(t *testing.T) {
 	for _, name := range []string{"ambient", "unlisted scope", "missing explicit scope", "cancel picker", "browser", "route changes during picker", "unreadable credential", "forged reference", "observed scope", "observation retired in picker"} {
 		t.Run(name, func(t *testing.T) {
 			s, f, ctx, in := newConfigurationFixture(t)
-			want := "denied"
+			want := auditDenied
 			switch name {
 			case "ambient":
 				ctx = invocation.HostContext(t.Context())
@@ -173,14 +182,14 @@ func TestAuditLogConfigurationNoAmbientOrStaleEnabling(t *testing.T) {
 					s.invalidate(in.PluginID, in.ConnectionID)
 					return "/selected/reader", nil
 				}
-				want = "changed"
+				want = auditChanged
 			case "unreadable credential":
 				f.fail = audit.ErrForbidden
 			case "forged reference", "observed scope", "observation retired in picker":
 				in.Reference = &resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: "ledger", Authority: "tenant-north", Type: "build", Scope: []resourcev2.ScopeEntry{{Dimension: "team", Value: "release"}}, ID: "unknown"}}
 				if name == "observed scope" {
 					in.Reference.Address.ID = "observed"
-					want = "connected"
+					want = auditConnected
 				}
 				if name == "observation retired in picker" {
 					in.Reference.Address.ID = "observed"
@@ -188,12 +197,12 @@ func TestAuditLogConfigurationNoAmbientOrStaleEnabling(t *testing.T) {
 						f.observationLost = true
 						return "/selected/reader", nil
 					}
-					want = "changed"
+					want = auditChanged
 				}
 			}
 			result := s.Connect(ctx, in)
 			require.Equal(t, want, result.State)
-			if want == "connected" {
+			if want == auditConnected {
 				require.Equal(t, 1, f.writes)
 				require.Zero(t, f.scopeLists)
 				return
@@ -216,5 +225,5 @@ func TestAuditLogConfigurationMethodsAreWindowOnly(t *testing.T) {
 		names = append(names, method.Name)
 	}
 	require.ElementsMatch(t, []string{"Connect", "Disconnect", "State"}, names)
-	require.Equal(t, "unavailable", setupFailure(errors.New("must never escape to JS")))
+	require.Equal(t, auditUnavailable, setupFailure(errors.New("must never escape to JS")))
 }

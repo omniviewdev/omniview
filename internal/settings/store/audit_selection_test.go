@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/omniviewdev/plugin-sdk/settings"
 	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
+
+	"github.com/omniviewdev/plugin-sdk/settings"
 )
 
 func auditSelectionFor(scope string) AuditSelection {
@@ -163,9 +164,9 @@ func TestAuditSelectionCorruptionFailsClosedWithoutHidingOrdinarySettings(t *tes
 	_, err := s.ReplaceOverrides("flux", table)
 	require.NoError(t, err)
 	require.NoError(t, s.db.Update(func(tx *bolt.Tx) error {
-		bucket, err := tx.Bucket([]byte(auditSelectionsBucketName)).CreateBucket([]byte("flux"))
-		if err != nil {
-			return err
+		bucket, bucketErr := tx.Bucket([]byte(auditSelectionsBucketName)).CreateBucket([]byte("flux"))
+		if bucketErr != nil {
+			return bucketErr
 		}
 		return bucket.Put([]byte("north"), []byte(`{"v":99,"sourceID":"unverified"}`))
 	}))
@@ -196,13 +197,13 @@ func TestAuditSelectionReclaimsOnlyOffRecordsWithoutRevivingOldSnapshots(t *test
 	activeData, err := json.Marshal(auditSelectionDocument{Version: auditSelectionVersion, AuditSelection: active})
 	require.NoError(t, err)
 	require.NoError(t, s.db.Update(func(tx *bolt.Tx) error {
-		bucket, err := tx.Bucket([]byte(auditSelectionsBucketName)).CreateBucket([]byte("flux"))
-		if err != nil {
-			return err
+		bucket, bucketErr := tx.Bucket([]byte(auditSelectionsBucketName)).CreateBucket([]byte("flux"))
+		if bucketErr != nil {
+			return bucketErr
 		}
 		for i := range settings.MaxOverrideConnections - 1 {
-			if err := bucket.Put([]byte(fmt.Sprintf("active-%04d", i)), activeData); err != nil {
-				return err
+			if putErr := bucket.Put([]byte(fmt.Sprintf("active-%04d", i)), activeData); putErr != nil {
+				return putErr
 			}
 		}
 		return bucket.Put([]byte("ended"), endedData)

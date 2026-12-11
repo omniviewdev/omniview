@@ -72,7 +72,9 @@ func (r *evidenceWindowIntents) reserve(ctx context.Context, principal invocatio
 		return nil, errEvidenceWindowIntentBusy
 	}
 	ctx, stop := context.WithTimeout(ctx, evidenceWindowPendingTTL)
-	i := &evidenceWindowIntent{registry: r, key: key, ctx: ctx, stopWork: stop}
+	i := new(evidenceWindowIntent)
+	i.registry, i.key = r, key
+	i.ctx, i.stopWork = ctx, stop
 	if r.pending == nil {
 		r.pending = make(map[evidenceWindowIntentOwner]*evidenceWindowIntent)
 	}

@@ -5,11 +5,12 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/evidence"
 	audit "github.com/omniviewdev/plugin-sdk/pkg/audit/v1"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/stretchr/testify/require"
 )
 
 func TestEvidenceOwnerNeedsThisWindowsCurrentObservation(t *testing.T) {
@@ -77,7 +78,7 @@ func TestEvidenceOwnerRejectsReinsertedIdenticalMember(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, lease.AdmitTarget(caller, ref))
 			remove := resourcev2.SourceChange{Kind: resourcev2.SourceChangeRemove, Reference: &proof.Reference}
-			record := sourceTestRecord(target.Target, address.ID, ref.Incarnation)
+			record := sourceTestRecord(target.Target, address.ID, ref.GetIncarnation())
 			add := resourcev2.SourceChange{Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)}}
 			send := func(changes ...resourcev2.SourceChange) {
 				sourceSend(stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: changes}})

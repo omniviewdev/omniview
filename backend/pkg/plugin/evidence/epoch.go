@@ -68,7 +68,7 @@ func (e *Epochs) Pin(route Route) (EpochPin, func(), error) {
 		if e.evicted {
 			continuity = ContinuityUnknown
 		}
-		entry = &routeEpoch{continuity: continuity}
+		entry = &routeEpoch{current: nil, continuity: continuity, holds: 0}
 		e.routes[route] = entry
 	}
 	if entry.current == nil {

@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -928,9 +929,9 @@ func main() {
 		Realm: resourceUIRealm, Boundary: resourceBoundary, Epochs: epochs,
 		ResolveOwner: resourceController.ResolveEvidenceOwner,
 		ResolveProvider: func(id string) (evidence.ProviderLease, error) {
-			load, err := pluginManager.AuditEvidence(id)
-			if err != nil {
-				return evidence.ProviderLease{}, err
+			load, loadErr := pluginManager.AuditEvidence(id)
+			if loadErr != nil {
+				return evidence.ProviderLease{}, loadErr
 			}
 			return evidence.ProviderLease{
 				Client: load.Client, Description: load.Description, Generation: load.Generation,
@@ -939,15 +940,20 @@ func main() {
 		},
 	}
 	evidenceReads := evidence.NewService(evidenceOptions)
-	auditConfiguration := &AuditLogConfigurationService{options: evidenceOptions, resources: resourceController, settings: settingsController, pick: pickAuditFile}
+	auditConfiguration := &AuditLogConfigurationService{
+		options: evidenceOptions, resources: resourceController, settings: settingsController,
+		pick: pickAuditFile, revoke: nil, pending: atomic.Pointer[auditSetupAttempt]{},
+	}
 	resourceController.SetEvidenceContinuityBarrier(func(pluginID, connectionID string) {
 		epochs.RecordGap(pluginID, connectionID)
 		auditConfiguration.invalidate(pluginID, connectionID)
 	})
-	evidenceWindow := &EvidenceWindowService{
-		options: evidenceOptions, reads: evidenceReads, settings: settingsController, validate: resourceController.ValidateReference,
-		confirm: newDialogApprover(raiseMainWindow, nativeQuestion).confirmEvidence,
-	}
+	evidenceWindow := new(EvidenceWindowService)
+	evidenceWindow.options = evidenceOptions
+	evidenceWindow.reads = evidenceReads
+	evidenceWindow.settings = settingsController
+	evidenceWindow.validate = resourceController.ValidateReference
+	evidenceWindow.confirm = newDialogApprover(raiseMainWindow, nativeQuestion).confirmEvidence
 	auditConfiguration.revoke = func(route evidence.Route) {
 		evidenceWindow.intents.cancelRoute(route)
 		evidenceReads.RevokeRoute(route)

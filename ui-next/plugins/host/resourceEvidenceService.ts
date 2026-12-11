@@ -26,9 +26,14 @@ function wireReference({ address, incarnation }: ResourceReference) {
 
 function followSettings(pluginID: string, refresh: () => void) {
   return Events.On('settings/changed', ({ data }) => {
-    if (typeof data !== 'object' || data === null || Reflect.get(data, 'pluginId') !== pluginID) return;
+    if (typeof data !== 'object' || data === null || Reflect.get(data, 'pluginId') !== pluginID) {
+      return;
+    }
+
     const kind: unknown = Reflect.get(data, 'kind');
-    if (kind === 'connection' || kind === 'plugin') refresh();
+    if (kind === 'connection' || kind === 'plugin') {
+      refresh();
+    }
   });
 }
 
@@ -47,7 +52,11 @@ export const resourceEvidenceService: EvidenceWindow = {
         Events.On(`${pluginID}/connection/sync`, refresh),
         onEventsReconnect(refresh),
       ];
-      return () => { for (const stop of stops) stop(); };
+      return () => {
+        for (const stop of stops) {
+          stop();
+        } 
+      };
     },
   },
   // eslint-disable-next-line @typescript-eslint/promise-function-async -- Preserve the Wails cancellation handle.
@@ -72,6 +81,7 @@ export const resourceEvidenceService: EvidenceWindow = {
       for (const stop of stops) {
         stop();
       }
+
       window.removeEventListener('pagehide', invalidate);
       window.removeEventListener('offline', invalidate);
     };

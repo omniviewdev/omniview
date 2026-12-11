@@ -275,8 +275,8 @@ func TestNativeAuditSelectionCASProtectsAgainstInterleavedPersistence(t *testing
 	require.NoError(t, err)
 	peer := tbl{connection: {pickerKey: "peer"}}
 	competingSelection = func() {
-		_, err := ctrl.store.ReplaceOverridesWithAuditSelection(pluginID, peer, connection, selected.Revision, auditSelectionFixture("peer"))
-		require.NoError(t, err)
+		_, persistErr := ctrl.store.ReplaceOverridesWithAuditSelection(pluginID, peer, connection, selected.Revision, auditSelectionFixture("peer"))
+		require.NoError(t, persistErr)
 	}
 
 	change.ExpectedSelectionRevision = selected.Revision

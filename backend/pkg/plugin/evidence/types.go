@@ -26,8 +26,8 @@ const (
 
 // Route selects a resource owner's configured connection. It is never a grant.
 type Route struct {
-	PluginID     string
-	ConnectionID string
+	PluginID     string `json:"PluginID"`
+	ConnectionID string `json:"ConnectionID"`
 }
 
 // OwnerLease is a current owner/catalog/credential proof, captured without
@@ -43,7 +43,7 @@ type OwnerLease struct {
 	// ObservationCurrent locally rechecks the original receipt after a
 	// successful target admission. It never reauthorizes or asks a provider.
 	ObservationCurrent func() bool
-	Release     func()
+	Release            func()
 }
 
 // ProviderClient is the authenticated, finite SDK transport, not an adapter

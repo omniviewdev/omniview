@@ -256,7 +256,9 @@ func (c *controller) matchObservedSource(ctx context.Context, access *observedRe
 	if err != nil {
 		return observedResourceSelection{}, err
 	}
-	receipt := observedResourceReceipt{session: session, sourceGeneration: session.generation}
+	receipt := observedResourceReceipt{
+		session: session, sourceGeneration: session.generation, revision: nil, entry: nil, observation: "",
+	}
 	if access.mode == observeMembership {
 		receipt.revision = member.ref
 	}

@@ -4,8 +4,9 @@ import (
 	"context"
 	"testing"
 
-	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 	"github.com/stretchr/testify/require"
+
+	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
 func TestGuardedOverrideCannotPersistAfterSelectionRetires(t *testing.T) {

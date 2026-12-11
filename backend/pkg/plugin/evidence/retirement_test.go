@@ -8,9 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	audit "github.com/omniviewdev/plugin-sdk/pkg/audit/v1"
-	"github.com/stretchr/testify/require"
 )
 
 func awaitEvidence[T any](t *testing.T, c <-chan T) T {
@@ -31,7 +32,7 @@ func TestEvidenceRevokesBlockedReadAndKeepsItsSlotUntilRelease(t *testing.T) {
 	releaseQuery := sync.OnceFunc(func() { close(unblock) })
 	t.Cleanup(releaseQuery)
 	client := &admissionClient{query: func(ctx context.Context, q *audit.QueryRequest) (*audit.Page, error) {
-		if q.SnapshotId != "" {
+		if q.GetSnapshotId() != "" {
 			close(started)
 			<-ctx.Done()
 			close(observedCancellation)
@@ -46,18 +47,18 @@ func TestEvidenceRevokesBlockedReadAndKeepsItsSlotUntilRelease(t *testing.T) {
 	}}
 	var leftReleases atomic.Int32
 	f := newAdmissionFixture(t, client, nil, func(route Route) {
-		if route == leftRoute && leftReleases.Add(1) == 2 {
+		if route == leftRoute() && leftReleases.Add(1) == 2 {
 			close(nativeReleased)
 		}
 	})
 	_, ctx, principal := f.window(1)
 	_, other, otherPrincipal := f.window(2)
-	b := f.approval(leftRoute)
+	b := f.approval(leftRoute())
 	retired := make(chan struct{})
 	b.ViewID, b.OnRetire = "old-view", func() { close(retired) }
 	require.NoError(t, f.service.Bind(principal, b))
-	require.NoError(t, f.service.Bind(otherPrincipal, f.approval(rightRoute)))
-	request := fixtureRequest(leftRoute)
+	require.NoError(t, f.service.Bind(otherPrincipal, f.approval(rightRoute())))
+	request := fixtureRequest(leftRoute())
 	request.ViewID = b.ViewID
 	first := f.service.Read(ctx, request)
 	require.Equal(t, StateOK, first.State)
@@ -67,7 +68,7 @@ func TestEvidenceRevokesBlockedReadAndKeepsItsSlotUntilRelease(t *testing.T) {
 	reply := make(chan Result, 1)
 	go func() { reply <- f.service.Read(ctx, request) }()
 	awaitEvidence(t, started)
-	f.service.RevokeRoute(leftRoute)
+	f.service.RevokeRoute(leftRoute())
 	noDisclosure(t, StateRevoked, awaitEvidence(t, reply))
 	awaitEvidence(t, observedCancellation)
 	awaitEvidence(t, retired)
@@ -80,9 +81,9 @@ func TestEvidenceRevokesBlockedReadAndKeepsItsSlotUntilRelease(t *testing.T) {
 	noDisclosure(t, StateResourceLimit, f.service.Read(ctx, replacement))
 	require.EqualValues(t, 2, client.queries.Load(), "revoked read must not create an unbounded replacement")
 
-	unrelated := f.service.Read(other, fixtureRequest(rightRoute))
+	unrelated := f.service.Read(other, fixtureRequest(rightRoute()))
 	require.Equal(t, StateOK, unrelated.State)
-	require.Equal(t, "right", unrelated.Page.Rows[0].Target.Scope)
+	require.Equal(t, "right", unrelated.Page.Rows[0].GetTarget().GetScope())
 	releaseQuery()
 	awaitEvidence(t, nativeReleased)
 }
@@ -135,11 +136,11 @@ func TestEvidenceSuppressesChangedProfileAndCallerPolicy(t *testing.T) {
 			}, nil)
 			_, ctx, principal := f.window(1)
 			retired := make(chan struct{})
-			b := f.approval(leftRoute)
+			b := f.approval(leftRoute())
 			b.GuardApprovedTarget = func(context.Context) bool { return !approvalLost.Load() }
 			b.OnRetire = func() { close(retired) }
 			require.NoError(t, f.service.Bind(principal, b))
-			request, reply := fixtureRequest(leftRoute), make(chan Result, 1)
+			request, reply := fixtureRequest(leftRoute()), make(chan Result, 1)
 			go func() { reply <- f.service.Read(ctx, request) }()
 			awaitEvidence(t, started)
 			switch {
@@ -170,14 +171,14 @@ func TestEvidenceRetiresIdleFinalPageAndRejectsStaleViewClose(t *testing.T) {
 	f := newAdmissionFixture(t, client, nil, nil)
 	window, ctx, principal := f.window(1)
 	_, other, otherPrincipal := f.window(2)
-	b := f.approval(leftRoute)
+	b := f.approval(leftRoute())
 	oldRetired, windowRetired, providerRetired := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	b.ViewID, b.OnRetire = "old-view", func() { close(oldRetired) }
 	oldLife, cancelOld := context.WithCancel(context.Background())
 	t.Cleanup(cancelOld)
 	b.ViewLife = oldLife
 	require.NoError(t, f.service.Bind(principal, b))
-	request := fixtureRequest(leftRoute)
+	request := fixtureRequest(leftRoute())
 	request.ViewID = b.ViewID
 	page := f.service.Read(ctx, request)
 	require.Equal(t, StateOK, page.State)
@@ -191,7 +192,7 @@ func TestEvidenceRetiresIdleFinalPageAndRejectsStaleViewClose(t *testing.T) {
 	stale := b
 	stale.ViewID, stale.ViewLife = "stale-native-approval", oldLife
 	require.ErrorIs(t, f.service.Bind(principal, stale), ErrInvalidBinding)
-	f.service.RevokeView(principal, leftRoute, "old-view")
+	f.service.RevokeView(principal, leftRoute(), "old-view")
 	noDisclosure(t, StateRevoked, f.service.Read(ctx, request))
 	request.ViewID = b.ViewID
 	require.Equal(t, StateOK, f.service.Read(ctx, request).State)
@@ -219,11 +220,11 @@ func TestEvidenceRetiresPriorPageAfterObservedSourceDenial(t *testing.T) {
 	}}
 	f := newAdmissionFixture(t, client, nil, nil)
 	_, ctx, principal := f.window(1)
-	b := f.approval(leftRoute)
+	b := f.approval(leftRoute())
 	retired := make(chan struct{})
 	b.OnRetire = func() { close(retired) }
 	require.NoError(t, f.service.Bind(principal, b))
-	request := fixtureRequest(leftRoute)
+	request := fixtureRequest(leftRoute())
 	first := f.service.Read(ctx, request)
 	require.Equal(t, StateOK, first.State)
 	require.NotEmpty(t, first.Page.Cursor)

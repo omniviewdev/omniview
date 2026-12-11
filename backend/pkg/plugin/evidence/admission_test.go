@@ -7,13 +7,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	audit "github.com/omniviewdev/plugin-sdk/pkg/audit/v1"
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	audit "github.com/omniviewdev/plugin-sdk/pkg/audit/v1"
 )
 
 const (
@@ -25,10 +26,13 @@ const (
 	fixtureRealm     = "identity-realm"
 )
 
-var (
-	leftRoute  = Route{PluginID: fixtureOwner, ConnectionID: "partition-left"}
-	rightRoute = Route{PluginID: fixtureOwner, ConnectionID: "partition-right"}
-)
+func leftRoute() Route {
+	return Route{PluginID: fixtureOwner, ConnectionID: "partition-left"}
+}
+
+func rightRoute() Route {
+	return Route{PluginID: fixtureOwner, ConnectionID: "partition-right"}
+}
 
 type admissionWindow struct {
 	application.Window
@@ -52,7 +56,7 @@ type admissionClient struct {
 func (c *admissionClient) Describe(_ context.Context, req *audit.DescribeRequest) (*audit.Description, error) {
 	c.describes.Add(1)
 	profile := &audit.ProfileReceipt{
-		SourceId: req.Profile.SourceId, ProfileId: req.Profile.ProfileId, Revision: "profile-original",
+		SourceId: req.GetProfile().GetSourceId(), ProfileId: req.GetProfile().GetProfileId(), Revision: "profile-original",
 		Label: "Fixture archive", ActorRealm: fixtureRealm, Modes: fixtureModes(),
 		Scope: fixtureScope("left", "right"), ResourceMatch: audit.MatchPrecision_INCARNATION,
 		MaxRangeSeconds: 3600, MaxRows: 5,
@@ -81,7 +85,7 @@ func fixtureRef(scope string) *audit.ResourceRef {
 }
 
 func fixtureNamespace(route Route) string {
-	if route == leftRoute {
+	if route == leftRoute() {
 		return "left"
 	}
 	return "right"
@@ -96,7 +100,7 @@ func fixtureRow(q *audit.QueryRequest, key string, ref *audit.ResourceRef) *audi
 	ref = proto.CloneOf(ref)
 	ref.Incarnation = ""
 	return &audit.Evidence{
-		Key: key, Time: timestamppb.New(q.Window.From.AsTime().Add(time.Second)), TimePrecision: audit.TimePrecision_SECOND,
+		Key: key, Time: timestamppb.New(q.GetWindow().GetFrom().AsTime().Add(time.Second)), TimePrecision: audit.TimePrecision_SECOND,
 		Stage: "response", Action: "read", Phase: audit.Phase_COMPLETION, Outcome: audit.Outcome_SUCCEEDED,
 		Target: ref, Match: audit.MatchPrecision_ADDRESS, Locator: &audit.Locator{Kind: "entry", Ref: key},
 	}
@@ -104,8 +108,8 @@ func fixtureRow(q *audit.QueryRequest, key string, ref *audit.ResourceRef) *audi
 
 func fixturePage(q *audit.QueryRequest, row *audit.Evidence, more bool) *audit.Page {
 	page := &audit.Page{
-		SourceId: q.SourceId, ProfileId: q.ProfileId, ProfileRevision: q.ProfileRevision, SnapshotId: "native-snapshot-id",
-		Rows: []*audit.Evidence{row}, Coverage: &audit.Coverage{Requested: q.Window, Attested: []*audit.Window{q.Window}},
+		SourceId: q.GetSourceId(), ProfileId: q.GetProfileId(), ProfileRevision: q.GetProfileRevision(), SnapshotId: "native-snapshot-id",
+		Rows: []*audit.Evidence{row}, Coverage: &audit.Coverage{Requested: q.GetWindow(), Attested: []*audit.Window{q.GetWindow()}},
 	}
 	if more {
 		page.Continuation = []byte("native-position-secret")
@@ -139,8 +143,8 @@ func newAdmissionFixture(t *testing.T, client *admissionClient, authorize invoca
 			return OwnerLease{
 				Revision: "credential-" + route.ConnectionID, Life: context.Background(), Current: func() bool { return true },
 				AdmitTarget: func(_ context.Context, ref *audit.ResourceRef) bool {
-					return !f.ownerRefused.Load() && ref.Provider == fixtureOwner && ref.Authority == fixtureAuthority &&
-						ref.Type == fixtureType && ref.Scope == fixtureNamespace(route) && ref.Id == "target"
+					return !f.ownerRefused.Load() && ref.GetProvider() == fixtureOwner && ref.GetAuthority() == fixtureAuthority &&
+						ref.GetType() == fixtureType && ref.GetScope() == fixtureNamespace(route) && ref.GetId() == "target"
 				},
 				Release: func() {
 					if release != nil {
@@ -196,16 +200,16 @@ func TestEvidenceAdmissionIsolatesWindowsConnectionsAndContinuations(t *testing.
 	var sourceDenied atomic.Bool
 	sourceDenied.Store(true)
 	client := &admissionClient{query: func(_ context.Context, q *audit.QueryRequest) (*audit.Page, error) {
-		if q.ProfileId == rightRoute.ConnectionID && sourceDenied.Load() {
+		if q.GetProfileId() == rightRoute().ConnectionID && sourceDenied.Load() {
 			return nil, audit.ErrForbidden
 		}
-		if want := fixtureScope(q.GetResource().Scope); !proto.Equal(q.Scope, want) {
+		if want := fixtureScope(q.GetResource().GetScope()); !proto.Equal(q.GetScope(), want) {
 			return nil, audit.ErrForbidden
 		}
-		if q.SnapshotId == "" {
+		if q.GetSnapshotId() == "" {
 			return fixturePage(q, fixtureRow(q, "event-a", q.GetResource()), true), nil
 		}
-		if q.SnapshotId != "native-snapshot-id" || string(q.Continuation) != "native-position-secret" {
+		if q.GetSnapshotId() != "native-snapshot-id" || string(q.GetContinuation()) != "native-position-secret" {
 			return nil, audit.ErrResetRequired
 		}
 		return fixturePage(q, fixtureRow(q, "event-b", q.GetResource()), false), nil
@@ -213,20 +217,20 @@ func TestEvidenceAdmissionIsolatesWindowsConnectionsAndContinuations(t *testing.
 	f := newAdmissionFixture(t, client, nil, nil)
 	_, ctx, principal := f.window(1)
 	_, other, otherPrincipal := f.window(2)
-	a, b := fixtureRequest(leftRoute), fixtureRequest(rightRoute)
+	a, b := fixtureRequest(leftRoute()), fixtureRequest(rightRoute())
 
 	noDisclosure(t, StateForbidden, f.service.Read(invocation.HostContext(context.Background()), a))
 	noDisclosure(t, StateNotConfigured, f.service.Read(ctx, a))
 	require.Zero(t, client.describes.Load())
-	require.NoError(t, f.service.Bind(principal, f.approval(leftRoute)))
-	require.NoError(t, f.service.Bind(principal, f.approval(rightRoute)))
-	require.NoError(t, f.service.Bind(otherPrincipal, f.approval(leftRoute)))
+	require.NoError(t, f.service.Bind(principal, f.approval(leftRoute())))
+	require.NoError(t, f.service.Bind(principal, f.approval(rightRoute())))
+	require.NoError(t, f.service.Bind(otherPrincipal, f.approval(leftRoute())))
 
 	first := f.service.Read(ctx, a)
 	require.Equal(t, StateOK, first.State)
-	require.Equal(t, "left", first.Page.Rows[0].Target.Scope)
-	require.Empty(t, first.Page.Rows[0].Target.Incarnation, "address match must not inherit the selected incarnation")
-	require.Equal(t, leftRoute, first.Page.Provenance.Route)
+	require.Equal(t, "left", first.Page.Rows[0].GetTarget().GetScope())
+	require.Empty(t, first.Page.Rows[0].GetTarget().GetIncarnation(), "address match must not inherit the selected incarnation")
+	require.Equal(t, leftRoute(), first.Page.Provenance.Route)
 	require.NotEmpty(t, first.Page.Cursor)
 	encoded, err := json.Marshal(first)
 	require.NoError(t, err)
@@ -250,15 +254,15 @@ func TestEvidenceAdmissionIsolatesWindowsConnectionsAndContinuations(t *testing.
 
 	noDisclosure(t, StateForbidden, f.service.Read(ctx, b))
 	sourceDenied.Store(false)
-	require.NoError(t, f.service.Bind(principal, f.approval(rightRoute)))
+	require.NoError(t, f.service.Bind(principal, f.approval(rightRoute())))
 	right := f.service.Read(ctx, b)
 	require.Equal(t, StateOK, right.State)
-	require.Equal(t, "right", right.Page.Rows[0].Target.Scope)
+	require.Equal(t, "right", right.Page.Rows[0].GetTarget().GetScope())
 
 	f.service.Release(other, a.Cursor)
 	second := f.service.Read(ctx, a)
 	require.Equal(t, StateOK, second.State)
-	require.Equal(t, "event-b", second.Page.Rows[0].Key, "tied page must resume after last authorized key")
+	require.Equal(t, "event-b", second.Page.Rows[0].GetKey(), "tied page must resume after last authorized key")
 	require.Empty(t, second.Page.Cursor)
 	f.service.Release(ctx, a.Cursor)
 	noDisclosure(t, StateResetRequired, f.service.Read(ctx, a))
@@ -280,10 +284,10 @@ func TestEvidenceAdmissionRequiresActorGrantAndPerRowEntitlement(t *testing.T) {
 	}}
 	f := newAdmissionFixture(t, client, nil, nil)
 	_, ctx, principal := f.window(1)
-	binding := f.approval(leftRoute)
+	binding := f.approval(leftRoute())
 	require.NoError(t, f.service.Bind(principal, binding))
 
-	q := fixtureRequest(leftRoute)
+	q := fixtureRequest(leftRoute())
 	q.Resource = nil
 	q.Actor = &audit.ActorRef{Realm: fixtureRealm, Subject: "opaque-actor", Role: audit.ActorRole_AUTHENTICATED}
 	noDisclosure(t, StateForbidden, f.service.Read(ctx, q))
@@ -297,7 +301,7 @@ func TestEvidenceAdmissionRequiresActorGrantAndPerRowEntitlement(t *testing.T) {
 
 	allowed := f.service.Read(ctx, q)
 	require.Equal(t, StateOK, allowed.State)
-	require.Equal(t, "actor-event", allowed.Page.Rows[0].Key)
+	require.Equal(t, "actor-event", allowed.Page.Rows[0].GetKey())
 
 	deniedRow.Store(1)
 	noDisclosure(t, StateInvalidEvidence, f.service.Read(ctx, q))
@@ -314,12 +318,12 @@ func TestEvidenceAdmissionCannotReuseAnApprovalAfterIdenticalReobservation(t *te
 	var membership atomic.Uint64
 	membership.Store(1)
 	pinned := membership.Load()
-	b := f.approval(leftRoute)
+	b := f.approval(leftRoute())
 	b.GuardApprovedTarget = func(context.Context) bool { return membership.Load() == pinned }
 	retired := make(chan struct{})
 	b.OnRetire = func() { close(retired) }
 	require.NoError(t, f.service.Bind(principal, b))
-	request := fixtureRequest(leftRoute)
+	request := fixtureRequest(leftRoute())
 	first := f.service.Read(ctx, request)
 	require.Equal(t, StateOK, first.State)
 	require.NotEmpty(t, first.Page.Cursor)
@@ -345,7 +349,7 @@ func TestEvidenceAdmissionCannotReuseAnApprovalAfterIdenticalReobservation(t *te
 
 func TestEvidenceAdmissionDropsAllPositionsAfterNativeSnapshotReset(t *testing.T) {
 	client := &admissionClient{query: func(_ context.Context, q *audit.QueryRequest) (*audit.Page, error) {
-		switch string(q.Continuation) {
+		switch string(q.GetContinuation()) {
 		case "":
 			return fixturePage(q, fixtureRow(q, "event-a", q.GetResource()), true), nil
 		case "native-position-secret":
@@ -360,8 +364,8 @@ func TestEvidenceAdmissionDropsAllPositionsAfterNativeSnapshotReset(t *testing.T
 	}}
 	f := newAdmissionFixture(t, client, nil, nil)
 	_, ctx, principal := f.window(1)
-	require.NoError(t, f.service.Bind(principal, f.approval(leftRoute)))
-	request := fixtureRequest(leftRoute)
+	require.NoError(t, f.service.Bind(principal, f.approval(leftRoute())))
+	request := fixtureRequest(leftRoute())
 	first := f.service.Read(ctx, request)
 	require.Equal(t, StateOK, first.State)
 	require.NotEmpty(t, first.Page.Cursor)
