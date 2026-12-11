@@ -89,6 +89,11 @@ func (c *controller) resolveCatalogAuthorities(ctx context.Context, pluginID str
 	if admission.epoch.Connection != route.Connection || generation.sourceEpoch[route.Connection] != admission.epoch.Epoch || generation.sourceChanging[route.Connection] {
 		return nil, resourcev2.NewError("RESET_REQUIRED", "Connection configuration changed during catalog acquisition.")
 	}
+	// A later observation can take the write fence before this call takes
+	// the read fence. Only the current catalog may update route authority.
+	if generation.catalogBindings[route.Connection].revision != catalog.Revision {
+		return nil, resourcev2.NewError(scopeCodeResetRequired, "Catalog changed during authority resolution.")
+	}
 	c.finite.mu.Lock()
 	defer c.finite.mu.Unlock()
 	if c.finite.authorities == nil {
@@ -148,6 +153,7 @@ func (c *controller) observeCatalogBinding(ctx context.Context, pluginID string,
 			// What the plugin says of the connection's types changed under the same native client. The last observation wins, as
 			// it does for every caller: a catalog read before another was observed may be written after it, and the count, which
 			// goes up for that write too, is what ends a route binding of either.
+			c.searchObservations.dropRoute(pluginID, route.Connection)
 			state.revision, state.changes = catalog.Revision, state.changes+1
 			generation.catalogBindings[route.Connection] = state
 			delete(generation.routeBindings, route.Connection)

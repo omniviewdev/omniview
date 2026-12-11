@@ -200,6 +200,8 @@ type controller struct {
 	finite    finiteState
 	inventory inventorySubscriptions
 
+	searchObservations observedSearchStore
+
 	// scopeWatches keeps one watch of each scope dimension a window shows (scope_values_watch.go). Its mutex is a leaf lock: never call
 	// into the controller while holding it.
 	scopeWatches *scopeValuesWatches
@@ -386,6 +388,7 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	c.pluginsMu.Lock()
 	if existing != nil {
 		c.schemas.DropPlugin(pluginID)
+		c.searchObservations.dropRoute(pluginID, "")
 	}
 	c.plugins[pluginID] = state
 	c.pluginsMu.Unlock()
@@ -416,6 +419,7 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 			// Retain generation ownership until all of its state is retired.
 			state.provider = nil
 			c.schemas.DropPlugin(pluginID)
+			c.searchObservations.dropRoute(pluginID, "")
 		}
 		c.pluginsMu.Unlock()
 		if !owned {
@@ -514,6 +518,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	// the retiring provider after invalidation.
 	c.pluginsMu.Lock()
 	c.schemas.DropPlugin(pluginID)
+	c.searchObservations.dropRoute(pluginID, "")
 	var retired ResourceProvider
 	// Make calls unavailable now; release ownership only after retirement.
 	if stopped != nil {

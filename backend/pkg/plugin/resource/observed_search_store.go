@@ -1,0 +1,603 @@
+package resource
+
+import (
+	"container/list"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"io"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/namesearch"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+const (
+	observedSearchTTL          = 5 * time.Minute
+	maxObservedSearchActors    = 64
+	maxObservedSearchActorRows = 8192
+	maxObservedSearchRows      = 32768
+	maxObservedSearchScopes    = 256
+	maxObservedSearchNameBytes = 512
+	maxObservedSearchKeyBytes  = 4096
+	maxObservedSearchActorCost = 12 << 20
+	maxObservedSearchCost      = 48 << 20
+	observedSearchWatchCost    = 128
+	observedSearchWatchGrowth  = 2
+	observedSearchRowCost      = 1024
+	observedSearchNameByteCost = 32
+)
+
+// The index is window-local. The controller's generation and source locks may
+// enter the store; the store never calls back into the controller or policy.
+type observedSearchStore struct {
+	mu     sync.Mutex
+	actors map[string]*observedSearchActor
+	expiry list.List // Oldest last-seen time first, across all actors.
+	cost   int
+	rows   int
+}
+
+type observedSearchActor struct {
+	principal    invocation.Principal
+	index        *namesearch.Index
+	byHandle     map[string]*observedSearchRecord
+	byAddress    map[observedSearchAddress]*observedSearchRecord
+	scopes       map[observedSearchScopeKey]*observedSearchScope
+	routes       map[observedSearchRouteKey]*observedSearchRoute
+	donors       observedSearchDonors
+	cost         int
+	omittedUntil time.Time
+}
+
+type observedSearchAddress struct {
+	pluginID, connectionID, addressKey string
+}
+
+type observedSearchScopeKey struct {
+	pluginID, connectionID, resourceKey, authority, provider string
+	operation, queryScope, generationID, kindName            string
+	catalog                                                  observedSearchCatalog
+	epoch                                                    uint64
+}
+
+func (k observedSearchScopeKey) target() invocation.Target {
+	var target invocation.Target
+	target.Provider, target.Connection, target.ResourceType = k.pluginID, k.connectionID, k.resourceKey
+	target.Scope = map[string]string{"query-scope": k.queryScope, invocationAuthority: k.authority}
+	return target
+}
+
+type observedSearchScope struct {
+	key          observedSearchScopeKey
+	rows         int
+	limitedUntil time.Time
+}
+
+type observedSearchEvidence struct {
+	scope          *observedSearchScope
+	name           string
+	representation string
+	source         string // Source generation, not a provider cursor or revision.
+}
+
+type observedSearchRecord struct {
+	observedSearchEvidence
+	address   observedSearchAddress
+	actor     *observedSearchActor
+	cost      int
+	handle    string
+	stableKey string
+	namespace string
+	reference resourcev2.ResourceReference
+	// Other live watches attesting the same incarnation, possibly with a
+	// different display name from another representation.
+	watches  []observedSearchEvidence
+	deadline time.Time
+	expiry   *list.Element // nil while a synchronized watch owns the row
+
+	route        *observedSearchRoute
+	older, newer *observedSearchRecord
+}
+
+func (r *observedSearchRecord) isLive() bool {
+	return r.expiry == nil
+}
+
+// attach is called under sources.mu, which also fences actor retirement.
+// No source session, row body, or provider-owned handle is retained here.
+func (st *observedSearchStore) attach(principal invocation.Principal) *observedSearchActor {
+	if principal.Origin() != invocation.TrustedUI {
+		return nil
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if actor := st.actors[principal.Owner()]; actor != nil {
+		return actor
+	}
+	if len(st.actors) >= maxObservedSearchActors {
+		return nil
+	}
+	actor := new(observedSearchActor)
+	actor.principal = principal
+	actor.index = namesearch.New()
+	actor.byHandle = make(map[string]*observedSearchRecord)
+	actor.byAddress = make(map[observedSearchAddress]*observedSearchRecord)
+	actor.scopes = make(map[observedSearchScopeKey]*observedSearchScope)
+	if st.actors == nil {
+		st.actors = make(map[string]*observedSearchActor)
+	}
+	st.actors[principal.Owner()] = actor
+	return actor
+}
+
+func (st *observedSearchStore) dropActor(owner string) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if actor := st.actors[owner]; actor != nil {
+		delete(st.actors, owner)
+		st.rows -= len(actor.byAddress)
+		st.cost -= actor.cost
+		for _, row := range actor.byAddress {
+			st.clearExpiryLocked(row)
+		}
+		// In-flight calls and sessions may still hold the actor itself.
+		actor.index, actor.byHandle, actor.byAddress, actor.scopes, actor.routes, actor.donors = nil, nil, nil, nil, nil, nil
+	}
+}
+
+func (st *observedSearchStore) dropRoute(pluginID, connectionID string) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.dropRouteLocked(pluginID, connectionID)
+}
+
+func (st *observedSearchStore) dropRouteLocked(pluginID, connectionID string) {
+	for _, actor := range st.actors {
+		for key, route := range actor.routes {
+			if key.pluginID == pluginID && (connectionID == "" || key.connectionID == connectionID) {
+				for route.oldest != nil {
+					st.removeLocked(route.oldest)
+				}
+			}
+		}
+		for key := range actor.scopes {
+			if key.pluginID == pluginID && (connectionID == "" || key.connectionID == connectionID) {
+				delete(actor.scopes, key)
+			}
+		}
+	}
+}
+
+func (st *observedSearchStore) denyQuery(owner string, target invocation.Target, catalog observedSearchCatalog) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	actor := st.actors[owner]
+	if actor == nil {
+		return
+	}
+	for key, scope := range actor.scopes {
+		if key.catalog == catalog && key.pluginID == target.Provider && key.connectionID == target.Connection && key.resourceKey == target.ResourceType &&
+			key.queryScope == target.Scope["query-scope"] && key.authority == target.Scope[invocationAuthority] {
+			st.dropScopeLocked(actor, scope)
+		}
+	}
+}
+
+// A graceful close keeps the last live observation for its TTL; a reset does
+// not. Other synchronized watches retain their own proof in either case.
+func (st *observedSearchStore) releaseWatch(actor *observedSearchActor, source string, retain bool) {
+	if source == "" {
+		return
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var lastSeenAt time.Time
+	if retain {
+		lastSeenAt = time.Now()
+	}
+	for _, row := range actor.byAddress {
+		st.releaseWatchLocked(row, source, lastSeenAt)
+	}
+}
+
+func (st *observedSearchStore) releaseWatchLocked(row *observedSearchRecord, source string, lastSeenAt time.Time) {
+	if row.source == source {
+		if st.promoteWatchLocked(row) {
+			return
+		}
+		if lastSeenAt.IsZero() {
+			st.removeLocked(row)
+			return
+		}
+		row.source = ""
+		if row.isLive() {
+			st.expireAtLocked(row, lastSeenAt)
+		}
+		return
+	}
+	for i, watch := range row.watches {
+		if watch.source == source {
+			st.discardWatchLocked(row, i)
+			return
+		}
+	}
+}
+
+func (st *observedSearchStore) addWatchLocked(row *observedSearchRecord, proof observedSearchEvidence, now time.Time) {
+	for i, watch := range row.watches {
+		if watch.source == proof.source {
+			delta := observedSearchNameCost(proof.name) - observedSearchNameCost(watch.name)
+			if !st.fitsLocked(row.actor, delta) {
+				proof.scope.limitedUntil = now.Add(observedSearchTTL)
+				st.discardWatchLocked(row, i)
+				return
+			}
+			st.chargeLocked(row, delta)
+			row.actor.replaceSearchEvidence(&row.watches[i], proof)
+			row.touchRouteLocked()
+			return
+		}
+	}
+	capacity := cap(row.watches)
+	if len(row.watches) == capacity {
+		capacity = max(1, observedSearchWatchGrowth*capacity)
+	}
+	charge := observedSearchNameCost(proof.name) + observedSearchWatchCost*(capacity-cap(row.watches))
+	if !st.fitsLocked(row.actor, charge) {
+		proof.scope.limitedUntil = now.Add(observedSearchTTL)
+		return
+	}
+	if capacity != cap(row.watches) {
+		watches := make([]observedSearchEvidence, len(row.watches), capacity)
+		copy(watches, row.watches)
+		row.watches = watches
+	}
+	st.chargeLocked(row, charge)
+	row.watches = append(row.watches, proof)
+	proof.scope.rows++
+	row.touchRouteLocked()
+}
+
+// Taking a watch moves the proof, but not its scope reference count.
+func (st *observedSearchStore) takeWatchLocked(row *observedSearchRecord, index int) observedSearchEvidence {
+	watch := row.watches[index]
+	row.watches = slices.Delete(row.watches, index, index+1)
+	if len(row.watches) == 0 {
+		st.chargeLocked(row, -observedSearchWatchCost*cap(row.watches))
+		row.watches = nil
+	}
+	return watch
+}
+
+func (st *observedSearchStore) discardWatchLocked(row *observedSearchRecord, index int) {
+	proof := st.takeWatchLocked(row, index)
+	st.chargeLocked(row, -observedSearchNameCost(proof.name))
+	row.actor.releaseScopeLocked(proof.scope)
+}
+
+func (st *observedSearchStore) promoteWatchLocked(row *observedSearchRecord) bool {
+	for len(row.watches) != 0 {
+		proof := st.takeWatchLocked(row, len(row.watches)-1)
+		if proof.name == row.name || st.indexNameLocked(row, proof) {
+			st.chargeLocked(row, -observedSearchNameCost(row.name))
+			row.actor.releaseScopeLocked(row.scope)
+			row.observedSearchEvidence = proof
+			return true
+		}
+		st.chargeLocked(row, -observedSearchNameCost(proof.name))
+		row.actor.releaseScopeLocked(proof.scope)
+	}
+	return false
+}
+
+func (st *observedSearchStore) expireAtLocked(row *observedSearchRecord, now time.Time) {
+	row.deadline = now.Add(observedSearchTTL)
+	if row.expiry == nil {
+		row.expiry = st.expiry.PushBack(row)
+	} else {
+		st.expiry.MoveToBack(row.expiry)
+	}
+}
+
+func (st *observedSearchStore) clearExpiryLocked(row *observedSearchRecord) {
+	if row.expiry != nil {
+		st.expiry.Remove(row.expiry)
+		row.expiry = nil
+		row.deadline = time.Time{}
+	}
+}
+
+func (st *observedSearchStore) dropScopeLocked(actor *observedSearchActor, scope *observedSearchScope) {
+	if scope == nil || actor.scopes[scope.key] != scope {
+		return
+	}
+	route := actor.routes[observedSearchRouteKey{scope.key.pluginID, scope.key.connectionID}]
+	if route == nil {
+		delete(actor.scopes, scope.key)
+		return
+	}
+	for row := route.oldest; row != nil; {
+		next := row.newer
+		for i := len(row.watches) - 1; i >= 0; i-- {
+			if row.watches[i].scope == scope {
+				st.discardWatchLocked(row, i)
+			}
+		}
+		if row.scope == scope && !st.promoteWatchLocked(row) {
+			st.removeLocked(row)
+		}
+		row = next
+	}
+	delete(actor.scopes, scope.key)
+}
+
+func (st *observedSearchStore) pruneLocked(now time.Time) {
+	for first := st.expiry.Front(); first != nil; first = st.expiry.Front() {
+		row, _ := first.Value.(*observedSearchRecord)
+		if now.Before(row.deadline) {
+			break
+		}
+		st.removeLocked(row)
+	}
+}
+
+func (st *observedSearchStore) removeLocked(row *observedSearchRecord) {
+	actor := row.actor
+	actor.index.Remove(row.handle)
+	delete(actor.byHandle, row.handle)
+	delete(actor.byAddress, row.address)
+	st.clearExpiryLocked(row)
+	st.rows--
+	st.cost -= row.cost
+	actor.cost -= row.cost
+	actor.unlinkRouteRowLocked(row)
+	actor.releaseScopeLocked(row.scope)
+	for _, proof := range row.watches {
+		actor.releaseScopeLocked(proof.scope)
+	}
+}
+
+func observedSearchNameCost(name string) int {
+	return observedSearchNameByteCost * len(name)
+}
+
+func (st *observedSearchStore) fitsLocked(actor *observedSearchActor, delta int) bool {
+	return actor.cost+delta <= maxObservedSearchActorCost && st.cost+delta <= maxObservedSearchCost
+}
+
+func (st *observedSearchStore) chargeLocked(row *observedSearchRecord, delta int) {
+	if delta == 0 {
+		return
+	}
+	row.cost += delta
+	row.actor.cost += delta
+	st.cost += delta
+	row.route.cost += delta
+	row.actor.rankRouteLocked(row.route)
+}
+
+func (a *observedSearchActor) releaseScopeLocked(scope *observedSearchScope) {
+	scope.rows--
+	if scope.rows == 0 && scope.limitedUntil.IsZero() {
+		delete(a.scopes, scope.key)
+	}
+}
+
+func (a *observedSearchActor) replaceSearchEvidence(current *observedSearchEvidence, next observedSearchEvidence) {
+	if next.scope != current.scope {
+		a.releaseScopeLocked(current.scope)
+		next.scope.rows++
+	}
+	*current = next
+}
+
+func (a *observedSearchActor) scopeLocked(now time.Time, key observedSearchScopeKey) *observedSearchScope {
+	if scope := a.scopes[key]; scope != nil {
+		return scope
+	}
+	if len(a.scopes) >= maxObservedSearchScopes {
+		a.pruneScopesLocked(now)
+		if len(a.scopes) >= maxObservedSearchScopes {
+			return nil
+		}
+	}
+	scope := new(observedSearchScope)
+	scope.key = key
+	a.scopes[key] = scope
+	return scope
+}
+
+func (a *observedSearchActor) pruneScopesLocked(now time.Time) {
+	for key, scope := range a.scopes {
+		if scope.rows == 0 && !now.Before(scope.limitedUntil) {
+			delete(a.scopes, key)
+		}
+	}
+}
+
+// A display name is explicit provider presentation metadata, never a body
+// field or a label. Finite records lack it, so their opaque ID is the name.
+func observedSearchName(ref resourcev2.ResourceReference, displayName *string, sensitive bool) string {
+	if !sensitive && displayName != nil && strings.TrimSpace(*displayName) != "" && len(*displayName) <= maxObservedSearchNameBytes && utf8.ValidString(*displayName) {
+		return *displayName
+	}
+	return ref.Address.ID
+}
+
+func observedSearchNamespace(ref resourcev2.ResourceReference) string {
+	for _, entry := range ref.Address.Scope {
+		if entry.Dimension == "namespace" {
+			return entry.Value
+		}
+	}
+	return ""
+}
+
+func (st *observedSearchStore) upsertLocked(actor *observedSearchActor, proof observedSearchEvidence, now time.Time, live bool, addressKey string, ref resourcev2.ResourceReference) {
+	scope := proof.scope
+	key := scope.key
+	address := observedSearchAddress{pluginID: key.pluginID, connectionID: key.connectionID, addressKey: addressKey}
+	old := actor.byAddress[address]
+	if len(addressKey) > maxObservedSearchKeyBytes || len(ref.Address.ID) > maxObservedSearchNameBytes ||
+		len(proof.name) > maxObservedSearchNameBytes || (ref.Incarnation != nil && len(*ref.Incarnation) > maxObservedSearchKeyBytes) {
+		scope.limitedUntil = now.Add(observedSearchTTL)
+		if old != nil && !sameIncarnation(old.reference.Incarnation, ref.Incarnation) {
+			st.removeLocked(old)
+		}
+		return
+	}
+	if old != nil && sameIncarnation(old.reference.Incarnation, ref.Incarnation) && st.refreshLocked(old, proof, now, live) {
+		return
+	}
+	st.insertLocked(actor, proof, now, live, address, ref, old)
+}
+
+// Refresh an existing incarnation when its proof or expiry can change
+// without replacing the name receipt.
+func (st *observedSearchStore) refreshLocked(row *observedSearchRecord, proof observedSearchEvidence, now time.Time, live bool) bool {
+	if row.isLive() {
+		if live {
+			st.refreshLiveLocked(row, proof, now)
+		}
+		return true // Finite pages cannot change live presentation or proof.
+	}
+	// A finite page cannot renew a display alias observed under a watch grant.
+	if !live && proof.source == "" && row.name != row.reference.Address.ID {
+		return true
+	}
+	if proof.name != row.name {
+		return false
+	}
+	proof.name = row.name
+	row.actor.replaceSearchEvidence(&row.observedSearchEvidence, proof)
+	if live {
+		st.clearExpiryLocked(row)
+	} else {
+		st.expireAtLocked(row, now)
+	}
+	row.touchRouteLocked()
+	return true
+}
+
+func (st *observedSearchStore) refreshLiveLocked(row *observedSearchRecord, proof observedSearchEvidence, now time.Time) {
+	if row.source != proof.source {
+		st.addWatchLocked(row, proof, now)
+		return
+	}
+	if proof.name == row.name {
+		proof.name = row.name
+	} else {
+		delta := observedSearchNameCost(proof.name) - observedSearchNameCost(row.name)
+		if !st.fitsLocked(row.actor, delta) || !st.indexNameLocked(row, proof) {
+			proof.scope.limitedUntil = now.Add(observedSearchTTL)
+			st.releaseWatchLocked(row, proof.source, time.Time{})
+			return
+		}
+		st.chargeLocked(row, delta)
+	}
+	row.actor.replaceSearchEvidence(&row.observedSearchEvidence, proof)
+	row.touchRouteLocked()
+}
+
+func (st *observedSearchStore) insertLocked(actor *observedSearchActor, proof observedSearchEvidence, now time.Time, live bool, address observedSearchAddress, ref resourcev2.ResourceReference, old *observedSearchRecord) {
+	scope := proof.scope
+	// Charge the retained identity and a weight for the engine's normalized
+	// tokens and postings, not a copy of the resource document.
+	cost := observedSearchRowCost + 2*len(address.addressKey) + observedSearchNameCost(proof.name)
+	if ref.Incarnation != nil {
+		cost += len(*ref.Incarnation)
+	}
+	delta := cost
+	if old != nil {
+		delta -= old.cost
+	}
+	var donor *observedSearchRoute
+	var victims int
+	if old == nil && (len(actor.byHandle) >= maxObservedSearchActorRows || st.rows >= maxObservedSearchRows) ||
+		!st.fitsLocked(actor, delta) {
+		if old == nil {
+			donor, victims = st.planRouteReclaimLocked(actor, address.routeKey(), cost)
+		}
+		if victims == 0 {
+			scope.limitedUntil = now.Add(observedSearchTTL)
+			if old != nil {
+				st.removeLocked(old)
+			}
+			return
+		}
+	}
+	if old != nil {
+		// Hold the scope across a same-scope replacement.
+		scope.rows++
+		st.removeLocked(old)
+		scope.rows--
+	}
+	ref = cloneSourceReference(ref)
+	if proof.name == ref.Address.ID {
+		proof.name = ref.Address.ID
+	} else {
+		proof.name = strings.Clone(proof.name)
+	}
+	row := new(observedSearchRecord)
+	row.observedSearchEvidence, row.address, row.actor, row.reference = proof, address, actor, ref
+	row.stableKey, row.namespace = observedSearchOrderKey(address, ref.Incarnation), observedSearchNamespace(ref)
+	if !st.indexNameLocked(row, proof) {
+		scope.limitedUntil = now.Add(observedSearchTTL)
+		return
+	}
+	if donor != nil {
+		// Do not retire donor observations if the new name was unindexable.
+		st.reclaimRouteRowsLocked(donor, victims, now)
+	}
+	actor.linkRouteRowLocked(row)
+	st.chargeLocked(row, cost)
+	if !live {
+		st.expireAtLocked(row, now)
+	}
+	st.rows++
+	actor.byAddress[address] = row
+	scope.rows++
+}
+
+// A new display name gets a new opaque handle, but the same canonical rank key.
+func (st *observedSearchStore) indexNameLocked(row *observedSearchRecord, proof observedSearchEvidence) bool {
+	handle := uuid.NewString()
+	key, actor := proof.scope.key, row.actor
+	var document namesearch.Document
+	document.ID, document.StableKey, document.Name = handle, row.stableKey, proof.name
+	document.Plugin, document.Connection, document.Kind, document.Namespace = key.pluginID, key.connectionID, key.resourceKey, row.namespace
+	document.Aliases.Kind = key.kindName
+	if !actor.index.Upsert(document) {
+		return false
+	}
+	if row.handle != "" {
+		actor.index.Remove(row.handle)
+		delete(actor.byHandle, row.handle)
+	}
+	row.handle = handle
+	actor.byHandle[handle] = row
+	return true
+}
+
+func observedSearchOrderKey(address observedSearchAddress, incarnation *string) string {
+	digest := sha256.New()
+	var length [binary.MaxVarintLen64]byte
+	for _, value := range [...]string{address.pluginID, address.connectionID, address.addressKey} {
+		n := binary.PutUvarint(length[:], uint64(len(value)))
+		_, _ = digest.Write(length[:n])
+		_, _ = io.WriteString(digest, value)
+	}
+	if incarnation != nil {
+		_, _ = io.WriteString(digest, *incarnation)
+	}
+	var sum [sha256.Size]byte
+	return hex.EncodeToString(digest.Sum(sum[:0]))
+}

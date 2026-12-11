@@ -3454,6 +3454,186 @@ export class HostSourceViewRequest {
     }
 }
 
+/**
+ * ObservedResourceHit contains presentation and identity, not a resource body.
+ * A handle is an opaque selection receipt, never a resource grant.
+ */
+export class ObservedResourceHit {
+    "handle": string;
+    "pluginID": string;
+    "connectionID": string;
+    "resourceKey": string;
+    "id": string;
+    "namespace": string;
+    "name": string;
+    "addressKey": string;
+    "tier": string;
+
+    /** Creates a new ObservedResourceHit instance. */
+    constructor($$source: Partial<ObservedResourceHit> = {}) {
+        if (!("handle" in $$source)) {
+            this["handle"] = "";
+        }
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("connectionID" in $$source)) {
+            this["connectionID"] = "";
+        }
+        if (!("resourceKey" in $$source)) {
+            this["resourceKey"] = "";
+        }
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("namespace" in $$source)) {
+            this["namespace"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("addressKey" in $$source)) {
+            this["addressKey"] = "";
+        }
+        if (!("tier" in $$source)) {
+            this["tier"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ObservedResourceHit instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ObservedResourceHit {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ObservedResourceHit($$parsedSource as Partial<ObservedResourceHit>);
+    }
+}
+
+export class ObservedResourceResolution {
+    "handle": string;
+    "pluginID": string;
+    "connectionID": string;
+    "resourceKey": string;
+    "id": string;
+    "namespace": string;
+    "name": string;
+    "addressKey": string;
+    "tier": string;
+    "reference": resourcev2$0.ResourceReference;
+    "route": resourcev2$0.AccessRoute;
+
+    /** Creates a new ObservedResourceResolution instance. */
+    constructor($$source: Partial<ObservedResourceResolution> = {}) {
+        if (!("handle" in $$source)) {
+            this["handle"] = "";
+        }
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("connectionID" in $$source)) {
+            this["connectionID"] = "";
+        }
+        if (!("resourceKey" in $$source)) {
+            this["resourceKey"] = "";
+        }
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("namespace" in $$source)) {
+            this["namespace"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("addressKey" in $$source)) {
+            this["addressKey"] = "";
+        }
+        if (!("tier" in $$source)) {
+            this["tier"] = "";
+        }
+        if (!("reference" in $$source)) {
+            this["reference"] = (new resourcev2$0.ResourceReference());
+        }
+        if (!("route" in $$source)) {
+            this["route"] = (new resourcev2$0.AccessRoute());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ObservedResourceResolution instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ObservedResourceResolution {
+        const $$createField9_0 = $$createType21;
+        const $$createField10_0 = $$createType46;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("reference" in $$parsedSource) {
+            $$parsedSource["reference"] = $$createField9_0($$parsedSource["reference"]);
+        }
+        if ("route" in $$parsedSource) {
+            $$parsedSource["route"] = $$createField10_0($$parsedSource["route"]);
+        }
+        return new ObservedResourceResolution($$parsedSource as Partial<ObservedResourceResolution>);
+    }
+}
+
+/**
+ * ObservedResourceScope contains optional byte-exact keys from the shell. A
+ * missing key does not expand the scope of the window's admitted observations.
+ */
+export class ObservedResourceScope {
+    "pluginID"?: string;
+    "connectionID"?: string;
+    "resourceKey"?: string;
+    "id"?: string;
+
+    /** Creates a new ObservedResourceScope instance. */
+    constructor($$source: Partial<ObservedResourceScope> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ObservedResourceScope instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ObservedResourceScope {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ObservedResourceScope($$parsedSource as Partial<ObservedResourceScope>);
+    }
+}
+
+export class ObservedResourceSearchResult {
+    "hits": ObservedResourceHit[];
+    "limited": boolean;
+
+    /** Creates a new ObservedResourceSearchResult instance. */
+    constructor($$source: Partial<ObservedResourceSearchResult> = {}) {
+        if (!("hits" in $$source)) {
+            this["hits"] = [];
+        }
+        if (!("limited" in $$source)) {
+            this["limited"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ObservedResourceSearchResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ObservedResourceSearchResult {
+        const $$createField0_0 = $$createType79;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("hits" in $$parsedSource) {
+            $$parsedSource["hits"] = $$createField0_0($$parsedSource["hits"]);
+        }
+        return new ObservedResourceSearchResult($$parsedSource as Partial<ObservedResourceSearchResult>);
+    }
+}
+
 export class ResolveReferenceRequest {
     "route": resourcev2$0.AccessRoute;
     "type": string;
@@ -3573,7 +3753,7 @@ export class ResolvedReference {
     static createFrom($$source: any = {}): ResolvedReference {
         const $$createField0_0 = $$createType21;
         const $$createField1_0 = $$createType46;
-        const $$createField6_0 = $$createType78;
+        const $$createField6_0 = $$createType80;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
@@ -3617,7 +3797,7 @@ export class ResolvedTarget {
      */
     static createFrom($$source: any = {}): ResolvedTarget {
         const $$createField1_0 = $$createType77;
-        const $$createField2_0 = $$createType78;
+        const $$createField2_0 = $$createType80;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField1_0($$parsedSource["target"]);
@@ -3652,7 +3832,7 @@ export class SchemaFieldsRequest {
      * Creates a new SchemaFieldsRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaFieldsRequest {
-        const $$createField1_0 = $$createType80;
+        const $$createField1_0 = $$createType82;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("path" in $$parsedSource) {
             $$parsedSource["path"] = $$createField1_0($$parsedSource["path"]);
@@ -3704,8 +3884,8 @@ export class SchemaFieldsResult {
      * Creates a new SchemaFieldsResult instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaFieldsResult {
-        const $$createField6_0 = $$createType81;
-        const $$createField7_0 = $$createType83;
+        const $$createField6_0 = $$createType83;
+        const $$createField7_0 = $$createType85;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("overlay" in $$parsedSource) {
             $$parsedSource["overlay"] = $$createField6_0($$parsedSource["overlay"]);
@@ -3945,9 +4125,11 @@ const $$createType74 = $Create.Nullable($$createType73);
 const $$createType75 = resourcev2$0.ResourceOperationError.createFrom;
 const $$createType76 = $Create.Nullable($$createType75);
 const $$createType77 = resourcev2$0.ReadTarget.createFrom;
-const $$createType78 = AuthorityEvidence.createFrom;
-const $$createType79 = resourcecatalog$0.PathSegment.createFrom;
-const $$createType80 = $Create.Array($$createType79);
-const $$createType81 = resourcecatalog$0.TypeOverlay.createFrom;
-const $$createType82 = resourcecatalog$0.FieldInfo.createFrom;
-const $$createType83 = $Create.Array($$createType82);
+const $$createType78 = ObservedResourceHit.createFrom;
+const $$createType79 = $Create.Array($$createType78);
+const $$createType80 = AuthorityEvidence.createFrom;
+const $$createType81 = resourcecatalog$0.PathSegment.createFrom;
+const $$createType82 = $Create.Array($$createType81);
+const $$createType83 = resourcecatalog$0.TypeOverlay.createFrom;
+const $$createType84 = resourcecatalog$0.FieldInfo.createFrom;
+const $$createType85 = $Create.Array($$createType84);

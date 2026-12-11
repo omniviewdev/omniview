@@ -145,6 +145,7 @@ func boundServiceTypes() []any {
 	return []any{
 		(*activity.FrontendService)(nil),
 		(*resource.ServiceWrapper)(nil),
+		(*resource.ObservedResourceSearch)(nil),
 		(*resource.ExtensionReadService)(nil),
 		(*resource.GraphService)(nil),
 		(*resource.GraphHistoryService)(nil),
@@ -974,6 +975,7 @@ func main() {
 		// 1. Controllers — need ctx before plugin loading
 		application.NewService(&activity.FrontendService{Service: activityService, Realm: resourceUIRealm}),
 		application.NewService(&resource.ServiceWrapper{Ctrl: resourceController, Realm: resourceUIRealm}),
+		application.NewService(resource.NewObservedResourceSearch(resourceController, resourceUIRealm)),
 		application.NewService(extensionReads),
 		application.NewService(graphService),
 		application.NewService(graphHistory),

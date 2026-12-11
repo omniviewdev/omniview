@@ -4,11 +4,13 @@
 import * as ExtensionReadService from "./extensionreadservice.js";
 import * as GraphHistoryService from "./graphhistoryservice.js";
 import * as GraphService from "./graphservice.js";
+import * as ObservedResourceSearch from "./observedresourcesearch.js";
 import * as ServiceWrapper from "./servicewrapper.js";
 export {
     ExtensionReadService,
     GraphHistoryService,
     GraphService,
+    ObservedResourceSearch,
     ServiceWrapper
 };
 
@@ -79,6 +81,10 @@ export {
     HostSourceStatus,
     HostSourceViewOpened,
     HostSourceViewRequest,
+    ObservedResourceHit,
+    ObservedResourceResolution,
+    ObservedResourceScope,
+    ObservedResourceSearchResult,
     ResolveReferenceRequest,
     ResolveTargetRequest,
     ResolvedReference,
