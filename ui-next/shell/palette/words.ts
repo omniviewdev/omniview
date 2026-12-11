@@ -1,8 +1,8 @@
 import type { Platform } from '../core/chords';
 import type { Chip, Note } from '../core/palette';
 
-// The words and the ids of the palette: how a chord is written for the platform it is pressed on, what the input is called, what an empty list says, and the ids of the DOM. One place,
-// so no component builds its own. The model's hints are platform-neutral (`Mod+Shift+Enter`: `Mod` is Command or Control, ch16 S64, S70); the view writes them with the platform's own keys.
+// The words of the palette: how a chord is written for the platform it is pressed on, what the input is called and what an empty list says.
+// The model's hints are platform-neutral (`Mod+Shift+Enter`: `Mod` is Command or Control, ch16 S64, S70); the view writes them with the platform's own keys.
 
 const MAC: Readonly<Record<string, string>> = { Mod: '⌘', Alt: '⌥', Shift: '⇧', Enter: '↵', ArrowRight: '→', ArrowLeft: '←', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc' };
 const OTHER: Readonly<Record<string, string>> = { Mod: 'Ctrl', Alt: 'Alt', Shift: 'Shift', Enter: 'Enter', ArrowRight: '→', ArrowLeft: '←', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc' };
@@ -57,9 +57,3 @@ export function noteText(note: Note | undefined): string {
 
   return note.type === 'no-results' ? `No results for “${note.query}”` : 'Nothing to show yet';
 }
-
-/**
- * An id the DOM and `aria-activedescendant` can hold, and one that two different row ids never share: anything outside letters, digits and hyphen becomes, for each of its UTF-16 units, an underscore and the
- * unit's code in exactly four hex digits (so the underscore is itself escaped, and the mapping can be read back; a character outside the first plane is two units, so two such characters never collide).
- */
-export const domId = (prefix: string, id: string): string => `${prefix}-${id.replace(/[^A-Za-z0-9-]/g, (unit) => `_${unit.charCodeAt(0).toString(16).padStart(4, '0')}`)}`;

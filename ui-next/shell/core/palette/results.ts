@@ -1,9 +1,9 @@
+import { highlightText as highlight, splitMatchedText as partsOf, type TextMatchRange as Range } from '@omniviewdev/kit';
 import { isObject, strictJson } from '../tabs/json';
 import { normaliseRoute } from '../tabs/route';
 import { keyFits, member, normaliseSubject } from '../tabs/subject';
 import type { VisualSubject } from '../tabs/types';
-import { highlight, partsOf } from './match';
-import { isOpener, isTone, LIMITS, type Availability, type Chip, type CommandRef, type Into, type Json, type Label, type Range, type ResultKind, type Route, type Row, type RowAction, type RowKind, type SectionId, type TabId, type Tone } from './types';
+import { isOpener, isTone, LIMITS, type Availability, type Chip, type CommandRef, type Into, type Json, type Label, type ResultKind, type Route, type Row, type RowAction, type RowKind, type SectionId, type TabId, type Tone } from './types';
 
 // A provider's candidate becomes a row only through here (ch16 S63, S68). What a plugin hands over is not trusted: a candidate that is not valid data is dropped (and counted by the
 // caller), and what is kept is a frozen copy the plugin can no longer change, its route in canonical form and the argument of its command copied deep. A row is DATA: the label cut at
@@ -32,7 +32,6 @@ export type Cand = {
   readonly resourceContext?: Row['resourceContext'];
   readonly matchContext: string | undefined;
   readonly keywords: string;
-  /** Other names of the row, apart by spaces: never drawn (match.ts). */
   readonly aliases: string;
   readonly icon: string;
   readonly tone: Tone;

@@ -14,6 +14,11 @@
   }
 
   /* The end group: pushed to the end of the line, and wrapping on its own when it has to. */
+  .end[data-ov-sizing='remaining'] {
+    flex: 1 1 0%;
+    flex-wrap: nowrap;
+  }
+
   .end {
     display: flex;
     flex-wrap: wrap;

@@ -1,8 +1,6 @@
-/* The popup of a scope face that has a picker (HM1). The browser's own popover (`popover="auto"`: the top layer, so no ancestor clips it and no z-index is needed), fixed at the coordinates the component measured once when it
-   opened (--_left: its left edge; --_edge: its top edge below the face, or its bottom edge from the bottom of the window above it; --_max: the most height it may take). 320 px wide (240 at least, 360 at most, and 16 px less than the
-   window), 360 px tall at most: the list is the one thing that scrolls. The surface is the palette's frame. The shell's own metrics are the exceptions to the closed scales that the chapter names: the 320 px popup, its 32 px
-   input row, its 26 px rows and their 16 px columns are sizes, not spacing. */
-@layer ov.shell {
+/* The browser's native popover stays above clipping ancestors. It is fixed at the measured left edge and either the top or bottom edge.
+   At 320 px wide by up to 360 px tall, only the list scrolls. The 32 px input, 26 px rows and 16 px columns are sizes, not spacing. */
+@layer ov.components {
   .popup {
     position: fixed;
     inset: auto;

@@ -1,7 +1,7 @@
-import { Icon, Status, Text, tip } from '@omniviewdev/kit';
-import { useId, useRef, useState } from 'react';
+import { Icon, ScopePicker, Status, Text, tip, useScopePicker } from '@omniviewdev/kit';
+import { useId } from 'react';
 import type { ShellLaneFace, ShellScopeFace, ShellScopePicker } from './registration';
-import { ScopePicker } from './ScopePicker';
+import { restoreFocus } from './palette/focus';
 import styles from './ScopeLane.module.css';
 
 type ScopeLaneProps = {
@@ -24,32 +24,28 @@ function Inside({ face }: { readonly face: ShellScopeFace }) {
   );
 }
 
-/** What the picker was opened on: the button it hangs from, and the value the face said then. */
-type Opened = { readonly anchor: HTMLButtonElement; readonly current: string | undefined };
-
-/**
- * A face the host made a control (HM1): ONE native button, so a Tab stop, in the box of a face with a 12 px chevron after its value. Enter, Space, ArrowDown and a click open its picker; the picker is mounted only while it is
- * open. When the face's value becomes another than the one it opened on (the host chose), the picker has done its work and closes; a picker of several choices (`picker.many`) stays open on a change of its choice.
- */
-function PickerFace({ face, picker, cueId }: { readonly face: ShellLaneFace; readonly picker: ShellScopePicker; readonly cueId: string | undefined }) {
-  const popupId = useId();
-  const [opened, setOpened] = useState<Opened | null>(null);
-  /** Whether the picker was open when the pointer pressed the button. The browser's light dismiss closes the picker on that press or on its release, before or after the click: the click must close it, never open it again. */
-  const pressedOpen = useRef<boolean | null>(null);
-
-  // Cleared here, not by the picker, so that it does not come back when the value turns back to the one it opened on.
-  // A picker of several choices does not close on a choice: it stays open while the person goes on choosing, and `current` is not read.
-  if (opened !== null && picker.many === undefined && opened.current !== picker.current) {
-    setOpened(null);
+/** Navigation can replace the entire lane. Find the replacement face before falling back to the page. */
+function focusAfterPicker(anchor: HTMLElement): void {
+  const label = anchor.dataset.scopeFace;
+  if (!anchor.isConnected && label !== undefined) {
+    for (const face of anchor.ownerDocument.querySelectorAll<HTMLElement>('[data-shell-part="scopeFace"][aria-haspopup="listbox"]')) {
+      if (face.dataset.scopeFace === label) {
+        restoreFocus({ element: face });
+        return;
+      }
+    }
   }
+
+  restoreFocus({ element: null });
+}
+
+/** A native button with the scope value and its status, opening the shared picker. */
+function PickerFace({ face, picker, cueId }: { readonly face: ShellLaneFace; readonly picker: ShellScopePicker; readonly cueId: string | undefined }) {
+  const { triggerProps, popupProps } = useScopePicker(picker, picker.onOpen);
 
   // The state of the choice the face says, when it is not a good one: a connection that does not answer is said where the person looks, not only in the list behind the chevron. A good state says nothing, as a tab with nothing to report does.
   const shown = picker.options.find((option) => option.id === picker.current && option.state.role !== 'healthy' && option.state.role !== 'info' && option.state.role !== 'running');
   const state = shown?.state;
-  const open = (anchor: HTMLButtonElement): void => {
-    picker.onOpen?.();
-    setOpened({ anchor, current: picker.current });
-  };
 
   return (
     <>
@@ -57,34 +53,11 @@ function PickerFace({ face, picker, cueId }: { readonly face: ShellLaneFace; rea
         type="button"
         className={styles.control}
         aria-label={state === undefined ? `${face.label}: ${face.text}` : `${face.label}: ${face.text}, ${state.word}`}
-        aria-haspopup="listbox"
-        aria-expanded={opened !== null}
-        aria-controls={opened === null ? undefined : popupId}
+        {...triggerProps}
         aria-describedby={cueId}
         data-shell-part="scopeFace"
         data-scope-face={face.label}
         {...tip(shown === undefined ? face.text : `${face.text}: ${state?.word ?? ''}${shown.reason === undefined || shown.reason === '' ? '' : `. ${shown.reason}`}`)}
-        onPointerDown={() => {
-          pressedOpen.current = opened !== null;
-        }}
-        onClick={(event) => {
-          // A click made by a pointer (detail 1 or more) answers the press before it; one made by the keyboard (Enter, Space) answers what the picker is now.
-          const wasOpen = event.detail > 0 && pressedOpen.current !== null ? pressedOpen.current : opened !== null;
-          pressedOpen.current = null;
-          if (wasOpen) {
-            setOpened(null);
-          } else {
-            open(event.currentTarget);
-          }
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowDown' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-            event.preventDefault();
-            if (opened === null) {
-              open(event.currentTarget);
-            }
-          }
-        }}
       >
         <Inside face={face} />
         {/* Mounted before the state changes, so that a change is announced: a region that appears with its text is not reliably read. */}
@@ -100,16 +73,7 @@ function PickerFace({ face, picker, cueId }: { readonly face: ShellLaneFace; rea
           <Icon name="chevron-down" size={12} />
         </span>
       </button>
-      {opened === null ? null : (
-        <ScopePicker
-          id={popupId}
-          picker={picker}
-          anchor={opened.anchor}
-          onClose={() => {
-            setOpened(null);
-          }}
-        />
-      )}
+      {popupProps === null ? null : <ScopePicker {...popupProps} onFocusLost={focusAfterPicker} />}
     </>
   );
 }

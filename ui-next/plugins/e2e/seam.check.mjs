@@ -4250,7 +4250,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     });
     await target.screenshot({ path: path.join(process.env.SEAM_SHOTS, `overview-${state}-webkit-void-1440x900.png`) });
   };
-  const picker = (target) => target.locator('[data-shell-part="picker"]');
+  const picker = (target) => target.locator('[data-ov-scope-picker="popup"]');
   const field = (target) => picker(target).getByRole('combobox', { name: 'Connections' });
   /** The options of the picker as a person reads them: the name, the word of the state, the reason, whether it is the current one (the dot and `aria-selected`), and whether a start is under way (`aria-disabled`). */
   const optionsOf = async (target) =>
@@ -4259,8 +4259,8 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       .evaluateAll((options) =>
         options.map((option) => ({
           name: option.querySelector('[data-ov-clip]')?.textContent ?? '',
-          state: option.querySelector('[data-shell-part="pickerState"]')?.textContent?.trim() ?? '',
-          reason: option.querySelector('[data-shell-part="pickerReason"]')?.textContent ?? '',
+          state: option.querySelector('[data-ov-scope-picker="state"]')?.textContent?.trim() ?? '',
+          reason: option.querySelector('[data-ov-scope-picker="reason"]')?.textContent ?? '',
           current: option.getAttribute('aria-selected') === 'true',
           mark: option.firstElementChild?.textContent ?? '',
           busy: option.getAttribute('aria-disabled') === 'true',
@@ -4270,7 +4270,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
   const optionDetails = async (target) =>
     picker(target)
       .getByRole('option')
-      .evaluateAll((options) => Object.fromEntries(options.map((option) => [option.querySelector('[data-ov-clip]')?.textContent ?? '', option.querySelector('[data-shell-part="pickerDetail"]')?.textContent ?? ''])));
+      .evaluateAll((options) => Object.fromEntries(options.map((option) => [option.querySelector('[data-ov-clip]')?.textContent ?? '', option.querySelector('[data-ov-scope-picker="detail"]')?.textContent ?? ''])));
   /** The menu a connection's row opens (HM2: the kit's menu, opened by the Menu key, Shift+F10 or a right click on the focused row), its items as a person reads them (the name, whether it is refused, and the words that say why), and what the page tells politely. */
   const menuOf = (target) => target.getByRole('menu');
   const menuItems = async (target) =>
@@ -4318,7 +4318,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
   const DECOY_ROW = '<button type="button" data-home-part="connection" data-decoy><span data-ov-clip>decoy</span><span data-ov-role="healthy">Connected</span></button>';
   /** The first list of connection rows in Home's side column, wherever the rows are (Recent, or the connections: the first list drawn): where a control plants a row of its own. */
   const HOME_LIST = '[data-home-part="side"] [role="group"]';
-  const DECOY_OPTION = '<div role="option" aria-selected="false" data-decoy><span></span><span data-ov-clip>decoy</span><span data-shell-part="pickerState">Connected</span></div>';
+  const DECOY_OPTION = '<div role="option" aria-selected="false" data-decoy><span></span><span data-ov-clip>decoy</span><span data-ov-scope-picker="state">Connected</span></div>';
   /** A tab of its own, planted in the strip that is there. */
   const DECOY_TAB = '<div role="tab" aria-label="Items, west" aria-selected="false" data-decoy>Items</div>';
   /** A strip with a tab Items of its own, planted in the body: a window with no tab has no strip at all (the strip draws its tablist only when a tab is open), so a control that must make a tab appear in such a window brings its own strip. */
@@ -4581,7 +4581,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     assert.equal(await picker(page).getByRole('listbox', { name: 'Connections' }).count(), 1, `${engine}: the picker is a listbox named Connections`);
     await asserting(
       'chip-options',
-      async () => plant(page, '[data-shell-part="picker"] [role="listbox"]', DECOY_OPTION),
+      async () => plant(page, '[data-ov-scope-picker="popup"] [role="listbox"]', DECOY_OPTION),
       async () => unplant(page),
       async () => {
         assert.deepEqual(
@@ -4596,7 +4596,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     );
     await asserting(
       'detail-picker',
-      async () => plant(page, '[data-shell-part="picker"] [role="listbox"]', DECOY_OPTION),
+      async () => plant(page, '[data-ov-scope-picker="popup"] [role="listbox"]', DECOY_OPTION),
       async () => unplant(page),
       async () => {
         assert.deepEqual(await optionDetails(page), { north: NORTH_DESCRIPTION, south: SOUTH_DESCRIPTION }, `${engine}: the picker says the plugin's description of each connection as the second line of its option (north: ${NORTH_DESCRIPTION}, south: ${SOUTH_DESCRIPTION})`);
@@ -4607,11 +4607,11 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await waitUntil('the list to be narrowed to nothing', async () => (await optionsOf(page)).length === 0, 10_000);
     await asserting(
       'chip-no-match',
-      async () => plant(page, '[data-shell-part="picker"] [role="listbox"]', DECOY_OPTION),
+      async () => plant(page, '[data-ov-scope-picker="popup"] [role="listbox"]', DECOY_OPTION),
       async () => unplant(page),
       async () => {
         assert.deepEqual(await optionsOf(page), [], `${engine}: type-to-filter with no match lists no connection`);
-        assert.equal(await picker(page).locator('[data-shell-part="pickerNote"]').textContent(), 'No matches for "zz"', `${engine}: type-to-filter with no match says No matches for "zz"`);
+        assert.equal(await picker(page).locator('[data-ov-scope-picker="note"]').textContent(), 'No matches for "zz"', `${engine}: type-to-filter with no match says No matches for "zz"`);
       },
     );
     await field(page).fill('');
@@ -5074,7 +5074,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await waitUntil('the row to say how the start failed', async () => (await optionsOf(fourth))[0]?.state === NEEDS_SIGN_IN.state, 15_000);
     await asserting(
       'fail-chip',
-      async () => plant(fourth, '[data-shell-part="picker"] [role="listbox"]', DECOY_OPTION),
+      async () => plant(fourth, '[data-ov-scope-picker="popup"] [role="listbox"]', DECOY_OPTION),
       async () => unplant(fourth),
       async () => {
         assert.deepEqual(
@@ -5087,10 +5087,10 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
         assert.deepEqual(await itemsShown(fourth), northRows, `${engine}: a start the host refused leaves the rows of the tab north's`);
       },
     );
-    assert.equal(await picker(fourth).locator('[data-shell-part="pickerLive"]').textContent(), `south: ${NEEDS_SIGN_IN.reason}`, `${engine}: and the picker says it aloud, by the name and the reason`);
+    assert.equal(await picker(fourth).locator('[data-ov-scope-picker="live"]').textContent(), `south: ${NEEDS_SIGN_IN.reason}`, `${engine}: and the picker says it aloud, by the name and the reason`);
     await asserting(
       'detail-gives-way',
-      async () => plant(fourth, '[data-shell-part="picker"] [role="listbox"]', DECOY_OPTION),
+      async () => plant(fourth, '[data-ov-scope-picker="popup"] [role="listbox"]', DECOY_OPTION),
       async () => unplant(fourth),
       async () => {
         assert.deepEqual(await optionDetails(fourth), { south: '' }, `${engine}: the reason of a start that failed takes the second line of its option from the description`);
@@ -16815,7 +16815,7 @@ async function checkRename(browser, engine, binary, work) {
     assert.deepEqual(await tabsSay(page), tabsSaying(PERSON), `${engine}: with the tab of the connection on screen the four tabs say the name`);
     await chip(page, PERSON).focus();
     await page.keyboard.press('Enter');
-    const picker = page.locator('[data-shell-part="picker"]');
+    const picker = page.locator('[data-ov-scope-picker="popup"]');
     await picker.getByRole('combobox', { name: 'Connections' }).waitFor();
     assert.deepEqual(await picker.getByRole('option').evaluateAll((options) => options.map((option) => option.querySelector('[data-ov-clip]')?.textContent ?? '')), [PERSON, 'south'], `${engine}: the picker of the connections lists the renamed connection by its name`);
     await page.keyboard.press('Escape');

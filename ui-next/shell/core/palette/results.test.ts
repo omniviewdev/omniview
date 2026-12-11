@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { wordsOf } from './match';
+import { searchWords as wordsOf } from '@omniviewdev/kit';
 import { AVAILABLE, candidateOf, chipOf, nameOf, rowFor, type Owner } from './results';
 import type { Availability, Candidate } from './types';
 

@@ -1,7 +1,6 @@
-import { Button, Icon, KindTile, Line, Pending, ResourceGlyph, RovingGroup, SearchField, Stack, Status, Text, ViewFrame, menuTrigger, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
+import { Button, Icon, KindTile, Line, Pending, ResourceGlyph, RovingGroup, SearchField, Stack, Status, Text, ViewFrame, menuTrigger, scoreTextMatch as scoreCandidate, searchWords as wordsOf, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
 import { memo, useRef, useState, type KeyboardEvent } from 'react';
 import type { ModifierEvent } from '../../shell';
-import { scoreCandidate, wordsOf } from '../../shell/core/palette/match';
 import styles from './Home.module.css';
 
 // The Home page (HM1, HM2; ch16 S8, S9, S34), as far as the new window has a source and a destination for its parts: the plugins you can open in the main column and, in the side column, the connections used last (Recent) and the

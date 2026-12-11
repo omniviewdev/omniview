@@ -73,6 +73,7 @@ import * as resourceChipModule from '../components/ResourceChip/ResourceChip.exa
 import * as resourceGlyphModule from '../components/ResourceGlyph/ResourceGlyph.examples';
 import * as richSelectModule from '../components/RichSelect/RichSelect.examples';
 import * as rovingGroupModule from '../components/RovingGroup/RovingGroup.examples';
+import * as scopePickerModule from '../components/ScopePicker/ScopePicker.examples';
 import * as searchFieldModule from '../components/SearchField/SearchField.examples';
 import * as secretInputModule from '../components/SecretInput/SecretInput.examples';
 import * as sectionCardModule from '../components/SectionCard/SectionCard.examples';
@@ -178,6 +179,7 @@ export const partExamples = {
   ResourceGlyph: resourceGlyphModule,
   RichSelect: richSelectModule,
   RovingGroup: rovingGroupModule,
+  ScopePicker: scopePickerModule,
   SearchField: searchFieldModule,
   SecretInput: secretInputModule,
   SectionCard: sectionCardModule,

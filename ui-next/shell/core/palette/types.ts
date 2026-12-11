@@ -1,3 +1,4 @@
+import type { TextMatchFields, TextMatchPart, TextMatchRange } from '@omniviewdev/kit';
 import type { Availability, Description, Destination, Json, ModifierEvent, OpenHow, OpenOptions, OpenResult, Route, RouteInput, TabId, TabResult, VisualSubject } from '../tabs/types';
 
 // The command palette's model: its data, and the seam it calls through (ch16 section D, SE1; design lab `shell-search.js`). Plain data only: no React, no DOM, nothing a
@@ -117,24 +118,12 @@ type ResourceContext = {
 };
 
 /** One thing a provider offers. Everything but `id`, `kind` and `title` is optional; a place has a `route`, a command has a `command`, a tab names its `tab`. */
-export type Candidate = {
+export type Candidate = TextMatchFields & {
   /** Unique within the provider and stable from one call to the next: it is what keeps a row focused while the list changes. */
   readonly id: string;
   readonly kind: ResultKind;
-  readonly title: string;
-  /** The muted words after the title: where it is. A place a title does not name says it here once (a path, a scope). */
-  readonly context?: string | undefined;
   /** Host-only replacement for plain context on a deferred result. */
   readonly resourceContext?: ResourceContext | undefined;
-  /** Words that match but are never drawn. They match whole words; the title also matches loosely. */
-  readonly keywords?: string | undefined;
-  /**
-   * Other names the row is known by, apart by spaces: the short name a tool gives the thing (`ws` for Workshops), which the title does not hold. A word of the query that is a whole alias ranks as an exact title
-   * match, and one an alias begins with as a prefix of a title (ch16 SE1: an exact or prefix match on a name outranks a substring or loose match in a title); any other match of an alias is a keyword's. Never drawn.
-   */
-  readonly aliases?: string | undefined;
-  /** What the context is matched by when it says more than should be matched: a tab's window name is drawn and never matched (S68). */
-  readonly matchContext?: string | undefined;
   readonly icon?: string | undefined;
   readonly tone?: Tone | undefined;
   /** What the row is about, for its glyph: the keys of a resource and of its type in the visual store (`VisualSubject`). The row draws the resource as the store has it; `icon` stands until then. Absent: the row draws `icon`. */
@@ -208,8 +197,6 @@ export type SectionRef = { readonly id: SectionId; readonly title: string; reado
 export const LIMITS = Object.freeze({
   /** The input's `maxlength`. */
   query: 256,
-  /** Words of a query that count; the rest are ignored. */
-  words: 8,
   /** Destinations remembered (S73). */
   recents: 8,
   /** The plugin's chip and three under it (S69). */
@@ -243,13 +230,8 @@ export const TIMING = Object.freeze({
   announce: 450,
 });
 
-/** A range of a text, by the index of its first character and the index after its last. */
-export type Range = readonly [start: number, end: number];
-
-export type LabelPart = { readonly text: string; readonly match: boolean };
-
 /** A label as data: its text, the ranges of it that matched the query, and the text cut at them. The view draws the matched parts in weight 600, never in colour alone. */
-export type Label = { readonly text: string; readonly ranges: readonly Range[]; readonly parts: readonly LabelPart[] };
+export type Label = { readonly text: string; readonly ranges: readonly TextMatchRange[]; readonly parts: readonly TextMatchPart[] };
 
 /** What `Enter` (or a click) does with a row. A view reads this and nothing else. */
 export type RowAction =

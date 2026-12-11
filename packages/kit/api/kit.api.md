@@ -5,8 +5,10 @@
 ```ts
 
 import { JSX } from 'react';
+import { KeyboardEvent as KeyboardEvent_2 } from 'react';
 import { MemoExoticComponent } from 'react';
 import { MouseEvent as MouseEvent_2 } from 'react';
+import type { PointerEvent as PointerEvent_2 } from 'react';
 import { ReactElement } from 'react';
 import { ReactNode } from 'react';
 import { RefCallback } from 'react';
@@ -123,8 +125,10 @@ export type ButtonProps = {
     readonly 'aria-controls'?: string | undefined;
     readonly description?: string | undefined;
     readonly disabledReason?: string | undefined;
-    readonly 'aria-haspopup'?: 'menu' | undefined;
+    readonly 'aria-haspopup'?: 'menu' | 'listbox' | undefined;
     readonly onClick?: ((event: MouseEvent_2<HTMLButtonElement>) => void) | undefined;
+    readonly onKeyDown?: ((event: KeyboardEvent_2<HTMLButtonElement>) => void) | undefined;
+    readonly onPointerDown?: ((event: PointerEvent_2<HTMLButtonElement>) => void) | undefined;
 } & DataAttributes;
 
 // @public
@@ -1622,6 +1626,12 @@ export type HandleLabelProps = {
 export type HandleLabelTone = 'neutral' | 'a' | 'b';
 
 // @public
+export function highlightText(words: readonly string[], title: string, context: string, loose?: boolean): {
+    readonly title: TextMatchRange[];
+    readonly context: TextMatchRange[];
+};
+
+// @public
 export type HistoryAction = {
     readonly label: string;
     readonly onSelect: () => void;
@@ -1808,7 +1818,7 @@ export type IconButtonProps = {
 export type IconButtonSize = 'standard' | 'row';
 
 // @public
-export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-right' | 'arrow-up' | 'arrow-up-wide-narrow' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'brick-wall' | 'calendar-clock' | 'case-sensitive' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-dashed' | 'circle-half' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'code' | 'columns' | 'copy' | 'cpu' | 'database' | 'dot' | 'download' | 'ellipsis' | 'eraser' | 'external-link' | 'eye' | 'eye-off' | 'file-cog' | 'filter-x' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'globe' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'history' | 'hourglass' | 'house' | 'info' | 'key-round' | 'layers' | 'layout-grid' | 'layout-list' | 'layout-template' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'lock' | 'log-in' | 'minus' | 'network' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'refresh' | 'regex' | 'repeat' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'ruler' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'shield' | 'shield-check' | 'ship' | 'sliders-horizontal' | 'split' | 'square-terminal' | 'star' | 'star-filled' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'target' | 'trash' | 'triangle-alert' | 'umbrella' | 'undo' | 'unplug' | 'waypoints' | 'whole-word' | 'wrap-text' | 'wrench';
+export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-right' | 'arrow-up' | 'arrow-up-wide-narrow' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'brick-wall' | 'calendar-clock' | 'case-sensitive' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-dashed' | 'circle-dashed-check' | 'circle-half' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'code' | 'columns' | 'copy' | 'cpu' | 'database' | 'dot' | 'download' | 'ellipsis' | 'eraser' | 'external-link' | 'eye' | 'eye-off' | 'file-cog' | 'filter-x' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'globe' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'history' | 'hourglass' | 'house' | 'info' | 'key-round' | 'layers' | 'layout-grid' | 'layout-list' | 'layout-template' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'lock' | 'log-in' | 'minus' | 'network' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'refresh' | 'regex' | 'repeat' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'ruler' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'shield' | 'shield-check' | 'ship' | 'sliders-horizontal' | 'split' | 'square-terminal' | 'star' | 'star-filled' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'target' | 'trash' | 'triangle-alert' | 'umbrella' | 'undo' | 'unplug' | 'waypoints' | 'whole-word' | 'wrap-text' | 'wrench';
 
 // @public (undocumented)
 export type IconProps = {
@@ -2291,6 +2301,7 @@ export type MarkdownProps = {
 export const Matrix: {
     (props: MatrixProps): ReactElement | null;
     readonly supportsCellDetails: true;
+    readonly supportsStructuredCellDetails: true;
     readonly supportsViewport: true;
     readonly supportsActivity: true;
     readonly supportsFillViewport: true;
@@ -2322,6 +2333,11 @@ export type MatrixMark = {
     readonly details?: {
         readonly label: string;
         readonly values: readonly string[];
+    } | undefined;
+    readonly detailContent?: {
+        readonly label: string;
+        readonly render: () => ReactNode;
+        readonly width?: number;
     } | undefined;
 };
 
@@ -3223,6 +3239,83 @@ export type RunChordScope = {
 };
 
 // @public
+export function ScopePicker(input: ScopePickerProps): JSX.Element;
+
+// @public (undocumented)
+export type ScopePickerControl = {
+    readonly triggerProps: {
+        readonly 'aria-haspopup': 'listbox';
+        readonly 'aria-expanded': boolean;
+        readonly 'aria-controls': string | undefined;
+        readonly onPointerDown: () => void;
+        readonly onClick: (event: MouseEvent_2<HTMLButtonElement>) => void;
+        readonly onKeyDown: (event: KeyboardEvent_2<HTMLButtonElement>) => void;
+    };
+    readonly popupProps: ScopePickerProps | null;
+};
+
+// @public
+export type ScopePickerMany = {
+    readonly all: string;
+    readonly chosen: readonly string[];
+    readonly onChange: (ids: readonly string[]) => void;
+    readonly accept?: boolean | undefined;
+};
+
+// @public (undocumented)
+export type ScopePickerModel = {
+    readonly title: string;
+    readonly placeholder: string;
+    readonly empty: string;
+    readonly icon: IconName;
+    readonly options: readonly ScopePickerOption[];
+    readonly note?: string | undefined;
+} & ({
+    readonly many?: undefined;
+    readonly current: string | undefined;
+    readonly onChoose: (id: string) => void;
+} | {
+    readonly many: ScopePickerMany;
+    readonly current?: undefined;
+    readonly onChoose?: undefined;
+});
+
+// @public (undocumented)
+export type ScopePickerOption = {
+    readonly id: string;
+    readonly label: string;
+    readonly detail?: string | undefined;
+    readonly state: ScopePickerState;
+    readonly reason?: string | undefined;
+    readonly busy?: boolean | undefined;
+    readonly disabled?: boolean | undefined;
+};
+
+// @public (undocumented)
+export type ScopePickerProps = {
+    readonly picker: ScopePickerModel;
+    readonly anchor: HTMLElement;
+    readonly id: string;
+    readonly onClose: () => void;
+    readonly onFocusLost?: ((anchor: HTMLElement) => void) | undefined;
+};
+
+// @public
+export type ScopePickerState = {
+    readonly role: StatusRole;
+    readonly word: string;
+};
+
+// @public
+export function scoreExactTextMatch(words: number): number;
+
+// @public
+export function scoreTextMatch(words: readonly string[], fields: TextMatchFields): number | undefined;
+
+// @public
+export const searchDomId: (prefix: string, id: string) => string;
+
+// @public
 export function SearchField(input: SearchFieldProps): JSX.Element;
 
 // @public (undocumented)
@@ -3237,6 +3330,9 @@ export type SearchFieldProps = {
     readonly pending?: boolean | undefined;
     readonly size?: 'standard' | 'row' | undefined;
 } & DataAttributes;
+
+// @public
+export function searchWords(query: string): string[];
 
 // @public (undocumented)
 export function SecretInput(input: SecretInputProps): JSX.Element;
@@ -3460,6 +3556,9 @@ export type SparklineTone = 'neutral' | 'info' | 'success' | 'warning' | 'error'
 export type SparklineWidth = 48 | 64 | 96;
 
 // @public
+export function splitMatchedText(text: string, ranges: readonly TextMatchRange[]): TextMatchPart[];
+
+// @public
 export function Stack(input: StackProps): JSX.Element;
 
 // @public (undocumented)
@@ -3650,6 +3749,12 @@ export type TagListProps = {
 function Text_2(input: TextProps): JSX.Element;
 export { Text_2 as Text }
 
+// @public
+export const TEXT_MATCH_MAX_WORDS = 8;
+
+// @public
+export const TEXT_MATCH_PHRASE_BONUS = 120;
+
 // @public (undocumented)
 export const TEXT_SIZES: readonly ["80", "90", "100", "110", "125"];
 
@@ -3706,6 +3811,24 @@ export type TextInputProps = {
 
 // @public
 export type TextInputWidth = 'short' | 'normal' | 'wide' | 'fill';
+
+// @public (undocumented)
+export type TextMatchFields = {
+    readonly title: string;
+    readonly context?: string | undefined;
+    readonly keywords?: string | undefined;
+    readonly aliases?: string | undefined;
+    readonly matchContext?: string | undefined;
+};
+
+// @public (undocumented)
+export type TextMatchPart = {
+    readonly text: string;
+    readonly match: boolean;
+};
+
+// @public
+export type TextMatchRange = readonly [start: number, end: number];
 
 // @public (undocumented)
 export type TextProps = {
@@ -4105,6 +4228,9 @@ export function useMenu(definition: MenuDefinition, revision?: unknown): string;
 export function usePendingVisible(pending: boolean | PendingSource, input?: PendingVisibleOptions): boolean;
 
 // @public
+export function useScopePicker(picker: ScopePickerModel, onOpen?: () => void): ScopePickerControl;
+
+// @public
 export function useSortable(options: SortableOptions): RefCallback<HTMLElement>;
 
 // @public (undocumented)
@@ -4175,6 +4301,7 @@ export type WorkspaceToolbarProps = {
     readonly label: string;
     readonly children: ReactNode;
     readonly end?: ReactNode;
+    readonly endSizing?: 'natural' | 'remaining';
 } & DataAttributes;
 
 // @public

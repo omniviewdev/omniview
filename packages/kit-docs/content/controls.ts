@@ -207,6 +207,16 @@ export const entries = {
       'Use busy while the caller works on the files, and disabledReason to explain why the button is unavailable. Either stops the picker from opening.',
     ],
   },
+  ScopePicker: {
+    category,
+    summary: 'Search and switch the active scope of a workspace or view from its toolbar.',
+    guidance: [
+      'Use useScopePicker to connect your trigger to the popup. Mount ScopePicker only while the hook supplies popup props.',
+      'Give each option a stable ID and a meaningful label. Supply its current state and the reason when a choice is unavailable.',
+      'For multiple scopes, supply many.chosen and update it in many.onChange. Name the All choice explicitly; an empty selection represents that choice.',
+      'Use ValuePicker instead when the choices filter results rather than change the scope of the view.',
+    ],
+  },
   ValuePicker: {
     category,
     summary: 'Choose several values from a list that may be long, with a trigger, a search field, and checkable options.',

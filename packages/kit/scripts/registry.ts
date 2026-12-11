@@ -15,7 +15,7 @@ import path from 'node:path';
  * Directories outside `src/components` that hold public exports of their own, each with an `index.ts`; the value says whether the
  * directory exports types only (`export type *`, which the lint rule on type-only exports asks for). A new part never goes here.
  */
-export const FOUNDATION_DIRECTORIES: Readonly<Record<string, 'types' | 'values'>> = { shared: 'types', theme: 'values' };
+export const FOUNDATION_DIRECTORIES: Readonly<Record<string, 'types' | 'values'>> = { shared: 'values', theme: 'values' };
 
 const EXAMPLES_SUFFIX = '.examples.tsx';
 

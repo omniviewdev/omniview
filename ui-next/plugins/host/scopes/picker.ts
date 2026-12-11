@@ -1,4 +1,5 @@
-import type { ShellPickerOption, ShellPickerState, ShellScopePicker } from '../../../shell';
+import type { ScopePickerOption, ScopePickerState } from '@omniviewdev/kit';
+import type { ShellScopePicker } from '../../../shell';
 import type { ScopeDimensionV1, ScopeSelectionV1 } from '../../contract/v1';
 import { compareValues } from './order';
 import { isListed, type ScopeValuesState } from './values';
@@ -13,9 +14,9 @@ export const ALL_OPTION = '';
 export const NOT_FOUND = 'Not found. It may be gone.';
 
 /** What an option says of its state: one word for each, so that two states are never told apart by a glyph alone. A value that is chosen says `CHOSEN` whether the list holds it or not; `MISSING` is a chosen value that the read list does not hold. */
-const LISTED: ShellPickerState = { role: 'info', word: 'Available' };
-const CHOSEN: ShellPickerState = { role: 'info', word: 'Chosen' };
-const MISSING: ShellPickerState = { role: 'attention', word: 'Not found' };
+const LISTED: ScopePickerState = { role: 'info', word: 'Available' };
+const CHOSEN: ScopePickerState = { role: 'info', word: 'Chosen' };
+const MISSING: ScopePickerState = { role: 'attention', word: 'Not found' };
 
 const TYPING = ' Type a name to choose it.';
 
@@ -57,9 +58,9 @@ export function pickerOf({ dimension, values, selection, onChange, onOpen }: Sco
   const listed = new Set(values.values);
   const found = isListed(values);
   const picked = new Set(chosen);
-  const options: ShellPickerOption[] = [
-    ...values.values.map((value): ShellPickerOption => ({ id: value, label: value, state: picked.has(value) ? CHOSEN : LISTED })),
-    ...chosen.filter((value) => !listed.has(value)).map((value): ShellPickerOption => (found ? { id: value, label: value, state: MISSING, reason: NOT_FOUND } : { id: value, label: value, state: CHOSEN })),
+  const options: ScopePickerOption[] = [
+    ...values.values.map((value): ScopePickerOption => ({ id: value, label: value, state: picked.has(value) ? CHOSEN : LISTED })),
+    ...chosen.filter((value) => !listed.has(value)).map((value): ScopePickerOption => (found ? { id: value, label: value, state: MISSING, reason: NOT_FOUND } : { id: value, label: value, state: CHOSEN })),
   ].sort((a, b) => compareValues(a.label, b.label));
 
   const failed = values.status === 'failed';
@@ -69,9 +70,6 @@ export function pickerOf({ dimension, values, selection, onChange, onOpen }: Sco
     empty: dimension.words.empty,
     icon: dimension.icon,
     onOpen,
-    onChoose: (id: string): void => {
-      onChange(id === ALL_OPTION ? [] : [id]);
-    },
   };
 
   if (one) {
@@ -79,6 +77,9 @@ export function pickerOf({ dimension, values, selection, onChange, onOpen }: Sco
       ...base,
       options: [{ id: ALL_OPTION, label: dimension.words.all, state: LISTED }, ...options],
       current: chosen[0] ?? ALL_OPTION,
+      onChoose: (id) => {
+        onChange(id === ALL_OPTION ? [] : [id]);
+      },
       ...(failed ? { note: failureNote(values.code) } : {}),
     };
   }
@@ -86,7 +87,6 @@ export function pickerOf({ dimension, values, selection, onChange, onOpen }: Sco
   return {
     ...base,
     options,
-    current: undefined,
     ...(failed ? { note: `${failureNote(values.code)}${TYPING}` } : {}),
     many: { all: dimension.words.all, chosen, onChange, ...(failed ? { accept: true } : {}) },
   };

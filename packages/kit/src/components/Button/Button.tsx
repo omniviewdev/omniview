@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import type { KeyboardEvent, MouseEvent, PointerEvent } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { useCommand } from '../../shared/useCommand';
 import styles from '../../shared/command.module.css';
@@ -19,7 +19,7 @@ export type ButtonProps = {
   readonly size?: ButtonSize | undefined;
   /** A 16 px glyph before the label. Decorative: the label is the name. */
   readonly icon?: IconName | undefined;
-  /** A 12 px chevron after the label: the command opens a menu. Decorative: the label is the name, and `menuTrigger` says that a menu opens. It stays while the command is unavailable, so the control keeps its shape. */
+  /** A 12 px chevron after the label for a popup trigger. Decorative, including when the command is unavailable. */
   readonly chevron?: boolean | undefined;
   /** The command's own request is in flight: `aria-busy` at once; after a second the icon becomes the loader. The label never changes and input is not blocked. */
   readonly busy?: boolean | undefined;
@@ -31,16 +31,18 @@ export type ButtonProps = {
   readonly description?: string | undefined;
   /** Why the command is unavailable. The button stays focusable with `aria-disabled`, does nothing, and has this as its description. Print the same reason where the user reads the page (design 14 P2, 04 DR1). */
   readonly disabledReason?: string | undefined;
-  /** A dropdown trigger declares its menu through `menuTrigger`. The host owns expanded and controls state. */
-  readonly 'aria-haspopup'?: 'menu' | undefined;
+  /** The kind of popup this button opens. The caller owns expanded and controls state. */
+  readonly 'aria-haspopup'?: 'menu' | 'listbox' | undefined;
   readonly onClick?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
+  readonly onKeyDown?: ((event: KeyboardEvent<HTMLButtonElement>) => void) | undefined;
+  readonly onPointerDown?: ((event: PointerEvent<HTMLButtonElement>) => void) | undefined;
 } & DataAttributes;
 
 /**
  * A command in a native button: a label, an optional icon before it and chevron after it, three variants, a danger tone, three sizes. Props are closed: no
  * `className`, no `style`; `data-*` passes through. It is never natively disabled and never submits a form.
  */
-export function Button({ children, variant = 'secondary', tone = 'neutral', size = 'standard', icon, chevron, busy, pressed, disabledReason, description, 'aria-haspopup': hasPopup, 'aria-expanded': expanded, 'aria-controls': controls, onClick, ...rest }: ButtonProps) {
+export function Button({ children, variant = 'secondary', tone = 'neutral', size = 'standard', icon, chevron, busy, pressed, disabledReason, description, 'aria-haspopup': hasPopup, 'aria-expanded': expanded, 'aria-controls': controls, onClick, onKeyDown, onPointerDown, ...rest }: ButtonProps) {
   const command = useCommand({ busy, disabledReason, onClick });
   const detail = command.reason ?? description;
   return (
@@ -60,6 +62,8 @@ export function Button({ children, variant = 'secondary', tone = 'neutral', size
       aria-busy={busy === true ? 'true' : undefined}
       aria-describedby={detail === undefined ? undefined : command.reasonId}
       onClick={command.onClick}
+      onKeyDown={command.reason === undefined ? onKeyDown : undefined}
+      onPointerDown={command.reason === undefined ? onPointerDown : undefined}
     >
       {icon === undefined ? null : <Icon name={command.loader ? 'loader' : icon} data-ov-busy={command.loader ? 'true' : undefined} />}
       {children}
