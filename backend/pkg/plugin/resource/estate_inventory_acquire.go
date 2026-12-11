@@ -14,29 +14,31 @@ import (
 const (
 	// MaxEstateInventoryRulesPerPlugin bounds the host-reviewed native allowlist.
 	MaxEstateInventoryRulesPerPlugin = 32
-	estateInventoryScopesPerRoute = 128
+	estateInventoryScopesPerRoute    = 128
 	estateInventoryScopeValuesBudget = 1 << 20
+	estateInventoryScopeTimeout      = 2 * time.Second
+	estateInventoryColdDivisor       = 4
 )
 
 type estateInventoryRoute struct {
-	key observedSearchRouteKey
+	key       observedSearchRouteKey
 	admission catalogAdmission
-	rules []EstateInventoryRule
+	rules     []EstateInventoryRule
 }
 
 type estateInventoryScope struct {
 	resolved ResolvedTarget
-	stamp observedSearchCatalog
+	stamp    observedSearchCatalog
 	kindName string
-	key estateInventoryScopeKey
+	key      estateInventoryScopeKey
 }
 
 type estateInventoryScopeKey struct{ typ, representation, query string }
 
 type estateInventoryPlan struct {
-	scopes []estateInventoryScope
-	retired []estateInventoryScopeKey
-	cursors map[string]estateInventoryPartitionCursor
+	scopes          []estateInventoryScope
+	retired         []estateInventoryScopeKey
+	cursors         map[string]estateInventoryPartitionCursor
 	partial, denied int
 }
 
@@ -118,8 +120,16 @@ func reviewedEstateInventoryRules(pluginID string, candidates []EstateInventoryR
 	return out
 }
 
-func (c *controller) planEstateInventory(ctx context.Context, batch *estateInventoryBatch) (estateInventoryPlan, error) {
-	var plan estateInventoryPlan
+type estateInventoryCatalog struct {
+	route       resourcev2.AccessRoute
+	admission   catalogAdmission
+	catalog     resourcev2.Catalog
+	stamp       observedSearchCatalog
+	authorities map[string]AuthorityResolution
+}
+
+func (c *controller) openEstateInventoryCatalog(ctx context.Context, batch *estateInventoryBatch) (context.Context, estateInventoryCatalog, error) {
+	var bound estateInventoryCatalog
 	c.sources.mu.Lock()
 	_, retired := c.sources.retiredOwners[batch.window.principal.Owner()]
 	c.sources.mu.Unlock()
@@ -151,7 +161,23 @@ func (c *controller) planEstateInventory(ctx context.Context, batch *estateInven
 	if bound.stamp.revision != bound.catalog.Revision {
 		return ctx, bound, errEstateInventoryReset
 	}
-	if catalog.Coverage.Kind != "complete" {
+	return ctx, bound, nil
+}
+
+type estateInventoryPlanBuilder struct {
+	catalog    *estateInventoryCatalog
+	batch      *estateInventoryBatch
+	discovered map[string]estateInventoryValues
+	valueBytes int
+}
+
+func (c *controller) planEstateInventory(ctx context.Context, batch *estateInventoryBatch) (estateInventoryPlan, error) {
+	var empty, plan estateInventoryPlan
+	ctx, catalog, err := c.openEstateInventoryCatalog(ctx, batch)
+	if err != nil {
+		return empty, err
+	}
+	if catalog.catalog.Coverage.Kind != readCoverageComplete {
 		plan.partial++
 	}
 	var builder estateInventoryPlanBuilder
@@ -272,8 +298,8 @@ func estateInventorySupports(descriptor resourcev2.ResourceType, operation resou
 }
 
 type estateInventoryValues struct {
-	list []string
-	err error
+	list    []string
+	err     error
 	limited bool
 }
 

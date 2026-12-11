@@ -196,11 +196,11 @@ type controller struct {
 	autoConnectMu       sync.Mutex
 	autoConnectAttempts map[string]string
 
-	sources   *sourceCoordinator
-	boundary  *invocation.Boundary
-	actions   *actionRegistry
-	finite    finiteState
-	inventory inventorySubscriptions
+	sources         *sourceCoordinator
+	boundary        *invocation.Boundary
+	actions         *actionRegistry
+	finite          finiteState
+	inventory       inventorySubscriptions
 	estateInventory atomic.Pointer[EstateInventory]
 
 	searchObservations observedSearchStore

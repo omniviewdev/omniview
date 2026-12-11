@@ -17,12 +17,12 @@ const estateInventoryMaxCursorBytes = 8 << 10
 const estateInventoryInternalCode = "INTERNAL"
 
 type estateInventoryResult struct {
-	plan estateInventoryPlan
-	page SourcePageMetadata
+	plan      estateInventoryPlan
+	page      SourcePageMetadata
 	admission inventoryPageAdmission
-	run *inventorySearchRun
-	replan bool
-	err error
+	run       *inventorySearchRun
+	replan    bool
+	err       error
 }
 
 func (s *EstateInventory) work(batch *estateInventoryBatch, job *estateInventoryJob) {
@@ -173,7 +173,7 @@ func (s *EstateInventory) completePlanLocked(batch *estateInventoryBatch, result
 	if code == scopeCodeResetRequired && j.resets < estateInventoryRetries {
 		j.resets++
 		s.counts.Resets++
-		s.enqueueLocked(j, now.Add(estateInventoryBackoff << (j.resets - 1)))
+		s.enqueueLocked(j, now.Add(estateInventoryBackoff<<(j.resets-1)))
 		return
 	}
 	if s.retryLocked(j, now, code) {
@@ -255,13 +255,38 @@ func (s *EstateInventory) failScopeLocked(batch *estateInventoryBatch, job *esta
 	job.finish(estateInventoryPartial)
 }
 
+func (s *EstateInventory) resetScopeLocked(batch *estateInventoryBatch, job *estateInventoryJob, replan bool, now time.Time) bool {
+	if job.resets >= estateInventoryRetries {
+		return false
+	}
+	job.resets++
+	s.counts.Resets++
+	job.closeRun()
+	if replan {
+		if batch.replans >= estateInventoryRetries {
+			return false
+		}
+		batch.replans++
+		s.enqueuePlanLocked(batch, now.Add(estateInventoryBackoff<<(batch.replans-1)))
+		return true
+	}
+	if job.run != nil {
+		job.previous = job.run
+	}
+	job.run, job.cursor, job.seen = nil, nil, nil
+	job.position = 0
+	job.incomplete = false
+	s.enqueueLocked(job, now.Add(estateInventoryBackoff<<(job.resets-1)))
+	return true
+}
+
 func (s *EstateInventory) retryLocked(job *estateInventoryJob, now time.Time, code string) bool {
 	if !sourceTransientError(code) || job.retries >= estateInventoryRetries {
 		return false
 	}
 	job.retries++
 	s.counts.Retries++
-	s.enqueueLocked(job, now.Add(estateInventoryBackoff << (job.retries - 1)))
+	s.enqueueLocked(job, now.Add(estateInventoryBackoff<<(job.retries-1)))
 	return true
 }
 

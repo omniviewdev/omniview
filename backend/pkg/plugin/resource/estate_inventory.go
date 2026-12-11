@@ -30,7 +30,7 @@ const (
 // must bind a dimension verified by native record identity.
 type EstateInventoryRule struct {
 	PluginID, ResourceType, Representation, PartitionDimension string
-	Scope resourcev2.QueryScope
+	Scope                                                      resourcev2.QueryScope
 }
 
 // EstateInventoryPolicy returns reviewed rules for the plugin currently installed.
@@ -42,70 +42,70 @@ type EstateInventoryPolicy func(pluginID string) []EstateInventoryRule
 // without a known acquisition/retention limit, not proof of resource absence.
 // Pages and Records count accepted page responses, including omitted records.
 type EstateInventoryReport struct {
-	Enabled bool
+	Enabled                                                                 bool
 	Windows, Routes, Pending, Running, Exhausted, Partial, Denied, Retained int
-	PeakRunning, PeakRouteRunning int
-	Pages, Records, Omitted, Retries, Resets, Refreshes, Canceled, Limited uint64
-	Saturations uint64
+	PeakRunning, PeakRouteRunning                                           int
+	Pages, Records, Omitted, Retries, Resets, Refreshes, Canceled, Limited  uint64
+	Saturations                                                             uint64
 }
 
 // EstateInventory runs bounded native work for attached window principals. One
 // worker slot is released after each setup or page, not after a cursor chain.
 // A route keeps its slot until canceled work returns, including across restart.
 type EstateInventory struct {
-	ctrl *controller
+	ctrl   *controller
 	policy EstateInventoryPolicy
 
 	// Attachments serialize epoch activation/deactivation outside mu. mu never
 	// enters controller lifecycle or admission locks; route retirement can call
 	// into this scheduler while holding the native route fence.
-	attachments sync.Mutex
-	mu sync.Mutex
-	windows map[string]*estateInventoryWindow
-	lanes map[observedSearchRouteKey]*estateInventoryLane
-	serial uint64
+	attachments              sync.Mutex
+	mu                       sync.Mutex
+	windows                  map[string]*estateInventoryWindow
+	lanes                    map[observedSearchRouteKey]*estateInventoryLane
+	serial                   uint64
 	batches, scopes, running int
-	closed bool
-	saturatedUntil time.Time
-	counts EstateInventoryReport
-	changed chan struct{}
-	discover, wake, done chan struct{}
-	unsubscribe func()
+	closed                   bool
+	saturatedUntil           time.Time
+	counts                   EstateInventoryReport
+	changed                  chan struct{}
+	discover, wake, done     chan struct{}
+	unsubscribe              func()
 }
 
 type estateInventoryWindow struct {
 	saturatedUntil, reportedPressure time.Time
-	principal invocation.Principal
-	epoch uint64
-	ctx context.Context
-	cancel context.CancelFunc
-	stop func() bool
+	principal                        invocation.Principal
+	epoch                            uint64
+	ctx                              context.Context
+	cancel                           context.CancelFunc
+	stop                             func() bool
 }
 
 type estateInventoryLane struct {
-	key observedSearchRouteKey
-	batches map[string]*estateInventoryBatch
-	active *estateInventoryJob
-	ready time.Time
+	key           observedSearchRouteKey
+	batches       map[string]*estateInventoryBatch
+	active        *estateInventoryJob
+	ready         time.Time
 	created, turn uint64
-	start uint64
-	stopped bool
+	start         uint64
+	stopped       bool
 }
 
 type estateInventoryBatch struct {
-	window *estateInventoryWindow
-	lane *estateInventoryLane
-	admission catalogAdmission
-	rules []EstateInventoryRule
-	ctx context.Context
-	cancel context.CancelFunc
-	planner estateInventoryJob
-	jobs []*estateInventoryJob
-	refresh time.Time
+	window                   *estateInventoryWindow
+	lane                     *estateInventoryLane
+	admission                catalogAdmission
+	rules                    []EstateInventoryRule
+	ctx                      context.Context
+	cancel                   context.CancelFunc
+	planner                  estateInventoryJob
+	jobs                     []*estateInventoryJob
+	refresh                  time.Time
 	replans, partial, denied int
-	scopeBudget, ruleTurn int
-	partitionCursors map[string]estateInventoryPartitionCursor
-	refreshOnly bool
+	scopeBudget, ruleTurn    int
+	partitionCursors         map[string]estateInventoryPartitionCursor
+	refreshOnly              bool
 }
 
 type estateInventoryState uint8
@@ -120,17 +120,17 @@ const (
 )
 
 type estateInventoryJob struct {
-	scope estateInventoryScope
-	state estateInventoryState
-	ready time.Time
-	turn uint64
-	start uint64
-	cursor *string
-	seen [][32]byte
-	pages, retries, resets int
+	scope                                estateInventoryScope
+	state                                estateInventoryState
+	ready                                time.Time
+	turn                                 uint64
+	start                                uint64
+	cursor                               *string
+	seen                                 [][32]byte
+	pages, retries, resets               int
 	position, lastAdmitted, refreshLimit int
-	incomplete bool
-	run, previous *inventorySearchRun
+	incomplete                           bool
+	run, previous                        *inventorySearchRun
 }
 
 // ConfigureEstateInventory installs one scheduler for this controller. Host
