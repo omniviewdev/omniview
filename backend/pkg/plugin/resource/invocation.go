@@ -32,8 +32,9 @@ func referenceQueryTarget(pluginID string, target sdkresource.ReadTarget, refere
 }
 
 func readTarget(pluginID string, target sdkresource.ReadTarget) invocation.Target {
-	grant := invocation.Target{Provider: pluginID, Connection: target.Route.Connection,
-		ResourceType: target.Type, Scope: map[string]string{"query-scope": encodeInvocationQueryScope(target.Scope), invocationAuthority: target.Authority}}
+	var grant invocation.Target
+	grant.Provider, grant.Connection, grant.ResourceType = pluginID, target.Route.Connection, target.Type
+	grant.Scope = map[string]string{"query-scope": encodeInvocationQueryScope(target.Scope), invocationAuthority: target.Authority}
 	return withRepresentation(grant, target.Representation)
 }
 

@@ -39,13 +39,13 @@ func (c *controller) observedSearchCatalogState(ctx context.Context, pluginID st
 // Capture the accepted catalog before provider IO. A revision can recur
 // after another revision retired it, so the change count also fences it.
 func (c *controller) observedSearchCatalogFor(ctx context.Context, pluginID string, generation *pluginState, target resourcev2.ReadTarget, descriptor resourcev2.ResourceType) observedSearchCatalog {
+	var empty observedSearchCatalog
 	if !addressSidecarRepresentation(descriptor, target.Representation) {
-		return observedSearchCatalog{}
+		return empty
 	}
 	catalog := c.observedSearchCatalogState(ctx, pluginID, generation, target.Route)
 	revision, _ := resourcev2.CatalogRevisionFromContext(ctx)
 	if catalog.revision != revision {
-		var empty observedSearchCatalog
 		return empty
 	}
 	return catalog

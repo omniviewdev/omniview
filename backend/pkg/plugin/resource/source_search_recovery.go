@@ -90,7 +90,8 @@ func (s *sourceSession) sourceStreamCatalog(ctx context.Context, request resourc
 	}
 	ctx = resourcev2.WithCatalogRevision(ctx, catalog.Revision)
 	if s.isolated.Load() {
-		return ctx, descriptor, observedSearchCatalog{}, nil
+		var empty observedSearchCatalog
+		return ctx, descriptor, empty, nil
 	}
 	return ctx, descriptor, c.observedSearchCatalogFor(ctx, s.pluginID, generation, request.Target, descriptor), nil
 }
