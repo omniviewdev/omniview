@@ -104,6 +104,25 @@ export type BadgeProps = {
 } & DataAttributes;
 
 // @public
+export const BRAND_MARK_IDS: readonly BrandMarkId[];
+
+// Warning: (ae-forgotten-export) The symbol "BrandMarkBox" needs to be exported by the entry point index.d.ts
+//
+// @public
+export const BrandMark: MemoExoticComponent<typeof BrandMarkBox>;
+
+// @public
+export type BrandMarkId = 'postgresql';
+
+// @public (undocumented)
+export type BrandMarkProps = {
+    readonly brand?: string | undefined;
+    readonly icon: IconName;
+    readonly tone?: KindTileTone | undefined;
+    readonly size?: KindTileSize | undefined;
+} & DataAttributes;
+
+// @public
 export function bucketMinutesFor(span: bigint): number;
 
 // @public
@@ -1887,6 +1906,9 @@ export function instantFromMillis(millis: number): TimeInstant;
 
 // @public
 export function instantOf(count: bigint): TimeInstant;
+
+// @public
+export function isBrandMarkId(id: unknown): id is BrandMarkId;
 
 // @public
 export const isIconName: (name: string) => name is IconName;

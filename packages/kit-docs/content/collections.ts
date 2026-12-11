@@ -75,6 +75,16 @@ export const entries = {
       'Keep the kind name in text because the tile is hidden from assistive technology. Use Status for a condition, not KindTile.',
     ],
   },
+  BrandMark: {
+    category: 'Collections',
+    summary: 'Mark a kind that is one brand’s product with the brand’s own mark, or with its glyph where the kit has no mark for the brand.',
+    guidance: [
+      'Pass the brand id the view maps the kind to as brand, and the kind’s icon and tone as the fallback. An id the kit has no mark for, or none, draws the same tile as KindTile, so a kind is never left without a visual.',
+      'Only brands whose guideline lets a product show the mark are in BRAND_MARK_IDS (docs/ui-next/brand-marks). Never recolour, crop, outline or place another mark on it, and never use it for a generic kind such as a plain login or a connection string.',
+      'The version follows the theme: the owner’s blue mark on a light surface, the white one on a dark surface. The box is the tile’s: 20 px in a list, 16 px in a dense tree and 24 px in a card, with the mark at 16, 16 and 20.',
+      'Keep the kind name in text beside it, because the mark is hidden from assistive technology and says no affiliation. Use PluginIcon for a plugin, not BrandMark.',
+    ],
+  },
   PluginIcon: {
     category: 'Collections',
     summary: 'Draw a plugin by its own image, with a fallback glyph and the state it is in as a badge on the icon.',

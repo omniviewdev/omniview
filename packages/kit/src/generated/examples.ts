@@ -4,6 +4,7 @@
 import * as accessChipModule from '../components/AccessChip/AccessChip.examples';
 import * as avatarModule from '../components/Avatar/Avatar.examples';
 import * as badgeModule from '../components/Badge/Badge.examples';
+import * as brandMarkModule from '../components/BrandMark/BrandMark.examples';
 import * as buttonModule from '../components/Button/Button.examples';
 import * as cardGridModule from '../components/CardGrid/CardGrid.examples';
 import * as changeListModule from '../components/ChangeList/ChangeList.examples';
@@ -109,6 +110,7 @@ export const partExamples = {
   AccessChip: accessChipModule,
   Avatar: avatarModule,
   Badge: badgeModule,
+  BrandMark: brandMarkModule,
   Button: buttonModule,
   CardGrid: cardGridModule,
   ChangeList: changeListModule,
