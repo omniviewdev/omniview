@@ -16,6 +16,7 @@ const (
 	observedResolveOperation = "resource.ResolveObservedResource"
 	maxObservedSearchLimit   = 64
 	maxObservedSearchQuery   = 1024
+	maxObservedTypeVisualKey = 1024
 	observedSearchHandleSize = 36 // Canonical UUID string.
 )
 
@@ -35,22 +36,30 @@ func NewObservedResourceSearch(ctrl Controller, realm invocation.ContextScope) *
 }
 
 // ObservedResourceScope contains optional byte-exact filters from the shell.
-// RankingContext only breaks ties among eligible results.
+// RankingContext and KindHints only break ties among eligible results.
 type ObservedResourceScope struct {
-	PluginID       string                          `json:"pluginID,omitempty"`
-	ConnectionID   string                          `json:"connectionID,omitempty"`
-	ResourceKey    string                          `json:"resourceKey,omitempty"`
-	ID             string                          `json:"id,omitempty"`
-	RankingContext *ObservedResourceRankingContext `json:"rankingContext,omitempty"`
+	PluginID       string                               `json:"pluginID,omitempty"`
+	ConnectionID   string                               `json:"connectionID,omitempty"`
+	ResourceKey    string                               `json:"resourceKey,omitempty"`
+	ID             string                               `json:"id,omitempty"`
+	RankingContext *ObservedResourceRankingContext      `json:"rankingContext,omitempty"`
+	KindHints      map[string]ObservedResourceKindHints `json:"kindHints,omitempty"`
 }
 
-// ObservedResourceRankingContext prefers an exact plugin and connection, then
-// optionally an exact value in the indexed scope dimension on that route.
+// ObservedResourceRankingContext prefers the shell's exact plugin and
+// connection, then the indexed scope and active type on that route.
 type ObservedResourceRankingContext struct {
-	PluginID       string `json:"pluginID"`
-	ConnectionID   string `json:"connectionID"`
-	ScopeDimension string `json:"scopeDimension,omitempty"`
-	ScopeValue     string `json:"scopeValue,omitempty"`
+	PluginID            string `json:"pluginID"`
+	ConnectionID        string `json:"connectionID"`
+	ScopeDimension      string `json:"scopeDimension,omitempty"`
+	ScopeValue          string `json:"scopeValue,omitempty"`
+	ActiveTypeVisualKey string `json:"activeTypeVisualKey,omitempty"`
+}
+
+// ObservedResourceKindHints are preferences owned by the plugin whose ID
+// keys the map. Only the exact requested plugin or active route uses them.
+type ObservedResourceKindHints struct {
+	Priorities map[string]string `json:"priorities,omitempty"`
 }
 
 // ObservedResourceHit contains presentation and identity, not a resource body.
@@ -197,17 +206,25 @@ func (st *observedSearchStore) filterSearchScopesLocked(actor *observedSearchAct
 
 func (a *observedSearchActor) findLocked(ctx context.Context, query string, limit int, scope ObservedResourceScope, eligible map[*observedSearchScope]bool, out *ObservedResourceSearchResult) {
 	var q namesearch.Query
-	q.Text, q.Limit = query, limit+1
-	q.Filter.Plugin = observedSearchFacet(scope.PluginID)
+	q.Text, q.Limit, q.Profile = query, limit+1, namesearch.HostContextProfile
+	q.ExactPlugin = scope.PluginID
 	q.Filter.Connection = observedSearchFacet(scope.ConnectionID)
 	q.Filter.Kind = observedSearchFacet(scope.ResourceKey)
-	if hint := scope.RankingContext; hint != nil && hint.PluginID != "" && hint.ConnectionID != "" {
-		q.Profile = namesearch.HostContextProfile
+	if hint := scope.RankingContext; hint != nil && hint.PluginID != "" && hint.ConnectionID != "" &&
+		len(hint.PluginID)+len(hint.ConnectionID)+len(hint.ScopeValue) <= maxObservedSearchKeyBytes {
 		q.HostContext.Plugin, q.HostContext.Connection = hint.PluginID, hint.ConnectionID
 		if hint.ScopeDimension == observedSearchScopeDimension {
 			q.HostContext.Scope = hint.ScopeValue
 		}
+		if len(hint.ActiveTypeVisualKey) <= maxObservedTypeVisualKey && utf8.ValidString(hint.ActiveTypeVisualKey) {
+			q.ActiveKind = hint.ActiveTypeVisualKey
+		}
 	}
+	plugin, connection := scope.PluginID, ""
+	if plugin == "" {
+		plugin, connection = q.HostContext.Plugin, q.HostContext.Connection
+	}
+	q.KindPriorities = scope.kindPriorities(plugin, connection, eligible)
 	q.Allow = func(handle string) bool {
 		row := a.byHandle[handle]
 		return eligible[row.scope] && (scope.ID == "" || row.reference.Address.ID == scope.ID)
@@ -221,6 +238,45 @@ func (a *observedSearchActor) findLocked(ctx context.Context, query string, limi
 			out.Hits = append(out.Hits, a.byHandle[hit.ID].hit(string(hit.Tier)))
 		}
 	}
+}
+
+func (scope ObservedResourceScope) kindPriorities(plugin, connection string, eligible map[*observedSearchScope]bool) map[string]namesearch.KindPriority {
+	if plugin == "" || len(plugin) > maxObservedTypeVisualKey || len(scope.KindHints) > namesearch.MaxKindPriorities {
+		return nil
+	}
+	declared := scope.KindHints[plugin].Priorities
+	if len(declared) == 0 {
+		return nil
+	}
+	remaining := namesearch.MaxKindPriorities
+	for _, hint := range scope.KindHints {
+		if len(hint.Priorities) > remaining {
+			return nil
+		}
+		remaining -= len(hint.Priorities)
+	}
+	// Bind declarations to admitted native types, not folded type names,
+	// provider labels, or names in another plugin's catalog.
+	var priorities map[string]namesearch.KindPriority
+	for candidate := range eligible {
+		if candidate.key.pluginID != plugin || connection != "" && candidate.key.connectionID != connection || candidate.navigationKind == "" {
+			continue
+		}
+		var priority namesearch.KindPriority
+		switch declared[candidate.navigationKind] {
+		case "low":
+			priority = namesearch.LowKindPriority
+		case "high":
+			priority = namesearch.HighKindPriority
+		default:
+			continue
+		}
+		if priorities == nil {
+			priorities = make(map[string]namesearch.KindPriority)
+		}
+		priorities[candidate.navigationKind] = priority
+	}
+	return priorities
 }
 
 // The engine can narrow its postings by a folded facet. Allow still checks

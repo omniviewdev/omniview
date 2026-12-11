@@ -31,16 +31,28 @@ type Signals struct {
 // StableKey orders otherwise equivalent hits independently of a transient ID.
 // It is opaque and is never matched as text. It defaults to ID.
 type Document struct {
-	ID         string
-	StableKey  string
-	Name       string
-	Plugin     string
-	Connection string
-	Kind       string
-	Namespace  string
-	Aliases    Context
-	Signals    Signals
+	ID             string
+	StableKey      string
+	Name           string
+	Plugin         string
+	Connection     string
+	Kind           string
+	Namespace      string
+	Aliases        Context
+	Signals        Signals
+	NavigationKind string // Opaque native type identity, never matched as text or by alias.
 }
+
+// KindPriority breaks ties between resource kinds, never between text tiers.
+// The zero value is neutral.
+type KindPriority int8
+
+const (
+	LowKindPriority  KindPriority = -1
+	HighKindPriority KindPriority = 1
+
+	MaxKindPriorities = 64
+)
 
 // Profile selects the tie-breaking rules after text-match quality.
 type Profile uint8
@@ -48,7 +60,7 @@ type Profile uint8
 const (
 	// BaselineProfile uses the folded Context and document Signals.
 	BaselineProfile Profile = iota
-	// HostContextProfile prefers the current route and scope, without Signals.
+	// HostContextProfile uses exact route, scope and kind hints, without Signals.
 	HostContextProfile
 )
 
@@ -72,6 +84,11 @@ type Query struct {
 	Allow       func(id string) bool
 	Profile     Profile
 	HostContext HostContext
+	// ExactPlugin is a byte-exact hard filter. It also scopes kind priorities
+	// when set. Without it, priorities apply only on the exact HostContext route.
+	ExactPlugin    string
+	ActiveKind     string // NavigationKind on the exact HostContext route.
+	KindPriorities map[string]KindPriority
 }
 
 // Tier identifies the strongest textual evidence for a hit.
@@ -158,15 +175,16 @@ type facetKey struct {
 }
 
 type entry struct {
-	id         string
-	stableKey  string
-	sourceName string
-	name       string
-	terms      []string
-	primary    facets
-	aliases    facets
-	signals    Signals
-	length     int
+	id             string
+	stableKey      string
+	sourceName     string
+	name           string
+	terms          []string
+	primary        facets
+	aliases        facets
+	signals        Signals
+	length         int
+	navigationKind string
 }
 
 func prepare(d Document, previous *entry) (entry, bool) {
@@ -192,15 +210,16 @@ func prepare(d Document, previous *entry) (entry, bool) {
 	}
 
 	e := entry{
-		id:         d.ID,
-		stableKey:  d.StableKey,
-		sourceName: d.Name,
-		name:       name,
-		terms:      terms,
-		length:     length,
-		primary:    foldContext(Context{d.Plugin, d.Connection, d.Kind, d.Namespace}),
-		aliases:    foldContext(d.Aliases),
-		signals:    d.Signals,
+		id:             d.ID,
+		stableKey:      d.StableKey,
+		sourceName:     d.Name,
+		name:           name,
+		terms:          terms,
+		length:         length,
+		primary:        foldContext(Context{d.Plugin, d.Connection, d.Kind, d.Namespace}),
+		aliases:        foldContext(d.Aliases),
+		signals:        d.Signals,
+		navigationKind: d.NavigationKind,
 	}
 	if e.stableKey == "" {
 		e.stableKey = d.ID
@@ -231,15 +250,16 @@ func (e *entry) hasFacet(value string) bool {
 
 // Index is a concurrency-safe, in-memory search index. Create it with New.
 type Index struct {
-	mu      sync.RWMutex
-	byID    map[string]uint32
-	entries []entry
-	ranks   []rankBlock
-	free    []uint32
-	names   radix
-	terms   radix
-	grams   map[uint64]*posting
-	facets  map[facetKey]*posting
+	mu              sync.RWMutex
+	byID            map[string]uint32
+	entries         []entry
+	ranks           []rankBlock
+	free            []uint32
+	names           radix
+	terms           radix
+	grams           map[uint64]*posting
+	facets          map[facetKey]*posting
+	navigationKinds map[string]*posting
 	// Canonical primary values already store the exact spelling. Keep the
 	// original route values only for slots where folding changed them.
 	routeSpellings map[uint32]HostContext
@@ -294,6 +314,10 @@ func (i *Index) replace(n uint32, old, e *entry, route HostContext) {
 		i.changeFacets(n, old, previousRoute, false)
 		i.changeFacets(n, e, route, true)
 	}
+	if old.navigationKind != e.navigationKind {
+		i.changeNavigationKind(n, old.navigationKind, false)
+		i.changeNavigationKind(n, e.navigationKind, true)
+	}
 	if compareEntries(old, e, BaselineProfile) == 0 {
 		*old = *e
 		return
@@ -322,6 +346,7 @@ func (i *Index) insert(e *entry, route HostContext) bool {
 	i.changeName(n, e.name, true)
 	i.changeTerms(n, e.terms, true)
 	i.changeFacets(n, e, route, true)
+	i.changeNavigationKind(n, e.navigationKind, true)
 	return true
 }
 
@@ -341,6 +366,7 @@ func (i *Index) remove(n uint32) {
 	i.changeName(n, e.name, false)
 	i.changeTerms(n, e.terms, false)
 	i.changeFacets(n, e, i.hostContext(n, e), false)
+	i.changeNavigationKind(n, e.navigationKind, false)
 	delete(i.byID, e.id)
 	i.removeRank(n)
 	clear(i.entries[n : n+1])
@@ -372,6 +398,16 @@ func (i *Index) changeFacets(id uint32, e *entry, raw HostContext, add bool) {
 		}
 	}
 	i.changeHostFacets(id, e, raw, add)
+}
+
+func (i *Index) changeNavigationKind(id uint32, kind string, add bool) {
+	if kind == "" {
+		return
+	}
+	if i.navigationKinds == nil {
+		i.navigationKinds = make(map[string]*posting)
+	}
+	changePosting(i.navigationKinds, kind, id, add)
 }
 
 func (i *Index) hostContext(id uint32, e *entry) HostContext {

@@ -8,11 +8,12 @@ type CandidateDocument struct {
 	Context Context
 	Aliases Context
 
-	id        string
-	stableKey string
-	signals   Signals
-	length    int
-	rawRoute  *HostContext
+	id             string
+	stableKey      string
+	signals        Signals
+	length         int
+	rawRoute       *HostContext
+	navigationKind string
 }
 
 // CandidateFilter is a normalized hard filter. Field is plugin, connection,
@@ -42,15 +43,16 @@ type CandidateQuery struct {
 func AnalyzeDocument(d Document) CandidateDocument {
 	e, _ := prepare(d, nil)
 	candidate := CandidateDocument{
-		Literal:   e.name,
-		Terms:     e.terms,
-		Context:   publicContext(e.primary),
-		Aliases:   publicContext(e.aliases),
-		id:        e.id,
-		stableKey: e.stableKey,
-		signals:   e.signals,
-		length:    e.length,
-		rawRoute:  nil,
+		Literal:        e.name,
+		Terms:          e.terms,
+		Context:        publicContext(e.primary),
+		Aliases:        publicContext(e.aliases),
+		id:             e.id,
+		stableKey:      e.stableKey,
+		signals:        e.signals,
+		length:         e.length,
+		rawRoute:       nil,
+		navigationKind: e.navigationKind,
 	}
 	if raw := documentHostContext(&d); e.id != "" && raw != e.foldedHostContext() {
 		candidate.rawRoute = &raw
@@ -72,6 +74,7 @@ func (d *CandidateDocument) entry() entry {
 	e.id, e.stableKey, e.signals, e.length = d.id, d.stableKey, d.signals, d.length
 	e.name, e.terms = d.Literal, d.Terms
 	e.primary, e.aliases = contextFields(d.Context), contextFields(d.Aliases)
+	e.navigationKind = d.navigationKind
 	return e
 }
 

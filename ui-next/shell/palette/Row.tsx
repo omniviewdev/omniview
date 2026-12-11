@@ -1,4 +1,4 @@
-import { Icon, KeyHint, KindTile, isIconName, tip, type IconName } from '@omniviewdev/kit';
+import { Icon, KeyHint, KindTile, ResourceGlyph, isIconName, tip, type IconName } from '@omniviewdev/kit';
 import { Fragment } from 'react';
 import type { Label as LabelData, Row as RowData } from '../core/palette';
 import { SubjectGlyph } from '../SubjectGlyph';
@@ -93,12 +93,41 @@ type RowProps = {
   /** The id of the element, which the input names as the active descendant. */
   readonly id: string;
   readonly active: boolean;
+  readonly selected: boolean;
   readonly current: boolean;
   readonly trailing: Trailing | undefined;
 };
 
-export function PaletteRow({ row, id, active, current, trailing }: RowProps) {
-  const { availability, contextColumns, tile } = row;
+function ResourceContext({ context }: { readonly context: NonNullable<RowData['resourceContext']> }) {
+  const { kindLabel, kindVisual, scope, connection } = context;
+  return (
+    <span className={styles.body} data-palette-part="body" data-resource-context="" data-connection={connection === '' ? undefined : ''}>
+      <span className={styles.resourceIdentity} data-palette-part="identity" data-scope={scope === '' ? undefined : ''}>
+        <span className={styles.resourceGlyph} data-palette-part="type-glyph" aria-hidden="true">
+          <ResourceGlyph type={kindVisual} fallback={FALLBACK_GLYPH} size={16} />
+        </span>
+        <span className={styles.context} data-palette-part="resource-kind" data-ov-clip="">{kindLabel}</span>
+        {scope === '' ? null : (
+          <>
+            {' '}
+            <span className={styles.separator} aria-hidden="true">·</span>
+            {' '}
+            <span className={styles.context} data-palette-part="resource-scope" data-ov-clip="">{scope}</span>
+          </>
+        )}
+      </span>
+      {connection === '' ? null : (
+        <>
+          {' '}
+          <span className={styles.context} data-palette-part="resource-connection" data-ov-clip="">{connection}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
+export function PaletteRow({ row, id, active, selected, current, trailing }: RowProps) {
+  const { availability, resourceContext, tile } = row;
   const reason = availability.state === 'available' ? '' : (availability.reason ?? '');
   return (
     <button
@@ -107,7 +136,7 @@ export function PaletteRow({ row, id, active, current, trailing }: RowProps) {
       id={id}
       className={styles.row}
       tabIndex={-1}
-      aria-selected={current && active}
+      aria-selected={selected}
       aria-disabled={!current || availability.state === 'unavailable' || row.inert ? true : undefined}
       aria-label={nameOf(row, trailing)}
       data-palette-part="row"
@@ -123,29 +152,20 @@ export function PaletteRow({ row, id, active, current, trailing }: RowProps) {
           <Tile tile={tile} />
         </span>
       )}
-      <span className={styles.text} data-palette-part="text">
+      <span className={styles.text} data-palette-part="text" data-ov-clip={resourceContext === undefined ? undefined : ''}>
         <Label label={row.title} />
       </span>
       {/* The parts are spaced as words: the text a reader of the markup finds is a sentence, which is what the accessible name is compared with. A space between grid items is not drawn. */}
-      {row.context.text === '' ? null : (
+      {resourceContext !== undefined ? (
         <>
           {' '}
-          <span className={styles.body} data-palette-part="body" data-columns={contextColumns === undefined ? undefined : ''}>
-            {contextColumns === undefined ? (
-              <span className={styles.context}>
-                <Label label={row.context} />
-              </span>
-            ) : (
-              <>
-                <span className={styles.context}>{contextColumns[0]}</span>
-                {contextColumns[1] === '' ? null : (
-                  <>
-                    {' '}
-                    <span className={styles.context}>{contextColumns[1]}</span>
-                  </>
-                )}
-              </>
-            )}
+          <ResourceContext context={resourceContext} />
+        </>
+      ) : row.context.text === '' ? null : (
+        <>
+          {' '}
+          <span className={styles.body} data-palette-part="body">
+            <span className={styles.context}><Label label={row.context} /></span>
           </span>
         </>
       )}

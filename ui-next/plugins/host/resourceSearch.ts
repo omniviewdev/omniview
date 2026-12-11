@@ -2,13 +2,16 @@ import { scoreExactTextMatch, TEXT_MATCH_MAX_WORDS, TEXT_MATCH_PHRASE_BONUS } fr
 import { resourceVisualKey, typeVisualKey, type ScopeEntry } from '@omniviewdev/runtime/ui/v1';
 import { Call } from '@omniviewdev/runtime/runtime';
 import type { CancellablePromise } from '@wailsio/runtime';
+import { addressOfKey } from '../../graph/route';
 import type { PaletteCandidate, PaletteScope, PaletteSeam, PaletteSource, PaletteStore, Route, TabsStore } from '../../shell';
 import { navigationOrigin, sameRoute, staleOrigin } from '../../shell/core/tabs';
-import { isPlainObject } from '../../shell/core/tabs/json';
+import { fitsUtf8, isPlainObject } from '../../shell/core/tabs/json';
 import { LIMITS, type PaletteState } from '../../shell/core/palette/types';
-import type { DetailPageV1 } from '../contract/v1';
+import type { DetailPageV1, PageV1 } from '../contract/v1';
+import { isVisualKey } from '../contract/visualRef';
 import type { PluginSource } from './contributions';
 import { HOST_PLUGIN } from './hostPages';
+import type { PluginEntry } from './pluginStore';
 import type { AskDiscard } from './useViewNavigation';
 
 const OBSERVED_UNAVAILABLE = 'This observed resource is no longer available.';
@@ -17,16 +20,23 @@ const REFRESH_MS = 1_000;
 const SOURCE = 'host:resources';
 const SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ObservedResourceSearch';
 const SEARCH_FAILED = 'Observed resources could not be searched.';
+const MAX_KIND_HINTS = 64;
+const MAX_HINT_KEY_BYTES = 1024;
+
+type KindPriorities = Readonly<Record<string, 'low' | 'high'>>;
+type ObservedKindHints = Readonly<Record<string, { readonly priorities: KindPriorities }>>;
 
 export type ObservedRankingContext = {
   readonly pluginID: string;
   readonly connectionID: string;
+  readonly activeTypeVisualKey?: string | undefined;
   readonly scopeDimension?: string | undefined;
   readonly scopeValue?: string | undefined;
 };
 
 export type ObservedRankingContextSource = {
   readonly read: () => ObservedRankingContext | undefined;
+  readonly kindHints: (plugin: string) => ObservedKindHints | undefined;
   readonly subscribe: (listener: () => void) => () => void;
 };
 
@@ -36,12 +46,85 @@ export type ObservedSearchScope = {
   readonly resourceKey?: string | undefined;
   readonly id?: string | undefined;
   readonly rankingContext?: ObservedRankingContext | undefined;
+  readonly kindHints?: ObservedKindHints | undefined;
 };
+
+type ObservedRanking = Pick<ObservedSearchScope, 'rankingContext' | 'kindHints'>;
 
 export type ObservedResourceTransport = {
   readonly search: (query: string, limit: number, scope: ObservedSearchScope, signal: AbortSignal) => Promise<unknown>;
   readonly resolve: (handle: string, signal: AbortSignal) => Promise<unknown>;
 };
+
+function isTypeHint(value: unknown): value is string {
+  return typeof value === 'string' && value.startsWith('type:') && fitsUtf8(value, MAX_HINT_KEY_BYTES) && isVisualKey(value);
+}
+
+/** Only read a page's explicit native type, not a page key, row, or display label. */
+export function activeResourceTypeOf(page: PageV1): string | undefined {
+  let type: unknown;
+  if (page.kind === 'detail') {
+    type = page.definition.tile.type;
+  } else if (page.kind === 'list' || page.kind === 'filter-list') {
+    type = page.resourceType;
+  }
+
+  return isTypeHint(type) ? type : undefined;
+}
+
+function prioritiesOf(value: unknown): KindPriorities | undefined {
+  if (!isPlainObject(value)) {
+    return undefined;
+  }
+
+  let count = 0;
+  let priorities: Record<string, 'low' | 'high'> | undefined;
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) {
+      continue;
+    }
+
+    count += 1;
+    if (count > MAX_KIND_HINTS) {
+      return undefined;
+    }
+
+    const band = value[key];
+    if ((band === 'low' || band === 'high') && isTypeHint(key)) {
+      (priorities ??= {})[key] = band;
+    }
+  }
+
+  return priorities;
+}
+
+/** Read the static declaration once per ready entry, and only under its owner's key. */
+export function createObservedKindHints(ownerOf: (plugin: string) => PluginEntry | undefined): ObservedRankingContextSource['kindHints'] {
+  const cache = new WeakMap<PluginEntry, ObservedKindHints | null>();
+  return (plugin) => {
+    const owner = ownerOf(plugin);
+    if (owner?.phase !== 'ready') {
+      return undefined;
+    }
+
+    const cached = cache.get(owner);
+    if (cached !== undefined) {
+      return cached ?? undefined;
+    }
+
+    const priorities = fitsUtf8(owner.id, MAX_HINT_KEY_BYTES) ? prioritiesOf(owner.contribution.palette?.resourcePriorities) : undefined;
+    const hints = priorities === undefined ? null : { [owner.id]: { priorities } };
+    cache.set(owner, hints);
+    return hints ?? undefined;
+  };
+}
+
+function rankingFor(source: ObservedRankingContextSource, plugin: string | null): ObservedRanking {
+  const active = source.read();
+  const rankingContext = plugin === null || active?.pluginID === plugin ? active : undefined;
+  const owner = plugin ?? rankingContext?.pluginID;
+  return { rankingContext, kindHints: owner === undefined ? undefined : source.kindHints(owner) };
+}
 
 async function receive(method: 'SearchObservedResources' | 'ResolveObservedResource', signal: AbortSignal, ...args: readonly unknown[]): Promise<unknown> {
   signal.throwIfAborted();
@@ -190,13 +273,14 @@ export function observedResourceSource(transport: ObservedResourceTransport, con
       const id = scope.chips.find((chip) => chip.kind === 'resource')?.id;
       let answer: unknown;
       try {
-        const rankingContext = context.read();
+        const { rankingContext, kindHints } = rankingFor(context, scope.plugin);
         answer = await transport.search(query, LIMITS.rowsPerProvider, {
           ...(scope.plugin === null ? {} : { pluginID: scope.plugin }),
           ...(connectionID === undefined ? {} : { connectionID }),
           ...(resourceKey === undefined ? {} : { resourceKey }),
           ...(id === undefined ? {} : { id }),
           ...(rankingContext === undefined ? {} : { rankingContext }),
+          ...(kindHints === undefined ? {} : { kindHints }),
         }, signal);
       } catch {
         signal.throwIfAborted();
@@ -220,9 +304,15 @@ export function observedResourceSource(transport: ObservedResourceTransport, con
 
         const perTerm = RANK[hit.tier as keyof typeof RANK];
         const rank = perTerm * terms + (terms > 1 && perTerm >= RANK.tokens ? TEXT_MATCH_PHRASE_BONUS : 0);
+        const address = addressOfKey(hit.addressKey);
         rows.push({
           id: hit.handle, kind: 'resource', title: hit.name, openRef: hit.handle, rank,
-          contextColumns: [connectionName?.(hit.pluginID, hit.connectionID) ?? hit.connectionID, hit.scopeValue],
+          resourceContext: {
+            kindLabel: hit.kindLabel ?? hit.resourceKey,
+            kindVisual: address === undefined ? undefined : typeVisualKey(address.provider, address.type),
+            scope: hit.scopeValue,
+            connection: connectionID === undefined ? (connectionName?.(hit.pluginID, hit.connectionID) ?? hit.connectionID) : '',
+          },
           icon: 'box', subject: { visual: resourceVisualKey(hit.addressKey), fallback: 'box' },
         });
       }
@@ -236,7 +326,8 @@ export function observedResourceSource(transport: ObservedResourceTransport, con
 export function refreshObservedResources(store: PaletteStore, context: ObservedRankingContextSource): () => void {
   const queryOf = (state: PaletteState): string => state.open && !state.composing && eligibleKind(state.kind) ? state.query.trim() : '';
   const visibleQuery = (state: PaletteState): string => state.view === 'results' ? queryOf(state) : '';
-  let rankedIn: ObservedRankingContext | undefined;
+  const pluginOf = (state: PaletteState): string | null => state.chips[0]?.plugin ?? null;
+  let rankedIn: ObservedRanking | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tick = (): void => {
     timer = setTimeout(tick, REFRESH_MS);
@@ -246,21 +337,30 @@ export function refreshObservedResources(store: PaletteStore, context: ObservedR
   const schedule = (query: string): void => {
     clearTimeout(timer);
     if (query !== '') {
-      rankedIn = context.read();
+      rankedIn = rankingFor(context, pluginOf(store.getSnapshot()));
     }
 
     timer = query === '' ? undefined : setTimeout(tick, REFRESH_MS);
   };
 
   const stop = store.subscribeTo(visibleQuery, schedule);
+  const stopScope = store.subscribeTo(pluginOf, (plugin) => {
+    if (queryOf(store.getSnapshot()) !== '') {
+      rankedIn = rankingFor(context, plugin);
+    }
+  });
   const stopContext = context.subscribe(() => {
-    if (queryOf(store.getSnapshot()) === '') {
+    const state = store.getSnapshot();
+    if (queryOf(state) === '') {
       return;
     }
 
-    const next = context.read();
-    if (next?.pluginID !== rankedIn?.pluginID || next?.connectionID !== rankedIn?.connectionID ||
-        next?.scopeDimension !== rankedIn?.scopeDimension || next?.scopeValue !== rankedIn?.scopeValue) {
+    const next = rankingFor(context, pluginOf(state));
+    const before = rankedIn?.rankingContext;
+    const after = next.rankingContext;
+    if (next.kindHints !== rankedIn?.kindHints || after?.activeTypeVisualKey !== before?.activeTypeVisualKey ||
+        after?.pluginID !== before?.pluginID || after?.connectionID !== before?.connectionID ||
+        after?.scopeDimension !== before?.scopeDimension || after?.scopeValue !== before?.scopeValue) {
       rankedIn = next;
       store.refreshSource(SOURCE, true);
     }
@@ -268,55 +368,62 @@ export function refreshObservedResources(store: PaletteStore, context: ObservedR
   schedule(visibleQuery(store.getSnapshot()));
   return () => {
     stop();
+    stopScope();
     stopContext();
     clearTimeout(timer);
   };
 }
 
 export function openObservedResource(transport: ObservedResourceTransport, plugins: PluginSource, tabs: TabsStore, ask: AskDiscard, refused: (message: string) => void): NonNullable<PaletteSeam['openDeferred']> {
-  return async (handle, options, signal, current) => {
+  return async (handle, options, signal) => {
     const origin = navigationOrigin(tabs.getSnapshot());
     const target = await resolveObserved(transport, handle, signal);
-    if (target === undefined || !current() || staleOrigin(tabs.getSnapshot(), origin)) {
+    if (target === undefined) {
       return undefined;
     }
 
-    const route = detailRoute(plugins, target);
-    if (route === undefined) {
-      return { status: 'refused', reason: 'unavailable', message: DETAIL_UNAVAILABLE };
-    }
+    return () => {
+      if (staleOrigin(tabs.getSnapshot(), origin)) {
+        return undefined;
+      }
 
-    const destination = { route };
-    const result = tabs.open(destination, { ...options, origin });
-    if (result.status === 'confirm') {
-      ask(result, () => {
-        const before = tabs.getSnapshot();
-        const reopen = async (): Promise<void> => {
-          const resolved = await resolveObserved(transport, handle, new AbortController().signal);
-          const now = tabs.getSnapshot();
-          // The draft may change again while the confirmed selection is being reverified.
-          const changed = result.tabs.some((id) => now.tabs[id]?.flags !== before.tabs[id]?.flags || now.tabs[id]?.location !== before.tabs[id]?.location);
-          if (resolved === undefined || staleOrigin(now, origin) || changed) {
-            refused(OBSERVED_UNAVAILABLE);
-            return;
-          }
+      const route = detailRoute(plugins, target);
+      if (route === undefined) {
+        return { status: 'refused', reason: 'unavailable', message: DETAIL_UNAVAILABLE };
+      }
 
-          const next = detailRoute(plugins, resolved);
-          if (next === undefined || !sameRoute(route, next)) {
-            refused(DETAIL_UNAVAILABLE);
-            return;
-          }
+      const destination = { route };
+      const result = tabs.open(destination, { ...options, origin });
+      if (result.status === 'confirm') {
+        ask(result, () => {
+          const before = tabs.getSnapshot();
+          const reopen = async (): Promise<void> => {
+            const resolved = await resolveObserved(transport, handle, new AbortController().signal);
+            const now = tabs.getSnapshot();
+            // The draft may change again while the confirmed selection is being reverified.
+            const changed = result.tabs.some((id) => now.tabs[id]?.flags !== before.tabs[id]?.flags || now.tabs[id]?.location !== before.tabs[id]?.location);
+            if (resolved === undefined || staleOrigin(now, origin) || changed) {
+              refused(OBSERVED_UNAVAILABLE);
+              return;
+            }
 
-          const opened = tabs.open(destination, { ...options, origin, confirmed: true });
-          if (opened.status === 'refused') {
-            refused(opened.message);
-          }
-        };
+            const next = detailRoute(plugins, resolved);
+            if (next === undefined || !sameRoute(route, next)) {
+              refused(DETAIL_UNAVAILABLE);
+              return;
+            }
 
-        void reopen();
-      });
-    }
+            const opened = tabs.open(destination, { ...options, origin, confirmed: true });
+            if (opened.status === 'refused') {
+              refused(opened.message);
+            }
+          };
 
-    return result;
+          void reopen();
+        });
+      }
+
+      return result;
+    };
   };
 }

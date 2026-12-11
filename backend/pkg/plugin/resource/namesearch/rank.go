@@ -16,8 +16,9 @@ type ranking struct {
 	stableKey string
 }
 
-// Compare orders hits from the same query by tier, context affinity, any
-// profile-specific signals, name length, folded name, stable key, then ID.
+// Compare orders hits from the same query by tier, affinity (route, scope,
+// active kind, kind priority for the host), profile signals, name length,
+// folded name, stable key, then ID.
 func Compare(a, b Hit) int {
 	if n := cmp.Compare(priority(a.Tier), priority(b.Tier)); n != 0 {
 		return n
@@ -126,6 +127,52 @@ const (
 	hostRouteAffinity = 1
 	hostScopeAffinity = 2
 )
+
+// Pack host affinity in order of significance. One step in a higher
+// component outweighs every combination of the lower components.
+const (
+	hostRouteRankWeight = 8
+	hostKindRankWeight  = 4
+	kindRankLow         = 0
+	kindRankNormal      = 1
+	kindRankHigh        = 2
+)
+
+func kindRank(priority KindPriority) uint8 {
+	switch priority {
+	case LowKindPriority:
+		return kindRankLow
+	case HighKindPriority:
+		return kindRankHigh
+	default:
+		return kindRankNormal
+	}
+}
+
+func (p *queryPlan) wantsRawRoute() bool {
+	return p.host.hasRoute() || p.plugin != ""
+}
+
+func (p *queryPlan) hostAffinity(raw HostContext, kind string) uint8 {
+	if p.profile != HostContextProfile {
+		return 0
+	}
+	var route uint8
+	if p.host.hasRoute() {
+		route = p.host.affinity(raw)
+	}
+	affinity := route * hostRouteRankWeight
+	if kind == "" {
+		return affinity + kindRankNormal
+	}
+	if route != 0 && p.activeKind == kind {
+		affinity += hostKindRankWeight
+	}
+	if route != 0 || p.plugin != "" {
+		return affinity + kindRank(p.kindPriorities[kind])
+	}
+	return affinity + kindRankNormal
+}
 
 func (h HostContext) hasRoute() bool {
 	return h.Plugin != "" && h.Connection != ""
@@ -261,14 +308,13 @@ func Select(q Query, candidates iter.Seq[Document]) Result {
 	out.limit = p.limit
 	for d := range candidates {
 		e, ok := prepare(d, nil)
-		if !ok || !p.accept(&e) {
+		if !ok {
 			continue
 		}
-		var affinity uint8
-		if p.host.hasRoute() {
-			affinity = p.host.affinity(documentHostContext(&d))
+		route := documentHostContext(&d)
+		if p.accept(&e, route.Plugin) {
+			out.score(&p, &e, p.hostAffinity(route, e.navigationKind))
 		}
-		out.score(&p, &e, affinity)
 	}
 	return out.result(p.limited, p.nameWords)
 }
@@ -288,19 +334,21 @@ func SelectAnalyzed(q Query, candidates iter.Seq[CandidateDocument]) Result {
 			continue
 		}
 		e := d.entry()
-		if !p.accept(&e) {
-			continue
+		var route HostContext
+		if p.wantsRawRoute() {
+			route = d.hostContext(&e)
 		}
-		var affinity uint8
-		if p.host.hasRoute() {
-			affinity = p.host.affinity(d.hostContext(&e))
+		if p.accept(&e, route.Plugin) {
+			out.score(&p, &e, p.hostAffinity(route, e.navigationKind))
 		}
-		out.score(&p, &e, affinity)
 	}
 	return out.result(p.limited, p.nameWords)
 }
 
-func (p *queryPlan) accept(e *entry) bool {
+func (p *queryPlan) accept(e *entry, plugin string) bool {
+	if p.plugin != "" && p.plugin != plugin {
+		return false
+	}
 	for _, f := range p.filters {
 		if !e.has(f.field, f.value) {
 			return false

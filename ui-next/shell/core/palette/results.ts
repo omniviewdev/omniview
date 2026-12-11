@@ -1,7 +1,7 @@
 import { highlightText as highlight, splitMatchedText as partsOf, type TextMatchRange as Range } from '@omniviewdev/kit';
 import { isObject, strictJson } from '../tabs/json';
 import { normaliseRoute } from '../tabs/route';
-import { normaliseSubject } from '../tabs/subject';
+import { keyFits, member, normaliseSubject } from '../tabs/subject';
 import type { VisualSubject } from '../tabs/types';
 import { isOpener, isTone, LIMITS, type Availability, type Chip, type CommandRef, type Into, type Json, type Label, type ResultKind, type Route, type Row, type RowAction, type RowKind, type SectionId, type TabId, type Tone } from './types';
 
@@ -29,7 +29,7 @@ export type Cand = {
   readonly kind: ResultKind;
   readonly title: string;
   readonly context: string;
-  readonly contextColumns?: Row['contextColumns'];
+  readonly resourceContext?: Row['resourceContext'];
   readonly matchContext: string | undefined;
   readonly keywords: string;
   readonly aliases: string;
@@ -177,9 +177,10 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
   const aliases = optional(raw.aliases);
   const matchContext = typeof raw.matchContext === 'string' ? raw.matchContext : undefined;
   const shortcut = nonEmpty(raw.shortcut);
-  const columns = openRef !== undefined && Array.isArray(raw.contextColumns) ? raw.contextColumns : undefined;
-  const primary = nonEmpty(columns?.[0]);
-  const secondary = optional(columns?.[1]);
+  const metadata = openRef !== undefined && isObject(raw.resourceContext) ? raw.resourceContext : undefined;
+  const kindLabel = nonEmpty(metadata?.kindLabel);
+  const scope = optional(metadata?.scope);
+  const connection = optional(metadata?.connection);
   return Object.freeze({
     key: `${owner.provider}|${id}`,
     id,
@@ -188,8 +189,8 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
     section: owner.section,
     kind,
     title,
-    context: primary === undefined ? optional(raw.context) : secondary === '' ? primary : `${primary}, ${secondary}`,
-    ...(primary === undefined ? {} : { contextColumns: Object.freeze([primary, secondary] as const) }),
+    context: kindLabel === undefined ? optional(raw.context) : `${kindLabel}${scope === '' ? '' : `, ${scope}`}${connection === '' ? '' : `, ${connection}`}`,
+    ...(kindLabel === undefined ? {} : { resourceContext: Object.freeze({ kindLabel, kindVisual: member(metadata?.kindVisual, keyFits), scope, connection }) }),
     matchContext,
     keywords,
     aliases,
@@ -280,7 +281,7 @@ export function rowFor(cand: Cand, options: RowOptions): Row {
     noun: cand.noun,
     title: labelOf(cand.title, marks.title),
     context: labelOf(cand.context, marks.context),
-    ...(cand.contextColumns === undefined ? {} : { contextColumns: cand.contextColumns }),
+    ...(cand.resourceContext === undefined ? {} : { resourceContext: cand.resourceContext }),
     tile: cand.icon === '' && cand.subject === undefined ? undefined : Object.freeze({ icon: cand.icon, tone: cand.tone, ...(cand.subject === undefined ? {} : { subject: cand.subject }) }),
     plugin: cand.plugin,
     route: cand.route,

@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react';
 import type { IconName, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StatusRole, VisualRef } from '@omniviewdev/kit';
-import type { ExtensionRootV1, HistoryHostV1, HostRecord, ResourceReference, Value } from '@omniviewdev/runtime/ui/v1';
+import type { ExtensionRootV1, HistoryHostV1, HostRecord, ResourceReference, Value, VisualKey } from '@omniviewdev/runtime/ui/v1';
 import type { DetailPageDefinition, DetailSource, DetailTab, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from '../../page';
 import type { ShellAccent, ShellScopeFace, ShellTreeNode } from '../../shell';
 
@@ -432,6 +432,8 @@ export type ListPageViewV1<TRow> = {
  */
 export type ListPageV1<TRow> = {
   readonly kind: 'list';
+  /** Exact `typeVisualKey` of a single native resource type, at most 1,024 UTF-8 bytes. Omit for mixed or non-resource lists. */
+  readonly resourceType?: VisualKey | undefined;
   readonly definition: ListPageDefinition<TRow>;
   readonly usePage: (context: ContextV1) => ListPageViewV1<TRow>;
   /** A read-only warm-up of what `usePage` reads (the paragraph at the head of this file): the host mounts it while a person shows intent to open the page, and unmounts it whenever it likes. It must not connect, record, publish counts, open sessions or write, and it draws nothing. */
@@ -449,6 +451,8 @@ export type ListFilterPageViewV1<TRow> = Omit<ListPageViewV1<TRow>, 'source'> & 
  */
 export type FilterListPageV1<TRow> = {
   readonly kind: 'filter-list';
+  /** Exact `typeVisualKey` of a single native resource type, at most 1,024 UTF-8 bytes. Omit for mixed or non-resource lists. */
+  readonly resourceType?: VisualKey | undefined;
   readonly definition: ListFilterDefinition<TRow>;
   readonly usePage: (context: ContextV1) => ListFilterPageViewV1<TRow>;
   /** A read-only warm-up of what `usePage` reads (the paragraph at the head of this file): the host mounts it while a person shows intent to open the page, and unmounts it whenever it likes. It must not connect, record, publish counts, open sessions or write, and it draws nothing. */
@@ -1510,6 +1514,12 @@ export type PaletteCommandV1 = {
 export type PaletteV1 = {
   readonly providers?: Readonly<Record<string, PaletteProviderV1>> | undefined;
   readonly commands?: Readonly<Record<string, PaletteCommandV1>> | undefined;
+  /**
+   * Observed resource tie-breaks for the searched plugin, or the active route's plugin when searching everywhere.
+   * Keys are exact `typeVisualKey` values. Unlisted types are normal.
+   * At most 64 entries, each key at most 1,024 UTF-8 bytes. Invalid entries and oversized declarations have no effect.
+   */
+  readonly resourcePriorities?: Readonly<Record<VisualKey, 'low' | 'normal' | 'high'>> | undefined;
 };
 
 export type ContributionV1 = {

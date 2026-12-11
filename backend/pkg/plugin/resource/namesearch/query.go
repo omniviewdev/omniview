@@ -85,18 +85,21 @@ func makeNeedle(text string) (needle, bool) {
 }
 
 type queryPlan struct {
-	primary   needle
-	alternate needle
-	implied   string
-	filters   []facetKey
-	context   facets
-	profile   Profile
-	host      HostContext
-	allow     func(string) bool
-	limit     int
-	nameWords int
-	valid     bool
-	limited   bool
+	primary        needle
+	alternate      needle
+	implied        string
+	filters        []facetKey
+	context        facets
+	profile        Profile
+	host           HostContext
+	plugin         string
+	activeKind     string
+	kindPriorities map[string]KindPriority
+	allow          func(string) bool
+	limit          int
+	nameWords      int
+	valid          bool
+	limited        bool
 }
 
 func compileQuery(q Query) queryPlan {
@@ -113,16 +116,22 @@ func compileQuery(q Query) queryPlan {
 	p.nameWords = parsed.nameWords
 
 	p.allow, p.profile, p.limit = q.Allow, q.Profile, defaultLimit
-	if q.Profile != HostContextProfile {
+	p.plugin = q.ExactPlugin
+	if q.Profile == HostContextProfile {
+		if q.HostContext.hasRoute() {
+			p.host, p.activeKind = q.HostContext, q.ActiveKind
+		}
+		if (p.plugin != "" || p.host.hasRoute()) && len(q.KindPriorities) <= MaxKindPriorities {
+			p.kindPriorities = q.KindPriorities
+		}
+	} else {
 		p.context = foldContext(q.Context)
-	} else if q.HostContext.hasRoute() {
-		p.host = q.HostContext
 	}
 	if q.Limit > 0 {
 		p.limit = min(q.Limit, maxLimit)
 	}
 	p.primary, p.limited = makeNeedle(parsed.text)
-	p.valid = p.primary.literal != "" || len(p.filters) != 0 || p.allow != nil
+	p.valid = p.primary.literal != "" || len(p.filters) != 0 || p.plugin != "" || p.allow != nil
 	if parsed.leading != "" && len(parsed.leading) < len(parsed.text) {
 		// A leading word can name a facet instead of being part of the name.
 		var limited bool

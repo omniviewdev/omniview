@@ -147,7 +147,6 @@ type Core = {
 
 type Selection = Pick<Core, 'active' | 'guardedFocus'>;
 type Frame = Pick<PaletteState, 'frameQuery' | 'sections' | 'rows' | 'active' | 'activeIndex' | 'focused' | 'note' | 'total' | 'folded' | 'sources' | 'runs' | 'hints' | 'sentence' | 'notice'>;
-type DeferredOpen = { readonly controller: AbortController; handingOff: boolean };
 type Wanted = { readonly list: readonly AsyncSource[]; readonly overflow: number };
 
 const EMPTY = Object.freeze([]);
@@ -273,8 +272,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   let session = 0;
   let boundary = 0;
   let batching = 0;
-  let opening: DeferredOpen | undefined;
-  let handedOff: DeferredOpen | undefined;
+  let opening: AbortController | undefined;
   let disposed = false;
 
   const guarded = <T>(run: () => T, fallback: T, where: string): T => {
@@ -467,7 +465,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     }
 
     const frame = !core.open ? BLANK_FRAME : core.view === 'results' ? results : details;
-    const frameCurrent = core.open && !core.composing && (core.view === 'sources' || resultsCurrent);
+    const frameCurrent = core.open && !core.composing && opening === undefined && (core.view === 'sources' || resultsCurrent);
     if (frame === displayed && core.open === state.open && core.query === state.query && core.kind === state.kind
       && core.view === state.view && core.chips === state.chips && core.memo === state.memo && core.chip === state.chip
       && core.composing === state.composing && core.running === state.running && core.recents === state.recents
@@ -582,24 +580,17 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     return { list, overflow: left };
   };
 
-  const cancelOpening = (navigation = false): void => {
+  const cancelOpening = (): void => {
     const cancelled = opening;
-    if (!navigation) {
-      handedOff = undefined;
-    } else if (cancelled?.handingOff === true) {
-      // A successful open can synchronously notify the tab and context subscribers before its promise settles.
-      handedOff = cancelled;
-    }
-
     if (cancelled !== undefined) {
       opening = undefined;
       core = { ...core, running: '' };
-      cancelled.controller.abort();
+      cancelled.abort();
     }
   };
 
   /** A boundary cannot retain any of the prior frame, even while the next one is pending. */
-  const invalidateFrame = (navigation = false): void => {
+  const invalidateFrame = (): void => {
     boundary += 1;
     results = BLANK_FRAME;
     details = BLANK_FRAME;
@@ -612,7 +603,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       core = { ...core, notice: '' };
     }
 
-    cancelOpening(navigation);
+    cancelOpening();
   };
 
   /** Start a new search without exposing any draft results. */
@@ -838,7 +829,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   const rowOf = (id: string | undefined): Row | undefined => (id === undefined ? state.rows[state.activeIndex] : state.rows.find((row) => row.id === id));
 
   const matchesFrame = (revision: number | undefined): boolean => revision === undefined || revision === state.frameRevision;
-  const canUseRows = (revision: number | undefined): boolean => !disposed && core.open && !core.composing && core.view === state.view
+  const canUseRows = (revision: number | undefined): boolean => !disposed && core.open && !core.composing && opening === undefined && core.view === state.view
     && state.frameCurrent && (core.view === 'sources' ? details === displayed : resultsCurrent && results === displayed) && matchesFrame(revision);
 
   const choose = (row: Row | undefined): void => {
@@ -1070,8 +1061,8 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   };
 
   const openDeferred = (row: Row, ref: string, how: OpenHow): ActivateResult => {
-    const open = options.openDeferred;
-    if (open === undefined) {
+    const resolve = options.openDeferred;
+    if (resolve === undefined) {
       return refuse('invalid', `${row.title.text} cannot be opened.`, true);
     }
 
@@ -1079,60 +1070,54 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       return refuse('busy', `${row.title.text}: another action is still running.`, false);
     }
 
-    const pending: DeferredOpen = { controller: new AbortController(), handingOff: false };
+    const pending = new AbortController();
+    const mine = session;
     opening = pending;
-    handedOff = undefined;
-    core = { ...core, running: row.id, notice: '' };
-    const stillCurrent = (): boolean => {
-      if (opening !== pending || !core.open || core.composing || !resultsCurrent || core.view !== 'results') {
-        return false;
+    // The initiating row remains selected even though it is inert while resolving.
+    core = { ...core, ...selectionOf(row), running: row.id, notice: '' };
+    const settled = (dispatch: (() => OpenResult | undefined) | undefined): OpenResult | undefined => act(() => {
+      if (opening !== pending) {
+        return undefined;
       }
 
-      const action = results.rows.find((candidate) => candidate.id === row.id)?.action;
-      return action?.type === 'resolve' && action.ref === ref;
-    };
-
-    const current = (): boolean => {
-      if (!stillCurrent()) {
-        return false;
-      }
-
-      pending.handingOff = true;
-      queueMicrotask(() => {
-        pending.handingOff = false;
-      });
-      return true;
-    };
-
-    const settled = (result: OpenResult | undefined): OpenResult | undefined => act(() => {
-      const applies = stillCurrent();
-      const navigated = handedOff === pending;
-      if (opening === pending) {
+      const target = resultsCurrent ? results.rows.find((candidate) => candidate.id === row.id) : undefined;
+      const current = target?.action.type === 'resolve' && target.action.ref === ref && target.availability.state !== 'unavailable';
+      // Native navigation may synchronously refresh or invalidate the results. Publish only after dispatch and dismissal.
+      const result = current && dispatch !== undefined ? guarded(dispatch, undefined, 'open() of the tab model') : undefined;
+      const stillOpening = opening === pending;
+      if (stillOpening) {
         opening = undefined;
         core = { ...core, running: '' };
       }
 
-      if (navigated) {
-        handedOff = undefined;
-      }
-
-      if (result === undefined || result.status === 'refused') {
-        if (applies) {
-          refuse('unavailable', result?.message ?? 'This observed resource is no longer available.', true);
+      if (result !== undefined && result.status !== 'refused') {
+        if (session === mine) {
+          close();
         }
 
-        return applies ? result : undefined;
+        return result;
       }
 
-      if (applies || navigated) {
-        close();
+      if (current && stillOpening) {
+        refuse('unavailable', result?.message ?? 'This observed resource is no longer available.', true);
         return result;
       }
 
       return undefined;
     });
 
-    const done = open(ref, { how, source: 'search' }, pending.controller.signal, current).then(settled, () => settled(undefined));
+    const done = (async () => {
+      let dispatch: (() => OpenResult | undefined) | undefined;
+      try {
+        dispatch = await resolve(ref, { how, source: 'search' }, pending.signal);
+      } catch (error) {
+        if (opening === pending) {
+          onError(error, 'openDeferred() of the tab model');
+        }
+      }
+
+      return settled(dispatch);
+    })();
     return { status: 'resolving', done };
   };
 
@@ -1414,7 +1399,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       act(() => {
         staticChanged();
         if (moved !== undefined && core.open) {
-          invalidateFrame(true);
+          invalidateFrame();
           core = { ...core, current: moved.route };
         }
       });
@@ -1436,7 +1421,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
         }
 
         if (invalidate) {
-          invalidateFrame(true);
+          invalidateFrame();
         }
 
         resultsDirty = true;
