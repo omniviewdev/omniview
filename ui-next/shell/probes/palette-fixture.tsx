@@ -113,6 +113,7 @@ const bulk: readonly PaletteCandidate[] = Array.from({ length: 1000 }, (_, index
 const CATALOG = 'example-catalog';
 const ASSEMBLY = 'example/assembly';
 const RELAY = 'example/relay';
+const ARCHIVE = 'example/archive';
 const UNKNOWN_KIND = 'example/undocumented';
 const long = (word: string) => `${word}-${'long'.repeat(25)}`;
 
@@ -133,21 +134,30 @@ const resourceHits = [
   resourceHit('assembly-west', 'widget', ASSEMBLY, 'Control Assembly', 'west', 'north'),
   brandedPeer,
   resourceHit('unknown-kind', 'widget', UNKNOWN_KIND, ' ', '', 'unlisted'),
-  resourceHit('long-identity', long('widget'), ASSEMBLY, long('Assembly'), long('zone'), long('connection')),
+];
+const archiveHits = [
+  resourceHit('archive-controller', 'archive-index-compaction-controller-7dddbf49f6', ARCHIVE, 'File', '', 'north'),
+  resourceHit('archive-snapshot', 'archive-snapshot', ARCHIVE, 'File', '', 'north'),
+];
+const oversizedHits = [
+  resourceHit('oversized-north', long('oversized-north'), ASSEMBLY, long('Assembly'), long('zone'), 'north'),
+  resourceHit('oversized-remote', long('oversized-remote'), ASSEMBLY, long('Assembly'), long('zone'), long('connection')),
+  resourceHit('oversized-kind', 'oversized-kind', ASSEMBLY, long('Assembly'), 'east', 'north'),
 ];
 const visuals = new Map<string, TileVisual>([
   [typeVisualKey(CATALOG, ASSEMBLY), { icon: 'layers', tone: 'blue' }],
   [typeVisualKey(CATALOG, RELAY), { icon: 'network', tone: 'teal' }],
+  [typeVisualKey(CATALOG, ARCHIVE), { icon: 'archive', tone: 'blue' }],
   [resourceVisualKey(brandedResource.addressKey), { icon: 'rocket', tone: 'orange' }],
   [resourceVisualKey(brandedPeer.addressKey), { icon: 'database', tone: 'purple' }],
 ]);
 const visualSource = { get: (key: string) => visuals.get(key), subscribe: () => () => undefined };
 
 const observed = observedResourceSource({
-  search: async (_query, _limit, { connectionID }) => ({
-    hits: connectionID === undefined ? resourceHits : resourceHits.filter((hit) => hit.connectionID === connectionID),
-    nameWordCount: 1,
-  }),
+  search: async (query, _limit, { connectionID }) => {
+    const hits = query === 'archive' ? archiveHits : query === 'oversized' ? oversizedHits : resourceHits;
+    return { hits: connectionID === undefined ? hits : hits.filter((hit) => hit.connectionID === connectionID), nameWordCount: 1 };
+  },
   resolve: async () => undefined,
 }, { read: () => undefined, kindHints: () => undefined, subscribe: () => () => undefined },
 (_plugin, id) => id === 'north' ? 'Northern lab' : id === 'south' ? 'Southern lab' : undefined);

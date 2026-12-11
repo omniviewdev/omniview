@@ -303,28 +303,39 @@
     grid-template-columns: 4px auto minmax(64px, 1fr) var(--_body-track) fit-content(33%) 4px;
   }
 
-  /* Resource metadata has more room than a plain context. The grid aligns both across groups, and leaves room for names in a narrow window. */
+  /* Share the actual widths of the kind and scope, and the connection when shown. The caps give the name room even when metadata is long. */
   .list[data-aligned-columns] {
-    --_identity-track: minmax(0, min(58%, 392px));
+    --_body-span: 1;
+    --_meta-column: 5;
 
     display: grid;
-    grid-template-columns: 4px auto minmax(64px, 1fr) var(--_identity-track) 4px;
+    grid-template-columns: 4px auto minmax(64px, 1fr) fit-content(min(40%, 256px)) var(--_connection-track,) var(--_trailing-track,) 4px;
     column-gap: var(--ov-spacing-8);
   }
 
+  .list[data-aligned-columns]:has(.body[data-connection]) {
+    --_body-span: 2;
+    --_connection-track: fit-content(min(18%, 128px));
+    --_meta-column: 6;
+  }
+
   .list[data-aligned-columns]:has(.rows[data-meta]) {
-    grid-template-columns: 4px auto minmax(64px, 1fr) var(--_identity-track) fit-content(33%) 4px;
+    --_trailing-track: fit-content(33%);
   }
 
   .list[data-aligned-columns] .group,
   .list[data-aligned-columns] .group .rows {
     --_text: 3;
     --_body: 4;
-    --_meta: 5;
+    --_meta: var(--_meta-column);
 
     grid-column: 1 / -1;
     display: grid;
     grid-template-columns: subgrid;
+  }
+
+  .list[data-aligned-columns] .body {
+    grid-column: var(--_body) / span var(--_body-span);
   }
 
   .list[data-aligned-columns] .label {
@@ -437,12 +448,7 @@
 
   .body[data-resource-context] {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    column-gap: var(--ov-spacing-12);
-  }
-
-  .body[data-resource-context][data-connection] {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-columns: subgrid;
   }
 
   .resourceIdentity {
@@ -453,7 +459,8 @@
   }
 
   .resourceIdentity[data-scope] .context {
-    max-inline-size: 60%;
+    flex: 1 1 0;
+    max-inline-size: max-content;
   }
 
   .resourceGlyph,

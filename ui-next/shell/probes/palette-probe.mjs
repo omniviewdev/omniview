@@ -367,6 +367,7 @@ async function observedGeometry(browser, engine, viewportName, viewport, origin)
       await resources.first().waitFor({ timeout: 2_500 });
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `palette-${scene}-${engine}-${viewportName}.png`) });
+      const field = page.getByRole('combobox');
       const readRows = () => resources.evaluateAll((rows) => rows.map((row) => {
         const part = (name) => row.querySelector(`[data-palette-part="${name}"]`);
         const identity = part('identity');
@@ -385,7 +386,9 @@ async function observedGeometry(browser, engine, viewportName, viewport, origin)
           metadata: [kind?.textContent, scope?.textContent ?? '', connection?.textContent ?? '', glyphName(glyph), glyphName(instance)],
           grouped: [glyph, kind, scope].every((cell) => cell === null || identity?.contains(cell)) && (connection === null || !identity?.contains(connection)),
           fits: boxes.every((box, index) => box.width > 0 && box.left >= rowBox.left && box.right <= rowBox.right && (index === 0 || boxes[index - 1].right <= box.left)),
-          clipped: cells.filter((cell) => cell.scrollWidth > cell.clientWidth).map((cell) => getComputedStyle(cell).textOverflow),
+          clipped: cells.filter((cell) => cell.scrollWidth > cell.clientWidth)
+            .map((cell) => [cell.getAttribute('data-palette-part'), getComputedStyle(cell).textOverflow]),
+          titleWidth: [text.clientWidth, text.scrollWidth],
         };
       }));
       const sets = await readRows();
@@ -404,18 +407,47 @@ async function observedGeometry(browser, engine, viewportName, viewport, origin)
         if (found.length !== 1 || !found[0].grouped) fail(`geometry ${where}`, `expected ${label} with ${instance} beside its name and ${glyph} beside its kind; saw ${JSON.stringify(sets)}`);
       }
       if (!sets.every((row) => row.fits)) fail(`geometry ${where}`, 'resource metadata overlaps or escapes its row');
-      if (!scoped) {
-        await page.getByRole('tab', { name: 'Go to' }).click();
-        await page.getByRole('option', { name: /^Resource: widget-long/ }).waitFor({ timeout: 2_500 });
-        const long = (await readRows()).find((row) => row.label.startsWith('Resource: widget-long'));
-        if (long === undefined || !long.fits || long.clipped.length !== 4 || !long.clipped.every((mode) => mode === 'ellipsis')) {
-          fail(`geometry ${where}`, 'long resource title, kind, scope and connection must each ellipsize');
-        }
+      if (sets.some((row) => row.clipped.length !== 0)) fail(`geometry ${where}`, 'ordinary resource metadata should fit without clipping');
+      const sharedColumns = () => page.locator('[data-palette-part="row"]').evaluateAll((rows) =>
+        ['icon', 'text', 'body', 'resource-connection'].every((name) => {
+          const cells = rows.map((row) => row.querySelector(`[data-palette-part="${name}"]`)).filter(Boolean);
+          return new Set(cells.map((cell) => cell.getBoundingClientRect().left)).size <= 1;
+        }),
+      );
+      if (!await sharedColumns()) fail(`geometry ${where}`, 'icons, names, metadata and connection columns must align across rows');
+
+      await field.fill('archive');
+      const archive = /^Resource: archive-index-compaction-controller-/;
+      await page.getByRole('option', { name: archive }).waitFor({ timeout: 2_500 });
+      const named = (await readRows()).find((row) => archive.test(row.label));
+      if (named === undefined || !named.fits || named.clipped.length !== 0) {
+        fail(`geometry ${where}`, `long name and short metadata must fit together: ${JSON.stringify(named)}`);
       }
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `palette-${scene}-long-name-${engine}-${viewportName}.png`) });
+
+      await field.fill('oversized');
+      const oversized = scoped ? /^Resource: oversized-north-/ : /^Resource: oversized-remote-/;
+      await page.getByRole('option', { name: oversized }).waitFor({ timeout: 2_500 });
+      const oversizedRows = await readRows();
+      const long = oversizedRows.find((row) => oversized.test(row.label));
+      const clipped = ['text', 'resource-kind', 'resource-scope', ...(scoped ? [] : ['resource-connection'])];
+      if (long === undefined || !long.fits || clipped.some((part) => !long.clipped.some(([name, mode]) => name === part && mode === 'ellipsis'))) {
+        fail(`geometry ${where}`, `long resource metadata must ellipsize without overlapping its name: ${JSON.stringify(long)}`);
+      }
+      const mixed = oversizedRows.find((row) => row.label.startsWith('Resource: oversized-kind,'));
+      if (mixed === undefined || !mixed.fits || mixed.clipped.length !== 1 || !mixed.clipped.some(([part, mode]) => part === 'resource-kind' && mode === 'ellipsis')) {
+        fail(`geometry ${where}`, `an oversized kind must not hide its short scope: ${JSON.stringify(mixed)}`);
+      }
+
+      await page.getByRole('tab', { name: 'Go to' }).click();
+      await field.fill('widget');
+      await page.locator('[data-palette-part="group"]').nth(1).waitFor({ timeout: 2_500 });
+      if (!await sharedColumns()) fail(`geometry ${where}`, 'metadata must also align across result groups');
+
       if (viewport.width < 752) {
         const frame = await page.locator('[data-palette-part="frame"]').boundingBox();
-        const field = await page.locator('[data-palette-part="input"]').boundingBox();
-        if (frame.x !== 16 || frame.width !== viewport.width - 32 || field.x + field.width > frame.x + frame.width) {
+        const inputBox = await field.boundingBox();
+        if (frame.x !== 16 || frame.width !== viewport.width - 32 || inputBox.x + inputBox.width > frame.x + frame.width) {
           fail(`geometry ${where}`, 'narrow palette needs working input and an inset on both edges');
         }
       }
