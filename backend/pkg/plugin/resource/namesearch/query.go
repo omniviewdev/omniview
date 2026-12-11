@@ -171,71 +171,110 @@ func parseText(text string) (parsedText, bool) {
 		return parsed, false
 	}
 	text = strings.TrimSpace(text)
-	var name strings.Builder
-	// Keep a source span for adjacent unquoted name atoms.
-	var start, end int
-	var afterFilter bool
+	var name nameText
 	for rest := text; rest != ""; {
-		atom, trailing := cutWord(rest)
-		label, value, hasColon := strings.Cut(atom, ":")
-		f, known := qualifier(label)
-		switch {
-		case hasColon && known:
-			if strings.HasPrefix(value, `"`) {
-				var ok bool
-				value, trailing, ok = quoted(rest[len(label)+1:])
-				if !ok {
-					return parsed, false
-				}
-			}
-			if !parsed.setFacet(f, fold(value)) {
+		atom, trailing, ok := cutQueryAtom(rest)
+		if !ok {
+			return parsed, false
+		}
+		if atom.filter {
+			if !parsed.setFacet(atom.field, fold(atom.value)) {
 				return parsed, false
 			}
-			afterFilter = true
-		default:
-			at := len(text) - len(rest)
-			isQuoted := strings.HasPrefix(atom, `"`)
-			if isQuoted {
-				var ok bool
-				atom, trailing, ok = quoted(rest)
-				if !ok {
-					return parsed, false
-				}
-				for range strings.FieldsSeq(atom) {
-					parsed.nameWords++
-				}
-			} else {
-				parsed.nameWords++
-				if end == 0 {
-					parsed.leading = atom
-				}
-			}
-			if isQuoted || afterFilter || start == end {
-				name.WriteString(text[start:end])
-				if end != 0 {
-					if afterFilter {
-						name.WriteByte(' ')
-					} else {
-						name.WriteString(text[end:at])
-					}
-				}
-				start = at
-			}
-			end = len(text) - len(trailing)
-			if isQuoted {
-				name.WriteString(atom)
-				start = end
-			}
-			afterFilter = false
+			name.afterFilter = true
+		} else {
+			parsed.countName(atom, name.end == 0)
+			name.append(text, len(text)-len(rest), len(text)-len(trailing), atom)
 		}
 		rest = strings.TrimLeftFunc(trailing, unicode.IsSpace)
 	}
-	parsed.text = text[start:end]
-	if name.Len() != 0 {
-		name.WriteString(parsed.text)
-		parsed.text = name.String()
-	}
+	parsed.text = name.finish(text)
 	return parsed, true
+}
+
+func (p *parsedText) countName(atom queryAtom, first bool) {
+	if atom.quoted {
+		for range strings.FieldsSeq(atom.value) {
+			p.nameWords++
+		}
+		return
+	}
+	if first {
+		p.leading = atom.value
+	}
+	p.nameWords++
+}
+
+// nameText uses source spans for adjacent unquoted words. It builds a string
+// only when the name spans more than one run or quoted value.
+type nameText struct {
+	prefix      strings.Builder
+	start, end  int
+	quoted      string
+	afterFilter bool
+}
+
+func (n *nameText) append(text string, start, end int, atom queryAtom) {
+	if !atom.quoted && !n.afterFilter && n.start != n.end {
+		n.end = end
+		return
+	}
+	if n.end != 0 {
+		n.prefix.WriteString(n.tail(text))
+		if n.afterFilter {
+			n.prefix.WriteByte(' ')
+		} else {
+			n.prefix.WriteString(text[n.end:start])
+		}
+	}
+	n.start, n.end = start, end
+	n.afterFilter = false
+	if atom.quoted {
+		n.start = end
+		n.quoted = atom.value
+	}
+}
+
+func (n *nameText) tail(text string) string {
+	if n.start == n.end {
+		return n.quoted
+	}
+	return text[n.start:n.end]
+}
+
+func (n *nameText) finish(text string) string {
+	tail := n.tail(text)
+	if n.prefix.Len() == 0 {
+		return tail
+	}
+	n.prefix.WriteString(tail)
+	return n.prefix.String()
+}
+
+type queryAtom struct {
+	value  string
+	field  field
+	filter bool
+	quoted bool
+}
+
+func cutQueryAtom(text string) (queryAtom, string, bool) {
+	word, trailing := cutWord(text)
+	var atom queryAtom
+	atom.value = word
+	if label, value, hasColon := strings.Cut(word, ":"); hasColon {
+		if f, known := qualifier(label); known {
+			atom.value, atom.field, atom.filter = value, f, true
+			text = text[len(label)+1:]
+		}
+	}
+	atom.quoted = strings.HasPrefix(atom.value, `"`)
+	if !atom.quoted {
+		return atom, trailing, true
+	}
+	var ok bool
+	atom.value, trailing, ok = quoted(text)
+	return atom, trailing, ok
 }
 
 func (p *parsedText) setFacet(f field, value string) bool {
