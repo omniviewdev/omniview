@@ -1,4 +1,4 @@
-import { Icon, KeyHint, KindTile, isIconName, tip, type IconName } from '@omniviewdev/kit';
+import { Icon, KeyHint, KindTile, ResourceGlyph, isIconName, tip, type IconName } from '@omniviewdev/kit';
 import { Fragment } from 'react';
 import type { Label as LabelData, Row as RowData } from '../core/palette';
 import { SubjectGlyph } from '../SubjectGlyph';
@@ -98,16 +98,14 @@ type RowProps = {
   readonly trailing: Trailing | undefined;
 };
 
-function ResourceContext({ context, tile }: { readonly context: NonNullable<RowData['resourceContext']>; readonly tile: RowData['tile'] }) {
-  const { kindLabel, scope, connection } = context;
+function ResourceContext({ context }: { readonly context: NonNullable<RowData['resourceContext']> }) {
+  const { kindLabel, kindVisual, scope, connection } = context;
   return (
     <span className={styles.body} data-palette-part="body" data-resource-context="" data-connection={connection === '' ? undefined : ''}>
       <span className={styles.resourceIdentity} data-palette-part="identity" data-scope={scope === '' ? undefined : ''}>
-        {tile === undefined ? null : (
-          <span className={styles.resourceGlyph} data-palette-part="type-glyph" aria-hidden="true">
-            <Tile tile={tile} />
-          </span>
-        )}
+        <span className={styles.resourceGlyph} data-palette-part="type-glyph" aria-hidden="true">
+          <ResourceGlyph type={kindVisual} fallback={FALLBACK_GLYPH} size={16} />
+        </span>
         <span className={styles.context} data-palette-part="resource-kind" data-ov-clip="">{kindLabel}</span>
         {scope === '' ? null : (
           <>
@@ -149,7 +147,7 @@ export function PaletteRow({ row, id, active, selected, current, trailing }: Row
       data-inert={row.inert ? '' : undefined}
       {...tip(reason)}
     >
-      {tile === undefined || resourceContext !== undefined ? null : (
+      {tile === undefined ? null : (
         <span className={styles.icon} data-palette-part="icon">
           <Tile tile={tile} />
         </span>
@@ -161,7 +159,7 @@ export function PaletteRow({ row, id, active, selected, current, trailing }: Row
       {resourceContext !== undefined ? (
         <>
           {' '}
-          <ResourceContext context={resourceContext} tile={tile} />
+          <ResourceContext context={resourceContext} />
         </>
       ) : row.context.text === '' ? null : (
         <>

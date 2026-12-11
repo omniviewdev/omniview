@@ -109,7 +109,12 @@ export type SearchScope = {
 };
 
 /** Catalog kind and where the resource lives. Empty scope and connection are omitted. */
-type ResourceContext = { readonly kindLabel: string; readonly scope: string; readonly connection: string };
+type ResourceContext = {
+  readonly kindLabel: string;
+  readonly kindVisual: string | undefined;
+  readonly scope: string;
+  readonly connection: string;
+};
 
 /** One thing a provider offers. Everything but `id`, `kind` and `title` is optional; a place has a `route`, a command has a `command`, a tab names its `tab`. */
 export type Candidate = {

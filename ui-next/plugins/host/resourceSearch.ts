@@ -1,4 +1,4 @@
-import { typeVisualKey, type ScopeEntry } from '@omniviewdev/runtime/ui/v1';
+import { resourceVisualKey, typeVisualKey, type ScopeEntry } from '@omniviewdev/runtime/ui/v1';
 import { Call } from '@omniviewdev/runtime/runtime';
 import type { CancellablePromise } from '@wailsio/runtime';
 import { addressOfKey } from '../../graph/route';
@@ -309,10 +309,11 @@ export function observedResourceSource(transport: ObservedResourceTransport, con
           id: hit.handle, kind: 'resource', title: hit.name, openRef: hit.handle, rank,
           resourceContext: {
             kindLabel: hit.kindLabel ?? hit.resourceKey,
+            kindVisual: address === undefined ? undefined : typeVisualKey(address.provider, address.type),
             scope: hit.scopeValue,
             connection: connectionID === undefined ? (connectionName?.(hit.pluginID, hit.connectionID) ?? hit.connectionID) : '',
           },
-          icon: 'box', subject: address === undefined ? undefined : { type: typeVisualKey(address.provider, address.type) },
+          icon: 'box', subject: { visual: resourceVisualKey(hit.addressKey), fallback: 'box' },
         });
       }
 

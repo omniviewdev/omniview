@@ -70,7 +70,7 @@ function Group({ rows, section, active, selected, current, prefix }: GroupProps)
       ) : null}
       <div
         className={styles.rows}
-        data-icon={rows.some((row) => row.tile !== undefined && row.resourceContext === undefined) ? '' : undefined}
+        data-icon={rows.some((row) => row.tile !== undefined) ? '' : undefined}
         data-body={rows.some((row) => row.context.text !== '') ? '' : undefined}
         data-meta={trailing.some((one) => one !== undefined) ? '' : undefined}
       >

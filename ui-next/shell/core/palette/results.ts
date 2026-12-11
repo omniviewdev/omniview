@@ -1,6 +1,6 @@
 import { isObject, strictJson } from '../tabs/json';
 import { normaliseRoute } from '../tabs/route';
-import { normaliseSubject } from '../tabs/subject';
+import { keyFits, member, normaliseSubject } from '../tabs/subject';
 import type { VisualSubject } from '../tabs/types';
 import { highlight, partsOf } from './match';
 import { isOpener, isTone, LIMITS, type Availability, type Chip, type CommandRef, type Into, type Json, type Label, type Range, type ResultKind, type Route, type Row, type RowAction, type RowKind, type SectionId, type TabId, type Tone } from './types';
@@ -191,7 +191,7 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
     kind,
     title,
     context: kindLabel === undefined ? optional(raw.context) : `${kindLabel}${scope === '' ? '' : `, ${scope}`}${connection === '' ? '' : `, ${connection}`}`,
-    ...(kindLabel === undefined ? {} : { resourceContext: Object.freeze({ kindLabel, scope, connection }) }),
+    ...(kindLabel === undefined ? {} : { resourceContext: Object.freeze({ kindLabel, kindVisual: member(metadata?.kindVisual, keyFits), scope, connection }) }),
     matchContext,
     keywords,
     aliases,

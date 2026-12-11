@@ -125,12 +125,13 @@ function resourceHit(handle: string, name: string, resourceKey: string, kindLabe
 }
 
 const brandedResource = resourceHit('assembly-east', 'widget', ASSEMBLY, 'Control Assembly', 'east', 'north');
+const brandedPeer = resourceHit('assembly-peer', 'widget', ASSEMBLY, 'Control Assembly', 'east', 'south');
 
 const resourceHits = [
   brandedResource,
   resourceHit('relay-east', 'widget', RELAY, 'Signal Relay', 'east', 'north'),
   resourceHit('assembly-west', 'widget', ASSEMBLY, 'Control Assembly', 'west', 'north'),
-  resourceHit('assembly-peer', 'widget', ASSEMBLY, 'Control Assembly', 'east', 'south'),
+  brandedPeer,
   resourceHit('unknown-kind', 'widget', UNKNOWN_KIND, ' ', '', 'unlisted'),
   resourceHit('long-identity', long('widget'), ASSEMBLY, long('Assembly'), long('zone'), long('connection')),
 ];
@@ -138,6 +139,7 @@ const visuals = new Map<string, TileVisual>([
   [typeVisualKey(CATALOG, ASSEMBLY), { icon: 'layers', tone: 'blue' }],
   [typeVisualKey(CATALOG, RELAY), { icon: 'network', tone: 'teal' }],
   [resourceVisualKey(brandedResource.addressKey), { icon: 'rocket', tone: 'orange' }],
+  [resourceVisualKey(brandedPeer.addressKey), { icon: 'database', tone: 'purple' }],
 ]);
 const visualSource = { get: (key: string) => visuals.get(key), subscribe: () => () => undefined };
 

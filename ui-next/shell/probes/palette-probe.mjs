@@ -370,17 +370,19 @@ async function observedGeometry(browser, engine, viewportName, viewport, origin)
       const readRows = () => resources.evaluateAll((rows) => rows.map((row) => {
         const part = (name) => row.querySelector(`[data-palette-part="${name}"]`);
         const identity = part('identity');
+        const instance = part('icon');
         const glyph = part('type-glyph');
         const kind = part('resource-kind');
         const scope = part('resource-scope');
         const connection = part('resource-connection');
         const text = part('text');
+        const glyphName = (cell) => cell?.querySelector('svg')?.getAttribute('data-ov-glyph');
         const rowBox = row.getBoundingClientRect();
-        const cells = [text, glyph, kind, scope, connection].filter(Boolean);
+        const cells = [instance, text, glyph, kind, scope, connection].filter(Boolean);
         const boxes = cells.map((cell) => cell.getBoundingClientRect());
         return {
           label: row.getAttribute('aria-label'),
-          metadata: [kind?.textContent, scope?.textContent ?? '', connection?.textContent ?? '', glyph?.querySelector('svg')?.getAttribute('data-ov-glyph')],
+          metadata: [kind?.textContent, scope?.textContent ?? '', connection?.textContent ?? '', glyphName(glyph), glyphName(instance)],
           grouped: [glyph, kind, scope].every((cell) => cell === null || identity?.contains(cell)) && (connection === null || !identity?.contains(connection)),
           fits: boxes.every((box, index) => box.width > 0 && box.left >= rowBox.left && box.right <= rowBox.right && (index === 0 || boxes[index - 1].right <= box.left)),
           clipped: cells.filter((cell) => cell.scrollWidth > cell.clientWidth).map((cell) => getComputedStyle(cell).textOverflow),
@@ -388,18 +390,18 @@ async function observedGeometry(browser, engine, viewportName, viewport, origin)
       }));
       const sets = await readRows();
       const expectations = [
-        ['Control Assembly', 'east', scoped ? '' : 'Northern lab', 'layers'],
-        ['Signal Relay', 'east', scoped ? '' : 'Northern lab', 'network'],
-        ['Control Assembly', 'west', scoped ? '' : 'Northern lab', 'layers'],
+        ['Control Assembly', 'east', scoped ? '' : 'Northern lab', 'layers', 'rocket'],
+        ['Signal Relay', 'east', scoped ? '' : 'Northern lab', 'network', 'box'],
+        ['Control Assembly', 'west', scoped ? '' : 'Northern lab', 'layers', 'box'],
         ...(scoped ? [] : [
-          ['Control Assembly', 'east', 'Southern lab', 'layers'],
-          ['example/undocumented', '', 'unlisted', 'box'],
+          ['Control Assembly', 'east', 'Southern lab', 'layers', 'database'],
+          ['example/undocumented', '', 'unlisted', 'box', 'box'],
         ]),
       ];
-      for (const [kind, scope, connection, glyph] of expectations) {
+      for (const [kind, scope, connection, glyph, instance] of expectations) {
         const label = ['Resource: widget', kind, scope, connection].filter(Boolean).join(', ');
-        const found = sets.filter((row) => row.label === label && row.metadata.every((value, index) => value === [kind, scope, connection, glyph][index]));
-        if (found.length !== 1 || !found[0].grouped) fail(`geometry ${where}`, `expected one ${label} with ${glyph} beside its kind and scope; saw ${JSON.stringify(sets)}`);
+        const found = sets.filter((row) => row.label === label && row.metadata.every((value, index) => value === [kind, scope, connection, glyph, instance][index]));
+        if (found.length !== 1 || !found[0].grouped) fail(`geometry ${where}`, `expected ${label} with ${instance} beside its name and ${glyph} beside its kind; saw ${JSON.stringify(sets)}`);
       }
       if (!sets.every((row) => row.fits)) fail(`geometry ${where}`, 'resource metadata overlaps or escapes its row');
       if (!scoped) {
