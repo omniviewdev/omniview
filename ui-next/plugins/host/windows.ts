@@ -1,8 +1,7 @@
 import type { PanelStore } from '../../shell/core/panel';
-import { newUuid, STATE_VERSION, type PersistedTab, type TabId, type TabPlace, type TabReceiver, type TabRoute, type TabsStore, type TabWindows, type WindowPoint } from '../../shell/core/tabs';
+import { newUuid, STATE_VERSION, type PersistedTab, type TabId, type TabPlace, type TabReceiver, type TabsStore, type TabWindows, type WindowPoint } from '../../shell/core/tabs';
 import { SESSION_VERSION } from '../../shell/session';
 import { MAIN_WINDOW } from '../../shell/session/window';
-import { hostPageOf } from './hostPages';
 
 // A window of the app opening another (ch16 S64, S30), over the host's window service. Only where the app has native windows: a browser serves one window, so there the request is refused with a reason.
 
@@ -50,9 +49,6 @@ const warn = (what: string) => (error: unknown): void => {
 /** What a person is told where the app has no window to open: a browser serves one window. */
 export const NO_WINDOWS = 'A new window opens in the desktop app.';
 
-const WINDOW_LOCAL = 'This page is only available in this window.';
-const windowLocal = (route: TabRoute): boolean => route.kind === undefined && hostPageOf(route)?.transient === true;
-
 /**
  * The tab model with windows, made once where the window's store is made. The model hands `how: 'window'` back because it has no windows (`open.ts`): here a destination opens in a new window that starts with
  * that one tab, and an open singleton moves there (after the window exists, so a failure loses nothing). A tab leaves for another window only once that window has adopted it (`windows`). A last tab that leaves
@@ -93,14 +89,8 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
   });
   report();
 
-  const moveUnavailable = (id: TabId): string | undefined => {
-    const tab = tabs.getSnapshot().tabs[id];
-    if (tab !== undefined && windowLocal(tab.location.route)) {
-      return WINDOW_LOCAL;
-    }
-
-    return tab?.flags.unsaved ? 'Discard the local draft before moving this tab.' : undefined;
-  };
+  const moveUnavailable = (id: TabId): string | undefined =>
+    tabs.getSnapshot().tabs[id]?.flags.unsaved ? 'Discard the local draft before moving this tab.' : undefined;
 
   // The tab leaves only once `send` has put it in the other window: whatever goes wrong leaves it here. A `send` that answers `false` sent nothing, and the tab stays, as does one that changed (or became unsaved) while `send` waited.
   const leave = (id: TabId, send: (tab: PersistedTab) => Promise<unknown>): ReturnType<TabWindows['moveToNew']> => {
@@ -139,8 +129,7 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
   // The service finds the window under the pointer, which marks where the tab would land (`receive`) and answers a drop; the tab leaves this window once that window has taken it. The calls run in order: a move waits for the one before it and is replaced by a newer
   // point, so a drag has one in flight and one waiting at most (HSH-27), and begin, drop and cancel are never skipped. A drop that no window took because none was under the pointer opens a window of its own (S58); one that a window under it refused leaves the tab where it is.
   const dragOut: TabWindows['dragOut'] = (id) => {
-    const tab = tabs.getSnapshot().tabs[id];
-    if (tab === undefined || windowLocal(tab.location.route)) {
+    if (tabs.getSnapshot().tabs[id] === undefined) {
       return undefined;
     }
 
@@ -303,10 +292,6 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
     const result = tabs.open(destination, options);
     if (result.status !== 'window') {
       return result;
-    }
-
-    if (windowLocal(result.route)) {
-      return { status: 'refused', reason: 'unavailable', message: WINDOW_LOCAL };
     }
 
     if (result.existing === undefined) {

@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -53,37 +54,147 @@ func TestObservedSearchFinitePageIsWindowScopedAndNeverQueriesUpstream(t *testin
 		require.NoError(t, err)
 	}
 	before := calls.Load()
-	matches := searchObserved(t, service, "cart", ObservedResourceScope{})
+	firstHint := &ObservedResourceRankingContext{PluginID: "p1", ConnectionID: first.Target.Route.Connection}
+	secondHint := &ObservedResourceRankingContext{PluginID: "p1", ConnectionID: second.Target.Route.Connection}
+	matches := searchObserved(t, service, "cart", ObservedResourceScope{RankingContext: secondHint})
 	require.True(t, matches.Limited)
 	require.Len(t, matches.Hits, 1)
 	require.Equal(t, "Cart", matches.Hits[0].ID)
 	require.Equal(t, "exact", matches.Hits[0].Tier)
-	narrow := searchObserved(t, service, "cart", ObservedResourceScope{ConnectionID: "other", ResourceKey: second.Target.Type, ID: "CartWorker"})
+	unobserved := ObservedResourceScope{RankingContext: &ObservedResourceRankingContext{PluginID: "p1", ConnectionID: "unobserved"}}
+	require.Equal(t, matches, searchObserved(t, service, "cart", unobserved), "ranking context must not acquire new observations")
+	narrow := searchObserved(t, service, "cart", ObservedResourceScope{
+		ConnectionID: "other", ResourceKey: second.Target.Type, ID: "CartWorker", RankingContext: firstHint,
+	})
 	require.Len(t, narrow.Hits, 1, "exact scope must apply before the cap")
 	require.Equal(t, "CartWorker", narrow.Hits[0].ID)
 	require.False(t, narrow.Limited)
+	inline := searchObserved(t, service, "connection:other cart", ObservedResourceScope{RankingContext: firstHint})
+	require.Equal(t, narrow.Hits, inline.Hits, "a typed filter overrides ranking context")
 	require.Empty(t, searchObserved(t, service, "cart", ObservedResourceScope{ID: "cartworker"}).Hits)
 	require.Empty(t, searchObserved(t, service, "search-leak-sentinel", ObservedResourceScope{}).Hits)
-	onlyScope := searchObserved(t, service, "", ObservedResourceScope{ID: "CartWorker"})
+	onlyScope := searchObserved(t, service, "", ObservedResourceScope{ID: "CartWorker", RankingContext: firstHint})
 	require.Len(t, onlyScope.Hits, 1)
 	require.Equal(t, "CartWorker", onlyScope.Hits[0].ID)
+	var deniedScopes int
 	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {
 		if operation == observedSearchOperation && target.Connection == first.Target.Route.Connection {
+			deniedScopes++
 			return resourcev2.NewError("FORBIDDEN", "Revoked source scope.")
 		}
 		return nil
 	}))
-	remaining := searchObserved(t, service, "cart", ObservedResourceScope{})
+	require.Empty(t, searchObserved(t, service, " \t", ObservedResourceScope{RankingContext: firstHint}).Hits)
+	require.Zero(t, deniedScopes, "ranking context alone must not search or re-admit observed routes")
+	remaining := searchObserved(t, service, "cart", ObservedResourceScope{RankingContext: firstHint})
 	require.Len(t, remaining.Hits, 1)
 	require.Equal(t, "CartWorker", remaining.Hits[0].ID, "revoked exact match cannot consume the result cap")
 	otherWindow := NewObservedResourceSearch(ctrl, invocation.NewScope(invocation.TrustedUI))
-	require.Empty(t, searchObserved(t, otherWindow, "cart", ObservedResourceScope{}).Hits)
+	require.Empty(t, searchObserved(t, otherWindow, "cart", ObservedResourceScope{RankingContext: firstHint}).Hits)
 	_, err := otherWindow.ResolveObservedResource(t.Context(), matches.Hits[0].Handle)
 	require.Error(t, err)
-	_, err = NewObservedResourceSearch(ctrl, invocation.NewScope(invocation.ExternalAgent)).SearchObservedResources(t.Context(), "cart", 10, ObservedResourceScope{})
+	_, err = NewObservedResourceSearch(ctrl, invocation.NewScope(invocation.ExternalAgent)).SearchObservedResources(t.Context(), "cart", 1, ObservedResourceScope{RankingContext: firstHint})
 	require.Error(t, err)
 	require.Equal(t, before, calls.Load(), "search, including rejected calls, must use only local observations")
 	require.Empty(t, provider.opens, "search may not start a watch")
+}
+
+func TestObservedSearchRanksExactObservedRouteAndScope(t *testing.T) {
+	const kind = "native::Pod"
+	ctrl, _ := newTestControllerWithEmitter(t)
+	owner := invocation.NewScope(invocation.TrustedUI)
+	service := NewObservedResourceSearch(ctrl, owner)
+	for _, pluginID := range []string{"p1", "p2"} {
+		registerMockPlugin(ctrl, pluginID, observedSearchRankingProvider(pluginID, kind))
+		for _, connection := range []string{"conn-1", "CONN-1"} {
+			target := admittedReadTarget(t, ctrl, pluginID, connection, kind)
+			_, err := ctrl.Enumerate(owner.Context(t.Context()), pluginID, HostEnumerateRequest{
+				TargetID: target.TargetID, Request: resourcev2.EnumerateRequest{Target: target.Target, PageSize: 2},
+			})
+			require.NoError(t, err)
+		}
+	}
+
+	const hitCount = 8
+	allHits := func(scope ObservedResourceScope) []ObservedResourceHit {
+		t.Helper()
+		found, err := service.SearchObservedResources(t.Context(), "cart", hitCount, scope)
+		require.NoError(t, err)
+		require.False(t, found.Limited)
+		return found.Hits
+	}
+	baseline := allHits(ObservedResourceScope{})
+	require.Len(t, baseline, hitCount)
+	for _, preferred := range baseline {
+		hint := &ObservedResourceRankingContext{
+			PluginID: preferred.PluginID, ConnectionID: preferred.ConnectionID,
+			ScopeDimension: "namespace", ScopeValue: preferred.ScopeValue,
+		}
+		scope := ObservedResourceScope{RankingContext: hint}
+		// The other scope on this route comes second. Partial route matches
+		// elsewhere remain in baseline order.
+		want := make([]ObservedResourceHit, 0, hitCount)
+		want = append(want, preferred)
+		for _, hit := range baseline {
+			if hit.PluginID == preferred.PluginID && hit.ConnectionID == preferred.ConnectionID && hit.Handle != preferred.Handle {
+				want = append(want, hit)
+			}
+		}
+		for _, hit := range baseline {
+			if hit.PluginID != preferred.PluginID || hit.ConnectionID != preferred.ConnectionID {
+				want = append(want, hit)
+			}
+		}
+		require.Equal(t, want, allHits(scope))
+		capped := searchObserved(t, service, "cart", scope)
+		require.Equal(t, want[:1], capped.Hits, "context must rank before the result cap")
+
+		firstOnRoute := slices.IndexFunc(baseline, func(hit ObservedResourceHit) bool {
+			return hit.PluginID == preferred.PluginID && hit.ConnectionID == preferred.ConnectionID
+		})
+		for _, dimension := range []string{"", "region"} {
+			hint.ScopeDimension = dimension
+			routeOnly := searchObserved(t, service, "cart", scope)
+			require.Equal(t, baseline[firstOnRoute:firstOnRoute+1], routeOnly.Hits, "an absent or unrelated dimension must not rank its value")
+		}
+	}
+
+	for _, hint := range []ObservedResourceRankingContext{
+		{PluginID: "p2", ConnectionID: "conn-1 ", ScopeDimension: "namespace", ScopeValue: "east team"},
+		{PluginID: "P2", ConnectionID: "conn-1", ScopeDimension: "namespace", ScopeValue: "east team"},
+		{PluginID: "p2", ScopeDimension: "namespace", ScopeValue: "east team"},
+		{ConnectionID: "conn-1", ScopeDimension: "namespace", ScopeValue: "east team"},
+	} {
+		require.Equal(t, baseline, allHits(ObservedResourceScope{RankingContext: &hint}), "stale and incomplete tuples must be neutral")
+	}
+}
+
+func observedSearchRankingProvider(pluginID, kind string) *mockProvider {
+	return &mockProvider{
+		CatalogFunc: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			catalog := canonicalTestCatalog(pluginID, kind)
+			typ := &catalog.Types[0]
+			typ.IdentityDimensions = []resourcev2.Dimension{{Name: "namespace"}}
+			typ.QueryDimensions = typ.IdentityDimensions
+			typ.Capabilities = []resourcev2.Capability{{
+				Operation: resourcev2.OperationEnumerate,
+				Scope:     resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}},
+			}}
+			return catalog, nil
+		},
+		EnumerateFunc: func(_ context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			scopes := [...]string{"east team", "East team"}
+			records := make([]resourcev2.Record, len(scopes))
+			for i, scope := range scopes {
+				records[i] = sourceTestRecord(request.Target, "Cart", "uid-1")
+				records[i].Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: scope}}
+			}
+			return resourcev2.SourcePage{
+				Records: records, Count: resourcev2.Count{Kind: "exact", Value: new("2")},
+				Coverage: records[0].Coverage, Consistency: resourcev2.ConsistencyBestEffort,
+			}, nil
+		},
+	}
 }
 
 func TestObservedSearchReportsNameWordsAndApprovedScope(t *testing.T) {

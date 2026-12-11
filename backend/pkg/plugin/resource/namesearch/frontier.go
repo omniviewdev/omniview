@@ -12,8 +12,9 @@ const rankedAt = 1024
 // Each bitmap word shares a single mutable ordering of its slots across all
 // postings. The order stores offsets, not copies of rank keys or documents.
 type rankBlock struct {
-	order [blockSlots]uint8
-	count int
+	order       [blockSlots]uint8
+	count       uint8
+	withSignals uint8
 }
 
 func (i *Index) addRank(slot uint32) {
@@ -25,12 +26,15 @@ func (i *Index) addRank(slot uint32) {
 	b := &i.ranks[block]
 	base := slot &^ blockSlotMask
 	e := &i.entries[slot]
-	at := sort.Search(b.count, func(n int) bool {
-		return compareEntries(e, &i.entries[base|uint32(b.order[n])]) < 0
+	at := sort.Search(int(b.count), func(n int) bool {
+		return compareEntries(e, &i.entries[base|uint32(b.order[n])], BaselineProfile) < 0
 	})
 	copy(b.order[at+1:b.count+1], b.order[at:b.count])
 	b.order[at] = uint8(slot & blockSlotMask)
 	b.count++
+	if e.signals != (Signals{Usage: 0, UpdatedAt: 0}) {
+		b.withSignals++
+	}
 }
 
 func (i *Index) removeRank(slot uint32) {
@@ -38,6 +42,9 @@ func (i *Index) removeRank(slot uint32) {
 	at := slices.Index(b.order[:b.count], uint8(slot&blockSlotMask))
 	copy(b.order[at:b.count-1], b.order[at+1:b.count])
 	b.count--
+	if i.entries[slot].signals != (Signals{Usage: 0, UpdatedAt: 0}) {
+		b.withSignals--
+	}
 }
 
 func (b *rankBlock) first(mask uint64) uint32 {
@@ -53,15 +60,122 @@ func (b *rankBlock) first(mask uint64) uint32 {
 	}
 }
 
+// Host ordering ignores legacy signals. Only a block that actually holds a
+// signal needs a separate search of its (at most 64) competitive slots.
+func (i *Index) firstByProfile(block uint32, mask uint64, profile Profile) uint32 {
+	b := &i.ranks[block]
+	base := block << blockShift
+	if profile != HostContextProfile || b.withSignals == 0 {
+		return base | b.first(mask)
+	}
+	best := base | firstSlotOffset(mask)
+	for mask &= mask - 1; mask != 0; mask &= mask - 1 {
+		slot := base | firstSlotOffset(mask)
+		if compareEntries(&i.entries[slot], &i.entries[best], profile) < 0 {
+			best = slot
+		}
+	}
+	return best
+}
+
+// The frontier visits posting blocks in order. Reuse the last position
+// rather than searching the full bitmap again for each block.
+type postingProbe struct {
+	list     *posting
+	nextWord int
+}
+
+func (p *postingProbe) blockMask(block uint32) uint64 {
+	if p.list == nil || p.list.words == nil {
+		return p.list.blockMask(block)
+	}
+	words := p.list.words[p.nextWord:]
+	if len(words) == 0 || block < words[0].index {
+		return 0
+	}
+	// On a dense run the block distance is its offset. Keep a binary
+	// search fallback for holes and jumps in sparse postings.
+	at := int(block - words[0].index)
+	if at >= len(words) || words[at].index != block {
+		var found bool
+		at, found = wordLocation(words, block)
+		if !found {
+			p.nextWord += at
+			return 0
+		}
+	}
+	p.nextWord += at + 1
+	return words[at].mask
+}
+
+type exactFacet struct {
+	include postingProbe
+	exclude postingProbe
+}
+
+func (i *Index) exactFacet(f field, value string) exactFacet {
+	var facet exactFacet
+	switch {
+	case value == "":
+	case value != foldFacet(value):
+		facet.include.list = i.facets[facetKey{f, exactSpelling, value}]
+	default:
+		facet.include.list = i.facets[facetKey{f, foldedSpelling, value}]
+		facet.exclude.list = i.facets[facetKey{f, otherSpelling, value}]
+	}
+	return facet
+}
+
+func (f *exactFacet) blockMask(block uint32) uint64 {
+	mask := f.include.blockMask(block)
+	if mask != 0 {
+		mask &^= f.exclude.blockMask(block)
+	}
+	return mask
+}
+
+type preferredRoute struct {
+	first  exactFacet
+	second exactFacet
+	scope  exactFacet
+}
+
+func (p *preferredRoute) best(block uint32, mask uint64) (uint64, uint8) {
+	route := mask & p.first.blockMask(block)
+	if route == 0 {
+		return mask, 0
+	}
+	route &= p.second.blockMask(block)
+	if route == 0 {
+		return mask, 0
+	}
+	if scope := route & p.scope.blockMask(block); scope != 0 {
+		return scope, hostScopeAffinity
+	}
+	return route, hostRouteAffinity
+}
+
 type rankCursor struct {
 	mask     uint64
 	slot     uint32
 	affinity uint8
 }
 
-// cursor finds the best remaining static rank among candidates with the most
-// context matches in a block. Each preferred facet contributes at most once.
-func (r *retrieval) cursor(block uint32, mask uint64) rankCursor {
+// cursor bounds every remaining slot in a block using the same affinity
+// and tie order as collection.
+func (r *retrieval) cursor(block uint32, mask uint64, route *preferredRoute) rankCursor {
+	var top uint64
+	var affinity uint8
+	if r.plan.profile == HostContextProfile {
+		top, affinity = route.best(block, mask)
+	} else {
+		top, affinity = r.bestFoldedAffinity(block, mask)
+	}
+	return rankCursor{mask: mask, slot: r.index.firstByProfile(block, top, r.plan.profile), affinity: affinity}
+}
+
+// Each preferred facet contributes at most one point of baseline affinity.
+func (r *retrieval) bestFoldedAffinity(block uint32, mask uint64) (uint64, uint8) {
 	var atLeast [fieldCount + 1]uint64
 	atLeast[0] = mask
 	var count uint8
@@ -76,25 +190,21 @@ func (r *retrieval) cursor(block uint32, mask uint64) rankCursor {
 	for atLeast[count] == 0 {
 		count--
 	}
-	return rankCursor{
-		mask:     mask,
-		slot:     block<<blockShift | r.index.ranks[block].first(atLeast[count]),
-		affinity: count,
-	}
+	return atLeast[count], count
 }
 
 func (r *retrieval) better(a, b rankCursor) bool {
 	if a.affinity != b.affinity {
 		return a.affinity > b.affinity
 	}
-	return compareEntries(&r.index.entries[a.slot], &r.index.entries[b.slot]) < 0
+	return compareEntries(&r.index.entries[a.slot], &r.index.entries[b.slot], r.plan.profile) < 0
 }
 
 // Earlier tiers are already covered. Assuming this candidate matches the
 // current tier gives an upper bound on what it can still add to the heap.
 func (r *retrieval) competitive(c rankCursor) bool {
 	return len(r.out.hits) < r.out.limit ||
-		Compare(r.index.entries[c.slot].hit(r.tier, int(c.affinity)), r.out.hits[0]) < 0
+		Compare(r.index.entries[c.slot].hit(r.tier, c.affinity, r.plan.profile), r.out.hits[0]) < 0
 }
 
 func (r *retrieval) siftDown(at int) {
@@ -113,6 +223,7 @@ func (r *retrieval) siftDown(at int) {
 }
 
 func (r *retrieval) visitRanked(driver, anchor *posting, implied bool, match postingMatch) bool {
+	route := r.route
 	for words := driver.words; len(words) != 0; {
 		left := maxPostingVisits - r.steps
 		if left == 0 {
@@ -132,7 +243,7 @@ func (r *retrieval) visitRanked(driver, anchor *posting, implied bool, match pos
 			if mask == 0 {
 				continue
 			}
-			if candidate := r.cursor(w.index, mask); r.competitive(candidate) {
+			if candidate := r.cursor(w.index, mask, &route); r.competitive(candidate) {
 				r.frontier = append(r.frontier, candidate)
 			}
 		}
@@ -184,7 +295,9 @@ func (r *retrieval) drainFrontier(implied bool) bool {
 		}
 		c.mask &^= uint64(1) << (c.slot & blockSlotMask)
 		if c.mask != 0 {
-			r.frontier[0] = r.cursor(c.slot>>blockShift, c.mask)
+			// The heap is not in block order, so start a fresh probe.
+			route := r.route
+			r.frontier[0] = r.cursor(c.slot>>blockShift, c.mask, &route)
 		} else {
 			last := len(r.frontier) - 1
 			r.frontier[0] = r.frontier[last]

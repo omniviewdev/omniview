@@ -20,11 +20,29 @@ async function observeRoles(page) {
     throw new Error(`ClusterRoles unavailable in the resource tree:\n${await tree.ariaSnapshot()}`, { cause: error });
   }
   await page.getByRole('region', { name: /^Cluster ?Roles$/i }).locator('tbody:not([aria-hidden=true]) tr:not([data-ov-placeholder]) td').first().waitFor();
+  const href = await page.getByRole('link', { name, exact: true }).getAttribute('href');
+  assert(href?.startsWith('#/'), 'role list must declare a native detail destination');
   await tree.getByRole('treeitem', { name: 'Overview', exact: true }).click();
+  return href;
+}
+
+async function verifyNativeRole(page, href) {
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  const route = new URL(href.slice(1), page.url());
+  assert.equal(route.pathname, '/kubernetes/clusterrole');
+  await page.getByRole('tab', { name: 'Permissions' }).waitFor({ timeout: 8000 }).catch(async (cause) => {
+    throw new Error(`Expected native route ${href}; browser ${page.url()}\n${await page.locator('body').ariaSnapshot()}`, { cause });
+  });
+  await page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab', { selected: true }).filter({ hasText: name }).waitFor();
+  const permissions = page.getByRole('tab', { name: 'Permissions' });
+  await permissions.click();
+  await page.getByRole('tab', { name: 'Permissions', selected: true }).waitFor({ timeout: 5000 }).catch(async (cause) => {
+    throw new Error(`Native Permissions tab did not open:\n${await page.locator('body').ariaSnapshot()}`, { cause });
+  });
 }
 
 async function searchFromOverview(page) {
-  await observeRoles(page);
+  const href = await observeRoles(page);
   await page.keyboard.press(chord);
   const input = page.getByRole('dialog').getByRole('combobox');
   for (const query of [name, 'certifciate controller']) {
@@ -37,43 +55,42 @@ async function searchFromOverview(page) {
       const selected = id && document.getElementById(id);
       return selected && selected.getAttribute('aria-disabled') !== 'true' && selected.textContent.includes(wanted);
     }, name, { timeout: 5000 });
+    assert.equal(await hit.getAttribute('id'), await page.getByRole('option').first().getAttribute('id'), 'best match must be the first visible result');
     const elapsed = await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => {
       resolve(Math.round(performance.now() - performance.getEntriesByName('observed-input').at(-1).startTime));
     })));
     console.log(`${query}: ${await hit.innerText()} (${elapsed} ms, input to observed frame including probe overhead)`);
   }
   await input.press('Enter');
-  await page.getByRole('dialog').waitFor({ state: 'hidden' });
-  await page.getByText('Read-only identity. Verified when opened.').waitFor();
-  await page.getByText(name, { exact: true }).first().waitFor();
-  console.log('Exact and transposed queries selected the expected name; activation displayed its identity.');
+  await verifyNativeRole(page, href);
+  console.log('Enter opened the native ClusterRole page and its Permissions tab.');
 }
 
 async function verifyConnectionIsolation(page, peerName) {
   const landing = page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab', { name: /^Kubernetes(?:,|$)/ });
   const input = page.getByRole('dialog').getByRole('combobox');
-  const copies = page.getByRole('option').filter({ hasText: name }).filter({ hasText: /clusterroles/i });
+  const copies = page.locator('[role="option"][data-kind="resource"]').filter({ hasText: name });
   const peer = copies.filter({ hasText: peerName });
 
   await landing.click();
   await openFromLanding(page, peerName);
-  await observeRoles(page);
+  const href = await observeRoles(page);
   await page.keyboard.press(chord);
   await input.fill(name);
   await peer.waitFor();
   assert.equal(await copies.count(), 1, 'connection chip admitted a foreign result');
 
-  await input.press('Escape');
-  await landing.click();
-  await page.keyboard.press(chord);
+  await input.fill('');
+  await input.press('Backspace');
+  await input.press('Backspace');
   await input.fill(name);
   await copies.nth(1).waitFor();
   assert.equal(await copies.count(), 2, 'unscoped search must preserve both connection identities');
-  await peer.click();
-  await page.getByRole('dialog').waitFor({ state: 'hidden' });
-  await page.getByText('Read-only identity. Verified when opened.').waitFor();
-  await page.locator('[data-ov-part=value]:visible').filter({ hasText: peerName }).first().waitFor();
-  console.log('Two observed connections: scoped search returned one copy, global search returned both, and the selected connection opened.');
+  assert((await copies.first().innerText()).includes(peerName), 'global exact-name ties must prefer the active connection');
+  await input.press('Enter');
+  await verifyNativeRole(page, href);
+  await page.locator('[data-shell-part=lane]').getByText(peerName, { exact: true }).waitFor();
+  console.log('Scoped search returned one role. Global search returned both and opened the active connection’s native role page.');
 }
 
 const browser = await launchBrowser();

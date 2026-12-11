@@ -9,15 +9,15 @@ import (
 )
 
 type ranking struct {
-	context   int
+	context   uint8
 	signals   Signals
 	length    int
 	name      string
 	stableKey string
 }
 
-// Compare orders hits by tier, affinity to the requested context, usage,
-// update time, name length, folded name, stable key, and ID, in that order.
+// Compare orders hits from the same query by tier, context affinity, any
+// profile-specific signals, name length, folded name, stable key, then ID.
 func Compare(a, b Hit) int {
 	if n := cmp.Compare(priority(a.Tier), priority(b.Tier)); n != 0 {
 		return n
@@ -28,8 +28,8 @@ func Compare(a, b Hit) int {
 	return compareTies(a, b)
 }
 
-func compareEntries(a, b *entry) int {
-	return compareTies(a.hit("", 0), b.hit("", 0))
+func compareEntries(a, b *entry, profile Profile) int {
+	return compareTies(a.hit("", 0, profile), b.hit("", 0, profile))
 }
 
 func compareTies(a, b Hit) int {
@@ -83,7 +83,7 @@ func priority(t Tier) int {
 	}
 }
 
-func (p *queryPlan) rank(e *entry) (Hit, bool) {
+func (p *queryPlan) rank(e *entry, affinity uint8) (Hit, bool) {
 	tier := matchText(e, &p.primary)
 	if p.implied != "" && priority(tier) > priority(TokenPhrase) && e.hasFacet(p.implied) {
 		alt := matchText(e, &p.alternate)
@@ -98,21 +98,47 @@ func (p *queryPlan) rank(e *entry) (Hit, bool) {
 		var noHit Hit
 		return noHit, false
 	}
-	affinity := 0
-	for f, preferred := range p.context {
-		if preferred != "" && e.has(field(f), preferred) {
-			affinity++
+	if p.profile != HostContextProfile {
+		// Baseline counts folded facets independently. Host affinity has
+		// already been computed from the byte-exact route, without aliases.
+		for f, preferred := range p.context {
+			if preferred != "" && e.has(field(f), preferred) {
+				affinity++
+			}
 		}
 	}
-	return e.hit(tier, affinity), true
+	return e.hit(tier, affinity, p.profile), true
 }
 
-func (e *entry) hit(tier Tier, affinity int) Hit {
+func (e *entry) hit(tier Tier, affinity uint8, profile Profile) Hit {
+	var signals Signals
+	if profile != HostContextProfile {
+		signals = e.signals
+	}
 	return Hit{
 		ID:   e.id,
 		Tier: tier,
-		rank: ranking{context: affinity, signals: e.signals, length: e.length, name: e.name, stableKey: e.stableKey},
+		rank: ranking{context: affinity, signals: signals, length: e.length, name: e.name, stableKey: e.stableKey},
 	}
+}
+
+const (
+	hostRouteAffinity = 1
+	hostScopeAffinity = 2
+)
+
+func (h HostContext) hasRoute() bool {
+	return h.Plugin != "" && h.Connection != ""
+}
+
+func (h HostContext) affinity(raw HostContext) uint8 {
+	if h.Plugin != raw.Plugin || h.Connection != raw.Connection {
+		return 0
+	}
+	if h.Scope != "" && h.Scope == raw.Scope {
+		return hostScopeAffinity
+	}
+	return hostRouteAffinity
 }
 
 func matchText(e *entry, n *needle) Tier {
@@ -227,13 +253,24 @@ func oneEdit(a, b string) bool {
 // Select exhaustively ranks distinct candidates from another retrieval engine.
 // It uses the same filters and ranking as Search but does not bound traversal.
 func Select(q Query, candidates iter.Seq[Document]) Result {
-	return SelectAnalyzed(q, func(yield func(CandidateDocument) bool) {
-		for d := range candidates {
-			if !yield(AnalyzeDocument(d)) {
-				return
-			}
+	p := compileQuery(q)
+	if !p.valid {
+		return emptyResult(p.limited, p.nameWords)
+	}
+	var out collector
+	out.limit = p.limit
+	for d := range candidates {
+		e, ok := prepare(d, nil)
+		if !ok || !p.accept(&e) {
+			continue
 		}
-	})
+		var affinity uint8
+		if p.host.hasRoute() {
+			affinity = p.host.affinity(documentHostContext(&d))
+		}
+		out.score(&p, &e, affinity)
+	}
+	return out.result(p.limited, p.nameWords)
 }
 
 // SelectAnalyzed ranks previously analyzed candidates without repeating text
@@ -254,7 +291,11 @@ func SelectAnalyzed(q Query, candidates iter.Seq[CandidateDocument]) Result {
 		if !p.accept(&e) {
 			continue
 		}
-		out.score(&p, &e)
+		var affinity uint8
+		if p.host.hasRoute() {
+			affinity = p.host.affinity(d.hostContext(&e))
+		}
+		out.score(&p, &e, affinity)
 	}
 	return out.result(p.limited, p.nameWords)
 }
@@ -278,9 +319,9 @@ type collector struct {
 	examined int
 }
 
-func (c *collector) score(p *queryPlan, e *entry) {
+func (c *collector) score(p *queryPlan, e *entry, affinity uint8) {
 	c.examined++
-	h, ok := p.rank(e)
+	h, ok := p.rank(e, affinity)
 	if ok {
 		c.add(h)
 	}

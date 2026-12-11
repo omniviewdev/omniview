@@ -1,4 +1,4 @@
-import { scoreTextMatch as scoreCandidate } from '@omniviewdev/kit';
+import { scoreExactTextMatch, scoreTextMatch as scoreCandidate } from '@omniviewdev/kit';
 import { normaliseSubject } from '../tabs/subject';
 import type { VisualSubject } from '../tabs/types';
 import { contextOf, routeKey } from './recents';
@@ -330,18 +330,76 @@ export type Arranged = { readonly sections: readonly Section[]; readonly note: N
 
 type Draft = { id: string; title: string; rows: Row[]; more: number; to: Section['to']; source: string | undefined };
 
-const best = (rows: readonly Row[]): number => rows.reduce((top, row) => (row.inert ? top : Math.max(top, row.score)), 0);
+export const canPreselect = (row: Row): boolean => !row.inert && row.availability.state !== 'unavailable';
+
+type Lane = { readonly order: number; readonly rows: readonly Row[]; at: number; next: Row | undefined };
+
+/** Merge only the displayed hits. Each source still owns the order of its own rows. */
+export function rankAllRows(input: ComposeInput, sections: readonly Section[], previous: readonly Row[] | undefined): Row[] {
+  const blocked: Row[] = [];
+  const controls: Row[] = [];
+  const advance = (lane: Lane): Row | undefined => {
+    for (let row = lane.rows[lane.at]; row !== undefined; row = lane.rows[lane.at]) {
+      lane.at += 1;
+      if (row.kind === 'more') {
+        controls.push(row);
+      } else if (canPreselect(row)) {
+        return row;
+      } else {
+        blocked.push(row);
+      }
+    }
+
+    return undefined;
+  };
+
+  const lanes = sections.map(({ id, rows }): Lane => {
+    const lane: Lane = { order: defaultOrder(id, input.entries), rows, at: 0, next: undefined };
+    lane.next = advance(lane);
+    return lane;
+  });
+  const exact = scoreExactTextMatch(input.words.length);
+  const exactResource = (row: Row): number => (row.kind === 'resource' && row.score === exact ? 1 : 0);
+  const rows: Row[] = [];
+  while (true) {
+    let lead: Lane | undefined;
+    for (const lane of lanes) {
+      const row = lane.next;
+      if (row !== undefined && (lead?.next === undefined || (
+        row.score - lead.next.score || exactResource(row) - exactResource(lead.next) || lead.order - lane.order
+      ) > 0)) {
+        lead = lane;
+      }
+    }
+
+    if (lead?.next === undefined) {
+      break;
+    }
+
+    rows.push(lead.next);
+    lead.next = advance(lead);
+  }
+
+  rows.push(...blocked, ...controls);
+  if (previous !== undefined) {
+    // The user has moved. Keep the visible rows in place and add new hits below them.
+    const position = new Map<string, number>();
+    previous.forEach((row, index) => position.set(row.id, index));
+    rows.sort((a, b) => (position.get(a.id) ?? Number.POSITIVE_INFINITY) - (position.get(b.id) ?? Number.POSITIVE_INFINITY) || 0);
+  }
+
+  return rows;
+}
 
 /**
- * The sections in their order, bounded to 50 rows, with the "N more" rows, and what an empty or a failed search shows. With a query the section that holds the best match leads (SE1); a
- * section that only holds rows of an earlier query does not lead, and equal sections keep the default order, so a source that answers late never passes one that matches as well.
+ * The sections in order, bounded to 50 rows, with the "N more" rows and any empty state. The leading usable row sets a section's rank; equal sections keep the default order (SE1).
  * `pinned` is the order the user has the list in: once they have moved to a row it is kept, and a section that is new comes after them (S71: the list does not move under the cursor).
  */
 export function arrange(input: ComposeInput, fixed: readonly Section[], dynamic: readonly Section[], options: { readonly pending: number; readonly pinned: readonly string[] | undefined }): Arranged {
   const groups = [...fixed, ...dynamic].filter((made) => made.rows.length > 0);
-  const lead = new Map(groups.map((made) => [made.id, input.words.length === 0 ? 0 : best(made.rows)]));
+  const lead = new Map(groups.map((made) => [made, input.words.length === 0 ? 0 : made.rows.find(canPreselect)?.score ?? Number.NEGATIVE_INFINITY]));
   const { pinned } = options;
-  const compare = (a: Section, b: Section): number => (lead.get(b.id) ?? 0) - (lead.get(a.id) ?? 0) || defaultOrder(a.id, input.entries) - defaultOrder(b.id, input.entries);
+  const compare = (a: Section, b: Section): number => (lead.get(b) ?? 0) - (lead.get(a) ?? 0) || defaultOrder(a.id, input.entries) - defaultOrder(b.id, input.entries);
   groups.sort((a, b) => {
     const [pa, pb] = [pinned?.indexOf(a.id) ?? -1, pinned?.indexOf(b.id) ?? -1];
     return pa >= 0 || pb >= 0 ? (pa < 0 ? Number.POSITIVE_INFINITY : pa) - (pb < 0 ? Number.POSITIVE_INFINITY : pb) || compare(a, b) : compare(a, b);

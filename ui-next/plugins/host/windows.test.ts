@@ -2,11 +2,9 @@ import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { createPanelStore } from '../../shell/core/panel';
 import { boot, cloudPage, hostPage, type Harness } from '../../shell/core/tabs/testing';
 import { checkInvariants, STATE_VERSION as TABS_VERSION, type TabReceiver, type TabsStore } from '../../shell/core/tabs';
-import { tabCommands } from '../../shell/tabs/commands';
 import type { PluginEntry } from './pluginStore';
 import { createConnectionActions } from './connections/actions';
 import type { ConnectionsStore } from './connections/store';
-import { registerHostPage } from './hostPages';
 import { withWindows, type WindowService } from './windows';
 
 // A window opening another, over the host's window service (a recording stand-in, so what is under test is what the host asks of it and what the model does with the answer).
@@ -121,8 +119,6 @@ function world(name = 'main', panel = createPanelStore(), events = bus(), listed
 
 const sessionOf = (text: string | undefined) => JSON.parse(text ?? 'null') as { version: number; tabs: { version: number; active: string; tabs: Array<{ id: string; route: unknown }> } };
 const sidebarView = { kind: 'extension-view', plugin: 'cloud', point: 'tools', offer: 'peer/manager', connection: 'west' } as const;
-const localPage = hostPage('window-local');
-registerHostPage({ id: 'window-local', title: 'Window-local page', icon: 'box', transient: true, Page: () => null });
 
 // The stand-in service answers at once, so what the host does after an answer has happened within a few microtask turns (a drag that ends in a window of its own takes some tens).
 const settled = async () => {
@@ -130,32 +126,6 @@ const settled = async () => {
     await Promise.resolve();
   }
 };
-
-describe('window-local tabs', () => {
-  it('refuses both fresh and singleton window opens, menu moves and drag transfer without losing the source tab', async () => {
-    const listed = [{ name: 'main', kind: 'workspace' }, { name: 'window-2', kind: 'workspace' }];
-    const { h, service, tabs } = world('main', createPanelStore(), bus(), listed);
-    await settled();
-
-    expect(tabs.open(localPage, { how: 'window' })).toMatchObject({ status: 'refused' });
-    const id = h.open(localPage, { how: 'new' });
-    expect(tabs.open(localPage, { how: 'window' })).toMatchObject({ status: 'refused' });
-    const commands = tabCommands({ tabs, platform: 'mac', native: true }, id);
-    const reason = 'This page is only available in this window.';
-    expect(commands['move-new'].unavailable).toBe(reason);
-    expect(commands['move-to'].unavailable).toBe(reason);
-    expect(commands['move-new'].run()).toMatchObject({ status: 'refused', message: reason });
-    expect(commands['move-to'].run('window-2')).toMatchObject({ status: 'refused', message: reason });
-    expect(tabs.windows?.dragOut(id)).toBeUndefined();
-    await settled();
-
-    expect(service.open).not.toHaveBeenCalled();
-    expect(service.emit).not.toHaveBeenCalled();
-    expect(service.beginDrag).not.toHaveBeenCalled();
-    expect(h.active()).toBe(id);
-    expect(h.ids()).toContain(id);
-  });
-});
 
 describe('how: window in a native window', () => {
   it('opens one window of the workspace with a session of one tab at the route, and leaves this window as it was', () => {
@@ -711,21 +681,6 @@ describe('a tab dragged out of the strip over another window (the service\'s dra
     expect(drag.log).toEqual(['begin', 'move', 'cancel']);
     expect(here.h.ids()).toContain(id);
     expect(there.h.ids()).toEqual(['t1']);
-  });
-
-  it('cancels a drag if its tab navigates to a window-local page before the drop', async () => {
-    const { here, there, drag, id, start } = crossing();
-    const way = start();
-    way?.move(500, 20);
-    await settled();
-    expect(here.tabs.navigate(id, localPage).status).toBe('done');
-    way?.drop(500, 20);
-    await settled();
-
-    expect(drag.log).toEqual(['begin', 'move', 'cancel']);
-    expect(here.h.ids()).toContain(id);
-    expect(there.h.ids()).not.toContain(id);
-    expect(here.service.open).not.toHaveBeenCalled();
   });
 
   it('sends one move at a time, and a newer point replaces the one that waits: 1000 moves while one is in flight make at most two calls, and begin and drop reach the service in order (HSH-27)', async () => {

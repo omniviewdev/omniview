@@ -147,6 +147,24 @@ func timeTrace(a arm, trace []fixture.Trial, rounds, limit int, samples []sample
 	return samples, nil
 }
 
+func measureWarmQueries(a arm, trace []fixture.Trial, rounds, limit int) ([]sample, phaseCost, error) {
+	samples := make([]sample, 0, rounds*len(trace))
+	var cost phaseCost
+	for _, t := range trace {
+		t.Query.Limit = limit
+		if _, err := a.search(t.Query); err != nil {
+			return nil, cost, err
+		}
+	}
+	runtime.GC()
+	warm := startPhase()
+	samples, err := timeTrace(a, trace, rounds, limit, samples)
+	if err == nil {
+		cost = warm.finish(len(samples))
+	}
+	return samples, cost, err
+}
+
 func attachLatency(out []trialMetrics, samples []sample, limit int) {
 	times := make(map[string][]int64, len(out))
 	for _, s := range samples {

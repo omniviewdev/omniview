@@ -45,29 +45,28 @@ function keyInputOf(event: KeyboardEvent, target: 'input' | 'chip', index: numbe
   };
 }
 
-type GroupProps = { readonly section: Section; readonly state: PaletteState; readonly prefix: string };
+type GroupProps = { readonly rows: Section['rows']; readonly section?: Section; readonly state: PaletteState; readonly prefix: string };
 
-/** A section: its heading, which assistive technology reads once as the group's name, and its rows in columns they share. */
-function Group({ section, state, prefix }: GroupProps) {
-  const trailing = section.rows.map((row): Trailing | undefined => trailingOf(row));
-  const headed = section.title !== '';
-  const headingId = domId(prefix, `heading|${section.id}`);
+/** Rows in shared columns, with a named group when they belong to one section. */
+function Group({ rows, section, state, prefix }: GroupProps) {
+  const trailing = rows.map((row): Trailing | undefined => trailingOf(row));
+  const headingId = section === undefined || section.title === '' ? undefined : domId(prefix, `heading|${section.id}`);
   return (
-    <div className={styles.group} role="group" aria-labelledby={headed ? headingId : undefined} aria-label={headed ? undefined : 'Actions'} data-palette-part="group">
-      {headed ? (
+    <div className={styles.group} role={section === undefined ? undefined : 'group'} aria-labelledby={headingId} aria-label={section?.title === '' ? 'Actions' : undefined} data-palette-part="group">
+      {headingId !== undefined ? (
         <div id={headingId} className={styles.label} aria-hidden="true" data-palette-part="label">
           <span className={styles.labelText} dir="auto">
-            {section.title}
+            {section?.title}
           </span>
         </div>
       ) : null}
       <div
         className={styles.rows}
-        data-icon={section.rows.some((row) => row.tile !== undefined) ? '' : undefined}
-        data-body={section.rows.some((row) => row.context.text !== '') ? '' : undefined}
+        data-icon={rows.some((row) => row.tile !== undefined) ? '' : undefined}
+        data-body={rows.some((row) => row.context.text !== '') ? '' : undefined}
         data-meta={trailing.some((one) => one !== undefined) ? '' : undefined}
       >
-        {section.rows.map((row, index) => (
+        {rows.map((row, index) => (
           <PaletteRow key={row.id} row={row} id={domId(prefix, row.id)} active={row.id === state.active} trailing={trailing[index]} />
         ))}
       </div>
@@ -232,6 +231,7 @@ export function PaletteSurface() {
   const panelId = domId(ids, 'kinds-panel');
   const kindBase = domId(ids, 'kinds');
   const sources = state.view === 'sources';
+  const ranked = state.total > 0 && state.kind === 'all' && state.query.trim() !== '';
   const active = state.rows[state.activeIndex];
   const note = noteText(state.note);
   return (
@@ -333,6 +333,7 @@ export function PaletteSurface() {
           )}
           <div
             className={styles.list}
+            data-aligned-columns={state.rows.some((row) => row.contextColumns !== undefined) ? '' : undefined}
             id={listId}
             role="listbox"
             aria-label={sources ? 'Sources' : 'Results'}
@@ -345,8 +346,8 @@ export function PaletteSurface() {
             }}
             onPointerMove={onPointerMove}
           >
-            {state.sections.map((section) => (
-              <Group key={section.id} section={section} state={state} prefix={ids} />
+            {ranked ? <Group rows={state.rows} state={state} prefix={ids} /> : state.sections.map((section) => (
+              <Group key={section.id} rows={section.rows} section={section} state={state} prefix={ids} />
             ))}
           </div>
         </div>

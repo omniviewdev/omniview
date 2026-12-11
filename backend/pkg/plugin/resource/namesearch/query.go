@@ -90,6 +90,8 @@ type queryPlan struct {
 	implied   string
 	filters   []facetKey
 	context   facets
+	profile   Profile
+	host      HostContext
 	allow     func(string) bool
 	limit     int
 	nameWords int
@@ -110,7 +112,12 @@ func compileQuery(q Query) queryPlan {
 	}
 	p.nameWords = parsed.nameWords
 
-	p.allow, p.context, p.limit = q.Allow, foldContext(q.Context), defaultLimit
+	p.allow, p.profile, p.limit = q.Allow, q.Profile, defaultLimit
+	if q.Profile != HostContextProfile {
+		p.context = foldContext(q.Context)
+	} else if q.HostContext.hasRoute() {
+		p.host = q.HostContext
+	}
 	if q.Limit > 0 {
 		p.limit = min(q.Limit, maxLimit)
 	}
@@ -137,10 +144,10 @@ func (p *queryPlan) setFilters(filter Context, inline facets) bool {
 		if v == "" {
 			return false
 		}
-		p.filters = append(p.filters, facetKey{field(f), v})
+		p.filters = append(p.filters, facetKey{field(f), foldedSpelling, v})
 	}
 	for f, value := range inline {
-		key := facetKey{field(f), value}
+		key := facetKey{field(f), foldedSpelling, value}
 		if value != "" && !slices.Contains(p.filters, key) {
 			p.filters = append(p.filters, key)
 		}

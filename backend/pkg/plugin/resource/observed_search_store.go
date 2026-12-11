@@ -565,10 +565,12 @@ func observedSearchName(ref resourcev2.ResourceReference, displayName *string, s
 	return ref.Address.ID
 }
 
+const observedSearchScopeDimension = "namespace"
+
 // The display facet is the previously approved dimension, not arbitrary scope data.
 func observedSearchScopeValue(ref resourcev2.ResourceReference) string {
 	for _, entry := range ref.Address.Scope {
-		if entry.Dimension == "namespace" {
+		if entry.Dimension == observedSearchScopeDimension {
 			return entry.Value
 		}
 	}

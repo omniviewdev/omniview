@@ -463,13 +463,16 @@ export async function plugins({ browser, engine, viewportName, viewport, product
       await sleep(250);
     };
 
-    // The sections with results: a plugin's providers, below the host's, each headed by the plugin's name.
+    // A typed All query shows results from every provider together, without source headings.
     await openPalette(page);
     await typeAndWait(page, 'orders', marked('slow'));
     await sleep(500);
-    const headings = await page.evaluate(() => [...document.querySelectorAll('dialog [data-palette-part="label"]')].map((label) => label.textContent));
-    if (JSON.stringify(headings) !== JSON.stringify(['Seam Fixture · Items', 'Seam Fixture · Slow items', 'Seam Fixture · Bulk items'])) fail(where, `plugins states: the sections are ${JSON.stringify(headings)}, wanted the plugin's three, headed by its name`);
-    found.headings = headings;
+    const ranked = await listOf(page);
+    for (const provider of [SECTION.quick, SECTION.slow, SECTION.big]) {
+      if (!ranked.ids.some((id) => id?.startsWith(provider) && !id.endsWith('|more'))) fail(where, `plugins states: ${provider} has no result in the ranked list: ${JSON.stringify(ranked.ids)}`);
+    }
+    if (await page.locator('dialog [data-palette-part="label"]').count() !== 0) fail(where, 'plugins states: typed All results draw section headings');
+    found.ranked = ranked.ids;
     await check('results');
     await shot('results');
 

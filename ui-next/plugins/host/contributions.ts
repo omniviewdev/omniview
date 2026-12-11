@@ -434,7 +434,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
     // graph-history: remove at publication (`HostPageDefinition.unavailable`).
     restore: (route) => {
       const page = hostPageOf(route);
-      return page?.transient === true || page?.unavailable?.() !== undefined ? false : route;
+      return page?.unavailable?.() !== undefined ? false : route;
     },
     // A saved tab's face, as the host lets it stand: a build before the names saved the key in it, and a tab drawn while its plugin loads must say none (`restoredFace`).
     restoreFace: (face, route) => restoredContext(restoredFace(face, route, names), route, names),

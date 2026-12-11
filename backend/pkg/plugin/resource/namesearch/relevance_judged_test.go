@@ -245,6 +245,59 @@ func TestTopKIsStableWithinTier(t *testing.T) {
 	expectHits(t, i.Search(q), judgment{"prod-update", Exact})
 }
 
+func TestHostContextRanksExactRouteBeforeScopeCollisions(t *testing.T) {
+	docs := []Document{
+		{ID: "a-other-provider", Name: "gateway", Plugin: "other", Connection: "prod", Namespace: "tools", Aliases: Context{Plugin: "cluster"}},
+		{ID: "b-other-connection", Name: "gateway", Plugin: "cluster", Connection: "dev", Namespace: "tools"},
+		{ID: "c-folded-route", Name: "gateway", Plugin: "Cluster", Connection: "prod", Namespace: "tools"},
+		{ID: "d-unscoped", Name: "gateway", Plugin: "cluster", Connection: "prod", Namespace: "Tools", Aliases: Context{Namespace: "tools"}, Signals: Signals{Usage: 300}},
+		{ID: "e-scope-alias", Name: "gateway", Plugin: "cluster", Connection: "prod", Namespace: "workloads", Aliases: Context{Namespace: "tools"}},
+		{ID: "z-in-scope", Name: "gateway", Plugin: "cluster", Connection: "prod", Namespace: "tools"},
+	}
+	i := New()
+	for _, d := range docs {
+		i.Upsert(d)
+	}
+	q := Query{Text: "gateway", Limit: 1, HostContext: HostContext{Plugin: "cluster", Connection: "prod", Scope: "tools"}}
+	expectHits(t, i.Search(q), judgment{"d-unscoped", Exact})
+
+	q.Profile, q.Limit = HostContextProfile, len(docs)
+	q.Context = Context{Plugin: "other"}
+	expectHits(t, i.Search(q),
+		judgment{"z-in-scope", Exact}, judgment{"d-unscoped", Exact}, judgment{"e-scope-alias", Exact},
+		judgment{"a-other-provider", Exact}, judgment{"b-other-connection", Exact}, judgment{"c-folded-route", Exact})
+
+	q.Limit, q.HostContext.Scope = 1, ""
+	expectHits(t, i.Search(q), judgment{"d-unscoped", Exact})
+	q.HostContext.Connection = ""
+	expectHits(t, i.Search(q), judgment{"a-other-provider", Exact})
+	q.HostContext = HostContext{Plugin: "Cluster", Connection: "prod", Scope: "tools"}
+	expectHits(t, i.Search(q), judgment{"c-folded-route", Exact})
+	expectHits(t, Select(q, slices.Values(docs)), judgment{"c-folded-route", Exact})
+}
+
+func TestHostContextPreservesTextTiersAndHardFilters(t *testing.T) {
+	i := New()
+	for _, d := range []Document{
+		{ID: "exact", Name: "gateway", Plugin: "cluster", Connection: "test", Namespace: "tools"},
+		{ID: "prefix", Name: "gateway-backup", Plugin: "cluster", Connection: "prod", Namespace: "tools"},
+		{ID: "typo", Name: "gatxway", Plugin: "cluster", Connection: "prod", Namespace: "tools"},
+		{ID: "filtered", Name: "gateway", Plugin: "cluster", Connection: "test", Namespace: "workloads"},
+		{ID: "denied", Name: "gateway", Plugin: "cluster", Connection: "test", Namespace: "tools"},
+	} {
+		i.Upsert(d)
+	}
+	q := Query{
+		Text: "gateway", Profile: HostContextProfile,
+		HostContext: HostContext{Plugin: "cluster", Connection: "prod", Scope: "tools"},
+		Allow:       func(id string) bool { return id != "denied" },
+	}
+	expectHits(t, i.Search(q), judgment{"exact", Exact}, judgment{"filtered", Exact}, judgment{"prefix", NamePrefix}, judgment{"typo", Typo})
+
+	q.Text, q.Filter, q.Limit = "gateway conn:test", Context{Namespace: "tools"}, 1
+	expectHits(t, i.Search(q), judgment{"exact", Exact})
+}
+
 func TestScopedCandidatesCannotConsumeResultBudget(t *testing.T) {
 	i := New()
 	for n := range maxCandidates + 16 {
@@ -373,6 +426,101 @@ func TestBroadTopKMatchesOracle(t *testing.T) {
 	if !canceled.Limited || len(canceled.Hits) != 0 {
 		t.Fatalf("canceled broad search returned %+v", canceled)
 	}
+}
+
+func TestBroadHostContextTopK(t *testing.T) {
+	i := New()
+	docs := make([]CandidateDocument, 0, maxCandidates+68)
+	base := Document{Name: "runner-gateway-worker", Plugin: "cluster", Connection: "prod", Kind: "Job", Namespace: "tools"}
+	earlyPreferred := base
+	earlyPreferred.ID, earlyPreferred.StableKey = "early-preferred", "1b"
+	i.Upsert(earlyPreferred)
+	docs = append(docs, AnalyzeDocument(earlyPreferred))
+	for n := range maxCandidates + 64 {
+		d := base
+		d.ID = fmt.Sprintf("early-%04d", n)
+		switch n % 5 {
+		case 0:
+			d.Plugin = "Cluster"
+		case 1:
+			d.Connection = "Prod"
+		case 2:
+			d.Plugin, d.Aliases.Plugin = "other", base.Plugin
+		case 3:
+			d.Connection, d.Aliases.Connection = "other", base.Connection
+		default:
+			d.Namespace, d.Aliases.Namespace = "workloads", base.Namespace
+		}
+		i.Upsert(d)
+		docs = append(docs, AnalyzeDocument(d))
+	}
+	routeOnly, scopeSecond, scopeFirst := base, base, base
+	routeOnly.ID, routeOnly.StableKey, routeOnly.Namespace = "route-only", "0", "Tools"
+	scopeSecond.ID, scopeSecond.StableKey, scopeSecond.Signals.Usage = "scope-second", "2", 300
+	scopeFirst.ID, scopeFirst.StableKey = "scope-first", "1"
+	for _, d := range []Document{routeOnly, scopeSecond, scopeFirst} {
+		i.Upsert(d)
+		docs = append(docs, AnalyzeDocument(d))
+	}
+	q := Query{
+		Limit: 4, Profile: HostContextProfile,
+		HostContext: HostContext{Plugin: base.Plugin, Connection: base.Connection, Scope: base.Namespace},
+	}
+	for _, test := range []struct {
+		text string
+		tier Tier
+	}{
+		{base.Name, Exact}, {"runner-gat", NamePrefix}, {"gateway worker", TokenPhrase},
+		{"gateway wor", AllTokens}, {"atewa", Substring}, {"gatxway worker", Typo}, {"kind:job", ContextOnly},
+	} {
+		q.Text = test.text
+		got := i.Search(q)
+		expectHits(t, got, judgment{scopeFirst.ID, test.tier}, judgment{earlyPreferred.ID, test.tier},
+			judgment{scopeSecond.ID, test.tier}, judgment{routeOnly.ID, test.tier})
+		want := SelectAnalyzed(q, slices.Values(docs))
+		if !slices.Equal(got.Hits, want.Hits) || got.Examined >= maxCandidates {
+			t.Fatalf("%q: bounded search = %+v, exhaustive = %+v", q.Text, got, want)
+		}
+	}
+
+	q.Text, q.Limit = base.Name, 1
+	expectHits(t, i.Search(q), judgment{scopeFirst.ID, Exact})
+	i.Remove(earlyPreferred.ID)
+	scopeFirst.Plugin = "Cluster"
+	i.Upsert(scopeFirst)
+	expectHits(t, i.Search(q), judgment{scopeSecond.ID, Exact})
+	scopeSecond.Namespace = "TOOLS"
+	i.Upsert(scopeSecond)
+	expectHits(t, i.Search(q), judgment{routeOnly.ID, Exact})
+
+	i.Remove(routeOnly.ID)
+	reused := routeOnly
+	reused.ID, reused.Plugin, reused.Namespace = "slot-reused", "Cluster", "Tools"
+	i.Upsert(reused)
+	expectHits(t, i.Search(q), judgment{scopeSecond.ID, Exact})
+	q.HostContext.Plugin = "Cluster"
+	expectHits(t, i.Search(q), judgment{scopeFirst.ID, Exact})
+}
+
+func TestHostAffinityReseeksBetweenRankedSources(t *testing.T) {
+	i := New()
+	wantPrefix := "p" + strconv.Itoa(rankedAt-1)
+	for n := range rankedAt {
+		d := Document{ID: "p" + strconv.Itoa(n), Name: "edge-worker", Plugin: "cluster", Connection: "away"}
+		if d.ID == wantPrefix {
+			d.Connection = "here"
+		}
+		i.Upsert(d)
+	}
+	for n := range rankedAt {
+		i.Upsert(Document{ID: "e" + strconv.Itoa(n), Name: "edge", Plugin: "cluster", Connection: "here"})
+	}
+	q := Query{
+		Text: "edge", Limit: 2, Profile: HostContextProfile,
+		HostContext: HostContext{Plugin: "cluster", Connection: "here"},
+		Allow:       func(id string) bool { return id == "e0" || id[0] == 'p' },
+	}
+	expectHits(t, i.Search(q), judgment{"e0", Exact}, judgment{wantPrefix, NamePrefix})
 }
 
 func TestBroadPolicyStillRespectsWorkBound(t *testing.T) {

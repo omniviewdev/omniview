@@ -29,6 +29,7 @@ export type Cand = {
   readonly kind: ResultKind;
   readonly title: string;
   readonly context: string;
+  readonly contextColumns?: Row['contextColumns'];
   readonly matchContext: string | undefined;
   readonly keywords: string;
   /** Other names of the row, apart by spaces: never drawn (match.ts). */
@@ -177,6 +178,9 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
   const aliases = optional(raw.aliases);
   const matchContext = typeof raw.matchContext === 'string' ? raw.matchContext : undefined;
   const shortcut = nonEmpty(raw.shortcut);
+  const columns = openRef !== undefined && Array.isArray(raw.contextColumns) ? raw.contextColumns : undefined;
+  const primary = nonEmpty(columns?.[0]);
+  const secondary = optional(columns?.[1]);
   return Object.freeze({
     key: `${owner.provider}|${id}`,
     id,
@@ -185,7 +189,8 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
     section: owner.section,
     kind,
     title,
-    context: optional(raw.context),
+    context: primary === undefined ? optional(raw.context) : secondary === '' ? primary : `${primary}, ${secondary}`,
+    ...(primary === undefined ? {} : { contextColumns: Object.freeze([primary, secondary] as const) }),
     matchContext,
     keywords,
     aliases,
@@ -276,6 +281,7 @@ export function rowFor(cand: Cand, options: RowOptions): Row {
     noun: cand.noun,
     title: labelOf(cand.title, marks.title),
     context: labelOf(cand.context, marks.context),
+    ...(cand.contextColumns === undefined ? {} : { contextColumns: cand.contextColumns }),
     tile: cand.icon === '' && cand.subject === undefined ? undefined : Object.freeze({ icon: cand.icon, tone: cand.tone, ...(cand.subject === undefined ? {} : { subject: cand.subject }) }),
     plugin: cand.plugin,
     route: cand.route,

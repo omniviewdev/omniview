@@ -8,6 +8,27 @@
 // global versus connection-scoped trials, and process resource costs by phase.
 // Resource costs are phase totals; divide by operations for per-operation cost.
 // Retained heap is Go heap above the loaded corpus after GC, not process RSS.
+//
+// To compare name ranking profiles on one shared Go index:
+//
+//	GOWORK=off GOTOOLCHAIN=local GOMAXPROCS=2 go run -mod=readonly . -context-ranking -short
+//	GOWORK=off GOTOOLCHAIN=local GOMAXPROCS=2 go run -mod=readonly . -context-ranking -size=100000 -rounds=64
+//
+// Reference 100k run: Go 1.27.4 on darwin/arm64, GOMAXPROCS=2, 64 rounds.
+// Both profiles use the same corpus with no usage or recency signals. Arrows
+// show baseline → context. Candidate counts are identical for both profiles.
+//
+//	Trace                    First correct rank  NDCG@10         p95 (µs)       Candidates
+//	Duplicate name           4 → 1               .708 → 1.000    1.63 → 1.83      9
+//	Broad prefix             2 → 1               .710 → .917    57.88 → 66.29    10
+//	Same-tier typo           2 → 1               .710 → 1.000    1.63 → 1.63      2
+//	Strict filter            1 → 1              1.000 → 1.000    1.50 → 1.50      1
+//	Exact vs local typo      1 → 1              1.000 → 1.000    1.38 → 1.58      2
+//	Absent context           1 → 1               .991 → .991     1.88 → 1.88      9
+//
+// Mean NDCG@10 was .853 → .985. Overall p95 was 55.83 → 59.71 µs.
+// Both profiles averaged 5.5 candidates, 5.83 allocations, and 6,078.67 bytes
+// per query. The shared index retained 99,129,008 bytes above the corpus.
 package main
 
 import (
@@ -48,6 +69,16 @@ func (a indexed) upsert(d namesearch.Document) error {
 func (a indexed) remove(id string) error {
 	a.Remove(id)
 	return nil
+}
+
+func buildIndexed(docs []namesearch.Document) (indexed, error) {
+	a := indexed{namesearch.New()}
+	for _, d := range docs {
+		if err := a.upsert(d); err != nil {
+			return indexed{}, err
+		}
+	}
+	return a, nil
 }
 
 type scanEntry struct {
@@ -123,6 +154,7 @@ func run() error {
 	rounds := flag.Int("rounds", 0, "number of timed trace and mutation rounds (0 uses the default)")
 	raw := flag.Bool("raw", false, "include individual warm and mixed query samples")
 	engine := flag.String("arm", "", "run just one arm: scan, go, or bleve")
+	contextRanking := flag.Bool("context-ranking", false, "compare Go ranking profiles on the same judged trace and index")
 	flag.Parse()
 
 	sizes := []int{1000, 20000, 100000}
@@ -143,6 +175,12 @@ func run() error {
 		sizes = []int{*size}
 	} else if *short {
 		sizes = sizes[:1]
+	}
+	if *contextRanking {
+		if *engine != "" || len(sizes) != 1 {
+			return errors.New("-context-ranking requires one corpus size (-short or -size) without -arm")
+		}
+		return benchmarkContextRanking(sizes[0], *rounds, *raw)
 	}
 	if *engine != "" {
 		if !slices.Contains(arms, *engine) || len(sizes) != 1 {
@@ -484,17 +522,16 @@ func memory() runtime.MemStats {
 	return m
 }
 
-func benchmark(name string, size, rounds int, raw bool) error {
-	docs, trace := fixture.Corpus(size), fixture.Trace()
+func benchmarkMetadata(name string, docs []namesearch.Document, rounds int) (map[string]any, error) {
 	hash := sha256.New()
 	enc := json.NewEncoder(hash)
 	for _, d := range docs {
 		if err := enc.Encode(d); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	metadata := map[string]any{
-		"arm": name, "documents": size, "rounds": rounds, "seed": fixture.Seed,
+		"arm": name, "documents": len(docs), "rounds": rounds, "seed": fixture.Seed,
 		"corpus_sha256": fmt.Sprintf("%x", hash.Sum(nil)), "go": runtime.Version(),
 		"os": runtime.GOOS, "arch": runtime.GOARCH, "logical_cpus": runtime.NumCPU(), "gomaxprocs": runtime.GOMAXPROCS(0),
 	}
@@ -510,6 +547,15 @@ func benchmark(name string, size, rounds int, raw bool) error {
 			}
 		}
 	}
+	return metadata, nil
+}
+
+func benchmark(name string, size, rounds int, raw bool) error {
+	docs, trace := fixture.Corpus(size), fixture.Trace()
+	metadata, err := benchmarkMetadata(name, docs, rounds)
+	if err != nil {
+		return err
+	}
 	runtime.GC()
 	build := startPhase()
 	var a arm
@@ -517,17 +563,14 @@ func benchmark(name string, size, rounds int, raw bool) error {
 	case "scan":
 		a = newScan(docs)
 	case "go":
-		candidate := indexed{namesearch.New()}
-		for _, d := range docs {
-			if err := candidate.upsert(d); err != nil {
-				return err
-			}
-		}
-		a = candidate
-	case "bleve":
-		candidate, err := newBleve(docs)
+		a, err = buildIndexed(docs)
 		if err != nil {
 			return err
+		}
+	case "bleve":
+		candidate, buildErr := newBleve(docs)
+		if buildErr != nil {
+			return buildErr
 		}
 		defer candidate.index.Close()
 		a = candidate
@@ -556,21 +599,10 @@ func benchmark(name string, size, rounds int, raw bool) error {
 	metadata["resource_cost"] = costs
 
 	err = func() error {
-		// Prime the index before collecting warm-query samples.
-		samples := make([]sample, 0, rounds*len(trace))
-		for _, t := range trace {
-			t.Query.Limit = primaryLimit
-			if _, err := a.search(t.Query); err != nil {
-				return err
-			}
+		samples, warmCost, warmErr := measureWarmQueries(a, trace, rounds, primaryLimit)
+		if warmErr != nil {
+			return warmErr
 		}
-		runtime.GC()
-		warm := startPhase()
-		samples, err := timeTrace(a, trace, rounds, primaryLimit, samples)
-		if err != nil {
-			return err
-		}
-		warmCost := warm.finish(len(samples))
 		costs["warm_queries"] = warmCost
 		metadata["warm_bytes_per_query"] = float64(warmCost.AllocatedBytes) / float64(len(samples))
 		metadata["warm_allocs_per_query"] = float64(warmCost.Allocations) / float64(len(samples))
