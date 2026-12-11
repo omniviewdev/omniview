@@ -35,7 +35,7 @@ describe('the registries are generated from the part directories', () => {
     const root = await tree([...FOUNDATION, 'components/Zebra/index.ts', 'components/Zebra/Zebra.examples.tsx', 'components/Alpha/index.ts', 'components/Alpha/Alpha.examples.tsx']);
     const layout = await scanLayout(root);
     expect(renderBarrel(layout)).toContain(
-      ['export * from \'./components/Alpha\';', 'export * from \'./components/Zebra\';', 'export type * from \'./shared\';', 'export * from \'./theme\';', ''].join('\n'),
+      ['export * from \'./components/Alpha\';', 'export * from \'./components/Zebra\';', 'export * from \'./shared\';', 'export * from \'./theme\';', ''].join('\n'),
     );
     const registry = renderExamplesRegistry(layout);
     expect(registry).toContain('import * as alphaModule from \'../components/Alpha/Alpha.examples\';');

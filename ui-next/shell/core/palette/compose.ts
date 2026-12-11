@@ -1,8 +1,8 @@
+import { scoreExactTextMatch, scoreTextMatch as scoreCandidate } from '@omniviewdev/kit';
 import { normaliseSubject } from '../tabs/subject';
 import type { VisualSubject } from '../tabs/types';
 import { contextOf, routeKey } from './recents';
 import { rank, type RankSource } from './rank';
-import { exactTitleScore, scoreCandidate } from './match';
 import { AVAILABLE, candidateOf, ownRow, rowFor, type Cand, type Owner } from './results';
 import type { Answer } from './runner';
 import type { SyncReport } from './status';
@@ -357,7 +357,7 @@ export function rankAllRows(input: ComposeInput, sections: readonly Section[], p
     lane.next = advance(lane);
     return lane;
   });
-  const exact = exactTitleScore(input.words.length);
+  const exact = scoreExactTextMatch(input.words.length);
   const exactResource = (row: Row): number => (row.kind === 'resource' && row.score === exact ? 1 : 0);
   const rows: Row[] = [];
   while (true) {

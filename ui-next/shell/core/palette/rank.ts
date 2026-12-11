@@ -1,4 +1,4 @@
-import { scoreCandidate } from './match';
+import { scoreTextMatch as scoreCandidate } from '@omniviewdev/kit';
 import type { Candidate } from './types';
 
 // The ranking of one section's candidates (ch16 SE1): score, then the tie-break below, so the same candidates in the same order give the same list on every machine. The candidates of

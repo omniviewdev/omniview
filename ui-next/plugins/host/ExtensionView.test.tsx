@@ -528,17 +528,16 @@ describe('selected owner sidebar Body', () => {
     const h = await host();
     const caught = vi.fn();
     render(h.frame(), { onCaughtError: caught });
-    expect(await screen.findByText('View unavailable', { selector: 'strong' })).toBeVisible();
-    expect(caught).toHaveBeenCalledOnce();
     const sentence = 'peer › Panel failed in workspace › Tools: private diagnostics';
-    expect(screen.getByText(sentence)).toBeVisible();
+    expect(await screen.findByText(sentence)).toBeVisible();
+    expect(screen.getByText('View unavailable', { selector: 'strong' })).toBeVisible();
+    expect(caught).toHaveBeenCalledOnce();
     expect(recordOf(h.authority, 'panel')?.failure).toMatchObject({ stage: 'render', sentence });
     expect(report).toHaveBeenCalledWith('[extensions] peer/panel at workspace/sidebar', expect.objectContaining({ message: 'private diagnostics' }));
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await screen.findByText('View unavailable', { selector: 'strong' });
+    expect(await screen.findByText(sentence)).toBeVisible();
     expect(caught).toHaveBeenCalledTimes(2);
     expect(native.read).toHaveBeenCalledOnce();
-    expect(screen.getByText(sentence)).toBeVisible();
   });
 
   it('draws the general advice, not a failure, for a view that is withdrawn and not failed', async () => {

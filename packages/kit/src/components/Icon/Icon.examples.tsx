@@ -25,7 +25,7 @@ export const Status = () => (
 // Every glyph of the registry, for review: the test of this file fails when the registry and this list differ.
 const ALL: readonly IconName[] = [
   'activity', 'archive', 'arrow-down', 'arrow-down-to-line', 'arrow-left', 'arrow-right', 'arrow-up', 'arrow-up-wide-narrow', 'beaker', 'bell', 'bell-off', 'blocks', 'bookmark', 'box',
-  'boxes', 'brick-wall', 'calendar-clock', 'case-sensitive', 'check', 'check-check', 'chevron-down', 'chevron-right', 'chevron-up', 'circle', 'circle-check', 'circle-dashed', 'circle-half', 'circle-minus',
+  'boxes', 'brick-wall', 'calendar-clock', 'case-sensitive', 'check', 'check-check', 'chevron-down', 'chevron-right', 'chevron-up', 'circle', 'circle-check', 'circle-dashed', 'circle-dashed-check', 'circle-half', 'circle-minus',
   'clipboard-check', 'clock', 'close', 'code', 'columns', 'copy', 'cpu', 'database', 'dot', 'download', 'ellipsis', 'eraser', 'external-link', 'eye', 'eye-off', 'file-cog', 'filter-x', 'flask-conical',
   'folder', 'folder-plus', 'folder-tree', 'gauge', 'globe', 'grip-vertical', 'hard-drive', 'hard-drive-download', 'history', 'hourglass', 'house', 'info', 'key-round', 'layers', 'layout-grid',
   'layout-list', 'layout-template', 'list-filter', 'list-ordered', 'loader', 'loader-circle', 'lock', 'log-in', 'minus', 'network', 'package', 'paintbrush', 'panel-bottom', 'panel-right-open',

@@ -59,7 +59,7 @@ const RATING_GLYPHS = ['star', 'star-filled'];
 // The access chip: the lock that says an access is read-only (Int UI, 16 artboard, one even-odd ink fill; the mock's LuLock).
 const ACCESS_GLYPHS = ['lock'];
 // The glyphs of the less-text vocabulary: the small i of a details popover, a ring drawn in dashes (named and not recorded), a ring with its right half filled (a record that is partly there) and a filled dot (live). Lucide, 24 artboard, one ink stroke of 2 each; the dot is drawn for the kit.
-const VOCABULARY_GLYPHS = ['circle-dashed', 'circle-half', 'dot', 'info'];
+const VOCABULARY_GLYPHS = ['circle-dashed', 'circle-dashed-check', 'circle-half', 'dot', 'info'];
 
 describe('the glyph registry', () => {
   it('holds the glyphs slices 1a and 1b and the per-kind lists draw, and no other', () => {

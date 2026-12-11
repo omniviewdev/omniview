@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { useState, type ReactElement } from 'react';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
@@ -368,6 +368,7 @@ describe('Matrix headers', () => {
   });
 
   it('previews only the selected relation without taking focus; a press opens its scrollable dialog and Escape returns to the same mark', () => {
+    expectTypeOf<NonNullable<MatrixMark['details']>['values']>().toEqualTypeOf<readonly string[]>();
     const names = ['nightly-reporting', 'on-demand'];
     const limited: MatrixMark = { label: 'Read in two profiles', icon: 'key-round', text: '2', details: { label: 'Profiles', values: names } };
     render(matrix({ cell: (row, column) => row === 'api' && column === 'tls' ? limited : { label: 'Read', icon: 'check' } }));
@@ -398,6 +399,39 @@ describe('Matrix headers', () => {
     fireEvent.pointerOver(screen.getByRole('button', { name: 'First' }), { pointerType: 'mouse' });
     expect(screen.getAllByRole('dialog')).toEqual([screen.getByRole('dialog', { name: 'Last profiles' })]);
     expect(screen.getByRole('dialog', { name: 'Last profiles' }).textContent).toContain('weekly');
+  });
+
+  it('keeps structured details open while a control has focus without stealing focus', () => {
+    vi.useFakeTimers();
+    try {
+      const mark: MatrixMark = {
+        label: 'Grant',
+        detailContent: { label: 'Grant details', render: () => <input aria-label="Grant note" /> },
+      };
+      const other: MatrixMark = { label: 'Other grant', details: { label: 'Other details', values: ['weekly'] } };
+      render(matrix({ cell: (row, column) => row === 'api' && column === 'tls' ? [mark, other] : null }));
+      const trigger = screen.getByRole('button', { name: 'Grant' });
+      expect(screen.queryByRole('textbox', { name: 'Grant note' })).toBeNull();
+      fireEvent.pointerEnter(trigger, { pointerType: 'mouse' });
+      const dialog = screen.getByRole('dialog', { name: 'Grant details' });
+      const input = within(dialog).getByRole('textbox', { name: 'Grant note' });
+      fireEvent.pointerLeave(trigger, { pointerType: 'mouse' });
+      act(() => {
+        input.focus();
+      });
+      fireEvent.pointerLeave(dialog, { pointerType: 'mouse' });
+      fireEvent.pointerOver(screen.getByRole('button', { name: 'Other grant' }), { pointerType: 'mouse' });
+      act(() => {
+        vi.advanceTimersByTime(201);
+      });
+      expect(document.activeElement).toBe(input);
+      expect(screen.getAllByRole('dialog')).toEqual([dialog]);
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('makes a header a link to where it goes, and leaves one with no destination as text', () => {

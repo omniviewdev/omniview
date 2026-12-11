@@ -1,6 +1,7 @@
+import { searchDomId as domId } from '@omniviewdev/kit';
 import { describe, expect, it } from 'vitest';
 import type { Chip } from '../core/palette';
-import { chordGlyphs, chordName, chordText, domId, inputLabel, noteText } from './words';
+import { chordGlyphs, chordName, chordText, inputLabel, noteText } from './words';
 
 // The words and the ids of the palette: how a chord is written for the platform it is pressed on, what the input is called, what an empty list says. One place, so no component builds its own.
 

@@ -1,10 +1,10 @@
+import { scoreExactTextMatch, TEXT_MATCH_MAX_WORDS, TEXT_MATCH_PHRASE_BONUS } from '@omniviewdev/kit';
 import { resourceVisualKey, typeVisualKey, type ScopeEntry } from '@omniviewdev/runtime/ui/v1';
 import { Call } from '@omniviewdev/runtime/runtime';
 import type { CancellablePromise } from '@wailsio/runtime';
 import type { PaletteCandidate, PaletteScope, PaletteSeam, PaletteSource, PaletteStore, Route, TabsStore } from '../../shell';
 import { navigationOrigin, sameRoute, staleOrigin } from '../../shell/core/tabs';
 import { isPlainObject } from '../../shell/core/tabs/json';
-import { exactTitleScore, PHRASE_BONUS } from '../../shell/core/palette/match';
 import { LIMITS, type PaletteState } from '../../shell/core/palette/types';
 import type { DetailPageV1 } from '../contract/v1';
 import type { PluginSource } from './contributions';
@@ -177,7 +177,7 @@ function detailRoute(plugins: PluginSource, { plugin, connection, id, typeKey, s
 
 // Strong name matches beat generic title prefixes (528), but not a whole title (600).
 // A typo beats loose title matches, not a literal substring. The index owns order within Resources.
-const RANK = { exact: exactTitleScore(1), prefix: 576, phrase: 552, tokens: 540, substring: 348, typo: 324, context: 0 } as const;
+const RANK = { exact: scoreExactTextMatch(1), prefix: 576, phrase: 552, tokens: 540, substring: 348, typo: 324, context: 0 } as const;
 const eligibleKind = (kind: PaletteScope['kind']): boolean => kind === 'all' || kind === 'goto';
 
 export function observedResourceSource(transport: ObservedResourceTransport, context: ObservedRankingContextSource, connectionName?: (plugin: string, id: string) => string | undefined): PaletteSource {
@@ -210,7 +210,7 @@ export function observedResourceSource(transport: ObservedResourceTransport, con
       }
 
       const rows: PaletteCandidate[] = [];
-      const terms = Math.min(answer.nameWordCount, LIMITS.words);
+      const terms = Math.min(answer.nameWordCount, TEXT_MATCH_MAX_WORDS);
       const hits: readonly unknown[] = answer.hits;
       for (let index = 0, end = Math.min(hits.length, LIMITS.rowsPerProvider); index < end; index += 1) {
         const hit = readHit(hits[index]);
@@ -219,7 +219,7 @@ export function observedResourceSource(transport: ObservedResourceTransport, con
         }
 
         const perTerm = RANK[hit.tier as keyof typeof RANK];
-        const rank = perTerm * terms + (terms > 1 && perTerm >= RANK.tokens ? PHRASE_BONUS : 0);
+        const rank = perTerm * terms + (terms > 1 && perTerm >= RANK.tokens ? TEXT_MATCH_PHRASE_BONUS : 0);
         rows.push({
           id: hit.handle, kind: 'resource', title: hit.name, openRef: hit.handle, rank,
           contextColumns: [connectionName?.(hit.pluginID, hit.connectionID) ?? hit.connectionID, hit.scopeValue],

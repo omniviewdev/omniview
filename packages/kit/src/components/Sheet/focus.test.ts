@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { opener, restoreFocus, tabStops, wrapTarget } from './focus';
+import { restoreFocus } from '../../shared/restoreFocus';
+import { opener, tabStops, wrapTarget } from './focus';
 
 // Where the focus goes when a sheet opens and when it closes, and what Tab does at the two ends of a sheet. The palette's rule (`ui-next/shell/palette/focus.ts`: the element that had the focus is
 // remembered and given it back when the focus is lost) is the model, with one difference: the kit cannot know the page, so an element that is gone gets nothing and the caller decides.

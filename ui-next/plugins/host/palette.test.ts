@@ -508,7 +508,7 @@ describe('the pages source', () => {
 // `connectionRows`): the title is the kind, the context says where it is, `where(place) = label ? `${connectionId} · ${text}` : text` (the connection first, only when the palette offers the kind for more than one
 // connection and it is not scoped to one; else the group alone: "Workloads"), and the words a row is found by are its keywords. A destination offered twice is one row (`seen` in `gotoCandidates`: "the same destination
 // offered twice is one row that keeps the context and the keywords either one gave"), and an open tab is a row of Tabs besides (its screenshot shows one page under Tabs and again under Go to). What a plugin's own
-// keywords add is the host's: they are names for the page, and the palette ranks a name as it ranks a title (`shell/core/palette/match.ts`).
+// keywords add is the host's: they are names for the page, and the kit's text matcher ranks a name as it ranks a title.
 describe('the pages source: the plugin\'s keywords, where each page says it is, and one row for a route (C1e)', () => {
   const gotoOf = (w: World, query: string): string[] => {
     w.store.setQuery(query);

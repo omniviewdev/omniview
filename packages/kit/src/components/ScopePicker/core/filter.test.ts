@@ -4,8 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { filterOptions } from './filter';
 
-// The picker's filter is the palette's matcher over the labels of the options (core/palette/match.ts is the oracle: its own tests pin the scores). What is proved here is what the filter adds: the order it hands back (best
-// match first, ties in the order the options were given), what it drops, what it leaves alone, and the runs it says to draw.
+// The shared matcher has its own tests. These cover the picker's order, omissions and highlighted runs.
 
 type Option = { readonly id: string; readonly label: string; readonly detail?: string | undefined };
 
@@ -119,7 +118,7 @@ describe('the secondary text of an option', () => {
   });
 });
 
-// The core is framework-free (the palette's purity test is the model): no React, no DOM, no other tree. The only things it takes from outside its own directory are the palette's matcher and the palette's plain types.
+// Keep the picker rules free of React, the DOM and timers.
 describe('the picker core', () => {
   const directory = path.dirname(fileURLToPath(import.meta.url));
   const sources = readdirSync(directory)
@@ -127,13 +126,9 @@ describe('the picker core', () => {
     .map((name) => ({ name, text: readFileSync(path.join(directory, name), 'utf8') }));
   const specifiersOf = (text: string): string[] => [...text.matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+'([^']+)'/g)].map((match) => match[1] ?? '');
 
-  it('has the three pure files it is made of', () => {
-    expect(sources.map((source) => source.name).sort()).toEqual(['filter.ts', 'many.ts', 'place.ts']);
-  });
-
-  it('imports only the palette matcher and the palette types', () => {
+  it('imports only the shared text matcher', () => {
     for (const { name, text } of sources) {
-      const foreign = specifiersOf(text).filter((specifier) => !['../palette/match', '../palette/types'].includes(specifier));
+      const foreign = specifiersOf(text).filter((specifier) => specifier !== '../../../shared/textMatch');
       expect({ name, foreign }).toEqual({ name, foreign: [] });
     }
   });

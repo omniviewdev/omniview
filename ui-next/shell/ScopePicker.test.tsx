@@ -1,12 +1,13 @@
+import type { ScopePickerMany, ScopePickerOption } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ShellPickerOption, ShellScopePicker } from './registration';
+import type { ShellScopePicker } from './registration';
 import { ScopeLane } from './ScopeLane';
 
-// The picker through the face that opens it, over a hand-made `ShellScopePicker`: how it opens, what it draws, and the whole of its keyboard. jsdom has no layout: where the popup stands is core/picker/place.test.ts's, and
-// here only that the component asks with what it measured. The Popover API is the test setup's stand-in, which marks the element it shows.
+// The picker through the header button that opens it. The kit's placement tests cover the geometry; here jsdom only tests how the picker uses its measurements.
+// The Popover API test stand-in marks the element it shows.
 
 // jsdom hides a `[popover]` that no rule shows (its Popover API is the setup's stand-in, which marks an element and shows nothing), and a hidden element is inaccessible to the queries: this is the rule that shows it, as the
 // notification centre's tests have it.
@@ -24,28 +25,38 @@ afterEach(() => {
   shown?.remove();
 });
 
-const OPTIONS: readonly ShellPickerOption[] = [
+const OPTIONS: readonly ScopePickerOption[] = [
   { id: 'north', label: 'north', state: { role: 'healthy', word: 'Connected' } },
   { id: 'south', label: 'south', state: { role: 'stopped', word: 'Disconnected' } },
   { id: 'east', label: 'east', state: { role: 'error', word: 'Connection failed' }, reason: 'certificate has expired' },
 ];
 
-const make = (over: Partial<ShellScopePicker> = {}): ShellScopePicker => ({
+type Single = Extract<ShellScopePicker, { readonly many?: undefined }>;
+type Multiple = Extract<ShellScopePicker, { readonly many: ScopePickerMany }>;
+const BASE = { icon: 'server', options: OPTIONS } as const;
+const make = (over: Partial<Single> = {}): Single => ({
+  ...BASE,
   title: 'Connections',
   placeholder: 'Search connections',
   empty: 'No connections',
-  icon: 'server',
-  options: OPTIONS,
   current: 'north',
   onChoose: vi.fn(),
   ...over,
+});
+const makeMany = (over: Partial<Multiple> = {}): Multiple => ({
+  ...BASE,
+  title: 'Zones',
+  placeholder: 'Search zones',
+  empty: 'No zones',
+  ...over,
+  many: over.many ?? { all: 'All zones', chosen: [], onChange: vi.fn() },
 });
 
 const laneOf = (picker: ShellScopePicker | undefined, text = 'north') => <ScopeLane label="Acme scope" faces={[{ label: 'Connection', icon: 'server', text, picker }]} />;
 
 const face = (): HTMLElement => screen.getByRole('button', { name: /^Connection:/ });
 const input = (): HTMLElement => screen.getByRole('combobox', { name: 'Connections' });
-const popup = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-shell-part="picker"]');
+const popup = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-ov-scope-picker="popup"]');
 const options = (): HTMLElement[] => screen.queryAllByRole('option');
 const names = (): string[] => options().map((option) => option.getAttribute('aria-label') ?? option.textContent);
 const activeText = (): string | null | undefined => document.getElementById(input().getAttribute('aria-activedescendant') ?? '')?.querySelector('[data-ov-clip]')?.textContent;
@@ -59,7 +70,7 @@ async function open(picker: ShellScopePicker = make()) {
 }
 
 /** A list of `count` options, `o0` to `o(count - 1)`, the first of them the current one. */
-const many = (count: number): ShellPickerOption[] => Array.from({ length: count }, (_, at) => ({ id: `o${String(at)}`, label: `o${String(at)}`, state: { role: 'healthy', word: 'Connected' } }));
+const many = (count: number): ScopePickerOption[] => Array.from({ length: count }, (_, at) => ({ id: `o${String(at)}`, label: `o${String(at)}`, state: { role: 'healthy', word: 'Connected' } }));
 
 describe('opening', () => {
   it.each([
@@ -100,7 +111,7 @@ describe('opening', () => {
 
     expect(popup()).toHaveAttribute('popover', 'auto');
     expect(popup()).toHaveAttribute('data-test-popover-open');
-    expect(document.querySelectorAll('[data-shell-part="picker"]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-ov-scope-picker="popup"]')).toHaveLength(1);
     view.unmount();
   });
 });
@@ -148,7 +159,7 @@ describe('what it draws', () => {
     const reason = screen.getByText('certificate has expired');
     expect(options()[2]).toContainElement(reason);
     expect(reason).toHaveAttribute('data-ov-tip', 'certificate has expired');
-    expect(options()[0]?.querySelector('[data-shell-part="pickerReason"]')).toBeNull();
+    expect(options()[0]?.querySelector('[data-ov-scope-picker="reason"]')).toBeNull();
   });
 
   it('draws the plugin\'s secondary text as a second line with its full text as its tip, and lets a reason take the line when there is one', async () => {
@@ -156,16 +167,16 @@ describe('what it draws', () => {
     await open(make({ options: detailed }));
 
     const north = options()[0];
-    const detail = north?.querySelector('[data-shell-part="pickerDetail"]');
+    const detail = north?.querySelector('[data-ov-scope-picker="detail"]');
     expect(detail).toHaveTextContent('EKS \u00b7 north-1');
     expect(detail).toHaveAttribute('data-ov-tip', 'EKS \u00b7 north-1');
     // `east` failed: its reason is the second line, and its secondary text is not drawn beside it.
-    expect(options()[2]?.querySelector('[data-shell-part="pickerDetail"]')).toBeNull();
-    expect(options()[2]?.querySelector('[data-shell-part="pickerReason"]')).toHaveTextContent('certificate has expired');
+    expect(options()[2]?.querySelector('[data-ov-scope-picker="detail"]')).toBeNull();
+    expect(options()[2]?.querySelector('[data-ov-scope-picker="reason"]')).toHaveTextContent('certificate has expired');
   });
 
   it('finds an option by what its secondary text says, and keeps the name\'s runs for the name', async () => {
-    const detailed: ShellPickerOption = { id: 'north', label: 'north', state: { role: 'healthy', word: 'Connected' }, detail: 'EKS \u00b7 eu-west-1' };
+    const detailed: ScopePickerOption = { id: 'north', label: 'north', state: { role: 'healthy', word: 'Connected' }, detail: 'EKS \u00b7 eu-west-1' };
     const { user } = await open(make({ options: [detailed, ...OPTIONS.slice(1)] }));
 
     await user.keyboard('eu-west');
@@ -505,7 +516,7 @@ describe('closing', () => {
 
   it('closes when the scope controls scroll away, not when the options list scrolls', async () => {
     await open();
-    fireEvent.scroll(document.querySelector('[data-shell-part="pickerBody"]')!);
+    fireEvent.scroll(document.querySelector('[data-ov-scope-picker="body"]')!);
     expect(input()).toHaveFocus();
     fireEvent.scroll(screen.getByRole('group', { name: 'Acme scope' }));
     expect(popup()).toBeNull();
@@ -628,7 +639,7 @@ describe('what the host does after a choice', () => {
 // What the live line says when the options change while the popup is open. The host reads the values of a dimension after the picker opened (`onOpen`), so the line said how many options there were when the popup mounted ("Zones: 0") of a list that
 // is drawn a moment later (SC1): how many there are is said again when their number changes. What a choice, a state or a reason said is said once and stays: a count does not take its place.
 describe('what it says when the options change while it is open', () => {
-  const southwest: ShellPickerOption = { id: 'southwest', label: 'southwest', state: { role: 'healthy', word: 'Connected' } };
+  const southwest: ScopePickerOption = { id: 'southwest', label: 'southwest', state: { role: 'healthy', word: 'Connected' } };
 
   /** The picker open with nothing to pick: where a window's first open is until the host has answered. */
   async function openEmpty() {
@@ -677,8 +688,8 @@ describe('what it says when the options change while it is open', () => {
   it('says what a choice did, and not the count, when the host answers it with another number of options: a value typed in is an option from then on', async () => {
     function Answering() {
       const [chosen, setChosen] = useState<readonly string[]>([]);
-      const typed = chosen.filter((id) => !OPTIONS.some((option) => option.id === id)).map((id): ShellPickerOption => ({ id, label: id, state: { role: 'info', word: 'Chosen' } }));
-      return laneOf(make({ title: 'Zones', placeholder: 'Search zones', empty: 'No zones', current: undefined, options: [...OPTIONS, ...typed], many: { all: 'All zones', chosen, accept: true, onChange: setChosen } }), 'Zones');
+      const typed = chosen.filter((id) => !OPTIONS.some((option) => option.id === id)).map((id): ScopePickerOption => ({ id, label: id, state: { role: 'info', word: 'Chosen' } }));
+      return laneOf(makeMany({ options: [...OPTIONS, ...typed], many: { all: 'All zones', chosen, accept: true, onChange: setChosen } }), 'Zones');
     }
 
     const user = userEvent.setup();
@@ -700,7 +711,7 @@ describe('where it stands', () => {
     const rects = new Map<string, DOMRect>();
     const rect = (left: number, top: number, width: number, height: number): DOMRect => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) });
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      return rects.get(this.dataset.shellPart ?? '') ?? rect(0, 0, 0, 0);
+      return rects.get(this.dataset.ovScopePicker ?? this.dataset.shellPart ?? '') ?? rect(0, 0, 0, 0);
     });
     Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 1440 });
     Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 900 });
@@ -709,7 +720,7 @@ describe('where it stands', () => {
 
     // Room under the face: it stands under it, left edges on one line.
     rects.set('scopeFace', rect(100, 56, 150, 28));
-    rects.set('picker', rect(0, 0, 320, 200));
+    rects.set('popup', rect(0, 0, 320, 200));
     await user.click(face());
     expect(popup()).toHaveAttribute('data-side', 'below');
     expect(popup()?.style.getPropertyValue('--_left')).toBe('100px');
@@ -732,7 +743,6 @@ describe('where it stands', () => {
 
 // Several choices (SC1): `picker.many` makes the list a multi-select. The host keeps the choice: the picker reports the whole new list and stays open.
 describe('several choices', () => {
-  const ZONES = { title: 'Zones', placeholder: 'Search zones', empty: 'No zones' };
   const zoneInput = (): HTMLElement => screen.getByRole('combobox', { name: 'Zones' });
   const rows = (): string[] => options().map((option) => option.textContent.replace(/\s+/g, ' ').trim());
   const ticked = (): string[] => options().filter((option) => option.getAttribute('aria-selected') === 'true').map((option) => option.querySelector('[data-ov-clip]')?.textContent ?? option.textContent.trim());
@@ -740,9 +750,7 @@ describe('several choices', () => {
   /** A host that keeps the choice as the shell's host does: whatever the picker reports becomes `chosen`. */
   function Kept({ start, accept, note, onChange }: { readonly start: readonly string[]; readonly accept?: boolean; readonly note?: string; readonly onChange: (ids: readonly string[]) => void }) {
     const [chosen, setChosen] = useState(start);
-    const picker = make({
-      ...ZONES,
-      current: undefined,
+    const picker = makeMany({
       note,
       many: {
         all: 'All zones',
@@ -827,20 +835,6 @@ describe('several choices', () => {
     expect(ticked()).toEqual(['All zones']);
   });
 
-  it('does not read `onChoose` or `current`', async () => {
-    const onChoose = vi.fn();
-    const onChange = vi.fn();
-    const user = userEvent.setup();
-    render(laneOf(make({ ...ZONES, current: 'north', onChoose, many: { all: 'All zones', chosen: [], onChange } })));
-    await user.click(face());
-
-    expect(options().map((option) => option.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false']);
-    await user.click(screen.getByRole('option', { name: /^north/ }));
-
-    expect(onChange).toHaveBeenCalledWith(['north']);
-    expect(onChoose).not.toHaveBeenCalled();
-  });
-
   it('is chosen by the keyboard: ArrowDown to an option, Space or Enter toggles it, Escape closes and gives the focus to the face', async () => {
     const { user, onChange } = await openMany();
     expect(zoneInput()).toHaveAttribute('aria-activedescendant', options()[0]?.id);
@@ -910,10 +904,10 @@ describe('several choices', () => {
   });
 
   it('draws the reason of an option the host made for a chosen id the list does not have, as it does for any option', async () => {
-    const lost: ShellPickerOption = { id: 'gone', label: 'gone', state: { role: 'stopped', word: 'Not found' }, reason: 'no longer exists' };
+    const lost: ScopePickerOption = { id: 'gone', label: 'gone', state: { role: 'stopped', word: 'Not found' }, reason: 'no longer exists' };
     const onChange = vi.fn();
     const user = userEvent.setup();
-    render(laneOf(make({ ...ZONES, options: [...OPTIONS, lost], many: { all: 'All zones', chosen: ['gone'], onChange } })));
+    render(laneOf(makeMany({ options: [...OPTIONS, lost], many: { all: 'All zones', chosen: ['gone'], onChange } })));
     await user.click(face());
 
     expect(screen.getByRole('option', { name: /^gone/ })).toHaveAttribute('aria-selected', 'true');
@@ -925,13 +919,33 @@ describe('several choices', () => {
   it('does not toggle a busy option', async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();
-    const busy: ShellPickerOption = { ...OPTIONS[0], busy: true };
-    render(laneOf(make({ ...ZONES, options: [busy], many: { all: 'All zones', chosen: [], onChange } })));
+    const busy: ScopePickerOption = { ...OPTIONS[0], busy: true };
+    render(laneOf(makeMany({ options: [busy], many: { all: 'All zones', chosen: [], onChange } })));
     await user.click(face());
 
     await user.click(screen.getByRole('option', { name: /^north/ }));
 
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('cannot remove a disabled explicit choice by pointer or keyboard, but accepts the explicit All row', async () => {
+    const onChange = vi.fn();
+    const { user } = await open(makeMany({
+      options: [{ ...OPTIONS[0], disabled: true }],
+      many: { all: 'All zones', chosen: ['north'], onChange },
+    }));
+    const selected = screen.getByRole('option', { name: /^north/ });
+
+    await user.keyboard('{ArrowDown}{Enter}');
+    await user.click(selected);
+
+    expect(selected).toHaveAttribute('aria-disabled', 'true');
+    expect(selected).toHaveAttribute('aria-selected', 'true');
+    expect(onChange).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('option', { name: 'All zones' }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([]);
+    expect(popup()).not.toBeNull();
   });
 
   describe('a value that is typed', () => {
@@ -952,7 +966,7 @@ describe('several choices', () => {
       await user.keyboard('zzz{Enter}');
 
       expect(onChange).toHaveBeenCalledWith(['zzz']);
-      expect(document.querySelector('[data-shell-part="pickerNote"]')).toBeNull();
+      expect(document.querySelector('[data-ov-scope-picker="note"]')).toBeNull();
     });
 
     it('is not offered when the query is exactly the name of an option, when nothing is typed, or when the host did not ask for it', async () => {
@@ -973,19 +987,18 @@ describe('several choices', () => {
   it('says its note above the list, and says it once when it opens', async () => {
     await openMany({ note: 'Only some zones loaded.' });
 
-    expect(screen.getByText('Only some zones loaded.')).toHaveAttribute('data-shell-part', 'pickerHint');
+    expect(screen.getByText('Only some zones loaded.')).toHaveAttribute('data-ov-scope-picker', 'hint');
     expect(said()).toContain('Only some zones loaded.');
   });
 
   it('draws no note line when the host has none', async () => {
     await open();
-    expect(document.querySelector('[data-shell-part="pickerHint"]')).toBeNull();
+    expect(document.querySelector('[data-ov-scope-picker="hint"]')).toBeNull();
   });
 });
 
 describe('several choices: what is read, and what keeps it open', () => {
-  const ZONES = { title: 'Zones', placeholder: 'Search zones', empty: 'No zones' };
-  const manyOf = (over: Partial<ShellScopePicker> = {}, accept = false): ShellScopePicker => make({ ...ZONES, current: undefined, many: { all: 'All zones', chosen: [], accept, onChange: vi.fn() }, ...over });
+  const manyOf = (over: Partial<Multiple> = {}, accept = false): Multiple => makeMany({ many: { all: 'All zones', chosen: [], accept, onChange: vi.fn() }, ...over });
   const lane = (): HTMLElement => screen.getByRole('group', { name: 'Acme scope' });
 
   /** jsdom has no layout: the lane's extent (it can go 100 px less than `scrollWidth`) and the offset it is at are what the test says they are. */
@@ -996,7 +1009,7 @@ describe('several choices: what is read, and what keeps it open', () => {
   };
 
   /** What the list says under the field of what it has no row for, or `null` when it says nothing. */
-  const note = (): string | null => document.querySelector('[data-shell-part="pickerNote"]')?.textContent ?? null;
+  const note = (): string | null => document.querySelector('[data-ov-scope-picker="note"]')?.textContent ?? null;
 
   it('says the row that takes a typed value, never "No matches", when nothing matches and the value is offered', async () => {
     const { user } = await open(manyOf({}, true));
@@ -1061,18 +1074,18 @@ describe('several choices: what is read, and what keeps it open', () => {
     expect(screen.getByRole('combobox', { name: 'Zones' })).toHaveFocus();
   });
 
-  // The popup is placed from the face's rectangle once, when it opens (`core/picker/place.ts`). A clamp is the one scroll that keeps it open, and it moves the face under it (the offset the group had is gone): the popup stands where the face was unless it is placed again.
+  // A clamp is the one scroll that keeps the popup open. It must move to where the clamp left the trigger.
   it('stands under the face where the clamp left it: the popup is placed again from the face\'s rectangle, and only a clamp does that', async () => {
     const rects = new Map<string, DOMRect>();
     const rect = (left: number, top: number, width: number, height: number): DOMRect => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) });
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      return rects.get(this.dataset.shellPart ?? '') ?? rect(0, 0, 0, 0);
+      return rects.get(this.dataset.ovScopePicker ?? this.dataset.shellPart ?? '') ?? rect(0, 0, 0, 0);
     });
     Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 1440 });
     Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 900 });
     try {
       rects.set('scopeFace', rect(300, 6, 150, 28));
-      rects.set('picker', rect(0, 0, 320, 200));
+      rects.set('popup', rect(0, 0, 320, 200));
       render(laneOf(manyOf()));
       extent(lane(), 400, 300);
       await userEvent.setup().click(face());

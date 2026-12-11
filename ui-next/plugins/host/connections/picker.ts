@@ -1,5 +1,5 @@
-import type { IconName } from '@omniviewdev/kit';
-import type { ShellPickerOption, ShellScopePicker } from '../../../shell';
+import type { IconName, ScopePickerOption } from '@omniviewdev/kit';
+import type { ShellScopePicker } from '../../../shell';
 import type { HostConnection } from './types';
 import { faceOf } from './words';
 
@@ -41,13 +41,13 @@ export function reasonOf(connection: HostConnection): string | undefined {
  * The picker of the connection face, or `undefined` when the plugin has no connection the window knows (the face is then text, as it always was). The CURRENT option is the one the route names; when the route names none (the
  * plugin chose its first itself) it is the one connection whose name is the face's text, and when two share it, none is: nothing is marked rather than the wrong one.
  */
-export function pickerOf({ plugin, connections, named, text, icon, onOpen, onChoose }: PickerInput): ShellScopePicker | undefined {
+export function pickerOf({ plugin, connections, named, text, icon, onOpen, onChoose }: PickerInput): Extract<ShellScopePicker, { readonly many?: undefined }> | undefined {
   const mine = connections.filter((connection) => connection.plugin === plugin);
   if (mine.length === 0) {
     return undefined;
   }
 
-  const options = mine.map((connection): ShellPickerOption => ({
+  const options = mine.map((connection): ScopePickerOption => ({
     id: connection.key,
     label: connection.name,
     detail: connection.detail,

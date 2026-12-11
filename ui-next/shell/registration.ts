@@ -1,4 +1,4 @@
-import type { DataColor, IconName, StatusRole } from '@omniviewdev/kit';
+import type { DataColor, IconName, ScopePickerModel, StatusRole } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 
 // What the tab on screen tells the shell about its plugin's frame: the seed of the contribution contract (decision R11, plan 2.4). Plain data, but for the right region's content and `onClose`. The shell
@@ -100,64 +100,9 @@ export type ShellScopeFace = {
   readonly cue?: string | undefined;
 };
 
-/** What one option of a face's picker says of its state: the word, and the role of the kit's `Status` that draws its glyph (design 13 SR1: a state is never colour alone). */
-export type ShellPickerState = {
-  readonly role: StatusRole;
-  readonly word: string;
-};
-
-/** One thing a face's picker offers. Its id is the host's own and is never drawn. */
-export type ShellPickerOption = {
-  readonly id: string;
-  /** What a person reads: the name. */
-  readonly label: string;
-  /** The plugin's secondary text for it, one line under the label (a provider, a region): muted, clipped with its whole text on a tip, and matched by what a person types after the name does. A `reason` takes the line when there is one. Absent: none. */
-  readonly detail?: string | undefined;
-  readonly state: ShellPickerState;
-  /** Why the last attempt to use it failed, in one line under the label. Absent: none failed, or none is known. */
-  readonly reason?: string | undefined;
-  /** An attempt to use it is running: the row says so, is not chosen again, and the picker stays open until the attempt ends. */
-  readonly busy?: boolean | undefined;
-};
-
-/**
- * What makes a picker one of several choices (SC1): each option is a checkbox, a first row says every value, and a choice is applied as it is made, so the picker stays open until the person leaves it. With it `current` and `onChoose` are not
- * read. The shell knows nothing of what is chosen from: ids and a row's words.
- */
-export type ShellPickerMany = {
-  /** What the first row says: every value ("All zones"). It is the checked one while `chosen` is empty. */
-  readonly all: string;
-  /** The ids chosen now, in no order. Empty: every value. An id that no option has is a choice whose value is not known now; the host gives it an option with a `reason`. */
-  readonly chosen: readonly string[];
-  /** The whole choice after a press, never a difference. Empty: every value. */
-  readonly onChange: (ids: readonly string[]) => void;
-  /** `true`: what is typed and matches no option can be chosen as a value (the values could not be listed). Absent: only an option can be. */
-  readonly accept?: boolean | undefined;
-};
-
-/**
- * What makes a face a control (HM1): a list the person picks from, with the words it needs. The shell draws the face as a button with a chevron, opens the list under it (type to filter, the arrows and Home and
- * End to move, Enter to choose, Escape to close) and tells the host what was chosen; the host decides what that does. The shell knows nothing of what the options are: a name, a state and an id.
- */
-export type ShellScopePicker = {
-  /** Names the list and its landmark ("Connections"). */
-  readonly title: string;
-  /** What the empty input says ("Search connections"). */
-  readonly placeholder: string;
-  /** What the list says when there is nothing to pick ("No connections"). */
-  readonly empty: string;
-  readonly icon: IconName;
-  readonly options: readonly ShellPickerOption[];
-  /** The option the face says now. Absent: none is known. The list opens on it. */
-  readonly current: string | undefined;
-  /** One line above the list about the list itself ("Only some zones loaded."). Absent: none. */
-  readonly note?: string | undefined;
-  /** Several can be chosen (SC1). Absent: one, by `current` and `onChoose`. */
-  readonly many?: ShellPickerMany | undefined;
-  /** The picker opened: the host may read again what it knows. */
+/** The shell's picker can refresh its options when the trigger opens it. */
+export type ShellScopePicker = ScopePickerModel & {
   readonly onOpen?: (() => void) | undefined;
-  /** An option was chosen. The picker stays open while the option is busy and closes when it is the current one. */
-  readonly onChoose: (id: string) => void;
 };
 
 /** A face as the shell draws it: the plugin's (`ShellScopeFace`) and, for the face the host made a control, its picker. A plugin never supplies one: the host copies the members it reads. */
