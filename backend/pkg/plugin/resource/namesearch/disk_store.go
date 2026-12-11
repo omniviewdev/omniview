@@ -72,23 +72,32 @@ type DiskStore struct {
 	access      *semaphore.Weighted
 	hardLimit   int
 	appendLimit int
+	ownerLimit  int64
 	cache       diskRowCache
+	compact     diskCompactBatch // Only the writer gate holder uses this scratch.
+}
+
+// DiskConfig caps the physical file and each owner's logical index charge.
+// Zero MaxOwnerBytes uses the default share of the append budget.
+type DiskConfig struct {
+	MaxBytes      int64
+	MaxOwnerBytes int64
 }
 
 // OpenDiskStore takes ownership of an empty, private regular file, even on
 // failure. The caller owns its parent directory and removes the file when
 // the session ends. On Windows the caller must secure the file with its ACL.
 // No code reopens this database, including after a process crash.
-func OpenDiskStore(file *os.File, maxBytes int64) (*DiskStore, error) {
+func OpenDiskStore(file *os.File, cfg DiskConfig) (*DiskStore, error) {
 	if file == nil {
 		return nil, os.ErrInvalid
 	}
-	if err := validateDiskFile(file, maxBytes); err != nil {
+	if err := validateDiskFile(file, cfg.MaxBytes); err != nil {
 		_ = file.Close()
 		return nil, err
 	}
-	// maxBytes is positive and was checked against the architecture limit.
-	limit := int(maxBytes)
+	// The physical limit was checked against the architecture limit.
+	limit := int(cfg.MaxBytes)
 	opts := diskBoltOptions(file, limit)
 	db, err := bolt.Open(file.Name(), diskFileMode, &opts)
 	if err != nil {
@@ -101,6 +110,7 @@ func OpenDiskStore(file *os.File, maxBytes int64) (*DiskStore, error) {
 	var store DiskStore
 	store.db, store.writer = db, make(chan struct{}, 1)
 	store.hardLimit, store.appendLimit = limit, limit-min(limit/diskReserveDivisor, diskCleanupReserve)
+	store.ownerLimit = diskOwnerLimit(store.appendLimit, cfg.MaxOwnerBytes)
 	if opts.InitialMmapSize == 0 {
 		store.access = semaphore.NewWeighted(diskAccessSlots)
 	}
@@ -139,7 +149,7 @@ func diskBoltOptions(file *os.File, limit int) bolt.Options {
 }
 
 func initDiskBuckets(tx *bolt.Tx) error {
-	for _, name := range [][]byte{diskPartitions, diskHandles, diskExpiry, diskRetired} {
+	for _, name := range [][]byte{diskPartitions, diskHandles, diskExpiry, diskRetired, diskOwners} {
 		if _, err := tx.CreateBucket(name); err != nil {
 			return err
 		}
@@ -159,6 +169,8 @@ func (s *DiskStore) Close() error {
 	defer func() { <-s.writer }()
 	err := s.db.Close()
 	s.cache.clear()
+	var empty diskCompactBatch
+	s.compact = empty
 	return err
 }
 
@@ -209,9 +221,9 @@ func (s *DiskStore) canAppend(tx *bolt.Tx) bool {
 	return tx.Size()-freeBytes < int64(s.appendLimit)
 }
 
-// NewPartition allocates an empty partition. An ID is not authority to read;
-// the host must authorize the current acquisition before selecting it.
-func (s *DiskStore) NewPartition(ctx context.Context) (uint64, error) {
+// NewPartition charges an empty partition to its host-assigned owner. An ID
+// is not authority to read; the host must authorize the current acquisition.
+func (s *DiskStore) NewPartition(ctx context.Context, owner string) (uint64, error) {
 	var id uint64
 	err := s.update(ctx, false, func(tx *bolt.Tx) error {
 		if !s.canAppend(tx) {
@@ -231,6 +243,9 @@ func (s *DiskStore) NewPartition(ctx context.Context) (uint64, error) {
 			if _, createErr := partition.CreateBucket(name); createErr != nil {
 				return createErr
 			}
+		}
+		if budgetErr := s.startPartitionBudget(tx, partition, []byte(owner)); budgetErr != nil {
+			return budgetErr
 		}
 		id = next
 		return nil
@@ -332,16 +347,22 @@ func (r *DiskRead) Scan(partition uint64, prefix string, yield func(group, suffi
 	p := []byte(prefix)
 	for k, v := c.Seek(p); k != nil && bytes.HasPrefix(k, p); k, v = c.Next() {
 		end := diskPostingGroupLen(k)
-		if end <= 0 || end+diskRowKeyBytes > len(k) {
+		if end <= 0 {
 			return false
 		}
-		if diskCompactPosting(string(k[:end])) {
-			if len(k[end:]) != diskRowKeyBytes || !visitDiskCompact(k[:end], k[end:], v, yield) {
+		if diskCompactKind(k[0]) {
+			block, ok := readDiskCompactBlock(k[end:])
+			value := diskCompactValue(v)
+			if !ok || !value.valid() || !value.visitSlots(func(slot uint64) bool {
+				row := block<<diskCompactBlockShift | slot
+				id := diskNumber(row)
+				return yield(k[:end], id[:], row)
+			}) {
 				return false
 			}
 			continue
 		}
-		if !yield(k[:end], k[end:], binary.BigEndian.Uint64(k[len(k)-diskRowKeyBytes:])) {
+		if end+diskRowKeyBytes > len(k) || !yield(k[:end], k[end:], binary.BigEndian.Uint64(k[len(k)-diskRowKeyBytes:])) {
 			return false
 		}
 	}
@@ -357,8 +378,9 @@ func (r *DiskRead) Has(partition uint64, group string, suffix []byte) bool {
 	var scratch [diskPostingScratch]byte
 	if diskCompactPosting(group) {
 		row := binary.BigEndian.Uint64(suffix[len(suffix)-diskRowKeyBytes:])
-		key := diskGramBlockKey(scratch[:0], group, row>>diskGramBlockShift)
-		return diskCompactMask(posts.Get(key))&diskCompactSlot(row) != 0
+		key := appendDiskCompactBlock(append(scratch[:0], group...), row>>diskCompactBlockShift)
+		value := diskCompactValue(posts.Get(key))
+		return value.valid() && value.contains(row)
 	}
 	key := append(scratch[:0], group...)
 	return posts.Get(append(key, suffix...)) != nil

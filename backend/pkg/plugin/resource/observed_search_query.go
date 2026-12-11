@@ -299,7 +299,8 @@ func (s *ObservedResourceSearch) deliverSearch(ctx context.Context, snap *observ
 
 func (snap *observedSearchCandidates) coverageLimitedLocked(st *observedSearchStore, now time.Time) bool {
 	actor := snap.actor
-	if now.Before(actor.omittedUntil) || actor.inventoryEnabled && (now.Before(actor.inventoryLimitedUntil) || st.inventoryFailure || snap.coverageExpired) {
+	if now.Before(actor.omittedUntil) || actor.inventoryEnabled &&
+		(actor.inventoryBatchLimited || now.Before(actor.inventoryLimitedUntil) || st.inventoryFailure || snap.coverageExpired) {
 		return true
 	}
 	for scope := range snap.passive {

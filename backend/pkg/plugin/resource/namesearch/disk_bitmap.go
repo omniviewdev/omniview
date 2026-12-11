@@ -1,94 +1,292 @@
 package namesearch
 
 import (
+	"bytes"
+	"context"
 	"encoding/binary"
-
-	bolt "go.etcd.io/bbolt"
+	"math"
+	"math/bits"
+	"sort"
 )
 
 const (
-	diskCompactSlotMask = (1 << diskGramBlockShift) - 1
-	diskCompactScratch  = 32
+	diskCompactBlockShift = 11
+	diskCompactSlots      = 1 << diskCompactBlockShift
+	diskCompactSlotMask   = diskCompactSlots - 1
+	diskCompactSlotBytes  = 2
+	diskCompactWordBits   = 64
+	diskCompactWordBytes  = diskCompactWordBits / diskBitsPerByte
+	diskCompactWords      = diskCompactSlots / diskCompactWordBits
+	diskCompactValueBytes = diskCompactWords * diskCompactWordBytes
+
+	diskCompactShortBlockBytes = 2
+	diskCompactLongBlockBytes  = diskCompactShortBlockBytes + diskRowKeyBytes
+	diskCompactScratch         = 32
+	// Packed grams use 63 bits at most. The high bit selects an interned text key.
+	diskCompactText = 1 << 63
+
+	diskCompactRetainedEdits = 16 * 1024
+	diskCompactRetainedKeys  = 2048
 )
 
 type diskCompactBlock struct {
-	group string
+	group uint64
 	block uint64
 }
 
-type diskCompactDelta struct {
-	add, remove uint64
+type diskCompactEdit struct {
+	next uint32
+	slot uint16
+	add  bool
 }
 
-func (d *diskCompactDelta) change(slot uint64, add bool) {
-	if add {
-		d.add |= slot
-		d.remove &^= slot
+// The store lends this scratch to one writer at a time. Borrowed group bytes
+// are interned before the row plan reuses them. The posting work cap bounds
+// staging; reset drops oversized buffers and retains no text after a flush.
+type diskCompactBatch struct {
+	heads   map[diskCompactBlock]uint32
+	edits   []diskCompactEdit
+	textIDs map[string]uint64
+	texts   []string
+}
+
+func (b *diskCompactBatch) reset() {
+	if len(b.heads) > diskCompactRetainedKeys {
+		b.heads = nil
 	} else {
-		d.remove |= slot
-		d.add &^= slot
+		clear(b.heads)
+	}
+	if len(b.texts) > diskCompactRetainedKeys {
+		b.textIDs, b.texts = nil, nil
+	} else {
+		clear(b.textIDs)
+		clear(b.texts)
+		b.texts = b.texts[:0]
+	}
+	if cap(b.edits) > diskCompactRetainedEdits {
+		b.edits = nil
+	} else {
+		b.edits = b.edits[:0]
 	}
 }
 
-func (w *diskWriter) changeCompact(row uint64, group string, add bool) error {
-	block, slot := row>>diskGramBlockShift, diskCompactSlot(row)
-	if !w.batchCompact {
-		var scratch [diskCompactScratch]byte
-		var delta diskCompactDelta
-		delta.change(slot, add)
-		return applyDiskCompact(w.postings, diskGramBlockKey(scratch[:0], group, block), delta)
+func (b *diskCompactBatch) intern(text []byte) uint64 {
+	if id, ok := b.textIDs[string(text)]; ok {
+		return id
 	}
-	if w.compact == nil {
-		w.compact = make(map[diskCompactBlock]diskCompactDelta)
+	if b.textIDs == nil {
+		b.textIDs = make(map[string]uint64)
 	}
-	key := diskCompactBlock{group: group, block: block}
-	delta := w.compact[key]
-	delta.change(slot, add)
-	w.compact[key] = delta
-	return nil
+	key := string(text)
+	id := diskCompactText | uint64(len(b.texts))
+	b.textIDs[key] = id
+	b.texts = append(b.texts, key)
+	return id
 }
 
-func (w *diskWriter) flushCompact() error {
+func (b *diskCompactBatch) change(block diskCompactBlock, edit diskCompactEdit) {
+	if b.heads == nil {
+		b.heads = make(map[diskCompactBlock]uint32)
+	}
+	edit.next = b.heads[block]
+	b.edits = append(b.edits, edit)
+	b.heads[block] = uint32(len(b.edits)) //nolint:gosec // Bounded by the posting work and cleanup row limits.
+}
+
+func (w *diskWriter) changeCompact(row uint64, text []byte, gram uint64, add bool) error {
+	block := row >> diskCompactBlockShift
+	edit := diskCompactEdit{next: 0, slot: uint16(row & diskCompactSlotMask), add: add}
+	if w.compact != nil {
+		group := gram
+		if text != nil {
+			group = w.compact.intern(text)
+		}
+		w.compact.change(diskCompactBlock{group: group, block: block}, edit)
+		return nil
+	}
 	var scratch [diskCompactScratch]byte
-	for key, delta := range w.compact {
-		if err := applyDiskCompact(w.postings, diskGramBlockKey(scratch[:0], key.group, key.block), delta); err != nil {
+	key := appendDiskCompactKey(scratch[:0], text, gram, block)
+	return w.applyCompact(key, []diskCompactEdit{edit}, 1)
+}
+
+func (w *diskWriter) flushCompact(ctx context.Context) error {
+	if w.compact == nil {
+		return nil
+	}
+	batch := w.compact
+	defer batch.reset()
+	var scratch [diskCompactScratch]byte
+	for key, head := range batch.heads {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		prefix := scratch[:0]
+		if key.group&diskCompactText != 0 {
+			prefix = append(prefix, batch.texts[key.group&^diskCompactText]...)
+		} else {
+			prefix = appendDiskGramKey(prefix, key.group)
+		}
+		if err := w.applyCompact(appendDiskCompactBlock(prefix, key.block), batch.edits, head); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func applyDiskCompact(postings *bolt.Bucket, key []byte, delta diskCompactDelta) error {
-	previous := diskCompactMask(postings.Get(key))
-	next := (previous &^ delta.remove) | delta.add
-	if next == previous {
+func (w *diskWriter) applyCompact(key []byte, edits []diskCompactEdit, head uint32) error {
+	cursor := w.postingsCursor()
+	var previousRaw diskCompactValue
+	if found, value := cursor.Seek(key); bytes.Equal(found, key) {
+		previousRaw = value
+	}
+	var next, seen [diskCompactWords]uint64
+	if !previousRaw.decode(&next) {
+		return errDiskSchema
+	}
+	// Edits run newest first. Multiple changes to a slot need one bit write.
+	for head != 0 {
+		edit := edits[head-1]
+		head = edit.next
+		i, bit := edit.slot/diskCompactWordBits, uint64(1)<<(edit.slot%diskCompactWordBits)
+		if seen[i]&bit != 0 {
+			continue
+		}
+		seen[i] |= bit
+		if edit.add {
+			next[i] |= bit
+		} else {
+			next[i] &^= bit
+		}
+	}
+	var scratch [diskCompactValueBytes]byte
+	nextRaw := encodeDiskCompact(scratch[:0], &next)
+	if bytes.Equal(previousRaw, nextRaw) {
 		return nil
 	}
-	if next == 0 {
-		return postings.Delete(key)
+	w.chargeCompactEntry(len(key), len(previousRaw), len(nextRaw))
+	if len(nextRaw) == 0 {
+		return cursor.Delete()
 	}
-	encoded := diskNumber(next)
-	return postings.Put(key, encoded[:])
+	// bbolt borrows the value until commit, but clones the key.
+	return w.postings.Put(key, bytes.Clone(nextRaw))
 }
 
-func diskCompactMask(raw []byte) uint64 {
-	if len(raw) != diskRowKeyBytes {
-		return 0
+func appendDiskCompactKey(dst, text []byte, gram, block uint64) []byte {
+	if text == nil {
+		dst = appendDiskGramKey(dst, gram)
+	} else {
+		dst = append(dst, text...)
 	}
-	return binary.BigEndian.Uint64(raw)
+	return appendDiskCompactBlock(dst, block)
 }
 
-func diskCompactSlot(row uint64) uint64 {
-	return uint64(1) << (row & diskCompactSlotMask)
+// Small block ordinals save six bytes per key. The escape preserves byte
+// order for any row ID, even after a long session of churn.
+func appendDiskCompactBlock(dst []byte, block uint64) []byte {
+	if block < math.MaxUint16 {
+		return binary.BigEndian.AppendUint16(dst, uint16(block))
+	}
+	return binary.BigEndian.AppendUint64(binary.BigEndian.AppendUint16(dst, math.MaxUint16), block)
 }
 
-func visitDiskCompact(group, block, value []byte, yield func(group, suffix []byte, row uint64) bool) bool {
-	base := binary.BigEndian.Uint64(block) << diskGramBlockShift
-	for mask := diskCompactMask(value); mask != 0; mask &= mask - 1 {
-		row := base + uint64(firstSlotOffset(mask))
-		id := diskNumber(row)
-		if !yield(group, id[:], row) {
+func readDiskCompactBlock(suffix []byte) (uint64, bool) {
+	switch len(suffix) {
+	case diskCompactShortBlockBytes:
+		block := binary.BigEndian.Uint16(suffix)
+		return uint64(block), block != math.MaxUint16
+	case diskCompactLongBlockBytes:
+		block := binary.BigEndian.Uint64(suffix[diskCompactShortBlockBytes:])
+		return block, binary.BigEndian.Uint16(suffix) == math.MaxUint16 &&
+			block >= math.MaxUint16 && block <= math.MaxUint64>>diskCompactBlockShift
+	default:
+		return 0, false
+	}
+}
+
+// Sparse blocks hold ordered uint16 slots. At equal size, a dense bitmap
+// wins for direct membership tests. Length distinguishes the layouts.
+type diskCompactValue []byte
+
+func (v diskCompactValue) valid() bool {
+	return len(v) <= diskCompactValueBytes && len(v)%diskCompactSlotBytes == 0
+}
+
+func (v diskCompactValue) decode(words *[diskCompactWords]uint64) bool {
+	if !v.valid() {
+		return false
+	}
+	if len(v) == diskCompactValueBytes {
+		for i := range words {
+			words[i] = binary.LittleEndian.Uint64(v[i*diskCompactWordBytes:])
+		}
+		return true
+	}
+	return v.visitSlots(func(slot uint64) bool {
+		if slot >= diskCompactSlots {
 			return false
+		}
+		words[slot/diskCompactWordBits] |= uint64(1) << (slot % diskCompactWordBits)
+		return true
+	})
+}
+
+func encodeDiskCompact(dst []byte, words *[diskCompactWords]uint64) []byte {
+	count := 0
+	for _, word := range words {
+		count += bits.OnesCount64(word)
+	}
+	if count*diskCompactSlotBytes >= diskCompactValueBytes {
+		for _, word := range words {
+			dst = binary.LittleEndian.AppendUint64(dst, word)
+		}
+		return dst
+	}
+	for i, word := range words {
+		for ; word != 0; word &= word - 1 {
+			slot := i*diskCompactWordBits + bits.TrailingZeros64(word)
+			dst = binary.BigEndian.AppendUint16(dst, uint16(slot)) //nolint:gosec // At most diskCompactSlots-1.
+		}
+	}
+	return dst
+}
+
+func (v diskCompactValue) count() int {
+	if len(v) != diskCompactValueBytes {
+		return len(v) / diskCompactSlotBytes
+	}
+	count := 0
+	for i := range diskCompactWords {
+		count += bits.OnesCount64(binary.LittleEndian.Uint64(v[i*diskCompactWordBytes:]))
+	}
+	return count
+}
+
+func (v diskCompactValue) contains(row uint64) bool {
+	slot := uint16(row & diskCompactSlotMask)
+	if len(v) == diskCompactValueBytes {
+		return v[slot/diskBitsPerByte]&(1<<(slot%diskBitsPerByte)) != 0
+	}
+	n := len(v) / diskCompactSlotBytes
+	i := sort.Search(n, func(i int) bool {
+		return binary.BigEndian.Uint16(v[i*diskCompactSlotBytes:]) >= slot
+	})
+	return i < n && binary.BigEndian.Uint16(v[i*diskCompactSlotBytes:]) == slot
+}
+
+func (v diskCompactValue) visitSlots(visit func(uint64) bool) bool {
+	if len(v) != diskCompactValueBytes {
+		for i := 0; i < len(v); i += diskCompactSlotBytes {
+			if !visit(uint64(binary.BigEndian.Uint16(v[i:]))) {
+				return false
+			}
+		}
+		return true
+	}
+	for i := range diskCompactWords {
+		for word := binary.LittleEndian.Uint64(v[i*diskCompactWordBytes:]); word != 0; word &= word - 1 {
+			if !visit(uint64(i*diskCompactWordBits + bits.TrailingZeros64(word))) { //nolint:gosec // Non-negative word and bit indexes.
+				return false
+			}
 		}
 	}
 	return true

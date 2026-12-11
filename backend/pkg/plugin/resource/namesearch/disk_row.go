@@ -214,25 +214,30 @@ func diskCount(v []byte) int {
 	return int(binary.BigEndian.Uint64(v)) //nolint:gosec // Count is bounded by the database byte limit.
 }
 
-func changeDiskCount(counts *bolt.Bucket, key []byte, delta int) error {
-	n := diskCount(counts.Get(key)) + delta
+func (w *diskWriter) changeDiskCount(key []byte, delta int) error {
+	previous := w.counts.Get(key)
+	n := diskCount(previous) + delta
 	if n == 0 {
-		return counts.Delete(key)
+		w.budgetDelta -= int64(len(key) + diskRowKeyBytes + diskBudgetLeafBytes)
+		return w.counts.Delete(key)
 	}
 	if n < 0 {
 		return errDiskSchema
 	}
+	if previous == nil {
+		w.budgetDelta += int64(len(key) + diskRowKeyBytes + diskBudgetLeafBytes)
+	}
 	value := diskNumber(uint64(n))
-	return counts.Put(key, value[:])
+	return w.counts.Put(key, value[:])
 }
 
-func changeDiskCoverage(counts *bolt.Bucket, proof diskProof, delta int) error {
+func (w *diskWriter) changeDiskCoverage(proof diskProof, delta int) error {
 	for _, run := range [...]uint64{0, proof.run} {
 		key := diskLocation(run, proof.expiry)
-		if err := changeDiskCount(counts, key[:diskRowKeyBytes], delta); err != nil {
+		if err := w.changeDiskCount(key[:diskRowKeyBytes], delta); err != nil {
 			return err
 		}
-		if err := changeDiskCount(counts, key[:], delta); err != nil {
+		if err := w.changeDiskCount(key[:], delta); err != nil {
 			return err
 		}
 	}

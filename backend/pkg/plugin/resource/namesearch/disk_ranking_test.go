@@ -16,7 +16,7 @@ func openRankFixture(t testing.TB, routes []DiskSearchPartition) *DiskStore {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := OpenDiskStore(file, 512<<20)
+	store, err := OpenDiskStore(file, DiskConfig{MaxBytes: 512 << 20, MaxOwnerBytes: 0})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func openRankFixture(t testing.TB, routes []DiskSearchPartition) *DiskStore {
 		}
 	})
 	for i := range routes {
-		routes[i].ID, err = store.NewPartition(t.Context())
+		routes[i].ID, err = store.NewPartition(t.Context(), t.Name())
 		if err != nil {
 			t.Fatal(err)
 		}

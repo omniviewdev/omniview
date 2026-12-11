@@ -63,10 +63,19 @@ type AuthorityResolver struct {
 	mu       sync.Mutex
 	root     *appstate.ScopedRoot
 	bindings map[authorityRoute]authorityBinding
-	// published is an immutable copy of the bindings' authorities, replaced
-	// on every change, so source sessions bind link targets without the lock.
-	published atomic.Pointer[map[authorityRoute]string]
+	// published is an immutable snapshot, replaced on every change, so source
+	// sessions bind link targets without the lock.
+	published atomic.Pointer[authoritySnapshot]
 }
+
+type authoritySnapshot struct {
+	bindings    map[authorityRoute]string
+	publication *authorityPublication
+}
+
+// A certificate can retain this unique token without keeping the snapshot's
+// bindings alive. Even an empty replacement snapshot has a different token.
+type authorityPublication struct{ _ byte }
 
 // publishLocked replaces the lock-free copy of the bindings (r.mu held).
 func (r *AuthorityResolver) publishLocked() {
@@ -74,7 +83,7 @@ func (r *AuthorityResolver) publishLocked() {
 	for route, binding := range r.bindings {
 		next[route] = binding.Authority
 	}
-	r.published.Store(&next)
+	r.published.Store(&authoritySnapshot{bindings: next, publication: new(authorityPublication)})
 }
 
 // Bound is the authority the host bound to one type of a route, read without
@@ -83,11 +92,11 @@ func (r *AuthorityResolver) Bound(pluginID, connectionID, provider, resourceType
 	if r == nil {
 		return "", false
 	}
-	bindings := r.published.Load()
-	if bindings == nil {
+	snapshot := r.published.Load()
+	if snapshot == nil {
 		return "", false
 	}
-	authority, ok := (*bindings)[authorityRoute{pluginID, connectionID, provider, resourceType}]
+	authority, ok := snapshot.bindings[authorityRoute{pluginID, connectionID, provider, resourceType}]
 	return authority, ok
 }
 

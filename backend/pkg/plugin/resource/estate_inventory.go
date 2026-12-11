@@ -30,6 +30,8 @@ const (
 
 	estateInventoryMaxBatches      = 256 // window × started route
 	estateInventoryMaxScopes       = 2048
+	estateInventoryMaxOwnerBatches = estateInventoryMaxBatches / 2
+	estateInventoryMaxOwnerScopes  = estateInventoryMaxScopes / 2
 	estateInventoryMaxPages        = 2048
 	estateInventoryBackoff         = 100 * time.Millisecond
 	estateInventoryRefresh         = 2 * time.Minute
@@ -83,6 +85,7 @@ func normalizedEstateInventoryOptions(options []EstateInventoryOptions) EstateIn
 // EstateInventoryReport contains counts only. Exhausted is cursor exhaustion
 // without a known acquisition/retention limit, not proof of resource absence.
 // Pages and Records count accepted page responses, including omitted records.
+// Partial includes route batches omitted by scheduler limits.
 type EstateInventoryReport struct {
 	Enabled                                                                 bool
 	Windows, Routes, Pending, Running, Exhausted, Partial, Denied, Retained int
@@ -120,12 +123,13 @@ type EstateInventory struct {
 }
 
 type estateInventoryWindow struct {
-	reportedPressure time.Time
-	principal        invocation.Principal
-	epoch            uint64
-	ctx              context.Context
-	cancel           context.CancelFunc
-	stop             func() bool
+	principal                        invocation.Principal
+	epoch                            uint64
+	ctx                              context.Context
+	cancel                           context.CancelFunc
+	stop                             func() bool
+	batches, scopes, omittedBatches  int
+	saturatedUntil, reportedPressure time.Time
 }
 
 type estateInventoryLane struct {
@@ -425,9 +429,12 @@ func (s *EstateInventory) connectionReady(pluginID, connection string) {
 func (s *EstateInventory) removeBatchLocked(batch *estateInventoryBatch) {
 	batch.cancel()
 	s.saturatedUntil = time.Time{}
+	batch.window.saturatedUntil = time.Time{}
 	s.revokeBatchLocked(batch)
 	s.scopes -= len(batch.jobs)
 	s.batches--
+	batch.window.scopes -= len(batch.jobs)
+	batch.window.batches--
 	lane := batch.lane
 	delete(lane.batches, batch.window.principal.Owner())
 	s.dropLaneLocked(lane)
@@ -533,12 +540,18 @@ func (s *EstateInventory) reconcile() {
 		return
 	}
 	s.retireStaleBatchesLocked(routes)
+	for _, w := range s.windows {
+		w.omittedBatches = 0
+	}
 	for _, route := range routes {
 		if c.estateInventoryStartedLocked(route.key, route.admission) {
 			for owner, w := range s.windows {
 				s.addBatchLocked(route, owner, w)
 			}
 		}
+	}
+	for _, w := range s.windows {
+		s.ctrl.setEstateInventoryBatchLimited(w.principal, w.epoch, w.omittedBatches != 0)
 	}
 	s.changedLocked()
 }
@@ -563,9 +576,9 @@ func (s *EstateInventory) addBatchLocked(route estateInventoryRoute, owner strin
 	if w.ctx.Err() != nil || (lane != nil && lane.batches[owner] != nil) {
 		return
 	}
-	if s.batches == estateInventoryMaxBatches {
+	if s.batches == estateInventoryMaxBatches || w.batches == estateInventoryMaxOwnerBatches {
+		w.omittedBatches++
 		s.counts.Limited++
-		s.ctrl.markEstateInventoryLimited(w.principal, w.epoch)
 		return
 	}
 	if lane == nil {
@@ -580,6 +593,7 @@ func (s *EstateInventory) addBatchLocked(route estateInventoryRoute, owner strin
 	batch.ctx, batch.cancel = context.WithCancel(w.ctx)
 	lane.batches[owner] = batch
 	s.batches++
+	w.batches++
 	if lane.stopped {
 		batch.planner.state = estateInventoryPartial
 		s.ctrl.markEstateInventoryLimited(w.principal, w.epoch)
@@ -612,8 +626,8 @@ func (s *EstateInventory) dispatch() time.Time {
 		batch.lane.turn, batch.lane.active = s.serial, job
 		job.state, job.start = estateInventoryRunning, batch.lane.start
 		if job == &batch.planner {
-			batch.scopeBudget = min(estateInventoryScopesPerRoute, estateInventoryMaxScopes/s.batches)
-			batch.refreshOnly = s.saturatedUntil.After(now)
+			batch.scopeBudget = min(estateInventoryScopesPerRoute, estateInventoryMaxScopes/s.batches, estateInventoryMaxOwnerScopes/batch.window.batches)
+			batch.refreshOnly = s.pressureUntilLocked(batch.window).After(now)
 		}
 		s.running++
 		s.counts.PeakRunning = max(s.counts.PeakRunning, s.running)
@@ -656,10 +670,11 @@ func (s *EstateInventory) considerBatchLocked(batch *estateInventoryBatch, now t
 	if !batch.refresh.IsZero() {
 		s.startRefreshLocked(batch)
 	}
-	pressured := s.saturatedUntil.After(now)
+	until := s.pressureUntilLocked(batch.window)
+	pressured := until.After(now)
 	if batch.planner.state != estateInventoryIdle {
 		if pressured && batch.planner.state == estateInventoryPending && len(batch.jobs) == 0 {
-			s.limitForPressureLocked(batch, &batch.planner)
+			s.limitForPressureLocked(batch, &batch.planner, until)
 			batch.refresh = now.Add(estateInventoryRefresh)
 			pick.next = earlierEstateInventory(pick.next, batch.refresh)
 		} else {
@@ -669,7 +684,7 @@ func (s *EstateInventory) considerBatchLocked(batch *estateInventoryBatch, now t
 	}
 	for _, candidate := range batch.jobs {
 		if pressured && candidate.state == estateInventoryPending && candidate.position >= candidate.refreshLimit {
-			s.limitForPressureLocked(batch, candidate)
+			s.limitForPressureLocked(batch, candidate, until)
 			continue
 		}
 		pick.consider(batch, candidate, now)
@@ -702,10 +717,28 @@ func (pick *estateInventoryPick) consider(batch *estateInventoryBatch, candidate
 	pick.batch, pick.job = batch, candidate
 }
 
-func (s *EstateInventory) limitForPressureLocked(batch *estateInventoryBatch, job *estateInventoryJob) {
+func (s *EstateInventory) pressureUntilLocked(w *estateInventoryWindow) time.Time {
+	if w.saturatedUntil.After(s.saturatedUntil) {
+		return w.saturatedUntil
+	}
+	return s.saturatedUntil
+}
+
+func (s *EstateInventory) noteDiskPressureLocked(batch *estateInventoryBatch, job *estateInventoryJob, ownerOnly bool, now time.Time) {
+	s.counts.Saturations++
+	until := now.Add(estateInventoryRefresh)
+	if ownerOnly {
+		batch.window.saturatedUntil = until
+	} else {
+		s.saturatedUntil = until
+	}
+	s.limitForPressureLocked(batch, job, until)
+}
+
+func (s *EstateInventory) limitForPressureLocked(batch *estateInventoryBatch, job *estateInventoryJob, until time.Time) {
 	s.counts.Limited++
 	job.finish(estateInventoryPartial)
-	w, until := batch.window, s.saturatedUntil
+	w := batch.window
 	if until.After(w.reportedPressure) {
 		w.reportedPressure = until
 		s.ctrl.markEstateInventoryLimited(w.principal, w.epoch)

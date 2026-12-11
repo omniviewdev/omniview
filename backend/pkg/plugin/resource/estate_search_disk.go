@@ -15,10 +15,12 @@ const (
 	MaxEstateCacheBytes     = namesearch.MaxDiskRowCacheBytes
 )
 
-// EstateSearchOptions bounds the instance's disk index and decoded-row cache.
-// Zero disk bytes selects the default. Zero cache bytes disables the cache.
+// EstateSearchOptions bounds the physical index, per-owner logical retention,
+// and decoded-row cache. Zero uses defaults for disk and owner bytes, and
+// disables the decoded-row cache.
 type EstateSearchOptions struct {
 	MaxDiskBytes  int64
+	MaxOwnerBytes int64
 	MaxCacheBytes int64
 }
 
@@ -29,7 +31,10 @@ func (c *controller) ConfigureEstateSearch(file *os.File, opts EstateSearchOptio
 	if maxBytes == 0 {
 		maxBytes = DefaultEstateDiskBytes
 	}
-	disk, err := namesearch.OpenDiskStore(file, min(MaxEstateDiskBytes, max(MinEstateDiskBytes, maxBytes)))
+	disk, err := namesearch.OpenDiskStore(file, namesearch.DiskConfig{
+		MaxBytes:      min(MaxEstateDiskBytes, max(MinEstateDiskBytes, maxBytes)),
+		MaxOwnerBytes: opts.MaxOwnerBytes,
+	})
 	if err != nil {
 		return err
 	}

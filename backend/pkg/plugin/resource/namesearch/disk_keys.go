@@ -1,6 +1,8 @@
 package namesearch
 
 import (
+	"bytes"
+	"cmp"
 	"encoding/binary"
 	"math/bits"
 	"slices"
@@ -40,29 +42,58 @@ func appendDiskText(dst []byte, text string) []byte {
 	}
 }
 
+func appendDiskField(dst []byte, text string) []byte {
+	return append(appendDiskText(dst, text), 0, 0)
+}
+
+func appendDiskTextKey(dst []byte, kind byte, text string) []byte {
+	return appendDiskField(append(dst, kind), text)
+}
+
 func diskTextKey(kind byte, text string) string {
 	var scratch [32]byte
-	return string(append(appendDiskText(append(scratch[:0], kind), text), 0, 0))
+	return string(appendDiskTextKey(scratch[:0], kind, text))
+}
+
+func appendDiskFacetKey(dst []byte, f field, text string) []byte {
+	return appendDiskField(append(dst, diskFacetGroup, byte(f)), text)
 }
 
 func diskFacetKey(f field, text string) string {
 	var scratch [32]byte
-	return string(append(appendDiskText(append(scratch[:0], diskFacetGroup, byte(f)), text), 0, 0))
+	return string(appendDiskFacetKey(scratch[:0], f, text))
+}
+
+func appendDiskNameKey(dst []byte, text string, length int) []byte {
+	key := binary.BigEndian.AppendUint16(append(dst, diskNameGroup), diskLength(length))
+	return appendDiskField(key, text)
 }
 
 func diskNameKey(text string, length int) string {
 	var scratch [32]byte
-	key := binary.BigEndian.AppendUint16(append(scratch[:0], diskNameGroup), diskLength(length))
-	return string(append(appendDiskText(key, text), 0, 0))
+	return string(appendDiskNameKey(scratch[:0], text, length))
 }
 
 func diskGramKey(gram uint64) string {
 	var key [1 + diskGramWidths]byte
+	return string(encodeDiskGramKey(&key, gram))
+}
+
+func appendDiskGramKey(dst []byte, gram uint64) []byte {
+	var key [1 + diskGramWidths]byte
+	return append(dst, encodeDiskGramKey(&key, gram)...)
+}
+
+func diskGramKeySize(gram uint64) int {
+	return 1 + (bits.Len64(gram)+diskBitsPerByte-1)/diskBitsPerByte
+}
+
+func encodeDiskGramKey(key *[1 + diskGramWidths]byte, gram uint64) []byte {
 	binary.BigEndian.PutUint64(key[1:], gram)
-	width := (bits.Len64(gram) + diskBitsPerByte - 1) / diskBitsPerByte
+	width := diskGramKeySize(gram) - 1
 	at := len(key) - width - 1
 	key[at] = diskGramGroup + byte(width-1) //nolint:gosec // A nonzero uint64 occupies one to eight bytes.
-	return string(key[at:])
+	return key[at:]
 }
 
 func diskPostingGroupLen(key []byte) int {
@@ -124,61 +155,95 @@ func appendDiskRank(dst []byte, length int, name, stableKey string) []byte {
 	if len(name) > diskRankNameBytes {
 		name, stableKey = name[:diskRankNameBytes], ""
 	}
-	dst = append(appendDiskText(dst, name), 0, 0)
-	dst = appendDiskText(dst, stableKey[:min(len(stableKey), diskStablePrefixBytes)])
-	return append(dst, 0, 0)
+	dst = appendDiskField(dst, name)
+	return appendDiskField(dst, stableKey[:min(len(stableKey), diskStablePrefixBytes)])
 }
 
-// Analyze once per write. Keep one complete name for exact and typo lookups.
-// Prefix queries reuse the bounded rank suffix rather than indexing prefixes.
-func diskIndexEntry(d Document) ([]string, string) {
-	e, ok := prepare(d, nil)
+type diskGroupRef struct{ start, end int }
+
+// The writer reuses this scratch for one side of an upsert. Groups and rank
+// borrow its buffers until the next prepare and never alias document fields.
+// Keep grams packed until the compact writer needs to encode a key.
+type diskPostingEntry struct {
+	text   []byte
+	groups []diskGroupRef
+	grams  []uint64
+	rank   []byte
+}
+
+func (e *diskPostingEntry) group(ref diskGroupRef) []byte {
+	return e.text[ref.start:ref.end:ref.end]
+}
+
+func (e *diskPostingEntry) addGroup(text []byte) {
+	e.groups = append(e.groups, diskGroupRef{start: len(e.text), end: len(text)})
+	e.text = text
+}
+
+// Keep one complete name for exact and typo lookups. Prefix queries reuse
+// the bounded rank suffix rather than indexing every name prefix.
+func (e *diskPostingEntry) prepare(d *Document) bool {
+	e.text, e.groups, e.grams, e.rank = e.text[:0], e.groups[:0], e.grams[:0], nil
+	if d.ID == "" {
+		return false
+	}
+	name, ok := normalizedName(d.Name)
 	if !ok {
-		return nil, ""
+		return false
 	}
-	var smallGrams [96]uint64
-	postGrams := smallGrams[:0]
-	for gram := range grams(e.name, 1, trigramWidth) {
-		postGrams = append(postGrams, gram)
-	}
-	// A token prefix follows token folding, not whole-name folding.
-	for _, term := range e.terms {
-		for gram := range grams(term, trigramWidth, trigramWidth) {
-			postGrams = append(postGrams, gram)
-		}
-	}
-	slices.Sort(postGrams)
-	postGrams = slices.Compact(postGrams)
-	groups := make([]string, 0, 4+2*int(fieldCount)+len(e.terms)*(1+diskTermPrefixRunes)+len(postGrams))
-	groups = append(groups, diskAllGroup, diskNameKey(e.name, e.length), diskTextKey(diskRawNameGroup, d.Name))
-	if e.signals.Usage != 0 || e.signals.UpdatedAt != 0 {
-		groups = append(groups, diskSignalsGroup)
+	length := utf8.RuneCountInString(name)
+	e.addGroup(append(e.text, diskAllGroup...))
+	e.addGroup(appendDiskNameKey(e.text, name, length))
+	e.addGroup(appendDiskTextKey(e.text, diskRawNameGroup, d.Name))
+	if d.Signals.Usage != 0 || d.Signals.UpdatedAt != 0 {
+		e.addGroup(append(e.text, diskSignalsGroup...))
 	}
 	if d.Namespace != "" {
-		groups = append(groups, diskTextKey(diskScopeGroup, d.Namespace))
+		e.addGroup(appendDiskTextKey(e.text, diskScopeGroup, d.Namespace))
 	}
-	for f, value := range e.primary {
+	e.addFacets(d)
+	for gram := range grams(name, 1, trigramWidth) {
+		e.grams = append(e.grams, gram)
+	}
+	// ASCII token folding only lowercases substrings of the whole name.
+	termGrams := !isASCII(d.Name)
+	visitTerms(d.Name, func(term string) { e.addTerm(term, termGrams) })
+	slices.Sort(e.grams)
+	e.grams = slices.Compact(e.grams)
+	slices.SortFunc(e.groups, func(a, b diskGroupRef) int { return bytes.Compare(e.group(a), e.group(b)) })
+	e.groups = slices.CompactFunc(e.groups, func(a, b diskGroupRef) bool { return bytes.Equal(e.group(a), e.group(b)) })
+	at := len(e.text)
+	e.text = appendDiskRank(e.text, length, name, cmp.Or(d.StableKey, d.ID))
+	e.rank = e.text[at:]
+	return true
+}
+
+func (e *diskPostingEntry) addFacets(d *Document) {
+	primary, aliases := foldDocumentFacets(d)
+	for f, value := range primary {
 		if value != "" {
-			groups = append(groups, diskFacetKey(field(f), value))
+			e.addGroup(appendDiskFacetKey(e.text, field(f), value))
 		}
-		if alias := e.aliases[f]; alias != "" {
-			groups = append(groups, diskFacetKey(field(f), alias))
+		if alias := aliases[f]; alias != "" {
+			e.addGroup(appendDiskFacetKey(e.text, field(f), alias))
 		}
 	}
-	for _, term := range e.terms {
-		groups = append(groups, diskTextKey(diskTermGroup, term))
-		prefix := diskWordPrefix(term)
-		for at := range prefix {
-			if at != 0 {
-				groups = append(groups, diskTextKey(diskTermPrefixGroup, prefix[:at]))
-			}
+}
+
+func (e *diskPostingEntry) addTerm(term string, termGrams bool) {
+	e.addGroup(appendDiskTextKey(e.text, diskTermGroup, term))
+	prefix := diskWordPrefix(term)
+	for at := range prefix {
+		if at != 0 {
+			e.addGroup(appendDiskTextKey(e.text, diskTermPrefixGroup, prefix[:at]))
 		}
-		groups = append(groups, diskTextKey(diskTermPrefixGroup, prefix))
 	}
-	for _, gram := range postGrams {
-		groups = append(groups, diskGramKey(gram))
+	e.addGroup(appendDiskTextKey(e.text, diskTermPrefixGroup, prefix))
+	if !termGrams {
+		return
 	}
-	slices.Sort(groups)
-	var scratch [diskRankLengthBytes + 2*(diskRankNameBytes+diskStablePrefixBytes) + 4]byte
-	return slices.Compact(groups), string(appendDiskRank(scratch[:0], e.length, e.name, e.stableKey))
+	// A token prefix follows token folding, not whole-name folding.
+	for gram := range grams(term, trigramWidth, trigramWidth) {
+		e.grams = append(e.grams, gram)
+	}
 }

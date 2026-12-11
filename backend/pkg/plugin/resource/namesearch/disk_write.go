@@ -1,6 +1,7 @@
 package namesearch
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -24,6 +25,7 @@ const (
 // DiskAdmission describes committed input, not the number of distinct rows.
 // Retained counts the live partition, and RunRetained counts the first input's
 // run. Quota is true only if capacity rejected the entire nonempty page.
+// OwnerQuota identifies saturation by the owner limit, not the file limit.
 // Replaced means a commit withdrew a previous handle from the partition.
 // Revision is the highest receipt revision committed by this page, or zero
 // if no input was committed.
@@ -33,6 +35,7 @@ type DiskAdmission struct {
 	Retained    int
 	RunRetained int
 	Quota       bool
+	OwnerQuota  bool
 	Replaced    bool
 	Revision    uint64
 	included    diskPageBits
@@ -47,23 +50,26 @@ func (a DiskAdmission) Includes(index int) bool {
 }
 
 type diskWriter struct {
-	partition    uint64
-	rows         *bolt.Bucket
-	identity     *bolt.Bucket
-	postings     *bolt.Bucket
-	counts       *bolt.Bucket
-	handles      *bolt.Bucket
-	expiry       *bolt.Bucket
-	batchCompact bool
-	compact      map[diskCompactBlock]diskCompactDelta
+	partition   uint64
+	rows        *bolt.Bucket
+	identity    *bolt.Bucket
+	postings    *bolt.Bucket
+	counts      *bolt.Bucket
+	handles     *bolt.Bucket
+	expiry      *bolt.Bucket
+	compact     *diskCompactBatch
+	postCursor  *bolt.Cursor
+	postKey     []byte
+	withdraw    diskPostingEntry
+	budgetDelta int64
+	publish     diskPostingEntry
 }
 
 func newDiskWriter(tx *bolt.Tx, part *bolt.Bucket, id uint64) diskWriter {
-	w := diskWriter{
-		partition: id, rows: part.Bucket(diskRows), identity: part.Bucket(diskIdentities),
-		postings: part.Bucket(diskPostings), counts: part.Bucket(diskCounts),
-		handles: tx.Bucket(diskHandles), expiry: tx.Bucket(diskExpiry), batchCompact: false, compact: nil,
-	}
+	var w diskWriter
+	w.partition, w.rows, w.identity = id, part.Bucket(diskRows), part.Bucket(diskIdentities)
+	w.postings, w.counts = part.Bucket(diskPostings), part.Bucket(diskCounts)
+	w.handles, w.expiry = tx.Bucket(diskHandles), tx.Bucket(diskExpiry)
 	w.rows.FillPercent, w.expiry.FillPercent = diskSequentialFill, diskSequentialFill
 	w.postings.FillPercent = diskPostingFill
 	return w
@@ -88,7 +94,7 @@ func (s *DiskStore) WritePage(ctx context.Context, partition uint64, rows []Disk
 		return report, err
 	}
 	run := rows[0].Run
-	capacity, rejected := false, false
+	instanceQuota, ownerQuota, rejected := false, false, false
 	pageSize := len(rows)
 	for len(rows) != 0 {
 		batch, err := s.writeDiskBatch(ctx, partition, rows, run, pageSize-len(rows))
@@ -97,8 +103,12 @@ func (s *DiskStore) WritePage(ctx context.Context, partition uint64, rows []Disk
 		}
 		rejected = rejected || batch.rejected
 		switch {
-		case errors.Is(err, ErrDiskQuota):
-			capacity = true
+		case errors.Is(err, ErrDiskQuota), errors.Is(err, ErrDiskOwnerQuota):
+			if errors.Is(err, ErrDiskOwnerQuota) {
+				ownerQuota = true
+			} else {
+				instanceQuota = true
+			}
 			if batch.processed == 0 {
 				batch.processed = len(rows)
 			}
@@ -119,7 +129,8 @@ func (s *DiskStore) WritePage(ctx context.Context, partition uint64, rows []Disk
 		}
 		rows = rows[batch.processed:]
 	}
-	report.Quota = capacity && !rejected && report.Admitted == 0
+	report.Quota = (instanceQuota || ownerQuota) && !rejected && report.Admitted == 0
+	report.OwnerQuota = report.Quota && !instanceQuota
 	return report, nil
 }
 
@@ -157,7 +168,10 @@ func (s *DiskStore) writeDiskBatch(ctx context.Context, partition uint64, rows [
 			return ErrDiskPartition
 		}
 		w := newDiskWriter(tx, part, partition)
-		w.batchCompact = len(rows) > 1
+		if len(rows) > 1 {
+			w.compact = &s.compact
+			defer s.compact.reset()
+		}
 		now := time.Now()
 		var applyErr error
 		before, applyErr = w.retention(ctx, run, diskTime(now))
@@ -171,8 +185,11 @@ func (s *DiskStore) writeDiskBatch(ctx context.Context, partition uint64, rows [
 		if applyErr != nil {
 			return applyErr
 		}
-		if flushErr := w.flushCompact(); flushErr != nil {
+		if flushErr := w.flushCompact(ctx); flushErr != nil {
 			return flushErr
+		}
+		if err := s.changePartitionBudget(tx, part, w.budgetDelta); err != nil {
+			return err
 		}
 		batch.revision = w.handles.Sequence()
 		after, applyErr = w.retention(ctx, run, diskTime(now))
@@ -220,22 +237,23 @@ func (w *diskWriter) writeRows(ctx context.Context, rows []DiskRow, now time.Tim
 	return batch, nil
 }
 
-type diskPostingEntry struct {
-	groups []string
-	rank   string
+func (w *diskWriter) postingsCursor() *bolt.Cursor {
+	if w.postCursor == nil {
+		w.postCursor = w.postings.Cursor()
+	}
+	return w.postCursor
 }
 
-func newDiskPostingEntry(d *Document) diskPostingEntry {
-	groups, rank := diskIndexEntry(*d)
-	return diskPostingEntry{groups: groups, rank: rank}
-}
-
-func (entry diskPostingEntry) work() int {
+func (entry *diskPostingEntry) work() int {
 	keySuffix := len(entry.rank) + diskRowKeyBytes
+	// Charge a full expanded bitmap for each edit, even if the final
+	// value is sparse or the transaction combines several edits.
+	const compactWork = diskCompactLongBlockBytes + diskCompactValueBytes + diskPostingOverhead
 	var total int
-	for _, group := range entry.groups {
-		if diskCompactPosting(group) {
-			total += len(group) + diskLocationBytes + diskPostingOverhead
+	for _, ref := range entry.groups {
+		group := entry.group(ref)
+		if diskCompactKind(group[0]) {
+			total += len(group) + compactWork
 			continue
 		}
 		if len(group)+keySuffix > bolt.MaxKeySize {
@@ -243,32 +261,48 @@ func (entry diskPostingEntry) work() int {
 		}
 		total += len(group) + keySuffix + diskPostingOverhead
 	}
+	for _, gram := range entry.grams {
+		total += diskGramKeySize(gram) + compactWork
+	}
 	return total
 }
 
-func (w *diskWriter) changePostings(row uint64, entry diskPostingEntry, add bool) error {
+func (w *diskWriter) changePostings(row uint64, entry *diskPostingEntry, add bool) error {
 	id := diskNumber(row)
-	var scratch [diskPostingScratch]byte
-	key := scratch[:0]
-	for _, group := range entry.groups {
-		if diskCompactPosting(group) {
-			if err := w.changeCompact(row, group, add); err != nil {
+	for _, ref := range entry.groups {
+		group := entry.group(ref)
+		if diskCompactKind(group[0]) {
+			if err := w.changeCompact(row, group, 0, add); err != nil {
 				return err
 			}
 			continue
 		}
-		key = append(key[:0], group...)
+		key := w.postKey[:0]
+		key = append(key, group...)
 		key = append(key, entry.rank...)
 		key = append(key, id[:]...)
-		var err error
-		if add {
-			err = w.postings.Put(key, nil) // bbolt owns the key copy, not scratch.
-		} else {
-			err = w.postings.Delete(key)
-		}
-		if err != nil {
+		w.postKey = key
+		if err := w.changeRanked(key, add); err != nil {
 			return err
 		}
+	}
+	for _, gram := range entry.grams {
+		if err := w.changeCompact(row, nil, gram, add); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (w *diskWriter) changeRanked(key []byte, add bool) error {
+	if add {
+		w.budgetDelta += int64(len(key) + diskBudgetLeafBytes)
+		return w.postings.Put(key, nil) // bbolt owns the key copy.
+	}
+	cursor := w.postingsCursor()
+	if found, _ := cursor.Seek(key); bytes.Equal(found, key) {
+		w.budgetDelta -= int64(len(key) + diskBudgetLeafBytes)
+		return cursor.Delete()
 	}
 	return nil
 }
@@ -278,12 +312,13 @@ type diskUpsert struct {
 	row      DiskRow
 	rowID    uint64
 	size     int
+	oldSize  int
 	work     int
 	replace  bool
 	proof    diskProof
 	previous diskProof
-	withdraw diskPostingEntry
-	publish  diskPostingEntry
+	withdraw bool
+	publish  bool
 }
 
 func (w *diskWriter) planUpsert(input *DiskRow, now time.Time) (diskUpsert, bool, error) {
@@ -303,7 +338,7 @@ func (w *diskWriter) planUpsert(input *DiskRow, now time.Time) (diskUpsert, bool
 	plan.row, plan.size, plan.work = *input, size, size+diskPostingOverhead
 	plan.proof.expiry, plan.proof.run = diskTime(input.ExpiresAt), input.Run
 	if raw != nil {
-		valid, readErr := plan.usePrevious(raw, rowID, diskTime(now))
+		valid, readErr := w.usePrevious(&plan, raw, rowID, diskTime(now))
 		if readErr != nil || !valid {
 			return plan, valid, readErr
 		}
@@ -315,17 +350,20 @@ func (w *diskWriter) planUpsert(input *DiskRow, now time.Time) (diskUpsert, bool
 		}
 		plan.row.Document.ID = plan.proof.handle.String()
 	}
-	if plan.rowID == 0 || len(plan.withdraw.groups) != 0 {
-		plan.publish = newDiskPostingEntry(&plan.row.Document)
-		if len(plan.publish.groups) == 0 {
+	if plan.rowID == 0 || plan.withdraw {
+		if !w.publish.prepare(&plan.row.Document) {
 			return plan, false, nil
 		}
+		plan.publish = true
+		plan.work += w.publish.work()
 	}
-	plan.work += plan.publish.work() + plan.withdraw.work()
+	if plan.withdraw {
+		plan.work += w.withdraw.work()
+	}
 	return plan, true, nil
 }
 
-func (p *diskUpsert) usePrevious(raw []byte, rowID uint64, now uint64) (bool, error) {
+func (w *diskWriter) usePrevious(p *diskUpsert, raw []byte, rowID uint64, now uint64) (bool, error) {
 	prev, err := readDiskProof(raw)
 	if err != nil {
 		return false, err
@@ -340,29 +378,30 @@ func (p *diskUpsert) usePrevious(raw []byte, rowID uint64, now uint64) (bool, er
 		return false, nil
 	}
 	p.previous, p.oldRowID = prev, rowID
+	p.oldSize = len(raw)
 	if same && live {
 		p.rowID, p.proof.handle, p.row.Document.ID = rowID, prev.handle, old.Document.ID
 		if p.row.Document != old.Document {
-			p.withdraw = newDiskPostingEntry(&old.Document)
+			p.withdraw = w.withdraw.prepare(&old.Document)
 		}
 	} else {
 		p.replace = true
-		p.withdraw = newDiskPostingEntry(&old.Document)
+		p.withdraw = w.withdraw.prepare(&old.Document)
 	}
 	return true, nil
 }
 
 func (w *diskWriter) upsert(p *diskUpsert) error {
 	rowID := p.rowID
+	if p.withdraw {
+		if err := w.changePostings(p.oldRowID, &w.withdraw, false); err != nil {
+			return err
+		}
+	}
 	if p.replace {
-		if err := w.changePostings(p.oldRowID, p.withdraw, false); err != nil {
+		if err := w.erase(p.oldRowID, p.row.Identity, p.previous, p.oldSize); err != nil {
 			return err
 		}
-		if err := w.erase(p.oldRowID, p.row.Identity, p.previous); err != nil {
-			return err
-		}
-	} else if err := w.changePostings(rowID, p.withdraw, false); err != nil {
-		return err
 	}
 	if rowID == 0 {
 		var err error
@@ -370,9 +409,14 @@ func (w *diskWriter) upsert(p *diskUpsert) error {
 		if err != nil {
 			return err
 		}
+		w.budgetDelta += diskRowBudget(p.size, len(p.row.Identity))
+	} else {
+		w.budgetDelta += int64(p.size - p.oldSize)
 	}
-	if err := w.changePostings(rowID, p.publish, true); err != nil {
-		return err
+	if p.publish {
+		if err := w.changePostings(rowID, &w.publish, true); err != nil {
+			return err
+		}
 	}
 	if err := w.refreshDeadline(rowID, p); err != nil {
 		return err
@@ -416,7 +460,7 @@ func (w *diskWriter) refreshDeadline(rowID uint64, p *diskUpsert) error {
 	if err := w.expiry.Put(key[:], nil); err != nil {
 		return err
 	}
-	return changeDiskCoverage(w.counts, next, 1)
+	return w.changeDiskCoverage(next, 1)
 }
 
 func (w *diskWriter) removeDeadline(rowID uint64, proof diskProof) error {
@@ -424,10 +468,10 @@ func (w *diskWriter) removeDeadline(rowID uint64, proof diskProof) error {
 	if err := w.expiry.Delete(key[:]); err != nil {
 		return err
 	}
-	return changeDiskCoverage(w.counts, proof, -1)
+	return w.changeDiskCoverage(proof, -1)
 }
 
-func (w *diskWriter) erase(rowID uint64, identity string, proof diskProof) error {
+func (w *diskWriter) erase(rowID uint64, identity string, proof diskProof, size int) error {
 	if err := w.removeDeadline(rowID, proof); err != nil {
 		return err
 	}
@@ -437,6 +481,7 @@ func (w *diskWriter) erase(rowID uint64, identity string, proof diskProof) error
 	if err := w.identity.Delete([]byte(identity)); err != nil {
 		return err
 	}
+	w.budgetDelta -= diskRowBudget(size, len(identity))
 	key := diskNumber(rowID)
 	return w.rows.Delete(key[:])
 }
