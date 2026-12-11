@@ -32,7 +32,6 @@ export type Cand = {
   readonly contextColumns?: Row['contextColumns'];
   readonly matchContext: string | undefined;
   readonly keywords: string;
-  /** Other names of the row, apart by spaces: never drawn (match.ts). */
   readonly aliases: string;
   readonly icon: string;
   readonly tone: Tone;

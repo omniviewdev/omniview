@@ -35,6 +35,7 @@ function focusAfterPicker(anchor: HTMLElement): void {
       }
     }
   }
+
   restoreFocus({ element: null });
 }
 

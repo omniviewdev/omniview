@@ -12,8 +12,22 @@ function Trigger({ label, picker }: { readonly label: string; readonly picker: S
   const { triggerProps, popupProps } = useScopePicker(picker);
   return (
     <>
-      <Button icon={picker.icon} size="compact" chevron {...triggerProps}>{label}</Button>
-      {popupProps === null ? null : <ScopePicker {...popupProps} />}
+      <Button
+        icon={picker.icon}
+        size="compact"
+        chevron
+        aria-haspopup={triggerProps['aria-haspopup']}
+        aria-expanded={triggerProps['aria-expanded']}
+        aria-controls={triggerProps['aria-controls']}
+        onPointerDown={triggerProps.onPointerDown}
+        onClick={triggerProps.onClick}
+        onKeyDown={triggerProps.onKeyDown}
+      >
+        {label}
+      </Button>
+      {popupProps === null ? null : (
+        <ScopePicker picker={popupProps.picker} anchor={popupProps.anchor} id={popupProps.id} onClose={popupProps.onClose} />
+      )}
     </>
   );
 }
@@ -29,7 +43,7 @@ export function ManyRegions() {
   return <Trigger label={label} picker={{ ...regions, many: { all: 'All regions', chosen, onChange: setChosen } }} />;
 }
 
-export function TypeARegion() {
+export function TypedRegion() {
   const [chosen, setChosen] = useState<readonly string[]>([]);
   return (
     <Trigger

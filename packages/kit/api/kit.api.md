@@ -2330,14 +2330,15 @@ export type MatrixMark = {
     readonly icon?: IconName | undefined;
     readonly text?: string | undefined;
     readonly tone?: ChipTone | undefined;
-    readonly details?: ({
+    readonly details?: {
         readonly label: string;
-    } & ({
         readonly values: readonly string[];
-    } | {
+    } | undefined;
+    readonly detailContent?: {
+        readonly label: string;
         readonly render: () => ReactNode;
         readonly width?: number;
-    })) | undefined;
+    } | undefined;
 };
 
 // @public (undocumented)
@@ -3306,6 +3307,9 @@ export type ScopePickerState = {
 };
 
 // @public
+export function scoreExactTextMatch(words: number): number;
+
+// @public
 export function scoreTextMatch(words: readonly string[], fields: TextMatchFields): number | undefined;
 
 // @public
@@ -3744,6 +3748,12 @@ export type TagListProps = {
 // @public
 function Text_2(input: TextProps): JSX.Element;
 export { Text_2 as Text }
+
+// @public
+export const TEXT_MATCH_MAX_WORDS = 8;
+
+// @public
+export const TEXT_MATCH_PHRASE_BONUS = 120;
 
 // @public (undocumented)
 export const TEXT_SIZES: readonly ["80", "90", "100", "110", "125"];

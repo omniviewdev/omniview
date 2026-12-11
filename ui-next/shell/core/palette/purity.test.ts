@@ -15,7 +15,7 @@ const imports = (text: string) => [...text.matchAll(/(?:^|\n)\s*(?:import|export
 /** What the palette model may take from its neighbours in `core`: the tab model's plain data helpers, its route, its subject and its modifier rule, and the shell's saver. Nothing from the tree above. */
 const NEIGHBOURS = ['../tabs/json', '../tabs/persist', '../tabs/route', '../tabs/subject', '../tabs/types', '../tabs/disposition', '../saver'];
 const KIT_MATCH: Readonly<Record<string, true | undefined>> = {
-  highlightText: true, scoreTextMatch: true, searchWords: true, splitMatchedText: true, TextMatchPart: true, TextMatchRange: true,
+  highlightText: true, scoreExactTextMatch: true, scoreTextMatch: true, searchWords: true, splitMatchedText: true, TextMatchFields: true, TextMatchPart: true, TextMatchRange: true,
 };
 const kitImports = /^import (?:type )?\{ ([^}]+) \} from '@omniviewdev\/kit';$/gm;
 

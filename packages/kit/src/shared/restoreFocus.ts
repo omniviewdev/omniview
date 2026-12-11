@@ -6,7 +6,15 @@ function lostFocus(doc: Document): boolean {
 
 /** Restore lost focus to the opener; do not override focus that moved elsewhere. */
 export function restoreFocus(doc: Document, opener: HTMLElement | null, onLost?: () => void): void {
-  if (!lostFocus(doc)) return;
-  if (opener?.isConnected === true) opener.focus({ preventScroll: true });
-  if (onLost !== undefined && lostFocus(doc)) onLost();
+  if (!lostFocus(doc)) {
+    return;
+  }
+
+  if (opener?.isConnected === true) {
+    opener.focus({ preventScroll: true });
+  }
+
+  if (onLost !== undefined && lostFocus(doc)) {
+    onLost();
+  }
 }

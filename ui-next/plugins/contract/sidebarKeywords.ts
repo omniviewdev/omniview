@@ -1,7 +1,7 @@
 // Admission of the keywords a sidebar node carries (C1e). A node is plugin data, and so is every answer of the sidebar's data hook, which the host reads again whenever the palette asks for the pages it can go to:
 // the keywords are read once, word by word, into a clean list or a problem that names the node and the rule it broke. Nothing here throws on what a plugin hands over, and a keyword that is not valid costs the node
 // that keyword and no other: never the node, the sidebar or the plugin. Pure: no React, no registry, no I/O. A keyword is a name the page is also known by (`ws` for Workshops); `host/palette.ts` hands the words to
-// the palette, which ranks a page by one as it ranks it by its title (`shell/core/palette/match.ts`).
+// the palette, which uses the kit's text matcher to rank a page by one as it ranks it by its title.
 
 /** The bounds, in characters unless said otherwise. At most `count` words are kept, and `scan` entries are looked at, whatever the list holds: the rest were never read. */
 export const SIDEBAR_KEYWORD_LIMITS = Object.freeze({ count: 8, length: 32, scan: 32 });

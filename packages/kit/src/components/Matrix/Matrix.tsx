@@ -23,11 +23,10 @@ export type MatrixMark = {
   readonly text?: string | undefined;
   /** The state the mark is drawn in: its glyph and its text take the role's colour. Never the only cue: the glyph and the label say it. */
   readonly tone?: ChipTone | undefined;
-  /** Hover or focus previews this relation. Structured content is rendered only while the detail panel is open. */
-  readonly details?: ({ readonly label: string } & (
-    | { readonly values: readonly string[] }
-    | { readonly render: () => ReactNode; readonly width?: number }
-  )) | undefined;
+  /** Hover or focus previews the values of this relation. */
+  readonly details?: { readonly label: string; readonly values: readonly string[] } | undefined;
+  /** Takes precedence over `details`. The renderer runs only while the detail panel is open. */
+  readonly detailContent?: { readonly label: string; readonly render: () => ReactNode; readonly width?: number } | undefined;
 };
 
 export type MatrixHeader = {
@@ -89,8 +88,12 @@ const MOST_MARKS = 3;
 /** A column name of more than this many characters turns every column name upright. */
 const LEVEL_NAME_LENGTH = 12;
 
-function hasDetails(details: MatrixMark['details']): details is NonNullable<MatrixMark['details']> {
-  return details !== undefined && ('render' in details || details.values.length > 0);
+function detailOf({ detailContent, details }: MatrixMark) {
+  if (detailContent !== undefined) {
+    return detailContent;
+  }
+
+  return details?.values.length ? details : undefined;
 }
 
 function Mark({ mark }: { readonly mark: MatrixMark }) {
@@ -104,8 +107,9 @@ function Mark({ mark }: { readonly mark: MatrixMark }) {
       )}
     </>
   );
-  if (hasDetails(mark.details)) {
-    return <MarkDetails mark={mark} details={mark.details}>{face}</MarkDetails>;
+  const details = detailOf(mark);
+  if (details) {
+    return <MarkDetails mark={mark} details={details}>{face}</MarkDetails>;
   }
 
   return (
@@ -136,7 +140,7 @@ function Relation({ row, column, value }: CellProps) {
   const omitted: string[] = [];
   for (const mark of value) {
     // Counting ordinary overflow is enough. A count must not make another mark's actionable details unreachable.
-    if (shown.length < MOST_MARKS || hasDetails(mark.details)) {
+    if (shown.length < MOST_MARKS || detailOf(mark)) {
       shown.push(<Mark key={shown.length} mark={mark} />);
     } else {
       omitted.push(mark.label);

@@ -46,17 +46,17 @@ export type ScopePickerModel = {
   readonly note?: string | undefined;
 } & (
   | {
-      readonly many?: undefined;
-      /** The single choice now, which starts active. Undefined when no choice is known. */
-      readonly current: string | undefined;
-      /** The popup stays open while the consumer applies the choice. */
-      readonly onChoose: (id: string) => void;
-    }
+    readonly many?: undefined;
+    /** The single choice now, which starts active. Undefined when no choice is known. */
+    readonly current: string | undefined;
+    /** The popup stays open while the consumer applies the choice. */
+    readonly onChoose: (id: string) => void;
+  }
   | {
-      readonly many: ScopePickerMany;
-      readonly current?: undefined;
-      readonly onChoose?: undefined;
-    }
+    readonly many: ScopePickerMany;
+    readonly current?: undefined;
+    readonly onChoose?: undefined;
+  }
 );
 
 export type ScopePickerProps = {

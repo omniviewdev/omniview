@@ -95,9 +95,10 @@ describe('scoreCandidate', () => {
     expect(scoreCandidate(['dply'], { title: 'zzz', context: 'Deployments' })).toBeUndefined();
   });
 
-  it('adds 120 when the title holds the whole query as one phrase', () => {
+  it('adds 120 for a phrase and scores each word at full weight for a whole title', () => {
     const phrase = scoreCandidate(['open', 'tab'], { title: 'Open tab history' });
     const apart = scoreCandidate(['open', 'tab'], { title: 'Open a new tab' });
+    expect(scoreCandidate(['open', 'tab'], { title: 'Open tab' })).toBe(100 * 6 * 2 + 120);
     expect(phrase).toBe(88 * 6 + 76 * 6 + 120);
     expect(apart).toBe(88 * 6 + 76 * 6);
   });

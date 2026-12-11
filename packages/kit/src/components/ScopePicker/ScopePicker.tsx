@@ -3,7 +3,6 @@ import { restoreFocus } from '../../shared/restoreFocus';
 import { domId, partsOf, type Range } from '../../shared/textMatch';
 import { Icon } from '../Icon';
 import { Status } from '../Status';
-import { tip } from '../TooltipHost';
 import { filterOptions, type Matched } from './core/filter';
 import { offered, toggled } from './core/many';
 import { placePicker, type Placement } from './core/place';
@@ -65,12 +64,21 @@ type Row =
 /** The rows a query leaves. The row of every value is only there while nothing is typed, and the row of a typed value only where the picker takes one. */
 function rowsOf(results: ReadonlyArray<Matched<ScopePickerOption>>, many: ScopePickerMany | undefined, query: string, options: readonly ScopePickerOption[]): Row[] {
   const rows: Row[] = [];
-  if (many !== undefined && query.trim() === '') rows.push({ kind: 'all', key: ALL_KEY });
-  for (const { option, ranges } of results) rows.push({ kind: 'option', key: option.id, option, ranges });
+  if (many !== undefined && query.trim() === '') {
+    rows.push({ kind: 'all', key: ALL_KEY });
+  }
+
+  for (const { option, ranges } of results) {
+    rows.push({ kind: 'option', key: option.id, option, ranges });
+  }
+
   if (many?.accept === true) {
     const value = offered(query, options, many.chosen);
-    if (value !== undefined) rows.push({ kind: 'use', key: USE_KEY, value });
+    if (value !== undefined) {
+      rows.push({ kind: 'use', key: USE_KEY, value });
+    }
   }
+
   return rows;
 }
 
@@ -113,16 +121,14 @@ function placeNow(popup: HTMLElement, anchor: HTMLElement): Placement {
 
 /** A label as the filter cut it: the matched runs in weight 600 and the rest plain. The runs never move, so the place of a run in the text is its key. */
 function Label({ text, ranges }: { readonly text: string; readonly ranges: readonly Range[] }) {
+  const runs = [];
   let at = 0;
-  return (
-    <>
-      {partsOf(text, ranges).map((part) => {
-        const key = at;
-        at += part.text.length;
-        return <Fragment key={key}>{part.match ? <b>{part.text}</b> : part.text}</Fragment>;
-      })}
-    </>
-  );
+  for (const part of partsOf(text, ranges)) {
+    runs.push(<Fragment key={at}>{part.match ? <b>{part.text}</b> : part.text}</Fragment>);
+    at += part.text.length;
+  }
+
+  return runs;
 }
 
 /** A searchable single- or multi-selection popup. Mount it only while open; `useScopePicker` can manage the trigger. */
@@ -197,7 +203,9 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
   // Return focus only when it was lost. A press or Tab that moved it to another control keeps it there.
   useLayoutEffect(() => () => {
     queueMicrotask(() => {
-      restoreFocus(anchor.ownerDocument, anchor, onFocusLost === undefined ? undefined : () => onFocusLost(anchor));
+      restoreFocus(anchor.ownerDocument, anchor, onFocusLost === undefined ? undefined : () => {
+        onFocusLost(anchor);
+      });
     });
   }, [anchor, onFocusLost]);
 
@@ -215,16 +223,22 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
     const lane = anchor.parentElement;
     const onScroll = (event: Event): void => {
       const target = event.target;
-      if (!(target instanceof Node) || !target.contains(anchor)) return;
+      if (!(target instanceof Node) || !target.contains(anchor)) {
+        return;
+      }
 
       if (target === lane) {
         const before = offset.current;
         offset.current = Math.abs(lane.scrollLeft);
         if (before - (lane.scrollWidth - lane.clientWidth) > SUBPIXEL) {
-          if (root.current !== null) setPlacement(placeNow(root.current, anchor));
+          if (root.current !== null) {
+            setPlacement(placeNow(root.current, anchor));
+          }
+
           return;
         }
       }
+
       onClose();
     };
 
@@ -255,7 +269,10 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
 
   /** A single choice closes on the current option or no option. Other enabled options are applied by the caller. */
   const choose = (option: ScopePickerOption | undefined, onChoose: (id: string) => void): void => {
-    if (option?.disabled === true) return;
+    if (option?.disabled === true) {
+      return;
+    }
+
     if (option === undefined || option.id === picker.current) {
       leave(true);
     } else if (option.busy !== true) {
@@ -458,43 +475,30 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
         )}
         <div id={listId} className={styles.list} role="listbox" aria-label={picker.title} aria-multiselectable={many === undefined ? undefined : true} data-ov-scope-picker="list">
           {rows.map((row, index) => {
-            const rowProps = {
-              id: optionId(row.key),
-              className: styles.option,
-              role: 'option',
-              'data-active': index === activeIndex ? '' : undefined,
-              onClick: () => {
-                press(row);
-              },
-              onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
-                onPointerMove(event, row.key);
-              },
-            };
-            if (row.kind !== 'option') {
-              const isAll = row.kind === 'all';
-              const everyValue = isAll && many?.chosen.length === 0;
-              return (
-                <div key={row.key} {...rowProps} aria-selected={everyValue} data-ov-scope-picker={isAll ? 'all' : 'use'}>
-                  <span className={styles.box} data-checked={everyValue ? '' : undefined} aria-hidden="true">
-                    {everyValue ? <Icon name="check" size={12} /> : null}
-                  </span>
-                  <span className={styles.icon}>
-                    <Icon name={picker.icon} />
-                  </span>
-                  <span className={styles.label} data-ov-clip="">
-                    {isAll ? many?.all : `Use "${row.value}"`}
-                  </span>
-                </div>
-              );
-            }
-
-            const { option, ranges } = row;
-            const isCurrent = many === undefined ? option.id === picker.current : many.chosen.includes(option.id);
-            const reason = option.reason ?? '';
-            const detail = option.detail ?? '';
+            const option = row.kind === 'option' ? row.option : undefined;
+            const isCurrent = row.kind === 'all'
+              ? many?.chosen.length === 0
+              : option !== undefined && (many === undefined ? option.id === picker.current : many.chosen.includes(option.id));
+            const reason = option?.reason ?? '';
+            const detail = option?.detail ?? '';
             return (
-              <div key={row.key} {...rowProps} aria-selected={isCurrent} aria-disabled={option.busy === true || option.disabled === true ? true : undefined} data-ov-scope-picker="option">
-                {many === undefined ? (
+              <div
+                key={row.key}
+                id={optionId(row.key)}
+                className={styles.option}
+                role="option"
+                aria-selected={isCurrent}
+                aria-disabled={option?.busy === true || option?.disabled === true ? true : undefined}
+                data-active={index === activeIndex ? '' : undefined}
+                data-ov-scope-picker={row.kind}
+                onClick={() => {
+                  press(row);
+                }}
+                onPointerMove={(event) => {
+                  onPointerMove(event, row.key);
+                }}
+              >
+                {row.kind === 'option' && many === undefined ? (
                   <span className={styles.mark} aria-hidden="true">
                     {isCurrent ? '•' : ''}
                   </span>
@@ -506,17 +510,25 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
                 <span className={styles.icon}>
                   <Icon name={picker.icon} />
                 </span>
-                {/* The parts are spaced as words: the name a reader of the markup finds is a sentence, "north Connected". A space between grid items is not drawn. */}
-                <span className={styles.label} data-ov-clip="">
-                  <Label text={option.label} ranges={ranges} />
-                </span>{' '}
-                <span className={styles.state} data-ov-scope-picker="state">
-                  <Status role={option.state.role}>{option.state.word}</Status>
-                </span>
+                {row.kind === 'option' ? (
+                  <>
+                    {/* A space between grid items is not drawn but separates the label and state for readers. */}
+                    <span className={styles.label} data-ov-clip="">
+                      <Label text={row.option.label} ranges={row.ranges} />
+                    </span>{' '}
+                    <span className={styles.state} data-ov-scope-picker="state">
+                      <Status role={row.option.state.role}>{row.option.state.word}</Status>
+                    </span>
+                  </>
+                ) : (
+                  <span className={styles.label} data-ov-clip="">
+                    {row.kind === 'all' ? many?.all : `Use "${row.value}"`}
+                  </span>
+                )}
                 {reason === '' ? null : (
                   <>
                     {' '}
-                    <span className={styles.reason} data-ov-scope-picker="reason" {...tip(reason)}>
+                    <span className={styles.reason} data-ov-scope-picker="reason" data-ov-tip={reason.trim() === '' ? undefined : reason}>
                       {reason}
                     </span>
                   </>
@@ -524,7 +536,7 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
                 {reason !== '' || detail === '' ? null : (
                   <>
                     {' '}
-                    <span className={styles.detail} data-ov-scope-picker="detail" {...tip(detail)}>
+                    <span className={styles.detail} data-ov-scope-picker="detail" data-ov-tip={detail.trim() === '' ? undefined : detail}>
                       {detail}
                     </span>
                   </>
