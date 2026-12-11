@@ -14,20 +14,20 @@ import (
 
 const estateBenchProbesPerRoute = 16
 
-var estateBenchMedium = estatePerfConfig{routes: 8, rowsPerRoute: 2_500, catalogTypes: 256, payloadBytes: 512}
-
-// Offered rows can exceed the window quota. No records are preloaded into the
-// index, generation state, or scheduler. Rows are materialized only in the fake
-// provider's native Enumerate; no real network, wire encoding, or frontend runs.
-var estateBenchCorpora = [...]estatePerfConfig{
-	{routes: 4, rowsPerRoute: 250, catalogTypes: 128, payloadBytes: 32 << 10},
-	estateBenchMedium,
-	{routes: 16, rowsPerRoute: 6_250, catalogTypes: 512, payloadBytes: 512},
+func estateBenchMedium() estatePerfConfig {
+	return estatePerfConfig{routes: 8, rowsPerRoute: 2_500, catalogTypes: 256, payloadBytes: 512}
 }
 
 func estateBenchMatrix(b *testing.B, run func(*testing.B, estatePerfConfig, EstateInventoryPolicy)) {
 	b.Helper()
-	for _, cfg := range estateBenchCorpora {
+	// Offered rows can exceed quota. The fake provider materializes them only
+	// when Enumerate is called. No network, wire encoding, or frontend runs.
+	corpora := [...]estatePerfConfig{
+		{routes: 4, rowsPerRoute: 250, catalogTypes: 128, payloadBytes: 32 << 10},
+		estateBenchMedium(),
+		{routes: 16, rowsPerRoute: 6_250, catalogTypes: 512, payloadBytes: 512},
+	}
+	for _, cfg := range corpora {
 		for _, mode := range []struct {
 			name   string
 			policy EstateInventoryPolicy
@@ -35,11 +35,6 @@ func estateBenchMatrix(b *testing.B, run func(*testing.B, estatePerfConfig, Esta
 			b.Run(fmt.Sprintf("%d-rows/%s", cfg.rows(), mode.name), func(b *testing.B) { run(b, cfg, mode.policy) })
 		}
 	}
-}
-
-type estateColdSample struct {
-	pages, enumerate, catalog, upstream, fetched, payload, inventoryRows, omitted int64
-	indexed, charge, retained, tails, sampled, exhausted, partial, peakRunning    int64
 }
 
 // BenchmarkHostEstateInventoryCold measures activation through scheduler
@@ -55,27 +50,11 @@ func BenchmarkHostEstateInventoryCold(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		b.StopTimer()
-		s := estateMeasureCold(b, f, policy)
-		for _, metric := range []struct {
-			name  string
-			value int64
-		}{
-			{"pages/op", s.pages}, {"enumerate-calls/op", s.enumerate}, {"catalog-calls/op", s.catalog},
-			{"upstream-calls/op", s.upstream}, {"scanned-rows/op", s.fetched}, {"omitted-rows/op", s.omitted},
-			{"provider-payload-B/op", s.payload}, {"peak-running", s.peakRunning},
-			{"inventory-rows/window", s.inventoryRows}, {"indexed-rows/window", s.indexed},
-			{"charged-B/window", s.charge}, {"retained-delta-B/window", s.retained},
-			{"last-row-hits/window", s.tails}, {"sample-hits/window", s.sampled},
-			{"exhausted-scopes/window", s.exhausted}, {"partial-scopes/window", s.partial},
-		} {
-			b.ReportMetric(float64(metric.value), metric.name)
-		}
-		b.ReportMetric(float64(config.rows()), "offered-rows/window")
-		b.ReportMetric(float64(estateBenchProbesPerRoute*config.routes), "sample-probes/window")
+		estateMeasureCold(b, f, policy)
 	})
 }
 
-func estateMeasureCold(b *testing.B, f *estatePerfFixture, policy EstateInventoryPolicy) estateColdSample {
+func estateMeasureCold(b *testing.B, f *estatePerfFixture, policy EstateInventoryPolicy) {
 	search, ctx, retire := f.window(b, true)
 	defer retire()
 	beforeCalls := f.calls.load()
@@ -83,13 +62,13 @@ func estateMeasureCold(b *testing.B, f *estatePerfFixture, policy EstateInventor
 	runtime.GC()
 	runtime.ReadMemStats(&before)
 	b.StartTimer()
-	inventory, stop := f.attach(b, ctx, policy)
+	inventory, stop := f.attach(ctx, b, policy)
 	defer stop()
 	routes := f.config.routes
 	if policy == nil {
 		routes = 0
 	}
-	report := estatePerfWait(b, ctx, inventory, routes)
+	report := estatePerfWait(ctx, b, inventory, routes)
 	b.StopTimer()
 	runtime.GC()
 	runtime.ReadMemStats(&after)
@@ -106,28 +85,38 @@ func estateMeasureCold(b *testing.B, f *estatePerfFixture, policy EstateInventor
 	indexed, charge := store.rows, store.cost
 	store.mu.Unlock()
 	tail := estatePerfName(f.config.rowsPerRoute - 1)
-	var tails, sampled int64
+	var tails, sampled int
 	for _, route := range f.started {
-		if len(estatePerfExact(b, ctx, search, tail, route, 1)) != 0 {
+		if len(estatePerfExact(ctx, b, search, tail, route, 1)) != 0 {
 			tails++
 		}
 		// Probe each equal-size rank bucket at its midpoint.
 		for bucket := range estateBenchProbesPerRoute {
 			name := estatePerfName((2*bucket + 1) * f.config.rowsPerRoute / (2 * estateBenchProbesPerRoute))
-			if len(estatePerfExact(b, ctx, search, name, route, 1)) != 0 {
+			if len(estatePerfExact(ctx, b, search, name, route, 1)) != 0 {
 				sampled++
 			}
 		}
 	}
 	require.Equal(b, calls, f.calls.load(), "search probes must stay local")
-	return estateColdSample{
-		pages: int64(report.Pages), enumerate: int64(calls.enumerate - beforeCalls.enumerate), catalog: int64(calls.catalog - beforeCalls.catalog),
-		upstream: int64(calls.upstream() - beforeCalls.upstream()), fetched: int64(calls.records - beforeCalls.records),
-		payload: int64(calls.payload - beforeCalls.payload),
-		inventoryRows: int64(report.Retained), omitted: int64(report.Omitted), indexed: int64(indexed), charge: int64(charge),
-		retained: int64(after.HeapAlloc) - int64(before.HeapAlloc), tails: tails, sampled: sampled,
-		exhausted: int64(report.Exhausted), partial: int64(report.Partial), peakRunning: int64(report.PeakRunning),
-	}
+	b.ReportMetric(float64(report.Pages), "pages/op")
+	b.ReportMetric(float64(calls.enumerate-beforeCalls.enumerate), "enumerate-calls/op")
+	b.ReportMetric(float64(calls.catalog-beforeCalls.catalog), "catalog-calls/op")
+	b.ReportMetric(float64(calls.upstream()-beforeCalls.upstream()), "upstream-calls/op")
+	b.ReportMetric(float64(calls.records-beforeCalls.records), "scanned-rows/op")
+	b.ReportMetric(float64(report.Omitted), "omitted-rows/op")
+	b.ReportMetric(float64(calls.payload-beforeCalls.payload), "provider-payload-B/op")
+	b.ReportMetric(float64(report.PeakRunning), "peak-running")
+	b.ReportMetric(float64(report.Retained), "inventory-rows/window")
+	b.ReportMetric(float64(indexed), "indexed-rows/window")
+	b.ReportMetric(float64(charge), "charged-B/window")
+	b.ReportMetric(float64(int64(after.HeapAlloc)-int64(before.HeapAlloc)), "retained-delta-B/window")
+	b.ReportMetric(float64(tails), "last-row-hits/window")
+	b.ReportMetric(float64(sampled), "sample-hits/window")
+	b.ReportMetric(float64(report.Exhausted), "exhausted-scopes/window")
+	b.ReportMetric(float64(report.Partial), "partial-scopes/window")
+	b.ReportMetric(float64(f.config.rows()), "offered-rows/window")
+	b.ReportMetric(float64(estateBenchProbesPerRoute*f.config.routes), "sample-probes/window")
 }
 
 // BenchmarkHostEstateInventoryMixed runs the settled window with three local
@@ -139,14 +128,14 @@ func BenchmarkHostEstateInventoryMixed(b *testing.B) {
 		f := newEstatePerfFixture(b, config)
 		search, ctx, retire := f.window(b, true)
 		defer retire()
-		inventory, stop := f.attach(b, ctx, policy)
+		inventory, stop := f.attach(ctx, b, policy)
 		defer stop()
 		routes := config.routes
 		if policy == nil {
 			routes = 0
 		}
-		estatePerfWait(b, ctx, inventory, routes)
-		traffic := newEstateBenchTraffic(b, f, search, ctx)
+		estatePerfWait(ctx, b, inventory, routes)
+		traffic := newEstateBenchTraffic(ctx, b, f, search)
 		before := f.calls.load()
 		var next atomic.Uint64
 		samples := newEstateBenchSamples(b.N)
@@ -170,9 +159,10 @@ func BenchmarkHostEstateInventoryMixed(b *testing.B) {
 	})
 }
 
-var estateBenchQueries = [...]string{"payments", "metrcs-collector", "never-present-nonexistent"}
-
-const estateBenchKinds = len(estateBenchQueries) + 1
+const (
+	estateBenchQueryCount = 3
+	estateBenchKinds      = estateBenchQueryCount + 1
+)
 
 type estateBenchTraffic struct {
 	search             *ObservedResourceSearch
@@ -181,10 +171,10 @@ type estateBenchTraffic struct {
 	scoped             ObservedResourceScope
 }
 
-func newEstateBenchTraffic(b *testing.B, f *estatePerfFixture, search *ObservedResourceSearch, ctx context.Context) estateBenchTraffic {
+func newEstateBenchTraffic(ctx context.Context, b *testing.B, f *estatePerfFixture, search *ObservedResourceSearch) estateBenchTraffic {
 	b.Helper()
 	connection := f.started[1]
-	hits := estatePerfExact(b, ctx, search, estatePerfPassive, connection, 1)
+	hits := estatePerfExact(ctx, b, search, estatePerfPassive, connection, 1)
 	require.Len(b, hits, 1)
 	scope := ObservedResourceScope{PluginID: estatePerfPlugin, ConnectionID: connection, ResourceKey: estatePerfType}
 	return estateBenchTraffic{search: search, ctx: ctx, connection: connection, handle: hits[0].Handle, scoped: scope}
@@ -192,7 +182,7 @@ func newEstateBenchTraffic(b *testing.B, f *estatePerfFixture, search *ObservedR
 
 func (t estateBenchTraffic) sample(b *testing.B, kind int) time.Duration {
 	started := time.Now()
-	if kind == len(estateBenchQueries) {
+	if kind == estateBenchQueryCount {
 		got, err := t.search.ResolveObservedResource(t.ctx, t.handle)
 		elapsed := time.Since(started)
 		if err != nil || got.Route.Connection != t.connection {
@@ -200,11 +190,17 @@ func (t estateBenchTraffic) sample(b *testing.B, kind int) time.Duration {
 		}
 		return elapsed
 	}
+	var query string
 	var scope ObservedResourceScope
-	if kind == 1 {
-		scope = t.scoped
+	switch kind {
+	case 0:
+		query = "payments"
+	case 1:
+		query, scope = "metrcs-collector", t.scoped
+	default:
+		query = "never-present-nonexistent"
 	}
-	_, err := t.search.SearchObservedResources(t.ctx, estateBenchQueries[kind], 20, scope)
+	_, err := t.search.SearchObservedResources(t.ctx, query, 20, scope)
 	elapsed := time.Since(started)
 	if err != nil {
 		b.Error(err)
@@ -221,7 +217,7 @@ func newEstateBenchSamples(n int) estateBenchSamples {
 
 func (s estateBenchSamples) record(i int, elapsed time.Duration) {
 	group := i / estateBenchKinds
-	if i%estateBenchKinds == len(estateBenchQueries) {
+	if i%estateBenchKinds == estateBenchQueryCount {
 		s.gets[group] = elapsed
 	} else {
 		s.queries[i-group] = elapsed

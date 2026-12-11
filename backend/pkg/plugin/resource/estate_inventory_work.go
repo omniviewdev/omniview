@@ -14,6 +14,8 @@ import (
 
 const estateInventoryMaxCursorBytes = 8 << 10
 
+const estateInventoryInternalCode = "INTERNAL"
+
 type estateInventoryResult struct {
 	plan estateInventoryPlan
 	page SourcePageMetadata
@@ -38,7 +40,8 @@ func (s *EstateInventory) work(batch *estateInventoryBatch, job *estateInventory
 
 func (s *EstateInventory) acquirePage(ctx context.Context, batch *estateInventoryBatch, job *estateInventoryJob) estateInventoryResult {
 	c, pluginID := s.ctrl, batch.lane.key.pluginID
-	result := estateInventoryResult{run: job.run}
+	var result estateInventoryResult
+	result.run = job.run
 	if !c.estateInventoryCurrent(batch, job.scope.stamp) {
 		result.err, result.replan = errEstateInventoryReset, true
 		return result
@@ -62,7 +65,7 @@ func (s *EstateInventory) acquirePage(ctx context.Context, batch *estateInventor
 
 func estateInventoryErrorCode(err error) string {
 	code := resourcev2.ErrorCode(err)
-	if code == "INTERNAL" {
+	if code == estateInventoryInternalCode {
 		return telemetryutil.ErrorClass(err)
 	}
 	return code
@@ -207,7 +210,8 @@ func (s *EstateInventory) replaceScopesLocked(batch *estateInventoryBatch, plan 
 			batch.partial++
 			continue
 		}
-		job := &estateInventoryJob{scope: scope}
+		job := new(estateInventoryJob)
+		job.scope = scope
 		if prior != nil && prior.scope.stamp == scope.stamp {
 			job.previous = prior.run
 			if job.previous == nil {
@@ -239,27 +243,8 @@ func (s *EstateInventory) failScopeLocked(batch *estateInventoryBatch, job *esta
 		return
 	}
 	code := estateInventoryErrorCode(result.err)
-	if code == scopeCodeResetRequired && job.resets < estateInventoryRetries {
-		job.resets++
-		s.counts.Resets++
-		job.closeRun()
-		if result.replan {
-			if batch.replans < estateInventoryRetries {
-				batch.replans++
-				batch.planner = estateInventoryJob{}
-				s.enqueueLocked(&batch.planner, now.Add(estateInventoryBackoff << (batch.replans - 1)))
-				return
-			}
-		} else {
-			if job.run != nil {
-				job.previous = job.run
-			}
-			job.run, job.cursor, job.seen = nil, nil, nil
-			job.position = 0
-			job.incomplete = false
-			s.enqueueLocked(job, now.Add(estateInventoryBackoff << (job.resets - 1)))
-			return
-		}
+	if code == scopeCodeResetRequired && s.resetScopeLocked(batch, job, result.replan, now) {
+		return
 	}
 	if s.retryLocked(job, now, code) {
 		return
@@ -282,8 +267,8 @@ func (s *EstateInventory) retryLocked(job *estateInventoryJob, now time.Time, co
 
 func (s *EstateInventory) acceptPageLocked(batch *estateInventoryBatch, job *estateInventoryJob, result estateInventoryResult, now time.Time) {
 	s.counts.Pages++
-	s.counts.Records += uint64(result.admission.Admitted + result.admission.Omitted)
-	s.counts.Omitted += uint64(result.admission.Omitted)
+	s.counts.Records += result.admission.Admitted + result.admission.Omitted
+	s.counts.Omitted += result.admission.Omitted
 	job.pages++
 	job.position++
 	if result.admission.Admitted != 0 {
@@ -306,7 +291,7 @@ func (s *EstateInventory) acceptPageLocked(batch *estateInventoryBatch, job *est
 		job.finish(estateInventoryPartial)
 		return
 	}
-	job.incomplete = job.incomplete || result.admission.Omitted != 0 || result.page.Coverage.Kind != "complete"
+	job.incomplete = job.incomplete || result.admission.Omitted != 0 || result.page.Coverage.Kind != readCoverageComplete
 	if result.page.NextCursor == nil {
 		state := estateInventoryExhausted
 		if job.incomplete {

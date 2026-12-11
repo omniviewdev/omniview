@@ -1189,7 +1189,10 @@ func (c *controller) ScopeValues(ctx context.Context, pluginID string, route res
 }
 
 func scopeValuesInvocationTarget(pluginID string, route resource.AccessRoute, dimension string) invocation.Target {
-	return invocation.Target{Provider: pluginID, Connection: route.Connection, Scope: map[string]string{"dimension": dimension}}
+	var target invocation.Target
+	target.Provider, target.Connection = pluginID, route.Connection
+	target.Scope = map[string]string{"dimension": dimension}
+	return target
 }
 
 func (c *controller) readScopeValues(ctx context.Context, pluginID string, route resource.AccessRoute, dimension string, browser resource.ScopeValuesProvider, generation *pluginState, catalog resource.Catalog) ([]string, error) {

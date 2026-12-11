@@ -158,8 +158,8 @@ func (c *controller) ResolveTarget(ctx context.Context, pluginID string, request
 	if err != nil {
 		return _result, err
 	}
-	if err := ctx.Err(); err != nil {
-		return _result, err
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return _result, ctxErr
 	}
 	return resolvedReadTarget(request, catalog, authority, scope, representation), nil
 }

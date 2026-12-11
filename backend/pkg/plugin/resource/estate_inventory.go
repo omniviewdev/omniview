@@ -139,10 +139,11 @@ func (c *controller) ConfigureEstateInventory(policy EstateInventoryPolicy) *Est
 	if existing := c.estateInventory.Load(); existing != nil {
 		return existing
 	}
-	s := &EstateInventory{
-		ctrl: c, policy: policy, windows: make(map[string]*estateInventoryWindow), lanes: make(map[observedSearchRouteKey]*estateInventoryLane),
-		discover: make(chan struct{}, 1), wake: make(chan struct{}, 1), done: make(chan struct{}),
-	}
+	s := new(EstateInventory)
+	s.ctrl, s.policy = c, policy
+	s.windows = make(map[string]*estateInventoryWindow)
+	s.lanes = make(map[observedSearchRouteKey]*estateInventoryLane)
+	s.discover, s.wake, s.done = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{})
 	s.attachments.Lock()
 	defer s.attachments.Unlock()
 	if !c.estateInventory.CompareAndSwap(nil, s) {
@@ -161,7 +162,8 @@ func (s *EstateInventory) Attach(ctx context.Context) (func(), error) {
 	if s == nil || s.policy == nil {
 		return func() {}, nil
 	}
-	ctx, err := s.ctrl.admit(ctx, inventoryAttachOperation, invocation.Target{})
+	var target invocation.Target
+	ctx, err := s.ctrl.admit(ctx, inventoryAttachOperation, target)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +190,8 @@ func (s *EstateInventory) Attach(ctx context.Context) (func(), error) {
 		return nil, resourcev2.NewError("UNAVAILABLE", "Window inventory has retired.")
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	w := &estateInventoryWindow{principal: principal, epoch: epoch, ctx: ctx, cancel: cancel}
+	w := new(estateInventoryWindow)
+	w.principal, w.epoch, w.ctx, w.cancel = principal, epoch, ctx, cancel
 	s.mu.Lock()
 	s.windows[principal.Owner()] = w
 	w.stop = context.AfterFunc(ctx, func() { s.detach(w) })
@@ -339,6 +342,9 @@ func (r *EstateInventoryReport) add(state estateInventoryState, partial bool) {
 		r.Partial++
 	case estateInventoryDenied:
 		r.Denied++
+	case estateInventoryIdle, estateInventoryRunning:
+		// Running work is counted across the whole scheduler, including retirement.
+		return
 	}
 }
 
@@ -388,9 +394,8 @@ func (s *EstateInventory) connectionReady(pluginID, connection string) {
 	}
 	lane.stopped = false
 	for _, batch := range lane.batches {
-		batch.planner = estateInventoryJob{}
 		batch.replans = 0
-		s.enqueueLocked(&batch.planner, time.Time{})
+		s.enqueuePlanLocked(batch, time.Time{})
 	}
 	s.changedLocked()
 	signalEstateInventory(s.wake)
@@ -457,53 +462,67 @@ func (s *EstateInventory) reconcile() {
 	if s.closed {
 		return
 	}
-	for _, lane := range s.lanes {
-		for _, batch := range lane.batches {
-			if batch.ctx.Err() != nil || !c.estateInventoryStartedLocked(lane.key, batch.admission) {
-				s.removeBatchLocked(batch)
-			}
-		}
-	}
+	s.retireStaleBatchesLocked()
 	for _, route := range routes {
-		if !c.estateInventoryStartedLocked(route.key, route.admission) {
-			continue
-		}
-		for owner, w := range s.windows {
-			if w.ctx.Err() != nil {
-				continue
-			}
-			lane := s.lanes[route.key]
-			if lane != nil && lane.batches[owner] != nil {
-				continue
-			}
-			if s.batches == estateInventoryMaxBatches {
-				s.counts.Limited++
-				s.ctrl.markEstateInventoryLimited(w.principal, w.epoch)
-				continue
-			}
-			if lane == nil {
-				s.serial++
-				lane = &estateInventoryLane{key: route.key, created: s.serial, batches: make(map[string]*estateInventoryBatch)}
-				s.lanes[route.key] = lane
-			}
-			ctx, cancel := context.WithCancel(w.ctx)
-			batch := &estateInventoryBatch{window: w, lane: lane, admission: route.admission, rules: route.rules, ctx: ctx, cancel: cancel}
-			lane.batches[owner] = batch
-			s.batches++
-			if lane.stopped {
-				batch.planner.state = estateInventoryPartial
-				s.ctrl.markEstateInventoryLimited(w.principal, w.epoch)
-			} else {
-				s.enqueueLocked(&batch.planner, time.Time{})
+		if c.estateInventoryStartedLocked(route.key, route.admission) {
+			for owner, w := range s.windows {
+				s.addBatchLocked(route, owner, w)
 			}
 		}
 	}
 	s.changedLocked()
 }
 
+// Called with the plugin and scheduler fences held, in that order.
+func (s *EstateInventory) retireStaleBatchesLocked() {
+	for _, lane := range s.lanes {
+		for _, batch := range lane.batches {
+			if batch.ctx.Err() != nil || !s.ctrl.estateInventoryStartedLocked(lane.key, batch.admission) {
+				s.removeBatchLocked(batch)
+			}
+		}
+	}
+}
+
+func (s *EstateInventory) addBatchLocked(route estateInventoryRoute, owner string, w *estateInventoryWindow) {
+	lane := s.lanes[route.key]
+	if w.ctx.Err() != nil || (lane != nil && lane.batches[owner] != nil) {
+		return
+	}
+	if s.batches == estateInventoryMaxBatches {
+		s.counts.Limited++
+		s.ctrl.markEstateInventoryLimited(w.principal, w.epoch)
+		return
+	}
+	if lane == nil {
+		s.serial++
+		lane = new(estateInventoryLane)
+		lane.key, lane.created = route.key, s.serial
+		lane.batches = make(map[string]*estateInventoryBatch)
+		s.lanes[route.key] = lane
+	}
+	batch := new(estateInventoryBatch)
+	batch.window, batch.lane, batch.admission, batch.rules = w, lane, route.admission, route.rules
+	batch.ctx, batch.cancel = context.WithCancel(w.ctx)
+	lane.batches[owner] = batch
+	s.batches++
+	if lane.stopped {
+		batch.planner.state = estateInventoryPartial
+		s.ctrl.markEstateInventoryLimited(w.principal, w.epoch)
+		return
+	}
+	s.enqueueLocked(&batch.planner, time.Time{})
+}
+
 func (s *EstateInventory) enqueueLocked(j *estateInventoryJob, ready time.Time) {
 	s.serial++
 	j.turn, j.ready, j.state = s.serial, ready, estateInventoryPending
+}
+
+func (s *EstateInventory) enqueuePlanLocked(batch *estateInventoryBatch, ready time.Time) {
+	var fresh estateInventoryJob
+	batch.planner = fresh
+	s.enqueueLocked(&batch.planner, ready)
 }
 
 func (s *EstateInventory) dispatch() time.Time {
@@ -534,51 +553,60 @@ func (s *EstateInventory) dispatch() time.Time {
 // Choose the least recently served ready route, then its oldest queued job.
 // Throttled routes and backing-off partitions do not block other lanes.
 func (s *EstateInventory) nextLocked(now time.Time) (*estateInventoryBatch, *estateInventoryJob, time.Time) {
-	var next time.Time
-	var chosen *estateInventoryBatch
-	var job *estateInventoryJob
+	var pick estateInventoryPick
 	for _, lane := range s.lanes {
 		if lane.active != nil || lane.stopped {
 			continue
 		}
 		for _, batch := range lane.batches {
-			if batch.ctx.Err() != nil {
-				continue
-			}
-			if !batch.refresh.IsZero() {
-				if batch.refresh.After(now) {
-					next = earlierEstateInventory(next, batch.refresh)
-					continue
-				}
-				s.startRefreshLocked(batch)
-			}
-			if batch.planner.state != estateInventoryIdle {
-				if batch.planner.state == estateInventoryPending && len(batch.jobs) == 0 && s.pressureUntil(batch).After(now) {
-					s.limitForPressureLocked(batch, &batch.planner)
-					batch.refresh = now.Add(estateInventoryRefresh)
-					next = earlierEstateInventory(next, batch.refresh)
-					continue
-				}
-				s.considerLocked(batch, &batch.planner, now, &chosen, &job, &next)
-				continue
-			}
-			for _, candidate := range batch.jobs {
-				if candidate.state == estateInventoryPending && candidate.position >= candidate.refreshLimit && s.pressureUntil(batch).After(now) {
-					s.limitForPressureLocked(batch, candidate)
-					continue
-				}
-				s.considerLocked(batch, candidate, now, &chosen, &job, &next)
-			}
-			s.finishBatchLocked(batch, now)
-			if !batch.refresh.IsZero() {
-				next = earlierEstateInventory(next, batch.refresh)
-			}
+			s.considerBatchLocked(batch, now, &pick)
 		}
 	}
-	return chosen, job, next
+	return pick.batch, pick.job, pick.next
 }
 
-func (s *EstateInventory) considerLocked(batch *estateInventoryBatch, candidate *estateInventoryJob, now time.Time, chosen **estateInventoryBatch, job **estateInventoryJob, next *time.Time) {
+type estateInventoryPick struct {
+	batch *estateInventoryBatch
+	job   *estateInventoryJob
+	next  time.Time
+}
+
+func (s *EstateInventory) considerBatchLocked(batch *estateInventoryBatch, now time.Time, pick *estateInventoryPick) {
+	if batch.ctx.Err() != nil {
+		return
+	}
+	if batch.refresh.After(now) {
+		pick.next = earlierEstateInventory(pick.next, batch.refresh)
+		return
+	}
+	if !batch.refresh.IsZero() {
+		s.startRefreshLocked(batch)
+	}
+	pressured := s.pressureUntil(batch).After(now)
+	if batch.planner.state != estateInventoryIdle {
+		if pressured && batch.planner.state == estateInventoryPending && len(batch.jobs) == 0 {
+			s.limitForPressureLocked(batch, &batch.planner)
+			batch.refresh = now.Add(estateInventoryRefresh)
+			pick.next = earlierEstateInventory(pick.next, batch.refresh)
+		} else {
+			pick.consider(batch, &batch.planner, now)
+		}
+		return
+	}
+	for _, candidate := range batch.jobs {
+		if pressured && candidate.state == estateInventoryPending && candidate.position >= candidate.refreshLimit {
+			s.limitForPressureLocked(batch, candidate)
+			continue
+		}
+		pick.consider(batch, candidate, now)
+	}
+	s.finishBatchLocked(batch, now)
+	if !batch.refresh.IsZero() {
+		pick.next = earlierEstateInventory(pick.next, batch.refresh)
+	}
+}
+
+func (pick *estateInventoryPick) consider(batch *estateInventoryBatch, candidate *estateInventoryJob, now time.Time) {
 	if candidate.state != estateInventoryPending {
 		return
 	}
@@ -588,16 +616,16 @@ func (s *EstateInventory) considerLocked(batch *estateInventoryBatch, candidate 
 		ready = candidate.ready
 	}
 	if ready.After(now) {
-		*next = earlierEstateInventory(*next, ready)
+		pick.next = earlierEstateInventory(pick.next, ready)
 		return
 	}
-	if *chosen != nil {
-		last := (*chosen).lane
-		if lane.turn > last.turn || (lane.turn == last.turn && (lane.created > last.created || (lane == last && candidate.turn >= (*job).turn))) {
+	if pick.batch != nil {
+		last := pick.batch.lane
+		if lane.turn > last.turn || (lane.turn == last.turn && (lane.created > last.created || (lane == last && candidate.turn >= pick.job.turn))) {
 			return
 		}
 	}
-	*chosen, *job = batch, candidate
+	pick.batch, pick.job = batch, candidate
 }
 
 func (s *EstateInventory) pressureUntil(batch *estateInventoryBatch) time.Time {
@@ -629,8 +657,7 @@ func (s *EstateInventory) startRefreshLocked(batch *estateInventoryBatch) {
 	batch.refresh = time.Time{}
 	batch.replans = 0
 	batch.ruleTurn = (batch.ruleTurn + 1) % len(batch.rules)
-	batch.planner = estateInventoryJob{}
-	s.enqueueLocked(&batch.planner, time.Time{})
+	s.enqueuePlanLocked(batch, time.Time{})
 	s.counts.Refreshes++
 	s.changedLocked()
 }

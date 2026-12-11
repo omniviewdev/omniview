@@ -131,7 +131,7 @@ func (s *ObservedResourceSearch) SearchObservedResources(ctx context.Context, qu
 	hasFilters := target.Provider != "" || target.Connection != "" || target.ResourceType != "" || target.Object != ""
 	searched := limit > 0 && (hasFilters || strings.TrimSpace(query) != "") && s.search(ctx, principal, query, limit, scope, &out)
 	if !s.callerCurrent(ctx, principal) {
-		return ObservedResourceSearchResult{Hits: []ObservedResourceHit{}}, unavailableObservedSearchResult()
+		return ObservedResourceSearchResult{Hits: []ObservedResourceHit{}, Limited: false, NameWordCount: 0}, unavailableObservedSearchResult()
 	}
 	if !searched && ctx.Err() == nil {
 		out.NameWordCount = namesearch.NameWordCount(query)

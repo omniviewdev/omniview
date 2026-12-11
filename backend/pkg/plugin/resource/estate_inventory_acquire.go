@@ -51,7 +51,9 @@ func (c *controller) estateInventoryRoutes(policy EstateInventoryPolicy) []estat
 			key := observedSearchRouteKey{plugin, conn.ID}
 			admission := catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: conn.ID, Epoch: generation.sourceEpoch[conn.ID]}}
 			if c.estateInventoryStartedLocked(key, admission) {
-				routes = append(routes, estateInventoryRoute{key: key, admission: admission})
+				var candidate estateInventoryRoute
+				candidate.key, candidate.admission = key, admission
+				routes = append(routes, candidate)
 			}
 		}
 	}
@@ -121,41 +123,39 @@ func (c *controller) planEstateInventory(ctx context.Context, batch *estateInven
 	c.sources.mu.Lock()
 	_, retired := c.sources.retiredOwners[batch.window.principal.Owner()]
 	c.sources.mu.Unlock()
-	if retired {
-		return plan, errEstateInventoryReset
-	}
-	if !c.estateInventoryCurrent(batch, observedSearchCatalog{}) {
-		return plan, errEstateInventoryReset
+	if retired || !c.estateInventoryCurrent(batch, bound.stamp) {
+		return ctx, bound, errEstateInventoryReset
 	}
 	pluginID := batch.lane.key.pluginID
-	route := resourcev2.AccessRoute{Connection: batch.lane.key.connectionID}
-	target := invocation.Target{Provider: pluginID, Connection: route.Connection}
+	bound.route.Connection = batch.lane.key.connectionID
+	var target invocation.Target
+	target.Provider, target.Connection = pluginID, bound.route.Connection
 	ctx, err := c.admit(ctx, inventoryAttachOperation, target)
 	if err != nil {
-		return plan, err
+		return ctx, bound, err
 	}
 	ctx, err = c.admit(ctx, "resource.Catalog", target)
 	if err != nil {
-		return plan, err
+		return ctx, bound, err
 	}
-	admission, catalog, err := c.routeCatalogExpected(ctx, pluginID, route, &batch.admission)
+	bound.admission, bound.catalog, err = c.routeCatalogExpected(ctx, pluginID, bound.route, &batch.admission)
 	if err != nil {
-		return plan, err
+		return ctx, bound, err
 	}
-	epochCtx := context.WithValue(ctx, sourceEpochKey{}, admission.epoch)
-	authorities, err := c.resolveCatalogAuthorities(epochCtx, pluginID, route, catalog, admission)
+	epochCtx := context.WithValue(ctx, sourceEpochKey{}, bound.admission.epoch)
+	bound.authorities, err = c.resolveCatalogAuthorities(epochCtx, pluginID, bound.route, bound.catalog, bound.admission)
 	if err != nil {
-		return plan, err
+		return ctx, bound, err
 	}
-	stamp := c.observedSearchCatalogState(epochCtx, pluginID, admission.generation, route)
-	if stamp.revision != catalog.Revision {
-		return plan, errEstateInventoryReset
+	bound.stamp = c.observedSearchCatalogState(epochCtx, pluginID, bound.admission.generation, bound.route)
+	if bound.stamp.revision != bound.catalog.Revision {
+		return ctx, bound, errEstateInventoryReset
 	}
 	if catalog.Coverage.Kind != "complete" {
 		plan.partial++
 	}
-	var discovered map[string]estateInventoryValues
-	valueBytes := estateInventoryScopeValuesBudget
+	var builder estateInventoryPlanBuilder
+	builder.catalog, builder.batch, builder.valueBytes = &catalog, batch, estateInventoryScopeValuesBudget
 	for i := range batch.rules {
 		rule := batch.rules[(batch.ruleTurn+i)%len(batch.rules)]
 		remaining := batch.scopeBudget - len(plan.scopes)
@@ -163,78 +163,108 @@ func (c *controller) planEstateInventory(ctx context.Context, batch *estateInven
 			plan.partial++
 			break
 		}
-		// Share the remaining slots among kinds before taking another large
-		// partition set. Later small kinds can leave slack for their successors.
+		// Share slots among kinds before taking another large partition set.
 		rulesLeft := len(batch.rules) - i
 		limit := (remaining + rulesLeft - 1) / rulesLeft
-		index := slices.IndexFunc(catalog.Types, func(d resourcev2.ResourceType) bool { return d.Type == rule.ResourceType })
-		if index < 0 {
-			plan.partial++
-			continue
-		}
-		descriptor := catalog.Types[index]
-		fixed, partition, ok := estateInventoryBinding(descriptor, rule)
-		if !ok || !slices.ContainsFunc(descriptor.Representations, func(r resourcev2.Representation) bool { return r.ID == rule.Representation }) ||
-			!estateInventorySupports(descriptor, resourcev2.OperationGet) || !estateInventorySupports(descriptor, resourcev2.OperationEnumerate) {
-			plan.partial++
-			continue
-		}
-		if partition < 0 {
-			c.addEstateInventoryTarget(ctx, &plan, rule, descriptor, fixed, catalog, authorities[rule.ResourceType], route, stamp)
-			continue
-		}
-		if selected := fixed[partition].Values; selected != nil && len(*selected) == 0 {
-			continue
-		}
-		values, seen := discovered[rule.PartitionDimension]
-		if !seen {
-			// An unavailable dimension cannot monopolize the route setup or
-			// discard already planned, independent kinds.
-			deadline, _ := ctx.Deadline()
-			scopeCtx, cancel := context.WithTimeout(ctx, min(2*time.Second, time.Until(deadline)/time.Duration(len(batch.rules)-i+1)))
-			values.list, values.err = c.estateInventoryScopeValues(scopeCtx, pluginID, route, rule.PartitionDimension, admission, catalog)
-			cancel()
-			if values.err == nil {
-				var charge int
-				values, charge = boundEstateInventoryValues(values.list, valueBytes)
-				valueBytes -= charge
-			}
-			if discovered == nil {
-				discovered = make(map[string]estateInventoryValues)
-			}
-			discovered[rule.PartitionDimension] = values
-		}
-		if values.err != nil {
-			if _, denied := sourceFailureClass(values.err); denied {
-				plan.denied++
-				for _, prior := range batch.jobs {
-					if prior.scope.key.typ == rule.ResourceType {
-						plan.retired = append(plan.retired, prior.scope.key)
-					}
-				}
-			} else if estateInventoryErrorCode(values.err) == scopeCodeConnectionNotStarted {
-				return estateInventoryPlan{}, values.err
-			} else {
-				plan.partial++
-			}
-			continue
-		}
-		if values.limited {
-			plan.partial++
-		}
-		selected := plan.selectPartitions(ctx, batch, rule, fixed[partition], values.list, limit)
-		for _, value := range selected {
-			fixed[partition] = resourcev2.ScopeConstraint{Dimension: rule.PartitionDimension, Match: resourcev2.ScopeOneOf, Values: new([]string{strings.Clone(value)})}
-			c.addEstateInventoryTarget(ctx, &plan, rule, descriptor, fixed, catalog, authorities[rule.ResourceType], route, stamp)
+		if ruleErr := c.planEstateInventoryRule(ctx, &plan, &builder, rule, limit, rulesLeft); ruleErr != nil {
+			return empty, ruleErr
 		}
 	}
-	if ctx.Err() != nil {
-		return estateInventoryPlan{}, ctx.Err()
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return empty, ctxErr
 	}
-	if !c.estateInventoryCurrent(batch, stamp) {
-		return estateInventoryPlan{}, errEstateInventoryReset
+	if !c.estateInventoryCurrent(batch, catalog.stamp) {
+		return empty, errEstateInventoryReset
 	}
 	return plan, nil
+}
+
+func (catalog *estateInventoryCatalog) reviewedType(rule EstateInventoryRule) *resourcev2.ResourceType {
+	types := catalog.catalog.Types
+	i := slices.IndexFunc(types, func(d resourcev2.ResourceType) bool { return d.Type == rule.ResourceType })
+	if i < 0 {
+		return nil
+	}
+	descriptor := &types[i]
+	if !slices.ContainsFunc(descriptor.Representations, func(r resourcev2.Representation) bool { return r.ID == rule.Representation }) ||
+		!estateInventorySupports(*descriptor, resourcev2.OperationGet) || !estateInventorySupports(*descriptor, resourcev2.OperationEnumerate) {
+		return nil
+	}
+	return descriptor
+}
+
+func (c *controller) planEstateInventoryRule(ctx context.Context, plan *estateInventoryPlan, builder *estateInventoryPlanBuilder, rule EstateInventoryRule, limit, rulesLeft int) error {
+	catalog := builder.catalog
+	descriptor := catalog.reviewedType(rule)
+	if descriptor == nil {
+		plan.partial++
+		return nil
+	}
+	fixed, partition, ok := estateInventoryBinding(*descriptor, rule)
+	if !ok {
+		plan.partial++
+		return nil
+	}
+	if partition < 0 {
+		c.addEstateInventoryTarget(ctx, plan, rule, *descriptor, fixed, catalog)
+		return nil
+	}
+	if selected := fixed[partition].Values; selected != nil && len(*selected) == 0 {
+		return nil
+	}
+	values := c.discoverEstateInventoryValues(ctx, builder, rule, rulesLeft)
+	if values.err != nil {
+		if estateInventoryErrorCode(values.err) == scopeCodeConnectionNotStarted {
+			return values.err
+		}
+		plan.unavailablePartitions(builder.batch.jobs, rule.ResourceType, values.err)
+		return nil
+	}
+	if values.limited {
+		plan.partial++
+	}
+	for _, value := range plan.selectPartitions(ctx, builder.batch, rule, fixed[partition], values.list, limit) {
+		fixed[partition] = resourcev2.ScopeConstraint{Dimension: rule.PartitionDimension, Match: resourcev2.ScopeOneOf, Values: new([]string{strings.Clone(value)})}
+		c.addEstateInventoryTarget(ctx, plan, rule, *descriptor, fixed, catalog)
+	}
+	return nil
+}
+
+func (c *controller) discoverEstateInventoryValues(ctx context.Context, builder *estateInventoryPlanBuilder, rule EstateInventoryRule, rulesLeft int) estateInventoryValues {
+	dimension := rule.PartitionDimension
+	if known, ok := builder.discovered[dimension]; ok {
+		return known
+	}
+	// An unavailable dimension cannot monopolize setup or discard independent kinds.
+	deadline, _ := ctx.Deadline()
+	scopeCtx, cancel := context.WithTimeout(ctx, min(estateInventoryScopeTimeout, time.Until(deadline)/time.Duration(rulesLeft+1)))
+	defer cancel()
+	catalog := builder.catalog
+	var values estateInventoryValues
+	values.list, values.err = c.estateInventoryScopeValues(scopeCtx, rule.PluginID, catalog.route, dimension, catalog.admission, catalog.catalog)
+	if values.err == nil {
+		var charge int
+		values, charge = boundEstateInventoryValues(values.list, builder.valueBytes)
+		builder.valueBytes -= charge
+	}
+	if builder.discovered == nil {
+		builder.discovered = make(map[string]estateInventoryValues)
+	}
+	builder.discovered[dimension] = values
+	return values
+}
+
+func (plan *estateInventoryPlan) unavailablePartitions(jobs []*estateInventoryJob, kind string, err error) {
+	if _, denied := sourceFailureClass(err); !denied {
+		plan.partial++
+		return
+	}
+	plan.denied++
+	for _, prior := range jobs {
+		if prior.scope.key.typ == kind {
+			plan.retired = append(plan.retired, prior.scope.key)
+		}
+	}
 }
 
 func estateInventorySupports(descriptor resourcev2.ResourceType, operation resourcev2.Operation) bool {
@@ -252,7 +282,9 @@ type estateInventoryValues struct {
 func boundEstateInventoryValues(values []string, budget int) (estateInventoryValues, int) {
 	const stringHeaderBytes = 16
 	limit := func() (estateInventoryValues, int) {
-		return estateInventoryValues{err: resourcev2.NewError("RESOURCE_LIMIT", "Inventory scope values exceed the route budget.")}, 0
+		var unavailable estateInventoryValues
+		unavailable.err = resourcev2.NewError("RESOURCE_LIMIT", "Inventory scope values exceed the route budget.")
+		return unavailable, 0
 	}
 	if len(values) > budget/stringHeaderBytes {
 		return limit()
@@ -280,16 +312,14 @@ func boundEstateInventoryValues(values []string, budget int) (estateInventoryVal
 	} else {
 		cost += (cap(values) - len(values)) * stringHeaderBytes
 	}
-	return estateInventoryValues{list: values, limited: limited}, cost
+	return estateInventoryValues{list: values, err: nil, limited: limited}, cost
 }
 
 // Every advertised query dimension must be explicitly bound. A catalog adding
 // an identity dimension, or promoting a query dimension to one, fails closed.
 func estateInventoryBinding(descriptor resourcev2.ResourceType, rule EstateInventoryRule) (resourcev2.QueryScope, int, bool) {
-	for _, identity := range descriptor.IdentityDimensions {
-		if !slices.ContainsFunc(descriptor.QueryDimensions, func(d resourcev2.Dimension) bool { return d.Name == identity.Name }) {
-			return nil, -1, false
-		}
+	if !estateInventoryIdentityQueryable(descriptor) {
+		return nil, -1, false
 	}
 	scope := make(resourcev2.QueryScope, 0, len(descriptor.QueryDimensions))
 	partition := -1
@@ -305,7 +335,7 @@ func estateInventoryBinding(descriptor resourcev2.ResourceType, rule EstateInven
 				return nil, -1, false
 			}
 			partition = len(scope)
-			constraint := resourcev2.ScopeConstraint{Dimension: dimension.Name, Match: resourcev2.ScopeAny}
+			constraint := resourcev2.ScopeConstraint{Dimension: dimension.Name, Match: resourcev2.ScopeAny, Values: nil}
 			if index >= 0 {
 				constraint = rule.Scope[index]
 			}
@@ -316,11 +346,7 @@ func estateInventoryBinding(descriptor resourcev2.ResourceType, rule EstateInven
 			return nil, -1, false
 		}
 		constraint := rule.Scope[index]
-		if identity {
-			if constraint.Match != resourcev2.ScopeOneOf || constraint.Values == nil || len(*constraint.Values) != 1 {
-				return nil, -1, false
-			}
-		} else if constraint.Match != resourcev2.ScopeAny {
+		if !fixedEstateInventoryConstraint(constraint, identity) {
 			return nil, -1, false
 		}
 		scope = append(scope, constraint)
@@ -329,6 +355,22 @@ func estateInventoryBinding(descriptor resourcev2.ResourceType, rule EstateInven
 		return nil, -1, false
 	}
 	return scope, partition, true
+}
+
+func estateInventoryIdentityQueryable(descriptor resourcev2.ResourceType) bool {
+	for _, identity := range descriptor.IdentityDimensions {
+		if !slices.ContainsFunc(descriptor.QueryDimensions, func(d resourcev2.Dimension) bool { return d.Name == identity.Name }) {
+			return false
+		}
+	}
+	return true
+}
+
+func fixedEstateInventoryConstraint(constraint resourcev2.ScopeConstraint, identity bool) bool {
+	if !identity {
+		return constraint.Match == resourcev2.ScopeAny
+	}
+	return constraint.Match == resourcev2.ScopeOneOf && constraint.Values != nil && len(*constraint.Values) == 1
 }
 
 func (c *controller) estateInventoryScopeValues(ctx context.Context, pluginID string, route resourcev2.AccessRoute, dimension string, admission catalogAdmission, catalog resourcev2.Catalog) ([]string, error) {
@@ -358,29 +400,61 @@ type estateInventoryPartitionCandidate struct {
 // Keep most slots for retained proofs, and rotate the cold slots through the
 // advertised values. Omission by this budget is not evidence of withdrawal.
 func (plan *estateInventoryPlan) selectPartitions(ctx context.Context, batch *estateInventoryBatch, rule EstateInventoryRule, selection resourcev2.ScopeConstraint, values []string, limit int) []string {
+	earlier := previousEstateInventoryPartitions(batch.jobs, rule.ResourceType, selection.Dimension)
+	cursor := batch.partitionCursors[rule.ResourceType]
+	warm, cold, cut := collectEstateInventoryPartitions(ctx, selection, values, earlier, cursor.index, limit)
+	if ctx.Err() != nil {
+		return nil
+	}
+	for _, job := range earlier {
+		plan.retired = append(plan.retired, job.scope.key)
+	}
+	cut = cut || len(warm)+len(cold) > limit
+	if cut {
+		plan.partial++
+	}
+	nWarm, nCold := estateInventoryPartitionSlots(batch.refreshOnly, cursor.pass, limit, len(warm), len(cold))
+	selected := make([]string, 0, nWarm+nCold)
+	for _, item := range warm[:nWarm] {
+		selected = append(selected, item.value)
+	}
+	for _, item := range cold[:nCold] {
+		selected = append(selected, item.value)
+	}
+	if cut || cursor.pass != 0 {
+		plan.advancePartitionCursor(rule.ResourceType, cursor, len(values), cold[:nCold])
+	}
+	return selected
+}
+
+func previousEstateInventoryPartitions(jobs []*estateInventoryJob, kind, dimension string) map[string]*estateInventoryJob {
 	var earlier map[string]*estateInventoryJob
-	for _, job := range batch.jobs {
-		if job.scope.key.typ != rule.ResourceType {
+	for _, job := range jobs {
+		if job.scope.key.typ != kind {
 			continue
 		}
 		scope := job.scope.resolved.Target.Scope
-		i := slices.IndexFunc(scope, func(c resourcev2.ScopeConstraint) bool { return c.Dimension == selection.Dimension })
-		if i >= 0 && scope[i].Values != nil && len(*scope[i].Values) == 1 {
-			if earlier == nil {
-				earlier = make(map[string]*estateInventoryJob)
-			}
-			earlier[(*scope[i].Values)[0]] = job
+		i := slices.IndexFunc(scope, func(c resourcev2.ScopeConstraint) bool { return c.Dimension == dimension })
+		if i < 0 || scope[i].Values == nil || len(*scope[i].Values) != 1 {
+			continue
 		}
+		if earlier == nil {
+			earlier = make(map[string]*estateInventoryJob)
+		}
+		earlier[(*scope[i].Values)[0]] = job
 	}
-	cursor := batch.partitionCursors[rule.ResourceType]
-	seen := make(map[string]struct{}, min(len(values), limit*2))
+	return earlier
+}
+
+func collectEstateInventoryPartitions(ctx context.Context, selection resourcev2.ScopeConstraint, values []string, earlier map[string]*estateInventoryJob, start, limit int) ([]estateInventoryPartitionCandidate, []estateInventoryPartitionCandidate, bool) {
+	seen := make(map[string]struct{}, min(len(values), limit))
 	var warm, cold []estateInventoryPartitionCandidate
 	cut := false
 	for offset := range values {
 		if ctx.Err() != nil {
-			return nil
+			return nil, nil, false
 		}
-		i := (cursor.index + offset) % len(values)
+		i := (start + offset) % len(values)
 		value := values[i]
 		if selection.Values != nil && !slices.Contains(*selection.Values, value) {
 			continue
@@ -401,74 +475,64 @@ func (plan *estateInventoryPlan) selectPartitions(ctx context.Context, batch *es
 		seen[value] = struct{}{}
 		*bucket = append(*bucket, estateInventoryPartitionCandidate{value: value, next: i + 1})
 	}
-	for _, job := range earlier {
-		plan.retired = append(plan.retired, job.scope.key)
-	}
-	if cut || len(warm)+len(cold) > limit {
-		plan.partial++
-	}
+	return warm, cold, cut
+}
+
+func estateInventoryPartitionSlots(refreshOnly bool, pass, limit, warm, cold int) (int, int) {
 	warmSlots := limit
-	if !batch.refreshOnly && len(cold) != 0 {
-		warmSlots -= max(1, limit/4)
-		if limit == 1 && cursor.pass%4 != 3 {
+	if !refreshOnly && cold != 0 {
+		warmSlots -= max(1, limit/estateInventoryColdDivisor)
+		if limit == 1 && pass%estateInventoryColdDivisor != estateInventoryColdDivisor-1 {
 			warmSlots = 1
 		}
 	}
-	nWarm := min(len(warm), warmSlots)
-	nCold := min(len(cold), limit-nWarm)
-	nWarm = min(len(warm), limit-nCold)
-	selected := make([]string, 0, nWarm+nCold)
-	for _, item := range warm[:nWarm] {
-		selected = append(selected, item.value)
-	}
-	for _, item := range cold[:nCold] {
-		selected = append(selected, item.value)
-	}
-	if cut || len(warm)+len(cold) > limit || cursor.pass != 0 {
-		cursor.pass++
-		if nCold != 0 {
-			cursor.index = cold[nCold-1].next
-		} else {
-			cursor.index++
-		}
-		if len(values) != 0 {
-			cursor.index %= len(values)
-		}
-		if plan.cursors == nil {
-			plan.cursors = make(map[string]estateInventoryPartitionCursor)
-		}
-		plan.cursors[rule.ResourceType] = cursor
-	}
-	return selected
+	nCold := min(cold, limit-min(warm, warmSlots))
+	return min(warm, limit-nCold), nCold
 }
 
-func (c *controller) addEstateInventoryTarget(ctx context.Context, plan *estateInventoryPlan, rule EstateInventoryRule, descriptor resourcev2.ResourceType, scope resourcev2.QueryScope, catalog resourcev2.Catalog, authority AuthorityResolution, route resourcev2.AccessRoute, stamp observedSearchCatalog) {
-	request := ResolveTargetRequest{Route: route, Type: rule.ResourceType, Representation: rule.Representation, Scope: scope}
+func (plan *estateInventoryPlan) advancePartitionCursor(kind string, cursor estateInventoryPartitionCursor, values int, sampledCold []estateInventoryPartitionCandidate) {
+	cursor.pass++
+	cursor.index++
+	if len(sampledCold) != 0 {
+		cursor.index = sampledCold[len(sampledCold)-1].next
+	}
+	if values != 0 {
+		cursor.index %= values
+	}
+	if plan.cursors == nil {
+		plan.cursors = make(map[string]estateInventoryPartitionCursor)
+	}
+	plan.cursors[kind] = cursor
+}
+
+func (c *controller) addEstateInventoryTarget(ctx context.Context, plan *estateInventoryPlan, rule EstateInventoryRule, descriptor resourcev2.ResourceType, scope resourcev2.QueryScope, catalog *estateInventoryCatalog) {
+	authority := catalog.authorities[rule.ResourceType]
+	request := ResolveTargetRequest{Route: catalog.route, Type: rule.ResourceType, Representation: rule.Representation, Scope: scope}
 	normalized, representation, err := resolveTargetBinding(descriptor, request)
 	if err != nil || !getCoversScope(descriptor, normalized) || authority.Authority == "" {
 		plan.partial++
 		return
 	}
-	resolved := resolvedReadTarget(request, catalog, authority, normalized, representation)
+	resolved := resolvedReadTarget(request, catalog.catalog, authority, normalized, representation)
 	target := readTarget(rule.PluginID, resolved.Target)
 	query := target.Scope["query-scope"]
 	kindName := descriptor.DisplayName
 	if len(kindName) > maxObservedSearchNameBytes {
 		kindName = ""
 	}
-	if len(rule.PluginID)+len(route.Connection)+len(rule.ResourceType)+len(authority.Authority)+len(catalog.Provider)+
-		len(query)+len(kindName)+len(stamp.revision)+len(representation) > maxObservedSearchKeyBytes {
+	if len(rule.PluginID)+len(catalog.route.Connection)+len(rule.ResourceType)+len(authority.Authority)+len(catalog.catalog.Provider)+
+		len(query)+len(kindName)+len(catalog.stamp.revision)+len(representation) > maxObservedSearchKeyBytes {
 		plan.partial++
 		return
 	}
 	key := estateInventoryScopeKey{resolved.Target.Type, resolved.Target.Representation, query}
-	if _, err := c.admit(ctx, "resource.ResolveTarget", target); err != nil {
+	if _, admissionErr := c.admit(ctx, "resource.ResolveTarget", target); admissionErr != nil {
 		plan.denied++
 		plan.retired = append(plan.retired, key)
 		return
 	}
 	plan.scopes = append(plan.scopes, estateInventoryScope{
-		resolved: resolved, stamp: stamp, kindName: kindName,
+		resolved: resolved, stamp: catalog.stamp, kindName: kindName,
 		key: key,
 	})
 }

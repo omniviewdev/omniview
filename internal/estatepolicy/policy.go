@@ -4,16 +4,18 @@ package estatepolicy
 
 import (
 	"bytes"
-	_ "embed"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"gopkg.in/yaml.v3"
+
+	_ "embed"
 )
 
 const (
@@ -22,6 +24,9 @@ const (
 	maxPlugins     = 64
 	maxTokenBytes  = 1024
 )
+
+// ErrDisabled means the administrator left no background acquisition enabled.
+var ErrDisabled = errors.New("background resource inventory disabled")
 
 //go:embed kubernetes.yaml
 var reviewedPolicy []byte
@@ -42,9 +47,10 @@ type rule struct {
 // reviewed policy; a malformed file disables acquisition instead of falling
 // back to a potentially broader policy. A supplied plugin list replaces its
 // default, including when the list is empty. The result is immutable.
+// ErrDisabled reports intentional opt-out, not a configuration failure.
 func Load(root fs.FS, disabled bool) (resource.EstateInventoryPolicy, error) {
 	if disabled {
-		return nil, nil
+		return nil, ErrDisabled
 	}
 	localData, err := readLocal(root)
 	if err != nil {
@@ -57,7 +63,7 @@ func Load(root fs.FS, disabled bool) (resource.EstateInventoryPolicy, error) {
 			return nil, fmt.Errorf("%s: %w", FileName, compileErr)
 		}
 		if override.Disabled {
-			return nil, nil
+			return nil, ErrDisabled
 		}
 		local, err = compile(override.Plugins)
 		if err != nil {
@@ -80,7 +86,7 @@ func Load(root fs.FS, disabled bool) (resource.EstateInventoryPolicy, error) {
 		}
 	}
 	if len(rules) == 0 {
-		return nil, nil
+		return nil, ErrDisabled
 	}
 	return func(plugin string) []resource.EstateInventoryRule { return rules[plugin] }, nil
 }

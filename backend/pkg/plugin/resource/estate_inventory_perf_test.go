@@ -11,12 +11,13 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 const (
@@ -35,12 +36,13 @@ type estatePerfConfig struct {
 
 func (c estatePerfConfig) rows() int { return c.routes * c.rowsPerRoute }
 
-var estatePerfNames = [...]string{
-	"payments-api-", "payments-worker-", "catalog-api-", "frontend-",
-	"audit-store-", "metrics-collector-", "storage-controller-", "web-cache-",
+func estatePerfName(n int) string {
+	names := [...]string{
+		"payments-api-", "payments-worker-", "catalog-api-", "frontend-",
+		"audit-store-", "metrics-collector-", "storage-controller-", "web-cache-",
+	}
+	return names[n%len(names)] + strconv.Itoa(n)
 }
-
-func estatePerfName(n int) string { return estatePerfNames[n%len(estatePerfNames)] + strconv.Itoa(n) }
 
 func estatePerfScope() resourcev2.QueryScope {
 	return resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: new([]string{estatePerfNamespace})}}
@@ -54,13 +56,11 @@ func estatePerfPolicy(pluginID string) []EstateInventoryRule {
 }
 
 type estatePerfCounters struct {
-	catalog, enumerate, get, native, connection, scope, rejected, records atomic.Uint64
-	payload                                                              atomic.Uint64
+	catalog, enumerate, get, native, connection, scope, rejected, records, payload atomic.Uint64
 }
 
 type estatePerfCounts struct {
-	catalog, enumerate, get, native, connection, scope, rejected, records uint64
-	payload                                                              uint64
+	catalog, enumerate, get, native, connection, scope, rejected, records, payload uint64
 }
 
 func (c *estatePerfCounters) load() estatePerfCounts {
@@ -158,8 +158,8 @@ func newEstatePerfFixture(t testing.TB, cfg estatePerfConfig) *estatePerfFixture
 	require.NoError(t, err)
 	require.Len(t, loaded, cfg.routes+1)
 	for _, id := range f.started {
-		status, err := ctrl.StartConnection(ctx, estatePerfPlugin, id)
-		require.NoError(t, err)
+		status, startErr := ctrl.StartConnection(ctx, estatePerfPlugin, id)
+		require.NoError(t, startErr)
 		require.Equal(t, types.ConnectionStatusConnected, status.Status)
 	}
 	return f
@@ -260,8 +260,8 @@ func (f *estatePerfFixture) window(t testing.TB, seed bool) (*ObservedResourceSe
 	window := new(estatePerfWindow)
 	realm := invocation.NewAuthenticatedWindows(invocation.NewWindowRealm(f.ctrl.RetireSourceOwner))
 	ctx := invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, window), window.ID())
-	_, scope, err := realm.AdmitCaller(ctx)
-	require.NoError(t, err)
+	_, scope, admitErr := realm.AdmitCaller(ctx)
+	require.NoError(t, admitErr)
 	f.owner = scope.Principal()
 	if seed {
 		for _, connection := range f.started {
@@ -278,7 +278,7 @@ func (f *estatePerfFixture) window(t testing.TB, seed bool) (*ObservedResourceSe
 	return NewObservedResourceSearch(f.ctrl, realm), realm.Context(ctx), func() { window.closing(nil) }
 }
 
-func (f *estatePerfFixture) attach(t testing.TB, ctx context.Context, policy EstateInventoryPolicy) (*EstateInventory, func()) {
+func (f *estatePerfFixture) attach(ctx context.Context, t testing.TB, policy EstateInventoryPolicy) (*EstateInventory, func()) {
 	t.Helper()
 	s := f.ctrl.ConfigureEstateInventory(policy)
 	detach, err := s.Attach(ctx)
@@ -286,16 +286,16 @@ func (f *estatePerfFixture) attach(t testing.TB, ctx context.Context, policy Est
 	return s, func() { detach(); s.Close() }
 }
 
-func estatePerfWait(t testing.TB, ctx context.Context, s *EstateInventory, routes int) EstateInventoryReport {
+func estatePerfWait(ctx context.Context, t testing.TB, s *EstateInventory, routes int) EstateInventoryReport {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(ctx, estatePerfTimeout)
 	defer cancel()
-	return estatePerfUntil(t, ctx, s, func(report EstateInventoryReport) bool {
+	return estatePerfUntil(ctx, t, s, func(report EstateInventoryReport) bool {
 		return report.Pending+report.Running == 0 && report.Exhausted+report.Partial+report.Denied == routes
 	})
 }
 
-func estatePerfUntil(t testing.TB, ctx context.Context, s *EstateInventory, ready func(EstateInventoryReport) bool) EstateInventoryReport {
+func estatePerfUntil(ctx context.Context, t testing.TB, s *EstateInventory, ready func(EstateInventoryReport) bool) EstateInventoryReport {
 	t.Helper()
 	for {
 		changed := s.Changed()
@@ -311,17 +311,17 @@ func estatePerfUntil(t testing.TB, ctx context.Context, s *EstateInventory, read
 	}
 }
 
-func estatePerfQuery(t testing.TB, ctx context.Context, s *ObservedResourceSearch, name string, scope ObservedResourceScope, limit int) ObservedResourceSearchResult {
+func estatePerfQuery(ctx context.Context, t testing.TB, s *ObservedResourceSearch, name string, scope ObservedResourceScope, limit int) ObservedResourceSearchResult {
 	t.Helper()
 	result, err := s.SearchObservedResources(ctx, name, limit, scope)
 	require.NoError(t, err)
 	return result
 }
 
-func estatePerfExact(t testing.TB, ctx context.Context, s *ObservedResourceSearch, id, connection string, limit int) []ObservedResourceHit {
+func estatePerfExact(ctx context.Context, t testing.TB, s *ObservedResourceSearch, id, connection string, limit int) []ObservedResourceHit {
 	t.Helper()
 	scope := ObservedResourceScope{PluginID: estatePerfPlugin, ConnectionID: connection, ResourceKey: estatePerfType, ID: id}
-	return estatePerfQuery(t, ctx, s, id, scope, limit).Hits
+	return estatePerfQuery(ctx, t, s, id, scope, limit).Hits
 }
 
 func TestHostEstateInventoryOffKeepsSearchPassive(t *testing.T) {
@@ -329,10 +329,10 @@ func TestHostEstateInventoryOffKeepsSearchPassive(t *testing.T) {
 	s, ctx, retire := f.window(t, true)
 	defer retire()
 	before := f.calls.load()
-	_, off := f.attach(t, ctx, nil)
+	_, off := f.attach(ctx, t, nil)
 	defer off()
-	require.Empty(t, estatePerfExact(t, ctx, s, estatePerfName(0), "", 5))
-	require.Len(t, estatePerfExact(t, ctx, s, estatePerfPassive, "", 5), f.config.routes)
+	require.Empty(t, estatePerfExact(ctx, t, s, estatePerfName(0), "", 5))
+	require.Len(t, estatePerfExact(ctx, t, s, estatePerfPassive, "", 5), f.config.routes)
 	off()
 	require.Equal(t, before, f.calls.load(), "control and queries must not call the provider")
 }
@@ -345,17 +345,17 @@ func TestHostEstateInventoryExhaustionPreservesPassiveEvidence(t *testing.T) {
 	tail := estatePerfName(rowsPerRoute - 1)
 
 	before := f.calls.load()
-	inventory, stop := f.attach(t, ctx, estatePerfPolicy)
+	inventory, stop := f.attach(ctx, t, estatePerfPolicy)
 	defer stop()
-	report := estatePerfWait(t, ctx, inventory, routes)
+	report := estatePerfWait(ctx, t, inventory, routes)
 	require.Equal(t, routes, report.Exhausted, "best-effort cursors must reach their tail")
 	require.Zero(t, report.Partial)
-	require.EqualValues(t, routes*rowsPerRoute, report.Retained)
+	require.Equal(t, routes*rowsPerRoute, report.Retained)
 	after := f.calls.load()
 	require.EqualValues(t, routes*rowsPerRoute, after.records-before.records)
 	require.EqualValues(t, 2*routes, after.enumerate-before.enumerate, "no retries or extra cursor traversal")
 	require.Zero(t, after.rejected)
-	hits := estatePerfExact(t, ctx, s, tail, "", 5)
+	hits := estatePerfExact(ctx, t, s, tail, "", 5)
 	require.Len(t, hits, routes, "equal names on distinct routes must remain distinct")
 	foundRoutes := make([]string, len(hits))
 	for i, hit := range hits {
@@ -363,16 +363,16 @@ func TestHostEstateInventoryExhaustionPreservesPassiveEvidence(t *testing.T) {
 	}
 	require.ElementsMatch(t, f.started, foundRoutes)
 	for _, connection := range f.started {
-		hit := estatePerfExact(t, ctx, s, tail, connection, 1)
+		hit := estatePerfExact(ctx, t, s, tail, connection, 1)
 		require.Len(t, hit, 1)
 		require.Equal(t, tail, hit[0].ID)
 		require.Equal(t, connection, hit[0].ConnectionID)
 	}
-	require.Empty(t, estatePerfQuery(t, ctx, s, estatePerfBodyMarker, ObservedResourceScope{}, 5).Hits)
-	require.Len(t, estatePerfExact(t, ctx, s, estatePerfPassive, "", 5), routes, "cursor exhaustion does not assert absence")
+	require.Empty(t, estatePerfQuery(ctx, t, s, estatePerfBodyMarker, ObservedResourceScope{}, 5).Hits)
+	require.Len(t, estatePerfExact(ctx, t, s, estatePerfPassive, "", 5), routes, "cursor exhaustion does not assert absence")
 	require.Equal(t, after, f.calls.load(), "settled searches are local")
 	connection := f.started[len(f.started)-1]
-	selected := estatePerfExact(t, ctx, s, tail, connection, 1)[0]
+	selected := estatePerfExact(ctx, t, s, tail, connection, 1)[0]
 	resolved, err := s.ResolveObservedResource(ctx, selected.Handle)
 	require.NoError(t, err)
 	require.Equal(t, connection, resolved.Route.Connection)
@@ -381,8 +381,8 @@ func TestHostEstateInventoryExhaustionPreservesPassiveEvidence(t *testing.T) {
 	require.Equal(t, after.get+1, f.calls.load().get)
 	require.Equal(t, after.enumerate, f.calls.load().enumerate)
 	stop()
-	require.Empty(t, estatePerfExact(t, ctx, s, tail, "", 5))
-	require.Len(t, estatePerfExact(t, ctx, s, estatePerfPassive, "", 5), routes)
+	require.Empty(t, estatePerfExact(ctx, t, s, tail, "", 5))
+	require.Len(t, estatePerfExact(ctx, t, s, estatePerfPassive, "", 5), routes)
 }
 
 func TestHostEstateInventoryQuotaDoesNotClaimAbsence(t *testing.T) {
@@ -394,9 +394,9 @@ func testEstatePerfQuota(t *testing.T) {
 	s, ctx, retire := f.window(t, false)
 	defer retire()
 	before := f.calls.load()
-	inventory, stop := f.attach(t, ctx, estatePerfPolicy)
+	inventory, stop := f.attach(ctx, t, estatePerfPolicy)
 	defer stop()
-	report := estatePerfWait(t, ctx, inventory, f.config.routes)
+	report := estatePerfWait(ctx, t, inventory, f.config.routes)
 	require.Positive(t, report.Partial)
 	require.Greater(t, report.Retained, maxObservedInventoryActorRows/2)
 	require.LessOrEqual(t, report.Retained, maxObservedInventoryActorRows)
@@ -411,13 +411,13 @@ func testEstatePerfQuota(t *testing.T) {
 	unscanned := 0
 	for _, route := range f.started {
 		scope := ObservedResourceScope{ConnectionID: route}
-		require.Len(t, estatePerfQuery(t, ctx, s, "payments", scope, 1).Hits, 1, "one connection must not monopolize retention")
+		require.Len(t, estatePerfQuery(ctx, t, s, "payments", scope, 1).Hits, 1, "one connection must not monopolize retention")
 		next := int(f.routes[route].next.Load())
 		require.Positive(t, next, "each started route must make progress before quota stops continuations")
 		if next < f.config.rowsPerRoute {
 			unscanned++
 			scope.ID = estatePerfName(next)
-			miss := estatePerfQuery(t, ctx, s, scope.ID, scope, 1)
+			miss := estatePerfQuery(ctx, t, s, scope.ID, scope, 1)
 			require.Empty(t, miss.Hits)
 			require.True(t, miss.Limited, "a known unscanned identity must not look authoritatively absent")
 		}
@@ -431,14 +431,14 @@ func testEstatePerfQuota(t *testing.T) {
 		route.next.Store(0)
 	}
 	time.Sleep(estateInventoryRefresh + time.Second)
-	refreshed := estatePerfWait(t, ctx, inventory, f.config.routes)
+	refreshed := estatePerfWait(ctx, t, inventory, f.config.routes)
 	after := f.calls.load()
 	require.Zero(t, after.rejected)
 	require.Zero(t, refreshed.Retries, "refresh must not retry unretained work")
 	require.LessOrEqual(t, after.records-calls.records, uint64(report.Retained+8*estatePerfPageSize),
 		"refresh may replay retained rows, not scan the unread estate")
 	for _, route := range f.started {
-		require.Len(t, estatePerfExact(t, ctx, s, estatePerfName(0), route, 1), 1, "refresh must preserve cold discovery")
+		require.Len(t, estatePerfExact(ctx, t, s, estatePerfName(0), route, 1), 1, "refresh must preserve cold discovery")
 	}
 }
 
@@ -456,7 +456,7 @@ func TestHostEstateInventoryPageDoesNotBlockQueriesOrExactGet(t *testing.T) {
 			<-ctx.Done()
 			return ctx.Err()
 		}
-		inventory, stop := f.attach(t, ctx, estatePerfPolicy)
+		inventory, stop := f.attach(ctx, t, estatePerfPolicy)
 		defer stop()
 		var connection string
 		select {
@@ -512,7 +512,7 @@ func TestHostEstateInventoryPageDoesNotBlockQueriesOrExactGet(t *testing.T) {
 		require.Equal(t, hit.ConnectionID, got.result.Route.Connection)
 		require.NotNil(t, got.result.Reference.Incarnation)
 		require.Equal(t, hit.ConnectionID+"/"+estatePerfPassive, *got.result.Reference.Incarnation)
-		require.EqualValues(t, blocked.get+1, f.calls.load().get)
+		require.Equal(t, blocked.get+1, f.calls.load().get)
 		require.Equal(t, blocked.enumerate, f.calls.load().enumerate)
 
 		retire()

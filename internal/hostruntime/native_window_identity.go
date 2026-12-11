@@ -4,8 +4,9 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
 // NativeWindowIdentityMiddleware carries Wails' native webview ID through to

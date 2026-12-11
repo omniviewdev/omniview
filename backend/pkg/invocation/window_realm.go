@@ -67,7 +67,7 @@ type WindowRealm struct {
 	closed   map[WindowIdentity]time.Time
 	onRetire func(string)
 	// subscribers hear of each retirement after onRetire: the registries keyed by window.
-	subscribers []func(WindowIdentity, *Scope)
+	subscribers   []func(WindowIdentity, *Scope)
 	browserWindow func(client string) application.Window
 	every         time.Duration
 	// native holds exact windows registered before their first request. Nil
@@ -269,7 +269,7 @@ func (r *WindowRealm) grant(key WindowIdentity, window application.Window) (*Sco
 		return nil, r.refuse(key, now, &limitRefusal{registry: "window-realm-closed", limit: maxClosedWindows, count: len(r.closed), say: false, suppressed: 0})
 	}
 	delete(r.refused, key)
-	entry := &windowEntry{scope: NewScope(TrustedUI), client: client}
+	entry := &windowEntry{scope: NewScope(TrustedUI), client: client, browser: nil, absent: 0}
 	if client != "" {
 		entry.browser = window
 		if r.sweeper == nil {

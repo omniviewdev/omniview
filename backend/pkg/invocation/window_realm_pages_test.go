@@ -170,7 +170,7 @@ func TestWindowRealmRepeatedReconnectsRetireSupersededScopes(t *testing.T) {
 		require.NotNil(t, scope, "one live document must not consume the realm")
 		require.NotSame(t, previous, scope)
 		realm.sweep()
-		require.Equal(t, int(id-1), len(retired.all()), "an old socket cannot stay alive under its replacement")
+		require.Len(t, retired.all(), int(id-1), "an old socket cannot stay alive under its replacement")
 		require.Equal(t, 1, scopeCount(realm))
 		previous = scope
 	}

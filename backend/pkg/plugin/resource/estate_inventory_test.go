@@ -91,6 +91,32 @@ func estateTestReport(t *testing.T, inv *EstateInventory, ready func(EstateInven
 	}
 }
 
+func estateTestPartitionBoundary(namespaces map[invocation.Principal]string) *invocation.Boundary {
+	return invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, operation string, target invocation.Target) error {
+		if operation != "resource.Enumerate" {
+			return nil
+		}
+		var scope resourcev2.QueryScope
+		want := namespaces[p]
+		if want == "" || json.Unmarshal([]byte(target.Scope["query-scope"]), &scope) != nil ||
+			!slices.ContainsFunc(scope, func(c resourcev2.ScopeConstraint) bool {
+				return c.Dimension == "namespace" && c.Match == resourcev2.ScopeOneOf && c.Values != nil && slices.Equal(*c.Values, []string{want})
+			}) {
+			return errors.New("partition denied")
+		}
+		return nil
+	}))
+}
+
+func estateTestRecordPeak(peak *atomic.Int32, active int32) {
+	for {
+		old := peak.Load()
+		if active <= old || peak.CompareAndSwap(old, active) {
+			return
+		}
+	}
+}
+
 func TestEstateInventoryStartedRoutesAndExactPartitions(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "started", "idle")
@@ -107,41 +133,20 @@ func TestEstateInventoryStartedRoutesAndExactPartitions(t *testing.T) {
 		}
 		owner := invocation.NewScope(invocation.TrustedUI)
 		other := invocation.NewScope(invocation.TrustedUI)
-		namespace := func(p invocation.Principal) string {
-			switch p {
-			case owner.Principal():
-				return "blue"
-			case other.Principal():
-				return "green"
-			default:
-				return ""
-			}
-		}
+		namespaces := map[invocation.Principal]string{owner.Principal(): "blue", other.Principal(): "green"}
 		var scopeCalls, pageCalls atomic.Int32
 		provider.ScopeValuesFunc = func(ctx context.Context, route resourcev2.AccessRoute, dimension string) ([]string, error) {
 			scopeCalls.Add(1)
-			if actor, ok := invocation.FromContext(ctx); !ok || namespace(actor.Principal()) == "" || route.Connection != "started" || dimension != "namespace" {
+			if actor, ok := invocation.FromContext(ctx); !ok || namespaces[actor.Principal()] == "" || route.Connection != "started" || dimension != "namespace" {
 				return nil, errors.New("scope discovery did not use the admitted route and owner")
 			}
 			return []string{"not-selected", "green", "blue", "blue"}, nil
 		}
-		ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, operation string, target invocation.Target) error {
-			if operation == "resource.Enumerate" {
-				var scope resourcev2.QueryScope
-				want := namespace(p)
-				if want == "" || json.Unmarshal([]byte(target.Scope["query-scope"]), &scope) != nil ||
-					!slices.ContainsFunc(scope, func(c resourcev2.ScopeConstraint) bool {
-						return c.Dimension == "namespace" && c.Match == resourcev2.ScopeOneOf && c.Values != nil && slices.Equal(*c.Values, []string{want})
-					}) {
-					return errors.New("partition denied")
-				}
-			}
-			return nil
-		}))
+		ctrl.boundary = estateTestPartitionBoundary(namespaces)
 		provider.EnumerateFunc = func(ctx context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			pageCalls.Add(1)
 			actor, _ := invocation.FromContext(ctx)
-			want := namespace(actor.Principal())
+			want := namespaces[actor.Principal()]
 			if want == "" || req.Target.Route.Connection != "started" || req.Target.Type != estateTestKind || req.Target.Scope[0].Match != resourcev2.ScopeOneOf || !slices.Equal(*req.Target.Scope[0].Values, []string{want}) {
 				return resourcev2.SourcePage{}, errors.New("broadened enumeration")
 			}
@@ -219,9 +224,7 @@ func TestEstateInventoryPacesRoutesAndBoundsRetries(t *testing.T) {
 			attempts[route]++
 			attempt := attempts[route]
 			mu.Unlock()
-			n := running.Add(1)
-			for old := peak.Load(); n > old && !peak.CompareAndSwap(old, n); old = peak.Load() {
-			}
+			estateTestRecordPeak(&peak, running.Add(1))
 			defer running.Add(-1)
 			select {
 			case <-time.After(time.Millisecond):

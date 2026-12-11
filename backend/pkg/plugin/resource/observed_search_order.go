@@ -334,7 +334,8 @@ func (st *observedSearchStore) recordInventoryReplacementLocked(route observedSe
 		}
 		st.removalVersions++
 	}
-	version := observedSearchReplacementVersion{sequence: clock.removal}
+	var version observedSearchReplacementVersion
+	version.sequence = clock.removal
 	if len(*incarnation) <= maxObservedSearchKeyBytes {
 		version.incarnation = observedSearchIncarnationDigest(incarnation)
 	}

@@ -655,16 +655,18 @@ func main() {
 		UnsavedRules: settingsStore == nil, Logger: log.Named("visuals")})
 	resourceController := resource.NewController(log, settingsProvider, stateDir.PluginStore, resourceBoundary)
 	resourceController.SetDerived(visualEngine)
-	windowRealmOptions := make([]invocation.WindowRealmOption, 1, 2)
-	windowRealmOptions[0] = invocation.WithLogger(log.Named("window-realm"))
+	windowLog := invocation.WithLogger(log.Named("window-realm"))
+	var resourceUIRealm *invocation.WindowRealm
 	if browserSockets == nil {
+		resourceUIRealm = invocation.NewWindowRealm(resourceController.RetireSourceOwner,
+			windowLog, invocation.WithNativeWindowCreation(app.Window.OnCreate))
+	} else {
 		// Server-mode registry windows never emit a native close event.
-		windowRealmOptions = append(windowRealmOptions, invocation.WithNativeWindowCreation(app.Window.OnCreate))
+		resourceUIRealm = invocation.NewWindowRealm(resourceController.RetireSourceOwner, windowLog)
 	}
-	resourceUIRealm := invocation.NewWindowRealm(resourceController.RetireSourceOwner, windowRealmOptions...)
 	authenticatedWindows := invocation.NewAuthenticatedWindows(resourceUIRealm)
 	inventoryPolicy, policyErr := estatepolicy.Load(stateDir.RootDir().FS(), os.Getenv("OMNIVIEW_DISABLE_ESTATE_INVENTORY") == "1")
-	if policyErr != nil {
+	if policyErr != nil && !errors.Is(policyErr, estatepolicy.ErrDisabled) {
 		log.Warnw(context.Background(), "background resource inventory disabled", "error", policyErr)
 	}
 	var attachInventory func(context.Context) (func(), error)

@@ -8,10 +8,11 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
 type inventoryBindingWindow struct {

@@ -25,7 +25,7 @@ type inventoryAttachment struct {
 }
 
 func NewEstateInventoryBinding(windows invocation.AuthenticatedWindows, attach func(context.Context) (func(), error)) *EstateInventoryBinding {
-	s := &EstateInventoryBinding{windows: windows, attach: attach}
+	s := &EstateInventoryBinding{windows: windows, attach: attach, mu: sync.Mutex{}, attachments: nil}
 	if attach != nil {
 		windows.OnScopeRetire(s.retire)
 	}

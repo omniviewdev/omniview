@@ -248,7 +248,14 @@ func (c *controller) enumerateInventory(ctx context.Context, pluginID string, in
 	return page.SourcePage, admission, err
 }
 
-func (c *controller) enumerate(ctx context.Context, pluginID string, input HostEnumerateRequest, inventory *inventorySearchRun, inventoryAdmission *inventoryPageAdmission) (_result HostSourcePage, retErr error) {
+type enumerationObservation struct {
+	inventory *inventorySearchRun
+	expected  *catalogAdmission
+	read      observedSearchRouteRead
+	catalog   observedSearchCatalog
+}
+
+func (c *controller) enumerate(ctx context.Context, pluginID string, input HostEnumerateRequest, inventory *inventorySearchRun, inventoryAdmission *inventoryPageAdmission) (HostSourcePage, error) {
 	ctx, end := h3StartOperation(
 		ctx,
 		"resource.Enumerate",
@@ -256,120 +263,142 @@ func (c *controller) enumerate(ctx context.Context, pluginID string, input HostE
 		attribute.String("connection_id", input.Request.Target.Route.Connection),
 		attribute.String("resource_type", input.Request.Target.Type),
 	)
-	defer end(&retErr)
+	var err error
+	defer end(&err)
 	ctx = telemetry.WithPlugin(ctx, pluginID)
 	op := telemetry.BeginOperation(ctx, "resource", "enumerate")
-	defer func() { op.End(retErr) }()
+	defer func() { op.End(err) }()
 	request := input.Request
 	target := readTarget(pluginID, request.Target)
-	ctx, err := c.admit(ctx, "resource.Enumerate", target)
+	var search enumerationObservation
+	search.inventory = inventory
+	ctx, err = c.admit(ctx, "resource.Enumerate", target)
 	if err != nil {
-		if inventory != nil && ctx.Err() == nil {
-			if caller, ok := invocation.FromContext(ctx); ok && inventory.matches(caller.Principal(), pluginID, request.Target, target.Scope["query-scope"]) {
-				inventory.Revoke()
-			}
-		}
-		return _result, err
+		search.denyAdmission(ctx, pluginID, request.Target, target.Scope["query-scope"])
+		var empty HostSourcePage
+		return empty, err
 	}
-	if inventory == nil {
-		defer finishResource(ctx, &retErr)
-	} else {
-		defer func(admitted context.Context) {
-			// A fenced inventory commit is already visible. A work deadline
-			// that fires afterward cannot turn its admission into a retry.
-			if retErr != nil {
-				finishResource(admitted, &retErr)
-			}
-		}(ctx)
+	page, err := c.enumerateAdmitted(ctx, pluginID, input, &search, target.Scope["query-scope"], inventoryAdmission)
+	// A fenced inventory commit is already visible. A work deadline that
+	// fires afterward cannot turn its admission into a retry.
+	if inventory == nil || err != nil {
+		finishResource(ctx, &err)
 	}
+	return page, err
+}
+
+func (c *controller) enumerateAdmitted(ctx context.Context, pluginID string, input HostEnumerateRequest, search *enumerationObservation, queryScope string, inventoryAdmission *inventoryPageAdmission) (HostSourcePage, error) {
+	var empty HostSourcePage
+	request := input.Request
 	if err := validateTargetLabel(input.TargetID); err != nil {
-		return _result, err
+		return empty, err
 	}
 	if err := resourcev2.ValidateEnumerateRequest(request); err != nil {
-		return _result, err
+		return empty, err
 	}
-	var expected *catalogAdmission
-	var searchRead observedSearchRouteRead
-	if inventory != nil {
-		caller, _ := invocation.FromContext(ctx)
-		if !inventory.matches(caller.Principal(), pluginID, request.Target, target.Scope["query-scope"]) {
-			return _result, resourcev2.NewError("FORBIDDEN", "Inventory acquisition does not match this window or target.")
-		}
-		var admission catalogAdmission
-		searchRead, admission, err = c.inventorySearchDispatch(ctx, inventory, false)
-		if err != nil {
-			return _result, err
-		}
-		expected = &admission
+	if err := search.admitInventory(ctx, c, pluginID, request.Target, queryScope); err != nil {
+		return empty, err
 	}
-	provider, generation, ctx, cleanup, err := c.operationGenerationExpected(ctx, pluginID, request.Target.Route, expected)
+	provider, generation, ctx, cleanup, err := c.operationGenerationExpected(ctx, pluginID, request.Target.Route, search.expected)
 	if err != nil {
-		return _result, err
+		return empty, err
 	}
 	defer cleanup()
+	return c.enumeratePage(ctx, pluginID, input, provider, generation, search, inventoryAdmission)
+}
+
+func (search *enumerationObservation) denyAdmission(ctx context.Context, pluginID string, target resourcev2.ReadTarget, queryScope string) {
+	if search.inventory == nil || ctx.Err() != nil {
+		return
+	}
+	if caller, ok := invocation.FromContext(ctx); ok && search.inventory.matches(caller.Principal(), pluginID, target, queryScope) {
+		search.inventory.Revoke()
+	}
+}
+
+func (search *enumerationObservation) admitInventory(ctx context.Context, c *controller, pluginID string, target resourcev2.ReadTarget, queryScope string) error {
+	if search.inventory == nil {
+		return nil
+	}
+	caller, _ := invocation.FromContext(ctx)
+	if !search.inventory.matches(caller.Principal(), pluginID, target, queryScope) {
+		return resourcev2.NewError("FORBIDDEN", "Inventory acquisition does not match this window or target.")
+	}
+	read, admission, err := c.inventorySearchDispatch(ctx, search.inventory, false)
+	search.read, search.expected = read, &admission
+	return err
+}
+
+func (search *enumerationObservation) beforeDispatch(ctx context.Context, c *controller, pluginID string, generation *pluginState, route resourcev2.AccessRoute) error {
+	search.catalog = c.observedSearchCatalogFor(ctx, pluginID, generation, route)
+	if search.inventory == nil {
+		c.searchObservations.beginRoutePage(&search.read)
+		return nil
+	}
+	if search.catalog != search.inventory.key.catalog {
+		return retiredInventorySearch()
+	}
+	read, _, err := c.inventorySearchDispatch(ctx, search.inventory, true)
+	search.read = read
+	return err
+}
+
+func (search *enumerationObservation) failure(ctx context.Context, c *controller, pluginID string, generation *pluginState, target resourcev2.ReadTarget, err error) {
+	if search.inventory != nil {
+		c.inventorySearchFailure(ctx, search.inventory, search.read, err)
+		return
+	}
+	c.observeSearchPageFailure(ctx, pluginID, generation, target, search.catalog, search.read, err)
+}
+
+func (c *controller) enumeratePage(ctx context.Context, pluginID string, input HostEnumerateRequest, provider ResourceProvider, generation *pluginState, search *enumerationObservation, admission *inventoryPageAdmission) (HostSourcePage, error) {
+	var empty HostSourcePage
+	request := input.Request
 	enumerator, ok := provider.(resourcev2.Enumerator)
 	if !ok {
-		return _result, resourcev2.NewError("UNSUPPORTED", "Enumeration is not supported.")
+		return empty, resourcev2.NewError("UNSUPPORTED", "Enumeration is not supported.")
 	}
-	var beforeCatalog observedSearchCatalog
-	if inventory == nil {
-		searchRead = c.beginObservedSearchRead(ctx, pluginID, request.Target)
-		defer func() { c.searchObservations.endRouteRead(searchRead) }()
-		beforeCatalog = c.observedSearchCatalogState(ctx, pluginID, generation, request.Target.Route)
+	if search.inventory == nil {
+		search.read = c.beginObservedSearchRead(ctx, pluginID, request.Target)
+		defer func() { c.searchObservations.endRouteRead(search.read) }()
+		search.catalog = c.observedSearchCatalogState(ctx, pluginID, generation, request.Target.Route)
 	}
 	ctx, descriptor, err := c.admitOperationCatalog(ctx, pluginID, provider, generation, request.Target.Route, request.Target.Authority, request.Target.Provider, request)
 	if err != nil {
-		if inventory == nil {
-			c.observeSearchPageFailure(ctx, pluginID, generation, request.Target, beforeCatalog, searchRead, err)
-		} else {
-			c.inventorySearchFailure(ctx, inventory, searchRead, err)
-		}
-		return _result, err
+		search.failure(ctx, c, pluginID, generation, request.Target, err)
+		return empty, err
 	}
-	searchCatalog := c.observedSearchCatalogFor(ctx, pluginID, generation, request.Target.Route)
-	if inventory == nil {
-		c.searchObservations.beginRoutePage(&searchRead)
-	} else {
-		if searchCatalog != inventory.key.catalog {
-			return _result, retiredInventorySearch()
-		}
-		if searchRead, _, err = c.inventorySearchDispatch(ctx, inventory, true); err != nil {
-			return _result, err
-		}
+	if err = search.beforeDispatch(ctx, c, pluginID, generation, request.Target.Route); err != nil {
+		return empty, err
 	}
 	page, err := enumerator.Enumerate(ctx, request)
 	if err != nil {
-		if inventory == nil {
-			c.observeSearchPageFailure(ctx, pluginID, generation, request.Target, searchCatalog, searchRead, err)
-		} else {
-			c.inventorySearchFailure(ctx, inventory, searchRead, err)
-		}
+		search.failure(ctx, c, pluginID, generation, request.Target, err)
 		c.checkConnectionError(pluginID, err)
-		return _result, err
+		return empty, err
 	}
-	if err := resourcev2.ValidateOperationResult(request, page, descriptor); err != nil {
-		return _result, err
+	if err = resourcev2.ValidateOperationResult(request, page, descriptor); err != nil {
+		return empty, err
 	}
-	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
-		return _result, err
+	if err = c.currentGeneration(ctx, pluginID, generation); err != nil {
+		return empty, err
 	}
-	if inventory != nil {
-		admitted, err := c.observeInventoryPage(ctx, inventory, page)
+	if search.inventory != nil {
+		*admission, err = c.observeInventoryPage(ctx, search.inventory, page)
 		if err != nil {
-			return _result, err
+			return empty, err
 		}
-		*inventoryAdmission = admitted
 		telemetry.RecordResourceRecords(ctx, "enumerate", int64(len(page.Records)))
-		return HostSourcePage{SourcePage: sourcePageMetadata(page)}, nil
+		return HostSourcePage{Records: nil, SourcePage: sourcePageMetadata(page)}, nil
 	}
 	out, err := c.hostPage(ctx, generation, input.TargetID, request.Target, page)
 	if err != nil {
-		return _result, err
+		return empty, err
 	}
-	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
-		return _result, err
+	if err = c.currentGeneration(ctx, pluginID, generation); err != nil {
+		return empty, err
 	}
-	c.observeSearchPage(ctx, pluginID, generation, request.Target, searchCatalog, searchRead, descriptor.DisplayName, &out)
+	c.observeSearchPage(ctx, pluginID, generation, request.Target, search.catalog, search.read, descriptor.DisplayName, &out)
 	telemetry.RecordResourceRecords(ctx, "enumerate", int64(len(out.Records)))
 	return out, nil
 }

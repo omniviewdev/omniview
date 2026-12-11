@@ -4,9 +4,10 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/stretchr/testify/require"
 )
 
 func TestReviewedPolicyUsesExactKubernetesTypesAndNamespacePartitions(t *testing.T) {
@@ -60,11 +61,12 @@ func TestLocalPolicyOverridesOnlyNamedPlugins(t *testing.T) {
 
 func TestDisabledOrMalformedLocalPolicyNeverRestoresDefaults(t *testing.T) {
 	for _, tc := range []struct {
-		name, config string
+		name, config  string
 		forceOff, bad bool
 	}{
 		{name: "disabled", config: "disabled: true"},
 		{name: "startup override", config: ": bad yaml", forceOff: true},
+		{name: "all plugins opted out", config: "plugins: {kubernetes: []}"},
 		{name: "unknown field", config: "disabld: true", bad: true},
 		{name: "unfinished disable", config: "disabled:", bad: true},
 		{name: "null plugin map", config: "plugins: null", bad: true},
@@ -77,8 +79,9 @@ func TestDisabledOrMalformedLocalPolicyNeverRestoresDefaults(t *testing.T) {
 			policy, err := Load(fstest.MapFS{FileName: {Data: []byte(tc.config)}}, tc.forceOff)
 			if tc.bad {
 				require.Error(t, err)
+				require.NotErrorIs(t, err, ErrDisabled)
 			} else {
-				require.NoError(t, err)
+				require.ErrorIs(t, err, ErrDisabled)
 			}
 			require.Nil(t, policy)
 		})

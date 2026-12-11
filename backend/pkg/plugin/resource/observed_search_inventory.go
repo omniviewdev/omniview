@@ -32,7 +32,7 @@ const (
 )
 
 type inventoryPageAdmission struct {
-	Admitted, Omitted int
+	Admitted, Omitted uint64
 	// Saturated means capacity alone prevented every row on a nonempty page.
 	Saturated inventorySaturation
 	// ScopeLimited means this partition could not reserve an acquisition
@@ -151,6 +151,7 @@ func (c *controller) beginInventorySearch(ctx context.Context, pluginID string, 
 	return &inventorySearchRun{
 		store: st, actor: actor, key: key, representation: target.Representation,
 		read: read, inventoryRetirement: read.scope.inventoryRetirement, coverage: new(inventoryRetainedCoverage),
+		closed: false,
 	}, nil
 }
 
@@ -336,74 +337,84 @@ type inventorySearchRow struct {
 	reference  *resourcev2.ResourceReference
 }
 
-func (c *controller) observeInventoryPage(ctx context.Context, run *inventorySearchRun, page resourcev2.SourcePage) (inventoryPageAdmission, error) {
-	var report inventoryPageAdmission
-	rows := make([]inventorySearchRow, 0, len(page.Records))
-	for i := range page.Records {
+func projectInventoryRows(ctx context.Context, records []resourcev2.Record) ([]inventorySearchRow, error) {
+	rows := make([]inventorySearchRow, 0, len(records))
+	for i := range records {
 		if err := ctx.Err(); err != nil {
-			return report, err
+			return nil, err
 		}
-		ref := &page.Records[i].Reference
+		ref := &records[i].Reference
 		if ref.Incarnation == nil || len(*ref.Incarnation) > maxObservedSearchKeyBytes || len(ref.Address.ID) > maxObservedSearchNameBytes {
-			report.Omitted++
 			continue
 		}
 		key, err := sourceReferenceKey(*ref)
 		if err != nil {
-			return report, err
+			return nil, err
 		}
 		if len(key) > maxObservedSearchKeyBytes {
-			report.Omitted++
 			continue
 		}
 		rows = append(rows, inventorySearchRow{addressKey: key, reference: ref})
 	}
-	if err := c.authorizeInventorySearch(ctx, run, true); err != nil {
-		return inventoryPageAdmission{}, err
+	return rows, nil
+}
+
+func (c *controller) observeInventoryPage(ctx context.Context, run *inventorySearchRun, page resourcev2.SourcePage) (inventoryPageAdmission, error) {
+	var empty inventoryPageAdmission
+	rows, err := projectInventoryRows(ctx, page.Records)
+	if err != nil {
+		return empty, err
+	}
+	if err = c.authorizeInventorySearch(ctx, run, true); err != nil {
+		return empty, err
 	}
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	if !c.observedSearchScopeCurrentLocked(run.key) {
-		return inventoryPageAdmission{}, retiredInventorySearch()
+		return empty, retiredInventorySearch()
 	}
 	st := run.store
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if ctx.Err() != nil || !run.currentLocked() {
-		return inventoryPageAdmission{}, retiredInventorySearch()
+		return empty, retiredInventorySearch()
 	}
 	st.noteSearchSuccessLocked(run.key, run.read.inventoryOwner)
+	return st.commitInventoryRowsLocked(run, rows, uint64(len(page.Records)), page.Coverage.Kind != readCoverageComplete), nil
+}
+
+func (st *observedSearchStore) commitInventoryRowsLocked(run *inventorySearchRun, rows []inventorySearchRow, total uint64, restricted bool) inventoryPageAdmission {
+	var report inventoryPageAdmission
+	projected := uint64(len(rows))
+	report.Omitted = total - projected
 	now := time.Now()
 	st.pruneLocked(now)
-	restricted := page.Coverage.Kind != "complete"
 	if len(rows) == 0 {
 		if restricted || report.Omitted != 0 {
 			run.markLimitedLocked(now)
 		}
-		return report, nil
+		return report
 	}
 	scope := run.actor.scopeLocked(now, run.key)
 	if scope == nil {
 		run.markLimitedLocked(now)
-		return inventoryPageAdmission{Omitted: len(page.Records), ScopeLimited: true}, nil
+		report.Omitted = total
+		report.ScopeLimited = true
+		return report
 	}
 	// Keep the scope registered while this page replaces its last proof.
 	scope.rows++
 	var pressure inventorySaturation
 	onlyCapacity := report.Omitted == 0
 	for _, row := range rows {
-		if run.read.inventoryConflictLocked(row.addressKey, row.reference.Incarnation) {
-			report.Omitted++
-			onlyCapacity = false
+		admitted, saturated := st.admitInventoryRowLocked(run, scope, now, row)
+		if admitted {
+			report.Admitted++
 			continue
 		}
-		if admitted, saturated := st.upsertInventoryLocked(run, scope, now, row); admitted {
-			report.Admitted++
-		} else {
-			report.Omitted++
-			pressure |= saturated
-			onlyCapacity = onlyCapacity && saturated != 0
-		}
+		report.Omitted++
+		pressure |= saturated
+		onlyCapacity = onlyCapacity && saturated != 0
 	}
 	if onlyCapacity && report.Admitted == 0 {
 		report.Saturated = pressure
@@ -413,10 +424,13 @@ func (c *controller) observeInventoryPage(ctx context.Context, run *inventorySea
 		run.markLimitedLocked(now)
 	}
 	run.actor.removeUnusedScopeLocked(scope)
-	return report, nil
+	return report
 }
 
-func (st *observedSearchStore) upsertInventoryLocked(run *inventorySearchRun, scope *observedSearchScope, now time.Time, item inventorySearchRow) (bool, inventorySaturation) {
+func (st *observedSearchStore) admitInventoryRowLocked(run *inventorySearchRun, scope *observedSearchScope, now time.Time, item inventorySearchRow) (bool, inventorySaturation) {
+	if run.read.inventoryConflictLocked(item.addressKey, item.reference.Incarnation) {
+		return false, 0
+	}
 	actor := run.actor
 	address := observedSearchAddress{pluginID: run.key.pluginID, connectionID: run.key.connectionID, addressKey: item.addressKey}
 	row := actor.byAddress[address]
@@ -425,17 +439,7 @@ func (st *observedSearchStore) upsertInventoryLocked(run *inventorySearchRun, sc
 		return false, 0 // Reviewed partitions must not compete for the same proof.
 	}
 	if row != nil && sameIncarnation(row.reference.Incarnation, ref.Incarnation) && row.inventory != nil {
-		proof := row.inventory
-		if proof.coverage != run.coverage {
-			proof.coverage.Retained--
-			proof.coverage.Partial = true
-			run.coverage.Retained++
-			proof.coverage = run.coverage
-		}
-		proof.deadline = now.Add(observedSearchTTL)
-		st.expiry.MoveToBack(proof.expiry)
-		row.revision++
-		row.touchRouteLocked()
+		st.refreshInventoryProofLocked(row, run.coverage, now)
 		return true, 0
 	}
 
@@ -455,6 +459,35 @@ func (st *observedSearchStore) upsertInventoryLocked(run *inventorySearchRun, sc
 	}
 	sharedCharge := observedSearchInventoryProofCost + observedSearchNameCost(ref.Address.ID)
 	charge := observedSearchIdentityCost(address, ref) + sharedCharge
+	if saturated := st.inventoryPressureLocked(actor, row, replace, sharedCharge, charge); saturated != 0 {
+		if replace != nil {
+			// A known new incarnation retires the previous inventory receipt
+			// even when the new one cannot fit.
+			st.removeLocked(replace)
+		}
+		if row == nil && replace == nil && !namesearch.CanIndexName(ref.Address.ID) {
+			return false, 0
+		}
+		return false, saturated
+	}
+	return st.linkInventoryProofLocked(run, scope, now, address, ref, row, replace, sharedCharge, charge), 0
+}
+
+func (st *observedSearchStore) refreshInventoryProofLocked(row *observedSearchRecord, coverage *inventoryRetainedCoverage, now time.Time) {
+	proof := row.inventory
+	if proof.coverage != coverage {
+		proof.coverage.Retained--
+		proof.coverage.Partial = true
+		coverage.Retained++
+		proof.coverage = coverage
+	}
+	proof.deadline = now.Add(observedSearchTTL)
+	st.expiry.MoveToBack(proof.expiry)
+	row.revision++
+	row.touchRouteLocked()
+}
+
+func (st *observedSearchStore) inventoryPressureLocked(actor *observedSearchActor, row, replace *observedSearchRecord, sharedCharge, charge int) inventorySaturation {
 	inventoryDelta, newProof := charge, 1
 	storeDelta, newRow := sharedCharge, 0
 	if row == nil {
@@ -473,23 +506,18 @@ func (st *observedSearchStore) upsertInventoryLocked(run *inventorySearchRun, sc
 		st.rows+newRow > maxObservedSearchRows || st.cost+storeDelta > maxObservedSearchCost {
 		saturated |= inventorySaturatedGlobal
 	}
-	if saturated != 0 {
-		if replace != nil {
-			// A known new incarnation retires the previous inventory receipt
-			// even when the new one cannot fit.
-			st.removeLocked(replace)
-		}
-		if row == nil && replace == nil && !namesearch.CanIndexName(ref.Address.ID) {
-			return false, 0
-		}
-		return false, saturated
-	}
+	return saturated
+}
+
+func (st *observedSearchStore) linkInventoryProofLocked(run *inventorySearchRun, scope *observedSearchScope, now time.Time, address observedSearchAddress, ref resourcev2.ResourceReference, row, replace *observedSearchRecord, sharedCharge, charge int) bool {
+	actor := run.actor
 	if row == nil {
-		proof := observedSearchEvidence{scope: scope, name: ref.Address.ID, representation: run.representation}
-		row = st.insertLocked(actor, proof, now, false, address, ref, replace)
+		proof := observedSearchEvidence{scope: scope, name: ref.Address.ID, representation: run.representation, source: ""}
+		row = st.indexSearchRecordLocked(actor, proof, address, ref, replace)
 		if row == nil {
-			return false, 0
+			return false
 		}
+		st.linkSearchRecordLocked(row, charge)
 	} else {
 		st.chargeLocked(row, sharedCharge)
 	}
@@ -504,7 +532,7 @@ func (st *observedSearchStore) upsertInventoryLocked(run *inventorySearchRun, sc
 	st.inventoryRows++
 	st.inventoryCost += charge
 	run.coverage.Retained++
-	return true, 0
+	return true
 }
 
 func (st *observedSearchStore) detachInventoryLocked(row *observedSearchRecord) {
@@ -534,7 +562,7 @@ func (st *observedSearchStore) promoteInventoryLocked(row *observedSearchRecord,
 	if inventory == nil || !now.Before(inventory.deadline) {
 		return false
 	}
-	proof := observedSearchEvidence{scope: inventory.scope, name: row.reference.Address.ID, representation: inventory.representation}
+	proof := observedSearchEvidence{scope: inventory.scope, name: row.reference.Address.ID, representation: inventory.representation, source: ""}
 	if proof.name != row.name && !st.indexNameLocked(row, proof) {
 		proof.scope.limitedUntil = inventory.deadline
 		return false

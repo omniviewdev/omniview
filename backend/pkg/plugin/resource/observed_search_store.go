@@ -34,6 +34,8 @@ const (
 	observedSearchWatchGrowth  = 2
 	observedSearchRowCost      = 1024
 	observedSearchNameByteCost = 32
+	// The canonical address key and the retained reference both carry the identity.
+	observedSearchAddressCopies = 2
 )
 
 // The index is window-local. The controller's generation and source locks may
@@ -64,11 +66,11 @@ type observedSearchActor struct {
 	scopeCount   int // Indexable scopes, excluding live omission markers.
 	omittedUntil time.Time
 
-	inventoryEpoch              uint64
-	inventoryEnabled            bool
+	inventoryEpoch               uint64
+	inventoryEnabled             bool
 	inventoryRows, inventoryCost int
-	inventoryScopes             int
-	inventoryLimitedUntil       time.Time
+	inventoryScopes              int
+	inventoryLimitedUntil        time.Time
 }
 
 type observedSearchAddress struct {
@@ -679,35 +681,14 @@ func (st *observedSearchStore) refreshLocked(row *observedSearchRecord, proof ob
 		st.rememberFiniteLocked(row, proof, now)
 		return true
 	}
-	// An independent inventory proof survives a passive name change. The
-	// inventory name has its own charge even while it is not indexed.
-	if row.inventory != nil {
-		delta := observedSearchNameCost(proof.name)
-		if !row.inventoryPrimary() {
-			delta -= observedSearchNameCost(row.name)
-		}
-		if !st.fitsLocked(row.actor, delta) {
-			st.omitMemberLocked(proof, now, live, row.address.addressKey, row.reference.Incarnation)
-			if !row.inventoryPrimary() {
-				st.retireNameLocked(row, now)
-			}
-			return true
-		}
-		if proof.name != row.name {
-			proof.name = strings.Clone(proof.name)
-			if !st.indexNameLocked(row, proof) {
-				st.omitMemberLocked(proof, now, live, row.address.addressKey, row.reference.Incarnation)
-				return true
-			}
-		} else {
-			proof.name = row.name
-		}
-		st.chargeLocked(row, delta)
-	} else {
-		if proof.name != row.name {
-			return false
-		}
+	if row.inventory == nil && proof.name != row.name {
+		return false
+	}
+	if proof.name == row.name {
 		proof.name = row.name
+	}
+	if row.inventory != nil && !st.refreshPassiveNameLocked(row, &proof, now, live) {
+		return true
 	}
 	if row.inventoryPrimary() {
 		proof.scope.rows++
@@ -722,6 +703,32 @@ func (st *observedSearchStore) refreshLocked(row *observedSearchRecord, proof ob
 		st.expireAtLocked(row, now)
 	}
 	row.touchRouteLocked()
+	return true
+}
+
+// An independent inventory proof survives a passive name change. Its
+// name has an independent charge even while it is not indexed.
+func (st *observedSearchStore) refreshPassiveNameLocked(row *observedSearchRecord, proof *observedSearchEvidence, now time.Time, live bool) bool {
+	primary := row.inventoryPrimary()
+	delta := observedSearchNameCost(proof.name)
+	if !primary {
+		delta -= observedSearchNameCost(row.name)
+	}
+	if !st.fitsLocked(row.actor, delta) {
+		st.omitMemberLocked(*proof, now, live, row.address.addressKey, row.reference.Incarnation)
+		if !primary {
+			st.retireNameLocked(row, now)
+		}
+		return false
+	}
+	if proof.name != row.name {
+		proof.name = strings.Clone(proof.name)
+		if !st.indexNameLocked(row, *proof) {
+			st.omitMemberLocked(*proof, now, live, row.address.addressKey, row.reference.Incarnation)
+			return false
+		}
+	}
+	st.chargeLocked(row, delta)
 	return true
 }
 
@@ -746,13 +753,8 @@ func (st *observedSearchStore) refreshLiveLocked(row *observedSearchRecord, proo
 	row.touchRouteLocked()
 }
 
-func (st *observedSearchStore) insertLocked(actor *observedSearchActor, proof observedSearchEvidence, now time.Time, live bool, address observedSearchAddress, ref resourcev2.ResourceReference, old *observedSearchRecord) *observedSearchRecord {
-	scope := proof.scope
+func (st *observedSearchStore) insertLocked(actor *observedSearchActor, proof observedSearchEvidence, now time.Time, live bool, address observedSearchAddress, ref resourcev2.ResourceReference, old *observedSearchRecord) {
 	cost := observedSearchIdentityCost(address, ref) + observedSearchNameCost(proof.name)
-	inventory := scope.key.inventoryEpoch != 0
-	if inventory {
-		cost += observedSearchInventoryProofCost
-	}
 	delta := cost
 	if old != nil {
 		delta -= old.cost
@@ -761,7 +763,7 @@ func (st *observedSearchStore) insertLocked(actor *observedSearchActor, proof ob
 	var victims int
 	if old == nil && (len(actor.byHandle) >= maxObservedSearchActorRows || st.rows >= maxObservedSearchRows) ||
 		!st.fitsLocked(actor, delta) {
-		if old == nil && !inventory {
+		if old == nil {
 			donor, victims = st.planRouteReclaimLocked(actor, address.routeKey(), cost)
 		}
 		if victims == 0 {
@@ -769,14 +771,34 @@ func (st *observedSearchStore) insertLocked(actor *observedSearchActor, proof ob
 			if old != nil {
 				st.removeLocked(old)
 			}
-			return nil
+			return
 		}
 	}
+	row := st.indexSearchRecordLocked(actor, proof, address, ref, old)
+	if row == nil {
+		st.omitMemberLocked(proof, now, live, address.addressKey, ref.Incarnation)
+		return
+	}
+	if donor != nil {
+		// Do not retire donor observations if the new name was unindexable.
+		st.reclaimRouteRowsLocked(donor, victims, now)
+	}
+	st.linkSearchRecordLocked(row, cost)
+	if live {
+		st.accountLiveMemberLocked(proof.scope, proof.source, address.addressKey, nil)
+	} else {
+		st.expireAtLocked(row, now)
+	}
+	proof.scope.rows++
+}
+
+// Index a budgeted row before committing its retention and quota accounting.
+func (st *observedSearchStore) indexSearchRecordLocked(actor *observedSearchActor, proof observedSearchEvidence, address observedSearchAddress, ref resourcev2.ResourceReference, old *observedSearchRecord) *observedSearchRecord {
 	if old != nil {
 		// Hold the scope across a same-scope replacement.
-		scope.rows++
+		proof.scope.rows++
 		st.removeLocked(old)
-		scope.rows--
+		proof.scope.rows--
 	}
 	ref = cloneSourceReference(ref)
 	if proof.name == ref.Address.ID {
@@ -788,32 +810,22 @@ func (st *observedSearchStore) insertLocked(actor *observedSearchActor, proof ob
 	row.observedSearchEvidence, row.address, row.actor, row.reference = proof, address, actor, ref
 	row.stableKey, row.scopeValue = observedSearchOrderKey(address, ref.Incarnation), observedSearchScopeValue(ref)
 	if !st.indexNameLocked(row, proof) {
-		st.omitMemberLocked(proof, now, live, address.addressKey, ref.Incarnation)
 		return nil
 	}
-	if donor != nil {
-		// Do not retire donor observations if the new name was unindexable.
-		st.reclaimRouteRowsLocked(donor, victims, now)
-	}
-	actor.linkRouteRowLocked(row)
-	st.chargeLocked(row, cost)
-	if !inventory {
-		if live {
-			st.accountLiveMemberLocked(proof.scope, proof.source, address.addressKey, nil)
-		} else {
-			st.expireAtLocked(row, now)
-		}
-		scope.rows++
-	}
-	st.rows++
-	actor.byAddress[address] = row
 	return row
+}
+
+func (st *observedSearchStore) linkSearchRecordLocked(row *observedSearchRecord, cost int) {
+	row.actor.linkRouteRowLocked(row)
+	st.chargeLocked(row, cost)
+	st.rows++
+	row.actor.byAddress[row.address] = row
 }
 
 func observedSearchIdentityCost(address observedSearchAddress, ref resourcev2.ResourceReference) int {
 	// Charge the retained identity and a weight for the index, not a copy
 	// of the resource document or a measurement of process memory.
-	cost := observedSearchRowCost + 2*len(address.addressKey)
+	cost := observedSearchRowCost + observedSearchAddressCopies*len(address.addressKey)
 	if ref.Incarnation != nil {
 		cost += len(*ref.Incarnation)
 	}
