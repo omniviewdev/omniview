@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -112,7 +113,9 @@ type Controller interface {
 	// SetDerived installs the derived-metadata store every source session feeds. Native composition only.
 	SetDerived(*derived.Engine)
 	// ConfigureEstateInventory installs the shared native inventory worker at startup.
-	ConfigureEstateInventory(EstateInventoryPolicy) *EstateInventory
+	ConfigureEstateInventory(EstateInventoryPolicy, ...EstateInventoryOptions) *EstateInventory
+	ConfigureEstateSearch(*os.File, EstateSearchOptions) error
+	CloseEstateSearch() error
 }
 
 // pluginState holds per-plugin runtime state.

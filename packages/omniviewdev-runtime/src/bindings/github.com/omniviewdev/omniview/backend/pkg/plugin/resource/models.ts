@@ -3680,6 +3680,17 @@ export class ObservedResourceSearchResult {
     "limited": boolean;
     "nameWordCount": number;
 
+    /**
+     * Incomplete means query work or evidence changes prevented a complete ranking.
+     */
+    "incomplete": boolean;
+
+    /**
+     * CoverageLimited means an observation or acquisition is known to be
+     * partial. False does not certify coverage of the whole estate.
+     */
+    "coverageLimited": boolean;
+
     /** Creates a new ObservedResourceSearchResult instance. */
     constructor($$source: Partial<ObservedResourceSearchResult> = {}) {
         if (!("hits" in $$source)) {
@@ -3690,6 +3701,12 @@ export class ObservedResourceSearchResult {
         }
         if (!("nameWordCount" in $$source)) {
             this["nameWordCount"] = 0;
+        }
+        if (!("incomplete" in $$source)) {
+            this["incomplete"] = false;
+        }
+        if (!("coverageLimited" in $$source)) {
+            this["coverageLimited"] = false;
         }
 
         Object.assign(this, $$source);

@@ -4,7 +4,9 @@ The new shell's palette can find resources in already-started connections withou
 
 The shipped Kubernetes policy covers Pods, Services, Deployments, ServiceAccounts, Namespaces and ClusterRoles. It does not include Secrets, ConfigMaps, Events, audit data or custom resources. Namespaced reads use one namespace per job. Discovering partitions lists the namespaces available to the connection, even if Namespaces are not enabled for search. A route that cannot enumerate namespace values does not fall back to an all-namespaces request.
 
-Inventory keeps resource identity and names in memory for the authenticated window. Enumeration can transport resource bodies from the provider, so review what the chosen representation returns, not just what appears in results. Closing a window retires its inventory. A search does not call the provider. Choosing a result checks that exact resource again. An empty search result does not prove absence, even after an inventory read reaches the end of its cursor.
+Inventory indexes resource identity, names and search context, not resource bodies. Enumeration can transport resource bodies from the provider, so review what the chosen representation returns. A search does not call the provider. Choosing a result checks that exact resource again. An empty search result does not prove absence, even after an inventory read reaches the end of its cursor.
+
+The private index lives in `resource-inventory.session/index.db` under the instance state root. Only the authenticated window that acquired an entry can search it. Closing the window retires its entries. Omniview removes the index at shutdown and discards any crash residue on the next start, including when inventory is disabled. Files are restricted to the local OS user, not encrypted by Omniview.
 
 ## Disable or restrict inventory
 
@@ -21,6 +23,38 @@ To turn off background reads for a single plugin, give it an empty list. Lists r
 ```yaml
 plugins:
   kubernetes: []
+```
+
+## Tune inventory limits
+
+Set `tuning` in the same `resource-inventory.yaml` file. Tuning changes resource use, not which providers or scopes the host can read. Omit fields to use their defaults. These are the defaults:
+
+```yaml
+tuning:
+  disk_budget_mib: 512
+  hot_cache_mib: 8
+  workers: 3
+  page_size: 128
+  page_pace: 10ms
+```
+
+| Field | Range | Effect |
+| --- | --- | --- |
+| `disk_budget_mib` | 16–4096 MiB | Caps the instance's index file. A tight budget can limit which entries the inventory can keep. |
+| `hot_cache_mib` | 0–32 MiB | Bounds the memory cache for decoded entries. Zero disables the cache. Eviction does not remove entries from search. |
+| `workers` | 1–8 | Caps concurrent acquisition work across started connections. Each connection still runs one job at a time. |
+| `page_size` | 1–256 | Caps the number of resources requested per page. Smaller pages reduce per-request work but may require more requests. |
+| `page_pace` | 1ms–1s | Sets the minimum pause between successive acquisition jobs on one connection. |
+
+Nonnegative integers and nonnegative duration strings such as `40ms` clamp to the ranges above. Unknown fields, negative values and invalid types disable background inventory. For example, to reduce the index budget, turn off the hot cache and pace acquisition more slowly:
+
+```yaml
+tuning:
+  disk_budget_mib: 128
+  hot_cache_mib: 0
+  workers: 1
+  page_size: 32
+  page_pace: 40ms
 ```
 
 ## Author a reviewed rule

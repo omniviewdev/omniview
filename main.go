@@ -58,7 +58,6 @@ import (
 	appdiagnostics "github.com/omniviewdev/omniview/internal/diagnostics"
 	diagnosticshost "github.com/omniviewdev/omniview/internal/diagnostics/host"
 	"github.com/omniviewdev/omniview/internal/diskspace"
-	"github.com/omniviewdev/omniview/internal/estatepolicy"
 	"github.com/omniviewdev/omniview/internal/hostruntime"
 	"github.com/omniviewdev/omniview/internal/instance"
 	"github.com/omniviewdev/omniview/internal/mcprelay"
@@ -665,15 +664,10 @@ func main() {
 		resourceUIRealm = invocation.NewWindowRealm(resourceController.RetireSourceOwner, windowLog)
 	}
 	authenticatedWindows := invocation.NewAuthenticatedWindows(resourceUIRealm)
-	inventoryPolicy, policyErr := estatepolicy.Load(stateDir.RootDir().FS(), os.Getenv("OMNIVIEW_DISABLE_ESTATE_INVENTORY") == "1")
-	if policyErr != nil && !errors.Is(policyErr, estatepolicy.ErrDisabled) {
-		log.Warnw(context.Background(), "background resource inventory disabled", "error", policyErr)
-	}
-	var attachInventory func(context.Context) (func(), error)
-	if inventoryPolicy != nil {
-		inventory := resourceController.ConfigureEstateInventory(inventoryPolicy)
-		attachInventory = inventory.Attach
-		app.OnShutdown(inventory.Close)
+	attachInventory, closeInventory := configureResourceInventory(stateDir, resourceController, log)
+	if closeInventory != nil {
+		defer closeInventory()
+		app.OnShutdown(closeInventory)
 	}
 	inventoryBinding := resource.NewEstateInventoryBinding(authenticatedWindows, attachInventory)
 	resourceVisuals := derived.NewResourceVisuals(visualEngine, resourceUIRealm, visualAssets)
@@ -1166,6 +1160,9 @@ func main() {
 	// Run the application
 	perf.Mark("host.wails.run.entry")
 	if runErr := app.Run(); runErr != nil {
+		if closeInventory != nil {
+			closeInventory()
+		}
 		log.Fatalw(context.Background(), "wails app exited with error", "error", runErr)
 	}
 	perf.Mark("host.wails.run.return")

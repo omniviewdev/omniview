@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -78,11 +79,24 @@ func restrictPrivateLockFile(file *os.File) error {
 }
 
 func checkPrivatePath(path string, _ os.FileInfo) error {
-	sid, err := currentUserSID()
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		return err
 	}
-	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	return checkPrivateDescriptor(sd)
+}
+
+func checkPrivateHandle(file *os.File, _ os.FileInfo) error {
+	sd, err := windows.GetSecurityInfo(windows.Handle(file.Fd()), windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	runtime.KeepAlive(file)
+	if err != nil {
+		return err
+	}
+	return checkPrivateDescriptor(sd)
+}
+
+func checkPrivateDescriptor(sd *windows.SECURITY_DESCRIPTOR) error {
+	sid, err := currentUserSID()
 	if err != nil {
 		return err
 	}

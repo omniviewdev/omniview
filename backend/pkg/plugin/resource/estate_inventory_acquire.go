@@ -61,12 +61,7 @@ func (c *controller) estateInventoryRoutes(policy EstateInventoryPolicy) []estat
 	}
 	c.connsMu.RUnlock()
 	c.pluginsMu.RUnlock()
-	slices.SortFunc(routes, func(a, b estateInventoryRoute) int {
-		if order := cmp.Compare(a.key.pluginID, b.key.pluginID); order != 0 {
-			return order
-		}
-		return cmp.Compare(a.key.connectionID, b.key.connectionID)
-	})
+	slices.SortFunc(routes, func(a, b estateInventoryRoute) int { return compareEstateInventoryRoutes(a.key, b.key) })
 	var plugin string
 	var rules []EstateInventoryRule
 	eligible := routes[:0]
@@ -81,6 +76,28 @@ func (c *controller) estateInventoryRoutes(policy EstateInventoryPolicy) []estat
 		}
 	}
 	return eligible
+}
+
+func compareEstateInventoryRoutes(a, b observedSearchRouteKey) int {
+	if order := cmp.Compare(a.pluginID, b.pluginID); order != 0 {
+		return order
+	}
+	return cmp.Compare(a.connectionID, b.connectionID)
+}
+
+func sameEstateInventoryRule(a, b EstateInventoryRule) bool {
+	return a.PluginID == b.PluginID && a.ResourceType == b.ResourceType && a.Representation == b.Representation &&
+		a.PartitionDimension == b.PartitionDimension && slices.EqualFunc(a.Scope, b.Scope, sameEstateInventoryConstraint)
+}
+
+func sameEstateInventoryConstraint(a, b resourcev2.ScopeConstraint) bool {
+	if a.Dimension != b.Dimension || a.Match != b.Match {
+		return false
+	}
+	if a.Values == nil || b.Values == nil {
+		return a.Values == b.Values
+	}
+	return slices.Equal(*a.Values, *b.Values)
 }
 
 // Caller holds pluginsMu. Source epoch zero is valid only with a committed start.
@@ -130,6 +147,9 @@ type estateInventoryCatalog struct {
 
 func (c *controller) openEstateInventoryCatalog(ctx context.Context, batch *estateInventoryBatch) (context.Context, estateInventoryCatalog, error) {
 	var bound estateInventoryCatalog
+	if !c.searchObservations.inventoryReady() {
+		return ctx, bound, errInventoryStorage
+	}
 	c.sources.mu.Lock()
 	_, retired := c.sources.retiredOwners[batch.window.principal.Owner()]
 	c.sources.mu.Unlock()
@@ -169,6 +189,7 @@ type estateInventoryPlanBuilder struct {
 	batch      *estateInventoryBatch
 	discovered map[string]estateInventoryValues
 	valueBytes int
+	registered []*inventorySearchScope
 }
 
 func (c *controller) planEstateInventory(ctx context.Context, batch *estateInventoryBatch) (estateInventoryPlan, error) {
@@ -182,6 +203,7 @@ func (c *controller) planEstateInventory(ctx context.Context, batch *estateInven
 	}
 	var builder estateInventoryPlanBuilder
 	builder.catalog, builder.batch, builder.valueBytes = &catalog, batch, estateInventoryScopeValuesBudget
+	builder.registered = c.estateInventoryRegisteredScopes(batch)
 	for i := range batch.rules {
 		rule := batch.rules[(batch.ruleTurn+i)%len(batch.rules)]
 		remaining := batch.scopeBudget - len(plan.scopes)
@@ -224,11 +246,13 @@ func (c *controller) planEstateInventoryRule(ctx context.Context, plan *estateIn
 	descriptor := catalog.reviewedType(rule)
 	if descriptor == nil {
 		plan.partial++
+		plan.retireKind(builder.registered, rule.ResourceType)
 		return nil
 	}
 	fixed, partition, ok := estateInventoryBinding(*descriptor, rule)
 	if !ok {
 		plan.partial++
+		plan.retireKind(builder.registered, rule.ResourceType)
 		return nil
 	}
 	if partition < 0 {
@@ -236,6 +260,7 @@ func (c *controller) planEstateInventoryRule(ctx context.Context, plan *estateIn
 		return nil
 	}
 	if selected := fixed[partition].Values; selected != nil && len(*selected) == 0 {
+		plan.retireKind(builder.registered, rule.ResourceType)
 		return nil
 	}
 	values := c.discoverEstateInventoryValues(ctx, builder, rule, rulesLeft)
@@ -243,11 +268,13 @@ func (c *controller) planEstateInventoryRule(ctx context.Context, plan *estateIn
 		if estateInventoryErrorCode(values.err) == scopeCodeConnectionNotStarted {
 			return values.err
 		}
-		plan.unavailablePartitions(builder.batch.jobs, rule.ResourceType, values.err)
+		plan.unavailablePartitions(builder.registered, rule.ResourceType, values.err)
 		return nil
 	}
 	if values.limited {
 		plan.partial++
+	} else {
+		plan.retireAbsentPartitions(builder.registered, rule, fixed[partition], values.list)
 	}
 	for _, value := range plan.selectPartitions(ctx, builder.batch, rule, fixed[partition], values.list, limit) {
 		fixed[partition] = resourcev2.ScopeConstraint{Dimension: rule.PartitionDimension, Match: resourcev2.ScopeOneOf, Values: new([]string{strings.Clone(value)})}
@@ -280,16 +307,49 @@ func (c *controller) discoverEstateInventoryValues(ctx context.Context, builder 
 	return values
 }
 
-func (plan *estateInventoryPlan) unavailablePartitions(jobs []*estateInventoryJob, kind string, err error) {
+func (plan *estateInventoryPlan) unavailablePartitions(registered []*inventorySearchScope, kind string, err error) {
 	if _, denied := sourceFailureClass(err); !denied {
 		plan.partial++
 		return
 	}
 	plan.denied++
-	for _, prior := range jobs {
-		if prior.scope.key.typ == kind {
-			plan.retired = append(plan.retired, prior.scope.key)
+	plan.retireKind(registered, kind)
+}
+
+func (plan *estateInventoryPlan) retireKind(registered []*inventorySearchScope, kind string) {
+	for _, prior := range registered {
+		if prior.key.resourceKey == kind {
+			plan.retired = append(plan.retired, prior.planKey())
 		}
+	}
+}
+
+func (plan *estateInventoryPlan) retireAbsentPartitions(registered []*inventorySearchScope, rule EstateInventoryRule, selection resourcev2.ScopeConstraint, values []string) {
+	var missing map[string]estateInventoryScopeKey
+	for _, scope := range registered {
+		if scope.key.resourceKey != rule.ResourceType {
+			continue
+		}
+		for _, entry := range scope.identityScope {
+			if entry.Dimension == selection.Dimension {
+				if missing == nil {
+					missing = make(map[string]estateInventoryScopeKey)
+				}
+				missing[entry.Value] = scope.planKey()
+				break
+			}
+		}
+	}
+	for _, value := range values {
+		if len(missing) == 0 {
+			return
+		}
+		if selection.Values == nil || slices.Contains(*selection.Values, value) {
+			delete(missing, value)
+		}
+	}
+	for _, key := range missing {
+		plan.retired = append(plan.retired, key)
 	}
 }
 
@@ -431,9 +491,6 @@ func (plan *estateInventoryPlan) selectPartitions(ctx context.Context, batch *es
 	warm, cold, cut := collectEstateInventoryPartitions(ctx, selection, values, earlier, cursor.index, limit)
 	if ctx.Err() != nil {
 		return nil
-	}
-	for _, job := range earlier {
-		plan.retired = append(plan.retired, job.scope.key)
 	}
 	cut = cut || len(warm)+len(cold) > limit
 	if cut {

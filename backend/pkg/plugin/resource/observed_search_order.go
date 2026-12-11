@@ -24,6 +24,7 @@ type observedSearchRouteRead struct {
 	success, retirement, scopeRetirement, removal uint64
 	page                                          bool
 	inventoryOwner                                string
+	inventoryRevision                             uint64
 }
 
 func (st *observedSearchStore) beginRouteRead(pluginID, connectionID string) observedSearchRouteRead {
@@ -82,6 +83,7 @@ func (st *observedSearchStore) beginRoutePageLocked(read *observedSearchRouteRea
 	} else {
 		read.clock.pages++
 		read.page = true
+		read.inventoryRevision = st.inventoryProofRevision
 	}
 	if read.scope != nil {
 		read.scopeRetirement = read.scope.retirement
@@ -108,7 +110,6 @@ func (st *observedSearchStore) endRouteReadLocked(read observedSearchRouteRead) 
 			delete(clock.inventoryOwners, owner)
 		}
 		if len(clock.inventoryOwners) == 0 {
-			st.clearReplacementVersionsLocked(clock)
 			clock.inventoryOwners = nil
 		}
 	}
@@ -124,6 +125,7 @@ func (st *observedSearchStore) endRouteReadLocked(read observedSearchRouteRead) 
 	}
 	if clock.pages == 0 && len(clock.inventoryOwners) == 0 {
 		st.clearRemovalVersionsLocked(clock)
+		st.clearReplacementVersionsLocked(clock)
 	}
 	clock.reads--
 	if clock.reads == 0 {
@@ -184,7 +186,6 @@ type observedSearchScopeClock struct {
 	key                 observedSearchScopeClockKey
 	reads               int
 	success, retirement uint64
-	inventoryRetirement uint64
 }
 
 func observedSearchScopeDigest(owner, resourceKey, authority, queryScope string) [sha256.Size]byte {
@@ -317,8 +318,7 @@ func (st *observedSearchStore) clearRemovalVersionsLocked(clock *observedSearchR
 // watch observed the replacement without ever observing the deleted one.
 func (st *observedSearchStore) recordInventoryReplacementLocked(route observedSearchRouteKey, owner, address string, incarnation *string) {
 	clock := st.routeClocks[route]
-	if clock == nil || clock.inventoryOwners[owner] == 0 || len(address) > maxObservedSearchKeyBytes ||
-		incarnation == nil {
+	if clock == nil || clock.pages == 0 && clock.inventoryOwners[owner] == 0 || len(address) > maxObservedSearchKeyBytes || incarnation == nil {
 		return
 	}
 	clock.removal++
@@ -348,16 +348,18 @@ func (st *observedSearchStore) clearReplacementVersionsLocked(clock *observedSea
 }
 
 func (read observedSearchRouteRead) inventoryConflictLocked(addressKey string, incarnation *string) bool {
-	if read.clock.floor > read.removal || read.clock.replacementFloor > read.removal {
-		return true
-	}
-	if read.removedLocked(read.inventoryOwner, addressKey, incarnation) {
+	return read.clock.floor > read.removal || read.removedLocked(read.inventoryOwner, addressKey, incarnation) ||
+		read.inventoryReplacementConflictLocked(read.inventoryOwner, addressKey, incarnation)
+}
+
+func (read observedSearchRouteRead) inventoryReplacementConflictLocked(owner, addressKey string, incarnation *string) bool {
+	if read.clock.replacementFloor > read.removal {
 		return true
 	}
 	if len(read.clock.replacements) == 0 || read.clock.removal == read.removal {
 		return false
 	}
-	key := observedSearchRemovalAddress(read.inventoryOwner, addressKey)
+	key := observedSearchRemovalAddress(owner, addressKey)
 	replacement := read.clock.replacements[key]
 	return replacement.sequence > read.removal && replacement.incarnation != observedSearchIncarnationDigest(incarnation)
 }

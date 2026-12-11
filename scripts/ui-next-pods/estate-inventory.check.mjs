@@ -1,12 +1,13 @@
 // Local proof only. Use a real UI-next server binary and packaged Kubernetes plugin.
 // No fixture seeding: the private, GET-only gate reads the existing kind-kind cluster.
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { openFromLanding, openPluginPage } from './parity.mjs';
-import { command, copyProfilingSettings, openKind, PEER, prepareHome, PRIMARY, privateEnv, startHost, until, WAIT } from './estate-inventory.lib.mjs';
+import { command, copyProfilingSettings, inventoryDisk, inventoryFileContents, openKind, PEER, prepareHome, PRIMARY, privateEnv, startHost, until, WAIT } from './estate-inventory.lib.mjs';
+import { mappedFileMemory, profileTrial } from './estate-inventory.profile.mjs';
 
 const [hostArg, archiveArg, mode = '', ...extra] = process.argv.slice(2);
 assert(hostArg && archiveArg && extra.length === 0 && ['', '--control-only', '--profiles-only'].includes(mode),
@@ -19,12 +20,15 @@ const role = {
   name: 'system:controller:certificate-controller', kind: 'ClusterRole',
   list: '/apis/rbac.authorization.k8s.io/v1/clusterroles',
 };
+const roleVariants = ['system:controller:certificate-contr', 'ficate-controller', 'system:controller:certificate-controllre'];
+const bodyOnlyField = 'rbac.authorization.kubernetes.io/autoupdate';
 const account = (namespace) => ({
   name: 'default', kind: 'ServiceAccount', namespace, list: `/api/v1/namespaces/${namespace}/serviceaccounts`,
 });
 const publicAccount = account('kube-public');
 const systemAccount = account('kube-system');
 const targets = [role, publicAccount, systemAccount];
+const accountQuery = (target) => `${target.name} kind:${target.kind} scope:${target.namespace}`;
 const exactPath = (target) => `${target.list}/${target.name}`;
 const listPage = (event, target) => event.pathname === target.list && !event.watch && event.limit > 0;
 const serviceAccountPartition = /^\/api\/v1\/namespaces\/[^/]+\/serviceaccounts$/;
@@ -82,7 +86,7 @@ async function paletteResponse(page, method, firstArg) {
   return performance.now();
 }
 
-async function search(page, query, global = false) {
+async function openSearch(page, global = false) {
   await page.keyboard.press(chord);
   const dialog = page.getByRole('dialog');
   const input = dialog.getByRole('combobox');
@@ -93,6 +97,11 @@ async function search(page, query, global = false) {
   }
   // Go to keeps more Resources rows than All, which can hide same-named objects.
   await dialog.getByRole('tab', { name: 'Go to', exact: true }).click();
+  return input;
+}
+
+async function search(page, query, global = false) {
+  const input = await openSearch(page, global);
   await fillSearch(page, input, query);
   return input;
 }
@@ -103,6 +112,33 @@ async function fillSearch(page, input, query) {
   });
   await Promise.all([paletteResponse(page, 'SearchObservedResources', query), input.fill(query)]);
   await page.locator('dialog [role=listbox][aria-busy=false]').waitFor();
+}
+
+async function prepareMeasuredSearch(page, disabled) {
+  // The landing keeps the started connection but does not drive Overview reads.
+  await tabs(page).getByRole('tab', { name: /^Kubernetes(?:,|$)/ }).click();
+  const input = await openSearch(page);
+  const queries = [
+    [role.name, role],
+    ...roleVariants.map((query) => [`${query} kind:${role.kind}`, role]),
+    [accountQuery(publicAccount), publicAccount],
+    [accountQuery(systemAccount), systemAccount],
+  ];
+  return async (began) => {
+    let started;
+    const count = queries.length * 2;
+    for (let i = 0; i < count; i += 1) {
+      await delay(Math.max(0, began + i * 340 - performance.now()));
+      assert(performance.now() - began < 4500, 'Browser missed the ranking workload budget');
+      if (i === 0) started = performance.now();
+      const [query, target] = queries[i % queries.length];
+      await fillSearch(page, input, query);
+      const result = rows(page, target, PRIMARY);
+      if (disabled) assert.equal(await result.count(), 0, 'Disabled ranking found a cold resource');
+      else await result.waitFor();
+    }
+    return { started, finished: performance.now(), count };
+  };
 }
 
 async function exactGetAfterEnter(page, input, target, pickedGate, gates, connection) {
@@ -151,7 +187,12 @@ async function trial(label, options, run, copySettings) {
   const home = path.join(work, label);
   const state = await prepareHome(home, gates, archive);
   await copySettings?.(state);
+  if (options.noHotCache) {
+    await writeFile(path.join(state, 'resource-inventory.yaml'), 'tuning:\n  hot_cache_mib: 0\n', { mode: 0o600 });
+  }
   const host = await startHost(binary, home, options);
+  let result;
+  let cleanExit;
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     page.setDefaultTimeout(WAIT);
@@ -160,16 +201,22 @@ async function trial(label, options, run, copySettings) {
       assert(await openPluginPage(page), 'Real Kubernetes plugin did not open');
       const load = String(await command('uptime', [], privateEnv(home))).trim();
       console.log(`${label}: ${load}`);
-      return await run({ host, page, gates, home });
+      result = await run({ host, page, gates, home, state });
     } finally {
       await page.context().close();
     }
   } finally {
-    await host.stop();
+    cleanExit = await host.stop();
   }
+  if (options.requireDisk) {
+    assert(cleanExit, 'Isolated host did not exit cleanly after SIGTERM');
+    await assert.rejects(lstat(result.directory), { code: 'ENOENT' });
+    console.log('Clean host exit: inventory directory removed before harness cleanup.');
+  }
+  return result;
 }
 
-async function disabled({ page, gates }) {
+async function disabled({ page, gates, state }) {
   await overview(page, PRIMARY);
   const input = await search(page, role.name, true);
   assert.equal(await rows(page, role).count(), 0, 'Disabled control found the cold ClusterRole');
@@ -181,6 +228,7 @@ async function disabled({ page, gates }) {
   await accountInput.press('Escape');
   assert(gates.every((gate) => gate.requests.every((event) => !targets.some((target) => event.pathname === target.list || event.pathname === exactPath(target)))),
     'Disabled control primed the target kind or exact object');
+  assert.equal(await inventoryDisk(state), null, 'Opt-out created an inventory database');
   console.log('Disabled: two settled searches missed; no target List or exact Get through a 3 s hold.');
 }
 
@@ -192,20 +240,29 @@ function assertSearchDidNotRead(gates, began, tested) {
   assert.deepEqual(reads, [], 'The search interval restarted a target List or performed an exact Get');
 }
 
-async function enabled({ page, gates }) {
+async function enabled({ host, page, gates, state }) {
   const [primary, peer] = gates;
+  const initial = await inventoryDisk(state);
+  assert(initial, 'Private inventory database was not created at host startup');
+  assert(initial.bytes > 0 && initial.allocated > 0, 'Cold database has no allocated bytes');
   const started = await overview(page, PRIMARY);
   const firstRole = await firstPage(primary, role);
   const [publicPage, systemPage] = await Promise.all([firstPage(primary, publicAccount), firstPage(primary, systemAccount)]);
   assert(peer.requests.every((event) => !targets.some((target) => listPage(event, target))), 'Unstarted peer was scanned');
   // Enumerations were observed before the first query. No list/detail tab was opened.
+  const disk = await until(async () => {
+    const file = await inventoryDisk(state);
+    return file?.bytes > initial.bytes ? file : null;
+  }, 'inventory database growth after cold ingestion');
+  assert.equal(disk.file, initial.file, 'Inventory did not grow the original session database');
+  assert(disk.allocated > 0, 'Grown database has no allocated bytes');
   const accountQueryAt = performance.now();
   const input = await search(page, publicAccount.name, true);
   await rows(page, publicAccount, PRIMARY).waitFor();
   await rows(page, systemAccount, PRIMARY).waitFor();
   const coldRowsAt = performance.now();
   assert.equal(await rows(page, publicAccount).count(), 1, 'Unstarted peer surfaced a namespaced row');
-  await fillSearch(page, input, `${publicAccount.name} kind:${publicAccount.kind} scope:${publicAccount.namespace}`);
+  await fillSearch(page, input, accountQuery(publicAccount));
   assert.equal(await rows(page, systemAccount).count(), 0, 'Namespace filter admitted the same-named object from another namespace');
   assertSearchDidNotRead(gates, accountQueryAt, [publicAccount, systemAccount]);
   const accountGetMs = await exactGetAfterEnter(page, input, publicAccount, primary, gates, PRIMARY);
@@ -222,6 +279,12 @@ async function enabled({ page, gates }) {
   await rows(page, role).waitFor();
   assert.equal(await rows(page, role).count(), 1, 'Connection scope admitted a foreign result');
   const scopedRow = await rows(page, role).getAttribute('data-palette-row');
+  assert(scopedRow, 'The role result has no stable route key');
+  for (const query of roleVariants) {
+    await fillSearch(page, scoped, `${query} kind:${role.kind}`);
+    await rows(page, role).waitFor();
+    assert.equal(await rows(page, role).getAttribute('data-palette-row'), scopedRow, 'A search variant changed the stable role route');
+  }
   await scoped.press('Escape');
 
   const global = await search(page, role.name, true);
@@ -234,11 +297,22 @@ async function enabled({ page, gates }) {
   const inputToFrameMs = await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => {
     resolve(Math.round(performance.now() - performance.getEntriesByName('estate-input').at(-1).startTime));
   })));
+  const [hasIdentity, hasBody] = await inventoryFileContents(disk.file, [role.name, bodyOnlyField]);
+  assert(hasIdentity, 'Database did not contain the cold role identity');
+  assert(!hasBody, 'Database contained a body-only role annotation key');
   const roleGetMs = await exactGetAfterEnter(page, global, role, peer, gates, PEER);
   console.log('Enabled: both namespaces surfaced cold; Enter opened kube-public ServiceAccount.');
   console.log('Enabled: unstarted peer stayed out; started peer scoped to one role; global showed both. Enter opened the peer ClusterRole Permissions tab.');
   console.log('Queries issued no fresh List or exact Get for the checked kinds. Enter waited for a successful exact Get.');
   console.log(`Unprofiled: click-to-first-role-page ${Math.round(firstRole.done - started)} ms; click-to-both-account-pages ${Math.round(Math.max(publicPage.done, systemPage.done) - started)} ms; click-to-observed-account-rows ${Math.round(coldRowsAt - started)} ms; global input-to-observed-frame ${inputToFrameMs} ms; Enter-to-exact-GET response ${accountGetMs}/${roleGetMs} ms (ServiceAccount/ClusterRole).`);
+  if (process.platform === 'darwin') {
+    const vm = await mappedFileMemory(host.pid, host.env, disk.file);
+    assert(vm.regions > 0 && vm.pages[1] > 0, 'Host did not map resident inventory file pages');
+  }
+  const final = await inventoryDisk(state);
+  assert.equal(final?.file, disk.file, 'Inventory database changed during search');
+  console.log(`Private index (0700/0600): ${initial.bytes} → ${final.bytes} bytes; ${final.allocated} allocated. Identity present, body-only field absent. Prefix, substring and typo kept the same route.`);
+  return final;
 }
 
 try {
@@ -247,23 +321,29 @@ try {
   assert([a, b, c].every((object, i) => object.kind === targets[i].kind && object.metadata?.name === targets[i].name && object.metadata?.namespace === targets[i].namespace),
     'Kind oracle did not return the exact objects');
   assert(b.metadata.uid !== c.metadata.uid, 'Namespace check needs distinct same-named objects');
+  assert(Object.hasOwn(a.metadata.annotations ?? {}, bodyOnlyField), 'Kind oracle did not confirm the role’s body-only field');
   console.log(`Kind oracle: one ClusterRole and two same-named ServiceAccounts confirmed; ${namespaces.items.length} live namespaces.`);
   browser = await chromium.launch({ env: privateEnv(work), handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
+  console.log(`Real Chromium ${browser.version()}, browser server mode, 1440×900.`);
   assert(!interrupted, 'Interrupted');
   if (mode === '--profiles-only') {
-    const { profileTrial } = await import('./estate-inventory.profile.mjs');
     const copySettings = await copyProfilingSettings(binary, path.join(work, 'seed'));
     for (const kind of ['profile', 'trace']) {
       let pageSize;
       for (const disabled of [false, true]) {
-        pageSize = await trial(`${kind}-${disabled ? 'disabled' : 'enabled'}`, { profile: true, disabled }, ({ host, page, gates, home }) => profileTrial({
-          kind, disabled, pageSize, host, home, gate: gates[0], start: () => measuredStart(page), coldPath, inventoryPath,
+        pageSize = await trial(`${kind}-${disabled ? 'disabled' : 'enabled'}`, { profile: true, disabled }, ({ host, page, gates, home, state }) => profileTrial({
+          kind, disabled, pageSize, host, home, gates, start: () => measuredStart(page),
+          prepareSearch: () => prepareMeasuredSearch(page, disabled), coldPath, inventoryPath,
+          diskSnapshot: () => inventoryDisk(state),
         }), copySettings);
       }
     }
   } else {
     await trial('disabled', { disabled: true }, disabled);
-    if (mode !== '--control-only') await trial('enabled', {}, enabled);
+    if (mode !== '--control-only') {
+      await trial('enabled-default', { requireDisk: true }, enabled);
+      await trial('enabled-no-hot-cache', { requireDisk: true, noHotCache: true }, enabled);
+    }
   }
   assert(!interrupted, 'Interrupted');
 } finally {

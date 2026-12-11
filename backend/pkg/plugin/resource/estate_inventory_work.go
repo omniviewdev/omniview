@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -54,7 +55,7 @@ func (s *EstateInventory) acquirePage(ctx context.Context, batch *estateInventor
 		}
 	}
 	input := HostEnumerateRequest{TargetID: resolved.TargetID, Request: resourcev2.EnumerateRequest{
-		Target: resolved.Target, PageSize: estateInventoryPageSize, Cursor: job.cursor,
+		Target: resolved.Target, PageSize: uint32(s.options.PageSize), Cursor: job.cursor, //nolint:gosec // Options are normalized to the SDK page-size bound.
 	}}
 	result.page, result.admission, result.err = c.enumerateInventory(ctx, pluginID, input, result.run)
 	if estateInventoryErrorCode(result.err) == scopeCodeResetRequired {
@@ -77,7 +78,7 @@ func (s *EstateInventory) complete(batch *estateInventoryBatch, job *estateInven
 	defer s.mu.Unlock()
 	lane := batch.lane
 	lane.active = nil
-	lane.ready = now.Add(estateInventoryPace)
+	lane.ready = now.Add(s.options.PagePace)
 	s.running--
 	s.changedLocked()
 	if batch.ctx.Err() != nil {
@@ -115,7 +116,6 @@ func (s *EstateInventory) parkLaneLocked(lane *estateInventoryLane) {
 	for _, batch := range lane.batches {
 		batch.planner.state = estateInventoryPartial
 		batch.refresh = time.Time{}
-		batch.window.saturatedUntil = time.Time{}
 		s.revokeBatchLocked(batch)
 		s.ctrl.markEstateInventoryLimited(batch.window.principal, batch.window.epoch)
 	}
@@ -124,9 +124,10 @@ func (s *EstateInventory) parkLaneLocked(lane *estateInventoryLane) {
 // Drop every inventory proof of the parked/denied batch, including an older
 // partition omitted by rotation. Passive and watch evidence live independently.
 func (s *EstateInventory) revokeBatchLocked(batch *estateInventoryBatch) {
-	for _, job := range batch.jobs {
-		job.closeRun()
-	}
+	s.dropBatchScopesLocked(batch, nil)
+}
+
+func (s *EstateInventory) dropBatchScopesLocked(batch *estateInventoryBatch, selected func(estateInventoryScopeKey) bool) {
 	w := batch.window
 	st := &s.ctrl.searchObservations
 	st.mu.Lock()
@@ -135,15 +136,9 @@ func (s *EstateInventory) revokeBatchLocked(batch *estateInventoryBatch) {
 	if actor == nil || actor.principal != w.principal || actor.inventoryEpoch != w.epoch || !actor.inventoryEnabled {
 		return
 	}
-	if route := actor.routes[batch.lane.key]; route != nil {
-		for row := route.oldest; row != nil; {
-			next := row.newer
-			if row.inventory != nil {
-				st.retireInventoryLocked(row)
-			}
-			row = next
-		}
-	}
+	st.dropInventoryScopesLocked(actor, func(scope *inventorySearchScope) bool {
+		return scope.key.routeKey() == batch.lane.key && (selected == nil || selected(scope.planKey()))
+	})
 }
 
 func (s *EstateInventory) finishBatchLocked(batch *estateInventoryBatch, now time.Time) {
@@ -176,7 +171,7 @@ func (s *EstateInventory) completePlanLocked(batch *estateInventoryBatch, result
 		s.enqueueLocked(j, now.Add(estateInventoryBackoff<<(j.resets-1)))
 		return
 	}
-	if s.retryLocked(j, now, code) {
+	if !errors.Is(result.err, errInventoryStorage) && s.retryLocked(j, now, code) {
 		return
 	}
 	j.state = estateInventoryPartial
@@ -204,7 +199,6 @@ func (s *EstateInventory) replaceScopesLocked(batch *estateInventoryBatch, plan 
 	batch.denied, batch.partial = plan.denied, plan.partial
 	for _, scope := range plan.scopes {
 		prior := old[scope.key]
-		delete(old, scope.key)
 		if s.scopes == estateInventoryMaxScopes {
 			s.counts.Limited++
 			batch.partial++
@@ -213,23 +207,15 @@ func (s *EstateInventory) replaceScopesLocked(batch *estateInventoryBatch, plan 
 		job := new(estateInventoryJob)
 		job.scope = scope
 		if prior != nil && prior.scope.stamp == scope.stamp {
-			job.previous = prior.run
-			if job.previous == nil {
-				job.previous = prior.previous
-			}
-			if job.previous != nil && job.previous.ScopeCoverage().Retained != 0 {
-				job.refreshLimit = max(prior.lastAdmitted, prior.refreshLimit)
-			}
+			job.refreshLimit = max(prior.lastAdmitted, prior.refreshLimit)
 		}
 		s.enqueueLocked(job, time.Time{})
 		batch.jobs = append(batch.jobs, job)
 		s.scopes++
 	}
 	clear(batch.jobs[len(batch.jobs):cap(batch.jobs)])
-	for _, key := range plan.retired {
-		if removed := old[key]; removed != nil {
-			removed.revoke()
-		}
+	if len(plan.retired) != 0 {
+		s.dropBatchScopesLocked(batch, func(key estateInventoryScopeKey) bool { return slices.Contains(plan.retired, key) })
 	}
 	if batch.partial != 0 {
 		s.ctrl.markEstateInventoryLimited(batch.window.principal, batch.window.epoch)
@@ -238,7 +224,7 @@ func (s *EstateInventory) replaceScopesLocked(batch *estateInventoryBatch, plan 
 
 func (s *EstateInventory) failScopeLocked(batch *estateInventoryBatch, job *estateInventoryJob, result estateInventoryResult, now time.Time) {
 	if _, denied := sourceFailureClass(result.err); denied {
-		job.revoke()
+		s.dropBatchScopesLocked(batch, func(key estateInventoryScopeKey) bool { return key == job.scope.key })
 		job.state = estateInventoryDenied
 		return
 	}
@@ -246,7 +232,9 @@ func (s *EstateInventory) failScopeLocked(batch *estateInventoryBatch, job *esta
 	if code == scopeCodeResetRequired && s.resetScopeLocked(batch, job, result.replan, now) {
 		return
 	}
-	if s.retryLocked(job, now, code) {
+	if errors.Is(result.err, errInventoryScopeLimit) || errors.Is(result.err, errInventoryScanDeadline) {
+		s.counts.Limited++
+	} else if !errors.Is(result.err, errInventoryStorage) && s.retryLocked(job, now, code) {
 		return
 	}
 	if job.run == nil {
@@ -270,9 +258,6 @@ func (s *EstateInventory) resetScopeLocked(batch *estateInventoryBatch, job *est
 		s.enqueuePlanLocked(batch, now.Add(estateInventoryBackoff<<(batch.replans-1)))
 		return true
 	}
-	if job.run != nil {
-		job.previous = job.run
-	}
 	job.run, job.cursor, job.seen = nil, nil, nil
 	job.position = 0
 	job.incomplete = false
@@ -291,29 +276,15 @@ func (s *EstateInventory) retryLocked(job *estateInventoryJob, now time.Time, co
 }
 
 func (s *EstateInventory) acceptPageLocked(batch *estateInventoryBatch, job *estateInventoryJob, result estateInventoryResult, now time.Time) {
-	s.counts.Pages++
-	s.counts.Records += result.admission.Admitted + result.admission.Omitted
-	s.counts.Omitted += result.admission.Omitted
 	job.pages++
 	job.position++
 	if result.admission.Admitted != 0 {
 		job.lastAdmitted = max(job.lastAdmitted, job.position)
 	}
-	if saturation := result.admission.Saturated; saturation != 0 {
+	if result.admission.Saturated {
 		s.counts.Saturations++
-		until := now.Add(estateInventoryRefresh)
-		if saturation&inventorySaturatedGlobal != 0 {
-			s.saturatedUntil = until
-		}
-		if saturation&inventorySaturatedActor != 0 {
-			batch.window.saturatedUntil = until
-		}
+		s.saturatedUntil = now.Add(estateInventoryRefresh)
 		s.limitForPressureLocked(batch, job)
-		return
-	}
-	if result.admission.ScopeLimited {
-		s.counts.Limited++
-		job.finish(estateInventoryPartial)
 		return
 	}
 	job.incomplete = job.incomplete || result.admission.Omitted != 0 || result.page.Coverage.Kind != readCoverageComplete
@@ -345,14 +316,6 @@ func (s *EstateInventory) acceptPageLocked(batch *estateInventoryBatch, job *est
 func (j *estateInventoryJob) closeRun() {
 	if j.run != nil {
 		j.run.Close()
-	}
-}
-
-func (j *estateInventoryJob) revoke() {
-	if j.run != nil {
-		j.run.Revoke()
-	} else if j.previous != nil {
-		j.previous.Revoke()
 	}
 }
 

@@ -2,24 +2,41 @@ package resource
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/namesearch"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 const (
-	estateInventoryWorkers    = 3
-	estateInventoryMaxBatches = 256 // window × started route
-	estateInventoryMaxScopes  = 2048
-	estateInventoryMaxPages   = 64
-	estateInventoryPageSize   = 128
-	estateInventoryPace       = 10 * time.Millisecond
-	estateInventoryBackoff    = 100 * time.Millisecond
-	estateInventoryRefresh    = 2 * time.Minute
-	estateInventoryTimeout    = 8 * time.Second
-	estateInventoryRetries    = 2
+	// DefaultEstateInventoryWorkers is the normal cross-route concurrency.
+	DefaultEstateInventoryWorkers = 3
+	// MaxEstateInventoryWorkers caps concurrent native operations.
+	MaxEstateInventoryWorkers = 8
+	// DefaultEstateInventoryPageSize is the normal native page size.
+	DefaultEstateInventoryPageSize = 128
+	// MaxEstateInventoryPageSize caps the records processed by a page commit.
+	MaxEstateInventoryPageSize = resourcev2.MaxPageRecords
+	// DefaultEstateInventoryPagePace is the normal gap between route operations.
+	DefaultEstateInventoryPagePace = 10 * time.Millisecond
+	// MinEstateInventoryPagePace keeps a native route paced even at the fastest setting.
+	MinEstateInventoryPagePace = time.Millisecond
+	// MaxEstateInventoryPagePace caps configured idle time between route operations.
+	MaxEstateInventoryPagePace = time.Second
+
+	estateInventoryMaxBatches      = 256 // window × started route
+	estateInventoryMaxScopes       = 2048
+	estateInventoryMaxPages        = 2048
+	estateInventoryBackoff         = 100 * time.Millisecond
+	estateInventoryRefresh         = 2 * time.Minute
+	estateInventoryMinScanDuration = 2 * time.Minute
+	estateInventoryPruneInterval   = 30 * time.Second
+	estateInventoryTimeout         = 8 * time.Second
+	estateInventoryRetries         = 2
 )
 
 // EstateInventoryRule is a native, reviewed allowlist entry for one exact type.
@@ -38,6 +55,31 @@ type EstateInventoryRule struct {
 // Rules remain fixed for each running plugin generation. Nil disables inventory.
 type EstateInventoryPolicy func(pluginID string) []EstateInventoryRule
 
+// EstateInventoryOptions tunes native acquisition within host limits. Zero
+// selects the default for each field.
+type EstateInventoryOptions struct {
+	Workers  int
+	PageSize int
+	PagePace time.Duration
+}
+
+func normalizedEstateInventoryOptions(options []EstateInventoryOptions) EstateInventoryOptions {
+	out := EstateInventoryOptions{Workers: DefaultEstateInventoryWorkers, PageSize: DefaultEstateInventoryPageSize, PagePace: DefaultEstateInventoryPagePace}
+	if len(options) != 0 {
+		option := options[0]
+		if option.Workers > 0 {
+			out.Workers = min(option.Workers, MaxEstateInventoryWorkers)
+		}
+		if option.PageSize > 0 {
+			out.PageSize = min(option.PageSize, MaxEstateInventoryPageSize)
+		}
+		if option.PagePace > 0 {
+			out.PagePace = min(max(option.PagePace, MinEstateInventoryPagePace), MaxEstateInventoryPagePace)
+		}
+	}
+	return out
+}
+
 // EstateInventoryReport contains counts only. Exhausted is cursor exhaustion
 // without a known acquisition/retention limit, not proof of resource absence.
 // Pages and Records count accepted page responses, including omitted records.
@@ -53,8 +95,12 @@ type EstateInventoryReport struct {
 // worker slot is released after each setup or page, not after a cursor chain.
 // A route keeps its slot until canceled work returns, including across restart.
 type EstateInventory struct {
-	ctrl   *controller
-	policy EstateInventoryPolicy
+	ctrl         *controller
+	policy       EstateInventoryPolicy
+	options      EstateInventoryOptions
+	scanDuration time.Duration
+	ctx          context.Context
+	cancel       context.CancelFunc
 
 	// Attachments serialize epoch activation/deactivation outside mu. mu never
 	// enters controller lifecycle or admission locks; route retirement can call
@@ -69,17 +115,17 @@ type EstateInventory struct {
 	saturatedUntil           time.Time
 	counts                   EstateInventoryReport
 	changed                  chan struct{}
-	discover, wake, done     chan struct{}
+	discover, wake, prune    chan struct{}
 	unsubscribe              func()
 }
 
 type estateInventoryWindow struct {
-	saturatedUntil, reportedPressure time.Time
-	principal                        invocation.Principal
-	epoch                            uint64
-	ctx                              context.Context
-	cancel                           context.CancelFunc
-	stop                             func() bool
+	reportedPressure time.Time
+	principal        invocation.Principal
+	epoch            uint64
+	ctx              context.Context
+	cancel           context.CancelFunc
+	stop             func() bool
 }
 
 type estateInventoryLane struct {
@@ -130,28 +176,39 @@ type estateInventoryJob struct {
 	pages, retries, resets               int
 	position, lastAdmitted, refreshLimit int
 	incomplete                           bool
-	run, previous                        *inventorySearchRun
+	run                                  *inventorySearchRun
 }
 
 // ConfigureEstateInventory installs one scheduler for this controller. Host
 // composition calls it at startup; a second call returns the original instance.
-func (c *controller) ConfigureEstateInventory(policy EstateInventoryPolicy) *EstateInventory {
+func (c *controller) ConfigureEstateInventory(policy EstateInventoryPolicy, options ...EstateInventoryOptions) *EstateInventory {
 	if existing := c.estateInventory.Load(); existing != nil {
 		return existing
 	}
 	s := new(EstateInventory)
 	s.ctrl, s.policy = c, policy
+	s.options = normalizedEstateInventoryOptions(options)
+	// A slow configured pace extends both the bounded scan lifetime and
+	// positive retention. The first page must survive a successful pass.
+	s.scanDuration = max(estateInventoryMinScanDuration, estateInventoryMaxPages*s.options.PagePace+estateInventoryTimeout)
+	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.windows = make(map[string]*estateInventoryWindow)
 	s.lanes = make(map[observedSearchRouteKey]*estateInventoryLane)
-	s.discover, s.wake, s.done = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{})
+	s.discover, s.wake, s.prune = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
 	s.attachments.Lock()
 	defer s.attachments.Unlock()
 	if !c.estateInventory.CompareAndSwap(nil, s) {
+		s.cancel()
 		return c.estateInventory.Load()
 	}
 	if policy != nil {
+		st := &c.searchObservations
+		st.mu.Lock()
+		st.inventoryMaintenance = s.prune
+		st.mu.Unlock()
 		s.unsubscribe = c.OnInventoryChange(func() { signalEstateInventory(s.discover) })
 		go s.loop()
+		go s.maintain()
 	}
 	return s
 }
@@ -187,6 +244,9 @@ func (s *EstateInventory) Attach(ctx context.Context) (func(), error) {
 	epoch := s.serial
 	s.mu.Unlock()
 	if ctx.Err() != nil || !s.ctrl.setInventorySearchEpoch(principal, epoch, true) {
+		if !s.ctrl.searchObservations.inventoryReady() {
+			return nil, errInventoryStorage
+		}
 		return nil, resourcev2.NewError("UNAVAILABLE", "Window inventory has retired.")
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -256,7 +316,7 @@ func (s *EstateInventory) Close() {
 		return
 	}
 	s.closed = true
-	close(s.done)
+	s.cancel()
 	windows := s.windows
 	s.windows = nil
 	for _, w := range windows {
@@ -287,45 +347,6 @@ func (s *EstateInventory) Changed() <-chan struct{} {
 		s.changed = make(chan struct{})
 	}
 	return s.changed
-}
-
-// Report reads scan coverage and counts retained inventory across the active
-// windows. It does not acquire or re-authorize a provider route.
-func (s *EstateInventory) Report() EstateInventoryReport {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r := s.counts
-	r.Enabled = s.policy != nil && !s.closed
-	r.Windows, r.Running = len(s.windows), s.running
-	if r.Windows != 0 {
-		st := &s.ctrl.searchObservations
-		st.mu.Lock()
-		st.pruneLocked(time.Now())
-		for owner, window := range s.windows {
-			if actor := st.actors[owner]; actor != nil && actor.principal == window.principal && actor.inventoryEpoch == window.epoch && actor.inventoryEnabled {
-				r.Retained += actor.inventoryRows
-			}
-		}
-		st.mu.Unlock()
-	}
-	for _, lane := range s.lanes {
-		if len(lane.batches) != 0 {
-			r.Routes++
-		}
-		for _, batch := range lane.batches {
-			if batch.planner.state != estateInventoryIdle {
-				r.add(batch.planner.state, false)
-				continue
-			}
-			r.Partial += batch.partial
-			r.Denied += batch.denied
-			for _, j := range batch.jobs {
-				partial := j.state == estateInventoryExhausted && j.run != nil && j.run.Coverage().Partial
-				r.add(j.state, partial)
-			}
-		}
-	}
-	return r
 }
 
 func (r *EstateInventoryReport) add(state estateInventoryState, partial bool) {
@@ -404,12 +425,7 @@ func (s *EstateInventory) connectionReady(pluginID, connection string) {
 func (s *EstateInventory) removeBatchLocked(batch *estateInventoryBatch) {
 	batch.cancel()
 	s.saturatedUntil = time.Time{}
-	batch.window.saturatedUntil = time.Time{}
-	for _, job := range batch.jobs {
-		if job != batch.lane.active && job.run != nil {
-			job.run.Close()
-		}
-	}
+	s.revokeBatchLocked(batch)
 	s.scopes -= len(batch.jobs)
 	s.batches--
 	lane := batch.lane
@@ -436,13 +452,67 @@ func (s *EstateInventory) loop() {
 			tick = timer.C
 		}
 		select {
-		case <-s.done:
+		case <-s.ctx.Done():
 			return
 		case <-s.discover:
 			s.reconcile()
 		case <-s.wake:
 		case <-tick:
 		}
+	}
+}
+
+func (s *EstateInventory) maintain() {
+	ticker := time.NewTicker(estateInventoryPruneInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case now := <-ticker.C:
+			s.pruneInventory(now)
+		case <-s.prune:
+			s.pruneInventory(time.Now())
+		}
+	}
+}
+
+func (s *EstateInventory) pruneInventory(now time.Time) {
+	st := &s.ctrl.searchObservations
+	st.mu.Lock()
+	if !st.inventoryReadyLocked() {
+		st.mu.Unlock()
+		return
+	}
+	st.pruneInventoryScopesLocked(now)
+	disk := st.inventory
+	retired := st.inventoryRetired
+	st.inventoryRetired = nil
+	st.mu.Unlock()
+	if len(retired) != 0 {
+		err := disk.RetirePartitions(s.ctx, retired)
+		st.mu.Lock()
+		switch {
+		case st.inventory != disk:
+		case err == nil:
+			st.inventoryRetiring -= len(retired)
+		case errors.Is(err, namesearch.ErrDiskQuota):
+			st.inventoryRetired = append(st.inventoryRetired, retired...)
+		case s.ctx.Err() == nil:
+			st.failInventoryLocked()
+		}
+		ready := st.inventoryReadyLocked()
+		st.mu.Unlock()
+		if !ready {
+			return
+		}
+	}
+	if err := disk.Prune(s.ctx, now); err != nil && !errors.Is(err, namesearch.ErrDiskQuota) && s.ctx.Err() == nil {
+		st.mu.Lock()
+		if st.inventory == disk {
+			st.failInventoryLocked()
+		}
+		st.mu.Unlock()
 	}
 }
 
@@ -462,7 +532,7 @@ func (s *EstateInventory) reconcile() {
 	if s.closed {
 		return
 	}
-	s.retireStaleBatchesLocked()
+	s.retireStaleBatchesLocked(routes)
 	for _, route := range routes {
 		if c.estateInventoryStartedLocked(route.key, route.admission) {
 			for owner, w := range s.windows {
@@ -474,10 +544,14 @@ func (s *EstateInventory) reconcile() {
 }
 
 // Called with the plugin and scheduler fences held, in that order.
-func (s *EstateInventory) retireStaleBatchesLocked() {
+func (s *EstateInventory) retireStaleBatchesLocked(routes []estateInventoryRoute) {
 	for _, lane := range s.lanes {
+		index, eligible := slices.BinarySearchFunc(routes, lane.key, func(route estateInventoryRoute, key observedSearchRouteKey) int {
+			return compareEstateInventoryRoutes(route.key, key)
+		})
 		for _, batch := range lane.batches {
-			if batch.ctx.Err() != nil || !s.ctrl.estateInventoryStartedLocked(lane.key, batch.admission) {
+			if !eligible || batch.ctx.Err() != nil || !s.ctrl.estateInventoryStartedLocked(lane.key, batch.admission) ||
+				routes[index].admission != batch.admission || !slices.EqualFunc(routes[index].rules, batch.rules, sameEstateInventoryRule) {
 				s.removeBatchLocked(batch)
 			}
 		}
@@ -528,7 +602,7 @@ func (s *EstateInventory) enqueuePlanLocked(batch *estateInventoryBatch, ready t
 func (s *EstateInventory) dispatch() time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for !s.closed && s.running < estateInventoryWorkers {
+	for !s.closed && s.running < s.options.Workers {
 		now := time.Now()
 		batch, job, next := s.nextLocked(now)
 		if job == nil {
@@ -539,7 +613,7 @@ func (s *EstateInventory) dispatch() time.Time {
 		job.state, job.start = estateInventoryRunning, batch.lane.start
 		if job == &batch.planner {
 			batch.scopeBudget = min(estateInventoryScopesPerRoute, estateInventoryMaxScopes/s.batches)
-			batch.refreshOnly = s.pressureUntil(batch).After(now)
+			batch.refreshOnly = s.saturatedUntil.After(now)
 		}
 		s.running++
 		s.counts.PeakRunning = max(s.counts.PeakRunning, s.running)
@@ -582,7 +656,7 @@ func (s *EstateInventory) considerBatchLocked(batch *estateInventoryBatch, now t
 	if !batch.refresh.IsZero() {
 		s.startRefreshLocked(batch)
 	}
-	pressured := s.pressureUntil(batch).After(now)
+	pressured := s.saturatedUntil.After(now)
 	if batch.planner.state != estateInventoryIdle {
 		if pressured && batch.planner.state == estateInventoryPending && len(batch.jobs) == 0 {
 			s.limitForPressureLocked(batch, &batch.planner)
@@ -628,17 +702,10 @@ func (pick *estateInventoryPick) consider(batch *estateInventoryBatch, candidate
 	pick.batch, pick.job = batch, candidate
 }
 
-func (s *EstateInventory) pressureUntil(batch *estateInventoryBatch) time.Time {
-	if batch.window.saturatedUntil.After(s.saturatedUntil) {
-		return batch.window.saturatedUntil
-	}
-	return s.saturatedUntil
-}
-
 func (s *EstateInventory) limitForPressureLocked(batch *estateInventoryBatch, job *estateInventoryJob) {
 	s.counts.Limited++
 	job.finish(estateInventoryPartial)
-	w, until := batch.window, s.pressureUntil(batch)
+	w, until := batch.window, s.saturatedUntil
 	if until.After(w.reportedPressure) {
 		w.reportedPressure = until
 		s.ctrl.markEstateInventoryLimited(w.principal, w.epoch)

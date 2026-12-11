@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,6 +27,7 @@ const estateTestPlugin, estateTestKind = "estate-fixture", "native::Pod"
 func estateTestProvider(t *testing.T, routes ...string) (*controller, *mockProvider) {
 	t.Helper()
 	ctrl, _ := newTestControllerWithEmitter(t)
+	useInventoryTestDisk(t, ctrl)
 	provider := &mockProvider{
 		CatalogFunc: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			return canonicalTestCatalog(estateTestPlugin, estateTestKind), nil
@@ -40,6 +44,22 @@ func estateTestProvider(t *testing.T, routes ...string) (*controller, *mockProvi
 		ctrl.connections[estateTestPlugin] = append(ctrl.connections[estateTestPlugin], types.Connection{ID: id})
 	}
 	return ctrl, provider
+}
+
+func useInventoryTestDisk(t testing.TB, ctrl *controller) {
+	t.Helper()
+	if !ctrl.searchObservations.inventoryReady() {
+		openInventoryTestDisk(t, ctrl, DefaultEstateDiskBytes)
+	}
+}
+
+func openInventoryTestDisk(t testing.TB, ctrl *controller, maxBytes int64) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "inventory.db")
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	require.NoError(t, err)
+	require.NoError(t, ctrl.ConfigureEstateSearch(file, EstateSearchOptions{MaxDiskBytes: maxBytes, MaxCacheBytes: 0}))
+	t.Cleanup(func() { require.NoError(t, ctrl.CloseEstateSearch()) })
 }
 
 func estateTestStart(t *testing.T, ctrl *controller, routes ...string) {
@@ -433,4 +453,125 @@ func TestEstateInventoryNonQuotaOmissionDoesNotStopPaging(t *testing.T) {
 		require.EqualValues(t, 1, report.Limited, "never dispatch an oversized continuation")
 		require.Len(t, searchObserved(t, NewObservedResourceSearch(ctrl, owner), "admitted-row", ObservedResourceScope{}).Hits, 1)
 	})
+}
+
+func TestEstateInventoryIndexesMoreThan8192InOneScope(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const records = 8193
+		ctrl, provider := estateTestProvider(t, "large")
+		estateTestStart(t, ctrl, "large")
+		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			offset := estateTestCursor(t, req)
+			end := min(offset+int(req.PageSize), records)
+			page := observedEvidencePage()
+			page.Records = make([]resourcev2.Record, 0, end-offset)
+			for i := offset; i < end; i++ {
+				id := "native-pod-" + strconv.Itoa(i)
+				page.Records = append(page.Records, sourceTestRecord(req.Target, id, "uid-"+id))
+			}
+			if end != records {
+				page.NextCursor = new(strconv.Itoa(end))
+			}
+			return page, nil
+		}
+		owner := invocation.NewScope(invocation.TrustedUI)
+		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()))
+		_, err := inv.Attach(owner.Context(t.Context()))
+		require.NoError(t, err)
+		report := estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Exhausted+r.Partial != 0 })
+		require.Equal(t, 1, report.Exhausted)
+		require.Equal(t, records, report.Retained)
+		require.Zero(t, report.Omitted)
+		exact := "native-pod-" + strconv.Itoa(records-1)
+		hits := searchObserved(t, NewObservedResourceSearch(ctrl, owner), exact, ObservedResourceScope{ID: exact}).Hits
+		require.Len(t, hits, 1)
+		require.Equal(t, exact, hits[0].ID)
+	})
+}
+
+func TestEstateInventorySlowScanPreservesEarlyPages(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, provider := estateTestProvider(t, "slow")
+		estateTestStart(t, ctrl, "slow")
+		const pages = int(observedSearchTTL/MaxEstateInventoryPagePace) + 2
+		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			i := estateTestCursor(t, req)
+			var next *string
+			if i+1 < pages {
+				next = new(strconv.Itoa(i + 1))
+			}
+			return estateTestPage(req, "slow-pod-"+strconv.Itoa(i), next), nil
+		}
+		owner := invocation.NewScope(invocation.TrustedUI)
+		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()), EstateInventoryOptions{Workers: 1, PageSize: 1, PagePace: MaxEstateInventoryPagePace})
+		_, err := inv.Attach(owner.Context(t.Context()))
+		require.NoError(t, err)
+		time.Sleep(observedSearchTTL + MaxEstateInventoryPagePace)
+		search := NewObservedResourceSearch(ctrl, owner)
+		require.Len(t, searchObserved(t, search, "slow-pod-0", ObservedResourceScope{ID: "slow-pod-0"}).Hits, 1)
+		time.Sleep(3 * MaxEstateInventoryPagePace)
+		report := inv.Report()
+		require.Equal(t, 1, report.Exhausted)
+		require.Zero(t, report.Partial)
+		require.Equal(t, pages, report.Retained)
+	})
+}
+
+func estateTestCursor(t *testing.T, req resourcev2.EnumerateRequest) int {
+	t.Helper()
+	if req.Cursor == nil {
+		return 0
+	}
+	cursor, err := strconv.Atoi(*req.Cursor)
+	require.NoError(t, err)
+	return cursor
+}
+
+func gateInventoryAcknowledgement(t *testing.T, ctrl *controller, owner invocation.Principal) (*atomic.Bool, <-chan struct{}, func()) {
+	t.Helper()
+	entered, release := make(chan struct{}), make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(resume)
+	returned := new(atomic.Bool)
+	var postReads atomic.Int32
+	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, operation string, _ invocation.Target) error {
+		if p == owner && operation == inventoryAttachOperation && returned.Load() && postReads.Add(1) == 2 {
+			close(entered)
+			<-release
+		}
+		return nil
+	}))
+	return returned, entered, resume
+}
+
+func TestEstateInventoryReportExcludesProvisionalRows(t *testing.T) {
+	ctrl, provider := estateTestProvider(t, "report")
+	estateTestStart(t, ctrl, "report")
+	owner := invocation.NewScope(invocation.TrustedUI)
+	returned, entered, resume := gateInventoryAcknowledgement(t, ctrl, owner.Principal())
+	provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		if req.Cursor == nil {
+			return estateTestPage(req, "retained", new("next")), nil
+		}
+		returned.Store(true)
+		return estateTestPage(req, "provisional", nil), nil
+	}
+	inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()))
+	detach, err := inv.Attach(owner.Context(t.Context()))
+	require.NoError(t, err)
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("inventory never reached its provisional page")
+	}
+	report := inv.Report()
+	require.EqualValues(t, 1, report.Pages)
+	require.EqualValues(t, 1, report.Records)
+	require.Equal(t, 1, report.Retained)
+	require.Equal(t, 1, report.Running)
+	detach()
+	require.Zero(t, inv.Report().Retained, "retirement must not wait for acknowledgement")
+	resume()
+	estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Running == 0 })
+	require.EqualValues(t, 1, inv.Report().Pages, "the retired page must never be counted")
 }

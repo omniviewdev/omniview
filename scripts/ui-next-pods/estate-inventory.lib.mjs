@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { copyFile, mkdir, open, writeFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { copyFile, lstat, mkdir, open, realpath, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { Agent, request } from 'node:https';
 import path from 'node:path';
@@ -58,7 +59,7 @@ export function readPath(method, raw) {
   const pathname = raw.split('?', 1)[0].replace(/%3a/gi, ':');
   if (!/^\/[a-z0-9.:_-]+(?:\/[a-z0-9.:_-]+)*\/?$/i.test(pathname)) return null;
   const [root, ...segments] = pathname.slice(1).split('/');
-  if (!KUBE_ROOTS.has(root) || segments.some((part) => part === '.' || part === '..' || DENIED_SEGMENTS.has(part))) return null;
+  if (!KUBE_ROOTS.has(root) || segments.some((part) => part === '.' || part === '..' || DENIED_SEGMENTS.has(part.toLowerCase()))) return null;
   return pathname;
 }
 
@@ -189,6 +190,35 @@ export async function prepareHome(home, gates, archive) {
   return state;
 }
 
+export async function inventoryDisk(state) {
+  const directory = path.join(state, 'resource-inventory.session');
+  const dir = await lstat(directory).catch((error) => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  if (!dir) return null;
+  const uid = process.getuid();
+  assert(dir.isDirectory() && dir.uid === uid && (dir.mode & 0o7777) === 0o700, 'Inventory directory is not private (0700)');
+  const file = path.join(directory, 'index.db');
+  const stat = await lstat(file);
+  assert(stat.isFile() && stat.uid === uid && stat.nlink === 1 && (stat.mode & 0o7777) === 0o600, 'Inventory database is not private (0600)');
+  return { file: await realpath(file), directory, bytes: stat.size, allocated: stat.blocks * 512 };
+}
+
+export async function inventoryFileContents(file, terms) {
+  const needles = terms.map((term) => Buffer.from(term));
+  const carry = Math.max(...needles.map(({ length }) => length)) - 1;
+  const found = needles.map(() => false);
+  let suffix = Buffer.alloc(0);
+  for await (const chunk of createReadStream(file)) {
+    const joint = Buffer.concat([suffix, chunk.subarray(0, carry)]);
+    needles.forEach((needle, i) => { found[i] ||= chunk.includes(needle) || joint.includes(needle); });
+    if (found.every(Boolean)) break;
+    suffix = (chunk.length >= carry ? chunk : joint).subarray(-carry);
+  }
+  return found;
+}
+
 const BINDINGS = {
   settings: 'backend/pkg/settings.Binding.Commit',
   hostStatus: 'internal/profiling.ServiceWrapper.GetStatus',
@@ -226,6 +256,7 @@ export async function startHost(binary, home, { disabled, profile } = {}) {
       signal('SIGKILL');
       await exited;
     }
+    return !timedOut && child.exitCode === 0;
   };
   try {
     await until(async () => {

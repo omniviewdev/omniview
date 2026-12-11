@@ -103,6 +103,10 @@ type queryPlan struct {
 }
 
 func compileQuery(q Query) queryPlan {
+	return compileQueryScoped(q, false)
+}
+
+func compileQueryScoped(q Query, scoped bool) queryPlan {
 	var p queryPlan
 	if len(q.Text) > maxQueryBytes {
 		p.limited = true
@@ -131,7 +135,7 @@ func compileQuery(q Query) queryPlan {
 		p.limit = min(q.Limit, maxLimit)
 	}
 	p.primary, p.limited = makeNeedle(parsed.text)
-	p.valid = p.primary.literal != "" || len(p.filters) != 0 || p.plugin != "" || p.allow != nil
+	p.valid = p.primary.literal != "" || len(p.filters) != 0 || p.plugin != "" || p.allow != nil || scoped
 	if parsed.leading != "" && len(parsed.leading) < len(parsed.text) {
 		// A leading word can name a facet instead of being part of the name.
 		var limited bool

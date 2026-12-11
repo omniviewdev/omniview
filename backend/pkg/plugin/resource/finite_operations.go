@@ -191,12 +191,17 @@ func (c *controller) getAdmitted(ctx context.Context, pluginID string, input *Ho
 	if err = c.currentGetGeneration(ctx, pluginID, generation, request.Route); err != nil {
 		return noRecord, err
 	}
+	check, _ := ctx.Value(observedSearchGetClaimKey{}).(*observedSearchGetCheck)
+	if check != nil && !check.current(ctx) {
+		return noRecord, unavailableObservedSearchResult()
+	}
 	record, err := getter.Get(ctx, request)
 	if err != nil {
 		c.checkConnectionError(pluginID, err)
 		return noRecord, err
 	}
 	if err = resourcev2.ValidateOperationResult(request, record, descriptor); err != nil {
+		check.noteInvalidResult(err, request.Reference.Incarnation, record.Reference)
 		return noRecord, err
 	}
 	if err = c.currentGeneration(ctx, pluginID, generation); err != nil {
@@ -335,7 +340,7 @@ func (search *enumerationObservation) beforeDispatch(ctx context.Context, c *con
 		c.searchObservations.beginRoutePage(&search.read)
 		return nil
 	}
-	if search.catalog != search.inventory.key.catalog {
+	if search.catalog != search.inventory.scope.key.catalog {
 		return retiredInventorySearch()
 	}
 	read, _, err := c.inventorySearchDispatch(ctx, search.inventory, true)

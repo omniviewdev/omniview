@@ -126,12 +126,18 @@ func (c *controller) observeSearchPage(ctx context.Context, pluginID string, gen
 	if _, err := c.boundary.Admit(ctx, key.operation, key.target()); err != nil {
 		return
 	}
+	st := &c.searchObservations
+	probe := st.probeFiniteInventory(ctx, actor, read, page)
+	if probe != nil {
+		if _, err := c.boundary.Admit(ctx, key.operation, key.target()); err != nil {
+			return
+		}
+	}
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	if c.currentGenerationLocked(ctx, key.pluginID, generation) != nil || !c.observedSearchScopeCurrentLocked(key) {
 		return
 	}
-	st := &c.searchObservations
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if read.retiredLocked() {
@@ -149,24 +155,35 @@ func (c *controller) observeSearchPage(ctx context.Context, pluginID string, gen
 		return
 	}
 	scope := actor.batchScopeLocked(now, key)
-	if scope == nil {
-		return
-	}
 	// Missing ordering evidence is a coverage limit, never permission to
 	// publish a page that may have crossed retirement.
 	if read.scope == nil || read.clock.floor > read.removal {
-		scope.limitedUntil = now.Add(observedSearchTTL)
+		if scope != nil {
+			scope.limitedUntil = now.Add(observedSearchTTL)
+		}
 		return
 	}
+	disk := st.inventoryChangesLocked(actor, key.routeKey())
 	for i := range page.Records {
 		row := &page.Records[i]
 		ref := row.Record.Reference
-		if read.removedLocked(owner, row.AddressKey, ref.Incarnation) {
+		if read.removedLocked(owner, row.AddressKey, ref.Incarnation) || disk.finiteConflictLocked(read, probe, i, row.AddressKey, ref.Incarnation) {
 			continue
 		}
-		proof := observedSearchEvidence{scope: scope, name: ref.Address.ID, representation: row.Record.Representation.ID, source: ""}
-		st.upsertLocked(actor, proof, now, false, row.AddressKey, ref)
+		if disk.store != nil {
+			address := observedSearchAddress{pluginID: key.pluginID, connectionID: key.connectionID, addressKey: row.AddressKey}
+			previous := actor.byAddress[address]
+			// An unordered finite page cannot contradict live identity.
+			if previous == nil || !previous.isLive() || sameIncarnation(previous.reference.Incarnation, ref.Incarnation) {
+				disk.replace(row.AddressKey, ref.Incarnation)
+			}
+		}
+		if scope != nil {
+			proof := observedSearchEvidence{scope: scope, name: ref.Address.ID, representation: row.Record.Representation.ID, source: ""}
+			st.upsertLocked(actor, proof, now, false, row.AddressKey, ref)
+		}
 	}
+	disk.flush()
 }
 
 func (c *controller) observeSearchPageFailure(ctx context.Context, pluginID string, generation *pluginState, target resourcev2.ReadTarget, catalog observedSearchCatalog, read observedSearchRouteRead, err error) {
@@ -251,11 +268,13 @@ func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed
 	// Replaying a cached snapshot for a newly attached view is not new IO.
 	if allowed && committed {
 		st.noteSearchSuccessLocked(key, s.owner)
-		if actor := st.actors[s.owner]; st.tracksInventoryLocked(actor, key.routeKey()) {
+		changes := st.inventoryChangesLocked(st.actors[s.owner], key.routeKey())
+		if changes.store != nil {
 			for _, member := range s.members {
 				h := member.header
-				st.observeInventoryReplacementLocked(actor, key.routeKey(), s.owner, h.key, h.reference.Incarnation)
+				changes.replace(h.key, h.reference.Incarnation)
 			}
+			changes.flush()
 		}
 	}
 	actor := s.searchOwner
@@ -308,20 +327,20 @@ func (s *sourceSession) observeSearchChangesLocked(frame sourceFrameContext, ups
 	}
 	st.noteSearchSuccessLocked(key, s.owner)
 	canObserve := actor != nil && actor == s.searchOwner && len(upserts) != 0
+	changes := st.inventoryChangesLocked(actor, key.routeKey())
 	for _, remove := range removes {
 		// A deletion also fences older pages when this frame replaces it.
 		st.recordRemovalLocked(key.routeKey(), s.owner, remove)
-		st.removeInventoryMemberLocked(actor, key.routeKey(), remove)
+		changes.remove(remove)
 		if actor != nil && (!canObserve || touched[remove.addressKey] == nil) {
 			st.removeObservedMemberLocked(actor, key, s.generation, remove)
 		}
 	}
-	if st.tracksInventoryLocked(actor, key.routeKey()) {
-		for _, member := range upserts {
-			h := member.header
-			st.observeInventoryReplacementLocked(actor, key.routeKey(), s.owner, h.key, h.reference.Incarnation)
-		}
+	for _, member := range upserts {
+		h := member.header
+		changes.replace(h.key, h.reference.Incarnation)
 	}
+	changes.flush()
 	if !canObserve {
 		return
 	}

@@ -17,6 +17,7 @@ test('kind gate excludes writes, private reads and Kubernetes forwarding subreso
   }
   for (const uri of [
     '/api/v1/namespaces/default/secrets', `${account}/token`,
+    '/api/v1/namespaces/default/Secrets',
     '/api/v1/namespaces/default/pods/example/exec', '/api/v1/nodes/example/proxy/metrics',
     '/api/v1/namespaces/default/pods/example/attach', '/api/v1/namespaces/default/pods/example/portforward',
     '/api/v1/%2e%2e/api/v1/secrets', '/api/v1/../apis', '/api/v1/nodes/example%2fproxy/metrics',

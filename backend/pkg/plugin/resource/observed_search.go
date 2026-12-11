@@ -3,7 +3,6 @@ package resource
 import (
 	"context"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -81,6 +80,11 @@ type ObservedResourceSearchResult struct {
 	Hits          []ObservedResourceHit `json:"hits"`
 	Limited       bool                  `json:"limited"`
 	NameWordCount int                   `json:"nameWordCount"`
+	// Incomplete means query work or evidence changes prevented a complete ranking.
+	Incomplete bool `json:"incomplete"`
+	// CoverageLimited means an observation or acquisition is known to be
+	// partial. False does not certify coverage of the whole estate.
+	CoverageLimited bool `json:"coverageLimited"`
 }
 
 type ObservedResourceResolution struct {
@@ -131,7 +135,9 @@ func (s *ObservedResourceSearch) SearchObservedResources(ctx context.Context, qu
 	hasFilters := target.Provider != "" || target.Connection != "" || target.ResourceType != "" || target.Object != ""
 	searched := limit > 0 && (hasFilters || strings.TrimSpace(query) != "") && s.search(ctx, principal, query, limit, scope, &out)
 	if !s.callerCurrent(ctx, principal) {
-		return ObservedResourceSearchResult{Hits: []ObservedResourceHit{}, Limited: false, NameWordCount: 0}, unavailableObservedSearchResult()
+		var empty ObservedResourceSearchResult
+		empty.Hits = []ObservedResourceHit{}
+		return empty, unavailableObservedSearchResult()
 	}
 	if !searched && ctx.Err() == nil {
 		out.NameWordCount = namesearch.NameWordCount(query)
@@ -141,86 +147,28 @@ func (s *ObservedResourceSearch) SearchObservedResources(ctx context.Context, qu
 }
 
 func (s *ObservedResourceSearch) search(ctx context.Context, principal invocation.Principal, query string, limit int, scope ObservedResourceScope, out *ObservedResourceSearchResult) bool {
-	c := s.ctrl
-	st := &c.searchObservations
-	actor, eligible := st.candidateScopes(principal, scope)
-	if actor == nil {
+	candidates := s.ctrl.searchObservations.candidateScopes(principal, scope)
+	if candidates.actor == nil {
 		return false
 	}
-	// Re-admit acquisition scopes, not individual documents. Policy runs
-	// outside both the store and generation locks.
-	for candidate := range eligible {
-		if ctx.Err() != nil {
-			return false
-		}
-		eligible[candidate] = s.allowSearchScope(ctx, candidate)
-	}
-
-	c.pluginsMu.RLock()
-	defer c.pluginsMu.RUnlock()
-	for candidate, allowed := range eligible {
-		if allowed && !c.observedSearchScopeCurrentLocked(candidate.key) {
-			delete(eligible, candidate)
-		}
-	}
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	now := time.Now()
-	st.pruneLocked(now)
-	if actor != st.actors[principal.Owner()] || ctx.Err() != nil {
+	// Re-admit acquisition scopes, not documents. Policy runs without
+	// either the search-store lock or the native generation lock.
+	candidates.authorize(ctx, s)
+	if ctx.Err() != nil {
 		return false
 	}
-	out.Limited = st.filterSearchScopesLocked(actor, eligible, now)
-	if len(eligible) == 0 {
+	q, passive, current := s.rankPassive(ctx, &candidates, scope, query, limit, out)
+	if !current {
 		return false
 	}
-	actor.findLocked(ctx, query, limit, scope, eligible, out)
-	return true
+	inventory, searched := candidates.rankInventory(ctx, q, scope.ID, out)
+	searched = searched || len(candidates.passive) != 0
+	candidates.authorizeDelivery(ctx, s, passive, inventory)
+	s.deliverSearch(ctx, &candidates, passive, inventory, limit, out)
+	return searched
 }
 
-func (st *observedSearchStore) candidateScopes(principal invocation.Principal, scope ObservedResourceScope) (*observedSearchActor, map[*observedSearchScope]bool) {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	now := time.Now()
-	st.pruneLocked(now)
-	actor := st.actors[principal.Owner()]
-	if actor == nil || actor.principal != principal {
-		return nil, nil
-	}
-	actor.pruneScopesLocked(now)
-	var eligible map[*observedSearchScope]bool
-	for key, candidate := range actor.scopes {
-		if scope.matches(key) {
-			if eligible == nil {
-				eligible = make(map[*observedSearchScope]bool)
-			}
-			eligible[candidate] = true
-		}
-	}
-	return actor, eligible
-}
-
-func (st *observedSearchStore) filterSearchScopesLocked(actor *observedSearchActor, eligible map[*observedSearchScope]bool, now time.Time) bool {
-	limited := now.Before(actor.omittedUntil) || now.Before(actor.inventoryLimitedUntil)
-	for candidate, allowed := range eligible {
-		switch {
-		case actor.scopes[candidate.key] != candidate:
-			delete(eligible, candidate)
-		case !allowed:
-			if candidate.key.inventoryEpoch != 0 {
-				st.revokeInventoryScopeLocked(actor, candidate.key)
-			} else {
-				st.dropScopeLocked(actor, candidate)
-			}
-			delete(eligible, candidate)
-		default:
-			limited = limited || candidate.limited(now)
-		}
-	}
-	return limited
-}
-
-func (a *observedSearchActor) findLocked(ctx context.Context, query string, limit int, scope ObservedResourceScope, eligible map[*observedSearchScope]bool, out *ObservedResourceSearchResult) {
+func (scope ObservedResourceScope) query(query string, limit int, candidates *observedSearchCandidates) namesearch.Query {
 	var q namesearch.Query
 	q.Text, q.Limit, q.Profile = query, limit+1, namesearch.HostContextProfile
 	q.ExactPlugin = scope.PluginID
@@ -240,23 +188,11 @@ func (a *observedSearchActor) findLocked(ctx context.Context, query string, limi
 	if plugin == "" {
 		plugin, connection = q.HostContext.Plugin, q.HostContext.Connection
 	}
-	q.KindPriorities = scope.kindPriorities(plugin, connection, eligible)
-	q.Allow = func(handle string) bool {
-		row := a.byHandle[handle]
-		return eligible[row.scope] && (scope.ID == "" || row.reference.Address.ID == scope.ID)
-	}
-	result := a.index.SearchContext(ctx, q)
-	out.NameWordCount = result.NameWordCount
-	out.Limited = out.Limited || result.Limited || len(result.Hits) > limit
-	if size := min(limit, len(result.Hits)); size != 0 {
-		out.Hits = make([]ObservedResourceHit, 0, size)
-		for _, hit := range result.Hits[:size] {
-			out.Hits = append(out.Hits, a.byHandle[hit.ID].hit(string(hit.Tier)))
-		}
-	}
+	q.KindPriorities = scope.kindPriorities(plugin, connection, candidates)
+	return q
 }
 
-func (scope ObservedResourceScope) kindPriorities(plugin, connection string, eligible map[*observedSearchScope]bool) map[string]namesearch.KindPriority {
+func (scope ObservedResourceScope) kindPriorities(plugin, connection string, candidates *observedSearchCandidates) map[string]namesearch.KindPriority {
 	if plugin == "" || len(plugin) > maxObservedTypeVisualKey || len(scope.KindHints) > namesearch.MaxKindPriorities {
 		return nil
 	}
@@ -274,23 +210,29 @@ func (scope ObservedResourceScope) kindPriorities(plugin, connection string, eli
 	// Bind declarations to admitted native types, not folded type names,
 	// provider labels, or names in another plugin's catalog.
 	var priorities map[string]namesearch.KindPriority
-	for candidate := range eligible {
-		if candidate.key.pluginID != plugin || connection != "" && candidate.key.connectionID != connection || candidate.navigationKind == "" {
-			continue
+	add := func(key observedSearchScopeKey, navigationKind string) {
+		if key.pluginID != plugin || connection != "" && key.connectionID != connection || navigationKind == "" {
+			return
 		}
 		var priority namesearch.KindPriority
-		switch declared[candidate.navigationKind] {
+		switch declared[navigationKind] {
 		case "low":
 			priority = namesearch.LowKindPriority
 		case "high":
 			priority = namesearch.HighKindPriority
 		default:
-			continue
+			return
 		}
 		if priorities == nil {
 			priorities = make(map[string]namesearch.KindPriority)
 		}
-		priorities[candidate.navigationKind] = priority
+		priorities[navigationKind] = priority
+	}
+	for candidate := range candidates.passive {
+		add(candidate.key, candidate.navigationKind)
+	}
+	for _, entry := range candidates.inventory {
+		add(entry.scope.key, entry.scope.navigationKind)
 	}
 	return priorities
 }
@@ -304,17 +246,21 @@ func observedSearchFacet(value string) string {
 	return strings.TrimSpace(value)
 }
 
-func (s *ObservedResourceSearch) allowSearchScope(ctx context.Context, scope *observedSearchScope) bool {
-	target := scope.key.target()
+func (s *ObservedResourceSearch) allowSearchScope(ctx context.Context, key observedSearchScopeKey) bool {
+	target := key.target()
 	if _, err := s.ctrl.boundary.Admit(ctx, observedSearchOperation, target); err != nil {
 		return false
 	}
-	if scope.key.inventoryEpoch != 0 {
+	return s.allowSearchAcquisition(ctx, key, target)
+}
+
+func (s *ObservedResourceSearch) allowSearchAcquisition(ctx context.Context, key observedSearchScopeKey, target invocation.Target) bool {
+	if key.inventoryEpoch != 0 {
 		if _, err := s.ctrl.boundary.Admit(ctx, inventoryAttachOperation, target); err != nil {
 			return false
 		}
 	}
-	_, err := s.ctrl.boundary.Admit(ctx, scope.key.operation, target)
+	_, err := s.ctrl.boundary.Admit(ctx, key.operation, target)
 	return err == nil
 }
 
@@ -351,26 +297,23 @@ func (s *ObservedResourceSearch) resolve(ctx context.Context, principal invocati
 	var out ObservedResourceResolution
 	c := s.ctrl
 	st := &c.searchObservations
-	row, claim := st.claim(principal, handle)
-	if row == nil {
+	claim := st.claim(ctx, principal, handle)
+	if claim.actor == nil {
 		return out, unavailableObservedSearchResult()
 	}
-	key := claim.scope.key
+	key := claim.key()
 	route := resourcev2.AccessRoute{Connection: key.connectionID}
 	resolveTarget := referenceTarget(key.pluginID, route, claim.reference)
-	if !s.allowResolution(ctx, &claim, resolveTarget) {
+	if !s.allowResolution(ctx, &claim, resolveTarget) || !s.callerCurrent(ctx, principal) {
 		return out, unavailableObservedSearchResult()
 	}
-	c.pluginsMu.RLock()
-	current := c.observedSearchScopeCurrentLocked(key)
-	admission := catalogAdmission{generation: c.plugins[key.pluginID], epoch: sourceEpochSnapshot{Connection: key.connectionID, Epoch: key.epoch}}
-	c.pluginsMu.RUnlock()
-	if !current || !st.claimCurrent(ctx, row, &claim) {
+	admission, current := c.observedClaimAdmission(ctx, &claim)
+	if !current {
 		return out, unavailableObservedSearchResult()
 	}
 	// A matching address alone cannot verify the instance the window saw.
 	if claim.reference.Incarnation == nil {
-		st.rejectClaim(row, &claim, false)
+		st.rejectClaim(ctx, &claim, false)
 		return out, unavailableObservedSearchResult()
 	}
 	// Get independently admits the exact reference and pins the catalog
@@ -378,6 +321,17 @@ func (s *ObservedResourceSearch) resolve(ctx context.Context, principal invocati
 	get := resourcev2.GetRequest{Route: route, Reference: copySourceReference(claim.reference), Representation: claim.representation}
 	getCtx := context.WithValue(ctx, observedSearchGetCatalogKey{}, key.catalog)
 	getCtx = resourcev2.WithCatalogRevision(getCtx, key.catalog.revision)
+	var check observedSearchGetCheck
+	check.addressKey = claim.hit.AddressKey
+	check.current = func(ctx context.Context) bool {
+		if !s.callerCurrent(ctx, principal) || !s.allowResolution(ctx, &claim, resolveTarget) {
+			return false
+		}
+		st.captureClaimCounterpart(ctx, &claim)
+		_, valid := c.observedClaimAdmission(ctx, &claim)
+		return valid
+	}
+	getCtx = context.WithValue(getCtx, observedSearchGetClaimKey{}, &check)
 	read := st.beginRouteRead(key.pluginID, key.connectionID)
 	defer st.endRouteRead(read)
 	record, err := c.getExpected(getCtx, key.pluginID, HostGetRequest{TargetID: handle, Request: get}, &admission)
@@ -385,96 +339,38 @@ func (s *ObservedResourceSearch) resolve(ctx context.Context, principal invocati
 		if resourcev2.ErrorCode(err) == scopeCodeConnectionNotStarted {
 			c.retireObservedStoppedRoute(key, read)
 		} else if code, denied := sourceFailureClass(err); denied || code == "NOT_FOUND" || code == scopeCodeResetRequired || code == scopeCodeUnsupported {
-			st.rejectClaim(row, &claim, code == "NOT_FOUND")
+			st.rejectClaim(ctx, &claim, code == "NOT_FOUND" || check.replaced)
 		}
 		return out, unavailableObservedSearchResult()
 	}
-	if record.AddressKey != claim.address.addressKey || !sameIncarnation(record.Record.Reference.Incarnation, claim.reference.Incarnation) {
-		st.rejectClaim(row, &claim, false)
+	if record.AddressKey != claim.hit.AddressKey || !sameIncarnation(record.Record.Reference.Incarnation, claim.reference.Incarnation) {
+		st.rejectClaim(ctx, &claim, record.AddressKey == claim.hit.AddressKey)
 		return out, unavailableObservedSearchResult()
 	}
 	if !s.allowResolution(ctx, &claim, resolveTarget) {
 		return out, unavailableObservedSearchResult()
 	}
-	c.pluginsMu.RLock()
-	defer c.pluginsMu.RUnlock()
-	if !c.observedSearchScopeCurrentLocked(key) || !st.claimCurrent(ctx, row, &claim) {
+	if _, current = c.observedClaimAdmission(ctx, &claim); !current {
 		return out, unavailableObservedSearchResult()
 	}
-	return ObservedResourceResolution{ObservedResourceHit: claim.hit(""), Reference: copySourceReference(claim.reference), Route: route}, nil
+	return ObservedResourceResolution{ObservedResourceHit: claim.hit, Reference: copySourceReference(claim.reference), Route: route}, nil
 }
 
-func (s *ObservedResourceSearch) allowResolution(ctx context.Context, claim *observedSearchRecord, exact invocation.Target) bool {
-	scope := claim.scope
-	target := scope.key.target()
+func (s *ObservedResourceSearch) allowResolution(ctx context.Context, claim *observedResourceClaim, exact invocation.Target) bool {
+	key := claim.key()
+	target := key.target()
 	c := s.ctrl
-	var err error
-	if scope.key.inventoryEpoch != 0 {
-		_, err = c.boundary.Admit(ctx, inventoryAttachOperation, target)
-	}
-	if err == nil {
-		_, err = c.boundary.Admit(ctx, scope.key.operation, target)
-	}
-	if err != nil {
+	if !s.allowSearchAcquisition(ctx, key, target) {
 		if ctx.Err() == nil {
-			st := &c.searchObservations
-			st.mu.Lock()
-			if scope.key.inventoryEpoch != 0 && claim.actor.scopes[scope.key] == scope {
-				st.revokeInventoryScopeLocked(claim.actor, scope.key)
-			} else {
-				st.dropScopeLocked(claim.actor, scope)
-			}
-			st.mu.Unlock()
+			c.searchObservations.revokeClaimScope(claim)
 		}
 		return false
 	}
 	if _, err := c.boundary.Admit(ctx, observedResolveOperation, target); err != nil {
 		return false
 	}
-	_, err = c.boundary.Admit(ctx, observedResolveOperation, exact)
+	_, err := c.boundary.Admit(ctx, observedResolveOperation, exact)
 	return err == nil
-}
-
-func (st *observedSearchStore) claim(principal invocation.Principal, handle string) (*observedSearchRecord, observedSearchRecord) {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	st.pruneLocked(time.Now())
-	if actor := st.actors[principal.Owner()]; actor != nil && actor.principal == principal {
-		if row := actor.byHandle[handle]; row != nil {
-			return row, *row
-		}
-	}
-	var empty observedSearchRecord
-	return nil, empty
-}
-
-func (st *observedSearchStore) claimCurrentLocked(row, claim *observedSearchRecord) bool {
-	if row.handle != claim.handle || row.actor.byHandle[claim.handle] != row || row.scope != claim.scope || row.representation != claim.representation {
-		return false
-	}
-	if row.inventoryPrimary() {
-		return time.Now().Before(row.inventory.deadline)
-	}
-	return row.isLive() || time.Now().Before(row.deadline)
-}
-
-func (st *observedSearchStore) claimCurrent(ctx context.Context, row, claim *observedSearchRecord) bool {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	return ctx.Err() == nil && st.claimCurrentLocked(row, claim)
-}
-
-func (st *observedSearchStore) rejectClaim(row, claim *observedSearchRecord, missing bool) {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	if row.revision == claim.revision && st.claimCurrentLocked(row, claim) {
-		if missing && st.tracksInventoryLocked(row.actor, row.address.routeKey()) {
-			st.recordRemovalLocked(row.address.routeKey(), row.actor.principal.Owner(), observedSearchRemoval{
-				addressKey: row.address.addressKey, incarnation: row.reference.Incarnation,
-			})
-		}
-		st.removeLocked(row)
-	}
 }
 
 func (c *controller) retireObservedStoppedRoute(key observedSearchScopeKey, read observedSearchRouteRead) {

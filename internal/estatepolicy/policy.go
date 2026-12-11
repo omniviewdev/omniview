@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -23,6 +24,7 @@ const (
 	maxPolicyBytes = 64 << 10
 	maxPlugins     = 64
 	maxTokenBytes  = 1024
+	mebibyte       = 1 << 20
 )
 
 // ErrDisabled means the administrator left no background acquisition enabled.
@@ -34,6 +36,7 @@ var reviewedPolicy []byte
 type document struct {
 	Disabled bool              `yaml:"disabled"`
 	Plugins  map[string][]rule `yaml:"plugins"`
+	Tuning   yaml.Node         `yaml:"tuning"`
 }
 
 type rule struct {
@@ -43,40 +46,65 @@ type rule struct {
 	Scope          resourcev2.QueryScope `yaml:"scope"`
 }
 
+// Config contains the reviewed acquisition policy and private resource bounds.
+type Config struct {
+	Policy      resource.EstateInventoryPolicy
+	Search      resource.EstateSearchOptions
+	Acquisition resource.EstateInventoryOptions
+}
+
+func defaultConfig() Config {
+	return Config{
+		Policy: nil,
+		Search: resource.EstateSearchOptions{
+			MaxDiskBytes: resource.DefaultEstateDiskBytes, MaxCacheBytes: resource.DefaultEstateCacheBytes,
+		},
+		Acquisition: resource.EstateInventoryOptions{
+			Workers:  resource.DefaultEstateInventoryWorkers,
+			PageSize: resource.DefaultEstateInventoryPageSize,
+			PagePace: resource.DefaultEstateInventoryPagePace,
+		},
+	}
+}
+
 // Load reads only the opened instance state root. An absent file uses the
 // reviewed policy; a malformed file disables acquisition instead of falling
 // back to a potentially broader policy. A supplied plugin list replaces its
 // default, including when the list is empty. The result is immutable.
 // ErrDisabled reports intentional opt-out, not a configuration failure.
-func Load(root fs.FS, disabled bool) (resource.EstateInventoryPolicy, error) {
+func Load(root fs.FS, disabled bool) (Config, error) {
 	if disabled {
-		return nil, ErrDisabled
+		return Config{}, ErrDisabled
 	}
 	localData, err := readLocal(root)
 	if err != nil {
-		return nil, err
+		return Config{}, err
 	}
+	cfg := defaultConfig()
 	var local map[string][]resource.EstateInventoryRule
 	if localData != nil {
 		override, compileErr := decode(localData)
 		if compileErr != nil {
-			return nil, fmt.Errorf("%s: %w", FileName, compileErr)
+			return Config{}, fmt.Errorf("%s: %w", FileName, compileErr)
 		}
 		if override.Disabled {
-			return nil, ErrDisabled
+			return Config{}, ErrDisabled
+		}
+		if err = applyTuning(&cfg, override.Tuning); err != nil {
+			return Config{}, fmt.Errorf("%s: %w", FileName, err)
 		}
 		local, err = compile(override.Plugins)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", FileName, err)
+			return Config{}, fmt.Errorf("%s: %w", FileName, err)
 		}
 	}
 	builtIn, err := decode(reviewedPolicy)
 	if err != nil {
-		return nil, fmt.Errorf("reviewed inventory policy: %w", err)
+		return Config{}, fmt.Errorf("reviewed inventory policy: %w", err)
 	}
 	rules, err := compile(builtIn.Plugins)
 	if err != nil {
-		return nil, fmt.Errorf("reviewed inventory policy: %w", err)
+		return Config{}, fmt.Errorf("reviewed inventory policy: %w", err)
 	}
 	for plugin, override := range local {
 		if len(override) == 0 {
@@ -86,9 +114,10 @@ func Load(root fs.FS, disabled bool) (resource.EstateInventoryPolicy, error) {
 		}
 	}
 	if len(rules) == 0 {
-		return nil, ErrDisabled
+		return Config{}, ErrDisabled
 	}
-	return func(plugin string) []resource.EstateInventoryRule { return rules[plugin] }, nil
+	cfg.Policy = func(plugin string) []resource.EstateInventoryRule { return rules[plugin] }
+	return cfg, nil
 }
 
 func readLocal(root fs.FS) ([]byte, error) {
@@ -128,9 +157,13 @@ func decode(data []byte) (document, error) {
 	// An unfinished opt-out must never restore the shipped rules.
 	fields := root.Content[0].Content
 	for i := 0; i < len(fields); i += 2 {
-		if (fields[i].Value != "disabled" && fields[i].Value != "plugins") || fields[i+1].ShortTag() == "!!null" {
-			return document{}, errors.New("inventory policy fields must be known and non-null")
+		switch fields[i].Value {
+		case "disabled", "plugins", "tuning":
+			if fields[i+1].ShortTag() != "!!null" {
+				continue
+			}
 		}
+		return document{}, errors.New("inventory policy fields must be known and non-null")
 	}
 	decoder = yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
@@ -140,6 +173,56 @@ func decode(data []byte) (document, error) {
 		return document{}, errors.New("expected inventory policy fields with valid types")
 	}
 	return policy, nil
+}
+
+func applyTuning(cfg *Config, node yaml.Node) error {
+	if node.Kind == 0 {
+		return nil
+	}
+	if node.Kind != yaml.MappingNode {
+		return errors.New("inventory tuning must be a mapping")
+	}
+	seen := make(map[string]bool)
+	for i := 0; i < len(node.Content); i += 2 {
+		key, value := node.Content[i], node.Content[i+1]
+		if key.ShortTag() != "!!str" || seen[key.Value] {
+			return errors.New("inventory tuning keys must be unique strings")
+		}
+		seen[key.Value] = true
+		if key.Value == "page_pace" {
+			pace, err := time.ParseDuration(value.Value)
+			if value.ShortTag() != "!!str" || err != nil || pace < 0 {
+				return errors.New("inventory page_pace must be a nonnegative duration string")
+			}
+			cfg.Acquisition.PagePace = min(resource.MaxEstateInventoryPagePace, max(resource.MinEstateInventoryPagePace, pace))
+			continue
+		}
+		if err := applyCount(cfg, key.Value, value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func applyCount(cfg *Config, key string, node *yaml.Node) error {
+	var count uint64
+	if node.ShortTag() != "!!int" || node.Decode(&count) != nil {
+		return errors.New("inventory numeric tuning values must be nonnegative integers")
+	}
+	switch key {
+	case "disk_budget_mib":
+		budget := min(uint64(resource.MaxEstateDiskBytes/mebibyte), max(uint64(resource.MinEstateDiskBytes/mebibyte), count))
+		cfg.Search.MaxDiskBytes = int64(budget) * mebibyte
+	case "hot_cache_mib":
+		cfg.Search.MaxCacheBytes = int64(min(uint64(resource.MaxEstateCacheBytes/mebibyte), count)) * mebibyte
+	case "workers":
+		cfg.Acquisition.Workers = int(min(resource.MaxEstateInventoryWorkers, max(1, count)))
+	case "page_size":
+		cfg.Acquisition.PageSize = int(min(resource.MaxEstateInventoryPageSize, max(1, count)))
+	default:
+		return errors.New("unknown inventory tuning field")
+	}
+	return nil
 }
 
 func compile(plugins map[string][]rule) (map[string][]resource.EstateInventoryRule, error) {

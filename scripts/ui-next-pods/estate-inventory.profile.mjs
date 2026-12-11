@@ -37,6 +37,45 @@ async function get(endpoint, route, signal) {
   return Buffer.from(await response.arrayBuffer());
 }
 
+// Darwin reports the store mmap separately from heap space and disk blocks.
+// Resident clean pages are reclaimable, but a snapshot does not show eviction.
+export async function mappedFileMemory(pid, env, file) {
+  const vm = String(await command('vmmap', ['-wide', '-pages', String(pid)], env));
+  const pageBytes = Number(/^VM page size:\s*(\d+) bytes$/m.exec(vm)?.[1]);
+  const footprint = /^Physical footprint:\s*(\S+)$/m.exec(vm)?.[1];
+  assert(pageBytes > 0 && footprint, 'Could not read Darwin VM summary');
+  const pages = [0, 0, 0, 0];
+  let regions = 0;
+  for (const line of file ? vm.split('\n') : []) {
+    if (!line.endsWith(` ${file}`) && !line.endsWith(` ${file} (deleted)`)) continue;
+    const counters = /\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/.exec(line);
+    assert(counters, 'Could not read storage mapping counters');
+    regions += 1;
+    pages.forEach((_, i) => { pages[i] += Number(counters[i + 1]); });
+  }
+  return { footprint, regions, pageBytes, pages };
+}
+
+async function reportProcessMemory(processes, host, label, diskSnapshot) {
+  const output = await command('ps', ['-o', 'pid=,rss=', '-p', processes.map(({ pid }) => pid).join(',')], host.env);
+  const rss = new Map(String(output).trim().split('\n').map((line) => line.trim().split(/\s+/).map(Number)));
+  for (const { name, pid } of processes) {
+    assert(rss.get(pid) > 0, `Missing process RSS for ${name}`);
+    console.log(`${name} ${label}: ${rss.get(pid)} KiB RSS (point sample after heap request).`);
+  }
+  if (process.platform !== 'darwin') return;
+  const disk = await diskSnapshot();
+  const vm = await mappedFileMemory(host.pid, host.env, disk?.file);
+  console.log(`host ${label}: ${vm.footprint} physical footprint (not RSS).`);
+  if (!disk) {
+    console.log(`host ${label}: no inventory database on disk.`);
+    return;
+  }
+  assert(vm.regions > 0, 'Host has an inventory database but no matching mmap region');
+  const [virtual, resident, dirty, swapped] = vm.pages.map((count) => count * vm.pageBytes);
+  console.log(`host ${label}: ${disk.bytes} file bytes (${disk.allocated} allocated); inventory mmap ${virtual} virtual, ${resident} resident, ${dirty} dirty, ${swapped} swapped bytes.`);
+}
+
 async function snapshots(processes, home, label, forceGC = false) {
   return Promise.all(processes.map(async (endpoint) => {
     const heap = path.join(home, `${endpoint.name}-${label}.heap`);
@@ -69,7 +108,7 @@ async function decode({ kind, label, captured, dumps, host, home }) {
     if (kind === 'profile') {
       console.log(`${endpoint.name} ${label} CPU: ${await top(file, host.env)}`);
     } else {
-      for (const flavor of ['sched', 'net']) {
+      for (const flavor of ['sched', 'net', 'syscall']) {
         const decoded = path.join(home, `${endpoint.name}-${label}.${flavor}`);
         const profile = await command('go', ['tool', 'trace', `-pprof=${flavor}`, file], host.env);
         await writeFile(decoded, profile, { mode: 0o600 });
@@ -82,8 +121,11 @@ async function decode({ kind, label, captured, dumps, host, home }) {
 
 async function reportMemory(dumps, label, env) {
   for (const { endpoint, heap, count } of dumps) {
-    const note = count === undefined ? 'forced GC' : `${count} goroutines (no forced GC)`;
-    console.log(`${endpoint.name} ${label} heap: ${await top(heap, env, '-sample_index=inuse_space')}; ${note}.`);
+    console.log(`${endpoint.name} ${label} inuse_space${count === undefined ? ' (forced GC)' : ''}: ${await top(heap, env, '-sample_index=inuse_space')}`);
+    if (count !== undefined) console.log(`${endpoint.name} ${label}: ${count} goroutines (captured during trace).`);
+    if (count === undefined) {
+      console.log(`${endpoint.name} ${label} alloc_space (sampled cumulative since process start): ${await top(heap, env, '-sample_index=alloc_space')}`);
+    }
   }
 }
 
@@ -107,7 +149,7 @@ async function timedCapture(processes, { kind, label, home, workload }) {
     const first = await Promise.race([ready.then(() => true), captures.then(() => false)]);
     assert(first, `${kind} exited before the workload`);
     const began = performance.now();
-    const [captured, observed] = await Promise.all([captures, workload?.()]);
+    const [captured, observed] = await Promise.all([captures, workload?.(began)]);
     return { captured, ...observed, began, ended: Math.min(...captured.map(({ ended }) => ended)) };
   } finally {
     abort.abort();
@@ -115,8 +157,10 @@ async function timedCapture(processes, { kind, label, home, workload }) {
   }
 }
 
-export async function profileTrial({ kind, disabled, pageSize, host, home, gate, start, coldPath, inventoryPath }) {
-  const label = disabled ? 'startup-disabled' : 'startup-enabled';
+export async function profileTrial({ kind, disabled, pageSize, host, home, gates, start, prepareSearch, coldPath, inventoryPath, diskSnapshot }) {
+  const state = disabled ? 'disabled' : 'enabled';
+  const label = `startup-${state}`;
+  const [gate] = gates;
   const processes = await endpoints(host);
   console.log(`${kind} ${label}: verified distinct host and plugin pprof listeners.`);
   const active = await timedCapture(processes, {
@@ -141,7 +185,8 @@ export async function profileTrial({ kind, disabled, pageSize, host, home, gate,
   const matchedPages = () => gate.requests.filter(({ pathname, watch, limit }) =>
     !watch && limit === pageSize && inventoryPath(pathname));
   const matched = matchedPages().filter((event) => inWindow(event, started, ended));
-  console.log(`${kind} ${label}: ${SECONDS}s capture; StartConnection ${Math.round(started - began)} ms after both handlers observed, ${Math.round(ended - started)} ms to first capture response. ${matched.length} reviewed-shape Lists (limit=${pageSize}).`);
+  const completed = matched.filter((event) => event.status === 200 && event.done <= ended);
+  console.log(`${kind} ${label}: ${SECONDS}s capture; StartConnection ${Math.round(started - began)} ms after both handlers observed, ${Math.round(ended - started)} ms to first capture response. ${completed.length}/${matched.length} reviewed-shape Lists completed (limit=${pageSize}).`);
 
   let postGC = [];
   if (kind === 'profile') {
@@ -150,32 +195,48 @@ export async function profileTrial({ kind, disabled, pageSize, host, home, gate,
     const ages = postGC.map(({ sampledAt }) => Math.round(sampledAt - started));
     assert(ages.every((age) => Math.abs(age - POST_GC_AT_MS) <= 100), `${label} post-GC snapshots missed the matched cutoff`);
     console.log(`${label}: post-GC heap requested ${ages.join('/')} ms after StartConnection (host/plugin).`);
+    await reportProcessMemory(processes, host, `${label} +${POST_GC_AT_MS} ms`, diskSnapshot);
   }
 
   if (disabled) {
     assert.equal(gate.requests.filter((event) => coldPath(event.pathname)).length, 0, 'Opt-out performed a cold inventory read');
     assert.equal(matchedPages().length, 0, 'Opt-out performed a reviewed-shape inventory read');
   } else if (active.dumps) {
-    const lastRead = Math.max(...matched.filter(({ done }) => done !== undefined).map(({ done }) => done));
+    const lastRead = Math.max(...completed.map(({ done }) => done));
     const overlapped = active.dumps.every(({ sampledAt }) => sampledAt <= lastRead);
     console.log(`Overview-triggered snapshots started ${overlapped ? 'before' : 'after'} the last observed reviewed-shape page completed.`);
   }
 
-  let idle;
-  if (!disabled) {
-    const pagedRead = (event) => event.limit > 0 && !event.watch;
-    await until(() => gate.requests.every((event) => !pagedRead(event) ||
-      (event.done !== undefined && performance.now() - event.done >= QUIET_MS)), 'quiet enumeration period');
-    idle = await timedCapture(processes, {
-      kind, home, label: 'idle',
-      workload: kind === 'trace' ? async () => ({ dumps: await snapshots(processes, home, 'idle') }) : undefined,
-    });
-    assert(!gate.requests.some((event) => pagedRead(event) && inWindow(event, idle.began, idle.ended)), `${kind} idle window picked up paged reads`);
-    console.log(`${kind} idle: ${SECONDS}s captures; no paged GETs in shared window.`);
+  const pagedRead = (event) => event.limit > 0 && !event.watch;
+  await until(() => gate.requests.every((event) => !pagedRead(event) ||
+    (event.done !== undefined && performance.now() - event.done >= QUIET_MS)), 'quiet enumeration period');
+  const idleLabel = `idle-${state}`;
+  const idle = await timedCapture(processes, {
+    kind, home, label: idleLabel,
+    workload: kind === 'trace' ? async () => ({ dumps: await snapshots(processes, home, idleLabel) }) : undefined,
+  });
+  assert(!gate.requests.some((event) => pagedRead(event) && inWindow(event, idle.began, idle.ended)), `${kind} ${idleLabel} picked up paged reads`);
+  console.log(`${kind} ${idleLabel}: ${SECONDS}s captures; no paged GETs in shared window.`);
+
+  let ranking;
+  const rankingLabel = `ranking-${state}`;
+  if (kind === 'profile') {
+    const workload = await prepareSearch();
+    await until(() => {
+      const quietBefore = performance.now() - QUIET_MS;
+      return gates.every(({ requests }) => requests.every(({ done, watch }) => watch || done <= quietBefore));
+    }, 'quiet upstream before ranking');
+    ranking = await timedCapture(processes, { kind, home, label: rankingLabel, workload });
+    assert(ranking.started - ranking.began <= MAX_START_SKEW_MS && ranking.finished <= ranking.ended,
+      `${rankingLabel} did not complete in the shared capture`);
+    assert(gates.every(({ requests }) => !requests.some((event) => inWindow(event, ranking.began, ranking.ended))),
+      `${rankingLabel} observed an upstream GET during the capture`);
+    console.log(`${kind} ${rankingLabel}: ${ranking.count} settled browser searches in ${Math.round(ranking.finished - ranking.started)} ms of ${SECONDS}s captures; no upstream GETs. CPU samples are process-wide.`);
   }
 
   await decode({ kind, label, ...active, host, home });
   await reportMemory(postGC, `${label} +${POST_GC_AT_MS} ms`, host.env);
-  if (idle) await decode({ kind, label: 'idle', ...idle, host, home });
+  await decode({ kind, label: idleLabel, ...idle, host, home });
+  if (ranking) await decode({ kind, label: rankingLabel, ...ranking, host, home });
   return pageSize;
 }
