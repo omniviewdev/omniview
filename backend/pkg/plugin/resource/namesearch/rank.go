@@ -1,0 +1,328 @@
+package namesearch
+
+import (
+	"cmp"
+	"iter"
+	"slices"
+	"strings"
+	"unicode/utf8"
+)
+
+type ranking struct {
+	context   int
+	signals   Signals
+	length    int
+	name      string
+	stableKey string
+}
+
+// Compare orders hits by tier, affinity to the requested context, usage,
+// update time, name length, folded name, stable key, and ID, in that order.
+func Compare(a, b Hit) int {
+	if n := cmp.Compare(priority(a.Tier), priority(b.Tier)); n != 0 {
+		return n
+	}
+	if n := cmp.Compare(b.rank.context, a.rank.context); n != 0 {
+		return n
+	}
+	return compareTies(a, b)
+}
+
+func compareEntries(a, b *entry) int {
+	return compareTies(a.hit("", 0), b.hit("", 0))
+}
+
+func compareTies(a, b Hit) int {
+	if n := cmp.Compare(b.rank.signals.Usage, a.rank.signals.Usage); n != 0 {
+		return n
+	}
+	if n := cmp.Compare(b.rank.signals.UpdatedAt, a.rank.signals.UpdatedAt); n != 0 {
+		return n
+	}
+	if n := cmp.Compare(a.rank.length, b.rank.length); n != 0 {
+		return n
+	}
+	if n := strings.Compare(a.rank.name, b.rank.name); n != 0 {
+		return n
+	}
+	if n := strings.Compare(a.rank.stableKey, b.rank.stableKey); n != 0 {
+		return n
+	}
+	return strings.Compare(a.ID, b.ID)
+}
+
+const (
+	exactPriority = iota
+	prefixPriority
+	phrasePriority
+	tokensPriority
+	substringPriority
+	typoPriority
+	contextPriority
+	unmatchedPriority
+)
+
+func priority(t Tier) int {
+	switch t {
+	case Exact:
+		return exactPriority
+	case NamePrefix:
+		return prefixPriority
+	case TokenPhrase:
+		return phrasePriority
+	case AllTokens:
+		return tokensPriority
+	case Substring:
+		return substringPriority
+	case Typo:
+		return typoPriority
+	case ContextOnly:
+		return contextPriority
+	default:
+		return unmatchedPriority
+	}
+}
+
+func (p *queryPlan) rank(e *entry) (Hit, bool) {
+	tier := matchText(e, &p.primary)
+	if p.implied != "" && priority(tier) > priority(TokenPhrase) && e.hasFacet(p.implied) {
+		alt := matchText(e, &p.alternate)
+		if alt == Exact || alt == NamePrefix {
+			alt = TokenPhrase
+		}
+		if priority(alt) < priority(tier) {
+			tier = alt
+		}
+	}
+	if tier == "" {
+		var noHit Hit
+		return noHit, false
+	}
+	affinity := 0
+	for f, preferred := range p.context {
+		if preferred != "" && e.has(field(f), preferred) {
+			affinity++
+		}
+	}
+	return e.hit(tier, affinity), true
+}
+
+func (e *entry) hit(tier Tier, affinity int) Hit {
+	return Hit{
+		ID:   e.id,
+		Tier: tier,
+		rank: ranking{context: affinity, signals: e.signals, length: e.length, name: e.name, stableKey: e.stableKey},
+	}
+}
+
+func matchText(e *entry, n *needle) Tier {
+	switch {
+	case n.literal == "":
+		return ContextOnly
+	case e.name == n.literal:
+		return Exact
+	case strings.HasPrefix(e.name, n.literal):
+		return NamePrefix
+	case len(n.terms) != 0 && len(n.terms) <= len(e.terms):
+		if phrase(e.terms, n.terms) {
+			return TokenPhrase
+		}
+		if allTerms(e.terms, n.terms) {
+			return AllTokens
+		}
+	}
+	if strings.Contains(e.name, n.literal) {
+		return Substring
+	}
+	if n.editable != 0 {
+		if len(n.terms) == 1 && n.literal == n.terms[0] && oneEdit(e.name, n.literal) {
+			return Typo
+		}
+		if typoPhrase(e.terms, n) {
+			return Typo
+		}
+	}
+	return ""
+}
+
+func phrase(terms, query []string) bool {
+	for start := 0; start+len(query) <= len(terms); start++ {
+		if slices.Equal(terms[start:start+len(query)], query) {
+			return true
+		}
+	}
+	return false
+}
+
+func allTerms(terms, query []string) bool {
+	last := len(query) - 1
+	var matched uint32
+	complete := uint32(1)<<len(query) - 1
+	for _, term := range terms {
+		found := false
+		for at, want := range query[:last] {
+			if matched&(1<<at) == 0 && term == want {
+				matched |= 1 << at
+				found = true
+				break
+			}
+		}
+		if !found && matched&(1<<last) == 0 && strings.HasPrefix(term, query[last]) {
+			matched |= 1 << last
+		}
+		if matched == complete {
+			return true
+		}
+	}
+	return false
+}
+
+func typoPhrase(terms []string, query *needle) bool {
+	for start := 0; start+len(query.terms) <= len(terms); start++ {
+		edited, valid := false, true
+		for at, want := range query.terms {
+			term := terms[start+at]
+			if term == want {
+				continue
+			}
+			if edited || query.editable&(1<<at) == 0 || !oneEdit(term, want) {
+				valid = false
+				break
+			}
+			edited = true
+		}
+		if valid && edited {
+			return true
+		}
+	}
+	return false
+}
+
+// After removing the common prefix, one edit must touch the first rune.
+// Comparing suffix slices verifies the edit without allocating rune arrays.
+func oneEdit(a, b string) bool {
+	for a != "" && b != "" {
+		ar, aw := utf8.DecodeRuneInString(a)
+		br, bw := utf8.DecodeRuneInString(b)
+		if ar == br {
+			a, b = a[aw:], b[bw:]
+			continue
+		}
+		at, bt := a[aw:], b[bw:]
+		if at == bt || at == b || a == bt {
+			return true
+		}
+		an, anw := utf8.DecodeRuneInString(at)
+		bn, bnw := utf8.DecodeRuneInString(bt)
+		return anw != 0 && bnw != 0 && an == br && bn == ar && at[anw:] == bt[bnw:]
+	}
+	rest := a
+	if rest == "" {
+		rest = b
+	}
+	_, width := utf8.DecodeRuneInString(rest)
+	return width != 0 && width == len(rest)
+}
+
+// Select exhaustively ranks distinct candidates from another retrieval engine.
+// It uses the same filters and ranking as Search but does not bound traversal.
+func Select(q Query, candidates iter.Seq[Document]) Result {
+	return SelectAnalyzed(q, func(yield func(CandidateDocument) bool) {
+		for d := range candidates {
+			if !yield(AnalyzeDocument(d)) {
+				return
+			}
+		}
+	})
+}
+
+// SelectAnalyzed ranks previously analyzed candidates without repeating text
+// normalization and tokenization. Do not modify CandidateDocument values
+// returned by AnalyzeDocument before passing them here.
+func SelectAnalyzed(q Query, candidates iter.Seq[CandidateDocument]) Result {
+	p := compileQuery(q)
+	if !p.valid {
+		return emptyResult(p.limited)
+	}
+	var out collector
+	out.limit = p.limit
+	for d := range candidates {
+		if d.id == "" || d.Literal == "" {
+			continue
+		}
+		e := d.entry()
+		if !p.accept(&e) {
+			continue
+		}
+		out.score(&p, &e)
+	}
+	return out.result(p.limited)
+}
+
+func (p *queryPlan) accept(e *entry) bool {
+	for _, f := range p.filters {
+		if !e.has(f.field, f.value) {
+			return false
+		}
+	}
+	return p.allow == nil || p.allow(e.id)
+}
+
+const heapBranching = 2
+
+// Keep only top-K hits in a max heap (the least relevant hit is at the root).
+// Compare is also the final sort and the host's cross-partition merge order.
+type collector struct {
+	hits     []Hit
+	limit    int
+	examined int
+}
+
+func (c *collector) score(p *queryPlan, e *entry) {
+	c.examined++
+	h, ok := p.rank(e)
+	if ok {
+		c.add(h)
+	}
+}
+
+func (c *collector) add(h Hit) {
+	if len(c.hits) < c.limit {
+		at := len(c.hits)
+		c.hits = append(c.hits, h)
+		for at > 0 {
+			parent := (at - 1) / heapBranching
+			if Compare(c.hits[parent], h) >= 0 {
+				break
+			}
+			c.hits[at] = c.hits[parent]
+			at = parent
+		}
+		c.hits[at] = h
+		return
+	}
+	if Compare(h, c.hits[0]) >= 0 {
+		return
+	}
+	at := 0
+	for child := 1; child < len(c.hits); child = heapBranching*at + 1 {
+		if other := child + 1; other < len(c.hits) && Compare(c.hits[other], c.hits[child]) > 0 {
+			child = other
+		}
+		if Compare(h, c.hits[child]) >= 0 {
+			break
+		}
+		c.hits[at] = c.hits[child]
+		at = child
+	}
+	c.hits[at] = h
+}
+
+func (c *collector) complete(tier Tier) bool {
+	return len(c.hits) == c.limit && priority(c.hits[0].Tier) <= priority(tier)
+}
+
+func (c *collector) result(limited bool) Result {
+	slices.SortFunc(c.hits, Compare)
+	return Result{Hits: c.hits, Limited: limited, Examined: c.examined}
+}
