@@ -500,7 +500,7 @@ const NOWHERE: Route = { plugin: '', contribution: '', params: NO_PARAMS };
  * and a person who opens it to run a command is not about to open that page.
  */
 function highlighted(state: PaletteState): Route | undefined {
-  if (!state.open || !(state.focused || state.query.trim() !== '')) {
+  if (!state.open || !state.frameCurrent || state.view !== 'results' || !(state.focused || state.query.trim() !== '')) {
     return undefined;
   }
 

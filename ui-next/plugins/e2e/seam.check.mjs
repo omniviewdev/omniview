@@ -30,11 +30,11 @@
 //      Open button cannot be used; the bundle is let through and nothing resumed, the link works, and a new press of Logs opens a NEW session beside them; closing the tabs frees every listener and closes each stream
 //      once (SEAM_SHOTS=<dir> writes WebKit's pictures: before the unload, after it, after the reload; SEAM_CONTROL=<name> runs k alone with one perturbation that its named assertion must see)
 //   l  the plugins' providers in the command palette (C1c), on the real host with two plugins loaded from bundles built outside the host's tree: each declares a `match` provider and three `search` providers in its
-//      `contributionV1` (plugins/fixture/src/palette.ts), quiet until the check makes the page's control. With it: a typed item name finds the rows of both plugins, each plugin's section headed by its name, the fast
-//      provider's before the slow one's; Enter opens the plugin's page in the tab on screen, Command Enter in a background tab, Option Enter here (the tab goes to the other plugin's page), Command Shift Enter in a new
+//      `contributionV1` (plugins/fixture/src/palette.ts), quiet until the check makes the page's control. With it: a typed item name waits for all the participating providers and shows both
+//      plugins' rows in one result frame; Enter opens the plugin's page in the tab on screen, Command Enter in a background tab, Option Enter here, Command Shift Enter in a new
 //      tab; a plugin's command runs with its argument and the panel handle the host gave it; a provider that rejects is said in the band with a Retry (the plugin's words are not on screen); a plugin whose interface is
-//      unloaded while the palette is open and its slow request in flight loses its section, the request is told to stop, and the other plugin's section stays; when it is loaded again its section comes back with no key
-//      pressed; a plugin that fails to load loses its section the same way and gets it back with its bundle. SHOTS=<dir> writes `host-<engine>-providers.png` and `host-<engine>-providers-error.png`
+//      unloaded while the palette is open and its slow request in flight loses its rows, the request is told to stop, and the other plugin's rows appear when its response settles. When the
+//      plugin is loaded again its results come back with no key pressed. SHOTS=<dir> writes `host-<engine>-providers.png` and `host-<engine>-providers-error.png`
 //   m  a Logs session is its plugin and its target (P1b-3d, A22): pressing the command of a session that streams shows it and the plugin is asked for no second feed (it counts them); a target with the title of another and
 //      another scope (the fixture's `app` and its twin in the south yard) is a second tab, each of the two draws its scope, and the tab that is left draws none when the other closes (a lone session draws no scope); a
 //      session that ended on its own and one that failed are not shown again, a press opens a NEW session beside each, told by its ordinal, and no two tabs are named alike; closing every tab frees every listener and closes
@@ -1689,6 +1689,9 @@ async function checkLogs(page, base, engine) {
   assert.deepEqual(errors, [], `${engine}: the Logs tool wrote no page error`);
 }
 
+/** Visible rows can belong to the preceding query until the response to the current input settles. */
+const waitForPaletteResponse = (dialog) => dialog.locator('[role="listbox"][aria-busy="false"]').waitFor({ timeout: 15_000 });
+
 /**
  * j. The command palette (C1b), on the real host with the fixture plugins loaded: the host's own sources (the pages the plugins' sidebars open, the open tabs, the host's commands) and the view over them, in a
  * page of its own. Nothing of it is a plugin's: the palette offers a plugin's pages because the host reads them from the contribution it admitted. What it lists and says is what is real: the host's commands
@@ -1719,6 +1722,7 @@ async function checkPalette(page, base, engine) {
     await page.keyboard.press(`${mod}+KeyK`);
     await dialog.waitFor();
     await page.keyboard.type(query, { delay: 20 });
+    await waitForPaletteResponse(dialog);
   };
 
   // From a control of the page: the chord opens it, the focus is in the input, and Escape gives the focus back where it was.
@@ -1815,6 +1819,7 @@ async function checkPalette(page, base, engine) {
   await shot('commands');
   await dialog.getByRole('tab', { name: 'All' }).click();
   await field.fill('close');
+  await waitForPaletteResponse(dialog);
   await dialog.getByRole('option', { name: /^Command: Close tab,/ }).waitFor();
   await shot('close');
 
@@ -1836,6 +1841,7 @@ async function checkPalette(page, base, engine) {
   assert.equal(await itemsHome.getAttribute('aria-selected'), 'true', `${engine}: and it is the active row`);
   await field.fill('');
   await page.keyboard.type('boom', { delay: 20 });
+  await waitForPaletteResponse(dialog);
   const named = dialog.getByRole('option', { name: /^Page: Crash/ }).first();
   await named.waitFor();
   assert.equal(await dialog.getByRole('option').first().getAttribute('data-palette-row'), await named.getAttribute('data-palette-row'), `${engine}: the page a keyword names is the first row`);
@@ -2031,7 +2037,7 @@ async function checkProviders(page, base, engine) {
 
   // The fixture's providers are quiet until the check makes the control: the plugins are loaded, their providers registered, and the palette asks none of them, so nothing of theirs is listed.
   await ask('orders');
-  await new Promise((resolve) => setTimeout(resolve, 700));
+  await waitForPaletteResponse(dialog);
   assert.equal(await dialog.locator('[data-palette-row^="fixture-"]').count(), 0, `${engine}: the fixture plugins' providers are quiet until a check asks for them`);
   await close();
   // The slow provider takes 800 ms here and not the probe's 300: a page call of the check takes tens of milliseconds on a loaded machine, and the order the rows arrive in must not depend on it.
@@ -2039,13 +2045,21 @@ async function checkProviders(page, base, engine) {
     Reflect.set(window, '__fixturePalette', { stats: {}, commands: [], quick: { delay: 0, size: 5 }, slow: { delay: 800, size: 5 }, big: { delay: 0, size: 0 } });
   });
 
-  // A typed item name finds rows from both plugins in one list; the fast providers' rows show before the slow providers answer.
+  // The draft is visible while fast providers have answered, but their rows appear only with the full response.
   await ask('orders');
+  const waiting = await page.waitForFunction(() => {
+    const { stats: live } = Reflect.get(window, '__fixturePalette');
+    if (live['Seam Fixture/quick']?.answered !== 1 || live['Seam Fixture Copy/quick']?.answered !== 1 || live['Seam Fixture/slow']?.active !== 1) return false;
+    return {
+      input: document.querySelector('dialog[open] [role="combobox"]')?.value,
+      rows: document.querySelectorAll('dialog[open] [data-palette-row^="fixture-"]').length,
+    };
+  }, null, { timeout: 15_000 });
+  assert.deepEqual(await waiting.jsonValue(), { input: 'orders', rows: 0 }, `${engine}: typing updated, but no plugin rows were drawn before the response settled`);
   await rows('fixture-a-ok', 'quick|').first().waitFor();
-  assert.equal(await rows('fixture-a-ok', 'slow|').count(), 0, `${engine}: the fast provider's rows are on screen while the slow provider has not answered`);
-  assert.equal(await rows('fixture-b-dup', 'quick|').count(), 1, `${engine}: the other plugin's rows are there too`);
-  await rows('fixture-a-ok', 'slow|').first().waitFor();
-  await rows('fixture-b-dup', 'slow|').first().waitFor();
+  for (const [plugin, provider] of [['fixture-a-ok', 'slow'], ['fixture-b-dup', 'quick'], ['fixture-b-dup', 'slow']]) {
+    assert.equal(await rows(plugin, `${provider}|`).count(), 1, `${engine}: all providers' rows arrived in one response`);
+  }
   assert.equal(await dialog.locator('[data-palette-part="label"]').count(), 0, `${engine}: typed All results share one list without headings`);
   const first = dialog.getByRole('option').first();
   assert.equal(await first.getAttribute('aria-label'), 'Resource: orders-api, Item · north-yard', `${engine}: a row says what it is, its words, and where it is`);
@@ -2104,13 +2118,14 @@ async function checkProviders(page, base, engine) {
   await close();
   await page.evaluate(() => Object.assign(Reflect.get(window, '__fixturePalette').quick, { fail: '' }));
 
-  // A plugin that is unloaded while the palette is open and its slow request is in flight. The slow providers take four seconds, so the request is still going when the plugin leaves.
-  await page.evaluate(() => Object.assign(Reflect.get(window, '__fixturePalette').slow, { delay: 4000 }));
+  // Start from a published frame, then unload a plugin while the next query's slow requests are in flight.
   await ask('orders');
   await rows('fixture-a-ok', 'quick|').first().waitFor();
   await rows('fixture-b-dup', 'quick|').first().waitFor();
+  await page.evaluate(() => Object.assign(Reflect.get(window, '__fixturePalette').slow, { delay: 4000 }));
+  await dialog.getByRole('combobox').fill('order');
   await page.waitForFunction(() => Reflect.get(window, '__fixturePalette').stats['Seam Fixture/slow']?.active === 1 && Reflect.get(window, '__fixturePalette').stats['Seam Fixture Copy/slow']?.active === 1, null, { timeout: 15_000 });
-  // The earlier steps told slow requests to stop too (each closed the palette on a request still going), so what the plugin's leaving does is read as the change from here.
+  assert.equal(await rows('fixture-a-ok', 'quick|').count(), 1, `${engine}: the previous result is still drawn while the new query waits`);
   const beforeLeaving = await stats();
   const held = [];
   let released = false;
@@ -2120,16 +2135,14 @@ async function checkProviders(page, base, engine) {
   });
   await reloadPlugin(page, OK);
   await page.waitForFunction(() => document.querySelector('[data-palette-row^="fixture-a-ok:"]') === null, null, { timeout: 15_000 });
-  assert.ok(await rows('fixture-b-dup', 'quick|').count() > 0, `${engine}: the other plugin's section stays when a plugin leaves`);
   assert.ok(await dialog.isVisible(), `${engine}: the palette stayed open, with its query`);
-  assert.equal(await dialog.getByRole('combobox').inputValue(), 'orders', `${engine}: and its query`);
+  assert.equal(await dialog.getByRole('combobox').inputValue(), 'order', `${engine}: and its query`);
   await page.waitForFunction((count) => Reflect.get(window, '__fixturePalette').stats['Seam Fixture/slow']?.aborted === count + 1, beforeLeaving['Seam Fixture/slow'].aborted, { timeout: 15_000 });
   const leaving = await stats();
-  assert.deepEqual(
-    [leaving['Seam Fixture/slow'].active, leaving['Seam Fixture Copy/slow'].active, leaving['Seam Fixture Copy/slow'].aborted - beforeLeaving['Seam Fixture Copy/slow'].aborted],
-    [0, 1, 0],
-    `${engine}: the leaving plugin's slow request was told to stop and the other plugin's was not`,
-  );
+  assert.equal(leaving['Seam Fixture/slow'].active, 0, `${engine}: the leaving plugin's slow request was told to stop`);
+  await page.evaluate(() => Object.assign(Reflect.get(window, '__fixturePalette').slow, { delay: 300 }));
+  await rows('fixture-b-dup', 'quick|').first().waitFor({ timeout: 15_000 });
+  assert.equal(await rows('fixture-a-ok').count(), 0, `${engine}: the plugin that left is absent from the surviving response`);
   // Its bundle is let through: the plugin is back, and its section comes back with no key pressed.
   released = true;
   for (const route of held.splice(0)) await route.continue();
@@ -2140,7 +2153,8 @@ async function checkProviders(page, base, engine) {
   await page.route(`**/_/plugins/${OK}/**`, (route) => route.abort());
   await reloadPlugin(page, OK);
   await page.waitForFunction(() => document.querySelector('[data-palette-row^="fixture-a-ok:"]') === null, null, { timeout: 30_000 });
-  assert.ok(await rows('fixture-b-dup', 'quick|').count() > 0, `${engine}: the other plugin's section stays when a plugin fails`);
+  await rows('fixture-b-dup', 'quick|').first().waitFor({ timeout: 15_000 });
+  assert.equal(await rows('fixture-a-ok').count(), 0, `${engine}: the failed plugin is absent from the surviving response`);
   await page.unroute(`**/_/plugins/${OK}/**`);
   await reloadPlugin(page, OK);
   await rows('fixture-a-ok', 'quick|').first().waitFor({ timeout: 30_000 });
@@ -15195,7 +15209,7 @@ async function checkExtensions(browser, engine, binary, work) {
     const finder = page.getByRole('dialog', { name: 'Search' });
     await finder.waitFor({ timeout: 30_000 });
     await page.keyboard.type('extensions');
-    await finder.getByRole('option').first().waitFor({ timeout: 30_000 });
+    await waitForPaletteResponse(finder);
     await page.keyboard.press('Enter');
     const listing = page.getByRole('region', { name: 'Extensions', exact: true });
     // What a control hides is found by its attributes: a role finds nothing once the element is out of the accessibility tree, and the control puts it back.
@@ -16609,19 +16623,13 @@ async function checkRename(browser, engine, binary, work) {
       await palette(target).waitFor({ state: 'detached', timeout: 15_000 });
     }
   };
-  /** The rows the palette lists for a word, by their accessible names in the order of a sort, once the list has stopped changing. The palette is left open. */
+  /** The rows of the settled palette response, sorted by accessible name. The palette is left open. */
   const paletteFor = async (target, word) => {
     await openPalette(target);
     await target.keyboard.type(word, { delay: 20 });
+    await waitForPaletteResponse(palette(target));
     await rowOf(target, NORTH_KEY).waitFor({ timeout: 15_000 });
-    const read = async () => palette(target).locator('[data-palette-row]').evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label') ?? '').toSorted());
-    let rows = await read();
-    for (let again = await read(); JSON.stringify(again) !== JSON.stringify(rows); again = await read()) {
-      rows = again;
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
-
-    return rows;
+    return palette(target).locator('[data-palette-row]').evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label') ?? '').toSorted());
   };
   /** Opens the field of the north card (`New name`, the page's own) when it is closed, puts `text` in it and presses `Rename`; answers the call the press made. */
   const pressRename = async (target, text) => {
@@ -16677,12 +16685,14 @@ async function checkRename(browser, engine, binary, work) {
     await until('the host to start north', hostSays, hostNames(SOURCE, 'CONNECTED', 'DISCONNECTED'));
     await openPalette(page);
     await page.keyboard.type('Items', { delay: 20 });
+    await waitForPaletteResponse(palette(page));
     await palette(page).getByRole('option', { name: 'Page: Items, Things', exact: true }).waitFor({ timeout: 15_000 });
     await page.keyboard.press(`${mac ? 'Meta' : 'Control'}+Enter`);
     await tabNamed(page, `Items, ${SOURCE}`).waitFor({ timeout: 30_000 });
     await closePalette(page);
     await openPalette(page);
     await page.keyboard.type('home', { delay: 20 });
+    await waitForPaletteResponse(palette(page));
     await palette(page).getByRole('option', { name: 'Command: Home, Window', exact: true }).waitFor({ timeout: 15_000 });
     await page.keyboard.press('Enter');
     await tabNamed(page, 'Home').waitFor({ timeout: 30_000 });

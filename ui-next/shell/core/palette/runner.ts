@@ -2,9 +2,7 @@ import { isObject } from '../tabs/json';
 import { candidateOf, type Cand, type Owner } from './results';
 import { LIMITS, TIMING, type ErrorHook, type Provider, type Scheduler, type SearchScope, type SourceState } from './types';
 
-// Local and remote providers debounce separately but share one in-flight limit (S71, S72).
-// A new request aborts both lanes, keeps eligible old rows inert, and ignores every late answer.
-// A local refresh leaves the current rows usable until that source answers again.
+// Both lanes share a concurrency cap and one deadline. Only a fully settled batch is publishable.
 
 /** A provider that answers asynchronously, with everything the runner needs to ask it and to read what it says. */
 export type AsyncSource = {
@@ -22,7 +20,7 @@ export type Answer = {
   readonly id: string;
   readonly source: AsyncSource;
   readonly state: SourceState;
-  /** The rows of the last answer, read: they answer `query`, which may not be the query of now (they are then pending, and inert). */
+  /** The rows collected for this request. A pending refresh can still hold its previous rows. */
   readonly rows: readonly Cand[];
   readonly query: string;
   /** How many results the provider has in all, when it returned fewer; else `0`. */
@@ -38,8 +36,6 @@ export type Answer = {
   readonly invalid: number;
   /** How long the last request took, in milliseconds. */
   readonly ms: number;
-  /** When it last became pending. */
-  readonly since: number;
   readonly doneAt: number;
 };
 
@@ -47,8 +43,8 @@ export type Request = { readonly query: string; readonly scope: SearchScope };
 
 export type RunnerOptions = {
   readonly scheduler: Scheduler;
-  /** Called after what the sources say changed. */
-  readonly onChange: () => void;
+  /** Called once for a settled batch, including an empty request or a change from forgetting a source. */
+  readonly onSettled: () => void;
   /** Called with a failure of a provider's code that was not an expected one (not a timeout, not an abort). */
   readonly onError: ErrorHook;
 };
@@ -57,34 +53,34 @@ export type Runner = {
   /** The answers, in the order of the sources of the last `begin`. */
   readonly answers: () => readonly Answer[];
   /**
-   * A new request: everything in flight is aborted, the debounce starts again (or not, when `immediate`), and every source is pending. `keep` holds on to the rows the sources of
-   * this request gave before (a new query in the same scope); without it they go (the scope changed). A source that is not in `sources` is dropped.
+   * Supersedes everything in flight. Every source settles within `TIMING.timeout` after the last applicable debounce (no debounce when immediate).
    */
-  readonly begin: (request: Request, sources: readonly AsyncSource[], options: { readonly immediate: boolean; readonly keep: boolean }) => void;
+  readonly begin: (request: Request, sources: readonly AsyncSource[], options: { readonly immediate: boolean }) => void;
   /** Asks one source again at once; `@live` asks every source whose live updates stopped. */
   readonly retry: (id: string) => boolean;
   /** Asks again every source that failed. Returns how many. */
   readonly retryAll: () => number;
-  /** Refreshes one local source. Invalidating makes its rows inert and aborts any current run of that source. */
+  /** Refreshes one local source. Invalidation supersedes its current run; a background refresh does not delay a pending batch. */
   readonly refresh: (id: string, invalidate?: boolean) => boolean;
   /** The sources that `leaving` names are gone (a plugin left, PO1): their requests are aborted, their answers dropped. */
   readonly forget: (leaving: (source: AsyncSource) => boolean) => boolean;
   /** Aborts everything, clears the timers and drops every answer. */
   readonly stop: () => void;
   readonly pending: () => number;
-  /** A source has been pending for the loader's time (1 s). */
-  readonly slow: () => boolean;
   readonly inFlight: () => number;
 };
 
-type Run = { readonly source: AsyncSource; readonly controller: AbortController; readonly generation: number; timer: unknown; finished: boolean };
-type Lane = { readonly delay: number; queue: AsyncSource[]; ready: boolean; timer: unknown };
+type Mode = 'search' | 'retry' | 'refresh';
+type Work = { readonly previous: Answer; readonly mode: Mode; readonly lane?: Lane };
+type Run = { readonly work: Work; readonly controller: AbortController; readonly startedAt: number; timer: unknown };
+type Lane = { readonly delay: number; ready: boolean; timer: unknown };
+type Deadline = { readonly at: number; timer: unknown };
 
 const LIVE_STATES: readonly SourceState[] = ['ready', 'partial', 'limited'];
-const NOWHERE: SearchScope = { plugin: null, chips: [], scope: null, kind: 'all' };
+const NO_SCOPE: SearchScope = { plugin: null, chips: [], scope: null, kind: 'all' };
 const local = ({ provider }: AsyncSource): boolean => provider.plugin === 'host' && provider.local === true;
 
-const blank = (source: AsyncSource, now: number): Answer => ({ id: source.id, source, state: 'idle', rows: [], query: '', limited: 0, partial: false, live: true, message: '', coverage: '', word: '', attempts: 0, invalid: 0, ms: 0, since: now, doneAt: 0 });
+const blank = (source: AsyncSource, query: string): Answer => Object.freeze({ id: source.id, source, state: 'pending', rows: [], query, limited: 0, partial: false, live: true, message: '', coverage: '', word: '', attempts: 0, invalid: 0, ms: 0, doneAt: 0 });
 
 /** What a provider's answer says, read. A list of candidates, or `{ rows, limited?, partial?, live?, message? }`; anything else is a failure of the provider. */
 function normalise(source: AsyncSource, result: unknown): Partial<Answer> {
@@ -121,17 +117,27 @@ const messageOf = (error: unknown, fallback: string): string => {
   return message === '' ? fallback : message;
 };
 
+const failure = (state: 'error' | 'timeout', word: string, message: string): Partial<Answer> =>
+  ({ state, word, message, rows: [], limited: 0, partial: false, live: true, coverage: '', invalid: 0 });
+
+const timeoutOf = (source: AsyncSource, elapsed: number): Partial<Answer> => failure('timeout', 'Timed out', elapsed >= TIMING.timeout
+  ? `${source.title} didn't answer in ${String(TIMING.timeout / 1000)} seconds.`
+  : `${source.title} did not answer.`);
+
 export function createRunner(options: RunnerOptions): Runner {
-  const { scheduler, onChange, onError } = options;
+  const { scheduler, onSettled, onError } = options;
   const answers = new Map<string, Answer>();
-  const sources = new Map<string, AsyncSource>();
-  const runs = new Set<Run>();
-  const localLane: Lane = { delay: TIMING.localDebounce, queue: [], ready: false, timer: undefined };
-  const remoteLane: Lane = { delay: TIMING.debounce, queue: [], ready: false, timer: undefined };
+  const runs = new Map<string, Run>();
+  const queue: Work[] = [];
+  const localLane: Lane = { delay: TIMING.localDebounce, ready: false, timer: undefined };
+  const remoteLane: Lane = { delay: TIMING.debounce, ready: false, timer: undefined };
   const lanes = [localLane, remoteLane];
   let generation = 0;
-  let request: Request = { query: '', scope: NOWHERE };
-  let loader: unknown;
+  let scope = NO_SCOPE;
+  let deadline: Deadline | undefined;
+  let pumping = false;
+
+  const pending = (): number => runs.size + queue.length;
 
   const update = (id: string, patch: Partial<Answer>): void => {
     const current = answers.get(id);
@@ -140,290 +146,331 @@ export function createRunner(options: RunnerOptions): Runner {
     }
   };
 
-  const running = (source: AsyncSource): boolean => {
-    for (const run of runs) {
-      if (run.source === source) {
-        return true;
-      }
-    }
-
-    return false;
-  };
-
   const abort = (run: Run): void => {
-    run.finished = true;
     scheduler.clearTimeout(run.timer);
     run.controller.abort();
   };
 
-  const reset = (): void => {
-    generation += 1;
-    for (const run of runs) {
-      abort(run);
+  const abortRuns = (): void => {
+    if (runs.size > 0) {
+      const cancelled = [...runs.values()];
+      runs.clear();
+      for (const run of cancelled) {
+        abort(run);
+      }
     }
+  };
 
-    runs.clear();
-    scheduler.clearTimeout(loader);
+  const clearQueue = (): void => {
+    queue.length = 0;
     for (const lane of lanes) {
       scheduler.clearTimeout(lane.timer);
-      lane.queue = [];
+      lane.timer = undefined;
       lane.ready = false;
     }
   };
 
-  const startLoader = (): void => {
-    scheduler.clearTimeout(loader);
-    loader = scheduler.setTimeout(() => {
-      if ([...answers.values()].some((answer) => answer.state === 'pending')) {
-        onChange();
-      }
-    }, TIMING.loader + 30);
+  const clearDeadline = (): void => {
+    if (deadline !== undefined) {
+      scheduler.clearTimeout(deadline.timer);
+      deadline = undefined;
+    }
   };
 
-  function pump(): void {
-    while (runs.size < LIMITS.inFlight) {
-      const next = (localLane.ready ? localLane.queue.shift() : undefined) ?? (remoteLane.ready ? remoteLane.queue.shift() : undefined);
-      if (next === undefined) {
-        return;
-      }
+  const reset = (): void => {
+    generation += 1;
+    clearQueue();
+    clearDeadline();
+    answers.clear();
+    abortRuns();
+  };
 
-      start(next, 'search');
+  const complete = ({ work, startedAt }: Run, result: Partial<Answer>, now: number): void => {
+    const { mode, previous } = work;
+    // A background refresh that stays in the same state keeps its place in the status band.
+    const doneAt = mode === 'refresh' && previous.state === result.state ? previous.doneAt : now;
+    update(previous.id, { ms: Math.round(now - startedAt), doneAt, ...result });
+  };
+
+  function expire(cutoff: Deadline, now: number): void {
+    if (deadline !== cutoff) {
+      return;
+    }
+
+    const current = generation;
+    // Completed answers survive. A queued source cannot get another full timeout budget.
+    for (const { previous } of queue) {
+      update(previous.id, { ...timeoutOf(previous.source, 0), ms: 0, doneAt: now });
+    }
+
+    for (const run of runs.values()) {
+      complete(run, timeoutOf(run.work.previous.source, now - run.startedAt), now);
+    }
+
+    clearQueue();
+    clearDeadline();
+    abortRuns();
+    if (generation === current && deadline === undefined) {
+      onSettled();
     }
   }
 
-  function start(source: AsyncSource, mode: 'search' | 'retry' | 'refresh'): void {
-    const run: Run = { source, controller: new AbortController(), generation, timer: undefined, finished: false };
-    runs.add(run);
-    const startedAt = scheduler.now();
-    const query = request.query.trim();
-    const previous = answers.get(source.id);
-    const attempts = (previous?.attempts ?? 0) + (mode === 'retry' ? 1 : 0);
-    if (mode !== 'refresh') {
-      update(source.id, { state: 'pending', attempts });
+  const armDeadline = (delay: number): void => {
+    if (deadline === undefined) {
+      const wait = delay + TIMING.timeout;
+      const cutoff: Deadline = { at: scheduler.now() + wait, timer: undefined };
+      deadline = cutoff;
+      cutoff.timer = scheduler.setTimeout(() => {
+        expire(cutoff, scheduler.now());
+      }, wait);
+    }
+  };
+
+  function pump(): void {
+    if (pumping) {
+      return;
     }
 
-    const finish = (result: Partial<Answer>): void => {
-      if (run.finished) {
+    pumping = true;
+    try {
+      while (queue.length > 0 && runs.size < LIMITS.inFlight && deadline !== undefined && scheduler.now() < deadline.at) {
+        const index = queue.findIndex((work) => work.lane?.ready !== false);
+        const work = queue[index];
+        if (work === undefined) {
+          break;
+        }
+
+        queue.splice(index, 1);
+        start(work, deadline);
+      }
+    } finally {
+      pumping = false;
+    }
+
+    if (deadline !== undefined && pending() === 0) {
+      clearQueue();
+      clearDeadline();
+      onSettled();
+    }
+  }
+
+  function start(work: Work, cutoff: Deadline): void {
+    const { mode, previous } = work;
+    const { id, query, source } = previous;
+    const run: Run = { work, controller: new AbortController(), startedAt: scheduler.now(), timer: undefined };
+    const timeoutAt = Math.min(run.startedAt + TIMING.timeout, cutoff.at);
+    runs.set(id, run);
+    const current = (): boolean => runs.get(id) === run;
+    const finish = (result: Partial<Answer>, now: number): void => {
+      if (!current()) {
         return;
       }
 
-      run.finished = true;
-      scheduler.clearTimeout(run.timer);
-      runs.delete(run);
-      // A request that is no longer the current one is dropped whole: a superseded answer never reaches the list.
-      if (run.generation !== generation) {
-        pump();
-        return;
-      }
-
-      // The answer is in: the provider may let go of whatever it holds for it.
-      run.controller.abort();
-      const now = scheduler.now();
-      // A refresh that stays in the same state keeps its place in the status band.
-      const doneAt = mode === 'refresh' && previous !== undefined && previous.state === result.state ? previous.doneAt : now;
-      update(source.id, { ms: Math.round(now - startedAt), doneAt, query, ...result });
+      runs.delete(id);
+      complete(run, result, now);
+      // Release resources after the answer is recorded. Late answers cannot modify it.
+      abort(run);
       pump();
-      onChange();
     };
 
-    const failed = (state: 'error' | 'timeout', word: string, message: string): void => {
-      finish({ state, word, message, rows: [], limited: 0, partial: false, live: true, coverage: '', invalid: 0 });
+    const timedOut = (now: number): void => {
+      if (now >= cutoff.at) {
+        expire(cutoff, now);
+      } else {
+        finish(timeoutOf(source, now - run.startedAt), now);
+      }
+    };
+
+    // Promise callbacks can run before a due timer. Only accept answers observed before the cutoff.
+    const observedAt = (): number | undefined => {
+      if (!current()) {
+        return undefined;
+      }
+
+      const now = scheduler.now();
+      if (now >= timeoutAt) {
+        timedOut(now);
+        return undefined;
+      }
+
+      return now;
     };
 
     const fail = (error: unknown): void => {
-      if (run.finished || run.generation !== generation) {
+      const now = observedAt();
+      if (now === undefined) {
         return;
       }
 
-      if (mode !== 'refresh' || previous?.state !== 'error') {
-        onError(error, `search() of ${source.id}`);
+      if (mode !== 'refresh' || previous.state !== 'error') {
+        onError(error, `search() of ${id}`);
       }
 
-      failed('error', wordOf(error), messageOf(error, `${source.title} did not answer.`));
+      finish(failure('error', wordOf(error), messageOf(error, `${source.title} did not answer.`)), now);
     };
 
-    run.timer = scheduler.setTimeout(() => {
-      failed('timeout', 'Timed out', `${source.title} didn't answer in ${String(TIMING.timeout / 1000)} seconds.`);
-    }, TIMING.timeout);
+    // An early local run still gets no more than its own timeout.
+    if (timeoutAt < cutoff.at) {
+      run.timer = scheduler.setTimeout(() => {
+        timedOut(scheduler.now());
+      }, TIMING.timeout);
+    }
 
-    let pending: Promise<unknown>;
+    let answer: Promise<unknown>;
     try {
-      pending = Promise.resolve(source.provider.search?.(query, request.scope, run.controller.signal));
+      answer = Promise.resolve(source.provider.search?.(query, scope, run.controller.signal));
     } catch (error) {
       fail(error);
       return;
     }
 
-    pending.then((result) => {
-      if (!run.finished) {
-        finish(normalise(source, result));
+    answer.then((result) => {
+      const now = observedAt();
+      if (now !== undefined) {
+        finish(normalise(source, result), now);
       }
     }).catch(fail);
   }
 
+  const enqueue = (previous: Answer, mode: Mode): void => {
+    update(previous.id, { state: 'pending', attempts: previous.attempts + (mode === 'retry' ? 1 : 0) });
+    queue.push({ previous, mode });
+  };
+
+  const startQueued = (): void => {
+    if (queue.length > 0) {
+      armDeadline(0);
+      pump();
+    }
+  };
+
+  const retryWhere = (select: (answer: Answer) => boolean): number => {
+    let count = 0;
+    for (const answer of answers.values()) {
+      if (answer.state !== 'pending' && select(answer)) {
+        enqueue(answer, 'retry');
+        count += 1;
+      }
+    }
+
+    if (count > 0) {
+      startQueued();
+    }
+
+    return count;
+  };
+
   return {
-    answers: () => [...sources.values()].flatMap((source) => answers.get(source.id) ?? []),
+    answers: () => [...answers.values()],
 
-    begin: (next, list, { immediate, keep }) => {
+    begin: (next, list, { immediate }) => {
+      const current = generation + 1;
       reset();
-      request = next;
-      sources.clear();
-      for (const source of list) {
-        sources.set(source.id, source);
-      }
-
-      for (const id of [...answers.keys()]) {
-        if (!keep || !sources.has(id)) {
-          answers.delete(id);
-        }
-      }
-
-      if (list.length === 0) {
-        onChange();
+      if (generation !== current) {
         return;
       }
 
-      const now = scheduler.now();
-      for (const source of list) {
-        answers.set(source.id, Object.freeze({ ...(answers.get(source.id) ?? blank(source, now)), source, state: 'pending', since: now }));
-        const lane = local(source) ? localLane : remoteLane;
-        lane.queue.push(source);
+      if (list.length === 0) {
+        onSettled();
+        return;
       }
 
+      scope = next.scope;
+      const query = next.query.trim();
+      for (const source of list) {
+        const answer = blank(source, query);
+        answers.set(source.id, answer);
+        const lane = local(source) ? localLane : remoteLane;
+        queue.push({ previous: answer, mode: 'search', lane });
+      }
+
+      let debounce = 0;
       for (const lane of lanes) {
-        if (lane.queue.length > 0) {
+        if (queue.some((work) => work.lane === lane)) {
+          const delay = immediate ? 0 : lane.delay;
+          debounce = Math.max(debounce, delay);
           lane.timer = scheduler.setTimeout(() => {
             lane.ready = true;
             pump();
-          }, immediate ? 0 : lane.delay);
+          }, delay);
         }
       }
 
-      startLoader();
-      onChange();
+      armDeadline(debounce);
     },
 
-    retry: function retry(id: string): boolean {
-      if (id === '@live') {
-        let any = false;
-        for (const answer of [...answers.values()]) {
-          if (!answer.live && LIVE_STATES.includes(answer.state)) {
-            any = retry(answer.id) || any;
-          }
-        }
+    retry: (id) => retryWhere(id === '@live'
+      ? (answer) => !answer.live && LIVE_STATES.includes(answer.state)
+      : (answer) => answer.id === id) > 0,
+    retryAll: () => retryWhere(({ state }) => state === 'error' || state === 'timeout'),
 
-        return any;
-      }
-
-      const source = sources.get(id);
-      if (source === undefined || !answers.has(id) || running(source)) {
-        return false;
-      }
-
-      update(id, { since: scheduler.now() });
-      startLoader();
-      start(source, 'retry');
-      onChange();
-      return true;
-    },
-
-    retryAll: () => {
-      let count = 0;
-      for (const answer of [...answers.values()]) {
-        const source = sources.get(answer.id);
-        if ((answer.state === 'error' || answer.state === 'timeout') && source !== undefined && !running(source)) {
-          update(answer.id, { since: scheduler.now() });
-          start(source, 'retry');
-          count += 1;
-        }
-      }
-
-      if (count > 0) {
-        startLoader();
-        onChange();
-      }
-
-      return count;
-    },
     refresh: (id, invalidate) => {
       const answer = answers.get(id);
-      if (answer === undefined || !local(answer.source)) {
+      if (answer === undefined || !local(answer.source) || (!invalidate && pending() > 0)) {
         return false;
       }
 
-      if (invalidate) {
-        for (const run of runs) {
-          if (run.source === answer.source) {
-            abort(run);
-            runs.delete(run);
-            break;
-          }
-        }
-
-        if (!localLane.queue.includes(answer.source)) {
-          localLane.queue.unshift(answer.source);
-        }
-
-        update(id, { state: 'pending', since: scheduler.now() });
-        pump();
-        startLoader();
-        onChange();
+      const run = runs.get(id);
+      if (answer.state === 'pending' && run === undefined) {
+        // Already queued: it will read the new context when it starts.
         return true;
       }
 
-      if (answer.state === 'pending' || runs.size >= LIMITS.inFlight || running(answer.source)) {
-        return false;
+      enqueue(answer, invalidate ? 'search' : 'refresh');
+      if (run !== undefined) {
+        runs.delete(id);
+        abort(run);
       }
 
-      start(answer.source, 'refresh');
+      startQueued();
       return true;
     },
 
     forget: (leaving) => {
-      let any = false;
-      for (const run of [...runs]) {
-        if (leaving(run.source)) {
-          abort(run);
-          runs.delete(run);
-          any = true;
+      const cancelled: Run[] = [];
+      let removed = false;
+      for (const [id, answer] of answers) {
+        if (leaving(answer.source)) {
+          answers.delete(id);
+          removed = true;
+          const run = runs.get(id);
+          if (run !== undefined) {
+            runs.delete(id);
+            cancelled.push(run);
+          }
         }
       }
 
-      for (const lane of lanes) {
-        lane.queue = lane.queue.filter((source) => !leaving(source));
+      if (!removed) {
+        return false;
       }
 
-      for (const source of [...sources.values()]) {
-        if (leaving(source)) {
-          sources.delete(source.id);
-          answers.delete(source.id);
-          any = true;
+      for (let index = queue.length - 1; index >= 0; index -= 1) {
+        const work = queue[index];
+        if (work !== undefined && !answers.has(work.previous.id)) {
+          queue.splice(index, 1);
         }
       }
 
-      if ([...answers.values()].every((answer) => answer.state !== 'pending')) {
-        scheduler.clearTimeout(loader);
+      const current = generation;
+      const before = deadline;
+      for (const run of cancelled) {
+        abort(run);
       }
 
-      if (any) {
-        pump();
-        onChange();
+      if (generation === current) {
+        if (before === undefined && deadline === undefined) {
+          onSettled();
+        } else {
+          pump();
+        }
       }
 
-      return any;
+      return true;
     },
 
-    stop: () => {
-      reset();
-      answers.clear();
-      sources.clear();
-    },
-
-    pending: () => [...answers.values()].filter((answer) => answer.state === 'pending').length,
-    slow: () => {
-      const now = scheduler.now();
-      return [...answers.values()].some((answer) => answer.state === 'pending' && now - answer.since >= TIMING.loader);
-    },
+    stop: reset,
+    pending,
     inFlight: () => runs.size,
   };
 }

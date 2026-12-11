@@ -40,7 +40,7 @@ export const kindOfPrefix = (character: string): PaletteKind | undefined => KIND
 /** The sections the host owns, in the order they lead when they match equally well (SE1: Recent, Tabs, Go to, Commands, Settings, then one section per plugin source). */
 export type BuiltinSection = 'tabs' | 'goto' | 'commands' | 'settings';
 
-/** A section of a plugin's own: one heading and its rows. A provider that answers asynchronously always has one (S68: a late answer must not move an actionable row). */
+/** A section of a plugin's own: one heading and its rows. An asynchronous provider always has one (S68). */
 export type CustomSection = {
   /** Unique within the plugin; the model prefixes it with the plugin's id, so two plugins never share a section. */
   readonly id: string;
@@ -161,7 +161,7 @@ export type ProviderAnswer = {
  * A source of results, registered by the host (`plugin: 'host'`) or by a plugin. It has exactly one of the two ways to answer:
  *
  * - `match(query, scope)`: SYNCHRONOUS, for a small set that is already in memory (open tabs, a plugin's pages, commands, settings). It returns the candidates that could answer the
- *   query; the model scores, filters and ranks them, so a provider may return its whole list and ignore the query. It runs on every keystroke and must be cheap.
+ *   query; the model scores, filters and ranks them, so a provider may return its whole list and ignore the query. It runs when the model composes a new frame and must be cheap.
  * - `search(query, scope, signal)`: ASYNCHRONOUS and cancellable, for a set that is too large to hold or that lives elsewhere (the objects of a connection). The provider does its own
  *   matching and returns the best candidates in order. The model debounces it, aborts it when the query changes, bounds what it returns, and contains its failures.
  */
@@ -219,10 +219,8 @@ export const TIMING = Object.freeze({
   debounce: 150,
   /** Coalesce quick keystrokes without waiting for the remote-provider debounce. */
   localDebounce: 24,
-  /** An asynchronous provider that has not answered by then has failed (S71). */
+  /** The time an asynchronous batch may spend answering after debounce (S71). */
   timeout: 5000,
-  /** The loader appears after this long (ch 05: progress is shown only for work that lasts more than a second). */
-  loader: 1000,
   /** The result sentence is announced once the results have been still this long (S86). */
   announce: 450,
 });
@@ -262,7 +260,7 @@ export type Row = {
   readonly availability: Availability;
   /** What the trailing slot says of the state: `Unavailable`, `Degraded`, or for a source `Searching…`, `Timed out`; empty for a row that is available. */
   readonly word: string;
-  /** The row answers an earlier query and its source has not answered this one: it stays where it is, undimmed, and does nothing until the answer comes (S71). */
+  /** The row's own action is running. A retained search frame is gated separately by `frameCurrent`. */
   readonly inert: boolean;
   /** The step `→` and the row's `›` take inward (S69); absent for a row that cannot be searched inside, and for one that cannot open. */
   readonly into: Into | undefined;
@@ -369,11 +367,17 @@ export type PaletteState = {
   /** The chip that is selected, for the keyboard (`←` from the input), or `-1`. */
   readonly chip: number;
   readonly composing: boolean;
+  /** The input that produced the visible frame. It may lag the editable `query`. */
+  readonly frameQuery: string;
+  /** Identifies the visible frame, so gestures from an older rendering cannot act on its replacement. */
+  readonly frameRevision: number;
+  /** The visible rows can be used. Retained results and IME drafts are display-only. */
+  readonly frameCurrent: boolean;
   /** The source sections, in order for the grouped view. */
   readonly sections: readonly Section[];
   /** Rows in visual and keyboard order. A typed All query ranks rows across sections. */
   readonly rows: readonly Row[];
-  /** The row `Enter` acts on: the id, its place in `rows` and the row, or `''`, `-1` and `undefined` when there is none. */
+  /** The selected row in the visible frame. Enter can use it only while the frame is current. */
   readonly active: string;
   readonly activeIndex: number;
   /** The user moved to the active row (an arrow key, the pointer). It is then kept by id while the list changes and nothing above it moves; until then it is the first row that can be opened. */
@@ -383,8 +387,6 @@ export type PaletteState = {
   readonly total: number;
   /** A source has not answered. */
   readonly searching: boolean;
-  /** A source has been pending for the loader's time (1 s). */
-  readonly slow: boolean;
   /** The runs beyond the three the status band shows: they fold into one `+N` that opens the Sources list (S72). */
   readonly folded: number;
   readonly sources: readonly Source[];
@@ -418,6 +420,8 @@ export type KeyInput = ModifierEvent & {
   /** An IME composition is in progress. */
   readonly isComposing?: boolean | undefined;
   readonly repeat?: boolean | undefined;
+  /** The revision drawn when the key was pressed, for keys that use a row. */
+  readonly frameRevision?: number | undefined;
   /** Where the key went: the input, or a chip. */
   readonly target?: 'input' | 'chip' | undefined;
   /** The chip, when the target is one. */
@@ -434,7 +438,7 @@ export type PaletteSeam = {
   /** Places open through the tab model (S64): `open` with `source: 'search'`, and `activate` for a tab's own row. */
   readonly open: (destination: Destination, options: OpenOptions) => OpenResult;
   readonly activate?: ((id: TabId) => TabResult) | undefined;
-  /** Resolves and opens an indexed place only while its activation and navigation origin still apply. */
+  /** Resolves an indexed place and calls `current` immediately before committing its navigation. */
   readonly openDeferred?: ((ref: string, options: OpenOptions, signal: AbortSignal, current: () => boolean) => Promise<OpenResult | undefined>) | undefined;
   /** Runs a command of the host's registry. Revalidated by the host immediately before it runs. */
   readonly run?: ((command: CommandRef, context: { readonly source: 'palette' }) => CommandOutcome | Promise<CommandOutcome>) | undefined;

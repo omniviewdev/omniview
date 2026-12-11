@@ -43,6 +43,7 @@ import { readTarget } from '../contract/sidebarTargets';
 import type { ContributionV1, FrameV1, PanelHostV1, SidebarNodeV1 } from '../contract/v1';
 import { laneNameOf, type ConnectionNames } from './connectionName';
 import type { HostConnections } from './connections';
+import type { HostConnection } from './connections/types';
 import { faceOf } from './connections/words';
 import { connectionOf, routeKey, type PluginSource } from './contributions';
 import { allHostPages, openHostPage } from './hostPages';
@@ -55,6 +56,28 @@ import { observedResourceSource, refreshObservedResources, type ObservedRankingC
 import type { TabNavigation } from './useViewNavigation';
 
 type Ready = Extract<PluginEntry, { readonly phase: 'ready' }>;
+
+function lostConnection(previous: readonly HostConnection[], next: readonly HostConnection[]): boolean {
+  if (previous === next) {
+    return false;
+  }
+
+  const connected = new Map<string, Set<string>>();
+  for (const row of next) {
+    if (row.state !== 'connected') {
+      continue;
+    }
+
+    const keys = connected.get(row.plugin);
+    if (keys === undefined) {
+      connected.set(row.plugin, new Set([row.key]));
+    } else {
+      keys.add(row.key);
+    }
+  }
+
+  return previous.some(row => row.state === 'connected' && !connected.get(row.plugin)?.has(row.key));
+}
 
 // The host's side of the command palette (ui-next/shell/core/palette is the model, ui-next/shell/palette draws it): the sources the host registers, the commands it can run, what the palette opens
 // with, and what it keeps up to date while the window lives. The model is plugin-agnostic and so is this: what a plugin is called, where its pages are and whether a route can open all come from
@@ -825,8 +848,8 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
 
   const withdraw = (plugin: string): void => {
     // The host's own sources are registered under this id too, and no plugin's leaving may take them.
-    if (registered.delete(plugin) && plugin !== OWN.plugin) {
-      store.removePlugin(plugin);
+    if (registered.delete(plugin) && plugin !== OWN.plugin && !store.removePlugin(plugin)) {
+      store.invalidate();
     }
   };
 
@@ -938,20 +961,34 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     attached += 1;
     syncProviders();
     let shown = activeRoute(tabs);
+    let inventory = plugins.getSnapshot();
+    const connections = deps.connections?.store;
+    let roster = connections?.getSnapshot().connections ?? [];
     remember(shown);
     const stops = [
+      // Invalidate context-dependent evidence before tab or connection listeners publish their new state.
+      ...(deps.resources === undefined ? [] : [refreshObservedResources(store, deps.resources.context)]),
       tabs.subscribe(() => {
         const route = activeRoute(tabs);
         const moved = route !== shown;
         if (moved) {
           shown = route;
+          refresh({ route });
           remember(route);
+        } else {
+          refresh();
         }
-
-        refresh(moved ? { route } : undefined);
       }),
       // A place the plugins could not describe when it was remembered (a window restored before they had loaded) is remembered again once they do.
       plugins.subscribe(() => {
+        const previous = inventory;
+        inventory = plugins.getSnapshot();
+        // Host-owned results can belong to plugins with no palette provider of their own.
+        if (store.getSnapshot().open && previous.some(entry => entry.phase === 'ready' && !registered.has(entry.id) &&
+          !inventory.some(next => next.id === entry.id && next.phase === 'ready' && next.contribution === entry.contribution))) {
+          store.invalidate();
+        }
+
         syncProviders();
         remember(activeRoute(tabs));
         refresh();
@@ -961,9 +998,16 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
         refresh(); 
       })]),
       // A connection that connects, fails or appears while the palette is open changes its rows: the state each says.
-      ...(deps.connections === undefined ? [] : [deps.connections.store.subscribe(refresh)]),
+      ...(connections === undefined ? [] : [connections.subscribe(() => {
+        const previous = roster;
+        roster = connections.getSnapshot().connections;
+        if (store.getSnapshot().open && lostConnection(previous, roster)) {
+          store.invalidate();
+        } else {
+          refresh();
+        }
+      })]),
       ...(frames === undefined ? [] : [frames.subscribe(refresh)]),
-      ...(deps.resources === undefined ? [] : [refreshObservedResources(store, deps.resources.context)]),
     ];
     return () => {
       for (const stop of stops) {

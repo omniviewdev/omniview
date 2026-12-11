@@ -134,7 +134,7 @@ describe('observed resources through the host palette', () => {
     }
   });
 
-  it('shows progress for a delayed observed search and keeps a real failure retryable', async () => {
+  it('keeps the band quiet for a delayed observed search and keeps a real failure retryable', async () => {
     const late = deferred<unknown>();
     const search = vi.fn<ObservedResourceTransport['search']>(async () => searchAnswer([hit('pump', 'pump')]))
       .mockImplementationOnce(async () => late.promise);
@@ -147,13 +147,12 @@ describe('observed resources through the host palette', () => {
     expect(search).toHaveBeenCalledOnce();
     expect(band()).toBeEmptyDOMElement();
     await advance(101);
-    expect(band()).toHaveTextContent(/^Searching…$/);
+    expect(band()).toBeEmptyDOMElement();
 
     await act(async () => {
       late.reject(new Error('Search transport failed'));
     });
     expect(band()).toHaveTextContent('Resources: Unavailable');
-    expect(band()).not.toHaveTextContent('Searching…');
     fireEvent.click(screen.getByRole('button', { name: 'Retry Omniview · Resources' }));
     await advance(0);
     expect(screen.getByRole('option', { name: /^Resource: pump,/ })).toBeVisible();
@@ -410,12 +409,12 @@ describe('observed resources through the host palette', () => {
     query('pump');
     await advance(40);
     expect(remote).not.toHaveBeenCalled();
+    await advance(150);
+    expect(remote).toHaveBeenCalledOnce();
     if (explicit) {
       fireEvent.keyDown(input(), { key: 'ArrowDown' });
     }
 
-    await advance(150);
-    expect(remote).toHaveBeenCalledOnce();
     item = hit('replacement', 'pump');
     await advance(1100);
     expect(search).toHaveBeenCalledTimes(2);

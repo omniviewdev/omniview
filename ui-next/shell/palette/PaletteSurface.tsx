@@ -1,7 +1,7 @@
 import { Icon, Tabs, searchDomId as domId } from '@omniviewdev/kit';
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { platformOf } from '../core/chords';
-import { KINDS, type Focus, type KeyInput, type PaletteKind, type PaletteState, type Section } from '../core/palette';
+import { KINDS, type Focus, type KeyInput, type PaletteKind, type Section } from '../core/palette';
 import { Band } from './Band';
 import { Chips } from './Chips';
 import { usePalette } from './context';
@@ -27,7 +27,7 @@ function rowIdOf(target: EventTarget): string | undefined {
 }
 
 /** The model's `KeyInput` for a key pressed in the input or on a chip. */
-function keyInputOf(event: KeyboardEvent, target: 'input' | 'chip', index: number | undefined): KeyInput {
+function keyInputOf(event: KeyboardEvent, target: 'input' | 'chip', index: number | undefined, frameRevision: number): KeyInput {
   const { currentTarget } = event;
   const field = currentTarget instanceof HTMLInputElement ? currentTarget : undefined;
   const collapsed = field !== undefined && field.selectionStart === field.selectionEnd;
@@ -41,14 +41,21 @@ function keyInputOf(event: KeyboardEvent, target: 'input' | 'chip', index: numbe
     repeat: event.repeat,
     target,
     index,
+    frameRevision,
     caret: field === undefined ? undefined : { atStart: collapsed && field.selectionStart === 0, atEnd: collapsed && field.selectionEnd === field.value.length },
   };
 }
 
-type GroupProps = { readonly rows: Section['rows']; readonly section?: Section; readonly state: PaletteState; readonly prefix: string };
+type GroupProps = {
+  readonly rows: Section['rows'];
+  readonly section?: Section;
+  readonly active: string;
+  readonly current: boolean;
+  readonly prefix: string;
+};
 
 /** Rows in shared columns, with a named group when they belong to one section. */
-function Group({ rows, section, state, prefix }: GroupProps) {
+function Group({ rows, section, active, current, prefix }: GroupProps) {
   const trailing = rows.map((row): Trailing | undefined => trailingOf(row));
   const headingId = section === undefined || section.title === '' ? undefined : domId(prefix, `heading|${section.id}`);
   return (
@@ -67,7 +74,7 @@ function Group({ rows, section, state, prefix }: GroupProps) {
         data-meta={trailing.some((one) => one !== undefined) ? '' : undefined}
       >
         {rows.map((row, index) => (
-          <PaletteRow key={row.id} row={row} id={domId(prefix, row.id)} active={row.id === state.active} trailing={trailing[index]} />
+          <PaletteRow key={row.id} row={row} id={domId(prefix, row.id)} active={row.id === active} current={current} trailing={trailing[index]} />
         ))}
       </div>
     </div>
@@ -87,6 +94,8 @@ export function PaletteSurface() {
   const caret = useRef<'start' | 'end' | null>(null);
   /** Where the pointer was last seen: a move to a row counts only when the pointer really moved (the mock: a list that scrolls under a still pointer must not steal the keyboard's row). */
   const pointer = useRef({ x: -1, y: -1 });
+  // A pointer can press one frame and release after another one reuses the same row.
+  const press = useRef<{ readonly id: string; readonly revision: number } | undefined>(undefined);
 
   // Mounting is opening: the element that has the focus is remembered, the dialog goes modal, and the input takes the keyboard. Leaving gives the focus back once the dialog is gone (a modal
   // that is still there would keep the rest of the window inert).
@@ -133,7 +142,9 @@ export function PaletteSurface() {
 
     if (reveal.current) {
       reveal.current = false;
-      document.getElementById(domId(ids, state.active))?.scrollIntoView({ block: 'nearest' });
+      if (state.frameCurrent) {
+        document.getElementById(domId(ids, state.active))?.scrollIntoView({ block: 'nearest' });
+      }
     }
   });
 
@@ -152,16 +163,14 @@ export function PaletteSurface() {
   };
 
   const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-    const keyed = keyInputOf(event, 'input', undefined);
+    const keyed = keyInputOf(event, 'input', undefined, state.frameRevision);
     const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
     // Home and End are the caret's while there is somewhere for it to go; where it has none (an empty input, or the caret already at that end) they go on to the first and the last row.
     if (plain && keyed.isComposing !== true && (event.key === 'Home' || event.key === 'End')) {
       const there = event.key === 'Home' ? keyed.caret?.atStart : keyed.caret?.atEnd;
-      const { rows } = store.getSnapshot();
-      if (there === true && rows.length > 0) {
+      if (there === true && state.frameCurrent && state.rows.length > 0) {
         event.preventDefault();
-        reveal.current = true;
-        store.move(event.key === 'Home' ? -rows.length : rows.length, { wrap: false });
+        reveal.current = store.move(event.key === 'Home' ? -state.rows.length : state.rows.length, { wrap: false, frameRevision: state.frameRevision });
       }
 
       return;
@@ -170,7 +179,7 @@ export function PaletteSurface() {
     const outcome = store.key(keyed);
     if (outcome.handled) {
       event.preventDefault();
-      reveal.current = Object.hasOwn(MOVING, event.key);
+      reveal.current = state.frameCurrent && Object.hasOwn(MOVING, event.key) && store.getSnapshot().active !== state.active;
     }
 
     if (outcome.focus !== undefined) {
@@ -179,7 +188,7 @@ export function PaletteSurface() {
   };
 
   const onChipKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
-    const outcome = store.key(keyInputOf(event, 'chip', index));
+    const outcome = store.key(keyInputOf(event, 'chip', index, state.frameRevision));
     if (outcome.handled) {
       event.preventDefault();
     } else if (isPrintable(event)) {
@@ -201,29 +210,39 @@ export function PaletteSurface() {
     pointer.current = { x: event.clientX, y: event.clientY };
     const id = moved ? rowIdOf(event.target) : undefined;
     if (id !== undefined) {
-      store.focus(id);
+      store.focus(id, state.frameRevision);
     }
   };
 
-  const onListClick = (event: MouseEvent<HTMLDivElement>): void => {
+  const clickedRow = (event: MouseEvent<HTMLDivElement>): string | undefined => {
     const id = rowIdOf(event.target);
+    const pressed = press.current;
+    press.current = undefined;
+    // Keyboard and assistive technology can click without a preceding pointer press.
+    return event.detail === 0 || (pressed?.id === id && pressed?.revision === state.frameRevision) ? id : undefined;
+  };
+
+  const onListClick = (event: MouseEvent<HTMLDivElement>): void => {
+    const id = clickedRow(event);
     if (id === undefined) {
       return;
     }
 
     if (event.target instanceof Element && event.target.closest('[data-palette-drill]') !== null) {
-      store.enter(id);
+      store.enter(id, state.frameRevision);
       return;
     }
 
-    store.activate(id, event.nativeEvent);
+    store.activate(id, event.nativeEvent, state.frameRevision);
   };
 
   const onListAuxClick = (event: MouseEvent<HTMLDivElement>): void => {
-    const id = rowIdOf(event.target);
-    if (id !== undefined && event.button === 1) {
-      event.preventDefault();
-      store.activate(id, 'background');
+    if (event.button === 1) {
+      const id = clickedRow(event);
+      if (id !== undefined) {
+        event.preventDefault();
+        store.activate(id, 'background', state.frameRevision);
+      }
     }
   };
 
@@ -231,7 +250,7 @@ export function PaletteSurface() {
   const panelId = domId(ids, 'kinds-panel');
   const kindBase = domId(ids, 'kinds');
   const sources = state.view === 'sources';
-  const ranked = state.total > 0 && state.kind === 'all' && state.query.trim() !== '';
+  const ranked = state.total > 0 && state.kind === 'all' && state.frameQuery.trim() !== '';
   const active = state.rows[state.activeIndex];
   const note = noteText(state.note);
   return (
@@ -291,7 +310,7 @@ export function PaletteSurface() {
           aria-haspopup="listbox"
           aria-expanded="true"
           aria-controls={listId}
-          aria-activedescendant={active === undefined ? undefined : domId(ids, active.id)}
+          aria-activedescendant={!state.frameCurrent || active === undefined ? undefined : domId(ids, active.id)}
           autoComplete="off"
           autoCapitalize="off"
           spellCheck={false}
@@ -327,7 +346,7 @@ export function PaletteSurface() {
         </div>
         <div className={styles.results} id={panelId} role="tabpanel" aria-labelledby={`${kindBase}-tab-${state.kind}`} data-palette-part="results">
           {note === '' ? null : (
-            <p className={styles.note} data-palette-part="note">
+            <p className={styles.note} aria-hidden={!state.frameCurrent || undefined} data-palette-part="note">
               {note}
             </p>
           )}
@@ -337,27 +356,34 @@ export function PaletteSurface() {
             id={listId}
             role="listbox"
             aria-label={sources ? 'Sources' : 'Results'}
-            aria-busy={state.searching}
+            aria-busy={!state.frameCurrent || state.searching}
             onClick={onListClick}
             onAuxClick={onListAuxClick}
+            onPointerDown={(event) => {
+              const id = rowIdOf(event.target);
+              press.current = id === undefined || !state.frameCurrent ? undefined : { id, revision: state.frameRevision };
+            }}
+            onPointerCancel={() => {
+              press.current = undefined;
+            }}
             onMouseDown={(event) => {
               // A press on a row must not take the focus from the input.
               event.preventDefault();
             }}
             onPointerMove={onPointerMove}
           >
-            {ranked ? <Group rows={state.rows} state={state} prefix={ids} /> : state.sections.map((section) => (
-              <Group key={section.id} rows={section.rows} section={section} state={state} prefix={ids} />
+            {ranked ? <Group rows={state.rows} active={state.active} current={state.frameCurrent} prefix={ids} /> : state.sections.map((section) => (
+              <Group key={section.id} rows={section.rows} section={section} active={state.active} current={state.frameCurrent} prefix={ids} />
             ))}
           </div>
         </div>
         <Band
           state={state}
           onRetry={(source) => {
-            store.retry(source);
+            store.retry(source, state.frameRevision);
           }}
           onSources={() => {
-            store.showSources();
+            store.showSources(state.frameRevision);
           }}
           onResults={() => {
             store.showResults();
