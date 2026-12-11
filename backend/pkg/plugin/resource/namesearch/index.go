@@ -42,15 +42,36 @@ type Document struct {
 	Signals    Signals
 }
 
-// Query applies inline qualifiers, then orders matches. Context is a ranking
-// preference. Filter is an additional hard filter. Allow can enforce caller
-// policy on opaque IDs; it must not reenter the index during a search.
+// Profile selects the tie-breaking rules after text-match quality.
+type Profile uint8
+
+const (
+	// BaselineProfile uses the folded Context and document Signals.
+	BaselineProfile Profile = iota
+	// HostContextProfile prefers the current route and scope, without Signals.
+	HostContextProfile
+)
+
+// HostContext is an optional, byte-exact ranking preference. Plugin and
+// Connection must both be set to prefer their route. Scope matches a
+// document's Namespace only within that route. Aliases never match.
+type HostContext struct {
+	Plugin     string
+	Connection string
+	Scope      string
+}
+
+// Query applies inline qualifiers and Filter as hard filters, then ranks
+// matches by Profile. Only the selected profile's preference is used.
+// Allow can enforce caller policy; it must not reenter the index.
 type Query struct {
-	Text    string
-	Limit   int
-	Context Context
-	Filter  Context
-	Allow   func(id string) bool
+	Text        string
+	Limit       int
+	Context     Context
+	Filter      Context
+	Allow       func(id string) bool
+	Profile     Profile
+	HostContext HostContext
 }
 
 // Tier identifies the strongest textual evidence for a hit.
@@ -122,9 +143,18 @@ func foldFacet(s string) string {
 	return fold(s)
 }
 
+type facetSpelling uint8
+
+const (
+	foldedSpelling facetSpelling = iota
+	exactSpelling
+	otherSpelling
+)
+
 type facetKey struct {
-	field field
-	value string
+	field    field
+	spelling facetSpelling
+	value    string
 }
 
 type entry struct {
@@ -183,6 +213,14 @@ func prepare(d Document, previous *entry) (entry, bool) {
 	return e, true
 }
 
+func documentHostContext(d *Document) HostContext {
+	return HostContext{Plugin: d.Plugin, Connection: d.Connection, Scope: d.Namespace}
+}
+
+func (e *entry) foldedHostContext() HostContext {
+	return HostContext{Plugin: e.primary[pluginField], Connection: e.primary[connectionField], Scope: e.primary[namespaceField]}
+}
+
 func (e *entry) has(f field, value string) bool {
 	return e.primary[f] == value || e.aliases[f] == value
 }
@@ -202,6 +240,9 @@ type Index struct {
 	terms   radix
 	grams   map[uint64]*posting
 	facets  map[facetKey]*posting
+	// Canonical primary values already store the exact spelling. Keep the
+	// original route values only for slots where folding changed them.
+	routeSpellings map[uint32]HostContext
 }
 
 func New() *Index {
@@ -230,14 +271,15 @@ func (i *Index) Upsert(d Document) bool {
 		}
 		return false
 	}
+	route := documentHostContext(&d)
 	if exists {
-		i.replace(n, old, &e)
+		i.replace(n, old, &e, route)
 		return true
 	}
-	return i.insert(&e)
+	return i.insert(&e, route)
 }
 
-func (i *Index) replace(n uint32, old, e *entry) {
+func (i *Index) replace(n uint32, old, e *entry, route HostContext) {
 	if old.name != e.name {
 		i.changeName(n, old.name, false)
 		i.changeName(n, e.name, true)
@@ -248,11 +290,11 @@ func (i *Index) replace(n uint32, old, e *entry) {
 	} else {
 		e.terms = old.terms
 	}
-	if old.primary != e.primary || old.aliases != e.aliases {
-		i.changeFacets(n, old, false)
-		i.changeFacets(n, e, true)
+	if previousRoute := i.hostContext(n, old); old.primary != e.primary || old.aliases != e.aliases || previousRoute != route {
+		i.changeFacets(n, old, previousRoute, false)
+		i.changeFacets(n, e, route, true)
 	}
-	if compareEntries(old, e) == 0 {
+	if compareEntries(old, e, BaselineProfile) == 0 {
 		*old = *e
 		return
 	}
@@ -261,7 +303,7 @@ func (i *Index) replace(n uint32, old, e *entry) {
 	i.addRank(n)
 }
 
-func (i *Index) insert(e *entry) bool {
+func (i *Index) insert(e *entry, route HostContext) bool {
 	var n uint32
 	if last := len(i.free) - 1; last >= 0 {
 		n = i.free[last]
@@ -279,7 +321,7 @@ func (i *Index) insert(e *entry) bool {
 	i.addRank(n)
 	i.changeName(n, e.name, true)
 	i.changeTerms(n, e.terms, true)
-	i.changeFacets(n, e, true)
+	i.changeFacets(n, e, route, true)
 	return true
 }
 
@@ -298,7 +340,7 @@ func (i *Index) remove(n uint32) {
 	e := &i.entries[n]
 	i.changeName(n, e.name, false)
 	i.changeTerms(n, e.terms, false)
-	i.changeFacets(n, e, false)
+	i.changeFacets(n, e, i.hostContext(n, e), false)
 	delete(i.byID, e.id)
 	i.removeRank(n)
 	clear(i.entries[n : n+1])
@@ -320,15 +362,54 @@ func (i *Index) changeTerms(id uint32, terms []string, add bool) {
 	}
 }
 
-func (i *Index) changeFacets(id uint32, e *entry, add bool) {
+func (i *Index) changeFacets(id uint32, e *entry, raw HostContext, add bool) {
 	for f := range e.primary {
 		if v := e.primary[f]; v != "" {
-			changePosting(i.facets, facetKey{field(f), v}, id, add)
+			changePosting(i.facets, facetKey{field(f), foldedSpelling, v}, id, add)
 		}
 		if v := e.aliases[f]; v != "" {
-			changePosting(i.facets, facetKey{field(f), v}, id, add)
+			changePosting(i.facets, facetKey{field(f), foldedSpelling, v}, id, add)
 		}
 	}
+	i.changeHostFacets(id, e, raw, add)
+}
+
+func (i *Index) hostContext(id uint32, e *entry) HostContext {
+	if raw, ok := i.routeSpellings[id]; ok {
+		return raw
+	}
+	return e.foldedHostContext()
+}
+
+// Exact affinity reuses the folded posting for canonical primary values.
+// Exclude aliases and different spellings from that posting, and index
+// noncanonical spellings separately so a query can still prefer them.
+func (i *Index) changeHostFacets(id uint32, e *entry, raw HostContext, add bool) {
+	values := [...]string{raw.Plugin, raw.Connection, raw.Scope}
+	var changedSpelling bool
+	for n, f := range [...]field{pluginField, connectionField, namespaceField} {
+		if value, folded := values[n], e.primary[f]; value != folded {
+			changedSpelling = true
+			changePosting(i.facets, facetKey{f, exactSpelling, value}, id, add)
+			if folded != "" {
+				changePosting(i.facets, facetKey{f, otherSpelling, folded}, id, add)
+			}
+		}
+		if alias := e.aliases[f]; alias != "" {
+			changePosting(i.facets, facetKey{f, otherSpelling, alias}, id, add)
+		}
+	}
+	if !changedSpelling {
+		return
+	}
+	if !add {
+		delete(i.routeSpellings, id)
+		return
+	}
+	if i.routeSpellings == nil {
+		i.routeSpellings = make(map[uint32]HostContext)
+	}
+	i.routeSpellings[id] = raw
 }
 
 func changePosting[K comparable](m map[K]*posting, key K, id uint32, add bool) {

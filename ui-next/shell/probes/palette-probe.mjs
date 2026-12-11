@@ -207,16 +207,37 @@ function compareScene(where, scene, mock, shell) {
   if (mock.note.length > 0) near('note', first(mock, 'note'), first(shell, 'note'));
   else if (shell.note.length > 0) problems.push('the shell draws a note the mock does not');
 
-  // The first group: its heading, and its first row with the columns the rows of a group share.
-  near('group 1', first(mock, 'group'), first(shell, 'group'), [0, 1, 2]);
-  near('heading 1', first(mock, 'label'), first(shell, 'label'));
-  near('row 1', first(mock, 'row'), first(shell, 'row'));
-  near('row 1 glyph', first(mock, 'rowIcon'), first(shell, 'rowIcon'));
-  // The name's width and the context column's x follow the widest chord of the trailing column: the fixture's is plain ASCII of the mock's width (palette-fixture.tsx), so both are compared in full in every scene.
-  near('row 1 name', first(mock, 'rowText'), first(shell, 'rowText'));
+  // Search merges typed All results into a single list. Its rows start where the mock's first heading starts.
+  const ranked = scene === 'query';
+  const group = first(mock, 'group');
+  const label = first(mock, 'label');
+  const queryRect = (name) => {
+    const rect = first(mock, name);
+    return ranked && rect !== null ? [rect[0], rect[1] - label[3], rect[2], rect[3]] : rect;
+  };
+  near('group 1', group, first(shell, 'group'), [0, 1, 2]);
+  if (ranked) {
+    if (shell.group.length !== 1 || shell.label.length !== 0) problems.push('typed All results must form one list without headings');
+    const firstRow = queryRect('row');
+    for (const [index, row] of shell.row.entries()) {
+      near(`ranked row ${index + 1}`, [firstRow[0], firstRow[1] + index * firstRow[3], firstRow[2], firstRow[3]], row);
+    }
+  } else {
+    near('heading 1', label, first(shell, 'label'));
+    near('row 1', first(mock, 'row'), first(shell, 'row'));
+  }
+  near('row 1 glyph', queryRect('rowIcon'), first(shell, 'rowIcon'));
+  // The mock's second group has the trailing column. In the ranked list those column widths apply to every row.
+  const column = (name) => {
+    const rect = queryRect(name);
+    if (!ranked || rect === null) return rect;
+    const withTrailing = first(mock, name, 1);
+    return [withTrailing[0], rect[1], withTrailing[2], rect[3]];
+  };
+  near('row 1 name', column('rowText'), first(shell, 'rowText'));
   // The context and the trailing column are on some rows only. The context column starts where the group's columns put it. The trailing cells end at one edge, the column's, whatever they hold (a
   // chevron, a chord, a word); where one starts depends on the first row that has one.
-  if (mock.rowBody.length > 0) near('context column', first(mock, 'rowBody'), first(shell, 'rowBody'), [0, 2, 3]);
+  if (mock.rowBody.length > 0) near('context column', column('rowBody'), first(shell, 'rowBody'), [0, 2, 3]);
   else if (shell.rowBody.length > 0) problems.push('the shell draws a context column the mock does not');
   const edge = (rect) => (rect === null ? null : [round(rect[0] + rect[2]), rect[3]]);
   if (mock.rowMeta.length > 0) near('trailing column right edge', edge(first(mock, 'rowMeta')), edge(first(shell, 'rowMeta')), [0, 1]);
@@ -234,10 +255,11 @@ function compareScene(where, scene, mock, shell) {
   return { problems, worst, classes, widths };
 }
 
-/** The paint of one scene: every entry of STYLES that both sides have, compared exactly. Entries the scene has no part for are left out on both sides. */
-function compareStyles(mock, shell) {
+/** The paint of one scene, excluding the mock's heading in the unified query list. */
+function compareStyles(mock, shell, scene) {
   const problems = [];
   for (const [name, wanted] of Object.entries(mock)) {
+    if (scene === 'query' && name === 'label#0') continue;
     const got = shell[name];
     if (got === undefined) {
       problems.push(`${name}: the shell does not draw it`);
@@ -285,9 +307,15 @@ async function geometry(browser, engine, viewportName, viewport, origin, only) {
     const { page, context, errors } = await scenePage(browser, origin, viewport, scene);
     const shellParts = await readParts(page, ALL, 'shell');
     const shellStyles = await readStyles(page, ALL, 'shell');
+    if (scene === 'query') {
+      const names = await page.getByRole('option').evaluateAll((options) => options.map((option) => option.getAttribute('aria-label')));
+      for (const wanted of ['Tab: Widgets', 'Page: Widgets']) {
+        if (!names.some((name) => name?.startsWith(wanted))) fail(`geometry ${where}`, `ranked list does not contain ${wanted}: ${JSON.stringify(names)}`);
+      }
+    }
     const result = compareScene(where, scene, rows[scene].parts, shellParts);
     for (const problem of result.problems) fail(`geometry ${where}`, problem);
-    const paint = compareStyles(rows[scene].styles, shellStyles);
+    const paint = compareStyles(rows[scene].styles, shellStyles, scene);
     for (const problem of paint) fail(`paint ${where}`, problem);
     report.geometry[where] = { worst: result.worst, problems: result.problems.length };
     report.geometryClasses[where] = Object.fromEntries(Object.entries(result.classes).map(([kind, names]) => [kind, names.length]));

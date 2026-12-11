@@ -478,8 +478,7 @@ describe('opening a row', () => {
     });
     const dialog = open(m);
     await m.user.type(field(), 'a');
-    // The first row that can open is active, not the first row.
-    expect(optionNames().map((name) => name.split(': ')[1])).toEqual(['Alpha, Unavailable. Needs an update', 'Beta']);
+    expect(optionNames().map((name) => name.split(': ')[1])).toEqual(['Beta', 'Alpha, Unavailable. Needs an update']);
     expect(titleOf(activeOption())).toBe('Beta');
     const alpha = optionOf('Alpha');
     expect(alpha).toHaveAttribute('aria-disabled', 'true');
@@ -619,17 +618,18 @@ describe('what a row says', () => {
     });
   });
 
-  it('draws the sections in the model\'s order with a heading each, which assistive technology reads once, as the group\'s name', async () => {
+  it('keeps named sections when switching from ranked All results to an explicit kind', async () => {
     const m = mount();
     const dialog = open(m);
     await m.user.type(field(), 'ins');
-    const groups = within(dialog).getAllByRole('group');
-    expect(groups.length).toBeGreaterThan(1);
-    for (const group of groups) {
-      const heading = document.getElementById(group.getAttribute('aria-labelledby') ?? '');
-      expect(heading).not.toBeNull();
-      expect(heading).toHaveAttribute('aria-hidden', 'true');
-    }
+    const list = within(dialog).getByRole('listbox', { name: 'Results' });
+    expect(within(list).queryByRole('group')).toBeNull();
+
+    await m.user.click(within(dialog).getByRole('tab', { name: 'Go to' }));
+    const group = within(list).getByRole('group', { name: 'Go to' });
+    expect(within(group).getByRole('option', { name: /^Page: Instances/ })).toBeVisible();
+    const heading = document.getElementById(group.getAttribute('aria-labelledby') ?? '');
+    expect(heading).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('lists the keys of the active row in the footer, written for the platform and named in words for a screen reader', () => {

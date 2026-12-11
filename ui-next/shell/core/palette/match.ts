@@ -1,7 +1,6 @@
 import { LIMITS, type LabelPart, type Range } from './types';
 
-// Matching and ranking of one text against the words of a query: a port of the design lab's matcher (`shell-search.js`, "Matching and ranking (S68, S71)"), kept as it is so that the
-// palette ranks as the mock does, with the cost taken out of the path every candidate takes: no allocation for a text that cannot match, and the lower-cased text made once.
+// Matching and ranking of one text against the words of a query (ch16 SE1), based on the design lab's matcher (`shell-search.js`). Fold each field at most once.
 //
 // Every word of the query must match (AND). A word matches a field whole (100), as a prefix of it (88), at the start of one of its words or at a CamelCase hump (76) or as a
 // substring (58); in the TITLE only, also loosely: by its letters in order inside ONE word ("dply" is Deployments) or by the first letters of consecutive words ("ei" is EC2
@@ -17,6 +16,14 @@ export type Match = { readonly score: number; readonly runs: readonly Range[] };
 
 /** A separator of words: white space and `- _ . / : · › ( ) [ ]`. */
 const SEPARATOR = /[\s\-_./:·›()[\]]/;
+const TITLE_WEIGHT = 6;
+export const PHRASE_BONUS = 120;
+
+/** A query that names the whole title, on the same scale as a whole alias. */
+export function exactTitleScore(words: number): number {
+  return 100 * TITLE_WEIGHT * words + (words > 1 ? PHRASE_BONUS : 0);
+}
+
 const LETTER = /[A-Za-z]/;
 const WHITE = /\s/;
 
@@ -279,7 +286,7 @@ export function scoreCandidate(words: readonly string[], fields: Fields): number
     let best = 0;
     const inTitle = matchFolded(word, title, titleLower, true);
     if (inTitle !== undefined) {
-      best = inTitle.score * 6;
+      best = inTitle.score * TITLE_WEIGHT;
     }
 
     if (keywords !== '') {
@@ -292,7 +299,7 @@ export function scoreCandidate(words: readonly string[], fields: Fields): number
 
     if (aliases !== '') {
       aliasesLower ??= fold(aliases);
-      const named = aliasScore(word, aliasesLower) * 6;
+      const named = aliasScore(word, aliasesLower) * TITLE_WEIGHT;
       if (named > best) {
         best = named;
       } else if (named === 0) {
@@ -319,8 +326,15 @@ export function scoreCandidate(words: readonly string[], fields: Fields): number
     total += best;
   }
 
-  if (words.length > 1 && titleLower.includes(words.join(' '))) {
-    total += 120;
+  if (words.length > 1) {
+    const phrase = words.join(' ');
+    if (titleLower === phrase) {
+      return exactTitleScore(words.length);
+    }
+
+    if (titleLower.includes(phrase)) {
+      total += PHRASE_BONUS;
+    }
   }
 
   return total;

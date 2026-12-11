@@ -108,6 +108,9 @@ export type SearchScope = {
   readonly kind: PaletteKind;
 };
 
+/** Two aligned cells of context; an empty secondary cell is omitted. */
+type ContextColumns = readonly [primary: string, secondary: string];
+
 /** One thing a provider offers. Everything but `id`, `kind` and `title` is optional; a place has a `route`, a command has a `command`, a tab names its `tab`. */
 export type Candidate = {
   /** Unique within the provider and stable from one call to the next: it is what keeps a row focused while the list changes. */
@@ -116,6 +119,8 @@ export type Candidate = {
   readonly title: string;
   /** The muted words after the title: where it is. A place a title does not name says it here once (a path, a scope). */
   readonly context?: string | undefined;
+  /** Host-only replacement for plain context on a deferred result. */
+  readonly contextColumns?: ContextColumns | undefined;
   /** Words that match but are never drawn. They match whole words; the title also matches loosely. */
   readonly keywords?: string | undefined;
   /**
@@ -265,6 +270,7 @@ export type Row = {
   readonly noun: string;
   readonly title: Label;
   readonly context: Label;
+  readonly contextColumns?: ContextColumns | undefined;
   readonly tile: Tile | undefined;
   readonly plugin: string;
   /** The canonical route a place opens, for its address and for the recent list. */
@@ -381,8 +387,9 @@ export type PaletteState = {
   /** The chip that is selected, for the keyboard (`←` from the input), or `-1`. */
   readonly chip: number;
   readonly composing: boolean;
-  /** The sections in order, and their rows flat; each row is in both. */
+  /** The source sections, in order for the grouped view. */
   readonly sections: readonly Section[];
+  /** Rows in visual and keyboard order. A typed All query ranks rows across sections. */
   readonly rows: readonly Row[];
   /** The row `Enter` acts on: the id, its place in `rows` and the row, or `''`, `-1` and `undefined` when there is none. */
   readonly active: string;

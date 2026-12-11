@@ -96,7 +96,7 @@ describe('scoreCandidate', () => {
   });
 
   it('adds 120 when the title holds the whole query as one phrase', () => {
-    const phrase = scoreCandidate(['open', 'tab'], { title: 'Open tab' });
+    const phrase = scoreCandidate(['open', 'tab'], { title: 'Open tab history' });
     const apart = scoreCandidate(['open', 'tab'], { title: 'Open a new tab' });
     expect(phrase).toBe(88 * 6 + 76 * 6 + 120);
     expect(apart).toBe(88 * 6 + 76 * 6);

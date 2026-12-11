@@ -68,7 +68,7 @@ describe('a provider that takes 300 ms', () => {
     f.palette.registerProvider(resources(f));
     f.palette.open();
     f.palette.setQuery('cart');
-    f.palette.move(1);
+    f.palette.key({ key: 'ArrowDown' });
     const before = rows(f);
     const focused = state(f).active;
     expect(before.map((row) => row.title.text)).toEqual(['Charts', 'Install chart']);
@@ -80,6 +80,8 @@ describe('a provider that takes 300 ms', () => {
     expect(rows(f).slice(0, 2)).toEqual(before);
     expect(state(f)).toMatchObject({ active: focused, activeIndex: 1, focused: true });
     expect(titles(f)).toEqual(['Charts', 'Install chart', 'cart-api', 'cart-worker']);
+    expect(f.palette.key({ key: 'Enter' })).toMatchObject({ handled: true, result: { status: 'ran', outcome: 'done' } });
+    expect(f.ran.map(({ id }) => id)).toEqual(['install']);
   });
 
   it('lets the pre-selected row follow the best match while the user has not moved (nothing has been focused)', async () => {
@@ -91,6 +93,43 @@ describe('a provider that takes 300 ms', () => {
     expect(rows(f)[state(f).activeIndex]?.title.text).toBe('Charts');
     await f.clock.advance(450);
     expect(rows(f)[state(f).activeIndex]?.title.text).toBe('cart-api');
+  });
+
+  it('opens the leading resource on Enter rather than a weaker row behind an unavailable exact match', async () => {
+    const f = makePalette();
+    f.palette.registerProvider({
+      id: 'cloud:pages', plugin: 'cloud', section: 'goto',
+      match: () => [page('offline', 'Cart', { unavailable: 'Connection offline' }), page('history', 'Old cart history')],
+    });
+    f.palette.registerProvider(resources(f));
+    f.palette.open();
+    f.palette.setQuery('cart');
+    expect(rows(f)[state(f).activeIndex]?.title.text).toBe('Old cart history');
+
+    await f.clock.advance(450);
+    expect(titles(f)).toEqual(['cart-api', 'cart-worker', 'Old cart history', 'Cart']);
+    expect(state(f)).toMatchObject({ active: rows(f)[0]?.id, activeIndex: 0, focused: false });
+    expect(f.palette.key({ key: 'Enter' })).toMatchObject({ handled: true, result: { status: 'opened', result: { status: 'done' } } });
+    expect(f.tabs.state().tabs[f.tabs.current()]?.location.route).toMatchObject({
+      plugin: 'stack', contribution: 'service', params: { name: 'cart-api' },
+    });
+  });
+
+  it('does not use a later async row to outrank the best default choice', async () => {
+    const f = makePalette();
+    f.palette.registerProvider({
+      id: 'host:commands', plugin: 'host', section: 'commands',
+      match: () => [command('tools', 'Cart tools')],
+    });
+    f.palette.registerProvider(resources(f, { rowsOf: () => [resource('active', 'discardcart'), resource('archived', 'cart')] }));
+    f.palette.open();
+    f.palette.setQuery('cart');
+
+    await f.clock.advance(450);
+    expect(titles(f)).toEqual(['Cart tools', 'discardcart', 'cart']);
+    expect(state(f).activeIndex).toBe(0);
+    expect(f.palette.key({ key: 'Enter' })).toMatchObject({ handled: true, result: { status: 'ran', outcome: 'done' } });
+    expect(f.ran.map(({ id }) => id)).toEqual(['tools']);
   });
 
   it('keeps the rows a source gave for the last query, undimmed and inert, until it answers the new one (S71)', async () => {

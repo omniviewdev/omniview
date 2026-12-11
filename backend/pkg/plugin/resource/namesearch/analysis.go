@@ -12,6 +12,7 @@ type CandidateDocument struct {
 	stableKey string
 	signals   Signals
 	length    int
+	rawRoute  *HostContext
 }
 
 // CandidateFilter is a normalized hard filter. Field is plugin, connection,
@@ -40,7 +41,7 @@ type CandidateQuery struct {
 
 func AnalyzeDocument(d Document) CandidateDocument {
 	e, _ := prepare(d, nil)
-	return CandidateDocument{
+	candidate := CandidateDocument{
 		Literal:   e.name,
 		Terms:     e.terms,
 		Context:   publicContext(e.primary),
@@ -49,7 +50,12 @@ func AnalyzeDocument(d Document) CandidateDocument {
 		stableKey: e.stableKey,
 		signals:   e.signals,
 		length:    e.length,
+		rawRoute:  nil,
 	}
+	if raw := documentHostContext(&d); e.id != "" && raw != e.foldedHostContext() {
+		candidate.rawRoute = &raw
+	}
+	return candidate
 }
 
 func publicContext(f facets) Context {
@@ -67,6 +73,13 @@ func (d *CandidateDocument) entry() entry {
 	e.name, e.terms = d.Literal, d.Terms
 	e.primary, e.aliases = contextFields(d.Context), contextFields(d.Aliases)
 	return e
+}
+
+func (d *CandidateDocument) hostContext(e *entry) HostContext {
+	if d.rawRoute != nil {
+		return *d.rawRoute
+	}
+	return e.foldedHostContext()
 }
 
 func AnalyzeQuery(q Query) CandidateQuery {

@@ -1998,7 +1998,7 @@ async function reloadPlugin(page, id) {
 
 /**
  * l. The plugins' providers in the command palette (C1c), on the real host. Both fixture plugins that load (`fixture-a-ok` and its copy, built from one source and named alike inside their bundles) declare providers in
- * their `contributionV1`; the check makes the page's control (`window.__fixturePalette`) and the palette asks them. The two plugins' sections read alike ("Seam Fixture · Items"), so each is told by the id its rows are
+ * their `contributionV1`; the check makes the page's control (`window.__fixturePalette`) and the palette asks them. The two plugins' rows read alike, so each is told by the id its rows are
  * named with (`fixture-a-ok:quick|...`): the model names a row `<section>|<provider>|<id>` and a section `<plugin id>:<its own>`.
  */
 async function checkProviders(page, base, engine) {
@@ -2012,7 +2012,6 @@ async function checkProviders(page, base, engine) {
   const mod = mac ? 'Meta' : 'Control';
   const dialog = page.getByRole('dialog', { name: 'Search' });
   const rows = (plugin, provider = '') => dialog.locator(`[data-palette-row^="${plugin}:${provider}"]`);
-  const headings = () => dialog.locator('[data-palette-part="label"]').allTextContents();
   const strip = () => page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab');
   const shot = async (state) => {
     if (process.env.SHOTS === undefined) return;
@@ -2040,22 +2039,20 @@ async function checkProviders(page, base, engine) {
     Reflect.set(window, '__fixturePalette', { stats: {}, commands: [], quick: { delay: 0, size: 5 }, slow: { delay: 800, size: 5 }, big: { delay: 0, size: 0 } });
   });
 
-  // A typed item name finds the rows of both plugins: each plugin's section is headed by its name, and the fast provider's rows are on screen before the slow provider's.
+  // A typed item name finds rows from both plugins in one list; the fast providers' rows show before the slow providers answer.
   await ask('orders');
   await rows('fixture-a-ok', 'quick|').first().waitFor();
   assert.equal(await rows('fixture-a-ok', 'slow|').count(), 0, `${engine}: the fast provider's rows are on screen while the slow provider has not answered`);
-  assert.deepEqual((await headings()).slice(0, 2), ['Seam Fixture · Items', 'Seam Fixture · Items'], `${engine}: each plugin's section is headed by the plugin's name`);
   assert.equal(await rows('fixture-b-dup', 'quick|').count(), 1, `${engine}: the other plugin's rows are there too`);
   await rows('fixture-a-ok', 'slow|').first().waitFor();
   await rows('fixture-b-dup', 'slow|').first().waitFor();
-  // The model orders a plugin's sections by the order its providers registered in, and the plugins by id: the first plugin's two, then the second's.
-  assert.deepEqual(await headings(), ['Seam Fixture · Items', 'Seam Fixture · Slow items', 'Seam Fixture · Items', 'Seam Fixture · Slow items'], `${engine}: the four sections, a plugin's together, the first plugin's before the second's`);
+  assert.equal(await dialog.locator('[data-palette-part="label"]').count(), 0, `${engine}: typed All results share one list without headings`);
   const first = dialog.getByRole('option').first();
   assert.equal(await first.getAttribute('aria-label'), 'Resource: orders-api, Item · north-yard', `${engine}: a row says what it is, its words, and where it is`);
   assert.equal(await first.getAttribute('aria-selected'), 'true', `${engine}: the first plugin's row is the active one`);
-  // The two plugins' rows read alike, so the order is told by the ids of the rows. The sections of plugins that match equally keep the rail's order, whichever plugin loaded first, so one input does one thing on every run.
+  // Equally ranked results keep the rail's order, whichever plugin loaded first, so one input does one thing on every run.
   const leading = (await dialog.getByRole('option').evaluateAll((options) => options.map((option) => option.getAttribute('data-palette-row')?.split('|')[0]))).filter((provider, index, all) => provider !== all[index - 1]);
-  assert.deepEqual(leading, ['fixture-a-ok:quick', 'fixture-a-ok:slow', 'fixture-b-dup:quick', 'fixture-b-dup:slow'], `${engine}: the first plugin's sections lead, the second's follow (the rail's order, not the order the plugins loaded in)`);
+  assert.deepEqual(leading, ['fixture-a-ok:quick', 'fixture-a-ok:slow', 'fixture-b-dup:quick', 'fixture-b-dup:slow'], `${engine}: equally ranked rows keep the provider and rail order`);
   await shot('providers');
 
   // Enter opens the plugin's page in the tab on screen (the same plugin: smart open).

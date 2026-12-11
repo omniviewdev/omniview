@@ -45,13 +45,13 @@ import { laneNameOf, type ConnectionNames } from './connectionName';
 import type { HostConnections } from './connections';
 import { faceOf } from './connections/words';
 import { connectionOf, routeKey, type PluginSource } from './contributions';
-import { allHostPages, hostPageOf, openHostPage } from './hostPages';
+import { allHostPages, openHostPage } from './hostPages';
 import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement, slotsChordText, type SlotSwitch } from './slotSwitch';
 import { commandOf, providersOf, runCommand } from './paletteProviders';
 import type { PluginEntry } from './pluginStore';
 import type { Published } from './published';
 import { DEFAULT_RAIL_ICON, failedOf, inRailOrder, railOf } from './rail';
-import { observedResourceSource, refreshObservedResources, type ObservedResourceTransport } from './resourceSearch';
+import { observedResourceSource, refreshObservedResources, type ObservedRankingContextSource, type ObservedResourceTransport } from './resourceSearch';
 import type { TabNavigation } from './useViewNavigation';
 
 type Ready = Extract<PluginEntry, { readonly phase: 'ready' }>;
@@ -121,7 +121,7 @@ export type HostPaletteDeps = {
   readonly connections?: HostConnections | undefined;
   /** The slot overlay's switch, and where what a choice came to is said (EX5b). Absent: the window has no extension slots, and the command is not offered. */
   readonly slots?: { readonly overlay: SlotSwitch; readonly say: (text: string) => void } | undefined;
-  readonly resources?: { readonly transport: ObservedResourceTransport; readonly open: NonNullable<PaletteSeam['openDeferred']> } | undefined;
+  readonly resources?: { readonly transport: ObservedResourceTransport; readonly open: NonNullable<PaletteSeam['openDeferred']>; readonly context: ObservedRankingContextSource } | undefined;
 };
 
 /** A thing a plugin's provider did that the palette did not take: which provider (`<plugin>:<its own id>`), and a sentence for the plugin's author. */
@@ -623,7 +623,7 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
   // The host's own pages (Plugins, Home): Plugins opens in its singleton tab wherever the person is (ch16 S9, S26) and is shown, as any other tab, if it is already open; Home is an ordinary tab and the command opens a new one every
   // time, as the design lab's does (`openHostPage`, `plain: 'new'`, shell-regions.js).
   // graph-history: remove at publication (`HostPageDefinition.unavailable`): the filter goes with the hook.
-  for (const page of allHostPages().filter((candidate) => candidate.transient !== true && candidate.unavailable?.() === undefined)) {
+  for (const page of allHostPages().filter((candidate) => candidate.unavailable?.() === undefined)) {
     commands.push({
       id: `host.${page.id}`,
       title: page.title,
@@ -639,9 +639,9 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
   return commands;
 }
 
-/** Extension views and transient host pages can be switched to, but never offered as destinations. */
+/** Extension views can be switched to, but never offered as destinations. */
 function paletteRoute(route: TabRoute | undefined): Route | undefined {
-  return route === undefined || route.kind === 'extension-view' || hostPageOf(route)?.transient === true ? undefined : route;
+  return route === undefined || route.kind === 'extension-view' ? undefined : route;
 }
 
 function activeRoute(tabs: TabsStore): Route | undefined {
@@ -806,7 +806,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       match: () =>
         commandsOf(deps).map(({ id, title, context, icon, shortcut, unavailable }) => ({ id, kind: 'command', title, context, icon, shortcut, unavailable, keywords: title.toLowerCase(), command: { id } })),
     },
-    ...(deps.resources === undefined ? [] : [observedResourceSource(deps.resources.transport, plugins, names?.named.bind(names))]),
+    ...(deps.resources === undefined ? [] : [observedResourceSource(deps.resources.transport, deps.resources.context, names?.named.bind(names))]),
   ];
   for (const source of sources) {
     const registration = store.registerProvider(source);
@@ -963,7 +963,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       // A connection that connects, fails or appears while the palette is open changes its rows: the state each says.
       ...(deps.connections === undefined ? [] : [deps.connections.store.subscribe(refresh)]),
       ...(frames === undefined ? [] : [frames.subscribe(refresh)]),
-      ...(deps.resources === undefined ? [] : [refreshObservedResources(store)]),
+      ...(deps.resources === undefined ? [] : [refreshObservedResources(store, deps.resources.context)]),
     ];
     return () => {
       for (const stop of stops) {

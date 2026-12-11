@@ -34,13 +34,23 @@ func NewObservedResourceSearch(ctrl Controller, realm invocation.ContextScope) *
 	return &ObservedResourceSearch{ctrl: native, realm: realm}
 }
 
-// ObservedResourceScope contains optional byte-exact keys from the shell. A
-// missing key does not expand the scope of the window's admitted observations.
+// ObservedResourceScope contains optional byte-exact filters from the shell.
+// RankingContext only breaks ties among eligible results.
 type ObservedResourceScope struct {
-	PluginID     string `json:"pluginID,omitempty"`
-	ConnectionID string `json:"connectionID,omitempty"`
-	ResourceKey  string `json:"resourceKey,omitempty"`
-	ID           string `json:"id,omitempty"`
+	PluginID       string                          `json:"pluginID,omitempty"`
+	ConnectionID   string                          `json:"connectionID,omitempty"`
+	ResourceKey    string                          `json:"resourceKey,omitempty"`
+	ID             string                          `json:"id,omitempty"`
+	RankingContext *ObservedResourceRankingContext `json:"rankingContext,omitempty"`
+}
+
+// ObservedResourceRankingContext prefers an exact plugin and connection, then
+// optionally an exact value in the indexed scope dimension on that route.
+type ObservedResourceRankingContext struct {
+	PluginID       string `json:"pluginID"`
+	ConnectionID   string `json:"connectionID"`
+	ScopeDimension string `json:"scopeDimension,omitempty"`
+	ScopeValue     string `json:"scopeValue,omitempty"`
 }
 
 // ObservedResourceHit contains presentation and identity, not a resource body.
@@ -100,8 +110,8 @@ func (s *ObservedResourceSearch) SearchObservedResources(ctx context.Context, qu
 	if err != nil {
 		return out, err
 	}
-	var unscoped ObservedResourceScope
-	searched := limit > 0 && (scope != unscoped || strings.TrimSpace(query) != "") && s.search(ctx, principal, query, limit, scope, &out)
+	hasFilters := target.Provider != "" || target.Connection != "" || target.ResourceType != "" || target.Object != ""
+	searched := limit > 0 && (hasFilters || strings.TrimSpace(query) != "") && s.search(ctx, principal, query, limit, scope, &out)
 	if !searched && ctx.Err() == nil {
 		out.NameWordCount = namesearch.NameWordCount(query)
 	}
@@ -191,6 +201,13 @@ func (a *observedSearchActor) findLocked(ctx context.Context, query string, limi
 	q.Filter.Plugin = observedSearchFacet(scope.PluginID)
 	q.Filter.Connection = observedSearchFacet(scope.ConnectionID)
 	q.Filter.Kind = observedSearchFacet(scope.ResourceKey)
+	if hint := scope.RankingContext; hint != nil && hint.PluginID != "" && hint.ConnectionID != "" {
+		q.Profile = namesearch.HostContextProfile
+		q.HostContext.Plugin, q.HostContext.Connection = hint.PluginID, hint.ConnectionID
+		if hint.ScopeDimension == observedSearchScopeDimension {
+			q.HostContext.Scope = hint.ScopeValue
+		}
+	}
 	q.Allow = func(handle string) bool {
 		row := a.byHandle[handle]
 		return eligible[row.scope] && (scope.ID == "" || row.reference.Address.ID == scope.ID)

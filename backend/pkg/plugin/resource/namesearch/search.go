@@ -40,11 +40,7 @@ func (i *Index) SearchContext(ctx context.Context, q Query) Result {
 		r.filterLists[n] = list
 		r.scope = smaller(r.scope, list)
 	}
-	for f, preferred := range p.context {
-		if preferred != "" {
-			r.preferred[f] = i.facets[facetKey{field(f), preferred}]
-		}
-	}
+	r.preparePreference()
 	switch {
 	case p.primary.literal == "" && r.scope == nil:
 		i.names.walk(func(list *posting) bool {
@@ -66,12 +62,32 @@ type retrieval struct {
 	scope       *posting
 	filterLists [2 * fieldCount]*posting
 	preferred   [fieldCount]*posting
+	route       preferredRoute
 	implied     [fieldCount]*posting
 	frontier    []rankCursor
 	seen        visitedSlots
 	tier        Tier
 	steps       int
 	stopped     bool
+}
+
+func (r *retrieval) preparePreference() {
+	if r.plan.profile == HostContextProfile {
+		if host := r.plan.host; host.hasRoute() {
+			first := r.index.exactFacet(pluginField, host.Plugin)
+			second := r.index.exactFacet(connectionField, host.Connection)
+			if first.include.list.size() > second.include.list.size() {
+				first, second = second, first
+			}
+			r.route = preferredRoute{first: first, second: second, scope: r.index.exactFacet(namespaceField, host.Scope)}
+		}
+		return
+	}
+	for f, preferred := range r.plan.context {
+		if preferred != "" {
+			r.preferred[f] = r.index.facets[facetKey{field(f), foldedSpelling, preferred}]
+		}
+	}
 }
 
 func (r *retrieval) search() {
@@ -92,7 +108,7 @@ func (r *retrieval) prepareImplied() int {
 	}
 	size := 0
 	for f := range r.implied {
-		r.implied[f] = r.index.facets[facetKey{field(f), value}]
+		r.implied[f] = r.index.facets[facetKey{field(f), foldedSpelling, value}]
 		size += r.implied[f].size()
 	}
 	return size
@@ -404,7 +420,11 @@ func (r *retrieval) score(slot uint32, implied bool) bool {
 		r.stopped = true
 		return false
 	}
-	r.out.score(r.plan, e)
+	var affinity uint8
+	if r.plan.host.hasRoute() {
+		affinity = r.plan.host.affinity(r.index.hostContext(slot, e))
+	}
+	r.out.score(r.plan, e, affinity)
 	return true
 }
 
