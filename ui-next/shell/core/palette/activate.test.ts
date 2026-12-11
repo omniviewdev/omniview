@@ -158,6 +158,61 @@ describe('choosing a place', () => {
   });
 });
 
+describe('opening a deferred result', () => {
+  const observed: Provider = {
+    id: 'host:results', plugin: 'host', section: 'goto',
+    match: () => [{ id: 'observed', kind: 'resource', title: 'Observed object', openRef: 'ref' }],
+  };
+
+  it('closes after its own authorized navigation invalidates the frame', async () => {
+    const ready = Promise.withResolvers<void>();
+    const route = { plugin: 'cloud', contribution: 'instances', params: {} };
+    const f: Fixture = makePalette({
+      openDeferred: async (_ref, options, _signal, current) => {
+        await ready.promise;
+        if (!current()) {
+          return undefined;
+        }
+
+        const opened = f.tabs.store.open({ route }, options);
+        f.palette.refresh({ route });
+        return opened;
+      },
+    });
+    f.palette.registerProvider(observed);
+    f.palette.open({ query: 'observed' });
+    const result = f.palette.activate();
+    expect(result.status).toBe('resolving');
+    ready.resolve();
+    await expect(result.status === 'resolving' ? result.done : undefined).resolves.toMatchObject({ status: 'done' });
+    expect(state(f).open).toBe(false);
+    expect(f.tabs.ids()).toHaveLength(1);
+    expect(f.announced).toEqual([]);
+  });
+
+  it('cancels an open started before navigation and ignores its late result', async () => {
+    const ready = Promise.withResolvers<void>();
+    let signal: AbortSignal | undefined;
+    const f: Fixture = makePalette({
+      openDeferred: async (_ref, options, opening, current) => {
+        signal = opening;
+        await ready.promise;
+        return current() ? f.tabs.store.open({ route: { plugin: 'cloud', contribution: 'instances' } }, options) : undefined;
+      },
+    });
+    f.palette.registerProvider(observed);
+    f.palette.open({ query: 'observed' });
+    const result = f.palette.activate();
+    expect(result.status).toBe('resolving');
+    f.palette.refresh({ route: { plugin: 'cloud', contribution: 'volumes', params: {} } });
+    expect(signal?.aborted).toBe(true);
+    ready.resolve();
+    await expect(result.status === 'resolving' ? result.done : undefined).resolves.toBeUndefined();
+    expect(state(f)).toMatchObject({ open: true, running: '', notice: '' });
+    expect(f.tabs.ids()).toEqual([]);
+  });
+});
+
 describe('choosing a tab', () => {
   it('activates it, and opens its place in another tab for the other keys', () => {
     const f = makePalette();
@@ -237,6 +292,21 @@ describe('running a command (S64: Enter, and nothing else)', () => {
     release.resolve(true);
     await (first.status === 'ran' ? first.done : undefined);
     expect(state(f)).toMatchObject({ open: false, running: '' });
+  });
+
+  it('does not disclose a late command refusal from before a privacy boundary', async () => {
+    const release = Promise.withResolvers<CommandOutcome>();
+    const f = makePalette({ run: async () => release.promise });
+    world(f);
+    f.palette.open({ kind: 'commands', query: 'toggle' });
+    const result = f.palette.activate();
+    expect(result).toMatchObject({ status: 'ran', outcome: 'pending' });
+
+    f.palette.invalidate();
+    release.resolve({ ok: false, reason: 'Private details' });
+    await (result.status === 'ran' ? result.done : undefined);
+    expect(state(f)).toMatchObject({ open: true, running: '', notice: '' });
+    expect(f.announced).toEqual([]);
   });
 
   it('contains a command that throws: the palette stays open and says so', () => {

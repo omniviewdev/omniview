@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { seedChips } from './store';
 import { after, answer, command, makePalette, page, resource, type Fixture } from './testing';
-import { LIMITS, type Candidate, type PaletteState, type Provider, type SearchScope } from './types';
+import { LIMITS, TIMING, type Candidate, type PaletteState, type Provider, type SearchScope } from './types';
 
-// The asynchronous half of the palette (ch16 S71, S72, SE1), seen through the store: a provider that takes 300 ms never blocks a keystroke; a late answer is merged without moving what
-// the user has focused; rows already shown stay, inert, until their source answers; a superseded request is aborted and its answer never shown; a provider that fails, times out or
-// returns five thousand rows is contained, bounded and reported for that provider alone; a plugin that leaves takes its pending results with it.
+// A typed query is immediate; its result frame is not. Only an entire current response can replace the prior response.
 
 type Call = { readonly query: string; readonly scope: SearchScope; readonly signal: AbortSignal; readonly at: number };
 
@@ -37,62 +35,97 @@ const staticWorld = (f: Fixture): void => {
   f.palette.registerProvider({ id: 'host:commands', plugin: 'host', pluginName: 'Omniview', section: 'commands', title: 'Commands', match: () => [command('install', 'Install chart')] });
 };
 
-describe('a provider that takes 300 ms', () => {
-  it('never blocks a keystroke: the static rows are there at once, the provider is asked 150 ms after the last key, its rows come when it answers', async () => {
+describe('settled result frames', () => {
+  it('publishes input immediately, but waits for the async answer before showing even the matching static rows', async () => {
     const f = makePalette();
     staticWorld(f);
     const calls: Call[] = [];
     f.palette.registerProvider(resources(f, { calls }));
     f.palette.open();
+    const prior = state(f);
     f.palette.setQuery('cart');
-    // The call returned: nothing waited for the provider, and the rows of the static providers are in.
-    expect(titles(f)).toEqual(['Charts', 'Install chart']);
-    expect(state(f)).toMatchObject({ searching: true, slow: false });
+    expect(state(f)).toMatchObject({ query: 'cart', frameQuery: '', frameCurrent: false, searching: true });
+    expect(rows(f)).toBe(prior.rows);
+    expect(state(f).note).toBe(prior.note);
     expect(calls).toHaveLength(0);
+
     await f.clock.advance(150);
-    expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ query: 'cart', at: 150 });
-    expect(titles(f)).toEqual(['Charts', 'Install chart']);
+    expect(rows(f)).toBe(prior.rows);
     await f.clock.advance(300);
-    expect(state(f).searching).toBe(false);
-    // The best match leads (SE1): cart-api is a prefix of its name, Charts holds the letters of cart in a word.
+    expect(state(f)).toMatchObject({ frameQuery: 'cart', frameCurrent: true, searching: false, focused: false });
     expect(sections(f)).toEqual(['stack:resources', 'goto', 'commands']);
     expect(titles(f)).toEqual(['cart-api', 'cart-worker', 'Charts', 'Install chart']);
-    expect(state(f).active).toBe(rows(f)[0]?.id);
-    expect(state(f).focused).toBe(false);
-  });
-
-  it('merges a late answer BELOW what the user has already focused, and moves nothing above it (S71)', async () => {
-    const f = makePalette();
-    staticWorld(f);
-    f.palette.registerProvider(resources(f));
-    f.palette.open();
-    f.palette.setQuery('cart');
-    f.palette.key({ key: 'ArrowDown' });
-    const before = rows(f);
-    const focused = state(f).active;
-    expect(before.map((row) => row.title.text)).toEqual(['Charts', 'Install chart']);
-    expect(focused).toBe(before[1]?.id);
-    expect(state(f)).toMatchObject({ focused: true, activeIndex: 1 });
-    await f.clock.advance(450);
-    // The section that would lead is appended: the rows the user has passed, and the one under the cursor, are the same rows in the same places.
-    expect(sections(f)).toEqual(['goto', 'commands', 'stack:resources']);
-    expect(rows(f).slice(0, 2)).toEqual(before);
-    expect(state(f)).toMatchObject({ active: focused, activeIndex: 1, focused: true });
-    expect(titles(f)).toEqual(['Charts', 'Install chart', 'cart-api', 'cart-worker']);
-    expect(f.palette.key({ key: 'Enter' })).toMatchObject({ handled: true, result: { status: 'ran', outcome: 'done' } });
-    expect(f.ran.map(({ id }) => id)).toEqual(['install']);
-  });
-
-  it('lets the pre-selected row follow the best match while the user has not moved (nothing has been focused)', async () => {
-    const f = makePalette();
-    staticWorld(f);
-    f.palette.registerProvider(resources(f));
-    f.palette.open();
-    f.palette.setQuery('cart');
-    expect(rows(f)[state(f).activeIndex]?.title.text).toBe('Charts');
-    await f.clock.advance(450);
     expect(rows(f)[state(f).activeIndex]?.title.text).toBe('cart-api');
+  });
+
+  it('swaps rows, selection, source runs and hints in one publication after the slowest source settles', async () => {
+    const f = makePalette();
+    let matches = 0;
+    f.palette.registerProvider({
+      id: 'host:commands', plugin: 'host', section: 'commands',
+      match: () => {
+        matches += 1;
+        return [command('install', 'Install chart')];
+      },
+    });
+    f.palette.registerProvider({
+      ...resources(f),
+      search: async (query) => after(f.clock, 20, answer([resource(query, query, { into: { kind: 'resource', id: query, label: query } })],
+        query === 'cart' ? { partial: true, coverage: 'Limited coverage' } : {})),
+    });
+    f.palette.registerProvider(resources(f, { id: 'other:names', ms: 300 }));
+    f.palette.open({ query: 'cart' });
+    await f.clock.advance(300);
+    const selected = rows(f).find((row) => row.kind === 'command');
+    expect(f.palette.focus(selected?.id ?? '')).toBe(true);
+    const prior = state(f);
+    expect(prior.hints).toEqual([{ keys: 'Enter', label: 'Run' }]);
+    expect(prior.runs[0]?.label).toContain('Limited coverage');
+
+    const publications: PaletteState[] = [];
+    f.palette.subscribe(() => publications.push(state(f)));
+    f.palette.setQuery('chart');
+    const retained = state(f);
+    expect(retained).toMatchObject({
+      query: 'chart', frameQuery: 'cart', frameRevision: prior.frameRevision, frameCurrent: false,
+      active: prior.active, activeIndex: prior.activeIndex, focused: true, searching: true,
+    });
+    expect(retained.rows).toBe(prior.rows);
+    expect(retained.sections).toBe(prior.sections);
+    expect(retained.runs).toBe(prior.runs);
+    expect(retained.hints).toBe(prior.hints);
+    expect(f.palette.focus(prior.rows[0]?.id ?? '', prior.frameRevision)).toBe(false);
+    expect(f.palette.move(1)).toBe(false);
+    expect(f.palette.enter(prior.rows.find((row) => row.into !== undefined)?.id, prior.frameRevision)).toBe(false);
+    expect(f.palette.activate(prior.active, 'background', prior.frameRevision)).toMatchObject({ status: 'refused' });
+    expect(f.palette.key({ key: 'Enter', frameRevision: prior.frameRevision })).toMatchObject({ handled: true, result: { status: 'refused' } });
+
+    await f.clock.advance(TIMING.debounce + 20);
+    expect(state(f)).toBe(retained);
+    expect(publications).toEqual([retained]);
+    expect(matches).toBe(1);
+    await f.clock.advance(280);
+    const settled = state(f);
+    expect(publications).toEqual([retained, settled]);
+    expect(settled).toMatchObject({ frameQuery: 'chart', frameCurrent: true, searching: false, focused: false, runs: [] });
+    expect(settled.frameRevision).toBeGreaterThan(prior.frameRevision);
+    expect(titles(f)).toEqual(['chart', 'chart-api', 'chart-worker', 'Install chart']);
+    expect(settled.hints[0]).toEqual({ keys: 'Enter', label: 'Open' });
+    expect(matches).toBe(2);
+    expect(f.ran).toEqual([]);
+    expect(f.tabs.ids()).toEqual([]);
+
+    // The command kept its ID. A delayed click or key from the previous rendering must still fail.
+    expect(f.palette.activate(prior.active, undefined, prior.frameRevision)).toMatchObject({ status: 'refused' });
+    expect(f.palette.key({ key: 'Enter', frameRevision: prior.frameRevision }).result).toMatchObject({ status: 'refused' });
+    expect(f.ran).toEqual([]);
+    // Holding the original Enter over settlement still cannot act without a new press.
+    expect(f.palette.key({ key: 'Enter', repeat: true, frameRevision: settled.frameRevision })).toEqual({ handled: true });
+    expect(f.tabs.ids()).toEqual([]);
+    expect(f.palette.focus(prior.active, settled.frameRevision)).toBe(true);
+    expect(f.palette.key({ key: 'Enter', frameRevision: settled.frameRevision }).result).toMatchObject({ status: 'ran' });
+    expect(f.ran.map(({ id }) => id)).toEqual(['install']);
   });
 
   it('opens the leading resource on Enter rather than a weaker row behind an unavailable exact match', async () => {
@@ -104,7 +137,7 @@ describe('a provider that takes 300 ms', () => {
     f.palette.registerProvider(resources(f));
     f.palette.open();
     f.palette.setQuery('cart');
-    expect(rows(f)[state(f).activeIndex]?.title.text).toBe('Old cart history');
+    expect(titles(f)).toEqual([]);
 
     await f.clock.advance(450);
     expect(titles(f)).toEqual(['cart-api', 'cart-worker', 'Old cart history', 'Cart']);
@@ -132,36 +165,66 @@ describe('a provider that takes 300 ms', () => {
     expect(f.ran.map(({ id }) => id)).toEqual(['tools']);
   });
 
-  it('keeps the rows a source gave for the last query, undimmed and inert, until it answers the new one (S71)', async () => {
+  it('retains an explicit selection through a background refresh without reranking fixed results', async () => {
     const f = makePalette();
-    staticWorld(f);
-    f.palette.registerProvider(resources(f));
-    f.palette.open();
-    f.palette.setQuery('car');
-    await f.clock.advance(450);
-    expect(state(f).sections.find((section) => section.id === 'stack:resources')?.rows.map((row) => [row.title.text, row.inert])).toEqual([['car-api', false], ['car-worker', false]]);
-    f.palette.setQuery('cart');
-    const kept = state(f).sections.find((section) => section.id === 'stack:resources');
-    expect(kept?.rows.map((row) => [row.title.text, row.inert])).toEqual([['car-api', true], ['car-worker', true]]);
-    expect(f.palette.activate(kept?.rows[0]?.id)).toMatchObject({ status: 'refused', reason: 'inert' });
-    expect(state(f).open).toBe(true);
-    expect(state(f).searching).toBe(true);
-    await f.clock.advance(450);
-    expect(state(f).sections.find((section) => section.id === 'stack:resources')?.rows.map((row) => [row.title.text, row.inert])).toEqual([['cart-api', false], ['cart-worker', false]]);
-    expect(state(f).searching).toBe(false);
+    const calls: Call[] = [];
+    let matches = 0;
+    f.palette.registerProvider({ id: 'cloud:pages', plugin: 'cloud', section: 'goto', match: () => {
+      matches += 1;
+      return [page('charts', 'Charts')];
+    } });
+    f.palette.registerProvider({ ...resources(f, {
+      plugin: 'host', id: 'host:resources', calls,
+      rowsOf: (query) => calls.length === 1 ? [resource('a', `${query}-api`)] : [resource('b', `${query}-worker`), resource('a', `${query}-api`)],
+    }), local: true });
+    f.palette.open({ query: 'cart' });
+    await f.clock.advance(300);
+    expect(f.palette.focus(rows(f)[0]?.id ?? '')).toBe(true);
+    const before = state(f);
+    expect(f.palette.refreshSource('host:resources')).toBe(true);
+    expect(state(f).rows).toBe(before.rows);
+    expect(state(f).hints).toBe(before.hints);
+    await f.clock.advance(300);
+    expect(state(f)).toMatchObject({ active: before.active, activeIndex: before.activeIndex, focused: true });
+    expect(titles(f)).toEqual(['cart-api', 'Charts', 'cart-worker']);
+    expect(matches).toBe(1);
   });
 
-  it('does not let a stale row lead: while pending its rows do not count for the order of the sections', async () => {
-    const f = makePalette();
-    staticWorld(f);
-    f.palette.registerProvider(resources(f));
-    f.palette.open();
-    f.palette.setQuery('car');
-    await f.clock.advance(450);
-    expect(sections(f)[0]).toBe('stack:resources');
-    f.palette.setQuery('chart');
-    // The old rows are still on screen, but only the sections that answered lead: they come after the ones that match this query.
-    expect(sections(f)).toEqual(['goto', 'commands', 'stack:resources']);
+  it.each([false, true])('guards the default resource on a context refresh only if the query is unchanged (typed a new query: %s)', async (changed) => {
+    const opened: string[] = [];
+    const f = makePalette({ openDeferred: async (ref) => {
+      opened.push(ref);
+      return { status: 'noop' };
+    } });
+    let context = 'before';
+    f.palette.registerProvider({
+      id: 'host:observed', plugin: 'host', local: true, section: { id: 'observed', title: 'Resources' },
+      search: async (query) => after(f.clock, 300, [{ id: context, kind: 'resource', title: `${query} ${context}`, openRef: context }]),
+    });
+    f.palette.open({ query: 'cart' });
+    await f.clock.advance(300);
+    const prior = state(f);
+    expect(prior.rows[prior.activeIndex]?.action).toEqual({ type: 'resolve', ref: 'before' });
+
+    const query = changed ? 'chart' : 'cart';
+    if (changed) {
+      f.palette.setQuery(query);
+      expect(state(f).rows).toBe(prior.rows);
+    }
+
+    context = 'after';
+    expect(f.palette.refreshSource('host:observed', true)).toBe(true);
+    await f.clock.advance(TIMING.localDebounce + 300);
+    expect(titles(f)).toEqual([`${query} after`]);
+    const { result } = f.palette.key({ key: 'Enter' });
+    if (changed) {
+      expect(result?.status).toBe('resolving');
+      await (result?.status === 'resolving' ? result.done : undefined);
+      expect(opened).toEqual(['after']);
+    } else {
+      expect(result?.status).toBe('refused');
+      expect(opened).toEqual([]);
+    }
   });
 
   it('is asked once for fifty keystrokes 20 ms apart, and shows no row of any other query (no stale result is ever delivered)', async () => {
@@ -186,10 +249,10 @@ describe('a provider that takes 300 ms', () => {
     expect(calls).toHaveLength(1);
     const final = f.palette.getSnapshot();
     expect(final.sections.find((section) => section.id === 'stack:resources')?.rows.map((row) => row.title.text)).toEqual([`${typed}-api`, `${typed}-worker`]);
-    // Every snapshot ever published: an actionable row of the resources section answers the query shown with it, or there is none.
-    for (const snapshot of seen) {
-      for (const row of snapshot.rows.filter((r) => r.section === 'stack:resources' && !r.inert)) {
-        expect(row.title.text.startsWith(snapshot.query)).toBe(true);
+    // Every frame that may be used answers the current input.
+    for (const snapshot of seen.filter((entry) => entry.frameCurrent)) {
+      for (const row of snapshot.rows.filter((r) => r.section === 'stack:resources')) {
+        expect(row.title.text.startsWith(snapshot.frameQuery)).toBe(true);
       }
     }
   });
@@ -229,18 +292,17 @@ describe('a provider that takes 300 ms', () => {
     expect(titles(f)).toEqual(['car-api', 'car-worker']);
   });
 
-  it('shows the loader after a second and not before (S71), and only while something is pending', async () => {
+  it('does not publish progress or an intermediate frame when a search takes several seconds', async () => {
     const f = makePalette();
     f.palette.registerProvider(resources(f, { ms: 3000 }));
     f.palette.open();
     f.palette.setQuery('cart');
-    await f.clock.advance(1029);
-    expect(state(f)).toMatchObject({ searching: true, slow: false });
-    // The model is told at 1030 ms, so the loader never shows a frame early.
-    await f.clock.advance(1);
-    expect(state(f)).toMatchObject({ searching: true, slow: true });
-    await f.clock.advance(3000);
-    expect(state(f)).toMatchObject({ searching: false, slow: false });
+    const draft = state(f);
+    await f.clock.advance(2500);
+    expect(state(f)).toBe(draft);
+    await f.clock.advance(1000);
+    expect(state(f)).toMatchObject({ frameCurrent: true, searching: false, frameQuery: 'cart' });
+    expect(titles(f)).toEqual(['cart-api', 'cart-worker']);
   });
 
   it('asks at once when a chip is entered or the kind changes, with no debounce', async () => {
@@ -273,6 +335,38 @@ describe('a provider that takes 300 ms', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('settles immediately when the new query has only applicable synchronous sources', async () => {
+    const f = makePalette();
+    staticWorld(f);
+    const calls: Call[] = [];
+    f.palette.registerProvider(resources(f, { calls }));
+    f.palette.open({ query: 'chart' });
+    await f.clock.advance(0);
+    expect(state(f)).toMatchObject({ frameCurrent: false, searching: true });
+    f.palette.setKind('commands');
+    expect(calls[0]?.signal.aborted).toBe(true);
+    expect(state(f)).toMatchObject({ kind: 'commands', frameQuery: 'chart', frameCurrent: true, searching: false });
+    expect(titles(f)).toEqual(['Install chart']);
+  });
+
+  it('waits for asynchronous command results when the provider belongs to that kind', async () => {
+    const f = makePalette();
+    staticWorld(f);
+    f.palette.registerProvider({
+      id: 'stack:commands', plugin: 'stack',
+      section: { id: 'commands', title: 'Actions', kind: 'commands' },
+      search: async () => after(f.clock, 300, [command('chart', 'Chart')]),
+    });
+    f.palette.open({ kind: 'commands' });
+    const initial = rows(f);
+    f.palette.setQuery('chart');
+    expect(state(f)).toMatchObject({ query: 'chart', frameCurrent: false });
+    expect(rows(f)).toBe(initial);
+    await f.clock.advance(450);
+    expect(state(f)).toMatchObject({ kind: 'commands', frameQuery: 'chart', frameCurrent: true });
+    expect(titles(f)).toEqual(['Chart', 'Install chart']);
+  });
+
   it('asks only the scoped plugin\'s providers, and not the others\'', async () => {
     const f = makePalette();
     const stackCalls: Call[] = [];
@@ -300,6 +394,8 @@ describe('a provider that returns five thousand rows, fails or never answers', (
     expect(state(f).sources[0]).toMatchObject({ id: 'stack:names', state: 'limited', rows: LIMITS.rowsPerProvider, limited: 5000 });
     expect(state(f).runs).toEqual([{ id: 'stack:names', name: 'Stack · Resources', label: 'Resources: first 20 of 5000', tone: 'info', retry: false, message: '' }]);
     f.palette.setKind('goto');
+    expect(state(f)).toMatchObject({ frameCurrent: false, searching: true, rows: [] });
+    await f.clock.advance(50);
     expect(rows(f).filter((row) => row.section === 'stack:resources')).toHaveLength(20);
   });
 
@@ -406,6 +502,24 @@ describe('a provider that returns five thousand rows, fails or never answers', (
     expect(state(f).view).toBe('results');
   });
 
+  it('shows the current sources on explicit inspection without replacing the retained results frame', async () => {
+    const f = makePalette();
+    f.palette.registerProvider(resources(f));
+    f.palette.open({ query: 'cart' });
+    await f.clock.advance(300);
+    const prior = state(f);
+    f.palette.setQuery('chart');
+    expect(f.palette.showSources(prior.frameRevision)).toBe(true);
+    expect(state(f)).toMatchObject({ view: 'sources', frameQuery: 'chart', frameCurrent: true, searching: true });
+    expect(rows(f)[0]).toMatchObject({ word: 'Searching…', action: { type: 'none' } });
+    expect(f.palette.key({ key: 'Escape' })).toMatchObject({ handled: true });
+    expect(state(f)).toMatchObject({ view: 'results', frameQuery: 'cart', frameCurrent: false });
+    expect(state(f).rows).toBe(prior.rows);
+    expect(state(f).hints).toBe(prior.hints);
+    await f.clock.advance(450);
+    expect(titles(f)).toEqual(['chart-api', 'chart-worker']);
+  });
+
   it('says the providers it did not ask when there are more than eight (S71)', async () => {
     const f = makePalette();
     const asked: string[] = [];
@@ -453,6 +567,28 @@ describe('the sentence of the results', () => {
     expect(f.announced.filter((text) => text === 'No results')).toHaveLength(1);
   });
 
+  it('does not announce a retained frame while the IME is composing', async () => {
+    const f = makePalette();
+    f.palette.registerProvider(resources(f));
+    f.palette.open({ query: 'cart' });
+    await f.clock.advance(300);
+    const before = state(f);
+
+    f.palette.compositionStart();
+    f.palette.setQuery('cha');
+    expect(state(f)).toMatchObject({ query: 'cha', frameQuery: 'cart', frameCurrent: false });
+    expect(rows(f)).toBe(before.rows);
+    expect(f.palette.key({ key: 'Enter' }).handled).toBe(false);
+    await f.clock.advance(1000);
+    expect(f.announced).toEqual([]);
+
+    f.palette.compositionEnd('chart');
+    await f.clock.advance(TIMING.debounce + 300 + TIMING.announce);
+    expect(state(f)).toMatchObject({ query: 'chart', frameQuery: 'chart', frameCurrent: true });
+    expect(f.announced).toEqual(['2 results']);
+    expect(f.tabs.ids()).toEqual([]);
+  });
+
   it('says one result, none, and the sources that did not answer', async () => {
     const f = makePalette();
     f.palette.registerProvider({ id: 'cloud:pages', plugin: 'cloud', section: 'goto', match: () => [page('a', 'Alpha')] });
@@ -495,6 +631,62 @@ describe('a plugin that leaves while it is being searched (PO1)', () => {
     f.palette.removePlugin('stack');
     expect(state(f).chips).toEqual([]);
     expect(state(f).query).toBe('cart');
+  });
+
+  it('drops the complete frame and supersedes pending host searches on a privacy boundary', async () => {
+    const f = makePalette();
+    const calls: Call[] = [];
+    let privateRows = true;
+    f.palette.registerProvider({
+      ...resources(f, { plugin: 'host', id: 'host:aggregate', honour: false, ms: 40,
+        rowsOf: () => privateRows ? [resource('private', 'Private object')] : [] }),
+      local: true,
+    });
+    f.palette.registerProvider(resources(f, { id: 'other:names', calls, honour: false }));
+    f.palette.open({ query: 'cart' });
+    await f.clock.advance(300);
+    expect(titles(f)).toContain('Private object');
+
+    f.palette.setQuery('chart');
+    await f.clock.advance(TIMING.debounce);
+    expect(titles(f)).toContain('Private object');
+    privateRows = false;
+    f.palette.invalidate();
+    expect(state(f)).toMatchObject({ rows: [], sections: [], hints: [], active: '', frameCurrent: false, searching: true });
+    expect(calls[1]?.signal.aborted).toBe(true);
+    await f.clock.advance(40);
+    expect(titles(f)).toEqual([]);
+    await f.clock.advance(260);
+    expect(state(f)).toMatchObject({ frameQuery: 'chart', frameCurrent: true, searching: false });
+    expect(titles(f)).toEqual(['chart-api', 'chart-worker']);
+  });
+
+  it('clears a retained recent as soon as history is cleared', async () => {
+    const f = makePalette();
+    f.palette.registerProvider(resources(f));
+    f.palette.record({ route: { plugin: 'cloud', contribution: 'charts' }, title: 'Saved chart' });
+    f.palette.open();
+    const prior = state(f);
+    expect(prior.rows[0]?.section).toBe('recent');
+
+    f.palette.setQuery('chart');
+    expect(state(f).rows).toBe(prior.rows);
+    expect(f.palette.clearRecents()).toBe(true);
+    expect(state(f)).toMatchObject({ rows: [], recents: [], frameCurrent: false, searching: true });
+    await f.clock.advance(450);
+    expect(titles(f)).toEqual(['chart-api', 'chart-worker']);
+  });
+
+  it('does not retain the old scope after removing its chip while a new source is pending', async () => {
+    const f = makePalette();
+    f.palette.registerProvider(resources(f));
+    f.palette.open({ query: 'cart', scope: seedChips({ plugin: 'stack', pluginName: 'Stack', scope: { id: 'prod', label: 'Prod' } }) });
+    await f.clock.advance(300);
+    expect(titles(f)).toEqual(['cart-api', 'cart-worker']);
+    expect(f.palette.clearChips()).toBe(true);
+    expect(state(f)).toMatchObject({ query: 'cart', rows: [], chips: [], frameCurrent: false, searching: true });
+    await f.clock.advance(300);
+    expect(titles(f)).toEqual(['cart-api', 'cart-worker']);
   });
 
   it('answers for a provider that registers while the palette is open', async () => {

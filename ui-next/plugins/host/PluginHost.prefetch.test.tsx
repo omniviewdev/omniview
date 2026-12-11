@@ -438,6 +438,28 @@ describe('a row of the palette that is highlighted', () => {
     expect(warm.log).toEqual(['on gadgets']);
   });
 
+  it('does not warm the retained row while a different query is waiting for a provider', async () => {
+    const paletteOf = watched();
+    mount();
+    const store = paletteOf().store;
+    store.registerProvider({
+      id: 'acme:slow', plugin: 'acme', section: { id: 'delayed', title: 'Delayed' },
+      supports: (_scope, query) => query === 'plain',
+      search: async () => Promise.withResolvers<never>().promise,
+    });
+    await search(store, 'gadgets');
+    wait(INTENT_DEBOUNCE_MS - 1);
+    act(() => {
+      store.setQuery('plain'); 
+    });
+    expect(store.getSnapshot().rows[store.getSnapshot().activeIndex]?.route?.contribution).toBe('gadgets');
+    wait(INTENT_DEBOUNCE_MS);
+    expect(warm.log).toEqual([]);
+    act(() => {
+      store.close(); 
+    });
+  });
+
   it('warms nothing for the row the palette starts on, which is nobody\'s choice, until the person moves to a row', async () => {
     const paletteOf = watched();
     const { tabs } = mount();

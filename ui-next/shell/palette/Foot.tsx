@@ -13,7 +13,7 @@ export function Foot({ state, platform }: FootProps) {
   const active = state.rows[state.activeIndex];
   const reason = state.notice !== '' ? state.notice : state.view === 'results' && active?.availability.state === 'unavailable' ? active.availability.reason || 'Unavailable' : '';
   return (
-    <div className={styles.foot} data-palette-part="foot">
+    <div className={styles.foot} aria-hidden={!state.frameCurrent || undefined} data-palette-part="foot">
       {reason === '' ? (
         <span className={styles.hints}>
           {state.hints.map((hint) => (

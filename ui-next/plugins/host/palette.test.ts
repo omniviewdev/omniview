@@ -258,6 +258,29 @@ function nameConnection(w: World, route: Route, name: string, title = 'Widgets',
 const rowsOf = (w: World, section: string) => w.store.getSnapshot().sections.find((candidate) => candidate.id === section)?.rows ?? [];
 const titlesOf = (w: World, section: string): string[] => rowsOf(w, section).map((row) => row.title.text);
 
+it('drops retained host rows when their plugin leaves, even if it declared no search provider', () => {
+  const w = build({ entries: [ACME] });
+  const detach = w.palette.attach();
+  try {
+    w.store.registerProvider({
+      id: 'host:delayed', plugin: 'host', section: { id: 'delayed', title: 'Delayed' },
+      supports: (_scope, query) => query === 'pending',
+      search: async () => Promise.withResolvers<never>().promise,
+    });
+    w.store.open();
+    w.store.setQuery('gadgets');
+    const shown = () => w.store.getSnapshot().rows.some(row => row.title.text === 'Gadgets');
+    expect(shown()).toBe(true);
+    w.store.setQuery('pending');
+    expect(shown()).toBe(true);
+    w.set([]);
+    expect(shown()).toBe(false);
+  } finally {
+    w.store.close();
+    detach();
+  }
+});
+
 /** The tab commands (`shell/tabs/commands.ts`) the palette lists, in its order, when they can run: with the last of two tabs on screen, and with the only tab. */
 const TWO_TABS = ['Close tab', 'Close other tabs', 'Close tabs to the left', 'Close all but pinned', 'Duplicate tab', 'Pin tab', 'Reload tab', 'Next tab', 'Previous tab'];
 const ONE_TAB = ['Close tab', 'Close all but pinned', 'Duplicate tab', 'Pin tab', 'Reload tab'];

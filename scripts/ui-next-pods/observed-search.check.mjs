@@ -48,6 +48,7 @@ async function searchFromOverview(page) {
   for (const query of [name, 'certifciate controller']) {
     await input.evaluate((element) => element.addEventListener('input', () => performance.mark('observed-input'), { once: true }));
     await input.fill(query);
+    await page.locator('dialog [role="listbox"][aria-busy="false"]').waitFor({ timeout: 5000 });
     const hit = page.getByRole('option').filter({ hasText: name }).first();
     await hit.waitFor({ timeout: 5000 });
     await page.waitForFunction((wanted) => {

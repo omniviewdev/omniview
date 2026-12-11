@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LIMITS, seedChips } from '../core/palette';
+import { LIMITS, TIMING, seedChips } from '../core/palette';
 import { command, manyCommands, mount, page, teardown, type Mounted } from './testing';
 
 // The palette's view over the real store and the real tab model (ch16 S66 to S73, ch05 "Keyboard shortcuts and command palette"): what it draws, which roles and names it has, what each key and
@@ -448,6 +448,44 @@ describe('opening a row', () => {
     expect(m.h.titles().filter((title) => title === 'Volumes')).toHaveLength(1);
   });
 
+  it.each(['all', 'commands'] as const)('keeps the %s frame painted while blocking stale Enter, clicks and a press across frames', async (kind) => {
+    const m = mount({ register: false });
+    m.store.registerProvider({
+      id: 'host:commands', plugin: 'host', section: 'commands',
+      match: (query) => [command('action', `${query} action`, { command: { id: 'action', arg: query } })],
+    });
+    m.store.registerProvider({
+      id: 'cloud:lookup', plugin: 'cloud', section: { id: 'lookup', title: 'Lookup', kind: 'commands' },
+      supports: (_scope, query) => query === 'beta',
+      search: async () => [],
+    });
+    const dialog = open(m, { kind, query: 'alpha' });
+    const row = optionOf('alpha action');
+    const foot = partOf(dialog, 'foot').textContent;
+    expect(foot).toContain('Run');
+
+    fireEvent.change(field(), { target: { value: 'beta' } });
+    expect(field()).toHaveValue('beta');
+    expect(field()).not.toHaveAttribute('aria-activedescendant');
+    expect(optionOf('alpha action')).toBe(row);
+    expect(row).toHaveAttribute('aria-disabled', 'true');
+    expect(partOf(dialog, 'foot').textContent).toBe(foot);
+    expect(fireEvent.keyDown(field(), { key: 'Enter' })).toBe(false);
+    fireEvent.click(row);
+    fireEvent.pointerDown(row, { pointerType: 'mouse' });
+    expect(m.f.ran).toEqual([]);
+
+    await act(async () => {
+      await m.f.clock.advance(TIMING.debounce);
+    });
+    expect(optionOf('beta action')).toBe(row);
+    expect(field()).toHaveAttribute('aria-activedescendant', row.id);
+    fireEvent.click(row, { detail: 1 });
+    expect(m.f.ran).toEqual([]);
+    await m.user.click(row);
+    expect(m.f.ran).toEqual([{ id: 'action', arg: 'beta', target: undefined }]);
+  });
+
   it('opens a row with the middle button in the background', () => {
     const m = mount();
     const on = m.h.active();
@@ -850,6 +888,38 @@ describe('what the sources say (S72)', () => {
     const calls = m.f.errors.length;
     await m.user.click(retry);
     expect(m.f.errors.length).toBeGreaterThan(calls);
+  });
+
+  it('does not retry when a pointer release lands on the same button in a newer frame', async () => {
+    const m = mount();
+    const search = vi.fn(async (_query: string): Promise<never> => {
+      throw new Error('It did not answer.');
+    });
+    m.store.registerProvider({ id: 'flaky:lookup', plugin: 'flaky', title: 'Lookup', section: { id: 'lookup', title: 'Lookup' }, search });
+    const dialog = open(m, { query: 'vol' });
+    const settle = async () => act(async () => {
+      await m.f.clock.advance(TIMING.debounce);
+    });
+    const retryButton = () => within(partOf(dialog, 'band')).getByRole('button', { name: 'Retry Flaky · Lookup' });
+    await settle();
+    const button = retryButton();
+
+    fireEvent.change(field(), { target: { value: 'ins' } });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.pointerDown(button, { pointerType: 'mouse', button: 0 });
+    await settle();
+    expect(retryButton()).toBe(button);
+    expect(button).not.toHaveAttribute('aria-disabled');
+    fireEvent.pointerUp(button, { pointerType: 'mouse', button: 0 });
+    fireEvent.click(button, { detail: 1 });
+    expect(search.mock.calls.map(([query]) => query)).toEqual(['vol', 'ins']);
+
+    await m.user.click(button);
+    await settle();
+    button.focus();
+    await m.user.keyboard('{Enter}');
+    await settle();
+    expect(search.mock.calls.map(([query]) => query)).toEqual(['vol', 'ins', 'ins', 'ins']);
   });
 
   it('draws nothing in the band when every source answered: no Ready, no collapsed details', async () => {
