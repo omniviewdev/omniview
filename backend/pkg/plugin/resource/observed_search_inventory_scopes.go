@@ -144,7 +144,8 @@ func decodeInventoryAddress(identity string) (resourcev2.ResourceAddress, bool) 
 	var pairs [][2]string
 	tuple := [6]any{&version, &address.Provider, &address.Authority, &address.Type, &pairs, &address.ID}
 	if err := json.Unmarshal([]byte(identity), &tuple); err != nil || version != "omniview.address.v1" {
-		return resourcev2.ResourceAddress{}, false
+		var empty resourcev2.ResourceAddress
+		return empty, false
 	}
 	address.Scope = make([]resourcev2.ScopeEntry, len(pairs))
 	for i, pair := range pairs {

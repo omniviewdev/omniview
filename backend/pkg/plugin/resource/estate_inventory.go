@@ -197,9 +197,7 @@ func (c *controller) ConfigureEstateInventory(policy EstateInventoryPolicy, opti
 	s := new(EstateInventory)
 	s.ctrl, s.policy = c, policy
 	s.options = normalizedEstateInventoryOptions(options)
-	// A slow configured pace extends both the bounded scan lifetime and
-	// positive retention. The first page must survive a successful pass.
-	s.scanDuration = max(estateInventoryMinScanDuration, estateInventoryMaxPages*s.options.PagePace+estateInventoryTimeout)
+	s.scanDuration = max(estateInventoryMinScanDuration, estateInventoryPacedScan(estateInventoryMaxPages, s.options.PagePace)+estateInventoryTimeout)
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.windows = make(map[string]*estateInventoryWindow)
 	s.lanes = make(map[observedSearchRouteKey]*estateInventoryLane)
@@ -425,7 +423,8 @@ func (s *EstateInventory) connectionReady(pluginID, connection string) {
 		return
 	}
 	lane.stopped = false
-	lane.catalogRefresh = estateInventoryCatalogRefresh{}
+	var refresh estateInventoryCatalogRefresh
+	lane.catalogRefresh = refresh
 	for _, batch := range lane.batches {
 		batch.replans = 0
 		s.enqueuePlanLocked(batch, time.Time{})

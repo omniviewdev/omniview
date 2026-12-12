@@ -10,6 +10,14 @@ import (
 // for a scan to exhaust. Providers may throttle the underlying rediscovery.
 const estateInventoryCatalogInterval = 15 * time.Second
 
+// Account for paced probe slots during a cursor chain without extending its
+// budget for slow provider replies. One initial probe may already be due.
+func estateInventoryPacedScan(pages int, pace time.Duration) time.Duration {
+	pageTime := time.Duration(pages) * pace
+	probes := int64(pageTime/(estateInventoryCatalogInterval-pace)) + 1
+	return pageTime + time.Duration(probes*pace.Nanoseconds())
+}
+
 type estateInventoryCatalogMark struct {
 	stamp  observedSearchCatalog
 	digest [sha256.Size]byte

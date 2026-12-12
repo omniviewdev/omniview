@@ -12,7 +12,7 @@ func (sc *sourceCoordinator) retryBinding(s *sourceSession) bool {
 	}
 	sc.ctrl.pluginsMu.RLock()
 	current := sc.ctrl.plugins[pluginID]
-	if current != generation || current == nil || current.provider == nil || current.ctx.Err() != nil || current.sourceChanging[connection] {
+	if current != generation || current == nil || current.provider == nil || current.ctx.Err() != nil || current.sourceTransitioning(connection) {
 		sc.ctrl.pluginsMu.RUnlock()
 		return false
 	}

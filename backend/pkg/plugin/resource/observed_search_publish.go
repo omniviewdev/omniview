@@ -97,7 +97,7 @@ func observedSearchKey(pluginID string, target resourcev2.ReadTarget, operation 
 func (c *controller) observedSearchScopeCurrentLocked(key observedSearchScopeKey) bool {
 	generation := c.plugins[key.pluginID]
 	if generation == nil || generation.provider == nil || generation.generationID != key.generationID || generation.ctx.Err() != nil ||
-		generation.sourceChanging[key.connectionID] || generation.sourceEpoch[key.connectionID] != key.epoch {
+		generation.sourceTransitioning(key.connectionID) || generation.sourceEpoch[key.connectionID] != key.epoch {
 		return false
 	}
 	if key.inventoryEpoch != 0 {

@@ -12,6 +12,9 @@ import (
 // ErrInventorySetupPending requests a paced retry while the private store opens.
 var ErrInventorySetupPending = errors.New("inventory setup pending")
 
+// ErrInventoryDisabled ends window attachment after setup completes without a scheduler.
+var ErrInventoryDisabled = errors.New("inventory disabled")
+
 // EstateInventoryBinding starts the host's background inventory for a window.
 // Neither route selection nor worker lifecycle is exposed to the renderer.
 type EstateInventoryBinding struct {
@@ -73,11 +76,11 @@ func (s *EstateInventoryBinding) AttachEstateInventory(ctx context.Context) (boo
 	if errors.Is(err, ErrInventorySetupPending) {
 		return true, nil
 	}
+	if errors.Is(err, ErrInventoryDisabled) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
-	}
-	if detach == nil {
-		return false, nil // Initialization completed with inventory disabled.
 	}
 	if s.attachments == nil {
 		s.attachments = make(map[invocation.WindowIdentity]inventoryAttachment)

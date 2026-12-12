@@ -122,7 +122,7 @@ func TestCatalogBindingMetadataChurnPreservesAuthority(t *testing.T) {
 	request := bindingTestRequest()
 	first, err := ctrl.ResolveTarget(testInvocationContext(), "p1", request)
 	require.NoError(t, err)
-	disk := authorityDiskBytes(t, ctrl)
+	disk := authorityDiskBytes(t, ctrl, request.Route.Connection)
 	catalog = bindingTestCatalog(t, epoch, "native-2-CRD-added", "hintA")
 	other := catalog.Types[0]
 	other.Type = "new-crd"
@@ -137,7 +137,7 @@ func TestCatalogBindingMetadataChurnPreservesAuthority(t *testing.T) {
 	third, err := ctrl.ResolveTarget(testInvocationContext(), "p1", request)
 	require.NoError(t, err)
 	require.Equal(t, first.Target.Authority, third.Target.Authority)
-	requireCurrentAuthoritySurvivesRestart(t, ctrl, request.Route, catalog, third.Target.Authority, authorityDiskBytes(t, ctrl))
+	requireCurrentAuthoritySurvivesRestart(t, ctrl, request.Route, catalog, third.Target.Authority, authorityDiskBytes(t, ctrl, request.Route.Connection))
 	require.NotEmpty(t, disk)
 }
 
@@ -206,7 +206,7 @@ func TestCatalogBindingBlockedOldCatalogCannotRevertNewBinding(t *testing.T) {
 	require.Equal(t, "RESET_REQUIRED", requireAppError(t, err).Code)
 	fresh, err := ctrl.ResolveTarget(testInvocationContext(), "p1", request)
 	require.NoError(t, err)
-	disk := authorityDiskBytes(t, ctrl)
+	disk := authorityDiskBytes(t, ctrl, request.Route.Connection)
 	unblock.Do(func() { close(release) })
 	select {
 	case err := <-finished:
@@ -241,7 +241,7 @@ func TestCatalogBindingUniqueReturnAndRetiredEpochRejection(t *testing.T) {
 		authorities = append(authorities, fresh.Target.Authority)
 	}
 	current := catalog
-	disk := authorityDiskBytes(t, ctrl)
+	disk := authorityDiskBytes(t, ctrl, request.Route.Connection)
 	catalog = a
 	_, err = ctrl.ResolveTarget(testInvocationContext(), "p1", request)
 	require.Equal(t, "RESET_REQUIRED", requireAppError(t, err).Code)
@@ -279,14 +279,14 @@ func TestCatalogBindingRetiredProofLimitNeverEvicts(t *testing.T) {
 		state.retired[fmt.Sprintf("retired-%d", i)] = struct{}{}
 	}
 	generation.catalogBindings[request.Route.Connection] = state
-	disk := authorityDiskBytes(t, ctrl)
+	disk := authorityDiskBytes(t, ctrl, request.Route.Connection)
 	catalog = bindingTestCatalog(t, bindingTestEpoch(t), "nativeB", "hintA")
 	_, err = ctrl.ResolveTarget(testInvocationContext(), "p1", request)
 	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
 	after := generation.catalogBindings[request.Route.Connection]
 	require.Equal(t, state.active, after.active)
 	require.Len(t, after.retired, maxAuthorityBindings-1)
-	require.Equal(t, disk, authorityDiskBytes(t, ctrl))
+	require.Equal(t, disk, authorityDiskBytes(t, ctrl, request.Route.Connection))
 	require.Zero(t, generation.sourceEpoch[request.Route.Connection])
 }
 
@@ -305,7 +305,7 @@ func TestCatalogBindingExplicitAdmissionEpochRejectsLateObservation(t *testing.T
 	require.Equal(t, "RESET_REQUIRED", requireAppError(t, err).Code)
 	fresh, err := ctrl.ResolveTarget(testInvocationContext(), "p1", request)
 	require.NoError(t, err)
-	disk := authorityDiskBytes(t, ctrl)
+	disk := authorityDiskBytes(t, ctrl, request.Route.Connection)
 	// This caller has no sourceEpochKey: only the explicit captured admission
 	// can prevent an observation from reacquiring the current route epoch.
 	_, err = ctrl.observeCatalogBinding(testInvocationContext(), "p1", request.Route, stale, admission, nil)

@@ -130,6 +130,7 @@ type pluginState struct {
 	featuresReady            bool
 	sourceEpoch              map[string]uint64
 	sourceChanging           map[string]bool
+	sourceAuthorityRetiring  map[string]uint64
 	borrowableStarts         map[string]uint64
 	connectionLifecycleEpoch map[string]uint64
 	catalogBindings          map[string]catalogBindingState
@@ -148,6 +149,12 @@ type pluginState struct {
 	// routeBindings keeps what the catalog of each connection says of the resources of the graph history while it is current
 	// (route_binding.go). Guarded by pluginsMu.
 	routeBindings map[string]*routeBinding
+}
+
+// Caller holds pluginsMu. Profile edits and durable authority removal own
+// separate fences so completing either cannot open the other's route early.
+func (s *pluginState) sourceTransitioning(connection string) bool {
+	return s.sourceChanging[connection] || s.sourceAuthorityRetiring[connection] != 0
 }
 
 func (s *pluginState) closeSource(provider ResourceProvider) error {
@@ -851,15 +858,11 @@ func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID 
 		telemetryutil.RecordError(span, err)
 		return types.Connection{}, err
 	}
-	releaseObservation, err := c.fenceStoppedRoute(pluginID, connectionID)
+	releaseObservation, err := c.fenceStoppedRoute(nil, pluginID, connectionID, call.releaseProfiles)
 	if err != nil {
 		return types.Connection{}, err
 	}
 	defer releaseObservation()
-	// Source teardown and the plugin call run without profilesMu. The fence above
-	// already excludes new work on this route, and a profile transaction of this
-	// plugin waits for call.end. ctx is marked with this call, as in StartConnection.
-	call.releaseProfiles()
 
 	conn, err := c.stopNative(ctx, provider, pluginID, connectionID)
 	if err != nil {

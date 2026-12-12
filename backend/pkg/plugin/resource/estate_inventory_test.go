@@ -95,7 +95,12 @@ func estateTestPage(req resourcev2.EnumerateRequest, id string, next *string) re
 
 func estateTestReport(t *testing.T, inv *EstateInventory, ready func(EstateInventoryReport) bool) EstateInventoryReport {
 	t.Helper()
-	timeout := time.NewTimer(time.Second)
+	return estateTestReportWithin(t, inv, time.Second, ready)
+}
+
+func estateTestReportWithin(t *testing.T, inv *EstateInventory, budget time.Duration, ready func(EstateInventoryReport) bool) EstateInventoryReport {
+	t.Helper()
+	timeout := time.NewTimer(budget)
 	defer timeout.Stop()
 	for {
 		changed := inv.Changed()
@@ -585,16 +590,25 @@ func TestEstateInventorySlowScanPreservesEarlyPages(t *testing.T) {
 		}
 		owner := invocation.NewScope(invocation.TrustedUI)
 		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()), EstateInventoryOptions{Workers: 1, PageSize: 1, PagePace: MaxEstateInventoryPagePace})
+		// Exercise the lifetime bound with a smaller scan than the full page
+		// cap. Unchanged catalog probes still consume a paced job slot.
+		inv.scanDuration = estateInventoryPacedScan(pages, MaxEstateInventoryPagePace) + estateInventoryTimeout
+		defer inv.Close()
+		began := time.Now()
 		_, err := inv.Attach(owner.Context(t.Context()))
 		require.NoError(t, err)
 		time.Sleep(observedSearchTTL + MaxEstateInventoryPagePace)
 		search := NewObservedResourceSearch(ctrl, owner)
 		require.Len(t, searchObserved(t, search, "slow-pod-0", ObservedResourceScope{ID: "slow-pod-0"}).Hits, 1)
-		time.Sleep(3 * MaxEstateInventoryPagePace)
-		report := inv.Report()
+		completionBudget := time.Until(began.Add(inv.scanDuration + MaxEstateInventoryPagePace))
+		report := estateTestReportWithin(t, inv, completionBudget, func(r EstateInventoryReport) bool { return r.Exhausted == 1 })
 		require.Equal(t, 1, report.Exhausted)
 		require.Zero(t, report.Partial)
+		require.EqualValues(t, pages, report.Pages, "unchanged probes must not restart the cursor chain")
 		require.Equal(t, pages, report.Retained)
+		require.Len(t, searchObserved(t, search, "slow-pod-0", ObservedResourceScope{ID: "slow-pod-0"}).Hits, 1)
+		late := "slow-pod-" + strconv.Itoa(pages-1)
+		require.Len(t, searchObserved(t, search, late, ObservedResourceScope{ID: late}).Hits, 1)
 	})
 }
 

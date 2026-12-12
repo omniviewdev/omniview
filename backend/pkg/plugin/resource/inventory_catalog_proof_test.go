@@ -167,7 +167,7 @@ func TestInventoryCatalogProofDoesNotRetainProviderOrAuthoritySnapshot(t *testin
 	}
 	ctx, run, input := plannedInventoryCatalogRead(t, ctrl, estateTestPolicy(estateTestRule()))
 	resolver := ctrl.finite.authorities[estateTestPlugin]
-	publication := weak.Make(resolver.published.Load())
+	publication := weak.Make(resolver.snapshot(estateTestPlugin, "route"))
 
 	// A different observation removes the peer without replacing the selected
 	// type's authority. Re-admit the original whole catalog before fetching.

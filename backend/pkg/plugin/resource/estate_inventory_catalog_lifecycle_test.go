@@ -194,166 +194,189 @@ func TestEstateInventoryCatalogRefreshCannotOverwriteNewerObservation(t *testing
 
 type estateAuthorityGate struct {
 	authorityFileStore
-	stage, armed atomic.Bool
-	entered      chan struct{}
-	release      chan struct{}
-}
-
-func (g *estateAuthorityGate) block(stage bool) {
-	if g.stage.Load() == stage && g.armed.CompareAndSwap(true, false) {
-		close(g.entered)
-		<-g.release
-	}
+	path    string
+	stage   bool
+	entered chan struct{}
+	release chan struct{}
+	resume  func()
 }
 
 func (g *estateAuthorityGate) OpenFile(name string, flag int, mode os.FileMode) (*os.File, error) {
-	g.block(true)
+	if g.stage && name == g.path+".tmp" {
+		close(g.entered)
+		<-g.release
+	}
 	return g.authorityFileStore.OpenFile(name, flag, mode)
 }
 
 func (g *estateAuthorityGate) Rename(from, to string) error {
-	g.block(false)
+	if !g.stage && to == g.path {
+		close(g.entered)
+		<-g.release
+	}
 	return g.authorityFileStore.Rename(from, to)
 }
+
+const authorityIsolationType = "dynamic::Widget"
 
 func TestEstateInventoryCatalogPersistenceIsolation(t *testing.T) {
 	for _, phase := range []string{"stage", "rename"} {
 		t.Run(phase, func(t *testing.T) {
-			ctrl, provider := estateTestProvider(t, "inventory", "ready", "fresh")
-			const peerPlugin = "other-fixture"
-			other := &mockProvider{StartConnectionFunc: provider.StartConnectionFunc, CatalogFunc: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-				return canonicalTestCatalog(peerPlugin, estateTestKind), nil
-			}}
-			registerMockPlugin(ctrl, peerPlugin, other)
-			startedFresh := make(chan struct{})
-			start := provider.StartConnectionFunc
-			provider.StartConnectionFunc = func(ctx context.Context, id string) (types.ConnectionStatus, error) {
-				if id == "baseline-fresh" || id == "same-plugin-fresh" {
-					time.Sleep(25 * time.Millisecond)
-				}
-				if id == "same-plugin-fresh" {
-					close(startedFresh)
-				}
-				return start(ctx, id)
-			}
-			var installed atomic.Bool
-			provider.CatalogFunc = func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-				if req.Route.Connection == "inventory" && req.Refresh {
-					installed.Store(true)
-				}
-				if req.Route.Connection == "inventory" && installed.Load() {
-					catalog := canonicalTestCatalog(estateTestPlugin, "dynamic::Widget")
-					catalog.Revision = "installed"
-					return catalog, nil
-				}
-				return canonicalTestCatalog(estateTestPlugin, estateTestKind), nil
-			}
-			provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
-				address := req.Reference.Address
-				return canonicalTestRecord(address.Provider, address.Authority, address.Type, address.ID), nil
-			}
-			provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
-				return estateTestPage(req, "already-searchable", nil), nil
-			}
-			estateTestStart(t, ctrl, "inventory", "ready")
-			began := time.Now()
-			estateTestStart(t, ctrl, "baseline-fresh")
-			baseline := time.Since(began)
-			inv := ctrl.ConfigureEstateInventory(nil)
-			defer inv.Close()
-			resolver := ctrl.finite.authorities[estateTestPlugin]
-			gate := &estateAuthorityGate{authorityFileStore: resolver.root, entered: make(chan struct{}), release: make(chan struct{})}
-			gate.stage.Store(phase == "stage")
-			gate.armed.Store(true)
-			resolver.root = gate
-			resume := sync.OnceFunc(func() { close(gate.release) })
-			defer resume()
-			_, err := inv.Attach(invocation.NewScope(invocation.TrustedUI).Context(t.Context()))
-			require.NoError(t, err)
-			estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Exhausted == 3 })
-			// Advance only the catalog lane's due time; the held I/O uses
-			// wall time because a mutex wait does not advance synctest time.
-			inv.mu.Lock()
-			lane := inv.lanes[observedSearchRouteKey{estateTestPlugin, "inventory"}]
-			now := time.Now()
-			lane.catalogRefresh.after = now
-			for _, batch := range lane.batches {
-				batch.catalog.checkAt = now
-			}
-			inv.mu.Unlock()
-			signalEstateInventory(inv.wake)
-			select {
-			case <-gate.entered:
-			case <-time.After(time.Second):
-				t.Fatal("catalog change never reached the authority commit")
-			}
-
-			// Release the artificial hold on regression rather than leaving a
-			// stuck foreground call (which may be waiting for a lock).
-			deadline := time.AfterFunc(time.Second, resume)
-			defer deadline.Stop()
-			declined, err := ctrl.RestartRunningConnection(testInvocationContext(), estateTestPlugin, "ready")
-			require.NoError(t, err)
-			require.False(t, declined)
-			input := admittedGetRequest(t, ctrl, estateTestPlugin, "ready", estateTestKind, "foreground")
-			record, err := ctrl.Get(testInvocationContext(), estateTestPlugin, input)
-			require.NoError(t, err)
-			require.Equal(t, "foreground", record.Record.Reference.Address.ID)
-
-			// A new route needing durable authority can also start while the
-			// write is staged, or on another plugin while rename is parked.
-			plugin := estateTestPlugin
-			if phase == "rename" {
-				plugin = peerPlugin
-			}
-			fresh, err := ctrl.StartConnection(testInvocationContext(), plugin, "fresh")
-			require.NoError(t, err)
-			require.Equal(t, types.ConnectionStatusConnected, fresh.Status)
-			require.True(t, deadline.Stop(), "independent foreground operations must finish while the commit is still parked")
-			freshRoute := "fresh"
-			if phase == "rename" {
-				type outcome struct {
-					status  types.ConnectionStatus
-					elapsed time.Duration
-					err     error
-				}
-				freshRoute = "same-plugin-fresh"
-				finished := make(chan outcome, 1)
-				go func() {
-					began := time.Now()
-					status, err := ctrl.StartConnection(testInvocationContext(), estateTestPlugin, freshRoute)
-					finished <- outcome{status, time.Since(began), err}
-				}()
-				select {
-				case <-startedFresh:
-				case <-time.After(time.Second):
-					t.Fatal("provider start did not run during the held rename")
-				}
-				var got outcome
-				select {
-				case got = <-finished:
-				case <-time.After(250 * time.Millisecond):
-					resume()
-					select {
-					case got = <-finished:
-					case <-time.After(time.Second):
-						t.Fatal("first start did not resume after the inventory rename")
-					}
-				}
-				require.NoError(t, got.err)
-				require.Equal(t, types.ConnectionStatusConnected, got.status.Status)
-				t.Logf("same-plugin fresh start without inventory = %s, during parked inventory rename = %s (increment %s)", baseline, got.elapsed, got.elapsed-baseline)
-			}
-			resume()
-			estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Pages > 3 && r.Running+r.Pending == 0 })
-			store, err := ctrl.pluginStoreFn(estateTestPlugin)
-			require.NoError(t, err)
-			durable, err := NewAuthorityResolver(store)
-			require.NoError(t, err)
-			_, present := durable.Bound(estateTestPlugin, "inventory", estateTestPlugin, "dynamic::Widget")
-			require.True(t, present, "inventory's committed authority must survive the competing start")
-			_, present = durable.Bound(estateTestPlugin, freshRoute, estateTestPlugin, estateTestKind)
-			require.True(t, present, "the new route's durable assignment must survive the competing inventory commit")
+			ctrl, inv, gate, baseline := parkedEstateAuthority(t, phase == "stage")
+			hold := time.NewTimer(250 * time.Millisecond)
+			defer hold.Stop()
+			elapsed := startBesideParkedAuthority(t, ctrl, gate)
+			t.Logf("same-plugin first start: inventory off %s, during held %s %s (delta %s)", baseline, phase, elapsed, elapsed-baseline)
+			<-hold.C
+			gate.resume()
+			estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Pages >= 5 && r.Running+r.Pending == 0 })
+			requireDurableAuthority(t, ctrl, "inventory", authorityIsolationType)
+			requireDurableAuthority(t, ctrl, "fresh", estateTestKind)
 		})
 	}
+}
+
+func TestEstateInventoryRetiresRouteWithoutFencingUnrelatedStart(t *testing.T) {
+	ctrl, inv, gate, _ := parkedEstateAuthority(t, false)
+	done := make(chan error, 1)
+	defer gate.resume()
+	go func() {
+		_, stopErr := ctrl.StopConnection(testInvocationContext(), estateTestPlugin, "inventory")
+		done <- stopErr
+	}()
+	awaitEstateAuthorityRetirement(t, ctrl, inv)
+	_, err := ctrl.Catalog(testInvocationContext(), estateTestPlugin, resourcev2.CatalogRequest{Route: resourcev2.AccessRoute{Connection: "inventory"}, Refresh: false})
+	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
+	startBesideParkedAuthority(t, ctrl, gate)
+	gate.resume()
+	select {
+	case err = <-done:
+		require.NoError(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("same-route retirement did not follow the parked writer")
+	}
+	store, err := ctrl.pluginStoreFn(estateTestPlugin)
+	require.NoError(t, err)
+	_, err = store.Stat(gate.path)
+	require.ErrorIs(t, err, os.ErrNotExist, "the retired writer's authority must not outlive retirement")
+	requireDurableAuthority(t, ctrl, "fresh", estateTestKind)
+}
+
+func awaitEstateAuthorityRetirement(t *testing.T, ctrl *controller, inv *EstateInventory) {
+	t.Helper()
+	timer := time.NewTimer(time.Second)
+	defer timer.Stop()
+	for {
+		changed := inv.Changed()
+		ctrl.pluginsMu.RLock()
+		retiring := ctrl.plugins[estateTestPlugin].sourceTransitioning("inventory")
+		ctrl.pluginsMu.RUnlock()
+		if retiring {
+			return
+		}
+		select {
+		case <-changed:
+		case <-timer.C:
+			t.Fatal("the route did not enter durable retirement")
+		}
+	}
+}
+
+func parkedEstateAuthority(t *testing.T, stage bool) (*controller, *EstateInventory, *estateAuthorityGate, time.Duration) {
+	t.Helper()
+	ctrl, provider := estateTestProvider(t, "inventory", "ready", "fresh")
+	start := provider.StartConnectionFunc
+	provider.StartConnectionFunc = func(ctx context.Context, id string) (types.ConnectionStatus, error) {
+		if id == "baseline-fresh" || id == "fresh" {
+			time.Sleep(25 * time.Millisecond)
+		}
+		return start(ctx, id)
+	}
+	var installed atomic.Bool
+	provider.CatalogFunc = func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		if req.Route.Connection == "inventory" && req.Refresh {
+			installed.Store(true)
+		}
+		if req.Route.Connection == "inventory" && installed.Load() {
+			catalog := canonicalTestCatalog(estateTestPlugin, authorityIsolationType)
+			catalog.Revision = "installed"
+			return catalog, nil
+		}
+		return canonicalTestCatalog(estateTestPlugin, estateTestKind), nil
+	}
+	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+		address := req.Reference.Address
+		return canonicalTestRecord(address.Provider, address.Authority, address.Type, address.ID), nil
+	}
+	provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		return estateTestPage(req, "already-searchable", nil), nil
+	}
+	estateTestStart(t, ctrl, "inventory", "ready")
+	began := time.Now()
+	estateTestStart(t, ctrl, "baseline-fresh")
+	baseline := time.Since(began)
+	inv := ctrl.ConfigureEstateInventory(nil)
+	t.Cleanup(inv.Close)
+	resolver := ctrl.finite.authorities[estateTestPlugin]
+	gate := &estateAuthorityGate{
+		authorityFileStore: resolver.root, path: authorityRoutePath(authorityConnection{estateTestPlugin, "inventory"}),
+		stage: stage, entered: make(chan struct{}), release: make(chan struct{}), resume: nil,
+	}
+	gate.resume = sync.OnceFunc(func() { close(gate.release) })
+	resolver.root = gate
+	t.Cleanup(gate.resume)
+	_, err := inv.Attach(invocation.NewScope(invocation.TrustedUI).Context(t.Context()))
+	require.NoError(t, err)
+	estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Exhausted == 3 })
+	makeEstateCatalogCheckDue(inv)
+	select {
+	case <-gate.entered:
+	case <-time.After(time.Second):
+		t.Fatal("catalog change never reached the authority commit")
+	}
+	return ctrl, inv, gate, baseline
+}
+
+func makeEstateCatalogCheckDue(inv *EstateInventory) {
+	inv.mu.Lock()
+	lane := inv.lanes[observedSearchRouteKey{estateTestPlugin, "inventory"}]
+	now := time.Now()
+	lane.catalogRefresh.after = now
+	for _, batch := range lane.batches {
+		batch.catalog.checkAt = now
+	}
+	inv.mu.Unlock()
+	signalEstateInventory(inv.wake)
+}
+
+func startBesideParkedAuthority(t *testing.T, ctrl *controller, gate *estateAuthorityGate) time.Duration {
+	t.Helper()
+	deadline := time.AfterFunc(time.Second, gate.resume)
+	defer deadline.Stop()
+	declined, err := ctrl.RestartRunningConnection(testInvocationContext(), estateTestPlugin, "ready")
+	require.NoError(t, err)
+	require.False(t, declined)
+	input := admittedGetRequest(t, ctrl, estateTestPlugin, "ready", estateTestKind, "foreground")
+	record, err := ctrl.Get(testInvocationContext(), estateTestPlugin, input)
+	require.NoError(t, err)
+	require.Equal(t, "foreground", record.Record.Reference.Address.ID)
+	began := time.Now()
+	fresh, err := ctrl.StartConnection(testInvocationContext(), estateTestPlugin, "fresh")
+	elapsed := time.Since(began)
+	require.NoError(t, err)
+	require.Equal(t, types.ConnectionStatusConnected, fresh.Status)
+	require.True(t, deadline.Stop(), "first same-plugin start must finish while the other route's commit is still parked")
+	return elapsed
+}
+
+func requireDurableAuthority(t *testing.T, ctrl *controller, connection, typ string) {
+	t.Helper()
+	current := ctrl.finite.authorities[estateTestPlugin]
+	authority, found := current.Bound(estateTestPlugin, connection, estateTestPlugin, typ)
+	require.True(t, found)
+	store, err := ctrl.pluginStoreFn(estateTestPlugin)
+	require.NoError(t, err)
+	durable, err := NewAuthorityResolver(store)
+	require.NoError(t, err)
+	require.True(t, durable.Matches(estateTestPlugin, connection, estateTestPlugin, typ, authority))
 }

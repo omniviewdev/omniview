@@ -219,7 +219,7 @@ func TestBlockedConnectionAdmissionCannotRetireReplacement(t *testing.T) {
 	require.NoError(t, err)
 	current, err := ctrl.resolveAuthority(testInvocationContext(), "p1", route, catalog, admission, "objects")
 	require.NoError(t, err)
-	disk := authorityDiskBytes(t, ctrl)
+	disk := authorityDiskBytes(t, ctrl, route.Connection)
 	once.Do(func() { close(release) })
 	select {
 	case err := <-done:

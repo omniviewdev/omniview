@@ -56,15 +56,16 @@ func (plan *estateInventoryPlan) coldContinuationOrder(batch *estateInventoryBat
 }
 
 func (plan *estateInventoryPlan) finishColdCoverage() {
-	if plan.cold.remaining == 0 {
-		if plan.typeTurn.remaining != 0 || len(plan.cold.partitions) != 0 {
-			plan.partial++
-			plan.typeTurn.remaining = 0
-		}
-		plan.cold = estateInventoryColdCoverage{}
-	} else if plan.typeTurn.remaining == 0 && len(plan.cold.partitions) == 0 {
-		plan.cold = estateInventoryColdCoverage{}
+	pending := plan.typeTurn.remaining != 0 || len(plan.cold.partitions) != 0
+	if pending && plan.cold.remaining != 0 {
+		return
 	}
+	if pending {
+		plan.partial++
+		plan.typeTurn.remaining = 0
+	}
+	var empty estateInventoryColdCoverage
+	plan.cold = empty
 }
 
 func (c *controller) selectEstateInventoryColdScopes(ctx context.Context, plan *estateInventoryPlan, builder *estateInventoryPlanBuilder, typ estateInventoryType, clauses []estateInventoryClause, limit int, cursor estateInventoryColdCursor) {
@@ -76,7 +77,8 @@ func (c *controller) selectEstateInventoryColdScopes(ctx context.Context, plan *
 	}
 	layout := builder.coldScopeLayout(clauses)
 	if layout != cursor.layout {
-		cursor = estateInventoryColdCursor{layout: layout}
+		var walk estateInventoryPartitionCursor
+		cursor = estateInventoryColdCursor{layout: layout, walk: walk}
 	}
 	walk := newEstateInventoryWalk(clauses, cursor.walk)
 	walk.cold = true

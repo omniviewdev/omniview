@@ -260,7 +260,7 @@ async function trial(label, options, run, copySettings) {
       assert(await openPluginPage(page), 'Real Kubernetes plugin did not open');
       const load = String(await command('uptime', [], privateEnv(home))).trim();
       console.log(`${label}: ${load}`);
-      result = await run({ host, page, gates, home, state });
+      result = await run({ host, page, gates, home, state, catalog });
     } catch (error) {
       console.error(`${label}: redacted ConfigMap catalog and gate evidence: ${JSON.stringify({ catalog: catalog(), gates: gates.map(gateOperationCounts) })}`);
       throw error;

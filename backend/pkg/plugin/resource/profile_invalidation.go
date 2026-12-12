@@ -14,7 +14,8 @@ func (c *controller) invalidateProfileRoutes(pluginID string, connections []stri
 	return c.invalidateProfileRoutesLocked(pluginID, connections)
 }
 
-// Caller holds pluginsMu across route retirement and its configuration fence.
+// Caller holds pluginsMu on entry and return. The retired routes remain fenced
+// while the lock is released for durable authority removal.
 func (c *controller) invalidateProfileRoutesLocked(pluginID string, connections []string) error {
 	return c.invalidateSourceRoutesLocked(pluginID, connections, true)
 }
@@ -22,7 +23,7 @@ func (c *controller) invalidateProfileRoutesLocked(pluginID string, connections 
 // Native binding changes retire source work, not configured connection metadata.
 // Profile changes also remove configured connection metadata until the effective
 // snapshot is published. Optional enrichment changes never enter this path.
-// Caller holds pluginsMu across retirement and its configuration fence.
+// Caller holds pluginsMu on entry and return, not during the filesystem calls.
 func (c *controller) invalidateSourceRoutesLocked(pluginID string, connections []string, removeConnections bool) error {
 	return c.invalidateSourceRoutesWithRecoveryLocked(pluginID, connections, removeConnections, !removeConnections)
 }
@@ -33,47 +34,68 @@ func (c *controller) invalidateStoppedSourceRoutesLocked(pluginID, connection st
 
 func (c *controller) invalidateSourceRoutesWithRecoveryLocked(pluginID string, connections []string, removeConnections, recoverBinding bool) error {
 	generation := c.plugins[pluginID]
+	routes, err := c.beginSourceRetirementLocked(pluginID, generation, connections, removeConnections, recoverBinding)
+	if err != nil {
+		return err
+	}
+	c.finite.mu.Lock()
+	resolver := c.finite.authorities[pluginID]
+	c.finite.mu.Unlock()
+	if resolver != nil {
+		// Only the retiring routes are fenced while their durable removal
+		// waits for any existing writer and reaches disk.
+		c.pluginsMu.Unlock()
+		err = c.retireRouteAuthorities(resolver, pluginID, generation, routes)
+		c.pluginsMu.Lock()
+	}
+	return c.finishSourceRetirementLocked(pluginID, generation, routes, removeConnections, recoverBinding, err)
+}
+
+func (c *controller) retireRouteAuthorities(resolver *AuthorityResolver, pluginID string, generation *pluginState, routes map[string]uint64) error {
+	for connection, epoch := range routes {
+		guard := func() error {
+			c.pluginsMu.RLock()
+			defer c.pluginsMu.RUnlock()
+			if c.plugins[pluginID] != generation || generation.ctx.Err() != nil || generation.sourceAuthorityRetiring[connection] != epoch {
+				return resourcev2.NewError(scopeCodeResetRequired, "Source retirement was superseded.")
+			}
+			return nil
+		}
+		if err := resolver.invalidateConnection(authorityConnection{pluginID, connection}, guard); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *controller) beginSourceRetirementLocked(pluginID string, generation *pluginState, connections []string, removeConnections, recoverBinding bool) (map[string]uint64, error) {
 	if generation == nil || generation.provider == nil {
-		return resourcev2.NewError("UNAVAILABLE", "Provider generation retired during profile apply.")
+		return nil, resourcev2.NewError("UNAVAILABLE", "Provider generation retired during profile apply.")
 	}
-	newRoutes := 0
-	routes := make(map[string]struct{}, len(connections))
-	for _, connection := range connections {
-		if connection == "" {
-			return resourcev2.NewError("INVALID_REQUEST", "Empty profile route.")
-		}
-		if _, seen := routes[connection]; seen {
-			continue
-		}
-		routes[connection] = struct{}{}
-		if _, exists := generation.sourceEpoch[connection]; !exists {
-			newRoutes++
-		}
+	routes, err := retirementRoutes(generation, connections)
+	if err != nil {
+		return nil, err
 	}
-	if len(generation.sourceEpoch)+newRoutes > maxAuthorityBindings {
-		return resourcev2.NewError("RESOURCE_LIMIT", "Source configuration generation limit reached.")
-	}
-	// Retire captured work even if a durable authority removal subsequently
-	// fails. A partial retirement must never let an old in-flight page publish.
 	if generation.sourceEpoch == nil {
 		generation.sourceEpoch = make(map[string]uint64)
+	}
+	if generation.sourceAuthorityRetiring == nil {
+		generation.sourceAuthorityRetiring = make(map[string]uint64)
 	}
 	if removeConnections && generation.connectionLifecycleEpoch == nil {
 		generation.connectionLifecycleEpoch = make(map[string]uint64)
 	}
-	var readErr error = errSourceReadTransition
+	readErr := errSourceReadTransition
 	if removeConnections {
 		readErr = errSourceReadDenied
 	}
-	for connection := range routes {
-		epoch := generation.sourceEpoch[connection]
+	for connection, epoch := range routes {
 		admission := catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: connection, Epoch: epoch}}
 		c.sources.retireReadRoute(admission, readErr)
 		c.searchObservations.dropRoute(pluginID, connection)
-		generation.sourceEpoch[connection]++
+		next := epoch + 1
+		generation.sourceEpoch[connection], generation.sourceAuthorityRetiring[connection], routes[connection] = next, next, next
 		parked := c.estateInventory.Load().retireRoute(pluginID, connection)
-		// Keeping a start at its old epoch leaves it ineligible until
-		// durable binding recovery succeeds, even across repeated failures.
 		if !recoverBinding || parked {
 			delete(generation.borrowableStarts, connection)
 		}
@@ -82,47 +104,78 @@ func (c *controller) invalidateSourceRoutesWithRecoveryLocked(pluginID string, c
 			generation.connectionLifecycleEpoch[connection]++
 		}
 	}
-	c.finite.mu.Lock()
-	resolver := c.finite.authorities[pluginID]
-	c.finite.mu.Unlock()
-	if resolver != nil {
-		for connection := range routes {
-			if err := resolver.InvalidateConnection(pluginID, connection); err != nil {
-				// Epochs have already advanced. Failed durable cleanup must
-				// still close subscriptions to those retired epochs.
-				for oldConnection := range routes {
-					go c.sources.invalidate(pluginID, oldConnection)
-				}
-				return err
-			}
+	return routes, nil
+}
+
+func retirementRoutes(generation *pluginState, connections []string) (map[string]uint64, error) {
+	newRoutes := 0
+	routes := make(map[string]uint64, len(connections))
+	for _, connection := range connections {
+		if connection == "" {
+			return nil, resourcev2.NewError("INVALID_REQUEST", "Empty profile route.")
 		}
+		if _, seen := routes[connection]; seen {
+			continue
+		}
+		epoch, exists := generation.sourceEpoch[connection]
+		if !exists {
+			newRoutes++
+		}
+		routes[connection] = epoch
 	}
-	for connection := range routes {
-		if recoverBinding {
+	if len(generation.sourceEpoch)+newRoutes > maxAuthorityBindings {
+		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Source configuration generation limit reached.")
+	}
+	return routes, nil
+}
+
+func (c *controller) finishSourceRetirementLocked(pluginID string, generation *pluginState, routes map[string]uint64, removeConnections, recoverBinding bool, persistenceErr error) error {
+	current := c.plugins[pluginID] == generation && generation.ctx.Err() == nil
+	superseded := !current
+	for connection, epoch := range routes {
+		if generation.sourceAuthorityRetiring[connection] != epoch {
+			superseded = true
+			continue
+		}
+		delete(generation.sourceAuthorityRetiring, connection)
+		if !current {
+			continue
+		}
+		if recoverBinding && persistenceErr == nil {
 			if _, carryStart := generation.borrowableStarts[connection]; carryStart {
-				generation.borrowableStarts[connection] = generation.sourceEpoch[connection]
+				generation.borrowableStarts[connection] = epoch
 			}
-			go c.sources.recoverBinding(pluginID, connection, generation, generation.sourceEpoch[connection])
+			go c.sources.recoverBinding(pluginID, connection, generation, epoch)
 		} else {
 			go c.sources.invalidate(pluginID, connection)
 		}
-		if !removeConnections {
-			continue
+		if removeConnections && persistenceErr == nil {
+			c.removeRetiredConnection(pluginID, connection)
 		}
-		c.connsMu.Lock()
-		cached := c.connections[pluginID]
-		for i := range cached {
-			if cached[i].ID == connection {
-				// Cap the prefix so append cannot shift entries in a published snapshot.
-				cached = append(cached[:i:i], cached[i+1:]...)
-				break
-			}
-		}
-		c.connections[pluginID] = cached
-		c.pruneStartFailuresLocked(pluginID)
-		c.connsMu.Unlock()
 	}
-	return nil
+	if inventory := c.estateInventory.Load(); inventory != nil && current {
+		// Discovery may have run while the retirement fence was closed.
+		// Reconcile after restoring any starts under the new source epoch.
+		signalEstateInventory(inventory.discover)
+	}
+	if persistenceErr == nil && superseded {
+		return resourcev2.NewError(scopeCodeResetRequired, "Source retirement was superseded.")
+	}
+	return persistenceErr
+}
+
+func (c *controller) removeRetiredConnection(pluginID, connection string) {
+	c.connsMu.Lock()
+	defer c.connsMu.Unlock()
+	cached := c.connections[pluginID]
+	for i := range cached {
+		if cached[i].ID == connection {
+			// Cap the prefix so append cannot shift a published snapshot.
+			c.connections[pluginID] = append(cached[:i:i], cached[i+1:]...)
+			break
+		}
+	}
+	c.pruneStartFailuresLocked(pluginID)
 }
 
 // Caller holds pluginsMu.RLock across its final mutation/delivery fence.
@@ -134,7 +187,7 @@ func (c *controller) referenceCurrentLocked(pluginID string, route resourcev2.Ac
 
 func (c *controller) authorityCurrentLocked(pluginID string, route resourcev2.AccessRoute, provider, typ, authority string) bool {
 	generation := c.plugins[pluginID]
-	if generation == nil || generation.sourceChanging[route.Connection] {
+	if generation == nil || generation.sourceTransitioning(route.Connection) || generation.catalogBindings[route.Connection].active == "" {
 		return false
 	}
 	c.finite.mu.Lock()
@@ -145,5 +198,6 @@ func (c *controller) authorityCurrentLocked(pluginID string, route resourcev2.Ac
 // Caller holds finite.mu while reading or committing work for this binding.
 func (c *controller) authorityMatchesLocked(pluginID string, route resourcev2.AccessRoute, provider, typ, authority string) bool {
 	resolver := c.finite.authorities[pluginID]
-	return resolver != nil && resolver.Matches(pluginID, route.Connection, provider, typ, authority)
+	bound, exists := resolver.Bound(pluginID, route.Connection, provider, typ)
+	return exists && bound == authority
 }

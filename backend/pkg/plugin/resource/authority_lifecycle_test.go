@@ -88,13 +88,17 @@ func (f *authorityLifecycleFixture) mustResolve() ResolvedReference {
 // persisted returns the authorities the store holds for the route, read from disk.
 func (f *authorityLifecycleFixture) persisted() []string {
 	f.t.Helper()
-	var entries []authorityDiskEntry
-	require.NoError(f.t, json.Unmarshal(authorityDiskBytes(f.t, f.ctrl), &entries))
-	var authorities []string
-	for _, entry := range entries {
-		if entry.Plugin == lifecyclePlugin && entry.Connection == lifecycleRoute {
-			authorities = append(authorities, entry.Authority)
-		}
+	data := authorityDiskBytes(f.t, f.ctrl, lifecycleRoute)
+	if len(data) == 0 {
+		return nil
+	}
+	var record authorityRouteRecord
+	require.NoError(f.t, json.Unmarshal(data, &record))
+	require.Equal(f.t, lifecyclePlugin, record.Plugin)
+	require.Equal(f.t, lifecycleRoute, record.Connection)
+	authorities := make([]string, 0, len(record.Bindings))
+	for _, entry := range record.Bindings {
+		authorities = append(authorities, entry.Authority)
 	}
 	return authorities
 }
@@ -174,8 +178,10 @@ func TestAuthorityInvalidationRetryPreservesOnlyCurrentStart(t *testing.T) {
 
 			store, err := f.ctrl.pluginStoreFn(lifecyclePlugin)
 			require.NoError(t, err)
-			require.NoError(t, store.Remove(authorityStoreName))
-			require.NoError(t, store.MkdirAll(authorityStoreName, 0o700))
+			file := authorityRoutePath(authorityConnection{lifecyclePlugin, lifecycleRoute})
+			oldBytes := authorityDiskBytes(t, f.ctrl, lifecycleRoute)
+			require.NoError(t, store.Remove(file))
+			require.NoError(t, store.MkdirAll(file, 0o700))
 			f.rotateNativeClient()
 			for range 2 {
 				_, err = f.resolve()
@@ -187,7 +193,8 @@ func TestAuthorityInvalidationRetryPreservesOnlyCurrentStart(t *testing.T) {
 				// entry, its former start cannot be carried into recovery.
 				require.Error(t, f.ctrl.invalidateProfileRoutes(lifecyclePlugin, []string{lifecycleRoute}))
 			}
-			require.NoError(t, store.Remove(authorityStoreName))
+			require.NoError(t, store.Remove(file))
+			require.NoError(t, store.WriteFile(file, oldBytes, 0o600))
 			switch scenario {
 			case "stop":
 				_, err = f.ctrl.StopConnection(ctx, lifecyclePlugin, lifecycleRoute)

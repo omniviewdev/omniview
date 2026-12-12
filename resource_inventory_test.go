@@ -73,7 +73,7 @@ func TestInventorySetupNeverWaitsOnForeground(t *testing.T) {
 	shutdown()
 	<-stopped
 	detach, err := attach(context.Background())
-	require.NoError(t, err)
+	require.ErrorIs(t, err, resource.ErrInventoryDisabled)
 	require.Nil(t, detach)
 	shutdown()
 }

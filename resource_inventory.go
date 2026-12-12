@@ -32,22 +32,24 @@ func startInventorySetup(open func() (inventoryAttach, func())) (inventoryAttach
 		attach, stop = open()
 		close(ready)
 	}()
-	return func(ctx context.Context) (func(), error) {
+	attachWindow := func(ctx context.Context) (func(), error) {
 		select {
 		case <-ready:
 			if attach == nil {
-				return nil, nil
+				return nil, resource.ErrInventoryDisabled
 			}
 			return attach(ctx)
 		default:
 			return nil, resource.ErrInventorySetupPending
 		}
-	}, sync.OnceFunc(func() {
+	}
+	shutdown := sync.OnceFunc(func() {
 		<-ready
 		if stop != nil {
 			stop()
 		}
 	})
+	return attachWindow, shutdown
 }
 
 func openResourceInventory(state *appstate.Service, ctrl resource.Controller, log logging.Logger) (inventoryAttach, func()) {

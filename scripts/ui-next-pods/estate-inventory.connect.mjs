@@ -25,6 +25,33 @@ export function connectionStart(sent) {
     (call.methodID === 3276991559 || call.methodName?.endsWith('.StartConnection'));
 }
 
+function podCollectionCall(sent) {
+  if (sent.method() !== 'POST' || new URL(sent.url()).pathname !== '/wails/runtime') return null;
+  const call = sent.postDataJSON()?.args;
+  if (call?.args?.[0] !== 'kubernetes') return null;
+  const request = call.args[1];
+  if ((call.methodID === 2601101110 || call.methodName?.endsWith('.ResolveTarget')) && request?.type === FOREGROUND_POD.type) return 'resolve target';
+  if ((call.methodID === 1143238621 || call.methodName?.endsWith('.OpenSourceView')) && request?.target?.type === FOREGROUND_POD.type) return 'open collection';
+  if ((call.methodID === 2187097109 || call.methodName?.endsWith('.Enumerate')) && request?.request?.target?.type === FOREGROUND_POD.type) return 'enumerate';
+  return null;
+}
+
+function observePodCollection(page) {
+  const calls = new Map();
+  page.on('request', (sent) => {
+    const operation = podCollectionCall(sent);
+    if (operation !== null) calls.set(sent, { operation, start: performance.now() });
+  });
+  page.on('response', (reply) => {
+    const call = calls.get(reply.request());
+    if (call) {
+      call.status = reply.status();
+      call.response = performance.now();
+    }
+  });
+  return calls;
+}
+
 const fixtureList = (event) => event.fixturePod && !event.watch && event.status === 200 && event.done !== undefined;
 
 function peakInFlight(requests, since, until, endOf) {
@@ -51,15 +78,36 @@ const evidence = (event, start) => event && {
   forwarded: ms(event.done, start), parked: ms(event.parkedAt, start), closed: ms(event.closed, start),
 };
 
-async function connectTrial({ page, gates, state }, { disabled = false, hold = false } = {}) {
+// A renderer sample was taken between local send and receive on the monotonic
+// clock. Intersect those offset bounds, allowing the timer's 100 μs granularity.
+async function rendererClockBounds(page, earliest = -Infinity, latest = Infinity) {
+  for (let i = 0; i < 5; i += 1) {
+    const sent = performance.now();
+    const sample = await page.evaluate(() => performance.now());
+    const arrived = performance.now();
+    earliest = Math.max(earliest, sent - sample - 0.1);
+    latest = Math.min(latest, arrived - sample + 0.1);
+  }
+  assert(earliest <= latest, 'Could not calibrate renderer and gate monotonic clocks');
+  return [earliest, latest];
+}
+
+async function connectTrial({ page, gates, state, catalog }, { disabled = false, hold = false } = {}) {
   const [gate] = gates;
+  const podCalls = observePodCollection(page);
+  await page.evaluate(() => {
+    window.addEventListener('click', (event) => {
+      if (event.isTrusted) performance.mark('estate-flow-click');
+    }, { capture: true });
+  });
+  const before = await rendererClockBounds(page);
   const requested = page.waitForRequest(connectionStart, { timeout: WAIT }).then(() => performance.now());
   const connected = page.waitForResponse((response) => connectionStart(response.request()), { timeout: WAIT }).then(async (response) => {
     assert(response.ok(), `StartConnection returned HTTP ${response.status()}`);
     assert((await response.json()).status === 'CONNECTED', 'StartConnection did not report a connected route');
     return performance.now();
   });
-  const start = performance.now();
+  const dispatchAt = performance.now();
   const [, requestAt, connectedAt] = await Promise.all([openFromLanding(page, PRIMARY), requested, connected]);
   let parked;
   if (hold) {
@@ -91,16 +139,38 @@ async function connectTrial({ page, gates, state }, { disabled = false, hold = f
     assert(!gate.requests.some(inventoryList), 'Disabled trial still fetched a background ConfigMap page');
     assert.equal(await inventoryDisk(state), null, 'Disabled trial created an inventory index');
   }
+  const clickTicks = await page.evaluate(() => performance.getEntriesByName('estate-flow-click', 'mark').map((mark) => mark.startTime));
+  assert(clickTicks.length === 3 || clickTicks.length === 4, 'Expected Connect, optional Workloads, Pods, and row clicks');
+  const [earliest, latest] = await rendererClockBounds(page, ...before);
+  const offset = (earliest + latest) / 2;
+  const start = clickTicks[0] + offset;
+  const workloadsAt = clickTicks.length === 4 ? clickTicks[1] + offset : undefined;
+  const podsAt = clickTicks.at(-2) + offset;
+  const rowAt = clickTicks.at(-1) + offset;
+  assert(start >= dispatchAt && start <= connectedAt && connectedAt <= podsAt && podsAt <= listAt && listAt <= rowAt,
+    'Trusted browser click marks are outside the measured foreground phases');
   const acquired = gate.requests.filter((event) => inventoryList(event) && event.at <= detailAt);
   const metrics = {
-    startRequested: ms(requestAt, start), connected: ms(connectedAt, start), choosePods: ms(choosingAt, start),
+    dispatchToClick: ms(start, dispatchAt), startRequested: ms(requestAt, start), startRPC: ms(connectedAt, requestAt),
+    connected: ms(connectedAt, start), choosePods: ms(choosingAt, start),
     usableList: ms(listAt, start), nativeDetail: ms(detailAt, start),
+    workloadsClick: ms(workloadsAt, start), podsClick: ms(podsAt, start), rowClick: ms(rowAt, start),
+    connectedToPodsClick: ms(podsAt, connectedAt), podsClickToUsableList: ms(listAt, podsAt),
+    podCollectionCalls: [...podCalls.values()].filter((call) => call.start <= listAt).map((call) => ({
+      operation: call.operation, started: ms(call.start, start), response: ms(call.response, start), status: call.status,
+    })),
+    podCollectionAPI: gate.requests.filter((event) => event.at <= listAt && !event.fixturePod &&
+      (event.pathname === FOREGROUND_POD.collection || event.pathname === FOREGROUND_POD.list))
+      .map((event) => ({ kind: event.watch ? 'watch' : 'list', limit: event.limit, status: event.status, ...evidence(event, start) })),
+    clockUncertaintyMs: Math.round((latest - earliest) * 500) / 1000,
+    registeredTypes: catalog()?.types ?? null,
     peakFiniteRequests: peakInFlight(gate.requests, start, detailAt, (event) => event.closed ?? event.done),
     peakFiniteWaitingForKindHeaders: peakInFlight(gate.requests, start, detailAt, (event) => event.headersAt ?? event.closed),
     backgroundBeforeDetail: acquired.length, loadedPartitionBeforeDetail: acquired.filter((event) => event.fixtureConfigMaps).length,
+    first128RowList: evidence(gate.requests.find((event) => !event.watch && event.limit === 128), start),
     firstBackground: evidence(background, start), parkedBackground: evidence(parked, start), foregroundSnapshot: evidence(detailRead, start),
   };
-  console.log(`Foreground ${hold ? 'parked' : disabled ? 'off' : 'on'} (ms from click dispatch): ${JSON.stringify(metrics)}`);
+  console.log(`Foreground ${hold ? 'parked' : disabled ? 'off' : 'on'} (ms from trusted browser click): ${JSON.stringify(metrics)}`);
   return metrics;
 }
 
@@ -122,7 +192,7 @@ export async function checkForeground(trial, { pairs, listDelay, loadRows }) {
     }
     pairsOf.push(samples);
   }
-  for (const metric of ['connected', 'usableList', 'nativeDetail']) {
+  for (const metric of ['dispatchToClick', 'startRequested', 'startRPC', 'connected', 'connectedToPodsClick', 'podsClickToUsableList', 'usableList', 'nativeDetail']) {
     const off = pairsOf.map((pair) => pair.off[metric]);
     const on = pairsOf.map((pair) => pair.on[metric]);
     const deltas = on.map((time, index) => time - off[index]);

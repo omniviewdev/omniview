@@ -32,36 +32,111 @@ func catalogInventoryType(name string, dimensions, query []resourcev2.Dimension,
 	}
 }
 
+const (
+	catalogInventoryProjected = "asset::Multi"
+	catalogInventoryFinite    = "asset::Finite"
+	catalogInventoryProjectID = "asset-brief"
+	catalogInventoryBodyOnly  = "unindexed-body-value"
+)
+
+func catalogInventoryMixedDefinition(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	account := resourcev2.Dimension{Name: "account"}
+	cell := resourcev2.Dimension{Name: "cell", AllowEmpty: true}
+	filter := resourcev2.Dimension{Name: "filter"}
+	multi := catalogInventoryType(catalogInventoryProjected, []resourcev2.Dimension{account, cell}, []resourcev2.Dimension{cell, filter, account},
+		resourcev2.QueryScope{catalogInventoryAny("cell"), catalogInventoryAny("filter"), catalogInventoryAny("account")},
+		resourcev2.QueryScope{catalogInventoryAny("cell"), catalogInventoryOneOf("filter", "online"), catalogInventoryAny("account")})
+	multi.Representations = append(multi.Representations, resourcev2.Representation{ID: catalogInventoryProjectID, Revision: "r1"})
+	multi.ModelRepresentation = catalogInventoryProjectID
+	zone := []resourcev2.Dimension{{Name: "zone"}}
+	finite := catalogInventoryType(catalogInventoryFinite, zone, zone, resourcev2.QueryScope{catalogInventoryOneOf("zone", "permitted")},
+		resourcev2.QueryScope{catalogInventoryOneOf("zone", "permitted", "no-get")})
+	wide := func(kind, dimension string) resourcev2.ResourceType {
+		dims := []resourcev2.Dimension{{Name: dimension}}
+		scope := resourcev2.QueryScope{catalogInventoryAny(dimension)}
+		return catalogInventoryType(kind, dims, dims, scope, scope)
+	}
+	onlyList := catalogInventoryType("asset::ListOnly", nil, nil, nil, nil)
+	onlyList.Capabilities = onlyList.Capabilities[1:]
+	catalog := canonicalTestCatalog(estateTestPlugin, estateTestKind)
+	catalog.Types[0].DefaultRepresentation = "native"
+	catalog.Types = append(catalog.Types, multi, finite, wide("asset::Refused", "queue"), wide("asset::Interrupted", "region"), onlyList)
+	return catalog, nil
+}
+
+func catalogInventoryMixedValues(dimension string) ([]string, error) {
+	switch dimension {
+	case "account":
+		return []string{"west", "east", "east"}, nil
+	case "cell":
+		return []string{"edge", ""}, nil
+	case "region":
+		return nil, resourcev2.NewError("UNAVAILABLE", "Discovery interrupted.")
+	default:
+		return nil, errors.New("unnecessary or denied discovery")
+	}
+}
+
+func catalogInventorySingleton(scope resourcev2.QueryScope, dimension string) string {
+	for _, constraint := range scope {
+		if constraint.Dimension == dimension && constraint.Match == resourcev2.ScopeOneOf && constraint.Values != nil && len(*constraint.Values) == 1 {
+			return (*constraint.Values)[0]
+		}
+	}
+	return "not-a-singleton"
+}
+
+func catalogInventoryMixedPage(req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+	switch req.Target.Type {
+	case catalogInventoryProjected:
+		return catalogInventoryProjectedPage(req)
+	case catalogInventoryFinite:
+		if catalogInventorySingleton(req.Target.Scope, "zone") != "permitted" {
+			return resourcev2.SourcePage{}, errors.New("enumerated a zone not covered by Get")
+		}
+		row := sourceTestRecord(req.Target, "finite-visible", "incarnation")
+		row.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "zone", Value: "permitted"}}
+		return observedEvidencePage(row), nil
+	case estateTestKind:
+		return catalogInventoryFullPage(req)
+	default:
+		return resourcev2.SourcePage{}, errors.New("unavailable scope reached enumeration")
+	}
+}
+
+func catalogInventoryProjectedPage(req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+	scope := req.Target.Scope
+	account, cell := catalogInventorySingleton(scope, "account"), catalogInventorySingleton(scope, "cell")
+	if req.Target.Representation != catalogInventoryProjectID || catalogInventorySingleton(scope, "filter") != "online" ||
+		(account != "east" && account != "west") || (cell != "" && cell != "edge") {
+		return resourcev2.SourcePage{}, errors.New("projection or exact selector was not used")
+	}
+	row := sourceTestRecord(req.Target, account+"-cell-"+cell, "incarnation")
+	row.Representation = resourcev2.Representation{ID: catalogInventoryProjectID, Revision: "r1"}
+	row.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "cell", Value: cell}, {Dimension: "account", Value: account}}
+	return observedEvidencePage(row), nil
+}
+
+func catalogInventoryFullPage(req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+	if req.Target.Representation != "native" || len(req.Target.Scope) != 0 {
+		return resourcev2.SourcePage{}, errors.New("ordinary unscoped enumeration was not used")
+	}
+	if req.Cursor != nil && *req.Cursor != "second" {
+		return resourcev2.SourcePage{}, errors.New("wrong page cursor")
+	}
+	page := estateTestPage(req, "ordinary-second", nil)
+	if req.Cursor == nil {
+		page = estateTestPage(req, "ordinary-first", new("second"))
+	}
+	page.Records[0].Body.Map["private"] = resourcev2.Value{Kind: "string", String: catalogInventoryBodyOnly}
+	return page, nil
+}
+
 func TestEstateInventoryCatalogUsesScopedProjectionAndFullPages(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		const projected, finite, refused, interrupted, listOnly = "asset::Multi", "asset::Finite", "asset::Refused", "asset::Interrupted", "asset::ListOnly"
-		const bodyOnly = "unindexed-body-value"
 		ctrl, provider := estateTestProvider(t, "ready", "unstarted")
 		owner := invocation.NewScope(invocation.TrustedUI)
-		projection := resourcev2.Representation{ID: "asset-brief", Revision: "r1"}
-		ownerDim, cell, filter := resourcev2.Dimension{Name: "account"}, resourcev2.Dimension{Name: "cell", AllowEmpty: true}, resourcev2.Dimension{Name: "filter"}
-		query := []resourcev2.Dimension{cell, filter, ownerDim}
-		multi := catalogInventoryType(projected, []resourcev2.Dimension{ownerDim, cell}, query,
-			resourcev2.QueryScope{catalogInventoryAny("cell"), catalogInventoryAny("filter"), catalogInventoryAny("account")},
-			resourcev2.QueryScope{catalogInventoryAny("cell"), catalogInventoryOneOf("filter", "online"), catalogInventoryAny("account")})
-		multi.Representations = append(multi.Representations, projection)
-		multi.ModelRepresentation = projection.ID
-		zone := []resourcev2.Dimension{{Name: "zone"}}
-		finiteType := catalogInventoryType(finite, zone, zone, resourcev2.QueryScope{catalogInventoryOneOf("zone", "permitted")},
-			resourcev2.QueryScope{catalogInventoryOneOf("zone", "permitted", "no-get")})
-		wide := func(kind, dimension string) resourcev2.ResourceType {
-			dims := []resourcev2.Dimension{{Name: dimension}}
-			scope := resourcev2.QueryScope{catalogInventoryAny(dimension)}
-			return catalogInventoryType(kind, dims, dims, scope, scope)
-		}
-		onlyList := catalogInventoryType(listOnly, nil, nil, nil, nil)
-		onlyList.Capabilities = onlyList.Capabilities[1:]
-		provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-			catalog := canonicalTestCatalog(estateTestPlugin, estateTestKind)
-			catalog.Types[0].DefaultRepresentation = "native"
-			catalog.Types = append(catalog.Types, multi, finiteType, wide(refused, "queue"), wide(interrupted, "region"), onlyList)
-			return catalog, nil
-		}
+		provider.CatalogFunc = catalogInventoryMixedDefinition
 		ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {
 			if operation == "resource.ScopeValues" && target.Scope["dimension"] == "queue" {
 				return errors.New("forbidden discovery")
@@ -74,16 +149,7 @@ func TestEstateInventoryCatalogUsesScopedProjectionAndFullPages(t *testing.T) {
 			if route.Connection != "ready" {
 				return nil, errors.New("discovery on an unstarted route")
 			}
-			switch dimension {
-			case "account":
-				return []string{"west", "east", "east"}, nil
-			case "cell":
-				return []string{"edge", ""}, nil
-			case "region":
-				return nil, resourcev2.NewError("UNAVAILABLE", "Discovery interrupted.")
-			default:
-				return nil, errors.New("unnecessary or denied discovery")
-			}
+			return catalogInventoryMixedValues(dimension)
 		}
 		provider.EnumerateFunc = func(ctx context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			pageCalls.Add(1)
@@ -91,47 +157,7 @@ func TestEstateInventoryCatalogUsesScopedProjectionAndFullPages(t *testing.T) {
 			if actor.Principal() != owner.Principal() || req.Target.Route.Connection != "ready" {
 				return resourcev2.SourcePage{}, errors.New("wrong inventory owner or route")
 			}
-			one := func(dimension string) string {
-				for _, constraint := range req.Target.Scope {
-					if constraint.Dimension == dimension && constraint.Match == resourcev2.ScopeOneOf && constraint.Values != nil && len(*constraint.Values) == 1 {
-						return (*constraint.Values)[0]
-					}
-				}
-				return "not-a-singleton"
-			}
-			switch req.Target.Type {
-			case projected:
-				a, b := one("account"), one("cell")
-				if req.Target.Representation != projection.ID || one("filter") != "online" || (a != "east" && a != "west") || (b != "" && b != "edge") {
-					return resourcev2.SourcePage{}, errors.New("projection or exact selector was not used")
-				}
-				row := sourceTestRecord(req.Target, a+"-cell-"+b, "incarnation")
-				row.Representation = projection
-				row.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "cell", Value: b}, {Dimension: "account", Value: a}}
-				return observedEvidencePage(row), nil
-			case finite:
-				if one("zone") != "permitted" {
-					return resourcev2.SourcePage{}, errors.New("enumerated a zone not covered by Get")
-				}
-				row := sourceTestRecord(req.Target, "finite-visible", "incarnation")
-				row.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "zone", Value: "permitted"}}
-				return observedEvidencePage(row), nil
-			case estateTestKind:
-				if req.Target.Representation != "native" || len(req.Target.Scope) != 0 {
-					return resourcev2.SourcePage{}, errors.New("ordinary unscoped enumeration was not used")
-				}
-				if req.Cursor != nil && *req.Cursor != "second" {
-					return resourcev2.SourcePage{}, errors.New("wrong page cursor")
-				}
-				page := estateTestPage(req, "ordinary-second", nil)
-				if req.Cursor == nil {
-					page = estateTestPage(req, "ordinary-first", new("second"))
-				}
-				page.Records[0].Body.Map["private"] = resourcev2.Value{Kind: "string", String: bodyOnly}
-				return page, nil
-			default:
-				return resourcev2.SourcePage{}, errors.New("unavailable scope reached enumeration")
-			}
+			return catalogInventoryMixedPage(req)
 		}
 		estateTestStart(t, ctrl, "ready")
 		inv := ctrl.ConfigureEstateInventory(nil)
@@ -145,7 +171,7 @@ func TestEstateInventoryCatalogUsesScopedProjectionAndFullPages(t *testing.T) {
 		for _, id := range []string{"east-cell-", "east-cell-edge", "west-cell-", "west-cell-edge", "finite-visible", "ordinary-first", "ordinary-second"} {
 			require.Len(t, searchObserved(t, search, id, ObservedResourceScope{ID: id}).Hits, 1, id)
 		}
-		require.Empty(t, searchObserved(t, search, bodyOnly, ObservedResourceScope{}).Hits)
+		require.Empty(t, searchObserved(t, search, catalogInventoryBodyOnly, ObservedResourceScope{}).Hits)
 		require.EqualValues(t, 3, scopeCalls.Load())
 		require.EqualValues(t, 7, pageCalls.Load(), "typing cannot acquire from the provider")
 	})
@@ -180,6 +206,7 @@ func TestEstateInventoryBroadCatalogProofPreservesBothIncarnations(t *testing.T)
 			return observedEvidencePage(first, second), nil
 		}
 		var getCalls atomic.Int32
+		incarnations := map[string]string{"": "first-instance", opaque: "second-instance"}
 		provider.GetFunc = func(ctx context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
 			getCalls.Add(1)
 			ref := req.Reference
@@ -187,7 +214,7 @@ func TestEstateInventoryBroadCatalogProofPreservesBothIncarnations(t *testing.T)
 			coords := ref.Address.Scope
 			if actor.Principal() != owner.Principal() || req.Route.Connection != "route" || ref.Address.ID != "shared-object" ||
 				len(coords) != 2 || coords[0] != (resourcev2.ScopeEntry{Dimension: "realm", Value: "primary"}) || coords[1].Dimension != "slot" || ref.Incarnation == nil ||
-				!((coords[1].Value == "" && *ref.Incarnation == "first-instance") || (coords[1].Value == opaque && *ref.Incarnation == "second-instance")) {
+				incarnations[coords[1].Value] != *ref.Incarnation {
 				return resourcev2.Record{}, errors.New("Get did not receive the exact observed identity")
 			}
 			a := ref.Address

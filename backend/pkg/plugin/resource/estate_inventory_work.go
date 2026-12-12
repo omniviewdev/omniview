@@ -113,13 +113,16 @@ func (s *EstateInventory) complete(batch *estateInventoryBatch, job *estateInven
 func (s *EstateInventory) parkLaneLocked(lane *estateInventoryLane) {
 	lane.stopped = true
 	s.saturatedUntil = time.Time{}
+	var turn estateInventoryTypeTurn
+	var cold estateInventoryColdCoverage
+	var mark estateInventoryCatalogMark
 	for _, batch := range lane.batches {
 		batch.window.saturatedUntil = time.Time{}
 		batch.planner.state = estateInventoryPartial
 		batch.refresh = time.Time{}
-		batch.typeTurn = estateInventoryTypeTurn{}
-		batch.cold = estateInventoryColdCoverage{}
-		batch.catalog.mark = estateInventoryCatalogMark{}
+		batch.typeTurn = turn
+		batch.cold = cold
+		batch.catalog.mark = mark
 		s.revokeBatchLocked(batch)
 		s.ctrl.markEstateInventoryLimited(batch.window.principal, batch.window.epoch)
 	}
@@ -163,44 +166,8 @@ func (s *EstateInventory) completePlanLocked(batch *estateInventoryBatch, result
 		result.err = errEstateInventoryReset
 	}
 	if result.err == nil {
-		if result.plan.unchanged {
-			j.state = estateInventoryIdle
-			s.finishBatchLocked(batch, now)
-			return
-		}
-		previous := batch.catalog.mark
-		changed := previous != result.plan.catalog
-		if changed && previous.stamp == result.plan.catalog.stamp {
-			// Equal revisions do not attest to this owner's descriptor shape.
-			s.revokeBatchLocked(batch)
-		}
-		if !changed && (batch.typeTurn.remaining != 0 || batch.cold.pending()) {
-			result.plan.partial += batch.partial
-			result.plan.denied += batch.denied
-			for _, prior := range batch.jobs {
-				switch prior.state {
-				case estateInventoryDenied:
-					result.plan.denied++
-				case estateInventoryPartial:
-					result.plan.partial++
-				}
-			}
-		}
-		s.replaceScopesLocked(batch, result.plan)
-		batch.catalog.mark = result.plan.catalog
-		batch.refresh = time.Time{}
-		if changed {
-			batch.replans = 0
-		}
-		batch.typeTurn = result.plan.typeTurn
-		batch.cold = result.plan.cold
-		for _, kind := range result.plan.retiredCursors {
-			delete(batch.partitionCursors, kind)
-		}
-		if batch.partitionCursors == nil {
-			batch.partitionCursors = result.plan.cursors
-		} else {
-			maps.Copy(batch.partitionCursors, result.plan.cursors)
+		if !result.plan.unchanged {
+			s.installPlanLocked(batch, &result.plan)
 		}
 		j.state = estateInventoryIdle
 		s.finishBatchLocked(batch, now)
@@ -219,13 +186,52 @@ func (s *EstateInventory) completePlanLocked(batch *estateInventoryBatch, result
 	j.state = estateInventoryPartial
 	if _, denied := sourceFailureClass(result.err); denied {
 		j.state = estateInventoryDenied
-		batch.catalog.mark = estateInventoryCatalogMark{}
+		var mark estateInventoryCatalogMark
+		batch.catalog.mark = mark
 		s.revokeBatchLocked(batch)
 	}
 	if j.state == estateInventoryPartial {
 		s.ctrl.markEstateInventoryLimited(batch.window.principal, batch.window.epoch)
 	}
 	batch.refresh = now.Add(estateInventoryRefresh)
+}
+
+func (s *EstateInventory) installPlanLocked(batch *estateInventoryBatch, plan *estateInventoryPlan) {
+	previous := batch.catalog.mark
+	changed := previous != plan.catalog
+	if changed && previous.stamp == plan.catalog.stamp {
+		// Equal revisions do not attest to this owner's descriptor shape.
+		s.revokeBatchLocked(batch)
+	}
+	if !changed && (batch.typeTurn.remaining != 0 || batch.cold.pending()) {
+		plan.partial += batch.partial
+		plan.denied += batch.denied
+		for _, prior := range batch.jobs {
+			switch prior.state {
+			case estateInventoryDenied:
+				plan.denied++
+			case estateInventoryPartial:
+				plan.partial++
+			case estateInventoryIdle, estateInventoryPending, estateInventoryRunning, estateInventoryExhausted:
+			}
+		}
+	}
+	s.replaceScopesLocked(batch, *plan)
+	batch.catalog.mark = plan.catalog
+	batch.refresh = time.Time{}
+	if changed {
+		batch.replans = 0
+	}
+	batch.typeTurn = plan.typeTurn
+	batch.cold = plan.cold
+	for _, kind := range plan.retiredCursors {
+		delete(batch.partitionCursors, kind)
+	}
+	if batch.partitionCursors == nil {
+		batch.partitionCursors = plan.cursors
+	} else {
+		maps.Copy(batch.partitionCursors, plan.cursors)
+	}
 }
 
 func (s *EstateInventory) replaceScopesLocked(batch *estateInventoryBatch, plan estateInventoryPlan) {

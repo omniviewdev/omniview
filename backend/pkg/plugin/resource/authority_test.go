@@ -6,10 +6,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/stretchr/testify/require"
 )
 
 func authorityTestCatalog(provider string, hints map[string]*resourcev2.NativeAuthorityHint) resourcev2.Catalog {
@@ -42,8 +43,8 @@ func TestAuthorityCoherentHintsShareBackingOnlyWithinRouteAndPersist(t *testing.
 		require.False(t, resolution.Changed)
 	}
 	for _, route := range [][2]string{{"plugin/雪", "alias"}, {"other", "connection/a"}} {
-		alias, err := resolver.ObserveCatalog(route[0], route[1], catalog)
-		require.NoError(t, err)
+		alias, observeErr := resolver.ObserveCatalog(route[0], route[1], catalog)
+		require.NoError(t, observeErr)
 		require.NotEqual(t, backing, alias["k8s:/pods"].Authority)
 	}
 	restarted, err := NewAuthorityResolver(store)
@@ -105,7 +106,8 @@ func TestAuthorityMissingTypesAndProviderReplacementRetireAssignments(t *testing
 	require.False(t, resolver.Matches("p", "c", "one", "two", returned["two"].Authority))
 	_, err = resolver.ObserveCatalog("p", "c", authorityTestCatalog("two", nil))
 	require.NoError(t, err)
-	require.Empty(t, resolver.bindings)
+	_, err = store.Stat(authorityRoutePath(authorityConnection{"p", "c"}))
+	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
 func TestAuthorityExplicitRetargetAndPersistenceFailure(t *testing.T) {
@@ -128,8 +130,9 @@ func TestAuthorityExplicitRetargetAndPersistenceFailure(t *testing.T) {
 	next, err := restarted.ObserveCatalog("p", "c", catalog)
 	require.NoError(t, err)
 	require.NotEqual(t, first["one"].Authority, next["one"].Authority)
-	require.NoError(t, store.Remove(authorityStoreName))
-	require.NoError(t, store.MkdirAll(authorityStoreName, 0o700))
+	file := authorityRoutePath(authorityConnection{"p", "c"})
+	require.NoError(t, store.Remove(file))
+	require.NoError(t, store.MkdirAll(file, 0o700))
 	require.Error(t, restarted.InvalidateConnection("p", "c"))
 	require.True(t, restarted.Matches("p", "c", "native", "one", next["one"].Authority))
 	_, err = restarted.ObserveCatalog("p", "c", authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"replacement": nil}))
@@ -149,8 +152,8 @@ func TestAuthorityRejectsMalformedHintsAndRoutesWithoutMutation(t *testing.T) {
 	for _, hint := range []*resourcev2.NativeAuthorityHint{
 		{}, {Scheme: "s", ID: "i", Continuity: "unknown"}, {Scheme: "s", ID: string([]byte{0xff}), Continuity: resourcev2.ContinuityConnectionLocal},
 	} {
-		_, err := resolver.ObserveCatalog("p", "c", authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"type": hint}))
-		require.Error(t, err, "malformed nonnil hints must never become isolated success")
+		_, observeErr := resolver.ObserveCatalog("p", "c", authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"type": hint}))
+		require.Error(t, observeErr, "malformed nonnil hints must never become isolated success")
 		require.True(t, resolver.Matches("p", "c", "native", "type", first["type"].Authority))
 	}
 	_, err = resolver.ObserveCatalog("", "c", valid)
@@ -283,7 +286,9 @@ func TestAuthorityRestartProofRequiresMoreThanPersistedHints(t *testing.T) {
 	require.NoError(t, err)
 	resolver, err := NewAuthorityResolver(store)
 	require.NoError(t, err)
-	require.False(t, resolver.hasUnprovenRestartBindings("p", "route"))
+	prior, err := resolver.hasUnprovenRestartBindings("p", "route")
+	require.NoError(t, err)
+	require.False(t, prior)
 	catalog := authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{
 		"unknown":        nil,
 		"claimed-stable": {Scheme: "cluster", ID: "same", Continuity: resourcev2.ContinuityStableNative},
@@ -292,9 +297,16 @@ func TestAuthorityRestartProofRequiresMoreThanPersistedHints(t *testing.T) {
 	require.NoError(t, err)
 	restarted, err := NewAuthorityResolver(store)
 	require.NoError(t, err)
-	require.True(t, restarted.hasUnprovenRestartBindings("p", "route"))
-	require.False(t, restarted.hasUnprovenRestartBindings("other-plugin", "route"))
-	require.False(t, restarted.hasUnprovenRestartBindings("p", "other-route"))
+	prior, err = restarted.hasUnprovenRestartBindings("p", "route")
+	require.NoError(t, err)
+	require.True(t, prior)
+	for _, key := range []authorityConnection{{"other-plugin", "route"}, {"p", "other-route"}} {
+		prior, err = restarted.hasUnprovenRestartBindings(key.plugin, key.connection)
+		require.NoError(t, err)
+		require.False(t, prior)
+	}
 	require.NoError(t, restarted.InvalidateConnection("p", "route"))
-	require.False(t, restarted.hasUnprovenRestartBindings("p", "route"))
+	prior, err = restarted.hasUnprovenRestartBindings("p", "route")
+	require.NoError(t, err)
+	require.False(t, prior)
 }

@@ -26,7 +26,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	s.mu.Lock()
 	sc.mu.Lock()
 	sc.ctrl.pluginsMu.RLock()
-	current := sc.ctrl.plugins[s.pluginID] == generation && generation.provider != nil && generation.ctx.Err() == nil && generation.sourceEpoch[s.target.Route.Connection] == epoch && !generation.sourceChanging[s.target.Route.Connection]
+	current := sc.ctrl.plugins[s.pluginID] == generation && generation.provider != nil && generation.ctx.Err() == nil && generation.sourceEpoch[s.target.Route.Connection] == epoch && !generation.sourceTransitioning(s.target.Route.Connection)
 	if !current || sc.sessions[s.key] != s || s.closed || !sc.hasInterestsLocked(s) {
 		sc.ctrl.pluginsMu.RUnlock()
 		sc.mu.Unlock()
@@ -110,7 +110,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	s.mu.Lock()
 	sc.mu.Lock()
 	sc.ctrl.pluginsMu.RLock()
-	current = sc.ctrl.plugins[s.pluginID] == generation && generation.provider != nil && generation.ctx.Err() == nil && generation.sourceEpoch[target.Route.Connection] == epoch && !generation.sourceChanging[target.Route.Connection]
+	current = sc.ctrl.plugins[s.pluginID] == generation && generation.provider != nil && generation.ctx.Err() == nil && generation.sourceEpoch[target.Route.Connection] == epoch && !generation.sourceTransitioning(target.Route.Connection)
 	sc.ctrl.pluginsMu.RUnlock()
 	if !current || sc.sessions[s.key] != s || s.closed || !sc.hasRecoveryInterestsLocked(s) {
 		sc.mu.Unlock()
