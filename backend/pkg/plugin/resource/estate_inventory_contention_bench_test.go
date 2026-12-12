@@ -91,7 +91,7 @@ func estateDuringScan(b *testing.B, f *estatePerfFixture, profile estateBenchPro
 	traffic.publishing = enabled
 	before := f.calls.load()
 	initial := inventory.Report()
-	overlap := gate.run(ctx, b, inventory, start, initial.Pages, traffic, samples)
+	publishedAtCheck := gate.run(ctx, b, inventory, start, initial.Pages, traffic, samples)
 	published := inventory.Report()
 	counts := f.calls.load()
 	require.Equal(b, uint64(estateScanWaves*2), counts.get-before.get)
@@ -116,7 +116,7 @@ func estateDuringScan(b *testing.B, f *estatePerfFixture, profile estateBenchPro
 	b.ReportMetric(float64(retired.Running), "running-after-retire")
 	b.ReportMetric(float64(retired.Retained), "rows-after-retire")
 	b.ReportMetric(float64(published.Pages), "published-pages/op")
-	b.ReportMetric(float64(overlap), "waves-published-by-read-end/op")
+	b.ReportMetric(float64(publishedAtCheck), "waves-published-at-post-wave-check/op")
 	b.ReportMetric(float64(initial.Retained), "rows-before-waves")
 	b.ReportMetric(float64(published.Retained), "published-rows/op")
 	b.ReportMetric(float64(counts.get-before.get), "get-calls/op")
@@ -178,7 +178,7 @@ func (g *estateScanGate) run(ctx context.Context, b *testing.B, inventory *Estat
 	beat := time.NewTicker(estateScanBeat)
 	defer beat.Stop()
 	var reads sync.WaitGroup
-	overlap := 0
+	publishedAtCheck := 0
 	b.StartTimer()
 	for wave := range estateScanWaves {
 		select {
@@ -188,14 +188,14 @@ func (g *estateScanGate) run(ctx context.Context, b *testing.B, inventory *Estat
 		}
 		traffic.wave(b, &reads, start.release, 2*wave, 2, estateScanSkew, samples)
 		if g.enabled && estateAwaitScanPublication(ctx, b, inventory, initialPages+uint64(wave+1)) {
-			overlap++
+			publishedAtCheck++
 		}
 		if wave+1 < estateScanWaves {
 			start = g.next(ctx, b)
 		}
 	}
 	b.StopTimer()
-	return overlap
+	return publishedAtCheck
 }
 
 func (t estateBenchTraffic) wave(b *testing.B, reads *sync.WaitGroup, start chan struct{}, firstGroup, groups int, skew time.Duration, samples estateBenchSamples) {
@@ -214,8 +214,8 @@ func (t estateBenchTraffic) wave(b *testing.B, reads *sync.WaitGroup, start chan
 	reads.Wait()
 }
 
-// Report whether the page published before the foreground batch finished, and
-// wait for it if needed so each read wave starts alongside a new publication.
+// Sample publication when called, normally after joining all readers in the
+// wave. Wait if needed so the next wave only releases one unpublished page.
 func estateAwaitScanPublication(ctx context.Context, b *testing.B, inventory *EstateInventory, page uint64) bool {
 	if inventory.Report().Pages >= page {
 		return true

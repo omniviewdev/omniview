@@ -253,6 +253,13 @@ func BenchmarkInventoryCatalogAdmission(b *testing.B) {
 				run  *inventorySearchRun
 			}{{name: "full"}, {name: "certified", run: run}} {
 				b.Run(mode.name, func(b *testing.B) {
+					if mode.run != nil {
+						require.NotNil(b, mode.run.proof, "certified admission needs a catalog proof")
+						require.NotNil(b, mode.run.proof.publication)
+						current, currentErr := fixture.ctrl.inventoryCatalogAuthorityCurrent(ctx, generation, mode.run)
+						require.NoError(b, currentErr)
+						require.True(b, current, "certified admission needs the current authority publication")
+					}
 					b.ReportAllocs()
 					for b.Loop() {
 						if _, _, admitErr := fixture.ctrl.admitEnumerationCatalog(ctx, estatePerfPlugin, provider, generation, request, mode.run); admitErr != nil {

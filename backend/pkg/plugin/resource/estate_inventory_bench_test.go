@@ -90,8 +90,8 @@ func estateBenchMatrix(b *testing.B, run func(*testing.B, estatePerfConfig, esta
 // retained-delta-B/window is post-GC heap. For peak RSS, run each case as a
 // separate precompiled test process under the OS time tool. RSS includes
 // file-backed mapped pages; it is not process heap. On macOS set
-// OMNIVIEW_ESTATE_BENCH_VMMAP to a new file path for a single selected case
-// to capture region sizes and clean/dirty residency just after settlement.
+// OMNIVIEW_ESTATE_BENCH_VMMAP to a new file path and use -count=1 for one
+// selected case to capture region sizes and clean/dirty residency after settlement.
 func BenchmarkHostEstateInventoryCold(b *testing.B) {
 	estateBenchMatrix(b, func(b *testing.B, config estatePerfConfig, profile estateBenchProfile) {
 		f := newEstatePerfFixture(b, config)
@@ -100,6 +100,25 @@ func BenchmarkHostEstateInventoryCold(b *testing.B) {
 		b.StopTimer()
 		estateMeasureCold(b, f, profile)
 	})
+}
+
+// BenchmarkHostEstateInventoryCapacity checks full 100k ingestion, disk size,
+// exhaustive ranking, and exact resolution. Run with -benchtime=1x.
+func BenchmarkHostEstateInventoryCapacity(b *testing.B) {
+	for _, profile := range [...]estateBenchProfile{estateBenchDefault(), estateBenchTight()} {
+		b.Run(profile.name, func(b *testing.B) {
+			if b.N != 1 {
+				b.Skip("use -benchtime=1x; each trial starts with a fresh controller and index")
+			}
+			f := newEstatePerfFixture(b, estateBenchLarge())
+			f.openDisk(b, profile.search)
+			checkEstatePerfColdCoverage(b, f)
+			size := f.diskBytes(b)
+			require.LessOrEqual(b, size, profile.search.MaxDiskBytes)
+			b.ReportMetric(float64(size), "disk-file-B/session")
+			b.ReportMetric(float64(f.config.rows()), "inventory-rows/window")
+		})
+	}
 }
 
 func estateMeasureCold(b *testing.B, f *estatePerfFixture, profile estateBenchProfile) {
@@ -244,6 +263,7 @@ func BenchmarkHostEstateInventoryMixed(b *testing.B) {
 		require.EqualValues(b, waves, gets)
 		estateBenchRequireLocalTraffic(b, before, after)
 		b.ReportMetric(float64(after.upstream()-before.upstream()), "upstream-calls/trial")
+		b.ReportMetric(float64(after.catalog-before.catalog), "catalog-calls/trial")
 		b.ReportMetric(float64(gets), "get-calls/trial")
 		cold.report(b, "cold-")
 		warm.report(b, "warm-")
@@ -270,6 +290,10 @@ func estateBenchReadWaves(b *testing.B, f *estatePerfFixture, traffic estateBenc
 
 func estateBenchRequireLocalTraffic(b *testing.B, before, after estatePerfCounts) {
 	b.Helper()
+	// Get admits against the catalog, then validates the returned reference
+	// against a fresh catalog. Settled searches must fetch neither.
+	const catalogCallsPerGet = 2
+	require.Equal(b, catalogCallsPerGet*(after.get-before.get), after.catalog-before.catalog, "only exact Get fetches catalogs")
 	require.Equal(b, before.enumerate, after.enumerate)
 	require.Equal(b, before.native, after.native)
 	require.Equal(b, before.connection, after.connection)

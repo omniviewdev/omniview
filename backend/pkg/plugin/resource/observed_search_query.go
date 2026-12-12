@@ -19,12 +19,14 @@ const (
 )
 
 type observedSearchInventoryCandidate struct {
-	scope         *inventorySearchScope
-	admission     observedSearchAdmission
-	revision      uint64
-	proofRevision uint64
-	pending       map[string]string
-	retained      int
+	scope            *inventorySearchScope
+	admission        observedSearchAdmission
+	revision         uint64
+	proofRevision    uint64
+	pending          map[string]string
+	deletions        inventoryMemberDeletions
+	expectedRetained int
+	coverageLimited  bool
 }
 
 type observedSearchCandidates struct {
@@ -138,11 +140,12 @@ func (snap *observedSearchCandidates) filterLocked(c *controller, now time.Time)
 	}
 	for id, entry := range snap.inventory {
 		scope := entry.scope
+		expired := !now.Before(scope.deadline)
+		if expired && (entry.admission == observedSearchAllowed || entry.admission == observedSearchConfirmed) {
+			snap.coverageExpired = true
+		}
 		switch {
-		case snap.disk != st.inventory || snap.actor.inventoryScopes[scope.key] != scope || !c.observedSearchScopeCurrentLocked(scope.key):
-			delete(snap.inventory, id)
-		case !st.inventoryScopeCurrentLocked(snap.actor, scope):
-			snap.coverageExpired = snap.coverageExpired || entry.admission != observedSearchDenied && !now.Before(scope.deadline)
+		case expired || snap.disk != st.inventory || !st.inventoryScopeCurrentLocked(snap.actor, scope) || !c.observedSearchScopeCurrentLocked(scope.key):
 			delete(snap.inventory, id)
 		case entry.admission == observedSearchDenied:
 			st.revokeInventoryScopeLocked(snap.actor, scope.key)
@@ -172,6 +175,13 @@ func (s *ObservedResourceSearch) rankPassive(ctx context.Context, snap *observed
 	for id, entry := range snap.inventory {
 		entry.revision, entry.proofRevision = entry.scope.revision, entry.scope.proofRevision
 		entry.pending = entry.scope.pending
+		// Counts read during ranking must use this proof's coverage
+		// baseline, not a newer acknowledgement at delivery.
+		if latest := entry.scope.latest; latest != nil && latest.complete && !latest.partial {
+			entry.expectedRetained = latest.partitionRetained
+		} else {
+			entry.coverageLimited = true
+		}
 		snap.inventory[id] = entry
 	}
 	snap.captureDiskRejectionsLocked(st)
@@ -199,9 +209,12 @@ func (s *ObservedResourceSearch) rankPassive(ctx context.Context, snap *observed
 
 func (snap *observedSearchCandidates) captureDiskRejectionsLocked(st *observedSearchStore) {
 	for proof := range st.inventoryRejections {
-		if _, eligible := snap.inventory[proof.partition]; !eligible {
+		entry, eligible := snap.inventory[proof.partition]
+		if !eligible {
 			continue
 		}
+		entry.coverageLimited = true
+		snap.inventory[proof.partition] = entry
 		if proof.throughRun != 0 {
 			if snap.removals == nil {
 				snap.removals = make(map[observedDiskIdentity]uint64)
@@ -215,6 +228,18 @@ func (snap *observedSearchCandidates) captureDiskRejectionsLocked(st *observedSe
 			snap.rejections[proof] = struct{}{}
 		}
 	}
+	st.visitInventoryDeletionsLocked(func(partition uint64, address string, deletion inventoryMemberDeletion) {
+		entry, eligible := snap.inventory[partition]
+		if !eligible {
+			return
+		}
+		if entry.deletions == nil {
+			entry.deletions = make(inventoryMemberDeletions)
+		}
+		entry.deletions[address] = append(entry.deletions[address], deletion)
+		entry.coverageLimited = true
+		snap.inventory[partition] = entry
+	})
 }
 
 func (snap *observedSearchCandidates) rankInventory(ctx context.Context, q namesearch.Query, exactID string, out *ObservedResourceSearchResult) ([]namesearch.DiskMatch, bool) {
@@ -237,6 +262,9 @@ func (snap *observedSearchCandidates) rankInventory(ctx context.Context, q names
 			// A page can reach disk before its owner and route fences have
 			// acknowledged it. That page is not evidence yet.
 			provisional = true
+			return false
+		}
+		if entry.deletions.rejects(&row) {
 			return false
 		}
 		if len(snap.removals) != 0 && row.Run <= snap.removals[observedDiskIdentity{partition: partition, address: row.Identity, incarnation: row.Incarnation}] {
@@ -269,12 +297,17 @@ func (snap *observedSearchCandidates) readInventoryCoverage(ctx context.Context,
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if entry.coverageLimited || entry.expectedRetained == 0 {
+			continue
+		}
 		retained, err := read.Coverage(id, 0)
 		if err != nil {
 			return err
 		}
-		entry.retained = retained
-		snap.inventory[id] = entry
+		if retained < entry.expectedRetained {
+			entry.coverageLimited = true
+			snap.inventory[id] = entry
+		}
 	}
 	snap.coverageRead = true
 	return nil
@@ -337,7 +370,7 @@ func (snap *observedSearchCandidates) coverageLimitedLocked(st *observedSearchSt
 	}
 	if snap.coverageRead {
 		for _, entry := range snap.inventory {
-			if st.inventoryScopeLimitedLocked(entry.scope, entry.retained, now) {
+			if entry.coverageLimited {
 				return true
 			}
 		}

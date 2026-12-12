@@ -158,3 +158,54 @@ func TestAuthorityLifecycleCharacterization(t *testing.T) {
 	afterRestart := restarted.mustResolve()
 	require.NotEqual(t, restartedConnection.AddressKey, afterRestart.AddressKey)
 }
+
+func TestAuthorityInvalidationRetryPreservesOnlyCurrentStart(t *testing.T) {
+	for _, scenario := range []string{"retry", "stop", "configuration removal", "provider replacement"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := newAuthorityLifecycleFixture(t, nil)
+			ctx := testInvocationContext()
+			policy := func(string) []EstateInventoryRule {
+				return []EstateInventoryRule{{PluginID: lifecyclePlugin, ResourceType: "objects", Representation: "native"}}
+			}
+			_, err := f.ctrl.StartConnection(ctx, lifecyclePlugin, lifecycleRoute)
+			require.NoError(t, err)
+			first := f.mustResolve()
+			require.Len(t, f.ctrl.estateInventoryRoutes(policy), 1)
+
+			store, err := f.ctrl.pluginStoreFn(lifecyclePlugin)
+			require.NoError(t, err)
+			require.NoError(t, store.Remove(authorityStoreName))
+			require.NoError(t, store.MkdirAll(authorityStoreName, 0o700))
+			f.rotateNativeClient()
+			for range 2 {
+				_, err = f.resolve()
+				require.Error(t, err, "authority retirement must fail while the store cannot be replaced")
+				require.Empty(t, f.ctrl.estateInventoryRoutes(policy), "a failed retirement cannot publish readiness")
+			}
+			if scenario == "configuration removal" {
+				// Even if durable cleanup blocks removal of the configured
+				// entry, its former start cannot be carried into recovery.
+				require.Error(t, f.ctrl.invalidateProfileRoutes(lifecyclePlugin, []string{lifecycleRoute}))
+			}
+			require.NoError(t, store.Remove(authorityStoreName))
+			switch scenario {
+			case "stop":
+				_, err = f.ctrl.StopConnection(ctx, lifecyclePlugin, lifecycleRoute)
+				require.NoError(t, err)
+			case "provider replacement":
+				registerMockPlugin(f.ctrl, lifecyclePlugin, f.provider)
+			}
+
+			_, err = f.resolve()
+			require.Equal(t, scopeCodeResetRequired, resourcev2.ErrorCode(err), "recovery must reacquire under the new binding")
+			require.Empty(t, f.persisted(), "successful recovery retired the old authority durably")
+			fresh := f.mustResolve()
+			require.NotEqual(t, first.Reference.Address.Authority, fresh.Reference.Address.Authority)
+			if scenario == "retry" {
+				require.Len(t, f.ctrl.estateInventoryRoutes(policy), 1, "inventory must resume without another start")
+			} else {
+				require.Empty(t, f.ctrl.estateInventoryRoutes(policy), "retired starts must not resume")
+			}
+		})
+	}
+}

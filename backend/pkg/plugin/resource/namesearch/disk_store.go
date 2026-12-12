@@ -22,6 +22,7 @@ const (
 	MinDiskBytes = 16 << 20
 	MaxDiskBytes = 4 << 30
 
+	disk32BitInt       = 32
 	diskMax32BitBytes  = 1 << 30
 	diskCleanupReserve = 32 << 20
 	diskReserveDivisor = 4
@@ -66,6 +67,7 @@ var (
 // reenter the store nor wait on a holder of a host lock that could be waiting
 // for a write or shutdown. The store never calls host code while writing.
 type DiskStore struct {
+	mapping     diskMap
 	db          *bolt.DB
 	writer      chan struct{}
 	access      *semaphore.Weighted
@@ -86,7 +88,7 @@ type DiskConfig struct {
 // OpenDiskStore takes ownership of an empty, private regular file, even on
 // failure. The caller owns its parent directory and removes the file when
 // the session ends. On Windows the caller must secure the file with its ACL.
-// No code reopens this database, including after a process crash.
+// This file is never reopened by path or reused after a process crash.
 func OpenDiskStore(file *os.File, cfg DiskConfig) (*DiskStore, error) {
 	if file == nil {
 		return nil, os.ErrInvalid
@@ -97,27 +99,25 @@ func OpenDiskStore(file *os.File, cfg DiskConfig) (*DiskStore, error) {
 	}
 	// The physical limit was checked against the architecture limit.
 	limit := int(cfg.MaxBytes)
-	opts := diskBoltOptions(file, limit)
-	db, err := bolt.Open(file.Name(), diskFileMode, &opts)
+	var store DiskStore
+	store.hardLimit, store.appendLimit = limit, limit-min(limit/diskReserveDivisor, diskCleanupReserve)
+	db, err := store.mapping.open(file, limit)
 	if err != nil {
 		return nil, fmt.Errorf("open session index: %w", err)
 	}
-	db.AllocSize = diskPageSize
-	if initErr := db.Update(initDiskBuckets); initErr != nil {
-		return nil, errors.Join(initErr, db.Close())
-	}
-	var store DiskStore
 	store.db, store.writer = db, make(chan struct{}, 1)
-	store.hardLimit, store.appendLimit = limit, limit-min(limit/diskReserveDivisor, diskCleanupReserve)
+	if initErr := store.db.Update(initDiskBuckets); initErr != nil {
+		return nil, errors.Join(initErr, store.Close())
+	}
 	store.ownerLimit = diskOwnerLimit(store.appendLimit, cfg.MaxOwnerBytes)
-	if opts.InitialMmapSize == 0 {
+	if runtime.GOOS == "windows" || strconv.IntSize == disk32BitInt {
 		store.access = semaphore.NewWeighted(diskAccessSlots)
 	}
 	return &store, nil
 }
 
 func validateDiskFile(file *os.File, maxBytes int64) error {
-	if maxBytes < MinDiskBytes || maxBytes > MaxDiskBytes || strconv.IntSize == 32 && maxBytes > diskMax32BitBytes {
+	if maxBytes < MinDiskBytes || maxBytes > MaxDiskBytes || strconv.IntSize == disk32BitInt && maxBytes > diskMax32BitBytes {
 		return fmt.Errorf("session index size out of range: %d", maxBytes)
 	}
 	info, err := file.Stat()
@@ -130,21 +130,19 @@ func validateDiskFile(file *os.File, maxBytes int64) error {
 	return nil
 }
 
-func diskBoltOptions(file *os.File, limit int) bolt.Options {
-	// On 64-bit Unix, pre-reserve virtual address space so index growth does
-	// not wait on read snapshots for a remap. No pages are locked in RAM.
-	// Windows extends the file when mapping, so don't preallocate the cap.
-	initialMap := 0
-	if runtime.GOOS != "windows" && strconv.IntSize == 64 {
-		initialMap = limit + diskPageSize
-	}
-	return bolt.Options{
+func openDiskBolt(file *os.File, limit, initialMap int) (*bolt.DB, error) {
+	opts := bolt.Options{
 		Timeout: diskLockTimeout, PageSize: diskPageSize, MaxSize: limit, InitialMmapSize: initialMap,
 		// Discard after a crash. Keep freelist pages so a failed commit
 		// rolls back from the previous freelist instead of scanning the DB.
 		NoSync: true, NoGrowSync: true, FreelistType: bolt.FreelistMapType,
 		OpenFile: func(string, int, os.FileMode) (*os.File, error) { return file, nil },
 	}
+	db, err := bolt.Open(file.Name(), diskFileMode, &opts)
+	if err == nil {
+		db.AllocSize = diskPageSize
+	}
+	return db, err
 }
 
 func initDiskBuckets(tx *bolt.Tx) error {
@@ -170,9 +168,10 @@ func (s *DiskStore) Close() error {
 	s.cache.clear()
 	var empty diskCompactBatch
 	s.compact = empty
-	return err
+	return errors.Join(err, s.mapping.close())
 }
 
+// Apply may run again after a rolled-back commit if the mapping must grow.
 func (s *DiskStore) update(ctx context.Context, cleanup bool, apply func(*bolt.Tx) error) error {
 	select {
 	case s.writer <- struct{}{}:
@@ -193,11 +192,11 @@ func (s *DiskStore) update(ctx context.Context, cleanup bool, apply func(*bolt.T
 		}
 		defer s.access.Release(diskAccessSlots)
 	}
-	s.db.MaxSize = s.hardLimit
+	limit := s.hardLimit
 	if !cleanup {
-		s.db.MaxSize = s.appendLimit
+		limit = s.appendLimit
 	}
-	err := s.db.Update(func(tx *bolt.Tx) error {
+	err := s.updateDiskMap(ctx, limit, func(tx *bolt.Tx) error {
 		if err := apply(tx); err != nil {
 			return err
 		}
@@ -206,6 +205,10 @@ func (s *DiskStore) update(ctx context.Context, cleanup bool, apply func(*bolt.T
 	if errors.Is(err, errDiskNoChange) {
 		return nil
 	}
+	return err
+}
+
+func diskWriteError(err error) error {
 	if diskFilesystemFull(err) {
 		return errors.Join(ErrDiskQuota, err)
 	}

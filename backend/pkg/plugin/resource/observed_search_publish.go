@@ -133,26 +133,34 @@ func (c *controller) observeSearchPage(ctx context.Context, pluginID string, gen
 			return
 		}
 	}
+	if mutation := c.publishSearchPage(ctx, generation, key, read, actor, page, probe); mutation != nil {
+		mutation.commit(st)
+	}
+}
+
+func (c *controller) publishSearchPage(ctx context.Context, generation *pluginState, key observedSearchScopeKey, read observedSearchRouteRead, actor *observedSearchActor, page *HostSourcePage, probe *inventoryFiniteProbe) *inventoryMutationBatch {
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	if c.currentGenerationLocked(ctx, key.pluginID, generation) != nil || !c.observedSearchScopeCurrentLocked(key) {
-		return
+		return nil
 	}
+	st := &c.searchObservations
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if read.retiredLocked() {
-		return
+		return nil
 	}
+	request, _ := invocation.FromContext(ctx)
 	owner := request.Principal().Owner()
 	if read.scope != nil {
 		st.noteSearchSuccessLocked(key, owner)
 	}
 	if actor == nil {
-		return
+		return nil
 	}
 	now, current := st.beginBatchLocked(actor)
 	if !current {
-		return
+		return nil
 	}
 	scope := actor.batchScopeLocked(now, key)
 	// Missing ordering evidence is a coverage limit, never permission to
@@ -161,7 +169,7 @@ func (c *controller) observeSearchPage(ctx context.Context, pluginID string, gen
 		if scope != nil {
 			scope.limitedUntil = now.Add(observedSearchTTL)
 		}
-		return
+		return nil
 	}
 	disk := st.inventoryChangesLocked(actor, key.routeKey())
 	for i := range page.Records {
@@ -170,20 +178,13 @@ func (c *controller) observeSearchPage(ctx context.Context, pluginID string, gen
 		if read.removedLocked(owner, row.AddressKey, ref.Incarnation, 0) || disk.finiteConflictLocked(read, probe, i, row.AddressKey, ref.Incarnation) {
 			continue
 		}
-		if disk.store != nil {
-			address := observedSearchAddress{pluginID: key.pluginID, connectionID: key.connectionID, addressKey: row.AddressKey}
-			previous := actor.byAddress[address]
-			// An unordered finite page cannot contradict live identity.
-			if previous == nil || !previous.isLive() || sameIncarnation(previous.reference.Incarnation, ref.Incarnation) {
-				disk.replace(row.AddressKey, ref.Incarnation)
-			}
-		}
+		disk.replaceFiniteLocked(row.AddressKey, ref.Incarnation)
 		if scope != nil {
 			proof := observedSearchEvidence{scope: scope, name: ref.Address.ID, representation: row.Record.Representation.ID, source: ""}
 			st.upsertLocked(actor, proof, now, false, row.AddressKey, ref)
 		}
 	}
-	disk.flush()
+	return disk.stageLocked()
 }
 
 func (c *controller) observeSearchPageFailure(ctx context.Context, pluginID string, generation *pluginState, target resourcev2.ReadTarget, catalog observedSearchCatalog, read observedSearchRouteRead, err error) {
@@ -274,7 +275,7 @@ func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed
 				h := member.header
 				changes.replace(h.key, h.reference.Incarnation)
 			}
-			changes.flush()
+			changes.enqueueLocked()
 		}
 	}
 	actor := s.searchOwner
@@ -340,7 +341,7 @@ func (s *sourceSession) observeSearchChangesLocked(frame sourceFrameContext, ups
 		h := member.header
 		changes.replace(h.key, h.reference.Incarnation)
 	}
-	changes.flush()
+	changes.enqueueLocked()
 	if !canObserve {
 		return
 	}

@@ -232,6 +232,9 @@ func (st *observedSearchStore) captureClaimDispatchLocked(claim *observedResourc
 }
 
 func (st *observedSearchStore) diskProofRejectedLocked(partition uint64, row *namesearch.DiskRow) bool {
+	if st.inventoryDeletionPendingLocked(partition, row) {
+		return true
+	}
 	if len(st.inventoryRejections) == 0 {
 		return false
 	}
@@ -351,11 +354,11 @@ func (st *observedSearchStore) retireContradictedClaimLocked(claim *observedReso
 	if dispatch.read.retiredLocked() || st.actors[owner] != actor {
 		return noRejection
 	}
-	if scope := claim.inventory; scope != nil && (claim.disk != st.inventory || !st.inventoryScopeCurrentLocked(actor, scope)) {
-		return noRejection
-	}
 	if row := dispatch.passive; row != nil && row.revision == dispatch.passiveRevision && actor.byAddress[row.address] == row {
 		st.removeLocked(row)
+	}
+	if scope := claim.inventory; scope != nil && (claim.disk != st.inventory || !st.inventoryScopeCurrentLocked(actor, scope)) {
+		return noRejection
 	}
 	// A cursor page can refresh its receipt without reacquiring the identity.
 	// Fence older runs even when independent foreground evidence was renewed.

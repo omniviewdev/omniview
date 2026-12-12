@@ -101,32 +101,41 @@ func (c *controller) admitOperationCatalog(ctx context.Context, pluginID string,
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
-	return c.admitFetchedOperationCatalog(ctx, pluginID, generation, route, catalog, authority, canonicalProvider, request)
+	return c.admitFetchedOperationCatalog(ctx, pluginID, generation, route, catalog, authority, canonicalProvider, request, nil)
 }
 
-func (c *controller) admitFetchedOperationCatalog(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, catalog resourcev2.Catalog, authority, canonicalProvider string, request any) (context.Context, resourcev2.ResourceType, error) {
-	var err error
-	if err = resourcev2.ValidateCatalog(catalog); err != nil {
+func (c *controller) admitFetchedOperationCatalog(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, catalog resourcev2.Catalog, authority, canonicalProvider string, request any, expectedCatalog *observedSearchCatalog) (context.Context, resourcev2.ResourceType, error) {
+	if err := resourcev2.ValidateCatalog(catalog); err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
 	if err := checkObservedCatalog(ctx, pluginID, route, catalog); err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
-	if err = c.currentGeneration(ctx, pluginID, generation); err != nil {
+	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
-	descriptor, err := resourcev2.AdmitCatalogOperation(catalog, request)
+	// A changed catalog need not support the old plan's operation. Observe
+	// it under the plan's stamp, then require replanning instead of dispatch.
+	changed := expectedCatalog != nil && catalog.Revision != expectedCatalog.revision
+	var descriptor resourcev2.ResourceType
+	if !changed {
+		var err error
+		descriptor, err = resourcev2.AdmitCatalogOperation(catalog, request)
+		if err != nil {
+			return ctx, resourcev2.ResourceType{}, err
+		}
+	}
+	authorities, err := c.resolveCatalogAuthoritySet(ctx, pluginID, route, catalog, captureCatalogAdmission(ctx, generation), expectedCatalog)
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
-	resolved, err := c.resolveAuthority(ctx, pluginID, route, catalog, captureCatalogAdmission(ctx, generation), descriptor.Type)
-	if err != nil {
-		return ctx, resourcev2.ResourceType{}, err
+	if changed {
+		return ctx, resourcev2.ResourceType{}, errEstateInventoryReset
 	}
 	if catalog.Provider != canonicalProvider {
 		return ctx, resourcev2.ResourceType{}, resourcev2.NewError("INVALID_REQUEST", "Request provider is not bound to this route.")
 	}
-	if resolved.Authority != authority {
+	if authorities.byType[descriptor.Type].Authority != authority {
 		return ctx, resourcev2.ResourceType{}, resourcev2.NewError("RESET_REQUIRED", "Request authority is not current for this route.")
 	}
 	return resourcev2.WithCatalogRevision(ctx, catalog.Revision), descriptor, nil

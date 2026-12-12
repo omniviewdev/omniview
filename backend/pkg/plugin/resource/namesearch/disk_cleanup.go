@@ -60,13 +60,13 @@ func (s *DiskStore) deleteOneIdentity(ctx context.Context, remove DiskDeletion, 
 	return deleted.count != 0, err
 }
 
-// DeleteIdentities applies bounded batches of conditional removals. It
-// returns one partition ID per committed removal, in input order.
-func (s *DiskStore) DeleteIdentities(ctx context.Context, remove []DiskDeletion) ([]uint64, error) {
+// DeleteIdentities applies bounded batches of conditional removals through
+// the supplied run. It returns one partition ID per committed removal.
+func (s *DiskStore) DeleteIdentities(ctx context.Context, remove []DiskDeletion, throughRun uint64) ([]uint64, error) {
 	var changed []uint64
 	for limit := diskCleanupRows; len(remove) != 0; {
 		n := min(len(remove), limit)
-		deleted, err := s.deleteDiskBatch(ctx, remove[:n], math.MaxUint64)
+		deleted, err := s.deleteDiskBatch(ctx, remove[:n], throughRun)
 		if errors.Is(err, ErrDiskQuota) && n > 1 {
 			limit = n / diskCleanupShrink
 			continue
@@ -88,6 +88,7 @@ type diskDeleted struct {
 func (s *DiskStore) deleteDiskBatch(ctx context.Context, remove []DiskDeletion, throughRun uint64) (diskDeleted, error) {
 	var deleted diskDeleted
 	err := s.update(ctx, true, func(tx *bolt.Tx) error {
+		deleted.count = 0
 		parts, retired := tx.Bucket(diskPartitions), tx.Bucket(diskRetired)
 		for _, del := range remove {
 			part := diskPartition(parts, retired, del.Partition)
@@ -382,6 +383,7 @@ func (s *DiskStore) pruneDiskExpiry(ctx context.Context, cutoff uint64, limit in
 	var rows [diskCleanupRows]diskExpiredRow
 	n := 0
 	err := s.update(ctx, true, func(tx *bolt.Tx) error {
+		n = 0
 		c := tx.Bucket(diskExpiry).Cursor()
 		for k, _ := c.First(); n < limit && k != nil && binary.BigEndian.Uint64(k) <= cutoff; k, _ = c.Next() {
 			rows[n] = diskExpiredRow{

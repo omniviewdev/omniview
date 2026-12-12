@@ -93,3 +93,22 @@ func TestDiskPostingsForLongUnicodePage(t *testing.T) {
 	require.Len(t, got.Hits, 1)
 	require.Equal(t, short.Identity, got.Hits[0].Evidence.Identity)
 }
+
+func TestDiskPostingsLargeFacetDoesNotRejectSibling(t *testing.T) {
+	t.Parallel()
+	parts := []DiskSearchPartition{{Route: HostContext{Plugin: "fixture", Connection: "local"}}}
+	store := openRankFixture(t, parts)
+	part := parts[0]
+	deadline := time.Now().Add(time.Hour)
+	oversized := rankFixtureRow(part, "oversized", 0, deadline)
+	// Escaping would make this facet wider than bbolt's key limit.
+	oversized.Document.Kind = strings.Repeat("\x00", 17_000)
+	sibling := rankFixtureRow(part, "normal", 1, deadline)
+	writeDiskTestPage(t, store, part.ID, oversized, sibling)
+
+	options := DiskSearchOptions{Partitions: parts}
+	got := testDiskRank(t, store, Query{Text: sibling.Document.Name, Profile: HostContextProfile}, options)
+	require.False(t, got.Limited)
+	require.Len(t, got.Hits, 1)
+	require.Equal(t, sibling.Identity, got.Hits[0].Evidence.Identity)
+}

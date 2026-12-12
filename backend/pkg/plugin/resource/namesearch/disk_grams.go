@@ -51,7 +51,7 @@ func (s *diskRanker) walkBitmapBlocks(posts *bolt.Bucket, group string, visit fu
 
 // Find a bounded sparse posting, or prove every posting exists without
 // walking a wide one. The first dense bitmap usually settles the choice.
-func (s *diskRanker) bitmapAnchor(posts *bolt.Bucket, probes []diskBitmapProbe) (int, bool) {
+func (s *diskRanker) bitmapAnchor(posts *bolt.Bucket, probes []diskBitmapProbe) (int, int, bool) {
 	anchor, best := -1, diskBitmapRareRows+1
 	for i, probe := range probes {
 		rows, blocks := 0, 0
@@ -61,13 +61,13 @@ func (s *diskRanker) bitmapAnchor(posts *bolt.Bucket, probes []diskBitmapProbe) 
 			return rows < best && blocks < diskBitmapProbeBlocks
 		})
 		if s.stopped || rows == 0 {
-			return -1, false
+			return -1, 0, false
 		}
 		if rows < best && blocks < diskBitmapProbeBlocks {
 			anchor, best = i, rows
 		}
 	}
-	return anchor, true
+	return anchor, best, true
 }
 
 func (s *diskRanker) bitmapContains(posts *bolt.Bucket, probe *diskBitmapProbe, row uint64) bool {

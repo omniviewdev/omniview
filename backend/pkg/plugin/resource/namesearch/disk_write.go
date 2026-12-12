@@ -252,24 +252,23 @@ func (w *diskWriter) postingsCursor() *bolt.Cursor {
 }
 
 func (entry *diskPostingEntry) work() int {
-	keySuffix := len(entry.rank) + diskRowKeyBytes
+	rankedSuffix := len(entry.rank) + diskRowKeyBytes
 	// Charge a full expanded bitmap for each edit, even if the final
 	// value is sparse or the transaction combines several edits.
-	const compactWork = diskCompactLongBlockBytes + diskCompactValueBytes + diskPostingOverhead
 	var total int
 	for _, ref := range entry.groups {
 		group := entry.group(ref)
+		suffix, value := rankedSuffix, 0
 		if diskCompactKind(group[0]) {
-			total += len(group) + compactWork
-			continue
+			suffix, value = diskCompactLongBlockBytes, diskCompactValueBytes
 		}
-		if len(group)+keySuffix > bolt.MaxKeySize {
+		if len(group)+suffix > bolt.MaxKeySize {
 			return maxDiskBatchBytes + 1
 		}
-		total += len(group) + keySuffix + diskPostingOverhead
+		total += len(group) + suffix + value + diskPostingOverhead
 	}
 	for _, gram := range entry.grams {
-		total += diskGramKeySize(gram) + compactWork
+		total += diskGramKeySize(gram) + diskCompactLongBlockBytes + diskCompactValueBytes + diskPostingOverhead
 	}
 	return total
 }

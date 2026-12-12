@@ -6,11 +6,14 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
-	"github.com/stretchr/testify/require"
 )
 
 // Override mock framing so these tests exercise exact SDK tokens, including
@@ -254,7 +257,7 @@ func TestCatalogBindingInvalidRevisionFailsClosed(t *testing.T) {
 			registerMockPlugin(ctrl, "p1", &bindingTestProvider{mockProvider: &mockProvider{}, catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }})
 			route := bindingTestRequest().Route
 			generation := ctrl.plugins["p1"]
-			_, err := ctrl.observeCatalogBinding(testInvocationContext(), "p1", route, catalog, catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: route.Connection}})
+			_, err := ctrl.observeCatalogBinding(testInvocationContext(), "p1", route, catalog, catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: route.Connection}}, nil)
 			require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
 			require.Empty(t, generation.catalogBindings)
 			require.Empty(t, ctrl.finite.authorities)
@@ -305,7 +308,7 @@ func TestCatalogBindingExplicitAdmissionEpochRejectsLateObservation(t *testing.T
 	disk := authorityDiskBytes(t, ctrl)
 	// This caller has no sourceEpochKey: only the explicit captured admission
 	// can prevent an observation from reacquiring the current route epoch.
-	_, err = ctrl.observeCatalogBinding(testInvocationContext(), "p1", request.Route, stale, admission)
+	_, err = ctrl.observeCatalogBinding(testInvocationContext(), "p1", request.Route, stale, admission, nil)
 	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
 	requireCurrentAuthoritySurvivesRestart(t, ctrl, request.Route, catalog, fresh.Target.Authority, disk)
 }
@@ -317,7 +320,7 @@ func TestCatalogBindingChangingSourceRejectsObservation(t *testing.T) {
 	request := bindingTestRequest()
 	generation := ctrl.plugins["p1"]
 	generation.sourceChanging = map[string]bool{request.Route.Connection: true}
-	_, err := ctrl.observeCatalogBinding(testInvocationContext(), "p1", request.Route, catalog, catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: request.Route.Connection}})
+	_, err := ctrl.observeCatalogBinding(testInvocationContext(), "p1", request.Route, catalog, catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: request.Route.Connection}}, nil)
 	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
 	require.Empty(t, generation.catalogBindings)
 	require.Empty(t, ctrl.finite.authorities)
@@ -379,4 +382,130 @@ func TestCatalogBindingRestartRetiresUnprovenPersistedAuthorities(t *testing.T) 
 			require.Equal(t, resourcev2.ContinuityConnectionLocal, fresh.Authority.Continuity)
 		})
 	}
+}
+
+func TestInventoryCatalogFallbackPreservesNewerPassiveObservation(t *testing.T) {
+	type delayedCatalogKey struct{}
+	for _, tc := range []struct {
+		name     string
+		returned bool
+		noProof  bool
+	}{
+		{name: "newer revision"},
+		{name: "returned revision", returned: true},
+		{name: "uncertified plan", noProof: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl, provider := estateTestProvider(t, "route")
+			initial := canonicalTestCatalog(estateTestPlugin, estateTestKind)
+			delayed := canonicalTestCatalog(estateTestPlugin, estateTestKind)
+			delayed.Revision = "r2"
+			delayed.Types[0].NativeAuthorityHint = &resourcev2.NativeAuthorityHint{
+				Scheme: "fixture", ID: "intermediate", Continuity: resourcev2.ContinuityConnectionLocal,
+			}
+			newer := canonicalTestCatalog(estateTestPlugin, estateTestKind)
+			newer.Revision, newer.Types[0].DisplayName = "r3", "New Pod"
+			var current atomic.Pointer[resourcev2.Catalog]
+			current.Store(&initial)
+			entered, release := make(chan struct{}), make(chan struct{})
+			provider.CatalogFunc = func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+				if ctx.Value(delayedCatalogKey{}) != true {
+					return *current.Load(), nil
+				}
+				close(entered)
+				select {
+				case <-ctx.Done():
+					return resourcev2.Catalog{}, ctx.Err()
+				case <-release:
+					return delayed, nil
+				}
+			}
+			var pages atomic.Int32
+			provider.EnumerateFunc = func(_ context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+				pages.Add(1)
+				return estateTestPage(request, "current-pod", nil), nil
+			}
+			estateTestStart(t, ctrl, "route")
+			ctx, run, input := plannedInventoryCatalogRead(t, ctrl, estateTestPolicy(estateTestRule()))
+			if tc.noProof {
+				run.proof = nil
+			}
+			ctx, cancel := context.WithCancel(context.WithValue(ctx, delayedCatalogKey{}, true))
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				_, _, err := ctrl.enumerateInventory(ctx, estateTestPlugin, input, run)
+				done <- err
+			}()
+			select {
+			case <-entered:
+			case err := <-done:
+				t.Fatalf("inventory stopped before fetching its catalog: %v", err)
+			}
+
+			owner := invocation.NewScope(invocation.TrustedUI)
+			foreground := owner.Context(t.Context())
+			request := ResolveTargetRequest{Route: input.Request.Target.Route, Type: estateTestKind, Representation: "native"}
+			current.Store(&newer)
+			target, err := ctrl.ResolveTarget(foreground, estateTestPlugin, request)
+			require.NoError(t, err)
+			if tc.returned {
+				current.Store(&initial)
+				target, err = ctrl.ResolveTarget(foreground, estateTestPlugin, request)
+				require.NoError(t, err)
+			}
+			_, err = ctrl.Enumerate(foreground, estateTestPlugin, HostEnumerateRequest{
+				TargetID: target.TargetID, Request: resourcev2.EnumerateRequest{Target: target.Target, PageSize: 1},
+			})
+			require.NoError(t, err)
+			search := NewObservedResourceSearch(ctrl, owner)
+			scope := ObservedResourceScope{ID: "current-pod"}
+			before := searchObserved(t, search, "current-pod", scope).Hits
+			require.Len(t, before, 1)
+
+			close(release)
+			require.Equal(t, scopeCodeResetRequired, resourcev2.ErrorCode(<-done))
+			require.EqualValues(t, 1, pages.Load(), "the retired plan must not dispatch a page")
+			after := searchObserved(t, search, "current-pod", scope).Hits
+			require.Len(t, after, 1, "the delayed catalog must not retire current passive evidence")
+			require.Equal(t, before[0].AddressKey, after[0].AddressKey)
+		})
+	}
+}
+
+func TestInventoryCatalogFallbackReplansCurrentCatalog(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, provider := estateTestProvider(t, "route")
+		owner := invocation.NewScope(invocation.TrustedUI)
+		originalRule, replacementRule := estateTestRule(), estateTestRule()
+		replacementRule.ResourceType = "native::Replacement"
+		original := canonicalTestCatalog(estateTestPlugin, originalRule.ResourceType)
+		replacement := canonicalTestCatalog(estateTestPlugin, replacementRule.ResourceType)
+		replacement.Revision = "r2"
+		var catalogs atomic.Int32
+		provider.CatalogFunc = func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			if caller, ok := invocation.FromContext(ctx); ok && caller.Principal() == owner.Principal() && catalogs.Add(1) > 1 {
+				return replacement, nil
+			}
+			return original, nil
+		}
+		provider.EnumerateFunc = func(_ context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			if request.Target.Type != replacementRule.ResourceType {
+				t.Errorf("retired type reached the provider: %s", request.Target.Type)
+			}
+			return estateTestPage(request, "replacement", nil), nil
+		}
+		estateTestStart(t, ctrl, "route")
+		inv := ctrl.ConfigureEstateInventory(func(string) []EstateInventoryRule {
+			return []EstateInventoryRule{originalRule, replacementRule}
+		})
+		defer inv.Close()
+		_, err := inv.Attach(owner.Context(t.Context()))
+		require.NoError(t, err)
+		report := estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Exhausted == 1 })
+		require.EqualValues(t, 1, report.Resets)
+		search := NewObservedResourceSearch(ctrl, owner)
+		scope := ObservedResourceScope{ID: "replacement"}
+		require.Len(t, searchObserved(t, search, "replacement", scope).Hits, 1)
+	})
 }

@@ -12,7 +12,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
-func openTestDisk(t *testing.T) (*DiskStore, string) {
+func openTestDisk(t testing.TB) (*DiskStore, string) {
 	t.Helper()
 	file, err := os.CreateTemp(t.TempDir(), "estate-")
 	require.NoError(t, err)
@@ -23,7 +23,18 @@ func openTestDisk(t *testing.T) (*DiskStore, string) {
 	return disk, path
 }
 
-func diskTestPartition(t *testing.T, disk *DiskStore) uint64 {
+func openSmallQuotaTestDisk(t *testing.T) (*DiskStore, string) {
+	t.Helper()
+	disk, path := openTestDisk(t)
+	// Leave the production configuration minimum and owner quota alone.
+	// Lower the physical write limits before handing the store to the test.
+	const limit = 256 << 10
+	disk.hardLimit = limit
+	disk.appendLimit = limit - limit/diskReserveDivisor
+	return disk, path
+}
+
+func diskTestPartition(t testing.TB, disk *DiskStore) uint64 {
 	t.Helper()
 	id, err := disk.NewPartition(t.Context(), t.Name())
 	require.NoError(t, err)
@@ -37,14 +48,14 @@ func testDiskDocument(name string, run uint64, expires time.Time) DiskRow {
 	}
 }
 
-func writeDiskTestPage(t *testing.T, disk *DiskStore, partition uint64, rows ...DiskRow) DiskAdmission {
+func writeDiskTestPage(t testing.TB, disk *DiskStore, partition uint64, rows ...DiskRow) DiskAdmission {
 	t.Helper()
 	report, err := disk.WritePage(t.Context(), partition, rows)
 	require.NoError(t, err)
 	return report
 }
 
-func diskTestIdentity(t *testing.T, disk *DiskStore, partition uint64, identity string) DiskRow {
+func diskTestIdentity(t testing.TB, disk *DiskStore, partition uint64, identity string) DiskRow {
 	t.Helper()
 	var got DiskRow
 	require.NoError(t, disk.View(t.Context(), func(r *DiskRead) error {
@@ -57,7 +68,7 @@ func diskTestIdentity(t *testing.T, disk *DiskStore, partition uint64, identity 
 	return got
 }
 
-func checkDiskPosting(t *testing.T, disk *DiskStore, partition uint64, term string, present bool) {
+func checkDiskPosting(t testing.TB, disk *DiskStore, partition uint64, term string, present bool) {
 	t.Helper()
 	group := diskTextKey(diskTermGroup, term)
 	require.NoError(t, disk.View(t.Context(), func(r *DiskRead) error {
@@ -124,7 +135,7 @@ func TestDiskStoreRefreshAndConditionalDelete(t *testing.T) {
 	checkDiskHandleAbsent(t, disk, newest.Document.ID)
 }
 
-func checkDiskHandleAbsent(t *testing.T, disk *DiskStore, handle string) {
+func checkDiskHandleAbsent(t testing.TB, disk *DiskStore, handle string) {
 	t.Helper()
 	require.NoError(t, disk.View(t.Context(), func(r *DiskRead) error {
 		_, _, _, found, err := r.Handle(handle)
@@ -186,10 +197,13 @@ func diskLongIdentityPage(start, n int, deadline time.Time) []DiskRow {
 
 func TestDiskStoreQuotaRollsBackAndDropMakesRoom(t *testing.T) {
 	t.Parallel()
-	disk, path := openTestDisk(t)
+	disk, path := openSmallQuotaTestDisk(t)
+	checkDiskStoreQuotaRollback(t, disk, path, 4, 12)
+}
+
+func checkDiskStoreQuotaRollback(t testing.TB, disk *DiskStore, path string, pageRows, attempts int) {
+	t.Helper()
 	kept, bulk := diskTestPartition(t, disk), diskTestPartition(t, disk)
-	const pageRows = 64
-	const attempts = 32
 	deadline := time.Now().Add(time.Hour)
 	anchor := testDiskDocument("anchor", 1, deadline)
 	writeDiskTestPage(t, disk, bulk, anchor)
@@ -207,14 +221,15 @@ func TestDiskStoreQuotaRollsBackAndDropMakesRoom(t *testing.T) {
 	}
 	require.NotEmpty(t, rejected, "the on-disk cap must refuse more pages")
 	anchor.Document.Name = "withdrawn"
-	rejected = append(rejected, anchor)
+	rejected = append([]DiskRow{anchor}, rejected...)
 	report := writeDiskTestPage(t, disk, bulk, rejected...)
 	require.True(t, report.Quota)
 	require.Zero(t, report.Admitted)
 	require.Equal(t, len(rejected), report.Omitted)
-	require.False(t, report.Includes(len(rejected)-1))
+	require.False(t, report.Includes(0))
 	require.Zero(t, report.Revision)
 	checkDiskPosting(t, disk, bulk, "withdrawn", false)
+	checkDiskPosting(t, disk, bulk, "anchor", true)
 	preserved := diskTestIdentity(t, disk, bulk, anchor.Identity)
 	require.Equal(t, baseline.Document, preserved.Document)
 	require.Equal(t, baseline.Revision, preserved.Revision)
@@ -223,13 +238,18 @@ func TestDiskStoreQuotaRollsBackAndDropMakesRoom(t *testing.T) {
 	checkDiskHandleAbsent(t, disk, baseline.Document.ID)
 	report = writeDiskTestPage(t, disk, kept, rejected...)
 	require.Equal(t, len(rejected), report.Admitted)
-	require.True(t, report.Includes(len(rejected)-1))
-	checkDiskSize(t, path)
+	require.True(t, report.Includes(0))
+	checkDiskSize(t, disk, path)
 }
 
 func TestDiskStoreChurnAtQuotaReclaimsSpaceForLaterPartitions(t *testing.T) {
 	t.Parallel()
-	disk, path := openTestDisk(t)
+	disk, path := openSmallQuotaTestDisk(t)
+	checkDiskStoreQuotaChurn(t, disk, path, 4, 16, 4)
+}
+
+func checkDiskStoreQuotaChurn(t testing.TB, disk *DiskStore, path string, pageRows, attempts, pressureRows int) {
+	t.Helper()
 	first, second, kept := diskTestPartition(t, disk), diskTestPartition(t, disk), diskTestPartition(t, disk)
 	deadline := time.Now().Add(time.Hour)
 	firstRow := testDiskDocument("first", 1, deadline)
@@ -245,11 +265,11 @@ func TestDiskStoreChurnAtQuotaReclaimsSpaceForLaterPartitions(t *testing.T) {
 	if disk.access == nil {
 		// Remap-free platforms can overlap writers and multiple snapshots.
 		const pressureIDs = 20_000
-		pressure = diskLongIdentityPage(pressureIDs, maxDiskPageRows, deadline)
+		pressure = diskLongIdentityPage(pressureIDs, pressureRows, deadline)
 		require.Equal(t, len(pressure), writeDiskTestPage(t, disk, second, pressure...).Admitted)
 	}
 
-	initial := fillDiskForChurn(t, disk, deadline, 0, first, second, kept)
+	initial := fillDiskForChurn(t, disk, deadline, 0, pageRows, attempts, first, second, kept)
 	require.Positive(t, initial)
 	before := diskTestFileSize(t, path)
 	require.NoError(t, disk.RetirePartition(t.Context(), first))
@@ -260,13 +280,13 @@ func TestDiskStoreChurnAtQuotaReclaimsSpaceForLaterPartitions(t *testing.T) {
 	require.NoError(t, disk.DropPartition(t.Context(), first))
 	after := diskTestFileSize(t, path)
 	t.Logf("file bytes at append quota=%d, after cleanup=%d, append limit=%d", before, after, disk.appendLimit)
-	checkDiskSize(t, path)
+	checkDiskSize(t, disk, path)
 
 	const nextPhase = 100_000
-	reused := fillDiskForChurn(t, disk, deadline, nextPhase, second)
+	reused := fillDiskForChurn(t, disk, deadline, nextPhase, pageRows, attempts, second)
 	require.Positive(t, reused, "reclaimed pages must admit new identities")
 	t.Logf("reused %d rows, file bytes after refill=%d", reused, diskTestFileSize(t, path))
-	checkDiskSize(t, path)
+	checkDiskSize(t, disk, path)
 	retireDiskForChurn(t, disk, second, secondProof.Document.ID)
 	require.Equal(t, keptProof, diskTestIdentity(t, disk, kept, keptRow.Identity))
 
@@ -274,12 +294,11 @@ func TestDiskStoreChurnAtQuotaReclaimsSpaceForLaterPartitions(t *testing.T) {
 	report := writeDiskTestPage(t, disk, recovered, secondRow)
 	require.Equal(t, 1, report.Admitted)
 	checkDiskHandleAbsent(t, disk, secondProof.Document.ID)
-	checkDiskSize(t, path)
+	checkDiskSize(t, disk, path)
 }
 
-func fillDiskForChurn(t *testing.T, disk *DiskStore, deadline time.Time, start int, partitions ...uint64) int {
+func fillDiskForChurn(t testing.TB, disk *DiskStore, deadline time.Time, start, pageRows, attempts int, partitions ...uint64) int {
 	t.Helper()
-	const pageRows, attempts = 32, 128
 	added, size := 0, pageRows
 	for i := range attempts {
 		rows := diskLongIdentityPage(start+i*pageRows, size, deadline)
@@ -298,7 +317,7 @@ func fillDiskForChurn(t *testing.T, disk *DiskStore, deadline time.Time, start i
 	return 0
 }
 
-func pinDiskMaintenanceAtHardLimit(t *testing.T, disk *DiskStore, path string, partition uint64, pressure []DiskRow, retiredHandle string) {
+func pinDiskMaintenanceAtHardLimit(t testing.TB, disk *DiskStore, path string, partition uint64, pressure []DiskRow, retiredHandle string) {
 	t.Helper()
 	// Keep a reader at each committed mutation. This pins both the old
 	// partitions and the intermediate pages copied by subsequent writes.
@@ -320,11 +339,11 @@ func pinDiskMaintenanceAtHardLimit(t *testing.T, disk *DiskStore, path string, p
 		require.ErrorIs(t, deleteErr, ErrDiskQuota)
 		require.False(t, deleted)
 		diskTestIdentity(t, disk, partition, pressure[i].Identity)
-		const hardCapMargin = 1 << 20
+		hardCapMargin := min(1<<20, disk.hardLimit-disk.appendLimit)
 		size := diskTestFileSize(t, path)
 		t.Logf("file bytes during pinned maintenance quota=%d, hard limit=%d", size, disk.hardLimit)
 		require.GreaterOrEqual(t, size, int64(disk.hardLimit-hardCapMargin))
-		checkDiskSize(t, path)
+		checkDiskSize(t, disk, path)
 		if pruneErr := disk.Prune(t.Context(), time.Now()); pruneErr != nil {
 			t.Logf("retired partition cleanup deferred until readers release: %v", pruneErr)
 			require.ErrorIs(t, pruneErr, ErrDiskQuota)
@@ -335,7 +354,7 @@ func pinDiskMaintenanceAtHardLimit(t *testing.T, disk *DiskStore, path string, p
 	t.Fatal("snapshot-pinned maintenance did not reach the hard file quota")
 }
 
-func retireDiskForChurn(t *testing.T, disk *DiskStore, partition uint64, handle string) {
+func retireDiskForChurn(t testing.TB, disk *DiskStore, partition uint64, handle string) {
 	t.Helper()
 	if disk.access == nil {
 		// A read started before retirement pins old pages. On platforms
@@ -354,12 +373,12 @@ func retireDiskForChurn(t *testing.T, disk *DiskStore, partition uint64, handle 
 	checkDiskHandleAbsent(t, disk, handle)
 }
 
-func checkDiskSize(t *testing.T, path string) {
+func checkDiskSize(t testing.TB, disk *DiskStore, path string) {
 	t.Helper()
-	require.LessOrEqual(t, diskTestFileSize(t, path), int64(MinDiskBytes))
+	require.LessOrEqual(t, diskTestFileSize(t, path), int64(disk.hardLimit))
 }
 
-func diskTestFileSize(t *testing.T, path string) int64 {
+func diskTestFileSize(t testing.TB, path string) int64 {
 	t.Helper()
 	stat, err := os.Stat(path)
 	require.NoError(t, err)
@@ -368,10 +387,13 @@ func diskTestFileSize(t *testing.T, path string) int64 {
 
 func TestDiskStoreRepeatedPageRewritesReusePhysicalSpace(t *testing.T) {
 	t.Parallel()
-	disk, path := openTestDisk(t)
+	disk, path := openSmallQuotaTestDisk(t)
+	checkDiskStorePageRewrites(t, disk, path, 4, 8)
+}
+
+func checkDiskStorePageRewrites(t testing.TB, disk *DiskStore, path string, pageRows, rewrites int) {
+	t.Helper()
 	partition := diskTestPartition(t, disk)
-	const pageRows = 64
-	const rewrites = 32
 	deadline := time.Now().Add(time.Hour)
 	rows := diskLongIdentityPage(0, pageRows, deadline)
 	writeDiskTestPage(t, disk, partition, rows...)
@@ -384,11 +406,36 @@ func TestDiskStoreRepeatedPageRewritesReusePhysicalSpace(t *testing.T) {
 		report := writeDiskTestPage(t, disk, partition, rows...)
 		require.Equal(t, len(rows), report.Admitted)
 		require.Equal(t, len(rows), report.Retained)
-		checkDiskSize(t, path)
+		checkDiskSize(t, disk, path)
 	}
 	last := diskTestIdentity(t, disk, partition, rows[0].Identity)
 	require.Equal(t, original.Document.ID, last.Document.ID)
 	require.Greater(t, last.Revision, original.Revision)
+}
+
+// BenchmarkDiskStoreQuota runs the production-minimum capacity and churn
+// workloads. Run with -benchtime=1x to start each trial with an empty store.
+func BenchmarkDiskStoreQuota(b *testing.B) {
+	b.Run("rollback", func(b *testing.B) {
+		disk, path := openQuotaBenchmark(b)
+		checkDiskStoreQuotaRollback(b, disk, path, 64, 32)
+	})
+	b.Run("churn", func(b *testing.B) {
+		disk, path := openQuotaBenchmark(b)
+		checkDiskStoreQuotaChurn(b, disk, path, 32, 128, maxDiskPageRows)
+	})
+	b.Run("rewrites", func(b *testing.B) {
+		disk, path := openQuotaBenchmark(b)
+		checkDiskStorePageRewrites(b, disk, path, 64, 32)
+	})
+}
+
+func openQuotaBenchmark(b *testing.B) (*DiskStore, string) {
+	b.Helper()
+	if b.N != 1 {
+		b.Skip("use -benchtime=1x; each trial starts with a fresh index")
+	}
+	return openTestDisk(b)
 }
 
 func TestDiskStoreLongNameReplacement(t *testing.T) {

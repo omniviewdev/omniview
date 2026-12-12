@@ -175,7 +175,7 @@ func (c *controller) openEstateInventoryCatalog(ctx context.Context, batch *esta
 		return ctx, bound, err
 	}
 	epochCtx := context.WithValue(ctx, sourceEpochKey{}, bound.admission.epoch)
-	authorities, err := c.resolveCatalogAuthoritySet(epochCtx, pluginID, bound.route, bound.catalog, bound.admission)
+	authorities, err := c.resolveCatalogAuthoritySet(epochCtx, pluginID, bound.route, bound.catalog, bound.admission, nil)
 	if err != nil {
 		return ctx, bound, err
 	}

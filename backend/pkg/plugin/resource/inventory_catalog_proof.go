@@ -32,15 +32,16 @@ var errInventoryCatalogChanged = resourcev2.NewError(scopeCodeResetRequired, "In
 
 func (c *controller) admitEnumerationCatalog(ctx context.Context, pluginID string, provider ResourceProvider, generation *pluginState, request resourcev2.EnumerateRequest, run *inventorySearchRun) (context.Context, resourcev2.ResourceType, error) {
 	target := request.Target
-	if run == nil || run.proof == nil {
+	if run == nil {
 		return c.admitOperationCatalog(ctx, pluginID, provider, generation, target.Route, target.Authority, target.Provider, request)
 	}
 	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: target.Route, Refresh: false})
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
-	if catalog.Revision != run.scope.key.catalog.revision {
-		return c.admitFetchedOperationCatalog(ctx, pluginID, generation, target.Route, catalog, target.Authority, target.Provider, request)
+	expectedCatalog := &run.scope.key.catalog
+	if run.proof == nil || catalog.Revision != expectedCatalog.revision {
+		return c.admitFetchedOperationCatalog(ctx, pluginID, generation, target.Route, catalog, target.Authority, target.Provider, request, expectedCatalog)
 	}
 	if err = checkObservedCatalog(ctx, pluginID, target.Route, catalog); err != nil {
 		return ctx, resourcev2.ResourceType{}, err
@@ -58,7 +59,7 @@ func (c *controller) admitEnumerationCatalog(ctx context.Context, pluginID strin
 		return ctx, resourcev2.ResourceType{}, err
 	}
 	if !current {
-		return c.admitFetchedOperationCatalog(ctx, pluginID, generation, target.Route, catalog, target.Authority, target.Provider, request)
+		return c.admitFetchedOperationCatalog(ctx, pluginID, generation, target.Route, catalog, target.Authority, target.Provider, request, expectedCatalog)
 	}
 
 	// The complete catalog was validated when the plan was admitted. SDK

@@ -21,7 +21,7 @@ var (
 
 type inventoryPageAdmission struct {
 	Admitted, Omitted uint64
-	Saturated         bool // Capacity alone prevented every record on a nonempty page.
+	Saturated         bool // Capacity rejected every writable row.
 	OwnerQuota        bool // Saturation was specific to this owner.
 }
 
@@ -48,6 +48,23 @@ type inventorySearchRun struct {
 	complete, partial, closed   bool
 }
 
+type inventoryScopeAllocation struct {
+	actor *observedSearchActor
+	scope *inventorySearchScope
+	read  observedSearchRouteRead
+}
+
+type inventoryPageWrite struct {
+	disk          *namesearch.DiskStore
+	rows          []namesearch.DiskRow
+	admission     namesearch.DiskAdmission
+	err           error
+	scopeRevision uint64
+	deadline      time.Time
+	withdrawn     [MaxEstateInventoryPageSize]bool
+	counted       bool
+}
+
 func (c *controller) beginInventorySearch(ctx context.Context, pluginID string, target resourcev2.ReadTarget, admission catalogAdmission, catalog observedSearchCatalog, kindName string, policyEpoch uint64, proof *inventoryCatalogProof) (*inventorySearchRun, error) {
 	if admission.generation == nil || admission.epoch.Connection != target.Route.Connection || policyEpoch == 0 || catalog.revision == "" {
 		return nil, retiredInventorySearch()
@@ -66,43 +83,99 @@ func (c *controller) beginInventorySearch(ctx context.Context, pluginID string, 
 	if principal.Origin() != invocation.TrustedUI {
 		return nil, resourcev2.NewError("FORBIDDEN", "Inventory requires an authenticated host window.")
 	}
+	run, allocation, err := c.prepareInventoryRun(ctx, principal, key, target, admission.generation, proof)
+	if allocation.scope == nil {
+		return run, err
+	}
+	id, err := allocation.scope.disk.NewPartition(ctx, principal.Owner())
+	if err != nil {
+		return c.finishInventoryAllocation(ctx, allocation, proof, 0, err, nil)
+	}
+	_, policyErr := c.boundary.Admit(ctx, inventoryAttachOperation, key.target())
+	return c.finishInventoryAllocation(ctx, allocation, proof, id, nil, policyErr)
+}
+
+func (c *controller) prepareInventoryRun(ctx context.Context, principal invocation.Principal, key observedSearchScopeKey, target resourcev2.ReadTarget, generation *pluginState, proof *inventoryCatalogProof) (*inventorySearchRun, inventoryScopeAllocation, error) {
+	var empty inventoryScopeAllocation
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
-	if ctx.Err() != nil || c.plugins[pluginID] != admission.generation || !c.observedSearchScopeCurrentLocked(key) {
-		return nil, retiredInventorySearch()
+	if ctx.Err() != nil || c.plugins[key.pluginID] != generation || !c.observedSearchScopeCurrentLocked(key) {
+		return nil, empty, retiredInventorySearch()
 	}
 	st := &c.searchObservations
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	return c.startInventoryRunLocked(ctx, principal, key, target, proof)
-}
-
-func (c *controller) startInventoryRunLocked(ctx context.Context, principal invocation.Principal, key observedSearchScopeKey, target resourcev2.ReadTarget, proof *inventoryCatalogProof) (*inventorySearchRun, error) {
-	st := &c.searchObservations
 	owner := principal.Owner()
 	actor := st.actors[owner]
 	if actor == nil || actor.principal != principal || !actor.inventoryEnabled || actor.inventoryEpoch != key.inventoryEpoch {
-		return nil, retiredInventorySearch()
+		return nil, empty, retiredInventorySearch()
 	}
 	if !st.inventoryReadyLocked() {
-		return nil, errInventoryStorage
+		return nil, empty, errInventoryStorage
 	}
-	now := time.Now()
 	digest := observedSearchScopeDigest(owner, key.resourceKey, key.authority, key.queryScope)
 	read := st.beginTrackedRouteReadLocked(key.routeKey(), &digest)
 	if read.scope == nil {
 		st.endRouteReadLocked(read)
-		return nil, errInventoryScopeLimit
+		return nil, empty, errInventoryScopeLimit
 	}
-	scope, err := st.inventoryScopeLocked(ctx, actor, key, target, now)
+	scope, err := st.prepareInventoryScopeLocked(actor, key, target, time.Now())
 	if err != nil {
 		st.endRouteReadLocked(read)
-		return nil, err
+		return nil, empty, err
 	}
+	if scope.id != 0 {
+		return c.startInventoryRunLocked(actor, scope, read, proof), empty, nil
+	}
+	return nil, inventoryScopeAllocation{actor: actor, scope: scope, read: read}, nil
+}
+
+func (c *controller) finishInventoryAllocation(ctx context.Context, allocation inventoryScopeAllocation, proof *inventoryCatalogProof, id uint64, allocationErr, policyErr error) (*inventorySearchRun, error) {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	st := &c.searchObservations
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	actor, scope, read := allocation.actor, allocation.scope, allocation.read
+	st.releaseInventoryAllocationLocked(actor, scope)
+	run, err := c.registerInventoryAllocationLocked(ctx, allocation, proof, id, allocationErr, policyErr)
+	if err != nil {
+		st.endRouteReadLocked(read)
+		if id != 0 && scope.disk == st.inventory {
+			st.queueInventoryRetirementLocked(id)
+		}
+	}
+	return run, err
+}
+
+func (c *controller) registerInventoryAllocationLocked(ctx context.Context, allocation inventoryScopeAllocation, proof *inventoryCatalogProof, id uint64, allocationErr, policyErr error) (*inventorySearchRun, error) {
+	st := &c.searchObservations
+	actor, scope, read := allocation.actor, allocation.scope, allocation.read
+	key := scope.key
+	switch {
+	case policyErr != nil:
+		return nil, policyErr
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case read.retiredLocked(), !c.observedSearchScopeCurrentLocked(key),
+		st.actors[actor.principal.Owner()] != actor, !actor.inventoryEnabled, actor.inventoryEpoch != key.inventoryEpoch,
+		actor.inventoryScopes[key] != nil, actor.inventoryTargets[scope.identity] != nil:
+		return nil, retiredInventorySearch()
+	case !st.inventoryReadyLocked(), scope.disk != st.inventory:
+		return nil, errInventoryStorage
+	case allocationErr != nil:
+		return nil, st.inventoryAllocationErrorLocked(ctx, actor, allocationErr)
+	}
+	st.registerInventoryScopeLocked(actor, scope, id)
+	return c.startInventoryRunLocked(actor, scope, read, proof), nil
+}
+
+func (c *controller) startInventoryRunLocked(actor *observedSearchActor, scope *inventorySearchScope, read observedSearchRouteRead, proof *inventoryCatalogProof) *inventorySearchRun {
+	st := &c.searchObservations
 	if scope.latest != nil {
 		scope.latest.closeLocked()
 	}
-	read.inventoryOwner = owner
+	read.inventoryOwner = actor.principal.Owner()
 	st.beginRoutePageLocked(&read)
 	st.inventorySerial++
 	run := new(inventorySearchRun)
@@ -116,10 +189,10 @@ func (c *controller) startInventoryRunLocked(ctx context.Context, principal invo
 	if scheduler := c.estateInventory.Load(); scheduler != nil {
 		lifetime = scheduler.scanDuration
 	}
-	run.deadline, run.ttl = now.Add(lifetime), max(observedSearchTTL, lifetime+estateInventoryRefresh+estateInventoryTimeout)
+	run.deadline, run.ttl = time.Now().Add(lifetime), max(observedSearchTTL, lifetime+estateInventoryRefresh+estateInventoryTimeout)
 	run.partitionRetained = scope.retained
 	scope.latest = run
-	return run, nil
+	return run
 }
 
 func retiredInventorySearch() error {
@@ -174,11 +247,6 @@ func (run *inventorySearchRun) readCoverageLocked(read *namesearch.DiskRead, all
 	}
 	partial := run.partial || run.read.retiredLocked() || current < run.retained
 	return inventoryRetainedCoverage{Retained: retained, Partial: partial}, err
-}
-
-func (st *observedSearchStore) inventoryScopeLimitedLocked(scope *inventorySearchScope, count int, now time.Time) bool {
-	latest := scope.latest
-	return latest == nil || !latest.complete || latest.partial || count < latest.partitionRetained || !now.Before(scope.deadline)
 }
 
 func (run *inventorySearchRun) MarkLimited() {
@@ -345,33 +413,30 @@ func (c *controller) observeInventoryPage(ctx context.Context, run *inventorySea
 	case <-ctx.Done():
 		return empty, ctx.Err()
 	}
-	disk, rows, err := c.prepareInventoryWrite(ctx, run, rows)
+	write, err := c.prepareInventoryWrite(ctx, run, rows)
 	if err != nil {
 		return empty, err
 	}
-	var admission namesearch.DiskAdmission
-	if len(rows) != 0 {
-		admission, err = disk.WritePage(ctx, run.scope.id, rows)
+	if len(write.rows) != 0 {
+		write.admission, write.err = write.disk.WritePage(ctx, run.scope.id, write.rows)
 	}
-	// A policy denial after the transaction retires even committed rows.
-	// A page timeout, by contrast, does not undo an acknowledged batch.
-	policyErr := c.authorizeInventorySearch(context.WithoutCancel(ctx), run, true)
-	return c.acknowledgeInventoryWrite(ctx, run, rows, page, admission, err, policyErr)
+	return c.acknowledgeInventoryWrite(ctx, run, page, &write)
 }
 
-func (c *controller) prepareInventoryWrite(ctx context.Context, run *inventorySearchRun, rows []namesearch.DiskRow) (*namesearch.DiskStore, []namesearch.DiskRow, error) {
+func (c *controller) prepareInventoryWrite(ctx context.Context, run *inventorySearchRun, rows []namesearch.DiskRow) (inventoryPageWrite, error) {
+	var write inventoryPageWrite
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	if !c.observedSearchScopeCurrentLocked(run.scope.key) {
-		return nil, nil, retiredInventorySearch()
+		return write, retiredInventorySearch()
 	}
 	st := run.store
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if err := run.currentLocked(ctx); err != nil {
-		return nil, nil, err
-	}
 	st.pruneLocked(time.Now())
+	if err := run.currentLocked(ctx); err != nil {
+		return write, err
+	}
 	kept := rows[:0]
 	for i := range rows {
 		if !run.contradictedLocked(&rows[i]) {
@@ -389,40 +454,65 @@ func (c *controller) prepareInventoryWrite(ctx context.Context, run *inventorySe
 		}
 		run.scope.pending = pending
 	}
-	return st.inventory, kept, nil
+	write.disk, write.rows, write.scopeRevision = st.inventory, kept, run.scope.revision
+	return write, nil
 }
 
-func (c *controller) acknowledgeInventoryWrite(ctx context.Context, run *inventorySearchRun, rows []namesearch.DiskRow, page resourcev2.SourcePage, admission namesearch.DiskAdmission, writeErr, policyErr error) (inventoryPageAdmission, error) {
+func (c *controller) acknowledgeInventoryWrite(ctx context.Context, run *inventorySearchRun, page resourcev2.SourcePage, write *inventoryPageWrite) (inventoryPageAdmission, error) {
+	// A denial after the transaction retires even committed rows. A page
+	// timeout, by contrast, does not undo an acknowledged batch.
+	policyCtx := context.WithoutCancel(ctx)
+	for {
+		policyErr := c.authorizeInventorySearch(policyCtx, run, true)
+		out, deletions, reconcile, err := c.tryAcknowledgeInventoryWrite(ctx, run, page, write, policyErr)
+		if !reconcile {
+			return out, err
+		}
+		if reconcileErr := write.reconcile(run, deletions); reconcileErr != nil {
+			return inventoryPageAdmission{}, run.failInventoryWrite(write.disk, reconcileErr)
+		}
+	}
+}
+
+func (c *controller) tryAcknowledgeInventoryWrite(ctx context.Context, run *inventorySearchRun, page resourcev2.SourcePage, write *inventoryPageWrite, policyErr error) (inventoryPageAdmission, []namesearch.DiskDeletion, bool, error) {
 	var empty inventoryPageAdmission
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	st, scope := run.store, run.scope
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	scope.writing, scope.pending, scope.provisional = false, nil, nil
-	st.inventoryReportVersion++
-	if admission.Replaced {
+	err := policyErr
+	if err == nil {
+		if c.observedSearchScopeCurrentLocked(scope.key) {
+			err = run.publicationFenceLocked()
+		} else {
+			err = retiredInventorySearch()
+		}
+	}
+	if err != nil {
+		st.finishInventoryWriteLocked(scope)
+		st.abortInventoryWriteLocked(run, write.admission.Revision)
+		return empty, nil, false, err
+	}
+	deletions := write.contradictedRowsLocked(run)
+	if len(deletions) != 0 || write.scopeRevision != scope.revision {
+		write.scopeRevision = scope.revision
+		return empty, deletions, true, nil
+	}
+	st.finishInventoryWriteLocked(scope)
+	if write.admission.Replaced {
 		scope.revision++
 	}
-	if policyErr != nil {
-		st.abortInventoryWriteLocked(run, admission.Revision)
-		return empty, policyErr
+	if revision := write.admission.Revision; revision != 0 {
+		st.inventoryProofRevision, scope.proofRevision = revision, revision
 	}
-	if !c.observedSearchScopeCurrentLocked(scope.key) {
-		st.abortInventoryWriteLocked(run, admission.Revision)
-		return empty, retiredInventorySearch()
-	}
-	if err := run.publicationFenceLocked(); err != nil {
-		st.abortInventoryWriteLocked(run, admission.Revision)
-		return empty, err
-	}
-	if err := st.withdrawContradictedPageRowsLocked(run, rows, &admission); err != nil {
-		return empty, err
-	}
-	if admission.Revision != 0 {
-		st.inventoryProofRevision, scope.proofRevision = admission.Revision, admission.Revision
-	}
-	return st.accountInventoryPageLocked(ctx, run, page, admission, writeErr)
+	out, err := st.accountInventoryPageLocked(ctx, run, page, write)
+	return out, nil, false, err
+}
+
+func (st *observedSearchStore) finishInventoryWriteLocked(scope *inventorySearchScope) {
+	scope.writing, scope.pending, scope.provisional = false, nil, nil
+	st.inventoryReportVersion++
 }
 
 func (st *observedSearchStore) abortInventoryWriteLocked(run *inventorySearchRun, revision uint64) {
@@ -435,45 +525,73 @@ func (st *observedSearchStore) abortInventoryWriteLocked(run *inventorySearchRun
 	}
 }
 
-// Live changes run while disk writes are in flight. They journal their
-// mutation before retiring receipts, so even a deletion that found no row
-// fences a stale write. No unacknowledged revision can leave the partition.
-func (st *observedSearchStore) withdrawContradictedPageRowsLocked(run *inventorySearchRun, rows []namesearch.DiskRow, admission *namesearch.DiskAdmission) error {
+// Journaling makes a removal visible even if no row existed when it ran.
+// Keep the revision provisional while deleting any contradicted inputs.
+func (write *inventoryPageWrite) contradictedRowsLocked(run *inventorySearchRun) []namesearch.DiskDeletion {
 	var deletions []namesearch.DiskDeletion
-	for i := range rows {
-		row := &rows[i]
-		if admission.Includes(i) && run.contradictedLocked(row) {
+	for i := range write.rows {
+		row := &write.rows[i]
+		if write.admission.Includes(i) && !write.withdrawn[i] && run.contradictedLocked(row) {
+			write.withdrawn[i] = true
 			deletions = append(deletions, namesearch.DiskDeletion{Partition: run.scope.id, Identity: row.Identity, Incarnation: &row.Incarnation, Different: false})
 		}
 	}
-	if len(deletions) == 0 {
-		return nil
+	if len(deletions) != 0 {
+		run.partial = true
+		write.admission.Admitted -= len(deletions)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), inventoryMutationTimeout)
-	changed, err := st.inventory.DeleteIdentities(ctx, deletions)
-	cancel()
-	if errors.Is(err, namesearch.ErrDiskQuota) || errors.Is(err, context.DeadlineExceeded) {
-		run.actor.inventoryLimitedUntil = time.Now().Add(observedSearchTTL)
-		st.revokeInventoryScopeLocked(run.actor, run.scope.key)
-		return errInventoryScopeLimit
-	}
-	if err != nil {
-		st.failInventoryLocked()
-		return errInventoryStorage
-	}
-	run.partial = true
-	admission.Admitted -= len(deletions)
-	admission.Retained = max(0, admission.Retained-len(changed))
-	admission.RunRetained = max(0, admission.RunRetained-len(changed))
-	return nil
+	return deletions
 }
 
-func (st *observedSearchStore) accountInventoryPageLocked(ctx context.Context, run *inventorySearchRun, page resourcev2.SourcePage, admission namesearch.DiskAdmission, writeErr error) (inventoryPageAdmission, error) {
+func (write *inventoryPageWrite) reconcile(run *inventorySearchRun, deletions []namesearch.DiskDeletion) error {
+	if write.deadline.IsZero() {
+		write.deadline = time.Now().Add(inventoryMutationTimeout)
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), write.deadline)
+	defer cancel()
+	if len(deletions) != 0 {
+		if _, err := write.disk.DeleteIdentities(ctx, deletions, run.id); err != nil {
+			return err
+		}
+	}
+	// A separate mutation may already have deleted some inputs before our
+	// cleanup. Its removal cannot be inferred from our delete result.
+	err := write.disk.View(ctx, func(read *namesearch.DiskRead) error {
+		var err error
+		write.admission.Retained, err = read.Coverage(run.scope.id, 0)
+		if err != nil {
+			return err
+		}
+		write.admission.RunRetained, err = read.Coverage(run.scope.id, run.id)
+		return err
+	})
+	write.counted = err == nil
+	return err
+}
+
+func (run *inventorySearchRun) failInventoryWrite(disk *namesearch.DiskStore, err error) error {
+	st, scope := run.store, run.scope
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.finishInventoryWriteLocked(scope)
+	if disk != st.inventory || !st.inventoryScopeCurrentLocked(run.actor, scope) {
+		return retiredInventorySearch()
+	}
+	st.retireUnwritableInventoryScopeLocked(run.actor, scope)
+	if errors.Is(err, namesearch.ErrDiskQuota) || errors.Is(err, context.DeadlineExceeded) {
+		return errInventoryScopeLimit
+	}
+	st.failInventoryLocked()
+	return errInventoryStorage
+}
+
+func (st *observedSearchStore) accountInventoryPageLocked(ctx context.Context, run *inventorySearchRun, page resourcev2.SourcePage, write *inventoryPageWrite) (inventoryPageAdmission, error) {
+	admission, writeErr := write.admission, write.err
 	if admission.Revision != 0 || writeErr == nil {
 		st.noteSearchSuccessLocked(run.scope.key, run.read.inventoryOwner)
 		run.scope.deadline = time.Now().Add(run.ttl)
 	}
-	if admission.Revision != 0 || admission.Quota {
+	if admission.Revision != 0 || admission.Quota || write.counted {
 		run.partial = run.partial || admission.RunRetained < run.retained
 		run.partitionRetained, run.retained = admission.Retained, admission.RunRetained
 		run.scope.retained = admission.Retained
@@ -482,7 +600,7 @@ func (st *observedSearchStore) accountInventoryPageLocked(ctx context.Context, r
 		run.partial = true
 		return inventoryPageAdmission{}, st.inventoryErrorLocked(ctx, writeErr)
 	}
-	saturated := admission.Quota && admission.Omitted == len(page.Records)
+	saturated := admission.Quota
 	report := inventoryPageAdmission{
 		Admitted:   uint64(admission.Admitted),                     //nolint:gosec // Committed input count is bounded by the page size.
 		Omitted:    uint64(len(page.Records) - admission.Admitted), //nolint:gosec // A write cannot admit more than the page input count.

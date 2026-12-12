@@ -477,11 +477,10 @@ func TestInventoryProofPressureDistinguishesCapacityFromOmissions(t *testing.T) 
 	require.Equal(t, inventoryPageAdmission{Omitted: 16, Saturated: true}, admission)
 
 	provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
-		return observedEvidencePage(sourceTestRecord(target.Target, name(next), "one"), sourceTestRecord(target.Target, "unverifiable", "")), nil
+		return observedEvidencePage(sourceTestRecord(target.Target, "unverifiable", "")), nil
 	}
 	_, admission = inventoryProofRead(t, run, ctrl, window, target, cursor)
-	require.False(t, admission.Saturated, "a malformed row makes this an omission, not a pressure signal")
-	require.NotZero(t, admission.Omitted)
+	require.Equal(t, inventoryPageAdmission{Omitted: 1}, admission, "an unprojectable page has no disk quota signal")
 
 	provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 		return observedEvidencePage(first), nil
@@ -659,6 +658,8 @@ func TestInventoryProofDelayedFinitePageKeepsNewerDiskIncarnation(t *testing.T) 
 		newer := sourceTestRecord(target.Target, "cart", "current")
 		peer := sourceTestRecord(target.Target, "worker", "other")
 		entered, release := make(chan struct{}), make(chan struct{})
+		releaseProvider := sync.OnceFunc(func() { close(release) })
+		defer releaseProvider()
 		finite := observedEvidenceRead(ctrl, provider.mockProvider, true, func(resourcev2.ReadTarget) (resourcev2.SourcePage, error) {
 			close(entered)
 			<-release
@@ -669,13 +670,26 @@ func TestInventoryProofDelayedFinitePageKeepsNewerDiskIncarnation(t *testing.T) 
 			_, err := finite(ctx, target)
 			done <- err
 		}()
-		<-entered
+		deadline := time.NewTimer(time.Second)
+		defer deadline.Stop()
+		select {
+		case <-entered:
+		case err := <-done:
+			t.Fatalf("finite query exited before provider dispatch: %v", err)
+		case <-deadline.C:
+			t.Fatal("finite query did not reach the provider")
+		}
 		provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			return observedEvidencePage(newer), nil
 		}
 		inventoryProofRead(t, run, ctrl, owner, target, nil)
-		close(release)
-		require.NoError(t, <-done)
+		releaseProvider()
+		select {
+		case err := <-done:
+			require.NoError(t, err)
+		case <-deadline.C:
+			t.Fatal("finite query did not return after provider release")
+		}
 		service := NewObservedResourceSearch(ctrl, owner)
 		hits := searchObserved(t, service, "cart", ObservedResourceScope{ID: "cart"}).Hits
 		require.Len(t, hits, 1)

@@ -113,7 +113,7 @@ func TestConnectionAdmissionReacquiresSameEpochCatalogRevision(t *testing.T) {
 			route := request.Route
 			admission, stale, err := ctrl.routeCatalog(parent, "p1", route)
 			require.NoError(t, err)
-			_, err = ctrl.observeCatalogBinding(parent, "p1", route, stale, admission)
+			_, err = ctrl.observeCatalogBinding(parent, "p1", route, stale, admission, nil)
 			require.NoError(t, err)
 
 			// Another window observes the new catalog after the first write
@@ -166,7 +166,7 @@ func TestConnectionAdmissionReacquisitionCannotCrossProfileReset(t *testing.T) {
 	defer cleanup()
 	admission := captureCatalogAdmission(ctx, generation)
 	catalog = admissionTestCatalog(t, "after")
-	_, err = ctrl.observeCatalogBinding(ctx, "p1", route, catalog, admission)
+	_, err = ctrl.observeCatalogBinding(ctx, "p1", route, catalog, admission, nil)
 	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
 	expected := catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: route.Connection, Epoch: admission.epoch.Epoch + 1}}
 	ctrl.pluginsMu.Lock()

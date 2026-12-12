@@ -15,7 +15,12 @@ const (
 type estateInventoryReportScope struct {
 	id, revision uint64
 	provisional  []namesearch.DiskRow
-	rejected     []observedDiskProof
+	rejected     estateInventoryReportRejections
+}
+
+type estateInventoryReportRejections struct {
+	proofs    []observedDiskProof
+	deletions inventoryMemberDeletions
 }
 
 type estateInventoryReportRun struct {
@@ -29,7 +34,7 @@ type estateInventoryReportSnapshot struct {
 	version    uint64
 	partitions []estateInventoryReportScope
 	completed  []estateInventoryReportRun
-	rejections map[uint64][]observedDiskProof
+	rejections map[uint64]estateInventoryReportRejections
 }
 
 // Report reads scan coverage and counts retained inventory across the active
@@ -96,14 +101,27 @@ func (s *EstateInventory) captureReport() estateInventoryReportSnapshot {
 
 func (snapshot *estateInventoryReportSnapshot) captureRejectionsLocked(st *observedSearchStore) {
 	if len(st.inventoryRejections) != 0 {
-		snapshot.rejections = make(map[uint64][]observedDiskProof)
-		for proof := range st.inventoryRejections {
-			snapshot.rejections[proof.partition] = append(snapshot.rejections[proof.partition], proof)
-		}
+		snapshot.rejections = make(map[uint64]estateInventoryReportRejections)
 	}
+	for proof := range st.inventoryRejections {
+		rejected := snapshot.rejections[proof.partition]
+		rejected.proofs = append(rejected.proofs, proof)
+		snapshot.rejections[proof.partition] = rejected
+	}
+	st.visitInventoryDeletionsLocked(func(partition uint64, address string, deletion inventoryMemberDeletion) {
+		if snapshot.rejections == nil {
+			snapshot.rejections = make(map[uint64]estateInventoryReportRejections)
+		}
+		rejected := snapshot.rejections[partition]
+		if rejected.deletions == nil {
+			rejected.deletions = make(inventoryMemberDeletions)
+		}
+		rejected.deletions[address] = append(rejected.deletions[address], deletion)
+		snapshot.rejections[partition] = rejected
+	})
 }
 
-func (s *EstateInventory) reportPartitionsLocked(st *observedSearchStore, now time.Time, rejections map[uint64][]observedDiskProof) []estateInventoryReportScope {
+func (s *EstateInventory) reportPartitionsLocked(st *observedSearchStore, now time.Time, rejections map[uint64]estateInventoryReportRejections) []estateInventoryReportScope {
 	var partitions []estateInventoryReportScope
 	for owner, window := range s.windows {
 		actor := st.actors[owner]
@@ -111,7 +129,7 @@ func (s *EstateInventory) reportPartitionsLocked(st *observedSearchStore, now ti
 			continue
 		}
 		for _, scope := range actor.inventoryScopes {
-			if now.Before(scope.deadline) {
+			if scope.disk == st.inventory && now.Before(scope.deadline) {
 				partitions = append(partitions, estateInventoryReportScope{
 					id: scope.id, revision: scope.proofRevision, provisional: scope.provisional, rejected: rejections[scope.id],
 				})
@@ -135,7 +153,10 @@ func (snapshot *estateInventoryReportSnapshot) addBatchLocked(st *observedSearch
 			continue
 		}
 		run := job.run
-		partial := snapshot.disk == nil || run == nil || run.partial || !st.inventoryScopeCurrentLocked(run.actor, run.scope) || len(snapshot.rejections[run.scope.id]) != 0
+		partial := snapshot.disk == nil || run == nil || run.partial || !st.inventoryScopeCurrentLocked(run.actor, run.scope)
+		if !partial {
+			_, partial = snapshot.rejections[run.scope.id]
+		}
 		r.add(job.state, partial)
 		if !partial && run.retained != 0 {
 			snapshot.completed = append(snapshot.completed, estateInventoryReportRun{partition: run.scope.id, run: run.id, expected: run.retained})
@@ -191,14 +212,51 @@ func (scope *estateInventoryReportScope) count(read *namesearch.DiskRead) (int, 
 			count--
 		}
 	}
-	for _, rejected := range scope.rejected {
-		partition, _, proof, found, err := read.Handle(rejected.handle)
+	return scope.subtractRejected(read, count)
+}
+
+func (scope *estateInventoryReportScope) subtractRejected(read *namesearch.DiskRead, count int) (int, error) {
+	var excluded map[string]struct{}
+	if len(scope.rejected.proofs)+len(scope.rejected.deletions) > 1 {
+		excluded = make(map[string]struct{})
+	}
+	exclude := func(proof *namesearch.DiskRow) {
+		// Provisional proofs were already subtracted. Several rejections
+		// can match the same acknowledged receipt.
+		if _, duplicate := excluded[proof.Document.ID]; duplicate || proof.Revision > scope.revision {
+			return
+		}
+		if excluded != nil {
+			excluded[proof.Document.ID] = struct{}{}
+		}
+		count--
+	}
+	for _, rejected := range scope.rejected.proofs {
+		proof, found, err := readReportRejectedProof(read, rejected)
 		if err != nil {
 			return 0, err
 		}
-		if found && partition == scope.id && proof.Revision == rejected.revision && proof.Revision <= scope.revision {
-			count--
+		if found {
+			exclude(&proof)
+		}
+	}
+	for address := range scope.rejected.deletions {
+		proof, found, err := read.Identity(scope.id, address)
+		if err != nil {
+			return 0, err
+		}
+		if found && scope.rejected.deletions.rejects(&proof) {
+			exclude(&proof)
 		}
 	}
 	return count, nil
+}
+
+func readReportRejectedProof(read *namesearch.DiskRead, rejected observedDiskProof) (namesearch.DiskRow, bool, error) {
+	if rejected.throughRun == 0 {
+		partition, _, proof, found, err := read.Handle(rejected.handle)
+		return proof, found && partition == rejected.partition && proof.Revision == rejected.revision, err
+	}
+	proof, found, err := read.Identity(rejected.partition, rejected.address)
+	return proof, found && proof.Incarnation == rejected.incarnation && proof.Run <= rejected.throughRun, err
 }

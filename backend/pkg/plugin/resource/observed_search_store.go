@@ -54,6 +54,7 @@ type observedSearchStore struct {
 	inventory                                          *namesearch.DiskStore
 	inventoryFailure                                   bool
 	inventoryScopeCount, inventoryRetiring             int
+	inventoryAllocating                                int
 	inventorySerial                                    uint64
 	inventoryProofRevision                             uint64
 	inventoryReportVersion                             uint64
@@ -62,6 +63,10 @@ type observedSearchStore struct {
 	inventoryRetired                                   []uint64
 	inventoryMaintenance                               chan struct{}
 	inventoryWriteGate                                 chan struct{}
+	inventoryMutations                                 map[*inventoryMutationBatch]struct{}
+	inventoryDeleting                                  int
+	inventoryMutationQueue                             []*inventoryMutationBatch
+	inventoryMutationWorker                            bool
 }
 
 type observedSearchActor struct {
@@ -83,6 +88,7 @@ type observedSearchActor struct {
 	inventoryScopes       map[observedSearchScopeKey]*inventorySearchScope
 	inventoryByID         map[uint64]*inventorySearchScope
 	inventoryTargets      map[inventoryIdentityScope]*inventorySearchScope
+	inventoryAllocations  map[inventoryIdentityScope]*inventorySearchScope
 }
 
 type observedSearchAddress struct {

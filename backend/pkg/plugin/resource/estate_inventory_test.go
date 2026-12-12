@@ -627,7 +627,6 @@ func gateInventoryAcknowledgement(t *testing.T, ctrl *controller, owner invocati
 
 func TestEstateInventoryReportExcludesProvisionalRows(t *testing.T) {
 	ctrl, provider := estateTestProvider(t, "report")
-	estateTestStart(t, ctrl, "report")
 	owner := invocation.NewScope(invocation.TrustedUI)
 	returned, entered, resume := gateInventoryAcknowledgement(t, ctrl, owner.Principal())
 	provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
@@ -637,6 +636,7 @@ func TestEstateInventoryReportExcludesProvisionalRows(t *testing.T) {
 		returned.Store(true)
 		return estateTestPage(req, "provisional", nil), nil
 	}
+	estateTestStart(t, ctrl, "report")
 	inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()))
 	detach, err := inv.Attach(owner.Context(t.Context()))
 	require.NoError(t, err)

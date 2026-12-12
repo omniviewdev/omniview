@@ -84,15 +84,15 @@ type catalogAuthoritySet struct {
 }
 
 func (c *controller) resolveCatalogAuthorities(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission) (map[string]AuthorityResolution, error) {
-	set, err := c.resolveCatalogAuthoritySet(ctx, pluginID, route, catalog, admission)
+	set, err := c.resolveCatalogAuthoritySet(ctx, pluginID, route, catalog, admission, nil)
 	return set.byType, err
 }
 
-func (c *controller) resolveCatalogAuthoritySet(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission) (catalogAuthoritySet, error) {
+func (c *controller) resolveCatalogAuthoritySet(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission, expectedCatalog *observedSearchCatalog) (catalogAuthoritySet, error) {
 	if err := ctx.Err(); err != nil {
 		return catalogAuthoritySet{}, err
 	}
-	changed, err := c.observeCatalogBinding(ctx, pluginID, route, catalog, admission)
+	changed, err := c.observeCatalogBinding(ctx, pluginID, route, catalog, admission, expectedCatalog)
 	if err != nil {
 		return catalogAuthoritySet{}, err
 	}
@@ -171,7 +171,7 @@ type catalogBindingState struct {
 	changes  uint64
 }
 
-func (c *controller) observeCatalogBinding(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission) (observedSearchCatalog, error) {
+func (c *controller) observeCatalogBinding(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission, expectedCatalog *observedSearchCatalog) (observedSearchCatalog, error) {
 	var unchanged observedSearchCatalog
 	binding, err := resourcev2.CatalogBindingEpoch(catalog.Revision)
 	if err != nil {
@@ -193,11 +193,15 @@ func (c *controller) observeCatalogBinding(ctx context.Context, pluginID string,
 		return unchanged, resourcev2.NewError("UNAVAILABLE", "Connection configuration is changing.")
 	}
 	state := generation.catalogBindings[route.Connection]
+	// An inventory page may observe a new revision only while its plan
+	// still matches the route, including whether its revision went away.
+	if expectedCatalog != nil && !expectedCatalog.matches(state) {
+		return unchanged, errCatalogRevisionChanged
+	}
 	if state.active == binding {
 		if state.revision != catalog.Revision {
-			// What the plugin says of the connection's types changed under the same native client. The last observation wins, as
-			// it does for every caller: a catalog read before another was observed may be written after it, and the count, which
-			// goes up for that write too, is what ends a route binding of either.
+			// For unfenced callers the last observation wins. The change
+			// count ends bindings even if an earlier revision returns.
 			c.searchObservations.dropRoute(pluginID, route.Connection)
 			state.revision, state.changes = catalog.Revision, state.changes+1
 			generation.catalogBindings[route.Connection] = state

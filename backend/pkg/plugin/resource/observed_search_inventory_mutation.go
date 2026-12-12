@@ -12,16 +12,42 @@ import (
 
 const inventoryMutationTimeout = 500 * time.Millisecond
 
-// Watch publications may carry many records. Batch their conditional deletes
-// without journaling row bodies or allocating a transaction-sized slice for
-// passive-only actors. The caller keeps store.mu through the whole frame.
+// The caller journals and publishes an entire frame under store.mu. Only
+// inventory actors with potential receipts create conditional deletions.
 type inventoryMemberChanges struct {
 	store     *observedSearchStore
 	actor     *observedSearchActor
 	route     observedSearchRouteKey
-	deadline  time.Time
-	retire    bool
 	deletions []namesearch.DiskDeletion
+}
+
+type inventoryMutationBatch struct {
+	actor      *observedSearchActor
+	disk       *namesearch.DiskStore
+	deadline   time.Time
+	throughRun uint64
+	deletions  []namesearch.DiskDeletion
+}
+
+type inventoryMemberDeletion struct {
+	incarnation *string
+	throughRun  uint64
+	different   bool
+}
+
+func (d inventoryMemberDeletion) rejects(row *namesearch.DiskRow) bool {
+	return row.Run <= d.throughRun && (d.incarnation == nil || (row.Incarnation != *d.incarnation) == d.different)
+}
+
+type inventoryMemberDeletions map[string][]inventoryMemberDeletion
+
+func (deletions inventoryMemberDeletions) rejects(row *namesearch.DiskRow) bool {
+	for _, d := range deletions[row.Identity] {
+		if d.rejects(row) {
+			return true
+		}
+	}
+	return false
 }
 
 type inventoryFiniteCandidate struct {
@@ -112,6 +138,14 @@ func (changes *inventoryMemberChanges) finiteConflictLocked(read observedSearchR
 	if read.inventoryReplacementConflictLocked(changes.actor.principal.Owner(), address, incarnation) {
 		return true
 	}
+	// The proof revision cannot identify a write whose disk transaction was
+	// not yet visible to the probe. Fence just its conflicting addresses.
+	for i := range scope.provisional {
+		row := &scope.provisional[i]
+		if row.Identity == address && !sameIncarnation(incarnation, &row.Incarnation) {
+			return true
+		}
+	}
 	if probe != nil && probe.disk == changes.store.inventory {
 		candidate := probe.rows[index]
 		if candidate.id == scope.id && candidate.revision == scope.proofRevision {
@@ -129,6 +163,18 @@ func (st *observedSearchStore) inventoryChangesLocked(actor *observedSearchActor
 		changes.store, changes.actor, changes.route = st, actor, route
 	}
 	return changes
+}
+
+// An unordered finite page cannot contradict live identity.
+func (changes *inventoryMemberChanges) replaceFiniteLocked(address string, incarnation *string) {
+	if changes.store == nil {
+		return
+	}
+	key := observedSearchAddress{pluginID: changes.route.pluginID, connectionID: changes.route.connectionID, addressKey: address}
+	previous := changes.actor.byAddress[key]
+	if previous == nil || !previous.isLive() || sameIncarnation(previous.reference.Incarnation, incarnation) {
+		changes.replace(address, incarnation)
+	}
 }
 
 func (changes *inventoryMemberChanges) replace(address string, incarnation *string) {
@@ -151,49 +197,147 @@ func (changes *inventoryMemberChanges) remove(remove observedSearchRemoval) {
 }
 
 func (changes *inventoryMemberChanges) append(scope *inventorySearchScope, address string, incarnation *string, different bool) {
-	if len(address) > maxObservedSearchKeyBytes {
+	if len(address) > maxObservedSearchKeyBytes || scope.retained == 0 && !scope.writing {
 		return
 	}
-	if changes.retire {
-		changes.store.revokeInventoryScopeLocked(changes.actor, scope.key)
+	if incarnation != nil && len(*incarnation) > maxObservedSearchKeyBytes {
+		if !different {
+			return
+		}
+		// Every on-disk incarnation is shorter.
+		incarnation, different = nil, false
+	}
+	if changes.store.inventoryDeleting+len(changes.deletions) >= maxObservedSearchRows {
+		changes.store.retireUnwritableInventoryScopeLocked(changes.actor, scope)
 		return
 	}
 	changes.deletions = append(changes.deletions, namesearch.DiskDeletion{Partition: scope.id, Identity: address, Incarnation: incarnation, Different: different})
-	if len(changes.deletions) == DefaultEstateInventoryPageSize {
-		changes.flush()
+}
+
+// Publish fences before releasing the caller's locks. The disk might not
+// change until much later, and a newer run must survive the delayed delete.
+func (changes *inventoryMemberChanges) stageLocked() *inventoryMutationBatch {
+	st := changes.store
+	if len(changes.deletions) == 0 || !st.inventoryReadyLocked() {
+		return nil
+	}
+	deletions := changes.deletions[:0]
+	for _, d := range changes.deletions {
+		if scope := changes.actor.inventoryByID[d.Partition]; scope != nil {
+			scope.revision++
+			deletions = append(deletions, d)
+		}
+	}
+	clear(changes.deletions[len(deletions):])
+	if len(deletions) == 0 {
+		return nil
+	}
+	mutation := &inventoryMutationBatch{
+		actor: changes.actor, disk: st.inventory, deadline: time.Now().Add(inventoryMutationTimeout),
+		throughRun: st.inventorySerial, deletions: deletions,
+	}
+	if st.inventoryMutations == nil {
+		st.inventoryMutations = make(map[*inventoryMutationBatch]struct{})
+	}
+	st.inventoryMutations[mutation] = struct{}{}
+	st.inventoryDeleting += len(deletions)
+	st.inventoryReportVersion++
+	return mutation
+}
+
+// Source publication also holds a session lock. Drain its staged work with
+// one worker, rather than extending the frame's lock lifetime to disk I/O.
+func (changes *inventoryMemberChanges) enqueueLocked() {
+	mutation := changes.stageLocked()
+	if mutation == nil {
+		return
+	}
+	st := changes.store
+	st.inventoryMutationQueue = append(st.inventoryMutationQueue, mutation)
+	if !st.inventoryMutationWorker {
+		st.inventoryMutationWorker = true
+		go st.drainInventoryMutations()
 	}
 }
 
-func (changes *inventoryMemberChanges) flush() {
-	if len(changes.deletions) == 0 || !changes.store.inventoryReadyLocked() {
-		return
+func (st *observedSearchStore) drainInventoryMutations() {
+	for {
+		st.mu.Lock()
+		queue := st.inventoryMutationQueue
+		if len(queue) == 0 {
+			st.inventoryMutationQueue = nil
+			st.inventoryMutationWorker = false
+			st.mu.Unlock()
+			return
+		}
+		mutation := queue[0]
+		queue[0] = nil
+		st.inventoryMutationQueue = queue[1:]
+		st.mu.Unlock()
+		mutation.commit(st)
 	}
-	if changes.deadline.IsZero() {
-		changes.deadline = time.Now().Add(inventoryMutationTimeout)
+}
+
+func (st *observedSearchStore) visitInventoryDeletionsLocked(visit func(partition uint64, address string, deletion inventoryMemberDeletion)) {
+	for mutation := range st.inventoryMutations {
+		if mutation.disk != st.inventory {
+			continue
+		}
+		for _, d := range mutation.deletions {
+			visit(d.Partition, d.Identity, inventoryMemberDeletion{
+				incarnation: d.Incarnation, throughRun: mutation.throughRun, different: d.Different,
+			})
+		}
 	}
-	ctx, cancel := context.WithDeadline(context.Background(), changes.deadline)
-	changed, err := changes.store.inventory.DeleteIdentities(ctx, changes.deletions)
-	cancel()
-	switch {
-	case errors.Is(err, namesearch.ErrDiskQuota), errors.Is(err, context.DeadlineExceeded):
-		changes.actor.inventoryLimitedUntil = time.Now().Add(observedSearchTTL)
-		changes.retire = true
-		for _, deletion := range changes.deletions {
-			if scope := changes.actor.inventoryByID[deletion.Partition]; scope != nil {
-				changes.store.revokeInventoryScopeLocked(changes.actor, scope.key)
+}
+
+func (st *observedSearchStore) inventoryDeletionPendingLocked(partition uint64, row *namesearch.DiskRow) bool {
+	for mutation := range st.inventoryMutations {
+		if mutation.disk != st.inventory || row.Run > mutation.throughRun {
+			continue
+		}
+		for _, d := range mutation.deletions {
+			if d.Partition == partition && d.Identity == row.Identity &&
+				(d.Incarnation == nil || (row.Incarnation != *d.Incarnation) == d.Different) {
+				return true
 			}
 		}
-	case err != nil:
-		changes.store.failInventoryLocked()
-		changes.store = nil
 	}
-	clear(changes.deletions)
-	changes.deletions = changes.deletions[:0]
+	return false
+}
+
+func (mutation *inventoryMutationBatch) commit(st *observedSearchStore) {
+	ctx, cancel := context.WithDeadline(context.Background(), mutation.deadline)
+	changed, err := mutation.disk.DeleteIdentities(ctx, mutation.deletions, mutation.throughRun)
+	cancel()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	delete(st.inventoryMutations, mutation)
+	st.inventoryDeleting -= len(mutation.deletions)
+	st.inventoryReportVersion++
+	if mutation.disk != st.inventory || !st.inventoryReadyLocked() {
+		return
+	}
 	if err != nil {
+		mutation.failLocked(st, err)
 		return
 	}
 	for _, id := range changed {
-		changes.store.noteInventoryRemovalLocked(changes.actor, id)
+		if scope := mutation.actor.inventoryByID[id]; scope != nil && st.inventoryScopeCurrentLocked(mutation.actor, scope) {
+			st.noteInventoryRemovalLocked(mutation.actor, id)
+		}
+	}
+}
+
+func (mutation *inventoryMutationBatch) failLocked(st *observedSearchStore, err error) {
+	for _, deletion := range mutation.deletions {
+		if scope := mutation.actor.inventoryByID[deletion.Partition]; scope != nil && st.inventoryScopeCurrentLocked(mutation.actor, scope) {
+			if !errors.Is(err, namesearch.ErrDiskQuota) && !errors.Is(err, context.DeadlineExceeded) {
+				st.failInventoryLocked()
+				return
+			}
+			st.retireUnwritableInventoryScopeLocked(mutation.actor, scope)
+		}
 	}
 }
 
@@ -218,19 +362,24 @@ func (c *controller) observeInventoryMutation(ctx context.Context, pluginID stri
 	if err != nil {
 		return
 	}
-	owner := caller.Principal().Owner()
-	key := observedSearchRouteKey{pluginID, request.Route.Connection}
+	if mutation := c.stageInventoryMutation(ctx, pluginID, generation, request, ref, address, caller.Principal().Owner()); mutation != nil {
+		mutation.commit(&c.searchObservations)
+	}
+}
+
+func (c *controller) stageInventoryMutation(ctx context.Context, pluginID string, generation *pluginState, request resourcev2.MutationRequest, ref resourcev2.ResourceReference, address, owner string) *inventoryMutationBatch {
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	if c.currentGenerationLocked(ctx, pluginID, generation) != nil || !c.referenceCurrentLocked(pluginID, request.Route, ref) {
-		return
+		return nil
 	}
 	st := &c.searchObservations
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	key := observedSearchRouteKey{pluginID, request.Route.Connection}
 	changes := st.inventoryChangesLocked(st.actors[owner], key)
 	if changes.store == nil {
-		return
+		return nil
 	}
 	if request.Operation == string(resourcev2.OperationDelete) {
 		remove := observedSearchRemoval{addressKey: address, incarnation: ref.Incarnation}
@@ -239,5 +388,5 @@ func (c *controller) observeInventoryMutation(ctx context.Context, pluginID stri
 	} else {
 		changes.replace(address, ref.Incarnation)
 	}
-	changes.flush()
+	return changes.stageLocked()
 }

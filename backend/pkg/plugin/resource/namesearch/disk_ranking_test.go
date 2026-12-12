@@ -77,7 +77,7 @@ func testDiskRank(t testing.TB, store *DiskStore, q Query, options DiskSearchOpt
 	return out
 }
 
-func checkDiskRank(t *testing.T, store *DiskStore, count int, fixture diskRankFixture, q Query, options DiskSearchOptions) DiskResult {
+func checkDiskRank(t testing.TB, store *DiskStore, count int, fixture diskRankFixture, q Query, options DiskSearchOptions) DiskResult {
 	t.Helper()
 	got := testDiskRank(t, store, q, options)
 	oracle := q
@@ -182,63 +182,65 @@ func TestDiskRankMatchesSelectWithContext(t *testing.T) {
 	})
 }
 
+const diskRankTail = "prefix-routzzworker-tail"
+
+func openDiskRankTailFixture(t testing.TB, count int) (*DiskStore, diskRankFixture, DiskSearchOptions) {
+	t.Helper()
+	parts := []DiskSearchPartition{{Route: HostContext{Plugin: "fixture", Connection: "local"}}}
+	store := openRankFixture(t, parts)
+	expires := time.Now().Add(time.Hour)
+	fixture := func(i int) (DiskSearchPartition, DiskRow) {
+		name := "zz-rout" + strconv.Itoa(i+100_000)
+		if i == count-1 {
+			name = diskRankTail
+		}
+		return parts[0], rankFixtureRow(parts[0], name, i, expires)
+	}
+	writeRankFixture(t, store, count, fixture)
+	return store, fixture, DiskSearchOptions{Partitions: parts}
+}
+
 func TestDiskRankTailMatchesSelect(t *testing.T) {
-	for _, scale := range []struct {
-		name  string
-		count int
-	}{{"scaled", 5000}, {"estate", 100_000}} {
-		t.Run(scale.name, func(t *testing.T) {
-			if scale.count == 100_000 && testing.Short() {
-				t.Skip("100k on-disk rank fixture")
-			}
-			parts := []DiskSearchPartition{{Route: HostContext{Plugin: "fixture", Connection: "local"}}}
-			store := openRankFixture(t, parts)
-			expires := time.Now().Add(time.Hour)
-			const tail = "prefix-routzzworker-tail"
-			fixture := func(i int) (DiskSearchPartition, DiskRow) {
-				name := "zz-rout" + strconv.Itoa(i+100_000)
-				if i == scale.count-1 {
-					name = tail
-				}
-				return parts[0], rankFixtureRow(parts[0], name, i, expires)
-			}
-			writeRankFixture(t, store, scale.count, fixture)
-			options := DiskSearchOptions{Partitions: parts}
-			checkDiskRankTailTrials(t, store, scale.count, fixture, options, tail)
-			checkDiskRankCommonBounds(t, store, scale.count, fixture, options)
-			common := Query{Text: "rout", Profile: HostContextProfile, Limit: 20}
-			options.Allow = func(_ uint64, row DiskRow) bool {
-				n, _ := strconv.Atoi(row.Identity)
-				return n >= 80
-			}
-			checkDiskRank(t, store, scale.count, fixture, common, options)
-			options.Allow = func(uint64, DiskRow) bool { return false }
-			partial := testDiskRank(t, store, common, options)
-			if !partial.Limited || len(partial.Hits) != 0 {
-				t.Fatalf("denied rows must never escape a bounded search: %+v", partial)
-			}
-		})
+	const count = diskMaxRowReads + 1
+	store, fixture, options := openDiskRankTailFixture(t, count)
+	checkDiskRankTailCoverage(t, store, count, fixture, options)
+}
+
+func checkDiskRankTailCoverage(t testing.TB, store *DiskStore, count int, fixture diskRankFixture, options DiskSearchOptions) {
+	t.Helper()
+	checkDiskRankTailTrials(t, store, count, fixture, options)
+	checkDiskRankCommonBounds(t, store, count, fixture, options)
+	common := Query{Text: "rout", Profile: HostContextProfile, Limit: 20}
+	options.Allow = func(_ uint64, row DiskRow) bool {
+		n, _ := strconv.Atoi(row.Identity)
+		return n >= 80
+	}
+	checkDiskRank(t, store, count, fixture, common, options)
+	options.Allow = func(uint64, DiskRow) bool { return false }
+	partial := testDiskRank(t, store, common, options)
+	if !partial.Limited || len(partial.Hits) != 0 {
+		t.Fatalf("denied rows must never escape a bounded search: %+v", partial)
 	}
 }
 
-func checkDiskRankTailTrials(t *testing.T, store *DiskStore, count int, fixture diskRankFixture, options DiskSearchOptions, tail string) {
+func checkDiskRankTailTrials(t testing.TB, store *DiskStore, count int, fixture diskRankFixture, options DiskSearchOptions) {
 	t.Helper()
 	for _, trial := range []struct {
 		text string
 		tier Tier
 	}{
-		{tail, Exact}, {"prefix-routzzwork", NamePrefix}, {"routzz", AllTokens},
+		{diskRankTail, Exact}, {"prefix-routzzwork", NamePrefix}, {"routzz", AllTokens},
 		{"zzwork", Substring}, {"prefix-routzzwokrer-tail", Typo}, {"routzzworker", TokenPhrase},
 	} {
 		q := Query{Text: trial.text, Profile: HostContextProfile, Limit: 20}
 		got := checkDiskRank(t, store, count, fixture, q, options)
-		if len(got.Hits) != 1 || got.Hits[0].Hit.Tier != trial.tier || got.Hits[0].Evidence.Document.Name != tail {
+		if len(got.Hits) != 1 || got.Hits[0].Hit.Tier != trial.tier || got.Hits[0].Evidence.Document.Name != diskRankTail {
 			t.Fatalf("%q did not find the late %s match: %+v", trial.text, trial.tier, got.Hits)
 		}
 	}
 }
 
-func checkDiskRankCommonBounds(t *testing.T, store *DiskStore, count int, fixture diskRankFixture, options DiskSearchOptions) {
+func checkDiskRankCommonBounds(t testing.TB, store *DiskStore, count int, fixture diskRankFixture, options DiskSearchOptions) {
 	t.Helper()
 	for _, text := range []string{"rout", "out"} {
 		common := Query{Text: text, Profile: HostContextProfile, Limit: 20}
@@ -246,14 +248,6 @@ func checkDiskRankCommonBounds(t *testing.T, store *DiskStore, count int, fixtur
 		if got.Examined > 2*common.Limit {
 			t.Fatalf("%q scored %d rows for %d hits", text, got.Examined, common.Limit)
 		}
-		store.SetRowCacheBytes(0)
-		cold := testing.AllocsPerRun(3, func() { testDiskRank(t, store, common, options) })
-		store.SetRowCacheBytes(1 << 20)
-		warm := testing.AllocsPerRun(3, func() { testDiskRank(t, store, common, options) })
-		if cold > 600 || warm > 350 {
-			t.Fatalf("%q allocations: cold %.0f, warm %.0f", text, cold, warm)
-		}
-		t.Logf("%q rows=%d examined=%d allocs: cold %.0f, warm %.0f", text, count, got.Examined, cold, warm)
 	}
 }
 
@@ -414,22 +408,32 @@ func TestDiskRankSelectsLateSignal(t *testing.T) {
 	}
 }
 
+// BenchmarkDiskRankCommon keeps the full rank oracle and allocation gates
+// at both scales out of the unit suite.
 func BenchmarkDiskRankCommon(b *testing.B) {
-	parts := []DiskSearchPartition{{Route: HostContext{Plugin: "fixture", Connection: "local"}}}
-	store := openRankFixture(b, parts)
-	expires := time.Now().Add(time.Hour)
-	writeRankFixture(b, store, 5000, func(i int) (DiskSearchPartition, DiskRow) {
-		return parts[0], rankFixtureRow(parts[0], "zz-rout"+strconv.Itoa(100_000+i), i, expires)
-	})
-	store.SetRowCacheBytes(1 << 20)
-	options := DiskSearchOptions{Partitions: parts}
-	for _, text := range []string{"rout", "out"} {
-		b.Run(text, func(b *testing.B) {
-			q := Query{Text: text, Profile: HostContextProfile, Limit: 20}
-			b.ReportAllocs()
-			for b.Loop() {
-				testDiskRank(b, store, q, options)
+	for _, count := range [...]int{5_000, 100_000} {
+		b.Run(strconv.Itoa(count), func(b *testing.B) {
+			store, fixture, options := openDiskRankTailFixture(b, count)
+			checkDiskRankTailCoverage(b, store, count, fixture, options)
+			for _, text := range []string{"rout", "out"} {
+				b.Run(text, func(b *testing.B) {
+					q := Query{Text: text, Profile: HostContextProfile, Limit: 20}
+					b.Run("cold", func(b *testing.B) { benchDiskRankAllocations(b, store, q, options, 0, 600) })
+					b.Run("warm", func(b *testing.B) { benchDiskRankAllocations(b, store, q, options, 1<<20, 350) })
+				})
 			}
 		})
+	}
+}
+
+func benchDiskRankAllocations(b *testing.B, store *DiskStore, q Query, options DiskSearchOptions, cacheBytes int64, budget float64) {
+	b.Helper()
+	store.SetRowCacheBytes(cacheBytes)
+	if allocs := testing.AllocsPerRun(3, func() { testDiskRank(b, store, q, options) }); allocs > budget {
+		b.Fatalf("%q: %.0f allocations exceed %.0f with a %d-byte cache", q.Text, allocs, budget, cacheBytes)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		testDiskRank(b, store, q, options)
 	}
 }

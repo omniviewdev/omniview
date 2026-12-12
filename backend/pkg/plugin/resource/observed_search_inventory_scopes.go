@@ -24,6 +24,7 @@ type inventorySearchScope struct {
 	identity                       inventoryIdentityScope
 	identityScope                  []resourcev2.ScopeEntry
 	id                             uint64
+	disk                           *namesearch.DiskStore
 
 	// Protected by observedSearchStore.mu.
 	revision, proofRevision uint64
@@ -116,7 +117,7 @@ func (st *observedSearchStore) failInventoryLocked() {
 }
 
 func (st *observedSearchStore) inventoryScopeCurrentLocked(actor *observedSearchActor, scope *inventorySearchScope) bool {
-	return st.inventoryReadyLocked() && st.actors[actor.principal.Owner()] == actor && actor.inventoryEnabled &&
+	return st.inventoryReadyLocked() && scope.disk == st.inventory && st.actors[actor.principal.Owner()] == actor && actor.inventoryEnabled &&
 		actor.inventoryEpoch == scope.key.inventoryEpoch && actor.inventoryScopes[scope.key] == scope && time.Now().Before(scope.deadline)
 }
 
@@ -124,58 +125,78 @@ func (st *observedSearchStore) inventoryScopeForAddressLocked(actor *observedSea
 	if actor == nil || len(actor.inventoryTargets) == 0 {
 		return nil
 	}
-	return actor.inventoryTargets[inventoryIdentityScope{route: route, prefix: inventoryAddressPrefix(address)}]
+	scope := actor.inventoryTargets[inventoryIdentityScope{route: route, prefix: inventoryAddressPrefix(address)}]
+	if scope != nil && scope.disk == st.inventory {
+		return scope
+	}
+	return nil
 }
 
-func (st *observedSearchStore) inventoryScopeLocked(ctx context.Context, actor *observedSearchActor, key observedSearchScopeKey, target resourcev2.ReadTarget, now time.Time) (*inventorySearchScope, error) {
+func (st *observedSearchStore) prepareInventoryScopeLocked(actor *observedSearchActor, key observedSearchScopeKey, target resourcev2.ReadTarget, now time.Time) (*inventorySearchScope, error) {
 	if scope := actor.inventoryScopes[key]; scope != nil && now.Before(scope.deadline) {
-		if scope.writing || scope.representation != target.Representation {
+		if scope.disk != st.inventory || scope.writing || scope.representation != target.Representation {
 			return nil, retiredInventorySearch()
 		}
 		return scope, nil
 	}
-	if len(actor.inventoryScopes) >= maxObservedInventoryScopes || st.inventoryScopeCount+st.inventoryRetiring >= maxObservedInventoryTotalScopes || actor.inventoryScopes[key] != nil {
+	if len(actor.inventoryScopes)+len(actor.inventoryAllocations) >= maxObservedInventoryScopes ||
+		st.inventoryScopeCount+st.inventoryRetiring+st.inventoryAllocating >= maxObservedInventoryTotalScopes || actor.inventoryScopes[key] != nil {
 		st.pruneInventoryScopesLocked(now)
 	}
-	if len(actor.inventoryScopes) >= maxObservedInventoryScopes || st.inventoryScopeCount+st.inventoryRetiring >= maxObservedInventoryTotalScopes {
+	if len(actor.inventoryScopes)+len(actor.inventoryAllocations) >= maxObservedInventoryScopes ||
+		st.inventoryScopeCount+st.inventoryRetiring+st.inventoryAllocating >= maxObservedInventoryTotalScopes {
 		actor.inventoryLimitedUntil = now.Add(observedSearchTTL)
 		return nil, errInventoryScopeLimit
-	}
-	if !st.inventoryReadyLocked() {
-		return nil, errInventoryStorage
 	}
 	identity, entries, err := inventoryScopeIdentity(key, target.Scope)
 	if err != nil {
 		return nil, err
 	}
-	if actor.inventoryTargets[identity] != nil {
+	if actor.inventoryTargets[identity] != nil || actor.inventoryAllocations[identity] != nil {
 		return nil, retiredInventorySearch()
 	}
-	id, err := st.inventory.NewPartition(ctx, actor.principal.Owner())
-	if errors.Is(err, namesearch.ErrDiskOwnerQuota) {
-		actor.inventoryLimitedUntil = now.Add(observedSearchTTL)
-		return nil, errInventoryOwnerLimit
-	}
-	if errors.Is(err, namesearch.ErrDiskQuota) {
-		actor.inventoryLimitedUntil = now.Add(observedSearchTTL)
-		return nil, errInventoryScopeLimit
-	}
-	if err != nil {
-		return nil, st.inventoryErrorLocked(ctx, err)
-	}
 	scope := new(inventorySearchScope)
-	scope.key, scope.id, scope.representation = key, id, target.Representation
-	scope.identity, scope.identityScope, scope.navigationKind = identity, entries, observedSearchNavigationKind(key)
-	scope.deadline = now.Add(observedSearchTTL)
+	scope.key, scope.representation, scope.identity = key, target.Representation, identity
+	scope.identityScope, scope.navigationKind, scope.disk = entries, observedSearchNavigationKind(key), st.inventory
+	if actor.inventoryAllocations == nil {
+		actor.inventoryAllocations = make(map[inventoryIdentityScope]*inventorySearchScope)
+	}
+	actor.inventoryAllocations[identity] = scope
+	st.inventoryAllocating++
+	return scope, nil
+}
+
+func (st *observedSearchStore) releaseInventoryAllocationLocked(actor *observedSearchActor, scope *inventorySearchScope) {
+	delete(actor.inventoryAllocations, scope.identity)
+	if len(actor.inventoryAllocations) == 0 {
+		actor.inventoryAllocations = nil
+	}
+	st.inventoryAllocating--
+}
+
+func (st *observedSearchStore) registerInventoryScopeLocked(actor *observedSearchActor, scope *inventorySearchScope, id uint64) {
+	scope.id, scope.deadline = id, time.Now().Add(observedSearchTTL)
 	if actor.inventoryScopes == nil {
 		actor.inventoryScopes = make(map[observedSearchScopeKey]*inventorySearchScope)
 		actor.inventoryByID = make(map[uint64]*inventorySearchScope)
 		actor.inventoryTargets = make(map[inventoryIdentityScope]*inventorySearchScope)
 	}
-	actor.inventoryScopes[key], actor.inventoryByID[id], actor.inventoryTargets[identity] = scope, scope, scope
+	actor.inventoryScopes[scope.key], actor.inventoryByID[id], actor.inventoryTargets[scope.identity] = scope, scope, scope
 	st.inventoryScopeCount++
 	st.inventoryReportVersion++
-	return scope, nil
+}
+
+func (st *observedSearchStore) inventoryAllocationErrorLocked(ctx context.Context, actor *observedSearchActor, err error) error {
+	switch {
+	case errors.Is(err, namesearch.ErrDiskOwnerQuota):
+		actor.inventoryLimitedUntil = time.Now().Add(observedSearchTTL)
+		return errInventoryOwnerLimit
+	case errors.Is(err, namesearch.ErrDiskQuota):
+		actor.inventoryLimitedUntil = time.Now().Add(observedSearchTTL)
+		return errInventoryScopeLimit
+	default:
+		return st.inventoryErrorLocked(ctx, err)
+	}
 }
 
 func (st *observedSearchStore) inventoryErrorLocked(ctx context.Context, err error) error {
@@ -186,7 +207,7 @@ func (st *observedSearchStore) inventoryErrorLocked(ctx context.Context, err err
 	return errInventoryStorage
 }
 
-func (st *observedSearchStore) unlinkInventoryScopeLocked(actor *observedSearchActor, scope *inventorySearchScope) {
+func (st *observedSearchStore) retireInventoryScopeLocked(actor *observedSearchActor, scope *inventorySearchScope) {
 	delete(actor.inventoryScopes, scope.key)
 	delete(actor.inventoryByID, scope.id)
 	delete(actor.inventoryTargets, scope.identity)
@@ -199,20 +220,21 @@ func (st *observedSearchStore) unlinkInventoryScopeLocked(actor *observedSearchA
 	if len(actor.inventoryScopes) == 0 {
 		actor.inventoryScopes, actor.inventoryByID, actor.inventoryTargets = nil, nil, nil
 	}
+	if scope.disk == st.inventory {
+		st.queueInventoryRetirementLocked(scope.id)
+	}
 }
 
 func (st *observedSearchStore) revokeInventoryScopeLocked(actor *observedSearchActor, key observedSearchScopeKey) {
 	if scope := actor.inventoryScopes[key]; scope != nil {
-		st.unlinkInventoryScopeLocked(actor, scope)
-		st.queueInventoryRetirementLocked(scope.id)
+		st.retireInventoryScopeLocked(actor, scope)
 	}
 }
 
 func (st *observedSearchStore) dropInventoryScopesLocked(actor *observedSearchActor, matches func(*inventorySearchScope) bool) {
 	for _, scope := range actor.inventoryScopes {
 		if matches == nil || matches(scope) {
-			st.unlinkInventoryScopeLocked(actor, scope)
-			st.queueInventoryRetirementLocked(scope.id)
+			st.retireInventoryScopeLocked(actor, scope)
 		}
 	}
 }

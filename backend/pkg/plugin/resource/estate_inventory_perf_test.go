@@ -527,20 +527,18 @@ func TestHostEstateInventoryColdLongNameTies(t *testing.T) {
 }
 
 func TestHostEstateInventoryColdCoverage(t *testing.T) {
-	if testing.Short() {
-		t.Skip("slow: ingest 100,000 identities and compare searches against an exhaustive oracle")
-	}
+	config := estatePerfConfig{routes: 2, rowsPerRoute: estatePerfPageSize + 1, catalogTypes: 1}
 	for _, profile := range [...]estateBenchProfile{estateBenchDefault(), estateBenchTight()} {
 		t.Run(profile.name, func(t *testing.T) {
-			testEstatePerfColdCoverage(t, profile.search)
+			f := newEstatePerfFixture(t, config)
+			f.openDisk(t, profile.search)
+			checkEstatePerfColdCoverage(t, f)
 		})
 	}
 }
 
-func testEstatePerfColdCoverage(t *testing.T, options EstateSearchOptions) {
+func checkEstatePerfColdCoverage(t testing.TB, f *estatePerfFixture) {
 	t.Helper()
-	f := newEstatePerfFixture(t, estateBenchLarge())
-	f.openDisk(t, options)
 	s, ctx, retire := f.window(t, false)
 	defer retire()
 	before := f.calls.load()
@@ -548,8 +546,6 @@ func testEstatePerfColdCoverage(t *testing.T, options EstateSearchOptions) {
 	defer stop()
 	report := estatePerfWait(ctx, t, inventory, f.config.routes)
 	estatePerfComplete(t, f, report, before)
-	require.Equal(t, 100_000, report.Retained)
-	require.LessOrEqual(t, f.diskBytes(t), options.MaxDiskBytes)
 
 	calls := f.calls.load()
 	connection := f.started[len(f.started)-1]

@@ -250,6 +250,48 @@ func TestObservedDiskExactGetRejectsReplacementDisableAndExpiry(t *testing.T) {
 	})
 }
 
+func TestObservedDiskExactMissAfterDetachRetiresOnlyUnchangedPassiveEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		refresh bool
+	}{
+		{name: "unchanged"},
+		{name: "refreshed", refresh: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl, _, provider, target := sourceTestFixture(t)
+			owner := invocation.NewScope(invocation.TrustedUI)
+			service := NewObservedResourceSearch(ctrl, owner)
+			record := sourceTestRecord(target.Target, "cart", "instance")
+			exact := ObservedResourceScope{ID: "cart"}
+			observeDiskRecords(t, ctrl, provider, owner, target, 1, record)
+			disk := searchObserved(t, service, "cart", exact).Hits
+			require.Len(t, disk, 1)
+			observeActivationRecord(t, ctrl, provider, owner, target, record)
+			passive := searchObserved(t, service, "cart", exact).Hits
+			require.Len(t, passive, 1)
+			require.NotEqual(t, disk[0].Handle, passive[0].Handle)
+
+			provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+				require.Equal(t, record.Reference, req.Reference)
+				require.True(t, ctrl.setInventorySearchEpoch(owner.Principal(), 1, false))
+				if tc.refresh {
+					observeActivationRecord(t, ctrl, provider, owner, target, record)
+				}
+				return resourcev2.Record{}, resourcev2.NewError("NOT_FOUND", "The selected instance is missing.")
+			}
+			_, err := service.ResolveObservedResource(t.Context(), disk[0].Handle)
+			require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
+			current := searchObserved(t, service, "cart", exact).Hits
+			if tc.refresh {
+				require.Equal(t, passive, current)
+			} else {
+				require.Empty(t, current)
+			}
+		})
+	}
+}
+
 func TestObservedDiskExactReplacementFencesContinuation(t *testing.T) {
 	synctest.Test(t, testObservedDiskExactReplacementFencesContinuation)
 }
@@ -578,4 +620,79 @@ func TestObservedDiskSearchHidesUnacknowledgedReplacement(t *testing.T) {
 		require.NotEqual(t, initial.Hits[0].Handle, current.Hits[0].Handle)
 		require.False(t, current.Incomplete)
 	})
+}
+
+func TestObservedDiskSearchSignalsExpiryAfterScopeUnlink(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		deny bool
+	}{
+		{name: "admitted"},
+		{name: "denied", deny: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, _, provider, target := sourceTestFixture(t)
+				owner := invocation.NewScope(invocation.TrustedUI)
+				record := sourceTestRecord(target.Target, "cart", "instance")
+				observeDiskRecords(t, ctrl, provider, owner, target, 1, record)
+				service := NewObservedResourceSearch(ctrl, owner)
+
+				var approvals int
+				ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, _ invocation.Target) error {
+					if operation != inventoryAttachOperation {
+						return nil
+					}
+					approvals++
+					if approvals != 2 {
+						return nil
+					}
+					time.Sleep(observedSearchTTL)
+					st := &ctrl.searchObservations
+					st.mu.Lock()
+					st.pruneInventoryScopesLocked(time.Now())
+					st.mu.Unlock()
+					if tc.deny {
+						return resourcev2.NewError("FORBIDDEN", "Partition grant retired before delivery.")
+					}
+					return nil
+				}))
+				result := searchObserved(t, service, "cart", ObservedResourceScope{ID: "cart"})
+				require.Empty(t, result.Hits)
+				require.Equal(t, !tc.deny, result.CoverageLimited)
+			})
+		})
+	}
+}
+
+func TestObservedDiskSearchKeepsCoverageAtRankedSnapshot(t *testing.T) {
+	ctrl, _, provider, target := sourceTestFixture(t)
+	owner := invocation.NewScope(invocation.TrustedUI)
+	service := NewObservedResourceSearch(ctrl, owner)
+	first := sourceTestRecord(target.Target, "cart", "instance")
+	added := sourceTestRecord(target.Target, "cart-worker", "another")
+	observeDiskRecords(t, ctrl, provider, owner, target, 1, first)
+
+	var approvals int
+	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, targetGrant invocation.Target) error {
+		if operation == observedSearchOperation && targetGrant.Connection != "" {
+			approvals++
+			if approvals == 2 {
+				observeDiskRecords(t, ctrl, provider, owner, target, 1, first, added)
+			}
+		}
+		return nil
+	}))
+	ranked, err := service.SearchObservedResources(t.Context(), "cart", 2, ObservedResourceScope{})
+	require.NoError(t, err)
+	require.Len(t, ranked.Hits, 1)
+	require.Equal(t, "cart", ranked.Hits[0].ID)
+	require.False(t, ranked.CoverageLimited)
+	require.False(t, ranked.Incomplete)
+
+	refreshed, err := service.SearchObservedResources(t.Context(), "cart", 2, ObservedResourceScope{})
+	require.NoError(t, err)
+	require.Len(t, refreshed.Hits, 2)
+	require.False(t, refreshed.CoverageLimited)
+	require.False(t, refreshed.Incomplete)
 }

@@ -19,8 +19,8 @@ type DiskSearchPartition struct {
 	NavigationKind string
 }
 
-// DiskSearchOptions applies exact row restrictions before ranking or limiting.
-// Allow executes inside View and must not reenter the store.
+// DiskSearchOptions applies row restrictions before choosing the best hits.
+// Allow executes only for matching rows, inside View. It must not reenter the store.
 type DiskSearchOptions struct {
 	Partitions []DiskSearchPartition
 	ExactName  string // Optional byte-exact native name or ID.
@@ -400,8 +400,7 @@ func (s *diskRanker) score(lane *diskLane, row uint64) {
 		s.err, s.stopped = err, true
 		return
 	}
-	if !found || s.options.ExactName != "" && d.Document.Name != s.options.ExactName ||
-		s.options.Allow != nil && !s.options.Allow(lane.partition, d) {
+	if !found || s.options.ExactName != "" && d.Document.Name != s.options.ExactName {
 		return
 	}
 	e, ok := prepare(d.Document, nil)
@@ -410,7 +409,9 @@ func (s *diskRanker) score(lane *diskLane, row uint64) {
 	}
 	s.examined++
 	affinity := s.plan.hostAffinity(documentHostContext(&d.Document), e.navigationKind)
-	if hit, matched := s.plan.rank(&e, affinity); matched {
-		s.top.add(DiskMatch{Hit: hit, Partition: lane.partition, Row: row, Evidence: d})
+	hit, matched := s.plan.rank(&e, affinity)
+	if !matched || s.options.Allow != nil && !s.options.Allow(lane.partition, d) {
+		return
 	}
+	s.top.add(DiskMatch{Hit: hit, Partition: lane.partition, Row: row, Evidence: d})
 }

@@ -59,6 +59,14 @@ func makeDiskRange(literal diskLiteral) diskRange {
 	return diskRange{prefix: prefix, length: length, exact: literal.exact}
 }
 
+func (r *diskRange) start() []byte {
+	if r.prefix == nil {
+		return []byte{}
+	}
+	binary.BigEndian.PutUint16(r.prefix, r.length)
+	return r.prefix
+}
+
 func (r *diskRange) advance(s *diskRanker, lane *diskLane, c *diskStream, after []byte) []byte {
 	switch {
 	case after == nil:
@@ -187,27 +195,73 @@ func (s *diskRanker) visit(lane *diskLane, groups []string, literal diskLiteral,
 	if !possible {
 		return
 	}
-	if len(bitmaps.include) != 0 {
-		anchor, present := s.bitmapAnchor(lane.posts, bitmaps.include)
-		if !present {
-			return
-		}
-		if anchor >= 0 {
-			s.visitRareBitmap(lane, bitmaps, anchor)
-			return
-		}
-	}
+	bounds := makeDiskRange(literal)
 	if len(need) == 0 {
 		need = append(need, diskAllGroup)
 	}
+	at, ranked := s.chooseDiskDriver(lane, need, &bounds, bitmaps)
+	if !ranked {
+		return
+	}
+	need[0], need[at] = need[at], need[0]
 	var watchers [diskMaxGroups]diskStream
 	for i, group := range need[1:] {
 		watchers[i].group = group
 	}
 	var driver diskStream
 	driver.group, driver.c = need[0], lane.posts.Cursor()
-	bounds := makeDiskRange(literal)
 	s.seekMatches(lane, &driver, &bounds, watchers[:len(need)-1], exclude[:], bitmaps)
+}
+
+func (s *diskRanker) chooseDiskDriver(lane *diskLane, need []string, bounds *diskRange, bitmaps diskBitmapFilter) (int, bool) {
+	if len(bitmaps.include) == 0 {
+		return 0, true
+	}
+	bitmap, rows, present := s.bitmapAnchor(lane.posts, bitmaps.include)
+	if !present || bitmap < 0 {
+		return 0, present
+	}
+	anchor := -1
+	// Without a name bound, the synthetic all-rows posting cannot beat a bitmap.
+	if need[0] != diskAllGroup || bounds.prefix != nil {
+		anchor, present = s.rankedAnchor(lane, need, bounds, rows)
+		if !present {
+			return 0, false
+		}
+	}
+	if anchor < 0 {
+		s.visitRareBitmap(lane, bitmaps, bitmap)
+		return 0, false
+	}
+	return anchor, true
+}
+
+// A missing required posting rules out the entire stage. Count only enough
+// competitive ranks to tell whether driving from a ranked posting is cheaper.
+func (s *diskRanker) rankedAnchor(lane *diskLane, need []string, bounds *diskRange, best int) (int, bool) {
+	anchor := -1
+	var stream diskStream
+	for i, group := range need {
+		stream.group, stream.c = group, lane.posts.Cursor()
+		if stream.key != nil {
+			stream.key = append(stream.key[:0], group...)
+		}
+		count := 0
+		for rank := bounds.advance(s, lane, &stream, bounds.start()); rank != nil && s.competitive(lane, rank); {
+			count++
+			if count == best {
+				break
+			}
+			rank = bounds.advance(s, lane, &stream, nil)
+		}
+		if s.stopped || count == 0 {
+			return -1, false
+		}
+		if count < best {
+			anchor, best = i, count
+		}
+	}
+	return anchor, true
 }
 
 func (s *diskRanker) requiredGroups(dst, groups []string, lane *diskLane, implied string) []string {
@@ -255,11 +309,7 @@ func splitDiskPostings(need []string, lane *diskLane, bitmaps diskBitmapFilter, 
 // Intersect sorted postings by seeking to the first possible common rank.
 // Cursors retain no candidate collection.
 func (s *diskRanker) seekMatches(lane *diskLane, driver *diskStream, bounds *diskRange, watchers, exclude []diskStream, bitmaps diskBitmapFilter) {
-	start := bounds.prefix
-	if start == nil {
-		start = []byte{}
-	}
-	for rank := bounds.advance(s, lane, driver, start); rank != nil && s.competitive(lane, rank); {
+	for rank := bounds.advance(s, lane, driver, bounds.start()); rank != nil && s.competitive(lane, rank); {
 		target := s.joinTarget(lane.posts, watchers, rank)
 		if target == nil {
 			return
