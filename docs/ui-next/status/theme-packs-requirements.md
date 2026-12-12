@@ -156,4 +156,6 @@ T1–T7 local evidence and capture limits are listed above. Native T6 captures a
 
 The released registry CLI packaged the host’s Fjord fixture into six identical archives (SHA-256 `a787de11a1335fd2fc073a052ce23dc51b132dc18c4a7ec65ac073dd9e6b1952`). Each contains only `plugin.yaml` and `themes/fjord.theme.json`.
 
+**Hosted CI blocker:** The [Linux Worker Sandbox job](https://github.com/omniviewdev/marketplace/actions/runs/49036395111/job/150832373589) did not start. GitHub reported an account billing or spending-limit issue. Restore hosted runner access and rerun the gate; the local Docker result does not replace it.
+
 **Production gates:** A cluster operator must approve and install `omniview/chromium.json` under the kubelet seccomp root on eligible nodes, then label those nodes `omniview.dev/chromium-sandbox=true`. The cluster render must succeed before replacing the worker. Dokploy needs its own sandbox canary before promotion. After deployment, submit through an authorized publisher, approve through normal review, then fetch and verify the signed gallery and image against the published archive. No production submission or approval has been made.
