@@ -15,6 +15,44 @@ import (
 const inventoryDisabledMessage = "background resource inventory disabled"
 
 func configureResourceInventory(state *appstate.Service, ctrl resource.Controller, log logging.Logger) (func(context.Context) (func(), error), func()) {
+	return startInventorySetup(func() (inventoryAttach, func()) {
+		return openResourceInventory(state, ctrl, log)
+	})
+}
+
+type inventoryAttach = func(context.Context) (func(), error)
+
+// Setup runs once per host. Window attachment can retry without waiting for
+// filesystem I/O; shutdown joins setup before the instance root is released.
+func startInventorySetup(open func() (inventoryAttach, func())) (inventoryAttach, func()) {
+	ready := make(chan struct{})
+	var attach inventoryAttach
+	var stop func()
+	go func() {
+		attach, stop = open()
+		close(ready)
+	}()
+	attachWindow := func(ctx context.Context) (func(), error) {
+		select {
+		case <-ready:
+			if attach == nil {
+				return nil, resource.ErrInventoryDisabled
+			}
+			return attach(ctx)
+		default:
+			return nil, resource.ErrInventorySetupPending
+		}
+	}
+	shutdown := sync.OnceFunc(func() {
+		<-ready
+		if stop != nil {
+			stop()
+		}
+	})
+	return attachWindow, shutdown
+}
+
+func openResourceInventory(state *appstate.Service, ctrl resource.Controller, log logging.Logger) (inventoryAttach, func()) {
 	if err := state.CleanupEstateInventory(); err != nil {
 		log.Warnw(context.Background(), inventoryDisabledMessage, "error", err)
 		return nil, nil

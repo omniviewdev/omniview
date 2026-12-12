@@ -352,7 +352,7 @@ function installOverviewRecorder(intervalMs) {
       sections: [...(slot?.querySelectorAll('[data-detail-section]') ?? [])].map((card) => ({
         id: card.getAttribute('data-detail-section') ?? '',
         title: norm(card.querySelector('[data-ov-part=heading]')?.textContent),
-        meta: norm(card.querySelector('[data-ov-part=meta]')?.textContent),
+        countText: norm(card.querySelector(':scope > [data-ov-part=lane] > [data-ov-part=group] > [data-ov-part=count-box]')?.textContent),
         ...rowsOf(card),
       })),
     };

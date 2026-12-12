@@ -79,6 +79,65 @@ func TestEstateInventoryRotatesBoundedScopesWithoutStarvingKinds(t *testing.T) {
 	})
 }
 
+func TestAutomaticEstateInventoryReachesLatePartitionsWithoutWrapping(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, provider := estateTestProvider(t, "route")
+		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			catalog, err := estateTestMixedCatalog(ctx, req)
+			typ := &catalog.Types[0]
+			typ.QueryDimensions = []resourcev2.Dimension{{Name: "namespace"}, {Name: "name"}}
+			wide := resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}, {Dimension: "name", Match: resourcev2.ScopeAny}}
+			for i := range typ.Capabilities {
+				typ.Capabilities[i].Scope = wide
+			}
+			return catalog, err
+		}
+		names := make([]string, estateInventoryScopesPerRoute+8)
+		for i := range names {
+			names[i] = fmt.Sprintf("team-%03d", i)
+		}
+		provider.ScopeValuesFunc = func(context.Context, resourcev2.AccessRoute, string) ([]string, error) { return names, nil }
+		var calls atomic.Int64
+		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			calls.Add(1)
+			if req.Target.Type == estateTestFixedKind {
+				return estateTestPage(req, "fixed-kind", nil), nil
+			}
+			scope := estateInventoryConstraint(req.Target.Scope, "namespace")
+			if scope.Values == nil || len(*scope.Values) != 1 {
+				return resourcev2.SourcePage{}, resourcev2.NewError("INVALID_REQUEST", "expected an authorized singleton partition")
+			}
+			namespace := (*scope.Values)[0]
+			if namespace == "team-003" {
+				return resourcev2.SourcePage{}, resourcev2.NewError("FORBIDDEN", "fixture partition denied")
+			}
+			return estateTestPage(req, namespace+"-row", nil), nil
+		}
+		estateTestStart(t, ctrl, "route")
+		inv := ctrl.ConfigureEstateInventory(func(string) []EstateInventoryRule { return nil })
+		defer inv.Close()
+		owner := invocation.NewScope(invocation.TrustedUI)
+		detach, err := inv.Attach(owner.Context(t.Context()))
+		require.NoError(t, err)
+		defer detach()
+
+		time.Sleep(5 * time.Second)
+		search := NewObservedResourceSearch(ctrl, owner)
+		exact := func(id string) []ObservedResourceHit {
+			return searchObserved(t, search, id, ObservedResourceScope{ID: id}).Hits
+		}
+		require.Len(t, exact("fixed-kind"), 1)
+		require.Len(t, exact("team-000-row"), 1, "later turns must preserve an earlier partition")
+		require.Len(t, exact(names[len(names)-1]+"-row"), 1, "cold coverage must reach the final namespace before normal refresh")
+		require.Empty(t, exact("team-003-row"))
+		require.Equal(t, 1, inv.Report().Denied)
+		require.EqualValues(t, len(names)+1, calls.Load(), "cold continuation must not revisit partitions already tried")
+
+		time.Sleep(estateInventoryCatalogInterval)
+		require.EqualValues(t, len(names)+1, calls.Load(), "unchanged catalog checks must not restart a finished cold tour")
+	})
+}
+
 func TestEstateInventoryWithdrawsUnscheduledPartitionBeforeDiskPrune(t *testing.T) {
 	ctrl, provider := estateTestProvider(t, "route")
 	provider.CatalogFunc = estateTestMixedCatalog

@@ -18,7 +18,7 @@ type observedSearchCatalog struct {
 type observedSearchGetCatalogKey struct{}
 
 func (catalog observedSearchCatalog) matches(state catalogBindingState) bool {
-	return catalog.revision == state.revision && catalog.changes == state.changes
+	return catalog == state.stamp()
 }
 
 func (c *controller) observedSearchCatalogState(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute) observedSearchCatalog {
@@ -32,8 +32,7 @@ func (c *controller) observedSearchCatalogState(ctx context.Context, pluginID st
 	if c.currentGenerationLocked(ctx, pluginID, generation) != nil {
 		return empty
 	}
-	state := generation.catalogBindings[route.Connection]
-	return observedSearchCatalog{revision: state.revision, changes: state.changes}
+	return generation.catalogBindings[route.Connection].stamp()
 }
 
 // Capture the accepted catalog before provider IO. A revision can recur
@@ -97,7 +96,7 @@ func observedSearchKey(pluginID string, target resourcev2.ReadTarget, operation 
 func (c *controller) observedSearchScopeCurrentLocked(key observedSearchScopeKey) bool {
 	generation := c.plugins[key.pluginID]
 	if generation == nil || generation.provider == nil || generation.generationID != key.generationID || generation.ctx.Err() != nil ||
-		generation.sourceChanging[key.connectionID] || generation.sourceEpoch[key.connectionID] != key.epoch {
+		generation.sourceTransitioning(key.connectionID) || generation.sourceEpoch[key.connectionID] != key.epoch {
 		return false
 	}
 	if key.inventoryEpoch != 0 {

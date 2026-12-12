@@ -11,40 +11,18 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-func TestReviewedPolicyUsesExactKubernetesTypesAndNamespacePartitions(t *testing.T) {
+func TestDefaultPolicyUsesRegisteredTypes(t *testing.T) {
 	cfg, err := Load(fstest.MapFS{}, false)
 	require.NoError(t, err)
 	require.Equal(t, resource.EstateSearchOptions{MaxDiskBytes: 512 << 20, MaxCacheBytes: 8 << 20}, cfg.Search)
 	require.Equal(t, resource.EstateInventoryOptions{Workers: 3, PageSize: 128, PagePace: 10 * time.Millisecond}, cfg.Acquisition)
 	policy := cfg.Policy
 	require.NotNil(t, policy)
-	rules := make(map[string]resource.EstateInventoryRule)
-	for _, rule := range policy("kubernetes") {
-		rules[rule.ResourceType] = rule
-	}
-	reviewed := []struct{ kind, partition, model string }{
-		{"k8s:/pods", "namespace", "kubernetes.model.v1/v1"},
-		{"k8s:/services", "namespace", "kubernetes.model.v1/v1"},
-		{"k8s:apps/deployments", "namespace", "kubernetes.model.v1/apps/v1"},
-		{"k8s:/serviceaccounts", "namespace", "kubernetes.model.v1/v1"},
-		{"k8s:/namespaces", "", "kubernetes.model.v1/v1"},
-		{"k8s:rbac.authorization.k8s.io/clusterroles", "", "kubernetes.model.v1/rbac.authorization.k8s.io/v1"},
-	}
-	require.Len(t, rules, len(reviewed))
-	for _, want := range reviewed {
-		require.Contains(t, rules, want.kind)
-		require.Equal(t, want.partition, rules[want.kind].PartitionDimension)
-		require.Equal(t, want.model, rules[want.kind].Representation)
-		require.Equal(t, resourcev2.QueryScope{{Dimension: "name", Match: resourcev2.ScopeAny}}, rules[want.kind].Scope)
-	}
-	for _, kind := range []string{"k8s:/secrets", "k8s:/configmaps", "k8s:/events", "k8s:custom.example/clusterroles"} {
-		require.NotContains(t, rules, kind)
-	}
-	require.Empty(t, policy("Kubernetes"))
-	require.Empty(t, policy("other"))
+	require.Nil(t, policy("kubernetes"), "no built-in type restrictions")
+	require.Nil(t, policy("another-plugin"), "registered types are not limited to one plugin")
 }
 
-func TestLocalPolicyOverridesOnlyNamedPlugins(t *testing.T) {
+func TestExplicitPolicyRestrictsListedAndOmittedPlugins(t *testing.T) {
 	cfg, err := Load(fstest.MapFS{FileName: {Data: []byte(`plugins:
   kubernetes: []
   example:
@@ -57,7 +35,8 @@ func TestLocalPolicyOverridesOnlyNamedPlugins(t *testing.T) {
 `)}}, false)
 	require.NoError(t, err)
 	policy := cfg.Policy
-	require.Empty(t, policy("kubernetes"), "an empty list opts out instead of falling back to bundled rules")
+	require.Equal(t, []resource.EstateInventoryRule{}, policy("kubernetes"), "an empty list must deny, not select the catalog")
+	require.Equal(t, []resource.EstateInventoryRule{}, policy("other"), "an omitted plugin must not gain automatic acquisition")
 	require.Equal(t, []resource.EstateInventoryRule{{
 		PluginID: "example", ResourceType: "example:groups/widgets", Representation: "example/widget.v1", PartitionDimension: "group",
 		Scope: resourcev2.QueryScope{{Dimension: "group", Match: resourcev2.ScopeOneOf, Values: new([]string{"north", "west"})}, {Dimension: "name", Match: resourcev2.ScopeAny}},
@@ -72,6 +51,7 @@ func TestDisabledOrMalformedLocalPolicyNeverRestoresDefaults(t *testing.T) {
 		{name: "disabled", config: "disabled: true"},
 		{name: "startup override", config: ": bad yaml", forceOff: true},
 		{name: "all plugins opted out", config: "plugins: {kubernetes: []}"},
+		{name: "empty explicit mapping", config: "plugins: {}"},
 		{name: "unknown field", config: "disabld: true", bad: true},
 		{name: "unfinished disable", config: "disabled:", bad: true},
 		{name: "null plugin map", config: "plugins: null", bad: true},
@@ -133,7 +113,8 @@ func TestInventoryTuningClampsOnlySpecifiedValues(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tc.search, cfg.Search)
 			require.Equal(t, tc.acquisition, cfg.Acquisition)
-			require.NotEmpty(t, cfg.Policy("kubernetes"))
+			require.Nil(t, cfg.Policy("kubernetes"), "tuning-only files still use the catalog")
+			require.Nil(t, cfg.Policy("another-plugin"))
 		})
 	}
 }

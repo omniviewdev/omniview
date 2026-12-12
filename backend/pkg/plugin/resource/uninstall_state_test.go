@@ -36,7 +36,7 @@ func TestOnPluginUninstalledLetsAReinstalledPluginPersistAuthorities(t *testing.
 	_, err := ctrl.ResolveTarget(testInvocationContext(), "p1", request)
 	require.NoError(t, err)
 	require.Contains(t, ctrl.finite.authorities, "p1", "precondition: the controller keeps a resolver for the plugin")
-	require.FileExists(t, filepath.Join(before.Root(), "plugins", "p1", "store", authorityStoreName))
+	require.FileExists(t, filepath.Join(before.Root(), "plugins", "p1", "store", authorityRoutePath(authorityConnection{"p1", request.Route.Connection})))
 
 	// Uninstall: the plugin's store root is released, and the controller is told,
 	// once the uninstall is durable.
@@ -49,7 +49,7 @@ func TestOnPluginUninstalledLetsAReinstalledPluginPersistAuthorities(t *testing.
 	registerMockPlugin(ctrl, "p1", provider)
 	reinstalled, err := ctrl.ResolveTarget(testInvocationContext(), "p1", request)
 	require.NoError(t, err, "the authorities of the new installation persist to its own store")
-	assert.NotEmpty(t, authorityDiskBytes(t, ctrl))
+	assert.NotEmpty(t, authorityDiskBytes(t, ctrl, request.Route.Connection))
 	newStore, err := after.PluginStore("p1")
 	require.NoError(t, err)
 	restarted, err := NewAuthorityResolver(newStore)

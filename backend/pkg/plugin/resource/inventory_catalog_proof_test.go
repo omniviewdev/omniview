@@ -171,7 +171,7 @@ func TestInventoryCatalogProofDoesNotRetainProviderOrAuthoritySnapshot(t *testin
 	}
 	ctx, run, input := plannedInventoryCatalogRead(t, ctrl, estateTestPolicy(estateTestRule()))
 	resolver := ctrl.finite.authorities[estateTestPlugin]
-	publication := weak.Make(resolver.published.Load())
+	publication := weak.Make(resolver.snapshot(estateTestPlugin, "route"))
 
 	// A different observation removes the peer without replacing the selected
 	// type's authority. Re-admit the original whole catalog before fetching.
@@ -236,7 +236,7 @@ func plannedInventoryCatalogRead(t testing.TB, ctrl *controller, policy EstateIn
 	require.Len(t, plan.scopes, 1)
 	scope := plan.scopes[0]
 	resolved := scope.resolved
-	run, err := ctrl.beginInventorySearch(ctx, route.key.pluginID, resolved.Target, route.admission, scope.stamp, scope.kindName, epoch, scope.proof)
+	run, err := ctrl.beginInventorySearch(ctx, route.key.pluginID, resolved.Target, route.admission, scope.stamp, scope.kindName, epoch, scope.proof, scope.shape)
 	require.NoError(t, err)
 	t.Cleanup(run.Close)
 	return ctx, run, HostEnumerateRequest{TargetID: resolved.TargetID, Request: resourcev2.EnumerateRequest{Target: resolved.Target, PageSize: 1}}

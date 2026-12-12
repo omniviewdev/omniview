@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"os"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -29,7 +30,13 @@ func observeDiskRecords(t *testing.T, ctrl *controller, provider *scriptedSource
 	provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 		return observedEvidencePage(records...), nil
 	}
-	run := inventoryProofStart(t, ctrl, owner, target, epoch)
+	_, catalog, err := ctrl.routeCatalog(owner.Context(t.Context()), "p1", target.Target.Route)
+	require.NoError(t, err)
+	index := slices.IndexFunc(catalog.Types, func(typ resourcev2.ResourceType) bool { return typ.Type == target.Target.Type })
+	require.GreaterOrEqual(t, index, 0, "inventory seeding needs the advertised identity shape")
+	shape := inventorySearchShape{identities: catalog.Types[index].IdentityDimensions}
+	run, err := tryInventoryProofStart(t, ctrl, owner, target, epoch, shape)
+	require.NoError(t, err)
 	defer run.Close()
 	_, admission := inventoryProofRead(t, run, ctrl, owner, target, nil)
 	require.EqualValues(t, len(records), admission.Admitted)

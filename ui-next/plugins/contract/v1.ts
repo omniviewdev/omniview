@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react';
-import type { IconName, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StatusRole, VisualRef } from '@omniviewdev/kit';
-import type { ExtensionRootV1, HistoryHostV1, HostRecord, ResourceReference, Value, VisualKey } from '@omniviewdev/runtime/ui/v2';
+import type { IconName, LinkTarget, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StatusRole, VisualRef } from '@omniviewdev/kit';
+import type { ExtensionRootV1, HistoryHostV1, HostRecord, ResourceReference, ScopeEntry, Value, VisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { DetailPageDefinition, DetailSource, DetailTab, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from '../../page';
 import type { ShellAccent, ShellScopeFace, ShellTreeNode } from '../../shell';
 
@@ -1507,6 +1507,11 @@ export type PaletteCommandV1 = {
   readonly run: (arg: PaletteJsonV1 | undefined, context: PaletteCommandContextV1) => void | boolean | PaletteCommandResultV1 | Promise<void | boolean | PaletteCommandResultV1>;
 };
 
+/** An exact observed resource address, without access routing. */
+export type PaletteResourceAddressV1 = Pick<Readonly<ResourceReference['address']>, 'provider' | 'type' | 'id'> & {
+  readonly scope: ReadonlyArray<Readonly<ScopeEntry>>;
+};
+
 /**
  * What a plugin brings to the command palette (C1c, minor: the rule is at the head of this file): providers of results, by id (no colon, at most 64 characters; at most four), and the commands their rows may name. A provider's
  * section is the plugin's own: the palette never mixes two plugins' rows. Absent: nothing.
@@ -1520,6 +1525,12 @@ export type PaletteV1 = {
    * At most 64 entries, each key at most 1,024 UTF-8 bytes. Invalid entries and oversized declarations have no effect.
    */
   readonly resourcePriorities?: Readonly<Record<VisualKey, 'low' | 'normal' | 'high'>> | undefined;
+  /**
+   * Map a resource to an existing detail or connection-scoped custom page of this plugin.
+   * The host calls this synchronously after verifying the exact resource and binds the result to the verified plugin and connection.
+   * Return undefined when no page exists. The target has the same shape as an in-page link; it cannot name a connection.
+   */
+  readonly resourceTarget?: ((address: PaletteResourceAddressV1) => LinkTarget | undefined) | undefined;
 };
 
 export type ContributionV1 = {

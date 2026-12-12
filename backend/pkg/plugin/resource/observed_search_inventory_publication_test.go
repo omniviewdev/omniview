@@ -83,7 +83,7 @@ func startInventoryPublicationPage(ctx context.Context, run *inventorySearchRun,
 func addInventoryPublicationReport(ctx context.Context, t *testing.T, ctrl *controller) (*EstateInventory, func()) {
 	t.Helper()
 	useInventoryTestDisk(t, ctrl)
-	inv := ctrl.ConfigureEstateInventory(func(string) []EstateInventoryRule { return nil })
+	inv := ctrl.ConfigureEstateInventory(func(string) []EstateInventoryRule { return []EstateInventoryRule{} })
 	detach, err := inv.Attach(ctx)
 	require.NoError(t, err)
 	t.Cleanup(detach)
@@ -271,7 +271,7 @@ func TestInventoryPublicationAllocationDoesNotBlockEpochRetirement(t *testing.T)
 		defer release()
 		done := make(chan error, 1)
 		go func() {
-			fresh, err := ctrl.beginInventorySearch(pending.Context(t.Context()), key.pluginID, target.Target, admission, key.catalog, key.kindName, 1, nil)
+			fresh, err := ctrl.beginInventorySearch(pending.Context(t.Context()), key.pluginID, target.Target, admission, key.catalog, key.kindName, 1, nil, run.scope.shape)
 			if fresh != nil {
 				fresh.Close()
 			}

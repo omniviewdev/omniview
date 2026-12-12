@@ -48,9 +48,6 @@ func estateBenchRefresh(b *testing.B, profile estateBenchProfile) {
 	tail := estatePerfExact(ctx, b, search, estatePerfTail, connection, 1)
 	require.Len(b, tail, 1)
 
-	for _, route := range f.routes {
-		route.next.Store(0)
-	}
 	repeatCtx, cancel := context.WithTimeout(ctx, estatePerfTimeout)
 	defer cancel()
 	before := f.calls.load()
@@ -74,11 +71,12 @@ func estateBenchRefresh(b *testing.B, profile estateBenchProfile) {
 	const growthDivisor = 4
 	require.LessOrEqual(b, refreshDisk-initialDisk, initialDisk/growthDivisor, "unchanged data must reuse index space")
 	calls := f.calls.load()
+	probeCalls := f.calls.loadForeground()
 	f.clearDiskCache()
 	freshTail := estatePerfExact(ctx, b, search, estatePerfTail, connection, 1)
 	require.Len(b, freshTail, 1)
 	require.Equal(b, tail[0].Handle, freshTail[0].Handle, "same incarnation retains its handle")
-	require.Equal(b, calls, f.calls.load())
+	estatePerfRequireLocalTraffic(b, probeCalls, f.calls.loadForeground(), 0)
 
 	b.ReportMetric(float64(initialWall)/float64(time.Millisecond), "initial-wall-ms")
 	b.ReportMetric(float64(initialCPU)/float64(time.Millisecond), "initial-cpu-ms")

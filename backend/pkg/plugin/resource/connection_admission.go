@@ -61,7 +61,7 @@ func (c *controller) reacquireConnectionCatalog(ctx context.Context, pluginID st
 	c.pluginsMu.RLock()
 	retiredByObservation := bindingErr == nil &&
 		c.plugins[pluginID] == generation && generation.ctx.Err() == nil &&
-		!generation.sourceChanging[route.Connection] &&
+		!generation.sourceTransitioning(route.Connection) &&
 		generation.sourceEpoch[route.Connection] == admission.epoch.Epoch+1 &&
 		generation.catalogBindings[route.Connection].active == binding
 	c.pluginsMu.RUnlock()

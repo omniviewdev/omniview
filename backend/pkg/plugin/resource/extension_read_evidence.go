@@ -432,7 +432,8 @@ func (e *relatedEvidence) authoritiesCurrent() bool {
 	}
 	for _, family := range e.families {
 		t := family.target
-		if !resolver.Matches(e.owner, e.route.Connection, t.Provider, t.Type, t.Authority) {
+		bound, exists := resolver.Bound(e.owner, e.route.Connection, t.Provider, t.Type)
+		if !exists || bound != t.Authority {
 			return false
 		}
 	}

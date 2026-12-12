@@ -263,10 +263,16 @@ func writeStoreFileUnless(root *appstate.ScopedRoot, name string, data []byte, c
 // Windows does not support syncing a read-only directory handle. File contents
 // are synced separately; directory durability there follows filesystem semantics.
 func syncConnectionProfileDirectory(root *appstate.ScopedRoot) error {
+	return syncStoreDirectory(root, ".")
+}
+
+func syncStoreDirectory(root interface {
+	OpenFile(string, int, os.FileMode) (*os.File, error)
+}, path string) error {
 	if runtime.GOOS == "windows" {
 		return nil
 	}
-	directory, err := root.OpenFile(".", os.O_RDONLY, 0)
+	directory, err := root.OpenFile(path, os.O_RDONLY, 0)
 	if err != nil {
 		return err
 	}
@@ -274,7 +280,7 @@ func syncConnectionProfileDirectory(root *appstate.ScopedRoot) error {
 		if closeErr := directory.Close(); closeErr != nil {
 			logging.Default().Debugw(
 				context.Background(),
-				"connection profile directory close failed",
+				"plugin store directory close failed",
 				"errorClass",
 				telemetryutil.ErrorClass(closeErr),
 			)

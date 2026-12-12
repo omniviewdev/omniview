@@ -2,7 +2,10 @@ package resource
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"iter"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,12 +24,15 @@ const (
 type inventorySearchScope struct {
 	key                            observedSearchScopeKey
 	representation, navigationKind string
-	identity                       inventoryIdentityScope
+	query                          resourcev2.QueryScope
+	shape                          inventorySearchShape
+	exactPrefix                    string // Empty when the selector leaves identity coordinates open.
 	identityScope                  []resourcev2.ScopeEntry
-	id                             uint64
+	id, firstRun                   uint64
 	disk                           *namesearch.DiskStore
 
 	// Protected by observedSearchStore.mu.
+	nextTarget              *inventorySearchScope
 	revision, proofRevision uint64
 	deadline                time.Time
 	retained                int // Last committed count, for releasing empty diagnostics.
@@ -55,18 +61,25 @@ func (c *controller) estateInventoryRegisteredScopes(batch *estateInventoryBatch
 	if actor == nil || actor.inventoryEpoch != batch.window.epoch {
 		return nil
 	}
+	now := time.Now()
 	var scopes []*inventorySearchScope
 	for key, scope := range actor.inventoryScopes {
-		if key.routeKey() == batch.lane.key {
+		if key.routeKey() == batch.lane.key && scope.disk == st.inventory && now.Before(scope.deadline) {
 			scopes = append(scopes, scope)
 		}
 	}
 	return scopes
 }
 
-type inventoryIdentityScope struct {
+// An exact address can match several independently authorized selectors.
+// Index exact partitions by their canonical prefix and broad ones by route.
+type inventoryTargetKey struct {
 	route  observedSearchRouteKey
 	prefix string
+}
+
+func (scope *inventorySearchScope) targetKey() inventoryTargetKey {
+	return inventoryTargetKey{scope.key.routeKey(), scope.exactPrefix}
 }
 
 // The canonical address tuple appends the JSON string ID last. Quotes inside
@@ -78,25 +91,67 @@ func inventoryAddressPrefix(addressKey string) string {
 	return ""
 }
 
-func inventoryScopeIdentity(key observedSearchScopeKey, query resourcev2.QueryScope) (inventoryIdentityScope, []resourcev2.ScopeEntry, error) {
+type inventorySearchShape struct {
+	identities []resourcev2.Dimension
+}
+
+func (shape inventorySearchShape) fixedIdentity(query resourcev2.QueryScope) []resourcev2.ScopeEntry {
 	var identity []resourcev2.ScopeEntry
-	for _, constraint := range query {
-		if constraint.Match == resourcev2.ScopeAny {
-			continue
+	for _, dimension := range shape.identities {
+		constraint := estateInventoryConstraint(query, dimension.Name)
+		if constraint.Match == resourcev2.ScopeOneOf && constraint.Values != nil && len(*constraint.Values) == 1 {
+			identity = append(identity, resourcev2.ScopeEntry{Dimension: dimension.Name, Value: (*constraint.Values)[0]})
 		}
-		if constraint.Match != resourcev2.ScopeOneOf || constraint.Values == nil || len(*constraint.Values) != 1 {
-			return inventoryIdentityScope{}, nil, retiredInventorySearch()
-		}
-		identity = append(identity, resourcev2.ScopeEntry{Dimension: constraint.Dimension, Value: (*constraint.Values)[0]})
 	}
-	// Inventory planning permits singleton selections only on identity
-	// dimensions and binds all of them. Query-only dimensions are Any.
+	return identity
+}
+
+func (scope *inventorySearchScope) bindIdentity() error {
+	identity := scope.shape.fixedIdentity(scope.query)
+	if len(identity) != len(scope.shape.identities) {
+		return nil
+	}
+	key := scope.key
 	address := resourcev2.ResourceAddress{Provider: key.provider, Authority: key.authority, Type: key.resourceKey, Scope: identity, ID: "_"}
-	prefix, err := sourceReferenceKey(resourcev2.ResourceReference{Address: address, Incarnation: nil})
+	canonical, err := sourceReferenceKey(resourcev2.ResourceReference{Address: address, Incarnation: nil})
 	if err != nil {
-		return inventoryIdentityScope{}, nil, err
+		return err
 	}
-	return inventoryIdentityScope{route: key.routeKey(), prefix: inventoryAddressPrefix(prefix)}, identity, nil
+	scope.exactPrefix, scope.identityScope = inventoryAddressPrefix(canonical), identity
+	return nil
+}
+
+func (scope *inventorySearchScope) acceptsIdentity(address resourcev2.ResourceAddress) bool {
+	key := scope.key
+	if address.Provider != key.provider || address.Authority != key.authority || address.Type != key.resourceKey ||
+		resourcev2.ValidateAddress(address, scope.shape.identities) != nil {
+		return false
+	}
+	for _, entry := range address.Scope {
+		constraint := estateInventoryConstraint(scope.query, entry.Dimension)
+		if constraint.Values != nil && !slices.Contains(*constraint.Values, entry.Value) {
+			return false
+		}
+	}
+	return true
+}
+
+// Broad scopes retain the same canonical address tuple as exact scopes. Only
+// broad proofs need to recover the coordinates not fixed by their query.
+func decodeInventoryAddress(identity string) (resourcev2.ResourceAddress, bool) {
+	var address resourcev2.ResourceAddress
+	var version string
+	var pairs [][2]string
+	tuple := [6]any{&version, &address.Provider, &address.Authority, &address.Type, &pairs, &address.ID}
+	if err := json.Unmarshal([]byte(identity), &tuple); err != nil || version != "omniview.address.v1" {
+		var empty resourcev2.ResourceAddress
+		return empty, false
+	}
+	address.Scope = make([]resourcev2.ScopeEntry, len(pairs))
+	for i, pair := range pairs {
+		address.Scope[i] = resourcev2.ScopeEntry{Dimension: pair[0], Value: pair[1]}
+	}
+	return address, true
 }
 
 func (st *observedSearchStore) inventoryReady() bool {
@@ -121,23 +176,51 @@ func (st *observedSearchStore) inventoryScopeCurrentLocked(actor *observedSearch
 		actor.inventoryEpoch == scope.key.inventoryEpoch && actor.inventoryScopes[scope.key] == scope && time.Now().Before(scope.deadline)
 }
 
-func (st *observedSearchStore) inventoryScopeForAddressLocked(actor *observedSearchActor, route observedSearchRouteKey, address string) *inventorySearchScope {
-	if actor == nil || len(actor.inventoryTargets) == 0 {
-		return nil
+// The address comes from an admitted canonical native reference.
+func (st *observedSearchStore) inventoryScopesForAddressLocked(actor *observedSearchActor, route observedSearchRouteKey, address string) iter.Seq[*inventorySearchScope] {
+	exact := actor.inventoryTargets[inventoryTargetKey{route, inventoryAddressPrefix(address)}]
+	var wide *inventorySearchScope
+	if actor.inventoryWideTargets != 0 {
+		wide = actor.inventoryTargets[inventoryTargetKey{route: route, prefix: ""}]
 	}
-	scope := actor.inventoryTargets[inventoryIdentityScope{route: route, prefix: inventoryAddressPrefix(address)}]
-	if scope != nil && scope.disk == st.inventory {
-		return scope
+	return func(yield func(*inventorySearchScope) bool) {
+		if exact == nil && wide == nil {
+			return
+		}
+		now := time.Now()
+		for scope := exact; scope != nil; {
+			next := scope.nextTarget // The visitor can retire the current scope.
+			if scope.disk == st.inventory && now.Before(scope.deadline) && !yield(scope) {
+				return
+			}
+			scope = next
+		}
+		if wide == nil {
+			return
+		}
+		identity, ok := decodeInventoryAddress(address)
+		if !ok {
+			return
+		}
+		for scope := wide; scope != nil; {
+			next := scope.nextTarget
+			if scope.disk == st.inventory && now.Before(scope.deadline) && scope.acceptsIdentity(identity) && !yield(scope) {
+				return
+			}
+			scope = next
+		}
 	}
-	return nil
 }
 
-func (st *observedSearchStore) prepareInventoryScopeLocked(actor *observedSearchActor, key observedSearchScopeKey, target resourcev2.ReadTarget, now time.Time) (*inventorySearchScope, error) {
+func (st *observedSearchStore) prepareInventoryScopeLocked(actor *observedSearchActor, key observedSearchScopeKey, target resourcev2.ReadTarget, shape inventorySearchShape, now time.Time) (*inventorySearchScope, error) {
 	if scope := actor.inventoryScopes[key]; scope != nil && now.Before(scope.deadline) {
-		if scope.disk != st.inventory || scope.writing || scope.representation != target.Representation {
+		if scope.disk != st.inventory || scope.writing || scope.representation != target.Representation || !slices.Equal(scope.shape.identities, shape.identities) {
 			return nil, retiredInventorySearch()
 		}
 		return scope, nil
+	}
+	if _, allocating := actor.inventoryAllocations[key]; allocating {
+		return nil, retiredInventorySearch()
 	}
 	if len(actor.inventoryScopes)+len(actor.inventoryAllocations) >= maxObservedInventoryScopes ||
 		st.inventoryScopeCount+st.inventoryRetiring+st.inventoryAllocating >= maxObservedInventoryTotalScopes || actor.inventoryScopes[key] != nil {
@@ -148,26 +231,22 @@ func (st *observedSearchStore) prepareInventoryScopeLocked(actor *observedSearch
 		actor.inventoryLimitedUntil = now.Add(observedSearchTTL)
 		return nil, errInventoryScopeLimit
 	}
-	identity, entries, err := inventoryScopeIdentity(key, target.Scope)
-	if err != nil {
+	scope := new(inventorySearchScope)
+	scope.key, scope.representation, scope.navigationKind = key, target.Representation, observedSearchNavigationKind(key)
+	scope.query, scope.shape, scope.disk = target.Scope, shape, st.inventory
+	if err := scope.bindIdentity(); err != nil {
 		return nil, err
 	}
-	if actor.inventoryTargets[identity] != nil || actor.inventoryAllocations[identity] != nil {
-		return nil, retiredInventorySearch()
-	}
-	scope := new(inventorySearchScope)
-	scope.key, scope.representation, scope.identity = key, target.Representation, identity
-	scope.identityScope, scope.navigationKind, scope.disk = entries, observedSearchNavigationKind(key), st.inventory
 	if actor.inventoryAllocations == nil {
-		actor.inventoryAllocations = make(map[inventoryIdentityScope]*inventorySearchScope)
+		actor.inventoryAllocations = make(map[observedSearchScopeKey]struct{})
 	}
-	actor.inventoryAllocations[identity] = scope
+	actor.inventoryAllocations[key] = struct{}{}
 	st.inventoryAllocating++
 	return scope, nil
 }
 
 func (st *observedSearchStore) releaseInventoryAllocationLocked(actor *observedSearchActor, scope *inventorySearchScope) {
-	delete(actor.inventoryAllocations, scope.identity)
+	delete(actor.inventoryAllocations, scope.key)
 	if len(actor.inventoryAllocations) == 0 {
 		actor.inventoryAllocations = nil
 	}
@@ -175,13 +254,18 @@ func (st *observedSearchStore) releaseInventoryAllocationLocked(actor *observedS
 }
 
 func (st *observedSearchStore) registerInventoryScopeLocked(actor *observedSearchActor, scope *inventorySearchScope, id uint64) {
-	scope.id, scope.deadline = id, time.Now().Add(observedSearchTTL)
+	scope.id, scope.firstRun, scope.deadline = id, st.inventorySerial+1, time.Now().Add(observedSearchTTL)
 	if actor.inventoryScopes == nil {
 		actor.inventoryScopes = make(map[observedSearchScopeKey]*inventorySearchScope)
 		actor.inventoryByID = make(map[uint64]*inventorySearchScope)
-		actor.inventoryTargets = make(map[inventoryIdentityScope]*inventorySearchScope)
+		actor.inventoryTargets = make(map[inventoryTargetKey]*inventorySearchScope)
 	}
-	actor.inventoryScopes[scope.key], actor.inventoryByID[id], actor.inventoryTargets[scope.identity] = scope, scope, scope
+	target := scope.targetKey()
+	scope.nextTarget = actor.inventoryTargets[target]
+	actor.inventoryScopes[scope.key], actor.inventoryByID[id], actor.inventoryTargets[target] = scope, scope, scope
+	if scope.exactPrefix == "" {
+		actor.inventoryWideTargets++
+	}
 	st.inventoryScopeCount++
 	st.inventoryReportVersion++
 }
@@ -210,7 +294,25 @@ func (st *observedSearchStore) inventoryErrorLocked(ctx context.Context, err err
 func (st *observedSearchStore) retireInventoryScopeLocked(actor *observedSearchActor, scope *inventorySearchScope) {
 	delete(actor.inventoryScopes, scope.key)
 	delete(actor.inventoryByID, scope.id)
-	delete(actor.inventoryTargets, scope.identity)
+	target := scope.targetKey()
+	if head := actor.inventoryTargets[target]; head == scope {
+		if scope.nextTarget == nil {
+			delete(actor.inventoryTargets, target)
+		} else {
+			actor.inventoryTargets[target] = scope.nextTarget
+		}
+	} else {
+		for prior := head; ; prior = prior.nextTarget {
+			if prior.nextTarget == scope {
+				prior.nextTarget = scope.nextTarget
+				break
+			}
+		}
+	}
+	scope.nextTarget = nil
+	if scope.exactPrefix == "" {
+		actor.inventoryWideTargets--
+	}
 	st.inventoryScopeCount--
 	st.inventoryReportVersion++
 	if scope.latest != nil {

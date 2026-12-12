@@ -130,9 +130,12 @@ func estateMeasureCold(b *testing.B, f *estatePerfFixture, profile estateBenchPr
 	runtime.ReadMemStats(&before)
 	b.StartTimer()
 	policy := profile.enable(b, f)
-	inventory, stop := f.attach(ctx, b, policy)
-	defer stop()
-	report := estatePerfWait(ctx, b, inventory, estateBenchRoutes(f, policy))
+	var report EstateInventoryReport
+	if policy != nil {
+		inventory, stop := f.attach(ctx, b, policy)
+		defer stop()
+		report = estatePerfWait(ctx, b, inventory, f.config.routes)
+	}
 	b.StopTimer()
 	runtime.GC()
 	runtime.ReadMemStats(&after)
@@ -146,6 +149,7 @@ func estateMeasureCold(b *testing.B, f *estatePerfFixture, profile estateBenchPr
 		estatePerfComplete(b, f, report, beforeCalls)
 		require.LessOrEqual(b, f.diskBytes(b), profile.search.MaxDiskBytes)
 	}
+	probeCalls := f.calls.loadForeground()
 	f.clearDiskCache()
 	var tails, sampled int
 	for _, route := range f.started {
@@ -183,7 +187,7 @@ func estateMeasureCold(b *testing.B, f *estatePerfFixture, profile estateBenchPr
 	} else {
 		require.Zero(b, tails+sampled)
 	}
-	require.Equal(b, calls, f.calls.load(), "search probes must stay local")
+	estatePerfRequireLocalTraffic(b, probeCalls, f.calls.loadForeground(), 0)
 	b.ReportMetric(float64(report.Pages), "pages/op")
 	b.ReportMetric(float64(calls.enumerate-beforeCalls.enumerate), "enumerate-calls/op")
 	b.ReportMetric(float64(calls.catalog-beforeCalls.catalog), "catalog-calls/op")
@@ -234,21 +238,22 @@ func BenchmarkHostEstateInventoryMixed(b *testing.B) {
 		defer retire()
 		policy := profile.enable(b, f)
 		beforeScan := f.calls.load()
-		inventory, stop := f.attach(ctx, b, policy)
-		defer stop()
-		report := estatePerfWait(ctx, b, inventory, estateBenchRoutes(f, policy))
 		if policy != nil {
+			inventory, stop := f.attach(ctx, b, policy)
+			defer stop()
+			report := estatePerfWait(ctx, b, inventory, f.config.routes)
 			estatePerfComplete(b, f, report, beforeScan)
 		}
 		traffic := newEstateBenchTraffic(ctx, b, search, f.started[1], estatePerfTail, estateBenchRareTail, policy != nil)
-		before := f.calls.load()
+		before := f.calls.loadForeground()
+		scheduled := f.calls.scheduled.catalog.Load()
 		cold, warm := newEstateBenchSamples(estateBenchWaves), newEstateBenchSamples(estateBenchWaves)
 		b.ReportAllocs()
 		b.ResetTimer()
 		estateBenchReadWaves(b, f, traffic, cold, true)
 		estateBenchReadWaves(b, f, traffic, warm, false)
 		b.StopTimer()
-		waves := 2 * estateBenchWaves
+		waves := uint64(2 * estateBenchWaves)
 		if f.cacheBytes != 0 {
 			warmHeap := estateBenchHeap()
 			f.disk.SetRowCacheBytes(0)
@@ -258,23 +263,16 @@ func BenchmarkHostEstateInventoryMixed(b *testing.B) {
 			uncached.report(b, "uncached-")
 			waves += estateBenchWaves
 		}
-		after := f.calls.load()
-		gets := after.get - before.get
-		require.EqualValues(b, waves, gets)
-		estateBenchRequireLocalTraffic(b, before, after)
+		after := f.calls.loadForeground()
+		scheduledCalls := f.calls.scheduled.catalog.Load() - scheduled
+		estatePerfRequireLocalTraffic(b, before, after, waves)
 		b.ReportMetric(float64(after.upstream()-before.upstream()), "upstream-calls/trial")
 		b.ReportMetric(float64(after.catalog-before.catalog), "catalog-calls/trial")
-		b.ReportMetric(float64(gets), "get-calls/trial")
+		b.ReportMetric(float64(scheduledCalls), "scheduled-catalog-calls/trial")
+		b.ReportMetric(float64(after.get-before.get), "get-calls/trial")
 		cold.report(b, "cold-")
 		warm.report(b, "warm-")
 	})
-}
-
-func estateBenchRoutes(f *estatePerfFixture, policy EstateInventoryPolicy) int {
-	if policy == nil {
-		return 0
-	}
-	return f.config.routes
 }
 
 func estateBenchReadWaves(b *testing.B, f *estatePerfFixture, traffic estateBenchTraffic, samples estateBenchSamples, cold bool) {
@@ -286,19 +284,6 @@ func estateBenchReadWaves(b *testing.B, f *estatePerfFixture, traffic estateBenc
 		}
 		traffic.wave(b, &reads, make(chan struct{}), wave, 1, 0, samples)
 	}
-}
-
-func estateBenchRequireLocalTraffic(b *testing.B, before, after estatePerfCounts) {
-	b.Helper()
-	// Get admits against the catalog, then validates the returned reference
-	// against a fresh catalog. Settled searches must fetch neither.
-	const catalogCallsPerGet = 2
-	require.Equal(b, catalogCallsPerGet*(after.get-before.get), after.catalog-before.catalog, "only exact Get fetches catalogs")
-	require.Equal(b, before.enumerate, after.enumerate)
-	require.Equal(b, before.native, after.native)
-	require.Equal(b, before.connection, after.connection)
-	require.Equal(b, before.scope, after.scope)
-	require.Equal(b, before.rejected, after.rejected)
 }
 
 const (

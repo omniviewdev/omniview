@@ -1,29 +1,24 @@
 # Configure background resource inventory
 
-The new shell's palette can find resources in already-started connections without first opening their list. Background inventory reads only provider, type, representation and scope combinations from the host's allowlist. The provider still has to support and authorize the read with the connection's own credentials. Installing a plugin, providing a palette hint or advertising a list verb does not allow background reads.
+The new shell's palette finds resources in started connections without first opening their lists. By default, background inventory follows the types and scopes registered in each connection's catalog. A type must support both enumeration and exact Get. Omniview never starts a connection for this work, and the provider must authorize every read with the connection's own credentials.
 
-The shipped Kubernetes policy covers Pods, Services, Deployments, ServiceAccounts, Namespaces and ClusterRoles. It does not include Secrets, ConfigMaps, Events, audit data or custom resources. Namespaced reads use one namespace per job. Discovering partitions lists the namespaces available to the connection, even if Namespaces are not enabled for search. A route that cannot enumerate namespace values does not fall back to an all-namespaces request.
+Newly registered types become searchable in the background without reconnecting or adding rules. Work is bounded, so results may take time to appear. An empty search result does not prove absence.
 
-Inventory indexes resource identity, names and search context, not resource bodies. Enumeration can transport resource bodies from the provider, so review what the chosen representation returns. A search does not call the provider. Choosing a result checks that exact resource again. An empty search result does not prove absence, even after an inventory read reaches the end of its cursor.
+The index stores resource identity, names and search context, not resource bodies. Enumeration may transport bodies from a provider; the index does not keep them. Typing a search does not call the provider. Choosing a result checks that exact resource again.
 
 The private index lives in `resource-inventory.session/index.db` under the instance state root. Only the authenticated window attachment that acquired an entry can search or resolve it. Closing or replacing the attachment withdraws its results immediately and queues disk cleanup. Omniview removes the index at shutdown and discards any crash residue on the next start, including when inventory is disabled. Files are restricted to the local OS user, not encrypted by Omniview.
 
 ## Disable or restrict inventory
 
-Restart Omniview with `OMNIVIEW_DISABLE_ESTATE_INVENTORY=1` to turn off all background inventory, including shipped rules. Alternatively, create `resource-inventory.yaml` in the instance's state root (beside `windows.json`) with:
+Restart Omniview with `OMNIVIEW_DISABLE_ESTATE_INVENTORY=1` to turn off all background inventory. Alternatively, create `resource-inventory.yaml` in the instance's state root (beside `windows.json`) with:
 
 ```yaml
 disabled: true
 ```
 
-The host reads the file on startup. Restart after each change. A missing file uses the shipped policy. A malformed file disables background inventory instead of falling back to defaults. Neither form of opt-out changes results from resource views you already opened in that window.
+The host reads the file on startup. Restart after each change. A missing file or a file with only tuning uses catalog defaults. A malformed file disables background inventory instead of falling back to defaults. Disabling inventory does not change results from resource views you already opened in that window.
 
-To turn off background reads for a single plugin, give it an empty list. Lists replace the shipped rules for that plugin; they do not append to them. Other plugins keep their existing rules.
-
-```yaml
-plugins:
-  kubernetes: []
-```
+If the file contains a `plugins:` mapping, it enables only the plugins listed with nonempty rules. An empty list denies that plugin; an omitted plugin is also denied. An empty mapping (`plugins: {}`) disables all background inventory. When upgrading with an explicit mapping, Omniview does not expand it to more types or plugins. With the old shipped defaults gone, unlisted plugins stop receiving background reads. Remove the mapping to use catalog defaults.
 
 ## Tune inventory limits
 
@@ -64,9 +59,9 @@ tuning:
   page_pace: 40ms
 ```
 
-## Author a reviewed rule
+## Restrict inventory to exact types and scopes
 
-Review the provider's data, cost and permissions before adding an exact rule under its plugin ID. Copy that plugin's native resource type, representation and query dimensions as published in its catalog. Do not add a plugin, type, or scope just because it supports enumeration. For example, this policy replaces the Kubernetes defaults with only Services in `default` and `checkout`:
+Rules are optional administrator restrictions, not setup for search. Use the provider's exact type, representation and query dimensions. This restricts inventory to Kubernetes Services in `default` and `checkout`:
 
 ```yaml
 plugins:
@@ -79,12 +74,10 @@ plugins:
         - {dimension: name, match: any}
 ```
 
-- `type` and `representation` are exact provider tokens, not patterns. List each type at most once, up to 32 types per plugin. No wildcard applies to plugin IDs or types.
+- `type` and `representation` are exact provider tokens, not patterns. An explicit restriction can list up to 32 distinct types per plugin. This limit does not apply to automatic discovery.
 - `scope` names every query dimension other than a discovered partition. For a dimensionless type use `scope: []`. Explicitly use `any` for query-only dimensions, and use `oneOf` with exactly one value for each fixed identity dimension.
 - `partition_by` names one identity dimension whose values the provider can discover on that connection. Omit its constraint to use the provider's available values, or constrain it with `oneOf` to use only matching values. An empty list discovers no resources. If the provider cannot supply values, the host does not scan that partitioned kind. To read a single namespace without discovery, omit `partition_by` and specify that namespace with `oneOf`.
-- New rules apply only to started connections with matching catalog support for enumeration and exact Get. They never start a connection or broaden its scope.
-
-Plugin authors can give administrators a reviewed rule for their plugin using this same format. Approval lives in the host instance's file, not in a plugin bundle or its UI. No new SDK capability is required.
+- Rules apply only to started connections with matching enumeration and exact Get support. They never start a connection or broaden its scope.
 
 ## Native and browser ownership
 

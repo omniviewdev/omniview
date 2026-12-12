@@ -1,5 +1,5 @@
-// Package estatepolicy loads the host administrator's startup allowlist for
-// background resource inventory. A plugin's catalog only corroborates support.
+// Package estatepolicy loads optional host restrictions and resource bounds for
+// background inventory. Without restrictions, acquisition follows provider catalogs.
 package estatepolicy
 
 import (
@@ -15,23 +15,19 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-
-	_ "embed"
 )
 
 const (
 	FileName       = "resource-inventory.yaml"
 	maxPolicyBytes = 64 << 10
 	maxPlugins     = 64
+	maxRules       = 32
 	maxTokenBytes  = 1024
 	mebibyte       = 1 << 20
 )
 
 // ErrDisabled means the administrator left no background acquisition enabled.
 var ErrDisabled = errors.New("background resource inventory disabled")
-
-//go:embed kubernetes.yaml
-var reviewedPolicy []byte
 
 type document struct {
 	Disabled bool              `yaml:"disabled"`
@@ -46,7 +42,7 @@ type rule struct {
 	Scope          resourcev2.QueryScope `yaml:"scope"`
 }
 
-// Config contains the reviewed acquisition policy and private resource bounds.
+// Config contains the acquisition policy and private resource bounds.
 type Config struct {
 	Policy      resource.EstateInventoryPolicy
 	Search      resource.EstateSearchOptions
@@ -55,7 +51,7 @@ type Config struct {
 
 func defaultConfig() Config {
 	return Config{
-		Policy: nil,
+		Policy: func(string) []resource.EstateInventoryRule { return nil },
 		Search: resource.EstateSearchOptions{
 			MaxDiskBytes: resource.DefaultEstateDiskBytes, MaxOwnerBytes: 0, MaxCacheBytes: resource.DefaultEstateCacheBytes,
 		},
@@ -67,10 +63,10 @@ func defaultConfig() Config {
 	}
 }
 
-// Load reads only the opened instance state root. An absent file uses the
-// reviewed policy; a malformed file disables acquisition instead of falling
-// back to a potentially broader policy. A supplied plugin list replaces its
-// default, including when the list is empty. The result is immutable.
+// Load reads only the opened instance state root. Without a plugins mapping,
+// acquisition uses the catalog. A supplied mapping restricts acquisition to its
+// nonempty lists; both omitted plugins and empty lists are denied. A malformed
+// file disables acquisition instead of falling back to a broader policy.
 // ErrDisabled reports intentional opt-out, not a configuration failure.
 func Load(root fs.FS, disabled bool) (Config, error) {
 	if disabled {
@@ -81,42 +77,35 @@ func Load(root fs.FS, disabled bool) (Config, error) {
 		return Config{}, err
 	}
 	cfg := defaultConfig()
-	var local map[string][]resource.EstateInventoryRule
-	if localData != nil {
-		override, compileErr := decode(localData)
-		if compileErr != nil {
-			return Config{}, fmt.Errorf("%s: %w", FileName, compileErr)
-		}
-		if override.Disabled {
-			return Config{}, ErrDisabled
-		}
-		if err = applyTuning(&cfg, override.Tuning); err != nil {
-			return Config{}, fmt.Errorf("%s: %w", FileName, err)
-		}
-		local, err = compile(override.Plugins)
-		if err != nil {
-			return Config{}, fmt.Errorf("%s: %w", FileName, err)
-		}
+	if localData == nil {
+		return cfg, nil
 	}
-	builtIn, err := decode(reviewedPolicy)
+	override, err := decode(localData)
 	if err != nil {
-		return Config{}, fmt.Errorf("reviewed inventory policy: %w", err)
+		return Config{}, fmt.Errorf("%s: %w", FileName, err)
 	}
-	rules, err := compile(builtIn.Plugins)
+	if override.Disabled {
+		return Config{}, ErrDisabled
+	}
+	if err = applyTuning(&cfg, override.Tuning); err != nil {
+		return Config{}, fmt.Errorf("%s: %w", FileName, err)
+	}
+	if override.Plugins == nil {
+		return cfg, nil
+	}
+	rules, err := compile(override.Plugins)
 	if err != nil {
-		return Config{}, fmt.Errorf("reviewed inventory policy: %w", err)
-	}
-	for plugin, override := range local {
-		if len(override) == 0 {
-			delete(rules, plugin)
-		} else {
-			rules[plugin] = override
-		}
+		return Config{}, fmt.Errorf("%s: %w", FileName, err)
 	}
 	if len(rules) == 0 {
 		return Config{}, ErrDisabled
 	}
-	cfg.Policy = func(plugin string) []resource.EstateInventoryRule { return rules[plugin] }
+	cfg.Policy = func(plugin string) []resource.EstateInventoryRule {
+		if selected, ok := rules[plugin]; ok {
+			return selected
+		}
+		return []resource.EstateInventoryRule{}
+	}
 	return cfg, nil
 }
 
@@ -154,7 +143,7 @@ func decode(data []byte) (document, error) {
 		return document{}, errors.New("inventory policy must contain only one document")
 	}
 	// Decoding into bool and map fields silently treats explicit null as absent.
-	// An unfinished opt-out must never restore the shipped rules.
+	// An unfinished opt-out must never restore automatic acquisition.
 	fields := root.Content[0].Content
 	for i := 0; i < len(fields); i += 2 {
 		switch fields[i].Value {
@@ -234,8 +223,11 @@ func compile(plugins map[string][]rule) (map[string][]resource.EstateInventoryRu
 	}
 	out := make(map[string][]resource.EstateInventoryRule, len(plugins))
 	for plugin, selected := range plugins {
-		if !exactToken(plugin) || selected == nil || len(selected) > resource.MaxEstateInventoryRulesPerPlugin {
-			return nil, fmt.Errorf("each exact plugin ID needs a list of at most %d inventory rules", resource.MaxEstateInventoryRulesPerPlugin)
+		if !exactToken(plugin) || selected == nil || len(selected) > maxRules {
+			return nil, fmt.Errorf("each exact plugin ID needs a list of at most %d inventory rules", maxRules)
+		}
+		if len(selected) == 0 {
+			continue
 		}
 		types := make(map[string]struct{}, len(selected))
 		rules := make([]resource.EstateInventoryRule, 0, len(selected))

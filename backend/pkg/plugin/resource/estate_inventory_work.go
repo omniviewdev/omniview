@@ -49,7 +49,7 @@ func (s *EstateInventory) acquirePage(ctx context.Context, batch *estateInventor
 	}
 	resolved := job.scope.resolved
 	if result.run == nil {
-		result.run, result.err = c.beginInventorySearch(ctx, pluginID, resolved.Target, batch.admission, job.scope.stamp, job.scope.kindName, batch.window.epoch, job.scope.proof)
+		result.run, result.err = c.beginInventorySearch(ctx, pluginID, resolved.Target, batch.admission, job.scope.stamp, job.scope.kindName, batch.window.epoch, job.scope.proof, job.scope.shape)
 		if result.err != nil {
 			return result
 		}
@@ -113,10 +113,16 @@ func (s *EstateInventory) complete(batch *estateInventoryBatch, job *estateInven
 func (s *EstateInventory) parkLaneLocked(lane *estateInventoryLane) {
 	lane.stopped = true
 	s.saturatedUntil = time.Time{}
+	var turn estateInventoryTypeTurn
+	var cold estateInventoryColdCoverage
+	var mark estateInventoryCatalogMark
 	for _, batch := range lane.batches {
 		batch.window.saturatedUntil = time.Time{}
 		batch.planner.state = estateInventoryPartial
 		batch.refresh = time.Time{}
+		batch.typeTurn = turn
+		batch.cold = cold
+		batch.catalog.mark = mark
 		s.revokeBatchLocked(batch)
 		s.ctrl.markEstateInventoryLimited(batch.window.principal, batch.window.epoch)
 	}
@@ -128,7 +134,7 @@ func (s *EstateInventory) revokeBatchLocked(batch *estateInventoryBatch) {
 	s.dropBatchScopesLocked(batch, nil)
 }
 
-func (s *EstateInventory) dropBatchScopesLocked(batch *estateInventoryBatch, selected func(estateInventoryScopeKey) bool) {
+func (s *EstateInventory) dropBatchScopesLocked(batch *estateInventoryBatch, selected func(*inventorySearchScope) bool) {
 	w := batch.window
 	st := &s.ctrl.searchObservations
 	st.mu.Lock()
@@ -138,31 +144,33 @@ func (s *EstateInventory) dropBatchScopesLocked(batch *estateInventoryBatch, sel
 		return
 	}
 	st.dropInventoryScopesLocked(actor, func(scope *inventorySearchScope) bool {
-		return scope.key.routeKey() == batch.lane.key && (selected == nil || selected(scope.planKey()))
+		return scope.key.routeKey() == batch.lane.key && (selected == nil || selected(scope))
 	})
 }
 
 func (s *EstateInventory) finishBatchLocked(batch *estateInventoryBatch, now time.Time) {
-	if batch.refresh.IsZero() && batch.planner.state == estateInventoryIdle && !slices.ContainsFunc(batch.jobs, func(j *estateInventoryJob) bool {
-		return j.state == estateInventoryPending || j.state == estateInventoryRunning
-	}) {
-		batch.refresh = now.Add(estateInventoryRefresh)
+	if batch.refresh.IsZero() && batch.planner.state == estateInventoryIdle && !batch.hasScopeWork() {
+		if (batch.typeTurn.remaining != 0 || batch.cold.pending()) && !s.pressureUntilLocked(batch.window).After(now) {
+			batch.refresh = now
+		} else {
+			batch.refresh = now.Add(estateInventoryRefresh)
+		}
 	}
 }
 
 func (s *EstateInventory) completePlanLocked(batch *estateInventoryBatch, result estateInventoryResult, now time.Time) {
 	j := &batch.planner
+	if result.err == nil && result.plan.catalog.stamp.changes < batch.catalog.changed {
+		result.err = errEstateInventoryReset
+	}
 	if result.err == nil {
-		s.replaceScopesLocked(batch, result.plan)
-		if batch.partitionCursors == nil {
-			batch.partitionCursors = result.plan.cursors
-		} else {
-			maps.Copy(batch.partitionCursors, result.plan.cursors)
+		if result.plan.recheck {
+			s.reconcilePlanLocked(batch, &result.plan, now)
+		} else if !result.plan.unchanged {
+			s.installPlanLocked(batch, &result.plan)
 		}
 		j.state = estateInventoryIdle
-		if len(batch.jobs) == 0 {
-			batch.refresh = now.Add(estateInventoryRefresh)
-		}
+		s.finishBatchLocked(batch, now)
 		return
 	}
 	code := estateInventoryErrorCode(result.err)
@@ -172,12 +180,23 @@ func (s *EstateInventory) completePlanLocked(batch *estateInventoryBatch, result
 		s.enqueueLocked(j, now.Add(estateInventoryBackoff<<(j.resets-1)))
 		return
 	}
-	if !errors.Is(result.err, errInventoryStorage) && s.retryLocked(j, now, code) {
-		return
+	if !errors.Is(result.err, errInventoryStorage) {
+		if s.retryLocked(j, now, code) {
+			return
+		}
+		if sourceTransientError(code) && batch.catalogCheckPreservesPlan() {
+			// Retry at the next catalog interval without replacing the scan.
+			batch.catalog.checkAt = now.Add(estateInventoryCatalogInterval)
+			j.state = estateInventoryIdle
+			s.finishBatchLocked(batch, now)
+			return
+		}
 	}
 	j.state = estateInventoryPartial
 	if _, denied := sourceFailureClass(result.err); denied {
 		j.state = estateInventoryDenied
+		var mark estateInventoryCatalogMark
+		batch.catalog.mark = mark
 		s.revokeBatchLocked(batch)
 	}
 	if j.state == estateInventoryPartial {
@@ -186,7 +205,80 @@ func (s *EstateInventory) completePlanLocked(batch *estateInventoryBatch, result
 	batch.refresh = now.Add(estateInventoryRefresh)
 }
 
+func (s *EstateInventory) reconcilePlanLocked(batch *estateInventoryBatch, plan *estateInventoryPlan, now time.Time) {
+	s.retirePlanScopesLocked(batch, plan.retired)
+	if len(plan.invalidJobs) == 0 {
+		return
+	}
+	batch.jobs = slices.DeleteFunc(batch.jobs, func(job *estateInventoryJob) bool {
+		if !slices.Contains(plan.invalidJobs, job) {
+			return false
+		}
+		job.closeRun()
+		return true
+	})
+	s.scopes -= len(plan.invalidJobs)
+	batch.window.scopes -= len(plan.invalidJobs)
+	batch.denied += plan.denied
+	if partial := len(plan.invalidJobs) - plan.denied; partial != 0 {
+		batch.partial += partial
+		s.ctrl.markEstateInventoryLimited(batch.window.principal, batch.window.epoch)
+	}
+	if !batch.hasScopeWork() {
+		batch.refresh = now
+	}
+}
+
+func (s *EstateInventory) retirePlanScopesLocked(batch *estateInventoryBatch, retired map[*inventorySearchScope]struct{}) {
+	if len(retired) != 0 {
+		s.dropBatchScopesLocked(batch, func(scope *inventorySearchScope) bool {
+			_, drop := retired[scope]
+			return drop
+		})
+	}
+}
+
+func (s *EstateInventory) installPlanLocked(batch *estateInventoryBatch, plan *estateInventoryPlan) {
+	previous := batch.catalog.mark
+	changed := previous != plan.catalog
+	if changed && previous.stamp == plan.catalog.stamp && plan.catalog.fingerprinted {
+		// Equal revisions do not attest to this owner's descriptor shape.
+		s.revokeBatchLocked(batch)
+		plan.retired = nil
+	}
+	if !changed && (batch.typeTurn.remaining != 0 || batch.cold.pending()) {
+		plan.partial += batch.partial
+		plan.denied += batch.denied
+		for _, prior := range batch.jobs {
+			switch prior.state {
+			case estateInventoryDenied:
+				plan.denied++
+			case estateInventoryPartial:
+				plan.partial++
+			case estateInventoryIdle, estateInventoryPending, estateInventoryRunning, estateInventoryExhausted:
+			}
+		}
+	}
+	s.replaceScopesLocked(batch, *plan)
+	batch.catalog.mark = plan.catalog
+	batch.refresh = time.Time{}
+	if changed {
+		batch.replans = 0
+	}
+	batch.typeTurn = plan.typeTurn
+	batch.cold = plan.cold
+	for _, kind := range plan.retiredCursors {
+		delete(batch.partitionCursors, kind)
+	}
+	if batch.partitionCursors == nil {
+		batch.partitionCursors = plan.cursors
+	} else {
+		maps.Copy(batch.partitionCursors, plan.cursors)
+	}
+}
+
 func (s *EstateInventory) replaceScopesLocked(batch *estateInventoryBatch, plan estateInventoryPlan) {
+	s.retirePlanScopesLocked(batch, plan.retired)
 	var old map[estateInventoryScopeKey]*estateInventoryJob
 	if len(batch.jobs) != 0 {
 		old = make(map[estateInventoryScopeKey]*estateInventoryJob, len(batch.jobs))
@@ -208,7 +300,7 @@ func (s *EstateInventory) replaceScopesLocked(batch *estateInventoryBatch, plan 
 		}
 		job := new(estateInventoryJob)
 		job.scope = scope
-		if prior != nil && prior.scope.stamp == scope.stamp {
+		if prior != nil && prior.scope.stamp == scope.stamp && slices.Equal(prior.scope.shape.identities, scope.shape.identities) {
 			job.refreshLimit = max(prior.lastAdmitted, prior.refreshLimit)
 		}
 		s.enqueueLocked(job, time.Time{})
@@ -217,9 +309,6 @@ func (s *EstateInventory) replaceScopesLocked(batch *estateInventoryBatch, plan 
 		batch.window.scopes++
 	}
 	clear(batch.jobs[len(batch.jobs):cap(batch.jobs)])
-	if len(plan.retired) != 0 {
-		s.dropBatchScopesLocked(batch, func(key estateInventoryScopeKey) bool { return slices.Contains(plan.retired, key) })
-	}
 	if batch.partial != 0 {
 		s.ctrl.markEstateInventoryLimited(batch.window.principal, batch.window.epoch)
 	}
@@ -227,7 +316,7 @@ func (s *EstateInventory) replaceScopesLocked(batch *estateInventoryBatch, plan 
 
 func (s *EstateInventory) failScopeLocked(batch *estateInventoryBatch, job *estateInventoryJob, result estateInventoryResult, now time.Time) {
 	if _, denied := sourceFailureClass(result.err); denied {
-		s.dropBatchScopesLocked(batch, func(key estateInventoryScopeKey) bool { return key == job.scope.key })
+		s.dropBatchScopesLocked(batch, func(scope *inventorySearchScope) bool { return scope.planKey() == job.scope.key })
 		job.state = estateInventoryDenied
 		return
 	}
@@ -267,6 +356,7 @@ func (s *EstateInventory) resetScopeLocked(batch *estateInventoryBatch, job *est
 			return false
 		}
 		batch.replans++
+		batch.typeTurn.remaining = 0
 		s.enqueuePlanLocked(batch, now.Add(estateInventoryBackoff<<(batch.replans-1)))
 		return true
 	}

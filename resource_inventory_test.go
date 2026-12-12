@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -18,8 +19,10 @@ func TestResourceInventoryHostSessionReplacesResidueOrLeavesNoIndex(t *testing.T
 		name, policy, disabled string
 		active                 bool
 	}{
+		{name: "automatic without config", active: true},
 		{name: "tuned", policy: "tuning: {disk_budget_mib: 16, hot_cache_mib: 0}", disabled: "", active: true},
 		{name: "env opt out", policy: "{}", disabled: "1", active: false},
+		{name: "empty explicit restriction", policy: "plugins: {}", active: false},
 		{name: "malformed tuning", policy: "tuning: {page_size: fast}", disabled: "", active: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -27,7 +30,9 @@ func TestResourceInventoryHostSessionReplacesResidueOrLeavesNoIndex(t *testing.T
 			state, err := appstate.New(appstate.WithRoot(t.TempDir()))
 			require.NoError(t, err)
 			defer state.Close()
-			require.NoError(t, state.RootDir().WriteFile(estatepolicy.FileName, []byte(tc.policy), 0o600))
+			if tc.policy != "" {
+				require.NoError(t, state.RootDir().WriteFile(estatepolicy.FileName, []byte(tc.policy), 0o600))
+			}
 			file, _, err := state.OpenEstateInventoryFile()
 			require.NoError(t, err)
 			_, err = file.WriteString("crash residue")
@@ -36,7 +41,7 @@ func TestResourceInventoryHostSessionReplacesResidueOrLeavesNoIndex(t *testing.T
 
 			log := logging.NewNop()
 			ctrl := resource.NewController(log, nil, state.PluginStore, nil)
-			attach, shutdown := configureResourceInventory(state, ctrl, log)
+			attach, shutdown := openResourceInventory(state, ctrl, log)
 			sessionDir := filepath.Join(state.Root(), "resource-inventory.session")
 			if !tc.active {
 				require.Nil(t, attach)
@@ -53,4 +58,22 @@ func TestResourceInventoryHostSessionReplacesResidueOrLeavesNoIndex(t *testing.T
 			require.NoDirExists(t, sessionDir)
 		})
 	}
+}
+
+func TestInventorySetupNeverWaitsOnForeground(t *testing.T) {
+	release := make(chan struct{})
+	stopped := make(chan struct{})
+	attach, shutdown := startInventorySetup(func() (inventoryAttach, func()) {
+		<-release
+		return nil, func() { close(stopped) }
+	})
+	_, err := attach(t.Context())
+	require.ErrorIs(t, err, resource.ErrInventorySetupPending)
+	close(release)
+	shutdown()
+	<-stopped
+	detach, err := attach(context.Background())
+	require.ErrorIs(t, err, resource.ErrInventoryDisabled)
+	require.Nil(t, detach)
+	shutdown()
 }

@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -122,7 +123,7 @@ func TestCatalogBindingMetadataChurnPreservesAuthority(t *testing.T) {
 	request := bindingTestRequest()
 	first, err := ctrl.ResolveTarget(testInvocationContext(), "p1", request)
 	require.NoError(t, err)
-	disk := authorityDiskBytes(t, ctrl)
+	disk := authorityDiskBytes(t, ctrl, request.Route.Connection)
 	catalog = bindingTestCatalog(t, epoch, "native-2-CRD-added", "hintA")
 	other := catalog.Types[0]
 	other.Type = "new-crd"
@@ -137,7 +138,7 @@ func TestCatalogBindingMetadataChurnPreservesAuthority(t *testing.T) {
 	third, err := ctrl.ResolveTarget(testInvocationContext(), "p1", request)
 	require.NoError(t, err)
 	require.Equal(t, first.Target.Authority, third.Target.Authority)
-	requireCurrentAuthoritySurvivesRestart(t, ctrl, request.Route, catalog, third.Target.Authority, authorityDiskBytes(t, ctrl))
+	requireCurrentAuthoritySurvivesRestart(t, ctrl, request.Route, catalog, third.Target.Authority, authorityDiskBytes(t, ctrl, request.Route.Connection))
 	require.NotEmpty(t, disk)
 }
 
@@ -206,7 +207,7 @@ func TestCatalogBindingBlockedOldCatalogCannotRevertNewBinding(t *testing.T) {
 	require.Equal(t, "RESET_REQUIRED", requireAppError(t, err).Code)
 	fresh, err := ctrl.ResolveTarget(testInvocationContext(), "p1", request)
 	require.NoError(t, err)
-	disk := authorityDiskBytes(t, ctrl)
+	disk := authorityDiskBytes(t, ctrl, request.Route.Connection)
 	unblock.Do(func() { close(release) })
 	select {
 	case err := <-finished:
@@ -241,7 +242,7 @@ func TestCatalogBindingUniqueReturnAndRetiredEpochRejection(t *testing.T) {
 		authorities = append(authorities, fresh.Target.Authority)
 	}
 	current := catalog
-	disk := authorityDiskBytes(t, ctrl)
+	disk := authorityDiskBytes(t, ctrl, request.Route.Connection)
 	catalog = a
 	_, err = ctrl.ResolveTarget(testInvocationContext(), "p1", request)
 	require.Equal(t, "RESET_REQUIRED", requireAppError(t, err).Code)
@@ -257,7 +258,7 @@ func TestCatalogBindingInvalidRevisionFailsClosed(t *testing.T) {
 			registerMockPlugin(ctrl, "p1", &bindingTestProvider{mockProvider: &mockProvider{}, catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }})
 			route := bindingTestRequest().Route
 			generation := ctrl.plugins["p1"]
-			_, err := ctrl.observeCatalogBinding(testInvocationContext(), "p1", route, catalog, catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: route.Connection}}, nil)
+			_, err := ctrl.resolveCatalogAuthoritySet(testInvocationContext(), "p1", route, catalog, catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: route.Connection}}, nil)
 			require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
 			require.Empty(t, generation.catalogBindings)
 			require.Empty(t, ctrl.finite.authorities)
@@ -279,15 +280,306 @@ func TestCatalogBindingRetiredProofLimitNeverEvicts(t *testing.T) {
 		state.retired[fmt.Sprintf("retired-%d", i)] = struct{}{}
 	}
 	generation.catalogBindings[request.Route.Connection] = state
-	disk := authorityDiskBytes(t, ctrl)
+	disk := authorityDiskBytes(t, ctrl, request.Route.Connection)
 	catalog = bindingTestCatalog(t, bindingTestEpoch(t), "nativeB", "hintA")
 	_, err = ctrl.ResolveTarget(testInvocationContext(), "p1", request)
 	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
 	after := generation.catalogBindings[request.Route.Connection]
 	require.Equal(t, state.active, after.active)
 	require.Len(t, after.retired, maxAuthorityBindings-1)
-	require.Equal(t, disk, authorityDiskBytes(t, ctrl))
+	require.Equal(t, disk, authorityDiskBytes(t, ctrl, request.Route.Connection))
 	require.Zero(t, generation.sourceEpoch[request.Route.Connection])
+}
+
+type authorityRemovalGate struct {
+	authorityFileStore
+	target      string
+	beforeGuard bool
+	entered     chan struct{}
+	release     chan struct{}
+}
+
+func (g authorityRemovalGate) Stat(path string) (fs.FileInfo, error) {
+	if g.beforeGuard && g.target == path {
+		close(g.entered)
+		<-g.release
+	}
+	return g.authorityFileStore.Stat(path)
+}
+
+func (g authorityRemovalGate) Remove(path string) error {
+	if !g.beforeGuard && g.target == path {
+		close(g.entered)
+		<-g.release
+	}
+	return g.authorityFileStore.Remove(path)
+}
+
+func TestCatalogAuthorityReturnAcrossRemovalFence(t *testing.T) {
+	t.Run("staging permits a superseding observation", func(t *testing.T) {
+		testCatalogAuthorityReturnAcrossRemovalFence(t, true)
+	})
+	t.Run("namespace mutation excludes an unchanged plan", func(t *testing.T) {
+		testCatalogAuthorityReturnAcrossRemovalFence(t, false)
+	})
+}
+
+func testCatalogAuthorityReturnAcrossRemovalFence(t *testing.T, beforeGuard bool) {
+	t.Helper()
+	ctrl, _ := newTestControllerWithEmitter(t)
+	epoch := bindingTestEpoch(t)
+	original := bindingTestCatalog(t, epoch, "original", "hint")
+	withdrawn := bindingTestCatalog(t, epoch, "withdrawn", "hint")
+	withdrawn.Types = []resourcev2.ResourceType{}
+	catalog := original
+	registerMockPlugin(ctrl, "p1", &bindingTestProvider{mockProvider: &mockProvider{}, catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		return catalog, nil
+	}})
+	request := bindingTestRequest()
+	ctx := testInvocationContext()
+	initial, err := ctrl.ResolveTarget(ctx, "p1", request)
+	require.NoError(t, err)
+	initialDisk := authorityDiskBytes(t, ctrl, request.Route.Connection)
+	resolver := ctrl.finite.authorities["p1"]
+	gate := authorityRemovalGate{
+		authorityFileStore: resolver.root, target: authorityRoutePath(authorityConnection{"p1", request.Route.Connection}),
+		beforeGuard: beforeGuard, entered: make(chan struct{}), release: make(chan struct{}),
+	}
+	resolver.root = gate
+	resume := sync.OnceFunc(func() { close(gate.release) })
+	defer resume()
+
+	catalog = withdrawn
+	removed := make(chan error, 1)
+	go func() {
+		_, _, observeErr := ctrl.ObserveCatalog(ctx, "p1", request.Route)
+		removed <- observeErr
+	}()
+	select {
+	case <-gate.entered:
+	case observeErr := <-removed:
+		t.Fatalf("withdrawal did not reach removal: %v", observeErr)
+	case <-time.After(time.Second):
+		t.Fatal("withdrawal did not reach removal")
+	}
+	catalog = original
+	type result struct {
+		authority string
+		err       error
+	}
+	returned := make(chan result, 1)
+	go func() {
+		admission, restored, acquireErr := ctrl.routeCatalog(ctx, "p1", request.Route)
+		if acquireErr != nil {
+			returned <- result{authority: "", err: acquireErr}
+			return
+		}
+		var expected *observedSearchCatalog
+		if !beforeGuard {
+			ctrl.pluginsMu.RLock()
+			stamp := admission.generation.catalogBindings[request.Route.Connection].stamp()
+			ctrl.pluginsMu.RUnlock()
+			expected = &stamp
+		}
+		set, resolveErr := ctrl.resolveCatalogAuthoritySet(ctx, "p1", request.Route, restored, admission, expected)
+		returned <- result{set.byType[request.Type].Authority, resolveErr}
+	}()
+	var attempt result
+	select {
+	case attempt = <-returned:
+	case <-time.After(time.Second):
+		t.Fatal("catalog read waited on a parked authority write")
+	}
+	resume()
+	var removalErr error
+	select {
+	case removalErr = <-removed:
+	case <-time.After(time.Second):
+		t.Fatal("authority write did not finish")
+	}
+	if beforeGuard {
+		require.NoError(t, attempt.err)
+		require.Equal(t, initial.Target.Authority, attempt.authority)
+		require.ErrorIs(t, removalErr, errCatalogRevisionChanged)
+		requireCurrentAuthoritySurvivesRestart(t, ctrl, request.Route, original, attempt.authority, initialDisk)
+		return
+	}
+	require.ErrorIs(t, attempt.err, errAuthorityCatalogConflict)
+	require.NoError(t, removalErr)
+	replacement, err := ctrl.ResolveTarget(ctx, "p1", request)
+	require.NoError(t, err)
+	require.NotEqual(t, initial.Target.Authority, replacement.Target.Authority)
+	disk := authorityDiskBytes(t, ctrl, request.Route.Connection)
+	requireCurrentAuthoritySurvivesRestart(t, ctrl, request.Route, original, replacement.Target.Authority, disk)
+}
+
+func TestCatalogAuthorityForegroundWaitHonorsAdmissionDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		atSync       bool
+		nativeRebind bool
+	}{
+		{name: "commit fence held through directory sync", atSync: true},
+		{name: "route writer staging"},
+		{name: "native retirement waiting for writer", nativeRebind: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testCatalogAuthorityForegroundWaitHonorsAdmissionDeadline(t, tc.atSync, tc.nativeRebind)
+		})
+	}
+}
+
+func testCatalogAuthorityForegroundWaitHonorsAdmissionDeadline(t *testing.T, atSync, nativeRebind bool) {
+	t.Helper()
+	ctrl, _ := newTestControllerWithEmitter(t)
+	epoch := bindingTestEpoch(t)
+	original := bindingTestCatalog(t, epoch, "original", "hint")
+	withdrawn := bindingTestCatalog(t, epoch, "withdrawn", "hint")
+	withdrawn.Types = []resourcev2.ResourceType{}
+	var catalog atomic.Pointer[resourcev2.Catalog]
+	var catalogCalls atomic.Int32
+	catalog.Store(&original)
+	registerMockPlugin(ctrl, "p1", &bindingTestProvider{mockProvider: &mockProvider{}, catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalogCalls.Add(1)
+		return *catalog.Load(), nil
+	}})
+
+	request, ctx := bindingTestRequest(), testInvocationContext()
+	first, err := ctrl.ResolveTarget(ctx, "p1", request)
+	require.NoError(t, err)
+	oldDisk := authorityDiskBytes(t, ctrl, request.Route.Connection)
+	resolver := ctrl.finite.authorities["p1"]
+	store := resolver.root
+	entered, release := make(chan struct{}), make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	if atSync {
+		park := sync.OnceFunc(func() { close(entered); <-release })
+		resolver.root = &authorityStoreFault{authorityFileStore: store, beforeOpen: func(name string) {
+			if name == authorityRouteDir {
+				park()
+			}
+		}}
+	} else {
+		resolver.root = authorityRemovalGate{
+			authorityFileStore: store, target: authorityRoutePath(authorityConnection{"p1", request.Route.Connection}),
+			beforeGuard: true, entered: entered, release: release,
+		}
+	}
+	var pending sync.WaitGroup
+	defer func() { resume(); pending.Wait() }()
+
+	catalog.Store(&withdrawn)
+	written := make(chan error, 1)
+	pending.Go(func() {
+		_, _, observeErr := ctrl.ObserveCatalog(ctx, "p1", request.Route)
+		written <- observeErr
+	})
+	select {
+	case <-entered:
+	case err = <-written:
+		t.Fatalf("writer stopped before reaching the gate: %v", err)
+	case <-time.After(time.Second):
+		t.Fatal("writer did not reach the gate")
+	}
+
+	if nativeRebind {
+		rotated := bindingTestCatalog(t, bindingTestEpoch(t), "rotated", "hint")
+		catalog.Store(&rotated)
+	}
+	calls := catalogCalls.Load()
+	waitCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	admitted := make(chan error, 1)
+	pending.Go(func() {
+		_, _, admitErr := ctrl.admitConnectionCatalog(waitCtx, "p1", request.Route)
+		admitted <- admitErr
+	})
+	select {
+	case err = <-admitted:
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Equal(t, calls+1, catalogCalls.Load(), "foreground admission fetched the catalog before its deadline")
+	case <-time.After(time.Second):
+		t.Fatal("foreground admission waited for the writer after its deadline")
+	}
+
+	// Expiring the waiter must never release either of the writer's locks.
+	resume()
+	select {
+	case err = <-written:
+	case <-time.After(time.Second):
+		t.Fatal("writer did not complete after release")
+	}
+	resolver.root = store
+	if nativeRebind {
+		require.Equal(t, scopeCodeResetRequired, resourcev2.ErrorCode(err))
+		require.Equal(t, oldDisk, authorityDiskBytes(t, ctrl, request.Route.Connection), "the expired rebind fenced the staging writer")
+		_, _, err = ctrl.admitConnectionCatalog(ctx, "p1", request.Route)
+		require.NoError(t, err)
+	} else {
+		require.NoError(t, err)
+		require.Empty(t, authorityDiskBytes(t, ctrl, request.Route.Connection))
+		catalog.Store(&original)
+	}
+	replacement, err := ctrl.ResolveTarget(ctx, "p1", request)
+	require.NoError(t, err)
+	require.NotEqual(t, first.Target.Authority, replacement.Target.Authority)
+}
+
+func TestCatalogBindingReservesCapacityDuringDurableRetirement(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	initial := bindingTestCatalog(t, bindingTestEpoch(t), "initial", "hint")
+	rotated := bindingTestCatalog(t, bindingTestEpoch(t), "rotated", "hint")
+	var replacement atomic.Bool
+	registerMockPlugin(ctrl, "p1", &bindingTestProvider{mockProvider: &mockProvider{}, catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		if replacement.Load() {
+			return rotated, nil
+		}
+		return initial, nil
+	}})
+	first, peer := bindingTestRequest(), bindingTestRequest()
+	peer.Route.Connection = "peer"
+	ctx := testInvocationContext()
+	_, err := ctrl.ResolveTarget(ctx, "p1", first)
+	require.NoError(t, err)
+	_, err = ctrl.ResolveTarget(ctx, "p1", peer)
+	require.NoError(t, err)
+	generation := ctrl.plugins["p1"]
+	state := generation.catalogBindings[first.Route.Connection]
+	state.retired = make(map[string]struct{}, maxAuthorityBindings-3)
+	for i := range maxAuthorityBindings - 3 {
+		state.retired[fmt.Sprintf("retired-%d", i)] = struct{}{}
+	}
+	generation.catalogBindings[first.Route.Connection] = state
+	resolver := ctrl.finite.authorities["p1"]
+	gate := authorityRemovalGate{
+		authorityFileStore: resolver.root, target: authorityRoutePath(authorityConnection{"p1", first.Route.Connection}),
+		entered: make(chan struct{}), release: make(chan struct{}),
+	}
+	resolver.root = gate
+	resume := sync.OnceFunc(func() { close(gate.release) })
+	defer resume()
+	replacement.Store(true)
+	done := make(chan error, 1)
+	go func() {
+		_, resolveErr := ctrl.ResolveTarget(ctx, "p1", first)
+		done <- resolveErr
+	}()
+	select {
+	case <-gate.entered:
+	case <-time.After(time.Second):
+		t.Fatal("first binding did not reach durable retirement")
+	}
+	peerDisk := authorityDiskBytes(t, ctrl, peer.Route.Connection)
+	_, err = ctrl.ResolveTarget(ctx, "p1", peer)
+	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
+	require.Equal(t, peerDisk, authorityDiskBytes(t, ctrl, peer.Route.Connection))
+	resume()
+	select {
+	case err = <-done:
+		require.Equal(t, "RESET_REQUIRED", requireAppError(t, err).Code)
+	case <-time.After(time.Second):
+		t.Fatal("first retirement did not complete")
+	}
 }
 
 func TestCatalogBindingExplicitAdmissionEpochRejectsLateObservation(t *testing.T) {
@@ -305,10 +597,10 @@ func TestCatalogBindingExplicitAdmissionEpochRejectsLateObservation(t *testing.T
 	require.Equal(t, "RESET_REQUIRED", requireAppError(t, err).Code)
 	fresh, err := ctrl.ResolveTarget(testInvocationContext(), "p1", request)
 	require.NoError(t, err)
-	disk := authorityDiskBytes(t, ctrl)
+	disk := authorityDiskBytes(t, ctrl, request.Route.Connection)
 	// This caller has no sourceEpochKey: only the explicit captured admission
 	// can prevent an observation from reacquiring the current route epoch.
-	_, err = ctrl.observeCatalogBinding(testInvocationContext(), "p1", request.Route, stale, admission, nil)
+	_, err = ctrl.resolveCatalogAuthoritySet(testInvocationContext(), "p1", request.Route, stale, admission, nil)
 	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
 	requireCurrentAuthoritySurvivesRestart(t, ctrl, request.Route, catalog, fresh.Target.Authority, disk)
 }
@@ -320,7 +612,7 @@ func TestCatalogBindingChangingSourceRejectsObservation(t *testing.T) {
 	request := bindingTestRequest()
 	generation := ctrl.plugins["p1"]
 	generation.sourceChanging = map[string]bool{request.Route.Connection: true}
-	_, err := ctrl.observeCatalogBinding(testInvocationContext(), "p1", request.Route, catalog, catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: request.Route.Connection}}, nil)
+	_, err := ctrl.resolveCatalogAuthoritySet(testInvocationContext(), "p1", request.Route, catalog, catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: request.Route.Connection}}, nil)
 	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
 	require.Empty(t, generation.catalogBindings)
 	require.Empty(t, ctrl.finite.authorities)

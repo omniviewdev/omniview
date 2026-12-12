@@ -864,6 +864,7 @@ describe('admit: the palette providers (a minor addition to version 1)', () => {
     ['a command that is not an object', { commands: { reset: 3 } }, 'palette.commands.reset is not an object'],
     ['a command that cannot run', { commands: { reset: {} } }, 'palette.commands.reset.run is not a function'],
     ['a command id with a colon', { commands: { 'a:b': { run: () => undefined } } }, 'palette.commands.a:b is not a command id: no colon, not empty, at most 64 characters'],
+    ['an observed resource target that cannot run', { resourceTarget: {} }, 'palette.resourceTarget is not a function'],
   ])('refuses %s, and names it', (_name, palette, expected) => {
     expect(problemsOf(withPalette(palette))).toContain(expected);
   });
