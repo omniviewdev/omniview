@@ -13,7 +13,11 @@ const views = { '1440x900': { width: 1440, height: 900 }, '1280x800': { width: 1
 const stories = { Dark: 'void', Light: 'light', HighContrastDark: 'high-contrast-dark', HighContrastLight: 'high-contrast-light' };
 const capture = { animations: 'disabled', caret: 'hide', scale: 'css' };
 const control = process.env.NEGATIVE_CONTROL;
-assert.ok(!control || control === 'unpainted-axis', `Unknown control ${control}`);
+const controlFindings = {
+  'unpainted-axis': 'Changing chart-axis painted no pixels on its specimen',
+  'missing-axis-witness': 'No specimen for chart-axis',
+};
+assert.ok(!control || Object.hasOwn(controlFindings, control), `Unknown control ${control}`);
 const black = Object.fromEntries(COLOR_ROLES.map(role => [role, '#000000']));
 const channels = ['#ff0000', '#00ff00', '#0000ff'];
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
@@ -78,8 +82,20 @@ async function readImage(page, png, baseline = false) {
   }, { base64: png.toString('base64'), baseline });
 }
 
+function paintFindings(roles, witnessed) {
+  const findings = [];
+  for (const role of roles) {
+    if (!witnessed.has(role)) findings.push(`No specimen for ${role}`);
+    else if (!witnessed.get(role)) findings.push(`Changing ${role} painted no pixels on its specimen`);
+  }
+  for (const role of witnessed.keys()) {
+    if (!roles.includes(role)) findings.push(`Unexpected specimen for ${role}`);
+  }
+  return findings;
+}
+
 async function inspectPaint(page, gallery) {
-  const witnessed = new Set(), missing = new Set();
+  const witnessed = new Map();
   const draft = (colors, extras = {}) => page.evaluate(definition => window.galleryProbe.draft(definition), { colors, scheme: 'dark', ...extras });
   // Three independent changes per screenshot: only the first role can increase red, only the second green,
   // and only the third blue. Comparing rendered pixels also works for antialiased glyphs and thin SVG strokes.
@@ -92,10 +108,7 @@ async function inspectPaint(page, gallery) {
       const batch = roles.slice(i, i + 3);
       await draft({ ...black, ...Object.fromEntries(batch.map((role, c) => [role, channels[c]])) });
       const hits = await readImage(page, await element.screenshot(capture));
-      batch.forEach((role, c) => {
-        witnessed.add(role);
-        if (hits[c] < 2 && !(control && process.env.ASSERTION_OFF === role)) missing.add(role);
-      });
+      batch.forEach((role, c) => witnessed.set(role, witnessed.get(role) || hits[c] >= 2));
     }
   }
   await draft(black);
@@ -103,11 +116,21 @@ async function inspectPaint(page, gallery) {
   const region = name => gallery.getByRole('region', { name, exact: true });
   const chart = gallery.getByRole('img', { name: 'Bar chart with seven series' });
   if (control) {
-    // All seven data labels and the axis path still exist. Only the axis ink is gone.
-    await page.addStyleTag({ content: 'svg[aria-label="Bar chart with seven series"] > path:nth-of-type(2) { stroke: none; }' });
-    await witness(chart, ['chart-axis', 'chart-grid']);
-    assert.deepEqual([...missing], ['chart-axis'], 'unpainted-axis must trip only chart-axis (empty = NOT DETECTED)');
-    return;
+    const roles = ['chart-axis', 'chart-grid'];
+    await witness(chart, roles);
+    assert.deepEqual(paintFindings(roles, witnessed), [], 'The clean chart must paint both roles');
+    witnessed.clear();
+    if (control === 'unpainted-axis') {
+      // The axis path still exists. Only the axis ink is gone.
+      await page.addStyleTag({ content: 'svg[aria-label="Bar chart with seven series"] > path:nth-of-type(2) { stroke: none; }' });
+    }
+    // A new contract role without a witness must fail, even if all measured roles paint.
+    await witness(chart, control === 'missing-axis-witness' ? ['chart-grid'] : roles);
+    const named = controlFindings[control];
+    const findings = paintFindings(roles, witnessed).filter(finding => process.env.ASSERTION_OFF !== 'says' || finding !== named);
+    if (findings.length === 0) return false;
+    assert.deepEqual(findings, [named], `${control} must trip only its named assertion`);
+    return true;
   }
   await inspectAssignments(gallery, draft);
   await witness(chart, [...groups.data, 'fg-on-data']);
@@ -144,8 +167,7 @@ async function inspectPaint(page, gallery) {
   await witness(command, ['hover-row'], () => command.hover());
   await witness(command, ['pressed'], () => page.mouse.down());
   await page.mouse.up();
-  assert.deepEqual([...witnessed].sort(), [...COLOR_ROLES].sort(), 'Each canonical role needs a specimen');
-  assert.deepEqual([...missing], [], 'Changing these roles painted no pixels on their specimen');
+  assert.deepEqual(paintFindings(COLOR_ROLES, witnessed), [], 'Every canonical role must paint its specimen');
 }
 
 async function inspectStories(page, gallery, engine, viewport) {
@@ -197,14 +219,23 @@ try {
         await page.goto(new URL(fixture, url).href);
         const gallery = page.getByRole('region', { name: 'Theme gallery', exact: true });
         const sizes = (process.env.VIEWPORTS ?? Object.keys(views).join(',')).split(',');
-        for (const [i, size] of sizes.entries()) {
-          await page.setViewportSize(views[size]);
-          if (!control) await inspectStories(page, gallery, engine, size);
-          if (i === 0) await inspectPaint(page, gallery);
-          if (control) break;
+        if (control) {
+          await page.setViewportSize(views[sizes[0]]);
+          if (await inspectPaint(page, gallery)) {
+            console.log(`${engine}: detected ${control}: ${controlFindings[control]}`);
+          } else {
+            console.log(`${engine}: NOT DETECTED: ${control}`);
+            process.exitCode = 1;
+          }
+        } else {
+          for (const [i, size] of sizes.entries()) {
+            await page.setViewportSize(views[size]);
+            await inspectStories(page, gallery, engine, size);
+            if (i === 0) await inspectPaint(page, gallery);
+          }
+          console.log(`${engine}: ${COLOR_ROLES.length} roles painted their specimens; four stories rendered at ${sizes.join(', ')}`);
         }
         assert.deepEqual(errors, [], 'Gallery raised a browser error');
-        console.log(`${engine}: ${control ? 'detected the unpainted chart axis' : `${COLOR_ROLES.length} roles painted their specimens; four stories rendered at ${sizes.join(', ')}`}`);
       } finally { await browser.close(); }
     }
   } finally { await new Promise(resolve => server.close(resolve)); }

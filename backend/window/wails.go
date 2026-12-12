@@ -142,7 +142,7 @@ func attachMainWindow(main wailsWindow, sink windowEventSink) {
 	wireBoundsTracking(mainWindow, MainWindowName, sink)
 }
 
-func wireFocusAndVisibility(window *application.WebviewWindow, name string, sink windowEventSink) {
+func wireFocusAndVisibility(window application.Window, name string, sink windowEventSink) {
 	window.OnWindowEvent(events.Common.WindowFocus, func(_ *application.WindowEvent) {
 		sink.windowFocused(name)
 	})
@@ -160,7 +160,7 @@ func wireFocusAndVisibility(window *application.WebviewWindow, name string, sink
 	}
 }
 
-func wireBoundsTracking(window *application.WebviewWindow, name string, sink windowEventSink) {
+func wireBoundsTracking(window application.Window, name string, sink windowEventSink) {
 	reportBounds := func(_ *application.WindowEvent) {
 		sink.windowBoundsChanged(name, wailsWindow{window: window}.Bounds())
 	}
@@ -170,7 +170,7 @@ func wireBoundsTracking(window *application.WebviewWindow, name string, sink win
 
 // wailsWindow adapts a Wails webview window to nativeWindow.
 type wailsWindow struct {
-	window *application.WebviewWindow
+	window application.Window
 	paint  *pendingFirstPaint
 }
 
@@ -180,45 +180,56 @@ func (w wailsWindow) Activate() {
 		// event for it (B-110).
 		return
 	}
-	if w.paint == nil {
-		w.activate()
+	p := w.paint
+	if p == nil {
+		activateWindow(w.window)
 		return
 	}
-	application.InvokeSync(func() {
-		w.paint.visible = true
-		if w.paint.ready {
-			w.activate()
+	p.gate.invoke(func() {
+		if !p.live() {
+			return
+		}
+		if p.ready {
+			activateWindow(w.window)
+		} else {
+			p.presentation = firstPaintActivate
 		}
 	})
 }
 
-func (w wailsWindow) activate() {
-	if w.window.IsMinimised() {
-		w.window.UnMinimise()
+func activateWindow(window application.Window) {
+	if window.IsMinimised() {
+		window.UnMinimise()
 	}
-	w.window.Show()
-	w.window.Focus()
+	window.Show()
+	window.Focus()
 }
 
 func (w wailsWindow) Close() {
-	if w.paint == nil {
+	p := w.paint
+	if p == nil {
 		w.window.Close()
 		return
 	}
-	application.InvokeSync(func() {
-		w.paint.visible = false
-		w.window.Close()
+	p.gate.invoke(func() {
+		if p.live() {
+			p.close()
+			w.window.Close()
+		}
 	})
 }
 
 func (w wailsWindow) Hide() {
-	if w.paint == nil {
+	p := w.paint
+	if p == nil {
 		w.window.Hide()
 		return
 	}
-	application.InvokeSync(func() {
-		w.paint.visible = false
-		w.window.Hide()
+	p.gate.invoke(func() {
+		if p.live() {
+			p.presentation = firstPaintHide
+			w.window.Hide()
+		}
 	})
 }
 

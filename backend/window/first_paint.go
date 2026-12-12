@@ -5,7 +5,6 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -17,106 +16,159 @@ import (
 const firstPaintDeadline = 12 * time.Second
 
 type nativeFirstPaint struct {
-	app     *application.App
+	appContext context.Context
+	findWindow func(uint) (application.Window, bool)
+	invoke     func(func())
+
 	mu      sync.Mutex
 	windows map[uint]*pendingFirstPaint
-	started atomic.Bool
+	started bool
 }
+
+type firstPaintPresentation uint8
+
+const (
+	firstPaintShow firstPaintPresentation = iota
+	firstPaintHide
+	firstPaintActivate
+)
 
 type pendingFirstPaint struct {
 	gate   *nativeFirstPaint
-	window *application.WebviewWindow
+	window application.Window
 	// Accessed on the native thread, like visibility changes.
-	ready, visible bool
-	timer          *time.Timer
+	ready, closed bool
+	presentation  firstPaintPresentation
+	timer         *time.Timer
 }
 
 func newNativeFirstPaint(app *application.App, enabled bool) *nativeFirstPaint {
 	if !runsNativeWindows || !enabled {
 		return nil
 	}
-	gate := new(nativeFirstPaint)
-	gate.app = app
-	gate.windows = make(map[uint]*pendingFirstPaint)
+	gate := newFirstPaintGate(app.Context(), app.Window.GetByID, application.InvokeSync)
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
-		application.InvokeSync(func() {
-			gate.started.Store(true)
-			gate.mu.Lock()
-			defer gate.mu.Unlock()
-			for _, pending := range gate.windows {
-				pending.watch()
-			}
-		})
+		gate.start()
 	})
 	if runtime.GOOS == "darwin" {
 		app.Event.RegisterApplicationEventHook(events.Mac.ApplicationShouldHandleReopen, func(e *application.ApplicationEvent) {
-			// Wails would unconditionally show every hidden window on a dock click.
-			gate.mu.Lock()
-			hasPending := len(gate.windows) != 0
-			gate.mu.Unlock()
-			if hasPending && !e.Context().HasVisibleWindows() {
-				e.Cancel()
-			}
+			gate.reopen(e.Context().HasVisibleWindows(), e.Cancel)
 		})
 	}
 	return gate
 }
 
-func (g *nativeFirstPaint) track(window *application.WebviewWindow) *pendingFirstPaint {
+func newFirstPaintGate(ctx context.Context, findWindow func(uint) (application.Window, bool), invoke func(func())) *nativeFirstPaint {
+	return &nativeFirstPaint{
+		appContext: ctx, findWindow: findWindow, invoke: invoke,
+		mu: sync.Mutex{}, windows: make(map[uint]*pendingFirstPaint), started: false,
+	}
+}
+
+func (g *nativeFirstPaint) start() {
+	g.invoke(func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		g.started = true
+		for _, pending := range g.windows {
+			pending.watch()
+		}
+	})
+}
+
+func (g *nativeFirstPaint) reopen(hasVisibleWindows bool, cancel func()) {
+	if hasVisibleWindows {
+		return
+	}
+	// Wails would unconditionally show every hidden window on a dock click.
+	g.mu.Lock()
+	hasPending := len(g.windows) != 0
+	g.mu.Unlock()
+	if hasPending {
+		cancel()
+	}
+}
+
+func (g *nativeFirstPaint) track(window application.Window) *pendingFirstPaint {
 	if g == nil {
 		return nil
 	}
-	p := &pendingFirstPaint{gate: g, window: window, ready: false, visible: true, timer: nil}
+	p := &pendingFirstPaint{gate: g, window: window, ready: false, closed: false, presentation: firstPaintShow, timer: nil}
 	g.mu.Lock()
 	g.windows[window.ID()] = p
+	started := g.started
 	g.mu.Unlock()
 	window.OnWindowEvent(events.Common.WindowClosing, func(_ *application.WindowEvent) {
-		g.forget(window.ID())
-		application.InvokeSync(func() {
-			p.visible = false
-			if p.timer != nil {
-				p.timer.Stop()
-			}
-		})
+		g.forget(p)
+		g.invoke(p.close)
 	})
 	// Main is registered before app.Run starts the native dispatcher.
-	if g.started.Load() {
-		application.InvokeSync(p.watch)
+	if started {
+		g.invoke(p.watch)
 	}
 	return p
 }
 
-func (g *nativeFirstPaint) forget(windowID uint) {
+func (g *nativeFirstPaint) forget(p *pendingFirstPaint) bool {
+	id := p.window.ID()
 	g.mu.Lock()
-	delete(g.windows, windowID)
-	g.mu.Unlock()
+	defer g.mu.Unlock()
+	if g.windows[id] != p {
+		return false
+	}
+	delete(g.windows, id)
+	return true
 }
 
 func (p *pendingFirstPaint) watch() {
-	if p.timer == nil && !p.ready {
+	if p.timer == nil && !p.ready && !p.closed {
 		p.timer = time.AfterFunc(firstPaintDeadline, func() {
-			if p.gate.app.Context().Err() == nil {
-				application.InvokeSync(func() { p.reveal(nil) })
+			if p.gate.appContext.Err() == nil {
+				p.gate.invoke(func() { p.reveal(nil) })
 			}
 		})
 	}
 }
 
+func (p *pendingFirstPaint) stopTimer() {
+	if p.timer != nil {
+		p.timer.Stop()
+		p.timer = nil
+	}
+}
+
+func (p *pendingFirstPaint) close() {
+	p.closed = true
+	p.stopTimer()
+}
+
+func (p *pendingFirstPaint) live() bool {
+	if p.closed || p.gate.appContext.Err() != nil {
+		return false
+	}
+	current, ok := p.gate.findWindow(p.window.ID())
+	return ok && current == p.window
+}
+
 func (p *pendingFirstPaint) reveal(backdrop *application.RGBA) {
-	current, live := p.gate.app.Window.GetByID(p.window.ID())
-	if p.ready || !live || current != p.window || p.gate.app.Context().Err() != nil {
+	if p.ready || p.closed || !p.gate.forget(p) {
+		return
+	}
+	p.stopTimer()
+	if !p.live() {
 		return
 	}
 	p.ready = true
-	p.gate.forget(p.window.ID())
-	if p.timer != nil {
-		p.timer.Stop()
-	}
 	if backdrop != nil {
 		p.window.SetBackgroundColour(*backdrop)
 	}
-	if p.visible {
+	switch p.presentation {
+	case firstPaintShow:
 		p.window.Show()
+	case firstPaintActivate:
+		activateWindow(p.window)
+	case firstPaintHide:
+		// Keep a hidden main or Settings window ready for its next activation.
 	}
 }
 
@@ -125,20 +177,27 @@ func (p *pendingFirstPaint) reveal(backdrop *application.RGBA) {
 func (s *Service) FirstPaintReady(ctx context.Context, backdrop string) {
 	host, ok := s.host.(*wailsWindowHost)
 	window, native := ctx.Value(application.WindowKey).(*application.WebviewWindow)
-	if !ok || host.paint == nil || !native || window == nil || len(backdrop) != 7 || backdrop[0] != '#' {
+	if !ok || host.paint == nil || !native || window == nil {
+		return
+	}
+	host.paint.handoff(window, backdrop)
+}
+
+func (g *nativeFirstPaint) handoff(window application.Window, backdrop string) {
+	if len(backdrop) != 7 || backdrop[0] != '#' {
 		return
 	}
 	rgb, err := strconv.ParseUint(backdrop[1:], 16, 24)
 	if err != nil {
 		return
 	}
-	host.paint.mu.Lock()
-	p := host.paint.windows[window.ID()]
-	host.paint.mu.Unlock()
+	g.mu.Lock()
+	p := g.windows[window.ID()]
+	g.mu.Unlock()
 	if p == nil || p.window != window {
 		return
 	}
 	const redShift, greenShift, componentMask = 16, 8, 0xff
 	colour := application.NewRGBA(uint8(rgb>>redShift), uint8((rgb>>greenShift)&componentMask), uint8(rgb&componentMask), componentMask)
-	application.InvokeSync(func() { p.reveal(&colour) })
+	g.invoke(func() { p.reveal(&colour) })
 }
