@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
+import { DATA_COLORS } from '../../theme/dataColor';
 
 const css = await readFile(path.join(import.meta.dirname, 'LogView.module.css'), 'utf8');
 const rule = (selector: string) => declarationsOf(css, selector);
@@ -76,13 +77,11 @@ describe('the Source column (the mock\'s Logs table of a session with more than 
     expect(swatch['background-color']).toBe('var(--_accent)');
   });
 
-  // The mock's `dataHues` (core.js 253) are `--blue`, `--green`, `--amber`, `--purple`, `--cyan`, `--red` and the muted foreground; the kit's roles carry the same values in its default theme
-  // (#71A1FE, #6DB083, #D59637, #A894F6, #6AAEA6, #F57E84 and #9FA2A8), and are the roles the hues of an ANSI span already take (`.plog__a`).
-  it('maps the seven hues of the series to the roles the hues of an ANSI span take, so a chip and a coloured span of one hue agree', () => {
-    const roles = { blue: '--ov-link', green: '--ov-success-fg', amber: '--ov-warning-fg', purple: '--ov-chart-purple', cyan: '--ov-chart-teal', red: '--ov-error-fg', gray: '--ov-fg-muted' } as const;
-    for (const [hue, role] of Object.entries(roles)) {
-      expect(rule(`.chip[data-ov-hue='${hue}']`)['--_accent'], hue).toBe(`var(${role})`);
-      expect(rule(`.text [data-ov-hue='${hue}']`).color, hue).toBe(`var(${role})`);
+  it('shares the theme’s seven data hues between source swatches and coloured spans', () => {
+    for (const hue of DATA_COLORS) {
+      const color = `var(--ov-data-${hue})`;
+      expect(rule(`.chip[data-ov-hue='${hue}']`)['--_accent'], hue).toBe(color);
+      expect(rule(`.text [data-ov-hue='${hue}']`).color, hue).toBe(color);
     }
   });
 });

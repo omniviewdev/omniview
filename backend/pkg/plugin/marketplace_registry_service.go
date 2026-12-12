@@ -1,0 +1,189 @@
+package plugin
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
+	"github.com/omniviewdev/omniview/internal/keycustody"
+	regclient "github.com/omniviewdev/registry"
+)
+
+const EventMarketplaceRegistriesChanged = "plugin/registries_changed"
+
+// MarketplaceRegistryService is the host-only Settings and private marketplace binding.
+type MarketplaceRegistryService struct {
+	set       *marketplaceRegistrySet
+	authorize func(context.Context) bool
+}
+
+func NewMarketplaceRegistryService(manager Manager, authorize func(context.Context) bool) *MarketplaceRegistryService {
+	pm, ok := manager.(*pluginManager)
+	if !ok {
+		panic("private registries require the host plugin manager")
+	}
+	set := newMarketplaceRegistrySet(pm, keycustody.NewRegistryTokenStore())
+	pm.marketplaceRegistries = set
+	return &MarketplaceRegistryService{set: set, authorize: authorize}
+}
+
+type MarketplaceRegistryList struct {
+	Registries     []MarketplaceRegistry `json:"registries"`
+	CanStoreTokens bool                  `json:"canStoreTokens"`
+}
+
+func (s *MarketplaceRegistryService) permitted(ctx context.Context) error {
+	if !s.authorize(ctx) {
+		return errors.New("Only the local Omniview window can access private registries.") //nolint:revive,staticcheck // Shown directly to the caller.
+	}
+	return ctx.Err()
+}
+
+func (s *MarketplaceRegistryService) ListRegistries(ctx context.Context) (MarketplaceRegistryList, error) {
+	if err := s.permitted(ctx); err != nil {
+		return MarketplaceRegistryList{}, err
+	}
+	if err := s.set.loadErr; err != nil {
+		return MarketplaceRegistryList{}, err
+	}
+	entries := s.set.snapshot()
+	list := MarketplaceRegistryList{
+		Registries: make([]MarketplaceRegistry, 1, len(entries)+1), CanStoreTokens: s.set.tokens.Available(),
+	}
+	list.Registries[0] = s.set.pm.primaryMarketplace()
+	for _, entry := range entries {
+		list.Registries = append(list.Registries, entry.description())
+	}
+	return list, nil
+}
+
+// SaveRegistry adds a new registry with an empty source, or edits the current source.
+func (s *MarketplaceRegistryService) SaveRegistry(ctx context.Context, source, name, endpoint, publicKey string) error {
+	if err := s.permitted(ctx); err != nil {
+		return err
+	}
+	if _, err := s.set.save(source, name, endpoint, publicKey); err != nil {
+		return err
+	}
+	s.changed()
+	return nil
+}
+
+// SetRegistryToken adds or replaces a token; an empty token removes it.
+func (s *MarketplaceRegistryService) SetRegistryToken(ctx context.Context, source, token string) error {
+	if err := s.permitted(ctx); err != nil {
+		return err
+	}
+	// Once an explicitly requested keychain operation begins, finish the state
+	// transition even if the Settings document closes while the keychain asks.
+	if err := s.set.setToken(context.WithoutCancel(ctx), source, token); err != nil {
+		return err
+	}
+	s.changed()
+	return nil
+}
+
+func (s *MarketplaceRegistryService) RemoveRegistry(ctx context.Context, source string) error {
+	if err := s.permitted(ctx); err != nil {
+		return err
+	}
+	if err := s.set.remove(context.WithoutCancel(ctx), source); err != nil {
+		return err
+	}
+	s.changed()
+	return nil
+}
+
+func (s *MarketplaceRegistryService) changed() {
+	s.set.pm.emitter.Emit(EventMarketplaceRegistriesChanged, nil)
+}
+
+func (s *MarketplaceRegistryService) client(ctx context.Context, source string) (*registry.Client, error) {
+	if err := s.permitted(ctx); err != nil {
+		return nil, err
+	}
+	if source == "" {
+		return nil, registry.ErrMarketplaceChanged
+	}
+	client, _, err := s.set.pm.marketplaceClientForSource(ctx, source)
+	return client, err
+}
+
+// Registry and HTTP client errors can include response bodies or signed URLs.
+func marketplaceRegistryReadError(err error) error {
+	if err == nil {
+		return nil
+	}
+	for _, safe := range []error{
+		context.Canceled, context.DeadlineExceeded, errRegistryNoToken, errRegistryLocked, errRegistryNoVault, errRegistryToken,
+	} {
+		if errors.Is(err, safe) {
+			return safe
+		}
+	}
+	var response *regclient.APIError
+	if errors.As(err, &response) {
+		switch response.StatusCode {
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return errors.New("The registry denied access. Check its token in Settings.") //nolint:revive,staticcheck // Safe registry guidance displayed verbatim.
+		case http.StatusNotFound:
+			return errors.New("The registry did not find this package.") //nolint:revive,staticcheck // Safe registry guidance displayed verbatim.
+		}
+	}
+	return errors.New("The registry request failed. Check the registry URL and try again.") //nolint:revive,staticcheck // Safe registry guidance displayed verbatim.
+}
+
+func (s *MarketplaceRegistryService) ListRegistryPlugins(ctx context.Context, source string) ([]registry.AvailablePlugin, error) {
+	client, err := s.client(ctx, source)
+	if err != nil {
+		return nil, err
+	}
+	plugins, err := client.ListPlugins(ctx)
+	return plugins, marketplaceRegistryReadError(err)
+}
+
+func (s *MarketplaceRegistryService) GetRegistryReleaseHistory(ctx context.Context, source, pluginID, channel string, page int) (MarketplaceReleaseHistory, error) {
+	client, err := s.client(ctx, source)
+	if err != nil {
+		return MarketplaceReleaseHistory{}, err
+	}
+	history, err := s.set.pm.marketplaceReleaseHistory(ctx, client, pluginID, channel, page)
+	return history, marketplaceRegistryReadError(err)
+}
+
+func (s *MarketplaceRegistryService) ListRegistryChannels(ctx context.Context, source, pluginID string) ([]string, error) {
+	client, err := s.client(ctx, source)
+	if err != nil {
+		return nil, err
+	}
+	channels, err := client.ListChannels(ctx, pluginID)
+	if err != nil {
+		return nil, marketplaceRegistryReadError(err)
+	}
+	active := make([]string, 0, len(channels))
+	for _, channel := range channels {
+		if channel.Status == "active" {
+			active = append(active, channel.Channel)
+		}
+	}
+	return active, nil
+}
+
+func (s *MarketplaceRegistryService) GetRegistryReadme(ctx context.Context, source, pluginID string) (string, error) {
+	client, err := s.client(ctx, source)
+	if err != nil {
+		return "", err
+	}
+	readme, err := client.GetPluginReadme(ctx, pluginID)
+	return readme, marketplaceRegistryReadError(err)
+}
+
+func (s *MarketplaceRegistryService) GetRegistryReviews(ctx context.Context, source, pluginID string, page int) ([]registry.Review, error) {
+	client, err := s.client(ctx, source)
+	if err != nil {
+		return nil, err
+	}
+	reviews, err := client.GetPluginReviews(ctx, pluginID, page)
+	return reviews, marketplaceRegistryReadError(err)
+}

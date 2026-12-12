@@ -2,6 +2,9 @@ import { useId } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { ChipTone } from '../Chip';
 import { Icon, type IconName } from '../Icon';
+import { refinementInk, statusRoleOf, type StatusRefinement } from '../Status/refinement';
+import type { StatusRole } from '../Status/roles';
+import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import { tip as tipAttributes } from '../TooltipHost';
 import styles from './Badge.module.css';
 
@@ -15,26 +18,34 @@ export type BadgeProps = {
   readonly detail?: string | undefined;
   /** One sentence for assistive technology only: read after the name, never drawn and never in the tip, which is then the name alone (a tip is a name). Given with `detail`, both are read. */
   readonly description?: string | undefined;
-  /** A 12 px glyph from the registry, in the icon role (the text colour of its tone). */
-  readonly icon?: IconName | undefined;
-  /**
-   * The glyph is the `~` of a time that is known only as a range (found after a gap), the mark the lists draw in their time column, in place of an icon. With a count, the number of things whose time is one. The name and the tip
-   * say what the range is: the badge draws no word of it.
-   */
-  readonly range?: boolean | undefined;
   /** A number after the glyph, in the plain text colour. Zero is a value. */
   readonly count?: number | undefined;
   /** The count is a lower bound, as when a list was cut: a plus follows it (`250+`) and the name says `or more`. Needs a count. */
   readonly atLeast?: boolean | undefined;
-  /** Absent: a bare glyph or number in the muted text colour. A tone draws the chip's edge and fill in the colours of that state. A tone is never the only cue: the glyph, the number and the name say it. */
-  readonly tone?: ChipTone | undefined;
   /** The glyph pulses: what the badge stands for is live. It is stilled under reduced motion, and the tip and the name say it. */
   readonly pulse?: boolean | undefined;
   /** The glyph turns: work is under way (a read, a start). Stilled under reduced motion, and the name says it. Use it with `loader-circle`. */
   readonly spin?: boolean | undefined;
   /** The badge is a Tab stop, so that a keyboard shows its tip: the default, for a badge that stands alone. Pass `false` inside a row whose own name and tip say what the badge says, so that a list of rows is not a list of Tab stops. */
   readonly focusable?: boolean | undefined;
-} & DataAttributes;
+} & DataAttributes & (
+  | {
+    readonly status?: undefined;
+    /** A tone draws the chip's edge and fill. Without one the glyph is bare and muted. */
+    readonly tone?: ChipTone | undefined;
+    /** A 12 px glyph from the registry, in the icon role (the text colour of its tone). */
+    readonly icon?: IconName | undefined;
+    /** A tilde in place of an icon for a time known only as a range. The name and tip say what the range is. */
+    readonly range?: boolean | undefined;
+  }
+  | {
+    /** A 12 px status glyph on its role's tint. A refinement changes the ink, not the glyph. */
+    readonly status: StatusRole | StatusRefinement;
+    readonly tone?: undefined;
+    readonly icon?: undefined;
+    readonly range?: false | undefined;
+  }
+);
 
 /** What a screen reader hears of a badge, and what the tip leads with. */
 export function badgeName(label: string, count: number | undefined, atLeast: boolean): string {
@@ -48,20 +59,29 @@ export function badgeName(label: string, count: number | undefined, atLeast: boo
 /**
  * A mark with a name and no text: a glyph, a number, or both (`Not observed`, `250+`), for what the page used to say in a sentence. It is one image named by `label` (and described by `detail`), and the window's tooltip shows
  * both, on hover and, while the badge is a Tab stop, on keyboard focus. It draws no word of its own: the words are the name and the tip, which is why a badge never stands for a fact that is not also in the name. A tone gives it
- * the edge and fill of a chip; without one it is the glyph or the number alone in the muted colour. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * the edge and fill of a chip. A status uses its role's glyph and tint instead. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function Badge({ label, detail, description, icon, range = false, count, atLeast = false, tone, pulse, spin, focusable = true, ...rest }: BadgeProps) {
-  const descriptionId = useId();
+export function Badge(input: BadgeProps) {
+  return renderBadge(input, useId());
+}
+
+/** Render the same closed badge from a compound part's typed configuration. */
+export function BadgeFromSpec({ badge }: { readonly badge: BadgeProps }) {
+  return renderBadge(badge, useId());
+}
+
+function renderBadge({ label, detail, description, icon, status, range = false, count, atLeast = false, tone, pulse, spin, focusable = true, ...rest }: BadgeProps, descriptionId: string) {
+  const role = statusRoleOf(status);
   if (label.trim() === '') {
     throw new TypeError('Badge needs a label: a glyph with no name tells no one anything');
   }
 
-  if (icon === undefined && count === undefined && !range) {
+  if (icon === undefined && role === undefined && count === undefined && !range) {
     throw new TypeError('Badge needs a glyph or a count: a badge that draws nothing is no badge');
   }
 
-  if (range && icon !== undefined) {
-    throw new TypeError('Badge has one glyph: the range mark takes the place of an icon');
+  if ((range && icon !== undefined) || (role !== undefined && (range || icon !== undefined))) {
+    throw new TypeError('Badge has one glyph: use either an icon, a range mark or a status');
   }
 
   const name = badgeName(label, count, atLeast);
@@ -72,7 +92,9 @@ export function Badge({ label, detail, description, icon, range = false, count, 
       <span
         {...dataAttributes(rest)}
         {...dataAttributes(tipAttributes(explanation === '' ? name : `${name}\n${explanation}`))}
-        className={styles.root}
+        className={statusPaintClass(styles.root, role, true)}
+        data-ov-role={role}
+        style={{ '--_status-refinement': refinementInk(role, typeof status === 'string' ? undefined : status) }}
         role="img"
         aria-label={name}
         aria-describedby={described === '' ? undefined : descriptionId}
@@ -86,9 +108,8 @@ export function Badge({ label, detail, description, icon, range = false, count, 
           <span className={styles.range} aria-hidden="true" data-ov-part="range">
             ~
           </span>
-        ) : icon === undefined ? null : (
-          <Icon name={icon} size={12} />
-        )}
+        ) : role !== undefined ? <StatusGlyph role={role} size={12} />
+          : icon !== undefined ? <Icon name={icon} size={12} /> : null}
         {count === undefined ? null : (
           <b>
             {count}

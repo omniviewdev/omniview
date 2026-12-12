@@ -6,12 +6,15 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/mod/semver"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
+	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	regclient "github.com/omniviewdev/registry"
 )
@@ -69,13 +72,79 @@ func validChannelVersion(channel, version string) bool {
 }
 
 func (pm *pluginManager) InstallPluginChannelVersion(pluginID, channel, version string) (*config.PluginMeta, error) {
+	return pm.installPluginChannelVersion(pluginID, channel, version, true)
+}
+
+func (pm *pluginManager) installPluginChannelVersion(pluginID, channel, version string, allowPrivate bool) (*config.PluginMeta, error) {
 	if !validChannelVersion(channel, version) {
 		return nil, errors.New("invalid channel or version")
 	}
 	installMu := pm.installOpsLock(pluginID)
 	installMu.Lock()
 	defer installMu.Unlock()
-	return pm.installPluginVersionLocked(pluginID, version, channel, nil)
+	return pm.installPluginVersionLocked(pluginID, version, channel, nil, allowPrivate)
+}
+
+type hostChannelCandidate struct{ id, version, revision string }
+
+func followsHostChannel(record *plugintypes.PluginRecord) bool {
+	return record != nil && record.Enabled && record.Origin != builtinPluginOrigin && !record.DevMode &&
+		record.ReleaseChannel == "" && record.ArchiveProvenance.Kind != plugintypes.ArchiveLocal
+}
+
+func (pm *pluginManager) syncHostChannelPlugin(ctx context.Context, host string, plugin hostChannelCandidate) error {
+	client, origin, err := pm.marketplaceClientForPlugin(ctx, plugin.id)
+	if err != nil {
+		return err
+	}
+	channels, err := client.ListChannels(ctx, plugin.id)
+	if err != nil || !slices.ContainsFunc(channels, func(channel regclient.PluginChannel) bool {
+		return channel.Channel == host && channel.Status == "active"
+	}) {
+		return err
+	}
+	versions, err := client.GetPluginVersions(ctx, plugin.id, host)
+	if err != nil {
+		return err
+	}
+	for _, version := range versions {
+		if version.Channel != host || !version.Compatible || !validChannelVersion(host, version.Version) {
+			continue
+		}
+		if version.RegistrySource != origin.Source {
+			return registry.ErrMarketplaceChanged
+		}
+		if version.Version == plugin.version {
+			return nil
+		}
+		if registry.IsArtifactChecksum(version.ArtifactChecksum) {
+			return pm.installHostChannelRelease(plugin, version)
+		}
+	}
+	return nil
+}
+
+func (pm *pluginManager) installHostChannelRelease(plugin hostChannelCandidate, version registry.VersionInfo) error {
+	installMu := pm.installOpsLock(plugin.id)
+	installMu.Lock()
+	defer installMu.Unlock()
+
+	pm.recordsMu.RLock()
+	current := pm.records[plugin.id]
+	eligible := followsHostChannel(current) && current.Revision == plugin.revision && current.Metadata.Version == plugin.version
+	dataOnlyTheme := eligible && themepack.IsDataOnly(current.Metadata)
+	pm.recordsMu.RUnlock()
+	if !eligible {
+		return nil
+	}
+	selection := MarketplaceRelease{
+		PreviousVersion: &plugin.version, PreviousRevision: plugin.revision, PreviousChannel: "",
+		Version: version.Version, Channel: version.Channel, PinChannel: false,
+		RegistrySource: version.RegistrySource, ArtifactChecksum: version.ArtifactChecksum,
+		DataOnlyTheme: dataOnlyTheme,
+	}
+	_, err := pm.installPluginVersionLocked(plugin.id, version.Version, "", &selection, true)
+	return err
 }
 
 func (pm *pluginManager) syncHostChannelPlugins(ctx context.Context) {
@@ -93,59 +162,22 @@ func (pm *pluginManager) syncHostChannelPlugins(ctx context.Context) {
 	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &marker) == nil && marker.HostChannel == host {
 		return
 	}
-	type candidate struct{ id, version string }
 	pm.recordsMu.RLock()
-	var candidates []candidate
+	var candidates []hostChannelCandidate
 	for id, record := range pm.records {
-		if record != nil && record.Origin != "builtin" && !record.DevMode && record.ReleaseChannel == "" {
-			candidates = append(candidates, candidate{id, record.Metadata.Version})
+		if followsHostChannel(record) {
+			candidates = append(candidates, hostChannelCandidate{id: id, version: record.Metadata.Version, revision: record.Revision})
 		}
 	}
 	pm.recordsMu.RUnlock()
-	pm.syncRegistryURL()
 	failed := false
 	for _, plugin := range candidates {
 		if ctx.Err() != nil {
 			return
 		}
-		channels, err := pm.registryClient.ListChannels(ctx, plugin.id)
-		if err == nil {
-			found := false
-			for _, channel := range channels {
-				if channel.Channel == host && channel.Status == "active" {
-					found = true
-					break
-				}
-			}
-			if !found {
-				continue
-			}
-			var versions []registry.VersionInfo
-			versions, err = pm.registryClient.GetPluginVersions(ctx, plugin.id, host)
-			if err == nil {
-				for _, version := range versions {
-					if version.Channel == host && version.Compatible {
-						if version.Version != plugin.version {
-							installMu := pm.installOpsLock(plugin.id)
-							installMu.Lock()
-							pm.recordsMu.RLock()
-							current := pm.records[plugin.id]
-							eligible := current != nil && current.Origin != "builtin" && !current.DevMode &&
-								current.ReleaseChannel == "" && current.Metadata.Version == plugin.version
-							pm.recordsMu.RUnlock()
-							if eligible {
-								_, err = pm.installPluginVersionLocked(plugin.id, version.Version, "", nil)
-							}
-							installMu.Unlock()
-						}
-						break
-					}
-				}
-			}
-		}
-		if err != nil {
+		if err := pm.syncHostChannelPlugin(ctx, host, plugin); err != nil {
 			failed = true
-			pm.logger.Warnw(ctx, "failed to sync plugin release channel", "pluginID", plugin.id, "error", err)
+			pm.logger.Warnw(ctx, "failed to sync plugin release channel", "pluginID", plugin.id, "error", marketplaceRegistryReadError(err))
 		}
 	}
 	if failed || ctx.Err() != nil {

@@ -67,14 +67,14 @@ describe('RailItem paint', () => {
     expect(root['place-items']).toBe('center');
   });
 
-  it('paints the item whose place is shown in the accent, with the active glyph, with no condition on the focus', () => {
+  it('paints the item whose place is shown in the accent, with no condition on the focus', () => {
     const open = cssRules(css).filter((entry) => entry.selector.includes('[aria-current=\'true\']'));
     expect(open.length).toBeGreaterThan(0);
     for (const entry of open) {
       expect(entry.selector, 'the open place is the same whether the rail has the focus or not').not.toMatch(/:focus(?!-visible)|focus-within/);
     }
 
-    expect(rule('.root[aria-current=\'true\']')).toMatchObject({ 'background-color': 'var(--ov-accent)', color: 'var(--ov-icon-active)' });
+    expect(rule('.root[aria-current=\'true\']')['background-color']).toBe('var(--ov-accent)');
   });
 
   it('keeps hover different from the open place: the neutral fill under the pointer, and the accent stays under it', () => {
@@ -87,7 +87,7 @@ describe('RailItem paint', () => {
 
   it('draws the ring inside the cell, so that the rail\'s edge never cuts it, and in the glyph\'s colour on the accent', () => {
     expect(rule('.root:focus-visible')).toMatchObject({ outline: '2px solid var(--ov-accent)', 'outline-offset': '-2px' });
-    expect(rule('.root[aria-current=\'true\']:focus-visible')['outline-color']).toBe('var(--ov-icon-active)');
+    expect(rule('.root[aria-current=\'true\']:focus-visible')['outline-color']).toBe('currentcolor');
   });
 });
 
@@ -147,12 +147,17 @@ describe('RailItem examples: the a11y matrix', () => {
 });
 
 describe('RailItem mark', () => {
-  it('draws the item\'s own image in the box, with what happened to it as a badge on it, and the 24 px glyph while it has none', () => {
-    const { container, rerender } = render(<RailItem icon="layers" label="Alpha" image="/_/plugins/alpha/icon?v=1" status="error" />);
-    expect(container.querySelector('img')?.getAttribute('src')).toBe('/_/plugins/alpha/icon?v=1');
-    expect(container.querySelector('[data-ov-status]')?.getAttribute('data-ov-status')).toBe('error');
-    rerender(<RailItem icon="layers" label="Alpha" />);
+  it('keeps the image and badge across selection and falls back to the glyph if the selected image fails', () => {
+    const props = { icon: 'layers', label: 'Alpha', image: '/_/plugins/alpha/icon?v=1', status: 'error' } as const;
+    const { container, rerender } = render(<RailItem {...props} />);
+    const picture = container.querySelector('img')!;
+    expect(picture.getAttribute('src')).toBe(props.image);
+    rerender(<RailItem {...props} current />);
+    expect(container.querySelector('img')).toBe(picture);
+
+    fireEvent.error(picture);
     expect(container.querySelector('img')).toBeNull();
-    expect(container.querySelector('svg')?.getAttribute('data-ov-size')).toBe('24');
+    expect(container.querySelector('svg[data-ov-glyph="layers"]')?.getAttribute('data-ov-size')).toBe('24');
+    expect(container.querySelector('[data-ov-status]')?.getAttribute('data-ov-status')).toBe('error');
   });
 });

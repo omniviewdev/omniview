@@ -5,7 +5,10 @@ import { Icon } from '../Icon';
 import type { IdentityMark } from '../IdentityCell';
 import { MiddleEllipsis } from '../MiddleEllipsis';
 import { ResourceGlyph } from '../ResourceGlyph';
-import { statusGlyph, type StatusRole } from '../Status/roles';
+import type { StatusRefinement } from '../Status/refinement';
+import { refinementInk } from '../Status/refinement';
+import { hasStatusGlyph, type StatusRole } from '../Status/roles';
+import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import { tip } from '../TooltipHost';
 import styles from './NavList.module.css';
 
@@ -19,7 +22,7 @@ export type NavListItem = {
   /** The glyph of the thing the entry stands for, as the window's visual store has it (`VisualRef`), with the registry glyph to draw until it has one. Absent: no glyph. */
   readonly visual?: VisualRef | undefined;
   /** The entry's state, a glyph at its end: the glyph is the role's (the clock for `queued`: work that waits to start), the label is its word, which is read and is the glyph's tip. */
-  readonly status?: { readonly role: StatusRole; readonly label: string; readonly queued?: boolean | undefined } | undefined;
+  readonly status?: { readonly role: StatusRole; readonly label: string; readonly queued?: boolean | undefined; readonly refinement?: StatusRefinement | undefined } | undefined;
   /** Glyphs after the label that say something about the entry (pinned, repeating), named by their labels. Two at most are drawn. */
   readonly marks?: readonly IdentityMark[] | undefined;
 };
@@ -153,7 +156,7 @@ export function NavList({ label, groups, selected, onSelect, id, ...rest }: NavL
           {group.items.map((item, index) => {
             const isSelected = item.id === selected;
             const step = group.order === 'sequence' ? index + 1 : undefined;
-            const glyph = item.status === undefined ? undefined : statusGlyph(item.status.label, item.status.role, item.status.queued);
+            const status = item.status !== undefined && hasStatusGlyph(item.status.label) ? item.status : undefined;
             return (
               <button
                 key={item.id}
@@ -197,9 +200,15 @@ export function NavList({ label, groups, selected, onSelect, id, ...rest }: NavL
                     </span>
                   )}
                 </span>
-                {item.status === undefined || glyph === undefined ? null : (
-                  <span {...dataAttributes(tip(item.status.label))} className={styles.status} data-ov-part="status" data-ov-role={item.status.role}>
-                    <Icon name={glyph} />
+                {status === undefined ? null : (
+                  <span
+                    {...dataAttributes(tip(status.label))}
+                    className={statusPaintClass(styles.status, status.role)}
+                    data-ov-role={status.role}
+                    data-ov-part="status"
+                    style={{ '--_status-refinement': refinementInk(status.role, status.refinement) }}
+                  >
+                    <StatusGlyph role={status.role} queued={status.queued} />
                   </span>
                 )}
               </button>

@@ -6,30 +6,28 @@
  * `color-scheme` set as an inline style (each generated theme block sets it).
  */
 
-/** The attributes the token stylesheet reads. Their values are the ids and steps of the generated names. */
-export const ROOT_ATTRIBUTES = {
-  theme: 'data-ov-theme',
-  density: 'data-ov-density',
-  textSize: 'data-ov-text-size',
-} as const;
+function writeAttribute(root: HTMLElement, attribute: string, value: string | null): void {
+  if (root.getAttribute(attribute) === value) {
+    return;
+  }
 
-export type RootAttributeValues = Readonly<Record<keyof typeof ROOT_ATTRIBUTES, string>>;
+  if (value === null) {
+    root.removeAttribute(attribute);
+  } else {
+    root.setAttribute(attribute, value);
+  }
+}
 
-/** Set the attributes on `root` and return a function that puts back what was there. Writes attributes only, never a style. */
-export function applyRootAttributes(root: HTMLElement, values: RootAttributeValues): () => void {
-  const keys = Object.keys(ROOT_ATTRIBUTES) as Array<keyof typeof ROOT_ATTRIBUTES>;
-  const previous = keys.map((key) => [ROOT_ATTRIBUTES[key], root.getAttribute(ROOT_ATTRIBUTES[key])] as const);
-  for (const key of keys) {
-    root.setAttribute(ROOT_ATTRIBUTES[key], values[key]);
+/** Set theme attributes before paint and restore their previous values on cleanup. */
+export function applyRootAttributes(root: HTMLElement, values: ReadonlyArray<readonly [string, string | null]>): () => void {
+  const previous = values.map(([attribute]) => [attribute, root.getAttribute(attribute)] as const);
+  for (const [attribute, value] of values) {
+    writeAttribute(root, attribute, value);
   }
 
   return () => {
     for (const [attribute, value] of previous) {
-      if (value === null) {
-        root.removeAttribute(attribute);
-      } else {
-        root.setAttribute(attribute, value);
-      }
+      writeAttribute(root, attribute, value);
     }
   };
 }

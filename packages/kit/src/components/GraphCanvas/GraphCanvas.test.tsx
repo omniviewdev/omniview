@@ -313,6 +313,88 @@ describe('GraphCanvas with a drawing engine', () => {
     expect(destroyed).toHaveBeenCalledTimes(1);
   });
 
+  it('paints an open engine with the graph roles when its theme is revised', async () => {
+    const root = document.documentElement;
+    const previousRevision = root.dataset.ovThemeRevision;
+    const sheet = document.createElement('style');
+    const publish = (edge: string) => {
+      sheet.textContent = `
+        [data-ov-engine="test"] {
+          --ov-graph-canvas: #14202b;
+          --ov-graph-canvas-past: #212639;
+          --ov-graph-edge: ${edge};
+          --ov-graph-edge-weak: #62778d;
+          --ov-graph-ring: #eaba7b;
+          --ov-graph-selected: #f2aad7;
+          --ov-status-healthy: #87d5a2;
+          --ov-status-healthy-tint: #183529;
+          --ov-status-error: #ff91a4;
+          --ov-status-error-tint: #3b2329;
+          --ov-status-attention: #ffd182;
+          --ov-status-attention-tint: #382d19;
+          --ov-data-blue: #73beff;
+          --ov-data-green: #58db99;
+          --ov-data-amber: #f6ca61;
+          --ov-data-red: #f17988;
+          --ov-data-purple: #bc9cf5;
+          --ov-data-cyan: #66d6df;
+          --ov-data-gray: #aebdc9;
+          --ov-tint-blue: #25374b;
+        }
+      `;
+    };
+
+    publish('#8eacc8');
+    document.head.append(sheet);
+    try {
+      frames.length = 0;
+      const props = { ...ready(), engine: engine() };
+      const { container, rerender, unmount } = render(<GraphCanvas {...props} />);
+      expect(frames.at(-1)?.palette).toMatchObject({
+        background: '#14202b',
+        edge: '#8eacc8',
+        edgeWeak: '#62778d',
+        ring: '#eaba7b',
+        accent: '#f2aad7',
+        success: '#87d5a2',
+        successFill: '#183529',
+        error: '#ff91a4',
+        errorFill: '#3b2329',
+        warning: '#ffd182',
+        warningFill: '#382d19',
+        hues: {
+          blue: { ink: '#73beff', tint: '#25374b' },
+          green: { ink: '#58db99' },
+          amber: { ink: '#f6ca61' },
+          red: { ink: '#f17988' },
+          purple: { ink: '#bc9cf5' },
+          cyan: { ink: '#66d6df' },
+          gray: { ink: '#aebdc9' },
+        },
+      });
+
+      const box = container.querySelector('[data-ov-engine="test"]');
+      await act(async () => {
+        publish('#6a91af');
+        root.dataset.ovThemeRevision = previousRevision === '1' ? '2' : '1';
+      });
+      expect(frames.at(-1)?.palette.edge).toBe('#6a91af');
+      expect(container.querySelector('[data-ov-engine="test"]')).toBe(box);
+
+      const beforePast = frames.length;
+      rerender(<GraphCanvas {...props} time="past" />);
+      expect(new Set(frames.slice(beforePast).map(({ palette }) => palette.background))).toEqual(new Set(['#212639']));
+      unmount();
+    } finally {
+      sheet.remove();
+      if (previousRevision === undefined) {
+        delete root.dataset.ovThemeRevision;
+      } else {
+        root.dataset.ovThemeRevision = previousRevision;
+      }
+    }
+  });
+
   it('draws the graph itself, and says why once, when the engine cannot start', () => {
     const onEngineFailure = vi.fn();
     const broken: GraphEngine = {

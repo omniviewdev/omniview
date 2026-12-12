@@ -12,12 +12,17 @@ import { HOST_SCOPE, type HostCategory, type HostSetting, type HostSnapshot, typ
  */
 const PAGE_ORDER = ['appearance', 'resourceVisuals', 'general', 'editor', 'terminal', 'notifications', 'telemetry', 'extensions', 'developer'] as const;
 
+export const THEME_MODE_FIELD = 'appearance.themeMode';
 export const THEME_FIELD = 'appearance.theme';
+export const THEME_DARK_FIELD = 'appearance.themeDark';
+export const THEME_LIGHT_FIELD = 'appearance.themeLight';
+const THEME_FIELDS: readonly string[] = [THEME_FIELD, THEME_DARK_FIELD, THEME_LIGHT_FIELD];
+export const COLOR_FIELDS: readonly string[] = [THEME_MODE_FIELD, ...THEME_FIELDS];
 const TEXT_SIZE = 'appearance.textSize';
 /** How promptly the history is written: two choices drawn as one segmented control, whose words are tips. */
 export const PROMPTNESS_FIELD = 'graphHistory.promptness';
 export const LAYOUT_FIELDS: readonly string[] = ['appearance.density', TEXT_SIZE, 'appearance.motion', 'appearance.tabLabels'];
-const APPEARANCE_ORDER: readonly string[] = [THEME_FIELD, ...LAYOUT_FIELDS, ...MATERIAL_FIELDS];
+const APPEARANCE_ORDER: readonly string[] = [...COLOR_FIELDS, ...LAYOUT_FIELDS, ...MATERIAL_FIELDS];
 const appearanceOrder = (id: string): number => {
   const index = APPEARANCE_ORDER.indexOf(id);
   return index < 0 ? APPEARANCE_ORDER.length : index;
@@ -127,14 +132,18 @@ function drawnAs(setting: HostSetting): Drawn | undefined {
   }
 }
 
-function specOf(id: string, key: string, setting: HostSetting, drawn: Drawn, appearance: boolean, materialPage: boolean): FieldSpec {
+function specOf(id: string, key: string, setting: HostSetting, drawn: Drawn, appearance: HostCategory | undefined): FieldSpec {
   const { kind } = drawn;
   const secret = kind === 'secret';
   const fallback = secret ? undefined : readValue(kind, setting.default, false);
-  const presentation = appearance && id === THEME_FIELD && kind === 'text' ? { display: 'theme-picker' }
-    : appearance && kind === 'select' && LAYOUT_FIELDS.includes(id) ? { display: id === TEXT_SIZE ? 'slider' : 'segmented' }
+  const picker = appearance !== undefined && kind === 'text' && THEME_FIELDS.includes(id);
+  const visibleWhen = picker && appearance.settings.themeMode !== undefined
+    ? { field: THEME_MODE_FIELD, ...(id === THEME_FIELD ? { notEquals: 'system' } : { equals: 'system' }) }
+    : undefined;
+  const presentation = picker ? { display: 'theme-picker' }
+    : appearance && kind === 'select' && (id === THEME_MODE_FIELD || LAYOUT_FIELDS.includes(id)) ? { display: id === TEXT_SIZE ? 'slider' : 'segmented' }
       : id === PROMPTNESS_FIELD && kind === 'select' ? { display: 'segmented' }
-        : materialPage ? materialField(id) : undefined;
+        : appearance?.settings.windowMaterial !== undefined ? materialField(id) : undefined;
   const paths = kind === 'path' || (kind === 'list' && setting.fileSelection?.enabled === true);
   const constraints: Constraints | undefined = paths
     ? { pathKind: setting.fileSelection?.allowFolders ? 'directory' : 'file', ...(kind === 'list' ? { item: 'path' } : {}) }
@@ -153,6 +162,7 @@ function specOf(id: string, key: string, setting: HostSetting, drawn: Drawn, app
     // Typed values are checked before commit. The theme picker offers only palettes this UI can render; the host still validates the committed ID.
     ...(validate === undefined ? {} : { validate }),
     ...(constraints === undefined ? {} : { constraints }),
+    ...(visibleWhen === undefined ? {} : { visibleWhen }),
     ...(paths ? { mono: true } : {}),
     ...presentation,
   };
@@ -187,8 +197,7 @@ export function modelOf(snapshot: HostSnapshot, scope: SettingsScope = HOST_SCOP
       continue;
     }
 
-    const appearance = host && entry.id === 'appearance';
-    const materialPage = appearance && entry.settings.windowMaterial !== undefined;
+    const appearance = host && entry.id === 'appearance' ? entry : undefined;
     for (const key of Object.keys(entry.settings).toSorted(byCode)) {
       const setting = entry.settings[key];
       if (setting === undefined) {
@@ -239,7 +248,7 @@ export function modelOf(snapshot: HostSnapshot, scope: SettingsScope = HOST_SCOP
         pendingRestart.push(id);
       }
 
-      fields.push(specOf(id, key, setting, drawn, appearance, materialPage));
+      fields.push(specOf(id, key, setting, drawn, appearance));
     }
 
     const visualEditor = host && entry.id === 'resourceVisuals' && entry.settings.configuration !== undefined;

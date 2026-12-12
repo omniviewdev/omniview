@@ -1,14 +1,16 @@
 import * as monaco from 'monaco-editor/esm/vs/editor/editor.api.js';
 import 'monaco-editor/esm/vs/editor/edcore.main.js';
+import './selection.css';
 import 'monaco-editor/esm/vs/basic-languages/yaml/yaml.contribution.js';
 import { jsonDefaults } from 'monaco-editor/esm/vs/language/json/monaco.contribution.js';
 import { configureMonacoYaml } from 'monaco-yaml';
 import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker.js?worker&url';
 import jsonWorker from 'monaco-editor/esm/vs/language/json/json.worker.js?worker&url';
 import yamlWorker from 'monaco-yaml/yaml.worker.js?worker&url';
+import { THEME_TOKEN_PREFIX } from '../../generated/themePalettes';
 import { tokenVar } from '../../theme/tokenVar';
 import { createModels } from './models';
-import { themeRulesOf, type SyntaxRule } from './syntax';
+import { opaqueTokenColor, themeRulesOf, type SyntaxRule } from './syntax';
 
 // Vite's library build supplies a relative URL for the separate vendor stylesheet. Source-mode
 // Vite already loads the CSS imports itself.
@@ -114,27 +116,28 @@ const colors = {
   'editorError.foreground': tokenVar('--ov-error-fg'),
   'editorWarning.foreground': tokenVar('--ov-warning-fg'),
   'editorInfo.foreground': tokenVar('--ov-link'),
-  'diffEditor.insertedTextBackground': tokenVar('--ov-success-bg'),
-  'diffEditor.removedTextBackground': tokenVar('--ov-error-bg'),
+  'diffEditor.insertedTextBackground': tokenVar('--ov-diff-added-bg'),
+  'diffEditor.removedTextBackground': tokenVar('--ov-diff-removed-bg'),
   'focusBorder': tokenVar('--ov-accent'),
 };
-const syntax = {
-  keyword: tokenVar('--ov-syntax-keyword'),
-  string: tokenVar('--ov-syntax-string'),
-  number: tokenVar('--ov-syntax-number'),
-  comment: tokenVar('--ov-syntax-comment'),
-  type: tokenVar('--ov-syntax-type'),
-  identifier: tokenVar('--ov-syntax-variable'),
-  key: tokenVar('--ov-syntax-key'),
-  'attribute.name': tokenVar('--ov-syntax-key'),
-  delimiter: tokenVar('--ov-syntax-operator'),
-  annotation: tokenVar('--ov-syntax-annotation'),
-  function: tokenVar('--ov-syntax-function'),
-};
+const syntax: readonly SyntaxRule[] = [
+  { token: 'keyword', role: 'keyword' },
+  { token: 'string', role: 'string' },
+  { token: 'number', role: 'number' },
+  { token: 'comment', role: 'comment' },
+  { token: 'type', role: 'type' },
+  { token: 'identifier', role: 'variable' },
+  { token: 'key', role: 'key' },
+  { token: 'attribute.name', role: 'key' },
+  { token: 'delimiter', role: 'operator' },
+  { token: 'annotation', role: 'annotation' },
+  { token: 'function', role: 'function' },
+];
 
 const fontUsers = new Set<(font: FontOptions) => void>();
 let observer: MutationObserver | undefined;
 let theme: string | null | undefined;
+let themeRevision: string | null | undefined;
 let textSize: string | null | undefined;
 let font: FontOptions = {};
 /** The tokens of the languages that callers defined, each with the role of its colour: the theme draws them beside the kit's own. */
@@ -152,11 +155,26 @@ function defineTheme(computed: CSSStyleDeclaration) {
   // Monaco also uses editor colors as token defaults, which require full hex.
   const color = (reference: string) => read(reference).replace(/^#[0-9a-f]{3,4}$/i, (short) =>
     `#${short.slice(1).replace(/./g, '$&$&')}`);
-  const base = theme === 'high-contrast-light' ? 'hc-light' : theme === 'high-contrast-dark' ? 'hc-black' : computed.colorScheme === 'light' ? 'vs' : 'vs-dark';
+  const editorBackground = opaqueTokenColor(color(colors['editor.background']), color(tokenVar('--ov-bg-window')));
+  const tokenColor = (reference: string) => opaqueTokenColor(color(reference), editorBackground);
+  const root = document.documentElement;
+  const themeBase = root.getAttribute('data-ov-theme-base') ?? theme;
+  const contrast = root.getAttribute('data-ov-theme-contrast');
+  const high = contrast === 'high' || (contrast === null && (themeBase === 'high-contrast-light' || themeBase === 'high-contrast-dark'));
+  const base = computed.colorScheme === 'light' ? (high ? 'hc-light' : 'vs') : (high ? 'hc-black' : 'vs-dark');
+  const tokenStyle = (role: SyntaxRule['role']) => computed.getPropertyValue(`${THEME_TOKEN_PREFIX}syntax-${role}-style`).trim();
+  const editorColors = Object.fromEntries(Object.entries(colors).map(([name, token]) =>
+    [name, name === 'editor.foreground' ? tokenColor(token) : color(token)]));
+  // Monaco's HC defaults force black or white selected glyphs regardless of the author's fill.
+  // Use the same editor-backdrop composite as the high-contrast selection audit.
+  if (high) {
+    editorColors['editor.selectionForeground'] = editorColors['editor.foreground']!;
+  }
+
   monaco.editor.defineTheme('ov-editor', {
     base, inherit: true,
-    colors: Object.fromEntries(Object.entries(colors).map(([name, token]) => [name, color(token)])),
-    rules: [...Object.entries(syntax).map(([token, name]) => ({ token, foreground: color(name) })), ...themeRulesOf(languageRules, color)],
+    colors: editorColors,
+    rules: [...themeRulesOf(syntax, tokenColor, tokenStyle), ...themeRulesOf(languageRules, tokenColor, tokenStyle)],
   });
   monaco.editor.setTheme('ov-editor');
 }
@@ -173,15 +191,22 @@ function syncAppearance() {
   const root = document.documentElement;
   const nextTheme = root.getAttribute('data-ov-theme');
   const nextSize = root.getAttribute('data-ov-text-size');
-  if (theme === nextTheme && textSize === nextSize) {
+  const nextRevision = root.getAttribute('data-ov-theme-revision');
+  const themeChanged = theme !== nextTheme || themeRevision !== nextRevision;
+  if (!themeChanged && textSize === nextSize) {
     return;
   }
 
   const computed = getComputedStyle(root);
   const read = readToken(computed);
-  if (theme !== nextTheme) {
+  if (themeChanged) {
     theme = nextTheme;
+    themeRevision = nextRevision;
     defineTheme(computed);
+  }
+
+  if (textSize === nextSize) {
+    return;
   }
 
   textSize = nextSize;
@@ -200,7 +225,7 @@ export function mountAppearance(update: (options: FontOptions) => void) {
   if (!observer) {
     syncAppearance();
     observer = new MutationObserver(syncAppearance);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-ov-theme', 'data-ov-text-size'] });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-ov-theme', 'data-ov-theme-revision', 'data-ov-text-size'] });
     void document.fonts.ready.then(() => {
       monaco.editor.remeasureFonts(); 
     });

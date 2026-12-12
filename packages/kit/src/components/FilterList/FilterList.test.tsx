@@ -78,7 +78,6 @@ describe('FilterList', () => {
     expect(box.getAttribute('aria-disabled')).toBe('true');
     expect(box.hasAttribute('disabled')).toBe(false);
     expect(document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent).toBe('No relationship of this kind is recorded yet.');
-    expect(box.closest('label')?.getAttribute('data-ov-locked')).toBe('true');
     fireEvent.click(box);
     expect(onChange).not.toHaveBeenCalled();
   });

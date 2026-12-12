@@ -1,16 +1,20 @@
-import { useTheme } from '@omniviewdev/kit';
+import { useCatalogThemes, useTheme } from '@omniviewdev/kit';
+import type { CompileThemeFamily } from '@omniviewdev/kit/theme';
 import type { AppearanceSnapshot } from '@omniviewdev/runtime/api';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { Profiler } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { useAppearanceCapabilities, WindowAppearance, type AppearanceSource } from './appearance';
+import { useAppearanceCapabilities, useThemePreview, WindowAppearance, type AppearanceSource } from './appearance';
+import { useRegistryThemePreview } from './registryThemePreview';
+import type { ThemeCatalogRead, ThemeCatalogSource } from './themeCatalog';
 
 const root = document.documentElement;
 
 function snapshot(revision: number, preferences: Partial<AppearanceSnapshot['preferences']> = {}, material: Partial<AppearanceSnapshot['material']> = {}): AppearanceSnapshot {
   return {
     revision,
-    preferences: { windowMaterial: 'glass', glassStyle: 'clear', chromeOpacity: 62, contentOpacity: 94, menuOpacity: 90, sheetOpacity: 96, theme: 'light', density: 'compact', textSize: '110', motion: 'system', tabLabels: 'full', ...preferences },
+    preferences: { windowMaterial: 'glass', glassStyle: 'clear', chromeOpacity: 62, contentOpacity: 94, menuOpacity: 90, sheetOpacity: 96, theme: 'light', themeMode: 'fixed', themeDark: 'void', themeLight: 'light', density: 'compact', textSize: '110', motion: 'system', tabLabels: 'full', ...preferences },
     material: { effective: 'in-page', glass: false, translucent: true, forcedOpaque: false, reason: 'unsupported', ...material },
   };
 }
@@ -37,6 +41,22 @@ function client() {
   return { source, read, change: (revision: number) => changed?.(revision), reconnect: () => reconnected?.() };
 }
 
+function mediaControls() {
+  const lists = new Map<string, MediaQueryList & { matches: boolean }>();
+  vi.spyOn(window, 'matchMedia').mockImplementation((media) => {
+    const list = Object.assign(new EventTarget(), { media, matches: false, onchange: null, addListener: vi.fn(), removeListener: vi.fn() });
+    lists.set(media, list);
+    return list;
+  });
+  return (query: string, matches: boolean) => {
+    const list = lists.get(query)!;
+    act(() => {
+      list.matches = matches;
+      list.dispatchEvent(new Event('change'));
+    });
+  };
+}
+
 function Consumer() {
   const { activeTheme } = useTheme();
   const { glass, forcedOpaque } = useAppearanceCapabilities();
@@ -49,6 +69,146 @@ afterEach(() => {
 });
 
 describe('committed window appearance', () => {
+  it('applies a saved installed theme on startup, replaces its palette in place, and falls back after removal', async () => {
+    class Sheet {
+      css = '';
+      replaceSync(css: string) {
+        this.css = css;
+      }
+    }
+    vi.stubGlobal('CSSStyleSheet', Sheet);
+    Object.defineProperty(document, 'adoptedStyleSheets', { configurable: true, writable: true, value: [] });
+    try {
+      const fx = client();
+      const id = 'plugin:test-pack/ice/night';
+      const variant = { id: 'night', name: 'Night', scheme: 'dark', extends: 'builtin:void', colors: {
+        accent: '{palette.ice}', 'focus-ring': '#81A1C1', link: '#88C0D0', 'bg-island': '#141E2880',
+        'border-control': '#808A98', 'fg-secondary': '#98A4B0', 'status-error-tint': '#22161D', 'status-info-tint': '#17242C',
+      } } as const;
+      const family = { schema: 'omniview.theme/v1', contract: 3, id: 'ice', name: 'Ice', palette: { ice: '#486884' }, variants: [variant] } as const satisfies CompileThemeFamily;
+      const owner = { ownerID: 'test-pack', lifetime: 'installed', revision: 'initial', families: [family], variantLifetimes: { [id]: 'night-installed' } };
+      const other = { ownerID: 'other', lifetime: 'other-life', revision: 'other-added', families: [family] };
+      const reply = (revision: string, owners: ThemeCatalogRead['owners']): ThemeCatalogRead => ({ revision, owners });
+      const stale = Promise.withResolvers<ThemeCatalogRead>();
+      const read = vi.fn<ThemeCatalogSource['read']>().mockResolvedValueOnce(reply('initial', [owner]));
+      const report = vi.fn();
+      const confirm = vi.fn<NonNullable<ThemeCatalogSource['confirm']>>().mockResolvedValue(undefined);
+      const writeCache = vi.fn<NonNullable<ThemeCatalogSource['writeCache']>>().mockResolvedValue(undefined);
+      const dropCache = vi.fn<NonNullable<ThemeCatalogSource['dropCache']>>().mockResolvedValue(undefined);
+      let refresh: (() => void) | undefined;
+      fx.read.mockResolvedValue(snapshot(1, { theme: id }));
+      const mounted = render(
+        <WindowAppearance source={fx.source} themeSource={{ read, report, confirm, writeCache, dropCache, changed: listener => {
+          refresh = listener;
+          return () => {
+            refresh = undefined;
+          };
+        } }}>
+          <Consumer />
+        </WindowAppearance>,
+      );
+      await screen.findByText(`${id}:no-glass:normal`);
+      expect(root).toHaveAttribute('data-ov-theme', id);
+      expect(document.adoptedStyleSheets).toHaveLength(1);
+      expect(document.adoptedStyleSheets[0]).toMatchObject({ css: expect.stringContaining('--ov-bg-island: #141E2880;') });
+      const fixed = expect.objectContaining({ id, scheme: '', highContrast: false });
+      await waitFor(() => {
+        expect(confirm).toHaveBeenCalledWith(id, 'initial', fixed, true);
+        expect(writeCache).toHaveBeenCalledWith(id, 'initial', fixed, expect.objectContaining({ accent: '#486884' }));
+      });
+      expect(dropCache).not.toHaveBeenCalled();
+      expect(root).toHaveAttribute('data-ov-material', 'in-page');
+      const revision = root.getAttribute('data-ov-theme-revision');
+      const ownedSheet = document.adoptedStyleSheets[0];
+      read.mockResolvedValueOnce(reply('added', [owner, other]));
+      await act(async () => {
+        refresh?.();
+      });
+      expect(root).toHaveAttribute('data-ov-theme-revision', revision);
+      expect(document.adoptedStyleSheets[0]).toBe(ownedSheet);
+      expect(document.adoptedStyleSheets[1]).toMatchObject({ css: expect.stringContaining('plugin:other/ice/night') });
+
+      const unreadable = {
+        ...owner, revision: 'unreadable', families: [{
+          ...family, variants: [{ ...variant, material: 'opaque-only', colors: { ...variant.colors, fg: '#151617' } }],
+        }],
+      } as const;
+      read.mockResolvedValueOnce(reply('unreadable', [unreadable]));
+      await act(async () => {
+        refresh?.();
+      });
+      expect(report).toHaveBeenCalledWith('test-pack', 'unreadable', [expect.objectContaining({ id, issues: expect.arrayContaining([expect.objectContaining({ code: 'contrast_failed' })]) })]);
+      expect(confirm).toHaveBeenCalledWith(id, 'unreadable', fixed, false);
+      expect(confirm).not.toHaveBeenCalledWith(id, 'unreadable', fixed, true);
+      expect(dropCache).not.toHaveBeenCalled();
+      expect(root).toHaveAttribute('data-ov-theme-revision', revision);
+      expect(root).toHaveAttribute('data-ov-material', 'in-page');
+      expect(document.adoptedStyleSheets).toEqual([ownedSheet]);
+
+      read.mockResolvedValueOnce(reply('unrelated', [unreadable, other]));
+      await act(async () => {
+        refresh?.();
+      });
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(document.adoptedStyleSheets[0]).toBe(ownedSheet);
+
+      const edit = {
+        ...owner, revision: 'edited', families: [
+          { ...family, palette: { ice: '#546E85' }, variants: [{ ...variant, material: 'opaque-only' }] },
+        ],
+      } as const;
+      const confirmation = Promise.withResolvers<void>();
+      confirm.mockReturnValueOnce(confirmation.promise);
+      read.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(reply('edited', [edit]));
+      await act(async () => {
+        refresh?.();
+        refresh?.();
+      });
+      expect(root).toHaveAttribute('data-ov-theme', id);
+      expect(root.getAttribute('data-ov-theme-revision')).not.toBe(revision);
+      expect(root).toHaveAttribute('data-ov-material', 'opaque');
+      expect(screen.getByText(`${id}:no-glass:forced`)).toBeInTheDocument();
+      expect(document.adoptedStyleSheets).toHaveLength(1);
+      const editedSheet = document.adoptedStyleSheets[0];
+      expect(editedSheet).not.toBe(ownedSheet);
+      expect(editedSheet).toMatchObject({ css: expect.stringContaining('--ov-accent: #546E85;') });
+      expect(confirm).toHaveBeenLastCalledWith(id, 'edited', fixed, true);
+
+      await act(async () => {
+        stale.resolve(reply('stale', [owner]));
+      });
+      expect(document.adoptedStyleSheets[0]).toBe(editedSheet);
+
+      read.mockRejectedValueOnce(new Error('catalog temporarily unavailable'));
+      await act(async () => {
+        refresh?.();
+      });
+      expect(root).toHaveAttribute('data-ov-theme', id);
+      expect(document.adoptedStyleSheets[0]).toBe(editedSheet);
+
+      read.mockResolvedValueOnce(reply('removed', []));
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+      });
+      expect(root).toHaveAttribute('data-ov-theme', 'void');
+      expect(root).toHaveAttribute('data-ov-material', 'in-page');
+      expect(dropCache).toHaveBeenCalledWith('void', 'removed', fixed);
+      await act(async () => {
+        confirmation.resolve();
+      });
+      expect(writeCache.mock.calls.some(([, revision]) => revision === 'edited')).toBe(false);
+      expect(document.adoptedStyleSheets).toHaveLength(0);
+      expect(confirm).toHaveBeenLastCalledWith('void', 'removed', fixed, false);
+      mounted.unmount();
+    } finally {
+      await act(async () => {
+        cleanup();
+      });
+      Reflect.deleteProperty(document, 'adoptedStyleSheets');
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('paints the per-window fallback, uses the persisted theme axes, and changes pure tint without a React commit', async () => {
     const fx = client();
     const commits = vi.fn();
@@ -155,6 +315,190 @@ describe('committed window appearance', () => {
     expect(fx.read).toHaveBeenCalledTimes(2);
     expect(root).toHaveAttribute('data-ov-material', 'glass');
     expect(screen.getByText('light:glass:normal')).toBeInTheDocument();
+  });
+
+  it('follows live color scheme and contrast without replacing the independent saved slots', async () => {
+    const media = mediaControls();
+    const fx = client();
+    const confirm = vi.fn<NonNullable<ThemeCatalogSource['confirm']>>().mockResolvedValue(undefined);
+    const themeSource: ThemeCatalogSource = { read: async () => ({ revision: 'themes', owners: [] }), changed: () => () => undefined, confirm };
+    const preferences = { themeMode: 'system', theme: 'obsidian', themeDark: 'dark', themeLight: 'solarized-light' };
+    fx.read.mockResolvedValueOnce(snapshot(1, preferences));
+    render(<WindowAppearance source={fx.source} themeSource={themeSource}><Consumer /></WindowAppearance>);
+    await screen.findByText('solarized-light:no-glass:normal');
+
+    media('(prefers-color-scheme: dark)', true);
+    expect(screen.getByText('dark:no-glass:normal')).toBeInTheDocument();
+
+    media('(prefers-contrast: more)', true);
+    expect(screen.getByText('dark:no-glass:forced')).toBeInTheDocument();
+    expect(root).toHaveAttribute('data-ov-material', 'opaque');
+    expect(confirm).toHaveBeenLastCalledWith('dark', 'themes', expect.objectContaining({ id: 'dark', scheme: 'dark', highContrast: true }), false);
+
+    media('(prefers-color-scheme: dark)', false);
+    expect(screen.getByText('solarized-light:no-glass:forced')).toBeInTheDocument();
+    media('(prefers-contrast: more)', false);
+    expect(root).toHaveAttribute('data-ov-material', 'in-page');
+    expect(fx.read).toHaveBeenCalledTimes(1);
+
+    const selections = confirm.mock.calls.length;
+    fx.read.mockResolvedValueOnce(snapshot(2, { ...preferences, themeDark: 'carbon' }));
+    await act(async () => {
+      fx.change(2);
+    });
+    expect(screen.getByText('solarized-light:no-glass:normal')).toBeInTheDocument();
+    expect(confirm).toHaveBeenCalledTimes(selections);
+    media('(prefers-color-scheme: dark)', true);
+    expect(screen.getByText('carbon:no-glass:normal')).toBeInTheDocument();
+
+    fx.read.mockResolvedValueOnce(snapshot(3, { ...preferences, themeMode: 'fixed', themeDark: 'carbon' }));
+    await act(async () => {
+      fx.change(3);
+    });
+    expect(screen.getByText('obsidian:no-glass:normal')).toBeInTheDocument();
+    media('(prefers-color-scheme: dark)', false);
+    expect(screen.getByText('obsidian:no-glass:normal')).toBeInTheDocument();
+  });
+
+  it('previews only the palette and waits for authoritative fixed paint before finishing a commit', async () => {
+    const user = userEvent.setup();
+    const fx = client();
+    const commit = Promise.withResolvers<boolean>();
+    const authoritative = Promise.withResolvers<AppearanceSnapshot>();
+    const commitTheme = vi.fn<NonNullable<AppearanceSource['commitTheme']>>().mockReturnValue(commit.promise);
+    const confirm = vi.fn<NonNullable<ThemeCatalogSource['confirm']>>().mockResolvedValue(undefined);
+    const dropCache = vi.fn<NonNullable<ThemeCatalogSource['dropCache']>>().mockResolvedValue(undefined);
+    const themeSource: ThemeCatalogSource = { read: async () => ({ revision: 'themes', owners: [] }), changed: () => () => undefined, confirm, dropCache };
+    const preferences = { themeMode: 'system', theme: 'obsidian', themeDark: 'carbon', themeLight: 'solarized-light' };
+    fx.read.mockResolvedValueOnce(snapshot(1, preferences));
+
+    function PreviewControls() {
+      const theme = useThemePreview()!;
+      return <>
+        <button onClick={() => {
+          theme.preview('high-contrast-dark');
+        }}>Preview</button>
+        <button onClick={() => {
+          theme.preview(undefined);
+        }}>Cancel</button>
+        <button onClick={async () => {
+          if (await theme.commit('high-contrast-dark')) {
+            theme.preview(undefined);
+          }
+        }}>Apply</button>
+      </>;
+    }
+
+    render(<WindowAppearance source={{ ...fx.source, commitTheme }} themeSource={themeSource}><Consumer /><PreviewControls /></WindowAppearance>);
+    await screen.findByText('solarized-light:no-glass:normal');
+    await waitFor(() => {
+      expect(dropCache).toHaveBeenCalledTimes(1);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(screen.getByText('high-contrast-dark:no-glass:normal')).toBeInTheDocument();
+    expect(root).toHaveAttribute('data-ov-material', 'in-page');
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(dropCache).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('solarized-light:no-glass:normal')).toBeInTheDocument();
+    expect(commitTheme).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(commitTheme).toHaveBeenCalledExactlyOnceWith('high-contrast-dark');
+    fx.read.mockReturnValueOnce(authoritative.promise);
+    await act(async () => {
+      commit.resolve(true);
+    });
+    expect(screen.getByText('high-contrast-dark:no-glass:normal')).toBeInTheDocument();
+    await act(async () => {
+      authoritative.resolve(snapshot(2, { ...preferences, themeMode: 'fixed', theme: 'high-contrast-dark' }));
+    });
+    expect(screen.getByText('high-contrast-dark:no-glass:forced')).toBeInTheDocument();
+    expect(root).toHaveAttribute('data-ov-material', 'opaque');
+    expect(confirm).toHaveBeenLastCalledWith('high-contrast-dark', 'themes', expect.objectContaining({ id: 'high-contrast-dark', scheme: '' }), false);
+  });
+
+  it('keeps registry preview out of the picker and cache, and drops it after close or reconnect', async () => {
+    class Sheet {
+      css = '';
+      replaceSync(css: string) {
+        this.css = css;
+      }
+    }
+    vi.stubGlobal('CSSStyleSheet', Sheet);
+    Object.defineProperty(document, 'adoptedStyleSheets', { configurable: true, writable: true, value: [] });
+    try {
+      const fx = client();
+      fx.read.mockResolvedValue(snapshot(1));
+      const user = userEvent.setup();
+      const confirm = vi.fn<NonNullable<ThemeCatalogSource['confirm']>>().mockResolvedValue(undefined);
+      const writeCache = vi.fn<NonNullable<ThemeCatalogSource['writeCache']>>().mockResolvedValue(undefined);
+      const dropCache = vi.fn<NonNullable<ThemeCatalogSource['dropCache']>>().mockResolvedValue(undefined);
+      const themeSource: ThemeCatalogSource = { read: async () => ({ revision: 'themes', owners: [] }), changed: () => () => undefined, confirm, writeCache, dropCache };
+      const family = {
+        schema: 'omniview.theme/v1', contract: 3, id: 'try-me', name: 'Not installed',
+        variants: [{ id: 'night', name: 'Try Night', scheme: 'dark', extends: 'builtin:void', colors: {
+          'graph-edge': '#F4CE70', 'fg-secondary': '#98A4B0', 'border-control': '#808A98',
+          link: '#98D8FF', 'status-info': '#B4DAFF',
+        } }],
+      } as const satisfies CompileThemeFamily;
+      const download = Promise.withResolvers<readonly CompileThemeFamily[]>();
+
+      function PreviewControls() {
+        const session = useRegistryThemePreview()!;
+        const names = useCatalogThemes().map(theme => theme.name);
+        const { activeTheme } = useTheme();
+        return <>
+          <output>{activeTheme.name}</output>
+          <output aria-label="Available themes">{names.join(', ')}</output>
+          <button onClick={async () => session.tryTheme('release', { scheme: 'dark', highContrast: false }, new AbortController().signal, async () => [family])}>Try now</button>
+          <button onClick={async () => session.tryTheme('release', { scheme: 'dark', highContrast: false }, new AbortController().signal, async () => download.promise)}>Try slowly</button>
+          <button onClick={session.close}>Close preview</button>
+        </>;
+      }
+
+      render(<WindowAppearance source={fx.source} themeSource={themeSource}><PreviewControls /></WindowAppearance>);
+      await screen.findByText('Light', { exact: true });
+      await waitFor(() => {
+        expect(dropCache).toHaveBeenCalledTimes(1);
+      });
+      const tryNow = screen.getByRole('button', { name: 'Try now' });
+      await user.click(tryNow);
+      expect(screen.getByText('Try Night', { exact: true })).toBeInTheDocument();
+      expect(screen.getByLabelText('Available themes')).not.toHaveTextContent('Try Night');
+      expect(document.adoptedStyleSheets[0]).toMatchObject({ css: expect.stringContaining('--ov-graph-edge: #F4CE70;') });
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(dropCache).toHaveBeenCalledTimes(1);
+      expect(writeCache).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: 'Close preview' }));
+      expect(root).toHaveAttribute('data-ov-theme', 'light');
+      expect(document.adoptedStyleSheets).toHaveLength(0);
+
+      await user.click(screen.getByRole('button', { name: 'Try slowly' }));
+      await act(async () => {
+        fx.reconnect();
+      });
+      await act(async () => {
+        download.resolve([family]);
+      });
+      expect(root).toHaveAttribute('data-ov-theme', 'light');
+      expect(document.adoptedStyleSheets).toHaveLength(0);
+
+      await user.click(tryNow);
+      expect(screen.getByText('Try Night', { exact: true })).toBeInTheDocument();
+      await act(async () => {
+        fx.reconnect();
+      });
+      expect(root).toHaveAttribute('data-ov-theme', 'light');
+      expect(document.adoptedStyleSheets).toHaveLength(0);
+    } finally {
+      cleanup();
+      Reflect.deleteProperty(document, 'adoptedStyleSheets');
+      vi.unstubAllGlobals();
+    }
   });
 
   it('reacts to local accessibility and high-contrast themes without mutating the saved surface values', async () => {

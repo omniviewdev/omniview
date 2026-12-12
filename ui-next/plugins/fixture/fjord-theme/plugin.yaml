@@ -1,0 +1,14 @@
+id: fjord
+name: Fjord
+version: 1.2.0
+description: Two related dark palettes sharing one set of named colors.
+category: themes
+license: Apache-2.0
+repository: https://github.com/omniviewdev/omniview
+website: https://omniview.dev
+maintainers:
+  - name: Omniview
+    email: maintainers@omniview.dev
+capabilities: [themes]
+themes:
+  families: [themes/fjord.theme.json]

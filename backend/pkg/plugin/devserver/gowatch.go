@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
-	"gopkg.in/yaml.v3"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
@@ -25,9 +24,9 @@ import (
 	"github.com/omniviewdev/omniview/internal/devdiag"
 	"github.com/omniviewdev/omniview/internal/devsdk"
 	"github.com/omniviewdev/omniview/internal/instance"
+	"github.com/omniviewdev/omniview/internal/themepack"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 const (
@@ -722,7 +721,19 @@ func (gw *goWatcherProcess) transferBinary() error {
 // provenance. Only the binary produced from this build's verified SDK snapshot
 // may stamp installed metadata; launch still requires the independent host record.
 func (gw *goWatcherProcess) syncPluginYaml() error {
-	metadata, err := sdktypes.LoadPluginMetadata(gw.devPath)
+	sourceRoot, err := os.OpenRoot(gw.devPath)
+	if err != nil {
+		return err
+	}
+	data, readErr := themepack.ReadManifest(sourceRoot)
+	if err = errors.Join(readErr, sourceRoot.Close()); err != nil {
+		return err
+	}
+	var metadata sdkconfig.PluginMeta
+	if err = metadata.Load(bytes.NewReader(data)); err != nil {
+		return err
+	}
+	manifest, err := themepack.DecodeManifest(data, metadata)
 	if err != nil {
 		return err
 	}
@@ -744,7 +755,7 @@ func (gw *goWatcherProcess) syncPluginYaml() error {
 			return err
 		}
 	}
-	encoded, err := yaml.Marshal(metadata)
+	encoded, err := themepack.EncodeManifest(metadata, manifest)
 	if err != nil {
 		return err
 	}

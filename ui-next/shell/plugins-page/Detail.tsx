@@ -1,7 +1,7 @@
 import { Button, EmptyBody, ErrorBody, LoadingBody, TabPanel, Tabs, Text } from '@omniviewdev/kit';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import type { EventSource } from '../../plugins/host/lifecycle';
-import { channelOf, marketplaceInstallation, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type Marketplace, type Release, type Source } from './core/catalog';
+import { channelOf, isPortableTheme, marketplaceInstallation, otherRegistry, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type Marketplace, type Release, type Source } from './core/catalog';
 import type { PluginsModel, RowView } from './core/model';
 import { RUNNING } from './core/words';
 import styles from './Detail.module.css';
@@ -13,6 +13,7 @@ import { useRow } from './hooks';
 import { useRecommendation, useReleaseHistory } from './marketplace';
 import { ChannelVersions, Changelog, InstalledReadme, MoreReleases, PackageReadme, Permissions, Reviews, VersionChooser, Versions } from './ReleasePanels';
 import { StatusLane } from './StatusLane';
+import { ThemeRegistryGallery } from './ThemeRegistryGallery';
 
 const SECTIONS = [
   { id: 'overview', label: 'Overview' },
@@ -41,6 +42,7 @@ export type DetailProps = {
   /** The person asked to uninstall (or unlink) the plugin: the page confirms, and then calls the model. */
   readonly onUninstall: (id: string) => void;
   readonly published?: Published | undefined;
+  readonly themePreview?: ((release: Release) => ReactNode) | undefined;
   readonly working?: string | undefined;
   readonly releaseBusy?: boolean | undefined;
   readonly failure?: ReleaseFailure | undefined;
@@ -54,7 +56,7 @@ export type DetailProps = {
 
 type PaneProps = DetailProps & { readonly id: string; readonly row: RowView | undefined };
 
-function DetailPane({ id, source, row, model, onUninstall, published, working, releaseBusy, failure, onOpenPlugin, onOpenSettings, development, readInstalledReadme, onOpenLink, events }: PaneProps) {
+function DetailPane({ id, source, row, model, onUninstall, published, themePreview, working, releaseBusy, failure, onOpenPlugin, onOpenSettings, development, readInstalledReadme, onOpenLink, events }: PaneProps) {
   const tabId = useId();
   const [tab, setTab] = useState<string>('overview');
   const [choosing, setChoosing] = useState(false);
@@ -62,14 +64,17 @@ function DetailPane({ id, source, row, model, onUninstall, published, working, r
   const local = row?.plugin;
   const entry = published?.entry;
   const market = source === 'marketplace';
-  const archive = marketplaceInstallation(row);
+  const registrySource = published?.client.registry;
+  const archive = marketplaceInstallation(row, registrySource);
   const installedPackage = archive?.plugin;
   // Keep the full inventory row for ID ownership checks, not as the public listing's identity.
   const health = market ? archive : row;
   const unmatched = market && archive === undefined ? local : undefined;
   const unconfirmed = unmatched?.revision === '';
+  const conflictingRegistry = otherRegistry(row, registrySource);
   const otherSource = unmatched === undefined ? undefined : unconfirmed ? 'Wait for the host to report the installed package.'
-    : `${unmatched.builtin ? 'A built-in plugin' : 'A development link'} uses this ID. Manage it in Installed.`;
+    : conflictingRegistry !== undefined ? `This plugin is installed from ${conflictingRegistry}. Manage that installation in Installed.`
+      : `${unmatched.builtin ? 'A built-in plugin' : 'A development link'} uses this ID. Manage it in Installed.`;
   const noInstallation = unconfirmed ? 'Installed package not yet confirmed' : otherSource === undefined ? 'Not installed' : 'Marketplace package not installed';
   const reviewListing = market || installedPackage !== undefined ? entry : undefined;
   const reviewCount = reviewListing?.review_count ?? 0;
@@ -91,7 +96,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, working, r
   const update = recommended !== undefined && installedPackage !== undefined && releaseVerb(installedPackage, recommended) === 'Update' ? recommended : undefined;
   const currentRelease = market ? (recommended ?? recommendation.data?.versions[0]) : undefined;
   const alternatives = recommendation.data !== undefined && (recommendation.data.more !== false || recommendation.data.versions.length > 1);
-  const actionBlocked = releaseBusy === true ? WAIT : releaseChangeBlocked(row);
+  const actionBlocked = releaseBusy === true ? WAIT : releaseChangeBlocked(row, registrySource);
   const active = health?.state.kind === 'running' || health?.state.kind === 'degraded';
   const open = active ? onOpenPlugin : undefined;
   const openSettings = !market && local?.hasSettings === true && active ? onOpenSettings : undefined;
@@ -170,6 +175,11 @@ function DetailPane({ id, source, row, model, onUninstall, published, working, r
       panel = (
         <div className={styles.overview}>
           <div className={styles.about}>
+            {currentRelease === undefined ? null : themePreview?.(currentRelease)}
+            {entry !== undefined && registry?.themePresentation !== undefined && registry.themeImage !== undefined && currentRelease?.compatible === true &&
+              isPortableTheme(currentRelease.capabilities)
+              ? <ThemeRegistryGallery plugin={entry} release={currentRelease} read={registry.themePresentation} image={registry.themeImage} />
+              : null}
             {market
               ? registry === undefined ? null : <PackageReadme client={registry} id={id} onOpenLink={onOpenLink} />
               : local === undefined ? null : <InstalledReadme read={local.builtin ? undefined : readInstalledReadme} id={id} revision={local.revision} linked={local.devMode} onOpenLink={onOpenLink} />}
@@ -254,7 +264,7 @@ export function Detail(props: DetailProps) {
   const { model, id, published, source } = props;
   const row = useRow(model, id ?? '');
   if (id !== null && (source === 'marketplace' ? published?.entry !== undefined : row !== undefined)) {
-    return <DetailPane key={`${source}:${id}`} {...props} id={id} row={row} />;
+    return <DetailPane key={`${source}:${id}:${published?.client.registry?.id ?? ''}`} {...props} id={id} row={row} />;
   }
 
   return (

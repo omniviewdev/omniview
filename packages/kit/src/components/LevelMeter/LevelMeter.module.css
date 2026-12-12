@@ -1,8 +1,7 @@
 @layer ov.components {
-  /* The pips and the level in words, on one line, as wide as what they hold (the mock's inline meter: 8 px squares with the caption after them). The filled pips take the accent, or the tone that is
-     set; the empty ones are the progress track. The type is the 12/16 muted of a caption: the words are what says the level, the pips are what the eye finds first. */
+  /* Filled pips use the data hue or the state; empty pips use the progress track. The caption says the level in words. */
   .root {
-    --_fill: var(--ov-accent);
+    --_fill: var(--ov-data-blue);
 
     display: inline-flex;
     box-sizing: border-box;
@@ -35,6 +34,30 @@
 
   .root[data-ov-tone='neutral'] {
     --_fill: var(--ov-fg-muted);
+  }
+
+  .root[data-ov-tone='green'] {
+    --_fill: var(--ov-data-green);
+  }
+
+  .root[data-ov-tone='amber'] {
+    --_fill: var(--ov-data-amber);
+  }
+
+  .root[data-ov-tone='red'] {
+    --_fill: var(--ov-data-red);
+  }
+
+  .root[data-ov-tone='purple'] {
+    --_fill: var(--ov-data-purple);
+  }
+
+  .root[data-ov-tone='cyan'] {
+    --_fill: var(--ov-data-cyan);
+  }
+
+  .root[data-ov-tone='gray'] {
+    --_fill: var(--ov-data-gray);
   }
 
   .pips {

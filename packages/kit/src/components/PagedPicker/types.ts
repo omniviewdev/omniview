@@ -1,7 +1,7 @@
 import type { DataAttributes } from '../../shared/dataAttributes';
 import type { VisualRef } from '../../shared/visualRef';
 import type { MenuItem } from '../Menu';
-import type { StatusRole } from '../Status';
+import type { StatusRefinement, StatusRole } from '../Status';
 
 /** A way rows differ that a search can be narrowed by (a group, a zone): `key` is the key of the rows' `values`, `label` is what a person calls it. */
 export type PagedPickerDimension = {
@@ -22,6 +22,7 @@ export type PagedPickerState = {
   readonly id: string;
   readonly label: string;
   readonly role: StatusRole;
+  readonly refinement?: StatusRefinement | undefined;
   /** The state is waiting to start: the clock instead of the loader, for the role `progress`. */
   readonly queued?: boolean | undefined;
 };

@@ -3,8 +3,4 @@
   .label > :is(span, svg) {
     margin-inline-end: var(--ov-spacing-4);
   }
-
-  .label > svg {
-    color: var(--ov-icon);
-  }
 }

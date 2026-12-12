@@ -35,17 +35,18 @@ func NewService(
 	mainWindow *application.WebviewWindow,
 	options ServiceOptions,
 ) *Service {
-	host := &wailsWindowHost{app: app, template: options.WindowTemplate}
+	host := &wailsWindowHost{app: app, template: options.WindowTemplate, paint: newNativeFirstPaint(app, options.WindowTemplate.Hidden)}
+	main := wailsWindow{window: mainWindow, paint: host.paint.track(mainWindow)}
 	service := newService(serviceDependencies{
 		host:        host,
 		emitter:     wailsEmitter{app: app},
 		log:         options.Log,
-		mainWindow:  wailsWindow{window: mainWindow},
+		mainWindow:  main,
 		sessionPath: options.SessionPath,
 		saveDelay:   sessionSaveDelay,
 		dropTimeout: dropResponseTimeout,
 	})
-	attachMainWindow(mainWindow, service)
+	attachMainWindow(main, service)
 	return service
 }
 
@@ -53,6 +54,7 @@ func NewService(
 type wailsWindowHost struct {
 	app      *application.App
 	template application.WebviewWindowOptions
+	paint    *nativeFirstPaint
 }
 
 func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) nativeWindow {
@@ -93,6 +95,7 @@ func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) na
 	if !runsNativeWindows {
 		return newRegistryWindow(h.app, window, spec, sink)
 	}
+	native := wailsWindow{window: window, paint: h.paint.track(window)}
 	wireFocusAndVisibility(window, spec.Name, sink)
 	wireBoundsTracking(window, spec.Name, sink)
 	if spec.Kind == KindSettings {
@@ -101,7 +104,7 @@ func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) na
 				return
 			}
 			event.Cancel()
-			window.Hide()
+			native.Hide()
 			go sink.windowVisibilityChanged(spec.Name, false)
 		})
 	} else {
@@ -109,7 +112,7 @@ func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) na
 			sink.windowClosed(spec.Name)
 		})
 	}
-	return wailsWindow{window: window}
+	return native
 }
 
 func (h *wailsWindowHost) workAreaNear(x, y int) (Bounds, bool) {
@@ -123,7 +126,8 @@ func (h *wailsWindowHost) workAreaNear(x, y int) (Bounds, bool) {
 
 // attachMainWindow keeps main alive (hide on close) and tracks its focus,
 // visibility and bounds.
-func attachMainWindow(mainWindow *application.WebviewWindow, sink windowEventSink) {
+func attachMainWindow(main wailsWindow, sink windowEventSink) {
+	mainWindow := main.window
 	// Hooks run on the UI thread; the sink takes the service lock, so it is
 	// called from a goroutine.
 	mainWindow.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
@@ -131,7 +135,7 @@ func attachMainWindow(mainWindow *application.WebviewWindow, sink windowEventSin
 			return
 		}
 		event.Cancel()
-		mainWindow.Hide()
+		main.Hide()
 		go sink.windowVisibilityChanged(MainWindowName, false)
 	})
 	wireFocusAndVisibility(mainWindow, MainWindowName, sink)
@@ -167,6 +171,7 @@ func wireBoundsTracking(window *application.WebviewWindow, name string, sink win
 // wailsWindow adapts a Wails webview window to nativeWindow.
 type wailsWindow struct {
 	window *application.WebviewWindow
+	paint  *pendingFirstPaint
 }
 
 func (w wailsWindow) Activate() {
@@ -175,6 +180,19 @@ func (w wailsWindow) Activate() {
 		// event for it (B-110).
 		return
 	}
+	if w.paint == nil {
+		w.activate()
+		return
+	}
+	application.InvokeSync(func() {
+		w.paint.visible = true
+		if w.paint.ready {
+			w.activate()
+		}
+	})
+}
+
+func (w wailsWindow) activate() {
 	if w.window.IsMinimised() {
 		w.window.UnMinimise()
 	}
@@ -183,11 +201,25 @@ func (w wailsWindow) Activate() {
 }
 
 func (w wailsWindow) Close() {
-	w.window.Close()
+	if w.paint == nil {
+		w.window.Close()
+		return
+	}
+	application.InvokeSync(func() {
+		w.paint.visible = false
+		w.window.Close()
+	})
 }
 
 func (w wailsWindow) Hide() {
-	w.window.Hide()
+	if w.paint == nil {
+		w.window.Hide()
+		return
+	}
+	application.InvokeSync(func() {
+		w.paint.visible = false
+		w.window.Hide()
+	})
 }
 
 func (w wailsWindow) IsVisible() bool {

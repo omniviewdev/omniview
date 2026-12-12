@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { GraphEngine, GraphEngineFrame, GraphEngineHost, GraphEngineInstance, GraphEngineReport, GraphPalette } from './engine';
 import styles from './GraphCanvas.module.css';
 import { readPalette } from './palette';
@@ -21,6 +21,9 @@ type EngineSurfaceProps = {
   /** The engine could not start or cannot go on. The canvas stops mounting it and draws the graph itself. */
   readonly onFail: (reason: string) => void;
 };
+
+const THEME = 'data-ov-theme';
+const REVISION = 'data-ov-theme-revision';
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : typeof error === 'string' ? error : 'unknown failure');
 
@@ -61,11 +64,10 @@ function draw(instance: GraphEngineInstance, frame: GraphEngineFrame): string | 
  */
 export function EngineSurface({ engine, frame, handlers, onFail }: EngineSurfaceProps) {
   const box = useRef<HTMLDivElement>(null);
-  const running = useRef<GraphEngineInstance | undefined>(undefined);
-  const latest = useRef({ handlers, onFail });
-  const [palette, setPalette] = useState<GraphPalette | undefined>(undefined);
+  const paint = useRef<(() => void) | undefined>(undefined);
+  const latest = useRef({ frame, handlers, onFail });
   useLayoutEffect(() => {
-    latest.current = { handlers, onFail };
+    latest.current = { frame, handlers, onFail };
   });
   useLayoutEffect(() => {
     const element = box.current;
@@ -102,48 +104,45 @@ export function EngineSurface({ engine, frame, handlers, onFail }: EngineSurface
       return undefined;
     }
 
-    running.current = started.instance;
+    const { instance } = started;
+    const root = element.ownerDocument.documentElement;
+    let previousFrame: EngineSurfaceProps['frame'] | undefined;
+    let previousTheme: string | null;
+    let previousRevision: string | null;
+    let palette: GraphPalette | undefined;
+    const repaint = () => {
+      const { frame, onFail } = latest.current;
+      const theme = root.getAttribute(THEME);
+      const revision = root.getAttribute(REVISION);
+      // A frame can arrive before the observer reports a theme change in the same commit.
+      if (palette === undefined || previousFrame?.time !== frame.time || previousTheme !== theme || previousRevision !== revision) {
+        palette = readPalette(element, frame.time);
+        previousTheme = theme;
+        previousRevision = revision;
+      } else if (previousFrame === frame) {
+        return;
+      }
+
+      previousFrame = frame;
+      const failure = draw(instance, { ...frame, palette });
+      if (failure !== undefined) {
+        onFail(failure);
+      }
+    };
+
+    paint.current = repaint;
+    const observer = new MutationObserver(repaint);
+    observer.observe(root, { attributeFilter: [THEME, REVISION] });
 
     return () => {
-      const instance = running.current;
-      running.current = undefined;
+      observer.disconnect();
+      paint.current = undefined;
       release(instance);
       element.replaceChildren();
     };
   }, [engine]);
-  const { time } = frame;
   useLayoutEffect(() => {
-    const element = box.current;
-    if (element === null) {
-      return undefined;
-    }
-
-    const read = () => {
-      setPalette(readPalette(element, time));
-    };
-
-    read();
-    if (typeof MutationObserver === 'undefined') {
-      return undefined;
-    }
-
-    // A theme or a density change is an attribute of the document's root: the colours are read again.
-    const observer = new MutationObserver(read);
-    observer.observe(document.documentElement, { attributes: true });
-    return () => {
-      observer.disconnect();
-    };
-  }, [time]);
-  useLayoutEffect(() => {
-    const instance = running.current;
-    if (instance === undefined || palette === undefined) {
-      return;
-    }
-
-    const failure = draw(instance, { ...frame, palette });
-    if (failure !== undefined) {
-      latest.current.onFail(failure);
-    }
-  }, [frame, palette]);
+    paint.current?.();
+  }, [engine, frame]);
   return <div ref={box} className={styles.engine} data-ov-engine={engine.name} />;
 }

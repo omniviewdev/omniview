@@ -5,15 +5,34 @@ package categories
 import "github.com/omniviewdev/plugin-sdk/settings"
 
 const (
+	themeMode      = "themeMode"
+	themeDark      = "themeDark"
+	themeLight     = "themeLight"
 	windowMaterial = "windowMaterial"
 	glassStyle     = "glassStyle"
 	tabLabels      = "tabLabels"
 	fullOpacity    = 100
 )
 
-// Only the next shell can render and edit window materials and the tab label format. The current shell
-// enumerates every setting the host supplies, so omit these definitions there.
+// The current shell enumerates every setting the host supplies. Only the next
+// shell supports system theme slots, window materials, and the tab label format.
 func withNextAppearance(fields map[string]settings.Setting) map[string]settings.Setting {
+	fields[themeMode] = settings.Setting{
+		ID: themeMode, Type: settings.Text, Label: "Theme mode", Default: "fixed",
+		Options: []settings.SettingOption{
+			{Value: "fixed", Label: "Fixed", Description: ""},
+			{Value: "system", Label: "Follow System", Description: ""},
+		},
+		Validator: validateAppearanceChoice("fixed", "system"),
+	}
+	fields[themeDark] = settings.Setting{
+		ID: themeDark, Type: settings.Text, Label: "Dark theme", Default: "void",
+		Validator: validateThemeID,
+	}
+	fields[themeLight] = settings.Setting{
+		ID: themeLight, Type: settings.Text, Label: "Light theme", Default: "light",
+		Validator: validateThemeID,
+	}
 	fields[tabLabels] = settings.Setting{
 		ID: tabLabels, Type: settings.Text, Label: "Tab labels", Default: "full",
 		Description: "How much of a tab's name its tab shows: the full title, the name of the resource without its kind, or the icon alone. A tab's tooltip always says the full name.",

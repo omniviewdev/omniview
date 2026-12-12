@@ -7,17 +7,46 @@ import type { Installed } from './core/types';
 import styles from './DetailsCard.module.css';
 import { packageSize } from './ReleasePanels';
 
-// Display only facts supplied by the installed manifest or public listing.
+// Manifest and listing facts are descriptive. Only the host's install receipt establishes provenance.
 
 type Fact = { readonly label: string; readonly value: ReactNode; readonly mono?: boolean };
 
-/** Where the plugin came from, as far as the host says: the product's own, a development link, or an installed one. */
 function sourceOf(plugin: Installed): string {
   if (plugin.builtin) {
     return 'Built into Omniview';
   }
 
-  return plugin.devMode ? 'Linked from a source folder' : 'Installed';
+  if (plugin.devMode) {
+    return 'Linked from a source folder';
+  }
+
+  const receipt = plugin.archiveProvenance;
+  if (receipt?.kind === 'registry') {
+    return [receipt.registryName, receipt.registryURL].filter(Boolean).join(' · ');
+  }
+
+  return receipt?.kind === 'local' ? 'Local archive' : 'Installed';
+}
+
+function signatureOf(plugin: Installed | undefined): string {
+  if (plugin === undefined) {
+    return 'Required at install';
+  }
+
+  if (plugin.builtin) {
+    return '';
+  }
+
+  if (plugin.devMode || plugin.archiveProvenance?.kind === 'local') {
+    return 'Unsigned (local)';
+  }
+
+  if (plugin.archiveProvenance?.kind === 'registry' && plugin.archiveProvenance.verifiedSHA256) {
+    // The registry signs the archive, not the manifest author's identity.
+    return 'Verified registry signature';
+  }
+
+  return 'Not recorded for this installation';
 }
 
 export function DetailsCard({ plugin, release, update, onOpenSettings }: {
@@ -39,7 +68,7 @@ export function DetailsCard({ plugin, release, update, onOpenSettings }: {
     { label: 'Version', value: update === undefined ? version : <>{version} <span className={styles.update} role="img" aria-label={`Update available to ${update.version}`}>→ {update.version}</span></> },
     { label: 'Released', value: date },
     { label: 'Size', value: packageSize(release?.artifact_size ?? 0) },
-    { label: 'Signature', value: installed?.devMode === true ? 'Built from source' : release?.artifact_checksum ? 'Checked during installation' : '' },
+    { label: 'Signature', value: signatureOf(installed) },
     { label: 'Works with', value: worksWith },
     { label: 'Requires', value: installed?.dependencies.join(', ') ?? '' },
     { label: 'Source', value: installed === undefined ? 'Marketplace' : sourceOf(installed) },

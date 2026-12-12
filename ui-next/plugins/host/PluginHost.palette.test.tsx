@@ -1,7 +1,10 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import type { AppearanceSnapshot } from '@omniviewdev/runtime/api';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WindowAppearance } from '../../appearance';
 import { createPanelStore, type PanelStore } from '../../shell';
+import type { ThemeCatalogSource } from '../../themeCatalog';
 import type { ContextV1, PaletteCommandV1, PaletteProviderV1, PaletteRowV1, PaletteV1, SidebarNodeV1 } from '../contract/v1';
 import { acme, answering, startedOn, widgetPage } from '../testing';
 import * as palette from './palette';
@@ -126,6 +129,177 @@ describe('the host\'s palette', () => {
     await user.click(screen.getByRole('button', { name: /^Search/ }));
 
     expect(made[0]?.palette.store.getSnapshot().open).toBe(true);
+  });
+});
+
+describe('Change theme through the shell palette', () => {
+  const root = document.documentElement;
+  const emptyThemes: ThemeCatalogSource = {
+    read: async () => ({ revision: 'empty', owners: [] }),
+    changed: () => () => undefined,
+  };
+
+  function mountThemeWindow(themeSource = emptyThemes) {
+    const snapshot = (revision: number, theme: string): AppearanceSnapshot => {
+      const preferences = {
+        theme, themeMode: 'fixed', themeDark: 'void', themeLight: 'light',
+        density: 'comfortable', textSize: '100', tabLabels: 'short', motion: 'system',
+        windowMaterial: 'opaque', glassStyle: 'clear', chromeOpacity: 90, contentOpacity: 90, menuOpacity: 90, sheetOpacity: 90,
+      };
+      return { revision, preferences, material: { effective: 'opaque', glass: false, translucent: false, forcedOpaque: false, reason: '' } };
+    };
+
+    let saved = snapshot(1, 'light');
+    let changed: ((revision: number) => void) | undefined;
+    const commitTheme = vi.fn<(id: string) => Promise<boolean>>();
+    render(
+      <WindowAppearance
+        source={{
+          read: async () => saved,
+          changed: listener => {
+            changed = listener; return () => {
+              changed = undefined;
+            };
+          },
+          reconnect: () => () => undefined,
+          commitTheme,
+        }}
+        themeSource={themeSource}
+      >
+        <PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} terminals={{ shells: NO_SHELLS }} />
+      </WindowAppearance>,
+    );
+    return {
+      commitTheme,
+      async change(theme: string) {
+        saved = snapshot(saved.revision + 1, theme);
+        await act(async () => {
+          changed?.(saved.revision);
+        });
+      },
+    };
+  }
+
+  async function openThemePicker(user: UserEvent) {
+    await user.click(screen.getByRole('button', { name: /^Search/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Search' });
+    await user.type(within(dialog).getByRole('combobox'), 'Change theme');
+    await within(dialog).findByRole('option', { name: 'Command: Change theme, Window' });
+    await user.keyboard('{Enter}');
+    return within(await screen.findByRole('dialog', { name: 'Change theme' }));
+  }
+
+  it('previews keyboard and pointer highlights without a write, restoring the newest saved theme on Escape or dismissal', async () => {
+    const user = userEvent.setup();
+    const { change, commitTheme } = mountThemeWindow();
+    await waitFor(() => expect(root).toHaveAttribute('data-ov-theme', 'light'));
+
+    const picker = await openThemePicker(user);
+    expect(picker.getByRole('combobox', { name: 'Search themes' })).toHaveFocus();
+    expect(picker.getByRole('option', { name: /^Theme: Light,/ })).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{ArrowUp}');
+    expect(root).toHaveAttribute('data-ov-theme', 'dark');
+    const obsidian = picker.getByRole('option', { name: /^Theme: Obsidian,/ });
+    await user.hover(obsidian);
+    expect(obsidian).toHaveAttribute('aria-selected', 'true');
+    expect(root).toHaveAttribute('data-ov-theme', 'obsidian');
+
+    await change('carbon');
+    expect(root).toHaveAttribute('data-ov-theme', 'obsidian');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(root).toHaveAttribute('data-ov-theme', 'carbon');
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Search/ })).toHaveFocus());
+
+    const openedAgain = await openThemePicker(user);
+    await user.keyboard('{ArrowDown}');
+    expect(root).toHaveAttribute('data-ov-theme', 'solarized-dark');
+    const query = openedAgain.getByRole('combobox');
+    await user.type(query, 'no matching theme');
+    expect(query).not.toHaveAttribute('aria-activedescendant');
+    expect(root).toHaveAttribute('data-ov-theme', 'carbon');
+    await user.clear(query);
+    await user.keyboard('{ArrowDown}');
+    expect(root).toHaveAttribute('data-ov-theme', 'solarized-dark');
+    fireEvent.pointerDown(screen.getByRole('dialog', { name: 'Change theme' }));
+    expect(root).toHaveAttribute('data-ov-theme', 'carbon');
+    expect(commitTheme).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes the personal theme from a plugin named user and previews the correct variant', async () => {
+    vi.stubGlobal('CSSStyleSheet', class {
+      css = '';
+
+      replaceSync(value: string) {
+        this.css = value;
+      }
+    });
+    const originalSheets = Object.getOwnPropertyDescriptor(document, 'adoptedStyleSheets');
+    Object.defineProperty(document, 'adoptedStyleSheets', { configurable: true, writable: true, value: [] });
+    const variant = {
+      id: 'night', name: 'Ice Night', scheme: 'dark', extends: 'builtin:void',
+      colors: { 'border-control': '#808A98', 'fg-secondary': '#98A4B0' },
+    } as const;
+    const family = { schema: 'omniview.theme/v1', contract: 3, id: 'ice', name: 'Ice', variants: [variant] } as const;
+    try {
+      const user = userEvent.setup();
+      mountThemeWindow({
+        ...emptyThemes,
+        read: async () => ({ revision: 'owned', owners: [
+          { ownerID: 'user', revision: 'plugin', families: [family] },
+          { ownerID: 'user', ownerKind: 'user', revision: 'personal', families: [{
+            ...family, variants: [{ ...variant, name: 'Ice Personal Night', extends: 'theme:plugin:user/ice/night' }],
+          }] },
+        ] }),
+      });
+      await waitFor(() => expect(root).toHaveAttribute('data-ov-theme', 'light'));
+      const picker = await openThemePicker(user);
+      await user.type(picker.getByRole('combobox'), 'Ice');
+      const installed = picker.getByRole('option', { name: /Ice Night, Installed · Dark/ });
+      const personal = picker.getByRole('option', { name: /Ice Personal Night, Yours · Dark/ });
+
+      fireEvent.pointerMove(installed, { clientX: 16, clientY: 16, pointerType: 'mouse' });
+      expect(root).toHaveAttribute('data-ov-theme', 'plugin:user/ice/night');
+      fireEvent.pointerMove(personal, { clientX: 16, clientY: 40, pointerType: 'mouse' });
+      expect(root).toHaveAttribute('data-ov-theme', 'user:ice/night');
+      await user.keyboard('{Escape}');
+      expect(root).toHaveAttribute('data-ov-theme', 'light');
+    } finally {
+      await act(async () => {
+        cleanup();
+      });
+      if (originalSheets) {
+        Object.defineProperty(document, 'adoptedStyleSheets', originalSheets);
+      } else {
+        Reflect.deleteProperty(document, 'adoptedStyleSheets');
+      }
+
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('confirms only the highlighted theme once, even when Enter and a click arrive before the write settles', async () => {
+    const user = userEvent.setup();
+    const { change, commitTheme } = mountThemeWindow();
+    const pending = Promise.withResolvers<boolean>();
+    commitTheme.mockReturnValue(pending.promise);
+    await waitFor(() => expect(root).toHaveAttribute('data-ov-theme', 'light'));
+
+    const picker = await openThemePicker(user);
+    await user.keyboard('{ArrowDown}{Enter}{Enter}');
+    expect(root).toHaveAttribute('data-ov-theme', 'obsidian');
+    await user.click(picker.getByRole('option', { name: /^Theme: Carbon,/ }));
+    expect(commitTheme.mock.calls).toEqual([['obsidian']]);
+
+    await change('obsidian');
+    await act(async () => {
+      pending.resolve(true);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(root).toHaveAttribute('data-ov-theme', 'obsidian');
+    expect(commitTheme.mock.calls).toEqual([['obsidian']]);
   });
 });
 

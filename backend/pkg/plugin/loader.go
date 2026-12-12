@@ -26,6 +26,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/devsession"
 	"github.com/omniviewdev/omniview/internal/instance"
 	"github.com/omniviewdev/omniview/internal/telemetry"
+	"github.com/omniviewdev/omniview/internal/themepack"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -55,11 +56,12 @@ const pluginStartTimeout = 15 * time.Second
 
 // LoadPluginOptions configures how a plugin is loaded.
 type LoadPluginOptions struct {
-	DevMode         bool
-	DevModePath     string
-	ExistingState   *plugintypes.PluginStateRecord
+	DevMode         bool                           `json:"DevMode"`
+	DevModePath     string                         `json:"DevModePath"`
+	ExistingState   *plugintypes.PluginStateRecord `json:"-"` // Host inventory only; a binding caller cannot issue an install receipt.
 	archive         *archiveRecovery
 	archiveRestore  bool
+	restoredThemes  *[]themepack.Family // rollback publishes only after recovery completes
 	packageRevision string
 	dependencyOwner bool
 }
@@ -172,6 +174,17 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 			return plugintypes.PluginInfo{}, apperror.New(apperror.TypePluginLoadFailed, http.StatusConflict,
 				"Plugin is starting", fmt.Sprintf("Plugin '%s' is currently starting.", id)).WithInstance(id)
 		}
+		// Starting a stopped archive (including after re-enabling it) does not
+		// install new bytes. Carry its host-issued receipt and package revision.
+		if existing.ArchiveProvenance.Kind != "" && (opts == nil || (!opts.DevMode && opts.ExistingState == nil && opts.archive == nil)) {
+			var inherited LoadPluginOptions
+			if opts != nil {
+				inherited = *opts
+			}
+			state := existing.ToStateRecord()
+			inherited.ExistingState, inherited.packageRevision = &state, existing.Revision
+			opts = &inherited
+		}
 	}
 	pm.recordsMu.RUnlock()
 
@@ -232,6 +245,16 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		pm.recordsMu.Unlock()
 		return record.ToInfo(), nil
 	}
+	// Archive candidates were validated in staging. Development links keep
+	// declared family files in the source, not beside their metadata copy.
+	var themes themepack.Pack
+	var linkedThemes *linkedThemeWatch
+	if opts == nil || opts.archive == nil || opts.archiveRestore {
+		themes, linkedThemes, err = pm.readInitialThemes(id, developmentSource, metadata)
+		if err != nil {
+			return plugintypes.PluginInfo{}, fmt.Errorf("plugin %q themes: %w", id, err)
+		}
+	}
 	if err := pm.startRequiredOwners(metadata); err != nil {
 		return plugintypes.PluginInfo{}, err
 	}
@@ -273,6 +296,18 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		pm.registerStateObserver(id, record.StateMachine)
 		record.StateMachine.ForcePhase(lifecycle.PhaseRunning, "plugin loaded successfully")
 	}
+	if opts != nil && opts.restoredThemes != nil {
+		*opts.restoredThemes = themes.Documents
+	}
+	if len(themes.Documents) > 0 && (opts == nil || opts.archive == nil) {
+		pm.recordsMu.Lock()
+		changed := pm.records[id] == record && pm.publishRunningThemesLocked(id, themes.Documents, false)
+		pm.recordsMu.Unlock()
+		pm.emitThemesChanged(id, changed)
+	}
+	if linkedThemes != nil {
+		pm.startLinkedThemeWatch(record, linkedThemes)
+	}
 
 	pm.logger.Infow(pm.lifecycleCtx(id), "plugin started", "pluginID", id,
 		"durationMs", time.Since(loadStarted).Milliseconds())
@@ -292,6 +327,11 @@ func newLoadRecord(id string, metadata config.PluginMeta, opts *LoadPluginOption
 		record.DevPath = opts.ExistingState.DevPath
 		record.InstalledAt = opts.ExistingState.InstalledAt
 		record.ReleaseChannel = opts.ExistingState.ReleaseChannel
+		record.ArchiveProvenance = opts.ExistingState.ArchiveProvenance
+	}
+	if opts != nil && opts.archive != nil && opts.archive.Previous != nil && !opts.archiveRestore {
+		// Replacing package bytes does not change the user's enablement choice.
+		record.Enabled = opts.archive.Previous.Enabled
 	}
 	if opts != nil && opts.packageRevision != "" {
 		record.Revision = opts.packageRevision
@@ -300,6 +340,8 @@ func newLoadRecord(id string, metadata config.PluginMeta, opts *LoadPluginOption
 	if opts != nil && opts.DevMode {
 		record.DevMode = true
 		record.DevPath = opts.DevModePath
+		var unverified plugintypes.ArchiveProvenance
+		record.ArchiveProvenance = unverified
 	}
 	return record
 }
@@ -956,10 +998,15 @@ func (pm *pluginManager) stopPlugin(record *plugintypes.PluginRecord) error {
 	ctx := context.Background()
 	pluginID := record.ID
 	pm.retireExtension(pluginID)
+	pm.retireThemeFamilies(pluginID)
 	pm.retireConnectionSharing(pluginID)
 	pm.retireActivities(pluginID)
 	pm.retireCredential(pluginID)
 
+	// The data-only load path never initializes runtime managers or controllers.
+	if themepack.IsDataOnly(record.Metadata) {
+		return nil
+	}
 	var errs []error
 	for name, manager := range pm.managers {
 		if err := manager.OnPluginStop(ctx, pluginID, record.Metadata); err != nil {
@@ -991,6 +1038,7 @@ func (pm *pluginManager) shutdownPlugin(pluginID string, record *plugintypes.Plu
 		return errors.New("record is nil")
 	}
 	pm.retireExtension(pluginID)
+	pm.retireThemeFamilies(pluginID)
 	pm.retireConnectionSharing(pluginID)
 	pm.retireActivities(pluginID)
 	pm.retireCredential(pluginID)
@@ -999,6 +1047,39 @@ func (pm *pluginManager) shutdownPlugin(pluginID string, record *plugintypes.Plu
 	shutdownStarted := time.Now()
 	_, endShutdown := pm.lifecycleScope("plugin.Shutdown", pluginID)
 
+	var result error
+	if !themepack.IsDataOnly(record.Metadata) {
+		result = pm.shutdownPluginRuntime(ctx, pluginID, record)
+	}
+	phase := lifecycle.PhaseStopped
+	detail := ""
+	if result != nil {
+		phase = lifecycle.PhaseFailed
+		detail = result.Error()
+	}
+	pm.recordsMu.Lock()
+	record.Phase = phase
+	record.LastError = detail
+	record.Backend = nil
+	machine := record.StateMachine
+	themesChanged := pm.retireThemeFamiliesLocked(pluginID)
+	pm.recordsMu.Unlock()
+	pm.emitThemesChanged(pluginID, themesChanged)
+	if machine != nil {
+		machine.ForcePhase(phase, detail)
+	}
+	endShutdown(result)
+	if result != nil {
+		pm.logger.Warnw(ctx, "plugin shutdown failed", "pluginID", pluginID,
+			"errorClass", telemetryutil.ErrorClass(result), "durationMs", time.Since(shutdownStarted).Milliseconds())
+	} else {
+		pm.logger.Infow(ctx, "plugin stopped", "pluginID", pluginID,
+			"durationMs", time.Since(shutdownStarted).Milliseconds())
+	}
+	return result
+}
+
+func (pm *pluginManager) shutdownPluginRuntime(ctx context.Context, pluginID string, record *plugintypes.PluginRecord) error {
 	var errs []error
 	for name, manager := range pm.managers {
 		if err := manager.OnPluginShutdown(ctx, pluginID, record.Metadata); err != nil {
@@ -1028,32 +1109,7 @@ func (pm *pluginManager) shutdownPlugin(pluginID string, record *plugintypes.Plu
 			errs = append(errs, fmt.Errorf("shutdown settings: %w", err))
 		}
 	}
-	errs = append(errs, pm.shutdownBackend(ctx, pluginID, record))
-	result := errors.Join(errs...)
-	phase := lifecycle.PhaseStopped
-	detail := ""
-	if result != nil {
-		phase = lifecycle.PhaseFailed
-		detail = result.Error()
-	}
-	pm.recordsMu.Lock()
-	record.Phase = phase
-	record.LastError = detail
-	record.Backend = nil
-	machine := record.StateMachine
-	pm.recordsMu.Unlock()
-	if machine != nil {
-		machine.ForcePhase(phase, detail)
-	}
-	endShutdown(result)
-	if result != nil {
-		pm.logger.Warnw(ctx, "plugin shutdown failed", "pluginID", pluginID,
-			"errorClass", telemetryutil.ErrorClass(result), "durationMs", time.Since(shutdownStarted).Milliseconds())
-	} else {
-		pm.logger.Infow(ctx, "plugin stopped", "pluginID", pluginID,
-			"durationMs", time.Since(shutdownStarted).Milliseconds())
-	}
-	return result
+	return errors.Join(append(errs, pm.shutdownBackend(ctx, pluginID, record))...)
 }
 
 // shutdownBackend releases aggregate resources after capability retirement.

@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
@@ -28,16 +33,15 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	hostsettings "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/releasechannel"
 	"github.com/omniviewdev/omniview/internal/telemetry"
+	"github.com/omniviewdev/omniview/internal/themepack"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
-	"github.com/wailsapp/wails/v3/pkg/application"
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/trace"
 )
 
 const (
@@ -99,6 +103,12 @@ type Manager interface {
 
 	GetPlugin(id string) (plugintypes.PluginInfo, error)
 	ListPlugins() []plugintypes.PluginInfo
+	ListThemeFamilies() ThemeFamiliesSnapshot
+	PreviewRegistryTheme(ctx context.Context, pluginID string, selection RegistryThemeSelection) ([]json.RawMessage, error)
+	// ThemeAppearance reads the confirmed policy without copying colors.
+	ThemeAppearance(id string) ThemeMaterialPolicy
+	ConfirmThemeAppearance(id, revision string, selection hostsettings.ThemeSelection, admitted bool) bool
+	ReportThemeRefusals(ownerID, revision string, refusals []ThemeVariantRefusal)
 	// GetRailLayout, MoveRailEntry and SetRailEntryHidden are the order of the window's rail (manager_rail.go): one for every window, kept by the host.
 	GetRailLayout() (rail.Layout, error)
 	MoveRailEntry(id, before string) (rail.Layout, error)
@@ -263,27 +273,36 @@ type pluginManager struct {
 	extensionInstalls   map[string]*extensionInstall              // recordsMu; bound to one runtime state machine
 	extensionsOff       bool                                      // startup-only emergency override
 	pendingArchiveState map[string]*plugintypes.PluginStateRecord // recordsMu protects durable preimages until archive commit
-	connlessControllers map[sdktypes.Capability]plugintypes.Controller
-	connfullControllers map[sdktypes.Capability]plugintypes.LifecycleController
-	settingsProvider    pkgsettings.Provider
-	registryClient      *registry.Client
-	managers            map[string]plugintypes.PluginManager
-	devServerCheck      DevServerChecker
-	devServerMgr        managedDevServers
-	pidTracker          *PIDTracker
-	healthChecker       *HealthChecker
-	pluginLogMgr        *pluginlog.Manager
-	pluginStateRelease  func(pluginID string) // set by SetPluginStateReleaser
-	startupEraseBudget  time.Duration         // zero: defaultStartupUninstallBudget; tests shorten it
-	uninstallObservers  []UninstallObserver
-	backendFactory      func(meta config.PluginMeta, location string) (plugintypes.PluginBackend, error)
-	emitter             resource.EventEmitter
-	telemetryConfigFn   func(string) (TelemetryEnvConfig, error)
-	pluginPprofEnabled  bool // immutable startup snapshot; changes require a host restart
-	sharing             *sharingState
-	activities          *activityBinding
-	credentialBinds     credentialBinds
-	visualPacks         *visualPacks
+
+	// recordsMu protects running family sources and renderer admission.
+	themeOwners          map[string]*runningThemeOwner
+	themeCatalogRevision string
+
+	linkedThemeWatches    map[string]*linkedThemeWatch // recordsMu protects linked theme lifetimes
+	themeWatchesClosed    bool                         // recordsMu; shutdown does not admit new watchers
+	themeProblemsChanged  func(string)                 // set with the dev server manager before the host starts
+	connlessControllers   map[sdktypes.Capability]plugintypes.Controller
+	connfullControllers   map[sdktypes.Capability]plugintypes.LifecycleController
+	settingsProvider      pkgsettings.Provider
+	registryClient        *registry.Client
+	marketplaceRegistries *marketplaceRegistrySet
+	managers              map[string]plugintypes.PluginManager
+	devServerCheck        DevServerChecker
+	devServerMgr          managedDevServers
+	pidTracker            *PIDTracker
+	healthChecker         *HealthChecker
+	pluginLogMgr          *pluginlog.Manager
+	pluginStateRelease    func(pluginID string) // set by SetPluginStateReleaser
+	startupEraseBudget    time.Duration         // zero: defaultStartupUninstallBudget; tests shorten it
+	uninstallObservers    []UninstallObserver
+	backendFactory        func(meta config.PluginMeta, location string) (plugintypes.PluginBackend, error)
+	emitter               resource.EventEmitter
+	telemetryConfigFn     func(string) (TelemetryEnvConfig, error)
+	pluginPprofEnabled    bool // immutable startup snapshot; changes require a host restart
+	sharing               *sharingState
+	activities            *activityBinding
+	credentialBinds       credentialBinds
+	visualPacks           *visualPacks
 
 	// pluginOpsMu serializes load/reload/unload operations per plugin to
 	// prevent concurrent lifecycle transitions for the same plugin (e.g.
@@ -457,6 +476,7 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 	// Transition state machine to Recovering and set Phase so the health
 	// checker skips this plugin (it only checks Phase == PhaseRunning).
 	pm.recordsMu.Lock()
+	themesChanged := pm.retireThemeFamiliesLocked(pluginID)
 	if record, ok := pm.records[pluginID]; ok {
 		record.Phase = lifecycle.PhaseRecovering
 		if record.StateMachine != nil {
@@ -472,6 +492,7 @@ func (pm *pluginManager) handlePluginCrash(pluginID string, expected *probedCras
 	if unlock != nil {
 		unlock()
 	}
+	pm.emitThemesChanged(pluginID, themesChanged)
 
 	// Delegate to the health checker's backoff-based recovery if available.
 	if pm.healthChecker != nil {
@@ -529,12 +550,16 @@ func (pm *pluginManager) registerStateObserver(pluginID string, sm *lifecycle.Pl
 
 // Shutdown stops all plugins and persists state.
 func (pm *pluginManager) Shutdown() {
-	pm.recordsMu.RLock()
+	pm.recordsMu.Lock()
+	pm.themeWatchesClosed = true
+	for id := range pm.linkedThemeWatches {
+		pm.stopLinkedThemeWatchLocked(id)
+	}
 	snapshot := make(map[string]*plugintypes.PluginRecord, len(pm.records))
 	for id, record := range pm.records {
 		snapshot[id] = record
 	}
-	pm.recordsMu.RUnlock()
+	pm.recordsMu.Unlock()
 
 	shutdownCtx, shutdownSpan := tracer.Start(context.Background(), "plugin.ShutdownAll",
 		trace.WithAttributes(attribute.Int("plugin_count", len(snapshot))))
@@ -587,9 +612,11 @@ func (pm *pluginManager) SetDevServerChecker(checker DevServerChecker) {
 func (pm *pluginManager) SetDevServerManager(mgr *devserver.DevServerManager) {
 	if mgr == nil {
 		pm.devServerMgr = nil
+		pm.themeProblemsChanged = nil
 		return
 	}
 	pm.devServerMgr = mgr
+	pm.themeProblemsChanged = mgr.ConnectThemeProblems(pm.linkedThemeProblems)
 }
 
 // SetPluginLogManager sets the per-plugin log manager.
@@ -731,8 +758,9 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 
 // devPluginEntry is a dev-mode plugin whose dev server Initialize starts.
 type devPluginEntry struct {
-	pluginID string
-	devPath  string
+	pluginID  string
+	devPath   string
+	themeOnly bool
 }
 
 // pluginLoadEntry is a plugin Initialize loads, with its load options.
@@ -781,7 +809,7 @@ func (pm *pluginManager) planPluginLoads(
 		// A supervised host restores inventory only. Its supervisor links each
 		// selected source after host readiness through the canonical transaction.
 		if selectionErr == nil && state.Enabled && !supervisorOwnsStartup {
-			devPlugins = append(devPlugins, devPluginEntry{pluginID: state.ID, devPath: state.DevPath})
+			devPlugins = append(devPlugins, devPluginEntry{pluginID: state.ID, devPath: state.DevPath, themeOnly: themepack.IsDataOnly(state.Metadata)})
 		}
 	}
 
@@ -807,7 +835,7 @@ func (pm *pluginManager) planPluginLoads(
 				DevModePath:   "",
 				ExistingState: &state,
 			}
-			if state.DevMode && state.DevPath != "" {
+			if state.Enabled && state.DevMode && state.DevPath != "" {
 				devPlugins = append(devPlugins, devPluginEntry{
 					pluginID: state.ID,
 					devPath:  state.DevPath,
@@ -934,7 +962,7 @@ func (pm *pluginManager) startDevServers(devPlugins []devPluginEntry) {
 	var wg sync.WaitGroup
 	for _, dp := range devPlugins {
 		wg.Add(1)
-		go func(pluginID, devPath string) {
+		go func(pluginID, devPath string, themeOnly bool) {
 			defer wg.Done()
 			pm.logger.Infow(pm.ctx, "starting dev server (background)", "pluginID", pluginID)
 			constrained, selectionErr := pm.validateManagedSource(pluginID, devPath, nil)
@@ -943,15 +971,19 @@ func (pm *pluginManager) startDevServers(devPlugins []devPluginEntry) {
 				return
 			}
 			var startErr error
-			if constrained {
+			if constrained && !themeOnly {
 				_, startErr = pm.InstallDevPluginFromPath(devPath)
 			} else {
 				_, startErr = pm.devServerMgr.StartDevServerForPath(pluginID, devPath)
+				if constrained && startErr == nil {
+					// Restore the admitted data lease without relinking a changed manifest.
+					_, startErr = pm.LoadPlugin(pluginID, nil)
+				}
 			}
 			if startErr != nil {
 				pm.logger.Warnw(pm.ctx, "failed to start selected dev source", "pluginID", pluginID, "error", startErr)
 			}
-		}(dp.pluginID, dp.devPath)
+		}(dp.pluginID, dp.devPath, dp.themeOnly)
 	}
 	wg.Wait()
 	pm.logger.Infow(pm.ctx, "all dev servers started")
@@ -969,6 +1001,7 @@ func (pm *pluginManager) GetPlugin(id string) (plugintypes.PluginInfo, error) {
 	pm.recordsMu.RUnlock()
 	pm.addExtensionManifest(&info, install)
 	pm.addIcon(&info)
+	pm.addThemeRoles(&info)
 	return info, nil
 }
 
@@ -987,6 +1020,7 @@ func (pm *pluginManager) ListPlugins() []plugintypes.PluginInfo {
 	for i, install := range installs {
 		pm.addExtensionManifest(&plugins[i], install)
 		pm.addIcon(&plugins[i])
+		pm.addThemeRoles(&plugins[i])
 	}
 	return plugins
 }
@@ -1021,20 +1055,27 @@ func (pm *pluginManager) GetPluginVersions(pluginID string) ([]registry.VersionI
 
 // syncRegistryURL checks if marketplace URL or public key settings have changed.
 func (pm *pluginManager) syncRegistryURL() {
+	pm.registrySettingsMu.Lock()
+	defer pm.registrySettingsMu.Unlock()
+	pm.syncRegistryURLLocked()
+}
+
+func (pm *pluginManager) syncRegistryURLLocked() {
 	if pm.settingsProvider == nil {
 		return
 	}
-	pm.registrySettingsMu.Lock()
-	defer pm.registrySettingsMu.Unlock()
-	url, err := pm.settingsProvider.GetString("developer.marketplace_url")
+	developer, err := pm.settingsProvider.GetCategoryValues("developer")
 	if err != nil {
-		url = pm.registryClient.BaseURL()
+		return
 	}
-	key, err := pm.settingsProvider.GetString("developer.registry_public_key")
-	if err == nil {
-		pm.registryClient.Configure(url, key)
+	endpoint, ok := developer["marketplace_url"].(string)
+	if !ok {
+		endpoint = pm.registryClient.BaseURL()
+	}
+	if key, hasKey := developer["registry_public_key"].(string); hasKey {
+		pm.registryClient.Configure(endpoint, key)
 	} else {
-		pm.registryClient.SetBaseURL(url)
+		pm.registryClient.SetBaseURL(endpoint)
 	}
 }
 
@@ -1083,6 +1124,11 @@ type MarketplaceReleaseHistory struct {
 }
 
 func (pm *pluginManager) GetMarketplaceReleaseHistory(ctx context.Context, pluginID, channel string, page int) (MarketplaceReleaseHistory, error) {
+	pm.syncRegistryURL()
+	return pm.marketplaceReleaseHistory(ctx, pm.registryClient, pluginID, channel, page)
+}
+
+func (pm *pluginManager) marketplaceReleaseHistory(ctx context.Context, client *registry.Client, pluginID, channel string, page int) (MarketplaceReleaseHistory, error) {
 	if page < 0 {
 		return MarketplaceReleaseHistory{}, errors.New("invalid marketplace release page")
 	}
@@ -1097,7 +1143,6 @@ func (pm *pluginManager) GetMarketplaceReleaseHistory(ctx context.Context, plugi
 	case channel != releasechannel.Stable && (!showFeatures || !releasechannel.IsFeature(channel)):
 		return MarketplaceReleaseHistory{}, errors.New("invalid marketplace release channel")
 	}
-	pm.syncRegistryURL()
-	versions, more, err := pm.registryClient.GetPluginVersionsPage(ctx, pluginID, channel, page)
+	versions, more, err := client.GetPluginVersionsPage(ctx, pluginID, channel, page)
 	return MarketplaceReleaseHistory{Versions: versions, EffectiveChannel: effective, ShowFeatureChannels: showFeatures, More: more}, err
 }

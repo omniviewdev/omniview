@@ -7,13 +7,42 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as lifecycle$0 from "../lifecycle/models.js";
+import * as theme$0 from "../../../../internal/themecontract/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as config$0 from "../../../../../plugin-sdk/pkg/config/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as types$0 from "../../../../../plugin-sdk/pkg/types/models.js";
+
+/**
+ * ArchiveProvenance is an install receipt issued by the host, never by plugin.yaml.
+ * A zero receipt means that the origin of this installation was not recorded.
+ */
+export class ArchiveProvenance {
+    "kind": string;
+    "registryID"?: string;
+    "registryName"?: string;
+    "registryURL"?: string;
+    "verifiedSHA256"?: string;
+
+    /** Creates a new ArchiveProvenance instance. */
+    constructor($$source: Partial<ArchiveProvenance> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ArchiveProvenance instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ArchiveProvenance {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ArchiveProvenance($$parsedSource as Partial<ArchiveProvenance>);
+    }
+}
 
 /**
  * ExtensionSource is the extension manifest of one load of a running plugin. Generation is a random token the host
@@ -100,6 +129,7 @@ export class PluginInfo {
     "releaseChannel": string;
     "revision": string;
     "installedAt"?: string;
+    "archiveProvenance"?: ArchiveProvenance;
     "declarationsKnown": boolean;
 
     /**
@@ -108,6 +138,11 @@ export class PluginInfo {
      * or its file cannot serve as one. It is made by the inventory reads (ListPlugins, GetPlugin) and by no other call that returns a PluginInfo.
      */
     "iconUrl"?: string;
+
+    /**
+     * ThemeRoles holds validated color declarations from the installed manifest.
+     */
+    "themeRoles"?: theme$0.PluginRole[];
 
     /**
      * HasPage is known only for a package that ships an extension manifest and for a development link whose dev server has answered
@@ -174,8 +209,10 @@ export class PluginInfo {
     static createFrom($$source: any = {}): PluginInfo {
         const $$createField1_0 = $$createType1;
         const $$createField6_0 = $$createType2;
-        const $$createField16_0 = $$createType4;
-        const $$createField17_0 = $$createType6;
+        const $$createField13_0 = $$createType3;
+        const $$createField16_0 = $$createType5;
+        const $$createField18_0 = $$createType7;
+        const $$createField19_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -183,67 +220,19 @@ export class PluginInfo {
         if ("capabilities" in $$parsedSource) {
             $$parsedSource["capabilities"] = $$createField6_0($$parsedSource["capabilities"]);
         }
+        if ("archiveProvenance" in $$parsedSource) {
+            $$parsedSource["archiveProvenance"] = $$createField13_0($$parsedSource["archiveProvenance"]);
+        }
+        if ("themeRoles" in $$parsedSource) {
+            $$parsedSource["themeRoles"] = $$createField16_0($$parsedSource["themeRoles"]);
+        }
         if ("extension" in $$parsedSource) {
-            $$parsedSource["extension"] = $$createField16_0($$parsedSource["extension"]);
+            $$parsedSource["extension"] = $$createField18_0($$parsedSource["extension"]);
         }
         if ("incompatible" in $$parsedSource) {
-            $$parsedSource["incompatible"] = $$createField17_0($$parsedSource["incompatible"]);
+            $$parsedSource["incompatible"] = $$createField19_0($$parsedSource["incompatible"]);
         }
         return new PluginInfo($$parsedSource as Partial<PluginInfo>);
-    }
-}
-
-/**
- * PluginStateRecord is the subset of PluginRecord that gets persisted to disk.
- * Archive transactions record archiveInstalledAt. Legacy installedAt values
- * were last-load timestamps and must not be presented as installation dates.
- */
-export class PluginStateRecord {
-    "id": string;
-    "phase": lifecycle$0.PluginPhase;
-    "metadata": config$0.PluginMeta;
-    "enabled": boolean;
-    "devMode": boolean;
-    "devPath"?: string;
-    "lastError"?: string;
-    "errorCount": number;
-    "archiveInstalledAt"?: string;
-    "releaseChannel"?: string;
-
-    /** Creates a new PluginStateRecord instance. */
-    constructor($$source: Partial<PluginStateRecord> = {}) {
-        if (!("id" in $$source)) {
-            this["id"] = "";
-        }
-        if (!("phase" in $$source)) {
-            this["phase"] = lifecycle$0.PluginPhase.$zero;
-        }
-        if (!("metadata" in $$source)) {
-            this["metadata"] = (new config$0.PluginMeta());
-        }
-        if (!("enabled" in $$source)) {
-            this["enabled"] = false;
-        }
-        if (!("devMode" in $$source)) {
-            this["devMode"] = false;
-        }
-        if (!("errorCount" in $$source)) {
-            this["errorCount"] = 0;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new PluginStateRecord instance from a string or object.
-     */
-    static createFrom($$source: any = {}): PluginStateRecord {
-        const $$createField2_0 = $$createType1;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("metadata" in $$parsedSource) {
-            $$parsedSource["metadata"] = $$createField2_0($$parsedSource["metadata"]);
-        }
-        return new PluginStateRecord($$parsedSource as Partial<PluginStateRecord>);
     }
 }
 
@@ -279,7 +268,10 @@ export class ProtocolRange {
 const $$createType0 = ProtocolRange.createFrom;
 const $$createType1 = config$0.PluginMeta.createFrom;
 const $$createType2 = $Create.Array($Create.Any);
-const $$createType3 = ExtensionSource.createFrom;
-const $$createType4 = $Create.Nullable($$createType3);
-const $$createType5 = Incompatibility.createFrom;
-const $$createType6 = $Create.Nullable($$createType5);
+const $$createType3 = ArchiveProvenance.createFrom;
+const $$createType4 = theme$0.PluginRole.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = ExtensionSource.createFrom;
+const $$createType7 = $Create.Nullable($$createType6);
+const $$createType8 = Incompatibility.createFrom;
+const $$createType9 = $Create.Nullable($$createType8);

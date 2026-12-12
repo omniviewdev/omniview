@@ -1,3 +1,4 @@
+import type { ThemeCatalogTheme } from '@omniviewdev/kit';
 import {
   ACCESSIBLE_VIEW_COMMAND,
   accessibleViewChordText,
@@ -36,6 +37,7 @@ import {
   WEB_SETTINGS_CHORD,
 } from '../../shell';
 import { connectionVisualKey } from '@omniviewdev/runtime/ui/v1';
+import type { ThemePreview } from '../../appearance';
 import type { TabRoute } from '../../shell/core/tabs';
 import { openable } from '../contract/admit';
 import { readKeywords } from '../contract/sidebarKeywords';
@@ -111,6 +113,8 @@ export type HostPaletteDeps = {
   readonly onCloseWindow: (() => void) | undefined;
   /** Opens Settings (the shell's control: `shell/settings/host.ts`). Absent: the window has none, and the command is not offered. */
   readonly openSettings?: (() => void) | undefined;
+  /** The window's temporary theme paint and its committed theme selection. */
+  readonly themePreview?: ThemePreview | undefined;
   /** The Add filter control of the active, readable and visible list. */
   readonly filterButton?: (() => HTMLButtonElement | undefined) | undefined;
   /**
@@ -171,6 +175,8 @@ const OWN = { plugin: 'host', pluginName: 'Omniview' } as const;
 const UNSAVED = 'This tab has unsaved changes.';
 /** The app menu's Close Window. Only a Mac has it, and only a Mac is offered the command. */
 const CLOSE_WINDOW_CHORD = '⌘⇧W';
+const CHANGE_THEME = 'Change theme';
+const APPLY_THEME = 'host.appearance.applyTheme';
 /** A browser tab keeps Command or Control J for itself, so the shell also binds Control Option (Control Alt): that is the chord that works where the window is not the app's own, and the one said there. */
 const WEB_TOGGLE_CHORD = { mac: '⌃⌥J', other: 'Ctrl+Alt+J' } as const;
 /** The most distinct things the host says of one plugin's sidebar, whatever the plugin does next (`tell`). */
@@ -460,7 +466,7 @@ type HostCommand = {
  * Close window (only on a Mac, and only when the app can close its window: elsewhere the main window hides and nothing brings it back, decision A17). The palette lists them and the runner looks them
  * up here, so what it runs is what it checked a moment before.
  */
-function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots }: HostPaletteDeps): HostCommand[] {
+function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots }: HostPaletteDeps, changeTheme: (() => boolean) | undefined): HostCommand[] {
   // The app's own window gets the chords the shell binds natively; a browser tab keeps those for itself, and the shell's Control Option chords are what work there.
   const native = onCloseWindow !== undefined;
   const tabRows = tabCommands({ tabs, platform, native }, tabs.getSnapshot().active);
@@ -610,6 +616,10 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openS
     });
   }
 
+  if (changeTheme !== undefined) {
+    commands.push({ id: 'host.appearance.changeTheme', title: CHANGE_THEME, context: 'Window', icon: 'paintbrush', run: changeTheme });
+  }
+
   if (slots !== undefined) {
     commands.push({
       id: 'host.extensions.slots',
@@ -715,7 +725,7 @@ function connectionsOf({ plugins, connections }: HostPaletteDeps, scope: Palette
  * calls `attach` once it is on screen.
  */
 export function createHostPalette(deps: HostPaletteDeps): HostPalette {
-  const { tabs, plugins, contributions, nodes, frames, names, platform } = deps;
+  const { tabs, plugins, contributions, nodes, frames, names, platform, themePreview } = deps;
   /**
    * What the model is told of a place when it lists Recent: the plugin's description, which says a connection by its name or not at all (`contributions.describe`). A route that carries no key has no scope, but its page's lane
    * still says which connection it is read in, as Go to and Tabs say it: Recent says it too, in a scope that has no key to give.
@@ -727,6 +737,29 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
   };
 
   const announcer = createAnnouncer();
+  let lastThemes: readonly ThemeCatalogTheme[] | undefined;
+  let themeChoices: readonly PaletteCandidate[] = [];
+  const changeTheme = themePreview && (() => store.open({
+    picker: {
+      title: CHANGE_THEME,
+      placeholder: 'Search themes',
+      initial: themePreview.committed(),
+      choices: () => {
+        const themes = themePreview.catalog.getSnapshot();
+        if (lastThemes !== themes) {
+          lastThemes = themes;
+          themeChoices = themes.map(({ id, name, family, scheme, contrast, ownerKind }) => ({
+            id, kind: 'command', noun: 'Theme', icon: 'paintbrush',
+            title: family === undefined || name === family.name || name.startsWith(`${family.name} `) ? name : `${family.name}: ${name}`,
+            context: `${family === undefined ? 'Built in' : ownerKind === 'user' ? 'Yours' : 'Installed'} · ${contrast === 'high' ? `High contrast ${scheme}` : scheme === 'dark' ? 'Dark' : 'Light'}`,
+            command: { id: APPLY_THEME, arg: id },
+          }));
+        }
+
+        return themeChoices;
+      },
+    },
+  }));
   // The command is looked up again, and checked against what is true now, immediately before it runs: the palette may have listed it a moment ago, and the host answers for the rest. The app menu runs its items through it too.
   const run = (command: PaletteCommandRef): PaletteCommandOutcome | Promise<PaletteCommandOutcome> => {
     // The app menu's Search opens the palette, as its chord does. The palette never lists it: it is open when a person could choose it.
@@ -735,7 +768,16 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       return true;
     }
 
-    const found = commandsOf(deps).find((candidate) => candidate.id === command.id);
+    if (command.id === APPLY_THEME) {
+      if (themePreview === undefined || store.getSnapshot().picker === undefined || typeof command.arg !== 'string') {
+        return false;
+      }
+
+      return themePreview.commit(command.arg).then((applied): PaletteCommandOutcome =>
+        applied ? true : { ok: false, reason: 'Could not save this theme.' });
+    }
+
+    const found = commandsOf(deps, changeTheme).find((candidate) => candidate.id === command.id);
     if (found !== undefined) {
       return found.unavailable === undefined ? found.run() : { ok: false, reason: found.unavailable };
     }
@@ -827,7 +869,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       title: 'Commands',
       section: 'commands',
       match: () =>
-        commandsOf(deps).map(({ id, title, context, icon, shortcut, unavailable }) => ({ id, kind: 'command', title, context, icon, shortcut, unavailable, keywords: title.toLowerCase(), command: { id } })),
+        commandsOf(deps, changeTheme).map(({ id, title, context, icon, shortcut, unavailable }) => ({ id, kind: 'command', title, context, icon, shortcut, unavailable, keywords: title.toLowerCase(), command: { id } })),
     },
     ...(deps.resources === undefined ? [] : [observedResourceSource(deps.resources.transport, deps.resources.context, names?.named.bind(names))]),
   ];
@@ -1008,8 +1050,25 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
         }
       })]),
       ...(frames === undefined ? [] : [frames.subscribe(refresh)]),
+      ...(themePreview === undefined ? [] : [
+        themePreview.catalog.subscribe(() => {
+          if (store.getSnapshot().picker !== undefined) {
+            store.refresh();
+          }
+        }),
+        store.subscribeTo(({ picker, frameCurrent, rows, activeIndex }) => {
+          if (picker === undefined || !frameCurrent) {
+            return undefined;
+          }
+
+          const action = rows[activeIndex]?.action;
+          return action?.type === 'run' && action.command.id === APPLY_THEME && typeof action.command.arg === 'string' ? action.command.arg : undefined;
+        }, themePreview.preview),
+      ]),
     ];
     return () => {
+      // Close before dropping the preview listener so an unmounted palette cannot keep painting.
+      store.close();
       for (const stop of stops) {
         stop();
       }
@@ -1020,9 +1079,6 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
           withdraw(plugin);
         }
       }
-
-      // A palette that is open when the window goes is closed with it: nothing of it outlives the subscriptions that kept it current.
-      store.close();
     };
   };
 

@@ -119,6 +119,21 @@
     --_span: 0px;
   }
 
+  .handle,
+  .ghost {
+    --_handle-ink: var(--ov-accent);
+  }
+
+  .handle[data-ov-tone='a'],
+  .ghost[data-ov-tone='a'] {
+    --_handle-ink: var(--ov-data-blue);
+  }
+
+  .handle[data-ov-tone='b'],
+  .ghost[data-ov-tone='b'] {
+    --_handle-ink: var(--ov-data-purple);
+  }
+
   /* One handle: a line through the strip, a thumb on the coverage band, and (apart, in .labels) the pill that says its time. */
   .handle {
     position: absolute;
@@ -135,22 +150,14 @@
     inset-block-end: calc(var(--_height) - var(--_bottom));
     inset-inline-start: -1px;
     inline-size: 2px;
-    background-color: var(--ov-accent);
-  }
-
-  .handle[data-ov-tone='b'] .line {
-    background-color: var(--ov-chart-purple);
+    background-color: var(--_handle-ink);
   }
 
   /* A handle that is being moved and not yet read draws its line dashed, and the place it was read at stays as a plain line. */
   .handle[data-ov-previewing='true'] .line {
     background-color: transparent;
-    border-inline-start: 2px dashed var(--ov-accent);
+    border-inline-start: 2px dashed var(--_handle-ink);
     opacity: 0.7;
-  }
-
-  .handle[data-ov-previewing='true'][data-ov-tone='b'] .line {
-    border-inline-start-color: var(--ov-chart-purple);
   }
 
   .thumb {
@@ -181,7 +188,7 @@
   }
 
   .handle[data-ov-tone='b'] .thumb:focus-visible {
-    outline-color: var(--ov-chart-purple);
+    outline-color: var(--ov-data-purple);
   }
 
   .thumb[aria-disabled='true'] {
@@ -209,23 +216,46 @@
     inset-block-end: calc(var(--_height) - var(--_bottom));
     inset-inline-start: -1px;
     inline-size: 2px;
-    background-color: var(--ov-accent);
+    background-color: var(--_handle-ink);
   }
 
-  .ghost[data-ov-tone='b'] .ghostLine {
-    background-color: var(--ov-chart-purple);
-  }
-
-  /* The time between the two handles of a comparison. */
-  .between {
+  /* Comparison and brush tint the range without dimming the contrast indicator. */
+  .between,
+  .brush {
     position: absolute;
     inset-block-start: var(--_top);
     inset-block-end: calc(var(--_height) - var(--_bottom));
     inset-inline-start: var(--_from);
     inline-size: var(--_span);
-    background-color: var(--ov-selection-active);
-    opacity: 0.45;
     pointer-events: none;
+  }
+
+  .between {
+    --_selection-opacity: 0.45;
+  }
+
+  .brush {
+    --_selection-opacity: 0.5;
+  }
+
+  .between::before,
+  .brush::before,
+  .between::after,
+  .brush::after {
+    position: absolute;
+    inset: 0;
+    content: '';
+  }
+
+  .between::before,
+  .brush::before {
+    background-color: var(--ov-selection-active);
+    opacity: var(--_selection-opacity);
+  }
+
+  .between::after,
+  .brush::after {
+    background-image: var(--_ov-selection-indicator, none);
   }
 
   /* The labels sit in the row above the track, each centred over its handle, kept inside the strip. */
@@ -246,17 +276,6 @@
     inline-size: var(--_span);
     background-color: var(--ov-bg-island);
     opacity: 0.62;
-    pointer-events: none;
-  }
-
-  .brush {
-    position: absolute;
-    inset-block-start: var(--_top);
-    inset-block-end: calc(var(--_height) - var(--_bottom));
-    inset-inline-start: var(--_from);
-    inline-size: var(--_span);
-    background-color: var(--ov-selection-active);
-    opacity: 0.5;
     pointer-events: none;
   }
 

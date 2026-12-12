@@ -11,7 +11,7 @@
      accent ring inside its box and a check mark in the dot, so the choice is not the colour alone. A button does not inherit the page's feature
      settings, and the reason an unavailable swatch holds (hidden text) is text like any other: contextual alternates stay off. */
   .option {
-    --_hue: var(--ov-link);
+    --_hue: var(--ov-data-blue);
     --_tint: var(--ov-tint-blue);
 
     display: inline-flex;
@@ -65,38 +65,33 @@
     color: var(--_hue);
   }
 
-  .option[data-ov-color='blue'] {
-    --_hue: var(--ov-link);
-    --_tint: var(--ov-tint-blue);
-  }
-
   .option[data-ov-color='green'] {
-    --_hue: var(--ov-success-fg);
+    --_hue: var(--ov-data-green);
     --_tint: var(--ov-tint-green);
   }
 
   .option[data-ov-color='amber'] {
-    --_hue: var(--ov-warning-fg);
+    --_hue: var(--ov-data-amber);
     --_tint: var(--ov-tint-amber);
   }
 
   .option[data-ov-color='red'] {
-    --_hue: var(--ov-error-fg);
+    --_hue: var(--ov-data-red);
     --_tint: var(--ov-tint-red);
   }
 
   .option[data-ov-color='purple'] {
-    --_hue: var(--ov-chart-purple);
+    --_hue: var(--ov-data-purple);
     --_tint: var(--ov-tint-purple);
   }
 
   .option[data-ov-color='cyan'] {
-    --_hue: var(--ov-chart-teal);
+    --_hue: var(--ov-data-cyan);
     --_tint: var(--ov-tint-cyan);
   }
 
   .option[data-ov-color='gray'] {
-    --_hue: var(--ov-fg-muted);
+    --_hue: var(--ov-data-gray);
     --_tint: var(--ov-tint-gray);
   }
 }

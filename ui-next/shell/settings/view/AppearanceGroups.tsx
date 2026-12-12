@@ -2,11 +2,14 @@ import { Button, Text } from '@omniviewdev/kit';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useAppearanceCapabilities } from '../../../appearance';
 import type { FormStore } from '../../core/fields';
-import { LAYOUT_FIELDS, THEME_FIELD } from '../model/adapter';
+import { COLOR_FIELDS, LAYOUT_FIELDS, THEME_DARK_FIELD, THEME_LIGHT_FIELD, THEME_MODE_FIELD } from '../model/adapter';
 import { GLASS_STYLE, MATERIAL_FIELDS, materialResetBlock, SURFACE_OPACITIES, WINDOW_MATERIAL } from '../model/material';
 import type { ScopeSession } from '../model/session';
+import { CustomizeThemes } from '../themes/CustomizeThemes';
+import { useFindMoreThemes } from '../useFindMoreThemes';
 import styles from './Page.module.css';
 import { SettingRow } from './SettingRow';
+import { ThemePicker } from './ThemePicker';
 
 type GroupLevel = 'h3' | 'h4';
 
@@ -23,7 +26,7 @@ function ResetMaterial({ form, session }: { readonly form: FormStore; readonly s
   const blocked = useSyncExternalStore(form.subscribe, () => materialResetBlock(form));
   const [failed, setFailed] = useState(false);
   return (
-    <div className={styles.reset}>
+    <div className={styles.action}>
       <Button
         size="row"
         icon="rotate-ccw"
@@ -51,15 +54,28 @@ type AppearanceProps = {
 /** Shared by the native window and the sheet. Capabilities lock controls; they never rewrite a saved preference. */
 export function AppearanceGroups({ fields, level, form, session }: AppearanceProps) {
   const { glass, translucent, forcedOpaque } = useAppearanceCapabilities();
+  const findMoreThemes = useFindMoreThemes();
   const solid = forcedOpaque || !translucent ? 'Transparency unavailable.' : undefined;
+  const colors = fields.filter(id => COLOR_FIELDS.includes(id));
   const layout = fields.filter(id => LAYOUT_FIELDS.includes(id));
   const surfaces = SURFACE_OPACITIES.filter(id => fields.includes(id));
-  const rest = fields.filter(id => id !== THEME_FIELD && !LAYOUT_FIELDS.includes(id) && !(MATERIAL_FIELDS as readonly string[]).includes(id));
+  const rest = fields.filter(id => !COLOR_FIELDS.includes(id) && !LAYOUT_FIELDS.includes(id) && !(MATERIAL_FIELDS as readonly string[]).includes(id));
   return (
     <>
-      {fields.includes(THEME_FIELD) ? (
+      {colors.length > 0 ? (
         <Group title="Colors" level={level}>
-          <SettingRow id={THEME_FIELD} form={form} session={session} rollback />
+          {colors.map(id => (
+            <SettingRow
+              key={id} id={id} form={form} session={session} concise rollback
+              renderControl={id === THEME_MODE_FIELD ? undefined : ({ label, value }, choose) => (
+                <ThemePicker label={label} value={typeof value === 'string' ? value : ''} scheme={id === THEME_DARK_FIELD ? 'dark' : id === THEME_LIGHT_FIELD ? 'light' : undefined} onChoose={choose} />
+              )}
+            />
+          ))}
+          <div className={styles.action}>
+            <CustomizeThemes />
+            {findMoreThemes ? <Button size="row" variant="ghost" icon="search" onClick={findMoreThemes}>Find more themes</Button> : null}
+          </div>
         </Group>
       ) : null}
       {layout.length > 0 ? (

@@ -85,12 +85,14 @@ function Group({ rows, section, active, selected, current, prefix }: GroupProps)
 export function PaletteSurface() {
   const { store } = usePalette();
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const { picker } = state;
   const [platform] = useState(() => platformOf(navigator));
   const ids = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   /** The keyboard moved the active row: it is brought into view once it has been drawn. A move by the pointer is not (the row is already under it). */
   const reveal = useRef(false);
+  const shownPicker = useRef<typeof picker>(undefined);
   /** Where the caret goes once the input has the text the model gave it. */
   const caret = useRef<'start' | 'end' | null>(null);
   /** Where the pointer was last seen: a move to a row counts only when the pointer really moved (the mock: a list that scrolls under a still pointer must not steal the keyboard's row). */
@@ -141,7 +143,9 @@ export function PaletteSurface() {
       caret.current = null;
     }
 
-    if (reveal.current) {
+    const openedPicker = picker !== undefined && picker !== shownPicker.current;
+    shownPicker.current = picker;
+    if (reveal.current || openedPicker) {
       reveal.current = false;
       if (state.frameCurrent) {
         document.getElementById(domId(ids, state.active))?.scrollIntoView({ block: 'nearest' });
@@ -268,6 +272,9 @@ export function PaletteSurface() {
           store.close();
         }
       }}
+      onClose={() => {
+        store.close();
+      }}
       onCancel={(event) => {
         // The browser's own close request (Escape with the focus on a control that is not the input, a platform's back gesture) is what the model takes Escape for: the Sources list goes back to the results with
         // the search kept, the results close, and what the model keeps is kept. The browser does not close the dialog behind it.
@@ -280,9 +287,9 @@ export function PaletteSurface() {
         }
       }}
     >
-      <div className={styles.frame} data-palette-part="frame">
+      <div className={styles.frame} data-palette-part="frame" data-picker={picker === undefined ? undefined : ''}>
         <h2 className={styles.hidden} id={domId(ids, 'title')}>
-          Search
+          {picker?.title ?? 'Search'}
         </h2>
         <span className={styles.glyph} aria-hidden="true" data-palette-part="glyph">
           <Icon name="search" />
@@ -308,7 +315,7 @@ export function PaletteSurface() {
           className={styles.input}
           type="text"
           role="combobox"
-          aria-label={inputLabel(state.chips)}
+          aria-label={picker?.placeholder ?? inputLabel(state.chips)}
           aria-autocomplete="list"
           aria-haspopup="listbox"
           aria-expanded="true"
@@ -317,9 +324,9 @@ export function PaletteSurface() {
           autoComplete="off"
           autoCapitalize="off"
           spellCheck={false}
-          enterKeyHint="go"
+          enterKeyHint={picker === undefined ? 'go' : 'done'}
           maxLength={256}
-          placeholder={KINDS.find((kind) => kind.id === state.kind)?.placeholder}
+          placeholder={picker?.placeholder ?? KINDS.find((kind) => kind.id === state.kind)?.placeholder}
           value={state.query}
           data-palette-part="input"
           onChange={(event) => {
@@ -333,21 +340,29 @@ export function PaletteSurface() {
           }}
           onKeyDown={onInputKeyDown}
         />
-        <div className={styles.kinds} data-palette-part="kinds">
-          <Tabs
-            id={kindBase}
-            label="Result kinds"
-            tabs={KINDS.map((kind) => ({ id: kind.id, label: kind.label }))}
-            selected={state.kind}
-            onSelect={(id) => {
-              const kind = KINDS.find((candidate) => candidate.id === id);
-              if (kind !== undefined) {
-                store.setKind(kind.id satisfies PaletteKind);
-              }
-            }}
-          />
-        </div>
-        <div className={styles.results} id={panelId} role="tabpanel" aria-labelledby={`${kindBase}-tab-${state.kind}`} data-palette-part="results">
+        {picker === undefined ? (
+          <div className={styles.kinds} data-palette-part="kinds">
+            <Tabs
+              id={kindBase}
+              label="Result kinds"
+              tabs={KINDS.map((kind) => ({ id: kind.id, label: kind.label }))}
+              selected={state.kind}
+              onSelect={(id) => {
+                const kind = KINDS.find((candidate) => candidate.id === id);
+                if (kind !== undefined) {
+                  store.setKind(kind.id satisfies PaletteKind);
+                }
+              }}
+            />
+          </div>
+        ) : null}
+        <div
+          className={styles.results}
+          id={panelId}
+          role={picker === undefined ? 'tabpanel' : undefined}
+          aria-labelledby={picker === undefined ? `${kindBase}-tab-${state.kind}` : undefined}
+          data-palette-part="results"
+        >
           {note === '' ? null : (
             <p className={styles.note} aria-hidden={!state.frameCurrent || undefined} data-palette-part="note">
               {note}
@@ -375,23 +390,25 @@ export function PaletteSurface() {
             }}
             onPointerMove={onPointerMove}
           >
-            {ranked ? <Group rows={state.rows} active={state.active} selected={selected} current={state.frameCurrent} prefix={ids} /> : state.sections.map((section) => (
+            {picker !== undefined || ranked ? <Group rows={state.rows} active={state.active} selected={selected} current={state.frameCurrent} prefix={ids} /> : state.sections.map((section) => (
               <Group key={section.id} rows={section.rows} section={section} active={state.active} selected={selected} current={state.frameCurrent} prefix={ids} />
             ))}
           </div>
         </div>
-        <Band
-          state={state}
-          onRetry={(source) => {
-            store.retry(source, state.frameRevision);
-          }}
-          onSources={() => {
-            store.showSources(state.frameRevision);
-          }}
-          onResults={() => {
-            store.showResults();
-          }}
-        />
+        {picker === undefined ? (
+          <Band
+            state={state}
+            onRetry={(source) => {
+              store.retry(source, state.frameRevision);
+            }}
+            onSources={() => {
+              store.showSources(state.frameRevision);
+            }}
+            onResults={() => {
+              store.showResults();
+            }}
+          />
+        ) : null}
         <Foot state={state} platform={platform} />
         <LiveRegion />
       </div>

@@ -1,6 +1,8 @@
 @layer ov.components {
   /* The key: a popup surface with a title and one line for each entry, a drawn sample and its words. */
   .root {
+    --_graph-ground: var(--ov-graph-canvas);
+
     display: grid;
     box-sizing: border-box;
     gap: 0;
@@ -13,6 +15,11 @@
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);
+  }
+
+  .root[data-ov-time='past'],
+  .root[data-ov-time='gap'] {
+    --_graph-ground: var(--ov-graph-canvas-past);
   }
 
   /* The hatching the samples refer to, in a svg that takes no room. */
@@ -50,7 +57,7 @@
 
   /* The sample of the hatched frame of a time in a gap: the band is the pattern, the outer edge the thin line of the canvas. */
   .frameLine {
-    stroke: var(--ov-warning-border);
+    stroke: var(--ov-status-attention);
     stroke-width: 1;
   }
 
@@ -60,7 +67,7 @@
 
   .frameEdge {
     fill: none;
-    stroke: var(--ov-warning-border);
+    stroke: var(--ov-status-attention);
     stroke-width: 1;
   }
 }

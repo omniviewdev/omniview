@@ -33,6 +33,19 @@ func TestMaterialSchema(t *testing.T) {
 	}
 }
 
+func TestThemeSlotsRejectInvalidValues(t *testing.T) {
+	mode := Appearance.Settings["themeMode"]
+	require.NoError(t, mode.Validate("fixed"))
+	require.NoError(t, mode.Validate("system"))
+	require.Error(t, mode.Validate("automatic"))
+	for _, key := range []string{"themeDark", "themeLight"} {
+		slot := Appearance.Settings[key]
+		require.NoError(t, slot.Validate("plugin:unknown/family/variant"))
+		require.Error(t, slot.Validate(""))
+		require.Error(t, slot.Validate("theme with spaces"))
+	}
+}
+
 func TestTabLabelsSchema(t *testing.T) {
 	setting := Appearance.Settings["tabLabels"]
 	require.Equal(t, "full", setting.Default)

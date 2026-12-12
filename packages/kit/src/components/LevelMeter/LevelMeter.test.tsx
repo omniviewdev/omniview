@@ -82,15 +82,6 @@ describe('LevelMeter pips', () => {
       unmount();
     }
   });
-
-  it('paints the filled pips in the tone it is given and leaves them to the accent without one', () => {
-    const { rerender } = render(<LevelMeter label="Hardening" level={1} max={3} caption="x" />);
-    expect(meter().getAttribute('data-ov-tone')).toBeNull();
-    for (const tone of ['success', 'warning', 'error', 'info', 'muted', 'neutral'] as const) {
-      rerender(<LevelMeter label="Hardening" level={1} max={3} caption="x" tone={tone} />);
-      expect(meter().getAttribute('data-ov-tone')).toBe(tone);
-    }
-  });
 });
 
 describe('LevelMeter props', () => {
@@ -113,7 +104,7 @@ describe('LevelMeter props', () => {
     // @ts-expect-error the level is said in words, so the caption is required
     const noCaption: LevelMeterProps = { label: 'a', level: 1, max: 3 };
     // @ts-expect-error the tone comes from a closed set
-    const tone: LevelMeterProps = { label: 'a', level: 1, max: 3, caption: 'a', tone: 'purple' };
+    const tone: LevelMeterProps = { label: 'a', level: 1, max: 3, caption: 'a', tone: 'violet' };
     // @ts-expect-error a consumer cannot restyle a kit part
     const styled: LevelMeterProps = { label: 'a', level: 1, max: 3, caption: 'a', className: 'x' };
     expect([noLabel, noCaption, tone, styled]).toHaveLength(4);
@@ -139,12 +130,7 @@ describe('the LevelMeter stylesheet', () => {
     expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
   });
 
-  it('draws 8 px square pips on the progress track, and the filled ones in the accent or the tone', () => {
+  it('draws 8 px square pips on the progress track', () => {
     expect(declarationsOf(css, '.pip')).toMatchObject({ 'inline-size': '8px', 'block-size': '8px', 'background-color': 'var(--ov-progress-track)' });
-    expect(declarationsOf(css, '.pip[data-ov-filled=\'true\']')['background-color']).toBe('var(--_fill)');
-    expect(declarationsOf(css, '.root')['--_fill']).toBe('var(--ov-accent)');
-    expect(declarationsOf(css, '.root[data-ov-tone=\'error\']')['--_fill']).toBe('var(--ov-error-fg)');
-    expect(declarationsOf(css, '.root[data-ov-tone=\'success\']')['--_fill']).toBe('var(--ov-success-fg)');
-    expect(declarationsOf(css, '.root[data-ov-tone=\'warning\']')['--_fill']).toBe('var(--ov-warning-fg)');
   });
 });

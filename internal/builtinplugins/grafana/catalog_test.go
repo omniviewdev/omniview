@@ -93,9 +93,10 @@ func TestGrafanaPluginServiceActivationWithHostActivities(t *testing.T) {
 	activities, err := hostactivity.NewService(roots.RootDir(), nil)
 	require.NoError(t, err)
 	plugin.ConfigureActivities(manager, resources, activities)
-	require.NoError(t, manager.Initialize(context.Background()))
+	ctx := t.Context()
+	require.NoError(t, manager.Initialize(ctx))
 	service := &plugin.ServiceWrapper{Mgr: manager}
-	info, err := service.LoadPlugin("grafana", nil)
+	info, err := service.LoadPlugin(ctx, "grafana", nil)
 	require.NoError(t, err)
 	require.Equal(t, string(hostlifecycle.PhaseRunning), info.Phase)
 	require.Equal(t, "builtin", info.Origin)
@@ -109,7 +110,7 @@ func TestGrafanaPluginServiceActivationWithHostActivities(t *testing.T) {
 		Credential: &secret,
 	})
 	require.NoError(t, err, "finite source configuration does not require a settings capability")
-	_, err = service.ReloadPlugin("grafana")
+	_, err = service.ReloadPlugin(ctx, "grafana")
 	require.NoError(t, err, "reload must create a fresh native lifecycle and retire the previous provider")
 	require.False(t, settings.HasPlugin("grafana"))
 	connections, err = metrics.GetProviderConnections("grafana")

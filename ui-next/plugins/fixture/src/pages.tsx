@@ -1,4 +1,4 @@
-import { Text, useTheme, type DataTableColumn } from '@omniviewdev/kit';
+import { Status, Text, usePluginRole, useTheme, type DataTableColumn } from '@omniviewdev/kit';
 import { useConnections } from '@omniviewdev/runtime/ui/v1';
 import { useMemo, useState } from 'react';
 import type { ContextV1, ListPageV1, ListPageViewV1, ListSource } from '../../contract/v1';
@@ -6,6 +6,9 @@ import { ItemLink } from './detail';
 import styles from './fixture.module.css';
 import { ITEMS, type Item } from './items';
 import { laneOf } from './lane';
+import { OUTLINE_ROLE, STALLED_ROLE } from './manifest';
+
+declare const FIXTURE_PLUGIN_ID: string;
 
 // The fixture's list pages. A plugin written the way a real one is: React, the kit and the runtime's curated entry from the host, its own CSS Module, its data hook in the page.
 // `items` lists the five items (items.ts), the name of each a link to its detail page (detail.tsx); its Theme column is the proof of one kit: `useTheme()` throws unless the plugin's kit
@@ -16,8 +19,9 @@ import { laneOf } from './lane';
 /** The theme the host's provider holds, read through the plugin's kit: it throws when that is a second copy of the kit. */
 function ThemeCell() {
   const { activeTheme } = useTheme();
+  const outline = usePluginRole(FIXTURE_PLUGIN_ID, OUTLINE_ROLE);
   return (
-    <span className={styles.theme} data-fixture="theme">
+    <span className={styles.theme} style={{ '--_theme-outline': outline?.color }} data-fixture="theme">
       <Text>{activeTheme.name}</Text>
     </span>
   );
@@ -37,10 +41,20 @@ function ConnectionsCell() {
   );
 }
 
+function StalledStatus({ children }: { readonly children: string }) {
+  const role = usePluginRole(FIXTURE_PLUGIN_ID, STALLED_ROLE);
+  return <Status role="error" refinement={role?.refinement} data-fixture="refined-status">{children}</Status>;
+}
+
 const COLUMNS: ReadonlyArray<DataTableColumn<Item>> = [
   { id: 'name', header: 'Name', fit: 'flex', width: 160, text: (row) => row.name, cell: (row) => <ItemLink name={row.name} group={row.group} />, sortKey: (row) => row.name },
   { id: 'group', header: 'Group', fit: 'fixed', width: 96, cell: (row) => <Text tone="muted">{row.group}</Text>, sortKey: (row) => row.group },
-  { id: 'opens', header: 'Opens as', fit: 'fixed', width: 96, cell: (row) => <Text tone="muted">{row.opens}</Text> },
+  {
+    id: 'opens', header: 'Opens as', fit: 'fixed', width: 96,
+    cell: (row) => row.mode === 'failing'
+      ? <StalledStatus>{row.opens}</StalledStatus>
+      : <Text tone="muted">{row.opens}</Text>,
+  },
   { id: 'theme', header: 'Theme', fit: 'fixed', width: 120, cell: () => <ThemeCell /> },
   { id: 'connections', header: 'Connections', fit: 'fixed', width: 140, cell: () => <ConnectionsCell /> },
 ];

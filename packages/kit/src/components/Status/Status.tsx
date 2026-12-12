@@ -1,7 +1,8 @@
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { Icon } from '../Icon';
-import { statusGlyph, type StatusIndicator } from './roles';
+import { refinementInk } from './refinement';
+import { hasStatusGlyph, type StatusIndicator } from './roles';
 import styles from './Status.module.css';
+import { StatusGlyph, statusPaintClass } from './StatusGlyph';
 
 export type { StatusRole } from './roles';
 
@@ -14,19 +15,23 @@ export type StatusProps = StatusWord & StatusIndicator;
 
 /**
  * A state: the glyph of its role and the platform's word, side by side and on one line, so a state is never colour alone (design 13
- * S1, SR1). The role is from the closed table of seven; it fixes the glyph and the word keeps its spelling. A bare boolean is not a
- * state: it prints as plain words with no glyph (SR2). Props are closed: no `className`, no `style`, no icon of the caller's;
+ * S1, SR1). The role is from the closed table of seven; it fixes the glyph and the word keeps its spelling. A refinement of that role may
+ * change the glyph's ink. A bare boolean is not a state: it prints as plain words with no glyph (SR2). Props are closed: no `className`, no `style`, no icon of the caller's;
  * `data-*` passes through.
  */
-export function Status({ role, children, queued, ...rest }: StatusProps) {
-  const glyph = statusGlyph(children, role, queued);
-  if (glyph === undefined) {
+export function Status({ role, children, queued, refinement, ...rest }: StatusProps) {
+  if (!hasStatusGlyph(children)) {
     return children;
   }
 
   return (
-    <span {...dataAttributes(rest)} className={styles.root} data-ov-role={role}>
-      <Icon name={glyph} />
+    <span
+      {...dataAttributes(rest)}
+      className={statusPaintClass(styles.root, role)}
+      data-ov-role={role}
+      style={{ '--_status-refinement': refinementInk(role, refinement) }}
+    >
+      <StatusGlyph role={role} queued={queued} />
       {children}
     </span>
   );

@@ -12,12 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	regclient "github.com/omniviewdev/registry"
-	"github.com/stretchr/testify/require"
 )
 
 func TestPluginReleaseChannelPersistenceAndSelection(t *testing.T) {
@@ -97,6 +99,8 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 
 	var server *httptest.Server
 	var explicitRequests int
+	var listedChecksum atomic.Value
+	listedChecksum.Store(reviewTestChecksum)
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/explicit/") {
 			explicitRequests++
@@ -111,10 +115,18 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 		case strings.HasSuffix(r.URL.Path, "/channels"):
 			_, _ = w.Write([]byte(`{"success":true,"data":[{"channel":"feature-abc","status":"active"}]}`))
 		case strings.HasSuffix(r.URL.Path, "/versions"):
-			require.Equal(t, "feature-abc", r.URL.Query().Get("channel"))
-			_, _ = w.Write([]byte(`{"success":true,"data":[{"version":"` + version + `","channel":"feature-abc"}]}`))
+			assert.Equal(t, "feature-abc", r.URL.Query().Get("channel"))
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data": []map[string]any{{
+					"version": version, "channel": "feature-abc",
+					"artifacts": map[string]any{
+						regclient.CurrentPlatform(): map[string]any{"checksum": listedChecksum.Load()},
+					},
+				}},
+			}))
 		default:
-			require.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
 				"success": true,
 				"data": map[string]any{
 					"version": version,
@@ -138,9 +150,14 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 	}
 	pm.records["explicit"].ReleaseChannel = "stable"
 	previousVersion := pm.records["explicit"].Metadata.Version
+	previousRevision := pm.records["flux"].Revision
 	require.NoError(t, pm.writePluginStateJSON())
 	pm.syncHostChannelPlugins(context.Background())
+	require.Equal(t, previousRevision, pm.records["flux"].Revision, "a differently published signed artifact cannot replace the install")
+	require.NoFileExists(t, pm.stateRoot.ResolvePath("plugin-channel-sync.json"), "a mismatch must leave the migration retryable")
 
+	listedChecksum.Store(checksum)
+	pm.syncHostChannelPlugins(context.Background())
 	require.Equal(t, version, pm.records["flux"].Metadata.Version)
 	require.Empty(t, pm.records["flux"].ReleaseChannel)
 	require.Equal(t, previousVersion, pm.records["explicit"].Metadata.Version)
@@ -188,7 +205,15 @@ func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
 		case strings.HasSuffix(r.URL.Path, "/versions"):
 			close(syncWaiting)
 			<-releaseSync
-			_, _ = w.Write([]byte(`{"success":true,"data":[{"version":"` + feature + `","channel":"feature-abc"}]}`))
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data": []map[string]any{{
+					"version": feature, "channel": "feature-abc",
+					"artifacts": map[string]any{
+						regclient.CurrentPlatform(): map[string]string{"checksum": checksum},
+					},
+				}},
+			})
 		default:
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"success": true,

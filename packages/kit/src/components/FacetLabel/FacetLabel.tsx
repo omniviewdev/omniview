@@ -1,7 +1,8 @@
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { Icon } from '../Icon';
 import { KindTile, type KindTileProps } from '../KindTile';
-import { statusGlyph, type StatusIndicator } from '../Status/roles';
+import { refinementInk } from '../Status/refinement';
+import { hasStatusGlyph, type StatusIndicator } from '../Status/roles';
+import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import styles from './FacetLabel.module.css';
 
 /**
@@ -22,12 +23,17 @@ export type FacetLabelProps = {
 
 /** A facet or choice name in running text. Its container decides whether the name wraps or ellipsizes. */
 export function FacetLabel({ children, visual, ...rest }: FacetLabelProps) {
-  const state = visual !== undefined && 'role' in visual ? visual : undefined;
-  const glyph = state === undefined ? undefined : statusGlyph(children, state.role, state.queued);
+  const state = visual !== undefined && 'role' in visual && hasStatusGlyph(children) ? visual : undefined;
   return (
-    <span data-ov-part="facet-label" {...dataAttributes(rest)} className={styles.label} data-ov-role={state?.role}>
+    <span
+      data-ov-part="facet-label"
+      {...dataAttributes(rest)}
+      className={statusPaintClass(styles.label, state?.role)}
+      data-ov-role={state?.role}
+      style={{ '--_status-refinement': refinementInk(state?.role, state?.refinement) }}
+    >
       {visual !== undefined && 'icon' in visual ? <KindTile icon={visual.icon} tone={visual.tone} size={16} visual={visual.image === undefined ? undefined : { src: visual.image }} /> : null}
-      {glyph === undefined ? null : <Icon name={glyph} />}
+      {state === undefined ? null : <StatusGlyph role={state.role} queued={state.queued} />}
       {children}
     </span>
   );

@@ -43,6 +43,7 @@ func (pm *pluginManager) quarantineBadRecoveryMarker(markerName, id string, caus
 		record.Enabled, record.DevMode, record.DevPath = state.Enabled, state.DevMode, state.DevPath
 		record.ErrorCount, record.InstalledAt = state.ErrorCount, state.InstalledAt
 		record.ReleaseChannel = state.ReleaseChannel
+		record.ArchiveProvenance = state.ArchiveProvenance
 		record.LastError = fmt.Sprintf("recovery marker %s could not be read and was moved aside to %s; the plugin is not loaded this session",
 			pm.stateRoot.ResolvePath(markerName), pm.stateRoot.ResolvePath(quarantine))
 		pm.records[id] = record

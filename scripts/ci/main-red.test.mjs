@@ -165,7 +165,7 @@ test('lastGreen takes only a push or the nightly run of this repository before t
 test('the workflow runs on the completion of the workflows that check main, only for main, with the permission to write the one issue and nothing else, one at a time', () => {
   const workflow = parse(readFileSync(path.join(repo, '.github/workflows/ci-main-red.yml'), 'utf8'));
   assert.deepEqual(workflow.on.workflow_run.types, ['completed']);
-  assert.deepEqual([...workflow.on.workflow_run.workflows].sort(), ['Main Windows build', 'Main macOS universal', 'Nightly validation', 'Render Benchmarks', 'UI next Pods cluster check', 'UI next kit probes', 'UI next seam check', 'Whole-App Profile']);
+  assert.deepEqual([...workflow.on.workflow_run.workflows].sort(), ['Main Windows build', 'Main macOS universal', 'Nightly validation', 'Render Benchmarks', 'Theme gallery preview', 'UI next Pods cluster check', 'UI next kit probes', 'UI next seam check', 'Whole-App Profile']);
   assert.deepEqual(workflow.permissions, { actions: 'read', contents: 'read', issues: 'write' });
   assert.equal(workflow.concurrency['cancel-in-progress'], false);
   const job = workflow.jobs.issue;
@@ -178,7 +178,7 @@ test('the workflow runs on the completion of the workflows that check main, only
   assert.equal(step.run, 'node scripts/ci/main-red.mjs');
   for (const name of ['WORKFLOW_NAME', 'WORKFLOW_ID', 'CONCLUSION', 'HEAD_SHA', 'HEAD_BRANCH', 'HEAD_REPOSITORY', 'EVENT', 'RUN_ID', 'RUN_URL', 'RUN_CREATED_AT', 'GH_TOKEN']) assert.ok(step.env[name], name);
   // Every workflow it listens to has that name, and runs on main (a push or the nightly run).
-  for (const [file, name] of [['ui-next-kit-probes.yml', 'UI next kit probes'], ['ui-next-seam.yml', 'UI next seam check'], ['ui-next-pods.yml', 'UI next Pods cluster check'], ['render-bench.yml', 'Render Benchmarks'], ['app-profile.yml', 'Whole-App Profile'], ['main-macos-universal.yml', 'Main macOS universal'], ['main-windows.yml', 'Main Windows build']]) {
+  for (const [file, name] of [['ui-next-kit-probes.yml', 'UI next kit probes'], ['ui-next-seam.yml', 'UI next seam check'], ['ui-next-pods.yml', 'UI next Pods cluster check'], ['theme-preview.yml', 'Theme gallery preview'], ['render-bench.yml', 'Render Benchmarks'], ['app-profile.yml', 'Whole-App Profile'], ['main-macos-universal.yml', 'Main macOS universal'], ['main-windows.yml', 'Main Windows build']]) {
     const listened = parse(readFileSync(path.join(repo, '.github/workflows', file), 'utf8'));
     assert.equal(listened.name, name, file);
     assert.ok('push' in listened.on || 'schedule' in listened.on, `${file} runs on main or at night`);

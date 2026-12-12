@@ -205,7 +205,9 @@ func (pm *pluginManager) installNewLocalArchive(selection *localPluginSelection)
 	id := selection.meta.ID
 	ctx, span := pm.beginInstall("path", id, selection.meta.Version)
 	defer func() { span.finish(err) }()
-	_, err = pm.installPluginArchive(ctx, selection.path, id, "", "", selection.digest, func(current *plugintypes.PluginRecord, metadata *config.PluginMeta) error {
+	var verification archiveVerification
+	verification.digest = selection.digest
+	_, err = pm.installPluginArchive(ctx, selection.path, id, "", "", verification, func(current *plugintypes.PluginRecord, metadata *config.PluginMeta) error {
 		if !reflect.DeepEqual(selection.meta, metadata) {
 			return localSelectionChanged()
 		}

@@ -61,6 +61,39 @@ func TestBootIdentityPrecedesThemeForEmbeddedAndProxyHTML(t *testing.T) {
 	}
 }
 
+func TestBootThemeDataIsAnInertHeadPayload(t *testing.T) {
+	const unsafe = "</script><script src='/not-a-theme-asset.js'></script>\u2028&"
+	data := json.RawMessage(`{"name":"</script><script src='/not-a-theme-asset.js'></script>` + "\u2028" + `&"}`)
+	calls := 0
+	handler := BootMiddlewareWithTheme(devcontract.BootIdentity{}, func(_ *http.Request) any {
+		calls++
+		return data
+	})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path == "/legacy.html" {
+			_, _ = io.WriteString(w, "<html><head></head></html>")
+			return
+		}
+		_, _ = io.WriteString(w, `<html data-ov-boot-pending><head><script blocking="render" src="/assets/theme-boot.js"></script></head></html>`)
+	}))
+	result := httptest.NewRecorder()
+	handler.ServeHTTP(result, httptest.NewRequest(http.MethodGet, "/", nil))
+	html := result.Body.String()
+	const dataScript = `<script type="application/json" id="ov-theme-boot">`
+	_, headData, ok := strings.Cut(html, dataScript)
+	payload, remainder, terminated := strings.Cut(headData, "</script>")
+	var decoded map[string]string
+	if !ok || !terminated || strings.Contains(html, "<script src='/not-a-theme-asset.js'") ||
+		!strings.HasPrefix(remainder, `<script blocking="render"`) || json.Unmarshal([]byte(payload), &decoded) != nil || decoded["name"] != unsafe {
+		t.Fatalf("unsafe or misplaced theme data: %s", html)
+	}
+	result = httptest.NewRecorder()
+	handler.ServeHTTP(result, httptest.NewRequest(http.MethodGet, "/legacy.html", nil))
+	if calls != 1 || strings.Contains(result.Body.String(), dataScript) {
+		t.Fatal("legacy document received theme boot data")
+	}
+}
+
 func TestBootMiddlewarePreservesNonHTMLResponses(t *testing.T) {
 	handler := BootMiddleware(devcontract.BootIdentity{InstanceID: fixtureID})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript")

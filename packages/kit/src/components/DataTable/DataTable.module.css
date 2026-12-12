@@ -174,10 +174,8 @@
 
   /* The first row of a group draws a rule above itself in the cell's own box (a background, so it takes no height and leaves the pinned edges' shadows alone): the rows of one group read together. */
   .row[data-ov-group='start'] > .cell {
-    background-image: linear-gradient(var(--ov-border-control), var(--ov-border-control));
-    background-repeat: no-repeat;
-    background-position: top;
-    background-size: 100% 1px;
+    --_group-line: linear-gradient(to bottom, var(--ov-border-control) 1px, transparent 1px);
+    background-image: var(--_group-line);
   }
 
   /* A cell that holds a command or a SensitiveValue gives back its block padding: a 24 px command in a 24 px row would otherwise make the row 32 px, and a row
@@ -383,6 +381,7 @@
 
   .region:focus-within .row[data-ov-selected] > .cell {
     background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
   }
 
   /* Pinned columns stay at the start edge while the region scrolls sideways, and the commands that end a row at the end edge. Only cells are sticky, never
@@ -429,6 +428,7 @@
 
   .region:focus-within .row[data-ov-selected] > .cell[data-ov-pin] {
     background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
   }
 
   /* The edge of a pinned group is a line, where the columns pass under it: the start group's shows only while the region is scrolled sideways, the end group's

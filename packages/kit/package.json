@@ -11,32 +11,36 @@
   "files": [
     "dist",
     "!dist/examples.js",
-    "!dist/examples.d.ts",
-    "!dist/generated/examples.d.ts",
-    "!dist/components/**/*.examples.d.ts",
-    "!dist/components/GraphCanvas/exampleGraphs.d.ts",
-    "!dist/components/LogView/ExampleStage.d.ts",
-    "!dist/components/LogView/syntheticFeed.d.ts",
-    "!dist/components/PagedPicker/exampleCatalog.d.ts",
-    "!dist/components/SourceChips/ExampleStage.d.ts",
-    "!dist/components/SourceChips/fixedFeed.d.ts",
-    "!dist/components/SourceChips/sourceCatalog.d.ts",
-    "!dist/components/TimeAxis/scenario.d.ts",
+    "!dist/types/src/examples.d.ts",
+    "!dist/types/src/generated/examples.d.ts",
+    "!dist/types/src/components/**/*.examples.d.ts",
+    "!dist/types/src/components/GraphCanvas/exampleGraphs.d.ts",
+    "!dist/types/src/components/LogView/ExampleStage.d.ts",
+    "!dist/types/src/components/LogView/syntheticFeed.d.ts",
+    "!dist/types/src/components/PagedPicker/exampleCatalog.d.ts",
+    "!dist/types/src/components/SourceChips/ExampleStage.d.ts",
+    "!dist/types/src/components/SourceChips/fixedFeed.d.ts",
+    "!dist/types/src/components/SourceChips/sourceCatalog.d.ts",
+    "!dist/types/src/components/TimeAxis/scenario.d.ts",
     "LICENSE",
     "NOTICE"
   ],
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
+      "types": "./dist/types/src/index.d.ts",
       "import": "./dist/index.js"
     },
     "./examples": {
-      "types": "./dist/examples.d.ts",
+      "types": "./dist/types/src/examples.d.ts",
       "import": "./dist/examples.js"
+    },
+    "./theme": {
+      "types": "./dist/types/src/themeCompiler.d.ts",
+      "import": "./dist/theme.js"
     },
     "./styles.css": "./dist/styles.css"
   },
-  "types": "./dist/index.d.ts",
+  "types": "./dist/types/src/index.d.ts",
   "repository": {
     "type": "git",
     "directory": "packages/kit",
@@ -47,8 +51,12 @@
     "access": "public",
     "exports": {
       ".": {
-        "types": "./dist/index.d.ts",
+        "types": "./dist/types/src/index.d.ts",
         "import": "./dist/index.js"
+      },
+      "./theme": {
+        "types": "./dist/types/src/themeCompiler.d.ts",
+        "import": "./dist/theme.js"
       },
       "./styles.css": "./dist/styles.css"
     }
@@ -56,12 +64,13 @@
   "scripts": {
     "generate": "node scripts/generate.ts",
     "generate:check": "node scripts/generate.ts --check",
+    "contrast:audit": "node scripts/contrastAudit.ts",
     "build": "pnpm run generate && vite build && vite build --config vite.editor.config.ts && node scripts/build-declarations.ts && node scripts/check-dist.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint:css": "stylelint --config stylelint.config.mjs \"src/**/*.css\" \"../../ui-next/**/*.css\"",
     "test": "vitest run",
-    "api:check": "api-extractor run && api-extractor run --config api-extractor.examples.json",
-    "api:update": "api-extractor run --local && api-extractor run --local --config api-extractor.examples.json",
+    "api:check": "api-extractor run && api-extractor run --config api-extractor.examples.json && api-extractor run --config api-extractor.theme.json",
+    "api:update": "api-extractor run --local && api-extractor run --local --config api-extractor.examples.json && api-extractor run --local --config api-extractor.theme.json",
     "refresh": "pnpm run generate && pnpm run build && pnpm run api:update",
     "verify": "pnpm run generate:check && pnpm run typecheck && pnpm run lint:css && pnpm run test && pnpm run build && pnpm run api:check"
   },
@@ -85,6 +94,7 @@
     "@typescript-eslint/parser": "8.72.1",
     "@typescript/native": "npm:typescript@7.0.2",
     "@vitejs/plugin-react": "6.3.0",
+    "ajv": "8.20.0",
     "axe-core": "^4.14.0",
     "babel-plugin-react-compiler": "1.0.0",
     "eslint": "10.13.0",

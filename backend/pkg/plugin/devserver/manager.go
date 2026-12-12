@@ -1,6 +1,7 @@
 package devserver
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -21,6 +23,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/devsdk"
 	"github.com/omniviewdev/omniview/internal/devsession"
 	"github.com/omniviewdev/omniview/internal/instance"
+	"github.com/omniviewdev/omniview/internal/themepack"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -39,11 +42,10 @@ type PluginReloader interface {
 }
 
 // developable reports whether a source declares anything development serves:
-// a UI (Vite), a backend (the Go watcher) or visual packs, which the host reads
-// from the source each time the plugin loads, so a reload shows a pack's edits.
+// a UI (Vite), a backend (the Go watcher), or declarative data read by the host.
 func developable(metadata *config.PluginMeta) bool {
 	return metadata.HasUICapabilities() || metadata.HasBackendCapabilities() ||
-		(metadata.Visuals != nil && len(metadata.Visuals.Packs) > 0)
+		slices.Contains(metadata.Capabilities, "themes") || (metadata.Visuals != nil && len(metadata.Visuals.Packs) > 0)
 }
 
 // DevServerManager manages dev server instances for plugins in development mode.
@@ -64,6 +66,7 @@ type DevServerManager struct {
 	ports                     *PortAllocator
 	pluginRef                 PluginRef
 	pluginReloader            PluginReloader
+	themeProblems             func(string) []Problem
 	settingsProvider          pkgsettings.Provider
 	pluginsRoot               *appstate.ScopedRoot // scoped to ~/.omniview/plugins
 	stateRoot                 *appstate.ScopedRoot
@@ -224,6 +227,29 @@ func (m *DevServerManager) StartDevServerForPath(pluginID, devPath string) (DevS
 	return m.startDevServer(pluginID, devPath)
 }
 
+// startupMetadata pins theme links to their installed capability declaration.
+// The source may supply new family files, but cannot grant itself a producer.
+func (m *DevServerManager) startupMetadata(id, source string) (config.PluginMeta, error) {
+	root, err := m.pluginsRoot.OpenRoot(id)
+	if err == nil {
+		defer root.Close()
+		data, readErr := themepack.ReadManifest(root)
+		if readErr != nil {
+			return config.PluginMeta{}, readErr
+		}
+		var installed config.PluginMeta
+		if loadErr := installed.Load(bytes.NewReader(data)); loadErr != nil {
+			return config.PluginMeta{}, loadErr
+		}
+		if themepack.DeclaresThemes(installed) {
+			return installed, nil
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return config.PluginMeta{}, err
+	}
+	return sdktypes.LoadPluginMetadata(source)
+}
+
 // startDevServer is the shared implementation for StartDevServer and StartDevServerForPath.
 func (m *DevServerManager) startDevServer(pluginID, devPath string) (DevServerState, error) {
 	lock := m.operationLock(pluginID)
@@ -239,9 +265,9 @@ func (m *DevServerManager) startDevServer(pluginID, devPath string) (DevServerSt
 	if err != nil {
 		return DevServerState{}, err
 	}
-	metadata, err := sdktypes.LoadPluginMetadata(devPath)
+	metadata, err := m.startupMetadata(pluginID, devPath)
 	if err != nil {
-		return DevServerState{}, fmt.Errorf("load source metadata: %w", err)
+		return DevServerState{}, fmt.Errorf("load development metadata: %w", err)
 	}
 	if metadata.ID != pluginID {
 		return DevServerState{}, fmt.Errorf("source plugin ID %q does not match %q", metadata.ID, pluginID)
@@ -325,7 +351,7 @@ func (m *DevServerManager) startDevServer(pluginID, devPath string) (DevServerSt
 
 	// Initial compilation is synchronous; Vite is probed before a successful
 	// start result, while backend readiness awaits the actual loader callback.
-	if err = inst.Start(); err != nil {
+	if err = inst.start(metadata); err != nil {
 		stopErr := inst.Stop()
 		failure := &StartupError{Err: errors.Join(err, stopErr), Logs: inst.GetLogs(200)}
 		if stopErr != nil {
@@ -502,10 +528,20 @@ func (m *DevServerManager) GetDevServerLogsAfter(pluginID string, after uint64, 
 	return inst.LogsAfter(after, limit)
 }
 
-// GetDevServerProblems returns the current problems of a plugin's source, in
-// the order every reader shows them: those its running dev server reports, or
-// those that stopped its last start. None for a plugin that was stopped.
+// ConnectThemeProblems supplies the source watcher's current problems and returns
+// its change notifier. Connect it before the development service starts.
+func (m *DevServerManager) ConnectThemeProblems(read func(string) []Problem) func(string) {
+	m.themeProblems = read
+	return func(pluginID string) { m.emitProblems(pluginID, m.serverProblems(pluginID)) }
+}
+
+// GetDevServerProblems returns the source problems from the dev server and
+// from the linked theme watcher. None for a plugin that was stopped.
 func (m *DevServerManager) GetDevServerProblems(pluginID string) []Problem {
+	return m.withThemeProblems(pluginID, m.serverProblems(pluginID))
+}
+
+func (m *DevServerManager) serverProblems(pluginID string) []Problem {
 	inst := m.readable(pluginID)
 	if inst == nil {
 		return nil
@@ -629,10 +665,31 @@ func (m *DevServerManager) emitProblems(pluginID string, problems []Problem) {
 	if m.app == nil {
 		return
 	}
+	problems = m.withThemeProblems(pluginID, problems)
 	if problems == nil {
 		problems = []Problem{}
 	}
 	m.app.Event.Emit(EventDevServerProblems, DevServerProblemsPayload{PluginID: pluginID, Problems: problems})
+}
+
+func (m *DevServerManager) withThemeProblems(pluginID string, problems []Problem) []Problem {
+	if m.themeProblems == nil {
+		return problems
+	}
+	themes := m.themeProblems(pluginID)
+	if len(themes) == 0 {
+		return problems
+	}
+	for i := range themes {
+		themes[i].Message = clipProblem(themes[i].Message)
+	}
+	if len(problems) == 0 {
+		problems = themes
+	} else {
+		problems = append(problems, themes...)
+	}
+	sortProblems(problems)
+	return problems
 }
 
 // ListenAddresses are the addresses of the Vite servers of the instances, as host:port: servers of this machine that the host started.

@@ -5,16 +5,40 @@ package windowmaterial
 
 import (
 	"context"
+	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/settings"
 )
 
+func newProjection(manager plugin.Manager, native bool) *materialProjection {
+	return &materialProjection{
+		themeAppearance: manager.ThemeAppearance,
+		confirmPaint:    manager.ConfirmThemeAppearance,
+		hasNative:       native,
+	}
+}
+
 // Keep Wails transport and caller identity out of the native-free settings
-// service. A page cannot request the projection of a different window.
-func setup(app *application.App, service *settings.Service, apply func(settings.AppearanceRequest), present func(string) settings.AppearanceMaterial) {
-	service.SetupAppearance(apply, func(ctx context.Context) settings.AppearanceMaterial {
+// service. Never use a browser tab's media state for a real native window.
+func setup(app *application.App, service *settings.Service, projection *materialProjection, apply func(), present func(string) settings.AppearanceMaterial) plugin.ThemeAppearanceConfirmation {
+	publish := func() {
+		apply()
+		service.AppearanceChanged()
+	}
+	off := app.Event.On(plugin.EventThemesChanged, func(*application.CustomEvent) {
+		if projection.update(nil) {
+			publish()
+		}
+	})
+	app.OnShutdown(off)
+	service.SetupAppearance(func(request settings.AppearanceRequest) {
+		if projection.update(&request) {
+			apply()
+		}
+	}, func(ctx context.Context) settings.AppearanceMaterial {
 		if w, ok := ctx.Value(application.WindowKey).(*application.WebviewWindow); ok && w != nil {
 			return present(w.Name())
 		}
@@ -24,6 +48,146 @@ func setup(app *application.App, service *settings.Service, apply func(settings.
 			app.Event.Emit(settings.AppearanceChangedEvent, revision)
 		}
 	})
+	return func(ctx context.Context, id, revision string, selection settings.ThemeSelection, admitted bool) {
+		caller := ctx.Value(application.WindowKey)
+		var windowID uint
+		if application.System.IsServer() {
+			// Server tabs can confirm last-good paint, but share a logical window.
+			if w, ok := caller.(application.Window); !ok || w == nil {
+				return
+			}
+		} else if w, ok := caller.(*application.WebviewWindow); ok && w != nil {
+			windowID = w.ID()
+		} else {
+			return
+		}
+		if projection.confirm(windowID, id, revision, selection, admitted) {
+			publish()
+		}
+	}
+}
+
+type windowTheme struct {
+	selection settings.ThemeSelection
+	theme     string
+	effective preference
+}
+
+// A same-ID update can change backing without a settings commit. Keep the
+// durable request and each native window's committed renderer selection separate.
+type materialProjection struct {
+	mu              sync.RWMutex
+	themeAppearance func(string) plugin.ThemeMaterialPolicy
+	confirmPaint    func(string, string, settings.ThemeSelection, bool) bool
+	hasNative       bool
+	request         settings.AppearanceRequest
+	portable        preference
+	startup         preference
+	windows         map[uint]windowTheme
+	seeded          bool
+}
+
+func (p *materialProjection) open(id uint) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.windows == nil {
+		p.windows = make(map[uint]windowTheme)
+	}
+	p.windows[id] = windowTheme{effective: p.startup}
+}
+
+func (p *materialProjection) close(id uint) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.windows, id)
+}
+
+func (p *materialProjection) native(id uint) preference {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if w, ok := p.windows[id]; ok {
+		return w.effective
+	}
+	return p.startup
+}
+
+func (p *materialProjection) inPage() settings.AppearanceMaterial {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.portable.inPage()
+}
+
+func (p *materialProjection) update(request *settings.AppearanceRequest) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if request != nil {
+		p.request = *request
+	} else if !p.seeded {
+		return false
+	}
+	return p.projectLocked()
+}
+
+func (p *materialProjection) confirm(windowID uint, id, revision string, selection settings.ThemeSelection, admitted bool) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.seeded || !p.request.MatchesThemeSelection(selection) {
+		return false
+	}
+
+	w, exists := p.windows[windowID]
+	if p.hasNative {
+		prior := w.selection
+		if !exists || selection.Epoch < prior.Epoch || (selection.Epoch == prior.Epoch &&
+			(selection.Generation < prior.Generation || (w.theme != "" && selection.Generation == prior.Generation && selection != prior))) {
+			return false
+		}
+	}
+	if !p.confirmPaint(id, revision, selection, admitted) {
+		return false
+	}
+	if p.hasNative {
+		w.selection, w.theme = selection, id
+		p.windows[windowID] = w
+	}
+	return p.projectLocked()
+}
+
+func (p *materialProjection) projectLocked() bool {
+	var fixed plugin.ThemeMaterialPolicy
+	system := p.request.ThemeMode == "system"
+	if !system {
+		fixed = p.themeAppearance(p.request.Theme)
+	}
+	portable := nativePreference(p.request, fixed.Contrast, fixed.Material)
+	startup := portable
+	// A new native window has no media report. Do not expose the desktop until
+	// its system selection is known or a fixed candidate has been admitted.
+	if p.hasNative && (system || fixed.Pending) {
+		startup = preference{mode: "opaque"}
+	}
+
+	changed := !p.seeded || portable != p.portable || startup != p.startup
+	p.seeded, p.portable, p.startup = true, portable, startup
+	for id, w := range p.windows {
+		next := startup
+		if w.theme != "" && p.request.MatchesThemeSelection(w.selection) {
+			if w.selection.HighContrast {
+				next = nativePreference(p.request, "high", "")
+			} else if system || w.theme != p.request.Theme {
+				policy := p.themeAppearance(w.theme)
+				if !policy.Pending {
+					next = nativePreference(p.request, policy.Contrast, policy.Material)
+				}
+			}
+		}
+		if next != w.effective {
+			w.effective = next
+			p.windows[id] = w
+			changed = true
+		}
+	}
+	return changed
 }
 
 // Only this projection can cause native work. In particular, surface percentages
@@ -31,12 +195,17 @@ func setup(app *application.App, service *settings.Service, apply func(settings.
 type preference struct {
 	mode         string
 	clear        bool
-	highContrast bool
+	opaqueReason string
 }
 
-func nativePreference(request settings.AppearanceRequest) preference {
-	if request.Theme == "high-contrast-dark" || request.Theme == "high-contrast-light" {
-		return preference{mode: "opaque", highContrast: true}
+const accessibility = "accessibility"
+
+func nativePreference(request settings.AppearanceRequest, contrast, material string) preference {
+	if contrast == "high" {
+		return preference{mode: "opaque", opaqueReason: accessibility}
+	}
+	if material == "opaque-only" {
+		return preference{mode: "opaque", opaqueReason: "opaque-only"}
 	}
 	switch request.WindowMaterial {
 	case "glass":
@@ -50,8 +219,8 @@ func nativePreference(request settings.AppearanceRequest) preference {
 
 func (p preference) inPage() settings.AppearanceMaterial {
 	result := settings.AppearanceMaterial{Effective: "opaque", Translucent: true}
-	if p.highContrast {
-		result.ForcedOpaque, result.Reason = true, "accessibility"
+	if p.opaqueReason != "" {
+		result.ForcedOpaque, result.Reason = true, p.opaqueReason
 	} else if p.mode == "translucent" || p.mode == "glass" {
 		result.Effective, result.Reason = "in-page", "unsupported"
 	}

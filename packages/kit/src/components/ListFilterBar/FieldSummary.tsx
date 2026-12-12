@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef } from 'react';
 import { FacetLabel, type FacetVisual } from '../FacetLabel';
 import { useHoverCard } from '../HoverCard';
-import { statusGlyph } from '../Status/roles';
+import { hasStatusGlyph } from '../Status/roles';
 import type { ListFilterBarField, ListFilterBarRule } from './ListFilterBar';
 import styles from './ListFilterBar.module.css';
 
@@ -30,9 +30,18 @@ function sameVisual(left: FacetVisual | undefined, right: FacetVisual | undefine
     return false;
   }
 
-  return 'role' in left
-    ? 'role' in right && left.role === right.role && left.queued === right.queued
-    : 'icon' in right && left.icon === right.icon && left.tone === right.tone && left.image === right.image;
+  if ('icon' in left) {
+    return 'icon' in right && left.icon === right.icon && left.tone === right.tone && left.image === right.image;
+  }
+
+  if (!('role' in right) || left.role !== right.role || left.queued !== right.queued) {
+    return false;
+  }
+
+  const { refinement: before } = left;
+  const { refinement: after } = right;
+  return before === after || (before !== undefined && before.owner === after?.owner && before.id === after.id && before.refines === after.refines
+    && before.defaults?.dark === after.defaults?.dark && before.defaults?.light === after.defaults?.light);
 }
 
 /** Compare only the rendered rules and operands, without serializing or consulting suggestions. */
@@ -130,7 +139,7 @@ function Operand({ label, visual, preview = false }: {
   const display = empty ? EMPTY : preview ? label : label.replace(/[\\\n\r\f\v\u0085\u2028\u2029]/g, (character) => COMPACT_ESCAPE[character as keyof typeof COMPACT_ESCAPE]);
   // Escaping can hide whitespace that made the original word a bare boolean.
   const displayVisual = display !== label && visual !== undefined && 'role' in visual
-    && statusGlyph(label, visual.role, visual.queued) === undefined ? undefined : visual;
+    && !hasStatusGlyph(label) ? undefined : visual;
   return (
     <>
       {preview ? <span className={styles.spoken}>{empty ? 'Zero characters:' : `${LITERAL}:`} </span> : null}

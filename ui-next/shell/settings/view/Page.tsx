@@ -8,6 +8,7 @@ import { GraphHistoryCompaction } from './GraphHistoryCompaction';
 import { GraphHistoryConnections } from './GraphHistoryConnections';
 import { GraphHistoryGuide } from './GraphHistoryGuide';
 import { GraphHistoryOlderDetails } from './GraphHistoryOlderDetails';
+import { PluginRegistrySettings } from './PluginRegistrySettings';
 import { ResourceVisualSettings } from './ResourceVisualSettings';
 import styles from './Page.module.css';
 import { SettingRow } from './SettingRow';
@@ -61,6 +62,11 @@ export function Page({ headingLevel, page }: { readonly headingLevel: HeadingLev
         <>
           {rows}
           <ResourceVisualSettings level={level} />
+        </>
+      ) : page.branch === 'core' && page.id === 'extensions' ? (
+        <>
+          {rows}
+          <PluginRegistrySettings level={level} />
         </>
       ) : history ? (
         <Stack gap={12}>

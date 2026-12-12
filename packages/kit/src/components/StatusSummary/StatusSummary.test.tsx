@@ -176,6 +176,19 @@ describe('StatusSummary', () => {
   });
 });
 
+it('uses a shared error refinement for status text and a named count badge', () => {
+  const { container } = render(<StatusSummary label="Service status" items={[
+    { status: { role: 'error', label: 'Startup keeps failing', refinement: { owner: 'service', id: 'startup', refines: 'status-error' } } },
+    { badge: { status: { owner: 'service', id: 'startup', refines: 'status-error' }, label: 'Failed attempts', count: 3 } },
+  ]} />);
+  const status = screen.getByText('Startup keeps failing');
+  const badge = screen.getByRole('img', { name: 'Failed attempts: 3' });
+  expect(container.querySelectorAll('svg[data-ov-glyph="status-error"]')).toHaveLength(2);
+  for (const scope of [status, badge]) {
+    expect(scope.style.getPropertyValue('--_status-refinement')).toBe('var(--ov-plugin-service_startup)');
+  }
+});
+
 describe('a StatusSummary badge', () => {
   it('draws a glyph or a count with a name in the order given, and no sentence of its own', () => {
     const { container } = render(<StatusSummary label="Graph status" items={[{ value: '7', label: 'resources' }, { badge: { label: 'Not all shown', count: 250, atLeast: true, tone: 'warning', detail: 'More exist than are shown.' } }, { badge: { label: 'Updated 9 s ago', icon: 'clock' } }]} />);
@@ -232,6 +245,7 @@ type Row = {
 const MATRIX: Readonly<Record<string, Row>> = {
   OverviewLine: { name: 'orders-api status', text: 'Available·3/3 ready·up to date·last rollout 3 days ago', tones: [undefined, undefined, undefined, undefined], glyph: 'status-success' },
   Degraded: { name: 'orders-api status', text: 'Degraded·2/3 ready·1 unavailable', tones: [undefined, 'error', 'error'], glyph: 'status-error' },
+  RefinedFailure: { name: 'Service status', text: 'Startup keeps failing·3', tones: [undefined, undefined], glyph: 'status-error', stops: 1 },
   ToneSuccess: { name: 'Rollout status', text: '3/3 ready·up to date', tones: ['success', 'success'] },
   ToneWarning: { name: 'Rollout status', text: '2/3 ready·waiting for 1 item', tones: ['warning', 'warning'] },
   ToneError: { name: 'Rollout status', text: '0/3 ready·rollout failed', tones: ['error', 'error'] },

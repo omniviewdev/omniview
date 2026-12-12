@@ -1,3 +1,4 @@
+import { THEME_FAMILY_CONTRACT, THEME_FAMILY_LEGACY_CONTRACT } from '@omniviewdev/kit/theme';
 import type { RowView } from './model';
 import type { Installed, StateKind } from './types';
 
@@ -10,6 +11,7 @@ export type CatalogPlugin = {
   readonly license: string;
   readonly official: boolean;
   readonly publisher_name: string;
+  readonly author_name?: string | undefined;
   readonly repository: string;
   readonly url: string;
   readonly download_count: number;
@@ -17,7 +19,43 @@ export type CatalogPlugin = {
   readonly review_count: number;
   readonly latest_version: string;
   readonly latest_release_at?: string | null | undefined;
+  /** Manifest declarations for the catalog release, if the registry recorded them. */
+  readonly capabilities?: readonly string[] | null | undefined;
+  readonly theme_summary?: {
+    readonly contracts: readonly number[] | null;
+    readonly schemes: readonly string[] | null;
+    readonly high_contrast: boolean;
+  } | null | undefined;
 };
+
+export type RegistryThemeVariant = {
+  readonly id: string;
+  readonly name: string;
+  readonly scheme: string;
+  readonly contrast: string;
+  readonly swatches: Readonly<Partial<Record<string, string>>> | null;
+  readonly warnings: number;
+  readonly preview_sha256: string;
+};
+
+export type RegistryThemePresentation = {
+  readonly name?: string | undefined;
+  readonly description?: string | undefined;
+  readonly license?: string | undefined;
+  readonly authors?: readonly string[] | null | undefined;
+  readonly families: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly description?: string | undefined;
+    readonly author?: string | undefined;
+    readonly contract: number;
+    readonly variants: readonly RegistryThemeVariant[] | null;
+  }> | null;
+};
+
+export function isPortableTheme(capabilities: readonly string[] | null | undefined): boolean {
+  return capabilities?.includes('themes') === true && capabilities.every((capability) => capability === 'themes' || capability === 'visuals');
+}
 
 export function ratingOf(plugin: CatalogPlugin): number | undefined {
   const { average_rating: value, review_count: count } = plugin;
@@ -44,18 +82,29 @@ export type ReleaseHistory = { readonly versions: readonly Release[]; readonly e
 export type InstalledRelease = { readonly version: string; readonly channel: string; readonly revision: string };
 export type Review = { readonly id: string; readonly rating: number; readonly title: string; readonly body: string; readonly created_at: string };
 
+export type MarketplaceRegistryRef = {
+  readonly id: string;
+  readonly name: string;
+  readonly url: string;
+  readonly source: string;
+  readonly builtin: boolean;
+};
+
 export type Marketplace = {
+  readonly registry?: MarketplaceRegistryRef | undefined;
   readonly catalog: () => Promise<readonly CatalogPlugin[]>;
   readonly releases: (id: string, channel: string, page: number, signal: AbortSignal) => Promise<ReleaseHistory>;
   readonly channels: (id: string) => Promise<readonly string[]>;
   readonly readme: (id: string) => Promise<string>;
   readonly reviews: (id: string, page: number) => Promise<readonly Review[]>;
+  readonly themePresentation?: ((id: string, release: Release, signal: AbortSignal) => Promise<RegistryThemePresentation | null>) | undefined;
+  readonly themeImage?: ((id: string, release: Release, family: string, variant: RegistryThemeVariant, signal: AbortSignal) => Promise<string>) | undefined;
   readonly install: (id: string, release: Release, explicitChannel: boolean, previous: InstalledRelease | undefined) => Promise<unknown>;
 };
 
 export type Source = 'installed' | 'marketplace';
 export type Sort = 'name' | 'status' | 'downloads' | 'rating' | 'updated';
-export type Facet = 'category' | 'status' | 'publisher' | 'origin';
+export type Facet = 'category' | 'status' | 'publisher' | 'origin' | 'themeScheme' | 'themeContrast' | 'themeContract';
 export type Filters = Readonly<Partial<Record<Facet, readonly string[]>>>;
 export type ReleaseVerb = 'Install' | 'Update' | 'Downgrade' | 'Reinstall' | 'Switch channel';
 
@@ -125,14 +174,27 @@ export const releaseId = (release: Release): string => `${channelOf(release)}:${
 export const originOf = (plugin: Installed): string => plugin.builtin ? 'Built-in' : plugin.devMode ? 'Dev-linked' : 'External';
 export const availableRelease = (release: Release): boolean => release.compatible && release.platform_available === true && release.artifact_checksum !== '';
 
-/** Only an installed archive participates in the marketplace view for the same ID. */
-export function marketplaceInstallation(row: RowView | undefined): RowView | undefined {
-  return row === undefined || row.plugin.revision === '' || row.plugin.builtin || row.plugin.devMode ? undefined : row;
+export function otherRegistry(row: RowView | undefined, registry: MarketplaceRegistryRef | undefined): string | undefined {
+  const receipt = row?.plugin.archiveProvenance;
+  return registry === undefined || receipt?.kind !== 'registry' ||
+    (receipt.registryID === registry.id && receipt.registryURL === registry.url)
+    ? undefined : receipt.registryName ?? 'another registry';
 }
 
-export function releaseChangeBlocked(row: RowView | undefined): string | undefined {
+/** Only an installed archive from this registry participates in its marketplace view. */
+export function marketplaceInstallation(row: RowView | undefined, registry?: MarketplaceRegistryRef): RowView | undefined {
+  return row === undefined || row.plugin.revision === '' || row.plugin.builtin || row.plugin.devMode ||
+    otherRegistry(row, registry) !== undefined ? undefined : row;
+}
+
+export function releaseChangeBlocked(row: RowView | undefined, registry?: MarketplaceRegistryRef): string | undefined {
   if (row === undefined) {
     return undefined;
+  }
+
+  const origin = otherRegistry(row, registry);
+  if (origin !== undefined) {
+    return `This plugin is installed from ${origin}. Manage that installation in Installed.`;
   }
 
   if (marketplaceInstallation(row) === undefined) {
@@ -199,7 +261,15 @@ export const SORTS: Readonly<Record<Source, ReadonlyArray<{ readonly id: Sort; r
   installed: [{ id: 'name', label: 'Name' }, { id: 'status', label: 'Status' }, { id: 'updated', label: 'Recently updated' }],
   marketplace: [{ id: 'name', label: 'Name' }, { id: 'downloads', label: 'Most downloaded' }, { id: 'rating', label: 'Highest rated' }, { id: 'updated', label: 'Recently updated' }],
 };
-const FACETS = [{ id: 'category', label: 'Category' }, { id: 'status', label: 'Status' }, { id: 'publisher', label: 'Publisher' }, { id: 'origin', label: 'Origin' }] as const;
+const FACETS = [
+  { id: 'category', label: 'Category' },
+  { id: 'status', label: 'Status' },
+  { id: 'publisher', label: 'Publisher' },
+  { id: 'origin', label: 'Origin' },
+  { id: 'themeScheme', label: 'Theme scheme' },
+  { id: 'themeContrast', label: 'Theme contrast' },
+  { id: 'themeContract', label: 'Theme contract' },
+] as const;
 const ATTENTION: Readonly<Partial<Record<StateKind, true>>> = { failed: true, incompatible: true, degraded: true, stopped: true, unknown: true };
 const RANK: Readonly<Partial<Record<StateKind, number>>> = { failed: 0, incompatible: 1, degraded: 2, stopped: 3, starting: 5, stopping: 5, removing: 5, disabled: 6 };
 const BY_NAME = new Intl.Collator('en-US', { sensitivity: 'base' });
@@ -268,6 +338,21 @@ export function facetValues(entry: ListEntry, source: Source, facet: Facet): rea
     case 'publisher': return entry.publisher === '' ? [] : [entry.publisher];
     case 'origin': return source === 'installed' && entry.installed !== undefined ? [originOf(entry.installed.plugin)] : [];
     case 'status': return statusValues(entry, source);
+    case 'themeScheme': {
+      const schemes = source === 'marketplace' ? entry.catalog?.theme_summary?.schemes : undefined;
+      return schemes?.flatMap((scheme) => scheme === 'dark' ? ['Dark'] : scheme === 'light' ? ['Light'] : []) ?? [];
+    }
+
+    case 'themeContrast': return source === 'marketplace' && entry.catalog?.theme_summary?.high_contrast === true ? ['High contrast'] : [];
+    case 'themeContract': {
+      const contracts = source === 'marketplace' ? entry.catalog?.theme_summary?.contracts : undefined;
+      if (contracts == null || contracts.length === 0) {
+        return [];
+      }
+
+      return [contracts.every((contract) => contract === THEME_FAMILY_CONTRACT || contract === THEME_FAMILY_LEGACY_CONTRACT)
+        ? 'Supported by this version' : 'Not supported by this version'];
+    }
   }
 }
 

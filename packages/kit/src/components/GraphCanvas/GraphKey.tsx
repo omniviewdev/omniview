@@ -91,7 +91,7 @@ export function GraphKey({ title, entries, time = 'live', ...rest }: GraphKeyPro
   const hatchId = `${base}-hatch`;
   const frameId = `${base}-frame`;
   return (
-    <div {...dataAttributes(rest)} className={styles.root} role="group" aria-label={title}>
+    <div {...dataAttributes(rest)} className={styles.root} role="group" aria-label={title} data-ov-time={time}>
       <svg className={styles.defs} width={0} height={0} aria-hidden="true" focusable="false">
         <GraphDefs hatchId={hatchId} />
         <defs>

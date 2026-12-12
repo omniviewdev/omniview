@@ -65,31 +65,31 @@
   }
 
   .chip[data-ov-hue='blue'] {
-    --_swatch: var(--ov-link);
+    --_swatch: var(--ov-data-blue);
   }
 
   .chip[data-ov-hue='green'] {
-    --_swatch: var(--ov-success-fg);
+    --_swatch: var(--ov-data-green);
   }
 
   .chip[data-ov-hue='amber'] {
-    --_swatch: var(--ov-warning-fg);
+    --_swatch: var(--ov-data-amber);
   }
 
   .chip[data-ov-hue='purple'] {
-    --_swatch: var(--ov-chart-purple);
+    --_swatch: var(--ov-data-purple);
   }
 
   .chip[data-ov-hue='cyan'] {
-    --_swatch: var(--ov-chart-teal);
+    --_swatch: var(--ov-data-cyan);
   }
 
   .chip[data-ov-hue='red'] {
-    --_swatch: var(--ov-error-fg);
+    --_swatch: var(--ov-data-red);
   }
 
   .chip[data-ov-hue='gray'] {
-    --_swatch: var(--ov-fg-muted);
+    --_swatch: var(--ov-data-gray);
   }
 
   /* On: the selection fill and the raised edge, in the plain text colour. */
@@ -97,12 +97,6 @@
     --_border: var(--ov-border-raised);
     --_bg: var(--ov-selection-inactive);
     --_fg: var(--ov-fg);
-  }
-
-  /* A source that waits for a slot or is not ready is dimmed; one that is gone is struck through. The glyph and the words say the state: the paint only agrees. */
-  .chip[data-ov-state='waiting'],
-  .chip[data-ov-state='pending'] {
-    --_fg: var(--ov-fg-disabled);
   }
 
   .chip[data-ov-state='removed'] .text {

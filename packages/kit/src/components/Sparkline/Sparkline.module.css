@@ -1,8 +1,7 @@
 @layer ov.components {
-  /* A line of recent samples: 16 px high, 48, 64 or 96 wide, in the colour of its tone. The baseline is the control edge colour, which shows on a panel (the subtle edge is the panel's own colour there); the line is the tone, with a round cap so a lone
-     sample is a dot. The stroke is 1.5 px wide and does not scale: the box is drawn at its own size. Nothing moves, so reduced motion has nothing to change. */
+  /* A line of recent samples: 16 px high, 48, 64 or 96 wide, in the colour of its tone. A round cap shows a lone sample as a dot. The stroke is 1.5 px wide and does not scale: the box is drawn at its own size. */
   .root {
-    --_color: var(--ov-icon);
+    --_color: var(--ov-data-gray);
 
     display: inline-block;
     flex-shrink: 0;
@@ -39,8 +38,32 @@
     --_color: var(--ov-error-fg);
   }
 
+  .root[data-ov-tone='blue'] {
+    --_color: var(--ov-data-blue);
+  }
+
+  .root[data-ov-tone='green'] {
+    --_color: var(--ov-data-green);
+  }
+
+  .root[data-ov-tone='amber'] {
+    --_color: var(--ov-data-amber);
+  }
+
+  .root[data-ov-tone='red'] {
+    --_color: var(--ov-data-red);
+  }
+
+  .root[data-ov-tone='purple'] {
+    --_color: var(--ov-data-purple);
+  }
+
+  .root[data-ov-tone='cyan'] {
+    --_color: var(--ov-data-cyan);
+  }
+
   .base {
-    stroke: var(--ov-border-control);
+    stroke: var(--ov-chart-grid);
     stroke-width: 1px;
   }
 

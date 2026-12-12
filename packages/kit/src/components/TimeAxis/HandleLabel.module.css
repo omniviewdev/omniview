@@ -17,18 +17,20 @@
     white-space: nowrap;
   }
 
-  .root[data-ov-tone='a'] {
-    border-color: var(--ov-accent);
-    background-color: var(--ov-accent);
-    color: var(--ov-fg-over-accent);
+  .root[data-ov-tone='a'],
+  .root[data-ov-tone='b'] {
+    border-color: var(--_end-ink);
+    background-color: var(--_end-ink);
+    color: var(--ov-fg-on-data);
     font-weight: 600;
   }
 
+  .root[data-ov-tone='a'] {
+    --_end-ink: var(--ov-data-blue);
+  }
+
   .root[data-ov-tone='b'] {
-    border-color: var(--ov-chart-purple);
-    background-color: var(--ov-chart-purple);
-    color: var(--ov-fg-over-accent);
-    font-weight: 600;
+    --_end-ink: var(--ov-data-purple);
   }
 
   .marker {

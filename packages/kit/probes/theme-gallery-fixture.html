@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Theme gallery paint probe</title>
+  </head>
+  <body>
+    <main id="root"></main>
+    <script type="module">
+      import { createElement } from 'react';
+      import { flushSync } from 'react-dom';
+      import { createRoot } from 'react-dom/client';
+      import { ThemeGallery, ThemeProvider } from '@omniviewdev/kit';
+      import '@omniviewdev/kit/styles.css';
+      import * as stories from '../src/components/ThemeGallery/ThemeGallery.examples.tsx';
+
+      const root = createRoot(document.querySelector('main'));
+      const render = element => flushSync(() => root.render(element));
+      window.galleryProbe = {
+        story: (name, hostTheme) => render(createElement(ThemeProvider, { themeId: hostTheme }, createElement(stories[name]))),
+        draft: definition => render(createElement(ThemeGallery, { definition })),
+      };
+    </script>
+  </body>
+</html>

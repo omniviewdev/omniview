@@ -104,7 +104,10 @@ vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => {
 vi.mock('../../shell/panel/terminal/localShell', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), restoreLocalTerminals: vi.fn(), attachLocalTerminal: vi.fn(), localRestartTarget: vi.fn() }));
 vi.mock('../../shell/panel/terminal/terminalChannel', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), loadAppTerminalChannels: vi.fn() }));
 
-vi.mock('./useInstalledPlugins', () => ({ useInstalledPlugins: () => world.inventory }));
+vi.mock('./useInstalledPlugins', () => {
+  const roleOwners = [] as const;
+  return { useInstalledPlugins: () => ({ ...world.inventory, roleOwners }) };
+});
 
 vi.mock('./PluginHost', () => ({
   PluginHost: (props: Given) => {
@@ -515,14 +518,14 @@ describe('the closed events the screen gives the host\'s count of forwards (PF2)
 describe('the plugins the screen holds for the window', () => {
   it('forgets one the host says has no page: a plugin asked for a page before the host knew it had none is not one that did not load (EX2b)', async () => {
     // A route-less contributor linked to its source tree, while its dev server was down: the host listed it with no word of a page, and the window held it as one that did not start.
-    world.inventory = { plugins: [{ id: 'acme', name: 'Acme', dev: true, failed: true }], state: 'ready', retry: () => undefined };
+    world.inventory = { ...world.inventory, plugins: [{ id: 'acme', name: 'Acme', dev: true, failed: true }] };
     const view = render(<PluginHostScreen />);
     await waitFor(() => {
       expect(drawn()?.plugins?.getSnapshot().map((held) => held.id)).toEqual(['acme']);
     });
 
     // The dev server answers: the plugin has no page of its own.
-    world.inventory = { plugins: [], withoutPage: ['acme'], state: 'ready', retry: () => undefined };
+    world.inventory = { ...world.inventory, plugins: [], withoutPage: ['acme'] };
     view.rerender(<PluginHostScreen />);
 
     expect(drawn()?.plugins?.getSnapshot()).toEqual([]);

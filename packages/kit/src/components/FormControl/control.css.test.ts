@@ -41,12 +41,12 @@ describe('the stylesheet of a field face', () => {
     expect(face('.face[data-ov-mono=\'true\']')['font-variant-ligatures']).toBe('none');
   });
 
-  it('rings the focus in the accent: a 2 px outline outside the edge, whose own border takes the island colour', () => {
+  it('paints a 2 px focus outline next to its inner border with separate roles', () => {
     const focus = face('.face:focus-visible');
     expect(focus.outline).toBe('2px solid var(--_ring)');
     expect(focus['outline-offset']).toBe('0');
-    expect(focus['--_border']).toBe('var(--ov-bg-island)');
-    expect(face('.face')['--_ring']).toBe('var(--ov-accent)');
+    expect(focus['--_border']).toBe('var(--ov-focus-ring-inner)');
+    expect(face('.face')['--_ring']).toBe('var(--ov-focus-ring)');
   });
 
   it('paints invalid with the error roles and a warning with the warning roles, in the border at rest and in the ring when focused', () => {
@@ -66,6 +66,7 @@ describe('the stylesheet of a field face', () => {
     expect(disabled['--_bg']).toBe('var(--ov-bg-island)');
     expect(disabled['--_fg']).toBe('var(--ov-fg-disabled)');
     expect(disabled['--_border']).toBe('var(--ov-border-disabled)');
+    expect(disabled['--_ring']).toBe('var(--ov-accent)');
     expect(disabled.cursor).toBe('default');
     expect(face('.face[aria-disabled=\'true\']::placeholder').color).toBe('var(--ov-fg-disabled)');
   });

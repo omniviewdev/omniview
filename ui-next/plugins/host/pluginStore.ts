@@ -378,7 +378,7 @@ export class PluginStore {
         return;
       }
 
-      this.set({ ...named(descriptor), phase: 'ready', contribution: admitOrThrow(exports) });
+      this.set({ ...named(descriptor), phase: 'ready', contribution: admitOrThrow(exports, descriptor.id) });
     } catch (error) {
       if (life.signal.aborted) {
         return;

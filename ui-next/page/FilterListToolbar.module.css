@@ -173,6 +173,7 @@
 
   .counted:has(> .option > input:checked) {
     background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none);
   }
 
   .option:has(> input:checked) .description,

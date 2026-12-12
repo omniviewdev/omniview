@@ -12,7 +12,7 @@ pnpm add @omniviewdev/kit@feature-ui-next
 
 Pin the same version as the plugin's `@omniviewdev/runtime`. React and React DOM (`^19.3.1`) are peer dependencies. Import the parts from `@omniviewdev/kit` and the stylesheet from `@omniviewdev/kit/styles.css`.
 
-The package ships the root entry and the stylesheet only. `@omniviewdev/kit/examples` is for the parts page, the kit's tests and the workshop; it is not in the tarball, and it is never on the plugin shared-module list. The workflow publishes the kit only when the repository variable `NPM_PUBLISH_KIT` is `true`, which waits for the licensing of `LICENSING.md` (tracker row N16).
+The package ships the root entry, the stylesheet and `@omniviewdev/kit/theme` for authoring tools. `@omniviewdev/kit/examples` is for the parts page, the kit's tests and the workshop; it is not in the tarball, and it is never on the plugin shared-module list. The workflow publishes the kit only when the repository variable `NPM_PUBLISH_KIT` is `true`, which waits for the licensing of `LICENSING.md` (tracker row N16).
 
 ## Adding a part: add a directory, never edit the root barrel
 
@@ -80,10 +80,51 @@ Build it with `ViewFrame`, not with your own CSS: the min-height chain, the bott
 - `resetKey` names the selected tab. The frame keeps one offset for each: a tab it has not shown opens at its start, and one it has shown opens where it was left, so a tab never opens at the offset of the one before it. It is also written on the region as `data-ov-view`, so a host that remembers offsets keeps one for each tab.
 - While the body is scrolled a 1 px rule shows at the chrome's bottom edge. It is drawn over the chrome's own air, so nothing changes size or moves.
 
+## Theme family schema
+
+`schema/theme/v1.json` checks the structure of a `*.theme.json` authoring file. The kit's color roles and built-in bases supply its closed vocabulary. `ThemeFamilyInput` from `@omniviewdev/kit/theme` describes authoring input, not the resolved palette sent to a window.
+
+Use contract 3 for new families. Contract 2 accepts only the original 85 roles. Both contracts accept `chart-purple` and `chart-teal` from older families; they become `data-purple` and `data-cyan` when loaded. A contract 3 variant may use either spelling for a role, but not both. A child can use a different spelling than its parent.
+
+The host and registry still validate each file. JSON Schema cannot check duplicate keys in raw JSON, unique variant IDs, references to declared palette keys or siblings, or sibling scheme agreement, cycles, and chain depth. They also enforce the combined limit of 2,048 palette entries and declared overrides, the file size limit, and the length of the owner-qualified theme ID. The schema does check scheme agreement with a built-in base.
+
+Make schema changes in `tokens/familySchema.ts` or the source manifest, not in the JSON. From the host checkout root:
+
+```sh
+pnpm --filter @omniviewdev/kit run generate
+pnpm --filter @omniviewdev/kit run generate:check
+pnpm --filter @omniviewdev/kit run test tokens/familySchema.test.ts
+```
+
+Sync the generated schema, role vocabulary, and Go admission code when a theme contract changes:
+
+```sh
+node packages/kit/scripts/sync-theme-contract.mjs "$SDK_CHECKOUT" "$MARKETPLACE_CHECKOUT" "$REGISTRY_CLI_CHECKOUT"
+node packages/kit/scripts/sync-theme-contract.mjs "$SDK_CHECKOUT" "$MARKETPLACE_CHECKOUT" "$REGISTRY_CLI_CHECKOUT" --check
+```
+
+Set the three variables to the corresponding checkout paths. The kit owns the generated schema and vocabulary. `pkg/theme` in the plugin SDK owns the Go decoder and manifest validator. The host's current public SDK pin predates those APIs, so the host, marketplace worker, and registry CLI use checked-in copies and build without adjacent checkouts.
+
+## Compile a theme from a script
+
+Import `compileThemeVariant` from `@omniviewdev/kit/theme`, not the UI entry. It runs in Node without a document, React, or styles. First check file size, reject duplicate JSON keys, validate against the SDK's JSON Schema, and check the combined 2,048-entry limit. Then pass the original parsed family and the plugin's unescaped ID:
+
+```ts
+import { compileThemeVariant, type ThemeFamilyInput } from '@omniviewdev/kit/theme';
+
+function compileDark(family: ThemeFamilyInput, pluginId: string) {
+  return compileThemeVariant(family, 'dark', { owner: pluginId });
+}
+```
+
+On success, `definition` contains the complete palette, style settings and owner-qualified ID. `definition.pluginColors` retains overrides under their `owner.role` keys. `report.roles` shows the source of each color, including inherited declarations and computed colors. Both success and failure return warnings and informational findings; failures also return `errors` with stable codes. Errors include unmet contrast requirements. Apply no built-in baseline exceptions to authored themes.
+
+Use `checkContrast` and `contrastPairs` from the same entry if a tool already has a resolved palette. After file validation, compile every variant to check its resolved palette.
+
 ## Commands
 
 ```sh
-pnpm --filter @omniviewdev/kit run generate   # tokens, the public entry and the examples registry
+pnpm --filter @omniviewdev/kit run generate   # tokens, theme family schema, public entry and examples registry
 pnpm --filter @omniviewdev/kit run refresh    # generate, build, and rewrite the API reports
 pnpm --filter @omniviewdev/kit run verify     # generate:check, tsc, stylelint, tests, build, API reports
 ```

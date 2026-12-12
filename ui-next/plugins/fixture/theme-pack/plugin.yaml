@@ -1,0 +1,14 @@
+id: arctic
+name: Arctic
+version: 1.2.0
+description: A dark arctic palette for Omniview.
+category: themes
+license: Apache-2.0
+repository: https://github.com/omniviewdev/omniview
+website: https://omniview.dev
+maintainers:
+  - name: Omniview
+    email: maintainers@omniview.dev
+capabilities: [themes]
+themes:
+  families: [themes/arctic.theme.json]

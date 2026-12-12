@@ -103,6 +103,26 @@ describe('load', () => {
     expect(entry(store, 'acme')).toMatchObject({ phase: 'failed', failure: { kind: 'contract', detail: 'the bundle exports no contributionV1' } });
   });
 
+  it('binds status declarations to their installed owner without reserving local ids across loads', async () => {
+    const store = new PluginStore(deps(async (id) => ({
+      [CONTRIBUTION_EXPORT_V1]: acme({
+        statusRefinements: [{ owner: id === 'foreign' ? 'acme' : id, id: 'status-stalled', refines: 'status-error' }],
+      }),
+    })));
+
+    await store.load({ ...descriptor('acme'), generation: 'one' });
+    await store.load(descriptor('other'));
+    await store.load(descriptor('foreign'));
+    await store.load({ ...descriptor('acme'), generation: 'two' });
+
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', generation: 'two' });
+    expect(entry(store, 'other')).toMatchObject({ phase: 'ready' });
+    expect(entry(store, 'foreign')).toMatchObject({
+      phase: 'failed',
+      failure: { kind: 'contract', detail: 'statusRefinements[0].owner must match the installed plugin ID "foreign"' },
+    });
+  });
+
   it('is a timeout failure when the loader says so', async () => {
     const store = new PluginStore(deps(async () => Promise.reject(new BundleTimeoutError(30_000))));
 

@@ -217,26 +217,25 @@ async function listPart(env) {
       const ids = rows.map((row) => row.id);
       const grouped = entry.id === 'appearance';
       const order = grouped
-        ? ['theme', 'density', 'textSize', 'motion', 'windowMaterial', 'glassStyle', 'chromeOpacity', 'contentOpacity', 'menuOpacity', 'sheetOpacity'].map((key) => `appearance.${key}`)
+        ? ['themeMode', 'theme', 'density', 'textSize', 'motion', 'windowMaterial', 'glassStyle', 'chromeOpacity', 'contentOpacity', 'menuOpacity', 'sheetOpacity'].map((key) => `appearance.${key}`)
         : [...ids].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
       check(JSON.stringify(ids) === JSON.stringify(order), here_, 'page.rows.order', `the rows are ${ids.join(', ')}, wanted ${order.join(', ')}`);
       if (grouped) {
         const groups = rows.map((row) => row.group);
-        const expected = ['Colors', 'Layout and text', 'Layout and text', 'Layout and text', 'Window material', 'Window material', 'Surface opacity', 'Surface opacity', 'Surface opacity', 'Surface opacity'];
+        const expected = ['Colors', 'Colors', 'Layout and text', 'Layout and text', 'Layout and text', 'Window material', 'Window material', 'Surface opacity', 'Surface opacity', 'Surface opacity', 'Surface opacity'];
         check(JSON.stringify(groups) === JSON.stringify(expected), here_, 'page.rows.order', `unexpected row groups: ${JSON.stringify(groups)}`);
         const picker = await page.locator('[data-settings-row="appearance.theme"] [role="radiogroup"]').evaluate((grid) => {
           const previews = [...grid.querySelectorAll('[data-ov-theme]')];
           const cards = [...grid.querySelectorAll('label')].map((label) => label.getBoundingClientRect());
           return {
             themes: previews.map((preview) => preview.dataset.ovTheme).sort(),
-            heights: previews.map((preview) => preview.getBoundingClientRect().height),
+            swatches: previews.every((preview) => preview.children.length === 5 && preview.getBoundingClientRect().width > 0 && preview.getBoundingClientRect().height > 0),
             width: grid.getBoundingClientRect().width,
             columns: new Set(cards.map((box) => box.x)).size,
             rows: new Set(cards.map((box) => box.y)).size,
-            gap: getComputedStyle(grid).gap,
           };
         });
-        check(JSON.stringify(picker.themes) === JSON.stringify([...THEMES].sort()) && picker.heights.every((height) => near(height, 56)) && near(picker.width, 480) && picker.columns === 3 && picker.rows === 3 && picker.gap === '8px', here_, 'page.list.start', `the desktop picker is not the 3 × 3 grid of theme previews: ${JSON.stringify(picker)}`);
+        check(JSON.stringify(picker.themes) === JSON.stringify([...THEMES].sort()) && picker.swatches && near(picker.width, 480) && picker.columns === 3 && picker.rows === 3, here_, 'page.list.start', `the desktop picker is not the 3 × 3 grid of theme swatches: ${JSON.stringify(picker)}`);
         const sections = await page.locator('[data-settings-group]').evaluateAll((elements) => elements.map((element) => {
           const section = element.getBoundingClientRect();
           const title = element.querySelector('[data-settings-part="section-title"]').getBoundingClientRect();
@@ -248,7 +247,7 @@ async function listPart(env) {
       rows.forEach((row, index) => {
         const lines = row.help === null ? 0 : Math.min(32, row.help[3]);
         const first = index === 0 || row.group !== rows[index - 1].group;
-        const concise = row.group === 'Window material' || row.group === 'Surface opacity';
+        const concise = row.group === 'Colors' || row.group === 'Window material' || row.group === 'Surface opacity';
         const textHeight = 16 + lines + (concise ? 0 : 16);
         const want = Math.max(40, Math.max(textHeight, row.control[3]) + 12);
         if (concise) check(row.help === null && (row.lane === null || row.lane[3] <= 1), here_, 'page.rows.height', `${row.id} displays a description or status lane at rest`);

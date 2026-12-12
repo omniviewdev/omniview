@@ -1,0 +1,34 @@
+{
+  "$schema": "https://omniview.dev/schema/theme/v1.json",
+  "schema": "omniview.theme/v1",
+  "contract": 3,
+  "id": "fjord",
+  "name": "Fjord",
+  "palette": {
+    "ice": "#81A1C1",
+    "foam": "#88C0D0",
+    "dusk": "#B48EAD"
+  },
+  "variants": [
+    {
+      "id": "dusk",
+      "name": "Fjord Dusk",
+      "scheme": "dark",
+      "extends": "variant:night",
+      "colors": { "accent": "#73526D", "ansi-red": "{palette.dusk}" }
+    },
+    {
+      "id": "night",
+      "name": "Fjord Night",
+      "scheme": "dark",
+      "extends": "builtin:void",
+      "colors": {
+        "accent": "#486884",
+        "focus-ring": "{palette.ice}",
+        "link": "{palette.foam}",
+        "border-control": "#808A98",
+        "fg-secondary": "#98A4B0"
+      }
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import type { IconName, LinkTarget, LogFeed, LogFeedSnapshot, LogFeedSourceRepla
 import type { ExtensionRootV1, HistoryHostV1, HostRecord, ResourceReference, ScopeEntry, Value, VisualKey } from '@omniviewdev/runtime/ui/v1';
 import type { DetailPageDefinition, DetailSource, DetailTab, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from '../../page';
 import type { ShellAccent, ShellScopeFace, ShellTreeNode } from '../../shell';
+import type { StatusRefinement } from '@omniviewdev/kit';
 
 // A plugin writes its contribution against this one module: the types of the list page, the detail page, the overview page and the shell it fills in come out of it.
 export type {
@@ -1555,4 +1556,6 @@ export type ContributionV1 = {
   readonly palette?: PaletteV1 | undefined;
   /** The dimensions a person narrows a connection by (SC1), at most two, in the order their faces are offered. Absent: none. */
   readonly scopes?: readonly ScopeDimensionV1[] | undefined;
+  /** Up to 64 plugin-owned status color refinements, unique by local id. Share the same handles with `Status`; they change paint, not the parent role's meaning or glyph. */
+  readonly statusRefinements?: readonly StatusRefinement[] | undefined;
 };
