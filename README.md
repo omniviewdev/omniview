@@ -50,9 +50,10 @@ Omniview is a groundbreaking Integrated Development Environment (IDE) tailored s
 
 ### MCP resource tools
 
-Settings → AI Tools controls the loopback MCP relay. Resource tools expose provider action
-labels, descriptions and danger notices. Policy controls which tools an agent can use and
-when Omniview asks for approval. Destructive operations, actions that explicitly require
+In the current shell, Settings → AI Tools controls the loopback MCP relay. The next shell
+supports private approval but does not have an AI Tools settings page. Resource tools expose
+provider action labels, descriptions and danger notices. Policy controls which tools an agent
+can use and when Omniview asks for approval. Destructive operations, actions that explicitly require
 confirmation, and custom plugin tools still require approval with confirmation turned off
 in a tool override.
 The global tool list shows each tool once and edits its global policy.
@@ -117,8 +118,9 @@ the compiler and bundler problems of its source. They are the service the Dev pl
 drives. Unload is destructive and always asks for approval. The relay does not pass a
 plugin's own tool error text to an agent. Development tools are the exception: their answers
 include build output and compiler messages, with checkout paths, that agents need to fix a build.
-The user's per-plugin switch (Settings, AI Tools) holds for these tools too: a plugin switched off for agents is neither listed by `omniview_dev_plugins` nor acted
-on or read by the other development tools, which answer that the user has switched it off.
+The per-plugin AI Tools switch applies here too: a plugin switched off for agents is not
+listed by `omniview_dev_plugins`, and the other development tools report that it is off
+instead of reading or acting on it.
 
 Plugins may declare access to selected resource types exported by another installed
 plugin. The host checks both manifests and routes each call through the owning plugin;

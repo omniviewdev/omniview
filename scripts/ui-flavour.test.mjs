@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -27,8 +27,8 @@ async function list(directory) {
     .sort();
 }
 
-function build(ui, outputDirectory) {
-  return spawnSync(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build'], {
+function build(ui, outputDirectory, ...args) {
+  return spawnSync(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build', ...args], {
     cwd: root,
     encoding: 'utf8',
     env: { ...process.env, OMNIVIEW_UI: ui, OMNIVIEW_BUILD_OUTPUT_DIRECTORY: outputDirectory },
@@ -119,7 +119,7 @@ test('OMNIVIEW_UI=next builds ui-next alone as the entry and replaces the output
   const output = await mkdtemp(path.join(os.tmpdir(), 'omniview-ui-next-'));
   try {
     await writeFile(path.join(output, 'stale.js'), 'left behind by an earlier build');
-    const built = build('next', output);
+    const built = build('next', output, '--emptyOutDir');
     assert.equal(built.status, 0, built.stdout + built.stderr);
     const files = await list(output);
     // Only the shell and the isolated native consent document may sit beside assets/.
@@ -162,6 +162,63 @@ test('OMNIVIEW_UI=next builds ui-next alone as the entry and replaces the output
     assert.ok(files.filter(file => /^assets\/[^/]+\.woff2$/.test(file)).length >= 3, 'the three font files sit in assets/');
   } finally {
     await rm(output, { recursive: true, force: true });
+  }
+});
+
+test('builds refuse a source root or ancestor as their output even with explicit cleanup', async () => {
+  const fixture = await mkdtemp(path.join(os.tmpdir(), 'omniview-output-safety-'));
+  const source = path.join(fixture, 'source');
+  const html = '<!doctype html><title>Synthetic source</title>';
+  try {
+    await mkdir(source);
+    const entry = path.join(source, 'index.html');
+    const alias = path.join(fixture, 'output-link');
+    await writeFile(entry, html);
+    await symlink(source, alias, 'junction');
+
+    for (const output of [
+      { outDir: source },
+      { outDir: fixture },
+      { outDir: alias },
+      { outDir: path.join(fixture, 'out'), rollupOptions: { output: { dir: fixture } } },
+    ]) {
+      await assert.rejects(viteBuild({
+        root: source,
+        configFile: path.join(root, 'vite.config.ts'),
+        logLevel: 'silent',
+        build: { ...output, emptyOutDir: true },
+      }), /Build output directory must not contain a source root/);
+      assert.equal(await readFile(entry, 'utf8'), html);
+    }
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
+});
+
+test('a fixture build preserves unowned external output and never publishes consent', async () => {
+  // Rollup canonicalizes the HTML input; give Vite a root in the same namespace.
+  const fixture = await mkdtemp(path.join(await realpath(os.tmpdir()), 'omniview-fixture-output-'));
+  const source = path.join(fixture, 'source');
+  const outDir = path.join(fixture, 'unowned');
+  try {
+    await mkdir(source);
+    await mkdir(outDir);
+    const input = path.join(source, 'probe.html');
+    const sentinel = path.join(outDir, 'keep.txt');
+    await writeFile(input, '<!doctype html><title>Synthetic probe</title>');
+    await writeFile(sentinel, 'not owned by this build');
+    await viteBuild({
+      root: source,
+      configFile: path.join(root, 'vite.config.ts'),
+      logLevel: 'silent',
+      build: { outDir, rollupOptions: { input } },
+    });
+    assert.match(await readFile(path.join(outDir, 'probe.html'), 'utf8'), /Synthetic probe/);
+    assert.equal(await readFile(sentinel, 'utf8'), 'not owned by this build');
+    const files = await list(outDir);
+    assert.ok(!files.some(file => file === 'consent.html' || file.startsWith(CONSENT_ASSETS)));
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
   }
 });
 

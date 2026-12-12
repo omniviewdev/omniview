@@ -95,13 +95,15 @@ invoking a discovered action, send its current descriptor unchanged with the
 request. Use the runtime for the matching host rather than imported, generated
 Wails bindings.
 
-`callAction` from the curated `@omniviewdev/runtime/ui/v2` entry returns a finite
-result to its caller. The main `@omniviewdev/runtime` entry provides the resource
-action hooks and `useActivityActions`. Neither entry gives contributors action
-execution capability. A quiet read does not start a connection or create an
-activity entry. The host still asks for approval if the descriptor requires it.
-The same host approval applies to destructive actions, including raw resource
-deletes.
+In the next shell, `callAction` from the curated `@omniviewdev/runtime/ui/v2`
+entry returns a finite result to its caller. The resource action hooks and
+`useActivityActions` from the main `@omniviewdev/runtime` entry are for the
+current shell; next-shell plugins cannot import that entry. The contributor
+runtime does not grant these execution capabilities.
+
+A quiet read does not start a connection or create an activity entry. The host
+still asks for approval if the descriptor requires it. The same host approval
+applies to destructive actions, including raw resource deletes.
 
 Use the separate native **Action Confirmation** window to approve. Plugin UI
 cannot list or resolve pending approvals. Browser/server mode and native builds

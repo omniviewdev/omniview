@@ -1,8 +1,9 @@
 import { configDefaults, defineConfig } from 'vitest/config';
-import { build as viteBuild } from 'vite';
+import { build as viteBuild, type BuildOptions, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import wails from '@wailsio/runtime/plugins/vite';
 
+import { existsSync, realpathSync } from 'node:fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
@@ -51,6 +52,86 @@ const buildOutputDirectory = process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || 'dis
 // The Wails plugin resolves this specifier from the root in the dev server but from the working
 // directory in a build, so it cannot be relative while the root moves into ui-next/.
 const wailsBindings = path.join(__dirname, 'packages/omniviewdev-runtime/src/bindings').split(path.sep).join('/');
+
+function physicalPath(directory: string): string {
+  return existsSync(directory) ? realpathSync.native(directory) : directory;
+}
+
+function containsPath(directory: string, child: string): boolean {
+  const relative = path.relative(directory, child);
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+function protectBuildOutput(viteRoot: string, build: BuildOptions | undefined) {
+  const realRoot = physicalPath(viteRoot);
+  const repository = physicalPath(__dirname);
+  const ownedOutput = path.join(repository, 'dist');
+  const sourceRoots = [viteRoot, __dirname, ...['ui', 'ui-next', 'consent-ui'].map(tree => path.join(__dirname, tree))];
+  const physicalRoots = sourceRoots.map(physicalPath);
+  const output = build?.rollupOptions?.output;
+  let isOwnedOutput = true;
+  let hasExternalAlias = false;
+  // Rollup's per-output directory overrides build.outDir, including for Vite's cleanup.
+  for (const options of Array.isArray(output) ? output : [output]) {
+    const directory = path.resolve(viteRoot, options?.dir ?? build?.outDir ?? 'dist');
+    const physical = physicalPath(directory);
+    if (sourceRoots.some(source => containsPath(directory, source))
+      || physicalRoots.some(source => containsPath(physical, source))) {
+      throw new Error(`Build output directory must not contain a source root: ${directory}`);
+    }
+    isOwnedOutput &&= physical === ownedOutput;
+    hasExternalAlias ||= containsPath(viteRoot, directory) && !containsPath(realRoot, physical);
+  }
+
+  if (build?.emptyOutDir == null) {
+    // The repo's dist/ is owned by both flavours, though outside the next Vite root.
+    if (isOwnedOutput) {
+      return { build: { emptyOutDir: true } };
+    }
+    if (hasExternalAlias) {
+      return { build: { emptyOutDir: false } };
+    }
+  }
+}
+
+function nativeConsentBuild(): Plugin {
+  const appEntry = path.resolve(__dirname, uiFlavour === 'next' ? 'ui-next/index.html' : 'index.html');
+  let viteRoot = __dirname;
+  let isAppBuild = false;
+  return {
+    name: 'native-consent-build',
+    apply: 'build',
+    config: {
+      order: 'post',
+      handler(config) {
+        viteRoot = path.resolve(config.root ?? process.cwd());
+      },
+    },
+    configEnvironment: {
+      order: 'post',
+      handler(_name, config) {
+        return protectBuildOutput(viteRoot, config.build);
+      },
+    },
+    configResolved(config) {
+      const input = config.build.rollupOptions.input;
+      const paths = typeof input === 'string' ? [input] : Object.values(input ?? {});
+      isAppBuild = paths.length === 0
+        ? path.resolve(config.root, 'index.html') === appEntry
+        : paths.some(entry => path.resolve(config.root, entry) === appEntry);
+    },
+    // Build after the application writes outDir, without sharing its modules or assets.
+    async writeBundle({ dir }) {
+      if (!isAppBuild) {
+        return;
+      }
+      if (dir === undefined) {
+        this.error('Native consent requires a build output directory');
+      }
+      await viteBuild(consentConfig(__dirname, uiFlavour, dir, compileReact()));
+    },
+  };
+}
 
 // The component tests (`pnpm test`), as the files one glob set names. A vm pool (below) is the one setting that takes the jsdom window out of every file: Vitest makes the window once for a
 // worker and gives each file a fresh VM context, so a file still has its own module graph and its own window (https://vitest.dev/guide/improving-performance#test-environments).
@@ -125,8 +206,6 @@ export default defineConfig({
   build: {
     // Vite resolves outDir against the root, and dist/ is not inside ui-next/.
     outDir: uiNextRoot ? path.resolve(__dirname, buildOutputDirectory) : buildOutputDirectory,
-    // A previous build may have written another flavour, even in a caller-selected output directory.
-    emptyOutDir: true,
     minify: 'esbuild',
     sourcemap: false,
   },
@@ -183,15 +262,7 @@ export default defineConfig({
       },
     },
     compileReact(),
-    {
-      name: 'native-consent-build',
-      apply: 'build',
-      // Build after the shell cleans outDir, without sharing any modules or assets with it.
-      async writeBundle({ dir }) {
-        if (dir === undefined) this.error('Native consent requires a build output directory');
-        await viteBuild(consentConfig(__dirname, uiFlavour, dir, compileReact()));
-      },
-    },
+    nativeConsentBuild(),
     // It rewrites one import of the runtime entry, which no test loads (`test.alias` above); under Vitest its startup lookup of that entry would find the alias and fail.
     !process.env.VITEST && wails(wailsBindings),
     {

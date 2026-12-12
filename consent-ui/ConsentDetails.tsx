@@ -64,7 +64,7 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
         <dt>Request ID</dt>
         <dd><bdi>{visibleText(request.id)}</bdi></dd>
         <dt>Actor</dt>
-        <dd>{isAgent ? 'External agent' : 'You'}</dd>
+        <dd>{isAgent ? 'External agent' : 'You (IDE window, including its plugins)'}</dd>
         <dt>Session</dt>
         <dd><bdi>{visibleText(request.sessionID)}</bdi></dd>
         <dt>Effect</dt>

@@ -155,8 +155,8 @@ P2 kept the existing `/ui/v2` helpers, Wails entrypoints, and confirmation paths
 
 SDK action declarations and registrations do not change in P3. Rebuild plugin UI against the runtime for the matching host.
 
-- The curated `@omniviewdev/runtime/ui/v2` entry exposes owner-bound `callAction` for a finite call. It does not expose action discovery or `useActivityActions`.
-- The main `@omniviewdev/runtime` entry provides resource action discovery and execution hooks, and `useActivityActions().startResourceAction` for adopted work.
+- Next-shell plugins use the curated `@omniviewdev/runtime/ui/v2` entry, which exposes owner-bound `callAction` for a finite call. It does not expose action discovery or `useActivityActions`.
+- In the current shell, the main `@omniviewdev/runtime` entry provides resource action discovery and execution hooks, and `useActivityActions().startResourceAction` for adopted work. Do not import the main entry in a next-shell plugin; the next shell rejects it.
 - The contributor runtime does not grant either execution capability.
 
 When invoking a discovered action, pass its current descriptor unchanged in `request.expectedDescriptor`. Preserve typed `Value` input and output; do not convert exact numeric values to JavaScript numbers.

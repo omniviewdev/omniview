@@ -175,7 +175,7 @@ for (const { flavour, Confirm, denyLabel } of [
       }));
       render(<ConsentPage Confirm={Confirm} />);
       const prompt = within(await findDialog());
-      expect(prompt.getByText('You')).toBeVisible();
+      expect(prompt.getByText('You (IDE window, including its plugins)')).toBeVisible();
       expect(prompt.getByText('human-window')).toBeVisible();
       const allow = prompt.getByRole('button', { name: 'Allow' });
       const deny = prompt.getByRole('button', { name: denyLabel });
