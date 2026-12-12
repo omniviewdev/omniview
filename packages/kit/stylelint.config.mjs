@@ -69,6 +69,12 @@ export default {
       rules: {
         'color-no-hex': null,
         'function-disallowed-list': colourFunctions.filter((fn) => fn !== 'rgb' && fn !== 'color-mix'),
+        // Only generated shadow tokens may mix their theme's shadow color with transparency.
+        'declaration-property-value-disallowed-list': {
+          '/.*/': ['/var\\(--ov-[^)]*,/'],
+          '/^(?!--ov-shadow-(?:popup|tooltip)$)/': ['/color-mix\\(/i'],
+          '/^--ov-shadow-(?:popup|tooltip)$/': ['/color-mix\\((?!in srgb, var\\(--ov-shadow-color\\) [\\d.]+%, transparent\\))/i'],
+        },
         'property-disallowed-list': null,
         'declaration-property-value-allowed-list': null,
         'no-unknown-custom-properties': null,

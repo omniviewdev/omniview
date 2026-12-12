@@ -377,14 +377,21 @@ func TestReadsDuringEditsNeverMixGenerations(t *testing.T) {
 	stub.serve(t, true, "page-1", devAssets("v0"))
 	link := linkDevPlugin(t, stub)
 
-	var violations, answered atomic.Int64
+	var violations atomic.Int64
+	firstRead := make(chan struct{})
+	answered := sync.OnceFunc(func() { close(firstRead) })
 	stop := make(chan struct{})
 	var readers sync.WaitGroup
+	stopReaders := sync.OnceFunc(func() {
+		close(stop)
+		readers.Wait()
+	})
+	defer stopReaders()
 	for range 4 {
 		readers.Add(1)
 		go func() {
 			defer readers.Done()
-			link.readUntil(t, stop, &answered, &violations)
+			link.readUntil(t, stop, answered, &violations)
 		}()
 	}
 	const edits = 200
@@ -395,12 +402,18 @@ func TestReadsDuringEditsNeverMixGenerations(t *testing.T) {
 		next, err := decodeDevExtension([]byte(`{"page":true,"pageVersion":"p","assets":` + marshalAssets(t, devAssets("v"+strconv.Itoa(i))) + `}`))
 		require.NoError(t, err)
 		link.pm.refreshDevExtension(current, next)
+		if i == 1 {
+			// Do not let the writer finish before a reader has served any generation.
+			select {
+			case <-firstRead:
+			case <-time.After(guard):
+				t.Fatal("no reader served a generation")
+			}
+		}
 	}
-	close(stop)
-	readers.Wait()
+	stopReaders()
 
 	require.Zero(t, violations.Load(), "a read answered with another version's module")
-	require.Positive(t, answered.Load(), "the readers read")
 	link.pm.retireExtension("flux")
 	for i := range edits + 1 {
 		link.clock.watcher(t, i).requireStopped(t, "every load but the running one was replaced, and the running one retired")
@@ -409,7 +422,7 @@ func TestReadsDuringEditsNeverMixGenerations(t *testing.T) {
 
 // readUntil lists and reads the linked plugin until stop is closed: whatever answers must be the module of the generation it was asked for, which the manifest of that
 // generation names.
-func (l *devLink) readUntil(t *testing.T, stop <-chan struct{}, answered, violations *atomic.Int64) {
+func (l *devLink) readUntil(t *testing.T, stop <-chan struct{}, answered func(), violations *atomic.Int64) {
 	for {
 		select {
 		case <-stop:
@@ -424,7 +437,7 @@ func (l *devLink) readUntil(t *testing.T, stop <-chan struct{}, answered, violat
 		if err != nil {
 			continue
 		}
-		answered.Add(1)
+		answered()
 		_, after, _ := strings.Cut(row.Extension.Manifest, `"marker":"`)
 		marker, _, _ := strings.Cut(after, `"`)
 		if !strings.HasSuffix(module, "/* "+marker+" */") {

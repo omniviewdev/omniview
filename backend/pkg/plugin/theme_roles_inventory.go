@@ -13,7 +13,8 @@ import (
 // installed manifest, not an unadmitted linked-source edit. The final check
 // fences the disk read from concurrent archive replacements.
 func (pm *pluginManager) addThemeRoles(info *plugintypes.PluginInfo) {
-	if info.Origin == builtinPluginOrigin {
+	// Without an installation revision, no disk manifest can be attributed to this record.
+	if info.Origin == builtinPluginOrigin || info.Revision == "" {
 		return
 	}
 	root, err := pm.openPluginBundleRoot(info.ID, "", false)
