@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import react from '@vitejs/plugin-react';
+import { build as viteBuild, normalizePath } from 'vite';
 
 import { checkStylesheet, declaredLayerOrder, HOST_FONT_URL } from '../packages/kit/scripts/stylesheet.ts';
 import { oldUiModules } from '../packages/omniviewdev-runtime/scripts/ui-v2-graph.ts';
+import { consentConfig } from '../vite.consent.ts';
 
 // OMNIVIEW_UI chooses the frontend a build ships (see vite.config.ts). Stable and nightly build `current`,
 // so their output must hold nothing from ui-next/; only the feature-ui-next channel builds `next`.
@@ -24,8 +27,8 @@ async function list(directory) {
     .sort();
 }
 
-function build(ui, outputDirectory) {
-  return spawnSync(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build'], {
+function build(ui, outputDirectory, ...args) {
+  return spawnSync(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build', ...args], {
     cwd: root,
     encoding: 'utf8',
     env: { ...process.env, OMNIVIEW_UI: ui, OMNIVIEW_BUILD_OUTPUT_DIRECTORY: outputDirectory },
@@ -43,6 +46,42 @@ function bundleOf(...args) {
 const EDITOR_MODULE = /\/packages\/kit\/dist\/editor\/|\/node_modules\/(?:monaco-editor|monaco-yaml)\//;
 const EDITOR_STYLES_ASSET = /(?:^|\/)editorStyles-[^/]+\.css$/;
 const EDITOR_WORKER_ASSET = /\/(?:editor|json|yaml)\.worker-[^/]+\.js$/;
+const CONSENT_ASSETS = 'assets/consent/';
+const CONSENT_FONT_URL = /^\/assets\/consent\/[^/]+\.woff2$/;
+
+function htmlAssets(html) {
+  return [...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^"]+)"/g)].map(match => match[1]);
+}
+
+async function assertConsentAssets(output, files) {
+  const html = await readFile(path.join(output, 'consent.html'), 'utf8');
+  const shell = await readFile(path.join(output, 'index.html'), 'utf8');
+  const consentFiles = files.filter(file => file.startsWith(CONSENT_ASSETS));
+  assert.match(html, /<title>Omniview Action Consent<\/title>/);
+  assert.doesNotMatch(html, /<(?:style|iframe|frame|object|embed|base)\b|<script\b(?![^>]*\bsrc="\/assets\/consent\/)/i);
+  assert.ok(htmlAssets(shell).every(url => !url.startsWith(`/${CONSENT_ASSETS}`)), 'the shell never loads consent assets');
+
+  const links = htmlAssets(html);
+  assert.equal(links.length, 2, 'the isolated page links only its script and stylesheet');
+  const scripts = links.filter(url => url.endsWith('.js'));
+  const styles = links.filter(url => url.endsWith('.css'));
+  assert.equal(scripts.length, 1);
+  assert.equal(styles.length, 1);
+  const requireConsentAsset = (url) => {
+    assert.ok(url.startsWith(`/${CONSENT_ASSETS}`), `consent references an outside asset: ${url}`);
+    const file = url.slice(1);
+    assert.ok(consentFiles.includes(file), `missing consent asset: ${file}`);
+    return file;
+  };
+  const script = await readFile(path.join(output, requireConsentAsset(scripts[0])), 'utf8');
+  assert.match(script, /\/__omniview_consent\/request/);
+  assert.match(script, /\/__omniview_consent\/answer/);
+  assert.doesNotMatch(script, /\blocalStorage\b|\bsessionStorage\b|\bindexedDB\b|System\.register|__OMNIVIEW_INSTANCE__|\/wails\/runtime/);
+  const css = await readFile(path.join(output, requireConsentAsset(styles[0])), 'utf8');
+  const fonts = [...css.matchAll(/url\(\s*["']?([^)"']+)["']?\s*\)/g)].map(match => match[1].trim());
+  for (const font of fonts) assert.match(font, CONSENT_FONT_URL);
+  assert.deepEqual([...new Set([...links, ...fonts].map(requireConsentAsset))].sort(), consentFiles);
+}
 
 function initialEditorFiles({ chunks, initialAssets }) {
   const byFile = new Map(chunks.map(chunk => [chunk.file, chunk]));
@@ -67,6 +106,7 @@ function initialEditorFiles({ chunks, initialAssets }) {
 test('the stable build output holds nothing from ui-next', async () => {
   const files = await list(stable).catch(() => []);
   assert.ok(files.includes('index.html'), `no stable frontend build at ${stable}; run pnpm build first`);
+  await assertConsentAssets(stable, files);
   assert.deepEqual(files.filter(file => file.toLowerCase().includes('ui-next')), []);
   for (const file of files.filter(name => /\.(?:html|js|css)$/.test(name))) {
     const content = await readFile(path.join(stable, file), 'utf8');
@@ -79,11 +119,12 @@ test('OMNIVIEW_UI=next builds ui-next alone as the entry and replaces the output
   const output = await mkdtemp(path.join(os.tmpdir(), 'omniview-ui-next-'));
   try {
     await writeFile(path.join(output, 'stale.js'), 'left behind by an earlier build');
-    const built = build('next', output);
+    const built = build('next', output, '--emptyOutDir');
     assert.equal(built.status, 0, built.stdout + built.stderr);
     const files = await list(output);
-    // The host serves dist/index.html at `/`; nothing else may sit beside it except assets/.
-    assert.deepEqual(files.filter(file => !file.startsWith('assets/')), ['index.html']);
+    // Only the shell and the isolated native consent document may sit beside assets/.
+    assert.deepEqual(files.filter(file => !file.startsWith('assets/')), ['consent.html', 'index.html']);
+    await assertConsentAssets(output, files);
     assert.ok((await readFile(path.join(output, 'index.html'), 'utf8')).includes(`<title>${marker}</title>`));
     const scripts = files.filter(file => file.endsWith('.js'));
     assert.ok(scripts.length > 0, 'the entry loads a script');
@@ -107,15 +148,125 @@ test('OMNIVIEW_UI=next builds ui-next alone as the entry and replaces the output
     const entryStyle = await readFile(path.join(output, linked[0]), 'utf8');
     // A lazy chunk (Settings' is the first with rules of its own) brings its stylesheet when it loads, after the entry's: the two together must hold what the entry's holds alone.
     // The host's bundler takes the kit's font files into assets/ under hashed names; the stylesheet's `url()` follows them there.
+    const layerOrder = declaredLayerOrder(layers);
     for (const style of styles) {
       if (style === editorStyles[0]) continue;
+      if (style.startsWith(CONSENT_ASSETS)) {
+        const css = await readFile(path.join(output, style), 'utf8');
+        assert.deepEqual(checkStylesheet(css, layerOrder, CONSENT_FONT_URL), [], style);
+        continue;
+      }
       const css = style === linked[0] ? entryStyle : `${entryStyle}\n${await readFile(path.join(output, style), 'utf8')}`;
-      assert.deepEqual(checkStylesheet(css, declaredLayerOrder(layers), HOST_FONT_URL), [], style);
+      assert.deepEqual(checkStylesheet(css, layerOrder, HOST_FONT_URL), [], style);
     }
     assert.ok(files.filter(file => /^assets\/[^/]+\.woff2$/.test(file)).length >= 3, 'the three font files sit in assets/');
   } finally {
     await rm(output, { recursive: true, force: true });
   }
+});
+
+test('builds refuse a source root or ancestor as their output even with explicit cleanup', async () => {
+  const fixture = await mkdtemp(path.join(os.tmpdir(), 'omniview-output-safety-'));
+  const source = path.join(fixture, 'source');
+  const html = '<!doctype html><title>Synthetic source</title>';
+  try {
+    await mkdir(source);
+    const entry = path.join(source, 'index.html');
+    const alias = path.join(fixture, 'output-link');
+    await writeFile(entry, html);
+    await symlink(source, alias, 'junction');
+
+    for (const output of [
+      { outDir: source },
+      { outDir: fixture },
+      { outDir: alias },
+      { outDir: path.join(fixture, 'out'), rollupOptions: { output: { dir: fixture } } },
+    ]) {
+      await assert.rejects(viteBuild({
+        root: source,
+        configFile: path.join(root, 'vite.config.ts'),
+        logLevel: 'silent',
+        build: { ...output, emptyOutDir: true },
+      }), /Build output directory must not contain a source root/);
+      assert.equal(await readFile(entry, 'utf8'), html);
+    }
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
+});
+
+test('a fixture build preserves unowned external output and never publishes consent', async () => {
+  // Rollup canonicalizes the HTML input; give Vite a root in the same namespace.
+  const fixture = await mkdtemp(path.join(await realpath(os.tmpdir()), 'omniview-fixture-output-'));
+  const source = path.join(fixture, 'source');
+  const outDir = path.join(fixture, 'unowned');
+  try {
+    await mkdir(source);
+    await mkdir(outDir);
+    const input = path.join(source, 'probe.html');
+    const sentinel = path.join(outDir, 'keep.txt');
+    await writeFile(input, '<!doctype html><title>Synthetic probe</title>');
+    await writeFile(sentinel, 'not owned by this build');
+    await viteBuild({
+      root: source,
+      configFile: path.join(root, 'vite.config.ts'),
+      logLevel: 'silent',
+      build: { outDir, rollupOptions: { input } },
+    });
+    assert.match(await readFile(path.join(outDir, 'probe.html'), 'utf8'), /Synthetic probe/);
+    assert.equal(await readFile(sentinel, 'utf8'), 'not owned by this build');
+    const files = await list(outDir);
+    assert.ok(!files.some(file => file === 'consent.html' || file.startsWith(CONSENT_ASSETS)));
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
+});
+
+test('the consent graph rejects a main-shell source module', async () => {
+  const config = consentConfig(root, 'current', stable, react());
+  const hostModule = path.join(root, 'ui', 'consent-guard-host-fixture.ts');
+  const plantHostModule = {
+    name: 'consent-host-module-control',
+    buildStart() {
+      this.emitFile({ type: 'chunk', id: hostModule, preserveSignature: 'strict' });
+    },
+    resolveId: (id) => id === hostModule ? id : null,
+    load: (id) => id === hostModule ? 'export const shellContext = "host shell";' : null,
+  };
+  await assert.rejects(
+    viteBuild({ ...config, plugins: [config.plugins, plantHostModule], build: { ...config.build, write: false } }),
+    /Module outside the consent graph: .*consent-guard-host-fixture\.ts/,
+  );
+});
+
+test('the consent graph rejects a live worker instead of dropping its script', async () => {
+  const config = consentConfig(root, 'current', stable, react());
+  const source = normalizePath(path.join(root, 'ui', 'consent'));
+  const workerName = 'consent-guard-live.worker.ts';
+  const workerId = `${source}/${workerName}`;
+  const plantWorker = {
+    name: 'consent-worker-control',
+    enforce: 'pre',
+    transform(code, id) {
+      if (id === `${source}/main.tsx`) {
+        return `${code}\nnew Worker(new URL('./${workerName}', import.meta.url), { type: 'module' });`;
+      }
+    },
+  };
+  const workerSource = {
+    name: 'consent-worker-source',
+    resolveId: id => id === workerId ? id : null,
+    load: id => id === workerId ? 'self.postMessage("consent worker control");' : null,
+  };
+  await assert.rejects(
+    viteBuild({
+      ...config,
+      plugins: [config.plugins, plantWorker],
+      worker: { plugins: () => [workerSource] },
+      build: { ...config.build, write: false },
+    }),
+    /Unexpected referenced consent asset: assets\/consent\/consent-guard-live\.worker-[^/]+\.js/,
+  );
 });
 
 // The host holds no plugin's code (decision A13): what the Pods list of the Kubernetes plugin is made of is in the plugin's own bundle and in no file of the host's.

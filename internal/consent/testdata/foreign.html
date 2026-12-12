@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Foreign native renderer</title>
+<script type="module">
+  const { id, challenge } = await (await fetch('/__native-proof/attack')).json();
+  const headers = { 'X-Wails-Window-ID': id, 'X-Wails-Window-Name': 'action-consent' };
+  const read = await fetch('/__omniview_consent/request', { headers });
+  const answer = await fetch('/__omniview_consent/answer', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ challenge, approved: true }),
+  });
+  await fetch(`/__native-proof/report?read=${read.status}&answer=${answer.status}`);
+</script>

@@ -5,3 +5,10 @@ import * as FrontendService from "./frontendservice.js";
 export {
     FrontendService
 };
+
+export {
+    Actor,
+    Record,
+    Snapshot,
+    Subscription
+} from "./models.js";

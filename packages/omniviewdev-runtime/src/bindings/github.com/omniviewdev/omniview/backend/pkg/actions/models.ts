@@ -13,6 +13,9 @@ import * as apperror$0 from "../apperror/models.js";
 import * as action$0 from "../../../../plugin-sdk/pkg/action/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as activity$0 from "../../../../plugin-sdk/pkg/activity/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as resourcev2$0 from "../../../../plugin-sdk/pkg/resource/v2/models.js";
 
 /**
@@ -86,9 +89,38 @@ export class ActionSnapshot {
     }
 }
 
+/**
+ * RunResult carries the result of one lane: a value, a stream handle, or an activity record.
+ */
+export class RunResult {
+    "value"?: resourcev2$0.Value | null;
+    "handle"?: string;
+    "record"?: activity$0.Record | null;
+
+    /** Creates a new RunResult instance. */
+    constructor($$source: Partial<RunResult> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RunResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RunResult {
+        const $$createField2_0 = $$createType6;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("record" in $$parsedSource) {
+            $$parsedSource["record"] = $$createField2_0($$parsedSource["record"]);
+        }
+        return new RunResult($$parsedSource as Partial<RunResult>);
+    }
+}
+
 // Private type creation functions
 const $$createType0 = apperror$0.AppError.createFrom;
 const $$createType1 = $Create.Nullable($$createType0);
 const $$createType2 = resourcev2$0.ActivityPresentation.createFrom;
 const $$createType3 = $Create.Nullable($$createType2);
 const $$createType4 = ActionEventDTO.createFrom;
+const $$createType5 = activity$0.Record.createFrom;
+const $$createType6 = $Create.Nullable($$createType5);

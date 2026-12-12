@@ -10,6 +10,8 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -22,6 +24,27 @@ import (
 // their number, and the tools are offered for a configured connection before
 // it is connected: the first call starts it. Policy is applied to each group
 // and connection; consent is bound to the operation the call resolves to.
+
+const (
+	schemaType                 = "type"
+	schemaObjectType           = "object"
+	schemaStringType           = "string"
+	schemaArrayType            = "array"
+	schemaIntegerType          = "integer"
+	schemaProperties           = "properties"
+	schemaRequired             = "required"
+	schemaAdditionalProperties = "additionalProperties"
+	schemaDescription          = "description"
+	schemaOneOf                = "oneOf"
+	schemaMinLength            = "minLength"
+	schemaItems                = "items"
+	schemaEnum                 = "enum"
+	schemaConst                = "const"
+	schemaMinimum              = "minimum"
+	schemaMaximum              = "maximum"
+)
+
+const groupOperationArg = "operation"
 
 // resourceGroupOperation identifies a catalog operation without trusting a
 // caller to supply provider bindings, target authority, or capability metadata.
@@ -41,10 +64,10 @@ func resourceGroupOperations() []resourceGroupOperation {
 		{name: "get", group: "read", operation: "resource.Get", readOnly: true},
 		{name: "enumerate", group: "read", operation: "resource.Enumerate", readOnly: true},
 		{name: "native_query", group: "read", operation: "resource.NativeQuery", readOnly: true, selector: "language"},
-		{name: "create", group: "write", operation: "resource.Mutate", verb: "create"},
-		{name: "update", group: "write", operation: "resource.Mutate", verb: "update"},
-		{name: "delete", group: "write", operation: "resource.Mutate", verb: "delete"},
-		{name: "action", group: "action", operation: opResourceAction, selector: "action"},
+		{name: "create", group: "write", operation: opResourceMutate, verb: "create"},
+		{name: "update", group: "write", operation: opResourceMutate, verb: "update"},
+		{name: "delete", group: "write", operation: opResourceMutate, verb: "delete"},
+		{name: "action", group: resourceActionGroup, operation: opResourceAction, selector: "action"},
 		{name: "scope_values", group: "discover", operation: "resource.ScopeValues", readOnly: true, routeLane: true},
 		{name: "events", group: "telemetry", operation: opGetResourceEvents, readOnly: true, routeLane: true},
 		{name: "health", group: "telemetry", operation: opGetHealth, readOnly: true, routeLane: true},
@@ -56,7 +79,7 @@ func resourceGroupOperations() []resourceGroupOperation {
 
 // resourceGroups are the groups, in the order their tools are listed.
 func resourceGroups() []string {
-	return []string{"discover", "read", "write", "action", "telemetry"}
+	return []string{"discover", "read", "write", resourceActionGroup, "telemetry"}
 }
 
 // resourceGroupTools are the grouped resource tools of one plugin.
@@ -65,30 +88,32 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 	out := make([]ToolInfo, 0, len(resourceGroups()))
 	for _, group := range resourceGroups() {
 		properties := map[string]any{
-			"connection_id": map[string]any{"type": "string", "minLength": 1},
-			"operation":     map[string]any{"type": "string"},
-			"resource_type": map[string]any{"type": "string", "minLength": 1, schemaDescription: "Exact resource type from the " + pluginName + " resource catalog."},
-			"arguments":     map[string]any{"type": "object", "description": "Arguments for the selected live resource tool, excluding connection_id."},
+			connectionIDArg:   map[string]any{schemaType: schemaStringType, schemaMinLength: 1},
+			groupOperationArg: map[string]any{schemaType: schemaStringType},
+			"resource_type":   map[string]any{schemaType: schemaStringType, schemaMinLength: 1, schemaDescription: "Exact resource type from the " + pluginName + " resource catalog."},
+			"arguments":       map[string]any{schemaType: schemaObjectType, schemaDescription: "Arguments for the selected live resource tool, excluding connection_id."},
 		}
 		var alternatives []any
+		readOnly := true
 		for _, op := range operations {
 			if op.group != group {
 				continue
 			}
-			required := []string{"operation"}
+			// In particular, action effects are unknown until exact resolution.
+			readOnly = readOnly && op.readOnly
+			required := []string{groupOperationArg}
 			if op.operation != "resource.ScopeValues" && op.operation != "resource.Catalog" {
 				required = append(required, "resource_type")
 			}
 			if op.selector != "" {
-				properties[op.selector] = map[string]any{"type": "string", "minLength": 1}
+				properties[op.selector] = map[string]any{schemaType: schemaStringType, schemaMinLength: 1}
 				required = append(required, op.selector)
 			}
 			alternatives = append(alternatives, map[string]any{
-				"properties": map[string]any{"operation": map[string]any{"const": op.name}},
-				"required":   required,
+				schemaProperties: map[string]any{groupOperationArg: map[string]any{schemaConst: op.name}},
+				schemaRequired:   required,
 			})
 		}
-		readOnly := group != "write" && group != "action"
 		status := StatusOK
 		if !mcpToolNamePattern.MatchString(pluginID + "_resource_" + group) {
 			status = StatusInvalidName
@@ -103,7 +128,7 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 			InputSchema: map[string]any{
 				schemaType:                 schemaObjectType,
 				schemaProperties:           properties,
-				schemaRequired:             []string{connectionIDArg, "operation", "arguments"},
+				schemaRequired:             []string{connectionIDArg, groupOperationArg, "arguments"},
 				schemaOneOf:                alternatives,
 				schemaAdditionalProperties: false,
 			},
@@ -201,7 +226,7 @@ func resolveResourceGroupTool(op resourceGroupOperation, pluginID, connectionID 
 		if tool.Status != StatusOK || tool.PluginID != pluginID || b == nil || b.PluginID != pluginID || b.Route.Connection != connectionID || b.Operation != op.operation || b.Verb != op.verb {
 			continue
 		}
-		if b.Operation == opResourceAction && !resourceActionEligible(b.ActionDescriptor) {
+		if b.Operation == opResourceAction && !actions.MCPResourceActionEligible(b.ActionDescriptor) {
 			continue
 		}
 		if b.Types != nil {
@@ -270,7 +295,7 @@ func resourceGroupCatalogDescriptors(pluginID string, catalog []ToolInfo) []reso
 		if item.Status != StatusOK || item.PluginID != pluginID || b == nil || b.PluginID != pluginID {
 			continue
 		}
-		if b.Operation == opResourceAction && !resourceActionEligible(b.ActionDescriptor) {
+		if b.Operation == opResourceAction && !actions.MCPResourceActionEligible(b.ActionDescriptor) {
 			continue
 		}
 		for _, op := range operations {
@@ -313,15 +338,23 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 	if err != nil {
 		return errorResult(err.Error()), nil
 	}
-	if _, err = parseResourceGroupArguments(op, argsJSON); err != nil {
+	request, err := parseResourceGroupArguments(op, argsJSON)
+	if err != nil {
 		return errorResult(err.Error()), nil
 	}
-	if _, err = r.connections.StartConnection(ctx, t.PluginID, connection.ID); err != nil && resourcev2.ErrorCode(err) != "UNSUPPORTED" {
+	if _, err = r.connections.StartConnection(ctx, t.PluginID, connection.ID); err != nil && resourcev2.ErrorCode(err) != codeUnsupported {
 		return nil, err
 	}
+	var selection resourceActionSelection
+	switch op.operation {
+	case "resource.Catalog":
+		selection.all = true
+	case opResourceAction:
+		selection.exactType = request.ResourceType
+	}
 	route := ResourceRoute{PluginID: t.PluginID, PluginName: t.PluginName, Route: resourcev2.AccessRoute{Connection: connection.ID}}
-	catalog, err := BuildResourceCatalogWithReaders(ctx, r.connections, []ResourceRoute{route},
-		ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Graph: r.graph, Facts: r.facts})
+	catalog, err := buildResourceCatalog(ctx, r.connections, []ResourceRoute{route},
+		ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Graph: r.graph, Facts: r.facts}, selection)
 	if err != nil {
 		return nil, err
 	}

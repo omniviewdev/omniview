@@ -9,7 +9,7 @@ export interface CallActionOptions {
   /** The plugin whose backend runs the action. */
   pluginID: string;
   /**
-   * What the host's `Action` takes: the connection (`route`), the action's id, its input as a `Value` (`jsonToValue` makes one), and the instance (`reference`, which carries the incarnation the plugin
+   * What the host's unary action takes: the connection (`route`), the action's id, its input as a `Value` (`jsonToValue` makes one), and the instance (`reference`, which carries the incarnation the plugin
    * checks) or the type (`typeTarget`) it runs on. `expectedDescriptor` is optional, as it is for the host.
    */
   request: ActionRequest;
@@ -46,7 +46,7 @@ function rejection(problem: AppError): Error {
  * `CancelError` as a cancellation; any other reason is read as the error it is), though a readiness check that is running goes on until it settles, and nothing is sent after it. A call that names no plugin rejects with a plain
  * `Error`: that is a mistake of the caller, not a failure of a call. A page's own copy of this function, given another plugin's id, rejects with FORBIDDEN and the generic detail: the sentence of the refusal is not kept.
  *
- * Use this caller-only lane for quiet finite reads. It does not ask for confirmation. The calling UI must obtain any required confirmation before calling it.
+ * Use this caller-only lane for quiet finite reads. The host obtains any required confirmation before dispatch.
  */
 export async function callAction({ pluginID, request, signal }: CallActionOptions): Promise<Value> {
   if (pluginID === '') {

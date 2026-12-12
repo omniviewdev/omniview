@@ -207,7 +207,7 @@ func TestEvaluateRuntimeRuntimeObjectCalls(t *testing.T) {
 		{"application hide", `{"object":2,"method":0}`, ReasonRuntimeDenied, "Application.Hide", ""},
 		{"browser open url", `{"object":9,"method":0,"args":{"url":"https://example.com"}}`,
 			ReasonRuntimeDenied, "Browser.OpenURL", ""},
-		{"events emit", `{"object":3,"method":0,"args":{"name":"mcp/confirmation/resolved","data":{}}}`,
+		{"events emit", `{"object":3,"method":0,"args":{"name":"action/stream/run-1","data":{}}}`,
 			ReasonRuntimeDenied, "Events.Emit", ""},
 		{"clipboard text", `{"object":1,"method":1}`, ReasonRuntimeDenied, "Clipboard.Text", ""},
 		{"clipboard set text", `{"object":1,"method":0,"args":{"text":"x"}}`, ReasonRuntimeDenied, "Clipboard.SetText", ""},

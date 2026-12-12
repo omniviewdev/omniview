@@ -57,6 +57,11 @@ export class AppError {
     "recovery"?: string;
     "location"?: Location | null;
 
+    /**
+     * NotDispatched is a host attestation, never copied from provider errors.
+     */
+    "notDispatched"?: boolean;
+
     /** Creates a new AppError instance. */
     constructor($$source: Partial<AppError> = {}) {
         if (!("type" in $$source)) {

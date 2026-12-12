@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SchemaDocumentRequest, SchemaRequest } from './domain';
+import type { ActionRequest, SchemaDocumentRequest, SchemaRequest } from './domain';
 import type { HostGetRequest } from './host';
 import type { QuerySpec } from './query';
 
@@ -16,8 +16,9 @@ vi.mock('@wailsio/runtime', () => ({
 vi.mock('../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({}));
 vi.mock('../../eventsReconnect', () => ({ onEventsReconnect: transport.reconnect }));
 import {
-  AttachStreamAction, Catalog, Get, GetSchemaDocument, GetSchemaFields, ListenStreamAction,
-  QueryOnce, ResolveEditorSchema, ResolveSchema, type ActionSnapshot,
+  AttachStreamAction, CancelStreamAction, Catalog, Get, GetAction, GetActions, GetSchemaDocument,
+  GetSchemaFields, ListenStreamAction, QueryOnce, ResolveEditorSchema, ResolveSchema, StreamAction,
+  type ActionSnapshot,
 } from './client';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../../telemetry/frontendSpans';
 
@@ -26,6 +27,7 @@ const request: SchemaRequest = {
   target: { representation: { id: 'native/format', revision: 'format-7' } },
 };
 const service = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper';
+const actionService = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service';
 
 let records: Parameters<FrontendSpanRecorder>[];
 beforeEach(() => {
@@ -95,6 +97,55 @@ it('rejects a lossy query binding before making a resource call', () => {
   const invalid = { ...spec, bindings: { limit: { kind: 'int64', value: BigInt('9007199254740993') } } };
   expect(() => QueryOnce('plugin', invalid as unknown as QuerySpec)).toThrow(TypeError);
   expect(transport.call).not.toHaveBeenCalled();
+});
+
+describe('action service transport', () => {
+  it('keeps exact schema bounds in both the advertised catalog and a selected descriptor', async () => {
+    const { route, type } = request;
+    const encoded = `{
+      "id":"resize","label":"Resize","description":"","icon":"",
+      "scope":"instance","effect":"write","streaming":false,
+      "paramsSchema":{"type":"object","properties":{"size":{"type":"integer","maximum":18446744073709551615}}}
+    }`;
+    transport.call.mockResolvedValueOnce(`[${encoded}]`).mockResolvedValueOnce(encoded);
+    const listed = await GetActions('provider', route, type);
+    const selected = await GetAction('provider', route, type, 'resize');
+
+    expect(selected.paramsSchema?.properties?.size).toEqual({
+      type: 'integer', maximum: '18446744073709551615',
+    });
+    expect(listed).toEqual([selected]);
+    expect(transport.call.mock.calls).toEqual([
+      [`${actionService}.List`, 'provider', route, type],
+      [`${actionService}.Get`, 'provider', route, type, 'resize'],
+    ]);
+  });
+
+  it('opens one stream with exact input and only cancels the returned handle', async () => {
+    const action: ActionRequest = {
+      route: request.route,
+      typeTarget: { provider: 'provider', authority: 'authority', type: request.type, scope: [] },
+      action: 'inspect',
+      input: {
+        kind: 'map',
+        value: {
+          count: { kind: 'uint64', value: '18446744073709551615' },
+          offset: { kind: 'double', value: -0 },
+        },
+      },
+    };
+    transport.call.mockResolvedValueOnce({ handle: 'owner-bound-handle' }).mockResolvedValueOnce(undefined);
+
+    const handle = await StreamAction('provider', action);
+    await CancelStreamAction(handle);
+
+    const encoded = transport.call.mock.calls[0][3];
+    expect(JSON.parse(encoded)).toEqual(action);
+    expect(transport.call.mock.calls).toEqual([
+      [`${actionService}.Run`, 'provider', 'stream', encoded],
+      [`${actionService}.Cancel`, 'owner-bound-handle'],
+    ]);
+  });
 });
 
 it('attaches native action snapshots with only canonical resource proposals', async () => {
@@ -181,7 +232,7 @@ describe('owner-bound action stream observation', () => {
 
     notify({});
     await vi.advanceTimersByTimeAsync(0);
-    expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${service}.AttachStreamAction`, 'run');
+    expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${actionService}.Attach`, 'run');
     expect(receive).toHaveBeenCalledExactlyOnceWith(progress);
 
     notify({ sender: '', data: completed });

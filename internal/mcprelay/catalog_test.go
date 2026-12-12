@@ -181,7 +181,7 @@ func TestMCPInventoryKeepsBuiltinAndDropsUnsafeCustomTools(t *testing.T) {
 	}}
 	h.tools.mu.Unlock()
 	for _, name := range []string{"kubernetes_unsafe_output", "kubernetes_reserved", "kubernetes_list_connections", "kubernetes_overflow_input", "kubernetes_overflow_output"} {
-		require.NoError(t, h.service.SetToolOverride(Scope{}, name, ToolOverride{Enabled: new(true)}))
+		require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, name, ToolOverride{Enabled: new(true)}))
 	}
 	h.relay.resync()
 	result, err := session.ListTools(context.Background(), nil)
@@ -217,7 +217,7 @@ func TestCustomToolsExcludeNonAgentDescriptorsEvenUnderAllowPolicy(t *testing.T)
 	entry.Tools = append([]sdkaction.Descriptor{base}, excluded...)
 	h.tools.plugins["kubernetes"] = entry
 	h.tools.mu.Unlock()
-	require.NoError(t, h.service.ApplyPreset(Scope{}, PresetAll))
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, PresetAll))
 	h.relay.resync()
 
 	session := h.connect(t, nil)

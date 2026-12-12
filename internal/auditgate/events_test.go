@@ -86,8 +86,6 @@ func TestFilterEventMessageDropsExplicitlyDeniedEvents(t *testing.T) {
 		"mcp/status",
 		"mcp/config_changed",
 		"mcp/tools_changed",
-		"mcp/confirmation/requested",
-		"mcp/confirmation/resolved",
 		"action/stream/action-1",
 		"menu/view/terminal/create",
 		"menu/context/drawer-tab/close",
@@ -99,6 +97,7 @@ func TestFilterEventMessageDropsExplicitlyDeniedEvents(t *testing.T) {
 		"plugin/deprecated_protocol",
 		// A deny rule wins over an allow suffix.
 		"mcp/x/connection/sync",
+		"action/stream/x/connection/sync",
 		"core/exec/stream/stdout/abc/source/STATE",
 		"windows/drag/x/graph/CHANGED",
 	} {

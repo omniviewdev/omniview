@@ -28,6 +28,7 @@ type Principal struct {
 	owner      string
 	origin     Origin
 	generation string
+	window     *windowLifetime
 }
 
 func (p Principal) Owner() string      { return p.owner }
@@ -40,7 +41,7 @@ func NewScope(origin Origin) *Scope {
 	if origin != Host && origin != TrustedUI && origin != ExternalAgent {
 		panic("invalid host invocation origin")
 	}
-	return &Scope{principal: Principal{owner: uuid.NewString(), origin: origin, generation: "initial"}}
+	return &Scope{principal: Principal{owner: uuid.NewString(), origin: origin, generation: "initial", window: nil}}
 }
 func (s *Scope) Principal() Principal { return s.principal }
 func (s *Scope) Context(ctx context.Context) context.Context {
@@ -54,12 +55,12 @@ func HostContext(ctx context.Context) context.Context { return hostScope.Context
 
 // Target is access-route input, not canonical resource identity or a grant.
 type Target struct {
-	Provider     string
-	Connection   string
-	ResourceType string
-	Object       string
-	Action       string
-	Scope        map[string]string
+	Provider     string            `json:"Provider"`
+	Connection   string            `json:"Connection"`
+	ResourceType string            `json:"ResourceType"`
+	Object       string            `json:"Object"`
+	Action       string            `json:"Action"`
+	Scope        map[string]string `json:"Scope"`
 }
 
 func (t Target) clone() Target { t.Scope = maps.Clone(t.Scope); return t }

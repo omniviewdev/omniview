@@ -135,6 +135,7 @@ function decode(error: unknown, depth: number): AppError | undefined {
     }
     if (text(parsed.code, 64)) result.code = parsed.code;
     if (text(parsed.requestId, 256)) result.requestId = parsed.requestId;
+    if (parsed.notDispatched === true) result.notDispatched = true;
     if (text(parsed.instance, 512)) result.instance = parsed.instance;
     if (Array.isArray(parsed.suggestions))
       result.suggestions = parsed.suggestions

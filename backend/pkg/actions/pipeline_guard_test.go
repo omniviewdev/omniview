@@ -321,6 +321,16 @@ func TestActionRecordsOnlyConfirmedTerminalOutcomes(t *testing.T) {
 			provider.replyErr = tc.err
 			_, err := hub.Action(ctx, pipelineGuardPlugin, pipelineGuardRequest(fixture))
 			require.Error(t, err)
+			var problem *apperror.AppError
+			require.ErrorAs(t, err, &problem)
+			require.False(t, problem.NotDispatched)
+			var unobserved interface{ ActionOutcomeUnknown() bool }
+			if tc.want == sdkaction.OutcomeUnknown {
+				require.ErrorAs(t, err, &unobserved)
+				require.True(t, unobserved.ActionOutcomeUnknown())
+			} else {
+				require.NotErrorAs(t, err, &unobserved)
+			}
 			require.EqualValues(t, 1, provider.dispatches.Load())
 			records := service.Snapshot().Records
 			require.Len(t, records, 1)

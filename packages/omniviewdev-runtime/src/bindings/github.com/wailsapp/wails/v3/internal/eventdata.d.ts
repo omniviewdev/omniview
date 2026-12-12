@@ -52,8 +52,6 @@ declare module "@wailsio/runtime" {
             "credential/store_reset": void;
             "credential/store_status_changed": plugin$0.CredentialStoreStatus;
             "mcp/config_changed": string;
-            "mcp/confirmation/requested": mcprelay$0.PendingConfirmation;
-            "mcp/confirmation/resolved": mcprelay$0.ConfirmationResolved;
             "mcp/status": mcprelay$0.Status;
             "mcp/tools_changed": string;
             "menu/command": string;

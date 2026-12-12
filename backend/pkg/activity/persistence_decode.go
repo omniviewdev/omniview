@@ -17,6 +17,7 @@ const (
 	activityDiskVersion       = 2
 	// Match the SDK's activity presentation limit before allocating controls.
 	maxSavedActivityControls = 8
+	savedActivityFieldKind   = "kind"
 )
 
 var errSavedActivityControlLimit = errors.New("activity presentation exceeds control count limit")
@@ -24,6 +25,7 @@ var errSavedActivityControlLimit = errors.New("activity presentation exceeds con
 // Only the action pin and presentation controls have version-specific decoding.
 type savedActivityRecord struct {
 	owner        string
+	actor        *storedActor
 	record       sdk.Record
 	pin          json.RawMessage
 	presentation savedActivityPresentation
@@ -86,7 +88,7 @@ func (entry *savedActivityRecord) decode(legacy bool) (storedRecord, error) {
 		return storedRecord{}, err
 	}
 	entry.record.Presentation = presentation
-	return storedRecord{Owner: entry.owner, Record: entry.record}, nil
+	return storedRecord{Owner: entry.owner, Record: entry.record, Actor: entry.actor}, nil
 }
 
 func (entry *savedActivityRecord) decodePin(legacy bool) error {
@@ -121,6 +123,8 @@ func decodeSavedActivityRecords(decoder *json.Decoder) (map[string]savedActivity
 			switch key {
 			case "owner":
 				return decoder.Decode(&entry.owner)
+			case "actor":
+				return entry.decodeActor(decoder)
 			case "record":
 				return entry.decodeRecord(decoder)
 			default:
@@ -136,6 +140,21 @@ func decodeSavedActivityRecords(decoder *json.Decoder) (map[string]savedActivity
 	return records, err
 }
 
+func (entry *savedActivityRecord) decodeActor(decoder *json.Decoder) error {
+	actor := new(storedActor)
+	entry.actor = actor
+	return decodeActivityObject(decoder, "activity actor", func(key string) error {
+		switch key {
+		case savedActivityFieldKind:
+			return decoder.Decode(&actor.Kind)
+		case "sessionID":
+			return decoder.Decode(&actor.SessionID)
+		default:
+			return errors.New("unknown activity actor field")
+		}
+	})
+}
+
 func (entry *savedActivityRecord) decodeRecord(decoder *json.Decoder) error {
 	r := &entry.record
 	return decodeActivityObject(decoder, "activity record", func(key string) error {
@@ -147,7 +166,7 @@ func (entry *savedActivityRecord) decodeRecord(decoder *json.Decoder) error {
 			dst = &r.Revision
 		case "source":
 			dst = &r.Source
-		case "kind":
+		case savedActivityFieldKind:
 			dst = &r.Kind
 		case "severity":
 			dst = &r.Severity
@@ -332,7 +351,7 @@ func decodeSavedActivityControl(data json.RawMessage, control *resourcev2.Activi
 		switch key {
 		case "id":
 			return decoder.Decode(&control.ID)
-		case "kind":
+		case savedActivityFieldKind:
 			return decoder.Decode(&control.Kind)
 		case "label":
 			return decoder.Decode(&control.Label)

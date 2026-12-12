@@ -9,16 +9,16 @@ import (
 // errors, credential material and client-supplied metadata. Opaque host-issued
 // identifiers correlate consent, admission and the final result locally.
 type AuditEvent struct {
-	At              time.Time
-	InvocationID    string
-	CredentialID    string
-	SessionID       string
-	PluginID        string
-	Tool            string
-	Operation       string
-	PolicyRevision  uint64
-	CatalogRevision uint64
-	Outcome         string
+	At              time.Time `json:"At"`
+	InvocationID    string    `json:"InvocationID"`
+	CredentialID    string    `json:"CredentialID"`
+	SessionID       string    `json:"SessionID"`
+	PluginID        string    `json:"PluginID"`
+	Tool            string    `json:"Tool"`
+	Operation       string    `json:"Operation"`
+	PolicyRevision  uint64    `json:"PolicyRevision"`
+	CatalogRevision uint64    `json:"CatalogRevision"`
+	Outcome         string    `json:"Outcome"`
 }
 
 // SetAudit installs a local audit sink. The callback runs without authority or
@@ -34,11 +34,11 @@ func (a *Authority) Record(ctx context.Context, outcome string) {
 	if !ok {
 		return
 	}
+	a.mu.Lock()
+	sink := a.audit
 	event := AuditEvent{At: time.Now(), InvocationID: c.id, CredentialID: c.credential,
 		SessionID: c.session, PluginID: c.tool.PluginID, Tool: c.tool.MCPName,
 		Operation: c.operation, PolicyRevision: c.policy, CatalogRevision: c.catalog, Outcome: outcome}
-	a.mu.Lock()
-	sink := a.audit
 	a.mu.Unlock()
 	if sink != nil {
 		sink(event)

@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 var (
@@ -41,9 +42,39 @@ func TestResourceGroupReadOnlyPolicyAndConsent(t *testing.T) {
 	require.NoError(t, cfg.SetToolOverride(Scope{}, tool.MCPName, ToolOverride{Confirm: new(true)}))
 	require.True(t, cfg.Confirm("alpha", "prod", tool))
 	require.NoError(t, cfg.SetToolOverride(Scope{"alpha", "prod"}, tool.MCPName, ToolOverride{Confirm: new(false)}))
-	require.False(t, cfg.confirmOperation("alpha", "prod", tool, ToolInfo{Destructive: true}))
-	require.True(t, cfg.confirmOperation("alpha", "other", resourceGroupTools("alpha", "Alpha")[1], ToolInfo{Destructive: true}))
-	require.False(t, cfg.confirmOperation("alpha", "other", resourceGroupTools("alpha", "Alpha")[1], ToolInfo{ReadOnly: true}))
+	require.False(t, cfg.Confirm("alpha", "prod", tool))
+	require.True(t, cfg.Confirm("alpha", "other", tool))
+}
+
+func TestWriteGroupWaiverDoesNotWaiveExactDelete(t *testing.T) {
+	cfg := DefaultConfig("tok")
+	for _, group := range resourceGroupTools("alpha", "Alpha") {
+		if group.Group == "write" {
+			testWriteGroupConsent(t, &cfg, group)
+			return
+		}
+	}
+	t.Fatal("write group is missing")
+}
+
+func testWriteGroupConsent(t *testing.T, cfg *Config, group ToolInfo) {
+	t.Helper()
+	update := ToolInfo{Destructive: true, Resource: &ResourceBinding{Operation: opResourceMutate, Verb: "update"}}
+	deleteResource := ToolInfo{Destructive: true, Resource: &ResourceBinding{Operation: opResourceMutate, Verb: "delete"}}
+	require.True(t, cfg.Confirm("alpha", "prod", group))
+	require.True(t, cfg.confirmOperation("alpha", "prod", group, update))
+	require.True(t, cfg.confirmOperation("alpha", "prod", group, deleteResource))
+
+	require.NoError(t, cfg.SetToolOverride(Scope{}, group.MCPName, ToolOverride{Confirm: new(false)}))
+	require.False(t, cfg.Confirm("alpha", "prod", group))
+	require.False(t, cfg.confirmOperation("alpha", "prod", group, update))
+	require.True(t, cfg.confirmOperation("alpha", "prod", group, deleteResource))
+
+	require.NoError(t, cfg.SetToolOverride(Scope{}, group.MCPName, ToolOverride{Confirm: new(true)}))
+	require.NoError(t, cfg.SetToolOverride(Scope{"alpha", "prod"}, group.MCPName, ToolOverride{Confirm: new(false)}))
+	require.False(t, cfg.Confirm("alpha", "prod", group))
+	require.False(t, cfg.confirmOperation("alpha", "prod", group, update))
+	require.True(t, cfg.confirmOperation("alpha", "prod", group, deleteResource))
 }
 
 func TestHostToolsAreTrustedLikeTheHostsOwn(t *testing.T) {
@@ -120,8 +151,11 @@ func TestConnectionPolicyLayering(t *testing.T) {
 	require.NoError(t, cfg.SetToolOverride(Scope{"kubernetes", "prod"}, deleteTool.MCPName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
 	require.NoError(t, cfg.ApplyPreset(Scope{"kubernetes", "prod"}, PresetReadOnly))
 	require.False(t, cfg.ConnectionEnabled("kubernetes", "prod", deleteTool))
-	require.False(t, cfg.Confirm("kubernetes", "prod", deleteTool))
-	require.Nil(t, cfg.Connections["kubernetes"]["prod"].ToolOverrides[deleteTool.MCPName].Enabled)
+	retained := cfg.Connections["kubernetes"]["prod"].ToolOverrides[deleteTool.MCPName]
+	require.Nil(t, retained.Enabled)
+	require.NotNil(t, retained.Confirm)
+	require.False(t, *retained.Confirm, "applying a preset preserves the stored confirmation override")
+	require.True(t, cfg.Confirm("kubernetes", "prod", deleteTool), "the stored override cannot waive destructive consent")
 
 	// Removing the override returns to the preset rule.
 	require.NoError(t, cfg.SetToolOverride(Scope{"kubernetes", "prod"}, deleteTool.MCPName, ToolOverride{}))
@@ -145,6 +179,8 @@ func TestConnectionAccess(t *testing.T) {
 	require.NoError(t, cfg.SetConnectionAccess("kubernetes", "prod", AccessBlocked))
 	cfg.BlockConnectionsByDefault = false
 	require.False(t, cfg.ConnectionAccess("kubernetes", "prod"))
+	require.NoError(t, cfg.SetToolOverride(Scope{"kubernetes", "prod"}, listTool.MCPName, ToolOverride{Enabled: new(true)}))
+	require.False(t, cfg.ConnectionEnabled("kubernetes", "prod", listTool), "an override cannot unblock a connection")
 	require.ErrorContains(t, cfg.SetConnectionAccess("kubernetes", "prod", "maybe"), "access")
 	require.ErrorContains(t, cfg.SetConnectionAccess("", "prod", AccessAllowed), "scope needs")
 }
@@ -154,11 +190,17 @@ func TestPluginSwitchAndConfirmDefaults(t *testing.T) {
 	require.True(t, cfg.Confirm("kubernetes", "", deleteTool))
 	require.False(t, cfg.Confirm("kubernetes", "", listTool))
 
+	require.NoError(t, cfg.SetToolOverride(Scope{}, listTool.MCPName, ToolOverride{Confirm: new(true)}))
+	require.True(t, cfg.Confirm("kubernetes", "", listTool))
+	require.True(t, cfg.Confirm("kubernetes", "prod", listTool), "connection inherits the global confirm override")
+	require.NoError(t, cfg.SetToolOverride(Scope{"kubernetes", "prod"}, listTool.MCPName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+	require.False(t, cfg.Confirm("kubernetes", "prod", listTool), "the connection can waive optional consent")
+
 	require.NoError(t, cfg.SetToolOverride(Scope{}, deleteTool.MCPName, ToolOverride{Confirm: new(false)}))
-	require.False(t, cfg.Confirm("kubernetes", "", deleteTool))
-	require.False(t, cfg.Confirm("kubernetes", "prod", deleteTool), "connection inherits the global confirm override")
-	require.NoError(t, cfg.SetToolOverride(Scope{"kubernetes", "prod"}, deleteTool.MCPName, ToolOverride{Confirm: new(true)}))
-	require.True(t, cfg.Confirm("kubernetes", "prod", deleteTool))
+	require.True(t, cfg.Confirm("kubernetes", "", deleteTool))
+	require.True(t, cfg.Confirm("kubernetes", "prod", deleteTool), "global override cannot waive destructive consent")
+	require.NoError(t, cfg.SetToolOverride(Scope{"kubernetes", "prod"}, deleteTool.MCPName, ToolOverride{Confirm: new(false)}))
+	require.True(t, cfg.Confirm("kubernetes", "prod", deleteTool), "connection override cannot waive destructive consent")
 
 	cfg.PluginEnabled["kubernetes"] = false
 	require.False(t, cfg.GlobalEnabled(listTool))
@@ -191,6 +233,18 @@ func TestUserPresets(t *testing.T) {
 	require.ErrorContains(t, cfg.SaveUserPreset("bad/name", nil), "must match")
 	require.ErrorContains(t, cfg.ApplyPreset(Scope{}, ""), "needs a preset")
 	require.ErrorContains(t, cfg.ApplyPreset(Scope{}, "ghost"), "unknown preset")
+}
+
+func TestListedResourceToolRequiresItsBoundRoute(t *testing.T) {
+	cfg := DefaultConfig("tok")
+	tool := listTool
+	tool.BuiltIn = false
+	tool.Resource = &ResourceBinding{Route: resourcev2.AccessRoute{Connection: "prod"}, Operation: "resource.Enumerate"}
+	require.True(t, cfg.Listed(tool, []string{"staging", "prod"}))
+	require.False(t, cfg.Listed(tool, []string{"staging"}))
+
+	require.NoError(t, cfg.SetConnectionAccess("kubernetes", "prod", AccessBlocked))
+	require.False(t, cfg.Listed(tool, []string{"staging", "prod"}))
 }
 
 func TestCloneIsIndependent(t *testing.T) {

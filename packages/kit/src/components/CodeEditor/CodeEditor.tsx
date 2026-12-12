@@ -22,7 +22,7 @@ function SourceSurface({ input: props }: { readonly input: CodeEditorProps }) {
 }
 
 /** A lazily loaded source editor. Share its workspace with a mounted comparison or form to switch views without losing undo. */
-export const CodeEditor = Object.assign(
+export const CodeEditor = /* @__PURE__ */ Object.assign(
   function CodeEditor(props: CodeEditorProps) {
     const workspace = useContext(EditorWorkspaceContext);
     return workspace ? <SourceSurface input={props} /> : (

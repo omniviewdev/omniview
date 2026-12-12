@@ -17,7 +17,6 @@ export {
 };
 
 export {
-    ActionSnapshot,
     AuthorityEvidence,
     ConnectionProfile,
     ConnectionProfileCredentials,

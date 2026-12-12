@@ -102,7 +102,7 @@ func reportActionBaselineBurst(reportTask actionTaskReport, runs []actionBaselin
 	return burstErr
 }
 
-func watchActionBaseline(tb testing.TB, s *Service, emit func(string, sdk.Change)) {
+func watchActionBaseline(tb testing.TB, s *Service, emit func(string, Change)) {
 	tb.Helper()
 	s.emit = emit
 	sub, subscribeErr := s.Subscribe("action-baseline-view")
@@ -145,7 +145,7 @@ func countActionBaselineCommits(tb testing.TB, s *Service, root *appstate.Scoped
 	var physical actionBaselineCommits
 	physical.sample(root)
 	emit := s.emit
-	s.emit = func(string, sdk.Change) { physical.sample(root) }
+	s.emit = func(string, Change) { physical.sample(root) }
 	err := run()
 	s.emit = emit
 	if err != nil {
@@ -163,7 +163,7 @@ func BenchmarkActionBaselineProgressPersistence(b *testing.B) {
 		b.Run(fmt.Sprintf("runs=%d", count), func(b *testing.B) {
 			s, root := newActionBaselineService(b)
 			runs := startActionBaselineRuns(b, s, count)
-			emit := func(string, sdk.Change) {}
+			emit := func(string, Change) {}
 			watchActionBaseline(b, s, emit)
 			report := s.ReportOwnedTask
 			if err := reportActionBaselineBurst(report, runs); err != nil {
@@ -233,7 +233,7 @@ func BenchmarkActivityProgressPersist(b *testing.B) {
 			runs := startActionBaselineRuns(b, s, count)
 			clock := actionProgressBenchmarkClock{timers: make([]*actionProgressBenchmarkTimer, 0, count)}
 			s.afterActionProgress = clock.afterFunc
-			watchActionBaseline(b, s, func(string, sdk.Change) {})
+			watchActionBaseline(b, s, func(string, Change) {})
 			var flushErr error
 			s.SetActionProgressErrorHandler(func(_, _ string, err error) { flushErr = err })
 			report := s.ReportActionProgress
@@ -296,7 +296,7 @@ func measureActionBaselineTermination(b *testing.B, s *Service, root *appstate.S
 	return finish, shutdown
 }
 
-func readActionBaselineSnapshot(t testing.TB, root *appstate.ScopedRoot) sdk.Snapshot {
+func readActionBaselineSnapshot(t testing.TB, root *appstate.ScopedRoot) Snapshot {
 	t.Helper()
 	// Unlike NewService, reading the file does not rewrite active observations.
 	reader := Service{root: root}
@@ -306,11 +306,11 @@ func readActionBaselineSnapshot(t testing.TB, root *appstate.ScopedRoot) sdk.Sna
 	return reader.snapshotLocked()
 }
 
-func actionBaselineRecord(t *testing.T, snapshot sdk.Snapshot, id string) sdk.Record {
+func actionBaselineRecord(t *testing.T, snapshot Snapshot, id string) sdk.Record {
 	t.Helper()
 	for _, r := range snapshot.Records {
 		if r.ID == id {
-			return r
+			return r.Record
 		}
 	}
 	t.Fatalf("activity %s missing at revision %d", id, snapshot.Revision)
@@ -331,7 +331,7 @@ func watchDurableActionBaseline(t *testing.T, s *Service, root *appstate.ScopedR
 	var mu sync.Mutex
 	var publishErr error
 	delivered := make(map[string]sdk.Record, count)
-	watchActionBaseline(t, s, func(_ string, change sdk.Change) {
+	watchActionBaseline(t, s, func(_ string, change Change) {
 		mu.Lock()
 		defer mu.Unlock()
 		if publishErr != nil {
@@ -348,11 +348,11 @@ func watchDurableActionBaseline(t *testing.T, s *Service, root *appstate.ScopedR
 		}
 		for _, r := range change.Records {
 			disk, ok := reader.state.Records[r.ID]
-			if !ok || !reflect.DeepEqual(disk.Record, r) {
+			if !ok || !reflect.DeepEqual(viewRecord(disk.Record, disk.Actor), r) {
 				publishErr = fmt.Errorf("published activity differs from disk at revision %d: got %+v, want %+v", change.Revision, r, disk.Record)
 				return
 			}
-			delivered[r.ID] = r
+			delivered[r.ID] = r.Record
 		}
 	})
 	return func(want sdk.Record) {
@@ -406,7 +406,7 @@ func TestActionBaselineProgressDurability(t *testing.T) {
 	assertActionBaselineReopened(t, root, stopped, len(runs))
 }
 
-func assertActionBaselineReopened(t *testing.T, root *appstate.ScopedRoot, stopped sdk.Snapshot, count int) {
+func assertActionBaselineReopened(t *testing.T, root *appstate.ScopedRoot, stopped Snapshot, count int) {
 	t.Helper()
 	reopened, err := NewService(root, nil)
 	if err != nil {
@@ -421,7 +421,7 @@ func assertActionBaselineReopened(t *testing.T, root *appstate.ScopedRoot, stopp
 			disk.Revision, len(disk.Records), stopped.Revision, count)
 	}
 	for _, want := range stopped.Records {
-		if got := actionBaselineRecord(t, disk, want.ID); !reflect.DeepEqual(got, want) {
+		if got := actionBaselineRecord(t, disk, want.ID); !reflect.DeepEqual(got, want.Record) {
 			t.Fatalf("restart lost durable outcome or progress: got %+v, want %+v", got, want)
 		}
 	}
@@ -435,7 +435,7 @@ func TestActionBaselineShutdownRollback(t *testing.T) {
 	}
 	before := s.Snapshot()
 	var published bool
-	watchActionBaseline(t, s, func(string, sdk.Change) { published = true })
+	watchActionBaseline(t, s, func(string, Change) { published = true })
 	data, readErr := root.ReadFile(actionBaselineFile)
 	if readErr != nil {
 		t.Fatal(readErr)

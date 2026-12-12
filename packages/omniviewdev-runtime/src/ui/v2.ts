@@ -113,8 +113,8 @@ export type { ResolveResourceSchemaOptions } from './resolveResourceSchema';
 export type { AuxiliarySchemaTarget, SchemaTarget } from '../resource/v2/domain';
 export type { EditorSchemaDocument, EditorSchemaResult, EditorSchemaStatus } from '../resource/v2/schema';
 
-// One action of a plugin's backend, run once (B-34): `callAction({ pluginID, request, signal? })` asks the host's finite `Action` and answers the value to its caller. It is the reverse of the main entry's `useExecuteAction`: nothing is kept in the query client, nothing is
-// invalidated, no notification is raised and no activity record is made, so a sensitive read is held by the component that asked and by nothing else. The caller owns any required confirmation. A rejection holds the host's public problem and nothing else.
+// One action of a plugin's backend, run once (B-34): `callAction({ pluginID, request, signal? })` asks the host to run a unary action and answers the value to its caller. It is the reverse of the main entry's `useExecuteAction`: nothing is kept in the query client, nothing is
+// invalidated and no notification is raised. The host obtains any required confirmation and leaves quiet reads out of activity. A rejection holds the host's public problem and nothing else.
 // A contributor is given no copy of it (`ui-next/plugins/host/extensionRuntime.ts`), and a plugin's own page is given one that runs only for its own plugin (`ui-next/plugins/loader/importBundle.ts`).
 export { callAction } from './callAction';
 export type { CallActionOptions } from './callAction';

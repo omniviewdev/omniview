@@ -21,7 +21,10 @@ const (
 	registryLoadTimeout  = 15 * time.Second
 )
 
-var errRegistryChanged = resourcev2.NewError(actionResetRequired, "Action catalog changed; acquire a fresh observation.")
+var (
+	errRegistryChanged = resourcev2.NewError(actionResetRequired, "Action catalog changed; acquire a fresh observation.")
+	errRegistryExpired = resourcev2.NewError(actionResetRequired, "Action catalog observation expired.")
+)
 
 // Source is an acquired provider and its native admission fences. Callbacks use
 // the supplied context, not Context's cancellation: a committed stream owns
@@ -71,6 +74,17 @@ type Plan struct {
 	Check              func(context.Context) error
 	Verify             func(context.Context) error
 	Invalidate         func()
+	observation        ActionObservation
+}
+
+func (p *Plan) requireObservation(approved ActionObservation) {
+	check, admitted, id := p.Check, p.observation, p.Request.Action
+	p.Check = func(ctx context.Context) error {
+		if err := check(ctx); err != nil {
+			return err
+		}
+		return approved.checkAgainst(admitted, id)
+	}
 }
 
 type registryRoute struct {
@@ -109,10 +123,11 @@ type actionFeatures struct {
 }
 
 type descriptorSnapshot struct {
-	list     []sdkaction.Descriptor
-	byID     map[string]int
-	expires  time.Time
-	features actionFeatures
+	list        []sdkaction.Descriptor
+	byID        map[string]int
+	expires     time.Time
+	features    actionFeatures
+	observation ActionObservation
 }
 
 type registryFlight struct {
@@ -132,24 +147,26 @@ func (err catalogCallerError) Unwrap() error { return err.error }
 // Registry keeps bounded, immutable observations. The mutex protects cache
 // membership and flight publication, never provider work or source callbacks.
 type Registry struct {
-	mu          sync.Mutex
-	catalogs    map[registryCatalog]*catalogSnapshot
-	descriptors map[registryEntry]*descriptorSnapshot
-	flights     map[registryEntry]*registryFlight
-	loading     int
-	version     uint64
-	now         func() time.Time
+	mu           sync.Mutex
+	catalogs     map[registryCatalog]*catalogSnapshot
+	descriptors  map[registryEntry]*descriptorSnapshot
+	observations map[descriptorEvidenceKey]*descriptorEvidenceSlot
+	flights      map[registryEntry]*registryFlight
+	loading      int
+	version      uint64
+	now          func() time.Time
 }
 
 func NewRegistry() *Registry {
 	return &Registry{
-		mu:          sync.Mutex{},
-		catalogs:    make(map[registryCatalog]*catalogSnapshot),
-		descriptors: make(map[registryEntry]*descriptorSnapshot),
-		flights:     make(map[registryEntry]*registryFlight),
-		loading:     0,
-		version:     0,
-		now:         time.Now,
+		mu:           sync.Mutex{},
+		catalogs:     make(map[registryCatalog]*catalogSnapshot),
+		descriptors:  make(map[registryEntry]*descriptorSnapshot),
+		observations: make(map[descriptorEvidenceKey]*descriptorEvidenceSlot),
+		flights:      make(map[registryEntry]*registryFlight),
+		loading:      0,
+		version:      0,
+		now:          time.Now,
 	}
 }
 
@@ -202,6 +219,13 @@ func (r *Registry) invalidateLocked(matches func(registryRoute) bool) {
 			delete(r.descriptors, key)
 		}
 	}
+	for key := range r.observations {
+		var route registryRoute
+		route.plugin, route.route = key.plugin, key.route
+		if matches(route) {
+			delete(r.observations, key)
+		}
+	}
 	for key, flight := range r.flights {
 		if matches(key.registryRoute) {
 			r.retireFlightLocked(key, flight)
@@ -220,35 +244,40 @@ func descriptorKey(key registryType, catalog *catalogSnapshot) registryEntry {
 }
 
 func (r *Registry) List(ctx context.Context, source Source, plugin string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
+	list, _, err := r.list(ctx, source, plugin, route, typ)
+	return list, err
+}
+
+func (r *Registry) list(ctx context.Context, source Source, plugin string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, ActionObservation, error) {
 	provider, advertised := source.Provider.(resourcev2.ActionCatalog)
 	if !advertised {
-		return nil, actionRegistryUnsupported()
+		return nil, ActionObservation{}, actionRegistryUnsupported()
 	}
 	if err := resourcev2.ValidateActionCatalogResponse(route, typ, nil); err != nil {
-		return nil, err
-	}
-	if source.Discovery {
-		return listRetainedActions(ctx, source, provider, route, typ)
+		return nil, ActionObservation{}, err
 	}
 	key := actionRegistryKey(ctx, plugin, route, typ)
+	if source.Discovery {
+		return r.listRetainedActions(ctx, source, provider, key)
+	}
 	catalog, err := r.catalog(ctx, source, key)
 	if err != nil {
-		return nil, err
+		return nil, ActionObservation{}, err
 	}
 	if typ != "" {
 		if _, ok := catalog.byType[typ]; !ok || catalog.value.Authorities[typ] == "" {
-			return nil, resourcev2.NewError("NOT_FOUND", "Resource type is not in the observed catalog.")
+			return nil, ActionObservation{}, resourcev2.NewError("NOT_FOUND", "Resource type is not in the observed catalog.")
 		}
 	}
 	actionKey := descriptorKey(key, catalog)
-	entry, err := r.actions(ctx, source, provider, actionKey, catalog)
+	entry, err := r.actions(ctx, source, provider, actionKey, catalog, "")
 	if err != nil {
-		return nil, err
+		return nil, ActionObservation{}, err
 	}
 	if err = r.check(ctx, source, actionKey, catalog, entry); err != nil {
-		return nil, err
+		return nil, ActionObservation{}, err
 	}
-	return cloneDescriptors(entry.list), nil
+	return cloneDescriptors(entry.list), entry.observation, nil
 }
 
 func (r *Registry) Resolve(ctx context.Context, source Source, plugin string, input resourcev2.ActionRequest, streaming *bool) (Plan, error) {
@@ -272,40 +301,49 @@ func (r *Registry) Resolve(ctx context.Context, source Source, plugin string, in
 		}
 		return Plan{}, actionRegistryUnsupported()
 	}
-	input = ownActionRequest(input)
+	return r.resolve(ctx, source, provider, plugin, ownActionRequest(input), stream, streaming == nil)
+}
+
+func (r *Registry) resolve(ctx context.Context, source Source, provider resourcev2.ActionCatalog, plugin string, input resourcev2.ActionRequest, stream, auto bool) (Plan, error) {
 	typ, authority := registryTypeIdentity(input)
 	key := actionRegistryKey(ctx, plugin, input.Route, typ)
+	approved, err := r.requiredObservation(ctx, key, input.Action)
+	if err != nil {
+		return Plan{}, err
+	}
 	catalog, err := r.catalog(ctx, source, key)
 	if err != nil {
 		return Plan{}, err
+	}
+	if approved.registry != nil && (approved.key.stamp != catalog.value.Stamp || input.ExpectedDescriptor == nil) {
+		return Plan{}, errRegistryChanged
 	}
 	descriptor, err := catalog.admit(input, typ, authority)
 	if err != nil {
 		return Plan{}, err
 	}
 	actionKey := descriptorKey(key, catalog)
-	entry, err := r.actions(ctx, source, provider, actionKey, catalog)
+	entry, err := r.actions(ctx, source, provider, actionKey, catalog, input.Action)
 	if err != nil {
 		if input.ExpectedDescriptor != nil && resourcev2.ErrorCode(err) == "UNSUPPORTED" {
 			return Plan{}, resourcev2.NewError(actionResetRequired, "Expected action descriptor is unavailable.")
 		}
 		return Plan{}, err
 	}
-	input.ExpectedDescriptor, err = entry.resolve(ctx, source.Provider, input, stream, streaming == nil)
+	input.ExpectedDescriptor, err = entry.resolve(ctx, source.Provider, input, stream, auto)
 	if err != nil {
 		return Plan{}, err
 	}
-	check := func(ctx context.Context) error { return r.check(ctx, source, actionKey, catalog, entry) }
-	if err = check(ctx); err != nil {
-		return Plan{}, err
-	}
-	return Plan{
+	id := input.Action
+	plan := Plan{
 		Context:            catalogContext(ctx, input.Route, catalog.value.Resource.Revision),
 		Request:            input,
 		Type:               ownResourceType(descriptor),
 		PreparedActions:    entry.features.prepared,
 		ActionCancellation: entry.features.cancellation,
-		Check:              check,
+		Check: func(ctx context.Context) error {
+			return r.check(ctx, source, actionKey, catalog, entry)
+		},
 		Verify: func(ctx context.Context) error {
 			if key.route.Connection == "" {
 				return verifyPluginGeneration(ctx, source)
@@ -314,10 +352,21 @@ func (r *Registry) Resolve(ctx context.Context, source Source, plugin string, in
 		},
 		Invalidate: func() {
 			r.mu.Lock()
+			if entry.observation.currentLocked(id) {
+				r.retireEvidenceLocked(entry.observation.key)
+			}
 			r.retireCatalogLocked(actionKey.registryCatalog, catalog)
 			r.mu.Unlock()
 		},
-	}, nil
+		observation: entry.observation,
+	}
+	if approved.registry != nil {
+		plan.requireObservation(approved)
+	}
+	if err = plan.Check(ctx); err != nil {
+		return Plan{}, err
+	}
+	return plan, nil
 }
 
 func registryTypeIdentity(input resourcev2.ActionRequest) (string, string) {
@@ -469,7 +518,7 @@ func (r *Registry) keepCatalogLocked(key registryCatalog, entry *catalogSnapshot
 	keepRegistryEntry(r.catalogs, key, entry, registryCatalogLimit, func(e *catalogSnapshot) time.Time { return e.expires })
 }
 
-func (r *Registry) actions(ctx context.Context, source Source, provider resourcev2.ActionCatalog, key registryEntry, catalog *catalogSnapshot) (*descriptorSnapshot, error) {
+func (r *Registry) actions(ctx context.Context, source Source, provider resourcev2.ActionCatalog, key registryEntry, catalog *catalogSnapshot, id string) (*descriptorSnapshot, error) {
 	for {
 		now := r.now()
 		r.mu.Lock()
@@ -477,7 +526,7 @@ func (r *Registry) actions(ctx context.Context, source Source, provider resource
 			r.mu.Unlock()
 			return nil, errRegistryChanged
 		}
-		if entry := r.descriptors[key]; entry != nil && now.Before(entry.expires) {
+		if entry := r.descriptors[key]; entry != nil && now.Before(entry.expires) && (id == "" || entry.observation.currentLocked(id)) {
 			r.mu.Unlock()
 			return entry, nil
 		}
@@ -499,9 +548,14 @@ func (r *Registry) actions(ctx context.Context, source Source, provider resource
 
 func (r *Registry) fetchActions(ctx context.Context, source Source, provider resourcev2.ActionCatalog, key registryEntry, catalog *catalogSnapshot, flight *registryFlight, expires time.Time) (*descriptorSnapshot, error) {
 	loadCtx, cancel := context.WithTimeout(ctx, registryLoadTimeout)
-	descriptors, reset, err := loadActionDescriptors(loadCtx, source, provider, key.route, key.typ, catalog.value)
+	proofKey := descriptorEvidenceKey{plugin: key.plugin, route: key.route, typ: key.typ, stamp: key.stamp}
+	read, err := r.readDescriptorEvidence(loadCtx, source, provider, proofKey, catalog.value)
+	var observation ActionObservation
+	if err == nil {
+		observation, err = r.publishFlightObservation(key, catalog, flight, read)
+	}
 	var features actionFeatures
-	if err == nil && len(descriptors) != 0 {
+	if err == nil && len(read.list) != 0 {
 		features, err = negotiateActionFeatures(loadCtx, source, key.route, catalog.value)
 	}
 	retry, err := registryLoadOutcome(ctx, loadCtx, err)
@@ -509,7 +563,7 @@ func (r *Registry) fetchActions(ctx context.Context, source Source, provider res
 
 	var entry *descriptorSnapshot
 	if err == nil {
-		entry = ownDescriptors(descriptors, features, expires)
+		entry = ownDescriptors(read.list, features, expires, observation)
 	}
 	r.mu.Lock()
 	currentFlight := r.flights[key] == flight
@@ -521,7 +575,8 @@ func (r *Registry) fetchActions(ctx context.Context, source Source, provider res
 		}
 	}
 	err = r.finishLoadLocked(key, flight, err, retry)
-	if reset && currentFlight {
+	if read.reset && currentFlight {
+		r.retireDescriptorReadLocked(read.version)
 		r.retireCatalogLocked(key.registryCatalog, catalog)
 	}
 	r.mu.Unlock()
@@ -529,6 +584,16 @@ func (r *Registry) fetchActions(ctx context.Context, source Source, provider res
 		return nil, err
 	}
 	return entry, nil
+}
+
+func (r *Registry) publishFlightObservation(key registryEntry, catalog *catalogSnapshot, flight *registryFlight, read descriptorReadResult) (ActionObservation, error) {
+	now := r.now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.flights[key] != flight || r.catalogs[key.registryCatalog] != catalog {
+		return ActionObservation{}, errRegistryChanged
+	}
+	return r.publishDescriptorReadLocked(read.version, read.fingerprints, now)
 }
 
 func (r *Registry) beginLoadLocked(key registryEntry) (*registryFlight, error) {
@@ -603,28 +668,28 @@ func (r *Registry) check(ctx context.Context, source Source, key registryEntry, 
 	current := r.catalogs[key.registryCatalog] == catalog && r.descriptors[key] == entry && now.Before(catalog.expires) && now.Before(entry.expires)
 	r.mu.Unlock()
 	if !current {
-		return errRegistryChanged
+		return errRegistryExpired
 	}
 	return nil
 }
 
-func listRetainedActions(ctx context.Context, source Source, provider resourcev2.ActionCatalog, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
-	stamp, err := actionCatalogStamp(ctx, source, route)
+func (r *Registry) listRetainedActions(ctx context.Context, source Source, provider resourcev2.ActionCatalog, key registryType) ([]sdkaction.Descriptor, ActionObservation, error) {
+	stamp, err := actionCatalogStamp(ctx, source, key.route)
 	if err != nil {
-		return nil, err
+		return nil, ActionObservation{}, err
 	}
-	catalog, err := loadActionCatalog(ctx, source, route, typ, stamp)
+	catalog, err := loadActionCatalog(ctx, source, key.route, key.typ, stamp)
 	if err != nil {
-		return nil, err
+		return nil, ActionObservation{}, err
 	}
 	if catalog.Stamp != stamp {
-		return nil, errRegistryChanged
+		return nil, ActionObservation{}, errRegistryChanged
 	}
-	list, _, err := loadActionDescriptors(ctx, source, provider, route, typ, catalog)
+	list, observed, err := r.observeDescriptors(ctx, source, provider, evidenceKey(key, stamp), catalog)
 	if err != nil {
-		return nil, err
+		return nil, ActionObservation{}, err
 	}
-	return cloneDescriptors(list), nil
+	return cloneDescriptors(list), observed, nil
 }
 
 func actionCatalogStamp(ctx context.Context, source Source, route resourcev2.AccessRoute) (Stamp, error) {
@@ -728,10 +793,7 @@ func verifyActionCatalog(ctx context.Context, source Source, route resourcev2.Ac
 
 // Only a provider reset retires cached evidence. A caller with a conflicting
 // retained observation or catalog pin must not evict another caller's catalog.
-func loadActionDescriptors(ctx context.Context, source Source, provider resourcev2.ActionCatalog, route resourcev2.AccessRoute, typ string, catalog Catalog) ([]sdkaction.Descriptor, bool, error) {
-	if err := verifyActionCatalog(ctx, source, route, catalog); err != nil {
-		return nil, false, err
-	}
+func fetchActionDescriptors(ctx context.Context, source Source, provider resourcev2.ActionCatalog, route resourcev2.AccessRoute, typ string, catalog Catalog) ([]sdkaction.Descriptor, bool, error) {
 	ctx = catalogContext(ctx, route, catalog.Resource.Revision)
 	list, err := provider.GetActions(ctx, route, typ)
 	if err != nil {
@@ -794,7 +856,7 @@ func ownCatalog(value Catalog, expires time.Time) *catalogSnapshot {
 	return &catalogSnapshot{value: value, byType: byType, version: 0, expires: expires}
 }
 
-func ownDescriptors(descriptors []sdkaction.Descriptor, features actionFeatures, expires time.Time) *descriptorSnapshot {
+func ownDescriptors(descriptors []sdkaction.Descriptor, features actionFeatures, expires time.Time, observation ActionObservation) *descriptorSnapshot {
 	list := cloneDescriptors(descriptors)
 	var byID map[string]int
 	if len(list) != 0 {
@@ -803,7 +865,7 @@ func ownDescriptors(descriptors []sdkaction.Descriptor, features actionFeatures,
 			byID[list[i].ID] = i
 		}
 	}
-	return &descriptorSnapshot{list: list, byID: byID, expires: expires, features: features}
+	return &descriptorSnapshot{list: list, byID: byID, expires: expires, features: features, observation: observation}
 }
 
 func cloneDescriptors(list []sdkaction.Descriptor) []sdkaction.Descriptor {

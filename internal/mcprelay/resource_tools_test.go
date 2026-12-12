@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
@@ -21,6 +22,7 @@ import (
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -33,6 +35,7 @@ type generatedNativeSource struct {
 	integerInputs             bool
 	actions                   bool
 	actionDescriptors         []sdkaction.Descriptor
+	actionDiscoveryError      error
 	actionCalls               int
 	expectedAction            *sdkaction.Descriptor
 	gets                      bool
@@ -40,6 +43,7 @@ type generatedNativeSource struct {
 	typeCount                 int
 	displayName               string
 	onActions                 func()
+	onMutation                func()
 	// facts, when set, is declared as a "tier" fact and returned with every record.
 	facts *resourcev2.DerivedFacts
 }
@@ -149,6 +153,9 @@ func (source *generatedNativeSource) NativeQuery(ctx context.Context, request re
 }
 func (source *generatedNativeSource) Mutate(_ context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
 	source.mutations++
+	if source.onMutation != nil {
+		source.onMutation()
+	}
 	return generatedRecord(resourcev2.ReadTarget{Route: request.Route, Provider: request.Reference.Address.Provider, Authority: request.Reference.Address.Authority, Type: request.Reference.Address.Type}, request.Reference.Address.ID), nil
 }
 func generatedController(t *testing.T) (resource.Controller, *generatedNativeSource) {
@@ -240,6 +247,87 @@ func TestGeneratedDeleteOnlyRouteAndStaleAdvertisement(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, 1, source.mutations)
 }
+
+func TestResolvedDeleteRejectsRetainedCatalogAfterABA(t *testing.T) {
+	t.Run("same binding with a new revision", func(t *testing.T) {
+		testResolvedDeleteABA(t, func(source *generatedNativeSource) { source.revision = "intervening" })
+	})
+	t.Run("same revision with new metadata", func(t *testing.T) {
+		testResolvedDeleteABA(t, func(source *generatedNativeSource) { source.displayName = "Intervening display name" })
+	})
+}
+
+func testResolvedDeleteABA(t *testing.T, change func(*generatedNativeSource)) {
+	t.Helper()
+	ctrl, source := generatedController(t)
+	ctx := invocation.NewScope(invocation.ExternalAgent).Context(t.Context())
+	const plugin, connection = "fixture", "route-b"
+	routes := []ResourceRoute{{PluginID: plugin, Route: resourcev2.AccessRoute{Connection: connection}}}
+	catalog, err := BuildResourceCatalog(ctx, ctrl, routes)
+	require.NoError(t, err)
+	tool := findGenerated(t, catalog, connection, "resource.Mutate")
+	reference := generatedRecord(tool.Resource.Target, "real-native-id").Reference
+	raw := mustJSON(t, map[string]any{
+		"operation": "delete", "resource_type": tool.Resource.Type,
+		"arguments": map[string]any{"reference": reference, "input": resourcev2.Value{Kind: "null"}},
+	})
+	op, err := resourceGroupSelectedOperation("write", raw)
+	require.NoError(t, err)
+	resolved, args, err := resolveResourceGroupTool(op, plugin, connection, raw, catalog)
+	require.NoError(t, err)
+
+	revision, displayName := source.revision, source.displayName
+	change(source)
+	changed, err := BuildResourceCatalog(ctx, ctrl, routes)
+	require.NoError(t, err)
+	require.Equal(t, reference.Address.Authority, findGenerated(t, changed, connection, "resource.Mutate").Resource.Target.Authority)
+	source.revision, source.displayName = revision, displayName
+	catalog, err = BuildResourceCatalog(ctx, ctrl, routes)
+	require.NoError(t, err)
+	fresh, freshArgs, err := resolveResourceGroupTool(op, plugin, connection, raw, catalog)
+	require.NoError(t, err)
+
+	result, err := DispatchResource(ctx, ctrl, resolved, args)
+	require.Nil(t, result)
+	var problem *apperror.AppError
+	require.ErrorAs(t, err, &problem)
+	require.Equal(t, "RESET_REQUIRED", problem.Code)
+	require.True(t, problem.NotDispatched)
+	require.Zero(t, source.mutations)
+
+	_, err = DispatchResource(ctx, ctrl, fresh, freshArgs)
+	require.NoError(t, err, "a newly resolved delete still uses the same target")
+	require.Equal(t, 1, source.mutations)
+}
+
+func TestMutationReplyRetiredAfterDispatchIsUnobserved(t *testing.T) {
+	ctrl, source := generatedController(t)
+	tool := findGenerated(t, generatedTools(t, ctrl), "route-b", "resource.Mutate")
+	reference := generatedRecord(tool.Resource.Target, "real-native-id").Reference
+	args := mustJSON(t, map[string]any{"reference": reference, "input": resourcev2.Value{Kind: "null"}})
+	nextBinding, err := resourcev2.NewCatalogBindingEpoch()
+	require.NoError(t, err)
+	observer := actionBaselineObserver(t, ctrl)
+	host := invocation.HostContext(t.Context())
+	source.onMutation = func() {
+		source.epoch = nextBinding
+		_, _, rebindErr := observer.ObserveCatalog(host, tool.PluginID, tool.Resource.Route)
+		require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(rebindErr), "the observation retires the old binding")
+	}
+
+	ctx := invocation.NewScope(invocation.ExternalAgent).Context(t.Context())
+	result, err := DispatchResource(ctx, ctrl, tool, args)
+	require.Nil(t, result)
+	require.Equal(t, 1, source.mutations, "the provider ran but its reply was fenced")
+	var problem *apperror.AppError
+	require.ErrorAs(t, err, &problem)
+	require.Equal(t, "RESET_REQUIRED", problem.Code, "the route, not the provider generation, retired")
+	require.False(t, problem.NotDispatched)
+	var unobserved interface{ ActionOutcomeUnknown() bool }
+	require.ErrorAs(t, err, &unobserved)
+	require.True(t, unobserved.ActionOutcomeUnknown())
+}
+
 func TestGeneratedCursorRejectsChangedTargetQueryAndObservation(t *testing.T) {
 	ctrl, source := generatedController(t)
 	tools := generatedTools(t, ctrl)
@@ -330,6 +418,9 @@ func (source *generatedNativeSource) ScopeValues(ctx context.Context, route reso
 func (source *generatedNativeSource) GetActions(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
 	if source.onActions != nil {
 		source.onActions()
+	}
+	if source.actionDiscoveryError != nil {
+		return nil, source.actionDiscoveryError
 	}
 	if source.actionDescriptors != nil {
 		return source.actionDescriptors, nil
@@ -433,6 +524,9 @@ func TestResourceActionAgentExclusionsHoldForDirectDispatch(t *testing.T) {
 			require.Error(t, resolveErr)
 			_, dispatchErr := DispatchResource(ctx, ctrl, direct, args)
 			require.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(dispatchErr))
+			var refused *apperror.AppError
+			require.ErrorAs(t, dispatchErr, &refused)
+			require.True(t, refused.NotDispatched)
 			require.Zero(t, source.actionCalls)
 		})
 	}
@@ -494,6 +588,59 @@ func TestTaggedD4ProjectionAndDispatchPreserveNestedAssertions(t *testing.T) {
 	size := run.Value.Map["checks"].List[0].Map["size"]
 	require.Equal(t, "uint64", size.Kind)
 	require.Equal(t, "9007199254740993", size.Uint)
+}
+
+func TestRetainedResourceActionRejectsDescriptorABA(t *testing.T) {
+	ctrl, source := generatedController(t)
+	source.actions = true
+	source.actionDescriptors = []sdkaction.Descriptor{{
+		ID: "check", Label: "Check", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil),
+	}}
+	route := ResourceRoute{PluginID: "fixture", Route: resourcev2.AccessRoute{Connection: "route-a"}}
+	project := func(ctx context.Context) ToolInfo {
+		catalog, err := BuildResourceCatalog(ctx, ctrl, []ResourceRoute{route})
+		require.NoError(t, err)
+		return findGenerated(t, catalog, route.Route.Connection, opResourceAction)
+	}
+	caller := invocation.NewScope(invocation.ExternalAgent).Context(t.Context())
+	original := project(caller)
+	observer := invocation.HostContext(t.Context())
+	source.actionDescriptors[0].Label = "Changed"
+	project(observer)
+	source.actionDescriptors[0].Label = "Check"
+	fresh := project(caller)
+	require.Equal(t, original.Resource.ActionDescriptor, fresh.Resource.ActionDescriptor)
+	require.True(t, original.Resource.Observation.Same(fresh.Resource.Observation), "the route catalog did not change")
+
+	args := json.RawMessage(`{"input":{"kind":"map","value":{}}}`)
+	_, err := DispatchResource(caller, ctrl, original, args)
+	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
+	var refused *apperror.AppError
+	require.ErrorAs(t, err, &refused)
+	require.True(t, refused.NotDispatched)
+	require.Zero(t, source.actionCalls)
+	_, err = DispatchResource(caller, ctrl, fresh, args)
+	require.NoError(t, err)
+	require.Equal(t, 1, source.actionCalls)
+}
+
+func TestGroupedDiscoveryKeepsOtherOperationsWithoutActionDiscovery(t *testing.T) {
+	ctrl, source := generatedController(t)
+	source.actions = true
+	source.actionDiscoveryError = resourcev2.NewError("UNSUPPORTED", "No action discovery on this route.")
+	relay := &Relay{connections: ctrl}
+	const plugin, cluster = "fixture", "route-a"
+	tool := actionBaselineDiscoverTool(t, resourceGroupTools(plugin, plugin))
+	ctx := invocation.HostContext(t.Context())
+	result, err := relay.dispatchResourceGroup(ctx, tool, &sdktypes.Connection{ID: cluster}, []byte(`{"operation":"catalog","arguments":{}}`))
+	require.NoError(t, err)
+	catalog, _ := actionBaselineDecodeCatalog(t, result)
+	var canEnumerate bool
+	for _, item := range catalog {
+		require.NotEqual(t, "action", item.Operation)
+		canEnumerate = canEnumerate || item.Operation == "enumerate"
+	}
+	require.True(t, canEnumerate, "a missing action catalog must not hide supported reads")
 }
 
 func TestGeneratedDiscoveryCatalogAcquisitionsStayBounded(t *testing.T) {

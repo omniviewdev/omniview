@@ -266,6 +266,11 @@ does not disable browser console output, diagnostic RPCs or failure artifacts.
 
 For a desktop window, choose `--mode native`. Native MCP additionally requires `--mcp`; it is authenticated, explicitly compiled development tooling, not a production endpoint. The private per-generation MCP token is in `<workspace>/.local/mcp-<generation>.secret`; never print/share the token. MCP is advertised only after the host confirms actual authenticated native JavaScript/binding identity. Browser/native support and required OS versions remain distinct; see [native toolchain](development-native-toolchain.md).
 
+This optional Wails MCP inspector is separate from the [AI Tools relay](../README.md#mcp-resource-tools).
+It cannot open or answer private action approvals. To exercise approval, use a native
+desktop build without the inspector and answer in the **Action Confirmation** window.
+Browser/server mode and inspector-enabled builds deny calls that require private approval.
+
 ### A native macOS app with plugins from checkouts, outside a workspace (`task dev:native-next`)
 
 For a desktop window of the new UI with a plugin built from its checkout, without a workspace, run in the host checkout:

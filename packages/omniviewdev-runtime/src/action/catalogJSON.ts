@@ -13,8 +13,8 @@ export function actionNumberToken(value: unknown, count: boolean): string {
   throw new TypeError('Invalid action schema number');
 }
 
-/** The host returns an admitted catalog as text, before Wails can round its schema bounds. */
-export function decodeActionCatalog(encoded: string): ActionDescriptor[] | null {
+// The host returns admitted descriptors as text, before Wails can round their schema bounds.
+function decodeActionJSON<T>(encoded: string): T {
   if (encoded.length > 32 << 20) throw new RangeError('Action catalog JSON byte limit');
   // In the descriptor vocabulary, only schema assertions use these keys with a scalar number.
   // Match whole JSON strings so escaped quotes in names and descriptions cannot hide a member.
@@ -24,5 +24,13 @@ export function decodeActionCatalog(encoded: string): ActionDescriptor[] | null 
     }
     return member;
   });
-  return JSON.parse(projected) as ActionDescriptor[] | null;
+  return JSON.parse(projected) as T;
+}
+
+export function decodeActionCatalog(encoded: string): ActionDescriptor[] | null {
+  return decodeActionJSON(encoded);
+}
+
+export function decodeActionDescriptor(encoded: string): ActionDescriptor {
+  return decodeActionJSON(encoded);
 }

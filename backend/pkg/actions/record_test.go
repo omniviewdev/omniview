@@ -43,7 +43,7 @@ func recorderTestPresentation(plugin string) sdkactivity.Presentation {
 func TestProviderUpdatesPreserveContextualNavigationThroughCompletion(t *testing.T) {
 	service := newRecorderTestService(t)
 	initial := recorderTestPresentation("alpha")
-	recording, err := NewRecorder(service, nil).Begin("alpha", resourcev2.ActionRequest{}, &initial, "")
+	recording, err := NewRecorder(service, nil).Begin(t.Context(), "alpha", resourcev2.ActionRequest{}, &initial, "")
 	require.NoError(t, err)
 	result := &resourcev2.Value{Kind: "string", String: "private business result"}
 	recording.Observe(ActionSnapshot{Sequence: 1, Event: ActionEventDTO{
@@ -73,7 +73,7 @@ func TestForeignProviderPresentationCannotPoisonTerminalOutcome(t *testing.T) {
 		notices <- recorderNotice{plugin, id, err, unavailable}
 	})
 	initial := recorderTestPresentation("alpha")
-	recording, err := recorder.Begin("alpha", resourcev2.ActionRequest{}, &initial, "")
+	recording, err := recorder.Begin(t.Context(), "alpha", resourcev2.ActionRequest{}, &initial, "")
 	require.NoError(t, err)
 	foreign := recorderTestPresentation("beta")
 	recording.Observe(ActionSnapshot{Sequence: 1, Event: ActionEventDTO{Type: sdkaction.EventReady, Activity: &foreign}})
@@ -106,7 +106,7 @@ func TestRecorderReportsUndurableProgressAndKeepsCommittedRecord(t *testing.T) {
 	recorder := NewRecorder(service, func(plugin, id string, err error, unavailable bool) {
 		notices <- recorderNotice{plugin, id, err, unavailable}
 	})
-	recording, err := recorder.Begin("alpha", resourcev2.ActionRequest{Action: "restart"}, nil, "")
+	recording, err := recorder.Begin(t.Context(), "alpha", resourcev2.ActionRequest{Action: "restart"}, nil, "")
 	require.NoError(t, err)
 	before := recording.Current()
 
@@ -151,7 +151,7 @@ func TestActivityStoresCancelledAndUnknownOutcomes(t *testing.T) {
 		{sdkaction.EventUnknown, "unknown"},
 	} {
 		t.Run(tc.state, func(t *testing.T) {
-			recording, err := recorder.Begin("alpha", resourcev2.ActionRequest{}, nil, "")
+			recording, err := recorder.Begin(t.Context(), "alpha", resourcev2.ActionRequest{}, nil, "")
 			require.NoError(t, err)
 			snapshot := ActionSnapshot{Sequence: 1, Terminal: true, Event: ActionEventDTO{Type: tc.event}}
 			if tc.event == sdkaction.EventUnknown {
@@ -177,7 +177,7 @@ func TestRecorderLogsDelayedProgressFailureWithoutWarningAfterHistoryClear(t *te
 			notice = recorderNotice{plugin, id, err, unavailable}
 		},
 	}
-	recording, err := recorder.Begin("alpha", resourcev2.ActionRequest{Action: "restart"}, nil, "")
+	recording, err := recorder.Begin(t.Context(), "alpha", resourcev2.ActionRequest{Action: "restart"}, nil, "")
 	require.NoError(t, err)
 	recording.Observe(ActionSnapshot{Sequence: 1, Terminal: true, Event: ActionEventDTO{Type: sdkaction.EventComplete}})
 	require.NoError(t, service.ClearHistory())
@@ -196,12 +196,12 @@ func TestRecorderLogsDelayedProgressFailureWithoutWarningAfterHistoryClear(t *te
 func TestRecorderCurrentReturnsDetachedTerminalAfterHistoryClear(t *testing.T) {
 	service := newRecorderTestService(t)
 	initial := recorderTestPresentation("alpha")
-	recording, err := NewRecorder(service, nil).Begin("alpha", resourcev2.ActionRequest{}, &initial, "")
+	recording, err := NewRecorder(service, nil).Begin(t.Context(), "alpha", resourcev2.ActionRequest{}, &initial, "")
 	require.NoError(t, err)
 	recording.Observe(ActionSnapshot{Sequence: 1, Terminal: true, Event: ActionEventDTO{Type: sdkaction.EventComplete}})
 	records := service.Snapshot().Records
 	require.Len(t, records, 1)
-	durable := records[0]
+	durable := records[0].Record
 	require.Equal(t, "succeeded", durable.Task.State)
 	require.NoError(t, service.ClearHistory())
 	require.Empty(t, service.Snapshot().Records)
@@ -218,7 +218,7 @@ func TestActivitySeparatesUnavailableResultFromKnownSuccess(t *testing.T) {
 	service := newRecorderTestService(t)
 	rejected := make(chan error, 2)
 	recorder := NewRecorder(service, func(_ string, _ string, err error, _ bool) { rejected <- err })
-	recording, err := recorder.Begin("alpha", resourcev2.ActionRequest{}, nil, "")
+	recording, err := recorder.Begin(t.Context(), "alpha", resourcev2.ActionRequest{}, nil, "")
 	require.NoError(t, err)
 	recording.Observe(ActionSnapshot{
 		Sequence:          1,

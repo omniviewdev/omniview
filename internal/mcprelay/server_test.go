@@ -17,6 +17,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
@@ -66,12 +68,13 @@ type recordedCall struct {
 }
 
 type fakeTools struct {
-	mu        sync.Mutex
-	plugins   map[string]tools.PluginTools
-	listeners []func()
-	callErr   error
-	callHook  func(context.Context) error
-	calls     []recordedCall
+	mu         sync.Mutex
+	plugins    map[string]tools.PluginTools
+	listeners  []func()
+	callErr    error
+	callResult *sdktools.Result
+	callHook   func(context.Context) error
+	calls      []recordedCall
 }
 
 func (f *fakeTools) OnPluginInit(string, config.PluginMeta) {}
@@ -94,23 +97,32 @@ func (f *fakeTools) ListAll() map[string]tools.PluginTools {
 	return out
 }
 
-func (f *fakeTools) CallTool(ctx context.Context, pluginID string, connection *sdktypes.Connection, name string, arguments json.RawMessage) (*sdktools.Result, error) {
+func (f *fakeTools) CallTool(ctx context.Context, pluginID string, connection *sdktypes.Connection, name string, arguments json.RawMessage) (tools.CallResult, error) {
+	if err := ctx.Err(); err != nil {
+		return tools.CallResult{}, err
+	}
 	f.mu.Lock()
 	f.calls = append(f.calls, recordedCall{pluginID: pluginID, connection: connection, name: name, arguments: arguments})
-	callErr, hook := f.callErr, f.callHook
+	callErr, result, hook := f.callErr, f.callResult, f.callHook
 	f.mu.Unlock()
+	reply := tools.CallResult{Dispatched: true}
 	if hook != nil {
 		if err := hook(ctx); err != nil {
-			return nil, err
+			return reply, err
 		}
 	}
 	if callErr != nil {
-		return nil, callErr
+		return reply, callErr
 	}
-	if name == "ping" {
-		return sdktools.JSONResult(map[string]any{"pong": true})
+	switch {
+	case result != nil:
+		reply.Result = result
+	case name == "ping":
+		reply.Result, callErr = sdktools.JSONResult(map[string]any{"pong": true})
+	default:
+		reply.Result = sdktools.TextResult("done " + name)
 	}
-	return sdktools.TextResult("done " + name), nil
+	return reply, callErr
 }
 
 func (f *fakeTools) OnChange(fn func()) { f.listeners = append(f.listeners, fn) }
@@ -202,12 +214,15 @@ func (f *fakeConnections) GetConnection(_ context.Context, pluginID, connectionI
 // ---- harness ----
 
 type harness struct {
-	relay   *Relay
-	service *ServiceWrapper
-	tools   *fakeTools
-	store   *memoryStore
-	url     string
-	token   string
+	relay       *Relay
+	service     *ServiceWrapper
+	settingsCtx context.Context
+	tools       *fakeTools
+	store       *memoryStore
+	url         string
+	token       string
+	presenter   *controlledConsent
+	activity    *hostactivity.Service
 }
 
 func newHarness(t *testing.T) *harness {
@@ -231,19 +246,25 @@ func newHarness(t *testing.T) *harness {
 		"kubernetes": {{ID: "prod", Name: "Production"}, {ID: "test", Name: "Test cluster"}},
 	}}
 	store := &memoryStore{}
-	relay := New(Options{Log: logging.NewNop(), Store: store, Tools: fakeTools, Connections: connections, Version: "test", ShowConfirmation: func() error { return nil }})
+	presenter := newControlledConsent()
+	activity := newRelayActivity(t)
+	relay := New(Options{
+		Log: logging.NewNop(), Store: store, Tools: fakeTools, Connections: connections, Version: "test",
+		Broker: actions.NewBroker(withSettingsApproval(presenter)), Recorder: actions.NewAgentRecorder(activity),
+	})
 	relay.listenAddr = "127.0.0.1:0"
-	service := &ServiceWrapper{Relay: relay}
+	service, settingsCtx := testSettingsService(t, relay)
 
 	require.NoError(t, relay.loadConfig())
-	require.NoError(t, service.SetToolOverride(Scope{}, "alpha_ping", ToolOverride{Enabled: new(true)}))
-	require.NoError(t, service.SetToolOverride(Scope{}, "kubernetes_list_namespaces", ToolOverride{Enabled: new(true)}))
-	require.NoError(t, service.SetEnabled(true))
+	require.NoError(t, service.SetToolOverride(settingsCtx, Scope{}, "alpha_ping", ToolOverride{Enabled: new(true)}))
+	require.NoError(t, service.SetToolOverride(settingsCtx, Scope{}, "kubernetes_list_namespaces", ToolOverride{Enabled: new(true)}))
+	require.NoError(t, service.SetEnabled(settingsCtx, true))
 	t.Cleanup(relay.stopListener)
 
 	status := service.GetStatus()
 	require.True(t, status.Running, status.Error)
-	return &harness{relay: relay, service: service, tools: fakeTools, store: store, url: status.Endpoint, token: relayToken(relay)}
+	return &harness{relay: relay, service: service, settingsCtx: settingsCtx, tools: fakeTools, store: store, url: status.Endpoint,
+		token: relayToken(relay), presenter: presenter, activity: activity}
 }
 
 type bearerTransport struct{ token string }
@@ -287,6 +308,11 @@ func callText(t *testing.T, session *mcp.ClientSession, name string, args map[st
 		args = map[string]any{}
 	}
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+	return toolText(t, result, err)
+}
+
+func toolText(t *testing.T, result *mcp.CallToolResult, err error) (string, bool) {
+	t.Helper()
 	require.NoError(t, err)
 	require.NotEmpty(t, result.Content)
 	text, ok := result.Content[0].(*mcp.TextContent)
@@ -294,36 +320,12 @@ func callText(t *testing.T, session *mcp.ClientSession, name string, args map[st
 	return text.Text, result.IsError
 }
 
-// approveEach approves the next n confirmations, each once, in the order they are asked.
-func approveEach(t *testing.T, service *ServiceWrapper, n int) {
+func callTextWithConsent(t *testing.T, presenter *controlledConsent, session *mcp.ClientSession, name string, args map[string]any, allow bool) (string, bool) {
 	t.Helper()
-	go func() {
-		approved := map[string]bool{}
-		deadline := time.Now().Add(5 * time.Second)
-		for len(approved) < n && time.Now().Before(deadline) {
-			for _, pending := range service.ListPendingConfirmations() {
-				if !approved[pending.ID] {
-					approved[pending.ID] = true
-					_ = service.ResolveConfirmation(pending.ID, true)
-				}
-			}
-			time.Sleep(time.Millisecond)
-		}
-	}()
-}
-
-func approveNext(t *testing.T, service *ServiceWrapper) {
-	t.Helper()
-	go func() {
-		deadline := time.Now().Add(5 * time.Second)
-		for time.Now().Before(deadline) {
-			if pending := service.ListPendingConfirmations(); len(pending) > 0 {
-				_ = service.ResolveConfirmation(pending[0].ID, true)
-				return
-			}
-			time.Sleep(time.Millisecond)
-		}
-	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	result, err := presenter.call(ctx, t, session, &mcp.CallToolParams{Name: name, Arguments: args}, allow)
+	return toolText(t, result, err)
 }
 
 // ---- tests ----
@@ -366,15 +368,15 @@ func TestRelayListsToolsPerPolicy(t *testing.T) {
 		require.True(t, tool.Annotations.ReadOnlyHint)
 	}
 
-	require.NoError(t, h.service.ApplyPreset(Scope{}, PresetAll))
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, PresetAll))
 	require.Contains(t, toolNames(t, session), "kubernetes_delete_resource")
 
-	require.NoError(t, h.service.SetToolOverride(Scope{}, "kubernetes_list_namespaces", ToolOverride{Enabled: new(false)}))
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "kubernetes_list_namespaces", ToolOverride{Enabled: new(false)}))
 	require.NotContains(t, toolNames(t, session), "kubernetes_list_namespaces")
 
-	require.NoError(t, h.service.SetPluginEnabled("alpha", false))
+	require.NoError(t, h.service.SetPluginEnabled(h.settingsCtx, "alpha", false))
 	require.NotContains(t, toolNames(t, session), "alpha_ping")
-	require.NoError(t, h.service.SetPluginEnabled("alpha", true))
+	require.NoError(t, h.service.SetPluginEnabled(h.settingsCtx, "alpha", true))
 	require.Contains(t, toolNames(t, session), "alpha_ping")
 
 	// Config survives a reload from the store.
@@ -403,7 +405,7 @@ func TestRelayListsResourceGroupsForDisconnectedProfile(t *testing.T) {
 		}
 	}
 	require.Contains(t, names, "kubernetes_list_connections")
-	require.NoError(t, h.service.SetPluginEnabled("kubernetes", false))
+	require.NoError(t, h.service.SetPluginEnabled(h.settingsCtx, "kubernetes", false))
 	for _, tool := range resourceGroupTools("kubernetes", "kubernetes") {
 		require.NotContains(t, toolNames(t, session), tool.MCPName)
 	}
@@ -412,6 +414,7 @@ func TestRelayListsResourceGroupsForDisconnectedProfile(t *testing.T) {
 type lazyCatalogProvider struct {
 	*generatedNativeSource
 	catalogMu sync.Mutex
+	actionErr error
 	started   atomic.Bool
 	starts    atomic.Int32
 }
@@ -462,91 +465,114 @@ func (p *lazyCatalogProvider) GetConnectionStatus(context.Context, string) (sdkt
 	return sdktypes.ConnectionStatus{Status: status, Connection: &sdktypes.Connection{ID: "route-a", Name: "Disconnected cluster"}}, nil
 }
 
-func TestRelayResourceGroupsStartNativeConnectionAndConfirm(t *testing.T) {
+func (p *lazyCatalogProvider) GetActions(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
+	p.catalogMu.Lock()
+	defer p.catalogMu.Unlock()
+	return p.generatedNativeSource.GetActions(ctx, route, typ)
+}
+
+func (p *lazyCatalogProvider) Action(ctx context.Context, req resourcev2.ActionRequest) (resourcev2.Value, error) {
+	p.catalogMu.Lock()
+	defer p.catalogMu.Unlock()
+	if p.actionErr != nil {
+		p.actionCalls++
+		return resourcev2.Value{}, p.actionErr
+	}
+	return p.generatedNativeSource.Action(ctx, req)
+}
+
+func (p *lazyCatalogProvider) completedActions() int {
+	p.catalogMu.Lock()
+	defer p.catalogMu.Unlock()
+	return p.actionCalls
+}
+
+func newNativeRelayHarness(t *testing.T, source *generatedNativeSource) (*harness, *lazyCatalogProvider, func()) {
+	t.Helper()
 	state := appstate.NewTestService(t)
 	epoch, err := resourcev2.NewCatalogBindingEpoch()
 	require.NoError(t, err)
-	provider := &lazyCatalogProvider{generatedNativeSource: &generatedNativeSource{epoch: epoch, revision: "one", actions: true}}
+	source.epoch, source.revision = epoch, "one"
+	provider := &lazyCatalogProvider{generatedNativeSource: source}
 	authority := NewAuthority()
 	ctrl := resource.NewController(logging.NewNop(), nil, state.PluginStore, invocation.NewBoundary(authority))
 	ctrl.Run(context.Background())
 	require.NoError(t, ctrl.OnPluginStart("alpha", config.PluginMeta{}, plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": provider}})))
-	t.Cleanup(func() {
-		require.NoError(t, ctrl.OnPluginStop("alpha", config.PluginMeta{}))
-		require.NoError(t, ctrl.(interface{ ServiceShutdown() error }).ServiceShutdown())
-	})
+	stopPlugin := sync.OnceFunc(func() { require.NoError(t, ctrl.OnPluginStop("alpha", config.PluginMeta{})) })
+	shutdown, ok := ctrl.(interface{ ServiceShutdown() error })
+	require.True(t, ok)
+	t.Cleanup(func() { require.NoError(t, shutdown.ServiceShutdown()) })
+	t.Cleanup(stopPlugin)
+
 	toolController := &fakeTools{plugins: map[string]tools.PluginTools{}}
-	relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Tools: toolController, Connections: ctrl, Authority: authority, Version: "test", ShowConfirmation: func() error { return nil }})
+	presenter := newControlledConsent()
+	activity := newRelayActivity(t)
+	relay := New(Options{
+		Log: logging.NewNop(), Store: &memoryStore{}, Tools: toolController, Connections: ctrl, Authority: authority,
+		Version: "test", Broker: actions.NewBroker(withSettingsApproval(presenter)), Recorder: actions.NewAgentRecorder(activity),
+	})
 	relay.listenAddr = "127.0.0.1:0"
-	service := &ServiceWrapper{Relay: relay}
+	service, settingsCtx := testSettingsService(t, relay)
 	require.NoError(t, relay.loadConfig())
-	require.NoError(t, service.SetEnabled(true))
-	require.NoError(t, service.SetToolOverride(Scope{}, "alpha_resource_read", ToolOverride{Confirm: new(true)}))
-	require.NoError(t, service.SetToolOverride(Scope{}, "alpha_resource_discover", ToolOverride{Confirm: new(true)}))
-	t.Cleanup(relay.stopListener)
-	h := &harness{relay: relay, service: service, url: service.GetStatus().Endpoint, token: relayToken(relay)}
+	require.NoError(t, service.SetEnabled(settingsCtx, true))
+	t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
+	return &harness{relay: relay, service: service, settingsCtx: settingsCtx, url: service.GetStatus().Endpoint, token: relayToken(relay),
+		presenter: presenter, activity: activity}, provider, stopPlugin
+}
+
+func TestRelayResourceGroupsStartNativeConnectionAndConfirm(t *testing.T) {
+	h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true})
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_resource_read", ToolOverride{Confirm: new(true)}))
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_resource_discover", ToolOverride{Confirm: new(true)}))
+	presenter := h.presenter
 	session := h.connect(t, nil)
 	require.Contains(t, toolNames(t, session), "alpha_resource_discover")
 	require.Contains(t, toolNames(t, session), "alpha_resource_read")
 	require.False(t, provider.started.Load())
-	type outcome struct {
-		result *mcp.CallToolResult
-		err    error
-	}
-	done := make(chan outcome, 1)
-	go func() {
-		result, callErr := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "alpha_resource_read", Arguments: map[string]any{"connection_id": "route-a", "operation": "enumerate", "resource_type": "opaque/items", "arguments": map[string]any{"limit": 1}}})
-		done <- outcome{result, callErr}
-	}()
-	var pending []PendingConfirmation
-	require.Eventually(t, func() bool {
-		pending = service.ListPendingConfirmations()
-		return len(pending) == 1
-	}, 5*time.Second, 10*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	done := asyncRelayTool(ctx, session, &mcp.CallToolParams{
+		Name: "alpha_resource_read", Arguments: map[string]any{"connection_id": "route-a", "operation": "enumerate",
+			"resource_type": "opaque/items", "arguments": map[string]any{"limit": 1}},
+	})
+	group := presenter.next(t)
 	require.Zero(t, provider.starts.Load(), "connection must remain stopped until consent")
-	require.Equal(t, "route-a", pending[0].ConnectionID)
-	firstID := pending[0].ID
-	require.NoError(t, service.ResolveConfirmation(firstID, true))
-	require.Eventually(t, func() bool {
-		pending = service.ListPendingConfirmations()
-		return len(pending) == 1 && pending[0].ID != firstID
-	}, 5*time.Second, 10*time.Millisecond)
+	require.Equal(t, "route-a", group.request.ConnectionID)
+	require.Empty(t, group.request.Target.ResourceType)
+	require.Contains(t, group.request.Message, "does not approve an exact resource operation")
+	group.decide <- true
+
+	exact := presenter.next(t)
 	require.EqualValues(t, 1, provider.starts.Load(), "exact-target consent follows live discovery")
-	require.Equal(t, "route-a", pending[0].ConnectionID)
-	require.NoError(t, service.ResolveConfirmation(pending[0].ID, true))
-	select {
-	case call := <-done:
-		require.NoError(t, call.err)
-		require.False(t, call.result.IsError)
-		payload, err := json.Marshal(call.result.StructuredContent)
-		require.NoError(t, err)
-		require.Contains(t, string(payload), "opaque/items")
-		require.Contains(t, string(payload), "18446744073709551615")
-	case <-time.After(10 * time.Second):
-		t.Fatal("grouped enumerate call did not finish")
-	}
+	require.NotEqual(t, group.request.ID, exact.request.ID, "the group decision cannot also approve the exact resource")
+	require.NotEmpty(t, exact.request.SessionID)
+	require.Equal(t, group.request.SessionID, exact.request.SessionID)
+	require.Equal(t, group.request.InvocationID, exact.request.InvocationID)
+	require.Equal(t, "route-a", exact.request.ConnectionID)
+	require.Equal(t, "opaque/items", exact.request.Target.ResourceType)
+	require.NotEmpty(t, exact.request.Generation)
+	require.JSONEq(t, `{"limit":1}`, exact.request.ArgumentsJSON)
+	exact.decide <- true
+
+	call := receiveRelay(t, done)
+	require.NoError(t, call.err)
+	require.False(t, call.result.IsError)
+	payload, err := json.Marshal(call.result.StructuredContent)
+	require.NoError(t, err)
+	require.Contains(t, string(payload), "opaque/items")
+	require.Contains(t, string(payload), "18446744073709551615")
 	require.True(t, provider.started.Load())
 	require.EqualValues(t, 1, provider.starts.Load())
-	go func() {
-		result, callErr := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "alpha_resource_discover", Arguments: map[string]any{"connection_id": "route-a", "operation": "catalog", "arguments": map[string]any{}}})
-		done <- outcome{result, callErr}
-	}()
-	require.Eventually(t, func() bool {
-		pending = service.ListPendingConfirmations()
-		return len(pending) == 1
-	}, 5*time.Second, 10*time.Millisecond)
-	require.NoError(t, service.ResolveConfirmation(pending[0].ID, true))
-	select {
-	case call := <-done:
-		require.NoError(t, call.err)
-		require.False(t, call.result.IsError)
-		payload, err := json.Marshal(call.result.StructuredContent)
-		require.NoError(t, err)
-		require.Contains(t, string(payload), "opaque/items")
-		require.Contains(t, string(payload), `"operation":"enumerate"`)
-	case <-time.After(10 * time.Second):
-		t.Fatal("grouped catalog call did not finish")
-	}
+
+	result, err := presenter.call(ctx, t, session, &mcp.CallToolParams{
+		Name: "alpha_resource_discover", Arguments: map[string]any{"connection_id": "route-a", "operation": "catalog", "arguments": map[string]any{}},
+	}, true)
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	payload, err = json.Marshal(result.StructuredContent)
+	require.NoError(t, err)
+	require.Contains(t, string(payload), "opaque/items")
+	require.Contains(t, string(payload), `"operation":"enumerate"`)
 }
 
 func TestRelayNotifiesToolListChanges(t *testing.T) {
@@ -556,7 +582,7 @@ func TestRelayNotifiesToolListChanges(t *testing.T) {
 		ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) { changed <- struct{}{} },
 	})
 	_ = toolNames(t, session)
-	require.NoError(t, h.service.ApplyPreset(Scope{}, PresetAll))
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, PresetAll))
 	select {
 	case <-changed:
 	case <-time.After(5 * time.Second):
@@ -572,8 +598,8 @@ func TestRelayConnectionPolicyAndConfirmation(t *testing.T) {
 	fake.shown = map[string]string{"kubernetes/prod": "Live", "kubernetes/test": "Staging"}
 	session := h.connect(t, nil)
 
-	require.NoError(t, h.service.ApplyPreset(Scope{"kubernetes", "prod"}, PresetReadOnly))
-	require.NoError(t, h.service.ApplyPreset(Scope{"kubernetes", "test"}, PresetAll))
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{"kubernetes", "prod"}, PresetReadOnly))
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{"kubernetes", "test"}, PresetAll))
 	require.Contains(t, toolNames(t, session), "kubernetes_delete_resource")
 
 	text, isError := callText(t, session, "kubernetes_delete_resource", map[string]any{"connection_id": "prod", "name": "cm"})
@@ -588,18 +614,8 @@ func TestRelayConnectionPolicyAndConfirmation(t *testing.T) {
 	require.True(t, isError)
 	require.Contains(t, text, "unknown connection ghost")
 
-	// Destructive tools need confirmation: approve from a goroutine.
-	go func() {
-		for {
-			pending := h.service.ListPendingConfirmations()
-			if len(pending) > 0 {
-				_ = h.service.ResolveConfirmation(pending[0].ID, true)
-				return
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	}()
-	text, isError = callText(t, session, "kubernetes_delete_resource", map[string]any{"connection_id": "test", "name": "cm"})
+	require.Empty(t, h.presenter.shown, "blocked and invalid routes must not prompt")
+	text, isError = callTextWithConsent(t, h.presenter, session, "kubernetes_delete_resource", map[string]any{"connection_id": "test", "name": "cm"}, true)
 	require.False(t, isError, text)
 	require.Equal(t, "done delete_resource", text)
 	call := h.tools.lastCall()
@@ -608,34 +624,24 @@ func TestRelayConnectionPolicyAndConfirmation(t *testing.T) {
 	require.Equal(t, "Test cluster", call.connection.Name, "the plugin's tool is given the connection as its source names it")
 	require.JSONEq(t, `{"name":"cm"}`, string(call.arguments), "connection_id is stripped")
 
-	// Denied.
-	denied := make(chan PendingConfirmation, 1)
-	go func() {
-		for {
-			pending := h.service.ListPendingConfirmations()
-			if len(pending) > 0 {
-				denied <- pending[0]
-				_ = h.service.ResolveConfirmation(pending[0].ID, false)
-				return
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	}()
-	text, isError = callText(t, session, "kubernetes_delete_resource", map[string]any{"connection_id": "test", "name": "cm"})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := asyncRelayTool(ctx, session, &mcp.CallToolParams{
+		Name: "kubernetes_delete_resource", Arguments: map[string]any{"connection_id": "test", "name": "cm"},
+	})
+	denied := h.presenter.next(t)
+	require.Equal(t, "kubernetes_delete_resource", denied.request.MCPName)
+	require.Equal(t, "Staging", denied.request.ConnectionName)
+	denied.decide <- false
+	reply := receiveRelay(t, done)
+	text, isError = toolText(t, reply.result, reply.err)
 	require.True(t, isError)
 	require.Equal(t, "the user denied this call", text)
-	deniedRequest := <-denied
-	require.Equal(t, "kubernetes_delete_resource", deniedRequest.MCPName)
-	require.Equal(t, "Staging", deniedRequest.ConnectionName)
 
 	// A false custom hint/override cannot suppress required conservative consent.
-	require.NoError(t, h.service.SetToolOverride(Scope{"kubernetes", "test"}, "kubernetes_delete_resource", ToolOverride{Confirm: new(false)}))
-	approveNext(t, h.service)
-	text, isError = callText(t, session, "kubernetes_delete_resource", map[string]any{"connection_id": "test", "name": "cm2"})
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{"kubernetes", "test"}, "kubernetes_delete_resource", ToolOverride{Confirm: new(false)}))
+	text, isError = callTextWithConsent(t, h.presenter, session, "kubernetes_delete_resource", map[string]any{"connection_id": "test", "name": "cm2"}, true)
 	require.False(t, isError, text)
-	require.Empty(t, h.service.ListPendingConfirmations())
-
-	require.ErrorContains(t, h.service.ResolveConfirmation("nope", true), "no pending confirmation")
 }
 
 func TestRelayListConnectionsHonoursAccess(t *testing.T) {
@@ -657,7 +663,7 @@ func TestRelayListConnectionsHonoursAccess(t *testing.T) {
 	require.Contains(t, listing.Connections[0].EnabledTools, "kubernetes_resource_discover")
 	require.NotContains(t, listing.Connections[0].EnabledTools, "kubernetes_delete_resource")
 
-	require.NoError(t, h.service.SetConnectionAccess("kubernetes", "prod", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "prod", AccessBlocked))
 	text, _ = callText(t, session, "kubernetes_list_connections", nil)
 	require.NoError(t, json.Unmarshal([]byte(text), &listing))
 	require.Len(t, listing.Connections, 1)
@@ -667,15 +673,13 @@ func TestRelayListConnectionsHonoursAccess(t *testing.T) {
 	require.True(t, isError)
 	require.Contains(t, text, "not permitted")
 
-	approveNext(t, h.service)
-	text, isError = callText(t, session, "kubernetes_list_namespaces", map[string]any{"connection_id": "test"})
+	text, isError = callTextWithConsent(t, h.presenter, session, "kubernetes_list_namespaces", map[string]any{"connection_id": "test"}, true)
 	require.False(t, isError, text)
 
 	// Plugin-scoped tool with structured content.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	approveNext(t, h.service)
-	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "alpha_ping"})
+	result, err := h.presenter.call(ctx, t, session, &mcp.CallToolParams{Name: "alpha_ping"}, true)
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 	require.Equal(t, map[string]any{"pong": true}, result.StructuredContent)
@@ -697,15 +701,15 @@ func TestRelayViewsAndPresets(t *testing.T) {
 	require.Empty(t, byName["kubernetes_list_namespaces"].ConnectionID)
 	require.False(t, byName["kubernetes_delete_resource"].Enabled)
 	require.True(t, byName["kubernetes_delete_resource"].Confirm)
-	require.Equal(t, "default", byName["kubernetes_delete_resource"].ConfirmSource)
+	require.Equal(t, "required", byName["kubernetes_delete_resource"].ConfirmSource)
 	require.True(t, byName["kubernetes_list_connections"].BuiltIn)
 
 	connectionViews, err := h.service.ListTools(Scope{"kubernetes", "prod"})
 	require.NoError(t, err)
 	require.Equal(t, "inherited", connectionViews[0].EnabledSource)
 
-	require.NoError(t, h.service.SetToolOverride(Scope{}, "kubernetes_delete_resource", ToolOverride{Enabled: new(true)}))
-	require.NoError(t, h.service.SaveUserPreset("Ops"))
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "kubernetes_delete_resource", ToolOverride{Enabled: new(true)}))
+	require.NoError(t, h.service.SaveUserPreset(h.settingsCtx, "Ops"))
 	presets := h.service.ListPresets()
 	require.Equal(t, "Ops", presets[3].Name)
 	require.Equal(t, "Ops", h.service.GetConfig().GlobalPreset)
@@ -719,7 +723,7 @@ func TestRelayViewsAndPresets(t *testing.T) {
 	require.True(t, policies[0].EffectiveAccess)
 	require.Equal(t, "Ops", policies[0].EffectivePreset)
 
-	require.ErrorContains(t, h.service.DeleteUserPreset("Ops"), "in use")
+	require.ErrorContains(t, h.service.DeleteUserPreset(h.settingsCtx, "Ops"), "in use")
 	require.ErrorContains(t, h.service.SetPort(80), "port must be")
 	require.ErrorContains(t, h.service.ListToolsErr(Scope{PluginID: "kubernetes"}), "scope needs")
 }
@@ -731,7 +735,7 @@ func (s *ServiceWrapper) ListToolsErr(scope Scope) error {
 
 func TestRelayDisableStopsListener(t *testing.T) {
 	h := newHarness(t)
-	require.NoError(t, h.service.SetEnabled(false))
+	require.NoError(t, h.service.SetEnabled(h.settingsCtx, false))
 	status := h.service.GetStatus()
 	require.False(t, status.Running)
 	require.False(t, status.Enabled)
@@ -795,12 +799,14 @@ func TestRelayHTTPUsesHostControllerRoutesAndPreservesIntegers(t *testing.T) {
 	connections := &fakeConnections{connections: map[string][]sdktypes.Connection{
 		"arithmetic": {{ID: "prod", Name: "Production"}},
 	}}
-	relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Tools: ctrl, Connections: connections, Version: "test", ShowConfirmation: func() error { return nil }})
+	presenter := newControlledConsent()
+	relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Tools: ctrl, Connections: connections,
+		Version: "test", Broker: actions.NewBroker(withSettingsApproval(presenter))})
 	relay.listenAddr = "127.0.0.1:0"
-	service := &ServiceWrapper{Relay: relay}
+	service, settingsCtx := testSettingsService(t, relay)
 	require.NoError(t, relay.loadConfig())
-	require.NoError(t, service.ApplyPreset(Scope{}, PresetAll))
-	require.NoError(t, service.SetEnabled(true))
+	require.NoError(t, service.ApplyPreset(settingsCtx, Scope{}, PresetAll))
+	require.NoError(t, service.SetEnabled(settingsCtx, true))
 	t.Cleanup(relay.stopListener)
 	h := &harness{url: service.GetStatus().Endpoint, token: relayToken(relay)}
 	session := h.connect(t, nil)
@@ -810,8 +816,7 @@ func TestRelayHTTPUsesHostControllerRoutesAndPreservesIntegers(t *testing.T) {
 			if scope == "connection" {
 				args[connectionIDArg] = "prod"
 			}
-			approveNext(t, service)
-			text, failed := callText(t, session, "arithmetic_"+scope+"_next", args)
+			text, failed := callTextWithConsent(t, presenter, session, "arithmetic_"+scope+"_next", args, true)
 			require.False(t, failed, text)
 			require.Equal(t, "9007199254740994", text)
 		})
@@ -892,7 +897,7 @@ func TestScopedCustomToolReadinessUsesNativeState(t *testing.T) {
 func TestActualHTTPRejectsMalformedArgumentsBeforeRoutingRemarshal(t *testing.T) {
 	h := newHarness(t)
 	const name = "kubernetes_delete_resource"
-	require.NoError(t, h.service.SetToolOverride(Scope{}, name, ToolOverride{Enabled: new(true)}))
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, name, ToolOverride{Enabled: new(true)}))
 	session := h.connect(t, nil)
 	require.Contains(t, toolNames(t, session), name)
 
@@ -910,16 +915,15 @@ func TestActualHTTPRejectsMalformedArgumentsBeforeRoutingRemarshal(t *testing.T)
 		require.Error(t, err, raw)
 		require.NoError(t, ctx.Err(), "invalid wire arguments must be rejected without waiting for consent")
 	}
-	require.Empty(t, h.service.ListPendingConfirmations())
+	require.Empty(t, h.presenter.shown)
 	h.tools.mu.Lock()
 	calls := len(h.tools.calls)
 	h.tools.mu.Unlock()
 	require.Zero(t, calls)
 
-	approveNext(t, h.service)
-	result, err := session.CallTool(ctx, &mcp.CallToolParams{
+	result, err := h.presenter.call(ctx, t, session, &mcp.CallToolParams{
 		Name: name, Arguments: json.RawMessage(`{"connection_id":"test","name":"\ud83d\udc31 \ufffd"}`),
-	})
+	}, true)
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 	require.JSONEq(t, `{"name":"🐱 �"}`, string(h.tools.lastCall().arguments))
@@ -948,7 +952,7 @@ func TestBuiltinFencesResultAfterPolicyRevocation(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("builtin did not enter native listing")
 	}
-	require.NoError(t, h.service.SetConnectionAccess("kubernetes", "prod", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "prod", AccessBlocked))
 	unblock()
 	select {
 	case got := <-done:
@@ -983,8 +987,8 @@ func TestShutdownBoundsBlockedSessionClose(t *testing.T) {
 
 func TestSaveGlobalPresetDoesNotPromoteConnectionGrant(t *testing.T) {
 	h := newHarness(t)
-	require.NoError(t, h.service.SetToolOverride(Scope{"kubernetes", "prod"}, "kubernetes_delete_resource", ToolOverride{Enabled: new(true)}))
-	require.NoError(t, h.service.SaveUserPreset("GlobalOnly"))
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{"kubernetes", "prod"}, "kubernetes_delete_resource", ToolOverride{Enabled: new(true)}))
+	require.NoError(t, h.service.SaveUserPreset(h.settingsCtx, "GlobalOnly"))
 	h.relay.mu.Lock()
 	saved := h.relay.cfg.UserPresets["GlobalOnly"]
 	h.relay.mu.Unlock()
@@ -995,8 +999,8 @@ func TestSaveGlobalPresetDoesNotPromoteConnectionGrant(t *testing.T) {
 func TestGeneratedViewUsesSelectedScopePolicy(t *testing.T) {
 	h := newHarness(t)
 	const name = "resource_route_policy"
-	require.NoError(t, h.service.SetToolOverride(Scope{}, name, ToolOverride{Enabled: new(false), Confirm: new(false)}))
-	require.NoError(t, h.service.SetToolOverride(Scope{"kubernetes", "prod"}, name, ToolOverride{Enabled: new(true), Confirm: new(true)}))
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, name, ToolOverride{Enabled: new(false), Confirm: new(false)}))
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{"kubernetes", "prod"}, name, ToolOverride{Enabled: new(true), Confirm: new(true)}))
 	h.relay.mu.Lock()
 	h.relay.catalog = append(h.relay.catalog, ToolInfo{
 		MCPName: name, PluginID: "kubernetes", Scope: ScopeConnection, Status: StatusOK, ReadOnly: true,
@@ -1064,8 +1068,11 @@ func TestActualHTTPDeleteCancelsPendingConsentBeforeSDKDrain(t *testing.T) {
 			Name: "kubernetes_list_namespaces", Arguments: map[string]any{"connection_id": "prod"},
 		})
 	}()
-	require.Eventually(t, func() bool { return len(h.service.ListPendingConfirmations()) == 1 }, 5*time.Second, time.Millisecond)
-	pending := h.service.ListPendingConfirmations()[0]
+	pending := h.presenter.next(t)
+	require.Equal(t, "exact", pending.request.Stage)
+	require.Equal(t, "list_namespaces", pending.request.Target.Action)
+	require.Equal(t, string(sdkaction.EffectRead), pending.request.Effect)
+	require.True(t, pending.request.ProviderDeclared, "a custom read claim is not a host classification")
 	sessionID := ""
 	for native := range h.relay.server.Sessions() {
 		sessionID = native.ID()
@@ -1084,7 +1091,7 @@ func TestActualHTTPDeleteCancelsPendingConsentBeforeSDKDrain(t *testing.T) {
 	require.NoError(t, err)
 	rejected.Body.Close()
 	require.Equal(t, http.StatusBadRequest, rejected.StatusCode)
-	require.Len(t, h.service.ListPendingConfirmations(), 1, "rejected selector must not enter SDK drain")
+	require.NoError(t, pending.ctx.Err(), "rejected selector must not revoke pending consent")
 	request, err := http.NewRequestWithContext(deleteCtx, http.MethodDelete, h.url, nil)
 	require.NoError(t, err)
 	request.Header.Set("Authorization", "Bearer "+h.token)
@@ -1100,8 +1107,8 @@ func TestActualHTTPDeleteCancelsPendingConsentBeforeSDKDrain(t *testing.T) {
 		}
 		deleteDone <- err
 	}()
-	require.Eventually(t, func() bool { return len(h.service.ListPendingConfirmations()) == 0 }, 3*time.Second, time.Millisecond)
-	require.Error(t, h.service.ResolveConfirmation(pending.ID, true), "DELETE must make late approval impossible")
+	receiveRelay(t, pending.ctx.Done())
+	pending.decide <- true // A reply after close-start must not reach dispatch.
 	select {
 	case err := <-deleteDone:
 		require.NoError(t, err)
@@ -1133,8 +1140,7 @@ func TestActualHTTPNativeFailureIsSafeToolErrorNotCancellation(t *testing.T) {
 	h.tools.mu.Lock()
 	h.tools.callErr = errors.New("private native diagnostic")
 	h.tools.mu.Unlock()
-	approveNext(t, h.service)
-	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "alpha_ping", Arguments: map[string]any{}})
+	result, err := h.presenter.call(t.Context(), t, session, &mcp.CallToolParams{Name: "alpha_ping", Arguments: map[string]any{}}, true)
 	require.NoError(t, err, "authority cleanup cancellation must not replace a native error")
 	require.True(t, result.IsError)
 	require.Len(t, result.Content, 1)
@@ -1144,8 +1150,7 @@ func TestActualHTTPNativeFailureIsSafeToolErrorNotCancellation(t *testing.T) {
 	h.tools.callErr = nil
 	h.tools.mu.Unlock()
 	require.Equal(t, 1, firstCalls, "regression must reach real provider dispatch")
-	approveNext(t, h.service)
-	next, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "alpha_ping", Arguments: map[string]any{}})
+	next, err := h.presenter.call(t.Context(), t, session, &mcp.CallToolParams{Name: "alpha_ping", Arguments: map[string]any{}}, true)
 	require.NoError(t, err, "a provider error must not retire the actual MCP session")
 	require.False(t, next.IsError)
 	require.Equal(t, map[string]any{"pong": true}, next.StructuredContent)
@@ -1166,14 +1171,10 @@ func TestActualHTTPCallerCancellationStillCancelsNativeWork(t *testing.T) {
 		return ctx.Err()
 	}
 	h.tools.mu.Unlock()
-	approveNext(t, h.service)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	done := make(chan error, 1)
-	go func() {
-		_, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "alpha_ping", Arguments: map[string]any{}})
-		done <- err
-	}()
+	done := asyncRelayTool(ctx, session, &mcp.CallToolParams{Name: "alpha_ping", Arguments: map[string]any{}})
+	h.presenter.next(t).decide <- true
 	select {
 	case <-entered:
 	case <-time.After(5 * time.Second):
@@ -1181,8 +1182,8 @@ func TestActualHTTPCallerCancellationStillCancelsNativeWork(t *testing.T) {
 	}
 	cancel()
 	select {
-	case err := <-done:
-		require.Error(t, err)
+	case reply := <-done:
+		require.Error(t, reply.err)
 	case <-time.After(time.Second):
 		t.Fatal("caller cancellation did not end the RPC")
 	}
@@ -1202,6 +1203,12 @@ func (s *laneHTTPConnections) ObserveCatalog(
 	ctx context.Context, pluginID string, route resourcev2.AccessRoute,
 ) (resourcev2.Catalog, resource.Observation, error) {
 	return s.observer.ObserveCatalog(ctx, pluginID, route)
+}
+
+func (s *laneHTTPConnections) ObserveActions(
+	ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string,
+) ([]sdkaction.Descriptor, actions.ActionObservation, error) {
+	return s.observer.ObserveActions(ctx, pluginID, route, typ)
 }
 
 func (s *laneHTTPConnections) ResolveToolTarget(
@@ -1270,22 +1277,22 @@ func TestResourceReadLanesAndConsentThroughHTTP(t *testing.T) {
 	require.Equal(t, "cpu", metricResult.Results[0].CurrentValue.MetricID)
 	require.InDelta(t, 0.25, metricResult.Results[0].CurrentValue.Value, 1e-10)
 	action := findGenerated(t, tools, "route-a", "resource.Action")
-	require.NoError(t, h.service.SetToolOverride(Scope{}, "fixture_resource_action", ToolOverride{Enabled: new(true)}))
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "fixture_resource_action", ToolOverride{Enabled: new(true)}))
 	input := map[string]any{
 		"kind": "map", "value": map[string]any{"amount": map[string]any{"kind": "int64", "value": "7"}},
 	}
 	// The group asks first, and the action it resolves to asks again: consent is bound to the exact operation.
-	approveEach(t, h.service, 2)
-	result, err = session.CallTool(ctx, &mcp.CallToolParams{
+	result, err = h.presenter.call(ctx, t, session, &mcp.CallToolParams{
 		Name: "fixture_resource_action",
 		Arguments: map[string]any{
 			"connection_id": "route-a", "operation": "action", "resource_type": action.Resource.Type, "action": action.Resource.Action,
 			"arguments": map[string]any{"input": input},
 		},
-	})
+	}, true, true)
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 	require.Equal(t, 1, source.actionCalls)
+	require.Empty(t, h.activity.Snapshot().Records, "a mixed group resolving to a read must stay quiet")
 }
 
 // A person, and their own AI client, are told the name the person gave a connection wherever the relay says one: the connections it
@@ -1379,8 +1386,8 @@ func TestRelayDenialOfABlockedConnectionNamesOnlyTheIDTheClientGave(t *testing.T
 	h.relay.mu.Lock()
 	h.relay.cfg.Global.Preset = PresetAll
 	h.relay.mu.Unlock()
-	require.NoError(t, h.service.SetConnectionAccess("kubernetes", "prod", AccessBlocked))
-	require.NoError(t, h.service.SetConnectionAccess("flux", "prod", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "prod", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "flux", "prod", AccessBlocked))
 	h.relay.resync()
 	session := h.connect(t, nil)
 

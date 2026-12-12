@@ -207,7 +207,7 @@ function needsRefresh(outcome: ResourceDeleteOutcome): boolean {
   return outcome.status !== 'failed' || outcome.error.status === 404 || outcome.error.status === 409;
 }
 
-/** One question and one submission per window. The executor never receives an unconfirmed target. */
+/** One review and one submission per window. Native admission owns approval. */
 export function createResourceDeletes(notices: NoticesStore, execute = executeResourceDelete): ResourceDeletes {
   const listeners = new Set<() => void>();
   const receiptListeners = new Set<() => void>();
@@ -687,12 +687,14 @@ export function ResourceDeleteQuestion({ deletes }: { readonly deletes: Resource
   const accepted = result?.outcomes.reduce((count, outcome) => count + Number(outcome.status === 'accepted'), 0) ?? 0;
   const uncertain = result?.outcomes.some(outcome => outcome.status === 'uncertain') ?? false;
   const requestCount = targets.length === 1 ? '1 deletion request' : `${targets.length} deletion requests`;
-  const title = result ? 'Delete results' : single ? `Delete ${single.kind}?` : `Delete ${targets.length} resources?`;
+  const title = result ? 'Delete results' : `Review deletion of ${single?.kind ?? `${targets.length} resources`}`;
   const message = result
     ? result.error
       ? `Couldn’t submit deletion on ${origin.name}.`
       : `${accepted} of ${targets.length} deletion requests accepted on ${origin.name}.${uncertain ? ' Verify unknown outcomes before trying again.' : ''}`
-    : phase === 'pending' ? `Sending ${requestCount} to ${origin.name}…` : `Request permanent deletion on ${origin.name}. This cannot be undone.`;
+    : phase === 'pending'
+      ? `Waiting for ${requestCount} on ${origin.name}…`
+      : `Review the selection on ${origin.name}. Deletion requires approval in a separate native window and cannot be undone.`;
   return (
     <ConfirmDialog
       title={title}
@@ -700,7 +702,7 @@ export function ResourceDeleteQuestion({ deletes }: { readonly deletes: Resource
       tone="danger"
       data-resource-delete-phase={phase}
       message={message}
-      confirmLabel="Delete"
+      confirmLabel="Continue to approval"
       phase={phase === 'question' ? undefined : phase}
       onConfirm={deletes.confirm}
       onCancel={deletes.close}

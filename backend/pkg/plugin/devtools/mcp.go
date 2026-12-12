@@ -1,14 +1,16 @@
 package devtools
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"sync"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
@@ -57,8 +59,11 @@ func (t *Tools) reachable(pluginID string) bool {
 }
 
 // switchedOff is the answer of a tool asked about a plugin the user keeps from agents.
-func switchedOff(pluginID string) *sdktools.Result {
-	return sdktools.ErrorResult("Cannot reach %s: the user has switched this plugin off for agents.", pluginID)
+func switchedOff(pluginID string) actions.MCPHostResult {
+	return actions.MCPHostResult{
+		Result:  sdktools.ErrorResult("Cannot reach %s: the user has switched this plugin off for agents.", pluginID),
+		Outcome: sdkaction.OutcomeDenied,
+	}
 }
 
 // ID names the family.
@@ -72,11 +77,11 @@ func (t *Tools) Subscribe(changed func()) func() { return t.service.Subscribe(ch
 
 // Tools are the family's tools: none while no plugin is linked for
 // development, so an agent of a person who develops no plugin is offered none.
-func (t *Tools) Tools() []sdktools.Tool {
+func (t *Tools) Tools() []actions.MCPHostTool {
 	if !t.service.anyLinked() {
 		return nil
 	}
-	return []sdktools.Tool{
+	return []actions.MCPHostTool{
 		t.tool("dev_plugins", "List development plugins",
 			"List the plugins linked for development from a checkout: their phase (ready, starting, building, failed, stopped), "+
 				"what their source builds, the stages of their lifecycle, their last build, their problems and the actions each offers now.",
@@ -109,8 +114,8 @@ func (t *Tools) Tools() []sdktools.Tool {
 	}
 }
 
-func (t *Tools) tool(id, label, description string, effect sdkaction.Effect, params sdkaction.Schema, confirmation *sdkaction.Confirmation, run sdktools.Handler) sdktools.Tool {
-	return sdktools.Tool{
+func (t *Tools) tool(id, label, description string, effect sdkaction.Effect, params sdkaction.Schema, confirmation *sdkaction.Confirmation, run actions.MCPHostHandler) actions.MCPHostTool {
+	return actions.MCPHostTool{
 		Descriptor: sdkaction.Descriptor{
 			ID:              id,
 			Label:           label,
@@ -210,7 +215,7 @@ func decode(arguments json.RawMessage) (pluginRequest, error) {
 	return request, nil
 }
 
-func (t *Tools) list(*sdktypes.PluginContext, json.RawMessage) (*sdktools.Result, error) {
+func (t *Tools) list(context.Context, json.RawMessage) (actions.MCPHostResult, error) {
 	snapshot := t.service.List()
 	plugins := make([]Plugin, 0, len(snapshot.Plugins))
 	for _, plugin := range snapshot.Plugins {
@@ -219,7 +224,7 @@ func (t *Tools) list(*sdktypes.PluginContext, json.RawMessage) (*sdktools.Result
 		}
 	}
 	snapshot.Plugins, snapshot.Worst = plugins, order(plugins)
-	return sdktools.JSONResult(snapshot)
+	return toolAnswer(snapshot, sdkaction.OutcomeSucceeded)
 }
 
 // actionResult is the answer of an action: whether it did what it was asked,
@@ -230,38 +235,60 @@ type actionResult struct {
 	Plugin Plugin `json:"plugin"`
 }
 
-// action runs one action. An action the plugin does not offer now, or a
-// plugin that is not linked, is an error of the call; an action that ran and
-// failed (a build that did not compile) is an answer: ok is false.
-func (t *Tools) action(action Action) sdktools.Handler {
-	return func(ctx *sdktypes.PluginContext, arguments json.RawMessage) (*sdktools.Result, error) {
+// action runs one action. A failed build is a normal answer with a failed
+// native outcome, so the agent can read its diagnostics without implying success.
+func (t *Tools) action(action Action) actions.MCPHostHandler {
+	return func(ctx context.Context, arguments json.RawMessage) (actions.MCPHostResult, error) {
 		request, err := decode(arguments)
 		if err != nil {
-			return sdktools.ErrorResult("%s", err.Error()), nil
+			return toolFailure("%s", err.Error()), nil
 		}
 		if !t.reachable(request.PluginID) {
 			return switchedOff(request.PluginID), nil
 		}
 		current, err := t.service.Get(request.PluginID)
 		if err != nil {
-			return sdktools.ErrorResult("%s", summary(err.Error())), nil
+			return toolFailure("%s", summary(err.Error())), nil
 		}
 		if reason := unavailable(current, action); reason != "" {
-			return sdktools.ErrorResult("Cannot %s %s: %s", action, current.ID, reason), nil
+			return toolFailure("Cannot %s %s: %s", action, current.ID, reason), nil
 		}
-		plugin, err := t.service.Do(ctx.Context, action, request.PluginID)
-		result := actionResult{OK: err == nil, Error: "", Plugin: plugin}
-		if err != nil {
-			result.Error = summary(err.Error())
+		if err = ctx.Err(); err != nil {
+			return actions.MCPHostResult{Result: nil, Outcome: sdkaction.OutcomeCancelled}, err
 		}
-		return sdktools.JSONResult(result)
+		plugin, err := t.service.Do(ctx, action, request.PluginID)
+		return toolActionAnswer(plugin, err)
 	}
 }
 
-func (t *Tools) logs(_ *sdktypes.PluginContext, arguments json.RawMessage) (*sdktools.Result, error) {
+func toolActionAnswer(plugin Plugin, err error) (actions.MCPHostResult, error) {
+	result := actionResult{OK: err == nil, Error: "", Plugin: plugin}
+	outcome := sdkaction.OutcomeSucceeded
+	if err != nil {
+		result.Error = summary(err.Error())
+		outcome = sdkaction.OutcomeFailed
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			// The development server may have started a build or reload before
+			// the caller stopped observing it.
+			outcome = sdkaction.OutcomeUnknown
+		}
+	}
+	return toolAnswer(result, outcome)
+}
+
+func toolAnswer(answer any, outcome sdkaction.Outcome) (actions.MCPHostResult, error) {
+	result, err := sdktools.JSONResult(answer)
+	return actions.MCPHostResult{Result: result, Outcome: outcome}, err
+}
+
+func toolFailure(format string, args ...any) actions.MCPHostResult {
+	return actions.MCPHostResult{Result: sdktools.ErrorResult(format, args...), Outcome: sdkaction.OutcomeFailed}
+}
+
+func (t *Tools) logs(_ context.Context, arguments json.RawMessage) (actions.MCPHostResult, error) {
 	request, err := decode(arguments)
 	if err != nil {
-		return sdktools.ErrorResult("%s", err.Error()), nil
+		return toolFailure("%s", err.Error()), nil
 	}
 	if !t.reachable(request.PluginID) {
 		return switchedOff(request.PluginID), nil
@@ -277,9 +304,9 @@ func (t *Tools) logs(_ *sdktypes.PluginContext, arguments json.RawMessage) (*sdk
 		page, err = t.service.Logs(request.PluginID, *request.After, limit)
 	}
 	if err != nil {
-		return sdktools.ErrorResult("%s", summary(err.Error())), nil
+		return toolFailure("%s", summary(err.Error())), nil
 	}
-	return sdktools.JSONResult(page)
+	return toolAnswer(page, sdkaction.OutcomeSucceeded)
 }
 
 // problemsResult is what dev_problems answers.
@@ -289,17 +316,17 @@ type problemsResult struct {
 	Problems []devserver.Problem `json:"problems"`
 }
 
-func (t *Tools) problems(_ *sdktypes.PluginContext, arguments json.RawMessage) (*sdktools.Result, error) {
+func (t *Tools) problems(_ context.Context, arguments json.RawMessage) (actions.MCPHostResult, error) {
 	request, err := decode(arguments)
 	if err != nil {
-		return sdktools.ErrorResult("%s", err.Error()), nil
+		return toolFailure("%s", err.Error()), nil
 	}
 	if !t.reachable(request.PluginID) {
 		return switchedOff(request.PluginID), nil
 	}
 	plugin, err := t.service.Get(request.PluginID)
 	if err != nil {
-		return sdktools.ErrorResult("%s", summary(err.Error())), nil
+		return toolFailure("%s", summary(err.Error())), nil
 	}
-	return sdktools.JSONResult(problemsResult{Phase: plugin.Phase, Error: plugin.Error, Problems: plugin.Problems})
+	return toolAnswer(problemsResult{Phase: plugin.Phase, Error: plugin.Error, Problems: plugin.Problems}, sdkaction.OutcomeSucceeded)
 }

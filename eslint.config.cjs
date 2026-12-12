@@ -716,6 +716,7 @@ module.exports = [
     files: [
       'ui/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}',
       'ui-next/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}',
+      'consent-ui/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}',
       'bench/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}',
       'packages/*/src/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}',
     ],
@@ -731,7 +732,7 @@ module.exports = [
   },
   {
     ...sharedConfig,
-    files: ['ui/**/*.{ts,tsx}', 'ui-next/**/*.{ts,tsx}', 'packages/kit/{src,tokens,scripts}/**/*.{ts,tsx}'],
+    files: ['ui/**/*.{ts,tsx}', 'ui-next/**/*.{ts,tsx}', 'consent-ui/**/*.{ts,tsx}', 'packages/kit/{src,tokens,scripts}/**/*.{ts,tsx}'],
     languageOptions: {
       ...sharedConfig.languageOptions,
       parserOptions: {

@@ -7,7 +7,7 @@ import type { Subject } from './subject';
 
 export type ActivitySeverity = 'info' | 'success' | 'warning' | 'error';
 
-export type TaskState = 'starting' | 'running' | 'paused' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
+export type TaskState = 'starting' | 'running' | 'paused' | 'succeeded' | 'failed' | 'denied' | 'cancelled' | 'unknown';
 
 /** The producer's own progress: a count the producer says (strings: canonical decimals, which never pass through a double), or steps, or no measure at all. */
 export type ActivityProgress =
@@ -22,6 +22,8 @@ export type ActivityRecordLike = {
   /** RFC 3339: when the host first had the record. */
   readonly createdAt: string;
   readonly source: { readonly pluginID?: string | undefined; readonly connectionID?: string | undefined };
+  /** Immutable attribution from the host, not presentation supplied by a producer. */
+  readonly actor?: { readonly kind: 'you' } | { readonly kind: 'agent'; readonly sessionLabel: string } | undefined;
   readonly presentation: { readonly title: string; readonly message?: string | undefined; readonly progress?: ActivityProgress | undefined };
   readonly task?: { readonly state: TaskState; readonly cancellation: 'unsupported' | 'available' | 'requested' | 'acknowledged'; readonly unknownReason?: string | undefined } | undefined;
   readonly alert?: { readonly key: string; readonly state: 'firing' | 'resolved' | 'unknown'; readonly occurrences: number } | undefined;

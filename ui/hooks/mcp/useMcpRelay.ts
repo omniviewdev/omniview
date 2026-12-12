@@ -10,7 +10,6 @@ export type McpToolOverride = mcprelay.ToolOverride;
 export type McpToolView = mcprelay.ToolView;
 export type McpConnectionPolicyView = mcprelay.ConnectionPolicyView;
 export type McpPresetView = mcprelay.PresetView;
-export type McpPendingConfirmation = mcprelay.PendingConfirmation;
 
 /** What the host copies for the user. Go builds and copies the text, so it never reaches this window. */
 export type McpClientSetup = 'token' | 'claude' | 'json';

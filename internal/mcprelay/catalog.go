@@ -1,11 +1,10 @@
 package mcprelay
 
 import (
-	"bytes"
-	"encoding/json"
 	"regexp"
 	"sort"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
@@ -21,7 +20,7 @@ const (
 	StatusConflict      = "conflict"
 
 	listConnectionsTool = "list_connections"
-	connectionIDArg     = "connection_id"
+	connectionIDArg     = actions.MCPConnectionID
 )
 
 // mcpToolNamePattern is the go-sdk tool name charset.
@@ -55,6 +54,7 @@ type ToolInfo struct {
 	// These bind consent and dispatch to an admitted custom or host descriptor.
 	descriptorDigest     string
 	explicitConfirmation bool
+	confirmation         *sdkaction.Confirmation
 }
 
 // hostAuthority identifies tools whose dispatch lane is owned by the host.
@@ -62,29 +62,15 @@ func (t ToolInfo) hostAuthority() bool {
 	return t.BuiltIn || t.Resource != nil || t.Group != "" || t.Host
 }
 
-func (t ToolInfo) policyReadOnly() bool {
-	// An action's effect is provider metadata, even when its lane is hosted.
-	return t.hostAuthority() && !t.isResourceAction() && t.ReadOnly
-}
-
 func (t ToolInfo) isResourceAction() bool {
 	return t.Resource != nil && t.Resource.Operation == opResourceAction
 }
 
-func agentEligible(d sdkaction.Descriptor) bool {
-	// MCP only consumes finite results.
-	return !d.Streaming && d.AgentEligible()
-}
-
-func descriptorConfirmation(d *sdkaction.Descriptor) bool {
-	return d != nil && (d.Confirmation != nil || d.Effect == sdkaction.EffectDestructive)
-}
-
-func (t *ToolInfo) applyHints(d sdkaction.Descriptor) {
-	t.ReadOnly = d.Effect == sdkaction.EffectRead
-	t.Destructive = d.Effect == sdkaction.EffectDestructive
-	t.Idempotent = d.Idempotent
-	t.OpenWorld = d.OpenWorld
+func (t *ToolInfo) applyHints(hints actions.MCPHints) {
+	t.ReadOnly = hints.ReadOnly
+	t.Destructive = hints.Destructive
+	t.Idempotent = hints.Idempotent
+	t.OpenWorld = hints.OpenWorld
 }
 
 // BuildCatalog namespaces eligible plugin tools, injects connection_id into
@@ -111,7 +97,7 @@ func BuildCatalog(all map[string]tools.PluginTools) []ToolInfo {
 		var infos []ToolInfo
 		hasConnectionScoped := false
 		for _, d := range descriptors {
-			if !agentEligible(d) {
+			if !actions.MCPEligible(&d) {
 				continue
 			}
 			info := toolInfo(pluginID, pluginName, d)
@@ -155,7 +141,7 @@ func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor) ToolInfo {
 		ConnectionOwner: d.ConnectionOwner,
 		Status:          StatusOK,
 	}
-	info.applyHints(d)
+	info.applyHints(actions.MCPHintsForDescriptor(&d))
 	if !mcpToolNamePattern.MatchString(info.MCPName) {
 		info.Status = StatusInvalidName
 		return info
@@ -169,13 +155,13 @@ func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor) ToolInfo {
 		info.Status = StatusInvalidSchema
 		return info
 	}
-	schema, ok := objectSchema(d.ParamsSchema)
+	schema, ok := actions.MCPObjectSchema(d.ParamsSchema)
 	if !ok {
 		info.Status = StatusInvalidSchema
 		return info
 	}
 	if d.OutputSchema != nil {
-		output, valid := objectSchema(d.OutputSchema)
+		output, valid := actions.MCPObjectSchema(d.OutputSchema)
 		if !valid {
 			info.Status = StatusInvalidSchema
 			return info
@@ -188,50 +174,17 @@ func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor) ToolInfo {
 	}
 	info.InputSchema = schema
 	info.descriptorDigest = digest
-	info.explicitConfirmation = descriptorConfirmation(&d)
+	info.explicitConfirmation = actions.DescriptorRequiresConfirmation(d)
+	if d.Confirmation != nil {
+		confirmation := *d.Confirmation
+		info.confirmation = &confirmation
+	}
 	return info
-}
-
-func objectSchema(schema *sdkaction.Schema) (map[string]any, bool) {
-	raw, err := json.Marshal(schema)
-	if err != nil {
-		return nil, false
-	}
-	var projected map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if decoder.Decode(&projected) != nil || !mcpSchemaNumbersSupported(projected) {
-		return nil, false
-	}
-	return projected, true
-}
-
-// MCP's registration decoder uses float64 internally. Reject numeric overflow
-// before registration, but retain json.Number for exact schema publication.
-func mcpSchemaNumbersSupported(value any) bool {
-	switch value := value.(type) {
-	case json.Number:
-		_, err := value.Float64()
-		return err == nil
-	case map[string]any:
-		for _, child := range value {
-			if !mcpSchemaNumbersSupported(child) {
-				return false
-			}
-		}
-	case []any:
-		for _, child := range value {
-			if !mcpSchemaNumbersSupported(child) {
-				return false
-			}
-		}
-	}
-	return true
 }
 
 func injectConnectionID(schema map[string]any, pluginID, pluginName string) bool {
 	properties := map[string]any{}
-	if existing, present := schema["properties"]; present {
+	if existing, present := schema[schemaProperties]; present {
 		var ok bool
 		properties, ok = existing.(map[string]any)
 		if !ok || properties == nil {
@@ -242,7 +195,7 @@ func injectConnectionID(schema map[string]any, pluginID, pluginName string) bool
 		return false
 	}
 	required := []any{}
-	if existing, present := schema["required"]; present {
+	if existing, present := schema[schemaRequired]; present {
 		var ok bool
 		required, ok = existing.([]any)
 		if !ok {
@@ -256,13 +209,13 @@ func injectConnectionID(schema map[string]any, pluginID, pluginName string) bool
 		}
 	}
 	properties[connectionIDArg] = map[string]any{
-		"type": "string",
-		"description": "ID of the " + pluginName + " connection to target. Call " +
+		schemaType: schemaStringType,
+		schemaDescription: "ID of the " + pluginName + " connection to target. Call " +
 			pluginID + "_" + listConnectionsTool + " to list IDs.",
 	}
-	schema["properties"] = properties
+	schema[schemaProperties] = properties
 
-	schema["required"] = append(required, connectionIDArg)
+	schema[schemaRequired] = append(required, connectionIDArg)
 	return true
 }
 
@@ -282,9 +235,9 @@ func listConnectionsInfo(pluginID, pluginName string) ToolInfo {
 		Scope:    ScopePlugin,
 		ReadOnly: true,
 		InputSchema: map[string]any{
-			"type":                 "object",
-			"properties":           map[string]any{},
-			"additionalProperties": false,
+			schemaType:                 schemaObjectType,
+			schemaProperties:           map[string]any{},
+			schemaAdditionalProperties: false,
 		},
 		BuiltIn: true,
 		Status:  status,

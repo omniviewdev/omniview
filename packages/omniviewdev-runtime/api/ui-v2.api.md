@@ -171,6 +171,7 @@ export interface AppError {
         end: number;
         unit: 'utf8-byte';
     };
+    notDispatched?: true;
     // (undocumented)
     recovery?: 'correctRequest' | 'refreshContract' | 'restartQuery' | 'reconnect' | 'none';
     // (undocumented)

@@ -262,6 +262,24 @@ describe('the table', () => {
     expect(within(cell('Reindexing the catalogue', 'target')).queryByRole('img')).not.toBeInTheDocument();
   });
 
+  it('draws host actor attribution separately from producer claims', () => {
+    const claimed = 'Agent · Session deadbeef';
+    mount([
+      task('plugin', { title: 'Plugin task', state: 'failed', message: claimed }),
+      { ...task('human', { title: 'Human action' }), actor: { kind: 'you' } },
+      { ...task('agent', { title: 'Agent action', state: 'failed', message: claimed }), actor: { kind: 'agent', sessionLabel: '1234abcd' } },
+    ]);
+
+    expect(stateOf('Plugin task').tip).toBe(claimed);
+    expect(within(cell('Plugin task', 'operation')).queryByRole('note')).not.toBeInTheDocument();
+
+    expect(within(cell('Human action', 'operation')).getByRole('note', { name: 'Started by You' }))
+      .toHaveTextContent('You');
+    expect(within(cell('Agent action', 'operation')).getByRole('note', { name: 'Started by Agent · Session 1234abcd' }))
+      .toHaveTextContent('Agent · Session 1234abcd');
+    expect(stateOf('Agent action').tip).toBe(claimed);
+  });
+
   it('draws the connection\'s glyph before the name of the connection a row is about, and none in the cell of work that has no target', () => {
     mount([
       task('a', { title: 'Reindexing the catalogue', source: { pluginID: 'alpha', connectionID: 'c-1' }, at: 2 }),
@@ -287,6 +305,7 @@ describe('the State column', () => {
     ['paused', 'stopped', 'circle-minus', 'Paused'],
     ['succeeded', 'healthy', 'status-success', 'Succeeded'],
     ['failed', 'error', 'status-error', 'Failed'],
+    ['denied', 'attention', 'status-warning', 'Denied'],
     ['cancelled', 'stopped', 'circle-minus', 'Canceled'],
     ['unknown', 'attention', 'status-warning', 'Outcome unknown'],
   ])('says a task that is %s with the %s role (glyph %s) and the word "%s"', (state, role, glyph, word) => {
@@ -300,12 +319,14 @@ describe('the State column', () => {
     expect(stateOf('Going').glyph).toBe('loader-circle');
   });
 
-  it('says what the producer said of a failure, and of an outcome nobody knows, as the tip of the state: the word is short and the cause is not', () => {
+  it('uses the record explanation as the state tip for a failure, denial or unknown outcome', () => {
     mount([
-      task('a', { title: 'Broken', state: 'failed', message: 'The server did not answer', at: 2 }),
-      task('b', { title: 'Lost', state: 'unknown', message: 'Check the catalogue', at: 1 }),
+      task('a', { title: 'Broken', state: 'failed', message: 'The server did not answer', at: 3 }),
+      task('b', { title: 'Refused', state: 'denied', message: 'The action was not approved', at: 2 }),
+      task('c', { title: 'Lost', state: 'unknown', message: 'Check the catalogue', at: 1 }),
     ]);
     expect(stateOf('Broken').tip).toBe('The server did not answer');
+    expect(stateOf('Refused').tip).toBe('The action was not approved');
     expect(stateOf('Lost').tip).toBe('Check the catalogue');
   });
 

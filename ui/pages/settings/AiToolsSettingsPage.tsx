@@ -438,6 +438,7 @@ const AiToolsSettingsPage: React.FC = () => {
               {isGlobal ? 'Tools' : `Tools on ${selectedConnection?.connectionName ?? scope.connectionID}`}
             </Text>
             <Text size='xs'>Tool annotations are provider hints, not permissions. Host policy and native authorization still apply.</Text>
+            <Text size='xs'>Tool policy cannot bypass required action approval. If the native approval window cannot open, the call is denied.</Text>
             <TextField.Root size='sm' className={styles.Field}>
               <TextField.Label>Search tools</TextField.Label>
               <TextField.Control
@@ -579,6 +580,7 @@ type ToolRowProps = {
 
 const ToolRow: React.FC<ToolRowProps> = ({ tool, onOverride }) => {
   const controlsDisabled = tool.status !== 'ok';
+  const mandatoryConsent = tool.confirmSource === 'required';
   const showResourceTitle = /^resource_[a-f0-9]{64}$/.test(tool.mcpName) && tool.title;
   const statusLabel: Record<string, string> = {
     conflict: 'name conflict',
@@ -591,7 +593,7 @@ const ToolRow: React.FC<ToolRowProps> = ({ tool, onOverride }) => {
         <Text size='sm' className={styles.ToolName}>{showResourceTitle || tool.mcpName}</Text>
         {showResourceTitle && <Text size='xs' className={styles.Muted}>MCP name: {tool.mcpName}</Text>}
         {tool.description && <Text size='xs' className={styles.Muted}>{tool.description}</Text>}
-        <Text size='xs'>Policy: {tool.enabled ? 'enabled' : 'disabled'} ({tool.enabledSource}); consent {tool.confirm ? 'required' : 'not required'} ({tool.confirmSource})</Text>
+        <Text size='xs'>Policy: {tool.enabled ? 'enabled' : 'disabled'} ({tool.enabledSource}); tool consent {mandatoryConsent ? 'always required' : `${tool.confirm ? 'required' : 'not required'} (${tool.confirmSource})`}</Text>
         <Text size='xs'>Route: {tool.connectionID || (tool.scope === 'connection' ? 'connection (not bound)' : 'plugin')} · {tool.ready ? 'ready' : 'not ready'} · {tool.listed ? 'advertised' : 'not advertised'}</Text>
         <div className={styles.Chips}>
           {tool.status !== 'ok' && (
@@ -640,7 +642,7 @@ const ToolRow: React.FC<ToolRowProps> = ({ tool, onOverride }) => {
           <Switch
             size='sm'
             checked={tool.confirm}
-            disabled={controlsDisabled || tool.builtIn}
+            disabled={controlsDisabled || tool.builtIn || mandatoryConsent}
             aria-label={`Confirm ${tool.mcpName}`}
             onCheckedChange={(checked) => {
               onOverride(tool.mcpName, { enabled: tool.overrideEnabled ?? null, confirm: checked });
@@ -651,6 +653,7 @@ const ToolRow: React.FC<ToolRowProps> = ({ tool, onOverride }) => {
           <button
             type='button'
             className={styles.ResetLink}
+            aria-label={`Reset confirmation override for ${tool.mcpName}`}
             onClick={() => {
               onOverride(tool.mcpName, { enabled: tool.overrideEnabled ?? null, confirm: null }); 
             }}

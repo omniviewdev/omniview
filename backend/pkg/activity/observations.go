@@ -124,7 +124,7 @@ func (s *Service) publishMessage(owner string, spec sdk.Spec) (sdk.Record, error
 		return r, err
 	}
 	r.Kind = kindMessage
-	return s.commitLocked(storedRecord{Record: r, Owner: owner})
+	return s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: nil})
 }
 
 func (s *Service) upsertAlert(owner string, req sdk.AlertRequest) (sdk.Record, error) {
@@ -185,7 +185,7 @@ func (s *Service) upsertAlert(owner string, req sdk.AlertRequest) (sdk.Record, e
 		AcknowledgedAt: "",
 		SnoozedUntil:   "",
 	}
-	return s.commitLocked(storedRecord{Record: r, Owner: owner})
+	return s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: nil})
 }
 
 func (s *Service) resolveAlert(owner string, req sdk.ResolveAlertRequest) (sdk.Record, error) {
@@ -213,12 +213,12 @@ func (s *Service) resolveAlert(owner string, req sdk.ResolveAlertRequest) (sdk.R
 	return sdk.Record{}, errors.New("alert unavailable")
 }
 
-func (s *Service) SetPresentation(req sdk.SetPresentationRequest) (sdk.Record, error) {
+func (s *Service) SetPresentation(req sdk.SetPresentationRequest) (Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, ok := s.state.Records[req.ID]
 	if !ok {
-		return sdk.Record{}, errors.New("activity unavailable")
+		return Record{}, errors.New("activity unavailable")
 	}
 	v = detach(v)
 	if req.Collapsed != nil {
@@ -231,25 +231,32 @@ func (s *Service) SetPresentation(req sdk.SetPresentationRequest) (sdk.Record, e
 		v.Record.Visibility.Read = *req.Read
 	}
 	if req.SnoozedUntil != nil || req.Acknowledged != nil {
-		if v.Record.Alert == nil {
-			return sdk.Record{}, errors.New("presentation control requires alert")
-		}
-		if req.SnoozedUntil != nil {
-			if *req.SnoozedUntil != "" {
-				if _, err := time.Parse(time.RFC3339Nano, *req.SnoozedUntil); err != nil {
-					return sdk.Record{}, err
-				}
-			}
-			v.Record.Alert.SnoozedUntil = *req.SnoozedUntil
-		}
-		if req.Acknowledged != nil {
-			v.Record.Alert.AcknowledgedAt = ""
-			if *req.Acknowledged {
-				v.Record.Alert.AcknowledgedAt = now()
-			}
+		if err := setAlertPresentation(v.Record.Alert, req.SnoozedUntil, req.Acknowledged); err != nil {
+			return Record{}, err
 		}
 	}
-	return s.commitLocked(v)
+	return s.commitViewLocked(v)
+}
+
+func setAlertPresentation(alert *sdk.Alert, snoozedUntil *string, acknowledged *bool) error {
+	if alert == nil {
+		return errors.New("presentation control requires alert")
+	}
+	if snoozedUntil != nil {
+		if *snoozedUntil != "" {
+			if _, err := time.Parse(time.RFC3339Nano, *snoozedUntil); err != nil {
+				return err
+			}
+		}
+		alert.SnoozedUntil = *snoozedUntil
+	}
+	if acknowledged != nil {
+		alert.AcknowledgedAt = ""
+		if *acknowledged {
+			alert.AcknowledgedAt = now()
+		}
+	}
+	return nil
 }
 
 func (s *Service) ClearHistory() error {
@@ -271,26 +278,26 @@ func (s *Service) ClearHistory() error {
 		s.state = old
 		return err
 	}
-	s.publishLocked(sdk.Change{Revision: s.state.Revision, RemovedIDs: removed})
+	s.publishLocked(removed)
 	return nil
 }
 
-func (s *Service) RequestCancellation(id string) (sdk.Record, error) {
+func (s *Service) RequestCancellation(id string) (Record, error) {
 	s.mu.Lock()
 	v, ok := s.state.Records[id]
 	cancel := s.cancellations[id]
 	if !ok || !active(v.Record) || cancel == nil {
 		s.mu.Unlock()
-		return sdk.Record{}, errors.New("cancellation unavailable")
+		return Record{}, errors.New("cancellation unavailable")
 	}
 	if v.Record.Task.Cancellation == cancellationRequested {
-		r := cloneRecord(v.Record)
+		r := viewRecord(v.Record, v.Actor)
 		s.mu.Unlock()
 		return r, nil
 	}
 	v = detach(v)
 	v.Record.Task.Cancellation = cancellationRequested
-	r, err := s.commitLocked(v)
+	r, err := s.commitViewLocked(v)
 	s.mu.Unlock()
 	if err != nil {
 		return r, err

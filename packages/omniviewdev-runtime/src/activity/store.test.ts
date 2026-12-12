@@ -38,6 +38,30 @@ describe('revisioned activity read model', () => {
     expect(store.getSnapshot().records.map((item) => item.id)).toEqual(['task']);
   });
 
+  it.each(['change', 'snapshot'] as const)('keeps host attribution when a %s races with tracked receipts', (source) => {
+    const store = new ActivityStore();
+    const receipt = record('action', 1);
+    const actor = { kind: 'you' } as const;
+    const observation = { revision: 1, records: [{ ...receipt, actor }] };
+    store.applyRecord(receipt);
+    if (source === 'change') store.applyChange(observation);
+    else store.applySnapshot(observation);
+    expect(store.getSnapshot().records).toEqual(observation.records);
+
+    const finished = record('action', 2, 'succeeded');
+    store.applyRecord(finished);
+    expect(store.getSnapshot().records).toEqual([{ ...finished, actor }]);
+  });
+
+  it('takes the actor but not the old state from an observation that follows a newer receipt', () => {
+    const store = new ActivityStore();
+    const finished = record('action', 2, 'succeeded');
+    const actor = { kind: 'you' } as const;
+    store.applyRecord(finished);
+    store.applyChange({ revision: 1, records: [{ ...record('action', 1), actor }] });
+    expect(store.getSnapshot().records).toEqual([{ ...finished, actor }]);
+  });
+
   it('publishes one coherent view for a batch with both records and removals', () => {
     const store = new ActivityStore();
     store.applyRecord(record('removed', 1));

@@ -1,6 +1,6 @@
 # Migrate plugin actions
 
-For the current SDK pin, see [P2: prepared dispatch in v0.38.0](#p2-prepared-dispatch-in-v0380).
+For the current host bindings and approval behavior, see [P3: host bindings and native confirmation](#p3-host-bindings-and-native-confirmation). For the prepared-dispatch SDK pin, see [P2: prepared dispatch in v0.38.0](#p2-prepared-dispatch-in-v0380).
 
 ## P1: the v0.37.0 break
 
@@ -143,10 +143,36 @@ Resource descriptors still travel as JSON inside protobuf. The new descriptor se
 
 ## P2: prepared dispatch in v0.38.0
 
-Update the host and plugin SDK pin to [v0.38.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.38.0). The P1 descriptor types, resource wire `4`, tools contract `3`, and curated UI runtime `/ui/v2` are unchanged. Existing controller registrations and typed event handlers do not need new callbacks to opt in. Advertise the exact descriptor for the route and type in public discovery, and keep it consistent with the registration that serves the exact scope. A private scoped registration or matching ID cannot stand in for public descriptor membership.
+P2 moved the host and plugin SDK pin to [v0.38.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.38.0). It kept the P1 descriptor types, resource wire `4`, tools contract `3`, and curated UI runtime `/ui/v2`. Existing controller registrations and typed event handlers did not need new callbacks to opt in. Advertise the exact descriptor for the route and type in public discovery, and keep it consistent with the registration that serves the exact scope. A private scoped registration or matching ID cannot stand in for public descriptor membership.
 
 Most callers keep using ordinary `Action` or `StreamAction`, which still discover. Go transport consumers that already retain an admitted catalog observation can use `ActionPrepared` or `StreamActionPrepared` only after negotiating `FeaturePreparedActions`. Pass the discovered descriptor in `ExpectedDescriptor` and pin the observed catalog revision in the context for routed actions. Pass the observed `ResourceType` for an instance or type target; pass a zero `ResourceType` for connection or plugin scope. Plugin scope needs no revision. The SDK server still verifies both the public declaration and exact scoped admission.
 
 Select the unsuffixed method before dispatch for a same-wire peer that does not support the feature, such as v0.37.0. Do not retry through a different method after rejection or replay when the outcome is unknown. Rediscover and review a changed descriptor before any new attempt.
 
-For UI callers, keep using `/ui/v2` and its existing action methods. Quiet reads stay with the caller; changes on the resource pipeline require durable activity before execution, with progress coalesced in 250 ms windows. Attach and cancel remain owner-bound. P2 exposes no replacement Wails API and does not replace existing confirmation.
+P2 kept the existing `/ui/v2` helpers, Wails entrypoints, and confirmation paths. It introduced quiet reads and durable change activity, with progress coalesced in 250 ms windows. Attach and cancel remained owner-bound.
+
+## P3: host bindings and native confirmation
+
+SDK action declarations and registrations do not change in P3. Rebuild plugin UI against the runtime for the matching host.
+
+- Next-shell plugins use the curated `@omniviewdev/runtime/ui/v2` entry, which exposes owner-bound `callAction` for a finite call. It does not expose action discovery or `useActivityActions`.
+- In the current shell, the main `@omniviewdev/runtime` entry provides resource action discovery and execution hooks, and `useActivityActions().startResourceAction` for adopted work. Do not import the main entry in a next-shell plugin; the next shell rejects it.
+- The contributor runtime does not grant either execution capability.
+
+When invoking a discovered action, pass its current descriptor unchanged in `request.expectedDescriptor`. Preserve typed `Value` input and output; do not convert exact numeric values to JavaScript numbers.
+
+Host code that called generated Wails bindings directly must switch to `actions.Service`. There is no compatibility binding.
+
+| Removed Wails binding | Replacement |
+| --- | --- |
+| Resource `GetActions` | `List`; use `Get` to retrieve one descriptor |
+| Resource `Action` | `Run` with `unary` |
+| Resource `StreamAction` | `Run` with `stream` |
+| Activity `StartResourceAction` | `Run` with `tracked` |
+| Resource `AttachStreamAction` and `CancelStreamAction` | `Attach` and `Cancel` with the owner-bound stream handle |
+
+Remove UI dialogs that only duplicate host action confirmation. Remove old MCP approval event listeners and calls to `ListPendingConfirmations` and `ResolveConfirmation`. There is no replacement JavaScript approval API. Do not remove input forms or confirmations for separate controls, such as starting a privileged shell. Keep confirmation text on destructive descriptors and on any action, including a read, that explicitly requires approval.
+
+Expect the native host to deny a confirmation-required call when the user declines, the request expires or is cancelled, its authority changes, or the private window is unavailable. Browser/server mode and native builds with the optional Wails MCP inspector cannot approve. Display the host's error; do not fall back to a different binding, supply an approval flag, or retry automatically. To make a new attempt, rediscover the action when its descriptor or target changed.
+
+Quiet reads stay with the caller and create no activity entry. Approval, when required, does not change that. Track admitted changes through Activity, not through transport success. A denial can be recorded without dispatch. An observed cancellation or denial is not the same as losing observation; verify the provider outcome before retrying an unknown attempt.

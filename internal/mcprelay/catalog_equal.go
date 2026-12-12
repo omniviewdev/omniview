@@ -45,6 +45,7 @@ func sameTool(a, b ToolInfo) bool {
 		a.Host == b.Host &&
 		a.descriptorDigest == b.descriptorDigest &&
 		a.explicitConfirmation == b.explicitConfirmation &&
+		reflect.DeepEqual(a.confirmation, b.confirmation) &&
 		// Schemas are decoded JSON (maps, slices, scalars): plain data.
 		reflect.DeepEqual(a.InputSchema, b.InputSchema) &&
 		reflect.DeepEqual(a.OutputSchema, b.OutputSchema) &&
@@ -65,6 +66,7 @@ func sameBinding(a, b *ResourceBinding) bool {
 		a.Language == b.Language &&
 		a.Action == b.Action &&
 		a.TypeAction == b.TypeAction &&
+		a.actionObservation == b.actionObservation &&
 		// Retained observation: identity of the plugin generation and the
 		// catalog digest, never its content (see resource.Observation.Same).
 		a.Observation.Same(b.Observation) &&

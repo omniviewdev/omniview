@@ -34,16 +34,26 @@ func cloneSource(source sdk.Source) sdk.Source {
 	return source
 }
 
-func cloneChange(change sdk.Change) sdk.Change {
-	if change.Records != nil {
-		records := make([]sdk.Record, len(change.Records))
-		for i, record := range change.Records {
-			records[i] = cloneRecord(record)
+func viewRecord(record sdk.Record, stored *storedActor) Record {
+	var actor *Actor
+	if stored != nil {
+		actor = &Actor{Kind: stored.Kind, SessionLabel: ""}
+		if stored.Kind == actorAgent {
+			actor.SessionLabel = stored.SessionID[:8]
 		}
-		change.Records = records
 	}
-	change.RemovedIDs = slices.Clone(change.RemovedIDs)
-	return change
+	return Record{Record: cloneRecord(record), Actor: actor}
+}
+
+func viewChange(revision uint64, records []*storedRecord, removed []string) Change {
+	out := Change{Revision: revision, Records: nil, RemovedIDs: slices.Clone(removed)}
+	if len(records) != 0 {
+		out.Records = make([]Record, len(records))
+		for i, stored := range records {
+			out.Records[i] = viewRecord(stored.Record, stored.Actor)
+		}
+	}
+	return out
 }
 
 func clonePresentation(presentation sdk.Presentation) sdk.Presentation {

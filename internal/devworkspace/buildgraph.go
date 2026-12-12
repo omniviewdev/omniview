@@ -127,9 +127,11 @@ type BuildGraph struct {
 	builder     string
 	builderErr  error
 
-	// Only the owned supervisor selects embedded assets rather than live Vite.
-	// Its watch transaction must rebuild the host after publishing frontend dist.
+	// The supervisor must replace a host that serves its embedded frontend
+	// after publishing frontend dist, but live Vite keeps ordinary HMR.
 	rebuildEmbeddedFrontend bool
+	// The live native host still embeds consent; nil disables tracking.
+	embeddedConsent *consentWatch
 }
 
 // NewBuildGraph accepts an applied, successfully installed link overlay even if

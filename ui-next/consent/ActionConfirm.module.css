@@ -1,0 +1,39 @@
+@layer ov.shell {
+  .details {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .details :where(p, dl, dd, pre, h2) {
+    margin: 0;
+  }
+
+  .details dl {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--ov-spacing-4) var(--ov-spacing-8);
+  }
+
+  .details h2 {
+    margin-block-start: var(--ov-spacing-8);
+    font-size: var(--ov-fs-13);
+    font-weight: 600;
+  }
+
+  .details :where(p + p, pre + p, p + dl) {
+    margin-block-start: var(--ov-spacing-4);
+  }
+
+  .details dt {
+    font-weight: 600;
+  }
+
+  .details :where(p, dd, pre) {
+    white-space: pre-wrap;
+  }
+
+  .details pre {
+    font-family: var(--ov-font-code);
+    font-variant-ligatures: none;
+  }
+}

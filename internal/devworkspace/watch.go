@@ -2,10 +2,12 @@ package devworkspace
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -238,12 +240,15 @@ func (g *BuildGraph) rebuildSourceChange(ctx context.Context, paths []string, h 
 		g.emit("graph", "invalidated", err)
 		return err
 	}
-	if len(nodes) == 0 {
-		return nil
-	}
-	change, javascript, hostChanged := g.sourceWatchChange(paths, nodes)
+	change, javascript := g.sourceWatchChange(paths, nodes)
 	build := func() error {
-		return g.buildSourceChange(ctx, h, change, javascript, hostChanged)
+		if len(nodes) == 0 && !g.consentHostPending() {
+			if locked {
+				return h.CommitFeedback(ctx, change)
+			}
+			return nil
+		}
+		return g.buildSourceChange(ctx, h, change, javascript)
 	}
 	if locked {
 		return build()
@@ -251,11 +256,10 @@ func (g *BuildGraph) rebuildSourceChange(ctx context.Context, paths []string, h 
 	return g.withBuildLock(ctx, build)
 }
 
-func (g *BuildGraph) sourceWatchChange(paths []string, nodes []BuildNode) (WatchChange, []BuildNode, bool) {
+func (g *BuildGraph) sourceWatchChange(paths []string, nodes []BuildNode) (WatchChange, []BuildNode) {
 	change := WatchChange{
 		Paths: append([]string(nil), paths...), Nodes: nil, SDKChanged: false, RuntimeChanged: false,
 	}
-	hostChanged := false
 	for _, path := range paths {
 		if g.sdkContains(path) {
 			change.SDKChanged = true
@@ -267,18 +271,73 @@ func (g *BuildGraph) sourceWatchChange(paths []string, nodes []BuildNode) (Watch
 		if n.ID == "runtime" || n.ID == "vite-plugin" {
 			change.RuntimeChanged = true
 		}
-		if n.Kind == "host-backend" {
-			hostChanged = true
-			continue
+		if n.Kind != "host-backend" {
+			javascript = append(javascript, n)
 		}
-		javascript = append(javascript, n)
 	}
-	return change, javascript, hostChanged
+	return change, javascript
 }
 
-func (g *BuildGraph) buildSourceChange(
-	ctx context.Context, h WatchHooks, change WatchChange, javascript []BuildNode, hostChanged bool,
-) error {
+type consentDigest [sha256.Size]byte
+
+// The committed digest describes the last successful transaction. Pending
+// survives failures even if the source reverts to that same digest while the
+// supervisor is stopped or still holds feedback.
+type consentWatch struct {
+	host      string
+	committed consentDigest
+	pending   bool
+}
+
+func (g *BuildGraph) consentHostPending() bool {
+	return g.embeddedConsent != nil && g.embeddedConsent.pending
+}
+
+func (g *BuildGraph) trackEmbeddedConsent(host string) error {
+	digest, err := fingerprintEmbeddedConsent(host)
+	if err != nil {
+		return err
+	}
+	g.embeddedConsent = &consentWatch{host: host, committed: digest, pending: false}
+	return nil
+}
+
+// The consent build emits only consent.html and its flat, isolated assets.
+// Fingerprint those outputs rather than assuming which source or dependency
+// owns them. A selected checkout predating consent has neither output.
+func fingerprintEmbeddedConsent(host string) (consentDigest, error) {
+	dist := filepath.Join(host, "dist")
+	hash := sha256.New()
+	var reader sourceInputReader
+	if err := reader.hashFile(hash, dist, "consent.html"); err != nil {
+		return consentDigest{}, fmt.Errorf("fingerprint embedded consent document: %w", err)
+	}
+	entries, err := os.ReadDir(filepath.Join(dist, "assets", "consent"))
+	if err != nil && !os.IsNotExist(err) {
+		return consentDigest{}, fmt.Errorf("list embedded consent assets: %w", err)
+	}
+	for _, entry := range entries {
+		if err = reader.hashFile(hash, dist, "assets/consent/"+entry.Name()); err != nil {
+			return consentDigest{}, fmt.Errorf("fingerprint embedded consent asset: %w", err)
+		}
+	}
+	var digest consentDigest
+	hash.Sum(digest[:0])
+	return digest, nil
+}
+
+func (g *BuildGraph) publishedWatchConsent(change WatchChange) (consentDigest, error) {
+	watch := g.embeddedConsent
+	if watch == nil {
+		return consentDigest{}, nil
+	}
+	if watch.pending || slices.Contains(change.Nodes, "host-frontend") || feedbackReplacesHost(change) {
+		return fingerprintEmbeddedConsent(watch.host)
+	}
+	return watch.committed, nil
+}
+
+func (g *BuildGraph) buildSourceChange(ctx context.Context, h WatchHooks, change WatchChange, javascript []BuildNode) error {
 	if err := g.auditComposition(ctx); err != nil {
 		return err
 	}
@@ -297,8 +356,33 @@ func (g *BuildGraph) buildSourceChange(
 	if err := g.execute(ctx, javascript, nil); err != nil {
 		return err
 	}
-	alreadyReady := map[string]bool{}
-	if hostChanged {
+	consent, err := g.publishedWatchConsent(change)
+	if err != nil {
+		return err
+	}
+	watch := g.embeddedConsent
+	if watch != nil && consent != watch.committed {
+		watch.pending = true
+	}
+	if g.consentHostPending() && !feedbackReplacesHost(change) {
+		change.Nodes = append(change.Nodes, "host-backend")
+		if err = h.BeginFeedback(ctx, change); err != nil {
+			return err
+		}
+	}
+	if err = g.finishSourceChange(ctx, h, change); err != nil {
+		return err
+	}
+	if watch != nil {
+		watch.committed = consent
+		watch.pending = false
+	}
+	return nil
+}
+
+func (g *BuildGraph) finishSourceChange(ctx context.Context, h WatchHooks, change WatchChange) error {
+	var alreadyReady map[string]bool
+	if feedbackReplacesHost(change) {
 		ready, err := g.rebuildSourceHost(ctx, h)
 		if err != nil {
 			return err

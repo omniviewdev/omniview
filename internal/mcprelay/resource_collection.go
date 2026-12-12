@@ -7,12 +7,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
+
+const resourceCollectionLimit = 500
 
 // ResourceCollection deliberately retains each source page's claims separately.
 // Returned cardinality is not represented as source cardinality or query coverage.
@@ -102,8 +105,8 @@ func collectResources(ctx context.Context, service resource.Service, tool ToolIn
 	if limit == 0 {
 		limit = 200
 	}
-	if limit > 500 {
-		return result, errors.New("resource limit exceeds 500")
+	if limit > resourceCollectionLimit {
+		return result, fmt.Errorf("resource limit exceeds %d", resourceCollectionLimit)
 	}
 	binding := collectionBinding(ctx, tool, args, target)
 	state := resourceContinuation{binding: binding, observation: tool.Resource.Observation}

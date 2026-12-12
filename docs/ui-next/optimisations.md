@@ -1391,6 +1391,29 @@ GOWORK=off go test ./backend/pkg/activity -run '^TestActionProgressTrailingNewes
 GOWORK=off go test ./pkg/plugin/resource -short -count=1 -run '^TestActionBaselineKubernetesRBACPages$'
 ```
 
+## 16. Action model P3: grouped MCP projection and native approval
+
+Worktree run at 17:07 before the rebase, SDK v0.38.0, Darwin arm64 on Apple M5 Max. At load 13.60 / 40.59 / 58.53, both probes projected 500 synthetic actions from warm metadata (20 types, 25 actions each). The timed loop builds and finalizes the grouped catalog and extracts its action descriptors. It excludes catalog discovery, relay policy, JSON response encoding, and network transport, as well as approval and dispatch. The mixed fixture includes read, write, and destructive actions with instance and type scopes and varied input schemas.
+
+| Projection fixture | Median ns/op | Median B/op | Median allocs/op |
+| --- | ---: | ---: | ---: |
+| P0 baseline, SDK v0.35.0 | 7,189,307 | 11,490,788 | 129,606 |
+| P0 baseline, SDK v0.36.0 | 6,912,436 | 11,690,418 | 129,609 |
+| P3 baseline fixture, SDK v0.38.0 | 1,789,831 | 6,242,126 | 45,526 |
+| P3 mixed fixture, SDK v0.38.0 | 2,092,043 | 7,385,750 | 55,128 |
+
+The figures are medians of five Go benchmark repetitions, not request latency percentiles. See [§13](#13-action-model-p0-baseline-2026-12-12) for the earlier fixture and load. Different pins and loads make this a descriptive comparison, not a matched speedup. The mixed median was below the 5 ms projection budget in the 17:07 run, but reached 5.101 ms under concurrent load of 136.50 / 100.31 / 74.31. Neither run establishes that the budget holds under load.
+
+```sh
+GOWORK=off go test -short -run '^$' \
+  -bench '^Benchmark(MCPProjection|ActionBaselineMCPProjection)$' \
+  -benchmem -benchtime=100ms -count=5 ./internal/mcprelay
+```
+
+Raw 17:07 results: workspace `evidence/p3/projection.log`.
+
+**Native macOS verification, separate from timing.** The two-window test used real WKWebViews: the non-consent window received HTTP 403 for both reading the request and submitting a decision; the consent window could respond. In a separate end-to-end MCP test with the built `next` consent assets and a synthetic provider, **Cancel** returned an MCP error and made zero provider changes; **Allow** produced exactly one provider change. Reopening Activity showed two durable terminal records, denied and succeeded, for the same host-issued agent session. These tests do not establish signed packaging, live-provider behavior, or parity on other platforms.
+
 ## Appendix A. Work that is not on `main`
 
 Read for numbers and context; none of it is part of what the new tree inherits today. Rows cite it only as "not on `main`".

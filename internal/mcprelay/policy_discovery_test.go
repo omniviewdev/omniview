@@ -35,7 +35,7 @@ func TestPolicyChangesProjectWhileDiscoveryIsBlocked(t *testing.T) {
 	changed := make(chan error, 1)
 	go func() {
 		for i := range 20 {
-			if err := h.service.SetToolOverride(Scope{}, "alpha_ping", ToolOverride{Enabled: new(i%2 == 0)}); err != nil {
+			if err := h.service.SetToolOverride(h.settingsCtx, Scope{}, "alpha_ping", ToolOverride{Enabled: new(i%2 == 0)}); err != nil {
 				changed <- err
 				return
 			}
@@ -63,7 +63,7 @@ func TestPolicyChangesProjectWhileDiscoveryIsBlocked(t *testing.T) {
 
 func TestDiscoveryTriggerBurstCoalescesAndRefreshesDisabledInventory(t *testing.T) {
 	h := newHarness(t)
-	require.NoError(t, h.service.SetEnabled(false))
+	require.NoError(t, h.service.SetEnabled(t.Context(), false))
 	started := make(chan struct{})
 	release := make(chan struct{})
 	var calls atomic.Int32
@@ -108,7 +108,7 @@ func TestDiscoveryTriggerBurstCoalescesAndRefreshesDisabledInventory(t *testing.
 		}
 	}
 	require.True(t, found, "disabled settings must retain fresh inventory")
-	require.NoError(t, h.service.SetEnabled(true))
+	require.NoError(t, h.service.SetEnabled(h.settingsCtx, true))
 	h.url = h.service.GetStatus().Endpoint
 	session := h.connect(t, nil)
 	tools, err := session.ListTools(context.Background(), nil)

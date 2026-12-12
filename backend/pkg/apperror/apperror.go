@@ -25,6 +25,8 @@ type AppError struct {
 	RequestID   string    `json:"requestId,omitempty"`
 	Recovery    string    `json:"recovery,omitempty"`
 	Location    *Location `json:"location,omitempty"`
+	// NotDispatched is a host attestation, never copied from provider errors.
+	NotDispatched bool `json:"notDispatched,omitempty"`
 }
 
 // Error returns a JSON-encoded representation so the structured fields

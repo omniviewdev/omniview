@@ -36,6 +36,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -93,6 +94,9 @@ type Controller interface {
 	plugintypes.LifecycleController
 	Run(context.Context)
 	Service
+	StartResourceAction(context.Context, sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error)
+	// SetBroker installs the consent broker during native composition.
+	SetBroker(*actions.Broker)
 	// GetDisplayedConnection is GetConnection as a window reads it: the connection says the name a person gave it. GetConnection, which the
 	// plugin contexts are built from, says the source's name.
 	GetDisplayedConnection(context.Context, string, string) (types.Connection, error)
@@ -326,6 +330,7 @@ func (c *controller) ServiceStartup(_ context.Context, _ application.ServiceOpti
 
 // ServiceShutdown is called by the Wails v3 runtime when the application shuts down.
 func (c *controller) ServiceShutdown() error {
+	c.StopConsent()
 	c.estateInventory.Load().Close()
 	c.Runs().StopAll()
 	c.Registry().Clear()
@@ -387,10 +392,11 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	c.lifecycleMu.Lock()
 	c.Runs().StopPlugin(pluginID)
 
-	watchCtx, watchCancel := context.WithCancel(context.Background())
+	generationID := uuid.NewString()
+	watchCtx, watchCancel := context.WithCancel(actions.WithProviderGeneration(context.Background(), generationID))
 
 	state := &pluginState{
-		version: version, backend: backend, cancel: watchCancel, ctx: watchCtx, generationID: uuid.NewString(),
+		version: version, backend: backend, cancel: watchCancel, ctx: watchCtx, generationID: generationID,
 		suppressAutoConnect: !autoConnect,
 	}
 	c.pluginsMu.RLock()

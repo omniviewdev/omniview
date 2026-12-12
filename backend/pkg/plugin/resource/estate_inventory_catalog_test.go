@@ -183,6 +183,7 @@ func TestEstateInventoryCatalogUsesScopedProjectionAndFullPages(t *testing.T) {
 func TestEstateInventoryBroadCatalogProofPreservesBothIncarnations(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "route")
+		allowTestDelete(t, ctrl)
 		owner := invocation.NewScope(invocation.TrustedUI)
 		realm, slot, filter := resourcev2.Dimension{Name: "realm"}, resourcev2.Dimension{Name: "slot", AllowEmpty: true}, resourcev2.Dimension{Name: "filter"}
 		get := resourcev2.QueryScope{catalogInventoryAny("realm"), catalogInventoryAny("filter")}
@@ -484,6 +485,7 @@ func TestEstateInventoryKeepsIndependentSelectorProofs(t *testing.T) {
 func testEstateInventoryKeepsIndependentSelectorProofs(t *testing.T, namespaced bool) {
 	t.Helper()
 	ctrl, provider := estateTestProvider(t, "route")
+	allowTestDelete(t, ctrl)
 	owner := invocation.NewScope(invocation.TrustedUI)
 	const shared, missing, deleted = "selector-proof-shared", "selector-proof-missing", "selector-proof-deleted"
 	filter := resourcev2.Dimension{Name: "filter"}

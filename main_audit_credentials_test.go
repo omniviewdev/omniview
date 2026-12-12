@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -148,17 +149,12 @@ func TestTheCredentialEventsAreClassifiedExactly(t *testing.T) {
 	}
 }
 
-// Wails logs the raw arguments of every bound call at its debug level, which is outside what a Go type can control: the host must keep
-// that level off, by leaving the logger and the level of the application to the framework's own defaults (info in a development
-// build, none in a production build). The test follows the options value that is handed to application.New, and not the literal that
-// it begins as: it has to be a variable that one application.Options literal defines, whose literal sets neither Logger nor LogLevel,
-// and that nothing in the function that hands it on sets the logger or the level of, replaces whole, takes the address of (but to
-// hand it to a function that the test reads in the same way) or calls a method of. A host that builds its options another way fails
-// the test, to be given a rule that says what it does. The line of that log is written for the result of a call too, and not only for its
-// arguments: the value that callAction (B-34, packages/omniviewdev-runtime/src/ui/callAction.ts) answers for a revealed Secret key would be in it,
-// so this test also guards the promise that such a value is held by the component that asked for it and by nothing else. Check the line again
-// (pkg/application/messageprocessor_call.go, "Binding call complete") whenever the Wails version changes.
-func TestTheOptionsHandedToWailsSetNeitherLoggerNorLogLevel(t *testing.T) {
+// Wails logs raw arguments and results of bound calls at debug level
+// ("Binding call complete" in pkg/application/messageprocessor_call.go).
+// The host and profile cleanup helper retain the framework defaults; the
+// isolated consent child must discard all logs because stdout is its proof
+// pipe. Follow the actual options handed to application.New in each case.
+func TestWailsApplicationsKeepPrivateDataOutOfLogs(t *testing.T) {
 	fset := token.NewFileSet()
 	files := map[string]*ast.File{}
 	hostGoSources(t, func(path string, source []byte) {
@@ -166,22 +162,30 @@ func TestTheOptionsHandedToWailsSetNeitherLoggerNorLogLevel(t *testing.T) {
 		require.NoError(t, err, path)
 		files[path] = file
 	})
-	handedOn := 0
+	handedOn, consentCalls := 0, 0
 	for path, file := range files {
 		for _, call := range newApplicationCalls(file) {
 			handedOn++
-			require.Empty(t, handedOptionsFaults(fset, files, call.function, call.handed),
-				"%s: Wails logs the raw arguments of a call, and so the material of CreateCredential, at its debug level", path)
+			if call.isConsent(path) {
+				consentCalls++
+			}
+			require.Empty(t, handedOptionsFaults(fset, files, path, call), "%s", path)
 		}
 	}
-	require.Equal(t, 2, handedOn, "the host hands options to application.New in two places, the application and the native profile "+
-		"cleanup helper, and this test follows both: one that is added has to be read as they are")
+	require.Equal(t, 3, handedOn, "the host, native profile cleanup helper and isolated consent child each construct one Wails app")
+	require.Equal(t, 1, consentCalls, "only the isolated consent child must supply the discard logger")
 }
 
 // newApplicationCall is a call of application.New, and the function that makes it.
 type newApplicationCall struct {
 	function *ast.FuncDecl
 	handed   ast.Expr
+}
+
+const consentChildSource = "internal/consent/child.go"
+
+func (c newApplicationCall) isConsent(path string) bool {
+	return path == consentChildSource && c.function.Name.Name == "newWailsDialog" && c.function.Recv == nil
 }
 
 // newApplicationCalls is every call of application.New in the file.
@@ -202,13 +206,16 @@ func newApplicationCalls(file *ast.File) []newApplicationCall {
 	return calls
 }
 
-// handedOptionsFaults is what, in the function that calls application.New, lets the options that it hands over set a logger or a level.
-func handedOptionsFaults(fset *token.FileSet, files map[string]*ast.File, function *ast.FuncDecl, handed ast.Expr) []string {
-	variable, isVariable := handed.(*ast.Ident)
+// handedOptionsFaults checks the logging policy of the actual options handed to Wails.
+func handedOptionsFaults(fset *token.FileSet, files map[string]*ast.File, path string, call newApplicationCall) []string {
+	variable, isVariable := call.handed.(*ast.Ident)
 	if !isVariable {
-		return []string{fset.Position(handed.Pos()).String() + ": it is not a variable that this test follows"}
+		return []string{fset.Position(call.handed.Pos()).String() + ": it is not a variable that this test follows"}
 	}
-	faults, delegates, defined := optionsUses(fset, function.Body, variable.Name)
+	if call.isConsent(path) {
+		return consentOptionsFaults(files[path], call.function, variable.Name)
+	}
+	faults, delegates, defined := optionsUses(fset, call.function.Body, variable.Name)
 	if defined != 1 {
 		faults = append(faults, fmt.Sprintf("it is defined by an application.Options literal %d times, and must be once", defined))
 	}
@@ -216,6 +223,108 @@ func handedOptionsFaults(fset *token.FileSet, files map[string]*ast.File, functi
 		faults = append(faults, delegateFaults(fset, files, name)...)
 	}
 	return faults
+}
+
+// consentOptionsFaults permits only the literal initialization and the call
+// that consumes it. No writes, aliases or delegates may change the logger.
+func consentOptionsFaults(file *ast.File, function *ast.FuncDecl, variable string) []string {
+	literal, uses, slogUses := consentOptionsLiteral(function, variable)
+	if literal == nil || uses != 2 {
+		return []string{"consent options must go directly from one application.Options initializer to application.New"}
+	}
+	if slogUses != 2 || !importsStandardSlog(file) || !hasDiscardLogger(literal) {
+		return []string{"consent options must set Logger: slog.New(slog.DiscardHandler) and omit LogLevel"}
+	}
+	return nil
+}
+
+func consentOptionsLiteral(function *ast.FuncDecl, variable string) (*ast.CompositeLit, int, int) {
+	var literal *ast.CompositeLit
+	var uses, slogUses int
+	ast.Inspect(function, func(node ast.Node) bool {
+		switch n := node.(type) {
+		case *ast.Ident:
+			switch n.Name {
+			case variable:
+				uses++
+			case "slog":
+				slogUses++
+			}
+		case *ast.AssignStmt:
+			for i, lhs := range n.Lhs {
+				if ident, ok := lhs.(*ast.Ident); ok && ident.Name == variable {
+					literal = optionsLiteral(n, i)
+				}
+			}
+		}
+		return true
+	})
+	return literal, uses, slogUses
+}
+
+func importsStandardSlog(file *ast.File) bool {
+	return slices.ContainsFunc(file.Imports, func(spec *ast.ImportSpec) bool {
+		return spec.Path.Value == `"log/slog"` && (spec.Name == nil || spec.Name.Name == "slog")
+	})
+}
+
+func hasDiscardLogger(literal *ast.CompositeLit) bool {
+	for _, elt := range literal.Elts {
+		pair, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		if key, isIdent := pair.Key.(*ast.Ident); isIdent && key.Name == "Logger" {
+			logger, isCall := pair.Value.(*ast.CallExpr)
+			return isCall && len(logger.Args) == 1 && !logger.Ellipsis.IsValid() &&
+				isSelectorOf(logger.Fun, "slog", "New") && isSelectorOf(logger.Args[0], "slog", "DiscardHandler") &&
+				len(keysNamed(literal, "Logger", "LogLevel")) == 1
+		}
+	}
+	return false
+}
+
+func TestWailsLoggingGuardRejectsOtherLoggerAndOptionsFlows(t *testing.T) {
+	const (
+		hostSource   = "main.go"
+		discard      = "options := application.Options{Logger: slog.New(slog.DiscardHandler)}"
+		mustDiscard  = "must set Logger: slog.New(slog.DiscardHandler) and omit LogLevel"
+		mustBeDirect = "must go directly"
+	)
+	for _, tc := range []struct {
+		name, source, function, body, fault string
+	}{
+		{"host default", hostSource, "main", `options := application.Options{Name: "host"}`, ""},
+		{"host discard refused", hostSource, "main", discard, "the literal sets Logger"},
+		{"other file refused", hostSource, "newWailsDialog", discard, "the literal sets Logger"},
+		{"other child function refused", consentChildSource, "other", discard, "the literal sets Logger"},
+		{"consent exact discard", consentChildSource, "newWailsDialog", discard, ""},
+		{"consent missing logger", consentChildSource, "newWailsDialog", "options := application.Options{}", mustDiscard},
+		{"consent logging handler", consentChildSource, "newWailsDialog",
+			`options := application.Options{Logger: slog.Default()}`, mustDiscard},
+		{"consent level override", consentChildSource, "newWailsDialog",
+			`options := application.Options{Logger: slog.New(slog.DiscardHandler), LogLevel: slog.LevelDebug}`, mustDiscard},
+		{"consent reassignment", consentChildSource, "newWailsDialog", discard + "; options.Logger = nil", mustBeDirect},
+		{"consent delegated mutation", consentChildSource, "newWailsDialog", discard + "; configure(&options)", mustBeDirect},
+		{"consent shadowed slog", consentChildSource, "newWailsDialog", "slog := fakeSlog(); " + discard, mustDiscard},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := fmt.Sprintf(`package fixture
+import ("log/slog"; "github.com/wailsapp/wails/v3/pkg/application")
+func %s() { %s; application.New(options) }`, tc.function, tc.body)
+			fset := token.NewFileSet()
+			file, err := parser.ParseFile(fset, tc.source, source, parser.SkipObjectResolution)
+			require.NoError(t, err)
+			calls := newApplicationCalls(file)
+			require.Len(t, calls, 1)
+			faults := handedOptionsFaults(fset, map[string]*ast.File{tc.source: file}, tc.source, calls[0])
+			if tc.fault == "" {
+				require.Empty(t, faults)
+			} else {
+				require.Contains(t, strings.Join(faults, "\n"), tc.fault)
+			}
+		})
+	}
 }
 
 // optionsUses is what the statements under root do to the options variable that they must not, the names of the functions that they

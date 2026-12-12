@@ -220,7 +220,7 @@ export function installActivityFixture(): ActivityFixture {
     'activity.FrontendService.RequestCancellation': counted('RequestCancellation', () => {
       throw new Error('cancellation unavailable');
     }),
-    'activity.FrontendService.StartResourceAction': counted('StartResourceAction', () => {
+    'actions.Service.Run': counted('Run', () => {
       throw new Error('resource actions unavailable');
     }),
   });

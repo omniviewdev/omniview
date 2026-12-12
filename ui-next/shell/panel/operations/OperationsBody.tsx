@@ -1,4 +1,4 @@
-import { DataView, ErrorBody, IconButton, MissingValue, ProgressBar, Status, tip, useAge, type DataTableColumn } from '@omniviewdev/kit';
+import { Chip, DataView, ErrorBody, IconButton, MissingValue, ProgressBar, Status, tip, useAge, type DataTableColumn } from '@omniviewdev/kit';
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import { PanelEmpty } from '../PanelEmpty';
 import type { OpenSubject } from '../subject';
@@ -37,11 +37,23 @@ function useCommands(): Commands {
 }
 
 /** Words of a cell that may be cut: the title and the source (the target has its own cell, `../TargetCell`). The cell cuts them with an ellipsis and the window's one tooltip says them whole while they are cut. */
-function Clipped({ children }: { readonly children: string }) {
+function Clipped({ children }: { readonly children: ReactNode }) {
   return (
     <span className={styles.clip} data-ov-clip="">
       {children}
     </span>
+  );
+}
+
+function operationCell({ title, actorLabel }: Operation): ReactNode {
+  return actorLabel === undefined ? <Clipped>{title}</Clipped> : (
+    <Clipped>
+      <span role="note" aria-label={`Started by ${actorLabel}`}>
+        <Chip size="small" tone="muted">{actorLabel}</Chip>
+      </span>
+      {' '}
+      <span>{title}</span>
+    </Clipped>
   );
 }
 
@@ -57,13 +69,14 @@ function statusOf(face: StateFace, cause: string | undefined) {
   );
 }
 
-/** The state: the producer's word for it, or "Canceling…" while a request to stop is pending. A failure and an outcome nobody knows say what the producer said as the tip: the word is short and the cause is not. */
+/** The state, or "Canceling…" while a stop request is pending. Failure, denial and unknown outcomes show the record's explanation in the tip. */
 function stateCell(row: Operation): ReactNode {
   if (row.active && row.cancel === 'requested') {
     return statusOf(CANCELING_FACE, undefined);
   }
 
-  return statusOf(STATE_FACES[row.state], row.state === 'failed' || row.state === 'unknown' ? row.message : undefined);
+  const showReason = row.state === 'failed' || row.state === 'denied' || row.state === 'unknown';
+  return statusOf(STATE_FACES[row.state], showReason ? row.message : undefined);
 }
 
 /** The producer's count: a 4 px bar named for the work (the bar is the picture, the words are the producer's), or a dash for what cannot be measured. A count that is not a part of a whole has its words and no bar. */
@@ -146,7 +159,7 @@ function ActionsCell({ row }: { readonly row: Operation }) {
  * collapsed on a narrow table) and clips last. One list for the life of the module: the table's cells and its fit are made from it once.
  */
 const COLUMNS: ReadonlyArray<DataTableColumn<Operation>> = [
-  { id: 'operation', header: 'Operation', fit: 'id', text: (row) => row.title, cell: (row) => <Clipped>{row.title}</Clipped> },
+  { id: 'operation', header: 'Operation', fit: 'id', text: (row) => row.actorLabel === undefined ? row.title : `${row.actorLabel} ${row.title}`, cell: operationCell },
   { id: 'source', header: 'Source', fit: 'fixed', width: 128, cell: (row) => <Clipped>{row.source.name}</Clipped> },
   { id: 'target', header: 'Target', fit: 'fixed', width: 160, cell: (row) => (row.target === undefined ? <MissingValue name={NO_TARGET} /> : <TargetCell name={row.target} subject={row.subject} />) },
   { id: 'state', header: 'State', fit: 'fixed', width: 152, cell: stateCell },

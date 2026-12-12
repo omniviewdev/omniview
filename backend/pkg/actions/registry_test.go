@@ -933,6 +933,120 @@ func TestRegistryDiscoveryCannotWarmExecutionOrReplaceOtherOwners(t *testing.T) 
 	require.EqualValues(t, 2, fixture.p.calls.Load())
 }
 
+func TestRegistryObservationPinsOnlyTheApprovedDescriptor(t *testing.T) {
+	ctx := t.Context()
+	fixture := newRegistryFixture(t, 1, 2)
+	input, source := fixture.request(), fixture.source(ctx)
+	retained := source
+	retained.Discovery = true
+	r := NewRegistry()
+	now := time.Now()
+	r.now = func() time.Time { return now }
+	observe := func() ActionObservation {
+		descriptors, observation, err := r.list(ctx, retained, registryTestPlugin, input.Route, input.TypeTarget.Type)
+		require.NoError(t, err)
+		require.Equal(t, input.Action, descriptors[1].ID)
+		return observation
+	}
+	first := observe()
+	input.ExpectedDescriptor = new(fixture.list[1].Clone())
+
+	approved := WithActionObservation(ctx, first)
+	plan, err := r.Resolve(approved, source, registryTestPlugin, input, nil)
+	require.NoError(t, err)
+
+	fixture.list[0].Label = "Only a sibling changed"
+	observe()
+	require.NoError(t, plan.Check(plan.Context))
+	now = now.Add(registryFreshness)
+	plan, err = r.Resolve(approved, source, registryTestPlugin, input, nil)
+	require.NoError(t, err, "expiry with identical approved evidence permits refresh")
+
+	fixture.list[1].Label = "Different description of the approved action"
+	observe()
+	fixture.list[1].Label = input.ExpectedDescriptor.Label
+	current := observe()
+	require.Equal(t, actionResetRequired, resourcev2.ErrorCode(plan.Check(plan.Context)))
+	_, err = r.Resolve(approved, source, registryTestPlugin, input, nil)
+	require.Equal(t, actionResetRequired, resourcev2.ErrorCode(err), "A→B→A does not revive the old observation")
+
+	next, err := r.Resolve(WithActionObservation(ctx, current), source, registryTestPlugin, input, nil)
+	require.NoError(t, err, "the fresh approval can replace a stale owner cache")
+	require.NoError(t, next.Check(next.Context))
+	next.Invalidate()
+	observe()
+	_, err = r.Resolve(WithActionObservation(ctx, current), source, registryTestPlugin, input, nil)
+	require.Equal(t, actionResetRequired, resourcev2.ErrorCode(err), "same-descriptor rediscovery after retirement needs a new approval")
+}
+
+func TestRegistryLateDiscoveryCannotReplaceNewDescriptorEvidence(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		fixture := newRegistryFixture(t, 1, 1)
+		input, source := fixture.request(), fixture.source(ctx)
+		retained := source
+		retained.Discovery = true
+		gate := make(chan struct{})
+		release := sync.OnceFunc(func() { close(gate) })
+		defer release()
+		fixture.p.list = func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+			if fixture.p.calls.Load() == 1 {
+				previous := []sdkaction.Descriptor{fixture.list[0].Clone()}
+				<-gate
+				return previous, nil
+			}
+			return fixture.list, nil
+		}
+		r := NewRegistry()
+		late := make(chan error, 1)
+		go func() {
+			_, _, listErr := r.list(ctx, retained, registryTestPlugin, input.Route, input.TypeTarget.Type)
+			late <- listErr
+		}()
+		synctest.Wait()
+		fixture.list[0].Label = "Current advertisement"
+		descriptors, observed, err := r.list(ctx, retained, registryTestPlugin, input.Route, input.TypeTarget.Type)
+		require.NoError(t, err)
+		release()
+		require.Equal(t, actionResetRequired, resourcev2.ErrorCode(<-late))
+
+		input.ExpectedDescriptor = &descriptors[0]
+		plan, err := r.Resolve(WithActionObservation(ctx, observed), source, registryTestPlugin, input, nil)
+		require.NoError(t, err)
+		require.Equal(t, "Current advertisement", plan.Request.ExpectedDescriptor.Label)
+	})
+}
+
+func TestHumanConsentDoesNotSurviveDescriptorABA(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	requireActionConsent(fixture, false, sdkaction.EffectDestructive)
+	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
+	service := usePipelineGuardRecorder(t, hub)
+	presented, approve := holdActionConsent(hub)
+	input := pipelineGuardRequest(fixture)
+	done := make(chan error, 1)
+	go func() {
+		_, err := hub.Action(ctx, pipelineGuardPlugin, input)
+		done <- err
+	}()
+	receiveConsentTest(t, presented)
+
+	// Another native discovery consumer observes both declarations while
+	// the human's original cached descriptor remains unchanged.
+	retained := fixture.source(ctx)
+	retained.Discovery = true
+	firstLabel := fixture.list[0].Label
+	for _, label := range []string{"Replacement declaration", firstLabel} {
+		fixture.list[0].Label = label
+		_, err := hub.registry.List(ctx, retained, pipelineGuardPlugin, input.Route, input.TypeTarget.Type)
+		require.NoError(t, err)
+	}
+	close(approve)
+	requirePipelineCode(t, receiveConsentTest(t, done), actionResetRequired)
+	require.Zero(t, provider.dispatches.Load())
+	require.Len(t, service.Snapshot().Records, 1)
+}
+
 func TestRegistryBoundsAndReusesRouteCatalogs(t *testing.T) {
 	ctx := t.Context()
 	fixture := newRegistryFixture(t, registryTypeLimit+1, 1)

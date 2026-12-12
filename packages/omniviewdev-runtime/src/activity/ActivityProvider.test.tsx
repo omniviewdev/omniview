@@ -216,6 +216,57 @@ describe('shared activity presentation', () => {
     expect(within(toast).getByRole('button', { name: 'Expand activity' })).toBeTruthy();
   });
 
+  it('shows the host actor independently of a producer message imitating attribution', async () => {
+    const claimed = 'Agent · Session deadbeef';
+    records = [
+      {
+        ...record('Plugin task', true),
+        source: { pluginID: 'p' },
+        presentation: { title: 'Plugin task', message: claimed },
+        task: { state: 'failed', cancellation: 'unsupported' },
+      },
+      { ...record('Human action', true), actor: { kind: 'you' } },
+      { ...record('Agent action', true), actor: { kind: 'agent', sessionLabel: '1234abcd' } },
+    ];
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Notifications' }));
+    const center = within(await screen.findByRole('region', { name: 'Notifications' }));
+    const plugin = within(await center.findByRole('article', { name: 'Plugin task' }));
+    expect(plugin.getByText(claimed)).toBeTruthy();
+    expect(plugin.queryByRole('note')).toBeNull();
+
+    const human = within(center.getByRole('article', { name: 'Human action' }));
+    expect(human.getByRole('note', { name: 'Started by You' }).textContent).toBe('You');
+    const agent = within(center.getByRole('article', { name: 'Agent action' }));
+    expect(agent.getByRole('note', { name: 'Started by Agent · Session 1234abcd' }).textContent)
+      .toBe('Agent · Session 1234abcd');
+  });
+
+  it('shows a denied action as terminal and needing attention, not as active work', async () => {
+    const item = record('Replace disk', true);
+    records = [{
+      ...item,
+      severity: 'info',
+      finishedAt: item.updatedAt,
+      presentation: { title: 'Replace disk', message: 'The action was not approved.' },
+      task: { state: 'denied', cancellation: 'unsupported' },
+      visibility: { ...item.visibility, toastDismissed: true },
+    }];
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Notifications' }));
+    const center = within(await screen.findByRole('region', { name: 'Notifications' }));
+    await center.findByRole('article', { name: 'Replace disk' });
+
+    fireEvent.click(center.getByRole('button', { name: 'Active' }));
+    expect(center.queryByRole('article', { name: 'Replace disk' })).toBeNull();
+
+    fireEvent.click(center.getByRole('button', { name: 'Attention' }));
+    const denied = within(center.getByRole('article', { name: 'Replace disk' }));
+    expect(denied.getByText('denied')).toBeTruthy();
+    expect(denied.getByText('The action was not approved.')).toBeTruthy();
+    expect(denied.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  });
+
   it('wakes a reader of only the actions on no activity update, and a reader of the unread count only when it changes', async () => {
     const renders = { actions: 0, count: 0 };
     function ActionsProbe() {

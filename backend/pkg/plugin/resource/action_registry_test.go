@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -178,7 +179,7 @@ func observeRecordedStreamTerminal(t *testing.T, ctrl *controller) <-chan sdkact
 	terminal := make(chan sdkactivity.Record, 1)
 	var finished atomic.Bool
 	root := appstate.NewTestService(t).RootDir()
-	service := installTestActionRecorder(t, ctrl, root, func(_ string, change sdkactivity.Change) {
+	service := installTestActionRecorder(t, ctrl, root, func(_ string, change hostactivity.Change) {
 		for _, record := range change.Records {
 			if record.FinishedAt == "" {
 				continue
@@ -187,7 +188,7 @@ func observeRecordedStreamTerminal(t *testing.T, ctrl *controller) <-chan sdkact
 				t.Error("received more than one terminal record")
 				continue
 			}
-			terminal <- record
+			terminal <- record.Record
 		}
 	})
 	subscription, err := service.Subscribe("observer")

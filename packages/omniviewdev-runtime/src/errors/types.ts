@@ -30,6 +30,8 @@ export interface AppError {
   actions?: AppErrorAction[];
   code?: string;
   requestId?: string;
+  /** Host evidence that the mutation never reached the provider. */
+  notDispatched?: true;
   recovery?: 'correctRequest' | 'refreshContract' | 'restartQuery' | 'reconnect' | 'none';
   location?: { start: number; end: number; unit: 'utf8-byte' };
   /** The shells a terminal tried before it refused, in the order tried (code SHELL_UNAVAILABLE): one path to a line, no sentence to read. */

@@ -302,13 +302,13 @@ func newActionBaselineExecution(tb testing.TB, descriptor sdkaction.Descriptor, 
 	}
 	f.ctrl, f.wire = newActionBaselineController(tb, provider)
 	f.ctrl.Runs().SetEmitter(func(_ string, snapshot ActionSnapshot) { f.observe(snapshot) })
-	f.activities = installTestActionRecorder(tb, f.ctrl, f.store, func(_ string, change sdkactivity.Change) {
+	f.activities = installTestActionRecorder(tb, f.ctrl, f.store, func(_ string, change hostactivity.Change) {
 		for _, record := range change.Records {
 			if record.FinishedAt == "" {
 				continue
 			}
 			select {
-			case f.recorded <- record:
+			case f.recorded <- record.Record:
 			default:
 				tb.Errorf("unexpected terminal activity %s", record.ID)
 			}

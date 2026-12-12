@@ -17,7 +17,6 @@ import (
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -716,7 +715,7 @@ func newTestActionRecorder(t testing.TB, ctrl *controller) *hostactivity.Service
 	return installTestActionRecorder(t, ctrl, appstate.NewTestService(t).RootDir(), nil)
 }
 
-func installTestActionRecorder(t testing.TB, ctrl *controller, root *appstate.ScopedRoot, emit func(string, sdkactivity.Change)) *hostactivity.Service {
+func installTestActionRecorder(t testing.TB, ctrl *controller, root *appstate.ScopedRoot, emit func(string, hostactivity.Change)) *hostactivity.Service {
 	t.Helper()
 	service, err := hostactivity.NewService(root, emit)
 	require.NoError(t, err)
