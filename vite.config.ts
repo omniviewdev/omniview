@@ -9,6 +9,7 @@ import { dirname } from 'path';
 import { workspaceViteCacheDirectory, workspaceVitePort, workspaceViteRoots } from './packages/omniviewdev-vite-plugin/src/workspace';
 import { managedViteFeedback } from './packages/omniviewdev-vite-plugin/src/feedback';
 import { vitestCaches } from './vitest.cache';
+import { themeBootAsset } from './ui-next/themeBootVite';
 import { consentConfig } from './vite.consent';
 
 // if in ESM context
