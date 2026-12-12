@@ -17,7 +17,6 @@ export {
 };
 
 export {
-    ActionEventDTO,
     ActionSnapshot,
     AuthorityEvidence,
     ConnectionProfile,

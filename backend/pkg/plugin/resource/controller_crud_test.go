@@ -5,12 +5,13 @@ import (
 	"errors"
 	"sync"
 	"testing"
-
 	"time"
 
-	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func finiteTestProvider(provider string) *mockProvider {
@@ -32,6 +33,7 @@ func finiteTestProvider(provider string) *mockProvider {
 	p.MutateFunc = func(_ context.Context, r resource.MutationRequest) (resource.Record, error) {
 		return canonicalTestRecord(r.Reference.Address.Provider, r.Reference.Address.Authority, r.Reference.Address.Type, r.Reference.Address.ID), nil
 	}
+	p.GetActionsFunc = advertiseTestActions(sdkaction.Descriptor{ID: "inspect", Label: "Inspect", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead})
 	p.ActionFunc = func(context.Context, resource.ActionRequest) (resource.Value, error) {
 		return resource.Value{Kind: "bool", Bool: true}, nil
 	}

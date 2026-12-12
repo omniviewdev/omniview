@@ -83,6 +83,11 @@ type Service struct {
 	emit          func(string, sdk.Change)
 	starter       func(context.Context, sdk.StartResourceActionRequest) (sdk.Record, error)
 	loadFailure   *LoadFailure
+	stopping      bool
+
+	actionProgress        map[string]*pendingActionProgress
+	afterActionProgress   func(time.Duration, func()) actionProgressTimer
+	onActionProgressError func(owner, id string, err error)
 }
 
 // LoadFailure records that activities.json could not be read at startup. The
@@ -106,6 +111,9 @@ func NewService(root *appstate.ScopedRoot, emit func(string, sdk.Change)) (*Serv
 		producers:     map[string]bool{},
 		cancellations: map[string]func() error{},
 		emit:          emit,
+		afterActionProgress: func(delay time.Duration, flush func()) actionProgressTimer {
+			return time.AfterFunc(delay, flush)
+		},
 	}
 	if err := s.load(); err != nil {
 		// A history that cannot be read must not stop the host. Move it aside
@@ -201,7 +209,7 @@ func (s *Service) persistFittedLocked(keep string) ([]string, error) {
 	// near the aggregate node cap, without parsing every ordinary progress write.
 	if depth >= resourcev2.MaxValueDepth || nodes >= maxActivityJSONNodes-maxNonterminalActivities*taskTerminalNodes {
 		if err = resourcev2.ValidateJSON(data); err != nil {
-			return nil, fmt.Errorf("write activities: %w", err)
+			return nil, fmt.Errorf("write activities: %w: %w", errStorageLimit, err)
 		}
 	}
 	return removed, s.persistLocked(data)
@@ -348,6 +356,15 @@ func (s *Service) publishLocked(change sdk.Change) {
 }
 
 func (s *Service) commitLocked(v storedRecord) (sdk.Record, error) {
+	r, err := s.persistAndPublishLocked(v)
+	if err != nil {
+		return sdk.Record{}, err
+	}
+	return cloneRecord(r), nil
+}
+
+// persistAndPublishLocked returns a record borrowed from the service.
+func (s *Service) persistAndPublishLocked(v storedRecord) (sdk.Record, error) {
 	if s.state.Revision == math.MaxUint64 {
 		return sdk.Record{}, errors.New("activity revision exhausted")
 	}
@@ -382,7 +399,7 @@ func (s *Service) commitLocked(v storedRecord) (sdk.Record, error) {
 		change.Records = []sdk.Record{v.Record}
 	}
 	s.publishLocked(change)
-	return cloneRecord(v.Record), nil
+	return v.Record, nil
 }
 
 func (s *Service) snapshotLocked() sdk.Snapshot {
@@ -463,12 +480,37 @@ func (s *Service) StartResourceAction(ctx context.Context, r sdk.StartResourceAc
 	return fn(ctx, r)
 }
 
+// ownedLocked borrows the last durable record. Mutators must detach it first.
 func (s *Service) ownedLocked(owner, id string) (storedRecord, error) {
 	v, ok := s.state.Records[id]
 	if !ok || v.Owner != owner || s.producerUnavailableLocked(owner) {
 		return storedRecord{}, errors.New("activity unavailable for producer")
 	}
-	return detach(v), nil
+	return v, nil
+}
+
+// CurrentOwnedTask returns a detached copy of the owner's latest durable task,
+// including terminal tasks and excluding queued progress.
+func (s *Service) CurrentOwnedTask(owner, id string) (sdk.Record, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, err := s.ownedLocked(owner, id)
+	if err != nil {
+		return sdk.Record{}, err
+	}
+	if v.Record.Task == nil {
+		return sdk.Record{}, errors.New("activity is not a task")
+	}
+	return cloneRecord(v.Record), nil
+}
+
+// CurrentOwnedTaskOr returns the current durable task or a detached copy of
+// the caller's last committed record if the task is no longer available.
+func (s *Service) CurrentOwnedTaskOr(owner, id string, last sdk.Record) sdk.Record {
+	if current, err := s.CurrentOwnedTask(owner, id); err == nil {
+		return current
+	}
+	return cloneRecord(last)
 }
 
 func (s *Service) specLocked(owner string, spec sdk.Spec) (sdk.Record, error) {
@@ -540,41 +582,81 @@ func (s *Service) BeginOwnedTask(owner string, spec sdk.Spec, cancel func() erro
 
 var errTaskDataUnsupported = errors.New("typed task data is not supported")
 
+// ErrTaskPresentation identifies a task presentation rejected by validation or
+// the replay budget, not an I/O failure.
+var ErrTaskPresentation = errors.New("invalid task presentation")
+
+func validateTaskPresentation(p sdk.Presentation, owner string) error {
+	if err := validatePresentation(p, owner, false); err != nil {
+		return fmt.Errorf("%w: %w", ErrTaskPresentation, err)
+	}
+	return nil
+}
+
+// prepareTaskReportLocked checks freshness against both durable and queued
+// observations. Untimed reports use arrival order without erasing the watermark.
+func (s *Service) prepareTaskReportLocked(owner string, req *sdk.ReportTaskRequest) (storedRecord, bool, error) {
+	v, err := s.ownedLocked(owner, req.ID)
+	if err != nil {
+		return storedRecord{}, false, err
+	}
+	if !active(v.Record) {
+		return storedRecord{}, false, errors.New("task is not active")
+	}
+	if req.State != "" && req.State != stateRunning && req.State != statePaused {
+		return storedRecord{}, false, errors.New("invalid task state")
+	}
+	if err = validateTaskPresentation(req.Presentation, owner); err != nil {
+		return storedRecord{}, false, err
+	}
+	watermark := v.Record.ObservedAt
+	if pending := s.actionProgress[req.ID]; pending != nil {
+		watermark = pending.report.ObservedAt
+	}
+	if req.ObservedAt == "" {
+		req.ObservedAt = watermark
+	} else {
+		at, parseErr := persistedTimestamp("observedAt", req.ObservedAt, true)
+		if parseErr != nil {
+			return storedRecord{}, false, parseErr
+		}
+		if watermark != "" && !newerThanTimestamp(at, watermark) {
+			return v, false, nil
+		}
+	}
+	if req.State == "" {
+		req.State = stateRunning
+	}
+	req.Presentation = clonePresentation(req.Presentation)
+	return v, true, nil
+}
+
+func applyTaskReport(v storedRecord, req sdk.ReportTaskRequest) storedRecord {
+	v = detach(v)
+	v.Record.Task.State = req.State
+	v.Record.Presentation = req.Presentation
+	v.Record.ObservedAt = req.ObservedAt
+	return v
+}
+
 func (s *Service) ReportOwnedTask(owner string, req sdk.ReportTaskRequest) (sdk.Record, error) {
 	if req.Data != nil {
 		return sdk.Record{}, errTaskDataUnsupported
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	v, err := s.ownedLocked(owner, req.ID)
+	v, fresh, err := s.prepareTaskReportLocked(owner, &req)
 	if err != nil {
 		return sdk.Record{}, err
 	}
-	if !active(v.Record) {
-		return sdk.Record{}, errors.New("task is not active")
+	if !fresh {
+		return cloneRecord(v.Record), nil
 	}
-	if req.State != "" && req.State != stateRunning && req.State != statePaused {
-		return sdk.Record{}, errors.New("invalid task state")
+	r, err := s.commitLocked(applyTaskReport(v, req))
+	if err == nil {
+		s.dropActionProgressLocked(req.ID)
 	}
-	if err = validatePresentation(req.Presentation, owner, false); err != nil {
-		return sdk.Record{}, err
-	}
-	if req.ObservedAt != "" {
-		if _, err = time.Parse(time.RFC3339Nano, req.ObservedAt); err != nil {
-			return sdk.Record{}, err
-		}
-		if v.Record.ObservedAt != "" && !newer(req.ObservedAt, v.Record.ObservedAt) {
-			return cloneRecord(v.Record), nil
-		}
-		v.Record.ObservedAt = req.ObservedAt
-	}
-	v.Record.Presentation = clonePresentation(req.Presentation)
-	if req.State != "" {
-		v.Record.Task.State = req.State
-	} else {
-		v.Record.Task.State = stateRunning
-	}
-	return s.commitLocked(v)
+	return r, err
 }
 
 func (s *Service) FinishOwnedTask(owner string, req sdk.FinishTaskRequest) (sdk.Record, error) {
@@ -582,7 +664,12 @@ func (s *Service) FinishOwnedTask(owner string, req sdk.FinishTaskRequest) (sdk.
 		return sdk.Record{}, errTaskDataUnsupported
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	var progressErr error
+	defer func() {
+		handler := s.onActionProgressError
+		s.mu.Unlock()
+		notifyActionProgressError(handler, owner, req.ID, progressErr)
+	}()
 	v, err := s.ownedLocked(owner, req.ID)
 	if err != nil {
 		return sdk.Record{}, err
@@ -595,8 +682,9 @@ func (s *Service) FinishOwnedTask(owner string, req sdk.FinishTaskRequest) (sdk.
 	default:
 		return sdk.Record{}, errors.New("invalid terminal state")
 	}
+	v = detach(v)
 	if req.Presentation != nil {
-		if err = validatePresentation(*req.Presentation, owner, false); err != nil {
+		if err = validateTaskPresentation(*req.Presentation, owner); err != nil {
 			return sdk.Record{}, err
 		}
 		v.Record.Presentation = clonePresentation(*req.Presentation)
@@ -608,11 +696,15 @@ func (s *Service) FinishOwnedTask(owner string, req sdk.FinishTaskRequest) (sdk.
 	case stateUnknown:
 		markObservationLost(v.Record.Task)
 	}
-	r, err := s.commitLocked(v)
-	if err == nil {
-		delete(s.cancellations, req.ID)
+	r, progressErr, err := s.commitObservationEndLocked(v, req.Presentation != nil)
+	if err != nil {
+		if req.Presentation != nil && errors.Is(err, errStorageLimit) {
+			err = fmt.Errorf("%w: %w", ErrTaskPresentation, err)
+		}
+		return sdk.Record{}, err
 	}
-	return r, err
+	delete(s.cancellations, req.ID)
+	return cloneRecord(r), nil
 }
 
 func newer(a, b string) bool {
@@ -664,6 +756,9 @@ func (s *Service) load() error {
 func (s *Service) ActivateProducer(owner string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.stopping {
+		return errActivityStopping
+	}
 	if _, err := persistedOwnerPlugin(owner); err != nil {
 		return err
 	}
@@ -695,6 +790,9 @@ func (s *Service) DropSubscriptions(owner string) {
 }
 
 func (s *Service) admitRecordLocked(owner, kind string) error {
+	if s.stopping {
+		return errActivityStopping
+	}
 	if s.producerUnavailableLocked(owner) {
 		return errors.New("activity producer unavailable")
 	}

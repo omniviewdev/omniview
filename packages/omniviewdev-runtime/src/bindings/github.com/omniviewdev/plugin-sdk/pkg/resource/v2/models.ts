@@ -833,6 +833,13 @@ export enum Feature {
      * operation ID, only to a plugin that states it.
      */
     FeatureActionCancellation = "actionCancellation",
+
+    /**
+     * FeaturePreparedActions states that the resource transport verifies both
+     * advertised membership and exact scoped admission for pinned actions.
+     * A host may skip client discovery only after its peer states this trait.
+     */
+    FeaturePreparedActions = "preparedActions",
 };
 
 /**

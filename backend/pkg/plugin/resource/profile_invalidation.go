@@ -97,6 +97,7 @@ func (c *controller) beginSourceRetirementLocked(pluginID string, generation *pl
 		c.searchObservations.dropRoute(pluginID, connection)
 		next := epoch + 1
 		generation.sourceEpoch[connection], generation.sourceAuthorityRetiring[connection], routes[connection] = next, next, next
+		c.Registry().Invalidate(pluginID, connection)
 		parked := c.estateInventory.Load().retireRoute(pluginID, connection)
 		if !recoverBinding || parked {
 			delete(generation.borrowableStarts, connection)

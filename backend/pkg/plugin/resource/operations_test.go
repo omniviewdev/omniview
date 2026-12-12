@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -84,11 +85,12 @@ func TestGetActionsRejectsInvalidCatalog(t *testing.T) {
 
 func TestGetActions_PinsMetadataCatalogWithoutGetCapability(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
+	descriptor := sdkaction.Descriptor{ID: "inspect", Label: "Inspect", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead}
 	provider := &mockProvider{
 		GetActionsFunc: func(ctx context.Context, _ resource.AccessRoute, _ string) ([]sdkaction.Descriptor, error) {
 			_, ok := resource.CatalogRevisionFromContext(ctx)
 			require.True(t, ok)
-			return nil, nil
+			return []sdkaction.Descriptor{descriptor}, nil
 		},
 	}
 	registerActionTestPlugin(ctrl, "p1", provider)
@@ -98,14 +100,18 @@ func TestGetActions_PinsMetadataCatalogWithoutGetCapability(t *testing.T) {
 		catalog.Types[0].Capabilities = nil
 		return catalog, nil
 	}
-	_, err := ctrl.GetActions(testInvocationContext(), "p1", resource.AccessRoute{Connection: "conn-1"}, "pods")
+	got, err := ctrl.GetActions(testInvocationContext(), "p1", resource.AccessRoute{Connection: "conn-1"}, "pods")
 	require.NoError(t, err)
+	require.Equal(t, []sdkaction.Descriptor{descriptor}, got)
 }
 
 func TestStreamAction_ProducerRetainsAdmittedCatalogRevision(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
 	observed := make(chan error, 1)
-	provider := &mockProvider{}
+	provider := &mockProvider{GetActionsFunc: advertiseTestActions(sdkaction.Descriptor{
+		ID: "restart", Label: "Restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Streaming: true,
+	})}
 	provider.StreamActionFunc = func(ctx context.Context, request resource.ActionRequest, events chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
 		catalog, err := provider.Catalog(context.Background(), resource.CatalogRequest{Route: request.Route})
 		if err == nil {
@@ -174,10 +180,15 @@ func TestGetActions_PluginNotFound(t *testing.T) {
 
 func TestExecuteAction_Success(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
+	activities := newTestActionRecorder(t, ctrl)
 	mock := &mockProvider{
+		GetActionsFunc: advertiseTestActions(sdkaction.Descriptor{
+			ID: "restart", Label: "Restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite,
+		}),
 		ActionFunc: func(_ context.Context, input resource.ActionRequest) (resource.Value, error) {
 			assert.Equal(t, "pods", input.Reference.Address.Type)
 			assert.Equal(t, "restart", input.Action)
+			require.Len(t, activities.Snapshot().Records, 1, "activity must exist before native dispatch")
 			return resource.Value{Kind: "bool", Bool: true}, nil
 		},
 	}
@@ -186,11 +197,19 @@ func TestExecuteAction_Success(t *testing.T) {
 	result, err := ctrl.Action(testInvocationContext(), "p1", admittedActionRequest(t, ctrl, "p1", "conn-1", "pods", "restart"))
 	require.NoError(t, err)
 	assert.True(t, result.Bool)
+	records := activities.Snapshot().Records
+	require.Len(t, records, 1)
+	require.NotNil(t, records[0].Task)
+	require.Equal(t, string(sdkaction.OutcomeSucceeded), records[0].Task.State)
 }
 
 func TestExecuteAction_ProviderError(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
 	mock := &mockProvider{
+		GetActionsFunc: advertiseTestActions(sdkaction.Descriptor{
+			ID: "restart", Label: "Restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite,
+		}),
 		ActionFunc: func(_ context.Context, _ resource.ActionRequest) (resource.Value, error) {
 			return resource.Value{}, errors.New("action failed")
 		},
@@ -216,18 +235,27 @@ func TestExecuteAction_PluginNotFound(t *testing.T) {
 
 func TestStreamAction_OpaqueHandleRequiresProviderReady(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
-	registerActionTestPlugin(ctrl, "p1", &mockProvider{StreamActionFunc: func(ctx context.Context, _ resource.ActionRequest, ch chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
-		ch <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventReady}
-		<-ctx.Done()
-		return ctx.Err()
-	}})
+	newTestActionRecorder(t, ctrl)
+	registerActionTestPlugin(ctrl, "p1", &mockProvider{
+		GetActionsFunc: advertiseTestActions(sdkaction.Descriptor{
+			ID: "restart", Label: "Restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Streaming: true,
+		}),
+		StreamActionFunc: func(ctx context.Context, _ resource.ActionRequest, ch chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
+			ch <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventReady}
+			<-ctx.Done()
+			return ctx.Err()
+		},
+	})
 	id, err := ctrl.StreamAction(testInvocationContext(), "p1", admittedActionRequest(t, ctrl, "p1", "conn-1", "opaque", "restart"))
 	require.NoError(t, err)
 	assert.NotEmpty(t, id)
 	assert.NotContains(t, id, "private-object")
 	assert.NotContains(t, id, "restart")
 	require.NoError(t, ctrl.CancelStreamAction(testInvocationContext(), id))
-	assert.Equal(t, 0, actionCount(ctrl.actions))
+	_, err = ctrl.AttachStreamAction(testInvocationContext(), id)
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+	require.Eventually(t, func() bool { return ctrl.Hub.Runs().Count() == 0 }, 2*time.Second, time.Millisecond,
+		"released handle must retire after its recorded observation ends")
 }
 
 func TestStreamAction_RequiresValidReadyBeforePublishingHandle(t *testing.T) {
@@ -238,8 +266,14 @@ func TestStreamAction_RequiresValidReadyBeforePublishingHandle(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctrl, _ := newTestControllerWithEmitter(t)
+			newTestActionRecorder(t, ctrl)
+			started := make(chan struct{})
 			registerActionTestPlugin(ctrl, "p1", &mockProvider{
+				GetActionsFunc: advertiseTestActions(sdkaction.Descriptor{
+					ID: "restart", Label: "Restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Streaming: true,
+				}),
 				StreamActionFunc: func(_ context.Context, _ resource.ActionRequest, events chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
+					close(started)
 					if event != nil {
 						events <- *event
 					}
@@ -248,41 +282,62 @@ func TestStreamAction_RequiresValidReadyBeforePublishingHandle(t *testing.T) {
 			})
 			id, err := ctrl.StreamAction(testInvocationContext(), "p1", admittedActionRequest(t, ctrl, "p1", "conn-1", "opaque", "restart"))
 			require.Error(t, err)
+			select {
+			case <-started:
+			default:
+				t.Fatal("invalid event fixture did not reach the native stream")
+			}
 			assert.Empty(t, id)
-			assert.Zero(t, actionCount(ctrl.actions))
+			assert.Zero(t, ctrl.Hub.Runs().Count())
 		})
 	}
 }
 
-func TestStreamAction_EmitsOrderedSnapshotsOnlyAfterAttach(t *testing.T) {
+func TestStreamAction_OrdersOwnerSnapshotsAndEmitsOnlyNotifications(t *testing.T) {
+	const snapshotBudget = 64 * 1024
 	for _, test := range []struct {
 		name         string
 		detailsBytes int
 		omit         bool
 	}{
-		{name: "fitting ready presentation", detailsBytes: actionSnapshotBudget - 512},
-		{name: "oversized ready presentation", detailsBytes: actionSnapshotBudget, omit: true},
+		{name: "fitting ready presentation", detailsBytes: snapshotBudget - 512},
+		{name: "oversized ready presentation", detailsBytes: snapshotBudget, omit: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			ctrl, emitter := newTestControllerWithEmitter(t)
+			newTestActionRecorder(t, ctrl)
 			presentation := &resource.ActivityPresentation{Title: "Starting work", Details: strings.Repeat("a", test.detailsBytes)}
 			require.NoError(t, resource.ValidateActivityPresentation(*presentation))
-			release := make(chan struct{})
-			registerActionTestPlugin(ctrl, "p1", &mockProvider{StreamActionFunc: func(ctx context.Context, _ resource.ActionRequest, ch chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
-				ch <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventReady, Activity: presentation}
-				select {
-				case <-release:
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-				ch <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventProgress, Data: &resource.Value{Kind: "int64", Int: "50"}}
-				ch <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventComplete, Data: &resource.Value{Kind: "int64", Int: "100"}}
-				return nil
-			}})
-			id, err := ctrl.StreamAction(testInvocationContext(), "p1", admittedActionRequest(t, ctrl, "p1", "conn-1", "opaque", "restart"))
+			releaseProgress, releaseComplete := make(chan struct{}), make(chan struct{})
+			progressData := &resource.Value{Kind: "int64", Int: "50"}
+			completeData := &resource.Value{Kind: "int64", Int: "100"}
+			registerActionTestPlugin(ctrl, "p1", &mockProvider{
+				GetActionsFunc: advertiseTestActions(sdkaction.Descriptor{
+					ID: "restart", Label: "Restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Streaming: true,
+				}),
+				StreamActionFunc: func(ctx context.Context, _ resource.ActionRequest, ch chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
+					ch <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventReady, Activity: presentation}
+					select {
+					case <-releaseProgress:
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+					ch <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventProgress, Data: progressData}
+					select {
+					case <-releaseComplete:
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+					ch <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventComplete, Data: completeData}
+					return nil
+				},
+			})
+			owner := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+			id, err := ctrl.StreamAction(owner, "p1", admittedActionRequest(t, ctrl, "p1", "conn-1", "opaque", "restart"))
 			require.NoError(t, err)
-			assert.Empty(t, emitter.EventsWithKey("action/stream/"+id))
-			first, err := ctrl.AttachStreamAction(testInvocationContext(), id)
+			key := "action/stream/" + id
+			assert.Empty(t, emitter.EventsWithKey(key))
+			first, err := ctrl.AttachStreamAction(owner, id)
 			require.NoError(t, err)
 			assert.Equal(t, uint64(1), first.Sequence)
 			assert.Equal(t, sdkaction.EventReady, first.Event.Type)
@@ -294,46 +349,68 @@ func TestStreamAction_EmitsOrderedSnapshotsOnlyAfterAttach(t *testing.T) {
 				assert.Equal(t, presentation.Title, first.Event.Activity.Title)
 				assert.Equal(t, presentation.Details, first.Event.Activity.Details)
 			}
-			close(release)
-			events := emitter.WaitForNEvents(t, "action/stream/"+id, 2, 2*time.Second)
-			progress, ok := events[0].Data[0].(ActionSnapshot)
-			require.Truef(t, ok, "unexpected progress snapshot type: %T", events[0].Data[0])
-			complete, ok := events[1].Data[0].(ActionSnapshot)
-			require.Truef(t, ok, "unexpected terminal snapshot type: %T", events[1].Data[0])
+			close(releaseProgress)
+			require.Empty(t, emitter.WaitForEvent(t, key, 2*time.Second).Data, "broadcast must not carry progress")
+			progress, err := ctrl.AttachStreamAction(owner, id)
+			require.NoError(t, err)
 			assert.Equal(t, sdkaction.EventProgress, progress.Event.Type)
+			assert.Equal(t, progressData, progress.Event.Data)
+			assert.Greater(t, progress.Sequence, first.Sequence)
+			assert.False(t, progress.Terminal)
+
+			close(releaseComplete)
+			events := emitter.WaitForNEvents(t, key, 2, 2*time.Second)
+			require.Empty(t, events[1].Data, "broadcast must not carry the terminal result")
+			complete, err := ctrl.AttachStreamAction(owner, id)
+			require.NoError(t, err)
 			assert.Equal(t, sdkaction.EventComplete, complete.Event.Type)
+			assert.Equal(t, completeData, complete.Event.Data)
 			assert.Greater(t, complete.Sequence, progress.Sequence)
 			assert.True(t, complete.Terminal)
+			assert.Len(t, emitter.EventsWithKey(key), 2)
+
+			foreign := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+			unavailable, err := ctrl.AttachStreamAction(foreign, id)
+			require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+			require.Zero(t, unavailable, "a foreign owner must not receive even a partial snapshot")
 		})
 	}
 }
 
 func TestStreamAction_NormalizesTerminalFailureAfterReady(t *testing.T) {
 	ctrl, emitter := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
 	release := make(chan struct{})
-	registerActionTestPlugin(ctrl, "p1", &mockProvider{StreamActionFunc: func(ctx context.Context, _ resource.ActionRequest, ch chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
-		ch <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventReady}
-		select {
-		case <-release:
-			ch <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{
-				Type:  sdkaction.EventError,
-				Error: &resource.ResourceOperationError{Code: "PROVIDER_ERROR", Message: "secret-provider-diagnostic"},
+	registerActionTestPlugin(ctrl, "p1", &mockProvider{
+		GetActionsFunc: advertiseTestActions(sdkaction.Descriptor{
+			ID: "restart", Label: "Restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Streaming: true,
+		}),
+		StreamActionFunc: func(ctx context.Context, _ resource.ActionRequest, ch chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
+			ch <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventReady}
+			select {
+			case <-release:
+				ch <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{
+					Type:  sdkaction.EventError,
+					Error: &resource.ResourceOperationError{Code: "PROVIDER_ERROR", Message: "secret-provider-diagnostic"},
+				}
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
 			}
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}})
+		},
+	})
 	id, err := ctrl.StreamAction(testInvocationContext(), "p1", admittedActionRequest(t, ctrl, "p1", "conn-1", "opaque", "restart"))
 	require.NoError(t, err)
 	_, err = ctrl.AttachStreamAction(testInvocationContext(), id)
 	require.NoError(t, err)
 	close(release)
-	event := emitter.WaitForEvent(t, "action/stream/"+id, 2*time.Second).Data[0].(ActionSnapshot)
+	require.Empty(t, emitter.WaitForEvent(t, "action/stream/"+id, 2*time.Second).Data)
+	event, err := ctrl.AttachStreamAction(testInvocationContext(), id)
+	require.NoError(t, err)
 	assert.Equal(t, sdkaction.EventError, event.Event.Type)
 	require.NotNil(t, event.Event.Error)
 	assert.Equal(t, "PROVIDER_ERROR", event.Event.Error.Code)
-	assert.False(t, strings.Contains(event.Event.Error.Error(), "secret"))
+	assert.NotContains(t, event.Event.Error.Error(), "secret")
 	assert.True(t, event.Terminal)
 }
 
@@ -356,17 +433,13 @@ func actionTestRequest(provider, resourceType, action string) resource.ActionReq
 	}
 }
 
-type catalogOnlyActionProvider struct{}
-
-func (catalogOnlyActionProvider) Catalog(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
-	return resource.Catalog{Provider: "p1", Revision: "1", Types: []resource.ResourceType{}}, nil
-}
-
 func TestAncillaryOptionalAbsenceReturnsUnsupported(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
-	registerMockPlugin(ctrl, "p1", catalogOnlyActionProvider{})
+	registerMockPlugin(ctrl, "p1", &catalogOnlyProvider{CatalogFunc: func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+		return canonicalTestCatalog("p1", "pods"), nil
+	}})
 	route := resource.AccessRoute{Connection: "conn-1"}
-	request := actionTestRequest("p1", "pods", "restart")
+	request := admittedActionRequest(t, ctrl, "p1", route.Connection, "pods", "restart")
 	get := resource.GetRequest{Route: route, Reference: request.Reference, Representation: "document"}
 	checks := []struct {
 		name string
@@ -403,34 +476,7 @@ func TestAncillaryOptionalAbsenceReturnsUnsupported(t *testing.T) {
 			assert.Equal(t, "UNSUPPORTED", requireAppError(t, check.call()).Code)
 		})
 	}
-	assert.Equal(t, 0, actionCount(ctrl.actions))
-}
-
-func TestActionEventPreservesCanonicalValueAndCopiesSnapshot(t *testing.T) {
-	value := &resource.Value{Kind: "uint64", Uint: "18446744073709551615"}
-	event, err := actionEvent(sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventComplete, Data: value}, actionEventValidators{}, "request")
-	require.NoError(t, err)
-	require.NotNil(t, event.Data)
-	assert.Equal(t, *value, *event.Data)
-	value.Uint = "0"
-	assert.Equal(t, "18446744073709551615", event.Data.Uint)
-}
-
-func TestActionEventRejectsEmptyProgressButAllowsOmittedResult(t *testing.T) {
-	_, err := actionEvent(sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventProgress}, actionEventValidators{}, "request")
-	require.Error(t, err)
-	descriptor := &sdkaction.Descriptor{
-		ID: "inspect", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true,
-		OutputSchema: &sdkaction.Schema{
-			Properties: map[string]sdkaction.SchemaProperty{"result": {Type: sdkaction.SchemaString}},
-			Required:   []string{"result"},
-		},
-	}
-	validators, err := compileActionEventValidators(descriptor)
-	require.NoError(t, err)
-	event, err := actionEvent(sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventComplete}, validators, "request")
-	require.NoError(t, err)
-	assert.Nil(t, event.Data)
+	assert.Equal(t, 0, ctrl.Hub.Runs().Count())
 }
 
 func TestHostActionLanesRejectInvalidEffectBeforeDispatch(t *testing.T) {
@@ -475,14 +521,30 @@ func TestHostActionLanesRejectInvalidEffectBeforeDispatch(t *testing.T) {
 
 func TestHostActionsRejectCallerSuppliedOperationIDs(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
-	registerActionTestPlugin(ctrl, "p1", &mockProvider{})
+	newTestActionRecorder(t, ctrl)
+	registerActionTestPlugin(ctrl, "p1", &mockProvider{
+		GetActionsFunc: advertiseTestActions(
+			sdkaction.Descriptor{ID: "restart", Label: "Restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite},
+			sdkaction.Descriptor{ID: "restart-stream", Label: "Restart with progress", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Streaming: true},
+		),
+		ActionFunc: func(context.Context, resource.ActionRequest) (resource.Value, error) {
+			t.Error("caller-supplied operation ID reached the native unary provider")
+			return resource.Value{Kind: "null"}, nil
+		},
+		StreamActionFunc: func(context.Context, resource.ActionRequest, chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
+			t.Error("caller-supplied operation ID reached the native stream provider")
+			return nil
+		},
+	})
 	ctx := testInvocationContext()
 	request := admittedActionRequest(t, ctrl, "p1", "conn-1", "opaque", "restart")
 	request.OperationID = "caller-chosen"
+	stream := request
+	stream.Action = "restart-stream"
 
 	_, err := ctrl.Action(ctx, "p1", request)
 	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
-	handle, err := ctrl.StreamAction(ctx, "p1", request)
+	handle, err := ctrl.StreamAction(ctx, "p1", stream)
 	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
 	require.Empty(t, handle)
 	cancel, start, err := ctrl.PrepareActivityAction(ctx, "p1", request, func(ActionSnapshot) {})

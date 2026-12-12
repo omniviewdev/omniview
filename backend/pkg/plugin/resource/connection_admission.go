@@ -2,8 +2,14 @@ package resource
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"slices"
+	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -46,9 +52,9 @@ func (c *controller) admitConnectionCatalogCurrent(parent context.Context, plugi
 }
 
 func (c *controller) reacquireConnectionCatalog(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission, cause error) (catalogAdmission, resourcev2.Catalog, error) {
-	if errors.Is(cause, errCatalogRevisionChanged) {
-		// A revision conflict did not retire the source. Reacquire only under
-		// the same provider generation and route epoch.
+	if errors.Is(cause, errCatalogRevisionChanged) || errors.Is(cause, errCatalogAuthorityChanged) {
+		// These observation conflicts did not retire the source. Reacquire
+		// only under the same provider generation and route epoch.
 		return c.admitConnectionCatalogCurrent(ctx, pluginID, route, false, &admission)
 	}
 	if resourcev2.ErrorCode(cause) != scopeCodeResetRequired {
@@ -70,4 +76,104 @@ func (c *controller) reacquireConnectionCatalog(ctx context.Context, pluginID st
 	}
 	next := catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: route.Connection, Epoch: admission.epoch.Epoch + 1}}
 	return c.admitConnectionCatalogCurrent(ctx, pluginID, route, false, &next)
+}
+
+const (
+	actionWarmupWorkers = 4
+	actionWarmupTypes   = 32
+	actionWarmupTimeout = 10 * time.Second
+)
+
+type actionWarmupKey struct{}
+
+type actionWarmupSeed struct {
+	plugin    string
+	route     resourcev2.AccessRoute
+	principal invocation.Principal
+	catalog   actions.Catalog
+}
+
+func actionWarmupFromContext(ctx context.Context) (*actionWarmupSeed, invocation.Principal) {
+	seed, _ := ctx.Value(actionWarmupKey{}).(*actionWarmupSeed)
+	if seed != nil {
+		req, _ := invocation.FromContext(ctx)
+		if req.Operation() == "resource.GetActions" {
+			return seed, req.Principal()
+		}
+	}
+	return nil, invocation.Principal{}
+}
+
+// Warm only a native connection-ready catalog or a revision change of a live
+// route. Each type still passes Hub.GetActions admission for the same caller.
+func (c *controller) warmActionCatalog(ctx context.Context, plugin string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission, set catalogAuthoritySet, changed bool) {
+	req, ok := invocation.FromContext(ctx)
+	if !ok || req.Principal().Origin() != invocation.Host || !req.OwnedBy(ctx) {
+		return
+	}
+	if _, retained := ctx.Value(observationKey{}).(Observation); retained {
+		return
+	}
+	if req.Operation() != "resource.StartConnection" && (!changed || !c.connectionStarted(plugin, route.Connection)) {
+		return
+	}
+	if ctx.Err() != nil || c.Runs().Blocked(plugin) {
+		return
+	}
+	var candidates [actionWarmupTypes]string
+	count := 0
+	for _, typ := range catalog.Types {
+		if slices.ContainsFunc(typ.Capabilities, func(capability resourcev2.Capability) bool {
+			return capability.Operation == resourcev2.OperationAction
+		}) {
+			candidates[count] = typ.Type
+			count++
+			if count == len(candidates) {
+				break
+			}
+		}
+	}
+	if count == 0 {
+		return
+	}
+	select {
+	case c.actionWarmups <- struct{}{}:
+	default:
+		return
+	}
+	// The provider's catalog may borrow buffers. Take ownership before
+	// handing it to a worker that outlives this catalog event.
+	encoded, err := json.Marshal(catalog)
+	if err != nil {
+		<-c.actionWarmups
+		return
+	}
+	source := actionCatalogSource{ctrl: c, plugin: plugin, route: route, provider: nil, admission: admission}
+	go source.warmActionTypes(ctx, req.Principal(), set, encoded, candidates[:count])
+}
+
+func (s actionCatalogSource) warmActionTypes(ctx context.Context, principal invocation.Principal, set catalogAuthoritySet, encoded []byte, candidates []string) {
+	defer func() { <-s.ctrl.actionWarmups }()
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), actionWarmupTimeout)
+	defer cancel()
+	stop := context.AfterFunc(s.admission.generation.ctx, cancel)
+	defer stop()
+
+	var owned resourcev2.Catalog
+	if err := json.Unmarshal(encoded, &owned); err != nil {
+		return
+	}
+	seed := &actionWarmupSeed{
+		plugin: s.plugin, route: s.route, principal: principal,
+		catalog: s.admission.actionCatalog(owned, set, sha256.Sum256(encoded)),
+	}
+	work = context.WithValue(work, actionWarmupKey{}, seed)
+	for _, typ := range candidates {
+		if err := s.checkStamp(work, seed.catalog.Stamp); err != nil || s.ctrl.Runs().Blocked(s.plugin) {
+			return
+		}
+		if _, err := s.ctrl.GetActions(work, s.plugin, s.route, typ); resourcev2.ErrorCode(err) == scopeCodeResetRequired {
+			return
+		}
+	}
 }

@@ -3,11 +3,18 @@ package resource
 import (
 	"context"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/resourceauthoring"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
+
+// ActionSnapshot is the transport model for an attached action stream.
+type ActionSnapshot = actions.ActionSnapshot
+
+// ActionEventDTO is the transport model for an observed action event.
+type ActionEventDTO = actions.ActionEventDTO
 
 // ConnectionReader is the native connection lookup required by resource utilities.
 type ConnectionReader interface {

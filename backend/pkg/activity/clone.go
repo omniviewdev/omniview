@@ -70,6 +70,10 @@ func clonePresentation(presentation sdk.Presentation) sdk.Presentation {
 
 func cloneNavigationIntent(intent resourcev2.ResourceNavigationIntent) resourcev2.ResourceNavigationIntent {
 	intent.Reference = cloneReference(intent.Reference)
+	// Match ResourceAddress's persisted empty-array shape for unscoped targets.
+	if intent.Reference.Address.Scope == nil {
+		intent.Reference.Address.Scope = []resourcev2.ScopeEntry{}
+	}
 	return intent
 }
 

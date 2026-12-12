@@ -9,18 +9,24 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// All loops reuse a connected bufconn pair. Warm dispatch starts with the
-// caller's discovered descriptor. ColdDiscovery creates a fresh observation
-// before each dispatch, with route authority already bound. The raw readiness
-// call is timed separately; it is never hidden in a dispatch sample.
+// BenchmarkInvokePrepared measures warm host admission, gRPC dispatch, and
+// terminal delivery over bufconn. Tracked lanes also commit to the real store.
+func BenchmarkInvokePrepared(b *testing.B) {
+	for _, lane := range actionBaselineLanes() {
+		b.Run(lane.name, func(b *testing.B) { benchmarkActionBaselineDispatch(b, lane, false) })
+	}
+}
+
+// Time raw readiness and cold discovery separately from warm dispatch.
 func BenchmarkActionBaselineRPC(b *testing.B) {
 	b.Run("Readiness/WarmCheck", func(b *testing.B) {
 		ctx := actionBaselineContext(b)
-		f := newActionBaselineExecution(b, false, false, nil)
-		require.NoError(b, f.checkConnection(ctx)) // Prime features outside the loop.
+		f := newActionBaselineExecution(b, actionBaselineDescriptor("inspect", false, sdkaction.EffectRead), nil)
+		require.NoError(b, f.checkConnection(ctx))
 		mark := f.wire.since(actionBaselineCounts{})
 		b.ReportAllocs()
 		for b.Loop() {
@@ -31,14 +37,7 @@ func BenchmarkActionBaselineRPC(b *testing.B) {
 		f.wire.since(mark).report(b)
 	})
 	for _, lane := range actionBaselineLanes() {
-		for _, mode := range []struct {
-			name string
-			cold bool
-		}{{name: "Warm", cold: false}, {name: "ColdDiscovery", cold: true}} {
-			b.Run(lane.name+"/"+mode.name, func(b *testing.B) {
-				benchmarkActionBaselineDispatch(b, lane, mode.cold)
-			})
-		}
+		b.Run(lane.name+"/ColdDiscovery", func(b *testing.B) { benchmarkActionBaselineDispatch(b, lane, true) })
 	}
 	b.Run("Unary/StaleDescriptor", benchmarkActionBaselineStaleDescriptor)
 	b.Run("Stream/OpenAndCancel", benchmarkActionBaselineOpenAndCancel)
@@ -46,10 +45,13 @@ func BenchmarkActionBaselineRPC(b *testing.B) {
 
 func benchmarkActionBaselineStaleDescriptor(b *testing.B) {
 	ctx := actionBaselineContext(b)
-	f := newActionBaselineExecution(b, false, false, nil)
-	request, err := actionBaselineDiscover(ctx, f.ctrl)
+	f := newActionBaselineExecution(b, actionBaselineDescriptor("restart", false, sdkaction.EffectWrite), nil)
+	request, err := f.discover(ctx)
 	require.NoError(b, err)
 	f.changed.Store(true)
+	f.ctrl.Registry().Invalidate(actionBaselinePlugin, request.Route.Connection)
+	_, err = f.discover(ctx)
+	require.NoError(b, err)
 	mark := f.wire.since(actionBaselineCounts{})
 	b.ReportAllocs()
 	var appErr *apperror.AppError
@@ -64,8 +66,9 @@ func benchmarkActionBaselineStaleDescriptor(b *testing.B) {
 func benchmarkActionBaselineOpenAndCancel(b *testing.B) {
 	ctx := actionBaselineContext(b)
 	stopped := make(chan error, 1)
-	f := newActionBaselineExecution(b, true, false, actionBaselineBlockingStream(true, nil, stopped))
-	request, err := actionBaselineDiscover(ctx, f.ctrl)
+	descriptor := actionBaselineDescriptor("inspect", true, sdkaction.EffectRead)
+	f := newActionBaselineExecution(b, descriptor, actionBaselineBlockingStream(true, nil, stopped))
+	request, err := f.discover(ctx)
 	require.NoError(b, err)
 	mark := f.wire.since(actionBaselineCounts{})
 	b.ReportAllocs()
@@ -97,35 +100,39 @@ func benchmarkActionBaselineOpenAndCancel(b *testing.B) {
 
 func benchmarkActionBaselineDispatch(b *testing.B, lane actionBaselineLane, cold bool) {
 	ctx := actionBaselineContext(b)
-	f := newActionBaselineExecution(b, lane.streaming, false, nil)
+	f := newActionBaselineExecution(b, lane.descriptor(), nil)
 	var request sdkresource.ActionRequest
 	var err error
 	if cold {
 		_, _, err = f.ctrl.ObserveCatalog(ctx, actionBaselinePlugin, actionBaselineRoute())
 	} else {
-		request, err = actionBaselineDiscover(ctx, f.ctrl)
+		request, err = f.discover(ctx)
 	}
 	require.NoError(b, err)
 	mark := f.wire.since(actionBaselineCounts{})
 	b.ReportAllocs()
 	for retained := 0; b.Loop(); retained++ {
-		if lane.streaming && retained == actionRealmQuota/2 {
-			// Expire completed handles without timing a synthetic stop
-			// or charging terminal retention against the next sample.
+		if lane.streaming && retained == 8 {
+			// Keep terminal retention from exhausting the run quota.
 			b.StopTimer()
-			f.ctrl.actions.stopPlugin(actionBaselinePlugin)
-			f.ctrl.actions.startPlugin(actionBaselinePlugin)
+			f.ctrl.Runs().StopPlugin(actionBaselinePlugin)
+			f.ctrl.Runs().StartPlugin(actionBaselinePlugin)
 			b.StartTimer()
 			retained = 0
 		}
 		if cold {
-			request, err = actionBaselineDiscover(ctx, f.ctrl)
+			f.ctrl.Registry().Invalidate(actionBaselinePlugin, actionBaselineConnection)
+			request, err = f.discover(ctx)
 			if err != nil {
 				b.Fatal(err)
 			}
 		}
-		if _, runErr := f.run(ctx, lane, request); runErr != nil {
+		outcome, runErr := f.run(ctx, lane, request)
+		if runErr != nil {
 			b.Fatal(runErr)
+		}
+		if lane.tracked && (outcome.record.Task == nil || outcome.record.Task.State != string(sdkaction.OutcomeSucceeded)) {
+			b.Fatalf("tracked dispatch did not succeed: %+v", outcome.record)
 		}
 	}
 	f.wire.since(mark).report(b)

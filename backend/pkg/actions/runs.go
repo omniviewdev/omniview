@@ -1,0 +1,567 @@
+package actions
+
+import (
+	"context"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+const (
+	actionAttachTimeout       = 10 * time.Second
+	actionTerminalRetention   = 30 * time.Second
+	actionObservationLifetime = 10 * time.Minute
+	actionStartupTimeout      = 30 * time.Second
+	actionSnapshotBudget      = 64 * 1024
+	actionRealmQuota          = 32
+	actionTotalQuota          = 64
+
+	maxActionSnapshotSequence     = 1<<53 - 1 // Largest safe JavaScript integer.
+	actionObservationLostRecovery = "none"
+)
+
+// ActionEventDTO is a validated event safe to deliver to an action observer.
+type ActionEventDTO struct {
+	Type     sdkaction.EventType              `json:"type"`
+	Data     *resourcev2.Value                `json:"data,omitempty"`
+	Error    *apperror.AppError               `json:"error,omitempty"`
+	Activity *resourcev2.ActivityPresentation `json:"activity,omitempty"`
+}
+
+// ActionSnapshot is the latest event and its position in an action stream.
+type ActionSnapshot struct {
+	Sequence uint64         `json:"sequence"`
+	Event    ActionEventDTO `json:"event"`
+	Terminal bool           `json:"terminal"`
+
+	// ResultUnavailable reports a host snapshot failure after a finite action
+	// succeeded. Only host-owned activity tracking uses it.
+	ResultUnavailable bool `json:"-"`
+}
+
+type actionTimer interface{ Stop() bool }
+
+type actionReservation struct {
+	request       invocation.Request
+	provider      string
+	cancel        context.CancelFunc
+	closing       bool
+	recordDone    chan struct{} // Set once under Runs.mu before recording begins.
+	requestCancel func() error
+	private       bool
+	detachOnly    bool
+	observer      func(ActionSnapshot)
+	record        func(ActionSnapshot)
+	ready         *resourcev2.ActivityPresentation
+}
+
+type actionHandle struct {
+	// delivery fences callbacks against completed removal. Never wait for it
+	// while holding the registry mutex, or reenter removal from a callback.
+	delivery        sync.Mutex
+	id              string
+	request         invocation.Request
+	closing         bool
+	provider        string
+	cancel          context.CancelFunc
+	requestCancel   func() error
+	attached        bool
+	detached        bool
+	detachOnly      bool
+	snapshot        ActionSnapshot
+	attachTimer     actionTimer
+	lifetimeTimer   actionTimer
+	terminalTimer   actionTimer
+	observer        func(ActionSnapshot)
+	record          func(ActionSnapshot)
+	observationDone chan struct{}
+}
+
+// Runs manages pending and accepted action streams and their owner-bound handles.
+type Runs struct {
+	mu        sync.Mutex
+	pending   map[*actionReservation]struct{}
+	entries   map[string]*actionHandle
+	blocked   map[string]bool
+	closed    bool
+	afterFunc func(time.Duration, func()) actionTimer
+	// Remote Wails cancellation cannot synchronously reenter delivery.
+	emit func(string, ActionSnapshot)
+}
+
+func newRuns(emit func(string, ActionSnapshot)) *Runs {
+	return &Runs{
+		mu:        sync.Mutex{},
+		pending:   make(map[*actionReservation]struct{}),
+		entries:   make(map[string]*actionHandle),
+		blocked:   make(map[string]bool),
+		closed:    false,
+		afterFunc: func(d time.Duration, fn func()) actionTimer { return time.AfterFunc(d, fn) },
+		emit:      emit,
+	}
+}
+
+// Count reports pending and accepted streams, including retained terminal handles.
+func (r *Runs) Count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.pending) + len(r.entries)
+}
+
+// Blocked reports whether the registry has stopped admitting this provider.
+func (r *Runs) Blocked(provider string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.closed || r.blocked[provider]
+}
+
+// SetEmitter changes the callback for future public snapshots.
+func (r *Runs) SetEmitter(emit func(string, ActionSnapshot)) {
+	r.mu.Lock()
+	r.emit = emit
+	r.mu.Unlock()
+}
+
+// SetTimerFactory controls scheduling in controller integration tests.
+// The factory must not run callbacks inline.
+func (r *Runs) SetTimerFactory(afterFunc func(time.Duration, func()) *time.Timer) {
+	r.mu.Lock()
+	r.afterFunc = func(delay time.Duration, fn func()) actionTimer { return afterFunc(delay, fn) }
+	r.mu.Unlock()
+}
+
+func unavailableAction() error {
+	return apperror.Forbidden("Access denied", "The action handle is not available to this invocation.")
+}
+
+func (r *Runs) reserve(request invocation.Request, cancel context.CancelFunc) (*actionReservation, error) {
+	provider := request.Target().Provider
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed || r.blocked[provider] {
+		return nil, unavailableAction()
+	}
+	count := 0
+	for pending := range r.pending {
+		if pending.request.Principal() == request.Principal() {
+			count++
+		}
+	}
+	for _, handle := range r.entries {
+		if handle.request.Principal() == request.Principal() {
+			count++
+		}
+	}
+	if count >= actionRealmQuota || len(r.pending)+len(r.entries) >= actionTotalQuota {
+		return nil, apperror.New(apperror.TypeResourceLimit, http.StatusTooManyRequests, "Resource limit", "Too many active actions.")
+	}
+	reservation := new(actionReservation)
+	reservation.request = request
+	reservation.provider = provider
+	reservation.cancel = cancel
+	r.pending[reservation] = struct{}{}
+	return reservation, nil
+}
+
+// beginRecord enrolls a pending run immediately before durable admission. Run
+// shutdown waits for release or transfer, not for the provider to exit.
+func (r *Runs) beginRecord(reservation *actionReservation) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.pending[reservation]; !ok || reservation.closing {
+		return unavailableAction()
+	}
+	reservation.recordDone = make(chan struct{})
+	return nil
+}
+
+func (r *Runs) release(reservation *actionReservation) {
+	r.mu.Lock()
+	if _, ok := r.pending[reservation]; ok {
+		r.releaseLocked(reservation)
+	}
+	r.mu.Unlock()
+}
+
+func (r *Runs) releaseLocked(reservation *actionReservation) {
+	delete(r.pending, reservation)
+	if reservation.recordDone != nil {
+		close(reservation.recordDone)
+	}
+}
+
+func (r *Runs) commit(ctx context.Context, reservation *actionReservation) (*actionHandle, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.pending[reservation]; !ok || reservation.closing {
+		return nil, unavailableAction()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	r.releaseLocked(reservation)
+	handle := &actionHandle{
+		delivery:      sync.Mutex{},
+		id:            uuid.NewString(),
+		request:       reservation.request,
+		closing:       false,
+		provider:      reservation.provider,
+		cancel:        reservation.cancel,
+		requestCancel: reservation.requestCancel,
+		attached:      false,
+		detached:      reservation.private,
+		detachOnly:    reservation.detachOnly,
+		snapshot: ActionSnapshot{
+			Sequence:          1,
+			Event:             ActionEventDTO{Type: sdkaction.EventReady, Data: nil, Error: nil, Activity: reservation.ready},
+			Terminal:          false,
+			ResultUnavailable: false,
+		},
+		attachTimer:     nil,
+		lifetimeTimer:   nil,
+		terminalTimer:   nil,
+		observer:        reservation.observer,
+		record:          reservation.record,
+		observationDone: make(chan struct{}),
+	}
+	r.entries[handle.id] = handle
+	if !handle.detached && handle.observer == nil {
+		handle.attachTimer = r.afterFunc(actionAttachTimeout, func() { r.expireUnattached(handle) })
+		handle.lifetimeTimer = r.afterFunc(actionObservationLifetime, func() { r.expire(handle, true) })
+	}
+	return handle, nil
+}
+
+func (r *Runs) ownedLocked(ctx context.Context, id string) *actionHandle {
+	handle := r.entries[id]
+	if handle == nil || handle.closing || handle.detached || !handle.request.OwnedBy(ctx) {
+		return nil
+	}
+	return handle
+}
+
+func (r *Runs) owned(ctx context.Context, id string) (*actionHandle, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	handle := r.ownedLocked(ctx, id)
+	if handle == nil {
+		return nil, unavailableAction()
+	}
+	return handle, nil
+}
+
+func (r *Runs) attach(ctx context.Context, id string) (ActionSnapshot, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	handle := r.ownedLocked(ctx, id)
+	if handle == nil {
+		return ActionSnapshot{}, unavailableAction()
+	}
+	if err := ctx.Err(); err != nil {
+		return ActionSnapshot{}, err
+	}
+	handle.attached = true
+	stopActionTimer(&handle.attachTimer)
+	return handle.snapshot, nil
+}
+
+func (r *Runs) cancelOwned(ctx context.Context, id string) error {
+	r.mu.Lock()
+	handle := r.ownedLocked(ctx, id)
+	if handle == nil {
+		r.mu.Unlock()
+		return unavailableAction()
+	}
+	if handle.snapshot.Terminal || (!handle.tracksOutcome() && !handle.detachOnly && handle.requestCancel == nil) {
+		r.removeLocked(handle)
+		r.mu.Unlock()
+		handle.cancel()
+		r.finishRemoval(handle)
+		return nil
+	}
+
+	// Public cancellation releases the handle, not host observation. Only a
+	// provider terminal event can establish that an interrupt stopped the work.
+	r.detachLocked(handle)
+	r.mu.Unlock()
+	var err error
+	if !handle.detachOnly {
+		err = handle.interrupt()
+	}
+	// Fence any public emit that read the attachment before it was dropped.
+	handle.delivery.Lock()
+	defer handle.delivery.Unlock()
+	return err
+}
+
+func (handle *actionHandle) tracksOutcome() bool {
+	return handle.observer != nil || handle.record != nil
+}
+
+func (handle *actionHandle) observe(snapshot ActionSnapshot) {
+	if handle.record != nil {
+		handle.record(snapshot)
+	}
+	if handle.observer != nil && (snapshot.Event.Type != sdkaction.EventReady || snapshot.Event.Activity != nil) {
+		handle.observer(snapshot)
+	}
+}
+
+// observeReady delivers the committed readiness to host observers before
+// processing newer events. The frontend gets readiness through its attachment.
+func (r *Runs) observeReady(handle *actionHandle) {
+	if !handle.tracksOutcome() {
+		return
+	}
+	handle.delivery.Lock()
+	defer handle.delivery.Unlock()
+	r.mu.Lock()
+	if handle.closing {
+		r.mu.Unlock()
+		return
+	}
+	snapshot := handle.snapshot
+	r.mu.Unlock()
+	handle.observe(snapshot)
+}
+
+func (r *Runs) update(handle *actionHandle, event ActionEventDTO, terminal bool) {
+	handle.delivery.Lock()
+	defer handle.delivery.Unlock()
+	r.mu.Lock()
+	if r.entries[handle.id] != handle || handle.closing || handle.snapshot.Terminal {
+		r.mu.Unlock()
+		return
+	}
+	if !terminal && handle.snapshot.Sequence >= maxActionSnapshotSequence-1 {
+		event = actionObservationLostEvent(handle.request.ID())
+		terminal = true
+	}
+	handle.snapshot = ActionSnapshot{Sequence: handle.snapshot.Sequence + 1, Event: event, Terminal: terminal, ResultUnavailable: false}
+	remove := terminal && handle.detached
+	if remove {
+		r.removeLocked(handle)
+	} else if terminal {
+		stopActionTimer(&handle.lifetimeTimer)
+		handle.terminalTimer = r.afterFunc(actionTerminalRetention, func() { r.expire(handle, false) })
+	}
+	snapshot, attached, emit := handle.snapshot, handle.attached, r.emit
+	r.mu.Unlock()
+	handle.observe(snapshot)
+	if terminal {
+		handle.cancel()
+	}
+	if attached && emit != nil {
+		emit(handle.id, snapshot)
+	}
+	if remove {
+		r.mu.Lock()
+		delete(r.entries, handle.id)
+		r.mu.Unlock()
+	}
+}
+
+func stopActionTimer(timer *actionTimer) {
+	if *timer != nil {
+		(*timer).Stop()
+		*timer = nil
+	}
+}
+
+func (r *Runs) detachLocked(handle *actionHandle) {
+	handle.attached = false
+	handle.detached = true
+	stopActionTimer(&handle.attachTimer)
+	stopActionTimer(&handle.lifetimeTimer)
+}
+
+func (r *Runs) removeLocked(handle *actionHandle) {
+	if handle.closing {
+		return
+	}
+	// Keep closing handles discoverable by concurrent stop calls until fenced.
+	handle.closing = true
+	close(handle.observationDone)
+	r.detachLocked(handle)
+	stopActionTimer(&handle.terminalTimer)
+}
+
+func (r *Runs) finishRemoval(handle *actionHandle) {
+	handle.delivery.Lock()
+	defer handle.delivery.Unlock()
+	r.mu.Lock()
+	if r.entries[handle.id] != handle {
+		r.mu.Unlock()
+		return
+	}
+	if !handle.snapshot.Terminal && handle.tracksOutcome() {
+		handle.snapshot = actionObservationLost(handle)
+		snapshot := handle.snapshot
+		r.mu.Unlock()
+		handle.observe(snapshot)
+		r.mu.Lock()
+	}
+	delete(r.entries, handle.id)
+	r.mu.Unlock()
+}
+
+func (r *Runs) expireUnattached(handle *actionHandle) {
+	r.mu.Lock()
+	if handle.closing || handle.detached || handle.attached {
+		r.mu.Unlock()
+		return
+	}
+	if !handle.snapshot.Terminal && (handle.tracksOutcome() || handle.detachOnly) {
+		r.detachLocked(handle)
+		r.mu.Unlock()
+		return
+	}
+	r.removeLocked(handle)
+	r.mu.Unlock()
+	handle.cancel()
+	r.finishRemoval(handle)
+}
+
+func (r *Runs) expire(handle *actionHandle, observationTimeout bool) {
+	handle.delivery.Lock()
+	defer handle.delivery.Unlock()
+	r.mu.Lock()
+	if handle.closing {
+		r.mu.Unlock()
+		return
+	}
+	if observationTimeout {
+		if handle.snapshot.Terminal || !handle.attached {
+			r.mu.Unlock()
+			return
+		}
+		// The UI lease expired. Keep dispatching to host observers until the
+		// producer reports a terminal event or the host loses observation.
+		r.detachLocked(handle)
+		emit := r.emit
+		snapshot := actionObservationLost(handle)
+		r.mu.Unlock()
+		if emit != nil {
+			emit(handle.id, snapshot)
+		}
+		return
+	}
+	r.removeLocked(handle)
+	delete(r.entries, handle.id)
+	r.mu.Unlock()
+}
+
+func actionObservationLost(handle *actionHandle) ActionSnapshot {
+	return ActionSnapshot{Sequence: handle.snapshot.Sequence + 1, Terminal: true, Event: actionObservationLostEvent(handle.request.ID()), ResultUnavailable: false}
+}
+
+func actionObservationLostEvent(requestID string) ActionEventDTO {
+	return ActionEventDTO{
+		Type: sdkaction.EventUnknown,
+		Data: nil,
+		Error: &apperror.AppError{
+			Err:         nil,
+			Type:        apperror.TypeResourcePartial,
+			Title:       "Action outcome unknown",
+			Status:      http.StatusUnprocessableEntity,
+			Detail:      "The host can no longer observe the action outcome.",
+			Instance:    "",
+			Suggestions: nil,
+			Actions:     nil,
+			Code:        "ACTIVITY_OBSERVATION_LOST",
+			RequestID:   requestID,
+			Recovery:    actionObservationLostRecovery,
+			Location:    nil,
+		},
+		Activity: nil,
+	}
+}
+
+func (r *Runs) requestCancellation(id string) error {
+	r.mu.Lock()
+	handle := r.entries[id]
+	if handle == nil || handle.closing {
+		r.mu.Unlock()
+		return unavailableAction()
+	}
+	terminal := handle.snapshot.Terminal
+	r.mu.Unlock()
+	if terminal {
+		return nil
+	}
+	if handle.detachOnly {
+		return resourcev2.NewError("UNSUPPORTED", "The action only supports detaching observation.")
+	}
+	return handle.interrupt()
+}
+
+func (handle *actionHandle) interrupt() error {
+	if handle.requestCancel != nil {
+		return handle.requestCancel()
+	}
+	handle.cancel()
+	return nil
+}
+
+// StartPlugin allows this provider to admit actions again after retirement.
+func (r *Runs) StartPlugin(provider string) {
+	r.mu.Lock()
+	delete(r.blocked, provider)
+	r.mu.Unlock()
+}
+
+// StopPlugin blocks admission and fences observation for this provider.
+func (r *Runs) StopPlugin(provider string) { r.stop(provider, false) }
+
+// StopAll closes admission and fences observation across all providers.
+func (r *Runs) StopAll() { r.stop("", true) }
+
+func (r *Runs) stop(provider string, all bool) {
+	var pending []*actionReservation
+	var handles []*actionHandle
+	r.mu.Lock()
+	if all {
+		r.closed = true
+	} else {
+		r.blocked[provider] = true
+	}
+	for reservation := range r.pending {
+		if all || reservation.provider == provider {
+			if reservation.recordDone == nil {
+				delete(r.pending, reservation)
+			} else {
+				// An overlapping stop must also fence the durable terminal write.
+				reservation.closing = true
+			}
+			pending = append(pending, reservation)
+		}
+	}
+	for _, handle := range r.entries {
+		if all || handle.provider == provider {
+			r.removeLocked(handle)
+			handles = append(handles, handle)
+		}
+	}
+	r.mu.Unlock()
+	for _, reservation := range pending {
+		reservation.cancel()
+	}
+	for _, handle := range handles {
+		handle.cancel()
+	}
+	for _, handle := range handles {
+		r.finishRemoval(handle)
+	}
+	for _, reservation := range pending {
+		if reservation.recordDone != nil {
+			<-reservation.recordDone
+		}
+	}
+}

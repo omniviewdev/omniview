@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -61,4 +62,35 @@ func (c *controller) admit(ctx context.Context, operation string, target invocat
 		session.Connection = &sdktypes.Connection{ID: target.Connection}
 	}
 	return sdkresource.WithSession(ctx, session), nil
+}
+
+type actionHost struct{ ctrl *controller }
+
+func (h actionHost) Admit(ctx context.Context, operation string, target invocation.Target) (context.Context, error) {
+	return h.ctrl.admit(ctx, operation, target)
+}
+
+func (actionHost) Finish(ctx context.Context, err *error) { finishResource(ctx, err) }
+
+func (h actionHost) Acquire(ctx context.Context, plugin string, route sdkresource.AccessRoute) (actions.Source, func(), error) {
+	provider, generation, sessionCtx, cleanup, err := h.ctrl.operationGeneration(ctx, plugin, route)
+	if err != nil {
+		return actions.Source{}, nil, err
+	}
+	source := actionCatalogSource{
+		ctrl: h.ctrl, plugin: plugin, route: route, provider: provider,
+		admission: captureCatalogAdmission(sessionCtx, generation),
+	}
+	discovery, _ := sessionCtx.Value(discoveryKey{}).(bool)
+	return actions.Source{
+		Context: sessionCtx, Lifetime: generation.ctx, Provider: provider,
+		Stamp: source.stamp, Load: source.load, Verify: source.verify, Current: source.current,
+		Discovery: discovery,
+	}, cleanup, nil
+}
+
+func (h actionHost) Log(ctx context.Context, message string, fields ...any) {
+	if h.ctrl.logger != nil {
+		h.ctrl.logger.Infow(ctx, message, fields...)
+	}
 }

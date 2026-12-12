@@ -308,26 +308,51 @@ func (s *Service) RetireProducer(pluginID, generation string) error {
 
 func (s *Service) retire(owner string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.producers, owner)
+	type progressFailure struct {
+		owner, id string
+		err       error
+	}
+	var failures []progressFailure
+	defer func() {
+		handler := s.onActionProgressError
+		s.mu.Unlock()
+		for _, failure := range failures {
+			notifyActionProgressError(handler, failure.owner, failure.id, failure.err)
+		}
+	}()
+	if owner == "" {
+		s.stopping = true
+		clear(s.producers)
+	} else {
+		delete(s.producers, owner)
+	}
+	// Fence every affected timer before committing. A failed commit keeps
+	// pending progress for a retirement retry, not a later timer write.
+	for id, pending := range s.actionProgress {
+		if owner == "" || s.state.Records[id].Owner == owner {
+			pending.stop()
+		}
+	}
 	for id, v := range s.state.Records {
-		if v.Owner != owner {
+		if owner != "" && v.Owner != owner {
 			continue
 		}
-		v = detach(v)
-		changed := false
-		if active(v.Record) {
+		switch {
+		case active(v.Record):
+			v = detach(v)
 			markObservationLost(v.Record.Task)
-			changed = true
-		}
-		if v.Record.Alert != nil && v.Record.Alert.State == stateFiring {
+		case v.Record.Alert != nil && v.Record.Alert.State == stateFiring:
+			v = detach(v)
 			v.Record.Alert.State = stateUnknown
-			changed = true
+		default:
+			continue
 		}
-		if changed {
-			if _, err := s.commitLocked(v); err != nil {
-				return err
-			}
+		_, progressErr, err := s.commitObservationEndLocked(v, false)
+		if err != nil {
+			return err
+		}
+		if progressErr != nil {
+			failures = append(failures, progressFailure{owner: v.Owner, id: id, err: progressErr})
 		}
 		delete(s.cancellations, id)
 	}
@@ -335,18 +360,7 @@ func (s *Service) retire(owner string) error {
 }
 
 func (s *Service) Shutdown() error {
-	s.mu.Lock()
-	owners := map[string]bool{}
-	for _, v := range s.state.Records {
-		owners[v.Owner] = true
-	}
-	s.mu.Unlock()
-	for owner := range owners {
-		if err := s.retire(owner); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.retire("")
 }
 
 type reporter struct {

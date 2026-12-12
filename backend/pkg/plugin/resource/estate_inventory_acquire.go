@@ -205,7 +205,11 @@ func (c *controller) openEstateInventoryCatalog(ctx context.Context, batch *esta
 		bound.unchanged = true
 		return ctx, bound, nil
 	}
-	authorities, err := c.resolveCatalogAuthoritySet(epochCtx, pluginID, bound.route, bound.catalog, bound.admission, &expected)
+	expectation := catalogBindingExpectation{
+		revision: &expected, authorityChanges: nil,
+		input: &catalogActionInput{revision: bound.catalog.Revision, digest: digest, fingerprinted: fingerprinted},
+	}
+	authorities, err := c.resolveCatalogAuthoritySetWithProof(epochCtx, pluginID, bound.route, bound.catalog, bound.admission, expectation)
 	if err != nil {
 		return ctx, bound, err
 	}
