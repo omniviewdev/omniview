@@ -1,4 +1,3 @@
-import type { PluginRoleOwner } from '@omniviewdev/kit';
 import { Browser } from '@omniviewdev/runtime/runtime';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { useContext } from 'react';
@@ -20,13 +19,13 @@ import type { WindowScopes } from './windowScopes';
 // find the terminals the window left, and to attach one again, through those channels. The host is drawn once all three have been read, so that the terminals the window left are found from the first frame. Everything outside
 // the screen is what the test says: the host's window service is a map of slots, the loader of the channels is a promise the test settles, and the host component records the props it was given.
 
-type Inventory = { readonly plugins: readonly unknown[]; readonly withoutPage?: readonly string[]; readonly roleOwners: readonly PluginRoleOwner[]; readonly state: 'ready' | 'loading' | 'failed'; readonly retry: () => void };
+type Inventory = { readonly plugins: readonly unknown[]; readonly withoutPage?: readonly string[]; readonly state: 'ready' | 'loading' | 'failed'; readonly retry: () => void };
 
 /** What the host is given, as far as these tests read it. */
 type Given = { readonly terminals?: TerminalsOptions | undefined; readonly networker?: PortForwardNetwork | undefined; readonly plugins?: PluginStore; readonly openSettingsWindow?: ((target?: string) => Promise<unknown>) | undefined; readonly scopes?: WindowScopes | undefined; readonly rail?: RailControls | undefined };
 
 const world = vi.hoisted(() => {
-  const inventory: Inventory = { plugins: [], roleOwners: [], state: 'ready', retry: () => undefined };
+  const inventory: Inventory = { plugins: [], state: 'ready', retry: () => undefined };
   return {
     /** The slots of the window, as the host's window service keeps them. */
     slots: new Map<string, string>(),
@@ -88,7 +87,10 @@ vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => ({
 vi.mock('../../shell/panel/terminal/localShell', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), restoreLocalTerminals: vi.fn(), attachLocalTerminal: vi.fn(), localRestartTarget: vi.fn() }));
 vi.mock('../../shell/panel/terminal/terminalChannel', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), loadAppTerminalChannels: vi.fn() }));
 
-vi.mock('./useInstalledPlugins', () => ({ useInstalledPlugins: () => world.inventory }));
+vi.mock('./useInstalledPlugins', () => {
+  const roleOwners = [] as const;
+  return { useInstalledPlugins: () => ({ ...world.inventory, roleOwners }) };
+});
 
 vi.mock('./PluginHost', () => ({
   PluginHost: (props: Given) => {
@@ -131,7 +133,7 @@ afterEach(() => {
   world.given.length = 0;
   vi.useRealTimers();
   world.authority = undefined;
-  world.inventory = { plugins: [], roleOwners: [], state: 'ready', retry: () => undefined };
+  world.inventory = { plugins: [], state: 'ready', retry: () => undefined };
 });
 
 /** What the host was given when it was drawn last. */

@@ -137,6 +137,8 @@ The numbered tasks and the narrative specify different levels of detail. The fol
 
 ## Next dependency
 
+Host implementation and exemption review: [Omniview PR #1078](https://github.com/omniviewdev/omniview/pull/1078). This PR does not publish the companion repositories.
+
 T1–T7 local evidence and capture limits are listed above. Native T6 captures are under `.local/t6-proof/screenshots/`. Native T7 captures are under `.local/t7-proof/screenshots/`: `09-private-verified-install.png`, `12-local-unsigned-install.png`, `14-final-verified-gallery.png`, and `16-final-changed-image-blocked.png`. The same native session recovered after valid bytes were restored. Browser controls and publication receipts are under `.local/t7-proof/`.
 
 Shipping remains separate: release the matching marketplace worker/API, registry CLI, SDK and ui-next host. Deploy the worker with its Chromium sandbox profile. Hosted CI, a production registry rollout, and live Linux/Windows credential-store access were not verified by this milestone.
