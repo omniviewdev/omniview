@@ -506,6 +506,27 @@ async function keyboard(browser, engine, viewportName, viewport, origin, control
   const back = await page.evaluate(() => ({ open: document.querySelector('dialog[open]') !== null, tag: document.activeElement?.tagName ?? null, text: document.activeElement?.textContent ?? '' }));
   if (back.open || back.text !== 'A control in the page') fail(`keyboard ${where}`, `Escape did not give the focus back to the control that had it: ${JSON.stringify(back)}`);
 
+  // Choosing the current tab from its panel returns to that panel quietly. Reaching it by Tab still paints its ring.
+  const hostedPage = page.locator('main [data-shell-part="page"]');
+  const panelFocus = () => hostedPage.evaluate((element) => {
+    const { outlineStyle, outlineWidth } = getComputedStyle(element);
+    return { focused: document.activeElement === element, outlined: outlineStyle !== 'none' && parseFloat(outlineWidth) > 0 };
+  });
+  await hostedPage.click({ position: { x: 24, y: 80 } });
+  await page.keyboard.press(`${mod}+k`);
+  await page.getByRole('combobox').waitFor();
+  await page.keyboard.insertText('@Widgets');
+  await page.getByRole('option', { name: /^Tab: Widgets/ }).waitFor();
+  await page.keyboard.press('Enter');
+  await page.locator('dialog').waitFor({ state: 'detached' });
+  const arrival = await panelFocus();
+  if (!arrival.focused || arrival.outlined) fail(`keyboard ${where}`, `reusing a tab did not focus its panel quietly: ${JSON.stringify(arrival)}`);
+  await page.keyboard.press(TAB);
+  if (!(await pageControl.evaluate((element) => document.activeElement === element))) fail(`keyboard ${where}`, 'Tab after reusing a tab did not reach the page control');
+  await page.keyboard.press(`Shift+${TAB}`);
+  const deliberate = await panelFocus();
+  if (!deliberate.focused || !deliberate.outlined) fail(`keyboard ${where}`, `Tab back to the panel did not paint its focus ring: ${JSON.stringify(deliberate)}`);
+
   // Opens from the Search control with a click: Escape gives the focus back to it, whatever the engine does with a press on a button.
   await page.locator('[data-shell-part="search"]').click();
   await page.waitForSelector('dialog[open]');

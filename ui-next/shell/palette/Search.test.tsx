@@ -1,9 +1,12 @@
+import { TabPanel, Tabs } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { PaletteSeam } from '../core/palette';
 import { makePalette } from '../core/palette/testing';
+import type { TabsStore } from '../core/tabs';
 import { boot } from '../core/tabs/testing';
-import { Shell } from '../Shell';
+import { Shell, type ShellProps } from '../Shell';
 import type { PanelBindings } from '../panel/host';
 import { staticPanel } from '../panel/testing';
 import { createAnnouncer, type PaletteBindings } from './host';
@@ -17,23 +20,46 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function mountShell(platform = 'MacIntel', withPalette = true, pages: readonly string[] = ['instances', 'volumes', 'buckets'], panel: PanelBindings | undefined = undefined) {
+type PageFixture = (tabs: TabsStore) => {
+  readonly renderPage: ShellProps['renderPage'];
+  readonly openDeferred: PaletteSeam['openDeferred'];
+};
+
+function mountShell(platform = 'MacIntel', withPalette = true, pages: readonly string[] = ['instances', 'volumes', 'buckets'], panel?: PanelBindings, page?: PageFixture) {
   installDialog();
   vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
   const h = boot({ home: false });
   h.openAll([...pages]);
   h.store.goto(1);
   const announcer = createAnnouncer();
-  const f = makePalette({ tabs: h, announce: announcer.announce, platform: platform.startsWith('Mac') ? 'mac' : 'other' });
+  const { renderPage = () => <input aria-label="A field" />, openDeferred } = page?.(h.store) ?? {};
+  const f = makePalette({ tabs: h, announce: announcer.announce, platform: platform.startsWith('Mac') ? 'mac' : 'other', openDeferred });
   for (const provider of providers(f)) {
     f.palette.registerProvider(provider);
   }
 
   const palette: PaletteBindings = { store: f.palette, announcer, opening: () => ({}) };
   const view = render(
-    <Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={() => <input aria-label="A field" />} empty={null} panel={panel} palette={withPalette ? palette : undefined} />,
+    <Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={renderPage} empty={null} panel={panel} palette={withPalette ? palette : undefined} />,
   );
   return { h, f, view, user: userEvent.setup() };
+}
+
+function mountDetail() {
+  const mounted = mountShell('MacIntel', true, ['instances', 'volumes'], undefined, tabs => ({
+    renderPage: ({ id }) => (
+      <>
+        <Tabs id={id} label="Detail sections" tabs={[{ id: 'overview', label: 'Overview' }]} selected="overview" onSelect={() => undefined} />
+        <TabPanel id={id} selected="overview"><button type="button">Detail action</button></TabPanel>
+      </>
+    ),
+    openDeferred: async (_ref, options) => () => tabs.open({ route: { plugin: 'cloud', contribution: 'instances' } }, options),
+  }));
+  mounted.f.palette.registerProvider({
+    id: 'host:resources', plugin: 'host', section: 'goto',
+    match: () => [{ id: 'observed-instance', kind: 'resource', title: 'Observed instance', openRef: 'instance' }],
+  });
+  return mounted;
 }
 
 const control = (): HTMLElement => screen.getByRole('button', { name: /^Search/ });
@@ -154,6 +180,8 @@ describe('the palette in the window', () => {
 
   it('opens a page from the palette into the window, one that is not open: the tab on screen goes to it and the strip marks it selected', async () => {
     const { user, h } = mountShell('MacIntel', true, ['instances', 'volumes']);
+    const page = screen.getByRole('tabpanel', { name: 'Instances' });
+    page.focus();
     expect(h.titles()).not.toContain('Buckets');
     await user.keyboard('{Meta>}k{/Meta}');
     await user.keyboard('#');
@@ -162,6 +190,51 @@ describe('the palette in the window', () => {
     expect(h.titles()).toContain('Buckets');
     const opened = within(screen.getByRole('tablist', { name: 'Open tabs' })).getAllByRole('tab').find((tab) => tab.getAttribute('aria-label') === 'Buckets');
     expect(opened).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel', { name: 'Buckets' })).toHaveFocus();
+  });
+
+  it.each([
+    ['a page result', '#Instances'],
+    ['a tab result', '@Instances'],
+    ['a deferred resource result', '#Observed instance'],
+  ])('keeps the keyboard position when %s reuses the current page from its focused panel', async (_result, query) => {
+    const { h, user } = mountDetail();
+    const panel = screen.getByRole('tabpanel', { name: 'Overview' });
+    const active = h.active();
+    await user.click(panel);
+    expect(panel).toHaveFocus();
+
+    await user.keyboard('{Meta>}k{/Meta}');
+    await user.keyboard(`${query}{Enter}`);
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(panel).toHaveFocus();
+    });
+    expect(h.active()).toBe(active);
+
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Detail action' })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(panel).toHaveFocus();
+  });
+
+  it.each([
+    ['Escape', '{Escape}', 0],
+    ['opening in the background', '{Meta>}{Enter}{/Meta}', 1],
+  ])('returns focus to the detail panel after %s', async (_action, keys, added) => {
+    const { h, user } = mountDetail();
+    const panel = screen.getByRole('tabpanel', { name: 'Overview' });
+    const active = h.active();
+    const count = h.ids().length;
+    await user.click(panel);
+    await user.keyboard('{Meta>}k{/Meta}');
+    await user.keyboard(`#Observed instance${keys}`);
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(panel).toHaveFocus();
+    });
+    expect(h.active()).toBe(active);
+    expect(h.ids()).toHaveLength(count + added);
   });
 
   it('draws the dialog inside the window, and removes it from the document when it closes', async () => {
