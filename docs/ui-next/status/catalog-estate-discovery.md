@@ -6,20 +6,44 @@ Verify that resource search follows started connections' registered types withou
 
 ## Live catalog proof
 
-The final `--catalog-only` and `--connect-gate` runs used the same production `ui_next,server` host build after the route-authority migration. The host SHA-256 was `9b4d8ffaa24262b3064b145e7d797e48425db96714c8ac8b24c823b2d9272961`. The Pods workflow archive came from pin `8a92d07bb905ee27bcb5f0bdcf131b5363b2b00a` (SHA-256 `64877a5cddc86000fc6210277ec3e4e30e62699f3866cd652938b8bc4274c622`); the shared-specifier and vendored-ancestry checks passed.
+The final `--catalog-only` and `--connect-gate` runs used the same production `ui_next,server` host, SHA-256 `c99fc6f844769286431bf09a9de259f1db0fef6cd5640a38e9cd01821b6d6fb7`. The non-test resource Go source manifest matched `785817d730c3bb8d5049cecce7e2e67f1889eeb8b14dd57d1533a39fb5065e9c` before and after the build.
+
+The Pods workflow archive came from pin `8a92d07bb905ee27bcb5f0bdcf131b5363b2b00a` (SHA-256 `64877a5cddc86000fc6210277ec3e4e30e62699f3866cd652938b8bc4274c622`); the shared-specifier and vendored-ancestry checks passed.
 
 Both modes used Chromium 156 in browser server mode at 1440 × 900 on macOS arm64. Each run created and deleted a fresh Kind v1.35.0 cluster. The IDE only received credentialless loopback URLs. The gate forwarded allowed GETs using a fixture RBAC identity, not the cluster admin identity.
 
 - With inventory disabled, three cold searches stayed empty and made no checked-kind List or exact Get. No inventory database was created. The focused Go control separately confirmed passive search still works.
 - An explicit rule acquired ConfigMaps in one selected namespace only. The same-named ConfigMap in the other namespace and an excluded ClusterRole were not listed or found.
-- With no policy file, both ConfigMaps and the new custom resource appeared in search. The proof installed the CRDs and their instances after the single connection start, with provider pages closed and before querying either new kind. The accepted kind's paged List completed 34.732 s after installation began. The other registered kind reached Kubernetes and received a real HTTP 403 after 34.654 s; its object did not appear in search.
+- With no policy file, both ConfigMaps and the new custom resource appeared in search. The proof installed the CRDs and their instances after the single connection start, with provider pages closed and before querying either new kind. The accepted kind's paged List completed 34.793 s after installation began. The other registered kind reached Kubernetes and received a real HTTP 403 after 34.710 s; its object did not appear in search.
 - The settled typing window sent zero new API requests. The index contained the custom resource identity but not its body-only marker. Shutdown removed the private session directory before harness cleanup.
-- Deletion withdrew the visible custom result in 29.119 s with the same query still open and no reconnect.
+- Deletion withdrew the visible custom result in 29.139 s with the same query still open and no reconnect.
 - **Selection and navigation differ:** Enter issued a successful exact Get for each of the custom resource and ConfigMap, and the resolved identities matched the Kind oracle's UID and namespace. Neither Enter opened a detail page. The palette stayed open and said “No detail page is available for this resource.” The pinned bundle's built-in detail definitions do not declare the catalog `tile.type` that the host requires for the mapping. The newer provider's generic custom page is not an existing host resource-to-page contract. An alternate archive was not used to turn this into a navigation pass.
 
 ## Foreground release gate
 
-Eight pairs alternated off/on and on/off. Each trial used a fresh host and browser window, with the same provider archive, Kind cluster, and fixture. The browser observed 70 registered types in every trial. The fixture contained one Pod and 257 ConfigMaps with 4 KiB of synthetic data each. Inventory pages were 128 rows. Both modes added the same 175 ms after the API server returned headers for every paged List. The load average at trial start was 7.56–8.57 (one minute).
+Eight pairs alternated off/on and on/off on the frozen build. Each trial started a fresh host and browser window against the same provider archive and Kind cluster. Both modes observed 70 catalog types and added 175 ms after Kind returned headers for each paged List. The fixture had one Pod and 257 ConfigMaps with 4 KiB each; inventory used 128-row pages. Load averages at trial start were 5.28–6.00 (one minute). Off disables inventory, not provider access. A local archive and Kind were used; offline and bandwidth-limited loads were not tested.
+
+The browser's trusted DOM click was aligned to the gate's monotonic clock with five request/response bounds before and after each trial. The largest offset half-width was 0.181 ms. The list marker is Playwright's observation of the usable fixture Pod link. Detail required clicking that real link, a successful scoped Pod snapshot, and loaded container content.
+
+| Phase | Inventory off, median [range] ms | Inventory on, median [range] ms | Paired on-minus-off, ms |
+| --- | ---: | ---: | --- |
+| Driver dispatch → DOM click | 24.5 [23, 28] | 25 [23, 26] | −3, 0, −5, +3, +2, −1, +1, −1 |
+| DOM click → StartConnection request | 4 [3, 5] | 3 [3, 4] | −1, +1, −1, 0, 0, 0, −1, −1 |
+| StartConnection request → connected | 34 [31, 39] | 34.5 [33, 37] | −2, +2, 0, +3, +2, −3, −1, +2 |
+| DOM click → connected | 37.5 [34, 42] | 38 [36, 40] | −3, +3, −1, +3, +2, −2, −1, +1 |
+| Pods control click → usable Pods list | 292 [289, 296] | 292 [291, 294] | −1, 0, −3, 0, +3, 0, −1, +3 |
+| DOM click → usable Pods list | 409 [406, 425] | 408.5 [406, 429] | −1, +1, +20, −1, −1, +1, −5, +3 |
+| DOM click → loaded native Pod detail | 791.5 [775, 810] | 796 [794, 810] | −1, +20, +20, +3, +20, −3, +3, +23 |
+
+On trials completed the foreground enumeration at 327–342 ms, before the first 128-row background List at 364–375 ms. Each had two background ConfigMap Lists start before loaded detail, one in the populated partition. Peak finite proxy requests were 12–14 off and 13–15 on. Peak requests waiting for Kind headers were 4–5 in each mode.
+
+The separate hold passed. Connection succeeded at 39 ms. The populated background List started at 203 ms and parked at 207 ms, after connection success. The Pods list was usable at 319 ms, the scoped Pod snapshot ran at 383–385 ms, and its loaded detail appeared at 534 ms. The parked List was still unforwarded and open.
+
+Median paired deltas were 0 ms for both connected and usable list, and +11.5 ms for loaded detail. The +20 ms list pair had its trusted Pods click +22 ms later, and its foreground enumeration finished +14 ms later, before any 128-row background List. In the other three largest positive detail pairs, the gap between the observed usable list and actual row click increased by +21, +23, and +24 ms. Paired scoped-fetch duration deltas stayed between −1 and +2 ms. These traces show no wait-for-inventory barrier in the fixture; they do not prove equivalence or rule out smaller interference. Prior outliers are retained below.
+
+## Earlier foreground checkpoints
+
+Checkpoint host SHA-256 `9b4d8ffaa24262b3064b145e7d797e48425db96714c8ac8b24c823b2d9272961` used the same 70-type catalog, 257 ConfigMaps, and 175 ms List delay in eight matched pairs. The load average at trial start was 7.56–8.57 (one minute).
 
 Off disables only inventory, not the provider or network. The artifact and cluster were local. This was not an offline, packet-loss, bandwidth-limited, or cold image-pull test. The trusted browser click mark and the API gate used monotonic clocks calibrated with five request/response bounds before and after each trial. The largest offset half-width was 0.197 ms. `CONNECTED` was observed from the Wails response, usable list meant the fixture Pod link was present, and detail required a live scoped Pod read and loaded container content.
 
@@ -40,11 +64,13 @@ Four diagnostic pairs on the same binary added trusted Pods clicks and gate trac
 
 Two additional pairs captured the Wails target, collection, and enumeration RPCs. The Pod collection RPC began before the actual Pods click. Its successful enumeration finished at 333–336 ms, before the first 128-row background List at 368–372 ms. The 256-row Pod List took 4 ms to Kind headers in all four trials. Connected-to-Pods-click differences fell to +3 and +2 ms; usable-list differences were −4 and +2 ms. These observations did not reproduce first-List interference. They do not establish what caused the original two tails or rule out smaller startup interference.
 
+Intermediate checkpoint `f017beda` (host SHA-256 `880480926cd5c6002f72efd2a304eedeab38ca2b2785f264e82af13a42b9f051`) also passed discovery and the held-List check. Eight additional paired deltas were connected `[−1, −2, +2, +2, +3, −6, +3, −2]`, usable list `[−8, +4, +21, −75, +16, +61, −1, +7]`, loaded detail `[−17, +6, +52, −47, +32, +48, 0, +13]` ms. In the +61 ms list pair, Wails enumeration completed at 333 ms off and 334 ms on. The first background page on started at 385 ms. The scoped detail fetch took 181 ms off and 179 ms on. The variance occurred in observed list readiness after the foreground enumeration, not in that enumeration or the scoped detail fetch.
+
 Earlier four-pair runs timed from the Playwright action's dispatch, before the trusted DOM click. Before migration, the connected deltas were `[+19, −14, −3, +4]` ms; usable list `[−66, −98, +73, −1]`; loaded detail `[−44, −97, +63, −14]`. The first migrated candidate showed connected `[+28, +1, +18, +11]`, usable list `[+28, +1, +18, +10]`, and loaded detail `[+5, 0, +11, −11]`. Its request-to-connected deltas were `[0, 0, −2, −4]` and connected-to-list deltas were `[0, 0, 0, −1]`. The dispatch-based differences mostly preceded the request, so the release run separates input automation, the observed Wails round trip, and actual click-to-foreground time.
 
 ## Synthetic breadth and checks
 
-The final scoped `-race` checks passed for continuation, explicit rotation, passive search, blocked-page isolation, window attachment, app startup, and route-authority persistence isolation. The catalog-shaped fixture reached the final namespace out of 136 before normal refresh, preserved earlier results, skipped a denied partition, and did not repeat the cold scan. The 96-type fixture searched every registered type without per-type policy or provider calls during queries.
+On the frozen source, scoped `-race` checks passed for continuation, explicit rotation, passive search, blocked-page isolation, window attachment, app startup, catalog refresh, route-authority persistence isolation, and the concurrent retirement cap. The catalog-shaped fixture reached the final namespace out of 136 before normal refresh, preserved earlier results, skipped a denied partition, and did not repeat the cold scan. The 96-type fixture searched every registered type without per-type policy or provider calls during queries.
 
 The cache-off width microbenchmark on the migration candidate used one resource per type on one route, 96 queries per case, and default acquisition pace. This is a Go test provider, not Kind, and B/op is cumulative allocated memory per query, not retained memory.
 
@@ -61,12 +87,17 @@ Install workspace dependencies, Chromium, and the shared packages before buildin
 node scripts/ui-next-pods/pin.mjs "$PLUGIN_CHECKOUT" HEAD
 HOST_MODFILE="$(GOWORK=off task --silent host:prepare)"
 OMNIVIEW_UI=next PRODUCTION=true pnpm exec vite build
+for file in backend/pkg/plugin/resource/*.go; do
+  case "$file" in *_test.go) continue ;; esac
+  shasum -a 256 "$file"
+done | shasum -a 256
 GOWORK=off GOTOOLCHAIN=local go build -tags production,server,ui_next -modfile="$HOST_MODFILE" -o "$HOST" .
 shasum -a 256 "$HOST" "$ARCHIVE"
 node scripts/ui-next-pods/estate-inventory.check.mjs "$HOST" "$ARCHIVE" --catalog-only
 OMNIVIEW_ESTATE_CONNECT_PAIRS=8 node scripts/ui-next-pods/estate-inventory.check.mjs "$HOST" "$ARCHIVE" --connect-gate
 node --test scripts/ui-next-pods/estate-inventory.test.mjs
-GOWORK=off GOTOOLCHAIN=local go test -race -tags server,ui_next -modfile="$HOST_MODFILE" . ./internal/estatepolicy ./backend/pkg/plugin/resource -run 'TestInventorySetupNeverWaitsOnForeground|TestResourceInventoryHostSession|TestDefaultPolicy|TestExplicitPolicy|TestDisabledOrMalformed|TestInventoryTuning|TestEstateInventoryBinding|TestAutomaticEstateInventoryReachesLatePartitions|TestEstateInventoryRotatesBoundedScopes|TestHostEstateInventoryPageDoesNotBlock|TestHostEstateInventoryOffKeepsSearchPassive|TestEstateInventoryCatalogPersistenceIsolation|TestEstateInventoryReplansAfterNativeBindingChange|TestAuthorityRouteStore|TestAuthorityRouteDoesNotPublish'
+GOWORK=off GOTOOLCHAIN=local go test -race -tags server,ui_next -modfile="$HOST_MODFILE" . ./internal/estatepolicy ./backend/pkg/plugin/resource \
+  -run 'TestInventorySetupNeverWaitsOnForeground|TestResourceInventoryHostSession|TestDefaultPolicy|TestExplicitPolicy|TestDisabledOrMalformed|TestInventoryTuning|TestEstateInventoryBinding|TestAutomaticEstateInventoryReachesLatePartitions|TestEstateInventoryRotatesBoundedScopes|TestHostEstateInventoryPageDoesNotBlock|TestHostEstateInventoryColdCoverageAcrossCatalogTypes|TestHostEstateInventoryOffKeepsSearchPassive|TestEstateInventoryCatalogPersistenceIsolation|TestEstateInventoryCatalogRefresh|TestEstateInventoryReplansAfterNativeBindingChange|TestCatalogBindingRetiredProofLimit|TestCatalogBindingReservesCapacity|TestAuthorityRouteStore|TestAuthorityRouteDoesNotPublish'
 GOWORK=off GOTOOLCHAIN=local go test -tags server -modfile="$HOST_MODFILE" ./backend/pkg/plugin/resource -run 'TestHostEstateInventoryColdCoverageAcrossCatalogTypes' -bench '^BenchmarkHostEstateInventoryCatalogWidth$' -benchtime=96x -benchmem
 ```
 
