@@ -103,9 +103,9 @@ func TestDiskStoreHandleCollisionRollsBack(t *testing.T) {
 			require.Zero(t, report.Admitted)
 		})
 		require.NoError(t, disk.View(t.Context(), func(r *DiskRead) error {
-			_, found, err := r.Identity(first, added.Identity)
-			require.NoError(t, err)
-			require.False(t, found)
+			_, identityFound, identityErr := r.Identity(first, added.Identity)
+			require.NoError(t, identityErr)
+			require.False(t, identityFound)
 			for _, want := range []struct {
 				partition uint64
 				proof     DiskRow

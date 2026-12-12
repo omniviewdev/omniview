@@ -15,6 +15,8 @@ const (
 	diskHandleEntryBytes = diskHandleBytes + diskLocationBytes
 	diskHandleChunkRows  = 16
 	diskHandleChunkBytes = diskHandleChunkRows * diskHandleEntryBytes
+	diskHandleSplitParts = 2
+	diskHandleSplitAt    = (diskHandleChunkRows / diskHandleSplitParts) * diskHandleEntryBytes
 	diskHandleLastFence  = "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff"
 )
 
@@ -31,12 +33,13 @@ type diskHandleChunk struct {
 }
 
 func seekDiskHandle(c *bolt.Cursor, id uuid.UUID) (diskHandleChunk, error) {
+	var empty diskHandleChunk
 	fence, data := c.Seek(id[:])
 	if fence == nil {
-		return diskHandleChunk{}, nil
+		return empty, nil
 	}
 	if len(data) == 0 || len(data) > diskHandleChunkBytes || len(data)%diskHandleEntryBytes != 0 {
-		return diskHandleChunk{}, errDiskSchema
+		return empty, errDiskSchema
 	}
 	offset := sort.Search(len(data)/diskHandleEntryBytes, func(i int) bool {
 		at := i * diskHandleEntryBytes
@@ -46,7 +49,7 @@ func seekDiskHandle(c *bolt.Cursor, id uuid.UUID) (diskHandleChunk, error) {
 	return diskHandleChunk{fence: fence, data: data, offset: offset, match: match}, nil
 }
 
-func diskHandleLocation(b *bolt.Bucket, id uuid.UUID) (partition, row uint64, found bool, err error) {
+func diskHandleLocation(b *bolt.Bucket, id uuid.UUID) (uint64, uint64, bool, error) {
 	chunk, err := seekDiskHandle(b.Cursor(), id)
 	if err != nil || !chunk.match {
 		return 0, 0, false, err
@@ -76,10 +79,10 @@ func putDiskHandle(b *bolt.Bucket, id uuid.UUID, partition, row uint64) error {
 	binary.BigEndian.PutUint64(loc[diskRowKeyBytes:], row)
 	copy(data[start+diskHandleEntryBytes:], chunk.data[start:])
 	if len(data) > diskHandleChunkBytes {
-		mid := (diskHandleChunkRows / 2) * diskHandleEntryBytes
+		mid := diskHandleSplitAt
 		leftFence := data[mid-diskHandleEntryBytes : mid-diskLocationBytes]
-		if err := b.Put(leftFence, data[:mid]); err != nil {
-			return err
+		if putErr := b.Put(leftFence, data[:mid]); putErr != nil {
+			return putErr
 		}
 		data = data[mid:]
 	}

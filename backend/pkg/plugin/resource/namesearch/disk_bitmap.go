@@ -55,7 +55,8 @@ type diskCompactBatch struct {
 
 func (b *diskCompactBatch) valueScratch() []byte {
 	if cap(b.values)-len(b.values) < diskCompactValueBytes {
-		capacity := min(diskCompactValueSlab, max(diskCompactInitialSlab, 2*cap(b.values)))
+		const growthFactor = 2
+		capacity := min(diskCompactValueSlab, max(diskCompactInitialSlab, growthFactor*cap(b.values)))
 		b.values = make([]byte, 0, capacity)
 	}
 	return b.values[len(b.values):]
