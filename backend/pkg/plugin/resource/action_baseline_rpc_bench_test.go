@@ -6,9 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/stretchr/testify/require"
 )
 
 // All loops reuse a connected bufconn pair. Warm dispatch starts with the
@@ -29,65 +30,69 @@ func BenchmarkActionBaselineRPC(b *testing.B) {
 		}
 		f.wire.since(mark).report(b)
 	})
-	for _, lane := range actionBaselineLanes {
+	for _, lane := range actionBaselineLanes() {
 		for _, mode := range []struct {
 			name string
 			cold bool
-		}{{"Warm", false}, {"ColdDiscovery", true}} {
+		}{{name: "Warm", cold: false}, {name: "ColdDiscovery", cold: true}} {
 			b.Run(lane.name+"/"+mode.name, func(b *testing.B) {
 				benchmarkActionBaselineDispatch(b, lane, mode.cold)
 			})
 		}
 	}
-	b.Run("Unary/StaleDescriptor", func(b *testing.B) {
-		ctx := actionBaselineContext(b)
-		f := newActionBaselineExecution(b, false, false, nil)
-		request, err := actionBaselineDiscover(ctx, f.ctrl)
-		require.NoError(b, err)
-		f.changed.Store(true)
-		mark := f.wire.since(actionBaselineCounts{})
-		b.ReportAllocs()
-		var appErr *apperror.AppError
-		for b.Loop() {
-			if _, err := f.ctrl.Action(ctx, actionBaselinePlugin, request); !errors.As(err, &appErr) || appErr.Code != "RESET_REQUIRED" {
-				b.Fatalf("expected stale descriptor rejection, got %v", err)
-			}
+	b.Run("Unary/StaleDescriptor", benchmarkActionBaselineStaleDescriptor)
+	b.Run("Stream/OpenAndCancel", benchmarkActionBaselineOpenAndCancel)
+}
+
+func benchmarkActionBaselineStaleDescriptor(b *testing.B) {
+	ctx := actionBaselineContext(b)
+	f := newActionBaselineExecution(b, false, false, nil)
+	request, err := actionBaselineDiscover(ctx, f.ctrl)
+	require.NoError(b, err)
+	f.changed.Store(true)
+	mark := f.wire.since(actionBaselineCounts{})
+	b.ReportAllocs()
+	var appErr *apperror.AppError
+	for b.Loop() {
+		if _, dispatchErr := f.ctrl.Action(ctx, actionBaselinePlugin, request); !errors.As(dispatchErr, &appErr) || appErr.Code != "RESET_REQUIRED" {
+			b.Fatalf("expected stale descriptor rejection, got %v", dispatchErr)
 		}
-		f.wire.since(mark).report(b)
-	})
-	b.Run("Stream/OpenAndCancel", func(b *testing.B) {
-		ctx := actionBaselineContext(b)
-		stopped := make(chan error, 1)
-		f := newActionBaselineExecution(b, true, false, actionBaselineBlockingStream(true, nil, stopped))
-		request, err := actionBaselineDiscover(ctx, f.ctrl)
-		require.NoError(b, err)
-		mark := f.wire.since(actionBaselineCounts{})
-		b.ReportAllocs()
-		var cancellations int
-		var cancelTime time.Duration
-		for b.Loop() {
-			id, err := f.ctrl.StreamAction(ctx, actionBaselinePlugin, request)
-			if err != nil {
-				b.Fatal(err)
-			}
-			start := time.Now()
-			if err = f.ctrl.CancelStreamAction(ctx, id); err != nil {
-				b.Fatal(err)
-			}
-			stoppedErr, err := actionBaselineReceive(ctx, stopped)
-			if err != nil {
-				b.Fatal(err)
-			}
-			if !errors.Is(stoppedErr, context.Canceled) {
-				b.Fatalf("provider did not observe cancellation: %v", stoppedErr)
-			}
-			cancelTime += time.Since(start)
-			cancellations++
+	}
+	f.wire.since(mark).report(b)
+}
+
+func benchmarkActionBaselineOpenAndCancel(b *testing.B) {
+	ctx := actionBaselineContext(b)
+	stopped := make(chan error, 1)
+	f := newActionBaselineExecution(b, true, false, actionBaselineBlockingStream(true, nil, stopped))
+	request, err := actionBaselineDiscover(ctx, f.ctrl)
+	require.NoError(b, err)
+	mark := f.wire.since(actionBaselineCounts{})
+	b.ReportAllocs()
+	var cancellations int
+	var cancelTime time.Duration
+	for b.Loop() {
+		id, openErr := f.ctrl.StreamAction(ctx, actionBaselinePlugin, request)
+		if openErr != nil {
+			b.Fatal(openErr)
 		}
-		f.wire.since(mark).report(b)
-		b.ReportMetric(float64(cancellations)/float64(b.N), "provider-cancellations/op")
-		b.ReportMetric(float64(cancelTime.Nanoseconds())/float64(b.N), "cancel-ack-ns/op")
-	})
+		start := time.Now()
+		if cancelErr := f.ctrl.CancelStreamAction(ctx, id); cancelErr != nil {
+			b.Fatal(cancelErr)
+		}
+		stoppedErr, receiveErr := actionBaselineReceive(ctx, stopped)
+		if receiveErr != nil {
+			b.Fatal(receiveErr)
+		}
+		if !errors.Is(stoppedErr, context.Canceled) {
+			b.Fatalf("provider did not observe cancellation: %v", stoppedErr)
+		}
+		cancelTime += time.Since(start)
+		cancellations++
+	}
+	f.wire.since(mark).report(b)
+	b.ReportMetric(float64(cancellations)/float64(b.N), "provider-cancellations/op")
+	b.ReportMetric(float64(cancelTime.Nanoseconds())/float64(b.N), "cancel-ack-ns/op")
 }
 
 func benchmarkActionBaselineDispatch(b *testing.B, lane actionBaselineLane, cold bool) {
@@ -96,7 +101,7 @@ func benchmarkActionBaselineDispatch(b *testing.B, lane actionBaselineLane, cold
 	var request sdkresource.ActionRequest
 	var err error
 	if cold {
-		_, _, err = f.ctrl.ObserveCatalog(ctx, actionBaselinePlugin, actionBaselineRoute)
+		_, _, err = f.ctrl.ObserveCatalog(ctx, actionBaselinePlugin, actionBaselineRoute())
 	} else {
 		request, err = actionBaselineDiscover(ctx, f.ctrl)
 	}
@@ -119,8 +124,8 @@ func benchmarkActionBaselineDispatch(b *testing.B, lane actionBaselineLane, cold
 				b.Fatal(err)
 			}
 		}
-		if _, err := f.run(ctx, lane, request); err != nil {
-			b.Fatal(err)
+		if _, runErr := f.run(ctx, lane, request); runErr != nil {
+			b.Fatal(runErr)
 		}
 	}
 	f.wire.since(mark).report(b)

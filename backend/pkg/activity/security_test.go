@@ -72,9 +72,9 @@ func TestReporterRejectsCancellationAndTypedTaskData(t *testing.T) {
 		}
 	}
 
-	task, err := reporter.BeginTask(ctx, sdk.BeginTaskRequest{Spec: spec})
-	if err != nil {
-		t.Fatal(err)
+	task, beginErr := reporter.BeginTask(ctx, sdk.BeginTaskRequest{Spec: spec})
+	if beginErr != nil {
+		t.Fatal(beginErr)
 	}
 	data := &resourcev2.Value{Kind: "string", String: "untrusted"}
 	report := sdk.ReportTaskRequest{ID: task.ID, Presentation: spec.Presentation, Data: data}

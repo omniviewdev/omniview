@@ -7,10 +7,11 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 const actionBaselineCatalogEnv = "OMNIVIEW_ACTION_BASELINE_CATALOG"
@@ -73,7 +74,7 @@ func BenchmarkActionBaselineCatalogAdmission(b *testing.B) {
 		},
 	}, nil)
 	ctx := invocation.HostContext(b.Context())
-	catalog, observation, err := ctrl.ObserveCatalog(ctx, actionBaselinePlugin, actionBaselineRoute)
+	catalog, observation, err := ctrl.ObserveCatalog(ctx, actionBaselinePlugin, actionBaselineRoute())
 	require.NoError(b, err)
 	request, err := actionBaselineRequest(ctx, ctrl, observation)
 	require.NoError(b, err)
@@ -88,8 +89,8 @@ func BenchmarkActionBaselineCatalogAdmission(b *testing.B) {
 		mark := wire.since(actionBaselineCounts{})
 		b.ReportAllocs()
 		for b.Loop() {
-			if _, _, err := ctrl.admitOperationCatalog(ctx, actionBaselinePlugin, provider, generation, request.Route, authority, canonicalProvider, request); err != nil {
-				b.Fatal(err)
+			if _, _, admitErr := ctrl.admitOperationCatalog(ctx, actionBaselinePlugin, provider, generation, request.Route, authority, canonicalProvider, request); admitErr != nil {
+				b.Fatal(admitErr)
 			}
 		}
 		wire.since(mark).report(b)
@@ -99,8 +100,8 @@ func BenchmarkActionBaselineCatalogAdmission(b *testing.B) {
 		mark := wire.since(actionBaselineCounts{})
 		b.ReportAllocs()
 		for b.Loop() {
-			if _, _, err := ctrl.admitFetchedOperationCatalog(ctx, actionBaselinePlugin, generation, request.Route, catalog, authority, canonicalProvider, request, nil); err != nil {
-				b.Fatal(err)
+			if _, _, admitErr := ctrl.admitFetchedOperationCatalog(ctx, actionBaselinePlugin, generation, request.Route, catalog, authority, canonicalProvider, request, nil); admitErr != nil {
+				b.Fatal(admitErr)
 			}
 		}
 		wire.since(mark).report(b)
@@ -110,10 +111,8 @@ func BenchmarkActionBaselineCatalogAdmission(b *testing.B) {
 
 // Match the exported type keys and per-type fan-out without replaying native
 // descriptors. The shared restart shape stays valid on both SDK releases.
-// Both paths include the final discovery fence. RetainedObservation reuses
-// route metadata, not action descriptors.
-func BenchmarkActionBaselineCatalogDiscovery(b *testing.B) {
-	fixture := loadActionBaselineCatalog(b)
+func makeActionBaselineDiscoveryActions(b *testing.B, fixture actionBaselineCatalogFixture) (map[string][]sdkresource.ActionDescriptor, int, int) {
+	b.Helper()
 	actions := make(map[string][]sdkresource.ActionDescriptor, len(fixture.Actions))
 	base := actionBaselineDescriptor("restart", false)
 	var total, jsonBytes int
@@ -133,6 +132,14 @@ func BenchmarkActionBaselineCatalogDiscovery(b *testing.B) {
 		require.NoError(b, err)
 		jsonBytes += len(data)
 	}
+	return actions, total, jsonBytes
+}
+
+// Both paths include the final discovery fence. RetainedObservation reuses
+// route metadata, not action descriptors.
+func BenchmarkActionBaselineCatalogDiscovery(b *testing.B) {
+	fixture := loadActionBaselineCatalog(b)
+	actions, total, jsonBytes := makeActionBaselineDiscoveryActions(b, fixture)
 	ctrl, wire := newActionBaselineController(b, &mockProvider{
 		CatalogFunc: func(context.Context, sdkresource.CatalogRequest) (sdkresource.Catalog, error) {
 			return fixture.Catalog, nil
@@ -142,48 +149,62 @@ func BenchmarkActionBaselineCatalogDiscovery(b *testing.B) {
 		},
 	}, nil)
 	ctx := invocation.HostContext(b.Context())
-	catalog, retained, err := ctrl.ObserveCatalog(ctx, actionBaselinePlugin, actionBaselineRoute)
+	catalog, retained, err := ctrl.ObserveCatalog(ctx, actionBaselinePlugin, actionBaselineRoute())
 	require.NoError(b, err)
 	for _, mode := range []struct {
 		name string
 		cold bool
-	}{{"ColdObservation", true}, {"RetainedObservation", false}} {
+	}{{name: "ColdObservation", cold: true}, {name: "RetainedObservation", cold: false}} {
 		b.Run(mode.name, func(b *testing.B) {
 			mark := wire.since(actionBaselineCounts{})
 			b.ReportAllocs()
-			for b.Loop() {
-				observation := retained
-				if mode.cold {
-					var err error
-					_, observation, err = ctrl.ObserveCatalog(ctx, actionBaselinePlugin, actionBaselineRoute)
-					if err != nil {
-						b.Fatal(err)
-					}
-				}
-				discoveryCtx := observation.DiscoveryContext(ctx)
-				discovered := 0
-				for _, typ := range catalog.Types {
-					if len(actions[typ.Type]) == 0 {
-						continue
-					}
-					list, err := ctrl.GetActions(discoveryCtx, actionBaselinePlugin, actionBaselineRoute, typ.Type)
-					if err != nil {
-						b.Fatal(err)
-					}
-					discovered += len(list)
-				}
-				if discovered != total {
-					b.Fatalf("discovered %d actions, want %d", discovered, total)
-				}
-				if err := observation.ValidateDiscovery(ctx); err != nil {
-					b.Fatal(err)
-				}
-			}
+			runActionBaselineCatalogDiscovery(ctx, b, ctrl, retained, catalog.Types, actions, total, mode.cold)
 			wire.since(mark).report(b)
 			actionBaselineReportCatalog(b, catalog)
 			b.ReportMetric(float64(len(actions)), "action-types")
 			b.ReportMetric(float64(total), "descriptors")
 			b.ReportMetric(float64(jsonBytes), "descriptors-json-B")
 		})
+	}
+}
+
+func runActionBaselineCatalogDiscovery(
+	ctx context.Context,
+	b *testing.B,
+	ctrl *controller,
+	retained Observation,
+	types []sdkresource.ResourceType,
+	actions map[string][]sdkresource.ActionDescriptor,
+	total int,
+	cold bool,
+) {
+	route := actionBaselineRoute()
+	for b.Loop() {
+		observation := retained
+		if cold {
+			var observeErr error
+			_, observation, observeErr = ctrl.ObserveCatalog(ctx, actionBaselinePlugin, route)
+			if observeErr != nil {
+				b.Fatal(observeErr)
+			}
+		}
+		discoveryCtx := observation.DiscoveryContext(ctx)
+		discovered := 0
+		for _, typ := range types {
+			if len(actions[typ.Type]) == 0 {
+				continue
+			}
+			list, err := ctrl.GetActions(discoveryCtx, actionBaselinePlugin, route, typ.Type)
+			if err != nil {
+				b.Fatal(err)
+			}
+			discovered += len(list)
+		}
+		if discovered != total {
+			b.Fatalf("discovered %d actions, want %d", discovered, total)
+		}
+		if err := observation.ValidateDiscovery(ctx); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

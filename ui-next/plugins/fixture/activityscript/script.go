@@ -455,7 +455,14 @@ func (r *Runner) begin(ctx context.Context, c command) error {
 		return permanentf("task %q is already begun", c.name)
 	}
 	record, err := r.reporter.BeginTask(ctx, activity.BeginTaskRequest{
-		Spec: activity.Spec{Presentation: presentation(c.title, "", progress(0, c.total))},
+		Spec: activity.Spec{
+			Presentation: presentation(c.title, "", progress(0, c.total)),
+			Source:       nil,
+			Severity:     "",
+			ParentID:     "",
+		},
+		Cancellation: "",
+		OnCancel:     nil,
 	})
 	if err != nil {
 		return err

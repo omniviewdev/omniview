@@ -2,10 +2,12 @@ package resource
 
 import (
 	"context"
+	"net/http"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -19,6 +21,9 @@ const (
 	actionSnapshotBudget    = 64 * 1024
 	actionRealmQuota        = 32
 	actionTotalQuota        = 64
+
+	maxActionSnapshotSequence     = 1<<53 - 1 // Largest safe JavaScript integer.
+	actionObservationLostRecovery = "none"
 )
 
 type ActionEventDTO struct {
@@ -121,14 +126,27 @@ func (r *actionRegistry) commit(reservation *actionReservation, ctx context.Cont
 	}
 	delete(r.pending, reservation)
 	handle := &actionHandle{
+		delivery: sync.Mutex{},
 		id:       uuid.NewString(),
 		request:  reservation.request,
+		closing:  false,
 		provider: reservation.provider,
 		cancel:   reservation.cancel,
+		attached: false,
 		snapshot: ActionSnapshot{
 			Sequence: 1,
-			Event:    ActionEventDTO{Type: string(resourcev2.ActionEventReady), Activity: reservation.ready},
+			Event: ActionEventDTO{
+				Type:     string(resourcev2.ActionEventReady),
+				Data:     nil,
+				Error:    nil,
+				Activity: reservation.ready,
+			},
+			Terminal:          false,
+			ResultUnavailable: false,
 		},
+		attachTimer:     nil,
+		lifetimeTimer:   nil,
+		terminalTimer:   nil,
 		observer:        reservation.observer,
 		observationDone: make(chan struct{}),
 	}
@@ -186,11 +204,11 @@ func (r *actionRegistry) update(handle *actionHandle, event ActionEventDTO, term
 		r.mu.Unlock()
 		return
 	}
-	if !terminal && handle.snapshot.Sequence >= 9007199254740990 {
+	if !terminal && handle.snapshot.Sequence >= maxActionSnapshotSequence-1 {
 		event = actionObservationLostEvent(handle.request.ID())
 		terminal = true
 	}
-	handle.snapshot = ActionSnapshot{Sequence: handle.snapshot.Sequence + 1, Event: event, Terminal: terminal}
+	handle.snapshot = ActionSnapshot{Sequence: handle.snapshot.Sequence + 1, Event: event, Terminal: terminal, ResultUnavailable: false}
 	if terminal {
 		if handle.lifetimeTimer != nil {
 			handle.lifetimeTimer.Stop()
@@ -286,21 +304,28 @@ func (r *actionRegistry) expire(handle *actionHandle, timeout bool) {
 }
 
 func actionObservationLost(handle *actionHandle) ActionSnapshot {
-	return ActionSnapshot{Sequence: handle.snapshot.Sequence + 1, Terminal: true, Event: actionObservationLostEvent(handle.request.ID())}
+	return ActionSnapshot{Sequence: handle.snapshot.Sequence + 1, Terminal: true, Event: actionObservationLostEvent(handle.request.ID()), ResultUnavailable: false}
 }
 
 func actionObservationLostEvent(requestID string) ActionEventDTO {
 	return ActionEventDTO{
 		Type: string(resourcev2.ActionEventUnknown),
+		Data: nil,
 		Error: &apperror.AppError{
-			Type:      apperror.TypeResourcePartial,
-			Status:    422,
-			Code:      "ACTIVITY_OBSERVATION_LOST",
-			Title:     "Action outcome unknown",
-			Detail:    "The host can no longer observe the action outcome.",
-			RequestID: requestID,
-			Recovery:  "none",
+			Err:         nil,
+			Type:        apperror.TypeResourcePartial,
+			Title:       "Action outcome unknown",
+			Status:      http.StatusUnprocessableEntity,
+			Detail:      "The host can no longer observe the action outcome.",
+			Instance:    "",
+			Suggestions: nil,
+			Actions:     nil,
+			Code:        "ACTIVITY_OBSERVATION_LOST",
+			RequestID:   requestID,
+			Recovery:    actionObservationLostRecovery,
+			Location:    nil,
 		},
+		Activity: nil,
 	}
 }
 

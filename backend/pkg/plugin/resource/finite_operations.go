@@ -578,8 +578,8 @@ func (c *controller) Action(ctx context.Context, pluginID string, request resour
 		return _result, err
 	}
 	defer finishResource(ctx, &retErr)
-	if err := validateHostActionRequest(request); err != nil {
-		return _result, err
+	if validationErr := validateHostActionRequest(request); validationErr != nil {
+		return _result, validationErr
 	}
 	provider, generation, ctx, cleanup, err := c.operationGeneration(ctx, pluginID, request.Route)
 	if err != nil {

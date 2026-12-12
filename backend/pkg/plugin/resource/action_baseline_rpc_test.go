@@ -8,25 +8,30 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
+
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
-	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc"
-	"google.golang.org/protobuf/proto"
 )
 
 const (
-	actionBaselinePlugin = "kubernetes"
-	actionBaselineType   = "k8s:apps/deployments"
-	actionBaselineReason = "baseline"
+	actionBaselinePlugin     = "kubernetes"
+	actionBaselineType       = "k8s:apps/deployments"
+	actionBaselineReason     = "baseline"
+	actionBaselineConnection = "synthetic-cluster"
 )
 
-var (
-	actionBaselineRoute  = sdkresource.AccessRoute{Connection: "synthetic-cluster"}
-	actionBaselineResult = sdkresource.Value{Kind: "uint64", Uint: "18446744073709551615"}
-)
+func actionBaselineRoute() sdkresource.AccessRoute {
+	return sdkresource.AccessRoute{Connection: actionBaselineConnection}
+}
+
+func actionBaselineResult() sdkresource.Value {
+	return sdkresource.Value{Kind: "uint64", Uint: "18446744073709551615"}
+}
 
 type actionBaselineRPC uint8
 
@@ -44,26 +49,30 @@ const (
 	actionBaselineRPCCount
 )
 
-var actionBaselineRPCNames = [actionBaselineRPCCount]string{
-	"features", "check-connection", "start-connection", "catalog", "get-actions", "action", "stream-action", "cancel-action", "other-unary", "other-stream",
+func actionBaselineRPCNames() [actionBaselineRPCCount]string {
+	return [actionBaselineRPCCount]string{
+		"features", "check-connection", "start-connection", "catalog", "get-actions", "action", "stream-action", "cancel-action", "other-unary", "other-stream",
+	}
 }
 
 type actionBaselineCounts [actionBaselineRPCCount]uint64
 
 func (counts actionBaselineCounts) log(t *testing.T, stage string) {
 	t.Helper()
+	names := actionBaselineRPCNames()
 	var parts []string
 	for i, count := range counts {
-		parts = append(parts, fmt.Sprintf("%s=%d", actionBaselineRPCNames[i], count))
+		parts = append(parts, fmt.Sprintf("%s=%d", names[i], count))
 	}
 	t.Logf("%s RPCs: %s", stage, strings.Join(parts, " "))
 }
 
 func (counts actionBaselineCounts) report(b *testing.B) {
+	names := actionBaselineRPCNames()
 	var total uint64
 	for i, count := range counts {
 		total += count
-		b.ReportMetric(float64(count)/float64(b.N), actionBaselineRPCNames[i]+"-rpc/op")
+		b.ReportMetric(float64(count)/float64(b.N), names[i]+"-rpc/op")
 	}
 	b.ReportMetric(float64(total)/float64(b.N), "total-rpc/op")
 }
@@ -73,7 +82,8 @@ type actionBaselineWire struct {
 	beforeDispatch func()
 }
 
-func (w *actionBaselineWire) since(before actionBaselineCounts) (counts actionBaselineCounts) {
+func (w *actionBaselineWire) since(before actionBaselineCounts) actionBaselineCounts {
+	var counts actionBaselineCounts
 	for i := range counts {
 		counts[i] = w.calls[i].Load() - before[i]
 	}
@@ -150,7 +160,7 @@ func actionBaselineDescriptor(id string, streaming bool) sdkresource.ActionDescr
 }
 
 func actionBaselineRequest(ctx context.Context, ctrl *controller, observation Observation) (sdkresource.ActionRequest, error) {
-	target, err := ctrl.ResolveToolTarget(observation.DiscoveryContext(ctx), actionBaselinePlugin, actionBaselineRoute, actionBaselineType)
+	target, err := ctrl.ResolveToolTarget(observation.DiscoveryContext(ctx), actionBaselinePlugin, actionBaselineRoute(), actionBaselineType)
 	if err != nil {
 		return sdkresource.ActionRequest{}, err
 	}
@@ -166,7 +176,7 @@ func actionBaselineRequest(ctx context.Context, ctrl *controller, observation Ob
 }
 
 func actionBaselineDiscover(ctx context.Context, ctrl *controller) (sdkresource.ActionRequest, error) {
-	_, observation, err := ctrl.ObserveCatalog(ctx, actionBaselinePlugin, actionBaselineRoute)
+	_, observation, err := ctrl.ObserveCatalog(ctx, actionBaselinePlugin, actionBaselineRoute())
 	if err != nil {
 		return sdkresource.ActionRequest{}, err
 	}
@@ -193,11 +203,13 @@ type actionBaselineLane struct {
 	tracked   bool
 }
 
-var actionBaselineLanes = [...]actionBaselineLane{
-	{name: "Unary"},
-	{name: "Stream", streaming: true},
-	{name: "TrackedUnary", tracked: true},
-	{name: "TrackedStream", streaming: true, tracked: true},
+func actionBaselineLanes() []actionBaselineLane {
+	return []actionBaselineLane{
+		{name: "Unary", streaming: false, tracked: false},
+		{name: "Stream", streaming: true, tracked: false},
+		{name: "TrackedUnary", streaming: false, tracked: true},
+		{name: "TrackedStream", streaming: true, tracked: true},
+	}
 }
 
 func (lane actionBaselineLane) dispatches() actionBaselineCounts {
@@ -230,8 +242,9 @@ func newActionBaselineExecution(tb testing.TB, streaming, changeOnWire bool, str
 	replacement := []sdkresource.ActionDescriptor{actionBaselineDescriptor("restart", streaming)}
 	// The old input is valid under both schemas, but the admitted descriptor changed.
 	replacement[0].ParamsSchema.Properties["reason"] = sdkresource.SchemaProperty{Type: sdkresource.SchemaString, Enum: []string{actionBaselineReason}}
+	result := actionBaselineResult()
 	if stream == nil {
-		stream = actionBaselineCompleteStream
+		stream = actionBaselineCompleteStream(&result)
 	}
 	provider := &mockProvider{
 		CatalogFunc: func(context.Context, sdkresource.CatalogRequest) (sdkresource.Catalog, error) { return catalog, nil },
@@ -246,7 +259,7 @@ func newActionBaselineExecution(tb testing.TB, streaming, changeOnWire bool, str
 		},
 		ActionFunc: func(context.Context, sdkresource.ActionRequest) (sdkresource.Value, error) {
 			f.nativeRuns.Add(1)
-			return actionBaselineResult, nil
+			return result, nil
 		},
 		StreamActionFunc: func(ctx context.Context, _ sdkresource.ActionRequest, out chan<- sdkresource.ActionEvent) error {
 			f.nativeRuns.Add(1)
@@ -277,26 +290,29 @@ func actionBaselineSend(ctx context.Context, out chan<- sdkresource.ActionEvent,
 	}
 }
 
-func actionBaselineCompleteStream(ctx context.Context, out chan<- sdkresource.ActionEvent) error {
-	progress := sdkresource.Value{Kind: "int64", Int: "1"}
-	for _, event := range [...]sdkresource.ActionEvent{
-		{Type: sdkresource.ActionEventReady},
-		{Type: sdkresource.ActionEventProgress, Data: &progress},
-		{Type: sdkresource.ActionEventComplete, Data: &actionBaselineResult},
-	} {
-		if err := actionBaselineSend(ctx, out, event); err != nil {
-			return err
+func actionBaselineCompleteStream(result *sdkresource.Value) func(context.Context, chan<- sdkresource.ActionEvent) error {
+	return func(ctx context.Context, out chan<- sdkresource.ActionEvent) error {
+		progress := sdkresource.Value{Kind: "int64", Int: "1"}
+		for _, event := range [...]sdkresource.ActionEvent{
+			{Type: sdkresource.ActionEventReady},
+			{Type: sdkresource.ActionEventProgress, Data: &progress},
+			{Type: sdkresource.ActionEventComplete, Data: result},
+		} {
+			if err := actionBaselineSend(ctx, out, event); err != nil {
+				return err
+			}
 		}
+		return nil
 	}
-	return nil
 }
 
-func actionBaselineReceive[T any](ctx context.Context, from <-chan T) (result T, err error) {
+func actionBaselineReceive[T any](ctx context.Context, from <-chan T) (T, error) {
 	select {
-	case result = <-from:
+	case result := <-from:
 		return result, nil
 	case <-ctx.Done():
-		return result, ctx.Err()
+		var zero T
+		return zero, ctx.Err()
 	}
 }
 
@@ -305,7 +321,8 @@ func (f *actionBaselineExecution) run(ctx context.Context, lane actionBaselineLa
 		return f.ctrl.Action(ctx, actionBaselinePlugin, request)
 	}
 	var snapshot ActionSnapshot
-	if lane.tracked {
+	switch {
+	case lane.tracked:
 		_, start, err := f.ctrl.PrepareActivityAction(ctx, actionBaselinePlugin, request, f.observe)
 		if err != nil {
 			return sdkresource.Value{}, err
@@ -313,7 +330,7 @@ func (f *actionBaselineExecution) run(ctx context.Context, lane actionBaselineLa
 		if start != nil {
 			start()
 		}
-	} else {
+	default:
 		id, err := f.ctrl.StreamAction(ctx, actionBaselinePlugin, request)
 		if err != nil {
 			return sdkresource.Value{}, err
@@ -344,7 +361,7 @@ func actionBaselineOutput(snapshot ActionSnapshot) (sdkresource.Value, error) {
 }
 
 func (f *actionBaselineExecution) checkConnection(ctx context.Context) error {
-	status, err := f.ctrl.CheckConnection(ctx, actionBaselinePlugin, actionBaselineRoute.Connection)
+	status, err := f.ctrl.CheckConnection(ctx, actionBaselinePlugin, actionBaselineConnection)
 	if err != nil {
 		return err
 	}
@@ -365,7 +382,7 @@ func actionBaselineContext(tb testing.TB) context.Context {
 }
 
 func TestActionBaselineRPCDispatch(t *testing.T) {
-	for _, lane := range actionBaselineLanes {
+	for _, lane := range actionBaselineLanes() {
 		t.Run(lane.name, func(t *testing.T) {
 			ctx := actionBaselineContext(t)
 			f := newActionBaselineExecution(t, lane.streaming, false, nil)
@@ -381,7 +398,7 @@ func TestActionBaselineRPCDispatch(t *testing.T) {
 			require.Zero(t, discovery.dispatches())
 			input, err := sdkresource.ToProtoActionRequest(request)
 			require.NoError(t, err)
-			output, err := sdkresource.ToProtoValue(actionBaselineResult)
+			output, err := sdkresource.ToProtoValue(actionBaselineResult())
 			require.NoError(t, err)
 			t.Logf("fixture: action input=%d protobuf B; result value=%d protobuf B (without envelopes)", proto.Size(input), proto.Size(output))
 
@@ -391,8 +408,8 @@ func TestActionBaselineRPCDispatch(t *testing.T) {
 			mark = f.wire.since(actionBaselineCounts{})
 			var result sdkresource.Value
 			if lane.tracked && !lane.streaming {
-				cancel, start, err := f.ctrl.PrepareActivityAction(ctx, actionBaselinePlugin, request, f.observe)
-				require.NoError(t, err)
+				cancel, start, prepareErr := f.ctrl.PrepareActivityAction(ctx, actionBaselinePlugin, request, f.observe)
+				require.NoError(t, prepareErr)
 				require.Nil(t, cancel)
 				require.NotNil(t, start)
 				prepare := f.wire.since(mark)
@@ -402,15 +419,15 @@ func TestActionBaselineRPCDispatch(t *testing.T) {
 				mark = f.wire.since(actionBaselineCounts{})
 				start()
 				start()
-				snapshot, err := actionBaselineReceive(ctx, f.terminal)
-				require.NoError(t, err)
+				snapshot, receiveErr := actionBaselineReceive(ctx, f.terminal)
+				require.NoError(t, receiveErr)
 				result, err = actionBaselineOutput(snapshot)
 				require.NoError(t, err)
 			} else {
 				result, err = f.run(ctx, lane, request)
 				require.NoError(t, err)
 			}
-			require.Equal(t, actionBaselineResult, result)
+			require.Equal(t, actionBaselineResult(), result)
 			dispatch := f.wire.since(mark)
 			dispatch.log(t, "pinned dispatch")
 			require.Equal(t, lane.dispatches(), dispatch.dispatches())
@@ -427,7 +444,7 @@ func TestActionBaselineRPCDispatch(t *testing.T) {
 }
 
 func TestActionBaselineRPCRejectsStaleDescriptor(t *testing.T) {
-	for _, lane := range actionBaselineLanes {
+	for _, lane := range actionBaselineLanes() {
 		for _, changeOnWire := range []bool{false, true} {
 			phase := "AfterDiscovery"
 			if changeOnWire {
@@ -487,8 +504,8 @@ func TestActionBaselineRPCCancellation(t *testing.T) {
 		openedCh := make(chan opened, 1)
 		mark := f.wire.since(actionBaselineCounts{})
 		go func() {
-			id, err := f.ctrl.StreamAction(openCtx, actionBaselinePlugin, request)
-			openedCh <- opened{id, err}
+			id, openErr := f.ctrl.StreamAction(openCtx, actionBaselinePlugin, request)
+			openedCh <- opened{id: id, err: openErr}
 		}()
 		_, err = actionBaselineReceive(ctx, started)
 		require.NoError(t, err)
@@ -524,10 +541,10 @@ func TestActionBaselineRPCCancellation(t *testing.T) {
 				require.NoError(t, err)
 				require.Nil(t, start)
 			} else {
-				id, err := f.ctrl.StreamAction(ctx, actionBaselinePlugin, request)
-				require.NoError(t, err)
-				_, err = f.ctrl.AttachStreamAction(ctx, id)
-				require.NoError(t, err)
+				id, openErr := f.ctrl.StreamAction(ctx, actionBaselinePlugin, request)
+				require.NoError(t, openErr)
+				_, attachErr := f.ctrl.AttachStreamAction(ctx, id)
+				require.NoError(t, attachErr)
 				foreign := invocation.NewScope(invocation.TrustedUI).Context(ctx)
 				require.Error(t, f.ctrl.CancelStreamAction(foreign, id))
 				cancel = func() error { return f.ctrl.CancelStreamAction(ctx, id) }
@@ -539,8 +556,8 @@ func TestActionBaselineRPCCancellation(t *testing.T) {
 			require.NoError(t, err)
 			require.ErrorIs(t, stoppedErr, context.Canceled)
 			if tracked {
-				snapshot, err := actionBaselineReceive(ctx, f.terminal)
-				require.NoError(t, err)
+				snapshot, receiveErr := actionBaselineReceive(ctx, f.terminal)
+				require.NoError(t, receiveErr)
 				require.True(t, snapshot.Terminal)
 				require.Equal(t, "unknown", snapshot.Event.Type, "canceling observation does not establish a remote outcome")
 			}

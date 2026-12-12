@@ -32,6 +32,30 @@ const (
 	maxSubscriptions               = 256
 	maxSubscriptionsPerOwner       = 16
 	maxProducerOwners              = 512
+	maxAlertKeyBytes               = 1024
+	recordIDBytes                  = 16
+
+	kindMessage = "message"
+	kindTask    = "task"
+	kindAlert   = "alert"
+
+	stateStarting  = "starting"
+	stateRunning   = "running"
+	statePaused    = "paused"
+	stateSucceeded = "succeeded"
+	stateFailed    = "failed"
+	stateCancelled = "cancelled"
+	stateUnknown   = "unknown"
+	stateFiring    = "firing"
+	stateResolved  = "resolved"
+
+	cancellationUnsupported  = "unsupported"
+	cancellationAvailable    = "available"
+	cancellationRequested    = "requested"
+	cancellationAcknowledged = "acknowledged"
+
+	cancelEffectStop   = "stop"
+	cancelEffectDetach = "detach"
 )
 
 type storedRecord struct {
@@ -98,7 +122,7 @@ func NewService(root *appstate.ScopedRoot, emit func(string, sdk.Change)) (*Serv
 	recoveredAt := now()
 	for id, v := range s.state.Records {
 		lostTask := active(v.Record)
-		lostAlert := v.Record.Alert != nil && v.Record.Alert.State == "firing"
+		lostAlert := v.Record.Alert != nil && v.Record.Alert.State == stateFiring
 		changed := lostTask || lostAlert
 		if uiOwned(v.Owner) {
 			actions := v.Record.Presentation.Actions
@@ -118,7 +142,7 @@ func NewService(root *appstate.ScopedRoot, emit func(string, sdk.Change)) (*Serv
 			v.Record.FinishedAt = v.Record.UpdatedAt
 		}
 		if lostAlert {
-			v.Record.Alert.State = "unknown"
+			v.Record.Alert.State = stateUnknown
 		}
 		s.state.Revision++
 		v.Record.Revision = s.state.Revision
@@ -136,7 +160,7 @@ func now() string {
 }
 
 func newID() string {
-	var b [16]byte
+	var b [recordIDBytes]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		panic(err)
 	}
@@ -144,20 +168,20 @@ func newID() string {
 }
 
 func active(r sdk.Record) bool {
-	return r.Task != nil && (r.Task.State == "starting" || r.Task.State == "running" || r.Task.State == "paused")
+	return r.Task != nil && (r.Task.State == stateStarting || r.Task.State == stateRunning || r.Task.State == statePaused)
 }
 
 const observationLost = "observation-lost"
 
 func markObservationLost(task *sdk.Task) {
-	task.State = "unknown"
+	task.State = stateUnknown
 	task.UnknownReason = observationLost
-	task.Cancellation = "unsupported"
+	task.Cancellation = cancellationUnsupported
 	task.CancelEffect = ""
 }
 
 func eligible(r sdk.Record) bool {
-	return r.Kind == "message" || (r.Task != nil && !active(r)) || (r.Alert != nil && r.Alert.State == "resolved")
+	return r.Kind == kindMessage || (r.Task != nil && !active(r)) || (r.Alert != nil && r.Alert.State == stateResolved)
 }
 
 var errStorageLimit = errors.New("activity history exceeds storage limit")
@@ -172,36 +196,10 @@ func (s *Service) persistFittedLocked(keep string) ([]string, error) {
 	nodes, depth := activityJSONShape(data)
 	size, nodes := s.persistenceUsage(len(data), nodes)
 	var removed []string
-	if size > maxActivityFileBytes || nodes > maxActivityJSONNodes {
-		type candidate struct{ id, updatedAt string }
-		var candidates []candidate
-		for id, v := range s.state.Records {
-			if id != keep && eligible(v.Record) {
-				candidates = append(candidates, candidate{id, v.Record.UpdatedAt})
-			}
-		}
-		sort.Slice(candidates, func(i, j int) bool {
-			return candidates[i].updatedAt < candidates[j].updatedAt
-		})
-		for _, c := range candidates {
-			if size <= maxActivityFileBytes && nodes <= maxActivityJSONNodes {
-				break
-			}
-			entry, err := json.Marshal(s.state.Records[c.id])
-			if err != nil {
-				return nil, err
-			}
-			size -= len(entry) + len(c.id) + 3 // quotes and colon around the key
-			if len(s.state.Records) > 1 {
-				size-- // comma separating members
-			}
-			entryNodes, _ := activityJSONShape(entry)
-			nodes -= entryNodes
-			delete(s.state.Records, c.id)
-			removed = append(removed, c.id)
-		}
-		if size > maxActivityFileBytes || nodes > maxActivityJSONNodes {
-			return nil, errStorageLimit
+	if !activityFits(size, nodes) {
+		removed, nodes, err = s.evictStorageHistoryLocked(keep, size, nodes)
+		if err != nil {
+			return nil, err
 		}
 		data, err = json.Marshal(s.state)
 		if err != nil {
@@ -211,11 +209,51 @@ func (s *Service) persistFittedLocked(keep string) ([]string, error) {
 	// The SDK validator owns admission. Reuse it on the nesting boundary or
 	// near the aggregate node cap, without parsing every ordinary progress write.
 	if depth >= resourcev2.MaxValueDepth || nodes >= maxActivityJSONNodes-maxNonterminalActivities*taskTerminalNodes {
-		if err := resourcev2.ValidateJSON(data); err != nil {
+		if err = resourcev2.ValidateJSON(data); err != nil {
 			return nil, fmt.Errorf("write activities: %w", err)
 		}
 	}
 	return removed, s.persistLocked(data)
+}
+
+func activityFits(size, nodes int) bool {
+	return size <= maxActivityFileBytes && nodes <= maxActivityJSONNodes
+}
+
+func (s *Service) evictStorageHistoryLocked(keep string, size, nodes int) ([]string, int, error) {
+	type candidate struct{ id, updatedAt string }
+	var candidates []candidate
+	for id, v := range s.state.Records {
+		if id != keep && eligible(v.Record) {
+			candidates = append(candidates, candidate{id: id, updatedAt: v.Record.UpdatedAt})
+		}
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		return candidates[i].updatedAt < candidates[j].updatedAt
+	})
+	const keyPunctuationBytes = len(`"":`)
+	var removed []string
+	for _, c := range candidates {
+		if activityFits(size, nodes) {
+			break
+		}
+		entry, err := json.Marshal(s.state.Records[c.id])
+		if err != nil {
+			return nil, nodes, err
+		}
+		size -= len(entry) + len(c.id) + keyPunctuationBytes
+		if len(s.state.Records) > 1 {
+			size-- // comma separating members
+		}
+		entryNodes, _ := activityJSONShape(entry)
+		nodes -= entryNodes
+		delete(s.state.Records, c.id)
+		removed = append(removed, c.id)
+	}
+	if !activityFits(size, nodes) {
+		return nil, nodes, errStorageLimit
+	}
+	return removed, nodes, nil
 }
 
 func (s *Service) persistenceUsage(size, nodes int) (int, int) {
@@ -230,7 +268,7 @@ func (s *Service) persistenceUsage(size, nodes int) (int, int) {
 		case active(v.Record):
 			size += taskTerminalBytes
 			nodes += taskTerminalNodes
-		case v.Record.Alert != nil && v.Record.Alert.State == "firing":
+		case v.Record.Alert != nil && v.Record.Alert.State == stateFiring:
 			size += alertRecoveryBytes
 		}
 	}
@@ -313,7 +351,7 @@ func (s *Service) commitLocked(v storedRecord) (sdk.Record, error) {
 		s.state = old
 		return sdk.Record{}, err
 	}
-	change := sdk.Change{Revision: s.state.Revision, RemovedIDs: append(removed, fitted...)}
+	change := sdk.Change{Revision: s.state.Revision, Records: nil, RemovedIDs: append(removed, fitted...)}
 	if _, retained := s.state.Records[v.Record.ID]; retained {
 		change.Records = []sdk.Record{v.Record}
 	}
@@ -447,18 +485,23 @@ func (s *Service) specLocked(owner string, spec sdk.Spec) (sdk.Record, error) {
 func (s *Service) BeginOwnedTask(owner string, spec sdk.Spec, cancel func() error) (sdk.Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.admitRecordLocked(owner, "task"); err != nil {
+	if err := s.admitRecordLocked(owner, kindTask); err != nil {
 		return sdk.Record{}, err
 	}
 	r, err := s.specLocked(owner, spec)
 	if err != nil {
 		return r, err
 	}
-	r.Kind = "task"
-	r.Task = &sdk.Task{State: "starting", Cancellation: "unsupported"}
+	r.Kind = kindTask
+	r.Task = &sdk.Task{
+		State:         stateStarting,
+		Cancellation:  cancellationUnsupported,
+		CancelEffect:  "",
+		UnknownReason: "",
+	}
 	if cancel != nil {
-		r.Task.Cancellation = "available"
-		r.Task.CancelEffect = "stop"
+		r.Task.Cancellation = cancellationAvailable
+		r.Task.CancelEffect = cancelEffectStop
 	}
 	r, err = s.commitLocked(storedRecord{Record: r, Owner: owner})
 	if err == nil && cancel != nil {
@@ -482,7 +525,7 @@ func (s *Service) ReportOwnedTask(owner string, req sdk.ReportTaskRequest) (sdk.
 	if !active(v.Record) {
 		return sdk.Record{}, errors.New("task is not active")
 	}
-	if req.State != "" && req.State != "running" && req.State != "paused" {
+	if req.State != "" && req.State != stateRunning && req.State != statePaused {
 		return sdk.Record{}, errors.New("invalid task state")
 	}
 	if err = validatePresentation(req.Presentation, owner, false); err != nil {
@@ -501,7 +544,7 @@ func (s *Service) ReportOwnedTask(owner string, req sdk.ReportTaskRequest) (sdk.
 	if req.State != "" {
 		v.Record.Task.State = req.State
 	} else {
-		v.Record.Task.State = "running"
+		v.Record.Task.State = stateRunning
 	}
 	return s.commitLocked(v)
 }
@@ -520,7 +563,7 @@ func (s *Service) FinishOwnedTask(owner string, req sdk.FinishTaskRequest) (sdk.
 		return sdk.Record{}, errors.New("task already terminal")
 	}
 	switch req.State {
-	case "succeeded", "failed", "cancelled", "unknown":
+	case stateSucceeded, stateFailed, stateCancelled, stateUnknown:
 	default:
 		return sdk.Record{}, errors.New("invalid terminal state")
 	}
@@ -532,9 +575,9 @@ func (s *Service) FinishOwnedTask(owner string, req sdk.FinishTaskRequest) (sdk.
 	}
 	v.Record.Task.State = req.State
 	switch req.State {
-	case "cancelled":
-		v.Record.Task.Cancellation = "acknowledged"
-	case "unknown":
+	case stateCancelled:
+		v.Record.Task.Cancellation = cancellationAcknowledged
+	case stateUnknown:
 		markObservationLost(v.Record.Task)
 	}
 	r, err := s.commitLocked(v)
@@ -645,17 +688,17 @@ func (s *Service) admitRecordLocked(owner, kind string) error {
 		if active(record) {
 			activeTasks++
 		}
-		if record.Alert != nil && record.Alert.State != "resolved" {
+		if record.Alert != nil && record.Alert.State != stateResolved {
 			unresolvedAlerts++
 		}
 	}
 	if nonterminal >= maxNonterminalActivities {
 		return errors.New("active activity limit reached")
 	}
-	if kind == "task" && activeTasks >= maxActiveTasksPerProducer {
+	if kind == kindTask && activeTasks >= maxActiveTasksPerProducer {
 		return errors.New("producer active task limit reached")
 	}
-	if kind == "alert" && unresolvedAlerts >= maxUnresolvedAlertsPerProducer {
+	if kind == kindAlert && unresolvedAlerts >= maxUnresolvedAlertsPerProducer {
 		return errors.New("producer unresolved alert limit reached")
 	}
 	return nil

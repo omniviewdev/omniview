@@ -114,9 +114,9 @@ func TestSavedTaskHistoryRetainsLegacyAndOptionalMetadata(t *testing.T) {
 
 	// Startup writes recovered history back to disk, so load twice.
 	for range 2 {
-		s, err := NewService(root, nil)
-		if err != nil {
-			t.Fatal(err)
+		s, loadErr := NewService(root, nil)
+		if loadErr != nil {
+			t.Fatal(loadErr)
 		}
 		if failure := s.LoadFailure(); failure != nil {
 			t.Fatalf("saved tasks were quarantined: %v", failure.Cause)
@@ -219,8 +219,8 @@ func TestRecoveryFitsSDKJSONNodeBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := resourcev2.ValidateJSON(data); err != nil {
-		t.Fatalf("legacy fixture does not fit the replay budget: %v", err)
+	if validationErr := resourcev2.ValidateJSON(data); validationErr != nil {
+		t.Fatalf("legacy fixture does not fit the replay budget: %v", validationErr)
 	}
 	if err = root.WriteFile("activities.json", data, 0600); err != nil {
 		t.Fatal(err)

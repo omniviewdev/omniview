@@ -91,8 +91,8 @@ func TestCancellationAndPresentationStayIndependent(t *testing.T) {
 	if r.Task.State != "starting" || r.Task.Cancellation != "requested" || r.Task.CancelEffect != "stop" || called != 1 {
 		t.Fatalf("false cancellation outcome: %+v", r.Task)
 	}
-	if _, err := s.RequestCancellation(r.ID); err != nil || called != 1 {
-		t.Fatalf("repeated cancellation changed callback count to %d: %v", called, err)
+	if _, cancelErr := s.RequestCancellation(r.ID); cancelErr != nil || called != 1 {
+		t.Fatalf("repeated cancellation changed callback count to %d: %v", called, cancelErr)
 	}
 	r, err = s.FinishOwnedTask("native:alpha", sdk.FinishTaskRequest{ID: r.ID, State: "succeeded"})
 	if err != nil {

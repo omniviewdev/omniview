@@ -253,8 +253,10 @@ func TestStreamAction_EmitsOrderedSnapshotsOnlyAfterAttach(t *testing.T) {
 			}
 			close(release)
 			events := emitter.WaitForNEvents(t, "action/stream/"+id, 2, 2*time.Second)
-			progress := events[0].Data[0].(ActionSnapshot)
-			complete := events[1].Data[0].(ActionSnapshot)
+			progress, ok := events[0].Data[0].(ActionSnapshot)
+			require.Truef(t, ok, "unexpected progress snapshot type: %T", events[0].Data[0])
+			complete, ok := events[1].Data[0].(ActionSnapshot)
+			require.Truef(t, ok, "unexpected terminal snapshot type: %T", events[1].Data[0])
 			assert.Equal(t, "progress", progress.Event.Type)
 			assert.Equal(t, "complete", complete.Event.Type)
 			assert.Greater(t, complete.Sequence, progress.Sequence)

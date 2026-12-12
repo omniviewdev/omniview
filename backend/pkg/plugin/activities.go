@@ -186,6 +186,8 @@ func recordActivitySnapshot(service *hostactivity.Service, owner, id string, sna
 			state = "failed"
 		case resourcev2.ActionEventCancelled:
 			state = "cancelled"
+		case resourcev2.ActionEventUnknown, resourcev2.ActionEventReady, resourcev2.ActionEventProgress:
+			// No known terminal outcome.
 		}
 		if snapshot.Event.Error != nil {
 			presentation.Details = snapshot.Event.Error.Detail

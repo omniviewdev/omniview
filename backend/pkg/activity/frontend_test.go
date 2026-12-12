@@ -7,9 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type activityTestWindow struct {
@@ -50,9 +51,9 @@ func TestFrontendRejectsCancellationAndTypedTaskData(t *testing.T) {
 	service, _ := testService(t)
 	frontend := &FrontendService{Service: service, Realm: invocation.NewScope(invocation.TrustedUI)}
 	caller := frontendCaller(1)
-	session, err := frontend.Subscribe(caller)
-	if err != nil {
-		t.Fatal(err)
+	session, subscribeErr := frontend.Subscribe(caller)
+	if subscribeErr != nil {
+		t.Fatal(subscribeErr)
 	}
 	if _, err := frontend.BeginTask(caller, session.ID, `{"presentation":{"title":"work"},"cancellation":"stop"}`); err == nil {
 		t.Fatal("frontend began cancellable producer work")

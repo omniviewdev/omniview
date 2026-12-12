@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"sync"
 	"time"
 
@@ -49,8 +50,8 @@ func (c *controller) streamAction(ctx context.Context, pluginID string, input re
 			finishResource(ctx, &retErr)
 		}
 	}()
-	if err := validateHostActionRequest(input); err != nil {
-		return "", err
+	if validationErr := validateHostActionRequest(input); validationErr != nil {
+		return "", validationErr
 	}
 	provider, generation, sessionCtx, cleanup, err := c.operationGeneration(ctx, pluginID, input.Route)
 	if err != nil {
@@ -165,12 +166,12 @@ func (c *controller) streamAction(ctx context.Context, pluginID string, input re
 			if event.Type != resource.ActionEventReady {
 				return "", actionProtocolError("The provider did not establish the action protocol.")
 			}
-			ready, err := actionEvent(event, nil, request.ID())
-			if err != nil {
+			ready, readyErr := actionEvent(event, nil, request.ID())
+			if readyErr != nil {
 				if ready.Type == "" {
-					return "", err
+					return "", readyErr
 				}
-				admission.record(ctx, "payload", "omitted", err)
+				admission.record(ctx, "payload", "omitted", readyErr)
 			}
 			reservation.ready = ready.Activity
 			establishment.Lock()
@@ -213,48 +214,21 @@ func actionProtocolError(detail string) error {
 // actionEvent validates the event before bounding its snapshot. A nonempty DTO
 // with an error preserves a valid ready or terminal event without its payload.
 func actionEvent(event resource.ActionEvent, descriptor *resource.ActionDescriptor, requestID string) (ActionEventDTO, error) {
-	var schema *resource.Schema
-	switch event.Type {
-	case resource.ActionEventReady, resource.ActionEventCancelled:
-		if event.Data != nil || event.Error != nil {
-			return ActionEventDTO{}, actionProtocolError("The provider sent unexpected action data or error.")
-		}
-	case resource.ActionEventProgress:
-		if event.Error != nil || (event.Data == nil && event.Activity == nil) {
-			return ActionEventDTO{}, actionProtocolError("The provider sent invalid action progress.")
-		}
-		if descriptor != nil {
-			schema = descriptor.ProgressSchema
-		}
-	case resource.ActionEventComplete:
-		if event.Error != nil {
-			return ActionEventDTO{}, actionProtocolError("The provider attached an error to a completed action.")
-		}
-		if descriptor != nil {
-			schema = descriptor.OutputSchema
-		}
-	case resource.ActionEventError:
-		if event.Data != nil || event.Error == nil {
-			return ActionEventDTO{}, actionProtocolError("The provider sent an invalid action error.")
-		}
-	case resource.ActionEventUnknown:
-		if event.Data != nil {
-			return ActionEventDTO{}, actionProtocolError("The provider attached data to an unknown action outcome.")
-		}
-	default:
-		return ActionEventDTO{}, actionProtocolError("The provider sent an invalid action event.")
+	schema, err := actionEventSchema(event, descriptor)
+	if err != nil {
+		return ActionEventDTO{}, err
 	}
 	if schema != nil && event.Data != nil {
-		if err := resource.ValidateSchemaValue(*schema, *event.Data); err != nil {
-			return ActionEventDTO{}, err
+		if validationErr := resource.ValidateSchemaValue(*schema, *event.Data); validationErr != nil {
+			return ActionEventDTO{}, validationErr
 		}
 	}
 	if event.Activity != nil {
-		if err := resource.ValidateActivityPresentation(*event.Activity); err != nil {
+		if validationErr := resource.ValidateActivityPresentation(*event.Activity); validationErr != nil {
 			return ActionEventDTO{}, actionProtocolError("The provider sent invalid activity presentation.")
 		}
 	}
-	safe := ActionEventDTO{Type: string(event.Type), Data: event.Data, Activity: event.Activity}
+	safe := ActionEventDTO{Type: string(event.Type), Data: event.Data, Error: nil, Activity: event.Activity}
 	if event.Error != nil {
 		safe.Error = apperror.ForResource(event.Error, requestID)
 		safe.Error.Err = nil
@@ -264,23 +238,61 @@ func actionEvent(event resource.ActionEvent, descriptor *resource.ActionDescript
 	}
 	// Check the wire budget and make a private copy of provider-owned fields.
 	// Value's JSON encoding validates its tagged shape even without a schema.
-	encoded, err := json.Marshal(ActionSnapshot{Sequence: 9007199254740991, Event: safe, Terminal: true})
+	encoded, err := json.Marshal(ActionSnapshot{
+		Sequence: maxActionSnapshotSequence, Event: safe, Terminal: true, ResultUnavailable: false,
+	})
 	if err != nil {
 		return ActionEventDTO{}, actionProtocolError("The provider sent invalid action data.")
 	}
 	if len(encoded) > actionSnapshotBudget {
-		err := apperror.New(apperror.TypeResourceLimit, 429, "Resource limit", "The action snapshot exceeds the host budget.")
+		limitErr := apperror.New(apperror.TypeResourceLimit, http.StatusTooManyRequests, "Resource limit", "The action snapshot exceeds the host budget.")
 		if event.Type == resource.ActionEventProgress {
-			return ActionEventDTO{}, err
+			return ActionEventDTO{}, limitErr
 		}
-		return ActionEventDTO{Type: safe.Type, Error: safe.Error}, err
+		return ActionEventDTO{Type: safe.Type, Data: nil, Error: safe.Error, Activity: nil}, limitErr
 	}
 	var snapshot ActionSnapshot
-	if err := json.Unmarshal(encoded, &snapshot); err != nil {
+	if err = json.Unmarshal(encoded, &snapshot); err != nil {
 		return ActionEventDTO{}, err
 	}
 	return snapshot.Event, nil
 }
+
+func actionEventSchema(event resource.ActionEvent, descriptor *resource.ActionDescriptor) (*resource.Schema, error) {
+	var schema *resource.Schema
+	switch event.Type {
+	case resource.ActionEventReady, resource.ActionEventCancelled:
+		if event.Data != nil || event.Error != nil {
+			return nil, actionProtocolError("The provider sent unexpected action data or error.")
+		}
+	case resource.ActionEventProgress:
+		if event.Error != nil || (event.Data == nil && event.Activity == nil) {
+			return nil, actionProtocolError("The provider sent invalid action progress.")
+		}
+		if descriptor != nil {
+			schema = descriptor.ProgressSchema
+		}
+	case resource.ActionEventComplete:
+		if event.Error != nil {
+			return nil, actionProtocolError("The provider attached an error to a completed action.")
+		}
+		if descriptor != nil {
+			schema = descriptor.OutputSchema
+		}
+	case resource.ActionEventError:
+		if event.Data != nil || event.Error == nil {
+			return nil, actionProtocolError("The provider sent an invalid action error.")
+		}
+	case resource.ActionEventUnknown:
+		if event.Data != nil {
+			return nil, actionProtocolError("The provider attached data to an unknown action outcome.")
+		}
+	default:
+		return nil, actionProtocolError("The provider sent an invalid action event.")
+	}
+	return schema, nil
+}
+
 func (c *controller) runActionStream(ctx context.Context, handle *actionHandle, events <-chan resource.ActionEvent, result <-chan error, completed bool, resultErr error, descriptor *resource.ActionDescriptor) {
 	diagnostic := actionDiagnosticFromContext(ctx)
 	if diagnostic != nil && diagnostic.observationDone != nil {
@@ -348,6 +360,8 @@ func (c *controller) runActionStream(ctx context.Context, handle *actionHandle, 
 				outcome, diagnosticErr = resourceOutcomeCanceled, context.Canceled
 			case resource.ActionEventUnknown:
 				outcome = "unknown"
+			case resource.ActionEventComplete, resource.ActionEventReady, resource.ActionEventProgress:
+				// Complete keeps the success outcome. Ready and progress are handled above.
 			}
 			diagnostic.record(ctx, "terminal", outcome, diagnosticErr)
 			return

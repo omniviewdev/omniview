@@ -107,9 +107,18 @@ func actionBaselineController(tb testing.TB, source *actionBaselineSource) resou
 	require.NoError(tb, ctrl.OnPluginStart(actionBaselinePlugin, config.PluginMeta{}, backend))
 	tb.Cleanup(func() {
 		require.NoError(tb, ctrl.OnPluginStop(actionBaselinePlugin, config.PluginMeta{}))
-		require.NoError(tb, ctrl.(interface{ ServiceShutdown() error }).ServiceShutdown())
+		shutdown, ok := ctrl.(interface{ ServiceShutdown() error })
+		require.True(tb, ok, "resource controller does not support shutdown")
+		require.NoError(tb, shutdown.ServiceShutdown())
 	})
 	return ctrl
+}
+
+func actionBaselineObserver(tb testing.TB, ctrl resource.Controller) catalogObserver {
+	tb.Helper()
+	observer, ok := ctrl.(catalogObserver)
+	require.True(tb, ok, "resource controller does not support catalog observation")
+	return observer
 }
 
 // The frozen service supplies already acquired metadata to the real projection.
@@ -143,7 +152,7 @@ func BenchmarkActionBaselineMCPProjection(b *testing.B) {
 	route := actionBaselineRoute()
 	source := newActionBaselineSource(b)
 	ctrl := actionBaselineController(b, source)
-	observer := ctrl.(catalogObserver)
+	observer := actionBaselineObserver(b, ctrl)
 	catalog, observation, err := observer.ObserveCatalog(ctx, route.PluginID, route.Route)
 	require.NoError(b, err)
 	features, err := ctrl.Features(ctx, route.PluginID)
@@ -154,20 +163,20 @@ func BenchmarkActionBaselineMCPProjection(b *testing.B) {
 	}
 	retained := observation.DiscoveryContext(ctx)
 	for _, descriptor := range catalog.Types {
-		target, err := observer.ResolveToolTarget(retained, route.PluginID, route.Route, descriptor.Type)
-		require.NoError(b, err)
+		target, resolveErr := observer.ResolveToolTarget(retained, route.PluginID, route.Route, descriptor.Type)
+		require.NoError(b, resolveErr)
 		snapshot.targets[descriptor.Type] = target
 	}
 	routes := []ResourceRoute{route}
 	var projected []resourceGroupDescriptor
 	b.ReportAllocs()
 	for b.Loop() {
-		catalog, err := BuildResourceCatalog(ctx, snapshot, routes)
-		if err != nil {
-			b.Fatal(err)
+		projection, buildErr := BuildResourceCatalog(ctx, snapshot, routes)
+		if buildErr != nil {
+			b.Fatal(buildErr)
 		}
-		finalizeCatalog(catalog)
-		projected = resourceGroupCatalogDescriptors(route.PluginID, catalog)
+		finalizeCatalog(projection)
+		projected = resourceGroupCatalogDescriptors(route.PluginID, projection)
 	}
 	require.Len(b, projected, actionBaselineActions)
 	b.ReportMetric(float64(len(projected)), "actions/op")
@@ -190,7 +199,7 @@ func actionBaselineDiscoverTool(tb testing.TB, catalog []ToolInfo) ToolInfo {
 	return ToolInfo{}
 }
 
-func actionBaselineDecodeCatalog(tb testing.TB, result *mcp.CallToolResult) []resourceGroupDescriptor {
+func actionBaselineDecodeCatalog(tb testing.TB, result *mcp.CallToolResult) ([]resourceGroupDescriptor, int) {
 	tb.Helper()
 	require.NotNil(tb, result)
 	require.False(tb, result.IsError, "%v", result.Content)
@@ -200,7 +209,7 @@ func actionBaselineDecodeCatalog(tb testing.TB, result *mcp.CallToolResult) []re
 	payload, ok := result.StructuredContent.(json.RawMessage)
 	require.True(tb, ok, "catalog payload type %T", result.StructuredContent)
 	require.NoError(tb, json.Unmarshal(payload, &catalog))
-	return catalog.Tools
+	return catalog.Tools, len(payload)
 }
 
 func BenchmarkActionBaselineGroupedDiscovery(b *testing.B) {
@@ -237,10 +246,10 @@ func BenchmarkActionBaselineGroupedDiscovery(b *testing.B) {
 				b.Fatalf("grouped catalog: result %v, error %v", result, err)
 			}
 		}
-		catalog := actionBaselineDecodeCatalog(b, result)
+		catalog, responseBytes := actionBaselineDecodeCatalog(b, result)
 		require.Len(b, catalog, actionBaselineActions)
 		b.ReportMetric(float64(len(catalog)), "actions/op")
-		b.ReportMetric(float64(len(result.StructuredContent.(json.RawMessage))), "response-B/op")
+		b.ReportMetric(float64(responseBytes), "response-B/op")
 		b.ReportMetric(float64(source.catalogReads.Load()-catalogBefore)/float64(b.N), "catalog-reads/op")
 		b.ReportMetric(float64(source.actionListReads.Load()-actionsBefore)/float64(b.N), "action-list-reads/op")
 	})
@@ -270,7 +279,7 @@ func TestActionBaselineGroupedDiscovery(t *testing.T) {
 	connection := &sdktypes.Connection{ID: route.Route.Connection}
 	result, err := relay.dispatchResourceGroup(ctx, tool, connection, []byte(`{"operation":"catalog","arguments":{}}`))
 	require.NoError(t, err)
-	catalog := actionBaselineDecodeCatalog(t, result)
+	catalog, _ := actionBaselineDecodeCatalog(t, result)
 	require.Len(t, catalog, actionBaselineActions)
 	want := make(map[string]string, actionBaselineActions)
 	for resourceType, actions := range source.actions {
@@ -292,7 +301,7 @@ func TestActionBaselineGroupedDiscovery(t *testing.T) {
 	// Treat the emitted argument schema as a client would: validate a namespaced
 	// instance reference and tagged input, then omit its required reason.
 	sample := catalog[0]
-	target, err := ctrl.(catalogObserver).ResolveToolTarget(ctx, route.PluginID, route.Route, sample.ResourceType)
+	target, err := actionBaselineObserver(t, ctrl).ResolveToolTarget(ctx, route.PluginID, route.Route, sample.ResourceType)
 	require.NoError(t, err)
 	encoded, err := json.Marshal(sample.InputSchema)
 	require.NoError(t, err)

@@ -8,10 +8,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/stretchr/testify/require"
 )
+
+type actionOutcomeCase struct {
+	name       string
+	result     error
+	events     []sdkresource.ActionEvent
+	want       []string
+	code       string
+	wantResult *sdkresource.Value
+}
 
 func TestActionStreamRequiresAuthoritativeTerminalEvent(t *testing.T) {
 	descriptor := &sdkresource.ActionDescriptor{
@@ -33,14 +43,7 @@ func TestActionStreamRequiresAuthoritativeTerminalEvent(t *testing.T) {
 	require.NoError(t, sdkresource.ValidateActivityPresentation(*largePresentation))
 	largeResult := &sdkresource.Value{Kind: "map", Map: map[string]sdkresource.Value{"revision": {Kind: "string", String: largeText}}}
 	require.NoError(t, sdkresource.ValidateSchemaValue(*descriptor.OutputSchema, *largeResult))
-	cases := []struct {
-		name       string
-		result     error
-		events     []sdkresource.ActionEvent
-		want       []string
-		code       string
-		wantResult *sdkresource.Value
-	}{
+	cases := []actionOutcomeCase{
 		{name: "clean-eof"},
 		{name: "transport-eof", result: io.EOF},
 		{name: "transport-failure", result: errors.New("connection lost")},
@@ -115,62 +118,68 @@ func TestActionStreamRequiresAuthoritativeTerminalEvent(t *testing.T) {
 		},
 	}
 	for _, mode := range []string{"adopted", "attached"} {
-		for _, test := range cases {
+		for i := range cases {
+			test := &cases[i]
 			t.Run(mode+"/"+test.name, func(t *testing.T) {
-				registry := newActionRegistry()
-				registry.afterFunc = func(_ time.Duration, fn func()) actionTimer {
-					return &controlledActionTimer{fn: fn}
-				}
-				ctx, err := invocation.NewBoundary(nil).Admit(testInvocationContext(), "resource.StreamAction", invocation.Target{Provider: "flat"})
-				require.NoError(t, err)
-				request, _ := invocation.FromContext(ctx)
-				reservation, err := registry.reserve(request, func() {})
-				require.NoError(t, err)
-				var observed []ActionSnapshot
-				observe := func(snapshot ActionSnapshot) { observed = append(observed, snapshot) }
-				if mode == "adopted" {
-					reservation.observer = observe
-				} else {
-					registry.emit = func(_ string, snapshot ActionSnapshot) { observe(snapshot) }
-				}
-				handle, err := registry.commit(reservation, ctx)
-				require.NoError(t, err)
-				defer registry.stopAll()
-				if mode == "attached" {
-					_, err = registry.attach(ctx, handle.id)
-					require.NoError(t, err)
-				}
-				events := make(chan sdkresource.ActionEvent, len(test.events))
-				for _, event := range test.events {
-					events <- event
-				}
-				controller := &controller{actions: registry}
-				controller.runActionStream(ctx, handle, events, nil, true, test.result, descriptor)
-
-				want, code := test.want, test.code
-				if want == nil {
-					want, code = []string{"unknown"}, "ACTIVITY_OBSERVATION_LOST"
-				}
-				require.Len(t, observed, len(want))
-				for i, snapshot := range observed {
-					require.Equal(t, want[i], snapshot.Event.Type)
-					require.Equal(t, i == len(want)-1, snapshot.Terminal)
-					if !snapshot.Terminal {
-						require.Equal(t, progress, snapshot.Event.Data)
-					}
-				}
-				terminal := observed[len(observed)-1]
-				if code != "" {
-					require.NotNil(t, terminal.Event.Error)
-					require.Equal(t, code, terminal.Event.Error.Code)
-					require.NotContains(t, terminal.Event.Error.Error(), privateFailure.Message)
-					require.Nil(t, terminal.Event.Error.Unwrap())
-				} else {
-					require.Nil(t, terminal.Event.Error)
-				}
-				require.Equal(t, test.wantResult, terminal.Event.Data)
-				require.Nil(t, terminal.Event.Activity)
+				runActionOutcomeCase(t, test, mode == "adopted", descriptor, progress, privateFailure.Message)
 			})
 		}
 	}
+}
+
+func runActionOutcomeCase(t *testing.T, test *actionOutcomeCase, adopted bool, descriptor *sdkresource.ActionDescriptor, progress *sdkresource.Value, privateDiagnostic string) {
+	t.Helper()
+	registry := newActionRegistry()
+	registry.afterFunc = func(_ time.Duration, fn func()) actionTimer {
+		return &controlledActionTimer{fn: fn}
+	}
+	ctx, err := invocation.NewBoundary(nil).Admit(testInvocationContext(), "resource.StreamAction", invocation.Target{Provider: "flat"})
+	require.NoError(t, err)
+	request, _ := invocation.FromContext(ctx)
+	reservation, err := registry.reserve(request, func() {})
+	require.NoError(t, err)
+	var observed []ActionSnapshot
+	observe := func(snapshot ActionSnapshot) { observed = append(observed, snapshot) }
+	if adopted {
+		reservation.observer = observe
+	} else {
+		registry.emit = func(_ string, snapshot ActionSnapshot) { observe(snapshot) }
+	}
+	handle, err := registry.commit(reservation, ctx)
+	require.NoError(t, err)
+	defer registry.stopAll()
+	if !adopted {
+		_, err = registry.attach(ctx, handle.id)
+		require.NoError(t, err)
+	}
+	events := make(chan sdkresource.ActionEvent, len(test.events))
+	for _, event := range test.events {
+		events <- event
+	}
+	controller := &controller{actions: registry}
+	controller.runActionStream(ctx, handle, events, nil, true, test.result, descriptor)
+
+	want, code := test.want, test.code
+	if want == nil {
+		want, code = []string{"unknown"}, "ACTIVITY_OBSERVATION_LOST"
+	}
+	require.Len(t, observed, len(want))
+	for i, snapshot := range observed {
+		require.Equal(t, want[i], snapshot.Event.Type)
+		require.Equal(t, i == len(want)-1, snapshot.Terminal)
+		if !snapshot.Terminal {
+			require.Equal(t, progress, snapshot.Event.Data)
+		}
+	}
+	terminal := observed[len(observed)-1]
+	if code != "" {
+		require.NotNil(t, terminal.Event.Error)
+		require.Equal(t, code, terminal.Event.Error.Code)
+		require.NotContains(t, terminal.Event.Error.Error(), privateDiagnostic)
+		require.NoError(t, terminal.Event.Error.Unwrap())
+	} else {
+		require.Nil(t, terminal.Event.Error)
+	}
+	require.Equal(t, test.wantResult, terminal.Event.Data)
+	require.Nil(t, terminal.Event.Activity)
 }

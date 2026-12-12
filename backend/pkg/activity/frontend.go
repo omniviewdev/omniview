@@ -6,10 +6,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const (
@@ -189,9 +190,9 @@ func validateFrontendSource(spec sdk.Spec) error {
 }
 
 func (f *FrontendService) BeginTask(ctx context.Context, sessionID, encoded string) (sdk.Record, error) {
-	session, err := f.session(ctx, sessionID, true)
-	if err != nil {
-		return sdk.Record{}, err
+	session, sessionErr := f.session(ctx, sessionID, true)
+	if sessionErr != nil {
+		return sdk.Record{}, sessionErr
 	}
 	var request sdk.BeginTaskRequest
 	if err := transportjson.Decode(encoded, &request); err != nil {

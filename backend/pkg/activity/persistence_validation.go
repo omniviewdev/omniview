@@ -2,7 +2,9 @@ package activity
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -29,8 +31,8 @@ const (
 // activityJSONShape counts a compact, already marshalled JSON value, not
 // arbitrary input. A container with n children contributes n-1 commas
 // and, if nonempty, one more child. Quoted text contributes neither.
-func activityJSONShape(data []byte) (nodes, depth int) {
-	nodes = 1
+func activityJSONShape(data []byte) (int, int) {
+	nodes, depth := 1, 0
 	level := 0
 	for i := 0; i < len(data); i++ {
 		switch data[i] {
@@ -90,7 +92,7 @@ func validatePersistedState(state diskState) error {
 				return fmt.Errorf("producer %q exceeds active task limit", owner)
 			}
 		}
-		if r.Alert != nil && r.Alert.State != "resolved" {
+		if r.Alert != nil && r.Alert.State != stateResolved {
 			alerts[owner]++
 			nonterminal++
 			if alerts[owner] > maxUnresolvedAlertsPerProducer {
@@ -109,45 +111,54 @@ func validatePersistedState(state diskState) error {
 }
 
 func validatePersistedRecord(id string, stored storedRecord, revision uint64, replay bool) error {
-	r := stored.Record
+	r := &stored.Record
 	if !persistedActivityID(id) || r.ID != id {
-		return fmt.Errorf("invalid record ID or map key mismatch")
+		return errors.New("invalid record ID or map key mismatch")
 	}
 	if r.ParentID != "" && (!persistedActivityID(r.ParentID) || r.ParentID == id) {
-		return fmt.Errorf("invalid parent ID")
+		return errors.New("invalid parent ID")
 	}
 	if r.Revision == 0 || r.Revision > revision {
-		return fmt.Errorf("record revision must be positive and not exceed snapshot")
+		return errors.New("record revision must be positive and not exceed snapshot")
 	}
-	pluginID, err := persistedOwnerPlugin(stored.Owner)
-	if err != nil {
+	if err := validatePersistedSource(stored.Owner, &r.Source); err != nil {
 		return err
 	}
-	if uiOwned(stored.Owner) {
-		if r.Source.PluginID != "" || r.Source.Resource != nil {
-			return fmt.Errorf("frontend record claims plugin provenance")
-		}
-	} else if strings.HasPrefix(stored.Owner, "plugin:") {
-		if r.Source.PluginID != pluginID {
-			return fmt.Errorf("plugin source provenance mismatch")
-		}
-	} else if r.Source.PluginID != "" && r.Source.PluginID != pluginID {
-		return fmt.Errorf("native source provenance mismatch")
-	}
-	if r.Source.Resource != nil {
-		if r.Source.Resource.PluginID != pluginID || r.Source.PluginID != pluginID {
-			return fmt.Errorf("resource source provenance mismatch")
-		}
-		if r.Source.ConnectionID != r.Source.Resource.Route.Connection {
-			return fmt.Errorf("resource source connection mismatch")
-		}
-	}
 	if r.Severity == "" {
-		return fmt.Errorf("missing canonical severity")
+		return errors.New("missing canonical severity")
 	}
 	if err := validateSpec(sdk.Spec{Source: &r.Source, Severity: r.Severity, ParentID: r.ParentID, Presentation: r.Presentation}, stored.Owner, replay); err != nil {
 		return fmt.Errorf("invalid specification: %w", err)
 	}
+	return validatePersistedKind(stored.Owner, r)
+}
+
+func validatePersistedSource(owner string, source *sdk.Source) error {
+	pluginID, err := persistedOwnerPlugin(owner)
+	if err != nil {
+		return err
+	}
+	switch {
+	case uiOwned(owner) && (source.PluginID != "" || source.Resource != nil):
+		return errors.New("frontend record claims plugin provenance")
+	case strings.HasPrefix(owner, "plugin:") && source.PluginID != pluginID:
+		return errors.New("plugin source provenance mismatch")
+	case source.PluginID != "" && source.PluginID != pluginID:
+		return errors.New("native source provenance mismatch")
+	}
+	if source.Resource == nil {
+		return nil
+	}
+	if source.Resource.PluginID != pluginID || source.PluginID != pluginID {
+		return errors.New("resource source provenance mismatch")
+	}
+	if source.ConnectionID != source.Resource.Route.Connection {
+		return errors.New("resource source connection mismatch")
+	}
+	return nil
+}
+
+func validatePersistedKind(owner string, r *sdk.Record) error {
 	created, err := persistedTimestamp("createdAt", r.CreatedAt, true)
 	if err != nil {
 		return err
@@ -157,89 +168,108 @@ func validatePersistedRecord(id string, stored storedRecord, revision uint64, re
 		return err
 	}
 	if updated.Before(created) {
-		return fmt.Errorf("updatedAt precedes createdAt")
+		return errors.New("updatedAt precedes createdAt")
 	}
-	if _, err := persistedTimestamp("observedAt", r.ObservedAt, r.Kind == "alert"); err != nil {
+	if _, err = persistedTimestamp("observedAt", r.ObservedAt, r.Kind == kindAlert); err != nil {
 		return err
 	}
-	if r.Kind != "task" && (r.FinishedAt != "" || r.Action != nil || r.Data != nil) {
-		return fmt.Errorf("task metadata requires a task record")
+	if r.Kind != kindTask && (r.FinishedAt != "" || r.Action != nil || r.Data != nil) {
+		return errors.New("task metadata requires a task record")
 	}
 	switch r.Kind {
-	case "message":
+	case kindMessage:
 		if r.Task != nil || r.Alert != nil {
-			return fmt.Errorf("message contains task or alert state")
+			return errors.New("message contains task or alert state")
 		}
-	case "task":
-		if r.Task == nil || r.Alert != nil {
-			return fmt.Errorf("task requires exclusive task state")
-		}
-		switch r.Task.State {
-		case "starting", "running", "paused", "succeeded", "failed", "cancelled", "unknown":
-		default:
-			return fmt.Errorf("invalid task state")
-		}
-		switch r.Task.Cancellation {
-		case "unsupported", "available", "requested", "acknowledged":
-		default:
-			return fmt.Errorf("invalid cancellation state")
-		}
-		// Older records omit CancelEffect, even if cancellation was requested.
-		switch r.Task.CancelEffect {
-		case "":
-		case "stop", "detach":
-			if r.Task.Cancellation == "unsupported" {
-				return fmt.Errorf("cancel effect requires supported cancellation")
-			}
-		default:
-			return fmt.Errorf("invalid cancel effect")
-		}
-		// Older terminal records have no finish timestamp. UpdatedAt may be a
-		// later presentation edit; it cannot recover when the task ended.
-		if r.FinishedAt != "" {
-			finished, err := persistedTimestamp("finishedAt", r.FinishedAt, true)
-			if err != nil {
-				return err
-			}
-			if active(r) || finished.Before(created) || finished.After(updated) {
-				return fmt.Errorf("finishedAt must be within a terminal task's lifetime")
-			}
-		}
-		if err := validatePersistedActionData(stored.Owner, r); err != nil {
-			return err
-		}
-		if r.Task.UnknownReason != "" {
-			if r.Task.State != "unknown" {
-				return fmt.Errorf("unknown reason requires unknown task state")
-			}
-			switch r.Task.UnknownReason {
-			case observationLost, "host-restarted", "producer-lost", "host-stopped":
-			default:
-				return fmt.Errorf("invalid task unknown reason")
-			}
-		}
-	case "alert":
-		if r.Alert == nil || r.Task != nil {
-			return fmt.Errorf("alert requires exclusive alert state")
-		}
-		switch r.Alert.State {
-		case "firing", "resolved", "unknown":
-		default:
-			return fmt.Errorf("invalid alert state")
-		}
-		if r.Alert.Key == "" || len(r.Alert.Key) > 1024 || r.Alert.Occurrences == 0 {
-			return fmt.Errorf("invalid alert identity or occurrences")
-		}
-		if _, err := persistedTimestamp("acknowledgedAt", r.Alert.AcknowledgedAt, false); err != nil {
-			return err
-		}
-		if _, err := persistedTimestamp("snoozedUntil", r.Alert.SnoozedUntil, false); err != nil {
-			return err
+		return nil
+	case kindTask:
+		return validatePersistedTask(owner, r, created, updated)
+	case kindAlert:
+		return validatePersistedAlert(r)
+	default:
+		return errors.New("invalid activity kind")
+	}
+}
+
+func validatePersistedTask(owner string, r *sdk.Record, created, updated time.Time) error {
+	task := r.Task
+	if task == nil || r.Alert != nil {
+		return errors.New("task requires exclusive task state")
+	}
+	switch task.State {
+	case stateStarting, stateRunning, statePaused, stateSucceeded, stateFailed, stateCancelled, stateUnknown:
+	default:
+		return errors.New("invalid task state")
+	}
+	switch task.Cancellation {
+	case cancellationUnsupported, cancellationAvailable, cancellationRequested, cancellationAcknowledged:
+	default:
+		return errors.New("invalid cancellation state")
+	}
+	// Older records omit CancelEffect, even if cancellation was requested.
+	switch task.CancelEffect {
+	case "":
+	case cancelEffectStop, cancelEffectDetach:
+		if task.Cancellation == cancellationUnsupported {
+			return errors.New("cancel effect requires supported cancellation")
 		}
 	default:
-		return fmt.Errorf("invalid activity kind")
+		return errors.New("invalid cancel effect")
+	}
+	if err := validatePersistedFinishedAt(r, created, updated); err != nil {
+		return err
+	}
+	if err := validatePersistedActionData(owner, *r); err != nil {
+		return err
+	}
+	if task.UnknownReason == "" {
+		return nil
+	}
+	if task.State != stateUnknown {
+		return errors.New("unknown reason requires unknown task state")
+	}
+	switch task.UnknownReason {
+	case observationLost, "host-restarted", "producer-lost", "host-stopped":
+		return nil
+	default:
+		return errors.New("invalid task unknown reason")
+	}
+}
+
+func validatePersistedFinishedAt(r *sdk.Record, created, updated time.Time) error {
+	// Older terminal records have no finish timestamp. UpdatedAt may be a
+	// later presentation edit; it cannot recover when the task ended.
+	if r.FinishedAt == "" {
+		return nil
+	}
+	finished, err := persistedTimestamp("finishedAt", r.FinishedAt, true)
+	if err != nil {
+		return err
+	}
+	if active(*r) || finished.Before(created) || finished.After(updated) {
+		return errors.New("finishedAt must be within a terminal task's lifetime")
 	}
 	return nil
+}
+
+func validatePersistedAlert(r *sdk.Record) error {
+	alert := r.Alert
+	if alert == nil || r.Task != nil {
+		return errors.New("alert requires exclusive alert state")
+	}
+	switch alert.State {
+	case stateFiring, stateResolved, stateUnknown:
+	default:
+		return errors.New("invalid alert state")
+	}
+	if alert.Key == "" || len(alert.Key) > maxAlertKeyBytes || alert.Occurrences == 0 {
+		return errors.New("invalid alert identity or occurrences")
+	}
+	if _, err := persistedTimestamp("acknowledgedAt", alert.AcknowledgedAt, false); err != nil {
+		return err
+	}
+	_, err := persistedTimestamp("snoozedUntil", alert.SnoozedUntil, false)
+	return err
 }
 
 func validatePersistedActionData(owner string, r sdk.Record) error {
@@ -247,14 +277,30 @@ func validatePersistedActionData(owner string, r sdk.Record) error {
 		return nil
 	}
 	if !strings.HasPrefix(owner, "native:") {
-		return fmt.Errorf("action metadata and typed data require a host-owned task")
+		return errors.New("action metadata and typed data require a host-owned task")
 	}
 	if pin := r.Action; pin != nil {
-		if !persistedLowerHex(pin.Digest, sha256.Size*2) {
-			return fmt.Errorf("invalid action pin digest")
+		if !persistedLowerHex(pin.Digest, hex.EncodedLen(sha256.Size)) {
+			return errors.New("invalid action pin digest")
 		}
 		if err := resourcev2.ValidateActionDescriptors([]resourcev2.ActionDescriptor{{
-			ID: pin.ID, Label: pin.Label, Scope: resourcev2.ActionScope(pin.Scope),
+			ID:              pin.ID,
+			Label:           pin.Label,
+			Description:     "",
+			Icon:            "",
+			Scope:           resourcev2.ActionScope(pin.Scope),
+			Streaming:       false,
+			ParamsSchema:    nil,
+			OutputSchema:    nil,
+			Dangerous:       false,
+			Hidden:          false,
+			Group:           "",
+			Order:           0,
+			Confirmation:    nil,
+			Availability:    nil,
+			Cancellation:    "",
+			DeadlineSeconds: 0,
+			ProgressSchema:  nil,
 		}}); err != nil {
 			return fmt.Errorf("invalid action pin: %w", err)
 		}
@@ -265,14 +311,14 @@ func validatePersistedActionData(owner string, r sdk.Record) error {
 			return fmt.Errorf("invalid typed task data: %w", err)
 		}
 		if len(encoded) > sdk.MaxRecordDataBytes {
-			return fmt.Errorf("typed task data exceeds byte limit")
+			return errors.New("typed task data exceeds byte limit")
 		}
 	}
 	return nil
 }
 
 func persistedActivityID(id string) bool {
-	return persistedLowerHex(id, 32)
+	return persistedLowerHex(id, hex.EncodedLen(recordIDBytes))
 }
 
 func persistedLowerHex(value string, length int) bool {

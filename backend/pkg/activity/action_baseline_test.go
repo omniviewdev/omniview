@@ -29,9 +29,9 @@ type actionBaselineRun struct {
 
 func newActionBaselineService(tb testing.TB) (*Service, *appstate.ScopedRoot) {
 	tb.Helper()
-	state, err := appstate.New(appstate.WithRoot(tb.TempDir()))
-	if err != nil {
-		tb.Fatal(err)
+	state, stateErr := appstate.New(appstate.WithRoot(tb.TempDir()))
+	if stateErr != nil {
+		tb.Fatal(stateErr)
 	}
 	tb.Cleanup(func() {
 		if err := state.Close(); err != nil {
@@ -102,9 +102,9 @@ func reportActionBaselineBurst(s *Service, runs []actionBaselineRun) error {
 func watchActionBaseline(tb testing.TB, s *Service, emit func(string, sdk.Change)) {
 	tb.Helper()
 	s.emit = emit
-	sub, err := s.Subscribe("action-baseline-view")
-	if err != nil {
-		tb.Fatal(err)
+	sub, subscribeErr := s.Subscribe("action-baseline-view")
+	if subscribeErr != nil {
+		tb.Fatal(subscribeErr)
 	}
 	if _, err := s.Attach("action-baseline-view", sub.ID); err != nil {
 		tb.Fatal(err)
@@ -178,22 +178,7 @@ func BenchmarkActionBaselineProgressPersistence(b *testing.B) {
 					b.Fatal(err)
 				}
 			}
-			finish := countActionBaselineCommits(b, s, root, func() error {
-				_, err := s.FinishOwnedTask(actionBaselineOwner, sdk.FinishTaskRequest{ID: runs[0].id, State: "succeeded"})
-				return err
-			})
-			// Restore the active run count for shutdown, including the single-run case.
-			replacement := startActionBaselineRuns(b, s, 1)
-			if err := reportActionBaselineRun(s, replacement[0]); err != nil {
-				b.Fatal(err)
-			}
-			shutdown := countActionBaselineCommits(b, s, root, s.Shutdown)
-			for _, record := range readActionBaselineSnapshot(b, root).Records {
-				if record.ID != runs[0].id && (record.Task == nil || record.Task.State != "unknown" ||
-					record.Task.UnknownReason != "observation-lost" || record.FinishedAt == "") {
-					b.Fatalf("shutdown did not record observation loss: %+v", record)
-				}
-			}
+			finish, shutdown := measureActionBaselineTermination(b, s, root, runs[0].id)
 
 			b.ReportMetric(float64(count*actionBaselineReports), "reports/burst")
 			b.ReportMetric(float64(progress.commits), "file-commits/burst")
@@ -204,6 +189,27 @@ func BenchmarkActionBaselineProgressPersistence(b *testing.B) {
 			b.ReportMetric(float64(count), "runs/shutdown")
 		})
 	}
+}
+
+func measureActionBaselineTermination(b *testing.B, s *Service, root *appstate.ScopedRoot, finishedID string) (actionBaselineCommits, actionBaselineCommits) {
+	b.Helper()
+	finish := countActionBaselineCommits(b, s, root, func() error {
+		_, err := s.FinishOwnedTask(actionBaselineOwner, sdk.FinishTaskRequest{ID: finishedID, State: "succeeded"})
+		return err
+	})
+	// Restore the active run count for shutdown, including the single-run case.
+	replacement := startActionBaselineRuns(b, s, 1)
+	if err := reportActionBaselineRun(s, replacement[0]); err != nil {
+		b.Fatal(err)
+	}
+	shutdown := countActionBaselineCommits(b, s, root, s.Shutdown)
+	for _, record := range readActionBaselineSnapshot(b, root).Records {
+		if record.ID != finishedID && (record.Task == nil || record.Task.State != "unknown" ||
+			record.Task.UnknownReason != "observation-lost" || record.FinishedAt == "") {
+			b.Fatalf("shutdown did not record observation loss: %+v", record)
+		}
+	}
+	return finish, shutdown
 }
 
 func readActionBaselineSnapshot(t testing.TB, root *appstate.ScopedRoot) sdk.Snapshot {
@@ -236,11 +242,10 @@ func assertActionBaselineProgress(t *testing.T, run actionBaselineRun, record sd
 	}
 }
 
-func TestActionBaselineProgressDurability(t *testing.T) {
-	s, root := newActionBaselineService(t)
-	runs := startActionBaselineRuns(t, s, actionBaselineConcurrentRuns)
+func watchDurableActionBaseline(t *testing.T, s *Service, root *appstate.ScopedRoot, count int) func(sdk.Record) {
+	t.Helper()
 	var publishErr error
-	delivered := make(map[string]sdk.Record, len(runs))
+	delivered := make(map[string]sdk.Record, count)
 	watchActionBaseline(t, s, func(_ string, change sdk.Change) {
 		if publishErr != nil {
 			return
@@ -263,7 +268,7 @@ func TestActionBaselineProgressDurability(t *testing.T) {
 			delivered[r.ID] = r
 		}
 	})
-	assertPublished := func(want sdk.Record) {
+	return func(want sdk.Record) {
 		t.Helper()
 		if publishErr != nil {
 			t.Fatal(publishErr)
@@ -272,12 +277,18 @@ func TestActionBaselineProgressDurability(t *testing.T) {
 			t.Fatalf("subscriber did not receive durable outcome for %s: got %+v, want %+v", want.ID, got, want)
 		}
 	}
+}
+
+func TestActionBaselineProgressDurability(t *testing.T) {
+	s, root := newActionBaselineService(t)
+	runs := startActionBaselineRuns(t, s, actionBaselineConcurrentRuns)
+	assertPublished := watchDurableActionBaseline(t, s, root, len(runs))
 	if err := reportActionBaselineBurst(s, runs); err != nil {
 		t.Fatal(err)
 	}
-	finished, err := s.FinishOwnedTask(actionBaselineOwner, sdk.FinishTaskRequest{ID: runs[0].id, State: "succeeded"})
-	if err != nil {
-		t.Fatal(err)
+	finished, finishErr := s.FinishOwnedTask(actionBaselineOwner, sdk.FinishTaskRequest{ID: runs[0].id, State: "succeeded"})
+	if finishErr != nil {
+		t.Fatal(finishErr)
 	}
 	if finished.Task == nil || finished.Task.State != "succeeded" {
 		t.Fatalf("finish returned the wrong outcome: %+v", finished.Task)
@@ -303,6 +314,11 @@ func TestActionBaselineProgressDurability(t *testing.T) {
 	if r := actionBaselineRecord(t, stopped, finished.ID); !reflect.DeepEqual(r, finished) {
 		t.Fatalf("shutdown changed finished activity: got %+v, want %+v", r, finished)
 	}
+	assertActionBaselineReopened(t, root, stopped, len(runs))
+}
+
+func assertActionBaselineReopened(t *testing.T, root *appstate.ScopedRoot, stopped sdk.Snapshot, count int) {
+	t.Helper()
 	reopened, err := NewService(root, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -311,9 +327,9 @@ func TestActionBaselineProgressDurability(t *testing.T) {
 		t.Fatalf("restart could not read durable history: %v", failure.Cause)
 	}
 	disk := reopened.Snapshot()
-	if disk.Revision != stopped.Revision || len(disk.Records) != len(runs) {
+	if disk.Revision != stopped.Revision || len(disk.Records) != count {
 		t.Fatalf("restart lost durable history: got revision %d with %d records, want revision %d with %d records",
-			disk.Revision, len(disk.Records), stopped.Revision, len(runs))
+			disk.Revision, len(disk.Records), stopped.Revision, count)
 	}
 	for _, want := range stopped.Records {
 		if got := actionBaselineRecord(t, disk, want.ID); !reflect.DeepEqual(got, want) {
@@ -331,9 +347,9 @@ func TestActionBaselineShutdownRollback(t *testing.T) {
 	before := s.Snapshot()
 	var published bool
 	watchActionBaseline(t, s, func(string, sdk.Change) { published = true })
-	data, err := root.ReadFile(actionBaselineFile)
-	if err != nil {
-		t.Fatal(err)
+	data, readErr := root.ReadFile(actionBaselineFile)
+	if readErr != nil {
+		t.Fatal(readErr)
 	}
 
 	// Preserve the last commit. A directory at the destination rejects the
