@@ -81,14 +81,16 @@ type observedSearchActor struct {
 	scopeCount   int // Indexable scopes, excluding live omission markers.
 	omittedUntil time.Time
 
-	inventoryEpoch        uint64
-	inventoryEnabled      bool
-	inventoryBatchLimited bool
-	inventoryLimitedUntil time.Time
-	inventoryScopes       map[observedSearchScopeKey]*inventorySearchScope
-	inventoryByID         map[uint64]*inventorySearchScope
-	inventoryTargets      map[inventoryIdentityScope]*inventorySearchScope
-	inventoryAllocations  map[inventoryIdentityScope]*inventorySearchScope
+	inventoryEpoch           uint64
+	inventoryEnabled         bool
+	inventoryBatchLimited    bool
+	inventoryLimitedUntil    time.Time
+	inventoryScopes          map[observedSearchScopeKey]*inventorySearchScope
+	inventoryByID            map[uint64]*inventorySearchScope
+	inventoryTargets         map[inventoryIdentityScope]*inventorySearchScope
+	inventoryAllocations     map[inventoryIdentityScope]*inventorySearchScope
+	inventoryWideTargets     int
+	inventoryWideAllocations int
 }
 
 type observedSearchAddress struct {

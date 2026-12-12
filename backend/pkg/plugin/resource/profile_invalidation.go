@@ -84,10 +84,10 @@ func (c *controller) invalidateSourceRoutesWithRecoveryLocked(pluginID string, c
 	}
 	c.finite.mu.Lock()
 	resolver := c.finite.authorities[pluginID]
+	c.finite.mu.Unlock()
 	if resolver != nil {
 		for connection := range routes {
 			if err := resolver.InvalidateConnection(pluginID, connection); err != nil {
-				c.finite.mu.Unlock()
 				// Epochs have already advanced. Failed durable cleanup must
 				// still close subscriptions to those retired epochs.
 				for oldConnection := range routes {
@@ -97,7 +97,6 @@ func (c *controller) invalidateSourceRoutesWithRecoveryLocked(pluginID string, c
 			}
 		}
 	}
-	c.finite.mu.Unlock()
 	for connection := range routes {
 		if recoverBinding {
 			if _, carryStart := generation.borrowableStarts[connection]; carryStart {

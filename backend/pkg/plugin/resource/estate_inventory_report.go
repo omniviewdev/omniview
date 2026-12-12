@@ -77,7 +77,7 @@ func (s *EstateInventory) captureReport() estateInventoryReportSnapshot {
 	var snapshot estateInventoryReportSnapshot
 	r := &snapshot.report
 	*r = s.counts
-	r.Enabled = s.policy != nil && !s.closed && st.inventoryReadyLocked()
+	r.Enabled = !s.closed && st.inventoryReadyLocked()
 	r.Pages, r.Records, r.Omitted = st.inventoryPages, st.inventoryRecords, st.inventoryOmitted
 	r.Windows, r.Running = len(s.windows), s.running
 	if r.Enabled && r.Windows != 0 {

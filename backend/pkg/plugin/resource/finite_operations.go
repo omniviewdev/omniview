@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"slices"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -386,6 +387,9 @@ func (c *controller) enumeratePage(ctx context.Context, pluginID string, input H
 		search.catalog = c.observedSearchCatalogState(ctx, pluginID, generation, request.Target.Route)
 	}
 	ctx, descriptor, err := c.admitEnumerationCatalog(ctx, pluginID, provider, generation, request, search.inventory)
+	if err == nil && search.inventory != nil && !slices.Equal(descriptor.IdentityDimensions, search.inventory.scope.shape.identities) {
+		err = errInventoryCatalogChanged
+	}
 	if err != nil {
 		search.failure(ctx, c, pluginID, generation, request.Target, err)
 		return empty, err

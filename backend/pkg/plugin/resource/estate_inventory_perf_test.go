@@ -433,11 +433,8 @@ func TestHostEstateInventoryOffKeepsSearchPassive(t *testing.T) {
 	s, ctx, retire := f.window(t, true)
 	defer retire()
 	before := f.calls.load()
-	_, off := f.attach(ctx, t, nil)
-	defer off()
 	require.Empty(t, estatePerfExact(ctx, t, s, estatePerfFirst, "", 5))
 	require.Len(t, estatePerfExact(ctx, t, s, estatePerfPassive, "", 5), f.config.routes)
-	off()
 	require.Equal(t, before, f.calls.load(), "control and queries must not call the provider")
 }
 
@@ -533,6 +530,128 @@ func TestHostEstateInventoryColdCoverage(t *testing.T) {
 			f := newEstatePerfFixture(t, config)
 			f.openDisk(t, profile.search)
 			checkEstatePerfColdCoverage(t, f)
+		})
+	}
+}
+
+const estateWideRoute = "wide"
+
+type estateCatalogTrial struct {
+	ctx     context.Context
+	search  *ObservedResourceSearch
+	probes  []ObservedResourceScope
+	calls   *estatePerfCounters
+	settled time.Duration
+}
+
+func newEstateCatalogTrial(t testing.TB, width int) estateCatalogTrial {
+	t.Helper()
+	ctrl, _ := newTestControllerWithEmitter(t)
+	useInventoryTestDisk(t, ctrl)
+	catalog := canonicalTestCatalog(estateTestPlugin, estateTestKind)
+	prototype := catalog.Types[0]
+	prototype.DefaultRepresentation = "native"
+	catalog.Types = make([]resourcev2.ResourceType, width)
+	names := make(map[string]string, width)
+	probes := make([]ObservedResourceScope, width)
+	for i := range catalog.Types {
+		d := prototype
+		d.Type = fmt.Sprintf("native::Wide%03d", i)
+		d.DisplayName = d.Type
+		catalog.Types[i] = d
+		name := fmt.Sprintf("estate-wide-%03d", i)
+		names[d.Type] = name
+		probes[i] = ObservedResourceScope{PluginID: estateTestPlugin, ConnectionID: estateWideRoute, ResourceKey: d.Type, ID: name}
+	}
+	connection := types.Connection{ID: estateWideRoute, Name: estateWideRoute}
+	calls := new(estatePerfCounters)
+	registerMockPlugin(ctrl, estateTestPlugin, &mockProvider{
+		NativeConnectionsFunc: func(context.Context) ([]types.Connection, error) {
+			calls.connection.Add(1)
+			return []types.Connection{connection}, nil
+		},
+		StartConnectionFunc: func(context.Context, string) (types.ConnectionStatus, error) {
+			calls.connection.Add(1)
+			return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &connection}, nil
+		},
+		CatalogFunc: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			calls.catalog.Add(1)
+			return catalog, nil
+		},
+		EnumerateFunc: func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			calls.enumerate.Add(1)
+			name := names[req.Target.Type]
+			if req.Target.Route.Connection != estateWideRoute || name == "" || req.Target.Representation != "native" ||
+				req.PageSize == 0 || req.PageSize > estatePerfPageSize || req.Cursor != nil {
+				calls.rejected.Add(1)
+				return resourcev2.SourcePage{}, resourcev2.NewError("INVALID_REQUEST", "unexpected catalog scan")
+			}
+			return estateTestPage(req, name, nil), nil
+		},
+		GetFunc: func(context.Context, resourcev2.GetRequest) (resourcev2.Record, error) {
+			calls.get.Add(1)
+			return resourcev2.Record{}, resourcev2.NewError("INVALID_REQUEST", "a search must not fetch objects")
+		},
+	})
+	start := invocation.HostContext(t.Context())
+	_, err := ctrl.LoadConnections(start, estateTestPlugin)
+	require.NoError(t, err)
+	_, err = ctrl.StartConnection(start, estateTestPlugin, estateWideRoute)
+	require.NoError(t, err)
+	principal := invocation.NewScope(invocation.TrustedUI)
+	ctx := principal.Context(t.Context())
+	search := NewObservedResourceSearch(ctrl, principal)
+	started := time.Now()
+	inventory := ctrl.ConfigureEstateInventory(func(string) []EstateInventoryRule { return nil })
+	t.Cleanup(inventory.Close)
+	detach, err := inventory.Attach(ctx)
+	require.NoError(t, err)
+	t.Cleanup(detach)
+	report := estatePerfWait(ctx, t, inventory, width)
+	settled := time.Since(started)
+	require.Equal(t, width, report.Retained)
+	require.Equal(t, width, report.Exhausted)
+	require.Zero(t, report.Omitted)
+	after := calls.load()
+	require.Zero(t, after.rejected)
+	require.EqualValues(t, width, after.enumerate)
+	return estateCatalogTrial{ctx: ctx, search: search, probes: probes, calls: calls, settled: settled}
+}
+
+func TestHostEstateInventoryColdCoverageAcrossCatalogTypes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		trial := newEstateCatalogTrial(t, 96)
+		before := trial.calls.load()
+		for _, scope := range trial.probes {
+			hits := estatePerfQuery(trial.ctx, t, trial.search, scope.ID, scope, 1).Hits
+			require.Len(t, hits, 1, "unsearchable catalog type %s", scope.ResourceKey)
+			require.Equal(t, scope.ID, hits[0].ID)
+		}
+		require.Equal(t, before, trial.calls.load(), "catalog-width searches must stay local")
+	})
+}
+
+// BenchmarkHostEstateInventoryCatalogWidth compares settled route-wide searches
+// and reports the separately paced cold scan with no per-type policy.
+func BenchmarkHostEstateInventoryCatalogWidth(b *testing.B) {
+	for _, width := range []int{16, 96} {
+		b.Run(strconv.Itoa(width), func(b *testing.B) {
+			trial := newEstateCatalogTrial(b, width)
+			before := trial.calls.load()
+			scope := ObservedResourceScope{PluginID: estateTestPlugin, ConnectionID: estateWideRoute}
+			b.ReportAllocs()
+			i := 0
+			for b.Loop() {
+				probe := trial.probes[i%width]
+				found, err := trial.search.SearchObservedResources(trial.ctx, probe.ID, 1, scope)
+				if err != nil || len(found.Hits) != 1 || found.Hits[0].ResourceKey != probe.ResourceKey || found.Hits[0].ID != probe.ID {
+					b.Fatalf("catalog-width search did not find the exact object of %s: %v", probe.ResourceKey, err)
+				}
+				i++
+			}
+			require.Equal(b, before, trial.calls.load(), "catalog-width searches must stay local")
+			b.ReportMetric(float64(trial.settled)/float64(time.Millisecond), "cold-scan-ms")
+			b.ReportMetric(float64(before.enumerate), "inventory-pages")
 		})
 	}
 }

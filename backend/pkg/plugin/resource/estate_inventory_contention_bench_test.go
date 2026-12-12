@@ -71,9 +71,13 @@ func estateDuringScan(b *testing.B, f *estatePerfFixture, profile estateBenchPro
 	policy := profile.enable(b, f)
 	enabled := policy != nil
 	gate := estateScanGate{pages: make(chan estateScanPage), enabled: enabled, prefill: int32(prefill)}
-	f.pageGate = gate.hold
-	inventory, stop := f.attach(ctx, b, policy)
-	defer stop()
+	var inventory *EstateInventory
+	if enabled {
+		f.pageGate = gate.hold
+		var stop func()
+		inventory, stop = f.attach(ctx, b, policy)
+		defer stop()
+	}
 	start := gate.next(ctx, b)
 	connection := f.started[0]
 	if enabled {
@@ -90,9 +94,14 @@ func estateDuringScan(b *testing.B, f *estatePerfFixture, profile estateBenchPro
 	traffic := newEstateBenchTraffic(ctx, b, search, connection, estatePerfFirst, estateBenchRareFirst, enabled)
 	traffic.publishing = enabled
 	before := f.calls.load()
-	initial := inventory.Report()
+	var initial, published EstateInventoryReport
+	if enabled {
+		initial = inventory.Report()
+	}
 	publishedAtCheck := gate.run(ctx, b, inventory, start, initial.Pages, traffic, samples)
-	published := inventory.Report()
+	if enabled {
+		published = inventory.Report()
+	}
 	counts := f.calls.load()
 	require.Equal(b, uint64(estateScanWaves*2), counts.get-before.get)
 	require.Zero(b, counts.rejected)
@@ -109,9 +118,12 @@ func estateDuringScan(b *testing.B, f *estatePerfFixture, profile estateBenchPro
 	}
 	live := estateBenchHeap()
 	retire()
-	retired := estatePerfUntil(ctx, b, inventory, func(report EstateInventoryReport) bool {
-		return report.Windows+report.Pending+report.Running+report.Retained == 0
-	})
+	var retired EstateInventoryReport
+	if enabled {
+		retired = estatePerfUntil(ctx, b, inventory, func(report EstateInventoryReport) bool {
+			return report.Windows+report.Pending+report.Running+report.Retained == 0
+		})
+	}
 	require.Zero(b, gate.waiting.Load(), "window retirement must cancel provider work")
 	b.ReportMetric(float64(retired.Running), "running-after-retire")
 	b.ReportMetric(float64(retired.Retained), "rows-after-retire")

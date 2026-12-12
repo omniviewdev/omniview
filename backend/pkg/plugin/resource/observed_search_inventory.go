@@ -65,7 +65,7 @@ type inventoryPageWrite struct {
 	counted       bool
 }
 
-func (c *controller) beginInventorySearch(ctx context.Context, pluginID string, target resourcev2.ReadTarget, admission catalogAdmission, catalog observedSearchCatalog, kindName string, policyEpoch uint64, proof *inventoryCatalogProof) (*inventorySearchRun, error) {
+func (c *controller) beginInventorySearch(ctx context.Context, pluginID string, target resourcev2.ReadTarget, admission catalogAdmission, catalog observedSearchCatalog, kindName string, policyEpoch uint64, proof *inventoryCatalogProof, shape inventorySearchShape) (*inventorySearchRun, error) {
 	if admission.generation == nil || admission.epoch.Connection != target.Route.Connection || policyEpoch == 0 || catalog.revision == "" {
 		return nil, retiredInventorySearch()
 	}
@@ -83,7 +83,7 @@ func (c *controller) beginInventorySearch(ctx context.Context, pluginID string, 
 	if principal.Origin() != invocation.TrustedUI {
 		return nil, resourcev2.NewError("FORBIDDEN", "Inventory requires an authenticated host window.")
 	}
-	run, allocation, err := c.prepareInventoryRun(ctx, principal, key, target, admission.generation, proof)
+	run, allocation, err := c.prepareInventoryRun(ctx, principal, key, target, admission.generation, proof, shape)
 	if allocation.scope == nil {
 		return run, err
 	}
@@ -95,7 +95,7 @@ func (c *controller) beginInventorySearch(ctx context.Context, pluginID string, 
 	return c.finishInventoryAllocation(ctx, allocation, proof, id, nil, policyErr)
 }
 
-func (c *controller) prepareInventoryRun(ctx context.Context, principal invocation.Principal, key observedSearchScopeKey, target resourcev2.ReadTarget, generation *pluginState, proof *inventoryCatalogProof) (*inventorySearchRun, inventoryScopeAllocation, error) {
+func (c *controller) prepareInventoryRun(ctx context.Context, principal invocation.Principal, key observedSearchScopeKey, target resourcev2.ReadTarget, generation *pluginState, proof *inventoryCatalogProof, shape inventorySearchShape) (*inventorySearchRun, inventoryScopeAllocation, error) {
 	var empty inventoryScopeAllocation
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
@@ -119,7 +119,7 @@ func (c *controller) prepareInventoryRun(ctx context.Context, principal invocati
 		st.endRouteReadLocked(read)
 		return nil, empty, errInventoryScopeLimit
 	}
-	scope, err := st.prepareInventoryScopeLocked(actor, key, target, time.Now())
+	scope, err := st.prepareInventoryScopeLocked(actor, key, target, shape, time.Now())
 	if err != nil {
 		st.endRouteReadLocked(read)
 		return nil, empty, err
@@ -159,7 +159,7 @@ func (c *controller) registerInventoryAllocationLocked(ctx context.Context, allo
 		return nil, ctx.Err()
 	case read.retiredLocked(), !c.observedSearchScopeCurrentLocked(key),
 		st.actors[actor.principal.Owner()] != actor, !actor.inventoryEnabled, actor.inventoryEpoch != key.inventoryEpoch,
-		actor.inventoryScopes[key] != nil, actor.inventoryTargets[scope.identity] != nil:
+		actor.inventoryScopes[key] != nil, actor.inventoryScopeConflicts(scope):
 		return nil, retiredInventorySearch()
 	case !st.inventoryReadyLocked(), scope.disk != st.inventory:
 		return nil, errInventoryStorage
@@ -352,8 +352,8 @@ func (c *controller) inventorySearchFailure(ctx context.Context, run *inventoryS
 }
 
 // Project only bounded identity headers before entering the ordering fence.
-// The row's native provider, authority, type and identity dimensions come
-// from its registered partition; the opaque ID and incarnation come from it.
+// Exact scopes establish all coordinates from the partition. Broad scopes
+// retain the coordinates from the validated native reference, never its body.
 func (run *inventorySearchRun) projectRows(ctx context.Context, records []resourcev2.Record) ([]namesearch.DiskRow, error) {
 	rows := make([]namesearch.DiskRow, 0, len(records))
 	scope, expires := run.scope, time.Now().Add(run.ttl)
@@ -366,7 +366,14 @@ func (run *inventorySearchRun) projectRows(ctx context.Context, records []resour
 			continue
 		}
 		address, err := sourceReferenceKey(*ref)
-		if err != nil || len(address) > maxObservedSearchKeyBytes || inventoryAddressPrefix(address) != scope.identity.prefix {
+		if err != nil || len(address) > maxObservedSearchKeyBytes {
+			continue
+		}
+		matches := inventoryAddressPrefix(address) == scope.identity.prefix
+		if scope.identity.wide {
+			matches = scope.acceptsIdentity(ref.Address)
+		}
+		if !matches {
 			continue
 		}
 		identity := observedSearchAddress{pluginID: scope.key.pluginID, connectionID: scope.key.connectionID, addressKey: address}
@@ -388,6 +395,13 @@ func decodeInventoryReference(scope *inventorySearchScope, row namesearch.DiskRo
 		return empty, false
 	}
 	address := resourcev2.ResourceAddress{Provider: key.provider, Authority: key.authority, Type: key.resourceKey, Scope: scope.identityScope, ID: doc.Name}
+	if scope.identity.wide {
+		var valid bool
+		address, valid = decodeInventoryAddress(row.Identity)
+		if !valid || address.ID != doc.Name || !scope.acceptsIdentity(address) {
+			return empty, false
+		}
+	}
 	ref := resourcev2.ResourceReference{Address: address, Incarnation: &row.Incarnation}
 	canonical, err := sourceReferenceKey(ref)
 	if err != nil || canonical != row.Identity || observedSearchScopeValue(ref) != doc.Namespace {

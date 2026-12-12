@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createReadStream } from 'node:fs';
 import { copyFile, lstat, mkdir, open, realpath, writeFile } from 'node:fs/promises';
@@ -11,20 +11,47 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
-export const PRIMARY = 'kind-kind';
+export const PRIMARY = 'inventory-primary';
 export const PEER = 'inventory-peer';
 export const WAIT = 15_000;
 const CHANNEL = 'feature-ui-next';
 const DISCOVERY_ROOTS = new Set(['/version', '/api', '/apis', '/openapi/v2', '/openapi/v3']);
+const KIND_NODE_IMAGE = 'kindest/node:v1.35.0@sha256:4613778f3cfcd10e615029370f5786704559103cf27bef934597ba562b269661';
+const FIXTURE_READER = 'omniview-inventory-proof';
+const FIXTURE_GROUP = 'inventory-proof.example.com';
+const FIXTURE_NAMESPACE = 'inventory-fixture';
+const EXCLUDED_NAMESPACE = 'inventory-excluded';
+const LOAD_NAMESPACE = 'default';
+const customAPI = `/apis/${FIXTURE_GROUP}/v1`;
+
+function fixtureTarget(namespace, api, plural, kind, name) {
+  const collection = `${api}/${plural}`;
+  const version = api === '/api/v1' ? 'v1' : `${FIXTURE_GROUP}/v1`;
+  const type = `k8s:${api === '/api/v1' ? '' : FIXTURE_GROUP}/${plural}`;
+  return { namespace, name, kind, plural, collection, version, type, list: `${api}/namespaces/${namespace}/${plural}` };
+}
+
+export const CATALOG_FIXTURE = {
+  existing: fixtureTarget(FIXTURE_NAMESPACE, '/api/v1', 'configmaps', 'ConfigMap', 'inventory-present-config'),
+  excluded: fixtureTarget(EXCLUDED_NAMESPACE, '/api/v1', 'configmaps', 'ConfigMap', 'inventory-present-config'),
+  added: fixtureTarget(FIXTURE_NAMESPACE, customAPI, 'inventorywidgets', 'InventoryWidget', 'inventory-late-widget'),
+  denied: fixtureTarget(FIXTURE_NAMESPACE, customAPI, 'inventorydenied', 'InventoryDenied', 'inventory-denied-widget'),
+};
+export const FOREGROUND_POD = {
+  ...fixtureTarget(FIXTURE_NAMESPACE, '/api/v1', 'pods', 'Pod', 'inventory-foreground'),
+  container: 'inventory-probe-container',
+};
+export const BODY_MARKER = 'inventory-fixture-body-only-do-not-index';
 const API_PATH = /^(\/api\/v1|\/apis\/[a-z0-9]+(?:[.-][a-z0-9]+)*\/v\d+(?:(?:alpha|beta)\d+)?)(?:\/(?:namespaces\/([a-z0-9][a-z0-9-]*)\/)?([a-z]+)(?:\/([a-z0-9][a-z0-9.:-]*))?)?$/;
 const READ_COLLECTIONS = new Map([
-  // Overview sources, discovery monitors, and the reviewed inventory kinds.
+  // Forward only the Overview sources, registration monitors, and checked kinds.
   ['/api/v1/namespaces', 'cluster'],
   ['/api/v1/nodes', 'cluster'],
   ['/api/v1/pods', 'both'],
   ['/api/v1/services', 'both'],
   ['/api/v1/persistentvolumeclaims', 'both'],
-  ['/api/v1/serviceaccounts', 'namespace'],
+  ['/api/v1/serviceaccounts', 'both'],
+  [CATALOG_FIXTURE.existing.collection, 'both'],
   ['/apis/apps/v1/deployments', 'both'],
   ['/apis/apps/v1/statefulsets', 'both'],
   ['/apis/apps/v1/daemonsets', 'both'],
@@ -33,13 +60,46 @@ const READ_COLLECTIONS = new Map([
   ['/apis/apiextensions.k8s.io/v1/customresourcedefinitions', 'cluster'],
   ['/apis/apiregistration.k8s.io/v1/apiservices', 'cluster'],
   ['/apis/rbac.authorization.k8s.io/v1/clusterroles', 'cluster'],
+  [CATALOG_FIXTURE.added.collection, 'both'],
+  // Forward this collection, but never grant it in RBAC. Verify the API's real denial.
+  [CATALOG_FIXTURE.denied.collection, 'both'],
 ]);
-const EXACT_GETS = new Set(['/api/v1/serviceaccounts', '/apis/rbac.authorization.k8s.io/v1/clusterroles']);
+const EXACT_GETS = new Set([
+  '/api/v1/namespaces/kube-system', // Provider's native cluster identity probe.
+  '/api/v1/namespaces/kube-public/serviceaccounts/default',
+  '/api/v1/namespaces/kube-system/serviceaccounts/default',
+  '/apis/rbac.authorization.k8s.io/v1/clusterroles/system:controller:certificate-controller',
+  ...Object.values(CATALOG_FIXTURE).map(({ list, name }) => `${list}/${name}`),
+]);
 const READ_KINDS = new Set(Array.from(READ_COLLECTIONS.keys(), (route) => route.slice(route.lastIndexOf('/') + 1)));
 const MAX_REPORTED_READS = 8;
 
-export async function command(file, args, env, input) {
-  const result = exec(file, args, { encoding: 'buffer', timeout: WAIT, maxBuffer: 32 << 20, env });
+export function isInventoryConfigMapList(event) {
+  return event.limit === 128 && !event.watch && !event.continuation &&
+    API_PATH.exec(event.pathname)?.[3] === 'configmaps';
+}
+
+export function gateOperationCounts(gate) {
+  const forwarded = Object.create(null);
+  const configMapLists = Object.create(null);
+  const partitions = new Map();
+  for (const event of gate.requests) {
+    const action = `${classifyRead(event)} HTTP ${event.status ?? 'pending'}`;
+    forwarded[action] = (forwarded[action] ?? 0) + 1;
+    const path = API_PATH.exec(event.pathname);
+    if (event.watch || path?.[3] !== 'configmaps' || path[4] !== undefined) continue;
+    const namespace = path[2];
+    if (namespace && !partitions.has(namespace)) partitions.set(namespace, `other-${partitions.size + 1}`);
+    const partition = !namespace ? 'all' : namespace === FIXTURE_NAMESPACE ? 'fixture' :
+      namespace === EXCLUDED_NAMESPACE ? 'excluded' : partitions.get(namespace);
+    const key = `${partition}/limit-${event.limit}/HTTP-${event.status ?? 'pending'}`;
+    configMapLists[key] = (configMapLists[key] ?? 0) + 1;
+  }
+  return { rejectedByGate: gate.rejected.count, forwarded, configMapLists };
+}
+
+export async function command(file, args, env, input, { timeout = WAIT, label = `${file} ${args[0]}` } = {}) {
+  const result = exec(file, args, { encoding: 'buffer', timeout, maxBuffer: 32 << 20, env });
   if (input !== undefined) {
     result.child.stdin.on('error', () => {}); // exec reports an early child exit.
     result.child.stdin.end(input);
@@ -48,7 +108,7 @@ export async function command(file, args, env, input) {
     return (await result).stdout;
   } catch (error) {
     // Never surface stderr or stdin: kind and kubectl handle private credentials.
-    throw new Error(`${file} ${args[0]} failed (${error.code ?? error.signal})`);
+    throw new Error(`${label} failed (${error.code ?? error.signal})`);
   }
 }
 
@@ -79,8 +139,8 @@ export async function until(read, label, ms = WAIT, cancel) {
   }
 }
 
-// The loopback gate forwards with kind credentials. Allow only discovery,
-// reviewed List/Watch collections, and the proof's two kinds of exact Gets.
+// The loopback gate only forwards discovery, reviewed List/Watch collections,
+// and exact fixture Gets, with a dedicated least-privilege Kubernetes identity.
 export function readPath(method, raw) {
   if (method !== 'GET' || typeof raw !== 'string') return null;
   const pathname = raw.split('?', 1)[0].replace(/%3a/gi, ':');
@@ -94,7 +154,7 @@ export function readPath(method, raw) {
   const collection = `${version}/${kind}`;
   const scope = READ_COLLECTIONS.get(collection);
   if (scope !== 'both' && scope !== (namespace ? 'namespace' : 'cluster')) return null;
-  return !name || EXACT_GETS.has(collection) ? pathname : null;
+  return !name || EXACT_GETS.has(pathname) ? pathname : null;
 }
 
 function classifyRead({ pathname, watch, limit, continuation, hasResourceVersion, bare }) {
@@ -155,28 +215,125 @@ async function close(server) {
   await closed;
 }
 
-// Read only the actual kind cluster's own kubeconfig via Docker. Keep its TLS
-// credentials in this process; the IDE and plugin receive credentialless URLs.
-export async function openKind(home) {
-  const env = privateEnv(home);
-  const raw = await command('kind', ['get', 'kubeconfig', '--name', 'kind'], {
-    ...env, KIND_EXPERIMENTAL_PROVIDER: 'docker', DOCKER_HOST: 'unix:///var/run/docker.sock',
-  });
-  let config;
-  try {
-    const localConfig = await command('kubectl', ['--kubeconfig=/dev/stdin', 'config', 'view', '--raw', '--minify', '-o', 'json'], env, raw);
-    try {
-      config = JSON.parse(localConfig);
-    } catch {
-      throw new Error('Could not decode kind’s local kubeconfig');
-    } finally {
-      localConfig.fill(0);
-    }
-  } finally {
-    raw.fill(0);
+function fixtureObject(apiVersion, kind, metadata, fields = {}) {
+  return { apiVersion, kind, metadata, ...fields };
+}
+
+function seedObjects() {
+  const grants = new Map();
+  for (const collection of READ_COLLECTIONS.keys()) {
+    if (collection === CATALOG_FIXTURE.denied.collection) continue;
+    const [, root, groupOrVersion, versionOrResource, resource] = collection.split('/');
+    const group = root === 'api' ? '' : groupOrVersion;
+    if (!grants.has(group)) grants.set(group, []);
+    grants.get(group).push(resource ?? versionOrResource);
   }
+  const role = { apiGroup: 'rbac.authorization.k8s.io', kind: 'ClusterRole', name: FIXTURE_READER };
+  const rbac = 'rbac.authorization.k8s.io/v1';
+  return [
+    fixtureObject('v1', 'Namespace', { name: FIXTURE_NAMESPACE }),
+    fixtureObject('v1', 'Namespace', { name: EXCLUDED_NAMESPACE }),
+    ...[CATALOG_FIXTURE.existing, CATALOG_FIXTURE.excluded].map(({ namespace, name }) =>
+      fixtureObject('v1', 'ConfigMap', { namespace, name }, { data: { payload: BODY_MARKER } })),
+    fixtureObject(rbac, 'ClusterRole', { name: FIXTURE_READER }, {
+      rules: [...grants].map(([group, resources]) => ({ apiGroups: [group], resources, verbs: ['get', 'list', 'watch'] })),
+    }),
+    fixtureObject(rbac, 'ClusterRoleBinding', { name: FIXTURE_READER }, {
+      roleRef: role, subjects: [{ apiGroup: role.apiGroup, kind: 'User', name: FIXTURE_READER }],
+    }),
+  ];
+}
+
+function foregroundObjects(rows) {
+  const { namespace, name, kind, container } = FOREGROUND_POD;
+  const objects = [fixtureObject('v1', kind, { namespace, name }, {
+    spec: {
+      // The probe needs a listed object, not a running container or image pull.
+      schedulerName: 'inventory-proof-unavailable',
+      containers: [{ name: container, image: 'registry.k8s.io/pause:3.10' }],
+    },
+  })];
+  for (let i = 0; i < rows; i += 1) {
+    objects.push(fixtureObject('v1', 'ConfigMap', { namespace: LOAD_NAMESPACE, name: `inventory-load-${i}` }, {
+      data: { payload: randomBytes(3072).toString('base64') },
+    }));
+  }
+  return objects;
+}
+
+const registrationName = ({ plural }) => `${plural}.${FIXTURE_GROUP}`;
+
+function fixtureCRD(target) {
+  return fixtureObject('apiextensions.k8s.io/v1', 'CustomResourceDefinition', { name: registrationName(target) }, {
+    spec: {
+      group: FIXTURE_GROUP, scope: 'Namespaced', names: { plural: target.plural, kind: target.kind },
+      versions: [{
+        name: 'v1', served: true, storage: true,
+        schema: { openAPIV3Schema: { type: 'object', properties: { spec: { type: 'object', properties: { message: { type: 'string' } } } } } },
+      }],
+    },
+  });
+}
+
+// Never borrow an existing context, even if one is already running in Kind.
+export async function openKind(home, { loadRows = 0 } = {}) {
+  const env = privateEnv(home);
+  const name = `ov-inventory-${randomUUID().replaceAll('-', '')}`;
+  const kubeconfig = path.join(home, 'kind.kubeconfig');
+  const context = `kind-${name}`;
+  const kindEnv = { ...env, KIND_EXPERIMENTAL_PROVIDER: 'docker', DOCKER_HOST: 'unix:///var/run/docker.sock' };
+  const kind = (args, label) => command('kind', [...args, '--name', name, '--kubeconfig', kubeconfig], kindEnv, undefined, { timeout: 150_000, label });
+  const destroy = () => kind(['delete', 'cluster'], 'isolated Kind cleanup');
+  const kubectl = (args, label, input) => command('kubectl', ['--kubeconfig', kubeconfig, '--context', context, ...args], env, input, { timeout: 35_000, label });
+  const writeObjects = (verb, items, label) => kubectl([verb, '-f', '-'], label, JSON.stringify({ apiVersion: 'v1', kind: 'List', items }));
+  await writeFile(kubeconfig, '', { mode: 0o600, flag: 'wx' });
+  try {
+    await kind(['create', 'cluster', '--image', KIND_NODE_IMAGE, '--wait', '90s'], 'isolated Kind creation');
+    const raw = await kubectl(['config', 'view', '--raw', '--minify', '-o', 'json'], 'isolated kubeconfig read');
+    let config;
+    try {
+      config = JSON.parse(raw);
+    } catch {
+      throw new Error('Could not decode the isolated kubeconfig');
+    } finally {
+      raw.fill(0);
+    }
+    await writeObjects('apply', seedObjects(), 'base inventory fixture apply');
+    if (loadRows > 0) await writeObjects('create', foregroundObjects(loadRows), 'foreground workload creation');
+    const transport = kindTransport(config, context);
+    return {
+      ...transport,
+      async installCRDs() {
+        const targets = [CATALOG_FIXTURE.added, CATALOG_FIXTURE.denied];
+        await writeObjects('apply', targets.map(fixtureCRD), 'inventory CRD apply');
+        await kubectl(['wait', '--for=condition=Established', '--timeout=25s', ...targets.map((target) => `crd/${registrationName(target)}`)], 'inventory CRD establishment');
+        await writeObjects('apply', targets.map(({ version, kind, namespace, name }) =>
+          fixtureObject(version, kind, { namespace, name }, { spec: { message: BODY_MARKER } })), 'inventory CR instance apply');
+      },
+      async removeAddedCRD() {
+        await kubectl(['delete', 'crd', registrationName(CATALOG_FIXTURE.added), '--timeout=25s'], 'inventory CRD removal');
+      },
+      async close() {
+        try {
+          await transport.close();
+        } finally {
+          await destroy();
+        }
+      },
+    };
+  } catch (error) {
+    try {
+      await destroy();
+    } catch (cleanup) {
+      throw new AggregateError([error, cleanup], 'Isolated Kind setup and cleanup failed');
+    }
+    throw error;
+  }
+}
+
+function kindTransport(config, expectedContext) {
   const context = config.contexts?.[0];
-  assert(context?.name === PRIMARY && config['current-context'] === PRIMARY, 'Expected kind-kind from kind');
+  assert(context?.name === expectedContext && config['current-context'] === expectedContext, 'Expected only the new Kind fixture context');
   const cluster = config.clusters.find((entry) => entry.name === context.context.cluster)?.cluster;
   const user = config.users.find((entry) => entry.name === context.context.user)?.user;
   assert(/^https:\/\/127\.0\.0\.1:[1-9][0-9]*$/.test(cluster?.server ?? ''), 'Expected numeric loopback HTTPS kind endpoint');
@@ -196,14 +353,17 @@ export async function openKind(home) {
         req.setTimeout(WAIT, () => req.destroy(new Error('Kind oracle timed out')));
         req.end();
       });
-      assert(response.statusCode === 200, `Kind oracle returned HTTP ${response.statusCode} for ${uri}`);
+      assert(response.statusCode === 200, `Kind oracle returned HTTP ${response.statusCode}`);
       return new Response(response).json();
     },
-    async gate(connection) {
+    async gate(connection, { listDelay = 0, holdInventory = false } = {}) {
       const requests = [];
+      const rejected = { count: 0 };
+      let parked = false;
       const server = createServer((incoming, outgoing) => {
         const pathname = readPath(incoming.method, incoming.url);
         if (pathname === null || incoming.headers.upgrade !== undefined) {
+          rejected.count += 1;
           outgoing.writeHead(403).end();
           return;
         }
@@ -211,27 +371,46 @@ export async function openKind(home) {
         const event = {
           pathname, at: performance.now(), limit: Number(searchParams.get('limit')),
           watch: searchParams.get('watch') === 'true', continuation: searchParams.has('continue'),
+          fixtureConfigMaps: pathname === `/api/v1/namespaces/${LOAD_NAMESPACE}/configmaps` || pathname === CATALOG_FIXTURE.existing.collection,
+          fixturePod: pathname === FOREGROUND_POD.list &&
+            searchParams.get('fieldSelector') === `metadata.name=${FOREGROUND_POD.name}`,
           hasResourceVersion: searchParams.has('resourceVersion'),
           bare: incoming.url === pathname && incoming.headers.accept === undefined,
         };
         requests.push(event);
-        const headers = {};
+        // No caller-supplied auth or impersonation is forwarded. Only the
+        // in-process oracle uses the fixture admin identity without impersonation.
+        const headers = { 'impersonate-user': FIXTURE_READER };
         for (const name of ['accept', 'accept-encoding', 'user-agent']) {
           if (incoming.headers[name] !== undefined) headers[name] = incoming.headers[name];
         }
+        let timer;
         const req = upstream(incoming.url, headers, (response) => {
           event.status = response.statusCode;
+          event.headersAt = performance.now();
           if (response.statusCode >= 300 && response.statusCode < 400) {
             response.resume();
             outgoing.writeHead(502).end();
             return;
           }
-          outgoing.writeHead(response.statusCode, response.headers);
-          response.pipe(outgoing);
+          const forward = () => {
+            outgoing.writeHead(response.statusCode, response.headers);
+            response.pipe(outgoing);
+          };
           response.on('error', () => outgoing.destroy());
+          if (holdInventory && !parked && response.statusCode === 200 && event.fixtureConfigMaps && isInventoryConfigMapList(event)) {
+            parked = true;
+            event.parkedAt = performance.now();
+            // Don't consume or relay this response; cancel with the request.
+          } else if (listDelay && event.limit > 0 && !event.watch) {
+            timer = setTimeout(forward, listDelay);
+          } else {
+            forward();
+          }
         });
         outgoing.on('finish', () => { event.done = performance.now(); });
         outgoing.on('close', () => {
+          clearTimeout(timer);
           event.closed = performance.now();
           req.destroy();
         });
@@ -242,7 +421,7 @@ export async function openKind(home) {
         req.end();
       });
       const port = await listen(server);
-      const gate = { connection, url: `http://127.0.0.1:${port}`, requests, close: () => close(server) };
+      const gate = { connection, url: `http://127.0.0.1:${port}`, requests, rejected, close: () => close(server) };
       gates.push(gate);
       return gate;
     },
@@ -284,7 +463,11 @@ export async function inventoryDisk(state) {
   const uid = process.getuid();
   assert(dir.isDirectory() && dir.uid === uid && (dir.mode & 0o7777) === 0o700, 'Inventory directory is not private (0700)');
   const file = path.join(directory, 'index.db');
-  const stat = await lstat(file);
+  const stat = await lstat(file).catch((error) => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  if (!stat) return null;
   assert(stat.isFile() && stat.uid === uid && stat.nlink === 1 && (stat.mode & 0o7777) === 0o600, 'Inventory database is not private (0600)');
   return { file: await realpath(file), directory, bytes: stat.size, allocated: stat.blocks * 512 };
 }

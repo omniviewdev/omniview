@@ -53,6 +53,12 @@ type authorityDiskEntry struct {
 	Hint         *resourcev2.NativeAuthorityHint `json:"hint,omitempty"`
 }
 
+type authorityFileStore interface {
+	OpenFile(string, int, os.FileMode) (*os.File, error)
+	Remove(string) error
+	Rename(string, string) error
+}
+
 // AuthorityResolver owns one plugin-scoped store. The controller must retain one
 // resolver per store; concurrent resolver instances must not write the same store.
 // Equal validated hints may share only within one coherent connection catalog.
@@ -61,7 +67,7 @@ type authorityDiskEntry struct {
 // No incarnation is inferred. Neither endpoints nor credentials are inspected.
 type AuthorityResolver struct {
 	mu       sync.Mutex
-	root     *appstate.ScopedRoot
+	root     authorityFileStore
 	bindings map[authorityRoute]authorityBinding
 	// published is an immutable snapshot, replaced on every change, so source
 	// sessions bind link targets without the lock.
@@ -69,7 +75,7 @@ type AuthorityResolver struct {
 }
 
 type authoritySnapshot struct {
-	bindings    map[authorityRoute]string
+	bindings    map[authorityRoute]authorityBinding
 	publication *authorityPublication
 }
 
@@ -77,13 +83,10 @@ type authoritySnapshot struct {
 // bindings alive. Even an empty replacement snapshot has a different token.
 type authorityPublication struct{ _ byte }
 
-// publishLocked replaces the lock-free copy of the bindings (r.mu held).
+// A published map is immutable. Updates install a replacement only after it
+// has reached the durable store.
 func (r *AuthorityResolver) publishLocked() {
-	next := make(map[authorityRoute]string, len(r.bindings))
-	for route, binding := range r.bindings {
-		next[route] = binding.Authority
-	}
-	r.published.Store(&authoritySnapshot{bindings: next, publication: new(authorityPublication)})
+	r.published.Store(&authoritySnapshot{bindings: r.bindings, publication: new(authorityPublication)})
 }
 
 // Bound is the authority the host bound to one type of a route, read without
@@ -96,8 +99,8 @@ func (r *AuthorityResolver) Bound(pluginID, connectionID, provider, resourceType
 	if snapshot == nil {
 		return "", false
 	}
-	authority, ok := snapshot.bindings[authorityRoute{pluginID, connectionID, provider, resourceType}]
-	return authority, ok
+	binding, ok := snapshot.bindings[authorityRoute{pluginID, connectionID, provider, resourceType}]
+	return binding.Authority, ok
 }
 
 func NewAuthorityResolver(root *appstate.ScopedRoot) (*AuthorityResolver, error) {
@@ -172,14 +175,25 @@ func (r *AuthorityResolver) ObserveCatalog(pluginID, connectionID string, catalo
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	replacement, results, err := planAuthorityCatalog(r.bindings, pluginID, connectionID, catalog)
+	if err != nil || replacement == nil {
+		return results, err
+	}
+	if err := r.persist(replacement); err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
+func planAuthorityCatalog(bindings map[authorityRoute]authorityBinding, pluginID, connectionID string, catalog resourcev2.Catalog) (map[authorityRoute]authorityBinding, map[string]AuthorityResolution, error) {
 	previous := make(map[authorityRoute]authorityBinding)
-	for route, binding := range r.bindings {
+	for route, binding := range bindings {
 		if route.Plugin == pluginID && route.Connection == connectionID {
 			previous[route] = binding
 		}
 	}
-	if len(r.bindings)-len(previous)+len(catalog.Types) > maxAuthorityBindings {
-		return nil, errors.New("authority: binding limit exceeded")
+	if len(bindings)-len(previous)+len(catalog.Types) > maxAuthorityBindings {
+		return nil, nil, errors.New("authority: binding limit exceeded")
 	}
 	type hintGroup struct {
 		Hint        resourcev2.NativeAuthorityHint
@@ -213,7 +227,7 @@ func (r *AuthorityResolver) ObserveCatalog(pluginID, connectionID string, catalo
 		if !reuse || authority == "" {
 			id, err := uuid.NewRandom()
 			if err != nil {
-				return nil, fmt.Errorf("authority: issue ID: %w", err)
+				return nil, nil, fmt.Errorf("authority: issue ID: %w", err)
 			}
 			authority = "local:" + id.String()
 		}
@@ -225,25 +239,16 @@ func (r *AuthorityResolver) ObserveCatalog(pluginID, connectionID string, catalo
 		}
 	}
 	if maps.Equal(previous, next) {
-		return results, nil
+		return nil, results, nil
 	}
-	for route := range previous {
-		delete(r.bindings, route)
-	}
-	for route, binding := range next {
-		r.bindings[route] = binding
-	}
-	if err := r.persist(); err != nil {
-		for route := range next {
-			delete(r.bindings, route)
+	replacement := make(map[authorityRoute]authorityBinding, len(bindings)-len(previous)+len(next))
+	for route, binding := range bindings {
+		if route.Plugin != pluginID || route.Connection != connectionID {
+			replacement[route] = binding
 		}
-		for route, binding := range previous {
-			r.bindings[route] = binding
-		}
-		return nil, err
 	}
-	r.publishLocked()
-	return results, nil
+	maps.Copy(replacement, next)
+	return replacement, results, nil
 }
 
 func authorityResult(id string, changed bool) AuthorityResolution {
@@ -253,9 +258,10 @@ func authorityResult(id string, changed bool) AuthorityResolution {
 	}}
 }
 
-func (r *AuthorityResolver) persist() error {
-	entries := make([]authorityDiskEntry, 0, len(r.bindings))
-	for route, binding := range r.bindings {
+// Catalog admission stages writes and fsync outside the host admission locks.
+func (r *AuthorityResolver) stage(bindings map[authorityRoute]authorityBinding) (string, error) {
+	entries := make([]authorityDiskEntry, 0, len(bindings))
+	for route, binding := range bindings {
 		entry := authorityDiskEntry{Plugin: route.Plugin, Connection: route.Connection, Provider: route.Provider, ResourceType: route.ResourceType, Authority: binding.Authority}
 		if binding.HasHint {
 			hint := binding.Hint
@@ -265,68 +271,87 @@ func (r *AuthorityResolver) persist() error {
 	}
 	data, err := json.Marshal(entries)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if len(data) > maxAuthorityStoreBytes {
-		return errors.New("authority: store exceeds byte limit")
+		return "", errors.New("authority: store exceeds byte limit")
 	}
 	// Never write state that the bounded reader would reject after restart.
 	if err := resourcev2.ValidateJSON(data); err != nil {
-		return fmt.Errorf("authority: store JSON limit: %w", err)
+		return "", fmt.Errorf("authority: store JSON limit: %w", err)
 	}
 	temp := authorityStoreName + "." + uuid.NewString() + ".tmp"
 	file, err := r.root.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		return err
+		return "", err
 	}
-	defer r.root.Remove(temp)
 	if _, err = file.Write(data); err != nil {
 		file.Close()
-		return err
+		r.root.Remove(temp)
+		return "", err
 	}
 	if err = file.Sync(); err != nil {
 		file.Close()
-		return err
+		r.root.Remove(temp)
+		return "", err
 	}
 	if err = file.Close(); err != nil {
+		r.root.Remove(temp)
+		return "", err
+	}
+	return temp, nil
+}
+
+// install serializes the final replacement per plugin, never across plugins.
+// Caller holds r.mu and has checked the snapshot used to prepare temp.
+func (r *AuthorityResolver) install(temp string, bindings map[authorityRoute]authorityBinding) error {
+	if err := r.root.Rename(temp, authorityStoreName); err != nil {
 		return err
 	}
-	return r.root.Rename(temp, authorityStoreName)
+	r.bindings = bindings
+	r.publishLocked()
+	return nil
+}
+
+func (r *AuthorityResolver) persist(bindings map[authorityRoute]authorityBinding) error {
+	temp, err := r.stage(bindings)
+	if err != nil {
+		return err
+	}
+	defer r.root.Remove(temp)
+	return r.install(temp, bindings)
 }
 
 // InvalidateConnection retires every provider binding for an explicitly changed
 // route. Retargeting must not reuse authority merely because its hint is equal.
-// A failed durable write restores the old in-memory bindings and returns error.
+// A failed durable write leaves the old in-memory bindings unchanged.
 func (r *AuthorityResolver) InvalidateConnection(pluginID, connectionID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	removed := make(map[authorityRoute]authorityBinding)
-	for route, binding := range r.bindings {
+	return r.invalidateConnectionLocked(pluginID, connectionID)
+}
+
+func (r *AuthorityResolver) invalidateConnectionLocked(pluginID, connectionID string) error {
+	var replacement map[authorityRoute]authorityBinding
+	for route := range r.bindings {
 		if route.Plugin == pluginID && route.Connection == connectionID {
-			removed[route] = binding
-			delete(r.bindings, route)
+			if replacement == nil {
+				replacement = maps.Clone(r.bindings)
+			}
+			delete(replacement, route)
 		}
 	}
-	if len(removed) == 0 {
+	if replacement == nil {
 		return nil
 	}
-	if err := r.persist(); err != nil {
-		for route, binding := range removed {
-			r.bindings[route] = binding
-		}
-		return err
-	}
-	r.publishLocked()
-	return nil
+	return r.persist(replacement)
 }
 
 // hasUnprovenRestartBindings reports assignments requiring retirement before a
 // new native source generation can use this route. Persisted hints alone carry
 // no reviewed cross-restart continuity proof, including reliable hints.
 func (r *AuthorityResolver) hasUnprovenRestartBindings(pluginID, connectionID string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for route := range r.bindings {
+	for route := range r.published.Load().bindings {
 		if route.Plugin == pluginID && route.Connection == connectionID {
 			return true
 		}
@@ -336,8 +361,6 @@ func (r *AuthorityResolver) hasUnprovenRestartBindings(pluginID, connectionID st
 
 // Matches checks a current host-issued binding without creating identity state.
 func (r *AuthorityResolver) Matches(pluginID, connectionID, provider, resourceType, authority string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	binding, exists := r.bindings[authorityRoute{pluginID, connectionID, provider, resourceType}]
-	return exists && authority != "" && binding.Authority == authority
+	bound, exists := r.Bound(pluginID, connectionID, provider, resourceType)
+	return exists && authority != "" && bound == authority
 }

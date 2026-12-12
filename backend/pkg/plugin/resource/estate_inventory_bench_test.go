@@ -130,9 +130,12 @@ func estateMeasureCold(b *testing.B, f *estatePerfFixture, profile estateBenchPr
 	runtime.ReadMemStats(&before)
 	b.StartTimer()
 	policy := profile.enable(b, f)
-	inventory, stop := f.attach(ctx, b, policy)
-	defer stop()
-	report := estatePerfWait(ctx, b, inventory, estateBenchRoutes(f, policy))
+	var report EstateInventoryReport
+	if policy != nil {
+		inventory, stop := f.attach(ctx, b, policy)
+		defer stop()
+		report = estatePerfWait(ctx, b, inventory, f.config.routes)
+	}
 	b.StopTimer()
 	runtime.GC()
 	runtime.ReadMemStats(&after)
@@ -234,10 +237,10 @@ func BenchmarkHostEstateInventoryMixed(b *testing.B) {
 		defer retire()
 		policy := profile.enable(b, f)
 		beforeScan := f.calls.load()
-		inventory, stop := f.attach(ctx, b, policy)
-		defer stop()
-		report := estatePerfWait(ctx, b, inventory, estateBenchRoutes(f, policy))
 		if policy != nil {
+			inventory, stop := f.attach(ctx, b, policy)
+			defer stop()
+			report := estatePerfWait(ctx, b, inventory, f.config.routes)
 			estatePerfComplete(b, f, report, beforeScan)
 		}
 		traffic := newEstateBenchTraffic(ctx, b, search, f.started[1], estatePerfTail, estateBenchRareTail, policy != nil)
@@ -268,13 +271,6 @@ func BenchmarkHostEstateInventoryMixed(b *testing.B) {
 		cold.report(b, "cold-")
 		warm.report(b, "warm-")
 	})
-}
-
-func estateBenchRoutes(f *estatePerfFixture, policy EstateInventoryPolicy) int {
-	if policy == nil {
-		return 0
-	}
-	return f.config.routes
 }
 
 func estateBenchReadWaves(b *testing.B, f *estatePerfFixture, traffic estateBenchTraffic, samples estateBenchSamples, cold bool) {

@@ -49,7 +49,7 @@ func (s *EstateInventory) acquirePage(ctx context.Context, batch *estateInventor
 	}
 	resolved := job.scope.resolved
 	if result.run == nil {
-		result.run, result.err = c.beginInventorySearch(ctx, pluginID, resolved.Target, batch.admission, job.scope.stamp, job.scope.kindName, batch.window.epoch, job.scope.proof)
+		result.run, result.err = c.beginInventorySearch(ctx, pluginID, resolved.Target, batch.admission, job.scope.stamp, job.scope.kindName, batch.window.epoch, job.scope.proof, job.scope.shape)
 		if result.err != nil {
 			return result
 		}
@@ -117,6 +117,9 @@ func (s *EstateInventory) parkLaneLocked(lane *estateInventoryLane) {
 		batch.window.saturatedUntil = time.Time{}
 		batch.planner.state = estateInventoryPartial
 		batch.refresh = time.Time{}
+		batch.typeTurn = estateInventoryTypeTurn{}
+		batch.cold = estateInventoryColdCoverage{}
+		batch.catalog.mark = estateInventoryCatalogMark{}
 		s.revokeBatchLocked(batch)
 		s.ctrl.markEstateInventoryLimited(batch.window.principal, batch.window.epoch)
 	}
@@ -146,23 +149,61 @@ func (s *EstateInventory) finishBatchLocked(batch *estateInventoryBatch, now tim
 	if batch.refresh.IsZero() && batch.planner.state == estateInventoryIdle && !slices.ContainsFunc(batch.jobs, func(j *estateInventoryJob) bool {
 		return j.state == estateInventoryPending || j.state == estateInventoryRunning
 	}) {
-		batch.refresh = now.Add(estateInventoryRefresh)
+		if (batch.typeTurn.remaining != 0 || batch.cold.pending()) && !s.pressureUntilLocked(batch.window).After(now) {
+			batch.refresh = now
+		} else {
+			batch.refresh = now.Add(estateInventoryRefresh)
+		}
 	}
 }
 
 func (s *EstateInventory) completePlanLocked(batch *estateInventoryBatch, result estateInventoryResult, now time.Time) {
 	j := &batch.planner
+	if result.err == nil && result.plan.catalog.stamp.changes < batch.catalog.changed {
+		result.err = errEstateInventoryReset
+	}
 	if result.err == nil {
+		if result.plan.unchanged {
+			j.state = estateInventoryIdle
+			s.finishBatchLocked(batch, now)
+			return
+		}
+		previous := batch.catalog.mark
+		changed := previous != result.plan.catalog
+		if changed && previous.stamp == result.plan.catalog.stamp {
+			// Equal revisions do not attest to this owner's descriptor shape.
+			s.revokeBatchLocked(batch)
+		}
+		if !changed && (batch.typeTurn.remaining != 0 || batch.cold.pending()) {
+			result.plan.partial += batch.partial
+			result.plan.denied += batch.denied
+			for _, prior := range batch.jobs {
+				switch prior.state {
+				case estateInventoryDenied:
+					result.plan.denied++
+				case estateInventoryPartial:
+					result.plan.partial++
+				}
+			}
+		}
 		s.replaceScopesLocked(batch, result.plan)
+		batch.catalog.mark = result.plan.catalog
+		batch.refresh = time.Time{}
+		if changed {
+			batch.replans = 0
+		}
+		batch.typeTurn = result.plan.typeTurn
+		batch.cold = result.plan.cold
+		for _, kind := range result.plan.retiredCursors {
+			delete(batch.partitionCursors, kind)
+		}
 		if batch.partitionCursors == nil {
 			batch.partitionCursors = result.plan.cursors
 		} else {
 			maps.Copy(batch.partitionCursors, result.plan.cursors)
 		}
 		j.state = estateInventoryIdle
-		if len(batch.jobs) == 0 {
-			batch.refresh = now.Add(estateInventoryRefresh)
-		}
+		s.finishBatchLocked(batch, now)
 		return
 	}
 	code := estateInventoryErrorCode(result.err)
@@ -178,6 +219,7 @@ func (s *EstateInventory) completePlanLocked(batch *estateInventoryBatch, result
 	j.state = estateInventoryPartial
 	if _, denied := sourceFailureClass(result.err); denied {
 		j.state = estateInventoryDenied
+		batch.catalog.mark = estateInventoryCatalogMark{}
 		s.revokeBatchLocked(batch)
 	}
 	if j.state == estateInventoryPartial {
@@ -208,7 +250,7 @@ func (s *EstateInventory) replaceScopesLocked(batch *estateInventoryBatch, plan 
 		}
 		job := new(estateInventoryJob)
 		job.scope = scope
-		if prior != nil && prior.scope.stamp == scope.stamp {
+		if prior != nil && prior.scope.stamp == scope.stamp && slices.Equal(prior.scope.shape.identities, scope.shape.identities) {
 			job.refreshLimit = max(prior.lastAdmitted, prior.refreshLimit)
 		}
 		s.enqueueLocked(job, time.Time{})
@@ -267,6 +309,7 @@ func (s *EstateInventory) resetScopeLocked(batch *estateInventoryBatch, job *est
 			return false
 		}
 		batch.replans++
+		batch.typeTurn.remaining = 0
 		s.enqueuePlanLocked(batch, now.Add(estateInventoryBackoff<<(batch.replans-1)))
 		return true
 	}

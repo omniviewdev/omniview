@@ -104,7 +104,7 @@ func (c *controller) inventoryCatalogAuthorityCurrent(ctx context.Context, gener
 	}
 	snapshot := resolver.published.Load()
 	return snapshot.publication == run.proof.publication &&
-		snapshot.bindings[authorityRoute{key.pluginID, key.connectionID, key.provider, key.resourceKey}] == key.authority, nil
+		snapshot.bindings[authorityRoute{key.pluginID, key.connectionID, key.provider, key.resourceKey}].Authority == key.authority, nil
 }
 
 // Fingerprint the typed catalog rather than its revision or JSON projection.

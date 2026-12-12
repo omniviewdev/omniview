@@ -9,6 +9,9 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+// ErrInventorySetupPending requests a paced retry while the private store opens.
+var ErrInventorySetupPending = errors.New("inventory setup pending")
+
 // EstateInventoryBinding starts the host's background inventory for a window.
 // Neither route selection nor worker lifecycle is exposed to the renderer.
 type EstateInventoryBinding struct {
@@ -67,8 +70,14 @@ func (s *EstateInventoryBinding) AttachEstateInventory(ctx context.Context) (boo
 		delete(s.attachments, caller)
 	}
 	detach, err := s.attach(scope.Context(context.Background()))
+	if errors.Is(err, ErrInventorySetupPending) {
+		return true, nil
+	}
 	if err != nil {
 		return false, err
+	}
+	if detach == nil {
+		return false, nil // Initialization completed with inventory disabled.
 	}
 	if s.attachments == nil {
 		s.attachments = make(map[invocation.WindowIdentity]inventoryAttachment)

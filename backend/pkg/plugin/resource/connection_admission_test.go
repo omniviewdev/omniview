@@ -113,7 +113,7 @@ func TestConnectionAdmissionReacquiresSameEpochCatalogRevision(t *testing.T) {
 			route := request.Route
 			admission, stale, err := ctrl.routeCatalog(parent, "p1", route)
 			require.NoError(t, err)
-			_, err = ctrl.observeCatalogBinding(parent, "p1", route, stale, admission, nil)
+			observation, err := ctrl.observeCatalogBinding(parent, "p1", route, stale, admission, nil)
 			require.NoError(t, err)
 
 			// Another window observes the new catalog after the first write
@@ -121,7 +121,7 @@ func TestConnectionAdmissionReacquiresSameEpochCatalogRevision(t *testing.T) {
 			catalog = newer
 			current, err := ctrl.ResolveTarget(parent, "p1", request)
 			require.NoError(t, err)
-			_, cause := ctrl.resolveObservedCatalogAuthorities("p1", route, stale, admission)
+			_, cause := ctrl.resolveObservedCatalogAuthorities(parent, "p1", route, stale, admission, observation.stamp, false)
 			require.Equal(t, scopeCodeResetRequired, resourcev2.ErrorCode(cause))
 
 			before := calls
