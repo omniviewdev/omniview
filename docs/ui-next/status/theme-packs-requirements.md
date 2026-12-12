@@ -150,6 +150,10 @@ T1–T7 local evidence and capture limits are listed above. Native T6 captures a
 | Deliverable | Evidence and promotion gate |
 | --- | --- |
 | Theme decoder and author CLI | [SDK v0.39.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.39.0) published. |
-| Marketplace API and worker | The public marketplace answered `/v1/health` and `/v1/plugins` before rollout. This does not verify theme support. Promote only with a sandboxed worker render and verify a signed gallery against the served artifact. |
+| Marketplace API and worker | [Marketplace #24](https://github.com/omniviewdev/marketplace/pull/24) is a rollout candidate, **not deployed**. Its ARM64 worker rendered offline as UID/GID 10001 without capabilities or privilege escalation. The default profile refused the render. The public health and plugin endpoints responded before rollout; neither proves theme support. |
 | Registry CLI | [v0.0.4](https://github.com/omniviewdev/registry-cli/tree/v0.0.4) published from [registry-cli #1](https://github.com/omniviewdev/registry-cli/pull/1). Installed from the public Go proxy and verified `submit-theme --help`. The [candidate proof](https://github.com/omniviewdev/registry-cli/pull/1#issuecomment-7661036346) packaged six identical archives and submitted both supported packagers’ outputs to a loopback API. This is not evidence of production approval. |
 | Desktop and private registries | A desktop release and live Linux/Windows credential-store verification remain separate. |
+
+The released registry CLI packaged the host’s Fjord fixture into six identical archives (SHA-256 `a787de11a1335fd2fc073a052ce23dc51b132dc18c4a7ec65ac073dd9e6b1952`). Each contains only `plugin.yaml` and `themes/fjord.theme.json`.
+
+**Production gates:** A cluster operator must approve and install `omniview/chromium.json` under the kubelet seccomp root on eligible nodes, then label those nodes `omniview.dev/chromium-sandbox=true`. The cluster render must succeed before replacing the worker. Dokploy needs its own sandbox canary before promotion. After deployment, submit through an authorized publisher, approve through normal review, then fetch and verify the signed gallery and image against the published archive. No production submission or approval has been made.
