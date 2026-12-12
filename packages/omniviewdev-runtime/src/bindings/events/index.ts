@@ -279,6 +279,11 @@ export const SettingsState = "settings/state";
 export const SourceSTATE = "source/STATE";
 
 /**
+ * Name of the custom event "themes/changed".
+ */
+export const ThemesChanged = "themes/changed";
+
+/**
  * Name of the custom event "windows/changed".
  */
 export const WindowsChanged = "windows/changed";

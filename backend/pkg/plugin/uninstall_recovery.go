@@ -448,6 +448,7 @@ func (pm *pluginManager) restoreUninstallRecovery(ctx context.Context, id string
 	record.Enabled, record.DevMode, record.DevPath = state.Enabled, state.DevMode, state.DevPath
 	record.ErrorCount, record.InstalledAt = state.ErrorCount, state.InstalledAt
 	record.ReleaseChannel = state.ReleaseChannel
+	record.ArchiveProvenance = state.ArchiveProvenance
 	record.LastError = detail
 	pm.recordsMu.Lock()
 	pm.records[id] = record

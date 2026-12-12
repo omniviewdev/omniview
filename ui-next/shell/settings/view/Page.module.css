@@ -63,7 +63,7 @@
     white-space: nowrap;
   }
 
-  .reset {
+  .action {
     display: flex;
     align-items: center;
     gap: var(--ov-spacing-8);
@@ -71,7 +71,7 @@
     padding-inline-start: var(--ov-spacing-20);
   }
 
-  .reset > [role='alert'] {
+  .action > [role='alert'] {
     color: var(--ov-error-fg);
     font-size: var(--ov-fs-12);
   }

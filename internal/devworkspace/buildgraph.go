@@ -268,6 +268,13 @@ func planBuildNodes(w Workspace) ([]BuildNode, error) {
 		if source == "" {
 			return nil, fmt.Errorf("plugin %s has no selected source", plugin.ID)
 		}
+		themeOnly, err := archiveSourceThemeOnly(source)
+		if err != nil {
+			return nil, fmt.Errorf("plugin %s metadata: %w", plugin.ID, err)
+		}
+		if themeOnly {
+			continue
+		}
 		frontend := source
 		if _, e := os.Stat(filepath.Join(source, "ui/package.json")); e == nil {
 			frontend = filepath.Join(source, "ui")

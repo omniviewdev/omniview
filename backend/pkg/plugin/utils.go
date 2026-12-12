@@ -114,8 +114,16 @@ func sanitizeArchivePath(destination, target string) (string, error) {
 	return "", fmt.Errorf("%s: %s", "content filepath is tainted", target)
 }
 
-func unpackPluginArchive(source string, destination string, verifiedDigest string) error {
-	// The extractor and the digest check must observe the same stream.
+var errArchiveDigestMismatch = errors.New("extracted archive does not match the reviewed package")
+
+func unpackPluginArchive(source string, destination string, verifiedDigest string, themes *themeArchiveEntries) error {
+	return readVerifiedPluginArchive(source, verifiedDigest, MaxPluginSize, func(compressed io.Reader) error {
+		return unpackPluginStream(compressed, destination, themes)
+	})
+}
+
+// The reader and the digest check must observe the same compressed bytes.
+func readVerifiedPluginArchive(source, verifiedDigest string, maxBytes int64, read func(io.Reader) error) error {
 	file, err := os.Open(source)
 	if err != nil {
 		return err
@@ -123,12 +131,12 @@ func unpackPluginArchive(source string, destination string, verifiedDigest strin
 	defer file.Close()
 
 	if verifiedDigest == "" {
-		return unpackPluginStream(file, destination)
+		return read(file)
 	}
 	hash := sha256.New()
-	bounded := &io.LimitedReader{R: file, N: MaxPluginSize + 1}
+	bounded := &io.LimitedReader{R: file, N: maxBytes + 1}
 	compressed := io.TeeReader(bounded, hash)
-	if err = unpackPluginStream(compressed, destination); err != nil {
+	if err = read(compressed); err != nil {
 		return err
 	}
 	// Include gzip buffering, tar padding and trailing compressed bytes.
@@ -136,12 +144,12 @@ func unpackPluginArchive(source string, destination string, verifiedDigest strin
 		return err
 	}
 	if bounded.N == 0 || hex.EncodeToString(hash.Sum(nil)) != verifiedDigest {
-		return errors.New("extracted archive does not match the reviewed package")
+		return errArchiveDigestMismatch
 	}
 	return nil
 }
 
-func unpackPluginStream(compressed io.Reader, destination string) error {
+func unpackPluginStream(compressed io.Reader, destination string, themes *themeArchiveEntries) error {
 	gzipReader, err := gzip.NewReader(compressed)
 	if err != nil {
 		return err
@@ -169,6 +177,12 @@ func unpackPluginStream(compressed io.Reader, destination string) error {
 			return err
 		}
 
+		if themes != nil {
+			themes.observe(header)
+			if themes.strict && themes.err != nil {
+				return themes.err
+			}
+		}
 		if err = extractPluginEntry(destination, header, tarReader); err != nil {
 			return err
 		}

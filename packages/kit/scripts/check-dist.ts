@@ -2,10 +2,10 @@
  * Run after the build: what the package ships must be what the package says it ships. It reads the directory the build wrote to, which is `dist` unless a
  * managed workspace stages it elsewhere (`outputDirectory`); the messages name the path the package ships.
  *
- *   - `exports` holds exactly `.`, `./examples` and `./styles.css`, and every target exists
+ *   - `exports` holds exactly `.`, `./examples`, `./theme` and `./styles.css`, and every target exists
  *   - the published package (`publishConfig.exports`, `files`) is the same minus the examples entry: no example script or declaration ships
  *   - shipped JavaScript uses the React Compiler for JSX and imports only internal chunks and React; the examples entry may also import the kit
- *     itself, and the root entry holds no example
+ *     itself, the root holds no example, and the theme tools need no browser or React
  *   - no source maps ship
  *   - the stylesheet keeps the layer contract (see `checkStylesheet`) and defines exactly the generated token names
  *   - the fonts the stylesheet names are the files of `fonts/manifest.json`, shipped beside it in `dist/fonts/`, byte for byte
@@ -17,8 +17,9 @@ import { constants } from 'node:fs';
 import { copyFile, cp, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import type * as ThemeCompiler from '../src/themeCompiler.ts';
 import { TOKEN_NAMES } from '../src/generated/tokenNames.ts';
 import { outputDirectory } from './outputDirectory.ts';
 import { EDITOR_CSS_NAME, EDITOR_DIRECTORY, EDITOR_RUNTIME_FILE } from './editorAssets.ts';
@@ -61,8 +62,8 @@ async function packedOutput(): Promise<ReadonlySet<string>> {
 const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')) as PublishedManifest;
 assert.deepEqual(
   Object.keys(manifest.exports).sort(),
-  ['.', './examples', './styles.css'],
-  'exports must hold exactly ".", "./examples" and "./styles.css"',
+  ['.', './examples', './styles.css', './theme'],
+  'exports must hold exactly ".", "./examples", "./theme" and "./styles.css"',
 );
 problems.push(...checkPublished(manifest));
 
@@ -70,6 +71,7 @@ const targets = [
   manifest.exports['./styles.css'],
   ...Object.values(manifest.exports['.'] as Record<string, string>),
   ...Object.values(manifest.exports['./examples'] as Record<string, string>),
+  ...Object.values(manifest.exports['./theme'] as Record<string, string>),
 ];
 for (const target of targets) {
   assert.equal(typeof target, 'string');
@@ -82,8 +84,13 @@ for (const entry of entries.filter((name) => name.endsWith('.map'))) {
 }
 
 const packed = await packedOutput();
+const themeExport = manifest.exports['./theme'] as { types: string; import: string };
+for (const target of Object.values(themeExport)) {
+  if (!packed.has(target.slice(2))) problems.push(`Theme compiler export ${target} is missing from the packed kit`);
+}
 // Check lazy and shared chunks too: only React is external. The example entry imports the kit as a consumer.
 const scripts = new Set(entries.filter(name => name.endsWith('.js')).map(name => name.split(path.sep).join('/')));
+const importsByScript = new Map<string, string[]>();
 for (const entry of scripts) {
   const file = `dist/${entry}`;
   const external = entry === 'examples.js' ? '@omniviewdev/kit' : 'react-dom';
@@ -96,6 +103,8 @@ for (const entry of scripts) {
   // Read imports and re-exports as syntax: a CSS URL, a theme token or a JSDoc type is not a module dependency.
   const directory = path.posix.dirname(entry);
   const published = packed.has(file);
+  const imports: string[] = [];
+  importsByScript.set(entry, imports);
   const visit = (node: ts.Node): void => {
     let source: ts.Expression | undefined;
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
@@ -106,6 +115,7 @@ for (const entry of scripts) {
 
     if (source !== undefined && ts.isStringLiteralLike(source)) {
       const specifier = source.text;
+      imports.push(specifier);
       if (specifier.endsWith('.css')) {
         problems.push(`${file} imports CSS directly (${specifier}); load stylesheets as assets`);
       } else if (specifier !== 'react' && !specifier.startsWith('react/') && specifier !== external) {
@@ -124,9 +134,27 @@ for (const entry of scripts) {
   visit(ts.createSourceFile(file, script, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS));
 }
 
-const declarations = await readFile(inDist('dist/index.d.ts'), 'utf8');
+const themeScripts = new Set([themeExport.import.replace(/^\.\/dist\//, '')]);
+for (const script of themeScripts) {
+  for (const specifier of importsByScript.get(script) ?? []) {
+    if (!specifier.startsWith('.')) problems.push(`Theme compiler imports ${specifier}; it must run without React or the browser`);
+    else themeScripts.add(path.posix.join(path.posix.dirname(script), specifier));
+  }
+}
+if (!problems.length) {
+  // Exercise the actual built entry from its selected output directory, with no DOM.
+  const { compileThemeVariant } = await import(pathToFileURL(inDist(themeExport.import)).href) as typeof ThemeCompiler;
+  const result = compileThemeVariant({
+    schema: 'omniview.theme/v1', contract: 3, id: 'broken', name: 'Broken',
+    variants: [{ id: 'dark', name: 'Dark', scheme: 'dark', extends: 'builtin:void', colors: { fg: '#000000', 'bg-window': '#000000' } }],
+  }, 'dark', { owner: 'pack-check' });
+  assert(!result.ok && result.errors.some(error => error.code === 'contrast_failed' && error.finding.background === 'bg-window'));
+}
+
+const declarationPath = (manifest.exports['.'] as { types: string }).types;
+const declarations = await readFile(inDist(declarationPath), 'utf8');
 if (/\.css['"]/.test(declarations)) {
-  problems.push('dist/index.d.ts imports CSS; declarations must be plain TypeScript');
+  problems.push(`${declarationPath} imports CSS; declarations must be plain TypeScript`);
 }
 
 // The plugin-facing entry carries no example: plugins load it as a singleton, and an example is never API.

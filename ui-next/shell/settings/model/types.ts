@@ -77,4 +77,5 @@ export type SettingsWindowClient = {
   readonly state: () => Promise<SettingsRequest>;
   readonly onState: (listener: (request: SettingsRequest) => void) => () => void;
   readonly hide: () => Promise<void>;
+  readonly findMoreThemes?: (() => void) | undefined;
 };

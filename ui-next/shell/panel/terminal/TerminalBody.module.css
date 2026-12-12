@@ -45,7 +45,7 @@
     min-inline-size: 0;
     min-block-size: 0;
     overflow: hidden;
-    background-color: var(--ov-bg-editor);
+    background-color: var(--ov-terminal-bg);
   }
 
   /* The shell's scrollbar is the app's one slim themed scrollbar (`global.css`, decision R21), which replaced the platform's overlay one; the terminal does not use it. The emulator draws its own, 14 px wide in inline styles, so it is made thin and rounded here and is not drawn at all while there is nothing to scroll to
@@ -186,70 +186,91 @@
   }
 
   .swatches [data-swatch='background'] {
-    color: var(--ov-bg-editor);
+    color: var(--ov-terminal-bg);
   }
 
-  .swatches [data-swatch='foreground'],
+  .swatches [data-swatch='foreground'] {
+    color: var(--ov-terminal-fg);
+  }
+
   .swatches [data-swatch='cursor'] {
-    color: var(--ov-fg-editor);
+    color: var(--ov-terminal-cursor);
   }
 
   .swatches [data-swatch='cursorAccent'] {
-    color: var(--ov-bg-editor);
+    color: var(--ov-terminal-cursor-accent);
   }
 
   .swatches [data-swatch='selection'] {
-    color: var(--ov-selection-active);
+    color: var(--ov-terminal-selection);
   }
 
   .swatches [data-swatch='selectionInactive'] {
-    color: var(--ov-selection-inactive);
+    color: var(--ov-terminal-selection-inactive);
   }
 
   .swatches [data-swatch='black'] {
-    color: var(--ov-fg-disabled);
+    color: var(--ov-ansi-black);
   }
 
-  .swatches [data-swatch='red'],
-  .swatches [data-swatch='brightRed'] {
-    color: var(--ov-error-fg);
+  .swatches [data-swatch='red'] {
+    color: var(--ov-ansi-red);
   }
 
-  .swatches [data-swatch='green'],
-  .swatches [data-swatch='brightGreen'] {
-    color: var(--ov-success-fg);
+  .swatches [data-swatch='green'] {
+    color: var(--ov-ansi-green);
   }
 
-  .swatches [data-swatch='yellow'],
-  .swatches [data-swatch='brightYellow'] {
-    color: var(--ov-warning-fg);
+  .swatches [data-swatch='yellow'] {
+    color: var(--ov-ansi-yellow);
   }
 
-  .swatches [data-swatch='blue'],
-  .swatches [data-swatch='brightBlue'] {
-    color: var(--ov-link);
+  .swatches [data-swatch='blue'] {
+    color: var(--ov-ansi-blue);
   }
 
-  .swatches [data-swatch='magenta'],
-  .swatches [data-swatch='brightMagenta'] {
-    color: var(--ov-chart-purple);
+  .swatches [data-swatch='magenta'] {
+    color: var(--ov-ansi-magenta);
   }
 
-  .swatches [data-swatch='cyan'],
-  .swatches [data-swatch='brightCyan'] {
-    color: var(--ov-chart-teal);
+  .swatches [data-swatch='cyan'] {
+    color: var(--ov-ansi-cyan);
   }
 
   .swatches [data-swatch='white'] {
-    color: var(--ov-fg-editor);
+    color: var(--ov-ansi-white);
   }
 
   .swatches [data-swatch='brightBlack'] {
-    color: var(--ov-fg-muted);
+    color: var(--ov-ansi-bright-black);
+  }
+
+  .swatches [data-swatch='brightRed'] {
+    color: var(--ov-ansi-bright-red);
+  }
+
+  .swatches [data-swatch='brightGreen'] {
+    color: var(--ov-ansi-bright-green);
+  }
+
+  .swatches [data-swatch='brightYellow'] {
+    color: var(--ov-ansi-bright-yellow);
+  }
+
+  .swatches [data-swatch='brightBlue'] {
+    color: var(--ov-ansi-bright-blue);
+  }
+
+  .swatches [data-swatch='brightMagenta'] {
+    color: var(--ov-ansi-bright-magenta);
+  }
+
+  .swatches [data-swatch='brightCyan'] {
+    color: var(--ov-ansi-bright-cyan);
   }
 
   .swatches [data-swatch='brightWhite'] {
-    color: var(--ov-fg);
+    color: var(--ov-ansi-bright-white);
   }
 
   .swatches [data-swatch='font'] {

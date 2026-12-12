@@ -1,0 +1,83 @@
+/** Serialize a CSS string, not a selector fragment supplied by the theme. */
+const themeSelector = (id: string): string => `[data-ov-theme='${id.replace(/['\\\n\r\f]/g, char => `\\${char.charCodeAt(0).toString(16)} `)}']`;
+
+/** Render a scoped palette from kit roles and already validated literal colors. */
+export function renderThemeRule<Colour extends string>(
+  theme: { readonly id: string; readonly scheme: string; readonly contrast?: 'normal' | 'high' | undefined; readonly colors: Readonly<Record<NoInfer<Colour> | 'bg-window', string>> },
+  groups: ReadonlyArray<readonly [string, readonly Colour[]]>,
+  fills: ReadonlyArray<readonly [string, { readonly colour: Colour; readonly opacity: string }]>,
+  prefix: string,
+  isDefault = false,
+  forceOpaque = false,
+  properties?: ReadonlyMap<string, string>,
+  runtime = false,
+): string {
+  const selector = `${isDefault ? ':root,\n  ' : ''}${themeSelector(theme.id)}`;
+  const lines = [`  ${selector} {`, `    color-scheme: ${theme.scheme};`];
+  const high = theme.contrast === 'high';
+  // Leave the outer two pixels for the keyboard focus outline; both cues must remain visible.
+  lines.push(`    --_ov-selection-indicator: ${high ? `linear-gradient(to bottom, transparent 2px, var(${prefix}border-control) 2px 4px, transparent 4px)` : 'none'};`);
+  for (const [group, roles] of groups) {
+    if (isDefault) {
+      lines.push(`    /* ${group} */`);
+    }
+
+    for (const role of roles) {
+      lines.push(`    ${prefix}${role}: ${theme.colors[role]};`);
+    }
+  }
+
+  const backdrop = `    ${prefix}surface-backdrop: var(--_opaque-window);`;
+  lines.push(`    --_opaque-window: ${theme.colors['bg-window'].slice(0, 7)};`);
+  const solidFills: string[] = [];
+  if (!runtime || forceOpaque) {
+    lines.push(backdrop);
+  }
+
+  for (const [role, { colour, opacity }] of fills) {
+    const hex = theme.colors[colour];
+    const channels = [1, 3, 5].map(offset => Number.parseInt(hex.slice(offset, offset + 2), 16));
+    const rgb = channels.join(' ');
+    let solid = rgb;
+    if (runtime && hex.length === 9) {
+      // Opaque backing removes window transparency, not the author's color mix.
+      // Paint against the same bg-window backdrop as the contrast checker.
+      const alpha = Number.parseInt(hex.slice(7), 16) / 255;
+      const windowColor = theme.colors['bg-window'];
+      solid = channels.map((channel, index) => {
+        const offset = 1 + 2 * index;
+        const behind = Number.parseInt(windowColor.slice(offset, offset + 2), 16);
+        return Math.round(channel * alpha + behind * (1 - alpha));
+      }).join(' ');
+      if (!forceOpaque) solidFills.push(`    ${prefix}surface-${role}: rgb(${solid});`);
+    }
+    if (forceOpaque) {
+      lines.push(`    ${prefix}surface-${role}: rgb(${solid});`);
+    } else {
+      const materialAlpha = `var(--_${opacity}-opacity, 100%)`;
+      const alpha = hex.length === 9 ? `calc(${materialAlpha} * ${Number.parseInt(hex.slice(7), 16)} / 255)` : materialAlpha;
+      lines.push(`    ${prefix}surface-${role}: rgb(${rgb} / max(var(--_material-floor, 100%), ${alpha}));`);
+    }
+  }
+
+  for (const [property, value] of properties ?? []) {
+    lines.push(`    ${property}: ${value};`);
+  }
+
+  lines.push('  }');
+  if (runtime && !forceOpaque) {
+    // A runtime sheet comes last, but must leave the root's material rules in charge of its backdrop.
+    lines.push(
+      `  ${selector}:where(:not(:root), :not([data-ov-material="glass"], [data-ov-material="translucent"], [data-ov-material="in-page"])) {`,
+      backdrop,
+      ...solidFills,
+      '  }',
+    );
+    if (solidFills.length) {
+      lines.push('  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {',
+        `  ${selector} {`, ...solidFills, '  }', '  }');
+    }
+  }
+
+  return lines.join('\n');
+}

@@ -998,6 +998,9 @@ const openTip = (page) => page.evaluate(() => { const host = document.querySelec
 /** The `Sources` fixture of the parity examples (LogView.parity.examples.tsx: the list scenario's 90 lines written by three sources in turn), staged at the size of the mock's Logs tool, where the column is on screen. */
 async function sectionSources(page, where, size) {
   await stage(page, 'Sources', size);
+  // A separate data role must repaint the swatch without changing the theme's link color.
+  const blue = 'rgb(115, 190, 255)';
+  const theme = await page.addStyleTag({ content: `${STAGED} { --ov-data-blue: ${blue}; }` });
   const read = await page.evaluate((selector) => {
     const r2 = (v) => Math.round(v * 100) / 100;
     const grid = document.querySelector(`${selector} [role="grid"]`);
@@ -1014,11 +1017,12 @@ async function sectionSources(page, where, size) {
       const cell = cells[2].getBoundingClientRect();
       const c = chip.getBoundingClientRect();
       const swatch = getComputedStyle(chip, '::before');
-      sources.set(full, { full, cut: name.scrollWidth > name.clientWidth, chipX: r2(c.left - cell.left), chipY: r2(c.top - box.top), chipH: r2(c.height), chipW: r2(c.width), nameX: r2(name.getBoundingClientRect().left - c.left), swatch: [swatch.width, swatch.height, swatch.borderTopLeftRadius], hue: chip.getAttribute('data-ov-hue') });
+      sources.set(full, { full, cut: name.scrollWidth > name.clientWidth, chipX: r2(c.left - cell.left), chipY: r2(c.top - box.top), chipH: r2(c.height), chipW: r2(c.width), nameX: r2(name.getBoundingClientRect().left - c.left), swatch: [swatch.width, swatch.height, swatch.borderTopLeftRadius], paint: swatch.backgroundColor, hue: chip.getAttribute('data-ov-hue') });
     }
 
     return { heads: heads.map((h) => h.textContent), widths: heads.map((h) => r2(h.getBoundingClientRect().width)), colcount: grid.getAttribute('aria-colcount'), sources: [...sources.values()] };
   }, STAGED);
+  await theme.evaluate((style) => style.remove());
   const wantNames = ['app', 'sidecar', CUT_NAME];
   const number = (id, mock, kit, tol) => ({ id, kind: 'number', mock, kit, tol });
   const checks = [
@@ -1026,9 +1030,9 @@ async function sectionSources(page, where, size) {
     equal('sources.colcount', '4', read.colcount),
     equal('sources.head.widths', MOCK_SOURCE.heads, read.widths.slice(0, 3)),
     equal('sources.names', wantNames, read.sources.map((s) => s.full)),
-    // Owner decision D9 (LOGS-MS) changed the series on purpose, a mock erratum: the hues that double as status roles come last (blue, purple, cyan, green, amber, red, gray). The fixture's three sources carry no labels, so each
-    // has a hue of its own in that order: blue, purple, cyan, where the mock's own order (SRC_COLORS: blue, green, amber, purple, cyan, red, gray) gave blue, green, amber.
+    // Owner decision D9 (LOGS-MS) puts blue, purple and cyan first. The fixture's three sources carry no labels, so they take those three hues rather than the mock's blue, green and amber.
     equal('sources.hues', ['blue', 'purple', 'cyan'], read.sources.map((s) => s.hue)),
+    equal('sources.swatch.app.paint', blue, read.sources.find((s) => s.full === 'app')?.paint ?? null),
     equal('sources.cut', [false, false, true], read.sources.map((s) => s.cut)),
   ];
   for (const s of read.sources) {
@@ -1097,7 +1101,8 @@ async function runAll() {
         const context = await browser.newContext({ viewport: VIEWPORTS[viewportName], deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC' });
         const errors = [];
         try {
-          const page = await load(context, partsUrl, errors);
+          // Only the accessibility pass needs the other LogView stories.
+          const page = await load(context, wanted('axe') ? partsUrl : `${partsUrl}&part=LogViewParity`, errors);
           for (const [name, run] of [
             ['geometry', () => sectionGeometry(page, where, m, size)],
             ['find', () => sectionFind(page, where, m, size)],

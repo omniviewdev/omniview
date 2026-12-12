@@ -66,7 +66,7 @@ export const entries = {
     summary: 'A level on a short scale: pips in a row, the first of them filled, and the level in words.',
     guidance: [
       'Give the meter a label for what is measured, the level, max for the steps of the scale (one to ten, one pip each) and a caption that says the level in words. It reads as a meter whose value text is the caption and the position on the scale, such as “Baseline, 2 of 3”.',
-      'Pass tone for the state the level means. The caption is what says the level, so the colour is never the only cue. A fraction of a level is rounded to a whole pip, and a level off the scale stays on it.',
+      'Pass tone for a data hue or the state the level means. The caption is what says the level, so the colour is never the only cue. A fraction of a level is rounded to a whole pip, and a level off the scale stays on it.',
       'It is as wide as its pips and its words: put it in a line of text or a table cell. Use Meter for a quantity against a scale, and ProgressBar for work that is under way.',
     ],
   },
@@ -88,7 +88,7 @@ export const entries = {
       'It is an image: give it a label that says what the line is and what it spans, such as “Host CPU, last minute”. It draws no text and its name does not repeat the newest value: print the number beside it in a Readout, so a screen reader does not hear it twice.',
       'Pass the samples oldest first. The newest is on the right edge and carries a dot. A value that is not a finite number is a gap in the line, never a zero; one sample is a dot and none is the baseline, so a row keeps its shape while it waits for data. Give capacity, the length of a full series, so that a series that is not full grows from the right and the time scale never stretches.',
       'The scale is zero by default, so lines of one kind of load compare; give max for a value with a natural top, such as 100 for a percent of one core, or the next hundred above the peak for a load that can pass it. Use scale="fit" for a value that hardly moves, a size that creeps, where the slope is the news; its range is never less than a tenth of the value, so a change of a hair stays small.',
-      'Tone colors the line with the state it is about: info, success, warning or error, never to tell two series apart. It is never the only cue. The width is 48, 64 or 96 px and the height is a line of text; nothing moves.',
+      'Use a data hue for each series, or info, success, warning or error to show a state. The label identifies the line without colour. The width is 48, 64 or 96 px and the height is a line of text; nothing moves.',
     ],
   },
   Readout: {

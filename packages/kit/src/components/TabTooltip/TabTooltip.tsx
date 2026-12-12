@@ -4,7 +4,7 @@ import { isIconName } from '../Icon';
 import { KeyValue, type KeyValueRow } from '../KeyValue';
 import { KindTile, type KindTileTone } from '../KindTile';
 import { ResourceGlyph } from '../ResourceGlyph';
-import { Status, type StatusRole } from '../Status';
+import { Status, type StatusRefinement, type StatusRole } from '../Status';
 import { Text } from '../Text';
 import styles from './TabTooltip.module.css';
 
@@ -30,6 +30,7 @@ export type TabTooltipConnection = {
 export type TabTooltipStatus = {
   readonly role: StatusRole;
   readonly label: string;
+  readonly refinement?: StatusRefinement | undefined;
 };
 
 export type TabTooltipProps = {
@@ -94,7 +95,7 @@ function rowsOf({ connection, rows, path, status, statusLabel = 'Status' }: TabT
       value: (
         <span className={styles.status}>
           {status.map((state) => (
-            <Status key={`${state.role}:${state.label}`} role={state.role}>
+            <Status key={`${state.role}:${state.label}`} role={state.role} refinement={state.refinement}>
               {state.label}
             </Status>
           ))}

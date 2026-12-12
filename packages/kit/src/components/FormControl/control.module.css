@@ -7,7 +7,7 @@
     --_border: var(--ov-border-control);
     --_bg: var(--ov-bg-island);
     --_fg: var(--ov-fg);
-    --_ring: var(--ov-accent);
+    --_ring: var(--ov-focus-ring);
 
     box-sizing: border-box;
     min-width: 0;
@@ -40,9 +40,9 @@
     font-variant-ligatures: none;
   }
 
-  /* The ring: 2 px outside the edge, whose own border takes the island colour. */
+  /* The 2 px outer ring sits next to the inner border. */
   .face:focus-visible {
-    --_border: var(--ov-bg-island);
+    --_border: var(--ov-focus-ring-inner);
 
     outline: 2px solid var(--_ring);
     outline-offset: 0;
@@ -79,6 +79,7 @@
     --_bg: var(--ov-bg-island);
     --_fg: var(--ov-fg-disabled);
     --_border: var(--ov-border-disabled);
+    --_ring: var(--ov-accent);
 
     cursor: default;
   }

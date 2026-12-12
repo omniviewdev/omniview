@@ -98,6 +98,7 @@ export * from './components/TagList';
 export * from './components/Text';
 export * from './components/TextArea';
 export * from './components/TextInput';
+export * from './components/ThemeGallery';
 export * from './components/TimeAxis';
 export * from './components/Timeline';
 export * from './components/Toggle';

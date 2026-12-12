@@ -1,11 +1,12 @@
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import type { DataColor } from '../../theme/dataColor';
 import { geometry, HEIGHT, type SparklineScale } from './path';
 import styles from './Sparkline.module.css';
 
 export type { SparklineScale } from './path';
 
-/** The state a line carries, by the roles of the design: its stroke takes the role's colour. A tone says what the line is about, never which of two series it is, and is never the only cue: the name says what the line is. */
-export type SparklineTone = 'neutral' | 'info' | 'success' | 'warning' | 'error';
+/** A data hue distinguishes a series; a severity tone describes its state. The label identifies the line without colour. */
+export type SparklineTone = DataColor | 'neutral' | 'info' | 'success' | 'warning' | 'error';
 
 /** The widths of the closed scale, in px. Every line is as high as a line of text. */
 export type SparklineWidth = 48 | 64 | 96;

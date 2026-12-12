@@ -1,3 +1,4 @@
+import { PluginRoleProvider } from '@omniviewdev/kit';
 import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/runtime';
 import { GraphHistoryClient, graphHistoryFollower, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
@@ -285,33 +286,35 @@ export function PluginHostScreen({ statusItems }: { readonly statusItems?: React
         <ActivityProvider>
           <ActivityTap control={activity} />
           {loaded === undefined ? null : (
-            <PluginHost
-              plugins={store}
-              inventory={inventory.state}
-              link={link}
-              onRetry={(id) => {
-                const plugin = plugins.find((candidate) => candidate.id === id);
-                if (plugin !== undefined) {
-                  void store.retry(plugin);
-                }
-              }}
-              onRetryInventory={inventory.retry}
-              onCloseWindow={onCloseWindow}
-              windows={windows}
-              openSettingsWindow={openSettingsWindow}
-              session={loaded.session}
-              savedNotices={loaded.notices}
-              scopes={loaded.scopes}
-              connections={productionApi}
-              resourceSearch={observedResourceTransport}
-              terminals={loaded.terminals}
-              activity={activity.feed}
-              networker={networker}
-              statusItems={statusItems}
-              history={historySource}
-              rail={rail}
-              devtools={devPlugins}
-            />
+            <PluginRoleProvider owners={inventory.roleOwners}>
+              <PluginHost
+                plugins={store}
+                inventory={inventory.state}
+                link={link}
+                onRetry={(id) => {
+                  const plugin = plugins.find((candidate) => candidate.id === id);
+                  if (plugin !== undefined) {
+                    void store.retry(plugin);
+                  }
+                }}
+                onRetryInventory={inventory.retry}
+                onCloseWindow={onCloseWindow}
+                windows={windows}
+                openSettingsWindow={openSettingsWindow}
+                session={loaded.session}
+                savedNotices={loaded.notices}
+                scopes={loaded.scopes}
+                connections={productionApi}
+                resourceSearch={observedResourceTransport}
+                terminals={loaded.terminals}
+                activity={activity.feed}
+                networker={networker}
+                statusItems={statusItems}
+                history={historySource}
+                rail={rail}
+                devtools={devPlugins}
+              />
+            </PluginRoleProvider>
           )}
         </ActivityProvider>
       </ExtensionSettingsContext.Provider>

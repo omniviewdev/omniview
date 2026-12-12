@@ -23,6 +23,19 @@ export const Tones = () => (
   </Stack>
 );
 
+/** Each check group reports how many of its four checks ran. The hue identifies the group, not its result. */
+export const Series = () => (
+  <div className={styles.frame}>
+    <Row name="Build"><LevelMeter label="Build checks" level={3} max={4} caption="3 run" tone="blue" /></Row>
+    <Row name="Tests"><LevelMeter label="Test checks" level={2} max={4} caption="2 run" tone="green" /></Row>
+    <Row name="Review"><LevelMeter label="Review checks" level={1} max={4} caption="1 run" tone="amber" /></Row>
+    <Row name="Release"><LevelMeter label="Release checks" level={4} max={4} caption="4 run" tone="red" /></Row>
+    <Row name="Backup"><LevelMeter label="Backup checks" level={3} max={4} caption="3 run" tone="purple" /></Row>
+    <Row name="Restore"><LevelMeter label="Restore checks" level={2} max={4} caption="2 run" tone="cyan" /></Row>
+    <Row name="Recovery"><LevelMeter label="Recovery checks" level={1} max={4} caption="1 run" tone="gray" /></Row>
+  </div>
+);
+
 /** The scale is as long as the thing needs, up to ten steps: three profiles here, five effort levels there. */
 export const Scales = () => (
   <Stack gap={4}>

@@ -125,7 +125,7 @@ func TestArchiveRecovery_LegacyReplacementResumesAfterStartup(t *testing.T) {
 			pm, _ := archiveCommitInstalledFixture(t)
 			recovery := stageArchiveCommitFixture(t, pm)
 			if phase == "committed_cleanup" {
-				written, err := pm.commitArchiveInventory(t.Context(), recovery)
+				written, err := pm.commitArchiveInventory(t.Context(), recovery, nil, "")
 				require.NoError(t, err)
 				require.True(t, written)
 			}

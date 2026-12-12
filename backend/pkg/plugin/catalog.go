@@ -296,14 +296,17 @@ func (pm *pluginManager) SetPluginEnabled(id string, enabled bool) (_ plugintype
 	}
 	record.Enabled = enabled
 	visible := *record
+	themesChanged := false
 	pm.recordsMu.Lock()
 	if !enabled {
 		// Cancel reads before observers or provider teardown can block.
 		pm.retireExtensionLocked(id)
+		themesChanged = pm.retireThemeFamiliesLocked(id)
 	}
 	pm.records[id] = &visible
 	pm.recordsMu.Unlock()
 	stateMu.Unlock()
+	pm.emitThemesChanged(id, themesChanged)
 	if !enabled {
 		// Fence pending frontend activation before waiting for provider teardown.
 		pm.emitter.Emit("plugin/enablement_changed", map[string]interface{}{"pluginID": id, "enabled": false})

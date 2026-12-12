@@ -20,9 +20,9 @@ import (
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devoutputs"
 	"github.com/omniviewdev/omniview/internal/instance"
+	"github.com/omniviewdev/omniview/internal/themepack"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
-	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -46,9 +46,10 @@ type ArchivePluginStatus struct {
 }
 
 type archiveEntry struct {
-	name string
-	path string
-	mode int64
+	name     string
+	path     string
+	mode     int64
+	contents []byte
 }
 
 // PublishPluginArchive joins the actual frontend and backend outputs this graph
@@ -57,17 +58,18 @@ type archiveEntry struct {
 // their recorded publication, and only packages a backend binary this graph
 // recorded destination-owned build evidence for. It never installs.
 func (g *BuildGraph) PublishPluginArchive(ctx context.Context, plugin devcontract.Plugin) (string, ArchivePluginStatus, error) {
+	source, metadata, themePack, err := archiveSource(g.workspace, plugin)
+	if err != nil {
+		return "", ArchivePluginStatus{}, err
+	}
+	return g.publishPluginSource(ctx, plugin, source, metadata, themePack)
+}
+
+func (g *BuildGraph) publishPluginSource(ctx context.Context, plugin devcontract.Plugin, source string, metadata sdkconfig.PluginMeta, themePack archiveThemePack) (string, ArchivePluginStatus, error) {
 	var receipt ArchivePluginStatus
-	source, err := g.workspace.RepositoryPath(plugin.RepositoryID)
-	if err != nil {
-		return "", receipt, err
-	}
-	metadata, err := sdktypes.LoadPluginMetadata(source)
-	if err != nil {
-		return "", receipt, fmt.Errorf("archive plugin %s metadata: %w", plugin.ID, err)
-	}
-	if metadata.ID != plugin.ID {
-		return "", receipt, fmt.Errorf("archive plugin %s: source metadata declares %q", plugin.ID, metadata.ID)
+	var err error
+	if themePack.only {
+		return g.publishThemeArchive(plugin, metadata, themePack)
 	}
 	var backend, frontend *BuildNode
 	for index := range g.Nodes {
@@ -83,12 +85,12 @@ func (g *BuildGraph) PublishPluginArchive(ctx context.Context, plugin devcontrac
 		return "", receipt, fmt.Errorf("archive plugin %s declares backend capabilities but has no selected Go backend", plugin.ID)
 	}
 	declaresPacks := metadata.Visuals != nil && len(metadata.Visuals.Packs) > 0
-	if backend == nil && frontend == nil && !declaresPacks {
-		return "", receipt, fmt.Errorf("archive plugin %s has no selected frontend or backend output and declares no visual packs", plugin.ID)
+	if backend == nil && frontend == nil && !declaresPacks && len(themePack.entries) == 0 {
+		return "", receipt, fmt.Errorf("archive plugin %s has no selected frontend or backend output and declares no visual packs or themes", plugin.ID)
 	}
 
-	var entries []archiveEntry
-	verifyFrontend := func() error { return nil }
+	entries := themePack.entries
+	var verifyFrontend func() error
 	ledgerDigest := ""
 	binaryPath := ""
 	if wantsBackend {
@@ -179,26 +181,30 @@ func (g *BuildGraph) PublishPluginArchive(ctx context.Context, plugin devcontrac
 		entries = append(entries, visualEntries...)
 	}
 	receipt.Capabilities = append(receipt.Capabilities, metadata.Capabilities...)
-	encodedMetadata, err := yaml.Marshal(metadata)
+	encodedMetadata, err := themepack.EncodeManifest(metadata, themePack.manifest)
 	if err != nil {
 		return "", receipt, err
 	}
+	return g.publishArchive(plugin.ID, receipt, encodedMetadata, entries, ledgerDigest, verifyFrontend)
+}
+
+func (g *BuildGraph) publishArchive(pluginID string, receipt ArchivePluginStatus, encodedMetadata []byte, entries []archiveEntry, ledgerDigest string, verifyFrontend func() error) (string, ArchivePluginStatus, error) {
 	seen := map[string]bool{"plugin.yaml": true}
 	for _, entry := range entries {
 		if seen[entry.name] {
-			return "", receipt, fmt.Errorf("archive plugin %s has duplicate archive path %s", plugin.ID, entry.name)
+			return "", receipt, fmt.Errorf("archive plugin %s has duplicate archive path %s", pluginID, entry.name)
 		}
 		seen[entry.name] = true
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].name < entries[j].name })
 
-	prepared, err := PrepareGeneratedTree(g.workspace, filepath.Join("archive", plugin.ID), g.options.Generation)
+	prepared, err := PrepareGeneratedTree(g.workspace, filepath.Join("archive", pluginID), g.options.Generation)
 	if err != nil {
 		return "", receipt, err
 	}
 	staged := filepath.Join(prepared.Directory, pluginArchiveName)
 	digest, writeErr := writePluginArchive(staged, encodedMetadata, entries, ledgerDigest)
-	if writeErr == nil {
+	if writeErr == nil && verifyFrontend != nil {
 		writeErr = verifyFrontend()
 	}
 	if writeErr != nil {
@@ -207,13 +213,13 @@ func (g *BuildGraph) PublishPluginArchive(ctx context.Context, plugin devcontrac
 	if err = errors.Join(writeErr, RecordGeneratedTree(prepared)); err != nil {
 		return "", receipt, err
 	}
-	archiveRelative := filepath.Join("archive", plugin.ID, pluginArchiveName)
+	archiveRelative := filepath.Join("archive", pluginID, pluginArchiveName)
 	published, err := publishedGeneratedFileDigest(g.workspace, archiveRelative)
 	if err != nil {
 		return "", receipt, err
 	}
 	if published != digest {
-		return "", receipt, fmt.Errorf("archive plugin %s published archive differs from the written archive", plugin.ID)
+		return "", receipt, fmt.Errorf("archive plugin %s published archive differs from the written archive", pluginID)
 	}
 	receipt.Archive = filepath.Join(prepared.Destination, pluginArchiveName)
 	receipt.ArchiveSHA256 = digest
@@ -295,6 +301,13 @@ func writePluginArchive(destination string, metadata []byte, entries []archiveEn
 }
 
 func copyArchiveEntry(tw *tar.Writer, header func(string, int64, int64) *tar.Header, entry archiveEntry, expectedBinary string) error {
+	if entry.contents != nil {
+		if err := tw.WriteHeader(header(entry.name, entry.mode, int64(len(entry.contents)))); err != nil {
+			return err
+		}
+		_, err := tw.Write(entry.contents)
+		return err
+	}
 	// Classify before opening so a swapped FIFO or device cannot block the open.
 	linked, err := os.Lstat(entry.path)
 	if err != nil {

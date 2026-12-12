@@ -95,12 +95,12 @@
     white-space: nowrap;
   }
 
-  /* A tick's text is centred on its place, or aligned to the end of the axis that it is near. It is muted 12/16 in the figures of a table. */
+  /* A tick's text is centred on its place, or aligned to the end of the axis that it is near. It is 12/16 in the figures of a table. */
   .tick {
     position: absolute;
     inset-block-start: 0;
     inset-inline-start: calc(var(--_at, 0) * 1%);
-    color: var(--ov-fg-muted);
+    color: var(--ov-chart-axis);
     font-size: var(--ov-fs-12);
     font-variant-numeric: tabular-nums;
     line-height: var(--ov-lh-16);
@@ -142,7 +142,7 @@
     inset-block: var(--ov-row-height) 0;
     inset-inline-start: calc(var(--_at, 0) * 1%);
     inline-size: 1px;
-    background-color: var(--ov-border-subtle);
+    background-color: var(--ov-chart-grid);
   }
 
   /* A row is one image over the columns of the whole timeline (a subgrid), as high as a row of a list. */
@@ -190,7 +190,7 @@
   /* A stretch of work: a bar 8 px high on the middle of the row. Its colour is a private property that the tone sets. */
   .span,
   .tail {
-    --_fill: var(--ov-accent);
+    --_fill: var(--ov-data-blue);
 
     position: absolute;
     inset-block-start: calc(50% - 4px);
@@ -251,30 +251,22 @@
   }
 
   .span[data-ov-tone='success'],
-  .tail[data-ov-tone='success'],
-  .span[data-ov-tone='green'],
-  .tail[data-ov-tone='green'] {
+  .tail[data-ov-tone='success'] {
     --_fill: var(--ov-success-fg);
   }
 
   .span[data-ov-tone='warning'],
-  .tail[data-ov-tone='warning'],
-  .span[data-ov-tone='amber'],
-  .tail[data-ov-tone='amber'] {
+  .tail[data-ov-tone='warning'] {
     --_fill: var(--ov-warning-fg);
   }
 
   .span[data-ov-tone='error'],
-  .tail[data-ov-tone='error'],
-  .span[data-ov-tone='red'],
-  .tail[data-ov-tone='red'] {
+  .tail[data-ov-tone='error'] {
     --_fill: var(--ov-error-fg);
   }
 
   .span[data-ov-tone='info'],
-  .tail[data-ov-tone='info'],
-  .span[data-ov-tone='blue'],
-  .tail[data-ov-tone='blue'] {
+  .tail[data-ov-tone='info'] {
     --_fill: var(--ov-link);
   }
 
@@ -284,38 +276,54 @@
   }
 
   .span[data-ov-tone='neutral'],
-  .tail[data-ov-tone='neutral'],
-  .span[data-ov-tone='gray'],
-  .tail[data-ov-tone='gray'] {
+  .tail[data-ov-tone='neutral'] {
     --_fill: var(--ov-fg-muted);
+  }
+
+  .span[data-ov-tone='green'],
+  .tail[data-ov-tone='green'] {
+    --_fill: var(--ov-data-green);
+  }
+
+  .span[data-ov-tone='amber'],
+  .tail[data-ov-tone='amber'] {
+    --_fill: var(--ov-data-amber);
+  }
+
+  .span[data-ov-tone='red'],
+  .tail[data-ov-tone='red'] {
+    --_fill: var(--ov-data-red);
   }
 
   .span[data-ov-tone='purple'],
   .tail[data-ov-tone='purple'] {
-    --_fill: var(--ov-chart-purple);
+    --_fill: var(--ov-data-purple);
   }
 
   .span[data-ov-tone='cyan'],
   .tail[data-ov-tone='cyan'] {
-    --_fill: var(--ov-chart-teal);
+    --_fill: var(--ov-data-cyan);
+  }
+
+  .span[data-ov-tone='gray'],
+  .tail[data-ov-tone='gray'] {
+    --_fill: var(--ov-data-gray);
   }
 
   /* Ticks at a cadence: ONE box with a repeating tick of 2 px in its background, as long as the ticks run, 1 px before its place so that a tick is centred on it. The gap between two ticks is the box's
      length less the last tick, over the number of gaps: exactly the cadence. Where that is under 4 px the pitch is rounded up to a whole number of cadences that makes 4 px, so that
      the drawn ticks are real checks (every k-th one) and a dense cadence stays a line of ticks and never a bar. A single tick is a plain one. */
   .cadence {
-    --_fill: var(--ov-fg-muted);
-
     position: absolute;
     inset-block-start: calc(50% - 4px);
     inset-inline-start: calc(var(--_from, 0) * 1% - 1px);
     inline-size: calc(var(--_size, 0) * 1% + 2px);
     block-size: 8px;
-    background-image: repeating-linear-gradient(var(--_direction), var(--_fill) 0 2px, transparent 2px round(up, 4px, calc((100% - 2px) / var(--_gaps, 1))));
+    background-image: repeating-linear-gradient(var(--_direction), var(--ov-data-gray) 0 2px, transparent 2px round(up, 4px, calc((100% - 2px) / var(--_gaps, 1))));
   }
 
   .cadence[data-ov-single='true'] {
-    background-image: linear-gradient(var(--_direction), var(--_fill) 0 2px, transparent 2px);
+    background-image: linear-gradient(var(--_direction), var(--ov-data-gray) 0 2px, transparent 2px);
   }
 
   /* A mark is centred on its place: a diamond of the tone, or the glyph it asks for, whose ink is the tone. */

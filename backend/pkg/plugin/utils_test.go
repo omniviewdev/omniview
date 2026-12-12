@@ -19,6 +19,7 @@ type tarEntry struct {
 	mode int64
 	dir  bool
 	body string
+	link string
 }
 
 func writeTestTarball(t *testing.T, entries []tarEntry) string {
@@ -35,9 +36,13 @@ func writeTestTarball(t *testing.T, entries []tarEntry) string {
 		if e.dir {
 			hdr.Typeflag = tar.TypeDir
 			hdr.Size = 0
+		} else if e.link != "" {
+			hdr.Typeflag = tar.TypeSymlink
+			hdr.Linkname = e.link
+			hdr.Size = 0
 		}
 		require.NoError(t, tw.WriteHeader(hdr))
-		if !e.dir {
+		if hdr.Typeflag == tar.TypeReg {
 			_, err = tw.Write([]byte(e.body))
 			require.NoError(t, err)
 		}
@@ -85,7 +90,7 @@ func TestCheckTarball_NativeArchiveStartsValidation(t *testing.T) {
 	})
 	require.NoError(t, checkTarball(path))
 	destination := t.TempDir()
-	require.NoError(t, unpackPluginArchive(path, destination, ""))
+	require.NoError(t, unpackPluginArchive(path, destination, "", nil))
 	require.NoError(t, validateForStart(config.PluginMeta{Capabilities: []string{"resource", "ui"}}, destination))
 }
 

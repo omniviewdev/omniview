@@ -13,6 +13,7 @@ export type TimelineSpan = {
   readonly to: number;
   /** What the span is, in words ("Initial delay"): a part of the row's name and the span's tip. */
   readonly label: string;
+  /** The state or the data hue of the span, blue by default. */
   readonly tone?: ChipTone | DataColor | undefined;
   /** `bar` (default): a stretch of work. `hatch`: a wait, stripes of the colour. `bracket`: a window, drawn as a line through the middle of the row with a wall at each end, on the line of the ticks it counts and of the marks of the row. A mark that stands at its end caps it. */
   readonly shape?: 'bar' | 'hatch' | 'bracket' | undefined;

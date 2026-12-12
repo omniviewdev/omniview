@@ -53,6 +53,7 @@
   .row[aria-selected='true']:focus,
   .row:focus:hover {
     background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none);
   }
 
   .row:focus-visible {
@@ -104,34 +105,33 @@
     color: var(--ov-brand-teal);
   }
 
-  /* A row's own colour for its glyph (KL5): a hue of the kit's data palette, painted as the kit paints its own data glyphs (the avatar's: `dataColor.ts` names the role of each). It is the entry's own word, so it follows the tree's accent
-     in the cascade and wins over it: the two rules have one specificity and this comes after. */
+  /* A row's own data hue (KL5) overrides the tree's plugin accent: the two rules have one specificity and this comes after. */
   .row[data-tone='blue'] .glyph {
-    color: var(--ov-link);
+    color: var(--ov-data-blue);
   }
 
   .row[data-tone='green'] .glyph {
-    color: var(--ov-success-fg);
+    color: var(--ov-data-green);
   }
 
   .row[data-tone='amber'] .glyph {
-    color: var(--ov-warning-fg);
+    color: var(--ov-data-amber);
   }
 
   .row[data-tone='red'] .glyph {
-    color: var(--ov-error-fg);
+    color: var(--ov-data-red);
   }
 
   .row[data-tone='purple'] .glyph {
-    color: var(--ov-chart-purple);
+    color: var(--ov-data-purple);
   }
 
   .row[data-tone='cyan'] .glyph {
-    color: var(--ov-chart-teal);
+    color: var(--ov-data-cyan);
   }
 
   .row[data-tone='gray'] .glyph {
-    color: var(--ov-fg-muted);
+    color: var(--ov-data-gray);
   }
 
   .label {

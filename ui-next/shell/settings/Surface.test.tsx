@@ -139,7 +139,7 @@ describe('the pages', () => {
     expect(screen.queryByRole('textbox', { name: 'Theme' })).toBeNull();
     const rows = document.querySelectorAll('[data-settings-row]');
     expect([...rows].map((row) => row.getAttribute('data-settings-row'))).toEqual([
-      'appearance.theme', 'appearance.density', 'appearance.textSize', 'appearance.motion',
+      'appearance.themeMode', 'appearance.theme', 'appearance.density', 'appearance.textSize', 'appearance.motion',
       'appearance.windowMaterial', 'appearance.glassStyle', 'appearance.chromeOpacity', 'appearance.contentOpacity', 'appearance.menuOpacity', 'appearance.sheetOpacity',
     ]);
   });

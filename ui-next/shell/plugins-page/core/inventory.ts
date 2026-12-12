@@ -72,6 +72,7 @@ export function installedOf(entry: InventoryEntry): Installed {
     versionIdentity: metadata.version,
     revision: entry.revision,
     installedAt: entry.installedAt ?? '',
+    archiveProvenance: entry.archiveProvenance,
     description: bounded(metadata.description, BOUNDS.description),
     publisher: bounded(metadata.author?.name, BOUNDS.publisher),
     license: bounded(metadata.license, BOUNDS.license),

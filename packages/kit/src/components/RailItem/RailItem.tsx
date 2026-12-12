@@ -1,8 +1,8 @@
 import type { MouseEvent } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { IconName } from '../Icon';
-import { PluginIcon } from '../PluginIcon';
-import type { StatusRole } from '../Status/roles';
+import { isLocalSource } from '../KindTile/KindTile';
+import { PluginIcon, type PluginIconProps } from '../PluginIcon';
 import { tip } from '../TooltipHost';
 import styles from './RailItem.module.css';
 
@@ -14,7 +14,7 @@ export type RailItemProps = {
   /** The item's own image, a path on the window's origin (a plugin's icon), drawn in the same 24 px box. Absent: the glyph. */
   readonly image?: string | undefined;
   /** What has happened to what the item stands for, as a badge on its mark: the mark is never replaced by it. Absent: nothing to say. */
-  readonly status?: StatusRole | undefined;
+  readonly status?: PluginIconProps['status'];
   /** The item whose place is shown: `aria-current`, and the accent fill whether or not the focus is in the rail. */
   readonly current?: boolean | undefined;
   /** What is wrong with what the item stands for, in a sentence of its own: the tip says it under the name, so it is found by hover, by focus and by a screen reader. */
@@ -31,11 +31,13 @@ export type RailItemProps = {
  * Props are closed: no `className`, no `style`; `data-*` passes through.
  */
 export function RailItem({ label, icon, image, status, current, problem, 'aria-haspopup': hasPopup, onClick, ...rest }: RailItemProps) {
+  const imageMask = current === true && isLocalSource(image) ? `url("${image}")` : undefined;
   return (
     <button
       {...dataAttributes({ ...rest, ...tip(problem === undefined ? label : `${label}\n${problem}`, { delay: 0 }) })}
       type="button"
       className={styles.root}
+      style={{ '--_rail-image': imageMask }}
       aria-label={label}
       aria-current={current === true ? 'true' : undefined}
       aria-haspopup={hasPopup}

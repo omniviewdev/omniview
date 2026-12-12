@@ -109,14 +109,14 @@
 
   .mark[data-ov-status='added'] {
     border-color: var(--ov-success-border);
-    background-color: var(--ov-success-bg);
-    color: var(--ov-success-fg);
+    background-color: var(--ov-diff-added-bg);
+    color: var(--ov-diff-added-fg);
   }
 
   .mark[data-ov-status='removed'] {
     border-color: var(--ov-error-border);
-    background-color: var(--ov-error-bg);
-    color: var(--ov-error-fg);
+    background-color: var(--ov-diff-removed-bg);
+    color: var(--ov-diff-removed-fg);
   }
 
   .mark[data-ov-status='changed'] {
@@ -197,11 +197,11 @@
   }
 
   .val[data-ov-side='before'] {
-    background-color: var(--ov-error-bg);
+    background-color: var(--ov-diff-removed-bg);
   }
 
   .val[data-ov-side='after'] {
-    background-color: var(--ov-success-bg);
+    background-color: var(--ov-diff-added-bg);
   }
 
   .rest {
@@ -237,11 +237,11 @@
   }
 
   .count[data-ov-status='added'] {
-    color: var(--ov-success-fg);
+    color: var(--ov-diff-added-fg);
   }
 
   .count[data-ov-status='removed'] {
-    color: var(--ov-error-fg);
+    color: var(--ov-diff-removed-fg);
   }
 
   .count[data-ov-status='changed'] {

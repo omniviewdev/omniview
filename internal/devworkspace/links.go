@@ -274,6 +274,13 @@ func makeLinkPlan(w Workspace) (linkPlan, error) {
 			continue
 		}
 		seen[root] = true
+		only, err := archiveSourceThemeOnly(root)
+		if err != nil {
+			return p, fmt.Errorf("plugin %s metadata: %w", plugin.ID, err)
+		}
+		if only {
+			continue
+		}
 		frontend := root
 		if err := ownedLinkDirectory(w.Root, filepath.Join(root, "ui")); err != nil {
 			return p, err

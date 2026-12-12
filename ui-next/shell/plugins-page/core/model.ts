@@ -131,6 +131,12 @@ function sameInstalled(a: Installed, b: Installed): boolean {
     a.name === b.name &&
     a.versionIdentity === b.versionIdentity &&
     a.revision === b.revision &&
+    a.installedAt === b.installedAt &&
+    a.archiveProvenance?.kind === b.archiveProvenance?.kind &&
+    a.archiveProvenance?.registryID === b.archiveProvenance?.registryID &&
+    a.archiveProvenance?.registryName === b.archiveProvenance?.registryName &&
+    a.archiveProvenance?.registryURL === b.archiveProvenance?.registryURL &&
+    a.archiveProvenance?.verifiedSHA256 === b.archiveProvenance?.verifiedSHA256 &&
     a.declarationsKnown === b.declarationsKnown &&
     a.iconUrl === b.iconUrl &&
     a.description === b.description &&

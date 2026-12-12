@@ -1,35 +1,42 @@
 /*
  * Adapted from omniviewdev/ui `packages/base-ui/src/theme/ThemeProvider.tsx` and `context.ts` at 65bbefb. Carried over:
- * requested versus active resolution with a safe fallback (a theme id the host persisted but the kit no longer has renders
- * the default and says so), and the pre-paint attribute flip. Changed: every axis is controlled by the host through props,
+ * requested versus active resolution with a safe fallback and the pre-paint attribute flip.
+ * Changed: every axis is controlled by the host through props,
  * where the old provider took `initial*` props plus setters; `useTheme()` outside a provider throws instead of returning a
- * silent default; the registry is gone, the kit has nine built-in themes and no runtime registration.
+ * silent default. The catalog owns runtime stylesheets; the provider only reads their metadata and flips attributes.
  */
-import { createContext, useContext, useInsertionEffect, type ReactNode } from 'react';
+import { createContext, useContext, useInsertionEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import {
   DEFAULT_DENSITY,
   DEFAULT_TEXT_SIZE,
   DEFAULT_THEME_ID,
-  THEMES,
   type Density,
   type TextSize,
-  type ThemeSummary,
+  type ThemeScheme,
 } from '../generated/tokenNames';
 import { applyRootAttributes } from './applyRoot';
+import { ThemeCatalog, type ThemeCatalogTheme } from './ThemeCatalog';
 
 export type ThemeState = {
   /** The id the host asked for, as given. */
   readonly requestedThemeId: string;
-  /** The theme that renders: the requested one, or the default when the kit does not have it. */
-  readonly activeTheme: ThemeSummary;
+  /** The theme that renders: the requested one, a matching sibling, or the scheme default. */
+  readonly activeTheme: { readonly id: string; readonly name: string; readonly scheme: ThemeScheme };
   readonly isFallback: boolean;
   readonly density: Density;
   readonly textSize: TextSize;
 };
 
 export type ThemeProviderProps = {
-  /** A theme id. An id the kit does not have renders the default theme; `useTheme().isFallback` tells the difference. */
+  /** Keep the requested ID even when `useTheme().isFallback` reports a substitute. */
   readonly themeId?: string;
+  readonly catalog?: ThemeCatalog | undefined;
+  /** Paint from a separate catalog without exposing its themes to pickers. */
+  readonly previewCatalog?: ThemeCatalog | undefined;
+  /** System preference for the scheme, absent for a fixed theme. */
+  readonly scheme?: ThemeScheme | undefined;
+  /** Prefer an admitted high-contrast sibling in the chosen scheme. */
+  readonly highContrast?: boolean | undefined;
   readonly density?: Density;
   readonly textSize?: TextSize;
   readonly children?: ReactNode;
@@ -37,41 +44,54 @@ export type ThemeProviderProps = {
 
 const ThemeContext = createContext<ThemeState | null>(null);
 
-function resolveTheme(requested: string): { theme: ThemeSummary; isFallback: boolean } {
-  const found = THEMES.find((theme) => theme.id === requested);
-  if (found !== undefined) {
-    return { theme: found, isFallback: false };
-  }
+const builtinCatalog = new ThemeCatalog();
+const CatalogContext = createContext(builtinCatalog);
 
-  const fallback = THEMES.find((theme) => theme.id === DEFAULT_THEME_ID);
-  if (fallback === undefined) {
-    throw new Error(`The default theme "${DEFAULT_THEME_ID}" is missing from the generated themes`);
-  }
-
-  return { theme: fallback, isFallback: true };
+/** The admitted themes available for selection, in picker order. */
+export function useCatalogThemes(): readonly ThemeCatalogTheme[] {
+  const catalog = useContext(CatalogContext);
+  return useSyncExternalStore(catalog.subscribe, catalog.getSnapshot, catalog.getSnapshot);
 }
 
 /**
- * Flips the document to a theme, a density and a text size by attributes on `<html>`; the static stylesheet does the rest, so no
- * part re-renders for a pure CSS change. Mount one provider per document.
+ * Flips the document to a theme, a density and a text size by attributes on `<html>`. Mount only one provider per document.
  */
 export function ThemeProvider({
   themeId = DEFAULT_THEME_ID,
+  catalog = builtinCatalog,
+  previewCatalog,
+  scheme: systemScheme,
+  highContrast,
   density = DEFAULT_DENSITY,
   textSize = DEFAULT_TEXT_SIZE,
   children,
 }: ThemeProviderProps) {
-  const { theme, isFallback } = resolveTheme(themeId);
+  const paintCatalog = previewCatalog ?? catalog;
+  const resolve = () => paintCatalog.resolve(themeId, systemScheme, highContrast);
+  const theme = useSyncExternalStore(paintCatalog.subscribe, resolve, resolve);
+  const { id, name, scheme, base, contrast, revision } = theme;
+  const installed = theme.owner !== undefined;
+  const appliedRevision = useRef(0);
 
-  useInsertionEffect(
-    () => applyRootAttributes(document.documentElement, { theme: theme.id, density, textSize }),
-    [theme.id, density, textSize],
-  );
+  useInsertionEffect(() => applyRootAttributes(paintCatalog.documentRoot ?? document.documentElement, [
+    ['data-ov-theme-base', base ?? null],
+    ['data-ov-theme-contrast', installed ? contrast : null],
+    ['data-ov-theme-revision', installed ? String(++appliedRevision.current) : null],
+  ]), [paintCatalog, base, contrast, installed, revision]);
 
+  useInsertionEffect(() => applyRootAttributes(paintCatalog.documentRoot ?? document.documentElement, [
+    ['data-ov-theme', id],
+    ['data-ov-density', density],
+    ['data-ov-text-size', textSize],
+  ]), [paintCatalog, id, density, textSize]);
+
+  const state = useMemo(() => ({
+    requestedThemeId: themeId, activeTheme: { id, name, scheme }, isFallback: id !== themeId, density, textSize,
+  }), [themeId, id, name, scheme, density, textSize]);
   return (
-    <ThemeContext.Provider value={{ requestedThemeId: themeId, activeTheme: theme, isFallback, density, textSize }}>
-      {children}
-    </ThemeContext.Provider>
+    <CatalogContext.Provider value={catalog}>
+      <ThemeContext.Provider value={state}>{children}</ThemeContext.Provider>
+    </CatalogContext.Provider>
   );
 }
 

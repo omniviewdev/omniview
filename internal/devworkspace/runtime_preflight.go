@@ -98,6 +98,13 @@ func validateRuntimeUIContracts(w Workspace, plan linkPlan) error {
 		if err != nil {
 			return err
 		}
+		only, err := archiveSourceThemeOnly(root)
+		if err != nil {
+			return fmt.Errorf("plugin %s metadata: %w", plugin.ID, err)
+		}
+		if only {
+			continue
+		}
 		frontend := filepath.Join(root, "ui")
 		if _, err := os.Stat(filepath.Join(frontend, "package.json")); os.IsNotExist(err) {
 			frontend = root

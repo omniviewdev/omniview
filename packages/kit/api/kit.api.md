@@ -95,15 +95,22 @@ export type BadgeProps = {
     readonly label: string;
     readonly detail?: string | undefined;
     readonly description?: string | undefined;
-    readonly icon?: IconName | undefined;
-    readonly range?: boolean | undefined;
     readonly count?: number | undefined;
     readonly atLeast?: boolean | undefined;
-    readonly tone?: ChipTone | undefined;
     readonly pulse?: boolean | undefined;
     readonly spin?: boolean | undefined;
     readonly focusable?: boolean | undefined;
-} & DataAttributes;
+} & DataAttributes & ({
+    readonly status?: undefined;
+    readonly tone?: ChipTone | undefined;
+    readonly icon?: IconName | undefined;
+    readonly range?: boolean | undefined;
+} | {
+    readonly status: StatusRole | StatusRefinement;
+    readonly tone?: undefined;
+    readonly icon?: undefined;
+    readonly range?: false | undefined;
+});
 
 // @public
 export function bucketMinutesFor(span: bigint): number;
@@ -390,10 +397,26 @@ export type CollectionTotal = {
 };
 
 // @public (undocumented)
-export type ColorRole = 'bg-window' | 'bg-island' | 'bg-editor' | 'bg-dialog' | 'bg-inline' | 'bg-popup' | 'bg-feedback' | 'fg' | 'fg-muted' | 'fg-secondary' | 'fg-disabled' | 'fg-editor' | 'fg-over-accent' | 'fg-on-data' | 'icon' | 'icon-disabled' | 'icon-active' | 'border-subtle' | 'border-popup' | 'border-control' | 'border-disabled' | 'border-raised' | 'accent' | 'link' | 'selection-active' | 'selection-inactive' | 'tab-bg' | 'tab-border' | 'tab-inactive-bg' | 'tab-inactive-border' | 'segment-bg' | 'segment-border' | 'segment-focused-bg' | 'hover-row' | 'hover-toolbar' | 'pressed' | 'success-fg' | 'warning-fg' | 'error-fg' | 'info-bg' | 'info-border' | 'warning-bg' | 'warning-border' | 'error-bg' | 'error-border' | 'success-bg' | 'success-border' | 'error-control' | 'error-control-inactive' | 'warning-control' | 'warning-control-inactive' | 'progress-track' | 'chart-purple' | 'chart-teal' | 'syntax-keyword' | 'syntax-string' | 'syntax-number' | 'syntax-comment' | 'syntax-function' | 'syntax-key' | 'syntax-type' | 'syntax-variable' | 'syntax-annotation' | 'syntax-operator' | 'icon-info' | 'icon-success' | 'icon-warning' | 'icon-warning-mark' | 'icon-error' | 'icon-chevron' | 'icon-help' | 'brand-orange' | 'brand-green' | 'brand-blue' | 'brand-purple' | 'brand-pink' | 'brand-red' | 'brand-teal' | 'tint-blue' | 'tint-green' | 'tint-amber' | 'tint-red' | 'tint-purple' | 'tint-cyan' | 'tint-gray';
+export type ColorRole = 'bg-window' | 'bg-island' | 'bg-editor' | 'bg-dialog' | 'bg-inline' | 'bg-popup' | 'bg-feedback' | 'fg' | 'fg-muted' | 'fg-secondary' | 'fg-disabled' | 'fg-editor' | 'fg-over-accent' | 'fg-on-data' | 'icon' | 'icon-disabled' | 'icon-active' | 'border-subtle' | 'border-popup' | 'border-control' | 'border-disabled' | 'border-raised' | 'accent' | 'link' | 'selection-active' | 'selection-inactive' | 'tab-bg' | 'tab-border' | 'tab-inactive-bg' | 'tab-inactive-border' | 'segment-bg' | 'segment-border' | 'segment-focused-bg' | 'hover-row' | 'hover-toolbar' | 'pressed' | 'success-fg' | 'warning-fg' | 'error-fg' | 'info-bg' | 'info-border' | 'warning-bg' | 'warning-border' | 'error-bg' | 'error-border' | 'success-bg' | 'success-border' | 'error-control' | 'error-control-inactive' | 'warning-control' | 'warning-control-inactive' | 'progress-track' | 'syntax-keyword' | 'syntax-string' | 'syntax-number' | 'syntax-comment' | 'syntax-function' | 'syntax-key' | 'syntax-type' | 'syntax-variable' | 'syntax-annotation' | 'syntax-operator' | 'icon-info' | 'icon-success' | 'icon-warning' | 'icon-warning-mark' | 'icon-error' | 'icon-chevron' | 'icon-help' | 'brand-orange' | 'brand-green' | 'brand-blue' | 'brand-purple' | 'brand-pink' | 'brand-red' | 'brand-teal' | 'tint-blue' | 'tint-green' | 'tint-amber' | 'tint-red' | 'tint-purple' | 'tint-cyan' | 'tint-gray' | 'focus-ring' | 'focus-ring-inner' | 'terminal-bg' | 'terminal-fg' | 'terminal-cursor' | 'terminal-cursor-accent' | 'terminal-selection' | 'terminal-selection-inactive' | 'ansi-black' | 'ansi-red' | 'ansi-green' | 'ansi-yellow' | 'ansi-blue' | 'ansi-magenta' | 'ansi-cyan' | 'ansi-white' | 'ansi-bright-black' | 'ansi-bright-red' | 'ansi-bright-green' | 'ansi-bright-yellow' | 'ansi-bright-blue' | 'ansi-bright-magenta' | 'ansi-bright-cyan' | 'ansi-bright-white' | 'status-healthy' | 'status-healthy-tint' | 'status-running' | 'status-running-tint' | 'status-progress' | 'status-progress-tint' | 'status-attention' | 'status-attention-tint' | 'status-error' | 'status-error-tint' | 'status-stopped' | 'status-stopped-tint' | 'status-info' | 'status-info-tint' | 'data-blue' | 'data-green' | 'data-amber' | 'data-red' | 'data-purple' | 'data-cyan' | 'data-gray' | 'chart-grid' | 'chart-axis' | 'graph-canvas' | 'graph-canvas-past' | 'graph-edge' | 'graph-edge-weak' | 'graph-ring' | 'graph-selected' | 'diff-added-bg' | 'diff-removed-bg' | 'diff-added-fg' | 'diff-removed-fg' | 'shadow-color';
 
 // @public
 export const compactAge: AgeFormatter;
+
+// Warning: (ae-forgotten-export) The symbol "ThemeDefinition" needs to be exported by the entry point index.d.ts
+//
+// @public (undocumented)
+export type CompiledThemeDefinition = ThemeDefinition & {
+    readonly family: {
+        readonly id: string;
+        readonly name: string;
+    };
+    readonly owner: Exclude<ThemeOwner, string> | {
+        readonly kind: 'plugin';
+        readonly id: string;
+    };
+    readonly parent?: string;
+    readonly missingParent?: string;
+};
 
 // @public
 export function ConfirmDialog(input: ConfirmDialogProps): JSX.Element;
@@ -417,6 +440,7 @@ export type ConfirmSubject = {
     readonly status?: {
         readonly role: StatusRole;
         readonly label: string;
+        readonly refinement?: StatusRefinement | undefined;
     } | undefined;
 };
 
@@ -885,6 +909,11 @@ export type EditorWorkspaceProps = {
     readonly onOpenInSheet?: (() => void) | undefined;
     readonly actions?: ReactNode;
 };
+
+// Warning: (ae-forgotten-export) The symbol "BuiltinThemeDefinition" needs to be exported by the entry point index.d.ts
+//
+// @public (undocumented)
+export type EffectiveThemeDefinition = CompiledThemeDefinition | BuiltinThemeDefinition;
 
 // @public
 export function EmptyBody(input: {
@@ -1905,6 +1934,9 @@ export const isIconName: (name: string) => name is IconName;
 export const isRangePresetValue: (value: unknown) => value is RangePresetValue;
 
 // @public
+export function isStatusRefinement(value: unknown): value is StatusRefinement;
+
+// @public
 export function justBefore(instant: TimeInstant): TimeInstant | undefined;
 
 // @public
@@ -1974,7 +2006,7 @@ export type LevelMeterProps = {
     readonly level: number;
     readonly max: number;
     readonly caption: string;
-    readonly tone?: ChipTone | undefined;
+    readonly tone?: ChipTone | DataColor | undefined;
 } & DataAttributes;
 
 // @public
@@ -2569,6 +2601,7 @@ export type NavListItem = {
         readonly role: StatusRole;
         readonly label: string;
         readonly queued?: boolean | undefined;
+        readonly refinement?: StatusRefinement | undefined;
     } | undefined;
     readonly marks?: readonly IdentityMark[] | undefined;
 };
@@ -2775,6 +2808,7 @@ export type PagedPickerState = {
     readonly id: string;
     readonly label: string;
     readonly role: StatusRole;
+    readonly refinement?: StatusRefinement | undefined;
     readonly queued?: boolean | undefined;
 };
 
@@ -2858,6 +2892,7 @@ export type PageHeaderProps = {
 // @public
 export type PageHeaderState = {
     readonly label: string;
+    readonly refinement?: StatusRefinement | undefined;
 } & (PageHeaderProgressState | PageHeaderStaticState);
 
 // @public
@@ -2938,6 +2973,9 @@ export type PendingVisibleOptions = {
     readonly minVisibleMs?: number | undefined;
 };
 
+// @public (undocumented)
+export type PluginColorRole = `${string}.${string}`;
+
 // Warning: (ae-forgotten-export) The symbol "Mark" needs to be exported by the entry point index.d.ts
 //
 // @public
@@ -2951,7 +2989,7 @@ export type PluginIconProps = {
     readonly size?: PluginIconSize | undefined;
     readonly glyph?: IconSize | undefined;
     readonly tint?: boolean | undefined;
-    readonly status?: StatusRole | undefined;
+    readonly status?: StatusRole | StatusRefinement | undefined;
     readonly label?: string | undefined;
 } & DataAttributes;
 
@@ -2960,6 +2998,33 @@ export type PluginIconSize = 16 | 20 | 24 | 28;
 
 // @public
 export type PluginIconTone = KindTileTone | 'inherit';
+
+// @public
+export type PluginRoleOwner = {
+    readonly id: string;
+    readonly roles: readonly {
+        readonly id: string;
+        readonly description?: string | undefined;
+        readonly derive?: string | undefined;
+        readonly refines?: string | undefined;
+        readonly default?: {
+            readonly dark?: string | undefined;
+            readonly light?: string | undefined;
+        } | null | undefined;
+    }[];
+};
+
+// @public
+export function PluginRoleProvider(input: {
+    readonly owners: readonly PluginRoleOwner[];
+    readonly children?: ReactNode;
+}): JSX.Element;
+
+// @public (undocumented)
+export type PluginRoleValue = {
+    readonly color: string;
+    readonly refinement?: StatusRefinement;
+};
 
 // @public
 export function Popover(input: PopoverProps): JSX.Element;
@@ -3066,7 +3131,7 @@ export type RailItemProps = {
     readonly label: string;
     readonly icon: IconName;
     readonly image?: string | undefined;
-    readonly status?: StatusRole | undefined;
+    readonly status?: PluginIconProps['status'];
     readonly current?: boolean | undefined;
     readonly problem?: string | undefined;
     readonly 'aria-haspopup'?: 'menu' | undefined;
@@ -3304,6 +3369,7 @@ export type ScopePickerProps = {
 export type ScopePickerState = {
     readonly role: StatusRole;
     readonly word: string;
+    readonly refinement?: StatusRefinement | undefined;
 };
 
 // @public
@@ -3550,7 +3616,7 @@ export type SparklineProps = {
 export type SparklineScale = 'zero' | 'fit';
 
 // @public
-export type SparklineTone = 'neutral' | 'info' | 'success' | 'warning' | 'error';
+export type SparklineTone = DataColor | 'neutral' | 'info' | 'success' | 'warning' | 'error';
 
 // @public
 export type SparklineWidth = 48 | 64 | 96;
@@ -3602,6 +3668,17 @@ export function Status(input: StatusProps): string | JSX.Element;
 export type StatusProps = StatusWord & StatusIndicator;
 
 // @public
+export type StatusRefinement = {
+    readonly owner: string;
+    readonly id: string;
+    readonly refines: `status-${StatusRole}`;
+    readonly defaults?: {
+        readonly dark?: string | undefined;
+        readonly light?: string | undefined;
+    } | undefined;
+};
+
+// @public
 export type StatusRole = 'healthy' | 'running' | 'progress' | 'attention' | 'error' | 'stopped' | 'info';
 
 // @public
@@ -3615,6 +3692,7 @@ export type StatusSummaryItem =
         readonly role: StatusRole;
         readonly label: string;
         readonly queued?: boolean | undefined;
+        readonly refinement?: StatusRefinement | undefined;
     };
 }
 /** A bold value and what it counts: "3/3 ready". A `detail` (one sentence) is the tip of the value and its description, for what the value does not say alone (a count of "5+" says a limit cut it). */
@@ -3726,6 +3804,7 @@ export type TabTooltipProps = {
 export type TabTooltipStatus = {
     readonly role: StatusRole;
     readonly label: string;
+    readonly refinement?: StatusRefinement | undefined;
 };
 
 // @public (undocumented)
@@ -3856,7 +3935,115 @@ export type TextTone = 'default' | 'muted';
 export type TextVariant = 'heading' | 'title' | 'body' | 'caption';
 
 // @public (undocumented)
+export type ThemeAdmissionIssue = {
+    readonly code: 'duplicate_id' | 'id_invalid' | 'schema_unsupported' | 'stylesheets_unavailable';
+} | {
+    readonly code: 'color_invalid' | 'role_unknown' | 'role_missing';
+    readonly role: string;
+} | {
+    readonly code: 'metadata_invalid';
+    readonly field: string;
+    readonly role?: string;
+} | {
+    readonly code: 'contrast_failed';
+    readonly report: Readonly<Record<'errors' | 'warnings' | 'info', readonly ThemeContrastDiagnostic[]>>;
+};
+
+// @public
+export class ThemeCatalog {
+    constructor(target?: Document | undefined);
+    // (undocumented)
+    get documentRoot(): HTMLElement | undefined;
+    readonly getDefinition: (id: string) => EffectiveThemeDefinition | undefined;
+    // (undocumented)
+    readonly getSnapshot: () => readonly ThemeCatalogTheme[];
+    static ownerOf(id: string): string | undefined;
+    register(definition: CompiledThemeDefinition, owner: ThemeOwner): () => void;
+    rememberScheme(id: string, scheme: ThemeScheme): void;
+    // Warning: (ae-forgotten-export) The symbol "CompileThemeFamily" needs to be exported by the entry point index.d.ts
+    replace(owner: ThemeOwner, families: readonly CompileThemeFamily[], input?: ThemeCatalogReplacement): ThemeCatalogUpdate;
+    resolve(id: string, scheme?: ThemeScheme, highContrast?: boolean): ThemeCatalogTheme;
+    // (undocumented)
+    readonly subscribe: (listener: () => void) => () => void;
+}
+
+// @public
+export type ThemeCatalogOwnerInput = ThemeCatalogReplacement & {
+    readonly ownerID: string;
+    readonly ownerKind?: string | undefined;
+    readonly families: readonly CompileThemeFamily[];
+};
+
+// @public (undocumented)
+export type ThemeCatalogRefusal = {
+    readonly id: string;
+    readonly owner?: string;
+    readonly issues: readonly (ThemeAdmissionIssue | ThemeCompileError)[];
+};
+
+// @public (undocumented)
+export type ThemeCatalogReplacement = {
+    readonly lifetime?: string | undefined;
+    readonly variantLifetimes?: Readonly<Record<string, string | undefined>>;
+    readonly lastAccepted?: readonly {
+        readonly family: CompileThemeFamily;
+        readonly variants: readonly string[];
+    }[];
+};
+
+// @public (undocumented)
+export type ThemeCatalogTheme = {
+    readonly id: string;
+    readonly name: string;
+    readonly scheme: ThemeScheme;
+    readonly contrast: 'normal' | 'high';
+    readonly material: 'any' | 'opaque-only';
+    readonly base?: string;
+    readonly family?: CompiledThemeDefinition['family'];
+    readonly owner?: string;
+    readonly ownerKind?: 'plugin' | 'user';
+    readonly missingParent?: string;
+    readonly revision: number;
+};
+
+// @public (undocumented)
+export type ThemeCatalogUpdate = {
+    readonly admitted: ReadonlyMap<string, CompiledThemeDefinition>;
+    readonly refusals: readonly ThemeCatalogRefusal[];
+};
+
+// @public (undocumented)
+export type ThemeContrastDiagnostic = {
+    readonly id: string;
+    readonly level: 'error' | 'warning' | 'info';
+    readonly min: number | null;
+    readonly measured: number | null;
+    readonly message: string;
+};
+
+// @public
+export function ThemeGallery(input: ThemeGalleryProps): JSX.Element;
+
+// @public
+export type ThemeGalleryDefinition = Pick<CompiledThemeDefinition, 'scheme' | 'colors'> & {
+    readonly contrast?: CompiledThemeDefinition['contrast'] | undefined;
+    readonly syntaxStyle?: CompiledThemeDefinition['syntaxStyle'] | undefined;
+    readonly presets?: CompiledThemeDefinition['presets'] | undefined;
+};
+
+// @public (undocumented)
+export type ThemeGalleryProps = {
+    readonly definition: ThemeGalleryDefinition;
+    readonly label?: string | undefined;
+} & DataAttributes;
+
+// @public (undocumented)
 export type ThemeId = (typeof THEMES)[number]['id'];
+
+// @public
+export type ThemeOwner = string | {
+    readonly kind: 'user';
+};
 
 // @public
 export function ThemeProvider(input: ThemeProviderProps): JSX.Element;
@@ -3864,6 +4051,10 @@ export function ThemeProvider(input: ThemeProviderProps): JSX.Element;
 // @public (undocumented)
 export type ThemeProviderProps = {
     readonly themeId?: string;
+    readonly catalog?: ThemeCatalog | undefined;
+    readonly previewCatalog?: ThemeCatalog | undefined;
+    readonly scheme?: ThemeScheme | undefined;
+    readonly highContrast?: boolean | undefined;
     readonly density?: Density;
     readonly textSize?: TextSize;
     readonly children?: ReactNode;
@@ -3914,7 +4105,11 @@ export type ThemeScheme = (typeof THEMES)[number]['scheme'];
 // @public (undocumented)
 export type ThemeState = {
     readonly requestedThemeId: string;
-    readonly activeTheme: ThemeSummary;
+    readonly activeTheme: {
+        readonly id: string;
+        readonly name: string;
+        readonly scheme: ThemeScheme;
+    };
     readonly isFallback: boolean;
     readonly density: Density;
     readonly textSize: TextSize;
@@ -4172,7 +4367,7 @@ export type ToggleProps = {
 } & DataAttributes;
 
 // @public (undocumented)
-export type TokenName = '--ov-font-ui' | '--ov-font-code' | '--ov-font-features' | '--ov-text-scale' | '--ov-fs-12' | '--ov-fs-13' | '--ov-fs-16' | '--ov-fs-18' | '--ov-lh-16' | '--ov-lh-18' | '--ov-lh-20' | '--ov-lh-24' | '--ov-spacing-2' | '--ov-spacing-4' | '--ov-spacing-6' | '--ov-spacing-8' | '--ov-spacing-12' | '--ov-spacing-16' | '--ov-spacing-20' | '--ov-spacing-24' | '--ov-radius-mark' | '--ov-radius-control' | '--ov-radius-tab' | '--ov-radius-popup' | '--ov-radius-island' | '--ov-control-height' | '--ov-shadow-tooltip' | '--ov-shadow-popup' | '--ov-row-height' | '--ov-row-pad' | '--ov-row-target' | '--ov-table-metadata-height' | '--ov-table-header-height' | '--ov-bg-window' | '--ov-bg-island' | '--ov-bg-editor' | '--ov-bg-dialog' | '--ov-bg-inline' | '--ov-bg-popup' | '--ov-bg-feedback' | '--ov-fg' | '--ov-fg-muted' | '--ov-fg-secondary' | '--ov-fg-disabled' | '--ov-fg-editor' | '--ov-fg-over-accent' | '--ov-fg-on-data' | '--ov-icon' | '--ov-icon-disabled' | '--ov-icon-active' | '--ov-border-subtle' | '--ov-border-popup' | '--ov-border-control' | '--ov-border-disabled' | '--ov-border-raised' | '--ov-accent' | '--ov-link' | '--ov-selection-active' | '--ov-selection-inactive' | '--ov-tab-bg' | '--ov-tab-border' | '--ov-tab-inactive-bg' | '--ov-tab-inactive-border' | '--ov-segment-bg' | '--ov-segment-border' | '--ov-segment-focused-bg' | '--ov-hover-row' | '--ov-hover-toolbar' | '--ov-pressed' | '--ov-success-fg' | '--ov-warning-fg' | '--ov-error-fg' | '--ov-info-bg' | '--ov-info-border' | '--ov-warning-bg' | '--ov-warning-border' | '--ov-error-bg' | '--ov-error-border' | '--ov-success-bg' | '--ov-success-border' | '--ov-error-control' | '--ov-error-control-inactive' | '--ov-warning-control' | '--ov-warning-control-inactive' | '--ov-progress-track' | '--ov-chart-purple' | '--ov-chart-teal' | '--ov-syntax-keyword' | '--ov-syntax-string' | '--ov-syntax-number' | '--ov-syntax-comment' | '--ov-syntax-function' | '--ov-syntax-key' | '--ov-syntax-type' | '--ov-syntax-variable' | '--ov-syntax-annotation' | '--ov-syntax-operator' | '--ov-icon-info' | '--ov-icon-success' | '--ov-icon-warning' | '--ov-icon-warning-mark' | '--ov-icon-error' | '--ov-icon-chevron' | '--ov-icon-help' | '--ov-brand-orange' | '--ov-brand-green' | '--ov-brand-blue' | '--ov-brand-purple' | '--ov-brand-pink' | '--ov-brand-red' | '--ov-brand-teal' | '--ov-tint-blue' | '--ov-tint-green' | '--ov-tint-amber' | '--ov-tint-red' | '--ov-tint-purple' | '--ov-tint-cyan' | '--ov-tint-gray' | '--ov-surface-backdrop' | '--ov-surface-chrome' | '--ov-surface-content' | '--ov-surface-menu' | '--ov-surface-sheet' | '--ov-surface-sheet-raised';
+export type TokenName = '--ov-font-ui' | '--ov-font-code' | '--ov-font-features' | '--ov-text-scale' | '--ov-fs-12' | '--ov-fs-13' | '--ov-fs-16' | '--ov-fs-18' | '--ov-lh-16' | '--ov-lh-18' | '--ov-lh-20' | '--ov-lh-24' | '--ov-spacing-2' | '--ov-spacing-4' | '--ov-spacing-6' | '--ov-spacing-8' | '--ov-spacing-12' | '--ov-spacing-16' | '--ov-spacing-20' | '--ov-spacing-24' | '--ov-radius-mark' | '--ov-radius-control' | '--ov-radius-tab' | '--ov-radius-popup' | '--ov-radius-island' | '--ov-control-height' | '--ov-shadow-tooltip' | '--ov-shadow-popup' | '--ov-row-height' | '--ov-row-pad' | '--ov-row-target' | '--ov-table-metadata-height' | '--ov-table-header-height' | '--ov-bg-window' | '--ov-bg-island' | '--ov-bg-editor' | '--ov-bg-dialog' | '--ov-bg-inline' | '--ov-bg-popup' | '--ov-bg-feedback' | '--ov-fg' | '--ov-fg-muted' | '--ov-fg-secondary' | '--ov-fg-disabled' | '--ov-fg-editor' | '--ov-fg-over-accent' | '--ov-fg-on-data' | '--ov-icon' | '--ov-icon-disabled' | '--ov-icon-active' | '--ov-border-subtle' | '--ov-border-popup' | '--ov-border-control' | '--ov-border-disabled' | '--ov-border-raised' | '--ov-accent' | '--ov-link' | '--ov-selection-active' | '--ov-selection-inactive' | '--ov-tab-bg' | '--ov-tab-border' | '--ov-tab-inactive-bg' | '--ov-tab-inactive-border' | '--ov-segment-bg' | '--ov-segment-border' | '--ov-segment-focused-bg' | '--ov-hover-row' | '--ov-hover-toolbar' | '--ov-pressed' | '--ov-success-fg' | '--ov-warning-fg' | '--ov-error-fg' | '--ov-info-bg' | '--ov-info-border' | '--ov-warning-bg' | '--ov-warning-border' | '--ov-error-bg' | '--ov-error-border' | '--ov-success-bg' | '--ov-success-border' | '--ov-error-control' | '--ov-error-control-inactive' | '--ov-warning-control' | '--ov-warning-control-inactive' | '--ov-progress-track' | '--ov-syntax-keyword' | '--ov-syntax-string' | '--ov-syntax-number' | '--ov-syntax-comment' | '--ov-syntax-function' | '--ov-syntax-key' | '--ov-syntax-type' | '--ov-syntax-variable' | '--ov-syntax-annotation' | '--ov-syntax-operator' | '--ov-icon-info' | '--ov-icon-success' | '--ov-icon-warning' | '--ov-icon-warning-mark' | '--ov-icon-error' | '--ov-icon-chevron' | '--ov-icon-help' | '--ov-brand-orange' | '--ov-brand-green' | '--ov-brand-blue' | '--ov-brand-purple' | '--ov-brand-pink' | '--ov-brand-red' | '--ov-brand-teal' | '--ov-tint-blue' | '--ov-tint-green' | '--ov-tint-amber' | '--ov-tint-red' | '--ov-tint-purple' | '--ov-tint-cyan' | '--ov-tint-gray' | '--ov-focus-ring' | '--ov-focus-ring-inner' | '--ov-terminal-bg' | '--ov-terminal-fg' | '--ov-terminal-cursor' | '--ov-terminal-cursor-accent' | '--ov-terminal-selection' | '--ov-terminal-selection-inactive' | '--ov-ansi-black' | '--ov-ansi-red' | '--ov-ansi-green' | '--ov-ansi-yellow' | '--ov-ansi-blue' | '--ov-ansi-magenta' | '--ov-ansi-cyan' | '--ov-ansi-white' | '--ov-ansi-bright-black' | '--ov-ansi-bright-red' | '--ov-ansi-bright-green' | '--ov-ansi-bright-yellow' | '--ov-ansi-bright-blue' | '--ov-ansi-bright-magenta' | '--ov-ansi-bright-cyan' | '--ov-ansi-bright-white' | '--ov-status-healthy' | '--ov-status-healthy-tint' | '--ov-status-running' | '--ov-status-running-tint' | '--ov-status-progress' | '--ov-status-progress-tint' | '--ov-status-attention' | '--ov-status-attention-tint' | '--ov-status-error' | '--ov-status-error-tint' | '--ov-status-stopped' | '--ov-status-stopped-tint' | '--ov-status-info' | '--ov-status-info-tint' | '--ov-data-blue' | '--ov-data-green' | '--ov-data-amber' | '--ov-data-red' | '--ov-data-purple' | '--ov-data-cyan' | '--ov-data-gray' | '--ov-chart-grid' | '--ov-chart-axis' | '--ov-graph-canvas' | '--ov-graph-canvas-past' | '--ov-graph-edge' | '--ov-graph-edge-weak' | '--ov-graph-ring' | '--ov-graph-selected' | '--ov-diff-added-bg' | '--ov-diff-removed-bg' | '--ov-diff-added-fg' | '--ov-diff-removed-fg' | '--ov-shadow-color' | '--ov-surface-backdrop' | '--ov-surface-chrome' | '--ov-surface-content' | '--ov-surface-menu' | '--ov-surface-sheet' | '--ov-surface-sheet-raised';
 
 // @public
 export function tokenVar<Name extends TokenName>(name: Name): `var(${Name})`;
@@ -4216,6 +4411,9 @@ export function undatedChangeTimes(pages: readonly AxisChangePage[]): readonly b
 export function useAge(value: string | number | Date | null | undefined, formatter: AgeFormatter): string;
 
 // @public
+export function useCatalogThemes(): readonly ThemeCatalogTheme[];
+
+// @public
 export const useField: () => FieldContextValue | undefined;
 
 // @public
@@ -4226,6 +4424,9 @@ export function useMenu(definition: MenuDefinition, revision?: unknown): string;
 
 // @public
 export function usePendingVisible(pending: boolean | PendingSource, input?: PendingVisibleOptions): boolean;
+
+// @public
+export function usePluginRole(owner: string, id: string): PluginRoleValue | undefined;
 
 // @public
 export function useScopePicker(picker: ScopePickerModel, onOpen?: () => void): ScopePickerControl;
@@ -4317,7 +4518,8 @@ export type ZoneToggleProps = {
 
 // Warnings were encountered during analysis:
 //
-// dist/components/TableFit/sample.d.ts:14:5 - (ae-forgotten-export) The symbol "FitFont" needs to be exported by the entry point index.d.ts
+// dist/types/src/components/TableFit/sample.d.ts:14:5 - (ae-forgotten-export) The symbol "FitFont" needs to be exported by the entry point index.d.ts
+// dist/types/src/theme/ThemeCatalog.d.ts:25:5 - (ae-forgotten-export) The symbol "ThemeCompileError" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

@@ -229,10 +229,10 @@ static OSStatus takeData(CFTypeRef result, void *out, size_t capacity, size_t *l
 	return status;
 }
 
-// keychainAdd makes the item, with SecItemAdd alone: an item of the name that is there is errSecDuplicateItem, and nothing is
-// replaced or updated. The copy of the secret that this makes is zeroed before it is released.
+// keychainAdd only replaces an existing item when asked to rotate a registry
+// token. Credential keys always use add alone. Wipe the copy of the secret.
 static OSStatus keychainAdd(const char *override, const char *service, const char *account, const char *label, const void *secret,
-                            size_t secretLength) {
+                            size_t secretLength, Boolean replace) {
 	SecKeychainRef keychain = NULL;
 	SecKeychainStatus flags = 0;
 	CFMutableDictionaryRef query = NULL;
@@ -258,6 +258,19 @@ static OSStatus keychainAdd(const char *override, const char *service, const cha
 		goto done;
 	}
 	status = itemAdd(query, NULL);
+	if (replace && status == errSecDuplicateItem) {
+		CFRelease(query);
+		query = searchQuery(service, account, keychain);
+		CFMutableDictionaryRef update =
+			CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+		if (query != NULL && update != NULL) {
+			CFDictionarySetValue(update, kSecValueData, data);
+			status = SecItemUpdate(query, update);
+		} else {
+			status = errSecAllocate;
+		}
+		if (update != NULL) CFRelease(update);
+	}
 done:
 	if (data != NULL) {
 		if (CFDataGetLength(data) > 0) {
@@ -638,6 +651,10 @@ func cString(s string) (*C.char, func()) {
 }
 
 func (s systemKeychain) add(item keychainItem, secret []byte, interactive bool) int32 {
+	return s.write(item, secret, interactive, false)
+}
+
+func (s systemKeychain) write(item keychainItem, secret []byte, interactive, replace bool) int32 {
 	if len(secret) == 0 {
 		return int32(C.errSecParam)
 	}
@@ -649,8 +666,12 @@ func (s systemKeychain) add(item keychainItem, secret []byte, interactive bool) 
 	defer freeAccount()
 	label, freeLabel := cString(item.label)
 	defer freeLabel()
+	var update C.Boolean
+	if replace {
+		update = 1
+	}
 	return s.guarded(interactive, func() int32 {
-		return int32(C.keychainAdd(path, service, account, label, unsafe.Pointer(&secret[0]), C.size_t(len(secret))))
+		return int32(C.keychainAdd(path, service, account, label, unsafe.Pointer(&secret[0]), C.size_t(len(secret)), update))
 	})
 }
 

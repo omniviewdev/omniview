@@ -175,7 +175,7 @@ async function buildBundle(id, variant, directory, rail) {
     root: here,
     configFile: false,
     logLevel: 'warn',
-    define: { FIXTURE_RAIL: JSON.stringify(rail ?? null) },
+    define: { FIXTURE_PLUGIN_ID: JSON.stringify(id), FIXTURE_RAIL: JSON.stringify(rail ?? null) },
     plugins: [
       virtualOldEntry(),
       react({ babel: { plugins: [['babel-plugin-react-compiler', { target: '19' }]] } }),
@@ -360,7 +360,7 @@ async function install(root, id, { variant, name, rail }, binary, served) {
   const directory = path.join(root, id);
   await rm(directory, { recursive: true, force: true });
   await mkdir(path.join(directory, 'assets'), { recursive: true });
-  await writeFile(path.join(directory, 'plugin.yaml'), manifestOf(id, name, binary !== undefined, served));
+  await writeFile(path.join(directory, 'plugin.yaml'), manifestOf(id, name, binary !== undefined, served, variant === 'ok' || variant === 'duplicate'));
   if (binary !== undefined) {
     await mkdir(path.join(directory, 'bin'), { recursive: true });
     await copyFile(binary, path.join(directory, 'bin', 'plugin'));

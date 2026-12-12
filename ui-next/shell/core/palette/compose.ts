@@ -6,7 +6,7 @@ import { rank, type RankSource } from './rank';
 import { AVAILABLE, candidateOf, ownRow, rowFor, type Cand, type Owner } from './results';
 import type { Answer } from './runner';
 import type { SyncReport } from './status';
-import { ACTIONS, LIMITS, RECENT, SUGGEST, type Availability, type Candidate, type Chip, type Description, type ErrorHook, type Note, type PaletteKind, type Provider, type Recent, type Route, type Row, type Section, type SearchScope, type SectionRef } from './types';
+import { ACTIONS, LIMITS, RECENT, SUGGEST, type Availability, type Candidate, type Chip, type Description, type ErrorHook, type Note, type PaletteKind, type PalettePicker, type Provider, type Recent, type Route, type Row, type Section, type SearchScope, type SectionRef } from './types';
 
 // The list: what each provider offers, ranked, grouped, ordered and bounded (ch16 S68, S73, SE1). Static providers answer in the same call; what asynchronous providers said comes in as
 // answers. Nothing here keeps state: the store gives it the world and gets sections back, and what is expensive (ranking ten thousand candidates) is a function of the query, the kind and
@@ -330,6 +330,30 @@ export type Arranged = { readonly sections: readonly Section[]; readonly note: N
 type Draft = { id: string; title: string; rows: Row[]; more: number; to: Section['to']; source: string | undefined };
 
 export const canPreselect = (row: Row): boolean => !row.inert && row.availability.state !== 'unavailable';
+
+const PICKER_OWNER: Owner = { provider: 'host:picker', plugin: 'host', section: 'picker' };
+
+/** A picker only ranks its own choices, with no results or fallback suggestions from other sources. */
+export function composePicker(picker: PalettePicker, words: readonly string[], seam: Seam) {
+  const candidates = picker.choices();
+  const rows: Row[] = [];
+  let initial: Row | undefined;
+  const add = (candidate: Candidate, score: number) => {
+    const cand = candidateOf(candidate, PICKER_OWNER);
+    if (cand === undefined) return;
+
+    const row = rowFor(cand, { section: PICKER_OWNER.section, words, availability: seam.availability, inert: false, score });
+    rows.push(row);
+    if (cand.id === picker.initial && canPreselect(row)) initial = row;
+  };
+  if (words.length === 0) {
+    for (const candidate of candidates) add(candidate, 0);
+  } else {
+    const { hits } = rank([{ owner: PICKER_OWNER.provider, candidates }], words, candidates.length);
+    for (const { candidate, score } of hits) add(candidate, score);
+  }
+  return { rows: Object.freeze(rows), initial };
+}
 
 type Lane = { readonly order: number; readonly rows: readonly Row[]; at: number; next: Row | undefined };
 

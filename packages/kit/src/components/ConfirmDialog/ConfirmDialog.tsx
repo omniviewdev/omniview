@@ -5,7 +5,7 @@ import { Field } from '../Field';
 import { FormActions } from '../FormActions';
 import { Icon, type IconName } from '../Icon';
 import { Sheet } from '../Sheet';
-import { Status, type StatusRole } from '../Status';
+import { Status, type StatusRefinement, type StatusRole } from '../Status';
 import { TextInput } from '../TextInput';
 import styles from './ConfirmDialog.module.css';
 
@@ -18,7 +18,7 @@ export type ConfirmSubject = {
   /** More about it, after the kind in the same line: "Region 1 · production". */
   readonly meta?: string | undefined;
   /** Its state, at the end of the row, in the platform's own word. */
-  readonly status?: { readonly role: StatusRole; readonly label: string } | undefined;
+  readonly status?: { readonly role: StatusRole; readonly label: string; readonly refinement?: StatusRefinement | undefined } | undefined;
 };
 
 type ConfirmBase = {
@@ -113,7 +113,7 @@ export function ConfirmDialog({ title, icon, subject, tier, message, confirmLabe
               <strong className={styles.name}>{subject.name}</strong>
               {kindLine === '' ? null : <span className={styles.kind}>{kindLine}</span>}
             </div>
-            {subject.status === undefined ? null : <Status role={subject.status.role}>{subject.status.label}</Status>}
+            {subject.status === undefined ? null : <Status role={subject.status.role} refinement={subject.status.refinement}>{subject.status.label}</Status>}
           </div>
         )}
         <p id={messageId} className={styles.message} data-ov-part="message">

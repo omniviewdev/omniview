@@ -517,7 +517,7 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
                       <Label text={row.option.label} ranges={row.ranges} />
                     </span>{' '}
                     <span className={styles.state} data-ov-scope-picker="state">
-                      <Status role={row.option.state.role}>{row.option.state.word}</Status>
+                      <Status role={row.option.state.role} refinement={row.option.state.refinement}>{row.option.state.word}</Status>
                     </span>
                   </>
                 ) : (

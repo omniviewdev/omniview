@@ -1,3 +1,4 @@
+import type { PluginRoleOwner } from '@omniviewdev/kit';
 import { Browser } from '@omniviewdev/runtime/runtime';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { useContext } from 'react';
@@ -19,13 +20,13 @@ import type { WindowScopes } from './windowScopes';
 // find the terminals the window left, and to attach one again, through those channels. The host is drawn once all three have been read, so that the terminals the window left are found from the first frame. Everything outside
 // the screen is what the test says: the host's window service is a map of slots, the loader of the channels is a promise the test settles, and the host component records the props it was given.
 
-type Inventory = { readonly plugins: readonly unknown[]; readonly withoutPage?: readonly string[]; readonly state: 'ready' | 'loading' | 'failed'; readonly retry: () => void };
+type Inventory = { readonly plugins: readonly unknown[]; readonly withoutPage?: readonly string[]; readonly roleOwners: readonly PluginRoleOwner[]; readonly state: 'ready' | 'loading' | 'failed'; readonly retry: () => void };
 
 /** What the host is given, as far as these tests read it. */
 type Given = { readonly terminals?: TerminalsOptions | undefined; readonly networker?: PortForwardNetwork | undefined; readonly plugins?: PluginStore; readonly openSettingsWindow?: ((target?: string) => Promise<unknown>) | undefined; readonly scopes?: WindowScopes | undefined; readonly rail?: RailControls | undefined };
 
 const world = vi.hoisted(() => {
-  const inventory: Inventory = { plugins: [], state: 'ready', retry: () => undefined };
+  const inventory: Inventory = { plugins: [], roleOwners: [], state: 'ready', retry: () => undefined };
   return {
     /** The slots of the window, as the host's window service keeps them. */
     slots: new Map<string, string>(),
@@ -130,7 +131,7 @@ afterEach(() => {
   world.given.length = 0;
   vi.useRealTimers();
   world.authority = undefined;
-  world.inventory = { plugins: [], state: 'ready', retry: () => undefined };
+  world.inventory = { plugins: [], roleOwners: [], state: 'ready', retry: () => undefined };
 });
 
 /** What the host was given when it was drawn last. */
@@ -407,14 +408,14 @@ describe('the closed events the screen gives the host\'s count of forwards (PF2)
 describe('the plugins the screen holds for the window', () => {
   it('forgets one the host says has no page: a plugin asked for a page before the host knew it had none is not one that did not load (EX2b)', async () => {
     // A route-less contributor linked to its source tree, while its dev server was down: the host listed it with no word of a page, and the window held it as one that did not start.
-    world.inventory = { plugins: [{ id: 'acme', name: 'Acme', dev: true, failed: true }], state: 'ready', retry: () => undefined };
+    world.inventory = { ...world.inventory, plugins: [{ id: 'acme', name: 'Acme', dev: true, failed: true }] };
     const view = render(<PluginHostScreen />);
     await waitFor(() => {
       expect(drawn()?.plugins?.getSnapshot().map((held) => held.id)).toEqual(['acme']);
     });
 
     // The dev server answers: the plugin has no page of its own.
-    world.inventory = { plugins: [], withoutPage: ['acme'], state: 'ready', retry: () => undefined };
+    world.inventory = { ...world.inventory, plugins: [], withoutPage: ['acme'] };
     view.rerender(<PluginHostScreen />);
 
     expect(drawn()?.plugins?.getSnapshot()).toEqual([]);

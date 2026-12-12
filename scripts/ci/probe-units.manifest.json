@@ -1,4 +1,12 @@
 {
+  "packages/kit/probes/theme-gallery-probe.mjs": {
+    "probe": true,
+    "controls": ["unpainted-axis"]
+  },
+  "packages/kit/probes/theme-surface-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
   "packages/kit/probes/editor-presentation-probe.mjs": {
     "probe": true,
     "controls": []

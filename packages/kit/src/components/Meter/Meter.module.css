@@ -63,11 +63,9 @@
     border-radius: var(--ov-radius-mark);
   }
 
-  /* An amount: its place and its length are data (the share of the track, in percent). Its fill and the ink of a word on it are two private properties that the tone sets. The part is a size container,
-     so that a word in it is shown only while the part is wide enough for it. */
+  /* An amount: its place and its length are data (the share of the track, in percent). The part is a size container, so it shows a word only while the part is wide enough for it. */
   .part {
-    --_fill: var(--ov-accent);
-    --_ink: var(--ov-fg-over-accent);
+    --_fill: var(--ov-data-blue);
 
     position: absolute;
     inset-block: 0;
@@ -78,7 +76,7 @@
     inline-size: calc(var(--_size, 0) * 1%);
     container-type: inline-size;
     background-color: var(--_fill);
-    color: var(--_ink);
+    color: var(--ov-fg-on-data);
   }
 
   /* A part that has no length draws nothing, not even its edge. */
@@ -93,67 +91,57 @@
 
   .part[data-ov-tone='success'] {
     --_fill: var(--ov-success-fg);
-    --_ink: var(--ov-fg-on-data);
   }
 
   .part[data-ov-tone='warning'] {
     --_fill: var(--ov-warning-fg);
-    --_ink: var(--ov-fg-on-data);
   }
 
   .part[data-ov-tone='error'] {
     --_fill: var(--ov-error-fg);
-    --_ink: var(--ov-fg-on-data);
   }
 
-  .part[data-ov-tone='info'],
-  .part[data-ov-tone='blue'] {
+  .part[data-ov-tone='info'] {
     --_fill: var(--ov-link);
-    --_ink: var(--ov-fg-on-data);
   }
 
   .part[data-ov-tone='muted'] {
     --_fill: var(--ov-fg-secondary);
-    --_ink: var(--ov-fg-on-data);
   }
 
-  .part[data-ov-tone='neutral'],
-  .part[data-ov-tone='gray'] {
+  .part[data-ov-tone='neutral'] {
     --_fill: var(--ov-fg-muted);
-    --_ink: var(--ov-fg-on-data);
   }
 
   .part[data-ov-tone='green'] {
-    --_fill: var(--ov-success-fg);
-    --_ink: var(--ov-fg-on-data);
+    --_fill: var(--ov-data-green);
   }
 
   .part[data-ov-tone='amber'] {
-    --_fill: var(--ov-warning-fg);
-    --_ink: var(--ov-fg-on-data);
+    --_fill: var(--ov-data-amber);
   }
 
   .part[data-ov-tone='red'] {
-    --_fill: var(--ov-error-fg);
-    --_ink: var(--ov-fg-on-data);
+    --_fill: var(--ov-data-red);
   }
 
   .part[data-ov-tone='purple'] {
-    --_fill: var(--ov-chart-purple);
-    --_ink: var(--ov-fg-on-data);
+    --_fill: var(--ov-data-purple);
   }
 
   .part[data-ov-tone='cyan'] {
-    --_fill: var(--ov-chart-teal);
-    --_ink: var(--ov-fg-on-data);
+    --_fill: var(--ov-data-cyan);
+  }
+
+  .part[data-ov-tone='gray'] {
+    --_fill: var(--ov-data-gray);
   }
 
   /* An amount that is derived or assumed is stripes of its colour on the bare track, so that it never reads as a stated one. */
   .part[data-ov-hatch='true'] {
-    --_ink: var(--ov-fg);
-
     background-color: transparent;
     background-image: repeating-linear-gradient(135deg, var(--_fill) 0 2px, transparent 2px 5px);
+    color: var(--ov-fg);
   }
 
   /* The word of a part: 12/16 on one line, cut at its end, and gone when the part is narrower than a glyph and its edges. */

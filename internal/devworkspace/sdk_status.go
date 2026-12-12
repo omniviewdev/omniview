@@ -3,6 +3,7 @@ package devworkspace
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -10,6 +11,9 @@ import (
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsdk"
+	"github.com/omniviewdev/omniview/internal/themepack"
+	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
+	"gopkg.in/yaml.v3"
 )
 
 // Verification labels of one SDK consumer. A declared requirement is never
@@ -95,6 +99,12 @@ func worktreeModuleFiles(w Workspace) moduleFileSource {
 				return files, false, nil
 			}
 			root := filepath.Join(w.Root, repository.Directory)
+			if id != "omniview" {
+				only, err := archiveSourceThemeOnly(root)
+				if err != nil || only {
+					return files, false, err
+				}
+			}
 			data, err := os.ReadFile(filepath.Join(root, "go.mod"))
 			if errors.Is(err, fs.ErrNotExist) {
 				return files, false, nil
@@ -128,7 +138,7 @@ func committedModuleFiles(manifest devcontract.WorkspaceManifest, sources map[st
 			if repository.ID != id || !ok {
 				continue
 			}
-			listing, err := git(ctx, source.CommonDir, "", "ls-tree", "--name-only", repository.BaseCommit, "--", "go.mod", "go.sum", "vendor")
+			listing, err := git(ctx, source.CommonDir, "", "ls-tree", "--name-only", repository.BaseCommit, "--", "go.mod", "go.sum", "vendor", "plugin.yaml")
 			if err != nil {
 				return files, false, err
 			}
@@ -138,6 +148,19 @@ func committedModuleFiles(manifest devcontract.WorkspaceManifest, sources map[st
 			}
 			if !present["go.mod"] {
 				return files, false, nil
+			}
+			if id != "omniview" && present["plugin.yaml"] {
+				data, err := git(ctx, source.CommonDir, "", "show", repository.BaseCommit+":plugin.yaml")
+				if err != nil {
+					return files, false, err
+				}
+				var meta sdkconfig.PluginMeta
+				if err := yaml.Unmarshal([]byte(data), &meta); err != nil {
+					return files, false, fmt.Errorf("%s plugin.yaml: %w", id, err)
+				}
+				if themepack.IsDataOnly(meta) {
+					return files, false, nil
+				}
 			}
 			mod, err := git(ctx, source.CommonDir, "", "show", repository.BaseCommit+":go.mod")
 			if err != nil {

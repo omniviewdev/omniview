@@ -156,6 +156,7 @@
   .item:focus,
   .item[aria-current='page']:focus {
     background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none);
   }
 
   .result:focus-visible,

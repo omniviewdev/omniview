@@ -59,6 +59,10 @@
     line-height: var(--ov-lh-16);
   }
 
+  .frame[data-picker] {
+    grid-template-rows: 40px 0 minmax(0, 1fr) 0 33px;
+  }
+
   /* Said by assistive technology and never drawn: the dialog's name and the live region. */
   .hidden {
     position: absolute;
@@ -376,6 +380,7 @@
     --_sub: var(--ov-fg-editor);
 
     background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none);
   }
 
   /* Unavailable (S65): dimmed and still in the arrow order. Active, it keeps the retained-selection fill and a muted text, so its label stays legible while its reason is in the footer. */

@@ -18,6 +18,8 @@ import (
 	"strings"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
+	"github.com/omniviewdev/omniview/internal/themepack"
+	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 	"gopkg.in/yaml.v3"
 )
 
@@ -176,6 +178,9 @@ func readInputUpTo(w devcontract.ResolvedWorkspace, s *sourceSet, path string, l
 	}
 	if e != nil && !os.IsNotExist(e) {
 		return nil, refusal("cannot read source input %s", filepath.ToSlash(rel))
+	}
+	if s == nil {
+		return raw, nil
 	}
 	fingerprint := "absent"
 	if e == nil {
@@ -346,6 +351,28 @@ func workspaceOwner(dir string, configs map[string]map[string]any) string {
 	}
 }
 
+func themeOnlyRepository(w devcontract.ResolvedWorkspace, sources *sourceSet, repo string) (bool, error) {
+	path := filepath.Join(repo, "plugin.yaml")
+	info, err := os.Lstat(path)
+	if err == nil && !info.Mode().IsRegular() {
+		return false, refusal("plugin manifest must be a regular file at %s", relative(w.Root, path))
+	}
+	data, err := readInputUpTo(w, nil, path, themepack.MaxFileSize)
+	if err != nil {
+		return false, refusal("cannot read plugin manifest at %s: %v", relative(w.Root, path), err)
+	}
+	var projection sdkconfig.PluginMeta
+	if err := yaml.Unmarshal(data, &projection); err != nil {
+		return false, refusal("cannot decode plugin manifest at %s: %v", relative(w.Root, path), err)
+	}
+	if !themepack.IsDataOnly(projection) {
+		return false, nil
+	}
+	// Track the classification, not branding or family edits that do not affect pnpm.
+	sources.hashes[relative(w.Root, path)] = "theme-only"
+	return true, nil
+}
+
 func discover(w devcontract.ResolvedWorkspace, roots []Root) (sourceSet, error) {
 	sources := sourceSet{
 		manifests: map[string]map[string]any{},
@@ -372,19 +399,31 @@ func discover(w devcontract.ResolvedWorkspace, roots []Root) (sourceSet, error) 
 	}
 	selected := map[string]bool{}
 	pluginRepos := map[string]bool{}
+	dataOnlyRepos := map[string]bool{}
 	rootMap := map[string]Root{}
 	for _, plugin := range w.Manifest.Plugins {
 		repo, err := w.RepositoryPath(plugin.RepositoryID)
 		if err != nil {
 			return sources, err
 		}
-		selected[repo] = true
-		pluginRepos[repo] = true
+		only, err := themeOnlyRepository(w, &sources, repo)
+		if err != nil {
+			return sources, err
+		}
+		if only {
+			dataOnlyRepos[repo] = true
+		} else {
+			selected[repo] = true
+			pluginRepos[repo] = true
+		}
 	}
 	for _, root := range roots {
 		repo, err := repository(w, root.Path)
 		if err != nil {
 			return sources, err
+		}
+		if dataOnlyRepos[repo] {
+			return sources, refusal("selected JavaScript root belongs to a theme-only plugin")
 		}
 		if root.Version != Version {
 			return sources, refusal("selected roots require exact pnpm@%s", Version)

@@ -1,0 +1,57 @@
+name: Theme gallery preview
+
+on:
+  schedule:
+    - cron: '31 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Installed theme preview (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOWORK: 'off'
+      CGO_ENABLED: '0'
+      # Multi-arch Playwright 1.64.1 Noble image. Pin browser, system libraries, and fallback fonts together.
+      PREVIEW_IMAGE: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .tool-versions
+      - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          version: 12.14.0
+          node-version-file: 'false'
+          install: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27'
+      - name: Check the embedded gallery against kit source
+        run: |
+          pnpm install --filter @omniviewdev/kit --frozen-lockfile --ignore-scripts
+          node packages/kit/scripts/render-theme-preview.mjs internal/themeauthor/cli/internal/preview/assets/gallery.html.gz --check
+      - name: Build the developer CLI and prepare proof inputs
+        run: |
+          proof="$RUNNER_TEMP/theme-preview-proof"
+          mkdir -p "$proof" "$RUNNER_TEMP/theme-preview-png"
+          go build -tags server -trimpath -o "$proof/omniview-dev" ./cmd/omniview-dev
+          go build -trimpath -o "$proof/theme-preview-check" ./scripts/ci/theme-preview
+          cp scripts/ci/theme-preview/{smoke.sh,proof.theme.json} "$proof/"
+      - name: Render and validate PNGs without checkout access or network
+        run: |
+          docker run --rm --init --network none --read-only --tmpfs /tmp:exec \
+            --mount "type=bind,src=$RUNNER_TEMP/theme-preview-proof,dst=/proof,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/theme-preview-png,dst=/output" \
+            --workdir /tmp "$PREVIEW_IMAGE" bash /proof/smoke.sh /proof/omniview-dev theme
+      - uses: actions/upload-artifact@v4
+        with:
+          name: theme-gallery-preview-linux
+          path: ${{ runner.temp }}/theme-preview-png/*.png
+          if-no-files-found: error

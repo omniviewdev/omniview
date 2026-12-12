@@ -4,6 +4,7 @@ import type { SettingsSession } from './model/session';
 import { pageOfTarget } from './model/target';
 import type { SettingsClient, SettingsRequest, SettingsWindowClient } from './model/types';
 import { createSession, runtimeWindowClient } from './runtime';
+import { FindMoreThemesContext } from './useFindMoreThemes';
 import { WindowSurface } from './view/WindowSurface';
 
 // Settings as the content of its own window: the lazy chunk the entry loads when the window it is in is of kind `settings` (`WindowKindScreen`). The window is the host's, recycled for the life of the app: opened and hidden, never
@@ -110,5 +111,9 @@ export default function SettingsWindow({ client, windows }: SettingsWindowProps)
     });
   }, [source]);
 
-  return session === undefined ? null : <WindowSurface session={session} page={page} onClose={close} request={request} visible={visible} />;
+  return session === undefined ? null : (
+    <FindMoreThemesContext value={source.findMoreThemes}>
+      <WindowSurface session={session} page={page} onClose={close} request={request} visible={visible} />
+    </FindMoreThemesContext>
+  );
 }

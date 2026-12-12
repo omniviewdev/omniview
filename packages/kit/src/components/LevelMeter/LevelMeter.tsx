@@ -1,4 +1,5 @@
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import type { DataColor } from '../../theme/dataColor';
 import type { ChipTone } from '../Chip';
 import styles from './LevelMeter.module.css';
 
@@ -11,8 +12,8 @@ export type LevelMeterProps = {
   readonly max: number;
   /** The level in words ("Baseline"), drawn after the pips and read as the meter's value text. The pips are never the only cue: this is the level. */
   readonly caption: string;
-  /** The state of the filled pips. Absent: the accent. */
-  readonly tone?: ChipTone | undefined;
+  /** The state or the data hue of the filled pips, blue by default. */
+  readonly tone?: ChipTone | DataColor | undefined;
 } & DataAttributes;
 
 const MOST_PIPS = 10;

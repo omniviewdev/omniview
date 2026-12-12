@@ -2,7 +2,9 @@ import { memo, useState } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Icon, type IconName, type IconSize } from '../Icon';
 import { isLocalSource, type KindTileTone } from '../KindTile/KindTile';
-import { STATUS_GLYPHS, type StatusRole } from '../Status/roles';
+import { statusRoleOf, type StatusRefinement } from '../Status/refinement';
+import type { StatusRole } from '../Status/roles';
+import { StatusGlyph, statusPaint } from '../Status/StatusGlyph';
 import styles from './PluginIcon.module.css';
 
 /** The box in pixels: 16 in a dense tree or a tab, 20 in the rail, 24 beside a name in a list, 28 in the header of a page. */
@@ -31,7 +33,7 @@ export type PluginIconProps = {
    * What is going on with the plugin, as a badge on the icon's corner (a role of `Status`): it failed, it is starting or stopping, it needs a look. The icon is never replaced by it: the plugin stays what it is and the badge says what happened to it.
    * The badge is drawn and never announced: `label`, or the words beside the icon, say the state.
    */
-  readonly status?: StatusRole | undefined;
+  readonly status?: StatusRole | StatusRefinement | undefined;
   /** Gives it a name for assistive technology: it is then an image. Without it the icon is decoration, hidden, because the name of the plugin is beside it. */
   readonly label?: string | undefined;
 } & DataAttributes;
@@ -41,6 +43,7 @@ function Mark({ src, fallback, tone = 'neutral', size = 20, glyph, tint = false,
   const [failed, setFailed] = useState<string | undefined>(undefined);
   const image = isLocalSource(src) && src !== failed ? src : undefined;
   const named = label !== undefined && label.trim() !== '';
+  const role = statusRoleOf(status);
   return (
     <span
       {...dataAttributes(rest)}
@@ -51,7 +54,7 @@ function Mark({ src, fallback, tone = 'neutral', size = 20, glyph, tint = false,
       data-ov-size={size}
       data-ov-tone={tone}
       data-ov-tint={tint ? 'true' : undefined}
-      data-ov-status={status}
+      data-ov-status={role}
     >
       <span className={styles.face} data-ov-face={image === undefined ? 'glyph' : 'image'}>
         {image === undefined ? (
@@ -72,9 +75,9 @@ function Mark({ src, fallback, tone = 'neutral', size = 20, glyph, tint = false,
           />
         )}
       </span>
-      {status === undefined ? null : (
-        <span className={styles.badge} data-ov-role={status}>
-          <Icon name={STATUS_GLYPHS[status]} size={12} />
+      {role === undefined ? null : (
+        <span {...statusPaint(styles.badge, role, typeof status === 'string' ? undefined : status)}>
+          <StatusGlyph role={role} size={12} />
         </span>
       )}
     </span>

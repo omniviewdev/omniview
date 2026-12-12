@@ -341,6 +341,7 @@ func (hc *HealthChecker) handleCrashWithBackoff(pluginID string, expected *probe
 		recoveryOptions = &LoadPluginOptions{ExistingState: &plugintypes.PluginStateRecord{
 			ID: record.ID, Enabled: record.Enabled, DevMode: record.DevMode, DevPath: record.DevPath,
 			ReleaseChannel: record.ReleaseChannel, InstalledAt: record.InstalledAt,
+			ArchiveProvenance: record.ArchiveProvenance,
 		}}
 		hc.pm.recordsMu.RUnlock()
 	}

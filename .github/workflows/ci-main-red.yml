@@ -10,6 +10,7 @@ on:
       - UI next kit probes
       - UI next seam check
       - UI next Pods cluster check
+      - Theme gallery preview
       - Render Benchmarks
       - Whole-App Profile
       - Main macOS universal

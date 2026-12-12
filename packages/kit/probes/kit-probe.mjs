@@ -42,7 +42,7 @@ const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).spli
 const ALL_VIEWPORTS = { ...VIEWPORTS, '1280x800': { width: 1280, height: 800 } };
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(VIEWPORTS).join(',')).split(',');
 const SHOTS = process.env.SHOTS;
-// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container or ONLY=matrix runs just that section.
+// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint or ONLY=matrix runs just that section.
 const ONLY = process.env.ONLY;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
@@ -815,6 +815,93 @@ async function ellipsisName(page, where) {
   report.a11y[where].ellipsis = rows;
 }
 
+// Built-ins share several initial data and severity colours. Give the stories distinct roles so a fallback to generic paint cannot pass.
+async function chartPaint(page, where, onlyPart) {
+  const hues = ['blue', 'green', 'amber', 'red', 'purple', 'cyan', 'gray'];
+  const roles = [...hues.map((hue) => `data-${hue}`), 'chart-grid', 'chart-axis', 'accent', 'fg-muted', 'fg-on-data', 'progress-track', 'tint-blue', 'link', 'success-fg', 'warning-fg', 'error-fg'];
+  const inks = Object.fromEntries(roles.map((role, index) => [role, `rgb(${17 + index * 11}, 50, 145)`]));
+  const part = (name) => `[data-ov-part="${name}"]`;
+  const tone = (value) => `[data-ov-tone="${value}"]`;
+  const filled = `${part('pip')}[data-ov-filled="true"]`;
+  const checks = [
+    ...hues.flatMap((hue) => [
+      ['Sparkline/Series', `${part('sparkline')}${tone(hue)} ${part('line')}:not([d=""])`, 'stroke', `data-${hue}`],
+      ['Sparkline/Series', `${part('sparkline')}${tone(hue)} ${part('point')}`, 'fill', `data-${hue}`],
+      ['Meter/Tones', `${part('part')}${tone(hue)}:not([data-ov-empty])`, 'background-color', `data-${hue}`],
+      ['LevelMeter/Series', `${part('level-meter')}${tone(hue)} ${filled}`, 'background-color', `data-${hue}`],
+      ['Timeline/Series', `${part('span')}${tone(hue)}`, 'background-color', `data-${hue}`],
+    ]),
+    ['Sparkline/Load', part('line'), 'stroke', 'data-gray'],
+    ['Sparkline/Series', part('baseline'), 'stroke', 'chart-grid'],
+    ['Meter/Micro', `${part('part')}:not([data-ov-tone])`, 'background-color', 'data-blue'],
+    ['Meter/Stacked', part('text'), 'color', 'fg-on-data'],
+    ['Meter/Stacked', `${part('part')}${tone('gray')}[data-ov-hatch]`, 'background-image', 'data-gray'],
+    ['LevelMeter/Default', filled, 'background-color', 'data-blue'],
+    ['LevelMeter/Default', `${part('pip')}:not([data-ov-filled])`, 'background-color', 'progress-track'],
+    ['LevelMeter/Default', part('caption'), 'color', 'fg-muted'],
+    ['Timeline/Series', part('grid-line'), 'background-color', 'chart-grid'],
+    ['Timeline/Series', part('tick'), 'color', 'chart-axis'],
+    ['Timeline/SeveralAxes', part('caption'), 'color', 'fg-muted'],
+    ['Timeline/Default', `${part('span')}[data-ov-shape="bar"]:not([data-ov-tone])`, 'background-color', 'data-blue'],
+    ['Timeline/NowAndOpen', `${part('tail')}${tone('cyan')}`, 'background-image', 'data-cyan'],
+    ['Timeline/DenseCadence', part('cadence'), 'background-image', 'data-gray'],
+    ['TimeAxis/TimeStripAllLayers', `${part('time-ticks')} > text`, 'fill', 'chart-axis'],
+    ['TimeAxis/TimeStripAllLayers', `${part('time-ticks')} > path`, 'stroke', 'chart-axis'],
+    ['TimeAxis/TimeStripAllLayers', `${part('change-density')} > path:not([fill]):not([d=""])`, 'fill', 'data-blue'],
+    ['TimeAxis/TimeStripAllLayers', `${part('change-density')} > path[fill]:not([d=""])`, 'stroke', 'data-blue'],
+    ['TimeAxis/TimeStripAllLayers', 'pattern[id$="-undated"] line', 'stroke', 'data-blue'],
+    ['TimeAxis/PartlyObserved', `${part('coverage-track')} > path:last-of-type:not([d=""])`, 'fill', 'tint-blue'],
+    ['TimeAxis/PartlyObserved', '[data-ov-band="partial"], pattern[id$="-partial"] line', 'stroke', 'data-blue'],
+    ['TimeAxis/CoverageLegendWithPartlyObserved', 'li:nth-last-child(2) svg > rect', 'fill', 'data-blue'],
+    ['TimeAxis/CoverageLegendWithPartlyObserved', 'li:last-child svg > rect', 'stroke', 'data-blue'],
+    ['TimeAxis/PastInstant', '[data-ov-handle] > span', 'background-color', 'accent'],
+    ...Object.entries({ created: 'green', removed: 'red', updated: 'amber', relationship: 'blue' }).map(([kind, hue]) =>
+      ['ChangeList/Changes', `[data-ov-kind="${kind}"] ${part('mark')}`, 'border-top-color', `data-${hue}`]),
+    ...Object.entries({ a: 'blue', b: 'purple' }).flatMap(([end, hue]) => [
+      ['TimeAxis/Compare', `[data-ov-handle]${tone(end)} > span`, 'background-color', `data-${hue}`],
+      ['TimeAxis/HandleLabelPair', `${part('handle-label')}${tone(end)}`, 'background-color', `data-${hue}`],
+      ['HistoryList/CompareMarks', `[data-ov-ab="${end.toUpperCase()}"]`, 'background-color', `data-${hue}`],
+    ]),
+    ['TimeAxis/HandleLabelPair', part('handle-label'), 'color', 'fg-on-data'],
+    ['HistoryList/CompareMarks', '[data-ov-ab]', 'color', 'fg-on-data'],
+    ...['success', 'warning', 'error'].flatMap((state) => [
+      ['Sparkline/Tones', `${part('sparkline')}${tone(state)} ${part('line')}`, 'stroke', `${state}-fg`],
+      ['Meter/Tones', `${part('part')}${tone(state)}`, 'background-color', `${state}-fg`],
+      ['LevelMeter/Tones', `${part('level-meter')}${tone(state)} ${filled}`, 'background-color', `${state}-fg`],
+    ]),
+    ['Timeline/NowAndOpen', `${part('span')}${tone('error')}`, 'background-color', 'error-fg'],
+    ['Timeline/NowAndOpen', part('now'), 'background-color', 'link'],
+  ];
+  const selected = onlyPart === undefined ? checks : checks.filter(([story]) => story.startsWith(`${onlyPart}/`));
+  const scopes = [...new Set(selected.map(([story]) => `[data-example="${story}"]`))];
+  const variables = Object.entries(inks).map(([role, color]) => `--ov-${role}: ${color};`);
+  const sheet = await page.addStyleTag({ content: `${scopes.join(',')} { ${variables.join(' ')} }` });
+  try {
+    for (const error of await page.evaluate(({ checks, inks }) => {
+      const errors = [];
+      for (const [story, selector, property, role] of checks) {
+        const nodes = document.querySelector(`[data-example="${story}"]`)?.querySelectorAll(selector);
+        if (!nodes?.length) {
+          errors.push(`${story}: no ${selector}`);
+          continue;
+        }
+
+        const expected = inks[role];
+        for (const node of nodes) {
+          const actual = getComputedStyle(node).getPropertyValue(property);
+          if (property === 'background-image' ? !actual.includes(expected) : actual !== expected) {
+            errors.push(`${story} ${selector}: ${property} is ${actual}; expected --ov-${role} (${expected})`);
+          }
+        }
+      }
+
+      return errors;
+    }, { checks: selected, inks })) fail(where, error);
+  } finally {
+    await sheet.evaluate((style) => style.remove());
+  }
+}
+
 // The layout of NavList, Meter and Timeline is geometry that jsdom cannot see: a layer that collapsed to the height of the axis row passed every
 // unit test (review of PR 1022, P1-1). Measured on the parts page: the `now` line and the grid lines reach the last row; a cadence runs to the
 // end of its lane; stacked timelines share their lane edges; the tracks of meters on one scale end at one x.
@@ -863,6 +950,8 @@ async function containerParts(page, where) {
     if (boxes.length < 2) fail(where, `${example}: expected two or more tracks`);
     else if (boxes.some((box) => Math.abs(box.right - boxes[0].right) > 0.5 || Math.abs(box.width - boxes[0].width) > 0.5)) fail(where, `${example}: the tracks of one scale are ${boxes.map((box) => `${box.left}..${box.right}`).join(', ')}`);
   }
+
+  await chartPaint(page, where);
 }
 
 // Measure one table across viewport sizes, with and without a group column. Check the actual row headings, not only their corners.
@@ -1765,6 +1854,16 @@ try {
       const where = `${engineName} ${viewportName}`;
       if (ONLY === 'busy' || ONLY === 'commands') {
         await (ONLY === 'busy' ? busy(browser, partsUrl, viewport, where) : commands(browser, partsUrl, engineName));
+        continue;
+      }
+
+      if (ONLY === 'chart-paint') {
+        for (const part of ['Sparkline', 'Meter', 'LevelMeter', 'Timeline', 'TimeAxis', 'ChangeList', 'HistoryList']) {
+          const { page, context, errors } = await open(browser, `${partsUrl}&part=${part}`, viewport, {}, `[data-example^="${part}/"]`);
+          await chartPaint(page, where, part);
+          if (errors.length) fail(where, `${part} page errors: ${errors.join(' | ')}`);
+          await context.close();
+        }
         continue;
       }
 

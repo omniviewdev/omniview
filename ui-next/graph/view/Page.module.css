@@ -350,8 +350,6 @@
     font-size: var(--ov-fs-12);
   }
 
-  /* What the Legend draws beside a name: the hatch of a time nobody observed, and the rings of the canvas, as they are drawn there. */
-
   /* The cards of the first open: the chips of the resources centred earlier and of the label keys of a kind wrap, 8 px across and 4 px down, and a chip gives way to the line. */
   .chips {
     display: flex;
@@ -377,31 +375,32 @@
     line-height: var(--ov-lh-16);
   }
 
-  /* What the details popover draws beside a sentence: the hatch of a time nobody observed, and the rings of the canvas, as they are drawn there. */
+  /* Legend samples for time coverage and for the graph canvas. */
   .swatch {
     display: inline-block;
     box-sizing: border-box;
     inline-size: 16px;
     block-size: 12px;
-    border: 1px solid var(--ov-fg-muted);
+    border: 1px solid var(--ov-graph-edge);
   }
 
   .swatch[data-graph-swatch='hatch'] {
+    border-color: var(--ov-fg-muted);
     background-image: repeating-linear-gradient(135deg, var(--ov-fg-muted) 0 1px, transparent 1px 4px);
   }
 
   .swatch[data-graph-swatch='ring'] {
     border-radius: 50%;
-    background-image: repeating-linear-gradient(135deg, var(--ov-fg-muted) 0 1px, transparent 1px 4px);
+    background-image: repeating-linear-gradient(135deg, var(--ov-graph-edge) 0 1px, transparent 1px 4px);
   }
 
   /* The hatched band round the canvas of a time nobody observed: the hatch is the border, the inside is plain. */
   .swatch[data-graph-swatch='frame'] {
     border: 3px solid transparent;
     background:
-      linear-gradient(var(--ov-surface-sheet), var(--ov-surface-sheet)) padding-box,
-      repeating-linear-gradient(135deg, var(--ov-warning-border) 0 1px, transparent 1px 4px) border-box;
-    outline: 1px solid var(--ov-warning-border);
+      linear-gradient(var(--ov-graph-canvas-past), var(--ov-graph-canvas-past)) padding-box,
+      repeating-linear-gradient(135deg, var(--ov-status-attention) 0 1px, transparent 1px 4px) border-box;
+    outline: 1px solid var(--ov-status-attention);
     outline-offset: -1px;
   }
 
@@ -419,7 +418,7 @@
   .swatch[data-graph-swatch='line'] {
     block-size: 0;
     border: 0;
-    border-block-start: 1px solid var(--ov-fg-muted);
+    border-block-start: 1px solid var(--ov-graph-edge);
     align-self: center;
   }
 
@@ -427,7 +426,7 @@
   .pill {
     display: inline-block;
     padding: 0 var(--ov-spacing-4);
-    border: 1px solid var(--ov-fg-muted);
+    border: 1px solid var(--ov-graph-edge-weak);
     border-radius: var(--ov-radius-control);
     color: var(--ov-fg);
     font-size: var(--ov-fs-12);

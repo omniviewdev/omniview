@@ -98,7 +98,7 @@ func TestMarketplaceSelectionRechecksAtArchivePublication(t *testing.T) {
 
 	gate := pm.installOpsLock("sample")
 	gate.Lock()
-	published, err := pm.installArchiveCandidate(t.Context(), archive, &meta, "2.0.0", "", "", selection.checkInstalled)
+	published, err := pm.installArchiveCandidate(t.Context(), archive, &meta, "2.0.0", "", archiveVerification{}, selection.checkInstalled)
 	gate.Unlock()
 
 	requireMarketplaceConflict(t, err)

@@ -18,6 +18,12 @@ import (
 // HTML is never cached across instances; source index.html is not modified.
 // Optional markup must be trusted, application-owned inline script.
 func BootMiddleware(identity devcontract.BootIdentity, trustedMarkup ...string) func(http.Handler) http.Handler {
+	return BootMiddlewareWithTheme(identity, nil, trustedMarkup...)
+}
+
+// BootMiddlewareWithTheme also supplies non-executable appearance data to the
+// next UI document. It does not query settings or plugin state for other assets.
+func BootMiddlewareWithTheme(identity devcontract.BootIdentity, loadTheme func(*http.Request) any, trustedMarkup ...string) func(http.Handler) http.Handler {
 	encoded, _ := json.Marshal(identity) // This fixed scalar-only contract cannot fail.
 	script := append([]byte("<script>window.__OMNIVIEW_INSTANCE__="), encoded...)
 	script = append(script, []byte(";</script>")...)
@@ -46,7 +52,23 @@ func BootMiddleware(identity devcontract.BootIdentity, trustedMarkup ...string) 
 			if !capture.html {
 				return
 			}
-			body := injectBoot(capture.body.Bytes(), script)
+			document := capture.body.Bytes()
+			markup := script
+			if loadTheme != nil && capture.status == http.StatusOK && bytes.Contains(document, []byte("data-ov-boot-pending")) {
+				if data := loadTheme(r); data != nil {
+					// encoding/json escapes HTML characters even inside embedded
+					// RawMessages. Author names cannot end the data script.
+					if encoded, err := json.Marshal(data); err == nil {
+						const open, closeTag = `<script type="application/json" id="ov-theme-boot">`, `</script>`
+						markup = make([]byte, 0, len(script)+len(open)+len(encoded)+len(closeTag))
+						markup = append(markup, script...)
+						markup = append(markup, open...)
+						markup = append(markup, encoded...)
+						markup = append(markup, closeTag...)
+					}
+				}
+			}
+			body := injectBoot(document, markup)
 			header := w.Header()
 			header.Del("ETag")
 			header.Del("Last-Modified")

@@ -13,6 +13,51 @@ import (
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
+func TestAppearanceThemeSlotsPreserveSavedFixedTheme(t *testing.T) {
+	store := openStore(t)
+	existing := map[string]any{"theme": "plugin:retired/family/night", "windowMaterial": "glass", "density": "compact"}
+	require.NoError(t, store.SaveCategory("appearance", existing))
+	s, err := Initialize(Options{
+		Store: store, Categories: []pkgsettings.Category{coresettings.Appearance},
+		Migrations: map[string]Migration{"appearance": coresettings.MigrateAppearanceValues},
+	})
+	require.NoError(t, err)
+	s.SetupAppearance(func(AppearanceRequest) {}, func(context.Context) AppearanceMaterial { return AppearanceMaterial{} }, func(uint64) {})
+	s.SetApplyHandler(func(_ string, values map[string]any) error { s.ApplyAppearance(values); return nil })
+
+	got, err := s.getAppearance(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, "fixed", got.Preferences.ThemeMode)
+	require.Equal(t, existing["theme"], got.Preferences.Theme)
+	require.Equal(t, "void", got.Preferences.ThemeDark)
+	require.Equal(t, "light", got.Preferences.ThemeLight)
+	require.Equal(t, existing["windowMaterial"], got.Preferences.WindowMaterial)
+	require.Equal(t, existing["density"], got.Preferences.Density)
+	stored, err := store.LoadCategory("appearance")
+	require.NoError(t, err)
+	require.Equal(t, existing, stored, "introducing the slots must not rewrite saved values")
+
+	_, err = s.Commit(hostScope(), map[string]any{
+		"appearance.themeMode": "system",
+		"appearance.themeDark": "plugin:one/family/night",
+		"appearance.themeLight": "plugin:two/family/day",
+	})
+	require.NoError(t, err)
+	require.False(t, s.MatchesThemeSelection(ThemeSelection{ID: got.Preferences.Theme}))
+	require.False(t, s.MatchesThemeSelection(ThemeSelection{ID: "plugin:one/family/night", Scheme: "light"}))
+	require.True(t, s.MatchesThemeSelection(ThemeSelection{ID: "plugin:one/family/night", Scheme: "dark"}))
+	require.True(t, s.MatchesThemeSelection(ThemeSelection{ID: "plugin:two/family/day", Scheme: "light", HighContrast: true}))
+
+	_, err = s.Commit(hostScope(), map[string]any{"appearance.themeMode": "fixed"})
+	require.NoError(t, err)
+	got, err = s.getAppearance(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, existing["theme"], got.Preferences.Theme)
+	require.Equal(t, "plugin:one/family/night", got.Preferences.ThemeDark)
+	require.Equal(t, "plugin:two/family/day", got.Preferences.ThemeLight)
+	require.True(t, s.MatchesThemeSelection(ThemeSelection{ID: got.Preferences.Theme}))
+}
+
 // A getter that began before a commit cannot publish the old native material under
 // the new revision. A reader that arrives mid-apply can cancel while native UI is busy.
 func TestAppearanceReadsAcrossNativePublication(t *testing.T) {

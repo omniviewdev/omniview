@@ -522,6 +522,12 @@ export function createSourcesSections({ fail, report, control, url, ready, until
       }
     }
 
+    const ink = await page.locator('[data-log-session] [data-ov-part="source-chips"] button[aria-pressed="true"]').evaluateAll((chips) => Object.fromEntries(
+      chips.map((chip) => [chip.getAttribute('data-ov-state'), getComputedStyle(chip.querySelector('[class*="text"]')).color]),
+    ));
+    ok(ink.streaming !== undefined && ink.pending === ink.streaming && ink.waiting === ink.streaming,
+      `states: selected pending and waiting chips use ordinary selected text ink; found ${JSON.stringify(ink)}`);
+
     // The states that mean different things have glyphs that differ, so that no state is told by its colour: a source that waits (the clock), one that ended (stopped) and one that failed (the error).
     const marks = ['waiting', 'ended', 'failed'].map((state) => glyphs.get(state));
     ok(control === 'failed-hidden' || new Set(marks).size === 3, `states: waiting, ended and failed are drawn with the glyphs ${JSON.stringify(marks)}, wanted three that differ`);
@@ -541,7 +547,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
 
     ok(after.length > before && after.some((row) => /removed/.test(row.text)), `states: the log holds ${String(after.length)} lines of the source that was removed (it held ${String(before)}), wanted them all and a line that says it was removed`);
     await page.evaluate(() => window.__fixtureLogs.stopSources());
-    report['source-states'][`${engine} ${viewportName}`] = { chips: read.chips.map((chip) => `${chip.id} ${chip.state}${chip.mark ? ' +mark' : ''}`), glyphs: Object.fromEntries(glyphs), removed: gone?.tip ?? null };
+    report['source-states'][`${engine} ${viewportName}`] = { chips: read.chips.map((chip) => `${chip.id} ${chip.state}${chip.mark ? ' +mark' : ''}`), glyphs: Object.fromEntries(glyphs), ink, removed: gone?.tip ?? null };
     await finish(where, few);
 
     // The picker's rows say their state in a word, with the reason in their tip, for a catalog the strip cannot draw as chips.

@@ -34,7 +34,7 @@ const world = vi.hoisted(() => {
     /** The props the host was given, in order. */
     given: [] as Array<{ readonly activity?: ActivityFeed | undefined }>,
     /** What the inventory says: nothing is installed. */
-    inventory: { plugins: [] as readonly unknown[], state: 'ready' as const, retry: () => undefined },
+    inventory: { plugins: [] as readonly unknown[], roleOwners: [], state: 'ready' as const, retry: () => undefined },
   };
 });
 

@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"errors"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/rail"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
@@ -14,56 +15,116 @@ import (
 // Initialize, Run, Shutdown) are excluded to avoid binding warnings from
 // interface/function-type parameters.
 type ServiceWrapper struct {
-	Mgr Manager
+	Mgr                         Manager
+	AuthorizePrivateMarketplace func(context.Context) bool
+	AuthorizeLocalInstall       func(context.Context) bool
 }
 
-func (s *ServiceWrapper) SetPluginEnabled(id string, enabled bool) (plugintypes.PluginInfo, error) {
-	return s.Mgr.SetPluginEnabled(id, enabled)
+func (s *ServiceWrapper) permitsPrivateMarketplace(ctx context.Context) bool {
+	return s.AuthorizePrivateMarketplace != nil && s.AuthorizePrivateMarketplace(ctx)
 }
-func (s *ServiceWrapper) InstallInDevMode() (*config.PluginMeta, error) {
+
+// The legacy host has no registry directory or per-window caller policy.
+func (s *ServiceWrapper) localAccess(ctx context.Context) bool {
+	return s.AuthorizePrivateMarketplace == nil || s.AuthorizePrivateMarketplace(ctx)
+}
+
+func (s *ServiceWrapper) allowLocalInstall(ctx context.Context) bool {
+	return s.localAccess(ctx) || (s.AuthorizeLocalInstall != nil && s.AuthorizeLocalInstall(ctx))
+}
+
+var errLocalInstallOnly = errors.New("Installing from this computer requires a local Omniview window or loopback tool.")
+
+type inventoryAudience struct{ local bool }
+
+func (a inventoryAudience) info(info plugintypes.PluginInfo, err error) (plugintypes.PluginInfo, error) {
+	if !a.local {
+		p := &info.ArchiveProvenance
+		p.RegistryID, p.RegistryName, p.RegistryURL = "", "", ""
+	}
+	return info, err
+}
+
+func (s *ServiceWrapper) SetPluginEnabled(ctx context.Context, id string, enabled bool) (plugintypes.PluginInfo, error) {
+	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.SetPluginEnabled(id, enabled))
+}
+func (s *ServiceWrapper) InstallInDevMode(ctx context.Context) (*config.PluginMeta, error) {
+	if !s.allowLocalInstall(ctx) {
+		return nil, errLocalInstallOnly
+	}
 	return s.Mgr.InstallInDevMode()
 }
-func (s *ServiceWrapper) InstallDevPluginFromPath(path string) (plugintypes.PluginInfo, error) {
+func (s *ServiceWrapper) InstallDevPluginFromPath(ctx context.Context, path string) (plugintypes.PluginInfo, error) {
+	if !s.allowLocalInstall(ctx) {
+		return plugintypes.PluginInfo{}, errLocalInstallOnly
+	}
 	return s.Mgr.InstallDevPluginFromPath(path)
 }
-func (s *ServiceWrapper) UnlinkDevPlugin(id string) (plugintypes.PluginInfo, error) {
-	return s.Mgr.UnlinkDevPlugin(id)
+func (s *ServiceWrapper) UnlinkDevPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
+	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.UnlinkDevPlugin(id))
 }
-func (s *ServiceWrapper) InstallFromPathPrompt() (*config.PluginMeta, error) {
+func (s *ServiceWrapper) InstallFromPathPrompt(ctx context.Context) (*config.PluginMeta, error) {
+	if !s.allowLocalInstall(ctx) {
+		return nil, errLocalInstallOnly
+	}
 	return s.Mgr.InstallFromPathPrompt()
 }
-func (s *ServiceWrapper) InstallPluginFromPath(path string) (*config.PluginMeta, error) {
+func (s *ServiceWrapper) InstallPluginFromPath(ctx context.Context, path string) (*config.PluginMeta, error) {
+	if !s.allowLocalInstall(ctx) {
+		return nil, errLocalInstallOnly
+	}
 	return s.Mgr.InstallPluginFromPath(path)
 }
-func (s *ServiceWrapper) InstallPluginVersion(pluginID, version string) (*config.PluginMeta, error) {
+func (s *ServiceWrapper) InstallPluginVersion(ctx context.Context, pluginID, version string) (*config.PluginMeta, error) {
+	if pm, ok := s.Mgr.(*pluginManager); ok {
+		return pm.installPluginVersion(pluginID, version, s.permitsPrivateMarketplace(ctx))
+	}
 	return s.Mgr.InstallPluginVersion(pluginID, version)
 }
-func (s *ServiceWrapper) InstallMarketplaceRelease(pluginID string, selection MarketplaceRelease) (*config.PluginMeta, error) {
+func (s *ServiceWrapper) InstallMarketplaceRelease(ctx context.Context, pluginID string, selection MarketplaceRelease) (*config.PluginMeta, error) {
+	if pm, ok := s.Mgr.(*pluginManager); ok {
+		return pm.installMarketplaceRelease(pluginID, selection, s.permitsPrivateMarketplace(ctx))
+	}
 	return s.Mgr.InstallMarketplaceRelease(pluginID, selection)
 }
-func (s *ServiceWrapper) PickNewLocalPlugin(dev bool) (*LocalPluginPreview, error) {
+func (s *ServiceWrapper) PickNewLocalPlugin(ctx context.Context, dev bool) (*LocalPluginPreview, error) {
+	if !s.allowLocalInstall(ctx) {
+		return nil, errLocalInstallOnly
+	}
 	return s.Mgr.PickNewLocalPlugin(dev)
 }
-func (s *ServiceWrapper) InstallNewLocalPlugin(token string) error {
+func (s *ServiceWrapper) InstallNewLocalPlugin(ctx context.Context, token string) error {
+	if !s.allowLocalInstall(ctx) {
+		return errLocalInstallOnly
+	}
 	return s.Mgr.InstallNewLocalPlugin(token)
 }
-func (s *ServiceWrapper) LoadPlugin(id string, opts *LoadPluginOptions) (plugintypes.PluginInfo, error) {
-	return s.Mgr.LoadPlugin(id, opts)
+func (s *ServiceWrapper) LoadPlugin(ctx context.Context, id string, opts *LoadPluginOptions) (plugintypes.PluginInfo, error) {
+	if opts != nil && (opts.DevMode || opts.DevModePath != "") && !s.allowLocalInstall(ctx) {
+		return plugintypes.PluginInfo{}, errLocalInstallOnly
+	}
+	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.LoadPlugin(id, opts))
 }
-func (s *ServiceWrapper) ReloadPlugin(id string) (plugintypes.PluginInfo, error) {
-	return s.Mgr.ReloadPlugin(id)
+func (s *ServiceWrapper) ReloadPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
+	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.ReloadPlugin(id))
 }
-func (s *ServiceWrapper) RetryFailedPlugin(id string) (plugintypes.PluginInfo, error) {
-	return s.Mgr.RetryFailedPlugin(id)
+func (s *ServiceWrapper) RetryFailedPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
+	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.RetryFailedPlugin(id))
 }
-func (s *ServiceWrapper) UninstallPlugin(id string) (plugintypes.PluginInfo, error) {
-	return s.Mgr.UninstallPlugin(id)
+func (s *ServiceWrapper) UninstallPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
+	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.UninstallPlugin(id))
 }
-func (s *ServiceWrapper) GetPlugin(id string) (plugintypes.PluginInfo, error) {
-	return s.Mgr.GetPlugin(id)
+func (s *ServiceWrapper) GetPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
+	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.GetPlugin(id))
 }
-func (s *ServiceWrapper) ListPlugins() []plugintypes.PluginInfo {
-	return s.Mgr.ListPlugins()
+func (s *ServiceWrapper) ListPlugins(ctx context.Context) []plugintypes.PluginInfo {
+	infos := s.Mgr.ListPlugins()
+	if !s.localAccess(ctx) {
+		for i := range infos {
+			infos[i], _ = (inventoryAudience{}).info(infos[i], nil)
+		}
+	}
+	return infos
 }
 func (s *ServiceWrapper) GetRailLayout() (rail.Layout, error) {
 	return s.Mgr.GetRailLayout()
@@ -107,7 +168,10 @@ func (s *ServiceWrapper) GetPluginReleaseState(pluginID string) (PluginReleaseSt
 func (s *ServiceWrapper) GetPluginChannelVersions(pluginID, channel string) ([]registry.VersionInfo, error) {
 	return s.Mgr.GetPluginChannelVersions(pluginID, channel)
 }
-func (s *ServiceWrapper) InstallPluginChannelVersion(pluginID, channel, version string) (*config.PluginMeta, error) {
+func (s *ServiceWrapper) InstallPluginChannelVersion(ctx context.Context, pluginID, channel, version string) (*config.PluginMeta, error) {
+	if pm, ok := s.Mgr.(*pluginManager); ok {
+		return pm.installPluginChannelVersion(pluginID, channel, version, s.permitsPrivateMarketplace(ctx))
+	}
 	return s.Mgr.InstallPluginChannelVersion(pluginID, channel, version)
 }
 func (s *ServiceWrapper) GetPluginReviews(pluginID string, page int) ([]registry.Review, error) {

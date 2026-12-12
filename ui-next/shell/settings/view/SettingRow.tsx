@@ -1,12 +1,11 @@
 import { Field, IconButton, NumberInput, SecretInput, SegmentedControl, Select, Slider, TextInput, Toggle, tip, type IconName } from '@omniviewdev/kit';
-import { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { FieldState, FormStore, Json, Option, Scalar, SetResult } from '../../core/fields';
 import { SettingsWindowShown } from '../context';
 import { PROMPTNESS_FIELD } from '../model/adapter';
 import type { ScopeSession } from '../model/session';
 import { ListControl } from './ListControl';
 import styles from './SettingRow.module.css';
-import { ThemePicker } from './ThemePicker';
 import { elsewhereNote, laneOf, resetLabel, SECRET_ELSEWHERE } from './words';
 
 /** The glyphs of the choices of a field drawn as a segmented control, where a choice has one: the words of a choice are its tip, and its accessible name is its label. */
@@ -84,10 +83,6 @@ function ChoiceRange({ options, index, choose }: { readonly options: readonly Op
 
 function Control({ field, form, choose, unavailableOption }: { readonly field: FieldState; readonly form: FormStore; readonly choose: Choose; readonly unavailableOption?: UnavailableOption | undefined }) {
   const { id } = field;
-  if (field.spec.display === 'theme-picker' && typeof field.value === 'string') {
-    return <ThemePicker label={field.label} value={field.value} onChoose={choose} />;
-  }
-
   switch (field.kind) {
     case 'boolean':
       return <Toggle checked={field.value === true} onCheckedChange={choose} />;
@@ -202,6 +197,8 @@ type SettingRowProps = {
   readonly rollback?: boolean;
   readonly disabledReason?: string | undefined;
   readonly unavailableOption?: UnavailableOption | undefined;
+  /** A dedicated control, using the row's same apply-on-change and rollback path. */
+  readonly renderControl?: ((field: FieldState, choose: Choose) => ReactNode) | undefined;
   /** Where the setting's help stands: a line under its title (default), or a tip behind an info mark, so that the row carries no sentence. */
   readonly helpAs?: 'line' | 'tip' | undefined;
 };
@@ -213,7 +210,7 @@ export function focusSetting(row: HTMLElement): void {
   (target ?? row).focus({ preventScroll: true });
 }
 
-export function SettingRow({ form, session, id, concise, rollback, disabledReason, unavailableOption, helpAs = 'line' }: SettingRowProps) {
+export function SettingRow({ form, session, id, concise, rollback, disabledReason, unavailableOption, renderControl, helpAs = 'line' }: SettingRowProps) {
   const field = useSyncExternalStore(form.subscribe, () => form.field(id));
   const notes = useSyncExternalStore(session.elsewhere.subscribe, session.elsewhere.getSnapshot);
   const row = useRef<HTMLDivElement>(null);
@@ -261,6 +258,10 @@ export function SettingRow({ form, session, id, concise, rollback, disabledReaso
   const drafted = field.dirty || field.secret?.changed === true;
   const note = drafted && Object.hasOwn(notes, id) ? (field.secret === undefined ? elsewhereNote(notes[id]) : SECRET_ELSEWHERE) : undefined;
   const help = !concise && field.help !== '' ? field.help : undefined;
+  const choose = (value: Scalar) => {
+    settle(form.setValue(id, value, { commit: true }), value);
+  };
+
   return (
     <div ref={row} className={styles.row} tabIndex={-1} data-settings-row={id} data-settings-concise={concise ? true : undefined}>
       <Field
@@ -292,14 +293,7 @@ export function SettingRow({ form, session, id, concise, rollback, disabledReaso
           ) : undefined
         }
       >
-        <Control
-          field={field}
-          form={form}
-          unavailableOption={unavailableOption}
-          choose={(value) => {
-            settle(form.setValue(id, value, { commit: true }), value);
-          }}
-        />
+        {renderControl ? renderControl(field, choose) : <Control field={field} form={form} unavailableOption={unavailableOption} choose={choose} />}
       </Field>
     </div>
   );

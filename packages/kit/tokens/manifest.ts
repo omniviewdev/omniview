@@ -16,21 +16,22 @@
  * other than the tooltip's and the popup's. Each arrives with the first screen that needs it.
  */
 
+import type { ColorDerivation } from '../src/theme/deriveColors.ts';
+
 /** The CSS custom property prefix. Every generated token starts with it. */
 export const TOKEN_PREFIX = '--ov-';
 
-/**
- * Colour roles by group, in the order the generated CSS declares them. A theme defines every role of every group.
- * Roles are text/glyph/fill/edge colours for chrome; hex literals in a view are for data and brand identity only.
- */
-export const COLOR_ROLE_GROUPS = {
+export const CONTRACT_VERSION = 3;
+
+/** The original contract, including the two names that only authoring input still accepts. */
+const CONTRACT_2_COLOR_ROLE_GROUPS = {
   /** Planes. The window plane around the work is lighter than the island that holds it. */
   surface: ['bg-window', 'bg-island', 'bg-editor', 'bg-dialog', 'bg-inline', 'bg-popup', 'bg-feedback'],
   /** Text. `fg-secondary` is for nonessential text only; `fg-on-data` is the text on a solid data fill. */
   text: ['fg', 'fg-muted', 'fg-secondary', 'fg-disabled', 'fg-editor', 'fg-over-accent', 'fg-on-data'],
   icon: ['icon', 'icon-disabled', 'icon-active'],
   border: ['border-subtle', 'border-popup', 'border-control', 'border-disabled', 'border-raised'],
-  /** Focus, primary action and link. */
+  /** Primary action and link. */
   accent: ['accent', 'link'],
   selection: ['selection-active', 'selection-inactive'],
   tab: ['tab-bg', 'tab-border', 'tab-inactive-bg', 'tab-inactive-border'],
@@ -94,16 +95,156 @@ export const COLOR_ROLE_GROUPS = {
    * `solarized-light`, so that the foreground reads at 4.5:1 on every tint), the fill under a tinted avatar and under an unavailable swatch.
    * The mock mixes in CSS with `color-mix` (the avatar `base.css` 1576, the unavailable swatch 2058, at 30%); the kit
    * writes no colour function, so a theme carries each mix as a literal, and `tint.test.ts` holds every literal to the mix of its own
-   * theme. The hues are `link` (blue), `success-fg` (green), `warning-fg` (amber), `error-fg` (red), `chart-purple` (purple),
-   * `chart-teal` (cyan) and `fg-muted` (gray).
+   * theme.
    */
   tint: ['tint-blue', 'tint-green', 'tint-amber', 'tint-red', 'tint-purple', 'tint-cyan', 'tint-gray'],
+} as const;
+
+const { chart: legacyChartRoles, ...coreColorRoleGroups } = CONTRACT_2_COLOR_ROLE_GROUPS;
+
+/** Ordered so the contract 2 vocabulary stays independent of future palette changes. */
+export const CONTRACT_2_ROLES = [
+  ...coreColorRoleGroups.surface,
+  ...coreColorRoleGroups.text,
+  ...coreColorRoleGroups.icon,
+  ...coreColorRoleGroups.border,
+  ...coreColorRoleGroups.accent,
+  ...coreColorRoleGroups.selection,
+  ...coreColorRoleGroups.tab,
+  ...coreColorRoleGroups.segment,
+  ...coreColorRoleGroups.state,
+  ...coreColorRoleGroups.severity,
+  ...legacyChartRoles,
+  ...coreColorRoleGroups.syntax,
+  ...coreColorRoleGroups.glyph,
+  ...coreColorRoleGroups.brand,
+  ...coreColorRoleGroups.tint,
+] as const;
+
+export type Contract2Role = (typeof CONTRACT_2_ROLES)[number];
+
+const addedColorSources = {
+  /** The outer focus ring and its inner separation from the control. */
+  focus: {
+    'focus-ring': 'accent',
+    'focus-ring-inner': 'bg-island',
+  },
+  /** The screen and ANSI palette, following the original terminal swatches. */
+  terminal: {
+    'terminal-bg': 'bg-editor',
+    'terminal-fg': 'fg-editor',
+    'terminal-cursor': 'fg-editor',
+    'terminal-cursor-accent': 'bg-editor',
+    'terminal-selection': 'selection-active',
+    'terminal-selection-inactive': 'selection-inactive',
+    'ansi-black': 'fg-disabled',
+    'ansi-red': 'error-fg',
+    'ansi-green': 'success-fg',
+    'ansi-yellow': 'warning-fg',
+    'ansi-blue': 'link',
+    'ansi-magenta': 'data-purple',
+    'ansi-cyan': 'data-cyan',
+    'ansi-white': 'fg-editor',
+    'ansi-bright-black': 'fg-muted',
+    'ansi-bright-red': 'error-fg',
+    'ansi-bright-green': 'success-fg',
+    'ansi-bright-yellow': 'warning-fg',
+    'ansi-bright-blue': 'link',
+    'ansi-bright-magenta': 'data-purple',
+    'ansi-bright-cyan': 'data-cyan',
+    'ansi-bright-white': 'fg',
+  },
+  /** Glyph ink and background tint for the seven status roles. Running uses the play glyph's stroke. */
+  status: {
+    'status-healthy': 'icon-success',
+    'status-healthy-tint': 'tint-green',
+    'status-running': 'icon-success',
+    'status-running-tint': 'tint-green',
+    'status-progress': 'icon',
+    'status-progress-tint': 'tint-gray',
+    'status-attention': 'icon-warning',
+    'status-attention-tint': 'tint-amber',
+    'status-error': 'icon-error',
+    'status-error-tint': 'tint-red',
+    'status-stopped': 'icon',
+    'status-stopped-tint': 'tint-gray',
+    'status-info': 'icon-info',
+    'status-info-tint': 'tint-blue',
+  },
+  /** Data series hues, chart grid and axis. Purple and cyan are renamed inputs, not derived colours. */
+  data: {
+    'data-blue': 'link',
+    'data-green': 'success-fg',
+    'data-amber': 'warning-fg',
+    'data-red': 'error-fg',
+    'data-purple': null,
+    'data-cyan': null,
+    'data-gray': 'fg-muted',
+    'chart-grid': 'border-subtle',
+    'chart-axis': 'fg-muted',
+  },
+  /** Graph surfaces, edges, node outlines and selection. */
+  graph: {
+    'graph-canvas': 'bg-island',
+    'graph-canvas-past': 'bg-inline',
+    'graph-edge': 'fg-secondary',
+    'graph-edge-weak': 'border-raised',
+    'graph-ring': 'border-control',
+    'graph-selected': 'accent',
+  },
+  /** Fill and text for added and removed lines. */
+  diff: {
+    'diff-added-bg': 'success-bg',
+    'diff-removed-bg': 'error-bg',
+    'diff-added-fg': 'success-fg',
+    'diff-removed-fg': 'error-fg',
+  },
+} as const;
+
+const roleKeys = <Role extends string>(sources: Record<Role, unknown>): readonly Role[] => Object.keys(sources) as Role[];
+
+/** Additive roles always exist in compiled palettes but do not invalidate complete earlier inputs. */
+export const COLOR_ROLE_DEFAULTS = { 'shadow-color': '#000000' } as const;
+
+/** Canonical roles by group, in the order the generated CSS declares them. Every palette defines every role. */
+export const COLOR_ROLE_GROUPS = {
+  ...coreColorRoleGroups,
+  focus: roleKeys(addedColorSources.focus),
+  terminal: roleKeys(addedColorSources.terminal),
+  status: roleKeys(addedColorSources.status),
+  data: roleKeys(addedColorSources.data),
+  graph: roleKeys(addedColorSources.graph),
+  diff: roleKeys(addedColorSources.diff),
+  elevation: roleKeys(COLOR_ROLE_DEFAULTS),
 } as const;
 
 export type ColorRoleGroup = keyof typeof COLOR_ROLE_GROUPS;
 export type ColorRole = (typeof COLOR_ROLE_GROUPS)[ColorRoleGroup][number];
 
 export const COLOR_ROLES: readonly ColorRole[] = Object.values(COLOR_ROLE_GROUPS).flat();
+export const REQUIRED_COLOR_ROLES = COLOR_ROLES.filter(role => !Object.hasOwn(COLOR_ROLE_DEFAULTS, role));
+
+const tintSources = {
+  'tint-blue': 'data-blue',
+  'tint-green': 'data-green',
+  'tint-amber': 'data-amber',
+  'tint-red': 'data-red',
+  'tint-purple': 'data-purple',
+  'tint-cyan': 'data-cyan',
+  'tint-gray': 'data-gray',
+} as const satisfies Record<(typeof coreColorRoleGroups.tint)[number], ColorRole>;
+
+const copyRules = (sources: Readonly<Record<string, ColorRole | null>>): ColorDerivation<ColorRole>[] =>
+  Object.entries(sources).flatMap(([role, from]) => (from === null ? [] : [[role as ColorRole, from]]));
+
+const { data: dataSources, ...dependentSources } = addedColorSources;
+
+/** Evaluate hues before tints and tints before status fills. */
+export const COLOR_DERIVATIONS: readonly ColorDerivation<ColorRole>[] = [
+  ...copyRules(dataSources),
+  ...coreColorRoleGroups.tint.map((role) => [role, tintSources[role], 'tint'] as const),
+  ...Object.values(dependentSources).flatMap(copyRules),
+];
 
 /**
  * Material changes background paint, never a palette colour or an element's opacity. Raised dialogs (the command palette,
@@ -150,12 +291,11 @@ export const RADII = { mark: 2, control: 4, tab: 6, popup: 8, island: 10 } as co
 /** The height of a standard control, in pixels (`--ov-control-height`). */
 export const CONTROL_HEIGHT = 28;
 
-/**
- * Elevation by owner (`--ov-shadow-<role>`), the same in every theme (research chapter 15, section 3.5). Two are drawn so far: the mock's
- * `.tooltip` shadow, and the restrained popup shadow its hover card shares with dialogs and the palette (`0 8px 24px #00000040`, the mock's
- * `.detail__card`), first read by the `HoverCardHost`.
- */
-export const SHADOWS = { tooltip: '0 2px 8px #0006', popup: '0 8px 24px #00000040' } as const;
+/** Shadows keep the kit's geometry and original opacity multipliers. Only their ink is a theme role. */
+export const SHADOWS = {
+  tooltip: `0 2px 8px color-mix(in srgb, var(${TOKEN_PREFIX}shadow-color) 40%, transparent)`,
+  popup: `0 8px 24px color-mix(in srgb, var(${TOKEN_PREFIX}shadow-color) 25.098039215686274%, transparent)`,
+} as const;
 
 /**
  * The density axis (`data-ov-density`) changes the rows of lists and tables only; controls, icons, chrome and type keep

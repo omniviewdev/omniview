@@ -13,12 +13,16 @@ import { acme } from '../../plugins/testing';
 import { makeNotices, manualClock, type Fixture } from '../core/notices/testing';
 import { NoticesProvider } from '../notices/context';
 import { createNoticesAnnouncer } from '../notices/host';
+import { SettingsProvider } from '../settings/context';
+import { createSettingsControl } from '../settings/host';
+import { fakeHost as fakeSettingsHost } from '../settings/model/testing';
+import { Settings } from '../settings/Settings';
 import { catalogEntry, harness, inventoryEntry, marketplaceFixture, publishedRelease, settle, type Harness } from './core/testing';
 import type { Marketplace, ReleaseHistory } from './core/catalog';
 import type { InventoryEntry } from './core/types';
 import type * as Hooks from './hooks';
 import { catalogKey, watchMarketplaceCache } from './marketplace';
-import { createPluginsPage, PLUGINS_ROUTE, type PluginsPageDeps } from './PluginsPage';
+import { createPluginsPage, openThemeMarketplace, PLUGINS_ROUTE, type PluginsPageDeps } from './PluginsPage';
 
 // The Plugins page as the window draws it: over the page's real model, the real tab model it is a tab of, the host's real notices store, and the invented inventory and window of `core/testing.ts`. What is under test is
 // what the page does with them: that it draws the inventory, keeps the choice in the tab's memory, runs the host's calls and shows them under way, tells a failure through the notices in the host's words, asks before it
@@ -72,6 +76,7 @@ type Options = {
   readonly marketplace?: Marketplace;
   readonly cachedCatalog?: Awaited<ReturnType<Marketplace['catalog']>>;
   readonly windowCache?: boolean;
+  readonly openAppearance?: boolean;
   readonly local?: PluginsPageDeps['local'];
   readonly readInstalledReadme?: PluginsPageDeps['readInstalledReadme'];
   readonly development?: PluginsPageDeps['development'];
@@ -139,6 +144,11 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
     watchMarketplaceCache(client, h.events.source);
   }
 
+  const settings = options.openAppearance === true ? createSettingsControl({
+    load: async () => import('../settings/surface'),
+    client: fakeSettingsHost().client,
+    findMoreThemes: () => openThemeMarketplace(tabs).status === 'done',
+  }) : undefined;
   const onRetry = vi.fn<(id: string) => void>();
   const draw = (retry: (id: string) => void, visible: boolean) => {
     const page = <definition.Page tabs={tabs} tabId={opened.id} plugins={h.entries} onRetry={retry} openPlugin={() => undefined} />;
@@ -154,6 +164,7 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
               </Profiler>
             )}
           </Activity>
+          {settings === undefined ? null : <SettingsProvider settings={settings}><Settings /></SettingsProvider>}
         </NoticesProvider>
       </QueryClientProvider>
     );
@@ -161,6 +172,7 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
 
   let view = render(draw(onRetry, true), { wrapper: MenuHost });
   await act(async () => {
+    settings?.open('/settings?category=appearance');
     await settle();
   });
 
@@ -302,6 +314,44 @@ describe('the page', () => {
 });
 
 describe('marketplace', () => {
+  it('opens theme discovery from Appearance using only declared capabilities, and can return to the whole catalog', async () => {
+    const groups = [
+      catalogEntry('basic', { tags: ['themes'], capabilities: ['exec'] }),
+      catalogEntry('legacy', { tags: ['themes'] }),
+      catalogEntry('night', { capabilities: ['visuals', 'themes'] }),
+    ];
+    const catalog = vi.fn<Marketplace['catalog']>(async () => groups);
+    const releases = vi.fn<Marketplace['releases']>(async () => ({ versions: [], effectiveChannel: 'stable' }));
+    const { user } = await mount([], { entries: [], openAppearance: true, marketplace: marketplaceFixture({ catalog, releases }) });
+
+    await user.click(await screen.findByRole('button', { name: 'Find more themes' }));
+
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('radio', { name: 'Marketplace 1' })).toBeChecked();
+    expect(names()).toEqual(['Night']);
+    expect(detail()).toHaveAccessibleName('Night');
+    expect(releases.mock.calls.map(([id]) => id)).toEqual(['night']);
+
+    await user.click(screen.getByRole('button', { name: 'Filter: Themes' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Clear all filters', hidden: true }));
+    expect(names()).toEqual(['Basic', 'Legacy', 'Night']);
+    expect(catalog).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers a way back to the catalog when no published declaration matches Themes', async () => {
+    const catalog = async () => [catalogEntry('legacy', { tags: ['themes'] })];
+    const { tabs, user } = await mount([], { entries: [], marketplace: marketplaceFixture({ catalog }) });
+
+    act(() => {
+      openThemeMarketplace(tabs);
+    });
+
+    expect(await screen.findByText('No matching plugins')).toBeInTheDocument();
+    expect(names()).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Clear search and filters' }));
+    expect(names()).toEqual(['Legacy']);
+  });
+
   it('sorts and filters the catalog without refetching it', async () => {
     const groups = [
       catalogEntry('apple', { category: 'Development', download_count: 3 }),
@@ -654,6 +704,7 @@ describe('marketplace', () => {
     await user.click(within(chooser).getByRole('button', { name: 'Install 3.0.0-beta.1' }));
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('Declared capabilities: Port forwarding');
+    expect(dialog).toHaveTextContent('This plugin may run code');
     expect(dialog).not.toHaveTextContent('Shell access');
     await user.click(within(dialog).getByRole('button', { name: 'Install' }));
     expect(install).toHaveBeenCalledExactlyOnceWith('berry', beta, false, undefined);
@@ -725,6 +776,8 @@ describe('marketplace', () => {
     ['committed-cleanup-pending', 'Release applied; cleanup pending'],
     ['commit-uncertain', 'Release change needs recovery'],
     ['selection-changed', 'The marketplace or plugin changed'],
+    ['verification-failed', 'Package verification failed'],
+    ['theme-consent-mismatch', 'Package is not a data-only theme'],
   ])('keeps a pending release across remount and does not retry %s', async (errorType, heading) => {
     const pending = Promise.withResolvers<unknown>();
     const install = vi.fn<Marketplace['install']>(async () => pending.promise);
@@ -776,6 +829,7 @@ describe('marketplace', () => {
       fireEvent.click(await screen.findByRole('menuitem', { name: item, hidden: true }));
       const dialog = await screen.findByRole('dialog');
       expect(dialog).toHaveTextContent(/you trust/i);
+      expect(dialog).toHaveTextContent('Unsigned (local)');
       expect(dialog).toHaveTextContent('local-example · 1.2.3');
       expect(dialog).toHaveTextContent(`/projects/${kind}`);
       expect(pick).toHaveBeenLastCalledWith(kind);

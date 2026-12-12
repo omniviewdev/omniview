@@ -367,6 +367,7 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
           stateLabel={state?.label}
           stateRole={state?.role}
           stateQueued={state?.queued === true}
+          stateRefinement={state?.refinement}
           note={row.note}
           figure={row.figure}
           visual={row.visual}

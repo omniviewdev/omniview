@@ -228,6 +228,7 @@
 
   .list:focus-visible .row[aria-selected='true'] {
     background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none);
   }
 
   .row[data-ov-current='true'] {
@@ -307,34 +308,33 @@
     background-color: var(--_accent);
   }
 
-  /* The series of seven, each a role of the theme as the hues of an ANSI span are (`.plog__a`): in the default theme they are the mock's own values. The order a new value takes them in is the model's (sources.ts
-     SOURCE_HUES, owner decision D9): the three that double as status roles, green, amber and red, come after blue, purple and cyan, and gray is last. */
+  /* A source swatch uses the same data palette as a coloured span. The model sets the order (sources.ts, SOURCE_HUES). */
   .chip[data-ov-hue='blue'] {
-    --_accent: var(--ov-link);
+    --_accent: var(--ov-data-blue);
   }
 
   .chip[data-ov-hue='green'] {
-    --_accent: var(--ov-success-fg);
+    --_accent: var(--ov-data-green);
   }
 
   .chip[data-ov-hue='amber'] {
-    --_accent: var(--ov-warning-fg);
+    --_accent: var(--ov-data-amber);
   }
 
   .chip[data-ov-hue='purple'] {
-    --_accent: var(--ov-chart-purple);
+    --_accent: var(--ov-data-purple);
   }
 
   .chip[data-ov-hue='cyan'] {
-    --_accent: var(--ov-chart-teal);
+    --_accent: var(--ov-data-cyan);
   }
 
   .chip[data-ov-hue='red'] {
-    --_accent: var(--ov-error-fg);
+    --_accent: var(--ov-data-red);
   }
 
   .chip[data-ov-hue='gray'] {
-    --_accent: var(--ov-fg-muted);
+    --_accent: var(--ov-data-gray);
   }
 
   .text {
@@ -376,31 +376,31 @@
 
   /* The closed set of hues a coloured span may take, each a role of the theme (the mock's `.plog__a`), and bold. */
   .text [data-ov-hue='red'] {
-    color: var(--ov-error-fg);
+    color: var(--ov-data-red);
   }
 
   .text [data-ov-hue='green'] {
-    color: var(--ov-success-fg);
+    color: var(--ov-data-green);
   }
 
   .text [data-ov-hue='amber'] {
-    color: var(--ov-warning-fg);
+    color: var(--ov-data-amber);
   }
 
   .text [data-ov-hue='blue'] {
-    color: var(--ov-link);
+    color: var(--ov-data-blue);
   }
 
   .text [data-ov-hue='purple'] {
-    color: var(--ov-chart-purple);
+    color: var(--ov-data-purple);
   }
 
   .text [data-ov-hue='cyan'] {
-    color: var(--ov-chart-teal);
+    color: var(--ov-data-cyan);
   }
 
   .text [data-ov-hue='gray'] {
-    color: var(--ov-fg-muted);
+    color: var(--ov-data-gray);
   }
 
   .text [data-ov-bold='true'] {

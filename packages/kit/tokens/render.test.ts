@@ -5,8 +5,9 @@ import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
 import { TOKEN_NAMES } from '../src/generated/tokenNames.ts';
 import { COLOR_ROLES, SPACING, SURFACE_FILLS } from './manifest.ts';
-import { renderTokenNames, renderTokensCss, tokenNames } from './render.ts';
+import { renderThemePalettes, renderTokenNames, renderTokensCss, tokenNames } from './render.ts';
 import { DEFAULT_THEME_ID, THEME_DEFINITIONS } from './themes.ts';
+import { validateThemeDefinitions } from './validate.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const generated = async (file: string): Promise<string> => readFile(path.join(root, file), 'utf8');
@@ -15,6 +16,7 @@ describe('the generated token files', () => {
   it('are what the manifest produces now (run `pnpm --filter @omniviewdev/kit run generate`)', async () => {
     expect(await generated('src/generated/tokens.css')).toBe(renderTokensCss(THEME_DEFINITIONS, DEFAULT_THEME_ID));
     expect(await generated('src/generated/tokenNames.ts')).toBe(renderTokenNames(THEME_DEFINITIONS, DEFAULT_THEME_ID));
+    expect(await generated('src/generated/themePalettes.ts')).toBe(renderThemePalettes(validateThemeDefinitions(THEME_DEFINITIONS, DEFAULT_THEME_ID)));
   });
 
   it('name every token exactly once, in the typed list and in the stylesheet', async () => {
@@ -79,7 +81,7 @@ describe('the generated token files', () => {
       });
     });
     for (const query of ['(forced-colors: active)', '(prefers-contrast: more)', '(prefers-reduced-transparency: reduce)']) {
-      expect(overrides.get(query), query).toMatchObject({ '--_material-floor': '100%', '--ov-surface-backdrop': 'var(--ov-bg-window)' });
+      expect(overrides.get(query), query).toMatchObject({ '--_material-floor': '100%', '--ov-surface-backdrop': 'var(--_opaque-window)' });
     }
   });
 
@@ -93,14 +95,5 @@ describe('the generated token files', () => {
     expect(css).toContain('--ov-fs-12: calc(12px * var(--ov-text-scale));');
     expect(css).toContain('[data-ov-density=\'compact\']');
     expect(css).toContain('--ov-row-height: 22px;');
-  });
-
-  it('carry the two elevations a part draws so far, the tooltip\'s and the popup\'s, the same in every theme', async () => {
-    const css = await generated('src/generated/tokens.css');
-    expect(css).toContain('--ov-shadow-tooltip: 0 2px 8px #0006;');
-    expect(css).toContain('--ov-shadow-popup: 0 8px 24px #00000040;');
-    expect(css.match(/--ov-shadow-tooltip:/g)).toHaveLength(1);
-    expect(css.match(/--ov-shadow-popup:/g)).toHaveLength(1);
-    expect(TOKEN_NAMES.filter((name) => name.startsWith('--ov-shadow-'))).toEqual(['--ov-shadow-tooltip', '--ov-shadow-popup']);
   });
 });

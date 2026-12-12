@@ -129,6 +129,7 @@
 
   .scroller:focus-visible .item[data-ov-active] {
     background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none);
   }
 
   .time {
@@ -198,23 +199,23 @@
   }
 
   .item[data-ov-kind='created'] .mark {
-    border-color: var(--ov-success-fg);
-    color: var(--ov-success-fg);
+    border-color: var(--ov-data-green);
+    color: var(--ov-data-green);
   }
 
   .item[data-ov-kind='removed'] .mark {
-    border-color: var(--ov-error-fg);
-    color: var(--ov-error-fg);
+    border-color: var(--ov-data-red);
+    color: var(--ov-data-red);
   }
 
   .item[data-ov-kind='updated'] .mark {
-    border-color: var(--ov-warning-fg);
-    color: var(--ov-warning-fg);
+    border-color: var(--ov-data-amber);
+    color: var(--ov-data-amber);
   }
 
   .item[data-ov-kind='relationship'] .mark {
-    border-color: var(--ov-link);
-    color: var(--ov-link);
+    border-color: var(--ov-data-blue);
+    color: var(--ov-data-blue);
   }
 
   /* A change of unknown time has a dashed ring: its place is the gap it was found after, and the mark does not claim a time. */
@@ -287,7 +288,7 @@
     flex-basis: 100%;
   }
 
-  /* The end of a comparison a row is marked as: A, in the accent; B, in the second data colour. The letter is the meaning. */
+  /* The end of a comparison a row is marked as: A in blue, B in purple. The letter is the meaning. */
   .meta {
     display: flex;
     justify-content: center;
@@ -300,16 +301,15 @@
     width: 20px;
     height: 20px;
     border-radius: 50%;
-    background-color: var(--ov-accent);
-    color: var(--ov-fg-over-accent);
+    background-color: var(--ov-data-blue);
+    color: var(--ov-fg-on-data);
     font-size: var(--ov-fs-12);
     font-weight: 600;
     line-height: var(--ov-lh-16);
   }
 
   .badge[data-ov-ab='B'] {
-    background-color: var(--ov-chart-purple);
-    color: var(--ov-fg-on-data);
+    background-color: var(--ov-data-purple);
   }
 
   /* A gap is hatched and fenced by dashed rules: time nobody saw. The start of the history is hatched the other way: time that was never recorded. Neither is

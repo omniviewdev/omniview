@@ -8,19 +8,23 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"gopkg.in/yaml.v3"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/instance"
+	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -135,13 +139,24 @@ func (pm *pluginManager) restoreArchivePersistence(id string) error {
 //
 //nolint:nonamedreturns // Deferred telemetry records the publication state and error.
 func (pm *pluginManager) commitArchiveInventory(
-	ctx context.Context, recovery *archiveRecovery,
+	ctx context.Context, recovery *archiveRecovery, families []themepack.Family, source string,
 ) (stateWritten bool, err error) {
 	ctx, span := installSpanChild(ctx, "plugin.archive.commit", recovery.ID)
 	defer func() {
 		span.SetAttributes(attribute.Bool("state_written", stateWritten))
 		installSpanEnd(span, err)
 	}()
+	themesChanged := false
+	defer func() { pm.emitThemesChanged(recovery.ID, themesChanged) }()
+	// Trust may change during candidate startup. Linearize durable publication
+	// with source retirement; never hold the source guard during an event.
+	if source != "" {
+		unlock, lockErr := pm.lockMarketplaceSource(ctx, source)
+		if lockErr != nil {
+			return false, marketplaceDownloadError(lockErr)
+		}
+		defer unlock()
+	}
 	stateMu.Lock()
 	defer stateMu.Unlock()
 	if err = pm.validateArchiveRecovery(recovery); err != nil {
@@ -159,30 +174,50 @@ func (pm *pluginManager) commitArchiveInventory(
 	}
 	pm.recordsMu.Lock()
 	delete(pm.pendingArchiveState, recovery.ID)
+	if recovery.committed {
+		// Identical source bytes do not authorize cache writes for a new installation.
+		themesChanged = pm.publishRunningThemesLocked(recovery.ID, families, true)
+	}
 	pm.recordsMu.Unlock()
 	return stateWritten, err
 }
 
-func (pm *pluginManager) preflightArchive(metadata config.PluginMeta, candidate string) error {
+func (pm *pluginManager) preflightArchive(metadata config.PluginMeta, candidate string, entries *themeArchiveEntries) ([]themepack.Family, error) {
 	location := pm.pluginsRoot.ResolvePath(candidate)
 	if err := validateForLoad(metadata.ID, metadata, location, false); err != nil {
-		return err
+		return nil, err
+	}
+	root, err := pm.pluginsRoot.OpenRoot(candidate)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	pack, err := themepack.LoadRoot(root, metadata, false)
+	if err != nil {
+		return nil, err
+	}
+	if pack.Only {
+		if err := entries.validate(metadata, pack.Families, func(name string, limit int) ([]byte, error) {
+			return derived.ReadDataPackMember(root, name, limit)
+		}); err != nil {
+			return nil, err
+		}
 	}
 	if !metadata.HasBackendCapabilities() {
-		return nil
+		return pack.Documents, nil
 	}
 	manifest := os.Getenv(devcontract.WorkspaceEnvironment)
 	if manifest == "" {
-		return nil
+		return pack.Documents, nil
 	}
 	workspace, err := devcontract.ResolveWorkspace(devcontract.ResolveOptions{
 		EnvironmentManifest: manifest,
 		StateRoot:           pm.stateRoot.ResolvePath(""),
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return instance.VerifyPluginArtifact(workspace, metadata.ID, filepath.Join(location, "bin", plugintypes.BinaryName()))
+	return pack.Documents, instance.VerifyPluginArtifact(workspace, metadata.ID, filepath.Join(location, "bin", plugintypes.BinaryName()))
 }
 
 // Unlike public unload, this private path may stop its captured runtime while
@@ -225,6 +260,7 @@ func restoreArchiveRecordFields(record *plugintypes.PluginRecord, previous *plug
 	record.LastError, record.ErrorCount = previous.LastError, previous.ErrorCount
 	record.InstalledAt = previous.InstalledAt
 	record.ReleaseChannel = previous.ReleaseChannel
+	record.ArchiveProvenance = previous.ArchiveProvenance
 	if revision != "" {
 		record.Revision = revision
 	}
@@ -266,6 +302,7 @@ func (pm *pluginManager) retireInactiveArchiveRuntime(recovery *archiveRecovery)
 //nolint:gocognit,funlen // Recovery handles distinct runtime and ownership states.
 func (pm *pluginManager) restoreArchiveRuntime(
 	ctx context.Context, recovery *archiveRecovery, original *plugintypes.PluginRecord, wasManaged, unloaded bool,
+	restoredThemes *[]themepack.Family,
 ) (err error) {
 	if recovery.Previous == nil {
 		return nil
@@ -321,6 +358,7 @@ func (pm *pluginManager) restoreArchiveRuntime(
 		installSpanPhase(ctx, "reload_original")
 		_, err := pm.LoadPlugin(recovery.ID, &LoadPluginOptions{
 			ExistingState: previous, archive: recovery, archiveRestore: true, packageRevision: revision,
+			restoredThemes: restoredThemes,
 		})
 		if err != nil {
 			return err
@@ -401,7 +439,9 @@ func (pm *pluginManager) archiveRecoveryFailure(recovery *archiveRecovery, cause
 	record.Phase = lifecycle.PhaseFailed
 	record.LastError = fmt.Sprintf("archive replacement requires recovery at %s: %v", pm.pluginsRoot.ResolvePath(recovery.Stage), cause)
 	pm.records[recovery.ID] = record
+	themesChanged := pm.replaceThemeFamiliesLocked(recovery.ID, nil)
 	pm.recordsMu.Unlock()
+	pm.emitThemesChanged(recovery.ID, themesChanged)
 	if record.StateMachine != nil {
 		record.StateMachine.ForcePhase(lifecycle.PhaseFailed, "archive rollback requires recovery")
 	}
@@ -547,7 +587,13 @@ func (pm *pluginManager) rollbackArchive(
 		}
 	}
 	installSpanPhase(ctx, "restore_runtime")
-	if err = pm.restoreArchiveRuntime(ctx, recovery, original, wasManaged, oldUnloaded); err != nil {
+	var restoredThemes []themepack.Family
+	pm.recordsMu.RLock()
+	if owner := pm.themeOwners[recovery.ID]; owner != nil {
+		restoredThemes = owner.families
+	}
+	pm.recordsMu.RUnlock()
+	if err = pm.restoreArchiveRuntime(ctx, recovery, original, wasManaged, oldUnloaded, &restoredThemes); err != nil {
 		return fail("restore_runtime", err)
 	}
 	installSpanPhase(ctx, "restore_persistence")
@@ -558,7 +604,13 @@ func (pm *pluginManager) rollbackArchive(
 	if err := pm.disposeArchiveStage(recovery); err != nil {
 		return fail("dispose_stage", err)
 	}
-	pm.endArchivePersistence(recovery.ID)
+	stateMu.Lock()
+	pm.recordsMu.Lock()
+	delete(pm.pendingArchiveState, recovery.ID)
+	themesChanged := pm.publishRunningThemesLocked(recovery.ID, restoredThemes, false)
+	pm.recordsMu.Unlock()
+	stateMu.Unlock()
+	pm.emitThemesChanged(recovery.ID, themesChanged)
 	// A restored plugin that publishes a source runs again under a new generation: the windows that hold the old one
 	// must list again. This is not a success event for the rejected update, so a plugin with no source announces nothing.
 	if restored, lookupErr := pm.GetPlugin(recovery.ID); lookupErr == nil && restored.Extension != nil {
@@ -569,9 +621,34 @@ func (pm *pluginManager) rollbackArchive(
 
 type archiveInstallCheck func(*plugintypes.PluginRecord, *config.PluginMeta) error
 
+func themeConsentMismatch() error {
+	return apperror.New(apperror.TypePluginThemeConsentMismatch, http.StatusUnprocessableEntity,
+		"Package is not a data-only theme", "This change would exceed the accepted theme capabilities. Nothing was installed. Review the release and contact the registry administrator.")
+}
+
+// A direct or automatic version update cannot grant code execution to an
+// installed data-only theme. The user must explicitly review the mixed release.
+func keepUnreviewedThemeDataOnly(current *plugintypes.PluginRecord, candidate *config.PluginMeta) error {
+	if current != nil && themepack.IsDataOnly(current.Metadata) && !themepack.IsDataOnly(*candidate) {
+		return themeConsentMismatch()
+	}
+	return nil
+}
+
+// Recheck before replacing or starting a package. The final commit takes the
+// source guard atomically; these checks keep already-revoked bytes out of those stages.
+func (pm *pluginManager) checkArchiveSource(ctx context.Context, source string) error {
+	if source != "" {
+		if _, _, err := pm.marketplaceClientForSource(ctx, source); err != nil {
+			return marketplaceDownloadError(err)
+		}
+	}
+	return nil
+}
+
 //nolint:gocognit,gocyclo,cyclop,funlen,nonamedreturns // Transaction and deferred telemetry require this structure.
 func (pm *pluginManager) installArchiveCandidate(
-	ctx context.Context, path string, metadata *config.PluginMeta, version, channel, verifiedDigest string,
+	ctx context.Context, path string, metadata *config.PluginMeta, version, channel string, verification archiveVerification,
 	check archiveInstallCheck,
 ) (statePublished bool, err error) {
 	if err := pm.guardProductOwned(metadata.ID); err != nil {
@@ -602,11 +679,25 @@ func (pm *pluginManager) installArchiveCandidate(
 		return false, err
 	}
 	extractCtx, extractSpan := installSpanChild(ctx, "plugin.Extract", metadata.ID)
-	err = unpackPluginArchive(path, pm.pluginsRoot.ResolvePath(candidate), verifiedDigest)
+	strictData := themepack.IsDataOnly(*metadata)
+	themeEntries := themeArchiveEntries{
+		strict:  strictData,
+		visuals: strictData && slices.Contains(metadata.Capabilities, "visuals"),
+	}
+	err = unpackPluginArchive(path, pm.pluginsRoot.ResolvePath(candidate), verification.digest, &themeEntries)
 	installSpanEnd(extractSpan, err)
 	if err != nil {
 		pm.installLogger().Warnw(extractCtx, "plugin archive extraction failed", "pluginID", metadata.ID,
 			"errorClass", telemetryutil.ErrorClass(err))
+		if errors.Is(err, errArchiveDigestMismatch) {
+			if verification.registry.ID != "" {
+				return false, marketplaceDownloadError(err)
+			}
+			return false, localSelectionChanged()
+		}
+		if themeEntries.strict && themeEntries.err != nil {
+			return false, apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusUnprocessableEntity, "Plugin archive preflight rejected")
+		}
 		return false, apperror.Wrap(err, apperror.TypePluginInstallFailed, http.StatusInternalServerError, "Failed to unpack plugin package")
 	}
 	// Runtime state belongs to the installed plugin, never to package contents.
@@ -631,6 +722,9 @@ func (pm *pluginManager) installArchiveCandidate(
 	// The loader consumes the extracted file, not an earlier tar entry.
 	// All capability, trust, publication and event decisions use that same data.
 	*metadata = actualMetadata
+	if verification.dataOnlyTheme && !themepack.IsDataOnly(actualMetadata) {
+		return false, themeConsentMismatch()
+	}
 	if version != "" {
 		// Registry verification already authenticated the downloaded archive.
 		// Change only the private extracted metadata, never the signed archive.
@@ -640,8 +734,12 @@ func (pm *pluginManager) installArchiveCandidate(
 		metadata.Version = version
 	}
 	pm.emitter.Emit(EventInstallStarted, metadata)
-	if err = pm.preflightArchive(*metadata, candidate); err != nil {
+	families, err := pm.preflightArchive(*metadata, candidate, &themeEntries)
+	if err != nil {
 		return false, apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusInternalServerError, "Plugin archive preflight rejected")
+	}
+	if err = pm.checkArchiveSource(ctx, verification.registry.Source); err != nil {
+		return false, err
 	}
 
 	ops := pm.pluginOpsLock(metadata.ID)
@@ -720,6 +818,9 @@ func (pm *pluginManager) installArchiveCandidate(
 			return false, pm.rollbackArchive(ctx, recovery, original, wasManaged, true, false, err)
 		}
 	}
+	if err = pm.checkArchiveSource(ctx, verification.registry.Source); err != nil {
+		return false, pm.rollbackArchive(ctx, recovery, original, wasManaged, true, true, err)
+	}
 	if _, err = pm.LoadPlugin(metadata.ID, &LoadPluginOptions{archive: recovery}); err != nil {
 		cause := apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusInternalServerError, "Failed to load plugin after install")
 		return false, pm.rollbackArchive(ctx, recovery, original, wasManaged, true, true, cause)
@@ -727,6 +828,7 @@ func (pm *pluginManager) installArchiveCandidate(
 	pm.recordsMu.Lock()
 	if record := pm.records[metadata.ID]; record != nil {
 		record.InstalledAt = time.Now()
+		record.ArchiveProvenance = verification.provenance()
 		if channel != "" {
 			record.ReleaseChannel = channel
 		} else if previous != nil {
@@ -735,7 +837,7 @@ func (pm *pluginManager) installArchiveCandidate(
 	}
 	pm.recordsMu.Unlock()
 	installSpanPhase(ctx, "candidate_loaded")
-	stateWritten, commitErr := pm.commitArchiveInventory(ctx, recovery)
+	stateWritten, commitErr := pm.commitArchiveInventory(ctx, recovery, families, verification.registry.Source)
 	if recovery.committed {
 		pm.emitter.Emit(EventInventoryChanged, InventoryChangedPayload{PluginID: metadata.ID})
 		pm.emitter.Emit(EventInstallFinished, metadata)
@@ -743,6 +845,9 @@ func (pm *pluginManager) installArchiveCandidate(
 	if commitErr != nil {
 		if stateWritten {
 			return true, pm.archivePublicationFailure(recovery, commitErr)
+		}
+		if errors.Is(commitErr, registry.ErrMarketplaceChanged) {
+			return false, pm.rollbackArchive(ctx, recovery, original, wasManaged, true, true, commitErr)
 		}
 		pm.emitter.Emit(EventStateWriteError, StateWriteErrorPayload{PluginID: metadata.ID, Detail: commitErr.Error()})
 		return false, pm.rollbackArchive(ctx, recovery, original, wasManaged, true, true,

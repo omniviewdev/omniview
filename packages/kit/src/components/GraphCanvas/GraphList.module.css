@@ -1,6 +1,8 @@
 @layer ov.components {
   /* The text alternative of a graph: a summary line and a table that scrolls as one. */
   .root {
+    --_ground: var(--_graph-ground, var(--ov-graph-canvas));
+
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
@@ -10,7 +12,7 @@
     min-height: 0;
     padding: var(--ov-spacing-8) var(--ov-spacing-12);
     overflow: auto;
-    background-color: var(--ov-bg-island);
+    background-color: var(--_ground);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-13);
@@ -67,13 +69,9 @@
     align-self: center;
   }
 
-  .select[aria-pressed='true'] {
-    color: var(--ov-accent);
-    font-weight: 600;
-  }
-
+  .select[aria-pressed='true'],
   .connection[aria-pressed='true'] {
-    color: var(--ov-accent);
+    color: var(--ov-graph-selected);
     font-weight: 600;
   }
 

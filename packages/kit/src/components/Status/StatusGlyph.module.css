@@ -1,0 +1,59 @@
+@layer ov.components {
+  .paint {
+    /* A refinement is local to one status. A nested status must resolve its own ink. */
+    --_status-refinement: initial;
+    --_status-ink: var(--_status-refinement, var(--_status-role-ink));
+  }
+
+  .paint[data-ov-role='healthy'] {
+    --_status-role-ink: var(--ov-status-healthy);
+    --_status-tint: var(--ov-status-healthy-tint);
+  }
+
+  .paint[data-ov-role='running'] {
+    --_status-role-ink: var(--ov-status-running);
+    --_status-tint: var(--ov-status-running-tint);
+  }
+
+  .paint[data-ov-role='progress'] {
+    --_status-role-ink: var(--ov-status-progress);
+    --_status-tint: var(--ov-status-progress-tint);
+  }
+
+  .paint[data-ov-role='attention'] {
+    --_status-role-ink: var(--ov-status-attention);
+    --_status-tint: var(--ov-status-attention-tint);
+  }
+
+  .paint[data-ov-role='error'] {
+    --_status-role-ink: var(--ov-status-error);
+    --_status-tint: var(--ov-status-error-tint);
+  }
+
+  .paint[data-ov-role='stopped'] {
+    --_status-role-ink: var(--ov-status-stopped);
+    --_status-tint: var(--ov-status-stopped-tint);
+  }
+
+  .paint[data-ov-role='info'] {
+    --_status-role-ink: var(--ov-status-info);
+    --_status-tint: var(--ov-status-info-tint);
+  }
+
+  .paint.tinted {
+    background-color: var(--_status-tint);
+  }
+
+  .paint > svg[data-ov-status-glyph] {
+    color: var(--_status-ink);
+  }
+
+  /* Replace only the semantic ink. The pin in a filled glyph still has its original paint. */
+  .paint > svg[data-ov-status-glyph] path:is([data-ov-fill='success'], [data-ov-fill='warning'], [data-ov-fill='error'], [data-ov-fill='info']) {
+    fill: currentcolor;
+  }
+
+  .paint > svg[data-ov-status-glyph] path[data-ov-stroke='success'] {
+    stroke: currentcolor;
+  }
+}

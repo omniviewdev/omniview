@@ -1,4 +1,5 @@
 import { act, cleanup, render } from '@testing-library/react';
+import type { ComponentType, PropsWithChildren } from 'react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { vi, type Mock } from 'vitest';
 import { manualClock, type ManualClock } from '../core/fields/testing';
@@ -27,6 +28,7 @@ export type MountOptions = {
   readonly stored?: Record<string, boolean>;
   /** The page the sheet was last on in this window. */
   readonly page?: string;
+  readonly wrapper?: ComponentType<PropsWithChildren>;
   /** Registers installed plugins before the settings session reads its inventory. */
   readonly prepare?: (host: FakeHost) => void;
   /** What the host answers to the first question, when it is not its snapshot: a promise the test settles by hand, or a failure. */
@@ -57,7 +59,7 @@ export async function mount(options: MountOptions = {}): Promise<Mounted> {
     last: () => remembered,
   };
   const onClose = vi.fn();
-  const view = render(<Surface session={session} page={page} onClose={onClose} />);
+  const view = render(<Surface session={session} page={page} onClose={onClose} />, options.wrapper ? { wrapper: options.wrapper } : undefined);
   await settle(clock);
   return { host, session, clock, user: userEvent.setup(), onClose, page, unmount: view.unmount };
 }

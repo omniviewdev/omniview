@@ -6,9 +6,11 @@ import { WindowClient } from '@omniviewdev/runtime/api';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { visualSource } from '@omniviewdev/runtime/ui/v1';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { useThemeCatalog } from './themeCatalog';
+import { prepareFirstPaint } from './themeBootstrap';
 import { WindowAppearance } from './appearance';
 import { TooltipStress } from './parts/TooltipStress';
 import { ProfiledWindow } from './perf/perfMark';
@@ -17,6 +19,7 @@ import { PluginHostScreen } from './plugins';
 import { createQueryClient } from './queryClient';
 import { isNativeWindow, resolveWindowKind, WindowKindScreen } from './shell';
 import { watchMarketplaceCache } from './shell/plugins-page/marketplace';
+import { RegistryThemePreviewStatus } from './shell/plugins-page/ThemeRegistryPreview';
 
 // Only a profiler-launched host has a probe in the page (docs/development-wkperf.md): `undefined` otherwise.
 const wkperf = attachWkPerf();
@@ -29,6 +32,13 @@ const statusItems = wkperfStatusItem();
 // open it as they open a window the host has no native window for).
 const params = new URLSearchParams(window.location.search);
 const screen = params.get('screen');
+const container = document.getElementById('root')!;
+const firstPaint = prepareFirstPaint(container);
+
+function CommitStandalonePaint() {
+  useLayoutEffect(firstPaint.handoff, []);
+  return null;
+}
 
 // The content of the app's Settings window: a chunk of its own, fetched only by a window that is one.
 const SettingsWindow = lazy(async () => import('./shell/settings/window'));
@@ -39,9 +49,19 @@ const queryClient = createQueryClient();
 const stopMarketplaceCache = watchMarketplaceCache(queryClient, Events);
 import.meta.hot?.dispose(stopMarketplaceCache);
 
+function InstalledParts() {
+  const catalog = useThemeCatalog();
+  return <App catalog={catalog} />;
+}
+
 function Screen() {
   if (screen === 'parts') {
-    return <App />;
+    return (
+      <>
+        {params.has('installedThemes') ? <InstalledParts /> : <App />}
+        <CommitStandalonePaint />
+      </>
+    );
   }
 
   if (screen === 'tooltip-stress') {
@@ -49,13 +69,14 @@ function Screen() {
     return (
       <ThemeProvider>
         <TooltipStress count={Number(params.get('n') ?? '1000')} withTips={params.get('mode') !== 'plain'} />
+        <CommitStandalonePaint />
       </ThemeProvider>
     );
   }
 
   if (screen === 'settings-window') {
     return (
-      <WindowAppearance>
+      <WindowAppearance boot={firstPaint}>
         <Suspense fallback={null}>
           <SettingsWindow />
         </Suspense>
@@ -64,9 +85,9 @@ function Screen() {
   }
 
   return (
-    <WindowAppearance>
+    <WindowAppearance boot={firstPaint}>
       <WindowKindScreen native={isNativeWindow()} resolve={windowKind} settings={<SettingsWindow />}>
-        <PluginHostScreen statusItems={statusItems} />
+        <PluginHostScreen statusItems={<>{statusItems}<RegistryThemePreviewStatus /></>} />
       </WindowKindScreen>
     </WindowAppearance>
   );
@@ -74,7 +95,7 @@ function Screen() {
 
 // One delegated action menu and one tooltip per window, shared by every screen, and the window's visuals for every `ResourceGlyph` (the shell's and the plugins'): the store the backend feeds.
 wkperf?.mark('js.react.render.request');
-createRoot(document.getElementById('root')!).render(
+createRoot(container).render(
   <ProfiledWindow>
     <QueryClientProvider client={queryClient}>
       <VisualSourceProvider source={visualSource}>

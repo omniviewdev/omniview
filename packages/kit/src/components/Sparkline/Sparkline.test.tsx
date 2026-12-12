@@ -3,7 +3,7 @@ import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { cssRules } from '../../../scripts/cssRules.ts';
 import { Sparkline, type SparklineProps } from './Sparkline';
 import * as examples from './Sparkline.examples';
 
@@ -83,14 +83,10 @@ describe('Sparkline', () => {
     expect([withClass, withStyle]).toHaveLength(2);
   });
 
-  it('colours its line by the roles of the design and moves nothing', async () => {
+  it('writes only into the component layer and moves nothing', async () => {
     const css = await readFile(path.join(import.meta.dirname, 'Sparkline.module.css'), 'utf8');
     expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-    const colours = Object.fromEntries(['info', 'success', 'warning', 'error'].map((tone) => [tone, declarationsOf(css, `.root[data-ov-tone='${tone}']`)['--_color']]));
-    expect(colours).toEqual({ info: 'var(--ov-link)', success: 'var(--ov-success-fg)', warning: 'var(--ov-warning-fg)', error: 'var(--ov-error-fg)' });
     expect(css).not.toMatch(/animation|transition|@keyframes/);
-    // The baseline is the colour of a control's edge, which shows on a panel: the subtle edge is the panel's own colour in the dark theme.
-    expect(declarationsOf(css, '.base').stroke).toBe('var(--ov-border-control)');
   });
 
   it.each(Object.entries(examples))('draws the %s example as images with names', (_name, Example) => {

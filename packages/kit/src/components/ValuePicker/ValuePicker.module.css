@@ -251,6 +251,7 @@
 
   .option[data-ov-active] {
     background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none);
     outline: 1px solid var(--ov-accent);
     outline-offset: -1px;
   }

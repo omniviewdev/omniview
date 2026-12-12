@@ -112,6 +112,25 @@ func TestTheKeychainCustodyKeepsItsKeysInTheLoginKeychainOfTheUser(t *testing.T)
 	})
 }
 
+func TestRegistryTokenRotatesInTheSystemKeychain(t *testing.T) {
+	requireKeychainTest(t)
+	adapter := systemKeychain{path: newPrivateKeychain(t)}
+	store := &macRegistryTokens{
+		keychain: keychain{api: adapter, gate: processGate, service: registryTokenService, label: registryTokenLabel},
+		adapter:  adapter,
+	}
+	ctx := WithoutPrompts(t.Context())
+	const account = "test-registry-account"
+	require.NoError(t, store.Set(ctx, account, "first-registry-test-token"))
+	require.NoError(t, store.Set(ctx, account, "second-registry-test-token"))
+	got, err := store.Get(ctx, account)
+	require.NoError(t, err)
+	require.Equal(t, "second-registry-test-token", got)
+	require.NoError(t, store.Delete(ctx, account))
+	_, err = store.Get(ctx, account)
+	require.ErrorIs(t, err, ErrNoKey)
+}
+
 // A keychain of the test's own: made with the security tool in a temporary directory, which has a password that protects nothing.
 func newPrivateKeychain(t *testing.T) string {
 	t.Helper()

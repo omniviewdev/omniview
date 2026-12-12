@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
-import type { IconName, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StatusRole, VisualRef } from '@omniviewdev/kit';
+import type { IconName, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StatusRefinement, StatusRole, VisualRef } from '@omniviewdev/kit';
 import type { ExtensionRootV1, HistoryHostV1, HostRecord, ResourceReference, Value, VisualKey } from '@omniviewdev/runtime/ui/v1';
 import type { DetailPageDefinition, DetailSource, DetailTab, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from '../../page';
 import type { ShellAccent, ShellScopeFace, ShellTreeNode } from '../../shell';
@@ -1544,4 +1544,6 @@ export type ContributionV1 = {
   readonly palette?: PaletteV1 | undefined;
   /** The dimensions a person narrows a connection by (SC1), at most two, in the order their faces are offered. Absent: none. */
   readonly scopes?: readonly ScopeDimensionV1[] | undefined;
+  /** Up to 64 plugin-owned status color refinements, unique by local id. Share the same handles with `Status`; they change paint, not the parent role's meaning or glyph. */
+  readonly statusRefinements?: readonly StatusRefinement[] | undefined;
 };

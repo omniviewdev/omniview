@@ -1,4 +1,5 @@
 import type { IconName } from '../Icon';
+import type { StatusRefinement } from './refinement';
 
 /**
  * The seven roles of the design (13 SR1), the one finite table every state is drawn from. A role fixes the glyph: one glyph carries one
@@ -17,7 +18,7 @@ export type StatusRole = 'healthy' | 'running' | 'progress' | 'attention' | 'err
 
 export const STATUS_ROLES: readonly StatusRole[] = ['healthy', 'running', 'progress', 'attention', 'error', 'stopped', 'info'];
 
-/** The glyph of each role. The four status glyphs and the play glyph pin their own paints (the registry resolves them from theme roles). */
+/** The glyph of each role. A refinement never changes this table. */
 export const STATUS_GLYPHS: Readonly<Record<StatusRole, IconName>> = {
   healthy: 'status-success',
   running: 'play',
@@ -31,17 +32,17 @@ export const STATUS_GLYPHS: Readonly<Record<StatusRole, IconName>> = {
 /** Progress that waits to start (13 SR1: Pending is a clock) is not the loader of work under way. */
 export const QUEUED_GLYPH: IconName = 'clock';
 
-export type StatusIndicator =
+export type StatusIndicator = {
+  /** Changes the glyph's ink only, and only when the refinement has this role as its parent. */
+  readonly refinement?: StatusRefinement | undefined;
+} & (
   | { readonly role: Exclude<StatusRole, 'progress'>; readonly queued?: undefined }
-  | { readonly role: 'progress'; readonly queued?: boolean | undefined };
+  | { readonly role: 'progress'; readonly queued?: boolean | undefined }
+);
 
 const BOOLEAN_WORD = /^(?:yes|no|true|false)$/i;
 
-/** A boolean is a word, not a verdict. A queued transition uses the clock everywhere. */
-export function statusGlyph(word: string, role: StatusRole, queued: boolean | undefined): IconName | undefined {
-  if (BOOLEAN_WORD.test(word.trim())) {
-    return undefined;
-  }
-
-  return queued === true ? QUEUED_GLYPH : STATUS_GLYPHS[role];
+/** A boolean is a word, not a verdict, and has no status glyph. */
+export function hasStatusGlyph(word: string): boolean {
+  return !BOOLEAN_WORD.test(word.trim());
 }

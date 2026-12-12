@@ -11,8 +11,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/omniviewdev/omniview/internal/appstate"
+	"github.com/omniviewdev/omniview/internal/themepack"
 	logging "github.com/omniviewdev/plugin-sdk/log"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 // emitStatusFunc is the callback type for emitting status updates.
@@ -127,20 +128,15 @@ func NewDevServerInstance(
 	}
 }
 
-// Start spawns the Vite dev server and Go watcher in background goroutines.
-func (inst *DevServerInstance) Start() error {
+// start runs only the producers admitted by the manager's metadata snapshot.
+func (inst *DevServerInstance) start(metadata config.PluginMeta) error {
 	inst.logger.Infow(context.Background(), "starting dev server instance")
 
-	metadata, err := sdktypes.LoadPluginMetadata(inst.devPath)
-	if err != nil {
-		return fmt.Errorf("load source capabilities: %w", err)
-	}
-	if metadata.ID != inst.pluginID {
-		return fmt.Errorf("source plugin ID %q does not match %q", metadata.ID, inst.pluginID)
-	}
 	hasUI, hasBackend := metadata.HasUICapabilities(), metadata.HasBackendCapabilities()
-	if !developable(&metadata) {
-		return fmt.Errorf("plugin has no supported development capabilities")
+	if themepack.DeclaresThemes(metadata) {
+		if _, err := themepack.Load(inst.devPath, inst.devPath, metadata); err != nil {
+			return fmt.Errorf("invalid theme source: %w", err)
+		}
 	}
 	// The manager publishes this instance before Start; State can already run.
 	inst.mu.Lock()
@@ -236,6 +232,10 @@ func (inst *DevServerInstance) State() DevServerState {
 		viteURL = fmt.Sprintf("http://127.0.0.1:%d", inst.vitePort)
 	}
 
+	// A data-only source is ready once Start has marked both producers inapplicable.
+	dataReady := inst.viteStatus == DevProcessStatusNotApplicable && inst.buildStatus == StageNotApplicable
+	uiReady := !inst.hasUI || inst.viteStatus == DevProcessStatusReady
+	backendReady := !inst.hasBackend || inst.buildStatus == StageReady && inst.rpcStatus == StageReady && inst.controllerStatus == StageReady
 	return DevServerState{
 		PluginID:          inst.pluginID,
 		Mode:              inst.mode,
@@ -251,7 +251,7 @@ func (inst *DevServerInstance) State() DevServerState {
 		BuildStatus:       inst.buildStatus,
 		RPCStatus:         inst.rpcStatus,
 		ControllerStatus:  inst.controllerStatus,
-		Ready:             (inst.hasUI || inst.hasBackend) && (!inst.hasUI || inst.viteStatus == DevProcessStatusReady) && (!inst.hasBackend || (inst.buildStatus == StageReady && inst.rpcStatus == StageReady && inst.controllerStatus == StageReady)) && inst.mode == DevServerModeManaged,
+		Ready:             inst.mode == DevServerModeManaged && (inst.hasUI || inst.hasBackend || dataReady) && uiReady && backendReady,
 		LastError:         inst.lastError,
 		GRPCConnected:     inst.grpcConnected,
 	}

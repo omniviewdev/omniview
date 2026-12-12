@@ -90,6 +90,7 @@ func (r *Reconciler) Reconcile(
 			record.Enabled, record.DevMode, record.DevPath = state.Enabled, state.DevMode, state.DevPath
 			record.LastError, record.ErrorCount = state.LastError, state.ErrorCount
 			record.InstalledAt, record.ReleaseChannel = state.InstalledAt, state.ReleaseChannel
+			record.ArchiveProvenance = state.ArchiveProvenance
 			result.Records[id] = record
 		} else {
 			// On disk but not in state — orphan. Adopt it.

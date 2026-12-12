@@ -12,6 +12,8 @@ const (
 	TypePluginCommittedCleanupPending = "omniview:plugin/committed-cleanup-pending"
 	TypePluginCommitUncertain         = "omniview:plugin/commit-uncertain"
 	TypePluginSelectionChanged        = "omniview:plugin/selection-changed"
+	TypePluginVerificationFailed      = "omniview:plugin/verification-failed"
+	TypePluginThemeConsentMismatch    = "omniview:plugin/theme-consent-mismatch"
 
 	// Settings errors.
 	TypeSettingsMissingConfig = "omniview:settings/missing-config"

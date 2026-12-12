@@ -1,4 +1,4 @@
-import { Meter, Text, type MeterMark, type MeterPart } from '@omniviewdev/kit';
+import { DATA_COLORS, Meter, Text, type MeterMark, type MeterPart } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import styles from './Meter.examples.module.css';
 
@@ -92,12 +92,14 @@ export const Micro = () => (
   </div>
 );
 
+const TONES = ['success', 'warning', 'error', 'info', 'muted', ...DATA_COLORS] as const;
+
 /** Amounts take a state or a data hue; a hue never says anything the label does not. */
 export const Tones = () => (
   <div className={styles.frame}>
-    {(['success', 'warning', 'error', 'info', 'muted', 'purple', 'cyan'] as const).map((tone, index) => (
+    {TONES.map((tone, index) => (
       <Row key={tone} name={tone}>
-        <Meter label={`${tone} amount`} max={7} parts={[{ value: index + 1, label: `${tone} ${String(index + 1)}`, tone }]} valueText={String(index + 1)} valueWidth={4} />
+        <Meter label={`${tone} amount`} max={TONES.length} parts={[{ value: index + 1, label: `${tone} ${String(index + 1)}`, tone }]} valueText={String(index + 1)} valueWidth={4} />
       </Row>
     ))}
   </div>

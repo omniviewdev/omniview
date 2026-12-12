@@ -1,4 +1,4 @@
-import { isIconName } from '@omniviewdev/kit';
+import { isIconName, isStatusRefinement } from '@omniviewdev/kit';
 import { isExtensionIdSegment } from '@omniviewdev/runtime/internal/extensions-v1';
 import { isListFilterCatalog } from '../../page/listFilters';
 import { ContractError } from '../loader/failure';
@@ -575,7 +575,37 @@ function checkScopes(scopes: unknown, problems: Problems): void {
   });
 }
 
-function checkContribution(value: Readonly<Record<string, unknown>>): Problems {
+const MAX_STATUS_REFINEMENTS = 64;
+
+function checkStatusRefinements(value: unknown, pluginId: string | undefined, problems: Problems): void {
+  if (value === undefined) {
+    return;
+  }
+
+  if (!Array.isArray(value) || value.length > MAX_STATUS_REFINEMENTS) {
+    problems.push(`statusRefinements must be a list of at most ${String(MAX_STATUS_REFINEMENTS)} refinements`);
+    return;
+  }
+
+  const ids = new Set<string>();
+  for (let index = 0; index < value.length && problems.length < MAX_PROBLEMS; index += 1) {
+    const at = `statusRefinements[${String(index)}]`;
+    const refinement: unknown = value[index];
+    if (!isStatusRefinement(refinement)) {
+      problems.push(`${at} needs lowercase owner and id segments, a built-in status role, and only 6- or 8-digit hex defaults`);
+    } else if (pluginId === undefined) {
+      problems.push(`${at}.owner cannot be verified without the installed plugin ID`);
+    } else if (refinement.owner !== pluginId) {
+      problems.push(`${at}.owner must match the installed plugin ID "${pluginId}"`);
+    } else if (ids.has(refinement.id)) {
+      problems.push(`${at}.id "${refinement.id}" is used twice`);
+    } else {
+      ids.add(refinement.id);
+    }
+  }
+}
+
+function checkContribution(value: Readonly<Record<string, unknown>>, pluginId: string | undefined): Problems {
   const problems: Problems = [];
   const plugin = value.plugin;
   if (!isRecord(plugin) || !isText(plugin.name)) {
@@ -606,6 +636,7 @@ function checkContribution(value: Readonly<Record<string, unknown>>): Problems {
   checkPanel(value.panel, problems);
   checkPalette(value.palette, problems);
   checkScopes(value.scopes, problems);
+  checkStatusRefinements(value.statusRefinements, pluginId, problems);
 
   const leaves: Leaf[] = [];
   const sidebar = value.sidebar;
@@ -682,8 +713,8 @@ export type Admission =
   | { readonly ok: true; readonly contribution: ContributionV1 }
   | { readonly ok: false; readonly problems: readonly string[] };
 
-/** The contribution a bundle's exports hold, if they hold one this version understands; else what is wrong. */
-export function admit(exports: unknown): Admission {
+/** The contribution a bundle's exports hold, if they hold one this version understands. Only bundles with no status refinements can be checked without the installed plugin ID. */
+export function admit(exports: unknown, pluginId?: string): Admission {
   if (!isRecord(exports) || !(CONTRIBUTION_EXPORT_V1 in exports)) {
     return { ok: false, problems: [`the bundle exports no ${CONTRIBUTION_EXPORT_V1}`] };
   }
@@ -693,14 +724,14 @@ export function admit(exports: unknown): Admission {
     return { ok: false, problems: [`${CONTRIBUTION_EXPORT_V1} is not an object`] };
   }
 
-  const problems = checkContribution(value);
+  const problems = checkContribution(value, pluginId);
   // Every check above is what makes `value` a ContributionV1: the cast is the one place the host takes the bundle's word for a type, after reading it.
   return problems.length === 0 ? { ok: true, contribution: value as unknown as ContributionV1 } : { ok: false, problems };
 }
 
 /** The contribution, or a `ContractError` carrying the problems. */
-export function admitOrThrow(exports: unknown): ContributionV1 {
-  const admission = admit(exports);
+export function admitOrThrow(exports: unknown, pluginId?: string): ContributionV1 {
+  const admission = admit(exports, pluginId);
   if (!admission.ok) {
     throw new ContractError(admission.problems);
   }

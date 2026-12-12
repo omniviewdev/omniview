@@ -74,6 +74,51 @@ func TestConnectionMetadataPluginRemainsDiscoverable(t *testing.T) {
 	}
 }
 
+func TestCatalogCarriesCompatibleReleaseCapabilities(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/registry/v1/plugins" || r.URL.Query().Get("summary") != "true" ||
+			r.URL.Query().Get("ide_version") != version.CompatibilityVersion() {
+			t.Errorf("expected the configured compatibility-aware catalog, got %s", r.URL)
+		}
+		_, err := w.Write([]byte(`{"success":true,"data":[
+			{"id":"mixed","latest_version":"2.0.0","version":{"version":"2.0.0","capabilities":["exec","themes"]}},
+			{"id":"tagged","tags":["themes"],"latest_version":"2.0.0","version":{"version":"2.0.0","capabilities":[]}},
+			{"id":"unknown","tags":["themes"],"latest_version":"2.0.0"},
+			{"id":"stale","latest_version":"2.0.0","version":{"version":"1.0.0","capabilities":["themes"]}},
+			{"id":"future","latest_version":"2.0.0","version":{"version":"2.0.0","min_ide_version":"999.0.0","capabilities":["themes"]}}
+		]}`))
+		if err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+
+	plugins, err := NewClient(server.URL + "/registry").ListPlugins(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(plugins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog []struct {
+		ID           string   `json:"id"`
+		Capabilities []string `json:"capabilities"`
+	}
+	if err = json.Unmarshal(body, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	if len(catalog) != 5 || strings.Join(catalog[0].Capabilities, ",") != "exec,themes" ||
+		catalog[1].Capabilities == nil || len(catalog[1].Capabilities) != 0 {
+		t.Fatalf("catalog lost recorded capabilities: %+v", catalog)
+	}
+	for _, plugin := range catalog[2:] {
+		if plugin.Capabilities != nil {
+			t.Errorf("%s: wanted unknown capabilities, got %v", plugin.ID, plugin.Capabilities)
+		}
+	}
+}
+
 func TestCompatibilityTransportPreservesRequestAndNonAPIURLs(t *testing.T) {
 	var got string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

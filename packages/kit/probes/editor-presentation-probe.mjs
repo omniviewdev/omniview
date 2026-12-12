@@ -65,6 +65,50 @@ async function frames(page, count = 3) {
   }), count);
 }
 
+async function exerciseHighContrastSelection(page, editor) {
+  const firstLine = line(editor, /^apiVersion:/);
+  await firstLine.dblclick({ position: { x: 18, y: 8 } });
+  const glyphs = firstLine.locator('.inline-selected-text');
+  assert.equal(await glyphs.innerText(), 'apiVersion', 'Monaco selects the YAML key under the pointer');
+  // Monaco paints text and its selection on separate layers. Capture the rectangle as the user sees it.
+  const selected = editor.locator('.focused .selected-text');
+  const png = await selected.screenshot({ animations: 'disabled', scale: 'css' });
+  const paint = await glyphs.evaluate(async (span, base64) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${base64}`;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const pixels = ctx.getImageData(0, 0, image.width, image.height).data;
+    const style = getComputedStyle(span);
+    const hex = color => { ctx.fillStyle = color; return ctx.fillStyle; };
+    const [ink, fill, stripe] = ['fg-editor', 'selection-active', 'border-control']
+      .map(role => hex(style.getPropertyValue(`--ov-${role}`).trim()));
+    const rgb = color => [1, 3, 5].map(at => Number.parseInt(color.slice(at, at + 2), 16));
+    const inkRGB = rgb(ink), fillRGB = rgb(fill), stripeRGB = rgb(stripe);
+    const matches = (index, color, slack = 0) => color.every((channel, c) => Math.abs(pixels[index + c] - channel) <= slack);
+    let inkPixels = 0, fillPixels = 0, stripePixels = 0;
+    for (let y = 3; y < image.height; y++) {
+      // Exclude the caret and the edges of the selection.
+      for (let x = 2; x < image.width - 2; x++) {
+        const index = (y * image.width + x) * 4;
+        if (y === 3 && matches(index, stripeRGB)) stripePixels++;
+        if (y < 5) continue;
+        if (matches(index, fillRGB)) fillPixels++;
+        if (matches(index, inkRGB, 16)) inkPixels++; // Allow antialiased glyph interiors.
+      }
+    }
+    return { ink, fill, stripe, actualInk: hex(style.color), inkPixels, fillPixels, stripePixels, width: image.width };
+  }, png.toString('base64'));
+  assert.equal(paint.actualInk, paint.ink, 'Selected Monaco glyphs must use fg-editor, not the vendor high-contrast foreground');
+  assert.ok(paint.inkPixels > 4 && paint.fillPixels > paint.width, `Selected text and fill must both paint: ${JSON.stringify(paint)}`);
+  assert.ok(paint.stripePixels > paint.width / 2, `The high-contrast selection stripe must paint: ${JSON.stringify(paint)}`);
+  return paint;
+}
+
 async function exerciseActivity(page, editor) {
   const text = () => page.evaluate(() => window.presentationProbe.value);
   const field = editor.locator('.inputarea');
@@ -356,13 +400,17 @@ try {
         };
       });
       for (const variant of regression ? [regression] : [
-        'activity', 'fixed-split', 'toolbar-peer', 'review-state', 'inexact', 'parent', 'peer', 'late', 'late-scroll', 'diagnostic', 'many', 'wrap', 'find-after-review',
+        'hc-selection', 'activity', 'fixed-split', 'toolbar-peer', 'review-state', 'inexact', 'parent', 'peer', 'late', 'late-scroll', 'diagnostic', 'many', 'wrap', 'find-after-review',
       ]) {
-        await page.goto(new URL(`${fixture}?${variant}`, url).href);
+        const target = new URL(`${fixture}?${variant}`, url);
+        if (variant === 'hc-selection') target.searchParams.set('narrow', '');
+        await page.goto(target.href);
         const editor = page.locator(source);
         await editor.locator('.codicon-folding-expanded').first().waitFor({ state: 'attached' });
         await frames(page);
-        if (variant === 'activity') {
+        if (variant === 'hc-selection') {
+          console.log(engine, variant, JSON.stringify(await exerciseHighContrastSelection(page, editor)));
+        } else if (variant === 'activity') {
           await exerciseActivity(page, editor);
         } else if (variant === 'fixed-split') {
           await exerciseFixedSplit(page);

@@ -1,7 +1,7 @@
 import { Fragment, useId, type ReactElement } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Badge, type BadgeProps } from '../Badge';
-import { Status, type StatusRole } from '../Status';
+import { Status, type StatusRefinement, type StatusRole } from '../Status';
 import { tip } from '../TooltipHost';
 import styles from './StatusSummary.module.css';
 
@@ -10,7 +10,7 @@ export type StatusSummaryTone = 'success' | 'warning' | 'error' | 'info' | 'mute
 
 export type StatusSummaryItem =
   /** A `Status`: the glyph of its role and the platform's word. `queued` goes only with the role `progress`. */
-  | { readonly status: { readonly role: StatusRole; readonly label: string; readonly queued?: boolean | undefined } }
+  | { readonly status: { readonly role: StatusRole; readonly label: string; readonly queued?: boolean | undefined; readonly refinement?: StatusRefinement | undefined } }
   /** A bold value and what it counts: "3/3 ready". A `detail` (one sentence) is the tip of the value and its description, for what the value does not say alone (a count of "5+" says a limit cut it). */
   | { readonly value: string; readonly label?: string | undefined; readonly tone?: StatusSummaryTone | undefined; readonly detail?: string | undefined }
   /** A plain fact: "up to date". */
@@ -56,15 +56,15 @@ function ValueItem({ item }: { readonly item: ValueData }) {
 
 function itemOf(item: StatusSummaryItem): ReactElement {
   if ('status' in item) {
-    const { role, label, queued } = item.status;
+    const { role, label, queued, refinement } = item.status;
     return (
       <span className={styles.item} data-ov-part="item" data-ov-kind="status">
         {role === 'progress' ? (
-          <Status role="progress" queued={queued}>
+          <Status role="progress" queued={queued} refinement={refinement}>
             {label}
           </Status>
         ) : (
-          <Status role={role}>{label}</Status>
+          <Status role={role} refinement={refinement}>{label}</Status>
         )}
       </span>
     );
@@ -73,7 +73,7 @@ function itemOf(item: StatusSummaryItem): ReactElement {
   if ('badge' in item) {
     return (
       <span className={styles.item} data-ov-part="item" data-ov-kind="badge">
-        <Badge icon={item.badge.icon} range={item.badge.range} count={item.badge.count} atLeast={item.badge.atLeast} tone={item.badge.tone} pulse={item.badge.pulse} spin={item.badge.spin} label={item.badge.label} detail={item.badge.detail} description={item.badge.description} focusable={item.badge.focusable} />
+        <Badge {...item.badge} />
       </span>
     );
   }

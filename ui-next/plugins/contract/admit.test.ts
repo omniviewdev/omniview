@@ -200,6 +200,46 @@ describe('admit', () => {
   });
 });
 
+describe('admit: plugin status refinements', () => {
+  const refinement = { owner: 'acme', id: 'status-stalled', refines: 'status-error', defaults: { dark: '#E28ABD', light: '#944173FF' } };
+  const withRefinements = (statusRefinements: unknown) => exportsOf(contribution({ statusRefinements }));
+
+  it('admits distinct local ids, with or without scheme defaults', () => {
+    const result = admit(withRefinements([refinement, { owner: 'acme', id: 'offline', refines: 'status-stopped' }]), 'acme');
+    expect(result.ok).toBe(true);
+  });
+
+  it.each([
+    ['an object instead of a list', { stalled: refinement }],
+    ['more than 64 declarations', Array.from({ length: 65 }, (_, index) => ({ ...refinement, id: `status-${String(index)}` }))],
+    ['a sparse list', Array<unknown>(1)],
+    ['a non-object declaration', [null]],
+    ['an owner outside the namespace grammar', [{ ...refinement, owner: 'acme.dev' }]],
+    ['an id containing an owner', [{ ...refinement, id: 'acme.status-stalled' }]],
+    ['an id with a trailing line break', [{ ...refinement, id: 'status-stalled\n' }]],
+    ['an id exceeding 64 characters', [{ ...refinement, id: `x${'y'.repeat(64)}` }]],
+    ['a non-status parent role', [{ ...refinement, refines: 'text-primary' }]],
+    ['a CSS expression as a default', [{ ...refinement, defaults: { dark: 'var(--ov-error)' } }]],
+    ['a non-object defaults value', [{ ...refinement, defaults: '#E28ABD' }]],
+  ])('refuses %s', (_description, declarations) => {
+    expect(admit(withRefinements(declarations), 'acme')).toEqual({
+      ok: false,
+      problems: [expect.stringMatching(/^statusRefinements(?:\[0\])? /)],
+    });
+  });
+
+  it('refuses duplicate ids even if their roles differ', () => {
+    const result = admit(withRefinements([refinement, { ...refinement, refines: 'status-attention' }]), 'acme');
+    expect(result).toEqual({ ok: false, problems: ['statusRefinements[1].id "status-stalled" is used twice'] });
+  });
+
+  it('requires the installed identity, never a name supplied by the bundle', () => {
+    const exports = withRefinements([refinement]);
+    expect(admit(exports)).toEqual({ ok: false, problems: ['statusRefinements[0].owner cannot be verified without the installed plugin ID'] });
+    expect(admit(exports, 'other')).toEqual({ ok: false, problems: ['statusRefinements[0].owner must match the installed plugin ID "other"'] });
+  });
+});
+
 describe('admitOrThrow', () => {
   it('throws the problems as one contract error', () => {
     const attempt = () => admitOrThrow(exportsOf({ plugin: { name: 'Acme' } }));

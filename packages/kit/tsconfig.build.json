@@ -4,9 +4,8 @@
     "noEmit": false,
     "declaration": true,
     "emitDeclarationOnly": true,
-    "allowImportingTsExtensions": false,
-    "outDir": "dist",
-    "rootDir": "src"
+    "outDir": "dist/types",
+    "rootDir": "."
   },
   "include": ["src"],
   "exclude": ["src/entry.ts", "src/**/*.test.ts", "src/**/*.test.tsx"]
