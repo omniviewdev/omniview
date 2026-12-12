@@ -49,7 +49,7 @@ func (s *EstateInventory) acquirePage(ctx context.Context, batch *estateInventor
 	}
 	resolved := job.scope.resolved
 	if result.run == nil {
-		result.run, result.err = c.beginInventorySearch(ctx, pluginID, resolved.Target, batch.admission, job.scope.stamp, job.scope.kindName, batch.window.epoch)
+		result.run, result.err = c.beginInventorySearch(ctx, pluginID, resolved.Target, batch.admission, job.scope.stamp, job.scope.kindName, batch.window.epoch, job.scope.proof)
 		if result.err != nil {
 			return result
 		}
@@ -59,7 +59,7 @@ func (s *EstateInventory) acquirePage(ctx context.Context, batch *estateInventor
 	}}
 	result.page, result.admission, result.err = c.enumerateInventory(ctx, pluginID, input, result.run)
 	if estateInventoryErrorCode(result.err) == scopeCodeResetRequired {
-		result.replan = !c.estateInventoryCurrent(batch, job.scope.stamp)
+		result.replan = errors.Is(result.err, errInventoryCatalogChanged) || !c.estateInventoryCurrent(batch, job.scope.stamp)
 	}
 	return result
 }
@@ -114,6 +114,7 @@ func (s *EstateInventory) parkLaneLocked(lane *estateInventoryLane) {
 	lane.stopped = true
 	s.saturatedUntil = time.Time{}
 	for _, batch := range lane.batches {
+		batch.window.saturatedUntil = time.Time{}
 		batch.planner.state = estateInventoryPartial
 		batch.refresh = time.Time{}
 		s.revokeBatchLocked(batch)
@@ -195,11 +196,12 @@ func (s *EstateInventory) replaceScopesLocked(batch *estateInventoryBatch, plan 
 		}
 	}
 	s.scopes -= len(batch.jobs)
+	batch.window.scopes -= len(batch.jobs)
 	batch.jobs = batch.jobs[:0]
 	batch.denied, batch.partial = plan.denied, plan.partial
 	for _, scope := range plan.scopes {
 		prior := old[scope.key]
-		if s.scopes == estateInventoryMaxScopes {
+		if s.scopes == estateInventoryMaxScopes || batch.window.scopes == estateInventoryMaxOwnerScopes {
 			s.counts.Limited++
 			batch.partial++
 			continue
@@ -212,6 +214,7 @@ func (s *EstateInventory) replaceScopesLocked(batch *estateInventoryBatch, plan 
 		s.enqueueLocked(job, time.Time{})
 		batch.jobs = append(batch.jobs, job)
 		s.scopes++
+		batch.window.scopes++
 	}
 	clear(batch.jobs[len(batch.jobs):cap(batch.jobs)])
 	if len(plan.retired) != 0 {
@@ -227,6 +230,15 @@ func (s *EstateInventory) failScopeLocked(batch *estateInventoryBatch, job *esta
 		s.dropBatchScopesLocked(batch, func(key estateInventoryScopeKey) bool { return key == job.scope.key })
 		job.state = estateInventoryDenied
 		return
+	}
+	if errors.Is(result.err, errInventoryOwnerLimit) {
+		s.noteDiskPressureLocked(batch, job, true, now)
+		return
+	}
+	if errors.Is(result.err, errInventoryCatalogChanged) {
+		// The route plan no longer describes this principal's catalog, even
+		// though the provider presented the same revision.
+		s.revokeBatchLocked(batch)
 	}
 	code := estateInventoryErrorCode(result.err)
 	if code == scopeCodeResetRequired && s.resetScopeLocked(batch, job, result.replan, now) {
@@ -282,9 +294,7 @@ func (s *EstateInventory) acceptPageLocked(batch *estateInventoryBatch, job *est
 		job.lastAdmitted = max(job.lastAdmitted, job.position)
 	}
 	if result.admission.Saturated {
-		s.counts.Saturations++
-		s.saturatedUntil = now.Add(estateInventoryRefresh)
-		s.limitForPressureLocked(batch, job)
+		s.noteDiskPressureLocked(batch, job, result.admission.OwnerQuota, now)
 		return
 	}
 	job.incomplete = job.incomplete || result.admission.Omitted != 0 || result.page.Coverage.Kind != readCoverageComplete

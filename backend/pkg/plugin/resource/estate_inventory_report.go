@@ -77,6 +77,9 @@ func (s *EstateInventory) captureReport() estateInventoryReportSnapshot {
 	r.Windows, r.Running = len(s.windows), s.running
 	if r.Enabled && r.Windows != 0 {
 		snapshot.disk, snapshot.version = st.inventory, st.inventoryReportVersion
+		for _, w := range s.windows {
+			r.Partial += w.omittedBatches
+		}
 		snapshot.captureRejectionsLocked(st)
 		snapshot.partitions = s.reportPartitionsLocked(st, time.Now(), snapshot.rejections)
 	}

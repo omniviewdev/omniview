@@ -83,6 +83,7 @@ func TestDisabledOrMalformedLocalPolicyNeverRestoresDefaults(t *testing.T) {
 		{name: "unknown tuning", config: "tuning: {page_count: 8}", bad: true},
 		{name: "duplicate tuning", config: "tuning: {workers: 2, workers: 8}", bad: true},
 		{name: "null numeric override", config: "tuning: {disk_budget_mib: }", bad: true},
+		{name: "negative owner budget", config: "tuning: {owner_budget_mib: -1}", bad: true},
 		{name: "negative override", config: "tuning: {hot_cache_mib: -1}", bad: true},
 		{name: "fractional override", config: "tuning: {page_size: 2.5}", bad: true},
 		{name: "integer overflow", config: "tuning: {workers: 18446744073709551616}", bad: true},
@@ -116,14 +117,14 @@ func TestInventoryTuningClampsOnlySpecifiedValues(t *testing.T) {
 		},
 		{
 			name:        "high",
-			tuning:      "{disk_budget_mib: 18446744073709551615, hot_cache_mib: 300, workers: 500, page_size: 900, page_pace: 90s}",
-			search:      resource.EstateSearchOptions{MaxDiskBytes: 4 << 30, MaxCacheBytes: 32 << 20},
+			tuning:      "{disk_budget_mib: 18446744073709551615, owner_budget_mib: 18446744073709551615, hot_cache_mib: 300, workers: 500, page_size: 900, page_pace: 90s}",
+			search:      resource.EstateSearchOptions{MaxDiskBytes: 4 << 30, MaxOwnerBytes: 4 << 30, MaxCacheBytes: 32 << 20},
 			acquisition: resource.EstateInventoryOptions{Workers: 8, PageSize: 256, PagePace: time.Second},
 		},
 		{
 			name:        "partial",
-			tuning:      "{disk_budget_mib: 128, page_pace: 40ms}",
-			search:      resource.EstateSearchOptions{MaxDiskBytes: 128 << 20, MaxCacheBytes: 8 << 20},
+			tuning:      "{disk_budget_mib: 128, owner_budget_mib: 32, page_pace: 40ms}",
+			search:      resource.EstateSearchOptions{MaxDiskBytes: 128 << 20, MaxOwnerBytes: 32 << 20, MaxCacheBytes: 8 << 20},
 			acquisition: resource.EstateInventoryOptions{Workers: 3, PageSize: 128, PagePace: 40 * time.Millisecond},
 		},
 	} {

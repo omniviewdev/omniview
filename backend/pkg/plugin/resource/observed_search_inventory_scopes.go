@@ -151,7 +151,11 @@ func (st *observedSearchStore) inventoryScopeLocked(ctx context.Context, actor *
 	if actor.inventoryTargets[identity] != nil {
 		return nil, retiredInventorySearch()
 	}
-	id, err := st.inventory.NewPartition(ctx)
+	id, err := st.inventory.NewPartition(ctx, actor.principal.Owner())
+	if errors.Is(err, namesearch.ErrDiskOwnerQuota) {
+		actor.inventoryLimitedUntil = now.Add(observedSearchTTL)
+		return nil, errInventoryOwnerLimit
+	}
 	if errors.Is(err, namesearch.ErrDiskQuota) {
 		actor.inventoryLimitedUntil = now.Add(observedSearchTTL)
 		return nil, errInventoryScopeLimit
@@ -256,6 +260,7 @@ func (c *controller) setInventorySearchEpoch(principal invocation.Principal, epo
 	}
 	actor.inventoryEpoch, actor.inventoryEnabled = epoch, enabled
 	actor.inventoryLimitedUntil = time.Time{}
+	actor.inventoryBatchLimited = false
 	st.dropInventoryScopesLocked(actor, nil)
 	return !enabled || st.inventoryReadyLocked()
 }
@@ -266,5 +271,16 @@ func (c *controller) markEstateInventoryLimited(principal invocation.Principal, 
 	defer st.mu.Unlock()
 	if actor := st.actors[principal.Owner()]; actor != nil && actor.principal == principal && actor.inventoryEnabled && actor.inventoryEpoch == epoch {
 		actor.inventoryLimitedUntil = time.Now().Add(observedSearchTTL)
+	}
+}
+
+// A route skipped by scheduler limits has no partition to carry partial
+// coverage. Keep the flag until reconciliation can schedule every route.
+func (c *controller) setEstateInventoryBatchLimited(principal invocation.Principal, epoch uint64, limited bool) {
+	st := &c.searchObservations
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if actor := st.actors[principal.Owner()]; actor != nil && actor.principal == principal && actor.inventoryEnabled && actor.inventoryEpoch == epoch {
+		actor.inventoryBatchLimited = limited
 	}
 }

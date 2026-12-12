@@ -2,34 +2,27 @@ package namesearch
 
 import (
 	"bytes"
-	"encoding/binary"
-	"math/bits"
 
 	bolt "go.etcd.io/bbolt"
 )
 
 const (
-	diskGramBlockShift    = 6
 	diskBitmapRareRows    = 64
 	diskBitmapProbeBlocks = 16
 )
 
 func diskCompactPosting(group string) bool {
-	if group == "" {
-		return false
-	}
-	kind := group[0]
-	return kind == diskTermPrefixGroup || kind == diskFacetGroup || kind >= diskGramGroup && kind < diskGramGroup+diskGramWidths
+	return group != "" && diskCompactKind(group[0])
 }
 
-func diskGramBlockKey(dst []byte, group string, rowBlock uint64) []byte {
-	return binary.BigEndian.AppendUint64(append(dst, group...), rowBlock)
+func diskCompactKind(kind byte) bool {
+	return kind == diskTermPrefixGroup || kind == diskFacetGroup || kind >= diskGramGroup && kind < diskGramGroup+diskGramWidths
 }
 
 type diskBitmapProbe struct {
 	group string
 	block uint64
-	mask  uint64
+	value diskCompactValue
 	valid bool
 }
 
@@ -37,19 +30,20 @@ type diskBitmapFilter struct {
 	include, exclude []diskBitmapProbe
 }
 
-func (s *diskRanker) walkBitmapBlocks(posts *bolt.Bucket, group string, visit func(block, mask uint64) bool) {
+func (s *diskRanker) walkBitmapBlocks(posts *bolt.Bucket, group string, visit func(block uint64, value diskCompactValue) bool) {
 	cursor := posts.Cursor()
 	prefix := []byte(group)
 	if !s.step() {
 		return
 	}
 	for key, value := cursor.Seek(prefix); bytes.HasPrefix(key, prefix); key, value = cursor.Next() {
-		if len(key) != len(prefix)+diskRowKeyBytes || len(value) != diskRowKeyBytes {
+		block, ok := readDiskCompactBlock(key[len(prefix):])
+		bitmap := diskCompactValue(value)
+		if !ok || !bitmap.valid() {
 			s.err, s.stopped = errDiskSchema, true
 			return
 		}
-		block, mask := binary.BigEndian.Uint64(key[len(prefix):]), diskCompactMask(value)
-		if !visit(block, mask) || !s.step() {
+		if !visit(block, bitmap) || !s.step() {
 			return
 		}
 	}
@@ -61,8 +55,8 @@ func (s *diskRanker) bitmapAnchor(posts *bolt.Bucket, probes []diskBitmapProbe) 
 	anchor, best := -1, diskBitmapRareRows+1
 	for i, probe := range probes {
 		rows, blocks := 0, 0
-		s.walkBitmapBlocks(posts, probe.group, func(_ uint64, mask uint64) bool {
-			rows += bits.OnesCount64(mask)
+		s.walkBitmapBlocks(posts, probe.group, func(_ uint64, value diskCompactValue) bool {
+			rows += value.count()
 			blocks++
 			return rows < best && blocks < diskBitmapProbeBlocks
 		})
@@ -77,20 +71,21 @@ func (s *diskRanker) bitmapAnchor(posts *bolt.Bucket, probes []diskBitmapProbe) 
 }
 
 func (s *diskRanker) bitmapContains(posts *bolt.Bucket, probe *diskBitmapProbe, row uint64) bool {
-	block := row >> diskGramBlockShift
+	block := row >> diskCompactBlockShift
 	if !probe.valid || block != probe.block {
 		if !s.step() {
 			return false
 		}
 		var scratch [diskCompactScratch]byte
-		value := posts.Get(diskGramBlockKey(scratch[:0], probe.group, block))
-		if value != nil && len(value) != diskRowKeyBytes {
+		key := appendDiskCompactBlock(append(scratch[:0], probe.group...), block)
+		value := diskCompactValue(posts.Get(key))
+		if !value.valid() {
 			s.err, s.stopped = errDiskSchema, true
 			return false
 		}
-		probe.block, probe.mask, probe.valid = block, diskCompactMask(value), true
+		probe.block, probe.value, probe.valid = block, value, true
 	}
-	return probe.mask&diskCompactSlot(row) != 0
+	return probe.value.contains(row)
 }
 
 func (s *diskRanker) matchBitmaps(posts *bolt.Bucket, filter diskBitmapFilter, row uint64) bool {
@@ -111,18 +106,14 @@ func (s *diskRanker) matchBitmaps(posts *bolt.Bucket, filter diskBitmapFilter, r
 // The canonical scorer still verifies text, hard filters, and authorization.
 func (s *diskRanker) visitRareBitmap(lane *diskLane, filter diskBitmapFilter, anchor int) {
 	probe := &filter.include[anchor]
-	s.walkBitmapBlocks(lane.posts, probe.group, func(block, mask uint64) bool {
-		probe.block, probe.mask, probe.valid = block, mask, true
-		for mask != 0 {
-			row := block<<diskGramBlockShift | uint64(firstSlotOffset(mask))
+	s.walkBitmapBlocks(lane.posts, probe.group, func(block uint64, value diskCompactValue) bool {
+		probe.block, probe.value, probe.valid = block, value, true
+		return value.visitSlots(func(slot uint64) bool {
+			row := block<<diskCompactBlockShift | slot
 			if s.matchBitmaps(lane.posts, filter, row) {
 				s.score(lane, row)
 			}
-			if s.stopped {
-				return false
-			}
-			mask &= mask - 1
-		}
-		return true
+			return !s.stopped
+		})
 	})
 }

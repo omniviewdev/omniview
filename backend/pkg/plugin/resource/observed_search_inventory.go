@@ -15,12 +15,14 @@ const inventoryAttachOperation = "resource.AttachEstateInventory"
 var (
 	errInventoryStorage      = resourcev2.NewError("UNAVAILABLE", "Inventory search storage is unavailable.")
 	errInventoryScopeLimit   = resourcev2.NewError("RESOURCE_LIMIT", "Inventory acquisition scope budget exhausted.")
+	errInventoryOwnerLimit   = resourcev2.NewError("RESOURCE_LIMIT", "Inventory owner budget exhausted.")
 	errInventoryScanDeadline = resourcev2.NewError("RESOURCE_LIMIT", "Inventory acquisition exceeded its lifetime.")
 )
 
 type inventoryPageAdmission struct {
 	Admitted, Omitted uint64
 	Saturated         bool // Capacity alone prevented every record on a nonempty page.
+	OwnerQuota        bool // Saturation was specific to this owner.
 }
 
 type inventoryRetainedCoverage struct {
@@ -38,6 +40,7 @@ type inventorySearchRun struct {
 	deadline  time.Time
 	ttl       time.Duration
 	writeGate chan struct{}
+	proof     *inventoryCatalogProof
 
 	// Protected by store.mu.
 	read                        observedSearchRouteRead
@@ -45,7 +48,7 @@ type inventorySearchRun struct {
 	complete, partial, closed   bool
 }
 
-func (c *controller) beginInventorySearch(ctx context.Context, pluginID string, target resourcev2.ReadTarget, admission catalogAdmission, catalog observedSearchCatalog, kindName string, policyEpoch uint64) (*inventorySearchRun, error) {
+func (c *controller) beginInventorySearch(ctx context.Context, pluginID string, target resourcev2.ReadTarget, admission catalogAdmission, catalog observedSearchCatalog, kindName string, policyEpoch uint64, proof *inventoryCatalogProof) (*inventorySearchRun, error) {
 	if admission.generation == nil || admission.epoch.Connection != target.Route.Connection || policyEpoch == 0 || catalog.revision == "" {
 		return nil, retiredInventorySearch()
 	}
@@ -71,10 +74,10 @@ func (c *controller) beginInventorySearch(ctx context.Context, pluginID string, 
 	st := &c.searchObservations
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	return c.startInventoryRunLocked(ctx, principal, key, target)
+	return c.startInventoryRunLocked(ctx, principal, key, target, proof)
 }
 
-func (c *controller) startInventoryRunLocked(ctx context.Context, principal invocation.Principal, key observedSearchScopeKey, target resourcev2.ReadTarget) (*inventorySearchRun, error) {
+func (c *controller) startInventoryRunLocked(ctx context.Context, principal invocation.Principal, key observedSearchScopeKey, target resourcev2.ReadTarget, proof *inventoryCatalogProof) (*inventorySearchRun, error) {
 	st := &c.searchObservations
 	owner := principal.Owner()
 	actor := st.actors[owner]
@@ -104,6 +107,7 @@ func (c *controller) startInventoryRunLocked(ctx context.Context, principal invo
 	st.inventorySerial++
 	run := new(inventorySearchRun)
 	run.store, run.actor, run.scope, run.id, run.read = st, actor, scope, st.inventorySerial, read
+	run.proof = proof
 	if st.inventoryWriteGate == nil {
 		st.inventoryWriteGate = make(chan struct{}, 1)
 	}
@@ -478,10 +482,12 @@ func (st *observedSearchStore) accountInventoryPageLocked(ctx context.Context, r
 		run.partial = true
 		return inventoryPageAdmission{}, st.inventoryErrorLocked(ctx, writeErr)
 	}
+	saturated := admission.Quota && admission.Omitted == len(page.Records)
 	report := inventoryPageAdmission{
-		Admitted:  uint64(admission.Admitted),                     //nolint:gosec // Committed input count is bounded by the page size.
-		Omitted:   uint64(len(page.Records) - admission.Admitted), //nolint:gosec // A write cannot admit more than the page input count.
-		Saturated: admission.Quota && admission.Omitted == len(page.Records),
+		Admitted:   uint64(admission.Admitted),                     //nolint:gosec // Committed input count is bounded by the page size.
+		Omitted:    uint64(len(page.Records) - admission.Admitted), //nolint:gosec // A write cannot admit more than the page input count.
+		Saturated:  saturated,
+		OwnerQuota: saturated && admission.OwnerQuota,
 	}
 	run.complete = page.NextCursor == nil
 	run.partial = run.partial || page.Coverage.Kind != readCoverageComplete || report.Omitted != 0

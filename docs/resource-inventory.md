@@ -6,7 +6,7 @@ The shipped Kubernetes policy covers Pods, Services, Deployments, ServiceAccount
 
 Inventory indexes resource identity, names and search context, not resource bodies. Enumeration can transport resource bodies from the provider, so review what the chosen representation returns. A search does not call the provider. Choosing a result checks that exact resource again. An empty search result does not prove absence, even after an inventory read reaches the end of its cursor.
 
-The private index lives in `resource-inventory.session/index.db` under the instance state root. Only the authenticated window that acquired an entry can search it. Closing the window retires its entries. Omniview removes the index at shutdown and discards any crash residue on the next start, including when inventory is disabled. Files are restricted to the local OS user, not encrypted by Omniview.
+The private index lives in `resource-inventory.session/index.db` under the instance state root. Only the authenticated window attachment that acquired an entry can search or resolve it. Closing or replacing the attachment withdraws its results immediately and queues disk cleanup. Omniview removes the index at shutdown and discards any crash residue on the next start, including when inventory is disabled. Files are restricted to the local OS user, not encrypted by Omniview.
 
 ## Disable or restrict inventory
 
@@ -32,6 +32,7 @@ Set `tuning` in the same `resource-inventory.yaml` file. Tuning changes resource
 ```yaml
 tuning:
   disk_budget_mib: 512
+  owner_budget_mib: 0
   hot_cache_mib: 8
   workers: 3
   page_size: 128
@@ -41,16 +42,22 @@ tuning:
 | Field | Range | Effect |
 | --- | --- | --- |
 | `disk_budget_mib` | 16–4096 MiB | Caps the instance's index file. A tight budget can limit which entries the inventory can keep. |
+| `owner_budget_mib` | 0 for automatic; positive sizes clamp to the automatic limit | Caps charged index bytes across all routes and scopes of one host-issued window attachment. The automatic limit is three quarters of the disk budget available for ingestion after the cleanup reserve (360 MiB with the default disk budget). |
 | `hot_cache_mib` | 0–32 MiB | Bounds the memory cache for decoded entries. Zero disables the cache. Eviction does not remove entries from search. |
 | `workers` | 1–8 | Caps concurrent acquisition work across started connections. Each connection still runs one job at a time. |
 | `page_size` | 1–256 | Caps the number of resources requested per page. Smaller pages reduce per-request work but may require more requests. |
 | `page_pace` | 1ms–1s | Sets the minimum pause between successive acquisition jobs on one connection. |
+
+The owner budget charges stored entries, including index keys and partition overhead. It does not reserve physical space. The file also contains spare and copy-on-write pages and can reach the instance cap first. One attachment reaching its own budget pauses its acquisition without pausing other attachments; the instance cap can still limit everyone. Budget-limited searches report incomplete coverage. Existing authorized results remain usable.
+
+The scheduler also caps active acquisition at 128 route batches and 1,024 scope jobs per attachment, within instance caps of 256 batches and 2,048 jobs. A route batch is one attachment's work on one started connection. The scheduler rotates ready routes and limits each to one active operation. These limits reduce contention but do not reserve worker slots or guarantee completion time. Skipped work is reported as incomplete.
 
 Nonnegative integers and nonnegative duration strings such as `40ms` clamp to the ranges above. Unknown fields, negative values and invalid types disable background inventory. For example, to reduce the index budget, turn off the hot cache and pace acquisition more slowly:
 
 ```yaml
 tuning:
   disk_budget_mib: 128
+  owner_budget_mib: 64
   hot_cache_mib: 0
   workers: 1
   page_size: 32
@@ -81,4 +88,6 @@ Plugin authors can give administrators a reviewed rule for their plugin using th
 
 ## Native and browser ownership
 
-A native window uses the ID supplied by Wails' native transport. A browser document must match its own registered Wails events socket; naming a window or receiving a fallback window does not grant an attachment. Browser reconnects replace the previous attachment. The audit gateway and external agent tools cannot start or query the inventory.
+A native window uses the ID supplied by Wails' native transport. A browser document must match its own registered Wails events socket; naming a window or receiving a fallback window does not grant an attachment. Browser reconnects replace the previous attachment. The host uses its own attachment identity for both grants and budget, never a tenant or owner label supplied in a request. A fresh attachment has a fresh budget and cannot reuse another attachment's coverage or handles. The audit gateway and external agent tools cannot start or query the inventory.
+
+This boundary separates attachments in one running instance. It is not user or tenant authentication, does not group multiple attachments from the same person, and does not share budgets or revocations across instances. An application serving independent remote tenants would also need authenticated server-side identity, tenant-scoped provider credentials and policy, and distributed revocation and resource controls. Do not treat this index as production multi-tenant isolation.

@@ -57,7 +57,7 @@ func defaultConfig() Config {
 	return Config{
 		Policy: nil,
 		Search: resource.EstateSearchOptions{
-			MaxDiskBytes: resource.DefaultEstateDiskBytes, MaxCacheBytes: resource.DefaultEstateCacheBytes,
+			MaxDiskBytes: resource.DefaultEstateDiskBytes, MaxOwnerBytes: 0, MaxCacheBytes: resource.DefaultEstateCacheBytes,
 		},
 		Acquisition: resource.EstateInventoryOptions{
 			Workers:  resource.DefaultEstateInventoryWorkers,
@@ -213,6 +213,9 @@ func applyCount(cfg *Config, key string, node *yaml.Node) error {
 	case "disk_budget_mib":
 		budget := min(uint64(resource.MaxEstateDiskBytes/mebibyte), max(uint64(resource.MinEstateDiskBytes/mebibyte), count))
 		cfg.Search.MaxDiskBytes = int64(budget) * mebibyte
+	case "owner_budget_mib":
+		// The store also clamps this to its logical share of the append cap.
+		cfg.Search.MaxOwnerBytes = int64(min(uint64(resource.MaxEstateDiskBytes/mebibyte), count)) * mebibyte
 	case "hot_cache_mib":
 		cfg.Search.MaxCacheBytes = int64(min(uint64(resource.MaxEstateCacheBytes/mebibyte), count)) * mebibyte
 	case "workers":

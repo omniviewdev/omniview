@@ -101,6 +101,11 @@ func (c *controller) admitOperationCatalog(ctx context.Context, pluginID string,
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
+	return c.admitFetchedOperationCatalog(ctx, pluginID, generation, route, catalog, authority, canonicalProvider, request)
+}
+
+func (c *controller) admitFetchedOperationCatalog(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, catalog resourcev2.Catalog, authority, canonicalProvider string, request any) (context.Context, resourcev2.ResourceType, error) {
+	var err error
 	if err = resourcev2.ValidateCatalog(catalog); err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
@@ -368,7 +373,7 @@ func (c *controller) enumeratePage(ctx context.Context, pluginID string, input H
 		defer func() { c.searchObservations.endRouteRead(search.read) }()
 		search.catalog = c.observedSearchCatalogState(ctx, pluginID, generation, request.Target.Route)
 	}
-	ctx, descriptor, err := c.admitOperationCatalog(ctx, pluginID, provider, generation, request.Target.Route, request.Target.Authority, request.Target.Provider, request)
+	ctx, descriptor, err := c.admitEnumerationCatalog(ctx, pluginID, provider, generation, request, search.inventory)
 	if err != nil {
 		search.failure(ctx, c, pluginID, generation, request.Target, err)
 		return empty, err

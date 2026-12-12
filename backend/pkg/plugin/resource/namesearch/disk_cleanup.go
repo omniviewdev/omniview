@@ -91,6 +91,9 @@ func (s *DiskStore) deleteDiskBatch(ctx context.Context, remove []DiskDeletion) 
 				return err
 			}
 			if changed {
+				if budgetErr := s.changePartitionBudget(tx, part, w.budgetDelta); budgetErr != nil {
+					return budgetErr
+				}
 				deleted.partitions[deleted.count] = del.Partition
 				deleted.count++
 			}
@@ -122,7 +125,7 @@ func (w *diskWriter) deleteIdentity(del DiskDeletion) (bool, error) {
 	if del.Incarnation != nil && (data.Incarnation == *del.Incarnation) == del.Different {
 		return false, nil
 	}
-	return true, w.deleteRow(row, &data, proof)
+	return true, w.deleteRow(row, &data, proof, len(raw))
 }
 
 // DeleteHandle removes the exact proof revision, not a same-incarnation
@@ -160,17 +163,22 @@ func (s *DiskStore) DeleteHandle(ctx context.Context, handle string, revision ui
 		if err != nil {
 			return err
 		}
+		if deleteErr := w.deleteRow(row, &data, proof, len(raw)); deleteErr != nil {
+			return deleteErr
+		}
 		changed = true
-		return w.deleteRow(row, &data, proof)
+		return s.changePartitionBudget(tx, part, w.budgetDelta)
 	})
 	return changed && err == nil, err
 }
 
-func (w *diskWriter) deleteRow(row uint64, data *DiskRow, proof diskProof) error {
-	if err := w.changePostings(row, newDiskPostingEntry(&data.Document), false); err != nil {
-		return err
+func (w *diskWriter) deleteRow(row uint64, data *DiskRow, proof diskProof, size int) error {
+	if w.withdraw.prepare(&data.Document) {
+		if err := w.changePostings(row, &w.withdraw, false); err != nil {
+			return err
+		}
 	}
-	return w.erase(row, data.Identity, proof)
+	return w.erase(row, data.Identity, proof, size)
 }
 
 // RetirePartition atomically hides a partition from subsequent snapshots and
@@ -288,6 +296,9 @@ func (s *DiskStore) reapDiskPartitionBatch(ctx context.Context, wanted uint64, p
 		if n, err := trimDiskRows(&w, rows); n != 0 || err != nil {
 			return err
 		}
+		if err := s.releasePartitionBudget(tx, part); err != nil {
+			return err
+		}
 		if err := parts.DeleteBucket(key[:]); err != nil {
 			return err
 		}
@@ -338,13 +349,13 @@ func (w *diskWriter) reapRow(row uint64, withPostings bool) error {
 	if !withPostings {
 		// All postings for this retired partition have gone. Only the
 		// two reverse lookups and coverage/expiry entries need removal.
-		return w.erase(row, diskRowIdentity(raw), proof)
+		return w.erase(row, diskRowIdentity(raw), proof, len(raw))
 	}
 	data, err := decodeDiskRow(raw, proof)
 	if err != nil {
 		return err
 	}
-	return w.deleteRow(row, &data, proof)
+	return w.deleteRow(row, &data, proof, len(raw))
 }
 
 func diskRowIdentity(raw []byte) string {
@@ -370,22 +381,40 @@ func (s *DiskStore) pruneDiskExpiry(ctx context.Context, cutoff uint64, limit in
 		if n == 0 {
 			return errDiskNoChange
 		}
-		parts := tx.Bucket(diskPartitions)
+		if n > 1 {
+			defer s.compact.reset()
+		}
+		parts, retired := tx.Bucket(diskPartitions), tx.Bucket(diskRetired)
 		var last diskWriter
+		var part *bolt.Bucket
+		var live bool
+		flush := func() error {
+			if err := last.flushCompact(ctx); err != nil {
+				return err
+			}
+			// A retired partition stays charged until its final reclaim.
+			if live {
+				return s.changePartitionBudget(tx, part, last.budgetDelta)
+			}
+			return nil
+		}
 		for _, hit := range rows[:n] {
 			if last.partition != hit.partition {
-				if err := last.flushCompact(); err != nil {
+				if err := flush(); err != nil {
 					return err
 				}
 				key := diskNumber(hit.partition)
-				last = newDiskWriter(tx, parts.Bucket(key[:]), hit.partition)
-				last.batchCompact = n > 1
+				part, live = parts.Bucket(key[:]), retired.Get(key[:]) == nil
+				last = newDiskWriter(tx, part, hit.partition)
+				if n > 1 {
+					last.compact = &s.compact
+				}
 			}
 			if err := last.reapRow(hit.row, true); err != nil {
 				return err
 			}
 		}
-		return last.flushCompact()
+		return flush()
 	})
 	return n, err
 }

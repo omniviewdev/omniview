@@ -78,6 +78,7 @@ type observedSearchActor struct {
 
 	inventoryEpoch        uint64
 	inventoryEnabled      bool
+	inventoryBatchLimited bool
 	inventoryLimitedUntil time.Time
 	inventoryScopes       map[observedSearchScopeKey]*inventorySearchScope
 	inventoryByID         map[uint64]*inventorySearchScope

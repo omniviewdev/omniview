@@ -39,7 +39,7 @@ func tryInventoryProofStart(t *testing.T, ctrl *controller, window *invocation.S
 	catalog := gen.catalogBindings[connection]
 	ctrl.pluginsMu.Unlock()
 	require.True(t, ctrl.setInventorySearchEpoch(window.Principal(), epoch, true))
-	return ctrl.beginInventorySearch(window.Context(t.Context()), "p1", target.Target, admission, observedSearchCatalog{revision: catalog.revision, changes: catalog.changes}, target.Target.Type, epoch)
+	return ctrl.beginInventorySearch(window.Context(t.Context()), "p1", target.Target, admission, observedSearchCatalog{revision: catalog.revision, changes: catalog.changes}, target.Target.Type, epoch, nil)
 }
 
 func inventoryProofRead(t *testing.T, run *inventorySearchRun, ctrl *controller, window *invocation.Scope, target ResolvedTarget, cursor *string) (SourcePageMetadata, inventoryPageAdmission) {

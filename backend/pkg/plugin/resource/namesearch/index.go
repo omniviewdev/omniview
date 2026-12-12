@@ -160,6 +160,17 @@ func foldFacet(s string) string {
 	return fold(s)
 }
 
+func foldDocumentFacets(d *Document) (facets, facets) {
+	primary := foldContext(Context{d.Plugin, d.Connection, d.Kind, d.Namespace})
+	aliases := foldContext(d.Aliases)
+	for f := range aliases {
+		if aliases[f] == primary[f] {
+			aliases[f] = ""
+		}
+	}
+	return primary, aliases
+}
+
 type facetSpelling uint8
 
 const (
@@ -221,6 +232,7 @@ func prepare(d Document, previous *entry) (entry, bool) {
 		length = utf8.RuneCountInString(name)
 	}
 
+	primary, aliases := foldDocumentFacets(&d)
 	e := entry{
 		id:             d.ID,
 		stableKey:      d.StableKey,
@@ -228,18 +240,13 @@ func prepare(d Document, previous *entry) (entry, bool) {
 		name:           name,
 		terms:          terms,
 		length:         length,
-		primary:        foldContext(Context{d.Plugin, d.Connection, d.Kind, d.Namespace}),
-		aliases:        foldContext(d.Aliases),
+		primary:        primary,
+		aliases:        aliases,
 		signals:        d.Signals,
 		navigationKind: d.NavigationKind,
 	}
 	if e.stableKey == "" {
 		e.stableKey = d.ID
-	}
-	for f := range e.aliases {
-		if e.aliases[f] == e.primary[f] {
-			e.aliases[f] = ""
-		}
 	}
 	return e, true
 }

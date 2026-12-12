@@ -347,7 +347,7 @@ func TestObservedDiskPendingCleanupDoesNotBlockSearch(t *testing.T) {
 		defer release()
 		writerDone := make(chan error, 1)
 		go func() {
-			_, err := disk.NewPartition(writer)
+			_, err := disk.NewPartition(writer, t.Name())
 			writerDone <- err
 		}()
 		<-writer.entered

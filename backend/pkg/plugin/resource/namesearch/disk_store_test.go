@@ -2,6 +2,7 @@ package namesearch
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -16,7 +17,7 @@ func openTestDisk(t *testing.T) (*DiskStore, string) {
 	file, err := os.CreateTemp(t.TempDir(), "estate-")
 	require.NoError(t, err)
 	path := file.Name()
-	disk, err := OpenDiskStore(file, MinDiskBytes)
+	disk, err := OpenDiskStore(file, DiskConfig{MaxBytes: MinDiskBytes, MaxOwnerBytes: 0})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, disk.Close()) })
 	return disk, path
@@ -24,7 +25,7 @@ func openTestDisk(t *testing.T) (*DiskStore, string) {
 
 func diskTestPartition(t *testing.T, disk *DiskStore) uint64 {
 	t.Helper()
-	id, err := disk.NewPartition(t.Context())
+	id, err := disk.NewPartition(t.Context(), t.Name())
 	require.NoError(t, err)
 	return id
 }
@@ -419,14 +420,21 @@ func TestDiskStoreCompactMembershipSurvivesNeighborRemoval(t *testing.T) {
 	disk, _ := openTestDisk(t)
 	partition := diskTestPartition(t, disk)
 	deadline := time.Now().Add(time.Hour)
-	const blockRows = 1 << diskGramBlockShift
-	rows := make([]DiskRow, 2*blockRows+1)
+	// Cross the short-to-long key boundary without inserting intervening rows.
+	// Deleting two slots takes the older block from dense back to sparse.
+	const denseRows = diskCompactValueBytes/diskCompactSlotBytes + 1
+	const boundary = uint64(math.MaxUint16) << diskCompactBlockShift
+	require.NoError(t, disk.update(t.Context(), false, func(tx *bolt.Tx) error {
+		key := diskNumber(partition)
+		return tx.Bucket(diskPartitions).Bucket(key[:]).Bucket(diskRows).SetSequence(boundary - denseRows)
+	}))
+	rows := make([]DiskRow, denseRows+1)
 	for i := range rows {
 		rows[i] = testDiskDocument(fmt.Sprintf("shared-%d", i), 1, deadline)
 	}
 	report := writeDiskTestPage(t, disk, partition, rows...)
 	require.Equal(t, len(rows), report.Admitted)
-	for _, index := range [...]int{0, blockRows - 1, 2 * (blockRows - 1)} {
+	for _, index := range [...]int{0, denseRows - 2, denseRows} {
 		require.True(t, report.Includes(index))
 		deleted, err := disk.DeleteIdentity(t.Context(), partition, rows[index].Identity, nil, false)
 		require.NoError(t, err)
@@ -445,6 +453,37 @@ func TestDiskStoreCompactMembershipSurvivesNeighborRemoval(t *testing.T) {
 				return true
 			}))
 			require.Equal(t, len(rows)-3, count)
+			return nil
+		}))
+	}
+}
+
+func TestDiskStoreCompactLastChangeInPageWins(t *testing.T) {
+	t.Parallel()
+	disk, _ := openTestDisk(t)
+	partition := diskTestPartition(t, disk)
+	deadline := time.Now().Add(time.Hour)
+	removed := testDiskDocument("shared-stem-removed", 1, deadline)
+	restore := testDiskDocument("shared-stem-restored", 1, deadline)
+	away, returnLater := removed, restore
+	away.Document.Name = "different-name"
+	returnLater.Document.Name = "unrelated-name"
+	report := writeDiskTestPage(t, disk, partition, removed, away, restore, returnLater, restore)
+	require.Equal(t, 5, report.Admitted)
+	for packed := range grams("sha", trigramWidth, trigramWidth) {
+		group := diskGramKey(packed)
+		require.NoError(t, disk.View(t.Context(), func(read *DiskRead) error {
+			count := 0
+			require.True(t, read.Scan(partition, group, func(_ []byte, suffix []byte, id uint64) bool {
+				require.True(t, read.Has(partition, group, suffix))
+				got, found, err := read.Row(partition, id)
+				require.NoError(t, err)
+				require.True(t, found)
+				require.Equal(t, restore.Identity, got.Identity)
+				count++
+				return true
+			}))
+			require.Equal(t, 1, count)
 			return nil
 		}))
 	}

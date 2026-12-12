@@ -29,6 +29,7 @@ type estateInventoryRoute struct {
 type estateInventoryScope struct {
 	resolved ResolvedTarget
 	stamp    observedSearchCatalog
+	proof    *inventoryCatalogProof
 	kindName string
 	key      estateInventoryScopeKey
 }
@@ -143,6 +144,7 @@ type estateInventoryCatalog struct {
 	catalog     resourcev2.Catalog
 	stamp       observedSearchCatalog
 	authorities map[string]AuthorityResolution
+	proof       *inventoryCatalogProof
 }
 
 func (c *controller) openEstateInventoryCatalog(ctx context.Context, batch *estateInventoryBatch) (context.Context, estateInventoryCatalog, error) {
@@ -173,13 +175,17 @@ func (c *controller) openEstateInventoryCatalog(ctx context.Context, batch *esta
 		return ctx, bound, err
 	}
 	epochCtx := context.WithValue(ctx, sourceEpochKey{}, bound.admission.epoch)
-	bound.authorities, err = c.resolveCatalogAuthorities(epochCtx, pluginID, bound.route, bound.catalog, bound.admission)
+	authorities, err := c.resolveCatalogAuthoritySet(epochCtx, pluginID, bound.route, bound.catalog, bound.admission)
 	if err != nil {
 		return ctx, bound, err
 	}
 	bound.stamp = c.observedSearchCatalogState(epochCtx, pluginID, bound.admission.generation, bound.route)
-	if bound.stamp.revision != bound.catalog.Revision {
+	if bound.stamp != authorities.stamp {
 		return ctx, bound, errEstateInventoryReset
+	}
+	bound.authorities = authorities.byType
+	if digest, ok := inventoryCatalogFingerprint(bound.catalog); ok {
+		bound.proof = &inventoryCatalogProof{digest: digest, publication: authorities.publication}
 	}
 	return ctx, bound, nil
 }
@@ -615,7 +621,7 @@ func (c *controller) addEstateInventoryTarget(ctx context.Context, plan *estateI
 		return
 	}
 	plan.scopes = append(plan.scopes, estateInventoryScope{
-		resolved: resolved, stamp: catalog.stamp, kindName: kindName,
+		resolved: resolved, stamp: catalog.stamp, proof: catalog.proof, kindName: kindName,
 		key: key,
 	})
 }
