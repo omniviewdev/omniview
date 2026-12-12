@@ -1,6 +1,6 @@
 # Theme plugin implementation boundary
 
-The new UI is `packages/kit/`, `ui-next/`, the runtime `ui/v1` entry, `internal/settings/appearance_next.go`, `backend/pkg/plugin/`, and `plugin-sdk`. No other UI is read from, extended or migrated. A theme supplies data, not a runtime import, JavaScript contribution or Go binary. The T5 editor changes only user-owned families and exports portable packs.
+The new UI is `packages/kit/`, `ui-next/`, the curated runtime entry (`ui/v1` in the original plan, now `ui/v2`), `internal/settings/appearance_next.go`, `backend/pkg/plugin/`, and `plugin-sdk`. No other UI is read from, extended or migrated. A theme supplies data, not a runtime import, JavaScript contribution or Go binary. The T5 editor changes only user-owned families and exports portable packs.
 
 ## Integration outside that boundary
 

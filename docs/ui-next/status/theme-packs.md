@@ -48,17 +48,11 @@ T5 completed in the same dedicated worktree. The native macOS editor exported a 
 
 ## M11: author tools
 
-`pkg/theme/cli` in the SDK owns the author commands. The standalone `ov-theme` imports it directly. Until the host upgrades its published SDK pin, its development and ui-next CLIs build a generated snapshot in `internal/themeauthor`. The stable/nightly desktop helper excludes the author tooling and embedded gallery.
+Both standalone `ov-theme` and the host's development and ui-next CLI import `pkg/theme/cli` from [plugin-sdk v0.39.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.39.0). Stable/nightly desktop helpers exclude the author tooling and embedded gallery. No sibling checkout or source-copy step is needed to build the host.
 
-To refresh the host from the matching SDK checkout:
+`packages/kit/scripts/theme-cli-parity.mjs` compares the built host and standalone binaries. The [requirements ledger](theme-packs-requirements.md) records verification and release boundaries.
 
-```sh
-pnpm --filter @omniviewdev/kit run generate
-node packages/kit/scripts/sync-theme-author.mjs "$SDK_CHECKOUT"
-node packages/kit/scripts/sync-theme-author.mjs "$SDK_CHECKOUT" --check
-```
-
-The synchronizer carries the current kit compiler into the SDK and mirrors SDK sources and embedded assets into the host. `packages/kit/scripts/theme-cli-parity.mjs` accepts paths to the built host and standalone binaries and compares their output. The [requirements ledger](theme-packs-requirements.md) records verification and release boundaries.
+To exercise preview locally with Docker, run `bash scripts/ci/theme-preview/run.sh "$(mktemp -d /tmp/ov-theme-preview.XXXXXX)"` from the host root. It renders with networking disabled. No scheduled preview workflow is required.
 
 ## M12: registry distribution
 

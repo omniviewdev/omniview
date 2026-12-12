@@ -96,14 +96,9 @@ pnpm --filter @omniviewdev/kit run generate:check
 pnpm --filter @omniviewdev/kit run test tokens/familySchema.test.ts
 ```
 
-Sync the generated schema, role vocabulary, and Go admission code when a theme contract changes:
+The kit defines the public schema and role vocabulary; [plugin-sdk v0.39.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.39.0) publishes these authoring artifacts and owns the Go decoder and CLI. Downstream Go consumers import the released packages. When changing the contract, publish the matching SDK before bumping the host dependency. Do not copy SDK Go sources into the host.
 
-```sh
-node packages/kit/scripts/sync-theme-contract.mjs "$SDK_CHECKOUT" "$MARKETPLACE_CHECKOUT" "$REGISTRY_CLI_CHECKOUT"
-node packages/kit/scripts/sync-theme-contract.mjs "$SDK_CHECKOUT" "$MARKETPLACE_CHECKOUT" "$REGISTRY_CLI_CHECKOUT" --check
-```
-
-Set the three variables to the corresponding checkout paths. The kit owns the generated schema and vocabulary. `pkg/theme` in the plugin SDK owns the Go decoder and manifest validator. The host's current public SDK pin predates those APIs, so the host, marketplace worker, and registry CLI use checked-in copies and build without adjacent checkouts.
+From the host root, `node packages/kit/scripts/generate.ts --check-sdk` compares generated assets to the pinned Go module. Use `--sdk-assets "$OUTPUT_DIR"` to prepare those assets for an SDK release. Neither command copies Go sources.
 
 ## Compile a theme from a script
 

@@ -66,7 +66,7 @@ const document = Buffer.from(`<!doctype html>
 `);
 if (mode === '--check') {
   if (!gunzipSync(await readFile(destination)).equals(document) || await readFile(notice, 'utf8') !== licenseText) {
-    throw new Error(`Stale ThemeGallery bundle: regenerate ${destination} from the kit and synchronize the SDK snapshot`);
+    throw new Error(`ThemeGallery bundle differs from kit source: ${destination}`);
   }
 } else {
   await mkdir(dirname(destination), { recursive: true });

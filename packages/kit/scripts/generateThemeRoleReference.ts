@@ -3,7 +3,6 @@ import { resolve } from 'node:path';
 import { TINT_PERCENTAGES } from '../src/theme/deriveColors.ts';
 import { COLOR_DERIVATIONS, COLOR_ROLE_DEFAULTS, COLOR_ROLE_GROUPS, COLOR_ROLES, CONTRACT_VERSION, type ColorRole } from '../tokens/manifest.ts';
 import { ROLE_REFERENCE } from '../tokens/roleReference.ts';
-import { THEME_FAMILY_ROLE_ALIASES } from '../tokens/upgrades.ts';
 import { writeIfChanged } from './writeIfChanged.ts';
 
 const command = 'node packages/kit/scripts/generateThemeRoleReference.ts SDK_CHECKOUT';
@@ -29,7 +28,6 @@ const groups = Object.entries(COLOR_ROLE_GROUPS).map(([group, roles]) => [
     return `| \`${role}\` | ${description.replaceAll('|', '\\|')} | ${derivation} | ${consumers.replaceAll('|', '\\|')} |`;
   }),
 ].join('\n')).join('\n\n');
-const aliases = Object.entries(THEME_FAMILY_ROLE_ALIASES).map(([old, current]) => `\`${old}\` → \`${current}\``).join(', ');
 const { default: defaultTint, ...builtinTints } = TINT_PERCENTAGES;
 const tintExceptions = Object.entries(builtinTints).map(([id, percent]) => `${percent}% for \`builtin:${id}\``).join(', ');
 const expected = `<!-- Generated from the kit role manifest. See the theme authoring guide to regenerate. -->
@@ -37,9 +35,7 @@ const expected = `<!-- Generated from the kit role manifest. See the theme autho
 
 Use these ${COLOR_ROLES.length} canonical roles as keys in a theme variant's \`colors\` map (contract ${CONTRACT_VERSION}). See the [theme authoring guide](themes.md) for examples and lint instructions. The consumers below are representative; a role can affect more than one screen or component.
 
-If a variant extends a base, the listed derivation applies when neither the variant nor an ancestor variant set the role explicitly. For a role with no derivation, the variant inherits its base value. Tint mixes use sRGB, with ${defaultTint}% of the named hue by default (${tintExceptions}). A variant with no base must set all roles without a listed default, including derived roles.
-
-Legacy input names are ${aliases}. Use the canonical names in new themes. Do not set both names for the same role in a variant.
+If a variant extends a base, the listed derivation applies when neither the variant nor an ancestor variant set the role explicitly. Built-in palettes include calibrated swatches that a variant inherits until a derivation input changes. For a role with no derivation, the variant inherits its base value. Tint mixes use sRGB, with ${defaultTint}% of the named hue by default (${tintExceptions}). A variant with no base must set all roles without a listed default, including derived roles.
 
 ${groups}
 `;

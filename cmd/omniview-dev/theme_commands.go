@@ -2,7 +2,7 @@
 
 package main
 
-import "github.com/omniviewdev/omniview/internal/themeauthor/cli"
+import "github.com/omniviewdev/plugin-sdk/pkg/theme/cli"
 
 func featureCommandGroups() []featureCommandGroup {
 	return []featureCommandGroup{{name: "theme", newCommand: cli.NewCommand, renderError: cli.RenderError}}
