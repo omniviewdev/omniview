@@ -62,9 +62,6 @@ export type CompileThemeFamily = Omit<ThemeFamilyInput, 'contract'> & {
 // @public
 export function compileThemeVariant(family: CompileThemeFamily, variantId: string, context: ThemeCompileContext): ThemeCompileResult;
 
-// @public
-export const CONTRACT_2_ROLES: readonly ["bg-window", "bg-island", "bg-editor", "bg-dialog", "bg-inline", "bg-popup", "bg-feedback", "fg", "fg-muted", "fg-secondary", "fg-disabled", "fg-editor", "fg-over-accent", "fg-on-data", "icon", "icon-disabled", "icon-active", "border-subtle", "border-popup", "border-control", "border-disabled", "border-raised", "accent", "link", "selection-active", "selection-inactive", "tab-bg", "tab-border", "tab-inactive-bg", "tab-inactive-border", "segment-bg", "segment-border", "segment-focused-bg", "hover-row", "hover-toolbar", "pressed", "success-fg", "warning-fg", "error-fg", "info-bg", "info-border", "warning-bg", "warning-border", "error-bg", "error-border", "success-bg", "success-border", "error-control", "error-control-inactive", "warning-control", "warning-control-inactive", "progress-track", "chart-purple", "chart-teal", "syntax-keyword", "syntax-string", "syntax-number", "syntax-comment", "syntax-function", "syntax-key", "syntax-type", "syntax-variable", "syntax-annotation", "syntax-operator", "icon-info", "icon-success", "icon-warning", "icon-warning-mark", "icon-error", "icon-chevron", "icon-help", "brand-orange", "brand-green", "brand-blue", "brand-purple", "brand-pink", "brand-red", "brand-teal", "tint-blue", "tint-green", "tint-amber", "tint-red", "tint-purple", "tint-cyan", "tint-gray"];
-
 // @public (undocumented)
 export type ContrastFinding = Pick<ContrastPair, 'id' | 'kind' | 'foreground' | 'background' | 'backdrop' | 'foregroundBackdrop'> & {
     readonly level: ContrastPolicy['level'];
@@ -156,15 +153,6 @@ export const THEME_FAMILY_CONTRACT = 3;
 export const THEME_FAMILY_FORMAT = "omniview.theme/v1";
 
 // @public (undocumented)
-export const THEME_FAMILY_LEGACY_CONTRACT = 2;
-
-// @public
-export const THEME_FAMILY_ROLE_ALIASES: {
-    readonly 'chart-purple': 'data-purple';
-    readonly 'chart-teal': 'data-cyan';
-};
-
-// @public (undocumented)
 export const THEME_FAMILY_SCHEMA_ID = "https://omniview.dev/schema/theme/v1.json";
 
 // @public (undocumented)
@@ -240,33 +228,29 @@ export type ThemeCompileResult = {
 // @public (undocumented)
 export type ThemeContrast = (typeof THEME_CONTRASTS)[number];
 
-// Warning: (ae-forgotten-export) The symbol "FamilyContract" needs to be exported by the entry point themeCompiler.d.ts
-//
 // @public
 export type ThemeFamilyInput = {
-    [Contract in FamilyContract]: {
-        readonly $schema?: typeof THEME_FAMILY_SCHEMA_ID;
-        readonly schema: typeof THEME_FAMILY_FORMAT;
-        readonly contract: Contract;
-        readonly id: string;
+    readonly $schema?: typeof THEME_FAMILY_SCHEMA_ID;
+    readonly schema: typeof THEME_FAMILY_FORMAT;
+    readonly contract: typeof THEME_FAMILY_CONTRACT;
+    readonly id: string;
+    readonly name: string;
+    readonly description?: string;
+    readonly author?: {
         readonly name: string;
-        readonly description?: string;
-        readonly author?: {
-            readonly name: string;
-            readonly url?: `https://${string}`;
-        };
-        readonly palette?: Readonly<Record<string, `#${string}`>>;
-        readonly variants: ReadonlyArray<ThemeFamilyVariantInput<Contract>>;
+        readonly url?: `https://${string}`;
     };
-}[FamilyContract];
+    readonly palette?: Readonly<Record<string, `#${string}`>>;
+    readonly variants: readonly ThemeFamilyVariantInput[];
+};
 
 // Warning: (ae-forgotten-export) The symbol "VariantInheritance" needs to be exported by the entry point themeCompiler.d.ts
 //
 // @public (undocumented)
-export type ThemeFamilyVariantInput<Contract extends FamilyContract = FamilyContract> = VariantInheritance & {
+export type ThemeFamilyVariantInput = VariantInheritance & {
     readonly id: string;
     readonly name: string;
-    readonly colors?: ColorsByContract[Contract];
+    readonly colors?: Readonly<Partial<Record<ColorRole_2, ThemeColorInput>>>;
     readonly contrast?: ThemeContrast;
     readonly syntaxStyle?: Readonly<Partial<Record<SyntaxRole, ThemeSyntaxStyle>>>;
     readonly presets?: {
@@ -327,7 +311,6 @@ export type ThemeSyntaxStyle = (typeof THEME_SYNTAX_STYLES)[number];
 // dist/types/src/theme/firstPaint.d.ts:11:5 - (ae-forgotten-export) The symbol "ThemeCatalogOwnerInput" needs to be exported by the entry point themeCompiler.d.ts
 // dist/types/tokens/contrast.d.ts:12:5 - (ae-forgotten-export) The symbol "ColorRole_2" needs to be exported by the entry point themeCompiler.d.ts
 // dist/types/tokens/contrast.d.ts:16:5 - (ae-forgotten-export) The symbol "ThemeScheme_2" needs to be exported by the entry point themeCompiler.d.ts
-// dist/types/tokens/family.d.ts:59:5 - (ae-forgotten-export) The symbol "ColorsByContract" needs to be exported by the entry point themeCompiler.d.ts
 
 // (No @packageDocumentation comment for this package)
 

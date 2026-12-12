@@ -77,11 +77,19 @@ describe('the Source column (the mock\'s Logs table of a session with more than 
     expect(swatch['background-color']).toBe('var(--_accent)');
   });
 
-  it('shares the theme’s seven data hues between source swatches and coloured spans', () => {
+  it('uses categorical hues for source swatches, independent of the ANSI text palette', () => {
     for (const hue of DATA_COLORS) {
-      const color = `var(--ov-data-${hue})`;
-      expect(rule(`.chip[data-ov-hue='${hue}']`)['--_accent'], hue).toBe(color);
-      expect(rule(`.text [data-ov-hue='${hue}']`).color, hue).toBe(color);
+      expect(rule(`.chip[data-ov-hue='${hue}']`)['--_accent'], hue).toBe(`var(--ov-data-${hue})`);
     }
+  });
+
+  it('draws standard and bright ANSI text colors from the terminal palette', () => {
+    const ansi = { red: 'red', green: 'green', amber: 'yellow', blue: 'blue', purple: 'magenta', cyan: 'cyan' };
+    for (const [hue, color] of Object.entries(ansi)) {
+      expect(rule(`.text [data-ov-hue='${hue}']`).color).toBe(`var(--ov-ansi-${color})`);
+      expect(rule(`.text [data-ov-hue='bright-${hue}']`).color).toBe(`var(--ov-ansi-bright-${color})`);
+    }
+
+    expect(rule('.text [data-ov-hue=\'gray\']').color).toBe('var(--ov-ansi-bright-black)');
   });
 });

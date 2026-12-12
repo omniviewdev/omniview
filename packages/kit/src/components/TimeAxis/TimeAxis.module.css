@@ -184,11 +184,7 @@
   }
 
   .thumb:focus-visible {
-    outline: 2px solid var(--ov-accent);
-  }
-
-  .handle[data-ov-tone='b'] .thumb:focus-visible {
-    outline-color: var(--ov-data-purple);
+    outline: 2px solid var(--ov-focus-ring);
   }
 
   .thumb[aria-disabled='true'] {
@@ -299,7 +295,7 @@
   }
 
   .windowGrip:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
   }
 
   .windowGrip[aria-disabled='true'] {

@@ -1,4 +1,4 @@
-import { THEME_FAMILY_CONTRACT, THEME_FAMILY_LEGACY_CONTRACT } from '@omniviewdev/kit/theme';
+import { THEME_FAMILY_CONTRACT } from '@omniviewdev/kit/theme';
 import type { RowView } from './model';
 import type { Installed, StateKind } from './types';
 
@@ -350,7 +350,7 @@ export function facetValues(entry: ListEntry, source: Source, facet: Facet): rea
         return [];
       }
 
-      return [contracts.every((contract) => contract === THEME_FAMILY_CONTRACT || contract === THEME_FAMILY_LEGACY_CONTRACT)
+      return [contracts.every((contract) => contract === THEME_FAMILY_CONTRACT)
         ? 'Supported by this version' : 'Not supported by this version'];
     }
   }

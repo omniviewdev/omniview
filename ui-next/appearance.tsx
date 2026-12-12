@@ -13,11 +13,13 @@ import type { FirstPaint } from './themeBootstrap';
 import { useThemeCatalog, type ThemeCatalogSource } from './themeCatalog';
 import { readAppearanceMedia, themeSelection, type AppearanceMedia, type ThemeChoice } from './themeSelection';
 
+type ThemeSlot = 'theme' | 'themeDark' | 'themeLight';
+
 export type AppearanceSource = {
   readonly read: () => Promise<AppearanceSnapshot>;
   readonly changed: (listener: (revision: number) => void) => () => void;
   readonly reconnect: (listener: () => void) => () => void;
-  readonly commitTheme?: (id: string) => Promise<boolean>;
+  readonly commitTheme?: (id: string, slot: ThemeSlot) => Promise<boolean>;
 };
 
 export type ThemePreview = {
@@ -38,8 +40,8 @@ const host: AppearanceSource = {
     listener(event.data);
   }),
   reconnect: (listener) => onEventsReconnect(listener),
-  commitTheme: async (id) => {
-    const result = await SettingsService.Commit(HOST_SCOPE, { 'appearance.themeMode': 'fixed', 'appearance.theme': id });
+  commitTheme: async (id, slot) => {
+    const result = await SettingsService.Commit(HOST_SCOPE, { [`appearance.${slot}`]: id });
     return result.applied && !result.uncertain;
   },
 };
@@ -129,7 +131,7 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
   });
   const catalog = useThemeCatalog(themeSource, view.selection, boot?.catalog);
   const applied = useRef(view);
-  const acceptTheme = useRef<((id: string) => Promise<boolean>) | undefined>(undefined);
+  const acceptTheme = useRef<AppearanceSource['commitTheme']>(undefined);
   const [previewId, setPreviewId] = useState<string>();
   const registryPreview = useRegistryThemeSession();
   const closeRegistryPreview = registryPreview.close;
@@ -143,16 +145,19 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
       setPreviewId(id && catalog.getSnapshot().some((theme) => theme.id === id) ? id : undefined);
     },
     commit: async (id) => {
-      if (!catalog.getSnapshot().some((theme) => theme.id === id) || !source.commitTheme) {
+      const theme = catalog.getSnapshot().find((theme) => theme.id === id);
+      const selection = applied.current.selection;
+      if (!theme || !selection || !source.commitTheme) {
         return false;
       }
 
+      const slot = selection.scheme === '' ? 'theme' : theme.scheme === 'dark' ? 'themeDark' : 'themeLight';
       try {
-        if (!await source.commitTheme(id)) {
+        if (!await source.commitTheme(id, slot)) {
           return false;
         }
 
-        const accepted = await acceptTheme.current?.(id) ?? false;
+        const accepted = await acceptTheme.current?.(id, slot) ?? false;
         if (accepted) {
           closeRegistryPreview();
         }
@@ -177,13 +182,13 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
     let generation = 0;
     let queued = false;
     let live = true;
-    let accepted: { readonly id: string; readonly resolve: (ok: boolean) => void } | undefined;
+    let accepted: { readonly id: string; readonly slot: ThemeSlot; readonly resolve: (ok: boolean) => void } | undefined;
 
     const settle = (next?: AppearanceSnapshot) => {
       const waiting = accepted;
       accepted = undefined;
       if (waiting) {
-        waiting.resolve(next?.preferences.themeMode === 'fixed' && next.preferences.theme === waiting.id);
+        waiting.resolve(next?.preferences[waiting.slot] === waiting.id);
       }
     };
 
@@ -265,9 +270,9 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
     };
 
     // The application targets ES2023; only its test project has Promise.withResolvers.
-    acceptTheme.current = async (id) => new Promise((resolve) => {
+    acceptTheme.current = async (id, slot) => new Promise((resolve) => {
       settle();
-      accepted = { id, resolve };
+      accepted = { id, slot, resolve };
       refresh();
     });
 

@@ -10,11 +10,17 @@ export const TINT_PERCENTAGES = {
   'solarized-light': 22,
 } as const;
 
+export function tintPercentage(baseId: string): number {
+  return Object.hasOwn(TINT_PERCENTAGES, baseId)
+    ? TINT_PERCENTAGES[baseId as keyof typeof TINT_PERCENTAGES]
+    : TINT_PERCENTAGES.default;
+}
+
 const byte = (color: string, at: number) => Number.parseInt(color.slice(at, at + 2), 16);
 const hexByte = (value: number) => Math.round(value).toString(16).padStart(2, '0').toUpperCase();
 
 // Match color-mix(in srgb, hue N%, surface), including premultiplied alpha.
-function mixTint(hue: string, surface: string, percent: number): string {
+export function mixTint(hue: string, surface: string, percent: number): string {
   const h = percent * (hue.length === 9 ? byte(hue, 7) : 255);
   const s = (100 - percent) * (surface.length === 9 ? byte(surface, 7) : 255);
   const total = h + s;
@@ -35,16 +41,14 @@ export function fillDerivedColors(
   resolved: Partial<Colors>,
   derivations: ReadonlyArray<ColorDerivation<ColorRole>>,
   baseId: string,
-  explicit: Readonly<Partial<Colors>> = resolved,
+  explicit: Readonly<Partial<Colors>>,
   base?: Readonly<Colors>,
 ): Colors {
-  // Both callers supply all non-derived roles. Built-in palette validation checks the result.
+  // Non-derived roles are complete before the palette is resolved.
   const colors = resolved as Colors;
   const island = colors['bg-island'];
   const islandChanged = island !== base?.['bg-island'];
-  const percent = Object.hasOwn(TINT_PERCENTAGES, baseId)
-    ? TINT_PERCENTAGES[baseId as keyof typeof TINT_PERCENTAGES]
-    : TINT_PERCENTAGES.default;
+  const percent = tintPercentage(baseId);
   for (const [target, source, operation] of derivations) {
     if (explicit[target] !== undefined) {
       continue;

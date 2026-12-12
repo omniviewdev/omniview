@@ -8,14 +8,19 @@ import { describePlugins, pluginsWithoutPage, themeRoleOwners, type InstalledPlu
 const plugin = (patch: Partial<InstalledPlugin> & { readonly id: string }): InstalledPlugin => ({ origin: 'external', enabled: true, phase: 'Running', metadata: { name: `Name of ${patch.id}` }, ...patch });
 
 describe('theme role owners', () => {
-  it('keeps role owners without a page and retires them when stopped, disabled, or removed', () => {
-    const themeRoles = [{ id: 'outline', derive: 'accent' }, { id: 'stalled', refines: 'status-error' }];
-    const owner = plugin({ id: 'atlas', hasPage: false, themeRoles });
-    const peer = plugin({ id: 'beacon', themeRoles });
+  it('keeps role owners without a page and retires them when stopped, disabled, incompatible, or removed', () => {
+    const roles = [{ id: 'outline', derive: 'accent' }, { id: 'stalled', refines: 'status-error' }];
+    const owner = plugin({ id: 'atlas', hasPage: false, metadata: { name: 'Atlas', roles } });
+    const peer = plugin({ id: 'beacon', metadata: { name: 'Beacon', roles } });
     const other = [peer, plugin({ id: 'bare' })];
-    expect(themeRoleOwners([owner, ...other])).toEqual([{ id: 'atlas', roles: themeRoles }, { id: 'beacon', roles: themeRoles }]);
-    for (const next of [[{ ...owner, enabled: false }, ...other], [{ ...owner, phase: 'Stopped' }, ...other], other]) {
-      expect(themeRoleOwners(next)).toEqual([{ id: 'beacon', roles: themeRoles }]);
+    expect(themeRoleOwners([owner, ...other])).toEqual([{ id: 'atlas', roles }, { id: 'beacon', roles }]);
+    for (const next of [
+      [{ ...owner, enabled: false }, ...other],
+      [{ ...owner, phase: 'Stopped' }, ...other],
+      [{ ...owner, incompatible: { pluginProtocol: 1, accepted: { oldest: 2, newest: 2 } } }, ...other],
+      other,
+    ]) {
+      expect(themeRoleOwners(next)).toEqual([{ id: 'beacon', roles }]);
     }
   });
 });

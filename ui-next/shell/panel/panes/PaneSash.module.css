@@ -1,6 +1,6 @@
 /* The sash between two panes of a tool (docs/ui-next/terminal/prior-art.md mechanism 13: VS Code's sash; the panel's own gutter, Panel.module.css, is the model for what is drawn). A 5 px gutter, a track of the deck between two
    bodies (`SASH_PX` in geometry.ts is the same number), with a 1 px line at its centre that is the border between the panes. At rest the line is the quiet border; hover paints the gutter and a drag or the keyboard's focus
-   draws a 2 px accent line. A ::before widens the hit area by 3 px over each neighbouring edge, as the panel's handle does. The cursor follows the axis. */
+   draws a 2 px line. A ::before widens the hit area by 3 px over each neighbouring edge, as the panel's handle does. The cursor follows the axis. */
 @layer ov.shell {
   .sash {
     position: relative;
@@ -60,7 +60,7 @@
   }
 
   .sash:focus-visible::after {
-    background-color: var(--ov-accent);
+    background-color: var(--ov-focus-ring);
   }
 
   .sash[data-axis='row']:focus-visible::after {
@@ -82,8 +82,7 @@
     cursor: row-resize;
   }
 
-  :global([data-shell-part='window'][data-resizing]) .sash:focus-visible::after,
-  :global([data-shell-part='window'][data-resizing]) .sash:active::after {
+  :global([data-shell-part='window'][data-resizing]) .sash:active:not(:focus-visible)::after {
     background-color: var(--ov-accent);
   }
 }

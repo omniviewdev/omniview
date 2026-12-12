@@ -1,6 +1,6 @@
 import { Chip, ErrorBody, LoadingBody, Text } from '@omniviewdev/kit';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { parseAppError } from '@omniviewdev/runtime/ui/v1';
+import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useRef, useState } from 'react';
 import { REGISTRY_DIRECTORY_KEY } from '../registryDirectory';
 import type { CatalogPlugin, Marketplace, Release, RegistryThemeVariant } from './core/catalog';
@@ -100,8 +100,8 @@ function Variant(props: ImageProps) {
         {variant.contrast === 'high' ? <Chip>High contrast</Chip> : null}
       </div>
       <Colors swatches={variant.swatches} />
-      <Text>Contrast passed</Text>
-      {variant.warnings > 0 ? <Text tone="muted">{variant.warnings} accessibility {variant.warnings === 1 ? 'warning' : 'warnings'}</Text> : null}
+      <Text tone="muted">Contrast result not provided</Text>
+      {variant.warnings > 0 ? <Text tone="muted">Registry reports {variant.warnings} accessibility {variant.warnings === 1 ? 'warning' : 'warnings'}</Text> : null}
       <LazyImage {...props} />
     </li>
   );

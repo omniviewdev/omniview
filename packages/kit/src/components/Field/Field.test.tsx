@@ -1036,7 +1036,7 @@ describe('the Field stylesheet', () => {
     expect(retry.border).toBe('0');
     expect(retry.font).toBe('inherit');
     expect(rule('.retry:hover')['text-decoration']).toBe('underline');
-    expect(rule('.retry:focus-visible').outline).toBe('2px solid var(--ov-accent)');
+    expect(rule('.retry:focus-visible').outline).toBe('2px solid var(--ov-focus-ring)');
   });
 
   it('hides the word of a kind from the eye and leaves it to assistive technology', () => {

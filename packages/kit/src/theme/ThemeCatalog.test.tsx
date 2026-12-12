@@ -224,6 +224,72 @@ describe('theme catalog', () => {
     expect(catalog.resolve(definition.id).id).toBe('void');
   });
 
+  it('keeps snapshot, definitions and sheets for equivalent replacements within a lifetime', () => {
+    const { target, catalog } = context();
+    const sisterID = 'plugin:demo/palette/sister';
+    const lifetime = 'live';
+    catalog.replace('demo', [family(installed, sister)], { lifetime });
+    const snapshot = catalog.getSnapshot();
+    const definition = catalog.getDefinition(nightID);
+    const retained = catalog.getDefinition(sisterID);
+    const retainedSummary = catalog.resolve(sisterID);
+    const sheets = target.adoptedStyleSheets;
+    const listener = vi.fn();
+    const stop = catalog.subscribe(listener);
+
+    const { admitted } = catalog.replace('demo', [family({ ...sister }, { ...installed, colors: { ...pins } })], { lifetime });
+
+    expect(catalog.getSnapshot()).toBe(snapshot);
+    expect(catalog.getDefinition(nightID)).toBe(definition);
+    expect(admitted.get(sisterID)).toBe(retained);
+    expect(target.adoptedStyleSheets).toBe(sheets);
+    expect(listener).not.toHaveBeenCalled();
+
+    catalog.replace('demo', [family({ ...installed, name: 'New Night' }, sister)], { lifetime });
+    expect(catalog.getSnapshot()).not.toBe(snapshot);
+    expect(catalog.resolve(nightID).name).toBe('New Night');
+    expect(catalog.resolve(sisterID)).toBe(retainedSummary);
+    expect(catalog.getDefinition(sisterID)).toBe(retained);
+    expect(target.adoptedStyleSheets).toBe(sheets);
+    expect(listener).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it('supersedes the registration disposer without publishing an equivalent replacement', () => {
+    const { target, catalog } = context();
+    const input = family(installed);
+    const result = compileThemeVariant(input, 'night', { owner: 'demo' });
+    if (!result.ok) {
+      throw new Error(JSON.stringify(result.errors));
+    }
+
+    const stop = catalog.register(result.definition, 'demo');
+    const snapshot = catalog.getSnapshot();
+    const sheets = target.adoptedStyleSheets;
+    catalog.replace('demo', [input]);
+    stop();
+
+    expect(catalog.getSnapshot()).toBe(snapshot);
+    expect(target.adoptedStyleSheets).toBe(sheets);
+    expect(catalog.resolve(nightID).id).toBe(nightID);
+  });
+
+  it('publishes a changed palette source while reusing unchanged paint', () => {
+    const { target, catalog } = context();
+    catalog.replace('demo', [family(installed)]);
+    const snapshot = catalog.getSnapshot();
+    const definition = catalog.getDefinition(nightID);
+    const sheets = target.adoptedStyleSheets;
+    const fromPalette = { ...installed, colors: { ...pins, 'border-control': '{palette.outline}' } } as const;
+
+    catalog.replace('demo', [{ ...family(fromPalette), palette: { outline: pins['border-control'] } }]);
+
+    expect(catalog.getSnapshot()).not.toBe(snapshot);
+    expect(catalog.getDefinition(nightID)?.colors).toEqual(definition?.colors);
+    expect(catalog.getDefinition(nightID)?.report.roles['border-control']).toMatchObject({ kind: 'authored', paletteKey: 'outline' });
+    expect(target.adoptedStyleSheets).toBe(sheets);
+  });
+
   it('publishes valid siblings and their sheets together without admitting refused candidates', () => {
     const { target, catalog } = context();
     catalog.replace('demo', [family(installed)], { lifetime: 'live' });

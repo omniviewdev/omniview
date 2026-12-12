@@ -1,7 +1,5 @@
-// The design paints a coloured span from a closed set of seven hues, each a token of the theme (the mock's `.plog__a[data-hue]`: red, green, amber,
-// blue, purple, cyan, gray) and bold; it paints nothing else an escape can say. The parser (HLT-14) is the carried one and speaks hex: this reads its
-// palettes and maps them, once per line at ingest. A colour of the 256 or 24-bit palettes is never painted, even when it resolves to the hex of one of
-// the 16: the parser says how a foreground was written (`fgExtended`), and the map is read only for the standard and bright codes.
+// The log paints standard and bright ANSI colors separately. Extended colors and all
+// attributes except bold remain unpainted, even when an extended color resolves to an ANSI hex.
 import { describe, expect, it } from 'vitest';
 import { hueOfColor, paintedRuns } from './ansiHue';
 import { BRIGHT_COLORS, parseAnsi, STANDARD_COLORS } from './parseAnsi';
@@ -17,12 +15,12 @@ describe('hueOfColor', () => {
     ['35', 'purple'],
     ['36', 'cyan'],
     ['90', 'gray'],
-    ['91', 'red'],
-    ['92', 'green'],
-    ['93', 'amber'],
-    ['94', 'blue'],
-    ['95', 'purple'],
-    ['96', 'cyan'],
+    ['91', 'bright-red'],
+    ['92', 'bright-green'],
+    ['93', 'bright-amber'],
+    ['94', 'bright-blue'],
+    ['95', 'bright-purple'],
+    ['96', 'bright-cyan'],
   ])('SGR %s is %s', (code, hue) => {
     expect(runsOf(`\x1b[${code}mtext\x1b[0m`)).toEqual([{ text: 'text', hue }]);
   });
@@ -88,6 +86,13 @@ describe('paintedRuns', () => {
   it('ignores what the design does not paint: background, italic, underline, dim, strike-through', () => {
     expect(runsOf('\x1b[41mbg\x1b[0m')).toBeUndefined();
     expect(runsOf('\x1b[3;4;9;2mstyled\x1b[0m')).toBeUndefined();
+  });
+
+  it('keeps neighbouring standard and bright text separate so a theme can distinguish them', () => {
+    expect(runsOf('\x1b[31mnormal\x1b[91mbright\x1b[0m')).toEqual([
+      { text: 'normal', hue: 'red' },
+      { text: 'bright', hue: 'bright-red' },
+    ]);
   });
 
   it('merges neighbours that came out alike once the ignored styles are gone', () => {

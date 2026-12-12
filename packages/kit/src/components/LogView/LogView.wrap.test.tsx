@@ -978,7 +978,7 @@ describe('the rules of a view with wrap', () => {
     expect(more.color).toBe('var(--ov-link)');
     expect(more.height).toBe('var(--ov-lh-18)');
     expect(more['font-family']).toBe('var(--ov-font-ui)');
-    expect((await rule('.more:focus-visible')).outline).toBe('2px solid var(--ov-accent)');
+    expect((await rule('.more:focus-visible')).outline).toBe('2px solid var(--ov-focus-ring)');
   });
 
   it('measures a character cell as 100 of its own width in the font of the message, and a line of text as the line height of it, in a row that takes no room', async () => {

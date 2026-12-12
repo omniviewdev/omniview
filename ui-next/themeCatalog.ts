@@ -57,8 +57,7 @@ export const hostThemeCatalogSource: ThemeCatalogSource = {
       for (const issue of refusal.issues) {
         const code = issue.code;
         const detail = 'finding' in issue ? `${issue.finding.foreground}/${issue.finding.background}`
-          : code === 'metadata_invalid' ? issue.field
-            : code === 'role_duplicate' ? issue.role : undefined;
+          : code === 'metadata_invalid' ? issue.field : undefined;
         issues.push({ code, ...(detail && { detail }) });
         if (issues.length === maxReportIssues) {
           break;
@@ -250,7 +249,7 @@ export function useThemeCatalog(source = hostThemeCatalogSource, selection?: The
 
         confirm();
       }, () => {
-        // A lost host connection does not erase the last catalog. Reconnect and window activation ask again.
+        // A lost host connection does not erase the last catalog. Reconnect asks again.
       });
     };
 
@@ -259,14 +258,6 @@ export function useThemeCatalog(source = hostThemeCatalogSource, selection?: The
       attempt = undefined;
       refresh();
     });
-    const show = () => {
-      if (!document.hidden) {
-        refresh();
-      }
-    };
-
-    document.addEventListener('visibilitychange', show);
-    window.addEventListener('focus', show);
     refresh();
 
     return () => {
@@ -274,8 +265,6 @@ export function useThemeCatalog(source = hostThemeCatalogSource, selection?: The
       state.confirm = undefined;
       stop();
       disconnect();
-      document.removeEventListener('visibilitychange', show);
-      window.removeEventListener('focus', show);
       // StrictMode re-subscribes in the same turn. Keep the supplied paint through that handoff.
       queueMicrotask(() => {
         if (state.confirm) {

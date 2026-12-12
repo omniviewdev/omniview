@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { ThemeFamilyInput, ThemeFamilyVariantInput } from './family.ts';
-import { COLOR_ROLES, CONTRACT_2_ROLES } from './manifest.ts';
+import { COLOR_ROLES } from './manifest.ts';
 import { THEME_DEFINITIONS } from './themes.ts';
 
 const schema = JSON.parse(readFileSync(new URL('../schema/theme/v1.json', import.meta.url), 'utf8'));
@@ -94,14 +94,6 @@ const inheritedFamily = {
 } as const satisfies ThemeFamilyInput;
 
 const [literalVariant] = literalFamily.variants;
-const contract2Family = {
-  ...literalFamily,
-  contract: 2,
-  variants: [{
-    ...literalVariant,
-    colors: { 'chart-purple': '#B48EAD', 'chart-teal': '#88C0D0' },
-  }],
-} as const satisfies ThemeFamilyInput;
 
 const pluginFamily = {
   ...literalFamily,
@@ -130,21 +122,7 @@ const expandedColors = {
 
 const expandedFamily = {
   ...literalFamily,
-  variants: [
-    { ...literalVariant, colors: expandedColors },
-    {
-      ...literalVariant,
-      id: 'dusk',
-      extends: 'variant:night',
-      colors: { 'chart-purple': '#B48EAD', 'chart-teal': '#88C0D0' },
-    },
-    {
-      ...literalVariant,
-      id: 'twilight',
-      extends: 'variant:dusk',
-      colors: { 'chart-purple': '#B48EAD', 'data-cyan': '#88C0D0' },
-    },
-  ],
+  variants: [{ ...literalVariant, colors: expandedColors }],
 } as const satisfies ThemeFamilyInput;
 
 const metadataFamily = {
@@ -165,14 +143,7 @@ const completeRoot = {
   name: 'Night',
   scheme: 'dark',
   colors: Object.fromEntries(COLOR_ROLES.map((role) => [role, '#81A1C1' as const])),
-} as const satisfies ThemeFamilyVariantInput<3>;
-const legacyRoot = {
-  ...completeRoot,
-  colors: Object.fromEntries(CONTRACT_2_ROLES.map((role) => [role, '#81A1C1' as const])),
-} satisfies ThemeFamilyVariantInput<2>;
-
-const mixedPurple = { 'chart-purple': '#B48EAD', 'data-purple': '#B48EAD' } as const;
-const mixedCyan = { 'chart-teal': '#88C0D0', 'data-cyan': '#81A1C1' } as const;
+} as const satisfies ThemeFamilyVariantInput;
 
 const variantWith = (overrides: Record<string, unknown>) => ({
   ...literalFamily, variants: [{ ...literalVariant, ...overrides }],
@@ -190,15 +161,11 @@ const invalid: Array<[string, unknown]> = [
   ['non-object family', []],
   ['missing schema version', omit(literalFamily, 'schema')],
   ['future schema version', { ...literalFamily, schema: 'omniview.theme/v2' }],
-  ['unsupported older contract', { ...literalFamily, contract: 1 }],
+  ['unsupported older contract', { ...literalFamily, contract: 2 }],
   ['future contract', { ...literalFamily, contract: 4 }],
   ['string contract', { ...literalFamily, contract: '3' }],
-  ...Object.entries(expandedColors).map(([role, color]): [string, unknown] => [
-    `contract 2 family using ${role}`,
-    { ...variantWith({ colors: { [role]: color } }), contract: 2 },
-  ]),
-  ['contract 3 variant declaring both purple spellings', variantWith({ colors: mixedPurple })],
-  ['contract 3 variant declaring both cyan spellings', variantWith({ colors: mixedCyan })],
+  ['chart-purple instead of data-purple', variantWith({ colors: { 'chart-purple': '#B48EAD' } })],
+  ['chart-teal instead of data-cyan', variantWith({ colors: { 'chart-teal': '#88C0D0' } })],
   ['noncanonical $schema', { ...literalFamily, $schema: 'https://example.com/theme.json' }],
   ['null $schema', { ...literalFamily, $schema: null }],
   ['unknown family member', { ...literalFamily, css: ':root { color: red }' }],
@@ -294,23 +261,13 @@ describe('theme family authoring schema', () => {
     ['literal colors', literalFamily],
     ['all colors inherited', { ...literalFamily, variants: [omit(literalVariant, 'colors')] }],
     ['palette references and sibling inheritance', inheritedFamily],
-    ['contract 2 colors', contract2Family],
-    ['contract 3 colors and synonyms across variants', expandedFamily],
-    ['contract 3 plugin colors', pluginFamily],
-    ['contract 2 plugin colors', { ...pluginFamily, contract: 2 }],
+    ['colors from expanded role groups', expandedFamily],
+    ['plugin colors', pluginFamily],
     ['empty plugin colors', pluginColorsWith({})],
     ['display metadata and variant controls', metadataFamily],
     ['complete root', { ...literalFamily, variants: [completeRoot] }],
-    ['complete contract 3 root written before shadow ink was added', {
+    ['complete root without optional shadow ink', {
       ...literalFamily, variants: [{ ...completeRoot, colors: omit(completeRoot.colors, 'shadow-color') }],
-    }],
-    ['complete root of the older contract', { ...literalFamily, contract: 2, variants: [legacyRoot] }],
-    ['complete root using an alias', {
-      ...literalFamily,
-      variants: [{
-        ...completeRoot,
-        colors: { ...omit(completeRoot.colors, 'data-purple'), 'chart-purple': '#81A1C1' },
-      }],
     }],
   ] as const)('accepts %s', (_name, family) => {
     expect(validate(family), JSON.stringify(validate.errors)).toBe(true);
@@ -320,10 +277,10 @@ describe('theme family authoring schema', () => {
     expect(validate(family)).toBe(false);
   });
 
-  it('types authoring colors by contract and allows only one spelling per role', () => {
-    expectTypeOf(expandedColors).not.toExtend<ThemeFamilyVariantInput<2>['colors']>();
-    expectTypeOf(mixedPurple).not.toExtend<ThemeFamilyVariantInput<3>['colors']>();
-    expectTypeOf(mixedCyan).not.toExtend<ThemeFamilyVariantInput<3>['colors']>();
+  it('types only the current contract and its canonical role names', () => {
+    type ColorInputRole = keyof NonNullable<ThemeFamilyVariantInput['colors']>;
+    expectTypeOf<ThemeFamilyInput['contract']>().toEqualTypeOf<3>();
+    expectTypeOf<Extract<ColorInputRole, 'chart-purple' | 'chart-teal'>>().toBeNever();
   });
 
   it('types plugin colors as nested maps of color inputs', () => {

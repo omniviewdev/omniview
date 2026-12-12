@@ -2,7 +2,7 @@ import { Button, Disclosure, Field, Select, TextInput } from '@omniviewdev/kit';
 import { inspectContrastPair, type ColorRole, type CompileThemeFamily, type CompiledThemeDefinition, type ContrastFinding, type ContrastPair, type ThemeCompileContext, type ThemeCompileResult } from '@omniviewdev/kit/theme';
 import { useId, useMemo, useState } from 'react';
 import { ThemeColorField } from './ThemeColorField';
-import { declaredRole, fixRoleLightness, paletteReference, roleGroups, rolePairs, roleSource, withRoleColor, type DraftEdits } from './themeDraft';
+import { fixRoleLightness, paletteReference, roleGroups, rolePairs, roleSource, withRoleColor, type DraftEdits } from './themeDraft';
 import styles from './CustomizeThemes.module.css';
 
 type RoleData = {
@@ -101,13 +101,12 @@ function RoleDetail({ data, role, id, findings }: {
   const { family, variant, result, definition, resolveParent, edits } = data;
   const [fixMessage, setFixMessage] = useState('');
   const source = definition.report.roles[role];
-  const key = declaredRole(family, variant, role);
   const color = definition.colors[role];
   const inputKey = `role:${variant.id}:${role}`;
   const invalid = edits.invalid.get(inputKey);
   const link = source?.kind === 'authored' ? source.paletteKey ?? '' : '';
   const palette = Object.keys(family.palette ?? {}).sort();
-  const lock = edits.disabledReason ?? (key === undefined ? 'This role can’t be set in a contract 2 theme.' : undefined);
+  const disabledReason = edits.disabledReason;
 
   return (
     <div className={styles.roleDetail} id={id}>
@@ -116,51 +115,39 @@ function RoleDetail({ data, role, id, findings }: {
         value={invalid ?? color}
         resolved={color}
         invalid={invalid !== undefined}
-        disabledReason={lock}
+        disabledReason={disabledReason}
         onChange={text => {
-          if (key === undefined) {
-            return;
-          }
-
           setFixMessage('');
-          edits.color(inputKey, text, (current, hex) => withRoleColor(current, variant.id, key, hex));
+          edits.color(inputKey, text, (current, hex) => withRoleColor(current, variant.id, role, hex));
         }}
         onRevert={() => {
           edits.color(inputKey, color);
         }}
       />
       {palette.length > 0 ? (
-        <Field label={`Palette for ${role}`} layout="stacked" disabledReason={lock}>
+        <Field label={`Palette for ${role}`} layout="stacked" disabledReason={disabledReason}>
           <Select
             value={link}
             onValueChange={value => {
-              if (key === undefined) {
-                return;
-              }
-
               setFixMessage('');
-              edits.color(inputKey, color, current => withRoleColor(current, variant.id, key, value ? paletteReference(value) : color as `#${string}`));
+              edits.color(inputKey, color, current => withRoleColor(current, variant.id, role, value ? paletteReference(value) : color as `#${string}`));
             }}
             options={[{ value: '', label: 'No palette link' }, ...palette.map(name => ({ value: name, label: name }))]}
           />
         </Field>
       ) : null}
-      {source?.kind === 'authored' && variant.extends && key !== undefined ? (
-        <Button size="row" variant="ghost" disabledReason={lock} onClick={() => {
+      {source?.kind === 'authored' && variant.extends ? (
+        <Button size="row" variant="ghost" disabledReason={disabledReason} onClick={() => {
           setFixMessage('');
-          edits.color(inputKey, color, current => withRoleColor(current, variant.id, key, undefined));
+          edits.color(inputKey, color, current => withRoleColor(current, variant.id, role, undefined));
         }}>Reset role</Button>
       ) : null}
-      <RoleContrast role={role} definition={definition} findings={findings} disabledReason={lock} onFix={pair => {
-        if (key === undefined) {
-          return;
-        }
-
-        const fixed = fixRoleLightness(family, variant.id, role, key, pair, result, definition, resolveParent);
+      <RoleContrast role={role} definition={definition} findings={findings} disabledReason={disabledReason} onFix={pair => {
+        const fixed = fixRoleLightness(family, variant.id, role, pair, result, definition, resolveParent);
         if (fixed === undefined) {
           setFixMessage('No lightness adjustment fixes this pair without new contrast errors. Try changing its other color or the opacity.');
         } else {
-          edits.color(inputKey, fixed, (current, hex) => withRoleColor(current, variant.id, key, hex));
+          edits.color(inputKey, fixed, (current, hex) => withRoleColor(current, variant.id, role, hex));
           setFixMessage(link ? 'Adjusted lightness and removed this role’s palette link.' : 'Adjusted lightness.');
         }
       }} />

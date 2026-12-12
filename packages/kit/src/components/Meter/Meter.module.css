@@ -65,7 +65,8 @@
 
   /* An amount: its place and its length are data (the share of the track, in percent). The part is a size container, so it shows a word only while the part is wide enough for it. */
   .part {
-    --_fill: var(--ov-data-blue);
+    --_fill: var(--ov-accent);
+    --_ink: var(--ov-fg-over-accent);
 
     position: absolute;
     inset-block: 0;
@@ -76,7 +77,11 @@
     inline-size: calc(var(--_size, 0) * 1%);
     container-type: inline-size;
     background-color: var(--_fill);
-    color: var(--ov-fg-on-data);
+    color: var(--_ink);
+  }
+
+  .part[data-ov-tone] {
+    --_ink: var(--ov-fg-on-data);
   }
 
   /* A part that has no length draws nothing, not even its edge. */
@@ -111,6 +116,10 @@
 
   .part[data-ov-tone='neutral'] {
     --_fill: var(--ov-fg-muted);
+  }
+
+  .part[data-ov-tone='blue'] {
+    --_fill: var(--ov-data-blue);
   }
 
   .part[data-ov-tone='green'] {

@@ -82,6 +82,8 @@
   :root,
   [data-ov-theme='void'] {
     color-scheme: dark;
+    --_ov-plugin-default-light: ;
+    --_ov-plugin-default-dark: initial;
     --_ov-selection-indicator: none;
     /* surface */
     --ov-bg-window: #26282C;
@@ -256,6 +258,8 @@
 
   [data-ov-theme='dark'] {
     color-scheme: dark;
+    --_ov-plugin-default-light: ;
+    --_ov-plugin-default-dark: initial;
     --_ov-selection-indicator: none;
     --ov-bg-window: #2B2D30;
     --ov-bg-island: #1E1F22;
@@ -409,6 +413,8 @@
 
   [data-ov-theme='light'] {
     color-scheme: light;
+    --_ov-plugin-default-light: initial;
+    --_ov-plugin-default-dark: ;
     --_ov-selection-indicator: none;
     --ov-bg-window: #EDEEF0;
     --ov-bg-island: #FFFFFF;
@@ -562,6 +568,8 @@
 
   [data-ov-theme='obsidian'] {
     color-scheme: dark;
+    --_ov-plugin-default-light: ;
+    --_ov-plugin-default-dark: initial;
     --_ov-selection-indicator: none;
     --ov-bg-window: #161618;
     --ov-bg-island: #0F0F10;
@@ -715,6 +723,8 @@
 
   [data-ov-theme='carbon'] {
     color-scheme: dark;
+    --_ov-plugin-default-light: ;
+    --_ov-plugin-default-dark: initial;
     --_ov-selection-indicator: none;
     --ov-bg-window: #262A31;
     --ov-bg-island: #1C1F24;
@@ -868,6 +878,8 @@
 
   [data-ov-theme='solarized-dark'] {
     color-scheme: dark;
+    --_ov-plugin-default-light: ;
+    --_ov-plugin-default-dark: initial;
     --_ov-selection-indicator: none;
     --ov-bg-window: #073642;
     --ov-bg-island: #002B36;
@@ -1021,6 +1033,8 @@
 
   [data-ov-theme='solarized-light'] {
     color-scheme: light;
+    --_ov-plugin-default-light: initial;
+    --_ov-plugin-default-dark: ;
     --_ov-selection-indicator: none;
     --ov-bg-window: #EEE8D5;
     --ov-bg-island: #FDF6E3;
@@ -1174,6 +1188,8 @@
 
   [data-ov-theme='high-contrast-dark'] {
     color-scheme: dark;
+    --_ov-plugin-default-light: ;
+    --_ov-plugin-default-dark: initial;
     --_ov-selection-indicator: linear-gradient(to bottom, transparent 2px, var(--ov-border-control) 2px 4px, transparent 4px);
     --ov-bg-window: #000000;
     --ov-bg-island: #000000;
@@ -1327,6 +1343,8 @@
 
   [data-ov-theme='high-contrast-light'] {
     color-scheme: light;
+    --_ov-plugin-default-light: initial;
+    --_ov-plugin-default-dark: ;
     --_ov-selection-indicator: linear-gradient(to bottom, transparent 2px, var(--ov-border-control) 2px 4px, transparent 4px);
     --ov-bg-window: #FFFFFF;
     --ov-bg-island: #FFFFFF;

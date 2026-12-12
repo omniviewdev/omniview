@@ -77,8 +77,8 @@
   }
 
   .input:focus-visible {
-    border-color: var(--ov-bg-island);
-    outline: 2px solid var(--ov-accent);
+    border-color: var(--ov-focus-ring-inner);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: 0;
   }
 
@@ -87,6 +87,7 @@
   }
 
   .input[aria-invalid='true']:focus-visible {
+    border-color: var(--ov-bg-island);
     outline-color: var(--ov-error-control);
   }
 
@@ -142,7 +143,7 @@
   }
 
   .clear:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: 0;
   }
 

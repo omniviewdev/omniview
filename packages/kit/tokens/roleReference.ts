@@ -2,6 +2,7 @@ import type { ColorRole } from './manifest.ts';
 
 const editor = 'CodeEditor';
 const terminal = 'Host terminal emulator';
+const ansi = 'Host terminal emulator, LogView';
 const status = 'Status';
 const data = 'Avatar, GraphCanvas, Sparkline';
 const brand = 'KindTile, PluginIcon, host navigation tree';
@@ -34,11 +35,11 @@ export const ROLE_REFERENCE = {
 
   'border-subtle': ['Quiet divider or boundary between adjacent surfaces.', 'DataTable, DiffView, Matrix'],
   'border-popup': ['Outline of a raised popup or sheet.', 'Menu, Popover, Sheet'],
-  'border-control': ['Default outline of an interactive control.', 'FormControl, SearchField, SegmentedControl'],
+  'border-control': ['Default outline of an interactive control or a visible plot baseline.', 'FormControl, SearchField, Sparkline'],
   'border-disabled': ['Outline of a disabled control.', 'Checkbox, SearchField, Toggle'],
   'border-raised': ['More prominent outline for an inset or raised element.', 'Checkbox, DiffView, ResourceChip'],
 
-  accent: ['Primary accent for actions and active marks.', 'Checkbox, FormControl, GraphCanvas'],
+  accent: ['Primary accent for actions and active marks.', 'Checkbox, Meter, LevelMeter, Timeline'],
   link: ['Foreground of links and link-like actions.', 'Link, Markdown, CodeEditor'],
 
   'selection-active': ['Selection fill while the owning control has focus.', 'CodeEditor, DataTable, LogView'],
@@ -109,8 +110,8 @@ export const ROLE_REFERENCE = {
   'tint-cyan': ['Surface tint for the cyan data hue.', tint],
   'tint-gray': ['Surface tint for the gray data hue.', tint],
 
-  'focus-ring': ['Visible outer edge of a keyboard focus indicator.', 'FormControl, Appearance theme picker'],
-  'focus-ring-inner': ['Inner separation between a focused control and its outer ring.', 'FormControl'],
+  'focus-ring': ['Visible outer edge of a keyboard focus indicator.', 'FormControl, Button, GraphCanvas, host Tab Strip'],
+  'focus-ring-inner': ['Inner separation between a focused control and its outer ring.', 'FormControl, NumberInput, SearchField, ValuePicker'],
 
   'terminal-bg': ['Default terminal canvas background.', terminal],
   'terminal-fg': ['Default terminal text foreground.', terminal],
@@ -119,26 +120,26 @@ export const ROLE_REFERENCE = {
   'terminal-selection': ['Selection fill in a focused terminal.', terminal],
   'terminal-selection-inactive': ['Selection fill in an unfocused terminal.', terminal],
   'ansi-black': ['ANSI palette color 0 (black).', terminal],
-  'ansi-red': ['ANSI palette color 1 (red).', terminal],
-  'ansi-green': ['ANSI palette color 2 (green).', terminal],
-  'ansi-yellow': ['ANSI palette color 3 (yellow).', terminal],
-  'ansi-blue': ['ANSI palette color 4 (blue).', terminal],
-  'ansi-magenta': ['ANSI palette color 5 (magenta).', terminal],
-  'ansi-cyan': ['ANSI palette color 6 (cyan).', terminal],
+  'ansi-red': ['ANSI palette color 1 (red).', ansi],
+  'ansi-green': ['ANSI palette color 2 (green).', ansi],
+  'ansi-yellow': ['ANSI palette color 3 (yellow).', ansi],
+  'ansi-blue': ['ANSI palette color 4 (blue).', ansi],
+  'ansi-magenta': ['ANSI palette color 5 (magenta).', ansi],
+  'ansi-cyan': ['ANSI palette color 6 (cyan).', ansi],
   'ansi-white': ['ANSI palette color 7 (white).', terminal],
-  'ansi-bright-black': ['ANSI palette color 8 (bright black).', terminal],
-  'ansi-bright-red': ['ANSI palette color 9 (bright red).', terminal],
-  'ansi-bright-green': ['ANSI palette color 10 (bright green).', terminal],
-  'ansi-bright-yellow': ['ANSI palette color 11 (bright yellow).', terminal],
-  'ansi-bright-blue': ['ANSI palette color 12 (bright blue).', terminal],
-  'ansi-bright-magenta': ['ANSI palette color 13 (bright magenta).', terminal],
-  'ansi-bright-cyan': ['ANSI palette color 14 (bright cyan).', terminal],
+  'ansi-bright-black': ['ANSI palette color 8 (bright black).', ansi],
+  'ansi-bright-red': ['ANSI palette color 9 (bright red).', ansi],
+  'ansi-bright-green': ['ANSI palette color 10 (bright green).', ansi],
+  'ansi-bright-yellow': ['ANSI palette color 11 (bright yellow).', ansi],
+  'ansi-bright-blue': ['ANSI palette color 12 (bright blue).', ansi],
+  'ansi-bright-magenta': ['ANSI palette color 13 (bright magenta).', ansi],
+  'ansi-bright-cyan': ['ANSI palette color 14 (bright cyan).', ansi],
   'ansi-bright-white': ['ANSI palette color 15 (bright white).', terminal],
 
   'status-healthy': ['Glyph ink for a healthy or successful state.', 'Status, GraphCanvas'],
   'status-healthy-tint': ['Background behind a healthy status glyph.', 'Status, GraphCanvas'],
   'status-running': ['Glyph ink for an active or running state.', 'Status, GraphCanvas'],
-  'status-running-tint': ['Background behind a running status glyph.', status],
+  'status-running-tint': ['Interior and background of a running status glyph.', 'Status, Badge'],
   'status-progress': ['Glyph ink for a state that is in progress.', status],
   'status-progress-tint': ['Background behind an in-progress status glyph.', status],
   'status-attention': ['Glyph ink for a state that needs attention.', 'Status, GraphCanvas'],
@@ -157,7 +158,7 @@ export const ROLE_REFERENCE = {
   'data-purple': ['Purple data-series and category hue.', data],
   'data-cyan': ['Cyan data-series and category hue.', data],
   'data-gray': ['Neutral gray data-series and category hue.', data],
-  'chart-grid': ['Chart grid lines and guides.', 'Sparkline, Timeline'],
+  'chart-grid': ['Chart grid lines and guides.', 'Timeline'],
   'chart-axis': ['Chart axis labels and marks.', 'Timeline, TimeAxis'],
 
   'graph-canvas': ['Background of the live graph canvas.', graph],

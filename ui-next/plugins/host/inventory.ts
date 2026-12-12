@@ -22,8 +22,12 @@ export type InstalledPlugin = {
    * `capabilities` is what the manifest DECLARES (`PluginMeta.capabilities`: `ui` for a plugin that has an interface, and the backend's kinds), known as soon as the plugin is installed, whether or not its process runs. `null` or absent: the
    * inventory says nothing of it.
    */
-  readonly metadata: { readonly name: string; readonly version?: string; readonly capabilities?: readonly string[] | null };
-  readonly themeRoles?: PluginRoleOwner['roles'] | null;
+  readonly metadata: {
+    readonly name: string;
+    readonly version?: string;
+    readonly capabilities?: readonly string[] | null;
+    readonly roles?: PluginRoleOwner['roles'] | null;
+  };
   /**
    * What the plugin's process DETECTED at its start (`PluginInfo.capabilities`, `loader.go`): the kinds the backend serves, `ui` never among them (a bundle is not a provider), and `null` until the process has started and again once it stopped.
    * Read for a contribution's data calls (`ExtensionSource.backend`), and nothing else: whether a plugin has an interface is the manifest's (`declaredCapabilities`).
@@ -101,9 +105,9 @@ const noRoleOwners: readonly PluginRoleOwner[] = [];
 /** A role lives with its running plugin, independently of whether it has a page. */
 export function themeRoleOwners(plugins: readonly InstalledPlugin[]): readonly PluginRoleOwner[] {
   let owners: PluginRoleOwner[] | undefined;
-  for (const { id, enabled, phase, incompatible, themeRoles } of plugins) {
-    if (enabled && phase === 'Running' && incompatible == null && themeRoles?.length) {
-      (owners ??= []).push({ id, roles: themeRoles });
+  for (const { id, enabled, phase, incompatible, metadata: { roles } } of plugins) {
+    if (enabled && phase === 'Running' && incompatible == null && roles?.length) {
+      (owners ??= []).push({ id, roles });
     }
   }
 

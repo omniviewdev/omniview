@@ -546,7 +546,7 @@ describe('the Link stylesheet', () => {
   });
 
   it('draws the ring of every control for the keyboard only: 2 px, outside the box by 2 px', () => {
-    expect(rule('.root:focus-visible')).toEqual({ outline: '2px solid var(--ov-accent)', 'outline-offset': '2px' });
+    expect(rule('.root:focus-visible')).toEqual({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '2px' });
     expect(css).not.toMatch(/:focus\s*[{,]/);
   });
 
@@ -575,7 +575,7 @@ describe('the Link stylesheet', () => {
 
   it('never fades a state with opacity, and takes its paint from tokens', () => {
     expect(css).not.toMatch(/opacity\s*:/);
-    for (const token of ['--ov-link', '--ov-accent', '--ov-font-code']) {
+    for (const token of ['--ov-link', '--ov-font-code']) {
       expect(css, token).toContain(`var(${token})`);
     }
   });

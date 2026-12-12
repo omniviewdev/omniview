@@ -66,7 +66,6 @@ describe('the stylesheet of a field face', () => {
     expect(disabled['--_bg']).toBe('var(--ov-bg-island)');
     expect(disabled['--_fg']).toBe('var(--ov-fg-disabled)');
     expect(disabled['--_border']).toBe('var(--ov-border-disabled)');
-    expect(disabled['--_ring']).toBe('var(--ov-accent)');
     expect(disabled.cursor).toBe('default');
     expect(face('.face[aria-disabled=\'true\']::placeholder').color).toBe('var(--ov-fg-disabled)');
   });

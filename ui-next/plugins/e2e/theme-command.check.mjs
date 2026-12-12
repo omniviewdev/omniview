@@ -123,7 +123,7 @@ export async function checkThemeCommand(page) {
     await option(/^Theme: Signal Night,/).click();
     await picker.waitFor({ state: 'detached' });
     assert.equal(await paint(signal), signalPaint);
-    assert.deepEqual(commits().map(call => call.args), [[{ kind: 'host' }, { 'appearance.themeMode': 'fixed', 'appearance.theme': signal }]]);
+    assert.deepEqual(commits().map(call => call.args), [[{ kind: 'host' }, { 'appearance.theme': signal }]]);
     const confirmed = await saved();
     assert.equal(confirmed.preferences.theme, signal);
     assert.equal(confirmed.preferences.themeMode, 'fixed');

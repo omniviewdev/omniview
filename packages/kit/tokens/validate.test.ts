@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { THEME_PALETTES } from '../src/generated/themePalettes.ts';
 import { COLOR_ROLES } from './manifest.ts';
-import { CONTRACT_2_THEME_DEFINITIONS, DEFAULT_THEME_ID, THEME_DEFINITIONS } from './themes.ts';
-import { upgradeContract2Colors } from './upgrades.ts';
+import { DEFAULT_THEME_ID, THEME_DEFINITIONS } from './themes.ts';
 import { ThemeValidationError, validateThemeDefinition, validateThemeDefinitions } from './validate.ts';
 
 const void_ = THEME_DEFINITIONS.find((theme) => theme.id === DEFAULT_THEME_ID)!;
@@ -43,20 +41,6 @@ describe('the built-in themes', () => {
     }
   });
 
-  it.each(CONTRACT_2_THEME_DEFINITIONS)('upgrades $id to its shipped palette without losing authored paint', ({ id, colors, addedColors }) => {
-    const { 'chart-purple': purple, 'chart-teal': cyan, ...original } = colors;
-    const upgraded = upgradeContract2Colors(colors, id, addedColors);
-    expect(upgraded).toEqual(THEME_PALETTES.find((theme) => theme.id === id)?.colors);
-    expect(upgraded).toMatchObject({
-      ...original,
-      'data-purple': purple,
-      'data-cyan': cyan,
-      'ansi-bright-white': original.fg,
-      'status-attention': original['icon-warning'],
-      ...addedColors,
-    });
-  });
-
   it('keep the mock values of the default theme', () => {
     expect(void_.scheme).toBe('dark');
     expect(void_.colors['bg-window']).toBe('#26282C');
@@ -69,7 +53,7 @@ describe('the built-in themes', () => {
 
 describe('validateThemeDefinition rejects', () => {
   it('another schema version', () => {
-    expect(codeOf(() => validateThemeDefinition({ ...void_, schemaVersion: 1 }))).toBe('unsupported_schema schemaVersion');
+    expect(codeOf(() => validateThemeDefinition({ ...void_, schemaVersion: 2 }))).toBe('unsupported_schema schemaVersion');
   });
 
   it('an id that is not lowercase kebab case', () => {
@@ -88,7 +72,7 @@ describe('validateThemeDefinition rejects', () => {
     expect(codeOf(() => validateThemeDefinition({ ...void_, colors: rest }))).toBe('missing_token colors.bg-island');
   });
 
-  it('a role the canonical vocabulary does not have, including authoring aliases', () => {
+  it('a role the canonical vocabulary does not have', () => {
     for (const role of ['bg-islnad', 'chart-purple', 'chart-teal']) {
       expect(codeOf(() => validateThemeDefinition({ ...void_, colors: { ...void_.colors, [role]: '#000000' } }))).toBe(
         `unknown_token colors.${role}`,

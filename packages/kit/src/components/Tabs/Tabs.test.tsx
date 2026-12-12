@@ -561,7 +561,7 @@ describe('the Tabs stylesheet', () => {
   });
 
   it('draws the focus ring for the keyboard only, inside the face', () => {
-    expect(rule('.tab:focus-visible')).toEqual({ outline: '2px solid var(--ov-accent)', 'outline-offset': '-2px' });
+    expect(rule('.tab:focus-visible')).toEqual({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '-2px' });
     expect(css).not.toMatch(/:focus\s*[{,]/);
   });
 
@@ -571,11 +571,11 @@ describe('the Tabs stylesheet', () => {
 
   it('never fades a state with opacity, and takes its paint from tokens', () => {
     expect(css).not.toMatch(/opacity\s*:/);
-    for (const token of ['--ov-fg', '--ov-hover-toolbar', '--ov-tab-bg', '--ov-tab-border', '--ov-accent', '--ov-icon', '--ov-radius-tab', '--ov-control-height']) {
+    for (const token of ['--ov-fg', '--ov-hover-toolbar', '--ov-tab-bg', '--ov-tab-border', '--ov-icon', '--ov-radius-tab', '--ov-control-height']) {
       expect(css, token).toContain(`var(${token})`);
     }
   });
   it('draws the focus of the panel inside it, as the face and the page region do', () => {
-    expect(rule('.panel:focus-visible')).toMatchObject({ outline: '2px solid var(--ov-accent)', 'outline-offset': '-2px' });
+    expect(rule('.panel:focus-visible')).toMatchObject({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '-2px' });
   });
 });

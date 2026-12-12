@@ -57,6 +57,7 @@ async function inspectAssignments(gallery, draft) {
     }));
     assert.equal(fill, css(`status-${role}-tint`), word);
     assert.ok(glyph.includes(css(`status-${role}`)), `Wrong glyph ink for ${word}`);
+    if (role === 'running') assert.ok(glyph.includes(css('status-running-tint')), 'The play glyph uses the running tint');
   }
 }
 

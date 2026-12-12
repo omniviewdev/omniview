@@ -3,10 +3,11 @@ import { THEME_PALETTES } from '../generated/themePalettes.js';
 import { checkColorVision, type ContrastFinding, type ContrastTheme } from '../../tokens/contrast.js';
 import { contrastPairs } from '../../tokens/contrastPairs.js';
 import {
-  THEME_FAMILY_CONTRACT, THEME_FAMILY_FORMAT, THEME_FAMILY_LEGACY_CONTRACT, THEME_FAMILY_ROLE_ALIASES, THEME_SYNTAX_STYLES,
+  THEME_FAMILY_CONTRACT, THEME_FAMILY_FORMAT, THEME_SYNTAX_STYLES,
   type ThemeFamilyInput, type ThemeContrast, type ThemeMaterial, type ThemeShape, type ThemeSyntaxStyle, type SyntaxRole,
 } from '../../tokens/family.js';
-import { COLOR_ROLE_DEFAULTS, CONTRACT_2_ROLES, REQUIRED_COLOR_ROLES } from '../../tokens/manifest.js';
+import { COLOR_ROLE_DEFAULTS, REQUIRED_COLOR_ROLES } from '../../tokens/manifest.js';
+import { mixTint, tintPercentage } from './deriveColors.js';
 import { isThemeColor } from './pluginColor.js';
 import {
   builtinContrast, colorDerivations, isColorRole, mergeResolvedPalette, validateResolvedPalette,
@@ -20,7 +21,7 @@ export type ThemeCompileContext = {
   readonly resolveParent?: (id: string) => EffectiveThemeDefinition | undefined;
 };
 
-/** A newer contract can be supplied so author tools get a structured unsupported-contract error. */
+/** Author tools can supply a contract number and get a structured error when it is unsupported. */
 export type CompileThemeFamily = Omit<ThemeFamilyInput, 'contract'> & { readonly contract: number };
 
 type FamilyVariant = ThemeFamilyInput['variants'][number];
@@ -74,7 +75,6 @@ export type ThemeRoleProvenance =
 
 type DeclarationIssue =
   | { readonly code: 'colors_invalid' }
-  | { readonly code: 'role_duplicate'; readonly role: ColorRole; readonly declaredRole: string }
   | { readonly code: 'palette_unknown'; readonly role: string; readonly paletteKey: string }
   | { readonly code: 'metadata_invalid'; readonly field: 'scheme' | 'contrast' | 'syntaxStyle' | 'presets.shape' | 'material'; readonly role?: string };
 
@@ -114,32 +114,34 @@ const maxDepth = 3;
 const maxIDLength = 256;
 const slug = /^[a-z][a-z0-9-]{0,63}$/;
 const reference = /^\{palette\.([a-z][a-z0-9-]{0,63})\}$/;
-const legacyRoles = new Set<string>(CONTRACT_2_ROLES);
 const syntaxStyles = new Set<string>(THEME_SYNTAX_STYLES);
-
-function canonicalRole(role: string): ColorRole | undefined {
-  if (isColorRole(role)) {
-    return role;
-  }
-
-  if (Object.hasOwn(THEME_FAMILY_ROLE_ALIASES, role)) {
-    return THEME_FAMILY_ROLE_ALIASES[role as keyof typeof THEME_FAMILY_ROLE_ALIASES];
-  }
-
-  return undefined;
-}
+const defaults: Partial<ResolvedColors> = COLOR_ROLE_DEFAULTS;
 
 function refused(...errors: ThemeCompileError[]): ThemeCompileResult {
   return { ok: false, errors, report: { roles: {}, warnings: [], info: [] } };
 }
 
-function derivedRole(role: ColorRole): ThemeRoleProvenance | undefined {
+function derivedRole(role: ColorRole, colors: ResolvedColors, percent: number): ThemeRoleProvenance | undefined {
   const derivation = colorDerivations.get(role);
   if (derivation) {
-    return { kind: 'derived', source: derivation[1], ...(derivation[2] === 'tint' && { backdrop: 'bg-island' }) };
+    const [, source, operation] = derivation;
+    const value = colors[source];
+    if (operation === 'tint') {
+      return colors[role] === mixTint(value, colors['bg-island'], percent)
+        ? { kind: 'derived', source, backdrop: 'bg-island' }
+        : undefined;
+    }
+
+    return colors[role] === value ? { kind: 'derived', source } : undefined;
   }
 
-  return Object.hasOwn(COLOR_ROLE_DEFAULTS, role) ? { kind: 'derived', source: 'kit-default' } : undefined;
+  const fallback = defaults[role];
+  return fallback !== undefined && colors[role] === fallback ? { kind: 'derived', source: 'kit-default' } : undefined;
+}
+
+function followsDerivation(origin: ThemeRoleProvenance | undefined): boolean {
+  // A built-in hand swatch follows the rule only after a dependency changes.
+  return origin?.kind === 'derived' || (origin?.kind === 'inherited' && origin.from === 'builtin');
 }
 
 function compileReport(
@@ -165,8 +167,9 @@ export function getBuiltinDefinition(id: string): BuiltinThemeDefinition | undef
   }
 
   const roles: Partial<Record<ColorRole, ThemeRoleProvenance>> = {};
+  const percent = tintPercentage(id);
   for (const role of COLOR_ROLES) {
-    roles[role] = derivedRole(role) ?? { kind: 'inherited', from: 'builtin', builtinId: id };
+    roles[role] = derivedRole(role, palette.colors, percent) ?? { kind: 'inherited', from: 'builtin', builtinId: id };
   }
 
   const theme = { ...palette, contrast: builtinContrast(id) };
@@ -186,8 +189,7 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
     return refused({ code: 'schema_unsupported', schema, message: `Expected theme schema ${THEME_FAMILY_FORMAT}.` });
   }
 
-  const legacy = family.contract === THEME_FAMILY_LEGACY_CONTRACT;
-  if (!legacy && family.contract !== THEME_FAMILY_CONTRACT) {
+  if (family.contract !== THEME_FAMILY_CONTRACT) {
     return refused({ code: 'contract_unsupported', contract: family.contract, message: `Unsupported theme contract ${family.contract}.` });
   }
 
@@ -292,7 +294,7 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
   const overrides: Partial<Record<ColorRole, string>> = {};
   if (external) {
     for (const role of colorDerivations.keys()) {
-      if (external.report.roles[role]?.kind !== 'derived') {
+      if (!followsDerivation(external.report.roles[role])) {
         overrides[role] = external.colors[role];
       }
     }
@@ -310,12 +312,12 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
       errors.push({ variantId: variant.id, ...issue });
     };
 
-    const resolve = (role: ColorRole | PluginColorRole, declaredRole: string, input: string): string | undefined => {
+    const resolve = (role: ColorRole | PluginColorRole, input: string): string | undefined => {
       const paletteKey = reference.exec(input)?.[1];
       let color: string | undefined = input;
       if (paletteKey !== undefined && input.endsWith('}')) {
         if (family.palette === undefined || !Object.hasOwn(family.palette, paletteKey)) {
-          record({ code: 'palette_unknown', role: declaredRole, paletteKey, message: `Unknown palette key "${paletteKey}" for "${declaredRole}".` });
+          record({ code: 'palette_unknown', role, paletteKey, message: `Unknown palette key "${paletteKey}" for "${role}".` });
           return undefined;
         }
 
@@ -323,42 +325,35 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
       }
 
       if (!isThemeColor(color)) {
-        record({ code: 'color_invalid', role: declaredRole, message: `Color role "${declaredRole}" requires a hex literal or a valid palette reference.` });
+        record({ code: 'color_invalid', role, message: `Color role "${role}" requires a hex literal or a valid palette reference.` });
         return undefined;
       }
 
-      authors[role] = { variantId: variant.id, declaredRole, ...(paletteKey !== undefined && { paletteKey }) };
+      authors[role] = { variantId: variant.id, declaredRole: role, ...(paletteKey !== undefined && { paletteKey }) };
       return color;
     };
 
-    if (variant.colors === null) {
+    const colors = variant.colors;
+    if (colors === null) {
       record({ code: 'colors_invalid', message: 'Colors must be an object when present.' });
       continue;
     }
 
-    const declared = new Set<ColorRole>();
-    for (const [declaredRole, input] of Object.entries(variant.colors ?? {})) {
-      const role = legacy && !legacyRoles.has(declaredRole) ? undefined : canonicalRole(declaredRole);
-      if (role === undefined) {
-        record({ code: 'role_unknown', role: declaredRole, message: `Unknown color role "${declaredRole}" for contract ${family.contract}.` });
+    for (const [role, input] of Object.entries(colors ?? {})) {
+      if (!isColorRole(role)) {
+        record({ code: 'role_unknown', role, message: `Unknown color role "${role}" for contract ${family.contract}.` });
         continue;
       }
 
-      if (declared.has(role)) {
-        record({ code: 'role_duplicate', role, declaredRole, message: `Color role "${role}" is declared more than once.` });
-        continue;
-      }
-
-      declared.add(role);
-      const color = resolve(role, declaredRole, input);
+      const color = resolve(role, input);
       if (color !== undefined) {
         overrides[role] = color;
       }
     }
 
     if (variant.extends === undefined) {
-      for (const role of legacy ? CONTRACT_2_ROLES : REQUIRED_COLOR_ROLES) {
-        if (!declared.has(canonicalRole(role)!)) {
+      for (const role of REQUIRED_COLOR_ROLES) {
+        if (colors === undefined || !Object.hasOwn(colors, role)) {
           record({ code: 'role_missing', role, message: `Variant without a parent must declare color role "${role}".` });
         }
       }
@@ -373,7 +368,7 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
             continue;
           }
 
-          const color = resolve(role, role, input);
+          const color = resolve(role, input);
           if (color !== undefined) {
             pluginColors[role] = color;
           }
@@ -441,11 +436,13 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
     return { kind: 'inherited', from: 'theme', themeId: external.id, ...(origin && { origin }) };
   };
 
+  const percent = tintPercentage(base);
   for (const role of COLOR_ROLES) {
     const author = authors[role];
-    const derived = external && external.report.roles[role]?.kind !== 'derived' ? undefined : derivedRole(role);
-    const source = author ? sourceOf(author) : derived ?? externalSource(role)
-      ?? (builtin && { kind: 'inherited', from: 'builtin', builtinId: builtin.id } as const);
+    const source = author ? sourceOf(author)
+      : ((!external || followsDerivation(external.report.roles[role])) ? derivedRole(role, merged.colors, percent) : undefined)
+        ?? externalSource(role)
+        ?? (builtin && { kind: 'inherited', from: 'builtin', builtinId: builtin.id } as const);
     if (source) {
       roles[role] = source;
     }

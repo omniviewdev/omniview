@@ -48,8 +48,8 @@ describe('the command stylesheet (Button and IconButton)', () => {
     }
   });
 
-  it('draws a focus ring only for the keyboard, outside the box, with the accent', () => {
-    expect(css).toMatch(/:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--ov-accent\)[^}]*outline-offset:\s*2px/);
+  it('draws the theme’s focus ring only for the keyboard, outside the box', () => {
+    expect(css).toMatch(/:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--ov-focus-ring\)[^}]*outline-offset:\s*2px/);
     expect(css).not.toMatch(/:focus\s*\{/);
   });
 

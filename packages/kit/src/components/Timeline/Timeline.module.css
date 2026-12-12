@@ -190,7 +190,7 @@
   /* A stretch of work: a bar 8 px high on the middle of the row. Its colour is a private property that the tone sets. */
   .span,
   .tail {
-    --_fill: var(--ov-data-blue);
+    --_fill: var(--ov-accent);
 
     position: absolute;
     inset-block-start: calc(50% - 4px);
@@ -278,6 +278,11 @@
   .span[data-ov-tone='neutral'],
   .tail[data-ov-tone='neutral'] {
     --_fill: var(--ov-fg-muted);
+  }
+
+  .span[data-ov-tone='blue'],
+  .tail[data-ov-tone='blue'] {
+    --_fill: var(--ov-data-blue);
   }
 
   .span[data-ov-tone='green'],

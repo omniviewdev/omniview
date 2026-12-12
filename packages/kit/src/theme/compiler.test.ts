@@ -2,9 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { COLOR_ROLES, type ColorRole } from '../generated/tokenNames.js';
 import { THEME_PALETTES } from '../generated/themePalettes.js';
-import { CONTRACT_2_ROLES } from '../../tokens/manifest.js';
 import type { ThemeFamilyVariantInput } from '../../tokens/family.js';
 import { compileThemeVariant, type CompileThemeFamily, type ThemeCompileError, type ThemeCompileResult } from '../themeCompiler.js';
+import { getBuiltinDefinition } from './compiler.js';
 
 // A normal-contrast dark palette independent of the stricter built-in audit baseline. Neutral repeated hues intentionally warn.
 const darkPaints: Partial<Record<ColorRole, true>> = {
@@ -97,19 +97,20 @@ describe('compileThemeVariant', () => {
     }]), 'parent', { owner: 'user' })).definition;
     const input = family([{
       id: 'mine', name: 'Mine', scheme: 'dark', extends: 'theme:plugin:user/neutral/parent',
-      colors: { link: '#72A1FE' },
+      colors: { link: '#72A1FE', 'icon-success': '#80AE85' },
     }]);
     const resolveParent = (id: string) => id === parent.id ? parent : undefined;
     const { definition, report } = success(compileThemeVariant(input, 'mine', { owner: { kind: 'user' }, resolveParent }));
 
     expect(definition).toMatchObject({
       id: 'user:neutral/mine', parent: parent.id, owner: { kind: 'user' },
-      colors: { 'data-blue': '#72A1FE', 'ansi-red': '#DD1122', 'border-control': '#808A98' },
+      colors: { 'data-blue': '#72A1FE', 'ansi-red': '#DD1122', 'border-control': '#808A98', 'status-healthy': '#80AE85' },
       pluginColors: { 'user.edge': '#AA0011' }, syntaxStyle: { 'syntax-comment': 'italic' },
       presets: { shape: 'round' }, material: 'opaque-only',
     });
     expect(report.roles).toMatchObject({
       'data-blue': { kind: 'derived', source: 'link' },
+      'status-healthy': { kind: 'derived', source: 'icon-success' },
       'ansi-red': { kind: 'inherited', from: 'theme', themeId: parent.id },
       'user.edge': { kind: 'inherited', from: 'theme', themeId: parent.id },
       link: { kind: 'authored', variantId: 'mine' },
@@ -160,7 +161,7 @@ describe('compileThemeVariant', () => {
     expect(definition.material).toBe('any');
   });
 
-  it('supplies kit shadow ink to earlier complete contract 3 roots and inherits an authored override', () => {
+  it('supplies kit shadow ink to a complete root and inherits an authored override', () => {
     const { 'shadow-color': _shadow, ...beforeShadow } = root.colors;
     const previous = { ...root, colors: beforeShadow };
     const { definition, report } = success(compileThemeVariant(family([previous]), 'root', context));
@@ -173,21 +174,6 @@ describe('compileThemeVariant', () => {
     expect(child.report.roles['shadow-color']).toEqual({
       kind: 'inherited', from: 'variant', variantId: 'root', declaredRole: 'shadow-color', paletteKey: 'ink',
     });
-  });
-
-  it('upgrades a complete parentless contract 2 palette, preserving its tints and renamed paints', () => {
-    const colors = Object.fromEntries(CONTRACT_2_ROLES.map(role => [role,
-      role === 'chart-purple' ? '#EEEEEE' : role === 'chart-teal' ? '#DDDDDD' : darkColors[role],
-    ])) as Record<(typeof CONTRACT_2_ROLES)[number], `#${string}`>;
-    const input = { ...family([{ ...root, colors }]), contract: 2 };
-    const { definition, report } = success(compileThemeVariant(input, 'root', context));
-    expect(definition.colors).toMatchObject({
-      'data-purple': '#EEEEEE', 'data-cyan': '#DDDDDD', 'tint-purple': '#333333',
-      'terminal-bg': '#000000', 'ansi-magenta': '#EEEEEE', 'status-error-tint': '#333333',
-    });
-    expect(definition.colors).not.toHaveProperty('chart-purple');
-    expect(report.roles['data-purple']).toEqual({ kind: 'authored', variantId: 'root', declaredRole: 'chart-purple' });
-    expect(report.roles['ansi-magenta']).toEqual({ kind: 'derived', source: 'data-purple' });
   });
 
   it('accepts a child with no colors and three sibling edges to a parentless root', () => {
@@ -207,10 +193,18 @@ describe('compileThemeVariant', () => {
     ]);
   });
 
-  it('admits a pack inheriting an unchanged built-in palette', () => {
+  it('reports only matching derivations for a built-in and for a pack that inherits its paints', () => {
     const input = family([{ id: 'dark', name: 'Dark', scheme: 'dark', extends: 'builtin:void' }]);
-    const { report } = success(compileThemeVariant(input, 'dark', context));
-    expect(report.roles['border-control']).toMatchObject({ kind: 'inherited', from: 'builtin' });
+    const { definition } = success(compileThemeVariant(input, 'dark', context));
+    for (const theme of [getBuiltinDefinition('void')!, definition]) {
+      expect(theme.colors['status-healthy']).toBe('#4F9761');
+      expect(theme.report.roles).toMatchObject({
+        'border-control': { kind: 'inherited', from: 'builtin', builtinId: 'void' },
+        'status-healthy': { kind: 'inherited', from: 'builtin', builtinId: 'void' },
+        'status-attention': { kind: 'derived', source: 'icon-warning' },
+        'tint-blue': { kind: 'derived', source: 'data-blue', backdrop: 'bg-island' },
+      });
+    }
   });
 
   it('rejects unreadable diff marker and editor-value paint even when severity colors pass', () => {
@@ -261,11 +255,10 @@ const diagnostics: Record<ErrorCode, DiagnosticCase> = {
     input: family([sibling('root', 'second'), sibling('second', 'third'), sibling('third', 'fourth'), { ...builtin, id: 'fourth' }]),
     detail: { chain: ['root', 'second', 'third', 'fourth', 'builtin:void'] },
   },
-  role_unknown: { input: { ...family([{ ...builtin, colors: { 'graph-edge': '#FFFFFF' } }]), contract: 2 }, detail: { role: 'graph-edge' } },
-  role_missing: { input: family([{ ...root, colors: incompleteColors }]), detail: { role: 'tint-green' } },
-  role_duplicate: {
-    input: family([rawVariant({ ...builtin, colors: { 'chart-purple': '#112233', 'data-purple': '#445566' } })]), detail: { role: 'data-purple' },
+  role_unknown: {
+    input: family([rawVariant({ ...builtin, colors: { 'chart-purple': '#112233' } })]), detail: { role: 'chart-purple' },
   },
+  role_missing: { input: family([{ ...root, colors: incompleteColors }]), detail: { role: 'tint-green' } },
   color_invalid: { input: family([rawVariant({ ...builtin, colors: { fg: '#FFF' } })]), detail: { role: 'fg' } },
   colors_invalid: { input: family([rawVariant({ ...builtin, colors: null })]), detail: { variantId: 'root' } },
   palette_unknown: {
@@ -278,6 +271,13 @@ describe('compileThemeVariant errors', () => {
   it.each(Object.entries(diagnostics))('reports %s as structured data', (code, { input, target, owner, detail }) => {
     const { errors } = failure(compileThemeVariant(input, target ?? 'root', { owner: owner ?? context.owner }));
     expect(errors).toEqual(expect.arrayContaining([expect.objectContaining({ code, ...detail })]));
+  });
+
+  it('refuses contract 2 even when all declarations use current roles', () => {
+    const input = { ...family([builtin]), contract: 2 };
+    expect(failure(compileThemeVariant(input, 'root', context)).errors).toMatchObject([
+      { code: 'contract_unsupported', contract: 2 },
+    ]);
   });
 
   it('does not accept an ID that fits only before percent-encoding', () => {

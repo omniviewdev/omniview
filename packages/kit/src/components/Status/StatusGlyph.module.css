@@ -56,4 +56,8 @@
   .paint > svg[data-ov-status-glyph] path[data-ov-stroke='success'] {
     stroke: currentcolor;
   }
+
+  .paint > svg[data-ov-status-glyph][data-ov-glyph='play'] path {
+    fill: var(--_status-tint);
+  }
 }

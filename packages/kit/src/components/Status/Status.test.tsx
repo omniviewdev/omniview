@@ -116,7 +116,7 @@ describe('Status', () => {
     expect(status.textContent).toBe('Failed again');
     expect(status.querySelector('svg')?.outerHTML).toBe(artwork);
     expect(status.style.getPropertyValue('--_status-refinement')).toBe(
-      'var(--ov-plugin-example_repeated-failure, light-dark(#9C325F, #E08FA4))',
+      'var(--ov-plugin-example_repeated-failure, var(--_ov-plugin-default-light, #9C325F) var(--_ov-plugin-default-dark, #E08FA4))',
     );
     expect(document.documentElement.getAttribute('style')).toBe(rootBefore);
 
@@ -128,7 +128,7 @@ describe('Status', () => {
   it('keeps the parent ink available for a missing or invalid scheme default', () => {
     render(<Status role="error" data-testid="status" refinement={{ ...refinableError, defaults: { light: 'var(--ov-accent)', dark: '#E08FA4' } }}>Failed again</Status>);
     expect(screen.getByTestId('status').style.getPropertyValue('--_status-refinement')).toBe(
-      'var(--ov-plugin-example_repeated-failure, light-dark(var(--_status-role-ink), #E08FA4))',
+      'var(--ov-plugin-example_repeated-failure, var(--_ov-plugin-default-light, var(--_status-role-ink)) var(--_ov-plugin-default-dark, #E08FA4))',
     );
   });
 
@@ -247,6 +247,20 @@ describe('Status', () => {
 // The stylesheet, as the rules it holds (jsdom lays nothing out; a browser's layout is probed in packages/kit/probes).
 const css = await readFile(path.join(import.meta.dirname, 'Status.module.css'), 'utf8');
 const rule = (selector: string) => declarationsOf(css, selector);
+const glyphCSS = await readFile(path.join(import.meta.dirname, 'StatusGlyph.module.css'), 'utf8');
+
+describe('status glyph paint', () => {
+  it.each(STATUS_ROLES)('uses the %s role for its glyph ink and tint', (role) => {
+    expect(declarationsOf(glyphCSS, `.paint[data-ov-role='${role}']`)).toMatchObject({
+      '--_status-role-ink': `var(--ov-status-${role})`,
+      '--_status-tint': `var(--ov-status-${role}-tint)`,
+    });
+  });
+
+  it('uses the running tint instead of the fixed play artwork fill', () => {
+    expect(declarationsOf(glyphCSS, '.paint > svg[data-ov-status-glyph][data-ov-glyph=\'play\'] path').fill).toBe('var(--_status-tint)');
+  });
+});
 
 describe('the Status stylesheet', () => {
   it('sits in the components layer, and only there', () => {

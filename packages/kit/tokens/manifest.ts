@@ -23,8 +23,7 @@ export const TOKEN_PREFIX = '--ov-';
 
 export const CONTRACT_VERSION = 3;
 
-/** The original contract, including the two names that only authoring input still accepts. */
-const CONTRACT_2_COLOR_ROLE_GROUPS = {
+const coreColorRoleGroups = {
   /** Planes. The window plane around the work is lighter than the island that holds it. */
   surface: ['bg-window', 'bg-island', 'bg-editor', 'bg-dialog', 'bg-inline', 'bg-popup', 'bg-feedback'],
   /** Text. `fg-secondary` is for nonessential text only; `fg-on-data` is the text on a solid data fill. */
@@ -57,7 +56,6 @@ const CONTRACT_2_COLOR_ROLE_GROUPS = {
     'warning-control-inactive',
     'progress-track',
   ],
-  chart: ['chart-purple', 'chart-teal'],
   syntax: [
     'syntax-keyword',
     'syntax-string',
@@ -100,30 +98,7 @@ const CONTRACT_2_COLOR_ROLE_GROUPS = {
   tint: ['tint-blue', 'tint-green', 'tint-amber', 'tint-red', 'tint-purple', 'tint-cyan', 'tint-gray'],
 } as const;
 
-const { chart: legacyChartRoles, ...coreColorRoleGroups } = CONTRACT_2_COLOR_ROLE_GROUPS;
-
-/** Ordered so the contract 2 vocabulary stays independent of future palette changes. */
-export const CONTRACT_2_ROLES = [
-  ...coreColorRoleGroups.surface,
-  ...coreColorRoleGroups.text,
-  ...coreColorRoleGroups.icon,
-  ...coreColorRoleGroups.border,
-  ...coreColorRoleGroups.accent,
-  ...coreColorRoleGroups.selection,
-  ...coreColorRoleGroups.tab,
-  ...coreColorRoleGroups.segment,
-  ...coreColorRoleGroups.state,
-  ...coreColorRoleGroups.severity,
-  ...legacyChartRoles,
-  ...coreColorRoleGroups.syntax,
-  ...coreColorRoleGroups.glyph,
-  ...coreColorRoleGroups.brand,
-  ...coreColorRoleGroups.tint,
-] as const;
-
-export type Contract2Role = (typeof CONTRACT_2_ROLES)[number];
-
-const addedColorSources = {
+const colorSources = {
   /** The outer focus ring and its inner separation from the control. */
   focus: {
     'focus-ring': 'accent',
@@ -171,7 +146,7 @@ const addedColorSources = {
     'status-info': 'icon-info',
     'status-info-tint': 'tint-blue',
   },
-  /** Data series hues, chart grid and axis. Purple and cyan are renamed inputs, not derived colours. */
+  /** Data series hues, chart grid and axis. Purple and cyan have no derivation. */
   data: {
     'data-blue': 'link',
     'data-green': 'success-fg',
@@ -203,18 +178,18 @@ const addedColorSources = {
 
 const roleKeys = <Role extends string>(sources: Record<Role, unknown>): readonly Role[] => Object.keys(sources) as Role[];
 
-/** Additive roles always exist in compiled palettes but do not invalidate complete earlier inputs. */
+/** These roles can be omitted even in a parentless variant. */
 export const COLOR_ROLE_DEFAULTS = { 'shadow-color': '#000000' } as const;
 
 /** Canonical roles by group, in the order the generated CSS declares them. Every palette defines every role. */
 export const COLOR_ROLE_GROUPS = {
   ...coreColorRoleGroups,
-  focus: roleKeys(addedColorSources.focus),
-  terminal: roleKeys(addedColorSources.terminal),
-  status: roleKeys(addedColorSources.status),
-  data: roleKeys(addedColorSources.data),
-  graph: roleKeys(addedColorSources.graph),
-  diff: roleKeys(addedColorSources.diff),
+  focus: roleKeys(colorSources.focus),
+  terminal: roleKeys(colorSources.terminal),
+  status: roleKeys(colorSources.status),
+  data: roleKeys(colorSources.data),
+  graph: roleKeys(colorSources.graph),
+  diff: roleKeys(colorSources.diff),
   elevation: roleKeys(COLOR_ROLE_DEFAULTS),
 } as const;
 
@@ -237,7 +212,7 @@ const tintSources = {
 const copyRules = (sources: Readonly<Record<string, ColorRole | null>>): Array<ColorDerivation<ColorRole>> =>
   Object.entries(sources).flatMap(([role, from]) => (from === null ? [] : [[role as ColorRole, from]]));
 
-const { data: dataSources, ...dependentSources } = addedColorSources;
+const { data: dataSources, ...dependentSources } = colorSources;
 
 /** Evaluate hues before tints and tints before status fills. */
 export const COLOR_DERIVATIONS: ReadonlyArray<ColorDerivation<ColorRole>> = [

@@ -3,6 +3,9 @@ import { TOKEN_PREFIX } from '../../tokens/manifest.ts';
 const segment = /^[a-z][a-z0-9-]{0,63}$/;
 const hex = /^#[a-fA-F0-9]{6}(?:[a-fA-F0-9]{2})?$/;
 
+export const PLUGIN_DEFAULT_LIGHT = '--_ov-plugin-default-light';
+export const PLUGIN_DEFAULT_DARK = '--_ov-plugin-default-dark';
+
 export function isThemeColor(value: unknown): value is string {
   return typeof value === 'string' && hex.test(value) && value === value.trim();
 }
@@ -14,7 +17,8 @@ export function pluginColorDefault(
 ): string | undefined {
   const light = isThemeColor(defaults?.light) ? defaults.light : undefined;
   const dark = isThemeColor(defaults?.dark) ? defaults.dark : undefined;
-  return light === dark ? light : `light-dark(${light ?? parent}, ${dark ?? parent})`;
+  // The theme makes its own switch invalid (selecting its fallback) and the other empty.
+  return light === dark ? light : `var(${PLUGIN_DEFAULT_LIGHT}, ${light ?? parent}) var(${PLUGIN_DEFAULT_DARK}, ${dark ?? parent})`;
 }
 
 /** The separator cannot appear in either segment, so independent owners never collide. */

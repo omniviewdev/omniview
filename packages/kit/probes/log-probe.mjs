@@ -73,6 +73,7 @@ const LABEL = 'Omniview host logs';
 /** The Tab stops of the log, in order, each as [role, name]: the field, the toggles and steps (one stop: a roving row), the level choice (one stop) and the list (one stop). */
 const TAB_STOPS = [['input', 'Search logs'], ['button', 'Match case'], ['radio', 'All'], ['grid', `Log lines, ${LABEL}`]];
 const MOCK_LEVELS = ['info', 'warn', 'error', 'info', 'debug', 'info', 'warn', 'info', 'debug', 'info'];
+const ANSI_YELLOW = 'rgb(211, 157, 77)';
 const MESSAGE_98 = 'worker 2 reconciled 97 objects';
 /** Row `row` (from 1) as the list copies it: the clock (the probe's page is in UTC), the level padded to five, the source of the line (the parity fixtures' feed names `source/main`; a copy carries the source of every line that has one, as the mock's `lineText` does) and two spaces, and the text, without the escape sequence that line 4 holds. */
 const copyLine = (row) => {
@@ -546,9 +547,9 @@ function geometryChecks(m, kit, top) {
     checks.push(equal(`geometry.level.${level}.wordColor`, row.levelWordStyle.color, k?.level.wordColor ?? null));
   }
 
-  // The ANSI span: the amber of the mock's `.plog__a`, on the words it covers.
+  // These words match the mock, but their SGR 33 ink belongs to the terminal palette.
   checks.push(equal('geometry.ansi.text', L.special.ansi.text, top.ansi?.text ?? null));
-  checks.push(equal('geometry.ansi.color', L.special.ansi.style.color, top.ansi?.color ?? null));
+  checks.push(equal('geometry.ansi.color', ANSI_YELLOW, top.ansi?.color ?? null));
   checks.push(rect('geometry.ansi.rect', L.special.ansi.rect, top.ansi?.rect ?? null, TEXT));
   checks.push(equal('geometry.long.chars', L.special.long.chars, top.long?.chars ?? null));
   checks.push(rect('geometry.long.rect', L.special.long.rowRect, top.long?.rect ?? null));
@@ -674,7 +675,9 @@ async function sectionGeometry(page, where, m, size) {
   await stage(page, 'List', size);
   await untilAtRest(page);
   const kit = await page.evaluate(() => window.__lp.readList());
+  const ink = await page.addStyleTag({ content: `[data-probe-stage] { --ov-ansi-yellow: ${ANSI_YELLOW}; }` });
   const top = await page.evaluate(() => window.__lp.readTop());
+  await ink.evaluate(el => el.remove());
   const checks = geometryChecks(m, kit, top);
   const bad = judge(where, checks);
   console.log(`${where} geometry: ${checks.length} checks, ${bad.length} differ`);

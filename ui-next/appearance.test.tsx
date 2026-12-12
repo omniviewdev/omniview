@@ -188,7 +188,7 @@ describe('committed window appearance', () => {
 
       read.mockResolvedValueOnce(reply('removed', []));
       await act(async () => {
-        window.dispatchEvent(new Event('focus'));
+        refresh?.();
       });
       expect(root).toHaveAttribute('data-ov-theme', 'void');
       expect(root).toHaveAttribute('data-ov-material', 'in-page');
@@ -360,7 +360,11 @@ describe('committed window appearance', () => {
     expect(screen.getByText('obsidian:no-glass:normal')).toBeInTheDocument();
   });
 
-  it('previews only the palette and waits for authoritative fixed paint before finishing a commit', async () => {
+  it.each([
+    { id: 'high-contrast-dark', slot: 'themeDark', active: 'solarized-light', dark: false },
+    { id: 'high-contrast-light', slot: 'themeLight', active: 'carbon', dark: true },
+  ] as const)('waits for the $slot save and follows the OS after committing $id', async ({ id, slot, active, dark }) => {
+    const media = mediaControls();
     const user = userEvent.setup();
     const fx = client();
     const commit = Promise.withResolvers<boolean>();
@@ -376,13 +380,13 @@ describe('committed window appearance', () => {
       const theme = useThemePreview()!;
       return <>
         <button onClick={() => {
-          theme.preview('high-contrast-dark');
+          theme.preview(id);
         }}>Preview</button>
         <button onClick={() => {
           theme.preview(undefined);
         }}>Cancel</button>
         <button onClick={async () => {
-          if (await theme.commit('high-contrast-dark')) {
+          if (await theme.commit(id)) {
             theme.preview(undefined);
           }
         }}>Apply</button>
@@ -390,34 +394,41 @@ describe('committed window appearance', () => {
     }
 
     render(<WindowAppearance source={{ ...fx.source, commitTheme }} themeSource={themeSource}><Consumer /><PreviewControls /></WindowAppearance>);
-    await screen.findByText('solarized-light:no-glass:normal');
+    media('(prefers-color-scheme: dark)', dark);
+    await screen.findByText(`${active}:no-glass:normal`);
     await waitFor(() => {
       expect(dropCache).toHaveBeenCalledTimes(1);
     });
 
     await user.click(screen.getByRole('button', { name: 'Preview' }));
-    expect(screen.getByText('high-contrast-dark:no-glass:normal')).toBeInTheDocument();
+    expect(screen.getByText(`${id}:no-glass:normal`)).toBeInTheDocument();
     expect(root).toHaveAttribute('data-ov-material', 'in-page');
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(dropCache).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByText('solarized-light:no-glass:normal')).toBeInTheDocument();
+    expect(screen.getByText(`${active}:no-glass:normal`)).toBeInTheDocument();
     expect(commitTheme).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     await user.click(screen.getByRole('button', { name: 'Apply' }));
-    expect(commitTheme).toHaveBeenCalledExactlyOnceWith('high-contrast-dark');
+    expect(commitTheme).toHaveBeenCalledExactlyOnceWith(id, slot);
     fx.read.mockReturnValueOnce(authoritative.promise);
     await act(async () => {
       commit.resolve(true);
     });
-    expect(screen.getByText('high-contrast-dark:no-glass:normal')).toBeInTheDocument();
+    expect(screen.getByText(`${id}:no-glass:normal`)).toBeInTheDocument();
     await act(async () => {
-      authoritative.resolve(snapshot(2, { ...preferences, themeMode: 'fixed', theme: 'high-contrast-dark' }));
+      authoritative.resolve(snapshot(2, { ...preferences, [slot]: id }));
     });
-    expect(screen.getByText('high-contrast-dark:no-glass:forced')).toBeInTheDocument();
+    expect(screen.getByText(`${active}:no-glass:normal`)).toBeInTheDocument();
+    expect(confirm).toHaveBeenCalledTimes(1);
+
+    media('(prefers-color-scheme: dark)', !dark);
+    expect(screen.getByText(`${id}:no-glass:forced`)).toBeInTheDocument();
     expect(root).toHaveAttribute('data-ov-material', 'opaque');
-    expect(confirm).toHaveBeenLastCalledWith('high-contrast-dark', 'themes', expect.objectContaining({ id: 'high-contrast-dark', scheme: '' }), false);
+    expect(confirm).toHaveBeenLastCalledWith(id, 'themes', expect.objectContaining({ id, scheme: dark ? 'light' : 'dark' }), false);
+    media('(prefers-color-scheme: dark)', dark);
+    expect(screen.getByText(`${active}:no-glass:normal`)).toBeInTheDocument();
   });
 
   it('keeps registry preview out of the picker and cache, and drops it after close or reconnect', async () => {

@@ -1,3 +1,5 @@
+import { PLUGIN_DEFAULT_DARK, PLUGIN_DEFAULT_LIGHT } from './pluginColor.ts';
+
 /** Serialize a CSS string, not a selector fragment supplied by the theme. */
 const themeSelector = (id: string): string => `[data-ov-theme='${id.replace(/['\\\n\r\f]/g, char => `\\${char.charCodeAt(0).toString(16)} `)}']`;
 
@@ -14,6 +16,11 @@ export function renderThemeRule<Colour extends string>(
 ): string {
   const selector = `${isDefault ? ':root,\n  ' : ''}${themeSelector(theme.id)}`;
   const lines = [`  ${selector} {`, `    color-scheme: ${theme.scheme};`];
+  // A whitespace-only value suppresses that scheme's var() fallback without adding a color.
+  lines.push(
+    `    ${PLUGIN_DEFAULT_LIGHT}: ${theme.scheme === 'light' ? 'initial' : ''};`,
+    `    ${PLUGIN_DEFAULT_DARK}: ${theme.scheme === 'dark' ? 'initial' : ''};`,
+  );
   const high = theme.contrast === 'high';
   // Leave the outer two pixels for the keyboard focus outline; both cues must remain visible.
   lines.push(`    --_ov-selection-indicator: ${high ? `linear-gradient(to bottom, transparent 2px, var(${prefix}border-control) 2px 4px, transparent 4px)` : 'none'};`);

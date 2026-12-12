@@ -110,7 +110,7 @@
 
   /* The ring is inside the chip: the box cuts what is outside it. */
   .chip:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 

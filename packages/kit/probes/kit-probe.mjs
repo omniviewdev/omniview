@@ -818,7 +818,7 @@ async function ellipsisName(page, where) {
 // Built-ins share several initial data and severity colours. Give the stories distinct roles so a fallback to generic paint cannot pass.
 async function chartPaint(page, where, onlyPart) {
   const hues = ['blue', 'green', 'amber', 'red', 'purple', 'cyan', 'gray'];
-  const roles = [...hues.map((hue) => `data-${hue}`), 'chart-grid', 'chart-axis', 'accent', 'fg-muted', 'fg-on-data', 'progress-track', 'tint-blue', 'link', 'success-fg', 'warning-fg', 'error-fg'];
+  const roles = [...hues.map((hue) => `data-${hue}`), 'chart-grid', 'chart-axis', 'border-control', 'accent', 'icon', 'fg-muted', 'fg-on-data', 'progress-track', 'tint-blue', 'link', 'success-fg', 'warning-fg', 'error-fg'];
   const inks = Object.fromEntries(roles.map((role, index) => [role, `rgb(${17 + index * 11}, 50, 145)`]));
   const part = (name) => `[data-ov-part="${name}"]`;
   const tone = (value) => `[data-ov-tone="${value}"]`;
@@ -831,18 +831,18 @@ async function chartPaint(page, where, onlyPart) {
       ['LevelMeter/Series', `${part('level-meter')}${tone(hue)} ${filled}`, 'background-color', `data-${hue}`],
       ['Timeline/Series', `${part('span')}${tone(hue)}`, 'background-color', `data-${hue}`],
     ]),
-    ['Sparkline/Load', part('line'), 'stroke', 'data-gray'],
-    ['Sparkline/Series', part('baseline'), 'stroke', 'chart-grid'],
-    ['Meter/Micro', `${part('part')}:not([data-ov-tone])`, 'background-color', 'data-blue'],
+    ['Sparkline/Load', part('line'), 'stroke', 'icon'],
+    ['Sparkline/SparseData', '[aria-label="No samples"] ' + part('baseline'), 'stroke', 'border-control'],
+    ['Meter/Micro', `${part('part')}:not([data-ov-tone])`, 'background-color', 'accent'],
     ['Meter/Stacked', part('text'), 'color', 'fg-on-data'],
     ['Meter/Stacked', `${part('part')}${tone('gray')}[data-ov-hatch]`, 'background-image', 'data-gray'],
-    ['LevelMeter/Default', filled, 'background-color', 'data-blue'],
+    ['LevelMeter/Default', filled, 'background-color', 'accent'],
     ['LevelMeter/Default', `${part('pip')}:not([data-ov-filled])`, 'background-color', 'progress-track'],
     ['LevelMeter/Default', part('caption'), 'color', 'fg-muted'],
     ['Timeline/Series', part('grid-line'), 'background-color', 'chart-grid'],
     ['Timeline/Series', part('tick'), 'color', 'chart-axis'],
     ['Timeline/SeveralAxes', part('caption'), 'color', 'fg-muted'],
-    ['Timeline/Default', `${part('span')}[data-ov-shape="bar"]:not([data-ov-tone])`, 'background-color', 'data-blue'],
+    ['Timeline/Default', `${part('span')}[data-ov-shape="bar"]:not([data-ov-tone])`, 'background-color', 'accent'],
     ['Timeline/NowAndOpen', `${part('tail')}${tone('cyan')}`, 'background-image', 'data-cyan'],
     ['Timeline/DenseCadence', part('cadence'), 'background-image', 'data-gray'],
     ['TimeAxis/TimeStripAllLayers', `${part('time-ticks')} > text`, 'fill', 'chart-axis'],
@@ -1054,7 +1054,7 @@ async function matrixFramePaint(region, focused, where) {
     const scale = window.devicePixelRatio;
     ctx.fillStyle = style.backgroundColor;
     ctx.fillRect(0, 0, 1, 1);
-    ctx.fillStyle = style.getPropertyValue(focused ? '--ov-accent' : '--ov-border-subtle').trim();
+    ctx.fillStyle = style.getPropertyValue(focused ? '--ov-focus-ring' : '--ov-border-subtle').trim();
     ctx.fillRect(0, 0, 1, 1);
     const wanted = ctx.getImageData(0, 0, 1, 1).data.slice(0, 3);
     const rgb = (x, y) => {

@@ -79,7 +79,7 @@
 
   .option:focus-visible {
     z-index: 2;
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 

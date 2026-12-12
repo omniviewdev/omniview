@@ -23,7 +23,9 @@ function statusInk(): string {
 describe('manifest theme roles', () => {
   it('gives an installed theme priority and uses the effective derived role in the scheme without a default', () => {
     const { result } = renderHook(() => usePluginRole('atlas', 'outline'), { wrapper: scope([atlas]) });
-    expect(result.current?.color).toBe('var(--ov-plugin-atlas_outline, light-dark(#213456, var(--ov-accent)))');
+    expect(result.current?.color).toBe(
+      'var(--ov-plugin-atlas_outline, var(--_ov-plugin-default-light, #213456) var(--_ov-plugin-default-dark, var(--ov-accent)))',
+    );
     expect(result.current?.refinement).toBeUndefined();
   });
 
@@ -48,7 +50,9 @@ describe('manifest theme roles', () => {
     expect(statusInk()).toBe('');
 
     rerender(<PluginRoleProvider owners={[atlas]}><Stalled /></PluginRoleProvider>);
-    expect(statusInk()).toBe('var(--ov-plugin-atlas_stall, light-dark(var(--_status-role-ink), #B3829AFF))');
+    expect(statusInk()).toBe(
+      'var(--ov-plugin-atlas_stall, var(--_ov-plugin-default-light, var(--_status-role-ink)) var(--_ov-plugin-default-dark, #B3829AFF))',
+    );
     expect(screen.getByTestId('stalled').querySelector('svg')).toBe(glyph);
 
     rerender(<PluginRoleProvider owners={[{ id: 'beacon', roles: [stall] }]}><Stalled /></PluginRoleProvider>);

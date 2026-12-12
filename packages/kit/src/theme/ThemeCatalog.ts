@@ -52,7 +52,7 @@ export type ThemeCatalogUpdate = {
 };
 
 type Entry = {
-  readonly lifetime?: string;
+  readonly lifetime: string | undefined;
   readonly theme: ThemeCatalogTheme;
   readonly definition: CompiledThemeDefinition;
   readonly css: string;
@@ -79,6 +79,41 @@ function recoverDefinition(owner: string, familyId: string, variantId: string, a
   return result.ok ? result.definition : undefined;
 }
 
+/** Compare the compiler's plain data, including provenance not represented in paint. */
+function sameThemeData(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) {
+    return true;
+  }
+
+  if (typeof left !== 'object' || left === null || typeof right !== 'object' || right === null) {
+    return false;
+  }
+
+  if (Array.isArray(left)) {
+    if (!Array.isArray(right) || left.length !== right.length) {
+      return false;
+    }
+  } else if (Array.isArray(right)) {
+    return false;
+  }
+
+  const a = left as Readonly<Record<string, unknown>>;
+  const b = right as Readonly<Record<string, unknown>>;
+  for (const key in a) {
+    if (Object.hasOwn(a, key) && (!Object.hasOwn(b, key) || !sameThemeData(a[key], b[key]))) {
+      return false;
+    }
+  }
+
+  for (const key in b) {
+    if (Object.hasOwn(b, key) && !Object.hasOwn(a, key)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 /** A registry for one window. The registration owns both the picker entry and its scoped stylesheet. */
 export class ThemeCatalog {
   /** The encoded plugin owner segment or `user:`. */
@@ -92,6 +127,7 @@ export class ThemeCatalog {
   readonly #retiredSchemes = new Map<string, ThemeScheme>();
   #hint: { readonly id: string; readonly scheme: ThemeScheme } | undefined;
   #entries = new Map<string, Entry>();
+  #registrations: WeakSet<Entry> | undefined;
   #snapshot = builtins;
   #revision = 0;
 
@@ -190,9 +226,11 @@ export class ThemeCatalog {
     }
 
     const entry = this.#entry(definition, segment, paint);
+    const registrations = this.#registrations ??= new WeakSet<Entry>();
+    registrations.add(entry);
     this.#publish(new Map(this.#entries).set(id, entry));
     return () => {
-      if (this.#entries.get(id) === entry) {
+      if (this.#entries.get(id) === entry && registrations.delete(entry)) {
         const next = new Map(this.#entries);
         next.delete(id);
         this.#publish(next);
@@ -252,9 +290,8 @@ export class ThemeCatalog {
       const result = family && compileThemeVariant(family, variantId, context);
       let definition = result?.ok ? result.definition : undefined;
       let paint = definition && compileDefinition(definition, true);
-      if (definition && paint?.ok) {
-        admitted.set(id, definition);
-      } else {
+      const accepted = definition !== undefined && paint?.ok === true;
+      if (!definition || !paint?.ok) {
         const issues = result && !result.ok ? result.errors : paint && !paint.ok ? paint.issues : [{ code: 'duplicate_id' } as const];
         refusals.push({ id, owner: refusalOwner, issues });
         if (personal) {
@@ -281,14 +318,22 @@ export class ThemeCatalog {
         }
       }
 
+      const entry = this.#entry(definition, segment, paint, prior, variantLifetime);
+      if (accepted) {
+        admitted.set(id, entry.definition);
+      }
+
+      if (entry === prior) {
+        // A successful replacement supersedes the old disposer even when its paint stays mounted.
+        this.#registrations?.delete(entry);
+        continue;
+      }
+
       if (next === previous) {
         next = new Map(previous);
       }
 
-      next.set(id, {
-        ...this.#entry(definition, segment, paint, prior),
-        ...(variantLifetime !== undefined && { lifetime: variantLifetime }),
-      });
+      next.set(id, entry);
     }
 
     if (next !== previous) {
@@ -298,12 +343,12 @@ export class ThemeCatalog {
     return { admitted, refusals };
   }
 
-  #entry(definition: CompiledThemeDefinition, owner: string, { css, contrast, material }: ThemePaint, prior?: Entry): Entry {
+  #entry(definition: CompiledThemeDefinition, owner: string, { css, contrast, material }: ThemePaint, prior?: Entry, lifetime?: string): Entry {
     const { id, name, scheme, base, family, missingParent } = definition;
     if (prior?.css === css && prior.theme.name === name && prior.theme.base === base
       && prior.theme.family?.name === family.name && prior.theme.missingParent === missingParent
       && prior.theme.contrast === contrast && prior.theme.material === material) {
-      return { theme: prior.theme, definition, css, sheet: prior.sheet };
+      return sameThemeData(prior.definition, definition) ? prior : { ...prior, definition };
     }
 
     const theme = {
@@ -311,7 +356,7 @@ export class ThemeCatalog {
       ...(base !== undefined && { base }), ...(missingParent !== undefined && { missingParent }),
     };
     if (prior?.css === css) {
-      return { theme: { ...theme, revision: prior.theme.revision }, definition, css, sheet: prior.sheet };
+      return { ...prior, theme: { ...theme, revision: prior.theme.revision }, definition };
     }
 
     let sheet: CSSStyleSheet | undefined;
@@ -320,7 +365,7 @@ export class ThemeCatalog {
       sheet.replaceSync(css);
     }
 
-    return { theme: { ...theme, revision: ++this.#revision }, definition, css, sheet };
+    return { lifetime, theme: { ...theme, revision: ++this.#revision }, definition, css, sheet };
   }
 
   #publish(next: Map<string, Entry>): void {

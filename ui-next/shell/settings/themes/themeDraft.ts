@@ -1,6 +1,6 @@
 import {
-  COLOR_ROLE_GROUPS, CONTRACT_2_ROLES, THEME_FAMILY_CONTRACT, THEME_FAMILY_FORMAT, THEME_FAMILY_LEGACY_CONTRACT,
-  THEME_FAMILY_ROLE_ALIASES, THEME_FAMILY_SCHEMA_ID, compileThemeVariant, contrastPairs, inspectContrastPair,
+  COLOR_ROLE_GROUPS, THEME_FAMILY_CONTRACT, THEME_FAMILY_FORMAT, THEME_FAMILY_SCHEMA_ID,
+  compileThemeVariant, contrastPairs, inspectContrastPair,
   type ColorRole, type CompileThemeFamily, type CompiledThemeDefinition, type ContrastPair, type EffectiveThemeDefinition,
   type ThemeColorInput, type ThemeCompileContext, type ThemeCompileResult, type ThemeFamilyVariantInput, type ThemeRoleProvenance,
 } from '@omniviewdev/kit/theme';
@@ -19,11 +19,8 @@ export type DraftEdits = {
   readonly color: (key: string, text: string, apply?: (family: CompileThemeFamily, color: HexColor) => CompileThemeFamily) => void;
 };
 
-type Variant = CompileThemeFamily['variants'][number];
 type ParentLookup = NonNullable<ThemeCompileContext['resolveParent']>;
 
-const aliases = new Map<string, string>(Object.entries(THEME_FAMILY_ROLE_ALIASES).map(([alias, role]) => [role, alias]));
-const legacyRoles = new Set<string>(CONTRACT_2_ROLES);
 const paletteName = /^[a-z][a-z0-9-]{0,63}$/;
 
 export const roleGroups = Object.entries(COLOR_ROLE_GROUPS);
@@ -66,7 +63,7 @@ export function newFamily(base: EffectiveThemeDefinition, id: string, saved?: Us
     }),
   };
   // A compiled base already has validated colors and a same-scheme parent ID.
-  const variants = [variant as ThemeFamilyVariantInput<typeof THEME_FAMILY_CONTRACT>];
+  const variants = [variant as ThemeFamilyVariantInput];
   return {
     family: { $schema: THEME_FAMILY_SCHEMA_ID, schema: THEME_FAMILY_FORMAT, contract: THEME_FAMILY_CONTRACT, id, name, variants },
     variantID,
@@ -77,16 +74,7 @@ export function compileDraft(family: CompileThemeFamily, variantID: string, reso
   return compileThemeVariant(family, variantID, { owner: { kind: 'user' }, resolveParent });
 }
 
-export function declaredRole(family: CompileThemeFamily, variant: Variant, role: ColorRole): string | undefined {
-  const alias = aliases.get(role);
-  if (family.contract === THEME_FAMILY_LEGACY_CONTRACT) {
-    return legacyRoles.has(role) ? role : alias;
-  }
-
-  return alias && variant.colors && Object.hasOwn(variant.colors, alias) ? alias : role;
-}
-
-export function withRoleColor(family: CompileThemeFamily, variantID: string, key: string, input: ThemeColorInput | undefined): CompileThemeFamily {
+export function withRoleColor(family: CompileThemeFamily, variantID: string, role: ColorRole, input: ThemeColorInput | undefined): CompileThemeFamily {
   return {
     ...family,
     variants: family.variants.map(variant => {
@@ -95,11 +83,10 @@ export function withRoleColor(family: CompileThemeFamily, variantID: string, key
       }
 
       if (input !== undefined) {
-        return { ...variant, colors: { ...variant.colors, [key]: input } };
+        return { ...variant, colors: { ...variant.colors, [role]: input } };
       }
 
-      const declared: Partial<Record<string, ThemeColorInput>> = variant.colors ?? {};
-      const { [key]: _removed, ...colors } = declared;
+      const { [role]: _removed, ...colors } = variant.colors ?? {};
       return { ...variant, colors };
     }),
   };
@@ -165,7 +152,7 @@ function hslLightness(hex: string) {
 
 /** Nudge the edited role, not its linked palette entry. Reject fixes that introduce blocking pairs. */
 export function fixRoleLightness(
-  family: CompileThemeFamily, variantID: string, role: ColorRole, key: string, pair: ContrastPair,
+  family: CompileThemeFamily, variantID: string, role: ColorRole, pair: ContrastPair,
   current: ThemeCompileResult, definition: CompiledThemeDefinition, resolveParent: ParentLookup,
 ): HexColor | undefined {
   const policy = pair[definition.contrast];
@@ -209,7 +196,7 @@ export function fixRoleLightness(
       }
     }
 
-    const result = compileDraft(withRoleColor(family, variantID, key, color), variantID, resolveParent);
+    const result = compileDraft(withRoleColor(family, variantID, role, color), variantID, resolveParent);
     const draft = result.ok ? result.definition : result.draft;
     const actual = draft && inspectContrastPair(draft, pair, false)?.measured;
     const works = actual != null && actual >= policy.min && (result.ok || result.errors.every(error =>

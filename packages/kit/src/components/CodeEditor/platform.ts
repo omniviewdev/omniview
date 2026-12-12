@@ -118,7 +118,7 @@ const colors = {
   'editorInfo.foreground': tokenVar('--ov-link'),
   'diffEditor.insertedTextBackground': tokenVar('--ov-diff-added-bg'),
   'diffEditor.removedTextBackground': tokenVar('--ov-diff-removed-bg'),
-  'focusBorder': tokenVar('--ov-accent'),
+  'focusBorder': tokenVar('--ov-focus-ring'),
 };
 const syntax: readonly SyntaxRule[] = [
   { token: 'keyword', role: 'keyword' },

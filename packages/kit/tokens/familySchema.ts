@@ -1,8 +1,7 @@
 import {
-  THEME_CONTRASTS, THEME_FAMILY_CONTRACT, THEME_FAMILY_FORMAT, THEME_FAMILY_LEGACY_CONTRACT,
-  THEME_FAMILY_ROLE_ALIASES, THEME_FAMILY_SCHEMA_ID, THEME_MATERIALS, THEME_SHAPES, THEME_SYNTAX_STYLES,
+  THEME_CONTRASTS, THEME_FAMILY_CONTRACT, THEME_FAMILY_FORMAT, THEME_FAMILY_SCHEMA_ID, THEME_MATERIALS, THEME_SHAPES, THEME_SYNTAX_STYLES,
 } from './family.ts';
-import { COLOR_ROLE_DEFAULTS, COLOR_ROLE_GROUPS, COLOR_ROLES, CONTRACT_2_ROLES, REQUIRED_COLOR_ROLES } from './manifest.ts';
+import { COLOR_ROLE_DEFAULTS, COLOR_ROLE_GROUPS, COLOR_ROLES, REQUIRED_COLOR_ROLES } from './manifest.ts';
 import type { ThemeDefinition, ThemeScheme } from './schema.ts';
 
 const slug = '[a-z][a-z0-9-]{0,63}';
@@ -10,50 +9,15 @@ const slug = '[a-z][a-z0-9-]{0,63}';
 const nonblank = '[^\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]';
 const authorURLPattern = String.raw`^https://[^/?#\\\x00-\x20\x7f][^\\\x00-\x20\x7f]*$`;
 
-function variantColors(
-  definition: 'contract2Colors' | 'contract3Colors',
-  requiredRoles: readonly string[],
-  aliases: ReadonlyArray<[string, string]> = [],
-) {
-  const required = requiredRoles.filter(role => !aliases.some(([, canonical]) => role === canonical));
-  return {
-    properties: {
-      variants: {
-        type: 'array',
-        items: {
-          type: 'object',
-          properties: { colors: { $ref: `#/$defs/${definition}` } },
-          if: { not: { required: ['extends'] } },
-          then: {
-            required: ['colors'],
-            properties: {
-              colors: {
-                type: 'object',
-                required,
-                ...(aliases.length > 0 && { allOf: aliases.map(([alias, canonical]) => ({
-                  anyOf: [{ required: [canonical] }, { required: [alias] }],
-                })) }),
-              },
-            },
-          },
-        },
-      },
-    },
-  };
-}
-
-/** Canonical vocabulary shared by the Go theme validators. */
+/** Canonical vocabulary exported to the SDK theme validator. */
 export function renderThemeVocabulary(themes: readonly ThemeDefinition[]): string {
   return `${JSON.stringify({
     schema: THEME_FAMILY_FORMAT,
     schemaURL: THEME_FAMILY_SCHEMA_ID,
-    legacyContract: THEME_FAMILY_LEGACY_CONTRACT,
     currentContract: THEME_FAMILY_CONTRACT,
     bases: Object.fromEntries(themes.map(({ id, scheme }) => [id, scheme])),
-    legacyRoles: CONTRACT_2_ROLES,
     currentRoles: COLOR_ROLES,
     additiveRoles: Object.keys(COLOR_ROLE_DEFAULTS),
-    aliases: THEME_FAMILY_ROLE_ALIASES,
     authorURLPattern,
     syntaxRoles: COLOR_ROLE_GROUPS.syntax,
     syntaxStyles: THEME_SYNTAX_STYLES,
@@ -69,8 +33,6 @@ export function renderFamilySchema(themes: readonly ThemeDefinition[]): string {
     builtins[theme.scheme].push(`builtin:${theme.id}`);
   }
 
-  const aliases = Object.entries(THEME_FAMILY_ROLE_ALIASES);
-
   const schema = {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
     $id: THEME_FAMILY_SCHEMA_ID,
@@ -83,7 +45,7 @@ export function renderFamilySchema(themes: readonly ThemeDefinition[]): string {
     properties: {
       $schema: { const: THEME_FAMILY_SCHEMA_ID },
       schema: { const: THEME_FAMILY_FORMAT },
-      contract: { enum: [THEME_FAMILY_LEGACY_CONTRACT, THEME_FAMILY_CONTRACT] },
+      contract: { const: THEME_FAMILY_CONTRACT },
       id: { $ref: '#/$defs/id' },
       name: { $ref: '#/$defs/name' },
       description: { type: 'string', maxLength: 500 },
@@ -109,9 +71,6 @@ export function renderFamilySchema(themes: readonly ThemeDefinition[]): string {
         items: { $ref: '#/$defs/variant' },
       },
     },
-    if: { properties: { contract: { const: THEME_FAMILY_LEGACY_CONTRACT } } },
-    then: variantColors('contract2Colors', CONTRACT_2_ROLES),
-    else: variantColors('contract3Colors', REQUIRED_COLOR_ROLES, aliases),
     $defs: {
       id: { type: 'string', pattern: `^${slug}$` },
       name: { type: 'string', minLength: 1, maxLength: 80, pattern: nonblank },
@@ -132,15 +91,6 @@ export function renderFamilySchema(themes: readonly ThemeDefinition[]): string {
           additionalProperties: { $ref: '#/$defs/colorInput' },
         },
       },
-      contract2Colors: {
-        type: 'object',
-        propertyNames: { enum: CONTRACT_2_ROLES },
-      },
-      contract3Colors: {
-        type: 'object',
-        propertyNames: { enum: [...COLOR_ROLES, ...aliases.map(([legacy]) => legacy)] },
-        allOf: aliases.map((pair) => ({ not: { required: pair } })),
-      },
       variant: {
         type: 'object',
         additionalProperties: false,
@@ -153,6 +103,7 @@ export function renderFamilySchema(themes: readonly ThemeDefinition[]): string {
           extends: { type: 'string' },
           colors: {
             type: 'object',
+            propertyNames: { enum: COLOR_ROLES },
             additionalProperties: { $ref: '#/$defs/colorInput' },
           },
           syntaxStyle: {
@@ -167,6 +118,11 @@ export function renderFamilySchema(themes: readonly ThemeDefinition[]): string {
           },
           material: { enum: THEME_MATERIALS },
           pluginColors: { $ref: '#/$defs/pluginColors' },
+        },
+        if: { not: { required: ['extends'] } },
+        then: {
+          required: ['colors'],
+          properties: { colors: { type: 'object', required: REQUIRED_COLOR_ROLES } },
         },
         anyOf: [
           { properties: { extends: { type: 'string', pattern: `^variant:${slug}$` } } },

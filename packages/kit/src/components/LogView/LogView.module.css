@@ -124,7 +124,7 @@
 
   .seg > button:focus-visible {
     z-index: 2;
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 
@@ -165,7 +165,7 @@
   }
 
   .list:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 
@@ -308,7 +308,7 @@
     background-color: var(--_accent);
   }
 
-  /* A source swatch uses the same data palette as a coloured span. The model sets the order (sources.ts, SOURCE_HUES). */
+  /* Source swatches use the categorical data palette; ANSI text uses the terminal palette. */
   .chip[data-ov-hue='blue'] {
     --_accent: var(--ov-data-blue);
   }
@@ -374,33 +374,57 @@
     padding-inline-end: var(--ov-spacing-12);
   }
 
-  /* The closed set of hues a coloured span may take, each a role of the theme (the mock's `.plog__a`), and bold. */
+  /* Standard and bright ANSI foregrounds share the terminal's theme roles. */
   .text [data-ov-hue='red'] {
-    color: var(--ov-data-red);
+    color: var(--ov-ansi-red);
   }
 
   .text [data-ov-hue='green'] {
-    color: var(--ov-data-green);
+    color: var(--ov-ansi-green);
   }
 
   .text [data-ov-hue='amber'] {
-    color: var(--ov-data-amber);
+    color: var(--ov-ansi-yellow);
   }
 
   .text [data-ov-hue='blue'] {
-    color: var(--ov-data-blue);
+    color: var(--ov-ansi-blue);
   }
 
   .text [data-ov-hue='purple'] {
-    color: var(--ov-data-purple);
+    color: var(--ov-ansi-magenta);
   }
 
   .text [data-ov-hue='cyan'] {
-    color: var(--ov-data-cyan);
+    color: var(--ov-ansi-cyan);
   }
 
   .text [data-ov-hue='gray'] {
-    color: var(--ov-data-gray);
+    color: var(--ov-ansi-bright-black);
+  }
+
+  .text [data-ov-hue='bright-red'] {
+    color: var(--ov-ansi-bright-red);
+  }
+
+  .text [data-ov-hue='bright-green'] {
+    color: var(--ov-ansi-bright-green);
+  }
+
+  .text [data-ov-hue='bright-amber'] {
+    color: var(--ov-ansi-bright-yellow);
+  }
+
+  .text [data-ov-hue='bright-blue'] {
+    color: var(--ov-ansi-bright-blue);
+  }
+
+  .text [data-ov-hue='bright-purple'] {
+    color: var(--ov-ansi-bright-magenta);
+  }
+
+  .text [data-ov-hue='bright-cyan'] {
+    color: var(--ov-ansi-bright-cyan);
   }
 
   .text [data-ov-bold='true'] {
@@ -695,7 +719,7 @@
   }
 
   .more:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 

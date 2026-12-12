@@ -1,9 +1,9 @@
 /*
  * Adapted from omniviewdev/ui `packages/base-ui/src/theme/validation.ts` at 65bbefb (the error class, the code vocabulary
- * and the id and metadata checks). Re-valued for schema 2: a definition is complete, and every colour is an sRGB hex literal,
+ * and the id and metadata checks). A built-in definition is complete, and every colour is an sRGB hex literal,
  * so there is no `CSS.supports` probe, no named-colour table and no structural colour parser to carry over.
  */
-import { COLOR_ROLES } from './manifest.ts';
+import { COLOR_ROLES, CONTRACT_VERSION } from './manifest.ts';
 import type { ThemeDefinition, ThemeScheme } from './schema.ts';
 
 export type ThemeValidationErrorCode =
@@ -45,8 +45,8 @@ export function validateThemeDefinition(input: unknown): ThemeDefinition {
 
   const candidate = input as Record<string, unknown>;
 
-  if (candidate.schemaVersion !== 2) {
-    fail('unsupported_schema', 'schemaVersion', 'Only theme schema version 2 is supported');
+  if (candidate.schemaVersion !== CONTRACT_VERSION) {
+    fail('unsupported_schema', 'schemaVersion', `Only theme schema version ${CONTRACT_VERSION} is supported`);
   }
 
   const id = candidate.id;
@@ -91,7 +91,7 @@ export function validateThemeDefinition(input: unknown): ThemeDefinition {
   }
 
   return Object.freeze({
-    schemaVersion: 2,
+    schemaVersion: CONTRACT_VERSION,
     id,
     name,
     scheme: scheme as ThemeScheme,

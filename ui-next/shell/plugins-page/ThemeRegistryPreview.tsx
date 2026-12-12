@@ -1,6 +1,6 @@
 import { Button, Field, Select, Stack, Text, useTheme } from '@omniviewdev/kit';
 import type { CompileThemeFamily } from '@omniviewdev/kit/theme';
-import { parseAppError } from '@omniviewdev/runtime/ui/v1';
+import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useRef, useState } from 'react';
 import { PreviewRegistryTheme } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/themeservice';
 import { RegistryThemeAdmissionError, useRegistryThemePreview, type RegistryThemePreviewSession } from '../../registryThemePreview';

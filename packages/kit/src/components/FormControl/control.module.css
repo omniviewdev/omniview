@@ -79,7 +79,6 @@
     --_bg: var(--ov-bg-island);
     --_fg: var(--ov-fg-disabled);
     --_border: var(--ov-border-disabled);
-    --_ring: var(--ov-accent);
 
     cursor: default;
   }

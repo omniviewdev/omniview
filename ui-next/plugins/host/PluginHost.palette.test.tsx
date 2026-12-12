@@ -2,7 +2,7 @@ import type { AppearanceSnapshot } from '@omniviewdev/runtime/api';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WindowAppearance } from '../../appearance';
+import { WindowAppearance, type AppearanceSource } from '../../appearance';
 import { createPanelStore, type PanelStore } from '../../shell';
 import type { ThemeCatalogSource } from '../../themeCatalog';
 import type { ContextV1, PaletteCommandV1, PaletteProviderV1, PaletteRowV1, PaletteV1, SidebarNodeV1 } from '../contract/v1';
@@ -151,7 +151,7 @@ describe('Change theme through the shell palette', () => {
 
     let saved = snapshot(1, 'light');
     let changed: ((revision: number) => void) | undefined;
-    const commitTheme = vi.fn<(id: string) => Promise<boolean>>();
+    const commitTheme = vi.fn<NonNullable<AppearanceSource['commitTheme']>>();
     render(
       <WindowAppearance
         source={{
@@ -289,7 +289,7 @@ describe('Change theme through the shell palette', () => {
     await user.keyboard('{ArrowDown}{Enter}{Enter}');
     expect(root).toHaveAttribute('data-ov-theme', 'obsidian');
     await user.click(picker.getByRole('option', { name: /^Theme: Carbon,/ }));
-    expect(commitTheme.mock.calls).toEqual([['obsidian']]);
+    expect(commitTheme).toHaveBeenCalledExactlyOnceWith('obsidian', 'theme');
 
     await change('obsidian');
     await act(async () => {
@@ -299,7 +299,7 @@ describe('Change theme through the shell palette', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
     expect(root).toHaveAttribute('data-ov-theme', 'obsidian');
-    expect(commitTheme.mock.calls).toEqual([['obsidian']]);
+    expect(commitTheme).toHaveBeenCalledExactlyOnceWith('obsidian', 'theme');
   });
 });
 

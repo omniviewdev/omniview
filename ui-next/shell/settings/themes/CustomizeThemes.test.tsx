@@ -115,6 +115,28 @@ describe('Customize theme', () => {
     });
   });
 
+  it('saves and resets a color under its current role name', async () => {
+    const catalog = detachedCatalog();
+    const original = catalog.getDefinition('void')!.colors['data-purple'];
+    const editor = await customize(catalog, 'void');
+    openRole('data-purple');
+
+    input('Color for data-purple', '#C596F6');
+    galleryColor('data-purple', '#C596F6');
+    fireEvent.click(editor.getByRole('button', { name: 'Reset role' }));
+    galleryColor('data-purple', original);
+    input('Color for data-purple', '#C596F6');
+
+    host.SaveUserTheme.mockImplementation(async json => {
+      const family = JSON.parse(json) as CompileThemeFamily;
+      return { id: family.id, revision: 'saved', family };
+    });
+    fireEvent.click(editor.getByRole('button', { name: 'Save theme' }));
+    await editor.findByText('Theme saved. Find it under Yours in Appearance.');
+    const family = JSON.parse(host.SaveUserTheme.mock.calls[0][0]) as CompileThemeFamily;
+    expect(family.variants[0].colors).toEqual({ 'data-purple': '#C596F6' });
+  });
+
   it('opens the committed personal variant, uses its revision, and keeps a conflicted edit until discarded', async () => {
     const family = {
       ...installed, id: 'custom', name: 'My shades', variants: [

@@ -30,7 +30,7 @@
 
   /* The caret says where the keyboard is, as it does in the screen; the ring says that the view has it, for a person who does not look at the caret. It is drawn inside the box (a negative offset), so it is never cut by the panel. */
   .text:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 

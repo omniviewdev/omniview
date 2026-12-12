@@ -86,7 +86,7 @@ describe('RailItem paint', () => {
   });
 
   it('draws the ring inside the cell, so that the rail\'s edge never cuts it, and in the glyph\'s colour on the accent', () => {
-    expect(rule('.root:focus-visible')).toMatchObject({ outline: '2px solid var(--ov-accent)', 'outline-offset': '-2px' });
+    expect(rule('.root:focus-visible')).toMatchObject({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '-2px' });
     expect(rule('.root[aria-current=\'true\']:focus-visible')['outline-color']).toBe('currentcolor');
   });
 });

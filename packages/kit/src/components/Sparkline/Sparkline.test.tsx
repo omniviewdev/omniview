@@ -3,7 +3,8 @@ import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules } from '../../../scripts/cssRules.ts';
+import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { DATA_COLORS } from '../../theme/dataColor';
 import { Sparkline, type SparklineProps } from './Sparkline';
 import * as examples from './Sparkline.examples';
 
@@ -81,6 +82,15 @@ describe('Sparkline', () => {
     // @ts-expect-error style is not a prop of a kit part
     const withStyle: SparklineProps = { label: 'Line', values: [], style: { color: 'red' } };
     expect([withClass, withStyle]).toHaveLength(2);
+  });
+
+  it('keeps the empty baseline visible and applies category hues only to explicitly toned samples', async () => {
+    const css = await readFile(path.join(import.meta.dirname, 'Sparkline.module.css'), 'utf8');
+    expect(declarationsOf(css, '.base').stroke).toBe('var(--ov-border-control)');
+    expect(declarationsOf(css, '.root')['--_color']).toBe('var(--ov-icon)');
+    for (const hue of DATA_COLORS) {
+      expect(declarationsOf(css, `.root[data-ov-tone='${hue}']`)['--_color']).toBe(`var(--ov-data-${hue})`);
+    }
   });
 
   it('writes only into the component layer and moves nothing', async () => {

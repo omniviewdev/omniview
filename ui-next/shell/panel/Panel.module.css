@@ -37,7 +37,7 @@
   }
 
   .handle:focus-visible::after {
-    background-color: var(--ov-accent);
+    background-color: var(--ov-focus-ring);
   }
 
   /* A drag in progress: the window carries the attribute, so the line shows whatever the pointer is over and the cursor stays what it is. Text selection is off everywhere (the kit's base rule, `packages/kit/src/styles/base.css`), so the attribute
@@ -106,7 +106,7 @@
   }
 
   .body:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 
