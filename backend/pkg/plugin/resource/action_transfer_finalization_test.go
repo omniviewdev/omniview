@@ -47,7 +47,7 @@ func (r *transferFileResourcer) StreamAction(ctx context.Context, _ resource.Act
 		return err
 	}
 	select {
-	case events <- resource.ActionEvent{Type: "ready"}:
+	case events <- resource.ActionEvent{Type: resource.ActionEventReady}:
 	case <-ctx.Done():
 		return ctx.Err()
 	}

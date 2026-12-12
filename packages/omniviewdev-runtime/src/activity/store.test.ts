@@ -24,15 +24,43 @@ function record(
 describe('revisioned activity read model', () => {
   it('merges hydration without rolling back newer records or removals', () => {
     const store = new ActivityStore();
-    store.applyChange({ revision: 6, record: record('task', 6, 'succeeded') });
-    store.applyChange({ revision: 7, removedIds: ['removed'] });
+    store.applyChange({
+      revision: 7,
+      records: [record('task', 6, 'succeeded')],
+      removedIds: ['removed'],
+    });
     store.applySnapshot({ revision: 5, records: [record('task', 5), record('removed', 4)] });
     expect(store.getSnapshot().records.map((item) => [item.id, item.revision])).toEqual([
       ['task', 6],
     ]);
-    store.applyChange({ revision: 3, record: record('stale', 3) });
-    store.applyChange({ revision: 6, record: record('removed', 6) });
-    expect(store.getSnapshot().records).toHaveLength(1);
+    store.applyChange({ revision: 3, records: [record('stale', 3)] });
+    store.applyChange({ revision: 6, records: [record('removed', 6)] });
+    expect(store.getSnapshot().records.map((item) => item.id)).toEqual(['task']);
+  });
+
+  it('publishes one coherent view for a batch with both records and removals', () => {
+    const store = new ActivityStore();
+    store.applyRecord(record('removed', 1));
+    const views: string[][] = [];
+    store.subscribe(() => views.push(store.getSnapshot().records.map((item) => item.id)));
+
+    store.applyChange({
+      revision: 6,
+      records: [record('first', 4), record('second', 5), record('removed', 6)],
+      removedIds: ['removed'],
+    });
+
+    expect(views).toEqual([['first', 'second']]);
+  });
+
+  it('does not revive records absent from a snapshot when a later batch overlaps it', () => {
+    const store = new ActivityStore();
+    store.applySnapshot({ revision: 5, records: [] });
+    store.applyChange({
+      revision: 7,
+      records: [record('before', 4), record('at', 5), record('after', 7)],
+    });
+    expect(store.getSnapshot().records.map((item) => item.id)).toEqual(['after']);
   });
 
   it('treats snapshot absence as a tombstone and never replays stale snapshots', () => {
@@ -40,16 +68,27 @@ describe('revisioned activity read model', () => {
     store.applyRecord(record('gone', 2));
     store.applySnapshot({ revision: 5, records: [] });
     store.applySnapshot({ revision: 3, records: [record('gone', 2)] });
-    store.applyChange({ revision: 4, record: record('gone', 4) });
+    store.applyChange({ revision: 4, records: [record('gone', 4)] });
     expect(store.getSnapshot().records).toEqual([]);
   });
 
-  it('accepts independent out-of-order events without losing unaffected records', () => {
+  it('accepts independent out-of-order records without losing newer updates or removals', () => {
     const store = new ActivityStore();
-    store.applyRecord(record('new', 9));
-    store.applyRecord(record('other', 8));
-    store.applyChange({ revision: 7, removedIds: ['new'] });
-    expect(store.getSnapshot().records).toHaveLength(2);
+    store.applyChange({
+      revision: 9,
+      records: [record('new', 8, 'succeeded'), record('latest', 9)],
+      removedIds: ['gone'],
+    });
+    store.applyChange({
+      revision: 7,
+      records: [record('gone', 5), record('new', 6), record('other', 7)],
+      removedIds: ['latest'],
+    });
+    expect(store.getSnapshot().records.map((item) => [item.id, item.revision])).toEqual([
+      ['latest', 9],
+      ['new', 8],
+      ['other', 7],
+    ]);
   });
 
   it('keeps every displayed active row pinned after completion until center closes', () => {
@@ -84,11 +123,18 @@ describe('revisioned activity read model', () => {
     const controller = new AbortController();
     const connection = connectActivityStore(store, client, controller.signal);
     await Promise.resolve();
-    listener({ revision: 2, record: record('task', 2, 'succeeded') });
-    attachment.resolve({ revision: 1, records: [record('task', 1)] });
+    listener({
+      revision: 4,
+      records: [record('task', 3, 'succeeded'), record('other', 4)],
+      removedIds: ['removed'],
+    });
+    attachment.resolve({ revision: 2, records: [record('removed', 1), record('task', 2)] });
     await connection;
     expect(order).toEqual(['listen', 'attach']);
-    expect(store.getSnapshot().records[0].task?.state).toBe('succeeded');
+    expect(store.getSnapshot().records.map((item) => [item.id, item.task?.state])).toEqual([
+      ['other', 'running'],
+      ['task', 'succeeded'],
+    ]);
     controller.abort();
     expect(stop).toHaveBeenCalledOnce();
     expect(client.unsubscribe).toHaveBeenCalledWith('view');

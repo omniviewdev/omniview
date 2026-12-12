@@ -1,19 +1,59 @@
 package activity
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
 	"time"
 
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 const (
 	maxActivityFileBytes = 16 << 20
+	maxActivityJSONNodes = min(resourcev2.MaxValueNodes, resourcev2.MaxWireFields+1)
 	// Retain bounded history plus active tasks and unresolved alerts.
 	maxPersistedActivities = 2500
+	// Finishing can add a timestamp and an observation-loss reason. Leave room
+	// for those fields and growth of state, revision and update time literals.
+	taskTerminalBytes = 128
+	taskTerminalNodes = 2
+	// Firing alerts may change state, revision and update time on recovery.
+	alertRecoveryBytes  = 32
+	revisionGrowthBytes = 19 // One digit to a uint64's twenty digits.
 )
+
+// activityJSONShape counts a compact, already marshalled JSON value, not
+// arbitrary input. A container with n children contributes n-1 commas
+// and, if nonempty, one more child. Quoted text contributes neither.
+func activityJSONShape(data []byte) (nodes, depth int) {
+	nodes = 1
+	level := 0
+	for i := 0; i < len(data); i++ {
+		switch data[i] {
+		case '"':
+			for i++; data[i] != '"'; i++ {
+				if data[i] == '\\' {
+					i++
+				}
+			}
+		case '{', '[':
+			level++
+			if next := data[i+1]; next != '}' && next != ']' {
+				nodes++
+				depth = max(depth, level)
+			}
+		case '}', ']':
+			level--
+		case ',':
+			nodes++
+		}
+	}
+	return nodes, depth
+}
 
 // validatePersistedState checks untrusted disk data before recovery mutates it.
 func validatePersistedState(state diskState) error {
@@ -34,7 +74,7 @@ func validatePersistedState(state diskState) error {
 	alerts := make(map[string]int)
 	nonterminal := 0
 	for id, stored := range state.Records {
-		if err := validatePersistedRecord(id, stored, state.Revision); err != nil {
+		if err := validatePersistedRecord(id, stored, state.Revision, true); err != nil {
 			return fmt.Errorf("activity %q: %w", id, err)
 		}
 		r := stored.Record
@@ -68,7 +108,7 @@ func validatePersistedState(state diskState) error {
 	return nil
 }
 
-func validatePersistedRecord(id string, stored storedRecord, revision uint64) error {
+func validatePersistedRecord(id string, stored storedRecord, revision uint64, replay bool) error {
 	r := stored.Record
 	if !persistedActivityID(id) || r.ID != id {
 		return fmt.Errorf("invalid record ID or map key mismatch")
@@ -83,7 +123,7 @@ func validatePersistedRecord(id string, stored storedRecord, revision uint64) er
 	if err != nil {
 		return err
 	}
-	if strings.HasPrefix(stored.Owner, "ui") {
+	if uiOwned(stored.Owner) {
 		if r.Source.PluginID != "" || r.Source.Resource != nil {
 			return fmt.Errorf("frontend record claims plugin provenance")
 		}
@@ -105,7 +145,7 @@ func validatePersistedRecord(id string, stored storedRecord, revision uint64) er
 	if r.Severity == "" {
 		return fmt.Errorf("missing canonical severity")
 	}
-	if err := validateSpec(sdk.Spec{Source: &r.Source, Severity: r.Severity, ParentID: r.ParentID, Presentation: r.Presentation}, stored.Owner); err != nil {
+	if err := validateSpec(sdk.Spec{Source: &r.Source, Severity: r.Severity, ParentID: r.ParentID, Presentation: r.Presentation}, stored.Owner, replay); err != nil {
 		return fmt.Errorf("invalid specification: %w", err)
 	}
 	created, err := persistedTimestamp("createdAt", r.CreatedAt, true)
@@ -121,6 +161,9 @@ func validatePersistedRecord(id string, stored storedRecord, revision uint64) er
 	}
 	if _, err := persistedTimestamp("observedAt", r.ObservedAt, r.Kind == "alert"); err != nil {
 		return err
+	}
+	if r.Kind != "task" && (r.FinishedAt != "" || r.Action != nil || r.Data != nil) {
+		return fmt.Errorf("task metadata requires a task record")
 	}
 	switch r.Kind {
 	case "message":
@@ -141,12 +184,36 @@ func validatePersistedRecord(id string, stored storedRecord, revision uint64) er
 		default:
 			return fmt.Errorf("invalid cancellation state")
 		}
+		// Older records omit CancelEffect, even if cancellation was requested.
+		switch r.Task.CancelEffect {
+		case "":
+		case "stop", "detach":
+			if r.Task.Cancellation == "unsupported" {
+				return fmt.Errorf("cancel effect requires supported cancellation")
+			}
+		default:
+			return fmt.Errorf("invalid cancel effect")
+		}
+		// Older terminal records have no finish timestamp. UpdatedAt may be a
+		// later presentation edit; it cannot recover when the task ended.
+		if r.FinishedAt != "" {
+			finished, err := persistedTimestamp("finishedAt", r.FinishedAt, true)
+			if err != nil {
+				return err
+			}
+			if active(r) || finished.Before(created) || finished.After(updated) {
+				return fmt.Errorf("finishedAt must be within a terminal task's lifetime")
+			}
+		}
+		if err := validatePersistedActionData(stored.Owner, r); err != nil {
+			return err
+		}
 		if r.Task.UnknownReason != "" {
 			if r.Task.State != "unknown" {
 				return fmt.Errorf("unknown reason requires unknown task state")
 			}
 			switch r.Task.UnknownReason {
-			case "host-restarted", "producer-lost", "host-stopped":
+			case observationLost, "host-restarted", "producer-lost", "host-stopped":
 			default:
 				return fmt.Errorf("invalid task unknown reason")
 			}
@@ -175,11 +242,44 @@ func validatePersistedRecord(id string, stored storedRecord, revision uint64) er
 	return nil
 }
 
+func validatePersistedActionData(owner string, r sdk.Record) error {
+	if r.Action == nil && r.Data == nil {
+		return nil
+	}
+	if !strings.HasPrefix(owner, "native:") {
+		return fmt.Errorf("action metadata and typed data require a host-owned task")
+	}
+	if pin := r.Action; pin != nil {
+		if !persistedLowerHex(pin.Digest, sha256.Size*2) {
+			return fmt.Errorf("invalid action pin digest")
+		}
+		if err := resourcev2.ValidateActionDescriptors([]resourcev2.ActionDescriptor{{
+			ID: pin.ID, Label: pin.Label, Scope: resourcev2.ActionScope(pin.Scope),
+		}}); err != nil {
+			return fmt.Errorf("invalid action pin: %w", err)
+		}
+	}
+	if r.Data != nil {
+		encoded, err := json.Marshal(r.Data)
+		if err != nil {
+			return fmt.Errorf("invalid typed task data: %w", err)
+		}
+		if len(encoded) > sdk.MaxRecordDataBytes {
+			return fmt.Errorf("typed task data exceeds byte limit")
+		}
+	}
+	return nil
+}
+
 func persistedActivityID(id string) bool {
-	if len(id) != 32 {
+	return persistedLowerHex(id, 32)
+}
+
+func persistedLowerHex(value string, length int) bool {
+	if len(value) != length {
 		return false
 	}
-	for _, c := range id {
+	for _, c := range value {
 		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
 			return false
 		}

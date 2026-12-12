@@ -4,66 +4,173 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/stretchr/testify/require"
 )
 
-func TestAdoptedStreamRequiresAuthoritativeTerminalEvent(t *testing.T) {
-	cases := []struct {
-		name    string
-		result  error
-		event   *sdkresource.ActionEvent
-		unknown bool
-	}{
-		{name: "clean-eof", unknown: true},
-		{name: "transport-eof", result: io.EOF, unknown: true},
-		{name: "transport-failure", result: errors.New("connection lost"), unknown: true},
-		{name: "observation-cancelled", result: context.Canceled, unknown: true},
-		{name: "provider-completed", event: &sdkresource.ActionEvent{Type: "complete"}},
-		{name: "provider-failed", event: &sdkresource.ActionEvent{Type: "error", Error: &sdkresource.ResourceOperationError{
-			Code: "PROVIDER_ERROR", Title: "Action failed", Message: "Provider confirmed failure.",
-		}}},
+func TestActionStreamRequiresAuthoritativeTerminalEvent(t *testing.T) {
+	descriptor := &sdkresource.ActionDescriptor{
+		ProgressSchema: &sdkresource.Schema{
+			Properties: map[string]sdkresource.SchemaProperty{"percent": {Type: sdkresource.SchemaInteger}},
+			Required:   []string{"percent"},
+		},
+		OutputSchema: &sdkresource.Schema{
+			Properties: map[string]sdkresource.SchemaProperty{"revision": {Type: sdkresource.SchemaString}},
+			Required:   []string{"revision"},
+		},
 	}
-	for _, test := range cases {
-		t.Run(test.name, func(t *testing.T) {
-			registry := newActionRegistry()
-			registry.afterFunc = func(_ time.Duration, fn func()) actionTimer {
-				return &controlledActionTimer{fn: fn}
-			}
-			ctx, err := invocation.NewBoundary(nil).Admit(testInvocationContext(), "resource.StreamAction", invocation.Target{Provider: "flat"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			request, _ := invocation.FromContext(ctx)
-			reservation, err := registry.reserve(request, func() {})
-			if err != nil {
-				t.Fatal(err)
-			}
-			var observed ActionSnapshot
-			reservation.observer = func(snapshot ActionSnapshot) {
-				observed = snapshot
-			}
-			handle, err := registry.commit(reservation, ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer registry.stopAll()
-			events := make(chan sdkresource.ActionEvent, 1)
-			if test.event != nil {
-				events <- *test.event
-			}
-			controller := &controller{actions: registry}
-			controller.runActionStream(ctx, handle, events, nil, true, test.result, nil)
-			if !observed.Terminal {
-				t.Fatal("observer did not receive terminal tracking state")
-			}
-			unknown := observed.Event.Error != nil && observed.Event.Error.Code == "ACTIVITY_OBSERVATION_LOST"
-			if unknown != test.unknown {
-				t.Fatalf("incorrect remote-outcome certainty: %+v", observed)
-			}
-		})
+	progress := &sdkresource.Value{Kind: "map", Map: map[string]sdkresource.Value{"percent": {Kind: "int64", Int: "50"}}}
+	output := &sdkresource.Value{Kind: "map", Map: map[string]sdkresource.Value{"revision": {Kind: "string", String: "applied"}}}
+	providerFailure := &sdkresource.ResourceOperationError{Code: "NOT_FOUND", Message: "The record is no longer available."}
+	privateFailure := &sdkresource.ResourceOperationError{Code: "PROVIDER_ERROR", Message: "private provider diagnostic"}
+	largeText := strings.Repeat("a", actionSnapshotBudget)
+	largePresentation := &sdkresource.ActivityPresentation{Title: "Final phase", Details: largeText}
+	require.NoError(t, sdkresource.ValidateActivityPresentation(*largePresentation))
+	largeResult := &sdkresource.Value{Kind: "map", Map: map[string]sdkresource.Value{"revision": {Kind: "string", String: largeText}}}
+	require.NoError(t, sdkresource.ValidateSchemaValue(*descriptor.OutputSchema, *largeResult))
+	cases := []struct {
+		name       string
+		result     error
+		events     []sdkresource.ActionEvent
+		want       []string
+		code       string
+		wantResult *sdkresource.Value
+	}{
+		{name: "clean-eof"},
+		{name: "transport-eof", result: io.EOF},
+		{name: "transport-failure", result: errors.New("connection lost")},
+		{name: "observation-cancelled", result: context.Canceled},
+		{
+			name: "provider-completed",
+			events: []sdkresource.ActionEvent{
+				{Type: sdkresource.ActionEventProgress, Data: progress},
+				{Type: sdkresource.ActionEventComplete, Data: output},
+			},
+			want:       []string{"progress", "complete"},
+			wantResult: output,
+		},
+		{
+			name:   "completed-with-oversized-result",
+			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventComplete, Data: largeResult}},
+			want:   []string{"complete"},
+		},
+		{
+			name:   "provider-failed",
+			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventError, Error: providerFailure}},
+			want:   []string{"error"},
+			code:   "NOT_FOUND",
+		},
+		{
+			name:   "failed-with-oversized-presentation",
+			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventError, Error: privateFailure, Activity: largePresentation}},
+			want:   []string{"error"},
+			code:   "PROVIDER_ERROR",
+		},
+		{
+			name:   "provider-cancelled",
+			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventCancelled}},
+			want:   []string{"cancelled"},
+		},
+		{
+			name:   "cancelled-with-oversized-presentation",
+			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventCancelled, Activity: largePresentation}},
+			want:   []string{"cancelled"},
+		},
+		{
+			name:   "provider-unknown",
+			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventUnknown, Error: providerFailure}},
+			want:   []string{"unknown"},
+			code:   "NOT_FOUND",
+		},
+		{
+			name:   "unknown-with-oversized-presentation",
+			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventUnknown, Error: providerFailure, Activity: largePresentation}},
+			want:   []string{"unknown"},
+			code:   "NOT_FOUND",
+		},
+		{
+			name:   "invalid-progress-data",
+			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventProgress, Data: output}},
+		},
+		{
+			name:   "invalid-complete-data",
+			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventComplete, Data: progress, Activity: largePresentation}},
+		},
+		{
+			name:   "complete-with-error",
+			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventComplete, Error: providerFailure}},
+		},
+		{
+			name:   "duplicate-ready",
+			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventReady}},
+		},
+		{
+			name:   "obsolete-output",
+			events: []sdkresource.ActionEvent{{Type: "output", Data: output}},
+		},
+	}
+	for _, mode := range []string{"adopted", "attached"} {
+		for _, test := range cases {
+			t.Run(mode+"/"+test.name, func(t *testing.T) {
+				registry := newActionRegistry()
+				registry.afterFunc = func(_ time.Duration, fn func()) actionTimer {
+					return &controlledActionTimer{fn: fn}
+				}
+				ctx, err := invocation.NewBoundary(nil).Admit(testInvocationContext(), "resource.StreamAction", invocation.Target{Provider: "flat"})
+				require.NoError(t, err)
+				request, _ := invocation.FromContext(ctx)
+				reservation, err := registry.reserve(request, func() {})
+				require.NoError(t, err)
+				var observed []ActionSnapshot
+				observe := func(snapshot ActionSnapshot) { observed = append(observed, snapshot) }
+				if mode == "adopted" {
+					reservation.observer = observe
+				} else {
+					registry.emit = func(_ string, snapshot ActionSnapshot) { observe(snapshot) }
+				}
+				handle, err := registry.commit(reservation, ctx)
+				require.NoError(t, err)
+				defer registry.stopAll()
+				if mode == "attached" {
+					_, err = registry.attach(ctx, handle.id)
+					require.NoError(t, err)
+				}
+				events := make(chan sdkresource.ActionEvent, len(test.events))
+				for _, event := range test.events {
+					events <- event
+				}
+				controller := &controller{actions: registry}
+				controller.runActionStream(ctx, handle, events, nil, true, test.result, descriptor)
+
+				want, code := test.want, test.code
+				if want == nil {
+					want, code = []string{"unknown"}, "ACTIVITY_OBSERVATION_LOST"
+				}
+				require.Len(t, observed, len(want))
+				for i, snapshot := range observed {
+					require.Equal(t, want[i], snapshot.Event.Type)
+					require.Equal(t, i == len(want)-1, snapshot.Terminal)
+					if !snapshot.Terminal {
+						require.Equal(t, progress, snapshot.Event.Data)
+					}
+				}
+				terminal := observed[len(observed)-1]
+				if code != "" {
+					require.NotNil(t, terminal.Event.Error)
+					require.Equal(t, code, terminal.Event.Error.Code)
+					require.NotContains(t, terminal.Event.Error.Error(), privateFailure.Message)
+					require.Nil(t, terminal.Event.Error.Unwrap())
+				} else {
+					require.Nil(t, terminal.Event.Error)
+				}
+				require.Equal(t, test.wantResult, terminal.Event.Data)
+				require.Nil(t, terminal.Event.Activity)
+			})
+		}
 	}
 }

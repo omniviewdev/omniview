@@ -3,6 +3,10 @@
 
 export {
     AccessRoute,
+    ActionAvailability,
+    ActionCancellation,
+    ActionCondition,
+    ActionConfirmation,
     ActionDescriptor,
     ActionScope,
     ActivityAction,

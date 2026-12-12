@@ -12,8 +12,8 @@ import (
 
 // PrepareActivityAction selects the execution lane from fresh admitted metadata.
 // The returned start must be called only after the host has persisted its task.
-// Streaming actions retain their native-ready establishment barrier; finite
-// actions expose no cancellation capability because their protocol has none.
+// Streaming actions retain their native-ready establishment barrier. Finite
+// actions do not expose host cancellation.
 func (c *controller) PrepareActivityAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, observer func(ActionSnapshot)) (cancel func() error, start func(), retErr error) {
 	ctx, diagnostic := c.beginActionDiagnostic(ctx, "resource.Action.Prepare", pluginID, input)
 	defer func() { diagnostic.finish(ctx, "admission", retErr) }()
@@ -22,7 +22,7 @@ func (c *controller) PrepareActivityAction(ctx context.Context, pluginID string,
 		return nil, nil, err
 	}
 	defer finishResource(ctx, &retErr)
-	if err := resourcev2.ValidateActionRequest(input); err != nil {
+	if err := validateHostActionRequest(input); err != nil {
 		return nil, nil, err
 	}
 
@@ -108,23 +108,26 @@ func (c *controller) runPreparedActivityAction(
 			Terminal: true,
 		})
 	})
-	defer stopObservation()
 
 	value, err := c.executePreparedAction(nativeCtx, pluginID, input, generation, descriptor, actionDescriptor, actioner)
+	stopObservation()
 	diagnosticErr = err
-	var event ActionEventDTO
+	snapshot := ActionSnapshot{Sequence: 1, Terminal: true}
 	if err != nil {
 		if nativeCtx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			event = actionObservationLostEvent(requestID)
+			snapshot.Event = actionObservationLostEvent(requestID)
 		} else {
-			event = ActionEventDTO{Type: "error", Error: apperror.ForResource(err, requestID)}
+			snapshot.Event = ActionEventDTO{Type: string(resourcev2.ActionEventError), Error: apperror.ForResource(err, requestID)}
 		}
 	} else {
-		event, err = actionEvent(resourcev2.ActionEvent{Type: "complete", Data: &value}, requestID)
-		diagnosticErr = err
+		snapshot.Event, err = actionEvent(resourcev2.ActionEvent{Type: resourcev2.ActionEventComplete, Data: &value}, nil, requestID)
 		if err != nil {
-			event = ActionEventDTO{Type: "error", Error: apperror.ForResource(err, requestID)}
+			// Output was already validated. An observation budget failure
+			// cannot turn the completed remote action into a failed one.
+			diagnostic.record(nativeCtx, "result", "unavailable", err)
+			snapshot.Event = ActionEventDTO{Type: string(resourcev2.ActionEventComplete)}
+			snapshot.ResultUnavailable = true
 		}
 	}
-	publish(ActionSnapshot{Sequence: 1, Event: event, Terminal: true})
+	publish(snapshot)
 }

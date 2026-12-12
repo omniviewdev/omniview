@@ -13,6 +13,7 @@ import (
 	"maps"
 	"math"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -94,24 +95,34 @@ func NewService(root *appstate.ScopedRoot, emit func(string, sdk.Change)) (*Serv
 		s.state = diskState{Version: 1, Records: map[string]storedRecord{}}
 		s.loadFailure = &LoadFailure{Quarantine: quarantine, Cause: err}
 	}
+	recoveredAt := now()
 	for id, v := range s.state.Records {
-		changed := false
-		if v.Record.Task != nil && active(v.Record) {
-			v.Record.Task.State = "unknown"
-			v.Record.Task.UnknownReason = "host-restarted"
-			v.Record.Task.Cancellation = "unsupported"
-			changed = true
+		lostTask := active(v.Record)
+		lostAlert := v.Record.Alert != nil && v.Record.Alert.State == "firing"
+		changed := lostTask || lostAlert
+		if uiOwned(v.Owner) {
+			actions := v.Record.Presentation.Actions
+			v.Record.Presentation.Actions = slices.DeleteFunc(actions, func(a resourcev2.ActivityAction) bool {
+				return a.Kind == "cancel-task"
+			})
+			changed = changed || len(v.Record.Presentation.Actions) != len(actions)
 		}
-		if v.Record.Alert != nil && v.Record.Alert.State == "firing" {
+		if !changed {
+			continue
+		}
+		if newer(recoveredAt, v.Record.UpdatedAt) {
+			v.Record.UpdatedAt = recoveredAt
+		}
+		if lostTask {
+			markObservationLost(v.Record.Task)
+			v.Record.FinishedAt = v.Record.UpdatedAt
+		}
+		if lostAlert {
 			v.Record.Alert.State = "unknown"
-			changed = true
 		}
-		if changed {
-			s.state.Revision++
-			v.Record.Revision = s.state.Revision
-			v.Record.UpdatedAt = now()
-			s.state.Records[id] = v
-		}
+		s.state.Revision++
+		v.Record.Revision = s.state.Revision
+		s.state.Records[id] = v
 	}
 	s.pruneLocked()
 	if _, err := s.persistFittedLocked(""); err != nil {
@@ -136,58 +147,100 @@ func active(r sdk.Record) bool {
 	return r.Task != nil && (r.Task.State == "starting" || r.Task.State == "running" || r.Task.State == "paused")
 }
 
+const observationLost = "observation-lost"
+
+func markObservationLost(task *sdk.Task) {
+	task.State = "unknown"
+	task.UnknownReason = observationLost
+	task.Cancellation = "unsupported"
+	task.CancelEffect = ""
+}
+
 func eligible(r sdk.Record) bool {
 	return r.Kind == "message" || (r.Task != nil && !active(r)) || (r.Alert != nil && r.Alert.State == "resolved")
 }
 
 var errStorageLimit = errors.New("activity history exceeds storage limit")
 
-// persistFittedLocked persists, first dropping the oldest eligible records
-// (never keep) when the file would exceed its cap, so that a full history does
-// not reject every later commit. It returns the IDs it dropped.
+// persistFittedLocked preserves space for recorded work to end, evicting the
+// oldest eligible history (never keep) before a write would exceed replay limits.
 func (s *Service) persistFittedLocked(keep string) ([]string, error) {
-	err := s.persistLocked()
-	if !errors.Is(err, errStorageLimit) {
-		return nil, err
-	}
-	data, marshalErr := json.Marshal(s.state)
-	if marshalErr != nil {
-		return nil, marshalErr
-	}
-	total := len(data)
-	var candidates []sdk.Record
-	for id, v := range s.state.Records {
-		if id != keep && eligible(v.Record) {
-			candidates = append(candidates, v.Record)
-		}
-	}
-	sort.Slice(candidates, func(i, j int) bool {
-		return candidates[i].UpdatedAt < candidates[j].UpdatedAt
-	})
-	var removed []string
-	for _, r := range candidates {
-		if total <= maxActivityFileBytes {
-			break
-		}
-		entry, marshalErr := json.Marshal(s.state.Records[r.ID])
-		if marshalErr != nil {
-			return nil, marshalErr
-		}
-		total -= len(entry) + len(r.ID) + 4 // quotes, colon and comma around the entry
-		delete(s.state.Records, r.ID)
-		removed = append(removed, r.ID)
-	}
-	return removed, s.persistLocked()
-}
-
-func (s *Service) persistLocked() error {
 	data, err := json.Marshal(s.state)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if len(data) > maxActivityFileBytes {
-		return errStorageLimit
+	nodes, depth := activityJSONShape(data)
+	size, nodes := s.persistenceUsage(len(data), nodes)
+	var removed []string
+	if size > maxActivityFileBytes || nodes > maxActivityJSONNodes {
+		type candidate struct{ id, updatedAt string }
+		var candidates []candidate
+		for id, v := range s.state.Records {
+			if id != keep && eligible(v.Record) {
+				candidates = append(candidates, candidate{id, v.Record.UpdatedAt})
+			}
+		}
+		sort.Slice(candidates, func(i, j int) bool {
+			return candidates[i].updatedAt < candidates[j].updatedAt
+		})
+		for _, c := range candidates {
+			if size <= maxActivityFileBytes && nodes <= maxActivityJSONNodes {
+				break
+			}
+			entry, err := json.Marshal(s.state.Records[c.id])
+			if err != nil {
+				return nil, err
+			}
+			size -= len(entry) + len(c.id) + 3 // quotes and colon around the key
+			if len(s.state.Records) > 1 {
+				size-- // comma separating members
+			}
+			entryNodes, _ := activityJSONShape(entry)
+			nodes -= entryNodes
+			delete(s.state.Records, c.id)
+			removed = append(removed, c.id)
+		}
+		if size > maxActivityFileBytes || nodes > maxActivityJSONNodes {
+			return nil, errStorageLimit
+		}
+		data, err = json.Marshal(s.state)
+		if err != nil {
+			return nil, err
+		}
 	}
+	// The SDK validator owns admission. Reuse it on the nesting boundary or
+	// near the aggregate node cap, without parsing every ordinary progress write.
+	if depth >= resourcev2.MaxValueDepth || nodes >= maxActivityJSONNodes-maxNonterminalActivities*taskTerminalNodes {
+		if err := resourcev2.ValidateJSON(data); err != nil {
+			return nil, fmt.Errorf("write activities: %w", err)
+		}
+	}
+	return removed, s.persistLocked(data)
+}
+
+func (s *Service) persistenceUsage(size, nodes int) (int, int) {
+	count := len(s.state.Records)
+	if size+count*taskTerminalBytes+revisionGrowthBytes <= maxActivityFileBytes &&
+		nodes+count*taskTerminalNodes <= maxActivityJSONNodes {
+		return size, nodes
+	}
+	baseSize := size
+	for _, v := range s.state.Records {
+		switch {
+		case active(v.Record):
+			size += taskTerminalBytes
+			nodes += taskTerminalNodes
+		case v.Record.Alert != nil && v.Record.Alert.State == "firing":
+			size += alertRecoveryBytes
+		}
+	}
+	if size > baseSize {
+		size += revisionGrowthBytes
+	}
+	return size, nodes
+}
+
+func (s *Service) persistLocked(data []byte) error {
 	name := "activities-" + newID() + ".tmp"
 	f, err := s.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
@@ -245,7 +298,10 @@ func (s *Service) commitLocked(v storedRecord) (sdk.Record, error) {
 	}
 	v.Record.Revision = s.state.Revision + 1
 	v.Record.UpdatedAt = now()
-	if err := validatePersistedRecord(v.Record.ID, v, v.Record.Revision); err != nil {
+	if v.Record.Task != nil && !active(v.Record) && active(s.state.Records[v.Record.ID].Record) {
+		v.Record.FinishedAt = v.Record.UpdatedAt
+	}
+	if err := validatePersistedRecord(v.Record.ID, v, v.Record.Revision, false); err != nil {
 		return sdk.Record{}, fmt.Errorf("invalid activity record: %w", err)
 	}
 	old := diskState{Version: s.state.Version, Revision: s.state.Revision, Records: maps.Clone(s.state.Records)}
@@ -257,10 +313,12 @@ func (s *Service) commitLocked(v storedRecord) (sdk.Record, error) {
 		s.state = old
 		return sdk.Record{}, err
 	}
-	removed = append(removed, fitted...)
-	r := cloneRecord(v.Record)
-	s.publishLocked(sdk.Change{Revision: s.state.Revision, Record: &r, RemovedIDs: removed})
-	return r, nil
+	change := sdk.Change{Revision: s.state.Revision, RemovedIDs: append(removed, fitted...)}
+	if _, retained := s.state.Records[v.Record.ID]; retained {
+		change.Records = []sdk.Record{v.Record}
+	}
+	s.publishLocked(change)
+	return cloneRecord(v.Record), nil
 }
 
 func (s *Service) snapshotLocked() sdk.Snapshot {
@@ -354,7 +412,7 @@ func (s *Service) specLocked(owner string, spec sdk.Spec) (sdk.Record, error) {
 	if s.producerUnavailableLocked(owner) {
 		return sdk.Record{}, errors.New("producer retired")
 	}
-	if err := validateSpec(spec, owner); err != nil {
+	if err := validateSpec(spec, owner, false); err != nil {
 		return sdk.Record{}, err
 	}
 	if spec.ParentID != "" {
@@ -400,6 +458,7 @@ func (s *Service) BeginOwnedTask(owner string, spec sdk.Spec, cancel func() erro
 	r.Task = &sdk.Task{State: "starting", Cancellation: "unsupported"}
 	if cancel != nil {
 		r.Task.Cancellation = "available"
+		r.Task.CancelEffect = "stop"
 	}
 	r, err = s.commitLocked(storedRecord{Record: r, Owner: owner})
 	if err == nil && cancel != nil {
@@ -408,7 +467,12 @@ func (s *Service) BeginOwnedTask(owner string, spec sdk.Spec, cancel func() erro
 	return r, err
 }
 
+var errTaskDataUnsupported = errors.New("typed task data is not supported")
+
 func (s *Service) ReportOwnedTask(owner string, req sdk.ReportTaskRequest) (sdk.Record, error) {
+	if req.Data != nil {
+		return sdk.Record{}, errTaskDataUnsupported
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, err := s.ownedLocked(owner, req.ID)
@@ -421,7 +485,7 @@ func (s *Service) ReportOwnedTask(owner string, req sdk.ReportTaskRequest) (sdk.
 	if req.State != "" && req.State != "running" && req.State != "paused" {
 		return sdk.Record{}, errors.New("invalid task state")
 	}
-	if err = validatePresentation(req.Presentation, owner); err != nil {
+	if err = validatePresentation(req.Presentation, owner, false); err != nil {
 		return sdk.Record{}, err
 	}
 	if req.ObservedAt != "" {
@@ -443,6 +507,9 @@ func (s *Service) ReportOwnedTask(owner string, req sdk.ReportTaskRequest) (sdk.
 }
 
 func (s *Service) FinishOwnedTask(owner string, req sdk.FinishTaskRequest) (sdk.Record, error) {
+	if req.Data != nil {
+		return sdk.Record{}, errTaskDataUnsupported
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, err := s.ownedLocked(owner, req.ID)
@@ -458,14 +525,17 @@ func (s *Service) FinishOwnedTask(owner string, req sdk.FinishTaskRequest) (sdk.
 		return sdk.Record{}, errors.New("invalid terminal state")
 	}
 	if req.Presentation != nil {
-		if err = validatePresentation(*req.Presentation, owner); err != nil {
+		if err = validatePresentation(*req.Presentation, owner, false); err != nil {
 			return sdk.Record{}, err
 		}
 		v.Record.Presentation = clonePresentation(*req.Presentation)
 	}
 	v.Record.Task.State = req.State
-	if req.State == "cancelled" {
+	switch req.State {
+	case "cancelled":
 		v.Record.Task.Cancellation = "acknowledged"
+	case "unknown":
+		markObservationLost(v.Record.Task)
 	}
 	r, err := s.commitLocked(v)
 	if err == nil {

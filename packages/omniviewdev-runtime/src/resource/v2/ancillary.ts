@@ -89,9 +89,10 @@ export interface ActionDescriptor {
   outputSchema?: Schema;
   dangerous?: boolean;
 }
+export type ActionEventType = 'ready' | 'progress' | 'complete' | 'error' | 'cancelled' | 'unknown';
 export interface ActionEvent {
-  type: string;
-  data: Value;
+  type: ActionEventType;
+  data?: Value;
   error?: ResourceOperationError;
   activity?: ActivityPresentation;
 }

@@ -15,6 +15,7 @@ import type {
 } from './domain';
 import type {
   ActionDescriptor,
+  ActionEventType,
   FeatureSet,
   RelationshipDescriptor,
   ResolvedRelationship,
@@ -190,7 +191,7 @@ export const StreamAction = (pluginID: string, request: ActionRequest) =>
     actionResourceType(request),
   );
 export interface ActionEventDTO {
-  type: string;
+  type: ActionEventType;
   data?: Value;
   error?: AppError;
   activity?: ActivityPresentation;

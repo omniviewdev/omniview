@@ -31,6 +31,10 @@ type ActionSnapshot struct {
 	Sequence uint64         `json:"sequence"`
 	Event    ActionEventDTO `json:"event"`
 	Terminal bool           `json:"terminal"`
+
+	// ResultUnavailable reports a host snapshot failure after a finite action
+	// succeeded. Only the host-owned activity observer uses it.
+	ResultUnavailable bool `json:"-"`
 }
 type actionTimer interface{ Stop() bool }
 type actionReservation struct {
@@ -38,6 +42,7 @@ type actionReservation struct {
 	provider string
 	cancel   context.CancelFunc
 	observer func(ActionSnapshot)
+	ready    *resourcev2.ActivityPresentation
 }
 type actionHandle struct {
 	// delivery fences actual dispatch against completed removal. Never wait for it
@@ -115,10 +120,19 @@ func (r *actionRegistry) commit(reservation *actionReservation, ctx context.Cont
 		return nil, err
 	}
 	delete(r.pending, reservation)
-	handle := &actionHandle{id: uuid.NewString(), request: reservation.request, provider: reservation.provider, cancel: reservation.cancel, snapshot: ActionSnapshot{Sequence: 1, Event: ActionEventDTO{Type: "progress", Data: &resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"message": {Kind: "string", String: "Started"}}}}}}
+	handle := &actionHandle{
+		id:       uuid.NewString(),
+		request:  reservation.request,
+		provider: reservation.provider,
+		cancel:   reservation.cancel,
+		snapshot: ActionSnapshot{
+			Sequence: 1,
+			Event:    ActionEventDTO{Type: string(resourcev2.ActionEventReady), Activity: reservation.ready},
+		},
+		observer:        reservation.observer,
+		observationDone: make(chan struct{}),
+	}
 	r.entries[handle.id] = handle
-	handle.observer = reservation.observer
-	handle.observationDone = make(chan struct{})
 	if handle.observer == nil {
 		handle.attachTimer = r.afterFunc(actionAttachTimeout, func() { r.expireUnattached(handle) })
 	}
@@ -172,8 +186,8 @@ func (r *actionRegistry) update(handle *actionHandle, event ActionEventDTO, term
 		r.mu.Unlock()
 		return
 	}
-	if handle.snapshot.Sequence >= 9007199254740990 {
-		event = ActionEventDTO{Type: "error", Error: apperror.ForResource(apperror.New(apperror.TypeResourceLimit, 429, "Resource limit", "Action event limit exceeded."), handle.request.ID())}
+	if !terminal && handle.snapshot.Sequence >= 9007199254740990 {
+		event = actionObservationLostEvent(handle.request.ID())
 		terminal = true
 	}
 	handle.snapshot = ActionSnapshot{Sequence: handle.snapshot.Sequence + 1, Event: event, Terminal: terminal}
@@ -253,7 +267,7 @@ func (r *actionRegistry) expire(handle *actionHandle, timeout bool) {
 		return
 	}
 	if timeout && attached && emit != nil {
-		snapshot := ActionSnapshot{Sequence: handle.snapshot.Sequence + 1, Terminal: true, Event: ActionEventDTO{Type: "error", Error: apperror.ForResource(context.DeadlineExceeded, handle.request.ID())}}
+		snapshot := actionObservationLost(handle)
 		handle.snapshot = snapshot
 		// Keep the handle tracked until dispatch completes, so stop can fence it.
 		r.mu.Unlock()
@@ -276,10 +290,18 @@ func actionObservationLost(handle *actionHandle) ActionSnapshot {
 }
 
 func actionObservationLostEvent(requestID string) ActionEventDTO {
-	err := apperror.ForResource(context.Canceled, requestID)
-	err.Code = "ACTIVITY_OBSERVATION_LOST"
-	err.Detail = "The host can no longer observe the action outcome."
-	return ActionEventDTO{Type: "error", Error: err}
+	return ActionEventDTO{
+		Type: string(resourcev2.ActionEventUnknown),
+		Error: &apperror.AppError{
+			Type:      apperror.TypeResourcePartial,
+			Status:    422,
+			Code:      "ACTIVITY_OBSERVATION_LOST",
+			Title:     "Action outcome unknown",
+			Detail:    "The host can no longer observe the action outcome.",
+			RequestID: requestID,
+			Recovery:  "none",
+		},
+	}
 }
 
 func (r *actionRegistry) requestCancellation(id string) error {

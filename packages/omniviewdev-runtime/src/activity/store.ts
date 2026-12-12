@@ -63,18 +63,25 @@ export class ActivityStore {
     }
     for (const listener of this.listeners) listener();
   }
-  applyChange = (change: ActivityChange) => {
-    if (change.revision <= this.snapshotRevision) return;
+  applyChange = ({ revision, records, removedIds }: ActivityChange) => {
+    if (revision <= this.snapshotRevision) return;
     let changed = false;
-    for (const id of change.removedIds ?? []) {
-      if (change.revision <= (this.tombstones.get(id) ?? -1)) continue;
-      if ((this.records.get(id)?.revision ?? -1) > change.revision) continue;
-      this.tombstones.set(id, change.revision);
-      this.records.delete(id);
-      this.diagnostics.delete(id);
-      changed = true;
+    if (removedIds) {
+      for (const id of removedIds) {
+        if (revision <= (this.tombstones.get(id) ?? -1)) continue;
+        if ((this.records.get(id)?.revision ?? -1) > revision) continue;
+        this.tombstones.set(id, revision);
+        this.records.delete(id);
+        this.diagnostics.delete(id);
+        changed = true;
+      }
     }
-    if (change.record) changed = this.put(change.record) || changed;
+    if (records) {
+      for (const record of records) {
+        // An authoritative snapshot can split the revision range of a batch.
+        if (record.revision > this.snapshotRevision && this.put(record)) changed = true;
+      }
+    }
     if (changed) this.emit();
   };
   private put(record: ActivityRecord) {
@@ -86,7 +93,9 @@ export class ActivityStore {
     this.records.set(record.id, record);
     return true;
   }
-  applyRecord = (record: ActivityRecord) => this.applyChange({ revision: record.revision, record });
+  applyRecord = (record: ActivityRecord) => {
+    if (record.revision > this.snapshotRevision && this.put(record)) this.emit();
+  };
   applySnapshot = (snapshot: ActivitySnapshot) => {
     if (snapshot.revision < this.snapshotRevision) return;
     const present = new Set(snapshot.records.map((record) => record.id));

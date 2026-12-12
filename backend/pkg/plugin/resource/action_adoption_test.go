@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -79,21 +80,87 @@ func TestAdoptedActionRetirementReportsUnknownOutcome(t *testing.T) {
 	}
 
 	registry.stopPlugin("flat")
-	if len(updates) != 1 || !updates[0].Terminal || updates[0].Event.Error.Code != "ACTIVITY_OBSERVATION_LOST" {
+	if len(updates) != 1 || !updates[0].Terminal || updates[0].Event.Type != "unknown" ||
+		updates[0].Event.Error == nil || updates[0].Event.Error.Code != "ACTIVITY_OBSERVATION_LOST" {
 		t.Fatal("producer loss must report an unknown outcome")
 	}
 }
 
 func TestActionEventPreservesTypedActivityWithoutBusinessOutput(t *testing.T) {
 	event, err := actionEvent(sdkresource.ActionEvent{
-		Type:     "progress",
+		Type:     sdkresource.ActionEventProgress,
 		Activity: &sdkresource.ActivityPresentation{Title: "Expanding"},
-	}, "request")
+	}, nil, "request")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if event.Activity == nil || event.Activity.Title != "Expanding" || event.Data != nil {
 		t.Fatal("typed presentation was lost or business output invented")
+	}
+}
+
+func TestAdoptedStreamObservesReadyPresentation(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	registerActionTestPlugin(ctrl, "p1", &mockProvider{
+		StreamActionFunc: func(_ context.Context, _ sdkresource.ActionRequest, events chan<- sdkresource.ActionEvent) error {
+			events <- sdkresource.ActionEvent{Type: sdkresource.ActionEventReady, Activity: &sdkresource.ActivityPresentation{Title: "Established"}}
+			events <- sdkresource.ActionEvent{Type: sdkresource.ActionEventComplete}
+			return nil
+		},
+	})
+	updates := make(chan ActionSnapshot, 2)
+	request := admittedActionRequest(t, ctrl, "p1", "conn-1", "opaque", "restart")
+	_, err := ctrl.AdoptStreamAction(testInvocationContext(), "p1", request, func(snapshot ActionSnapshot) {
+		updates <- snapshot
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(2 * time.Second)
+	select {
+	case update := <-updates:
+		if update.Event.Type != "ready" || update.Terminal || update.Event.Data != nil ||
+			update.Event.Activity == nil || update.Event.Activity.Title != "Established" {
+			t.Fatalf("observer lost native readiness presentation: %+v", update)
+		}
+	case <-deadline:
+		t.Fatal("observer missed native readiness")
+	}
+	select {
+	case update := <-updates:
+		if update.Event.Type != "complete" || !update.Terminal {
+			t.Fatalf("observer missed terminal outcome: %+v", update)
+		}
+	case <-deadline:
+		t.Fatal("observer missed terminal outcome")
+	}
+}
+
+func TestFiniteActivityKeepsKnownSuccessWhenResultExceedsSnapshotBudget(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	registerActionTestPlugin(ctrl, "p1", &mockProvider{
+		GetActionsFunc: func(context.Context, sdkresource.AccessRoute, string) ([]sdkresource.ActionDescriptor, error) {
+			return []sdkresource.ActionDescriptor{{ID: "restart", Scope: sdkresource.ActionScopeInstance}}, nil
+		},
+		ActionFunc: func(context.Context, sdkresource.ActionRequest) (sdkresource.Value, error) {
+			return sdkresource.Value{Kind: "string", String: strings.Repeat("a", actionSnapshotBudget)}, nil
+		},
+	})
+	updates := make(chan ActionSnapshot, 1)
+	request := admittedActionRequest(t, ctrl, "p1", "conn-1", "pods", "restart")
+	_, start, err := ctrl.PrepareActivityAction(testInvocationContext(), "p1", request, func(snapshot ActionSnapshot) { updates <- snapshot })
+	if err != nil {
+		t.Fatal(err)
+	}
+	start()
+	select {
+	case snapshot := <-updates:
+		if !snapshot.Terminal || snapshot.Event.Type != "complete" || snapshot.Event.Error != nil ||
+			snapshot.Event.Data != nil || !snapshot.ResultUnavailable {
+			t.Fatalf("an oversized result changed the known outcome: %+v", snapshot)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("finite outcome was not observed")
 	}
 }
 

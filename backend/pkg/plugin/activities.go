@@ -178,13 +178,20 @@ func mergeActivityPresentation(current sdkactivity.Presentation, update *sdkacti
 
 func recordActivitySnapshot(service *hostactivity.Service, owner, id string, snapshot resource.ActionSnapshot, presentation, accepted sdkactivity.Presentation) (sdkactivity.Record, error) {
 	if snapshot.Terminal {
-		state := "succeeded"
-		if snapshot.Event.Error != nil {
+		state := "unknown"
+		switch resourcev2.ActionEventType(snapshot.Event.Type) {
+		case resourcev2.ActionEventComplete:
+			state = "succeeded"
+		case resourcev2.ActionEventError:
 			state = "failed"
+		case resourcev2.ActionEventCancelled:
+			state = "cancelled"
+		}
+		if snapshot.Event.Error != nil {
 			presentation.Details = snapshot.Event.Error.Detail
-			if snapshot.Event.Error.Code == "ACTIVITY_OBSERVATION_LOST" {
-				state = "unknown"
-			}
+		}
+		if snapshot.ResultUnavailable {
+			presentation.Details = "The action completed, but its result could not be included in the activity update."
 		}
 		record, err := service.FinishOwnedTask(owner, sdkactivity.FinishTaskRequest{
 			ID: id, State: state, Presentation: &presentation,

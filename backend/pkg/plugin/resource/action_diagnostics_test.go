@@ -49,7 +49,7 @@ func TestStreamActionSpanCoversProducerLifetime(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	release := make(chan struct{})
 	registerActionTestPlugin(ctrl, "p1", &mockProvider{StreamActionFunc: func(ctx context.Context, _ resourcev2.ActionRequest, events chan<- resourcev2.ActionEvent) error {
-		events <- resourcev2.ActionEvent{Type: "ready"}
+		events <- resourcev2.ActionEvent{Type: resourcev2.ActionEventReady}
 		<-release
 		return context.Canceled
 	}})
@@ -83,8 +83,8 @@ func TestStreamActionSpanWaitsForTerminalObservation(t *testing.T) {
 	release := make(chan struct{})
 	registerActionTestPlugin(ctrl, "p1", &mockProvider{StreamActionFunc: func(_ context.Context, _ resourcev2.ActionRequest, events chan<- resourcev2.ActionEvent) error {
 		defer close(returned)
-		events <- resourcev2.ActionEvent{Type: "ready"}
-		events <- resourcev2.ActionEvent{Type: "complete"}
+		events <- resourcev2.ActionEvent{Type: resourcev2.ActionEventReady}
+		events <- resourcev2.ActionEvent{Type: resourcev2.ActionEventComplete}
 		return nil
 	}})
 	_, err := ctrl.AdoptStreamAction(testInvocationContext(), "p1", admittedActionRequest(t, ctrl, "p1", "conn-1", "opaque", "restart"), func(snapshot ActionSnapshot) {

@@ -51,19 +51,19 @@ func TestFatalSourceTransportRetiresOnlyOwnedActivityProducer(t *testing.T) {
 	reporter := service.Reporter("p", "generation")
 	stopped := false
 	pm.activities.processes["p"] = activityProcess{generation: "generation", stop: func() { stopped = true }}
-	spec := sdkactivity.Spec{Presentation: sdkactivity.Presentation{Title: "Work"}}
-	_, err := reporter.BeginTask(context.Background(), spec)
+	request := sdkactivity.BeginTaskRequest{Spec: sdkactivity.Spec{Presentation: sdkactivity.Presentation{Title: "Work"}}}
+	_, err := reporter.BeginTask(context.Background(), request)
 	require.NoError(t, err)
 
 	pm.markFatalSourceTransport("p", old, func(commit func()) bool { commit(); return true })
 	pm.markFatalSourceTransport("p", backend, func(func()) bool { return false })
 	require.False(t, stopped)
-	_, err = reporter.BeginTask(context.Background(), spec)
+	_, err = reporter.BeginTask(context.Background(), request)
 	require.NoError(t, err)
 
 	pm.markFatalSourceTransport("p", backend, func(commit func()) bool { commit(); return true })
 	require.True(t, stopped)
-	_, err = reporter.BeginTask(context.Background(), spec)
+	_, err = reporter.BeginTask(context.Background(), request)
 	require.Error(t, err)
 }
 

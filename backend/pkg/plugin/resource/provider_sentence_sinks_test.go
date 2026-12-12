@@ -435,7 +435,7 @@ func failingAction(t *testing.T, streaming bool) (*controller, *recordingEmitter
 		return []resourcev2.ActionDescriptor{descriptor}, nil
 	}
 	provider.StreamActionFunc = func(_ context.Context, _ resourcev2.ActionRequest, events chan<- resourcev2.ActionEvent) error {
-		events <- resourcev2.ActionEvent{Type: "ready"}
+		events <- resourcev2.ActionEvent{Type: resourcev2.ActionEventReady}
 		time.Sleep(100 * time.Millisecond) // the observer is attached before the stream fails
 		return fail()
 	}
@@ -479,17 +479,16 @@ func (o *observedOutcome) snapshots() []string {
 }
 
 // An action that runs as an activity reports its outcome to an observer, which keeps it in the
-// activity store the user reads. On the finite lane the outcome is the call's error, gated. On
-// the streaming lane an observer that sees the stream end without a validated terminal event is
-// told the host's own words, because that does not establish the outcome (action_service.go).
-// Either way the record, the events and the logs of the run hold none of the plugin's sentence.
+// activity store the user reads. On the finite lane the outcome is the call's error, gated.
+// After native readiness, the SDK sends a returned provider failure as an explicit error event
+// on the streaming lane. Neither the snapshots nor the logs keep the plugin's unsafe sentence.
 func TestProviderSentenceInAnActivityOutcomeReachesNoUngatedSink(t *testing.T) {
 	for name, lane := range map[string]struct {
 		streaming    bool
 		code, detail string
 	}{
 		"an activity on the finite lane":    {streaming: false, code: "NOT_FOUND", detail: "The requested resource was not found."},
-		"an activity on the streaming lane": {streaming: true, code: "ACTIVITY_OBSERVATION_LOST", detail: "The host can no longer observe the action outcome."},
+		"an activity on the streaming lane": {streaming: true, code: "NOT_FOUND", detail: "The requested resource was not found."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctrl, emitter, sink, request := failingAction(t, lane.streaming)
@@ -532,6 +531,7 @@ func TestProviderSentenceInTheActionStreamReachesNoUngatedSink(t *testing.T) {
 	event, ok := data[0].(ActionSnapshot)
 	require.True(t, ok, "the event carries an ActionSnapshot")
 	require.True(t, event.Terminal)
+	require.Equal(t, "error", event.Event.Type)
 	require.NotNil(t, event.Event.Error)
 	require.Equal(t, "NOT_FOUND", event.Event.Error.Code)
 	require.Equal(t, "The requested resource was not found.", event.Event.Error.Detail)

@@ -65,7 +65,7 @@ export type ActivityRecord = {
   visibility: { collapsed: boolean; toastDismissed: boolean; read: boolean };
 };
 export type ActivitySnapshot = { revision: number; records: ActivityRecord[] };
-export type ActivityChange = { revision: number; record?: ActivityRecord; removedIds?: string[] };
+export type ActivityChange = { revision: number; records?: ActivityRecord[]; removedIds?: string[] };
 export type ActivitySubscription = { id: string; snapshot: ActivitySnapshot };
 export type ActivityObservationError = { id: string; pluginID: string; message: string };
 export type ActivitySpec = {

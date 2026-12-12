@@ -18,6 +18,11 @@ func cloneRecord(record sdk.Record) sdk.Record {
 		alert := *record.Alert
 		record.Alert = &alert
 	}
+	if record.Action != nil {
+		action := *record.Action
+		record.Action = &action
+	}
+	record.Data = cloneValuePointer(record.Data)
 	return record
 }
 
@@ -30,9 +35,12 @@ func cloneSource(source sdk.Source) sdk.Source {
 }
 
 func cloneChange(change sdk.Change) sdk.Change {
-	if change.Record != nil {
-		record := cloneRecord(*change.Record)
-		change.Record = &record
+	if change.Records != nil {
+		records := make([]sdk.Record, len(change.Records))
+		for i, record := range change.Records {
+			records[i] = cloneRecord(record)
+		}
+		change.Records = records
 	}
 	change.RemovedIDs = slices.Clone(change.RemovedIDs)
 	return change
@@ -92,9 +100,32 @@ func cloneActionRequest(request resourcev2.ActionRequest) resourcev2.ActionReque
 		descriptor := *request.ExpectedDescriptor
 		descriptor.ParamsSchema = cloneSchema(descriptor.ParamsSchema)
 		descriptor.OutputSchema = cloneSchema(descriptor.OutputSchema)
+		descriptor.ProgressSchema = cloneSchema(descriptor.ProgressSchema)
+		if descriptor.Confirmation != nil {
+			confirmation := *descriptor.Confirmation
+			descriptor.Confirmation = &confirmation
+		}
+		if descriptor.Availability != nil {
+			availability := *descriptor.Availability
+			availability.When = slices.Clone(availability.When)
+			for i := range availability.When {
+				condition := &availability.When[i]
+				condition.Field = slices.Clone(condition.Field)
+				condition.Value = cloneValuePointer(condition.Value)
+			}
+			descriptor.Availability = &availability
+		}
 		request.ExpectedDescriptor = &descriptor
 	}
 	return request
+}
+
+func cloneValuePointer(value *resourcev2.Value) *resourcev2.Value {
+	if value == nil {
+		return nil
+	}
+	cloned := cloneValue(*value)
+	return &cloned
 }
 
 func cloneValue(value resourcev2.Value) resourcev2.Value {

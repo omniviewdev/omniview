@@ -116,7 +116,7 @@ func TestFeatureStartupFailedCleanupCannotEraseReplacement(t *testing.T) {
 	actionStopped := make(chan struct{})
 	replacement.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, events chan<- resource.ActionEvent) error {
 		defer close(actionStopped)
-		events <- resource.ActionEvent{Type: "ready"}
+		events <- resource.ActionEvent{Type: resource.ActionEventReady}
 		<-ctx.Done()
 		return nil
 	}

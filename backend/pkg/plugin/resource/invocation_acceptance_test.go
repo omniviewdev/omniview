@@ -63,7 +63,10 @@ func TestReadyFastTerminalIsReconciledAndForeignOwnerCannotAttach(t *testing.T) 
 	ctrl, emitter := newTestControllerWithEmitter(t)
 	provider := &mockProvider{CatalogFunc: lifecycleTestCatalog("opaque")}
 	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, ch chan<- resource.ActionEvent) error {
-		for _, ev := range []resource.ActionEvent{{Type: "ready"}, {Type: "complete", Data: &resource.Value{Kind: "map", Map: map[string]resource.Value{"message": {Kind: "string", String: "complete"}}}}} {
+		for _, ev := range []resource.ActionEvent{
+			{Type: resource.ActionEventReady},
+			{Type: resource.ActionEventComplete, Data: &resource.Value{Kind: "map", Map: map[string]resource.Value{"message": {Kind: "string", String: "complete"}}}},
+		} {
 			select {
 			case ch <- ev:
 			case <-ctx.Done():
@@ -202,7 +205,7 @@ func TestAcceptedProducerSurvivesCompletedOpenRequestCancellation(t *testing.T) 
 	stopped := make(chan struct{})
 	provider := &mockProvider{CatalogFunc: lifecycleTestCatalog("opaque")}
 	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, events chan<- resource.ActionEvent) error {
-		events <- resource.ActionEvent{Type: "ready"}
+		events <- resource.ActionEvent{Type: resource.ActionEventReady}
 		<-ctx.Done()
 		close(stopped)
 		return ctx.Err()

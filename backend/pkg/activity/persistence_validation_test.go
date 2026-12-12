@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func persistedValidationFixture() diskState {
@@ -53,6 +54,31 @@ func TestValidatePersistedStateRejectsMaliciousRecords(t *testing.T) {
 		{"message task overlap", func(v *storedRecord) { v.Record.Kind = "message" }, "message"},
 		{"invalid task state", func(v *storedRecord) { v.Record.Task.State = "done" }, "task state"},
 		{"invalid cancellation", func(v *storedRecord) { v.Record.Task.Cancellation = "cancel" }, "cancellation"},
+		{"invalid cancel effect", func(v *storedRecord) { v.Record.Task.CancelEffect = "rollback" }, "cancel effect"},
+		{"unsupported cancel effect", func(v *storedRecord) { v.Record.Task.CancelEffect = "stop" }, "supported cancellation"},
+		{"live task finish time", func(v *storedRecord) { v.Record.FinishedAt = v.Record.UpdatedAt }, "terminal task"},
+		{"finish time before creation", func(v *storedRecord) {
+			v.Record.Task.State = "failed"
+			v.Record.FinishedAt = "2025-01-01T00:00:00Z"
+		}, "finishedAt"},
+		{"invalid pin digest", func(v *storedRecord) {
+			v.Record.Action = &sdk.ActionPin{ID: "restart", Scope: "instance", Digest: "invalid"}
+		}, "action pin digest"},
+		{"invalid pin scope", func(v *storedRecord) {
+			v.Record.Action = &sdk.ActionPin{ID: "restart", Scope: "invalid", Digest: strings.Repeat("a", 64)}
+		}, "action pin"},
+		{"typed data on non-task", func(v *storedRecord) {
+			v.Record.Kind, v.Record.Task = "message", nil
+			v.Record.Data = &resourcev2.Value{Kind: "null"}
+		}, "task metadata"},
+		{"plugin-owned typed data", func(v *storedRecord) {
+			v.Owner = "plugin:alpha:generation"
+			v.Record.Source.PluginID = "alpha"
+			v.Record.Data = &resourcev2.Value{Kind: "null"}
+		}, "host-owned"},
+		{"excess encoded typed data", func(v *storedRecord) {
+			v.Record.Data = &resourcev2.Value{Kind: "string", String: strings.Repeat("<", sdk.MaxRecordDataBytes/4)}
+		}, "typed task data exceeds byte limit"},
 		{"unknown reason on running task", func(v *storedRecord) { v.Record.Task.UnknownReason = "producer-lost" }, "unknown task state"},
 		{"invalid unknown reason", func(v *storedRecord) { v.Record.Task.State = "unknown"; v.Record.Task.UnknownReason = "made-up" }, "unknown reason"},
 	}
@@ -110,11 +136,11 @@ func TestValidatePersistedAlertState(t *testing.T) {
 			record.Record.Task = nil
 			record.Record.Alert = &sdk.Alert{Key: "stable", State: "firing", Occurrences: 1}
 			record.Record.ObservedAt = record.Record.CreatedAt
-			if err := validatePersistedRecord(id, record, state.Revision); err != nil {
+			if err := validatePersistedRecord(id, record, state.Revision, true); err != nil {
 				t.Fatal(err)
 			}
 			mutate(&record.Record)
-			if err := validatePersistedRecord(id, record, state.Revision); err == nil {
+			if err := validatePersistedRecord(id, record, state.Revision, true); err == nil {
 				t.Fatal("accepted invalid alert")
 			}
 		}

@@ -255,7 +255,10 @@ func TestActionDispatchFencedAcrossOverlappingRemovalAndShutdown(t *testing.T) {
 			release := func() { once.Do(func() { close(gate) }) }
 			t.Cleanup(release)
 			var emitted atomic.Int32
-			registry.emit = func(string, ActionSnapshot) {
+			registry.emit = func(_ string, snapshot ActionSnapshot) {
+				if scenario == "timeout then service stop" && (!snapshot.Terminal || snapshot.Event.Type != "unknown") {
+					t.Errorf("observation timeout reported an unproved outcome: %+v", snapshot)
+				}
 				close(dispatching)
 				<-gate
 				emitted.Add(1)
