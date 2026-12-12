@@ -145,8 +145,8 @@ func (catalog *estateInventoryCatalog) bindsScope(kind, provider, authority stri
 	return stamp == catalog.stamp && provider == catalog.catalog.Provider && authority == catalog.authorities[kind].Authority
 }
 
-// Requalify every scope the tour did not visit. A descriptor is sufficient to
-// check grants; do not expand partitions or call ScopeValues outside the tour.
+// Requalify every scope the tour did not visit against current grants and
+// discovered domains. Share the tour's bounded discovery; do not walk new tuples.
 func (c *controller) requalifyEstateInventoryScopes(ctx context.Context, plan *estateInventoryPlan, builder *estateInventoryPlanBuilder) error {
 	if len(builder.held) == 0 {
 		return nil
@@ -166,7 +166,7 @@ func (c *controller) requalifyEstateInventoryScopes(ctx context.Context, plan *e
 		var clauses []estateInventoryClause
 		if ok && (rules == nil || rule != nil) && !typ.emptyPartition() {
 			var err error
-			clauses, _, err = estateInventoryClauses(ctx, typ)
+			clauses, _, err = c.estateInventoryClauses(ctx, builder, typ)
 			if err != nil {
 				return err
 			}
@@ -179,7 +179,7 @@ func (c *controller) requalifyEstateInventoryScopes(ctx context.Context, plan *e
 
 func (plan *estateInventoryPlan) requalifyRetainedScopes(scopes []*inventorySearchScope, typ estateInventoryType, clauses []estateInventoryClause) {
 	for _, scope := range scopes {
-		if !typ.supportsScope(scope.representation, scope.key.kindName, scope.shape, scope.query, clauses, false) {
+		if !typ.supportsScope(scope.representation, scope.key.kindName, scope.shape, scope.query, clauses) {
 			plan.retireScope(scope)
 		}
 	}
@@ -188,7 +188,7 @@ func (plan *estateInventoryPlan) requalifyRetainedScopes(scopes []*inventorySear
 func (c *controller) requalifyEstateInventoryJobs(ctx context.Context, plan *estateInventoryPlan, pluginID string, held estateInventoryHeldScopes, typ estateInventoryType, clauses []estateInventoryClause) {
 	for _, job := range held.jobs {
 		scope, target := job.scope, job.scope.resolved.Target
-		if !typ.supportsScope(target.Representation, scope.kindName, scope.shape, target.Scope, clauses, true) {
+		if !typ.supportsScope(target.Representation, scope.kindName, scope.shape, target.Scope, clauses) {
 			plan.invalidJobs = append(plan.invalidJobs, job)
 			continue
 		}
@@ -205,10 +205,12 @@ func (c *controller) requalifyEstateInventoryJobs(ctx context.Context, plan *est
 	}
 }
 
-func (typ estateInventoryType) supportsScope(representation, kindName string, shape inventorySearchShape, scope resourcev2.QueryScope, clauses []estateInventoryClause, running bool) bool {
+// A failed or limited discovery cannot withdraw a previously admitted scope.
+// New work still needs an available selector, and each page rechecks admission.
+func (typ estateInventoryType) supportsScope(representation, kindName string, shape inventorySearchShape, scope resourcev2.QueryScope, clauses []estateInventoryClause) bool {
 	return len(clauses) != 0 && representation == typ.representation && kindName == typ.kindName &&
 		slices.Equal(shape.identities, typ.descriptor.IdentityDimensions) && resourcev2.ValidateScope(scope, typ.descriptor.QueryDimensions) == nil &&
-		estateInventoryAcceptsScope(clauses, scope, running)
+		estateInventoryAcceptsScope(clauses, scope, false)
 }
 
 func (plan *estateInventoryPlan) retireScope(scope *inventorySearchScope) {

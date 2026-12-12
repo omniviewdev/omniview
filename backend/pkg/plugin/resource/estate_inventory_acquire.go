@@ -393,14 +393,12 @@ func (c *controller) planEstateInventoryType(ctx context.Context, plan *estateIn
 		plan.retireKind(prior)
 		return nil
 	}
-	clauses, partial, err := estateInventoryClauses(ctx, typ)
+	clauses, coverage, err := c.estateInventoryClauses(ctx, builder, typ)
 	if err != nil {
 		return err
 	}
-	plan.partial += partial
-	if err = c.discoverEstateInventoryClauses(ctx, plan, builder, typ, clauses); err != nil {
-		return err
-	}
+	plan.partial += coverage.partial
+	plan.denied += coverage.denied
 	plan.requalifyRetainedScopes(prior, typ, clauses)
 	if len(clauses) == 0 {
 		plan.partial++
@@ -473,16 +471,18 @@ type estateInventoryAxis struct {
 	limited bool // Omitted values are not evidence of withdrawal.
 }
 
-func estateInventoryClauses(ctx context.Context, typ estateInventoryType) ([]estateInventoryClause, int, error) {
+type estateInventoryClauseCoverage struct{ partial, denied int }
+
+func (c *controller) estateInventoryClauses(ctx context.Context, builder *estateInventoryPlanBuilder, typ estateInventoryType) ([]estateInventoryClause, estateInventoryClauseCoverage, error) {
 	var clauses []estateInventoryClause
-	partial := 0
+	var coverage estateInventoryClauseCoverage
 	for _, enum := range typ.descriptor.Capabilities {
 		if enum.Operation != resourcev2.OperationEnumerate {
 			continue
 		}
 		enumScope, _, err := typ.qualifyScope(ctx, typ.binding, enum.Scope, false)
 		if err != nil {
-			return nil, 0, err
+			return nil, coverage, err
 		}
 		if enumScope == nil {
 			continue
@@ -490,13 +490,14 @@ func estateInventoryClauses(ctx context.Context, typ estateInventoryType) ([]est
 		var covered bool
 		clauses, covered, err = typ.appendEstateInventoryClauses(ctx, enumScope, clauses)
 		if err != nil {
-			return nil, 0, err
+			return nil, coverage, err
 		}
 		if !covered {
-			partial++
+			coverage.partial++
 		}
 	}
-	return clauses, partial, nil
+	coverage, err := c.discoverEstateInventoryClauses(ctx, builder, typ, clauses, coverage)
+	return clauses, coverage, err
 }
 
 func (typ estateInventoryType) appendEstateInventoryClauses(ctx context.Context, enumScope resourcev2.QueryScope, clauses []estateInventoryClause) ([]estateInventoryClause, bool, error) {
@@ -523,20 +524,20 @@ func (typ estateInventoryType) appendEstateInventoryClauses(ctx context.Context,
 	return clauses, covered, nil
 }
 
-func (c *controller) discoverEstateInventoryClauses(ctx context.Context, plan *estateInventoryPlan, builder *estateInventoryPlanBuilder, typ estateInventoryType, clauses []estateInventoryClause) error {
+func (c *controller) discoverEstateInventoryClauses(ctx context.Context, builder *estateInventoryPlanBuilder, typ estateInventoryType, clauses []estateInventoryClause, coverage estateInventoryClauseCoverage) (estateInventoryClauseCoverage, error) {
 	for i := range clauses {
 		clause := &clauses[i]
 		if err := c.discoverEstateInventoryAxes(ctx, builder, typ, clause); err != nil {
-			return err
+			return coverage, err
 		}
 		switch {
 		case clause.denied:
-			plan.denied++
+			coverage.denied++
 		case clause.blocked || slices.ContainsFunc(clause.axes, func(axis estateInventoryAxis) bool { return axis.limited }):
-			plan.partial++
+			coverage.partial++
 		}
 	}
-	return nil
+	return coverage, nil
 }
 
 // Qualify the policy against an Enumerate grant or the resulting selector
@@ -794,7 +795,15 @@ func (c *controller) discoverEstateInventoryValues(ctx context.Context, builder 
 	// A stalled dimension cannot monopolize setup or discard independent kinds.
 	timeout := estateInventoryScopeTimeout
 	if deadline, ok := ctx.Deadline(); ok {
-		timeout = min(timeout, time.Until(deadline)/estateInventoryScopeTimeDivisor)
+		remaining := time.Until(deadline)
+		if remaining <= estateInventoryBackoff {
+			// Keep time to apply confirmed withdrawals. An unchecked axis
+			// does not contradict a previously admitted scope.
+			var unavailable estateInventoryValues
+			unavailable.err = context.DeadlineExceeded
+			return unavailable
+		}
+		timeout = min(timeout, remaining/estateInventoryScopeTimeDivisor)
 	}
 	scopeCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

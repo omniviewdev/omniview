@@ -206,7 +206,7 @@ func (s *EstateInventory) completePlanLocked(batch *estateInventoryBatch, result
 }
 
 func (s *EstateInventory) reconcilePlanLocked(batch *estateInventoryBatch, plan *estateInventoryPlan, now time.Time) {
-	s.retirePlanScopesLocked(batch, plan)
+	s.retirePlanScopesLocked(batch, plan.retired)
 	if len(plan.invalidJobs) == 0 {
 		return
 	}
@@ -229,11 +229,11 @@ func (s *EstateInventory) reconcilePlanLocked(batch *estateInventoryBatch, plan 
 	}
 }
 
-func (s *EstateInventory) retirePlanScopesLocked(batch *estateInventoryBatch, plan *estateInventoryPlan) {
-	if len(plan.retired) != 0 {
+func (s *EstateInventory) retirePlanScopesLocked(batch *estateInventoryBatch, retired map[*inventorySearchScope]struct{}) {
+	if len(retired) != 0 {
 		s.dropBatchScopesLocked(batch, func(scope *inventorySearchScope) bool {
-			_, retired := plan.retired[scope]
-			return retired
+			_, drop := retired[scope]
+			return drop
 		})
 	}
 }
@@ -244,8 +244,7 @@ func (s *EstateInventory) installPlanLocked(batch *estateInventoryBatch, plan *e
 	if changed && previous.stamp == plan.catalog.stamp && plan.catalog.fingerprinted {
 		// Equal revisions do not attest to this owner's descriptor shape.
 		s.revokeBatchLocked(batch)
-	} else {
-		s.retirePlanScopesLocked(batch, plan)
+		plan.retired = nil
 	}
 	if !changed && (batch.typeTurn.remaining != 0 || batch.cold.pending()) {
 		plan.partial += batch.partial
@@ -279,6 +278,7 @@ func (s *EstateInventory) installPlanLocked(batch *estateInventoryBatch, plan *e
 }
 
 func (s *EstateInventory) replaceScopesLocked(batch *estateInventoryBatch, plan estateInventoryPlan) {
+	s.retirePlanScopesLocked(batch, plan.retired)
 	var old map[estateInventoryScopeKey]*estateInventoryJob
 	if len(batch.jobs) != 0 {
 		old = make(map[estateInventoryScopeKey]*estateInventoryJob, len(batch.jobs))

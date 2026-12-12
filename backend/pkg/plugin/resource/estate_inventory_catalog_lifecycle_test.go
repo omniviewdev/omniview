@@ -93,24 +93,17 @@ func TestEstateInventoryCatalogDiscoversAndWithdrawsTypes(t *testing.T) {
 }
 
 func TestEstateInventoryUnfingerprintedCheckKeepsOnlyQualifiedCursors(t *testing.T) {
+	t.Run("Get grant", func(t *testing.T) { testUnfingerprintedCheckKeepsOnlyQualifiedCursors(t, false) })
+	t.Run("discovered partition", func(t *testing.T) { testUnfingerprintedCheckKeepsOnlyQualifiedCursors(t, true) })
+}
+
+func testUnfingerprintedCheckKeepsOnlyQualifiedCursors(t *testing.T, discover bool) {
+	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		const kept, revoked = "dynamic::Kept", "dynamic::Revoked"
 		const pages, latency = 4, 6 * time.Second
 		ctrl, provider := estateTestProvider(t, "route")
-		catalog := canonicalTestCatalog(estateTestPlugin, kept)
-		catalog.Types[0].Description = strings.Repeat("x", inventoryCatalogProofBytes+1)
-		catalog.Types = append(catalog.Types, canonicalTestCatalog(estateTestPlugin, revoked).Types[0])
-		withdrawn := catalogWithoutInventoryGet(catalog, 1)
-		var checked atomic.Bool
-		provider.CatalogFunc = func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-			if req.Refresh {
-				checked.Store(true)
-			}
-			if checked.Load() {
-				return withdrawn, nil
-			}
-			return catalog, nil
-		}
+		checked := unfingerprintedCursorCatalog(provider, kept, revoked, discover)
 		var keptStarts, revokedCalls, revokedAfterCheck atomic.Int32
 		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			page := estateTestCursor(t, req)
@@ -142,12 +135,44 @@ func TestEstateInventoryUnfingerprintedCheckKeepsOnlyQualifiedCursors(t *testing
 		require.True(t, checked.Load())
 		require.EqualValues(t, 1, keptStarts.Load(), "a still-qualified scan must not restart")
 		require.Positive(t, revokedCalls.Load(), "the revoked kind must have started a scan")
-		require.Zero(t, revokedAfterCheck.Load(), "withdrawing Get must stop its cursor")
+		require.Zero(t, revokedAfterCheck.Load(), "withdrawing the selector must stop its cursor")
 		search := NewObservedResourceSearch(ctrl, owner)
 		tail, dropped := kept+"-"+strconv.Itoa(pages-1), revoked+"-0"
 		require.Len(t, searchObserved(t, search, tail, ObservedResourceScope{ID: tail}).Hits, 1)
 		require.Empty(t, searchObserved(t, search, dropped, ObservedResourceScope{ID: dropped}).Hits)
 	})
+}
+
+func unfingerprintedCursorCatalog(provider *mockProvider, kept, revoked string, discover bool) *atomic.Bool {
+	catalog := canonicalTestCatalog(estateTestPlugin, kept)
+	catalog.Types[0].Description = strings.Repeat("x", inventoryCatalogProofBytes+1)
+	catalog.Types = append(catalog.Types, canonicalTestCatalog(estateTestPlugin, revoked).Types[0])
+	var checked atomic.Bool
+	var withdrawn resourcev2.Catalog
+	if discover {
+		namespace := []resourcev2.Dimension{{Name: "namespace"}}
+		scope := resourcev2.QueryScope{catalogInventoryAny("namespace")}
+		catalog.Types[1] = catalogInventoryType(revoked, namespace, namespace, scope, scope)
+		withdrawn = catalog
+		provider.ScopeValuesFunc = func(context.Context, resourcev2.AccessRoute, string) ([]string, error) {
+			if checked.Load() {
+				return nil, nil
+			}
+			return []string{"team"}, nil
+		}
+	} else {
+		withdrawn = catalogWithoutInventoryGet(catalog, 1)
+	}
+	provider.CatalogFunc = func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		if req.Refresh {
+			checked.Store(true)
+		}
+		if checked.Load() {
+			return withdrawn, nil
+		}
+		return catalog, nil
+	}
+	return &checked
 }
 
 func TestEstateInventoryCatalogCheckFailureKeepsCursorRunnable(t *testing.T) {
