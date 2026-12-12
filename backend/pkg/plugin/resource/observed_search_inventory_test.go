@@ -333,83 +333,86 @@ func TestInventoryProofNativeMutationFencesLaterCursorPages(t *testing.T) {
 
 func TestInventoryProofInFlightPageCannotSurviveRevocation(t *testing.T) {
 	for _, reason := range []string{"disable", "profile", "policy"} {
-		t.Run(reason, func(t *testing.T) {
-			ctrl, _, provider, target := sourceTestFixture(t)
-			window := invocation.NewScope(invocation.TrustedUI)
-			ctx := window.Context(t.Context())
-			var denied atomic.Bool
-			ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, operation string, selected invocation.Target) error {
-				if denied.Load() && principal == window.Principal() && operation == inventoryAttachOperation &&
-					selected.Provider == "p1" && selected.Connection == target.Target.Route.Connection && selected.ResourceType == target.Target.Type &&
-					selected.Scope["query-scope"] == encodeInvocationQueryScope(target.Target.Scope) {
-					return resourcev2.NewError("FORBIDDEN", "Inventory scope revoked.")
-				}
-				return nil
-			}))
-			old := sourceTestRecord(target.Target, "old-cart", "old")
-			late := sourceTestRecord(target.Target, "late-cart", "late")
-			run := inventoryProofStart(t, ctrl, window, target, 1)
-			defer run.Close()
-			entered, release := make(chan struct{}), make(chan struct{})
-			releaseProvider := sync.OnceFunc(func() { close(release) })
-			defer releaseProvider()
-			cursor := "next"
-			provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
-				if req.Cursor == nil {
-					page := observedEvidencePage(old)
-					page.NextCursor = &cursor
-					return page, nil
-				}
-				close(entered)
-				<-release
-				return observedEvidencePage(late), nil
-			}
-			page, _ := inventoryProofRead(t, run, ctrl, window, target, nil)
-			done := make(chan error, 1)
-			go func() {
-				_, _, err := ctrl.enumerateInventory(ctx, "p1", HostEnumerateRequest{
-					TargetID: target.TargetID, Request: resourcev2.EnumerateRequest{Target: target.Target, PageSize: 16, Cursor: page.NextCursor},
-				}, run)
-				done <- err
-			}()
-			deadline := time.NewTimer(time.Second)
-			defer deadline.Stop()
-			select {
-			case <-entered:
-			case err := <-done:
-				t.Fatalf("continuation exited before provider dispatch: %v", err)
-			case <-deadline.C:
-				t.Fatal("continuation did not reach the provider")
-			}
-			var retired bool
-			var resetErr error
-			switch reason {
-			case "disable":
-				retired = ctrl.setInventorySearchEpoch(window.Principal(), 1, false)
-			case "profile":
-				resetErr = ctrl.invalidateProfileRoutes("p1", []string{target.Target.Route.Connection})
-			case "policy":
-				denied.Store(true)
-			}
-			releaseProvider()
-			select {
-			case err := <-done:
-				require.Error(t, err)
-			case <-deadline.C:
-				t.Fatal("continuation did not return after revocation")
-			}
-			require.NoError(t, resetErr)
-			if reason == "disable" {
-				require.True(t, retired)
-				require.False(t, ctrl.setInventorySearchEpoch(window.Principal(), 1, true), "a retired policy epoch cannot restart")
-			}
-			denied.Store(false)
-			require.Equal(t, inventoryRetainedCoverage{Partial: true}, run.Coverage())
-			service := NewObservedResourceSearch(ctrl, window)
-			require.Empty(t, searchObserved(t, service, "old-cart", ObservedResourceScope{ID: "old-cart"}).Hits)
-			require.Empty(t, searchObserved(t, service, "late-cart", ObservedResourceScope{ID: "late-cart"}).Hits)
-		})
+		t.Run(reason, func(t *testing.T) { testInventoryProofInFlightPageRevocation(t, reason) })
 	}
+}
+
+func testInventoryProofInFlightPageRevocation(t *testing.T, reason string) {
+	t.Helper()
+	ctrl, _, provider, target := sourceTestFixture(t)
+	window := invocation.NewScope(invocation.TrustedUI)
+	ctx := window.Context(t.Context())
+	var denied atomic.Bool
+	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, operation string, selected invocation.Target) error {
+		if denied.Load() && principal == window.Principal() && operation == inventoryAttachOperation &&
+			selected.Provider == "p1" && selected.Connection == target.Target.Route.Connection && selected.ResourceType == target.Target.Type &&
+			selected.Scope["query-scope"] == encodeInvocationQueryScope(target.Target.Scope) {
+			return resourcev2.NewError("FORBIDDEN", "Inventory scope revoked.")
+		}
+		return nil
+	}))
+	old := sourceTestRecord(target.Target, "old-cart", "old")
+	late := sourceTestRecord(target.Target, "late-cart", "late")
+	run := inventoryProofStart(t, ctrl, window, target, 1)
+	defer run.Close()
+	entered, release := make(chan struct{}), make(chan struct{})
+	releaseProvider := sync.OnceFunc(func() { close(release) })
+	defer releaseProvider()
+	cursor := "next"
+	provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		if req.Cursor == nil {
+			page := observedEvidencePage(old)
+			page.NextCursor = &cursor
+			return page, nil
+		}
+		close(entered)
+		<-release
+		return observedEvidencePage(late), nil
+	}
+	page, _ := inventoryProofRead(t, run, ctrl, window, target, nil)
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := ctrl.enumerateInventory(ctx, "p1", HostEnumerateRequest{
+			TargetID: target.TargetID, Request: resourcev2.EnumerateRequest{Target: target.Target, PageSize: 16, Cursor: page.NextCursor},
+		}, run)
+		done <- err
+	}()
+	deadline := time.NewTimer(time.Second)
+	defer deadline.Stop()
+	select {
+	case <-entered:
+	case err := <-done:
+		t.Fatalf("continuation exited before provider dispatch: %v", err)
+	case <-deadline.C:
+		t.Fatal("continuation did not reach the provider")
+	}
+	var retired bool
+	var resetErr error
+	switch reason {
+	case "disable":
+		retired = ctrl.setInventorySearchEpoch(window.Principal(), 1, false)
+	case "profile":
+		resetErr = ctrl.invalidateProfileRoutes("p1", []string{target.Target.Route.Connection})
+	case "policy":
+		denied.Store(true)
+	}
+	releaseProvider()
+	select {
+	case err := <-done:
+		require.Error(t, err)
+	case <-deadline.C:
+		t.Fatal("continuation did not return after revocation")
+	}
+	require.NoError(t, resetErr)
+	if reason == "disable" {
+		require.True(t, retired)
+		require.False(t, ctrl.setInventorySearchEpoch(window.Principal(), 1, true), "a retired policy epoch cannot restart")
+	}
+	denied.Store(false)
+	require.Equal(t, inventoryRetainedCoverage{Partial: true}, run.Coverage())
+	service := NewObservedResourceSearch(ctrl, window)
+	require.Empty(t, searchObserved(t, service, "old-cart", ObservedResourceScope{ID: "old-cart"}).Hits)
+	require.Empty(t, searchObserved(t, service, "late-cart", ObservedResourceScope{ID: "late-cart"}).Hits)
 }
 
 func TestInventoryProofClaimsOnlyRetainedRowsAcrossRefreshes(t *testing.T) {

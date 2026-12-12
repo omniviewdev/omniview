@@ -253,18 +253,7 @@ func (snap *observedSearchCandidates) rankInventory(ctx context.Context, q names
 		if err != nil {
 			return err
 		}
-		for id, entry := range snap.inventory {
-			if err = ctx.Err(); err != nil {
-				return err
-			}
-			entry.retained, err = read.Coverage(id, 0)
-			if err != nil {
-				return err
-			}
-			snap.inventory[id] = entry
-		}
-		snap.coverageRead = true
-		return nil
+		return snap.readInventoryCoverage(ctx, read)
 	})
 	if err != nil {
 		out.Incomplete = true
@@ -273,6 +262,22 @@ func (snap *observedSearchCandidates) rankInventory(ctx context.Context, q names
 	out.NameWordCount = result.NameWordCount
 	out.Incomplete = out.Incomplete || result.Limited || provisional
 	return result.Hits, true
+}
+
+func (snap *observedSearchCandidates) readInventoryCoverage(ctx context.Context, read *namesearch.DiskRead) error {
+	for id, entry := range snap.inventory {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		retained, err := read.Coverage(id, 0)
+		if err != nil {
+			return err
+		}
+		entry.retained = retained
+		snap.inventory[id] = entry
+	}
+	snap.coverageRead = true
+	return nil
 }
 
 func inventoryObservedHit(scope *inventorySearchScope, row *namesearch.DiskRow, tier string) ObservedResourceHit {

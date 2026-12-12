@@ -392,40 +392,44 @@ func (s *DiskStore) pruneDiskExpiry(ctx context.Context, cutoff uint64, limit in
 		if n == 0 {
 			return errDiskNoChange
 		}
-		if n > 1 {
-			defer s.compact.reset()
-		}
-		parts, retired := tx.Bucket(diskPartitions), tx.Bucket(diskRetired)
-		var last diskWriter
-		var part *bolt.Bucket
-		var live bool
-		flush := func() error {
-			if err := last.flushCompact(ctx); err != nil {
-				return err
-			}
-			// A retired partition stays charged until its final reclaim.
-			if live {
-				return s.changePartitionBudget(tx, part, last.budgetDelta)
-			}
-			return nil
-		}
-		for _, hit := range rows[:n] {
-			if last.partition != hit.partition {
-				if err := flush(); err != nil {
-					return err
-				}
-				key := diskNumber(hit.partition)
-				part, live = parts.Bucket(key[:]), retired.Get(key[:]) == nil
-				last = newDiskWriter(tx, part, hit.partition)
-				if n > 1 {
-					last.compact = &s.compact
-				}
-			}
-			if err := last.reapRow(hit.row, true); err != nil {
-				return err
-			}
-		}
-		return flush()
+		return s.reapExpiredRows(ctx, tx, rows[:n])
 	})
 	return n, err
+}
+
+func (s *DiskStore) reapExpiredRows(ctx context.Context, tx *bolt.Tx, rows []diskExpiredRow) error {
+	var compact *diskCompactBatch
+	if len(rows) > 1 {
+		compact = &s.compact
+		defer compact.reset()
+	}
+	parts, retired := tx.Bucket(diskPartitions), tx.Bucket(diskRetired)
+	var last diskWriter
+	var part *bolt.Bucket
+	var live bool
+	flush := func() error {
+		if err := last.flushCompact(ctx); err != nil {
+			return err
+		}
+		// A retired partition stays charged until its final reclaim.
+		if live {
+			return s.changePartitionBudget(tx, part, last.budgetDelta)
+		}
+		return nil
+	}
+	for _, hit := range rows {
+		if last.partition != hit.partition {
+			if err := flush(); err != nil {
+				return err
+			}
+			key := diskNumber(hit.partition)
+			part, live = parts.Bucket(key[:]), retired.Get(key[:]) == nil
+			last = newDiskWriter(tx, part, hit.partition)
+			last.compact = compact
+		}
+		if err := last.reapRow(hit.row, true); err != nil {
+			return err
+		}
+	}
+	return flush()
 }

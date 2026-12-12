@@ -105,6 +105,8 @@ func (s *DiskStore) WritePage(ctx context.Context, partition uint64, rows []Disk
 		}
 		rejected = rejected || batch.rejected
 		switch {
+		case err == nil:
+			report.addCommittedBatch(&batch)
 		case errors.Is(err, ErrDiskQuota), errors.Is(err, ErrDiskOwnerQuota):
 			if errors.Is(err, ErrDiskOwnerQuota) {
 				ownerQuota = true
@@ -115,19 +117,9 @@ func (s *DiskStore) WritePage(ctx context.Context, partition uint64, rows []Disk
 				batch.processed = len(rows)
 			}
 			report.Omitted += batch.processed
-		case err != nil:
+		default:
 			report.Omitted += len(rows)
 			return report, err
-		default:
-			report.Admitted += batch.admitted
-			report.Omitted += batch.processed - batch.admitted
-			report.Replaced = report.Replaced || batch.replaced
-			if batch.admitted != 0 {
-				report.Revision = batch.revision
-				for i, bits := range batch.included {
-					report.included[i] |= bits
-				}
-			}
 		}
 		rows = rows[batch.processed:]
 	}
@@ -142,6 +134,19 @@ type diskBatch struct {
 	retained            diskRetention
 	revision            uint64
 	included            diskPageBits
+}
+
+func (a *DiskAdmission) addCommittedBatch(batch *diskBatch) {
+	a.Admitted += batch.admitted
+	a.Omitted += batch.processed - batch.admitted
+	a.Replaced = a.Replaced || batch.replaced
+	if batch.admitted == 0 {
+		return
+	}
+	a.Revision = batch.revision
+	for i, bits := range batch.included {
+		a.included[i] |= bits
+	}
 }
 
 type diskRetention struct {
