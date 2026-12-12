@@ -1,5 +1,6 @@
-import { actionNumberToken } from '../../action/catalogJSON';
-import { assertActivityProposals } from '../../activity/proposals';
+// The transport corpus loads this file directly with Node.
+import { actionNumberToken } from '../../action/catalogJSON.ts';
+import { assertActivityProposals } from '../../activity/proposals.ts';
 import type { ActivityPresentation } from '../../activity/types';
 import type { ActionRequest } from './domain';
 
