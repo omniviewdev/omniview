@@ -59,7 +59,9 @@ type diskWriter struct {
 	expiry      *bolt.Bucket
 	compact     *diskCompactBatch
 	postCursor  *bolt.Cursor
+	identityCur *bolt.Cursor
 	postKey     []byte
+	identityKey []byte
 	withdraw    diskPostingEntry
 	budgetDelta int64
 	publish     diskPostingEntry
@@ -310,6 +312,7 @@ func (w *diskWriter) changeRanked(key []byte, add bool) error {
 type diskUpsert struct {
 	oldRowID uint64
 	row      DiskRow
+	identity []byte // Borrows the writer's key scratch until this plan is applied.
 	rowID    uint64
 	size     int
 	oldSize  int
@@ -331,7 +334,8 @@ func (w *diskWriter) planUpsert(input *DiskRow, now time.Time) (diskUpsert, bool
 	if size > diskRowMaxBytes {
 		return plan, false, nil
 	}
-	rowID, raw, err := w.byIdentity(input.Identity)
+	plan.identity = w.identityBytes(input.Identity)
+	rowID, raw, err := w.byIdentity(plan.identity)
 	if err != nil {
 		return plan, false, err
 	}
@@ -347,6 +351,9 @@ func (w *diskWriter) planUpsert(input *DiskRow, now time.Time) (diskUpsert, bool
 		plan.proof.handle, err = uuid.NewRandom()
 		if err != nil {
 			return plan, false, err
+		}
+		if plan.replace && plan.proof.handle == plan.previous.handle {
+			return plan, false, errDiskHandleCollision
 		}
 		plan.row.Document.ID = plan.proof.handle.String()
 	}
@@ -399,7 +406,7 @@ func (w *diskWriter) upsert(p *diskUpsert) error {
 		}
 	}
 	if p.replace {
-		if err := w.erase(p.oldRowID, p.row.Identity, p.previous, p.oldSize); err != nil {
+		if err := w.erase(p.oldRowID, p.identity, p.previous, p.oldSize); err != nil {
 			return err
 		}
 	}
@@ -436,11 +443,10 @@ func (w *diskWriter) allocateRow(p *diskUpsert) (uint64, error) {
 		return 0, seqErr
 	}
 	id := diskNumber(rowID)
-	if err := w.identity.Put([]byte(p.row.Identity), id[:]); err != nil {
+	if err := w.identity.Put(p.identity, id[:]); err != nil {
 		return 0, err
 	}
-	loc := diskLocation(w.partition, rowID)
-	if err := w.handles.Put(p.proof.handle[:], loc[:]); err != nil {
+	if err := putDiskHandle(w.handles, p.proof.handle, w.partition, rowID); err != nil {
 		return 0, err
 	}
 	return rowID, nil
@@ -471,14 +477,14 @@ func (w *diskWriter) removeDeadline(rowID uint64, proof diskProof) error {
 	return w.changeDiskCoverage(proof, -1)
 }
 
-func (w *diskWriter) erase(rowID uint64, identity string, proof diskProof, size int) error {
+func (w *diskWriter) erase(rowID uint64, identity []byte, proof diskProof, size int) error {
 	if err := w.removeDeadline(rowID, proof); err != nil {
 		return err
 	}
-	if err := w.handles.Delete(proof.handle[:]); err != nil {
+	if err := deleteDiskHandle(w.handles, proof.handle); err != nil {
 		return err
 	}
-	if err := w.identity.Delete([]byte(identity)); err != nil {
+	if err := w.identity.Delete(identity); err != nil {
 		return err
 	}
 	w.budgetDelta -= diskRowBudget(size, len(identity))
@@ -486,9 +492,17 @@ func (w *diskWriter) erase(rowID uint64, identity string, proof diskProof, size 
 	return w.rows.Delete(key[:])
 }
 
-func (w *diskWriter) byIdentity(identity string) (uint64, []byte, error) {
-	id := w.identity.Get([]byte(identity))
-	if id == nil {
+func (w *diskWriter) identityBytes(identity string) []byte {
+	w.identityKey = append(w.identityKey[:0], identity...)
+	return w.identityKey
+}
+
+func (w *diskWriter) byIdentity(key []byte) (uint64, []byte, error) {
+	if w.identityCur == nil {
+		w.identityCur = w.identity.Cursor()
+	}
+	found, id := w.identityCur.Seek(key)
+	if id == nil || !bytes.Equal(found, key) {
 		return 0, nil, nil
 	}
 	if len(id) != diskRowKeyBytes {

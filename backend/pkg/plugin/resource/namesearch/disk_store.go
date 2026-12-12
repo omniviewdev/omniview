@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/google/uuid"
 	bolt "go.etcd.io/bbolt"
 	bolterrors "go.etcd.io/bbolt/errors"
 	"golang.org/x/sync/semaphore"
@@ -177,7 +176,11 @@ func (s *DiskStore) Close() error {
 func (s *DiskStore) update(ctx context.Context, cleanup bool, apply func(*bolt.Tx) error) error {
 	select {
 	case s.writer <- struct{}{}:
-		defer func() { <-s.writer }()
+		defer func() {
+			// Expiry cleanup can flush several partitions in one transaction.
+			s.compact.values = s.compact.values[:0]
+			<-s.writer
+		}()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -394,23 +397,10 @@ func (r *DiskRead) Handle(handle string) (uint64, uint64, DiskRow, bool, error) 
 	if !ok {
 		return 0, 0, empty, false, nil
 	}
-	loc := r.handles.Get(id[:])
-	if loc == nil {
-		return 0, 0, empty, false, nil
+	partition, row, found, err := diskHandleLocation(r.handles, id)
+	if err != nil || !found {
+		return 0, 0, empty, false, err
 	}
-	if len(loc) != diskLocationBytes {
-		return 0, 0, empty, false, errDiskSchema
-	}
-	partition, row := binary.BigEndian.Uint64(loc), binary.BigEndian.Uint64(loc[diskRowKeyBytes:])
 	proof, found, err := r.Row(partition, row)
 	return partition, row, proof, found, err
-}
-
-func parseDiskHandle(handle string) (uuid.UUID, bool) {
-	const uuidTextLength = 36
-	if len(handle) != uuidTextLength {
-		return uuid.Nil, false
-	}
-	id, err := uuid.Parse(handle)
-	return id, err == nil && id.String() == handle
 }

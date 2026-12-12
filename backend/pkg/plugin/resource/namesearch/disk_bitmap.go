@@ -27,6 +27,8 @@ const (
 
 	diskCompactRetainedEdits = 16 * 1024
 	diskCompactRetainedKeys  = 2048
+	diskCompactInitialSlab   = 4 << 10
+	diskCompactValueSlab     = 128 << 10
 )
 
 type diskCompactBlock struct {
@@ -48,6 +50,16 @@ type diskCompactBatch struct {
 	edits   []diskCompactEdit
 	textIDs map[string]uint64
 	texts   []string
+	values  []byte // Published slices stay valid until the write transaction ends.
+}
+
+func (b *diskCompactBatch) valueScratch() []byte {
+	if cap(b.values)-len(b.values) < diskCompactValueBytes {
+		const growthFactor = 2
+		capacity := min(diskCompactValueSlab, max(diskCompactInitialSlab, growthFactor*cap(b.values)))
+		b.values = make([]byte, 0, capacity)
+	}
+	return b.values[len(b.values):]
 }
 
 func (b *diskCompactBatch) reset() {
@@ -159,7 +171,12 @@ func (w *diskWriter) applyCompact(key []byte, edits []diskCompactEdit, head uint
 		}
 	}
 	var scratch [diskCompactValueBytes]byte
-	nextRaw := encodeDiskCompact(scratch[:0], &next)
+	dst := scratch[:0]
+	batch := w.compact
+	if batch != nil {
+		dst = batch.valueScratch()
+	}
+	nextRaw := encodeDiskCompact(dst, &next)
 	if bytes.Equal(previousRaw, nextRaw) {
 		return nil
 	}
@@ -168,6 +185,11 @@ func (w *diskWriter) applyCompact(key []byte, edits []diskCompactEdit, head uint
 		return cursor.Delete()
 	}
 	// bbolt borrows the value until commit, but clones the key.
+	if batch != nil {
+		start := len(batch.values)
+		batch.values = batch.values[:start+len(nextRaw)]
+		return w.postings.Put(key, batch.values[start:])
+	}
 	return w.postings.Put(key, bytes.Clone(nextRaw))
 }
 

@@ -110,7 +110,7 @@ func (s *DiskStore) deleteDiskBatch(ctx context.Context, remove []DiskDeletion) 
 }
 
 func (w *diskWriter) deleteIdentity(del DiskDeletion) (bool, error) {
-	row, raw, err := w.byIdentity(del.Identity)
+	row, raw, err := w.byIdentity(w.identityBytes(del.Identity))
 	if err != nil || raw == nil {
 		return false, err
 	}
@@ -137,14 +137,13 @@ func (s *DiskStore) DeleteHandle(ctx context.Context, handle string, revision ui
 	}
 	changed := false
 	err := s.update(ctx, true, func(tx *bolt.Tx) error {
-		loc := tx.Bucket(diskHandles).Get(id[:])
-		if loc == nil {
+		partition, row, found, lookupErr := diskHandleLocation(tx.Bucket(diskHandles), id)
+		if lookupErr != nil {
+			return lookupErr
+		}
+		if !found {
 			return errDiskNoChange
 		}
-		if len(loc) != diskLocationBytes {
-			return errDiskSchema
-		}
-		partition, row := binary.BigEndian.Uint64(loc), binary.BigEndian.Uint64(loc[diskRowKeyBytes:])
 		part := diskPartition(tx.Bucket(diskPartitions), tx.Bucket(diskRetired), partition)
 		if part == nil {
 			return errDiskNoChange
@@ -178,7 +177,7 @@ func (w *diskWriter) deleteRow(row uint64, data *DiskRow, proof diskProof, size 
 			return err
 		}
 	}
-	return w.erase(row, data.Identity, proof, size)
+	return w.erase(row, w.identityBytes(data.Identity), proof, size)
 }
 
 // RetirePartition atomically hides a partition from subsequent snapshots and
@@ -358,9 +357,9 @@ func (w *diskWriter) reapRow(row uint64, withPostings bool) error {
 	return w.deleteRow(row, &data, proof, len(raw))
 }
 
-func diskRowIdentity(raw []byte) string {
+func diskRowIdentity(raw []byte) []byte {
 	n := int(binary.BigEndian.Uint16(raw[diskRowLengthsAt:]))
-	return string(raw[diskRowTextAt : diskRowTextAt+n])
+	return raw[diskRowTextAt : diskRowTextAt+n]
 }
 
 type diskExpiredRow struct {
