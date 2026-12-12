@@ -10,8 +10,8 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// Cold coverage visits each supported identity tuple once for a stable catalog
-// and scope layout. Bound the tour separately from the number of live jobs.
+// Cold coverage walks the supported selectors for a stable catalog and scope
+// layout. Bound the tour separately from the number of live jobs.
 // Steady-state refresh still uses the ordinary rotating partition cursor.
 type estateInventoryColdCoverage struct {
 	remaining  int
@@ -76,8 +76,7 @@ func (c *controller) selectEstateInventoryColdScopes(ctx context.Context, plan *
 		return
 	}
 	layout := builder.coldScopeLayout(clauses)
-	continuing := layout == cursor.layout
-	if !continuing {
+	if layout != cursor.layout {
 		var walk estateInventoryPartitionCursor
 		cursor = estateInventoryColdCursor{layout: layout, walk: walk}
 	}
@@ -86,16 +85,13 @@ func (c *controller) selectEstateInventoryColdScopes(ctx context.Context, plan *
 	for i, left := range walk.left {
 		walk.left[i] -= min(left, walk.cursor.next[i])
 	}
+	// Overlapping selectors have independent Enumerate admission and coverage.
 	for attempt := 0; attempt < limit && plan.cold.remaining != 0 && ctx.Err() == nil; attempt++ {
 		scope := walk.next(clauses)
 		if scope == nil {
 			break
 		}
 		plan.cold.remaining--
-		// A matching grant is not evidence that its target was admitted.
-		if len(clauses) > 1 && typ.coldTargetCovered(plan, builder, scope, start, continuing) {
-			continue
-		}
 		c.addEstateInventoryTarget(ctx, plan, builder, typ, scope, start, nil)
 	}
 	if slices.ContainsFunc(walk.left, func(left uint64) bool { return left != 0 }) {
@@ -112,47 +108,8 @@ func (c *controller) selectEstateInventoryColdScopes(ctx context.Context, plan *
 	}
 }
 
-func (typ estateInventoryType) coldTargetCovered(plan *estateInventoryPlan, builder *estateInventoryPlanBuilder, scope resourcev2.QueryScope, start int, continuing bool) bool {
-	for _, prior := range plan.scopes[start:] {
-		if typ.coversColdScope(prior.resolved.Target.Scope, scope) {
-			return true
-		}
-	}
-	if !continuing {
-		return false
-	}
-	for _, prior := range builder.registered[typ.descriptor.Type] {
-		if prior.key.catalog == builder.catalog.stamp && typ.coversColdScope(prior.query, scope) && !slices.Contains(plan.retired, prior.planKey()) {
-			return true
-		}
-	}
-	return false
-}
-
-// Query-only filters are independent selectors, not identity partitions.
-func (typ estateInventoryType) coversColdScope(query, scope resourcev2.QueryScope) bool {
-	if len(query) != len(scope) {
-		return false
-	}
-	for i, want := range scope {
-		have := query[i]
-		switch {
-		case have.Dimension != want.Dimension:
-			return false
-		case typ.identity[i].Name == "":
-			if !sameEstateInventoryConstraint(have, want) {
-				return false
-			}
-		case !estateInventoryConstraintContains(have, want):
-			return false
-		}
-	}
-	return true
-}
-
-// A catalog identifies the fixed clauses. Also bind an offset to the sorted
-// discovery values, which can change without a catalog revision. Hash each
-// discovered dimension at most once per plan, not once per resource type.
+// A catalog identifies the fixed clauses. Bind an offset to the ordered
+// discovered axes as well, since discovery can change without a catalog revision.
 func (builder *estateInventoryPlanBuilder) coldScopeLayout(clauses []estateInventoryClause) [sha256.Size]byte {
 	h := sha256.New()
 	var number [8]byte
@@ -165,10 +122,19 @@ func (builder *estateInventoryPlanBuilder) coldScopeLayout(clauses []estateInven
 		_, _ = h.Write(binary.LittleEndian.AppendUint64(number[:0], shape))
 		for _, axis := range clause.axes {
 			dimension := clause.scope[axis.index]
-			if dimension.Match == resourcev2.ScopeAny {
-				digest := builder.coldValuesDigest(dimension.Dimension)
-				_, _ = h.Write(digest[:])
+			if dimension.Match != resourcev2.ScopeAny {
+				_, _ = h.Write([]byte{0})
+				continue
 			}
+			// Automatic discovery can only filter the leading empty value.
+			// Record its use per axis and share the rest of the digest by name.
+			marker := byte(1)
+			if len(axis.values) != 0 && axis.values[0] == "" {
+				marker++
+			}
+			_, _ = h.Write([]byte{marker})
+			digest := builder.coldValuesDigest(dimension.Dimension)
+			_, _ = h.Write(digest[:])
 		}
 	}
 	var result [sha256.Size]byte
@@ -181,7 +147,13 @@ func (builder *estateInventoryPlanBuilder) coldValuesDigest(dimension string) [s
 	if values.digest == ([sha256.Size]byte{}) {
 		h := sha256.New()
 		var number [8]byte
-		for _, value := range values.list {
+		_, _ = h.Write(binary.LittleEndian.AppendUint64(number[:0], uint64(len(dimension))))
+		_, _ = h.Write([]byte(dimension))
+		list := values.list
+		if len(list) != 0 && list[0] == "" {
+			list = list[1:]
+		}
+		for _, value := range list {
 			_, _ = h.Write(binary.LittleEndian.AppendUint64(number[:0], uint64(len(value))))
 			_, _ = h.Write([]byte(value))
 		}

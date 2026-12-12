@@ -13,45 +13,60 @@ type sourceSearchRefresh struct {
 	descriptor resourcev2.ResourceType
 }
 
+type catalogSearchRefresh struct {
+	admission   catalogAdmission
+	catalog     resourcev2.Catalog
+	stamp       observedSearchCatalog
+	resolutions map[string]AuthorityResolution
+}
+
 // A revision change ends search evidence even when it does not end source
 // continuity. Only existing live watches may take a replacement snapshot.
-func (sc *sourceCoordinator) refreshSearchCatalog(pluginID string, admission catalogAdmission, catalog resourcev2.Catalog, stamp observedSearchCatalog, resolutions map[string]AuthorityResolution) {
+func (sc *sourceCoordinator) refreshSearchCatalog(pluginID string, refresh *catalogSearchRefresh) {
 	sc.mu.Lock()
 	var sessions []*sourceSession
 	for _, s := range sc.sessions {
-		if s.pluginID == pluginID && s.target.Route.Connection == admission.epoch.Connection {
+		if s.pluginID == pluginID && s.target.Route.Connection == refresh.admission.epoch.Connection {
 			sessions = append(sessions, s)
 		}
 	}
 	sc.mu.Unlock()
 	for _, s := range sessions {
-		s.refreshSearchCatalog(admission, catalog, stamp, resolutions)
+		if sc.ctrl.guardCatalogAuthority(refresh.admission.generation.ctx, pluginID, refresh.admission, refresh.stamp) != nil {
+			return
+		}
+		s.refreshSearchCatalog(refresh)
 	}
 }
 
-func (s *sourceSession) refreshSearchCatalog(admission catalogAdmission, catalog resourcev2.Catalog, stamp observedSearchCatalog, resolutions map[string]AuthorityResolution) {
+func (s *sourceSession) refreshSearchCatalog(refresh *catalogSearchRefresh) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || s.searchOwner == nil || s.mode != resourcev2.SourceModeSnapshotAndUpdates || s.readBindingRetired ||
-		s.searchCatalog == stamp || captureCatalogAdmission(s.ctx, s.pluginGeneration) != admission {
+		s.searchCatalog == refresh.stamp || captureCatalogAdmission(s.ctx, s.pluginGeneration) != refresh.admission {
 		return
 	}
 	if !s.searchResnapshot && s.status.State != sourceStateFollowing && s.status.State != sourceStateSnapshotting && s.status.State != sourceStateOpening {
 		return
 	}
-	if s.target.Provider != catalog.Provider || s.target.Authority != resolutions[s.target.Type].Authority {
+	if s.target.Provider != refresh.catalog.Provider || s.target.Authority != refresh.resolutions[s.target.Type].Authority {
 		// Same native connection does not imply the old type authority survived.
 		return
 	}
 	binding, _ := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
 	request := s.sourceOpenRequest(binding, "", "")
-	for _, descriptor := range catalog.Types {
+	for _, descriptor := range refresh.catalog.Types {
 		if descriptor.Type != s.target.Type {
 			continue
 		}
 		if resourcev2.SourceOperationalContractEqual(binding.Descriptor, descriptor, request) &&
-			s.coordinator.ctrl.observedSearchCatalogState(s.ctx, s.pluginID, s.pluginGeneration, s.target.Route) == stamp {
-			_ = s.refreshLocked(&sourceSearchRefresh{catalog: stamp, descriptor: descriptor})
+			s.coordinator.ctrl.observedSearchCatalogState(s.ctx, s.pluginID, s.pluginGeneration, s.target.Route) == refresh.stamp {
+			if err := s.refreshLocked(&sourceSearchRefresh{catalog: refresh.stamp, descriptor: descriptor}); err != nil {
+				// The old attempt is gone. Publish that loss without making the
+				// watch ineligible for a later, compatible catalog.
+				s.searchResnapshot = true
+				s.statusLocked(sourceStateFailed, err)
+			}
 		}
 		return
 	}

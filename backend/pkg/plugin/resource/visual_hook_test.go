@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -381,6 +382,56 @@ func TestVisualDemandScopesLikeItsViewAndBindsLinkAuthorities(t *testing.T) {
 		return style != nil && style.Identity == "web"
 	}, 5*time.Second, time.Millisecond, "the pod inherits its owner's identity")
 	require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
+}
+
+func TestVisualDemandRefreshUsesReboundSnapshot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		owner := invocation.NewScope(invocation.TrustedUI)
+		ctx := owner.Context(t.Context())
+		catalog, err := visualCatalog(ctx, resourcev2.CatalogRequest{})
+		require.NoError(t, err)
+		release := &catalog.Types[2]
+		release.Capabilities = slices.DeleteFunc(slices.Clone(release.Capabilities), func(capability resourcev2.Capability) bool {
+			return capability.Operation == resourcev2.OperationSourceUpdates
+		})
+		catalog.Revision, err = resourcev2.BindCatalogRevision(bindingTestEpoch(t), "visual")
+		require.NoError(t, err)
+		ctrl, _, provider, target, _, _ := visualFixtureWith(t, func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			return catalog, nil
+		})
+		ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, operation string, target invocation.Target) error {
+			if operation == demandOperation && target.ResourceType == visualReleaseType && p != owner.Principal() {
+				return errors.New("release demand requires the view's principal")
+			}
+			return nil
+		}))
+		view, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+		require.NoError(t, err)
+		defer func() { _ = ctrl.CloseSourceView(ctx, "p1", view.ViewID) }()
+		pods := nextOpenOf(t, provider, visualPodType)
+		sourceSend(pods.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+		before := nextOpenOf(t, provider, visualReleaseType)
+		require.Equal(t, resourcev2.SourceModeSnapshot, before.request.Mode)
+		boundary := sourceBoundary(resourcev2.EnumerationExhausted)
+		boundary.SnapshotEnd.Continuity = resourcev2.ContinuityNotApplicable
+		sourceSend(before.stream, boundary)
+		synctest.Wait()
+
+		catalog.Revision, err = resourcev2.BindCatalogRevision(bindingTestEpoch(t), "visual")
+		require.NoError(t, err)
+		_, _, err = ctrl.ObserveCatalog(ctx, "p1", target.Target.Route)
+		require.Equal(t, scopeCodeResetRequired, resourcev2.ErrorCode(err))
+		rebound := nextOpenOf(t, provider, visualReleaseType)
+		require.Equal(t, catalog.Revision, rebound.revision)
+		require.NotEqual(t, before.request.Target.Authority, rebound.request.Target.Authority)
+		sourceSend(rebound.stream, boundary)
+		synctest.Wait()
+
+		time.Sleep(visualDemandRefresh)
+		refreshed := nextOpenOf(t, provider, visualReleaseType)
+		require.Equal(t, catalog.Revision, refreshed.revision)
+		require.Equal(t, rebound.request.Target, refreshed.request.Target)
+	})
 }
 
 // A route catalog that cannot be read keeps the demands a session holds; the

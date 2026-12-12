@@ -3,7 +3,10 @@ package resource
 import (
 	"context"
 	"crypto/sha256"
+	"slices"
 	"time"
+
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // Catalog checks share ordinary lane pacing and worker limits, but do not wait
@@ -87,6 +90,140 @@ func (s *EstateInventory) catalogObserved(pluginID string, admission catalogAdmi
 
 func (batch *estateInventoryBatch) catalogCheckPreservesPlan() bool {
 	return batch.catalog.checkOnly && batch.planner.resets == 0 && batch.catalog.changed <= batch.catalog.mark.stamp.changes
+}
+
+// An equal oversized mark is not proof of equality. Requalify the pending
+// targets before resuming their scans, without taking another turn of the tour.
+func (batch *estateInventoryBatch) catalogCheckRevalidatesJobs(mark estateInventoryCatalogMark) bool {
+	return batch.catalog.checkOnly && !mark.fingerprinted && batch.catalog.mark == mark && batch.hasScopeWork()
+}
+
+func (batch *estateInventoryBatch) hasScopeWork() bool {
+	return slices.ContainsFunc(batch.jobs, func(job *estateInventoryJob) bool {
+		return job.state == estateInventoryPending || job.state == estateInventoryRunning
+	})
+}
+
+type estateInventoryHeldScopes struct {
+	scopes []*inventorySearchScope
+	jobs   []*estateInventoryJob
+}
+
+func (c *controller) collectEstateInventoryScopes(plan *estateInventoryPlan, builder *estateInventoryPlanBuilder) {
+	batch, catalog := builder.batch, builder.catalog
+	scopes := c.estateInventoryRegisteredScopes(batch)
+	if len(scopes) == 0 && !plan.recheck {
+		return
+	}
+	builder.held = make(map[string]estateInventoryHeldScopes)
+	for _, scope := range scopes {
+		key := scope.key
+		if !catalog.bindsScope(key.resourceKey, key.provider, key.authority, key.catalog) {
+			plan.retireScope(scope)
+			continue
+		}
+		held := builder.held[key.resourceKey]
+		held.scopes = append(held.scopes, scope)
+		builder.held[key.resourceKey] = held
+	}
+	if !plan.recheck {
+		return
+	}
+	for _, job := range batch.jobs {
+		target := job.scope.resolved.Target
+		if !catalog.bindsScope(target.Type, target.Provider, target.Authority, job.scope.stamp) {
+			plan.invalidJobs = append(plan.invalidJobs, job)
+			continue
+		}
+		held := builder.held[target.Type]
+		held.jobs = append(held.jobs, job)
+		builder.held[target.Type] = held
+	}
+}
+
+func (catalog *estateInventoryCatalog) bindsScope(kind, provider, authority string, stamp observedSearchCatalog) bool {
+	return stamp == catalog.stamp && provider == catalog.catalog.Provider && authority == catalog.authorities[kind].Authority
+}
+
+// Requalify every scope the tour did not visit. A descriptor is sufficient to
+// check grants; do not expand partitions or call ScopeValues outside the tour.
+func (c *controller) requalifyEstateInventoryScopes(ctx context.Context, plan *estateInventoryPlan, builder *estateInventoryPlanBuilder) error {
+	if len(builder.held) == 0 {
+		return nil
+	}
+	rules, types := builder.batch.rules, builder.catalog.catalog.Types
+	for i := range types {
+		descriptor := &types[i]
+		held, found := builder.held[descriptor.Type]
+		if !found {
+			continue
+		}
+		var rule *EstateInventoryRule
+		if index := slices.IndexFunc(rules, func(rule EstateInventoryRule) bool { return rule.ResourceType == descriptor.Type }); index >= 0 {
+			rule = &rules[index]
+		}
+		typ, ok := inventoryTypeSelection(descriptor, rule)
+		var clauses []estateInventoryClause
+		if ok && (rules == nil || rule != nil) && !typ.emptyPartition() {
+			var err error
+			clauses, _, err = estateInventoryClauses(ctx, typ)
+			if err != nil {
+				return err
+			}
+		}
+		plan.requalifyRetainedScopes(held.scopes, typ, clauses)
+		c.requalifyEstateInventoryJobs(ctx, plan, builder.batch.lane.key.pluginID, held, typ, clauses)
+	}
+	return nil
+}
+
+func (plan *estateInventoryPlan) requalifyRetainedScopes(scopes []*inventorySearchScope, typ estateInventoryType, clauses []estateInventoryClause) {
+	for _, scope := range scopes {
+		if !typ.supportsScope(scope.representation, scope.key.kindName, scope.shape, scope.query, clauses, false) {
+			plan.retireScope(scope)
+		}
+	}
+}
+
+func (c *controller) requalifyEstateInventoryJobs(ctx context.Context, plan *estateInventoryPlan, pluginID string, held estateInventoryHeldScopes, typ estateInventoryType, clauses []estateInventoryClause) {
+	for _, job := range held.jobs {
+		scope, target := job.scope, job.scope.resolved.Target
+		if !typ.supportsScope(target.Representation, scope.kindName, scope.shape, target.Scope, clauses, true) {
+			plan.invalidJobs = append(plan.invalidJobs, job)
+			continue
+		}
+		if job.state == estateInventoryPending {
+			var grant observedSearchScopeKey
+			grant.pluginID, grant.connectionID, grant.resourceKey = pluginID, target.Route.Connection, target.Type
+			grant.queryScope, grant.authority = scope.key.query, target.Authority
+			if _, err := c.boundary.Admit(ctx, "resource.ResolveTarget", grant.target()); err != nil {
+				plan.denied++
+				plan.retireQuery(held.scopes, scope.key)
+				plan.invalidJobs = append(plan.invalidJobs, job)
+			}
+		}
+	}
+}
+
+func (typ estateInventoryType) supportsScope(representation, kindName string, shape inventorySearchShape, scope resourcev2.QueryScope, clauses []estateInventoryClause, running bool) bool {
+	return len(clauses) != 0 && representation == typ.representation && kindName == typ.kindName &&
+		slices.Equal(shape.identities, typ.descriptor.IdentityDimensions) && resourcev2.ValidateScope(scope, typ.descriptor.QueryDimensions) == nil &&
+		estateInventoryAcceptsScope(clauses, scope, running)
+}
+
+func (plan *estateInventoryPlan) retireScope(scope *inventorySearchScope) {
+	if plan.retired == nil {
+		plan.retired = make(map[*inventorySearchScope]struct{})
+	}
+	plan.retired[scope] = struct{}{}
+}
+
+func (plan *estateInventoryPlan) retireQuery(scopes []*inventorySearchScope, key estateInventoryScopeKey) {
+	for _, scope := range scopes {
+		if scope.planKey() == key {
+			plan.retireScope(scope)
+		}
+	}
 }
 
 // Called between jobs in the route lane. A changed catalog supersedes a pending

@@ -92,6 +92,64 @@ func TestEstateInventoryCatalogDiscoversAndWithdrawsTypes(t *testing.T) {
 	}
 }
 
+func TestEstateInventoryUnfingerprintedCheckKeepsOnlyQualifiedCursors(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const kept, revoked = "dynamic::Kept", "dynamic::Revoked"
+		const pages, latency = 4, 6 * time.Second
+		ctrl, provider := estateTestProvider(t, "route")
+		catalog := canonicalTestCatalog(estateTestPlugin, kept)
+		catalog.Types[0].Description = strings.Repeat("x", inventoryCatalogProofBytes+1)
+		catalog.Types = append(catalog.Types, canonicalTestCatalog(estateTestPlugin, revoked).Types[0])
+		withdrawn := catalogWithoutInventoryGet(catalog, 1)
+		var checked atomic.Bool
+		provider.CatalogFunc = func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			if req.Refresh {
+				checked.Store(true)
+			}
+			if checked.Load() {
+				return withdrawn, nil
+			}
+			return catalog, nil
+		}
+		var keptStarts, revokedCalls, revokedAfterCheck atomic.Int32
+		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			page := estateTestCursor(t, req)
+			if req.Target.Type == revoked {
+				revokedCalls.Add(1)
+				if checked.Load() {
+					revokedAfterCheck.Add(1)
+				}
+			} else if page == 0 {
+				keptStarts.Add(1)
+			}
+			time.Sleep(latency)
+			var next *string
+			if page+1 < pages {
+				next = new(strconv.Itoa(page + 1))
+			}
+			return estateTestPage(req, req.Target.Type+"-"+strconv.Itoa(page), next), nil
+		}
+		estateTestStart(t, ctrl, "route")
+		owner := invocation.NewScope(invocation.TrustedUI)
+		inv := ctrl.ConfigureEstateInventory(nil, EstateInventoryOptions{PageSize: 1})
+		defer inv.Close()
+		_, err := inv.Attach(owner.Context(t.Context()))
+		require.NoError(t, err)
+
+		estateTestReportWithin(t, inv, (pages+2)*latency, func(r EstateInventoryReport) bool {
+			return r.Exhausted == 1 && r.Running+r.Pending == 0
+		})
+		require.True(t, checked.Load())
+		require.EqualValues(t, 1, keptStarts.Load(), "a still-qualified scan must not restart")
+		require.Positive(t, revokedCalls.Load(), "the revoked kind must have started a scan")
+		require.Zero(t, revokedAfterCheck.Load(), "withdrawing Get must stop its cursor")
+		search := NewObservedResourceSearch(ctrl, owner)
+		tail, dropped := kept+"-"+strconv.Itoa(pages-1), revoked+"-0"
+		require.Len(t, searchObserved(t, search, tail, ObservedResourceScope{ID: tail}).Hits, 1)
+		require.Empty(t, searchObserved(t, search, dropped, ObservedResourceScope{ID: dropped}).Hits)
+	})
+}
+
 func TestEstateInventoryCatalogCheckFailureKeepsCursorRunnable(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const pages = 5

@@ -79,8 +79,10 @@ func TestObservedSearchWatchResnapshotsAfterAuthorityRetry(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
 			p.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
 			p.StartConnectionFunc = func(_ context.Context, connection string) (types.ConnectionStatus, error) {
-				close(started)
-				<-release
+				if connection == "sibling" {
+					close(started)
+					<-release
+				}
 				return types.ConnectionStatus{Connection: &types.Connection{ID: connection}, Status: types.ConnectionStatusConnected}, nil
 			}
 		})
@@ -120,9 +122,26 @@ func TestObservedSearchWatchResnapshotsAfterAuthorityRetry(t *testing.T) {
 
 		resume()
 		require.NoError(t, <-startDone)
-		stamp = ctrl.observedSearchCatalogState(inventoryCtx, "p1", admission.generation, route)
-		_, err = ctrl.resolveCatalogAuthoritySet(inventoryCtx, "p1", route, fresh, admission, &stamp)
-		require.NoError(t, err)
+		closeEntered, finishClose := blockSearchRefreshClose(retryTestSession(ctrl, view.ViewID))
+		defer finishClose()
+		retryDone := make(chan error, 1)
+		go func() {
+			_, retryErr := ctrl.StartConnection(ctx, "p1", route.Connection)
+			retryDone <- retryErr
+		}()
+		synctest.Wait()
+		select {
+		case <-closeEntered:
+		default:
+			t.Fatal("the committed revision did not refresh the source")
+		}
+		select {
+		case err = <-retryDone:
+			require.NoError(t, err)
+		default:
+			t.Fatal("connection admission is waiting for source close")
+		}
+		finishClose()
 		after := sourceNextOpen(t, provider)
 		require.Equal(t, catalog.Revision, after.revision)
 		require.Equal(t, before.request.Target, after.request.Target)
@@ -133,11 +152,90 @@ func TestObservedSearchWatchResnapshotsAfterAuthorityRetry(t *testing.T) {
 		require.Len(t, searchObserved(t, service, "new-proof", ObservedResourceScope{}).Hits, 1)
 		require.Empty(t, searchObserved(t, service, "old-proof", ObservedResourceScope{}).Hits)
 
+		stamp = ctrl.observedSearchCatalogState(inventoryCtx, "p1", admission.generation, route)
 		_, err = ctrl.resolveCatalogAuthoritySet(inventoryCtx, "p1", route, fresh, admission, &stamp)
 		require.NoError(t, err)
 		synctest.Wait()
 		require.Empty(t, provider.opens, "an already restored watch must keep its snapshot")
 	})
+}
+
+func blockSearchRefreshClose(s *sourceSession) (<-chan struct{}, func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	gate := refreshCloseGate{SourceStream: s.stream, entered: make(chan struct{}), release: make(chan struct{})}
+	s.stream = gate
+	return gate.entered, sync.OnceFunc(func() { close(gate.release) })
+}
+
+func TestObservedSearchCatalogSupersedesBlockedRefresh(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		withdraw bool
+	}{
+		{name: "compatible revision"},
+		{name: "type withdrawn", withdraw: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				epoch := bindingTestEpoch(t)
+				catalog := searchRecoveryCatalog(t, epoch, "before")
+				ctrl, events, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
+					p.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+				})
+				ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+				route := target.Target.Route
+				view, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+				require.NoError(t, err)
+				defer func() { _ = ctrl.CloseSourceView(ctx, "p1", view.ViewID) }()
+				before := sourceNextOpen(t, provider)
+				sourceSend(before.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+				synctest.Wait()
+
+				closeEntered, finishClose := blockSearchRefreshClose(retryTestSession(ctrl, view.ViewID))
+				defer finishClose()
+				catalog = searchRecoveryCatalog(t, epoch, "blocking")
+				_, _, err = ctrl.ObserveCatalog(ctx, "p1", route)
+				require.NoError(t, err)
+				<-closeEntered
+
+				catalog = searchRecoveryCatalog(t, epoch, "queued")
+				_, _, err = ctrl.ObserveCatalog(ctx, "p1", route)
+				require.NoError(t, err)
+				catalog = searchRecoveryCatalog(t, epoch, "latest")
+				if tc.withdraw {
+					catalog.Types = []resourcev2.ResourceType{}
+				}
+				_, _, err = ctrl.ObserveCatalog(ctx, "p1", route)
+				require.NoError(t, err)
+				finishClose()
+				synctest.Wait()
+
+				if !tc.withdraw {
+					after := sourceNextOpen(t, provider)
+					require.Equal(t, catalog.Revision, after.revision)
+					require.Equal(t, before.request.Target, after.request.Target)
+					require.Empty(t, provider.opens, "superseded revisions must not open")
+					return
+				}
+				require.Empty(t, provider.opens, "a withdrawn type must not reopen")
+				states, err := ctrl.GetSourceStates(ctx, "p1", route)
+				require.NoError(t, err)
+				status := states.Types[target.Target.Type]
+				require.Equal(t, sourceStateFailed, status.State)
+				require.NotNil(t, status.Error)
+				require.Equal(t, scopeCodeResetRequired, status.Error.Code)
+				notifications := events.EventsWithKey(EventSourceState)
+				require.NotEmpty(t, notifications)
+				require.Equal(t, HostSourceStateEvent{PluginID: "p1", Route: route, Type: target.Target.Type, Status: status},
+					notifications[len(notifications)-1].Data[0])
+				viewFailure := waitSourceView(t, events, view.Topic, func(e HostSourceViewEvent) bool {
+					return e.Status != nil && e.Status.State == sourceStateFailed
+				})
+				require.Equal(t, status, *viewFailure.Status)
+			})
+		})
+	}
 }
 
 func TestObservedSearchCatalogChangeCannotRenewRetiredWatchAuthority(t *testing.T) {

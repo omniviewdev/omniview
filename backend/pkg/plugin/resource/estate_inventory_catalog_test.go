@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -296,6 +299,76 @@ func TestEstateInventoryCatalogContinuesPastActiveScopeBudget(t *testing.T) {
 	})
 }
 
+func TestEstateInventoryRequalifiesRetainedScopesOutsideUnfingerprintedTour(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, provider := estateTestProvider(t, "route")
+		present, withdrawn := unfingerprintedTourCatalog(t)
+		entered, release := make(chan struct{}), make(chan struct{})
+		resume := sync.OnceFunc(func() { close(release) })
+		var plans atomic.Int32
+		provider.CatalogFunc = func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			call, _ := invocation.FromContext(ctx)
+			if call.Principal().Origin() == invocation.TrustedUI && call.Operation() == "resource.Catalog" && plans.Add(1) == 2 {
+				close(entered)
+				<-release
+			}
+			if plans.Load() >= 2 {
+				return withdrawn, nil
+			}
+			return present, nil
+		}
+		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			return estateTestPage(req, req.Target.Type, nil), nil
+		}
+		estateTestStart(t, ctrl, "route")
+		owner := invocation.NewScope(invocation.TrustedUI)
+		inv := ctrl.ConfigureEstateInventory(nil, EstateInventoryOptions{PagePace: MinEstateInventoryPagePace})
+		defer inv.Close()
+		defer resume()
+		_, err := inv.Attach(owner.Context(t.Context()))
+		require.NoError(t, err)
+		select {
+		case <-entered:
+		case <-time.After(time.Second):
+			t.Fatal("inventory did not continue its type tour")
+		}
+		search := NewObservedResourceSearch(ctrl, owner)
+		revoked, unchanged := present.Types[0].Type, present.Types[1].Type
+		for _, id := range []string{revoked, unchanged} {
+			require.Len(t, searchObserved(t, search, id, ObservedResourceScope{ID: id}).Hits, 1)
+		}
+		resume()
+		estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Pages == 3 && r.Running+r.Pending == 0 })
+		require.Empty(t, searchObserved(t, search, revoked, ObservedResourceScope{ID: revoked}).Hits)
+		require.Len(t, searchObserved(t, search, unchanged, ObservedResourceScope{ID: unchanged}).Hits, 1)
+	})
+}
+
+func unfingerprintedTourCatalog(t *testing.T) (resourcev2.Catalog, resourcev2.Catalog) {
+	t.Helper()
+	const count = estateInventoryScopesPerRoute + 1
+	kind := func(i int) string { return fmt.Sprintf("tour::Kind%03d", i) }
+	catalog := canonicalTestCatalog(estateTestPlugin, kind(0))
+	catalog.Types = make([]resourcev2.ResourceType, count)
+	for i := range catalog.Types {
+		descriptor := catalogInventoryType(kind(i), nil, nil, nil, nil)
+		if i > 1 && i < count-1 {
+			descriptor.Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationGet}}
+		}
+		catalog.Types[i] = descriptor
+	}
+	catalog.Types[0].Description = strings.Repeat("x", inventoryCatalogProofBytes+1)
+	_, fingerprinted := inventoryCatalogFingerprint(catalog)
+	require.False(t, fingerprinted)
+	return catalog, catalogWithoutInventoryGet(catalog, 0)
+}
+
+func catalogWithoutInventoryGet(catalog resourcev2.Catalog, index int) resourcev2.Catalog {
+	catalog.Types = slices.Clone(catalog.Types)
+	catalog.Types[index].Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationEnumerate}}
+	return catalog
+}
+
 func TestEstateInventoryExplicitEmptyPolicyDoesNotAcquire(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "route")
@@ -319,7 +392,7 @@ func TestEstateInventoryExplicitEmptyPolicyDoesNotAcquire(t *testing.T) {
 
 func TestEstateInventoryIntersectsLargeFiniteCatalogScopes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		const width, overlap = 12000, "shared-zone"
+		const width, overlap = estateInventorySmallSelection, "shared-zone"
 		ctrl, provider := estateTestProvider(t, "route")
 		zones := []resourcev2.Dimension{{Name: "zone"}}
 		get, enumerate := make([]string, width+1), make([]string, width+1)
@@ -375,7 +448,8 @@ func TestEstateInventoryFiniteIntersectionHonorsCancellationAndEmptyValues(t *te
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	cancelling := &estateInventoryCancelDuringScan{Context: ctx, cancel: cancel}
-	left, right := make([]string, 12000), make([]string, 12000)
+	const width = 2*estateInventoryValueBatch + 1
+	left, right := make([]string, width), make([]string, width)
 	values, err := intersectEstateInventoryValues(cancelling, left, right, true)
 	require.ErrorIs(t, err, context.Canceled)
 	require.Nil(t, values)
@@ -520,53 +594,3 @@ func testEstateInventoryKeepsIndependentSelectorProofs(t *testing.T, namespaced 
 	require.NoError(t, err)
 }
 
-func TestEstateInventoryColdNarrowScopeNeedsAnAdmittedCover(t *testing.T) {
-	for _, denyBroad := range []bool{false, true} {
-		t.Run(fmt.Sprintf("deny-broad=%t", denyBroad), func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				ctrl, provider := estateTestProvider(t, "route")
-				namespace := []resourcev2.Dimension{{Name: "namespace"}}
-				broad := resourcev2.QueryScope{catalogInventoryAny("namespace")}
-				narrow := resourcev2.QueryScope{catalogInventoryOneOf("namespace", "team")}
-				typ := catalogInventoryType(estateTestKind, namespace, namespace, broad, broad)
-				typ.Capabilities = append(typ.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationEnumerate, Scope: narrow})
-				catalog := canonicalTestCatalog(estateTestPlugin, estateTestKind)
-				catalog.Types[0] = typ
-				provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
-				provider.ScopeValuesFunc = func(context.Context, resourcev2.AccessRoute, string) ([]string, error) {
-					return nil, resourcev2.NewError("UNSUPPORTED", "No namespace discovery.")
-				}
-				broadQuery := encodeInvocationQueryScope(broad)
-				ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, op string, target invocation.Target) error {
-					if denyBroad && op == "resource.ResolveTarget" && target.Scope["query-scope"] == broadQuery {
-						return errors.New("broad scope denied")
-					}
-					return nil
-				}))
-				provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
-					id := "broad-team"
-					if catalogInventorySingleton(req.Target.Scope, "namespace") == "team" {
-						id = "narrow-team"
-					}
-					row := sourceTestRecord(req.Target, id, "current")
-					row.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "team"}}
-					return observedEvidencePage(row), nil
-				}
-				estateTestStart(t, ctrl, "route")
-				owner := invocation.NewScope(invocation.TrustedUI)
-				inv := ctrl.ConfigureEstateInventory(nil)
-				defer inv.Close()
-				_, err := inv.Attach(owner.Context(t.Context()))
-				require.NoError(t, err)
-				estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Exhausted == 1 && r.Running+r.Pending == 0 })
-				search := NewObservedResourceSearch(ctrl, owner)
-				want, absent := "broad-team", "narrow-team"
-				if denyBroad {
-					want, absent = absent, want
-				}
-				require.Len(t, searchObserved(t, search, want, ObservedResourceScope{ID: want}).Hits, 1)
-				require.Empty(t, searchObserved(t, search, absent, ObservedResourceScope{ID: absent}).Hits)
-			})
-		})
-	}
-}

@@ -102,7 +102,7 @@ func (c *controller) resolveCatalogAuthoritySet(ctx context.Context, pluginID st
 	if err != nil {
 		return catalogAuthoritySet{}, err
 	}
-	authority, err := resolver.route(authorityConnection{pluginID, route.Connection})
+	authority, err := resolver.route(ctx, authorityConnection{pluginID, route.Connection})
 	if err != nil {
 		return catalogAuthoritySet{}, err
 	}
@@ -111,7 +111,7 @@ func (c *controller) resolveCatalogAuthoritySet(ctx context.Context, pluginID st
 	background := expectedCatalog != nil
 	var retireRestart bool
 	if needsRestartProof {
-		retireRestart, err = catalogRestartNeedsRetirement(resolver, authority, background)
+		retireRestart, err = catalogRestartNeedsRetirement(ctx, resolver, authority, background)
 		if err != nil {
 			return catalogAuthoritySet{}, err
 		}
@@ -122,8 +122,8 @@ func (c *controller) resolveCatalogAuthoritySet(ctx context.Context, pluginID st
 	}
 	stamp := state.stamp()
 	resolutions, err := c.commitCatalogAuthorities(ctx, resolver, authority, catalog, admission, stamp, background)
-	if err == nil && state.refreshPending && c.claimCatalogSearchRefresh(pluginID, admission, stamp) {
-		c.sources.refreshSearchCatalog(pluginID, admission, catalog, stamp, resolutions.byType)
+	if err == nil && state.refreshPending {
+		c.queueCatalogSearchRefresh(pluginID, admission, catalog, stamp, resolutions.byType)
 	}
 	return resolutions, err
 }
@@ -153,6 +153,8 @@ type catalogBindingState struct {
 	revision       string
 	changes        uint64
 	refreshPending bool
+	refreshRunning bool
+	refreshQueued  *catalogSearchRefresh
 }
 
 func (state catalogBindingState) stamp() observedSearchCatalog {
@@ -160,8 +162,8 @@ func (state catalogBindingState) stamp() observedSearchCatalog {
 }
 
 func (c *controller) observeCatalogBinding(ctx context.Context, route *authorityRoute, revision, binding string, admission catalogAdmission, expectedCatalog *observedSearchCatalog, retireRestart bool) (catalogBindingState, error) {
-	if !lockCatalogAuthority(&route.catalogCommitMu, expectedCatalog != nil) {
-		return catalogBindingState{}, errAuthorityCatalogConflict
+	if err := lockCatalogAuthority(ctx, &route.catalogCommitMu, expectedCatalog != nil); err != nil {
+		return catalogBindingState{}, err
 	}
 	pluginID, connection := route.key.plugin, route.key.connection
 	c.pluginsMu.Lock()
@@ -176,7 +178,12 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 		// Native retirement advances the route epoch before releasing
 		// pluginsMu, then waits for the writer without the catalog fence.
 		route.catalogCommitMu.Unlock()
-		if err = c.observeNativeCatalogBindingLocked(pluginID, connection, revision, binding, generation, state, retireRestart && state.active == ""); err != nil {
+		retireCtx := ctx
+		if expectedCatalog != nil {
+			// Retirement cancels its own inventory batch.
+			retireCtx = context.WithoutCancel(ctx)
+		}
+		if err = c.observeNativeCatalogBindingLocked(retireCtx, pluginID, connection, revision, binding, generation, state, retireRestart && state.active == ""); err != nil {
 			return catalogBindingState{}, err
 		}
 		return generation.catalogBindings[connection], nil
@@ -187,6 +194,7 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 		c.searchObservations.dropRoute(pluginID, connection)
 		state.revision, state.changes = revision, state.changes+1
 		state.refreshPending = true
+		state.refreshQueued = nil
 		generation.catalogBindings[connection] = state
 		delete(generation.routeBindings, connection)
 		c.estateInventory.Load().catalogObserved(pluginID, admission, state.stamp())
@@ -225,22 +233,50 @@ func (c *controller) currentSourceEpochLocked(ctx context.Context, pluginID stri
 	return generation.sourceEpoch[connection], nil
 }
 
-// Consume the refresh only once this exact revision has durable authorities.
-func (c *controller) claimCatalogSearchRefresh(pluginID string, admission catalogAdmission, stamp observedSearchCatalog) bool {
+// Only a durable commit can queue a refresh. Keep one worker and the newest
+// committed refresh per route so a slow stream close cannot stack up work.
+func (c *controller) queueCatalogSearchRefresh(pluginID string, admission catalogAdmission, catalog resourcev2.Catalog, stamp observedSearchCatalog, resolutions map[string]AuthorityResolution) {
 	c.pluginsMu.Lock()
 	defer c.pluginsMu.Unlock()
 	generation := admission.generation
 	state, err := c.catalogStateLocked(generation.ctx, pluginID, admission, &stamp)
 	if err != nil || !state.refreshPending {
-		return false
+		return
 	}
+	start := !state.refreshRunning
 	state.refreshPending = false
-	generation.catalogBindings[admission.epoch.Connection] = state
-	return true
+	state.refreshRunning = true
+	state.refreshQueued = &catalogSearchRefresh{admission: admission, catalog: catalog, stamp: stamp, resolutions: resolutions}
+	connection := admission.epoch.Connection
+	generation.catalogBindings[connection] = state
+	if start {
+		go c.runCatalogSearchRefresh(pluginID, generation, connection)
+	}
+}
+
+func (c *controller) runCatalogSearchRefresh(pluginID string, generation *pluginState, connection string) {
+	for {
+		c.pluginsMu.Lock()
+		state := generation.catalogBindings[connection]
+		refresh := state.refreshQueued
+		if refresh != nil {
+			if _, err := c.catalogStateLocked(generation.ctx, pluginID, refresh.admission, &refresh.stamp); err != nil {
+				refresh = nil
+			}
+		}
+		state.refreshQueued = nil
+		state.refreshRunning = refresh != nil
+		generation.catalogBindings[connection] = state
+		c.pluginsMu.Unlock()
+		if refresh == nil {
+			return
+		}
+		c.sources.refreshSearchCatalog(pluginID, refresh)
+	}
 }
 
 // Caller holds pluginsMu.
-func (c *controller) observeNativeCatalogBindingLocked(pluginID, connection, revision, binding string, generation *pluginState, state catalogBindingState, retireRestart bool) error {
+func (c *controller) observeNativeCatalogBindingLocked(ctx context.Context, pluginID, connection, revision, binding string, generation *pluginState, state catalogBindingState, retireRestart bool) error {
 	if _, retired := state.retired[binding]; retired {
 		return resourcev2.NewError(scopeCodeResetRequired, "Native source binding has retired.")
 	}
@@ -260,9 +296,11 @@ func (c *controller) observeNativeCatalogBindingLocked(pluginID, connection, rev
 		// two independent native rebinds cannot claim the last slot.
 		generation.catalogEpochReservations++
 		defer func() { generation.catalogEpochReservations-- }()
-		if err := c.invalidateSourceRoutesLocked(pluginID, []string{connection}, false); err != nil {
+		if err := c.invalidateSourceRoutesWithRecoveryLocked(ctx, pluginID, []string{connection}, false, true); err != nil {
 			return err
 		}
+		// The refresh worker can drain its queue while pluginsMu is released.
+		state = generation.catalogBindings[connection]
 	}
 	previous := state.active
 	if previous != "" {
@@ -273,6 +311,7 @@ func (c *controller) observeNativeCatalogBindingLocked(pluginID, connection, rev
 	}
 	state.active, state.revision, state.changes = binding, revision, state.changes+1
 	state.refreshPending = false
+	state.refreshQueued = nil
 	if generation.catalogBindings == nil {
 		generation.catalogBindings = make(map[string]catalogBindingState)
 	}

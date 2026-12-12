@@ -2,6 +2,7 @@ package resource
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/omniviewdev/omniview/internal/appstate"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 const authorityLegacyFixture = `[{"plugin":"p","connection":"first/雪","provider":"native","resourceType":"objects","authority":"local:first"},{"plugin":"p","connection":"other","provider":"native","resourceType":"objects","authority":"local:other"}]`
@@ -102,6 +104,7 @@ func TestAuthorityRouteStoreEnforcesAggregateByteLimit(t *testing.T) {
 type authorityStoreFault struct {
 	authorityFileStore
 	denyOpen     string
+	beforeOpen   func(string)
 	beforeRename func(string) error
 	beforeRemove func(string) error
 }
@@ -109,6 +112,9 @@ type authorityStoreFault struct {
 var errAuthoritySync = errors.New("uncertain authority directory flush")
 
 func (r *authorityStoreFault) OpenFile(name string, flag int, mode os.FileMode) (*os.File, error) {
+	if r.beforeOpen != nil {
+		r.beforeOpen(name)
+	}
 	if name == r.denyOpen {
 		return nil, errAuthoritySync
 	}
@@ -384,17 +390,17 @@ func TestAuthorityRouteSlotsSurviveChurnAndKeepLiveUsersPinned(t *testing.T) {
 	catalog := authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"objects": nil})
 	first, err := resolver.ObserveCatalog(key.plugin, key.connection, catalog)
 	require.NoError(t, err)
-	pinned, err := resolver.route(key)
+	pinned, err := resolver.route(t.Context(), key)
 	require.NoError(t, err)
 	func() {
 		defer resolver.releaseRoute(pinned)
 		require.NoError(t, resolver.InvalidateConnection(key.plugin, key.connection))
-		waiter, acquireErr := resolver.route(key)
+		waiter, acquireErr := resolver.route(t.Context(), key)
 		require.NoError(t, acquireErr)
 		defer resolver.releaseRoute(waiter)
 		require.Same(t, pinned, waiter, "a queued operation still owns the original route lock")
 	}()
-	reused, err := resolver.route(key)
+	reused, err := resolver.route(t.Context(), key)
 	require.NoError(t, err)
 	defer resolver.releaseRoute(reused)
 	require.NotSame(t, pinned, reused, "durable retirement and the last user release reclaim the slot")
@@ -403,11 +409,14 @@ func TestAuthorityRouteSlotsSurviveChurnAndKeepLiveUsersPinned(t *testing.T) {
 	require.NotEqual(t, first["objects"].Authority, next["objects"].Authority)
 }
 
-func TestAuthorityAbandonedStageHoldsSlotUntilCleanup(t *testing.T) {
-	store, err := appstate.NewTestService(t).PluginStore("stage-slots")
-	require.NoError(t, err)
-	resolver, err := NewAuthorityResolver(store)
-	require.NoError(t, err)
+func TestAuthorityStopRetiresAtRouteLimitWithAbandonedStage(t *testing.T) {
+	f := newAuthorityLifecycleFixture(t, nil)
+	first := f.mustResolve()
+	resolver := f.ctrl.finite.authorities[lifecyclePlugin]
+	key := authorityConnection{lifecyclePlugin, lifecycleRoute}
+	store := resolver.root
+	path := authorityRoutePath(key)
+	stage := path + ".tmp"
 	// Model other live users in memory; only the final slot needs disk I/O.
 	pinned := make([]*authorityRoute, 0, maxAuthorityBindings-1)
 	defer func() {
@@ -416,31 +425,55 @@ func TestAuthorityAbandonedStageHoldsSlotUntilCleanup(t *testing.T) {
 		}
 	}()
 	for i := range maxAuthorityBindings - 1 {
-		route, acquireErr := resolver.route(authorityConnection{"p", strconv.Itoa(i)})
+		route, acquireErr := resolver.route(t.Context(), authorityConnection{key.plugin, strconv.Itoa(i)})
 		require.NoError(t, acquireErr)
 		pinned = append(pinned, route)
 	}
 	fault := &authorityStoreFault{
 		authorityFileStore: store,
 		beforeRename:       func(string) error { return os.ErrPermission },
-		beforeRemove:       func(string) error { return os.ErrPermission },
+		beforeRemove: func(path string) error {
+			if path == stage {
+				return os.ErrPermission
+			}
+			return nil
+		},
 	}
 	resolver.root = fault
-	catalog := authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"objects": nil})
-	_, err = resolver.ObserveCatalog("p", "abandoned", catalog)
+	catalog := authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"replacement": nil})
+	_, err := resolver.ObserveCatalog(key.plugin, key.connection, catalog)
 	require.ErrorIs(t, err, os.ErrPermission)
+	_, err = store.Stat(stage)
+	require.NoError(t, err, "the failed authority write left a stage")
+
+	stops := 0
+	f.provider.StopConnectionFunc = func(_ context.Context, connection string) (types.Connection, error) {
+		_, statErr := store.Stat(path)
+		require.ErrorIs(t, statErr, os.ErrNotExist, "retirement precedes the native stop")
+		stops++
+		return types.Connection{ID: connection}, nil
+	}
+	_, err = f.ctrl.StopConnection(testInvocationContext(), key.plugin, key.connection)
+	require.NoError(t, err, "a stranded stage must not prevent the native stop")
+	require.Equal(t, 1, stops)
+	require.False(t, resolver.Matches(key.plugin, key.connection, first.Reference.Address.Provider, "objects", first.Reference.Address.Authority))
+	_, err = store.Stat(stage)
+	require.NoError(t, err, "the abandoned stage still needs cleanup")
+	_, err = f.ctrl.StopConnection(testInvocationContext(), key.plugin, key.connection)
+	require.NoError(t, err, "a cleanup-only retry must not prevent the native stop")
+	require.Equal(t, 2, stops)
 
 	for _, connection := range []string{"another", "third"} {
-		_, err = resolver.ObserveCatalog("p", connection, catalog)
+		_, err = resolver.ObserveCatalog(key.plugin, connection, catalog)
 		require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err), "each stranded stage still owns a slot")
-		_, err = store.Stat(authorityRoutePath(authorityConnection{"p", connection}) + ".tmp")
+		_, err = store.Stat(authorityRoutePath(authorityConnection{key.plugin, connection}) + ".tmp")
 		require.ErrorIs(t, err, os.ErrNotExist)
 	}
 	fault.beforeRemove = nil
-	require.NoError(t, resolver.InvalidateConnection("p", "abandoned"))
-	_, err = store.Stat(authorityRoutePath(authorityConnection{"p", "abandoned"}) + ".tmp")
+	require.NoError(t, resolver.InvalidateConnection(key.plugin, key.connection))
+	_, err = store.Stat(stage)
 	require.ErrorIs(t, err, os.ErrNotExist)
 	fault.beforeRename = nil
-	_, err = resolver.ObserveCatalog("p", "another", catalog)
+	_, err = resolver.ObserveCatalog(key.plugin, "another", catalog)
 	require.NoError(t, err, "retiring the abandoned stage frees its slot")
 }

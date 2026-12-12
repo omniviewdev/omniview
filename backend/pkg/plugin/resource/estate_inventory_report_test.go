@@ -92,6 +92,7 @@ func TestEstateInventoryReportMatchesPendingRejectionsOnce(t *testing.T) {
 		}{
 			{name: "exact and receipt overlap", proofs: []observedDiskProof{receipt}, deletions: []inventoryMemberDeletion{exact}, retained: 0},
 			{name: "matching receipt", proofs: []observedDiskProof{receipt}, retained: 0},
+			{name: "matching deletion without a receipt", deletions: []inventoryMemberDeletion{exact}, retained: 0},
 			{name: "older run", deletions: []inventoryMemberDeletion{olderRun}, retained: 1},
 			{name: "different incarnation", deletions: []inventoryMemberDeletion{otherIncarnation}, retained: 1},
 			{name: "different receipt revision", proofs: []observedDiskProof{otherRevision}, retained: 1},

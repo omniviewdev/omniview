@@ -2,6 +2,7 @@ package resource
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -81,11 +82,13 @@ func authorityRoutePath(key authorityConnection) string {
 	return authorityRouteDir + "/" + authorityRouteFilename(key)
 }
 
-func (r *AuthorityResolver) initialize() error {
+func (r *AuthorityResolver) initialize(ctx context.Context) error {
 	if r.ready.Load() {
 		return nil
 	}
-	r.initializeMu.Lock()
+	if err := r.initializeMu.LockContext(ctx); err != nil {
+		return err
+	}
 	defer r.initializeMu.Unlock()
 	if r.ready.Load() {
 		return nil

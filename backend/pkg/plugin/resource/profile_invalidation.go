@@ -1,6 +1,8 @@
 package resource
 
 import (
+	"context"
+
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -25,14 +27,14 @@ func (c *controller) invalidateProfileRoutesLocked(pluginID string, connections 
 // snapshot is published. Optional enrichment changes never enter this path.
 // Caller holds pluginsMu on entry and return, not during the filesystem calls.
 func (c *controller) invalidateSourceRoutesLocked(pluginID string, connections []string, removeConnections bool) error {
-	return c.invalidateSourceRoutesWithRecoveryLocked(pluginID, connections, removeConnections, !removeConnections)
+	return c.invalidateSourceRoutesWithRecoveryLocked(context.Background(), pluginID, connections, removeConnections, !removeConnections)
 }
 
 func (c *controller) invalidateStoppedSourceRoutesLocked(pluginID, connection string) error {
-	return c.invalidateSourceRoutesWithRecoveryLocked(pluginID, []string{connection}, false, false)
+	return c.invalidateSourceRoutesWithRecoveryLocked(context.Background(), pluginID, []string{connection}, false, false)
 }
 
-func (c *controller) invalidateSourceRoutesWithRecoveryLocked(pluginID string, connections []string, removeConnections, recoverBinding bool) error {
+func (c *controller) invalidateSourceRoutesWithRecoveryLocked(ctx context.Context, pluginID string, connections []string, removeConnections, recoverBinding bool) error {
 	generation := c.plugins[pluginID]
 	routes, err := c.beginSourceRetirementLocked(pluginID, generation, connections, removeConnections, recoverBinding)
 	if err != nil {
@@ -45,13 +47,13 @@ func (c *controller) invalidateSourceRoutesWithRecoveryLocked(pluginID string, c
 		// Only the retiring routes are fenced while their durable removal
 		// waits for any existing writer and reaches disk.
 		c.pluginsMu.Unlock()
-		err = c.retireRouteAuthorities(resolver, pluginID, generation, routes)
+		err = c.retireRouteAuthorities(ctx, resolver, pluginID, generation, routes)
 		c.pluginsMu.Lock()
 	}
 	return c.finishSourceRetirementLocked(pluginID, generation, routes, removeConnections, recoverBinding, err)
 }
 
-func (c *controller) retireRouteAuthorities(resolver *AuthorityResolver, pluginID string, generation *pluginState, routes map[string]uint64) error {
+func (c *controller) retireRouteAuthorities(ctx context.Context, resolver *AuthorityResolver, pluginID string, generation *pluginState, routes map[string]uint64) error {
 	for connection, epoch := range routes {
 		guard := func() error {
 			c.pluginsMu.RLock()
@@ -61,7 +63,7 @@ func (c *controller) retireRouteAuthorities(resolver *AuthorityResolver, pluginI
 			}
 			return nil
 		}
-		if err := resolver.invalidateConnection(authorityConnection{pluginID, connection}, guard); err != nil {
+		if err := resolver.invalidateConnection(ctx, authorityConnection{pluginID, connection}, guard); err != nil {
 			return err
 		}
 	}

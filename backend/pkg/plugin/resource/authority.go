@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -37,13 +38,59 @@ type authorityBinding struct {
 	Hint      resourcev2.NativeAuthorityHint
 }
 
+// authorityMutex lets a queued caller leave without transferring writer
+// ownership to another goroutine. Its zero value is ready to use.
+type authorityMutex struct {
+	once sync.Once
+	held chan struct{}
+}
+
+func (m *authorityMutex) channel() chan struct{} {
+	m.once.Do(func() { m.held = make(chan struct{}, 1) })
+	return m.held
+}
+
+func (m *authorityMutex) Lock() {
+	m.channel() <- struct{}{}
+}
+
+func (m *authorityMutex) LockContext(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case m.channel() <- struct{}{}:
+		// A canceled waiter must not proceed if release and cancellation raced.
+		if err := ctx.Err(); err != nil {
+			m.Unlock()
+			return err
+		}
+		return nil
+	}
+}
+
+func (m *authorityMutex) TryLock() bool {
+	select {
+	case m.channel() <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+func (m *authorityMutex) Unlock() {
+	<-m.held
+}
+
 type authorityRoute struct {
 	key   authorityConnection
 	name  string
 	users int // protected by AuthorityResolver.mu
 
-	catalogCommitMu sync.Mutex
-	mu              sync.Mutex
+	catalogCommitMu authorityMutex
+	mu              authorityMutex
 	published       atomic.Pointer[authoritySnapshot]
 	cold            *authoritySnapshot // loaded for restart proof, not yet admitted
 	pending         *authorityPendingWrite
@@ -63,7 +110,7 @@ type authorityPublication struct{ _ byte }
 // A type can share identity only with a surviving equal hint on the same route.
 // No native scheme is reviewed for continuity across routes or source epochs.
 type AuthorityResolver struct {
-	initializeMu sync.Mutex
+	initializeMu authorityMutex
 	ready        atomic.Bool
 	openRoot     func() (*appstate.ScopedRoot, error)
 	publishMu    *sync.Mutex
@@ -88,7 +135,7 @@ func NewAuthorityResolver(root *appstate.ScopedRoot) (*AuthorityResolver, error)
 		return nil, errors.New("authority: nil plugin store")
 	}
 	r := newAuthorityResolver(func() (*appstate.ScopedRoot, error) { return root, nil }, nil)
-	if err := r.initialize(); err != nil {
+	if err := r.initialize(context.Background()); err != nil {
 		return nil, err
 	}
 	return r, nil
@@ -96,11 +143,11 @@ func NewAuthorityResolver(root *appstate.ScopedRoot) (*AuthorityResolver, error)
 
 // route pins a slot until releaseRoute. Waiters and writers must share its locks
 // even if another caller retires the bindings while they hold a reference.
-func (r *AuthorityResolver) route(key authorityConnection) (*authorityRoute, error) {
+func (r *AuthorityResolver) route(ctx context.Context, key authorityConnection) (*authorityRoute, error) {
 	if key.plugin == "" || key.connection == "" || !utf8.ValidString(key.plugin) || !utf8.ValidString(key.connection) {
 		return nil, errors.New("authority: explicit UTF-8 plugin and connection required")
 	}
-	if err := r.initialize(); err != nil {
+	if err := r.initialize(ctx); err != nil {
 		return nil, err
 	}
 	r.mu.Lock()
@@ -176,7 +223,7 @@ func (r *AuthorityResolver) ObserveCatalog(pluginID, connectionID string, catalo
 	if err := resourcev2.ValidateCatalog(catalog); err != nil {
 		return nil, err
 	}
-	route, err := r.route(authorityConnection{pluginID, connectionID})
+	route, err := r.route(context.Background(), authorityConnection{pluginID, connectionID})
 	if err != nil {
 		return nil, err
 	}
@@ -269,16 +316,18 @@ func authorityResult(id string, changed bool) AuthorityResolution {
 // InvalidateConnection retires the route's bindings durably before publishing
 // their absence. It never takes another route's commit lock.
 func (r *AuthorityResolver) InvalidateConnection(pluginID, connectionID string) error {
-	return r.invalidateConnection(authorityConnection{pluginID, connectionID}, nil)
+	return r.invalidateConnection(context.Background(), authorityConnection{pluginID, connectionID}, nil)
 }
 
-func (r *AuthorityResolver) invalidateConnection(key authorityConnection, guard func() error) error {
-	route, err := r.route(key)
+func (r *AuthorityResolver) invalidateConnection(ctx context.Context, key authorityConnection, guard func() error) error {
+	route, err := r.route(ctx, key)
 	if err != nil {
 		return err
 	}
 	defer r.releaseRoute(route)
-	route.mu.Lock()
+	if err = route.mu.LockContext(ctx); err != nil {
+		return err
+	}
 	defer route.mu.Unlock()
 	if guard != nil {
 		if err = guard(); err != nil {
@@ -286,7 +335,8 @@ func (r *AuthorityResolver) invalidateConnection(key authorityConnection, guard 
 		}
 	}
 	load := r.peekRouteLocked
-	if route.pending != nil {
+	recovering := route.pending != nil
+	if recovering {
 		load = r.recoverRouteLocked
 	}
 	base, err := load(route)
@@ -303,12 +353,13 @@ func (r *AuthorityResolver) invalidateConnection(key authorityConnection, guard 
 				return mutate()
 			}
 		}
-		if _, err = r.persistRouteLocked(route, nil, commit); err != nil {
-			return err
-		}
+		_, err = r.persistRouteLocked(route, nil, commit)
+		return err
 	}
-	if route.abandonedStage {
-		return r.removeAuthorityStageLocked(route, authorityRouteDir+"/"+route.name+".tmp")
+	if !recovering && route.abandonedStage {
+		// Retry stage cleanup separately from durable retirement. Stages
+		// are not authority evidence; a failed cleanup keeps the slot pinned.
+		_ = r.removeAuthorityStageLocked(route, authorityRouteDir+"/"+route.name+".tmp")
 	}
 	return nil
 }
@@ -321,7 +372,7 @@ func (r *AuthorityResolver) Matches(pluginID, connectionID, provider, resourceTy
 	}
 	snapshot := r.snapshot(pluginID, connectionID)
 	if snapshot == nil {
-		route, err := r.route(authorityConnection{pluginID, connectionID})
+		route, err := r.route(context.Background(), authorityConnection{pluginID, connectionID})
 		if err != nil {
 			return false
 		}

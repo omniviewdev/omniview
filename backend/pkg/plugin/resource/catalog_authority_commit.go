@@ -3,7 +3,6 @@ package resource
 import (
 	"context"
 	"errors"
-	"sync"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -22,9 +21,9 @@ func (c *controller) catalogResolverFor(ctx context.Context, pluginID string, ad
 	return c.catalogAuthorityResolverLocked(pluginID), state.active == "", nil
 }
 
-func catalogRestartNeedsRetirement(resolver *AuthorityResolver, route *authorityRoute, background bool) (bool, error) {
-	if !lockCatalogAuthority(&route.mu, background) {
-		return false, errAuthorityCatalogConflict
+func catalogRestartNeedsRetirement(ctx context.Context, resolver *AuthorityResolver, route *authorityRoute, background bool) (bool, error) {
+	if err := lockCatalogAuthority(ctx, &route.mu, background); err != nil {
+		return false, err
 	}
 	defer route.mu.Unlock()
 	// Persisted hints and uncertain writes cannot prove continuity for a new
@@ -44,12 +43,14 @@ func (c *controller) guardCatalogAuthority(ctx context.Context, pluginID string,
 }
 
 // Background discovery yields to foreground authority work on the same route.
-func lockCatalogAuthority(mu *sync.Mutex, background bool) bool {
-	if background {
-		return mu.TryLock()
+func lockCatalogAuthority(ctx context.Context, mu *authorityMutex, background bool) error {
+	if !background {
+		return mu.LockContext(ctx)
 	}
-	mu.Lock()
-	return true
+	if !mu.TryLock() {
+		return errAuthorityCatalogConflict
+	}
+	return nil
 }
 
 // Plan against the last durable snapshot without holding the route's writer
@@ -60,7 +61,7 @@ func (c *controller) commitCatalogAuthorities(ctx context.Context, resolver *Aut
 		if err := guard(); err != nil {
 			return catalogAuthoritySet{}, err
 		}
-		base, err := catalogAuthoritySnapshot(resolver, route, background)
+		base, err := catalogAuthoritySnapshot(ctx, resolver, route, background)
 		if err != nil {
 			return catalogAuthoritySet{}, err
 		}
@@ -68,7 +69,7 @@ func (c *controller) commitCatalogAuthorities(ctx context.Context, resolver *Aut
 		if err != nil {
 			return catalogAuthoritySet{}, err
 		}
-		snapshot, err := c.commitRouteAuthorities(resolver, route, base, bindings, guard, background)
+		snapshot, err := c.commitRouteAuthorities(ctx, resolver, route, base, bindings, guard, background)
 		if !background && errors.Is(err, errAuthorityCatalogConflict) {
 			continue // Rebase a same-route conflict without another provider request.
 		}
@@ -79,18 +80,18 @@ func (c *controller) commitCatalogAuthorities(ctx context.Context, resolver *Aut
 	}
 }
 
-func catalogAuthoritySnapshot(resolver *AuthorityResolver, route *authorityRoute, background bool) (*authoritySnapshot, error) {
+func catalogAuthoritySnapshot(ctx context.Context, resolver *AuthorityResolver, route *authorityRoute, background bool) (*authoritySnapshot, error) {
 	if snapshot := route.published.Load(); snapshot != nil {
 		return snapshot, nil
 	}
-	if !lockCatalogAuthority(&route.mu, background) {
-		return nil, errAuthorityCatalogConflict
+	if err := lockCatalogAuthority(ctx, &route.mu, background); err != nil {
+		return nil, err
 	}
 	defer route.mu.Unlock()
 	return resolver.loadRouteLocked(route)
 }
 
-func (c *controller) commitRouteAuthorities(resolver *AuthorityResolver, route *authorityRoute, base *authoritySnapshot, bindings map[authorityType]authorityBinding, guard func() error, background bool) (*authoritySnapshot, error) {
+func (c *controller) commitRouteAuthorities(ctx context.Context, resolver *AuthorityResolver, route *authorityRoute, base *authoritySnapshot, bindings map[authorityType]authorityBinding, guard func() error, background bool) (*authoritySnapshot, error) {
 	check := func() error {
 		if route.published.Load() != base {
 			return errAuthorityCatalogConflict
@@ -100,14 +101,17 @@ func (c *controller) commitRouteAuthorities(resolver *AuthorityResolver, route *
 	if bindings == nil {
 		// A writer can be past rename but not yet durable. Do not admit the
 		// pre-rename snapshot once that writer has taken the commit fence.
-		if !lockCatalogAuthority(&route.catalogCommitMu, background) {
-			return nil, errAuthorityCatalogConflict
+		if err := lockCatalogAuthority(ctx, &route.catalogCommitMu, background); err != nil {
+			return nil, err
 		}
 		defer route.catalogCommitMu.Unlock()
 		return base, check()
 	}
-	if (background && c.calls.busy(route.key.plugin)) || !lockCatalogAuthority(&route.mu, background) {
+	if background && c.calls.busy(route.key.plugin) {
 		return nil, errAuthorityCatalogConflict
+	}
+	if err := lockCatalogAuthority(ctx, &route.mu, background); err != nil {
+		return nil, err
 	}
 	defer route.mu.Unlock()
 	if err := check(); err != nil {
@@ -122,8 +126,8 @@ func (c *controller) commitRouteAuthorities(resolver *AuthorityResolver, route *
 	snapshot, err := resolver.persistRouteLocked(route, bindings, func(mutate func() error) error {
 		// Staging does not fence observation. Once the namespace mutation
 		// starts, keep the route stamp stable through sync and publication.
-		if !lockCatalogAuthority(&route.catalogCommitMu, background) {
-			return errAuthorityCatalogConflict
+		if err := lockCatalogAuthority(ctx, &route.catalogCommitMu, background); err != nil {
+			return err
 		}
 		fenced = true
 		if background && c.calls.busy(route.key.plugin) {

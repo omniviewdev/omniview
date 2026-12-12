@@ -222,7 +222,7 @@ type estateInventoryPlanBuilder struct {
 	batch      *estateInventoryBatch
 	discovered map[string]estateInventoryValues
 	valueBytes int
-	registered map[string][]*inventorySearchScope
+	held       map[string]estateInventoryHeldScopes
 }
 
 func (c *controller) planEstateInventory(ctx context.Context, batch *estateInventoryBatch) (estateInventoryPlan, error) {
@@ -235,29 +235,28 @@ func (c *controller) planEstateInventory(ctx context.Context, batch *estateInven
 	if plan.unchanged {
 		return plan, nil
 	}
-	plan.prepareColdCoverage(batch)
-	if catalog.catalog.Coverage.Kind != readCoverageComplete {
+	plan.recheck = batch.catalogCheckRevalidatesJobs(plan.catalog)
+	if !plan.recheck && catalog.catalog.Coverage.Kind != readCoverageComplete {
 		plan.partial++
 	}
 	var builder estateInventoryPlanBuilder
 	builder.catalog, builder.batch, builder.valueBytes = &catalog, batch, estateInventoryScopeValuesBudget
-	for _, scope := range c.estateInventoryRegisteredScopes(batch) {
-		if _, present := catalog.authorities[scope.key.resourceKey]; !present {
-			plan.retired = append(plan.retired, scope.planKey())
-			continue
+	c.collectEstateInventoryScopes(&plan, &builder)
+	if !plan.recheck {
+		plan.prepareColdCoverage(batch)
+		for kind := range batch.partitionCursors {
+			if _, present := catalog.authorities[kind]; !present {
+				plan.retiredCursors = append(plan.retiredCursors, kind)
+			}
 		}
-		if builder.registered == nil {
-			builder.registered = make(map[string][]*inventorySearchScope)
-		}
-		builder.registered[scope.key.resourceKey] = append(builder.registered[scope.key.resourceKey], scope)
-	}
-	for kind := range batch.partitionCursors {
-		if _, present := catalog.authorities[kind]; !present {
-			plan.retiredCursors = append(plan.retiredCursors, kind)
+		if err = c.planEstateInventoryTypes(ctx, &plan, &builder); err != nil {
+			return empty, err
 		}
 	}
-	if err = c.planEstateInventoryTypes(ctx, &plan, &builder); err != nil {
-		return empty, err
+	if !catalog.mark.fingerprinted {
+		if err = c.requalifyEstateInventoryScopes(ctx, &plan, &builder); err != nil {
+			return empty, err
+		}
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return empty, ctxErr
@@ -293,6 +292,9 @@ func (c *controller) planEstateInventoryTypes(ctx context.Context, plan *estateI
 		limit := (remaining + kindsLeft - 1) / kindsLeft
 		if err := c.planEstateInventoryType(ctx, plan, builder, descriptor, rule, limit); err != nil {
 			return err
+		}
+		if descriptor != nil {
+			delete(builder.held, descriptor.Type)
 		}
 	}
 	tour.finish(plan, visited, batch.refreshOnly)
@@ -374,33 +376,31 @@ type estateInventoryType struct {
 func (c *controller) planEstateInventoryType(ctx context.Context, plan *estateInventoryPlan, builder *estateInventoryPlanBuilder, descriptor *resourcev2.ResourceType, rule *EstateInventoryRule, limit int) error {
 	if descriptor == nil {
 		plan.partial++
-		plan.retireKind(builder.registered[rule.ResourceType])
 		return nil
 	}
 	name := descriptor.Type
 	coldCursor := plan.cold.partitions[name]
 	delete(plan.cold.partitions, name)
-	prior := builder.registered[name]
+	prior := builder.held[name].scopes
 	typ, ok := inventoryTypeSelection(descriptor, rule)
 	if !ok {
 		plan.partial++
 		plan.retireKind(prior)
 		return nil
 	}
-	if typ.partition >= 0 && typ.binding[typ.partition].Values != nil && len(*typ.binding[typ.partition].Values) == 0 {
+	if typ.emptyPartition() {
 		plan.retireKind(prior)
 		return nil
 	}
-	clauses, err := c.estateInventoryClauses(ctx, plan, builder, typ)
+	clauses, partial, err := estateInventoryClauses(ctx, typ)
 	if err != nil {
 		return err
 	}
-	for _, scope := range prior {
-		if scope.representation != typ.representation || scope.key.kindName != typ.kindName ||
-			!slices.Equal(scope.shape.identities, descriptor.IdentityDimensions) || !estateInventoryAcceptsScope(clauses, scope.query, false) {
-			plan.retired = append(plan.retired, scope.planKey())
-		}
+	plan.partial += partial
+	if err = c.discoverEstateInventoryClauses(ctx, plan, builder, typ, clauses); err != nil {
+		return err
 	}
+	plan.requalifyRetainedScopes(prior, typ, clauses)
 	if len(clauses) == 0 {
 		plan.partial++
 		return nil
@@ -454,6 +454,10 @@ func inventoryTypeSelection(descriptor *resourcev2.ResourceType, rule *EstateInv
 	return typ, true
 }
 
+func (typ estateInventoryType) emptyPartition() bool {
+	return typ.partition >= 0 && typ.binding[typ.partition].Values != nil && len(*typ.binding[typ.partition].Values) == 0
+}
+
 type estateInventoryClause struct {
 	scope   resourcev2.QueryScope
 	axes    []estateInventoryAxis
@@ -468,39 +472,44 @@ type estateInventoryAxis struct {
 	limited bool // Omitted values are not evidence of withdrawal.
 }
 
-func (c *controller) estateInventoryClauses(ctx context.Context, plan *estateInventoryPlan, builder *estateInventoryPlanBuilder, typ estateInventoryType) ([]estateInventoryClause, error) {
+func estateInventoryClauses(ctx context.Context, typ estateInventoryType) ([]estateInventoryClause, int, error) {
 	var clauses []estateInventoryClause
+	partial := 0
 	for _, enum := range typ.descriptor.Capabilities {
 		if enum.Operation != resourcev2.OperationEnumerate {
 			continue
 		}
 		enumScope, _, err := typ.qualifyScope(ctx, typ.binding, enum.Scope, false)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if enumScope == nil {
 			continue
 		}
-		clauses, err = c.appendEstateInventoryClauses(ctx, plan, builder, typ, enumScope, clauses)
+		var covered bool
+		clauses, covered, err = typ.appendEstateInventoryClauses(ctx, enumScope, clauses)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
+		}
+		if !covered {
+			partial++
 		}
 	}
-	return clauses, nil
+	return clauses, partial, nil
 }
 
-func (c *controller) appendEstateInventoryClauses(ctx context.Context, plan *estateInventoryPlan, builder *estateInventoryPlanBuilder, typ estateInventoryType, enumScope resourcev2.QueryScope, clauses []estateInventoryClause) ([]estateInventoryClause, error) {
+func (typ estateInventoryType) appendEstateInventoryClauses(ctx context.Context, enumScope resourcev2.QueryScope, clauses []estateInventoryClause) ([]estateInventoryClause, bool, error) {
 	covered := false
 	for _, get := range typ.descriptor.Capabilities {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if get.Operation != resourcev2.OperationGet {
 			continue
 		}
 		scope, whole, err := typ.qualifyScope(ctx, enumScope, get.Scope, true)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		covered = covered || whole
 		if scope == nil || slices.ContainsFunc(clauses, func(v estateInventoryClause) bool {
@@ -508,10 +517,16 @@ func (c *controller) appendEstateInventoryClauses(ctx context.Context, plan *est
 		}) {
 			continue
 		}
-		var clause estateInventoryClause
-		clause.scope, clause.count = scope, 1
-		if axisErr := c.discoverEstateInventoryAxes(ctx, builder, typ, &clause); axisErr != nil {
-			return nil, axisErr
+		clauses = append(clauses, estateInventoryClause{scope: scope, count: 1, axes: nil, blocked: false, denied: false})
+	}
+	return clauses, covered, nil
+}
+
+func (c *controller) discoverEstateInventoryClauses(ctx context.Context, plan *estateInventoryPlan, builder *estateInventoryPlanBuilder, typ estateInventoryType, clauses []estateInventoryClause) error {
+	for i := range clauses {
+		clause := &clauses[i]
+		if err := c.discoverEstateInventoryAxes(ctx, builder, typ, clause); err != nil {
+			return err
 		}
 		switch {
 		case clause.denied:
@@ -519,12 +534,8 @@ func (c *controller) appendEstateInventoryClauses(ctx context.Context, plan *est
 		case clause.blocked || slices.ContainsFunc(clause.axes, func(axis estateInventoryAxis) bool { return axis.limited }):
 			plan.partial++
 		}
-		clauses = append(clauses, clause)
 	}
-	if !covered {
-		plan.partial++
-	}
-	return clauses, nil
+	return nil
 }
 
 // Qualify the policy against an Enumerate grant or the resulting selector
@@ -803,7 +814,7 @@ func (c *controller) discoverEstateInventoryValues(ctx context.Context, builder 
 
 func (plan *estateInventoryPlan) retireKind(registered []*inventorySearchScope) {
 	for _, prior := range registered {
-		plan.retired = append(plan.retired, prior.planKey())
+		plan.retireScope(prior)
 	}
 }
 
@@ -1074,7 +1085,7 @@ func (c *controller) addEstateInventoryTarget(ctx context.Context, plan *estateI
 	}
 	if _, admissionErr := c.admit(ctx, "resource.ResolveTarget", target); admissionErr != nil {
 		plan.denied++
-		plan.retired = append(plan.retired, key)
+		plan.retireQuery(builder.held[name].scopes, key)
 		return
 	}
 	request := ResolveTargetRequest{Route: catalog.route, Type: name, Representation: typ.representation, Scope: scope}

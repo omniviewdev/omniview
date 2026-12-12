@@ -668,6 +668,11 @@ func (s *sourceSession) resetLocked(message string) {
 func (s *sourceSession) refresh(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.refreshBoundLocked(ctx)
+}
+
+// Caller holds the session lock.
+func (s *sourceSession) refreshBoundLocked(ctx context.Context) error {
 	if s.closed {
 		return ctx.Err()
 	}
