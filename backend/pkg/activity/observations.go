@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -16,7 +17,7 @@ func uiOwned(owner string) bool {
 	return owner == "ui" || strings.HasPrefix(owner, "ui:")
 }
 
-func validatePresentation(p sdk.Presentation, owner string, replay bool) error {
+func validatePresentation(p sdk.Presentation, owner string, legacyReplay bool) error {
 	if err := resourcev2.ValidateActivityPresentation(p); err != nil {
 		return err
 	}
@@ -31,7 +32,7 @@ func validatePresentation(p sdk.Presentation, owner string, replay bool) error {
 	for _, action := range p.Actions {
 		// A legacy UI record could carry a cancellation intent. Recovery drops
 		// it before exposing the history; no producer may add one now.
-		if action.Kind == "cancel-task" && (!replay || !ui) {
+		if action.Kind == "cancel-task" && (!legacyReplay || !ui) {
 			return errors.New("producer cancellation intents are not accepted")
 		}
 		if !ui && action.Target != nil && action.Target.PluginID != pluginID {
@@ -47,16 +48,16 @@ func validatePresentation(p sdk.Presentation, owner string, replay bool) error {
 			return errors.New("action operation IDs are reserved for the host")
 		}
 		switch action.Intent.Request.Scope() {
-		case resourcev2.ActionScopeInstance, resourcev2.ActionScopeType:
+		case sdkaction.ScopeInstance, sdkaction.ScopeType:
 			continue
-		case resourcev2.ActionScopeConnection, resourcev2.ActionScopePlugin:
+		case sdkaction.ScopeConnection, sdkaction.ScopePlugin:
 		}
 		return errors.New("activity actions require a resource instance or type target")
 	}
 	return nil
 }
 
-func validateSpec(spec sdk.Spec, owner string, replay bool) error {
+func validateSpec(spec sdk.Spec, owner string) error {
 	pluginID, err := persistedOwnerPlugin(owner)
 	if err != nil {
 		return err
@@ -81,7 +82,7 @@ func validateSpec(spec sdk.Spec, owner string, replay bool) error {
 	if err = validateSourceResource(&source, pluginID); err != nil {
 		return err
 	}
-	return validatePresentation(spec.Presentation, owner, replay)
+	return validatePresentation(spec.Presentation, owner, false)
 }
 
 func validateSourceResource(source *sdk.Source, pluginID string) error {
@@ -138,7 +139,7 @@ func (s *Service) upsertAlert(owner string, req sdk.AlertRequest) (sdk.Record, e
 	if s.producerUnavailableLocked(owner) {
 		return sdk.Record{}, errors.New("producer retired")
 	}
-	if err := validateSpec(req.Spec, owner, false); err != nil {
+	if err := validateSpec(req.Spec, owner); err != nil {
 		return sdk.Record{}, err
 	}
 	for _, v := range s.state.Records {

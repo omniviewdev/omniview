@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -36,8 +37,8 @@ func makeActionBaselineCatalog() sdkresource.Catalog {
 }
 
 type actionBaselineCatalogFixture struct {
-	Catalog sdkresource.Catalog          `json:"catalog"`
-	Actions map[string][]json.RawMessage `json:"actions"`
+	Catalog sdkresource.Catalog               `json:"catalog"`
+	Actions map[string][]sdkaction.Descriptor `json:"actions"`
 }
 
 func loadActionBaselineCatalog(tb testing.TB) actionBaselineCatalogFixture {
@@ -52,6 +53,9 @@ func loadActionBaselineCatalog(tb testing.TB) actionBaselineCatalogFixture {
 	require.NoError(tb, json.Unmarshal(data, &fixture))
 	require.NoError(tb, sdkresource.ValidateCatalog(fixture.Catalog))
 	require.NotEmpty(tb, fixture.Actions)
+	for typ, descriptors := range fixture.Actions {
+		require.NoError(tb, sdkresource.ValidateActionCatalogResponse(actionBaselineRoute(), typ, descriptors))
+	}
 	return fixture
 }
 
@@ -109,11 +113,10 @@ func BenchmarkActionBaselineCatalogAdmission(b *testing.B) {
 	})
 }
 
-// Match the exported type keys and per-type fan-out without replaying native
-// descriptors. The shared restart shape stays valid on both SDK releases.
-func makeActionBaselineDiscoveryActions(b *testing.B, fixture actionBaselineCatalogFixture) (map[string][]sdkresource.ActionDescriptor, int, int) {
+// Match the exported type keys and per-type fan-out with a uniform descriptor shape.
+func makeActionBaselineDiscoveryActions(b *testing.B, fixture actionBaselineCatalogFixture) (map[string][]sdkaction.Descriptor, int, int) {
 	b.Helper()
-	actions := make(map[string][]sdkresource.ActionDescriptor, len(fixture.Actions))
+	actions := make(map[string][]sdkaction.Descriptor, len(fixture.Actions))
 	base := actionBaselineDescriptor("restart", false)
 	var total, jsonBytes int
 	for _, typ := range fixture.Catalog.Types {
@@ -121,7 +124,7 @@ func makeActionBaselineDiscoveryActions(b *testing.B, fixture actionBaselineCata
 		if n == 0 {
 			continue
 		}
-		list := make([]sdkresource.ActionDescriptor, n)
+		list := make([]sdkaction.Descriptor, n)
 		for i := range list {
 			list[i] = base
 			list[i].ID += "-" + strconv.Itoa(total+i)
@@ -144,7 +147,7 @@ func BenchmarkActionBaselineCatalogDiscovery(b *testing.B) {
 		CatalogFunc: func(context.Context, sdkresource.CatalogRequest) (sdkresource.Catalog, error) {
 			return fixture.Catalog, nil
 		},
-		GetActionsFunc: func(_ context.Context, _ sdkresource.AccessRoute, typ string) ([]sdkresource.ActionDescriptor, error) {
+		GetActionsFunc: func(_ context.Context, _ sdkresource.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
 			return actions[typ], nil
 		},
 	}, nil)
@@ -174,7 +177,7 @@ func runActionBaselineCatalogDiscovery(
 	ctrl *controller,
 	retained Observation,
 	types []sdkresource.ResourceType,
-	actions map[string][]sdkresource.ActionDescriptor,
+	actions map[string][]sdkaction.Descriptor,
 	total int,
 	cold bool,
 ) {

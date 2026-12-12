@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { encodeRequestJSON } from './requestJSON';
+import { decodeActionCatalog } from '../../action/catalogJSON';
+import { encodeActionRequestJSON, encodeRequestJSON } from './requestJSON';
 import type { ActionRequest } from './domain';
 
 describe('exact Wails request text', () => {
@@ -27,11 +28,56 @@ describe('exact Wails request text', () => {
       route: { connection: 'route/雪' },
       typeTarget: { provider: 'provider', authority: 'host-authority', type: 'helm:releases', scope: [{ dimension: 'namespace', match: 'oneOf', values: ['team/雪'] }] },
       action: 'install',
-      expectedDescriptor: { id: 'install', label: 'Install', description: 'Install a release', icon: '', scope: 'type', streaming: false, paramsSchema: { properties: { name: { type: 'string' } }, required: ['name'] } },
+      expectedDescriptor: { id: 'install', label: 'Install', description: 'Install a release', icon: '', scope: 'type', effect: 'write', streaming: false, paramsSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } },
       input: { kind: 'map', value: { name: { kind: 'string', value: 'release' }, revision: { kind: 'uint64', value: '18446744073709551615' } } },
     };
-    const decoded = JSON.parse(encodeRequestJSON(request));
+    const decoded = JSON.parse(encodeActionRequestJSON(request));
     expect(decoded).toEqual(request);
     expect(decoded).not.toHaveProperty('reference');
   });
+
+  it('round trips nested catalog bounds without changing the reviewed descriptor or user data', () => {
+    const catalog = String.raw`[{
+      "id":"resize","label":"Resize","description":"Example: \"minimum\": 1","icon":"",
+      "scope":"instance","effect":"write","streaming":false,
+      "paramsSchema":{"type":"object","properties":{
+        "maximum":{"type":"array","items":{"type":"integer","minimum":9007199254740993,"maximum":18446744073709551615}},
+        "reason":{"type":"string","minLength":0}
+      }}
+    }]`;
+    const request: ActionRequest = {
+      route: { connection: 'route' },
+      reference: { address: { provider: 'p', authority: 'a', type: 'disk', scope: [], id: 'worker-03' } },
+      action: 'resize',
+      expectedDescriptor: decodeActionCatalog(catalog)?.[0],
+      input: { kind: 'map', value: { minimum: { kind: 'string', value: '9007199254740993' } } },
+    };
+    expect(request.expectedDescriptor?.description).toBe('Example: "minimum": 1');
+    expect(request.expectedDescriptor?.paramsSchema?.properties?.maximum).toEqual({
+      type: 'array',
+      items: { type: 'integer', minimum: '9007199254740993', maximum: '18446744073709551615' },
+    });
+    const encoded = encodeActionRequestJSON(request);
+    expect(encoded).toContain('"minimum":9007199254740993,"maximum":18446744073709551615');
+    expect(encoded).toContain('"minLength":0');
+    expect(JSON.parse(encoded).input).toEqual(request.input);
+    expect(decodeActionCatalog('null')).toBeNull();
+  });
+
+  it.each(['01', '1e4097', '1\n', '1,"effect":"read"'])(
+    'rejects malformed or unbounded descriptor number %j before encoding a request',
+    minimum => {
+      const request: ActionRequest = {
+        route: { connection: 'route' },
+        reference: { address: { provider: 'p', authority: 'a', type: 'disk', scope: [], id: 'worker-03' } },
+        action: 'resize',
+        expectedDescriptor: {
+          id: 'resize', label: 'Resize', description: '', icon: '', scope: 'instance', effect: 'write', streaming: false,
+          paramsSchema: { type: 'object', properties: { size: { type: 'integer', minimum } } },
+        },
+        input: { kind: 'null' },
+      };
+      expect(() => encodeActionRequestJSON(request)).toThrow('Invalid action schema number');
+    },
+  );
 });

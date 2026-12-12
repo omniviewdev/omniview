@@ -4,7 +4,7 @@ import './global.css';
 import { MenuHost, ThemeProvider, TooltipHost, VisualSourceProvider } from '@omniviewdev/kit';
 import { WindowClient } from '@omniviewdev/runtime/api';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
-import { visualSource } from '@omniviewdev/runtime/ui/v1';
+import { visualSource } from '@omniviewdev/runtime/ui/v2';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';

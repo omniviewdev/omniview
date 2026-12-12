@@ -1,6 +1,6 @@
-import type * as Runtime from '@omniviewdev/runtime/ui/v1';
+import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 
-// What a contributor's code is given when it imports `@omniviewdev/runtime/ui/v1` (A29): a copy of the curated entry in which every plugin ID is the contributor's, so that a view of a contributor reads the data of the contributor's own backend and of no other plugin's. The
+// What a contributor's code is given when it imports `@omniviewdev/runtime/ui/v2` (A29): a copy of the curated entry in which every plugin ID is the contributor's, so that a view of a contributor reads the data of the contributor's own backend and of no other plugin's. The
 // shared entry that the owners' pages import is never handed to a contributor. Nothing here is a sandbox: a contributor is trusted code in the host's realm (R10), so this closes what the host links, not what a script can reach on `globalThis`.
 
 /** What the host counts of the calls that one load of a contributor makes through its copy: written by the copy, read by whoever shows it (`ExtensionAuthority.backendCalls`, for the Extensions page). */

@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
 var (
@@ -39,21 +41,25 @@ func TestResourceGroupReadOnlyPolicyAndConsent(t *testing.T) {
 	require.NoError(t, cfg.SetToolOverride(Scope{}, tool.MCPName, ToolOverride{Confirm: new(true)}))
 	require.True(t, cfg.Confirm("alpha", "prod", tool))
 	require.NoError(t, cfg.SetToolOverride(Scope{"alpha", "prod"}, tool.MCPName, ToolOverride{Confirm: new(false)}))
-	require.False(t, cfg.confirmWithDefault("alpha", "prod", tool, true))
-	require.True(t, cfg.confirmWithDefault("alpha", "other", resourceGroupTools("alpha", "Alpha")[1], true))
-	require.False(t, cfg.confirmWithDefault("alpha", "other", resourceGroupTools("alpha", "Alpha")[1], false))
+	require.False(t, cfg.confirmOperation("alpha", "prod", tool, ToolInfo{Destructive: true}))
+	require.True(t, cfg.confirmOperation("alpha", "other", resourceGroupTools("alpha", "Alpha")[1], ToolInfo{Destructive: true}))
+	require.False(t, cfg.confirmOperation("alpha", "other", resourceGroupTools("alpha", "Alpha")[1], ToolInfo{ReadOnly: true}))
 }
 
 func TestHostToolsAreTrustedLikeTheHostsOwn(t *testing.T) {
 	cfg := DefaultConfig("tok")
 	read := ToolInfo{MCPName: "omniview_dev_logs", PluginID: "omniview", Scope: ScopePlugin, ReadOnly: true, Host: true, Status: StatusOK}
-	write := ToolInfo{MCPName: "omniview_dev_unload", PluginID: "omniview", Scope: ScopePlugin, Destructive: true, Host: true, Status: StatusOK}
+	write := toolInfo("omniview", "Omniview", sdkaction.Descriptor{
+		ID: "dev_unload", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectDestructive, ParamsSchema: closedFixtureSchema(nil),
+		Confirmation: &sdkaction.Confirmation{Title: "Unload plugin", Message: "This stops the plugin and its dev server.", Label: "Unload"},
+	})
+	write.Host = true
 	require.True(t, cfg.GlobalEnabled(read), "the read-only preset enables a host family's read")
 	require.False(t, cfg.GlobalEnabled(write))
 	require.False(t, cfg.Confirm("omniview", "", read))
-	require.True(t, cfg.Confirm("omniview", "", write), "a destructive host tool asks by default")
+	require.True(t, cfg.Confirm("omniview", "", write))
 	require.NoError(t, cfg.SetToolOverride(Scope{}, write.MCPName, ToolOverride{Confirm: new(false)}))
-	require.False(t, cfg.Confirm("omniview", "", write), "and a person may waive it, as for the host's resource tools")
+	require.True(t, cfg.Confirm("omniview", "", write), "a destructive descriptor still requires confirmation")
 	cfg.PluginEnabled["omniview"] = false
 	require.False(t, cfg.GlobalEnabled(read), "the family's switch turns every tool of it off")
 }

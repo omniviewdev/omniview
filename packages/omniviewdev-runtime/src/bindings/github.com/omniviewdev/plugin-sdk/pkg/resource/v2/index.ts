@@ -3,12 +3,6 @@
 
 export {
     AccessRoute,
-    ActionAvailability,
-    ActionCancellation,
-    ActionCondition,
-    ActionConfirmation,
-    ActionDescriptor,
-    ActionScope,
     ActivityAction,
     ActivityMetric,
     ActivityPresentation,
@@ -65,7 +59,6 @@ export type {
     FactValue,
     QueryScope,
     ResourceAddress,
-    Schema,
     SchemaBinding,
     SchemaDocumentRequest,
     SchemaRequest,

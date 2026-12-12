@@ -41,6 +41,7 @@ export function ActionParameterFields({ schema, draft, disabled, onChange }: Pro
 
   return (
     <>
+      {schema.description && <p>{schema.description}</p>}
       {Object.entries(schema.properties ?? {}).map(([name, property], index) => {
         const field = draft.fields[name];
         const id = `${prefix}-${index}`;
@@ -165,19 +166,21 @@ export function ActionParameterFields({ schema, draft, disabled, onChange }: Pro
           </div>
         );
       })}
-      <details className={styles.Help} open={draft.additional !== '{}'}>
-        <summary>Additional parameters (JSON)</summary>
-        <textarea
-          className={styles.JSON}
-          aria-label="Additional parameters JSON"
-          disabled={disabled}
-          value={draft.additional}
-          spellCheck={false}
-          onChange={(event) => {
-            onChange({ ...draft, additional: event.target.value }); 
-          }}
-        />
-      </details>
+      {(schema.additionalProperties !== false || draft.additional !== '{}') && (
+        <details className={styles.Help} open={draft.additional !== '{}'}>
+          <summary>Additional parameters (JSON)</summary>
+          <textarea
+            className={styles.JSON}
+            aria-label="Additional parameters JSON"
+            disabled={disabled}
+            value={draft.additional}
+            spellCheck={false}
+            onChange={(event) => {
+              onChange({ ...draft, additional: event.target.value });
+            }}
+          />
+        </details>
+      )}
     </>
   );
 }

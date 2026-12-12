@@ -11,26 +11,28 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 type actionOutcomeCase struct {
 	name       string
 	result     error
-	events     []sdkresource.ActionEvent
-	want       []string
+	events     []sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]
+	want       []sdkaction.EventType
 	code       string
 	wantResult *sdkresource.Value
 }
 
 func TestActionStreamRequiresAuthoritativeTerminalEvent(t *testing.T) {
-	descriptor := &sdkresource.ActionDescriptor{
-		ProgressSchema: &sdkresource.Schema{
-			Properties: map[string]sdkresource.SchemaProperty{"percent": {Type: sdkresource.SchemaInteger}},
+	descriptor := &sdkaction.Descriptor{
+		ID: "apply", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Streaming: true,
+		ProgressSchema: &sdkaction.Schema{
+			Properties: map[string]sdkaction.SchemaProperty{"percent": {Type: sdkaction.SchemaInteger}},
 			Required:   []string{"percent"},
 		},
-		OutputSchema: &sdkresource.Schema{
-			Properties: map[string]sdkresource.SchemaProperty{"revision": {Type: sdkresource.SchemaString}},
+		OutputSchema: &sdkaction.Schema{
+			Properties: map[string]sdkaction.SchemaProperty{"revision": {Type: sdkaction.SchemaString}},
 			Required:   []string{"revision"},
 		},
 	}
@@ -42,7 +44,9 @@ func TestActionStreamRequiresAuthoritativeTerminalEvent(t *testing.T) {
 	largePresentation := &sdkresource.ActivityPresentation{Title: "Final phase", Details: largeText}
 	require.NoError(t, sdkresource.ValidateActivityPresentation(*largePresentation))
 	largeResult := &sdkresource.Value{Kind: "map", Map: map[string]sdkresource.Value{"revision": {Kind: "string", String: largeText}}}
-	require.NoError(t, sdkresource.ValidateSchemaValue(*descriptor.OutputSchema, *largeResult))
+	validators, err := compileActionEventValidators(descriptor)
+	require.NoError(t, err)
+	require.NoError(t, sdkresource.ValidateCompiledSchemaValue(validators.output, *largeResult))
 	cases := []actionOutcomeCase{
 		{name: "clean-eof"},
 		{name: "transport-eof", result: io.EOF},
@@ -50,84 +54,84 @@ func TestActionStreamRequiresAuthoritativeTerminalEvent(t *testing.T) {
 		{name: "observation-cancelled", result: context.Canceled},
 		{
 			name: "provider-completed",
-			events: []sdkresource.ActionEvent{
-				{Type: sdkresource.ActionEventProgress, Data: progress},
-				{Type: sdkresource.ActionEventComplete, Data: output},
+			events: []sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{
+				{Type: sdkaction.EventProgress, Data: progress},
+				{Type: sdkaction.EventComplete, Data: output},
 			},
-			want:       []string{"progress", "complete"},
+			want:       []sdkaction.EventType{sdkaction.EventProgress, sdkaction.EventComplete},
 			wantResult: output,
 		},
 		{
 			name:   "completed-with-oversized-result",
-			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventComplete, Data: largeResult}},
-			want:   []string{"complete"},
+			events: []sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{{Type: sdkaction.EventComplete, Data: largeResult}},
+			want:   []sdkaction.EventType{sdkaction.EventComplete},
 		},
 		{
 			name:   "provider-failed",
-			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventError, Error: providerFailure}},
-			want:   []string{"error"},
+			events: []sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{{Type: sdkaction.EventError, Error: providerFailure}},
+			want:   []sdkaction.EventType{sdkaction.EventError},
 			code:   "NOT_FOUND",
 		},
 		{
 			name:   "failed-with-oversized-presentation",
-			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventError, Error: privateFailure, Activity: largePresentation}},
-			want:   []string{"error"},
+			events: []sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{{Type: sdkaction.EventError, Error: privateFailure, Activity: largePresentation}},
+			want:   []sdkaction.EventType{sdkaction.EventError},
 			code:   "PROVIDER_ERROR",
 		},
 		{
 			name:   "provider-cancelled",
-			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventCancelled}},
-			want:   []string{"cancelled"},
+			events: []sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{{Type: sdkaction.EventCancelled}},
+			want:   []sdkaction.EventType{sdkaction.EventCancelled},
 		},
 		{
 			name:   "cancelled-with-oversized-presentation",
-			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventCancelled, Activity: largePresentation}},
-			want:   []string{"cancelled"},
+			events: []sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{{Type: sdkaction.EventCancelled, Activity: largePresentation}},
+			want:   []sdkaction.EventType{sdkaction.EventCancelled},
 		},
 		{
 			name:   "provider-unknown",
-			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventUnknown, Error: providerFailure}},
-			want:   []string{"unknown"},
+			events: []sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{{Type: sdkaction.EventUnknown, Error: providerFailure}},
+			want:   []sdkaction.EventType{sdkaction.EventUnknown},
 			code:   "NOT_FOUND",
 		},
 		{
 			name:   "unknown-with-oversized-presentation",
-			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventUnknown, Error: providerFailure, Activity: largePresentation}},
-			want:   []string{"unknown"},
+			events: []sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{{Type: sdkaction.EventUnknown, Error: providerFailure, Activity: largePresentation}},
+			want:   []sdkaction.EventType{sdkaction.EventUnknown},
 			code:   "NOT_FOUND",
 		},
 		{
 			name:   "invalid-progress-data",
-			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventProgress, Data: output}},
+			events: []sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{{Type: sdkaction.EventProgress, Data: output}},
 		},
 		{
 			name:   "invalid-complete-data",
-			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventComplete, Data: progress, Activity: largePresentation}},
+			events: []sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{{Type: sdkaction.EventComplete, Data: progress, Activity: largePresentation}},
 		},
 		{
 			name:   "complete-with-error",
-			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventComplete, Error: providerFailure}},
+			events: []sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{{Type: sdkaction.EventComplete, Error: providerFailure}},
 		},
 		{
 			name:   "duplicate-ready",
-			events: []sdkresource.ActionEvent{{Type: sdkresource.ActionEventReady}},
+			events: []sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{{Type: sdkaction.EventReady}},
 		},
 		{
 			name:   "obsolete-output",
-			events: []sdkresource.ActionEvent{{Type: "output", Data: output}},
+			events: []sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{{Type: "output", Data: output}},
 		},
 	}
 	for _, mode := range []string{"adopted", "attached"} {
 		for i := range cases {
 			test := &cases[i]
 			t.Run(mode+"/"+test.name, func(t *testing.T) {
-				runActionOutcomeCase(t, test, mode == "adopted", descriptor, progress, privateFailure.Message)
+				runActionOutcomeCase(t, test, mode == "adopted", validators, progress, privateFailure.Message)
 			})
 		}
 	}
 }
 
-func runActionOutcomeCase(t *testing.T, test *actionOutcomeCase, adopted bool, descriptor *sdkresource.ActionDescriptor, progress *sdkresource.Value, privateDiagnostic string) {
+func runActionOutcomeCase(t *testing.T, test *actionOutcomeCase, adopted bool, validators actionEventValidators, progress *sdkresource.Value, privateDiagnostic string) {
 	t.Helper()
 	registry := newActionRegistry()
 	registry.afterFunc = func(_ time.Duration, fn func()) actionTimer {
@@ -152,16 +156,16 @@ func runActionOutcomeCase(t *testing.T, test *actionOutcomeCase, adopted bool, d
 		_, err = registry.attach(ctx, handle.id)
 		require.NoError(t, err)
 	}
-	events := make(chan sdkresource.ActionEvent, len(test.events))
+	events := make(chan sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation], len(test.events))
 	for _, event := range test.events {
 		events <- event
 	}
 	controller := &controller{actions: registry}
-	controller.runActionStream(ctx, handle, events, nil, true, test.result, descriptor)
+	controller.runActionStream(ctx, handle, events, nil, true, test.result, validators)
 
 	want, code := test.want, test.code
 	if want == nil {
-		want, code = []string{"unknown"}, "ACTIVITY_OBSERVATION_LOST"
+		want, code = []sdkaction.EventType{sdkaction.EventUnknown}, "ACTIVITY_OBSERVATION_LOST"
 	}
 	require.Len(t, observed, len(want))
 	for i, snapshot := range observed {

@@ -35,263 +35,6 @@ export class AccessRoute {
 }
 
 /**
- * ActionAvailability says when an instance action can be used, as conditions on
- * the body of the record the person sees. It is a hint, never authority: the
- * provider still refuses what it cannot do.
- */
-export class ActionAvailability {
-    /**
-     * Representation is the representation ID the fields belong to. A record in
-     * another representation is not evaluated: the action is offered.
-     */
-    "representation": string;
-
-    /**
-     * When holds 1 to 8 conditions; all must hold.
-     */
-    "when": ActionCondition[];
-
-    /**
-     * Reason is what the person reads when a condition does not hold (1 to 200 bytes).
-     */
-    "reason": string;
-
-    /** Creates a new ActionAvailability instance. */
-    constructor($$source: Partial<ActionAvailability> = {}) {
-        if (!("representation" in $$source)) {
-            this["representation"] = "";
-        }
-        if (!("when" in $$source)) {
-            this["when"] = [];
-        }
-        if (!("reason" in $$source)) {
-            this["reason"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ActionAvailability instance from a string or object.
-     */
-    static createFrom($$source: any = {}): ActionAvailability {
-        const $$createField1_0 = $$createType1;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("when" in $$parsedSource) {
-            $$parsedSource["when"] = $$createField1_0($$parsedSource["when"]);
-        }
-        return new ActionAvailability($$parsedSource as Partial<ActionAvailability>);
-    }
-}
-
-/**
- * ActionCancellation says what cancelling a running action does. The empty
- * value offers no Cancel. Neither value claims to roll back what was done.
- */
-export enum ActionCancellation {
-    /**
-     * The Go zero value for the underlying type of the enum.
-     */
-    $zero = "",
-
-    /**
-     * ActionCancellationStop interrupts the action; what was done stays done.
-     */
-    ActionCancellationStop = "stop",
-
-    /**
-     * ActionCancellationDetach stops following the action; the native work goes on.
-     */
-    ActionCancellationDetach = "detach",
-};
-
-/**
- * ActionCondition is one test on a field of a record body.
- */
-export class ActionCondition {
-    /**
-     * Field is a path of map keys from the body's root: 1 to 8 keys of 1 to 128 bytes. No list index.
-     */
-    "field": string[];
-
-    /**
-     * Op is "equals", "notEquals", "present" or "absent".
-     */
-    "op": string;
-
-    /**
-     * Value is a scalar (null, bool, string, int64, uint64, double): required for
-     * equals and notEquals, absent for present and absent.
-     */
-    "value"?: Value | null;
-
-    /** Creates a new ActionCondition instance. */
-    constructor($$source: Partial<ActionCondition> = {}) {
-        if (!("field" in $$source)) {
-            this["field"] = [];
-        }
-        if (!("op" in $$source)) {
-            this["op"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ActionCondition instance from a string or object.
-     */
-    static createFrom($$source: any = {}): ActionCondition {
-        const $$createField0_0 = $$createType2;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("field" in $$parsedSource) {
-            $$parsedSource["field"] = $$createField0_0($$parsedSource["field"]);
-        }
-        return new ActionCondition($$parsedSource as Partial<ActionCondition>);
-    }
-}
-
-/**
- * ActionConfirmation is what the person is asked before an action runs. {name}
- * in Title and Message is replaced by the target's name; no other placeholder exists.
- */
-export class ActionConfirmation {
-    "title": string;
-    "message"?: string;
-    "label": string;
-
-    /** Creates a new ActionConfirmation instance. */
-    constructor($$source: Partial<ActionConfirmation> = {}) {
-        if (!("title" in $$source)) {
-            this["title"] = "";
-        }
-        if (!("label" in $$source)) {
-            this["label"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ActionConfirmation instance from a string or object.
-     */
-    static createFrom($$source: any = {}): ActionConfirmation {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new ActionConfirmation($$parsedSource as Partial<ActionConfirmation>);
-    }
-}
-
-/**
- * ActionDescriptor advertises one named action's presentation and input/output
- * hints. Catalog action capability and invocation admission remain independent.
- * Every member after Streaming is optional and omitted from JSON when empty.
- */
-export class ActionDescriptor {
-    "id": string;
-    "label": string;
-    "description": string;
-    "icon": string;
-    "scope": ActionScope;
-    "streaming": boolean;
-
-    /**
-     * Nil schemas mean no schema was supplied, not that all inputs or outputs
-     * have been validated. Dispatch does not fill defaults from these schemas.
-     */
-    "paramsSchema"?: Schema | null;
-
-    /**
-     * OutputSchema validates the finite result and the complete event's Data.
-     */
-    "outputSchema"?: Schema | null;
-
-    /**
-     * Dangerous is a UI warning hint, never an authorization decision.
-     */
-    "dangerous"?: boolean;
-
-    /**
-     * Hidden marks a utility action: callable, never listed as a command and
-     * never started as an operation.
-     */
-    "hidden"?: boolean;
-
-    /**
-     * Group is the id of the group a menu draws the action in: empty, or 1 to 64 of [a-z0-9-].
-     */
-    "group"?: string;
-
-    /**
-     * Order is the action's place in its group, ascending.
-     */
-    "order"?: number;
-
-    /**
-     * Confirmation is what the person is asked before the action runs.
-     */
-    "confirmation"?: ActionConfirmation | null;
-
-    /**
-     * Availability says when an instance action can be used on an object.
-     */
-    "availability"?: ActionAvailability | null;
-
-    /**
-     * Cancellation says what cancelling does; empty offers no Cancel.
-     */
-    "cancellation"?: ActionCancellation;
-
-    /**
-     * DeadlineSeconds is the most time the action may run; 0 means 600.
-     */
-    "deadlineSeconds"?: number;
-
-    /**
-     * ProgressSchema validates progress event Data; streaming actions only.
-     */
-    "progressSchema"?: Schema | null;
-
-    /** Creates a new ActionDescriptor instance. */
-    constructor($$source: Partial<ActionDescriptor> = {}) {
-        if (!("id" in $$source)) {
-            this["id"] = "";
-        }
-        if (!("label" in $$source)) {
-            this["label"] = "";
-        }
-        if (!("description" in $$source)) {
-            this["description"] = "";
-        }
-        if (!("icon" in $$source)) {
-            this["icon"] = "";
-        }
-        if (!("scope" in $$source)) {
-            this["scope"] = ActionScope.$zero;
-        }
-        if (!("streaming" in $$source)) {
-            this["streaming"] = false;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ActionDescriptor instance from a string or object.
-     */
-    static createFrom($$source: any = {}): ActionDescriptor {
-        const $$createField12_0 = $$createType4;
-        const $$createField13_0 = $$createType6;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("confirmation" in $$parsedSource) {
-            $$parsedSource["confirmation"] = $$createField12_0($$parsedSource["confirmation"]);
-        }
-        if ("availability" in $$parsedSource) {
-            $$parsedSource["availability"] = $$createField13_0($$parsedSource["availability"]);
-        }
-        return new ActionDescriptor($$parsedSource as Partial<ActionDescriptor>);
-    }
-}
-
-/**
  * ActionRequest invokes an independently declared named operation on one of four
  * targets, which Scope tells apart: an instance action names a Reference, a type
  * action a TypeTarget, a connection action only its Route, and a plugin action
@@ -299,37 +42,6 @@ export class ActionDescriptor {
  * remains borrowed for the call.
  */
 export type ActionRequest = any;
-
-/**
- * ActionScope says what an action's target is. It is descriptive metadata, not
- * authority to widen a request's admitted reference.
- */
-export enum ActionScope {
-    /**
-     * The Go zero value for the underlying type of the enum.
-     */
-    $zero = "",
-
-    /**
-     * ActionScopeInstance associates an action with an exact resource reference.
-     */
-    ActionScopeInstance = "instance",
-
-    /**
-     * ActionScopeType associates an action with a resource type rather than an instance.
-     */
-    ActionScopeType = "type",
-
-    /**
-     * ActionScopeConnection associates an action with one connection route, with no resource type.
-     */
-    ActionScopeConnection = "connection",
-
-    /**
-     * ActionScopePlugin associates an action with the plugin itself, with no route.
-     */
-    ActionScopePlugin = "plugin",
-};
 
 export class ActivityAction {
     "id": string;
@@ -358,8 +70,8 @@ export class ActivityAction {
      * Creates a new ActivityAction instance from a string or object.
      */
     static createFrom($$source: any = {}): ActivityAction {
-        const $$createField3_0 = $$createType8;
-        const $$createField4_0 = $$createType10;
+        const $$createField3_0 = $$createType1;
+        const $$createField4_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField3_0($$parsedSource["target"]);
@@ -426,9 +138,9 @@ export class ActivityPresentation {
      * Creates a new ActivityPresentation instance from a string or object.
      */
     static createFrom($$source: any = {}): ActivityPresentation {
-        const $$createField3_0 = $$createType12;
-        const $$createField4_0 = $$createType14;
-        const $$createField5_0 = $$createType16;
+        const $$createField3_0 = $$createType5;
+        const $$createField4_0 = $$createType7;
+        const $$createField5_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("progress" in $$parsedSource) {
             $$parsedSource["progress"] = $$createField3_0($$parsedSource["progress"]);
@@ -501,7 +213,7 @@ export class CatalogRequest {
      * Creates a new CatalogRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): CatalogRequest {
-        const $$createField0_0 = $$createType17;
+        const $$createField0_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -550,9 +262,9 @@ export class ColumnDefinition {
      * Creates a new ColumnDefinition instance from a string or object.
      */
     static createFrom($$source: any = {}): ColumnDefinition {
-        const $$createField4_0 = $$createType18;
-        const $$createField12_0 = $$createType20;
-        const $$createField13_0 = $$createType18;
+        const $$createField4_0 = $$createType11;
+        const $$createField12_0 = $$createType13;
+        const $$createField13_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("colorMap" in $$parsedSource) {
             $$parsedSource["colorMap"] = $$createField4_0($$parsedSource["colorMap"]);
@@ -645,8 +357,8 @@ export class ConnectionMetadataSnapshot {
      * Creates a new ConnectionMetadataSnapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionMetadataSnapshot {
-        const $$createField5_0 = $$createType22;
-        const $$createField6_0 = $$createType23;
+        const $$createField5_0 = $$createType15;
+        const $$createField6_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("lastRefreshError" in $$parsedSource) {
             $$parsedSource["lastRefreshError"] = $$createField5_0($$parsedSource["lastRefreshError"]);
@@ -715,9 +427,9 @@ export class DerivedFacts {
      * Creates a new DerivedFacts instance from a string or object.
      */
     static createFrom($$source: any = {}): DerivedFacts {
-        const $$createField0_0 = $$createType24;
-        const $$createField1_0 = $$createType26;
-        const $$createField2_0 = $$createType28;
+        const $$createField0_0 = $$createType17;
+        const $$createField1_0 = $$createType19;
+        const $$createField2_0 = $$createType21;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("facts" in $$parsedSource) {
             $$parsedSource["facts"] = $$createField0_0($$parsedSource["facts"]);
@@ -759,8 +471,8 @@ export class DerivedLink {
      * Creates a new DerivedLink instance from a string or object.
      */
     static createFrom($$source: any = {}): DerivedLink {
-        const $$createField1_0 = $$createType29;
-        const $$createField3_0 = $$createType24;
+        const $$createField1_0 = $$createType22;
+        const $$createField3_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField1_0($$parsedSource["target"]);
@@ -797,7 +509,7 @@ export class DerivedPart {
      * Creates a new DerivedPart instance from a string or object.
      */
     static createFrom($$source: any = {}): DerivedPart {
-        const $$createField2_0 = $$createType24;
+        const $$createField2_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("facts" in $$parsedSource) {
             $$parsedSource["facts"] = $$createField2_0($$parsedSource["facts"]);
@@ -857,7 +569,7 @@ export class EnumerateRequest {
      * Creates a new EnumerateRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): EnumerateRequest {
-        const $$createField0_0 = $$createType30;
+        const $$createField0_0 = $$createType23;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
@@ -1144,7 +856,7 @@ export class FeatureSet {
      * Creates a new FeatureSet instance from a string or object.
      */
     static createFrom($$source: any = {}): FeatureSet {
-        const $$createField0_0 = $$createType31;
+        const $$createField0_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("traits" in $$parsedSource) {
             $$parsedSource["traits"] = $$createField0_0($$parsedSource["traits"]);
@@ -1182,8 +894,8 @@ export class GetRequest {
      * Creates a new GetRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): GetRequest {
-        const $$createField0_0 = $$createType17;
-        const $$createField1_0 = $$createType29;
+        const $$createField0_0 = $$createType10;
+        const $$createField1_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -1366,7 +1078,7 @@ export class ReadTarget {
      * Creates a new ReadTarget instance from a string or object.
      */
     static createFrom($$source: any = {}): ReadTarget {
-        const $$createField0_0 = $$createType17;
+        const $$createField0_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -1421,9 +1133,9 @@ export class Record {
      * Creates a new Record instance from a string or object.
      */
     static createFrom($$source: any = {}): Record {
-        const $$createField0_0 = $$createType29;
-        const $$createField2_0 = $$createType32;
-        const $$createField5_0 = $$createType34;
+        const $$createField0_0 = $$createType22;
+        const $$createField2_0 = $$createType25;
+        const $$createField5_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
@@ -1489,9 +1201,9 @@ export class RelationshipDescriptor {
      * Creates a new RelationshipDescriptor instance from a string or object.
      */
     static createFrom($$source: any = {}): RelationshipDescriptor {
-        const $$createField6_0 = $$createType36;
-        const $$createField7_0 = $$createType38;
-        const $$createField8_0 = $$createType40;
+        const $$createField6_0 = $$createType29;
+        const $$createField7_0 = $$createType31;
+        const $$createField8_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("extractor" in $$parsedSource) {
             $$parsedSource["extractor"] = $$createField6_0($$parsedSource["extractor"]);
@@ -1528,7 +1240,7 @@ export class RelationshipExtractor {
      * Creates a new RelationshipExtractor instance from a string or object.
      */
     static createFrom($$source: any = {}): RelationshipExtractor {
-        const $$createField2_0 = $$createType18;
+        const $$createField2_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("labelSelector" in $$parsedSource) {
             $$parsedSource["labelSelector"] = $$createField2_0($$parsedSource["labelSelector"]);
@@ -1562,8 +1274,8 @@ export class RelationshipTarget {
      * Creates a new RelationshipTarget instance from a string or object.
      */
     static createFrom($$source: any = {}): RelationshipTarget {
-        const $$createField0_0 = $$createType29;
-        const $$createField1_0 = $$createType17;
+        const $$createField0_0 = $$createType22;
+        const $$createField1_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
@@ -1675,8 +1387,8 @@ export class ResolvedRelationship {
      * Creates a new ResolvedRelationship instance from a string or object.
      */
     static createFrom($$source: any = {}): ResolvedRelationship {
-        const $$createField0_0 = $$createType41;
-        const $$createField1_0 = $$createType43;
+        const $$createField0_0 = $$createType34;
+        const $$createField1_0 = $$createType36;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("descriptor" in $$parsedSource) {
             $$parsedSource["descriptor"] = $$createField0_0($$parsedSource["descriptor"]);
@@ -1740,7 +1452,7 @@ export class ResourceDefinition {
      * Creates a new ResourceDefinition instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceDefinition {
-        const $$createField0_0 = $$createType45;
+        const $$createField0_0 = $$createType38;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("columnDefs" in $$parsedSource) {
             $$parsedSource["columnDefs"] = $$createField0_0($$parsedSource["columnDefs"]);
@@ -1829,7 +1541,7 @@ export class ResourceGroup {
      * Creates a new ResourceGroup instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceGroup {
-        const $$createField4_0 = $$createType2;
+        const $$createField4_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resources" in $$parsedSource) {
             $$parsedSource["resources"] = $$createField4_0($$parsedSource["resources"]);
@@ -1863,7 +1575,7 @@ export class ResourceHealth {
      * Creates a new ResourceHealth instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceHealth {
-        const $$createField4_0 = $$createType47;
+        const $$createField4_0 = $$createType41;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("conditions" in $$parsedSource) {
             $$parsedSource["conditions"] = $$createField4_0($$parsedSource["conditions"]);
@@ -1907,8 +1619,8 @@ export class ResourceLink {
      * Creates a new ResourceLink instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceLink {
-        const $$createField2_0 = $$createType18;
-        const $$createField4_0 = $$createType40;
+        const $$createField2_0 = $$createType11;
+        const $$createField4_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("typeMap" in $$parsedSource) {
             $$parsedSource["typeMap"] = $$createField2_0($$parsedSource["typeMap"]);
@@ -1952,8 +1664,8 @@ export class ResourceNavigationIntent {
      * Creates a new ResourceNavigationIntent instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceNavigationIntent {
-        const $$createField2_0 = $$createType17;
-        const $$createField3_0 = $$createType29;
+        const $$createField2_0 = $$createType10;
+        const $$createField3_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField2_0($$parsedSource["route"]);
@@ -2003,7 +1715,7 @@ export class ResourceOperationError {
      * Creates a new ResourceOperationError instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceOperationError {
-        const $$createField3_0 = $$createType2;
+        const $$createField3_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("suggestions" in $$parsedSource) {
             $$parsedSource["suggestions"] = $$createField3_0($$parsedSource["suggestions"]);
@@ -2038,12 +1750,6 @@ export class ResourceReference {
         return new ResourceReference($$parsedSource as Partial<ResourceReference>);
     }
 }
-
-/**
- * Schema is the retained action-schema convenience subset. It is not P07's
- * normalized resource schema and does not claim support for omitted constraints.
- */
-export type Schema = any;
 
 /**
  * SchemaBinding distinguishes known absence from failed schema acquisition.
@@ -2082,7 +1788,7 @@ export class SchemaDocument {
      * Creates a new SchemaDocument instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaDocument {
-        const $$createField0_0 = $$createType48;
+        const $$createField0_0 = $$createType42;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
@@ -2223,7 +1929,7 @@ export class SourceCoverage {
      * Creates a new SourceCoverage instance from a string or object.
      */
     static createFrom($$source: any = {}): SourceCoverage {
-        const $$createField2_0 = $$createType2;
+        const $$createField2_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("limitations" in $$parsedSource) {
             $$parsedSource["limitations"] = $$createField2_0($$parsedSource["limitations"]);
@@ -2245,52 +1951,46 @@ export class SourceCoverage {
 export type Value = any;
 
 // Private type creation functions
-const $$createType0 = ActionCondition.createFrom;
-const $$createType1 = $Create.Array($$createType0);
-const $$createType2 = $Create.Array($Create.Any);
-const $$createType3 = ActionConfirmation.createFrom;
-const $$createType4 = $Create.Nullable($$createType3);
-const $$createType5 = ActionAvailability.createFrom;
-const $$createType6 = $Create.Nullable($$createType5);
-const $$createType7 = ResourceNavigationIntent.createFrom;
-const $$createType8 = $Create.Nullable($$createType7);
-const $$createType9 = ResourceActionIntent.createFrom;
-const $$createType10 = $Create.Nullable($$createType9);
-const $$createType11 = ActivityProgress.createFrom;
-const $$createType12 = $Create.Nullable($$createType11);
-const $$createType13 = ActivityMetric.createFrom;
-const $$createType14 = $Create.Array($$createType13);
-const $$createType15 = ActivityAction.createFrom;
-const $$createType16 = $Create.Array($$createType15);
-const $$createType17 = AccessRoute.createFrom;
-const $$createType18 = $Create.Map($Create.Any, $Create.Any);
-const $$createType19 = ResourceLink.createFrom;
-const $$createType20 = $Create.Nullable($$createType19);
-const $$createType21 = ConnectionMetadataError.createFrom;
-const $$createType22 = $Create.Nullable($$createType21);
-const $$createType23 = $Create.Map($Create.Any, $Create.Any);
-const $$createType24 = $Create.Map($Create.Any, $Create.Any);
-const $$createType25 = DerivedPart.createFrom;
-const $$createType26 = $Create.Array($$createType25);
-const $$createType27 = DerivedLink.createFrom;
-const $$createType28 = $Create.Array($$createType27);
-const $$createType29 = ResourceReference.createFrom;
-const $$createType30 = ReadTarget.createFrom;
-const $$createType31 = $Create.Array($Create.Any);
-const $$createType32 = Representation.createFrom;
-const $$createType33 = DerivedFacts.createFrom;
-const $$createType34 = $Create.Nullable($$createType33);
-const $$createType35 = RelationshipExtractor.createFrom;
-const $$createType36 = $Create.Nullable($$createType35);
-const $$createType37 = ScopeEntry.createFrom;
+const $$createType0 = ResourceNavigationIntent.createFrom;
+const $$createType1 = $Create.Nullable($$createType0);
+const $$createType2 = ResourceActionIntent.createFrom;
+const $$createType3 = $Create.Nullable($$createType2);
+const $$createType4 = ActivityProgress.createFrom;
+const $$createType5 = $Create.Nullable($$createType4);
+const $$createType6 = ActivityMetric.createFrom;
+const $$createType7 = $Create.Array($$createType6);
+const $$createType8 = ActivityAction.createFrom;
+const $$createType9 = $Create.Array($$createType8);
+const $$createType10 = AccessRoute.createFrom;
+const $$createType11 = $Create.Map($Create.Any, $Create.Any);
+const $$createType12 = ResourceLink.createFrom;
+const $$createType13 = $Create.Nullable($$createType12);
+const $$createType14 = ConnectionMetadataError.createFrom;
+const $$createType15 = $Create.Nullable($$createType14);
+const $$createType16 = $Create.Map($Create.Any, $Create.Any);
+const $$createType17 = $Create.Map($Create.Any, $Create.Any);
+const $$createType18 = DerivedPart.createFrom;
+const $$createType19 = $Create.Array($$createType18);
+const $$createType20 = DerivedLink.createFrom;
+const $$createType21 = $Create.Array($$createType20);
+const $$createType22 = ResourceReference.createFrom;
+const $$createType23 = ReadTarget.createFrom;
+const $$createType24 = $Create.Array($Create.Any);
+const $$createType25 = Representation.createFrom;
+const $$createType26 = DerivedFacts.createFrom;
+const $$createType27 = $Create.Nullable($$createType26);
+const $$createType28 = RelationshipExtractor.createFrom;
+const $$createType29 = $Create.Nullable($$createType28);
+const $$createType30 = ScopeEntry.createFrom;
+const $$createType31 = $Create.Array($$createType30);
+const $$createType32 = ScopeExtractor.createFrom;
+const $$createType33 = $Create.Array($$createType32);
+const $$createType34 = RelationshipDescriptor.createFrom;
+const $$createType35 = RelationshipTarget.createFrom;
+const $$createType36 = $Create.Array($$createType35);
+const $$createType37 = ColumnDefinition.createFrom;
 const $$createType38 = $Create.Array($$createType37);
-const $$createType39 = ScopeExtractor.createFrom;
-const $$createType40 = $Create.Array($$createType39);
-const $$createType41 = RelationshipDescriptor.createFrom;
-const $$createType42 = RelationshipTarget.createFrom;
-const $$createType43 = $Create.Array($$createType42);
-const $$createType44 = ColumnDefinition.createFrom;
-const $$createType45 = $Create.Array($$createType44);
-const $$createType46 = HealthCondition.createFrom;
-const $$createType47 = $Create.Array($$createType46);
-const $$createType48 = SchemaDocumentReference.createFrom;
+const $$createType39 = $Create.Array($Create.Any);
+const $$createType40 = HealthCondition.createFrom;
+const $$createType41 = $Create.Array($$createType40);
+const $$createType42 = SchemaDocumentReference.createFrom;

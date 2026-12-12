@@ -2,7 +2,9 @@ package resource
 
 import (
 	"context"
+	"encoding/json"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourceauthoring"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
@@ -223,8 +225,22 @@ func (s *ServiceWrapper) GetHealth(ctx context.Context, pluginID string, encoded
 func (s *ServiceWrapper) GetResourceEvents(ctx context.Context, pluginID string, request resourcev2.GetRequest, limit uint32) ([]resourcev2.ResourceEvent, error) {
 	return s.Ctrl.GetResourceEvents(s.realmContext(ctx), pluginID, request, limit)
 }
-func (s *ServiceWrapper) GetActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string) ([]resourcev2.ActionDescriptor, error) {
-	return s.Ctrl.GetActions(s.realmContext(ctx), pluginID, route, resourceType)
+
+// GetActions carries admitted descriptors as JSON text so JavaScript can decode
+// exact schema bounds without first rounding them through native numbers.
+func (s *ServiceWrapper) GetActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string) (string, error) {
+	catalog, err := s.Ctrl.GetActions(s.realmContext(ctx), pluginID, route, resourceType)
+	if err != nil {
+		return "", err
+	}
+	encoded, err := json.Marshal(catalog)
+	if err == nil {
+		err = resourcev2.ValidateJSON(encoded)
+	}
+	if err != nil {
+		return "", apperror.ForResource(err, "")
+	}
+	return string(encoded), nil
 }
 func (s *ServiceWrapper) StreamAction(ctx context.Context, pluginID string, encoded string) (string, error) {
 	var request resourcev2.ActionRequest

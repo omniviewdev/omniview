@@ -1,5 +1,5 @@
-import { parseAppError } from '@omniviewdev/runtime/ui/v1';
-import type { ResourceReference, Value } from '@omniviewdev/runtime/ui/v1';
+import { parseAppError } from '@omniviewdev/runtime/ui/v2';
+import type { ResourceReference, Value } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { PortForwardErrorCodeV1, PortForwardRequestV1 } from '../contract/v1';
 import {

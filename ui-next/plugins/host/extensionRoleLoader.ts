@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import type * as Runtime from '@omniviewdev/runtime/ui/v1';
+import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { SHARED_V1 } from '../loader/shared';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
 import type { ExtensionRelated } from './extensionRelated';
@@ -45,7 +45,7 @@ const shared = {
 };
 
 /** The curated runtime entry is never linked to the shared module: only to the copy that `contributorRuntime` makes for the contributor of the binding. */
-const RUNTIME = '@omniviewdev/runtime/ui/v1';
+const RUNTIME = '@omniviewdev/runtime/ui/v2';
 type Specifier = keyof typeof shared | typeof RUNTIME;
 /** What the module of each role may import: a view draws with React and the kit and may read its own plugin's data; a feature has nothing to draw, so it has the data alone. */
 const IMPORTS: Readonly<Record<Role, ReadonlySet<string>>> = {

@@ -9,6 +9,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/internal/appstate"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -56,13 +57,13 @@ func TestProviderUpdatesPreserveContextualNavigationThroughCompletion(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, eventType := range []resourcev2.ActionEventType{resourcev2.ActionEventProgress, resourcev2.ActionEventComplete} {
+	for _, eventType := range []sdkaction.EventType{sdkaction.EventProgress, sdkaction.EventComplete} {
 		update := &sdkactivity.Presentation{Title: "Provider phase"}
 		presentation := mergeActivityPresentation(record.Presentation, update, initial.Actions)
 		snapshot := resource.ActionSnapshot{
-			Terminal: eventType == resourcev2.ActionEventComplete,
+			Terminal: eventType == sdkaction.EventComplete,
 			Event: resource.ActionEventDTO{
-				Type: string(eventType),
+				Type: eventType,
 				Data: &resourcev2.Value{Kind: "string", String: "private business result"},
 			},
 		}
@@ -88,7 +89,7 @@ func TestForeignProviderPresentationCannotPoisonTerminalOutcome(t *testing.T) {
 		t.Fatal(err)
 	}
 	foreign := navigationPresentation("beta")
-	progress := resource.ActionSnapshot{Event: resource.ActionEventDTO{Type: "progress"}}
+	progress := resource.ActionSnapshot{Event: resource.ActionEventDTO{Type: sdkaction.EventProgress}}
 	updated, err := recordActivitySnapshot(service, "native:alpha", record.ID, progress, foreign, record.Presentation)
 	if err == nil {
 		t.Fatal("foreign progress presentation rejection was hidden")
@@ -96,7 +97,7 @@ func TestForeignProviderPresentationCannotPoisonTerminalOutcome(t *testing.T) {
 	if updated.Presentation.Actions[0].Target.PluginID != "alpha" || updated.Task.State != "running" {
 		t.Fatal("foreign progress poisoned accepted presentation")
 	}
-	complete := resource.ActionSnapshot{Terminal: true, Event: resource.ActionEventDTO{Type: "complete"}}
+	complete := resource.ActionSnapshot{Terminal: true, Event: resource.ActionEventDTO{Type: sdkaction.EventComplete}}
 	completed, err := recordActivitySnapshot(service, "native:alpha", record.ID, complete, foreign, updated.Presentation)
 	if err == nil {
 		t.Fatal("foreign terminal presentation rejection was hidden")
@@ -108,18 +109,24 @@ func TestForeignProviderPresentationCannotPoisonTerminalOutcome(t *testing.T) {
 
 func TestActivityStoresCancelledAndUnknownOutcomes(t *testing.T) {
 	service := activityObserverService(t)
-	for _, state := range []string{"cancelled", "unknown"} {
-		t.Run(state, func(t *testing.T) {
+	for _, tc := range []struct {
+		event sdkaction.EventType
+		state string
+	}{
+		{sdkaction.EventCancelled, "cancelled"},
+		{sdkaction.EventUnknown, "unknown"},
+	} {
+		t.Run(tc.state, func(t *testing.T) {
 			record, err := service.BeginOwnedTask("native:alpha", sdkactivity.Spec{Presentation: navigationPresentation("alpha")}, nil)
 			require.NoError(t, err)
-			snapshot := resource.ActionSnapshot{Terminal: true, Event: resource.ActionEventDTO{Type: state}}
-			if state == "unknown" {
+			snapshot := resource.ActionSnapshot{Terminal: true, Event: resource.ActionEventDTO{Type: tc.event}}
+			if tc.event == sdkaction.EventUnknown {
 				snapshot.Event.Error = apperror.ForResource(resourcev2.NewError("NOT_FOUND", ""), "request")
 			}
 			finished, err := recordActivitySnapshot(service, "native:alpha", record.ID, snapshot, record.Presentation, record.Presentation)
 			require.NoError(t, err)
-			require.Equal(t, state, finished.Task.State)
-			if state == "unknown" {
+			require.Equal(t, tc.state, finished.Task.State)
+			if tc.event == sdkaction.EventUnknown {
 				require.Equal(t, "observation-lost", finished.Task.UnknownReason)
 				require.Equal(t, snapshot.Event.Error.Detail, finished.Presentation.Details)
 			}
@@ -132,7 +139,7 @@ func TestActivitySeparatesUnavailableResultFromKnownSuccess(t *testing.T) {
 	record, err := service.BeginOwnedTask("native:alpha", sdkactivity.Spec{Presentation: navigationPresentation("alpha")}, nil)
 	require.NoError(t, err)
 	snapshot := resource.ActionSnapshot{
-		Event:             resource.ActionEventDTO{Type: "complete"},
+		Event:             resource.ActionEventDTO{Type: sdkaction.EventComplete},
 		Terminal:          true,
 		ResultUnavailable: true,
 	}

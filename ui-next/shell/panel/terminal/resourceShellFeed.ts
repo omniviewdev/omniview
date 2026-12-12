@@ -1,4 +1,4 @@
-import { ErrorTypes, parseAppError } from '@omniviewdev/runtime/ui/v1';
+import { ErrorTypes, parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { line } from '../../core/notices/text';
 import { LIMITS } from '../../core/notices/types';
 import type { TerminalFeedCause, TerminalFeedHandle, TerminalFeedSnapshot } from './feed';

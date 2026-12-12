@@ -2,7 +2,9 @@ package activity
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -276,6 +278,88 @@ func TestRestartAndBoundedTerminalRetention(t *testing.T) {
 	r := restarted.Snapshot().Records[0]
 	if r.Task.State != "unknown" || r.Task.UnknownReason != "observation-lost" || r.FinishedAt == "" {
 		t.Fatal("restart claimed work continued")
+	}
+}
+
+func openRollbackHistory(t *testing.T, finished bool) (*Service, *appstate.ScopedRoot, sdk.Record) {
+	t.Helper()
+	_, root := newActionBaselineService(t)
+	state := persistedValidationFixture()
+	id := strings.Repeat("a", 32)
+	entry := state.Records[id]
+	at := time.Now().UTC()
+	entry.Record.CreatedAt = at.Add(-time.Hour).Format(time.RFC3339Nano)
+	// This timestamp is ahead of the host clock but its local clock digits
+	// sort earlier than the host's UTC digits.
+	offset := time.FixedZone("previous clock", -12*60*60)
+	entry.Record.UpdatedAt = at.Add(2 * time.Hour).In(offset).Format(time.RFC3339Nano)
+	if finished {
+		entry.Record.Task.State = stateSucceeded
+		entry.Record.FinishedAt = at.Add(time.Hour).Format(time.RFC3339Nano)
+	}
+	state.Records[id] = entry
+	data, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := openActivityFixture(t, root, string(data))
+	if failure := s.LoadFailure(); failure != nil {
+		t.Fatal(failure.Cause)
+	}
+	return s, root, state.Records[id].Record
+}
+
+func TestPresentationEditKeepsTimestampAfterClockRollback(t *testing.T) {
+	s, root, before := openRollbackHistory(t, true)
+	edited, err := s.SetPresentation(sdk.SetPresentationRequest{ID: before.ID, Read: new(true)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if edited.Revision != before.Revision+1 || !edited.Visibility.Read ||
+		edited.UpdatedAt != before.UpdatedAt || edited.FinishedAt != before.FinishedAt {
+		t.Fatalf("edit changed the task timeline: %+v", edited)
+	}
+	replayed := actionBaselineRecord(t, readActionBaselineSnapshot(t, root), before.ID)
+	if !replayed.Visibility.Read || replayed.UpdatedAt != before.UpdatedAt || replayed.FinishedAt != before.FinishedAt {
+		t.Fatalf("edit did not survive replay: %+v", replayed)
+	}
+}
+
+func TestRestartRecoveryKeepsTimestampAfterClockRollback(t *testing.T) {
+	s, root, before := openRollbackHistory(t, false)
+	for _, snapshot := range []sdk.Snapshot{s.Snapshot(), readActionBaselineSnapshot(t, root)} {
+		recovered := actionBaselineRecord(t, snapshot, before.ID)
+		if recovered.Revision != before.Revision+1 || recovered.Task.State != stateUnknown ||
+			recovered.Task.UnknownReason != observationLost ||
+			recovered.UpdatedAt != before.UpdatedAt || recovered.FinishedAt != before.UpdatedAt {
+			t.Fatalf("recovery changed the task timeline: %+v", recovered)
+		}
+	}
+}
+
+func TestActivitySnapshotOrdersInstantsAcrossRFC3339Forms(t *testing.T) {
+	s, _ := newActionBaselineService(t)
+	timestamps := []string{
+		"2026-01-01T00:00:00Z",
+		"2026-01-01T00:00:00.001Z",
+		"2025-12-31T20:30:00-04:00",
+	}
+	for i, timestamp := range timestamps {
+		id := fmt.Sprintf("%032x", i+1)
+		s.state.Records[id] = storedRecord{Owner: "ui", Record: sdk.Record{
+			ID: id, Revision: uint64(i + 1), Kind: kindMessage, Severity: "info",
+			CreatedAt: timestamp, UpdatedAt: timestamp, Presentation: taskSpec("history").Presentation,
+		}}
+	}
+	s.state.Revision = uint64(len(timestamps))
+	records := s.Snapshot().Records
+	if len(records) != len(timestamps) {
+		t.Fatalf("snapshot lost timestamped records: %+v", records)
+	}
+	for i, record := range records {
+		if record.CreatedAt != timestamps[i] {
+			t.Fatalf("snapshot sorted timestamps as strings instead of instants: %+v", record)
+		}
 	}
 }
 

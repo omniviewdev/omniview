@@ -5,7 +5,7 @@ import type { SharedSpecifierV1 } from './specifiers';
 // copy of a module that is both imported statically and dynamically, so a plugin and the shell render with the same React and the same kit. The
 // registration evaluates nothing: a name's loader runs when a plugin first imports it (docs/ui-next/optimisations.md HSH-7: do not load the list eagerly).
 type Loader = () => Promise<Record<string, unknown>>;
-export const UI_RUNTIME_V1 = '@omniviewdev/runtime/ui/v1';
+export const UI_RUNTIME_V2 = '@omniviewdev/runtime/ui/v2';
 
 type JsxFactory = (type: ElementType, props: unknown, key?: Key) => unknown;
 type JsxRuntime = { readonly jsx: JsxFactory } & Record<string, unknown>;
@@ -32,7 +32,7 @@ export const SHARED_V1: Readonly<Record<SharedSpecifierV1, Loader>> = {
   'react/jsx-dev-runtime': jsxDevRuntime,
   '@omniviewdev/kit': async () => import('@omniviewdev/kit'),
   // The curated entry, never the runtime's barrel: a dynamic import of the barrel would put the previous UI library into this build (specifiers.ts).
-  [UI_RUNTIME_V1]: async () => import('@omniviewdev/runtime/ui/v1'),
+  [UI_RUNTIME_V2]: async () => import('@omniviewdev/runtime/ui/v2'),
 };
 
 /** The id a shared name has in the SystemJS registry. A URL-shaped id keeps it from being read as a bare specifier. */
@@ -45,7 +45,7 @@ const registered = new WeakSet<Record<string, unknown>>();
 
 /** What a page is given when no plugin owns it: the calls that act for a plugin are left out (`importBundle.ts` gives a page load its own, bound to its plugin). */
 async function unscopedRuntime(): Promise<Record<string, unknown>> {
-  const { callAction: _ownerAction, resolveResourceSchema: _ownerSchema, ...unscoped } = await SHARED_V1[UI_RUNTIME_V1]();
+  const { callAction: _ownerAction, resolveResourceSchema: _ownerSchema, ...unscoped } = await SHARED_V1[UI_RUNTIME_V2]();
   return unscoped;
 }
 
@@ -61,7 +61,7 @@ export function registerShared(registry: SharedRegistry, runtime: Loader = unsco
     const id = sharedId(specifier);
     registry.register(id, [], (exportModule) => ({
       execute: async () => {
-        exportModule(await (specifier === UI_RUNTIME_V1 ? runtime : load)());
+        exportModule(await (specifier === UI_RUNTIME_V2 ? runtime : load)());
       },
     }));
     imports[specifier] = id;

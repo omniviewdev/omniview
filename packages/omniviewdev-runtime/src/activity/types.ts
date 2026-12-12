@@ -1,4 +1,5 @@
-import type { AccessRoute, ActionRequest, ResourceReference } from '../resource/v2/domain';
+import type { ActionCancellation, ActionEffect, ActionOutcome, ActionScope } from '../action/types';
+import type { AccessRoute, ActionRequest, ResourceReference, Value } from '../resource/v2/domain';
 
 export type ActivitySeverity = 'info' | 'success' | 'warning' | 'error';
 export type ActivityProgress =
@@ -19,7 +20,9 @@ export type ResourceNavigationIntent = {
   reference: ResourceReference;
   representation: string;
 };
-export type ResourceActionIntent = { pluginID: string; request: ActionRequest };
+type ProposalOf<Request> = Request extends ActionRequest ? Omit<Request, 'expectedDescriptor' | 'operationId'> : never;
+export type ResourceActionProposal = ProposalOf<ActionRequest>;
+export type ResourceActionIntent = { pluginID: string; request: ResourceActionProposal };
 export type ActivityAction =
   | { id: string; kind: 'navigate-resource'; label: string; target: ResourceNavigationIntent }
   | { id: string; kind: 'resource-action'; label: string; intent: ResourceActionIntent }
@@ -37,8 +40,15 @@ export type ActivitySource = {
   connectionID?: string;
   resource?: ResourceNavigationIntent;
 };
-export type TaskState =
-  'starting' | 'running' | 'paused' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
+export type TaskState = 'starting' | 'running' | 'paused' | Exclude<ActionOutcome, 'denied'>;
+export interface ActionPin {
+  id: string;
+  label: string;
+  streaming?: boolean;
+  effect: ActionEffect;
+  scope: ActionScope;
+  digest: string;
+}
 export type ActivityRecord = {
   id: string;
   revision: number;
@@ -48,11 +58,15 @@ export type ActivityRecord = {
   createdAt: string;
   updatedAt: string;
   observedAt?: string;
+  finishedAt?: string;
   parentId?: string;
   presentation: ActivityPresentation;
+  action?: ActionPin;
+  data?: Value;
   task?: {
     state: TaskState;
     cancellation: 'unsupported' | 'available' | 'requested' | 'acknowledged';
+    cancelEffect?: ActionCancellation;
     unknownReason?: string;
   };
   alert?: {

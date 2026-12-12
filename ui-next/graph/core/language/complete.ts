@@ -1,5 +1,5 @@
 import type { EditorCompletionItem, EditorCompletionRequest, VisualRef } from '@omniviewdev/kit';
-import { typeVisualKey } from '@omniviewdev/runtime/ui/v1';
+import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { LANGUAGE } from '../../words';
 import type { Carrier } from '../carriers';
 import type { Join } from '../joins';

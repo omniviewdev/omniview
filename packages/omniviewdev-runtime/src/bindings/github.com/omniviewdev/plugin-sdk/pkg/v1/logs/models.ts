@@ -5,49 +5,9 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
-/**
- * ActionTargetBuilder builds a dynamic list of targets for an action.
- */
-export class ActionTargetBuilder {
-    "label": string;
-    "label_selector": string;
-    "paths": string[];
-    "selectors": { [_ in string]?: string };
-
-    /** Creates a new ActionTargetBuilder instance. */
-    constructor($$source: Partial<ActionTargetBuilder> = {}) {
-        if (!("label" in $$source)) {
-            this["label"] = "";
-        }
-        if (!("label_selector" in $$source)) {
-            this["label_selector"] = "";
-        }
-        if (!("paths" in $$source)) {
-            this["paths"] = [];
-        }
-        if (!("selectors" in $$source)) {
-            this["selectors"] = {};
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ActionTargetBuilder instance from a string or object.
-     */
-    static createFrom($$source: any = {}): ActionTargetBuilder {
-        const $$createField2_0 = $$createType0;
-        const $$createField3_0 = $$createType1;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("paths" in $$parsedSource) {
-            $$parsedSource["paths"] = $$createField2_0($$parsedSource["paths"]);
-        }
-        if ("selectors" in $$parsedSource) {
-            $$parsedSource["selectors"] = $$createField3_0($$parsedSource["selectors"]);
-        }
-        return new ActionTargetBuilder($$parsedSource as Partial<ActionTargetBuilder>);
-    }
-}
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as action$0 from "../../action/models.js";
 
 /**
  * Handler describes a log handler for a specific resource type.
@@ -55,7 +15,7 @@ export class ActionTargetBuilder {
 export class Handler {
     "plugin": string;
     "resource": string;
-    "target_builder": ActionTargetBuilder;
+    "target_builder": action$0.TargetBuilder;
 
     /** Creates a new Handler instance. */
     constructor($$source: Partial<Handler> = {}) {
@@ -66,7 +26,7 @@ export class Handler {
             this["resource"] = "";
         }
         if (!("target_builder" in $$source)) {
-            this["target_builder"] = (new ActionTargetBuilder());
+            this["target_builder"] = (new action$0.TargetBuilder());
         }
 
         Object.assign(this, $$source);
@@ -76,7 +36,7 @@ export class Handler {
      * Creates a new Handler instance from a string or object.
      */
     static createFrom($$source: any = {}): Handler {
-        const $$createField2_0 = $$createType2;
+        const $$createField2_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target_builder" in $$parsedSource) {
             $$parsedSource["target_builder"] = $$createField2_0($$parsedSource["target_builder"]);
@@ -149,8 +109,8 @@ export class LogSession {
      * Creates a new LogSession instance from a string or object.
      */
     static createFrom($$source: any = {}): LogSession {
-        const $$createField5_0 = $$createType3;
-        const $$createField7_0 = $$createType5;
+        const $$createField5_0 = $$createType1;
+        const $$createField7_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("options" in $$parsedSource) {
             $$parsedSource["options"] = $$createField5_0($$parsedSource["options"]);
@@ -214,7 +174,7 @@ export class LogSessionOptions {
      * Creates a new LogSessionOptions instance from a string or object.
      */
     static createFrom($$source: any = {}): LogSessionOptions {
-        const $$createField9_0 = $$createType1;
+        const $$createField9_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("params" in $$parsedSource) {
             $$parsedSource["params"] = $$createField9_0($$parsedSource["params"]);
@@ -286,7 +246,7 @@ export class LogSource {
      * Creates a new LogSource instance from a string or object.
      */
     static createFrom($$source: any = {}): LogSource {
-        const $$createField1_0 = $$createType1;
+        const $$createField1_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("labels" in $$parsedSource) {
             $$parsedSource["labels"] = $$createField1_0($$parsedSource["labels"]);
@@ -321,9 +281,8 @@ export enum LogStreamCommand {
 };
 
 // Private type creation functions
-const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = $Create.Map($Create.Any, $Create.Any);
-const $$createType2 = ActionTargetBuilder.createFrom;
-const $$createType3 = LogSessionOptions.createFrom;
-const $$createType4 = LogSource.createFrom;
-const $$createType5 = $Create.Array($$createType4);
+const $$createType0 = action$0.TargetBuilder.createFrom;
+const $$createType1 = LogSessionOptions.createFrom;
+const $$createType2 = LogSource.createFrom;
+const $$createType3 = $Create.Array($$createType2);
+const $$createType4 = $Create.Map($Create.Any, $Create.Any);

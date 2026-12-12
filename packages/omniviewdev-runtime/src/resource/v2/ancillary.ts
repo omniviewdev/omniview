@@ -1,7 +1,6 @@
 // Handwritten projection of plugin-sdk/pkg/resource/v2/ancillary_types.go.
-import type { AccessRoute, ResourceReference, ScopeEntry, Value } from './domain';
+import type { AccessRoute, ResourceReference, ScopeEntry } from './domain';
 import type { Connection } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
-import type { ActivityPresentation } from '../../activity/types';
 
 /** Ancillary transport traits; finite support comes only from the qualified catalog. */
 export type Feature =
@@ -60,41 +59,6 @@ export interface ResourceLink {
   idAccessor: string;
   scopeAccessors: readonly ScopeExtractor[];
   displayId: boolean;
-}
-export type SchemaType = 'string' | 'integer' | 'number' | 'boolean' | 'object' | 'array';
-export interface SchemaProperty {
-  type: SchemaType;
-  description?: string;
-  enum?: readonly string[];
-  default?: unknown;
-  minimum?: number;
-  maximum?: number;
-  properties?: { [key: string]: SchemaProperty };
-  required?: readonly string[];
-}
-/** Retained action schema subset, not a normalized resource schema. */
-export interface Schema {
-  properties?: { [key: string]: SchemaProperty };
-  required?: readonly string[];
-}
-export type ActionScope = 'instance' | 'type';
-export interface ActionDescriptor {
-  id: string;
-  label: string;
-  description: string;
-  icon: string;
-  scope: ActionScope;
-  streaming: boolean;
-  paramsSchema?: Schema;
-  outputSchema?: Schema;
-  dangerous?: boolean;
-}
-export type ActionEventType = 'ready' | 'progress' | 'complete' | 'error' | 'cancelled' | 'unknown';
-export interface ActionEvent {
-  type: ActionEventType;
-  data?: Value;
-  error?: ResourceOperationError;
-  activity?: ActivityPresentation;
 }
 export interface ResourceOperationError {
   code: string;

@@ -9,6 +9,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -49,7 +50,7 @@ func TestProviderDenialThroughRealGRPCDoesNotObserveResult(t *testing.T) {
 func TestDeniedNativeReadyOpenCreatesNoHandle(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := &mockProvider{CatalogFunc: lifecycleTestCatalog("opaque")}
-	provider.StreamActionFunc = func(context.Context, resource.ActionRequest, chan<- resource.ActionEvent) error {
+	provider.StreamActionFunc = func(context.Context, resource.ActionRequest, chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
 		return &resource.ResourceOperationError{Code: "FORBIDDEN", Title: "private", Message: "private"}
 	}
 	registerMockPlugin(ctrl, "container", setupGRPCProvider(t, provider))
@@ -62,10 +63,10 @@ func TestDeniedNativeReadyOpenCreatesNoHandle(t *testing.T) {
 func TestReadyFastTerminalIsReconciledAndForeignOwnerCannotAttach(t *testing.T) {
 	ctrl, emitter := newTestControllerWithEmitter(t)
 	provider := &mockProvider{CatalogFunc: lifecycleTestCatalog("opaque")}
-	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, ch chan<- resource.ActionEvent) error {
-		for _, ev := range []resource.ActionEvent{
-			{Type: resource.ActionEventReady},
-			{Type: resource.ActionEventComplete, Data: &resource.Value{Kind: "map", Map: map[string]resource.Value{"message": {Kind: "string", String: "complete"}}}},
+	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, ch chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
+		for _, ev := range []sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{
+			{Type: sdkaction.EventReady},
+			{Type: sdkaction.EventComplete, Data: &resource.Value{Kind: "map", Map: map[string]resource.Value{"message": {Kind: "string", String: "complete"}}}},
 		} {
 			select {
 			case ch <- ev:
@@ -95,7 +96,7 @@ func TestReadyFastTerminalIsReconciledAndForeignOwnerCannotAttach(t *testing.T) 
 			t.Fatal(err)
 		}
 		if snapshot.Terminal {
-			if snapshot.Event.Type != "complete" {
+			if snapshot.Event.Type != sdkaction.EventComplete {
 				t.Fatalf("wrong terminal: %+v", snapshot)
 			}
 			break
@@ -173,7 +174,7 @@ func TestOpenCancellationBeforeReadyLeavesNoHandle(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	started := make(chan struct{})
 	provider := &mockProvider{CatalogFunc: lifecycleTestCatalog("opaque")}
-	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, _ chan<- resource.ActionEvent) error {
+	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, _ chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
 		close(started)
 		<-ctx.Done()
 		return ctx.Err()
@@ -204,8 +205,8 @@ func TestAcceptedProducerSurvivesCompletedOpenRequestCancellation(t *testing.T) 
 	ctrl, _ := newTestControllerWithEmitter(t)
 	stopped := make(chan struct{})
 	provider := &mockProvider{CatalogFunc: lifecycleTestCatalog("opaque")}
-	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, events chan<- resource.ActionEvent) error {
-		events <- resource.ActionEvent{Type: resource.ActionEventReady}
+	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, events chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
+		events <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventReady}
 		<-ctx.Done()
 		close(stopped)
 		return ctx.Err()

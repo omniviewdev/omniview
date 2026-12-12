@@ -1,4 +1,4 @@
-// The log viewer's data contract: one function, `openLogSession`, and the types of what it hands back (src/logSessionTypes.ts). It is exported by the curated entry `@omniviewdev/runtime/ui/v1` (src/ui/v1.ts). The earlier controller of the host (backend/pkg/plugin/logs) is read
+// The log viewer's data contract: one function, `openLogSession`, and the types of what it hands back (src/logSessionTypes.ts). It is exported by the curated entry `@omniviewdev/runtime/ui/v2` (src/ui/v2.ts). The earlier controller of the host (backend/pkg/plugin/logs) is read
 // through src/logs.ts by the old shell and the plugins built for it, and by nothing here. The contract here is v2 (backend/pkg/plugin/logsv2, whose package comment is what this is written from): the logs of the pods that a workload owns, the
 // instances of a group, and any plugin's sources.
 //

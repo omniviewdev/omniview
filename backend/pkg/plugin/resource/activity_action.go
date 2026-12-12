@@ -7,6 +7,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -82,7 +83,7 @@ func (c *controller) runPreparedActivityAction(
 	input resourcev2.ActionRequest,
 	generation *pluginState,
 	descriptor resourcev2.ResourceType,
-	actionDescriptor *resourcev2.ActionDescriptor,
+	actionDescriptor *sdkaction.Descriptor,
 	actioner resourcev2.Actioner,
 	requestID string,
 	observer func(ActionSnapshot),
@@ -120,21 +121,21 @@ func (c *controller) runPreparedActivityAction(
 			snapshot.Event = actionObservationLostEvent(requestID)
 		} else {
 			snapshot.Event = ActionEventDTO{
-				Type:     string(resourcev2.ActionEventError),
+				Type:     sdkaction.EventError,
 				Data:     nil,
 				Error:    apperror.ForResource(err, requestID),
 				Activity: nil,
 			}
 		}
 	} else {
-		snapshot.Event, err = actionEvent(resourcev2.ActionEvent{
-			Type: resourcev2.ActionEventComplete, Data: &value, Error: nil, Activity: nil,
-		}, nil, requestID)
+		snapshot.Event, err = actionEvent(sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+			Type: sdkaction.EventComplete, Data: &value, Error: nil, Activity: nil,
+		}, actionEventValidators{progress: nil, output: nil}, requestID)
 		if err != nil {
 			// Output was already validated. An observation budget failure
 			// cannot turn the completed remote action into a failed one.
 			diagnostic.record(nativeCtx, "result", "unavailable", err)
-			snapshot.Event = ActionEventDTO{Type: string(resourcev2.ActionEventComplete), Data: nil, Error: nil, Activity: nil}
+			snapshot.Event = ActionEventDTO{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
 			snapshot.ResultUnavailable = true
 		}
 	}

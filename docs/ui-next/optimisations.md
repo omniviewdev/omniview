@@ -1298,6 +1298,53 @@ bench_p0() {
 
 No launch in native WKWebView or browser server mode, real cluster, representative production load, or end-to-end MCP path was measured here. No current path measures prepared dispatch, native consent, warmed action-registry lookups, or projected action palette latency; these remain unmeasurable until those paths exist. The one-RPC warm execution and no-RPC menu targets are later gates, not baseline results. See [P0 status](status/action-model-p0.md) for exit checks.
 
+## 14. Action model P1 SDK benchmarks (2026-12-12)
+
+P1 worktree, `plugin-sdk/pkg/action`, Darwin arm64 on an Apple M5 Max. The final run, with compiled validators, is in workspace `evidence/p1/sdk-bench.log`. The 1-, 5-, and 15-minute host load averages before the run were 37.29 / 24.63 / 19.24, versus 12.41 / 10.62 / 8.27 for the P0 SDK run. Each row reports medians of five Go benchmark repetitions (`-count=5 -benchtime=100ms -benchmem`), not request latency percentiles. The different loads rule out attributing timing differences to the change or using them to judge a budget.
+
+### Matched synthetic restart fixtures
+
+`BenchmarkActionBaselineCatalogValidation` and `BenchmarkActionBaselineDescriptorDigest` carry forward the P0 single and 500-descriptor restart workloads. P1 adds the required `write` effect: the accepted fixtures are 212 and 107,890 JSON bytes, compared with P0's 195 and 99,390. The depth cases reject the last descriptor in a 500-entry catalog or reject a single descriptor before producing its digest. Each catalog digest operation computes 500 individual digests.
+
+| SDK probe | ns/op P0 → P1 | B/op P0 → P1 | allocs/op P0 → P1 |
+| --- | ---: | ---: | ---: |
+| Catalog validation / single | 595.2 → 179.6 | 312 → 0 | 6 → 0 |
+| Catalog validation / 500 | 284,480 → 151,039 | 171,329 → 27,305 | 2,504 → 3 |
+| Catalog validation / reject depth at end of 500 | 300,641 → 111,895 | 160,761 → 256 | 2,762 → 6 |
+| Descriptor digest / single | 2,210 → 1,206 | 2,051 → 960 | 23 → 6 |
+| Descriptor digest / 500 | 1,075,959 → 564,302 | 1,025,936 → 480,472 | 11,507 → 3,000 |
+| Descriptor digest / reject depth | 30,730 → 5,108 | 17,240 → 256 | 268 → 6 |
+
+These fixtures show fewer allocations in both the accepted and depth-rejection cases. The wall-clock medians are observations, not a speedup claim.
+
+### Rich descriptor and D4
+
+`BenchmarkValidate` and `BenchmarkDescriptorDigest` use a separate streaming drain descriptor (about 1,492 JSON bytes), with confirmation, availability, presentation, and three schemas. The D4 cases use a nested schema with exact integer bounds. Both raw and tagged validation compare one-shot validation with reuse of a compiled schema on the same input. Neither set has a matched P0 measurement.
+
+| P1 SDK benchmark | ns/op | B/op | allocs/op |
+| --- | ---: | ---: | ---: |
+| `BenchmarkValidate` | 1,944 | 672 | 13 |
+| `BenchmarkDescriptorDigest` | 9,140 | 4,346 | 39 |
+| `BenchmarkD4Validation/AdmitSchema` | 866.4 | 752 | 18 |
+| `BenchmarkD4Validation/RejectInvertedExactBounds` | 444.6 | 256 | 15 |
+| `BenchmarkD4Validation/ValidateRawExact` | 2,410 | 3,880 | 70 |
+| `BenchmarkD4Validation/ValidateCompiledRawExact` | 1,102 | 1,800 | 38 |
+| `BenchmarkD4Validation/ValidateTaggedExact` | 1,527 | 2,296 | 39 |
+| `BenchmarkD4Validation/ValidateCompiledTaggedExact` | 278.8 | 216 | 7 |
+| `BenchmarkD4Validation/RejectInstanceWorkBudget` | 30,300 | 24,035 | 33 |
+| `BenchmarkD4Validation/RejectNumberBudget` | 463.9 | 784 | 14 |
+
+To reproduce from the SDK worktree:
+
+```sh
+uptime
+GOWORK=off go test ./pkg/action -run '^$' \
+  -bench '^Benchmark(Validate|DescriptorDigest|ActionBaseline|D4Validation)' \
+  -count=5 -benchtime=100ms -benchmem
+```
+
+These are SDK microbenchmarks, not measurements of host dispatch, menus, or MCP.
+
 ## Appendix A. Work that is not on `main`
 
 Read for numbers and context; none of it is part of what the new tree inherits today. Rows cite it only as "not on `main`".

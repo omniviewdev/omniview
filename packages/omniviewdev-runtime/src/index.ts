@@ -8,6 +8,7 @@ export * from './search';
 export * from './resourceQueryKeys';
 export * from './resourceIcons';
 export * from './settingsEditors';
+export * from './action/types';
 export * from './resource/v2/domain';
 export * from './resource/v2/ancillary';
 export * from './resource/v2/schema';
@@ -19,7 +20,7 @@ export * from './resource/v2/host';
 export * from './resource/v2/sourceView';
 export { sameGraphNode } from './resource/v2/graph';
 export { useResolvedResourceTarget } from './hooks/resource/useResolvedResourceTarget';
-// Host-only: the host mounts reads ahead of a page under it. Not on `ui/v1`: a plugin never scopes its own reads.
+// Host-only: the host mounts reads ahead of a page under it. Not on `ui/v2`: a plugin never scopes its own reads.
 export { ResourcePrefetchScope } from './hooks/resource/prefetchScope';
 // For suites that mount connection readiness through this package: the store outlives a test by its linger.
 export { resetConnectionReadinessForTests } from './connection/connectionReadiness';

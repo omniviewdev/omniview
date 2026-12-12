@@ -244,7 +244,7 @@ func (a *Authority) resolveResourceGroup(ctx context.Context, tool ToolInfo, arg
 	c.target = target
 	c.target.Scope = maps.Clone(target.Scope)
 	c.arguments = append([]byte(nil), args...)
-	c.confirm = a.cfg.confirmWithDefault(c.tool.PluginID, c.connection, c.tool, tool.Destructive)
+	c.confirm = a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, tool)
 	c.approved = false
 	return c.confirm, nil
 }
@@ -312,6 +312,7 @@ func (a *Authority) RegisterDelegation(ctx context.Context, grant invocation.Del
 		return nil, errAuthority
 	}
 	a.mu.Lock()
+	// A read hint can restrict an existing grant, never create one.
 	if !a.allowedLocked(c) || !c.dispatched || c.delegation != nil ||
 		c.tool.PluginID != grant.Consumer || c.tool.ConnectionOwner == "" ||
 		c.tool.ConnectionOwner != grant.Owner || c.connection != grant.Connection ||

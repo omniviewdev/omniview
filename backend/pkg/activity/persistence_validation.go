@@ -9,7 +9,9 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -59,7 +61,7 @@ func activityJSONShape(data []byte) (int, int) {
 
 // validatePersistedState checks untrusted disk data before recovery mutates it.
 func validatePersistedState(state diskState) error {
-	if state.Version != 1 {
+	if state.Version != activityDiskVersion {
 		return fmt.Errorf("unsupported activity schema version %d", state.Version)
 	}
 	if state.Records == nil {
@@ -76,7 +78,7 @@ func validatePersistedState(state diskState) error {
 	alerts := make(map[string]int)
 	nonterminal := 0
 	for id, stored := range state.Records {
-		if err := validatePersistedRecord(id, stored, state.Revision, true); err != nil {
+		if err := validatePersistedRecord(id, stored, state.Revision); err != nil {
 			return fmt.Errorf("activity %q: %w", id, err)
 		}
 		r := stored.Record
@@ -110,7 +112,7 @@ func validatePersistedState(state diskState) error {
 	return nil
 }
 
-func validatePersistedRecord(id string, stored storedRecord, revision uint64, replay bool) error {
+func validatePersistedRecord(id string, stored storedRecord, revision uint64) error {
 	r := &stored.Record
 	if !persistedActivityID(id) || r.ID != id {
 		return errors.New("invalid record ID or map key mismatch")
@@ -127,7 +129,7 @@ func validatePersistedRecord(id string, stored storedRecord, revision uint64, re
 	if r.Severity == "" {
 		return errors.New("missing canonical severity")
 	}
-	if err := validateSpec(sdk.Spec{Source: &r.Source, Severity: r.Severity, ParentID: r.ParentID, Presentation: r.Presentation}, stored.Owner, replay); err != nil {
+	if err := validateSpec(sdk.Spec{Source: &r.Source, Severity: r.Severity, ParentID: r.ParentID, Presentation: r.Presentation}, stored.Owner); err != nil {
 		return fmt.Errorf("invalid specification: %w", err)
 	}
 	return validatePersistedKind(stored.Owner, r)
@@ -280,29 +282,20 @@ func validatePersistedActionData(owner string, r sdk.Record) error {
 		return errors.New("action metadata and typed data require a host-owned task")
 	}
 	if pin := r.Action; pin != nil {
-		if !persistedLowerHex(pin.Digest, hex.EncodedLen(sha256.Size)) {
-			return errors.New("invalid action pin digest")
+		if err := validateActionPinIdentity(pin); err != nil {
+			return err
 		}
-		if err := resourcev2.ValidateActionDescriptors([]resourcev2.ActionDescriptor{{
-			ID:              pin.ID,
-			Label:           pin.Label,
-			Description:     "",
-			Icon:            "",
-			Scope:           resourcev2.ActionScope(pin.Scope),
-			Streaming:       false,
-			ParamsSchema:    nil,
-			OutputSchema:    nil,
-			Dangerous:       false,
-			Hidden:          false,
-			Group:           "",
-			Order:           0,
-			Confirmation:    nil,
-			Availability:    nil,
-			Cancellation:    "",
-			DeadlineSeconds: 0,
-			ProgressSchema:  nil,
-		}}); err != nil {
-			return fmt.Errorf("invalid action pin: %w", err)
+		switch pin.Effect {
+		case sdkaction.EffectRead, sdkaction.EffectWrite, sdkaction.EffectDestructive:
+		case sdkaction.EffectOpenUI:
+			if pin.Streaming {
+				return errors.New("open-ui action pin cannot stream")
+			}
+			if r.Task.Cancellation != cancellationUnsupported || r.Task.CancelEffect != "" {
+				return errors.New("open-ui action pin cannot support cancellation")
+			}
+		default:
+			return errors.New("invalid or missing action pin effect")
 		}
 	}
 	if r.Data != nil {
@@ -315,6 +308,21 @@ func validatePersistedActionData(owner string, r sdk.Record) error {
 		}
 	}
 	return nil
+}
+
+func validateActionPinIdentity(pin *sdk.ActionPin) error {
+	if !persistedLowerHex(pin.Digest, hex.EncodedLen(sha256.Size)) {
+		return errors.New("invalid action pin digest")
+	}
+	if pin.ID == "" || !utf8.ValidString(pin.ID) || !utf8.ValidString(pin.Label) {
+		return errors.New("invalid action pin text")
+	}
+	switch sdkaction.Scope(pin.Scope) {
+	case sdkaction.ScopeInstance, sdkaction.ScopeType, sdkaction.ScopeConnection, sdkaction.ScopePlugin:
+		return nil
+	default:
+		return errors.New("invalid action pin scope")
+	}
 }
 
 func persistedActivityID(id string) bool {

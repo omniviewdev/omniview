@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -48,8 +49,8 @@ func TestStreamActionSpanCoversProducerLifetime(t *testing.T) {
 
 	ctrl, _ := newTestControllerWithEmitter(t)
 	release := make(chan struct{})
-	registerActionTestPlugin(ctrl, "p1", &mockProvider{StreamActionFunc: func(ctx context.Context, _ resourcev2.ActionRequest, events chan<- resourcev2.ActionEvent) error {
-		events <- resourcev2.ActionEvent{Type: resourcev2.ActionEventReady}
+	registerActionTestPlugin(ctrl, "p1", &mockProvider{StreamActionFunc: func(_ context.Context, _ resourcev2.ActionRequest, events chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
+		events <- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventReady}
 		<-release
 		return context.Canceled
 	}})
@@ -81,10 +82,10 @@ func TestStreamActionSpanWaitsForTerminalObservation(t *testing.T) {
 	returned := make(chan struct{})
 	observed := make(chan struct{})
 	release := make(chan struct{})
-	registerActionTestPlugin(ctrl, "p1", &mockProvider{StreamActionFunc: func(_ context.Context, _ resourcev2.ActionRequest, events chan<- resourcev2.ActionEvent) error {
+	registerActionTestPlugin(ctrl, "p1", &mockProvider{StreamActionFunc: func(_ context.Context, _ resourcev2.ActionRequest, events chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 		defer close(returned)
-		events <- resourcev2.ActionEvent{Type: resourcev2.ActionEventReady}
-		events <- resourcev2.ActionEvent{Type: resourcev2.ActionEventComplete}
+		events <- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventReady}
+		events <- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventComplete}
 		return nil
 	}})
 	_, err := ctrl.AdoptStreamAction(testInvocationContext(), "p1", admittedActionRequest(t, ctrl, "p1", "conn-1", "opaque", "restart"), func(snapshot ActionSnapshot) {
@@ -126,7 +127,7 @@ func TestStreamActionSpanEndsAfterAdmissionFailure(t *testing.T) {
 	defer func() { tracer = previous; _ = provider.Shutdown(context.Background()) }()
 
 	ctrl, _ := newTestControllerWithEmitter(t)
-	registerActionTestPlugin(ctrl, "p1", &mockProvider{StreamActionFunc: func(context.Context, resourcev2.ActionRequest, chan<- resourcev2.ActionEvent) error {
+	registerActionTestPlugin(ctrl, "p1", &mockProvider{StreamActionFunc: func(context.Context, resourcev2.ActionRequest, chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 		return errors.New("private provider error")
 	}})
 	_, err := ctrl.StreamAction(testInvocationContext(), "p1", admittedActionRequest(t, ctrl, "p1", "conn-1", "opaque", "restart"))

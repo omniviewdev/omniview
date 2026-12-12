@@ -3,12 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { crawl, isOldUiSpecifier, oldUiModules, violations } from './ui-v1-graph.ts';
+import { crawl, isOldUiSpecifier, oldUiModules, violations } from './ui-v2-graph.ts';
 
-// The crawler behind `check-ui-v1.ts`, on files written here (so each case is exact) and on the real source (the negative control: the same check on the
+// The crawler behind `check-ui-v2.ts`, on files written here (so each case is exact) and on the real source (the negative control: the same check on the
 // runtime's whole barrel must find the previous UI library, or it could not fail).
 const packageRoot = path.resolve(import.meta.dirname, '..');
-const scratch = mkdtempSync(path.join(os.tmpdir(), 'ui-v1-graph-'));
+const scratch = mkdtempSync(path.join(os.tmpdir(), 'ui-v2-graph-'));
 afterAll(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
@@ -31,7 +31,7 @@ describe('what counts as a previous UI library', () => {
   });
 
   it('leaves React, the query client, the kit and the runtime alone, and does not match a longer name', () => {
-    for (const specifier of ['react', 'react-dom', 'react/compiler-runtime', '@tanstack/react-query', '@omniviewdev/kit', '@omniviewdev/runtime', '@omniviewdev/runtime/ui/v1', 'react-routerish', '@base-uix/y']) {
+    for (const specifier of ['react', 'react-dom', 'react/compiler-runtime', '@tanstack/react-query', '@omniviewdev/kit', '@omniviewdev/runtime', '@omniviewdev/runtime/ui/v2', 'react-routerish', '@base-uix/y']) {
       expect(isOldUiSpecifier(specifier), specifier).toBe(false);
     }
   });
@@ -128,7 +128,7 @@ describe('the curated entry', () => {
   const allowed = ['react', '@tanstack/react-query', '@wailsio/runtime'];
 
   it('reaches nothing of the previous UI library in source', () => {
-    const graph = crawl(path.join(packageRoot, 'src/ui/v1.ts'));
+    const graph = crawl(path.join(packageRoot, 'src/ui/v2.ts'));
     expect(graph.files.length).toBeGreaterThan(10);
     expect(violations(graph, allowed, packageRoot)).toEqual([]);
   });

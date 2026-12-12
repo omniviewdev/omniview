@@ -1,4 +1,4 @@
-import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v1';
+import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 import { addressKeyOf } from '../route';
 import { address, resource } from '../testing';

@@ -1,6 +1,6 @@
 import { Button, LinkProvider, Notice, PENDING_DELAY_MS, SLOW_PENDING_MS, type LinkHandler } from '@omniviewdev/kit';
 import { PluginContext, type NotificationOptions } from '@omniviewdev/runtime';
-import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v1';
+import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v2';
 // The runtime's own context object, by the path the build resolves `@omniviewdev/runtime` to (`vite.config.ts`, `resolve.alias`): the package's entry does not export it, and the hooks of the curated entry read this one.
 import { ActivityActionsContext } from '../../../packages/omniviewdev-runtime/src/activity/context';
 import { Component, createRef, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ContextType, type ReactElement, type ReactNode } from 'react';

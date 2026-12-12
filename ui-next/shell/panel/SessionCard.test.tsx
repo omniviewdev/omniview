@@ -1,5 +1,5 @@
 import { ThemeProvider, VisualSourceProvider, type LinkActivation } from '@omniviewdev/kit';
-import type * as Runtime from '@omniviewdev/runtime/ui/v1';
+import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -19,7 +19,7 @@ const described: PanelCard = { kind: 'Logs', resource: { label: 'Item worker', k
 const UNLOADED = 'The plugin was unloaded.';
 
 const watched = vi.hoisted(() => vi.fn<(key?: string) => void>());
-vi.mock('@omniviewdev/runtime/ui/v1', async (importOriginal) => ({ ...(await importOriginal<typeof Runtime>()), useWatchedVisual: watched }));
+vi.mock('@omniviewdev/runtime/ui/v2', async (importOriginal) => ({ ...(await importOriginal<typeof Runtime>()), useWatchedVisual: watched }));
 
 type Mounted = { readonly store: PanelStore; readonly open: Mock<(activation: LinkActivation) => void>; readonly user: UserEvent };
 

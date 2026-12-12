@@ -1,23 +1,23 @@
 /**
- * Run after the build: the curated entry `@omniviewdev/runtime/ui/v1` must be what its manifest says, and nothing of the previous UI library may be
+ * Run after the build: the curated entry `@omniviewdev/runtime/ui/v2` must be what its manifest says, and nothing of the previous UI library may be
  * reachable from it, in any form a plugin meets it in:
  *
- *   - `exports["./ui/v1"]` names its three targets, and each exists
- *   - source: `src/ui/v1.ts` and every file it imports
- *   - declarations: `dist/ui-v1/ui/v1.d.ts` (what a plugin's type check reads) and everything it imports; the main program's own `dist/ui/v1.d.ts`,
+ *   - `exports["./ui/v2"]` names its three targets, and each exists
+ *   - source: `src/ui/v2.ts` and every file it imports
+ *   - declarations: `dist/ui-v2/ui/v2.d.ts` (what a plugin's type check reads) and everything it imports; the main program's own `dist/ui/v2.d.ts`,
  *     which would name the main barrel, is not written
- *   - scripts: `dist/ui/v1.js` and `dist/ui/v1.cjs` with the chunks they import (what a plugin's test run loads)
+ *   - scripts: `dist/ui/v2.js` and `dist/ui/v2.cjs` with the chunks they import (what a plugin's test run loads)
  *
  * Each form may import React, the data client's own dependencies and nothing else (`ALLOWED`), so a new dependency of the entry is a decision made
- * here. `ui-v1-graph.ts` holds the crawler and its own tests, among them the probe that this check fails on the whole barrel.
+ * here. `ui-v2-graph.ts` holds the crawler and its own tests, among them the probe that this check fails on the whole barrel.
  *
- *   node scripts/check-ui-v1.ts          after `pnpm run build`
+ *   node scripts/check-ui-v2.ts          after `pnpm run build`
  */
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { crawl, violations, type ModuleGraph } from './ui-v1-graph.ts';
+import { crawl, violations, type ModuleGraph } from './ui-v2-graph.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dist = path.resolve(root, process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || 'dist');
@@ -32,9 +32,10 @@ const ALLOWED = {
 } as const;
 
 const manifest = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as { exports: Record<string, Record<string, string> | undefined> };
-const entry = manifest.exports['./ui/v1'];
-assert.ok(entry !== undefined, 'package.json has no exports["./ui/v1"]');
-assert.deepEqual(entry, { types: './dist/ui-v1/ui/v1.d.ts', import: './dist/ui/v1.js', require: './dist/ui/v1.cjs' }, 'exports["./ui/v1"] names the declarations, the module and the CommonJS file');
+const entry = manifest.exports['./ui/v2'];
+assert.ok(entry !== undefined, 'package.json has no exports["./ui/v2"]');
+assert.deepEqual(entry, { types: './dist/ui-v2/ui/v2.d.ts', import: './dist/ui/v2.js', require: './dist/ui/v2.cjs' }, 'exports["./ui/v2"] names the declarations, the module and the CommonJS file');
+assert.ok(!Object.hasOwn(manifest.exports, './ui/v1'), 'package.json must not export the previous curated entry');
 
 /** `./dist/x` in the manifest is `x` in the directory this build wrote to. */
 const inDist = (target: string): string => path.join(dist, target.replace(/^\.\/dist\//, ''));
@@ -45,12 +46,12 @@ for (const target of Object.values(entry)) {
   }
 }
 
-if (existsSync(path.join(dist, 'ui/v1.d.ts'))) {
-  problems.push('dist/ui/v1.d.ts exists: the main program emitted it, and its declarations may name the main barrel (tsconfig.ui-v1.json emits the entry\'s)');
+if (existsSync(path.join(dist, 'ui/v2.d.ts'))) {
+  problems.push('dist/ui/v2.d.ts exists: the main program emitted it, and its declarations may name the main barrel (tsconfig.ui-v2.json emits the entry\'s)');
 }
 
 const forms: ReadonlyArray<{ readonly name: string; readonly entry: string; readonly allowed: readonly string[] }> = [
-  { name: 'source', entry: path.join(root, 'src/ui/v1.ts'), allowed: ALLOWED.source },
+  { name: 'source', entry: path.join(root, 'src/ui/v2.ts'), allowed: ALLOWED.source },
   { name: 'declarations', entry: inDist(entry.types ?? ''), allowed: ALLOWED.declarations },
   { name: 'module', entry: inDist(entry.import ?? ''), allowed: ALLOWED.script },
   { name: 'CommonJS', entry: inDist(entry.require ?? ''), allowed: ALLOWED.script },
@@ -65,7 +66,7 @@ if (problems.length === 0) {
     const found = violations(graph, allowed, root);
     problems.push(...found.map((message) => `${name}: ${message}`));
     const size = name === 'source' || name === 'declarations' ? '' : `, ${String(bytes(graph).raw)} B (${String(bytes(graph).gzip)} B gzip)`;
-    console.log(`ui/v1 ${name}: ${String(graph.files.length)} files${size}; imports ${[...graph.bare.keys()].join(', ') || 'nothing'}`);
+    console.log(`ui/v2 ${name}: ${String(graph.files.length)} files${size}; imports ${[...graph.bare.keys()].join(', ') || 'nothing'}`);
   }
 }
 
@@ -73,7 +74,7 @@ if (problems.length === 0) {
 for (const [subpath, source] of [['ui/extensions/v1', 'ui/extensions/v1'], ['internal/extensions-v1', 'ui/extensions/wire']] as const) {
   const targets = manifest.exports[`./${subpath}`];
   assert.ok(targets, `package.json has no exports["./${subpath}"]`);
-  assert.deepEqual(targets, { types: `./dist/ui-v1/${source}.d.ts`, import: `./dist/${subpath}.js`, require: `./dist/${subpath}.cjs` });
+  assert.deepEqual(targets, { types: `./dist/ui-v2/${source}.d.ts`, import: `./dist/${subpath}.js`, require: `./dist/${subpath}.cjs` });
   for (const file of [path.join(root, 'src', `${source}.ts`), ...Object.values(targets).map(inDist)]) {
     if (!existsSync(file)) {
       problems.push(`${subpath}: missing ${path.relative(root, file)}`);

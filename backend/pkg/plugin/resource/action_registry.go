@@ -10,6 +10,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -27,7 +28,7 @@ const (
 )
 
 type ActionEventDTO struct {
-	Type     string                           `json:"type"`
+	Type     sdkaction.EventType              `json:"type"`
 	Data     *resourcev2.Value                `json:"data,omitempty"`
 	Error    *apperror.AppError               `json:"error,omitempty"`
 	Activity *resourcev2.ActivityPresentation `json:"activity,omitempty"`
@@ -136,7 +137,7 @@ func (r *actionRegistry) commit(reservation *actionReservation, ctx context.Cont
 		snapshot: ActionSnapshot{
 			Sequence: 1,
 			Event: ActionEventDTO{
-				Type:     string(resourcev2.ActionEventReady),
+				Type:     sdkaction.EventReady,
 				Data:     nil,
 				Error:    nil,
 				Activity: reservation.ready,
@@ -309,7 +310,7 @@ func actionObservationLost(handle *actionHandle) ActionSnapshot {
 
 func actionObservationLostEvent(requestID string) ActionEventDTO {
 	return ActionEventDTO{
-		Type: string(resourcev2.ActionEventUnknown),
+		Type: sdkaction.EventUnknown,
 		Data: nil,
 		Error: &apperror.AppError{
 			Err:         nil,

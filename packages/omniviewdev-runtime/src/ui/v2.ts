@@ -1,4 +1,4 @@
-// The runtime's curated surface for a plugin's NEW-UI bundle: `@omniviewdev/runtime/ui/v1`.
+// The runtime's curated surface for a plugin's NEW-UI bundle: `@omniviewdev/runtime/ui/v2`.
 //
 // A plugin built for the new shell imports its data hooks from here and from nowhere else in this package. The host serves this module to the
 // plugin at run time as one shared instance (`ui-next/plugins/loader`), so a hook here reads the host's QueryClient, its connection readiness
@@ -6,15 +6,14 @@
 // compile time.
 //
 // Rules (docs/ui-next/slices/n19-plugin-seam.md, section 2.3):
-//   1. A name is added only by a reviewed change to this file AND to the API report (`api/ui-v1.api.md`, `pnpm run api:update`; CI fails on drift).
+//   1. A name is added only by a reviewed change to this file AND to the API report (`api/ui-v2.api.md`, `pnpm run api:update`; CI fails on drift).
 //   2. Nothing reachable from here may import the previous UI libraries (`@omniviewdev/base-ui`, `ai-ui`, `editors`), the router or Monaco, in
-//      source or in declarations: `scripts/check-ui-v1.ts` proves it on the module graph and on `dist/`, and the host's `next` build is checked
+//      source or in declarations: `scripts/check-ui-v2.ts` proves it on the module graph and on `dist/`, and the host's `next` build is checked
 //      the same way (`scripts/ui-flavour.test.mjs`).
-//   3. A later contract is `./v2` beside this file; this one keeps its meaning (the export name is the version).
+//   3. A breaking change uses a new subpath. Cut over the host and plugin builds together without keeping the old subpath as an alias.
 //   4. An addition is MINOR: a new name with the types its signature mentions, and nothing that exists is removed, renamed or given another
-//      meaning (LOGS-MS S2b added `openLogSession` on these terms). It lands in this file, the report and the list of names in `v1.test.ts` together. An
-//      older host's entry lacks the name and a plugin that imports it gets `undefined`, so a plugin that needs a newer name says which host
-//      version has it. Anything else is `./v2`.
+//      meaning. It lands in this file, the report and the list of names in `v2.test.ts` together. Plugins that need a new name state which host
+//      version first serves it.
 //
 // The values are the owner's data accessors and helpers, the log session store, a plugin's own saved data, the one-shot action call and the opaque native-root accessor. No component, no router, no raw RPC.
 // The TYPES are the closure of their signatures: every type a hook's parameters or results mention is exported here, so the API report holds the
@@ -93,7 +92,20 @@ export type {
   TypeActionTarget,
   Value,
 } from '../resource/v2/domain';
-export type { ActionDescriptor, ActionScope, Schema, SchemaProperty, SchemaType } from '../resource/v2/ancillary';
+export type {
+  ActionAvailability,
+  ActionCancellation,
+  ActionCondition,
+  ActionConfirmation,
+  ActionDescriptor,
+  ActionEffect,
+  ActionPresentation,
+  ActionScalar,
+  ActionScope,
+  Schema,
+  SchemaProperty,
+  SchemaType,
+} from '../action/types';
 
 // One schema observation for an owner's acquired native target. Not linked to contribution roles.
 export { resolveResourceSchema } from './resolveResourceSchema';
@@ -102,9 +114,8 @@ export type { AuxiliarySchemaTarget, SchemaTarget } from '../resource/v2/domain'
 export type { EditorSchemaDocument, EditorSchemaResult, EditorSchemaStatus } from '../resource/v2/schema';
 
 // One action of a plugin's backend, run once (B-34): `callAction({ pluginID, request, signal? })` asks the host's finite `Action` and answers the value to its caller. It is the reverse of the main entry's `useExecuteAction`: nothing is kept in the query client, nothing is
-// invalidated, no notification is raised and no activity record is made, so a value that must not outlive the press that asked for it (a stored secret shown on request, a credential typed into a form) is held by the component that asked and by nothing else. A rejection holds
-// the host's public problem and nothing else. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin that needs it tests for it. A contributor is given no copy of it (`ui-next/plugins/host/extensionRuntime.ts`), and a
-// plugin's own page is given one that runs only for its own plugin (`ui-next/plugins/loader/importBundle.ts`).
+// invalidated, no notification is raised and no activity record is made, so a sensitive read is held by the component that asked and by nothing else. The caller owns any required confirmation. A rejection holds the host's public problem and nothing else.
+// A contributor is given no copy of it (`ui-next/plugins/host/extensionRuntime.ts`), and a plugin's own page is given one that runs only for its own plugin (`ui-next/plugins/loader/importBundle.ts`).
 export { callAction } from './callAction';
 export type { CallActionOptions } from './callAction';
 
