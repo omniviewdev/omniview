@@ -1,4 +1,4 @@
-package resource
+package actions
 
 import (
 	"context"
@@ -133,11 +133,11 @@ func TestActionStreamRequiresAuthoritativeTerminalEvent(t *testing.T) {
 
 func runActionOutcomeCase(t *testing.T, test *actionOutcomeCase, adopted bool, validators actionEventValidators, progress *sdkresource.Value, privateDiagnostic string) {
 	t.Helper()
-	registry := newActionRegistry()
+	registry := newRuns(nil)
 	registry.afterFunc = func(_ time.Duration, fn func()) actionTimer {
 		return &controlledActionTimer{fn: fn}
 	}
-	ctx, err := invocation.NewBoundary(nil).Admit(testInvocationContext(), "resource.StreamAction", invocation.Target{Provider: "flat"})
+	ctx, err := invocation.NewBoundary(nil).Admit(invocation.HostContext(context.Background()), "resource.StreamAction", invocation.Target{Provider: "flat"})
 	require.NoError(t, err)
 	request, _ := invocation.FromContext(ctx)
 	reservation, err := registry.reserve(request, func() {})
@@ -149,9 +149,9 @@ func runActionOutcomeCase(t *testing.T, test *actionOutcomeCase, adopted bool, v
 	} else {
 		registry.emit = func(_ string, snapshot ActionSnapshot) { observe(snapshot) }
 	}
-	handle, err := registry.commit(reservation, ctx)
+	handle, err := registry.commit(ctx, reservation)
 	require.NoError(t, err)
-	defer registry.stopAll()
+	defer registry.StopAll()
 	if !adopted {
 		_, err = registry.attach(ctx, handle.id)
 		require.NoError(t, err)
@@ -160,8 +160,11 @@ func runActionOutcomeCase(t *testing.T, test *actionOutcomeCase, adopted bool, v
 	for _, event := range test.events {
 		events <- event
 	}
-	controller := &controller{actions: registry}
-	controller.runActionStream(ctx, handle, events, nil, true, test.result, validators)
+	hub := &Hub{runs: registry}
+	hub.runActionStream(ctx, handle, events, nil, true, test.result, validators, actionStreamFence{
+		verify:     func(ctx context.Context) error { return ctx.Err() },
+		invalidate: func() { t.Error("unexpected catalog reset") },
+	})
 
 	want, code := test.want, test.code
 	if want == nil {
@@ -186,4 +189,31 @@ func runActionOutcomeCase(t *testing.T, test *actionOutcomeCase, adopted bool, v
 	}
 	require.Equal(t, test.wantResult, terminal.Event.Data)
 	require.Nil(t, terminal.Event.Activity)
+}
+
+func TestActionEventPreservesCanonicalValueAndCopiesSnapshot(t *testing.T) {
+	value := &sdkresource.Value{Kind: "uint64", Uint: "18446744073709551615"}
+	event, err := actionEvent(sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{Type: sdkaction.EventComplete, Data: value}, actionEventValidators{}, "request")
+	require.NoError(t, err)
+	require.NotNil(t, event.Data)
+	require.Equal(t, *value, *event.Data)
+	value.Uint = "0"
+	require.Equal(t, "18446744073709551615", event.Data.Uint)
+}
+
+func TestActionEventRejectsEmptyProgressButAllowsOmittedResult(t *testing.T) {
+	_, err := actionEvent(sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{Type: sdkaction.EventProgress}, actionEventValidators{}, "request")
+	require.Error(t, err)
+	descriptor := &sdkaction.Descriptor{
+		ID: "inspect", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true,
+		OutputSchema: &sdkaction.Schema{
+			Properties: map[string]sdkaction.SchemaProperty{"result": {Type: sdkaction.SchemaString}},
+			Required:   []string{"result"},
+		},
+	}
+	validators, err := compileActionEventValidators(descriptor)
+	require.NoError(t, err)
+	event, err := actionEvent(sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{Type: sdkaction.EventComplete}, validators, "request")
+	require.NoError(t, err)
+	require.Nil(t, event.Data)
 }

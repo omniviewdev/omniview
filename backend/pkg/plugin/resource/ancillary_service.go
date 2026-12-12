@@ -6,7 +6,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -328,48 +327,6 @@ func (c *controller) GetResourceEvents(ctx context.Context, pluginID string, req
 		return out, err
 	}
 	out, err = ancillary.GetResourceEvents(sessionCtx, request, limit)
-	return ancillaryResult(c, sessionCtx, pluginID, generation, out, err)
-}
-
-func (c *controller) GetActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string) (_ []sdkaction.Descriptor, retErr error) {
-	ctx, end := h3StartOperation(ctx, "resource.GetActions",
-		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", route.Connection),
-		attribute.String("resource_type", resourceType),
-	)
-	defer func() { end(&retErr) }()
-	ctx, err := c.admit(ctx, "resource.GetActions", ancillaryTarget(pluginID, route, resourceType, resourcev2.ResourceReference{}, ""))
-	if err != nil {
-		return nil, err
-	}
-	defer finishResource(ctx, &retErr)
-	provider, generation, sessionCtx, cleanup, err := c.operationGeneration(ctx, pluginID, route)
-	if err != nil {
-		return nil, err
-	}
-	defer cleanup()
-	ancillary, ok := provider.(resourcev2.ActionCatalog)
-	if !ok {
-		return nil, ancillaryUnsupported()
-	}
-	if observed, reused, discoveryErr := c.discoveryCatalog(sessionCtx, pluginID, route); reused {
-		if discoveryErr != nil {
-			return nil, discoveryErr
-		}
-		if _, exists := observed.discovery.authorities[resourceType]; !exists {
-			return nil, resourcev2.NewError("NOT_FOUND", "Resource type is not in the observed catalog.")
-		}
-		sessionCtx = resourcev2.WithCatalogRevision(sessionCtx, observed.discovery.catalog.Revision)
-	} else {
-		sessionCtx, _, err = c.admitAncillaryCatalog(sessionCtx, pluginID, provider, generation, route, resourceType, nil)
-		if err != nil {
-			return nil, err
-		}
-	}
-	out, err := ancillary.GetActions(sessionCtx, route, resourceType)
-	if err == nil {
-		err = resourcev2.ValidateActionCatalogResponse(route, resourceType, out)
-	}
 	return ancillaryResult(c, sessionCtx, pluginID, generation, out, err)
 }
 

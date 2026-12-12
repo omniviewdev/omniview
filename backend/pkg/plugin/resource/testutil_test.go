@@ -11,10 +11,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -252,6 +255,12 @@ func admittedActionRequest(t *testing.T, ctrl *controller, pluginID, connectionI
 	t.Helper()
 	request := admittedGetRequest(t, ctrl, pluginID, connectionID, resourceType, "private-object").Request
 	return resource.ActionRequest{Route: request.Route, Reference: request.Reference, Action: action, Input: resource.Value{Kind: "null"}}
+}
+
+func advertiseTestActions(descriptors ...sdkaction.Descriptor) func(context.Context, resource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+	return func(context.Context, resource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+		return descriptors, nil
+	}
 }
 
 func (m *mockProvider) Catalog(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
@@ -663,7 +672,7 @@ func newTestControllerWithEmitter(t testing.TB) (*controller, *recordingEmitter)
 	svc := appstate.NewTestService(t)
 	ctrl := NewController(logging.NewNop(), nil, svc.PluginStore, nil).(*controller)
 	ctrl.emitter = emitter
-	t.Cleanup(ctrl.actions.stopAll)
+	t.Cleanup(ctrl.Hub.Runs().StopAll)
 	// The state service closes after this cleanup: no write of the last-known metadata may be left to fire after it.
 	t.Cleanup(ctrl.lastKnown.close)
 	t.Cleanup(func() {
@@ -702,8 +711,19 @@ func registerMockPlugin(ctrl *controller, pluginID string, provider resource.Pro
 
 func testInvocationContext() context.Context { return invocation.HostContext(context.Background()) }
 
-func actionCount(registry *actionRegistry) int {
-	registry.mu.Lock()
-	defer registry.mu.Unlock()
-	return len(registry.entries) + len(registry.pending)
+func newTestActionRecorder(t testing.TB, ctrl *controller) *hostactivity.Service {
+	t.Helper()
+	return installTestActionRecorder(t, ctrl, appstate.NewTestService(t).RootDir(), nil)
+}
+
+func installTestActionRecorder(t testing.TB, ctrl *controller, root *appstate.ScopedRoot, emit func(string, sdkactivity.Change)) *hostactivity.Service {
+	t.Helper()
+	service, err := hostactivity.NewService(root, emit)
+	require.NoError(t, err)
+	ctrl.SetRecorder(actions.NewRecorder(service, nil))
+	t.Cleanup(func() {
+		ctrl.Hub.Runs().StopAll()
+		require.NoError(t, service.Shutdown())
+	})
+	return service
 }

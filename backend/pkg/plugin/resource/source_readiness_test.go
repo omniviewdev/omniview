@@ -115,6 +115,9 @@ func TestFeatureStartupFailedCleanupCannotEraseReplacement(t *testing.T) {
 		return []resource.RelationshipDescriptor{{Type: resource.RelOwns, TargetType: "replacement-target", TargetScope: []resource.ScopeEntry{}}}, nil
 	}
 	actionStopped := make(chan struct{})
+	replacement.GetActionsFunc = advertiseTestActions(sdkaction.Descriptor{
+		ID: "verify-admission", Label: "Verify admission", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true,
+	})
 	replacement.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, events chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
 		defer close(actionStopped)
 		events <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventReady}
@@ -286,10 +289,7 @@ func TestFeatureStartupFailurePreservesDesiredProfilesThroughFailedUnloadAndRelo
 	otherDeclarations, err := ctrl.GetRelationships(testInvocationContext(), otherID, unrelatedSource.target.Route, resourceKey)
 	require.NoError(t, err)
 	require.Equal(t, warmDeclarations, otherDeclarations)
-	ctrl.actions.mu.Lock()
-	actionAdmissionStopped := ctrl.actions.blocked[pluginID]
-	ctrl.actions.mu.Unlock()
-	require.True(t, actionAdmissionStopped, "the failed generation's action ownership must retire")
+	require.True(t, ctrl.Hub.Runs().Blocked(pluginID), "the failed generation's action ownership must retire")
 
 	// Failed unload retires runtime state, never replacing desired profiles with
 	// a discovery snapshot or an empty runtime inventory.

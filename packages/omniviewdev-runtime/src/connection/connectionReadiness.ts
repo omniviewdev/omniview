@@ -1,4 +1,4 @@
-import { Events } from '@wailsio/runtime';
+import { Events, System } from '@wailsio/runtime';
 import {
   CheckConnection,
   StartConnection,
@@ -7,6 +7,7 @@ import {
 import type { Connection, ConnectionStatus } from '../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import { parseAppError } from '../errors/parseAppError';
 import { ErrorTypes, type AppError } from '../errors/types';
+import { observeEventsLink, onEventsReconnect, type EventsLink } from '../eventsReconnect';
 import { observeFrontendOperation, recordFrontendSpan } from '../telemetry/frontendSpans';
 import { VIEW_LINGER_MS } from '../resource/v2/sourceViewLimits';
 
@@ -16,10 +17,7 @@ import { VIEW_LINGER_MS } from '../resource/v2/sourceViewLimits';
  */
 export const READINESS_LINGER_MS = VIEW_LINGER_MS;
 
-/**
- * A page that returns to a lingering connection that a check, a start or a lifecycle event confirmed less than this long ago asks
- * nothing: the events cover what changes. Past it, the return checks in the background.
- */
+/** How long a check, start or lifecycle event can stand in for a new check while lifecycle events remain observed. */
 export const READINESS_FRESH_MS = 30_000;
 
 type ReadinessTransition = 'check' | 'start' | 'retry' | 'invalidate';
@@ -59,6 +57,8 @@ type Entry = {
   idle?: ReturnType<typeof setTimeout>;
   /** When a check or a start last answered, or a lifecycle event last said, what the connection is. */
   heardAt?: number;
+  /** Event transport continuity in which the snapshot was confirmed. Only callAction uses it. */
+  actionEventsEpoch?: number;
 };
 
 // JSON tuples keep plugin IDs and opaque connection IDs separate, including slashes.
@@ -70,6 +70,8 @@ let idleEntries = 0;
 let resets = 0;
 let cancelEvents: (() => void)[] = [];
 let generation = 0;
+let eventsLink: EventsLink = 'unknown';
+let actionEventsEpoch = 0;
 const checking: Snapshot = { phase: 'checking' };
 
 function getEntry(pluginID: string, connectionID: string): Entry {
@@ -182,10 +184,22 @@ function recheckActive() {
   }
 }
 
+function fromHost(sender: string | undefined): boolean {
+  return sender === undefined || sender === '';
+}
+
 function listen() {
   if (cancelEvents.length) return;
   cancelEvents = [
-    Events.On('connection/status', ({ data }) => {
+    observeEventsLink((link) => {
+      if (link !== eventsLink) {
+        eventsLink = link;
+        actionEventsEpoch++;
+      }
+    }),
+    onEventsReconnect(() => { actionEventsEpoch++; }),
+    Events.On('connection/status', ({ data, sender }) => {
+      if (!fromHost(sender)) return;
       const entry = entries.get(JSON.stringify([data.pluginID, data.connectionID]));
       if (!entry || unavailablePlugins.has(data.pluginID)) return;
       if (entry.stop && data.status !== 'DISCONNECTED') return;
@@ -198,12 +212,20 @@ function listen() {
         : statusSnapshot({ status: data.status as ConnectionStatus['status'], error: '', details: '' }, entry.snapshot.connection);
       // Events outrank responses from checks/starts that began before this event.
       entry.heardAt = Date.now();
+      entry.actionEventsEpoch = actionEventsEpoch;
       invalidate(entry, snapshot, data.status === 'CONNECTED');
     }),
-    Events.On('plugin/crash', ({ data }) => invalidatePlugin(data.pluginID, data.error || 'The plugin stopped unexpectedly.')),
-    Events.On('plugin/crash_recovery_failed', ({ data }) => invalidatePlugin(data.pluginID, data.error || 'Plugin recovery failed.')),
-    Events.On('plugin/recovered', ({ data }) => recoverPlugin(data.pluginID)),
-    Events.On('plugin/state_change', ({ data }) => {
+    Events.On('plugin/crash', ({ data, sender }) => {
+      if (fromHost(sender)) invalidatePlugin(data.pluginID, data.error || 'The plugin stopped unexpectedly.');
+    }),
+    Events.On('plugin/crash_recovery_failed', ({ data, sender }) => {
+      if (fromHost(sender)) invalidatePlugin(data.pluginID, data.error || 'Plugin recovery failed.');
+    }),
+    Events.On('plugin/recovered', ({ data, sender }) => {
+      if (fromHost(sender)) recoverPlugin(data.pluginID);
+    }),
+    Events.On('plugin/state_change', ({ data, sender }) => {
+      if (!fromHost(sender)) return;
       if (data.to === 'Running') recoverPlugin(data.pluginID);
       else invalidatePlugin(data.pluginID, data.reason || `The plugin is ${data.to}.`);
     }),
@@ -226,6 +248,7 @@ function stopIfUnused() {
   if (activeUsers || idleEntries) return;
   for (const cancel of cancelEvents) cancel();
   cancelEvents = [];
+  eventsLink = 'unknown';
   unavailablePlugins.clear();
 }
 
@@ -272,6 +295,7 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
   // Checks also join an explicit start. Explicit starts supersede existing checks.
   if (entry.operation && (kind === 'check' || entry.operation.kind === 'start')) return entry.operation.promise;
   const version = ++entry.version;
+  const startedEventsEpoch = actionEventsEpoch;
   if (background !== 'resume' && (!background || entry.snapshot.phase !== 'connected')) {
     publish(entry, { phase: kind === 'start' ? 'connecting' : 'checking', connection: entry.snapshot.connection });
   }
@@ -285,6 +309,7 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
     .then((status) => {
       if (entry.version === version) {
         entry.heardAt = Date.now();
+        entry.actionEventsEpoch = startedEventsEpoch;
         publish(entry, statusSnapshot(status, status.connection ?? entry.snapshot.connection));
       }
       return status;
@@ -354,35 +379,73 @@ export async function requireConnectionReady(pluginID: string, connectionID: str
 }
 
 /** Keep lifecycle events observed until I/O completes. Pinned operations also fence the readiness check and carry structured refusals. */
-export async function withConnectionReady<T>(
+export function withConnectionReady<T>(
   pluginID: string,
   connectionID: string,
   operation: () => Promise<T>,
   options?: { pinGeneration?: boolean },
 ): Promise<T> {
+  return withReadyConnection(pluginID, connectionID, operation, options?.pinGeneration ?? false);
+}
+
+/** Internal to callAction: a fresh, event-tracked connected snapshot can replace its readiness check. */
+export function withActionConnectionReady<T>(
+  pluginID: string,
+  connectionID: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  return withReadyConnection(pluginID, connectionID, operation, true, true);
+}
+
+function freshConnected(entry: Entry): boolean {
+  if (entry.snapshot.phase !== 'connected' || entry.stop || entry.operation || entry.starts.size
+    || unavailablePlugins.has(entry.pluginID) || entry.heardAt === undefined
+    || entry.actionEventsEpoch !== actionEventsEpoch) return false;
+  // Browsers can miss the closure of an initial socket that predated observation. Only desktop Wails has a native event bridge.
+  if (eventsLink !== 'up' && (eventsLink !== 'unknown' || typeof window === 'undefined' || !System.IsDesktop())) return false;
+  const age = Date.now() - entry.heardAt;
+  return age >= 0 && age < READINESS_FRESH_MS;
+}
+
+async function withReadyConnection<T>(
+  pluginID: string,
+  connectionID: string,
+  operation: () => Promise<T>,
+  pinGeneration: boolean,
+  reuseFreshSnapshot = false,
+): Promise<T> {
   const entry = getEntry(pluginID, connectionID);
   const initialGeneration = entry.generation;
+  // Linger also keeps lifecycle events observed. Retaining a cold entry is not itself an observation.
+  const reuse = reuseFreshSnapshot && (entry.users > 0 || entry.idle !== undefined) && freshConnected(entry);
   const release = retain(entry);
   try {
-    const check = run(entry, 'check', true);
+    // Let callAction arm cancellation, then confirm readiness again before dispatch.
+    if (reuse) await undefined;
+    const check = reuse && (entry.generation !== initialGeneration || freshConnected(entry))
+      ? undefined : run(entry, 'check', true);
     const checkVersion = entry.version;
     let checkFailure: unknown;
-    try { await check; } catch (cause) { checkFailure = cause; }
+    if (check) {
+      try { await check; } catch (cause) { checkFailure = cause; }
+    }
     const { phase, message } = entry.snapshot;
     if (phase !== 'connected') {
       const detail = message || `Connection ${connectionID} is ${phase}. Connect before continuing.`;
       const refusal = new Error(detail);
-      throw options?.pinGeneration
+      throw pinGeneration
         ? Object.assign(refusal, readinessProblem(phase, detail, checkVersion === entry.version ? checkFailure : undefined))
         : refusal;
     }
     const startedGeneration = entry.generation;
-    if (options?.pinGeneration && startedGeneration !== initialGeneration) {
+    if (pinGeneration && startedGeneration !== initialGeneration) {
       const message = `Connection ${connectionID} changed before the operation began.`;
       throw Object.assign(new Error(message), parseAppError({ code: 'RESET_REQUIRED', title: 'Connection changed', message }));
     }
+    const startedEventsEpoch = actionEventsEpoch;
     const result = await operation();
-    if (entry.generation !== startedGeneration || entry.snapshot.phase !== 'connected') {
+    if (entry.generation !== startedGeneration || entry.snapshot.phase !== 'connected'
+      || (reuseFreshSnapshot && startedEventsEpoch !== actionEventsEpoch)) {
       throw new Error(`Connection ${connectionID} changed while the operation was in progress. Retry after connecting.`);
     }
     return result;

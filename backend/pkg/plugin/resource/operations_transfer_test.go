@@ -2,11 +2,13 @@ package resource
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -35,6 +37,10 @@ func (r *transferFileResourcer) Catalog(context.Context, resource.CatalogRequest
 	return catalog, nil
 }
 
+func (*transferFileResourcer) GetActions(context.Context, resource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+	return []sdkaction.Descriptor{{ID: "append", Label: "Append to file", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Streaming: true}}, nil
+}
+
 func (r *transferFileResourcer) StreamAction(ctx context.Context, _ resource.ActionRequest, events chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
 	close(r.started)
 	defer close(r.stopped)
@@ -44,7 +50,7 @@ func (r *transferFileResourcer) StreamAction(ctx context.Context, _ resource.Act
 	}
 	defer file.Close()
 	r.opened <- file
-	if _, err := file.WriteString("established\n"); err != nil {
+	if _, err = file.WriteString("established\n"); err != nil {
 		return err
 	}
 	select {
@@ -58,9 +64,9 @@ func (r *transferFileResourcer) StreamAction(ctx context.Context, _ resource.Act
 		r.continued <- ctx.Err()
 		return ctx.Err()
 	}
-	if err := ctx.Err(); err != nil {
-		r.continued <- err
-		return err
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		r.continued <- ctxErr
+		return ctxErr
 	}
 	_, err = file.WriteString("continued after open cancellation\n")
 	r.continued <- err
@@ -73,11 +79,11 @@ func (r *transferFileResourcer) StreamAction(ctx context.Context, _ resource.Act
 
 func TestStreamActionCommittedNativeHandleSurvivesReturnCancellation(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
+	runs := ctrl.Runs()
 	root := t.TempDir()
 	epoch, err := resource.NewCatalogBindingEpoch()
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	native := &transferFileResourcer{
 		root:         root,
 		catalogEpoch: epoch,
@@ -93,7 +99,7 @@ func TestStreamActionCommittedNativeHandleSurvivesReturnCancellation(t *testing.
 	openCtx, cancelOpen := context.WithCancel(owner.Context(context.Background()))
 	t.Cleanup(func() {
 		cancelOpen()
-		ctrl.actions.stopAll()
+		runs.StopAll()
 		select {
 		case <-native.started:
 			select {
@@ -106,73 +112,57 @@ func TestStreamActionCommittedNativeHandleSurvivesReturnCancellation(t *testing.
 		}
 		select {
 		case file := <-native.opened:
-			if _, err := file.Stat(); err == nil {
-				t.Error("native file descriptor survived cleanup")
-			}
+			_, statErr := file.Stat()
+			assert.Error(t, statErr, "native file descriptor survived cleanup")
 		default:
 		}
-		if count := actionCount(ctrl.actions); count != 0 {
-			t.Errorf("cleanup retained %d pending/accepted actions", count)
-		}
+		assert.Zero(t, runs.Count(), "cleanup retained pending or accepted actions")
 	})
 
 	// The existing timer factory is called under the actual registry commit lock,
 	// after insertion and its producer cancellation check. Canceling here forces
 	// the commit/return boundary without timing races or context.Err call counts.
-	schedule := ctrl.actions.afterFunc
-	ctrl.actions.afterFunc = func(delay time.Duration, callback func()) actionTimer {
-		timer := schedule(delay, callback)
-		if delay == actionAttachTimeout {
+	runs.SetTimerFactory(func(delay time.Duration, callback func()) *time.Timer {
+		timer := time.AfterFunc(delay, callback)
+		if delay == 10*time.Second {
 			cancelOpen()
 		}
 		return timer
-	}
+	})
 	id, err := ctrl.StreamAction(openCtx, "native", admittedActionRequest(t, ctrl, "native", "conn-1", "native::v1::File", "append"))
-	if !errors.Is(openCtx.Err(), context.Canceled) {
-		t.Fatal("the request was not canceled at the registry commit boundary")
-	}
-	if err != nil || id == "" {
-		t.Fatalf("committed native handle became a failed open: id=%q err=%v", id, err)
-	}
-	if count := actionCount(ctrl.actions); count != 1 {
-		t.Fatalf("accepted native producer has %d pending/accepted actions", count)
-	}
+	require.ErrorIs(t, openCtx.Err(), context.Canceled, "the request must be canceled at the registry commit boundary")
+	require.NoError(t, err, "committed native handle became a failed open")
+	require.NotEmpty(t, id)
+	require.Equal(t, 1, runs.Count(), "only the accepted native producer should remain")
+
 	live := owner.Context(context.Background())
-	if _, err := ctrl.actions.owned(live, id); err != nil {
-		t.Fatalf("returned handle lost its actual registry owner: %v", err)
-	}
 	foreign := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
-	if err := ctrl.CancelStreamAction(foreign, id); requireAppError(t, err).Code != "FORBIDDEN" {
-		t.Fatal("foreign cancellation changed the handle ownership contract")
-	}
-	if snapshot, err := ctrl.AttachStreamAction(live, id); err != nil || snapshot.Terminal {
-		t.Fatalf("committed handle could not attach to live native work: snapshot=%+v err=%v", snapshot, err)
-	}
+	err = ctrl.CancelStreamAction(foreign, id)
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code, "a foreign owner cannot release the handle")
+	snapshot, err := ctrl.AttachStreamAction(live, id)
+	require.NoError(t, err, "the owner must be able to attach to live native work")
+	require.Equal(t, sdkaction.EventReady, snapshot.Event.Type)
+	require.False(t, snapshot.Terminal)
+
 	close(native.continueWork)
 	select {
-	case err := <-native.continued:
-		if err != nil {
-			t.Fatalf("completed open cancellation reached transferred native work: %v", err)
-		}
+	case workErr := <-native.continued:
+		require.NoError(t, workErr, "completed open cancellation reached transferred native work")
 	case <-time.After(2 * time.Second):
 		t.Fatal("accepted native producer did not continue")
 	}
 	data, err := os.ReadFile(filepath.Join(root, "action.txt"))
-	if err != nil || string(data) != "established\ncontinued after open cancellation\n" {
-		t.Fatalf("native work did not survive the transfer: data=%q err=%v", data, err)
-	}
-	if err := ctrl.CancelStreamAction(live, id); err != nil {
-		t.Fatalf("owner could not release accepted native work: %v", err)
-	}
+	require.NoError(t, err)
+	require.Equal(t, "established\ncontinued after open cancellation\n", string(data), "native work did not survive the transfer")
+
+	require.NoError(t, ctrl.CancelStreamAction(live, id), "owner could not release accepted native work")
 	select {
 	case <-native.stopped:
 	case <-time.After(2 * time.Second):
 		t.Fatal("owning cancellation did not stop the native file producer")
 	}
-	if count := actionCount(ctrl.actions); count != 0 {
-		t.Fatalf("owning cancellation retained %d pending/accepted actions", count)
-	}
-	if err := ctrl.CancelStreamAction(live, id); requireAppError(t, err).Code != "FORBIDDEN" {
-		t.Fatal("repeated cancellation became privileged idempotency")
-	}
+	err = ctrl.CancelStreamAction(live, id)
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code, "repeated cancellation must not become privileged idempotency")
+	require.Eventually(t, func() bool { return runs.Count() == 0 }, 2*time.Second, time.Millisecond,
+		"owning cancellation retained pending or accepted actions")
 }

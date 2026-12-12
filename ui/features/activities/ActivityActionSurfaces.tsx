@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Dialog, Spinner } from '@omniviewdev/base-ui';
+import type { CancellablePromise } from '@wailsio/runtime';
 import {
   ActivitySurfaces,
   parseAppError,
   useActivityActions,
   withConnectionReady,
   type ActionDescriptor,
+  type ActionRequest,
   type ActivityAction,
   type ActivityRecord,
   type ResourceActionProposal,
@@ -70,6 +72,84 @@ async function discoverAction(pluginID: string, request: ResourceActionProposal)
   return descriptor;
 }
 
+// Cancellation and release are best effort. A cleanup failure must not replace the read outcome or notify an unmounted surface.
+const ignoreReadCleanupFailure = () => undefined;
+
+async function observeReadStream(handle: string, signal: AbortSignal): Promise<void> {
+  let unsubscribe: (() => void) | undefined;
+  let abort: (() => void) | undefined;
+  let attachment: CancellablePromise<ResourceClient.ActionSnapshot> | undefined;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const receive = ({ terminal, event }: ResourceClient.ActionSnapshot) => {
+        if (!terminal) {
+          return;
+        }
+
+        if (event.type === 'complete') {
+          resolve();
+        } else if (event.error) {
+          reject(Object.assign(new Error(event.error.detail), event.error));
+        } else if (event.type === 'cancelled') {
+          reject(Object.assign(new Error('The action was cancelled.'), { name: 'AbortError' }));
+        } else {
+          reject(new Error('The action did not complete.'));
+        }
+      };
+
+      // Subscribe before attach so a terminal event delivered before the attach response is not lost.
+      unsubscribe = ResourceClient.ListenStreamAction(handle, receive);
+      abort = () => {
+        reject(new Error('The action was cancelled.'));
+      };
+
+      signal.addEventListener('abort', abort, { once: true });
+      attachment = ResourceClient.AttachStreamAction(handle);
+      void attachment.then(receive, reject);
+    });
+  } finally {
+    if (abort) {
+      signal.removeEventListener('abort', abort);
+    }
+
+    unsubscribe?.();
+    if (signal.aborted && attachment) {
+      void attachment.cancel(signal.reason).catch(ignoreReadCleanupFailure);
+    }
+  }
+}
+
+async function runReadAction(
+  pluginID: string, request: ActionRequest, streaming: boolean, signal: AbortSignal,
+): Promise<void> {
+  signal.throwIfAborted();
+  if (streaming) {
+    // Cancelling the open RPC could discard an already committed handle. Release it even if it arrives after unmount.
+    const handle = await ResourceClient.StreamAction(pluginID, request);
+    try {
+      signal.throwIfAborted();
+      await observeReadStream(handle, signal);
+    } finally {
+      // Release terminal snapshots too. This surface keeps no read result.
+      void ResourceClient.CancelStreamAction(handle).catch(ignoreReadCleanupFailure);
+    }
+
+    return;
+  }
+
+  const call = ResourceClient.Action(pluginID, request);
+  const abort = () => {
+    void call.cancel(signal.reason).catch(ignoreReadCleanupFailure);
+  };
+
+  signal.addEventListener('abort', abort, { once: true });
+  try {
+    await call;
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+
 /** Host actions compose resource review/navigation into provider-neutral activity UI. */
 export function ActivityActionSurfaces({ onNavigateResource }: Props) {
   const { startResourceAction } = useActivityActions();
@@ -80,17 +160,27 @@ export function ActivityActionSurfaces({ onNavigateResource }: Props) {
   const reviewing = useRef(false);
   const submitting = useRef(false);
   const mounted = useRef(true);
+  const reading = useRef<AbortController | null>(null);
 
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      reading.current?.abort();
     };
   }, []);
 
   const close = useCallback(() => {
     if (submitting.current) {
-      return;
+      const read = reading.current;
+      if (!read) {
+        return;
+      }
+
+      reading.current = null;
+      submitting.current = false;
+      read.abort();
+      setBusy(false);
     }
 
     setReview(null);
@@ -156,26 +246,39 @@ export function ActivityActionSurfaces({ onNavigateResource }: Props) {
 
     submitting.current = true;
     setBusy(true);
+    const read = review.descriptor.effect === 'read' ? new AbortController() : null;
+    reading.current = read;
+    const request: ActionRequest = { ...review.request, input, expectedDescriptor: review.descriptor };
     try {
-      await withConnectionReady(review.pluginID, review.request.route.connection, async () =>
-        startResourceAction({
-          pluginID: review.pluginID,
-          request: { ...review.request, input, expectedDescriptor: review.descriptor },
-          presentation: {
-            title: review.descriptor.label,
-            actions: review.record.presentation.actions?.filter(
-              (action) => action.kind === 'navigate-resource',
-            ),
-          },
-          parentId: review.record.id,
-        }),
-      );
+      if (read) {
+        await withConnectionReady(
+          review.pluginID,
+          request.route.connection,
+          async () => runReadAction(review.pluginID, request, review.descriptor.streaming, read.signal),
+          { pinGeneration: true },
+        );
+      } else {
+        await withConnectionReady(review.pluginID, request.route.connection, async () =>
+          startResourceAction({
+            pluginID: review.pluginID,
+            request,
+            presentation: {
+              title: review.descriptor.label,
+              actions: review.record.presentation.actions?.filter(
+                (action) => action.kind === 'navigate-resource',
+              ),
+            },
+            parentId: review.record.id,
+          }),
+        );
+      }
+
       submitting.current = false;
-      if (mounted.current) {
+      if (mounted.current && !read?.signal.aborted) {
         close();
       }
     } catch (cause) {
-      if (mounted.current) {
+      if (mounted.current && !read?.signal.aborted) {
         const failure = parseAppError(cause);
         setError(failure.detail || failure.title || 'The action could not be started.');
         if (failure.code === 'RESET_REQUIRED' || failure.recovery === 'refreshContract') {
@@ -186,9 +289,12 @@ export function ActivityActionSurfaces({ onNavigateResource }: Props) {
         }
       }
     } finally {
-      submitting.current = false;
-      if (mounted.current) {
-        setBusy(false);
+      if (!read?.signal.aborted) {
+        reading.current = null;
+        submitting.current = false;
+        if (mounted.current) {
+          setBusy(false);
+        }
       }
     }
   };
@@ -277,7 +383,12 @@ export function ActivityActionSurfaces({ onNavigateResource }: Props) {
             )}
           </Dialog.Body>
           <Dialog.Footer>
-            <Button color="neutral" variant="ghost" disabled={busy} onClick={close}>
+            <Button
+              color="neutral"
+              variant="ghost"
+              disabled={busy && (requiresReview || review.descriptor.effect !== 'read')}
+              onClick={close}
+            >
               Cancel
             </Button>
             {requiresReview && (

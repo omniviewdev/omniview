@@ -1,5 +1,5 @@
 import type { CancellablePromise } from '@wailsio/runtime';
-import { withConnectionReady } from '../connection/connectionReadiness';
+import { withActionConnectionReady } from '../connection/connectionReadiness';
 import { parseAppError } from '../errors/parseAppError';
 import { ErrorTypes, type AppError } from '../errors/types';
 import { Action } from '../resource/v2/client';
@@ -31,13 +31,13 @@ function rejection(problem: AppError): Error {
  * Runs one action of a plugin's backend and answers its value to the caller, and to nothing else (B-34).
  *
  * It is the reverse of what the main entry's `useExecuteAction` does around the same host call: the answer is not kept in the query client (that hook leaves it in its mutation cache after the component that asked has gone),
- * nothing is invalidated afterwards (a page that wants fresh data asks for it), a failure raises no notification (the caller shows it, in words it chooses) and no activity record is made (the activity
- * lane is the host's `StartResourceAction`, which persists a task and publishes its result as an event). Each call asks the host: none is shared with another, retried or remembered. A value that must not
+ * nothing is invalidated afterwards (a page that wants fresh data asks for it), and the caller shows failures instead of the runtime raising a notification. The host leaves quiet reads out of activity
+ * and applies its activity policy to other actions. Each call asks the host: none is shared with another, retried or remembered by the runtime. A value that must not
  * outlive the press that asked for it, such as a stored secret shown on request or a credential typed into a form, is therefore held by the component that asked and by nothing else. That depends on one guard outside this
  * file: Wails writes the arguments and the result of every binding call to its own log at the debug level, and the host never sets that level (`TestTheOptionsHandedToWailsSetNeitherLoggerNorLogLevel`, root package, fails when it
  * does; `credential_service_types.go` gives the reason). Re-check that line of Wails (`messageprocessor_call.go`, "Binding call complete") whenever Wails is upgraded.
  *
- * The connection must be ready. The call never starts it, and it never sends a request on a connection that changed after the call was made, nor delivers an answer that arrives after it changed. The frontend knows only the
+ * The connection must be ready. A fresh, event-tracked connected snapshot can avoid a readiness check. The call never starts the connection, sends on a changed connection, or delivers an answer that arrives after it changed. The frontend knows only the
  * changes it has heard of; the host fences the rest (the plugin's generation and the source epoch, and a success on a cancelled context is an error).
  *
  * The answer is a `Value`; `valueToJSON` reads it as JSON. A rejection is an `Error` that holds the host's public problem and nothing else (`parseAppError(error)` returns it): not the request, not the answer, not the text of a
@@ -46,7 +46,7 @@ function rejection(problem: AppError): Error {
  * `CancelError` as a cancellation; any other reason is read as the error it is), though a readiness check that is running goes on until it settles, and nothing is sent after it. A call that names no plugin rejects with a plain
  * `Error`: that is a mistake of the caller, not a failure of a call. A page's own copy of this function, given another plugin's id, rejects with FORBIDDEN and the generic detail: the sentence of the refusal is not kept.
  *
- * Use this caller-only lane for finite reads. It does not ask for confirmation. The calling UI must obtain any required confirmation before calling it.
+ * Use this caller-only lane for quiet finite reads. It does not ask for confirmation. The calling UI must obtain any required confirmation before calling it.
  */
 export async function callAction({ pluginID, request, signal }: CallActionOptions): Promise<Value> {
   if (pluginID === '') {
@@ -61,13 +61,13 @@ export async function callAction({ pluginID, request, signal }: CallActionOption
   let answered = false;
   const work = (async (): Promise<Value> => {
     try {
-      return await withConnectionReady(pluginID, connection, async () => {
+      return await withActionConnectionReady(pluginID, connection, async () => {
         signal?.throwIfAborted();
         running = Action(pluginID, sent);
         const value = await running;
         answered = true;
         return value;
-      }, { pinGeneration: true });
+      });
     } catch (cause) {
       // Only the fence that follows a finished call can fail after it answered: the answer is dropped with it.
       throw rejection(answered ? changed : parseAppError(cause));

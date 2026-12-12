@@ -13,6 +13,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as actions$0 from "../../actions/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as resourceauthoring$0 from "../../resourceauthoring/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -322,7 +325,7 @@ export function WatchScopeValues(pluginID: string, route: resourcev2$0.AccessRou
 }
 
 // Private type creation functions
-const $$createType0 = $models.ActionSnapshot.createFrom;
+const $$createType0 = actions$0.ActionSnapshot.createFrom;
 const $$createType1 = types$0.ConnectionStatus.createFrom;
 const $$createType2 = resourceauthoring$0.CompletionResponse.createFrom;
 const $$createType3 = $models.HostSourcePage.createFrom;

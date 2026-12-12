@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/omniviewdev/omniview/internal/appstate"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -69,18 +70,20 @@ func startActionBaselineRuns(tb testing.TB, s *Service, count int) []actionBasel
 	return runs
 }
 
-func reportActionBaselineRun(s *Service, run actionBaselineRun) error {
+type actionTaskReport func(string, sdk.ReportTaskRequest) (sdk.Record, error)
+
+func reportActionBaselineRun(reportTask actionTaskReport, run actionBaselineRun) error {
 	for _, report := range run.reports {
-		if _, err := s.ReportOwnedTask(actionBaselineOwner, report); err != nil {
+		if _, err := reportTask(actionBaselineOwner, report); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func reportActionBaselineBurst(s *Service, runs []actionBaselineRun) error {
+func reportActionBaselineBurst(reportTask actionTaskReport, runs []actionBaselineRun) error {
 	if len(runs) == 1 {
-		return reportActionBaselineRun(s, runs[0])
+		return reportActionBaselineRun(reportTask, runs[0])
 	}
 	var group sync.WaitGroup
 	var first sync.Once
@@ -89,7 +92,7 @@ func reportActionBaselineBurst(s *Service, runs []actionBaselineRun) error {
 	for _, run := range runs {
 		group.Go(func() {
 			<-start
-			if err := reportActionBaselineRun(s, run); err != nil {
+			if err := reportActionBaselineRun(reportTask, run); err != nil {
 				first.Do(func() { burstErr = err })
 			}
 		})
@@ -162,23 +165,24 @@ func BenchmarkActionBaselineProgressPersistence(b *testing.B) {
 			runs := startActionBaselineRuns(b, s, count)
 			emit := func(string, sdk.Change) {}
 			watchActionBaseline(b, s, emit)
-			if err := reportActionBaselineBurst(s, runs); err != nil {
+			report := s.ReportOwnedTask
+			if err := reportActionBaselineBurst(report, runs); err != nil {
 				b.Fatal(err)
 			}
 
 			// Count one warm burst separately so stat calls do not affect timings.
 			// Publication runs under the service mutex, after each baseline commit.
 			progress := countActionBaselineCommits(b, s, root, func() error {
-				return reportActionBaselineBurst(s, runs)
+				return reportActionBaselineBurst(report, runs)
 			})
 
 			b.ReportAllocs()
 			for b.Loop() {
-				if err := reportActionBaselineBurst(s, runs); err != nil {
+				if err := reportActionBaselineBurst(report, runs); err != nil {
 					b.Fatal(err)
 				}
 			}
-			finish, shutdown := measureActionBaselineTermination(b, s, root, runs[0].id)
+			finish, shutdown := measureActionBaselineTermination(b, s, root, report, runs[0].id)
 
 			b.ReportMetric(float64(count*actionBaselineReports), "reports/burst")
 			b.ReportMetric(float64(progress.commits), "file-commits/burst")
@@ -191,7 +195,87 @@ func BenchmarkActionBaselineProgressPersistence(b *testing.B) {
 	}
 }
 
-func measureActionBaselineTermination(b *testing.B, s *Service, root *appstate.ScopedRoot, finishedID string) (actionBaselineCommits, actionBaselineCommits) {
+type actionProgressBenchmarkTimer struct {
+	fire func()
+}
+
+func (t *actionProgressBenchmarkTimer) Stop() bool {
+	running := t.fire != nil
+	t.fire = nil
+	return running
+}
+
+type actionProgressBenchmarkClock struct {
+	timers []*actionProgressBenchmarkTimer
+}
+
+func (c *actionProgressBenchmarkClock) afterFunc(_ time.Duration, fire func()) actionProgressTimer {
+	timer := &actionProgressBenchmarkTimer{fire: fire}
+	c.timers = append(c.timers, timer)
+	return timer
+}
+
+func (c *actionProgressBenchmarkClock) advanceWindow() {
+	for _, timer := range c.timers {
+		if fire := timer.fire; fire != nil {
+			timer.fire = nil
+			fire()
+		}
+	}
+	clear(c.timers)
+	c.timers = c.timers[:0]
+}
+
+func BenchmarkActivityProgressPersist(b *testing.B) {
+	for _, count := range []int{1, actionBaselineConcurrentRuns} {
+		b.Run(fmt.Sprintf("runs=%d", count), func(b *testing.B) {
+			s, root := newActionBaselineService(b)
+			runs := startActionBaselineRuns(b, s, count)
+			clock := actionProgressBenchmarkClock{timers: make([]*actionProgressBenchmarkTimer, 0, count)}
+			s.afterActionProgress = clock.afterFunc
+			watchActionBaseline(b, s, func(string, sdk.Change) {})
+			var flushErr error
+			s.SetActionProgressErrorHandler(func(_, _ string, err error) { flushErr = err })
+			report := s.ReportActionProgress
+			burst := func() error {
+				if err := reportActionBaselineBurst(report, runs); err != nil {
+					return err
+				}
+				// Deliver one window of actual callbacks without including
+				// the intentional wait in persistence measurements.
+				clock.advanceWindow()
+				return flushErr
+			}
+			if err := burst(); err != nil {
+				b.Fatal(err)
+			}
+			progress := countActionBaselineCommits(b, s, root, burst)
+
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := burst(); err != nil {
+					b.Fatal(err)
+				}
+			}
+			// Retain one pending report per run to measure terminal folding.
+			if err := reportActionBaselineBurst(report, runs); err != nil {
+				b.Fatal(err)
+			}
+			finish, shutdown := measureActionBaselineTermination(b, s, root, report, runs[0].id)
+
+			b.ReportMetric(float64(count*actionBaselineReports), "reports/burst")
+			b.ReportMetric(float64(progress.commits), "file-commits/burst")
+			b.ReportMetric(float64(progress.commits)/float64(count), "file-commits/run/window")
+			b.ReportMetric(float64(progress.bytes), "commit-B/burst")
+			b.ReportMetric(float64(progress.last.Size()), "state-B")
+			b.ReportMetric(float64(finish.commits), "file-commits/finish")
+			b.ReportMetric(float64(shutdown.commits), "file-commits/shutdown")
+			b.ReportMetric(float64(count), "runs/shutdown")
+		})
+	}
+}
+
+func measureActionBaselineTermination(b *testing.B, s *Service, root *appstate.ScopedRoot, reportTask actionTaskReport, finishedID string) (actionBaselineCommits, actionBaselineCommits) {
 	b.Helper()
 	finish := countActionBaselineCommits(b, s, root, func() error {
 		_, err := s.FinishOwnedTask(actionBaselineOwner, sdk.FinishTaskRequest{ID: finishedID, State: "succeeded"})
@@ -199,7 +283,7 @@ func measureActionBaselineTermination(b *testing.B, s *Service, root *appstate.S
 	})
 	// Restore the active run count for shutdown, including the single-run case.
 	replacement := startActionBaselineRuns(b, s, 1)
-	if err := reportActionBaselineRun(s, replacement[0]); err != nil {
+	if err := reportActionBaselineRun(reportTask, replacement[0]); err != nil {
 		b.Fatal(err)
 	}
 	shutdown := countActionBaselineCommits(b, s, root, s.Shutdown)
@@ -244,9 +328,12 @@ func assertActionBaselineProgress(t *testing.T, run actionBaselineRun, record sd
 
 func watchDurableActionBaseline(t *testing.T, s *Service, root *appstate.ScopedRoot, count int) func(sdk.Record) {
 	t.Helper()
+	var mu sync.Mutex
 	var publishErr error
 	delivered := make(map[string]sdk.Record, count)
 	watchActionBaseline(t, s, func(_ string, change sdk.Change) {
+		mu.Lock()
+		defer mu.Unlock()
 		if publishErr != nil {
 			return
 		}
@@ -270,6 +357,8 @@ func watchDurableActionBaseline(t *testing.T, s *Service, root *appstate.ScopedR
 	})
 	return func(want sdk.Record) {
 		t.Helper()
+		mu.Lock()
+		defer mu.Unlock()
 		if publishErr != nil {
 			t.Fatal(publishErr)
 		}
@@ -283,7 +372,7 @@ func TestActionBaselineProgressDurability(t *testing.T) {
 	s, root := newActionBaselineService(t)
 	runs := startActionBaselineRuns(t, s, actionBaselineConcurrentRuns)
 	assertPublished := watchDurableActionBaseline(t, s, root, len(runs))
-	if err := reportActionBaselineBurst(s, runs); err != nil {
+	if err := reportActionBaselineBurst(s.ReportOwnedTask, runs); err != nil {
 		t.Fatal(err)
 	}
 	finished, finishErr := s.FinishOwnedTask(actionBaselineOwner, sdk.FinishTaskRequest{ID: runs[0].id, State: "succeeded"})
@@ -341,7 +430,7 @@ func assertActionBaselineReopened(t *testing.T, root *appstate.ScopedRoot, stopp
 func TestActionBaselineShutdownRollback(t *testing.T) {
 	s, root := newActionBaselineService(t)
 	runs := startActionBaselineRuns(t, s, 1)
-	if err := reportActionBaselineBurst(s, runs); err != nil {
+	if err := reportActionBaselineBurst(s.ReportOwnedTask, runs); err != nil {
 		t.Fatal(err)
 	}
 	before := s.Snapshot()
