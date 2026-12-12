@@ -1,4 +1,4 @@
-import * as real from '@omniviewdev/runtime/ui/v1';
+import * as real from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { contributorRuntime, type RuntimeCalls } from './extensionRuntime';
 
@@ -50,7 +50,7 @@ describe('the curated entry as a contributor sees it', () => {
   });
 
   it('holds exactly the entry’s own names, each bound, passed or copied, and withholds owner-page capabilities', () => {
-    // A name that the entry gains is neither here nor in the copy: this list is written out, as the entry's own test writes its names (`ui/v1.test.ts`).
+    // A name that the entry gains is neither here nor in the copy: this list is written out, as the entry's own test writes its names (`ui/v2.test.ts`).
     expect(Object.keys(real).sort()).toEqual([...BOUND, ...PASSED, ...WINDOW, 'ErrorTypes', ...WITHHELD].sort());
     const { copy: seen, runtime } = copy();
     expect(Object.keys(seen).sort()).toEqual([...BOUND, ...PASSED, ...WINDOW, 'ErrorTypes'].sort());

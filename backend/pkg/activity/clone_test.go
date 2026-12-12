@@ -3,13 +3,19 @@ package activity
 import (
 	"testing"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-func TestTypedCloneIsolatesNestedPresentationAndIntent(t *testing.T) {
+func TestChangeCloneIsolatesRecordsAndTombstones(t *testing.T) {
 	original := sdk.Record{
-		Task: &sdk.Task{State: "running", Cancellation: "unsupported"},
+		ID:     "first",
+		Task:   &sdk.Task{State: "running", Cancellation: "unsupported"},
+		Action: &sdk.ActionPin{ID: "restart", Effect: sdkaction.EffectWrite},
+		Data: &resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+			"value": {Kind: "list", List: []resourcev2.Value{{Kind: "string", String: "original"}}},
+		}},
 		Presentation: sdk.Presentation{
 			Title:    "work",
 			Progress: &resourcev2.ActivityProgress{Kind: "units", Current: "1", Total: "100", Unit: "bytes"},
@@ -20,20 +26,68 @@ func TestTypedCloneIsolatesNestedPresentationAndIntent(t *testing.T) {
 					Input: resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
 						"nested": {Kind: "list", List: []resourcev2.Value{{Kind: "string", String: "before"}}},
 					}},
+					ExpectedDescriptor: &sdkaction.Descriptor{
+						ID: "review", Label: "Review", Scope: sdkaction.ScopeInstance,
+						Effect: sdkaction.EffectWrite, Streaming: true,
+						Confirmation: &sdkaction.Confirmation{Title: "Confirm", Label: "Review"},
+						Availability: &sdkaction.Availability{
+							Representation: "record", Reason: "Requires ready state",
+							When: []sdkaction.Condition{{
+								Field: []string{"status"}, Op: sdkaction.ConditionEquals,
+								Value: &sdkaction.Scalar{Kind: "bool", Bool: true},
+							}},
+						},
+						Presentation: &sdkaction.Presentation{Agent: new(false)},
+						ProgressSchema: &sdkaction.Schema{
+							Required: []string{"count"},
+							Properties: map[string]sdkaction.SchemaProperty{
+								"count": {Type: sdkaction.SchemaArray, Items: &sdkaction.SchemaProperty{
+									Type: sdkaction.SchemaInteger, Minimum: sdkaction.Number("9007199254740993"),
+								}},
+							},
+						},
+					},
 				}},
 			}},
 		},
 	}
-	copy := cloneRecord(original)
-	copy.Task.State = "failed"
-	copy.Presentation.Progress.Current = "99"
-	copy.Presentation.Metrics[0].Value = "99"
-	value := copy.Presentation.Actions[0].Intent.Request.Input.Map["nested"]
-	value.List[0].String = "after"
+	change := sdk.Change{Records: []sdk.Record{original, {ID: "second", Task: &sdk.Task{State: "paused"}}}, RemovedIDs: []string{"removed"}}
+	cloned := cloneChange(change)
+	cloned.RemovedIDs[0] = "overwritten"
+	cloned.Records[1].ID = "overwritten"
+	cloned.Records[1].Task.State = "succeeded"
+	recordClone := cloned.Records[0]
+	recordClone.Task.State = "failed"
+	recordClone.Action.ID = "different"
+	recordClone.Data.Map["value"].List[0].String = "after"
+	recordClone.Presentation.Progress.Current = "99"
+	recordClone.Presentation.Metrics[0].Value = "99"
+	request := recordClone.Presentation.Actions[0].Intent.Request
+	request.Input.Map["nested"].List[0].String = "after"
+	request.ExpectedDescriptor.Confirmation.Title = "Different confirmation"
+	request.ExpectedDescriptor.Availability.When[0].Field[0] = "changed"
+	request.ExpectedDescriptor.Availability.When[0].Value.Bool = false
+	request.ExpectedDescriptor.ProgressSchema.Required[0] = "changed"
+	*request.ExpectedDescriptor.ProgressSchema.Properties["count"].Items.Minimum = "1"
+	*request.ExpectedDescriptor.Presentation.Agent = true
 	if original.Task.State != "running" || original.Presentation.Progress.Current != "1" || original.Presentation.Metrics[0].Value != "1" {
 		t.Fatal("typed clone shared presentation or task state")
 	}
-	if original.Presentation.Actions[0].Intent.Request.Input.Map["nested"].List[0].String != "before" {
-		t.Fatal("typed clone shared nested canonical values")
+	originalRequest := original.Presentation.Actions[0].Intent.Request
+	descriptor := originalRequest.ExpectedDescriptor
+	if originalRequest.Input.Map["nested"].List[0].String != "before" ||
+		descriptor.Confirmation.Title != "Confirm" ||
+		descriptor.Availability.When[0].Field[0] != "status" ||
+		!descriptor.Availability.When[0].Value.Bool ||
+		descriptor.ProgressSchema.Required[0] != "count" ||
+		*descriptor.ProgressSchema.Properties["count"].Items.Minimum != "9007199254740993" ||
+		*descriptor.Presentation.Agent {
+		t.Fatal("change clone shared nested action intent")
+	}
+	if original.Action.ID != "restart" || original.Data.Map["value"].List[0].String != "original" {
+		t.Fatal("change clone shared action metadata or typed data")
+	}
+	if change.Records[1].ID != "second" || change.Records[1].Task.State != "paused" || change.RemovedIDs[0] != "removed" {
+		t.Fatal("change clone shared later records or tombstones")
 	}
 }

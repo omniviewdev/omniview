@@ -2,13 +2,11 @@ package mcprelay
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 	"sort"
 
-	"github.com/google/jsonschema-go/jsonschema"
-
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
@@ -47,11 +45,31 @@ func (r *Relay) pluginReachable(pluginID string) bool {
 	return r.cfg.PluginOn(pluginID)
 }
 
-// hostCall runs one tool of a host family: the family's handler, behind the
-// check of its arguments against the tool's input schema.
+// hostCall binds the handler and compiled schemas to the admitted descriptor.
 type hostCall struct {
 	handler sdktools.Handler
-	schema  *jsonschema.Resolved
+	digest  string
+	input   *sdkaction.Validator
+	output  *sdkaction.Validator
+}
+
+func compileHostCall(tool sdktools.Tool, digest string) (hostCall, bool) {
+	var unavailable hostCall
+	if tool.Handler == nil {
+		return unavailable, false
+	}
+	input, err := sdkaction.CompileSchema(*tool.ParamsSchema)
+	if err != nil {
+		return unavailable, false
+	}
+	var output *sdkaction.Validator
+	if tool.OutputSchema != nil {
+		output, err = sdkaction.CompileSchema(*tool.OutputSchema)
+		if err != nil {
+			return unavailable, false
+		}
+	}
+	return hostCall{handler: tool.Handler, digest: digest, input: input, output: output}, true
 }
 
 // hostCatalog is the tools of every host family, as relay tools, and what runs
@@ -63,16 +81,18 @@ func hostCatalog(families []HostTools) ([]ToolInfo, map[string]hostCall) {
 	for _, family := range families {
 		// A copy: the family's slice is its own, and the relay may sort in two goroutines at once.
 		declared := slices.Clone(family.Tools())
-		sort.SliceStable(declared, func(i, j int) bool { return declared[i].Name < declared[j].Name })
+		sort.SliceStable(declared, func(i, j int) bool { return declared[i].ID < declared[j].ID })
 		for _, tool := range declared {
+			if !agentEligible(tool.Descriptor) {
+				continue
+			}
 			info := toolInfo(family.ID(), family.Name(), tool.Descriptor)
 			info.Host = true
 			if info.Status == StatusOK {
-				schema, err := resolveSchema(info.InputSchema)
-				if err != nil || tool.Handler == nil {
-					info.Status = StatusInvalidSchema
+				if call, ok := compileHostCall(tool, info.descriptorDigest); ok {
+					calls[info.MCPName] = call
 				} else {
-					calls[info.MCPName] = hostCall{handler: tool.Handler, schema: schema}
+					info.Status = StatusInvalidSchema
 				}
 			}
 			catalog = append(catalog, info)
@@ -81,34 +101,29 @@ func hostCatalog(families []HostTools) ([]ToolInfo, map[string]hostCall) {
 	return catalog, calls
 }
 
-func resolveSchema(schema map[string]any) (*jsonschema.Resolved, error) {
-	encoded, err := json.Marshal(schema)
-	if err != nil {
-		return nil, err
-	}
-	var decoded jsonschema.Schema
-	if err = json.Unmarshal(encoded, &decoded); err != nil {
-		return nil, err
-	}
-	return decoded.Resolve(nil)
-}
-
 // callHost runs a host tool the authority admitted. Arguments that do not
 // match the tool's schema are an error of the call, said to the caller.
 func (r *Relay) callHost(ctx context.Context, t ToolInfo, argsJSON []byte) (*sdktools.Result, error) {
 	r.mu.Lock()
 	call, ok := r.hostCalls[t.MCPName]
 	r.mu.Unlock()
-	if !ok {
+	if !ok || call.digest != t.descriptorDigest {
 		return nil, errors.New("host tool is no longer offered")
 	}
-	var instance any
-	if err := json.Unmarshal(argsJSON, &instance); err != nil {
-		return sdktools.ErrorResult("arguments must be a JSON object: %v", err), nil
-	}
-	if err := call.schema.Validate(instance); err != nil {
-		return sdktools.ErrorResult("arguments do not match the tool's schema: %v", err), nil
+	if call.input.ValidateJSON(argsJSON) != nil {
+		return hostSchemaFailure("arguments do not match the tool's schema")
 	}
 	//nolint:exhaustruct // A host tool runs in the host: it has no plugin request, connection or settings.
-	return call.handler(&sdktypes.PluginContext{Context: ctx}, argsJSON)
+	result, err := call.handler(&sdktypes.PluginContext{Context: ctx}, argsJSON)
+	if err == nil && result != nil && !result.IsError && call.output != nil &&
+		call.output.ValidateJSON(result.StructuredContent) != nil {
+		return hostSchemaFailure("result does not match the tool's schema")
+	}
+	return result, err
+}
+
+// Schema failures are tool errors, not transport errors. Do not expose values
+// or validation diagnostics in the result.
+func hostSchemaFailure(message string) (*sdktools.Result, error) {
+	return sdktools.ErrorResult("%s", message), nil
 }

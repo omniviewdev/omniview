@@ -6,12 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func persistedValidationFixture() diskState {
 	id := strings.Repeat("a", 32)
-	return diskState{Version: 1, Revision: 1, Records: map[string]storedRecord{
+	return diskState{Version: activityDiskVersion, Revision: 1, Records: map[string]storedRecord{
 		id: {Owner: "native:alpha", Record: sdk.Record{
 			ID: id, Revision: 1, Kind: "task", Severity: "info",
 			CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:01Z",
@@ -53,6 +55,34 @@ func TestValidatePersistedStateRejectsMaliciousRecords(t *testing.T) {
 		{"message task overlap", func(v *storedRecord) { v.Record.Kind = "message" }, "message"},
 		{"invalid task state", func(v *storedRecord) { v.Record.Task.State = "done" }, "task state"},
 		{"invalid cancellation", func(v *storedRecord) { v.Record.Task.Cancellation = "cancel" }, "cancellation"},
+		{"invalid cancel effect", func(v *storedRecord) { v.Record.Task.CancelEffect = "rollback" }, "cancel effect"},
+		{"unsupported cancel effect", func(v *storedRecord) { v.Record.Task.CancelEffect = "stop" }, "supported cancellation"},
+		{"live task finish time", func(v *storedRecord) { v.Record.FinishedAt = v.Record.UpdatedAt }, "terminal task"},
+		{"finish time before creation", func(v *storedRecord) {
+			v.Record.Task.State = "failed"
+			v.Record.FinishedAt = "2025-01-01T00:00:00Z"
+		}, "finishedAt"},
+		{"invalid pin digest", func(v *storedRecord) {
+			v.Record.Action = &sdk.ActionPin{ID: "restart", Scope: "instance", Effect: sdkaction.EffectWrite, Digest: "invalid"}
+		}, "action pin digest"},
+		{"invalid pin scope", func(v *storedRecord) {
+			v.Record.Action = &sdk.ActionPin{ID: "restart", Scope: "invalid", Effect: sdkaction.EffectWrite, Digest: strings.Repeat("a", 64)}
+		}, "action pin scope"},
+		{"open-ui pin streams", func(v *storedRecord) {
+			v.Record.Action = &sdk.ActionPin{ID: "restart", Scope: "instance", Effect: sdkaction.EffectOpenUI, Streaming: true, Digest: strings.Repeat("a", 64)}
+		}, "cannot stream"},
+		{"typed data on non-task", func(v *storedRecord) {
+			v.Record.Kind, v.Record.Task = "message", nil
+			v.Record.Data = &resourcev2.Value{Kind: "null"}
+		}, "task metadata"},
+		{"plugin-owned typed data", func(v *storedRecord) {
+			v.Owner = "plugin:alpha:generation"
+			v.Record.Source.PluginID = "alpha"
+			v.Record.Data = &resourcev2.Value{Kind: "null"}
+		}, "host-owned"},
+		{"excess encoded typed data", func(v *storedRecord) {
+			v.Record.Data = &resourcev2.Value{Kind: "string", String: strings.Repeat("<", sdk.MaxRecordDataBytes/4)}
+		}, "typed task data exceeds byte limit"},
 		{"unknown reason on running task", func(v *storedRecord) { v.Record.Task.UnknownReason = "producer-lost" }, "unknown task state"},
 		{"invalid unknown reason", func(v *storedRecord) { v.Record.Task.State = "unknown"; v.Record.Task.UnknownReason = "made-up" }, "unknown reason"},
 	}
@@ -80,7 +110,7 @@ func TestValidatePersistedStateBoundsAndSchema(t *testing.T) {
 	if err := validatePersistedState(state); err == nil {
 		t.Fatal("accepted missing schema version")
 	}
-	state.Version = 1
+	state.Version = activityDiskVersion
 	state.Revision = math.MaxUint64
 	if err := validatePersistedState(state); err == nil {
 		t.Fatal("accepted exhausted revision")

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/stretchr/testify/require"
 )
@@ -107,14 +108,14 @@ func TestActualTypeActionAdmissionNeverFabricatesObjectIdentity(t *testing.T) {
 	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		return canonicalTestCatalog("native", "objects"), nil
 	}
-	provider.GetActionsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]resourcev2.ActionDescriptor, error) {
-		return []resourcev2.ActionDescriptor{{ID: "refresh", Label: "Refresh", Scope: resourcev2.ActionScopeType, Streaming: streaming}}, nil
+	provider.GetActionsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+		return []sdkaction.Descriptor{{ID: "refresh", Label: "Refresh", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead, Streaming: streaming}}, nil
 	}
 	provider.ActionFunc = func(_ context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
 		calls++
 		require.NotNil(t, request.TypeTarget)
 		require.Empty(t, request.Reference.Address.ID)
-		require.Equal(t, &resourcev2.ActionDescriptor{ID: "refresh", Label: "Refresh", Scope: resourcev2.ActionScopeType}, request.ExpectedDescriptor)
+		require.Equal(t, &sdkaction.Descriptor{ID: "refresh", Label: "Refresh", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead}, request.ExpectedDescriptor)
 		return resourcev2.Value{Kind: "null"}, nil
 	}
 	registerMockPlugin(ctrl, "p1", provider)
@@ -151,15 +152,15 @@ func TestActionMetadataRetirementCannotReachUnaryOrStreamNativeWrite(t *testing.
 			provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 				return canonicalTestCatalog("native", "objects"), nil
 			}
-			provider.GetActionsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]resourcev2.ActionDescriptor, error) {
+			provider.GetActionsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
 				require.NoError(t, ctrl.invalidateProfileRoutes("p1", []string{"route"}))
-				return []resourcev2.ActionDescriptor{{ID: "write", Label: "Write", Scope: resourcev2.ActionScopeType, Streaming: streaming}}, nil
+				return []sdkaction.Descriptor{{ID: "write", Label: "Write", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectWrite, Streaming: streaming}}, nil
 			}
 			provider.ActionFunc = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
 				calls++
 				return resourcev2.Value{Kind: "null"}, nil
 			}
-			provider.StreamActionFunc = func(context.Context, resourcev2.ActionRequest, chan<- resourcev2.ActionEvent) error {
+			provider.StreamActionFunc = func(context.Context, resourcev2.ActionRequest, chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 				calls++
 				return nil
 			}
@@ -188,17 +189,17 @@ func TestHostNativeOptionalActionMetadataThroughRealSDKControllerGRPC(t *testing
 				calls++
 				require.Equal(t, "native-target", request.Reference.Address.ID)
 				if metadata == "declared" {
-					require.Equal(t, &resourcev2.ActionDescriptor{ID: "native-action", Label: "Native action", Scope: resourcev2.ActionScopeInstance}, request.ExpectedDescriptor)
+					require.Equal(t, &sdkaction.Descriptor{ID: "native-action", Label: "Native action", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead}, request.ExpectedDescriptor)
 				} else {
 					require.Nil(t, request.ExpectedDescriptor)
 				}
 				return resourcev2.Value{Kind: "string", String: "native-result"}, nil
 			}}
 			if authoritativeEmpty {
-				registration.Actions = []resourcev2.ActionDescriptor{}
+				registration.Actions = []sdkaction.Descriptor{}
 			}
 			if metadata == "declared" {
-				registration.Actions = []resourcev2.ActionDescriptor{{ID: "native-action", Label: "Native action", Scope: resourcev2.ActionScopeInstance}}
+				registration.Actions = []sdkaction.Descriptor{{ID: "native-action", Label: "Native action", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead}}
 			}
 			sdk, err := resourcev2.NewController(resourcev2.Config[struct{}]{
 				Catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
@@ -227,7 +228,7 @@ func TestHostNativeOptionalActionMetadataThroughRealSDKControllerGRPC(t *testing
 				require.Equal(t, 1, calls)
 			}
 			before := calls
-			request.ExpectedDescriptor = &resourcev2.ActionDescriptor{ID: "native-action", Label: "Retained advertisement", Scope: resourcev2.ActionScopeInstance}
+			request.ExpectedDescriptor = &sdkaction.Descriptor{ID: "native-action", Label: "Retained advertisement", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead}
 			_, err = ctrl.Action(testInvocationContext(), "p1", request)
 			require.Error(t, err)
 			require.Equal(t, before, calls)
@@ -244,7 +245,7 @@ func TestHostNativeQueryMetadataRejectsBeforeNativeWork(t *testing.T) {
 		catalog.Types[0].ModelRepresentation = "native"
 		catalog.Types[0].NativeQueries = []resourcev2.NativeQueryDescriptor{{
 			Language:    "selector.v1",
-			InputSchema: resourcev2.Schema{Properties: map[string]resourcev2.SchemaProperty{"selector": {Type: resourcev2.SchemaString}}, Required: []string{"selector"}},
+			InputSchema: sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"selector": {Type: sdkaction.SchemaString}}, Required: []string{"selector"}},
 		}}
 		return catalog, nil
 	}
@@ -280,13 +281,13 @@ func TestDiscoveryBatchBoundsProviderAcquisitionsAndKeepsPerTypeAdmission(t *tes
 		acquisitions++
 		return catalog, nil
 	}}
-	provider.GetActionsFunc = func(ctx context.Context, _ resourcev2.AccessRoute, typ string) ([]resourcev2.ActionDescriptor, error) {
+	provider.GetActionsFunc = func(ctx context.Context, _ resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
 		actions++
 		require.Equal(t, "objects", typ)
 		revision, ok := resourcev2.CatalogRevisionFromContext(ctx)
 		require.True(t, ok)
 		require.Equal(t, catalog.Revision, revision)
-		return []resourcev2.ActionDescriptor{{ID: "refresh", Label: "Refresh", Scope: resourcev2.ActionScopeType}}, nil
+		return []sdkaction.Descriptor{{ID: "refresh", Label: "Refresh", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead}}, nil
 	}
 	registerMockPlugin(ctrl, "p1", provider)
 	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {

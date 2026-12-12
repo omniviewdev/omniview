@@ -7,9 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type activityTestWindow struct {
@@ -43,6 +44,32 @@ func TestFrontendRequiresNativeCallerAndOwnCapability(t *testing.T) {
 	request.Source = &sdk.Source{PluginID: "alpha"}
 	if _, err := frontend.BeginTask(first, session.ID, encodeActivitySpec(t, request)); err == nil {
 		t.Fatal("frontend claimed plugin provenance")
+	}
+}
+
+func TestFrontendRejectsCancellationAndTypedTaskData(t *testing.T) {
+	service, _ := testService(t)
+	frontend := &FrontendService{Service: service, Realm: invocation.NewScope(invocation.TrustedUI)}
+	caller := frontendCaller(1)
+	session, subscribeErr := frontend.Subscribe(caller)
+	if subscribeErr != nil {
+		t.Fatal(subscribeErr)
+	}
+	if _, err := frontend.BeginTask(caller, session.ID, `{"presentation":{"title":"work"},"cancellation":"stop"}`); err == nil {
+		t.Fatal("frontend began cancellable producer work")
+	}
+	task, err := frontend.BeginTask(caller, session.ID, encodeActivitySpec(t, taskSpec("work")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = frontend.ReportTask(caller, session.ID, `{"id":"`+task.ID+`","presentation":{"title":"work"},"data":{"kind":"string","value":"untrusted"}}`); err == nil {
+		t.Fatal("frontend stored typed progress")
+	}
+	if _, err = frontend.FinishTask(caller, session.ID, `{"id":"`+task.ID+`","state":"succeeded","data":{"kind":"string","value":"untrusted"}}`); err == nil {
+		t.Fatal("frontend stored a typed result")
+	}
+	if service.Snapshot().Revision != task.Revision {
+		t.Fatal("unsupported frontend reports changed activity")
 	}
 }
 
@@ -83,7 +110,7 @@ func TestFrontendLeaseDoesNotCrossDocumentsOrOwnNativeWork(t *testing.T) {
 	for _, record := range service.Snapshot().Records {
 		records[record.ID] = record
 	}
-	if records[lostTask.ID].Task.State != "unknown" {
+	if task := records[lostTask.ID].Task; task.State != "unknown" || task.UnknownReason != "observation-lost" {
 		t.Fatal("live document renewed lost document producer")
 	}
 	if !active(records[liveTask.ID]) || !active(records[nativeTask.ID]) {

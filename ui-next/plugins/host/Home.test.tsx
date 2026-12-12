@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { VisualSourceProvider } from '@omniviewdev/kit';
-import { connectionVisualKey } from '@omniviewdev/runtime/ui/v1';
+import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Profiler } from 'react';

@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from 'react';
 import { CollectionRootSource } from '#host-runtime/resource/v2/extensionRoot';
 import golden from '#corpus';
-import { jsonToValue, type HostRecord, type ResolvedResourceTarget } from '#host-runtime/ui/v1';
+import { jsonToValue, type HostRecord, type ResolvedResourceTarget } from '#host-runtime/ui/v2';
 
 // Stub the read transport at the owner hooks, not the Kubernetes list/target code.
-export * from '#host-runtime/ui/v1';
+export * from '#host-runtime/ui/v2';
 
 export const rowCount = 5_025;
 export const connection = { id: 'bench-local', name: 'Selection fixture' };

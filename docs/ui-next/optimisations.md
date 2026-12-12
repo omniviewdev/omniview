@@ -4,6 +4,8 @@ Tracker row N17, written 2026-11-16. Read-only inventory: no product code change
 
 **Status of this file.** Complete as of 2026-11-16: §1 (tables, the part slice step 1a.3 waits on), §2 to §10 (the registers), §11 (the master must-not-regress list) and §12 (what I could not assess), then Appendix A (work that is not on `main`) and Appendix B (the pull requests cited). Every `file:line` citation (1,584 of them) was resolved by script against its pinned tree before this was committed: the file exists, the line is in range and not blank. That proves the location exists; it does not prove each claim, which the rows state with their source.
 
+For the later P0 action migration evidence, see [§13](#13-action-model-p0-baseline-2026-12-12). It uses different source pins and does not update the earlier inventory's findings.
+
 ## 0. How to read this file
 
 **Pins.** Every `file:line` below is valid only at these commits. Re-check a line before relying on it after any of these moves.
@@ -1141,6 +1143,207 @@ Read-only, one session, no benchmark run. Everything below is either unmeasured 
 - Go side: no Go `Benchmark*` was run, and none runs in CI; the host's `BenchmarkHostSourceSnapshot20KPods` and the SDK's open performance pull request (sdk #58) were not run.
 - Editors: the live cost of Monaco and its workers in the entry chunk (bytes are exact, parse time is not); whether the new editor engine is Monaco or CodeMirror 6 (decision C2) decides which rows carry code.
 - Startup: the Go-readiness retries are listed (ruling R13), but whether each is still needed after the channel changes was not tested.
+
+## 13. Action model P0 baseline (2026-12-12)
+
+This is a baseline for the [action contract](../actions/README.md), not evidence of a new registry, consent broker, or prepared dispatch. Consumer runs compare the host at base `e369fb17d` and Kubernetes at base `e2a95169` on `action-model/p0`, before the pin (v0.35.0 plus probes) and after the v0.36.0 source migration. The v0.36.0 host and UI readings are the final post-review runs. The SDK-only run used the v0.36.0 source at `64d6735ee54534dfe9678d747a7bce1a16cdb912` plus probes; it has no v0.35.0 counterpart. Both consumers use the released SDK module for the v0.36.0 runs. These are worktree measurements, not claims about `main`.
+
+Darwin arm64, Apple M5 Max, Go 1.27.4, Node 26.12.0, pnpm 12.14.0, Vitest 5.0.5. `environment.txt` at 17:23 UTC recorded uptime 11 days 18:05 and load averages 10.03 / 6.86 / 6.17. Per-probe load:
+
+| Probe | v0.35.0 or standalone SDK | v0.36.0 consumer |
+| --- | --- | --- |
+| Host RPC | 4.12 / 7.71 / 8.19 | 5.24 / 5.02 / 5.62 |
+| Host disk | 12.00 / 10.75 / 8.66 | 5.50 / 5.09 / 5.64 |
+| MCP | 11.58 / 10.50 / 8.25 | 5.25 / 5.05 / 5.62 |
+| Kubernetes | 11.94 / 10.61 / 8.44 | 6.03 / 7.46 / 7.55 |
+| UI | 13.44 / 11.87 / 9.37 | 5.23 / 5.05 / 5.61 |
+| SDK v0.36.0 source only | 12.41 / 10.62 / 8.27 | — |
+
+Tables give medians of five Go benchmark repetitions per case (`ns/op`, `B/op`, and `allocs/op`), not per-invocation latency percentiles. Only UI tables use latency p95: nearest rank `ceil(0.95 × n)` within each sample set. The changing shared-machine load and source migration preclude attributing timing differences to the SDK pin alone or judging a timing budget.
+
+### Host resource wire and catalog
+
+Counted actual unary calls and stream opens on an already connected in-process SDK gRPC (`bufconn`) pair. The action fixture is 381 protobuf B for unary or 380 B for stream; each result value is 11 protobuf B before envelopes. Warm starts with a discovered descriptor; cold discovery takes a fresh observation before dispatch, not a new connection. Readiness is counted separately; first readiness is 1 Features + 1 CheckConnection, warm readiness is 1 CheckConnection, and neither starts a connection. Both pins produced the same wire counts:
+
+| Path | Catalog + GetActions + dispatch | Total |
+| --- | --- | ---: |
+| Unary, stream, or tracked unary, warm | 2 + 3 + 1 | 6 |
+| Unary, stream, or tracked unary, cold discovery | 4 + 4 + 1 | 9 |
+| Tracked stream, warm | 3 + 4 + 1 | 8 |
+| Tracked stream, cold discovery | 5 + 5 + 1 | 11 |
+| Invalid parameters or stale after discovery | 1 + 1 + 0 | 2 |
+| Stale on dispatch wire, unary/stream/tracked unary or tracked stream | 2 + 3 + 1 or 3 + 4 + 1 | 6 or 8 |
+| Catalog admission: fetch vs already fetched | 1 + 0 + 0 vs 0 + 0 + 0 | 1 vs 0 |
+| Catalog discovery: cold vs retained route observation | 2 + 19 + 0 vs 1 + 19 + 0 | 21 vs 20 |
+
+Single-action discovery itself takes 2 Catalog + 1 GetActions. Tracked unary spends 1 Catalog + 1 GetActions in preparation and 1 Catalog + 2 GetActions + dispatch in execution. A stale wire attempt is not an executed handler. Opening and cancelling a stream costs the same 6 calls as a warm stream, with one provider-observed context cancellation and no separate CancelAction RPC; cancel after ready added no RPC in this fixture. That is not a claim about negotiated stop support.
+
+The full host catalog is 21 types, 19 with actions, 76 descriptors, 18,865 protobuf B for catalog metadata. The discovery probe retains the Kubernetes type counts and fan-out but substitutes shared synthetic descriptors (15,133 JSON B). Retained discovery retains route metadata, not the action lists.
+
+| Probe | ns/op v0.35 → v0.36 | B/op v0.35 → v0.36 | allocs/op v0.35 → v0.36 |
+| --- | ---: | ---: | ---: |
+| Readiness / warm | 35,085 → 34,356 | 23,975 → 23,500 | 392 → 383 |
+| Unary / warm | 331,304 → 335,653 | 242,465 → 244,841 | 3,796 → 3,752 |
+| Unary / cold discovery | 575,117 → 560,047 | 424,512 → 425,461 | 6,921 → 6,850 |
+| Stream / warm | 364,119 → 368,646 | 261,132 → 265,359 | 4,038 → 4,045 |
+| Stream / cold discovery | 598,669 → 586,659 | 443,114 → 446,045 | 7,163 → 7,143 |
+| Tracked unary / warm | 348,770 → 345,188 | 249,663 → 254,027 | 3,880 → 3,871 |
+| Tracked unary / cold discovery | 577,145 → 564,522 | 431,570 → 434,670 | 7,005 → 6,968 |
+| Tracked stream / warm | 465,065 → 588,585 | 336,067 → 340,129 | 5,215 → 5,204 |
+| Tracked stream / cold discovery | 694,484 → 757,857 | 518,254 → 520,889 | 8,340 → 8,302 |
+| Unary / stale after discovery | 138,307 → 124,719 | 79,140 → 79,030 | 1,278 → 1,260 |
+| Stream / open and cancel | 481,738 → 379,161 | 256,445 → 260,633 | 3,943 → 3,950 |
+| Catalog admission / fetch | 954,100 → 937,942 | 659,769 → 659,241 | 10,782 → 10,781 |
+| Catalog admission / fetched | 189,971 → 190,504 | 144,344 → 144,344 | 1,825 → 1,825 |
+| Catalog discovery / cold | 7,828,928 → 7,807,919 | 7,195,374 → 7,216,910 | 120,657 → 120,660 |
+| Catalog discovery / retained | 3,346,392 → 3,394,756 | 2,896,900 → 2,922,608 | 49,170 → 49,168 |
+
+The stream's provider cancellation acknowledgement was 14,580 → 11,812 ns/op separately from opening the stream. The tracked wire probe does not measure durable activity writes.
+
+### Activity persistence, MCP, and Kubernetes
+
+The activity probe counts physical `activities.json` replacements in temporary state, not notifications: 16 reports/run produce 16 commits with one run or 64 with four concurrent runs. Both pins committed once to finish one run, and once per active run on shutdown (1 or 4). Median committed bytes per burst were 9,028 → 9,028 and 137,139 → 137,100, against final snapshots of 565 and 2,147 B respectively on both pins. Verification covered commit-before-publication, reopened terminal records, and rollback on a blocked rename. The migrated host reserves storage headroom to finalize active records and uses `observation-lost` as the reason when interrupted observation ends in `unknown`.
+
+MCP uses 500 synthetic actions under grouped tools. Projection uses a frozen input snapshot; the configured tool list alone emits six entries (five groups and connection listing). Grouped catalog dispatch separately performed 2 catalog reads and 20 action-list reads and encoded a 787,291 B response. These reads are not claimed as plugin wire calls. None of these MCP measurements includes relay policy, network transport, or consent.
+
+Kubernetes generated 76 descriptors (48 distinct IDs, 53 instance and 23 type, 4 streaming, 12 dangerous) across 21 types at both pins. The full fixture grew from 143,735 to 146,598 JSON B with the migration; compare the logged SHA-256s rather than treating the catalog bytes as identical. The RBAC probe ran 50 fake-API requests of 8 rows per page (400 rows; 50 role GETs), with 179,489 protobuf value B per run and 3,557–3,612 B per page on both pins.
+
+| Probe | ns/op v0.35 → v0.36 | B/op v0.35 → v0.36 | allocs/op v0.35 → v0.36 |
+| --- | ---: | ---: | ---: |
+| Disk progress / 1 run | 64,033,375 → 64,031,354 | 82,304 → 84,608 | 1,024 → 992 |
+| Disk progress / 4 runs | 258,182,625 → 262,073,792 | 585,184 → 616,440 | 4,559 → 4,449 |
+| MCP / projection | 7,189,307 → 6,912,436 | 11,490,788 → 11,690,418 | 129,606 → 129,609 |
+| MCP / configured tool list | 10,296 → 12,102 | 36,399 → 36,399 | 280 → 280 |
+| MCP / grouped catalog | 11,581,667 → 11,590,875 | 18,212,672 → 18,408,303 | 164,949 → 164,947 |
+| Kubernetes discovery / assembly | 689,280 → 687,669 | 906,652 → 918,749 | 11,769 → 11,789 |
+| Kubernetes discovery / lookup | 17,430 → 17,781 | 34,416 → 36,272 | 337 → 339 |
+| Kubernetes / 50-page RBAC sweep | 175,757,542 → 176,872,083 | 160,446,592 → 164,438,072 | 1,907,422 → 1,907,481 |
+
+### SDK-only admission and digest
+
+These benchmarks exercise the two existing SDK v0.36.0 validators, not the planned D4 validator. The synthetic resource fixtures contain 1 or 500 descriptors (195 or 99,390 JSON B) and include a depth rejection. Tools cases cover valid declarations (including a closed object with `minLength`) and rejected byte, depth, node, exponent, number-length, and reference-expansion budgets.
+
+| SDK probe | ns/op | B/op | allocs/op |
+| --- | ---: | ---: | ---: |
+| Resource validation / single | 595.2 | 312 | 6 |
+| Resource validation / 500 | 284,480 | 171,329 | 2,504 |
+| Resource validation / reject depth at end of 500 | 300,641 | 160,761 | 2,762 |
+| Resource digest / single | 2,210 | 2,051 | 23 |
+| Resource digest / 500 | 1,075,959 | 1,025,936 | 11,507 |
+| Resource digest / reject depth | 30,730 | 17,240 | 268 |
+| Tools schema / valid, 81 B | 15,373 | 19,701 | 290 |
+| Tools schema / closed and minLength, 124 B | 18,547 | 25,475 | 400 |
+| Tools schema / reject byte budget, 1,048,577 B | 144.3 | 96 | 3 |
+| Tools schema / reject depth, 351 B | 3,889 | 4,201 | 47 |
+| Tools schema / reject nodes, 50,059 B | 180,201 | 677,347 | 67 |
+| Tools schema / reject exponent, 101 B | 1,208 | 2,124 | 43 |
+| Tools schema / reject number length, 4,192 B | 6,048 | 23,275 | 50 |
+| Tools schema / reject reference expansion, 746 B | 19,999 | 30,044 | 407 |
+
+### UI: existing menus, activity notifications, and palette
+
+The jsdom host page fixture has 1,000 rows, one column, a mocked 1,117 × 600 px viewport and 24 px rows. Both pins mounted 36 rows initially (3 window commits, 36 cell renders and no menu calls). In 39 scrolls, it visited all 1,000 rows with 39 commits, 964 cell renders, 36–44 mounted rows, one trigger owner, and no menu calls. There were 100 opens: one popup at first open and 100 calls each to the menu, row outlet and row label. Opens plus dismissals produced 400 commits and no list-cell renders. A single task's 100 progress updates produced 100 window commits and zero list-cell or list-data renders. The probe logged zero fetches; that is not native Wails or plugin RPC evidence.
+
+The palette fixture is the local store, with 5,000 commands, 3,000 go-to items, and 2,000 settings; no projected backend actions. Five warm-up rounds precede 30 timed rounds per query. Counts matched across pins: 90 match calls per provider and 90 publications.
+
+| UI sample | n per pin | v0.35.0 median / p95 (ms) | v0.36.0 median / p95 (ms) |
+| --- | ---: | ---: | ---: |
+| Scroll step | 39 | 2.413 / 4.909 | 1.509 / 3.357 |
+| First menu open | 1 | 7.642 / — | 5.894 / — |
+| Later menu opens | 99 | 1.673 / 2.608 | 1.231 / 1.819 |
+| Palette `t` | 30 | 1.154 / 1.361 | 0.946 / 1.234 |
+| Palette `tog` | 30 | 1.086 / 1.245 | 0.810 / 1.012 |
+| Palette `toggle p` | 30 | 1.030 / 1.270 | 0.848 / 0.930 |
+
+### Reproduce and inspect
+
+Raw artifacts are retained outside the repositories under `evidence/p0/` in the parent worktree directory: `host/rpc035.log` and `rpc036.log`; `host/disk035.log` and `disk036.log`; MCP in `host/initial035.log` (MCP lines only) and `host/mcp036.log`; `kubernetes/v0.35.0.log`, `v0.36.0.log` and both `catalog-*.json` exports; `ui/v035.log` and `v036.log`; `sdk/v036.log`, `sdk/module.json`, and `environment.txt`. `v035-probes.tar.gz` preserves pre-upgrade probe source. These are local evidence paths, not released artifacts.
+
+Run in the dedicated parent workspace that contains the three repositories. Select the matching consumer source snapshot and probe files before setting `pin` to `v0.35.0` or `v0.36.0`; the variable names the fixture, it does not switch source. Capture `uptime` before each timing command as in the raw logs. The catalog environment values below are absolute because `workspace` comes from `pwd -P`.
+
+```sh
+workspace="$(pwd -P)"
+pin=v0.35.0 # repeat with v0.36.0 on the migrated consumer snapshots
+catalog="$workspace/evidence/p0/kubernetes/catalog-$pin.json"
+export GOWORK=off GOTOOLCHAIN=local
+
+bench_p0() {
+  uptime
+  go test -short -count=5 -benchtime=100ms -benchmem -v \
+    -run '^TestActionBaseline' -bench '^BenchmarkActionBaseline' "$@"
+}
+
+(
+  cd "$workspace/omniview-plugin-kubernetes" || exit
+  uptime
+  OMNIVIEW_ACTION_BASELINE_CATALOG_OUT="$catalog" go test ./pkg/plugin/resource \
+    -short -count=1 -v -run '^TestActionBaseline'
+  uptime
+  go test ./pkg/plugin/resource -run '^$' -bench '^BenchmarkActionBaseline' \
+    -count=5 -benchtime=100ms -benchmem
+)
+(
+  cd "$workspace/omniview" || exit
+  OMNIVIEW_ACTION_BASELINE_CATALOG="$catalog" bench_p0 ./backend/pkg/plugin/resource
+  bench_p0 ./backend/pkg/activity
+  bench_p0 ./internal/mcprelay
+  uptime
+  OMNIVIEW_ACTION_BASELINE=1 pnpm exec vitest run --silent=false --reporter=verbose \
+    --no-file-parallelism ui-next/plugins/host/PluginHost.pageMenus.test.tsx \
+    ui-next/shell/core/palette/perf.test.ts -t 'action baseline:'
+)
+# SDK-only (v0.36.0 source with probes; run once).
+(cd "$workspace/plugin-sdk" && bench_p0 ./pkg/resource/v2 ./pkg/v1/tools)
+```
+
+No launch in native WKWebView or browser server mode, real cluster, representative production load, or end-to-end MCP path was measured here. No current path measures prepared dispatch, native consent, warmed action-registry lookups, or projected action palette latency; these remain unmeasurable until those paths exist. The one-RPC warm execution and no-RPC menu targets are later gates, not baseline results. See [P0 status](status/action-model-p0.md) for exit checks.
+
+## 14. Action model P1 SDK benchmarks (2026-12-12)
+
+P1 worktree, `plugin-sdk/pkg/action`, Darwin arm64 on an Apple M5 Max. The final run, with compiled validators, is in workspace `evidence/p1/sdk-bench.log`. The 1-, 5-, and 15-minute host load averages before the run were 37.29 / 24.63 / 19.24, versus 12.41 / 10.62 / 8.27 for the P0 SDK run. Each row reports medians of five Go benchmark repetitions (`-count=5 -benchtime=100ms -benchmem`), not request latency percentiles. The different loads rule out attributing timing differences to the change or using them to judge a budget.
+
+### Matched synthetic restart fixtures
+
+`BenchmarkActionBaselineCatalogValidation` and `BenchmarkActionBaselineDescriptorDigest` carry forward the P0 single and 500-descriptor restart workloads. P1 adds the required `write` effect: the accepted fixtures are 212 and 107,890 JSON bytes, compared with P0's 195 and 99,390. The depth cases reject the last descriptor in a 500-entry catalog or reject a single descriptor before producing its digest. Each catalog digest operation computes 500 individual digests.
+
+| SDK probe | ns/op P0 → P1 | B/op P0 → P1 | allocs/op P0 → P1 |
+| --- | ---: | ---: | ---: |
+| Catalog validation / single | 595.2 → 179.6 | 312 → 0 | 6 → 0 |
+| Catalog validation / 500 | 284,480 → 151,039 | 171,329 → 27,305 | 2,504 → 3 |
+| Catalog validation / reject depth at end of 500 | 300,641 → 111,895 | 160,761 → 256 | 2,762 → 6 |
+| Descriptor digest / single | 2,210 → 1,206 | 2,051 → 960 | 23 → 6 |
+| Descriptor digest / 500 | 1,075,959 → 564,302 | 1,025,936 → 480,472 | 11,507 → 3,000 |
+| Descriptor digest / reject depth | 30,730 → 5,108 | 17,240 → 256 | 268 → 6 |
+
+These fixtures show fewer allocations in both the accepted and depth-rejection cases. The wall-clock medians are observations, not a speedup claim.
+
+### Rich descriptor and D4
+
+`BenchmarkValidate` and `BenchmarkDescriptorDigest` use a separate streaming drain descriptor (about 1,492 JSON bytes), with confirmation, availability, presentation, and three schemas. The D4 cases use a nested schema with exact integer bounds. Both raw and tagged validation compare one-shot validation with reuse of a compiled schema on the same input. Neither set has a matched P0 measurement.
+
+| P1 SDK benchmark | ns/op | B/op | allocs/op |
+| --- | ---: | ---: | ---: |
+| `BenchmarkValidate` | 1,944 | 672 | 13 |
+| `BenchmarkDescriptorDigest` | 9,140 | 4,346 | 39 |
+| `BenchmarkD4Validation/AdmitSchema` | 866.4 | 752 | 18 |
+| `BenchmarkD4Validation/RejectInvertedExactBounds` | 444.6 | 256 | 15 |
+| `BenchmarkD4Validation/ValidateRawExact` | 2,410 | 3,880 | 70 |
+| `BenchmarkD4Validation/ValidateCompiledRawExact` | 1,102 | 1,800 | 38 |
+| `BenchmarkD4Validation/ValidateTaggedExact` | 1,527 | 2,296 | 39 |
+| `BenchmarkD4Validation/ValidateCompiledTaggedExact` | 278.8 | 216 | 7 |
+| `BenchmarkD4Validation/RejectInstanceWorkBudget` | 30,300 | 24,035 | 33 |
+| `BenchmarkD4Validation/RejectNumberBudget` | 463.9 | 784 | 14 |
+
+To reproduce from the SDK worktree:
+
+```sh
+uptime
+GOWORK=off go test ./pkg/action -run '^$' \
+  -bench '^Benchmark(Validate|DescriptorDigest|ActionBaseline|D4Validation)' \
+  -count=5 -benchtime=100ms -benchmem
+```
+
+These are SDK microbenchmarks, not measurements of host dispatch, menus, or MCP.
 
 ## Appendix A. Work that is not on `main`
 

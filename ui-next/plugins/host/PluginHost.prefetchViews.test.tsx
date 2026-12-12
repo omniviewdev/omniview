@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useResources, type HostEnumerateRequest, type HostSourceStatus } from '@omniviewdev/runtime/ui/v1';
+import { useResources, type HostEnumerateRequest, type HostSourceStatus } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useMemo } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -15,7 +15,7 @@ import { NO_ROUTE } from './route';
 
 // What a warm-up is for: the page that opens after it finds what it read. The window mounts the page's own `usePrefetch` under the runtime's `ResourcePrefetchScope`, so the source view the warm-up opened is the one the page acquires
 // (one native open in all), the page draws its rows in its first commit and the tab shows it at once, and a view that only a warm-up ever held is let go soon, not after the minutes a page's view stays. The plugin reads through the curated
-// entry (`@omniviewdev/runtime/ui/v1`) and the window scopes through the main entry: the same module, or the mark would never reach the view.
+// entry (`@omniviewdev/runtime/ui/v2`) and the window scopes through the main entry: the same module, or the mark would never reach the view.
 
 const native = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/sourceView', async (importOriginal) => ({

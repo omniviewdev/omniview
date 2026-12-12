@@ -159,6 +159,8 @@ The native window loads `/` and cannot take a parameter (N12a finding F1; `mainW
 
 ### 2.3 What a plugin may import
 
+The historical N19 measurements below used the first curated runtime entry. The host now serves `@omniviewdev/runtime/ui/v2` instead of `/ui/v1`; see the [action migration guide](../../actions/MIGRATING.md#presentation-and-the-ui-version). The page contribution contract stays at v1.
+
 `react`, `react/jsx-runtime`, `react/compiler-runtime`, `@omniviewdev/kit`, and `@omniviewdev/runtime/ui/v1`. The Pods list used exactly these runtime names when this was written [`ui-next/k8s/*.ts`, `ui-next/pods/PodsPage.tsx`]: `useConnectionReadiness`, `useResolvedResourceTarget`, `useResourceTypes`, `useResources`, `useConnections`, `valueToJSON`, `ErrorTypes`, `isCancelledError`, `parseAppError`, and the types `HostRecord`, `ConnectionReadinessPhase`, `HostSourceStatus` (`jsonToValue` in tests); the entry built in N19b-1 has those ten functions and the 48 types their signatures mention (`packages/omniviewdev-runtime/src/ui/v1.ts`, API report `api/ui-v1.api.md`), and the scaffolding now imports only through it. **The curated entry is its own versioned module in the runtime package**, so TypeScript rejects any other name at compile time (a curated subset served under the old main entry name would typecheck against the whole barrel and fail at run time). The host mounts the providers the hooks read: the QueryClient and the theme (the entry), the activity provider (`PluginHostScreen`, and the `?screen=pods` mount point for the scaffolding). The boundary lint's definition of what plugin code may import (`packages/kit/eslint/plugin.mjs`, `pluginViolation`) is now this list (`PLUGIN_SURFACE` in `scaffolding.mjs`, compared with `specifiers.ts` by a test): its own files, the shared names, third parties; any other `@omniviewdev/*` package, the runtime's main entry included, is a violation.
 
 ### 2.3.1 Where the contract's types live
@@ -167,14 +169,14 @@ They import the kit's types (`IconName`, `DataTableColumn`, `ChipTone`) and the 
 
 ### 2.3.2 Observed resource search
 
-Use `typeVisualKey` from `@omniviewdev/runtime/ui/v1` with the native provider ID and exact catalog type key, not the plugin ID, page ID or display label. Set `resourceType` on a `list` or `filter-list` page that shows one resource type; omit it for mixed or non-resource pages. A `detail` page already declares its type in `definition.tile.type`. The active page's declared type is preferred only on its own plugin and connection.
+Use `typeVisualKey` from `@omniviewdev/runtime/ui/v2` with the native provider ID and exact catalog type key, not the plugin ID, page ID or display label. Set `resourceType` on a `list` or `filter-list` page that shows one resource type; omit it for mixed or non-resource pages. A `detail` page already declares its type in `definition.tile.type`. The active page's declared type is preferred only on its own plugin and connection.
 
 Set optional `palette.resourcePriorities` to give your own types `low`, `normal` or `high` priority. Unlisted types default to `normal`. Declare at most 64 entries, with keys of at most 1,024 UTF-8 bytes. An oversized map is ignored, and invalid entries have no effect. The palette uses only the scoped plugin's policy. When searching everywhere, it uses only the active route's policy, on that route's plugin and connection; without such a route it stays neutral. These are soft tie-breaks before the result limit. They do not change text match tiers, explicit filters or access.
 
 Import the contribution types from your local copy of the [V1 source contract](../../../ui-next/plugins/contract/v1.ts); the runtime package exports the key helper, not the contribution types.
 
 ```ts
-import { typeVisualKey } from '@omniviewdev/runtime/ui/v1';
+import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { DetailPageV1, ListPageV1, PaletteV1 } from './contract/v1';
 
 const widget = typeVisualKey('inventory', 'inventory::v1::Widget');

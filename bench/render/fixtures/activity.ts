@@ -11,7 +11,7 @@
  * - Subscribe returns a snapshot and a subscription that is not armed.
  * - Attach arms it and returns the snapshot; only armed subscriptions receive
  *   `activity/change/<subscription>` events.
- * - Every commit takes the next global revision and publishes `{ revision, record,
+ * - Every commit takes the next global revision and publishes `{ revision, records,
  *   removedIds }`, exactly what the store's `applyChange` fences on.
  * - Producer calls need a live producer session (the id Subscribe returned), as the
  *   host requires; an unknown id is rejected like the host rejects it. Unsubscribe
@@ -75,7 +75,7 @@ export function installActivityFixture(): ActivityFixture {
     record.revision = ++revision;
     record.updatedAt = iso();
     records.set(record.id, record);
-    publish({ revision, record });
+    publish({ revision, records: [record] });
     return record;
   };
   const session = (id: unknown) => {

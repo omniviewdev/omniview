@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/stretchr/testify/require"
 )
@@ -119,6 +120,71 @@ func TestResourceGroupResolvedToolPolicyAndTarget(t *testing.T) {
 		require.Error(t, a.approveResolvedResource(callCtx), "group policy changes revoke the call")
 		return nil
 	}))
+}
+
+func TestResolvedResourceActionConsentOverridesGroupWaiver(t *testing.T) {
+	confirmation := &sdkaction.Confirmation{Title: "Run check", Message: "Review the target before running.", Label: "Run"}
+	for _, test := range []struct {
+		name         string
+		effect       sdkaction.Effect
+		confirmation *sdkaction.Confirmation
+		required     bool
+	}{
+		{name: "ordinary read", effect: sdkaction.EffectRead},
+		{name: "ordinary write", effect: sdkaction.EffectWrite},
+		{name: "explicit read", effect: sdkaction.EffectRead, confirmation: confirmation, required: true},
+		{name: "destructive", effect: sdkaction.EffectDestructive, confirmation: confirmation, required: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			a, cfg, _, ctx := authorityFixture(t)
+			const plugin, connection = "alpha", "cluster"
+			var group ToolInfo
+			for _, tool := range resourceGroupTools(plugin, "Alpha") {
+				if tool.Group == "action" {
+					group = tool
+					break
+				}
+			}
+			require.NoError(t, cfg.SetToolOverride(Scope{}, group.MCPName, ToolOverride{Confirm: new(false)}))
+			require.NoError(t, cfg.SetToolOverride(Scope{plugin, connection}, group.MCPName, ToolOverride{Confirm: new(false)}))
+			a.UpdatePolicy(cfg)
+			a.UpdateCatalog([]ToolInfo{group})
+
+			route := ResourceRoute{PluginID: plugin, Route: resourcev2.AccessRoute{Connection: connection}}
+			binding := ResourceBinding{
+				PluginID: plugin, Route: route.Route, Type: "items", Operation: opResourceAction, Action: "check", TypeAction: true,
+				ActionDescriptor: &sdkaction.Descriptor{
+					ID: "check", Scope: sdkaction.ScopeType, Effect: test.effect, ParamsSchema: closedFixtureSchema(nil), Confirmation: test.confirmation,
+				},
+			}
+			resolved := actionToolInfo(route, binding, "action_check")
+			readOnly := DefaultConfig("tok")
+			require.False(t, readOnly.GlobalEnabled(resolved), "a plugin effect cannot grant access")
+
+			bound, err := a.Bind(ctx, group, connection, []byte(`{}`))
+			require.NoError(t, err)
+			confirm, err := a.Confirm(bound)
+			require.NoError(t, err)
+			require.False(t, confirm, "the group may start without consent under its override")
+			require.NoError(t, a.Dispatch(bound, func(callCtx context.Context) error {
+				args := []byte(`{"input":{"kind":"map","value":{}}}`)
+				required, resolveErr := a.resolveResourceGroup(callCtx, resolved, args)
+				require.NoError(t, resolveErr)
+				require.Equal(t, test.required, required)
+				target, targetErr := binding.InvocationTarget(args)
+				require.NoError(t, targetErr)
+				boundary := invocation.NewBoundary(a)
+				if test.required {
+					_, admitErr := boundary.Admit(callCtx, opResourceAction, target)
+					require.Error(t, admitErr)
+					require.NoError(t, a.approveResolvedResource(callCtx))
+				}
+				_, admitErr := boundary.Admit(callCtx, opResourceAction, target)
+				require.NoError(t, admitErr)
+				return nil
+			}))
+		})
+	}
 }
 
 func TestAuthorityRevocationDuringConsentPreventsProviderCall(t *testing.T) {

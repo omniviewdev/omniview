@@ -1,9 +1,9 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as main from '../index';
-import * as curated from './v1';
+import * as curated from './v2';
 
-// `@omniviewdev/runtime/ui/v1` is the one module of this package a new-UI plugin imports. These are its run-time names, written out: a name added here
-// is a reviewed change to the contract (and to `api/ui-v1.api.md`), not a side effect of a re-export. The types are checked by the API report.
+// `@omniviewdev/runtime/ui/v2` is the one module of this package a new-UI plugin imports. These are its run-time names, written out: a name added here
+// is a reviewed change to the contract (and to `api/ui-v2.api.md`), not a side effect of a re-export. The types are checked by the API report.
 const VALUES = [
   'ErrorTypes',
   'callAction',
@@ -44,7 +44,7 @@ const ONLY_HERE: readonly string[] = [
   'resourceKeyOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'useConnectionMetadata', 'useVisual', 'useWatchedVisual', 'visualSource',
 ];
 
-describe('@omniviewdev/runtime/ui/v1', () => {
+describe('@omniviewdev/runtime/ui/v2', () => {
   it('exposes exactly the curated owner values', () => {
     expect(Object.keys(curated).sort()).toEqual([...VALUES]);
     expect('resolveResourceSchema' in main).toBe(false);

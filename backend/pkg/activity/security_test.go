@@ -2,6 +2,7 @@ package activity
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,7 +27,7 @@ func TestReporterRejectsMismatchedSourceConnection(t *testing.T) {
 				},
 			}
 			ctx := context.Background()
-			if _, err := reporter.BeginTask(ctx, spec); err == nil {
+			if _, err := reporter.BeginTask(ctx, sdk.BeginTaskRequest{Spec: spec}); err == nil {
 				t.Fatal("task accepted a mismatched source connection")
 			}
 			if _, err := reporter.PublishMessage(ctx, spec); err == nil {
@@ -52,6 +53,108 @@ func TestReporterRejectsMismatchedSourceConnection(t *testing.T) {
 				t.Fatalf("valid source connection was rejected: %v", err)
 			}
 		})
+	}
+}
+
+func TestReporterRejectsCancellationAndTypedTaskData(t *testing.T) {
+	s, _ := testService(t)
+	reporter := s.Reporter("alpha", "generation")
+	ctx := context.Background()
+	spec := taskSpec("work")
+	onCancel := func() { t.Error("unsupported plugin cancellation ran") }
+	for _, req := range []sdk.BeginTaskRequest{
+		{Spec: spec, Cancellation: "stop", OnCancel: onCancel},
+		{Spec: spec, Cancellation: "detach", OnCancel: onCancel},
+		{Spec: spec, OnCancel: onCancel},
+	} {
+		if _, err := reporter.BeginTask(ctx, req); err == nil {
+			t.Fatalf("accepted unsupported plugin cancellation %q", req.Cancellation)
+		}
+	}
+
+	task, beginErr := reporter.BeginTask(ctx, sdk.BeginTaskRequest{Spec: spec})
+	if beginErr != nil {
+		t.Fatal(beginErr)
+	}
+	data := &resourcev2.Value{Kind: "string", String: "untrusted"}
+	report := sdk.ReportTaskRequest{ID: task.ID, Presentation: spec.Presentation, Data: data}
+	if _, err := reporter.ReportTask(ctx, report); err == nil {
+		t.Fatal("accepted untrusted typed progress")
+	}
+	finish := sdk.FinishTaskRequest{ID: task.ID, State: "succeeded", Data: data}
+	if _, err := reporter.FinishTask(ctx, finish); err == nil {
+		t.Fatal("accepted untrusted typed result")
+	}
+	snapshot := s.Snapshot()
+	if snapshot.Revision != task.Revision || len(snapshot.Records) != 1 || snapshot.Records[0].Data != nil {
+		t.Fatalf("unsupported reports changed activity: %+v", snapshot)
+	}
+}
+
+func actionIntentPresentation(input resourcev2.Value) sdk.Presentation {
+	return sdk.Presentation{Title: "Review work", Actions: []resourcev2.ActivityAction{{
+		ID: "review", Kind: "resource-action", Label: "Review",
+		Intent: &resourcev2.ResourceActionIntent{PluginID: "alpha", Request: resourcev2.ActionRequest{
+			Action: "review", Input: input, Route: resourcev2.AccessRoute{Connection: "test-connection"},
+			Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{
+				Provider: "alpha", Authority: "test-authority", Type: "record", Scope: []resourcev2.ScopeEntry{}, ID: "item",
+			}},
+		}},
+	}}}
+}
+
+func TestActivityProducersCannotPublishUnsupportedIntents(t *testing.T) {
+	s, _ := testService(t)
+	ui := "ui:" + strings.Repeat("a", 32)
+	if err := s.ActivateProducer(ui); err != nil {
+		t.Fatal(err)
+	}
+	reporter := s.Reporter("alpha", "generation")
+	publishers := map[string]func(sdk.Spec) (sdk.Record, error){
+		"plugin": func(spec sdk.Spec) (sdk.Record, error) {
+			return reporter.PublishMessage(context.Background(), spec)
+		},
+		"ui": func(spec sdk.Spec) (sdk.Record, error) {
+			return s.publishMessage(ui, spec)
+		},
+	}
+	tests := map[string]func(*resourcev2.ActivityAction){
+		"cancel-task": func(a *resourcev2.ActivityAction) {
+			a.Kind, a.TaskID, a.Intent = "cancel-task", strings.Repeat("b", 32), nil
+		},
+		"operationId": func(a *resourcev2.ActivityAction) {
+			a.Intent.Request.OperationID = "caller-selected-id"
+		},
+		"connection scope": func(a *resourcev2.ActivityAction) {
+			a.Intent.Request.Reference = resourcev2.ResourceReference{}
+		},
+		"plugin scope": func(a *resourcev2.ActivityAction) {
+			a.Intent.Request.Reference = resourcev2.ResourceReference{}
+			a.Intent.Request.Route = resourcev2.AccessRoute{}
+		},
+	}
+	for name, mutate := range tests {
+		t.Run(name, func(t *testing.T) {
+			p := actionIntentPresentation(resourcev2.Value{Kind: "null"})
+			mutate(&p.Actions[0])
+			if err := resourcev2.ValidateActivityPresentation(p); err != nil {
+				t.Fatalf("unsupported intent must reach host admission: %v", err)
+			}
+			for producer, publish := range publishers {
+				if _, err := publish(sdk.Spec{Presentation: p}); err == nil {
+					t.Errorf("%s accepted %s", producer, name)
+				}
+			}
+		})
+	}
+	if s.Snapshot().Revision != 0 {
+		t.Fatal("unsupported intents changed history")
+	}
+	for producer, publish := range publishers {
+		p := actionIntentPresentation(resourcev2.Value{Kind: "null"})
+		if _, err := publish(sdk.Spec{Presentation: p}); err != nil {
+			t.Errorf("%s rejected a supported activity action: %v", producer, err)
+		}
 	}
 }
 
@@ -89,7 +192,7 @@ func TestUICapabilitiesCannotMutateEachOthersAlerts(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.retire(secondOwner, "producer-lost"); err != nil {
+	if err = s.retire(secondOwner); err != nil {
 		t.Fatal(err)
 	}
 	for _, record := range s.Snapshot().Records {

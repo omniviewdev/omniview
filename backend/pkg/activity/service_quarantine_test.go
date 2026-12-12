@@ -2,13 +2,17 @@ package activity
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/omniviewdev/omniview/internal/appstate"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func quarantineFiles(t *testing.T, root *appstate.ScopedRoot) []string {
@@ -30,7 +34,7 @@ func TestUnreadableHistoryIsQuarantinedNotFatal(t *testing.T) {
 	fixtures := map[string][]byte{
 		"truncated":     []byte(`{"version":1,"revision":4,"records":{"a`),
 		"unknown field": []byte(`{"version":1,"revision":0,"records":{},"extra":true}`),
-		"future":        []byte(`{"version":2,"revision":0,"records":{}}`),
+		"future":        []byte(`{"version":3,"revision":0,"records":{}}`),
 		"not json":      []byte("sensitive text that is not json"),
 		"nil records":   []byte(`{"version":1,"revision":0,"records":null}`),
 		"oversize":      nil,
@@ -81,6 +85,192 @@ func TestUnreadableHistoryIsQuarantinedNotFatal(t *testing.T) {
 	}
 }
 
+func TestSavedTaskHistoryRetainsLegacyAndOptionalMetadata(t *testing.T) {
+	_, root := testService(t)
+	state := persistedValidationFixture()
+	legacy := state.Records[strings.Repeat("a", 32)]
+	legacy.Record.Task = &sdk.Task{State: "unknown", Cancellation: "unsupported", UnknownReason: "producer-lost"}
+	state.Records[legacy.Record.ID] = legacy
+
+	record := legacy.Record
+	record.ID = strings.Repeat("b", 32)
+	record.Revision = 2
+	record.FinishedAt = record.UpdatedAt
+	record.Task = &sdk.Task{State: "cancelled", Cancellation: "acknowledged", CancelEffect: "stop"}
+	record.Action = &sdk.ActionPin{
+		ID: "restart", Label: "Restart", Scope: "instance", Effect: sdkaction.EffectWrite, Digest: strings.Repeat("a", 64),
+	}
+	record.Data = &resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+		"affected": {Kind: "uint64", Uint: "18446744073709551615"},
+	}}
+	state.Records[record.ID] = storedRecord{Owner: legacy.Owner, Record: record}
+	state.Revision = record.Revision
+	data, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = root.WriteFile("activities.json", data, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Startup writes recovered history back to disk, so load twice.
+	for range 2 {
+		s, loadErr := NewService(root, nil)
+		if loadErr != nil {
+			t.Fatal(loadErr)
+		}
+		if failure := s.LoadFailure(); failure != nil {
+			t.Fatalf("saved tasks were quarantined: %v", failure.Cause)
+		}
+		got := s.Snapshot()
+		if got.Revision != state.Revision || len(got.Records) != len(state.Records) {
+			t.Fatalf("saved history was not retained: %+v", got)
+		}
+		for _, r := range got.Records {
+			if !reflect.DeepEqual(r, state.Records[r.ID].Record) {
+				t.Fatalf("saved task changed during replay: %+v", r)
+			}
+		}
+	}
+}
+
+func activeHistoryFixture(count int) diskState {
+	state := persistedValidationFixture()
+	template := state.Records[strings.Repeat("a", 32)]
+	clear(state.Records)
+	state.Revision = uint64(count)
+	for i := range count {
+		id := fmt.Sprintf("%032x", i+1)
+		v := template
+		v.Owner = fmt.Sprintf("native:fixture-%d", i/maxActiveTasksPerProducer)
+		v.Record.ID, v.Record.Revision = id, uint64(i+1)
+		state.Records[id] = v
+	}
+	return state
+}
+
+func TestRecoveryFitsSDKJSONNodeBudget(t *testing.T) {
+	_, root := testService(t)
+	const tasks = 20
+	state := activeHistoryFixture(tasks)
+	for id, v := range state.Records {
+		v.Owner = "native:alpha"
+		v.Record.Presentation = actionIntentPresentation(resourcev2.Value{Kind: "list"})
+		state.Records[id] = v
+	}
+	skeleton, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelopeNodes, _ := activityJSONShape(skeleton)
+	// Every null tag adds an object and its kind string. The saved bytes fit
+	// the SDK limit, but adding a reason and finishedAt to each row will not.
+	leaves := (resourcev2.MaxValueNodes - envelopeNodes - tasks) / 2
+	perTask, remainder := leaves/tasks, leaves%tasks
+	items := make([]resourcev2.Value, perTask+1)
+	for i := range items {
+		items[i].Kind = "null"
+	}
+	for i := range tasks {
+		id := fmt.Sprintf("%032x", i+1)
+		v := state.Records[id]
+		count := perTask
+		if i < remainder {
+			count++
+		}
+		v.Record.Presentation.Actions[0].Intent.Request.Input.List = items[:count]
+	}
+	data, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if validationErr := resourcev2.ValidateJSON(data); validationErr != nil {
+		t.Fatalf("saved fixture does not fit the replay budget: %v", validationErr)
+	}
+	if err = root.WriteFile("activities.json", data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewService(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failure := s.LoadFailure(); failure != nil {
+		t.Fatalf("valid history was quarantined: %v", failure.Cause)
+	}
+	snapshot := readActionBaselineSnapshot(t, root)
+	if len(snapshot.Records) != tasks-1 {
+		t.Fatalf("recovered %d tasks, want %d after minimal pruning", len(snapshot.Records), tasks-1)
+	}
+	for _, v := range snapshot.Records {
+		if v.Task.State != "unknown" || v.Task.UnknownReason != "observation-lost" || v.FinishedAt == "" {
+			t.Fatalf("recovery claimed an unobserved outcome: %+v", v.Task)
+		}
+	}
+}
+
+func TestHistoryReservesTerminalTaskMetadata(t *testing.T) {
+	s, _ := testService(t)
+	const tasks, room = 260, 40 << 10
+	s.state = activeHistoryFixture(tasks)
+	id := fmt.Sprintf("%032x", tasks)
+	for key, v := range s.state.Records {
+		v.Record.Presentation.Details = "x"
+		s.state.Records[key] = v
+	}
+	skeleton, err := json.Marshal(s.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	details := strings.Repeat("x", 65536)
+	remaining := maxActivityFileBytes - room - len(skeleton)
+	for key, v := range s.state.Records {
+		if key != id {
+			growth := min(len(details)-1, remaining)
+			v.Record.Presentation.Details = details[:growth+1]
+			s.state.Records[key] = v
+			remaining -= growth
+		}
+	}
+	if remaining != 0 {
+		t.Fatalf("active history fixture has %d bytes unassigned", remaining)
+	}
+	if _, err = s.persistFittedLocked(""); err != nil {
+		t.Fatalf("active history with terminal headroom did not fit: %v", err)
+	}
+	target := s.state.Records[id]
+	presentation := target.Record.Presentation
+	presentation.Details = details[:room-32]
+	_, err = s.ReportOwnedTask(target.Owner, sdk.ReportTaskRequest{ID: id, Presentation: presentation})
+	if !errors.Is(err, errStorageLimit) {
+		t.Fatalf("progress consumed headroom needed by active tasks: %v", err)
+	}
+	done, err := s.FinishOwnedTask(target.Owner, sdk.FinishTaskRequest{ID: id, State: "failed"})
+	if err != nil {
+		t.Fatalf("unchanged presentation fit, but terminal metadata did not: %v", err)
+	}
+	if done.Task.State != "failed" || done.FinishedAt == "" || done.Presentation.Details != "x" {
+		t.Fatalf("terminal commit lost the outcome or retained rejected progress: %+v", done.Task)
+	}
+}
+
+func TestHistoryRejectsPresentationTooDeepToReplay(t *testing.T) {
+	s, root := testService(t)
+	input := resourcev2.Value{Kind: "null"}
+	for range 28 {
+		input = resourcev2.Value{Kind: "list", List: []resourcev2.Value{input}}
+	}
+	presentation := actionIntentPresentation(input)
+	if err := resourcev2.ValidateActivityPresentation(presentation); err != nil {
+		t.Fatalf("fixture must fit the presentation envelope: %v", err)
+	}
+	if _, err := s.publishMessage("native:alpha", sdk.Spec{Presentation: presentation}); err == nil {
+		t.Fatal("accepted a presentation that exceeds the replay envelope depth")
+	}
+	if snapshot := readActionBaselineSnapshot(t, root); snapshot.Revision != 0 || len(snapshot.Records) != 0 {
+		t.Fatal("unreadable presentation changed the durable history")
+	}
+}
+
 func TestSecondBadHistoryNeverOverwritesEarlierQuarantine(t *testing.T) {
 	_, root := testService(t)
 	for _, evidence := range []string{"first bad file", "second bad file"} {
@@ -118,7 +308,7 @@ func TestHistoryOverflowPrunesOldestInsteadOfRejectingEveryCommit(t *testing.T) 
 	}
 
 	// Fill the file to just under its cap with eligible messages.
-	state := diskState{Version: 1, Records: map[string]storedRecord{}}
+	state := diskState{Version: activityDiskVersion, Records: map[string]storedRecord{}}
 	for i := 1; i <= 250; i++ {
 		record := seed
 		record.ID = fmt.Sprintf("%032x", i)

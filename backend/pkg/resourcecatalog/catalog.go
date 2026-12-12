@@ -260,6 +260,9 @@ func cloneResourceType(t resourcev2.ResourceType) resourcev2.ResourceType {
 	out.IdentityDimensions = slices.Clone(t.IdentityDimensions)
 	out.QueryDimensions = slices.Clone(t.QueryDimensions)
 	out.NativeQueries = slices.Clone(t.NativeQueries)
+	for i := range out.NativeQueries {
+		out.NativeQueries[i].InputSchema = t.NativeQueries[i].InputSchema.Clone()
+	}
 	out.Representations = slices.Clone(t.Representations)
 	out.Capabilities = make([]resourcev2.Capability, len(t.Capabilities))
 	for i, capability := range t.Capabilities {

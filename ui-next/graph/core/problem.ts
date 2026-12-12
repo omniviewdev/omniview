@@ -1,4 +1,4 @@
-import { ErrorTypes, parseAppError } from '@omniviewdev/runtime/ui/v1';
+import { ErrorTypes, parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { line } from '../../shell/core/notices/text';
 
 // What went wrong with a read, in the host's own words. A failed read is shown in the page with a way to ask again; it is never drawn as an empty graph. The sentence is the host's (`AppError.detail`, which the host admits to a

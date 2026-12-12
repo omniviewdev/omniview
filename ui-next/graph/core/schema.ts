@@ -1,6 +1,6 @@
 import type { GraphEdge, GraphKind, GraphNode, GraphNodeState, StatusSummaryItem } from '@omniviewdev/kit';
 import type { GraphHistoryCatalog, GraphHistoryRecording, GraphHistoryTypeState } from '@omniviewdev/runtime/models';
-import { typeVisualKey } from '@omniviewdev/runtime/ui/v1';
+import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { BANNER, FAILURE, relationshipWord, SCHEMA, typeStateLabel } from '../words';
 import type { Carrier } from './carriers';
 import { pairsOf, type Join } from './joins';

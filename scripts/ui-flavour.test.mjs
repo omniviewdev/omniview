@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { checkStylesheet, declaredLayerOrder, HOST_FONT_URL } from '../packages/kit/scripts/stylesheet.ts';
-import { oldUiModules } from '../packages/omniviewdev-runtime/scripts/ui-v1-graph.ts';
+import { oldUiModules } from '../packages/omniviewdev-runtime/scripts/ui-v2-graph.ts';
 
 // OMNIVIEW_UI chooses the frontend a build ships (see vite.config.ts). Stable and nightly build `current`,
 // so their output must hold nothing from ui-next/; only the feature-ui-next channel builds `next`.
@@ -146,12 +146,12 @@ test('the guard for the Pods code can fail: it names every marker it finds', () 
 
 // The new shell does not carry the previous UI libraries (strategy R3, R4). The runtime is the one place they could come back in: its main barrel imports
 // `@omniviewdev/base-ui` and the router, and the shared list serves the runtime to plugins by a dynamic import, which keeps everything it names. The list
-// serves the curated entry (`ui/v1`), whose graph holds none of them (`packages/omniviewdev-runtime/scripts/check-ui-v1.ts` checks its source, its
+// serves the curated entry (`ui/v2`), whose graph holds none of them (`packages/omniviewdev-runtime/scripts/check-ui-v2.ts` checks its source, its
 // declarations and its scripts); this checks what the host's bundle then holds, and the next test is the control that it can fail.
 test('the next build holds no module of the previous UI libraries, with the runtime shared through its curated entry', () => {
   const bundle = bundleOf();
   const modules = bundle.chunks.flatMap(chunk => chunk.modules);
-  assert.ok(modules.some(id => id.endsWith('/packages/omniviewdev-runtime/src/ui/v1.ts')), 'the curated runtime entry is in the build (the shared list serves it)');
+  assert.ok(modules.some(id => id.endsWith('/packages/omniviewdev-runtime/src/ui/v2.ts')), 'the curated runtime entry is in the build (the shared list serves it)');
   assert.ok(modules.some(id => id.endsWith('/packages/omniviewdev-runtime/src/hooks/resource/useResources.ts')), 'and the data hooks a plugin reads through it');
   assert.deepEqual(oldUiModules(modules), []);
   assert.ok(modules.some(id => id.endsWith('/packages/kit/dist/editor/editorRuntime.js')), 'the lazy kit editor is in the build');

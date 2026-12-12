@@ -217,7 +217,14 @@ test('a view and a feature may import the curated runtime entry, and no other pa
   assert.deepEqual(deps(read(path.join(assets(root), 'views.js'))).sort(), [RUNTIME, 'react', 'react/jsx-runtime']);
   // Any other path of the runtime is refused, and the sentence names it: a path the package has by the packager's allowlist, and one it does not have by the type checker (TS2882) before the packager looks.
   const refusing = (specifier: string) => (error: unknown) => error instanceof Error && /allowed public package|TS2882/.test(error.message) && error.message.includes(`'${specifier}'`);
-  for (const specifier of ['@omniviewdev/runtime', '@omniviewdev/runtime/api', `${RUNTIME}/deep`, `${RUNTIME}/dist/ui/v1.js`, SDK]) {
+  for (const specifier of [
+    '@omniviewdev/runtime',
+    '@omniviewdev/runtime/api',
+    '@omniviewdev/runtime/ui/v1',
+    `${RUNTIME}/deep`,
+    '@omniviewdev/runtime/dist/ui/v2.js',
+    SDK,
+  ]) {
     write(featureFile, features + `\nimport '${specifier}';`);
     await assert.rejects(compile(root), refusing(specifier), `a feature that imports ${specifier}`);
     write(featureFile, features);

@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react';
 import type { IconName, LinkTarget, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StatusRole, VisualRef } from '@omniviewdev/kit';
-import type { ExtensionRootV1, HistoryHostV1, HostRecord, ResourceReference, ScopeEntry, Value, VisualKey } from '@omniviewdev/runtime/ui/v1';
+import type { ExtensionRootV1, HistoryHostV1, HostRecord, ResourceReference, ScopeEntry, Value, VisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { DetailPageDefinition, DetailSource, DetailTab, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from '../../page';
 import type { ShellAccent, ShellScopeFace, ShellTreeNode } from '../../shell';
 
@@ -206,7 +206,7 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // the Settings page of its own plugin, and no other. A contributor never reaches them (decision A29): a contributed view is given its `input` (and `related`), a card and an information item their input and a signal, and a command its `CommandContextV1` (`signal`, `openPage` for the contributor's own pages, in the
 // background, and `copyText`); the page context is made in one place, for the owner's Body. `openPage` is bounded as a command's is (at most 16 parameters, each name and value at most 1,024 characters) and opens at most 8 new tabs from one page in any second: a page that loops opens a handful and is told once in the console, and a call beyond either bound is ignored.
 //
-// A plugin's own saved data (LH2) is minor, and it is not a member of the contribution: it is a NEW NAME of the curated runtime entry a bundle imports (`../loader/specifiers.ts`), `pluginData({ pluginID, key })` of `@omniviewdev/runtime/ui/v1`, which gives a store of one JSON value under a key of the
+// A plugin's own saved data (LH2) is minor, and it is not a member of the contribution: it is a NEW NAME of the curated runtime entry a bundle imports (`../loader/specifiers.ts`), `pluginData({ pluginID, key })` of `@omniviewdev/runtime/ui/v2`, which gives a store of one JSON value under a key of the
 // plugin's own saved data in the host (`{ subscribe, getSnapshot, swap, refresh }`: read on the first subscriber, written by compare-and-swap on the revision that was read, and read again when the host tells every window `plugin/data/changed` or the events connection comes back). (1) Nothing that exists is
 // removed, renamed or given another meaning: the entry has one name more, and the host's data service, which the store is made of, has no new method (its `CompareAndSwap` refuses a value over 8 MiB of compact JSON, a limit of the host's own that is far above the 512 KiB the store refuses at before it asks, because the previous UI's functional updates write through it; `Set` is not bounded). (2) Every bundle written before
 // it is admitted and drawn as before: a bundle that never imports the name is unchanged. (3) Rule (3) turns round, as for `ctx.panel`: there is nothing in the artifact for an older admission to refuse, and a host that predates the name has an entry without it, so a plugin that needs it tests for it
@@ -1178,7 +1178,7 @@ export type LogFeedSourcesV1 = {
 };
 
 /**
- * What a plugin hands the host to read a log session from: the kit's `LogFeed` and a `close`. `openLogSession(...)` from `@omniviewdev/runtime/ui/v1` returns one as it is (a type test proves it:
+ * What a plugin hands the host to read a log session from: the kit's `LogFeed` and a `close`. `openLogSession(...)` from `@omniviewdev/runtime/ui/v2` returns one as it is (a type test proves it:
  * `logFeedSession.test.ts`, `logFeedSources.test.ts`), so for a real plugin there is nothing to adapt. The host reads it with the kit's log view, a frame at a time, and calls `close` when the session's tab closes or its plugin
  * unloads: `close` releases every listener and what the feed holds in the backend. A `close` that rejects is logged; the feed is closed either way.
  *

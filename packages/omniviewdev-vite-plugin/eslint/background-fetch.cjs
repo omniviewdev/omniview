@@ -15,7 +15,7 @@ const runtimeHooks = new Map([
 const queryModules = new Map([
   ["@tanstack/react-query", tanstackHooks],
   ["@omniviewdev/runtime", new Map([...runtimeHooks, ["useResource", "resource"]])],
-  ["@omniviewdev/runtime/ui/v1", runtimeHooks],
+  ["@omniviewdev/runtime/ui/v2", runtimeHooks],
 ]);
 
 const busyFields = new Set(["isFetching", "isRefetching"]);

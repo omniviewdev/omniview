@@ -17,6 +17,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	grpcplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
@@ -59,7 +60,7 @@ func TestAnActivityOutcomeIsRecordedWithTheGatedSentence(t *testing.T) {
 	record, err := service.BeginOwnedTask("native:alpha", sdkactivity.Spec{Presentation: navigationPresentation("alpha")}, nil)
 	require.NoError(t, err)
 	snapshot := resource.ActionSnapshot{Sequence: 1, Terminal: true, Event: resource.ActionEventDTO{
-		Type: "error", Error: apperror.ForResource(restoredProviderFailure(t), "req-1"),
+		Type: sdkaction.EventError, Error: apperror.ForResource(restoredProviderFailure(t), "req-1"),
 	}}
 
 	updated, err := recordActivitySnapshot(service, "native:alpha", record.ID, snapshot, record.Presentation, record.Presentation)
@@ -145,7 +146,7 @@ type reportingTwiceController struct {
 }
 
 func (c reportingTwiceController) PrepareActivityAction(_ context.Context, _ string, _ resourcev2.ActionRequest, observer func(resource.ActionSnapshot)) (func() error, func(), error) {
-	snapshot := resource.ActionSnapshot{Sequence: 1, Terminal: true, Event: resource.ActionEventDTO{Type: "error", Error: c.outcome}}
+	snapshot := resource.ActionSnapshot{Sequence: 1, Terminal: true, Event: resource.ActionEventDTO{Type: sdkaction.EventError, Error: c.outcome}}
 	return nil, func() { observer(snapshot); observer(snapshot) }, nil
 }
 

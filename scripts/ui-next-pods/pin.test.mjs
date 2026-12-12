@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { ancestry, checkPin, compareNames } from './pin.mjs';
 
-const HOST_NAMES = ['react', 'react/jsx-runtime', 'react/compiler-runtime', 'react/jsx-dev-runtime', '@omniviewdev/kit', '@omniviewdev/runtime/ui/v1'];
+const HOST_NAMES = ['react', 'react/jsx-runtime', 'react/compiler-runtime', 'react/jsx-dev-runtime', '@omniviewdev/kit', '@omniviewdev/runtime/ui/v2'];
 
 // A host repository of three commits on `main` and one on a side branch, and a plugin checkout that vendors from one of them.
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'pin-'));

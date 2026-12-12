@@ -1,5 +1,6 @@
 import { Call, Events, type CancellablePromise } from '@wailsio/runtime';
-import { encodeRequestJSON } from '../resource/v2/requestJSON';
+import { encodeActivityRequestJSON } from '../resource/v2/requestJSON';
+import { projectActivityRecord, projectActivityRecords } from './proposals';
 import type {
   ActivityChange,
   ActivityObservationError,
@@ -25,9 +26,15 @@ function invoke<T>(method: string, ...args: unknown[]): CancellablePromise<T> {
 // Unsubscribing a view leaves this capability valid until its heartbeat expires.
 let producerSession: Promise<ActivitySubscription> | undefined;
 let unclaimedSubscription: Promise<ActivitySubscription> | undefined;
+function subscribeNative() {
+  return invoke<ActivitySubscription>('Subscribe').then(subscription => {
+    const snapshot = projectActivityRecords(subscription.snapshot);
+    return snapshot === subscription.snapshot ? subscription : { ...subscription, snapshot };
+  });
+}
 function producer() {
   if (!producerSession) {
-    producerSession = invoke<ActivitySubscription>('Subscribe');
+    producerSession = subscribeNative();
     unclaimedSubscription = producerSession;
   }
   return producerSession;
@@ -38,13 +45,13 @@ function subscribe(): Promise<ActivitySubscription> {
     unclaimedSubscription = undefined;
     return subscription;
   }
-  const subscription = invoke<ActivitySubscription>('Subscribe');
+  const subscription = subscribeNative();
   producerSession ??= subscription;
   return subscription;
 }
-async function report<T>(method: string, ...args: unknown[]): Promise<T> {
+async function report(method: string, ...args: unknown[]): Promise<ActivityRecord> {
   const session = await producer();
-  return invoke<T>(method, session.id, ...args);
+  return invoke<ActivityRecord>(method, session.id, ...args).then(projectActivityRecord);
 }
 async function heartbeat(): Promise<void> {
   const current = producer();
@@ -63,31 +70,43 @@ async function heartbeat(): Promise<void> {
 export const activityClient = {
   heartbeat,
   subscribe,
-  attach: (id: string) => invoke<ActivitySnapshot>('Attach', id),
-  snapshot: () => invoke<ActivitySnapshot>('Snapshot'),
+  attach: (id: string) => invoke<ActivitySnapshot>('Attach', id).then(snapshot => projectActivityRecords(snapshot)),
+  snapshot: () => invoke<ActivitySnapshot>('Snapshot').then(snapshot => projectActivityRecords(snapshot)),
   unsubscribe: (id: string) => invoke<void>('Unsubscribe', id),
   listen: (id: string, apply: (change: ActivityChange) => void) =>
-    Events.On(`activity/change/${id}`, (event) => apply(event.data as ActivityChange)),
+    Events.On(`activity/change/${id}`, (event) => {
+      if (event.sender !== undefined && event.sender !== '') {
+        return;
+      }
+
+      apply(projectActivityRecords(event.data as ActivityChange));
+    }),
   listenObservationErrors: (receive: (error: ActivityObservationError) => void) =>
-    Events.On('activity/observation-error', (event) =>
-      receive(event.data as ActivityObservationError),
-    ),
+    Events.On('activity/observation-error', (event) => {
+      if (event.sender !== undefined && event.sender !== '') {
+        return;
+      }
+
+      receive(event.data as ActivityObservationError);
+    }),
   beginTask: (request: BeginTaskRequest) =>
-    report<ActivityRecord>('BeginTask', encodeRequestJSON(request)),
+    report('BeginTask', encodeActivityRequestJSON(request)),
   reportTask: (request: ReportTaskRequest) =>
-    report<ActivityRecord>('ReportTask', encodeRequestJSON(request)),
+    report('ReportTask', encodeActivityRequestJSON(request)),
   finishTask: (request: FinishTaskRequest) =>
-    report<ActivityRecord>('FinishTask', encodeRequestJSON(request)),
+    report('FinishTask', encodeActivityRequestJSON(request)),
   publishMessage: (request: ActivitySpec) =>
-    report<ActivityRecord>('PublishMessage', encodeRequestJSON(request)),
+    report('PublishMessage', encodeActivityRequestJSON(request)),
   upsertAlert: (request: AlertRequest) =>
-    report<ActivityRecord>('UpsertAlert', encodeRequestJSON(request)),
-  resolveAlert: (request: ResolveAlertRequest) => report<ActivityRecord>('ResolveAlert', request),
+    report('UpsertAlert', encodeActivityRequestJSON(request)),
+  resolveAlert: (request: ResolveAlertRequest) => report('ResolveAlert', request),
   setPresentation: (request: SetPresentationRequest) =>
-    invoke<ActivityRecord>('SetPresentation', request),
+    invoke<ActivityRecord>('SetPresentation', request).then(projectActivityRecord),
   clearHistory: () => invoke<void>('ClearHistory'),
-  requestCancellation: (id: string) => invoke<ActivityRecord>('RequestCancellation', id),
+  requestCancellation: (id: string) =>
+    invoke<ActivityRecord>('RequestCancellation', id).then(projectActivityRecord),
   startResourceAction: (request: StartResourceActionRequest) =>
-    invoke<ActivityRecord>('StartResourceAction', encodeRequestJSON(request, [request.pluginID])),
+    invoke<ActivityRecord>('StartResourceAction', encodeActivityRequestJSON(request, [request.pluginID]))
+      .then(projectActivityRecord),
 };
 export type ActivityClient = typeof activityClient;

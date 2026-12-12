@@ -35,88 +35,13 @@ export class AccessRoute {
 }
 
 /**
- * ActionDescriptor advertises one named action's presentation and input/output
- * hints. Catalog action capability and invocation admission remain independent.
- */
-export class ActionDescriptor {
-    "id": string;
-    "label": string;
-    "description": string;
-    "icon": string;
-    "scope": ActionScope;
-    "streaming": boolean;
-
-    /**
-     * Nil schemas mean no schema was supplied, not that all inputs or outputs
-     * have been validated. Dispatch does not fill defaults from these schemas.
-     */
-    "paramsSchema"?: Schema | null;
-    "outputSchema"?: Schema | null;
-
-    /**
-     * Dangerous is a UI warning hint, never an authorization decision.
-     */
-    "dangerous"?: boolean;
-
-    /** Creates a new ActionDescriptor instance. */
-    constructor($$source: Partial<ActionDescriptor> = {}) {
-        if (!("id" in $$source)) {
-            this["id"] = "";
-        }
-        if (!("label" in $$source)) {
-            this["label"] = "";
-        }
-        if (!("description" in $$source)) {
-            this["description"] = "";
-        }
-        if (!("icon" in $$source)) {
-            this["icon"] = "";
-        }
-        if (!("scope" in $$source)) {
-            this["scope"] = ActionScope.$zero;
-        }
-        if (!("streaming" in $$source)) {
-            this["streaming"] = false;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ActionDescriptor instance from a string or object.
-     */
-    static createFrom($$source: any = {}): ActionDescriptor {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new ActionDescriptor($$parsedSource as Partial<ActionDescriptor>);
-    }
-}
-
-/**
- * ActionRequest invokes an independently declared named operation on exactly one target.
- * Input preserves canonical Value scalar kinds and remains borrowed for the call.
+ * ActionRequest invokes an independently declared named operation on one of four
+ * targets, which Scope tells apart: an instance action names a Reference, a type
+ * action a TypeTarget, a connection action only its Route, and a plugin action
+ * neither a target nor a route. Input preserves canonical Value scalar kinds and
+ * remains borrowed for the call.
  */
 export type ActionRequest = any;
-
-/**
- * ActionScope distinguishes object actions from type-level actions. It is
- * descriptive metadata, not authority to widen a request's admitted reference.
- */
-export enum ActionScope {
-    /**
-     * The Go zero value for the underlying type of the enum.
-     */
-    $zero = "",
-
-    /**
-     * ActionScopeInstance associates an action with an exact resource reference.
-     */
-    ActionScopeInstance = "instance",
-
-    /**
-     * ActionScopeType associates an action with a resource type rather than an instance.
-     */
-    ActionScopeType = "type",
-};
 
 export class ActivityAction {
     "id": string;
@@ -897,6 +822,17 @@ export enum Feature {
      * plugin built on one that does not ignores the announcement.
      */
     FeatureHistoryDeclarations = "historyDeclarations",
+
+    /**
+     * FeatureActionCancellation is stated by a plugin whose SDK serves CancelAction,
+     * honours ActionRequest.OperationID and the deadline of an action descriptor, and
+     * sends a terminal event after ready. A host that reads action events announces it
+     * with every call, and a plugin states it only to a host that announced it, so a
+     * host that predates it, which refuses a trait it does not know and does not start
+     * the plugin, is never told. A host offers Cancel on an action, and sends an
+     * operation ID, only to a plugin that states it.
+     */
+    FeatureActionCancellation = "actionCancellation",
 };
 
 /**
@@ -1814,12 +1750,6 @@ export class ResourceReference {
         return new ResourceReference($$parsedSource as Partial<ResourceReference>);
     }
 }
-
-/**
- * Schema is the retained action-schema convenience subset. It is not P07's
- * normalized resource schema and does not claim support for omitted constraints.
- */
-export type Schema = any;
 
 /**
  * SchemaBinding distinguishes known absence from failed schema acquisition.

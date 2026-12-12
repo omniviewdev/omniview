@@ -1,14 +1,14 @@
 /**
- * Emits declarations for the curated entries into `<dist>/ui-v1/`, without the legacy barrel (tsconfig.ui-v1.json).
+ * Emits declarations for the curated entries into `<dist>/ui-v2/`, without the legacy barrel (tsconfig.ui-v2.json).
  * Managed builds can stage `<dist>` elsewhere, in the same directory the Vite build writes to. Declaration errors fail the build.
  */
 import path from 'node:path';
 import ts from 'typescript';
 
 const root = path.resolve(import.meta.dirname, '..');
-const outDir = path.join(path.resolve(root, process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || 'dist'), 'ui-v1');
+const outDir = path.join(path.resolve(root, process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || 'dist'), 'ui-v2');
 
-const configPath = path.join(root, 'tsconfig.ui-v1.json');
+const configPath = path.join(root, 'tsconfig.ui-v2.json');
 const read = ts.readConfigFile(configPath, ts.sys.readFile);
 if (read.error !== undefined) {
   throw new Error(ts.flattenDiagnosticMessageText(read.error.messageText, '\n'));
@@ -22,4 +22,4 @@ if (diagnostics.length > 0 || emitted.emitSkipped) {
   throw new Error(ts.formatDiagnostics(diagnostics, { getCanonicalFileName: (name) => name, getCurrentDirectory: () => root, getNewLine: () => '\n' }));
 }
 
-console.log(`ui/v1 declarations: ${String(program.getSourceFiles().filter((file) => !file.isDeclarationFile).length)} files into ${path.relative(root, outDir)}/`);
+console.log(`ui/v2 declarations: ${String(program.getSourceFiles().filter((file) => !file.isDeclarationFile).length)} files into ${path.relative(root, outDir)}/`);

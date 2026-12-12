@@ -1,5 +1,5 @@
 import type { NetworkerClient } from '@omniviewdev/runtime/api';
-import type { ResourceReference, Value } from '@omniviewdev/runtime/ui/v1';
+import type { ResourceReference, Value } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { ContextV1, LogTargetV1, PaletteCommandContextV1, PanelHostV1, PortForwardErrorCodeV1, PortForwardErrorV1, PortForwardRequestV1, PortForwardSessionV1 } from './v1';
 

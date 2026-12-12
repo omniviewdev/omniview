@@ -1,5 +1,5 @@
 import { ThemeProvider } from '@omniviewdev/kit';
-import { openLogSession, type LogSession } from '@omniviewdev/runtime/ui/v1';
+import { openLogSession, type LogSession } from '@omniviewdev/runtime/ui/v2';
 import { CancellablePromise } from '@wailsio/runtime/cancellable';
 import type * as WailsRuntime from '@wailsio/runtime';
 import { act, cleanup, render, screen } from '@testing-library/react';
