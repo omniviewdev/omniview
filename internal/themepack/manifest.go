@@ -7,10 +7,11 @@ import (
 	"io"
 	"slices"
 
-	"github.com/omniviewdev/omniview/internal/themecontract"
+	"gopkg.in/yaml.v3"
+
+	theme "github.com/omniviewdev/omniview/internal/themecontract"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
-	"gopkg.in/yaml.v3"
 )
 
 // Manifest holds the fields of plugin.yaml not modeled by the host's SDK pin.
@@ -30,7 +31,7 @@ func DecodeManifest(data []byte, meta config.PluginMeta) (Manifest, error) {
 	if err := decoder.Decode(&node); err != nil {
 		return Manifest{}, err
 	}
-	if err := decoder.Decode(&extra); err != io.EOF {
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		if err == nil {
 			err = errors.New("unexpected second YAML document")
 		}
@@ -40,7 +41,7 @@ func DecodeManifest(data []byte, meta config.PluginMeta) (Manifest, error) {
 	if err := node.Decode(&fields.Declarations); err != nil {
 		return Manifest{}, err
 	}
-	if err := fields.Declarations.Validate(meta.ID, meta.Capabilities); err != nil {
+	if err := fields.Validate(meta.ID, meta.Capabilities); err != nil {
 		return Manifest{}, err
 	}
 	if fields.Themes != nil {

@@ -11,8 +11,9 @@ import (
 	"testing"
 
 	"github.com/google/jsonschema-go/jsonschema"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 const (
@@ -106,67 +107,84 @@ func TestThemeFamilyKitVocabularyParity(t *testing.T) {
 
 	for _, contract := range []int{2, 3} {
 		t.Run(fmt.Sprintf("contract %d roles", contract), func(t *testing.T) {
-			colors := schema.Defs[fmt.Sprintf("contract%dColors", contract)]
-			require.NotNil(t, colors)
-			require.NotNil(t, colors.PropertyNames)
-			require.NotEmpty(t, colors.PropertyNames.Enum)
-			expected := make(map[string]struct{}, len(colors.PropertyNames.Enum))
-			candidates := make(map[string]struct{})
-			for _, role := range vocabulary.roles(contract) {
-				candidates[role] = struct{}{}
-			}
-			if contract == vocabulary.Current {
-				for alias := range vocabulary.Aliases {
-					candidates[alias] = struct{}{}
-				}
-			}
-			for _, name := range colors.PropertyNames.Enum {
-				role := name.(string)
-				expected[role] = struct{}{}
-				candidates[role] = struct{}{}
-			}
-			family := strings.Replace(validFamily, `"contract":3`, fmt.Sprintf(`"contract":%d`, contract), 1)
-			for _, role := range slices.Sorted(maps.Keys(candidates)) {
-				doc := strings.Replace(family, `"accent"`, fmt.Sprintf("%q", role), 1)
-				_, err := validateFamily(doc)
-				if _, allowed := expected[role]; allowed {
-					require.NoError(t, err, "kit accepts %q", role)
-				} else {
-					require.ErrorContains(t, err, "unknown color role", "kit rejects %q", role)
-				}
-			}
+			checkKitRoleParity(t, &schema, vocabulary, contract)
 		})
 	}
-
 	t.Run("built-in bases", func(t *testing.T) {
-		variant := schema.Defs["variant"]
-		require.NotNil(t, variant)
-		expected := make(map[string]string)
-		candidates := maps.Clone(vocabulary.Bases)
-		for _, branch := range variant.AnyOf {
-			scheme := branch.Properties["scheme"]
-			if scheme == nil {
-				continue // The sibling branch has no built-in theme names.
-			}
-			for _, value := range branch.Properties["extends"].Enum {
-				id := strings.TrimPrefix(value.(string), "builtin:")
-				expected[id] = (*scheme.Const).(string)
-				candidates[id] = expected[id]
-			}
-		}
-		require.NotEmpty(t, expected)
-		for _, id := range slices.Sorted(maps.Keys(candidates)) {
-			for _, scheme := range []string{"dark", "light"} {
-				doc := strings.NewReplacer(`"builtin:void"`, fmt.Sprintf("%q", "builtin:"+id), `"dark"`, fmt.Sprintf("%q", scheme)).Replace(validFamily)
-				_, err := validateFamily(doc)
-				if expected[id] == scheme {
-					require.NoError(t, err, "kit accepts %s on %s", id, scheme)
-				} else {
-					require.ErrorContains(t, err, "extends must name a built-in theme with the same scheme", "kit rejects %s on %s", id, scheme)
-				}
-			}
-		}
+		checkKitBaseParity(t, &schema, vocabulary.Bases)
 	})
+}
+
+func checkKitRoleParity(t *testing.T, schema *jsonschema.Schema, vocabulary testVocabulary, contract int) {
+	t.Helper()
+	colors := schema.Defs[fmt.Sprintf("contract%dColors", contract)]
+	require.NotNil(t, colors)
+	require.NotNil(t, colors.PropertyNames)
+	require.NotEmpty(t, colors.PropertyNames.Enum)
+	acceptedByKit := make(map[string]bool, len(colors.PropertyNames.Enum))
+	for _, role := range vocabulary.roles(contract) {
+		acceptedByKit[role] = false
+	}
+	if contract == vocabulary.Current {
+		for alias := range vocabulary.Aliases {
+			acceptedByKit[alias] = false
+		}
+	}
+	for _, name := range colors.PropertyNames.Enum {
+		acceptedByKit[schemaString(t, name)] = true
+	}
+	family := strings.Replace(validFamily, `"contract":3`, fmt.Sprintf(`"contract":%d`, contract), 1)
+	for _, role := range slices.Sorted(maps.Keys(acceptedByKit)) {
+		doc := strings.Replace(family, `"accent"`, fmt.Sprintf("%q", role), 1)
+		_, err := validateFamily(doc)
+		if acceptedByKit[role] {
+			require.NoError(t, err, "kit accepts %q", role)
+		} else {
+			require.ErrorContains(t, err, "unknown color role", "kit rejects %q", role)
+		}
+	}
+}
+
+func checkKitBaseParity(t *testing.T, schema *jsonschema.Schema, bases map[string]string) {
+	t.Helper()
+	variant := schema.Defs["variant"]
+	require.NotNil(t, variant)
+	expected := make(map[string]string)
+	candidates := maps.Clone(bases)
+	for _, branch := range variant.AnyOf {
+		scheme := branch.Properties["scheme"]
+		if scheme == nil {
+			continue // The sibling branch has no built-in theme names.
+		}
+		extends := branch.Properties["extends"]
+		require.NotNil(t, extends)
+		require.NotNil(t, scheme.Const)
+		name := schemaString(t, *scheme.Const)
+		for _, value := range extends.Enum {
+			id := strings.TrimPrefix(schemaString(t, value), "builtin:")
+			expected[id] = name
+			candidates[id] = name
+		}
+	}
+	require.NotEmpty(t, expected)
+	for _, id := range slices.Sorted(maps.Keys(candidates)) {
+		for _, scheme := range []string{"dark", "light"} {
+			doc := strings.NewReplacer(`"builtin:void"`, fmt.Sprintf("%q", "builtin:"+id), `"dark"`, fmt.Sprintf("%q", scheme)).Replace(validFamily)
+			_, err := validateFamily(doc)
+			if expected[id] == scheme {
+				require.NoError(t, err, "kit accepts %s on %s", id, scheme)
+			} else {
+				require.ErrorContains(t, err, "extends must name a built-in theme with the same scheme", "kit rejects %s on %s", id, scheme)
+			}
+		}
+	}
+}
+
+func schemaString(t *testing.T, value any) string {
+	t.Helper()
+	text, ok := value.(string)
+	require.True(t, ok, "expected a string in the kit schema, got %T", value)
+	return text
 }
 
 func TestValidateThemeFamilyFlattensVariantsInDeclarationOrder(t *testing.T) {
@@ -525,8 +543,8 @@ func TestValidateThemeFamilyDocumentFields(t *testing.T) {
 		{"invalid contrast", `"colors"`, `"contrast":"medium","colors"`, "contrast"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := validateFamily(strings.Replace(validFamily, test.from, test.to, 1))
-			require.ErrorContains(t, err, test.message)
+			_, validateErr := validateFamily(strings.Replace(validFamily, test.from, test.to, 1))
+			require.ErrorContains(t, validateErr, test.message)
 		})
 	}
 }

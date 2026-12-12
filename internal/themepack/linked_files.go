@@ -8,6 +8,8 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
+const themesDirectory = "themes"
+
 // LinkedFiles describes the inputs to one load attempt, valid or not. Only
 // plugin.yaml and family paths admitted by its parser can enter the snapshot.
 // A missing family in a new declaration is tracked too, so creating it is a
@@ -24,7 +26,7 @@ type linkedFile struct {
 // Load reads the linked pack and records the exact files opened (or attempted).
 func (f *LinkedFiles) Load(root *os.Root, meta config.PluginMeta) (Pack, error) {
 	f.files = f.files[:0]
-	reader := bundleFiles{root: root, observe: func(path string, info os.FileInfo) {
+	reader := bundleFiles{root: root, themes: nil, observe: func(path string, info os.FileInfo) {
 		f.files = append(f.files, linkedFile{path: path, info: info})
 	}}
 	defer reader.close()
@@ -38,14 +40,14 @@ func (f *LinkedFiles) Changed(root *os.Root) bool {
 	var themes *os.Root
 	for i, before := range f.files {
 		current, name := root, before.path
-		if family, ok := strings.CutPrefix(name, "themes/"); ok {
+		if family, ok := strings.CutPrefix(name, themesDirectory+"/"); ok {
 			current, name = themes, family
 		}
 		now, _ := current.Lstat(name)
 		if !sameFile(before.info, now) {
 			return true
 		}
-		if name == "themes" {
+		if name == themesDirectory {
 			// Ignore directory mtime, which also changes for unlisted files.
 			// A family is always preceded by the directory that held it.
 			if i+1 < len(f.files) {
@@ -83,26 +85,32 @@ func (b *bundleFiles) close() {
 	}
 }
 
-func (b *bundleFiles) read(path string, max int64) ([]byte, error) {
+func (b *bundleFiles) read(path string, limit int64) ([]byte, error) {
 	root, name := b.root, path
-	if family, ok := strings.CutPrefix(path, "themes/"); ok {
-		if b.themes == nil {
-			dir, err := b.stat(root, "themes", "themes")
-			if err != nil {
-				return nil, err
-			}
-			b.themes, err = openThemeDirectory(root, dir)
-			if err != nil {
-				return nil, err
-			}
+	if family, ok := strings.CutPrefix(path, themesDirectory+"/"); ok {
+		themes, err := b.themeRoot()
+		if err != nil {
+			return nil, err
 		}
-		root, name = b.themes, family
+		root, name = themes, family
 	}
 	info, err := b.stat(root, name, path)
 	if err != nil {
 		return nil, err
 	}
-	return readStatedFile(root, name, info, max)
+	return readStatedFile(root, name, info, limit)
+}
+
+func (b *bundleFiles) themeRoot() (*os.Root, error) {
+	if b.themes != nil {
+		return b.themes, nil
+	}
+	dir, err := b.stat(b.root, themesDirectory, themesDirectory)
+	if err != nil {
+		return nil, err
+	}
+	b.themes, err = openThemeDirectory(b.root, dir)
+	return b.themes, err
 }
 
 func (b *bundleFiles) stat(root *os.Root, name, path string) (os.FileInfo, error) {
@@ -117,7 +125,7 @@ func openThemeDirectory(root *os.Root, before os.FileInfo) (*os.Root, error) {
 	if !before.IsDir() {
 		return nil, errors.New("themes must be a directory, not a link")
 	}
-	themes, err := root.OpenRoot("themes")
+	themes, err := root.OpenRoot(themesDirectory)
 	if err != nil {
 		return nil, err
 	}

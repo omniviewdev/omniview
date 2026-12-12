@@ -2,9 +2,9 @@
 package theme
 
 import (
-	_ "embed"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	_ "embed"
 )
 
 const (
@@ -26,6 +28,9 @@ const (
 	maxPaletteEntries    = 256
 	maxFamilyEntries     = 2048
 	maxInheritanceDepth  = 3
+
+	darkScheme  = "dark"
+	lightScheme = "light"
 )
 
 var (
@@ -34,7 +39,7 @@ var (
 )
 
 // CurrentFormat returns the schema and color contract for a new family file.
-func CurrentFormat() (schema string, contract int) {
+func CurrentFormat() (string, int) {
 	return vocabulary.schema, vocabulary.current
 }
 
@@ -78,8 +83,10 @@ func ValidUserFamilyID(id string) bool {
 	case "con", "prn", "aux", "nul":
 		return false
 	}
-	return !(len(id) == 4 && (strings.HasPrefix(id, "com") || strings.HasPrefix(id, "lpt")) &&
-		id[3] >= '0' && id[3] <= '9')
+	if len(id) != 4 || id[3] < '0' || id[3] > '9' {
+		return true
+	}
+	return !strings.HasPrefix(id, "com") && !strings.HasPrefix(id, "lpt")
 }
 
 func parseFamily(owner string, user bool, data []byte) (Family, error) {
@@ -87,7 +94,8 @@ func parseFamily(owner string, user bool, data []byte) (Family, error) {
 		return Family{}, fmt.Errorf("theme family exceeds %d bytes", MaxFileSize)
 	}
 	// The schema URL is optional but must be exact when supplied.
-	family := familyDocument{SchemaURL: vocabulary.schemaURL}
+	var family familyDocument
+	family.SchemaURL = vocabulary.schemaURL
 	if err := json.Unmarshal(data, &family, json.RejectUnknownMembers(true)); err != nil {
 		return Family{}, err
 	}
@@ -122,7 +130,7 @@ type optional[T any] struct {
 
 func (v *optional[T]) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if dec.PeekKind() == 'n' {
-		return fmt.Errorf("must not be null")
+		return errors.New("must not be null")
 	}
 	v.present = true
 	return json.UnmarshalDecode(dec, &v.value, json.RejectUnknownMembers(true))
@@ -149,7 +157,7 @@ type paletteDocument map[string]string
 
 func (p *paletteDocument) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if dec.PeekKind() != '{' {
-		return fmt.Errorf("palette must be an object")
+		return errors.New("palette must be an object")
 	}
 	return json.UnmarshalDecode(dec, (*map[string]string)(p))
 }
@@ -175,7 +183,7 @@ type pluginColorsDocument map[string]map[string]string
 
 func (p *pluginColorsDocument) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if dec.PeekKind() != '{' {
-		return fmt.Errorf("pluginColors must be an object")
+		return errors.New("pluginColors must be an object")
 	}
 	return json.UnmarshalDecode(dec, (*map[string]map[string]string)(p))
 }
@@ -184,49 +192,12 @@ func validName(name string) bool {
 	return strings.TrimSpace(name) != "" && utf8.RuneCountInString(name) <= maxNameLength
 }
 
-func (family familyDocument) resolve(owner string, user bool) ([]Variant, error) {
-	if family.Schema == vocabulary.schema && family.Contract > vocabulary.current {
-		return nil, fmt.Errorf("contract_unsupported: theme contract %d needs a newer Omniview", family.Contract)
+func (family *familyDocument) resolve(owner string, user bool) ([]Variant, error) {
+	if err := family.validate(user); err != nil {
+		return nil, err
 	}
-	if family.Schema != vocabulary.schema || vocabulary.roles[family.Contract] == nil {
-		return nil, fmt.Errorf("theme family must use schema %s and contract %d or %d", vocabulary.schema, vocabulary.legacy, vocabulary.current)
-	}
-	if family.SchemaURL != vocabulary.schemaURL {
-		return nil, fmt.Errorf("$schema must be %q", vocabulary.schemaURL)
-	}
-	if !slug.MatchString(family.ID) || (user && !ValidUserFamilyID(family.ID)) || !validName(family.Name) {
-		return nil, fmt.Errorf("invalid theme family ID or name")
-	}
-	if utf8.RuneCountInString(family.Description.value) > maxDescriptionLength {
-		return nil, fmt.Errorf("description must be no longer than %d characters", maxDescriptionLength)
-	}
-	if family.Author.present {
-		author := family.Author.value
-		if strings.TrimSpace(author.Name) == "" || utf8.RuneCountInString(author.Name) > maxAuthorNameLength {
-			return nil, fmt.Errorf("author.name must be nonblank and no longer than %d characters", maxAuthorNameLength)
-		}
-		if author.URL.present {
-			target, err := url.Parse(author.URL.value)
-			if err != nil || target.Hostname() == "" || !vocabulary.authorURL.MatchString(author.URL.value) {
-				return nil, fmt.Errorf("author.url must be an absolute HTTPS URL")
-			}
-		}
-	}
-	if len(family.Variants) == 0 || len(family.Variants) > maxVariants {
-		return nil, fmt.Errorf("theme family must contain 1 to %d variants", maxVariants)
-	}
-	if len(family.Palette) > maxPaletteEntries {
-		return nil, fmt.Errorf("palette must contain no more than %d entries", maxPaletteEntries)
-	}
-	if err := firstEntryError(family.Palette, func(key, value string) error {
-		if !slug.MatchString(key) {
-			return fmt.Errorf("invalid palette key %q", key)
-		}
-		if !hex.MatchString(value) {
-			return fmt.Errorf("palette key %q requires a 6- or 8-digit hex literal", key)
-		}
-		return nil
-	}); err != nil {
+	index := make(map[string]int, len(family.Variants))
+	if err := family.indexVariants(index); err != nil {
 		return nil, err
 	}
 
@@ -234,12 +205,80 @@ func (family familyDocument) resolve(owner string, user bool) ([]Variant, error)
 	if !user {
 		prefix = "plugin:" + encodeThemeOwner(owner) + "/" + family.ID + "/"
 	}
+	// Fill slots in declaration order, even if a later variant is needed first.
+	resolver := familyResolver{
+		family: family, prefix: prefix, user: user, index: index,
+		resolved: make([]Variant, len(family.Variants)), depths: [maxVariants]int{},
+	}
+	for i := range family.Variants {
+		if err := resolver.resolve(i); err != nil {
+			return nil, err
+		}
+	}
+	return resolver.resolved, nil
+}
 
+func (family *familyDocument) validate(user bool) error {
+	if family.Schema == vocabulary.schema && family.Contract > vocabulary.current {
+		return fmt.Errorf("contract_unsupported: theme contract %d needs a newer Omniview", family.Contract)
+	}
+	if family.Schema != vocabulary.schema || vocabulary.roles[family.Contract] == nil {
+		return fmt.Errorf("theme family must use schema %s and contract %d or %d", vocabulary.schema, vocabulary.legacy, vocabulary.current)
+	}
+	if family.SchemaURL != vocabulary.schemaURL {
+		return fmt.Errorf("$schema must be %q", vocabulary.schemaURL)
+	}
+	if !slug.MatchString(family.ID) || (user && !ValidUserFamilyID(family.ID)) || !validName(family.Name) {
+		return errors.New("invalid theme family ID or name")
+	}
+	if utf8.RuneCountInString(family.Description.value) > maxDescriptionLength {
+		return fmt.Errorf("description must be no longer than %d characters", maxDescriptionLength)
+	}
+	if family.Author.present {
+		if err := family.Author.value.validate(); err != nil {
+			return err
+		}
+	}
+	if len(family.Variants) == 0 || len(family.Variants) > maxVariants {
+		return fmt.Errorf("theme family must contain 1 to %d variants", maxVariants)
+	}
+	return family.Palette.validate()
+}
+
+func (author authorDocument) validate() error {
+	if strings.TrimSpace(author.Name) == "" || utf8.RuneCountInString(author.Name) > maxAuthorNameLength {
+		return fmt.Errorf("author.name must be nonblank and no longer than %d characters", maxAuthorNameLength)
+	}
+	if author.URL.present {
+		target, err := url.Parse(author.URL.value)
+		if err != nil || target.Hostname() == "" || !vocabulary.authorURL.MatchString(author.URL.value) {
+			return errors.New("author.url must be an absolute HTTPS URL")
+		}
+	}
+	return nil
+}
+
+func (p paletteDocument) validate() error {
+	if len(p) > maxPaletteEntries {
+		return fmt.Errorf("palette must contain no more than %d entries", maxPaletteEntries)
+	}
+	return firstEntryError(p, func(key, value string) error {
+		if !slug.MatchString(key) {
+			return fmt.Errorf("invalid palette key %q", key)
+		}
+		if !hex.MatchString(value) {
+			return fmt.Errorf("palette key %q requires a 6- or 8-digit hex literal", key)
+		}
+		return nil
+	})
+}
+
+func (family *familyDocument) indexVariants(index map[string]int) error {
 	entries := len(family.Palette)
-	index := make(map[string]int, len(family.Variants))
-	for i, raw := range family.Variants {
+	for i := range family.Variants {
+		raw := &family.Variants[i]
 		if _, exists := index[raw.ID]; exists {
-			return nil, fmt.Errorf("duplicate theme variant ID %q", raw.ID)
+			return fmt.Errorf("duplicate theme variant ID %q", raw.ID)
 		}
 		index[raw.ID] = i
 		entries += len(raw.Colors.value)
@@ -248,64 +287,72 @@ func (family familyDocument) resolve(owner string, user bool) ([]Variant, error)
 		}
 	}
 	if entries > maxFamilyEntries {
-		return nil, fmt.Errorf("theme family must declare no more than %d palette and color entries", maxFamilyEntries)
+		return fmt.Errorf("theme family must declare no more than %d palette and color entries", maxFamilyEntries)
 	}
+	return nil
+}
 
-	// Fill slots in declaration order, even if a later variant is needed first.
-	resolved := make([]Variant, len(family.Variants))
+type familyResolver struct {
+	family   *familyDocument
+	prefix   string
+	user     bool
+	index    map[string]int
+	resolved []Variant
+	depths   [maxVariants]int // Completed values are 1 + edge count, including any external base edge.
+}
+
+func (r *familyResolver) resolve(i int) error {
+	raw := &r.family.Variants[i]
 	const resolving = -1
-	var depths [maxVariants]int // Completed values are 1 + edge count, including a built-in edge when present.
-	var resolve func(int) error
-	resolve = func(i int) error {
-		raw := family.Variants[i]
-		switch depths[i] {
-		case resolving:
-			return fmt.Errorf("variant %q: inheritance cycle", raw.ID)
-		case 0:
-			depths[i] = resolving
-		default:
-			return nil
-		}
-
-		depth := 0
-		if raw.Extends.present {
-			depth = 1
-		}
-		var parent *Variant
-		if parentID, sibling := strings.CutPrefix(raw.Extends.value, "variant:"); sibling {
-			if !slug.MatchString(parentID) {
-				return fmt.Errorf("variant %q: invalid base; extends must name a built-in theme or sibling variant", raw.ID)
-			}
-			j, exists := index[parentID]
-			if !exists {
-				return fmt.Errorf("variant %q: parent variant %q does not exist in this family", raw.ID, parentID)
-			}
-			if raw.Scheme != family.Variants[j].Scheme {
-				return fmt.Errorf("variant %q: parent variant %q must have the same scheme", raw.ID, parentID)
-			}
-			if err := resolve(j); err != nil {
-				return err
-			}
-			depth = depths[j] // Parent's encoded depth already adds this sibling edge.
-			if depth > maxInheritanceDepth {
-				return fmt.Errorf("variant %q: inheritance exceeds %d edges", raw.ID, maxInheritanceDepth)
-			}
-			parent = &resolved[j]
-		}
-		variant, err := raw.resolve(prefix, family.Palette, family.Contract, parent, user)
-		if err != nil {
-			return fmt.Errorf("variant %q: %w", raw.ID, err)
-		}
-		resolved[i] = variant
-		depths[i] = depth + 1
+	switch r.depths[i] {
+	case resolving:
+		return fmt.Errorf("variant %q: inheritance cycle", raw.ID)
+	case 0:
+		r.depths[i] = resolving
+	default:
 		return nil
 	}
-	for i := range family.Variants {
-		if err := resolve(i); err != nil {
-			return nil, err
-		}
+
+	depth := 0
+	if raw.Extends.present {
+		depth = 1
 	}
-	return resolved, nil
+	var parent *Variant
+	if parentID, sibling := strings.CutPrefix(raw.Extends.value, "variant:"); sibling {
+		j, err := r.resolveSibling(raw, parentID)
+		if err != nil {
+			return err
+		}
+		depth = r.depths[j] // Parent's encoded depth already adds this sibling edge.
+		parent = &r.resolved[j]
+	}
+	variant, err := raw.resolve(r.prefix, r.family.Palette, r.family.Contract, parent, r.user)
+	if err != nil {
+		return fmt.Errorf("variant %q: %w", raw.ID, err)
+	}
+	r.resolved[i] = variant
+	r.depths[i] = depth + 1
+	return nil
+}
+
+func (r *familyResolver) resolveSibling(raw *variantDocument, parentID string) (int, error) {
+	if !slug.MatchString(parentID) {
+		return 0, fmt.Errorf("variant %q: invalid base; extends must name a built-in theme or sibling variant", raw.ID)
+	}
+	j, exists := r.index[parentID]
+	if !exists {
+		return 0, fmt.Errorf("variant %q: parent variant %q does not exist in this family", raw.ID, parentID)
+	}
+	if raw.Scheme != r.family.Variants[j].Scheme {
+		return 0, fmt.Errorf("variant %q: parent variant %q must have the same scheme", raw.ID, parentID)
+	}
+	if err := r.resolve(j); err != nil {
+		return 0, err
+	}
+	if r.depths[j] > maxInheritanceDepth {
+		return 0, fmt.Errorf("variant %q: inheritance exceeds %d edges", raw.ID, maxInheritanceDepth)
+	}
+	return j, nil
 }
 
 func encodeThemeOwner(owner string) string {
@@ -326,42 +373,84 @@ func validPluginThemeID(id string) bool {
 		slug.MatchString(family) && slug.MatchString(variant)
 }
 
-func (raw variantDocument) resolve(prefix string, palette paletteDocument, contract int, parent *Variant, user bool) (Variant, error) {
+func (raw *variantDocument) resolve(prefix string, palette paletteDocument, contract int, parent *Variant, user bool) (Variant, error) {
 	id := prefix + raw.ID
 	if !slug.MatchString(raw.ID) || len(id) > maxIDSize || !validName(raw.Name) {
-		return Variant{}, fmt.Errorf("invalid theme variant ID or name")
+		return Variant{}, errors.New("invalid theme variant ID or name")
 	}
-	var base, themeParent string
-	switch {
-	case parent != nil:
-		base, themeParent = parent.Base, parent.ThemeParent
-	case user && strings.HasPrefix(raw.Extends.value, "theme:"):
-		themeParent = strings.TrimPrefix(raw.Extends.value, "theme:")
-		if !validPluginThemeID(themeParent) {
-			return Variant{}, fmt.Errorf("theme parent must be an exact installed plugin variant ID")
+	base, themeParent, err := raw.resolveBase(parent, user)
+	if err != nil {
+		return Variant{}, err
+	}
+	colors, err := raw.resolveColors(palette, contract)
+	if err != nil {
+		return Variant{}, err
+	}
+	if err = raw.validatePresentation(); err != nil {
+		return Variant{}, err
+	}
+
+	// Local keys win. A child can reset an inherited style, shape or material
+	// explicitly. Contrast describes this variant alone and does not inherit.
+	style := raw.SyntaxStyle.value
+	shape, material := raw.Presets.value.Shape, raw.Material
+	if parent != nil {
+		colors = inheritMissing(colors, parent.Colors)
+		style = inheritMissing(style, parent.SyntaxStyle)
+		if !shape.present {
+			shape.value = parent.Shape
 		}
-		switch raw.Scheme {
-		case "dark":
-			base = "void"
-		case "light":
-			base = "light"
-		default:
-			return Variant{}, fmt.Errorf("scheme must be dark or light")
+		if !material.present {
+			material.value = parent.Material
 		}
-	case raw.Extends.present:
-		var ok bool
-		base, ok = strings.CutPrefix(raw.Extends.value, "builtin:")
+	}
+	if colors == nil {
+		colors = make(map[string]string)
+	}
+	return Variant{
+		ID: id, NoBuiltinBase: !raw.Extends.present || parent != nil && parent.NoBuiltinBase, ThemeParent: themeParent,
+		Name: raw.Name, Scheme: raw.Scheme, Base: base, Colors: colors,
+		SyntaxStyle: style, Shape: shape.value, Material: material.value, Contrast: raw.Contrast.value,
+	}, nil
+}
+
+func (raw *variantDocument) resolveBase(parent *Variant, user bool) (string, string, error) {
+	if parent != nil {
+		return parent.Base, parent.ThemeParent, nil
+	}
+	if user {
+		if themeParent, external := strings.CutPrefix(raw.Extends.value, "theme:"); external {
+			if !validPluginThemeID(themeParent) {
+				return "", "", errors.New("theme parent must be an exact installed plugin variant ID")
+			}
+			base, err := defaultThemeBase(raw.Scheme)
+			return base, themeParent, err
+		}
+	}
+	if raw.Extends.present {
+		base, ok := strings.CutPrefix(raw.Extends.value, "builtin:")
 		scheme := vocabulary.bases[base]
 		if !ok || scheme == "" || raw.Scheme != scheme {
-			return Variant{}, fmt.Errorf("extends must name a built-in theme with the same scheme")
+			return "", "", errors.New("extends must name a built-in theme with the same scheme")
 		}
-	case raw.Scheme == "dark":
-		base = "void"
-	case raw.Scheme == "light":
-		base = "light"
-	default:
-		return Variant{}, fmt.Errorf("scheme must be dark or light")
+		return base, "", nil
 	}
+	base, err := defaultThemeBase(raw.Scheme)
+	return base, "", err
+}
+
+func defaultThemeBase(scheme string) (string, error) {
+	switch scheme {
+	case darkScheme:
+		return "void", nil
+	case lightScheme:
+		return "light", nil
+	default:
+		return "", errors.New("scheme must be dark or light")
+	}
+}
+
+func (raw *variantDocument) resolveColors(palette paletteDocument, contract int) (map[string]string, error) {
 	colors := raw.Colors.value
 	allowedRoles := vocabulary.roles[contract]
 	if err := firstEntryError(colors, func(role, value string) error {
@@ -374,33 +463,46 @@ func (raw variantDocument) resolve(prefix string, palette paletteDocument, contr
 		}
 		return err
 	}); err != nil {
-		return Variant{}, err
+		return nil, err
 	}
 	// Normalize the variant's own overrides before inheriting canonical keys.
 	if err := firstEntryError(vocabulary.aliases, func(alias, canonical string) error {
-		if color, present := colors[alias]; present {
-			if _, present := colors[canonical]; present {
-				return fmt.Errorf("color roles %q and %q cannot be used together", alias, canonical)
-			}
-			delete(colors, alias)
-			colors[canonical] = color
+		color, present := colors[alias]
+		if !present {
+			return nil
 		}
+		if _, conflict := colors[canonical]; conflict {
+			return fmt.Errorf("color roles %q and %q cannot be used together", alias, canonical)
+		}
+		delete(colors, alias)
+		colors[canonical] = color
 		return nil
 	}); err != nil {
-		return Variant{}, err
+		return nil, err
 	}
 	if !raw.Extends.present {
-		for _, role := range vocabulary.sourceRoles[contract] {
-			canonical := role
-			if alias, ok := vocabulary.aliases[role]; ok {
-				canonical = alias
-			}
-			if _, present := colors[canonical]; !present {
-				return Variant{}, fmt.Errorf("extends is required unless colors specifies every source-contract role; missing %q", role)
-			}
+		if err := validateCompleteColors(colors, contract); err != nil {
+			return nil, err
 		}
 	}
-	if err := firstEntryError(raw.PluginColors, func(owner string, roles map[string]string) error {
+	return raw.PluginColors.merge(colors, palette)
+}
+
+func validateCompleteColors(colors map[string]string, contract int) error {
+	for _, role := range vocabulary.sourceRoles[contract] {
+		canonical := role
+		if alias, ok := vocabulary.aliases[role]; ok {
+			canonical = alias
+		}
+		if _, present := colors[canonical]; !present {
+			return fmt.Errorf("extends is required unless colors specifies every source-contract role; missing %q", role)
+		}
+	}
+	return nil
+}
+
+func (p pluginColorsDocument) merge(colors map[string]string, palette paletteDocument) (map[string]string, error) {
+	err := firstEntryError(p, func(owner string, roles map[string]string) error {
 		if !slug.MatchString(owner) {
 			return fmt.Errorf("invalid plugin color owner %q", owner)
 		}
@@ -422,11 +524,12 @@ func (raw variantDocument) resolve(prefix string, palette paletteDocument, contr
 			colors[key] = color
 			return nil
 		})
-	}); err != nil {
-		return Variant{}, err
-	}
-	style := raw.SyntaxStyle.value
-	if err := firstEntryError(style, func(role, value string) error {
+	})
+	return colors, err
+}
+
+func (raw *variantDocument) validatePresentation() error {
+	if err := firstEntryError(raw.SyntaxStyle.value, func(role, value string) error {
 		if !slices.Contains(vocabulary.syntaxRoles, role) {
 			return fmt.Errorf("syntaxStyle: unknown syntax role %q", role)
 		}
@@ -435,39 +538,19 @@ func (raw variantDocument) resolve(prefix string, palette paletteDocument, contr
 		}
 		return nil
 	}); err != nil {
-		return Variant{}, err
+		return err
 	}
 	shape, material, contrast := raw.Presets.value.Shape, raw.Material, raw.Contrast
 	if shape.present && !slices.Contains(vocabulary.shapes, shape.value) {
-		return Variant{}, fmt.Errorf("presets.shape must be default, sharp or round")
+		return errors.New("presets.shape must be default, sharp or round")
 	}
 	if material.present && !slices.Contains(vocabulary.materials, material.value) {
-		return Variant{}, fmt.Errorf("material must be any or opaque-only")
+		return errors.New("material must be any or opaque-only")
 	}
 	if contrast.present && !slices.Contains(vocabulary.contrasts, contrast.value) {
-		return Variant{}, fmt.Errorf("contrast must be normal or high")
+		return errors.New("contrast must be normal or high")
 	}
-
-	// Local keys win. A child can reset an inherited style, shape or material
-	// explicitly. Contrast describes this variant alone and does not inherit.
-	if parent != nil {
-		colors = inheritMissing(colors, parent.Colors)
-		style = inheritMissing(style, parent.SyntaxStyle)
-		if !shape.present {
-			shape.value = parent.Shape
-		}
-		if !material.present {
-			material.value = parent.Material
-		}
-	}
-	if colors == nil {
-		colors = make(map[string]string)
-	}
-	return Variant{
-		ID: id, NoBuiltinBase: !raw.Extends.present || parent != nil && parent.NoBuiltinBase, ThemeParent: themeParent,
-		Name: raw.Name, Scheme: raw.Scheme, Base: base, Colors: colors,
-		SyntaxStyle: style, Shape: shape.value, Material: material.value, Contrast: contrast.value,
-	}, nil
+	return nil
 }
 
 // Report the first bad member in key order without sorting or copying valid maps.
@@ -515,6 +598,7 @@ func resolveColor(role, value string, palette paletteDocument) (string, error) {
 //go:embed vocabulary.json
 var vocabularyJSON []byte
 
+//nolint:gochecknoglobals // Share one immutable vocabulary across all family and manifest validations.
 var vocabulary = loadVocabulary()
 
 type themeVocabulary struct {

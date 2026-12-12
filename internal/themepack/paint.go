@@ -2,17 +2,19 @@ package themepack
 
 import (
 	"crypto/sha256"
-	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"sync"
+
+	_ "embed"
 )
 
 //go:embed paint_vocabulary.json
 var paintVocabularyJSON []byte
 
+//nolint:gochecknoglobals // Reuse one lazily decoded, immutable paint vocabulary across cache checks.
 var paintVocabulary = sync.OnceValue(loadPaintVocabulary)
 
 type paintInputs struct {
@@ -84,26 +86,29 @@ func CacheColors(variant Variant) map[string]string {
 // Match the kit's premultiplied sRGB mix with integer rounding of each byte.
 // Both inputs are validated 6- or 8-digit hex literals.
 func mixCacheTint(hue, surface string, percent int) string {
+	const (
+		percentScale  = 100
+		halfUnitScale = 2
+		opaque        = 255 * percentScale
+		hexUpper      = "0123456789ABCDEF"
+		channelPairs  = 3
+	)
 	h, s := rgbCacheBytes(hue), rgbCacheBytes(surface)
-	hWeight, sWeight := percent*int(h[3]), (100-percent)*int(s[3])
+	hWeight, sWeight := percent*int(h[3]), (percentScale-percent)*int(s[3])
 	total := hWeight + sWeight
 	if total == 0 {
 		return "#00000000"
 	}
-	const (
-		opaque       = 25500
-		hexUpper     = "0123456789ABCDEF"
-		channelPairs = 3
-	)
 	color := [9]byte{'#'}
 	for i := range channelPairs {
-		value := (2*(hWeight*int(h[i])+sWeight*int(s[i])) + total) / (2 * total)
+		weighted := hWeight*int(h[i]) + sWeight*int(s[i])
+		value := (halfUnitScale*weighted + total) / (halfUnitScale * total)
 		color[1+2*i], color[2+2*i] = hexUpper[value>>4], hexUpper[value&15]
 	}
 	if total == opaque {
 		return string(color[:7])
 	}
-	alpha := (total + 50) / 100
+	alpha := (total + percentScale/halfUnitScale) / percentScale
 	color[7], color[8] = hexUpper[alpha>>4], hexUpper[alpha&15]
 	return string(color[:])
 }

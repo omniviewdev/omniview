@@ -245,14 +245,12 @@ export class LogEntry {
 }
 
 /**
- * Problem is one fact wrong with a plugin's source, parsed from the output of
- * the tool that found it: the Go compiler, or Vite's transform of the UI. A
- * problem lasts until the tool says it no longer holds: the next build for
- * Go, a hot update of the file it names for Vite.
+ * Problem is one fact wrong with a plugin's source. It lasts until the tool
+ * that reported it validates a new build, transform or linked theme edit.
  */
 export class Problem {
     /**
-     * Source is the tool that reported it: "go-build" or "vite".
+     * Source is the tool that reported it: "go-build", "vite" or "theme".
      */
     "source": string;
     "severity": string;

@@ -43,7 +43,7 @@ type ThemesSpec struct {
 
 func (s *ThemesSpec) UnmarshalYAML(node *yaml.Node) error {
 	if node.Kind != yaml.MappingNode || len(node.Content) > 2 || len(node.Content) == 2 && node.Content[0].Value != "families" {
-		return fmt.Errorf("themes must contain only a families list")
+		return errors.New("themes must contain only a families list")
 	}
 	if len(node.Content) == 0 {
 		s.Families = nil
@@ -56,16 +56,16 @@ func (s *ThemesSpec) UnmarshalYAML(node *yaml.Node) error {
 // either refines a status ink without changing its glyph or derives from a
 // built-in color role. A theme override wins over Default, then the base role.
 type PluginRole struct {
-	ID          string            `json:"id" yaml:"id"`
+	ID          string            `json:"id"                    yaml:"id"`
 	Description string            `json:"description,omitempty" yaml:"description,omitempty"`
-	Refines     string            `json:"refines,omitempty" yaml:"refines,omitempty"`
-	Derive      string            `json:"derive,omitempty" yaml:"derive,omitempty"`
-	Default     map[string]string `json:"default,omitempty" yaml:"default,omitempty"`
+	Refines     string            `json:"refines,omitempty"     yaml:"refines,omitempty"`
+	Derive      string            `json:"derive,omitempty"      yaml:"derive,omitempty"`
+	Default     map[string]string `json:"default,omitempty"     yaml:"default,omitempty"`
 }
 
 func (r *PluginRole) UnmarshalYAML(node *yaml.Node) error {
 	if node.Kind != yaml.MappingNode {
-		return fmt.Errorf("role must be a mapping")
+		return errors.New("role must be a mapping")
 	}
 	var refines, derives bool
 	for i := 0; i < len(node.Content); i += 2 {
@@ -79,14 +79,14 @@ func (r *PluginRole) UnmarshalYAML(node *yaml.Node) error {
 			derives = derives || key == "derive"
 		case "default":
 			if value.Kind != yaml.MappingNode {
-				return fmt.Errorf("role default must be a mapping of schemes to hexadecimal colors")
+				return errors.New("role default must be a mapping of schemes to hexadecimal colors")
 			}
 		default:
 			return fmt.Errorf("unknown role field %q", key)
 		}
 	}
 	if refines && derives {
-		return fmt.Errorf("role must declare exactly one of refines or derive")
+		return errors.New("role must declare exactly one of refines or derive")
 	}
 	type plain PluginRole
 	return node.Decode((*plain)(r))
@@ -96,7 +96,7 @@ func (r *PluginRole) UnmarshalYAML(node *yaml.Node) error {
 // manifest members are decoded by the caller's plugin metadata API.
 type Declarations struct {
 	Themes *ThemesSpec  `json:"themes,omitempty" yaml:"themes,omitempty"`
-	Roles  []PluginRole `json:"roles,omitempty" yaml:"roles,omitempty"`
+	Roles  []PluginRole `json:"roles,omitempty"  yaml:"roles,omitempty"`
 }
 
 func (d *Declarations) UnmarshalYAML(node *yaml.Node) error {
@@ -117,7 +117,7 @@ func (d *Declarations) UnmarshalYAML(node *yaml.Node) error {
 	}
 	if fields.Roles.Kind != 0 {
 		if fields.Roles.Kind != yaml.SequenceNode {
-			return fmt.Errorf("roles must be a list")
+			return errors.New("roles must be a list")
 		}
 		if err := fields.Roles.Decode(&next.Roles); err != nil {
 			return fmt.Errorf("roles: %w", err)
@@ -130,33 +130,46 @@ func (d *Declarations) UnmarshalYAML(node *yaml.Node) error {
 // Validate checks the capability pairing, family paths, and namespaced roles.
 // It reads no files. Callers must bound and confine reads of declared families.
 func (d Declarations) Validate(owner string, capabilities []string) error {
-	if slices.Contains(capabilities, Capability) {
-		if d.Themes == nil || len(d.Themes.Families) == 0 {
-			return fmt.Errorf("themes capability requires non-empty themes.families")
-		}
-		families := d.Themes.Families
-		if len(families) > MaxFamilies {
-			return fmt.Errorf("themes.families must contain 1 to %d files", MaxFamilies)
-		}
-		for i, path := range families {
-			if !ValidFamilyPath(path) {
-				return fmt.Errorf("invalid theme family path %q", path)
-			}
-			if slices.Contains(families[:i], path) {
-				return fmt.Errorf("duplicate theme family path %q", path)
-			}
-		}
-	} else if d.Themes != nil {
-		return fmt.Errorf("themes declaration requires the themes capability")
+	if err := d.Themes.validate(slices.Contains(capabilities, Capability)); err != nil {
+		return err
 	}
-	if len(d.Roles) == 0 {
+	return validatePluginRoles(owner, d.Roles)
+}
+
+func (s *ThemesSpec) validate(hasCapability bool) error {
+	if !hasCapability {
+		if s != nil {
+			return errors.New("themes declaration requires the themes capability")
+		}
+		return nil
+	}
+	if s == nil || len(s.Families) == 0 {
+		return errors.New("themes capability requires non-empty themes.families")
+	}
+	families := s.Families
+	if len(families) > MaxFamilies {
+		return fmt.Errorf("themes.families must contain 1 to %d files", MaxFamilies)
+	}
+	for i, path := range families {
+		if !ValidFamilyPath(path) {
+			return fmt.Errorf("invalid theme family path %q", path)
+		}
+		if slices.Contains(families[:i], path) {
+			return fmt.Errorf("duplicate theme family path %q", path)
+		}
+	}
+	return nil
+}
+
+func validatePluginRoles(owner string, roles []PluginRole) error {
+	if len(roles) == 0 {
 		return nil
 	}
 	if !slug.MatchString(owner) {
-		return fmt.Errorf("roles require a lowercase plugin ID starting with a letter, at most 64 characters")
+		return errors.New("roles require a lowercase plugin ID starting with a letter, at most 64 characters")
 	}
-	seen := make(map[string]struct{}, len(d.Roles))
-	for _, role := range d.Roles {
+	seen := make(map[string]struct{}, len(roles))
+	for _, role := range roles {
 		if !slug.MatchString(role.ID) {
 			return fmt.Errorf("invalid plugin role ID %q", role.ID)
 		}
@@ -164,22 +177,29 @@ func (d Declarations) Validate(owner string, capabilities []string) error {
 			return fmt.Errorf("duplicate plugin role ID %q", role.ID)
 		}
 		seen[role.ID] = struct{}{}
-		if (role.Refines == "") == (role.Derive == "") {
-			return fmt.Errorf("role %q must declare exactly one of refines or derive", role.ID)
+		if err := role.validate(); err != nil {
+			return err
 		}
-		if role.Refines != "" && (!strings.HasPrefix(role.Refines, "status-") || strings.HasSuffix(role.Refines, "-tint") || !IsColorRole(role.Refines)) {
-			return fmt.Errorf("role %q refines must name a built-in status ink, got %q", role.ID, role.Refines)
+	}
+	return nil
+}
+
+func (r PluginRole) validate() error {
+	if (r.Refines == "") == (r.Derive == "") {
+		return fmt.Errorf("role %q must declare exactly one of refines or derive", r.ID)
+	}
+	if r.Refines != "" && (!strings.HasPrefix(r.Refines, "status-") || strings.HasSuffix(r.Refines, "-tint") || !IsColorRole(r.Refines)) {
+		return fmt.Errorf("role %q refines must name a built-in status ink, got %q", r.ID, r.Refines)
+	}
+	if r.Derive != "" && !IsColorRole(r.Derive) {
+		return fmt.Errorf("role %q derive must name a built-in color role, got %q", r.ID, r.Derive)
+	}
+	for scheme, color := range r.Default {
+		if scheme != lightScheme && scheme != darkScheme {
+			return fmt.Errorf("role %q default has unknown scheme %q", r.ID, scheme)
 		}
-		if role.Derive != "" && !IsColorRole(role.Derive) {
-			return fmt.Errorf("role %q derive must name a built-in color role, got %q", role.ID, role.Derive)
-		}
-		for scheme, color := range role.Default {
-			if scheme != "light" && scheme != "dark" {
-				return fmt.Errorf("role %q default has unknown scheme %q", role.ID, scheme)
-			}
-			if !hex.MatchString(color) {
-				return fmt.Errorf("role %q default.%s requires a 6- or 8-digit hex literal", role.ID, scheme)
-			}
+		if !hex.MatchString(color) {
+			return fmt.Errorf("role %q default.%s requires a 6- or 8-digit hex literal", r.ID, scheme)
 		}
 	}
 	return nil

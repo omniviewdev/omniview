@@ -8,8 +8,13 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/omniviewdev/omniview/internal/themecontract"
+	theme "github.com/omniviewdev/omniview/internal/themecontract"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+)
+
+const (
+	exportDirectoryMode = 0o700
+	exportFileMode      = 0o600
 )
 
 // ExportBundle owns a validated, data-only plugin layout. No path or manifest
@@ -52,21 +57,24 @@ func PrepareExportBundle(familyID string, source, portable []byte) (ExportBundle
 		return ExportBundle{}, fmt.Errorf("invalid portable theme: %w", err)
 	}
 	var from, to exportFamilyIdentity
-	if err := json.Unmarshal(source, &from); err != nil {
+	if err = json.Unmarshal(source, &from); err != nil {
 		return ExportBundle{}, err
 	}
-	if err := json.Unmarshal(portable, &to); err != nil {
+	if err = json.Unmarshal(portable, &to); err != nil {
 		return ExportBundle{}, err
 	}
 	contract, _ := PaintContract()
 	if family.ID != familyID || to.Contract != contract || !matchesExportIdentity(from, to) {
-		return ExportBundle{}, fmt.Errorf("portable theme must match the saved family and contain all its variants without parents")
+		return ExportBundle{}, errors.New("portable theme must match the saved family and contain all its variants without parents")
 	}
-	familyPath := "themes/" + family.ID + ".theme.json"
+	familyPath := themesDirectory + "/" + family.ID + ".theme.json"
 	manifest, err := EncodeManifest(config.PluginMeta{
 		ID: pluginID, Name: to.Name, Version: "1.0.0", Description: to.Description,
-		Category: "themes", Capabilities: []string{theme.Capability},
-	}, Manifest{Declarations: theme.Declarations{Themes: &theme.ThemesSpec{Families: []string{familyPath}}}})
+		Category: theme.Capability, Capabilities: []string{theme.Capability},
+	}, Manifest{
+		Declarations: theme.Declarations{Themes: &theme.ThemesSpec{Families: []string{familyPath}}, Roles: nil},
+		Accent:       nil,
+	})
 	if err != nil {
 		return ExportBundle{}, err
 	}
@@ -97,7 +105,7 @@ func matchesExportIdentity(from, to exportFamilyIdentity) bool {
 // the native chooser. Existing paths, including links, are never overwritten.
 func (bundle ExportBundle) WriteDirectory(directory string) (string, error) {
 	if !filepath.IsAbs(directory) {
-		return "", fmt.Errorf("export destination must be an absolute directory")
+		return "", errors.New("export destination must be an absolute directory")
 	}
 	info, err := os.Lstat(directory)
 	if err != nil {
@@ -109,7 +117,7 @@ func (bundle ExportBundle) WriteDirectory(directory string) (string, error) {
 	}
 	defer parent.Close()
 
-	if err := parent.Mkdir(bundle.pluginID, 0o700); err != nil {
+	if err = parent.Mkdir(bundle.pluginID, exportDirectoryMode); err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			return "", fmt.Errorf("%s already exists; choose a different export location", bundle.pluginID)
 		}
@@ -124,7 +132,7 @@ func (bundle ExportBundle) WriteDirectory(directory string) (string, error) {
 		return "", err
 	}
 	defer folder.Close()
-	if err := bundle.writeFiles(folder); err != nil {
+	if err = bundle.writeFiles(folder); err != nil {
 		// Only remove the still-owned, empty directory. Never roll back by
 		// recursively deleting whatever later appears at the destination.
 		if named, statErr := parent.Lstat(bundle.pluginID); statErr == nil && os.SameFile(info, named) {
@@ -137,7 +145,7 @@ func (bundle ExportBundle) WriteDirectory(directory string) (string, error) {
 
 func openExportDirectory(info os.FileInfo, open func() (*os.Root, error)) (*os.Root, error) {
 	if !info.IsDir() {
-		return nil, fmt.Errorf("export destination must be a directory, not a link or file")
+		return nil, errors.New("export destination must be a directory, not a link or file")
 	}
 	root, err := open()
 	if err != nil {
@@ -146,35 +154,35 @@ func openExportDirectory(info os.FileInfo, open func() (*os.Root, error)) (*os.R
 	stat, err := root.Stat(".")
 	if err != nil || !os.SameFile(info, stat) {
 		root.Close()
-		return nil, fmt.Errorf("export destination changed while opening")
+		return nil, errors.New("export destination changed while opening")
 	}
 	return root, nil
 }
 
 func (bundle ExportBundle) writeFiles(root *os.Root) error {
-	if err := root.Mkdir("themes", 0o700); err != nil {
+	if err := root.Mkdir(themesDirectory, exportDirectoryMode); err != nil {
 		return err
 	}
 	if err := writeExportFile(root, bundle.familyPath, bundle.family); err != nil {
-		_ = root.Remove("themes")
+		_ = root.Remove(themesDirectory)
 		return err
 	}
 	// Publish the manifest last so a partial folder is never installable.
 	if err := writeExportFile(root, "plugin.yaml", bundle.manifest); err != nil {
 		_ = root.Remove(bundle.familyPath)
-		_ = root.Remove("themes")
+		_ = root.Remove(themesDirectory)
 		return err
 	}
 	return nil
 }
 
 func writeExportFile(root *os.Root, name string, data []byte) error {
-	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, exportFileMode)
 	if err != nil {
 		return err
 	}
 	_, writeErr := file.Write(data)
-	if err := errors.Join(writeErr, file.Close()); err != nil {
+	if err = errors.Join(writeErr, file.Close()); err != nil {
 		_ = root.Remove(name)
 		return err
 	}

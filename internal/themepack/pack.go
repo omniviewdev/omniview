@@ -4,6 +4,7 @@ package themepack
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -11,7 +12,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/omniviewdev/omniview/internal/themecontract"
+	theme "github.com/omniviewdev/omniview/internal/themecontract"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
@@ -73,7 +74,7 @@ func ReadManifest(root *os.Root) ([]byte, error) {
 // LoadRoot reads a held bundle directory. If its files are from a linked
 // source, verify the source still names the installed binding.
 func LoadRoot(root *os.Root, meta config.PluginMeta, fromSource bool) (Pack, error) {
-	reader := bundleFiles{root: root}
+	reader := bundleFiles{root: root, themes: nil, observe: nil}
 	defer reader.close()
 	return loadRoot(meta, fromSource, reader.read)
 }
@@ -85,11 +86,11 @@ func loadRoot(meta config.PluginMeta, fromSource bool, read func(string, int64) 
 	}
 	if fromSource {
 		var source config.PluginMeta
-		if err := source.Load(bytes.NewReader(data)); err != nil {
+		if err = source.Load(bytes.NewReader(data)); err != nil {
 			return Pack{}, fmt.Errorf("plugin.yaml: %w", err)
 		}
 		if source.ID != meta.ID || !slices.Equal(source.Capabilities, meta.Capabilities) {
-			return Pack{}, fmt.Errorf("linked theme source changed identity or capabilities; relink the plugin")
+			return Pack{}, errors.New("linked theme source changed identity or capabilities; relink the plugin")
 		}
 		meta = source
 	}
@@ -105,9 +106,9 @@ func Validate(meta config.PluginMeta, pluginYAML []byte, readFamily func(path st
 	if err != nil {
 		return Pack{}, fmt.Errorf("plugin.yaml: %w", err)
 	}
-	pack := Pack{Manifest: manifest, Only: IsDataOnly(meta)}
+	pack := Pack{Manifest: manifest, Families: nil, Documents: nil, Only: IsDataOnly(meta)}
 	if pack.Only && meta.Requires != nil && len(meta.Requires.Connections) > 0 {
-		return Pack{}, fmt.Errorf("data-only themes cannot declare requires.connections")
+		return Pack{}, errors.New("data-only themes cannot declare requires.connections")
 	}
 	if manifest.Themes == nil {
 		return pack, nil
@@ -116,13 +117,13 @@ func Validate(meta config.PluginMeta, pluginYAML []byte, readFamily func(path st
 	pack.Documents = make([]Family, 0, len(pack.Families))
 	seen := make(map[string]bool, len(pack.Families))
 	for _, path := range pack.Families {
-		data, err := readFamily(path)
-		if err != nil {
-			return Pack{}, fmt.Errorf("%s: %w", path, err)
+		data, familyErr := readFamily(path)
+		if familyErr != nil {
+			return Pack{}, fmt.Errorf("%s: %w", path, familyErr)
 		}
-		family, err := theme.ParseFamily(meta.ID, data)
-		if err != nil {
-			return Pack{}, fmt.Errorf("%s: %w", path, err)
+		family, familyErr := theme.ParseFamily(meta.ID, data)
+		if familyErr != nil {
+			return Pack{}, fmt.Errorf("%s: %w", path, familyErr)
 		}
 		if seen[family.ID] {
 			return Pack{}, fmt.Errorf("%s: duplicate theme family ID %q", path, family.ID)
@@ -177,17 +178,17 @@ func ValidFamilyPath(path string) bool {
 	return theme.ValidFamilyPath(path)
 }
 
-func readFile(root *os.Root, path string, max int64) ([]byte, error) {
+func readFile(root *os.Root, path string, limit int64) ([]byte, error) {
 	info, err := root.Lstat(path)
 	if err != nil {
 		return nil, err
 	}
-	return readStatedFile(root, path, info, max)
+	return readStatedFile(root, path, info, limit)
 }
 
-func readStatedFile(root *os.Root, path string, info os.FileInfo, max int64) ([]byte, error) {
-	if !info.Mode().IsRegular() || info.Size() > max {
-		return nil, fmt.Errorf("%s must be a regular file no larger than %d bytes", path, max)
+func readStatedFile(root *os.Root, path string, info os.FileInfo, limit int64) ([]byte, error) {
+	if !info.Mode().IsRegular() || info.Size() > limit {
+		return nil, fmt.Errorf("%s must be a regular file no larger than %d bytes", path, limit)
 	}
 	// A linked source can swap a regular file for a FIFO after Stat.
 	file, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
@@ -199,13 +200,12 @@ func readStatedFile(root *os.Root, path string, info os.FileInfo, max int64) ([]
 	if err != nil {
 		return nil, err
 	}
-	if !os.SameFile(info, opened) || !opened.Mode().IsRegular() || opened.Size() > max {
+	if !os.SameFile(info, opened) || !opened.Mode().IsRegular() || opened.Size() > limit {
 		return nil, fmt.Errorf("%s changed while opening", path)
 	}
-	data, err := io.ReadAll(io.LimitReader(file, max+1))
-	if err == nil && int64(len(data)) > max {
-		return nil, fmt.Errorf("%s exceeds %d bytes", path, max)
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err == nil && int64(len(data)) > limit {
+		return nil, fmt.Errorf("%s exceeds %d bytes", path, limit)
 	}
 	return data, err
 }
-
