@@ -151,5 +151,5 @@ T1–T7 local evidence and capture limits are listed above. Native T6 captures a
 | --- | --- |
 | Theme decoder and author CLI | [SDK v0.39.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.39.0) published. |
 | Marketplace API and worker | The public marketplace answered `/v1/health` and `/v1/plugins` before rollout. This does not verify theme support. Promote only with a sandboxed worker render and verify a signed gallery against the served artifact. |
-| Registry CLI | The registry CLI is distinct from the released SDK author CLI. A published version must package and submit a data-only archive without requiring a plugin binary. |
+| Registry CLI | [v0.0.4](https://github.com/omniviewdev/registry-cli/tree/v0.0.4) published from [registry-cli #1](https://github.com/omniviewdev/registry-cli/pull/1). Installed from the public Go proxy and verified `submit-theme --help`. The [candidate proof](https://github.com/omniviewdev/registry-cli/pull/1#issuecomment-7661036346) packaged six identical archives and submitted both supported packagers’ outputs to a loopback API. This is not evidence of production approval. |
 | Desktop and private registries | A desktop release and live Linux/Windows credential-store verification remain separate. |
