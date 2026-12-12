@@ -37,15 +37,15 @@ func (c *controller) invalidateSourceRoutesWithRecoveryLocked(pluginID string, c
 		return resourcev2.NewError("UNAVAILABLE", "Provider generation retired during profile apply.")
 	}
 	newRoutes := 0
-	seen := make(map[string]bool, len(connections))
+	routes := make(map[string]struct{}, len(connections))
 	for _, connection := range connections {
 		if connection == "" {
 			return resourcev2.NewError("INVALID_REQUEST", "Empty profile route.")
 		}
-		if seen[connection] {
+		if _, seen := routes[connection]; seen {
 			continue
 		}
-		seen[connection] = true
+		routes[connection] = struct{}{}
 		if _, exists := generation.sourceEpoch[connection]; !exists {
 			newRoutes++
 		}
@@ -65,11 +65,18 @@ func (c *controller) invalidateSourceRoutesWithRecoveryLocked(pluginID string, c
 	if removeConnections {
 		readErr = errSourceReadDenied
 	}
-	for connection := range seen {
-		admission := catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: connection, Epoch: generation.sourceEpoch[connection]}}
+	for connection := range routes {
+		epoch := generation.sourceEpoch[connection]
+		admission := catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: connection, Epoch: epoch}}
 		c.sources.retireReadRoute(admission, readErr)
 		c.searchObservations.dropRoute(pluginID, connection)
 		generation.sourceEpoch[connection]++
+		parked := c.estateInventory.Load().retireRoute(pluginID, connection)
+		// Keeping a start at its old epoch leaves it ineligible until
+		// durable binding recovery succeeds, even across repeated failures.
+		if !recoverBinding || parked {
+			delete(generation.borrowableStarts, connection)
+		}
 		c.schemas.DropConnection(pluginID, connection)
 		if removeConnections {
 			generation.connectionLifecycleEpoch[connection]++
@@ -78,12 +85,12 @@ func (c *controller) invalidateSourceRoutesWithRecoveryLocked(pluginID string, c
 	c.finite.mu.Lock()
 	resolver := c.finite.authorities[pluginID]
 	if resolver != nil {
-		for connection := range seen {
+		for connection := range routes {
 			if err := resolver.InvalidateConnection(pluginID, connection); err != nil {
 				c.finite.mu.Unlock()
 				// Epochs have already advanced. Failed durable cleanup must
 				// still close subscriptions to those retired epochs.
-				for oldConnection := range seen {
+				for oldConnection := range routes {
 					go c.sources.invalidate(pluginID, oldConnection)
 				}
 				return err
@@ -91,8 +98,11 @@ func (c *controller) invalidateSourceRoutesWithRecoveryLocked(pluginID string, c
 		}
 	}
 	c.finite.mu.Unlock()
-	for connection := range seen {
+	for connection := range routes {
 		if recoverBinding {
+			if _, carryStart := generation.borrowableStarts[connection]; carryStart {
+				generation.borrowableStarts[connection] = generation.sourceEpoch[connection]
+			}
 			go c.sources.recoverBinding(pluginID, connection, generation, generation.sourceEpoch[connection])
 		} else {
 			go c.sources.invalidate(pluginID, connection)

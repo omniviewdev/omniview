@@ -24,10 +24,14 @@ func captureCatalogAdmission(ctx context.Context, generation *pluginState) catal
 }
 
 func (c *controller) routeCatalog(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (catalogAdmission, resourcev2.Catalog, error) {
+	return c.routeCatalogExpected(ctx, pluginID, route, nil)
+}
+
+func (c *controller) routeCatalogExpected(ctx context.Context, pluginID string, route resourcev2.AccessRoute, expected *catalogAdmission) (catalogAdmission, resourcev2.Catalog, error) {
 	if route.Connection == "" {
 		return catalogAdmission{}, resourcev2.Catalog{}, resourcev2.NewError("INVALID_REQUEST", "An explicit access route is required.")
 	}
-	provider, generation, ctx, cleanup, err := c.operationGeneration(ctx, pluginID, route)
+	provider, generation, ctx, cleanup, err := c.operationGenerationExpected(ctx, pluginID, route, expected)
 	if err != nil {
 		return catalogAdmission{}, resourcev2.Catalog{}, err
 	}
@@ -73,45 +77,65 @@ func (c *controller) resolveAuthority(ctx context.Context, pluginID string, rout
 	return resolution, nil
 }
 
+type catalogAuthoritySet struct {
+	byType      map[string]AuthorityResolution
+	stamp       observedSearchCatalog
+	publication *authorityPublication
+}
+
 func (c *controller) resolveCatalogAuthorities(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission) (map[string]AuthorityResolution, error) {
+	set, err := c.resolveCatalogAuthoritySet(ctx, pluginID, route, catalog, admission, nil)
+	return set.byType, err
+}
+
+func (c *controller) resolveCatalogAuthoritySet(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission, expectedCatalog *observedSearchCatalog) (catalogAuthoritySet, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return catalogAuthoritySet{}, err
 	}
-	changed, err := c.observeCatalogBinding(ctx, pluginID, route, catalog, admission)
+	changed, err := c.observeCatalogBinding(ctx, pluginID, route, catalog, admission, expectedCatalog)
 	if err != nil {
-		return nil, err
+		return catalogAuthoritySet{}, err
 	}
 	resolutions, err := c.resolveObservedCatalogAuthorities(pluginID, route, catalog, admission)
 	if err == nil && changed.revision != "" {
-		c.sources.refreshSearchCatalog(pluginID, admission, catalog, changed, resolutions)
+		c.sources.refreshSearchCatalog(pluginID, admission, catalog, changed, resolutions.byType)
 	}
 	return resolutions, err
 }
 
-func (c *controller) resolveObservedCatalogAuthorities(pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission) (map[string]AuthorityResolution, error) {
+func (c *controller) resolveObservedCatalogAuthorities(pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission) (catalogAuthoritySet, error) {
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	generation := admission.generation
 	if generation == nil || c.plugins[pluginID] != generation || generation.provider == nil || generation.ctx.Err() != nil {
-		return nil, resourcev2.NewError("RESET_REQUIRED", "Provider generation retired.")
+		return catalogAuthoritySet{}, resourcev2.NewError("RESET_REQUIRED", "Provider generation retired.")
 	}
 	// Keep this check and ObserveCatalog under the same pluginsMu read fence
 	// used by invalidateProfileRoutes' write-locked epoch/authority reset.
 	if admission.epoch.Connection != route.Connection || generation.sourceEpoch[route.Connection] != admission.epoch.Epoch || generation.sourceChanging[route.Connection] {
-		return nil, resourcev2.NewError("RESET_REQUIRED", "Connection configuration changed during catalog acquisition.")
+		return catalogAuthoritySet{}, resourcev2.NewError("RESET_REQUIRED", "Connection configuration changed during catalog acquisition.")
 	}
 	// A later observation can take the write fence before this call takes
 	// the read fence. Only the current catalog may update route authority.
-	if generation.catalogBindings[route.Connection].revision != catalog.Revision {
-		return nil, errCatalogRevisionChanged
+	state := generation.catalogBindings[route.Connection]
+	if state.revision != catalog.Revision {
+		return catalogAuthoritySet{}, errCatalogRevisionChanged
 	}
 	c.finite.mu.Lock()
 	defer c.finite.mu.Unlock()
 	resolver, err := c.catalogAuthorityResolverLocked(pluginID)
 	if err != nil {
-		return nil, err
+		return catalogAuthoritySet{}, err
 	}
-	return resolver.ObserveCatalog(pluginID, route.Connection, catalog)
+	resolutions, err := resolver.ObserveCatalog(pluginID, route.Connection, catalog)
+	if err != nil {
+		return catalogAuthoritySet{}, err
+	}
+	return catalogAuthoritySet{
+		byType:      resolutions,
+		stamp:       observedSearchCatalog{revision: state.revision, changes: state.changes},
+		publication: resolver.published.Load().publication,
+	}, nil
 }
 
 // Caller holds finite.mu.
@@ -147,7 +171,7 @@ type catalogBindingState struct {
 	changes  uint64
 }
 
-func (c *controller) observeCatalogBinding(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission) (observedSearchCatalog, error) {
+func (c *controller) observeCatalogBinding(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission, expectedCatalog *observedSearchCatalog) (observedSearchCatalog, error) {
 	var unchanged observedSearchCatalog
 	binding, err := resourcev2.CatalogBindingEpoch(catalog.Revision)
 	if err != nil {
@@ -169,11 +193,15 @@ func (c *controller) observeCatalogBinding(ctx context.Context, pluginID string,
 		return unchanged, resourcev2.NewError("UNAVAILABLE", "Connection configuration is changing.")
 	}
 	state := generation.catalogBindings[route.Connection]
+	// An inventory page may observe a new revision only while its plan
+	// still matches the route, including whether its revision went away.
+	if expectedCatalog != nil && !expectedCatalog.matches(state) {
+		return unchanged, errCatalogRevisionChanged
+	}
 	if state.active == binding {
 		if state.revision != catalog.Revision {
-			// What the plugin says of the connection's types changed under the same native client. The last observation wins, as
-			// it does for every caller: a catalog read before another was observed may be written after it, and the count, which
-			// goes up for that write too, is what ends a route binding of either.
+			// For unfenced callers the last observation wins. The change
+			// count ends bindings even if an earlier revision returns.
 			c.searchObservations.dropRoute(pluginID, route.Connection)
 			state.revision, state.changes = catalog.Revision, state.changes+1
 			generation.catalogBindings[route.Connection] = state

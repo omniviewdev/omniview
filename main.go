@@ -146,6 +146,7 @@ func boundServiceTypes() []any {
 		(*activity.FrontendService)(nil),
 		(*resource.ServiceWrapper)(nil),
 		(*resource.ObservedResourceSearch)(nil),
+		(*resource.EstateInventoryBinding)(nil),
 		(*resource.ExtensionReadService)(nil),
 		(*resource.GraphService)(nil),
 		(*resource.GraphHistoryService)(nil),
@@ -371,8 +372,11 @@ func main() {
 		}))
 	}
 	// Inside the policy, so a refused request is never held.
-	if sockets := hostruntime.EventsSocketMiddleware(); sockets != nil {
-		options.Assets.Middleware = application.ChainMiddleware(sockets, options.Assets.Middleware)
+	browserSockets := hostruntime.EventsSocketMiddleware()
+	if browserSockets != nil {
+		options.Assets.Middleware = application.ChainMiddleware(browserSockets, options.Assets.Middleware)
+	} else {
+		options.Assets.Middleware = application.ChainMiddleware(hostruntime.NativeWindowIdentityMiddleware(), options.Assets.Middleware)
 	}
 	if policy := hostruntime.DevelopmentServerMiddleware(profile); policy != nil {
 		options.Assets.Middleware = application.ChainMiddleware(policy, options.Assets.Middleware)
@@ -650,7 +654,22 @@ func main() {
 		UnsavedRules: settingsStore == nil, Logger: log.Named("visuals")})
 	resourceController := resource.NewController(log, settingsProvider, stateDir.PluginStore, resourceBoundary)
 	resourceController.SetDerived(visualEngine)
-	resourceUIRealm := invocation.NewWindowRealm(resourceController.RetireSourceOwner, invocation.WithLogger(log.Named("window-realm")))
+	windowLog := invocation.WithLogger(log.Named("window-realm"))
+	var resourceUIRealm *invocation.WindowRealm
+	if browserSockets == nil {
+		resourceUIRealm = invocation.NewWindowRealm(resourceController.RetireSourceOwner,
+			windowLog, invocation.WithNativeWindowCreation(app.Window.OnCreate))
+	} else {
+		// Server-mode registry windows never emit a native close event.
+		resourceUIRealm = invocation.NewWindowRealm(resourceController.RetireSourceOwner, windowLog)
+	}
+	authenticatedWindows := invocation.NewAuthenticatedWindows(resourceUIRealm)
+	attachInventory, closeInventory := configureResourceInventory(stateDir, resourceController, log)
+	if closeInventory != nil {
+		defer closeInventory()
+		app.OnShutdown(closeInventory)
+	}
+	inventoryBinding := resource.NewEstateInventoryBinding(authenticatedWindows, attachInventory)
 	resourceVisuals := derived.NewResourceVisuals(visualEngine, resourceUIRealm, visualAssets)
 	activityService, err := activity.NewService(stateDir.RootDir(), func(topic string, change sdkactivity.Change) {
 		app.Event.Emit(topic, change)
@@ -975,7 +994,8 @@ func main() {
 		// 1. Controllers — need ctx before plugin loading
 		application.NewService(&activity.FrontendService{Service: activityService, Realm: resourceUIRealm}),
 		application.NewService(&resource.ServiceWrapper{Ctrl: resourceController, Realm: resourceUIRealm}),
-		application.NewService(resource.NewObservedResourceSearch(resourceController, resourceUIRealm)),
+		application.NewService(resource.NewObservedResourceSearch(resourceController, authenticatedWindows)),
+		application.NewService(inventoryBinding),
 		application.NewService(extensionReads),
 		application.NewService(graphService),
 		application.NewService(graphHistory),
@@ -1140,6 +1160,9 @@ func main() {
 	// Run the application
 	perf.Mark("host.wails.run.entry")
 	if runErr := app.Run(); runErr != nil {
+		if closeInventory != nil {
+			closeInventory()
+		}
 		log.Fatalw(context.Background(), "wails app exited with error", "error", runErr)
 	}
 	perf.Mark("host.wails.run.return")

@@ -5,11 +5,16 @@ import (
 	"io"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
-	"github.com/stretchr/testify/require"
 )
 
 type scriptedSourceStream struct {
@@ -112,6 +117,68 @@ func sourceTestRecord(target resourcev2.ReadTarget, id, incarnation string) reso
 		record.Reference.Incarnation = &incarnation
 	}
 	return record
+}
+
+func TestSourceViewReopensOnlyUnderTheCurrentBrowserSocket(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, target := sourceTestFixture(t)
+		pages := &graphPages{open: make(map[string]application.Window)}
+		retired := make(chan string, 1)
+		realm := invocation.NewWindowRealm(func(owner string) {
+			ctrl.RetireSourceOwner(owner)
+			retired <- owner
+		}, invocation.WithPageSweep(pages.window, time.Millisecond))
+		wrapper := ServiceWrapper{Ctrl: ctrl, Realm: realm}
+		old := &graphPageWindow{id: 1, client: "original"}
+		current := &graphPageWindow{id: 2, client: old.client}
+		foreign := &graphPageWindow{id: 3, client: "another-document"}
+		pages.set(old.client, old)
+		pages.set(foreign.client, foreign)
+		call := func(window *graphPageWindow, client string) context.Context {
+			return invocation.WithPage(context.WithValue(t.Context(), application.WindowKey, window), client)
+		}
+		request := HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"}
+		oldCtx, newCtx := call(old, old.client), call(current, current.client)
+		opened, err := wrapper.OpenSourceView(oldCtx, "p1", request)
+		require.NoError(t, err)
+		first := sourceNextOpen(t, provider)
+		require.NoError(t, wrapper.SyncSourceView(oldCtx, "p1", opened.ViewID))
+		owner := realm.ScopeForWindow(old).Principal().Owner()
+		defer ctrl.RetireSourceOwner(owner)
+		requireClass := func(err error, code string, detail string) {
+			t.Helper()
+			require.Error(t, err, detail)
+			require.Equal(t, code, apperror.ForResource(err, "").Code, detail)
+		}
+
+		pages.set(current.client, current)
+		err = wrapper.SyncSourceView(oldCtx, "p1", opened.ViewID)
+		requireClass(err, "UNAVAILABLE", "an old socket cannot use its own view after replacement")
+		err = wrapper.SyncSourceView(call(foreign, old.client), "p1", opened.ViewID)
+		requireClass(err, "FORBIDDEN", "a different socket cannot claim the document")
+		err = wrapper.RefreshSourceView(newCtx, "p1", opened.ViewID)
+		requireClass(err, "NOT_FOUND", "the fresh scope does not adopt an old view")
+		select {
+		case closedOwner := <-retired:
+			require.Equal(t, owner, closedOwner)
+		case <-time.After(time.Second):
+			t.Fatal("the replaced socket was not retired")
+		}
+		select {
+		case <-first.stream.closed:
+		default:
+			t.Fatal("the retired owner's stream is still open")
+		}
+
+		reopened, err := wrapper.OpenSourceView(newCtx, "p1", request)
+		require.NoError(t, err)
+		defer func() { _ = wrapper.CloseSourceView(newCtx, "p1", reopened.ViewID) }()
+		require.NotEqual(t, opened.ViewID, reopened.ViewID)
+		require.NoError(t, wrapper.SyncSourceView(newCtx, "p1", reopened.ViewID))
+		require.NoError(t, wrapper.CloseSourceView(newCtx, "p1", reopened.ViewID))
+		pages.set(current.client, nil)
+		<-retired
+	})
 }
 
 func TestSourceCoordinatorSharesAndReleases(t *testing.T) {

@@ -150,32 +150,39 @@ func (c *controller) ResolveTarget(ctx context.Context, pluginID string, request
 	if descriptor == nil {
 		return _result, resourcev2.NewError("NOT_FOUND", "Resource type is not in the route catalog.")
 	}
-	scope, err := normalizeQueryScope(*descriptor, request.Scope)
+	scope, representation, err := resolveTargetBinding(*descriptor, request)
 	if err != nil {
 		return _result, err
-	}
-	representation := request.Representation
-	if representation == "" {
-		representation = descriptor.DefaultRepresentation
-	}
-	found := false
-	for _, candidate := range descriptor.Representations {
-		if candidate.ID == representation {
-			found = true
-			break
-		}
-	}
-	if !found {
-		return _result, resourcev2.NewError("INVALID_REQUEST", "Select an explicit catalog representation.")
 	}
 	authority, err := c.resolveAuthority(ctx, pluginID, request.Route, catalog, generation, request.Type)
 	if err != nil {
 		return _result, err
 	}
-	if err := ctx.Err(); err != nil {
-		return _result, err
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return _result, ctxErr
 	}
-	return ResolvedTarget{TargetID: uuid.NewString(), Target: resourcev2.ReadTarget{Route: request.Route, Provider: catalog.Provider, Authority: authority.Authority, Type: request.Type, Scope: scope, Representation: representation}, Authority: AuthorityEvidence{Continuity: authority.Continuity, Limitations: authority.Limitations}, CatalogRevision: catalog.Revision}, nil
+	return resolvedReadTarget(request, catalog, authority, scope, representation), nil
+}
+
+func resolveTargetBinding(descriptor resourcev2.ResourceType, request ResolveTargetRequest) (resourcev2.QueryScope, string, error) {
+	scope, err := normalizeQueryScope(descriptor, request.Scope)
+	if err != nil {
+		return nil, "", err
+	}
+	representation := request.Representation
+	if representation == "" {
+		representation = descriptor.DefaultRepresentation
+	}
+	for _, candidate := range descriptor.Representations {
+		if candidate.ID == representation {
+			return scope, representation, nil
+		}
+	}
+	return nil, "", resourcev2.NewError("INVALID_REQUEST", "Select an explicit catalog representation.")
+}
+
+func resolvedReadTarget(request ResolveTargetRequest, catalog resourcev2.Catalog, authority AuthorityResolution, scope resourcev2.QueryScope, representation string) ResolvedTarget {
+	return ResolvedTarget{TargetID: uuid.NewString(), Target: resourcev2.ReadTarget{Route: request.Route, Provider: catalog.Provider, Authority: authority.Authority, Type: request.Type, Scope: scope, Representation: representation}, Authority: AuthorityEvidence{Continuity: authority.Continuity, Limitations: authority.Limitations}, CatalogRevision: catalog.Revision}
 }
 
 // normalizeQueryScope makes every declared query dimension explicit, defaulting

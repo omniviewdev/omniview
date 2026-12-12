@@ -1,4 +1,4 @@
-import { Browser } from '@omniviewdev/runtime/runtime';
+import { Browser, type Call } from '@omniviewdev/runtime/runtime';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { useContext } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -41,6 +41,9 @@ const world = vi.hoisted(() => {
     openExternal: vi.fn<(...args: unknown[]) => Promise<void>>(),
     /** The runtime's `Events.On`, which the screen's lifecycle listeners and its networker's closed feed subscribe through. */
     on: vi.fn<(name: string, callback: (event: { readonly data?: unknown }) => void) => () => void>(),
+    attachInventory: vi.fn<() => Promise<unknown>>(),
+    cancelAttachment: vi.fn(async () => undefined),
+    reconnects: new Set<() => void>(),
     /** The host's answer to a question of its own settings, which the screen's switches of extension points ask. */
     settings: vi.fn<() => Promise<unknown>>(),
     /** The host's `OpenSettings` of the runtime's window client, which the screen's way to show the Settings window calls through to. */
@@ -76,13 +79,27 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
   },
 }));
 
-vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  Window: { Name: async () => Promise.resolve('main'), Close: async () => Promise.resolve() },
-  Events: { On: (name: string, callback: (event: { readonly data?: unknown }) => void) => world.on(name, callback) },
-  // eslint-disable-next-line @typescript-eslint/naming-convention -- the runtime names its browser call `OpenURL`
-  Browser: { OpenURL: vi.fn() }, // a direct call of it is a failure of the tests below
-}));
+vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => {
+  const runtime = await importOriginal<Record<string, unknown> & { Call: typeof Call }>();
+  return {
+    ...runtime,
+    Call: {
+      ...runtime.Call,
+      // eslint-disable-next-line @typescript-eslint/promise-function-async -- An async wrapper loses the binding promise's cancel method.
+      ByName: (name: string, ...args: unknown[]) => name.endsWith('.EstateInventoryBinding.AttachEstateInventory')
+        ? Object.assign(world.attachInventory(), { cancel: world.cancelAttachment })
+        : runtime.Call.ByName(name, ...args),
+    },
+    onEventsReconnect: (listener: () => void) => {
+      world.reconnects.add(listener);
+      return () => world.reconnects.delete(listener);
+    },
+    Window: { Name: async () => Promise.resolve('main'), Close: async () => Promise.resolve() },
+    Events: { On: (name: string, callback: (event: { readonly data?: unknown }) => void) => world.on(name, callback) },
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- the runtime names its browser call `OpenURL`
+    Browser: { OpenURL: vi.fn() }, // a direct call of it is a failure of the tests below
+  };
+});
 
 vi.mock('../../shell/panel/terminal/localShell', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), restoreLocalTerminals: vi.fn(), attachLocalTerminal: vi.fn(), localRestartTarget: vi.fn() }));
 vi.mock('../../shell/panel/terminal/terminalChannel', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), loadAppTerminalChannels: vi.fn() }));
@@ -112,6 +129,9 @@ beforeEach(() => {
   world.close.mockReset();
   world.on.mockReset();
   world.on.mockImplementation(() => () => undefined);
+  world.attachInventory.mockReset();
+  world.attachInventory.mockResolvedValue(false);
+  world.cancelAttachment.mockClear();
   world.settings.mockReset();
   world.openSettings.mockReset();
   world.settings.mockResolvedValue({ categories: {} });
@@ -130,6 +150,7 @@ afterEach(() => {
   world.given.length = 0;
   vi.useRealTimers();
   world.authority = undefined;
+  world.reconnects.clear();
   world.inventory = { plugins: [], state: 'ready', retry: () => undefined };
 });
 
@@ -142,6 +163,93 @@ async function turns(): Promise<void> {
     await Promise.resolve();
   }
 }
+
+async function advance(ms: number): Promise<void> {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+function reconnect() {
+  for (const listener of [...world.reconnects]) {
+    listener();
+  }
+}
+
+it('draws the shell while background resource inventory cannot answer', async () => {
+  world.attachInventory.mockReturnValue(new Promise<never>(() => undefined));
+  render(<PluginHostScreen />);
+  await waitFor(() => {
+    expect(drawn()).toBeDefined();
+  });
+  expect(world.attachInventory).toHaveBeenCalledOnce();
+});
+
+it('attaches after a browser socket registers late', async () => {
+  vi.useFakeTimers();
+  world.attachInventory.mockResolvedValueOnce(true).mockResolvedValue(false);
+  render(<PluginHostScreen />);
+
+  await advance(1_000);
+
+  expect(world.attachInventory).toHaveBeenCalledTimes(2);
+});
+
+it('attaches after a window slot opens beyond the old retry cutoff without flooding the host', async () => {
+  vi.useFakeTimers();
+  world.attachInventory.mockResolvedValue(true);
+  render(<PluginHostScreen />);
+
+  await advance(60_000);
+  const refusals = world.attachInventory.mock.calls.length;
+  expect(refusals).toBeGreaterThan(9);
+  expect(refusals).toBeLessThan(24);
+
+  world.attachInventory.mockResolvedValue(false);
+  await advance(5_000);
+  expect(world.attachInventory).toHaveBeenCalledTimes(refusals + 1);
+
+  await advance(10_000);
+  expect(world.attachInventory).toHaveBeenCalledTimes(refusals + 1);
+});
+
+it('stops trying to attach after a non-retryable refusal', async () => {
+  vi.useFakeTimers();
+  world.attachInventory.mockRejectedValue(new Error('FORBIDDEN'));
+  render(<PluginHostScreen />);
+
+  await advance(60_000);
+  expect(world.attachInventory).toHaveBeenCalledOnce();
+});
+
+it('cancels the old attachment and ignores its late reply when the browser socket is replaced', async () => {
+  vi.useFakeTimers();
+  const old = Promise.withResolvers<unknown>();
+  world.attachInventory.mockReturnValueOnce(old.promise);
+  render(<PluginHostScreen />);
+
+  act(reconnect);
+  old.resolve(true);
+  await advance(10_000);
+
+  expect(world.cancelAttachment).toHaveBeenCalledOnce();
+  expect(world.attachInventory).toHaveBeenCalledTimes(2);
+});
+
+it('releases the attachment retry when the window unmounts during reconnect dispatch', async () => {
+  vi.useFakeTimers();
+  world.attachInventory.mockResolvedValue(true);
+  world.reconnects.add(() => {
+    unmount();
+  });
+  const { unmount } = render(<PluginHostScreen />);
+  await advance(0);
+
+  act(reconnect);
+  await advance(10_000);
+
+  expect(world.attachInventory).toHaveBeenCalledOnce();
+});
 
 describe('the terminal channels the screen gives the Terminal tool', () => {
   it('are loaded from the tab\'s storage once, before the host is drawn, and the host is drawn with them', async () => {

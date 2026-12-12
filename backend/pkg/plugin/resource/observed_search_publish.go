@@ -100,6 +100,12 @@ func (c *controller) observedSearchScopeCurrentLocked(key observedSearchScopeKey
 		generation.sourceChanging[key.connectionID] || generation.sourceEpoch[key.connectionID] != key.epoch {
 		return false
 	}
+	if key.inventoryEpoch != 0 {
+		epoch, started := generation.borrowableStarts[key.connectionID]
+		if !started || epoch != key.epoch {
+			return false
+		}
+	}
 	if !key.catalog.matches(generation.catalogBindings[key.connectionID]) {
 		return false
 	}
@@ -120,47 +126,65 @@ func (c *controller) observeSearchPage(ctx context.Context, pluginID string, gen
 	if _, err := c.boundary.Admit(ctx, key.operation, key.target()); err != nil {
 		return
 	}
+	st := &c.searchObservations
+	probe := st.probeFiniteInventory(ctx, actor, read, page)
+	if probe != nil {
+		if _, err := c.boundary.Admit(ctx, key.operation, key.target()); err != nil {
+			return
+		}
+	}
+	if mutation := c.publishSearchPage(ctx, generation, key, read, actor, page, probe); mutation != nil {
+		mutation.commit(st)
+	}
+}
+
+func (c *controller) publishSearchPage(ctx context.Context, generation *pluginState, key observedSearchScopeKey, read observedSearchRouteRead, actor *observedSearchActor, page *HostSourcePage, probe *inventoryFiniteProbe) *inventoryMutationBatch {
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	if c.currentGenerationLocked(ctx, key.pluginID, generation) != nil || !c.observedSearchScopeCurrentLocked(key) {
-		return
+		return nil
 	}
 	st := &c.searchObservations
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if read.retiredLocked() {
-		return
+		return nil
 	}
+	request, _ := invocation.FromContext(ctx)
 	owner := request.Principal().Owner()
 	if read.scope != nil {
 		st.noteSearchSuccessLocked(key, owner)
 	}
 	if actor == nil {
-		return
+		return nil
 	}
 	now, current := st.beginBatchLocked(actor)
 	if !current {
-		return
+		return nil
 	}
 	scope := actor.batchScopeLocked(now, key)
-	if scope == nil {
-		return
-	}
 	// Missing ordering evidence is a coverage limit, never permission to
 	// publish a page that may have crossed retirement.
 	if read.scope == nil || read.clock.floor > read.removal {
-		scope.limitedUntil = now.Add(observedSearchTTL)
-		return
+		if scope != nil {
+			scope.limitedUntil = now.Add(observedSearchTTL)
+		}
+		return nil
 	}
+	disk := st.inventoryChangesLocked(actor, key.routeKey())
 	for i := range page.Records {
 		row := &page.Records[i]
 		ref := row.Record.Reference
-		if read.removedLocked(owner, row.AddressKey, ref.Incarnation) {
+		if read.removedLocked(owner, row.AddressKey, ref.Incarnation, 0) || disk.finiteConflictLocked(read, probe, i, row.AddressKey, ref.Incarnation) {
 			continue
 		}
-		proof := observedSearchEvidence{scope: scope, name: ref.Address.ID, representation: row.Record.Representation.ID, source: ""}
-		st.upsertLocked(actor, proof, now, false, row.AddressKey, ref)
+		disk.replaceFiniteLocked(row.AddressKey, ref.Incarnation)
+		if scope != nil {
+			proof := observedSearchEvidence{scope: scope, name: ref.Address.ID, representation: row.Record.Representation.ID, source: ""}
+			st.upsertLocked(actor, proof, now, false, row.AddressKey, ref)
+		}
 	}
+	return disk.stageLocked()
 }
 
 func (c *controller) observeSearchPageFailure(ctx context.Context, pluginID string, generation *pluginState, target resourcev2.ReadTarget, catalog observedSearchCatalog, read observedSearchRouteRead, err error) {
@@ -245,6 +269,14 @@ func (s *sourceSession) publishSearchSnapshotLocked(ctx context.Context, allowed
 	// Replaying a cached snapshot for a newly attached view is not new IO.
 	if allowed && committed {
 		st.noteSearchSuccessLocked(key, s.owner)
+		changes := st.inventoryChangesLocked(st.actors[s.owner], key.routeKey())
+		if changes.store != nil {
+			for _, member := range s.members {
+				h := member.header
+				changes.replace(h.key, h.reference.Incarnation)
+			}
+			changes.enqueueLocked()
+		}
 	}
 	actor := s.searchOwner
 	if actor == nil {
@@ -296,13 +328,20 @@ func (s *sourceSession) observeSearchChangesLocked(frame sourceFrameContext, ups
 	}
 	st.noteSearchSuccessLocked(key, s.owner)
 	canObserve := actor != nil && actor == s.searchOwner && len(upserts) != 0
+	changes := st.inventoryChangesLocked(actor, key.routeKey())
 	for _, remove := range removes {
 		// A deletion also fences older pages when this frame replaces it.
 		st.recordRemovalLocked(key.routeKey(), s.owner, remove)
+		changes.remove(remove)
 		if actor != nil && (!canObserve || touched[remove.addressKey] == nil) {
 			st.removeObservedMemberLocked(actor, key, s.generation, remove)
 		}
 	}
+	for _, member := range upserts {
+		h := member.header
+		changes.replace(h.key, h.reference.Incarnation)
+	}
+	changes.enqueueLocked()
 	if !canObserve {
 		return
 	}

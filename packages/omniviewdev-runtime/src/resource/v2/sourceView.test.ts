@@ -3,12 +3,14 @@ import type { HostRecord, HostSourceViewEvent, HostSourceViewRequest } from './h
 
 const mocks = vi.hoisted(() => ({
   on: vi.fn(), off: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), close: vi.fn(), admit: vi.fn(), hold: vi.fn(), release: vi.fn(),
+  onReconnect: vi.fn(), offReconnect: vi.fn(),
 }));
 vi.mock('@wailsio/runtime', async importOriginal => ({ ...(await importOriginal<object>()), Events: { On: mocks.on } }));
 vi.mock('./client', () => ({
   OpenSourceView: mocks.open, SyncSourceView: mocks.sync,
   RefreshSourceView: mocks.refresh, CloseSourceView: mocks.close,
 }));
+vi.mock('../../eventsReconnect', () => ({ onEventsReconnect: mocks.onReconnect }));
 vi.mock('../../visuals/host', () => ({ visualStore: { admit: mocks.admit, hold: mocks.hold, release: mocks.release } }));
 import { openSourceView } from './sourceView';
 import { MIN_DELIVERY_INTERVAL_MS } from './sourceViewLimits';
@@ -18,6 +20,7 @@ const request = { targetId: 'target', target: {}, updates: 'ifSupported' } as Ho
 const status = { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '1' } } as const;
 const record = (key: string) => ({ key }) as HostRecord;
 let emit: (event: { data: HostSourceViewEvent }) => void;
+let reconnect: () => void;
 let frame: FrameRequestCallback | undefined;
 const event = (generation: string, sequence: string, kind: HostSourceViewEvent['kind'], extra: Partial<HostSourceViewEvent> = {}) => {
   emit({ data: { viewId: 'view', viewGeneration: generation, sequence, kind, ...extra } });
@@ -31,6 +34,7 @@ beforeEach(() => {
   mocks.refresh.mockResolvedValue(undefined);
   mocks.close.mockResolvedValue(undefined);
   mocks.on.mockImplementation((_topic, callback) => { emit = callback; return mocks.off; });
+  mocks.onReconnect.mockImplementation((listener) => { reconnect = listener; return mocks.offReconnect; });
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frame = callback; return 1; });
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
 });
@@ -471,6 +475,83 @@ describe('source views', () => {
     await expect(openSourceView('plugin', request)).rejects.toThrow('sync failed');
     expect(mocks.off).toHaveBeenCalledTimes(1);
     expect(mocks.close).toHaveBeenCalledWith('plugin', 'view');
+  });
+
+  it('reopens a mounted view after reconnect and waits out a full realm', async () => {
+    useTimers();
+    const view = await openSourceView('plugin', request);
+    const oldEvent = emit;
+    event('old', '1', 'snapshot', { records: [record('old')] });
+    event('old', '2', 'snapshotEnd', { status });
+    mocks.open
+      .mockRejectedValueOnce({ code: 'RESOURCE_LIMIT', title: 'Resource limit', message: 'No free window slot' })
+      .mockResolvedValueOnce({ viewId: 'new-view', topic: 'new-topic', mode: 'snapshotAndUpdates' });
+
+    reconnect();
+    expect(view.getSnapshot().readableGeneration).toBeUndefined();
+    oldEvent({ data: { viewId: 'view', viewGeneration: 'old', sequence: '3', kind: 'changes', upserts: [record('late')] } });
+    expect([...view.getSnapshot().records.keys()]).toEqual(['old']);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(mocks.open.mock.calls).toEqual([['plugin', request], ['plugin', request], ['plugin', request]]);
+    expect(mocks.sync.mock.calls).toEqual([['plugin', 'view'], ['plugin', 'new-view']]);
+    event('reopened', '1', 'snapshot', { viewId: 'new-view', records: [record('fresh')] });
+    event('reopened', '2', 'snapshotEnd', { viewId: 'new-view', status });
+    expect([...view.getSnapshot().records.keys()]).toEqual(['fresh']);
+    expect(view.getSnapshot().readableGeneration).toBe('reopened');
+
+    await view.refresh();
+    expect(mocks.refresh.mock.calls).toEqual([['plugin', 'new-view']]);
+    view.close();
+    expect(mocks.close.mock.calls).toEqual([['plugin', 'view'], ['plugin', 'new-view']]);
+    expect(mocks.offReconnect).toHaveBeenCalledOnce();
+  });
+
+  it('reopens a missing view when a manual refresh discovers its retirement', async () => {
+    const view = await openSourceView('plugin', request);
+    mocks.refresh.mockRejectedValueOnce({ code: 'NOT_FOUND', title: 'Not found', message: 'Source view not found.' });
+    mocks.open.mockResolvedValueOnce({ viewId: 'new-view', topic: 'new-topic', mode: 'snapshotAndUpdates' });
+
+    await view.refresh();
+    event('reopened', '1', 'snapshotEnd', { viewId: 'new-view', status });
+    expect(view.getSnapshot().readableGeneration).toBe('reopened');
+    view.close();
+  });
+
+  it('does not reuse rows or retry when the new socket is denied the source', async () => {
+    useTimers();
+    const view = await openSourceView('plugin', request);
+    event('old', '1', 'snapshot', { records: [record('protected')] });
+    event('old', '2', 'snapshotEnd', { status });
+    mocks.open.mockRejectedValueOnce({ code: 'FORBIDDEN', title: 'Access denied', message: 'Source denied' });
+
+    reconnect();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(view.getSnapshot().records.size).toBe(0);
+    expect(view.getSnapshot().status?.state).toBe('failed');
+    expect(view.getSnapshot().readableGeneration).toBeUndefined();
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+    view.close();
+  });
+
+  it('disposes replacement opens that finish after another reconnect or after close', async () => {
+    useTimers();
+    const view = await openSourceView('plugin', request);
+    type Opened = { viewId: string; topic: string; mode: 'snapshotAndUpdates' };
+    const first = Promise.withResolvers<Opened>();
+    const latest = Promise.withResolvers<Opened>();
+    mocks.open.mockReturnValueOnce(first.promise).mockReturnValueOnce(latest.promise);
+
+    reconnect();
+    reconnect();
+    first.resolve({ viewId: 'superseded', topic: 'superseded-topic', mode: 'snapshotAndUpdates' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.open).toHaveBeenCalledTimes(3);
+    view.close();
+    latest.resolve({ viewId: 'disposed', topic: 'disposed-topic', mode: 'snapshotAndUpdates' });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(mocks.sync.mock.calls).toEqual([['plugin', 'view']]);
+    expect(mocks.close.mock.calls).toEqual([['plugin', 'view'], ['plugin', 'superseded'], ['plugin', 'disposed']]);
   });
 
   describe('delivery coalescing', () => {

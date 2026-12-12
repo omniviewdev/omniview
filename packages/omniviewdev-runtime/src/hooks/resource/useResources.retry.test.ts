@@ -162,8 +162,9 @@ it.each([
       emit({ data: { ...boundary, kind: 'reset', reset: { reason: 'closed', message: 'Source closed' } } });
     }
     if (query === 'errored') {
-      // The query can read the closure before the source delivers its batched notification.
-      expect((await result.current.resources.refetch()).isError).toBe(true);
+      // A query fetch (not explicit Retry) can discover closure before the source notifies its listeners.
+      await client.refetchQueries({ queryKey: collectionKey, exact: true });
+      expect(client.getQueryState(collectionKey)?.status).toBe('error');
     }
   });
 

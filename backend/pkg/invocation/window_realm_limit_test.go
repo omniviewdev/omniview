@@ -26,7 +26,7 @@ func limitRealm(t *testing.T) (*WindowRealm, *pageSockets, *logtest.RecordingSin
 	t.Helper()
 	log, sink := recordingLogger()
 	sockets := newPageSockets()
-	realm := NewWindowRealm(nil, WithLogger(log), WithPageSweep(sockets.connected, stepped))
+	realm := NewWindowRealm(nil, WithLogger(log), WithPageSweep(sockets.window, stepped))
 	clock := time.Now()
 	realm.now = func() time.Time { return clock }
 	return realm, sockets, sink, &clock
@@ -94,14 +94,15 @@ func TestWindowRealmGivesTheLimitErrorToTheServicesThatAskForAScope(t *testing.T
 	require.ErrorIs(t, err, ErrWindowLimit)
 	require.Equal(t, "RESOURCE_LIMIT", appError(t, err).Code)
 
-	scope, err = realm.AdmitWindow(refusedPage(1))
+	first := sockets.window("page-1")
+	scope, err = realm.AdmitWindow(first)
 	require.NoError(t, err)
 	require.NotNil(t, scope)
 
 	// A window the realm closed is refused too, but it is not a limit: a closed page asks nothing more.
 	closed := refusedPage(1000)
-	sockets.connect(closed.client)
-	sockets.drop(refusedPage(1).client)
+	sockets.connect(closed)
+	sockets.drop("page-1")
 	realm.sweep()
 	realm.sweep()
 	scope, err = realm.AdmitWindow(closed)
@@ -200,7 +201,7 @@ func TestWindowRealmServesARefusedWindowOnceASlotIsFree(t *testing.T) {
 	realm, sockets, sink, _ := limitRealm(t)
 	fillRealm(t, realm, sockets)
 	late := refusedPage(maxRealmWindows + 1)
-	sockets.connect(late.client)
+	sockets.connect(late)
 	require.Error(t, admitAs(realm, late, allow))
 
 	sockets.drop(refusedPage(1).client)
@@ -227,9 +228,27 @@ func TestWindowRealmRefusesTheNextNativeWindowWithTheSameCode(t *testing.T) {
 
 func TestWindowRealmWithoutALoggerStillRefusesWithTheCode(t *testing.T) {
 	sockets := newPageSockets()
-	realm := NewWindowRealm(nil, WithPageSweep(sockets.connected, stepped))
+	realm := NewWindowRealm(nil, WithPageSweep(sockets.window, stepped))
 	fillRealm(t, realm, sockets)
 	require.Equal(t, "RESOURCE_LIMIT", appError(t, admitAs(realm, refusedPage(maxRealmWindows+1), allow)).Code)
+}
+
+func TestWindowRealmReplacedSocketReleasesItsSlotAtCapacity(t *testing.T) {
+	realm, sockets, retired := pageRealm(t, stepped)
+	first, firstScope := openPage(t, realm, sockets, 1)
+	for id := uint(2); id <= maxRealmWindows; id++ {
+		openPage(t, realm, sockets, id)
+	}
+	replacement := &pageWindow{realmWindow: realmWindow{id: maxRealmWindows + 1}, client: first.client}
+	sockets.connect(replacement)
+	_, err := realm.AdmitWindow(replacement)
+	require.ErrorIs(t, err, ErrWindowLimit)
+	realm.sweep()
+	require.Equal(t, []string{firstScope.Principal().Owner()}, retired.all())
+	scope, err := realm.AdmitWindow(replacement)
+	require.NoError(t, err, "the replacement gets its own scope after the old socket retires")
+	require.NotSame(t, firstScope, scope)
+	require.Equal(t, maxRealmWindows, scopeCount(realm))
 }
 
 func TestWindowRealmRacingRefusedWindowsLogOncePerWindow(t *testing.T) {
@@ -326,7 +345,7 @@ func TestWindowRealmSubscribersRunAfterTheSourceOwnerIsRetired(t *testing.T) {
 		mu.Unlock()
 	}
 	sockets := newPageSockets()
-	realm := NewWindowRealm(func(string) { note("owner") }, WithPageSweep(sockets.connected, stepped))
+	realm := NewWindowRealm(func(string) { note("owner") }, WithPageSweep(sockets.window, stepped))
 	realm.OnRetire(func(WindowIdentity) { note("subscriber") })
 	window, _ := openPage(t, realm, sockets, 1)
 	sockets.drop(window.client)

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -111,6 +112,10 @@ type Controller interface {
 	GuardObservedReference(context.Context, string, string, resource.AccessRoute, resource.ResourceReference) (func(context.Context) error, error)
 	// SetDerived installs the derived-metadata store every source session feeds. Native composition only.
 	SetDerived(*derived.Engine)
+	// ConfigureEstateInventory installs the shared native inventory worker at startup.
+	ConfigureEstateInventory(EstateInventoryPolicy, ...EstateInventoryOptions) *EstateInventory
+	ConfigureEstateSearch(*os.File, EstateSearchOptions) error
+	CloseEstateSearch() error
 }
 
 // pluginState holds per-plugin runtime state.
@@ -194,11 +199,12 @@ type controller struct {
 	autoConnectMu       sync.Mutex
 	autoConnectAttempts map[string]string
 
-	sources   *sourceCoordinator
-	boundary  *invocation.Boundary
-	actions   *actionRegistry
-	finite    finiteState
-	inventory inventorySubscriptions
+	sources         *sourceCoordinator
+	boundary        *invocation.Boundary
+	actions         *actionRegistry
+	finite          finiteState
+	inventory       inventorySubscriptions
+	estateInventory atomic.Pointer[EstateInventory]
 
 	searchObservations observedSearchStore
 
@@ -308,6 +314,7 @@ func (c *controller) ServiceStartup(_ context.Context, _ application.ServiceOpti
 
 // ServiceShutdown is called by the Wails v3 runtime when the application shuts down.
 func (c *controller) ServiceShutdown() error {
+	c.estateInventory.Load().Close()
 	c.actions.stopAll()
 	c.scopeWatches.stopAll()
 	c.lastKnown.shutdown()
@@ -1163,7 +1170,7 @@ func (c *controller) ScopeValues(ctx context.Context, pluginID string, route res
 		attribute.String("connection_id", route.Connection),
 	)
 	defer end(&retErr)
-	ctx, err := c.admit(ctx, "resource.ScopeValues", invocation.Target{Provider: pluginID, Connection: route.Connection, Scope: map[string]string{"dimension": dimension}})
+	ctx, err := c.admit(ctx, "resource.ScopeValues", scopeValuesInvocationTarget(pluginID, route, dimension))
 	if err != nil {
 		return nil, err
 	}
@@ -1181,6 +1188,17 @@ func (c *controller) ScopeValues(ctx context.Context, pluginID string, route res
 	if err != nil {
 		return nil, err
 	}
+	return c.readScopeValues(ctx, pluginID, route, dimension, browser, generation, catalog)
+}
+
+func scopeValuesInvocationTarget(pluginID string, route resource.AccessRoute, dimension string) invocation.Target {
+	var target invocation.Target
+	target.Provider, target.Connection = pluginID, route.Connection
+	target.Scope = map[string]string{"dimension": dimension}
+	return target
+}
+
+func (c *controller) readScopeValues(ctx context.Context, pluginID string, route resource.AccessRoute, dimension string, browser resource.ScopeValuesProvider, generation *pluginState, catalog resource.Catalog) ([]string, error) {
 	if !declaresScopeDimension(catalog, dimension) {
 		return nil, resource.NewError("UNSUPPORTED", "Scope discovery dimension is not declared on this route.")
 	}
