@@ -26,6 +26,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -83,7 +84,7 @@ const (
 	connectionAdmissionTimeout = 30 * time.Second
 	// featureReadyTimeout bounds feature discovery during plugin startup.
 	featureReadyTimeout = 10 * time.Second
-	// streamChannelBuffer is the buffer size of action event and connection streams.
+	// streamChannelBuffer is the buffer size of connection streams.
 	streamChannelBuffer = 16
 )
 
@@ -169,6 +170,7 @@ func (s *pluginState) closeSource(provider ResourceProvider) error {
 
 // controller manages resource plugins on the engine side.
 type controller struct {
+	*actions.Hub
 	app              *application.App
 	logger           logging.Logger
 	settingsProvider pkgsettings.Provider
@@ -176,7 +178,7 @@ type controller struct {
 
 	// lifecycleMu fences admission against the entire previous generation's
 	// retirement. Take it before subordinate state locks; never hold pluginsMu
-	// across cancellation, delivery retirement, or registry/graph cleanup.
+	// across cancellation, action delivery retirement, or graph cleanup.
 	lifecycleMu sync.Mutex
 	pluginsMu   sync.RWMutex
 	plugins     map[string]*pluginState
@@ -209,7 +211,7 @@ type controller struct {
 
 	sources         *sourceCoordinator
 	boundary        *invocation.Boundary
-	actions         *actionRegistry
+	actionWarmups   chan struct{}
 	finite          finiteState
 	inventory       inventorySubscriptions
 	estateInventory atomic.Pointer[EstateInventory]
@@ -280,7 +282,7 @@ func NewController(
 		autoConnectMu:       sync.Mutex{},
 		autoConnectAttempts: make(map[string]string),
 		boundary:            boundary,
-		actions:             newActionRegistry(),
+		actionWarmups:       make(chan struct{}, actionWarmupWorkers),
 		onCrashCallback:     nil,
 		pluginStoreFn:       pluginStoreFn,
 		lastKnown:           newLastKnownMetadata(logger.Named("ResourceController"), pluginStoreFn),
@@ -292,7 +294,9 @@ func NewController(
 	})
 	c.sources = newSourceCoordinator(c)
 	c.scopeWatches = newScopeValuesWatches(c)
-	c.actions.emit = func(id string, snapshot ActionSnapshot) { c.emitter.Emit("action/stream/"+id, snapshot) }
+	c.Hub = actions.New(actionHost{c}, func(id string, _ actions.ActionSnapshot) {
+		c.emitter.Emit("action/stream/" + id)
+	})
 	return c
 }
 
@@ -323,7 +327,8 @@ func (c *controller) ServiceStartup(_ context.Context, _ application.ServiceOpti
 // ServiceShutdown is called by the Wails v3 runtime when the application shuts down.
 func (c *controller) ServiceShutdown() error {
 	c.estateInventory.Load().Close()
-	c.actions.stopAll()
+	c.Runs().StopAll()
+	c.Registry().Clear()
 	c.scopeWatches.stopAll()
 	c.lastKnown.shutdown()
 	c.visualDemand.stop()
@@ -380,8 +385,7 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	// A plugin that starts has its names read before its connections are listed.
 	c.names.start(pluginID)
 	c.lifecycleMu.Lock()
-	c.actions.stopPlugin(pluginID)
-	c.actions.startPlugin(pluginID)
+	c.Runs().StopPlugin(pluginID)
 
 	watchCtx, watchCancel := context.WithCancel(context.Background())
 
@@ -407,6 +411,8 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	}
 	c.plugins[pluginID] = state
 	c.pluginsMu.Unlock()
+	c.Registry().Invalidate(pluginID, "")
+	c.Runs().StartPlugin(pluginID)
 	c.sources.invalidate(pluginID, "")
 	defer func() {
 		if retErr == nil {
@@ -440,7 +446,8 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 		if !owned {
 			return
 		}
-		c.actions.stopPlugin(pluginID)
+		c.Runs().StopPlugin(pluginID)
+		c.Registry().Invalidate(pluginID, "")
 		c.clearAutoConnectAttempts(pluginID)
 		c.sources.invalidate(pluginID, "")
 		c.pluginsMu.Lock()
@@ -517,7 +524,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	logger.Debugw(context.Background(), "OnPluginStop")
 	c.lifecycleMu.Lock()
 	defer c.lifecycleMu.Unlock()
-	c.actions.stopPlugin(pluginID)
+	c.Runs().StopPlugin(pluginID)
 	// What the ingest wrote of the plugin's connections is reset as stopped, before the plugin's sources are invalidated.
 	c.graphIngest.Load().pluginStopped(pluginID)
 
@@ -541,6 +548,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 		stopped.provider = nil
 	}
 	c.pluginsMu.Unlock()
+	c.Registry().Invalidate(pluginID, "")
 	c.sources.invalidate(pluginID, "")
 
 	c.connsMu.Lock()

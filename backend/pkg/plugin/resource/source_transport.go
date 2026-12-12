@@ -37,7 +37,8 @@ func (c *controller) retireFatalSourceTransport(pluginID string, expected *plugi
 
 	expected.cancel()
 	c.retireMetadata(pluginID, expected)
-	c.actions.stopPlugin(pluginID)
+	c.Runs().StopPlugin(pluginID)
+	c.Registry().Invalidate(pluginID, "")
 	c.sources.invalidate(pluginID, "")
 	c.clearAutoConnectAttempts(pluginID)
 	c.lifecycleMu.Unlock()

@@ -49,20 +49,23 @@ func TestProviderDenialThroughRealGRPCDoesNotObserveResult(t *testing.T) {
 
 func TestDeniedNativeReadyOpenCreatesNoHandle(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
-	provider := &mockProvider{CatalogFunc: lifecycleTestCatalog("opaque")}
+	provider := startOperationProvider(t, ctrl)
 	provider.StreamActionFunc = func(context.Context, resource.ActionRequest, chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
 		return &resource.ResourceOperationError{Code: "FORBIDDEN", Title: "private", Message: "private"}
 	}
 	registerMockPlugin(ctrl, "container", setupGRPCProvider(t, provider))
 	id, err := ctrl.StreamAction(testInvocationContext(), "container", admittedActionRequest(t, ctrl, "container", "conn", "opaque", "start"))
-	if err == nil || id != "" || actionCount(ctrl.actions) != 0 {
-		t.Fatalf("denied open left handle: id=%q err=%v count=%d", id, err, actionCount(ctrl.actions))
+	if err == nil || id != "" || ctrl.Hub.Runs().Count() != 0 {
+		t.Fatalf("denied open left handle: id=%q err=%v count=%d", id, err, ctrl.Hub.Runs().Count())
+	}
+	if requireAppError(t, err).Code != "FORBIDDEN" {
+		t.Fatalf("native denial lost through transport: %v", err)
 	}
 }
 
 func TestReadyFastTerminalIsReconciledAndForeignOwnerCannotAttach(t *testing.T) {
 	ctrl, emitter := newTestControllerWithEmitter(t)
-	provider := &mockProvider{CatalogFunc: lifecycleTestCatalog("opaque")}
+	provider := startOperationProvider(t, ctrl)
 	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, ch chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
 		for _, ev := range []sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{
 			{Type: sdkaction.EventReady},
@@ -111,7 +114,7 @@ func TestReadyFastTerminalIsReconciledAndForeignOwnerCannotAttach(t *testing.T) 
 	if err := ctrl.CancelStreamAction(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	if actionCount(ctrl.actions) != 0 {
+	if ctrl.Hub.Runs().Count() != 0 {
 		t.Fatal("owning close leaked handle")
 	}
 }
@@ -173,7 +176,7 @@ func TestResourceDiscoveryTransportFailureIsNotEmptySuccess(t *testing.T) {
 func TestOpenCancellationBeforeReadyLeavesNoHandle(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	started := make(chan struct{})
-	provider := &mockProvider{CatalogFunc: lifecycleTestCatalog("opaque")}
+	provider := startOperationProvider(t, ctrl)
 	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, _ chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
 		close(started)
 		<-ctx.Done()
@@ -182,11 +185,20 @@ func TestOpenCancellationBeforeReadyLeavesNoHandle(t *testing.T) {
 	registerMockPlugin(ctrl, "flat", setupGRPCProvider(t, provider))
 	ctx, cancel := context.WithCancel(testInvocationContext())
 	result := make(chan error, 1)
+	request := admittedActionRequest(t, ctrl, "flat", "route", "opaque", "start")
 	go func() {
-		_, err := ctrl.StreamAction(ctx, "flat", admittedActionRequest(t, ctrl, "flat", "route", "opaque", "start"))
+		_, err := ctrl.StreamAction(ctx, "flat", request)
 		result <- err
 	}()
-	<-started
+	select {
+	case <-started:
+	case err := <-result:
+		cancel()
+		t.Fatalf("open returned before reaching native stream: %v", err)
+	case <-time.After(time.Second):
+		cancel()
+		t.Fatal("open did not reach native stream")
+	}
 	cancel()
 	select {
 	case err := <-result:
@@ -196,7 +208,7 @@ func TestOpenCancellationBeforeReadyLeavesNoHandle(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("pending open did not cancel")
 	}
-	if actionCount(ctrl.actions) != 0 {
+	if ctrl.Hub.Runs().Count() != 0 {
 		t.Fatal("canceled open left pending or public state")
 	}
 }
@@ -204,7 +216,7 @@ func TestOpenCancellationBeforeReadyLeavesNoHandle(t *testing.T) {
 func TestAcceptedProducerSurvivesCompletedOpenRequestCancellation(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	stopped := make(chan struct{})
-	provider := &mockProvider{CatalogFunc: lifecycleTestCatalog("opaque")}
+	provider := startOperationProvider(t, ctrl)
 	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, events chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
 		events <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventReady}
 		<-ctx.Done()
@@ -235,6 +247,17 @@ func TestAcceptedProducerSurvivesCompletedOpenRequestCancellation(t *testing.T) 
 	case <-stopped:
 	case <-time.After(time.Second):
 		t.Fatal("owning cancellation did not reach native stream")
+	}
+}
+
+func startOperationProvider(t *testing.T, ctrl *controller) *mockProvider {
+	t.Helper()
+	newTestActionRecorder(t, ctrl)
+	return &mockProvider{
+		CatalogFunc: lifecycleTestCatalog("opaque"),
+		GetActionsFunc: advertiseTestActions(sdkaction.Descriptor{
+			ID: "start", Label: "Start", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Streaming: true,
+		}),
 	}
 }
 

@@ -9,16 +9,17 @@ import (
 
 var errAuthorityCatalogConflict = resourcev2.NewError(scopeCodeResetRequired, "Resource authority was updated by another operation.")
 
-func (c *controller) catalogResolverFor(ctx context.Context, pluginID string, admission catalogAdmission, expected *observedSearchCatalog) (*AuthorityResolver, bool, error) {
+func (c *controller) catalogResolverFor(ctx context.Context, pluginID string, admission catalogAdmission, expected *observedSearchCatalog) (*AuthorityResolver, bool, bool, error) {
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	state, err := c.catalogStateLocked(ctx, pluginID, admission, expected)
 	if err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
+	_, hasActions := admission.generation.provider.(resourcev2.ActionCatalog)
 	c.finite.mu.Lock()
 	defer c.finite.mu.Unlock()
-	return c.catalogAuthorityResolverLocked(pluginID), state.active == "", nil
+	return c.catalogAuthorityResolverLocked(pluginID), state.active == "", hasActions, nil
 }
 
 func catalogRestartNeedsRetirement(ctx context.Context, resolver *AuthorityResolver, route *authorityRoute, background bool) (bool, error) {
@@ -53,15 +54,22 @@ func lockCatalogAuthority(ctx context.Context, mu *authorityMutex, background bo
 	return nil
 }
 
+type catalogAuthorityCommit struct {
+	admission        catalogAdmission
+	stamp            observedSearchCatalog
+	authorityChanges *uint64
+	background       bool
+	input            catalogActionInput
+}
+
 // Plan against the last durable snapshot without holding the route's writer
 // lock. Even an unchanged plan must validate that snapshot at the commit fence.
-func (c *controller) commitCatalogAuthorities(ctx context.Context, resolver *AuthorityResolver, route *authorityRoute, catalog resourcev2.Catalog, admission catalogAdmission, stamp observedSearchCatalog, background bool) (catalogAuthoritySet, error) {
-	guard := func() error { return c.guardCatalogAuthority(ctx, route.key.plugin, admission, stamp) }
+func (c *controller) commitCatalogAuthorities(ctx context.Context, resolver *AuthorityResolver, route *authorityRoute, catalog resourcev2.Catalog, commit catalogAuthorityCommit) (catalogAuthoritySet, error) {
 	for {
-		if err := guard(); err != nil {
+		if _, err := c.catalogCommitState(ctx, route.key.plugin, commit, false); err != nil {
 			return catalogAuthoritySet{}, err
 		}
-		base, err := catalogAuthoritySnapshot(ctx, resolver, route, background)
+		base, err := catalogAuthoritySnapshot(ctx, resolver, route, commit.background)
 		if err != nil {
 			return catalogAuthoritySet{}, err
 		}
@@ -69,14 +77,17 @@ func (c *controller) commitCatalogAuthorities(ctx context.Context, resolver *Aut
 		if err != nil {
 			return catalogAuthoritySet{}, err
 		}
-		snapshot, err := c.commitRouteAuthorities(ctx, resolver, route, base, bindings, guard, background)
-		if !background && errors.Is(err, errAuthorityCatalogConflict) {
+		snapshot, state, err := c.commitRouteAuthorities(ctx, resolver, route, base, bindings, commit)
+		if !commit.background && errors.Is(err, errAuthorityCatalogConflict) {
 			continue // Rebase a same-route conflict without another provider request.
 		}
 		if err != nil {
 			return catalogAuthoritySet{}, err
 		}
-		return catalogAuthoritySet{byType: byType, stamp: stamp, publication: snapshot.publication}, nil
+		return catalogAuthoritySet{
+			byType: byType, stamp: commit.stamp, binding: state.active,
+			authorityChanges: state.authorityChanges, publication: snapshot.publication, actionCurrent: state.actionInputCurrent(commit.input),
+		}, nil
 	}
 }
 
@@ -91,31 +102,27 @@ func catalogAuthoritySnapshot(ctx context.Context, resolver *AuthorityResolver, 
 	return resolver.loadRouteLocked(route)
 }
 
-func (c *controller) commitRouteAuthorities(ctx context.Context, resolver *AuthorityResolver, route *authorityRoute, base *authoritySnapshot, bindings map[authorityType]authorityBinding, guard func() error, background bool) (*authoritySnapshot, error) {
-	check := func() error {
-		if route.published.Load() != base {
-			return errAuthorityCatalogConflict
-		}
-		return guard()
-	}
+func (c *controller) commitRouteAuthorities(ctx context.Context, resolver *AuthorityResolver, route *authorityRoute, base *authoritySnapshot, bindings map[authorityType]authorityBinding, commit catalogAuthorityCommit) (*authoritySnapshot, catalogBindingState, error) {
+	var empty catalogBindingState
 	if bindings == nil {
-		// A writer can be past rename but not yet durable. Do not admit the
-		// pre-rename snapshot once that writer has taken the commit fence.
-		if err := lockCatalogAuthority(ctx, &route.catalogCommitMu, background); err != nil {
-			return nil, err
+		return c.confirmUnchangedRouteAuthorities(ctx, route, base, commit)
+	}
+	if commit.background && c.calls.busy(route.key.plugin) {
+		c.retireUncommittedActionProof(ctx, route, base, commit)
+		return nil, empty, errAuthorityCatalogConflict
+	}
+	if err := lockCatalogAuthority(ctx, &route.mu, commit.background); err != nil {
+		if errors.Is(err, errAuthorityCatalogConflict) {
+			c.retireUncommittedActionProof(ctx, route, base, commit)
 		}
-		defer route.catalogCommitMu.Unlock()
-		return base, check()
-	}
-	if background && c.calls.busy(route.key.plugin) {
-		return nil, errAuthorityCatalogConflict
-	}
-	if err := lockCatalogAuthority(ctx, &route.mu, background); err != nil {
-		return nil, err
+		return nil, empty, err
 	}
 	defer route.mu.Unlock()
-	if err := check(); err != nil {
-		return nil, err
+	if route.published.Load() != base {
+		return nil, empty, errAuthorityCatalogConflict
+	}
+	if err := c.beginCatalogAuthorityWrite(ctx, route.key.plugin, commit); err != nil {
+		return nil, empty, err
 	}
 	fenced := false
 	defer func() {
@@ -124,22 +131,112 @@ func (c *controller) commitRouteAuthorities(ctx context.Context, resolver *Autho
 		}
 	}()
 	snapshot, err := resolver.persistRouteLocked(route, bindings, func(mutate func() error) error {
-		// Staging does not fence observation. Once the namespace mutation
-		// starts, keep the route stamp stable through sync and publication.
-		if err := lockCatalogAuthority(ctx, &route.catalogCommitMu, background); err != nil {
+		// Staging does not fence native observation. Once the namespace
+		// mutation starts, keep the route stamp stable through publication.
+		if err := lockCatalogAuthority(ctx, &route.catalogCommitMu, commit.background); err != nil {
 			return err
 		}
 		fenced = true
-		if background && c.calls.busy(route.key.plugin) {
+		if commit.background && c.calls.busy(route.key.plugin) {
 			return errAuthorityCatalogConflict
 		}
-		if err := guard(); err != nil {
+		if _, err := c.catalogCommitState(ctx, route.key.plugin, commit, true); err != nil {
 			return err
 		}
 		return mutate()
 	})
+	state := c.finishCatalogAuthorityWrite(ctx, route.key.plugin, commit, err == nil)
 	if err != nil {
-		return nil, err
+		return nil, empty, err
 	}
-	return snapshot, guard()
+	return snapshot, state, c.guardCatalogAuthority(ctx, route.key.plugin, commit.admission, commit.stamp)
+}
+
+func (c *controller) confirmUnchangedRouteAuthorities(ctx context.Context, route *authorityRoute, base *authoritySnapshot, commit catalogAuthorityCommit) (*authoritySnapshot, catalogBindingState, error) {
+	// A writer can be past rename but not yet durable. Do not admit the
+	// pre-rename snapshot once that writer has taken the commit fence.
+	var empty catalogBindingState
+	if err := lockCatalogAuthority(ctx, &route.catalogCommitMu, commit.background); err != nil {
+		return nil, empty, err
+	}
+	defer route.catalogCommitMu.Unlock()
+	if route.published.Load() != base {
+		return nil, empty, errAuthorityCatalogConflict
+	}
+	state, err := c.catalogCommitState(ctx, route.key.plugin, commit, false)
+	if err != nil || commit.input.revision == "" || state.authorityWriting || state.actionInputCurrent(commit.input) {
+		return base, state, err
+	}
+	state, err = c.admitUnchangedActionInput(ctx, route.key.plugin, commit)
+	return base, state, err
+}
+
+func (c *controller) admitUnchangedActionInput(ctx context.Context, plugin string, commit catalogAuthorityCommit) (catalogBindingState, error) {
+	c.pluginsMu.Lock()
+	defer c.pluginsMu.Unlock()
+	state, err := c.catalogCommitStateLocked(ctx, plugin, commit, false)
+	if err == nil && !state.authorityWriting && !state.actionInputCurrent(commit.input) {
+		state.admitActionInput(commit.input)
+		state.authorityChanges++
+		commit.admission.generation.catalogBindings[commit.admission.epoch.Connection] = state
+	}
+	return state, err
+}
+
+func (c *controller) catalogCommitState(ctx context.Context, plugin string, commit catalogAuthorityCommit, ownWrite bool) (catalogBindingState, error) {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	return c.catalogCommitStateLocked(ctx, plugin, commit, ownWrite)
+}
+
+func (c *controller) catalogCommitStateLocked(ctx context.Context, plugin string, commit catalogAuthorityCommit, ownWrite bool) (catalogBindingState, error) {
+	state, err := c.catalogStateLocked(ctx, plugin, commit.admission, &commit.stamp)
+	if err == nil {
+		err = state.checkActionAuthority(commit.authorityChanges, ownWrite)
+	}
+	return state, err
+}
+
+// Only the route writer can begin/end this fence. Ordinary catalog observations
+// can still proceed during staging; action proofs cannot cross a pending write.
+func (c *controller) beginCatalogAuthorityWrite(ctx context.Context, plugin string, commit catalogAuthorityCommit) error {
+	c.pluginsMu.Lock()
+	defer c.pluginsMu.Unlock()
+	state, err := c.catalogCommitStateLocked(ctx, plugin, commit, false)
+	if err != nil {
+		return err
+	}
+	state.authorityWriting = true
+	commit.admission.generation.catalogBindings[commit.admission.epoch.Connection] = state
+	return nil
+}
+
+// A background observer must not wait for a writer, but its valid catalog
+// already disproves the old action evidence when the planned bindings differ.
+func (c *controller) retireUncommittedActionProof(ctx context.Context, route *authorityRoute, base *authoritySnapshot, commit catalogAuthorityCommit) {
+	c.pluginsMu.Lock()
+	defer c.pluginsMu.Unlock()
+	state, err := c.catalogStateLocked(ctx, route.key.plugin, commit.admission, &commit.stamp)
+	if err != nil || state.authorityWriting || route.published.Load() != base {
+		return
+	}
+	state.authorityChanges++
+	commit.admission.generation.catalogBindings[route.key.connection] = state
+}
+
+func (c *controller) finishCatalogAuthorityWrite(ctx context.Context, plugin string, commit catalogAuthorityCommit, succeeded bool) catalogBindingState {
+	c.pluginsMu.Lock()
+	defer c.pluginsMu.Unlock()
+	admission := commit.admission
+	state := admission.generation.catalogBindings[admission.epoch.Connection]
+	if succeeded && commit.input.revision != "" {
+		if _, err := c.catalogCommitStateLocked(ctx, plugin, commit, true); err == nil {
+			state.admitActionInput(commit.input)
+		}
+	}
+	state.authorityWriting = false
+	// A failed write doesn't prove the previous binding is safe to reuse.
+	state.authorityChanges++
+	admission.generation.catalogBindings[admission.epoch.Connection] = state
+	return state
 }

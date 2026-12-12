@@ -64,7 +64,7 @@ func newSinkController(t *testing.T) (*controller, *recordingEmitter, *logtest.R
 	ctrl, ok := NewController(logger, nil, appstate.NewTestService(t).PluginStore, nil).(*controller)
 	require.True(t, ok, "NewController returns the resource controller")
 	ctrl.emitter = emitter
-	t.Cleanup(ctrl.actions.stopAll)
+	t.Cleanup(ctrl.Hub.Runs().StopAll)
 	t.Cleanup(func() {
 		ctrl.pluginsMu.Lock()
 		defer ctrl.pluginsMu.Unlock()
@@ -426,22 +426,23 @@ func TestProviderSentenceInAnAutoConnectFailureReachesNoUngatedSink(t *testing.T
 // failingAction serves a provider whose action is advertised on a lane and fails with a typed
 // error carrying sinkHostile: the finite lane fails at once, the streaming lane after its
 // stream is ready (a failure before that is the call's own error, which finishResource gates).
-func failingAction(t *testing.T, streaming bool) (*controller, *recordingEmitter, *logtest.RecordingSink, resourcev2.ActionRequest) {
+func failingAction(t *testing.T, descriptor sdkaction.Descriptor, release <-chan struct{}) (*controller, *recordingEmitter, *logtest.RecordingSink, resourcev2.ActionRequest) {
 	t.Helper()
 	ctrl, emitter, sink := newSinkController(t)
-	descriptor := sdkaction.Descriptor{ID: "inspect", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: streaming}
 	fail := providerFailure("NOT_FOUND", sinkHostile)
 	provider := failingProvider(fail)
-	provider.GetActionsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
-		return []sdkaction.Descriptor{descriptor}, nil
-	}
-	provider.StreamActionFunc = func(_ context.Context, _ resourcev2.ActionRequest, events chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
+	provider.GetActionsFunc = advertiseTestActions(descriptor)
+	provider.StreamActionFunc = func(ctx context.Context, _ resourcev2.ActionRequest, events chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 		events <- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventReady}
-		time.Sleep(100 * time.Millisecond) // the observer is attached before the stream fails
-		return fail()
+		select {
+		case <-release:
+			return fail()
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	registerMockPlugin(ctrl, "p1", setupGRPCProvider(t, provider))
-	request := admittedActionRequest(t, ctrl, "p1", "conn-1", "native::Pod", "inspect")
+	request := admittedActionRequest(t, ctrl, "p1", "conn-1", "native::Pod", descriptor.ID)
 	request.ExpectedDescriptor = &descriptor
 	return ctrl, emitter, sink, request
 }
@@ -492,13 +493,18 @@ func TestProviderSentenceInAnActivityOutcomeReachesNoUngatedSink(t *testing.T) {
 		"an activity on the streaming lane": {streaming: true, code: "NOT_FOUND", detail: "The requested resource was not found."},
 	} {
 		t.Run(name, func(t *testing.T) {
-			ctrl, emitter, sink, request := failingAction(t, lane.streaming)
+			release := make(chan struct{})
+			ctrl, emitter, sink, request := failingAction(t, sdkaction.Descriptor{
+				ID: "update", Label: "Update", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Streaming: lane.streaming,
+			}, release)
+			activities := newTestActionRecorder(t, ctrl)
 			outcome := newObservedOutcome()
 			_, start, err := ctrl.PrepareActivityAction(testInvocationContext(), "p1", request, outcome.observe)
 			require.NoError(t, err)
 			if start != nil {
 				start()
 			}
+			close(release)
 
 			select {
 			case snapshot := <-outcome.terminal:
@@ -510,27 +516,38 @@ func TestProviderSentenceInAnActivityOutcomeReachesNoUngatedSink(t *testing.T) {
 				t.Fatal("the action reported no outcome")
 			}
 			for _, snapshot := range outcome.snapshots() {
-				require.False(t, ungated(snapshot), "the activity record carries the provider's sentence: %s", snapshot)
+				require.False(t, ungated(snapshot), "the activity snapshot carries the provider's sentence: %s", snapshot)
 			}
+			records := activities.Snapshot().Records
+			require.Len(t, records, 1)
+			require.NotNil(t, records[0].Task)
+			require.Equal(t, string(sdkaction.OutcomeFailed), records[0].Task.State)
+			require.Equal(t, lane.detail, records[0].Presentation.Details)
+			encoded, err := json.Marshal(records[0])
+			require.NoError(t, err)
+			require.False(t, ungated(string(encoded)), "the activity record carries the provider's sentence: %s", encoded)
 			require.Empty(t, ungatedSinks(emitter, sink), "the provider's sentence reached these sinks without the gate")
 		})
 	}
 }
 
-// The Wails action stream reports a stream that fails after it is ready as an event of its own,
-// with the error the gate words.
+// The Wails notification carries no failure data. The owner fetches the gated
+// error in the terminal snapshot.
 func TestProviderSentenceInTheActionStreamReachesNoUngatedSink(t *testing.T) {
-	ctrl, emitter, sink, request := failingAction(t, true)
-	id, err := ctrl.StreamAction(testInvocationContext(), "p1", request)
+	release := make(chan struct{})
+	ctrl, emitter, sink, request := failingAction(t, sdkaction.Descriptor{
+		ID: "inspect", Label: "Inspect", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true,
+	}, release)
+	ctx := testInvocationContext()
+	id, err := ctrl.StreamAction(ctx, "p1", request)
 	require.NoError(t, err)
-	_, err = ctrl.AttachStreamAction(testInvocationContext(), id)
+	_, err = ctrl.AttachStreamAction(ctx, id)
 	require.NoError(t, err)
+	close(release)
 
-	data := emitter.WaitForEvent(t, "action/stream/"+id, 15*time.Second).Data
-
-	require.NotEmpty(t, data)
-	event, ok := data[0].(ActionSnapshot)
-	require.True(t, ok, "the event carries an ActionSnapshot")
+	require.Empty(t, emitter.WaitForEvent(t, "action/stream/"+id, 15*time.Second).Data)
+	event, err := ctrl.AttachStreamAction(ctx, id)
+	require.NoError(t, err)
 	require.True(t, event.Terminal)
 	require.Equal(t, sdkaction.EventError, event.Event.Type)
 	require.NotNil(t, event.Event.Error)

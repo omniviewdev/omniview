@@ -9,7 +9,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/telemetry"
-	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -572,63 +571,4 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 	// Plugin facts reach windows as visuals through views, never as record content.
 	record.Derived = nil
 	return record, nil
-}
-
-func (c *controller) Action(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (_result resourcev2.Value, retErr error) {
-	ctx, diagnostic := c.beginActionDiagnostic(ctx, "resource.Action", pluginID, request)
-	defer func() { diagnostic.finish(ctx, "completion", retErr) }()
-	target := actionTarget(pluginID, request)
-	ctx, err := c.admit(ctx, "resource.Action", target)
-	if err != nil {
-		return _result, err
-	}
-	defer finishResource(ctx, &retErr)
-	if validationErr := validateHostActionRequest(request); validationErr != nil {
-		return _result, validationErr
-	}
-	provider, generation, ctx, cleanup, err := c.operationGeneration(ctx, pluginID, request.Route)
-	if err != nil {
-		return _result, err
-	}
-	defer cleanup()
-	actioner, ok := provider.(resourcev2.Actioner)
-	if !ok {
-		return _result, resourcev2.NewError("UNSUPPORTED", "Action is not supported.")
-	}
-	authority, canonicalProvider := actionIdentity(request)
-	ctx, descriptor, err := c.admitOperationCatalog(ctx, pluginID, provider, generation, request.Route, authority, canonicalProvider, request)
-	if err != nil {
-		return _result, err
-	}
-	actionDescriptor, err := resourcev2.ResolveActionDescriptor(ctx, provider, request, false)
-	if err != nil {
-		return _result, err
-	}
-	request.ExpectedDescriptor = actionDescriptor
-	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
-		return _result, err
-	}
-	return c.executePreparedAction(ctx, pluginID, request, generation, descriptor, actionDescriptor, actioner)
-}
-
-func (c *controller) executePreparedAction(ctx context.Context, pluginID string, request resourcev2.ActionRequest, generation *pluginState, descriptor resourcev2.ResourceType, actionDescriptor *sdkaction.Descriptor, actioner resourcev2.Actioner) (resourcev2.Value, error) {
-	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
-		return resourcev2.Value{}, err
-	}
-	value, err := actioner.Action(ctx, request)
-	if err != nil {
-		return resourcev2.Value{}, err
-	}
-	if err := resourcev2.ValidateOperationResult(request, value, descriptor); err != nil {
-		return resourcev2.Value{}, err
-	}
-	if actionDescriptor != nil {
-		if err := resourcev2.ValidateActionOutput(*actionDescriptor, value); err != nil {
-			return resourcev2.Value{}, err
-		}
-	}
-	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
-		return resourcev2.Value{}, err
-	}
-	return value, nil
 }

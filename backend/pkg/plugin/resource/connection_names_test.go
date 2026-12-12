@@ -209,7 +209,7 @@ func newLoggedController(t *testing.T) (*controller, *logtest.RecordingSink) {
 	ctrl, ok := NewController(logger, nil, svc.PluginStore, nil).(*controller)
 	require.True(t, ok)
 	ctrl.emitter = newRecordingEmitter()
-	t.Cleanup(ctrl.actions.stopAll)
+	t.Cleanup(ctrl.Hub.Runs().StopAll)
 	t.Cleanup(ctrl.lastKnown.close)
 	return ctrl, sink
 }

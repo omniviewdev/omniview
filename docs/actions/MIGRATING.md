@@ -1,6 +1,10 @@
-# Migrate plugin actions to SDK v0.37.0
+# Migrate plugin actions
 
-P1 is a coordinated break from v0.36.0. Rebuild the plugin against the released [Omniview Plugin SDK v0.37.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.37.0) and use a host built for the same contracts. There are no aliases for the old Go types or defaults for missing effects. The SDK release does not imply a compatible desktop release.
+For the current SDK pin, see [P2: prepared dispatch in v0.38.0](#p2-prepared-dispatch-in-v0380).
+
+## P1: the v0.37.0 break
+
+P1 moved plugins from v0.36.0 to [Omniview Plugin SDK v0.37.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.37.0). Use a host built for the same contracts. There are no aliases for the old Go types or defaults for missing effects. The SDK release does not imply a compatible desktop release.
 
 ## Move resource descriptors and events
 
@@ -136,3 +140,13 @@ In `/ui/v2`, action schema `minimum`, `maximum`, and `minLength` are exact JSON 
 | Curated UI runtime | `@omniviewdev/runtime/ui/v2` |
 
 Resource descriptors still travel as JSON inside protobuf. The new descriptor semantics are incompatible despite that unchanged envelope. Tools v3 carries strict descriptor JSON and checks the expected descriptor digest before dispatch. Verify matching host and plugin builds together, and verify that mismatched resource and tools versions are rejected. A successful SDK handshake alone does not establish compatibility.
+
+## P2: prepared dispatch in v0.38.0
+
+Update the host and plugin SDK pin to [v0.38.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.38.0). The P1 descriptor types, resource wire `4`, tools contract `3`, and curated UI runtime `/ui/v2` are unchanged. Existing controller registrations and typed event handlers do not need new callbacks to opt in. Advertise the exact descriptor for the route and type in public discovery, and keep it consistent with the registration that serves the exact scope. A private scoped registration or matching ID cannot stand in for public descriptor membership.
+
+Most callers keep using ordinary `Action` or `StreamAction`, which still discover. Go transport consumers that already retain an admitted catalog observation can use `ActionPrepared` or `StreamActionPrepared` only after negotiating `FeaturePreparedActions`. Pass the discovered descriptor in `ExpectedDescriptor` and pin the observed catalog revision in the context for routed actions. Pass the observed `ResourceType` for an instance or type target; pass a zero `ResourceType` for connection or plugin scope. Plugin scope needs no revision. The SDK server still verifies both the public declaration and exact scoped admission.
+
+Select the unsuffixed method before dispatch for a same-wire peer that does not support the feature, such as v0.37.0. Do not retry through a different method after rejection or replay when the outcome is unknown. Rediscover and review a changed descriptor before any new attempt.
+
+For UI callers, keep using `/ui/v2` and its existing action methods. Quiet reads stay with the caller; changes on the resource pipeline require durable activity before execution, with progress coalesced in 250 ms windows. Attach and cancel remain owner-bound. P2 exposes no replacement Wails API and does not replace existing confirmation.

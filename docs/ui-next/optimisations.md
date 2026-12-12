@@ -1345,6 +1345,52 @@ GOWORK=off go test ./pkg/action -run '^$' \
 
 These are SDK microbenchmarks, not measurements of host dispatch, menus, or MCP.
 
+## 15. Action model P2: prepared dispatch and quiet reads
+
+P2 worktree measurements on Darwin arm64, Apple M5 Max, Go 1.27.4 (same machine as P0). The final Go benchmark run used `-benchtime=120ms -benchmem`; raw receipts are workspace `evidence/p2/{p2-perf,progress-bench,cross-rbac}.log`. The logs do not record contemporaneous load averages. Compare the call and commit counts; the timings are not evidence of a matched speedup.
+
+### Warm host dispatch and menu lookup
+
+The host was already connected and had observed the catalog, negotiated features, and discovered the descriptor. These counts are actual gRPC unary calls and stream opens over `bufconn`; setup and explicit readiness checks are outside the warm interval. The P2 count test makes three warm `GetActions` menu lookups with **zero plugin RPCs**. P0's UI probe counted fetches in jsdom, not plugin RPCs, so it is not a comparable menu measurement.
+
+| Warm lane | P0 plugin RPCs | P2 plugin RPCs | P2 ns/op | P2 B/op | P2 allocs/op |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Unary read | 6 | 1 unary | 174,204 | 66,327 | 905 |
+| Streaming read | 6 | 1 stream | 266,148 | 86,535 | 1,186 |
+| Tracked unary change | 6 | 1 unary | 9,401,827 | 113,215 | 1,115 |
+| Tracked streaming change | 8 | 1 stream | 9,152,674 | 149,526 | 1,367 |
+
+No warm lane issued catalog, `GetActions`, readiness, or cancellation RPCs. The P2 tracked timings include real durable activity commits; the P0 wire probe did not. In a separate in-process fixture with 64 resource types and 500 actions in the selected catalog, warm registry resolve/list made 0 catalog and 0 action-catalog loads (9,689/257,123 ns/op; 60/3,501 allocs/op). Cold admission with 12 actions read one of each catalog and measured 184,351 ns/op for 64 types and 1,205,565 ns/op for 512 types. Host figures are single Go benchmark results, not request latency percentiles.
+
+### Durable progress
+
+In temporary state, the benchmark counted physical `activities.json` replacements, not notifications. It submitted 16 progress reports per run within one 250 ms window and advanced a fake clock to deliver the callbacks without timing the intentional wait. One or four active runs each committed **once per run per window**. Finishing one run still took one commit; shutdown took one per active run, including pending progress.
+
+| Runs | Reports/burst | File commits/burst, P0 v0.36 → P2 | Committed bytes/burst, P0 v0.36 → P2 | P2 ns/burst | P2 B/op / allocs/op |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 16 | 16 → 1 | 9,028 → 563 | 4,313,021 | 17,656 / 260 |
+| 4 | 64 | 64 → 4 | 137,100 → 8,558 | 16,895,354 | 91,793 / 1,089 |
+
+The table uses the final 120 ms run. The separate `progress-bench.log` run (`-count=3 -benchtime=100x`) returned the same counts, with medians of 4,557,943 and 18,189,165 ns/burst for one and four runs, respectively.
+
+### Cross-repo RBAC page latency
+
+Both checkouts used the published SDK v0.38.0. Temporary Go `-overlay` files added one package-local test to each repo without changing checked-in sources. Compile the two test binaries before timing (`go test -c -overlay …`); run the Kubernetes provider first, exposing the real SDK gRPC server over a private, mode-0600 Unix socket in isolated temporary state. Reuse the Kubernetes `actionBaselineRBACFixture` with a namespace-scoped Role and a simulated Kubernetes discovery and client API. Have the provider publish the action request for readiness. The host test uses the real controller and SDK client, resolves host authority for that route, then walks the `kubernetes.rbac-permissions.v1` cursors through `Action`. Verify the Role version, all expected rows, and each continuation; compare activity revision, file identity, modification time, and bytes before and after.
+
+Warm-up was a single 13-page traversal; 20 measured traversals returned 400 rows each, 16–32 rows/page. The protobuf result value was 6,701–13,044 B per page. Across 260 timed host calls, nearest-rank p50/p95 were **20.201/26.572 ms**. Exactly 260 unary action RPCs and no other measured RPCs were recorded; the fake Kubernetes API saw 273 Role GETs including warm-up. There were no activity records or activity file commits. P0 measured a provider-only 50-page sweep with a different page size, not matched host page latency. This one simulated, cross-process run does not measure a live Kubernetes network, a desktop renderer, or production latency.
+
+Focused reproduction with checked-in probes (host root for the first three; Kubernetes root for the last):
+
+```sh
+GOWORK=off go test ./backend/pkg/plugin/resource -short -count=1 \
+  -run '^TestActionBaseline(RPCDispatch|WarmMenuPreservesEmptyCatalogs|PagedReadIsQuiet)$'
+GOWORK=off go test ./backend/pkg/actions ./backend/pkg/plugin/resource \
+  -run '^$' -bench '^Benchmark(RegistryLookup|RegistryList|CatalogAdmit|InvokePrepared)$' -benchtime=120ms -benchmem
+GOWORK=off go test ./backend/pkg/activity -run '^TestActionProgressTrailingNewestPerRun$' \
+  -bench '^BenchmarkActivityProgressPersist$' -benchtime=120ms -benchmem
+GOWORK=off go test ./pkg/plugin/resource -short -count=1 -run '^TestActionBaselineKubernetesRBACPages$'
+```
+
 ## Appendix A. Work that is not on `main`
 
 Read for numbers and context; none of it is part of what the new tree inherits today. Rows cite it only as "not on `main`".

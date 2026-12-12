@@ -7,102 +7,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-func TestAdoptedActionCancellationRetainsObservation(t *testing.T) {
-	registry := newActionRegistry()
-	registry.afterFunc = func(_ time.Duration, fn func()) actionTimer {
-		return &controlledActionTimer{fn: fn}
-	}
-	ctx, err := invocation.NewBoundary(nil).Admit(testInvocationContext(), "resource.StreamAction", invocation.Target{Provider: "flat"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	request, _ := invocation.FromContext(ctx)
-	canceled := false
-	reservation, err := registry.reserve(request, func() {
-		canceled = true
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var updates []ActionSnapshot
-	reservation.observer = func(snapshot ActionSnapshot) {
-		updates = append(updates, snapshot)
-	}
-	handle, err := registry.commit(reservation, ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer registry.stopAll()
-
-	if handle.attachTimer != nil {
-		t.Fatal("host observation must not require a frontend attach")
-	}
-	if err := registry.requestCancellation(handle.id); err != nil {
-		t.Fatal(err)
-	}
-	if !canceled || actionCount(registry) != 1 || len(updates) != 0 {
-		t.Fatal("cancellation discarded observation or invented an outcome")
-	}
-
-	presentation := &sdkresource.ActivityPresentation{Title: "Provider phase"}
-	registry.update(handle, ActionEventDTO{Type: sdkaction.EventProgress, Activity: presentation}, false)
-	registry.update(handle, ActionEventDTO{Type: sdkaction.EventComplete}, true)
-	if len(updates) != 2 || updates[0].Event.Activity.Title != presentation.Title || !updates[1].Terminal {
-		t.Fatal("observer lost typed presentation or actual outcome")
-	}
-}
-
-func TestAdoptedActionRetirementReportsUnknownOutcome(t *testing.T) {
-	registry := newActionRegistry()
-	registry.afterFunc = func(_ time.Duration, fn func()) actionTimer {
-		return &controlledActionTimer{fn: fn}
-	}
-	ctx, err := invocation.NewBoundary(nil).Admit(testInvocationContext(), "resource.StreamAction", invocation.Target{Provider: "flat"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	request, _ := invocation.FromContext(ctx)
-	reservation, err := registry.reserve(request, func() {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var updates []ActionSnapshot
-	reservation.observer = func(snapshot ActionSnapshot) {
-		updates = append(updates, snapshot)
-	}
-	_, err = registry.commit(reservation, ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	registry.stopPlugin("flat")
-	if len(updates) != 1 || !updates[0].Terminal || updates[0].Event.Type != sdkaction.EventUnknown ||
-		updates[0].Event.Error == nil || updates[0].Event.Error.Code != "ACTIVITY_OBSERVATION_LOST" {
-		t.Fatal("producer loss must report an unknown outcome")
-	}
-}
-
-func TestActionEventPreservesTypedActivityWithoutBusinessOutput(t *testing.T) {
-	event, err := actionEvent(sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{
-		Type:     sdkaction.EventProgress,
-		Activity: &sdkresource.ActivityPresentation{Title: "Expanding"},
-	}, actionEventValidators{}, "request")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if event.Activity == nil || event.Activity.Title != "Expanding" || event.Data != nil {
-		t.Fatal("typed presentation was lost or business output invented")
-	}
-}
-
 func TestAdoptedStreamObservesReadyPresentation(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
 	registerActionTestPlugin(ctrl, "p1", &mockProvider{
+		GetActionsFunc: func(context.Context, sdkresource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+			return []sdkaction.Descriptor{{ID: "restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Streaming: true}}, nil
+		},
 		StreamActionFunc: func(_ context.Context, _ sdkresource.ActionRequest, events chan<- sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]) error {
 			events <- sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{Type: sdkaction.EventReady, Activity: &sdkresource.ActivityPresentation{Title: "Established"}}
 			events <- sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{Type: sdkaction.EventComplete}
@@ -139,12 +54,13 @@ func TestAdoptedStreamObservesReadyPresentation(t *testing.T) {
 
 func TestFiniteActivityKeepsKnownSuccessWhenResultExceedsSnapshotBudget(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
 	registerActionTestPlugin(ctrl, "p1", &mockProvider{
 		GetActionsFunc: func(context.Context, sdkresource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
 			return []sdkaction.Descriptor{{ID: "restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite}}, nil
 		},
 		ActionFunc: func(context.Context, sdkresource.ActionRequest) (sdkresource.Value, error) {
-			return sdkresource.Value{Kind: "string", String: strings.Repeat("a", actionSnapshotBudget)}, nil
+			return sdkresource.Value{Kind: "string", String: strings.Repeat("a", 64*1024)}, nil
 		},
 	})
 	updates := make(chan ActionSnapshot, 1)
@@ -167,6 +83,7 @@ func TestFiniteActivityKeepsKnownSuccessWhenResultExceedsSnapshotBudget(t *testi
 
 func TestFiniteActivityStartsOnceAfterPersistenceAndOutlivesBrowser(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
 	descriptor := sdkaction.Descriptor{ID: "restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite}
 	var calls atomic.Int32
 	begun := make(chan context.Context, 1)
@@ -224,6 +141,7 @@ func TestFiniteActivityStartsOnceAfterPersistenceAndOutlivesBrowser(t *testing.T
 
 func TestActivityActionRejectsStaleExecutionLaneBeforeMutation(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
 	advertised := sdkaction.Descriptor{ID: "restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Streaming: true}
 	var calls atomic.Int32
 	provider := &mockProvider{
@@ -252,6 +170,7 @@ func TestActivityActionRejectsStaleExecutionLaneBeforeMutation(t *testing.T) {
 
 func TestActivityActionDoesNotRetryDescriptorErrors(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
 	var metadataCalls atomic.Int32
 	provider := &mockProvider{
 		GetActionsFunc: func(context.Context, sdkresource.AccessRoute, string) ([]sdkaction.Descriptor, error) {

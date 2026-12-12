@@ -116,8 +116,14 @@ func (c *controller) Catalog(ctx context.Context, pluginID string, request resou
 		return _result, err
 	}
 	defer finishResource(ctx, &retErr)
-	_, catalog, err := c.routeCatalog(ctx, pluginID, request.Route)
-	return catalog, err
+	admission, catalog, err := c.routeCatalogExpected(ctx, pluginID, request, nil)
+	if err != nil {
+		return _result, err
+	}
+	if err = c.observePublicCatalog(ctx, pluginID, request.Route, catalog, admission); err != nil {
+		return _result, err
+	}
+	return catalog, nil
 }
 
 // ResolveTarget makes missing query dimensions explicit as route-local any.

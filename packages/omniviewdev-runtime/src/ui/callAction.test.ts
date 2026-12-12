@@ -3,8 +3,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityActionsContext, NotificationCountContext } from '../activity/context';
+import {
+  READINESS_FRESH_MS, READINESS_LINGER_MS, connectionReadinessStore, resetConnectionReadinessForTests, stopConnectionWithReadiness,
+} from '../connection/connectionReadiness';
 import { parseAppError } from '../errors/parseAppError';
 import { ErrorTypes } from '../errors/types';
+import type { EventsLink } from '../eventsReconnect';
 import { useExecuteAction } from '../hooks/resource/useResourceActions';
 import type { ActionRequest, Value } from '../resource/v2/domain';
 import { setFrontendSpanRecorder } from '../telemetry/frontendSpans';
@@ -14,15 +18,21 @@ const transport = vi.hoisted(() => ({
   call: vi.fn<(method: string, plugin: string, payload: string) => unknown>(),
   check: vi.fn(),
   start: vi.fn(),
+  stop: vi.fn(),
   emit: vi.fn(),
-  listeners: new Map<string, (event: { data: unknown }) => void>(),
+  listeners: new Map<string, (event: { data: unknown; sender?: string }) => void>(),
+  desktop: true,
+  link: 'unknown' as EventsLink,
+  linkListeners: new Set<(link: EventsLink) => void>(),
+  reconnectListeners: new Set<() => void>(),
 }));
 vi.mock('@wailsio/runtime', () => ({
   Call: { ByName: transport.call },
+  System: { IsDesktop: () => transport.desktop },
   Create: { Any: (value: unknown) => value, Array: (fn: unknown) => fn, Nullable: (fn: unknown) => fn, Map: (_key: unknown, fn: unknown) => fn },
   Events: {
     Emit: transport.emit,
-    On: (name: string, listener: (event: { data: unknown }) => void) => {
+    On: (name: string, listener: (event: { data: unknown; sender?: string }) => void) => {
       transport.listeners.set(name, listener);
       return () => transport.listeners.delete(name);
     },
@@ -31,6 +41,18 @@ vi.mock('@wailsio/runtime', () => ({
 vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({
   CheckConnection: transport.check,
   StartConnection: transport.start,
+  StopConnection: transport.stop,
+}));
+vi.mock('../eventsReconnect', () => ({
+  observeEventsLink: (listener: (link: EventsLink) => void) => {
+    transport.linkListeners.add(listener);
+    listener(transport.link);
+    return () => transport.linkListeners.delete(listener);
+  },
+  onEventsReconnect: (listener: () => void) => {
+    transport.reconnectListeners.add(listener);
+    return () => transport.reconnectListeners.delete(listener);
+  },
 }));
 
 // A call that runs one action of a plugin and hands its value to the page that asked, and to nothing else. The value is what a page reveals or what it submitted: the two sentinels
@@ -64,12 +86,30 @@ function inFlight() {
   const cancel = vi.fn(async () => Promise.resolve());
   return { call: Object.assign(promise, { cancel }), resolve, cancel };
 }
-function emitConnectionStatus(status: string) {
-  transport.listeners.get('connection/status')?.({ data: { pluginID, connectionID: request.route.connection, status } });
+function emitConnectionStatus(status: string, sender?: string) {
+  transport.listeners.get('connection/status')?.({
+    data: { pluginID, connectionID: request.route.connection, status },
+    ...(sender === undefined ? {} : { sender }),
+  });
+}
+function emitEventsLink(link: EventsLink) {
+  transport.link = link;
+  if (link === 'up') {
+    for (const listener of transport.reconnectListeners) listener();
+  }
+  for (const listener of transport.linkListeners) listener(link);
 }
 const settle = async () => {
   for (let turn = 0; turn < 8; turn++) await Promise.resolve();
 };
+
+/** Leave a current connection snapshot behind, still tracked through lifecycle events during the linger. */
+async function warmConnection() {
+  transport.call.mockResolvedValueOnce(answer);
+  await callAction({ pluginID, request });
+  transport.call.mockClear();
+  transport.check.mockClear();
+}
 /** The request as the host received it: the encoded text of the nth call. */
 function sentAt(index = 0): unknown {
   const call = transport.call.mock.calls[index];
@@ -127,13 +167,18 @@ beforeEach(() => {
   transport.call.mockReset();
   transport.check.mockReset().mockResolvedValue({ status: 'CONNECTED' });
   transport.start.mockReset();
+  transport.stop.mockReset();
   transport.emit.mockReset();
+  transport.desktop = true;
+  transport.link = 'unknown';
   localStorage.clear();
   sessionStorage.clear();
 });
 afterEach(() => {
   cleanup();
+  resetConnectionReadinessForTests();
   setFrontendSpanRecorder(null);
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -178,6 +223,119 @@ describe('callAction', () => {
     expect(transport.call).toHaveBeenCalledTimes(2);
   });
 
+  it('does not check a fresh connected snapshot while its lifecycle events are still observed', async () => {
+    await warmConnection();
+    transport.call.mockResolvedValueOnce(answer);
+
+    expect(await callAction({ pluginID, request })).toBe(answer);
+    expect(transport.call).toHaveBeenCalledOnce();
+    expect(transport.check).not.toHaveBeenCalled();
+    expect(transport.start).not.toHaveBeenCalled();
+  });
+
+  it('requires an observed open socket to reuse readiness in a browser', async () => {
+    transport.desktop = false;
+    await warmConnection();
+    transport.call.mockResolvedValue(answer);
+
+    expect(await callAction({ pluginID, request })).toBe(answer);
+    expect(transport.check).toHaveBeenCalledTimes(1);
+
+    emitEventsLink('up');
+    expect(await callAction({ pluginID, request })).toBe(answer);
+    expect(transport.check).toHaveBeenCalledTimes(2);
+    expect(await callAction({ pluginID, request })).toBe(answer);
+    expect(transport.check).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not reuse readiness during an events outage or carry it across reconnect', async () => {
+    transport.desktop = false;
+    emitEventsLink('up');
+    await warmConnection();
+    transport.call.mockResolvedValue(answer);
+
+    emitEventsLink('down');
+    expect(await callAction({ pluginID, request })).toBe(answer);
+    expect(await callAction({ pluginID, request })).toBe(answer);
+    expect(transport.check).toHaveBeenCalledTimes(2);
+
+    emitEventsLink('up');
+    expect(await callAction({ pluginID, request })).toBe(answer);
+    expect(await callAction({ pluginID, request })).toBe(answer);
+    expect(transport.check).toHaveBeenCalledTimes(3);
+    expect(transport.start).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['stale', READINESS_FRESH_MS],
+    ['expired', READINESS_LINGER_MS],
+  ])('checks a %s snapshot once, and refuses if that check reports disconnect', async (_state, age) => {
+    vi.useFakeTimers();
+    await warmConnection();
+    vi.advanceTimersByTime(age);
+    transport.check.mockResolvedValueOnce({ status: 'DISCONNECTED' });
+
+    expect(await failureOf(callAction({ pluginID, request }))).toMatchObject({ code: 'CONNECTION_ERROR' });
+    expect(transport.check).toHaveBeenCalledExactlyOnceWith(pluginID, request.route.connection);
+    expect(transport.call).not.toHaveBeenCalled();
+    expect(transport.start).not.toHaveBeenCalled();
+  });
+
+  it('waits for a pending check even when an event already reported the connection ready', async () => {
+    const checking = Promise.withResolvers<void>();
+    const checked = Promise.withResolvers<{ status: string }>();
+    transport.check.mockImplementationOnce(() => {
+      checking.resolve();
+      return checked.promise;
+    });
+    transport.call.mockResolvedValueOnce(answer);
+    const unsubscribe = connectionReadinessStore(pluginID, request.route.connection).subscribe(() => {});
+    try {
+      await checking.promise;
+      emitConnectionStatus('CONNECTED');
+
+      const pending = callAction({ pluginID, request });
+      await settle();
+      expect(transport.call).not.toHaveBeenCalled();
+
+      checked.resolve({ status: 'CONNECTED' });
+      expect(await pending).toBe(answer);
+      expect(transport.check).toHaveBeenCalledExactlyOnceWith(pluginID, request.route.connection);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('refuses a warm connection while a stop is pending, even if a connected event arrives', async () => {
+    await warmConnection();
+    const stopped = Promise.withResolvers<{ id: string }>();
+    transport.stop.mockReturnValueOnce(stopped.promise);
+
+    const stopping = stopConnectionWithReadiness(pluginID, request.route.connection);
+    emitConnectionStatus('CONNECTED');
+    try {
+      expect(await failureOf(callAction({ pluginID, request }))).toMatchObject({
+        code: 'CONNECTION_ERROR', detail: 'Disconnecting. Wait for the connection to stop before reconnecting.',
+      });
+      expect(transport.check).not.toHaveBeenCalled();
+      expect(transport.call).not.toHaveBeenCalled();
+      expect(transport.start).not.toHaveBeenCalled();
+    } finally {
+      stopped.resolve({ id: request.route.connection });
+      await stopping;
+    }
+  });
+
+  it('refuses warm readiness when the plugin becomes unavailable', async () => {
+    await warmConnection();
+    transport.listeners.get('plugin/crash')?.({ data: { pluginID, error: 'Plugin stopped.' } });
+
+    expect(await failureOf(callAction({ pluginID, request }))).toMatchObject({ code: 'UNAVAILABLE' });
+    expect(transport.check).not.toHaveBeenCalled();
+    expect(transport.call).not.toHaveBeenCalled();
+    expect(transport.start).not.toHaveBeenCalled();
+  });
+
   it('sends the request to the connection it checked, whatever the caller does to its object while it waits', async () => {
     const checking = Promise.withResolvers<void>();
     transport.check.mockImplementationOnce(async () => checking.promise.then(() => ({ status: 'CONNECTED' })));
@@ -191,6 +349,28 @@ describe('callAction', () => {
 
     expect(transport.check).toHaveBeenCalledExactlyOnceWith(pluginID, 'east/β');
     expect(sentAt()).toMatchObject({ route: { connection: 'east/β' } });
+  });
+
+  it('does not let a window-sent connected event replace host readiness', async () => {
+    await warmConnection();
+    emitConnectionStatus('DISCONNECTED');
+    emitConnectionStatus('CONNECTED', 'other-window');
+    transport.check.mockResolvedValueOnce({ status: 'DISCONNECTED' });
+
+    expect(await failureOf(callAction({ pluginID, request }))).toMatchObject({ code: 'CONNECTION_ERROR' });
+    expect(transport.check).toHaveBeenCalledExactlyOnceWith(pluginID, request.route.connection);
+    expect(transport.call).not.toHaveBeenCalled();
+    expect(transport.start).not.toHaveBeenCalled();
+  });
+
+  it.each(['plugin/recovered', 'plugin/state_change'])('does not let a window-sent %s event clear a host outage', async (name) => {
+    await warmConnection();
+    transport.listeners.get('plugin/crash')?.({ data: { pluginID, error: 'Plugin stopped.' } });
+    transport.listeners.get(name)?.({ data: { pluginID, to: 'Running' }, sender: 'other-window' });
+
+    expect(await failureOf(callAction({ pluginID, request }))).toMatchObject({ code: 'UNAVAILABLE' });
+    expect(transport.check).not.toHaveBeenCalled();
+    expect(transport.call).not.toHaveBeenCalled();
   });
 
   it('never connects: a connection that is not ready is refused in the host\'s words and nothing is sent', async () => {
@@ -221,7 +401,20 @@ describe('callAction', () => {
     expect(transport.call).not.toHaveBeenCalled();
   });
 
-  it('drops a value that arrives after the connection changed, and says so without it', async () => {
+  it('does not dispatch on a new generation after reusing warm readiness', async () => {
+    await warmConnection();
+
+    const pending = callAction({ pluginID, request });
+    emitConnectionStatus('DISCONNECTED');
+    emitConnectionStatus('CONNECTED');
+
+    expect(await failureOf(pending)).toMatchObject({ code: 'RESET_REQUIRED' });
+    expect(transport.check).not.toHaveBeenCalled();
+    expect(transport.call).not.toHaveBeenCalled();
+  });
+
+  it.each(['connection change', 'event gap'])('drops a value that arrives after a %s', async (change) => {
+    await warmConnection();
     const sent = Promise.withResolvers<void>();
     const reply = Promise.withResolvers<Value>();
     transport.call.mockImplementationOnce(() => {
@@ -231,13 +424,19 @@ describe('callAction', () => {
 
     const pending = callAction({ pluginID, request });
     await sent.promise;
-    emitConnectionStatus('DISCONNECTED');
-    emitConnectionStatus('CONNECTED');
+    if (change === 'event gap') {
+      emitEventsLink('down');
+    } else {
+      emitConnectionStatus('DISCONNECTED');
+      emitConnectionStatus('CONNECTED');
+    }
     reply.resolve(answer);
 
     const error = await failureOf(pending);
     expect(error).toMatchObject({ code: 'RESET_REQUIRED', title: 'Connection changed' });
     expect(everythingOf(error)).not.toContain(ANSWERED);
+    expect(transport.check).not.toHaveBeenCalled();
+    expect(transport.call).toHaveBeenCalledOnce();
   });
 
   describe('when it fails', () => {
@@ -313,7 +512,21 @@ describe('callAction', () => {
       expect(transport.call).not.toHaveBeenCalled();
     });
 
+    it('can cancel before dispatch even when warm readiness skips the check', async () => {
+      await warmConnection();
+      const stop = new AbortController();
+
+      const pending = callAction({ pluginID, request, signal: stop.signal });
+      stop.abort(reason);
+      await expect(pending).rejects.toBe(reason);
+      await settle();
+
+      expect(transport.check).not.toHaveBeenCalled();
+      expect(transport.call).not.toHaveBeenCalled();
+    });
+
     it('cancels the host call in flight, and drops the value that arrives anyway', async () => {
+      await warmConnection();
       const running = inFlight();
       const sent = Promise.withResolvers<void>();
       transport.call.mockImplementationOnce(() => {
@@ -327,7 +540,8 @@ describe('callAction', () => {
       stop.abort(reason);
 
       await expect(pending).rejects.toBe(reason);
-      expect(running.cancel).toHaveBeenCalledOnce();
+      expect(transport.check).not.toHaveBeenCalled();
+      expect(running.cancel).toHaveBeenCalledExactlyOnceWith(reason);
       // The late answer settles nothing: a second settlement or an unhandled rejection would fail this run.
       running.resolve(answer);
       await settle();
@@ -377,13 +591,13 @@ describe('callAction', () => {
       expect(surfaced.held()).not.toContain(ANSWERED);
     });
 
-    it('asks the host for the action and for nothing else: no activity, no notification, no event, no connection started', async () => {
+    it('does not start activity, notify, emit events, or connect from the caller', async () => {
       transport.call.mockResolvedValueOnce(answer).mockRejectedValueOnce(new Error(JSON.stringify(denied)));
 
       await callAction({ pluginID, request });
       await failureOf(callAction({ pluginID, request }));
 
-      // Activity records and notifications are made by calls to the host's activity service and by events: neither is made.
+      // The host owns activity policy for Action. The runtime makes no separate activity call or event.
       expect(transport.call.mock.calls.map(([method]) => method)).toEqual([`${service}.Action`, `${service}.Action`]);
       expect(transport.emit).not.toHaveBeenCalled();
       expect(transport.start).not.toHaveBeenCalled();

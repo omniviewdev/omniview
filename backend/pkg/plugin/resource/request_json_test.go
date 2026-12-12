@@ -86,31 +86,36 @@ func TestResolveReferenceJSONRejectsAmbiguousInput(t *testing.T) {
 
 func TestGetActionsWrapperReturnsLosslessCatalogJSON(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
-	var descriptors []sdkaction.Descriptor
+	const minimum = "9007199254740993"
+	catalogs := map[string][]sdkaction.Descriptor{
+		"undeclared": nil,
+		"empty":      {},
+		"declared": {{
+			ID: "inspect", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead,
+			ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{
+				"revision": {Type: sdkaction.SchemaInteger, Minimum: sdkaction.Number(minimum)},
+			}},
+		}},
+		"invalid": {{ID: "inspect", Scope: sdkaction.ScopeInstance}},
+	}
 	registerActionTestPlugin(ctrl, "p1", &mockProvider{
-		GetActionsFunc: func(context.Context, resource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
-			return descriptors, nil
+		GetActionsFunc: func(_ context.Context, route resource.AccessRoute, _ string) ([]sdkaction.Descriptor, error) {
+			return catalogs[route.Connection], nil
 		},
 	})
 	wrapper := &ServiceWrapper{Ctrl: ctrl}
 	ctx := testInvocationContext()
-	route := resource.AccessRoute{Connection: "conn-1"}
-	encoded, err := wrapper.GetActions(ctx, "p1", route, "pods")
+	getActions := func(connection string) (string, error) {
+		return wrapper.GetActions(ctx, "p1", resource.AccessRoute{Connection: connection}, "pods")
+	}
+	encoded, err := getActions("undeclared")
 	require.NoError(t, err)
 	require.Equal(t, "null", encoded)
-	descriptors = []sdkaction.Descriptor{}
-	encoded, err = wrapper.GetActions(ctx, "p1", route, "pods")
+	encoded, err = getActions("empty")
 	require.NoError(t, err)
 	require.Equal(t, "[]", encoded)
 
-	const minimum = "9007199254740993"
-	descriptors = []sdkaction.Descriptor{{
-		ID: "inspect", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead,
-		ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{
-			"revision": {Type: sdkaction.SchemaInteger, Minimum: sdkaction.Number(minimum)},
-		}},
-	}}
-	encoded, err = wrapper.GetActions(ctx, "p1", route, "pods")
+	encoded, err = getActions("declared")
 	require.NoError(t, err)
 	var decoded []sdkaction.Descriptor
 	require.NoError(t, json.Unmarshal([]byte(encoded), &decoded))
@@ -120,8 +125,7 @@ func TestGetActionsWrapperReturnsLosslessCatalogJSON(t *testing.T) {
 	require.NotNil(t, bound)
 	require.Equal(t, minimum, bound.String())
 
-	descriptors[0].Effect = ""
-	encoded, err = wrapper.GetActions(ctx, "p1", route, "pods")
+	encoded, err = getActions("invalid")
 	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
 	require.Empty(t, encoded)
 }
@@ -156,6 +160,7 @@ func TestActionWrapperRejectsLegacyAndAmbiguousMetadata(t *testing.T) {
 	var descriptor sdkaction.Descriptor
 	require.NoError(t, json.Unmarshal([]byte(descriptorJSON), &descriptor))
 	ctrl, _ := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
 	dispatches := 0
 	registerActionTestPlugin(ctrl, "p1", &mockProvider{
 		GetActionsFunc: func(context.Context, resource.AccessRoute, string) ([]sdkaction.Descriptor, error) {

@@ -34,7 +34,8 @@ import type {
 } from './schema';
 import type { CompletionRequest, CompletionResponse } from './authoring';
 import type { QuerySpec } from './query';
-import type { AppError } from '../../errors/types';
+import { ErrorTypes, type AppError } from '../../errors/types';
+import { onEventsReconnect } from '../../eventsReconnect';
 import type {
   ConnectionProfile,
   ConnectionProfileCredentials,
@@ -204,14 +205,106 @@ function projectActionSnapshot(snapshot: ActionSnapshot): ActionSnapshot {
 }
 export const AttachStreamAction = (handleID: string) =>
   invoke<ActionSnapshot>('AttachStreamAction', handleID).then(projectActionSnapshot);
-export const ListenStreamAction = (handleID: string, receive: (snapshot: ActionSnapshot) => void) =>
-  Events.On(`action/stream/${handleID}`, event => {
-    if (event.sender !== undefined && event.sender !== '') {
+// A terminal snapshot is retained for 30 seconds. Reconcile during that window
+// even if the host retires observation or a notification is dropped.
+const actionReconcileIntervalMs = 10_000;
+
+/** Listen before the caller's first attach. Events only invalidate the owner-bound snapshot. */
+export function ListenStreamAction(handleID: string, receive: (snapshot: ActionSnapshot) => void): () => void {
+  let closed = false;
+  let pending: CancellablePromise<ActionSnapshot> | undefined;
+  let refresh = false;
+  let sequence = 0;
+
+  function pull(): void {
+    if (closed) {
       return;
     }
 
-    receive(projectActionSnapshot(event.data as ActionSnapshot));
+    if (pending) {
+      refresh = true;
+      return;
+    }
+
+    void read();
+  }
+
+  async function read(): Promise<void> {
+    let snapshot: ActionSnapshot;
+    try {
+      pending = AttachStreamAction(handleID);
+      snapshot = await pending;
+    } catch {
+      if (closed) {
+        return;
+      }
+
+      snapshot = {
+        sequence: sequence + 1,
+        terminal: true,
+        event: {
+          type: 'unknown',
+          error: {
+            type: ErrorTypes.RESOURCE_PARTIAL,
+            title: 'Action outcome unknown',
+            status: 422,
+            detail: 'The host can no longer observe the action outcome.',
+            code: 'ACTIVITY_OBSERVATION_LOST',
+            recovery: 'none',
+          },
+        },
+      };
+    } finally {
+      pending = undefined;
+    }
+
+    if (closed) {
+      return;
+    }
+
+    const again = refresh;
+    refresh = false;
+    try {
+      if (snapshot.sequence > sequence) {
+        sequence = snapshot.sequence;
+        if (snapshot.terminal) {
+          stop();
+        }
+
+        receive(snapshot);
+      }
+    } finally {
+      if (again && pending === undefined) {
+        pull();
+      }
+    }
+  }
+
+  const stopEvents = Events.On(`action/stream/${handleID}`, event => {
+    if (event.sender === undefined || event.sender === '') {
+      pull();
+    }
   });
+  const stopReconnect = onEventsReconnect(pull);
+  const timer = setInterval(pull, actionReconcileIntervalMs);
+
+  function stop(): void {
+    if (closed) {
+      return;
+    }
+
+    closed = true;
+    clearInterval(timer);
+    stopEvents();
+    stopReconnect();
+    if (pending) {
+      void Promise.resolve(pending.cancel()).catch(() => undefined);
+      pending = undefined;
+    }
+  }
+
+  return stop;
+}
 export const CancelStreamAction = (handleID: string) =>
   invoke<void>('CancelStreamAction', handleID);
 

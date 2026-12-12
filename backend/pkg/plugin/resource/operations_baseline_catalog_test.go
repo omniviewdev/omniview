@@ -76,18 +76,20 @@ func BenchmarkActionBaselineCatalogAdmission(b *testing.B) {
 		CatalogFunc: func(context.Context, sdkresource.CatalogRequest) (sdkresource.Catalog, error) {
 			return fixture.Catalog, nil
 		},
-	}, nil)
+	})
 	ctx := invocation.HostContext(b.Context())
 	catalog, observation, err := ctrl.ObserveCatalog(ctx, actionBaselinePlugin, actionBaselineRoute())
 	require.NoError(b, err)
-	request, err := actionBaselineRequest(ctx, ctrl, observation)
+	request, err := actionBaselineRequest(ctx, ctrl, observation, actionBaselineType, "restart")
 	require.NoError(b, err)
-	ctx, err = ctrl.admit(ctx, "resource.Action", actionTarget(actionBaselinePlugin, request))
+	target := referenceTarget(actionBaselinePlugin, request.Route, request.Reference)
+	target.Action = request.Action
+	ctx, err = ctrl.admit(ctx, "resource.Action", target)
 	require.NoError(b, err)
 	provider, generation, ctx, cleanup, err := ctrl.operationGeneration(ctx, actionBaselinePlugin, request.Route)
 	require.NoError(b, err)
 	defer cleanup()
-	authority, canonicalProvider := actionIdentity(request)
+	authority, canonicalProvider := request.Reference.Address.Authority, request.Reference.Address.Provider
 
 	b.Run("ColdFetch", func(b *testing.B) {
 		mark := wire.since(actionBaselineCounts{})
@@ -117,7 +119,7 @@ func BenchmarkActionBaselineCatalogAdmission(b *testing.B) {
 func makeActionBaselineDiscoveryActions(b *testing.B, fixture actionBaselineCatalogFixture) (map[string][]sdkaction.Descriptor, int, int) {
 	b.Helper()
 	actions := make(map[string][]sdkaction.Descriptor, len(fixture.Actions))
-	base := actionBaselineDescriptor("restart", false)
+	base := actionBaselineDescriptor("restart", false, sdkaction.EffectWrite)
 	var total, jsonBytes int
 	for _, typ := range fixture.Catalog.Types {
 		n := len(fixture.Actions[typ.Type])
@@ -150,7 +152,7 @@ func BenchmarkActionBaselineCatalogDiscovery(b *testing.B) {
 		GetActionsFunc: func(_ context.Context, _ sdkresource.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
 			return actions[typ], nil
 		},
-	}, nil)
+	})
 	ctx := invocation.HostContext(b.Context())
 	catalog, retained, err := ctrl.ObserveCatalog(ctx, actionBaselinePlugin, actionBaselineRoute())
 	require.NoError(b, err)

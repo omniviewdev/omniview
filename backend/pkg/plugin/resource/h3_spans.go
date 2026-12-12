@@ -12,6 +12,13 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
+const (
+	resourceOutcomeSuccess  = "success"
+	resourceOutcomeFailure  = "failure"
+	resourceOutcomeCanceled = "canceled"
+	resourceOutcomeError    = "error"
+)
+
 func h3StartOperation(ctx context.Context, name string, attrs ...attribute.KeyValue) (context.Context, func(*error)) {
 	ctx, span := tracer.Start(ctx, name, trace.WithAttributes(attrs...))
 	return ctx, func(err *error) {

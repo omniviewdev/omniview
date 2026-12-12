@@ -2,93 +2,29 @@ package resource
 
 import (
 	"context"
-	"runtime"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-type controlledActionTimer struct {
-	stopped bool
-	fn      func()
-}
-
-func (timer *controlledActionTimer) Stop() bool {
-	was := !timer.stopped
-	timer.stopped = true
-	return was
-}
-
-func TestActionRegistryExpiryReleasesOwnershipAndWork(t *testing.T) {
-	registry := newActionRegistry()
-	var timers []*controlledActionTimer
-	registry.afterFunc = func(_ time.Duration, fn func()) actionTimer {
-		timer := &controlledActionTimer{fn: fn}
-		timers = append(timers, timer)
-		return timer
-	}
-	scope := invocation.NewScope(invocation.TrustedUI)
-	ctx, err := invocation.NewBoundary(nil).Admit(scope.Context(context.Background()), "resource.StreamAction", invocation.Target{Provider: "container"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	request, _ := invocation.FromContext(ctx)
-	canceled := false
-	reservation, err := registry.reserve(request, func() { canceled = true })
-	if err != nil {
-		t.Fatal(err)
-	}
-	handle, err := registry.commit(reservation, ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if actionCount(registry) != 1 {
-		t.Fatal("accepted stream not retained")
-	}
-	timers[0].fn()
-	if !canceled || actionCount(registry) != 0 {
-		t.Fatal("unattached expiry leaked state/work")
-	}
-	if _, err := registry.owned(scope.Context(context.Background()), handle.id); err == nil {
-		t.Fatal("expired handle remained usable")
-	}
-}
-
-func TestActionRegistryForeignAccessDoesNotReleaseOwner(t *testing.T) {
-	registry := newActionRegistry()
-	ctx, err := invocation.NewBoundary(nil).Admit(testInvocationContext(), "resource.StreamAction", invocation.Target{Provider: "flat"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	request, _ := invocation.FromContext(ctx)
-	reservation, err := registry.reserve(request, func() {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	handle, err := registry.commit(reservation, ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer registry.stopAll()
-	foreign := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
-	if _, err = registry.owned(foreign, handle.id); err == nil {
-		t.Fatal("foreign owner acquired handle")
-	}
-	if actionCount(registry) != 1 {
-		t.Fatal("foreign access changed owner state")
-	}
-}
-
 func TestActionQuotaCountsPendingAndReleasesFailedOpens(t *testing.T) {
+	provider := &mockProvider{
+		CatalogFunc: func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+			return canonicalTestCatalog("flat", "opaque"), nil
+		},
+		GetActionsFunc: func(context.Context, resource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+			return []sdkaction.Descriptor{{ID: "start", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: true}}, nil
+		},
+	}
 	ctrl, _ := newTestControllerWithEmitter(t)
-	provider := &mockProvider{CatalogFunc: func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
-		return canonicalTestCatalog("flat", "opaque"), nil
-	}}
 	started := make(chan struct{}, 33)
 	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, _ chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
 		started <- struct{}{}
@@ -149,193 +85,144 @@ func TestActionQuotaCountsPendingAndReleasesFailedOpens(t *testing.T) {
 	open()
 }
 
-func TestTerminalSnapshotCannotBecomeLateLifetimeTimeout(t *testing.T) {
-	registry := newActionRegistry()
-	defer registry.stopAll()
-	var timers []*controlledActionTimer
-	registry.afterFunc = func(_ time.Duration, fn func()) actionTimer {
-		timer := &controlledActionTimer{fn: fn}
-		timers = append(timers, timer)
-		return timer
-	}
-	ctx, err := invocation.NewBoundary(nil).Admit(testInvocationContext(), "resource.StreamAction", invocation.Target{Provider: "flat"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	request, _ := invocation.FromContext(ctx)
-	reservation, err := registry.reserve(request, func() {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	handle, err := registry.commit(reservation, ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = registry.attach(ctx, handle.id); err != nil {
-		t.Fatal(err)
-	}
-	registry.update(handle, ActionEventDTO{Type: sdkaction.EventComplete}, true)
-	timers[1].fn()
-	snapshot, err := registry.attach(ctx, handle.id)
-	if err != nil || snapshot.Event.Type != sdkaction.EventComplete || !snapshot.Terminal {
-		t.Fatal("late lifetime timer overwrote or removed terminal result")
-	}
-	timers[2].fn()
-	if actionCount(registry) != 0 {
-		t.Fatal("terminal retention leaked state")
-	}
-}
-
-func TestSuccessfulAttachSurvivesAlreadyStartedAttachmentExpiry(t *testing.T) {
-	registry := newActionRegistry()
-	defer registry.stopAll()
-	var timers []*controlledActionTimer
-	registry.afterFunc = func(_ time.Duration, fn func()) actionTimer {
-		timer := &controlledActionTimer{fn: fn}
-		timers = append(timers, timer)
-		return timer
-	}
-	ctx, err := invocation.NewBoundary(nil).Admit(testInvocationContext(), "resource.StreamAction", invocation.Target{Provider: "flat"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	request, _ := invocation.FromContext(ctx)
-	producer, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	reservation, err := registry.reserve(request, cancel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	handle, err := registry.commit(reservation, producer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = registry.attach(ctx, handle.id); err != nil {
-		t.Fatal(err)
-	}
-	// AfterFunc may already have started: Stop cannot prevent this stale callback.
-	timers[0].fn()
-	if _, err = registry.owned(ctx, handle.id); err != nil {
-		t.Fatal("stale attachment callback removed an attached handle")
-	}
-	if producer.Err() != nil {
-		t.Fatal("stale attachment callback cancelled accepted work")
-	}
-	registry.update(handle, ActionEventDTO{Type: sdkaction.EventComplete}, true)
-	timers[len(timers)-1].fn()
-	if actionCount(registry) != 0 {
-		t.Fatal("attachment guard disabled legitimate terminal retention expiry")
-	}
-}
-
-func TestActionDispatchFencedAcrossOverlappingRemovalAndShutdown(t *testing.T) {
-	for _, scenario := range []string{"cancel then service stop", "plugin then service stop", "timeout then service stop"} {
-		t.Run(scenario, func(t *testing.T) {
-			registry := newActionRegistry()
-			t.Cleanup(registry.stopAll)
-			ctx, err := invocation.NewBoundary(nil).Admit(testInvocationContext(), "resource.StreamAction", invocation.Target{Provider: "flat"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			request, _ := invocation.FromContext(ctx)
-			producer, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			reservation, err := registry.reserve(request, cancel)
-			if err != nil {
-				t.Fatal(err)
-			}
-			handle, err := registry.commit(reservation, producer)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err = registry.attach(ctx, handle.id); err != nil {
-				t.Fatal(err)
-			}
-			dispatching, gate := make(chan struct{}), make(chan struct{})
-			var once sync.Once
-			release := func() { once.Do(func() { close(gate) }) }
-			t.Cleanup(release)
-			var emitted atomic.Int32
-			registry.emit = func(_ string, snapshot ActionSnapshot) {
-				if scenario == "timeout then service stop" && (!snapshot.Terminal || snapshot.Event.Type != sdkaction.EventUnknown) {
-					t.Errorf("observation timeout reported an unproved outcome: %+v", snapshot)
-				}
-				close(dispatching)
-				<-gate
-				emitted.Add(1)
-			}
-			dispatched := make(chan struct{})
-			go func() {
-				if scenario == "timeout then service stop" {
-					registry.expire(handle, true)
-				} else {
-					registry.update(handle, ActionEventDTO{Type: sdkaction.EventProgress}, false)
-				}
-				close(dispatched)
-			}()
-			select {
-			case <-dispatching:
-			case <-time.After(time.Second):
-				t.Fatal("dispatch did not start")
-			}
-			first := make(chan error, 1)
-			if scenario == "cancel then service stop" {
-				go func() { first <- registry.cancelOwned(ctx, handle.id) }()
-			} else if scenario == "plugin then service stop" {
-				go func() { registry.stopPlugin("flat"); first <- nil }()
-			} else {
-				first <- nil
-			}
-			select {
-			case <-producer.Done():
-			case <-time.After(time.Second):
-				t.Fatal("removal did not cancel producer")
-			}
-			stopped := make(chan struct{})
-			go func() { registry.stopAll(); close(stopped) }()
-			deadline := time.After(time.Second)
-			for {
-				registry.mu.Lock()
-				stopping := registry.closed
-				registry.mu.Unlock()
-				if stopping {
-					break
-				}
-				select {
-				case <-deadline:
-					t.Fatal("service stop did not enter")
-				default:
-					runtime.Gosched()
-				}
-			}
-			select {
-			case <-stopped:
-				t.Fatal("overlapping service stop missed a still-delivering handle")
-			case <-time.After(20 * time.Millisecond):
-			}
-			release()
-			select {
-			case err = <-first:
-				if err != nil {
-					t.Fatal(err)
-				}
-			case <-time.After(time.Second):
-				t.Fatal("first removal did not finish")
-			}
-			select {
-			case <-stopped:
-			case <-time.After(time.Second):
-				t.Fatal("service stop did not finish")
-			}
-			select {
-			case <-dispatched:
-			case <-time.After(time.Second):
-				t.Fatal("dispatch did not finish")
-			}
-			registry.update(handle, ActionEventDTO{Type: sdkaction.EventProgress}, false)
-			if emitted.Load() != 1 || actionCount(registry) != 0 {
-				t.Fatal("completed shutdown allowed another dispatch or retained a handle")
-			}
+func TestRecordedPublicStreamFinishesAfterFrontendReleasesHandle(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		cancellation sdkaction.Cancellation
+		timeout      bool
+		state        string
+	}{
+		{name: "stop", cancellation: sdkaction.CancellationStop, state: "cancelled"},
+		{name: "detach", cancellation: sdkaction.CancellationDetach, state: "succeeded"},
+		{name: "observation timeout", cancellation: sdkaction.CancellationStop, timeout: true, state: "succeeded"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkRecordedPublicStreamRelease(t, tc.cancellation, tc.timeout, tc.state)
 		})
 	}
+}
+
+func checkRecordedPublicStreamRelease(t *testing.T, cancellation sdkaction.Cancellation, timeout bool, state string) {
+	t.Helper()
+	ctrl, _ := newTestControllerWithEmitter(t)
+	terminal := observeRecordedStreamTerminal(t, ctrl)
+	var expiration chan func()
+	if timeout {
+		expiration = make(chan func(), 1)
+		ctrl.Runs().SetTimerFactory(func(delay time.Duration, callback func()) *time.Timer {
+			if delay == 10*time.Minute {
+				select {
+				case expiration <- callback:
+				default:
+					t.Error("observation expiration was scheduled twice")
+				}
+			}
+			return time.AfterFunc(delay, callback)
+		})
+	}
+
+	const executionDeadline = 15 * time.Minute
+	descriptor := sdkaction.Descriptor{
+		ID: "change", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Streaming: true,
+		Cancellation: cancellation, DeadlineSeconds: uint32(executionDeadline / time.Second),
+	}
+	native, finish := registerRecordedStream(t, ctrl, descriptor)
+	request := admittedActionRequest(t, ctrl, "native", "conn-1", "opaque", "change")
+	ctx := invocation.NewScope(invocation.TrustedUI).Context(context.Background())
+	id, err := ctrl.StreamAction(ctx, "native", request)
+	require.NoError(t, err)
+	snapshot, err := ctrl.AttachStreamAction(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, sdkaction.EventReady, snapshot.Event.Type)
+	var started recordedStreamStart
+	select {
+	case started = <-native:
+	case <-time.After(time.Second):
+		t.Fatal("accepted action did not reach the provider")
+	}
+	deadline, ok := started.ctx.Deadline()
+	require.True(t, ok)
+	require.Greater(t, time.Until(deadline), 10*time.Minute)
+	require.LessOrEqual(t, time.Until(deadline), executionDeadline)
+
+	if timeout {
+		select {
+		case expire := <-expiration:
+			expire()
+		default:
+			t.Fatal("accepted stream did not schedule observation expiration")
+		}
+	} else {
+		require.NoError(t, ctrl.CancelStreamAction(ctx, id))
+	}
+	if state == "succeeded" {
+		require.NoError(t, started.ctx.Err(), "losing public observation interrupted execution")
+		close(finish)
+	}
+	_, err = ctrl.AttachStreamAction(ctx, id)
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+
+	select {
+	case record := <-terminal:
+		require.NotEmpty(t, started.id)
+		require.Equal(t, started.id, record.ID)
+		require.NotNil(t, record.Task)
+		require.Equal(t, state, record.Task.State)
+	case <-time.After(2 * time.Second):
+		t.Fatal("public handle release discarded durable observation")
+	}
+}
+
+func observeRecordedStreamTerminal(t *testing.T, ctrl *controller) <-chan sdkactivity.Record {
+	t.Helper()
+	terminal := make(chan sdkactivity.Record, 1)
+	var finished atomic.Bool
+	root := appstate.NewTestService(t).RootDir()
+	service := installTestActionRecorder(t, ctrl, root, func(_ string, change sdkactivity.Change) {
+		for _, record := range change.Records {
+			if record.FinishedAt == "" {
+				continue
+			}
+			if finished.Swap(true) {
+				t.Error("received more than one terminal record")
+				continue
+			}
+			terminal <- record
+		}
+	})
+	subscription, err := service.Subscribe("observer")
+	require.NoError(t, err)
+	_, err = service.Attach("observer", subscription.ID)
+	require.NoError(t, err)
+	return terminal
+}
+
+type recordedStreamStart struct {
+	ctx context.Context
+	id  string
+}
+
+func registerRecordedStream(t *testing.T, ctrl *controller, descriptor sdkaction.Descriptor) (<-chan recordedStreamStart, chan<- struct{}) {
+	t.Helper()
+	native := make(chan recordedStreamStart, 1)
+	finish := make(chan struct{})
+	provider := &mockProvider{
+		CatalogFunc: func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+			return canonicalTestCatalog("native", "opaque"), nil
+		},
+		GetActionsFunc: advertiseTestActions(descriptor),
+		StreamActionFunc: func(ctx context.Context, request resource.ActionRequest, events chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
+			native <- recordedStreamStart{ctx: ctx, id: request.OperationID}
+			events <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventReady}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-finish:
+				events <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventComplete}
+				return nil
+			}
+		},
+	}
+	registerMockPlugin(ctrl, "native", setupGRPCProvider(t, provider))
+	return native, finish
 }

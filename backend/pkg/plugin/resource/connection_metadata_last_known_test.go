@@ -89,7 +89,7 @@ func newLastKnownController(t *testing.T, svc *appstate.Service) (*controller, *
 	ctrl.emitter = newRecordingEmitter()
 	timers := &lastKnownTimers{}
 	ctrl.lastKnown.afterFunc = timers.afterFunc
-	t.Cleanup(ctrl.actions.stopAll)
+	t.Cleanup(ctrl.Hub.Runs().StopAll)
 	t.Cleanup(ctrl.lastKnown.close)
 	t.Cleanup(func() {
 		ctrl.pluginsMu.Lock()

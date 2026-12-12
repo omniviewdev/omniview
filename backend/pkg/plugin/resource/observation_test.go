@@ -102,11 +102,16 @@ func TestActualGetEnvelopePreservesCanonicalScalars(t *testing.T) {
 
 func TestActualTypeActionAdmissionNeverFabricatesObjectIdentity(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
+	activities := newTestActionRecorder(t, ctrl)
 	calls := 0
 	streaming := false
 	provider := &mockProvider{}
 	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-		return canonicalTestCatalog("native", "objects"), nil
+		catalog := canonicalTestCatalog("native", "objects")
+		if streaming {
+			catalog.Revision = "streaming"
+		}
+		return catalog, nil
 	}
 	provider.GetActionsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
 		return []sdkaction.Descriptor{{ID: "refresh", Label: "Refresh", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead, Streaming: streaming}}, nil
@@ -115,6 +120,7 @@ func TestActualTypeActionAdmissionNeverFabricatesObjectIdentity(t *testing.T) {
 		calls++
 		require.NotNil(t, request.TypeTarget)
 		require.Empty(t, request.Reference.Address.ID)
+		require.Empty(t, request.OperationID)
 		require.Equal(t, &sdkaction.Descriptor{ID: "refresh", Label: "Refresh", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead}, request.ExpectedDescriptor)
 		return resourcev2.Value{Kind: "null"}, nil
 	}
@@ -133,7 +139,15 @@ func TestActualTypeActionAdmissionNeverFabricatesObjectIdentity(t *testing.T) {
 	_, err = ctrl.Action(testInvocationContext(), "p1", request)
 	require.NoError(t, err)
 	require.Equal(t, 1, calls)
+	require.Empty(t, activities.Snapshot().Records, "quiet reads must not become activities")
+
 	streaming = true
+	_, err = ctrl.Catalog(testInvocationContext(), "p1", resourcev2.CatalogRequest{Route: target.Route})
+	require.NoError(t, err)
+	descriptors, err := ctrl.GetActions(testInvocationContext(), "p1", target.Route, target.Type)
+	require.NoError(t, err)
+	require.Len(t, descriptors, 1)
+	require.True(t, descriptors[0].Streaming)
 	_, err = ctrl.Action(testInvocationContext(), "p1", request)
 	require.Error(t, err)
 	require.Equal(t, 1, calls)
@@ -147,12 +161,14 @@ func TestActionMetadataRetirementCannotReachUnaryOrStreamNativeWrite(t *testing.
 		}
 		t.Run(name, func(t *testing.T) {
 			ctrl, _ := newTestControllerWithEmitter(t)
-			calls := 0
+			activities := newTestActionRecorder(t, ctrl)
+			calls, discoveries := 0, 0
 			provider := &mockProvider{}
 			provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 				return canonicalTestCatalog("native", "objects"), nil
 			}
 			provider.GetActionsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+				discoveries++
 				require.NoError(t, ctrl.invalidateProfileRoutes("p1", []string{"route"}))
 				return []sdkaction.Descriptor{{ID: "write", Label: "Write", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectWrite, Streaming: streaming}}, nil
 			}
@@ -174,7 +190,9 @@ func TestActionMetadataRetirementCannotReachUnaryOrStreamNativeWrite(t *testing.
 				_, err = ctrl.Action(testInvocationContext(), "p1", request)
 			}
 			require.Error(t, err)
+			require.Equal(t, 1, discoveries)
 			require.Zero(t, calls)
+			require.Empty(t, activities.Snapshot().Records, "a retired catalog must not open an activity")
 		})
 	}
 }
@@ -188,11 +206,7 @@ func TestHostNativeOptionalActionMetadataThroughRealSDKControllerGRPC(t *testing
 			registration := resourcev2.Registration[struct{}]{Type: "objects", Action: func(_ context.Context, _ *struct{}, request resourcev2.ActionRequest) (resourcev2.Value, error) {
 				calls++
 				require.Equal(t, "native-target", request.Reference.Address.ID)
-				if metadata == "declared" {
-					require.Equal(t, &sdkaction.Descriptor{ID: "native-action", Label: "Native action", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead}, request.ExpectedDescriptor)
-				} else {
-					require.Nil(t, request.ExpectedDescriptor)
-				}
+				require.Equal(t, &sdkaction.Descriptor{ID: "native-action", Label: "Native action", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead}, request.ExpectedDescriptor)
 				return resourcev2.Value{Kind: "string", String: "native-result"}, nil
 			}}
 			if authoritativeEmpty {
@@ -219,8 +233,8 @@ func TestHostNativeOptionalActionMetadataThroughRealSDKControllerGRPC(t *testing
 			reference := canonicalTestRecord("native", target.Authority, "objects", "native-target").Reference
 			request := resourcev2.ActionRequest{Route: target.Route, Reference: reference, Action: "native-action", Input: resourcev2.Value{Kind: "null"}}
 			value, err := ctrl.Action(testInvocationContext(), "p1", request)
-			if authoritativeEmpty {
-				require.Error(t, err)
+			if metadata != "declared" {
+				require.Error(t, err, "no descriptor means no declared effect")
 				require.Zero(t, calls)
 			} else {
 				require.NoError(t, err)
@@ -304,7 +318,7 @@ func TestDiscoveryBatchBoundsProviderAcquisitionsAndKeepsPerTypeAdmission(t *tes
 	batch := observation.DiscoveryContext(testInvocationContext())
 	var expected resourcev2.ReadTarget
 	for _, ctx := range []context.Context{direct, batch} {
-		start := acquisitions
+		start, discovered := acquisitions, actions
 		for range 12 {
 			target, err := ctrl.ResolveToolTarget(ctx, "p1", route, "objects")
 			require.NoError(t, err)
@@ -321,13 +335,14 @@ func TestDiscoveryBatchBoundsProviderAcquisitionsAndKeepsPerTypeAdmission(t *tes
 			require.Error(t, err)
 		}
 		if ctx == direct {
-			require.Equal(t, 24, acquisitions-start)
+			require.Equal(t, 13, acquisitions-start, "only the first GetActions acquires a catalog")
+			require.Equal(t, 1, actions-discovered, "warm GetActions must reuse admitted descriptors")
 		} else {
 			require.NoError(t, observation.ValidateDiscovery(ctx))
 			require.Equal(t, 1, acquisitions-start)
+			require.Equal(t, 12, actions-discovered, "retained discovery must not reuse shared descriptors")
 		}
 	}
-	require.Equal(t, 24, actions)
 	require.Equal(t, 48, denials)
 }
 

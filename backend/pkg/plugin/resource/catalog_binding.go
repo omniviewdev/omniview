@@ -2,7 +2,10 @@ package resource
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -77,9 +80,12 @@ func (c *controller) resolveAuthority(ctx context.Context, pluginID string, rout
 }
 
 type catalogAuthoritySet struct {
-	byType      map[string]AuthorityResolution
-	stamp       observedSearchCatalog
-	publication *authorityPublication
+	byType           map[string]AuthorityResolution
+	stamp            observedSearchCatalog
+	binding          string
+	authorityChanges uint64
+	publication      *authorityPublication
+	actionCurrent    bool
 }
 
 func (c *controller) resolveCatalogAuthorities(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission) (map[string]AuthorityResolution, error) {
@@ -87,7 +93,11 @@ func (c *controller) resolveCatalogAuthorities(ctx context.Context, pluginID str
 	return set.byType, err
 }
 
-func (c *controller) resolveCatalogAuthoritySet(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission, expectedCatalog *observedSearchCatalog) (catalogAuthoritySet, error) {
+func (c *controller) resolveCatalogAuthoritySet(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission, expected *observedSearchCatalog) (catalogAuthoritySet, error) {
+	return c.resolveCatalogAuthoritySetWithProof(ctx, pluginID, route, catalog, admission, catalogBindingExpectation{revision: expected, authorityChanges: nil, input: nil})
+}
+
+func (c *controller) resolveCatalogAuthoritySetWithProof(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission, expected catalogBindingExpectation) (catalogAuthoritySet, error) {
 	if err := ctx.Err(); err != nil {
 		return catalogAuthoritySet{}, err
 	}
@@ -98,7 +108,7 @@ func (c *controller) resolveCatalogAuthoritySet(ctx context.Context, pluginID st
 	if err != nil {
 		return catalogAuthoritySet{}, err
 	}
-	resolver, needsRestartProof, err := c.catalogResolverFor(ctx, pluginID, admission, expectedCatalog)
+	resolver, needsRestartProof, hasActions, err := c.catalogResolverFor(ctx, pluginID, admission, expected.revision)
 	if err != nil {
 		return catalogAuthoritySet{}, err
 	}
@@ -108,7 +118,7 @@ func (c *controller) resolveCatalogAuthoritySet(ctx context.Context, pluginID st
 	}
 	defer resolver.releaseRoute(authority)
 
-	background := expectedCatalog != nil
+	background := expected.background()
 	var retireRestart bool
 	if needsRestartProof {
 		retireRestart, err = catalogRestartNeedsRetirement(ctx, resolver, authority, background)
@@ -116,16 +126,32 @@ func (c *controller) resolveCatalogAuthoritySet(ctx context.Context, pluginID st
 			return catalogAuthoritySet{}, err
 		}
 	}
-	state, err := c.observeCatalogBinding(ctx, authority, catalog.Revision, binding, admission, expectedCatalog, retireRestart)
+	state, err := c.observeCatalogBinding(ctx, authority, catalog.Revision, binding, admission, expected, retireRestart)
 	if err != nil {
 		return catalogAuthoritySet{}, err
 	}
-	stamp := state.stamp()
-	resolutions, err := c.commitCatalogAuthorities(ctx, resolver, authority, catalog, admission, stamp, background)
-	if err == nil && state.refreshPending {
-		c.queueCatalogSearchRefresh(pluginID, admission, catalog, stamp, resolutions.byType)
+	var input catalogActionInput
+	if hasActions {
+		if expected.input == nil {
+			input = fingerprintActionCatalog(catalog)
+		} else {
+			input = *expected.input
+		}
 	}
-	return resolutions, err
+	commit := catalogAuthorityCommit{
+		admission: admission, stamp: state.stamp(), authorityChanges: expected.authorityChanges, background: background, input: input,
+	}
+	resolutions, err := c.commitCatalogAuthorities(ctx, resolver, authority, catalog, commit)
+	if err != nil {
+		return catalogAuthoritySet{}, err
+	}
+	if state.refreshPending {
+		c.queueCatalogSearchRefresh(pluginID, admission, catalog, commit.stamp, resolutions.byType)
+	}
+	if expected.revision == nil && resolutions.actionCurrent {
+		c.warmActionCatalog(ctx, pluginID, route, catalog, admission, resolutions, state.refreshPending)
+	}
+	return resolutions, nil
 }
 
 // Caller holds finite.mu.
@@ -155,20 +181,125 @@ type catalogBindingState struct {
 	refreshPending bool
 	refreshRunning bool
 	refreshQueued  *catalogSearchRefresh
+
+	// Action proof also retires on an authority write (even a failed one)
+	// or a changed public observation. None of these can issue authority.
+	authorityChanges uint64
+	authorityWriting bool
+	actionInput      catalogActionInput
+	publicInput      catalogActionInput // Latest public observation when different from actionInput.
 }
 
 func (state catalogBindingState) stamp() observedSearchCatalog {
 	return observedSearchCatalog{revision: state.revision, changes: state.changes}
 }
 
-func (c *controller) observeCatalogBinding(ctx context.Context, route *authorityRoute, revision, binding string, admission catalogAdmission, expectedCatalog *observedSearchCatalog, retireRestart bool) (catalogBindingState, error) {
-	if err := lockCatalogAuthority(ctx, &route.catalogCommitMu, expectedCatalog != nil); err != nil {
+var errCatalogAuthorityChanged = resourcev2.NewError(scopeCodeResetRequired, "Catalog authority changed during admission.")
+
+type catalogBindingExpectation struct {
+	revision         *observedSearchCatalog
+	authorityChanges *uint64
+	input            *catalogActionInput // Optional fingerprint already computed from this exact catalog.
+}
+
+func (e catalogBindingExpectation) background() bool {
+	// The inventory-specific try-lock must not apply to a foreground action
+	// just because that action also fences the observation it began under.
+	return e.revision != nil && e.authorityChanges == nil
+}
+
+func (state catalogBindingState) checkActionAuthority(expected *uint64, ownWrite bool) error {
+	if expected != nil && (state.authorityChanges != *expected || (state.authorityWriting && !ownWrite)) {
+		return errCatalogAuthorityChanged
+	}
+	return nil
+}
+
+// Match the validated typed input, not just the revision the provider assigned
+// it. In particular the proof includes membership and native authority hints.
+type catalogActionInput struct {
+	revision      string
+	digest        [sha256.Size]byte
+	fingerprinted bool
+}
+
+func fingerprintActionCatalog(catalog resourcev2.Catalog) catalogActionInput {
+	digest, ok := inventoryCatalogFingerprint(catalog)
+	return catalogActionInput{revision: catalog.Revision, digest: digest, fingerprinted: ok}
+}
+
+func (state catalogBindingState) actionInputCurrent(input catalogActionInput) bool {
+	return input.revision != "" && !state.authorityWriting &&
+		state.actionInput == input && state.publicInput.revision == ""
+}
+
+func (state *catalogBindingState) admitActionInput(input catalogActionInput) {
+	var empty catalogActionInput
+	state.actionInput = input
+	state.publicInput = empty
+}
+
+func (c *controller) supportsActionCatalog(generation *pluginState) bool {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	_, ok := generation.provider.(resourcev2.ActionCatalog)
+	return ok
+}
+
+// A catalog read can retire action evidence, but cannot issue authority or
+// replace the native source binding. Those changes require full admission.
+func (c *controller) observePublicCatalog(ctx context.Context, plugin string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission) error {
+	generation := admission.generation
+	hasActions := c.supportsActionCatalog(generation)
+	var input catalogActionInput
+	if hasActions {
+		input = fingerprintActionCatalog(catalog)
+	}
+
+	c.pluginsMu.Lock()
+	defer c.pluginsMu.Unlock()
+	state, err := c.catalogStateLocked(ctx, plugin, admission, nil)
+	if err != nil || !hasActions {
+		return err
+	}
+	if state.active == "" {
+		// No map entry is needed for a presentation-only lookup. An
+		// acquisition already in flight must not publish across it.
+		c.Registry().Invalidate(plugin, route.Connection)
+		return nil
+	}
+	prior := state.publicInput
+	if prior.revision == "" {
+		prior = state.actionInput
+	}
+	// An over-budget input can't prove equality. Retire rather than quietly
+	// accepting a revision the provider may have reused for different input.
+	if input.fingerprinted && prior == input {
+		return nil
+	}
+	if input.fingerprinted && input == state.actionInput {
+		var empty catalogActionInput
+		state.publicInput = empty
+	} else {
+		state.publicInput = input
+	}
+	state.authorityChanges++
+	generation.catalogBindings[route.Connection] = state
+	return nil
+}
+
+func (c *controller) observeCatalogBinding(ctx context.Context, route *authorityRoute, revision, binding string, admission catalogAdmission, expected catalogBindingExpectation, retireRestart bool) (catalogBindingState, error) {
+	background := expected.background()
+	if err := lockCatalogAuthority(ctx, &route.catalogCommitMu, background); err != nil {
 		return catalogBindingState{}, err
 	}
 	pluginID, connection := route.key.plugin, route.key.connection
 	c.pluginsMu.Lock()
 	defer c.pluginsMu.Unlock()
-	state, err := c.catalogStateLocked(ctx, pluginID, admission, expectedCatalog)
+	state, err := c.catalogStateLocked(ctx, pluginID, admission, expected.revision)
+	if err == nil {
+		err = state.checkActionAuthority(expected.authorityChanges, false)
+	}
 	if err != nil {
 		route.catalogCommitMu.Unlock()
 		return catalogBindingState{}, err
@@ -179,7 +310,7 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 		// pluginsMu, then waits for the writer without the catalog fence.
 		route.catalogCommitMu.Unlock()
 		retireCtx := ctx
-		if expectedCatalog != nil {
+		if background {
 			// Retirement cancels its own inventory batch.
 			retireCtx = context.WithoutCancel(ctx)
 		}
@@ -312,6 +443,8 @@ func (c *controller) observeNativeCatalogBindingLocked(ctx context.Context, plug
 	state.active, state.revision, state.changes = binding, revision, state.changes+1
 	state.refreshPending = false
 	state.refreshQueued = nil
+	var empty catalogActionInput
+	state.actionInput, state.publicInput = empty, empty
 	if generation.catalogBindings == nil {
 		generation.catalogBindings = make(map[string]catalogBindingState)
 	}
@@ -321,4 +454,140 @@ func (c *controller) observeNativeCatalogBindingLocked(ctx context.Context, plug
 		return resourcev2.NewError(scopeCodeResetRequired, "Native source binding changed; acquire a fresh catalog.")
 	}
 	return nil
+}
+
+type actionCatalogSource struct {
+	ctrl      *controller
+	plugin    string
+	route     resourcev2.AccessRoute
+	provider  ResourceProvider
+	admission catalogAdmission
+}
+
+func (s actionCatalogSource) current(ctx context.Context) error {
+	s.ctrl.pluginsMu.RLock()
+	defer s.ctrl.pluginsMu.RUnlock()
+	// A transferred run still owns the epoch it acquired, not the current
+	// profile or the values supplied in the context used to check it.
+	_, err := s.ctrl.catalogStateLocked(ctx, s.plugin, s.admission, nil)
+	return err
+}
+
+func (s actionCatalogSource) stamp(ctx context.Context) (actions.Stamp, error) {
+	s.ctrl.pluginsMu.RLock()
+	defer s.ctrl.pluginsMu.RUnlock()
+	state, err := s.ctrl.catalogStateLocked(ctx, s.plugin, s.admission, nil)
+	if err != nil {
+		return actions.Stamp{}, err
+	}
+	if state.authorityWriting {
+		return actions.Stamp{}, errCatalogAuthorityChanged
+	}
+	if o, ok := ctx.Value(observationKey{}).(Observation); ok {
+		if o.plugin != s.plugin || o.route != s.route || o.admission != s.admission ||
+			(o.discovery != nil && (o.discovery.controller != s.ctrl || !o.discovery.stamp.matches(state) ||
+				o.discovery.authorityChanges != state.authorityChanges)) {
+			return actions.Stamp{}, actions.CatalogCallerError(errAdvertisedCatalogChanged)
+		}
+	}
+	stamp := s.admission.actionStamp(state.stamp(), state.active, state.authorityChanges)
+	if seed, principal := actionWarmupFromContext(ctx); seed != nil {
+		if seed.plugin != s.plugin || seed.route != s.route || seed.principal != principal || seed.catalog.Stamp != stamp {
+			return actions.Stamp{}, actions.CatalogCallerError(errCatalogRevisionChanged)
+		}
+	}
+	return stamp, nil
+}
+
+func (s actionCatalogSource) load(ctx context.Context, typ string) (actions.Catalog, error) {
+	before, err := s.stamp(ctx)
+	if err != nil {
+		return actions.Catalog{}, err
+	}
+	if o, reused := retainedDiscovery(ctx); reused {
+		if _, exists := o.discovery.authorities[typ]; !exists {
+			return actions.Catalog{}, resourcev2.NewError("NOT_FOUND", "Resource type is not in the observed catalog.")
+		}
+		return actions.Catalog{Resource: o.discovery.catalog, Authorities: nil, Stamp: before, Digest: o.digest}, nil
+	}
+	if seed, _ := actionWarmupFromContext(ctx); seed != nil {
+		return seed.catalog, nil
+	}
+	catalog, err := s.provider.Catalog(ctx, resourcev2.CatalogRequest{Route: s.route, Refresh: false})
+	if err != nil {
+		return actions.Catalog{}, err
+	}
+	if err = resourcev2.ValidateCatalog(catalog); err != nil {
+		return actions.Catalog{}, err
+	}
+	encoded, err := json.Marshal(catalog)
+	if err != nil {
+		return actions.Catalog{}, err
+	}
+	digest := sha256.Sum256(encoded)
+	if err = s.checkObservation(ctx, catalog, digest); err != nil {
+		return actions.Catalog{}, err
+	}
+	expected := catalogBindingExpectation{
+		revision:         &observedSearchCatalog{revision: before.Revision, changes: before.Changes},
+		authorityChanges: &before.AuthorityChanges,
+		input:            nil,
+	}
+	set, err := s.ctrl.resolveCatalogAuthoritySetWithProof(ctx, s.plugin, s.route, catalog, s.admission, expected)
+	if err != nil {
+		return actions.Catalog{}, err
+	}
+	if !set.actionCurrent {
+		return actions.Catalog{}, errCatalogAuthorityChanged
+	}
+	if err = s.checkStamp(ctx, s.admission.actionStamp(set.stamp, set.binding, set.authorityChanges)); err != nil {
+		return actions.Catalog{}, err
+	}
+	return s.admission.actionCatalog(catalog, set, digest), nil
+}
+
+func (s actionCatalogSource) verify(ctx context.Context, catalog actions.Catalog) error {
+	if err := s.checkObservation(ctx, catalog.Resource, catalog.Digest); err != nil {
+		return err
+	}
+	return s.checkStamp(ctx, catalog.Stamp)
+}
+
+func (s actionCatalogSource) checkStamp(ctx context.Context, expected actions.Stamp) error {
+	stamp, err := s.stamp(ctx)
+	if err != nil {
+		return err
+	}
+	if stamp != expected {
+		return errCatalogRevisionChanged
+	}
+	return nil
+}
+
+func (s actionCatalogSource) checkObservation(ctx context.Context, catalog resourcev2.Catalog, digest [32]byte) error {
+	if err := checkCatalogContextRevision(ctx, s.route, catalog); err != nil {
+		return actions.CatalogCallerError(err)
+	}
+	if o, ok := ctx.Value(observationKey{}).(Observation); ok && o.digest != digest {
+		return actions.CatalogCallerError(errAdvertisedCatalogChanged)
+	}
+	return nil
+}
+
+func (admission catalogAdmission) actionStamp(stamp observedSearchCatalog, binding string, authorityChanges uint64) actions.Stamp {
+	return actions.Stamp{
+		Generation: admission.generation.ctx, Epoch: admission.epoch.Epoch,
+		Changes: stamp.changes, Revision: stamp.revision, Binding: binding, AuthorityChanges: authorityChanges,
+	}
+}
+
+func (admission catalogAdmission) actionCatalog(catalog resourcev2.Catalog, set catalogAuthoritySet, digest [32]byte) actions.Catalog {
+	authorities := make(map[string]string, len(set.byType))
+	for typ, authority := range set.byType {
+		authorities[typ] = authority.Authority
+	}
+	return actions.Catalog{
+		Resource: catalog, Authorities: authorities, Digest: digest,
+		Stamp: admission.actionStamp(set.stamp, set.binding, set.authorityChanges),
+	}
 }

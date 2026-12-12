@@ -3,13 +3,18 @@ import type { SchemaDocumentRequest, SchemaRequest } from './domain';
 import type { HostGetRequest } from './host';
 import type { QuerySpec } from './query';
 
-const transport = vi.hoisted(() => ({ call: vi.fn(), listen: vi.fn() }));
+const transport = vi.hoisted(() => ({
+  call: vi.fn(),
+  listen: vi.fn<(_topic: string, notify: (event: { sender?: string; data?: unknown }) => void) => () => void>(),
+  reconnect: vi.fn<(notify: () => void) => () => void>(),
+}));
 vi.mock('@wailsio/runtime', () => ({
   Call: { ByName: transport.call },
   Events: { On: transport.listen },
   Create: { Any: (value: unknown) => value, Nullable: (fn: unknown) => fn, Map: (_key: unknown, fn: unknown) => fn, Array: (fn: unknown) => fn },
 }));
 vi.mock('../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({}));
+vi.mock('../../eventsReconnect', () => ({ onEventsReconnect: transport.reconnect }));
 import {
   AttachStreamAction, Catalog, Get, GetSchemaDocument, GetSchemaFields, ListenStreamAction,
   QueryOnce, ResolveEditorSchema, ResolveSchema, type ActionSnapshot,
@@ -92,7 +97,7 @@ it('rejects a lossy query binding before making a resource call', () => {
   expect(transport.call).not.toHaveBeenCalled();
 });
 
-it('attaches and listens for native action snapshots with only canonical resource proposals', async () => {
+it('attaches native action snapshots with only canonical resource proposals', async () => {
   const proposal = {
     route: { connection: 'route' },
     reference: { address: { provider: 'p', authority: 'a', type: 'disk', scope: [], id: 'worker-03' } },
@@ -128,26 +133,158 @@ it('attaches and listens for native action snapshots with only canonical resourc
   };
   transport.call.mockResolvedValue(snapshot);
   const attached = await AttachStreamAction('run');
-  const receive = vi.fn<(snapshot: ActionSnapshot) => void>();
-  ListenStreamAction('run', receive);
-  const deliver = transport.listen.mock.calls[0][1];
-  deliver({ sender: 'plugin-page', data: null });
-  expect(receive).not.toHaveBeenCalled();
-  deliver({ data: snapshot });
-  for (const observed of [attached, receive.mock.calls[0][0]]) {
-    expect(observed.event.activity?.actions?.map(action =>
-      action.kind === 'resource-action' ? action.intent : action,
-    )).toEqual([
-      { pluginID: 'p', request: proposal },
-      { pluginID: 'p', request: typeProposal },
-    ]);
-    expect(observed.event.data).toBe(snapshot.event.data);
-  }
-  expect(snapshot.event.activity?.actions?.[0]).toMatchObject({ intent: { request: pinnedRequest } });
+  expect(attached.event.activity?.actions?.map(action =>
+    action.kind === 'resource-action' ? action.intent : action,
+  )).toEqual([
+    { pluginID: 'p', request: proposal },
+    { pluginID: 'p', request: typeProposal },
+  ]);
+  expect(attached.event.data).toBe(snapshot.event.data);
+  expect(snapshot.event.activity.actions[0]).toMatchObject({ intent: { request: pinnedRequest } });
+});
 
+describe('owner-bound action stream observation', () => {
+  const removeListener = vi.fn();
+  const removeReconnect = vi.fn();
+  const progress: ActionSnapshot = {
+    sequence: 2, terminal: false, event: { type: 'progress', data: { kind: 'int64', value: '9007199254740993' } },
+  };
   const completed: ActionSnapshot = { sequence: 3, terminal: true, event: { type: 'complete' } };
-  deliver({ sender: '', data: completed });
-  expect(receive.mock.calls[1][0]).toBe(completed);
+  let stop: (() => void) | undefined;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    transport.listen.mockReturnValue(removeListener);
+    transport.reconnect.mockReturnValue(removeReconnect);
+  });
+  afterEach(() => {
+    stop?.();
+    stop = undefined;
+    vi.useRealTimers();
+  });
+
+  function observe() {
+    const receive = vi.fn<(snapshot: ActionSnapshot) => void>();
+    stop = ListenStreamAction('run', receive);
+    return {
+      receive,
+      notify: transport.listen.mock.calls[0][1],
+      reconnect: transport.reconnect.mock.calls[0][0],
+    };
+  }
+
+  it('pulls on a payload-free native signal but ignores both forged senders and notification payloads', async () => {
+    transport.call.mockResolvedValue(progress);
+    const { notify, receive } = observe();
+    notify({ sender: 'plugin-page', data: completed });
+    expect(transport.call).not.toHaveBeenCalled();
+
+    notify({});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${service}.AttachStreamAction`, 'run');
+    expect(receive).toHaveBeenCalledExactlyOnceWith(progress);
+
+    notify({ sender: '', data: completed });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(receive).toHaveBeenCalledTimes(1);
+  });
+
+  it('coalesces signals behind a single attach and discards duplicate or older snapshots', async () => {
+    const first = Promise.withResolvers<ActionSnapshot>();
+    transport.call.mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(progress)
+      .mockResolvedValueOnce({ ...progress, sequence: 1 })
+      .mockResolvedValueOnce(completed);
+    const { notify, reconnect, receive } = observe();
+    notify({});
+    notify({});
+    reconnect();
+    expect(transport.call).toHaveBeenCalledTimes(1);
+
+    first.resolve(progress);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(transport.call).toHaveBeenCalledTimes(2);
+    expect(receive).toHaveBeenCalledExactlyOnceWith(progress);
+
+    notify({});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(receive).toHaveBeenCalledTimes(1);
+
+    notify({});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(receive.mock.calls).toEqual([[progress], [completed]]);
+    expect(removeListener).toHaveBeenCalledOnce();
+    expect(removeReconnect).toHaveBeenCalledOnce();
+    notify({});
+    reconnect();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(transport.call).toHaveBeenCalledTimes(4);
+  });
+
+  it('cancels a pending pull on disposal and never delivers its late reply', async () => {
+    const reply = Promise.withResolvers<ActionSnapshot>();
+    const cancel = vi.fn().mockResolvedValue(undefined);
+    // The projection's chained Wails promise carries the binding's cancellation.
+    transport.call.mockReturnValue({
+      then: (project: (snapshot: ActionSnapshot) => ActionSnapshot) =>
+        Object.assign(reply.promise.then(project), { cancel }),
+    });
+    const { notify, reconnect, receive } = observe();
+    notify({});
+    notify({});
+
+    stop?.();
+    stop?.();
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(removeListener).toHaveBeenCalledOnce();
+    expect(removeReconnect).toHaveBeenCalledOnce();
+
+    reply.resolve(completed);
+    notify({});
+    reconnect();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(receive).not.toHaveBeenCalled();
+    expect(transport.call).toHaveBeenCalledTimes(1);
+  });
+
+  it('reconciles on reconnect and finds a terminal snapshot within retention without another signal', async () => {
+    transport.call.mockResolvedValueOnce(progress).mockResolvedValueOnce(completed);
+    const { reconnect, receive } = observe();
+
+    reconnect();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(receive).toHaveBeenCalledExactlyOnceWith(progress);
+
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(receive.mock.calls).toEqual([[progress], [completed]]);
+    expect(transport.call).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends observation as unknown after a silent loss without exposing a rejection or the previous result', async () => {
+    transport.call.mockResolvedValueOnce(progress).mockRejectedValueOnce(new Error('private transport diagnostic'));
+    const { notify, receive } = observe();
+    notify({});
+    await vi.advanceTimersByTimeAsync(29_000);
+
+    expect(receive.mock.calls).toEqual([
+      [progress],
+      [{
+        sequence: 3,
+        terminal: true,
+        event: { type: 'unknown', error: {
+          type: 'omniview:resource/partial',
+          title: 'Action outcome unknown',
+          status: 422,
+          detail: 'The host can no longer observe the action outcome.',
+          code: 'ACTIVITY_OBSERVATION_LOST',
+          recovery: 'none',
+        } },
+      }],
+    ]);
+    expect(transport.call).toHaveBeenCalledTimes(2);
+    expect(removeListener).toHaveBeenCalledOnce();
+    expect(removeReconnect).toHaveBeenCalledOnce();
+  });
 });
 
 describe('resource client spans', () => {
