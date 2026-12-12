@@ -229,6 +229,8 @@ function configMapCatalogEvidence(page) {
       const type = types.find((entry) => entry.type === existing.type);
       observed = {
         types: types.length,
+        namespacedWidget: types.some((entry) => entry.type === added.type),
+        clusterWidget: types.some((entry) => entry.type === clusterScoped.type),
         configMap: type && {
           defaultRepresentation: type.defaultRepresentation, modelRepresentation: type.modelRepresentation,
           identityDimensions: type.identityDimensions?.map(({ name }) => name),
@@ -265,6 +267,9 @@ async function trial(label, options, run, copySettings) {
       result = await run({ host, page, gates, home, state, catalog });
     } catch (error) {
       console.error(`${label}: redacted ConfigMap catalog and gate evidence: ${JSON.stringify({ catalog: catalog(), gates: gates.map(gateOperationCounts) })}`);
+      await capture(page, `${label}-failure.png`).catch((captureError) => {
+        console.error(`${label}: could not capture the isolated browser on failure (${captureError.name})`);
+      });
       throw error;
     } finally {
       await page.context().close();
@@ -410,22 +415,23 @@ async function capture(page, file) {
 
 const paletteNotice = (dialog, message) => dialog.locator('[data-palette-part=foot]').getByText(message, { exact: true });
 
-async function expectRefused(page, input, target, before, message) {
+async function expectRefused(page, input, target, before, query, message) {
   const dialog = page.getByRole('dialog');
   await paletteNotice(dialog, message).waitFor();
-  assert(await dialog.isVisible() && await input.inputValue() === queryFor(target),
-    `${target.kind} refusal did not keep the palette and its query open`);
+  assert(await dialog.isVisible(), `${target.kind} refusal dismissed the palette`);
+  assert.equal(await input.inputValue(), query, `${target.kind} refusal changed the query`);
   assert.deepEqual(await shellSurface(page), before, `${target.kind} refusal created or changed a shell tab or page`);
 }
 
 async function checkCatalogDetail(page, input, target, oracle, primary, gates, connection) {
   const before = await shellSurface(page);
+  const query = await input.inputValue();
   const { response } = await exactGetAfterEnter(page, input, target, primary, gates);
   assertObservedResolution(await response.json(), { connection, target, uid: oracle.metadata.uid });
   const stem = `${target.kind.toLowerCase()}${target.namespace === undefined ? '-cluster' : ''}`;
   const label = `${target.kind} (${target.version}, ${target.namespace ?? 'cluster-scoped'})`;
   if (navigation === 'unavailable') {
-    await expectRefused(page, input, target, before, DETAIL_UNAVAILABLE);
+    await expectRefused(page, input, target, before, query, DETAIL_UNAVAILABLE);
     await capture(page, `${stem}-unavailable.png`);
     await input.press('Escape');
     await page.locator('dialog[open]').waitFor({ state: 'detached' });
@@ -581,7 +587,7 @@ async function catalogChanges({ page, gates, state }) {
   await rows(page, existing, PRIMARY).waitFor();
   await cluster.withConfigMapGetRevoked(async () => {
     await exactGetAfterEnter(page, input, existing, primary, gates, 403);
-    await expectRefused(page, input, existing, resting, 'This observed resource is no longer available.');
+    await expectRefused(page, input, existing, resting, queryFor(existing), 'This observed resource is no longer available.');
     await capture(page, 'configmap-revoked.png');
   });
   console.log('RBAC revocation: Enter on an observed ConfigMap reached Kind and got HTTP 403; the palette stayed open and no tab or page opened.');
