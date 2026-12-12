@@ -31,9 +31,10 @@ function startDraft(base: EffectiveThemeDefinition, records: readonly UserTheme[
   const saved = selected === undefined ? source : records.find(record => record.id === selected);
   if (saved) {
     const active = saved === source ? base.id.slice(base.id.lastIndexOf('/') + 1) : undefined;
-    const variantID = saved.family.variants.find(variant => variant.id === active)?.id ?? saved.family.variants[0]!.id;
+    const variantID = saved.family.variants.find(variant => variant.id === active)?.id ?? saved.family.variants[0].id;
     return { family: saved.family, original: saved.family, variantID, saved, invalid: new Map() };
   }
+
   const { family, variantID } = newFamily(base, `theme-${crypto.randomUUID()}`, source);
   return { family, original: family, variantID, invalid: new Map() };
 }
@@ -61,7 +62,12 @@ function DecisionSheet({ decision, name, busy, error, onCancel, onConfirm }: {
   const deleting = decision.kind === 'delete';
   const label = renaming ? 'Rename theme' : deleting ? 'Delete theme' : 'Discard changes';
   const locked = busy ?? (renaming && value.trim() === '' ? 'Enter a theme name.' : undefined);
-  const confirm = () => { if (locked === undefined) onConfirm(value.trim()); };
+  const confirm = () => {
+    if (locked === undefined) {
+      onConfirm(value.trim());
+    }
+  };
+
   return (
     <Sheet title={label} size="narrow" onClose={onCancel} closeDisabledReason={busy} footer={(
       <div className={styles.commands}>
@@ -94,14 +100,21 @@ function ThemeEditor({ base, catalog, onClose }: { readonly base: EffectiveTheme
   useEffect(() => {
     let active = true;
     void ThemeService.ListUserThemes().then(listed => {
-      if (!active) return;
+      if (!active) {
+        return;
+      }
+
       const next = (listed ?? []).map(asTheme);
       setRecords(next);
       setDraft(startDraft(base, next));
     }, (failure: unknown) => {
-      if (active) setError(errorMessage(failure, 'open'));
+      if (active) {
+        setError(errorMessage(failure, 'open'));
+      }
     });
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [base, reload]);
 
   const family = draft?.family;
@@ -118,15 +131,25 @@ function ThemeEditor({ base, catalog, onClose }: { readonly base: EffectiveTheme
   const edits: DraftEdits = {
     disabledReason: busyReason,
     invalid: draft?.invalid ?? new Map(),
-    change: edit => setDraft(current => current && { ...current, family: edit(current.family) }),
-    color: (key, text, apply) => setDraft(current => {
-      if (!current) return current;
-      if (!isThemeColor(text)) return { ...current, invalid: new Map(current.invalid).set(key, text) };
-      const invalid = current.invalid.has(key) ? new Map(current.invalid) : undefined;
-      invalid?.delete(key);
-      const next = apply ? apply(current.family, text as HexColor) : current.family;
-      return { ...current, family: next, invalid: invalid ?? current.invalid };
-    }),
+    change: edit => {
+      setDraft(current => current && { ...current, family: edit(current.family) });
+    },
+    color: (key, text, apply) => {
+      setDraft(current => {
+        if (!current) {
+          return current;
+        }
+
+        if (!isThemeColor(text)) {
+          return { ...current, invalid: new Map(current.invalid).set(key, text) };
+        }
+
+        const invalid = current.invalid.has(key) ? new Map(current.invalid) : undefined;
+        invalid?.delete(key);
+        const next = apply ? apply(current.family, text as HexColor) : current.family;
+        return { ...current, family: next, invalid: invalid ?? current.invalid };
+      });
+    },
   };
 
   const operate = async (action: Operation, run: () => Promise<void>) => {
@@ -142,9 +165,15 @@ function ThemeEditor({ base, catalog, onClose }: { readonly base: EffectiveTheme
     }
   };
 
-  const remember = (saved: UserTheme) => setRecords(current => [...(current ?? []).filter(record => record.id !== saved.id), saved]);
+  const remember = (saved: UserTheme) => {
+    setRecords(current => [...(current ?? []).filter(record => record.id !== saved.id), saved]);
+  };
+
   const save = () => {
-    if (!draft || !family || saveReason) return;
+    if (!draft || !family || saveReason) {
+      return;
+    }
+
     for (const item of family.variants) {
       const check = item.id === variant?.id ? result : compileDraft(family, item.id, resolveParent);
       if (check && !check.ok) {
@@ -153,6 +182,7 @@ function ThemeEditor({ base, catalog, onClose }: { readonly base: EffectiveTheme
         return;
       }
     }
+
     void operate('save', async () => {
       const document = family.name.trim() === family.name ? family : { ...family, name: family.name.trim() };
       const saved = asTheme(await ThemeService.SaveUserTheme(JSON.stringify(document), draft.saved?.revision ?? ''));
@@ -163,7 +193,10 @@ function ThemeEditor({ base, catalog, onClose }: { readonly base: EffectiveTheme
   };
 
   const openDraft = (id: string) => {
-    if (!records) return;
+    if (!records) {
+      return;
+    }
+
     setDraft(startDraft(base, records, id));
     setError('');
     setNotice('');
@@ -175,12 +208,18 @@ function ThemeEditor({ base, catalog, onClose }: { readonly base: EffectiveTheme
   };
 
   const close = () => {
-    if (dirty) ask({ kind: 'close' });
-    else onClose();
+    if (dirty) {
+      ask({ kind: 'close' });
+    } else {
+      onClose();
+    }
   };
 
   const confirm = (name: string) => {
-    if (!decision) return;
+    if (!decision) {
+      return;
+    }
+
     if (decision.kind === 'close') {
       onClose();
     } else if (decision.kind === 'switch') {
@@ -202,17 +241,23 @@ function ThemeEditor({ base, catalog, onClose }: { readonly base: EffectiveTheme
           setDraft(startDraft(base, remaining, ''));
           setNotice('Theme deleted.');
         }
+
         setDecision(undefined);
       });
     }
   };
 
   const exportTheme = () => {
-    if (!draft?.saved || exportReason) return;
+    if (!draft?.saved || exportReason) {
+      return;
+    }
+
     const { family: saved, revision } = draft.saved;
     void operate('export', async () => {
       const folder = await exportUserTheme(saved, revision, id => catalog.getDefinition(id));
-      if (folder) setNotice(`Theme exported to ${folder}.`);
+      if (folder) {
+        setNotice(`Theme exported to ${folder}.`);
+      }
     });
   };
 
@@ -247,17 +292,27 @@ function ThemeEditor({ base, catalog, onClose }: { readonly base: EffectiveTheme
       <aside className={styles.inspector} aria-label="Theme editor">
         <div className={styles.identity}>
           <Field label="Personal theme" layout="stacked" disabledReason={busyReason}>
-            <Select value={draft.saved?.id ?? ''} onValueChange={id => dirty ? ask({ kind: 'switch', id }) : openDraft(id)} options={[
+            <Select value={draft.saved?.id ?? ''} onValueChange={id => {
+              if (dirty) {
+                ask({ kind: 'switch', id });
+              } else {
+                openDraft(id);
+              }
+            }} options={[
               { value: '', label: `New from ${base.name}` },
               ...[...records].sort((a, b) => a.family.name.localeCompare(b.family.name)).map(record => ({ value: record.id, label: record.family.name })),
             ]} />
           </Field>
           <Field label="Theme name" layout="stacked">
-            <TextInput value={family.name} onValueChange={name => edits.change(current => ({ ...current, name }))} readOnly={draft.saved !== undefined} disabledReason={busyReason} maxLength={80} />
+            <TextInput value={family.name} onValueChange={name => {
+              edits.change(current => ({ ...current, name }));
+            }} readOnly={draft.saved !== undefined} disabledReason={busyReason} maxLength={80} />
           </Field>
           {family.variants.length > 1 ? (
             <Field label="Variant" layout="stacked" disabledReason={busyReason}>
-              <Select value={variant.id} onValueChange={variantID => setDraft({ ...draft, variantID })} options={family.variants.map(item => ({ value: item.id, label: item.name }))} />
+              <Select value={variant.id} onValueChange={variantID => {
+                setDraft({ ...draft, variantID });
+              }} options={family.variants.map(item => ({ value: item.id, label: item.name }))} />
             </Field>
           ) : null}
           {definition?.missingParent ? <p className={styles.note} role="status">Base theme unavailable. Using {definition.base} until it returns.</p> : null}
@@ -276,7 +331,9 @@ function ThemeEditor({ base, catalog, onClose }: { readonly base: EffectiveTheme
     </div>
   ) : (
     <div className={styles.waiting}>
-      {error ? <Button onClick={() => { setError(''); setReload(attempt => attempt + 1); }}>Retry</Button> : <Text as="p">Loading personal themes…</Text>}
+      {error ? <Button onClick={() => {
+        setError(''); setReload(attempt => attempt + 1);
+      }}>Retry</Button> : <Text as="p">Loading personal themes…</Text>}
     </div>
   );
 
@@ -296,7 +353,10 @@ function ThemeEditor({ base, catalog, onClose }: { readonly base: EffectiveTheme
 export function CustomizeThemes() {
   const preview = useThemePreview();
   const [base, setBase] = useState<EffectiveThemeDefinition>();
-  if (!preview) return null;
+  if (!preview) {
+    return null;
+  }
+
   return (
     <>
       <Button size="row" variant="ghost" icon="paintbrush" onClick={event => {
@@ -306,9 +366,13 @@ export function CustomizeThemes() {
       {base ? (
         <div className={styles.modalBoundary} role="presentation" onKeyDown={event => {
           // Native Settings closes on a bubbled Escape. Keep the default dialog cancel, not the window close.
-          if (event.key === 'Escape') event.stopPropagation();
+          if (event.key === 'Escape') {
+            event.stopPropagation();
+          }
         }}>
-          <ThemeEditor base={base} catalog={preview.catalog} onClose={() => setBase(undefined)} />
+          <ThemeEditor base={base} catalog={preview.catalog} onClose={() => {
+            setBase(undefined);
+          }} />
         </div>
       ) : null}
     </>

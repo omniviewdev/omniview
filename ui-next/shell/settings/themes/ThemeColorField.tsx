@@ -22,16 +22,23 @@ export function ThemeColorField({ label, value, resolved, invalid, disabledReaso
   useEffect(() => () => request.current?.abort(), []);
 
   const sample = async () => {
-    if (!EyeDropper || request.current) return;
+    if (!EyeDropper || request.current) {
+      return;
+    }
+
     const controller = new AbortController();
     request.current = controller;
     setPicking(true);
     setFailed(false);
     try {
       const { sRGBHex } = await new EyeDropper().open({ signal: controller.signal });
-      if (!controller.signal.aborted) onChange(sRGBHex + resolved.slice(7));
+      if (!controller.signal.aborted) {
+        onChange(sRGBHex + resolved.slice(7));
+      }
     } catch (error) {
-      if (!controller.signal.aborted && (!(error instanceof DOMException) || error.name !== 'AbortError')) setFailed(true);
+      if (!controller.signal.aborted && (!(error instanceof DOMException) || error.name !== 'AbortError')) {
+        setFailed(true);
+      }
     } finally {
       if (!controller.signal.aborted) {
         request.current = undefined;
@@ -53,9 +60,15 @@ export function ThemeColorField({ label, value, resolved, invalid, disabledReaso
           aria-label={`Choose ${label.toLowerCase()}`}
           aria-disabled={disabledReason ? 'true' : undefined}
           value={resolved.slice(0, 7)}
-          onClick={event => { if (disabledReason) event.preventDefault(); }}
+          onClick={event => {
+            if (disabledReason) {
+              event.preventDefault();
+            }
+          }}
           onChange={event => {
-            if (!disabledReason) onChange(event.currentTarget.value + resolved.slice(7));
+            if (!disabledReason) {
+              onChange(event.currentTarget.value + resolved.slice(7));
+            }
           }}
         />
         {EyeDropper ? <Button size="row" variant="ghost" onClick={sample} busy={picking} disabledReason={disabledReason}>Pick from screen</Button> : null}

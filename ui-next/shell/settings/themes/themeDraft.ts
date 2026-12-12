@@ -32,10 +32,14 @@ const pairsByRole = new Map<ColorRole, ContrastPair[]>();
 for (const pair of contrastPairs) {
   for (const role of [pair.foreground, pair.background]) {
     const pairs = pairsByRole.get(role);
-    if (pairs) pairs.push(pair);
-    else pairsByRole.set(role, [pair]);
+    if (pairs) {
+      pairs.push(pair);
+    } else {
+      pairsByRole.set(role, [pair]);
+    }
   }
 }
+
 const noPairs: readonly ContrastPair[] = [];
 export function rolePairs(role: ColorRole): readonly ContrastPair[] {
   return pairsByRole.get(role) ?? noPairs;
@@ -46,7 +50,7 @@ export function newFamily(base: EffectiveThemeDefinition, id: string, saved?: Us
   const name = `${Array.from(base.name).slice(0, 75).join('')} Copy`;
   if (saved && base.owner.kind === 'user' && 'family' in base && saved.id === base.family?.id) {
     const active = base.id.slice(base.id.lastIndexOf('/') + 1);
-    const variantID = saved.family.variants.find(variant => variant.id === active)?.id ?? saved.family.variants[0]!.id;
+    const variantID = saved.family.variants.find(variant => variant.id === active)?.id ?? saved.family.variants[0].id;
     return { family: { ...saved.family, id, name }, variantID };
   }
 
@@ -60,9 +64,11 @@ export function newFamily(base: EffectiveThemeDefinition, id: string, saved?: Us
       presets: base.presets,
       material: base.material,
     }),
-  } as ThemeFamilyVariantInput<typeof THEME_FAMILY_CONTRACT>;
+  };
+  // A compiled base already has validated colors and a same-scheme parent ID.
+  const variants = [variant as ThemeFamilyVariantInput<typeof THEME_FAMILY_CONTRACT>];
   return {
-    family: { $schema: THEME_FAMILY_SCHEMA_ID, schema: THEME_FAMILY_FORMAT, contract: THEME_FAMILY_CONTRACT, id, name, variants: [variant] },
+    family: { $schema: THEME_FAMILY_SCHEMA_ID, schema: THEME_FAMILY_FORMAT, contract: THEME_FAMILY_CONTRACT, id, name, variants },
     variantID,
   };
 }
@@ -73,7 +79,10 @@ export function compileDraft(family: CompileThemeFamily, variantID: string, reso
 
 export function declaredRole(family: CompileThemeFamily, variant: Variant, role: ColorRole): string | undefined {
   const alias = aliases.get(role);
-  if (family.contract === THEME_FAMILY_LEGACY_CONTRACT) return legacyRoles.has(role) ? role : alias;
+  if (family.contract === THEME_FAMILY_LEGACY_CONTRACT) {
+    return legacyRoles.has(role) ? role : alias;
+  }
+
   return alias && variant.colors && Object.hasOwn(variant.colors, alias) ? alias : role;
 }
 
@@ -81,11 +90,17 @@ export function withRoleColor(family: CompileThemeFamily, variantID: string, key
   return {
     ...family,
     variants: family.variants.map(variant => {
-      if (variant.id !== variantID) return variant;
-      const colors: Partial<Record<string, ThemeColorInput>> = { ...variant.colors };
-      if (input === undefined) delete colors[key];
-      else colors[key] = input;
-      return { ...variant, colors: colors as Variant['colors'] };
+      if (variant.id !== variantID) {
+        return variant;
+      }
+
+      if (input !== undefined) {
+        return { ...variant, colors: { ...variant.colors, [key]: input } };
+      }
+
+      const declared: Partial<Record<string, ThemeColorInput>> = variant.colors ?? {};
+      const { [key]: _removed, ...colors } = declared;
+      return { ...variant, colors };
     }),
   };
 }
@@ -105,13 +120,22 @@ export function usedPaletteColor(family: CompileThemeFamily, key: string) {
 }
 
 export function roleSource(provenance: ThemeRoleProvenance | undefined) {
-  if (!provenance) return 'Inherited';
+  if (!provenance) {
+    return 'Inherited';
+  }
+
   switch (provenance.kind) {
     case 'authored': return provenance.paletteKey ? `This theme · ${provenance.paletteKey}` : 'This theme';
     case 'derived': return provenance.source === 'kit-default' ? 'Derived · kit default' : `Derived · ${provenance.source}`;
     case 'inherited':
-      if (provenance.from === 'variant') return `Inherited · ${provenance.variantId}`;
-      if (provenance.from === 'builtin') return `Inherited · ${provenance.builtinId}`;
+      if (provenance.from === 'variant') {
+        return `Inherited · ${provenance.variantId}`;
+      }
+
+      if (provenance.from === 'builtin') {
+        return `Inherited · ${provenance.builtinId}`;
+      }
+
       return 'Inherited';
   }
 }
@@ -145,24 +169,37 @@ export function fixRoleLightness(
   current: ThemeCompileResult, definition: CompiledThemeDefinition, resolveParent: ParentLookup,
 ): HexColor | undefined {
   const policy = pair[definition.contrast];
-  if (pair.kind !== 'ratio' || policy.level === 'info') return undefined;
+  if (pair.kind !== 'ratio' || policy.level === 'info') {
+    return undefined;
+  }
+
   const original = definition.colors[role].toLowerCase();
   const { lightness, colorAt } = hslLightness(original);
   const baselineErrors = blockingPairs(current);
   const dependsOnRole = (paint: ColorRole): boolean => {
-    if (paint === role) return true;
+    if (paint === role) {
+      return true;
+    }
+
     const source = definition.report.roles[paint];
     return source?.kind === 'derived' && source.source !== 'kit-default'
       && (dependsOnRole(source.source) || (source.backdrop !== undefined && dependsOnRole(source.backdrop)));
   };
+
   const affectsDerivedPaint = [pair.foreground, pair.background, ...(pair.backdrop ?? []), ...(pair.foregroundBackdrop ?? [])]
     .some(paint => paint !== role && dependsOnRole(paint));
   const trialTheme = affectsDerivedPaint ? undefined : { ...definition, colors: { ...definition.colors } };
   const checked = new Map<string, boolean>();
   const passes = (color: HexColor) => {
-    if (color === original) return false;
+    if (color === original) {
+      return false;
+    }
+
     const prior = checked.get(color);
-    if (prior !== undefined) return prior;
+    if (prior !== undefined) {
+      return prior;
+    }
+
     if (trialTheme) {
       trialTheme.colors[role] = color;
       const trial = inspectContrastPair(trialTheme, pair, false)?.measured;
@@ -171,6 +208,7 @@ export function fixRoleLightness(
         return false;
       }
     }
+
     const result = compileDraft(withRoleColor(family, variantID, key, color), variantID, resolveParent);
     const draft = result.ok ? result.definition : result.draft;
     const actual = draft && inspectContrastPair(draft, pair, false)?.measured;
@@ -186,15 +224,23 @@ export function fixRoleLightness(
     const candidates = [Math.max(0, lightness - distance), Math.min(1, lightness + distance)];
     for (const l of candidates) {
       let passed = l;
-      if (!passes(colorAt(passed))) continue;
+      if (!passes(colorAt(passed))) {
+        continue;
+      }
+
       let failed = lightness + Math.sign(l - lightness) * (distance - step);
       for (let i = 0; i < 8; i++) {
         const middle = (passed + failed) / 2;
-        if (passes(colorAt(middle))) passed = middle;
-        else failed = middle;
+        if (passes(colorAt(middle))) {
+          passed = middle;
+        } else {
+          failed = middle;
+        }
       }
+
       return colorAt(passed);
     }
   }
+
   return undefined;
 }

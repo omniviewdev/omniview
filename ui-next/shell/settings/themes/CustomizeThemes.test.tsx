@@ -94,6 +94,7 @@ describe('Customize theme', () => {
       openRole(role);
       fireEvent.change(editor.getByRole('combobox', { name: `Palette for ${role}` }), { target: { value: 'gleam' } });
     }
+
     input('Color for palette gleam', '#355677');
     galleryColor('hover-row', '#355677');
     galleryColor('hover-toolbar', '#355677');
@@ -106,7 +107,7 @@ describe('Customize theme', () => {
     });
     fireEvent.click(save);
     await editor.findByText('Theme saved. Find it under Yours in Appearance.');
-    const [json, revision] = host.SaveUserTheme.mock.calls[0]!;
+    const [json, revision] = host.SaveUserTheme.mock.calls[0];
     expect(revision).toBe('');
     expect(JSON.parse(json)).toMatchObject({
       name: 'One of my themes', palette: { gleam: '#355677' },
@@ -146,6 +147,7 @@ describe('Customize theme', () => {
     } finally {
       document.removeEventListener('keydown', nativeWindowKey);
     }
+
     fireEvent(discard, new Event('cancel', { cancelable: true }));
     expect(discard).not.toBeInTheDocument();
     expect(editor.getByRole('textbox', { name: 'Color for hover-row' })).toHaveValue('#567891');
@@ -208,7 +210,7 @@ describe('Customize theme', () => {
     input('Color for hover-row', '#112233');
     fireEvent.click(editor.getByRole('button', { name: 'Export theme' }));
     await editor.findByText('Theme exported to /chosen/theme-custom.');
-    const [id, revision, portable] = host.ExportUserTheme.mock.calls[0]!;
+    const [id, revision, portable] = host.ExportUserTheme.mock.calls[0];
     expect(id).toBe('custom');
     expect(revision).toBe('export-r1');
     expect(portable).toMatchObject({ variants: [{ colors: { 'hover-row': catalog.getDefinition('void')!.colors['hover-row'] } }] });
@@ -237,7 +239,9 @@ describe('Customize theme', () => {
 
   it('offers the system eyedropper when supported and preserves the opacity of a sampled role', async () => {
     const pick = vi.fn().mockResolvedValue({ sRGBHex: '#317DB5' });
-    vi.stubGlobal('EyeDropper', class { open = pick; });
+    vi.stubGlobal('EyeDropper', class {
+      open = pick;
+    });
     const editor = await customize(detachedCatalog(), 'void');
     openRole('hover-row');
     input('Color for hover-row', '#12345680');

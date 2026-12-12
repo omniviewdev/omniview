@@ -16,12 +16,18 @@ type RoleData = {
 
 function findingsOf(result: ThemeCompileResult) {
   const findings = new Map<string, ContrastFinding>();
-  for (const finding of result.report.warnings) findings.set(finding.id, finding);
+  for (const finding of result.report.warnings) {
+    findings.set(finding.id, finding);
+  }
+
   if (!result.ok) {
     for (const error of result.errors) {
-      if (error.code === 'contrast_failed') findings.set(error.finding.id, error.finding);
+      if (error.code === 'contrast_failed') {
+        findings.set(error.finding.id, error.finding);
+      }
     }
   }
+
   return findings;
 }
 
@@ -37,11 +43,16 @@ function RoleContrast({ role, definition, findings, onFix, disabledReason }: {
     return reading ? [{ pair, reading, finding: findings.get(pair.id) }] : [];
   });
   const vision = [...findings.values()].flatMap(finding => {
-    if (finding.kind !== 'distance' || (finding.foreground !== role && finding.background !== role)) return [];
+    if (finding.kind !== 'distance' || (finding.foreground !== role && finding.background !== role)) {
+      return [];
+    }
+
     const suffix = /@(protanopia|deuteranopia|tritanopia)$/.exec(finding.id);
     return suffix ? [{ finding, simulation: suffix[1] }] : [];
   });
-  if (pairs.length === 0) return <p className={styles.note}>No contrast pairs use this role.</p>;
+  if (pairs.length === 0) {
+    return <p className={styles.note}>No contrast pairs use this role.</p>;
+  }
 
   pairs.sort((a, b) => Number(b.finding?.level === 'error') - Number(a.finding?.level === 'error') || Number(Boolean(b.finding)) - Number(Boolean(a.finding)));
   return (
@@ -63,7 +74,9 @@ function RoleContrast({ role, definition, findings, onFix, disabledReason }: {
                 {reading.apca === null ? '' : ` · APCA Lc ${reading.apca.toFixed(1)}`}
               </span>
               {finding && pair.kind === 'ratio' && reading.policy.level !== 'info' ? (
-                <Button size="row" variant="ghost" description={`${label} · ${requirement}`} disabledReason={disabledReason} onClick={() => onFix(pair)}>Fix lightness</Button>
+                <Button size="row" variant="ghost" description={`${label} · ${requirement}`} disabledReason={disabledReason} onClick={() => {
+                  onFix(pair);
+                }}>Fix lightness</Button>
               ) : null}
             </li>
           );
@@ -105,18 +118,26 @@ function RoleDetail({ data, role, id, findings }: {
         invalid={invalid !== undefined}
         disabledReason={lock}
         onChange={text => {
-          if (key === undefined) return;
+          if (key === undefined) {
+            return;
+          }
+
           setFixMessage('');
           edits.color(inputKey, text, (current, hex) => withRoleColor(current, variant.id, key, hex));
         }}
-        onRevert={() => edits.color(inputKey, color)}
+        onRevert={() => {
+          edits.color(inputKey, color);
+        }}
       />
       {palette.length > 0 ? (
         <Field label={`Palette for ${role}`} layout="stacked" disabledReason={lock}>
           <Select
             value={link}
             onValueChange={value => {
-              if (key === undefined) return;
+              if (key === undefined) {
+                return;
+              }
+
               setFixMessage('');
               edits.color(inputKey, color, current => withRoleColor(current, variant.id, key, value ? paletteReference(value) : color as `#${string}`));
             }}
@@ -131,7 +152,10 @@ function RoleDetail({ data, role, id, findings }: {
         }}>Reset role</Button>
       ) : null}
       <RoleContrast role={role} definition={definition} findings={findings} disabledReason={lock} onFix={pair => {
-        if (key === undefined) return;
+        if (key === undefined) {
+          return;
+        }
+
         const fixed = fixRoleLightness(family, variant.id, role, key, pair, result, definition, resolveParent);
         if (fixed === undefined) {
           setFixMessage('No lightness adjustment fixes this pair without new contrast errors. Try changing its other color or the opacity.');
@@ -160,9 +184,12 @@ export function ThemeRoles(data: RoleData) {
     const roles = new Map<ColorRole, 'Error' | 'Warning'>();
     for (const finding of findings.values()) {
       for (const role of [finding.foreground, finding.background]) {
-        if (roles.get(role) !== 'Error') roles.set(role, finding.level === 'error' ? 'Error' : 'Warning');
+        if (roles.get(role) !== 'Error') {
+          roles.set(role, finding.level === 'error' ? 'Error' : 'Warning');
+        }
       }
     }
+
     return roles;
   }, [findings]);
 
@@ -171,7 +198,7 @@ export function ThemeRoles(data: RoleData) {
       <Field label="Search roles" layout="stacked"><TextInput value={search} onValueChange={setSearch} placeholder="Find a color role" /></Field>
       {groups.length === 0 ? <p className={styles.note} role="status">No color roles match.</p> : null}
       {groups.map(({ group, roles }) => (
-        <Disclosure key={`${group}:${query !== ''}`} title={group[0]!.toUpperCase() + group.slice(1)} count={roles.length} defaultOpen={query !== '' || group === 'accent'}>
+        <Disclosure key={`${group}:${query !== ''}`} title={group[0].toUpperCase() + group.slice(1)} count={roles.length} defaultOpen={query !== '' || group === 'accent'}>
           <ul className={styles.rolesList}>
             {roles.map(role => {
               const open = activeRole === role;
@@ -180,7 +207,9 @@ export function ThemeRoles(data: RoleData) {
               const level = edits.invalid.has(`role:${variant.id}:${role}`) ? 'Invalid color' : levels.get(role);
               return (
                 <li key={role}>
-                  <button type="button" className={styles.role} aria-label={role} aria-describedby={mark} aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setActiveRole(open ? undefined : role)}>
+                  <button type="button" className={styles.role} aria-label={role} aria-describedby={mark} aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => {
+                    setActiveRole(open ? undefined : role);
+                  }}>
                     <svg aria-hidden="true" className={styles.swatch} viewBox="0 0 16 16"><rect width="16" height="16" fill={definition.colors[role]} /></svg>
                     <span className={styles.roleName}>{role}</span>
                     <span className={styles.marker} id={mark}>

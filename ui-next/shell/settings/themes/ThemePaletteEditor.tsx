@@ -26,7 +26,10 @@ function PaletteFields({ family, sample, edits, names }: {
   const removeReason = edits.disabledReason ?? (used ? 'Unlink this color from all roles before deleting it.' : undefined);
 
   const add = () => {
-    if (addReason !== undefined) return;
+    if (addReason !== undefined) {
+      return;
+    }
+
     edits.change(current => ({ ...current, palette: { ...current.palette, [name]: value as HexColor } }));
     setSelected(name);
     setName('');
@@ -48,13 +51,16 @@ function PaletteFields({ family, sample, edits, names }: {
             resolved={color}
             invalid={invalid !== undefined}
             disabledReason={edits.disabledReason}
-            onChange={text => edits.color(inputKey, text, (current, hex) => ({ ...current, palette: { ...current.palette, [selected]: hex } }))}
-            onRevert={() => edits.color(inputKey, color)}
+            onChange={text => {
+              edits.color(inputKey, text, (current, hex) => ({ ...current, palette: { ...current.palette, [selected]: hex } }));
+            }}
+            onRevert={() => {
+              edits.color(inputKey, color);
+            }}
           />
           <Button size="row" variant="ghost" tone="danger" disabledReason={removeReason} onClick={() => {
             edits.color(inputKey, color, current => {
-              const palette = { ...current.palette };
-              delete palette[selected];
+              const { [selected]: _removed, ...palette } = current.palette ?? {};
               return { ...current, palette };
             });
             setSelected('');
