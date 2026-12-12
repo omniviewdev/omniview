@@ -118,6 +118,8 @@ type linkFile struct {
 	Pending bool `json:"pending,omitempty"`
 }
 
+const linkPhaseLinked = "linked"
+
 type linkJournal struct {
 	SchemaVersion int                           `json:"schemaVersion"`
 	WorkspaceID   string                        `json:"workspaceID"`
@@ -274,9 +276,9 @@ func makeLinkPlan(w Workspace) (linkPlan, error) {
 			continue
 		}
 		seen[root] = true
-		only, err := archiveSourceThemeOnly(root)
-		if err != nil {
-			return p, fmt.Errorf("plugin %s metadata: %w", plugin.ID, err)
+		only, metadataErr := archiveSourceThemeOnly(root)
+		if metadataErr != nil {
+			return p, fmt.Errorf("plugin %s metadata: %w", plugin.ID, metadataErr)
 		}
 		if only {
 			continue

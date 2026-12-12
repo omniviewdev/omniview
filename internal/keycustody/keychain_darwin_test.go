@@ -116,7 +116,7 @@ func TestRegistryTokenRotatesInTheSystemKeychain(t *testing.T) {
 	requireKeychainTest(t)
 	adapter := systemKeychain{path: newPrivateKeychain(t)}
 	store := &macRegistryTokens{
-		keychain: keychain{api: adapter, gate: processGate, service: registryTokenService, label: registryTokenLabel},
+		keychain: keychain{api: adapter, gate: processGate, service: registryService, label: registryLabel},
 		adapter:  adapter,
 	}
 	ctx := WithoutPrompts(t.Context())

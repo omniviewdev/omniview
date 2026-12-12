@@ -55,21 +55,9 @@ func ReadDataPackMember(root *os.Root, name string, limit int) ([]byte, error) {
 		if !hasParent {
 			break
 		}
-		before, err := root.Lstat(part)
+		dir, err := openDataPackParent(root, name, part)
 		if err != nil {
 			return nil, err
-		}
-		if !before.IsDir() {
-			return nil, fmt.Errorf("%s: %q must be a directory, not a link", name, part)
-		}
-		dir, err := root.OpenRoot(part)
-		if err != nil {
-			return nil, err
-		}
-		after, err := dir.Stat(".")
-		if err != nil || !os.SameFile(before, after) {
-			dir.Close()
-			return nil, fmt.Errorf("%s: %q changed while opening", name, part)
 		}
 		if opened != nil {
 			opened.Close()
@@ -101,6 +89,26 @@ func ReadDataPackMember(root *os.Root, name string, limit int) ([]byte, error) {
 		return nil, fmt.Errorf("%s exceeds %d bytes", name, limit)
 	}
 	return data, err
+}
+
+func openDataPackParent(root *os.Root, name, part string) (*os.Root, error) {
+	before, err := root.Lstat(part)
+	if err != nil {
+		return nil, err
+	}
+	if !before.IsDir() {
+		return nil, fmt.Errorf("%s: %q must be a directory, not a link", name, part)
+	}
+	dir, err := root.OpenRoot(part)
+	if err != nil {
+		return nil, err
+	}
+	after, err := dir.Stat(".")
+	if err != nil || !os.SameFile(before, after) {
+		dir.Close()
+		return nil, fmt.Errorf("%s: %q changed while opening", name, part)
+	}
+	return dir, nil
 }
 
 // ValidateDataPacks checks declared visual packs and reads only the pack files

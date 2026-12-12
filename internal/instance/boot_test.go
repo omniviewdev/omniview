@@ -71,10 +71,10 @@ func TestBootThemeDataIsAnInertHeadPayload(t *testing.T) {
 	})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		if r.URL.Path == "/legacy.html" {
-			io.WriteString(w, "<html><head></head></html>")
+			_, _ = io.WriteString(w, "<html><head></head></html>")
 			return
 		}
-		io.WriteString(w, `<html data-ov-boot-pending><head><script blocking="render" src="/assets/theme-boot.js"></script></head></html>`)
+		_, _ = io.WriteString(w, `<html data-ov-boot-pending><head><script blocking="render" src="/assets/theme-boot.js"></script></head></html>`)
 	}))
 	result := httptest.NewRecorder()
 	handler.ServeHTTP(result, httptest.NewRequest(http.MethodGet, "/", nil))

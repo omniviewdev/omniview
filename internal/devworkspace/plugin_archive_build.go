@@ -2,6 +2,7 @@ package devworkspace
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
@@ -39,7 +40,9 @@ func (m *Manager) BuildPluginArchive(ctx context.Context, name, pluginID string,
 		return "", receipt, err
 	}
 	if themePack.only {
-		g := &BuildGraph{workspace: w, options: BuildOptions{Generation: uuid.NewString()}}
+		g := new(BuildGraph)
+		g.workspace = w
+		g.options.Generation = uuid.NewString()
 		err = g.withBuildLock(ctx, func() error {
 			_, receipt, err = g.publishThemeArchive(plugin, metadata, themePack)
 			return err
@@ -54,8 +57,8 @@ func (m *Manager) BuildPluginArchive(ctx context.Context, name, pluginID string,
 	if err != nil {
 		return "", receipt, err
 	}
-	if j.Phase != "linked" || !sameManifest(j.Manifest, w.Manifest) || j.Plan.Composition == nil {
-		return "", receipt, fmt.Errorf("plugin archive build requires a successfully linked source composition")
+	if j.Phase != linkPhaseLinked || !sameManifest(j.Manifest, w.Manifest) || j.Plan.Composition == nil {
+		return "", receipt, errors.New("plugin archive build requires a successfully linked source composition")
 	}
 	if err = j.Evidence.validateRoots(j.Plan.Roots); err != nil {
 		return "", receipt, err

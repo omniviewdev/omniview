@@ -84,10 +84,14 @@ func TestLoopbackToolOnlyReceivesLocalInstallAccess(t *testing.T) {
 			if tc.adjust != nil {
 				tc.adjust(r)
 			}
+			var loopbackAccess bool
+			var themeAccess any
 			userThemeCallerMiddleware(true)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-				require.Equal(t, tc.allow, r.Context().Value(loopbackToolCallerKey{}) == true)
-				require.Nil(t, r.Context().Value(userThemeCallerKey{}))
+				loopbackAccess = r.Context().Value(loopbackToolCallerKey{}) == true
+				themeAccess = r.Context().Value(userThemeCallerKey{})
 			})).ServeHTTP(httptest.NewRecorder(), r)
+			require.Equal(t, tc.allow, loopbackAccess)
+			require.Nil(t, themeAccess)
 		})
 	}
 }

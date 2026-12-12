@@ -18,7 +18,8 @@ const firstPaintDeadline = 12 * time.Second
 
 type nativeFirstPaint struct {
 	app     *application.App
-	windows sync.Map // window ID -> *pendingFirstPaint
+	mu      sync.Mutex
+	windows map[uint]*pendingFirstPaint
 	started atomic.Bool
 }
 
@@ -34,21 +35,27 @@ func newNativeFirstPaint(app *application.App, enabled bool) *nativeFirstPaint {
 	if !runsNativeWindows || !enabled {
 		return nil
 	}
-	gate := &nativeFirstPaint{app: app}
+	gate := new(nativeFirstPaint)
+	gate.app = app
+	gate.windows = make(map[uint]*pendingFirstPaint)
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
 		application.InvokeSync(func() {
 			gate.started.Store(true)
-			gate.windows.Range(func(_, value any) bool {
-				value.(*pendingFirstPaint).watch()
-				return true
-			})
+			gate.mu.Lock()
+			defer gate.mu.Unlock()
+			for _, pending := range gate.windows {
+				pending.watch()
+			}
 		})
 	})
 	if runtime.GOOS == "darwin" {
 		app.Event.RegisterApplicationEventHook(events.Mac.ApplicationShouldHandleReopen, func(e *application.ApplicationEvent) {
 			// Wails would unconditionally show every hidden window on a dock click.
-			if !e.Context().HasVisibleWindows() {
-				gate.windows.Range(func(_, _ any) bool { e.Cancel(); return false })
+			gate.mu.Lock()
+			hasPending := len(gate.windows) != 0
+			gate.mu.Unlock()
+			if hasPending && !e.Context().HasVisibleWindows() {
+				e.Cancel()
 			}
 		})
 	}
@@ -59,10 +66,12 @@ func (g *nativeFirstPaint) track(window *application.WebviewWindow) *pendingFirs
 	if g == nil {
 		return nil
 	}
-	p := &pendingFirstPaint{gate: g, window: window, visible: true}
-	g.windows.Store(window.ID(), p)
+	p := &pendingFirstPaint{gate: g, window: window, ready: false, visible: true, timer: nil}
+	g.mu.Lock()
+	g.windows[window.ID()] = p
+	g.mu.Unlock()
 	window.OnWindowEvent(events.Common.WindowClosing, func(_ *application.WindowEvent) {
-		g.windows.Delete(window.ID())
+		g.forget(window.ID())
 		application.InvokeSync(func() {
 			p.visible = false
 			if p.timer != nil {
@@ -75,6 +84,12 @@ func (g *nativeFirstPaint) track(window *application.WebviewWindow) *pendingFirs
 		application.InvokeSync(p.watch)
 	}
 	return p
+}
+
+func (g *nativeFirstPaint) forget(windowID uint) {
+	g.mu.Lock()
+	delete(g.windows, windowID)
+	g.mu.Unlock()
 }
 
 func (p *pendingFirstPaint) watch() {
@@ -93,7 +108,7 @@ func (p *pendingFirstPaint) reveal(backdrop *application.RGBA) {
 		return
 	}
 	p.ready = true
-	p.gate.windows.Delete(p.window.ID())
+	p.gate.forget(p.window.ID())
 	if p.timer != nil {
 		p.timer.Stop()
 	}
@@ -117,14 +132,13 @@ func (s *Service) FirstPaintReady(ctx context.Context, backdrop string) {
 	if err != nil {
 		return
 	}
-	value, pending := host.paint.windows.Load(window.ID())
-	if !pending {
+	host.paint.mu.Lock()
+	p := host.paint.windows[window.ID()]
+	host.paint.mu.Unlock()
+	if p == nil || p.window != window {
 		return
 	}
-	p := value.(*pendingFirstPaint)
-	if p.window != window {
-		return
-	}
-	colour := application.NewRGBA(uint8(rgb>>16), uint8(rgb>>8), uint8(rgb), 255)
+	const redShift, greenShift, componentMask = 16, 8, 0xff
+	colour := application.NewRGBA(uint8(rgb>>redShift), uint8((rgb>>greenShift)&componentMask), uint8(rgb&componentMask), componentMask)
 	application.InvokeSync(func() { p.reveal(&colour) })
 }

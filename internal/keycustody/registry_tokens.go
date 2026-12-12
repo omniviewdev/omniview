@@ -5,8 +5,8 @@ import "context"
 const (
 	// MaxRegistryTokenSize fits the Windows Credential Manager's generic item.
 	MaxRegistryTokenSize = 2048
-	registryTokenService = "dev.omniview.registry-token.v1"
-	registryTokenLabel   = "Omniview plugin registry token"
+	registryService      = "dev.omniview.registry-token.v1"
+	registryLabel        = "Omniview plugin registry token"
 )
 
 // RegistryTokenStore keeps bearer tokens directly in the system keychain.
@@ -17,4 +17,3 @@ type RegistryTokenStore interface {
 	Set(context.Context, string, string) error
 	Delete(context.Context, string) error
 }
-

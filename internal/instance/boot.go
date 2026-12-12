@@ -34,12 +34,11 @@ func BootMiddlewareWithTheme(identity devcontract.BootIdentity, loadTheme func(*
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Runtime IPC, websocket/HMR upgrades and static assets bypass the wrapper
 			// entirely, preserving their streaming and optional writer interfaces.
-			if r.Method != http.MethodGet || r.Header.Get("Upgrade") != "" || strings.HasPrefix(r.URL.Path, "/wails/") || strings.HasPrefix(r.URL.Path, "/_/") || (r.URL.Path != "/" && !strings.HasSuffix(r.URL.Path, ".html") && !strings.Contains(r.Header.Get("Accept"), "text/html")) {
+			if !canInjectBoot(r) {
 				next.ServeHTTP(w, r)
 				return
 			}
 			request := r.Clone(r.Context())
-			request.Header = r.Header.Clone()
 			request.Header.Del("If-None-Match")
 			request.Header.Del("If-Modified-Since")
 			// The outer response modifier must see uncompressed proxy HTML.
@@ -55,18 +54,7 @@ func BootMiddlewareWithTheme(identity devcontract.BootIdentity, loadTheme func(*
 			document := capture.body.Bytes()
 			markup := script
 			if loadTheme != nil && capture.status == http.StatusOK && bytes.Contains(document, []byte("data-ov-boot-pending")) {
-				if data := loadTheme(r); data != nil {
-					// encoding/json escapes HTML characters even inside embedded
-					// RawMessages. Author names cannot end the data script.
-					if encoded, err := json.Marshal(data); err == nil {
-						const open, closeTag = `<script type="application/json" id="ov-theme-boot">`, `</script>`
-						markup = make([]byte, 0, len(script)+len(open)+len(encoded)+len(closeTag))
-						markup = append(markup, script...)
-						markup = append(markup, open...)
-						markup = append(markup, encoded...)
-						markup = append(markup, closeTag...)
-					}
-				}
+				markup = appendThemeBoot(script, loadTheme(r))
 			}
 			body := injectBoot(document, markup)
 			header := w.Header()
@@ -79,6 +67,31 @@ func BootMiddlewareWithTheme(identity devcontract.BootIdentity, loadTheme func(*
 			_, _ = w.Write(body)
 		})
 	}
+}
+
+func canInjectBoot(r *http.Request) bool {
+	path := r.URL.Path
+	return r.Method == http.MethodGet && r.Header.Get("Upgrade") == "" &&
+		!strings.HasPrefix(path, "/wails/") && !strings.HasPrefix(path, "/_/") &&
+		(path == "/" || strings.HasSuffix(path, ".html") || strings.Contains(r.Header.Get("Accept"), "text/html"))
+}
+
+func appendThemeBoot(script []byte, data any) []byte {
+	if data == nil {
+		return script
+	}
+	// encoding/json escapes HTML characters even inside embedded RawMessages.
+	// Author names cannot end the data script.
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		return script
+	}
+	const open, closeTag = `<script type="application/json" id="ov-theme-boot">`, `</script>`
+	markup := make([]byte, 0, len(script)+len(open)+len(encoded)+len(closeTag))
+	markup = append(markup, script...)
+	markup = append(markup, open...)
+	markup = append(markup, encoded...)
+	return append(markup, closeTag...)
 }
 
 // injectBoot preserves the doctype and inserts immediately after the actual head

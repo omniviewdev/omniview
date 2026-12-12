@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/netip"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
+
+var errUserThemeExportWindow = errors.New("theme export requires a native window")
 
 type userThemeCallerKey struct{}
 type loopbackToolCallerKey struct{}
@@ -71,16 +74,18 @@ func isUserThemeDocument(path string) bool {
 }
 
 func userThemeRequestCaller(r *http.Request, server bool) (userThemeCaller, bool) {
+	var caller userThemeCaller
 	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
-		return userThemeCaller{}, false
+		return caller, false
 	}
 	if server {
 		origin := localThemeServerOrigin(r)
 		client := r.Header.Get("x-wails-client-id")
 		if origin == "" || client == "" || len(client) > 64 || !requestFromThemeDocument(r, origin, true) {
-			return userThemeCaller{}, false
+			return caller, false
 		}
-		return userThemeCaller{browserClient: client}, true
+		caller.browserClient = client
+		return caller, true
 	}
 
 	// The native asset transport stamps this header with the hosting WebView
@@ -88,13 +93,14 @@ func userThemeRequestCaller(r *http.Request, server bool) (userThemeCaller, bool
 	// such as a sandboxed plugin iframe's Origin: null.
 	window, err := strconv.ParseUint(r.Header.Get("x-wails-window-id"), 10, strconv.IntSize)
 	origin := "wails://localhost"
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == goosWindows {
 		origin = "http://wails.localhost"
 	}
 	if err != nil || window == 0 || !requestFromThemeDocument(r, origin, false) {
-		return userThemeCaller{}, false
+		return caller, false
 	}
-	return userThemeCaller{nativeWindow: uint(window)}, true
+	caller.nativeWindow = uint(window)
+	return caller, true
 }
 
 func requestFromThemeDocument(r *http.Request, origin string, requireOrigin bool) bool {
@@ -133,8 +139,8 @@ func localThemeServerOrigin(r *http.Request) string {
 		return ""
 	}
 	if host != "localhost" {
-		address, err := netip.ParseAddr(host)
-		if err != nil || !address.Unmap().IsLoopback() {
+		address, parseErr := netip.ParseAddr(host)
+		if parseErr != nil || !address.Unmap().IsLoopback() {
 			return ""
 		}
 	}
@@ -144,7 +150,7 @@ func localThemeServerOrigin(r *http.Request) string {
 	return "http://" + r.Host
 }
 
-func authorizeUserThemeCaller(app *application.App, ctx context.Context) bool {
+func authorizeUserThemeCaller(ctx context.Context, app *application.App) bool {
 	caller, ok := ctx.Value(userThemeCallerKey{}).(userThemeCaller)
 	if !ok {
 		return false
@@ -168,7 +174,10 @@ func authorizeUserThemeCaller(app *application.App, ctx context.Context) bool {
 }
 
 func chooseUserThemeExportDirectory(ctx context.Context) (string, error) {
-	window := ctx.Value(application.WindowKey).(*application.WebviewWindow)
+	window, ok := ctx.Value(application.WindowKey).(*application.WebviewWindow)
+	if !ok || window == nil {
+		return "", errUserThemeExportWindow
+	}
 	return application.Get().Dialog.OpenFile().SetTitle("Export Theme").AttachToWindow(window).
 		CanChooseDirectories(true).CanChooseFiles(false).CanCreateDirectories(true).PromptForSingleSelection()
 }

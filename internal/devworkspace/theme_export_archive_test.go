@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/internal/themeauthor/cli"
-	"github.com/omniviewdev/omniview/internal/themecontract"
+	theme "github.com/omniviewdev/omniview/internal/themecontract"
 	"github.com/omniviewdev/omniview/internal/themepack"
 )
 
@@ -37,11 +37,11 @@ func TestExportedThemeFolderPackagesAndLints(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("strict theme lint", func(t *testing.T) {
-		if _, err := exec.LookPath("node"); err != nil {
+		if _, lookupErr := exec.LookPath("node"); lookupErr != nil {
 			t.Skip("theme lint requires Node.js")
 		}
-		report, err := cli.LintPath(t.Context(), folder)
-		require.NoError(t, err)
+		report, lintErr := cli.LintPath(t.Context(), folder)
+		require.NoError(t, lintErr)
 		require.False(t, report.Failed(), "%+v", report.Findings)
 	})
 

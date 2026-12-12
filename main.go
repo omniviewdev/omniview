@@ -917,12 +917,12 @@ func main() {
 	// registration (NewService requires a concrete pointer type).
 	pluginManagerSvc := &plugin.ServiceWrapper{Mgr: pluginManager}
 	appearanceService := &settingsservice.Binding{Service: coreSettings}
-	themeService := &plugin.ThemeService{
-		Mgr: pluginManager, Cache: plugin.NewCompiledThemeStore(pluginManager, coreSettings.MatchesThemeSelection),
-	}
+	themeService := new(plugin.ThemeService)
+	themeService.Mgr = pluginManager
+	themeService.Cache = plugin.NewCompiledThemeStore(pluginManager, coreSettings.MatchesThemeSelection)
 	var marketplaceRegistries *plugin.MarketplaceRegistryService
 	if themeBootEnabled {
-		authorizeLocalWindow := func(ctx context.Context) bool { return authorizeUserThemeCaller(app, ctx) }
+		authorizeLocalWindow := func(ctx context.Context) bool { return authorizeUserThemeCaller(ctx, app) }
 		pluginManagerSvc.AuthorizePrivateMarketplace = authorizeLocalWindow
 		pluginManagerSvc.AuthorizeLocalInstall = func(ctx context.Context) bool {
 			return ctx.Value(loopbackToolCallerKey{}) == true
@@ -940,8 +940,8 @@ func main() {
 		loadThemeBoot = func(r *http.Request) any {
 			ctx, cancel := context.WithTimeout(r.Context(), time.Second)
 			defer cancel()
-			appearance, err := appearanceService.GetAppearance(ctx)
-			if err != nil {
+			appearance, appearanceErr := appearanceService.GetAppearance(ctx)
+			if appearanceErr != nil {
 				return nil
 			}
 			return themeService.Cache.Boot(appearance)

@@ -11,9 +11,9 @@ type macRegistryTokens struct {
 
 // NewRegistryTokenStore uses the user's login keychain, not application state.
 func NewRegistryTokenStore() RegistryTokenStore {
-	adapter := systemKeychain{}
+	var adapter systemKeychain
 	return &macRegistryTokens{
-		keychain: keychain{api: adapter, gate: processGate, service: registryTokenService, label: registryTokenLabel},
+		keychain: keychain{api: adapter, gate: processGate, service: registryService, label: registryLabel},
 		adapter:  adapter,
 	}
 }
@@ -31,8 +31,8 @@ func (k *macRegistryTokens) Get(ctx context.Context, account string) (string, er
 		return "", err
 	}
 	defer result.wipe()
-	if err := classify(operationOpen, result.status); err != nil {
-		return "", err
+	if statusErr := classify(operationOpen, result.status); statusErr != nil {
+		return "", statusErr
 	}
 	if result.length <= 0 || result.length > len(result.data) {
 		return "", ErrDamaged
@@ -45,7 +45,7 @@ func (k *macRegistryTokens) Set(ctx context.Context, account, token string) erro
 	result, err := k.call(ctx, func() outcome {
 		secret := []byte(token)
 		defer clear(secret)
-		return outcome{status: k.adapter.write(item, secret, PromptsAllowed(ctx), true)}
+		return outcome{status: k.adapter.write(item, secret, PromptsAllowed(ctx), true), data: nil, length: 0}
 	})
 	if err != nil {
 		return err
@@ -56,7 +56,7 @@ func (k *macRegistryTokens) Set(ctx context.Context, account, token string) erro
 func (k *macRegistryTokens) Delete(ctx context.Context, account string) error {
 	item := keychainItem{service: k.service, account: account, label: k.label}
 	result, err := k.call(ctx, func() outcome {
-		return outcome{status: k.api.remove(item, PromptsAllowed(ctx))}
+		return outcome{status: k.api.remove(item, PromptsAllowed(ctx)), data: nil, length: 0}
 	})
 	if err != nil {
 		return err

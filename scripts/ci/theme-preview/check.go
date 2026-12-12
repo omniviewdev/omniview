@@ -7,16 +7,17 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"io/fs"
 	"os"
-	"path/filepath"
 )
 
 func main() {
-	if len(os.Args) != 3 {
+	const repeatDirArg, usageExit = 2, 2
+	if len(os.Args) != repeatDirArg+1 {
 		fmt.Fprintln(os.Stderr, "usage: theme-preview-check OUTPUT_DIR REPEAT_DIR")
-		os.Exit(2)
+		os.Exit(usageExit)
 	}
-	if err := check(os.Args[1], os.Args[2]); err != nil {
+	if err := check(os.Args[1], os.Args[repeatDirArg]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -32,53 +33,84 @@ func check(output, repeat string) error {
 		{"hc-dark", 0x05040d},
 		{"hc-light", 0xfffcf4},
 	}
-	for _, dir := range []string{output, repeat} {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			return err
-		}
-		if len(entries) != len(variants) {
-			return fmt.Errorf("%s: got %d entries, want %d PNGs", dir, len(entries), len(variants))
-		}
+	first, err := openPreviewOutput(output, len(variants))
+	if err != nil {
+		return err
 	}
+	defer first.Close()
+	second, err := openPreviewOutput(repeat, len(variants))
+	if err != nil {
+		return err
+	}
+	defer second.Close()
 	for _, variant := range variants {
 		name := "preview-proof_" + variant.id + ".png"
-		data, err := os.ReadFile(filepath.Join(output, name))
-		if err != nil {
-			return err
+		if checkErr := checkPreview(first, second, name, variant.terminal); checkErr != nil {
+			return checkErr
 		}
-		again, err := os.ReadFile(filepath.Join(repeat, name))
-		if err != nil {
-			return err
-		}
-		if len(data) > 512<<10 || len(again) > 512<<10 {
-			return fmt.Errorf("%s: exceeds registry preview size", name)
-		}
-		img, err := png.Decode(bytes.NewReader(data))
-		if err != nil {
-			return fmt.Errorf("%s: %w", name, err)
-		}
-		bounds := img.Bounds()
-		if bounds.Dx() != 1280 || bounds.Dy() <= 800 {
-			return fmt.Errorf("%s: screenshot omitted part of the gallery: %v", name, bounds)
-		}
-		if painted := countPaint(img, variant.terminal); painted < 300 {
-			return fmt.Errorf("%s: missing terminal canvas color #%06x (%d samples)", name, variant.terminal, painted)
-		}
-		var edgePixels int
-		if !bytes.Equal(data, again) {
-			repeated, err := png.Decode(bytes.NewReader(again))
-			if err != nil {
-				return fmt.Errorf("%s repeat: %w", name, err)
-			}
-			edgePixels, err = comparePaint(img, repeated)
-			if err != nil {
-				return fmt.Errorf("%s repeat: %w", name, err)
-			}
-		}
-		fmt.Printf("%x  %s (%d × %d, %d bytes; %d repeat edge differences)\n", sha256.Sum256(data), name, bounds.Dx(), bounds.Dy(), len(data), edgePixels)
 	}
 	return nil
+}
+
+func openPreviewOutput(dir string, count int) (*os.Root, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		root.Close()
+		return nil, err
+	}
+	if len(entries) != count {
+		root.Close()
+		return nil, fmt.Errorf("%s: got %d entries, want %d PNGs", dir, len(entries), count)
+	}
+	return root, nil
+}
+
+func checkPreview(output, repeat *os.Root, name string, terminal uint32) error {
+	const (
+		maxPreviewBytes   = 512 << 10
+		galleryWidth      = 1280
+		galleryMinHeight  = 800
+		minTerminalPixels = 300
+	)
+	data, err := output.ReadFile(name)
+	if err != nil {
+		return err
+	}
+	again, err := repeat.ReadFile(name)
+	if err != nil {
+		return err
+	}
+	if len(data) > maxPreviewBytes || len(again) > maxPreviewBytes {
+		return fmt.Errorf("%s: exceeds registry preview size", name)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	bounds := img.Bounds()
+	if bounds.Dx() != galleryWidth || bounds.Dy() <= galleryMinHeight {
+		return fmt.Errorf("%s: screenshot omitted part of the gallery: %v", name, bounds)
+	}
+	if painted := countPaint(img, terminal); painted < minTerminalPixels {
+		return fmt.Errorf("%s: missing terminal canvas color #%06x (%d samples)", name, terminal, painted)
+	}
+	var edgePixels int
+	if !bytes.Equal(data, again) {
+		repeated, decodeErr := png.Decode(bytes.NewReader(again))
+		if decodeErr != nil {
+			return fmt.Errorf("%s repeat: %w", name, decodeErr)
+		}
+		edgePixels, err = comparePaint(img, repeated)
+		if err != nil {
+			return fmt.Errorf("%s repeat: %w", name, err)
+		}
+	}
+	_, err = fmt.Fprintf(os.Stdout, "%x  %s (%d × %d, %d bytes; %d repeat edge differences)\n", sha256.Sum256(data), name, bounds.Dx(), bounds.Dy(), len(data), edgePixels)
+	return err
 }
 
 // Chromium's software rasterizer sometimes rounds a handful of right-border pixels

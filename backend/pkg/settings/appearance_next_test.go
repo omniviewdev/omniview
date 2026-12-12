@@ -38,8 +38,8 @@ func TestAppearanceThemeSlotsPreserveSavedFixedTheme(t *testing.T) {
 	require.Equal(t, existing, stored, "introducing the slots must not rewrite saved values")
 
 	_, err = s.Commit(hostScope(), map[string]any{
-		"appearance.themeMode": "system",
-		"appearance.themeDark": "plugin:one/family/night",
+		"appearance.themeMode":  "system",
+		"appearance.themeDark":  "plugin:one/family/night",
 		"appearance.themeLight": "plugin:two/family/day",
 	})
 	require.NoError(t, err)

@@ -434,8 +434,8 @@ func TestThemeAndVisualWorkspaceArchiveUsesDeclaredFileGraph(t *testing.T) {
 	const visual = `{"schema":"` + derived.PackSchema + `","id":"plugin/brand","assets":[{"id":"logo","file":"icons/logo.svg","mode":"mask"}]}`
 	const svg = `<svg xmlns="http://www.w3.org/2000/svg"/>`
 	want := map[string][]byte{
-		"plugin.yaml":                  []byte(manifest),
-		"themes/arctic.theme.json":     []byte(family),
+		"plugin.yaml":                   []byte(manifest),
+		"themes/arctic.theme.json":      []byte(family),
 		"visuals/nested/brand.json":     []byte(visual),
 		"visuals/nested/icons/logo.svg": []byte(svg),
 	}

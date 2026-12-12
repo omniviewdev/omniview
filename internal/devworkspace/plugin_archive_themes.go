@@ -2,6 +2,7 @@ package devworkspace
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -9,11 +10,12 @@ import (
 	"strings"
 	"syscall"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
-	"gopkg.in/yaml.v3"
 )
 
 type archiveThemePack struct {
@@ -52,11 +54,11 @@ func readArchiveSource(source, pluginID string) (sdkconfig.PluginMeta, archiveTh
 	}
 	only := themepack.IsDataOnly(meta)
 	validated, err := themepack.Validate(meta, raw, func(name string) ([]byte, error) {
-		data, err := readArchiveThemeFile(root, name, only)
-		if err != nil {
-			return nil, err
+		data, readErr := readArchiveThemeFile(root, name, only)
+		if readErr != nil {
+			return nil, readErr
 		}
-		pack.entries = append(pack.entries, archiveEntry{name: name, mode: pluginArchiveFileMode, contents: data})
+		pack.entries = append(pack.entries, archiveEntry{name: name, path: "", mode: pluginArchiveFileMode, contents: data})
 		return data, nil
 	})
 	if err != nil {
@@ -66,8 +68,8 @@ func readArchiveSource(source, pluginID string) (sdkconfig.PluginMeta, archiveTh
 	pack.manifest = validated.Manifest
 	if pack.only {
 		pack.raw = raw
-		if err := pack.collectVisualData(root, meta); err != nil {
-			return meta, archiveThemePack{}, err
+		if collectErr := pack.collectVisualData(root, meta); collectErr != nil {
+			return meta, archiveThemePack{}, collectErr
 		}
 	}
 	return meta, pack, nil
@@ -89,7 +91,7 @@ func (pack *archiveThemePack) collectVisualData(root *os.Root, meta sdkconfig.Pl
 			return entry.contents, nil
 		}
 		if len(pack.entries) >= derived.MaxDataPackArchiveEntries-1 {
-			return nil, fmt.Errorf("compound data archive contains too many entries")
+			return nil, errors.New("compound data archive contains too many entries")
 		}
 		data, err := derived.ReadDataPackMember(root, name, min(limit, derived.MaxDataPackArchiveBytes-total))
 		if err != nil {
@@ -100,7 +102,7 @@ func (pack *archiveThemePack) collectVisualData(root *os.Root, meta sdkconfig.Pl
 			seen = make(map[string]int)
 		}
 		seen[key] = len(pack.entries)
-		pack.entries = append(pack.entries, archiveEntry{name: name, mode: pluginArchiveFileMode, contents: data})
+		pack.entries = append(pack.entries, archiveEntry{name: name, path: "", mode: pluginArchiveFileMode, contents: data})
 		return data, nil
 	})
 }
@@ -119,8 +121,8 @@ func readArchiveManifest(root *os.Root) (sdkconfig.PluginMeta, []byte, error) {
 	if len(raw) > themepack.MaxFileSize {
 		return meta, nil, fmt.Errorf("plugin.yaml exceeds %d bytes", themepack.MaxFileSize)
 	}
-	if err := yaml.NewDecoder(bytes.NewReader(raw)).Decode(&meta); err != nil {
-		return meta, nil, fmt.Errorf("decode plugin.yaml: %w", err)
+	if decodeErr := yaml.NewDecoder(bytes.NewReader(raw)).Decode(&meta); decodeErr != nil {
+		return meta, nil, fmt.Errorf("decode plugin.yaml: %w", decodeErr)
 	}
 	return meta, raw, nil
 }
@@ -143,14 +145,20 @@ func archiveSourceThemeOnly(source string) (bool, error) {
 }
 
 func openArchiveRoot(source string) (*os.Root, error) {
-	before, err := os.Lstat(source)
+	parent, err := os.OpenRoot(filepath.Dir(source))
+	if err != nil {
+		return nil, err
+	}
+	defer parent.Close()
+	name := filepath.Base(source)
+	before, err := parent.Lstat(name)
 	if err != nil {
 		return nil, err
 	}
 	if !before.IsDir() {
 		return nil, fmt.Errorf("archive source %s is not a checkout directory", source)
 	}
-	root, err := os.OpenRoot(source)
+	root, err := parent.OpenRoot(name)
 	if err != nil {
 		return nil, err
 	}
@@ -212,6 +220,7 @@ func readArchiveThemeFile(root *os.Root, name string, dataOnly bool) ([]byte, er
 }
 
 func (g *BuildGraph) publishThemeArchive(plugin devcontract.Plugin, metadata sdkconfig.PluginMeta, pack archiveThemePack) (string, ArchivePluginStatus, error) {
-	receipt := ArchivePluginStatus{Capabilities: metadata.Capabilities}
+	var receipt ArchivePluginStatus
+	receipt.Capabilities = metadata.Capabilities
 	return g.publishArchive(plugin.ID, receipt, pack.raw, pack.entries, "", nil)
 }

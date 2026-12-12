@@ -4,6 +4,7 @@ package keycustody
 
 import (
 	"context"
+	"errors"
 	"os"
 
 	"github.com/godbus/dbus/v5"
@@ -43,11 +44,12 @@ func registrySecretSession(ctx context.Context, conn *dbus.Conn) (dbus.ObjectPat
 }
 
 func registrySecretAttrs(account string) map[string]string {
-	return map[string]string{"application": registryTokenService, "account": account}
+	return map[string]string{"application": registryService, "account": account}
 }
 
-func registrySecretSearch(ctx context.Context, conn *dbus.Conn, account string) (unlocked, locked []dbus.ObjectPath, err error) {
-	err = registrySecretService(conn).CallWithContext(ctx, secretService+".SearchItems", 0, registrySecretAttrs(account)).Store(&unlocked, &locked)
+func registrySecretSearch(ctx context.Context, conn *dbus.Conn, account string) ([]dbus.ObjectPath, []dbus.ObjectPath, error) {
+	var unlocked, locked []dbus.ObjectPath
+	err := registrySecretService(conn).CallWithContext(ctx, secretService+".SearchItems", 0, registrySecretAttrs(account)).Store(&unlocked, &locked)
 	return unlocked, locked, linuxRegistryError(ctx, err)
 }
 
@@ -72,8 +74,8 @@ func (linuxRegistryTokens) Get(ctx context.Context, account string) (string, err
 		return "", err
 	}
 	var secret registrySecret
-	if err := conn.Object(secretBus, unlocked[0]).CallWithContext(ctx, secretItem+".GetSecret", 0, session).Store(&secret); err != nil {
-		return "", linuxRegistryError(ctx, err)
+	if readErr := conn.Object(secretBus, unlocked[0]).CallWithContext(ctx, secretItem+".GetSecret", 0, session).Store(&secret); readErr != nil {
+		return "", linuxRegistryError(ctx, readErr)
 	}
 	defer clear(secret.Value)
 	if len(secret.Value) == 0 || len(secret.Value) > MaxRegistryTokenSize {
@@ -89,25 +91,25 @@ func (linuxRegistryTokens) Set(ctx context.Context, account, token string) error
 	}
 	defer conn.Close()
 	var collection dbus.ObjectPath
-	if err := registrySecretService(conn).CallWithContext(ctx, secretService+".ReadAlias", 0, "default").Store(&collection); err != nil || collection == "/" {
+	if aliasErr := registrySecretService(conn).CallWithContext(ctx, secretService+".ReadAlias", 0, "default").Store(&collection); aliasErr != nil || collection == "/" {
 		return ErrUnavailable
 	}
-	if err := registrySecretUnlock(ctx, conn, []dbus.ObjectPath{collection}); err != nil {
-		return err
+	if unlockErr := registrySecretUnlock(ctx, conn, []dbus.ObjectPath{collection}); unlockErr != nil {
+		return unlockErr
 	}
 	session, err := registrySecretSession(ctx, conn)
 	if err != nil {
 		return err
 	}
-	secret := registrySecret{Session: session, Value: []byte(token), ContentType: "text/plain"}
+	secret := registrySecret{Session: session, Parameters: nil, Value: []byte(token), ContentType: "text/plain"}
 	defer clear(secret.Value)
 	properties := map[string]dbus.Variant{
-		secretItem + ".Label":      dbus.MakeVariant(registryTokenLabel),
+		secretItem + ".Label":      dbus.MakeVariant(registryLabel),
 		secretItem + ".Attributes": dbus.MakeVariant(registrySecretAttrs(account)),
 	}
 	var item, prompt dbus.ObjectPath
-	if err := conn.Object(secretBus, collection).CallWithContext(ctx, secretCollection+".CreateItem", 0, properties, secret, true).Store(&item, &prompt); err != nil {
-		return linuxRegistryError(ctx, err)
+	if createErr := conn.Object(secretBus, collection).CallWithContext(ctx, secretCollection+".CreateItem", 0, properties, secret, true).Store(&item, &prompt); createErr != nil {
+		return linuxRegistryError(ctx, createErr)
 	}
 	return registrySecretPrompt(ctx, conn, prompt)
 }
@@ -123,17 +125,17 @@ func (linuxRegistryTokens) Delete(ctx context.Context, account string) error {
 		return err
 	}
 	if len(locked) != 0 {
-		if err := registrySecretUnlock(ctx, conn, locked); err != nil {
-			return err
+		if unlockErr := registrySecretUnlock(ctx, conn, locked); unlockErr != nil {
+			return unlockErr
 		}
 	}
 	for _, item := range append(unlocked, locked...) {
 		var prompt dbus.ObjectPath
-		if err := conn.Object(secretBus, item).CallWithContext(ctx, secretItem+".Delete", 0).Store(&prompt); err != nil {
-			return linuxRegistryError(ctx, err)
+		if deleteErr := conn.Object(secretBus, item).CallWithContext(ctx, secretItem+".Delete", 0).Store(&prompt); deleteErr != nil {
+			return linuxRegistryError(ctx, deleteErr)
 		}
-		if err := registrySecretPrompt(ctx, conn, prompt); err != nil {
-			return err
+		if promptErr := registrySecretPrompt(ctx, conn, prompt); promptErr != nil {
+			return promptErr
 		}
 	}
 	return nil
@@ -187,7 +189,8 @@ func linuxRegistryError(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if busErr, ok := err.(dbus.Error); ok && busErr.Name == "org.freedesktop.Secret.Error.IsLocked" {
+	var busErr dbus.Error
+	if errors.As(err, &busErr) && busErr.Name == "org.freedesktop.Secret.Error.IsLocked" {
 		return ErrLocked
 	}
 	return ErrUnavailable

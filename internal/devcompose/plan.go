@@ -362,8 +362,8 @@ func themeOnlyRepository(w devcontract.ResolvedWorkspace, sources *sourceSet, re
 		return false, refusal("cannot read plugin manifest at %s: %v", relative(w.Root, path), err)
 	}
 	var projection sdkconfig.PluginMeta
-	if err := yaml.Unmarshal(data, &projection); err != nil {
-		return false, refusal("cannot decode plugin manifest at %s: %v", relative(w.Root, path), err)
+	if decodeErr := yaml.Unmarshal(data, &projection); decodeErr != nil {
+		return false, refusal("cannot decode plugin manifest at %s: %v", relative(w.Root, path), decodeErr)
 	}
 	if !themepack.IsDataOnly(projection) {
 		return false, nil

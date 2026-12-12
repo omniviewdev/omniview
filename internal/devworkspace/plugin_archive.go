@@ -26,11 +26,12 @@ import (
 )
 
 const (
-	pluginArchiveName = "plugin.tar.gz"
+	pluginArchiveName       = "plugin.tar.gz"
+	pluginArchiveBinaryName = "bin/plugin"
 	// pluginArchiveMaxEntries bounds a published asset tree before packaging.
 	pluginArchiveMaxEntries = 100_000
-	// pluginArchiveFileMode is the mode of every archived file but the backend binary.
-	pluginArchiveFileMode = 0o644
+	pluginArchiveFileMode   = 0o644
+	pluginArchiveBinaryMode = 0o755
 )
 
 // ArchivePluginStatus is the nonsecret receipt of one published and installed
@@ -67,19 +68,10 @@ func (g *BuildGraph) PublishPluginArchive(ctx context.Context, plugin devcontrac
 
 func (g *BuildGraph) publishPluginSource(ctx context.Context, plugin devcontract.Plugin, source string, metadata sdkconfig.PluginMeta, themePack archiveThemePack) (string, ArchivePluginStatus, error) {
 	var receipt ArchivePluginStatus
-	var err error
 	if themePack.only {
 		return g.publishThemeArchive(plugin, metadata, themePack)
 	}
-	var backend, frontend *BuildNode
-	for index := range g.Nodes {
-		switch g.Nodes[index].ID {
-		case "plugin-backend:" + plugin.ID:
-			backend = &g.Nodes[index]
-		case "plugin-ui:" + plugin.ID:
-			frontend = &g.Nodes[index]
-		}
-	}
+	backend, frontend := g.archivePluginNodes(plugin.ID)
 	wantsBackend := metadata.HasBackendCapabilities()
 	if wantsBackend && backend == nil {
 		return "", receipt, fmt.Errorf("archive plugin %s declares backend capabilities but has no selected Go backend", plugin.ID)
@@ -90,85 +82,25 @@ func (g *BuildGraph) publishPluginSource(ctx context.Context, plugin devcontract
 	}
 
 	entries := themePack.entries
-	var verifyFrontend func() error
-	ledgerDigest := ""
-	binaryPath := ""
+	metadata.StateIsolation = nil
 	if wantsBackend {
-		if _, err = publishedGeneratedTree(g.workspace, filepath.Join("build", plugin.ID)); err != nil {
-			return "", receipt, fmt.Errorf("archive plugin %s backend output is not an owned published build: %w", plugin.ID, err)
+		binary, digest, verifyErr := g.archivePluginBackend(ctx, plugin.ID, backend, &metadata)
+		if verifyErr != nil {
+			return "", receipt, verifyErr
 		}
-		// The ledger digest of the published binary is the byte authority:
-		// the host's own artifact record must accept the file, and the digest
-		// stamped into the archive and copied into it must equal the ledger's.
-		var ledgerErr error
-		ledgerDigest, ledgerErr = publishedGeneratedFileDigest(g.workspace, filepath.Join("build", plugin.ID, "plugin"))
-		if ledgerErr != nil {
-			return "", receipt, fmt.Errorf("archive plugin %s backend binary: %w", plugin.ID, ledgerErr)
-		}
-		destination, pathErr := generatedPath(g.workspace, filepath.Join("build", plugin.ID))
-		if pathErr != nil {
-			return "", receipt, pathErr
-		}
-		binaryPath = filepath.Join(destination, "plugin")
-		identity, ok := g.attestedIdentity(plugin.ID)
-		if !ok {
-			return "", receipt, fmt.Errorf("archive plugin %s has no build evidence recorded by this workspace build", plugin.ID)
-		}
-		if err = g.verifyUnchangedSDK(ctx, backend.Directory, identity); err != nil {
-			return "", receipt, err
-		}
-		if err = instance.VerifyPluginArtifactAtHome(g.artifactHome(), g.workspace.ResolvedWorkspace, plugin.ID, binaryPath); err != nil {
-			return "", receipt, fmt.Errorf("archive plugin %s backend does not match this workspace's build evidence: %w", plugin.ID, err)
-		}
-		if sourceIdentity, isSource := identity.Source(); isSource {
-			provenance, provenanceErr := sdkconfig.BuildStateIsolationProvenance(binaryPath, sourceIdentity.Revision, sourceIdentity.SourceDigest)
-			if provenanceErr != nil {
-				return "", receipt, provenanceErr
-			}
-			if provenance.BinarySHA256 != ledgerDigest {
-				return "", receipt, fmt.Errorf("archive plugin %s backend bytes changed after their recorded publication", plugin.ID)
-			}
-			metadata.StateIsolation = provenance
-			receipt.BackendSHA256 = provenance.BinarySHA256
-		} else {
-			// A published SDK has no checkout revision to attest, and archive
-			// metadata is never release trust: the archive carries no source-style
-			// provenance. The destination's own private host evidence, verified
-			// above against these exact bytes, authorizes the launch.
-			metadata.StateIsolation = nil
-			receipt.BackendSHA256 = ledgerDigest
-		}
-		entries = append(entries, archiveEntry{name: "bin/plugin", path: binaryPath, mode: 0o755})
-	} else {
-		metadata.StateIsolation = nil
+		entries = append(entries, binary)
+		receipt.BackendSHA256 = digest
 	}
+
+	var verifyFrontend func() error
 	if frontend != nil {
-		if _, err = devoutputs.Published(ctx, g.workspace.ResolvedWorkspace, frontend.Directory, devoutputs.Distribution); err != nil {
-			return "", receipt, fmt.Errorf("archive plugin %s frontend output is not an owned published build: %w", plugin.ID, err)
+		assets, verify, assetErr := g.archivePluginFrontend(ctx, plugin.ID, frontend.Directory)
+		if assetErr != nil {
+			return "", receipt, assetErr
 		}
-		assets := filepath.Join(frontend.Directory, "dist", "assets")
-		if err = requireProducerFile(filepath.Join(assets, "entry.js")); err != nil {
-			return "", receipt, err
-		}
-		assetEntries, walkErr := archiveAssetEntries(assets, "assets/", nil)
-		if walkErr != nil {
-			return "", receipt, fmt.Errorf("archive plugin %s assets: %w", plugin.ID, walkErr)
-		}
-		// Re-verify the recorded publication after packaging (below) against
-		// this digest: a swap during the copy fails the plugin.
-		frontendDigest, digestErr := devoutputs.Published(ctx, g.workspace.ResolvedWorkspace, frontend.Directory, devoutputs.Distribution)
-		if digestErr != nil {
-			return "", receipt, digestErr
-		}
-		verifyFrontend = func() error {
-			again, err := devoutputs.Published(ctx, g.workspace.ResolvedWorkspace, frontend.Directory, devoutputs.Distribution)
-			if err != nil || again != frontendDigest {
-				return errors.Join(err, fmt.Errorf("archive plugin %s frontend output changed while packaging", plugin.ID))
-			}
-			return nil
-		}
-		receipt.AssetFiles = len(assetEntries)
-		entries = append(entries, assetEntries...)
+		verifyFrontend = verify
+		receipt.AssetFiles = len(assets)
+		entries = append(entries, assets...)
 	}
 	if declaresPacks {
 		// Pack files ship as authored; the Go tests that check them stay in the source.
@@ -185,7 +117,90 @@ func (g *BuildGraph) publishPluginSource(ctx context.Context, plugin devcontract
 	if err != nil {
 		return "", receipt, err
 	}
-	return g.publishArchive(plugin.ID, receipt, encodedMetadata, entries, ledgerDigest, verifyFrontend)
+	return g.publishArchive(plugin.ID, receipt, encodedMetadata, entries, receipt.BackendSHA256, verifyFrontend)
+}
+
+func (g *BuildGraph) archivePluginNodes(pluginID string) (*BuildNode, *BuildNode) {
+	var backend, frontend *BuildNode
+	for index := range g.Nodes {
+		switch g.Nodes[index].ID {
+		case "plugin-backend:" + pluginID:
+			backend = &g.Nodes[index]
+		case "plugin-ui:" + pluginID:
+			frontend = &g.Nodes[index]
+		}
+	}
+	return backend, frontend
+}
+
+func (g *BuildGraph) archivePluginBackend(ctx context.Context, pluginID string, backend *BuildNode, metadata *sdkconfig.PluginMeta) (archiveEntry, string, error) {
+	var entry archiveEntry
+	buildPath := filepath.Join("build", pluginID)
+	if _, err := publishedGeneratedTree(g.workspace, buildPath); err != nil {
+		return entry, "", fmt.Errorf("archive plugin %s backend output is not an owned published build: %w", pluginID, err)
+	}
+	// The ledger digest is the byte authority. The host's artifact record
+	// must accept the file, and its archived bytes must match the ledger.
+	ledgerDigest, err := publishedGeneratedFileDigest(g.workspace, filepath.Join(buildPath, "plugin"))
+	if err != nil {
+		return entry, "", fmt.Errorf("archive plugin %s backend binary: %w", pluginID, err)
+	}
+	destination, err := generatedPath(g.workspace, buildPath)
+	if err != nil {
+		return entry, "", err
+	}
+	binaryPath := filepath.Join(destination, "plugin")
+	identity, ok := g.attestedIdentity(pluginID)
+	if !ok {
+		return entry, "", fmt.Errorf("archive plugin %s has no build evidence recorded by this workspace build", pluginID)
+	}
+	if err = g.verifyUnchangedSDK(ctx, backend.Directory, identity); err != nil {
+		return entry, "", err
+	}
+	if err = instance.VerifyPluginArtifactAtHome(g.artifactHome(), g.workspace.ResolvedWorkspace, pluginID, binaryPath); err != nil {
+		return entry, "", fmt.Errorf("archive plugin %s backend does not match this workspace's build evidence: %w", pluginID, err)
+	}
+	// Only a source SDK has a checkout revision to attest. For a published SDK
+	// the destination's own private host evidence authorizes the launch.
+	if sourceIdentity, isSource := identity.Source(); isSource {
+		provenance, provenanceErr := sdkconfig.BuildStateIsolationProvenance(binaryPath, sourceIdentity.Revision, sourceIdentity.SourceDigest)
+		if provenanceErr != nil {
+			return entry, "", provenanceErr
+		}
+		if provenance.BinarySHA256 != ledgerDigest {
+			return entry, "", fmt.Errorf("archive plugin %s backend bytes changed after their recorded publication", pluginID)
+		}
+		metadata.StateIsolation = provenance
+	}
+	entry = archiveEntry{name: pluginArchiveBinaryName, path: binaryPath, mode: pluginArchiveBinaryMode, contents: nil}
+	return entry, ledgerDigest, nil
+}
+
+func (g *BuildGraph) archivePluginFrontend(ctx context.Context, pluginID, directory string) ([]archiveEntry, func() error, error) {
+	if _, err := devoutputs.Published(ctx, g.workspace.ResolvedWorkspace, directory, devoutputs.Distribution); err != nil {
+		return nil, nil, fmt.Errorf("archive plugin %s frontend output is not an owned published build: %w", pluginID, err)
+	}
+	assets := filepath.Join(directory, "dist", "assets")
+	if err := requireProducerFile(filepath.Join(assets, "entry.js")); err != nil {
+		return nil, nil, err
+	}
+	entries, err := archiveAssetEntries(assets, "assets/", nil)
+	if err != nil {
+		return nil, nil, fmt.Errorf("archive plugin %s assets: %w", pluginID, err)
+	}
+	// Re-verify against this digest after packaging. A swap during the copy
+	// must fail the plugin build.
+	frontendDigest, err := devoutputs.Published(ctx, g.workspace.ResolvedWorkspace, directory, devoutputs.Distribution)
+	if err != nil {
+		return nil, nil, err
+	}
+	return entries, func() error {
+		again, publishErr := devoutputs.Published(ctx, g.workspace.ResolvedWorkspace, directory, devoutputs.Distribution)
+		if publishErr != nil || again != frontendDigest {
+			return errors.Join(publishErr, fmt.Errorf("archive plugin %s frontend output changed while packaging", pluginID))
+		}
+		return nil
+	}, nil
 }
 
 func (g *BuildGraph) publishArchive(pluginID string, receipt ArchivePluginStatus, encodedMetadata []byte, entries []archiveEntry, ledgerDigest string, verifyFrontend func() error) (string, ArchivePluginStatus, error) {
@@ -339,7 +354,7 @@ func copyArchiveEntry(tw *tar.Writer, header func(string, int64, int64) *tar.Hea
 	if written != opened.Size() {
 		return fmt.Errorf("archive input %s changed while packaging", entry.name)
 	}
-	if entry.name == "bin/plugin" && hex.EncodeToString(hash.Sum(nil)) != expectedBinary {
+	if entry.name == pluginArchiveBinaryName && hex.EncodeToString(hash.Sum(nil)) != expectedBinary {
 		return fmt.Errorf("archive backend bytes differ from the build evidence digest")
 	}
 	return nil
