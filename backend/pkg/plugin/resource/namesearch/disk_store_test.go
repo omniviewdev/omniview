@@ -488,3 +488,32 @@ func TestDiskStoreCompactLastChangeInPageWins(t *testing.T) {
 		}))
 	}
 }
+
+func TestDiskStoreCompactExpiryAcrossPartitions(t *testing.T) {
+	t.Parallel()
+	disk, _ := openTestDisk(t)
+	first, second := diskTestPartition(t, disk), diskTestPartition(t, disk)
+	cutoff := time.Now().Add(time.Hour)
+	live := testDiskDocument("shared", 1, cutoff.Add(time.Hour))
+	expired := testDiskDocument("shared", 1, cutoff)
+	expired.Identity = "expired"
+	require.Equal(t, 2, writeDiskTestPage(t, disk, first, live, expired).Admitted)
+	require.Equal(t, 2, writeDiskTestPage(t, disk, second, expired, live).Admitted)
+	require.NoError(t, disk.Prune(t.Context(), cutoff))
+
+	group := diskFacetKey(kindField, live.Document.Kind)
+	require.NoError(t, disk.View(t.Context(), func(read *DiskRead) error {
+		for _, partition := range []uint64{first, second} {
+			var identities []string
+			require.True(t, read.Scan(partition, group, func(_ []byte, _ []byte, id uint64) bool {
+				row, found, err := read.Row(partition, id)
+				require.NoError(t, err)
+				require.True(t, found, "a posting must refer to a live proof")
+				identities = append(identities, row.Identity)
+				return true
+			}))
+			require.Equal(t, []string{live.Identity}, identities)
+		}
+		return nil
+	}))
+}
