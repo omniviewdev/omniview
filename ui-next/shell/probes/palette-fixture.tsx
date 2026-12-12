@@ -15,7 +15,7 @@
 import '@omniviewdev/kit/styles.css';
 import '../../global.css';
 import { ThemeProvider, TooltipHost, VisualSourceProvider, type TileVisual } from '@omniviewdev/kit';
-import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v1';
+import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createAnnouncer, createPaletteStore, seedChips, type PaletteBindings, type PaletteCandidate, type PaletteSource } from '..';

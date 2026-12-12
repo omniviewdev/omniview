@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -49,8 +50,8 @@ func TestAdoptedActionCancellationRetainsObservation(t *testing.T) {
 	}
 
 	presentation := &sdkresource.ActivityPresentation{Title: "Provider phase"}
-	registry.update(handle, ActionEventDTO{Type: "progress", Activity: presentation}, false)
-	registry.update(handle, ActionEventDTO{Type: "complete"}, true)
+	registry.update(handle, ActionEventDTO{Type: sdkaction.EventProgress, Activity: presentation}, false)
+	registry.update(handle, ActionEventDTO{Type: sdkaction.EventComplete}, true)
 	if len(updates) != 2 || updates[0].Event.Activity.Title != presentation.Title || !updates[1].Terminal {
 		t.Fatal("observer lost typed presentation or actual outcome")
 	}
@@ -80,17 +81,17 @@ func TestAdoptedActionRetirementReportsUnknownOutcome(t *testing.T) {
 	}
 
 	registry.stopPlugin("flat")
-	if len(updates) != 1 || !updates[0].Terminal || updates[0].Event.Type != "unknown" ||
+	if len(updates) != 1 || !updates[0].Terminal || updates[0].Event.Type != sdkaction.EventUnknown ||
 		updates[0].Event.Error == nil || updates[0].Event.Error.Code != "ACTIVITY_OBSERVATION_LOST" {
 		t.Fatal("producer loss must report an unknown outcome")
 	}
 }
 
 func TestActionEventPreservesTypedActivityWithoutBusinessOutput(t *testing.T) {
-	event, err := actionEvent(sdkresource.ActionEvent{
-		Type:     sdkresource.ActionEventProgress,
+	event, err := actionEvent(sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{
+		Type:     sdkaction.EventProgress,
 		Activity: &sdkresource.ActivityPresentation{Title: "Expanding"},
-	}, nil, "request")
+	}, actionEventValidators{}, "request")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,9 +103,9 @@ func TestActionEventPreservesTypedActivityWithoutBusinessOutput(t *testing.T) {
 func TestAdoptedStreamObservesReadyPresentation(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	registerActionTestPlugin(ctrl, "p1", &mockProvider{
-		StreamActionFunc: func(_ context.Context, _ sdkresource.ActionRequest, events chan<- sdkresource.ActionEvent) error {
-			events <- sdkresource.ActionEvent{Type: sdkresource.ActionEventReady, Activity: &sdkresource.ActivityPresentation{Title: "Established"}}
-			events <- sdkresource.ActionEvent{Type: sdkresource.ActionEventComplete}
+		StreamActionFunc: func(_ context.Context, _ sdkresource.ActionRequest, events chan<- sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]) error {
+			events <- sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{Type: sdkaction.EventReady, Activity: &sdkresource.ActivityPresentation{Title: "Established"}}
+			events <- sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{Type: sdkaction.EventComplete}
 			return nil
 		},
 	})
@@ -119,7 +120,7 @@ func TestAdoptedStreamObservesReadyPresentation(t *testing.T) {
 	deadline := time.After(2 * time.Second)
 	select {
 	case update := <-updates:
-		if update.Event.Type != "ready" || update.Terminal || update.Event.Data != nil ||
+		if update.Event.Type != sdkaction.EventReady || update.Terminal || update.Event.Data != nil ||
 			update.Event.Activity == nil || update.Event.Activity.Title != "Established" {
 			t.Fatalf("observer lost native readiness presentation: %+v", update)
 		}
@@ -128,7 +129,7 @@ func TestAdoptedStreamObservesReadyPresentation(t *testing.T) {
 	}
 	select {
 	case update := <-updates:
-		if update.Event.Type != "complete" || !update.Terminal {
+		if update.Event.Type != sdkaction.EventComplete || !update.Terminal {
 			t.Fatalf("observer missed terminal outcome: %+v", update)
 		}
 	case <-deadline:
@@ -139,8 +140,8 @@ func TestAdoptedStreamObservesReadyPresentation(t *testing.T) {
 func TestFiniteActivityKeepsKnownSuccessWhenResultExceedsSnapshotBudget(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	registerActionTestPlugin(ctrl, "p1", &mockProvider{
-		GetActionsFunc: func(context.Context, sdkresource.AccessRoute, string) ([]sdkresource.ActionDescriptor, error) {
-			return []sdkresource.ActionDescriptor{{ID: "restart", Scope: sdkresource.ActionScopeInstance}}, nil
+		GetActionsFunc: func(context.Context, sdkresource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+			return []sdkaction.Descriptor{{ID: "restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite}}, nil
 		},
 		ActionFunc: func(context.Context, sdkresource.ActionRequest) (sdkresource.Value, error) {
 			return sdkresource.Value{Kind: "string", String: strings.Repeat("a", actionSnapshotBudget)}, nil
@@ -155,7 +156,7 @@ func TestFiniteActivityKeepsKnownSuccessWhenResultExceedsSnapshotBudget(t *testi
 	start()
 	select {
 	case snapshot := <-updates:
-		if !snapshot.Terminal || snapshot.Event.Type != "complete" || snapshot.Event.Error != nil ||
+		if !snapshot.Terminal || snapshot.Event.Type != sdkaction.EventComplete || snapshot.Event.Error != nil ||
 			snapshot.Event.Data != nil || !snapshot.ResultUnavailable {
 			t.Fatalf("an oversized result changed the known outcome: %+v", snapshot)
 		}
@@ -166,13 +167,13 @@ func TestFiniteActivityKeepsKnownSuccessWhenResultExceedsSnapshotBudget(t *testi
 
 func TestFiniteActivityStartsOnceAfterPersistenceAndOutlivesBrowser(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
-	descriptor := sdkresource.ActionDescriptor{ID: "restart", Scope: sdkresource.ActionScopeInstance}
+	descriptor := sdkaction.Descriptor{ID: "restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite}
 	var calls atomic.Int32
 	begun := make(chan context.Context, 1)
 	release := make(chan struct{})
 	provider := &mockProvider{
-		GetActionsFunc: func(context.Context, sdkresource.AccessRoute, string) ([]sdkresource.ActionDescriptor, error) {
-			return []sdkresource.ActionDescriptor{descriptor}, nil
+		GetActionsFunc: func(context.Context, sdkresource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+			return []sdkaction.Descriptor{descriptor}, nil
 		},
 		ActionFunc: func(ctx context.Context, _ sdkresource.ActionRequest) (sdkresource.Value, error) {
 			calls.Add(1)
@@ -210,7 +211,7 @@ func TestFiniteActivityStartsOnceAfterPersistenceAndOutlivesBrowser(t *testing.T
 	close(release)
 	select {
 	case snapshot := <-updates:
-		if !snapshot.Terminal || snapshot.Event.Type != "complete" || snapshot.Event.Data == nil || snapshot.Event.Data.Int != "9007199254740993" {
+		if !snapshot.Terminal || snapshot.Event.Type != sdkaction.EventComplete || snapshot.Event.Data == nil || snapshot.Event.Data.Int != "9007199254740993" {
 			t.Fatal("finite RPC outcome or numeric precision lost")
 		}
 	case <-time.After(2 * time.Second):
@@ -223,17 +224,17 @@ func TestFiniteActivityStartsOnceAfterPersistenceAndOutlivesBrowser(t *testing.T
 
 func TestActivityActionRejectsStaleExecutionLaneBeforeMutation(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
-	advertised := sdkresource.ActionDescriptor{ID: "restart", Scope: sdkresource.ActionScopeInstance, Streaming: true}
+	advertised := sdkaction.Descriptor{ID: "restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Streaming: true}
 	var calls atomic.Int32
 	provider := &mockProvider{
-		GetActionsFunc: func(context.Context, sdkresource.AccessRoute, string) ([]sdkresource.ActionDescriptor, error) {
-			return []sdkresource.ActionDescriptor{advertised}, nil
+		GetActionsFunc: func(context.Context, sdkresource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+			return []sdkaction.Descriptor{advertised}, nil
 		},
 		ActionFunc: func(context.Context, sdkresource.ActionRequest) (sdkresource.Value, error) {
 			calls.Add(1)
 			return sdkresource.Value{Kind: "null"}, nil
 		},
-		StreamActionFunc: func(context.Context, sdkresource.ActionRequest, chan<- sdkresource.ActionEvent) error {
+		StreamActionFunc: func(context.Context, sdkresource.ActionRequest, chan<- sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]) error {
 			calls.Add(1)
 			return nil
 		},
@@ -253,7 +254,7 @@ func TestActivityActionDoesNotRetryDescriptorErrors(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	var metadataCalls atomic.Int32
 	provider := &mockProvider{
-		GetActionsFunc: func(context.Context, sdkresource.AccessRoute, string) ([]sdkresource.ActionDescriptor, error) {
+		GetActionsFunc: func(context.Context, sdkresource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
 			metadataCalls.Add(1)
 			return nil, sdkresource.NewError("RESET_REQUIRED", "Review current metadata.")
 		},

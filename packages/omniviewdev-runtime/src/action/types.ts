@@ -1,0 +1,84 @@
+// Handwritten projection of plugin-sdk/pkg/action.
+
+/** Action schemas use exact JSON number lexemes in the renderer. */
+export interface Schema<Numeric extends string | number = string> {
+  type: 'object';
+  description?: string;
+  properties?: Readonly<Record<string, SchemaProperty<Numeric>>>;
+  required?: readonly string[];
+  additionalProperties?: boolean;
+}
+
+export type SchemaProperty<Numeric extends string | number = string> = { description?: string } & (
+  | Schema<Numeric>
+  | { type: 'array'; items?: SchemaProperty<Numeric> }
+  | { type: 'string'; enum?: readonly string[]; minLength?: Numeric }
+  | { type: 'integer' | 'number'; minimum?: Numeric; maximum?: Numeric }
+  | { type: 'boolean' }
+);
+export type SchemaType = SchemaProperty['type'];
+
+export type ActionScope = 'instance' | 'type' | 'connection' | 'plugin';
+export type ActionEffect = 'read' | 'write' | 'destructive' | 'open-ui';
+export type ActionCancellation = 'stop' | 'detach';
+export interface ActionConfirmation {
+  title: string;
+  message?: string;
+  label: string;
+}
+export type ActionScalar =
+  | { kind: 'null' }
+  | { kind: 'bool'; value: boolean }
+  | { kind: 'string'; value: string }
+  | { kind: 'int64'; value: string }
+  | { kind: 'uint64'; value: string }
+  | { kind: 'double'; value: number };
+export type ActionCondition = { field: readonly string[] } & (
+  | { op: 'equals' | 'notEquals'; value: ActionScalar }
+  | { op: 'present' | 'absent'; value?: never }
+);
+export interface ActionAvailability {
+  representation: string;
+  when: readonly ActionCondition[];
+  reason: string;
+}
+export interface ActionPresentation {
+  primary?: boolean;
+  palette?: boolean;
+  agent?: boolean;
+}
+export interface ActionDescriptor {
+  id: string;
+  label: string;
+  description: string;
+  icon: string;
+  scope: ActionScope;
+  streaming: boolean;
+  effect: ActionEffect;
+  paramsSchema?: Schema;
+  outputSchema?: Schema;
+  progressSchema?: Schema;
+  hidden?: boolean;
+  group?: string;
+  order?: number;
+  confirmation?: ActionConfirmation;
+  availability?: ActionAvailability;
+  cancellation?: ActionCancellation;
+  deadlineSeconds?: number;
+  idempotent?: boolean;
+  openWorld?: boolean;
+  keybinding?: string;
+  presentation?: ActionPresentation;
+  bulk?: boolean;
+  /** Tools-only connection owner. */
+  connectionOwner?: string;
+}
+
+export type ActionEventType = 'ready' | 'progress' | 'complete' | 'error' | 'cancelled' | 'unknown';
+export interface ActionEvent<Value, Error, Activity> {
+  type: ActionEventType;
+  data?: Value;
+  error?: Error;
+  activity?: Activity;
+}
+export type ActionOutcome = 'succeeded' | 'failed' | 'cancelled' | 'unknown' | 'denied';

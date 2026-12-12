@@ -23,25 +23,99 @@ export interface AcquiredResourcePage {
 }
 
 // @public (undocumented)
+export interface ActionAvailability {
+    // (undocumented)
+    reason: string;
+    // (undocumented)
+    representation: string;
+    // (undocumented)
+    when: readonly ActionCondition[];
+}
+
+// @public (undocumented)
+export type ActionCancellation = 'stop' | 'detach';
+
+// @public (undocumented)
+export type ActionCondition = {
+    field: readonly string[];
+} & ({
+    op: 'equals' | 'notEquals';
+    value: ActionScalar;
+} | {
+    op: 'present' | 'absent';
+    value?: never;
+});
+
+// @public (undocumented)
+export interface ActionConfirmation {
+    // (undocumented)
+    label: string;
+    // (undocumented)
+    message?: string;
+    // (undocumented)
+    title: string;
+}
+
+// @public (undocumented)
 export interface ActionDescriptor {
     // (undocumented)
-    dangerous?: boolean;
+    availability?: ActionAvailability;
+    // (undocumented)
+    bulk?: boolean;
+    // (undocumented)
+    cancellation?: ActionCancellation;
+    // (undocumented)
+    confirmation?: ActionConfirmation;
+    connectionOwner?: string;
+    // (undocumented)
+    deadlineSeconds?: number;
     // (undocumented)
     description: string;
+    // (undocumented)
+    effect: ActionEffect;
+    // (undocumented)
+    group?: string;
+    // (undocumented)
+    hidden?: boolean;
     // (undocumented)
     icon: string;
     // (undocumented)
     id: string;
     // (undocumented)
+    idempotent?: boolean;
+    // (undocumented)
+    keybinding?: string;
+    // (undocumented)
     label: string;
+    // (undocumented)
+    openWorld?: boolean;
+    // (undocumented)
+    order?: number;
     // (undocumented)
     outputSchema?: Schema;
     // (undocumented)
     paramsSchema?: Schema;
     // (undocumented)
+    presentation?: ActionPresentation;
+    // (undocumented)
+    progressSchema?: Schema;
+    // (undocumented)
     scope: ActionScope;
     // (undocumented)
     streaming: boolean;
+}
+
+// @public (undocumented)
+export type ActionEffect = 'read' | 'write' | 'destructive' | 'open-ui';
+
+// @public (undocumented)
+export interface ActionPresentation {
+    // (undocumented)
+    agent?: boolean;
+    // (undocumented)
+    palette?: boolean;
+    // (undocumented)
+    primary?: boolean;
 }
 
 // @public (undocumented)
@@ -59,7 +133,27 @@ export type ActionRequest = {
 });
 
 // @public (undocumented)
-export type ActionScope = 'instance' | 'type';
+export type ActionScalar = {
+    kind: 'null';
+} | {
+    kind: 'bool';
+    value: boolean;
+} | {
+    kind: 'string';
+    value: string;
+} | {
+    kind: 'int64';
+    value: string;
+} | {
+    kind: 'uint64';
+    value: string;
+} | {
+    kind: 'double';
+    value: number;
+};
+
+// @public (undocumented)
+export type ActionScope = 'instance' | 'type' | 'connection' | 'plugin';
 
 // @public
 export interface AppError {
@@ -158,7 +252,7 @@ export class Connection {
         [_ in string]?: any;
     };
     "description": string;
-    // Warning: (ae-forgotten-export) The symbol "time$0" needs to be exported by the entry point v1.d.ts
+    // Warning: (ae-forgotten-export) The symbol "time$0" needs to be exported by the entry point v2.d.ts
     "expiry_time": time$0.Duration;
     "id": string;
     "labels": {
@@ -1165,7 +1259,7 @@ export interface NativeQueryDescriptor {
     // (undocumented)
     description?: string;
     // (undocumented)
-    inputSchema: Schema;
+    inputSchema: Schema<number>;
     // (undocumented)
     language: string;
 }
@@ -1377,36 +1471,36 @@ export interface ResourceView extends HostSourcePage {
 export function resourceVisualKey(addressKey: string, part?: readonly [category: string, name: string]): VisualKey;
 
 // @public
-export interface Schema {
+export interface Schema<Numeric extends string | number = string> {
     // (undocumented)
-    properties?: {
-        [key: string]: SchemaProperty;
-    };
-    // (undocumented)
-    required?: readonly string[];
-}
-
-// @public (undocumented)
-export interface SchemaProperty {
-    // (undocumented)
-    default?: unknown;
+    additionalProperties?: boolean;
     // (undocumented)
     description?: string;
     // (undocumented)
-    enum?: readonly string[];
-    // (undocumented)
-    maximum?: number;
-    // (undocumented)
-    minimum?: number;
-    // (undocumented)
-    properties?: {
-        [key: string]: SchemaProperty;
-    };
+    properties?: Readonly<Record<string, SchemaProperty<Numeric>>>;
     // (undocumented)
     required?: readonly string[];
     // (undocumented)
-    type: SchemaType;
+    type: 'object';
 }
+
+// @public (undocumented)
+export type SchemaProperty<Numeric extends string | number = string> = {
+    description?: string;
+} & (Schema<Numeric> | {
+    type: 'array';
+    items?: SchemaProperty<Numeric>;
+} | {
+    type: 'string';
+    enum?: readonly string[];
+    minLength?: Numeric;
+} | {
+    type: 'integer' | 'number';
+    minimum?: Numeric;
+    maximum?: Numeric;
+} | {
+    type: 'boolean';
+});
 
 // @public (undocumented)
 export type SchemaTarget = {
@@ -1418,7 +1512,7 @@ export type SchemaTarget = {
 };
 
 // @public (undocumented)
-export type SchemaType = 'string' | 'integer' | 'number' | 'boolean' | 'object' | 'array';
+export type SchemaType = SchemaProperty['type'];
 
 // @public (undocumented)
 export type ScopeConstraint = {
@@ -1749,24 +1843,7 @@ export function useVisual(key?: VisualKey, typeKey?: VisualKey): VisualStyle | u
 export function useWatchedVisual(key?: VisualKey): void;
 
 // @public
-export type Value = {
-    kind: 'null';
-} | {
-    kind: 'bool';
-    value: boolean;
-} | {
-    kind: 'string';
-    value: string;
-} | {
-    kind: 'int64';
-    value: string;
-} | {
-    kind: 'uint64';
-    value: string;
-} | {
-    kind: 'double';
-    value: number;
-} | {
+export type Value = ActionScalar | {
     kind: 'timestamp';
     value: string;
 } | {

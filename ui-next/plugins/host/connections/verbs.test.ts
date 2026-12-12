@@ -1,4 +1,4 @@
-import type { AppError } from '@omniviewdev/runtime/ui/v1';
+import type { AppError } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it, vi } from 'vitest';
 import { unusedVerbs } from '../homeTesting';
 import type { ConnectionHistoryApi, ConnectionsApi, StartStatus, StateRecord } from './api';

@@ -7,7 +7,7 @@ RuleTester.describe = describe;
 RuleTester.it = it;
 
 const tanstack = 'import { useQuery } from "@tanstack/react-query";';
-const runtime = 'import { useResources } from "@omniviewdev/runtime/ui/v1";';
+const runtime = 'import { useResources } from "@omniviewdev/runtime/ui/v2";';
 const view = (body, imports = tanstack) => `${imports}\nfunction View() { ${body} }`;
 const regression = (code) => ({ code, errors: [{ messageId: "contentReset" }] });
 
@@ -42,7 +42,7 @@ new RuleTester({
     view("const q = useQuery(opts); if (check) { if (q.isFetching) return null; } else return <Rows />; return null;"),
     view("const q = useQuery(opts); if (!authority.current || q.isPlaceholderData) return null; return <Rows data={q.data} />;"),
     view("const q = useQuery(opts); if (q.isFetching && q.isPlaceholderData) return null; return <Rows data={q.data} />;"),
-    view("const target = useResolvedResourceTarget(opts); if (target.isFetching) return null; return <Rows route={target.data} />;", 'import { useResolvedResourceTarget } from "@omniviewdev/runtime/ui/v1";'),
+    view("const target = useResolvedResourceTarget(opts); if (target.isFetching) return null; return <Rows route={target.data} />;", 'import { useResolvedResourceTarget } from "@omniviewdev/runtime/ui/v2";'),
     view("const { resources } = useResources(opts); return <Rows data={resources.data} refreshing={resources.isFetching} />;", runtime),
     view("const { resources } = useResources(opts); return !resources.data && resources.isFetching ? <Skeleton /> : <Rows data={resources.data} />;", runtime),
     view(`const q = useQuery(opts); ${aliases("q.isPending", (last) => `${last} || ${last}`)} return q.isFetching && chain30 ? <Skeleton /> : <Rows />;`),
@@ -66,8 +66,8 @@ new RuleTester({
     regression(view("const { data: rows, isRefetching: busy } = runQuery(opts); const refreshing = busy as boolean; return refreshing ? null : <Rows data={rows} />;", 'import { useQuery as runQuery } from "@tanstack/react-query";')),
     regression(view("const q = Query.useInfiniteQuery(opts); return q['isFetching'] === true ? <Skeleton /> : <Rows data={q.data} />;", 'import * as Query from "@tanstack/react-query";')),
     regression(view("const { resources: { isFetching: pending, data: rows } } = useResources(opts); return pending ? <LoadingBody /> : <Rows data={rows} />;", runtime)),
-    regression(view("const read = Runtime.useResources(opts); const r = read.resources; if (r.isRefetching) return null; return <Rows data={r.data} />;", 'import * as Runtime from "@omniviewdev/runtime/ui/v1";')),
-    regression(view("const { resourceTypes: catalog } = useResourceTypes(opts); return catalog.isFetching ? <Skeleton /> : <Rows data={catalog.data} />;", 'import { useResourceTypes } from "@omniviewdev/runtime/ui/v1";')),
+    regression(view("const read = Runtime.useResources(opts); const r = read.resources; if (r.isRefetching) return null; return <Rows data={r.data} />;", 'import * as Runtime from "@omniviewdev/runtime/ui/v2";')),
+    regression(view("const { resourceTypes: catalog } = useResourceTypes(opts); return catalog.isFetching ? <Skeleton /> : <Rows data={catalog.data} />;", 'import { useResourceTypes } from "@omniviewdev/runtime/ui/v2";')),
     regression(view("const { resource } = useResource(opts); return resource.isFetching ? null : <Details data={resource.data} />;", 'import { useResource } from "@omniviewdev/runtime";')),
   ],
 });

@@ -10,6 +10,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
@@ -87,26 +88,28 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 	require.False(t, sameTool(resourceTool(reader), ToolInfo{}))
 
 	mutations := map[string]func(*ToolInfo){
-		"MCPName":         func(t *ToolInfo) { t.MCPName += "x" },
-		"PluginID":        func(t *ToolInfo) { t.PluginID += "x" },
-		"PluginName":      func(t *ToolInfo) { t.PluginName += "x" },
-		"Name":            func(t *ToolInfo) { t.Name += "x" },
-		"Title":           func(t *ToolInfo) { t.Title += "x" },
-		"Description":     func(t *ToolInfo) { t.Description += "x" },
-		"Scope":           func(t *ToolInfo) { t.Scope = ScopePlugin },
-		"ConnectionOwner": func(t *ToolInfo) { t.ConnectionOwner += "x" },
-		"ReadOnly":        func(t *ToolInfo) { t.ReadOnly = !t.ReadOnly },
-		"Destructive":     func(t *ToolInfo) { t.Destructive = !t.Destructive },
-		"Idempotent":      func(t *ToolInfo) { t.Idempotent = !t.Idempotent },
-		"OpenWorld":       func(t *ToolInfo) { t.OpenWorld = !t.OpenWorld },
-		"InputSchema":     func(t *ToolInfo) { t.InputSchema = map[string]any{"type": "string"} },
-		"OutputSchema":    func(t *ToolInfo) { t.OutputSchema = map[string]any{"type": "string"} },
-		"BuiltIn":         func(t *ToolInfo) { t.BuiltIn = !t.BuiltIn },
-		"Status":          func(t *ToolInfo) { t.Status = StatusConflict },
-		"Generation":      func(t *ToolInfo) { t.Generation++ },
-		"Group":           func(t *ToolInfo) { t.Group += "x" },
-		"Host":            func(t *ToolInfo) { t.Host = !t.Host },
-		"Resource":        func(t *ToolInfo) { t.Resource = nil },
+		"MCPName":              func(t *ToolInfo) { t.MCPName += "x" },
+		"PluginID":             func(t *ToolInfo) { t.PluginID += "x" },
+		"PluginName":           func(t *ToolInfo) { t.PluginName += "x" },
+		"Name":                 func(t *ToolInfo) { t.Name += "x" },
+		"Title":                func(t *ToolInfo) { t.Title += "x" },
+		"Description":          func(t *ToolInfo) { t.Description += "x" },
+		"Scope":                func(t *ToolInfo) { t.Scope = ScopePlugin },
+		"ConnectionOwner":      func(t *ToolInfo) { t.ConnectionOwner += "x" },
+		"ReadOnly":             func(t *ToolInfo) { t.ReadOnly = !t.ReadOnly },
+		"Destructive":          func(t *ToolInfo) { t.Destructive = !t.Destructive },
+		"Idempotent":           func(t *ToolInfo) { t.Idempotent = !t.Idempotent },
+		"OpenWorld":            func(t *ToolInfo) { t.OpenWorld = !t.OpenWorld },
+		"InputSchema":          func(t *ToolInfo) { t.InputSchema = map[string]any{"type": "string"} },
+		"OutputSchema":         func(t *ToolInfo) { t.OutputSchema = map[string]any{"type": "string"} },
+		"BuiltIn":              func(t *ToolInfo) { t.BuiltIn = !t.BuiltIn },
+		"Status":               func(t *ToolInfo) { t.Status = StatusConflict },
+		"Generation":           func(t *ToolInfo) { t.Generation++ },
+		"Group":                func(t *ToolInfo) { t.Group += "x" },
+		"Host":                 func(t *ToolInfo) { t.Host = !t.Host },
+		"Resource":             func(t *ToolInfo) { t.Resource = nil },
+		"descriptorDigest":     func(t *ToolInfo) { t.descriptorDigest = "different" },
+		"explicitConfirmation": func(t *ToolInfo) { t.explicitConfirmation = !t.explicitConfirmation },
 	}
 	assertCoversEveryField(t, reflect.TypeOf(ToolInfo{}), mutations)
 	for name, mutate := range mutations {
@@ -116,22 +119,24 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 	}
 
 	bindings := map[string]func(*ResourceBinding){
-		"PluginID":          func(b *ResourceBinding) { b.PluginID += "x" },
-		"Route":             func(b *ResourceBinding) { b.Route.Connection += "x" },
-		"Type":              func(b *ResourceBinding) { b.Type += "x" },
-		"Operation":         func(b *ResourceBinding) { b.Operation += "x" },
-		"Descriptor":        func(b *ResourceBinding) { b.Descriptor.Type += "x" },
-		"Observation":       nil, // opaque outside the resource package: resource.Observation.Same is tested there
-		"Target":            func(b *ResourceBinding) { b.Target.Type += "x" },
-		"Verb":              func(b *ResourceBinding) { b.Verb += "x" },
-		"Language":          func(b *ResourceBinding) { b.Language += "x" },
-		"Action":            func(b *ResourceBinding) { b.Action += "x" },
-		"TypeAction":        func(b *ResourceBinding) { b.TypeAction = !b.TypeAction },
-		"Dimensions":        func(b *ResourceBinding) { b.Dimensions = []string{"other"} },
-		"Logs":              func(b *ResourceBinding) { b.Logs = newLiveLogsReader() },
-		"LogsV2":            func(b *ResourceBinding) { b.LogsV2 = &fakeLogsV2{} },
-		"QuerySchema":       func(b *ResourceBinding) { b.QuerySchema = &resourcev2.Schema{} },
-		"ActionDescriptor":  func(b *ResourceBinding) { b.ActionDescriptor = &resourcev2.ActionDescriptor{} },
+		"PluginID":    func(b *ResourceBinding) { b.PluginID += "x" },
+		"Route":       func(b *ResourceBinding) { b.Route.Connection += "x" },
+		"Type":        func(b *ResourceBinding) { b.Type += "x" },
+		"Operation":   func(b *ResourceBinding) { b.Operation += "x" },
+		"Descriptor":  func(b *ResourceBinding) { b.Descriptor.Type += "x" },
+		"Observation": nil, // opaque outside the resource package: resource.Observation.Same is tested there
+		"Target":      func(b *ResourceBinding) { b.Target.Type += "x" },
+		"Verb":        func(b *ResourceBinding) { b.Verb += "x" },
+		"Language":    func(b *ResourceBinding) { b.Language += "x" },
+		"Action":      func(b *ResourceBinding) { b.Action += "x" },
+		"TypeAction":  func(b *ResourceBinding) { b.TypeAction = !b.TypeAction },
+		"Dimensions":  func(b *ResourceBinding) { b.Dimensions = []string{"other"} },
+		"Logs":        func(b *ResourceBinding) { b.Logs = newLiveLogsReader() },
+		"LogsV2":      func(b *ResourceBinding) { b.LogsV2 = &fakeLogsV2{} },
+		"QuerySchema": func(b *ResourceBinding) { b.QuerySchema = closedFixtureSchema(nil) },
+		"ActionDescriptor": func(b *ResourceBinding) {
+			b.ActionDescriptor = &sdkaction.Descriptor{ID: "read", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}
+		},
 		"Metrics":           func(b *ResourceBinding) { b.Metrics = &fakeMetricReader{} },
 		"Graph":             func(b *ResourceBinding) { b.Graph = &fakeGraphReader{} },
 		"Facts":             func(b *ResourceBinding) { b.Facts = derived.NewEngine(derived.Options{}) },

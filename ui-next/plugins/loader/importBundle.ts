@@ -1,7 +1,7 @@
-import type * as Runtime from '@omniviewdev/runtime/ui/v1';
+import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { BundleTimeoutError, DevServerError, IncompatibleBundleError } from './failure';
 import { readDependencies } from './preflight';
-import { registerShared, sharedId, SHARED_V1, UI_RUNTIME_V1 } from './shared';
+import { registerShared, sharedId, SHARED_V1, UI_RUNTIME_V2 } from './shared';
 import { SHARED_SPECIFIERS_V1 } from './specifiers';
 import { systemJs } from './systemjs';
 
@@ -84,7 +84,7 @@ const forbidden = (what: string): Error => Object.assign(new Error(`A page can $
  * withdrawn asks nothing more and a call in flight when it is withdrawn is stopped.
  */
 async function ownerRuntime(pluginID: string, signal: AbortSignal): Promise<typeof Runtime> {
-  const runtime = await SHARED_V1[UI_RUNTIME_V1]() as typeof Runtime;
+  const runtime = await SHARED_V1[UI_RUNTIME_V2]() as typeof Runtime;
   signal.throwIfAborted();
   const resolveResourceSchema: typeof Runtime.resolveResourceSchema = async ({ pluginID: requested, target, representation, signal: requestSignal }) => {
     signal.throwIfAborted();

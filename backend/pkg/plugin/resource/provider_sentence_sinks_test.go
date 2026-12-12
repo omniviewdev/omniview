@@ -15,6 +15,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -119,10 +120,10 @@ func failingProvider(fail func() error) *mockProvider {
 			return resourcev2.ResourceDefinition{}, fail()
 		},
 		ScopeValuesFunc: func(context.Context, resourcev2.AccessRoute, string) ([]string, error) { return nil, fail() },
-		GetActionsFunc: func(context.Context, resourcev2.AccessRoute, string) ([]resourcev2.ActionDescriptor, error) {
+		GetActionsFunc: func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
 			return nil, fail()
 		},
-		StreamActionFunc: func(context.Context, resourcev2.ActionRequest, chan<- resourcev2.ActionEvent) error {
+		StreamActionFunc: func(context.Context, resourcev2.ActionRequest, chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
 			return fail()
 		},
 		ResolveSchemaFunc: func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
@@ -428,14 +429,14 @@ func TestProviderSentenceInAnAutoConnectFailureReachesNoUngatedSink(t *testing.T
 func failingAction(t *testing.T, streaming bool) (*controller, *recordingEmitter, *logtest.RecordingSink, resourcev2.ActionRequest) {
 	t.Helper()
 	ctrl, emitter, sink := newSinkController(t)
-	descriptor := resourcev2.ActionDescriptor{ID: "inspect", Scope: resourcev2.ActionScopeInstance, Streaming: streaming}
+	descriptor := sdkaction.Descriptor{ID: "inspect", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Streaming: streaming}
 	fail := providerFailure("NOT_FOUND", sinkHostile)
 	provider := failingProvider(fail)
-	provider.GetActionsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]resourcev2.ActionDescriptor, error) {
-		return []resourcev2.ActionDescriptor{descriptor}, nil
+	provider.GetActionsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+		return []sdkaction.Descriptor{descriptor}, nil
 	}
-	provider.StreamActionFunc = func(_ context.Context, _ resourcev2.ActionRequest, events chan<- resourcev2.ActionEvent) error {
-		events <- resourcev2.ActionEvent{Type: resourcev2.ActionEventReady}
+	provider.StreamActionFunc = func(_ context.Context, _ resourcev2.ActionRequest, events chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
+		events <- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventReady}
 		time.Sleep(100 * time.Millisecond) // the observer is attached before the stream fails
 		return fail()
 	}
@@ -501,7 +502,7 @@ func TestProviderSentenceInAnActivityOutcomeReachesNoUngatedSink(t *testing.T) {
 
 			select {
 			case snapshot := <-outcome.terminal:
-				require.Equal(t, "error", snapshot.Event.Type)
+				require.Equal(t, sdkaction.EventError, snapshot.Event.Type)
 				require.NotNil(t, snapshot.Event.Error)
 				require.Equal(t, lane.code, snapshot.Event.Error.Code)
 				require.Equal(t, lane.detail, snapshot.Event.Error.Detail, "the host's words: the plugin's sentence is not in the outcome")
@@ -531,7 +532,7 @@ func TestProviderSentenceInTheActionStreamReachesNoUngatedSink(t *testing.T) {
 	event, ok := data[0].(ActionSnapshot)
 	require.True(t, ok, "the event carries an ActionSnapshot")
 	require.True(t, event.Terminal)
-	require.Equal(t, "error", event.Event.Type)
+	require.Equal(t, sdkaction.EventError, event.Event.Type)
 	require.NotNil(t, event.Event.Error)
 	require.Equal(t, "NOT_FOUND", event.Event.Error.Code)
 	require.Equal(t, "The requested resource was not found.", event.Event.Error.Detail)

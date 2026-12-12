@@ -3,7 +3,7 @@ import { Activity, createElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MenuHost } from '@omniviewdev/kit';
 import type { GraphHistoryNeighbourhood } from '@omniviewdev/runtime/models';
-import { resourceKeyOf } from '@omniviewdev/runtime/ui/v1';
+import { resourceKeyOf } from '@omniviewdev/runtime/ui/v2';
 import { createTabsStore, type TabsStore } from '../../shell';
 import { NOT_LIVE } from '../../shell/core/history/NotLive';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';

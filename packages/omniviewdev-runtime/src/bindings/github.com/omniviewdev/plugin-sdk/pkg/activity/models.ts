@@ -7,6 +7,9 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as action$0 from "../action/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as resourcev2$0 from "../resource/v2/models.js";
 
 /**
@@ -16,11 +19,11 @@ export class ActionPin {
     "id": string;
     "label": string;
     "streaming"?: boolean;
-    "dangerous"?: boolean;
+    "effect": action$0.Effect;
     "scope": string;
 
     /**
-     * Digest is the resourcev2.ActionDescriptorDigest of the descriptor that ran.
+     * Digest is the action.DescriptorDigest of the descriptor that ran.
      */
     "digest": string;
 
@@ -31,6 +34,9 @@ export class ActionPin {
         }
         if (!("label" in $$source)) {
             this["label"] = "";
+        }
+        if (!("effect" in $$source)) {
+            this["effect"] = action$0.Effect.$zero;
         }
         if (!("scope" in $$source)) {
             this["scope"] = "";

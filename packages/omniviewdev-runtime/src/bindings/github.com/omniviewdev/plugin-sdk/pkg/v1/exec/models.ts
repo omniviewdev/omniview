@@ -7,51 +7,10 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as action$0 from "../../action/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as resourcev2$0 from "../../resource/v2/models.js";
-
-/**
- * ActionTargetBuilder builds a dynamic list of targets for an action.
- */
-export class ActionTargetBuilder {
-    "label": string;
-    "label_selector": string;
-    "paths": string[];
-    "selectors": { [_ in string]?: string };
-
-    /** Creates a new ActionTargetBuilder instance. */
-    constructor($$source: Partial<ActionTargetBuilder> = {}) {
-        if (!("label" in $$source)) {
-            this["label"] = "";
-        }
-        if (!("label_selector" in $$source)) {
-            this["label_selector"] = "";
-        }
-        if (!("paths" in $$source)) {
-            this["paths"] = [];
-        }
-        if (!("selectors" in $$source)) {
-            this["selectors"] = {};
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ActionTargetBuilder instance from a string or object.
-     */
-    static createFrom($$source: any = {}): ActionTargetBuilder {
-        const $$createField2_0 = $$createType0;
-        const $$createField3_0 = $$createType1;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("paths" in $$parsedSource) {
-            $$parsedSource["paths"] = $$createField2_0($$parsedSource["paths"]);
-        }
-        if ("selectors" in $$parsedSource) {
-            $$parsedSource["selectors"] = $$createField3_0($$parsedSource["selectors"]);
-        }
-        return new ActionTargetBuilder($$parsedSource as Partial<ActionTargetBuilder>);
-    }
-}
 
 /**
  * Handler handles running commands and creating sessions for a resource.
@@ -59,7 +18,7 @@ export class ActionTargetBuilder {
 export class Handler {
     "plugin": string;
     "resource": string;
-    "target_builder": ActionTargetBuilder;
+    "target_builder": action$0.TargetBuilder;
     "default_command": string[];
 
     /**
@@ -77,7 +36,7 @@ export class Handler {
             this["resource"] = "";
         }
         if (!("target_builder" in $$source)) {
-            this["target_builder"] = (new ActionTargetBuilder());
+            this["target_builder"] = (new action$0.TargetBuilder());
         }
         if (!("default_command" in $$source)) {
             this["default_command"] = [];
@@ -93,8 +52,8 @@ export class Handler {
      * Creates a new Handler instance from a string or object.
      */
     static createFrom($$source: any = {}): Handler {
-        const $$createField2_0 = $$createType2;
-        const $$createField3_0 = $$createType0;
+        const $$createField2_0 = $$createType0;
+        const $$createField3_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target_builder" in $$parsedSource) {
             $$parsedSource["target_builder"] = $$createField2_0($$parsedSource["target_builder"]);
@@ -147,9 +106,9 @@ export class Session {
      * Creates a new Session instance from a string or object.
      */
     static createFrom($$source: any = {}): Session {
-        const $$createField1_0 = $$createType1;
-        const $$createField2_0 = $$createType1;
-        const $$createField4_0 = $$createType0;
+        const $$createField1_0 = $$createType2;
+        const $$createField2_0 = $$createType2;
+        const $$createField4_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("labels" in $$parsedSource) {
             $$parsedSource["labels"] = $$createField1_0($$parsedSource["labels"]);
@@ -225,11 +184,11 @@ export class SessionOptions {
      * Creates a new SessionOptions instance from a string or object.
      */
     static createFrom($$source: any = {}): SessionOptions {
-        const $$createField0_0 = $$createType1;
-        const $$createField1_0 = $$createType1;
+        const $$createField0_0 = $$createType2;
+        const $$createField1_0 = $$createType2;
         const $$createField6_0 = $$createType4;
         const $$createField7_0 = $$createType6;
-        const $$createField8_0 = $$createType0;
+        const $$createField8_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("params" in $$parsedSource) {
             $$parsedSource["params"] = $$createField0_0($$parsedSource["params"]);
@@ -251,9 +210,9 @@ export class SessionOptions {
 }
 
 // Private type creation functions
-const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = $Create.Map($Create.Any, $Create.Any);
-const $$createType2 = ActionTargetBuilder.createFrom;
+const $$createType0 = action$0.TargetBuilder.createFrom;
+const $$createType1 = $Create.Array($Create.Any);
+const $$createType2 = $Create.Map($Create.Any, $Create.Any);
 const $$createType3 = resourcev2$0.ResourceReference.createFrom;
 const $$createType4 = $Create.Nullable($$createType3);
 const $$createType5 = resourcev2$0.AccessRoute.createFrom;

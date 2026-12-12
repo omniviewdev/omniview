@@ -1,4 +1,4 @@
-import { useConnections } from '@omniviewdev/runtime/ui/v1';
+import { useConnections } from '@omniviewdev/runtime/ui/v2';
 import type { ContributionV1 } from '../../contract/v1';
 import { scopedItemsPage, scopedOverviewPage, ZONES } from './scope-pages';
 

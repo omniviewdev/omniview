@@ -1,6 +1,6 @@
 import type { DataColor, GraphEdge, GraphEdgeState, GraphKind, GraphMark, GraphNode, GraphNodeState, VisualRef } from '@omniviewdev/kit';
 import type { GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNode, GraphHistoryResource } from '@omniviewdev/runtime/models';
-import { resourceKeyOf, resourceVisualKey, typeVisualKey, unobservedSet } from '@omniviewdev/runtime/ui/v1';
+import { resourceKeyOf, resourceVisualKey, typeVisualKey, unobservedSet } from '@omniviewdev/runtime/ui/v2';
 import { relationshipWord, stateWords } from '../words';
 
 // A neighbourhood the host read, as the canvas draws it. The host answers with resources and relationships in its own terms (`GraphHistoryNeighbourhood`: nodes with a signed depth and a state, edges that read from a source to a target in the sense of

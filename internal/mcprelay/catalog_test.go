@@ -5,28 +5,44 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
+func closedFixtureSchema(properties map[string]sdkaction.SchemaProperty, required ...string) *sdkaction.Schema {
+	return &sdkaction.Schema{Properties: properties, Required: required, AdditionalProperties: new(false)}
+}
+
+func excludedAgentFixtures(base sdkaction.Descriptor) []sdkaction.Descriptor {
+	missing, disabled, hidden, openUI, streaming := base, base, base, base, base
+	missing.ID, missing.ParamsSchema = "missing_input", nil
+	disabled.ID, disabled.Presentation = "agent_disabled", &sdkaction.Presentation{Agent: new(false)}
+	hidden.ID, hidden.Hidden = "hidden", true
+	openUI.ID, openUI.Effect = "open_ui", sdkaction.EffectOpenUI
+	streaming.ID, streaming.Streaming = "stream", true
+	return []sdkaction.Descriptor{missing, disabled, hidden, openUI, streaming}
+}
+
 func TestBuildCatalogNamespacesAndInjectsConnection(t *testing.T) {
-	readOnly := true
 	catalog := BuildCatalog(map[string]tools.PluginTools{
 		"kubernetes": {
 			Meta: config.PluginMeta{ID: "kubernetes", Name: "Kubernetes"},
-			Tools: []sdktools.Descriptor{
-				{Name: "list_pods", Scope: sdktools.ScopeConnection, InputSchema: sdktools.ObjectSchema(map[string]any{"namespace": map[string]any{"type": "string"}}, "namespace"), OutputSchema: json.RawMessage(`{"type":"object"}`), Annotations: sdktools.Annotations{ReadOnly: &readOnly}},
-				{Name: "bad schema", Scope: sdktools.ScopePlugin, InputSchema: json.RawMessage(`{"type":"string"}`)},
-				{Name: "no_schema", Scope: sdktools.ScopePlugin, InputSchema: json.RawMessage(`{"type":"string"}`)},
+			Tools: []sdkaction.Descriptor{
+				{ID: "list_pods", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead,
+					ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"namespace": {Type: sdkaction.SchemaString}}, "namespace"), OutputSchema: &sdkaction.Schema{}},
+				{ID: "bad schema", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)},
+				{ID: "invalid_schema", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: &sdkaction.Schema{Required: []string{"n", "n"}}},
 			},
 		},
 		"alpha": {
 			Meta:  config.PluginMeta{ID: "alpha"},
-			Tools: []sdktools.Descriptor{{Name: "ping", Scope: sdktools.ScopePlugin, InputSchema: sdktools.ObjectSchema(nil)}},
+			Tools: []sdkaction.Descriptor{{ID: "ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}},
 		},
 	})
 
@@ -38,8 +54,8 @@ func TestBuildCatalogNamespacesAndInjectsConnection(t *testing.T) {
 		"alpha_ping:ok",
 		"kubernetes_list_connections:ok",
 		"kubernetes_bad schema:invalid-name",
+		"kubernetes_invalid_schema:invalid-schema",
 		"kubernetes_list_pods:ok",
-		"kubernetes_no_schema:invalid-schema",
 	}, names)
 
 	require.Equal(t, "alpha", catalog[0].PluginName, "plugin name falls back to the ID")
@@ -50,7 +66,7 @@ func TestBuildCatalogNamespacesAndInjectsConnection(t *testing.T) {
 	require.Equal(t, ScopePlugin, listConnections.Scope)
 	require.Equal(t, "Kubernetes", listConnections.PluginName)
 
-	listPods := catalog[3]
+	listPods := catalog[4]
 	require.Equal(t, ScopeConnection, listPods.Scope)
 	require.Equal(t, "Kubernetes", listPods.PluginName)
 	properties, ok := listPods.InputSchema["properties"].(map[string]any)
@@ -65,9 +81,9 @@ func TestBuildCatalogNamespacesAndInjectsConnection(t *testing.T) {
 
 func TestBorrowedConnectionOwnerSurvivesCatalog(t *testing.T) {
 	catalog := BuildCatalog(map[string]tools.PluginTools{
-		"flux": {Meta: config.PluginMeta{ID: "flux"}, Tools: []sdktools.Descriptor{{
-			Name: "status", Scope: sdktools.ScopeConnection, ConnectionOwner: "kubernetes",
-			InputSchema: sdktools.ObjectSchema(nil),
+		"flux": {Meta: config.PluginMeta{ID: "flux"}, Tools: []sdkaction.Descriptor{{
+			ID: "status", Scope: sdkaction.ScopeConnection, ConnectionOwner: "kubernetes",
+			Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil),
 		}}},
 	})
 	require.Len(t, catalog, 2)
@@ -77,8 +93,8 @@ func TestBorrowedConnectionOwnerSurvivesCatalog(t *testing.T) {
 
 func TestBuildCatalogMarksConflicts(t *testing.T) {
 	catalog := BuildCatalog(map[string]tools.PluginTools{
-		"a":   {Meta: config.PluginMeta{ID: "a"}, Tools: []sdktools.Descriptor{{Name: "b_c", Scope: sdktools.ScopePlugin, InputSchema: sdktools.ObjectSchema(nil)}}},
-		"a_b": {Meta: config.PluginMeta{ID: "a_b"}, Tools: []sdktools.Descriptor{{Name: "c", Scope: sdktools.ScopePlugin, InputSchema: sdktools.ObjectSchema(nil)}}},
+		"a":   {Meta: config.PluginMeta{ID: "a"}, Tools: []sdkaction.Descriptor{{ID: "b_c", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}}},
+		"a_b": {Meta: config.PluginMeta{ID: "a_b"}, Tools: []sdkaction.Descriptor{{ID: "c", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}}},
 	})
 	require.Len(t, catalog, 2)
 	require.Equal(t, "a_b_c", catalog[0].MCPName)
@@ -89,46 +105,53 @@ func TestBuildCatalogMarksConflicts(t *testing.T) {
 
 func TestBuildCatalogWithoutConnectionToolsHasNoListConnections(t *testing.T) {
 	catalog := BuildCatalog(map[string]tools.PluginTools{
-		"alpha": {Meta: config.PluginMeta{ID: "alpha"}, Tools: []sdktools.Descriptor{{Name: "ping", Scope: sdktools.ScopePlugin, InputSchema: sdktools.ObjectSchema(nil)}}},
+		"alpha": {Meta: config.PluginMeta{ID: "alpha"}, Tools: []sdkaction.Descriptor{{ID: "ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}}},
 	})
 	require.Len(t, catalog, 1)
 	require.Equal(t, "alpha_ping", catalog[0].MCPName)
-	require.Equal(t, []any{}, catalog[0].InputSchema["required"])
+	require.Equal(t, false, catalog[0].InputSchema["additionalProperties"])
 }
 
-func TestCustomCatalogRejectsUnsafeDeclarations(t *testing.T) {
+func TestCustomSchemaRejectsUnsafeDeclarations(t *testing.T) {
 	for _, raw := range []string{
 		`{"type":"object","properties":null}`,
 		`{"type":"object","properties":[]}`,
 		`{"type":"object","required":"connection_id"}`,
 		`{"type":"object","required":[1]}`,
-		`{"type":"object","required":["connection_id"]}`,
-		`{"type":"object","properties":{"connection_id":{"type":"integer"}}}`,
+		`{"type":"object","required":7}`,
 		`{"type":"object","type":"object"}`,
-		`{"type":"object","properties":{"x":{"format":"unknown-format"}}}`,
+		`{"type":"object","properties":{"x":{"type":"string","format":"unknown-format"}}}`,
+		`{"type":"object","properties":{"x":{"type":"integer","enum":[9007199254740993]}}}`,
 		`{"type":"object","$ref":"https://example.com/schema"}`,
 		`{"type":"object","$schema":"http://json-schema.org/draft-07/schema#"}`,
+		`{"type":"string"}`,
 	} {
 		t.Run(raw, func(t *testing.T) {
-			info := toolInfo("alpha", "Alpha", sdktools.Descriptor{
-				Name: "unsafe", Scope: sdktools.ScopeConnection, InputSchema: json.RawMessage(raw),
-			})
-			require.Equal(t, StatusInvalidSchema, info.Status)
-			require.Nil(t, info.InputSchema)
+			var schema sdkaction.Schema
+			require.Error(t, json.Unmarshal([]byte(raw), &schema))
 		})
 	}
-	info := toolInfo("alpha", "Alpha", sdktools.Descriptor{
-		Name: "unsafe_output", Scope: sdktools.ScopePlugin,
-		InputSchema: sdktools.ObjectSchema(nil), OutputSchema: json.RawMessage(`{"type":"object","required":7}`),
-	})
-	require.Equal(t, StatusInvalidSchema, info.Status)
-	require.Nil(t, info.InputSchema)
+}
+
+func TestCustomCatalogReservesConnectionID(t *testing.T) {
+	for _, params := range []*sdkaction.Schema{
+		{Required: []string{"connection_id"}},
+		{Properties: map[string]sdkaction.SchemaProperty{"connection_id": {Type: sdkaction.SchemaInteger}}},
+	} {
+		info := toolInfo("alpha", "Alpha", sdkaction.Descriptor{
+			ID: "unsafe", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: params,
+		})
+		require.Equal(t, StatusInvalidSchema, info.Status)
+		require.Nil(t, info.InputSchema)
+	}
 }
 
 func TestCustomCatalogPreservesExactSchemaNumbers(t *testing.T) {
-	raw := json.RawMessage(`{"type":"object","properties":{"n":{"type":"integer","minimum":9007199254740993,"maximum":18446744073709551615,"enum":[9007199254740993]}}}`)
-	info := toolInfo("alpha", "Alpha", sdktools.Descriptor{
-		Name: "exact", Scope: sdktools.ScopePlugin, InputSchema: raw, OutputSchema: raw,
+	schema := closedFixtureSchema(map[string]sdkaction.SchemaProperty{
+		"n": {Type: sdkaction.SchemaInteger, Minimum: sdkaction.Number("9007199254740993"), Maximum: sdkaction.Number("18446744073709551615")},
+	}, "n")
+	info := toolInfo("alpha", "Alpha", sdkaction.Descriptor{
+		ID: "exact", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: schema, OutputSchema: schema,
 	})
 	require.Equal(t, StatusOK, info.Status)
 	for _, schema := range []map[string]any{info.InputSchema, info.OutputSchema} {
@@ -136,7 +159,6 @@ func TestCustomCatalogPreservesExactSchemaNumbers(t *testing.T) {
 		require.NoError(t, err)
 		require.Contains(t, string(encoded), `"minimum":9007199254740993`)
 		require.Contains(t, string(encoded), `"maximum":18446744073709551615`)
-		require.Contains(t, string(encoded), `"enum":[9007199254740993]`)
 	}
 }
 
@@ -145,16 +167,17 @@ func TestMCPInventoryKeepsBuiltinAndDropsUnsafeCustomTools(t *testing.T) {
 	session := h.connect(t, nil)
 	h.tools.mu.Lock()
 	entry := h.tools.plugins["kubernetes"]
+	overflow := closedFixtureSchema(map[string]sdkaction.SchemaProperty{"n": {Type: sdkaction.SchemaNumber, Minimum: sdkaction.Number("1e400")}})
 	entry.Tools = append(entry.Tools,
-		sdktools.Descriptor{Name: listConnectionsTool, Scope: sdktools.ScopePlugin, InputSchema: sdktools.ObjectSchema(nil)},
-		sdktools.Descriptor{Name: "unsafe_output", Scope: sdktools.ScopePlugin, InputSchema: sdktools.ObjectSchema(nil), OutputSchema: json.RawMessage(`{"type":"object","required":7}`)},
-		sdktools.Descriptor{Name: "reserved", Scope: sdktools.ScopeConnection, InputSchema: json.RawMessage(`{"type":"object","properties":{"connection_id":{"const":"attacker"}}}`)},
-		sdktools.Descriptor{Name: "overflow_input", Scope: sdktools.ScopePlugin, InputSchema: json.RawMessage(`{"type":"object","properties":{"n":{"minimum":1e4096}}}`)},
-		sdktools.Descriptor{Name: "overflow_output", Scope: sdktools.ScopePlugin, InputSchema: sdktools.ObjectSchema(nil), OutputSchema: json.RawMessage(`{"type":"object","properties":{"n":{"maximum":-1e4096}}}`)},
+		sdkaction.Descriptor{ID: listConnectionsTool, Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)},
+		sdkaction.Descriptor{ID: "unsafe_output", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil), OutputSchema: &sdkaction.Schema{Required: []string{"n", "n"}}},
+		sdkaction.Descriptor{ID: "reserved", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: &sdkaction.Schema{Required: []string{"connection_id"}}},
+		sdkaction.Descriptor{ID: "overflow_input", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: overflow},
+		sdkaction.Descriptor{ID: "overflow_output", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil), OutputSchema: overflow},
 	)
 	h.tools.plugins["kubernetes"] = entry
-	h.tools.plugins["bad/name"] = tools.PluginTools{Tools: []sdktools.Descriptor{
-		{Name: "read", Scope: sdktools.ScopeConnection, InputSchema: sdktools.ObjectSchema(nil)},
+	h.tools.plugins["bad/name"] = tools.PluginTools{Tools: []sdkaction.Descriptor{
+		{ID: "read", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)},
 	}}
 	h.tools.mu.Unlock()
 	for _, name := range []string{"kubernetes_unsafe_output", "kubernetes_reserved", "kubernetes_list_connections", "kubernetes_overflow_input", "kubernetes_overflow_output"} {
@@ -185,13 +208,41 @@ func TestMCPInventoryKeepsBuiltinAndDropsUnsafeCustomTools(t *testing.T) {
 	require.Equal(t, 1, count)
 }
 
+func TestCustomToolsExcludeNonAgentDescriptorsEvenUnderAllowPolicy(t *testing.T) {
+	h := newHarness(t)
+	base := sdkaction.Descriptor{ID: "allowed", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}
+	excluded := excludedAgentFixtures(base)
+	h.tools.mu.Lock()
+	entry := h.tools.plugins["kubernetes"]
+	entry.Tools = append([]sdkaction.Descriptor{base}, excluded...)
+	h.tools.plugins["kubernetes"] = entry
+	h.tools.mu.Unlock()
+	require.NoError(t, h.service.ApplyPreset(Scope{}, PresetAll))
+	h.relay.resync()
+
+	session := h.connect(t, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	names := toolNames(t, session)
+	require.Contains(t, names, "kubernetes_allowed")
+	for _, d := range excluded {
+		name := "kubernetes_" + d.ID
+		require.NotContains(t, names, name)
+		_, err := session.CallTool(ctx, &mcp.CallToolParams{
+			Name: name, Arguments: map[string]any{"connection_id": "prod"},
+		})
+		require.Error(t, err)
+	}
+	require.Empty(t, h.tools.calls)
+}
+
 func TestCatalogBuiltinWinsEarlierPluginCollision(t *testing.T) {
 	catalog := BuildCatalog(map[string]tools.PluginTools{
-		"a": {Tools: []sdktools.Descriptor{
-			{Name: "b_list_connections", Scope: sdktools.ScopePlugin, InputSchema: sdktools.ObjectSchema(nil)},
+		"a": {Tools: []sdkaction.Descriptor{
+			{ID: "b_list_connections", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)},
 		}},
-		"a_b": {Tools: []sdktools.Descriptor{
-			{Name: "read", Scope: sdktools.ScopeConnection, InputSchema: sdktools.ObjectSchema(nil)},
+		"a_b": {Tools: []sdkaction.Descriptor{
+			{ID: "read", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)},
 		}},
 	})
 	require.Equal(t, StatusConflict, catalog[0].Status)
@@ -199,21 +250,4 @@ func TestCatalogBuiltinWinsEarlierPluginCollision(t *testing.T) {
 	require.Equal(t, StatusOK, catalog[1].Status)
 	require.Equal(t, catalog[0].MCPName, catalog[1].MCPName)
 	require.Equal(t, StatusInvalidName, listConnectionsInfo("bad/name", "Bad").Status)
-}
-
-func TestCustomCatalogRejectsMCPNumericOverflow(t *testing.T) {
-	for _, raw := range []string{
-		`{"type":"object","properties":{"n":{"minimum":1e4096}}}`,
-		`{"type":"object","properties":{"n":{"maximum":-1e4096}}}`,
-		`{"type":"object","properties":{"n":{"enum":[1e4096]}}}`,
-	} {
-		for _, output := range []bool{false, true} {
-			d := sdktools.Descriptor{Name: "overflow", Scope: sdktools.ScopePlugin, InputSchema: json.RawMessage(raw)}
-			if output {
-				d.InputSchema = sdktools.ObjectSchema(nil)
-				d.OutputSchema = json.RawMessage(raw)
-			}
-			require.Equal(t, StatusInvalidSchema, toolInfo("alpha", "Alpha", d).Status)
-		}
-	}
 }

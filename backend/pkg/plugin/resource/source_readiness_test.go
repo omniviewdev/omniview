@@ -8,6 +8,7 @@ import (
 	"time"
 
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/stretchr/testify/require"
@@ -114,9 +115,9 @@ func TestFeatureStartupFailedCleanupCannotEraseReplacement(t *testing.T) {
 		return []resource.RelationshipDescriptor{{Type: resource.RelOwns, TargetType: "replacement-target", TargetScope: []resource.ScopeEntry{}}}, nil
 	}
 	actionStopped := make(chan struct{})
-	replacement.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, events chan<- resource.ActionEvent) error {
+	replacement.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, events chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
 		defer close(actionStopped)
-		events <- resource.ActionEvent{Type: resource.ActionEventReady}
+		events <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventReady}
 		<-ctx.Done()
 		return nil
 	}

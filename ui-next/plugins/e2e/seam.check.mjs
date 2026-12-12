@@ -1273,7 +1273,7 @@ async function checkHealthy(page, base, engine) {
     const bundle = System.get(entry);
     const kit = System.get('shared://@omniviewdev/kit');
     const react = System.get('shared://react');
-    const runtime = System.get('shared://@omniviewdev/runtime/ui/v1');
+    const runtime = System.get('shared://@omniviewdev/runtime/ui/v2');
     return {
       bundleLoaded: bundle !== null,
       sameReact: bundle.imports.useState === react.useState,
@@ -16390,7 +16390,7 @@ async function checkExtensions(browser, engine, binary, work) {
       async () => assert.deepEqual([await refusal().count(), (await problemRows()).filter(NO_BACKEND_ROW).length], [1, 1], `${engine}: a contributor with no backend is told so, by the host, in the tab and in Problems`),
     );
     if (!panelWasOpen) await page.getByRole('button', { name: 'Panel', exact: true }).click();
-    // 9. THE OWNER'S SAVED DATA (LH2): the owner's lobby counts its presses in a key of its own store, through `pluginData` of `@omniviewdev/runtime/ui/v1` (a name the contributor's copy of the entry does not have). A press is kept by the host: the lobby says 1, says 1 after the page is loaded
+    // 9. THE OWNER'S SAVED DATA (LH2): the owner's lobby counts its presses in a key of its own store, through `pluginData` of `@omniviewdev/runtime/ui/v2` (a name the contributor's copy of the entry does not have). A press is kept by the host: the lobby says 1, says 1 after the page is loaded
     // again, and a second window, a second page of the host that is opened afterwards and never loaded again, follows a press made in the first: the host tells every window `plugin/data/changed` and the window reads the key again.
     const lobbyReadout = (target) => target.getByRole('status').filter({ hasText: /^Presses: / });
     const lobbySays = async (target) => lobbyReadout(target).allTextContents();

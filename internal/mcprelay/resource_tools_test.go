@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/stretchr/testify/require"
@@ -30,8 +32,9 @@ type generatedNativeSource struct {
 	scopeCalls                int
 	integerInputs             bool
 	actions                   bool
+	actionDescriptors         []sdkaction.Descriptor
 	actionCalls               int
-	expectedAction            *resourcev2.ActionDescriptor
+	expectedAction            *sdkaction.Descriptor
 	gets                      bool
 	catalogCalls              int
 	typeCount                 int
@@ -56,7 +59,7 @@ func (source *generatedNativeSource) Catalog(_ context.Context, request resource
 		descriptor.DisplayName = source.displayName
 	}
 	if request.Route.Connection == "route-a" {
-		descriptor.NativeQueries = []resourcev2.NativeQueryDescriptor{{Language: "fixture.filter.v1", InputSchema: resourcev2.Schema{Properties: map[string]resourcev2.SchemaProperty{"selector": {Type: resourcev2.SchemaString}}, Required: []string{"selector"}}}}
+		descriptor.NativeQueries = []resourcev2.NativeQueryDescriptor{{Language: "fixture.filter.v1", InputSchema: sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"selector": {Type: sdkaction.SchemaString}}, Required: []string{"selector"}}}}
 	}
 	if request.Route.Connection == "route-b" {
 		descriptor.DefaultRepresentation = ""
@@ -69,7 +72,7 @@ func (source *generatedNativeSource) Catalog(_ context.Context, request resource
 		}
 	}
 	if source.integerInputs && len(descriptor.NativeQueries) > 0 {
-		descriptor.NativeQueries[0].InputSchema.Properties["selector"] = resourcev2.SchemaProperty{Type: resourcev2.SchemaInteger}
+		descriptor.NativeQueries[0].InputSchema.Properties["selector"] = sdkaction.SchemaProperty{Type: sdkaction.SchemaInteger}
 	}
 	if source.gets {
 		get := resourcev2.Capability{Operation: resourcev2.OperationGet, Scope: resourcev2.QueryScope{}}
@@ -324,11 +327,17 @@ func (source *generatedNativeSource) ScopeValues(ctx context.Context, route reso
 	}
 	return []string{"default"}, nil
 }
-func (source *generatedNativeSource) GetActions(context.Context, resourcev2.AccessRoute, string) ([]resourcev2.ActionDescriptor, error) {
+func (source *generatedNativeSource) GetActions(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
 	if source.onActions != nil {
 		source.onActions()
 	}
-	return []resourcev2.ActionDescriptor{{ID: "calculate", Label: "Calculate", Scope: resourcev2.ActionScopeType, ParamsSchema: &resourcev2.Schema{Properties: map[string]resourcev2.SchemaProperty{"amount": {Type: resourcev2.SchemaInteger}}, Required: []string{"amount"}}}}, nil
+	if source.actionDescriptors != nil {
+		return source.actionDescriptors, nil
+	}
+	return []sdkaction.Descriptor{{
+		ID: "calculate", Label: "Calculate", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead,
+		ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"amount": {Type: sdkaction.SchemaInteger}}, "amount"),
+	}}, nil
 }
 func (source *generatedNativeSource) Action(_ context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
 	source.actionCalls++
@@ -361,28 +370,130 @@ func TestScopeDiscoveryIsOneNegotiatedLaneNotPerDimensionPromise(t *testing.T) {
 }
 
 func TestIntegralTaggedDoubleRemainsValidForQueryAndActionIntegerSchema(t *testing.T) {
+	const integralDouble = 1e20
 	ctrl, source := generatedController(t)
 	source.integerInputs = true
 	source.actions = true
 	tools := generatedTools(t, ctrl)
 	query := findGenerated(t, tools, "route-a", "resource.NativeQuery")
-	input := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"selector": {Kind: "double", Double: 1e20}}}
+	input := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"selector": {Kind: "double", Double: integralDouble}}}
 	arguments, err := json.Marshal(map[string]any{"query": input, "limit": 1})
 	require.NoError(t, err)
 	_, err = DispatchResource(invocation.HostContext(context.Background()), ctrl, query, arguments)
 	require.NoError(t, err)
 	require.Equal(t, 1, source.queries)
-	action := findGenerated(t, tools, "route-a", "resource.Action")
-	input.Map = map[string]resourcev2.Value{"amount": {Kind: "double", Double: 1e20}}
-	arguments, err = json.Marshal(map[string]any{"input": input})
+	action := findGenerated(t, tools, "route-a", opResourceAction)
+	input.Map = map[string]resourcev2.Value{"amount": {Kind: "double", Double: integralDouble}}
+	raw := mustJSON(t, map[string]any{
+		"operation": "action", "resource_type": action.Resource.Type, "action": action.Resource.Action,
+		"arguments": map[string]any{"input": input},
+	})
+	op := resourceGroupOperation{operation: opResourceAction, name: "action", selector: "action"}
+	selected, arguments, err := resolveResourceGroupTool(op, "fixture", "route-a", raw, tools)
 	require.NoError(t, err)
-	result, err := DispatchResource(invocation.HostContext(context.Background()), ctrl, action, arguments)
+	result, err := DispatchResource(invocation.HostContext(context.Background()), ctrl, selected, arguments)
 	require.NoError(t, err)
 	require.Equal(t, 1, source.actionCalls)
-	require.Equal(t, 1e20, result.(ResourceOperationResult).Value.Map["amount"].Double)
+	run, ok := result.(ResourceOperationResult)
+	require.True(t, ok)
+	amount := run.Value.Map["amount"]
+	require.Equal(t, "double", amount.Kind)
+	require.Equal(t, math.Float64bits(integralDouble), math.Float64bits(amount.Double))
 	require.NotNil(t, source.expectedAction)
-	branches := taggedProperty(resourcev2.SchemaProperty{Type: resourcev2.SchemaInteger})["oneOf"].([]any)
-	require.Equal(t, "integer", branches[2].(map[string]any)["properties"].(map[string]any)["value"].(map[string]any)["type"])
+}
+
+func TestResourceActionAgentExclusionsHoldForDirectDispatch(t *testing.T) {
+	ctrl, source := generatedController(t)
+	ctx := invocation.HostContext(t.Context())
+	base := sdkaction.Descriptor{ID: "allowed", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}
+	excluded := excludedAgentFixtures(base)
+	source.actions = true
+	source.actionDescriptors = append([]sdkaction.Descriptor{base}, excluded...)
+	route := ResourceRoute{PluginID: "fixture", Route: resourcev2.AccessRoute{Connection: "route-a"}}
+	catalog, err := BuildResourceCatalog(ctx, ctrl, []ResourceRoute{route})
+	require.NoError(t, err)
+	advertised := findGenerated(t, catalog, route.Route.Connection, opResourceAction)
+	require.Equal(t, base.ID, advertised.Resource.Action)
+	for _, tool := range catalog {
+		if tool.Resource.Operation == opResourceAction {
+			require.Equal(t, base.ID, tool.Resource.Action)
+		}
+	}
+	op := resourceGroupOperation{operation: opResourceAction, name: "action", selector: "action"}
+	args := json.RawMessage(`{"input":{"kind":"map","value":{}}}`)
+	for _, d := range excluded {
+		t.Run(d.ID, func(t *testing.T) {
+			binding := *advertised.Resource
+			binding.Action, binding.ActionDescriptor = d.ID, &d
+			direct := advertised
+			direct.Resource = &binding
+
+			raw := mustJSON(t, map[string]any{"operation": "action", "resource_type": binding.Type, "action": d.ID, "arguments": args})
+			_, _, resolveErr := resolveResourceGroupTool(op, route.PluginID, route.Route.Connection, raw, []ToolInfo{direct})
+			require.Error(t, resolveErr)
+			_, dispatchErr := DispatchResource(ctx, ctrl, direct, args)
+			require.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(dispatchErr))
+			require.Zero(t, source.actionCalls)
+		})
+	}
+	_, err = DispatchResource(ctx, ctrl, advertised, args)
+	require.NoError(t, err)
+	require.Equal(t, 1, source.actionCalls)
+}
+
+func TestTaggedD4ProjectionAndDispatchPreserveNestedAssertions(t *testing.T) {
+	ctrl, source := generatedController(t)
+	schema := closedFixtureSchema(map[string]sdkaction.SchemaProperty{
+		"checks": {Type: sdkaction.SchemaArray, Items: &sdkaction.SchemaProperty{
+			Type: sdkaction.SchemaObject, AdditionalProperties: new(false),
+			Properties: map[string]sdkaction.SchemaProperty{
+				"name": {Type: sdkaction.SchemaString, Enum: []string{"ok", "x"}, MinLength: new(uint64(2))},
+				"size": {Type: sdkaction.SchemaInteger, Minimum: sdkaction.Number("9007199254740993"), Maximum: sdkaction.Number("18446744073709551615")},
+			},
+			Required: []string{"name", "size"},
+		}},
+	}, "checks")
+	schema.Description = "One rule per check"
+	source.actions = true
+	source.actionDescriptors = []sdkaction.Descriptor{{ID: "check", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead, ParamsSchema: schema}}
+	tool := findGenerated(t, generatedTools(t, ctrl), "route-a", opResourceAction)
+	schemaJSON := string(mustJSON(t, tool.InputSchema))
+	require.Contains(t, schemaJSON, "One rule per check")
+	require.Contains(t, schemaJSON, "Native numeric minimum: 9007199254740993.")
+	require.Contains(t, schemaJSON, "Native numeric maximum: 18446744073709551615.")
+
+	op := resourceGroupOperation{operation: opResourceAction, name: "action", selector: "action"}
+	resolve := func(args string) (ToolInfo, []byte, error) {
+		raw := mustJSON(t, map[string]any{"operation": "action", "resource_type": tool.Resource.Type, "action": "check", "arguments": json.RawMessage(args)})
+		return resolveResourceGroupTool(op, "fixture", "route-a", raw, []ToolInfo{tool})
+	}
+	valid := `{"input":{"kind":"map","value":{"checks":{"kind":"list","value":[{"kind":"map","value":{"name":{"kind":"string","value":"ok"},"size":{"kind":"uint64","value":"9007199254740993"}}}]}}}}`
+	for _, invalid := range []string{
+		strings.Replace(valid, `"ok"`, `"x"`, 1),
+		strings.Replace(valid, `"ok"`, `"invalid"`, 1),
+		strings.Replace(valid, `,"size":{"kind":"uint64","value":"9007199254740993"}`, "", 1),
+		strings.Replace(valid, `"name":`, `"extra":{"kind":"string","value":"ok"},"name":`, 1),
+		strings.Replace(valid, `"checks":`, `"extra":{"kind":"string","value":"ok"},"checks":`, 1),
+	} {
+		_, _, err := resolve(invalid)
+		require.Error(t, err)
+	}
+	ctx := invocation.HostContext(t.Context())
+	selected, below, err := resolve(strings.Replace(valid, "9007199254740993", "9007199254740992", 1))
+	require.NoError(t, err, "the projection describes exact numeric bounds; native dispatch enforces them")
+	_, err = DispatchResource(ctx, ctrl, selected, below)
+	require.Error(t, err)
+	require.Zero(t, source.actionCalls)
+
+	selected, args, err := resolve(valid)
+	require.NoError(t, err)
+	result, err := DispatchResource(ctx, ctrl, selected, args)
+	require.NoError(t, err)
+	run, ok := result.(ResourceOperationResult)
+	require.True(t, ok)
+	size := run.Value.Map["checks"].List[0].Map["size"]
+	require.Equal(t, "uint64", size.Kind)
+	require.Equal(t, "9007199254740993", size.Uint)
 }
 
 func TestGeneratedDiscoveryCatalogAcquisitionsStayBounded(t *testing.T) {

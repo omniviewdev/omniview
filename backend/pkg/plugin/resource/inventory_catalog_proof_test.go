@@ -2,9 +2,8 @@ package resource
 
 import (
 	"context"
-	"errors"
-	"math"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -15,14 +14,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func TestInventoryCatalogProofRevalidatesSameRevision(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		mutate     func(*resourcev2.Catalog)
-		validation string
+		name           string
+		mutate         func(*resourcev2.Catalog)
+		validationCode string
 	}{
 		{
 			name: "reviewed Get capability withdrawn",
@@ -35,14 +35,14 @@ func TestInventoryCatalogProofRevalidatesSameRevision(t *testing.T) {
 			mutate: func(catalog *resourcev2.Catalog) {
 				catalog.Types[1].Type = catalog.Types[0].Type
 			},
-			validation: "duplicate resource type",
+			validationCode: "INVALID_REQUEST",
 		},
 		{
 			name: "peer schema bound became nonfinite",
 			mutate: func(catalog *resourcev2.Catalog) {
-				*catalog.Types[1].NativeQueries[0].InputSchema.Properties["limit"].Minimum = math.NaN()
+				*catalog.Types[1].NativeQueries[0].InputSchema.Properties["limit"].Minimum = "NaN"
 			},
-			validation: "nonfinite metadata number",
+			validationCode: "INVALID_REQUEST",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -65,8 +65,12 @@ func TestInventoryCatalogProofRevalidatesSameRevision(t *testing.T) {
 			tc.mutate(&catalog)
 			_, _, err = ctrl.enumerateInventory(ctx, estateTestPlugin, input, run)
 			require.ErrorIs(t, err, errInventoryCatalogChanged)
-			if tc.validation != "" {
-				require.ErrorContains(t, errors.Unwrap(err), tc.validation)
+			if tc.validationCode != "" {
+				var joined interface{ Unwrap() []error }
+				require.ErrorAs(t, err, &joined)
+				require.True(t, slices.ContainsFunc(joined.Unwrap(), func(cause error) bool {
+					return resourcev2.ErrorCode(cause) == tc.validationCode
+				}), "changed catalog must retain its classified validation error: %v", err)
 			}
 			require.Equal(t, 1, calls, "the old cursor must not dispatch against changed content")
 		})
@@ -205,9 +209,9 @@ func catalogWithInventoryPeer() resourcev2.Catalog {
 	catalog.Types[0].NativeAuthorityHint, peer.Types[0].NativeAuthorityHint = hint, hint
 	peer.Types[0].NativeQueries = []resourcev2.NativeQueryDescriptor{{
 		Language: "fixture",
-		InputSchema: resourcev2.Schema{Properties: map[string]resourcev2.SchemaProperty{
-			"limit":    {Type: resourcev2.SchemaNumber, Minimum: new(float64(0))},
-			"selector": {Type: resourcev2.SchemaString},
+		InputSchema: sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{
+			"limit":    {Type: sdkaction.SchemaNumber, Minimum: sdkaction.Number("0")},
+			"selector": {Type: sdkaction.SchemaString},
 		}},
 	}}
 	catalog.Types = append(catalog.Types, peer.Types[0])

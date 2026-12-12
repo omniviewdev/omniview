@@ -1,4 +1,4 @@
-import { typeVisualKey } from '@omniviewdev/runtime/ui/v1';
+import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DetailPageV1, FilterListPageV1, PaletteV1 } from '../contract/v1';

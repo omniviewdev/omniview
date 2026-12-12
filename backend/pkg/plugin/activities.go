@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"google.golang.org/grpc/codes"
@@ -92,7 +93,7 @@ func ConfigureActivities(manager Manager, controller resource.Controller, servic
 			presentation.Details = apperror.ForResource(err, uuid.NewString()).Detail
 			_, finishErr := service.FinishOwnedTask(owner, sdkactivity.FinishTaskRequest{
 				ID:           record.ID,
-				State:        "failed",
+				State:        string(sdkaction.OutcomeFailed),
 				Presentation: &presentation,
 			})
 			return record, errors.Join(err, finishErr)
@@ -178,17 +179,14 @@ func mergeActivityPresentation(current sdkactivity.Presentation, update *sdkacti
 
 func recordActivitySnapshot(service *hostactivity.Service, owner, id string, snapshot resource.ActionSnapshot, presentation, accepted sdkactivity.Presentation) (sdkactivity.Record, error) {
 	if snapshot.Terminal {
-		state := "unknown"
-		switch resourcev2.ActionEventType(snapshot.Event.Type) {
-		case resourcev2.ActionEventComplete:
-			state = "succeeded"
-		case resourcev2.ActionEventError:
-			state = "failed"
-		case resourcev2.ActionEventCancelled:
-			state = "cancelled"
-		case resourcev2.ActionEventUnknown, resourcev2.ActionEventReady, resourcev2.ActionEventProgress:
-			// No known terminal outcome.
+		outcome := sdkaction.OutcomeUnknown
+		switch event := snapshot.Event.Type; event {
+		case sdkaction.EventComplete, sdkaction.EventError, sdkaction.EventCancelled, sdkaction.EventUnknown:
+			outcome, _ = event.Outcome()
+		case sdkaction.EventReady, sdkaction.EventProgress:
+			// A nonterminal event does not establish the outcome.
 		}
+		state := string(outcome)
 		if snapshot.Event.Error != nil {
 			presentation.Details = snapshot.Event.Error.Detail
 		}

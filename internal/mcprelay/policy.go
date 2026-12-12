@@ -193,8 +193,7 @@ func (c *Config) presetRule(name string, t ToolInfo) (bool, error) {
 	case PresetNone:
 		return false, nil
 	case PresetReadOnly:
-		// Custom tool annotations are provider hints, not host authority.
-		return t.hostAuthority() && t.ReadOnly, nil
+		return t.policyReadOnly(), nil
 	}
 	preset, ok := c.UserPresets[name]
 	if !ok {
@@ -263,25 +262,28 @@ func (c *Config) ConnectionEnabled(pluginID, connectionID string, t ToolInfo) bo
 // Confirm reports whether a call must be confirmed by the user. connectionID
 // is empty for plugin-scoped tools.
 func (c *Config) Confirm(pluginID, connectionID string, t ToolInfo) bool {
-	return c.confirmWithDefault(pluginID, connectionID, t, t.Destructive)
+	return c.confirmOperation(pluginID, connectionID, t, t)
 }
 
-func (c *Config) confirmWithDefault(pluginID, connectionID string, t ToolInfo, destructive bool) bool {
-	// A custom handler may do arbitrary native work despite its hints. Always
-	// ask for consent, even when a preset or override explicitly enables it.
-	if !t.hostAuthority() {
+func (c *Config) confirmOperation(pluginID, connectionID string, policyTool, operation ToolInfo) bool {
+	// A custom handler may do arbitrary native work despite its hints.
+	if !policyTool.hostAuthority() || operation.explicitConfirmation {
+		return true
+	}
+	if operation.isResourceAction() && descriptorConfirmation(operation.Resource.ActionDescriptor) {
 		return true
 	}
 	if connectionID != "" {
 		policy := c.connectionPolicy(pluginID, connectionID)
-		if o, ok := policy.ToolOverrides[t.MCPName]; ok && o.Confirm != nil {
+		if o, ok := policy.ToolOverrides[policyTool.MCPName]; ok && o.Confirm != nil {
 			return *o.Confirm
 		}
 	}
-	if o, ok := c.Global.ToolOverrides[t.MCPName]; ok && o.Confirm != nil {
+	if o, ok := c.Global.ToolOverrides[policyTool.MCPName]; ok && o.Confirm != nil {
 		return *o.Confirm
 	}
-	return destructive
+	// Resource effects do not waive the host's conservative action default.
+	return operation.isResourceAction() || operation.Destructive
 }
 
 // Listed reports whether the tool is offered to MCP clients at all:

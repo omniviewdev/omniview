@@ -1,4 +1,7 @@
-import { Call, type CancellablePromise } from '@wailsio/runtime';
+import { Call, Events, type CancellablePromise } from '@wailsio/runtime';
+import { decodeActionCatalog } from '../../action/catalogJSON';
+import type { ActionEvent } from '../../action/types';
+import { projectActivityPresentation } from '../../activity/proposals';
 import type {
   AccessRoute,
   ActionRequest,
@@ -14,8 +17,6 @@ import type {
   Value,
 } from './domain';
 import type {
-  ActionDescriptor,
-  ActionEventType,
   FeatureSet,
   RelationshipDescriptor,
   ResolvedRelationship,
@@ -54,7 +55,7 @@ import type {
   ResolveTargetRequest,
 } from './host';
 import type { Connection } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
-import { encodeRequestJSON } from './requestJSON';
+import { encodeActionRequestJSON, encodeRequestJSON } from './requestJSON';
 import { observeFrontendOperation } from '../../telemetry/frontendSpans';
 import type { FrontendSpanAttributes } from '../../telemetry/frontendSpanSchema';
 import type { ConnectionMetadataEnvelope } from '../../connection/metadata';
@@ -123,7 +124,7 @@ export const Action = (pluginID: string, request: ActionRequest) =>
   observeResourceCall(
     'action',
     pluginID,
-    invoke<Value>('Action', pluginID, encodeRequestJSON(request, [pluginID])),
+    invoke<Value>('Action', pluginID, encodeActionRequestJSON(request, [pluginID])),
     actionResourceType(request),
   );
 export const ResolveTarget = (pluginID: string, request: ResolveTargetRequest) =>
@@ -182,27 +183,35 @@ export const GetHealth = (pluginID: string, request: GetRequest, body: Value) =>
 export const GetResourceEvents = (pluginID: string, request: GetRequest, limit: number) =>
   invoke<ResourceEvent[]>('GetResourceEvents', pluginID, request, limit);
 export const GetActions = (pluginID: string, route: AccessRoute, type: string) =>
-  invoke<ActionDescriptor[]>('GetActions', pluginID, route, type);
+  invoke<string>('GetActions', pluginID, route, type).then(decodeActionCatalog);
 export const StreamAction = (pluginID: string, request: ActionRequest) =>
   observeResourceCall(
     'stream_action',
     pluginID,
-    invoke<string>('StreamAction', pluginID, encodeRequestJSON(request, [pluginID])),
+    invoke<string>('StreamAction', pluginID, encodeActionRequestJSON(request, [pluginID])),
     actionResourceType(request),
   );
-export interface ActionEventDTO {
-  type: ActionEventType;
-  data?: Value;
-  error?: AppError;
-  activity?: ActivityPresentation;
-}
 export interface ActionSnapshot {
   sequence: number;
-  event: ActionEventDTO;
+  event: ActionEvent<Value, AppError, ActivityPresentation>;
   terminal: boolean;
 }
+function projectActionSnapshot(snapshot: ActionSnapshot): ActionSnapshot {
+  const { event } = snapshot;
+  if (!event.activity) return snapshot;
+  const activity = projectActivityPresentation(event.activity);
+  return activity === event.activity ? snapshot : { ...snapshot, event: { ...event, activity } };
+}
 export const AttachStreamAction = (handleID: string) =>
-  invoke<ActionSnapshot>('AttachStreamAction', handleID);
+  invoke<ActionSnapshot>('AttachStreamAction', handleID).then(projectActionSnapshot);
+export const ListenStreamAction = (handleID: string, receive: (snapshot: ActionSnapshot) => void) =>
+  Events.On(`action/stream/${handleID}`, event => {
+    if (event.sender !== undefined && event.sender !== '') {
+      return;
+    }
+
+    receive(projectActionSnapshot(event.data as ActionSnapshot));
+  });
 export const CancelStreamAction = (handleID: string) =>
   invoke<void>('CancelStreamAction', handleID);
 

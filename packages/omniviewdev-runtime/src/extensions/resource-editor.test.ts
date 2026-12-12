@@ -88,6 +88,7 @@ describe('canonical request admission', () => {
     'kubernetes.csr-approval.v1',
     'kubernetes.pod-eviction.v1',
     'kubernetes.scale.v1',
+    'kubernetes.scale-update.v1',
   ])('admits host-only canonical extraction for %s without a provider callback', protocol => {
     expect(validateResourceEditorContribution({ ...editor, request: { protocol, source: 'canonical' } })).toBeNull();
     expect(validateResourceEditorContribution({ ...editor, request: { protocol, source: 'canonical', buildInput: () => ({}) } })).not.toBeNull();
@@ -95,6 +96,7 @@ describe('canonical request admission', () => {
   it('rejects arbitrary canonical protocols and ambiguous projection requests', () => {
     expect(validateResourceEditorContribution({ ...editor, request: { protocol: 'vendor.raw.v1', source: 'canonical' } })).not.toBeNull();
     expect(validateResourceEditorContribution({ ...editor, request: { protocol: 'kubernetes.metrics.v1', source: 'canonical' } })).not.toBeNull();
+    expect(validateResourceEditorContribution({ ...editor, request: { protocol: 'kubernetes.crossplane-apply.v1', source: 'canonical' } })).not.toBeNull();
     expect(validateResourceEditorContribution({ ...editor, request: { protocol: 'kubernetes.metrics.v1', source: 'projection' } })).not.toBeNull();
     expect(validateResourceEditorContribution({ ...editor, request: { protocol: 'kubernetes.metrics.v1', source: 'projection', buildInput: () => ({}) } })).toBeNull();
     expect(validateResourceEditorContribution({ ...editor, request: { protocol: 'kubernetes.metrics.v1', source: 'raw', buildInput: () => ({}) } })).not.toBeNull();

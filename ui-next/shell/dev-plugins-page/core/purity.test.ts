@@ -62,7 +62,7 @@ describe('negative controls: each check catches what it is named for', () => {
   it('a framework, the kit, the runtime or a tree above the shell is foreign, and the text gate is not', () => {
     expect(foreign('import { useState } from \'react\';')).toEqual(['react']);
     expect(foreign('import type { StatusRole } from \'@omniviewdev/kit\';')).toEqual(['@omniviewdev/kit']);
-    expect(foreign('import { parseAppError } from \'@omniviewdev/runtime/ui/v1\';')).toEqual(['@omniviewdev/runtime/ui/v1']);
+    expect(foreign('import { parseAppError } from \'@omniviewdev/runtime/ui/v2\';')).toEqual(['@omniviewdev/runtime/ui/v2']);
     expect(foreign('export { x } from \'../store\';')).toEqual(['../store']);
     expect(foreign('import { line } from \'../../core/notices/text\';\nimport { y } from \'./types\';')).toEqual([]);
   });

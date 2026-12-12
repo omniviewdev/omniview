@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/omniviewdev/omniview/internal/appstate"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -33,7 +34,7 @@ func TestUnreadableHistoryIsQuarantinedNotFatal(t *testing.T) {
 	fixtures := map[string][]byte{
 		"truncated":     []byte(`{"version":1,"revision":4,"records":{"a`),
 		"unknown field": []byte(`{"version":1,"revision":0,"records":{},"extra":true}`),
-		"future":        []byte(`{"version":2,"revision":0,"records":{}}`),
+		"future":        []byte(`{"version":3,"revision":0,"records":{}}`),
 		"not json":      []byte("sensitive text that is not json"),
 		"nil records":   []byte(`{"version":1,"revision":0,"records":null}`),
 		"oversize":      nil,
@@ -97,7 +98,7 @@ func TestSavedTaskHistoryRetainsLegacyAndOptionalMetadata(t *testing.T) {
 	record.FinishedAt = record.UpdatedAt
 	record.Task = &sdk.Task{State: "cancelled", Cancellation: "acknowledged", CancelEffect: "stop"}
 	record.Action = &sdk.ActionPin{
-		ID: "restart", Label: "Restart", Scope: "instance", Digest: strings.Repeat("a", 64),
+		ID: "restart", Label: "Restart", Scope: "instance", Effect: sdkaction.EffectWrite, Digest: strings.Repeat("a", 64),
 	}
 	record.Data = &resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
 		"affected": {Kind: "uint64", Uint: "18446744073709551615"},
@@ -133,42 +134,6 @@ func TestSavedTaskHistoryRetainsLegacyAndOptionalMetadata(t *testing.T) {
 	}
 }
 
-func TestLegacyUICancellationIntentIsRemovedWithoutLosingHistory(t *testing.T) {
-	_, root := testService(t)
-	state := persistedValidationFixture()
-	id := strings.Repeat("a", 32)
-	entry := state.Records[id]
-	entry.Owner = "ui"
-	entry.Record.Kind, entry.Record.Task = "message", nil
-	entry.Record.Presentation = actionIntentPresentation(resourcev2.Value{Kind: "null"})
-	entry.Record.Presentation.Actions = append(entry.Record.Presentation.Actions, resourcev2.ActivityAction{
-		ID: "cancel", Label: "Cancel", Kind: "cancel-task", TaskID: strings.Repeat("b", 32),
-	})
-	state.Records[id] = entry
-	data, err := json.Marshal(state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = root.WriteFile("activities.json", data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	s, err := NewService(root, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if failure := s.LoadFailure(); failure != nil {
-		t.Fatalf("legacy UI history was quarantined: %v", failure.Cause)
-	}
-	want := entry.Record.Presentation
-	want.Actions = want.Actions[:1]
-	for _, snapshot := range []sdk.Snapshot{s.Snapshot(), readActionBaselineSnapshot(t, root)} {
-		if len(snapshot.Records) != 1 || snapshot.Records[0].ID != id ||
-			!reflect.DeepEqual(snapshot.Records[0].Presentation, want) {
-			t.Fatalf("expected preserved history without a cancellation control: %+v", snapshot)
-		}
-	}
-}
-
 func activeHistoryFixture(count int) diskState {
 	state := persistedValidationFixture()
 	template := state.Records[strings.Repeat("a", 32)]
@@ -198,7 +163,7 @@ func TestRecoveryFitsSDKJSONNodeBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	envelopeNodes, _ := activityJSONShape(skeleton)
-	// Every null tag adds an object and its kind string. The legacy bytes fit
+	// Every null tag adds an object and its kind string. The saved bytes fit
 	// the SDK limit, but adding a reason and finishedAt to each row will not.
 	leaves := (resourcev2.MaxValueNodes - envelopeNodes - tasks) / 2
 	perTask, remainder := leaves/tasks, leaves%tasks
@@ -220,7 +185,7 @@ func TestRecoveryFitsSDKJSONNodeBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	if validationErr := resourcev2.ValidateJSON(data); validationErr != nil {
-		t.Fatalf("legacy fixture does not fit the replay budget: %v", validationErr)
+		t.Fatalf("saved fixture does not fit the replay budget: %v", validationErr)
 	}
 	if err = root.WriteFile("activities.json", data, 0600); err != nil {
 		t.Fatal(err)
@@ -230,7 +195,7 @@ func TestRecoveryFitsSDKJSONNodeBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	if failure := s.LoadFailure(); failure != nil {
-		t.Fatalf("valid legacy history was quarantined: %v", failure.Cause)
+		t.Fatalf("valid history was quarantined: %v", failure.Cause)
 	}
 	snapshot := readActionBaselineSnapshot(t, root)
 	if len(snapshot.Records) != tasks-1 {
@@ -343,7 +308,7 @@ func TestHistoryOverflowPrunesOldestInsteadOfRejectingEveryCommit(t *testing.T) 
 	}
 
 	// Fill the file to just under its cap with eligible messages.
-	state := diskState{Version: 1, Records: map[string]storedRecord{}}
+	state := diskState{Version: activityDiskVersion, Records: map[string]storedRecord{}}
 	for i := 1; i <= 250; i++ {
 		record := seed
 		record.ID = fmt.Sprintf("%032x", i)

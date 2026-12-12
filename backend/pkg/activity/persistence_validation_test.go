@@ -6,13 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func persistedValidationFixture() diskState {
 	id := strings.Repeat("a", 32)
-	return diskState{Version: 1, Revision: 1, Records: map[string]storedRecord{
+	return diskState{Version: activityDiskVersion, Revision: 1, Records: map[string]storedRecord{
 		id: {Owner: "native:alpha", Record: sdk.Record{
 			ID: id, Revision: 1, Kind: "task", Severity: "info",
 			CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:01Z",
@@ -62,11 +63,14 @@ func TestValidatePersistedStateRejectsMaliciousRecords(t *testing.T) {
 			v.Record.FinishedAt = "2025-01-01T00:00:00Z"
 		}, "finishedAt"},
 		{"invalid pin digest", func(v *storedRecord) {
-			v.Record.Action = &sdk.ActionPin{ID: "restart", Scope: "instance", Digest: "invalid"}
+			v.Record.Action = &sdk.ActionPin{ID: "restart", Scope: "instance", Effect: sdkaction.EffectWrite, Digest: "invalid"}
 		}, "action pin digest"},
 		{"invalid pin scope", func(v *storedRecord) {
-			v.Record.Action = &sdk.ActionPin{ID: "restart", Scope: "invalid", Digest: strings.Repeat("a", 64)}
-		}, "action pin"},
+			v.Record.Action = &sdk.ActionPin{ID: "restart", Scope: "invalid", Effect: sdkaction.EffectWrite, Digest: strings.Repeat("a", 64)}
+		}, "action pin scope"},
+		{"open-ui pin streams", func(v *storedRecord) {
+			v.Record.Action = &sdk.ActionPin{ID: "restart", Scope: "instance", Effect: sdkaction.EffectOpenUI, Streaming: true, Digest: strings.Repeat("a", 64)}
+		}, "cannot stream"},
 		{"typed data on non-task", func(v *storedRecord) {
 			v.Record.Kind, v.Record.Task = "message", nil
 			v.Record.Data = &resourcev2.Value{Kind: "null"}
@@ -106,7 +110,7 @@ func TestValidatePersistedStateBoundsAndSchema(t *testing.T) {
 	if err := validatePersistedState(state); err == nil {
 		t.Fatal("accepted missing schema version")
 	}
-	state.Version = 1
+	state.Version = activityDiskVersion
 	state.Revision = math.MaxUint64
 	if err := validatePersistedState(state); err == nil {
 		t.Fatal("accepted exhausted revision")
@@ -136,11 +140,11 @@ func TestValidatePersistedAlertState(t *testing.T) {
 			record.Record.Task = nil
 			record.Record.Alert = &sdk.Alert{Key: "stable", State: "firing", Occurrences: 1}
 			record.Record.ObservedAt = record.Record.CreatedAt
-			if err := validatePersistedRecord(id, record, state.Revision, true); err != nil {
+			if err := validatePersistedRecord(id, record, state.Revision); err != nil {
 				t.Fatal(err)
 			}
 			mutate(&record.Record)
-			if err := validatePersistedRecord(id, record, state.Revision, true); err == nil {
+			if err := validatePersistedRecord(id, record, state.Revision); err == nil {
 				t.Fatal("accepted invalid alert")
 			}
 		}

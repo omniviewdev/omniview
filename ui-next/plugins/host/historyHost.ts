@@ -12,7 +12,7 @@ import type {
   HistoryShowResultV1,
   HistoryVersionsRequestV1,
   ResourceReference,
-} from '@omniviewdev/runtime/ui/v1';
+} from '@omniviewdev/runtime/ui/v2';
 import { useSyncExternalStore } from 'react';
 import { GRAPH_PAGE, NO_REQUEST, paramsOf } from '../../graph/route';
 import type { Params } from '../../shell/core/tabs/types';

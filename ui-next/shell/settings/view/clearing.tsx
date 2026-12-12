@@ -1,7 +1,7 @@
 import { Badge, Button, IconButton, Notice, menuTrigger, tip, useMenu, type MenuItem } from '@omniviewdev/kit';
 import type { GraphHistoryConnectionClear } from '@omniviewdev/runtime/models';
 import type { GraphHistoryFollower } from '@omniviewdev/runtime/api';
-import { parseAppError } from '@omniviewdev/runtime/ui/v1';
+import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { GraphHistoryClearClient } from './clearClient';
 import { ClearChoice, type ChoiceConnection } from './ClearChoice';

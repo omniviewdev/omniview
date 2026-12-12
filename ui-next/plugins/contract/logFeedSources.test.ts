@@ -14,7 +14,7 @@ import type {
   LogSourceQuery,
   LogSourceRow,
   LogSourceSelection,
-} from '@omniviewdev/runtime/ui/v1';
+} from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { LogFeedHandle, LogOpenOptions, LogSourceCatalog, LogSourceSelection as HostSelection, LogTarget } from '../../shell';
 import type {

@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -149,11 +150,11 @@ func newActionBaselineController(tb testing.TB, provider sdkresource.Provider, b
 	return ctrl, wire
 }
 
-func actionBaselineDescriptor(id string, streaming bool) sdkresource.ActionDescriptor {
-	return sdkresource.ActionDescriptor{
-		ID: id, Label: "Restart", Scope: sdkresource.ActionScopeInstance, Streaming: streaming,
-		ParamsSchema: &sdkresource.Schema{
-			Properties: map[string]sdkresource.SchemaProperty{"reason": {Type: sdkresource.SchemaString}},
+func actionBaselineDescriptor(id string, streaming bool) sdkaction.Descriptor {
+	return sdkaction.Descriptor{
+		ID: id, Label: "Restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Streaming: streaming,
+		ParamsSchema: &sdkaction.Schema{
+			Properties: map[string]sdkaction.SchemaProperty{"reason": {Type: sdkaction.SchemaString}},
 			Required:   []string{"reason"},
 		},
 	}
@@ -234,21 +235,21 @@ type actionBaselineExecution struct {
 	terminal   chan ActionSnapshot
 }
 
-func newActionBaselineExecution(tb testing.TB, streaming, changeOnWire bool, stream func(context.Context, chan<- sdkresource.ActionEvent) error) *actionBaselineExecution {
+func newActionBaselineExecution(tb testing.TB, streaming, changeOnWire bool, stream func(context.Context, chan<- sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]) error) *actionBaselineExecution {
 	tb.Helper()
 	f := &actionBaselineExecution{terminal: make(chan ActionSnapshot, 1)}
 	catalog := makeActionBaselineCatalog()
-	original := []sdkresource.ActionDescriptor{actionBaselineDescriptor("restart", streaming)}
-	replacement := []sdkresource.ActionDescriptor{actionBaselineDescriptor("restart", streaming)}
+	original := []sdkaction.Descriptor{actionBaselineDescriptor("restart", streaming)}
+	replacement := []sdkaction.Descriptor{actionBaselineDescriptor("restart", streaming)}
 	// The old input is valid under both schemas, but the admitted descriptor changed.
-	replacement[0].ParamsSchema.Properties["reason"] = sdkresource.SchemaProperty{Type: sdkresource.SchemaString, Enum: []string{actionBaselineReason}}
+	replacement[0].ParamsSchema.Properties["reason"] = sdkaction.SchemaProperty{Type: sdkaction.SchemaString, Enum: []string{actionBaselineReason}}
 	result := actionBaselineResult()
 	if stream == nil {
 		stream = actionBaselineCompleteStream(&result)
 	}
 	provider := &mockProvider{
 		CatalogFunc: func(context.Context, sdkresource.CatalogRequest) (sdkresource.Catalog, error) { return catalog, nil },
-		GetActionsFunc: func(context.Context, sdkresource.AccessRoute, string) ([]sdkresource.ActionDescriptor, error) {
+		GetActionsFunc: func(context.Context, sdkresource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
 			if f.changed.Load() {
 				return replacement, nil
 			}
@@ -261,7 +262,7 @@ func newActionBaselineExecution(tb testing.TB, streaming, changeOnWire bool, str
 			f.nativeRuns.Add(1)
 			return result, nil
 		},
-		StreamActionFunc: func(ctx context.Context, _ sdkresource.ActionRequest, out chan<- sdkresource.ActionEvent) error {
+		StreamActionFunc: func(ctx context.Context, _ sdkresource.ActionRequest, out chan<- sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]) error {
 			f.nativeRuns.Add(1)
 			return stream(ctx, out)
 		},
@@ -281,7 +282,7 @@ func (f *actionBaselineExecution) observe(snapshot ActionSnapshot) {
 	}
 }
 
-func actionBaselineSend(ctx context.Context, out chan<- sdkresource.ActionEvent, event sdkresource.ActionEvent) error {
+func actionBaselineSend(ctx context.Context, out chan<- sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation], event sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]) error {
 	select {
 	case out <- event:
 		return nil
@@ -290,13 +291,13 @@ func actionBaselineSend(ctx context.Context, out chan<- sdkresource.ActionEvent,
 	}
 }
 
-func actionBaselineCompleteStream(result *sdkresource.Value) func(context.Context, chan<- sdkresource.ActionEvent) error {
-	return func(ctx context.Context, out chan<- sdkresource.ActionEvent) error {
+func actionBaselineCompleteStream(result *sdkresource.Value) func(context.Context, chan<- sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]) error {
+	return func(ctx context.Context, out chan<- sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]) error {
 		progress := sdkresource.Value{Kind: "int64", Int: "1"}
-		for _, event := range [...]sdkresource.ActionEvent{
-			{Type: sdkresource.ActionEventReady},
-			{Type: sdkresource.ActionEventProgress, Data: &progress},
-			{Type: sdkresource.ActionEventComplete, Data: result},
+		for _, event := range [...]sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{
+			{Type: sdkaction.EventReady},
+			{Type: sdkaction.EventProgress, Data: &progress},
+			{Type: sdkaction.EventComplete, Data: result},
 		} {
 			if err := actionBaselineSend(ctx, out, event); err != nil {
 				return err
@@ -354,7 +355,7 @@ func actionBaselineOutput(snapshot ActionSnapshot) (sdkresource.Value, error) {
 	if snapshot.Event.Error != nil {
 		return sdkresource.Value{}, snapshot.Event.Error
 	}
-	if snapshot.Terminal && snapshot.Event.Type == "complete" && snapshot.Event.Data != nil {
+	if snapshot.Terminal && snapshot.Event.Type == sdkaction.EventComplete && snapshot.Event.Data != nil {
 		return *snapshot.Event.Data, nil
 	}
 	return sdkresource.Value{}, fmt.Errorf("action finished without a complete snapshot: %+v", snapshot)
@@ -472,10 +473,10 @@ func TestActionBaselineRPCRejectsStaleDescriptor(t *testing.T) {
 	}
 }
 
-func actionBaselineBlockingStream(ready bool, started chan<- struct{}, stopped chan<- error) func(context.Context, chan<- sdkresource.ActionEvent) error {
-	return func(ctx context.Context, out chan<- sdkresource.ActionEvent) error {
+func actionBaselineBlockingStream(ready bool, started chan<- struct{}, stopped chan<- error) func(context.Context, chan<- sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]) error {
+	return func(ctx context.Context, out chan<- sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]) error {
 		if ready {
-			if err := actionBaselineSend(ctx, out, sdkresource.ActionEvent{Type: sdkresource.ActionEventReady}); err != nil {
+			if err := actionBaselineSend(ctx, out, sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{Type: sdkaction.EventReady}); err != nil {
 				return err
 			}
 		}
@@ -559,7 +560,7 @@ func TestActionBaselineRPCCancellation(t *testing.T) {
 				snapshot, receiveErr := actionBaselineReceive(ctx, f.terminal)
 				require.NoError(t, receiveErr)
 				require.True(t, snapshot.Terminal)
-				require.Equal(t, "unknown", snapshot.Event.Type, "canceling observation does not establish a remote outcome")
+				require.Equal(t, sdkaction.EventUnknown, snapshot.Event.Type, "canceling observation does not establish a remote outcome")
 			}
 			counts := f.wire.since(mark)
 			counts.log(t, "cancel after ready (native context canceled)")

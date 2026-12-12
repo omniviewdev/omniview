@@ -3,6 +3,7 @@ package activity
 import (
 	"testing"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -11,7 +12,7 @@ func TestChangeCloneIsolatesRecordsAndTombstones(t *testing.T) {
 	original := sdk.Record{
 		ID:     "first",
 		Task:   &sdk.Task{State: "running", Cancellation: "unsupported"},
-		Action: &sdk.ActionPin{ID: "restart"},
+		Action: &sdk.ActionPin{ID: "restart", Effect: sdkaction.EffectWrite},
 		Data: &resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
 			"value": {Kind: "list", List: []resourcev2.Value{{Kind: "string", String: "original"}}},
 		}},
@@ -25,13 +26,26 @@ func TestChangeCloneIsolatesRecordsAndTombstones(t *testing.T) {
 					Input: resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
 						"nested": {Kind: "list", List: []resourcev2.Value{{Kind: "string", String: "before"}}},
 					}},
-					ExpectedDescriptor: &resourcev2.ActionDescriptor{
-						Streaming:    true,
-						Confirmation: &resourcev2.ActionConfirmation{Title: "Confirm"},
-						Availability: &resourcev2.ActionAvailability{When: []resourcev2.ActionCondition{{
-							Field: []string{"status"}, Value: &resourcev2.Value{Kind: "bool", Bool: true},
-						}}},
-						ProgressSchema: &resourcev2.Schema{Required: []string{"count"}},
+					ExpectedDescriptor: &sdkaction.Descriptor{
+						ID: "review", Label: "Review", Scope: sdkaction.ScopeInstance,
+						Effect: sdkaction.EffectWrite, Streaming: true,
+						Confirmation: &sdkaction.Confirmation{Title: "Confirm", Label: "Review"},
+						Availability: &sdkaction.Availability{
+							Representation: "record", Reason: "Requires ready state",
+							When: []sdkaction.Condition{{
+								Field: []string{"status"}, Op: sdkaction.ConditionEquals,
+								Value: &sdkaction.Scalar{Kind: "bool", Bool: true},
+							}},
+						},
+						Presentation: &sdkaction.Presentation{Agent: new(false)},
+						ProgressSchema: &sdkaction.Schema{
+							Required: []string{"count"},
+							Properties: map[string]sdkaction.SchemaProperty{
+								"count": {Type: sdkaction.SchemaArray, Items: &sdkaction.SchemaProperty{
+									Type: sdkaction.SchemaInteger, Minimum: sdkaction.Number("9007199254740993"),
+								}},
+							},
+						},
 					},
 				}},
 			}},
@@ -54,6 +68,8 @@ func TestChangeCloneIsolatesRecordsAndTombstones(t *testing.T) {
 	request.ExpectedDescriptor.Availability.When[0].Field[0] = "changed"
 	request.ExpectedDescriptor.Availability.When[0].Value.Bool = false
 	request.ExpectedDescriptor.ProgressSchema.Required[0] = "changed"
+	*request.ExpectedDescriptor.ProgressSchema.Properties["count"].Items.Minimum = "1"
+	*request.ExpectedDescriptor.Presentation.Agent = true
 	if original.Task.State != "running" || original.Presentation.Progress.Current != "1" || original.Presentation.Metrics[0].Value != "1" {
 		t.Fatal("typed clone shared presentation or task state")
 	}
@@ -63,7 +79,9 @@ func TestChangeCloneIsolatesRecordsAndTombstones(t *testing.T) {
 		descriptor.Confirmation.Title != "Confirm" ||
 		descriptor.Availability.When[0].Field[0] != "status" ||
 		!descriptor.Availability.When[0].Value.Bool ||
-		descriptor.ProgressSchema.Required[0] != "count" {
+		descriptor.ProgressSchema.Required[0] != "count" ||
+		*descriptor.ProgressSchema.Properties["count"].Items.Minimum != "9007199254740993" ||
+		*descriptor.Presentation.Agent {
 		t.Fatal("change clone shared nested action intent")
 	}
 	if original.Action.ID != "restart" || original.Data.Map["value"].List[0].String != "original" {

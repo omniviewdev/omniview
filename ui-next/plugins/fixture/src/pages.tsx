@@ -1,5 +1,5 @@
 import { Text, useTheme, type DataTableColumn } from '@omniviewdev/kit';
-import { useConnections } from '@omniviewdev/runtime/ui/v1';
+import { useConnections } from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useState } from 'react';
 import type { ContextV1, ListPageV1, ListPageViewV1, ListSource } from '../../contract/v1';
 import { ItemLink } from './detail';

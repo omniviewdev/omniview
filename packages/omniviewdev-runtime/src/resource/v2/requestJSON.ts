@@ -1,5 +1,47 @@
+import { actionNumberToken } from '../../action/catalogJSON';
+import { assertActivityProposals } from '../../activity/proposals';
+import type { ActivityPresentation } from '../../activity/types';
+import type { ActionRequest } from './domain';
+
+type Position = 'request' | 'activity' | 'descriptor' | 'schema' | 'properties' | 'number' | 'count';
+
+function childPosition(position: Position, key: string): Position | undefined {
+  switch (position) {
+    case 'activity':
+      if (key === 'request') return 'request';
+      break;
+    case 'request':
+      if (key === 'expectedDescriptor') return 'descriptor';
+      break;
+    case 'descriptor':
+      if (key === 'paramsSchema' || key === 'outputSchema' || key === 'progressSchema') return 'schema';
+      break;
+    case 'schema':
+      if (key === 'items') return 'schema';
+      if (key === 'properties') return 'properties';
+      if (key === 'minimum' || key === 'maximum') return 'number';
+      if (key === 'minLength') return 'count';
+      break;
+    case 'properties':
+      return 'schema';
+  }
+}
+
 /** Transport encoding only: canonical DTOs remain unchanged, including double -0. */
 export function encodeRequestJSON(input: unknown, routing: readonly string[] = []): string {
+  return encodeJSON(input, routing);
+}
+
+export function encodeActionRequestJSON(input: ActionRequest, routing: readonly string[] = []): string {
+  return encodeJSON(input, routing, 'request');
+}
+
+export function encodeActivityRequestJSON(input: { presentation?: ActivityPresentation }, routing: readonly string[] = []): string {
+  assertActivityProposals(input.presentation);
+  return encodeJSON(input, routing, 'activity');
+}
+
+function encodeJSON(input: unknown, routing: readonly string[], position?: Position): string {
   const maxBytes = 32 << 20;
   const maxOuterBytes = (64 << 20) - (64 << 10);
   // Reserve 64 KiB for Wails method/envelope fields and routing arguments.
@@ -41,8 +83,12 @@ export function encodeRequestJSON(input: unknown, routing: readonly string[] = [
     }
     append(JSON.stringify(value));
   };
-  const visit = (value: unknown, depth: number): void => {
+  const visit = (value: unknown, depth: number, at?: Position): void => {
     if (++nodes > 262144 || depth > 64) throw new RangeError('Request JSON structural limit');
+    if (at === 'number' || at === 'count') {
+      append(actionNumberToken(value, at === 'count'));
+      return;
+    }
     if (value === null) { append('null'); return; }
     if (typeof value === 'string') { string(value); return; }
     if (typeof value === 'boolean') { append(value ? 'true' : 'false'); return; }
@@ -69,13 +115,13 @@ export function encodeRequestJSON(input: unknown, routing: readonly string[] = [
         if (++fields > 1048576) throw new RangeError('Request JSON field limit');
         if (!first) append(',');
         first = false;
-        string(key); append(':'); visit(item, depth + 1);
+        string(key); append(':'); visit(item, depth + 1, at && childPosition(at, key));
       }
       append('}');
       return;
     }
     throw new TypeError('Unsupported request JSON value');
   };
-  visit(input, 0);
+  visit(input, 0, position);
   return chunks.join('');
 }

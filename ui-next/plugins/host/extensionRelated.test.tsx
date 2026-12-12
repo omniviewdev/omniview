@@ -1,5 +1,5 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
-import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v1';
+import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v2';
 import type * as Wire from '@omniviewdev/runtime/internal/extensions-v1';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';

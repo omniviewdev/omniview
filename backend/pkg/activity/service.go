@@ -2,7 +2,6 @@
 package activity
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -13,7 +12,6 @@ import (
 	"maps"
 	"math"
 	"os"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -103,7 +101,7 @@ func (s *Service) LoadFailure() *LoadFailure {
 func NewService(root *appstate.ScopedRoot, emit func(string, sdk.Change)) (*Service, error) {
 	s := &Service{
 		root:          root,
-		state:         diskState{Version: 1, Records: map[string]storedRecord{}},
+		state:         diskState{Version: activityDiskVersion, Revision: 0, Records: map[string]storedRecord{}},
 		subscriptions: map[string]subscription{},
 		producers:     map[string]bool{},
 		cancellations: map[string]func() error{},
@@ -116,26 +114,19 @@ func NewService(root *appstate.ScopedRoot, emit func(string, sdk.Change)) (*Serv
 		if quarantineErr != nil {
 			return nil, errors.Join(err, fmt.Errorf("quarantine activity history: %w", quarantineErr))
 		}
-		s.state = diskState{Version: 1, Records: map[string]storedRecord{}}
+		s.state = diskState{Version: activityDiskVersion, Revision: 0, Records: map[string]storedRecord{}}
 		s.loadFailure = &LoadFailure{Quarantine: quarantine, Cause: err}
 	}
-	recoveredAt := now()
+	recoveredAt := time.Now().UTC()
+	recoveredTimestamp := recoveredAt.Format(time.RFC3339Nano)
 	for id, v := range s.state.Records {
 		lostTask := active(v.Record)
 		lostAlert := v.Record.Alert != nil && v.Record.Alert.State == stateFiring
-		changed := lostTask || lostAlert
-		if uiOwned(v.Owner) {
-			actions := v.Record.Presentation.Actions
-			v.Record.Presentation.Actions = slices.DeleteFunc(actions, func(a resourcev2.ActivityAction) bool {
-				return a.Kind == "cancel-task"
-			})
-			changed = changed || len(v.Record.Presentation.Actions) != len(actions)
-		}
-		if !changed {
+		if !lostTask && !lostAlert {
 			continue
 		}
-		if newer(recoveredAt, v.Record.UpdatedAt) {
-			v.Record.UpdatedAt = recoveredAt
+		if newerThanTimestamp(recoveredAt, v.Record.UpdatedAt) {
+			v.Record.UpdatedAt = recoveredTimestamp
 		}
 		if lostTask {
 			markObservationLost(v.Record.Task)
@@ -221,16 +212,8 @@ func activityFits(size, nodes int) bool {
 }
 
 func (s *Service) evictStorageHistoryLocked(keep string, size, nodes int) ([]string, int, error) {
-	type candidate struct{ id, updatedAt string }
-	var candidates []candidate
-	for id, v := range s.state.Records {
-		if id != keep && eligible(v.Record) {
-			candidates = append(candidates, candidate{id: id, updatedAt: v.Record.UpdatedAt})
-		}
-	}
-	sort.Slice(candidates, func(i, j int) bool {
-		return candidates[i].updatedAt < candidates[j].updatedAt
-	})
+	candidates := s.historyOrder(keep)
+	sortActivityTimes(candidates)
 	const keyPunctuationBytes = len(`"":`)
 	var removed []string
 	for _, c := range candidates {
@@ -299,22 +282,56 @@ func (s *Service) persistLocked(data []byte) error {
 	return s.root.Rename(name, "activities.json")
 }
 
-func (s *Service) pruneLocked() []string {
-	var records []sdk.Record
-	for _, v := range s.state.Records {
-		if eligible(v.Record) {
-			records = append(records, v.Record)
+type activityTimeOrder struct {
+	id       string
+	at       time.Time
+	revision uint64
+}
+
+func orderedActivityTime(id, timestamp string, revision uint64) activityTimeOrder {
+	// Records in state have passed timestamp validation.
+	at, _ := time.Parse(time.RFC3339Nano, timestamp)
+	return activityTimeOrder{id: id, at: at, revision: revision}
+}
+
+func sortActivityTimes(order []activityTimeOrder) {
+	sort.Slice(order, func(i, j int) bool {
+		if cmp := order[i].at.Compare(order[j].at); cmp != 0 {
+			return cmp < 0
+		}
+		return order[i].revision < order[j].revision
+	})
+}
+
+func (s *Service) historyOrder(keep string) []activityTimeOrder {
+	var order []activityTimeOrder
+	for id, v := range s.state.Records {
+		if id != keep && eligible(v.Record) {
+			order = append(order, orderedActivityTime(id, v.Record.UpdatedAt, v.Record.Revision))
 		}
 	}
-	sort.Slice(records, func(i, j int) bool {
-		return records[i].UpdatedAt < records[j].UpdatedAt
-	})
-	var removed []string
-	for len(records) > historyLimit {
-		r := records[0]
-		records = records[1:]
-		delete(s.state.Records, r.ID)
-		removed = append(removed, r.ID)
+	return order
+}
+
+func (s *Service) pruneLocked() []string {
+	if len(s.state.Records) <= historyLimit {
+		return nil
+	}
+	count := 0
+	for _, v := range s.state.Records {
+		if eligible(v.Record) {
+			count++
+		}
+	}
+	if count <= historyLimit {
+		return nil
+	}
+	records := s.historyOrder("")
+	sortActivityTimes(records)
+	removed := make([]string, 0, count-historyLimit)
+	for _, r := range records[:count-historyLimit] {
+		delete(s.state.Records, r.id)
+		removed = append(removed, r.id)
 	}
 	return removed
 }
@@ -335,11 +352,20 @@ func (s *Service) commitLocked(v storedRecord) (sdk.Record, error) {
 		return sdk.Record{}, errors.New("activity revision exhausted")
 	}
 	v.Record.Revision = s.state.Revision + 1
-	v.Record.UpdatedAt = now()
-	if v.Record.Task != nil && !active(v.Record) && active(s.state.Records[v.Record.ID].Record) {
+	previous := s.state.Records[v.Record.ID].Record
+	// A wall-clock correction must not move an observation before its prior
+	// revision (or before its creation when committing the first revision).
+	v.Record.UpdatedAt = previous.UpdatedAt
+	if v.Record.UpdatedAt == "" {
+		v.Record.UpdatedAt = v.Record.CreatedAt
+	}
+	if at := time.Now().UTC(); newerThanTimestamp(at, v.Record.UpdatedAt) {
+		v.Record.UpdatedAt = at.Format(time.RFC3339Nano)
+	}
+	if v.Record.Task != nil && !active(v.Record) && active(previous) {
 		v.Record.FinishedAt = v.Record.UpdatedAt
 	}
-	if err := validatePersistedRecord(v.Record.ID, v, v.Record.Revision, false); err != nil {
+	if err := validatePersistedRecord(v.Record.ID, v, v.Record.Revision); err != nil {
 		return sdk.Record{}, fmt.Errorf("invalid activity record: %w", err)
 	}
 	old := diskState{Version: s.state.Version, Revision: s.state.Revision, Records: maps.Clone(s.state.Records)}
@@ -360,13 +386,15 @@ func (s *Service) commitLocked(v storedRecord) (sdk.Record, error) {
 }
 
 func (s *Service) snapshotLocked() sdk.Snapshot {
-	out := sdk.Snapshot{Revision: s.state.Revision, Records: []sdk.Record{}}
-	for _, v := range s.state.Records {
-		out.Records = append(out.Records, cloneRecord(v.Record))
+	order := make([]activityTimeOrder, 0, len(s.state.Records))
+	for id, v := range s.state.Records {
+		order = append(order, orderedActivityTime(id, v.Record.CreatedAt, v.Record.Revision))
 	}
-	sort.Slice(out.Records, func(i, j int) bool {
-		return out.Records[i].CreatedAt < out.Records[j].CreatedAt
-	})
+	sortActivityTimes(order)
+	out := sdk.Snapshot{Revision: s.state.Revision, Records: make([]sdk.Record, 0, len(order))}
+	for _, entry := range order {
+		out.Records = append(out.Records, cloneRecord(s.state.Records[entry.id].Record))
+	}
 	return out
 }
 
@@ -450,7 +478,7 @@ func (s *Service) specLocked(owner string, spec sdk.Spec) (sdk.Record, error) {
 	if s.producerUnavailableLocked(owner) {
 		return sdk.Record{}, errors.New("producer retired")
 	}
-	if err := validateSpec(spec, owner, false); err != nil {
+	if err := validateSpec(spec, owner); err != nil {
 		return sdk.Record{}, err
 	}
 	if spec.ParentID != "" {
@@ -589,11 +617,12 @@ func (s *Service) FinishOwnedTask(owner string, req sdk.FinishTaskRequest) (sdk.
 
 func newer(a, b string) bool {
 	x, err := time.Parse(time.RFC3339Nano, a)
-	if err != nil {
-		return false
-	}
-	y, err := time.Parse(time.RFC3339Nano, b)
-	return err != nil || x.After(y)
+	return err == nil && newerThanTimestamp(x, b)
+}
+
+func newerThanTimestamp(at time.Time, previous string) bool {
+	stamp, err := time.Parse(time.RFC3339Nano, previous)
+	return err != nil || at.After(stamp)
 }
 
 func (s *Service) load() error {
@@ -622,13 +651,8 @@ func (s *Service) load() error {
 	if err := resourcev2.ValidateJSON(data); err != nil {
 		return fmt.Errorf("read activities: %w", err)
 	}
-	var state diskState
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&state); err != nil {
-		return fmt.Errorf("read activities: %w", err)
-	}
-	if err := validatePersistedState(state); err != nil {
+	state, err := decodePersistedState(data)
+	if err != nil {
 		return fmt.Errorf("read activities: %w", err)
 	}
 	s.state = state

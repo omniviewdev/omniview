@@ -17,6 +17,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -39,7 +40,7 @@ func actionBaselineRoute() ResourceRoute {
 
 type actionBaselineSource struct {
 	catalog         resourcev2.Catalog
-	actions         map[string][]resourcev2.ActionDescriptor
+	actions         map[string][]sdkaction.Descriptor
 	catalogReads    atomic.Uint64
 	actionListReads atomic.Uint64
 }
@@ -56,15 +57,15 @@ func newActionBaselineSource(tb testing.TB) *actionBaselineSource {
 			Coverage: resourcev2.Coverage{Kind: "complete", Paths: []string{}},
 			Types:    make([]resourcev2.ResourceType, actionBaselineTypes),
 		},
-		actions: make(map[string][]resourcev2.ActionDescriptor, actionBaselineTypes),
+		actions: make(map[string][]sdkaction.Descriptor, actionBaselineTypes),
 	}
 	dimensions := []resourcev2.Dimension{{Name: "namespace"}}
 	capabilities := []resourcev2.Capability{{
 		Operation: resourcev2.OperationAction,
 		Scope:     resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}},
 	}}
-	params := &resourcev2.Schema{
-		Properties: map[string]resourcev2.SchemaProperty{"reason": {Type: resourcev2.SchemaString}},
+	params := &sdkaction.Schema{
+		Properties: map[string]sdkaction.SchemaProperty{"reason": {Type: sdkaction.SchemaString}},
 		Required:   []string{"reason"},
 	}
 	for i := range source.catalog.Types {
@@ -75,11 +76,11 @@ func newActionBaselineSource(tb testing.TB) *actionBaselineSource {
 			Representations:       []resourcev2.Representation{{ID: "native", Revision: "one"}},
 			DefaultRepresentation: "native", ModelRepresentation: "native", Capabilities: capabilities,
 		}
-		actions := make([]resourcev2.ActionDescriptor, actionBaselineActionsPerType)
+		actions := make([]sdkaction.Descriptor, actionBaselineActionsPerType)
 		for j := range actions {
-			actions[j] = resourcev2.ActionDescriptor{
+			actions[j] = sdkaction.Descriptor{
 				ID: "restart-" + strconv.Itoa(i*actionBaselineActionsPerType+j), Label: "Restart",
-				Scope: resourcev2.ActionScopeInstance, ParamsSchema: params,
+				Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, ParamsSchema: params,
 			}
 		}
 		source.actions[resourceType] = actions
@@ -92,7 +93,7 @@ func (s *actionBaselineSource) Catalog(context.Context, resourcev2.CatalogReques
 	return s.catalog, nil
 }
 
-func (s *actionBaselineSource) GetActions(_ context.Context, _ resourcev2.AccessRoute, resourceType string) ([]resourcev2.ActionDescriptor, error) {
+func (s *actionBaselineSource) GetActions(_ context.Context, _ resourcev2.AccessRoute, resourceType string) ([]sdkaction.Descriptor, error) {
 	s.actionListReads.Add(1)
 	return s.actions[resourceType], nil
 }
@@ -128,7 +129,7 @@ type actionBaselineSnapshot struct {
 	catalog  resourcev2.Catalog
 	features resourcev2.FeatureSet
 	targets  map[string]resourcev2.ReadTarget
-	actions  map[string][]resourcev2.ActionDescriptor
+	actions  map[string][]sdkaction.Descriptor
 }
 
 func (s *actionBaselineSnapshot) ObserveCatalog(context.Context, string, resourcev2.AccessRoute) (resourcev2.Catalog, resource.Observation, error) {
@@ -143,7 +144,7 @@ func (s *actionBaselineSnapshot) ResolveToolTarget(_ context.Context, _ string, 
 	return s.targets[resourceType], nil
 }
 
-func (s *actionBaselineSnapshot) GetActions(_ context.Context, _ string, _ resourcev2.AccessRoute, resourceType string) ([]resourcev2.ActionDescriptor, error) {
+func (s *actionBaselineSnapshot) GetActions(_ context.Context, _ string, _ resourcev2.AccessRoute, resourceType string) ([]sdkaction.Descriptor, error) {
 	return s.actions[resourceType], nil
 }
 

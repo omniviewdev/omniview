@@ -1,58 +1,101 @@
 package mcprelay
 
-import (
-	"fmt"
+import sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+const (
+	schemaType                 = "type"
+	schemaObjectType           = string(sdkaction.SchemaObject)
+	schemaProperties           = "properties"
+	schemaRequired             = "required"
+	schemaAdditionalProperties = "additionalProperties"
+	schemaItems                = "items"
+	schemaDescription          = "description"
+	schemaOneOf                = "oneOf"
 )
 
 // Tagged schemas describe canonical transport, not a lossy projection to JSON
 // numbers. Numeric bounds remain enforced by the native schema validator.
-func taggedSchema(schema resourcev2.Schema) map[string]any {
-	properties := make(map[string]any, len(schema.Properties))
-	for name, property := range schema.Properties {
-		properties[name] = taggedProperty(property)
+func taggedSchema(schema sdkaction.Schema) map[string]any {
+	result := taggedObject(schema.Properties, schema.Required, schema.AdditionalProperties)
+	if schema.Description != "" {
+		result[schemaDescription] = schema.Description
 	}
-	payload := map[string]any{"type": "object", "properties": properties}
-	if len(schema.Required) > 0 {
-		payload["required"] = schema.Required
+	return result
+}
+
+func taggedObject(properties map[string]sdkaction.SchemaProperty, required []string, additionalProperties *bool) map[string]any {
+	payload := map[string]any{schemaType: schemaObjectType}
+	if len(properties) > 0 {
+		projected := make(map[string]any, len(properties))
+		for name, property := range properties {
+			projected[name] = taggedProperty(property)
+		}
+		payload[schemaProperties] = projected
+	}
+	if len(required) > 0 {
+		payload[schemaRequired] = required
+	}
+	if additionalProperties != nil {
+		payload[schemaAdditionalProperties] = *additionalProperties
 	}
 	return taggedBranch("map", payload)
 }
+
 func taggedBranch(kind string, payload map[string]any) map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{"kind": map[string]any{"const": kind}, "value": payload}, "required": []string{"kind", "value"}, "additionalProperties": false}
 }
-func taggedProperty(property resourcev2.SchemaProperty) map[string]any {
+
+func taggedProperty(property sdkaction.SchemaProperty) map[string]any {
 	var result map[string]any
 	switch property.Type {
-	case resourcev2.SchemaString:
+	case sdkaction.SchemaString:
 		payload := map[string]any{"type": "string"}
 		if len(property.Enum) > 0 {
 			payload["enum"] = property.Enum
 		}
+		if property.MinLength != nil {
+			payload["minLength"] = *property.MinLength
+		}
 		result = taggedBranch("string", payload)
-	case resourcev2.SchemaBoolean:
+	case sdkaction.SchemaBoolean:
 		result = taggedBranch("bool", map[string]any{"type": "boolean"})
-	case resourcev2.SchemaInteger:
-		result = map[string]any{"oneOf": []any{taggedBranch("int64", map[string]any{"type": "string", "pattern": "^-?(0|[1-9][0-9]*)$"}), taggedBranch("uint64", map[string]any{"type": "string", "pattern": "^(0|[1-9][0-9]*)$"}), taggedBranch("double", map[string]any{"type": "integer"})}}
-	case resourcev2.SchemaNumber:
-		result = map[string]any{"oneOf": []any{taggedBranch("int64", map[string]any{"type": "string"}), taggedBranch("uint64", map[string]any{"type": "string"}), taggedBranch("double", map[string]any{"type": "number"})}}
-	case resourcev2.SchemaObject:
-		result = taggedSchema(resourcev2.Schema{Properties: property.Properties, Required: property.Required})
-	case resourcev2.SchemaArray:
-		result = taggedBranch("list", map[string]any{"type": "array", "items": taggedValueSchema()})
+	case sdkaction.SchemaInteger, sdkaction.SchemaNumber:
+		result = map[string]any{schemaOneOf: []any{
+			taggedBranch("int64", map[string]any{"type": "string", "pattern": "^-?(0|[1-9][0-9]*)$"}),
+			taggedBranch("uint64", map[string]any{"type": "string", "pattern": "^(0|[1-9][0-9]*)$"}),
+			taggedBranch("double", map[string]any{"type": string(property.Type)}),
+		}}
+	case sdkaction.SchemaObject:
+		result = taggedObject(property.Properties, property.Required, property.AdditionalProperties)
+	case sdkaction.SchemaArray:
+		var items map[string]any
+		if property.Items == nil {
+			items = taggedValueSchema()
+		} else {
+			items = taggedProperty(*property.Items)
+		}
+		result = taggedBranch("list", map[string]any{schemaType: string(sdkaction.SchemaArray), schemaItems: items})
 	default:
-		result = taggedValueSchema()
+		// Only admitted D4 schemas reach this projection.
+		panic("unsupported action schema property type")
 	}
 	description := property.Description
+	// JSON Schema cannot compare tagged integer strings to numeric bounds.
+	// Publish the exact bounds as text and check all numeric tags natively.
 	if property.Minimum != nil {
-		description += fmt.Sprintf(" Native numeric minimum: %g.", *property.Minimum)
+		if description != "" {
+			description += " "
+		}
+		description += "Native numeric minimum: " + property.Minimum.String() + "."
 	}
 	if property.Maximum != nil {
-		description += fmt.Sprintf(" Native numeric maximum: %g.", *property.Maximum)
+		if description != "" {
+			description += " "
+		}
+		description += "Native numeric maximum: " + property.Maximum.String() + "."
 	}
 	if description != "" {
-		result["description"] = description
+		result[schemaDescription] = description
 	}
 	return result
 }

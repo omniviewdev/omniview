@@ -8,6 +8,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/telemetry"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -606,24 +607,24 @@ func (c *controller) Action(ctx context.Context, pluginID string, request resour
 	return c.executePreparedAction(ctx, pluginID, request, generation, descriptor, actionDescriptor, actioner)
 }
 
-func (c *controller) executePreparedAction(ctx context.Context, pluginID string, request resourcev2.ActionRequest, generation *pluginState, descriptor resourcev2.ResourceType, actionDescriptor *resourcev2.ActionDescriptor, actioner resourcev2.Actioner) (_result resourcev2.Value, retErr error) {
+func (c *controller) executePreparedAction(ctx context.Context, pluginID string, request resourcev2.ActionRequest, generation *pluginState, descriptor resourcev2.ResourceType, actionDescriptor *sdkaction.Descriptor, actioner resourcev2.Actioner) (resourcev2.Value, error) {
 	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
-		return _result, err
+		return resourcev2.Value{}, err
 	}
 	value, err := actioner.Action(ctx, request)
 	if err != nil {
-		return _result, err
+		return resourcev2.Value{}, err
 	}
 	if err := resourcev2.ValidateOperationResult(request, value, descriptor); err != nil {
-		return _result, err
+		return resourcev2.Value{}, err
 	}
 	if actionDescriptor != nil {
 		if err := resourcev2.ValidateActionOutput(*actionDescriptor, value); err != nil {
-			return _result, err
+			return resourcev2.Value{}, err
 		}
 	}
 	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
-		return _result, err
+		return resourcev2.Value{}, err
 	}
 	return value, nil
 }

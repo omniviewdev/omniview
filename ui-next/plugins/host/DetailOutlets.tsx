@@ -1,5 +1,5 @@
 import { TabPanel, Tabs, ViewFrame, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
-import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v1';
+import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
 import { useMaybeNotices } from '../../shell/notices/context';

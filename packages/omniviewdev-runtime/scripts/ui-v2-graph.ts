@@ -1,10 +1,10 @@
 /**
- * The module graph of the runtime's curated entry (`@omniviewdev/runtime/ui/v1`), and what may be reachable from it.
+ * The module graph of the runtime's curated entry (`@omniviewdev/runtime/ui/v2`), and what may be reachable from it.
  *
  * A plugin built for the new shell imports this entry and nothing else of the runtime. It must not drag the previous UI library, the router or Monaco
  * along: not in the JavaScript a plugin's test run loads, not in the declarations its type check reads, and not in the host's `next` bundle that serves
  * the entry to every plugin. This file is the one definition of "old library" (a bare specifier, or a module path in a bundle) and the crawler that
- * finds one. `check-ui-v1.ts` runs it over the source and over `dist/`; `scripts/ui-flavour.test.mjs` applies the module-path half to the host's bundle.
+ * finds one. `check-ui-v2.ts` runs it over the source and over `dist/`; `scripts/ui-flavour.test.mjs` applies the module-path half to the host's bundle.
  *
  * The crawler reads files as TypeScript's own scanner does (`ts.preProcessFile`), so it sees what the compiler sees: `import`, `export ... from`,
  * dynamic `import()`, `import type`, the `import('x').T` types of a declaration file, and `require` in a script. A relative import is followed (resolved

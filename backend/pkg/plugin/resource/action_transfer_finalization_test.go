@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -34,7 +35,7 @@ func (r *transferFileResourcer) Catalog(context.Context, resource.CatalogRequest
 	return catalog, nil
 }
 
-func (r *transferFileResourcer) StreamAction(ctx context.Context, _ resource.ActionRequest, events chan<- resource.ActionEvent) error {
+func (r *transferFileResourcer) StreamAction(ctx context.Context, _ resource.ActionRequest, events chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
 	close(r.started)
 	defer close(r.stopped)
 	file, err := os.OpenFile(filepath.Join(r.root, "action.txt"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
@@ -47,7 +48,7 @@ func (r *transferFileResourcer) StreamAction(ctx context.Context, _ resource.Act
 		return err
 	}
 	select {
-	case events <- resource.ActionEvent{Type: resource.ActionEventReady}:
+	case events <- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]{Type: sdkaction.EventReady}:
 	case <-ctx.Done():
 		return ctx.Err()
 	}

@@ -1,6 +1,6 @@
 import { bucketMinutesFor, changeDensityOf, changeTimes, instantFromMillis, instantOf, isRangePresetValue, justBefore, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type AxisChange, type CodeEditorMarker, type RangePresetValue, type TimeSpan } from '@omniviewdev/kit';
 import type { GraphHistoryCatalogRequest, GraphHistoryChanges, GraphHistoryChangesRequest, GraphHistoryDetails, GraphHistoryFindRequest, GraphHistoryInfo, GraphHistoryMatches, GraphHistoryNeighbourhoodRequest, GraphHistoryRequest, GraphHistoryStatementRequest, GraphHistoryTypeState, GraphHistoryVersion, GraphHistoryVersions } from '@omniviewdev/runtime/models';
-import { coverageUnitsOf } from '@omniviewdev/runtime/ui/v1';
+import { coverageUnitsOf } from '@omniviewdev/runtime/ui/v2';
 import type { GraphHistoryFollower } from '@omniviewdev/runtime/api';
 import type { PageMemory } from '../../page';
 import type { ConnectionsStore } from '../../plugins/host/connections';
