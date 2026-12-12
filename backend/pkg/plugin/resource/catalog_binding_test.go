@@ -290,6 +290,78 @@ func TestCatalogBindingRetiredProofLimitNeverEvicts(t *testing.T) {
 	require.Zero(t, generation.sourceEpoch[request.Route.Connection])
 }
 
+type authorityRemovalGate struct {
+	authorityFileStore
+	target  string
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (g authorityRemovalGate) Remove(path string) error {
+	if g.target == path {
+		close(g.entered)
+		<-g.release
+	}
+	return g.authorityFileStore.Remove(path)
+}
+
+func TestCatalogBindingReservesCapacityDuringDurableRetirement(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	initial := bindingTestCatalog(t, bindingTestEpoch(t), "initial", "hint")
+	rotated := bindingTestCatalog(t, bindingTestEpoch(t), "rotated", "hint")
+	var replacement atomic.Bool
+	registerMockPlugin(ctrl, "p1", &bindingTestProvider{mockProvider: &mockProvider{}, catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		if replacement.Load() {
+			return rotated, nil
+		}
+		return initial, nil
+	}})
+	first, peer := bindingTestRequest(), bindingTestRequest()
+	peer.Route.Connection = "peer"
+	ctx := testInvocationContext()
+	_, err := ctrl.ResolveTarget(ctx, "p1", first)
+	require.NoError(t, err)
+	_, err = ctrl.ResolveTarget(ctx, "p1", peer)
+	require.NoError(t, err)
+	generation := ctrl.plugins["p1"]
+	state := generation.catalogBindings[first.Route.Connection]
+	state.retired = make(map[string]struct{}, maxAuthorityBindings-3)
+	for i := range maxAuthorityBindings - 3 {
+		state.retired[fmt.Sprintf("retired-%d", i)] = struct{}{}
+	}
+	generation.catalogBindings[first.Route.Connection] = state
+	resolver := ctrl.finite.authorities["p1"]
+	gate := authorityRemovalGate{
+		authorityFileStore: resolver.root, target: authorityRoutePath(authorityConnection{"p1", first.Route.Connection}),
+		entered: make(chan struct{}), release: make(chan struct{}),
+	}
+	resolver.root = gate
+	resume := sync.OnceFunc(func() { close(gate.release) })
+	defer resume()
+	replacement.Store(true)
+	done := make(chan error, 1)
+	go func() {
+		_, resolveErr := ctrl.ResolveTarget(ctx, "p1", first)
+		done <- resolveErr
+	}()
+	select {
+	case <-gate.entered:
+	case <-time.After(time.Second):
+		t.Fatal("first binding did not reach durable retirement")
+	}
+	peerDisk := authorityDiskBytes(t, ctrl, peer.Route.Connection)
+	_, err = ctrl.ResolveTarget(ctx, "p1", peer)
+	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
+	require.Equal(t, peerDisk, authorityDiskBytes(t, ctrl, peer.Route.Connection))
+	resume()
+	select {
+	case err = <-done:
+		require.Equal(t, "RESET_REQUIRED", requireAppError(t, err).Code)
+	case <-time.After(time.Second):
+		t.Fatal("first retirement did not complete")
+	}
+}
+
 func TestCatalogBindingExplicitAdmissionEpochRejectsLateObservation(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	a := bindingTestCatalog(t, bindingTestEpoch(t), "nativeA", "hintA")

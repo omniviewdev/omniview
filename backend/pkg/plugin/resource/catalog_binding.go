@@ -234,7 +234,7 @@ func (c *controller) observeNativeCatalogBindingLocked(pluginID, connection, rev
 		return resourcev2.NewError(scopeCodeResetRequired, "Native source binding has retired.")
 	}
 	// Bound all retained epochs per plugin. Never evict retirement proof.
-	retained := 0
+	retained := generation.catalogEpochReservations
 	for _, existing := range generation.catalogBindings {
 		if existing.active != "" {
 			retained++
@@ -245,6 +245,10 @@ func (c *controller) observeNativeCatalogBindingLocked(pluginID, connection, rev
 		return resourcev2.NewError("RESOURCE_LIMIT", "Native source binding generation limit reached.")
 	}
 	if state.active != "" || retireRestart {
+		// Durable retirement releases pluginsMu. Reserve this epoch so
+		// two independent native rebinds cannot claim the last slot.
+		generation.catalogEpochReservations++
+		defer func() { generation.catalogEpochReservations-- }()
 		if err := c.invalidateSourceRoutesLocked(pluginID, []string{connection}, false); err != nil {
 			return err
 		}

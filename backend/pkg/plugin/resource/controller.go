@@ -134,6 +134,7 @@ type pluginState struct {
 	borrowableStarts         map[string]uint64
 	connectionLifecycleEpoch map[string]uint64
 	catalogBindings          map[string]catalogBindingState
+	catalogEpochReservations int
 	crashOnce                sync.Once
 	closeOnce                sync.Once
 	closeErr                 error
