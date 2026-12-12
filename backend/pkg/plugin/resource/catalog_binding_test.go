@@ -413,6 +413,118 @@ func testCatalogAuthorityReturnAcrossRemovalFence(t *testing.T, beforeGuard bool
 	requireCurrentAuthoritySurvivesRestart(t, ctrl, request.Route, original, replacement.Target.Authority, disk)
 }
 
+func TestCatalogAuthorityForegroundWaitHonorsAdmissionDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		atSync       bool
+		nativeRebind bool
+	}{
+		{name: "commit fence held through directory sync", atSync: true},
+		{name: "route writer staging"},
+		{name: "native retirement waiting for writer", nativeRebind: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testCatalogAuthorityForegroundWaitHonorsAdmissionDeadline(t, tc.atSync, tc.nativeRebind)
+		})
+	}
+}
+
+func testCatalogAuthorityForegroundWaitHonorsAdmissionDeadline(t *testing.T, atSync, nativeRebind bool) {
+	t.Helper()
+	ctrl, _ := newTestControllerWithEmitter(t)
+	epoch := bindingTestEpoch(t)
+	original := bindingTestCatalog(t, epoch, "original", "hint")
+	withdrawn := bindingTestCatalog(t, epoch, "withdrawn", "hint")
+	withdrawn.Types = []resourcev2.ResourceType{}
+	var catalog atomic.Pointer[resourcev2.Catalog]
+	var catalogCalls atomic.Int32
+	catalog.Store(&original)
+	registerMockPlugin(ctrl, "p1", &bindingTestProvider{mockProvider: &mockProvider{}, catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalogCalls.Add(1)
+		return *catalog.Load(), nil
+	}})
+
+	request, ctx := bindingTestRequest(), testInvocationContext()
+	first, err := ctrl.ResolveTarget(ctx, "p1", request)
+	require.NoError(t, err)
+	oldDisk := authorityDiskBytes(t, ctrl, request.Route.Connection)
+	resolver := ctrl.finite.authorities["p1"]
+	store := resolver.root
+	entered, release := make(chan struct{}), make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	if atSync {
+		park := sync.OnceFunc(func() { close(entered); <-release })
+		resolver.root = &authorityStoreFault{authorityFileStore: store, beforeOpen: func(name string) {
+			if name == authorityRouteDir {
+				park()
+			}
+		}}
+	} else {
+		resolver.root = authorityRemovalGate{
+			authorityFileStore: store, target: authorityRoutePath(authorityConnection{"p1", request.Route.Connection}),
+			beforeGuard: true, entered: entered, release: release,
+		}
+	}
+	var pending sync.WaitGroup
+	defer func() { resume(); pending.Wait() }()
+
+	catalog.Store(&withdrawn)
+	written := make(chan error, 1)
+	pending.Go(func() {
+		_, _, observeErr := ctrl.ObserveCatalog(ctx, "p1", request.Route)
+		written <- observeErr
+	})
+	select {
+	case <-entered:
+	case err = <-written:
+		t.Fatalf("writer stopped before reaching the gate: %v", err)
+	case <-time.After(time.Second):
+		t.Fatal("writer did not reach the gate")
+	}
+
+	if nativeRebind {
+		rotated := bindingTestCatalog(t, bindingTestEpoch(t), "rotated", "hint")
+		catalog.Store(&rotated)
+	}
+	calls := catalogCalls.Load()
+	waitCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	admitted := make(chan error, 1)
+	pending.Go(func() {
+		_, _, admitErr := ctrl.admitConnectionCatalog(waitCtx, "p1", request.Route)
+		admitted <- admitErr
+	})
+	select {
+	case err = <-admitted:
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Equal(t, calls+1, catalogCalls.Load(), "foreground admission fetched the catalog before its deadline")
+	case <-time.After(time.Second):
+		t.Fatal("foreground admission waited for the writer after its deadline")
+	}
+
+	// Expiring the waiter must never release either of the writer's locks.
+	resume()
+	select {
+	case err = <-written:
+	case <-time.After(time.Second):
+		t.Fatal("writer did not complete after release")
+	}
+	resolver.root = store
+	if nativeRebind {
+		require.Equal(t, scopeCodeResetRequired, resourcev2.ErrorCode(err))
+		require.Equal(t, oldDisk, authorityDiskBytes(t, ctrl, request.Route.Connection), "the expired rebind fenced the staging writer")
+		_, _, err = ctrl.admitConnectionCatalog(ctx, "p1", request.Route)
+		require.NoError(t, err)
+	} else {
+		require.NoError(t, err)
+		require.Empty(t, authorityDiskBytes(t, ctrl, request.Route.Connection))
+		catalog.Store(&original)
+	}
+	replacement, err := ctrl.ResolveTarget(ctx, "p1", request)
+	require.NoError(t, err)
+	require.NotEqual(t, first.Target.Authority, replacement.Target.Authority)
+}
+
 func TestCatalogBindingReservesCapacityDuringDurableRetirement(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	initial := bindingTestCatalog(t, bindingTestEpoch(t), "initial", "hint")

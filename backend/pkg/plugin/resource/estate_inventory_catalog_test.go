@@ -593,4 +593,3 @@ func testEstateInventoryKeepsIndependentSelectorProofs(t *testing.T, namespaced 
 	_, err = search.ResolveObservedResource(t.Context(), remaining[0].Handle)
 	require.NoError(t, err)
 }
-

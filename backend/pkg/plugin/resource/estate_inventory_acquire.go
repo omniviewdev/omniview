@@ -40,15 +40,16 @@ type estateInventoryScope struct {
 type estateInventoryScopeKey struct{ typ, representation, query string }
 
 type estateInventoryPlan struct {
-	scopes          []estateInventoryScope
-	retired         []estateInventoryScopeKey
-	cursors         map[string]estateInventoryPartitionCursor
-	retiredCursors  []string
-	typeTurn        estateInventoryTypeTurn
-	cold            estateInventoryColdCoverage
-	partial, denied int
-	catalog         estateInventoryCatalogMark
-	unchanged       bool
+	scopes             []estateInventoryScope
+	retired            map[*inventorySearchScope]struct{}
+	invalidJobs        []*estateInventoryJob
+	cursors            map[string]estateInventoryPartitionCursor
+	retiredCursors     []string
+	typeTurn           estateInventoryTypeTurn
+	cold               estateInventoryColdCoverage
+	partial, denied    int
+	catalog            estateInventoryCatalogMark
+	unchanged, recheck bool
 }
 
 type estateInventoryTypeTurn struct{ next, remaining int }
