@@ -26,11 +26,13 @@ const (
 	opaqueOriginPossible = true
 )
 
-func nativeOptions(_ string) (application.Options, bool) {
+func nativeOptions(_ string) (dialogPlatformOptions, bool) {
 	// GTK reads the isolated HOME/XDG directories; never register under the
 	// product's application ID or route startup to another child.
-	return application.Options{
-		Linux: application.LinuxOptions{ApplicationID: "com.omniview.consent.p" + strconv.Itoa(os.Getpid())},
+	return dialogPlatformOptions{
+		mac:     application.MacOptions{},
+		windows: application.WindowsOptions{},
+		linux:   application.LinuxOptions{ApplicationID: "com.omniview.consent.p" + strconv.Itoa(os.Getpid())},
 	}, true
 }
 

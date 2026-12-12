@@ -22,9 +22,11 @@ const (
 	profileReleasePoll   = 50 * time.Millisecond
 )
 
-func nativeOptions(profile string) (application.Options, bool) {
-	return application.Options{
-		Windows: application.WindowsOptions{WebviewUserDataPath: filepath.Join(profile, "webview")},
+func nativeOptions(profile string) (dialogPlatformOptions, bool) {
+	return dialogPlatformOptions{
+		mac:     application.MacOptions{},
+		windows: application.WindowsOptions{WebviewUserDataPath: filepath.Join(profile, "webview")},
+		linux:   application.LinuxOptions{},
 	}, true
 }
 

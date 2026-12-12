@@ -115,25 +115,37 @@ func promptContext(request prompt, parent io.Reader) (context.Context, context.C
 	return ctx, cancel
 }
 
+type dialogPlatformOptions struct {
+	mac     application.MacOptions
+	windows application.WindowsOptions
+	linux   application.LinuxOptions
+}
+
 func newWailsDialog(profile string, d *dialog, handler http.Handler, output io.Writer) (*application.App, func(), bool) {
-	options, ok := nativeOptions(profile)
+	platform, ok := nativeOptions(profile)
 	if !ok {
 		return nil, nil, false
 	}
-	options.Name = "Omniview Action Confirmation"
-	options.Logger = slog.New(slog.DiscardHandler)
-	// Never delegate to Wails' normal routes, default index or dev proxy.
-	options.Assets = application.AssetOptions{
-		DisableLogging: true,
-		Middleware:     func(http.Handler) http.Handler { return handler },
-	}
-	options.OnShutdown = d.revoke
 	finish := sync.OnceFunc(func() {
 		if proof, err := encodePayload(d.proof(), maxProofBytes); err == nil {
 			_ = writePacket(output, proof)
 		}
 	})
-	options.PostShutdown = finish
+	options := application.Options{
+		Name:    "Omniview Action Confirmation",
+		Mac:     platform.mac,
+		Windows: platform.windows,
+		Linux:   platform.linux,
+		// Stdout is the private proof pipe; Wails must never log to it.
+		Logger: slog.New(slog.DiscardHandler),
+		// Never delegate to Wails' normal routes, default index or dev proxy.
+		Assets: application.AssetOptions{
+			DisableLogging: true,
+			Middleware:     func(http.Handler) http.Handler { return handler },
+		},
+		OnShutdown:   d.revoke,
+		PostShutdown: finish,
+	}
 	return application.New(options), finish, true
 }
 

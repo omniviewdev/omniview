@@ -24,15 +24,18 @@ const (
 	opaqueOriginPossible = true
 )
 
-func nativeOptions(_ string) (application.Options, bool) {
+func nativeOptions(_ string) (dialogPlatformOptions, bool) {
 	document := C.CString(consentOrigin + documentPath)
 	defer C.free(unsafe.Pointer(document))
 	if !C.omniviewIsolateConsentWebView(document) {
-		return application.Options{}, false
+		var options dialogPlatformOptions
+		return options, false
 	}
-	return application.Options{Mac: application.MacOptions{
-		ApplicationShouldTerminateAfterLastWindowClosed: true,
-	}}, true
+	return dialogPlatformOptions{
+		mac:     application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
+		windows: application.WindowsOptions{},
+		linux:   application.LinuxOptions{},
+	}, true
 }
 
 func prepareNativeWindow(view *application.WebviewWindow, d *dialog) {
