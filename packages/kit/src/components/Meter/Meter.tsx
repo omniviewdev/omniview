@@ -9,7 +9,7 @@ export type MeterPart = {
   readonly value: number;
   /** What the part is, in words with its number ("Request 250 mCPU"): a part of the accessible name and the part's tip. */
   readonly label: string;
-  /** The state or the data hue of the fill, blue by default. The label identifies the amount without colour. */
+  /** The state or the data hue of the fill, accent by default. The label identifies the amount without colour. */
   readonly tone?: ChipTone | DataColor | undefined;
   /** The amount is derived or assumed, not stated: the fill is drawn as stripes of its colour. */
   readonly hatch?: boolean | undefined;

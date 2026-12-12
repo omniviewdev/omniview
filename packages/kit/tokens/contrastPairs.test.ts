@@ -130,15 +130,22 @@ describe('contrast pair coverage', () => {
 
     const meter = await componentCss('Meter/Meter.module.css');
     const part = declarationsOf(meter, '.part');
+    const toned = declarationsOf(meter, '.part[data-ov-tone]');
     const track = roleOf(declarationsOf(meter, '.rail')['background-color']);
+    const accentLabel = declarationsOf(meter, '.part:not([data-ov-tone]):not([data-ov-hatch=\'true\']) > .text');
+    const labelLayers = /^linear-gradient\((var\(--[a-z0-9_-]+\)), \1\), linear-gradient\((var\(--[a-z0-9_-]+\)), \2\)$/u.exec(accentLabel['background-image'] ?? '');
+    expect(labelLayers?.[1], 'the untoned label uses the same fill as its part').toBe(part['background-color']);
+    const accentBackdrop = [roleOf(labelLayers?.[2]), roleOf(accentLabel['background-color'])];
     for (const { selector, declarations } of cssRules(meter)) {
       if (declarations['--_fill'] === undefined) {
         continue;
       }
 
+      const untoned = selector === '.part';
+      const paint = untoned ? part : { ...part, ...toned, ...declarations };
       expect(contrastPairs, selector).toContainEqual(expect.objectContaining({
-        foreground: roleOf(part.color), background: roleOf(part['background-color'], declarations),
-        backdrop: expect.arrayContaining([track]), kind: 'ratio',
+        foreground: roleOf(part.color, paint), background: roleOf(part['background-color'], paint),
+        backdrop: untoned ? accentBackdrop : [track, 'bg-island', 'bg-window'], kind: 'ratio',
       }));
     }
 
