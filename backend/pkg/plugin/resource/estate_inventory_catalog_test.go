@@ -26,9 +26,9 @@ func catalogInventoryOneOf(dimension string, values ...string) resourcev2.ScopeC
 func catalogInventoryType(name string, dimensions, query []resourcev2.Dimension, get, enumerate resourcev2.QueryScope) resourcev2.ResourceType {
 	return resourcev2.ResourceType{
 		Type: name, DisplayName: name, IdentityDimensions: dimensions, QueryDimensions: query,
-		Representations: []resourcev2.Representation{canonicalTestRepresentation()},
+		Representations:       []resourcev2.Representation{canonicalTestRepresentation()},
 		DefaultRepresentation: "native",
-		Capabilities: []resourcev2.Capability{{Operation: resourcev2.OperationGet, Scope: get}, {Operation: resourcev2.OperationEnumerate, Scope: enumerate}},
+		Capabilities:          []resourcev2.Capability{{Operation: resourcev2.OperationGet, Scope: get}, {Operation: resourcev2.OperationEnumerate, Scope: enumerate}},
 	}
 }
 
