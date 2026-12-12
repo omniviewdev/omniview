@@ -107,7 +107,7 @@ export function readOverview(dom) {
   const attention = section('attention');
   const workloads = section('workloads');
   const cluster = section('cluster');
-  const count = attention === undefined ? null : new RegExp(`^${NUMBER}$`).exec(attention.meta);
+  const count = attention === undefined ? null : new RegExp(`^${NUMBER}$`).exec(attention.countText);
   return {
     tabs: dom.tabs,
     headings: dom.headings,

@@ -397,9 +397,7 @@ func (c *controller) planEstateInventoryType(ctx context.Context, plan *estateIn
 	}
 	for _, scope := range prior {
 		if scope.representation != typ.representation || scope.key.kindName != typ.kindName ||
-			!slices.Equal(scope.shape.identities, descriptor.IdentityDimensions) || !slices.ContainsFunc(clauses, func(clause estateInventoryClause) bool {
-				return clause.accepts(scope.query, false)
-			}) {
+			!slices.Equal(scope.shape.identities, descriptor.IdentityDimensions) || !estateInventoryAcceptsScope(clauses, scope.query, false) {
 			plan.retired = append(plan.retired, scope.planKey())
 		}
 	}
@@ -443,7 +441,7 @@ func inventoryTypeSelection(descriptor *resourcev2.ResourceType, rule *EstateInv
 	typ.identity = make([]resourcev2.Dimension, len(typ.binding))
 	identities := 0
 	for i, dimension := range descriptor.QueryDimensions {
-		typ.binding[i] = resourcev2.ScopeConstraint{Dimension: dimension.Name, Match: resourcev2.ScopeAny}
+		typ.binding[i] = resourcev2.ScopeConstraint{Dimension: dimension.Name, Match: resourcev2.ScopeAny, Values: nil}
 		if j := slices.IndexFunc(descriptor.IdentityDimensions, func(d resourcev2.Dimension) bool { return d.Name == dimension.Name }); j >= 0 {
 			typ.identity[i] = descriptor.IdentityDimensions[j]
 			identities++
@@ -512,8 +510,8 @@ func (c *controller) appendEstateInventoryClauses(ctx context.Context, plan *est
 		}
 		var clause estateInventoryClause
 		clause.scope, clause.count = scope, 1
-		if err := c.discoverEstateInventoryAxes(ctx, builder, typ, &clause); err != nil {
-			return nil, err
+		if axisErr := c.discoverEstateInventoryAxes(ctx, builder, typ, &clause); axisErr != nil {
+			return nil, axisErr
 		}
 		switch {
 		case clause.denied:
@@ -534,27 +532,20 @@ func (c *controller) appendEstateInventoryClauses(ctx context.Context, plan *est
 func (typ estateInventoryType) qualifyScope(ctx context.Context, selected, capability resourcev2.QueryScope, exact bool) (resourcev2.QueryScope, bool, error) {
 	scope, whole := selected, true
 	for i, want := range selected {
-		if err := ctx.Err(); err != nil {
-			return nil, false, err
-		}
 		allowed := estateInventoryConstraint(capability, want.Dimension)
-		if allowed.Match == resourcev2.ScopeAny {
+		switch ctxErr := ctx.Err(); {
+		case ctxErr != nil:
+			return nil, false, ctxErr
+		case allowed.Match == resourcev2.ScopeAny:
 			continue
-		}
-		if exact && typ.identity[i].Name == "" {
+		case exact && typ.identity[i].Name == "":
+			return nil, false, nil
+		case want.Values == allowed.Values, want.Values != nil && len(*want.Values) == 0:
+			continue
+		case len(*allowed.Values) == 0:
 			return nil, false, nil
 		}
-		if want.Values == allowed.Values {
-			continue
-		}
-		if want.Match == resourcev2.ScopeOneOf && len(*want.Values) == 0 {
-			continue
-		}
-		if len(*allowed.Values) == 0 {
-			return nil, false, nil
-		}
-		constraint := allowed
-		if want.Match == resourcev2.ScopeOneOf {
+		if want.Values != nil {
 			values, err := intersectEstateInventoryValues(ctx, *want.Values, *allowed.Values, true)
 			if err != nil {
 				return nil, false, err
@@ -562,15 +553,15 @@ func (typ estateInventoryType) qualifyScope(ctx context.Context, selected, capab
 			if len(values) == len(*want.Values) {
 				continue
 			}
-			if len(values) == 0 {
-				return nil, false, nil
-			}
-			constraint.Values = &values
+			allowed.Values = &values
+		}
+		if len(*allowed.Values) == 0 {
+			return nil, false, nil
 		}
 		if whole {
 			scope, whole = slices.Clone(scope), false
 		}
-		scope[i] = constraint
+		scope[i] = allowed
 	}
 	return scope, whole, nil
 }
@@ -597,85 +588,103 @@ func estateInventoryConstraint(scope resourcev2.QueryScope, dimension string) re
 	return resourcev2.ScopeConstraint{Dimension: dimension, Match: resourcev2.ScopeAny, Values: nil}
 }
 
-func intersectEstateInventoryValues(ctx context.Context, values, selected []string, allowEmpty bool) ([]string, error) {
+const (
+	estateInventorySmallSelection = 8
+	estateInventoryValueBatch     = 256
+)
+
+type estateInventoryValueMembership struct {
+	direct  []string
+	matches map[string]bool
+}
+
+func (membership estateInventoryValueMembership) contains(value string) bool {
+	if membership.matches != nil {
+		return membership.matches[value]
+	}
+	return membership.direct == nil || slices.Contains(membership.direct, value)
+}
+
+func newEstateInventoryValueMembership(ctx context.Context, values, selected []string) (estateInventoryValueMembership, error) {
+	var membership estateInventoryValueMembership
 	if err := ctx.Err(); err != nil {
+		return membership, err
+	}
+	if len(selected) <= estateInventorySmallSelection {
+		membership.direct = selected
+		return membership, nil
+	}
+	// Index the smaller list. If it is the input, mark matches while
+	// scanning the selection instead of allocating in proportion to it.
+	indexed, isSelection := selected, len(selected) <= len(values)
+	if !isSelection {
+		indexed = values
+	}
+	membership.matches = make(map[string]bool, len(indexed))
+	for chunk := range slices.Chunk(indexed, estateInventoryValueBatch) {
+		if err := ctx.Err(); err != nil {
+			return membership, err
+		}
+		for _, value := range chunk {
+			membership.matches[value] = isSelection
+		}
+	}
+	if isSelection {
+		return membership, nil
+	}
+	missing := len(membership.matches)
+	for chunk := range slices.Chunk(selected, estateInventoryValueBatch) {
+		if err := ctx.Err(); err != nil {
+			return membership, err
+		}
+		for _, value := range chunk {
+			if found, indexed := membership.matches[value]; indexed && !found {
+				membership.matches[value] = true
+				missing--
+			}
+		}
+		if missing == 0 {
+			break
+		}
+	}
+	return membership, nil
+}
+
+func intersectEstateInventoryValues(ctx context.Context, values, selected []string, allowEmpty bool) ([]string, error) {
+	switch {
+	case len(values) == 0 || selected == nil && allowEmpty:
+		return values, ctx.Err()
+	case selected != nil && len(selected) == 0:
+		return []string{}, ctx.Err()
+	}
+	membership, err := newEstateInventoryValueMembership(ctx, values, selected)
+	if err != nil {
 		return nil, err
 	}
-	if len(values) == 0 || selected == nil && allowEmpty {
-		return values, nil
-	}
-	if selected != nil && len(selected) == 0 {
-		return []string{}, nil
-	}
-	// A provider can advertise long finite lists. Index the smaller list,
-	// keeping the allocation-free scan for short caps. Keep input order.
-	var membership map[string]bool
-	if len(selected) > 8 {
-		indexed, isSelection := selected, len(selected) <= len(values)
-		if !isSelection {
-			indexed = values
-		}
-		membership = make(map[string]bool, len(indexed))
-		for i, value := range indexed {
-			if i%256 == 0 {
-				if err := ctx.Err(); err != nil {
-					return nil, err
-				}
-			}
-			membership[value] = isSelection
-		}
-		if !isSelection {
-			missing := len(membership)
-			for i, value := range selected {
-				if i%256 == 0 {
-					if err := ctx.Err(); err != nil {
-						return nil, err
-					}
-				}
-				if found, indexed := membership[value]; indexed && !found {
-					membership[value] = true
-					missing--
-					if missing == 0 {
-						break
-					}
-				}
-			}
-		}
-	}
-	var out []string
+	// Reuse an untouched prefix. Copy only when a retained value follows
+	// a gap, and leave the provider's input order and storage untouched.
+	out := []string{}
 	prefix := len(values)
 	for i, value := range values {
-		if i%256 == 0 {
-			if err := ctx.Err(); err != nil {
-				return nil, err
+		if i%estateInventoryValueBatch == 0 {
+			if scanErr := ctx.Err(); scanErr != nil {
+				return nil, scanErr
 			}
 		}
-		matches := allowEmpty || value != ""
-		if matches && selected != nil {
-			if membership != nil {
-				matches = membership[value]
-			} else {
-				matches = slices.Contains(selected, value)
-			}
-		}
-		if !matches {
+		switch {
+		case !allowEmpty && value == "", !membership.contains(value):
 			prefix = min(prefix, i)
-			continue
-		}
-		if i > prefix {
-			if out == nil {
+		case i > prefix:
+			if len(out) == 0 {
 				out = append(make([]string, 0, prefix+1), values[:prefix]...)
 			}
 			out = append(out, value)
 		}
 	}
-	if out != nil {
-		return out, ctx.Err()
+	if len(out) == 0 && prefix != 0 {
+		out = values[:prefix:prefix]
 	}
-	if prefix == 0 {
-		return []string{}, ctx.Err()
-	}
-	return values[:prefix:prefix], ctx.Err()
+	return out, ctx.Err()
 }
 
 func (c *controller) discoverEstateInventoryAxes(ctx context.Context, builder *estateInventoryPlanBuilder, typ estateInventoryType, clause *estateInventoryClause) error {
@@ -758,6 +767,12 @@ func (clause estateInventoryClause) accepts(scope resourcev2.QueryScope, running
 		}
 	}
 	return true
+}
+
+func estateInventoryAcceptsScope(clauses []estateInventoryClause, scope resourcev2.QueryScope, running bool) bool {
+	return slices.ContainsFunc(clauses, func(clause estateInventoryClause) bool {
+		return clause.accepts(scope, running)
+	})
 }
 
 func (c *controller) discoverEstateInventoryValues(ctx context.Context, builder *estateInventoryPlanBuilder, dimension string) estateInventoryValues {
@@ -996,7 +1011,7 @@ func estateInventoryWarmJobs(batch *estateInventoryBatch, typ estateInventoryTyp
 	var warm []*estateInventoryJob
 	for _, job := range batch.jobs {
 		if job.scope.key.typ == typ.descriptor.Type && job.scope.key.representation == typ.representation && job.lastAdmitted != 0 &&
-			slices.ContainsFunc(clauses, func(clause estateInventoryClause) bool { return clause.accepts(job.scope.resolved.Target.Scope, true) }) {
+			estateInventoryAcceptsScope(clauses, job.scope.resolved.Target.Scope, true) {
 			warm = append(warm, job)
 		}
 	}

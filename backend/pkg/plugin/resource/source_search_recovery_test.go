@@ -100,8 +100,8 @@ func TestObservedSearchWatchResnapshotsAfterAuthorityRetry(t *testing.T) {
 
 		startDone := make(chan error, 1)
 		go func() {
-			_, err := ctrl.StartConnection(ctx, "p1", "sibling")
-			startDone <- err
+			_, startErr := ctrl.StartConnection(ctx, "p1", "sibling")
+			startDone <- startErr
 		}()
 		<-started
 		catalog = searchRecoveryCatalog(t, epoch, "added-type")

@@ -113,7 +113,7 @@ func (scope *inventorySearchScope) bindIdentity() error {
 	}
 	key := scope.key
 	address := resourcev2.ResourceAddress{Provider: key.provider, Authority: key.authority, Type: key.resourceKey, Scope: identity, ID: "_"}
-	canonical, err := sourceReferenceKey(resourcev2.ResourceReference{Address: address})
+	canonical, err := sourceReferenceKey(resourcev2.ResourceReference{Address: address, Incarnation: nil})
 	if err != nil {
 		return err
 	}
@@ -176,17 +176,14 @@ func (st *observedSearchStore) inventoryScopeCurrentLocked(actor *observedSearch
 		actor.inventoryEpoch == scope.key.inventoryEpoch && actor.inventoryScopes[scope.key] == scope && time.Now().Before(scope.deadline)
 }
 
+// The address comes from an admitted canonical native reference.
 func (st *observedSearchStore) inventoryScopesForAddressLocked(actor *observedSearchActor, route observedSearchRouteKey, address string) iter.Seq[*inventorySearchScope] {
+	exact := actor.inventoryTargets[inventoryTargetKey{route, inventoryAddressPrefix(address)}]
+	var wide *inventorySearchScope
+	if actor.inventoryWideTargets != 0 {
+		wide = actor.inventoryTargets[inventoryTargetKey{route: route, prefix: ""}]
+	}
 	return func(yield func(*inventorySearchScope) bool) {
-		prefix := inventoryAddressPrefix(address)
-		if prefix == "" {
-			return
-		}
-		exact := actor.inventoryTargets[inventoryTargetKey{route, prefix}]
-		var wide *inventorySearchScope
-		if actor.inventoryWideTargets != 0 {
-			wide = actor.inventoryTargets[inventoryTargetKey{route: route}]
-		}
 		if exact == nil && wide == nil {
 			return
 		}

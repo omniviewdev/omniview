@@ -113,38 +113,41 @@ func (c *controller) selectEstateInventoryColdScopes(ctx context.Context, plan *
 }
 
 func (typ estateInventoryType) coldTargetCovered(plan *estateInventoryPlan, builder *estateInventoryPlanBuilder, scope resourcev2.QueryScope, start int, continuing bool) bool {
-	covers := func(query resourcev2.QueryScope) bool {
-		if len(query) != len(scope) {
-			return false
-		}
-		for i, want := range scope {
-			have := query[i]
-			if have.Dimension != want.Dimension {
-				return false
-			}
-			if typ.identity[i].Name == "" {
-				if !sameEstateInventoryConstraint(have, want) {
-					return false
-				}
-			} else if !estateInventoryConstraintContains(have, want) {
-				return false
-			}
-		}
-		return true
-	}
 	for _, prior := range plan.scopes[start:] {
-		if covers(prior.resolved.Target.Scope) {
+		if typ.coversColdScope(prior.resolved.Target.Scope, scope) {
 			return true
 		}
 	}
-	if continuing {
-		for _, prior := range builder.registered[typ.descriptor.Type] {
-			if prior.key.catalog == builder.catalog.stamp && covers(prior.query) && !slices.Contains(plan.retired, prior.planKey()) {
-				return true
-			}
+	if !continuing {
+		return false
+	}
+	for _, prior := range builder.registered[typ.descriptor.Type] {
+		if prior.key.catalog == builder.catalog.stamp && typ.coversColdScope(prior.query, scope) && !slices.Contains(plan.retired, prior.planKey()) {
+			return true
 		}
 	}
 	return false
+}
+
+// Query-only filters are independent selectors, not identity partitions.
+func (typ estateInventoryType) coversColdScope(query, scope resourcev2.QueryScope) bool {
+	if len(query) != len(scope) {
+		return false
+	}
+	for i, want := range scope {
+		have := query[i]
+		switch {
+		case have.Dimension != want.Dimension:
+			return false
+		case typ.identity[i].Name == "":
+			if !sameEstateInventoryConstraint(have, want) {
+				return false
+			}
+		case !estateInventoryConstraintContains(have, want):
+			return false
+		}
+	}
+	return true
 }
 
 // A catalog identifies the fixed clauses. Also bind an offset to the sorted

@@ -916,8 +916,8 @@ func (c *controller) RetryConnectionSources(
 	c.sources.mu.Unlock()
 	var firstErr error
 	for _, s := range sessions {
-		if err := s.refresh(ctx); err != nil && firstErr == nil {
-			firstErr = err
+		if refreshErr := s.refresh(ctx); refreshErr != nil && firstErr == nil {
+			firstErr = refreshErr
 		}
 	}
 	if firstErr != nil {

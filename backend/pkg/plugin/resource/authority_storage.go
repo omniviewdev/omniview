@@ -113,16 +113,16 @@ func (r *AuthorityResolver) initialize() error {
 // Startup charges unread records conservatively from filesystem metadata. Only
 // the accessed route, or a write near the binding cap, needs to decode bodies.
 func readAuthorityIndex(root authorityFileStore) (map[string]authorityFileInfo, authorityUsage, error) {
+	var usage authorityUsage
 	index := make(map[string]authorityFileInfo)
 	dir, err := root.OpenFile(authorityRouteDir, os.O_RDONLY, 0)
 	if errors.Is(err, fs.ErrNotExist) {
-		return index, authorityUsage{}, nil
+		return index, usage, nil
 	}
 	if err != nil {
 		return nil, authorityUsage{}, err
 	}
 	defer h3Close(dir, "authority_directory_close")
-	var usage authorityUsage
 	var visited int
 	for {
 		entries, readErr := dir.ReadDir(authorityDirBatch)
@@ -131,20 +131,9 @@ func readAuthorityIndex(root authorityFileStore) (map[string]authorityFileInfo, 
 			return nil, authorityUsage{}, errors.New("authority: route file limit exceeded")
 		}
 		for _, entry := range entries {
-			name, info, err := indexAuthorityFile(root, entry)
-			if err != nil {
-				return nil, authorityUsage{}, err
+			if indexErr := indexAuthorityFile(root, index, &usage, entry); indexErr != nil {
+				return nil, authorityUsage{}, indexErr
 			}
-			if name == "" {
-				continue // discarded stage
-			}
-			if info.size > maxAuthorityStoreBytes-usage.bytes || usage.files == maxAuthorityBindings {
-				return nil, authorityUsage{}, errors.New("authority: route store limit exceeded")
-			}
-			index[name] = info
-			usage.bytes += info.size
-			usage.files++
-			usage.bindings += info.bindings
 		}
 		if errors.Is(readErr, io.EOF) {
 			return index, usage, nil
@@ -155,29 +144,36 @@ func readAuthorityIndex(root authorityFileStore) (map[string]authorityFileInfo, 
 	}
 }
 
-func indexAuthorityFile(root authorityFileStore, entry fs.DirEntry) (string, authorityFileInfo, error) {
+func indexAuthorityFile(root authorityFileStore, index map[string]authorityFileInfo, usage *authorityUsage, entry fs.DirEntry) error {
 	name, temp := strings.CutSuffix(entry.Name(), ".tmp")
 	digest, jsonName := strings.CutSuffix(name, ".json")
 	if !jsonName || len(digest) != sha256.Size*2 || strings.ContainsFunc(digest, func(r rune) bool {
 		return (r < '0' || r > '9') && (r < 'a' || r > 'f')
 	}) {
-		return "", authorityFileInfo{}, errors.New("authority: invalid route store entry")
+		return errors.New("authority: invalid route store entry")
 	}
 	if temp {
 		// Staged files are never evidence. At startup no writer owns them.
-		return "", authorityFileInfo{}, root.Remove(authorityRouteDir + "/" + entry.Name())
+		return root.Remove(authorityRouteDir + "/" + entry.Name())
 	}
 	info, err := entry.Info()
 	if err != nil {
-		return "", authorityFileInfo{}, err
+		return err
 	}
-	size, regular := info.Size(), info.Mode().IsRegular()
-	file := authorityFileInfo{size: size, regular: regular}
+	size := info.Size()
+	if size > maxAuthorityStoreBytes-usage.bytes || usage.files == maxAuthorityBindings {
+		return errors.New("authority: route store limit exceeded")
+	}
+	regular := info.Mode().IsRegular()
+	var bindings int
 	if regular {
-		file.bindings = int(max(0, (size-authorityMinRecordBytes+1)/(authorityMinBindingBytes+1)))
-		file.estimated = file.bindings > 0
+		bindings = int(max(0, (size-authorityMinRecordBytes+1)/(authorityMinBindingBytes+1)))
 	}
-	return name, file, nil
+	index[name] = authorityFileInfo{size: size, bindings: bindings, regular: regular, estimated: bindings > 0}
+	usage.bytes += size
+	usage.files++
+	usage.bindings += bindings
+	return nil
 }
 
 func readLegacyAuthorities(root authorityFileStore, index map[string]authorityFileInfo) (map[authorityConnection]map[authorityType]authorityBinding, int, error) {
@@ -302,7 +298,7 @@ func (r *AuthorityResolver) peekRouteLocked(route *authorityRoute) (*authoritySn
 	info, exists := r.disk[route.name]
 	r.mu.Unlock()
 	if !exists {
-		route.cold = &authoritySnapshot{bindings: legacy}
+		route.cold = &authoritySnapshot{bindings: legacy, publication: nil}
 		return route.cold, nil
 	}
 	if !info.regular {
@@ -313,7 +309,7 @@ func (r *AuthorityResolver) peekRouteLocked(route *authorityRoute) (*authoritySn
 		return nil, err
 	}
 	r.accountRouteCount(route.name, len(bindings))
-	route.cold = &authoritySnapshot{bindings: bindings}
+	route.cold = &authoritySnapshot{bindings: bindings, publication: nil}
 	return route.cold, nil
 }
 
@@ -439,6 +435,10 @@ func (r *AuthorityResolver) refineRouteCounts(growth int) {
 }
 
 func (r *AuthorityResolver) reserveRoute(route *authorityRoute, size int64, count int) (authorityReservation, error) {
+	after := authorityUsage{bytes: size, files: 0, bindings: count}
+	if size != 0 {
+		after.files = 1
+	}
 	assessed := false
 	for {
 		r.mu.Lock()
@@ -447,10 +447,6 @@ func (r *AuthorityResolver) reserveRoute(route *authorityRoute, size int64, coun
 			before = authorityUsage{info.size, 1, info.bindings}
 		} else {
 			before.bindings = len(r.legacy[route.key])
-		}
-		after := authorityUsage{bytes: size, bindings: count}
-		if size != 0 {
-			after.files = 1
 		}
 		reservation := authorityReservation{before, after}
 		held := reservation.held()
@@ -484,7 +480,7 @@ func (r *AuthorityResolver) finishRoute(route *authorityRoute, reservation autho
 		if target.files == 0 {
 			delete(r.disk, route.name)
 		} else {
-			r.disk[route.name] = authorityFileInfo{size: target.bytes, bindings: target.bindings, regular: true}
+			r.disk[route.name] = authorityFileInfo{size: target.bytes, bindings: target.bindings, regular: true, estimated: false}
 		}
 		if _, legacy := r.legacy[route.key]; legacy {
 			r.legacy[route.key] = nil // keep marker so retirement cannot expose v1
@@ -532,36 +528,44 @@ func (r *AuthorityResolver) persistRouteLocked(route *authorityRoute, bindings m
 		return nil, err
 	}
 	r.finishRoute(route, reservation, true)
-	return r.publishRouteLocked(route, &authoritySnapshot{bindings: bindings}), nil
+	return r.publishRouteLocked(route, &authoritySnapshot{bindings: bindings, publication: nil}), nil
 }
 
 func (r *AuthorityResolver) recoverRouteLocked(route *authorityRoute) (*authoritySnapshot, error) {
 	pending := route.pending
-	after := pending.reservation.after
-	if after.files == 0 {
-		_, err := r.root.Stat(authorityRouteDir + "/" + route.name)
-		if !errors.Is(err, fs.ErrNotExist) {
-			if err != nil {
-				return nil, err
-			}
-			return nil, errors.New("authority: removed route reappeared before directory sync")
-		}
-	} else {
-		info := authorityFileInfo{size: after.bytes, bindings: after.bindings, regular: true}
-		bindings, err := readAuthorityRoute(r.root, route, info)
-		if err != nil {
-			return nil, err
-		}
-		if !maps.Equal(bindings, pending.bindings) {
-			return nil, errors.New("authority: replaced route changed before directory sync")
-		}
+	if err := r.verifyAuthorityMutation(route, pending); err != nil {
+		return nil, err
 	}
 	if err := syncStoreDirectory(r.root, authorityRouteDir); err != nil {
 		return nil, err
 	}
 	r.finishRoute(route, pending.reservation, true)
 	route.pending = nil
-	return r.publishRouteLocked(route, &authoritySnapshot{bindings: pending.bindings}), nil
+	return r.publishRouteLocked(route, &authoritySnapshot{bindings: pending.bindings, publication: nil}), nil
+}
+
+func (r *AuthorityResolver) verifyAuthorityMutation(route *authorityRoute, pending *authorityPendingWrite) error {
+	after := pending.reservation.after
+	if after.files == 0 {
+		_, err := r.root.Stat(authorityRouteDir + "/" + route.name)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return nil
+		case err != nil:
+			return err
+		default:
+			return errors.New("authority: removed route reappeared before directory sync")
+		}
+	}
+	info := authorityFileInfo{size: after.bytes, bindings: after.bindings, regular: true, estimated: false}
+	bindings, err := readAuthorityRoute(r.root, route, info)
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(bindings, pending.bindings) {
+		return errors.New("authority: replaced route changed before directory sync")
+	}
+	return nil
 }
 
 func (r *AuthorityResolver) replaceAuthorityRoute(route *authorityRoute, data []byte, commit func(func() error) error) error {

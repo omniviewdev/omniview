@@ -690,7 +690,7 @@ func (s *sourceSession) refresh(ctx context.Context) error {
 		go s.coordinator.recoverBindingSession(s, generation, epoch)
 		return ctx.Err()
 	}
-	if err := s.refreshLocked(nil); err != nil {
+	if err = s.refreshLocked(nil); err != nil {
 		return err
 	}
 	return ctx.Err()

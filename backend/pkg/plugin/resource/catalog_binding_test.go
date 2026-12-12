@@ -316,100 +316,101 @@ func (g authorityRemovalGate) Remove(path string) error {
 }
 
 func TestCatalogAuthorityReturnAcrossRemovalFence(t *testing.T) {
-	for _, tc := range []struct {
-		name        string
-		beforeGuard bool
-	}{
-		{name: "staging permits a superseding observation", beforeGuard: true},
-		{name: "namespace mutation excludes an unchanged plan"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ctrl, _ := newTestControllerWithEmitter(t)
-			epoch := bindingTestEpoch(t)
-			original := bindingTestCatalog(t, epoch, "original", "hint")
-			withdrawn := bindingTestCatalog(t, epoch, "withdrawn", "hint")
-			withdrawn.Types = []resourcev2.ResourceType{}
-			catalog := original
-			registerMockPlugin(ctrl, "p1", &bindingTestProvider{mockProvider: &mockProvider{}, catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-				return catalog, nil
-			}})
-			request := bindingTestRequest()
-			ctx := testInvocationContext()
-			initial, err := ctrl.ResolveTarget(ctx, "p1", request)
-			require.NoError(t, err)
-			disk := authorityDiskBytes(t, ctrl, request.Route.Connection)
-			resolver := ctrl.finite.authorities["p1"]
-			gate := authorityRemovalGate{
-				authorityFileStore: resolver.root, target: authorityRoutePath(authorityConnection{"p1", request.Route.Connection}),
-				beforeGuard: tc.beforeGuard, entered: make(chan struct{}), release: make(chan struct{}),
-			}
-			resolver.root = gate
-			resume := sync.OnceFunc(func() { close(gate.release) })
-			defer resume()
+	t.Run("staging permits a superseding observation", func(t *testing.T) {
+		testCatalogAuthorityReturnAcrossRemovalFence(t, true)
+	})
+	t.Run("namespace mutation excludes an unchanged plan", func(t *testing.T) {
+		testCatalogAuthorityReturnAcrossRemovalFence(t, false)
+	})
+}
 
-			catalog = withdrawn
-			removed := make(chan error, 1)
-			go func() {
-				_, _, err := ctrl.ObserveCatalog(ctx, "p1", request.Route)
-				removed <- err
-			}()
-			select {
-			case <-gate.entered:
-			case err := <-removed:
-				t.Fatalf("withdrawal did not reach removal: %v", err)
-			case <-time.After(time.Second):
-				t.Fatal("withdrawal did not reach removal")
-			}
-			catalog = original
-			type result struct {
-				authority string
-				err       error
-			}
-			returned := make(chan result, 1)
-			go func() {
-				admission, restored, err := ctrl.routeCatalog(ctx, "p1", request.Route)
-				if err != nil {
-					returned <- result{err: err}
-					return
-				}
-				var expected *observedSearchCatalog
-				if !tc.beforeGuard {
-					ctrl.pluginsMu.RLock()
-					stamp := admission.generation.catalogBindings[request.Route.Connection].stamp()
-					ctrl.pluginsMu.RUnlock()
-					expected = &stamp
-				}
-				set, err := ctrl.resolveCatalogAuthoritySet(ctx, "p1", request.Route, restored, admission, expected)
-				returned <- result{set.byType[request.Type].Authority, err}
-			}()
-			var attempt result
-			select {
-			case attempt = <-returned:
-			case <-time.After(time.Second):
-				t.Fatal("catalog read waited on a parked authority write")
-			}
-			resume()
-			select {
-			case err = <-removed:
-			case <-time.After(time.Second):
-				t.Fatal("authority write did not finish")
-			}
-			if tc.beforeGuard {
-				require.NoError(t, attempt.err)
-				require.Equal(t, initial.Target.Authority, attempt.authority)
-				require.ErrorIs(t, err, errCatalogRevisionChanged)
-				requireCurrentAuthoritySurvivesRestart(t, ctrl, request.Route, original, attempt.authority, disk)
-			} else {
-				require.ErrorIs(t, attempt.err, errAuthorityCatalogConflict)
-				require.NoError(t, err)
-				replacement, err := ctrl.ResolveTarget(ctx, "p1", request)
-				require.NoError(t, err)
-				require.NotEqual(t, initial.Target.Authority, replacement.Target.Authority)
-				disk := authorityDiskBytes(t, ctrl, request.Route.Connection)
-				requireCurrentAuthoritySurvivesRestart(t, ctrl, request.Route, original, replacement.Target.Authority, disk)
-			}
-		})
+func testCatalogAuthorityReturnAcrossRemovalFence(t *testing.T, beforeGuard bool) {
+	t.Helper()
+	ctrl, _ := newTestControllerWithEmitter(t)
+	epoch := bindingTestEpoch(t)
+	original := bindingTestCatalog(t, epoch, "original", "hint")
+	withdrawn := bindingTestCatalog(t, epoch, "withdrawn", "hint")
+	withdrawn.Types = []resourcev2.ResourceType{}
+	catalog := original
+	registerMockPlugin(ctrl, "p1", &bindingTestProvider{mockProvider: &mockProvider{}, catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		return catalog, nil
+	}})
+	request := bindingTestRequest()
+	ctx := testInvocationContext()
+	initial, err := ctrl.ResolveTarget(ctx, "p1", request)
+	require.NoError(t, err)
+	initialDisk := authorityDiskBytes(t, ctrl, request.Route.Connection)
+	resolver := ctrl.finite.authorities["p1"]
+	gate := authorityRemovalGate{
+		authorityFileStore: resolver.root, target: authorityRoutePath(authorityConnection{"p1", request.Route.Connection}),
+		beforeGuard: beforeGuard, entered: make(chan struct{}), release: make(chan struct{}),
 	}
+	resolver.root = gate
+	resume := sync.OnceFunc(func() { close(gate.release) })
+	defer resume()
+
+	catalog = withdrawn
+	removed := make(chan error, 1)
+	go func() {
+		_, _, observeErr := ctrl.ObserveCatalog(ctx, "p1", request.Route)
+		removed <- observeErr
+	}()
+	select {
+	case <-gate.entered:
+	case observeErr := <-removed:
+		t.Fatalf("withdrawal did not reach removal: %v", observeErr)
+	case <-time.After(time.Second):
+		t.Fatal("withdrawal did not reach removal")
+	}
+	catalog = original
+	type result struct {
+		authority string
+		err       error
+	}
+	returned := make(chan result, 1)
+	go func() {
+		admission, restored, acquireErr := ctrl.routeCatalog(ctx, "p1", request.Route)
+		if acquireErr != nil {
+			returned <- result{authority: "", err: acquireErr}
+			return
+		}
+		var expected *observedSearchCatalog
+		if !beforeGuard {
+			ctrl.pluginsMu.RLock()
+			stamp := admission.generation.catalogBindings[request.Route.Connection].stamp()
+			ctrl.pluginsMu.RUnlock()
+			expected = &stamp
+		}
+		set, resolveErr := ctrl.resolveCatalogAuthoritySet(ctx, "p1", request.Route, restored, admission, expected)
+		returned <- result{set.byType[request.Type].Authority, resolveErr}
+	}()
+	var attempt result
+	select {
+	case attempt = <-returned:
+	case <-time.After(time.Second):
+		t.Fatal("catalog read waited on a parked authority write")
+	}
+	resume()
+	var removalErr error
+	select {
+	case removalErr = <-removed:
+	case <-time.After(time.Second):
+		t.Fatal("authority write did not finish")
+	}
+	if beforeGuard {
+		require.NoError(t, attempt.err)
+		require.Equal(t, initial.Target.Authority, attempt.authority)
+		require.ErrorIs(t, removalErr, errCatalogRevisionChanged)
+		requireCurrentAuthoritySurvivesRestart(t, ctrl, request.Route, original, attempt.authority, initialDisk)
+		return
+	}
+	require.ErrorIs(t, attempt.err, errAuthorityCatalogConflict)
+	require.NoError(t, removalErr)
+	replacement, err := ctrl.ResolveTarget(ctx, "p1", request)
+	require.NoError(t, err)
+	require.NotEqual(t, initial.Target.Authority, replacement.Target.Authority)
+	disk := authorityDiskBytes(t, ctrl, request.Route.Connection)
+	requireCurrentAuthoritySurvivesRestart(t, ctrl, request.Route, original, replacement.Target.Authority, disk)
 }
 
 func TestCatalogBindingReservesCapacityDuringDurableRetirement(t *testing.T) {

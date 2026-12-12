@@ -83,7 +83,7 @@ type estatePerfReadCounters struct {
 
 type estatePerfCounters struct {
 	foreground, scheduled estatePerfReadCounters
-	get, native, rejected  atomic.Uint64
+	get, native, rejected atomic.Uint64
 }
 
 type estatePerfScheduledKey struct{}

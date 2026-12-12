@@ -84,7 +84,7 @@ const SETTLED = {
     {
       id: 'attention',
       title: 'Needs attention',
-      meta: '4',
+      countText: '4',
       kind: 'list',
       rows: [
         ['1 Pod in ErrImagePull', 'bad-image · checkout'],
@@ -96,7 +96,7 @@ const SETTLED = {
     {
       id: 'workloads',
       title: 'Workloads',
-      meta: '',
+      countText: '',
       kind: 'table',
       head: ['Kind', 'Status', 'Total', 'Failing'],
       rows: [
@@ -111,7 +111,7 @@ const SETTLED = {
     {
       id: 'cluster',
       title: 'Cluster',
-      meta: '',
+      countText: '',
       kind: 'kv',
       rows: [
         ['Kubernetes version', 'v1.35.0'],
@@ -376,8 +376,10 @@ test('control named: names that are shown by a row of several are held to the fa
 });
 
 test('control attention: a count that is not the number of objects kubectl lists as failing is reported, in the section and in its rows', () => {
-  const section3 = problemsOf(seeded((dom) => (section(dom, 'attention').meta = '3')));
+  const section3 = problemsOf(seeded((dom) => (section(dom, 'attention').countText = '3')));
   assert.deepEqual(section3, ['attention: the section says 3 failing, kubectl lists 4']);
+  const missing = problemsOf(seeded((dom) => (section(dom, 'attention').countText = '')));
+  assert.deepEqual(missing, ['attention: the section says no count failing, kubectl lists 4']);
   const rows = problemsOf(seeded((dom) => (section(dom, 'attention').rows = [['1 Pod in ErrImagePull', 'bad-image · checkout'], ['1 Pod in CrashLoopBackOff', 'crashloop · checkout · 1 restart'], ['1 Job failed', 'broken-migration · batch']])));
   assert.match(rows.join('\n'), /^attention: the rows count 3 objects, kubectl lists 4$/m);
   assert.match(rows.join('\n'), /^attention: the rows count 2 Pods, kubectl lists 3 failing$/m);
@@ -504,8 +506,8 @@ test('control: the page of the plugin before the Overview, a list of Pods, and t
 // --- the frames while it loads ----------------------------------------------------------------------------------------------------------------------------------------
 
 const LOADING_SUMMARY = ['Checking', 'Not checked in full yet: Pods, Deployments, StatefulSets, DaemonSets, Jobs, PersistentVolumeClaims, Nodes'];
-const workloads = (...rows) => ({ id: 'workloads', title: 'Workloads', meta: '', kind: 'table', head: ['Kind', 'Status', 'Total', 'Failing'], rows });
-const cluster = (...rows) => ({ id: 'cluster', title: 'Cluster', meta: '', kind: 'kv', rows });
+const workloads = (...rows) => ({ id: 'workloads', title: 'Workloads', countText: '', kind: 'table', head: ['Kind', 'Status', 'Total', 'Failing'], rows });
+const cluster = (...rows) => ({ id: 'cluster', title: 'Cluster', countText: '', kind: 'kv', rows });
 const frame = (summary, table, rows) => ({ tabs: SETTLED.tabs, headings: ['kind-hm3-pin'], current: ['Overview'], summary, sections: [workloads(...table), cluster(...rows)] });
 const NOTHING_YET = WORKLOAD_KINDS.map((kind) => [kind, 'Loading', '—', '—']);
 const LOADING_ROWS = CLUSTER_LABELS.map((label) => [label, 'Loading']);

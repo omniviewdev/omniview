@@ -112,7 +112,8 @@ func (r *AuthorityResolver) route(key authorityConnection) (*authorityRoute, err
 	if len(r.routes) == maxAuthorityBindings {
 		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Authority route limit reached.")
 	}
-	route := &authorityRoute{key: key, name: authorityRouteFilename(key), users: 1}
+	route := new(authorityRoute)
+	route.key, route.name, route.users = key, authorityRouteFilename(key), 1
 	r.routes[key] = route
 	return route, nil
 }
@@ -296,8 +297,8 @@ func (r *AuthorityResolver) invalidateConnection(key authorityConnection, guard 
 		var commit func(func() error) error
 		if guard != nil {
 			commit = func(mutate func() error) error {
-				if err := guard(); err != nil {
-					return err
+				if guardErr := guard(); guardErr != nil {
+					return guardErr
 				}
 				return mutate()
 			}

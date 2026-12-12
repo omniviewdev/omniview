@@ -176,7 +176,7 @@ func (c *controller) observeCatalogBinding(ctx context.Context, route *authority
 		// Native retirement advances the route epoch before releasing
 		// pluginsMu, then waits for the writer without the catalog fence.
 		route.catalogCommitMu.Unlock()
-		if err := c.observeNativeCatalogBindingLocked(pluginID, connection, revision, binding, generation, state, retireRestart && state.active == ""); err != nil {
+		if err = c.observeNativeCatalogBindingLocked(pluginID, connection, revision, binding, generation, state, retireRestart && state.active == ""); err != nil {
 			return catalogBindingState{}, err
 		}
 		return generation.catalogBindings[connection], nil

@@ -113,7 +113,7 @@ func (st *observedSearchStore) captureFiniteInventoryProbe(actor *observedSearch
 				probe = new(inventoryFiniteProbe)
 				probe.disk = st.inventory
 			}
-			candidate := inventoryFiniteCandidate{id: scope.id, revision: scope.proofRevision}
+			candidate := inventoryFiniteCandidate{id: scope.id, revision: scope.proofRevision, blocked: false}
 			if probe.rows[i].id == 0 {
 				probe.rows[i] = candidate
 			} else {

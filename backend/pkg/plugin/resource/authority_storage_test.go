@@ -282,15 +282,15 @@ func TestAuthorityCountsUnreadBindingsAndReservesQuotaAtomically(t *testing.T) {
 		rows[i] = authorityDiskBinding{Provider: "native", ResourceType: strconv.Itoa(i), Authority: "local:fixture"}
 	}
 	tombstone := authorityConnection{"p", "first/雪"}
-	data, err := json.Marshal(authorityRouteRecord{Plugin: tombstone.plugin, Connection: tombstone.connection, Bindings: rows[:0]})
+	tombstoneData, err := json.Marshal(authorityRouteRecord{Plugin: tombstone.plugin, Connection: tombstone.connection, Bindings: rows[:0]})
 	require.NoError(t, err)
-	require.NoError(t, store.WriteFile(authorityRoutePath(tombstone), data, 0o600))
+	require.NoError(t, store.WriteFile(authorityRoutePath(tombstone), tombstoneData, 0o600))
 	// One unshadowed v1 binding and all v2 records leave exactly one slot.
 	for remaining, i := maxAuthorityBindings-2, 0; remaining > 0; i++ {
 		key := authorityConnection{"p", strconv.Itoa(i)}
 		n := min(remaining, len(rows))
-		data, err := json.Marshal(authorityRouteRecord{Plugin: key.plugin, Connection: key.connection, Bindings: rows[:n]})
-		require.NoError(t, err)
+		data, marshalErr := json.Marshal(authorityRouteRecord{Plugin: key.plugin, Connection: key.connection, Bindings: rows[:n]})
+		require.NoError(t, marshalErr)
 		require.NoError(t, store.WriteFile(authorityRoutePath(key), data, 0o600))
 		remaining -= n
 	}
@@ -389,8 +389,8 @@ func TestAuthorityRouteSlotsSurviveChurnAndKeepLiveUsersPinned(t *testing.T) {
 	func() {
 		defer resolver.releaseRoute(pinned)
 		require.NoError(t, resolver.InvalidateConnection(key.plugin, key.connection))
-		waiter, err := resolver.route(key)
-		require.NoError(t, err)
+		waiter, acquireErr := resolver.route(key)
+		require.NoError(t, acquireErr)
 		defer resolver.releaseRoute(waiter)
 		require.Same(t, pinned, waiter, "a queued operation still owns the original route lock")
 	}()
@@ -416,8 +416,8 @@ func TestAuthorityAbandonedStageHoldsSlotUntilCleanup(t *testing.T) {
 		}
 	}()
 	for i := range maxAuthorityBindings - 1 {
-		route, err := resolver.route(authorityConnection{"p", strconv.Itoa(i)})
-		require.NoError(t, err)
+		route, acquireErr := resolver.route(authorityConnection{"p", strconv.Itoa(i)})
+		require.NoError(t, acquireErr)
 		pinned = append(pinned, route)
 	}
 	fault := &authorityStoreFault{
