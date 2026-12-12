@@ -33,7 +33,7 @@ func userThemeCallerMiddleware(server bool) application.Middleware {
 				switch {
 				case isUserThemeDocument(r.URL.Path):
 					w.Header().Add("Content-Security-Policy", "frame-ancestors 'none'")
-				case strings.HasPrefix(r.URL.Path, "/_/"):
+				case strings.HasPrefix(r.URL.Path, "/_/") && pluginDocumentRequest(r):
 					// A plugin document cannot inherit the host origin when
 					// opened as a frame. ESM loaded by the shell is unaffected.
 					w.Header().Add("Content-Security-Policy", "sandbox allow-scripts")
@@ -48,6 +48,17 @@ func userThemeCallerMiddleware(server bool) application.Middleware {
 			}
 			next.ServeHTTP(w, r)
 		})
+	}
+}
+
+// Only known subresource destinations are exempt. Older webviews omit
+// Sec-Fetch-Dest, so keep the document boundary when the destination is unknown.
+func pluginDocumentRequest(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Dest") {
+	case "script", "style", "image", "font", "audio", "video":
+		return false
+	default:
+		return true
 	}
 }
 

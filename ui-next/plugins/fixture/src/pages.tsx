@@ -1,4 +1,4 @@
-import { Status, Text, usePluginRole, useTheme, type DataTableColumn } from '@omniviewdev/kit';
+import { Text, useTheme, type DataTableColumn } from '@omniviewdev/kit';
 import { useConnections } from '@omniviewdev/runtime/ui/v1';
 import { useMemo, useState } from 'react';
 import type { ContextV1, ListPageV1, ListPageViewV1, ListSource } from '../../contract/v1';
@@ -7,6 +7,7 @@ import styles from './fixture.module.css';
 import { ITEMS, type Item } from './items';
 import { laneOf } from './lane';
 import { OUTLINE_ROLE, STALLED_ROLE } from './manifest';
+import { Status, usePluginRole } from '@omniviewdev/kit';
 
 declare const FIXTURE_PLUGIN_ID: string;
 

@@ -28,13 +28,13 @@ In ui-next, open **Settings → Appearance → Customize**. Start from a built-i
 
 Personal families live under `themes/<family-id>.theme.json` in the host’s state directory. Renaming changes the display name, not the file’s ID. A personal theme can inherit an installed plugin variant. Removing that plugin uses the scheme default; installing it again restores inheritance.
 
-For sharing, export from the desktop editor and choose a destination directory. The new plugin folder contains `plugin.yaml` and a standalone family. It does not require the original plugin or a binary. Run `omniview-dev theme lint <folder>` before packaging; add `--json` for structured results. The author lint command needs Node, but the installed theme does not. Personal themes, portable packs and built-in palettes must meet the same required contrast thresholds.
+For sharing, export from the desktop editor and choose a destination directory. The new plugin folder contains `plugin.yaml` and a standalone family. It does not require the original plugin or a binary. Run `omniview-dev theme lint <folder>` before packaging; add `--json` for structured results. Install Node before authoring: scaffold, lint, report, pack, preview, export, VS Code import and DTCG import with `--base` use the theme compiler. Installing or running a theme needs no Node runtime. Directory lint and pack expect a theme-only bundle; for a mixed-capability plugin, lint its individual family files and use workspace packaging. Personal themes, portable packs and built-in palettes must meet the same required contrast thresholds.
 
 ### Color contract
 
 Use `"contract": 3` for new families. The contract includes focus rings, terminal chrome and 16 ANSI colors, seven status inks and tints, data hues and chart axes, graph paint, and diff colors. The [token manifest](../../packages/kit/tokens/manifest.ts) lists exact names. A role's availability in the contract does not mean every view has migrated; see the [consumer tracker](status/theme-packs-requirements.md).
 
-Use `data-purple` and `data-cyan` rather than `chart-purple` and `chart-teal`. The host upgrades old spellings before inheritance. It rejects a variant declaring both names for the same color. Contract 2 uses the old vocabulary; new roles derive from the resolved palette. Unknown contract versions are rejected rather than guessed.
+Use contract 3 and canonical role names such as `data-purple` and `data-cyan`. Other contracts and unknown role names are rejected. A variant inherits calibrated built-in swatches until it changes a derivation input.
 
 Fjord Dusk sets `ansi-red` without changing the UI error color or `ansi-bright-red`. Terminal background, cursor and selection are independent overrides too.
 
@@ -89,7 +89,7 @@ Keep the plugin, family and variant IDs stable across releases. A same-ID update
 
 ### Submit a theme to a registry
 
-Create the plugin listing under your publisher first. Set `OMNIVIEW_MARKETPLACE_API_KEY` in your environment to a publisher key with the publish scope. From the theme plugin folder, submit one archive for every supported platform:
+Create the plugin listing under your publisher first. Set `OMNIVIEW_MARKETPLACE_API_KEY` in your environment to a publisher key with the publish scope. From the theme plugin folder, pack once and submit the platform-neutral archive:
 
 ```sh
 ov-theme pack . --out theme.tar.gz
@@ -98,17 +98,7 @@ registry-cli submit-theme theme.tar.gz --publisher my-team
 
 Use `--registry <api-url>` for a private marketplace. The command submits for validation; it does not report release approval. The registry lints data-only archives, renders the same gallery as `theme preview`, and signs accepted releases. Keep local preview PNGs outside the archive.
 
-For CI with `omniviewdev/publish-plugin-action`, run the theme-aware `registry-cli package` from a checkout of your theme and stage the target files under the names expected by the action:
-
-```sh
-registry-cli package . --out build
-mkdir -p release
-for archive in build/*.tar.gz; do
-  cp "$archive" "release/arctic-${archive##*/}"
-done
-```
-
-Set the action's `artifact-path` to `release`, `plugin-id` to the manifest ID, and `version` to the manifest version. Replace `arctic` in the filenames for your plugin. List the target keys in `architectures`, for example `darwin_arm64,linux_amd64,windows_amd64`. These files contain identical data; they do not require architecture-specific builds. Use normal marketplace submission and signing, not the CLI's legacy `--publish` bucket index. Both the marketplace worker and ui-next host must support theme packs. Local installation does not need a registry.
+The publish action still expects per-architecture artifact keys. Use `registry-cli submit-theme` for a single neutral archive instead. Both the registry and ui-next host must support theme packs. Local installation does not need a registry.
 
 ### Install from a private registry
 

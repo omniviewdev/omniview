@@ -16,7 +16,7 @@ The [original requirements ledger](theme-packs-requirements.md) records M1 evide
 
 ## M3: versioned token vocabulary
 
-Contract 3 adds dedicated focus, terminal, status, data, graph and diff roles. Contract 2 palettes upgrade automatically. Fjord 1.1 demonstrates independent ANSI red in a real terminal. [Verification and remaining requirements](theme-packs-requirements.md#m3-verification).
+Contract 3 adds dedicated focus, terminal, status, data, graph and diff roles. Only contract 3 is accepted. Fjord 1.1 demonstrates independent ANSI red in a real terminal. [Verification and remaining requirements](theme-packs-requirements.md#m3-verification).
 
 ## M4: plugin status refinements
 
@@ -44,7 +44,7 @@ Dedicated host worktree: `worktrees/theme-packs-plan`, branch `wip/theme-packs-p
 
 ## M10: personal theme authoring
 
-T5 completed in the same dedicated worktree. The native macOS editor exported a personal theme derived from Fjord. Two clean recipient profiles reproduced the saved paint without installing Fjord. Native captures, exported folders and browser measurements are under `.local/t5-proof/`. See the [requirements ledger](theme-packs-requirements.md) for scope and verification limits.
+T5 completed in the same dedicated worktree. The native macOS editor exported a personal theme derived from Fjord. Two clean recipient profiles reproduced the saved paint without installing Fjord. These local-only captures, exports and measurements are not reviewable evidence in this PR. Their working copies are under `.local/t5-proof/`. See the [requirements ledger](theme-packs-requirements.md) for scope and verification limits.
 
 ## M11: author tools
 
@@ -62,7 +62,7 @@ The synchronizer carries the current kit compiler into the SDK and mirrors SDK s
 
 ## M12: registry distribution
 
-Worktree: `../worktrees/theme-packs-plan` (`wip/theme-packs-plan`), with the matching dedicated marketplace, registry CLI and SDK checkouts listed above. Scope: theme publication, transient preview, private registry credentials and installation integrity. No legacy UI, paid-plugin entitlement or production deployment.
+Worktree: `../worktrees/theme-packs-plan` (`wip/theme-packs-plan`), with the matching dedicated marketplace, registry CLI and SDK checkouts listed above. Scope: theme publication, transient preview, private registry credentials and installation integrity.
 
 2026-12-12: Started an isolated PostgreSQL database, object store, validation queue and signing API. Submitted the SDK Windward example for all six targets, plus separate executable, script and contrast-error controls. Submission alone is not admission; verification outcomes belong in the [requirements ledger](theme-packs-requirements.md).
 

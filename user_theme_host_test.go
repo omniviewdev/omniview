@@ -116,6 +116,16 @@ func TestUserThemeDocumentsCannotGrantPrivilegeToPluginFrames(t *testing.T) {
 	h := userThemeCallerMiddleware(true)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
+	for dest, policy := range map[string]string{
+		"image": "", "script": "", "style": "", "font": "",
+		"document": "sandbox allow-scripts", "iframe": "sandbox allow-scripts",
+	} {
+		request := httptest.NewRequest(http.MethodGet, "/_/plugins/other/assets/p.svg", nil)
+		request.Header.Set("Sec-Fetch-Dest", dest)
+		response := httptest.NewRecorder()
+		h.ServeHTTP(response, request)
+		require.Equal(t, policy, response.Header().Get("Content-Security-Policy"), dest)
+	}
 	for path, policy := range map[string]string{
 		"/":                              "frame-ancestors 'none'",
 		"/_/plugins/other/assets/p.html": "sandbox allow-scripts",

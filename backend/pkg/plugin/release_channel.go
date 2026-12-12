@@ -107,6 +107,10 @@ func (pm *pluginManager) syncHostChannelPlugin(ctx context.Context, host string,
 	if err != nil {
 		return err
 	}
+	installed := "v" + strings.TrimPrefix(plugin.version, "v")
+	if !semver.IsValid(installed) {
+		return nil // Automatic updates require a comparable installed version.
+	}
 	for _, version := range versions {
 		if version.Channel != host || !version.Compatible || !validChannelVersion(host, version.Version) {
 			continue
@@ -114,12 +118,13 @@ func (pm *pluginManager) syncHostChannelPlugin(ctx context.Context, host string,
 		if version.RegistrySource != origin.Source {
 			return registry.ErrMarketplaceChanged
 		}
-		if version.Version == plugin.version {
+		if semver.Compare("v"+strings.TrimPrefix(version.Version, "v"), installed) <= 0 {
 			return nil
 		}
-		if registry.IsArtifactChecksum(version.ArtifactChecksum) {
-			return pm.installHostChannelRelease(plugin, version)
+		if !registry.IsArtifactChecksum(version.ArtifactChecksum) {
+			return registry.ErrMarketplaceChanged // Retry the newest compatible release, never a lower one.
 		}
+		return pm.installHostChannelRelease(plugin, version)
 	}
 	return nil
 }

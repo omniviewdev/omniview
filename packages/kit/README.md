@@ -84,7 +84,7 @@ Build it with `ViewFrame`, not with your own CSS: the min-height chain, the bott
 
 `schema/theme/v1.json` checks the structure of a `*.theme.json` authoring file. The kit's color roles and built-in bases supply its closed vocabulary. `ThemeFamilyInput` from `@omniviewdev/kit/theme` describes authoring input, not the resolved palette sent to a window.
 
-Use contract 3 for new families. Contract 2 accepts only the original 85 roles. Both contracts accept `chart-purple` and `chart-teal` from older families; they become `data-purple` and `data-cyan` when loaded. A contract 3 variant may use either spelling for a role, but not both. A child can use a different spelling than its parent.
+Use contract 3. Other contracts and unknown role names are rejected. Built-ins retain calibrated colors; provenance identifies a hand-set color as inherited rather than derived.
 
 The host and registry still validate each file. JSON Schema cannot check duplicate keys in raw JSON, unique variant IDs, references to declared palette keys or siblings, or sibling scheme agreement, cycles, and chain depth. They also enforce the combined limit of 2,048 palette entries and declared overrides, the file size limit, and the length of the owner-qualified theme ID. The schema does check scheme agreement with a built-in base.
 

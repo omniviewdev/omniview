@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	"github.com/omniviewdev/omniview/internal/keycustody"
@@ -11,6 +12,12 @@ import (
 )
 
 const EventMarketplaceRegistriesChanged = "plugin/registries_changed"
+
+const registryPromptTimeout = 2 * time.Minute
+
+func registryPromptContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), registryPromptTimeout)
+}
 
 // MarketplaceRegistryService is the host-only Settings and private marketplace binding.
 type MarketplaceRegistryService struct {
@@ -77,7 +84,9 @@ func (s *MarketplaceRegistryService) SetRegistryToken(ctx context.Context, sourc
 	}
 	// Once an explicitly requested keychain operation begins, finish the state
 	// transition even if the Settings document closes while the keychain asks.
-	if err := s.set.setToken(context.WithoutCancel(ctx), source, token); err != nil {
+	prompt, cancel := registryPromptContext(ctx)
+	defer cancel()
+	if err := s.set.setToken(prompt, source, token); err != nil {
 		return err
 	}
 	s.changed()
@@ -88,7 +97,9 @@ func (s *MarketplaceRegistryService) RemoveRegistry(ctx context.Context, source 
 	if err := s.permitted(ctx); err != nil {
 		return err
 	}
-	if err := s.set.remove(context.WithoutCancel(ctx), source); err != nil {
+	prompt, cancel := registryPromptContext(ctx)
+	defer cancel()
+	if err := s.set.remove(prompt, source); err != nil {
 		return err
 	}
 	s.changed()

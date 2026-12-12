@@ -156,7 +156,17 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 	require.Equal(t, previousRevision, pm.records["flux"].Revision, "a differently published signed artifact cannot replace the install")
 	require.NoFileExists(t, pm.stateRoot.ResolvePath("plugin-channel-sync.json"), "a mismatch must leave the migration retryable")
 
+	listedChecksum.Store("")
+	candidate := hostChannelCandidate{id: "flux", version: pm.records["flux"].Metadata.Version, revision: previousRevision}
+	require.ErrorIs(t, pm.syncHostChannelPlugin(t.Context(), "feature-abc", candidate), registry.ErrMarketplaceChanged)
+	require.Equal(t, previousRevision, pm.records["flux"].Revision)
+
 	listedChecksum.Store(checksum)
+	pm.records["flux"].Metadata.Version = "2.0.0"
+	candidate.version = "2.0.0"
+	require.NoError(t, pm.syncHostChannelPlugin(t.Context(), "feature-abc", candidate))
+	require.Equal(t, previousRevision, pm.records["flux"].Revision, "do not downgrade an install from another channel")
+	pm.records["flux"].Metadata.Version = previousVersion
 	pm.syncHostChannelPlugins(context.Background())
 	require.Equal(t, version, pm.records["flux"].Metadata.Version)
 	require.Empty(t, pm.records["flux"].ReleaseChannel)

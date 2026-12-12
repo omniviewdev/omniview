@@ -1,9 +1,11 @@
 # Theme plugin implementation boundary
 
-Theme packs target the next Omniview window: `ui-next/`, its `packages/kit/` token system, and next-only appearance settings in `internal/settings/appearance_next.go`. Use host bindings for installed data; a theme does not import the runtime, register JavaScript contributions, or ship a binary. If future plugin-facing types are needed, use the curated `ui/v1` entry.
+The new UI is `packages/kit/`, `ui-next/`, the runtime `ui/v1` entry, `internal/settings/appearance_next.go`, `backend/pkg/plugin/`, and `plugin-sdk`. No other UI is read from, extended or migrated. A theme supplies data, not a runtime import, JavaScript contribution or Go binary. The T5 editor changes only user-owned families and exports portable packs.
 
-Shared host install/lifecycle, workspace packaging, plugin SDK metadata, registry packaging and marketplace validation are in scope only to support these bundles. Keep the stable shell's UI, `ui/`, and `omniviewdev/ui` unchanged. Do not introduce a second token scale or executable theme content.
+## Integration outside that boundary
 
-The ui-next personal theme editor is in scope under T5. It edits user-owned families and exports portable data-only packs; it never edits an installed pack.
+- Workspace packaging and registry validation must agree on the archive file graph. Distribution uses a platform-neutral archive and existing signing and install mechanisms.
+- Native boot/window code applies the selected palette before showing the window. Lifecycle and cache changes prevent stale owners from repainting it.
+- Private registry access uses the system credential store. Host caller checks keep local paths, installed provenance and credential-backed actions inside their intended trust boundary. A remote browser is not the native window's local filesystem principal. Opaque plugin documents must not gain the shell's authority through a frame.
 
-[Milestone and requirement ledger](ui-next/status/theme-packs-requirements.md).
+These are host integration changes, not a broader UI migration. See the [requirements ledger](ui-next/status/theme-packs-requirements.md) for remaining release and evidence gaps.

@@ -214,6 +214,18 @@ func TestPrivateRegistryInstallsSignedThemeFromItsOwnOrigin(t *testing.T) {
 	require.Equal(t, proof, listedPlugin(t, restarted, themeOwner).ArchiveProvenance)
 }
 
+func TestRegistryPromptOutlivesWindowButHasDeadline(t *testing.T) {
+	window, closeWindow := context.WithCancel(t.Context())
+	prompt, cancel := registryPromptContext(window)
+	defer cancel()
+	closeWindow()
+	require.NoError(t, prompt.Err())
+	deadline, bounded := prompt.Deadline()
+	require.True(t, bounded)
+	require.Positive(t, time.Until(deadline))
+	require.LessOrEqual(t, time.Until(deadline), registryPromptTimeout)
+}
+
 func TestRegistryCredentialsRequireHTTPSBeyondLoopback(t *testing.T) {
 	for _, url := range []string{
 		"http://registry.example.com", "http://192.168.1.8", "https://name:password@registry.example.com",

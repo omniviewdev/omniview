@@ -1,4 +1,5 @@
 import type { ThemeCatalogTheme } from '@omniviewdev/kit';
+import type { ThemePreview } from '../../appearance';
 import {
   ACCESSIBLE_VIEW_COMMAND,
   accessibleViewChordText,
@@ -37,7 +38,6 @@ import {
   WEB_SETTINGS_CHORD,
 } from '../../shell';
 import { connectionVisualKey } from '@omniviewdev/runtime/ui/v1';
-import type { ThemePreview } from '../../appearance';
 import type { TabRoute } from '../../shell/core/tabs';
 import { openable } from '../contract/admit';
 import { readKeywords } from '../contract/sidebarKeywords';
