@@ -111,12 +111,12 @@ async function reviewRead(streaming = false) {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  native.ready.mockImplementation((_plugin: string, _connection: string, run: () => Promise<unknown>) => run());
+  native.ready.mockImplementation(async (_plugin: string, _connection: string, run: () => Promise<unknown>) => run());
   native.getActions.mockResolvedValue([descriptor()]);
   native.start.mockResolvedValue({ ...record, id: 'resize-task', kind: 'task' });
   native.action.mockResolvedValue(result);
   native.stream.mockResolvedValue('read-stream');
-  native.listen.mockReturnValue(() => {});
+  native.listen.mockReturnValue(vi.fn());
   native.cancel.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
@@ -172,7 +172,9 @@ it('requires the advertised confirmation even for a read', async () => {
 
   fireEvent.click(screen.getByText('Review resize'));
   fireEvent.click(await screen.findByRole('button', { name: 'Read capacity' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 
   expect(native.action).toHaveBeenCalledExactlyOnceWith('virtualization', { ...request, expectedDescriptor: read });
   expect(native.stream).not.toHaveBeenCalled();
@@ -202,8 +204,11 @@ it('does not send a read if the surface unmounts during readiness', async () => 
   const checked = Promise.withResolvers<void>();
   native.ready.mockImplementationOnce(async (_plugin, _connection, run: () => Promise<unknown>) => {
     await ready.promise;
-    try { return await run(); }
-    finally { checked.resolve(); }
+    try {
+      return await run();
+    } finally {
+      checked.resolve();
+    }
   });
 
   fireEvent.click(submit);
@@ -256,12 +261,14 @@ it('disables Cancel while a stale read descriptor is refreshing', async () => {
 
 it('cancels an in-flight finite read on unmount', async () => {
   const reply = Promise.withResolvers<Value>();
-  const cancel = vi.fn(async () => {});
+  const cancel = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
   native.action.mockReturnValueOnce(Object.assign(reply.promise, { cancel }));
   const { unmount } = render(<ActivityActionSurfaces />);
 
   fireEvent.click(await reviewRead());
-  await waitFor(() => expect(native.action).toHaveBeenCalledOnce());
+  await waitFor(() => {
+    expect(native.action).toHaveBeenCalledOnce();
+  });
   unmount();
 
   expect(cancel).toHaveBeenCalledOnce();
@@ -271,7 +278,7 @@ it('cancels an in-flight finite read on unmount', async () => {
 
 it('cancels a pending finite read from review without closing a later review', async () => {
   const reply = Promise.withResolvers<Value>();
-  const cancel = vi.fn(async () => {});
+  const cancel = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
   native.action.mockReturnValueOnce(Object.assign(reply.promise, { cancel }));
   render(<ActivityActionSurfaces />);
 
@@ -284,7 +291,9 @@ it('cancels a pending finite read from review without closing a later review', a
   expect(screen.queryByRole('dialog')).toBeNull();
 
   await reviewRead();
-  await act(async () => { reply.resolve(result); });
+  await act(async () => {
+    reply.resolve(result);
+  });
   expect(screen.getByRole('dialog')).toBeTruthy();
   expect(native.start).not.toHaveBeenCalled();
 });
@@ -305,11 +314,15 @@ it('observes a streamed read through completion, then releases its result', asyn
   fireEvent.click(submit);
   const receive = await listener.promise;
   expect(native.attach).toHaveBeenCalledExactlyOnceWith('read-stream');
-  expect(native.listen.mock.invocationCallOrder[0]).toBeLessThan(native.attach.mock.invocationCallOrder[0]!);
+  expect(native.listen.mock.invocationCallOrder[0]).toBeLessThan(native.attach.mock.invocationCallOrder[0]);
   expect(submit.disabled).toBe(true);
 
-  act(() => receive(complete));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  act(() => {
+    receive(complete);
+  });
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 
   expect(native.stream).toHaveBeenCalledExactlyOnceWith('virtualization', {
     ...request, expectedDescriptor: { ...descriptor(), effect: 'read', streaming: true },
@@ -356,17 +369,19 @@ it('releases the review when the stream listener reports a retired handle', asyn
   const submit = await reviewRead(true);
   fireEvent.click(submit);
   const receive = await listener.promise;
-  act(() => receive({
-    sequence: 2,
-    terminal: true,
-    event: {
-      type: 'unknown',
-      error: {
-        type: 'omniview:resource/partial-result', status: 422, title: 'Action outcome unknown',
-        detail: 'The host can no longer observe the action outcome.',
+  act(() => {
+    receive({
+      sequence: 2,
+      terminal: true,
+      event: {
+        type: 'unknown',
+        error: {
+          type: 'omniview:resource/partial-result', status: 422, title: 'Action outcome unknown',
+          detail: 'The host can no longer observe the action outcome.',
+        },
       },
-    },
-  }));
+    });
+  });
   await screen.findByText('The host can no longer observe the action outcome.');
 
   expect(submit.disabled).toBe(false);
@@ -381,11 +396,15 @@ it('cancels a stream handle arriving after unmount without attaching', async () 
   const { unmount } = render(<ActivityActionSurfaces />);
 
   fireEvent.click(await reviewRead(true));
-  await waitFor(() => expect(native.stream).toHaveBeenCalledOnce());
+  await waitFor(() => {
+    expect(native.stream).toHaveBeenCalledOnce();
+  });
   unmount();
   opening.resolve('late-stream');
 
-  await waitFor(() => expect(native.cancel).toHaveBeenCalledExactlyOnceWith('late-stream'));
+  await waitFor(() => {
+    expect(native.cancel).toHaveBeenCalledExactlyOnceWith('late-stream');
+  });
   expect(native.attach).not.toHaveBeenCalled();
   expect(native.listen).not.toHaveBeenCalled();
   expect(native.start).not.toHaveBeenCalled();
@@ -401,24 +420,30 @@ it('closes a pending stream review on Cancel and releases a handle that arrives 
   expect(screen.queryByRole('dialog')).toBeNull();
   opening.resolve('late-stream');
 
-  await waitFor(() => expect(native.cancel).toHaveBeenCalledExactlyOnceWith('late-stream'));
+  await waitFor(() => {
+    expect(native.cancel).toHaveBeenCalledExactlyOnceWith('late-stream');
+  });
   expect(native.attach).not.toHaveBeenCalled();
   expect(native.start).not.toHaveBeenCalled();
 });
 
 it('unsubscribes and cancels a read stream when it unmounts during attach', async () => {
   const attaching = Promise.withResolvers<ResourceClient.ActionSnapshot>();
-  const cancelAttach = vi.fn(async () => {});
+  const cancelAttach = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
   const unsubscribe = vi.fn();
   native.listen.mockReturnValueOnce(unsubscribe);
   native.attach.mockReturnValueOnce(Object.assign(attaching.promise, { cancel: cancelAttach }));
   const { unmount } = render(<ActivityActionSurfaces />);
 
   fireEvent.click(await reviewRead(true));
-  await waitFor(() => expect(native.attach).toHaveBeenCalledOnce());
+  await waitFor(() => {
+    expect(native.attach).toHaveBeenCalledOnce();
+  });
   unmount();
 
-  await waitFor(() => expect(native.cancel).toHaveBeenCalledExactlyOnceWith('read-stream'));
+  await waitFor(() => {
+    expect(native.cancel).toHaveBeenCalledExactlyOnceWith('read-stream');
+  });
   expect(unsubscribe).toHaveBeenCalledOnce();
   expect(cancelAttach).toHaveBeenCalledOnce();
   expect(native.start).not.toHaveBeenCalled();
