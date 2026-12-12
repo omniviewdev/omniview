@@ -1,8 +1,9 @@
 import type { ComponentType, ReactNode } from 'react';
-import type { IconName, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StatusRefinement, StatusRole, VisualRef } from '@omniviewdev/kit';
+import type { IconName, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StatusRole, VisualRef } from '@omniviewdev/kit';
 import type { ExtensionRootV1, HistoryHostV1, HostRecord, ResourceReference, Value, VisualKey } from '@omniviewdev/runtime/ui/v1';
 import type { DetailPageDefinition, DetailSource, DetailTab, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from '../../page';
 import type { ShellAccent, ShellScopeFace, ShellTreeNode } from '../../shell';
+import type { StatusRefinement } from '@omniviewdev/kit';
 
 // A plugin writes its contribution against this one module: the types of the list page, the detail page, the overview page and the shell it fills in come out of it.
 export type {
