@@ -1,3 +1,4 @@
+import { CancellablePromise } from '@wailsio/runtime/cancellable';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActivityClient } from './client';
 import type {
@@ -87,15 +88,37 @@ describe('activity host bridge', () => {
         },
       },
     };
-    native.invoke.mockResolvedValue(cleanRecord);
-    await activityClient.startResourceAction(request);
-    const [, encoded] = native.invoke.mock.calls[0];
+    native.invoke.mockResolvedValue({ record: wireRecord });
+    const record = await activityClient.startResourceAction(request);
+    const [, , , encoded] = native.invoke.mock.calls[0];
     const decoded = JSON.parse(encoded);
+    expect(native.invoke).toHaveBeenCalledExactlyOnceWith(
+      'github.com/omniviewdev/omniview/backend/pkg/actions.Service.Run',
+      request.pluginID, 'tracked', encoded,
+    );
+    expect(record).toEqual({ ...wireRecord, presentation: cleanRecord.presentation });
+    expect(decoded.pluginID).toBe(request.pluginID);
     expect(decoded.request.input.value.count.value).toBe('18446744073709551615');
     expect(Object.is(decoded.request.input.value.offset.value, -0)).toBe(true);
     expect(decoded.presentation.progress.current).toBe('9007199254740993');
     expect(decoded.request.expectedDescriptor.effect).toBe('write');
     expect(encoded).toContain('"maximum":18446744073709551615');
+  });
+
+  it('cancels the host call while waiting for a tracked run', async () => {
+    const reply = CancellablePromise.withResolvers<{ record: ActivityRecord }>();
+    const cancelNative = vi.fn();
+    reply.oncancelled = cancelNative;
+    native.invoke.mockReturnValue(reply.promise);
+
+    const pending = activityClient.startResourceAction({
+      pluginID: 'p', request: proposal, presentation: { title: 'Resize' },
+    });
+    const reason = new DOMException('Review closed', 'AbortError');
+    const stopped = expect(pending).rejects.toMatchObject({ name: 'CancelError', cause: reason });
+    await pending.cancel(reason);
+    await stopped;
+    expect(cancelNative).toHaveBeenCalledExactlyOnceWith(reason);
   });
 
   it('shares an early producer capability with hydration and retains it across observer remounts', async () => {

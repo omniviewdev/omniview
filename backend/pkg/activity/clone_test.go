@@ -51,13 +51,18 @@ func TestChangeCloneIsolatesRecordsAndTombstones(t *testing.T) {
 			}},
 		},
 	}
-	change := sdk.Change{Records: []sdk.Record{original, {ID: "second", Task: &sdk.Task{State: "paused"}}}, RemovedIDs: []string{"removed"}}
-	cloned := cloneChange(change)
+	records := []*storedRecord{
+		{Record: original, Owner: "native:alpha", Actor: &storedActor{Kind: actorYou, SessionID: ""}},
+		{Record: sdk.Record{ID: "second", Task: &sdk.Task{State: "paused"}}, Owner: "native:alpha", Actor: nil},
+	}
+	removed := []string{"removed"}
+	cloned := viewChange(3, records, removed)
 	cloned.RemovedIDs[0] = "overwritten"
 	cloned.Records[1].ID = "overwritten"
 	cloned.Records[1].Task.State = "succeeded"
 	recordClone := cloned.Records[0]
 	recordClone.Task.State = "failed"
+	recordClone.Actor.Kind = "agent"
 	recordClone.Action.ID = "different"
 	recordClone.Data.Map["value"].List[0].String = "after"
 	recordClone.Presentation.Progress.Current = "99"
@@ -87,7 +92,10 @@ func TestChangeCloneIsolatesRecordsAndTombstones(t *testing.T) {
 	if original.Action.ID != "restart" || original.Data.Map["value"].List[0].String != "original" {
 		t.Fatal("change clone shared action metadata or typed data")
 	}
-	if change.Records[1].ID != "second" || change.Records[1].Task.State != "paused" || change.RemovedIDs[0] != "removed" {
+	if records[1].Record.ID != "second" || records[1].Record.Task.State != "paused" || removed[0] != "removed" {
 		t.Fatal("change clone shared later records or tombstones")
+	}
+	if records[0].Actor.Kind != actorYou {
+		t.Fatal("change clone shared actor")
 	}
 }

@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -57,6 +58,13 @@ func validateHostActionRequest(request resourcev2.ActionRequest) error {
 }
 
 func (h *Hub) GetActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
+	list, _, err := h.ObserveActions(ctx, pluginID, route, typ)
+	return list, err
+}
+
+// ObserveActions retains exact descriptor continuity for a native discovery
+// consumer. The token cannot authorize dispatch or cross the Wails surface.
+func (h *Hub) ObserveActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, ActionObservation, error) {
 	ctx, end := startOperation(ctx, "resource.GetActions",
 		attribute.String("plugin_id", pluginID),
 		attribute.String("connection_id", route.Connection),
@@ -69,31 +77,33 @@ func (h *Hub) GetActions(ctx context.Context, pluginID string, route resourcev2.
 	target := referenceTarget(pluginID, route, reference)
 	ctx, err = h.host.Admit(ctx, "resource.GetActions", target)
 	if err != nil {
-		return nil, err
+		return nil, ActionObservation{}, err
 	}
 	var list []sdkaction.Descriptor
+	var observation ActionObservation
 	func() {
 		defer h.host.Finish(ctx, &err)
-		list, err = h.discoverActions(ctx, pluginID, route, typ)
+		list, observation, err = h.discoverActions(ctx, pluginID, route, typ)
 	}()
-	return list, err
+	return list, observation, err
 }
 
-func (h *Hub) discoverActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
+func (h *Hub) discoverActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, ActionObservation, error) {
 	if typ == "" {
-		return nil, resourcev2.NewError("UNSUPPORTED", "This operation requires a resource type.")
+		return nil, ActionObservation{}, resourcev2.NewError("UNSUPPORTED", "This operation requires a resource type.")
 	}
 	source, cleanup, err := h.host.Acquire(ctx, pluginID, route)
 	if err != nil {
-		return nil, err
+		return nil, ActionObservation{}, err
 	}
 	defer cleanup()
-	return h.registry.List(source.Context, source, pluginID, route, typ)
+	return h.registry.list(source.Context, source, pluginID, route, typ)
 }
 
 type preparedAction struct {
 	Plan
-	source Source
+	source  Source
+	consent *pendingConsent
 }
 
 func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.ActionRequest, streaming *bool) (preparedAction, func(), error) {
@@ -109,7 +119,50 @@ func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.A
 		cleanup()
 		return preparedAction{}, nil, err
 	}
-	return preparedAction{Plan: plan, source: source}, cleanup, nil
+	return preparedAction{Plan: plan, source: source, consent: nil}, cleanup, nil
+}
+
+// Cache expiry is not a change in the approved evidence. Refresh only on the
+// same acquired source and retain the exact descriptor pin.
+func (h *Hub) refreshApprovedAction(ctx context.Context, pluginID string, action *preparedAction, stamp Stamp) error {
+	approved := action.observation
+	if err := approved.checkAgainst(approved, action.Request.Action); err != nil {
+		return err
+	}
+	if err := checkApprovalStamp(ctx, action.source, stamp); err != nil {
+		return err
+	}
+	if err := h.checkStart(ctx, pluginID, *action); !errors.Is(err, errRegistryExpired) {
+		if err == nil {
+			action.requireObservation(approved)
+		}
+		return err
+	}
+	streaming := action.Request.ExpectedDescriptor.Streaming
+	plan, err := h.registry.Resolve(WithActionObservation(ctx, approved), action.source, pluginID, action.Request, &streaming)
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(plan.Type, action.Type) || plan.PreparedActions != action.PreparedActions ||
+		plan.ActionCancellation != action.ActionCancellation {
+		return errRegistryChanged
+	}
+	if err = checkApprovalStamp(ctx, action.source, stamp); err != nil {
+		return err
+	}
+	action.Plan = plan
+	return h.checkStart(ctx, pluginID, *action)
+}
+
+func checkApprovalStamp(ctx context.Context, source Source, expected Stamp) error {
+	stamp, err := sourceStamp(ctx, source)
+	if err != nil {
+		return err
+	}
+	if stamp != expected {
+		return errRegistryChanged
+	}
+	return nil
 }
 
 // revalidate admits ordinary providers against fresh native evidence. Their
@@ -147,7 +200,9 @@ func (a preparedAction) revalidate(ctx context.Context) (retErr error) {
 	if !ok {
 		return actionRegistryUnsupported()
 	}
-	list, _, err := loadActionDescriptors(ctx, a.source, provider, route, typ, catalog)
+	key := a.observation.key
+	key.stamp = catalog.Stamp
+	list, _, err := a.observation.registry.observeDescriptors(ctx, a.source, provider, key, catalog)
 	if err != nil {
 		return err
 	}

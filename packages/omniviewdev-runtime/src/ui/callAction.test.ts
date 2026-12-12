@@ -1,5 +1,6 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { CancellablePromise } from '@wailsio/runtime/cancellable';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityActionsContext, NotificationCountContext } from '../activity/context';
@@ -15,7 +16,7 @@ import { setFrontendSpanRecorder } from '../telemetry/frontendSpans';
 import { callAction } from './callAction';
 
 const transport = vi.hoisted(() => ({
-  call: vi.fn<(method: string, plugin: string, payload: string) => unknown>(),
+  call: vi.fn<(method: string, plugin: string, lane: 'unary', payload: string) => unknown>(),
   check: vi.fn(),
   start: vi.fn(),
   stop: vi.fn(),
@@ -58,7 +59,7 @@ vi.mock('../eventsReconnect', () => ({
 // A call that runs one action of a plugin and hands its value to the page that asked, and to nothing else. The value is what a page reveals or what it submitted: the two sentinels
 // stand for a stored secret that the plugin answers and for a credential that the page sends, and neither may be found anywhere but where its owner put it.
 const pluginID = 'inventory/plugin';
-const service = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper';
+const run = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service.Run';
 const SENT = 'sent-credential-4c1f7a9e';
 const ANSWERED = 'answered-secret-b2d8e350';
 
@@ -73,6 +74,7 @@ const request: ActionRequest = {
   },
 };
 const answer: Value = { kind: 'map', value: { key: text('password'), size: { kind: 'int64', value: '12' }, encoding: text('base64'), value: text(ANSWERED) } };
+const answerReply = { value: answer };
 
 const denied = {
   type: ErrorTypes.RESOURCE_FORBIDDEN, title: 'Access denied', status: 403, code: 'FORBIDDEN',
@@ -80,11 +82,11 @@ const denied = {
 };
 const refused = (detail: string) => new Error(JSON.stringify({ ...denied, code: 'INVALID_REQUEST', detail }));
 
-/** What Wails hands back for a call in flight: a promise that can be cancelled. */
 function inFlight() {
-  const { promise, resolve } = Promise.withResolvers<Value>();
-  const cancel = vi.fn(async () => Promise.resolve());
-  return { call: Object.assign(promise, { cancel }), resolve, cancel };
+  const reply = CancellablePromise.withResolvers<{ value: Value }>();
+  const cancel = vi.fn();
+  reply.oncancelled = cancel;
+  return { call: reply.promise, resolve: (value: Value) => reply.resolve({ value }), cancel };
 }
 function emitConnectionStatus(status: string, sender?: string) {
   transport.listeners.get('connection/status')?.({
@@ -105,7 +107,7 @@ const settle = async () => {
 
 /** Leave a current connection snapshot behind, still tracked through lifecycle events during the linger. */
 async function warmConnection() {
-  transport.call.mockResolvedValueOnce(answer);
+  transport.call.mockResolvedValueOnce(answerReply);
   await callAction({ pluginID, request });
   transport.call.mockClear();
   transport.check.mockClear();
@@ -114,7 +116,7 @@ async function warmConnection() {
 function sentAt(index = 0): unknown {
   const call = transport.call.mock.calls[index];
   if (call === undefined) throw new Error(`The host was asked ${String(transport.call.mock.calls.length)} times, not ${String(index + 1)}.`);
-  return JSON.parse(call[2]);
+  return JSON.parse(call[3]);
 }
 /** Everything an error shows to a reader or to a log: its name, words and stack, every member it has, and what its cause chain holds. */
 function everythingOf(error: unknown, seen = new Set<unknown>()): string {
@@ -183,14 +185,13 @@ afterEach(() => {
 });
 
 describe('callAction', () => {
-  it('asks the host once, through its finite Action call, and answers the value as it came', async () => {
-    transport.call.mockResolvedValueOnce(answer);
+  it('asks the host once in the unary lane and answers the value as it came', async () => {
+    transport.call.mockResolvedValueOnce(answerReply);
 
     const value = await callAction({ pluginID, request });
 
     expect(value).toBe(answer);
-    expect(transport.call).toHaveBeenCalledOnce();
-    expect(transport.call.mock.calls[0]?.slice(0, 2)).toEqual([`${service}.Action`, pluginID]);
+    expect(transport.call).toHaveBeenCalledExactlyOnceWith(run, pluginID, 'unary', expect.any(String));
     // Exactly what the page asked: the options that are the call's own never travel in the request.
     expect(sentAt()).toEqual(request);
     expect(transport.check).toHaveBeenCalledExactlyOnceWith(pluginID, 'east/β');
@@ -198,7 +199,7 @@ describe('callAction', () => {
   });
 
   it('runs a type-scoped action as well as an instance-scoped one', async () => {
-    transport.call.mockResolvedValueOnce(answer);
+    transport.call.mockResolvedValueOnce(answerReply);
     const { reference: _instance, ...common } = request;
     const typeScoped: ActionRequest = { ...common, typeTarget: { provider: 'inventory.provider', authority: 'host-authority', type: 'widgets/v2', scope: [] } };
 
@@ -209,7 +210,7 @@ describe('callAction', () => {
 
   it('keeps no copy: each call asks the host again and answers its own value', async () => {
     const newer: Value = { kind: 'map', value: { value: text('a-newer-value') } };
-    transport.call.mockResolvedValueOnce(answer).mockResolvedValueOnce(newer);
+    transport.call.mockResolvedValueOnce(answerReply).mockResolvedValueOnce({ value: newer });
 
     const first = await callAction({ pluginID, request });
     const next = await callAction({ pluginID, request });
@@ -218,14 +219,14 @@ describe('callAction', () => {
     expect(transport.call).toHaveBeenCalledTimes(2);
 
     // Two presses at once are two calls: a value is never handed from one caller's call to another's.
-    transport.call.mockReset().mockResolvedValueOnce(answer).mockResolvedValueOnce(newer);
+    transport.call.mockReset().mockResolvedValueOnce(answerReply).mockResolvedValueOnce({ value: newer });
     expect(await Promise.all([callAction({ pluginID, request }), callAction({ pluginID, request })])).toEqual([answer, newer]);
     expect(transport.call).toHaveBeenCalledTimes(2);
   });
 
   it('does not check a fresh connected snapshot while its lifecycle events are still observed', async () => {
     await warmConnection();
-    transport.call.mockResolvedValueOnce(answer);
+    transport.call.mockResolvedValueOnce(answerReply);
 
     expect(await callAction({ pluginID, request })).toBe(answer);
     expect(transport.call).toHaveBeenCalledOnce();
@@ -236,7 +237,7 @@ describe('callAction', () => {
   it('requires an observed open socket to reuse readiness in a browser', async () => {
     transport.desktop = false;
     await warmConnection();
-    transport.call.mockResolvedValue(answer);
+    transport.call.mockResolvedValue(answerReply);
 
     expect(await callAction({ pluginID, request })).toBe(answer);
     expect(transport.check).toHaveBeenCalledTimes(1);
@@ -252,7 +253,7 @@ describe('callAction', () => {
     transport.desktop = false;
     emitEventsLink('up');
     await warmConnection();
-    transport.call.mockResolvedValue(answer);
+    transport.call.mockResolvedValue(answerReply);
 
     emitEventsLink('down');
     expect(await callAction({ pluginID, request })).toBe(answer);
@@ -288,7 +289,7 @@ describe('callAction', () => {
       checking.resolve();
       return checked.promise;
     });
-    transport.call.mockResolvedValueOnce(answer);
+    transport.call.mockResolvedValueOnce(answerReply);
     const unsubscribe = connectionReadinessStore(pluginID, request.route.connection).subscribe(() => {});
     try {
       await checking.promise;
@@ -339,7 +340,7 @@ describe('callAction', () => {
   it('sends the request to the connection it checked, whatever the caller does to its object while it waits', async () => {
     const checking = Promise.withResolvers<void>();
     transport.check.mockImplementationOnce(async () => checking.promise.then(() => ({ status: 'CONNECTED' })));
-    transport.call.mockResolvedValueOnce(answer);
+    transport.call.mockResolvedValueOnce(answerReply);
     const mine = structuredClone(request);
 
     const pending = callAction({ pluginID, request: mine });
@@ -416,7 +417,7 @@ describe('callAction', () => {
   it.each(['connection change', 'event gap'])('drops a value that arrives after a %s', async (change) => {
     await warmConnection();
     const sent = Promise.withResolvers<void>();
-    const reply = Promise.withResolvers<Value>();
+    const reply = Promise.withResolvers<{ value: Value }>();
     transport.call.mockImplementationOnce(() => {
       sent.resolve();
       return reply.promise;
@@ -430,8 +431,7 @@ describe('callAction', () => {
       emitConnectionStatus('DISCONNECTED');
       emitConnectionStatus('CONNECTED');
     }
-    reply.resolve(answer);
-
+    reply.resolve(answerReply);
     const error = await failureOf(pending);
     expect(error).toMatchObject({ code: 'RESET_REQUIRED', title: 'Connection changed' });
     expect(everythingOf(error)).not.toContain(ANSWERED);
@@ -568,7 +568,7 @@ describe('callAction', () => {
     it('control: the hook of the main entry keeps the result in the query client, invalidates every resource query and tells the notification centre what failed', async () => {
       const surfaced = surface();
       const { result, unmount } = renderHook(() => useExecuteAction({ pluginID }), { wrapper: surfaced.wrapper });
-      transport.call.mockResolvedValueOnce(answer).mockRejectedValueOnce(refused(`refused ${ANSWERED}`));
+      transport.call.mockResolvedValueOnce(answerReply).mockRejectedValueOnce(refused(`refused ${ANSWERED}`));
 
       await act(async () => { await result.current.executeAction(request); });
       await act(async () => { await result.current.executeAction(request).catch(() => undefined); });
@@ -582,7 +582,7 @@ describe('callAction', () => {
     it('puts nothing in a query client, invalidates nothing and tells the notification centre nothing, on success or on failure', async () => {
       const surfaced = surface();
       renderHook(() => undefined, { wrapper: surfaced.wrapper });
-      transport.call.mockResolvedValueOnce(answer).mockRejectedValueOnce(refused('The key is not in the record.'));
+      transport.call.mockResolvedValueOnce(answerReply).mockRejectedValueOnce(refused('The key is not in the record.'));
 
       expect(await callAction({ pluginID, request })).toBe(answer);
       await failureOf(callAction({ pluginID, request }));
@@ -592,13 +592,13 @@ describe('callAction', () => {
     });
 
     it('does not start activity, notify, emit events, or connect from the caller', async () => {
-      transport.call.mockResolvedValueOnce(answer).mockRejectedValueOnce(new Error(JSON.stringify(denied)));
+      transport.call.mockResolvedValueOnce(answerReply).mockRejectedValueOnce(new Error(JSON.stringify(denied)));
 
       await callAction({ pluginID, request });
       await failureOf(callAction({ pluginID, request }));
 
-      // The host owns activity policy for Action. The runtime makes no separate activity call or event.
-      expect(transport.call.mock.calls.map(([method]) => method)).toEqual([`${service}.Action`, `${service}.Action`]);
+      // The host owns activity policy for actions. The runtime makes no separate activity call or event.
+      expect(transport.call.mock.calls.map(([method]) => method)).toEqual([run, run]);
       expect(transport.emit).not.toHaveBeenCalled();
       expect(transport.start).not.toHaveBeenCalled();
     });
@@ -606,7 +606,7 @@ describe('callAction', () => {
     it('records a span of the call with no member of the request or of the answer, and writes no log line and no stored copy', async () => {
       const surfaced = surface();
       const logs = consoles.map((name) => vi.spyOn(console, name).mockImplementation(() => undefined));
-      transport.call.mockResolvedValueOnce(answer).mockRejectedValueOnce(new Error(`write failed near ${SENT}`));
+      transport.call.mockResolvedValueOnce(answerReply).mockRejectedValueOnce(new Error(`write failed near ${SENT}`));
 
       await callAction({ pluginID, request });
       await failureOf(callAction({ pluginID, request }));

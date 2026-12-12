@@ -420,7 +420,7 @@ describe('confirmed resource deletion in the window', () => {
     fireEvent.contextMenu(screen.getByRole('row', { name: /alpha/ }), { button: 2, clientX: 40, clientY: 60 });
     await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
 
-    const dialog = screen.getByRole('dialog', { name: 'Delete Widget?', description: /North lab/ });
+    const dialog = screen.getByRole('dialog', { name: 'Review deletion of Widget', description: /North lab/ });
     const targets = within(dialog).getByRole('list', { name: 'Resources to delete' });
     const target = within(targets).getByRole('listitem');
     expect(within(target).getByText('alpha')).toBeVisible();
@@ -459,7 +459,7 @@ describe('confirmed resource deletion in the window', () => {
 
     const opener = screen.getByRole('button', { name: 'Review deletion' });
     await user.click(opener);
-    const dialog = screen.getByRole('dialog', { name: `Delete ${count} resources?`, description: /North lab/ });
+    const dialog = screen.getByRole('dialog', { name: `Review deletion of ${count} resources`, description: /North lab/ });
     const review = within(dialog).getByRole('region', { name: 'Review resources to delete' });
     const list = within(review).getByRole('list', { name: 'Resources to delete' });
     const rows = within(list).getAllByRole('listitem');
@@ -492,7 +492,7 @@ describe('confirmed resource deletion in the window', () => {
       return [
         { target: targets[0], status: 'accepted', reference: targets[0].reference },
         { target: targets[1], status: 'uncertain', error: { type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, code: 'FORBIDDEN', detail: 'You don’t have permission to delete this resource.', requestId: 'request-2' } },
-        { target: targets[2], status: 'failed', error: { type: 'omniview:resource/reset-required', title: 'Connection changed', status: 409, detail: 'The request was not sent.' } },
+        { target: targets[2], status: 'failed', error: { type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, code: 'FORBIDDEN', detail: 'The operation is not permitted.', notDispatched: true } },
       ];
     });
     await user.click(selected('alpha'));
@@ -500,11 +500,11 @@ describe('confirmed resource deletion in the window', () => {
     await user.click(selected('gamma'));
     const trigger = bulk();
     await user.click(trigger);
-    const dialog = screen.getByRole('dialog', { name: 'Delete 3 resources?' });
+    const dialog = screen.getByRole('dialog', { name: 'Review deletion of 3 resources' });
     const items = within(within(dialog).getByRole('list', { name: 'Resources to delete' })).getAllByRole('listitem');
     expect(items.map(item => within(item).getByText(/^(alpha|beta|gamma)$/).textContent)).toEqual(['alpha', 'beta', 'gamma']);
     expect(execute).not.toHaveBeenCalled();
-    const confirm = inDialog().getByRole('button', { name: 'Delete' });
+    const confirm = inDialog().getByRole('button', { name: 'Continue to approval' });
     await user.click(confirm);
     expect(confirm).toHaveAttribute('aria-busy', 'true');
     fireEvent.click(confirm);
@@ -532,11 +532,11 @@ describe('confirmed resource deletion in the window', () => {
     expect(second).toHaveTextContent('Request ID: request-2');
     expect(third).toHaveTextContent('gamma');
     expect(third).toHaveTextContent('Not sent');
-    expect(third).toHaveTextContent('Connection changed');
-    expect(third).toHaveTextContent('The request was not sent.');
+    expect(third).toHaveTextContent('Access denied');
+    expect(third).toHaveTextContent('The operation is not permitted.');
     const done = within(results).getByRole('button', { name: 'Done' });
     expect(done).toHaveFocus();
-    expect(within(results).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    expect(within(results).queryByRole('button', { name: 'Continue to approval' })).not.toBeInTheDocument();
     await user.click(done);
     expect(trigger).toHaveFocus();
     expect(selected('alpha')).not.toBeChecked();
@@ -555,7 +555,7 @@ describe('confirmed resource deletion in the window', () => {
     act(() => {
       deleteFromList(rowTarget('alpha', 'first-alpha'));
     });
-    await user.click(inDialog().getByRole('button', { name: 'Delete' }));
+    await user.click(inDialog().getByRole('button', { name: 'Continue to approval' }));
 
     expect(checkbox).toBeChecked();
     expect(bulk()).toHaveAttribute('aria-disabled', 'true');
@@ -591,7 +591,7 @@ describe('confirmed resource deletion in the window', () => {
 
     await user.click(selected('alpha'));
     await user.click(bulk());
-    expect(screen.getByRole('dialog', { name: 'Delete 2 resources?' })).toBeVisible();
+    expect(screen.getByRole('dialog', { name: 'Review deletion of 2 resources' })).toBeVisible();
   });
 
   it('does not use an opaque witness as a receipt key', async () => {
@@ -604,7 +604,7 @@ describe('confirmed resource deletion in the window', () => {
     act(() => {
       deleteFromList(unrelated);
     });
-    await user.click(inDialog().getByRole('button', { name: 'Delete' }));
+    await user.click(inDialog().getByRole('button', { name: 'Continue to approval' }));
 
     await user.click(bulk());
     expect(inDialog().getByText('alpha')).toBeVisible();
@@ -659,8 +659,8 @@ describe('confirmed resource deletion in the window', () => {
       await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
     }
 
-    const dialog = screen.getByRole('dialog', { name: 'Delete Widget?' });
-    const confirm = within(dialog).getByRole('button', { name: 'Delete' });
+    const dialog = screen.getByRole('dialog', { name: 'Review deletion of Widget' });
+    const confirm = within(dialog).getByRole('button', { name: 'Continue to approval' });
     act(() => {
       rows.set([{ ...ALPHA, incarnation: 'replacement' }, BETA]);
     });
@@ -679,7 +679,7 @@ describe('confirmed resource deletion in the window', () => {
       deleteFromList(rowTarget(GAMMA.name, GAMMA.incarnation));
     });
 
-    const confirm = inDialog().getByRole('button', { name: 'Delete' });
+    const confirm = inDialog().getByRole('button', { name: 'Continue to approval' });
     act(() => {
       rows.set([ALPHA, BETA, { ...GAMMA, revision: '8' }]);
     });
@@ -699,7 +699,7 @@ describe('confirmed resource deletion in the window', () => {
     await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
     await user.click(selected('beta'));
     await user.click(bulk());
-    const confirm = inDialog().getByRole('button', { name: 'Delete' });
+    const confirm = inDialog().getByRole('button', { name: 'Continue to approval' });
 
     act(() => {
       rows.set(latest);
@@ -715,7 +715,7 @@ describe('confirmed resource deletion in the window', () => {
     execute.mockImplementationOnce(async ({ targets }) => targets.map(target => ({ target, status: 'accepted', reference: target.reference })));
     await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
     await user.click(bulk());
-    const confirm = inDialog().getByRole('button', { name: 'Delete' });
+    const confirm = inDialog().getByRole('button', { name: 'Continue to approval' });
 
     act(() => {
       rows.set([ALPHA, { ...BETA, revision: '8' }]);
@@ -734,7 +734,7 @@ describe('confirmed resource deletion in the window', () => {
       rows.set([{ ...ALPHA, revision: '8' }, BETA]);
     });
     await user.click(bulk());
-    await user.click(inDialog().getByRole('button', { name: 'Delete' }));
+    await user.click(inDialog().getByRole('button', { name: 'Continue to approval' }));
     expect(execute).toHaveBeenCalledExactlyOnceWith({ pluginID: 'acme', route: { connection: 'north' }, targets: [
       expect.objectContaining({ reference: rowTarget('alpha', 'first-alpha').reference, expectedRevision: '8' }),
     ] });
@@ -767,12 +767,12 @@ describe('confirmed resource deletion in the window', () => {
       act(() => deleteFromList(rowTarget(ALPHA.name, ALPHA.incarnation)));
     }
 
-    const confirm = within(screen.getByRole('dialog', { name: 'Delete Widget?' })).getByRole('button', { name: 'Delete' });
+    const confirm = within(screen.getByRole('dialog', { name: 'Review deletion of Widget' })).getByRole('button', { name: 'Continue to approval' });
     mode = revoked;
     fireEvent.click(confirm);
 
     expect(execute).not.toHaveBeenCalled();
-    expect(screen.queryByRole('dialog', { name: 'Delete Widget?' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Review deletion of Widget' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Remove unavailable key from Labels' })).toBeVisible();
   });
 
@@ -784,13 +784,13 @@ describe('confirmed resource deletion in the window', () => {
     const { user } = scenario(route('widgets'), [ALPHA, BETA], { filters: { useFiltering: filtering.useValue } });
     await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
     await user.click(bulk());
-    expect(within(screen.getByRole('dialog', { name: 'Delete Widget?' })).getByText('Bay 2')).toBeVisible();
+    expect(within(screen.getByRole('dialog', { name: 'Review deletion of Widget' })).getByText('Bay 2')).toBeVisible();
 
     act(() => {
       filtering.set(next);
     });
 
-    expect(screen.queryByRole('dialog', { name: 'Delete Widget?' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Review deletion of Widget' })).toBeNull();
     expect(execute).not.toHaveBeenCalled();
   });
 
@@ -806,7 +806,7 @@ describe('confirmed resource deletion in the window', () => {
     });
     await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
     await user.click(bulk());
-    await user.click(inDialog().getByRole('button', { name: 'Delete' }));
+    await user.click(inDialog().getByRole('button', { name: 'Continue to approval' }));
     expect(execute).toHaveBeenCalledOnce();
 
     act(() => {
@@ -847,7 +847,7 @@ describe('confirmed resource deletion in the window', () => {
       expect(inDialog().getByText('item-50')).toBeVisible();
     } else {
       await user.click(bulk());
-      expect(screen.getByRole('dialog', { name: 'Delete 50 resources?' })).toBeVisible();
+      expect(screen.getByRole('dialog', { name: 'Review deletion of 50 resources' })).toBeVisible();
       expect(resolveDelete.mock.calls.length).toBeLessThanOrEqual(100);
     }
 
@@ -871,7 +871,7 @@ describe('confirmed resource deletion in the window', () => {
     execute.mockImplementationOnce(async ({ targets }) => targets.map(target => ({ target, status: 'accepted', reference: target.reference })));
     const trigger = await screen.findByRole('button', { name: 'Delete' });
     await user.click(trigger);
-    await user.click(inDialog().getByRole('button', { name: 'Delete' }));
+    await user.click(inDialog().getByRole('button', { name: 'Continue to approval' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByText('Observed first-alpha')).toBeVisible();
     const main = within(screen.getByRole('main'));
@@ -904,7 +904,7 @@ describe('confirmed resource deletion in the window', () => {
       target, status: 'accepted', reference: { ...target.reference, incarnation: 'first-alpha' },
     })));
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
-    await user.click(inDialog().getByRole('button', { name: 'Delete' }));
+    await user.click(inDialog().getByRole('button', { name: 'Continue to approval' }));
     const main = within(screen.getByRole('main'));
     expect(main.getByText('Deletion requested')).toBeVisible();
     await user.click(main.getByRole('button', { name: 'Delete' }));
@@ -924,7 +924,7 @@ describe('confirmed resource deletion in the window', () => {
     expect(main.getByText('Observed replacement')).toBeVisible();
     expect(main.queryByText('Deletion requested')).not.toBeInTheDocument();
     await user.click(main.getByRole('button', { name: 'Delete' }));
-    expect(screen.getByRole('dialog', { name: 'Delete Widget?' })).toBeVisible();
+    expect(screen.getByRole('dialog', { name: 'Review deletion of Widget' })).toBeVisible();
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
@@ -936,7 +936,7 @@ describe('confirmed resource deletion in the window', () => {
       return targets.map(target => ({ target, status: 'accepted', reference: target.reference }));
     });
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
-    await user.click(inDialog().getByRole('button', { name: 'Delete' }));
+    await user.click(inDialog().getByRole('button', { name: 'Continue to approval' }));
     open(route('gadgets'));
     const heading = await screen.findByRole('heading', { name: 'Gadgets' });
 
@@ -951,7 +951,7 @@ describe('confirmed resource deletion in the window', () => {
   it('withdraws an unconfirmed question when its tab leaves the screen', async () => {
     const { user, open } = scenario(route('widget', { name: 'alpha' }));
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
-    const confirm = inDialog().getByRole('button', { name: 'Delete' });
+    const confirm = inDialog().getByRole('button', { name: 'Continue to approval' });
     open(route('gadgets'));
     expect(await screen.findByRole('heading', { name: 'Gadgets' })).toBeVisible();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

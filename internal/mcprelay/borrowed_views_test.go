@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -28,7 +29,7 @@ func TestBorrowedPolicyAndToolViewsUseConsumerScope(t *testing.T) {
 		}
 		return []sdktypes.Connection{{ID: "prod", Name: "Production"}}, nil
 	}
-	service := &ServiceWrapper{Relay: relay}
+	service := &ServiceWrapper{Relay: relay, Windows: invocation.AuthenticatedWindows{}}
 	views, err := service.ListTools(Scope{PluginID: "flux", ConnectionID: "prod"})
 	require.NoError(t, err)
 	require.Len(t, views, 1)
@@ -52,7 +53,7 @@ func TestUnavailableBorrowedOwnerDoesNotBreakOtherSettings(t *testing.T) {
 	relay := &Relay{cfg: cfg, catalog: catalog, connections: connections, registered: map[string]bool{}, borrowedConnections: func(context.Context, string, string, bool) ([]sdktypes.Connection, error) {
 		return nil, errors.New("owner unavailable")
 	}}
-	service := &ServiceWrapper{Relay: relay}
+	service := &ServiceWrapper{Relay: relay, Windows: invocation.AuthenticatedWindows{}}
 	views, err := service.ListTools(Scope{})
 	require.NoError(t, err)
 	require.NotEmpty(t, views)

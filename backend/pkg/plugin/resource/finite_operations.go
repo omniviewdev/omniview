@@ -2,10 +2,15 @@ package resource
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"slices"
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/telemetry"
@@ -106,6 +111,11 @@ func (c *controller) admitOperationCatalog(ctx context.Context, pluginID string,
 }
 
 func (c *controller) admitFetchedOperationCatalog(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, catalog resourcev2.Catalog, authority, canonicalProvider string, request any, expectedCatalog *observedSearchCatalog) (context.Context, resourcev2.ResourceType, error) {
+	expected := catalogBindingExpectation{revision: expectedCatalog, authorityChanges: nil, input: nil}
+	return c.admitBoundOperationCatalog(ctx, pluginID, generation, route, catalog, authority, canonicalProvider, request, expected, nil)
+}
+
+func (c *controller) admitBoundOperationCatalog(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, catalog resourcev2.Catalog, authority, canonicalProvider string, request any, expected catalogBindingExpectation, stamp *actions.Stamp) (context.Context, resourcev2.ResourceType, error) {
 	if err := resourcev2.ValidateCatalog(catalog); err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
@@ -117,7 +127,7 @@ func (c *controller) admitFetchedOperationCatalog(ctx context.Context, pluginID 
 	}
 	// A changed catalog need not support the old plan's operation. Observe
 	// it under the plan's stamp, then require replanning instead of dispatch.
-	changed := expectedCatalog != nil && catalog.Revision != expectedCatalog.revision
+	changed := expected.revision != nil && catalog.Revision != expected.revision.revision
 	var descriptor resourcev2.ResourceType
 	if !changed {
 		var err error
@@ -126,7 +136,8 @@ func (c *controller) admitFetchedOperationCatalog(ctx context.Context, pluginID 
 			return ctx, resourcev2.ResourceType{}, err
 		}
 	}
-	authorities, err := c.resolveCatalogAuthoritySet(ctx, pluginID, route, catalog, captureCatalogAdmission(ctx, generation), expectedCatalog)
+	admission := captureCatalogAdmission(ctx, generation)
+	authorities, err := c.resolveCatalogAuthoritySetWithProof(ctx, pluginID, route, catalog, admission, expected)
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
@@ -138,6 +149,9 @@ func (c *controller) admitFetchedOperationCatalog(ctx context.Context, pluginID 
 	}
 	if authorities.byType[descriptor.Type].Authority != authority {
 		return ctx, resourcev2.ResourceType{}, resourcev2.NewError("RESET_REQUIRED", "Request authority is not current for this route.")
+	}
+	if stamp != nil {
+		*stamp = admission.actionStamp(authorities.stamp, authorities.binding, authorities.authorityChanges)
 	}
 	return resourcev2.WithCatalogRevision(ctx, catalog.Revision), descriptor, nil
 }
@@ -533,6 +547,9 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 	ctx = telemetry.WithPlugin(ctx, pluginID)
 	op := telemetry.BeginOperation(ctx, "resource", "mutate")
 	defer func() { op.End(retErr) }()
+	var sent bool
+	var consent *actions.DeleteConsent
+	defer func() { finishMutation(retErr, sent, consent) }()
 	target := referenceTarget(pluginID, request.Route, request.Reference)
 	target.Action = request.Operation
 	ctx, err := c.admit(ctx, "resource.Mutate", target)
@@ -552,10 +569,30 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 	if !ok {
 		return _result, resourcev2.NewError("UNSUPPORTED", "Mutation is not supported.")
 	}
-	ctx, descriptor, err := c.admitOperationCatalog(ctx, pluginID, provider, generation, request.Route, request.Reference.Address.Authority, request.Reference.Address.Provider, request)
+	invoked, _ := invocation.FromContext(ctx)
+	human := invoked.Principal().Origin() == invocation.TrustedUI
+	needsConsent := human && actions.MutationRequiresConfirmation(request.Operation)
+	source := actionCatalogSource{ctrl: c, plugin: pluginID, route: request.Route, provider: provider, admission: captureCatalogAdmission(ctx, generation)}
+	var stamp actions.Stamp
+	var proof *actions.Stamp
+	if needsConsent {
+		proof = &stamp
+	}
+	ctx, descriptor, err := c.admitMutation(ctx, source, request, proof)
 	if err != nil {
 		return _result, err
 	}
+
+	if needsConsent {
+		request, descriptor, consent, err = c.confirmDelete(ctx, source, stamp, request, descriptor)
+		if err != nil {
+			return _result, err
+		}
+	}
+	if err = c.commitMutation(ctx, source, proof, human, consent); err != nil {
+		return _result, err
+	}
+	sent = true
 	record, err := mutator.Mutate(ctx, request)
 	if err != nil {
 		return _result, err
@@ -571,4 +608,126 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 	// Plugin facts reach windows as visuals through views, never as record content.
 	record.Derived = nil
 	return record, nil
+}
+
+func finishMutation(err error, sent bool, consent *actions.DeleteConsent) {
+	// Called after finishResource: only the native dispatch gate, not any
+	// provider field, can tell us that the mutation was never attempted.
+	var problem *apperror.AppError
+	if errors.As(err, &problem) {
+		problem.NotDispatched = !sent
+		if sent {
+			problem.Err = actions.MarkOutcomeUnknown(problem.Err)
+		}
+	}
+	if consent != nil {
+		consent.Finish(err, sent)
+	}
+}
+
+func mutationCatalogExpectation(ctx context.Context, source actionCatalogSource) (catalogBindingExpectation, error) {
+	observed, ok := ctx.Value(observationKey{}).(Observation)
+	var none catalogBindingExpectation
+	if !ok {
+		return none, nil
+	}
+	if observed.discovery == nil || observed.discovery.controller != source.ctrl {
+		return none, errAdvertisedCatalogChanged
+	}
+	if _, err := source.stamp(ctx); err != nil {
+		return none, err
+	}
+	return catalogBindingExpectation{revision: &observed.discovery.stamp, authorityChanges: &observed.discovery.authorityChanges, input: nil}, nil
+}
+
+func (c *controller) admitMutation(ctx context.Context, source actionCatalogSource, request resourcev2.MutationRequest, stamp *actions.Stamp) (context.Context, resourcev2.ResourceType, error) {
+	expected, err := mutationCatalogExpectation(ctx, source)
+	if err != nil {
+		return ctx, resourcev2.ResourceType{}, err
+	}
+	catalog, err := source.provider.Catalog(ctx, resourcev2.CatalogRequest{Route: request.Route, Refresh: false})
+	if err != nil {
+		return ctx, resourcev2.ResourceType{}, err
+	}
+	address := request.Reference.Address
+	return c.admitBoundOperationCatalog(ctx, source.plugin, source.admission.generation, request.Route, catalog, address.Authority, address.Provider, request, expected, stamp)
+}
+
+func (c *controller) confirmDelete(ctx context.Context, source actionCatalogSource, stamp actions.Stamp, input resourcev2.MutationRequest, descriptor resourcev2.ResourceType) (resourcev2.MutationRequest, resourcev2.ResourceType, *actions.DeleteConsent, error) {
+	digest, err := deleteDescriptorDigest(descriptor)
+	if err != nil {
+		return input, descriptor, nil, err
+	}
+	if err = source.checkStamp(ctx, stamp); err != nil {
+		return input, descriptor, nil, err
+	}
+	generation := source.admission.generation
+	owned, consent, err := c.ConfirmDelete(ctx, generation.ctx, generation.generationID, digest, stamp.Changes, input)
+	if err != nil {
+		return input, descriptor, nil, err
+	}
+	descriptor, err = recheckDelete(consent.Context(), source, stamp, digest, owned)
+	return owned, descriptor, consent, err
+}
+
+func recheckDelete(ctx context.Context, source actionCatalogSource, stamp actions.Stamp, digest string, request resourcev2.MutationRequest) (resourcev2.ResourceType, error) {
+	if err := invocation.Recheck(ctx); err != nil {
+		return resourcev2.ResourceType{}, err
+	}
+	if err := source.checkStamp(ctx, stamp); err != nil {
+		return resourcev2.ResourceType{}, err
+	}
+	catalog, err := source.provider.Catalog(ctx, resourcev2.CatalogRequest{Route: request.Route, Refresh: false})
+	if err != nil {
+		return resourcev2.ResourceType{}, err
+	}
+	if err = resourcev2.ValidateCatalog(catalog); err != nil {
+		return resourcev2.ResourceType{}, err
+	}
+	if err = checkObservedCatalog(ctx, source.plugin, request.Route, catalog); err != nil {
+		return resourcev2.ResourceType{}, err
+	}
+	descriptor, err := resourcev2.AdmitCatalogOperation(catalog, request)
+	if err != nil {
+		return resourcev2.ResourceType{}, errCatalogRevisionChanged
+	}
+	fresh, err := deleteDescriptorDigest(descriptor)
+	if err != nil || fresh != digest || catalog.Provider != request.Reference.Address.Provider {
+		return resourcev2.ResourceType{}, errCatalogRevisionChanged
+	}
+	return descriptor, nil
+}
+
+func (c *controller) commitMutation(ctx context.Context, source actionCatalogSource, stamp *actions.Stamp, human bool, consent *actions.DeleteConsent) error {
+	if consent != nil {
+		ctx = consent.Context()
+	}
+	if human {
+		if err := invocation.Recheck(ctx); err != nil {
+			return err
+		}
+	}
+	if c.Runs().Blocked(source.plugin) {
+		return resourcev2.NewError("UNAVAILABLE", "Provider generation retired.")
+	}
+	if stamp != nil {
+		if err := source.checkStamp(ctx, *stamp); err != nil {
+			return err
+		}
+		return consent.Commit()
+	}
+	if _, retained := ctx.Value(observationKey{}).(Observation); retained {
+		_, err := source.stamp(ctx)
+		return err
+	}
+	return source.current(ctx)
+}
+
+func deleteDescriptorDigest(descriptor resourcev2.ResourceType) (string, error) {
+	encoded, err := json.Marshal(descriptor)
+	if err != nil {
+		return "", resourcev2.NewError("PROVIDER_ERROR", "The admitted delete capability cannot be confirmed.")
+	}
+	digest := sha256.Sum256(encoded)
+	return hex.EncodeToString(digest[:]), nil
 }

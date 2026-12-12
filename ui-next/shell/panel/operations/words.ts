@@ -15,6 +15,7 @@ export const STATE_FACES: Readonly<Record<OperationState, StateFace>> = {
   paused: { role: 'stopped', word: 'Paused' },
   succeeded: { role: 'healthy', word: 'Succeeded' },
   failed: { role: 'error', word: 'Failed' },
+  denied: { role: 'attention', word: 'Denied' },
   cancelled: { role: 'stopped', word: 'Canceled' },
   unknown: { role: 'attention', word: 'Outcome unknown' },
 };

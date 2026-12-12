@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hostmetric "github.com/omniviewdev/omniview/backend/pkg/plugin/metric"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
@@ -47,6 +48,11 @@ func (s *laneService) ResolveToolTarget(
 	ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string,
 ) (resourcev2.ReadTarget, error) {
 	return s.observer.ResolveToolTarget(ctx, pluginID, route, resourceType)
+}
+func (s *laneService) ObserveActions(
+	ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string,
+) ([]sdkaction.Descriptor, actions.ActionObservation, error) {
+	return s.observer.ObserveActions(ctx, pluginID, route, resourceType)
 }
 func (s *laneService) Get(_ context.Context, _ string, request resource.HostGetRequest) (resource.HostRecord, error) {
 	s.gets++
@@ -180,6 +186,8 @@ func TestRouteLanesAreOnePerRouteAndBindAdvertisedTypes(t *testing.T) {
 
 	_, err := laneCall(t, service, events, map[string]any{"reference": laneReference(events, "opaque/other")})
 	require.ErrorContains(t, err, "reference type is not advertised")
+	require.Equal(t, codeInvalidRequest, resourcev2.ErrorCode(err))
+	require.True(t, attestedNotDispatched(err))
 	require.Zero(t, service.eventCalls)
 	_, err = laneCall(t, service, events, map[string]any{"reference": laneReference(events, "opaque/items"), "limit": 257})
 	require.Error(t, err)

@@ -2,7 +2,6 @@ package resource
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -19,6 +18,9 @@ import (
 type ServiceWrapper struct {
 	Ctrl  Controller
 	Realm invocation.ContextScope
+
+	// Mutations cannot use the read-only gateway's fallback window.
+	MutationWindows invocation.AuthenticatedWindows
 }
 
 func (s *ServiceWrapper) realmContext(ctx context.Context) context.Context {
@@ -88,15 +90,10 @@ func (s *ServiceWrapper) Mutate(ctx context.Context, pluginID string, encoded st
 		s.h3DecodeFailure(ctx, "resource.Mutate", pluginID, err)
 		return resourcev2.Record{}, err
 	}
-	return s.Ctrl.Mutate(s.realmContext(ctx), pluginID, request)
-}
-func (s *ServiceWrapper) Action(ctx context.Context, pluginID string, encoded string) (resourcev2.Value, error) {
-	var request resourcev2.ActionRequest
-	if err := transportjson.Decode(encoded, &request, pluginID); err != nil {
-		s.h3DecodeFailure(ctx, "resource.Action", pluginID, err)
-		return resourcev2.Value{}, err
+	if s.MutationWindows.WindowRealm == nil {
+		return resourcev2.Record{}, apperror.ForResource(resourcev2.NewError("FORBIDDEN", "Resource mutations require an authenticated window."), "")
 	}
-	return s.Ctrl.Action(s.realmContext(ctx), pluginID, request)
+	return s.Ctrl.Mutate(s.MutationWindows.Context(ctx), pluginID, request)
 }
 func (s *ServiceWrapper) StartConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
 	return s.Ctrl.StartConnection(s.realmContext(ctx), pluginID, connectionID)
@@ -224,35 +221,4 @@ func (s *ServiceWrapper) GetHealth(ctx context.Context, pluginID string, encoded
 }
 func (s *ServiceWrapper) GetResourceEvents(ctx context.Context, pluginID string, request resourcev2.GetRequest, limit uint32) ([]resourcev2.ResourceEvent, error) {
 	return s.Ctrl.GetResourceEvents(s.realmContext(ctx), pluginID, request, limit)
-}
-
-// GetActions carries admitted descriptors as JSON text so JavaScript can decode
-// exact schema bounds without first rounding them through native numbers.
-func (s *ServiceWrapper) GetActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string) (string, error) {
-	catalog, err := s.Ctrl.GetActions(s.realmContext(ctx), pluginID, route, resourceType)
-	if err != nil {
-		return "", err
-	}
-	encoded, err := json.Marshal(catalog)
-	if err == nil {
-		err = resourcev2.ValidateJSON(encoded)
-	}
-	if err != nil {
-		return "", apperror.ForResource(err, "")
-	}
-	return string(encoded), nil
-}
-func (s *ServiceWrapper) StreamAction(ctx context.Context, pluginID string, encoded string) (string, error) {
-	var request resourcev2.ActionRequest
-	if err := transportjson.Decode(encoded, &request, pluginID); err != nil {
-		s.h3DecodeFailure(ctx, "resource.StreamAction.Open", pluginID, err)
-		return "", err
-	}
-	return s.Ctrl.StreamAction(s.realmContext(ctx), pluginID, request)
-}
-func (s *ServiceWrapper) AttachStreamAction(ctx context.Context, handleID string) (ActionSnapshot, error) {
-	return s.Ctrl.AttachStreamAction(s.realmContext(ctx), handleID)
-}
-func (s *ServiceWrapper) CancelStreamAction(ctx context.Context, handleID string) error {
-	return s.Ctrl.CancelStreamAction(s.realmContext(ctx), handleID)
 }

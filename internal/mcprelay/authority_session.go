@@ -46,7 +46,7 @@ func (a *Authority) Session(ctx context.Context, server *mcp.ServerSession) (con
 	scope := invocation.NewScope(invocation.ExternalAgent)
 	sessionCtx, cancel := context.WithCancel(scope.Context(ctx))
 	call := &authorityCall{principal: scope.Principal(), ctx: sessionCtx, cancel: cancel,
-		credential: a.credential, session: session.id, id: uuid.NewString(), epoch: a.epoch}
+		credential: a.credential, session: session.id, id: uuid.NewString(), epoch: a.epoch, sessionLifetime: session.ctx}
 	a.calls[call.principal.Owner()] = call
 	stop := context.AfterFunc(session.ctx, cancel)
 	context.AfterFunc(sessionCtx, func() { stop(); a.forget(call) })

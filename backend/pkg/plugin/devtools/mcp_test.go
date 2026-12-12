@@ -9,14 +9,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
-func toolsByName(tools *Tools) map[string]sdktools.Tool {
-	out := map[string]sdktools.Tool{}
+func toolsByName(tools *Tools) map[string]actions.MCPHostTool {
+	out := map[string]actions.MCPHostTool{}
 	for _, tool := range tools.Tools() {
 		out[tool.ID] = tool
 	}
@@ -25,17 +25,17 @@ func toolsByName(tools *Tools) map[string]sdktools.Tool {
 
 // call runs a tool the way the MCP relay does: the host's context, and the
 // arguments as the agent sent them.
-func call(t *testing.T, tools *Tools, name, arguments string) *sdktools.Result {
+func call(t *testing.T, tools *Tools, name, arguments string) actions.MCPHostResult {
 	t.Helper()
 	tool, ok := toolsByName(tools)[name]
 	require.True(t, ok, "no tool %s", name)
-	result, err := tool.Handler(&sdktypes.PluginContext{Context: context.Background()}, json.RawMessage(arguments))
+	result, err := tool.Handler(context.Background(), json.RawMessage(arguments))
 	require.NoError(t, err, "a tool answers its failures as a result")
-	require.NotNil(t, result)
+	require.NotNil(t, result.Result)
 	return result
 }
 
-func text(result *sdktools.Result) string {
+func text(result actions.MCPHostResult) string {
 	if len(result.Content) == 0 {
 		return ""
 	}
@@ -145,6 +145,7 @@ func TestAnActionThatRanAndFailedIsAnAnswer(t *testing.T) {
 	result := call(t, service.MCPTools(), "dev_rebuild", `{"plugin_id":"p"}`)
 
 	require.False(t, result.IsError, "the build ran: its failure is what the agent asked to learn")
+	require.Equal(t, sdkaction.OutcomeFailed, result.Outcome, "a normal MCP answer is not an operation success")
 	var answer actionResult
 	require.NoError(t, json.Unmarshal(result.StructuredContent, &answer))
 	assert.False(t, answer.OK)
@@ -155,6 +156,7 @@ func TestAnActionThatRanAndFailedIsAnAnswer(t *testing.T) {
 
 	host.set(func(h *fakeHost) { delete(h.fail, "rebuild") })
 	result = call(t, service.MCPTools(), "dev_rebuild", `{"plugin_id":"p"}`)
+	require.Equal(t, sdkaction.OutcomeSucceeded, result.Outcome)
 	var built actionResult
 	require.NoError(t, json.Unmarshal(result.StructuredContent, &built))
 	assert.True(t, built.OK)

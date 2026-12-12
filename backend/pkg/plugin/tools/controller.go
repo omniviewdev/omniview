@@ -47,6 +47,13 @@ type toolCatalog struct {
 	generation uint64
 }
 
+// CallResult carries host evidence independently of the provider's reply.
+// Dispatched stays true if admission reached the provider but lost its result.
+type CallResult struct {
+	Result     *sdktools.Result
+	Dispatched bool
+}
+
 // Controller caches every running plugin's tools and dispatches calls.
 type Controller interface {
 	internaltypes.Controller
@@ -61,7 +68,7 @@ type Controller interface {
 		connection *sdktypes.Connection,
 		name string,
 		arguments json.RawMessage,
-	) (*sdktools.Result, error)
+	) (CallResult, error)
 
 	// OnChange registers fn to run (outside the controller lock) after every
 	// cache change: plugin start, stop or shutdown.
@@ -401,26 +408,33 @@ func (c *controller) CallTool(
 	connection *sdktypes.Connection,
 	name string,
 	arguments json.RawMessage,
-) (_ *sdktools.Result, resultErr error) {
+) (CallResult, error) {
 	ctx, span := tracer.Start(ctx, "tools.CallTool")
 	defer span.End()
-	defer func() {
-		if resultErr == nil {
-			span.SetAttributes(attribute.String("outcome", "success"))
-		} else {
-			outcome := "failure"
-			if telemetryutil.ErrorClass(resultErr) == "canceled" {
-				outcome = "canceled"
-			}
-			span.SetAttributes(attribute.String("outcome", outcome))
-			telemetryutil.RecordError(span, resultErr)
-		}
-	}()
 	span.SetAttributes(attribute.String("plugin_id", pluginID), attribute.String("tool", name))
 	if connection != nil {
 		span.SetAttributes(attribute.String("connection_id", connection.ID))
 	}
+	reply, err := c.callTool(ctx, pluginID, connection, name, arguments)
+	outcome := "success"
+	if err != nil {
+		outcome = "failure"
+		if telemetryutil.ErrorClass(err) == "canceled" {
+			outcome = "canceled"
+		}
+		telemetryutil.RecordError(span, err)
+	}
+	span.SetAttributes(attribute.String("outcome", outcome))
+	return reply, err
+}
 
+func (c *controller) callTool(
+	ctx context.Context,
+	pluginID string,
+	connection *sdktypes.Connection,
+	name string,
+	arguments json.RawMessage,
+) (CallResult, error) {
 	c.mu.RLock()
 	provider, ok := c.clients[pluginID]
 	generation := c.generations[pluginID]
@@ -428,23 +442,23 @@ func (c *controller) CallTool(
 	delegator := c.delegator
 	c.mu.RUnlock()
 	if !ok {
-		return nil, apperror.PluginNotFound(pluginID)
+		return CallResult{}, apperror.PluginNotFound(pluginID)
 	}
 	if generation == nil {
-		return nil, context.Canceled
+		return CallResult{}, context.Canceled
 	}
 	if expected, ok := ctx.Value(expectedGenerationKey{}).(uint64); ok && expected != generation.id {
-		return nil, context.Canceled
+		return CallResult{}, context.Canceled
 	}
 	if c.boundary != nil {
 		target := invocation.Target{Provider: pluginID, Action: name}
 		if connection != nil {
 			target.Connection = connection.ID
 		}
-		var err error
-		ctx, err = c.boundary.Admit(ctx, "tools.call", target)
-		if err != nil {
-			return nil, err
+		var admitErr error
+		ctx, admitErr = c.boundary.Admit(ctx, "tools.call", target)
+		if admitErr != nil {
+			return CallResult{}, admitErr
 		}
 	}
 	callCtx, cancel := context.WithCancel(ctx)
@@ -453,69 +467,89 @@ func (c *controller) CallTool(
 	defer cancel()
 	ctx = callCtx
 
-	var selected *admittedTool
-	for i := range entry.tools {
-		if entry.tools[i].descriptor.ID == name {
-			selected = &entry.tools[i]
-			break
-		}
-	}
-	if selected == nil {
-		return nil, sdktools.ErrToolNotFound
-	}
-	if expected, pinned := ctx.Value(expectedDescriptorDigestKey{}).(string); pinned && expected != selected.digest {
-		return nil, resourcev2.NewError("RESET_REQUIRED", "Tool descriptor changed.")
+	selected, err := entry.eligibleTool(ctx, name)
+	if err != nil {
+		return CallResult{}, err
 	}
 	descriptor := selected.descriptor
-	if !descriptor.AgentEligible() {
-		return nil, resourcev2.NewError("UNSUPPORTED", "The tool is not available for agent calls.")
-	}
 	borrowed := descriptor.ConnectionOwner != ""
 	if borrowed && (connection == nil || connection.ID == "" || delegator == nil) {
-		return nil, resourcev2.NewError("DELEGATION_NOT_ACTIVE", "The delegated tool call is not active.")
+		return CallResult{}, resourcev2.NewError("DELEGATION_NOT_ACTIVE", "The delegated tool call is not active.")
 	}
-	if err := selected.input.ValidateJSON(arguments); err != nil {
-		return nil, resourcev2.NewError("INVALID_REQUEST", "Tool arguments do not match the declared schema.")
+	if selected.input.ValidateJSON(arguments) != nil {
+		return CallResult{}, resourcev2.NewError("INVALID_REQUEST", "Tool arguments do not match the declared schema.")
 	}
 
 	var token []byte
 	if borrowed {
 		var release func()
-		var err error
 		token, release, err = delegator(ctx, pluginID, descriptor, connection.ID)
 		if err != nil {
-			return nil, err
+			return CallResult{}, err
 		}
 		defer release()
 		connection = &sdktypes.Connection{ID: connection.ID}
 	}
 
+	input := sdktools.CallInput{
+		Name: name, Arguments: arguments, Route: nil, DelegationToken: token, ExpectedDescriptorDigest: selected.digest,
+	}
+	return c.dispatchTool(ctx, pluginID, generation, provider, connection, input)
+}
+
+func (entry toolCatalog) eligibleTool(ctx context.Context, name string) (*admittedTool, error) {
+	for i := range entry.tools {
+		selected := &entry.tools[i]
+		if selected.descriptor.ID != name {
+			continue
+		}
+		if expected, pinned := ctx.Value(expectedDescriptorDigestKey{}).(string); pinned && expected != selected.digest {
+			return nil, resourcev2.NewError("RESET_REQUIRED", "Tool descriptor changed.")
+		}
+		if !selected.descriptor.AgentEligible() {
+			return nil, resourcev2.NewError("UNSUPPORTED", "The tool is not available for agent calls.")
+		}
+		return selected, nil
+	}
+	return nil, sdktools.ErrToolNotFound
+}
+
+func (c *controller) dispatchTool(
+	ctx context.Context, pluginID string, generation *toolGeneration, provider Provider,
+	connection *sdktypes.Connection, input sdktools.CallInput,
+) (CallResult, error) {
+	// The lifetime watcher is asynchronous. Check both lifetimes after all
+	// admission work and only attest dispatch once the provider is called.
+	if err := generation.ctx.Err(); err != nil {
+		return CallResult{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return CallResult{}, err
+	}
 	var pluginCtx *sdktypes.PluginContext
-	var route *resourcev2.AccessRoute
 	if connection != nil {
 		pluginCtx = sdktypes.NewPluginContextWithConnection(ctx, "mcp", nil, nil, connection)
-		route = &resourcev2.AccessRoute{Connection: connection.ID}
+		input.Route = &resourcev2.AccessRoute{Connection: connection.ID}
 	} else {
 		pluginCtx = sdktypes.NewPluginContext(ctx, "mcp", nil, nil, nil)
 	}
 
-	result, err := provider.CallTool(pluginCtx, sdktools.CallInput{
-		Name: name, Arguments: arguments, Route: route, DelegationToken: token, ExpectedDescriptorDigest: selected.digest,
-	})
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+	result, err := provider.CallTool(pluginCtx, input)
+	reply := CallResult{Result: nil, Dispatched: true}
+	if cancelErr := ctx.Err(); cancelErr != nil {
+		return reply, cancelErr
 	}
 	c.mu.RLock()
 	current := c.generations[pluginID] == generation
 	c.mu.RUnlock()
 	if !current {
-		return nil, context.Canceled
+		return reply, context.Canceled
 	}
 	if err != nil {
-		telemetryutil.RecordError(span, err)
-		return nil, err
+		return reply, err
 	}
-	return result, nil
+	reply.Result = result
+	return reply, nil
 }
 
 func (c *controller) OnChange(fn func()) { c.Subscribe(fn) }

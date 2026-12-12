@@ -6,10 +6,9 @@ import (
 	"errors"
 	"math"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -191,23 +190,22 @@ func TestAuthorityRevocationDuringConsentPreventsProviderCall(t *testing.T) {
 	a, cfg, tool, ctx := authorityFixture(t)
 	bound, err := a.Bind(ctx, tool, "", []byte(`{"input":"immutable"}`))
 	require.NoError(t, err)
-	relay := &Relay{authority: a, pending: map[string]*pendingEntry{}, showConfirmation: func() error { return nil }}
-	requested := make(chan struct{})
-	a.SetAudit(func(e AuditEvent) {
-		if e.Outcome == "consent-requested" {
-			close(requested)
-		}
+	shown, release := make(chan actions.Confirmation, 1), make(chan struct{})
+	defer close(release)
+	presenter := relayPresenterFunc(func(_ context.Context, req actions.Confirmation) (bool, error) {
+		shown <- req
+		<-release
+		return true, nil
 	})
-	resolved := make(chan bool, 1)
-	go func() { approved, _ := relay.awaitConfirmation(bound, PendingConfirmation{}); resolved <- approved }()
-	<-requested
+	relay := &Relay{authority: a, broker: actions.NewBroker(presenter)}
+	resolved := make(chan error, 1)
+	go func() { resolved <- relay.askConsent(bound, a.confirmation(bound, true), a.Approve) }()
+	request := receiveRelay(t, shown)
+	require.Equal(t, "host-test-session", request.SessionID)
 	cfg.Global.Preset = PresetNone
 	a.UpdatePolicy(cfg)
-	// Approval races with revocation. Either way dispatch must reject it.
-	for _, p := range relay.ListPendingConfirmations() {
-		_ = relay.ResolveConfirmation(p.ID, true)
-	}
-	<-resolved
+	require.ErrorIs(t, receiveRelay(t, resolved), errConsentCancelled, "revocation must not wait for a late presenter")
+	require.Error(t, a.Approve(bound))
 	calls := 0
 	require.Error(t, a.Dispatch(bound, func(context.Context) error { calls++; return nil }))
 	require.Zero(t, calls)
@@ -217,29 +215,16 @@ func TestAuthorityUnrelatedCatalogChangeKeepsPendingConsent(t *testing.T) {
 	a, _, tool, ctx := authorityFixture(t)
 	bound, err := a.Bind(ctx, tool, "", []byte(`{}`))
 	require.NoError(t, err)
-	relay := &Relay{authority: a, pending: map[string]*pendingEntry{}, showConfirmation: func() error { return nil }}
-	requested := make(chan struct{})
-	a.SetAudit(func(event AuditEvent) {
-		if event.Outcome == "consent-requested" {
-			close(requested)
-		}
-	})
-	resolved := make(chan bool, 1)
-	go func() {
-		approved, _ := relay.awaitConfirmation(bound, PendingConfirmation{})
-		resolved <- approved
-	}()
-	<-requested
+	presenter := newControlledConsent()
+	relay := &Relay{authority: a, broker: actions.NewBroker(presenter)}
+	resolved := make(chan error, 1)
+	go func() { resolved <- relay.askConsent(bound, a.confirmation(bound, true), a.Approve) }()
+	shown := presenter.next(t)
 	unrelated := ToolInfo{MCPName: "other_custom", PluginID: "other", Name: "custom", Scope: ScopePlugin, Status: StatusOK}
 	a.UpdateCatalog([]ToolInfo{tool, unrelated})
-	var pending []PendingConfirmation
-	require.Eventually(t, func() bool {
-		pending = relay.ListPendingConfirmations()
-		return len(pending) == 1
-	}, 5*time.Second, 10*time.Millisecond)
-	require.NoError(t, relay.ResolveConfirmation(pending[0].ID, true))
-	require.True(t, <-resolved)
-	require.NoError(t, a.Approve(bound))
+	require.NoError(t, shown.ctx.Err())
+	shown.decide <- true
+	require.NoError(t, receiveRelay(t, resolved))
 
 	boundary := invocation.NewBoundary(a)
 	effects := 0
@@ -285,7 +270,7 @@ func TestAuthorityRetirementInvalidatesConsentAndLateResults(t *testing.T) {
 			}
 			require.Error(t, bound.Err())
 			close(release)
-			require.Error(t, <-done, "late provider success must never escape retirement")
+			require.ErrorIs(t, receiveRelay(t, done), errResultRetired, "late provider success must never escape retirement")
 		})
 	}
 }
@@ -296,8 +281,9 @@ func TestAuthorityBindsImmutableArgumentsAndActualCustomTarget(t *testing.T) {
 	bound, err := a.Bind(ctx, tool, "", args)
 	require.NoError(t, err)
 	require.NoError(t, a.Approve(bound))
+	require.Error(t, a.Approve(bound), "the same admission cannot consume a second decision")
 	args[0] = '['
-	payload := a.Confirmation(bound, PendingConfirmation{ArgumentsJSON: `{"wrong":true}`})
+	payload := a.confirmation(bound, true)
 	require.Equal(t, `{"n":9007199254740993}`, payload.ArgumentsJSON)
 	require.Equal(t, "external-agent", payload.Origin)
 	require.NotEmpty(t, payload.CredentialID)
@@ -349,18 +335,24 @@ func TestAuthorityNativeOriginsRemainNative(t *testing.T) {
 
 func TestAuthorityAuditContainsCorrelatedConcreteOutcomes(t *testing.T) {
 	a, _, tool, ctx := authorityFixture(t)
-	var mu sync.Mutex
+	tool.ReadOnly = true
+	a.UpdateCatalog([]ToolInfo{tool})
+	presenter := relayPresenterFunc(func(context.Context, actions.Confirmation) (bool, error) { return true, nil })
+	nativeFailure := resourcev2.NewError("CONFLICT", "raw-secret-error")
+	relay := &Relay{authority: a, broker: actions.NewBroker(presenter), tools: &fakeTools{callErr: nativeFailure}}
 	var events []AuditEvent
-	a.SetAudit(func(e AuditEvent) { mu.Lock(); events = append(events, e); mu.Unlock() })
-	bound, err := a.Bind(ctx, tool, "", []byte(`{"secret":"never-audit"}`))
+	a.SetAudit(func(e AuditEvent) { events = append(events, e) })
+	args := []byte(`{"secret":"never-audit"}`)
+	bound, err := a.Bind(ctx, tool, "", args)
 	require.NoError(t, err)
-	require.NoError(t, a.Approve(bound))
-	require.Error(t, a.Dispatch(bound, func(context.Context) error { return errors.New("raw-secret-error") }))
-	require.Len(t, events, 3)
-	require.Equal(t, "admitted", events[0].Outcome)
-	require.Equal(t, "dispatched", events[1].Outcome)
-	require.Equal(t, "failed", events[2].Outcome)
-	require.Equal(t, events[0].InvocationID, events[2].InvocationID)
+	_, err = relay.runToolAttempt(bound, tool, nil, args)
+	require.ErrorIs(t, err, nativeFailure)
+	var outcomes []string
+	for _, event := range events {
+		require.Equal(t, events[0].InvocationID, event.InvocationID)
+		outcomes = append(outcomes, event.Outcome)
+	}
+	require.Equal(t, []string{"admitted", "consent-requested", "consent-approved", "dispatched", "failed"}, outcomes)
 	encoded, err := json.Marshal(events)
 	require.NoError(t, err)
 	require.NotContains(t, string(encoded), "never-audit")
@@ -369,12 +361,19 @@ func TestAuthorityAuditContainsCorrelatedConcreteOutcomes(t *testing.T) {
 }
 
 func TestConsentRequiresReachableWindow(t *testing.T) {
-	for _, show := range []func() error{nil, func() error { return errors.New("no workspace") }} {
-		relay := &Relay{pending: map[string]*pendingEntry{}, showConfirmation: show}
-		approved, reason := relay.awaitConfirmation(context.Background(), PendingConfirmation{})
-		require.False(t, approved)
-		require.Equal(t, "unavailable", reason)
-		require.Empty(t, relay.ListPendingConfirmations())
+	unavailable := actions.NewBroker(relayPresenterFunc(func(context.Context, actions.Confirmation) (bool, error) {
+		return true, errors.New("no workspace")
+	}))
+	for _, broker := range []*actions.Broker{nil, unavailable} {
+		a, _, tool, ctx := authorityFixture(t)
+		bound, err := a.Bind(ctx, tool, "", []byte(`{}`))
+		require.NoError(t, err)
+		relay := &Relay{authority: a, broker: broker}
+		require.ErrorIs(t, relay.askConsent(bound, a.confirmation(bound, true), a.Approve), errConsentUnavailable)
+		require.Error(t, a.Dispatch(bound, func(context.Context) error {
+			t.Fatal("unavailable consent must not dispatch")
+			return nil
+		}))
 	}
 }
 
@@ -392,44 +391,35 @@ func TestConfirmationWirePreservesNumericMeaningAsText(t *testing.T) {
 	const raw = `{"integer":9007199254740993,"maximum":18446744073709551615,"zero":-0,"decimal":0.12345678901234567890123456789}`
 	bound, err := a.Bind(ctx, tool, "", []byte(raw))
 	require.NoError(t, err)
-	payload := a.Confirmation(bound, PendingConfirmation{ID: "pending"})
-	relay := &Relay{pending: map[string]*pendingEntry{
-		payload.ID: {payload: payload},
-	}}
-	for name, value := range map[string]any{
-		"event":            payload,
-		"pending snapshot": relay.ListPendingConfirmations(),
-	} {
-		t.Run(name, func(t *testing.T) {
-			// Decode the outer wire value with ordinary float64 semantics, as
-			// JavaScript JSON.parse does. Argument numbers must stay in text.
-			wire, err := json.Marshal(value)
-			require.NoError(t, err)
-			var decoded any
-			require.NoError(t, json.Unmarshal(wire, &decoded))
-			if array, ok := decoded.([]any); ok {
-				require.Len(t, array, 1)
-				decoded = array[0]
-			}
-			object, ok := decoded.(map[string]any)
-			require.True(t, ok)
-			require.NotContains(t, object, "arguments", "embedded JSON would round before consent display")
-			text, ok := object["argumentsJSON"].(string)
-			require.True(t, ok, "both wire paths must carry raw JSON text")
-			require.Equal(t, raw, text)
-			decoder := json.NewDecoder(strings.NewReader(text))
-			decoder.UseNumber()
-			var numbers map[string]json.Number
-			require.NoError(t, decoder.Decode(&numbers))
-			require.Equal(t, "9007199254740993", numbers["integer"].String())
-			require.Equal(t, "18446744073709551615", numbers["maximum"].String())
-			require.Equal(t, "0.12345678901234567890123456789", numbers["decimal"].String())
-			zero, err := numbers["zero"].Float64()
-			require.NoError(t, err)
-			require.Zero(t, zero)
-			require.True(t, math.Signbit(zero), "consent must distinguish negative zero")
-		})
-	}
+	presenter := newControlledConsent()
+	relay := &Relay{authority: a, broker: actions.NewBroker(presenter)}
+	decided := make(chan error, 1)
+	go func() { decided <- relay.askConsent(bound, a.confirmation(bound, true), a.Approve) }()
+	request := presenter.next(t)
+	request.decide <- true
+	require.NoError(t, receiveRelay(t, decided))
+
+	// Decode the outer wire value with ordinary float64 semantics, as
+	// JavaScript JSON.parse does. Argument numbers must stay in text.
+	wire, err := json.Marshal(request.request)
+	require.NoError(t, err)
+	var object map[string]any
+	require.NoError(t, json.Unmarshal(wire, &object))
+	require.NotContains(t, object, "arguments", "embedded JSON would round before consent display")
+	text, ok := object["argumentsJSON"].(string)
+	require.True(t, ok)
+	require.Equal(t, raw, text)
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.UseNumber()
+	var numbers map[string]json.Number
+	require.NoError(t, decoder.Decode(&numbers))
+	require.Equal(t, "9007199254740993", numbers["integer"].String())
+	require.Equal(t, "18446744073709551615", numbers["maximum"].String())
+	require.Equal(t, "0.12345678901234567890123456789", numbers["decimal"].String())
+	zero, err := numbers["zero"].Float64()
+	require.NoError(t, err)
+	require.Zero(t, zero)
+	require.True(t, math.Signbit(zero), "consent must distinguish negative zero")
 }
 
 func TestBoundBuiltinAdoptsConsentPolicyAfterBlockedDiscovery(t *testing.T) {
@@ -457,10 +447,8 @@ func TestBoundBuiltinAdoptsConsentPolicyAfterBlockedDiscovery(t *testing.T) {
 	confirm, err := a.Confirm(bound)
 	require.NoError(t, err)
 	require.True(t, confirm, "pre-discovery Confirm=false must not waive the bound requirement")
-	relay := &Relay{authority: a, pending: map[string]*pendingEntry{}}
-	approved, reason := relay.awaitConfirmation(bound, PendingConfirmation{})
-	require.False(t, approved)
-	require.Equal(t, "unavailable", reason)
+	relay := &Relay{authority: a}
+	require.ErrorIs(t, relay.askConsent(bound, a.confirmation(bound, true), a.Approve), errConsentUnavailable)
 	providerCalls := 0
 	require.Error(t, a.Dispatch(bound, func(callCtx context.Context) error {
 		_, err := invocation.NewBoundary(a).Admit(callCtx, "resource.ListConnections", invocation.Target{Provider: tool.PluginID})
@@ -568,7 +556,7 @@ func routeLaneBound(t *testing.T, operation string) (*Authority, context.Context
 		ReadOnly: true, Resource: binding,
 	}
 	a.UpdateCatalog([]ToolInfo{tool})
-	reference := `{"address":{"provider":"native","authority":"auth","type":"items","scope":[],"id":"one"}}`
+	reference := `{"address":{"provider":"native","authority":"auth","type":"items","scope":[],"id":"one"},"incarnation":"observed-instance"}`
 	args := []byte(`{"reference":` + reference + `}`)
 	if operation == opGraphRelated {
 		args = []byte(`{"reference":` + reference + `,"direction":"both"}`)
@@ -582,6 +570,11 @@ func routeLaneBound(t *testing.T, operation string) (*Authority, context.Context
 
 func TestAuthorityHealthAdmitsOnlyItsOwnGet(t *testing.T) {
 	a, bound, target := routeLaneBound(t, "resource.GetHealth")
+	payload := a.confirmation(bound, true)
+	require.Equal(t, "exact", payload.Stage)
+	require.Equal(t, opGetHealth, payload.Target.Action)
+	require.Equal(t, "observed-instance", payload.Incarnation)
+	require.False(t, payload.ProviderDeclared, "the host classifies its resource read lane")
 	require.NoError(t, a.Dispatch(bound, func(ctx context.Context) error {
 		boundary := invocation.NewBoundary(a)
 		_, err := boundary.Admit(ctx, "resource.Get", target)

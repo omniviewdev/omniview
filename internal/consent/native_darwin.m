@@ -1,0 +1,51 @@
+//go:build !server && !mcp && !ios && cgo && !purego && !private_mac_apis
+
+#import <Cocoa/Cocoa.h>
+#import <WebKit/WebKit.h>
+#import <objc/runtime.h>
+#include <stdbool.h>
+
+static WKWebView *(*originalInit)(WKWebView *, SEL, NSRect, WKWebViewConfiguration *);
+static void (*originalSetInspectable)(WKWebView *, SEL, BOOL);
+static NSString *allowedDocument;
+
+static WKWebView *initConsentWebView(WKWebView *view, SEL sel, NSRect frame, WKWebViewConfiguration *configuration) {
+    configuration.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
+    configuration.preferences.javaScriptCanOpenWindowsAutomatically = NO;
+    return originalInit(view, sel, frame, configuration);
+}
+
+static void keepConsentWebViewPrivate(WKWebView *view, SEL sel, BOOL inspectable) {
+    originalSetInspectable(view, sel, NO);
+}
+
+static void decideConsentNavigation(id delegate, SEL sel, WKWebView *view, WKNavigationAction *action,
+                                    void (^decisionHandler)(WKNavigationActionPolicy)) {
+    BOOL allow = action.targetFrame.isMainFrame && !view.configuration.websiteDataStore.isPersistent &&
+        [action.request.URL.absoluteString isEqualToString:allowedDocument];
+    decisionHandler(allow ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+}
+
+bool omniviewIsolateConsentWebView(const char *document) {
+    @autoreleasepool {
+        // Wails does not expose WKWebView's data store or a navigation policy.
+        // Install these public WebKit hooks only before Wails starts in the
+        // one-purpose child process. Refuse unknown Wails delegate layouts.
+        Class delegate = objc_getClass("WebviewWindowDelegate");
+        Method init = class_getInstanceMethod(WKWebView.class, @selector(initWithFrame:configuration:));
+        SEL decide = @selector(webView:decidePolicyForNavigationAction:decisionHandler:);
+        if (delegate == Nil || init == NULL || !class_addMethod(delegate, decide, (IMP)decideConsentNavigation, "v@:@@@?")) {
+            return false;
+        }
+        allowedDocument = [[NSString alloc] initWithUTF8String:document];
+        originalInit = (void *)method_setImplementation(init, (IMP)initConsentWebView);
+
+        // Wails dev builds enable inspection unconditionally on macOS 13.3+.
+        // Disable it at construction, before the window can load the prompt.
+        Method inspect = class_getInstanceMethod(WKWebView.class, sel_registerName("setInspectable:"));
+        if (inspect != NULL) {
+            originalSetInspectable = (void *)method_setImplementation(inspect, (IMP)keepConsentWebViewPrivate);
+        }
+        return true;
+    }
+}

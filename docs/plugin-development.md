@@ -87,6 +87,30 @@ The public marketplace API is `https://mkt.omniview.dev`. Explicit
 `developer.marketplace_url` overrides remain unchanged. Existing profiles that
 saved the retired `api.omniview.dev` default must update that setting.
 
+### Resource actions and approval
+
+Declare the actual effect and any required confirmation on the action descriptor.
+Destructive actions need a confirmation title, message, and button label. When
+invoking a discovered action, send its current descriptor unchanged with the
+request. Use the runtime for the matching host rather than imported, generated
+Wails bindings.
+
+`callAction` from the curated `@omniviewdev/runtime/ui/v2` entry returns a finite
+result to its caller. The main `@omniviewdev/runtime` entry provides the resource
+action hooks and `useActivityActions`. Neither entry gives contributors action
+execution capability. A quiet read does not start a connection or create an
+activity entry. The host still asks for approval if the descriptor requires it.
+The same host approval applies to destructive actions, including raw resource
+deletes.
+
+Use the separate native **Action Confirmation** window to approve. Plugin UI
+cannot list or resolve pending approvals. Browser/server mode and native builds
+with the optional Wails MCP inspector cannot approve. A confirmation-required
+call is denied without dispatch if the user declines or the private window is
+unavailable. Show the host error; do not add a fallback approval dialog or
+automatically retry. Keep input forms and confirmations for unrelated controls.
+See the [action migration guide](actions/MIGRATING.md#p3-host-bindings-and-native-confirmation).
+
 ### Rich activity notifications
 
 Use `useNotifications().notify({ title, severity, details, actions })` for UI
@@ -174,14 +198,13 @@ change alerts. Only a newer recovery observation resolves a condition.
 
 `ActionEvent.Activity` carries typed presentation independently of canonical
 action output. Host-adopted resource actions persist their task before mutation
-and reuse normal action admission and fresh descriptor checks. The admitted
-descriptor selects finite RPC execution or native-ready streaming. Both execute
-under the host's provider-generation lifetime, not the browser request.
-Navigation and component teardown do not cancel them. Adopted resource actions
-do not advertise remote cancellation: stopping an observation stream does not
-cancel a rollout or other remote mutation. Provider pause or stop controls remain
-reviewed typed resource actions. Generic tasks with a real cancellation contract
-remain requested until an observed outcome; a request never proves rollback.
+and reuse normal admission, required approval, and descriptor checks. A denied
+change can appear in Activity without running at the provider. The admitted
+descriptor selects finite RPC execution or native-ready streaming. Work the host
+has adopted does not depend on the browser request. Navigation and component
+teardown do not cancel it. Stopping observation does not prove that a rollout or
+other remote mutation stopped. Provider pause or stop controls remain reviewed
+typed resource actions. A cancellation request never proves rollback.
 
 The frontend binding is `backend/pkg/activity.FrontendService`. Call `Subscribe`,
 install the `activity/change/<id>` listener, then call `Attach`. Buffer changes
@@ -195,10 +218,10 @@ capabilities require a fresh session, without replaying mutations. Native adopte
 actions do not depend on this lease. Generic UI reports cannot claim plugin
 source identity.
 
-Bindings carrying presentation or action requests take strict encoded JSON
-strings to preserve canonical resource values, including double negative zero:
-`BeginTask`, `ReportTask`, `FinishTask`, `PublishMessage`, `UpsertAlert`, and
-`StartResourceAction`. The runtime client performs this encoding.
+`BeginTask`, `ReportTask`, `FinishTask`, `PublishMessage`, and `UpsertAlert` take
+strict encoded JSON strings to preserve exact values, including double negative
+zero. Resource actions now use `actions.Service`, not the activity binding.
+The runtime encodes the requests for both services.
 
 History lives in an atomically replaced private `activities.json` under the
 active profile state root. Restart marks unfinished tasks and firing alerts
@@ -225,9 +248,10 @@ Reversing these providers leaves sidebar log and terminal actions using the
 bottom drawer context's no-op defaults: backend sessions start, but no tab opens.
 Global search still works because it renders inside the bottom drawer provider.
 
-When checking sidebar actions, verify that Logs opens a log tab, Exec opens a
-terminal tab, and Delete opens its confirmation dialog (then cancel it).
-Container shell availability is separate from action dispatch.
+When checking sidebar actions in the native desktop app, verify that Logs opens
+a log tab, Exec opens a terminal tab, and Delete opens the separate
+**Action Confirmation** window. Cancel Delete there. Container shell
+availability is separate from action dispatch.
 
 The bottom drawer's collapsed height includes its 36px tab strip and both 1px
 header dividers. Host sizing constants supply the strip and divider CSS variables;

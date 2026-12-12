@@ -6,15 +6,15 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 // HostTools is a family of tools the host serves itself, beside the plugins'
-// own. A family declares its tools the way a plugin does (the SDK's
-// tools.Tool: a descriptor and its handler), so the relay lists, names and
-// governs them as it does a plugin's: `<ID>_<tool>` in MCP, the policy's
+// own. A family declares descriptors with host-only handlers that report a
+// native outcome. The relay lists, names and governs them as it does a
+// plugin's: `<ID>_<tool>` in MCP, the policy's
 // switch keyed by ID, the same presets and consent. What differs is trust: a
 // family is host code, so its annotations are the host's word, which the
 // read-only preset and the defaults of consent rely on, and a plugin's tool
@@ -26,7 +26,7 @@ type HostTools interface {
 	Name() string
 	// Tools are the family's tools now. They are asked again after the
 	// function given to Subscribe is called.
-	Tools() []sdktools.Tool
+	Tools() []actions.MCPHostTool
 	// Subscribe calls changed after Tools changed, and answers the function
 	// that stops it.
 	Subscribe(changed func()) func()
@@ -47,13 +47,13 @@ func (r *Relay) pluginReachable(pluginID string) bool {
 
 // hostCall binds the handler and compiled schemas to the admitted descriptor.
 type hostCall struct {
-	handler sdktools.Handler
+	handler actions.MCPHostHandler
 	digest  string
 	input   *sdkaction.Validator
 	output  *sdkaction.Validator
 }
 
-func compileHostCall(tool sdktools.Tool, digest string) (hostCall, bool) {
+func compileHostCall(tool actions.MCPHostTool, digest string) (hostCall, bool) {
 	var unavailable hostCall
 	if tool.Handler == nil {
 		return unavailable, false
@@ -83,7 +83,7 @@ func hostCatalog(families []HostTools) ([]ToolInfo, map[string]hostCall) {
 		declared := slices.Clone(family.Tools())
 		sort.SliceStable(declared, func(i, j int) bool { return declared[i].ID < declared[j].ID })
 		for _, tool := range declared {
-			if !agentEligible(tool.Descriptor) {
+			if !actions.MCPEligible(&tool.Descriptor) {
 				continue
 			}
 			info := toolInfo(family.ID(), family.Name(), tool.Descriptor)
@@ -103,27 +103,30 @@ func hostCatalog(families []HostTools) ([]ToolInfo, map[string]hostCall) {
 
 // callHost runs a host tool the authority admitted. Arguments that do not
 // match the tool's schema are an error of the call, said to the caller.
-func (r *Relay) callHost(ctx context.Context, t ToolInfo, argsJSON []byte) (*sdktools.Result, error) {
+func (r *Relay) callHost(ctx context.Context, t ToolInfo, argsJSON []byte) (actions.MCPHostResult, error) {
 	r.mu.Lock()
 	call, ok := r.hostCalls[t.MCPName]
 	r.mu.Unlock()
 	if !ok || call.digest != t.descriptorDigest {
-		return nil, errors.New("host tool is no longer offered")
+		return actions.MCPHostResult{Result: nil, Outcome: sdkaction.OutcomeFailed}, errors.New("host tool is no longer offered")
 	}
-	if call.input.ValidateJSON(argsJSON) != nil {
-		return hostSchemaFailure("arguments do not match the tool's schema")
+	if !validHostToolJSON(call.input, argsJSON) {
+		return hostSchemaFailure("arguments do not match the tool's schema", sdkaction.OutcomeFailed), nil
 	}
-	//nolint:exhaustruct // A host tool runs in the host: it has no plugin request, connection or settings.
-	result, err := call.handler(&sdktypes.PluginContext{Context: ctx}, argsJSON)
-	if err == nil && result != nil && !result.IsError && call.output != nil &&
-		call.output.ValidateJSON(result.StructuredContent) != nil {
-		return hostSchemaFailure("result does not match the tool's schema")
+	reply, err := call.handler(ctx, argsJSON)
+	if err == nil && reply.Result != nil && !reply.IsError && call.output != nil &&
+		!validHostToolJSON(call.output, reply.StructuredContent) {
+		return hostSchemaFailure("result does not match the tool's schema", reply.Outcome), nil
 	}
-	return result, err
+	return reply, err
+}
+
+func validHostToolJSON(schema *sdkaction.Validator, data []byte) bool {
+	return schema.ValidateJSON(data) == nil
 }
 
 // Schema failures are tool errors, not transport errors. Do not expose values
 // or validation diagnostics in the result.
-func hostSchemaFailure(message string) (*sdktools.Result, error) {
-	return sdktools.ErrorResult("%s", message), nil
+func hostSchemaFailure(message string, outcome sdkaction.Outcome) actions.MCPHostResult {
+	return actions.MCPHostResult{Result: sdktools.ErrorResult("%s", message), Outcome: outcome}
 }

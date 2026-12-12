@@ -182,6 +182,7 @@ describe('a row', () => {
     ['paused', true],
     ['succeeded', false],
     ['failed', false],
+    ['denied', false],
     ['cancelled', false],
     ['unknown', false],
   ])('is %s: active is %s, and the state is the producer\'s', (state, active) => {
@@ -306,10 +307,12 @@ describe('the order of the rows', () => {
 });
 
 describe('what is unread, and the severity of what finished (S74, S81)', () => {
-  // S74: the severity of a finished task is its state's (failed error, unknown warning, cancelled info, succeeded success), raised by the record's own and never lowered by it.
+  // S74: severity follows the terminal state unless the record raises it.
   it.each<readonly [string, TaskState, ActivitySeverity, boolean, Operation['unread']]>([
     ['a failure nobody read', 'failed', 'info', false, 'error'],
     ['a failure that is read', 'failed', 'info', true, undefined],
+    ['a denial nobody read', 'denied', 'info', false, 'warning'],
+    ['a denial that is read', 'denied', 'info', true, undefined],
     ['an outcome nobody knows, not read', 'unknown', 'info', false, 'warning'],
     ['an outcome nobody knows, read', 'unknown', 'info', true, undefined],
     ['a task that was cancelled', 'cancelled', 'info', false, undefined],

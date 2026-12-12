@@ -1,11 +1,13 @@
 package actions
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"sync"
 
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -13,7 +15,7 @@ import (
 
 // Recorder commits a host-owned activity before a resource mutation can dispatch.
 type Recorder interface {
-	Begin(plugin string, input resourcev2.ActionRequest, presentation *sdkactivity.Presentation, parentID string) (Recording, error)
+	Begin(ctx context.Context, plugin string, input resourcev2.ActionRequest, presentation *sdkactivity.Presentation, parentID string) (Recording, error)
 }
 
 // Recording observes a single accepted action independently of any UI attachment.
@@ -46,7 +48,7 @@ func (r *nativeRecorder) reportProgressError(owner, id string, err error) {
 	r.onError(strings.TrimPrefix(owner, nativeActionOwnerPrefix), id, err, lookupErr == nil && current.FinishedAt == "")
 }
 
-func (r *nativeRecorder) Begin(plugin string, input resourcev2.ActionRequest, presentation *sdkactivity.Presentation, parentID string) (Recording, error) {
+func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourcev2.ActionRequest, presentation *sdkactivity.Presentation, parentID string) (Recording, error) {
 	if presentation == nil {
 		title := input.Action
 		if d := input.ExpectedDescriptor; d != nil && d.Label != "" && len(d.Label) <= 512 {
@@ -60,57 +62,88 @@ func (r *nativeRecorder) Begin(plugin string, input resourcev2.ActionRequest, pr
 	owner := nativeActionOwnerPrefix + plugin
 	// The generic activity cancel path does not check resource action ownership.
 	// Only the owner-checked stream path may request native cancellation.
-	started, err := r.service.BeginOwnedTask(owner, sdkactivity.Spec{
+	spec := sdkactivity.Spec{
 		Presentation: *presentation,
 		ParentID:     parentID,
 		Source:       &sdkactivity.Source{PluginID: plugin, ConnectionID: input.Route.Connection, Resource: nil},
 		Severity:     "",
-	}, nil)
+	}
+	var started sdkactivity.Record
+	var err error
+	if request, ok := invocation.FromContext(ctx); ok && request.OwnedBy(ctx) && request.Principal().Origin() == invocation.TrustedUI {
+		started, err = r.service.BeginUserActionTask(owner, spec)
+	} else {
+		started, err = r.service.BeginOwnedTask(owner, spec, nil)
+	}
 	if err != nil {
 		return nil, err
 	}
 	return &nativeRecording{
-		recorder:     r,
-		owner:        owner,
-		id:           started.ID,
-		mu:           sync.Mutex{},
-		committed:    started,
-		presentation: started.Presentation,
-		contextual:   started.Presentation.Actions,
-		running:      false,
-		terminal:     false,
+		ownedRecording: newOwnedRecording(r.service, owner, started),
+		onError:        r.onError,
+		presentation:   started.Presentation,
+		contextual:     started.Presentation.Actions,
+		running:        false,
+		terminal:       false,
 	}, nil
 }
 
-type nativeRecording struct {
-	recorder *nativeRecorder
-	owner    string
-	id       string
+type ownedRecording struct {
+	service *hostactivity.Service
+	owner   string
+	id      string
 
-	mu           sync.Mutex
-	committed    sdkactivity.Record
+	mu        sync.Mutex
+	committed sdkactivity.Record
+}
+
+func newOwnedRecording(service *hostactivity.Service, owner string, started sdkactivity.Record) ownedRecording {
+	return ownedRecording{service: service, owner: owner, id: started.ID, mu: sync.Mutex{}, committed: started}
+}
+
+func (r *ownedRecording) ID() string { return r.id }
+
+func (r *ownedRecording) Current() sdkactivity.Record {
+	// Completed history can be cleared or evicted before the starter reads
+	// its result. Preserve the acknowledgment without restoring the history.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.service.CurrentOwnedTaskOr(r.owner, r.id, r.committed)
+}
+
+type nativeRecording struct {
+	ownedRecording
+	onError func(plugin, id string, err error, unavailable bool)
+
 	presentation sdkactivity.Presentation // Last accepted presentation, even if progress is queued.
 	contextual   []resourcev2.ActivityAction
 	running      bool
 	terminal     bool
 }
 
-func (r *nativeRecording) ID() string { return r.id }
-
-func (r *nativeRecording) Current() sdkactivity.Record {
-	// Completed history can be cleared or evicted before the starter reads
-	// its result. Preserve the acknowledgment without restoring the history.
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.recorder.service.CurrentOwnedTaskOr(r.owner, r.id, r.committed)
-}
-
 func (r *nativeRecording) Observe(snapshot ActionSnapshot) {
 	r.mu.Lock()
 	unavailable, err := r.observe(snapshot)
 	r.mu.Unlock()
-	if err != nil && r.recorder.onError != nil {
-		r.recorder.onError(strings.TrimPrefix(r.owner, nativeActionOwnerPrefix), r.id, err, unavailable)
+	r.reportError(err, unavailable)
+}
+
+// Denial is a host outcome, not a provider stream event.
+func denyRecording(recording Recording) {
+	switch r := recording.(type) {
+	case *AgentRun:
+		_ = r.Finish(sdkaction.OutcomeDenied)
+	case *nativeRecording:
+		r.mu.Lock()
+		unavailable, err := r.finish(sdkaction.OutcomeDenied, nil)
+		r.mu.Unlock()
+		r.reportError(err, unavailable)
+	}
+}
+
+func (r *nativeRecording) reportError(err error, unavailable bool) {
+	if err != nil && r.onError != nil {
+		r.onError(strings.TrimPrefix(r.owner, nativeActionOwnerPrefix), r.id, err, unavailable)
 	}
 }
 
@@ -126,34 +159,51 @@ func (r *nativeRecording) observe(snapshot ActionSnapshot) (bool, error) {
 		return r.progress(mergeActivityPresentation(r.presentation, update, r.contextual))
 	}
 
-	r.terminal = true
+	outcome := snapshotOutcome(snapshot)
+	// Without a terminal presentation change, let the store fold in queued progress.
+	if update == nil && snapshot.Event.Error == nil && !snapshot.ResultUnavailable {
+		return r.finish(outcome, nil)
+	}
+	presentation := mergeActivityPresentation(r.presentation, update, r.contextual)
+	if snapshot.Event.Error != nil {
+		// Hub snapshots already carry only public-safe error details.
+		presentation.Details = snapshot.Event.Error.Detail
+	}
+	if snapshot.ResultUnavailable {
+		presentation.Details = "The action completed, but its result could not be included in the activity update."
+	}
+	return r.finish(outcome, &presentation)
+}
+
+func snapshotOutcome(snapshot ActionSnapshot) sdkaction.Outcome {
 	outcome, ok := snapshot.Event.Type.Outcome()
 	if !ok {
-		outcome = sdkaction.OutcomeUnknown
+		return sdkaction.OutcomeUnknown
 	}
-	finish := sdkactivity.FinishTaskRequest{ID: r.id, State: string(outcome), Presentation: nil, Data: nil}
-	// Without a terminal presentation change, let the store fold in queued progress.
-	if update != nil || snapshot.Event.Error != nil || snapshot.ResultUnavailable {
-		presentation := mergeActivityPresentation(r.presentation, update, r.contextual)
-		if snapshot.Event.Error != nil {
-			// Hub snapshots already carry only public-safe error details.
-			presentation.Details = snapshot.Event.Error.Detail
-		}
-		if snapshot.ResultUnavailable {
-			presentation.Details = "The action completed, but its result could not be included in the activity update."
-		}
-		finish.Presentation = &presentation
+	return outcome
+}
+
+func (r *nativeRecording) finish(outcome sdkaction.Outcome, presentation *sdkactivity.Presentation) (bool, error) {
+	if r.terminal {
+		return false, nil
 	}
+	r.terminal = true
 	var emptyPresentation sdkactivity.Presentation
 	r.presentation = emptyPresentation
 	r.contextual = nil
-	record, err := r.recorder.service.FinishOwnedTask(r.owner, finish)
+	return r.ownedRecording.finish(outcome, presentation)
+}
+
+// The caller holds mu. A rejected presentation need not lose a known outcome.
+func (r *ownedRecording) finish(outcome sdkaction.Outcome, presentation *sdkactivity.Presentation) (bool, error) {
+	finish := sdkactivity.FinishTaskRequest{ID: r.id, State: string(outcome), Presentation: presentation, Data: nil}
+	record, err := r.service.FinishOwnedTask(r.owner, finish)
 	unavailable := err != nil
 	if errors.Is(err, hostactivity.ErrTaskPresentation) {
 		// A rejected presentation must not erase a known terminal outcome.
 		finish.Presentation = nil
 		var fallbackErr error
-		record, fallbackErr = r.recorder.service.FinishOwnedTask(r.owner, finish)
+		record, fallbackErr = r.service.FinishOwnedTask(r.owner, finish)
 		err = errors.Join(err, fallbackErr)
 		unavailable = fallbackErr != nil
 	}
@@ -167,7 +217,7 @@ func (r *nativeRecording) progress(presentation sdkactivity.Presentation) (bool,
 	report := sdkactivity.ReportTaskRequest{
 		ID: r.id, State: "running", Presentation: presentation, ObservedAt: "", Data: nil,
 	}
-	_, err := r.recorder.service.ReportActionProgress(r.owner, report)
+	_, err := r.service.ReportActionProgress(r.owner, report)
 	if err == nil {
 		r.presentation = presentation
 		r.running = true
@@ -181,7 +231,7 @@ func (r *nativeRecording) progress(presentation sdkactivity.Presentation) (bool,
 	}
 	// A malformed presentation must not keep established work in "starting".
 	report.Presentation = r.presentation
-	_, fallbackErr := r.recorder.service.ReportActionProgress(r.owner, report)
+	_, fallbackErr := r.service.ReportActionProgress(r.owner, report)
 	r.running = fallbackErr == nil
 	return fallbackErr != nil, errors.Join(err, fallbackErr)
 }

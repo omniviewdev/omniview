@@ -1,4 +1,4 @@
-import type { ActivityFeed, SourceResolver } from '../activity';
+import type { ActivityFeed, SourceResolver, TaskState } from '../activity';
 import type { ToolBadge } from '../badge';
 import type { Subject } from '../subject';
 
@@ -6,7 +6,7 @@ import type { Subject } from '../subject';
 // decision a table needs, so the body (`OperationsBody.tsx`) only draws them. Plain data: no function, no DOM, no framework.
 
 /** The states a task is in, as the host's activity service names them (`backend/pkg/activity`): the three that have not finished are `starting`, `running` and `paused`. */
-export type OperationState = 'starting' | 'running' | 'paused' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
+export type OperationState = TaskState;
 
 /**
  * What the producer said of how far the work is (S122: "the record's own: '6 of 14 files', steps '2 of 5', a 4 px bar is only its picture, never a derived percentage"): its words, and the part of the 4 px bar that is done.
@@ -17,6 +17,7 @@ export type ProgressFace = { readonly text: string; readonly fraction: number | 
 export type Operation = {
   readonly id: string;
   readonly title: string;
+  readonly actorLabel: string | undefined;
   readonly state: OperationState;
   /** `starting`, `running` or `paused`: the work has not finished. */
   readonly active: boolean;
@@ -34,7 +35,7 @@ export type Operation = {
    */
   readonly cancel: 'none' | 'available' | 'requested';
   /**
-   * A task that finished and needs a look that nobody has had (S81: an active task is never unread, it becomes unread when it finishes): `error` for a failure, `warning` for an outcome nobody knows, and either one
+   * A task that finished and needs a look that nobody has had (S81: an active task is never unread, it becomes unread when it finishes): `error` for a failure, `warning` for a denial or unknown outcome, and either one
    * for a task whose record says so (S74: the severity of a finished task is raised by its record, never lowered). `undefined` for a task that is read, one that is still active and one that finished well.
    */
   readonly unread: 'error' | 'warning' | undefined;

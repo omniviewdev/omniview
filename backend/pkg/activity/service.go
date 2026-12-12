@@ -2,7 +2,6 @@
 package activity
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/internal/appstate"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -40,10 +40,11 @@ const (
 	stateStarting  = "starting"
 	stateRunning   = "running"
 	statePaused    = "paused"
-	stateSucceeded = "succeeded"
-	stateFailed    = "failed"
-	stateCancelled = "cancelled"
-	stateUnknown   = "unknown"
+	stateSucceeded = string(sdkaction.OutcomeSucceeded)
+	stateFailed    = string(sdkaction.OutcomeFailed)
+	stateCancelled = string(sdkaction.OutcomeCancelled)
+	stateDenied    = string(sdkaction.OutcomeDenied)
+	stateUnknown   = string(sdkaction.OutcomeUnknown)
 	stateFiring    = "firing"
 	stateResolved  = "resolved"
 
@@ -57,8 +58,19 @@ const (
 )
 
 type storedRecord struct {
-	Record sdk.Record `json:"record"`
-	Owner  string     `json:"owner"`
+	Record sdk.Record   `json:"record"`
+	Owner  string       `json:"owner"`
+	Actor  *storedActor `json:"actor,omitempty"`
+}
+
+const (
+	actorAgent = "agent"
+	actorYou   = "you"
+)
+
+type storedActor struct {
+	Kind      string `json:"kind"`
+	SessionID string `json:"sessionID,omitempty"`
 }
 
 type diskState struct {
@@ -80,8 +92,7 @@ type Service struct {
 	subscriptions map[string]subscription
 	producers     map[string]bool
 	cancellations map[string]func() error
-	emit          func(string, sdk.Change)
-	starter       func(context.Context, sdk.StartResourceActionRequest) (sdk.Record, error)
+	emit          func(string, Change)
 	loadFailure   *LoadFailure
 	stopping      bool
 
@@ -103,7 +114,7 @@ func (s *Service) LoadFailure() *LoadFailure {
 	return s.loadFailure
 }
 
-func NewService(root *appstate.ScopedRoot, emit func(string, sdk.Change)) (*Service, error) {
+func NewService(root *appstate.ScopedRoot, emit func(string, Change)) (*Service, error) {
 	s := &Service{
 		root:          root,
 		state:         diskState{Version: activityDiskVersion, Revision: 0, Records: map[string]storedRecord{}},
@@ -344,13 +355,13 @@ func (s *Service) pruneLocked() []string {
 	return removed
 }
 
-func (s *Service) publishLocked(change sdk.Change) {
+func (s *Service) publishLocked(removed []string, records ...*storedRecord) {
 	if s.emit == nil {
 		return
 	}
 	for id, sub := range s.subscriptions {
 		if sub.armed {
-			s.emit("activity/change/"+id, cloneChange(change))
+			s.emit("activity/change/"+id, viewChange(s.state.Revision, records, removed))
 		}
 	}
 }
@@ -361,6 +372,14 @@ func (s *Service) commitLocked(v storedRecord) (sdk.Record, error) {
 		return sdk.Record{}, err
 	}
 	return cloneRecord(r), nil
+}
+
+func (s *Service) commitViewLocked(v storedRecord) (Record, error) {
+	r, err := s.persistAndPublishLocked(v)
+	if err != nil {
+		return Record{}, err
+	}
+	return viewRecord(r, v.Actor), nil
 }
 
 // persistAndPublishLocked returns a record borrowed from the service.
@@ -394,38 +413,40 @@ func (s *Service) persistAndPublishLocked(v storedRecord) (sdk.Record, error) {
 		s.state = old
 		return sdk.Record{}, err
 	}
-	change := sdk.Change{Revision: s.state.Revision, Records: nil, RemovedIDs: append(removed, fitted...)}
+	removed = append(removed, fitted...)
 	if _, retained := s.state.Records[v.Record.ID]; retained {
-		change.Records = []sdk.Record{v.Record}
+		s.publishLocked(removed, &v)
+	} else {
+		s.publishLocked(removed)
 	}
-	s.publishLocked(change)
 	return v.Record, nil
 }
 
-func (s *Service) snapshotLocked() sdk.Snapshot {
+func (s *Service) snapshotLocked() Snapshot {
 	order := make([]activityTimeOrder, 0, len(s.state.Records))
 	for id, v := range s.state.Records {
 		order = append(order, orderedActivityTime(id, v.Record.CreatedAt, v.Record.Revision))
 	}
 	sortActivityTimes(order)
-	out := sdk.Snapshot{Revision: s.state.Revision, Records: make([]sdk.Record, 0, len(order))}
+	out := Snapshot{Revision: s.state.Revision, Records: make([]Record, 0, len(order))}
 	for _, entry := range order {
-		out.Records = append(out.Records, cloneRecord(s.state.Records[entry.id].Record))
+		v := s.state.Records[entry.id]
+		out.Records = append(out.Records, viewRecord(v.Record, v.Actor))
 	}
 	return out
 }
 
-func (s *Service) Snapshot() sdk.Snapshot {
+func (s *Service) Snapshot() Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.snapshotLocked()
 }
 
-func (s *Service) Subscribe(owner string) (sdk.Subscription, error) {
+func (s *Service) Subscribe(owner string) (Subscription, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.subscriptions) >= maxSubscriptions {
-		return sdk.Subscription{}, errors.New("activity subscription limit reached")
+		return Subscription{}, errors.New("activity subscription limit reached")
 	}
 	count := 0
 	for _, subscription := range s.subscriptions {
@@ -434,19 +455,19 @@ func (s *Service) Subscribe(owner string) (sdk.Subscription, error) {
 		}
 	}
 	if count >= maxSubscriptionsPerOwner {
-		return sdk.Subscription{}, errors.New("producer subscription limit reached")
+		return Subscription{}, errors.New("producer subscription limit reached")
 	}
 	id := newID()
 	s.subscriptions[id] = subscription{owner: owner}
-	return sdk.Subscription{ID: id, Snapshot: s.snapshotLocked()}, nil
+	return Subscription{ID: id, Snapshot: s.snapshotLocked()}, nil
 }
 
-func (s *Service) Attach(owner, id string) (sdk.Snapshot, error) {
+func (s *Service) Attach(owner, id string) (Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sub, ok := s.subscriptions[id]
 	if !ok || sub.owner != owner {
-		return sdk.Snapshot{}, errors.New("subscription unavailable")
+		return Snapshot{}, errors.New("subscription unavailable")
 	}
 	sub.armed = true
 	s.subscriptions[id] = sub
@@ -462,22 +483,6 @@ func (s *Service) Unsubscribe(owner, id string) error {
 	}
 	delete(s.subscriptions, id)
 	return nil
-}
-
-func (s *Service) SetActionStarter(fn func(context.Context, sdk.StartResourceActionRequest) (sdk.Record, error)) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.starter = fn
-}
-
-func (s *Service) StartResourceAction(ctx context.Context, r sdk.StartResourceActionRequest) (sdk.Record, error) {
-	s.mu.Lock()
-	fn := s.starter
-	s.mu.Unlock()
-	if fn == nil {
-		return sdk.Record{}, errors.New("resource actions unavailable")
-	}
-	return fn(ctx, r)
 }
 
 // ownedLocked borrows the last durable record. Mutators must detach it first.
@@ -552,7 +557,27 @@ func (s *Service) specLocked(owner string, spec sdk.Spec) (sdk.Record, error) {
 	}, nil
 }
 
+// BeginAgentTask is the native admission path for a relay operation. Session
+// identifies a host-issued MCP session, not a transport credential or tool arg.
+func (s *Service) BeginAgentTask(owner string, source sdk.Source, title, sessionID string) (sdk.Record, error) {
+	return s.beginOwnedTask(owner, sdk.Spec{
+		Presentation: sdk.Presentation{
+			Title: title, Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil,
+		},
+		Source: &source, Severity: "", ParentID: "",
+	}, nil, &storedActor{Kind: actorAgent, SessionID: sessionID})
+}
+
+// BeginUserActionTask records a native action admitted for a local user.
+func (s *Service) BeginUserActionTask(owner string, spec sdk.Spec) (sdk.Record, error) {
+	return s.beginOwnedTask(owner, spec, nil, &storedActor{Kind: actorYou, SessionID: ""})
+}
+
 func (s *Service) BeginOwnedTask(owner string, spec sdk.Spec, cancel func() error) (sdk.Record, error) {
+	return s.beginOwnedTask(owner, spec, cancel, nil)
+}
+
+func (s *Service) beginOwnedTask(owner string, spec sdk.Spec, cancel func() error, actor *storedActor) (sdk.Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.admitRecordLocked(owner, kindTask); err != nil {
@@ -573,7 +598,7 @@ func (s *Service) BeginOwnedTask(owner string, spec sdk.Spec, cancel func() erro
 		r.Task.Cancellation = cancellationAvailable
 		r.Task.CancelEffect = cancelEffectStop
 	}
-	r, err = s.commitLocked(storedRecord{Record: r, Owner: owner})
+	r, err = s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: actor})
 	if err == nil && cancel != nil {
 		s.cancellations[r.ID] = cancel
 	}
@@ -677,9 +702,7 @@ func (s *Service) FinishOwnedTask(owner string, req sdk.FinishTaskRequest) (sdk.
 	if !active(v.Record) {
 		return sdk.Record{}, errors.New("task already terminal")
 	}
-	switch req.State {
-	case stateSucceeded, stateFailed, stateCancelled, stateUnknown:
-	default:
+	if !validTaskOutcome(owner, req.State) {
 		return sdk.Record{}, errors.New("invalid terminal state")
 	}
 	v = detach(v)

@@ -86,12 +86,12 @@ func TestCancellationAndPresentationStayIndependent(t *testing.T) {
 	if called != 0 {
 		t.Fatal("presentation cancelled work")
 	}
-	r, err = s.RequestCancellation(r.ID)
+	requested, err := s.RequestCancellation(r.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Task.State != "starting" || r.Task.Cancellation != "requested" || r.Task.CancelEffect != "stop" || called != 1 {
-		t.Fatalf("false cancellation outcome: %+v", r.Task)
+	if requested.Task.State != "starting" || requested.Task.Cancellation != "requested" || requested.Task.CancelEffect != "stop" || called != 1 {
+		t.Fatalf("false cancellation outcome: %+v", requested.Task)
 	}
 	if _, cancelErr := s.RequestCancellation(r.ID); cancelErr != nil || called != 1 {
 		t.Fatalf("repeated cancellation changed callback count to %d: %v", called, cancelErr)
@@ -185,8 +185,8 @@ func TestAlertFreshnessAndRestartGeneration(t *testing.T) {
 
 func TestSubscriptionAttachAndRevision(t *testing.T) {
 	s, _ := testService(t)
-	var changes []sdk.Change
-	s.emit = func(_ string, c sdk.Change) {
+	var changes []Change
+	s.emit = func(_ string, c Change) {
 		changes = append(changes, c)
 	}
 	sub, err := s.Subscribe("view")
@@ -220,7 +220,7 @@ func TestSubscriptionAttachAndRevision(t *testing.T) {
 	if err = s.Unsubscribe("view", sub.ID); err != nil {
 		t.Fatal(err)
 	}
-	if !active(s.Snapshot().Records[0]) {
+	if !active(s.Snapshot().Records[0].Record) {
 		t.Fatal("unsubscribe ended producer")
 	}
 }
@@ -230,15 +230,15 @@ func TestChangeDoesNotPublishPrunedRecord(t *testing.T) {
 	// Retained history may have a later timestamp after a wall clock rollback.
 	for i := 1; i <= historyLimit; i++ {
 		id := fmt.Sprintf("%032x", i)
-		s.state.Records[id] = storedRecord{Owner: "ui", Record: sdk.Record{
+		s.state.Records[id] = storedRecord{Owner: "ui", Actor: nil, Record: sdk.Record{
 			ID: id, Revision: uint64(i), Kind: "message", Severity: "info",
 			CreatedAt: "9999-01-01T00:00:00Z", UpdatedAt: "9999-01-01T00:00:00Z",
 			Presentation: taskSpec("history").Presentation,
 		}}
 	}
 	s.state.Revision = historyLimit
-	var changes []sdk.Change
-	watchActionBaseline(t, s, func(_ string, c sdk.Change) { changes = append(changes, c) })
+	var changes []Change
+	watchActionBaseline(t, s, func(_ string, c Change) { changes = append(changes, c) })
 	record, err := s.publishMessage("ui", taskSpec("pruned"))
 	if err != nil {
 		t.Fatal(err)
@@ -327,7 +327,7 @@ func TestPresentationEditKeepsTimestampAfterClockRollback(t *testing.T) {
 
 func TestRestartRecoveryKeepsTimestampAfterClockRollback(t *testing.T) {
 	s, root, before := openRollbackHistory(t, false)
-	for _, snapshot := range []sdk.Snapshot{s.Snapshot(), readActionBaselineSnapshot(t, root)} {
+	for _, snapshot := range []Snapshot{s.Snapshot(), readActionBaselineSnapshot(t, root)} {
 		recovered := actionBaselineRecord(t, snapshot, before.ID)
 		if recovered.Revision != before.Revision+1 || recovered.Task.State != stateUnknown ||
 			recovered.Task.UnknownReason != observationLost ||
@@ -346,7 +346,7 @@ func TestActivitySnapshotOrdersInstantsAcrossRFC3339Forms(t *testing.T) {
 	}
 	for i, timestamp := range timestamps {
 		id := fmt.Sprintf("%032x", i+1)
-		s.state.Records[id] = storedRecord{Owner: "ui", Record: sdk.Record{
+		s.state.Records[id] = storedRecord{Owner: "ui", Actor: nil, Record: sdk.Record{
 			ID: id, Revision: uint64(i + 1), Kind: kindMessage, Severity: "info",
 			CreatedAt: timestamp, UpdatedAt: timestamp, Presentation: taskSpec("history").Presentation,
 		}}
@@ -378,7 +378,7 @@ func TestFailedCommitDoesNotPublishOrChangeTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	emitted := false
-	s.emit = func(_ string, _ sdk.Change) {
+	s.emit = func(_ string, _ Change) {
 		emitted = true
 	}
 	if err = root.Close(); err != nil {
@@ -407,7 +407,7 @@ func TestFailedClearHistoryDoesNotPublishOrRemoveRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	emitted := false
-	s.emit = func(_ string, _ sdk.Change) {
+	s.emit = func(_ string, _ Change) {
 		emitted = true
 	}
 	if err = root.Close(); err != nil {

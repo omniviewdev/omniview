@@ -20,6 +20,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
@@ -30,7 +31,6 @@ import (
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 const (
@@ -61,18 +61,19 @@ var _ ConfigStore = (*settingsstore.Store)(nil)
 
 // Options are the relay dependencies.
 type Options struct {
-	Log              logging.Logger
-	Store            ConfigStore
-	Tools            tools.Controller
-	Connections      resource.Service
-	Version          string
-	Authority        *Authority
-	Boundary         *invocation.Boundary
-	ShowConfirmation func() error
-	Logs             ResourceLogsReader
-	LogsV2           ResourceLogsV2Reader
-	Metrics          ResourceMetricsReader
-	Graph            ResourceGraphReader
+	Log         logging.Logger
+	Store       ConfigStore
+	Tools       tools.Controller
+	Connections resource.Service
+	Version     string
+	Authority   *Authority
+	Boundary    *invocation.Boundary
+	Broker      *actions.Broker
+	Recorder    *actions.AgentRecorder
+	Logs        ResourceLogsReader
+	LogsV2      ResourceLogsV2Reader
+	Metrics     ResourceMetricsReader
+	Graph       ResourceGraphReader
 	// Facts describes returned records from the derived store (nil: records only).
 	Facts               ResourceFactsReader
 	BorrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
@@ -91,7 +92,8 @@ type Relay struct {
 	server               *mcp.Server
 	app                  *application.App
 	authority            *Authority
-	showConfirmation     func() error
+	broker               *actions.Broker
+	recorder             *actions.AgentRecorder
 	clipboard            func(text string) bool // nil: the Wails clipboard; tests replace it
 	logs                 ResourceLogsReader
 	logsV2               ResourceLogsV2Reader
@@ -116,6 +118,8 @@ type Relay struct {
 	loaded                bool
 	catalog               []ToolInfo
 	configRevision        uint64
+	settingsCtx           context.Context
+	settingsCancel        context.CancelFunc
 	inventoryReady        bool
 	discoveryDirty        bool
 	discoveryRunning      bool
@@ -133,9 +137,6 @@ type Relay struct {
 	httpServer *http.Server
 	listenErr  string
 	listenAddr string // tests set "127.0.0.1:0"; empty means the configured port
-
-	confirmMu sync.Mutex
-	pending   map[string]*pendingEntry
 }
 
 // New builds the relay and subscribes to tool changes. Call ServiceStartup
@@ -148,13 +149,13 @@ func New(o Options) *Relay {
 		connections: o.Connections,
 		registered:  map[string]bool{},
 		drain:       drainHTTPServer,
-		pending:     map[string]*pendingEntry{},
 	}
 	r.authority = o.Authority
 	if r.authority == nil {
 		r.authority = NewAuthority()
 	}
-	r.showConfirmation = o.ShowConfirmation
+	r.broker = o.Broker
+	r.recorder = o.Recorder
 	r.logs = o.Logs
 	r.logsV2 = o.LogsV2
 	r.metrics = o.Metrics
@@ -896,252 +897,176 @@ func errorResult(message string) *mcp.CallToolResult {
 
 // ---- tool calls ----
 
-func (r *Relay) handler(t ToolInfo) mcp.ToolHandler {
-	validateArguments := sdkaction.ValidateJSON
-	if t.BuiltIn || t.Group != "" || t.Resource != nil {
-		// Host resource envelopes keep their own budgets.
-		validateArguments = resourcev2.ValidateJSON
-	}
-	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		requestCtx := ctx
-		var sessionErr error
-		ctx, sessionErr = r.authority.Session(ctx, req.Session)
-		if sessionErr != nil {
+func (r *Relay) handler(tool ToolInfo) mcp.ToolHandler {
+	return func(requestCtx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		ctx, err := r.authority.Session(requestCtx, req.Session)
+		if err != nil {
 			return errorResult("authenticated session is unavailable"), nil
 		}
-		args := map[string]any{}
-		if len(req.Params.Arguments) > 0 {
-			// Validate the wire bytes before decoding can replace malformed
-			// Unicode, or routing and remarshal can hide duplicate members.
-			if err := validateArguments(req.Params.Arguments); err != nil {
-				return nil, err
-			}
-			decoder := json.NewDecoder(bytes.NewReader(req.Params.Arguments))
-			decoder.UseNumber()
-			if err := decoder.Decode(&args); err != nil {
-				return nil, fmt.Errorf("arguments must be a JSON object: %w", err)
-			}
-			if args == nil {
-				return nil, errors.New("arguments must be a JSON object")
-			}
+		args, err := parseToolArguments(tool, req.Params.Arguments)
+		if err != nil {
+			return nil, err
 		}
-
-		r.mu.Lock()
-		cfg := r.cfg
-		r.mu.Unlock()
-		var allowed []string
-		if t.Scope == ScopeConnection && t.ConnectionOwner == "" {
-			if t.Group != "" {
-				r.mu.Lock()
-				allowed = append(allowed, r.configuredConnections[t.PluginID]...)
-				r.mu.Unlock()
-			} else {
-				allowed = r.allowedConnections(ctx, &cfg)[t.PluginID]
-			}
+		id, connection, refusal := r.selectToolConnection(ctx, tool, args)
+		if refusal != "" {
+			return errorResult(refusal), nil
 		}
-		if !cfg.Listed(t, r.listedConnections(ctx, &cfg, t, allowed)) {
-			return errorResult(fmt.Sprintf("tool %s is disabled in Omniview AI Tools settings", t.MCPName)), nil
-		}
-
-		var connection *sdktypes.Connection
-		connectionID := ""
-		if t.Scope == ScopeConnection {
-			id, ok := args[connectionIDArg].(string)
-			if !ok || id == "" {
-				return errorResult(fmt.Sprintf("%s is required; call %s_%s", connectionIDArg, t.PluginID, listConnectionsTool)), nil
-			}
-			var resolved sdktypes.Connection
-			if t.ConnectionOwner != "" {
-				if r.borrowedConnections == nil {
-					return errorResult("OWNER_UNAVAILABLE: The connection owner is unavailable."), nil
-				}
-				configured, err := r.borrowedConnections(ctx, t.PluginID, t.ConnectionOwner, false)
-				if err != nil {
-					return errorResult("OWNER_UNAVAILABLE: The connection owner is unavailable."), nil
-				}
-				found := false
-				for _, candidate := range configured {
-					if candidate.ID == id {
-						resolved, found = candidate, true
-						break
-					}
-				}
-				if !found {
-					return errorResult("GRANT_DENIED: Cross-plugin connection access is not permitted."), nil
-				}
-			} else {
-				var err error
-				resolved, err = r.connections.GetConnection(ctx, t.PluginID, id)
-				if err != nil {
-					return errorResult(fmt.Sprintf("unknown connection %s for plugin %s", id, t.PluginID)), nil
-				}
-			}
-			if !cfg.ConnectionEnabled(t.PluginID, id, t) {
-				// Only a connection the client may target is named. For one the policy blocks the client is told the ID it gave and
-				// nothing else: not the name a person gave it, and not the source's.
-				subject := id
-				if cfg.ConnectionAccess(t.PluginID, id) {
-					subject = fmt.Sprintf("%s (%s)", r.shownName(ctx, t, resolved), id)
-				}
-				return errorResult(fmt.Sprintf("tool %s is not permitted on connection %s by the Omniview AI Tools policy", t.MCPName, subject)), nil
-			}
-			delete(args, connectionIDArg)
-			connection = &resolved
-			connectionID = id
-		}
-
 		argsJSON, err := json.Marshal(args)
 		if err != nil {
 			return nil, err
 		}
-		ctx, err = r.authority.Bind(ctx, t, connectionID, argsJSON)
+		ctx, err = r.authority.Bind(ctx, tool, id, argsJSON)
 		if err != nil {
-			return errorResult("tool authorization expired"), nil
+			return toolResponse(requestCtx, nil, errAuthority)
 		}
 
-		requiresConfirmation, err := r.authority.Confirm(ctx)
-		if err != nil {
-			return errorResult("tool authorization expired"), nil
-		}
-		if requiresConfirmation {
-			payload := PendingConfirmation{
-				MCPName:       t.MCPName,
-				PluginID:      t.PluginID,
-				PluginName:    t.PluginName,
-				ConnectionID:  connectionID,
-				ArgumentsJSON: string(argsJSON),
-			}
-			if t.ConnectionOwner != "" {
-				payload.PluginName += " via " + t.ConnectionOwner
-			}
-			if connection != nil {
-				payload.ConnectionName = r.shownName(ctx, t, *connection)
-			}
-			approved, reason := r.awaitConfirmation(ctx, payload)
-			if !approved {
-				switch reason {
-				case "timeout":
-					return errorResult("confirmation timed out after 2 minutes"), nil
-				case "unavailable":
-					return errorResult("confirmation window is unavailable"), nil
-				case "cancelled":
-					if requestCtx.Err() != nil {
-						return nil, requestCtx.Err()
-					}
-					return errorResult("tool authorization expired"), nil
-				default:
-					return errorResult("the user denied this call"), nil
-				}
-			}
-			if err := r.authority.Approve(ctx); err != nil {
-				return errorResult("tool authorization expired"), nil
-			}
-		}
-
-		callCtx, cancel := context.WithTimeout(ctx, toolCallTimeout)
-		defer cancel()
-		var result *sdktools.Result
-		var builtinResult *mcp.CallToolResult
-		err = r.authority.Dispatch(callCtx, func(dispatchCtx context.Context) error {
-			var callErr error
-			if t.Group != "" {
-				builtinResult, callErr = r.dispatchResourceGroup(dispatchCtx, t, connection, argsJSON)
-				return callErr
-			}
-			if t.BuiltIn {
-				policy, err := r.authority.Policy(dispatchCtx)
-				if err != nil {
-					return err
-				}
-				builtinResult, err = r.listConnections(dispatchCtx, &policy, t)
-				return err
-			}
-			if t.Host {
-				result, callErr = r.callHost(dispatchCtx, t, argsJSON)
-				return callErr
-			}
-			dispatchCtx = tools.WithGeneration(dispatchCtx, t.Generation)
-			dispatchCtx = tools.WithDescriptorDigest(dispatchCtx, t.descriptorDigest)
-			result, callErr = r.tools.CallTool(dispatchCtx, t.PluginID, connection, t.Name, argsJSON)
-			return callErr
-		})
-		if err != nil {
-			if requestCtx.Err() != nil {
-				return nil, requestCtx.Err()
-			}
-			switch resourcev2.ErrorCode(err) {
-			case "CONNECTION_NOT_STARTED":
-				return errorResult("CONNECTION_NOT_STARTED: The owner connection is not started."), nil
-			case "OWNER_UNAVAILABLE":
-				return errorResult("OWNER_UNAVAILABLE: The connection owner is unavailable."), nil
-			case "GRANT_DENIED":
-				return errorResult("GRANT_DENIED: Cross-plugin connection access is not permitted."), nil
-			case "DELEGATION_NOT_ACTIVE":
-				return errorResult("DELEGATION_NOT_ACTIVE: The delegated tool call is not active."), nil
-			}
-			return errorResult("tool invocation failed"), nil
-		}
-		if t.BuiltIn || t.Group != "" {
-			return builtinResult, nil
-		}
-		if result == nil {
-			return errorResult("tool invocation failed"), nil
-		}
-		if t.ConnectionOwner != "" && result.IsError {
-			switch result.ErrorCode {
-			case "GRANT_DENIED":
-				return errorResult("GRANT_DENIED: Cross-plugin connection access is not permitted."), nil
-			case "CONNECTION_NOT_STARTED":
-				return errorResult("CONNECTION_NOT_STARTED: The owner connection is not started."), nil
-			case "OWNER_UNAVAILABLE":
-				return errorResult("OWNER_UNAVAILABLE: The connection owner is unavailable."), nil
-			case "DELEGATION_NOT_ACTIVE":
-				return errorResult("DELEGATION_NOT_ACTIVE: The delegated tool call is not active."), nil
-			case "CONFLICT":
-				return errorResult("CONFLICT: The object changed during the update."), nil
-			case "TIMEOUT":
-				return errorResult("TIMEOUT: The operation timed out."), nil
-			case "UNSUPPORTED":
-				return errorResult("UNSUPPORTED: The operation is not supported."), nil
-			default:
-				return errorResult("tool invocation failed"), nil
-			}
-		}
-
-		out := &mcp.CallToolResult{IsError: result.IsError, Content: make([]mcp.Content, 0, len(result.Content))}
-		for _, c := range result.Content {
-			out.Content = append(out.Content, &mcp.TextContent{Text: c.Text})
-		}
-		if !result.IsError && len(result.StructuredContent) > 0 {
-			out.StructuredContent = result.StructuredContent
-		}
-		return out, nil
+		result, err := r.runToolAttempt(ctx, tool, connection, argsJSON)
+		return toolResponse(requestCtx, result, err)
 	}
 }
 
-// dispatchResolvedResource binds consent to the exact target of the operation
-// a grouped resource call resolved to, before using its catalog observation at
-// the native boundary.
-func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, argsJSON []byte) (*mcp.CallToolResult, error) {
-	confirm, err := r.authority.resolveResourceGroup(ctx, tool, argsJSON)
+func parseToolArguments(tool ToolInfo, raw json.RawMessage) (map[string]any, error) {
+	args := map[string]any{}
+	if len(raw) == 0 {
+		return args, nil
+	}
+	validate := sdkaction.ValidateJSON
+	if tool.BuiltIn || tool.Group != "" || tool.Resource != nil {
+		validate = resourcev2.ValidateJSON
+	}
+	// Validate before decoding or routing can conceal invalid wire arguments.
+	if err := validate(raw); err != nil {
+		return nil, err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&args); err != nil {
+		return nil, fmt.Errorf("arguments must be a JSON object: %w", err)
+	}
+	if args == nil {
+		return nil, errors.New("arguments must be a JSON object")
+	}
+	return args, nil
+}
+
+func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args map[string]any) (string, *sdktypes.Connection, string) {
+	r.mu.Lock()
+	cfg := r.cfg
+	var allowed []string
+	if tool.Group != "" {
+		allowed = append(allowed, r.configuredConnections[tool.PluginID]...)
+	}
+	r.mu.Unlock()
+	if tool.Scope == ScopeConnection && tool.ConnectionOwner == "" && tool.Group == "" {
+		allowed = r.allowedConnections(ctx, &cfg)[tool.PluginID]
+	}
+	if !cfg.Listed(tool, r.listedConnections(ctx, &cfg, tool, allowed)) {
+		return "", nil, fmt.Sprintf("tool %s is disabled in Omniview AI Tools settings", tool.MCPName)
+	}
+	if tool.Scope != ScopeConnection {
+		return "", nil, ""
+	}
+	id, ok := args[connectionIDArg].(string)
+	if !ok || id == "" {
+		return "", nil, fmt.Sprintf("%s is required; call %s_%s", connectionIDArg, tool.PluginID, listConnectionsTool)
+	}
+	connection, refusal := r.lookupToolConnection(ctx, tool, id)
+	if refusal != "" {
+		return "", nil, refusal
+	}
+	if !cfg.ConnectionEnabled(tool.PluginID, id, tool) {
+		// Do not disclose a blocked connection's display name.
+		subject := id
+		if cfg.ConnectionAccess(tool.PluginID, id) {
+			subject = fmt.Sprintf("%s (%s)", r.shownName(ctx, tool, connection), id)
+		}
+		return "", nil, fmt.Sprintf("tool %s is not permitted on connection %s by the Omniview AI Tools policy", tool.MCPName, subject)
+	}
+	delete(args, connectionIDArg)
+	return id, &connection, ""
+}
+
+func (r *Relay) lookupToolConnection(ctx context.Context, tool ToolInfo, id string) (sdktypes.Connection, string) {
+	if tool.ConnectionOwner == "" {
+		connection, err := r.connections.GetConnection(ctx, tool.PluginID, id)
+		if err != nil {
+			return sdktypes.Connection{}, fmt.Sprintf("unknown connection %s for plugin %s", id, tool.PluginID)
+		}
+		return connection, ""
+	}
+	if r.borrowedConnections == nil {
+		return sdktypes.Connection{}, ownerUnavailable
+	}
+	configured, err := r.borrowedConnections(ctx, tool.PluginID, tool.ConnectionOwner, false)
+	if err != nil {
+		return sdktypes.Connection{}, ownerUnavailable
+	}
+	for _, connection := range configured {
+		if connection.ID == id {
+			return connection, ""
+		}
+	}
+	return sdktypes.Connection{}, grantDenied
+}
+
+func (r *Relay) dispatchTool(ctx context.Context, tool ToolInfo, attempt *agentAttempt, args []byte) (*mcp.CallToolResult, error) {
+	ctx, cancel := context.WithTimeoutCause(ctx, toolCallTimeout, errToolCallTimedOut)
+	defer cancel()
+	var result *mcp.CallToolResult
+	err := r.authority.Dispatch(ctx, func(callCtx context.Context) error {
+		var dispatchErr error
+		result, dispatchErr = r.callAdmittedTool(callCtx, tool, attempt, args)
+		return dispatchErr
+	})
+	return result, err
+}
+
+func (r *Relay) callAdmittedTool(ctx context.Context, tool ToolInfo, attempt *agentAttempt, args []byte) (*mcp.CallToolResult, error) {
+	switch {
+	case tool.Group != "":
+		return checkedToolResult(r.dispatchResourceGroup(ctx, tool, attempt.connection, args))
+	case tool.BuiltIn:
+		policy, err := r.authority.Policy(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return checkedToolResult(r.listConnections(ctx, &policy, tool))
+	case tool.Host:
+		reply, err := r.callHost(ctx, tool, args)
+		attempt.hostOutcome = reply.Outcome
+		return relayToolResult(tool, reply.Result, err)
+	default:
+		ctx = tools.WithGeneration(ctx, tool.Generation)
+		ctx = tools.WithDescriptorDigest(ctx, tool.descriptorDigest)
+		reply, err := r.tools.CallTool(ctx, tool.PluginID, attempt.connection, tool.Name, args)
+		attempt.dispatched = reply.Dispatched
+		return relayToolResult(tool, reply.Result, err)
+	}
+}
+
+// dispatchResolvedResource passes the exact, separately approved binding to
+// native admission, where the retained observation and descriptor are checked.
+func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, args []byte) (*mcp.CallToolResult, error) {
+	confirm, err := r.authority.resolveResourceGroup(ctx, tool, args)
 	if err != nil {
 		return nil, err
 	}
-	if confirm {
-		call := ctx.Value(authorityContextKey{}).(*authorityCall)
-		payload := PendingConfirmation{
-			MCPName: call.tool.MCPName, PluginID: tool.PluginID, PluginName: tool.PluginName,
-			ConnectionID: tool.Resource.Route.Connection, ArgumentsJSON: string(argsJSON),
-		}
-		approved, _ := r.awaitConfirmation(ctx, payload)
-		if !approved {
-			return errorResult("the user denied this call or authorization expired"), nil
-		}
-		if err = r.authority.approveResolvedResource(ctx); err != nil {
-			return nil, err
-		}
+	attempt, ok := ctx.Value(agentAttemptKey{}).(*agentAttempt)
+	if !ok {
+		return nil, errAuthority
 	}
-	value, err := DispatchResource(ctx, r.connections, tool, argsJSON)
+	attempt.unresolved = false
+	ctx, err = r.prepareAgentAttempt(ctx, attempt, tool, confirm, r.authority.approveResolvedResource)
+	if err != nil {
+		return nil, err
+	}
+	if err = r.authority.verifyResolvedResource(ctx); err != nil {
+		return nil, err
+	}
+
+	value, err := DispatchResource(ctx, r.connections, tool, args)
+	// Keep native admission evidence even if retirement fences the reply.
+	attempt.dispatched = err == nil || !attestedNotDispatched(err)
 	if err != nil {
 		return nil, err
 	}
@@ -1149,7 +1074,9 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 	if err != nil {
 		return nil, err
 	}
-	return &mcp.CallToolResult{StructuredContent: json.RawMessage(encoded)}, nil
+	result := new(mcp.CallToolResult)
+	result.StructuredContent = json.RawMessage(encoded)
+	return result, nil
 }
 
 type connectionListing struct {
@@ -1194,7 +1121,7 @@ func (r *Relay) shownName(ctx context.Context, t ToolInfo, connection sdktypes.C
 func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*mcp.CallToolResult, error) {
 	connections, err := r.connections.ListConnections(ctx, t.PluginID)
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return nil, err
 	}
 	r.mu.Lock()
 	catalog := r.catalog
@@ -1214,7 +1141,7 @@ func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*
 		for owner := range owners {
 			borrowed, borrowErr := r.borrowedConnections(ctx, t.PluginID, owner, true)
 			if borrowErr != nil {
-				return errorResult("OWNER_UNAVAILABLE: The connection owner is unavailable."), nil
+				return nil, resourcev2.NewError(codeOwnerUnavailable, "")
 			}
 			names := r.shownNames(ctx, owner)
 			for _, connection := range borrowed {

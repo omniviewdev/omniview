@@ -65,6 +65,7 @@
   "include": [
     "ui",
     "ui-next",
+    "consent-ui",
     "packages",
   ],
 }

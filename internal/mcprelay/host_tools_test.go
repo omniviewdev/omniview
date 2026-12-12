@@ -10,21 +10,22 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 // fakeFamily is a host family whose tools a test sets: a read that echoes its argument, and a destructive write.
 type fakeFamily struct {
-	mu       sync.Mutex
-	offered  bool
-	listener func()
-	writes   int
-	gate     func(pluginID string) bool
+	mu        sync.Mutex
+	offered   bool
+	listener  func()
+	writes    int
+	wipeFails bool
+	gate      func(pluginID string) bool
 }
 
 func (f *fakeFamily) ID() string   { return "omniview" }
@@ -37,26 +38,27 @@ func (f *fakeFamily) SetPluginGate(allowed func(pluginID string) bool) {
 	f.mu.Unlock()
 }
 
-func (f *fakeFamily) Tools() []sdktools.Tool {
+func (f *fakeFamily) Tools() []actions.MCPHostTool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.offered {
 		return nil
 	}
-	return []sdktools.Tool{
+	return []actions.MCPHostTool{
 		{
 			Descriptor: sdkaction.Descriptor{
 				ID: "echo", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead,
 				ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"word": {Type: sdkaction.SchemaString, MinLength: new(uint64(1))}}, "word"),
 			},
-			Handler: func(_ *sdktypes.PluginContext, arguments json.RawMessage) (*sdktools.Result, error) {
+			Handler: func(_ context.Context, arguments json.RawMessage) (actions.MCPHostResult, error) {
 				var request struct {
 					Word string `json:"word"`
 				}
 				if err := json.Unmarshal(arguments, &request); err != nil {
-					return nil, err
+					return actions.MCPHostResult{}, err
 				}
-				return sdktools.JSONResult(map[string]string{"said": request.Word})
+				reply, err := sdktools.JSONResult(map[string]string{"said": request.Word})
+				return actions.MCPHostResult{Result: reply, Outcome: sdkaction.OutcomeSucceeded}, err
 			},
 		},
 		{
@@ -64,11 +66,16 @@ func (f *fakeFamily) Tools() []sdktools.Tool {
 				ID: "wipe", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectDestructive, ParamsSchema: closedFixtureSchema(nil),
 				Confirmation: &sdkaction.Confirmation{Title: "Wipe data", Message: "This deletes all saved data.", Label: "Wipe"},
 			},
-			Handler: func(*sdktypes.PluginContext, json.RawMessage) (*sdktools.Result, error) {
+			Handler: func(context.Context, json.RawMessage) (actions.MCPHostResult, error) {
 				f.mu.Lock()
 				f.writes++
+				failed := f.wipeFails
 				f.mu.Unlock()
-				return sdktools.TextResult("wiped"), nil
+				if failed {
+					reply, err := sdktools.JSONResult(map[string]string{"diagnostic": "could not complete the wipe"})
+					return actions.MCPHostResult{Result: reply, Outcome: sdkaction.OutcomeFailed}, err
+				}
+				return actions.MCPHostResult{Result: sdktools.TextResult("wiped"), Outcome: sdkaction.OutcomeSucceeded}, nil
 			},
 		},
 	}
@@ -92,18 +99,22 @@ func (f *fakeFamily) offer(on bool) {
 func hostHarness(t *testing.T, family *fakeFamily, plugins map[string]tools.PluginTools) *harness {
 	t.Helper()
 	fakeTools := &fakeTools{plugins: plugins}
+	presenter := newControlledConsent()
+	activity := newRelayActivity(t)
 	relay := New(Options{
 		Log: logging.NewNop(), Store: &memoryStore{}, Tools: fakeTools, Connections: &fakeConnections{},
-		Version: "test", ShowConfirmation: func() error { return nil }, HostTools: []HostTools{family},
+		Version: "test", Broker: actions.NewBroker(withSettingsApproval(presenter)), HostTools: []HostTools{family},
+		Recorder: actions.NewAgentRecorder(activity),
 	})
 	relay.listenAddr = "127.0.0.1:0"
-	service := &ServiceWrapper{Relay: relay}
+	service, settingsCtx := testSettingsService(t, relay)
 	require.NoError(t, relay.loadConfig())
-	require.NoError(t, service.SetEnabled(true))
+	require.NoError(t, service.SetEnabled(settingsCtx, true))
 	t.Cleanup(relay.stopListener)
 	status := service.GetStatus()
 	require.True(t, status.Running, status.Error)
-	return &harness{relay: relay, service: service, tools: fakeTools, store: &memoryStore{}, url: status.Endpoint, token: relayToken(relay)}
+	return &harness{relay: relay, service: service, settingsCtx: settingsCtx, tools: fakeTools, store: &memoryStore{}, url: status.Endpoint,
+		token: relayToken(relay), presenter: presenter, activity: activity}
 }
 
 func TestHostFamilyToolsFollowThePolicyAndRun(t *testing.T) {
@@ -124,47 +135,60 @@ func TestHostFamilyToolsFollowThePolicyAndRun(t *testing.T) {
 	require.True(t, isError)
 	require.Contains(t, text, "arguments do not match the tool's schema")
 
-	require.NoError(t, h.service.SetToolOverride(Scope{}, "omniview_wipe", ToolOverride{Enabled: new(true), Confirm: new(false)}))
+	require.Empty(t, h.activity.Snapshot().Records, "host reads are quiet even on business error")
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "omniview_wipe", ToolOverride{Enabled: new(true), Confirm: new(false)}))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	type outcome struct {
-		result *mcp.CallToolResult
-		err    error
-	}
-	done := make(chan outcome, 1)
-	go func() {
-		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "omniview_wipe"})
-		done <- outcome{result, err}
-	}()
-	var pending []PendingConfirmation
-	require.Eventually(t, func() bool {
-		pending = h.service.ListPendingConfirmations()
-		return len(pending) == 1
-	}, 5*time.Second, time.Millisecond)
-	require.Equal(t, "omniview_wipe", pending[0].MCPName)
+	done := asyncRelayTool(ctx, session, &mcp.CallToolParams{Name: "omniview_wipe"})
+	shown := h.presenter.next(t)
+	require.Equal(t, "omniview_wipe", shown.request.MCPName)
+	require.Equal(t, "exact", shown.request.Stage)
+	require.Equal(t, "wipe", shown.request.Target.Action)
+	require.False(t, shown.request.ProviderDeclared)
+	require.Equal(t, "Wipe data", shown.request.Title)
+	require.Equal(t, "This deletes all saved data.", shown.request.Message)
+	require.Equal(t, "Wipe", shown.request.Label)
+	require.NotEmpty(t, shown.request.DescriptorDigest)
+	require.Len(t, h.activity.Snapshot().Records, 1, "a change has a durable row before consent")
 	family.mu.Lock()
 	writes := family.writes
 	family.mu.Unlock()
 	require.Zero(t, writes)
-	require.NoError(t, h.service.ResolveConfirmation(pending[0].ID, true))
-	select {
-	case call := <-done:
-		require.NoError(t, call.err)
-		require.False(t, call.result.IsError)
-		require.NotEmpty(t, call.result.Content)
-		content, ok := call.result.Content[0].(*mcp.TextContent)
-		require.True(t, ok)
-		require.Equal(t, "wiped", content.Text)
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	shown.decide <- true
+	call := receiveRelay(t, done)
+	text, failed := toolText(t, call.result, call.err)
+	require.False(t, failed)
+	require.Equal(t, "wiped", text)
 	family.mu.Lock()
 	writes = family.writes
 	family.mu.Unlock()
 	require.Equal(t, 1, writes, "a destructive host tool ran once, after consent")
 
-	require.NoError(t, h.service.SetPluginEnabled("omniview", false))
+	records := h.activity.Snapshot().Records
+	require.Len(t, records, 1)
+	require.Equal(t, string(sdkaction.OutcomeSucceeded), records[0].Task.State)
+
+	require.NoError(t, h.service.SetPluginEnabled(h.settingsCtx, "omniview", false))
 	require.NotContains(t, toolNames(t, session), "omniview_echo", "the family's switch takes its tools away")
+}
+
+func TestHostBusinessFailureUsesTypedOutcomeWithoutChangingReply(t *testing.T) {
+	h := hostHarness(t, &fakeFamily{offered: true, wipeFails: true}, nil)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "omniview_wipe", ToolOverride{Enabled: new(true)}))
+	session := h.connect(t, nil)
+	events := captureRelayAudit(h.relay)
+	done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: "omniview_wipe"})
+	shown := h.presenter.next(t)
+	shown.decide <- true
+
+	reply := receiveRelay(t, done)
+	require.NoError(t, reply.err)
+	require.False(t, reply.result.IsError, "normal diagnostic replies remain MCP answers")
+	require.Equal(t, map[string]any{"diagnostic": "could not complete the wipe"}, reply.result.StructuredContent)
+	requireAgentActivity(t, h, sdkaction.OutcomeFailed)
+	outcomes := auditOutcomes(t, events, shown.request.InvocationID, shown.request.SessionID)
+	require.Contains(t, outcomes, "failed")
+	require.NotContains(t, outcomes, "succeeded")
 }
 
 func TestHostToolSchemaRejectsRoundedInputAndInvalidOutput(t *testing.T) {
@@ -174,11 +198,12 @@ func TestHostToolSchemaRejectsRoundedInputAndInvalidOutput(t *testing.T) {
 	d := sdkaction.Descriptor{ID: "count", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: schema, OutputSchema: schema}
 	tool := toolInfo("host", "Host", d)
 	calls := 0
-	call, ok := compileHostCall(sdktools.Tool{
+	call, ok := compileHostCall(actions.MCPHostTool{
 		Descriptor: d,
-		Handler: func(*sdktypes.PluginContext, json.RawMessage) (*sdktools.Result, error) {
+		Handler: func(context.Context, json.RawMessage) (actions.MCPHostResult, error) {
 			calls++
-			return sdktools.JSONResult(map[string]any{"n": json.Number("9007199254740992")})
+			reply, err := sdktools.JSONResult(map[string]any{"n": json.Number("9007199254740992")})
+			return actions.MCPHostResult{Result: reply, Outcome: sdkaction.OutcomeSucceeded}, err
 		},
 	}, tool.descriptorDigest)
 	require.True(t, ok)
@@ -244,10 +269,10 @@ func TestTheRelayGivesAHostFamilyTheUsersSwitchesForPlugins(t *testing.T) {
 	require.NotNil(t, gate, "a family that names plugins is given the rule")
 	require.True(t, gate("acme"), "a plugin with no switch is reachable")
 
-	require.NoError(t, h.service.SetPluginEnabled("acme", false))
+	require.NoError(t, h.service.SetPluginEnabled(h.settingsCtx, "acme", false))
 	require.False(t, gate("acme"), "a plugin the user switched off is not")
 	require.True(t, gate("other"))
 
-	require.NoError(t, h.service.SetPluginEnabled("acme", true))
+	require.NoError(t, h.service.SetPluginEnabled(h.settingsCtx, "acme", true))
 	require.True(t, gate("acme"))
 }

@@ -1,0 +1,219 @@
+package actions
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"time"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// ActionObservation is native continuity evidence for a type's advertised
+// actions. It contains neither descriptors nor execution authority.
+type ActionObservation struct {
+	registry *Registry
+	key      descriptorEvidenceKey
+	revision *descriptorEvidence
+}
+
+type actionObservationContextKey struct{}
+
+// WithActionObservation binds an advertisement to native action admission.
+// It cannot replace invocation authorization or the exact descriptor pin.
+func WithActionObservation(ctx context.Context, observation ActionObservation) context.Context {
+	return context.WithValue(ctx, actionObservationContextKey{}, observation)
+}
+
+type descriptorEvidenceKey struct {
+	plugin string
+	route  resourcev2.AccessRoute
+	typ    string
+	stamp  Stamp
+}
+
+func evidenceKey(key registryType, stamp Stamp) descriptorEvidenceKey {
+	return descriptorEvidenceKey{plugin: key.plugin, route: key.route, typ: key.typ, stamp: stamp}
+}
+
+type actionEvidence struct {
+	fingerprint [sha256.Size]byte
+	epoch       uint64
+}
+
+type descriptorEvidence struct {
+	byID map[string]actionEvidence
+}
+
+type descriptorEvidenceSlot struct {
+	revision *descriptorEvidence
+	seen     time.Time
+}
+
+type descriptorRead struct {
+	key      descriptorEvidenceKey
+	slot     *descriptorEvidenceSlot
+	revision *descriptorEvidence
+}
+
+type descriptorReadResult struct {
+	version      descriptorRead
+	list         []sdkaction.Descriptor
+	fingerprints map[string]actionEvidence
+	reset        bool
+}
+
+func (r *Registry) readDescriptorEvidence(ctx context.Context, source Source, provider resourcev2.ActionCatalog, key descriptorEvidenceKey, catalog Catalog) (descriptorReadResult, error) {
+	var read descriptorReadResult
+	if err := verifyActionCatalog(ctx, source, key.route, catalog); err != nil {
+		return read, err
+	}
+	read.version = r.beginDescriptorRead(key)
+	list, reset, err := fetchActionDescriptors(ctx, source, provider, key.route, key.typ, catalog)
+	read.list, read.reset = list, reset
+	if err != nil {
+		return read, err
+	}
+	read.fingerprints, err = fingerprintDescriptors(list)
+	return read, err
+}
+
+// observeDescriptors records uncached reads, without letting those views warm
+// owner-specific execution entries or expose their discovery contexts.
+func (r *Registry) observeDescriptors(ctx context.Context, source Source, provider resourcev2.ActionCatalog, key descriptorEvidenceKey, catalog Catalog) ([]sdkaction.Descriptor, ActionObservation, error) {
+	read, err := r.readDescriptorEvidence(ctx, source, provider, key, catalog)
+	now := r.now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err != nil {
+		if read.reset {
+			r.retireDescriptorReadLocked(read.version)
+		}
+		return nil, ActionObservation{}, err
+	}
+	observed, err := r.publishDescriptorReadLocked(read.version, read.fingerprints, now)
+	if err != nil {
+		return nil, ActionObservation{}, err
+	}
+	return read.list, observed, nil
+}
+
+func (r *Registry) beginDescriptorRead(key descriptorEvidenceKey) descriptorRead {
+	now := r.now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	slot := r.observations[key]
+	if slot == nil {
+		slot = &descriptorEvidenceSlot{revision: nil, seen: now}
+		keepRegistryEntry(r.observations, key, slot, registryTypeLimit, func(e *descriptorEvidenceSlot) time.Time { return e.seen })
+	}
+	return descriptorRead{key: key, slot: slot, revision: slot.revision}
+}
+
+// Digest only admitted metadata, once per acquisition rather than per menu or
+// execution. Raw declarations and caller views stay in their own caches.
+func fingerprintDescriptors(list []sdkaction.Descriptor) (map[string]actionEvidence, error) {
+	var fingerprints map[string]actionEvidence
+	if len(list) != 0 {
+		fingerprints = make(map[string]actionEvidence, len(list))
+	}
+	for i := range list {
+		encoded, err := json.Marshal(&list[i])
+		if err != nil {
+			return nil, actionProtocolError("Invalid advertised action descriptor.")
+		}
+		fingerprints[list[i].ID] = actionEvidence{fingerprint: sha256.Sum256(encoded), epoch: 0}
+	}
+	return fingerprints, nil
+}
+
+// A late response cannot replace a newer observation. An identical validated
+// read can join the current revision; unchanged IDs retain their own epochs
+// even when another action changes.
+func (r *Registry) publishDescriptorReadLocked(read descriptorRead, fingerprints map[string]actionEvidence, now time.Time) (ActionObservation, error) {
+	if r.observations[read.key] != read.slot {
+		return ActionObservation{}, errRegistryChanged
+	}
+	slot := read.slot
+	if sameDescriptorEvidence(slot.revision, fingerprints) {
+		slot.seen = now
+		return ActionObservation{registry: r, key: read.key, revision: slot.revision}, nil
+	}
+	if slot.revision != read.revision {
+		return ActionObservation{}, errRegistryChanged
+	}
+	r.version++
+	for id, evidence := range fingerprints {
+		evidence.epoch = r.version
+		if slot.revision != nil {
+			if previous, present := slot.revision.byID[id]; present && previous.fingerprint == evidence.fingerprint {
+				evidence.epoch = previous.epoch
+			}
+		}
+		fingerprints[id] = evidence
+	}
+	slot.revision, slot.seen = &descriptorEvidence{byID: fingerprints}, now
+	return ActionObservation{registry: r, key: read.key, revision: slot.revision}, nil
+}
+
+func sameDescriptorEvidence(revision *descriptorEvidence, next map[string]actionEvidence) bool {
+	if revision == nil || len(revision.byID) != len(next) {
+		return false
+	}
+	for id, evidence := range next {
+		if previous, present := revision.byID[id]; !present || previous.fingerprint != evidence.fingerprint {
+			return false
+		}
+	}
+	return true
+}
+
+func (o ActionObservation) currentLocked(id string) bool {
+	if o.revision == nil {
+		return false
+	}
+	slot := o.registry.observations[o.key]
+	return slot != nil && slot.revision != nil && slot.revision.byID[id].epoch == o.revision.byID[id].epoch
+}
+
+func (o ActionObservation) checkAgainst(actual ActionObservation, id string) error {
+	if o.registry == nil || o.registry != actual.registry || o.key != actual.key || o.revision == nil || actual.revision == nil {
+		return errRegistryChanged
+	}
+	approved, current := o.revision.byID[id], actual.revision.byID[id]
+	if approved.epoch == 0 || current.epoch == 0 || approved.fingerprint != current.fingerprint {
+		return errRegistryChanged
+	}
+	o.registry.mu.Lock()
+	defer o.registry.mu.Unlock()
+	if !o.currentLocked(id) {
+		return errRegistryChanged
+	}
+	return nil
+}
+
+func (r *Registry) requiredObservation(ctx context.Context, key registryType, id string) (ActionObservation, error) {
+	approved, attached := ctx.Value(actionObservationContextKey{}).(ActionObservation)
+	if !attached {
+		return approved, nil
+	}
+	if approved.registry != r || approved.key != evidenceKey(key, approved.key.stamp) {
+		return ActionObservation{}, errRegistryChanged
+	}
+	return approved, approved.checkAgainst(approved, id)
+}
+
+func (r *Registry) retireEvidenceLocked(key descriptorEvidenceKey) {
+	for other := range r.observations {
+		if other.plugin == key.plugin && other.route == key.route && other.stamp == key.stamp {
+			delete(r.observations, other)
+		}
+	}
+}
+
+func (r *Registry) retireDescriptorReadLocked(read descriptorRead) {
+	if slot := r.observations[read.key]; slot == read.slot && slot.revision == read.revision {
+		r.retireEvidenceLocked(read.key)
+	}
+}

@@ -1,0 +1,197 @@
+package actions
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
+
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+const (
+	laneUnary   = "unary"
+	laneStream  = "stream"
+	laneTracked = "tracked"
+)
+
+type wailsController interface {
+	GetActions(context.Context, string, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error)
+	Action(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error)
+	StreamAction(context.Context, string, resourcev2.ActionRequest) (string, error)
+	StartResourceAction(context.Context, sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error)
+	AttachStreamAction(context.Context, string) (ActionSnapshot, error)
+	CancelStreamAction(context.Context, string) error
+}
+
+// RunResult carries the result of one lane: a value, a stream handle, or an activity record.
+type RunResult struct {
+	Value  *resourcev2.Value   `json:"value,omitempty"`
+	Handle string              `json:"handle,omitempty"`
+	Record *sdkactivity.Record `json:"record,omitempty"`
+}
+
+// Service binds the resource action pipeline to authenticated Wails callers.
+type Service struct {
+	controller wailsController
+	windows    invocation.AuthenticatedWindows
+}
+
+func NewService(controller wailsController, windows invocation.AuthenticatedWindows) *Service {
+	return &Service{controller: controller, windows: windows}
+}
+
+func (s *Service) admit(ctx context.Context) (context.Context, error) {
+	if err := ctx.Err(); err != nil {
+		return ctx, apperror.ForResource(err, uuid.NewString())
+	}
+	_, scope, err := s.windows.AdmitCaller(ctx)
+	if err == nil {
+		return scope.Context(ctx), nil
+	}
+	switch {
+	case errors.Is(err, invocation.ErrBrowserWindowPending):
+		err = apperror.WrapWithDetail(err, apperror.TypeConnectionFailed, http.StatusServiceUnavailable, "Window unavailable", "The browser window is reconnecting.")
+	case errors.Is(err, invocation.ErrWindowUnavailable):
+		err = apperror.WrapWithDetail(err, apperror.TypeResourceForbidden, http.StatusForbidden, "Access denied", "Resource actions require an authenticated window.")
+	}
+	return ctx, apperror.ForResource(err, uuid.NewString())
+}
+
+func (s *Service) discover(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
+	ctx, err := s.admit(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.controller.GetActions(ctx, pluginID, route, typ)
+}
+
+// List carries admitted descriptors as JSON text to preserve exact schema bounds.
+func (s *Service) List(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) (string, error) {
+	catalog, err := s.discover(ctx, pluginID, route, typ)
+	if err != nil {
+		return "", err
+	}
+	return encodeActionDescriptors(catalog)
+}
+
+// Get carries one admitted descriptor as JSON text, using the same catalog as List.
+func (s *Service) Get(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ, actionID string) (string, error) {
+	catalog, err := s.discover(ctx, pluginID, route, typ)
+	if err != nil {
+		return "", err
+	}
+	for i := range catalog {
+		if catalog[i].ID == actionID {
+			return encodeActionDescriptors(&catalog[i])
+		}
+	}
+	return "", apperror.ForResource(resourcev2.NewError("NOT_FOUND", "The action is not advertised for this resource type."), uuid.NewString())
+}
+
+func encodeActionDescriptors(value any) (string, error) {
+	encoded, err := json.Marshal(value)
+	if err == nil {
+		err = resourcev2.ValidateJSON(encoded)
+	}
+	if err != nil {
+		return "", apperror.ForResource(err, "")
+	}
+	return string(encoded), nil
+}
+
+// Run decodes the existing request envelope for the selected lane.
+func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunResult, error) {
+	ctx, err := s.admit(ctx)
+	if err != nil {
+		return RunResult{}, err
+	}
+	switch lane {
+	case laneUnary, laneStream:
+		return s.runAction(ctx, pluginID, lane, encoded)
+	case laneTracked:
+		return s.runTracked(ctx, pluginID, encoded)
+	default:
+		return RunResult{}, invalidRun("Unknown resource action lane.")
+	}
+}
+
+func (s *Service) runAction(ctx context.Context, pluginID, lane, encoded string) (RunResult, error) {
+	operation := "resource.Action"
+	if lane == laneStream {
+		operation = "resource.StreamAction.Open"
+	}
+	var request resourcev2.ActionRequest
+	if err := decodeRun(ctx, operation, pluginID, lane, encoded, &request); err != nil {
+		return RunResult{}, err
+	}
+	if lane == laneStream {
+		handle, err := s.controller.StreamAction(ctx, pluginID, request)
+		return RunResult{Value: nil, Handle: handle, Record: nil}, err
+	}
+	value, err := s.controller.Action(ctx, pluginID, request)
+	if err != nil {
+		return RunResult{}, err
+	}
+	return RunResult{Value: &value, Handle: "", Record: nil}, nil
+}
+
+func (s *Service) runTracked(ctx context.Context, pluginID, encoded string) (RunResult, error) {
+	var request sdkactivity.StartResourceActionRequest
+	if err := decodeRun(ctx, "resource.Action.Prepare", pluginID, laneTracked, encoded, &request); err != nil {
+		return RunResult{}, err
+	}
+	if request.PluginID != pluginID {
+		return RunResult{}, invalidRun("The tracked action plugin does not match the route.")
+	}
+	record, err := s.controller.StartResourceAction(ctx, request)
+	if err != nil {
+		var app *apperror.AppError
+		if !errors.As(err, &app) {
+			err = apperror.ForResource(err, uuid.NewString())
+		}
+	}
+	if record.ID == "" {
+		return RunResult{}, err
+	}
+	return RunResult{Value: nil, Handle: "", Record: &record}, err
+}
+
+func invalidRun(message string) error {
+	return apperror.ForResource(resourcev2.NewError("INVALID_REQUEST", message), uuid.NewString())
+}
+
+func decodeRun(ctx context.Context, operation, pluginID, lane, encoded string, out any) error {
+	err := transportjson.Decode(encoded, out, pluginID, lane)
+	if err != nil {
+		_, end := startOperation(ctx, operation, attribute.String("plugin_id", pluginID))
+		end(&err)
+	}
+	return err
+}
+
+// Attach returns a stream snapshot only to its admitted owner.
+func (s *Service) Attach(ctx context.Context, id string) (ActionSnapshot, error) {
+	ctx, err := s.admit(ctx)
+	if err != nil {
+		return ActionSnapshot{}, err
+	}
+	return s.controller.AttachStreamAction(ctx, id)
+}
+
+// Cancel applies the pipeline's cancellation policy to an owned stream.
+func (s *Service) Cancel(ctx context.Context, id string) error {
+	ctx, err := s.admit(ctx)
+	if err != nil {
+		return err
+	}
+	return s.controller.CancelStreamAction(ctx, id)
+}

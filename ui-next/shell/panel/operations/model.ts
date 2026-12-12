@@ -19,15 +19,15 @@ const NONE: readonly ActivityRecordLike[] = Object.freeze([]);
 const EMPTY: OperationsSnapshot = Object.freeze({ rows: Object.freeze([]), active: 0, unread: Object.freeze({ ids: Object.freeze([]), errors: 0, warnings: 0 }), badge: undefined, unavailable: undefined });
 
 /** The states that have not finished. A state this table does not know (a newer host) has finished nothing it can claim: it is not active. */
-const ACTIVE: Readonly<Record<OperationState, boolean>> = { starting: true, running: true, paused: true, succeeded: false, failed: false, cancelled: false, unknown: false };
+const ACTIVE: Readonly<Record<OperationState, boolean>> = { starting: true, running: true, paused: true, succeeded: false, failed: false, denied: false, cancelled: false, unknown: false };
 
 /** How much a severity asks of a person; success is the least. A record whose severity is not one of the four (a newer host) asks nothing more of a state than the state asks. */
 const RANK: Readonly<Record<ActivitySeverity, number>> = { success: 0, info: 1, warning: 2, error: 3 };
 
 /** S74: what a finished task's own state says of it. The record's own severity raises it and never lowers it. */
-const OF_STATE: Readonly<Record<OperationState, ActivitySeverity>> = { starting: 'info', running: 'info', paused: 'info', succeeded: 'success', failed: 'error', cancelled: 'info', unknown: 'warning' };
+const OF_STATE: Readonly<Record<OperationState, ActivitySeverity>> = { starting: 'info', running: 'info', paused: 'info', succeeded: 'success', failed: 'error', denied: 'warning', cancelled: 'info', unknown: 'warning' };
 
-/** S81: a finished task needs a look when it failed, when nobody knows how it ended, or when its record says so, and nobody has had it. An active task is never unread: it becomes unread when it finishes. */
+/** S81: a finished task needs a look when it failed, was denied, has an unknown outcome, or when its record says so, and nobody has had it. An active task is never unread: it becomes unread when it finishes. */
 function unreadOf(record: ActivityRecordLike, state: OperationState, active: boolean): Operation['unread'] {
   if (active || record.visibility.read) {
     return undefined;
@@ -62,9 +62,13 @@ function rowOf(record: ActivityRecordLike, task: Task, requested: boolean, resol
   const plugin = pluginOf(record);
   const connection = record.source.connectionID;
   const active = ACTIVE[task.state];
+  const { actor } = record;
+  const actorLabel = actor?.kind === 'agent' ? `Agent · Session ${actor.sessionLabel}`
+    : actor?.kind === 'you' ? 'You' : undefined;
   return {
     id: record.id,
     title: record.presentation.title,
+    actorLabel,
     state: task.state,
     active,
     progress: active ? progressOf(record.presentation.progress) : undefined,

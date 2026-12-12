@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	hostactions "github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
@@ -144,14 +145,81 @@ func (s *actionBaselineSnapshot) ResolveToolTarget(_ context.Context, _ string, 
 	return s.targets[resourceType], nil
 }
 
-func (s *actionBaselineSnapshot) GetActions(_ context.Context, _ string, _ resourcev2.AccessRoute, resourceType string) ([]sdkaction.Descriptor, error) {
-	return s.actions[resourceType], nil
+func (s *actionBaselineSnapshot) ObserveActions(_ context.Context, _ string, _ resourcev2.AccessRoute, resourceType string) ([]sdkaction.Descriptor, hostactions.ActionObservation, error) {
+	return s.actions[resourceType], hostactions.ActionObservation{}, nil
 }
 
 func BenchmarkActionBaselineMCPProjection(b *testing.B) {
+	benchmarkMCPProjection(b, newActionBaselineSource(b))
+}
+
+// BenchmarkMCPProjection measures the complete grouped action projection from
+// warm metadata. Discovery, policy, JSON encoding and transport are separate.
+// The projection budget is 5 ms for 500 actions.
+func BenchmarkMCPProjection(b *testing.B) {
+	source := newActionBaselineSource(b)
+	route := actionBaselineRoute().Route
+	templates := mcpProjectionTemplates()
+	for _, typ := range source.catalog.Types {
+		list := source.actions[typ.Type]
+		for i := range list {
+			d := templates[i%len(templates)]
+			d.ID += "-" + strconv.Itoa(i/len(templates))
+			list[i] = d
+		}
+		require.NoError(b, resourcev2.ValidateActionCatalogResponse(route, typ.Type, list))
+	}
+	benchmarkMCPProjection(b, source)
+}
+
+func mcpProjectionTemplates() []sdkaction.Descriptor {
+	return []sdkaction.Descriptor{
+		{
+			ID: "inspect", Label: "Inspect", Description: "Check rollout status on the selected workload.",
+			Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, Idempotent: true,
+			ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{
+				"includeConditions": {Type: sdkaction.SchemaBoolean},
+			}),
+		},
+		{
+			ID: "scale", Label: "Scale", Description: "Set the replica count for the selected workload.",
+			Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite,
+			ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{
+				"replicas": {Type: sdkaction.SchemaInteger, Minimum: sdkaction.Number("0"), Maximum: sdkaction.Number("128")},
+				"reason":   {Type: sdkaction.SchemaString, MinLength: new(uint64(2))},
+			}, "replicas"),
+		},
+		{
+			ID: "refresh", Label: "Refresh", Description: "Refresh workloads within the selected namespace scope.",
+			Scope: sdkaction.ScopeType, Effect: sdkaction.EffectWrite,
+			ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{
+				"selector": {Type: sdkaction.SchemaObject, AdditionalProperties: new(false), Properties: map[string]sdkaction.SchemaProperty{
+					"mode":   {Type: sdkaction.SchemaString, Enum: []string{"any", "all"}},
+					"labels": {Type: sdkaction.SchemaArray, Items: &sdkaction.SchemaProperty{Type: sdkaction.SchemaString}},
+				}},
+			}),
+		},
+		{
+			ID: "purge", Label: "Purge", Description: "Remove the selected workload's archived revisions.",
+			Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectDestructive,
+			Confirmation: &sdkaction.Confirmation{Title: "Purge revisions for {name}", Message: "Archived revisions cannot be recovered.", Label: "Purge"},
+			ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{
+				"retention": {Type: sdkaction.SchemaInteger, Minimum: sdkaction.Number("1"), Maximum: sdkaction.Number("20")},
+			}, "retention"),
+		},
+		{
+			ID: "compare", Label: "Compare", Description: "Compare deployment history in the selected namespaces.",
+			Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead, Idempotent: true,
+			ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{
+				"revisions": {Type: sdkaction.SchemaArray, Items: &sdkaction.SchemaProperty{Type: sdkaction.SchemaString, MinLength: new(uint64(1))}},
+			}, "revisions"),
+		},
+	}
+}
+
+func benchmarkMCPProjection(b *testing.B, source *actionBaselineSource) {
 	ctx := invocation.HostContext(b.Context())
 	route := actionBaselineRoute()
-	source := newActionBaselineSource(b)
 	ctrl := actionBaselineController(b, source)
 	observer := actionBaselineObserver(b, ctrl)
 	catalog, observation, err := observer.ObserveCatalog(ctx, route.PluginID, route.Route)
@@ -261,7 +329,9 @@ func TestActionBaselineGroupedDiscovery(t *testing.T) {
 	route := actionBaselineRoute()
 	source := newActionBaselineSource(t)
 	firstType := source.catalog.Types[0].Type
-	stream := source.actions[firstType][0]
+	read := &source.actions[firstType][0]
+	read.Effect = sdkaction.EffectRead
+	stream := *read
 	stream.ID, stream.Streaming = "restart-stream", true
 	source.actions[firstType] = append(source.actions[firstType], stream)
 	ctrl := actionBaselineController(t, source)
@@ -270,6 +340,12 @@ func TestActionBaselineGroupedDiscovery(t *testing.T) {
 	var names []string
 	for _, tool := range groups {
 		names = append(names, tool.MCPName)
+		if tool.Group == "action" {
+			annotations := mcpTool(tool).Annotations
+			require.False(t, annotations.ReadOnlyHint, "the group includes both reads and writes")
+			require.False(t, annotations.IdempotentHint)
+			require.Equal(t, new(true), annotations.DestructiveHint)
+		}
 	}
 	require.ElementsMatch(t, []string{
 		"action-fixture_list_connections", "action-fixture_resource_discover", "action-fixture_resource_read",
@@ -296,6 +372,7 @@ func TestActionBaselineGroupedDiscovery(t *testing.T) {
 		require.NotEqual(t, stream.ID, item.Action)
 		require.Contains(t, want, item.Action, "unexpected or duplicate action")
 		require.Equal(t, want[item.Action], item.ResourceType)
+		require.Equal(t, read.ID == item.Action, item.ReadOnly, "the exact action has its own hint")
 		delete(want, item.Action)
 	}
 

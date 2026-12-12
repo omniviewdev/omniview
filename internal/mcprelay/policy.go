@@ -6,20 +6,24 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 )
 
 const (
-	PresetAll      = "all"
-	PresetReadOnly = "read-only"
-	PresetNone     = "none"
+	PresetAll      = actions.PresetAll
+	PresetReadOnly = actions.PresetReadOnly
+	PresetNone     = actions.PresetNone
 
-	AccessInherit = ""
-	AccessAllowed = "allowed"
-	AccessBlocked = "blocked"
+	AccessInherit = actions.AccessInherit
+	AccessAllowed = actions.AccessAllowed
+	AccessBlocked = actions.AccessBlocked
 
 	DefaultPort = 9590
 	minPort     = 1024
 	maxPort     = 65535
+
+	opResourceMutate = "resource.Mutate"
 )
 
 var userPresetNamePattern = regexp.MustCompile(`^[A-Za-z0-9 _-]{1,64}$`)
@@ -186,41 +190,52 @@ func (c *Config) Validate() error {
 
 // ---- evaluation ----
 
-func (c *Config) presetRule(name string, t ToolInfo) (bool, error) {
-	switch name {
-	case PresetAll:
-		return true, nil
-	case PresetNone:
-		return false, nil
-	case PresetReadOnly:
-		return t.policyReadOnly(), nil
+func (t ToolInfo) agentPolicy() actions.AgentToolPolicy {
+	class := actions.AgentCustomTool
+	switch {
+	case t.isResourceAction():
+		class = actions.AgentResourceAction
+	case t.hostAuthority():
+		class = actions.AgentHostTool
 	}
-	preset, ok := c.UserPresets[name]
-	if !ok {
-		return false, fmt.Errorf("unknown preset %q", name)
+	return actions.AgentToolPolicy{Name: t.MCPName, Class: class, ReadOnlyHint: t.ReadOnly}
+}
+
+func (t ToolInfo) operationPolicy() actions.AgentOperationPolicy {
+	policy := actions.AgentOperationPolicy{
+		Descriptor:       nil,
+		HostRequired:     t.explicitConfirmation,
+		ConfirmByDefault: t.Destructive,
 	}
-	return slices.Contains(preset.Tools, t.MCPName), nil
+	switch {
+	case t.isResourceAction():
+		policy.Descriptor = t.Resource.ActionDescriptor
+		policy.ConfirmByDefault = true
+	case t.Resource != nil && t.Resource.Operation == opResourceMutate:
+		policy.HostRequired = policy.HostRequired || actions.MutationRequiresConfirmation(t.Resource.Verb)
+	case t.Group == "":
+		policy.HostRequired = policy.HostRequired || (t.hostAuthority() && t.Destructive)
+	}
+	return policy
+}
+
+func (p Policy) toolScope(name string) actions.AgentPolicyScope {
+	return actions.AgentPolicyScope{Preset: p.Preset, EnabledOverride: p.ToolOverrides[name].Enabled}
+}
+
+func (c *Config) presetTools(name string) []string {
+	return c.UserPresets[name].Tools
 }
 
 // PluginOn reports whether the plugin switch is on (absent = on).
 func (c *Config) PluginOn(pluginID string) bool {
-	on, ok := c.PluginEnabled[pluginID]
-	return !ok || on
+	return actions.AgentPluginAllowed(c.PluginEnabled, pluginID)
 }
 
 // GlobalEnabled is the effective global state of a tool.
 func (c *Config) GlobalEnabled(t ToolInfo) bool {
-	if !c.PluginOn(t.PluginID) {
-		return false
-	}
-	if o, ok := c.Global.ToolOverrides[t.MCPName]; ok && o.Enabled != nil {
-		return *o.Enabled
-	}
-	enabled, err := c.presetRule(c.Global.Preset, t)
-	if err != nil {
-		return false
-	}
-	return enabled
+	var connection actions.AgentPolicyScope
+	return c.PluginOn(t.PluginID) && t.agentPolicy().Enabled(c.Global.toolScope(t.MCPName), connection, c.presetTools)
 }
 
 func (c *Config) connectionPolicy(pluginID, connectionID string) ConnectionPolicy {
@@ -230,33 +245,17 @@ func (c *Config) connectionPolicy(pluginID, connectionID string) ConnectionPolic
 // ConnectionAccess reports whether the relay may target the connection at all.
 func (c *Config) ConnectionAccess(pluginID, connectionID string) bool {
 	policy := c.connectionPolicy(pluginID, connectionID)
-	switch policy.Access {
-	case AccessAllowed:
-		return true
-	case AccessBlocked:
-		return false
-	default:
-		return !c.BlockConnectionsByDefault
-	}
+	return actions.AgentConnectionAllowed(policy.Access, c.BlockConnectionsByDefault)
 }
 
 // ConnectionEnabled is the effective state of a tool on one connection.
 func (c *Config) ConnectionEnabled(pluginID, connectionID string, t ToolInfo) bool {
-	if !c.PluginOn(t.PluginID) || !c.ConnectionAccess(pluginID, connectionID) {
+	if !c.PluginOn(t.PluginID) {
 		return false
 	}
-	policy := c.connectionPolicy(pluginID, connectionID)
-	if o, ok := policy.ToolOverrides[t.MCPName]; ok && o.Enabled != nil {
-		return *o.Enabled
-	}
-	if policy.Preset != "" {
-		enabled, err := c.presetRule(policy.Preset, t)
-		if err != nil {
-			return false
-		}
-		return enabled
-	}
-	return c.GlobalEnabled(t)
+	connection := c.connectionPolicy(pluginID, connectionID)
+	return actions.AgentConnectionAllowed(connection.Access, c.BlockConnectionsByDefault) &&
+		t.agentPolicy().Enabled(c.Global.toolScope(t.MCPName), connection.toolScope(t.MCPName), c.presetTools)
 }
 
 // Confirm reports whether a call must be confirmed by the user. connectionID
@@ -266,24 +265,12 @@ func (c *Config) Confirm(pluginID, connectionID string, t ToolInfo) bool {
 }
 
 func (c *Config) confirmOperation(pluginID, connectionID string, policyTool, operation ToolInfo) bool {
-	// A custom handler may do arbitrary native work despite its hints.
-	if !policyTool.hostAuthority() || operation.explicitConfirmation {
-		return true
-	}
-	if operation.isResourceAction() && descriptorConfirmation(operation.Resource.ActionDescriptor) {
-		return true
-	}
+	var connectionOverride *bool
 	if connectionID != "" {
-		policy := c.connectionPolicy(pluginID, connectionID)
-		if o, ok := policy.ToolOverrides[policyTool.MCPName]; ok && o.Confirm != nil {
-			return *o.Confirm
-		}
+		connectionOverride = c.connectionPolicy(pluginID, connectionID).ToolOverrides[policyTool.MCPName].Confirm
 	}
-	if o, ok := c.Global.ToolOverrides[policyTool.MCPName]; ok && o.Confirm != nil {
-		return *o.Confirm
-	}
-	// Resource effects do not waive the host's conservative action default.
-	return operation.isResourceAction() || operation.Destructive
+	globalOverride := c.Global.ToolOverrides[policyTool.MCPName].Confirm
+	return policyTool.agentPolicy().Confirm(operation.operationPolicy(), globalOverride, connectionOverride)
 }
 
 // Listed reports whether the tool is offered to MCP clients at all:
@@ -310,6 +297,11 @@ func (c *Config) Listed(t ToolInfo, allowedConnections []string) bool {
 type Scope struct {
 	PluginID     string `json:"pluginID"`
 	ConnectionID string `json:"connectionID"`
+}
+
+func globalPolicyScope() Scope {
+	var scope Scope
+	return scope
 }
 
 func (s Scope) global() bool { return s.PluginID == "" && s.ConnectionID == "" }
@@ -399,7 +391,7 @@ func (c *Config) SaveUserPreset(name string, enabledTools []string) error {
 	tools := slices.Clone(enabledTools)
 	slices.Sort(tools)
 	c.UserPresets[name] = UserPreset{Tools: slices.Compact(tools)}
-	return c.ApplyPreset(Scope{}, name)
+	return c.ApplyPreset(globalPolicyScope(), name)
 }
 
 // DeleteUserPreset removes a user preset that no scope references.

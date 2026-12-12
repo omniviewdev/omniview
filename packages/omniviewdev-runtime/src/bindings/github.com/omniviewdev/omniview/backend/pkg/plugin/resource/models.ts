@@ -10,9 +10,6 @@ import { Create as $Create } from "@wailsio/runtime";
 import * as json$0 from "../../../../../../../encoding/json/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as actions$0 from "../../actions/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as apperror$0 from "../../apperror/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -32,16 +29,6 @@ import * as resourcev2$0 from "../../../../../plugin-sdk/pkg/resource/v2/models.
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as types$0 from "../../../../../plugin-sdk/pkg/types/models.js";
-
-/**
- * ActionSnapshot is the transport model for an attached action stream.
- */
-export const ActionSnapshot = actions$0.ActionSnapshot;
-
-/**
- * ActionSnapshot is the transport model for an attached action stream.
- */
-export type ActionSnapshot = actions$0.ActionSnapshot;
 
 export class AuthorityEvidence {
     "continuity": string;

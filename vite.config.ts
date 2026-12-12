@@ -1,4 +1,5 @@
 import { configDefaults, defineConfig } from 'vitest/config';
+import { build as viteBuild } from 'vite';
 import react from '@vitejs/plugin-react';
 import wails from '@wailsio/runtime/plugins/vite';
 
@@ -8,7 +9,7 @@ import { dirname } from 'path';
 import { workspaceViteCacheDirectory, workspaceVitePort, workspaceViteRoots } from './packages/omniviewdev-vite-plugin/src/workspace';
 import { managedViteFeedback } from './packages/omniviewdev-vite-plugin/src/feedback';
 import { vitestCaches } from './vitest.cache';
-import { themeBootAsset } from './ui-next/themeBootVite';
+import { consentConfig } from './vite.consent';
 
 // if in ESM context
 const __filename = fileURLToPath(import.meta.url);
@@ -16,6 +17,12 @@ const __dirname = dirname(__filename);
 const reactCompilerSourceRoot = __dirname.split(path.sep)
   .map(segment => segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
   .join(String.raw`[/\\]`);
+
+const compileReact = () => react({
+  // Linked package dist files are already compiled; keep app and benchmark sources live.
+  include: new RegExp(String.raw`^${reactCompilerSourceRoot}[/\\](?:ui[/\\]|ui-next[/\\]|consent-ui[/\\]|bench[/\\]|packages[/\\][^/\\]+[/\\]src[/\\]|plugins[/\\][^/\\]+[/\\]ui[/\\]src[/\\]).*\.(?:[jt]sx?|[cm][jt]s)(?:$|\?)`),
+  babel: { plugins: [['babel-plugin-react-compiler', { target: '19' }]] },
+});
 
 const selectedRoots = workspaceViteRoots(process.env.OMNIVIEW_VITE_ALLOWED_ROOTS);
 const ownedVitePort = workspaceVitePort(process.env.WAILS_VITE_PORT);
@@ -29,8 +36,8 @@ if (selectedRoots && !ownedVitePort) {
 // One input picks the frontend a build ships: OMNIVIEW_UI. `current` is the shell in ui/ and is what
 // stable and nightly build: unset means `current`, and desktop-build.yml passes it explicitly. `next`
 // is the new tree in ui-next/, passed only by the feature-ui-next channel build
-// (.github/workflows/feature-channel.yaml). A `next` build serves and emits ui-next/ alone: its
-// index.html becomes dist/index.html, which the host already serves at `/`.
+// (.github/workflows/feature-channel.yaml). The selected shell's index.html becomes dist/index.html.
+// A separate build emits only the matching native consent page.
 // Vitest keeps the whole repository as its root whatever the value.
 const uiFlavour = process.env.OMNIVIEW_UI || 'current';
 if (uiFlavour !== 'current' && uiFlavour !== 'next') {
@@ -49,6 +56,7 @@ const wailsBindings = path.join(__dirname, 'packages/omniviewdev-runtime/src/bin
 const componentTests = [
   'ui/**/*.{spec,test}.{ts,tsx}',
   'ui-next/**/*.{spec,test}.{ts,tsx}',
+  'consent-ui/**/*.{spec,test}.{ts,tsx}',
   'packages/omniviewdev-runtime/src/telemetry/**/*.{spec,test}.{ts,tsx}',
   'packages/omniviewdev-runtime/src/context/plugins/PluginContextProvider.test.tsx',
   'packages/omniviewdev-runtime/src/hooks/connection/useConnectionMetadata.test.tsx',
@@ -116,8 +124,8 @@ export default defineConfig({
   build: {
     // Vite resolves outDir against the root, and dist/ is not inside ui-next/.
     outDir: uiNextRoot ? path.resolve(__dirname, buildOutputDirectory) : buildOutputDirectory,
-    // Outside its root Vite leaves outDir alone; stale stable chunks must not ship in a channel build.
-    emptyOutDir: uiNextRoot ? true : undefined,
+    // A previous build may have written another flavour, even in a caller-selected output directory.
+    emptyOutDir: true,
     minify: 'esbuild',
     sourcemap: false,
   },
@@ -173,11 +181,16 @@ export default defineConfig({
         return null;
       },
     },
-    react({
-      // Linked package dist files are already compiled; keep app and benchmark sources live.
-      include: new RegExp(String.raw`^${reactCompilerSourceRoot}[/\\](?:ui[/\\]|ui-next[/\\]|bench[/\\]|packages[/\\][^/\\]+[/\\]src[/\\]|plugins[/\\][^/\\]+[/\\]ui[/\\]src[/\\]).*\.(?:[jt]sx?|[cm][jt]s)(?:$|\?)`),
-      babel: { plugins: [['babel-plugin-react-compiler', { target: '19' }]] },
-    }),
+    compileReact(),
+    {
+      name: 'native-consent-build',
+      apply: 'build',
+      // Build after the shell cleans outDir, without sharing any modules or assets with it.
+      async writeBundle({ dir }) {
+        if (dir === undefined) this.error('Native consent requires a build output directory');
+        await viteBuild(consentConfig(__dirname, uiFlavour, dir, compileReact()));
+      },
+    },
     // It rewrites one import of the runtime entry, which no test loads (`test.alias` above); under Vitest its startup lookup of that entry would find the alias and fail.
     !process.env.VITEST && wails(wailsBindings),
     {

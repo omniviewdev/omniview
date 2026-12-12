@@ -84,10 +84,8 @@ export const ActionMenuScope: React.FC<ActionMenuScopeProps> = ({ actions, plugi
             return null;
           }
 
-          // Once opened, keep the popup mounted so a confirmation dialog launched from one of
-          // its items survives the menu closing. The row key resets the items for the next row.
           return (
-            <Menu.Portal keepMounted>
+            <Menu.Portal>
               <Menu.Positioner side="bottom" align="end" sideOffset={4} className={styles.Positioner}>
                 <Menu.Popup id={'resource-context-menu'} size="sm" className={styles.Popup}>
                   <ActionsMenuList
@@ -195,13 +193,9 @@ const ActionsMenuList: React.FC<ActionMenuListProps> = ({
         plugin={plugin}
         route={record.route}
         reference={record.record.reference}
-        handleSelect={() => {
-          setMenuSelected('delete');
-        }}
-        handleDeselect={() => {
+        onHover={() => {
           setMenuSelected(undefined);
         }}
-        handleDismiss={dismissMenu}
       />
     </>
   );

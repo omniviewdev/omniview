@@ -8,9 +8,7 @@ export {
 
 export {
     ConfigView,
-    ConfirmationResolved,
     ConnectionPolicyView,
-    PendingConfirmation,
     PresetView,
     Scope,
     Status,

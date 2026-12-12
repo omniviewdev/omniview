@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -18,6 +19,30 @@ type Observation struct {
 	digest    [32]byte
 	discovery *catalogDiscovery
 }
+
+// Generation returns the retained provider's opaque ID and cancellation-only
+// lifetime. Neither grants access to the provider or carries invocation values.
+func (o Observation) Generation() (string, context.Context) {
+	generation := o.admission.generation
+	if generation == nil {
+		return "", nil
+	}
+	return generation.generationID, observationLifetime{source: generation.ctx}
+}
+
+type observationLifetime struct {
+	source context.Context
+}
+
+func (l observationLifetime) Deadline() (time.Time, bool) { return l.source.Deadline() }
+func (l observationLifetime) Done() <-chan struct{}       { return l.source.Done() }
+func (l observationLifetime) Err() error                  { return l.source.Err() }
+func (l observationLifetime) Value(any) any               { return nil }
+
+func (l observationLifetime) AfterFunc(f func()) func() bool {
+	return context.AfterFunc(l.source, f)
+}
+
 type observationKey struct{}
 type discoveryKey struct{}
 

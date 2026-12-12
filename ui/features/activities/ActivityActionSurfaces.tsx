@@ -53,11 +53,10 @@ async function discoverAction(pluginID: string, request: ResourceActionProposal)
     throw new Error('The action has no single canonical resource target.');
   }
 
-  const actions = await withConnectionReady(pluginID, request.route.connection, async () =>
-    ResourceClient.GetActions(pluginID, request.route, type),
+  const descriptor = await withConnectionReady(pluginID, request.route.connection, async () =>
+    ResourceClient.GetAction(pluginID, request.route, type, request.action),
   );
-  const descriptor = actions?.find((candidate) => candidate.id === request.action);
-  if (descriptor === undefined || descriptor.hidden === true || descriptor.effect === 'open-ui') {
+  if (descriptor.hidden === true || descriptor.effect === 'open-ui') {
     throw new Error(
       'This action is no longer advertised. Open the resource to review its available actions.',
     );
@@ -74,6 +73,19 @@ async function discoverAction(pluginID: string, request: ResourceActionProposal)
 
 // Cancellation and release are best effort. A cleanup failure must not replace the read outcome or notify an unmounted surface.
 const ignoreReadCleanupFailure = () => undefined;
+
+async function awaitReadCall<T>(call: CancellablePromise<T>, signal: AbortSignal): Promise<T> {
+  const abort = () => {
+    void call.cancel(signal.reason).catch(ignoreReadCleanupFailure);
+  };
+
+  signal.addEventListener('abort', abort, { once: true });
+  try {
+    return await call;
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
 
 async function observeReadStream(handle: string, signal: AbortSignal): Promise<void> {
   let unsubscribe: (() => void) | undefined;
@@ -124,30 +136,20 @@ async function runReadAction(
 ): Promise<void> {
   signal.throwIfAborted();
   if (streaming) {
-    // Cancelling the open RPC could discard an already committed handle. Release it even if it arrives after unmount.
-    const handle = await ResourceClient.StreamAction(pluginID, request);
+    // Opening can wait for native consent. Cancel that wait when the review closes.
+    const handle = await awaitReadCall(ResourceClient.StreamAction(pluginID, request), signal);
     try {
       signal.throwIfAborted();
       await observeReadStream(handle, signal);
     } finally {
-      // Release terminal snapshots too. This surface keeps no read result.
+      // Release a handle even if it arrived as the review closed, or is already terminal.
       void ResourceClient.CancelStreamAction(handle).catch(ignoreReadCleanupFailure);
     }
 
     return;
   }
 
-  const call = ResourceClient.Action(pluginID, request);
-  const abort = () => {
-    void call.cancel(signal.reason).catch(ignoreReadCleanupFailure);
-  };
-
-  signal.addEventListener('abort', abort, { once: true });
-  try {
-    await call;
-  } finally {
-    signal.removeEventListener('abort', abort);
-  }
+  await awaitReadCall(ResourceClient.Action(pluginID, request), signal);
 }
 
 /** Host actions compose resource review/navigation into provider-neutral activity UI. */
@@ -336,14 +338,13 @@ export function ActivityActionSurfaces({ onNavigateResource }: Props) {
 
   const confirmation = review?.descriptor.confirmation;
   const destructive = review?.descriptor.effect === 'destructive';
+  const needsConsent = destructive || confirmation !== undefined;
   return (
     <>
       <ActivitySurfaces onAction={handleAction} canHandleAction={canHandleAction} />
       {review && (
         <Dialog open size="sm" onClose={close}>
-          <Dialog.Title>
-            {confirmation ? confirmation.title.replaceAll('{name}', () => targetName(review.request)) : review.descriptor.label}
-          </Dialog.Title>
+          <Dialog.Title>{review.descriptor.label}</Dialog.Title>
           <Dialog.Body>
             <p className={styles.Context}>
               {review.pluginID} · {review.request.route.connection} ·{' '}
@@ -408,7 +409,7 @@ export function ActivityActionSurfaces({ onNavigateResource }: Props) {
               disabled={busy || requiresReview}
               startDecorator={busy ? <Spinner size="xs" /> : undefined}
             >
-              {confirmation?.label ?? review.descriptor.label}
+              {needsConsent ? 'Continue to confirmation' : review.descriptor.label}
             </Button>
           </Dialog.Footer>
         </Dialog>

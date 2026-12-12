@@ -8,7 +8,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -84,7 +87,13 @@ func TestResolveReferenceJSONRejectsAmbiguousInput(t *testing.T) {
 	}
 }
 
-func TestGetActionsWrapperReturnsLosslessCatalogJSON(t *testing.T) {
+func actionJSONBinding(t *testing.T, ctrl *controller) (*actions.Service, context.Context) {
+	t.Helper()
+	windows, open := newActionTestWindows(t.Context(), t, ctrl.RetireSourceOwner)
+	return actions.NewService(ctrl, windows), open(1)
+}
+
+func TestActionListReturnsLosslessCatalogJSON(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	const minimum = "9007199254740993"
 	catalogs := map[string][]sdkaction.Descriptor{
@@ -103,10 +112,9 @@ func TestGetActionsWrapperReturnsLosslessCatalogJSON(t *testing.T) {
 			return catalogs[route.Connection], nil
 		},
 	})
-	wrapper := &ServiceWrapper{Ctrl: ctrl}
-	ctx := testInvocationContext()
+	binding, ctx := actionJSONBinding(t, ctrl)
 	getActions := func(connection string) (string, error) {
-		return wrapper.GetActions(ctx, "p1", resource.AccessRoute{Connection: connection}, "pods")
+		return binding.List(ctx, "p1", resource.AccessRoute{Connection: connection}, "pods")
 	}
 	encoded, err := getActions("undeclared")
 	require.NoError(t, err)
@@ -125,12 +133,19 @@ func TestGetActionsWrapperReturnsLosslessCatalogJSON(t *testing.T) {
 	require.NotNil(t, bound)
 	require.Equal(t, minimum, bound.String())
 
+	selected, err := binding.Get(ctx, "p1", resource.AccessRoute{Connection: "declared"}, "pods", "inspect")
+	require.NoError(t, err)
+	require.Contains(t, selected, `"minimum":`+minimum)
+	var descriptor sdkaction.Descriptor
+	require.NoError(t, json.Unmarshal([]byte(selected), &descriptor))
+	require.Equal(t, decoded[0], descriptor)
+
 	encoded, err = getActions("invalid")
 	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
 	require.Empty(t, encoded)
 }
 
-func TestGetActionsWrapperRejectsOverdeepCatalogJSON(t *testing.T) {
+func TestActionDiscoveryRejectsOverdeepDescriptorJSON(t *testing.T) {
 	item := sdkaction.SchemaProperty{Type: sdkaction.SchemaString}
 	for range resource.MaxValueDepth {
 		item = sdkaction.SchemaProperty{Type: sdkaction.SchemaArray, Items: new(item)}
@@ -145,17 +160,20 @@ func TestGetActionsWrapperRejectsOverdeepCatalogJSON(t *testing.T) {
 			return catalog, nil
 		},
 	})
-	ctx := testInvocationContext()
+	binding, ctx := actionJSONBinding(t, ctrl)
 	route := resource.AccessRoute{Connection: "conn-1"}
-	_, err := ctrl.GetActions(ctx, "p1", route, "pods")
+	_, err := ctrl.GetActions(testInvocationContext(), "p1", route, "pods")
 	require.NoError(t, err, "fixture must pass typed catalog admission")
 
-	encoded, err := (&ServiceWrapper{Ctrl: ctrl}).GetActions(ctx, "p1", route, "pods")
+	encoded, err := binding.List(ctx, "p1", route, "pods")
+	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
+	require.Empty(t, encoded)
+	encoded, err = binding.Get(ctx, "p1", route, "pods", "inspect")
 	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
 	require.Empty(t, encoded)
 }
 
-func TestActionWrapperRejectsLegacyAndAmbiguousMetadata(t *testing.T) {
+func TestActionRunRejectsLegacyAndAmbiguousMetadata(t *testing.T) {
 	const descriptorJSON = `{"id":"restart","label":"Restart","scope":"instance","streaming":false,"effect":"write","paramsSchema":{"type":"object","properties":{"revision":{"type":"integer","minimum":9007199254740993}},"required":["revision"],"additionalProperties":false}}`
 	var descriptor sdkaction.Descriptor
 	require.NoError(t, json.Unmarshal([]byte(descriptorJSON), &descriptor))
@@ -171,8 +189,7 @@ func TestActionWrapperRejectsLegacyAndAmbiguousMetadata(t *testing.T) {
 			return request.Input.Map["revision"], nil
 		},
 	})
-	wrapper := &ServiceWrapper{Ctrl: ctrl}
-	ctx := testInvocationContext()
+	binding, ctx := actionJSONBinding(t, ctrl)
 	request := admittedActionRequest(t, ctrl, "p1", "conn-1", "pods", "restart")
 	request.Input = resource.Value{Kind: "map", Map: map[string]resource.Value{
 		"revision": {Kind: "int64", Int: "9007199254740993"},
@@ -180,9 +197,10 @@ func TestActionWrapperRejectsLegacyAndAmbiguousMetadata(t *testing.T) {
 	encoded, err := json.Marshal(request)
 	require.NoError(t, err)
 	base := strings.TrimSuffix(string(encoded), "}") + `,"expectedDescriptor":`
-	result, err := wrapper.Action(ctx, "p1", base+descriptorJSON+"}")
+	result, err := binding.Run(ctx, "p1", "unary", base+descriptorJSON+"}")
 	require.NoError(t, err)
-	require.Equal(t, "9007199254740993", result.Int)
+	require.NotNil(t, result.Value)
+	require.Equal(t, "9007199254740993", result.Value.Int)
 
 	for _, test := range []struct{ name, encoded string }{
 		{"legacy dangerous flag", base + strings.Replace(descriptorJSON, `"effect":"write",`, `"effect":"write","dangerous":false,`, 1)},
@@ -193,9 +211,42 @@ func TestActionWrapperRejectsLegacyAndAmbiguousMetadata(t *testing.T) {
 		{"below exact minimum", strings.Replace(base, "9007199254740993", "9007199254740992", 1) + descriptorJSON},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, actionErr := wrapper.Action(ctx, "p1", test.encoded+"}")
+			_, actionErr := binding.Run(ctx, "p1", "unary", test.encoded+"}")
 			require.Equal(t, "INVALID_REQUEST", requireAppError(t, actionErr).Code)
 			require.Equal(t, 1, dispatches, "rejected requests must not reach the provider")
 		})
 	}
+}
+
+func TestMutationBindingRequiresExactWindowDespiteReadFallback(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := finiteTestProvider("native")
+	dispatches := 0
+	mutate := provider.MutateFunc
+	provider.MutateFunc = func(ctx context.Context, request resource.MutationRequest) (resource.Record, error) {
+		dispatches++
+		return mutate(ctx, request)
+	}
+	registerMockPlugin(ctrl, "p1", provider)
+	windows, open := newActionTestWindows(t.Context(), t, ctrl.RetireSourceOwner)
+	exact := open(1)
+	fallback := invocation.HostContext(context.WithValue(t.Context(), application.WindowKey, exact.Value(application.WindowKey)))
+	wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: windows.WindowRealm, MutationWindows: windows}
+
+	get := admittedGetRequest(t, ctrl, "p1", "conn-1", "pods", "pod-1")
+	result, err := wrapper.Get(fallback, "p1", get)
+	require.NoError(t, err)
+	require.Equal(t, get.Request.Reference, result.Record.Reference)
+
+	encoded := encodeActionBaselineWails(t, resource.MutationRequest{
+		Route: get.Request.Route, Reference: get.Request.Reference, Operation: "update", Input: resource.Value{Kind: "null"},
+	})
+	_, err = wrapper.Mutate(fallback, "p1", encoded)
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+	require.Zero(t, dispatches)
+
+	record, err := wrapper.Mutate(exact, "p1", encoded)
+	require.NoError(t, err)
+	require.Equal(t, get.Request.Reference, record.Reference)
+	require.Equal(t, 1, dispatches)
 }

@@ -26,6 +26,8 @@ import (
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
+const nativeLaunchMode = "native"
+
 type childOutput struct {
 	mu     sync.Mutex
 	text   string
@@ -136,6 +138,11 @@ func (s *workspaceSupervisor) launch(ctx context.Context) error {
 	}
 	if _, err = devcompose.Installed(s.workspace.ResolvedWorkspace, hostSource); err != nil {
 		return fmt.Errorf("supervisor preparation did not complete the aggregate install and recursive peer transaction: %w", err)
+	}
+	if s.options.LiveFrontend && s.options.Mode == nativeLaunchMode {
+		if err = graph.trackEmbeddedConsent(hostSource); err != nil {
+			return err
+		}
 	}
 	if s.options.LiveFrontend {
 		s.setPhase("starting-frontend", nil)

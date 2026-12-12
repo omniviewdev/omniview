@@ -820,14 +820,26 @@ func (s *workspaceSupervisor) rebuildCapturedSource(
 	s.mu.Lock()
 	s.status.Workspace = fresh
 	s.mu.Unlock()
-	hooks := s.watchHooks()
-	// A08 source producers remain stopped until all graph producers finish.
-	// Their restart below compiles the current source and waits for readiness.
+	return s.rebuildCapturedGraph(ctx, graph, intent, stopped, s.watchHooks())
+}
+
+func (s *workspaceSupervisor) rebuildCapturedGraph(
+	ctx context.Context, graph *BuildGraph, intent *sourceUpdateIntent, stopped []string, hooks WatchHooks,
+) error {
+	// A08 source producers remain stopped until graph production finishes.
 	hooks.Generations = func(context.Context) (map[string]string, error) { return map[string]string{}, nil }
-	hooks.CommitFeedback = func(context.Context, WatchChange) error { return nil }
-	if err = graph.rebuildSourceChange(ctx, intent.Paths, hooks, true); err != nil {
-		return err
+	// The graph can acknowledge what the host embedded only after the real
+	// outer commit, including readiness and release of the feedback hold.
+	hooks.CommitFeedback = func(ctx context.Context, change WatchChange) error {
+		if err := s.commitCapturedSource(ctx, change, stopped); err != nil {
+			return err
+		}
+		return saveSourceUpdate(s.manager, s.workspace, intent, sourceUpdateComplete)
 	}
+	return graph.rebuildSourceChange(ctx, intent.Paths, hooks, true)
+}
+
+func (s *workspaceSupervisor) commitCapturedSource(ctx context.Context, change WatchChange, stopped []string) error {
 	ready, err := s.sourcePluginsReady(ctx)
 	if err != nil {
 		return err
@@ -840,11 +852,7 @@ func (s *workspaceSupervisor) rebuildCapturedSource(
 	if err = s.waitSourcePlugins(ctx); err != nil {
 		return err
 	}
-	change := WatchChange{Paths: intent.Paths, Nodes: nil, SDKChanged: false, RuntimeChanged: false}
-	if err = s.commitFeedback(ctx, change); err != nil {
-		return err
-	}
-	return saveSourceUpdate(s.manager, fresh, intent, sourceUpdateComplete)
+	return s.commitFeedback(ctx, change)
 }
 
 func (s *workspaceSupervisor) sourcePluginsReady(ctx context.Context) (bool, error) {

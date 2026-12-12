@@ -30,10 +30,7 @@ type activityBinding struct {
 
 // ConfigureActivities connects process reporting and host-owned resource action observation.
 func ConfigureActivities(manager Manager, controller resource.Controller, service *hostactivity.Service) {
-	hub, ok := controller.(interface {
-		SetRecorder(actions.Recorder)
-		StartResourceAction(context.Context, sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error)
-	})
+	hub, ok := controller.(interface{ SetRecorder(actions.Recorder) })
 	if !ok {
 		panic("ConfigureActivities requires a resource action hub")
 	}
@@ -43,7 +40,6 @@ func ConfigureActivities(manager Manager, controller resource.Controller, servic
 		processes: make(map[string]activityProcess),
 	}
 	hub.SetRecorder(actions.NewRecorder(service, pm.reportActivityObservationError))
-	service.SetActionStarter(hub.StartResourceAction)
 }
 
 func (pm *pluginManager) bindActivities(id string, backend plugintypes.PluginBackend) error {

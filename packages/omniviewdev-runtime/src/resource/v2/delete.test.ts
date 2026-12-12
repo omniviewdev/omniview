@@ -86,6 +86,25 @@ describe('executeResourceDelete', () => {
     );
   });
 
+  it('reports a host refusal as unsent without mistaking a provider refusal for it', async () => {
+    const targets = [target('not approved'), target('provider refusal')];
+    const denied = {
+      type: ErrorTypes.RESOURCE_FORBIDDEN, title: 'Access denied', status: 403,
+      code: 'FORBIDDEN', detail: 'The operation is not permitted.', recovery: 'none',
+      notDispatched: true,
+    };
+    transport.call.mockRejectedValueOnce(new Error(JSON.stringify(denied)))
+      .mockRejectedValueOnce(new Error(JSON.stringify({
+        code: 'FORBIDDEN', title: 'Provider refusal', message: 'The provider denied the request.', notDispatched: true,
+      })));
+
+    expect(await executeResourceDelete({ pluginID, route, targets })).toEqual([
+      { target: targets[0], status: 'failed', error: denied },
+      { target: targets[1], status: 'uncertain', error: expect.objectContaining({ code: 'FORBIDDEN' }) },
+    ]);
+    expect(transport.call).toHaveBeenCalledTimes(2);
+  });
+
   it.each(['TIMEOUT', 'CANCELLED', 'RESET_REQUIRED', 'INVALID_REQUEST', 'NOT_FOUND', 'transport'])('reports %s after dispatch as uncertain without replay', async (code) => {
     const targets = [target('unknown'), target('next')];
     const cause = code === 'transport'

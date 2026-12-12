@@ -23,6 +23,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/extensiondiagnostics"
 	extensiondiagnosticshost "github.com/omniviewdev/omniview/backend/extensiondiagnostics/host"
 	"github.com/omniviewdev/omniview/backend/menus"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -53,6 +54,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/auditgate"
 	"github.com/omniviewdev/omniview/internal/bootstrap"
 	"github.com/omniviewdev/omniview/internal/builtinplugins/grafana"
+	"github.com/omniviewdev/omniview/internal/consent"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	controlhost "github.com/omniviewdev/omniview/internal/devcontrol/host"
 	"github.com/omniviewdev/omniview/internal/devsession"
@@ -73,7 +75,6 @@ import (
 	"github.com/omniviewdev/omniview/internal/windowmaterial"
 	"github.com/omniviewdev/omniview/internal/wkperf"
 	logging "github.com/omniviewdev/plugin-sdk/log"
-	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	sdkprofiling "github.com/omniviewdev/plugin-sdk/pkg/profiling"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -144,6 +145,7 @@ func newUICapabilityControllers(
 // verifyAuditPolicy checks the instances that are actually registered.
 func boundServiceTypes() []any {
 	return []any{
+		(*actions.Service)(nil),
 		(*activity.FrontendService)(nil),
 		(*resource.ServiceWrapper)(nil),
 		(*resource.ObservedResourceSearch)(nil),
@@ -291,6 +293,10 @@ func (c auditStartupCheck) verifyServiceTypes(registered ...any) {
 func main() {
 	// The environment the host was launched with, before the host adds to it: a terminal's shell starts from it. The first statement of main (main_launch_environment_test.go).
 	shellenv.RememberLaunchEnvironment()
+	// The consent child must never enter desktop or server startup.
+	if handled, exit := consent.RunChild(os.Args[1:], assets); handled {
+		os.Exit(exit)
+	}
 	// A build that links a history provider asks the binary whether it has a history, to prove that the provider registered itself: the answer ends the run before anything starts (history_selfcheck.go).
 	if historySelfCheck(os.Getenv, os.Stdout) {
 		return
@@ -669,6 +675,8 @@ func main() {
 	visualEngine := derived.NewEngine(derived.Options{Assets: visualAssets, Artwork: visualArtwork,
 		UnsavedRules: settingsStore == nil, Logger: log.Named("visuals")})
 	resourceController := resource.NewController(log, settingsProvider, stateDir.PluginStore, resourceBoundary)
+	broker := actions.NewBroker(consent.NewPresenter())
+	resourceController.SetBroker(broker)
 	resourceController.SetDerived(visualEngine)
 	windowLog := invocation.WithLogger(log.Named("window-realm"))
 	var resourceUIRealm *invocation.WindowRealm
@@ -687,7 +695,7 @@ func main() {
 	}
 	inventoryBinding := resource.NewEstateInventoryBinding(authenticatedWindows, attachInventory)
 	resourceVisuals := derived.NewResourceVisuals(visualEngine, resourceUIRealm, visualAssets)
-	activityService, err := activity.NewService(stateDir.RootDir(), func(topic string, change sdkactivity.Change) {
+	activityService, err := activity.NewService(stateDir.RootDir(), func(topic string, change activity.Change) {
 		app.Event.Emit(topic, change)
 	})
 	if err != nil {
@@ -975,8 +983,7 @@ func main() {
 		mcpRelayStore = settingsStore
 	}
 	var windowService *window.Service
-	// raiseMainWindow is how a question for a person reaches one: it shows and focuses the main window through the window service, which is
-	// made below, and fails until it is. The MCP relay's confirmations and the credential grants are both put there.
+	// Credential grants still use a dialog on the main window, which is not ready until the window service is created below.
 	raiseMainWindow := func() error {
 		if windowService == nil {
 			return errors.New("the window service is not ready")
@@ -1008,7 +1015,8 @@ func main() {
 		Metrics:             metricController,
 		Graph:               relayGraph,
 		Facts:               visualEngine,
-		ShowConfirmation:    raiseMainWindow,
+		Broker:              broker,
+		Recorder:            actions.NewAgentRecorder(activityService),
 		HostTools:           []mcprelay.HostTools{devTools.MCPTools()},
 		// A plugin's name as a person reads it, from the manager's records alone (GetPlugin also reads the disk).
 		Names: func(pluginID string) string {
@@ -1039,8 +1047,13 @@ func main() {
 	// OnPluginStart on all controllers — they need ctx for gRPC streams.
 	services := []application.Service{
 		// 1. Controllers — need ctx before plugin loading
+		application.NewService(actions.NewService(resourceController, authenticatedWindows)),
 		application.NewService(&activity.FrontendService{Service: activityService, Realm: resourceUIRealm}),
-		application.NewService(&resource.ServiceWrapper{Ctrl: resourceController, Realm: resourceUIRealm}),
+		application.NewService(&resource.ServiceWrapper{
+			Ctrl:            resourceController,
+			Realm:           resourceUIRealm,
+			MutationWindows: authenticatedWindows,
+		}),
 		application.NewService(resource.NewObservedResourceSearch(resourceController, authenticatedWindows)),
 		application.NewService(inventoryBinding),
 		application.NewService(extensionReads),
@@ -1074,7 +1087,7 @@ func main() {
 		application.NewService(themeService),
 		application.NewService(pluginManagerSvc),
 		application.NewService(credentialService),
-		application.NewService(&mcprelay.ServiceWrapper{Relay: mcpRelay}),
+		application.NewService(&mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}),
 	}
 
 	if marketplaceRegistries != nil {

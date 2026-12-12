@@ -1,5 +1,6 @@
 import { Call, Events, type CancellablePromise } from '@wailsio/runtime';
-import { decodeActionCatalog } from '../../action/catalogJSON';
+import { decodeActionCatalog, decodeActionDescriptor } from '../../action/catalogJSON';
+import { invokeAction, runAction } from '../../action/service';
 import type { ActionEvent } from '../../action/types';
 import { projectActivityPresentation } from '../../activity/proposals';
 import type {
@@ -125,7 +126,8 @@ export const Action = (pluginID: string, request: ActionRequest) =>
   observeResourceCall(
     'action',
     pluginID,
-    invoke<Value>('Action', pluginID, encodeActionRequestJSON(request, [pluginID])),
+    runAction(pluginID, 'unary', encodeActionRequestJSON(request, [pluginID, 'unary']))
+      .then(({ value }) => value),
     actionResourceType(request),
   );
 export const ResolveTarget = (pluginID: string, request: ResolveTargetRequest) =>
@@ -184,12 +186,15 @@ export const GetHealth = (pluginID: string, request: GetRequest, body: Value) =>
 export const GetResourceEvents = (pluginID: string, request: GetRequest, limit: number) =>
   invoke<ResourceEvent[]>('GetResourceEvents', pluginID, request, limit);
 export const GetActions = (pluginID: string, route: AccessRoute, type: string) =>
-  invoke<string>('GetActions', pluginID, route, type).then(decodeActionCatalog);
+  invokeAction<string>('List', pluginID, route, type).then(decodeActionCatalog);
+export const GetAction = (pluginID: string, route: AccessRoute, type: string, actionID: string) =>
+  invokeAction<string>('Get', pluginID, route, type, actionID).then(decodeActionDescriptor);
 export const StreamAction = (pluginID: string, request: ActionRequest) =>
   observeResourceCall(
     'stream_action',
     pluginID,
-    invoke<string>('StreamAction', pluginID, encodeActionRequestJSON(request, [pluginID])),
+    runAction(pluginID, 'stream', encodeActionRequestJSON(request, [pluginID, 'stream']))
+      .then(({ handle }) => handle),
     actionResourceType(request),
   );
 export interface ActionSnapshot {
@@ -204,7 +209,7 @@ function projectActionSnapshot(snapshot: ActionSnapshot): ActionSnapshot {
   return activity === event.activity ? snapshot : { ...snapshot, event: { ...event, activity } };
 }
 export const AttachStreamAction = (handleID: string) =>
-  invoke<ActionSnapshot>('AttachStreamAction', handleID).then(projectActionSnapshot);
+  invokeAction<ActionSnapshot>('Attach', handleID).then(projectActionSnapshot);
 // A terminal snapshot is retained for 30 seconds. Reconcile during that window
 // even if the host retires observation or a notification is dropped.
 const actionReconcileIntervalMs = 10_000;
@@ -306,7 +311,7 @@ export function ListenStreamAction(handleID: string, receive: (snapshot: ActionS
   return stop;
 }
 export const CancelStreamAction = (handleID: string) =>
-  invoke<void>('CancelStreamAction', handleID);
+  invokeAction<void>('Cancel', handleID);
 
 export const OpenSourceView = (pluginID: string, request: HostSourceViewRequest) =>
   invoke<HostSourceViewOpened>('OpenSourceView', pluginID, request);

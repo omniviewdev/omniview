@@ -61,9 +61,6 @@ type wiredActivityController struct {
 }
 
 func (c wiredActivityController) SetRecorder(recorder actions.Recorder) { c.hub.SetRecorder(recorder) }
-func (c wiredActivityController) StartResourceAction(ctx context.Context, req sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error) {
-	return c.hub.StartResourceAction(ctx, req)
-}
 
 type wiredActivityProvider struct {
 	invoke func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error)
@@ -148,6 +145,7 @@ type activityDispatch struct {
 }
 
 type wiredActivityAction struct {
+	hub        *actions.Hub
 	service    *hostactivity.Service
 	root       *appstate.ScopedRoot
 	manager    *pluginManager
@@ -163,10 +161,10 @@ func newWiredActivityAction(t *testing.T, outcomeErr error, stopRequests chan<- 
 		root: appstate.NewTestService(t).RootDir(), dispatched: make(chan activityDispatch, 4),
 		finished: make(chan sdkactivity.Record, 4), release: make(chan struct{}),
 	}
-	service, err := hostactivity.NewService(f.root, func(_ string, change sdkactivity.Change) {
+	service, err := hostactivity.NewService(f.root, func(_ string, change hostactivity.Change) {
 		for _, record := range change.Records {
 			if record.FinishedAt != "" {
-				f.finished <- record
+				f.finished <- record.Record
 			}
 		}
 	})
@@ -196,9 +194,9 @@ func newWiredActivityAction(t *testing.T, outcomeErr error, stopRequests chan<- 
 		host.provider = cancellableWiredActivityProvider{wiredActivityProvider: provider, stopRequests: stopRequests}
 	}
 	f.manager = &pluginManager{logger: logging.NewNop(), emitter: resource.NoopEmitter{}}
-	hub := actions.New(host, nil)
-	t.Cleanup(hub.Runs().StopAll)
-	ConfigureActivities(f.manager, wiredActivityController{hub: hub}, f.service)
+	f.hub = actions.New(host, nil)
+	t.Cleanup(f.hub.Runs().StopAll)
+	ConfigureActivities(f.manager, wiredActivityController{hub: f.hub}, f.service)
 	return f
 }
 
@@ -206,7 +204,7 @@ func (f *wiredActivityAction) start(t *testing.T) (sdkactivity.Record, error) {
 	t.Helper()
 	presentation := navigationPresentation("alpha")
 	target := presentation.Actions[0].Target
-	return f.service.StartResourceAction(invocation.HostContext(t.Context()), sdkactivity.StartResourceActionRequest{
+	return f.hub.StartResourceAction(invocation.HostContext(t.Context()), sdkactivity.StartResourceActionRequest{
 		PluginID: "alpha", Presentation: presentation,
 		Request: resourcev2.ActionRequest{
 			Route: target.Route, Reference: target.Reference, Action: "restart",

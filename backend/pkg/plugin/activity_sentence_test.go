@@ -102,7 +102,10 @@ func TestConfigureActivitiesRecordsNativeOutcomes(t *testing.T) {
 			if tc.state == "failed" {
 				require.Equal(t, apperror.ForResource(resourcev2.NewError("NOT_FOUND", ""), "").Detail, finished.Presentation.Details)
 			}
-			require.Equal(t, []sdkactivity.Record{finished}, f.service.Snapshot().Records)
+			records := f.service.Snapshot().Records
+			require.Len(t, records, 1)
+			require.Equal(t, finished, records[0].Record)
+			require.Nil(t, records[0].Actor, "native maintenance does not imply a user actor")
 			file, err := f.root.ReadFile("activities.json")
 			require.NoError(t, err)
 			require.False(t, holdsActivityHostileText(string(file)), "activity retained private provider diagnostics")

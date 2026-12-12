@@ -1,0 +1,170 @@
+package mcprelay
+
+import (
+	"context"
+	"errors"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+)
+
+const (
+	agentRecordUnavailable = "could not record the agent operation"
+	resourceActionGroup    = "action"
+)
+
+var errAgentRecordUnavailable = errors.New(agentRecordUnavailable)
+
+type agentAttemptKey struct{}
+
+// agentAttempt stays with the bound call across group and exact admission.
+// Starting a connection or reading its catalog does not dispatch the change.
+type agentAttempt struct {
+	connection  *sdktypes.Connection
+	run         *actions.AgentRun
+	hostOutcome sdkaction.Outcome
+	unresolved  bool
+	dispatched  bool
+}
+
+func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktypes.Connection, args []byte) (*mcp.CallToolResult, error) {
+	call, _ := ctx.Value(authorityContextKey{}).(*authorityCall) // Bind succeeded before the handler entered.
+	defer call.cancel()
+	attempt := &agentAttempt{connection: conn, run: nil, hostOutcome: "", unresolved: tool.Group == resourceActionGroup, dispatched: false}
+	if tool.Group != "" {
+		ctx = context.WithValue(ctx, agentAttemptKey{}, attempt)
+	}
+	confirm, authErr := r.authority.Confirm(ctx)
+	ctx, err := r.prepareAgentAttempt(ctx, attempt, tool, confirm, r.authority.Approve)
+	if err == nil {
+		err = authErr
+	}
+	var result *mcp.CallToolResult
+	if err == nil {
+		result, err = r.dispatchTool(ctx, tool, attempt, args)
+	}
+
+	if attempt.unresolved {
+		// An action group can resolve to a quiet read. Record only a known
+		// change or an attempt that ended without learning its effect.
+		recordCtx := context.WithoutCancel(ctx)
+		_, _ = r.beginAgentAttempt(recordCtx, attempt, r.authority.confirmation(recordCtx, false))
+	}
+	r.finishAgentAttempt(ctx, attempt, err)
+	return result, err
+}
+
+func (r *Relay) finishAgentAttempt(ctx context.Context, attempt *agentAttempt, err error) {
+	outcome := attempt.hostOutcome
+	if outcome == "" {
+		outcome = agentOperationOutcome(err, attempt.dispatched)
+	}
+	if attempt.run != nil {
+		finishErr := attempt.run.Finish(outcome)
+		// A precise native terminal may already have won. Audit it rather than
+		// reconstructing an outcome from a transport error or record write.
+		outcome, _ = attempt.run.Outcome()
+		if finishErr != nil {
+			r.authority.Record(ctx, "activity-finish-failed")
+			r.log.Warnw(context.WithoutCancel(ctx), "MCP operation record could not be finished", errorLogFields(finishErr)...)
+		}
+	}
+	r.authority.Record(ctx, string(outcome))
+}
+
+func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, tool ToolInfo, confirm bool, approve func(context.Context) error) (context.Context, error) {
+	begin := !tool.ReadOnly && !attempt.unresolved && attempt.run == nil
+	if !begin && !confirm {
+		return ctx, nil
+	}
+	req := r.authority.confirmation(ctx, confirm)
+	if begin {
+		var err error
+		ctx, err = r.beginAgentAttempt(ctx, attempt, req)
+		if err != nil {
+			return ctx, err
+		}
+	}
+	if !confirm {
+		return ctx, nil
+	}
+	if attempt.connection != nil {
+		req.ConnectionName = r.shownName(ctx, tool, *attempt.connection)
+	}
+	return ctx, r.askConsent(ctx, req, approve)
+}
+
+func (r *Relay) beginAgentAttempt(ctx context.Context, attempt *agentAttempt, req actions.Confirmation) (context.Context, error) {
+	recordCtx, run, err := r.recorder.Begin(ctx, req)
+	if err != nil {
+		r.authority.Record(ctx, "activity-begin-failed")
+		r.log.Warnw(context.WithoutCancel(ctx), "MCP operation record could not be started", errorLogFields(err)...)
+		return ctx, errAgentRecordUnavailable
+	}
+	attempt.run = run
+	return recordCtx, nil
+}
+
+// Only the host's app error can attest that native admission rejected a call.
+func attestedNotDispatched(err error) bool {
+	var problem *apperror.AppError
+	return errors.As(err, &problem) && problem != nil && problem.NotDispatched
+}
+
+func agentOperationOutcome(err error, dispatched bool) sdkaction.Outcome {
+	if err == nil {
+		return sdkaction.OutcomeSucceeded
+	}
+	var refusal consentError
+	if errors.As(err, &refusal) {
+		return refusal.outcome()
+	}
+	if errors.Is(err, errAgentRecordUnavailable) {
+		return sdkaction.OutcomeDenied
+	}
+	var unobserved interface{ ActionOutcomeUnknown() bool }
+	if errors.As(err, &unobserved) && unobserved.ActionOutcomeUnknown() {
+		return sdkaction.OutcomeUnknown
+	}
+	if errors.Is(err, errAuthority) || errors.Is(err, errResultRetired) ||
+		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		if dispatched {
+			return sdkaction.OutcomeUnknown
+		}
+		return sdkaction.OutcomeCancelled
+	}
+	return agentReplyOutcome(agentReplyCode(err), dispatched)
+}
+
+func agentReplyCode(err error) string {
+	var result toolResultError
+	if errors.As(err, &result) {
+		return result.code
+	}
+	var problem *apperror.AppError
+	if errors.As(err, &problem) && problem != nil && resourcev2.IsErrorCode(problem.Code) {
+		return problem.Code
+	}
+	return resourcev2.ErrorCode(err)
+}
+
+func agentReplyOutcome(code string, dispatched bool) sdkaction.Outcome {
+	switch code {
+	case "CANCELLED":
+		return sdkaction.OutcomeCancelled
+	case "FORBIDDEN", "GRANT_DENIED", "UNAUTHORIZED", "PERMISSION_DENIED":
+		if !dispatched {
+			return sdkaction.OutcomeDenied
+		}
+	case "INTERNAL", "TIMEOUT", "UNAVAILABLE":
+		if dispatched {
+			return sdkaction.OutcomeUnknown
+		}
+	}
+	return sdkaction.OutcomeFailed
+}

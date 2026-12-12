@@ -108,7 +108,7 @@ func TestFrontendLeaseDoesNotCrossDocumentsOrOwnNativeWork(t *testing.T) {
 	frontend.expireProducerSessions(time.Now())
 	records := make(map[string]sdk.Record)
 	for _, record := range service.Snapshot().Records {
-		records[record.ID] = record
+		records[record.ID] = record.Record
 	}
 	if task := records[lostTask.ID].Task; task.State != "unknown" || task.UnknownReason != "observation-lost" {
 		t.Fatal("live document renewed lost document producer")
@@ -139,7 +139,7 @@ func TestUnsubscribeDoesNotFinishReportOnlyTask(t *testing.T) {
 	if err := frontend.Heartbeat(caller, session.ID); err != nil {
 		t.Fatal(err)
 	}
-	if !active(service.Snapshot().Records[0]) {
+	if !active(service.Snapshot().Records[0].Record) {
 		t.Fatal("view teardown finished producer task", record.ID)
 	}
 }

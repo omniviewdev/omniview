@@ -14,6 +14,7 @@ export const isActiveTask = (record: ActivityRecord) =>
 export const needsAttention = (record: ActivityRecord) =>
   record.alert?.state === 'firing' ||
   record.task?.state === 'unknown' ||
+  record.task?.state === 'denied' ||
   record.severity === 'error' ||
   record.severity === 'warning';
 export type ActivityView = {
@@ -85,12 +86,18 @@ export class ActivityStore {
     if (changed) this.emit();
   };
   private put(record: ActivityRecord) {
-    if (
-      record.revision <= (this.tombstones.get(record.id) ?? -1) ||
-      record.revision <= (this.records.get(record.id)?.revision ?? -1)
-    )
-      return false;
-    this.records.set(record.id, record);
+    if (record.revision <= (this.tombstones.get(record.id) ?? -1)) return false;
+    const current = this.records.get(record.id);
+    // A tracked receipt carries the SDK record, without the host's immutable actor.
+    // Reconcile that field independently without replaying an older record's state.
+    if (current && record.revision <= current.revision) {
+      if (current.actor !== undefined || record.actor === undefined) return false;
+      this.records.set(record.id, { ...current, actor: record.actor });
+    } else {
+      this.records.set(record.id, record.actor === undefined && current?.actor !== undefined
+        ? { ...record, actor: current.actor }
+        : record);
+    }
     return true;
   }
   applyRecord = (record: ActivityRecord) => {

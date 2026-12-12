@@ -302,6 +302,7 @@ func TestInventoryProofDisableKeepsLiveAlias(t *testing.T) {
 
 func TestInventoryProofNativeMutationFencesLaterCursorPages(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
+	allowTestDelete(t, ctrl)
 	window, other := invocation.NewScope(invocation.TrustedUI), invocation.NewScope(invocation.TrustedUI)
 	run := inventoryProofStart(t, ctrl, window, target, 1)
 	defer run.Close()
@@ -750,6 +751,9 @@ func TestInventoryProofFencesReceiptBeforeAcknowledgement(t *testing.T) {
 func testInventoryProofAcknowledgement(t *testing.T, reason string) {
 	t.Helper()
 	ctrl, _, provider, target := sourceTestFixture(t)
+	if reason == "mutation" {
+		allowTestDelete(t, ctrl)
+	}
 	owner := invocation.NewScope(invocation.TrustedUI)
 	ctx := owner.Context(t.Context())
 	passive := sourceTestRecord(target.Target, "independent", "passive")

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { CancellablePromise } from '@wailsio/runtime/cancellable';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type * as Runtime from '@omniviewdev/runtime';
 import type { ActionDescriptor, ActivityAction, ActivityRecord, Value } from '@omniviewdev/runtime';
@@ -9,7 +10,7 @@ import { ActivityActionSurfaces } from './ActivityActionSurfaces';
 
 const native = vi.hoisted(() => ({
   ready: vi.fn(),
-  getActions: vi.fn(),
+  getAction: vi.fn(),
   start: vi.fn(),
   action: vi.fn(),
   stream: vi.fn(),
@@ -64,7 +65,7 @@ vi.mock('@omniviewdev/runtime', async (importOriginal) => ({
 }));
 vi.mock('@omniviewdev/runtime/api', () => ({
   ResourceClient: {
-    GetActions: native.getActions,
+    GetAction: native.getAction,
     Action: native.action,
     StreamAction: native.stream,
     ListenStreamAction: native.listen,
@@ -104,7 +105,7 @@ const complete: ResourceClient.ActionSnapshot = {
 };
 
 async function reviewRead(streaming = false) {
-  native.getActions.mockResolvedValue([{ ...descriptor(), effect: 'read', streaming }]);
+  native.getAction.mockResolvedValue({ ...descriptor(), effect: 'read', streaming });
   fireEvent.click(screen.getByText('Review resize'));
   return screen.findByRole<HTMLButtonElement>('button', { name: 'Expand disk' });
 }
@@ -112,7 +113,7 @@ async function reviewRead(streaming = false) {
 beforeEach(() => {
   vi.resetAllMocks();
   native.ready.mockImplementation(async (_plugin: string, _connection: string, run: () => Promise<unknown>) => run());
-  native.getActions.mockResolvedValue([descriptor()]);
+  native.getAction.mockResolvedValue(descriptor());
   native.start.mockResolvedValue({ ...record, id: 'resize-task', kind: 'task' });
   native.action.mockResolvedValue(result);
   native.stream.mockResolvedValue('read-stream');
@@ -136,21 +137,20 @@ it('requires fresh parameter review after descriptor drift and never auto-replay
   fireEvent.click(submit);
   await screen.findByText('Review the updated action.');
   expect(submit.disabled).toBe(true);
-  native.getActions.mockResolvedValue([descriptor(true)]);
+  native.getAction.mockResolvedValue(descriptor(true));
   fireEvent.click(screen.getByText('Review updated action'));
   const reason = await screen.findByLabelText('reason *');
-  expect(screen.getByText('Replace the disk of worker-03?')).toBeTruthy();
   expect(screen.getByRole('alert').textContent).toBe('Replacing the disk of worker-03 discards existing data.');
   expect(native.start).toHaveBeenCalledTimes(1);
   fireEvent.change(reason, { target: { value: 'Capacity alert reviewed' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Replace disk' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Continue to confirmation' }));
   await waitFor(() => {
     expect(screen.queryByRole('dialog')).toBeNull(); 
   });
   expect(native.start).toHaveBeenCalledTimes(2);
 });
 
-it('requires the advertised confirmation even for a read', async () => {
+it('hands a reviewed read to the host for any required confirmation', async () => {
   const read: ActionDescriptor = {
     ...descriptor(),
     effect: 'read',
@@ -161,17 +161,19 @@ it('requires the advertised confirmation even for a read', async () => {
       label: 'Read capacity',
     },
   };
-  native.getActions.mockResolvedValue([read]);
+  native.getAction.mockResolvedValue(read);
   render(<ActivityActionSurfaces />);
   fireEvent.click(screen.getByText('Review resize'));
-  await screen.findByText('Read worker-03?');
+  await screen.findByRole('dialog', { name: 'Expand disk' });
+  expect(native.getAction).toHaveBeenCalledExactlyOnceWith('virtualization', request.route, 'vm', 'resize');
   expect(screen.getByText('This displays the current capacity of worker-03.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Read capacity' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(native.action).not.toHaveBeenCalled();
   expect(native.start).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByText('Review resize'));
-  fireEvent.click(await screen.findByRole('button', { name: 'Read capacity' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Continue to confirmation' }));
   await waitFor(() => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -180,6 +182,23 @@ it('requires the advertised confirmation even for a read', async () => {
   expect(native.stream).not.toHaveBeenCalled();
   expect(native.start).not.toHaveBeenCalled();
   expect(screen.queryByText(result.value)).toBeNull();
+});
+
+it('shows a native consent refusal without retrying or starting another action lane', async () => {
+  native.getAction.mockResolvedValue(descriptor(true));
+  native.start.mockRejectedValueOnce(new Error(JSON.stringify({
+    type: 'omniview:resource/forbidden', status: 403, code: 'FORBIDDEN',
+    title: 'Access denied', detail: 'The operation is not permitted.', recovery: 'none',
+  })));
+  render(<ActivityActionSurfaces />);
+  fireEvent.click(screen.getByText('Review resize'));
+  fireEvent.change(await screen.findByLabelText('reason *'), { target: { value: 'Capacity reviewed' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue to confirmation' }));
+
+  await screen.findByText('The operation is not permitted.');
+  expect(native.start).toHaveBeenCalledOnce();
+  expect(native.action).not.toHaveBeenCalled();
+  expect(native.stream).not.toHaveBeenCalled();
 });
 
 it('does not dispatch a read when readiness refuses the connection', async () => {
@@ -234,7 +253,7 @@ it('shows a finite read failure and never retries it or creates a task', async (
 });
 
 it('disables Cancel while a stale read descriptor is refreshing', async () => {
-  const refreshed = Promise.withResolvers<ActionDescriptor[]>();
+  const refreshed = Promise.withResolvers<ActionDescriptor>();
   native.action.mockRejectedValueOnce({
     code: 'RESET_REQUIRED', title: 'Read changed', message: 'Review the updated action.',
   });
@@ -242,7 +261,7 @@ it('disables Cancel while a stale read descriptor is refreshing', async () => {
 
   fireEvent.click(await reviewRead());
   await screen.findByText('Review the updated action.');
-  native.getActions.mockReturnValueOnce(refreshed.promise);
+  native.getAction.mockReturnValueOnce(refreshed.promise);
 
   const cancel = screen.getByRole<HTMLButtonElement>('button', { name: 'Cancel' });
   expect(cancel.disabled).toBe(false);
@@ -250,7 +269,7 @@ it('disables Cancel while a stale read descriptor is refreshing', async () => {
   expect(cancel.disabled).toBe(true);
 
   await act(async () => {
-    refreshed.resolve([{ ...descriptor(), effect: 'read', streaming: false }]);
+    refreshed.resolve({ ...descriptor(), effect: 'read', streaming: false });
   });
   expect(cancel.disabled).toBe(false);
   fireEvent.click(cancel);
@@ -390,9 +409,10 @@ it('releases the review when the stream listener reports a retired handle', asyn
   expect(native.stream).toHaveBeenCalledOnce();
 });
 
-it('cancels a stream handle arriving after unmount without attaching', async () => {
+it('cancels the opening call on unmount and releases a handle that still arrives', async () => {
   const opening = Promise.withResolvers<string>();
-  native.stream.mockReturnValueOnce(opening.promise);
+  const cancelOpening = vi.fn().mockResolvedValue(undefined);
+  native.stream.mockReturnValueOnce(Object.assign(opening.promise, { cancel: cancelOpening }));
   const { unmount } = render(<ActivityActionSurfaces />);
 
   fireEvent.click(await reviewRead(true));
@@ -400,6 +420,7 @@ it('cancels a stream handle arriving after unmount without attaching', async () 
     expect(native.stream).toHaveBeenCalledOnce();
   });
   unmount();
+  expect(cancelOpening).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'AbortError' }));
   opening.resolve('late-stream');
 
   await waitFor(() => {
@@ -410,14 +431,19 @@ it('cancels a stream handle arriving after unmount without attaching', async () 
   expect(native.start).not.toHaveBeenCalled();
 });
 
-it('closes a pending stream review on Cancel and releases a handle that arrives later', async () => {
+it('closes a pending stream review on Cancel and releases a handle that still arrives', async () => {
   const opening = Promise.withResolvers<string>();
-  native.stream.mockReturnValueOnce(opening.promise);
+  const cancelOpening = vi.fn().mockResolvedValue(undefined);
+  native.stream.mockReturnValueOnce(Object.assign(opening.promise, { cancel: cancelOpening }));
   render(<ActivityActionSurfaces />);
 
   fireEvent.click(await reviewRead(true));
+  await waitFor(() => {
+    expect(native.stream).toHaveBeenCalledOnce();
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(screen.queryByRole('dialog')).toBeNull();
+  expect(cancelOpening).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'AbortError' }));
   opening.resolve('late-stream');
 
   await waitFor(() => {
@@ -425,6 +451,32 @@ it('closes a pending stream review on Cancel and releases a handle that arrives 
   });
   expect(native.attach).not.toHaveBeenCalled();
   expect(native.start).not.toHaveBeenCalled();
+});
+
+it('cancels the native stream call while it is waiting for consent', async () => {
+  const opening = CancellablePromise.withResolvers<string>();
+  const cancelNative = vi.fn();
+  opening.oncancelled = cancelNative;
+  native.stream.mockReturnValueOnce(opening.promise);
+  const read: ActionDescriptor = {
+    ...descriptor(),
+    effect: 'read',
+    confirmation: { title: 'Read {name}?', message: 'Read the current capacity.', label: 'Read capacity' },
+  };
+  native.getAction.mockResolvedValueOnce(read);
+  render(<ActivityActionSurfaces />);
+
+  fireEvent.click(screen.getByText('Review resize'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Continue to confirmation' }));
+  await waitFor(() => {
+    expect(native.stream).toHaveBeenCalledExactlyOnceWith('virtualization', { ...request, expectedDescriptor: read });
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+  expect(cancelNative).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'AbortError' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(native.attach).not.toHaveBeenCalled();
+  expect(native.cancel).not.toHaveBeenCalled();
 });
 
 it('unsubscribes and cancels a read stream when it unmounts during attach', async () => {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -202,16 +203,19 @@ func TestControllerFencesCachedToolDescriptor(t *testing.T) {
 	*provider.descriptors[0].ParamsSchema.AdditionalProperties = true
 	*ctrl.ListAll()["alpha"].Tools[0].ParamsSchema.AdditionalProperties = true
 	ctx := context.Background()
-	_, err = ctrl.CallTool(WithDescriptorDigest(ctx, staleDigest), "alpha", nil, "ping", []byte(`{}`))
+	reply, err := ctrl.CallTool(WithDescriptorDigest(ctx, staleDigest), "alpha", nil, "ping", []byte(`{}`))
 	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
+	require.False(t, reply.Dispatched)
 	approved := WithDescriptorDigest(ctx, digest)
-	_, err = ctrl.CallTool(approved, "alpha", nil, "ping", []byte(`{"extra":"private argument"}`))
+	reply, err = ctrl.CallTool(approved, "alpha", nil, "ping", []byte(`{"extra":"private argument"}`))
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 	require.NotContains(t, err.Error(), "private argument")
+	require.False(t, reply.Dispatched)
 	require.Zero(t, calls)
 
-	_, err = ctrl.CallTool(approved, "alpha", nil, "ping", []byte(`{}`))
+	reply, err = ctrl.CallTool(approved, "alpha", nil, "ping", []byte(`{}`))
 	require.NoError(t, err)
+	require.True(t, reply.Dispatched)
 	require.Equal(t, 1, calls)
 }
 
@@ -251,8 +255,51 @@ func TestDispatchRejectsReplacedGeneration(t *testing.T) {
 	old := ctrl.ListAll()["alpha"].Generation
 	require.NoError(t, ctrl.OnPluginStart("alpha", meta, backend))
 	require.NotEqual(t, old, ctrl.ListAll()["alpha"].Generation)
-	_, err := ctrl.CallTool(WithGeneration(context.Background(), old), "alpha", nil, "ping", nil)
+	reply, err := ctrl.CallTool(WithGeneration(context.Background(), old), "alpha", nil, "ping", nil)
 	require.ErrorIs(t, err, context.Canceled)
+	require.False(t, reply.Dispatched)
+}
+
+func TestCancellationReportsWhetherCustomToolReachedProvider(t *testing.T) {
+	for _, phase := range []string{"before admission", "during admission", "after provider entry"} {
+		t.Run(phase, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(invocation.HostContext(t.Context()))
+			defer cancel()
+			boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error {
+				if phase == "during admission" {
+					cancel()
+				}
+				return nil
+			}))
+			ctrl := NewController(logging.NewNop(), boundary)
+			calls := 0
+			provider := &fakeProvider{
+				descriptors: []sdkaction.Descriptor{{
+					ID: "change", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectWrite,
+					ParamsSchema: sdkaction.Schema{AdditionalProperties: new(false)}.Ptr(),
+				}},
+				callHook: func(*sdktypes.PluginContext, sdktools.CallInput) {
+					calls++
+					cancel()
+				},
+			}
+			require.NoError(t, ctrl.OnPluginStart("alpha", config.PluginMeta{}, &fakeBackend{provider: provider}))
+			if phase == "before admission" {
+				cancel()
+			}
+
+			reply, err := ctrl.CallTool(ctx, "alpha", nil, "change", []byte(`{}`))
+			require.ErrorIs(t, err, context.Canceled)
+			require.Nil(t, reply.Result, "the cancelled caller must not receive the late success")
+			if phase == "after provider entry" {
+				require.True(t, reply.Dispatched)
+				require.Equal(t, 1, calls)
+			} else {
+				require.False(t, reply.Dispatched)
+				require.Zero(t, calls)
+			}
+		})
+	}
 }
 
 func TestStopCancelsDiscoveryAndFencesLatePublication(t *testing.T) {

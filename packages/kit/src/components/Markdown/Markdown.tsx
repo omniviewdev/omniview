@@ -11,7 +11,7 @@ export type MarkdownProps = {
   readonly onOpenLink?: ((url: string) => void) | undefined;
 } & DataAttributes;
 
-const Content = lazy(async () => import('./MarkdownContent'));
+const Content = /* @__PURE__ */ lazy(async () => import('./MarkdownContent'));
 
 /** Renders CommonMark and GitHub-flavored Markdown with code copying. Supports absolute HTTP(S) links and document footnotes. */
 export function Markdown({ source, label, onOpenLink, ...rest }: MarkdownProps) {

@@ -53,15 +53,9 @@ export function ListConnectionPolicies(): $CancellablePromise<$models.Connection
     });
 }
 
-export function ListPendingConfirmations(): $CancellablePromise<$models.PendingConfirmation[]> {
-    return $Call.ByID(3570265771).then(($result: any) => {
-        return $$createType5($result);
-    });
-}
-
 export function ListPresets(): $CancellablePromise<$models.PresetView[]> {
     return $Call.ByID(338269344).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType5($result);
     });
 }
 
@@ -71,12 +65,8 @@ export function ListPresets(): $CancellablePromise<$models.PresetView[]> {
  */
 export function ListTools(scope: $models.Scope): $CancellablePromise<$models.ToolView[]> {
     return $Call.ByID(2544305887, scope).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType7($result);
     });
-}
-
-export function ResolveConfirmation(id: string, approved: boolean): $CancellablePromise<void> {
-    return $Call.ByID(1042852749, id, approved);
 }
 
 export function RotateToken(): $CancellablePromise<void> {
@@ -120,9 +110,7 @@ const $$createType0 = $models.ConfigView.createFrom;
 const $$createType1 = $models.Status.createFrom;
 const $$createType2 = $models.ConnectionPolicyView.createFrom;
 const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = $models.PendingConfirmation.createFrom;
+const $$createType4 = $models.PresetView.createFrom;
 const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = $models.PresetView.createFrom;
+const $$createType6 = $models.ToolView.createFrom;
 const $$createType7 = $Create.Array($$createType6);
-const $$createType8 = $models.ToolView.createFrom;
-const $$createType9 = $Create.Array($$createType8);

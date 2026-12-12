@@ -1,4 +1,5 @@
 import { Call, Events, type CancellablePromise } from '@wailsio/runtime';
+import { runAction } from '../action/service';
 import { encodeActivityRequestJSON } from '../resource/v2/requestJSON';
 import { projectActivityRecord, projectActivityRecords } from './proposals';
 import type {
@@ -106,7 +107,7 @@ export const activityClient = {
   requestCancellation: (id: string) =>
     invoke<ActivityRecord>('RequestCancellation', id).then(projectActivityRecord),
   startResourceAction: (request: StartResourceActionRequest) =>
-    invoke<ActivityRecord>('StartResourceAction', encodeActivityRequestJSON(request, [request.pluginID]))
-      .then(projectActivityRecord),
+    runAction(request.pluginID, 'tracked', encodeActivityRequestJSON(request, [request.pluginID, 'tracked']))
+      .then(({ record }) => projectActivityRecord(record)),
 };
 export type ActivityClient = typeof activityClient;

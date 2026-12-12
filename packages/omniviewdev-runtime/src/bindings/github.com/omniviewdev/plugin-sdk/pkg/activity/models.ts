@@ -234,35 +234,6 @@ export class SetPresentationRequest {
     }
 }
 
-export class Snapshot {
-    "revision": number;
-    "records": Record[];
-
-    /** Creates a new Snapshot instance. */
-    constructor($$source: Partial<Snapshot> = {}) {
-        if (!("revision" in $$source)) {
-            this["revision"] = 0;
-        }
-        if (!("records" in $$source)) {
-            this["records"] = [];
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new Snapshot instance from a string or object.
-     */
-    static createFrom($$source: any = {}): Snapshot {
-        const $$createField1_0 = $$createType10;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("records" in $$parsedSource) {
-            $$parsedSource["records"] = $$createField1_0($$parsedSource["records"]);
-        }
-        return new Snapshot($$parsedSource as Partial<Snapshot>);
-    }
-}
-
 export class Source {
     "pluginID"?: string;
     "connectionID"?: string;
@@ -278,41 +249,12 @@ export class Source {
      * Creates a new Source instance from a string or object.
      */
     static createFrom($$source: any = {}): Source {
-        const $$createField2_0 = $$createType12;
+        const $$createField2_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resource" in $$parsedSource) {
             $$parsedSource["resource"] = $$createField2_0($$parsedSource["resource"]);
         }
         return new Source($$parsedSource as Partial<Source>);
-    }
-}
-
-export class Subscription {
-    "id": string;
-    "snapshot": Snapshot;
-
-    /** Creates a new Subscription instance. */
-    constructor($$source: Partial<Subscription> = {}) {
-        if (!("id" in $$source)) {
-            this["id"] = "";
-        }
-        if (!("snapshot" in $$source)) {
-            this["snapshot"] = (new Snapshot());
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new Subscription instance from a string or object.
-     */
-    static createFrom($$source: any = {}): Subscription {
-        const $$createField1_0 = $$createType13;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("snapshot" in $$parsedSource) {
-            $$parsedSource["snapshot"] = $$createField1_0($$parsedSource["snapshot"]);
-        }
-        return new Subscription($$parsedSource as Partial<Subscription>);
     }
 }
 
@@ -392,8 +334,5 @@ const $$createType5 = $Create.Nullable($$createType4);
 const $$createType6 = ActionPin.createFrom;
 const $$createType7 = $Create.Nullable($$createType6);
 const $$createType8 = Visibility.createFrom;
-const $$createType9 = Record.createFrom;
-const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = resourcev2$0.ResourceNavigationIntent.createFrom;
-const $$createType12 = $Create.Nullable($$createType11);
-const $$createType13 = Snapshot.createFrom;
+const $$createType9 = resourcev2$0.ResourceNavigationIntent.createFrom;
+const $$createType10 = $Create.Nullable($$createType9);

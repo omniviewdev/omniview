@@ -1,0 +1,128 @@
+package actions
+
+import (
+	"context"
+	"strings"
+
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// MCPConnectionID is the public argument for the advertised connection.
+const MCPConnectionID = "connection_id"
+
+const mcpInputArgument = "input"
+
+// MCPEligible reports whether a descriptor can be offered to a finite MCP caller.
+// It does not authorize execution.
+func MCPEligible(d *sdkaction.Descriptor) bool {
+	return d != nil && !d.Streaming && d.AgentEligible()
+}
+
+// MCPResourceActionEligible restricts the grouped action tool to resource scopes.
+func MCPResourceActionEligible(d *sdkaction.Descriptor) bool {
+	return MCPEligible(d) && (d.Scope == sdkaction.ScopeInstance || d.Scope == sdkaction.ScopeType)
+}
+
+// MCPHints describe an exact action to the model, not a policy classification.
+type MCPHints struct {
+	ReadOnly    bool
+	Destructive bool
+	Idempotent  bool
+	OpenWorld   bool
+}
+
+// MCPHintsForDescriptor derives presentation hints from one descriptor.
+func MCPHintsForDescriptor(d *sdkaction.Descriptor) MCPHints {
+	return MCPHints{
+		ReadOnly: d.Effect == sdkaction.EffectRead, Destructive: d.Effect == sdkaction.EffectDestructive,
+		Idempotent: d.Idempotent, OpenWorld: d.OpenWorld,
+	}
+}
+
+// MCPResourceAction is the projection of one admitted descriptor within the
+// grouped resource catalog. Descriptor is the owned dispatch pin, not MCP input.
+type MCPResourceAction struct {
+	MCPHints
+	Title       string
+	Description string
+	InputSchema map[string]any
+	Descriptor  *sdkaction.Descriptor
+}
+
+// ProjectMCPResourceAction describes one admitted resource action for a route.
+func ProjectMCPResourceAction(d *sdkaction.Descriptor, typ *resourcev2.ResourceType, target *resourcev2.ReadTarget) (MCPResourceAction, bool) {
+	if !MCPResourceActionEligible(d) {
+		var absent MCPResourceAction
+		return absent, false
+	}
+	retained := d.Clone()
+	label := retained.Label
+	separator := ": "
+	if label == "" {
+		label, separator = "action_"+retained.ID, " "
+	}
+	hints := MCPHintsForDescriptor(&retained)
+	description := "(action " + retained.ID + " on " + target.Type + " through route " + target.Route.Connection + ".)"
+	if text := strings.TrimSpace(retained.Description); text != "" {
+		description = text + " " + description
+	}
+	if hints.Destructive {
+		description += " The provider marks this action destructive: it can disrupt workloads or lose data."
+	}
+	return MCPResourceAction{
+		MCPHints: hints, Title: typ.DisplayName + separator + label,
+		Description: description + " Values use canonical tagged resource Value encoding.",
+		InputSchema: mcpResourceActionSchema(&retained, typ, target), Descriptor: &retained,
+	}, true
+}
+
+func mcpResourceActionSchema(d *sdkaction.Descriptor, typ *resourcev2.ResourceType, target *resourcev2.ReadTarget) map[string]any {
+	properties := map[string]any{
+		MCPConnectionID:  map[string]any{mcpSchemaType: mcpSchemaString, mcpSchemaEnum: []string{target.Route.Connection}},
+		mcpInputArgument: MCPTaggedSchema(d.ParamsSchema),
+	}
+	var required []string
+	if d.Scope == sdkaction.ScopeType {
+		properties["scope"] = MCPResourceScopeSchema(typ.QueryDimensions)
+		required = []string{MCPConnectionID, mcpInputArgument}
+	} else {
+		properties["reference"] = MCPResourceReferenceSchema(target, typ.IdentityDimensions)
+		required = []string{MCPConnectionID, "reference", mcpInputArgument}
+	}
+	return map[string]any{
+		mcpSchemaType: mcpSchemaObject, mcpSchemaProperties: properties,
+		mcpSchemaRequired: required, mcpSchemaAdditionalProperties: false,
+	}
+}
+
+type mcpActionDispatcher interface {
+	Action(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error)
+}
+
+// MCPPreflightError attests a host validation refusal before native invocation.
+func MCPPreflightError(err error) *apperror.AppError {
+	problem := apperror.ForResource(err, "")
+	problem.NotDispatched = true
+	return problem
+}
+
+// DispatchMCPResourceAction sends an exact, host-observed unary action through
+// the native pipeline. The caller must retain its authorization and observation
+// context; the pipeline rechecks both before reaching a provider.
+func DispatchMCPResourceAction(ctx context.Context, dispatcher mcpActionDispatcher, pluginID string, request resourcev2.ActionRequest) (resourcev2.Value, error) {
+	descriptor := request.ExpectedDescriptor
+	if !MCPResourceActionEligible(descriptor) {
+		err := resourcev2.NewError("UNSUPPORTED", "Action is not available to agents.")
+		return resourcev2.Value{}, MCPPreflightError(err)
+	}
+	// Validate against the retained declaration, not against a second copy of
+	// itself. The native pipeline still receives and checks the exact pin.
+	request.ExpectedDescriptor = nil
+	if err := resourcev2.ValidateActionDescriptorRequest(request, *descriptor, false); err != nil {
+		return resourcev2.Value{}, MCPPreflightError(err)
+	}
+	request.ExpectedDescriptor = descriptor
+	return dispatcher.Action(ctx, pluginID, request)
+}

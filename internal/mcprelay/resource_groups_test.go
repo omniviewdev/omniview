@@ -184,6 +184,27 @@ func TestResolveResourceGroupTool(t *testing.T) {
 	}
 }
 
+func TestGroupedActionRetainsExactProofWithLargeCatalog(t *testing.T) {
+	// The first type used to lose its exact descriptor proof to the other 512
+	// types before the caller could approve dispatch.
+	const actionTypes = 513
+	h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{
+		actions: true, typeCount: actionTypes, actionDescriptors: []sdkaction.Descriptor{groupChangeDescriptor()},
+	})
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+	session := h.connect(t, nil)
+	done := asyncRelayTool(t.Context(), session, groupChangeCall())
+	exact := h.presenter.next(t)
+	require.Equal(t, "opaque/items", exact.request.Target.ResourceType)
+	exact.decide <- true
+
+	reply := receiveRelay(t, done)
+	require.NoError(t, reply.err)
+	require.NotNil(t, reply.result)
+	require.False(t, reply.result.IsError, "%v", reply.result.Content)
+	require.Equal(t, 1, provider.completedActions())
+}
+
 func TestResolveResourceGroupRouteLane(t *testing.T) {
 	op := resourceGroupOperation{name: "events", operation: opGetResourceEvents, routeLane: true, readOnly: true}
 	binding := &ResourceBinding{PluginID: "alpha", Route: resourcev2.AccessRoute{Connection: "cluster"}, Operation: opGetResourceEvents, Types: map[string]RouteType{"pods": {}}}

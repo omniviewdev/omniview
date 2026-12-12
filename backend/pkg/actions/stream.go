@@ -67,6 +67,10 @@ func (h *Hub) streamAction(ctx context.Context, pluginID string, input resourcev
 }
 
 func (h *Hub) openResolvedStream(ctx context.Context, pluginID string, input resourcev2.ActionRequest, observer func(ActionSnapshot)) (string, error) {
+	request, _ := invocation.FromContext(ctx)
+	if request.Principal().Origin() == invocation.ExternalAgent {
+		return "", resourcev2.NewError("UNSUPPORTED", "External resource actions must be unary.")
+	}
 	streaming := true
 	action, cleanup, err := h.resolve(ctx, pluginID, input, &streaming)
 	if err != nil {
@@ -86,12 +90,7 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	if err != nil {
 		return "", nil, err
 	}
-	producerBase, stopProducer := action.detachedContext()
-	producerCtx, cancelCause := context.WithCancelCause(producerBase)
-	cancel := func() {
-		cancelCause(context.Canceled)
-		stopProducer()
-	}
+	reservationCtx, cancel := action.detachedLifetime()
 	request, _ := invocation.FromContext(ctx)
 	reservation, err := h.runs.reserve(request, cancel)
 	if err != nil {
@@ -100,21 +99,27 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	}
 	var opening streamEstablishment
 	var producerDiagnostic *actionDiagnostic
+	var recording Recording
 	var transferred, nativeReply bool
 	defer func() {
 		if !transferred {
 			sent := opening.abort(cancel)
-			h.finishStreamOpening(ctx, reservation, producerDiagnostic, err, sent, nativeReply, dispatch.legacyRemote)
+			h.finishStreamOpening(ctx, reservation, producerDiagnostic, recording, err, sent, nativeReply, dispatch.legacyRemote, action.consent)
 		}
 	}()
 
-	var recording Recording
-	if action.writes() {
-		recording, err = h.beginRecording(action.Context, pluginID, &action, presentation, parentID, reservation)
-		if err != nil {
-			return "", nil, err
-		}
+	recording, err = h.admitExecution(reservationCtx, pluginID, &action, presentation, parentID, reservation)
+	if err != nil {
+		return "", recording, err
 	}
+
+	producerBase, stopProducer := context.WithTimeout(reservationCtx, action.deadline())
+	defer func() {
+		if !transferred {
+			stopProducer()
+		}
+	}()
+	producerCtx, cancelCause := context.WithCancelCause(producerBase)
 	configureStreamReservation(producerCtx, reservation, action, cancelCause, recording, observer, private)
 	stopBridge := opening.bridge(ctx, cancelCause)
 	defer stopBridge()
@@ -135,6 +140,7 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	}
 	transferred = true
 	go func() {
+		defer stopProducer()
 		h.runs.observeReady(handle)
 		h.runActionStream(observationCtx, handle, inbox.events, inbox.result, inbox.completed, inbox.resultErr, validators, fence)
 	}()
@@ -162,22 +168,17 @@ func configureStreamReservation(ctx context.Context, reservation *actionReservat
 	}
 }
 
-func (h *Hub) finishStreamOpening(ctx context.Context, reservation *actionReservation, producerDiagnostic *actionDiagnostic, err error, sent, nativeReply, legacyRemote bool) {
+func (h *Hub) finishStreamOpening(ctx context.Context, reservation *actionReservation, producerDiagnostic *actionDiagnostic, recording Recording, err error, sent, nativeReply, legacyRemote bool, consent *pendingConsent) {
 	var snapshot ActionSnapshot
 	if reservation.record != nil {
-		var event ActionEventDTO
-		requestID := reservation.request.ID()
-		switch {
-		case !sent:
-			event = failedActionEvent(err, requestID)
-		case nativeReply:
-			event = nativeActionFailureEvent(err, requestID, legacyRemote)
-		default:
-			event = unobservedActionEvent(err, requestID)
+		snapshot = streamOpeningFailure(reservation.request.ID(), err, sent, nativeReply, legacyRemote)
+		if sent {
+			reservation.record(snapshot)
+		} else {
+			recordPredispatchSnapshot(recording, snapshot)
 		}
-		snapshot = ActionSnapshot{Sequence: 1, Terminal: true, Event: event, ResultUnavailable: false}
-		reservation.record(snapshot)
 	}
+	consent.end()
 	// Retirement waits for durable delivery, not native producer exit or a
 	// voluntary observer. Never hold an establishment lock across delivery.
 	h.runs.release(reservation)
@@ -192,6 +193,19 @@ func (h *Hub) finishStreamOpening(ctx context.Context, reservation *actionReserv
 	if producerDiagnostic != nil {
 		close(producerDiagnostic.observationDone)
 	}
+}
+
+func streamOpeningFailure(requestID string, err error, sent, nativeReply, legacyRemote bool) ActionSnapshot {
+	if !sent {
+		return predispatchSnapshot(err, requestID)
+	}
+	var event ActionEventDTO
+	if nativeReply {
+		event = nativeActionFailureEvent(err, requestID, legacyRemote)
+	} else {
+		event = unobservedActionEvent(err, requestID)
+	}
+	return ActionSnapshot{Sequence: 1, Terminal: true, Event: event, ResultUnavailable: false}
 }
 
 // streamEstablishment serializes the cancellation bridge, the dispatch gate and
@@ -233,10 +247,13 @@ func (s *streamEstablishment) checkOpen(ctx, producerCtx context.Context) error 
 	return nil
 }
 
-func (s *streamEstablishment) beginDispatch(ctx, producerCtx context.Context) error {
+func (s *streamEstablishment) beginDispatch(ctx, producerCtx context.Context, consent *pendingConsent) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	err := s.checkOpen(ctx, producerCtx)
+	if err == nil {
+		err = consent.commit()
+	}
 	s.dispatched = err == nil
 	return err
 }
@@ -309,15 +326,10 @@ func (h *Hub) startStreamProducer(ctx, producerCtx context.Context, opening *str
 }
 
 func (h *Hub) produceStream(ctx, producerCtx context.Context, opening *streamEstablishment, pluginID string, action preparedAction, dispatch streamDispatch, events chan<- actionStreamEvent) error {
-	if dispatch.prepared == nil {
-		if err := action.revalidate(producerCtx); err != nil {
-			return err
-		}
-	}
-	if err := h.checkStart(producerCtx, pluginID, action); err != nil {
+	if err := h.validateActionDispatch(producerCtx, pluginID, action, dispatch.prepared != nil); err != nil {
 		return err
 	}
-	if err := opening.beginDispatch(ctx, producerCtx); err != nil {
+	if err := opening.beginDispatch(ctx, producerCtx, action.consent); err != nil {
 		return err
 	}
 	var err error

@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/stretchr/testify/require"
@@ -86,10 +87,10 @@ func TestDelegatedSchemaAuthorityRequiresGrantedResourceType(t *testing.T) {
 	delegation := &invocation.Delegation{Consumer: "flux", Owner: "kubernetes", Connection: "cluster", ReadOnly: true, Grant: grant}
 	for _, operation := range []string{"resource.ResolveSchema", "resource.GetSchemaDocument"} {
 		target := invocation.Target{Provider: "kubernetes", Connection: "cluster", ResourceType: "flux/items"}
-		require.True(t, delegatedAllowed(delegation, operation, target))
+		require.True(t, actions.DelegatedResourceAllowed(delegation, operation, target))
 		target.ResourceType = ""
-		require.False(t, delegatedAllowed(delegation, operation, target), "schema document identity cannot act as connection-wide catalog access")
+		require.False(t, actions.DelegatedResourceAllowed(delegation, operation, target), "schema document identity cannot act as connection-wide catalog access")
 		target.ResourceType = "secret/items"
-		require.False(t, delegatedAllowed(delegation, operation, target), "shared group/version content does not grant another target")
+		require.False(t, actions.DelegatedResourceAllowed(delegation, operation, target), "shared group/version content does not grant another target")
 	}
 }

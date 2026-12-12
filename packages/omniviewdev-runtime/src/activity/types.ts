@@ -40,7 +40,13 @@ export type ActivitySource = {
   connectionID?: string;
   resource?: ResourceNavigationIntent;
 };
-export type TaskState = 'starting' | 'running' | 'paused' | Exclude<ActionOutcome, 'denied'>;
+export type TaskState = 'starting' | 'running' | 'paused' | ActionOutcome;
+
+/** Attribution supplied by the host, never by activity producers. */
+export type ActivityActor =
+  | { readonly kind: 'you' }
+  | { readonly kind: 'agent'; readonly sessionLabel: string };
+
 export interface ActionPin {
   id: string;
   label: string;
@@ -61,6 +67,7 @@ export type ActivityRecord = {
   finishedAt?: string;
   parentId?: string;
   presentation: ActivityPresentation;
+  readonly actor?: ActivityActor;
   action?: ActionPin;
   data?: Value;
   task?: {

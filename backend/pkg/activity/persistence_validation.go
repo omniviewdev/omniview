@@ -11,6 +11,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -126,6 +128,9 @@ func validatePersistedRecord(id string, stored storedRecord, revision uint64) er
 	if err := validatePersistedSource(stored.Owner, &r.Source); err != nil {
 		return err
 	}
+	if err := validateStoredActor(&stored); err != nil {
+		return err
+	}
 	if r.Severity == "" {
 		return errors.New("missing canonical severity")
 	}
@@ -133,6 +138,39 @@ func validatePersistedRecord(id string, stored storedRecord, revision uint64) er
 		return fmt.Errorf("invalid specification: %w", err)
 	}
 	return validatePersistedKind(stored.Owner, r)
+}
+
+func validateStoredActor(v *storedRecord) error {
+	actor := v.Actor
+	if actor == nil {
+		return nil
+	}
+	if !strings.HasPrefix(v.Owner, "native:") || v.Record.Kind != kindTask {
+		return errors.New("activity actor requires a host-owned task")
+	}
+	switch actor.Kind {
+	case actorAgent:
+		return validateAgentActor(actor.SessionID, &v.Record)
+	case actorYou:
+		if actor.SessionID != "" {
+			return errors.New("human activity actor must not include a session")
+		}
+		return nil
+	default:
+		return errors.New("invalid activity actor kind")
+	}
+}
+
+func validateAgentActor(sessionID string, record *sdk.Record) error {
+	id, err := uuid.Parse(sessionID)
+	if err != nil || id.Version() != 4 || id.Variant() != uuid.RFC4122 || id.String() != sessionID {
+		return errors.New("invalid agent activity session")
+	}
+	if record.Presentation.Message != "" || record.Source.Resource != nil ||
+		record.Data != nil || len(record.Presentation.Actions) != 0 {
+		return errors.New("invalid agent activity projection")
+	}
+	return nil
 }
 
 func validatePersistedSource(owner string, source *sdk.Source) error {
@@ -198,9 +236,7 @@ func validatePersistedTask(owner string, r *sdk.Record, created, updated time.Ti
 	if task == nil || r.Alert != nil {
 		return errors.New("task requires exclusive task state")
 	}
-	switch task.State {
-	case stateStarting, stateRunning, statePaused, stateSucceeded, stateFailed, stateCancelled, stateUnknown:
-	default:
+	if !active(*r) && !validTaskOutcome(owner, task.State) {
 		return errors.New("invalid task state")
 	}
 	switch task.Cancellation {
@@ -238,10 +274,25 @@ func validatePersistedTask(owner string, r *sdk.Record, created, updated time.Ti
 	}
 }
 
+// Denial is a host admission outcome, not a producer report.
+func validTaskOutcome(owner, state string) bool {
+	switch state {
+	case stateSucceeded, stateFailed, stateCancelled, stateUnknown:
+		return true
+	case stateDenied:
+		return strings.HasPrefix(owner, "native:")
+	default:
+		return false
+	}
+}
+
 func validatePersistedFinishedAt(r *sdk.Record, created, updated time.Time) error {
 	// Older terminal records have no finish timestamp. UpdatedAt may be a
 	// later presentation edit; it cannot recover when the task ended.
 	if r.FinishedAt == "" {
+		if r.Task.State == stateDenied {
+			return errors.New("denied task requires finishedAt")
+		}
 		return nil
 	}
 	finished, err := persistedTimestamp("finishedAt", r.FinishedAt, true)

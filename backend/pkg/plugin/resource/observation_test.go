@@ -12,6 +12,46 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestObservationGenerationRetiresWithoutExposingValues(t *testing.T) {
+	id, lifetime := (Observation{}).Generation()
+	require.Empty(t, id)
+	require.Nil(t, lifetime)
+
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := &mockProvider{CatalogFunc: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		// Exercise the lifetime of the same route without creating persisted
+		// resource assignments that must be retired on restart.
+		return resourcev2.Catalog{
+			Provider: "native", Revision: "r1",
+			Coverage: resourcev2.Coverage{Kind: "complete", Paths: []string{}}, Types: []resourcev2.ResourceType{},
+		}, nil
+	}}
+	registerMockPlugin(ctrl, "p1", provider)
+	type privateKey struct{}
+	ctrl.pluginsMu.Lock()
+	generation := ctrl.plugins["p1"]
+	generation.ctx = context.WithValue(generation.ctx, privateKey{}, "retained only by native caller")
+	ctrl.pluginsMu.Unlock()
+	route := resourcev2.AccessRoute{Connection: "route"}
+	_, observed, err := ctrl.ObserveCatalog(testInvocationContext(), "p1", route)
+	require.NoError(t, err)
+	id, lifetime = observed.Generation()
+	require.NotEmpty(t, id)
+	require.NotNil(t, lifetime)
+	require.Nil(t, lifetime.Value(privateKey{}))
+	require.NoError(t, lifetime.Err())
+
+	// Reloading the same provider and catalog still retires the old identity.
+	registerMockPlugin(ctrl, "p1", provider)
+	require.ErrorIs(t, lifetime.Err(), context.Canceled)
+	_, current, err := ctrl.ObserveCatalog(testInvocationContext(), "p1", route)
+	require.NoError(t, err)
+	newID, newLifetime := current.Generation()
+	require.NotEqual(t, id, newID)
+	require.NotNil(t, newLifetime)
+	require.NoError(t, newLifetime.Err())
+}
+
 func TestRetainedAdvertisementRejectedWithinActualAdmission(t *testing.T) {
 	for _, change := range []string{"catalog", "source", "route", "plugin"} {
 		t.Run(change, func(t *testing.T) {

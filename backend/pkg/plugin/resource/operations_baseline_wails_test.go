@@ -10,6 +10,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"google.golang.org/grpc"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
@@ -21,6 +22,7 @@ import (
 type actionBaselineWailsFixture struct {
 	owner, other    context.Context
 	resource        *ServiceWrapper
+	actions         *actions.Service
 	activity        *hostactivity.FrontendService
 	wire            *actionBaselineWire
 	events          *recordingEmitter
@@ -55,35 +57,38 @@ func newActionBaselineWailsFixture(ctx context.Context, t *testing.T, catalog sd
 	ctrl, events := newTestControllerWithEmitter(t)
 	registerMockPlugin(ctrl, actionBaselinePlugin, client)
 
-	// Register windows as the native app does, leaving principal injection to the bindings.
-	var onCreate func(application.Window)
-	realm := invocation.NewWindowRealm(ctrl.RetireSourceOwner, invocation.WithNativeWindowCreation(func(fn func(application.Window)) {
-		onCreate = fn
-	}))
-	windows := invocation.NewAuthenticatedWindows(realm)
-	open := func(id uint) context.Context {
-		window := &estatePerfWindow{id: id}
-		onCreate(window)
-		t.Cleanup(func() { window.closing(nil) })
-		call := invocation.WithNativeWindowID(context.WithValue(ctx, application.WindowKey, window), id)
-		_, _, err := windows.AdmitCaller(call)
-		require.NoError(t, err)
-		return call
-	}
+	windows, open := newActionTestWindows(ctx, t, ctrl.RetireSourceOwner)
 	owner, other := open(1), open(2)
 
 	activityChanged := make(chan struct{}, 1)
-	service := installTestActionRecorder(t, ctrl, store, func(string, sdkactivity.Change) {
+	service := installTestActionRecorder(t, ctrl, store, func(string, hostactivity.Change) {
 		select {
 		case activityChanged <- struct{}{}:
 		default:
 		}
 	})
-	service.SetActionStarter(ctrl.StartResourceAction)
 	return actionBaselineWailsFixture{
-		owner: owner, other: other, resource: &ServiceWrapper{Ctrl: ctrl, Realm: realm},
-		activity: &hostactivity.FrontendService{Service: service, Realm: realm}, wire: wire, events: events,
+		owner: owner, other: other, resource: &ServiceWrapper{Ctrl: ctrl, Realm: windows.WindowRealm, MutationWindows: windows},
+		actions:  actions.NewService(ctrl, windows),
+		activity: &hostactivity.FrontendService{Service: service, Realm: windows.WindowRealm}, wire: wire, events: events,
 		complete: complete, activityChanged: activityChanged,
+	}
+}
+
+func newActionTestWindows(ctx context.Context, t *testing.T, retire func(string)) (invocation.AuthenticatedWindows, func(uint) context.Context) {
+	t.Helper()
+	// Register windows as the native app does, leaving principal injection to the bindings.
+	var onCreate func(application.Window)
+	realm := invocation.NewWindowRealm(retire, invocation.WithNativeWindowCreation(func(fn func(application.Window)) {
+		onCreate = fn
+	}))
+	windows := invocation.NewAuthenticatedWindows(realm)
+	return windows, func(id uint) context.Context {
+		t.Helper()
+		window := &estatePerfWindow{id: id}
+		onCreate(window)
+		t.Cleanup(func() { window.closing(nil) })
+		return invocation.WithNativeWindowID(context.WithValue(ctx, application.WindowKey, window), id)
 	}
 }
 
@@ -105,7 +110,7 @@ func (f actionBaselineWailsFixture) warm(t *testing.T, descriptor sdkaction.Desc
 		Scope: []sdkresource.ScopeEntry{{Dimension: "namespace", Value: "baseline"}}, Representation: representation,
 	})
 	require.NoError(t, err)
-	menu, err := f.resource.GetActions(f.owner, actionBaselinePlugin, resolved.Route, actionBaselineType)
+	menu, err := f.actions.List(f.owner, actionBaselinePlugin, resolved.Route, actionBaselineType)
 	require.NoError(t, err)
 	var options []sdkaction.Descriptor
 	require.NoError(t, json.Unmarshal([]byte(menu), &options))
@@ -113,10 +118,15 @@ func (f actionBaselineWailsFixture) warm(t *testing.T, descriptor sdkaction.Desc
 
 	mark := f.wire.since(actionBaselineCounts{})
 	for range 3 {
-		warm, menuErr := f.resource.GetActions(f.owner, actionBaselinePlugin, resolved.Route, actionBaselineType)
+		warm, menuErr := f.actions.List(f.owner, actionBaselinePlugin, resolved.Route, actionBaselineType)
 		require.NoError(t, menuErr)
 		require.Equal(t, menu, warm)
 	}
+	selected, err := f.actions.Get(f.owner, actionBaselinePlugin, resolved.Route, actionBaselineType, descriptor.ID)
+	require.NoError(t, err)
+	require.Equal(t, encodeActionBaselineWails(t, descriptor), selected)
+	_, err = f.actions.Get(f.owner, actionBaselinePlugin, resolved.Route, actionBaselineType, "not-advertised")
+	require.Equal(t, "NOT_FOUND", requireAppError(t, err).Code)
 	require.Zero(t, f.wire.since(mark), "warm Wails discovery must not renegotiate features or rediscover actions")
 	return resolved, sdkresource.ActionRequest{
 		Route: resolved.Route, Reference: resolved.Reference, Action: options[0].ID, ExpectedDescriptor: &options[0],
@@ -135,16 +145,21 @@ func (f actionBaselineWailsFixture) requireTracked(ctx context.Context, t *testi
 		TargetID: resolved.TargetID, Representation: resolved.Representation,
 	}
 	encoded := encodeActionBaselineWails(t, input)
-	_, err = f.activity.StartResourceAction(ctx, encoded)
-	require.Error(t, err, "activity actions require a native window")
+	_, err = f.actions.Run(invocation.HostContext(ctx), actionBaselinePlugin, "tracked", encoded)
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code, "activity actions require an authenticated window")
+	_, err = f.actions.Run(f.owner, "other-plugin", "tracked", encoded)
+	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
 	input.Request = forged
-	_, err = f.activity.StartResourceAction(f.owner, encodeActionBaselineWails(t, input))
+	_, err = f.actions.Run(f.owner, actionBaselinePlugin, "tracked", encodeActionBaselineWails(t, input))
 	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
 	require.Zero(t, f.wire.since(mark), "unadmitted activity requests must not reach the plugin")
 
-	accepted, err := f.activity.StartResourceAction(f.owner, encoded)
+	accepted, err := f.actions.Run(f.owner, actionBaselinePlugin, "tracked", encoded)
 	require.NoError(t, err)
-	require.NotEmpty(t, accepted.ID)
+	require.NotNil(t, accepted.Record)
+	require.NotEmpty(t, accepted.Record.ID)
+	require.Nil(t, accepted.Value)
+	require.Empty(t, accepted.Handle)
 	close(f.complete)
 	for {
 		snapshot, attachErr := f.activity.Attach(f.owner, sub.ID)
@@ -152,7 +167,7 @@ func (f actionBaselineWailsFixture) requireTracked(ctx context.Context, t *testi
 		require.Len(t, snapshot.Records, 1)
 		record := snapshot.Records[0]
 		if record.FinishedAt != "" {
-			require.Equal(t, accepted.ID, record.ID)
+			require.Equal(t, accepted.Record.ID, record.ID)
 			require.NotNil(t, record.Task)
 			require.Equal(t, string(sdkaction.OutcomeSucceeded), record.Task.State)
 			require.Nil(t, record.Data)
@@ -169,25 +184,32 @@ func (f actionBaselineWailsFixture) requireTracked(ctx context.Context, t *testi
 
 func (f actionBaselineWailsFixture) requireStream(t *testing.T, request, forged sdkresource.ActionRequest) {
 	t.Helper()
-	_, err := f.resource.StreamAction(f.owner, actionBaselinePlugin, encodeActionBaselineWails(t, forged))
+	_, err := f.actions.Run(f.owner, actionBaselinePlugin, "stream", encodeActionBaselineWails(t, forged))
 	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
-	id, err := f.resource.StreamAction(f.owner, actionBaselinePlugin, encodeActionBaselineWails(t, request))
+	run, err := f.actions.Run(f.owner, actionBaselinePlugin, "stream", encodeActionBaselineWails(t, request))
 	require.NoError(t, err)
-	ready, err := f.resource.AttachStreamAction(f.owner, id)
+	require.NotEmpty(t, run.Handle)
+	require.Nil(t, run.Record)
+	require.Nil(t, run.Value)
+	ready, err := f.actions.Attach(f.owner, run.Handle)
 	require.NoError(t, err)
 	require.Equal(t, sdkaction.EventReady, ready.Event.Type)
-	topic := "action/stream/" + id
+	require.Equal(t, "FORBIDDEN", requireAppError(t, f.actions.Cancel(f.other, run.Handle)).Code)
+	topic := "action/stream/" + run.Handle
 	close(f.complete)
 	notification := f.events.WaitForEvent(t, topic, 5*time.Second)
 	require.Equal(t, topic, notification.Key)
 	require.Empty(t, notification.Data, "stream notifications must not broadcast the result")
-	_, err = f.resource.AttachStreamAction(f.other, id)
+	_, err = f.actions.Attach(f.other, run.Handle)
 	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
-	terminal, err := f.resource.AttachStreamAction(f.owner, id)
+	terminal, err := f.actions.Attach(f.owner, run.Handle)
 	require.NoError(t, err)
 	value, err := actionBaselineOutput(terminal)
 	require.NoError(t, err)
 	require.Equal(t, actionBaselineResult(), value)
+	require.NoError(t, f.actions.Cancel(f.owner, run.Handle))
+	_, err = f.actions.Attach(f.owner, run.Handle)
+	require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
 }
 
 func TestActionBaselineWailsBoundary(t *testing.T) {
@@ -208,11 +230,12 @@ func TestActionBaselineWailsBoundary(t *testing.T) {
 			case lane.streaming:
 				f.requireStream(t, request, forged)
 			default:
-				_, err := f.resource.Action(f.owner, actionBaselinePlugin, encodeActionBaselineWails(t, forged))
+				_, err := f.actions.Run(f.owner, actionBaselinePlugin, "unary", encodeActionBaselineWails(t, forged))
 				require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
-				value, err := f.resource.Action(f.owner, actionBaselinePlugin, encodeActionBaselineWails(t, request))
+				value := actionBaselineResult()
+				run, err := f.actions.Run(f.owner, actionBaselinePlugin, "unary", encodeActionBaselineWails(t, request))
 				require.NoError(t, err)
-				require.Equal(t, actionBaselineResult(), value)
+				require.Equal(t, actions.RunResult{Value: &value}, run)
 			}
 			require.Equal(t, lane.dispatches(), f.wire.since(mark), "include every warm RPC, including readiness, discovery and feature negotiation")
 			if !lane.tracked {

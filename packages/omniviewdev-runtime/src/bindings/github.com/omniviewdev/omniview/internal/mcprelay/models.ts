@@ -5,10 +5,6 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as invocation$0 from "../../backend/pkg/invocation/models.js";
-
 /**
  * ConfigView is the server part of the settings page. It carries no
  * credential: the bearer token never reaches the page, which shows a mask and
@@ -56,42 +52,6 @@ export class ConfigView {
             $$parsedSource["userPresets"] = $$createField5_0($$parsedSource["userPresets"]);
         }
         return new ConfigView($$parsedSource as Partial<ConfigView>);
-    }
-}
-
-/**
- * ConfirmationResolved reports how a pending confirmation ended.
- */
-export class ConfirmationResolved {
-    "id": string;
-    "approved": boolean;
-
-    /**
-     * approved | denied | timeout | cancelled
-     */
-    "reason": string;
-
-    /** Creates a new ConfirmationResolved instance. */
-    constructor($$source: Partial<ConfirmationResolved> = {}) {
-        if (!("id" in $$source)) {
-            this["id"] = "";
-        }
-        if (!("approved" in $$source)) {
-            this["approved"] = false;
-        }
-        if (!("reason" in $$source)) {
-            this["reason"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ConfirmationResolved instance from a string or object.
-     */
-    static createFrom($$source: any = {}): ConfirmationResolved {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new ConfirmationResolved($$parsedSource as Partial<ConfirmationResolved>);
     }
 }
 
@@ -144,95 +104,6 @@ export class ConnectionPolicyView {
     static createFrom($$source: any = {}): ConnectionPolicyView {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new ConnectionPolicyView($$parsedSource as Partial<ConnectionPolicyView>);
-    }
-}
-
-/**
- * PendingConfirmation is one tool call that waits for the user.
- */
-export class PendingConfirmation {
-    "id": string;
-    "mcpName": string;
-    "pluginID": string;
-    "pluginName": string;
-    "connectionID": string;
-    "connectionName": string;
-
-    /**
-     * ArgumentsJSON is text, not embedded JSON: JavaScript must not round
-     * integer literals or erase negative zero before showing consent.
-     */
-    "argumentsJSON": string;
-    "requestedAt": string;
-    "origin": string;
-    "credentialID": string;
-    "sessionID": string;
-    "invocationID": string;
-    "target": invocation$0.Target;
-    "policyRevision": number;
-    "catalogRevision": number;
-
-    /** Creates a new PendingConfirmation instance. */
-    constructor($$source: Partial<PendingConfirmation> = {}) {
-        if (!("id" in $$source)) {
-            this["id"] = "";
-        }
-        if (!("mcpName" in $$source)) {
-            this["mcpName"] = "";
-        }
-        if (!("pluginID" in $$source)) {
-            this["pluginID"] = "";
-        }
-        if (!("pluginName" in $$source)) {
-            this["pluginName"] = "";
-        }
-        if (!("connectionID" in $$source)) {
-            this["connectionID"] = "";
-        }
-        if (!("connectionName" in $$source)) {
-            this["connectionName"] = "";
-        }
-        if (!("argumentsJSON" in $$source)) {
-            this["argumentsJSON"] = "";
-        }
-        if (!("requestedAt" in $$source)) {
-            this["requestedAt"] = "0001-01-01T00:00:00.000Z";
-        }
-        if (!("origin" in $$source)) {
-            this["origin"] = "";
-        }
-        if (!("credentialID" in $$source)) {
-            this["credentialID"] = "";
-        }
-        if (!("sessionID" in $$source)) {
-            this["sessionID"] = "";
-        }
-        if (!("invocationID" in $$source)) {
-            this["invocationID"] = "";
-        }
-        if (!("target" in $$source)) {
-            this["target"] = (new invocation$0.Target());
-        }
-        if (!("policyRevision" in $$source)) {
-            this["policyRevision"] = 0;
-        }
-        if (!("catalogRevision" in $$source)) {
-            this["catalogRevision"] = 0;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new PendingConfirmation instance from a string or object.
-     */
-    static createFrom($$source: any = {}): PendingConfirmation {
-        const $$createField12_0 = $$createType1;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("target" in $$parsedSource) {
-            $$parsedSource["target"] = $$createField12_0($$parsedSource["target"]);
-        }
-        return new PendingConfirmation($$parsedSource as Partial<PendingConfirmation>);
     }
 }
 
@@ -382,7 +253,7 @@ export class ToolView {
     "confirm": boolean;
 
     /**
-     * override | global-override | default
+     * required | override | global-override | default
      */
     "confirmSource": string;
     "overrideEnabled": boolean | null;
@@ -465,4 +336,3 @@ export class ToolView {
 
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = invocation$0.Target.createFrom;

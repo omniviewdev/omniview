@@ -51,8 +51,10 @@ Omniview is a groundbreaking Integrated Development Environment (IDE) tailored s
 ### MCP resource tools
 
 Settings → AI Tools controls the loopback MCP relay. Resource tools expose provider action
-labels, descriptions and danger notices. Actions and mutations require consent unless the
-tool's confirm override is set to false.
+labels, descriptions and danger notices. Policy controls which tools an agent can use and
+when Omniview asks for approval. Destructive operations, actions that explicitly require
+confirmation, and custom plugin tools still require approval with confirmation turned off
+in a tool override.
 The global tool list shows each tool once and edits its global policy.
 Select a plugin connection to see and edit its connection policy.
 Search the tool list by name, description, plugin, or route. Resource tools show a
@@ -62,9 +64,10 @@ For every plugin that has resources and a configured connection, five grouped re
 remain available while the connection is disconnected: `<plugin>_resource_discover`,
 `<plugin>_resource_read`, `<plugin>_resource_write`, `<plugin>_resource_action`, and
 `<plugin>_resource_telemetry` (`kubernetes_resource_discover` and so on for the Kubernetes
-plugin). The first call starts the selected connection. Use the `catalog` operation of
-`<plugin>_resource_discover` to find live resource types, operations and their argument
-schemas. The catalog includes action descriptors for resource types that support actions.
+plugin). The relay can start the selected connection on a call, after any required group
+approval. Use the `catalog` operation of `<plugin>_resource_discover` to find live resource
+types, operations and their argument schemas. The catalog includes action descriptors for
+resource types that support actions.
 Each tool uses an `operation` argument to select an operation: `catalog` and `scope_values`
 (discover); `get`, `enumerate`, `native_query` and `related` (read); `create`, `update` and
 `delete` (write); `action` (action); `events`, `health`, `metrics` and `logs` (telemetry).
@@ -76,7 +79,30 @@ and connection, under a generated name; those are now operations of the grouped 
 existing resource-specific overrides and saved presets do not grant or deny them. The
 current preset and its defaults apply to the tool names. Review the new policies: the
 read-only preset can enable reads that an old override denied. Write and action calls
-require consent by default.
+require approval by default. A mixed group is not read-only. MCP resource actions return
+one result and do not support streaming.
+
+When a call needs approval, look for the separate **Action Confirmation** window in the
+native desktop app. It shows the full session identifier issued by Omniview and the
+credential identifier, not the credential itself or an agent name supplied by the client.
+A group can ask before connecting, then ask again for the exact operation and target.
+Approving the group does not approve the exact target.
+
+You can decline or close the window. Requests expire, and approval no longer applies if
+the call is cancelled or its access is revoked. If the private window is unavailable,
+the relay denies the call without running it. Browser/server mode and native builds
+with the optional Wails MCP inspector cannot approve. Neither an MCP client nor a plugin
+can read the pending approval or answer it through an API.
+
+Enabling the relay, broadening access, reducing optional confirmation, and copying the
+relay credential or a client setup that includes it also require native approval.
+Restricting access, turning off the relay, and rotating the credential do not require
+approval. A saved revocation takes effect immediately, including for pending approvals;
+it does not undo work that already ran.
+
+Known reads do not add an Activity entry, even when they require approval. Admitted
+changes can appear there as denied without running, labeled with the trusted agent
+session. The relay keeps separate redacted security audit records, including for reads.
 
 The `health` operation can return `null` when the provider has no assessment. The `related`
 operation returns references, not resource bodies; the relay returns at most 1000 edges and
@@ -88,11 +114,9 @@ development from a checkout, the relay offers the development tools `omniview_de
 `omniview_dev_logs` and `omniview_dev_problems`: they list the linked plugins with their state
 and the actions each offers now, start, stop, reload and rebuild one, and read the output and
 the compiler and bundler problems of its source. They are the service the Dev plugins page
-drives. The reads are read-only; unload is destructive and, like any destructive tool, asks
-for consent unless its confirm override is false. The relay never passes on the error text of
-a plugin's own tool to an agent; a development tool is the exception, because its answer is
-the developer's own build output and compiler messages (with the paths of the checkout), which
-an agent needs to fix a build.
+drives. Unload is destructive and always asks for approval. The relay does not pass a
+plugin's own tool error text to an agent. Development tools are the exception: their answers
+include build output and compiler messages, with checkout paths, that agents need to fix a build.
 The user's per-plugin switch (Settings, AI Tools) holds for these tools too: a plugin switched off for agents is neither listed by `omniview_dev_plugins` nor acted
 on or read by the other development tools, which answer that the user has switched it off.
 

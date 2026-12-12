@@ -43,12 +43,14 @@ async function deleteTarget(pluginID: string, route: AccessRoute, target: Resour
     // The returned reference can add an observed incarnation. This acknowledges the request, not object removal.
     return { target, status: 'accepted', reference };
   } catch (cause) {
-    // SDK result and catalog fences can report even a typed refusal after a write. The wire does not identify the stage.
-    return { target, status: 'uncertain', error: parseAppError(cause) };
+    const error = parseAppError(cause);
+    // A provider error or catalog fence can report even a typed refusal after a write.
+    // Only the host's pre-dispatch marker establishes that the request was not sent.
+    return { target, status: error.notDispatched ? 'failed' : 'uncertain', error };
   }
 }
 
-/** Host-only executor for an approved, stable set of exact targets. It never connects or retries. */
+/** Host-only executor for a reviewed, stable set of exact targets. Native admission handles approval. */
 export async function executeResourceDelete({
   pluginID,
   route: { connection },
@@ -87,7 +89,7 @@ export async function executeResourceDelete({
     await withConnectionReady(pluginID, connection, async () => {
       ready = true;
       const generation = getConnectionReadinessGeneration(pluginID, connection);
-      // Keep just one write in flight. Never send the rest of the approved batch on a new generation.
+      // Keep just one write in flight. Never send the rest of the reviewed batch on a new generation.
       for (const target of targets) {
         if (!isConnectionReadinessCurrent(pluginID, connection, generation)) break;
         outcomes.push(await deleteTarget(pluginID, route, target));

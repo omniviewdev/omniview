@@ -1,0 +1,27 @@
+import { Call, type CancellablePromise } from '@wailsio/runtime';
+import type { ActivityRecord } from '../activity/types';
+import type { Value } from '../resource/v2/domain';
+
+const service = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service';
+
+export function invokeAction<T>(
+  method: 'List' | 'Get' | 'Run' | 'Attach' | 'Cancel',
+  ...args: unknown[]
+): CancellablePromise<T> {
+  return Call.ByName(`${service}.${method}`, ...args);
+}
+
+// Run returns only the member for the requested lane on success.
+type RunResults = {
+  unary: { value: Value };
+  stream: { handle: string };
+  tracked: { record: ActivityRecord };
+};
+
+export function runAction<Lane extends keyof RunResults>(
+  pluginID: string,
+  lane: Lane,
+  encoded: string,
+): CancellablePromise<RunResults[Lane]> {
+  return invokeAction('Run', pluginID, lane, encoded);
+}

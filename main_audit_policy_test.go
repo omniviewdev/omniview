@@ -230,6 +230,7 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 	policy := auditPolicy(t)
 	const (
 		plugin = "github.com/omniviewdev/omniview/backend/pkg/plugin"
+		action = "github.com/omniviewdev/omniview/backend/pkg/actions.Service."
 		mcp    = "github.com/omniviewdev/omniview/internal/mcprelay.ServiceWrapper."
 	)
 	sentinels := []string{
@@ -303,18 +304,21 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		plugin + ".ThemeService.ReportThemeRefusals",
 		plugin + "/networker.ServiceWrapper.StartResourcePortForwardingSession",
 		plugin + "/resource.ServiceWrapper.Mutate",
-		plugin + "/resource.ServiceWrapper.Action",
 		plugin + "/resource.ServiceWrapper.SaveConnectionProfile",
 		plugin + "/resource.ServiceWrapper.RemoveConnection",
-		// Metric provider credentials and activity writes.
+		// The authenticated action surface: descriptors, dispatch, and owner-bound runs.
+		action + "List",
+		action + "Get",
+		action + "Run",
+		action + "Attach",
+		action + "Cancel",
+		// Metric provider credentials and persisted plugin data.
 		plugin + "/metric.ServiceWrapper.SaveProviderConnection",
 		plugin + "/data.ServiceWrapper.Set",
-		"github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.StartResourceAction",
-		// The MCP relay: its bearer token, its approvals, its listener.
+		// The MCP relay: its bearer token, policy, and listener.
 		mcp + "GetConfig",
 		mcp + "CopyClientSetup",
 		mcp + "RotateToken",
-		mcp + "ResolveConfirmation",
 		mcp + "SetEnabled",
 		mcp + "SetPort",
 	}
@@ -475,9 +479,8 @@ func TestEventFilterReadsWailsFrames(t *testing.T) {
 		{"plugin process log", &application.CustomEvent{Name: "plugin/process/log", Data: map[string]any{"line": "x"}}, true},
 		{"ui log tail", &application.CustomEvent{Name: "internal/log/update:ui", Data: "line"}, true},
 		{"dropped terminal output", &application.CustomEvent{Name: "core/exec/stream/stdout/s1", Data: "bytes"}, false},
-		{"dropped mcp event", &application.CustomEvent{
-			Name: "mcp/confirmation/resolved", Data: map[string]any{"id": "x"},
-		}, false},
+		{"dropped action stream notification", &application.CustomEvent{Name: "action/stream/r1"}, false},
+		{"dropped MCP status", &application.CustomEvent{Name: "mcp/status"}, false},
 		{"unlisted event", &application.CustomEvent{Name: "anything/else", Data: 1}, false},
 	}
 	for _, tt := range tests {

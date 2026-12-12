@@ -169,6 +169,7 @@ func TestInventoryPublicationPendingReplacementFencesFinitePage(t *testing.T) {
 func TestInventoryPublicationMutationDoesNotBlockSearchOrReport(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
+		allowTestDelete(t, ctrl)
 		owner := invocation.NewScope(invocation.TrustedUI)
 		ctx := owner.Context(t.Context())
 		inv, detach := addInventoryPublicationReport(ctx, t, ctrl)
@@ -369,6 +370,7 @@ func TestInventoryPublicationRecountsAfterEarlierDelete(t *testing.T) {
 func testInventoryPublicationRecount(t *testing.T, keep bool) {
 	t.Helper()
 	ctrl, _, provider, target := sourceTestFixture(t)
+	allowTestDelete(t, ctrl)
 	owner := invocation.NewScope(invocation.TrustedUI)
 	ctx := owner.Context(t.Context())
 	inv, _ := addInventoryPublicationReport(ctx, t, ctrl)

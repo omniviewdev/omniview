@@ -176,6 +176,14 @@ func registeredPage(client string) application.Window {
 func (r *WindowRealm) observeNativeWindow(window application.Window) {
 	key := IdentityOf(window)
 	r.mu.Lock()
+	var replaced *windowEntry
+	if previous := r.native[key]; previous != nil && previous != window {
+		replaced = r.scopes[key]
+		if replaced != nil {
+			replaced.scope.principal.window.cancel()
+			delete(r.scopes, key)
+		}
+	}
 	r.native[key] = window
 	r.mu.Unlock()
 	window.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
@@ -186,12 +194,18 @@ func (r *WindowRealm) observeNativeWindow(window application.Window) {
 		}
 		delete(r.native, key)
 		entry := r.scopes[key]
-		delete(r.scopes, key)
+		if entry != nil {
+			entry.scope.principal.window.cancel()
+			delete(r.scopes, key)
+		}
 		r.mu.Unlock()
 		if entry != nil {
 			r.announce(key, entry.scope)
 		}
 	})
+	if replaced != nil {
+		r.announce(key, replaced.scope)
+	}
 }
 
 // limitRefusal describes a window refused for lack of a slot, and whether this refusal is the one the log names.
@@ -269,7 +283,8 @@ func (r *WindowRealm) grant(key WindowIdentity, window application.Window) (*Sco
 		return nil, r.refuse(key, now, &limitRefusal{registry: "window-realm-closed", limit: maxClosedWindows, count: len(r.closed), say: false, suppressed: 0})
 	}
 	delete(r.refused, key)
-	entry := &windowEntry{scope: NewScope(TrustedUI), client: client, browser: nil, absent: 0}
+	scope := newWindowScope(r.browserWindow, client, window)
+	entry := &windowEntry{scope: scope, client: client, browser: nil, absent: 0}
 	if client != "" {
 		entry.browser = window
 		if r.sweeper == nil {
@@ -282,6 +297,7 @@ func (r *WindowRealm) grant(key WindowIdentity, window application.Window) (*Sco
 			r.mu.Lock()
 			retired := r.scopes[key] == entry
 			if retired {
+				entry.scope.principal.window.cancel()
 				delete(r.scopes, key)
 				r.closed[key] = r.now().Add(time.Minute)
 			}
@@ -400,6 +416,7 @@ func (r *WindowRealm) sweep() {
 			pages++
 			continue
 		}
+		entry.scope.principal.window.cancel()
 		delete(r.scopes, key)
 		r.closed[key] = r.now().Add(time.Minute)
 		gone = append(gone, retiredWindow{key: key, scope: entry.scope})
@@ -433,7 +450,8 @@ func windowContext(ctx context.Context, scope *Scope, err error) context.Context
 		return scope.Context(ctx)
 	}
 	// A missing, closed, or over-limit window must not retain another realm's grant.
-	ctx = context.WithValue(ctx, principalKey{}, Principal{owner: "", origin: "", generation: ""})
+	var absent Principal
+	ctx = context.WithValue(ctx, principalKey{}, absent)
 	switch {
 	case errors.Is(err, ErrWindowLimit):
 		ctx = context.WithValue(ctx, refusalKey{}, err)

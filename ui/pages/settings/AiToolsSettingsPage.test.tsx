@@ -126,7 +126,7 @@ describe('AiToolsSettingsPage', () => {
     });
     mocks.listTools.mockReset().mockResolvedValue([
       tool({}),
-      tool({ mcpName: 'kubernetes_delete_resource', name: 'delete_resource', description: 'Delete', readOnly: false, destructive: true, enabled: false, confirm: true }),
+      tool({ mcpName: 'kubernetes_delete_resource', name: 'delete_resource', description: 'Delete', readOnly: false, destructive: true, enabled: false, confirm: true, confirmSource: 'required' }),
       tool({ mcpName: 'alpha_ping', pluginID: 'alpha', pluginName: 'Alpha', name: 'ping', scope: 'plugin', description: 'Ping', enabled: false }),
     ]);
     mocks.listPresets.mockReset().mockResolvedValue([
@@ -247,6 +247,39 @@ describe('AiToolsSettingsPage', () => {
     expect(mocks.setToolOverride).toHaveBeenCalledWith(
       { pluginID: '', connectionID: '' },
       'kubernetes_list_namespaces',
+      { enabled: false, confirm: null },
+    );
+  });
+
+  it('keeps mandatory approval on despite a stale override and lets the user clear that override', async () => {
+    const name = 'kubernetes_delete_resource';
+    mocks.listTools.mockResolvedValue([tool({
+      mcpName: name,
+      readOnly: false,
+      destructive: true,
+      enabled: false,
+      overrideEnabled: false,
+      confirm: true,
+      confirmSource: 'required',
+      overrideConfirm: false,
+    })]);
+    renderPage();
+
+    const confirm = await screen.findByRole('switch', { name: `Confirm ${name}` });
+    expect(confirm).toHaveAttribute('aria-checked', 'true');
+    expect(confirm).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByText(/tool consent always required/)).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(confirm);
+    });
+    expect(mocks.setToolOverride).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: `Reset confirmation override for ${name}` }));
+    });
+    expect(mocks.setToolOverride).toHaveBeenCalledExactlyOnceWith(
+      { pluginID: '', connectionID: '' },
+      name,
       { enabled: false, confirm: null },
     );
   });

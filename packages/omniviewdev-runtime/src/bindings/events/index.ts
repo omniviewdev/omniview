@@ -59,16 +59,6 @@ export const CredentialStoreStatusChanged = "credential/store_status_changed";
 export const McpConfigChanged = "mcp/config_changed";
 
 /**
- * Name of the custom event "mcp/confirmation/requested".
- */
-export const McpConfirmationRequested = "mcp/confirmation/requested";
-
-/**
- * Name of the custom event "mcp/confirmation/resolved".
- */
-export const McpConfirmationResolved = "mcp/confirmation/resolved";
-
-/**
  * Name of the custom event "mcp/status".
  */
 export const McpStatus = "mcp/status";

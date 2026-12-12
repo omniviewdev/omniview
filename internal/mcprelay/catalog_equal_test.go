@@ -110,6 +110,7 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		"Resource":             func(t *ToolInfo) { t.Resource = nil },
 		"descriptorDigest":     func(t *ToolInfo) { t.descriptorDigest = "different" },
 		"explicitConfirmation": func(t *ToolInfo) { t.explicitConfirmation = !t.explicitConfirmation },
+		"confirmation":         func(t *ToolInfo) { t.confirmation = &sdkaction.Confirmation{Title: "Review"} },
 	}
 	assertCoversEveryField(t, reflect.TypeOf(ToolInfo{}), mutations)
 	for name, mutate := range mutations {
@@ -119,21 +120,22 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 	}
 
 	bindings := map[string]func(*ResourceBinding){
-		"PluginID":    func(b *ResourceBinding) { b.PluginID += "x" },
-		"Route":       func(b *ResourceBinding) { b.Route.Connection += "x" },
-		"Type":        func(b *ResourceBinding) { b.Type += "x" },
-		"Operation":   func(b *ResourceBinding) { b.Operation += "x" },
-		"Descriptor":  func(b *ResourceBinding) { b.Descriptor.Type += "x" },
-		"Observation": nil, // opaque outside the resource package: resource.Observation.Same is tested there
-		"Target":      func(b *ResourceBinding) { b.Target.Type += "x" },
-		"Verb":        func(b *ResourceBinding) { b.Verb += "x" },
-		"Language":    func(b *ResourceBinding) { b.Language += "x" },
-		"Action":      func(b *ResourceBinding) { b.Action += "x" },
-		"TypeAction":  func(b *ResourceBinding) { b.TypeAction = !b.TypeAction },
-		"Dimensions":  func(b *ResourceBinding) { b.Dimensions = []string{"other"} },
-		"Logs":        func(b *ResourceBinding) { b.Logs = newLiveLogsReader() },
-		"LogsV2":      func(b *ResourceBinding) { b.LogsV2 = &fakeLogsV2{} },
-		"QuerySchema": func(b *ResourceBinding) { b.QuerySchema = closedFixtureSchema(nil) },
+		"PluginID":          func(b *ResourceBinding) { b.PluginID += "x" },
+		"Route":             func(b *ResourceBinding) { b.Route.Connection += "x" },
+		"Type":              func(b *ResourceBinding) { b.Type += "x" },
+		"Operation":         func(b *ResourceBinding) { b.Operation += "x" },
+		"Descriptor":        func(b *ResourceBinding) { b.Descriptor.Type += "x" },
+		"Observation":       nil, // opaque outside the resource package: resource.Observation.Same is tested there
+		"actionObservation": nil, // opaque outside actions; native observation tests cover action continuity
+		"Target":            func(b *ResourceBinding) { b.Target.Type += "x" },
+		"Verb":              func(b *ResourceBinding) { b.Verb += "x" },
+		"Language":          func(b *ResourceBinding) { b.Language += "x" },
+		"Action":            func(b *ResourceBinding) { b.Action += "x" },
+		"TypeAction":        func(b *ResourceBinding) { b.TypeAction = !b.TypeAction },
+		"Dimensions":        func(b *ResourceBinding) { b.Dimensions = []string{"other"} },
+		"Logs":              func(b *ResourceBinding) { b.Logs = newLiveLogsReader() },
+		"LogsV2":            func(b *ResourceBinding) { b.LogsV2 = &fakeLogsV2{} },
+		"QuerySchema":       func(b *ResourceBinding) { b.QuerySchema = closedFixtureSchema(nil) },
 		"ActionDescriptor": func(b *ResourceBinding) {
 			b.ActionDescriptor = &sdkaction.Descriptor{ID: "read", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}
 		},

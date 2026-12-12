@@ -1,0 +1,445 @@
+package mcprelay
+
+import (
+	"context"
+	"encoding/json"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
+)
+
+const (
+	groupActionName = "alpha_resource_action"
+	agentTestInput  = "private-test-argument"
+	changeToolName  = "kubernetes_delete_resource"
+)
+
+func groupChangeDescriptor() sdkaction.Descriptor {
+	return sdkaction.Descriptor{
+		ID: "clean", Label: "Clean", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectDestructive,
+		ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"label": {Type: sdkaction.SchemaString}}, "label"),
+		Confirmation: &sdkaction.Confirmation{Title: "Clean resources", Message: "Review the resource type.", Label: "Clean"},
+	}
+}
+
+func groupChangeCall() *mcp.CallToolParams {
+	return &mcp.CallToolParams{Name: groupActionName, Arguments: map[string]any{
+		"connection_id": "route-a", "operation": "action", "resource_type": "opaque/items", "action": "clean",
+		"arguments": map[string]any{"input": map[string]any{
+			"kind": "map", "value": map[string]any{"label": map[string]any{"kind": "string", "value": agentTestInput}},
+		}},
+	}}
+}
+
+func captureRelayAudit(relay *Relay) <-chan AuditEvent {
+	events := make(chan AuditEvent, 32)
+	relay.authority.SetAudit(func(event AuditEvent) { events <- event })
+	return events
+}
+
+func auditOutcomes(t *testing.T, events <-chan AuditEvent, invocationID, sessionID string) []string {
+	t.Helper()
+	var outcomes []string
+	for len(events) > 0 {
+		event := <-events
+		if event.InvocationID != invocationID {
+			continue
+		}
+		require.Equal(t, sessionID, event.SessionID)
+		wire, err := json.Marshal(event)
+		require.NoError(t, err)
+		require.NotContains(t, string(wire), agentTestInput)
+		outcomes = append(outcomes, event.Outcome)
+	}
+	return outcomes
+}
+
+func requireAgentActivity(t *testing.T, h *harness, outcome sdkaction.Outcome) activity.Record {
+	t.Helper()
+	records := h.activity.Snapshot().Records
+	require.Len(t, records, 1, "an agent change has exactly one operation")
+	record := records[0]
+	require.NotNil(t, record.Task)
+	require.Equal(t, string(outcome), record.Task.State)
+	require.NotEmpty(t, record.FinishedAt)
+	require.Nil(t, record.Data)
+	wire, err := json.Marshal(record)
+	require.NoError(t, err)
+	require.NotContains(t, string(wire), agentTestInput)
+	return record
+}
+
+func TestGroupedActionConsentRecordsOneOperationAndAuditsDenial(t *testing.T) {
+	for _, tc := range []struct {
+		name, stage string
+		outcome     sdkaction.Outcome
+		nativeErr   error
+		calls       int
+	}{
+		{name: "deny before startup", stage: "group", outcome: sdkaction.OutcomeDenied},
+		{name: "deny exact action", stage: "exact", outcome: sdkaction.OutcomeDenied},
+		{name: "approve both gates", outcome: sdkaction.OutcomeSucceeded, calls: 1},
+		{name: "native acknowledged cancellation", outcome: sdkaction.OutcomeCancelled, calls: 1,
+			nativeErr: &resourcev2.ResourceOperationError{Code: "CANCELLED", Err: context.Canceled}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			descriptor := groupChangeDescriptor()
+			h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{descriptor}})
+			provider.catalogMu.Lock()
+			provider.actionErr = tc.nativeErr
+			provider.catalogMu.Unlock()
+			require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true)}))
+			session := h.connect(t, nil)
+			events := captureRelayAudit(h.relay)
+			done := asyncRelayTool(t.Context(), session, groupChangeCall())
+			group := h.presenter.next(t)
+			require.Empty(t, h.activity.Snapshot().Records, "effect is unknown until exact resolution")
+			require.Zero(t, provider.starts.Load())
+			group.decide <- tc.stage != "group"
+			if tc.stage != "group" {
+				exact := h.presenter.next(t)
+				requireExactConsent(t, group, exact, descriptor)
+				require.Len(t, h.activity.Snapshot().Records, 1, "record the admitted change before the exact prompt")
+				require.Zero(t, provider.completedActions(), "the group decision cannot dispatch the exact action")
+				exact.decide <- tc.stage != "exact"
+			}
+			reply := receiveRelay(t, done)
+			require.NoError(t, reply.err)
+			require.Equal(t, tc.outcome != sdkaction.OutcomeSucceeded, reply.result.IsError)
+			require.Equal(t, tc.calls, provider.completedActions())
+			record := requireAgentActivity(t, h, tc.outcome)
+			require.Equal(t, "alpha", record.Source.PluginID)
+			require.Equal(t, "route-a", record.Source.ConnectionID)
+			require.NotNil(t, record.Actor)
+			require.Equal(t, "agent", record.Actor.Kind)
+			require.NotEmpty(t, record.Actor.SessionLabel)
+			require.NotEqual(t, group.request.SessionID, record.Actor.SessionLabel)
+			require.Contains(t, group.request.SessionID, record.Actor.SessionLabel)
+			outcomes := auditOutcomes(t, events, group.request.InvocationID, group.request.SessionID)
+			require.NotEmpty(t, outcomes)
+			require.Equal(t, string(tc.outcome), outcomes[len(outcomes)-1])
+			if tc.outcome == sdkaction.OutcomeDenied {
+				require.Contains(t, outcomes, "consent-denied")
+			}
+			if tc.outcome != sdkaction.OutcomeSucceeded {
+				require.NotContains(t, outcomes, "succeeded")
+			}
+		})
+	}
+}
+
+func requireExactConsent(t *testing.T, group, exact shownConsent, descriptor sdkaction.Descriptor) {
+	t.Helper()
+	digest, err := sdkaction.DescriptorDigest(descriptor)
+	require.NoError(t, err)
+	require.NotEqual(t, group.request.ID, exact.request.ID)
+	require.Equal(t, group.request.SessionID, exact.request.SessionID)
+	require.Equal(t, "group", group.request.Stage)
+	require.False(t, group.request.ProviderDeclared)
+	require.Equal(t, "exact", exact.request.Stage)
+	require.True(t, exact.request.ProviderDeclared)
+	require.Equal(t, descriptor.Confirmation.Title, exact.request.Title)
+	require.Equal(t, descriptor.Confirmation.Label, exact.request.Label)
+	require.Equal(t, string(descriptor.Effect), exact.request.Effect)
+	require.Equal(t, digest, exact.request.DescriptorDigest)
+	require.NotEmpty(t, exact.request.Generation)
+	require.Equal(t, "opaque/items", exact.request.Target.ResourceType)
+	require.Equal(t, descriptor.ID, exact.request.Target.Action)
+	require.JSONEq(t, `{"input":{"kind":"map","value":{"label":{"kind":"string","value":"private-test-argument"}}}}`, exact.request.ArgumentsJSON)
+}
+
+func TestExactConsentCannotOutliveProviderGeneration(t *testing.T) {
+	descriptor := groupChangeDescriptor()
+	h, provider, stop := newNativeRelayHarness(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{descriptor}})
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+	session := h.connect(t, nil)
+	done := asyncRelayTool(t.Context(), session, groupChangeCall())
+	exact := h.presenter.next(t)
+	require.Equal(t, descriptor.ID, exact.request.Target.Action, "a waived group gate still needs exact consent")
+	require.NotEmpty(t, exact.request.Generation)
+	stop()
+	receiveRelay(t, exact.ctx.Done())
+	exact.decide <- true
+	reply := receiveRelay(t, done)
+	require.NoError(t, reply.err)
+	require.True(t, reply.result.IsError)
+	require.Zero(t, provider.completedActions())
+	requireAgentActivity(t, h, sdkaction.OutcomeCancelled)
+}
+
+func TestExactConsentCannotAuthorizeChangedCatalog(t *testing.T) {
+	descriptor := groupChangeDescriptor()
+	h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{descriptor}})
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+	session := h.connect(t, nil)
+	done := asyncRelayTool(t.Context(), session, groupChangeCall())
+	exact := h.presenter.next(t)
+	require.Equal(t, "Clean resources", exact.request.Title)
+	provider.catalogMu.Lock()
+	provider.revision = "changed"
+	provider.actionDescriptors[0].Effect = sdkaction.EffectWrite
+	provider.catalogMu.Unlock()
+	exact.decide <- true
+	reply := receiveRelay(t, done)
+	require.NoError(t, reply.err)
+	require.True(t, reply.result.IsError)
+	require.Zero(t, provider.completedActions(), "catalog changes must fail before dispatch")
+	requireAgentActivity(t, h, sdkaction.OutcomeFailed)
+}
+
+func changeToolCall(connection, input string) *mcp.CallToolParams {
+	return &mcp.CallToolParams{Name: changeToolName, Arguments: map[string]any{"connection_id": connection, "name": input}}
+}
+
+type nativeChangeProvider struct{ calls atomic.Int32 }
+
+func (*nativeChangeProvider) ListTools(*sdktypes.PluginContext) ([]sdkaction.Descriptor, error) {
+	return []sdkaction.Descriptor{{
+		ID: "change", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectWrite, ParamsSchema: closedFixtureSchema(nil),
+	}}, nil
+}
+
+func (p *nativeChangeProvider) CallTool(*sdktypes.PluginContext, sdktools.CallInput) (*sdktools.Result, error) {
+	p.calls.Add(1)
+	return sdktools.TextResult("changed"), nil
+}
+
+func TestCustomToolRevokedBeforeNativeAdmissionIsCancelled(t *testing.T) {
+	const plugin, toolName = "custom", "custom_change"
+	authority := NewAuthority()
+	ctrl := tools.NewController(logging.NewNop(), invocation.NewBoundary(authority))
+	provider := new(nativeChangeProvider)
+	backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"tools": provider}})
+	require.NoError(t, ctrl.OnPluginStart(plugin, config.PluginMeta{ID: plugin}, backend))
+	t.Cleanup(func() { require.NoError(t, ctrl.OnPluginStop(plugin, config.PluginMeta{})) })
+
+	presenter := newControlledConsent()
+	activity := newRelayActivity(t)
+	relay := New(Options{
+		Log: logging.NewNop(), Store: &memoryStore{}, Tools: ctrl, Authority: authority, Version: "test",
+		Broker: actions.NewBroker(withSettingsApproval(presenter)), Recorder: actions.NewAgentRecorder(activity),
+	})
+	relay.listenAddr = "127.0.0.1:0"
+	service, settingsCtx := testSettingsService(t, relay)
+	require.NoError(t, relay.loadConfig())
+	require.NoError(t, service.SetToolOverride(settingsCtx, Scope{}, toolName, ToolOverride{Enabled: new(true)}))
+	require.NoError(t, service.SetEnabled(settingsCtx, true))
+	t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
+	h := &harness{url: service.GetStatus().Endpoint, token: relayToken(relay), activity: activity}
+	session := h.connect(t, nil)
+
+	relay.mu.Lock()
+	revoked := relay.cfg.clone()
+	relay.mu.Unlock()
+	revoked.PluginEnabled[plugin] = false
+	events := make(chan AuditEvent, 16)
+	authority.SetAudit(func(event AuditEvent) {
+		if event.Tool == toolName && event.Outcome == "dispatched" {
+			// The relay admitted the call, but the native tools controller
+			// has not admitted it. Revoke synchronously at this boundary.
+			authority.UpdatePolicy(revoked)
+		}
+		events <- event
+	})
+	done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: toolName})
+	shown := presenter.next(t)
+	shown.decide <- true
+
+	reply := receiveRelay(t, done)
+	text, failed := toolText(t, reply.result, reply.err)
+	require.True(t, failed)
+	require.Equal(t, toolAuthorizationExpired, text)
+	require.Zero(t, provider.calls.Load())
+	requireAgentActivity(t, h, sdkaction.OutcomeCancelled)
+	outcomes := auditOutcomes(t, events, shown.request.InvocationID, shown.request.SessionID)
+	require.Contains(t, outcomes, "cancelled")
+	require.NotContains(t, outcomes, "unknown")
+}
+
+func TestAgentResultRetiredAfterDispatchIsNotAnAuditedSuccess(t *testing.T) {
+	h := newHarness(t)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, changeToolName, ToolOverride{Enabled: new(true)}))
+	session := h.connect(t, nil)
+	entered, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	h.tools.mu.Lock()
+	h.tools.callHook = func(context.Context) error {
+		close(entered)
+		<-release // Return apparent success after retirement, ignoring cancellation.
+		return nil
+	}
+	h.tools.mu.Unlock()
+	events := captureRelayAudit(h.relay)
+	done := asyncRelayTool(t.Context(), session, changeToolCall("prod", agentTestInput))
+	shown := h.presenter.next(t)
+	shown.decide <- true
+	receiveRelay(t, entered)
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "prod", AccessBlocked))
+	unblock()
+	reply := receiveRelay(t, done)
+	text, failed := toolText(t, reply.result, reply.err)
+	require.True(t, failed)
+	require.NotContains(t, text, "done delete_resource")
+	record := requireAgentActivity(t, h, sdkaction.OutcomeUnknown)
+	require.Equal(t, "observation-lost", record.Task.UnknownReason)
+	outcomes := auditOutcomes(t, events, shown.request.InvocationID, shown.request.SessionID)
+	require.Contains(t, outcomes, "result-retired")
+	require.Contains(t, outcomes, "unknown")
+	require.NotContains(t, outcomes, "succeeded")
+}
+
+func TestCustomToolTimeoutRecordsUnknownInActivityAndAudit(t *testing.T) {
+	h := newHarness(t)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, changeToolName, ToolOverride{Enabled: new(true)}))
+	h.tools.mu.Lock()
+	h.tools.callResult = &sdktools.Result{Content: []sdktools.Content{{Text: "tool timed out"}}, IsError: true, ErrorCode: "TIMEOUT"}
+	h.tools.mu.Unlock()
+	session := h.connect(t, nil)
+	events := captureRelayAudit(h.relay)
+	done := asyncRelayTool(t.Context(), session, changeToolCall("prod", agentTestInput))
+	shown := h.presenter.next(t)
+	shown.decide <- true
+
+	reply := receiveRelay(t, done)
+	require.NoError(t, reply.err)
+	require.True(t, reply.result.IsError)
+	record := requireAgentActivity(t, h, sdkaction.OutcomeUnknown)
+	require.Equal(t, "observation-lost", record.Task.UnknownReason)
+	outcomes := auditOutcomes(t, events, shown.request.InvocationID, shown.request.SessionID)
+	require.Contains(t, outcomes, "unknown")
+	require.NotContains(t, outcomes, "failed")
+}
+
+type unobservedMutationError struct{ error }
+
+func (e unobservedMutationError) Unwrap() error            { return e.error }
+func (unobservedMutationError) ActionOutcomeUnknown() bool { return true }
+
+type mutationReplyService struct {
+	*laneService
+	err      error
+	requests chan resourcev2.MutationRequest
+}
+
+func (s *mutationReplyService) Mutate(_ context.Context, _ string, req resourcev2.MutationRequest) (resourcev2.Record, error) {
+	s.requests <- req
+	return resourcev2.Record{}, s.err
+}
+
+func TestMutationUsesNativeDispatchAndReplyEvidence(t *testing.T) {
+	reset := resourcev2.NewError("RESET_REQUIRED", agentTestInput)
+	beforeReset := apperror.ForResource(reset, "test")
+	beforeReset.NotDispatched = true
+	beforeTimeout := apperror.ForResource(resourcev2.NewError("TIMEOUT", agentTestInput), "test")
+	beforeTimeout.NotDispatched = true
+	beforeDenial := apperror.ForResource(resourcev2.NewError("FORBIDDEN", agentTestInput), "test")
+	beforeDenial.NotDispatched = true
+	for _, tc := range []struct {
+		name    string
+		err     error
+		outcome sdkaction.Outcome
+	}{
+		{name: "reset before dispatch", err: beforeReset, outcome: sdkaction.OutcomeFailed},
+		{name: "timeout before dispatch", err: beforeTimeout, outcome: sdkaction.OutcomeFailed},
+		{name: "denial before dispatch", err: beforeDenial, outcome: sdkaction.OutcomeDenied},
+		{name: "reset after dispatch without a reply", err: unobservedMutationError{reset}, outcome: sdkaction.OutcomeUnknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			controller, _ := generatedController(t)
+			service := &mutationReplyService{laneService: newLaneService(t, controller), err: tc.err, requests: make(chan resourcev2.MutationRequest, 1)}
+			h.relay.connections = &laneHTTPConnections{
+				fakeConnections: &fakeConnections{
+					Service: service, connections: map[string][]sdktypes.Connection{"fixture": {{ID: "route-a", Name: "Fixture"}}},
+				},
+				observer: service,
+			}
+			h.relay.resync()
+			const group = "fixture_resource_write"
+			require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, group, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+			mutation := findGenerated(t, laneTools(t, service, ResourceReaders{}), "route-a", opResourceMutate)
+			session := h.connect(t, nil)
+			events := captureRelayAudit(h.relay)
+			done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: group, Arguments: map[string]any{
+				"connection_id": "route-a", "operation": "delete", "resource_type": mutation.Resource.Type,
+				"arguments": map[string]any{
+					"reference": laneReference(mutation, mutation.Resource.Type),
+					"input":     resourcev2.Value{Kind: "null"},
+				},
+			}})
+			shown := h.presenter.nextForCall(t.Context(), t, done)
+			require.Equal(t, "delete", shown.request.Target.Action)
+			shown.decide <- true
+
+			reply := receiveRelay(t, done)
+			text, failed := toolText(t, reply.result, reply.err)
+			require.True(t, failed)
+			require.NotContains(t, text, agentTestInput)
+			received := receiveRelay(t, service.requests)
+			require.Equal(t, "item", received.Reference.Address.ID)
+			requireAgentActivity(t, h, tc.outcome)
+			outcomes := auditOutcomes(t, events, shown.request.InvocationID, shown.request.SessionID)
+			require.NotEmpty(t, outcomes)
+			require.Equal(t, string(tc.outcome), outcomes[len(outcomes)-1])
+		})
+	}
+}
+
+func TestConsentDecisionsCannotCrossMCPSessions(t *testing.T) {
+	h := newHarness(t)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, changeToolName, ToolOverride{Enabled: new(true)}))
+	firstSession, nextSession := h.connect(t, nil), h.connect(t, nil)
+	firstCtx, cancelFirst := context.WithCancel(t.Context())
+	defer cancelFirst()
+	first := asyncRelayTool(firstCtx, firstSession, changeToolCall("prod", "first"))
+	firstPrompt := h.presenter.next(t)
+	cancelFirst()
+	require.Error(t, receiveRelay(t, first).err)
+	receiveRelay(t, firstPrompt.ctx.Done())
+
+	next := asyncRelayTool(t.Context(), nextSession, changeToolCall("test", "next"))
+	nextPrompt := h.presenter.next(t)
+	require.NotEqual(t, firstPrompt.request.SessionID, nextPrompt.request.SessionID)
+	require.NotEqual(t, firstPrompt.request.InvocationID, nextPrompt.request.InvocationID)
+	require.NotEqual(t, firstPrompt.request.ID, nextPrompt.request.ID)
+	require.Equal(t, firstPrompt.request.CredentialID, nextPrompt.request.CredentialID)
+	firstPrompt.decide <- true
+	nextPrompt.decide <- false
+	reply := receiveRelay(t, next)
+	require.NoError(t, reply.err)
+	require.True(t, reply.result.IsError)
+	h.tools.mu.Lock()
+	defer h.tools.mu.Unlock()
+	require.Empty(t, h.tools.calls, "neither a retired reply nor a denied prompt can dispatch")
+}
+
+func TestUnavailableAgentRecorderRejectsChangeBeforeConsent(t *testing.T) {
+	h := newHarness(t)
+	h.relay.recorder = nil
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, changeToolName, ToolOverride{Enabled: new(true)}))
+	session := h.connect(t, nil)
+	text, failed := callText(t, session, changeToolName, map[string]any{"connection_id": "prod", "name": agentTestInput})
+	require.True(t, failed)
+	require.Equal(t, "could not record the agent operation", text)
+	require.Empty(t, h.presenter.shown)
+	h.tools.mu.Lock()
+	defer h.tools.mu.Unlock()
+	require.Empty(t, h.tools.calls)
+}

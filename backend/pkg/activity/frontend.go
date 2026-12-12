@@ -19,6 +19,35 @@ const (
 	maxFrontendSessions   = 128
 )
 
+// Actor is the host's attribution for an action. The session label is display
+// text only; activity views do not expose the full MCP session identifier.
+type Actor struct {
+	Kind         string `json:"kind"`
+	SessionLabel string `json:"sessionLabel,omitempty"`
+}
+
+// Record is the activity view. Producers only report and receive SDK records.
+type Record struct {
+	sdk.Record
+	Actor *Actor `json:"actor,omitempty"`
+}
+
+type Snapshot struct {
+	Revision uint64   `json:"revision"`
+	Records  []Record `json:"records"`
+}
+
+type Subscription struct {
+	ID       string   `json:"id"`
+	Snapshot Snapshot `json:"snapshot"`
+}
+
+type Change struct {
+	Revision   uint64   `json:"revision"`
+	Records    []Record `json:"records,omitempty"`
+	RemovedIDs []string `json:"removedIds,omitempty"`
+}
+
 type frontendSession struct {
 	caller        invocation.WindowIdentity
 	viewOwner     string
@@ -123,27 +152,27 @@ func (f *FrontendService) Heartbeat(ctx context.Context, id string) error {
 	return err
 }
 
-func (f *FrontendService) Snapshot(ctx context.Context) (sdk.Snapshot, error) {
+func (f *FrontendService) Snapshot(ctx context.Context) (Snapshot, error) {
 	if _, err := f.caller(ctx); err != nil {
-		return sdk.Snapshot{}, err
+		return Snapshot{}, err
 	}
 	return f.Service.Snapshot(), nil
 }
 
-func (f *FrontendService) Subscribe(ctx context.Context) (sdk.Subscription, error) {
+func (f *FrontendService) Subscribe(ctx context.Context) (Subscription, error) {
 	window, err := f.caller(ctx)
 	if err != nil {
-		return sdk.Subscription{}, err
+		return Subscription{}, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if len(f.sessions) >= maxFrontendSessions {
-		return sdk.Subscription{}, errors.New("activity session limit reached")
+		return Subscription{}, errors.New("activity session limit reached")
 	}
 	owner := "view:" + newID()
 	subscription, err := f.Service.Subscribe(owner)
 	if err != nil {
-		return sdk.Subscription{}, err
+		return Subscription{}, err
 	}
 	if f.sessions == nil {
 		f.sessions = make(map[string]frontendSession)
@@ -158,17 +187,17 @@ func (f *FrontendService) Subscribe(ctx context.Context) (sdk.Subscription, erro
 	if err := f.Service.ActivateProducer(producerOwner); err != nil {
 		delete(f.sessions, subscription.ID)
 		_ = f.Service.Unsubscribe(owner, subscription.ID)
-		return sdk.Subscription{}, err
+		return Subscription{}, err
 	}
 	return subscription, nil
 }
 
 // Attach arms publication under the same lock used to capture the snapshot.
 // Clients install their subscription listener before calling this barrier.
-func (f *FrontendService) Attach(ctx context.Context, id string) (sdk.Snapshot, error) {
+func (f *FrontendService) Attach(ctx context.Context, id string) (Snapshot, error) {
 	session, err := f.session(ctx, id, false)
 	if err != nil {
-		return sdk.Snapshot{}, err
+		return Snapshot{}, err
 	}
 	return f.Service.Attach(session.viewOwner, id)
 }
@@ -269,9 +298,9 @@ func (f *FrontendService) ResolveAlert(ctx context.Context, sessionID string, re
 	return f.Service.resolveAlert(session.producerOwner, request)
 }
 
-func (f *FrontendService) SetPresentation(ctx context.Context, request sdk.SetPresentationRequest) (sdk.Record, error) {
+func (f *FrontendService) SetPresentation(ctx context.Context, request sdk.SetPresentationRequest) (Record, error) {
 	if _, err := f.caller(ctx); err != nil {
-		return sdk.Record{}, err
+		return Record{}, err
 	}
 	return f.Service.SetPresentation(request)
 }
@@ -283,20 +312,9 @@ func (f *FrontendService) ClearHistory(ctx context.Context) error {
 	return f.Service.ClearHistory()
 }
 
-func (f *FrontendService) RequestCancellation(ctx context.Context, id string) (sdk.Record, error) {
+func (f *FrontendService) RequestCancellation(ctx context.Context, id string) (Record, error) {
 	if _, err := f.caller(ctx); err != nil {
-		return sdk.Record{}, err
+		return Record{}, err
 	}
 	return f.Service.RequestCancellation(id)
-}
-
-func (f *FrontendService) StartResourceAction(ctx context.Context, encoded string) (sdk.Record, error) {
-	if _, err := f.caller(ctx); err != nil {
-		return sdk.Record{}, err
-	}
-	var request sdk.StartResourceActionRequest
-	if err := transportjson.Decode(encoded, &request); err != nil {
-		return sdk.Record{}, err
-	}
-	return f.Service.StartResourceAction(f.Realm.Context(ctx), request)
 }

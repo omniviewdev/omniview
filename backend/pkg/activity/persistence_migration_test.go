@@ -10,7 +10,6 @@ import (
 
 	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -102,7 +101,7 @@ func TestV2SavedActionSchemaAndPinRoundTrip(t *testing.T) {
 	if failure := s.LoadFailure(); failure != nil {
 		t.Fatal(failure.Cause)
 	}
-	for _, snapshot := range []sdk.Snapshot{s.Snapshot(), readActionBaselineSnapshot(t, root)} {
+	for _, snapshot := range []Snapshot{s.Snapshot(), readActionBaselineSnapshot(t, root)} {
 		r := actionBaselineRecord(t, snapshot, strings.Repeat("c", 32))
 		if r.Action == nil || r.Action.ID != "remove" || r.Action.Effect != sdkaction.EffectDestructive ||
 			r.Action.Digest != strings.Repeat("f", 64) {

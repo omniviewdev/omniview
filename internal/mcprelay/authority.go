@@ -9,10 +9,15 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
-var errAuthority = errors.New("external invocation is no longer permitted")
+var (
+	errAuthority     = errors.New("external invocation is no longer permitted")
+	errResultRetired = errors.New("external invocation result was retired")
+)
 
 type authorityContextKey struct{}
 type authorityCall struct {
@@ -32,6 +37,8 @@ type authorityCall struct {
 	graphRootAdmitted       bool
 	config                  Config
 	delegation              *invocation.Delegation
+	sessionLifetime         context.Context
+	generationLifetime      context.Context
 }
 
 // Authority owns the relay's credential epoch and immutable call observations.
@@ -134,6 +141,9 @@ func (a *Authority) allowedLocked(c *authorityCall) bool {
 	if c.ctx.Err() != nil || c.epoch != a.epoch || !a.cfg.Enabled || a.calls[c.principal.Owner()] != c {
 		return false
 	}
+	if retiredLifetime(c.sessionLifetime) || retiredLifetime(c.generationLifetime) {
+		return false
+	}
 	if !c.bound {
 		return true
 	}
@@ -156,8 +166,21 @@ func (a *Authority) allowedLocked(c *authorityCall) bool {
 	return a.cfg.GlobalEnabled(c.tool)
 }
 
-// Bind captures arguments and target before consent. Callers must pass the
-// returned context unchanged to both consent and actual native dispatch.
+func retiredLifetime(lifetime context.Context) bool {
+	return lifetime != nil && lifetime.Err() != nil
+}
+
+func (c *authorityCall) watchGeneration(lifetime context.Context) {
+	if lifetime == nil {
+		return
+	}
+	c.generationLifetime = lifetime
+	stop := context.AfterFunc(lifetime, c.cancel)
+	context.AfterFunc(c.ctx, func() { stop() })
+}
+
+// Bind captures arguments and target before consent. Callers must preserve
+// the returned context's ownership through consent and native dispatch.
 func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, args []byte) (context.Context, error) {
 	parent, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
 	if !ok {
@@ -189,7 +212,7 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 		return ctx, errAuthority
 	}
 	a.mu.Lock()
-	if !a.allowedLocked(parent) || session.epoch != a.epoch {
+	if !a.allowedLocked(parent) || session.epoch != a.epoch || session.ctx.Err() != nil {
 		a.mu.Unlock()
 		a.Record(ctx, "admission-denied")
 		return ctx, errAuthority
@@ -205,6 +228,11 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 	// immutable and share the exact revision used to bind consent.
 	c.config = a.cfg
 	c.target.Scope = maps.Clone(target.Scope)
+	c.sessionLifetime = session.ctx
+	if tool.Resource != nil {
+		_, lifetime := tool.Resource.Observation.Generation()
+		c.watchGeneration(lifetime)
+	}
 	a.calls[c.principal.Owner()] = c
 	if !a.allowedLocked(c) {
 		delete(a.calls, c.principal.Owner())
@@ -232,10 +260,18 @@ func (a *Authority) resolveResourceGroup(ctx context.Context, tool ToolInfo, arg
 	if err != nil {
 		return false, err
 	}
+	if descriptor := tool.Resource.ActionDescriptor; descriptor != nil {
+		tool.descriptorDigest, err = sdkaction.DescriptorDigest(*descriptor)
+		if err != nil {
+			return false, err
+		}
+	}
+	_, lifetime := tool.Resource.Observation.Generation()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if !c.dispatched || c.tool.Group == "" || c.resolved != nil ||
-		!a.allowedLocked(c) || tool.Status != StatusOK || tool.PluginID != c.tool.PluginID ||
+		ctx.Err() != nil || !a.allowedLocked(c) || retiredLifetime(lifetime) ||
+		tool.Status != StatusOK || tool.PluginID != c.tool.PluginID ||
 		target.Provider != c.tool.PluginID || target.Connection != c.connection {
 		return false, errAuthority
 	}
@@ -246,6 +282,7 @@ func (a *Authority) resolveResourceGroup(ctx context.Context, tool ToolInfo, arg
 	c.arguments = append([]byte(nil), args...)
 	c.confirm = a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, tool)
 	c.approved = false
+	c.watchGeneration(lifetime)
 	return c.confirm, nil
 }
 
@@ -256,10 +293,23 @@ func (a *Authority) approveResolvedResource(ctx context.Context) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !c.dispatched || c.resolved == nil || !a.allowedLocked(c) {
+	if !c.dispatched || c.resolved == nil || c.approved || ctx.Err() != nil || !a.allowedLocked(c) {
 		return errAuthority
 	}
 	c.approved = true
+	return nil
+}
+
+func (a *Authority) verifyResolvedResource(ctx context.Context) error {
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return errAuthority
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if c.resolved == nil || (c.confirm && !c.approved) || ctx.Err() != nil || !a.allowedLocked(c) {
+		return errAuthority
+	}
 	return nil
 }
 
@@ -268,13 +318,14 @@ func (a *Authority) approveResolvedResource(ctx context.Context) error {
 // Completion cancels the bound context to release ownership. Callers must use
 // the returned error, not that context's post-completion Err, to classify native
 // failure; only the original transport context can establish caller cancellation.
+// The relay audits the terminal operation separately from authority retirement.
 func (a *Authority) Dispatch(ctx context.Context, fn func(context.Context) error) error {
 	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
 	if !ok {
 		return errAuthority
 	}
 	a.mu.Lock()
-	if !c.bound || c.dispatched || (c.confirm && !c.approved) || !a.allowedLocked(c) {
+	if !c.bound || c.dispatched || (c.confirm && !c.approved) || ctx.Err() != nil || !a.allowedLocked(c) {
 		a.mu.Unlock()
 		a.Record(ctx, "dispatch-denied")
 		return errAuthority
@@ -284,18 +335,18 @@ func (a *Authority) Dispatch(ctx context.Context, fn func(context.Context) error
 	a.Record(ctx, "dispatched")
 	err := fn(ctx)
 	a.mu.Lock()
-	valid := a.allowedLocked(c)
+	valid := ctx.Err() == nil && a.allowedLocked(c)
 	delete(a.calls, c.principal.Owner())
 	a.mu.Unlock()
 	c.cancel()
 	if !valid {
 		a.Record(ctx, "result-retired")
-		return errAuthority
-	}
-	if err != nil {
-		a.Record(ctx, "failed")
-	} else {
-		a.Record(ctx, "succeeded")
+		// A pre-dispatch refusal has no result to fence.
+		var refused consentError
+		if errors.As(err, &refused) {
+			return err
+		}
+		return errResultRetired
 	}
 	return err
 }
@@ -330,35 +381,6 @@ func (a *Authority) RegisterDelegation(ctx context.Context, grant invocation.Del
 		}
 		a.mu.Unlock()
 	}, nil
-}
-
-func delegatedAllowed(grant *invocation.Delegation, operation string, target invocation.Target) bool {
-	if grant == nil || target.Provider != grant.Owner || target.Connection != grant.Connection {
-		return false
-	}
-	var right string
-	switch operation {
-	case "resource.Catalog":
-		// Catalog remains filtered by the invocation-scoped broker.
-		return target.ResourceType == "" && target.Action == ""
-	case "resource.ResolveTarget", "resource.ResolveSchema", "resource.GetSchemaDocument":
-		if target.ResourceType == "" || target.Action != "" {
-			return false
-		}
-		right = "catalog"
-	case "resource.Get":
-		right = "get"
-	case "resource.Enumerate":
-		right = "enumerate"
-	case "resource.Mutate":
-		if grant.ReadOnly || target.Action != "update" {
-			return false
-		}
-		right = "update"
-	default:
-		return false
-	}
-	return grant.Grant.Allows(right, target.ResourceType)
 }
 
 func unfilteredLocalPrincipal(p invocation.Principal) bool {
@@ -425,7 +447,7 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 	if c.resolved != nil && c.confirm && !c.approved {
 		return errAuthority
 	}
-	if c.dispatched && delegatedAllowed(c.delegation, operation, target) {
+	if c.dispatched && actions.DelegatedResourceAllowed(c.delegation, operation, target) {
 		return nil
 	}
 	// Health reads the bound object before assessing it; the Get stays exact.
@@ -458,19 +480,4 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 		return errAuthority
 	}
 	return nil
-}
-
-// Confirmation binds presentation to the same immutable record used at dispatch.
-func (a *Authority) Confirmation(ctx context.Context, payload PendingConfirmation) PendingConfirmation {
-	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
-	if !ok || !c.bound {
-		return payload
-	}
-	payload.Origin = string(c.principal.Origin())
-	payload.CredentialID, payload.SessionID, payload.InvocationID = c.credential, c.session, c.id
-	payload.PolicyRevision, payload.CatalogRevision = c.policy, c.catalog
-	payload.Target = c.target
-	payload.Target.Scope = maps.Clone(c.target.Scope)
-	payload.ArgumentsJSON = string(c.arguments)
-	return payload
 }

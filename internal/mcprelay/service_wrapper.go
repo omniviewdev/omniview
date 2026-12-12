@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,13 +15,22 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/devsession"
 )
 
+const (
+	settingsBeforeKey     = "before"
+	settingsAfterKey      = "after"
+	settingsScopeKey      = "scope"
+	confirmSourceRequired = "required"
+)
+
 // ServiceWrapper exposes the relay to the frontend through Wails bindings.
 type ServiceWrapper struct {
-	Relay *Relay
+	Relay   *Relay
+	Windows invocation.AuthenticatedWindows
 }
 
 func (s *ServiceWrapper) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
@@ -62,7 +72,7 @@ type ToolView struct {
 	Enabled         bool   `json:"enabled"`
 	EnabledSource   string `json:"enabledSource"` // override | preset | inherited | plugin-disabled | connection-blocked
 	Confirm         bool   `json:"confirm"`
-	ConfirmSource   string `json:"confirmSource"` // override | global-override | default
+	ConfirmSource   string `json:"confirmSource"` // required | override | global-override | default
 	OverrideEnabled *bool  `json:"overrideEnabled"`
 	OverrideConfirm *bool  `json:"overrideConfirm"`
 }
@@ -126,13 +136,11 @@ const (
 // the system clipboard. The text is built and copied here and nothing is
 // returned: no bound method hands the token to JavaScript, so the settings
 // page offers Copy without ever holding it.
-func (s *ServiceWrapper) CopyClientSetup(kind string) error {
+func (s *ServiceWrapper) CopyClientSetup(ctx context.Context, kind string) error {
 	r := s.Relay
-	r.mu.Lock()
-	loaded, endpoint, token := r.loaded, r.endpointLocked(), r.cfg.Token
-	r.mu.Unlock()
-	if !loaded {
-		return errors.New("mcp relay is not initialised")
+	endpoint, token, err := s.admitCredentialCopy(ctx, kind)
+	if err != nil {
+		return err
 	}
 
 	var text string
@@ -142,17 +150,46 @@ func (s *ServiceWrapper) CopyClientSetup(kind string) error {
 	case ClientSetupClaude:
 		text = fmt.Sprintf(`claude mcp add --transport http omniview %s --header "Authorization: Bearer %s"`, endpoint, token)
 	case ClientSetupJSON:
-		var err error
 		if text, err = clientSetupJSON(endpoint, token); err != nil {
 			return err
 		}
-	default:
-		return fmt.Errorf("unknown client setup %q", kind)
 	}
 	if !r.copyText(text) {
 		return errors.New("could not write to the system clipboard")
 	}
 	return nil
+}
+
+func (s *ServiceWrapper) admitCredentialCopy(ctx context.Context, kind string) (string, string, error) {
+	r := s.Relay
+	var format string
+	switch kind {
+	case ClientSetupToken:
+		format = "Bearer token"
+	case ClientSetupClaude:
+		format = "Claude CLI command"
+	case ClientSetupJSON:
+		format = "MCP client configuration (JSON)"
+	default:
+		return "", "", fmt.Errorf("unknown client setup %q", kind)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.loaded {
+		return "", "", errSettingsNotLoaded
+	}
+	endpoint := r.endpointLocked()
+	request := settingsConfirmation("copy-credential", "Copy MCP relay credential",
+		"The clipboard will contain a credential. Anyone with it can use this relay as allowed by its policy.",
+		"Copy credential", globalPolicyScope(), map[string]string{"endpoint": endpoint, "format": format})
+	request.Stage = "credential"
+	if err := s.approveSettingsLocked(ctx, request); err != nil {
+		return "", "", err
+	}
+	if r.endpointLocked() != endpoint {
+		return "", "", errSettingsStale
+	}
+	return endpoint, r.cfg.Token, nil
 }
 
 // clientSetupJSON is the `mcpServers` document clients such as Claude Desktop read.
@@ -179,42 +216,24 @@ func clientSetupJSON(endpoint, token string) (string, error) {
 	return strings.TrimSuffix(out.String(), "\n"), nil
 }
 
-// update saves policy and immediately projects it over the discovered inventory.
-func (r *Relay) update(mutate func(*Config) error) error {
-	r.mu.Lock()
-	if !r.loaded {
-		r.mu.Unlock()
-		return errors.New("mcp relay is not initialised")
-	}
-	next := r.cfg.clone()
-	if err := mutate(&next); err != nil {
-		r.mu.Unlock()
-		return err
-	}
-	if err := next.Validate(); err != nil {
-		r.mu.Unlock()
-		return err
-	}
-	if err := r.save(next); err != nil {
-		r.mu.Unlock()
-		return err
-	}
-	r.cfg = next
-	r.configRevision++
-	r.authority.UpdatePolicy(next)
-	ready := r.inventoryReady
-	r.projectPolicyLocked(r.configRevision, false)
-	r.mu.Unlock()
-
-	if !ready {
-		r.resync()
-	}
-	r.emit(EventConfigChanged, "")
-	return nil
-}
-
-func (s *ServiceWrapper) SetEnabled(enabled bool) error {
-	if err := s.Relay.update(func(c *Config) error { c.Enabled = enabled; return nil }); err != nil {
+func (s *ServiceWrapper) SetEnabled(ctx context.Context, enabled bool) error {
+	err := s.updateSettings(ctx, func(before, next *Config) (actions.Confirmation, error) {
+		next.Enabled = enabled
+		if !enabled || before.Enabled {
+			return settingsWithoutConfirmation(nil)
+		}
+		defaultAccess := AccessAllowed
+		if next.BlockConnectionsByDefault {
+			defaultAccess = AccessBlocked
+		}
+		return settingsConfirmation("enable", "Enable MCP relay",
+			"Clients with the relay credential can use the tools and connections permitted by your policy.",
+			"Enable relay", globalPolicyScope(), map[string]string{
+				"port": strconv.Itoa(next.Port), "global preset": next.Global.Preset,
+				"connection default": defaultAccess,
+			}), nil
+	})
+	if err != nil {
 		return err
 	}
 	s.Relay.restartListener()
@@ -222,7 +241,11 @@ func (s *ServiceWrapper) SetEnabled(enabled bool) error {
 }
 
 func (s *ServiceWrapper) SetPort(port int) error {
-	if err := s.Relay.update(func(c *Config) error { c.Port = port; return nil }); err != nil {
+	err := s.updateSettings(context.Background(), func(_ *Config, next *Config) (actions.Confirmation, error) {
+		next.Port = port
+		return settingsWithoutConfirmation(nil)
+	})
+	if err != nil {
 		return err
 	}
 	s.Relay.restartListener()
@@ -234,64 +257,155 @@ func (s *ServiceWrapper) RotateToken() error {
 	if err != nil {
 		return fmt.Errorf("generate token: %w", err)
 	}
-	if err = s.Relay.update(func(c *Config) error { c.Token = string(token); return nil }); err != nil {
+	err = s.updateSettings(context.Background(), func(_ *Config, next *Config) (actions.Confirmation, error) {
+		next.Token = string(token)
+		return settingsWithoutConfirmation(nil)
+	})
+	if err != nil {
 		return err
 	}
 	s.Relay.restartListener()
 	return nil
 }
 
-func (s *ServiceWrapper) SetBlockConnectionsByDefault(block bool) error {
-	return s.Relay.update(func(c *Config) error { c.BlockConnectionsByDefault = block; return nil })
-}
-
-func (s *ServiceWrapper) SetPluginEnabled(pluginID string, enabled bool) error {
-	if pluginID == "" {
-		return errors.New("pluginID is required")
-	}
-	return s.Relay.update(func(c *Config) error {
-		if enabled {
-			delete(c.PluginEnabled, pluginID)
-		} else {
-			c.PluginEnabled[pluginID] = false
+func (s *ServiceWrapper) SetBlockConnectionsByDefault(ctx context.Context, block bool) error {
+	return s.updateSettings(ctx, func(before, next *Config) (actions.Confirmation, error) {
+		next.BlockConnectionsByDefault = block
+		if block || !before.BlockConnectionsByDefault {
+			return settingsWithoutConfirmation(nil)
 		}
-		return nil
+		return settingsConfirmation("connection-default", "Allow connections by default",
+			"Clients may use current and future connections that inherit the default. Explicitly blocked connections stay blocked.",
+			"Allow by default", globalPolicyScope(), map[string]string{
+				settingsScopeKey: "All connections that inherit access", settingsBeforeKey: AccessBlocked, settingsAfterKey: AccessAllowed,
+			}), nil
 	})
 }
 
-func (s *ServiceWrapper) SetToolOverride(scope Scope, mcpName string, override ToolOverride) error {
+func (s *ServiceWrapper) SetPluginEnabled(ctx context.Context, pluginID string, enabled bool) error {
+	if pluginID == "" {
+		return errors.New("pluginID is required")
+	}
+	return s.updateSettings(ctx, func(before, next *Config) (actions.Confirmation, error) {
+		if !enabled {
+			next.PluginEnabled[pluginID] = false
+			return settingsWithoutConfirmation(nil)
+		}
+		delete(next.PluginEnabled, pluginID)
+		if before.PluginOn(pluginID) {
+			return settingsWithoutConfirmation(nil)
+		}
+		return settingsConfirmation("plugin", "Enable plugin tools for MCP",
+			"Clients may use this plugin's tools as allowed by your relay policy.",
+			"Enable plugin tools", Scope{PluginID: pluginID, ConnectionID: ""}, map[string]string{}), nil
+	})
+}
+
+func (s *ServiceWrapper) SetToolOverride(ctx context.Context, scope Scope, mcpName string, override ToolOverride) error {
 	if mcpName == "" {
 		return errors.New("mcpName is required")
 	}
-	return s.Relay.update(func(c *Config) error { return c.SetToolOverride(scope, mcpName, override) })
+	// Do not retain caller-owned pointers in the staged policy.
+	if override.Enabled != nil {
+		override.Enabled = new(*override.Enabled)
+	}
+	if override.Confirm != nil {
+		override.Confirm = new(*override.Confirm)
+	}
+	return s.updateSettings(ctx, func(before, next *Config) (actions.Confirmation, error) {
+		if err := next.SetToolOverride(scope, mcpName, override); err != nil {
+			return settingsWithoutConfirmation(err)
+		}
+		old := scopedToolOverride(before, scope, mcpName)
+		if !overrideWidens(old.Enabled, override.Enabled, true) && !overrideWidens(old.Confirm, override.Confirm, false) {
+			return settingsWithoutConfirmation(nil)
+		}
+		details := map[string]string{
+			settingsScopeKey: scope.String(), "tool": mcpName,
+			"enabled before":      overrideSetting(old.Enabled, "enabled", "disabled"),
+			"enabled after":       overrideSetting(override.Enabled, "enabled", "disabled"),
+			"confirmation before": overrideSetting(old.Confirm, "ask", "do not ask"),
+			"confirmation after":  overrideSetting(override.Confirm, "ask", "do not ask"),
+		}
+		return settingsConfirmation("tool-override", "Change MCP tool permissions",
+			"This override can grant access or reduce confirmation. Mandatory confirmations still apply.",
+			"Allow override", scope, details), nil
+	})
 }
 
-func (s *ServiceWrapper) ApplyPreset(scope Scope, name string) error {
-	return s.Relay.update(func(c *Config) error { return c.ApplyPreset(scope, name) })
+func (s *ServiceWrapper) ApplyPreset(ctx context.Context, scope Scope, name string) error {
+	return s.updateSettings(ctx, func(before, next *Config) (actions.Confirmation, error) {
+		if err := next.ApplyPreset(scope, name); err != nil {
+			return settingsWithoutConfirmation(err)
+		}
+		if !presetWidens(before, next, scope) && !inheritanceRemovesRestriction(before, scope, name) {
+			return settingsWithoutConfirmation(nil)
+		}
+		details := map[string]string{
+			settingsScopeKey: scope.String(), settingsBeforeKey: currentPreset(before, scope), settingsAfterKey: currentPreset(next, scope),
+		}
+		if preset, ok := next.UserPresets[name]; ok {
+			details["enabled tools"] = strings.Join(preset.Tools, ", ")
+		}
+		return settingsConfirmation("apply-preset", "Change MCP tool preset",
+			"This preset can allow more tools now or through later global changes. Applying it clears enabled and disabled overrides in this scope.",
+			"Apply preset", scope, details), nil
+	})
 }
 
 // SaveUserPreset stores the tools that are enabled in the global scope right
 // now under name and applies it.
-func (s *ServiceWrapper) SaveUserPreset(name string) error {
-	return s.Relay.update(func(c *Config) error {
+func (s *ServiceWrapper) SaveUserPreset(ctx context.Context, name string) error {
+	return s.updateSettings(ctx, func(before, next *Config) (actions.Confirmation, error) {
 		enabled := make([]string, 0, len(s.Relay.catalog))
 		seen := map[string]bool{}
 		for _, tool := range s.Relay.catalog {
-			if tool.Status == StatusOK && c.GlobalEnabled(tool) && !seen[tool.MCPName] {
+			if tool.Status == StatusOK && before.GlobalEnabled(tool) && !seen[tool.MCPName] {
 				seen[tool.MCPName] = true
 				enabled = append(enabled, tool.MCPName)
 			}
 		}
-		return c.SaveUserPreset(name, enabled)
+		if err := next.SaveUserPreset(name, enabled); err != nil {
+			return settingsWithoutConfirmation(err)
+		}
+		if !savedPresetWidens(before, next, name) {
+			return settingsWithoutConfirmation(nil)
+		}
+		details := map[string]string{
+			"preset": name, "previous global preset": before.Global.Preset, "enabled tools": strings.Join(next.UserPresets[name].Tools, ", "),
+		}
+		if connections := presetConnections(before, name); len(connections) > 0 {
+			details["connections already using this preset"] = strings.Join(connections, ", ")
+		}
+		return settingsConfirmation("save-preset", "Save and apply MCP tool preset",
+			"The listed tools can be enabled globally and on any connection already using this saved preset.",
+			"Save and apply", globalPolicyScope(), details), nil
 	})
 }
 
-func (s *ServiceWrapper) DeleteUserPreset(name string) error {
-	return s.Relay.update(func(c *Config) error { return c.DeleteUserPreset(name) })
+func (s *ServiceWrapper) DeleteUserPreset(ctx context.Context, name string) error {
+	return s.updateSettings(ctx, func(_ *Config, next *Config) (actions.Confirmation, error) {
+		return settingsWithoutConfirmation(next.DeleteUserPreset(name))
+	})
 }
 
-func (s *ServiceWrapper) SetConnectionAccess(pluginID, connectionID, access string) error {
-	return s.Relay.update(func(c *Config) error { return c.SetConnectionAccess(pluginID, connectionID, access) })
+func (s *ServiceWrapper) SetConnectionAccess(ctx context.Context, pluginID, connectionID, access string) error {
+	return s.updateSettings(ctx, func(before, next *Config) (actions.Confirmation, error) {
+		if err := next.SetConnectionAccess(pluginID, connectionID, access); err != nil {
+			return settingsWithoutConfirmation(err)
+		}
+		old := before.connectionPolicy(pluginID, connectionID).Access
+		grant := access == AccessAllowed && old != AccessAllowed
+		unblock := old == AccessBlocked && access == AccessInherit
+		if !grant && !unblock {
+			return settingsWithoutConfirmation(nil)
+		}
+		scope := Scope{PluginID: pluginID, ConnectionID: connectionID}
+		details := map[string]string{settingsBeforeKey: accessLabel(old), settingsAfterKey: accessLabel(access)}
+		return settingsConfirmation("connection-access", "Allow MCP connection access",
+			"Clients may use tools permitted by your relay policy on this connection.",
+			"Allow access", scope, details), nil
+	})
 }
 
 func (s *ServiceWrapper) ListPresets() []PresetView {
@@ -305,7 +419,7 @@ func (s *ServiceWrapper) ListPresets() []PresetView {
 			continue
 		}
 		okTools++
-		if t.ReadOnly {
+		if t.agentPolicy().TrustedReadOnly() {
 			readOnly++
 		}
 	}
@@ -514,6 +628,8 @@ func toolView(cfg *Config, scope Scope, t ToolInfo) ToolView {
 	}
 
 	switch {
+	case t.agentPolicy().RequiresConfirmation(t.operationPolicy()):
+		view.ConfirmSource = confirmSourceRequired
 	case view.OverrideConfirm != nil:
 		view.ConfirmSource = "override"
 	case !scope.global() && cfg.Global.ToolOverrides[t.MCPName].Confirm != nil:
@@ -604,12 +720,4 @@ func (s *ServiceWrapper) ListConnectionPolicies() ([]ConnectionPolicyView, error
 		return out[i].ConnectionName < out[j].ConnectionName
 	})
 	return out, nil
-}
-
-func (s *ServiceWrapper) ListPendingConfirmations() []PendingConfirmation {
-	return s.Relay.ListPendingConfirmations()
-}
-
-func (s *ServiceWrapper) ResolveConfirmation(id string, approved bool) error {
-	return s.Relay.ResolveConfirmation(id, approved)
 }
