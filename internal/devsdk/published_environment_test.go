@@ -168,8 +168,8 @@ func TestPublishedVerificationNeverReportsTheDeclaredVersionWhenTheGraphSelectsA
 func TestPublishedVerificationMapsGoSumDiagnosticsFromRealGo(t *testing.T) {
 	t.Run("another module's go.mod checksum is missing while the SDK is only the requirer", func(t *testing.T) {
 		f := newFixture(t)
-		// go 1.16 asks Go for the full module graph: the SDK's own requirements
-		// (github.com/creack/pty and others) need go.mod checksums this go.sum lacks.
+		// Go 1.16 requests the full graph, but the fixture only records SDK sums.
+		// Which transitive dependency Go reports first is not part of the contract.
 		data, err := os.ReadFile(filepath.Join(f.consumer, "go.mod"))
 		require.NoError(t, err)
 		f.world.Write(f.consumer, "go.mod", strings.Replace(string(data), "go 1.27.0", "go 1.16", 1))
@@ -178,7 +178,7 @@ func TestPublishedVerificationMapsGoSumDiagnosticsFromRealGo(t *testing.T) {
 		require.Equal(t, devsdk.CodeDependencyUnavailable, typed.Code, "a missing entry of another module is not the SDK's missing checksum: %s", typed.Message)
 		require.Equal(t, 5, typed.Exit)
 		require.Contains(t, typed.Message, "missing go.sum entry for go.mod file")
-		require.Contains(t, typed.Message, "github.com/creack/pty@")
+		require.Regexp(t, `github\.com/omniviewdev/plugin-sdk@\S+ requires\s+\S+@\S+: missing go\.sum entry`, typed.Message)
 		require.Equal(t, devsdk.Identity{}, identity)
 	})
 }
