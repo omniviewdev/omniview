@@ -1,6 +1,6 @@
 import type { Cancellable } from '@omniviewdev/runtime/api';
 import type { GraphHistoryInfo } from '@omniviewdev/runtime/models';
-import type { HistoryHostV1, ResourceReference } from '@omniviewdev/runtime/ui/v1';
+import type { HistoryHostV1, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState } from 'react';

@@ -27,6 +27,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/ownservers"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
@@ -896,6 +897,11 @@ func errorResult(message string) *mcp.CallToolResult {
 // ---- tool calls ----
 
 func (r *Relay) handler(t ToolInfo) mcp.ToolHandler {
+	validateArguments := sdkaction.ValidateJSON
+	if t.BuiltIn || t.Group != "" || t.Resource != nil {
+		// Host resource envelopes keep their own budgets.
+		validateArguments = resourcev2.ValidateJSON
+	}
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		requestCtx := ctx
 		var sessionErr error
@@ -905,7 +911,9 @@ func (r *Relay) handler(t ToolInfo) mcp.ToolHandler {
 		}
 		args := map[string]any{}
 		if len(req.Params.Arguments) > 0 {
-			if err := rejectDuplicateFields(req.Params.Arguments); err != nil {
+			// Validate the wire bytes before decoding can replace malformed
+			// Unicode, or routing and remarshal can hide duplicate members.
+			if err := validateArguments(req.Params.Arguments); err != nil {
 				return nil, err
 			}
 			decoder := json.NewDecoder(bytes.NewReader(req.Params.Arguments))
@@ -915,10 +923,6 @@ func (r *Relay) handler(t ToolInfo) mcp.ToolHandler {
 			}
 			if args == nil {
 				return nil, errors.New("arguments must be a JSON object")
-			}
-			var trailing any
-			if err := decoder.Decode(&trailing); err != io.EOF {
-				return nil, errors.New("arguments must contain one JSON object")
 			}
 		}
 
@@ -1056,7 +1060,9 @@ func (r *Relay) handler(t ToolInfo) mcp.ToolHandler {
 				result, callErr = r.callHost(dispatchCtx, t, argsJSON)
 				return callErr
 			}
-			result, callErr = r.tools.CallTool(tools.WithGeneration(dispatchCtx, t.Generation), t.PluginID, connection, t.Name, argsJSON)
+			dispatchCtx = tools.WithGeneration(dispatchCtx, t.Generation)
+			dispatchCtx = tools.WithDescriptorDigest(dispatchCtx, t.descriptorDigest)
+			result, callErr = r.tools.CallTool(dispatchCtx, t.PluginID, connection, t.Name, argsJSON)
 			return callErr
 		})
 		if err != nil {
@@ -1255,59 +1261,6 @@ func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*
 		Content:           []mcp.Content{&mcp.TextContent{Text: string(text)}},
 		StructuredContent: payload,
 	}, nil
-}
-
-// rejectDuplicateFields checks the original argument document before removing
-// routing fields or remarshal can erase ambiguous object members.
-func rejectDuplicateFields(raw []byte) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	var value func() error
-	value = func() error {
-		token, err := decoder.Token()
-		if err != nil {
-			return err
-		}
-		delimiter, container := token.(json.Delim)
-		if !container {
-			return nil
-		}
-		switch delimiter {
-		case '{':
-			seen := map[string]bool{}
-			for decoder.More() {
-				key, err := decoder.Token()
-				if err != nil {
-					return err
-				}
-				name, ok := key.(string)
-				if !ok || seen[name] {
-					return errors.New("arguments contain duplicate object fields")
-				}
-				seen[name] = true
-				if err := value(); err != nil {
-					return err
-				}
-			}
-		case '[':
-			for decoder.More() {
-				if err := value(); err != nil {
-					return err
-				}
-			}
-		default:
-			return errors.New("arguments contain malformed JSON")
-		}
-		_, err = decoder.Token()
-		return err
-	}
-	if err := value(); err != nil {
-		return err
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return errors.New("arguments must contain one JSON object")
-	}
-	return nil
 }
 
 func (r *Relay) inventoryChanged() {

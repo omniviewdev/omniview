@@ -1,4 +1,4 @@
-import { parseAppError } from '@omniviewdev/runtime/ui/v1';
+import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import type { NoticesStore } from '../core/notices';
 import type { ActionFailure } from './core/model';
 import type { Operation } from './core/types';

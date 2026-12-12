@@ -160,6 +160,17 @@ func foldFacet(s string) string {
 	return fold(s)
 }
 
+func foldDocumentFacets(d *Document) (facets, facets) {
+	primary := foldContext(Context{d.Plugin, d.Connection, d.Kind, d.Namespace})
+	aliases := foldContext(d.Aliases)
+	for f := range aliases {
+		if aliases[f] == primary[f] {
+			aliases[f] = ""
+		}
+	}
+	return primary, aliases
+}
+
 type facetSpelling uint8
 
 const (
@@ -187,6 +198,20 @@ type entry struct {
 	navigationKind string
 }
 
+// CanIndexName reports whether the engine can retain this display name.
+func CanIndexName(name string) bool {
+	_, ok := normalizedName(name)
+	return ok
+}
+
+func normalizedName(name string) (string, bool) {
+	if len(name) > maxNameBytes || !utf8.ValidString(name) {
+		return "", false
+	}
+	name = fold(name)
+	return name, name != "" && len(name) <= maxNameBytes
+}
+
 func prepare(d Document, previous *entry) (entry, bool) {
 	var invalid entry
 	if d.ID == "" || len(d.Name) > maxNameBytes {
@@ -198,17 +223,16 @@ func prepare(d Document, previous *entry) (entry, bool) {
 	if previous != nil && previous.sourceName == d.Name {
 		name, terms, length = previous.name, previous.terms, previous.length
 	} else {
-		if !utf8.ValidString(d.Name) {
-			return invalid, false
-		}
-		name = fold(d.Name)
-		if name == "" || len(name) > maxNameBytes {
+		var ok bool
+		name, ok = normalizedName(d.Name)
+		if !ok {
 			return invalid, false
 		}
 		terms = tokenize(d.Name)
 		length = utf8.RuneCountInString(name)
 	}
 
+	primary, aliases := foldDocumentFacets(&d)
 	e := entry{
 		id:             d.ID,
 		stableKey:      d.StableKey,
@@ -216,18 +240,13 @@ func prepare(d Document, previous *entry) (entry, bool) {
 		name:           name,
 		terms:          terms,
 		length:         length,
-		primary:        foldContext(Context{d.Plugin, d.Connection, d.Kind, d.Namespace}),
-		aliases:        foldContext(d.Aliases),
+		primary:        primary,
+		aliases:        aliases,
 		signals:        d.Signals,
 		navigationKind: d.NavigationKind,
 	}
 	if e.stableKey == "" {
 		e.stableKey = d.ID
-	}
-	for f := range e.aliases {
-		if e.aliases[f] == e.primary[f] {
-			e.aliases[f] = ""
-		}
 	}
 	return e, true
 }

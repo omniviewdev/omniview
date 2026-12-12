@@ -369,7 +369,7 @@ func TestObservedSearchResolveRechecksExactIdentityRevokeResetAndExpiry(t *testi
 		_, err = service.ResolveObservedResource(t.Context(), hit.Handle)
 		require.Error(t, err)
 		hit = observe()
-		release, err := ctrl.fenceStoppedRoute("p1", target.Target.Route.Connection)
+		release, err := ctrl.fenceStoppedRoute(nil, "p1", target.Target.Route.Connection, nil)
 		require.NoError(t, err)
 		release()
 		require.Empty(t, searchObserved(t, service, "cart", ObservedResourceScope{}).Hits)

@@ -43,6 +43,8 @@ func sameTool(a, b ToolInfo) bool {
 		a.Generation == b.Generation &&
 		a.Group == b.Group &&
 		a.Host == b.Host &&
+		a.descriptorDigest == b.descriptorDigest &&
+		a.explicitConfirmation == b.explicitConfirmation &&
 		// Schemas are decoded JSON (maps, slices, scalars): plain data.
 		reflect.DeepEqual(a.InputSchema, b.InputSchema) &&
 		reflect.DeepEqual(a.OutputSchema, b.OutputSchema) &&

@@ -59,6 +59,10 @@ func checkPrivatePath(_ string, info os.FileInfo) error {
 	return nil
 }
 
+func checkPrivateHandle(_ *os.File, info os.FileInfo) error {
+	return checkPrivatePath("", info)
+}
+
 func replacePrivateFile(source, destination string) error {
 	return os.Rename(source, destination)
 }

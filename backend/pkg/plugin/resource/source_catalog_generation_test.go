@@ -52,7 +52,7 @@ func TestSourceCatalogAdmittedOncePerGeneration(t *testing.T) {
 	}, 5*time.Second, time.Millisecond)
 	require.Equal(t, initialCalls, calls.Load(), "frames must not re-fetch catalog")
 	unavailable.Store(false)
-	s.refresh()
+	require.NoError(t, s.refresh(testInvocationContext()))
 	second := sourceNextOpen(t, provider)
 	require.Equal(t, initialCalls+1, calls.Load(), "refresh must re-admit the catalog")
 	sourceSend(second.stream, sourceBoundary(resourcev2.EnumerationExhausted))

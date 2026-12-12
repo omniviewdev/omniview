@@ -1,5 +1,5 @@
 import { ResourceGlyph, type IconName } from '@omniviewdev/kit';
-import { connectionVisualKey } from '@omniviewdev/runtime/ui/v1';
+import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { Subject } from './subject';
 import styles from './TargetCell.module.css';
 

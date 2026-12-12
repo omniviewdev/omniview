@@ -16,6 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	internaltypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -30,8 +31,20 @@ type Provider = sdktools.Provider
 // PluginTools is the cached tool list of one running plugin.
 type PluginTools struct {
 	Meta       config.PluginMeta
-	Tools      []sdktools.Descriptor
+	Tools      []sdkaction.Descriptor
 	Generation uint64
+}
+
+type admittedTool struct {
+	descriptor sdkaction.Descriptor
+	digest     string
+	input      *sdkaction.Validator
+}
+
+type toolCatalog struct {
+	meta       config.PluginMeta
+	tools      []admittedTool
+	generation uint64
 }
 
 // Controller caches every running plugin's tools and dispatches calls.
@@ -60,7 +73,7 @@ func NewController(logger logging.Logger, boundary *invocation.Boundary) Control
 		logger:   logger.Named("ToolsController"),
 		boundary: boundary,
 		clients:  make(map[string]Provider),
-		cache:    make(map[string]PluginTools),
+		cache:    make(map[string]toolCatalog),
 	}
 }
 
@@ -72,11 +85,11 @@ type controller struct {
 
 	mu             sync.RWMutex
 	clients        map[string]Provider
-	cache          map[string]PluginTools
+	cache          map[string]toolCatalog
 	listeners      []func()
 	generations    map[string]*toolGeneration
 	nextGeneration uint64
-	delegator      func(context.Context, string, sdktools.Descriptor, string) ([]byte, func(), error)
+	delegator      func(context.Context, string, sdkaction.Descriptor, string) ([]byte, func(), error)
 }
 
 type toolGeneration struct {
@@ -91,7 +104,14 @@ func WithGeneration(ctx context.Context, generation uint64) context.Context {
 	return context.WithValue(ctx, expectedGenerationKey{}, generation)
 }
 
-func (c *controller) SetDelegator(fn func(context.Context, string, sdktools.Descriptor, string) ([]byte, func(), error)) {
+type expectedDescriptorDigestKey struct{}
+
+// WithDescriptorDigest pins dispatch to the tool declaration the caller approved.
+func WithDescriptorDigest(ctx context.Context, digest string) context.Context {
+	return context.WithValue(ctx, expectedDescriptorDigestKey{}, digest)
+}
+
+func (c *controller) SetDelegator(fn func(context.Context, string, sdkaction.Descriptor, string) ([]byte, func(), error)) {
 	c.mu.Lock()
 	c.delegator = fn
 	c.mu.Unlock()
@@ -120,7 +140,7 @@ func dispenseProvider(pluginID string, backend internaltypes.PluginBackend) (Pro
 		return nil, apperror.New(
 			apperror.TypePluginLoadFailed, http.StatusInternalServerError,
 			"Plugin type mismatch",
-			fmt.Sprintf("Expected tools.v2 Provider for plugin %s, got %T", pluginID, raw),
+			fmt.Sprintf("Expected tools.v%d Provider for plugin %s, got %T", sdktools.ContractVersion, pluginID, raw),
 		)
 	}
 	// The SDK's ListTools handshake negotiates the independent tools contract.
@@ -192,7 +212,7 @@ func (c *controller) OnPluginStart(
 	}
 
 	type discoveryResult struct {
-		descriptors []sdktools.Descriptor
+		descriptors []sdkaction.Descriptor
 		err         error
 	}
 	discovered := make(chan discoveryResult, 1)
@@ -200,7 +220,7 @@ func (c *controller) OnPluginStart(
 		descriptors, err := provider.ListTools(sdktypes.NewPluginContext(ctx, "mcp", nil, nil, nil))
 		discovered <- discoveryResult{descriptors, err}
 	}()
-	var descriptors []sdktools.Descriptor
+	var descriptors []sdkaction.Descriptor
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -212,29 +232,9 @@ func (c *controller) OnPluginStart(
 		logger.Errorw(ctx, "failed to list plugin tools", "errorClass", telemetryutil.ErrorClass(err))
 		return err
 	}
-	for _, descriptor := range descriptors {
-		if descriptor.ConnectionOwner == "" {
-			continue
-		}
-		if err := sdktools.ValidateDescriptor(descriptor); err != nil {
-			return err
-		}
-		declared := false
-		if meta.Requires != nil {
-			for _, requirement := range meta.Requires.Connections {
-				if requirement.Plugin == descriptor.ConnectionOwner {
-					declared = true
-					break
-				}
-			}
-		}
-		if !declared {
-			// The reason is the host's own, and it is why this plugin did not load: an AppError
-			// carries it to the plugin's page as made. A typed provider error would be taken for
-			// the plugin's sentence and worded by the gate (GRANT_DENIED is no class it shows).
-			return apperror.New(apperror.TypePluginLoadFailed, http.StatusForbidden, "Cross-plugin connection access is not permitted",
-				fmt.Sprintf("The tool %q names a connection owner that this plugin does not declare in requires.connections.", descriptor.Name))
-		}
+	tools, err := admitTools(meta, descriptors)
+	if err != nil {
+		return err
 	}
 
 	c.mu.Lock()
@@ -244,14 +244,53 @@ func (c *controller) OnPluginStart(
 		return context.Canceled
 	}
 	c.clients[pluginID] = provider
-	c.cache[pluginID] = PluginTools{Meta: meta, Tools: descriptors, Generation: generation.id}
+	c.cache[pluginID] = toolCatalog{meta: meta, tools: tools, generation: generation.id}
 	listeners := append([]func(){}, c.listeners...)
 	c.mu.Unlock()
 
-	logger.Infow(ctx, "registered plugin tools", "count", len(descriptors))
+	logger.Infow(ctx, "registered plugin tools", "count", len(tools))
 	committed = true
 	notify(listeners)
 	return nil
+}
+
+func admitTools(meta config.PluginMeta, descriptors []sdkaction.Descriptor) ([]admittedTool, error) {
+	if err := sdktools.ValidateCatalog(descriptors); err != nil {
+		return nil, err
+	}
+	out := make([]admittedTool, len(descriptors))
+	for i, descriptor := range descriptors {
+		if !declaresToolOwner(meta, descriptor.ConnectionOwner) {
+			// Keep the host's reason intact at the plugin page.
+			return nil, apperror.New(apperror.TypePluginLoadFailed, http.StatusForbidden, "Cross-plugin connection access is not permitted",
+				fmt.Sprintf("The tool %q names a connection owner that this plugin does not declare in requires.connections.", descriptor.ID))
+		}
+		descriptor = descriptor.Clone()
+		digest, err := sdkaction.DescriptorDigest(descriptor)
+		if err != nil {
+			return nil, err
+		}
+		input, err := sdkaction.CompileSchema(*descriptor.ParamsSchema)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = admittedTool{descriptor: descriptor, digest: digest, input: input}
+	}
+	return out, nil
+}
+
+func declaresToolOwner(meta config.PluginMeta, owner string) bool {
+	if owner == "" {
+		return true
+	}
+	if meta.Requires != nil {
+		for _, requirement := range meta.Requires.Connections {
+			if requirement.Plugin == owner {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
@@ -344,7 +383,14 @@ func (c *controller) ListAll() map[string]PluginTools {
 	defer c.mu.RUnlock()
 	out := make(map[string]PluginTools, len(c.cache))
 	for id, entry := range c.cache {
-		out[id] = PluginTools{Meta: entry.Meta, Tools: append([]sdktools.Descriptor(nil), entry.Tools...), Generation: entry.Generation}
+		var descriptors []sdkaction.Descriptor
+		if len(entry.tools) != 0 {
+			descriptors = make([]sdkaction.Descriptor, len(entry.tools))
+			for i, tool := range entry.tools {
+				descriptors[i] = tool.descriptor.Clone()
+			}
+		}
+		out[id] = PluginTools{Meta: entry.meta, Tools: descriptors, Generation: entry.generation}
 	}
 	return out
 }
@@ -407,14 +453,33 @@ func (c *controller) CallTool(
 	defer cancel()
 	ctx = callCtx
 
+	var selected *admittedTool
+	for i := range entry.tools {
+		if entry.tools[i].descriptor.ID == name {
+			selected = &entry.tools[i]
+			break
+		}
+	}
+	if selected == nil {
+		return nil, sdktools.ErrToolNotFound
+	}
+	if expected, pinned := ctx.Value(expectedDescriptorDigestKey{}).(string); pinned && expected != selected.digest {
+		return nil, resourcev2.NewError("RESET_REQUIRED", "Tool descriptor changed.")
+	}
+	descriptor := selected.descriptor
+	if !descriptor.AgentEligible() {
+		return nil, resourcev2.NewError("UNSUPPORTED", "The tool is not available for agent calls.")
+	}
+	borrowed := descriptor.ConnectionOwner != ""
+	if borrowed && (connection == nil || connection.ID == "" || delegator == nil) {
+		return nil, resourcev2.NewError("DELEGATION_NOT_ACTIVE", "The delegated tool call is not active.")
+	}
+	if err := selected.input.ValidateJSON(arguments); err != nil {
+		return nil, resourcev2.NewError("INVALID_REQUEST", "Tool arguments do not match the declared schema.")
+	}
+
 	var token []byte
-	for _, descriptor := range entry.Tools {
-		if descriptor.Name != name || descriptor.ConnectionOwner == "" {
-			continue
-		}
-		if connection == nil || connection.ID == "" || delegator == nil {
-			return nil, resourcev2.NewError("DELEGATION_NOT_ACTIVE", "The delegated tool call is not active.")
-		}
+	if borrowed {
 		var release func()
 		var err error
 		token, release, err = delegator(ctx, pluginID, descriptor, connection.ID)
@@ -423,7 +488,6 @@ func (c *controller) CallTool(
 		}
 		defer release()
 		connection = &sdktypes.Connection{ID: connection.ID}
-		break
 	}
 
 	var pluginCtx *sdktypes.PluginContext
@@ -435,7 +499,9 @@ func (c *controller) CallTool(
 		pluginCtx = sdktypes.NewPluginContext(ctx, "mcp", nil, nil, nil)
 	}
 
-	result, err := provider.CallTool(pluginCtx, sdktools.CallInput{Name: name, Arguments: arguments, Route: route, DelegationToken: token})
+	result, err := provider.CallTool(pluginCtx, sdktools.CallInput{
+		Name: name, Arguments: arguments, Route: route, DelegationToken: token, ExpectedDescriptorDigest: selected.digest,
+	})
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}

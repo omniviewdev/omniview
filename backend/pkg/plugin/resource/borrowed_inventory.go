@@ -41,7 +41,7 @@ func (c *controller) captureBorrowableStart(pluginID, connection string) (*plugi
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	state := c.plugins[pluginID]
-	if state == nil || state.provider == nil || state.ctx == nil || state.ctx.Err() != nil || state.sourceChanging[connection] {
+	if state == nil || state.provider == nil || state.ctx == nil || state.ctx.Err() != nil || state.sourceTransitioning(connection) {
 		return nil, 0, v2.NewError("OWNER_UNAVAILABLE", "The connection owner is unavailable.")
 	}
 	return state, state.connectionLifecycleEpoch[connection], nil
@@ -57,7 +57,7 @@ func (c *controller) checkBorrowableStartLocked(ctx context.Context, pluginID, c
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if state == nil || c.plugins[pluginID] != state || state.provider == nil || state.ctx == nil || state.ctx.Err() != nil || state.sourceChanging[connection] || state.connectionLifecycleEpoch[connection] != epoch {
+	if state == nil || c.plugins[pluginID] != state || state.provider == nil || state.ctx == nil || state.ctx.Err() != nil || state.sourceTransitioning(connection) || state.connectionLifecycleEpoch[connection] != epoch {
 		return v2.NewError("RESET_REQUIRED", "Connection generation changed during startup.")
 	}
 	return nil
@@ -73,5 +73,9 @@ func (c *controller) commitBorrowableStart(ctx context.Context, pluginID, connec
 		state.borrowableStarts = make(map[string]uint64)
 	}
 	state.borrowableStarts[connection] = state.sourceEpoch[connection]
+	// Publish both fences before releasing the route lock. A stopped answer
+	// already in flight must neither retire search evidence nor park its lane.
+	c.searchObservations.noteConnectionStarted(observedSearchRouteKey{pluginID, connection})
+	c.estateInventory.Load().connectionReady(pluginID, connection)
 	return nil
 }

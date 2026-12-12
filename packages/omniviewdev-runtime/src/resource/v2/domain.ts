@@ -1,6 +1,6 @@
 // Handwritten projection of plugin-sdk/pkg/resource/v2/domain.go.
 // Generated bindings are transport details, not public resource domain types.
-import type { ActionDescriptor, Schema } from './ancillary';
+import type { ActionDescriptor, ActionScalar, Schema } from '../../action/types';
 import type { AccessRoute, ResourceReference } from './reference';
 
 export type { AccessRoute, ResourceAddress, ResourceReference, ScopeEntry } from './reference';
@@ -11,12 +11,7 @@ export type QueryScope = readonly ScopeConstraint[];
 
 /** Exact scalar intent survives transport. Integers never pass through JS number. */
 export type Value =
-  | { kind: 'null' }
-  | { kind: 'bool'; value: boolean }
-  | { kind: 'string'; value: string }
-  | { kind: 'int64'; value: string }
-  | { kind: 'uint64'; value: string }
-  | { kind: 'double'; value: number }
+  | ActionScalar
   | { kind: 'timestamp'; value: string }
   | { kind: 'list'; value: readonly Value[] }
   | { kind: 'map'; value: { readonly [key: string]: Value } };
@@ -44,8 +39,8 @@ export interface Dimension { name: string; allowEmpty: boolean }
 // "sourceUpdates" describes source sessions; "mutationUpdate" is a native write.
 export type Operation = 'enumerate' | 'get' | 'nativeQuery' | 'sourceUpdates' | 'create' | 'mutationUpdate' | 'delete' | 'action';
 export interface ResourceCapability { operation: Operation; scope: QueryScope; guarantee?: string }
-/** Declared native query input; capability and source-page coverage remain independent. */
-export interface NativeQueryDescriptor { language: string; description?: string; inputSchema: Schema }
+/** Native query schema metadata for display. The host validates queries against exact bounds. */
+export interface NativeQueryDescriptor { language: string; description?: string; inputSchema: Schema<number> }
 export interface ResourceType {
   type: string;
   displayName: string;

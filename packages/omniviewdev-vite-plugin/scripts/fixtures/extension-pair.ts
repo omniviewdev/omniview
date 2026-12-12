@@ -17,7 +17,7 @@ export const PEER = 'fixture-y-peer';
 export const POINTS = '@fixture/owner-points';
 export const SDK = '@omniviewdev/runtime/ui/extensions/v1';
 /** The curated runtime entry that a view reads its own plugin's data through (A29): the host links it to a copy in which every plugin is the contributor. */
-export const RUNTIME = '@omniviewdev/runtime/ui/v1';
+export const RUNTIME = '@omniviewdev/runtime/ui/v2';
 /** The connection of the owner's process (`connections-process`, its north), which the owner's operator starts and which the contributor's own backend does not have. */
 export const OWNER_CONNECTION = 'north-57a082bd74';
 

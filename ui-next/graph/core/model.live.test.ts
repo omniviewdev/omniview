@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resourceKeyOf } from '@omniviewdev/runtime/ui/v1';
+import { resourceKeyOf } from '@omniviewdev/runtime/ui/v2';
 import { address, catalogOf, changePage, changes, connection, coverageResult, edge, info, neighbourhood, node, nodeChange, opened, PLUGIN, recording, scanned, settle, version, versions, world, type World } from '../testing';
 import { addressKeyOf } from '../route';
 import { CHANGES_PAGE, CHANGES_PAGES, HISTORY_PAGE, UPDATING_AFTER_MS, UPDATING_LEAST_MS } from './model';

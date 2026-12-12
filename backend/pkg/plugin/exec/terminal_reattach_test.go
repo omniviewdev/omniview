@@ -70,7 +70,7 @@ func (fx *terminalFixture) listed(window application.Window, key string) []termi
 	return got
 }
 
-func (fx *terminalFixture) retire(page *terminalPage) { fx.pages.set(page.client, false) }
+func (fx *terminalFixture) retire(page *terminalPage) { fx.pages.set(page.client, nil) }
 
 // detached waits until the key's one terminal is detached, which is what the retirement of its page does.
 func (fx *terminalFixture) detached(id string) {

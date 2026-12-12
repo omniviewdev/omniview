@@ -18,6 +18,11 @@ func cloneRecord(record sdk.Record) sdk.Record {
 		alert := *record.Alert
 		record.Alert = &alert
 	}
+	if record.Action != nil {
+		action := *record.Action
+		record.Action = &action
+	}
+	record.Data = cloneValuePointer(record.Data)
 	return record
 }
 
@@ -30,9 +35,12 @@ func cloneSource(source sdk.Source) sdk.Source {
 }
 
 func cloneChange(change sdk.Change) sdk.Change {
-	if change.Record != nil {
-		record := cloneRecord(*change.Record)
-		change.Record = &record
+	if change.Records != nil {
+		records := make([]sdk.Record, len(change.Records))
+		for i, record := range change.Records {
+			records[i] = cloneRecord(record)
+		}
+		change.Records = records
 	}
 	change.RemovedIDs = slices.Clone(change.RemovedIDs)
 	return change
@@ -89,12 +97,18 @@ func cloneActionRequest(request resourcev2.ActionRequest) resourcev2.ActionReque
 		request.TypeTarget = &target
 	}
 	if request.ExpectedDescriptor != nil {
-		descriptor := *request.ExpectedDescriptor
-		descriptor.ParamsSchema = cloneSchema(descriptor.ParamsSchema)
-		descriptor.OutputSchema = cloneSchema(descriptor.OutputSchema)
+		descriptor := request.ExpectedDescriptor.Clone()
 		request.ExpectedDescriptor = &descriptor
 	}
 	return request
+}
+
+func cloneValuePointer(value *resourcev2.Value) *resourcev2.Value {
+	if value == nil {
+		return nil
+	}
+	cloned := cloneValue(*value)
+	return &cloned
 }
 
 func cloneValue(value resourcev2.Value) resourcev2.Value {
@@ -113,36 +127,4 @@ func cloneValue(value resourcev2.Value) resourcev2.Value {
 		value.Map = values
 	}
 	return value
-}
-
-func cloneSchema(schema *resourcev2.Schema) *resourcev2.Schema {
-	if schema == nil {
-		return nil
-	}
-	return &resourcev2.Schema{
-		Properties: cloneSchemaProperties(schema.Properties),
-		Required:   slices.Clone(schema.Required),
-	}
-}
-
-func cloneSchemaProperties(properties map[string]resourcev2.SchemaProperty) map[string]resourcev2.SchemaProperty {
-	if properties == nil {
-		return nil
-	}
-	result := make(map[string]resourcev2.SchemaProperty, len(properties))
-	for key, property := range properties {
-		property.Enum = slices.Clone(property.Enum)
-		property.Required = slices.Clone(property.Required)
-		property.Properties = cloneSchemaProperties(property.Properties)
-		if property.Minimum != nil {
-			minimum := *property.Minimum
-			property.Minimum = &minimum
-		}
-		if property.Maximum != nil {
-			maximum := *property.Maximum
-			property.Maximum = &maximum
-		}
-		result[key] = property
-	}
-	return result
 }

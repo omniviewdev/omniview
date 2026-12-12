@@ -32,9 +32,6 @@ type resourceGroupOperation struct {
 	routeLane                    bool
 }
 
-// schemaDescription is the key of what a JSON schema says of the value it describes.
-const schemaDescription = "description"
-
 // resourceGroupOperations are the operations of the grouped tools, by group.
 //
 //nolint:goconst,exhaustruct // A table: each row names its operation as the catalog does and leaves unset the fields it does not use.
@@ -47,7 +44,7 @@ func resourceGroupOperations() []resourceGroupOperation {
 		{name: "create", group: "write", operation: "resource.Mutate", verb: "create"},
 		{name: "update", group: "write", operation: "resource.Mutate", verb: "update"},
 		{name: "delete", group: "write", operation: "resource.Mutate", verb: "delete"},
-		{name: "action", group: "action", operation: "resource.Action", selector: "action"},
+		{name: "action", group: "action", operation: opResourceAction, selector: "action"},
 		{name: "scope_values", group: "discover", operation: "resource.ScopeValues", readOnly: true, routeLane: true},
 		{name: "events", group: "telemetry", operation: opGetResourceEvents, readOnly: true, routeLane: true},
 		{name: "health", group: "telemetry", operation: opGetHealth, readOnly: true, routeLane: true},
@@ -103,7 +100,13 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 				"Start the selected connection if needed, then invoke the matching advertised operation. Resource references retain their catalog authority.",
 			Scope: ScopeConnection, ReadOnly: readOnly, Destructive: !readOnly,
 			Idempotent: readOnly, OpenWorld: true, Status: status, Group: group,
-			InputSchema: map[string]any{"type": "object", "properties": properties, "required": []string{"connection_id", "operation", "arguments"}, "oneOf": alternatives, "additionalProperties": false},
+			InputSchema: map[string]any{
+				schemaType:                 schemaObjectType,
+				schemaProperties:           properties,
+				schemaRequired:             []string{connectionIDArg, "operation", "arguments"},
+				schemaOneOf:                alternatives,
+				schemaAdditionalProperties: false,
+			},
 		})
 	}
 	return out
@@ -134,7 +137,7 @@ type resourceGroupArguments struct {
 
 func parseResourceGroupArguments(op resourceGroupOperation, raw []byte) (resourceGroupArguments, error) {
 	var request resourceGroupArguments
-	if err := rejectDuplicateFields(raw); err != nil {
+	if err := resourcev2.ValidateJSON(raw); err != nil {
 		return request, err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -198,6 +201,9 @@ func resolveResourceGroupTool(op resourceGroupOperation, pluginID, connectionID 
 		if tool.Status != StatusOK || tool.PluginID != pluginID || b == nil || b.PluginID != pluginID || b.Route.Connection != connectionID || b.Operation != op.operation || b.Verb != op.verb {
 			continue
 		}
+		if b.Operation == opResourceAction && !resourceActionEligible(b.ActionDescriptor) {
+			continue
+		}
 		if b.Types != nil {
 			if _, ok := b.Types[request.ResourceType]; !ok {
 				continue
@@ -230,7 +236,7 @@ func resolveResourceGroupTool(op resourceGroupOperation, pluginID, connectionID 
 		return ToolInfo{}, nil, err
 	}
 	if err := resolved.Validate(args); err != nil {
-		return ToolInfo{}, nil, fmt.Errorf("arguments do not match live resource schema: %w", err)
+		return ToolInfo{}, nil, errors.New("arguments do not match live resource schema")
 	}
 	encoded, err := json.Marshal(original)
 	if err != nil {
@@ -245,6 +251,8 @@ type resourceGroupDescriptor struct {
 	Description  string         `json:"description"`
 	ReadOnly     bool           `json:"read_only"`
 	Destructive  bool           `json:"destructive"`
+	Idempotent   bool           `json:"idempotent"`
+	OpenWorld    bool           `json:"open_world"`
 	ResourceType string         `json:"resource_type,omitempty"`
 	Operation    string         `json:"operation"`
 	Language     string         `json:"language,omitempty"`
@@ -262,13 +270,16 @@ func resourceGroupCatalogDescriptors(pluginID string, catalog []ToolInfo) []reso
 		if item.Status != StatusOK || item.PluginID != pluginID || b == nil || b.PluginID != pluginID {
 			continue
 		}
+		if b.Operation == opResourceAction && !resourceActionEligible(b.ActionDescriptor) {
+			continue
+		}
 		for _, op := range operations {
 			if b.Operation != op.operation || b.Verb != op.verb {
 				continue
 			}
 			descriptor := resourceGroupDescriptor{
 				Name: pluginID + "_resource_" + op.group, Title: item.Title, Description: item.Description,
-				ReadOnly: item.ReadOnly, Destructive: item.Destructive, ResourceType: b.Type,
+				ReadOnly: item.ReadOnly, Destructive: item.Destructive, Idempotent: item.Idempotent, OpenWorld: item.OpenWorld, ResourceType: b.Type,
 				Operation: op.name, Language: b.Language, Action: b.Action, InputSchema: item.InputSchema,
 			}
 			if b.Types == nil {

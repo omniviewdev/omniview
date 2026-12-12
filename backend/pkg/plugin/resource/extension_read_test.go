@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
@@ -149,15 +150,20 @@ func TestExtensionReadReusedWindowDoesNotInheritRetirementOrSupersession(t *test
 		defer close(resume)
 		var connected atomic.Bool
 		connected.Store(true)
+		window := &graphPageWindow{id: 1, client: "new"}
 		realm := invocation.NewWindowRealm(func(string) { retiring <- struct{}{}; <-resume },
-			invocation.WithPageSweep(func(client string) bool { return client == "new" && connected.Load() }, time.Second))
+			invocation.WithPageSweep(func(client string) application.Window {
+				if client == window.client && connected.Load() {
+					return window
+				}
+				return nil
+			}, time.Second))
 		s := NewExtensionReadService(nil, realm, nil, nil)
 		old := &graphPageWindow{id: 1, client: "old"}
 		oldScope, err := realm.AdmitWindow(old)
 		require.NoError(t, err)
 		<-retiring
 		time.Sleep(time.Minute) // Let the ID be reused while retirement still waits for the old owner.
-		window := &graphPageWindow{id: 1, client: "new"}
 		scope, err := realm.AdmitWindow(window)
 		require.NoError(t, err)
 		require.NotSame(t, oldScope, scope)

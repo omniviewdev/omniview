@@ -1,6 +1,6 @@
 import { parseInstant } from '@omniviewdev/kit';
 import type { ResourceAddress } from '@omniviewdev/runtime/models';
-import { sortedScope } from '@omniviewdev/runtime/ui/v1';
+import { sortedScope } from '@omniviewdev/runtime/ui/v2';
 import type { Json, Params } from '../shell/core/tabs/types';
 import { pageTitle } from './words';
 

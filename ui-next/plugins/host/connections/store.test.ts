@@ -1,4 +1,4 @@
-import type { AppError } from '@omniviewdev/runtime/ui/v1';
+import type { AppError } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ConnectionsApi, StartStatus, StateRecord } from './api';
 import { NAME_MAX } from '../connectionName';

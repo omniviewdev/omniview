@@ -37,7 +37,7 @@ import {
   type TabsStore,
   WEB_SETTINGS_CHORD,
 } from '../../shell';
-import { connectionVisualKey } from '@omniviewdev/runtime/ui/v1';
+import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { TabRoute } from '../../shell/core/tabs';
 import { openable } from '../contract/admit';
 import { readKeywords } from '../contract/sidebarKeywords';

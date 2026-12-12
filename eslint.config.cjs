@@ -788,4 +788,5 @@ module.exports = [
   },
   // Guards for the new trees: closed props, no static inline style, no old library, no run-time custom property writes.
   ...require('./packages/kit/eslint/config.cjs'),
+  ...require('./eslint.views.config.cjs'),
 ];

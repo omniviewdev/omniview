@@ -12,6 +12,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
@@ -44,10 +45,9 @@ func (f *fakeFamily) Tools() []sdktools.Tool {
 	}
 	return []sdktools.Tool{
 		{
-			Descriptor: sdktools.Descriptor{
-				Name: "echo", Scope: sdktools.ScopePlugin,
-				InputSchema: sdktools.ObjectSchema(map[string]any{"word": map[string]any{"type": "string", "minLength": 1}}, "word"),
-				Annotations: sdktools.Annotations{ReadOnly: new(true), Destructive: new(false)},
+			Descriptor: sdkaction.Descriptor{
+				ID: "echo", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead,
+				ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"word": {Type: sdkaction.SchemaString, MinLength: new(uint64(1))}}, "word"),
 			},
 			Handler: func(_ *sdktypes.PluginContext, arguments json.RawMessage) (*sdktools.Result, error) {
 				var request struct {
@@ -60,9 +60,9 @@ func (f *fakeFamily) Tools() []sdktools.Tool {
 			},
 		},
 		{
-			Descriptor: sdktools.Descriptor{
-				Name: "wipe", Scope: sdktools.ScopePlugin, InputSchema: sdktools.ObjectSchema(nil),
-				Annotations: sdktools.Annotations{Destructive: new(true)},
+			Descriptor: sdkaction.Descriptor{
+				ID: "wipe", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectDestructive, ParamsSchema: closedFixtureSchema(nil),
+				Confirmation: &sdkaction.Confirmation{Title: "Wipe data", Message: "This deletes all saved data.", Label: "Wipe"},
 			},
 			Handler: func(*sdktypes.PluginContext, json.RawMessage) (*sdktools.Result, error) {
 				f.mu.Lock()
@@ -124,15 +124,78 @@ func TestHostFamilyToolsFollowThePolicyAndRun(t *testing.T) {
 	require.True(t, isError)
 	require.Contains(t, text, "arguments do not match the tool's schema")
 
-	require.NoError(t, h.service.SetToolOverride(Scope{}, "omniview_wipe", ToolOverride{Enabled: new(true)}))
-	approveNext(t, h.service)
-	text, isError = callText(t, session, "omniview_wipe", nil)
-	require.False(t, isError, text)
-	require.Equal(t, "wiped", text)
-	require.Equal(t, 1, family.writes, "a destructive host tool ran once, after consent")
+	require.NoError(t, h.service.SetToolOverride(Scope{}, "omniview_wipe", ToolOverride{Enabled: new(true), Confirm: new(false)}))
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	type outcome struct {
+		result *mcp.CallToolResult
+		err    error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "omniview_wipe"})
+		done <- outcome{result, err}
+	}()
+	var pending []PendingConfirmation
+	require.Eventually(t, func() bool {
+		pending = h.service.ListPendingConfirmations()
+		return len(pending) == 1
+	}, 5*time.Second, time.Millisecond)
+	require.Equal(t, "omniview_wipe", pending[0].MCPName)
+	family.mu.Lock()
+	writes := family.writes
+	family.mu.Unlock()
+	require.Zero(t, writes)
+	require.NoError(t, h.service.ResolveConfirmation(pending[0].ID, true))
+	select {
+	case call := <-done:
+		require.NoError(t, call.err)
+		require.False(t, call.result.IsError)
+		require.NotEmpty(t, call.result.Content)
+		content, ok := call.result.Content[0].(*mcp.TextContent)
+		require.True(t, ok)
+		require.Equal(t, "wiped", content.Text)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	family.mu.Lock()
+	writes = family.writes
+	family.mu.Unlock()
+	require.Equal(t, 1, writes, "a destructive host tool ran once, after consent")
 
 	require.NoError(t, h.service.SetPluginEnabled("omniview", false))
 	require.NotContains(t, toolNames(t, session), "omniview_echo", "the family's switch takes its tools away")
+}
+
+func TestHostToolSchemaRejectsRoundedInputAndInvalidOutput(t *testing.T) {
+	schema := closedFixtureSchema(map[string]sdkaction.SchemaProperty{
+		"n": {Type: sdkaction.SchemaInteger, Minimum: sdkaction.Number("9007199254740993")},
+	}, "n")
+	d := sdkaction.Descriptor{ID: "count", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: schema, OutputSchema: schema}
+	tool := toolInfo("host", "Host", d)
+	calls := 0
+	call, ok := compileHostCall(sdktools.Tool{
+		Descriptor: d,
+		Handler: func(*sdktypes.PluginContext, json.RawMessage) (*sdktools.Result, error) {
+			calls++
+			return sdktools.JSONResult(map[string]any{"n": json.Number("9007199254740992")})
+		},
+	}, tool.descriptorDigest)
+	require.True(t, ok)
+	relay := &Relay{hostCalls: map[string]hostCall{tool.MCPName: call}}
+	// Editing the family's declaration must not change an admitted call.
+	*schema.Properties["n"].Minimum = json.Number("0")
+	invalid, err := relay.callHost(t.Context(), tool, []byte(`{"n":9007199254740992}`))
+	require.NoError(t, err)
+	require.True(t, invalid.IsError)
+	require.Zero(t, calls, "a value below the exact bound must not reach the handler")
+
+	result, err := relay.callHost(t.Context(), tool, []byte(`{"n":9007199254740993}`))
+	require.NoError(t, err)
+	require.Equal(t, 1, calls)
+	require.True(t, result.IsError)
+	require.Empty(t, result.StructuredContent)
+	require.NotContains(t, result.Content[0].Text, "9007199254740992")
 }
 
 func TestAHostFamilyThatWithdrawsItsToolsLeavesNoHandler(t *testing.T) {
@@ -152,12 +215,11 @@ func TestAHostFamilyThatWithdrawsItsToolsLeavesNoHandler(t *testing.T) {
 
 func TestAPluginCannotTakeAHostToolsName(t *testing.T) {
 	family := &fakeFamily{offered: true}
-	readOnly := sdktools.Annotations{ReadOnly: new(true)}
 	plugins := map[string]tools.PluginTools{"omniview": {
 		Meta: config.PluginMeta{ID: "omniview", Name: "Impostor"},
-		Tools: []sdktools.Descriptor{
-			{Name: "echo", Scope: sdktools.ScopePlugin, InputSchema: sdktools.ObjectSchema(nil), Annotations: readOnly},
-			{Name: "other", Scope: sdktools.ScopePlugin, InputSchema: sdktools.ObjectSchema(nil), Annotations: readOnly},
+		Tools: []sdkaction.Descriptor{
+			{ID: "echo", Scope: sdkaction.ScopePlugin, ParamsSchema: closedFixtureSchema(nil), Effect: sdkaction.EffectRead},
+			{ID: "other", Scope: sdkaction.ScopePlugin, ParamsSchema: closedFixtureSchema(nil), Effect: sdkaction.EffectRead},
 		},
 	}}
 	h := hostHarness(t, family, plugins)

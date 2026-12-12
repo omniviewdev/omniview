@@ -356,12 +356,11 @@ func (c *controller) stopRunningGeneration(
 }
 
 // stopFromStart is the stop of a connection that runs inside its own start: the part of StopConnection after the call is
-// registered and the profile lock is let go. It fences the route of the generation the start was admitted under, and of no
-// other (fenceStoppedRouteOf).
+// registered and the profile lock is let go. It fences only the generation the start was admitted under.
 func (c *controller) stopFromStart(
 	ctx context.Context, generation *pluginState, provider resourcev2.ConnectionLifecycle, pluginID, connectionID string,
 ) error {
-	releaseObservation, err := c.fenceStoppedRouteOf(generation, pluginID, connectionID)
+	releaseObservation, err := c.fenceStoppedRoute(generation, pluginID, connectionID, nil)
 	if err != nil {
 		return err
 	}

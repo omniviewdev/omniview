@@ -59,7 +59,7 @@ const alias = [
   { find: '#corpus', replacement: corpus },
   { find: '@omniviewdev/kit/styles.css', replacement: path.join(kitDist, 'styles.css') },
   { find: /^@omniviewdev\/kit$/, replacement: path.join(kitDist, 'index.js') },
-  { find: /^@omniviewdev\/runtime\/ui\/v1$/, replacement: path.join(here, 'source.ts') },
+  { find: /^@omniviewdev\/runtime\/ui\/v2$/, replacement: path.join(here, 'source.ts') },
   { find: /^@omniviewdev\/runtime$/, replacement: path.join(runtime, 'index.ts') },
   { find: /^@wailsio\/runtime$/, replacement: path.join(host, 'ui/wails-runtime.mock.mjs') },
   ...Object.entries({ api: 'api', models: 'models', runtime: 'runtime', 'ui/extensions/v1': 'ui/extensions/v1', 'internal/extensions-v1': 'ui/extensions/wire' }).map(([specifier, source]) => ({

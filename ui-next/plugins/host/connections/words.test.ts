@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v1';
+import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 import { NAME_MAX } from '../connectionName';
 import type { ConnectionBusy, ConnectionState, HostConnection } from './types';

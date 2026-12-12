@@ -1,4 +1,4 @@
-import { parseAppError } from '@omniviewdev/runtime/ui/v1';
+import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { line } from '../../../shell/core/notices/text';
 import type { PluginSource } from '../contributions';
 import type { ExtensionAuthority } from '../extensionAuthority';

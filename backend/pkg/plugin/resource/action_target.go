@@ -22,3 +22,12 @@ func actionIdentity(request resourcev2.ActionRequest) (string, string) {
 	}
 	return request.Reference.Address.Authority, request.Reference.Address.Provider
 }
+
+func validateHostActionRequest(request resourcev2.ActionRequest) error {
+	// Only the host may assign the SDK's execution identity. No host action
+	// lane registers remotely cancellable runs yet.
+	if request.OperationID != "" {
+		return resourcev2.NewError("INVALID_REQUEST", "Action operation IDs are reserved for the host.")
+	}
+	return resourcev2.ValidateActionRequest(request)
+}

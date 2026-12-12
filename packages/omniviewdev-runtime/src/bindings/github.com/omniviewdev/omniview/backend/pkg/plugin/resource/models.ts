@@ -25,13 +25,16 @@ import * as query$0 from "./query/models.js";
 import * as resourcecatalog$0 from "../../resourcecatalog/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as action$0 from "../../../../../plugin-sdk/pkg/action/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as resourcev2$0 from "../../../../../plugin-sdk/pkg/resource/v2/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as types$0 from "../../../../../plugin-sdk/pkg/types/models.js";
 
 export class ActionEventDTO {
-    "type": string;
+    "type": action$0.EventType;
     "data"?: resourcev2$0.Value | null;
     "error"?: apperror$0.AppError | null;
     "activity"?: resourcev2$0.ActivityPresentation | null;
@@ -39,7 +42,7 @@ export class ActionEventDTO {
     /** Creates a new ActionEventDTO instance. */
     constructor($$source: Partial<ActionEventDTO> = {}) {
         if (!("type" in $$source)) {
-            this["type"] = "";
+            this["type"] = action$0.EventType.$zero;
         }
 
         Object.assign(this, $$source);
@@ -3680,6 +3683,17 @@ export class ObservedResourceSearchResult {
     "limited": boolean;
     "nameWordCount": number;
 
+    /**
+     * Incomplete means query work or evidence changes prevented a complete ranking.
+     */
+    "incomplete": boolean;
+
+    /**
+     * CoverageLimited means an observation or acquisition is known to be
+     * partial. False does not certify coverage of the whole estate.
+     */
+    "coverageLimited": boolean;
+
     /** Creates a new ObservedResourceSearchResult instance. */
     constructor($$source: Partial<ObservedResourceSearchResult> = {}) {
         if (!("hits" in $$source)) {
@@ -3690,6 +3704,12 @@ export class ObservedResourceSearchResult {
         }
         if (!("nameWordCount" in $$source)) {
             this["nameWordCount"] = 0;
+        }
+        if (!("incomplete" in $$source)) {
+            this["incomplete"] = false;
+        }
+        if (!("coverageLimited" in $$source)) {
+            this["coverageLimited"] = false;
         }
 
         Object.assign(this, $$source);

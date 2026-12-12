@@ -1,4 +1,4 @@
-import type { AppError } from '@omniviewdev/runtime/ui/v1';
+import type { AppError } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 import type { ActivityRecordLike, ActivitySeverity, SourceResolver } from '../../shell/panel/activity';
 import type { ContributionV1 } from '../contract/v1';

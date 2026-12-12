@@ -1,5 +1,5 @@
 import { Icon, ResourceGlyph, isIconName, type IconName, type KindTileTone } from '@omniviewdev/kit';
-import { useWatchedVisual } from '@omniviewdev/runtime/ui/v1';
+import { useWatchedVisual } from '@omniviewdev/runtime/ui/v2';
 import { useMemo } from 'react';
 import type { VisualSubject } from './core/tabs';
 

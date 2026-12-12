@@ -1,5 +1,5 @@
 import { ConfirmDialog, KindTile, ListRows, Stack, Status, Text } from '@omniviewdev/kit';
-import { parseAppError, type AppError, type ResourceReference } from '@omniviewdev/runtime/ui/v1';
+import { parseAppError, type AppError, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { getConnectionReadinessGeneration } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import { executeResourceDelete, MAX_RESOURCE_DELETE_TARGETS, resourceDeleteAddressKey, type ResourceDeleteOutcome } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';

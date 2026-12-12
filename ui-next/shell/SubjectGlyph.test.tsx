@@ -1,5 +1,5 @@
 import { VisualSourceProvider } from '@omniviewdev/kit';
-import type * as Runtime from '@omniviewdev/runtime/ui/v1';
+import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SessionGlyph, SubjectGlyph } from './SubjectGlyph';
@@ -8,7 +8,7 @@ import { fakeVisuals } from './testingVisuals';
 // The glyph of what a tab, a card or a row is about: the tool's or the page's glyph, and the resource as the window's visual store has it. The store is the backend's; here it is invented, by key.
 
 const watched = vi.hoisted(() => vi.fn<(key?: string) => void>());
-vi.mock('@omniviewdev/runtime/ui/v1', async (importOriginal) => ({ ...(await importOriginal<typeof Runtime>()), useWatchedVisual: watched }));
+vi.mock('@omniviewdev/runtime/ui/v2', async (importOriginal) => ({ ...(await importOriginal<typeof Runtime>()), useWatchedVisual: watched }));
 
 afterEach(() => {
   cleanup();

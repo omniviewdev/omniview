@@ -26,23 +26,16 @@ const undeclaredByTheManifest = "resource"
 // A plugin whose manifest does not declare the capability is spoken to as it was before the host could bind one. The
 // child writes down every call it receives, to a service it serves and to one it does not, so that what the host asked of
 // it while it loaded is the host's own detection of what it advertises and nothing more: one request of its lifecycle
-// and, when it has none, one probe of each service it may serve.
+// and, when it has none, a probe of the optional settings service.
 func TestAPluginWhoseManifestDoesNotDeclareTheCapabilityIsSpokenToAsBefore(t *testing.T) {
 	const capabilities = "/omniview.sdk.lifecycle.v1.PluginLifecycle/GetCapabilities"
-	probes := []string{
-		"/omniview.sdk.settings.v1.SettingsPlugin/ListSettings",
-		"/com.omniview.pluginsdk.ResourcePlugin/GetResourceGroups",
-		"/com.omniview.pluginsdk.ExecPlugin/GetSupportedResources",
-		"/com.omniview.pluginsdk.NetworkerPlugin/GetSupportedPortForwardTargets",
-		"/com.omniview.pluginsdk.LogPlugin/GetSupportedResources",
-		"/com.omniview.pluginsdk.MetricPlugin/GetSupportedResources",
-	}
+	const settings = "/omniview.sdk.settings.v1.SettingsPlugin/ListSettings"
 	for _, test := range []struct {
 		name, mode string
 		asked      []string
 	}{
 		{"a plugin with a lifecycle", credentialModePlain, []string{capabilities}},
-		{"a plugin with no lifecycle", credentialModeNoLifecycle, append([]string{capabilities}, probes...)},
+		{"a plugin with no lifecycle", credentialModeNoLifecycle, []string{capabilities, settings}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			pm, _, _ := newCredentialBindManager(t)
@@ -53,7 +46,7 @@ func TestAPluginWhoseManifestDoesNotDeclareTheCapabilityIsSpokenToAsBefore(t *te
 			t.Cleanup(func() { _ = pm.UnloadPlugin(credentialPluginID) })
 
 			require.NoError(t, err)
-			require.Equal(t, test.asked, credentialHeardBy(t, pids), "the host asked what it has always asked of a plugin, once")
+			require.Equal(t, test.asked, credentialHeardBy(t, pids), "the host only asked about current capabilities")
 			watches := made()
 			require.Len(t, watches, 1)
 			require.Equal(t, credentialCounts{}, watches[0].counts(), "the host held no client of the capability")

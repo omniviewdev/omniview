@@ -9,20 +9,23 @@ import (
 	"github.com/stretchr/testify/require"
 
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
+	toolspb "github.com/omniviewdev/plugin-sdk/proto/v1/tools"
 )
 
 type fakeProvider struct {
-	descriptors []sdktools.Descriptor
+	descriptors []sdkaction.Descriptor
 	listErr     error
 	listStarted chan struct{}
 	listRelease chan struct{}
 	callHook    func(*sdktypes.PluginContext, sdktools.CallInput)
 }
 
-func (f *fakeProvider) ListTools(*sdktypes.PluginContext) ([]sdktools.Descriptor, error) {
+func (f *fakeProvider) ListTools(*sdktypes.PluginContext) ([]sdkaction.Descriptor, error) {
 	if f.listStarted != nil {
 		close(f.listStarted)
 		<-f.listRelease
@@ -59,14 +62,17 @@ func TestControllerCachesToolsAndNotifies(t *testing.T) {
 	changes := 0
 	ctrl.OnChange(func() { changes++ })
 
-	provider := &fakeProvider{descriptors: []sdktools.Descriptor{{Name: "ping", Scope: sdktools.ScopePlugin}}}
+	provider := &fakeProvider{descriptors: []sdkaction.Descriptor{{
+		ID: "ping", Label: "Ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead,
+		ParamsSchema: sdkaction.Schema{AdditionalProperties: new(false)}.Ptr(),
+	}}}
 	meta := config.PluginMeta{ID: "alpha", Name: "Alpha"}
 	require.NoError(t, ctrl.OnPluginStart("alpha", meta, &fakeBackend{provider: provider, version: 1}))
 
 	all := ctrl.ListAll()
 	require.Len(t, all, 1)
 	require.Equal(t, "Alpha", all["alpha"].Meta.Name)
-	require.Equal(t, "ping", all["alpha"].Tools[0].Name)
+	require.Equal(t, "ping", all["alpha"].Tools[0].ID)
 	require.True(t, ctrl.HasPlugin("alpha"))
 	require.Equal(t, 1, changes)
 
@@ -78,6 +84,40 @@ func TestControllerCachesToolsAndNotifies(t *testing.T) {
 	// Stopping an unknown plugin does not notify.
 	require.NoError(t, ctrl.OnPluginShutdown("alpha", meta))
 	require.Equal(t, 2, changes)
+}
+
+func TestControllerRejectsInvalidToolCatalog(t *testing.T) {
+	valid := sdkaction.Descriptor{
+		ID: "ping", Label: "Ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead,
+		ParamsSchema: sdkaction.Schema{AdditionalProperties: new(false)}.Ptr(),
+	}
+	missingEffect := valid
+	missingEffect.Effect = ""
+	missingSchema := valid
+	missingSchema.ParamsSchema = nil
+	for _, tc := range []struct {
+		name        string
+		descriptors []sdkaction.Descriptor
+		wantLimit   bool
+	}{
+		{name: "missing effect", descriptors: []sdkaction.Descriptor{missingEffect}},
+		{name: "missing tool schema", descriptors: []sdkaction.Descriptor{missingSchema}},
+		{name: "duplicate ID", descriptors: []sdkaction.Descriptor{valid, valid}},
+		// Report the count limit before inspecting the intentionally invalid entries.
+		{name: "over count limit", descriptors: make([]sdkaction.Descriptor, toolspb.MaxCatalogDescriptors+1), wantLimit: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := NewController(logging.NewNop(), nil)
+			meta := config.PluginMeta{ID: "alpha"}
+			backend := &fakeBackend{provider: &fakeProvider{descriptors: tc.descriptors}, version: 1}
+			err := ctrl.OnPluginStart("alpha", meta, backend)
+			require.Error(t, err)
+			if tc.wantLimit {
+				require.ErrorIs(t, err, sdkaction.ErrLimit)
+			}
+			require.Empty(t, ctrl.ListAll())
+		})
+	}
 }
 
 func TestControllerStartFailsOnListError(t *testing.T) {
@@ -104,17 +144,21 @@ func TestBorrowedToolUsesTokenAndIDOnlyConnection(t *testing.T) {
 	token := []byte("01234567890123456789012345678901")
 	released := false
 	ctrl.(interface {
-		SetDelegator(func(context.Context, string, sdktools.Descriptor, string) ([]byte, func(), error))
-	}).SetDelegator(func(_ context.Context, consumer string, descriptor sdktools.Descriptor, id string) ([]byte, func(), error) {
+		SetDelegator(func(context.Context, string, sdkaction.Descriptor, string) ([]byte, func(), error))
+	}).SetDelegator(func(_ context.Context, consumer string, descriptor sdkaction.Descriptor, id string) ([]byte, func(), error) {
 		require.Equal(t, "flux", consumer)
 		require.Equal(t, "kubernetes", descriptor.ConnectionOwner)
 		require.Equal(t, "cluster", id)
 		return token, func() { released = true }, nil
 	})
-	provider := &fakeProvider{descriptors: []sdktools.Descriptor{{
-		Name: "status", Scope: sdktools.ScopeConnection, ConnectionOwner: "kubernetes",
-		InputSchema: sdktools.ObjectSchema(nil),
-	}}, callHook: func(ctx *sdktypes.PluginContext, input sdktools.CallInput) {
+	descriptor := sdkaction.Descriptor{
+		ID: "status", Label: "Status", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead,
+		ConnectionOwner: "kubernetes", ParamsSchema: sdkaction.Schema{AdditionalProperties: new(false)}.Ptr(),
+	}
+	digest, err := sdkaction.DescriptorDigest(descriptor)
+	require.NoError(t, err)
+	provider := &fakeProvider{descriptors: []sdkaction.Descriptor{descriptor}, callHook: func(ctx *sdktypes.PluginContext, input sdktools.CallInput) {
+		require.Equal(t, digest, input.ExpectedDescriptorDigest)
 		require.Equal(t, token, input.DelegationToken)
 		require.Equal(t, "cluster", ctx.Connection.ID)
 		require.Empty(t, ctx.Connection.Data)
@@ -124,11 +168,65 @@ func TestBorrowedToolUsesTokenAndIDOnlyConnection(t *testing.T) {
 		Plugin: "kubernetes", Operations: []string{"catalog"}, ResourceTypes: []string{"flux/*"},
 	}}}}
 	require.NoError(t, ctrl.OnPluginStart("flux", meta, &fakeBackend{provider: provider}))
-	_, err := ctrl.CallTool(context.Background(), "flux", &sdktypes.Connection{
+	_, err = ctrl.CallTool(context.Background(), "flux", &sdktypes.Connection{
 		ID: "cluster", Name: "private", Data: map[string]any{"credential": "sentinel"},
-	}, "status", nil)
+	}, "status", []byte(`{}`))
 	require.NoError(t, err)
 	require.True(t, released)
+}
+
+func TestControllerFencesCachedToolDescriptor(t *testing.T) {
+	ctrl := NewController(logging.NewNop(), nil)
+	descriptor := sdkaction.Descriptor{
+		ID: "ping", Label: "Ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead,
+		ParamsSchema: sdkaction.Schema{AdditionalProperties: new(false)}.Ptr(),
+	}
+	digest, err := sdkaction.DescriptorDigest(descriptor)
+	require.NoError(t, err)
+	previous := descriptor
+	previous.Label = "Previous label"
+	staleDigest, err := sdkaction.DescriptorDigest(previous)
+	require.NoError(t, err)
+	calls := 0
+	provider := &fakeProvider{
+		descriptors: []sdkaction.Descriptor{descriptor},
+		callHook: func(_ *sdktypes.PluginContext, input sdktools.CallInput) {
+			calls++
+			require.Equal(t, digest, input.ExpectedDescriptorDigest)
+		},
+	}
+	meta := config.PluginMeta{ID: "alpha"}
+	require.NoError(t, ctrl.OnPluginStart("alpha", meta, &fakeBackend{provider: provider, version: 1}))
+
+	// Neither the provider nor catalog consumers own the admitted schema.
+	*provider.descriptors[0].ParamsSchema.AdditionalProperties = true
+	*ctrl.ListAll()["alpha"].Tools[0].ParamsSchema.AdditionalProperties = true
+	ctx := context.Background()
+	_, err = ctrl.CallTool(WithDescriptorDigest(ctx, staleDigest), "alpha", nil, "ping", []byte(`{}`))
+	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
+	approved := WithDescriptorDigest(ctx, digest)
+	_, err = ctrl.CallTool(approved, "alpha", nil, "ping", []byte(`{"extra":"private argument"}`))
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+	require.NotContains(t, err.Error(), "private argument")
+	require.Zero(t, calls)
+
+	_, err = ctrl.CallTool(approved, "alpha", nil, "ping", []byte(`{}`))
+	require.NoError(t, err)
+	require.Equal(t, 1, calls)
+}
+
+func TestControllerDoesNotDispatchToolExcludedFromAgents(t *testing.T) {
+	ctrl := NewController(logging.NewNop(), nil)
+	provider := &fakeProvider{descriptors: []sdkaction.Descriptor{{
+		ID: "secret", Label: "Read secret", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead,
+		ParamsSchema: sdkaction.Schema{AdditionalProperties: new(false)}.Ptr(),
+		Presentation: &sdkaction.Presentation{Agent: new(false)},
+	}}, callHook: func(*sdktypes.PluginContext, sdktools.CallInput) {
+		t.Fatal("agent-excluded tool reached the provider")
+	}}
+	require.NoError(t, ctrl.OnPluginStart("alpha", config.PluginMeta{ID: "alpha"}, &fakeBackend{provider: provider, version: 1}))
+	_, err := ctrl.CallTool(context.Background(), "alpha", nil, "secret", []byte(`{}`))
+	require.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(err))
 }
 
 func TestFailedReplacementRetiresOldTools(t *testing.T) {

@@ -1,13 +1,16 @@
 package resource
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 
-	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func TestHostReadWrapperJSONAdmission(t *testing.T) {
@@ -77,6 +80,117 @@ func TestResolveReferenceJSONRejectsAmbiguousInput(t *testing.T) {
 			err := json.Unmarshal([]byte(raw), &decoded)
 			require.Error(t, err)
 			assert.Equal(t, "INVALID_REQUEST", resource.ErrorCode(err))
+		})
+	}
+}
+
+func TestGetActionsWrapperReturnsLosslessCatalogJSON(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	var descriptors []sdkaction.Descriptor
+	registerActionTestPlugin(ctrl, "p1", &mockProvider{
+		GetActionsFunc: func(context.Context, resource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+			return descriptors, nil
+		},
+	})
+	wrapper := &ServiceWrapper{Ctrl: ctrl}
+	ctx := testInvocationContext()
+	route := resource.AccessRoute{Connection: "conn-1"}
+	encoded, err := wrapper.GetActions(ctx, "p1", route, "pods")
+	require.NoError(t, err)
+	require.Equal(t, "null", encoded)
+	descriptors = []sdkaction.Descriptor{}
+	encoded, err = wrapper.GetActions(ctx, "p1", route, "pods")
+	require.NoError(t, err)
+	require.Equal(t, "[]", encoded)
+
+	const minimum = "9007199254740993"
+	descriptors = []sdkaction.Descriptor{{
+		ID: "inspect", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead,
+		ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{
+			"revision": {Type: sdkaction.SchemaInteger, Minimum: sdkaction.Number(minimum)},
+		}},
+	}}
+	encoded, err = wrapper.GetActions(ctx, "p1", route, "pods")
+	require.NoError(t, err)
+	var decoded []sdkaction.Descriptor
+	require.NoError(t, json.Unmarshal([]byte(encoded), &decoded))
+	require.Len(t, decoded, 1)
+	require.NotNil(t, decoded[0].ParamsSchema)
+	bound := decoded[0].ParamsSchema.Properties["revision"].Minimum
+	require.NotNil(t, bound)
+	require.Equal(t, minimum, bound.String())
+
+	descriptors[0].Effect = ""
+	encoded, err = wrapper.GetActions(ctx, "p1", route, "pods")
+	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
+	require.Empty(t, encoded)
+}
+
+func TestGetActionsWrapperRejectsOverdeepCatalogJSON(t *testing.T) {
+	item := sdkaction.SchemaProperty{Type: sdkaction.SchemaString}
+	for range resource.MaxValueDepth {
+		item = sdkaction.SchemaProperty{Type: sdkaction.SchemaArray, Items: new(item)}
+	}
+	catalog := []sdkaction.Descriptor{{
+		ID: "inspect", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead,
+		ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"nested": item}},
+	}}
+	ctrl, _ := newTestControllerWithEmitter(t)
+	registerActionTestPlugin(ctrl, "p1", &mockProvider{
+		GetActionsFunc: func(context.Context, resource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+			return catalog, nil
+		},
+	})
+	ctx := testInvocationContext()
+	route := resource.AccessRoute{Connection: "conn-1"}
+	_, err := ctrl.GetActions(ctx, "p1", route, "pods")
+	require.NoError(t, err, "fixture must pass typed catalog admission")
+
+	encoded, err := (&ServiceWrapper{Ctrl: ctrl}).GetActions(ctx, "p1", route, "pods")
+	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
+	require.Empty(t, encoded)
+}
+
+func TestActionWrapperRejectsLegacyAndAmbiguousMetadata(t *testing.T) {
+	const descriptorJSON = `{"id":"restart","label":"Restart","scope":"instance","streaming":false,"effect":"write","paramsSchema":{"type":"object","properties":{"revision":{"type":"integer","minimum":9007199254740993}},"required":["revision"],"additionalProperties":false}}`
+	var descriptor sdkaction.Descriptor
+	require.NoError(t, json.Unmarshal([]byte(descriptorJSON), &descriptor))
+	ctrl, _ := newTestControllerWithEmitter(t)
+	dispatches := 0
+	registerActionTestPlugin(ctrl, "p1", &mockProvider{
+		GetActionsFunc: func(context.Context, resource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+			return []sdkaction.Descriptor{descriptor}, nil
+		},
+		ActionFunc: func(_ context.Context, request resource.ActionRequest) (resource.Value, error) {
+			dispatches++
+			return request.Input.Map["revision"], nil
+		},
+	})
+	wrapper := &ServiceWrapper{Ctrl: ctrl}
+	ctx := testInvocationContext()
+	request := admittedActionRequest(t, ctrl, "p1", "conn-1", "pods", "restart")
+	request.Input = resource.Value{Kind: "map", Map: map[string]resource.Value{
+		"revision": {Kind: "int64", Int: "9007199254740993"},
+	}}
+	encoded, err := json.Marshal(request)
+	require.NoError(t, err)
+	base := strings.TrimSuffix(string(encoded), "}") + `,"expectedDescriptor":`
+	result, err := wrapper.Action(ctx, "p1", base+descriptorJSON+"}")
+	require.NoError(t, err)
+	require.Equal(t, "9007199254740993", result.Int)
+
+	for _, test := range []struct{ name, encoded string }{
+		{"legacy dangerous flag", base + strings.Replace(descriptorJSON, `"effect":"write",`, `"effect":"write","dangerous":false,`, 1)},
+		{"missing effect", base + strings.Replace(descriptorJSON, `"effect":"write",`, "", 1)},
+		{"implicit object root", base + strings.Replace(descriptorJSON, `"type":"object",`, "", 1)},
+		{"nested default", base + strings.Replace(descriptorJSON, `"type":"integer",`, `"type":"integer","default":0,`, 1)},
+		{"duplicate nested assertion", base + strings.Replace(descriptorJSON, `"type":"integer",`, `"type":"integer","type":"integer",`, 1)},
+		{"below exact minimum", strings.Replace(base, "9007199254740993", "9007199254740992", 1) + descriptorJSON},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, actionErr := wrapper.Action(ctx, "p1", test.encoded+"}")
+			require.Equal(t, "INVALID_REQUEST", requireAppError(t, actionErr).Code)
+			require.Equal(t, 1, dispatches, "rejected requests must not reach the provider")
 		})
 	}
 }

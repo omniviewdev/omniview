@@ -1,6 +1,6 @@
 import { PluginContext, type PluginContextType } from '@omniviewdev/runtime';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
-import * as shared from '@omniviewdev/runtime/ui/v1';
+import * as shared from '@omniviewdev/runtime/ui/v2';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { type ReactElement, type ReactNode } from 'react';
@@ -12,7 +12,7 @@ import { runExtensionCommand, type CommandHost } from './extensionCommand';
 import { evaluateExtensionFeature } from './extensionFeature';
 import { ExtensionView } from './ExtensionView';
 
-// A contribution's view imports `@omniviewdev/runtime/ui/v1` (A29): what it is linked to, what it reads, and what ends it. Only the lowest transport is replaced (`@wailsio/runtime`'s `Call` and `Events.On`, which the test reads as the host would be asked, and the reading of a role
+// A contribution's view imports `@omniviewdev/runtime/ui/v2` (A29): what it is linked to, what it reads, and what ends it. Only the lowest transport is replaced (`@wailsio/runtime`'s `Call` and `Events.On`, which the test reads as the host would be asked, and the reading of a role
 // module): the loader, the copy, the authority, React, React Query and the runtime's REAL hooks and functions are the host's own, so what a call is addressed to is read from the wire and not from a spy.
 type WireCall = { readonly method: string; readonly args: readonly unknown[] };
 const wire = await vi.hoisted(async () => {
@@ -74,7 +74,7 @@ vi.mock('@wailsio/runtime', async importOriginal => {
 
 const OWNER = 'workspace';
 const PEER = 'peer';
-const RUNTIME = '@omniviewdev/runtime/ui/v1';
+const RUNTIME = '@omniviewdev/runtime/ui/v2';
 const point = 'workspace/sidebar';
 const protocol = { kind: 'view', protocol: 'workspace/panel@1', fields: {} } as const;
 const ownerSource: ExtensionSource = {

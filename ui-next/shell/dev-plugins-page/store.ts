@@ -1,4 +1,4 @@
-import { parseAppError } from '@omniviewdev/runtime/ui/v1';
+import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { createOutput, type Output } from './output';
 import { linesOfBatch, pluginsOfBatch, snapshotOf } from './core/read';
 import { BOUNDS, plain } from './core/text';

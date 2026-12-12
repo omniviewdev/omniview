@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -1100,7 +1101,11 @@ func TestTargetRequiresExactCurrentSelection(t *testing.T) {
 }
 
 func TestActionInputSchemasAreNotEntries(t *testing.T) {
-	inputSchema := resourcev2.Schema{}
+	inputSchema := sdkaction.Schema{
+		Properties: map[string]sdkaction.SchemaProperty{
+			"query": {Type: sdkaction.SchemaString},
+		},
+	}
 	typ := typeOf("vm", "r0", "r1")
 	typ.NativeQueries = []resourcev2.NativeQueryDescriptor{{Language: "sql", InputSchema: inputSchema}}
 	typ.Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationAction}, {Operation: resourcev2.OperationNativeQuery}}
@@ -1115,7 +1120,9 @@ func TestActionInputSchemasAreNotEntries(t *testing.T) {
 	}
 	typ.Capabilities[0].Operation = resourcev2.OperationDelete
 	typ.Representations[0].Revision = "rep/mutated"
-	if entries[0].Descriptor.Capabilities[0].Operation != resourcev2.OperationAction || entries[0].Target.Representation.Revision != "rep/1" {
+	typ.NativeQueries[0].InputSchema.Properties["query"] = sdkaction.SchemaProperty{Type: sdkaction.SchemaInteger}
+	if entries[0].Descriptor.Capabilities[0].Operation != resourcev2.OperationAction || entries[0].Target.Representation.Revision != "rep/1" ||
+		entries[0].Descriptor.NativeQueries[0].InputSchema.Properties["query"].Type != sdkaction.SchemaString {
 		t.Fatal("immutable entry descriptor and target must not alias the observed catalog")
 	}
 }

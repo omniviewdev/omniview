@@ -11,6 +11,7 @@ export {
 } from './bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 export { PluginInfo } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/types/models';
 export * from './bindings/github.com/omniviewdev/plugin-sdk/pkg/config/models';
+export * from './action/types';
 export * from './resource/v2/domain';
 export * from './resource/v2/ancillary';
 export * from './resource/v2/host';
@@ -23,16 +24,16 @@ export type { LogSessionRequest } from './logs';
 export type { MetricQueryRequest, SubscribeRequest } from './metric';
 export type { PortForwardSessionRequest, ResourcePortForwardTarget } from './networker';
 
-// exec: selectively re-export to avoid Handler/ActionTargetBuilder collisions
-// with logs and metric packages. The UI only uses exec's Handler.
+export { TargetBuilder } from './bindings/github.com/omniviewdev/plugin-sdk/pkg/action/models';
+
+// The exec Handler is the one used by the UI.
 export {
-  ActionTargetBuilder,
   Handler,
   Session,
   SessionOptions,
 } from './bindings/github.com/omniviewdev/plugin-sdk/pkg/v1/exec/models';
 
-// logs: re-export everything except Handler and ActionTargetBuilder (collide with exec)
+// logs: re-export everything except Handler (collides with exec)
 export {
   LogSession,
   LogSessionOptions,

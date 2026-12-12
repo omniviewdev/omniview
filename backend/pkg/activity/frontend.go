@@ -6,10 +6,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const (
@@ -76,7 +77,7 @@ func (f *FrontendService) expireProducerSessions(at time.Time) {
 		}
 		// Keep the expired session for retry if durable retirement fails. Its
 		// producer is already fenced, so no late report can claim an outcome.
-		if err := f.Service.retire(session.producerOwner, "producer-lost"); err != nil {
+		if err := f.Service.retire(session.producerOwner); err != nil {
 			continue
 		}
 		f.Service.DropSubscriptions(session.viewOwner)
@@ -189,18 +190,21 @@ func validateFrontendSource(spec sdk.Spec) error {
 }
 
 func (f *FrontendService) BeginTask(ctx context.Context, sessionID, encoded string) (sdk.Record, error) {
-	session, err := f.session(ctx, sessionID, true)
-	if err != nil {
-		return sdk.Record{}, err
+	session, sessionErr := f.session(ctx, sessionID, true)
+	if sessionErr != nil {
+		return sdk.Record{}, sessionErr
 	}
-	var request sdk.Spec
+	var request sdk.BeginTaskRequest
 	if err := transportjson.Decode(encoded, &request); err != nil {
 		return sdk.Record{}, err
 	}
-	if err := validateFrontendSource(request); err != nil {
+	if err := validateReportOnlyBeginTask(request); err != nil {
 		return sdk.Record{}, err
 	}
-	return f.Service.BeginOwnedTask(session.producerOwner, request, nil)
+	if err := validateFrontendSource(request.Spec); err != nil {
+		return sdk.Record{}, err
+	}
+	return f.Service.BeginOwnedTask(session.producerOwner, request.Spec, nil)
 }
 
 func (f *FrontendService) ReportTask(ctx context.Context, sessionID, encoded string) (sdk.Record, error) {

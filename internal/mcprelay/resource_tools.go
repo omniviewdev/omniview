@@ -18,6 +18,7 @@ import (
 	logsv2 "github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graph"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
@@ -45,8 +46,8 @@ type ResourceBinding struct {
 	Dimensions        []string
 	Logs              ResourceLogsReader
 	LogsV2            ResourceLogsV2Reader
-	QuerySchema       *resourcev2.Schema
-	ActionDescriptor  *resourcev2.ActionDescriptor
+	QuerySchema       *sdkaction.Schema
+	ActionDescriptor  *sdkaction.Descriptor
 	Metrics           ResourceMetricsReader
 	Graph             ResourceGraphReader
 	Facts             ResourceFactsReader
@@ -64,6 +65,7 @@ type RouteType struct {
 // Host read lanes advertised beside the catalog operations.
 const (
 	opGet               = "resource.Get"
+	opResourceAction    = "resource.Action"
 	opGetResourceEvents = "resource.GetResourceEvents"
 	opGetHealth         = "resource.GetHealth"
 	opGraphRelated      = "graph.GetRelated"
@@ -216,25 +218,15 @@ func BuildResourceCatalogWithReaders(
 						continue
 					}
 					for _, action := range actions {
-						// MCP calls are finite unary results. Streaming actions require a session consumer.
-						if action.Streaming {
+						if !resourceActionEligible(&action) {
 							continue
 						}
 						next := binding
-						next.Operation = "resource.Action"
+						next.Operation = opResourceAction
 						next.Action = action.ID
-						next.TypeAction = action.Scope == resourcev2.ActionScopeType
-						retainedAction := action
+						next.TypeAction = action.Scope == sdkaction.ScopeType
+						retainedAction := action.Clone()
 						next.ActionDescriptor = &retainedAction
-						encoded, err := json.Marshal(retainedAction)
-						if err != nil {
-							failures = append(failures, err)
-							continue
-						}
-						if err := json.Unmarshal(encoded, &retainedAction); err != nil {
-							failures = append(failures, err)
-							continue
-						}
 						out = append(out, actionToolInfo(route, next, "action_"+action.ID))
 					}
 					continue
@@ -388,13 +380,16 @@ func (binding *ResourceBinding) bindLogs(readers ResourceReaders) bool {
 	return true
 }
 
+func resourceActionEligible(d *sdkaction.Descriptor) bool {
+	// The grouped action lane advertises a resource type and a connection.
+	return d != nil && (d.Scope == sdkaction.ScopeInstance || d.Scope == sdkaction.ScopeType) && agentEligible(*d)
+}
+
 // actionToolInfo carries provider action metadata to the model.
 func actionToolInfo(route ResourceRoute, binding ResourceBinding, label string) ToolInfo {
 	info := resourceToolInfo(route, binding, label)
 	d := binding.ActionDescriptor
-	if binding.Operation != "resource.Action" || d == nil {
-		return info
-	}
+	info.applyHints(*d)
 	if d.Label != "" {
 		info.Title = binding.Descriptor.DisplayName + ": " + d.Label
 	}
@@ -402,8 +397,8 @@ func actionToolInfo(route ResourceRoute, binding ResourceBinding, label string) 
 	if text := strings.TrimSpace(d.Description); text != "" {
 		description = text + " " + description
 	}
-	if d.Dangerous {
-		description += " The provider marks this action dangerous: it can disrupt workloads or lose data."
+	if info.Destructive {
+		description += " The provider marks this action destructive: it can disrupt workloads or lose data."
 	}
 	info.Description = description + " Values use canonical tagged resource Value encoding."
 	return info
@@ -577,12 +572,9 @@ func resourceToolInfo(route ResourceRoute, binding ResourceBinding, label string
 		properties["input"] = taggedValueSchema()
 		required = append(required, "input")
 	}
-	if binding.Operation == "resource.Action" {
-		properties["input"] = taggedValueSchema()
-		required = append(required, "input")
-	}
-	if binding.ActionDescriptor != nil && binding.ActionDescriptor.ParamsSchema != nil {
+	if binding.Operation == opResourceAction {
 		properties["input"] = taggedSchema(*binding.ActionDescriptor.ParamsSchema)
+		required = append(required, "input")
 	}
 	if binding.Operation == "logs.CreateSession" {
 		properties["tailLines"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 5000}
@@ -625,7 +617,7 @@ func (binding *ResourceBinding) requiresReference() bool {
 	switch binding.Operation {
 	case "resource.Get", "resource.Mutate", "logs.CreateSession", opMetricQuery:
 		return true
-	case "resource.Action":
+	case opResourceAction:
 		return !binding.TypeAction
 	}
 	return false
@@ -695,6 +687,9 @@ func constOrEnum(values map[string]bool) map[string]any {
 
 func (binding *ResourceBinding) arguments(raw []byte) (resourceArguments, resourcev2.ReadTarget, error) {
 	var args resourceArguments
+	if binding.Operation == opResourceAction && !resourceActionEligible(binding.ActionDescriptor) {
+		return args, resourcev2.ReadTarget{}, resourcev2.NewError("UNSUPPORTED", "Action is not available to agents.")
+	}
 	if err := resourcev2.ValidateJSON(raw); err != nil {
 		return args, resourcev2.ReadTarget{}, err
 	}
@@ -843,7 +838,7 @@ func DispatchResource(ctx context.Context, service resource.Service, tool ToolIn
 			return nil, err
 		}
 		return ResourceOperationResult{Operation: binding.Verb, Route: binding.Route, Reference: args.Reference, Record: &record}, nil
-	case "resource.Action":
+	case opResourceAction:
 		request := resourcev2.ActionRequest{Route: binding.Route, Action: binding.Action, Input: args.Input, ExpectedDescriptor: binding.ActionDescriptor}
 		if binding.TypeAction {
 			request.TypeTarget = &resourcev2.TypeActionTarget{Provider: target.Provider, Authority: target.Authority, Type: target.Type, Scope: target.Scope}
@@ -851,9 +846,6 @@ func DispatchResource(ctx context.Context, service resource.Service, tool ToolIn
 			request.Reference = *args.Reference
 		} else {
 			return nil, errors.New("reference required")
-		}
-		if binding.ActionDescriptor == nil {
-			return nil, errors.New("action declaration missing")
 		}
 		if err := resourcev2.ValidateActionDescriptorRequest(request, *binding.ActionDescriptor, false); err != nil {
 			return nil, err

@@ -26,13 +26,13 @@ func (w *pageWindow) OnWindowEvent(events.WindowEventType, func(*application.Win
 // pageSockets stands for Wails' registry of connected pages: a client id is in it while its events socket is open.
 type pageSockets struct {
 	mu   sync.Mutex
-	open map[string]bool
+	open map[string]application.Window
 }
 
-func newPageSockets() *pageSockets { return &pageSockets{mu: sync.Mutex{}, open: map[string]bool{}} }
-func (p *pageSockets) connect(client string) {
+func newPageSockets() *pageSockets { return &pageSockets{open: make(map[string]application.Window)} }
+func (p *pageSockets) connect(window *pageWindow) {
 	p.mu.Lock()
-	p.open[client] = true
+	p.open[window.client] = window
 	p.mu.Unlock()
 }
 func (p *pageSockets) drop(client string) {
@@ -40,7 +40,7 @@ func (p *pageSockets) drop(client string) {
 	delete(p.open, client)
 	p.mu.Unlock()
 }
-func (p *pageSockets) connected(client string) bool {
+func (p *pageSockets) window(client string) application.Window {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.open[client]
@@ -67,9 +67,7 @@ func (r *retirements) all() []string {
 func pageRealm(t *testing.T, every time.Duration) (*WindowRealm, *pageSockets, *retirements) {
 	t.Helper()
 	sockets, retired := newPageSockets(), &retirements{mu: sync.Mutex{}, owners: nil}
-	realm := NewWindowRealm(retired.retire)
-	realm.connected = sockets.connected
-	realm.every = every
+	realm := NewWindowRealm(retired.retire, WithPageSweep(sockets.window, every))
 	return realm, sockets, retired
 }
 
@@ -78,7 +76,7 @@ const stepped = time.Hour
 func openPage(t *testing.T, realm *WindowRealm, sockets *pageSockets, id uint) (*pageWindow, *Scope) {
 	t.Helper()
 	window := &pageWindow{realmWindow: realmWindow{Window: nil, id: id, onClose: nil}, client: "page-" + strconv.FormatUint(uint64(id), 10)}
-	sockets.connect(window.client)
+	sockets.connect(window)
 	scope := realm.ScopeForWindow(window)
 	require.NotNil(t, scope, "page %d was refused a scope", id)
 	return window, scope
@@ -94,7 +92,7 @@ func TestWindowRealmRefusesChangedBrowserClientWithoutEvictingLivePage(t *testin
 	realm, sockets, retired := pageRealm(t, stepped)
 	window, original := openPage(t, realm, sockets, 7)
 	foreign := &pageWindow{realmWindow: realmWindow{id: window.ID()}, client: "different-client"}
-	sockets.connect(foreign.client)
+	sockets.connect(foreign)
 	refused, err := realm.AdmitWindow(foreign)
 	require.ErrorIs(t, err, ErrWindowUnavailable)
 	require.Nil(t, refused)
@@ -147,7 +145,7 @@ func TestWindowRealmKeepsALivePageAndForgivesASocketThatDropsAndReturns(t *testi
 	for range 3 {
 		sockets.drop(window.client)
 		realm.sweep()
-		sockets.connect(window.client)
+		sockets.connect(window)
 		realm.sweep()
 	}
 	require.Same(t, scope, realm.ScopeForWindow(window), "a socket that returned before the second sweep did not retire the page")
@@ -162,23 +160,23 @@ func TestWindowRealmKeepsALivePageAndForgivesASocketThatDropsAndReturns(t *testi
 	require.Nil(t, realm.ScopeForWindow(window))
 }
 
-// A page whose socket reconnects is the same page under a new window: its old window's scope stays until the page itself is gone.
-func TestWindowRealmRetiresEveryWindowOfAPageWhenThePageIsGone(t *testing.T) {
+func TestWindowRealmRepeatedReconnectsRetireSupersededScopes(t *testing.T) {
 	realm, sockets, retired := pageRealm(t, stepped)
-	first, firstScope := openPage(t, realm, sockets, 1)
-	second := &pageWindow{realmWindow: realmWindow{Window: nil, id: 2, onClose: nil}, client: first.client}
-	secondScope := realm.ScopeForWindow(second)
-	require.NotNil(t, secondScope)
-	require.NotSame(t, firstScope, secondScope)
-	for range 10 {
+	first, previous := openPage(t, realm, sockets, 1)
+	for id := uint(2); id <= maxRealmWindows+2; id++ {
+		window := &pageWindow{realmWindow: realmWindow{id: id}, client: first.client}
+		sockets.connect(window)
+		scope := realm.ScopeForWindow(window)
+		require.NotNil(t, scope, "one live document must not consume the realm")
+		require.NotSame(t, previous, scope)
 		realm.sweep()
+		require.Len(t, retired.all(), int(id-1), "an old socket cannot stay alive under its replacement")
+		require.Equal(t, 1, scopeCount(realm))
+		previous = scope
 	}
-	require.Empty(t, retired.all(), "the page is still connected under its new window")
-
 	sockets.drop(first.client)
 	realm.sweep()
 	realm.sweep()
-	require.ElementsMatch(t, []string{firstScope.Principal().Owner(), secondScope.Principal().Owner()}, retired.all())
 	require.Zero(t, scopeCount(realm))
 }
 
@@ -226,7 +224,7 @@ func TestWindowRealmSweepRacesWithNewPages(t *testing.T) {
 			for index := uint(0); index < 100; index++ {
 				id := worker*1000 + index + 1
 				window := &pageWindow{realmWindow: realmWindow{Window: nil, id: id, onClose: nil}, client: "race-" + strconv.FormatUint(uint64(id), 10)}
-				sockets.connect(window.client)
+				sockets.connect(window)
 				realm.ScopeForWindow(window)
 				sockets.drop(window.client)
 				realm.sweep()

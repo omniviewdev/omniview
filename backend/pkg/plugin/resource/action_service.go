@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"sync"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -49,8 +51,8 @@ func (c *controller) streamAction(ctx context.Context, pluginID string, input re
 			finishResource(ctx, &retErr)
 		}
 	}()
-	if err := resource.ValidateActionRequest(input); err != nil {
-		return "", err
+	if validationErr := validateHostActionRequest(input); validationErr != nil {
+		return "", validationErr
 	}
 	provider, generation, sessionCtx, cleanup, err := c.operationGeneration(ctx, pluginID, input.Route)
 	if err != nil {
@@ -71,8 +73,12 @@ func (c *controller) streamAction(ctx context.Context, pluginID string, input re
 		return "", err
 	}
 	input.ExpectedDescriptor = actionDescriptor
-	if err := c.currentGeneration(sessionCtx, pluginID, generation); err != nil {
+	validators, err := compileActionEventValidators(actionDescriptor)
+	if err != nil {
 		return "", err
+	}
+	if generationErr := c.currentGeneration(sessionCtx, pluginID, generation); generationErr != nil {
+		return "", generationErr
 	}
 	producerCtx, cancelCause := context.WithCancelCause(context.WithoutCancel(sessionCtx))
 	stopGeneration := context.AfterFunc(generation.ctx, func() { cancelCause(context.Canceled) })
@@ -113,7 +119,7 @@ func (c *controller) streamAction(ctx context.Context, pluginID string, input re
 			cancel()
 		}
 	}()
-	events := make(chan resource.ActionEvent, streamChannelBuffer)
+	events := make(chan sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation], streamChannelBuffer)
 	producerCtx, producerDiagnostic := c.beginActionDiagnostic(producerCtx, "resource.StreamAction", pluginID, input)
 	producerDiagnostic.observationDone = make(chan struct{})
 	defer func() {
@@ -156,15 +162,23 @@ func (c *controller) streamAction(ctx context.Context, pluginID string, input re
 				events = nil
 				continue
 			}
-			if event.Type == "error" {
+			if event.Type == sdkaction.EventError {
 				if event.Error != nil {
 					return "", event.Error
 				}
 				return "", actionProtocolError("The provider rejected action establishment.")
 			}
-			if event.Type != "ready" || event.Error != nil {
+			if event.Type != sdkaction.EventReady {
 				return "", actionProtocolError("The provider did not establish the action protocol.")
 			}
+			ready, readyErr := actionEvent(event, validators, request.ID())
+			if readyErr != nil {
+				if ready.Type == "" {
+					return "", readyErr
+				}
+				admission.record(ctx, "payload", "omitted", readyErr)
+			}
+			reservation.ready = ready.Activity
 			establishment.Lock()
 			if err = ctx.Err(); err == nil {
 				err = context.Cause(producerCtx)
@@ -187,7 +201,12 @@ func (c *controller) streamAction(ctx context.Context, pluginID string, input re
 			stopOpen()
 			startup.Stop()
 			transferred = true
-			go c.runActionStream(producerCtx, handle, events, result, completed, resultErr, actionDescriptor)
+			go func() {
+				if observer != nil && ready.Activity != nil {
+					c.actions.update(handle, ready, false)
+				}
+				c.runActionStream(producerCtx, handle, events, result, completed, resultErr, validators)
+			}()
 			return handle.id, nil
 		}
 	}
@@ -196,40 +215,112 @@ func (c *controller) streamAction(ctx context.Context, pluginID string, input re
 func actionProtocolError(detail string) error {
 	return &resource.ResourceOperationError{Code: "PROVIDER_ERROR", Title: "Provider operation failed", Message: detail}
 }
-func actionEvent(event resource.ActionEvent, requestID string) (ActionEventDTO, error) {
+
+type actionEventValidators struct {
+	progress *sdkaction.Validator
+	output   *sdkaction.Validator
+}
+
+func compileActionEventValidators(descriptor *sdkaction.Descriptor) (actionEventValidators, error) {
+	var validators actionEventValidators
+	if descriptor == nil {
+		return validators, nil
+	}
+	var err error
+	if descriptor.ProgressSchema != nil {
+		validators.progress, err = resource.CompileSchema(*descriptor.ProgressSchema)
+		if err != nil {
+			return actionEventValidators{}, err
+		}
+	}
+	if descriptor.OutputSchema != nil {
+		validators.output, err = resource.CompileSchema(*descriptor.OutputSchema)
+		if err != nil {
+			return actionEventValidators{}, err
+		}
+	}
+	return validators, nil
+}
+
+// actionEvent validates the event before bounding its snapshot. A nonempty DTO
+// with an error preserves a valid ready or terminal event without its payload.
+func actionEvent(event sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation], validators actionEventValidators, requestID string) (ActionEventDTO, error) {
+	validator, err := actionEventValidator(event, validators)
+	if err != nil {
+		return ActionEventDTO{}, err
+	}
+	if validator != nil && event.Data != nil {
+		if validationErr := resource.ValidateCompiledSchemaValue(validator, *event.Data); validationErr != nil {
+			return ActionEventDTO{}, validationErr
+		}
+	}
 	if event.Activity != nil {
-		if err := resource.ValidateActivityPresentation(*event.Activity); err != nil {
+		if validationErr := resource.ValidateActivityPresentation(*event.Activity); validationErr != nil {
 			return ActionEventDTO{}, actionProtocolError("The provider sent invalid activity presentation.")
 		}
 	}
-	if event.Type == "error" {
-		err := error(event.Error)
-		if event.Error == nil {
-			err = actionProtocolError("The provider reported an action failure.")
-		}
-		return ActionEventDTO{Type: "error", Error: apperror.ForResource(err, requestID), Activity: event.Activity}, nil
+	safe := ActionEventDTO{Type: event.Type, Data: event.Data, Error: nil, Activity: event.Activity}
+	if event.Error != nil {
+		safe.Error = apperror.ForResource(event.Error, requestID)
+		safe.Error.Err = nil
 	}
-	if event.Type != "progress" && event.Type != "output" && event.Type != "complete" {
-		return ActionEventDTO{}, actionProtocolError("The provider sent an invalid action event.")
+	if event.Data == nil && event.Activity == nil {
+		return safe, nil
 	}
-	data := event.Data
-	if data == nil && event.Activity == nil && event.Type != "complete" {
-		return ActionEventDTO{}, actionProtocolError("The provider omitted action data.")
-	}
-	encoded, err := json.Marshal(ActionSnapshot{Sequence: 9007199254740991, Event: ActionEventDTO{Type: event.Type, Data: data, Activity: event.Activity}, Terminal: true})
+	// Check the wire budget and make a private copy of provider-owned fields.
+	// Value's JSON encoding validates its tagged shape even without a schema.
+	encoded, err := json.Marshal(ActionSnapshot{
+		Sequence: maxActionSnapshotSequence, Event: safe, Terminal: true, ResultUnavailable: false,
+	})
 	if err != nil {
 		return ActionEventDTO{}, actionProtocolError("The provider sent invalid action data.")
 	}
 	if len(encoded) > actionSnapshotBudget {
-		return ActionEventDTO{}, apperror.New(apperror.TypeResourceLimit, 429, "Resource limit", "The action snapshot exceeds the host budget.")
+		limitErr := apperror.New(apperror.TypeResourceLimit, http.StatusTooManyRequests, "Resource limit", "The action snapshot exceeds the host budget.")
+		if event.Type == sdkaction.EventProgress {
+			return ActionEventDTO{}, limitErr
+		}
+		return ActionEventDTO{Type: safe.Type, Data: nil, Error: safe.Error, Activity: nil}, limitErr
 	}
 	var snapshot ActionSnapshot
-	if err := json.Unmarshal(encoded, &snapshot); err != nil {
+	if err = json.Unmarshal(encoded, &snapshot); err != nil {
 		return ActionEventDTO{}, err
 	}
 	return snapshot.Event, nil
 }
-func (c *controller) runActionStream(ctx context.Context, handle *actionHandle, events <-chan resource.ActionEvent, result <-chan error, completed bool, resultErr error, descriptor *resource.ActionDescriptor) {
+
+func actionEventValidator(event sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation], validators actionEventValidators) (*sdkaction.Validator, error) {
+	var validator *sdkaction.Validator
+	switch event.Type {
+	case sdkaction.EventReady, sdkaction.EventCancelled:
+		if event.Data != nil || event.Error != nil {
+			return nil, actionProtocolError("The provider sent unexpected action data or error.")
+		}
+	case sdkaction.EventProgress:
+		if event.Error != nil || (event.Data == nil && event.Activity == nil) {
+			return nil, actionProtocolError("The provider sent invalid action progress.")
+		}
+		validator = validators.progress
+	case sdkaction.EventComplete:
+		if event.Error != nil {
+			return nil, actionProtocolError("The provider attached an error to a completed action.")
+		}
+		validator = validators.output
+	case sdkaction.EventError:
+		if event.Data != nil || event.Error == nil {
+			return nil, actionProtocolError("The provider sent an invalid action error.")
+		}
+	case sdkaction.EventUnknown:
+		if event.Data != nil {
+			return nil, actionProtocolError("The provider attached data to an unknown action outcome.")
+		}
+	default:
+		return nil, actionProtocolError("The provider sent an invalid action event.")
+	}
+	return validator, nil
+}
+
+func (c *controller) runActionStream(ctx context.Context, handle *actionHandle, events <-chan sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation], result <-chan error, completed bool, resultErr error, validators actionEventValidators) {
 	diagnostic := actionDiagnosticFromContext(ctx)
 	if diagnostic != nil && diagnostic.observationDone != nil {
 		defer close(diagnostic.observationDone)
@@ -240,20 +331,10 @@ func (c *controller) runActionStream(ctx context.Context, handle *actionHandle, 
 	}
 	for {
 		if completed && len(events) == 0 {
-			if handle.observer != nil {
-				diagnostic.record(ctx, "observation", "unknown", resultErr)
-				// EOF or an RPC error without a validated terminal event does
-				// not establish the remote mutation's outcome.
-				c.actions.update(handle, actionObservationLostEvent(handle.request.ID()), true)
-				return
-			}
-			if resultErr != nil {
-				diagnostic.record(ctx, "terminal", "error", resultErr)
-				c.actions.update(handle, ActionEventDTO{Type: "error", Error: apperror.ForResource(resultErr, handle.request.ID())}, true)
-			} else {
-				diagnostic.record(ctx, "terminal", "success", nil)
-				c.actions.update(handle, ActionEventDTO{Type: "complete"}, true)
-			}
+			// EOF or an RPC error without a validated terminal event does
+			// not establish the remote mutation's outcome.
+			diagnostic.record(ctx, "observation", "unknown", resultErr)
+			c.actions.update(handle, actionObservationLostEvent(handle.request.ID()), true)
 			return
 		}
 		select {
@@ -261,8 +342,8 @@ func (c *controller) runActionStream(ctx context.Context, handle *actionHandle, 
 			diagnostic.record(ctx, "observation", "closed", nil)
 			return
 		case <-done:
-			diagnostic.record(ctx, "terminal", "canceled", context.Cause(ctx))
-			c.actions.update(handle, ActionEventDTO{Type: "error", Error: apperror.ForResource(context.Cause(ctx), handle.request.ID())}, true)
+			diagnostic.record(ctx, "observation", "unknown", context.Cause(ctx))
+			c.actions.update(handle, actionObservationLostEvent(handle.request.ID()), true)
 			return
 		case resultErr = <-result:
 			completed = true
@@ -273,34 +354,59 @@ func (c *controller) runActionStream(ctx context.Context, handle *actionHandle, 
 				events = nil
 				continue
 			}
-			safe, err := actionEvent(event, handle.request.ID())
-			if err == nil && descriptor != nil && event.Type == "output" && event.Data != nil {
-				err = resource.ValidateActionOutput(*descriptor, *event.Data)
-			}
-			if err != nil {
-				safe = ActionEventDTO{Type: "error", Error: apperror.ForResource(err, handle.request.ID())}
-				if handle.observer != nil {
-					safe = actionObservationLostEvent(handle.request.ID())
-				}
-			}
-			terminal := safe.Type == "error" || safe.Type == "complete"
-			c.actions.update(handle, safe, terminal)
-			if terminal {
-				outcome := "success"
-				diagnosticErr := err
-				if safe.Type == "error" {
-					outcome = "error"
-					if diagnosticErr == nil && event.Error != nil {
-						diagnosticErr = event.Error
-					}
-				}
-				diagnostic.record(ctx, "terminal", outcome, diagnosticErr)
-			}
-			if terminal {
+			if c.observeActionStreamEvent(ctx, handle, diagnostic, event, validators) {
 				return
 			}
 		}
 	}
+}
+
+// observeActionStreamEvent reports whether the stream observation has ended.
+func (c *controller) observeActionStreamEvent(
+	ctx context.Context,
+	handle *actionHandle,
+	diagnostic *actionDiagnostic,
+	event sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation],
+	validators actionEventValidators,
+) bool {
+	var safe ActionEventDTO
+	var err error
+	if event.Type == sdkaction.EventReady {
+		err = actionProtocolError("The provider repeated action readiness.")
+	} else {
+		safe, err = actionEvent(event, validators, handle.request.ID())
+	}
+	if err != nil {
+		if safe.Type == "" {
+			diagnostic.record(ctx, "observation", "unknown", err)
+			c.actions.update(handle, actionObservationLostEvent(handle.request.ID()), true)
+			return true
+		}
+		diagnostic.record(ctx, "payload", "omitted", err)
+	}
+	outcome, terminal := safe.Type.Outcome()
+	c.actions.update(handle, safe, terminal)
+	if !terminal {
+		return false
+	}
+
+	label := resourceOutcomeSuccess
+	var diagnosticErr error
+	if event.Error != nil {
+		diagnosticErr = event.Error
+	}
+	switch outcome {
+	case sdkaction.OutcomeFailed:
+		label = resourceOutcomeError
+	case sdkaction.OutcomeCancelled:
+		label, diagnosticErr = resourceOutcomeCanceled, context.Canceled
+	case sdkaction.OutcomeUnknown:
+		label = string(outcome)
+	case sdkaction.OutcomeSucceeded, sdkaction.OutcomeDenied:
+		// Complete keeps the success label. Denial has no stream event.
+	}
+	diagnostic.record(ctx, "terminal", label, diagnosticErr)
+	return true
 }
 
 func (c *controller) actionInvocation(ctx context.Context, id, operation string) (context.Context, error) {

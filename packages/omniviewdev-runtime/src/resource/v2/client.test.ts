@@ -3,13 +3,17 @@ import type { SchemaDocumentRequest, SchemaRequest } from './domain';
 import type { HostGetRequest } from './host';
 import type { QuerySpec } from './query';
 
-const transport = vi.hoisted(() => ({ call: vi.fn() }));
+const transport = vi.hoisted(() => ({ call: vi.fn(), listen: vi.fn() }));
 vi.mock('@wailsio/runtime', () => ({
   Call: { ByName: transport.call },
+  Events: { On: transport.listen },
   Create: { Any: (value: unknown) => value, Nullable: (fn: unknown) => fn, Map: (_key: unknown, fn: unknown) => fn, Array: (fn: unknown) => fn },
 }));
 vi.mock('../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({}));
-import { Catalog, Get, GetSchemaDocument, GetSchemaFields, QueryOnce, ResolveEditorSchema, ResolveSchema } from './client';
+import {
+  AttachStreamAction, Catalog, Get, GetSchemaDocument, GetSchemaFields, ListenStreamAction,
+  QueryOnce, ResolveEditorSchema, ResolveSchema, type ActionSnapshot,
+} from './client';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../../telemetry/frontendSpans';
 
 const request: SchemaRequest = {
@@ -86,6 +90,64 @@ it('rejects a lossy query binding before making a resource call', () => {
   const invalid = { ...spec, bindings: { limit: { kind: 'int64', value: BigInt('9007199254740993') } } };
   expect(() => QueryOnce('plugin', invalid as unknown as QuerySpec)).toThrow(TypeError);
   expect(transport.call).not.toHaveBeenCalled();
+});
+
+it('attaches and listens for native action snapshots with only canonical resource proposals', async () => {
+  const proposal = {
+    route: { connection: 'route' },
+    reference: { address: { provider: 'p', authority: 'a', type: 'disk', scope: [], id: 'worker-03' } },
+    action: 'resize',
+    input: { kind: 'uint64', value: '18446744073709551615' } as const,
+  };
+  const pinnedRequest = Object.freeze({
+    ...proposal,
+    expectedDescriptor: { id: 'resize', scope: 'instance', effect: 'write' },
+    operationId: 'previous-operation',
+  });
+  const typeProposal = {
+    route: proposal.route, action: 'inspect', input: { kind: 'null' },
+    typeTarget: { provider: 'p', authority: 'a', type: 'disk', scope: [] },
+    reference: { address: { provider: '', authority: '', type: '', id: '', scope: null } },
+  };
+  const connectionProposal = { route: proposal.route, action: 'connection-information', input: { kind: 'null' } };
+  const pluginProposal = { action: 'plugin-information', input: { kind: 'null' } };
+  const ambiguousProposal = { ...typeProposal, reference: proposal.reference, action: 'ambiguous' };
+  const snapshot = {
+    sequence: 2,
+    terminal: false,
+    event: {
+      type: 'progress',
+      data: { kind: 'uint64', value: '9007199254740993' },
+      activity: {
+        title: 'Resizing',
+        actions: [pinnedRequest, connectionProposal, typeProposal, ambiguousProposal, pluginProposal].map(request => ({
+          id: request.action, kind: 'resource-action', label: request.action, intent: { pluginID: 'p', request },
+        })),
+      },
+    },
+  };
+  transport.call.mockResolvedValue(snapshot);
+  const attached = await AttachStreamAction('run');
+  const receive = vi.fn<(snapshot: ActionSnapshot) => void>();
+  ListenStreamAction('run', receive);
+  const deliver = transport.listen.mock.calls[0][1];
+  deliver({ sender: 'plugin-page', data: null });
+  expect(receive).not.toHaveBeenCalled();
+  deliver({ data: snapshot });
+  for (const observed of [attached, receive.mock.calls[0][0]]) {
+    expect(observed.event.activity?.actions?.map(action =>
+      action.kind === 'resource-action' ? action.intent : action,
+    )).toEqual([
+      { pluginID: 'p', request: proposal },
+      { pluginID: 'p', request: typeProposal },
+    ]);
+    expect(observed.event.data).toBe(snapshot.event.data);
+  }
+  expect(snapshot.event.activity?.actions?.[0]).toMatchObject({ intent: { request: pinnedRequest } });
+
+  const completed: ActionSnapshot = { sequence: 3, terminal: true, event: { type: 'complete' } };
+  deliver({ sender: '', data: completed });
+  expect(receive.mock.calls[1][0]).toBe(completed);
 });
 
 describe('resource client spans', () => {

@@ -55,7 +55,7 @@ func capabilityClients() goplugin.PluginSet {
 		"log":       &lp.Plugin{Plugin: nil, Impl: nil},
 		"metric":    &mp.Plugin{Plugin: nil, Impl: nil},
 		"settings":  &sp.SettingsPlugin{Plugin: nil, Impl: nil},
-		"tools":     &tp.Plugin{Plugin: nil, Impl: nil},
+		tp.PluginID: &tp.Plugin{Plugin: nil, Impl: nil},
 		"lifecycle": &lc.Plugin{Plugin: nil, Impl: nil},
 
 		// Contract v2 of the logs, logs for a set of sources, is a capability of its own with a controller of its own: a plugin serves it beside "log", or instead of it.

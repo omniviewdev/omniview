@@ -6,7 +6,7 @@ import { fail, type Role, type Watch } from './data';
 import { localFile, publishedTypes } from './resolve';
 
 /** The curated runtime entry: a view or a feature reads its own plugin's data through it, and the host links the import to a copy bound to the contributor (A29). No other path of the runtime is allowed in either. */
-const runtime = '@omniviewdev/runtime/ui/v1';
+const runtime = '@omniviewdev/runtime/ui/v2';
 const productionViews = ['react', 'react/jsx-runtime', 'react/compiler-runtime', '@omniviewdev/kit', runtime];
 /** What the host's copy of the runtime entry leaves out for a contribution, and why (A29, LH2): the names that stay with the owner's own pages. */
 const withheldNames: Readonly<Record<string, string>> = {

@@ -30,23 +30,23 @@ func (w *graphPageWindow) OnWindowEvent(events.WindowEventType, func(*applicatio
 
 type graphPages struct {
 	mu   sync.Mutex
-	open map[string]bool
+	open map[string]application.Window
 }
 
-func (p *graphPages) set(client string, connected bool) {
+func (p *graphPages) set(client string, window application.Window) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.open[client] = connected
+	p.open[client] = window
 }
-func (p *graphPages) connected(client string) bool {
+func (p *graphPages) window(client string) application.Window {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.open[client]
 }
 
 func graphPageFixture() (*GraphService, *graphPages) {
-	pages := &graphPages{open: map[string]bool{}}
-	realm := invocation.NewWindowRealm(nil, invocation.WithPageSweep(pages.connected, 5*time.Millisecond))
+	pages := &graphPages{open: make(map[string]application.Window)}
+	realm := invocation.NewWindowRealm(nil, invocation.WithPageSweep(pages.window, 5*time.Millisecond))
 	return &GraphService{realm: realm}, pages
 }
 
@@ -58,7 +58,7 @@ func graphWindowCount(service *GraphService) int {
 
 func openGraphPage(service *GraphService, pages *graphPages, id uint) (*graphPageWindow, *graphWindow, error) {
 	window := &graphPageWindow{id: id, client: "page-" + strconv.FormatUint(uint64(id), 10)}
-	pages.set(window.client, true)
+	pages.set(window.client, window)
 	_, session, _, err := service.graphWindow(context.WithValue(context.Background(), application.WindowKey, window))
 	return window, session, err
 }
@@ -69,7 +69,7 @@ func TestGraphWindowsAreReleasedWhenAServerModePageCloses(t *testing.T) {
 	for id := uint(1); id <= 65; id++ {
 		window, session, err := openGraphPage(service, pages, id)
 		require.NoError(t, err, "page %d was refused a graph window", id)
-		pages.set(window.client, false)
+		pages.set(window.client, nil)
 		require.Eventually(t, func() bool { return graphWindowCount(service) == 0 }, 10*time.Second, time.Millisecond,
 			"the graph window of page %d outlived its page", id)
 		// The slot is freed, then the lifetime is cancelled: wait for the second as well.
@@ -83,16 +83,17 @@ func TestGraphWindowLimitIsForLivePagesAndAnswersWithALimitCode(t *testing.T) {
 		_, _, err := openGraphPage(service, pages, id)
 		require.NoError(t, err)
 	}
-	_, _, err := openGraphPage(service, pages, 65)
+	waiting, _, err := openGraphPage(service, pages, 65)
 	var app *apperror.AppError
 	require.ErrorAs(t, err, &app)
 	require.Equal(t, "RESOURCE_LIMIT", app.Code)
 	require.ErrorIs(t, err, invocation.ErrWindowLimit)
 	require.Equal(t, 64, graphWindowCount(service), "a refused window takes no registry slot")
 
-	pages.set("page-1", false)
+	ctx := context.WithValue(context.Background(), application.WindowKey, waiting)
+	pages.set("page-1", nil)
 	require.Eventually(t, func() bool {
-		_, _, retry := openGraphPage(service, pages, 65)
+		_, _, _, retry := service.graphWindow(ctx)
 		return retry == nil
 	}, 10*time.Second, 5*time.Millisecond, "a freed slot was not given to the waiting page")
 }
@@ -101,7 +102,7 @@ func TestGraphWindowOfARetiredPageIsNotRecreated(t *testing.T) {
 	service, pages := graphPageFixture()
 	window, _, err := openGraphPage(service, pages, 1)
 	require.NoError(t, err)
-	pages.set(window.client, false)
+	pages.set(window.client, nil)
 	require.Eventually(t, func() bool { return graphWindowCount(service) == 0 }, 10*time.Second, time.Millisecond)
 	_, _, _, err = service.graphWindow(context.WithValue(context.Background(), application.WindowKey, window))
 	require.Error(t, err)

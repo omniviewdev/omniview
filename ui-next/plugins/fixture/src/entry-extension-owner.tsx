@@ -1,5 +1,5 @@
 import { Button, CardGrid, Link, Notice, PageHeader, ResourceCard, Stack, Text, useMenu, type DataTableColumn, type MenuItem } from '@omniviewdev/kit';
-import { pluginData, type PluginData } from '@omniviewdev/runtime/ui/v1';
+import { pluginData, type PluginData } from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageV1, DetailPageViewV1, DetailSource, DetailView, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1, RowDetail, SidebarContextV1 } from '../../contract/v1';
 import { laneOf } from './lane';

@@ -7,13 +7,14 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // PrepareActivityAction selects the execution lane from fresh admitted metadata.
 // The returned start must be called only after the host has persisted its task.
-// Streaming actions retain their native-ready establishment barrier; finite
-// actions expose no cancellation capability because their protocol has none.
+// Streaming actions retain their native-ready establishment barrier. Finite
+// actions do not expose host cancellation.
 func (c *controller) PrepareActivityAction(ctx context.Context, pluginID string, input resourcev2.ActionRequest, observer func(ActionSnapshot)) (cancel func() error, start func(), retErr error) {
 	ctx, diagnostic := c.beginActionDiagnostic(ctx, "resource.Action.Prepare", pluginID, input)
 	defer func() { diagnostic.finish(ctx, "admission", retErr) }()
@@ -22,8 +23,8 @@ func (c *controller) PrepareActivityAction(ctx context.Context, pluginID string,
 		return nil, nil, err
 	}
 	defer finishResource(ctx, &retErr)
-	if err := resourcev2.ValidateActionRequest(input); err != nil {
-		return nil, nil, err
+	if validationErr := validateHostActionRequest(input); validationErr != nil {
+		return nil, nil, validationErr
 	}
 
 	provider, generation, sessionCtx, cleanup, err := c.operationGeneration(ctx, pluginID, input.Route)
@@ -82,7 +83,7 @@ func (c *controller) runPreparedActivityAction(
 	input resourcev2.ActionRequest,
 	generation *pluginState,
 	descriptor resourcev2.ResourceType,
-	actionDescriptor *resourcev2.ActionDescriptor,
+	actionDescriptor *sdkaction.Descriptor,
 	actioner resourcev2.Actioner,
 	requestID string,
 	observer func(ActionSnapshot),
@@ -103,28 +104,40 @@ func (c *controller) runPreparedActivityAction(
 	}
 	stopObservation := context.AfterFunc(nativeCtx, func() {
 		publish(ActionSnapshot{
-			Sequence: 1,
-			Event:    actionObservationLostEvent(requestID),
-			Terminal: true,
+			Sequence:          1,
+			Event:             actionObservationLostEvent(requestID),
+			Terminal:          true,
+			ResultUnavailable: false,
 		})
 	})
-	defer stopObservation()
 
 	value, err := c.executePreparedAction(nativeCtx, pluginID, input, generation, descriptor, actionDescriptor, actioner)
+	stopObservation()
 	diagnosticErr = err
 	var event ActionEventDTO
+	snapshot := ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: false}
 	if err != nil {
 		if nativeCtx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			event = actionObservationLostEvent(requestID)
+			snapshot.Event = actionObservationLostEvent(requestID)
 		} else {
-			event = ActionEventDTO{Type: "error", Error: apperror.ForResource(err, requestID)}
+			snapshot.Event = ActionEventDTO{
+				Type:     sdkaction.EventError,
+				Data:     nil,
+				Error:    apperror.ForResource(err, requestID),
+				Activity: nil,
+			}
 		}
 	} else {
-		event, err = actionEvent(resourcev2.ActionEvent{Type: "complete", Data: &value}, requestID)
-		diagnosticErr = err
+		snapshot.Event, err = actionEvent(sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{
+			Type: sdkaction.EventComplete, Data: &value, Error: nil, Activity: nil,
+		}, actionEventValidators{progress: nil, output: nil}, requestID)
 		if err != nil {
-			event = ActionEventDTO{Type: "error", Error: apperror.ForResource(err, requestID)}
+			// Output was already validated. An observation budget failure
+			// cannot turn the completed remote action into a failed one.
+			diagnostic.record(nativeCtx, "result", "unavailable", err)
+			snapshot.Event = ActionEventDTO{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
+			snapshot.ResultUnavailable = true
 		}
 	}
-	publish(ActionSnapshot{Sequence: 1, Event: event, Terminal: true})
+	publish(snapshot)
 }

@@ -3,13 +3,15 @@ import { PluginManager } from '@omniviewdev/runtime/api';
 import type { ExtensionEdge, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { Profiler, useMemo, useState, useSyncExternalStore } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { MenuOutlet, RowDetail } from '../../page';
 import { useNotices, type NoticesStore, type TabsStore } from '../../shell';
 import { STATE_VERSION } from '../../shell/core/tabs';
 import { installPopover, teardown } from '../../shell/notices/testing';
 import { installDialog } from '../../shell/palette/testing';
+import { createActivityFeed, type ActivityFeed } from '../../shell/panel/activity';
+import { task, units } from '../../shell/panel/operations/testing';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
 import type { ContextV1, CustomPageContextV1, CustomPageV1, DetailPageV1, DetailPageViewV1, DetailSource, FilterListPageV1, ListPageV1, ListPageViewV1, SidebarNodeV1 } from '../contract/v1';
@@ -21,11 +23,12 @@ import { PluginHost } from './PluginHost';
 import { NO_ROUTE } from './route';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
+const VIEWPORT = { width: 1117, height: 600 };
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
+  return this.getAttribute('role') === 'region' ? VIEWPORT.height : 0;
 } });
 Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
+  return this.getAttribute('role') === 'region' ? VIEWPORT.width : 0;
 } });
 
 // The menus an owner's list and custom pages register themselves, through the real host and the kit's real menu: a list's rows (one menu for the table, made for the row of an opening and the facts it publishes for it), a list's header and a custom page's
@@ -171,7 +174,12 @@ const rowDetail = vi.fn<(row: Row) => RowDetail | undefined>((row) => ({ page: '
 /** What the list says a row is called: its name, unless a test says otherwise. A host with a plugin that is wrong here must say no row, never the row's key. */
 const rowLabel = vi.fn<(row: Row) => unknown>((row) => row.name);
 
+type BaselineCounts = { windowCommits: number; listCellRenders: number; rowMenuCalls: number };
+
 type Options = {
+  readonly rows?: readonly Row[];
+  readonly activity?: ActivityFeed;
+  readonly baseline?: BaselineCounts;
   readonly header?: boolean; readonly commands?: boolean; readonly outlet?: boolean; readonly menu?: boolean; readonly connected?: boolean;
   readonly filterList?: boolean;
   /** The owner has a sidebar and the contributor a tool to open in it. */
@@ -188,10 +196,10 @@ type Options = {
   readonly contributor?: boolean;
 };
 
-async function mount(kind: 'list' | 'board' | 'landing', { header = false, commands = true, outlet = true, menu = true, connected = true, filterList = false, tool = false, eager = false, two = false, detail, tabPoints, contributor = false }: Options = {}) {
+async function mount(kind: 'list' | 'board' | 'landing', { rows: initialRows = ROWS, activity, baseline, header = false, commands = true, outlet = true, menu = true, connected = true, filterList = false, tool = false, eager = false, two = false, detail, tabPoints, contributor = false }: Options = {}) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources(tool ? [peerTools, ownerTools] : [peer, owner]);
-  let rows = ROWS;
+  let rows = initialRows;
   let notices: NoticesStore | undefined;
   const listeners = new Set<() => void>();
   const set = (next: readonly Row[]) => {
@@ -235,12 +243,24 @@ async function mount(kind: 'list' | 'board' | 'landing', { header = false, comma
     definition: {
       title: 'Items',
       nouns: { one: 'Item', other: 'Items' },
-      columns: [{ id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => <button type="button">{row.name}</button> }],
+      columns: [{ id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => {
+        if (baseline !== undefined) {
+          baseline.listCellRenders += 1;
+        }
+
+        return <button type="button">{row.name}</button>;
+      } }],
       lines: 1,
       getRowKey: (row) => row.key,
       searchText: (row) => row.name,
       ...(commands ? { commands: { menu: [{ id: 'export', label: 'Export items', onSelect: () => undefined }] } } : {}),
-      ...(menu ? { rowMenu: () => [{ kind: 'action' as const, id: 'copy', label: 'Copy name', onSelect: () => undefined }] } : {}),
+      ...(menu ? { rowMenu: () => {
+        if (baseline !== undefined) {
+          baseline.rowMenuCalls += 1;
+        }
+
+        return [{ kind: 'action' as const, id: 'copy', label: 'Copy name', onSelect: () => undefined }];
+      } } : {}),
       ...(outlet ? { rowOutlet } : {}),
       ...(detail ? { rowDetail: (row: Row) => rowDetail(row) } : {}),
       rowLabel: (row: Row) => rowLabel(row) as string | undefined,
@@ -303,17 +323,20 @@ async function mount(kind: 'list' | 'board' | 'landing', { header = false, comma
     return { owner: [{ connection: { id: listed, name: listed }, readiness: connected ? 'CONNECTED' : 'DISCONNECTED' }] };
   };
 
-  render(<MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()}
-    terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} session={captured}
+  const tree = <MenuHost><ExtensionAuthorityContext.Provider value={authority}><PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()}
+    terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} session={captured} activity={activity}
     connections={{ ...unusedVerbs, states,
       start: async () => ({ status: 'CONNECTED' }), onSync: () => () => undefined, onStatus: (notify) => {
         statuses.add(notify);
         return () => {
           statuses.delete(notify);
         };
-      } }} /></ExtensionAuthorityContext.Provider></MenuHost>);
+      } }} /></ExtensionAuthorityContext.Provider></MenuHost>;
+  render(baseline === undefined ? tree : <Profiler id="page-menus" onRender={() => {
+    baseline.windowCommits += 1;
+  }}>{tree}</Profiler>);
   await (kind === 'list' ? screen.findByRole('button', { name: 'alpha' }) : screen.findByRole('button', { name: 'Card a' }));
-  return { authority, set, relist, relisted, ready, tabs: () => store!, notices: () => notices ?? probe.notices! };
+  return { authority, set, relist, relisted, ready, connectionReads: () => reads, tabs: () => store!, notices: () => notices ?? probe.notices! };
 }
 
 beforeAll(() => {
@@ -371,6 +394,118 @@ it.each([false, true])('extends a row menu with the row’s facts only at openin
   expect(drawn()).toEqual(['Copy name', 'Always item']);
   expect(readAsset).not.toHaveBeenCalled();
 });
+
+// Opt in to collect raw timings. jsdom measures JS and React work, not layout, paint, or a native round trip.
+it.runIf(process.env.OMNIVIEW_ACTION_BASELINE === '1')('action baseline: lazy row menus, scroll and activity progress', async () => {
+  const rows = Array.from({ length: 1_000 }, (_, index): Row => ROWS[index] ?? {
+    key: `row-${index}`, name: `Item ${index}`, tag: index % 2 === 0 ? 'on' : 'off',
+  });
+  const baseline: BaselineCounts = { windowCommits: 0, listCellRenders: 0, rowMenuCalls: 0 };
+  const activity = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
+  const { connectionReads } = await mount('list', { rows, activity: activity.feed, baseline });
+  const list = screen.getByRole('region', { name: 'Items' });
+  const rowIndex = (row: HTMLTableRowElement) => Number(row.getAttribute('aria-rowindex')) - 2;
+  const popups = () => document.querySelectorAll('[role="menu"]');
+  const readCounts = (): Record<string, number> => ({
+    ...baseline,
+    listDataRenders: counts.usePage,
+    rowOutletCalls: rowOutlet.mock.calls.length,
+    rowLabelCalls: rowLabel.mock.calls.length,
+    connectionStateReads: connectionReads(),
+    extensionAssetReads: readAsset.mock.calls.length,
+    fetchCalls: network.mock.calls.length,
+  });
+  const delta = (before: Record<string, number>) => Object.fromEntries(
+    Object.entries(readCounts()).map(([key, value]) => [key, value - before[key]]),
+  );
+
+  const ownerIds = new Set<string | null>();
+  const visited = new Set<number>();
+  const takeWindow = () => {
+    const mounted = Array.from(list.querySelectorAll<HTMLTableRowElement>('tbody tr[aria-rowindex]'));
+    for (const row of mounted) {
+      ownerIds.add(row.getAttribute('data-ov-menu'));
+      visited.add(rowIndex(row));
+    }
+
+    return mounted;
+  };
+
+  let mounted = takeWindow();
+  const initial = { counts: readCounts(), mountedRows: mounted.length };
+  expect(initial.mountedRows).toBeLessThan(rows.length);
+  expect(popups()).toHaveLength(0);
+
+  // One viewport per event, down to the last one-line row. No menu is opened during this phase.
+  const rowHeight = 24;
+  const scrollSamples: Array<{ topPx: number; ms: number; mountedRows: number }> = [];
+  for (let topPx = VIEWPORT.height; topPx <= rows.length * rowHeight - VIEWPORT.height; topPx += VIEWPORT.height) {
+    list.scrollTop = topPx;
+    const start = performance.now();
+    fireEvent.scroll(list);
+    const ms = performance.now() - start;
+    mounted = takeWindow();
+    scrollSamples.push({ topPx, ms, mountedRows: mounted.length });
+  }
+
+  expect(visited.size).toBe(rows.length);
+  expect([...ownerIds]).toEqual([expect.any(String)]);
+  expect(popups()).toHaveLength(0);
+  expect(baseline.rowMenuCalls).toBe(0);
+  expect(rowOutlet).not.toHaveBeenCalled();
+  const scrollCounts = delta(initial.counts);
+
+  // Use the bottom viewport, where the row lookup traverses almost the entire list. Time openings only.
+  const targets = mounted.filter(row => rowIndex(row) >= rows.length - VIEWPORT.height / rowHeight);
+  expect(screen.getByRole('button', { name: rows[rows.length - 1].name })).toBeVisible();
+  const beforeMenus = readCounts();
+  const menuSamples: Array<{ rowIndex: number; ms: number; popups: number }> = [];
+  for (let index = 0; index < 100; index += 1) {
+    const target = targets[index % targets.length];
+    const position = rowIndex(target);
+    const start = performance.now();
+    fireEvent.contextMenu(target, { button: 2, clientX: 40, clientY: 60 });
+    const ms = performance.now() - start;
+    const menus = popups();
+    expect(menus).toHaveLength(1);
+    expect(menus[0].parentElement).toHaveAttribute('data-ov-menu-portal');
+    const labels = Array.from(menus[0].querySelectorAll('[role="menuitem"]'), item => item.getAttribute('aria-label'));
+    expect(labels).toEqual(['Copy name', 'Always item', ...(rows[position].tag === 'on' ? ['Gated item'] : [])]);
+    menuSamples.push({ rowIndex: position, ms, popups: menus.length });
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(popups()).toHaveLength(0);
+  }
+
+  const menuCounts = delta(beforeMenus);
+  const updates = 100;
+  const report = (current: number) => {
+    const record = task('restart', { title: 'Restart', source: { pluginID: 'owner', connectionID: 'west' }, progress: units(String(current), String(updates), 'items') });
+    act(() => {
+      activity.push([record]);
+    });
+  };
+
+  report(0);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Panel' }));
+  await user.click(screen.getByRole('tab', { name: 'Operations' }));
+  expect(screen.getByRole('progressbar', { name: 'Restart' })).toHaveAttribute('aria-valuetext', '0 of 100 items');
+  const beforeProgress = readCounts();
+  for (let current = 1; current <= updates; current += 1) {
+    report(current);
+  }
+
+  expect(screen.getByRole('progressbar', { name: 'Restart' })).toHaveAttribute('aria-valuetext', '100 of 100 items');
+  expect(screen.getByRole('button', { name: rows[rows.length - 1].name })).toBeVisible();
+  console.log(`ACTION_BASELINE ${JSON.stringify({
+    scenario: 'jsdom-host-page-menus',
+    fixture: { rows: rows.length, viewportPx: VIEWPORT, rowHeightPx: rowHeight, columns: 1 },
+    initial,
+    scroll: { counts: scrollCounts, samples: scrollSamples, visitedRows: visited.size, triggerOwners: ownerIds.size },
+    menus: { countsIncludingDismissals: menuCounts, firstOpen: menuSamples[0], laterOpens: menuSamples.slice(1) },
+    progress: { source: 'window activity feed', tasks: 1, updates, counts: delta(beforeProgress) },
+  })}`);
+}, 30_000);
 
 it('leaves out an item that opens a tab where the page has no strip to open it in', async () => {
   await mount('list');

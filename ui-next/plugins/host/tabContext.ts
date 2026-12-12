@@ -1,5 +1,5 @@
 import { isIconName } from '@omniviewdev/kit';
-import { connectionVisualKey } from '@omniviewdev/runtime/ui/v1';
+import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { TabContext } from '../../shell/core/tabs';
 import type { RailV1 } from '../contract/v1';
 import type { ConnectionNames } from './connectionName';

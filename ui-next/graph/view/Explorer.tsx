@@ -1,5 +1,5 @@
 import { Badge, Button, Disclosure, Field, FilterList, ListRows, Notice, ResourceGlyph, SearchField, Select, Status, Text, Toggle, type FilterListGroup } from '@omniviewdev/kit';
-import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v1';
+import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { ResourceAddress } from '@omniviewdev/runtime/models';
 import type { Choice } from '../core/types';
 import type { GraphModel, GraphSnapshot } from '../core/model';

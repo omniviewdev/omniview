@@ -1,6 +1,6 @@
 import { instantOf, parseInstant, type ChangeListRow, type GraphMark, type TimeBand, type TimeSpan } from '@omniviewdev/kit';
 import type { GraphHistoryChanges, GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNode } from '@omniviewdev/runtime/models';
-import { resourceKeyOf, unobservedSet } from '@omniviewdev/runtime/ui/v1';
+import { resourceKeyOf, unobservedSet } from '@omniviewdev/runtime/ui/v2';
 import { COMPARE } from '../words';
 import { idOfEdge, visualOf } from './scene';
 

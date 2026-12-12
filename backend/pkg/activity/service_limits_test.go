@@ -61,11 +61,11 @@ func TestRetirementReleasesProducerAdmissionWithoutReauthorizingOldReporter(t *t
 			t.Fatal(err)
 		}
 	}
-	if _, err := old.BeginTask(ctx, taskSpec("late replay")); err == nil {
+	if _, err := old.BeginTask(ctx, sdk.BeginTaskRequest{Spec: taskSpec("late replay")}); err == nil {
 		t.Fatal("retired producer became authorized after cleanup")
 	}
 	current := service.Reporter("alpha", "current")
-	if _, err := current.BeginTask(ctx, taskSpec("current work")); err != nil {
+	if _, err := current.BeginTask(ctx, sdk.BeginTaskRequest{Spec: taskSpec("current work")}); err != nil {
 		t.Fatal("retirement leaked producer admission", err)
 	}
 }

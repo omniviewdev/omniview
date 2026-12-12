@@ -1,6 +1,6 @@
 import { Badge, Chip, GraphCanvas, InspectorPanel, parseInstant, ResourceChip, SearchField, Text, type GraphLegend, type IconName, type InspectorPanelProps, type InspectorPanelRow } from '@omniviewdev/kit';
 import type { GraphHistoryTypeState } from '@omniviewdev/runtime/models';
-import { connectionVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v1';
+import { connectionVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { useMaybeNotices } from '../../shell/notices/context';
 import { copyToClipboard } from '../../shell/panel/logs/clipboard';
 import { bytesText } from '../../shell/settings/view/compactionCost';

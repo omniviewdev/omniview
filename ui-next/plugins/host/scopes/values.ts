@@ -1,4 +1,4 @@
-import { parseAppError } from '@omniviewdev/runtime/ui/v1';
+import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { compareValues } from './order';
 import { MAX_VALUE_LENGTH } from './selection';
 

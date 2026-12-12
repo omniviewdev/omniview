@@ -7,10 +7,10 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 	"github.com/stretchr/testify/require"
 )
 
@@ -76,9 +76,9 @@ func TestBorrowedToolRemainsListedAfterNativeDiscoveryTimeout(t *testing.T) {
 	h.tools.mu.Lock()
 	h.tools.plugins["flux"] = tools.PluginTools{
 		Meta: config.PluginMeta{ID: "flux", Name: "Flux"},
-		Tools: []sdktools.Descriptor{{
-			Name: "reconcile", Scope: sdktools.ScopeConnection,
-			ConnectionOwner: "kubernetes", InputSchema: sdktools.ObjectSchema(nil),
+		Tools: []sdkaction.Descriptor{{
+			ID: "reconcile", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectWrite,
+			ConnectionOwner: "kubernetes", ParamsSchema: closedFixtureSchema(nil),
 		}},
 	}
 	h.tools.mu.Unlock()

@@ -126,7 +126,7 @@ func (r *channelPeerReporter) observe(ctx context.Context) {
 	r.plain++
 }
 
-func (r *channelPeerReporter) BeginTask(ctx context.Context, _ sdkactivity.Spec) (sdkactivity.Record, error) {
+func (r *channelPeerReporter) BeginTask(ctx context.Context, _ sdkactivity.BeginTaskRequest) (sdkactivity.Record, error) {
 	r.observe(ctx)
 	return sdkactivity.Record{}, nil
 }

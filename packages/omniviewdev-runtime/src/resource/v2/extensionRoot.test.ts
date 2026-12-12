@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { extensionRootOf, type ExtensionRootV1 } from '../../ui/v1';
+import { extensionRootOf, type ExtensionRootV1 } from '../../ui/v2';
 import { extensionRootProof, subscribeExtensionRoot } from '../../ui/extensions/wire';
 import type { HostRecord, HostSourceStatus, HostSourceViewEvent, HostSourceViewRequest } from './host';
 import { openSourceView, type SourceViewClient } from './sourceView';

@@ -1,4 +1,4 @@
-import { parseAppError } from '@omniviewdev/runtime/ui/v1';
+import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import type { ConnectionsState, ConnectionsStore } from '../../plugins/host/connections';
 import { faceOf } from '../../plugins/host/connections/words';
 import { declaredOf, plainOf, savedOutcome, type Declared } from './core/entry';

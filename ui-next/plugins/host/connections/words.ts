@@ -1,4 +1,4 @@
-import { ErrorTypes, parseAppError, type AppError } from '@omniviewdev/runtime/ui/v1';
+import { ErrorTypes, parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import { nameText } from '../connectionName';
 import type { ConnectOutcome, ConnectionBusy, ConnectionState, HostConnection, StateFace } from './types';
 

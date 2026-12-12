@@ -7,7 +7,7 @@ import type { ActionDescriptor, ActivityAction, ActivityRecord } from '@omniview
 import { ActivityActionSurfaces } from './ActivityActionSurfaces';
 
 const native = vi.hoisted(() => ({ getActions: vi.fn(), start: vi.fn() }));
-const request: Runtime.ActionRequest = {
+const request: Runtime.ResourceActionProposal = {
   action: 'resize',
   route: { connection: 'local-vms' },
   reference: {
@@ -55,7 +55,7 @@ vi.mock('@omniviewdev/runtime', async (importOriginal) => ({
 }));
 vi.mock('@omniviewdev/runtime/api', () => ({ ResourceClient: { GetActions: native.getActions } }));
 
-function descriptor(requiredConfirmation = false): ActionDescriptor {
+function descriptor(destructive = false): ActionDescriptor {
   return {
     id: 'resize',
     label: 'Expand disk',
@@ -63,13 +63,19 @@ function descriptor(requiredConfirmation = false): ActionDescriptor {
     icon: '',
     scope: 'instance',
     streaming: true,
-    dangerous: requiredConfirmation,
+    effect: destructive ? 'destructive' : 'write',
+    confirmation: destructive ? {
+      title: 'Replace the disk of {name}?',
+      message: 'Replacing the disk of {name} discards existing data.',
+      label: 'Replace disk',
+    } : undefined,
     paramsSchema: {
+      type: 'object',
       properties: {
-        capacity: { type: 'integer', minimum: 81 },
-        ...(requiredConfirmation ? { reason: { type: 'string' as const } } : {}),
+        capacity: { type: 'integer', minimum: '81' },
+        ...(destructive ? { reason: { type: 'string' as const } } : {}),
       },
-      required: requiredConfirmation ? ['capacity', 'reason'] : ['capacity'],
+      required: destructive ? ['capacity', 'reason'] : ['capacity'],
     },
   };
 }
@@ -99,13 +105,43 @@ it('requires fresh parameter review after descriptor drift and never auto-replay
   native.getActions.mockResolvedValue([descriptor(true)]);
   fireEvent.click(screen.getByText('Review updated action'));
   const reason = await screen.findByLabelText('reason *');
+  expect(screen.getByText('Replace the disk of worker-03?')).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toBe('Replacing the disk of worker-03 discards existing data.');
   expect(native.start).toHaveBeenCalledTimes(1);
   fireEvent.change(reason, { target: { value: 'Capacity alert reviewed' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Expand disk' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Replace disk' }));
   await waitFor(() => {
     expect(screen.queryByRole('dialog')).toBeNull(); 
   });
   expect(native.start).toHaveBeenCalledTimes(2);
+});
+
+it('requires the advertised confirmation even for a read', async () => {
+  const read: ActionDescriptor = {
+    ...descriptor(),
+    effect: 'read',
+    streaming: false,
+    confirmation: {
+      title: 'Read {name}?',
+      message: 'This displays the current capacity of {name}.',
+      label: 'Read capacity',
+    },
+  };
+  native.getActions.mockResolvedValue([read]);
+  render(<ActivityActionSurfaces />);
+  fireEvent.click(screen.getByText('Review resize'));
+  await screen.findByText('Read worker-03?');
+  expect(screen.getByText('This displays the current capacity of worker-03.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(native.start).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByText('Review resize'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Read capacity' }));
+  await waitFor(() => {
+    expect(native.start).toHaveBeenCalledWith(expect.objectContaining({
+      request: { ...request, expectedDescriptor: read },
+    }));
+  });
 });
 
 it('locks submission while admission is pending and does not duplicate a mutation', async () => {

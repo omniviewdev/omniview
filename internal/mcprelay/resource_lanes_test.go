@@ -11,6 +11,7 @@ import (
 	hostmetric "github.com/omniviewdev/omniview/backend/pkg/plugin/metric"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graph"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 )
@@ -286,29 +287,48 @@ func TestMetricToolsOnlyForHandledTypesAndHideProviderErrors(t *testing.T) {
 func TestActionMetadataReachesTitleAndDescription(t *testing.T) {
 	route := ResourceRoute{PluginID: "fixture", Route: resourcev2.AccessRoute{Connection: "route-a"}}
 	binding := ResourceBinding{
-		Type: "opaque/items", Operation: "resource.Action", Action: "restart",
+		PluginID: route.PluginID, Type: "opaque/items", Operation: opResourceAction, Action: "restart",
 		Descriptor: resourcev2.ResourceType{DisplayName: "Items"},
-		ActionDescriptor: &resourcev2.ActionDescriptor{
-			ID: "restart", Label: "Rollout Restart", Description: " Restart all pods. ", Dangerous: true,
+		ActionDescriptor: &sdkaction.Descriptor{
+			ID: "restart", Scope: sdkaction.ScopeInstance, Label: "Rollout Restart", Description: " Restart all pods. ",
+			Effect: sdkaction.EffectDestructive, ParamsSchema: closedFixtureSchema(nil),
+			Confirmation: &sdkaction.Confirmation{Title: "Restart workloads", Message: "This may disrupt workloads.", Label: "Restart"},
+			Idempotent:   true,
 		},
 	}
 	info := actionToolInfo(route, binding, "action_restart")
 	require.Equal(t, "Items: Rollout Restart", info.Title)
 	require.Equal(t, "Restart all pods. (action restart on opaque/items through route route-a.) "+
-		"The provider marks this action dangerous: it can disrupt workloads or lose data. "+
+		"The provider marks this action destructive: it can disrupt workloads or lose data. "+
 		"Values use canonical tagged resource Value encoding.", info.Description)
 	require.False(t, info.ReadOnly)
 	require.True(t, info.Destructive)
+	require.True(t, info.Idempotent)
+	require.False(t, info.OpenWorld)
 
-	binding.ActionDescriptor = &resourcev2.ActionDescriptor{ID: "restart", Description: "Restart."}
+	binding.ActionDescriptor = &sdkaction.Descriptor{
+		ID: "restart", Scope: sdkaction.ScopeInstance, Description: "Restart.", Effect: sdkaction.EffectWrite, ParamsSchema: closedFixtureSchema(nil),
+	}
 	info = actionToolInfo(route, binding, "action_restart")
 	require.Equal(t, "Items action_restart", info.Title)
-	require.NotContains(t, info.Description, "dangerous")
+	require.NotContains(t, info.Description, "destructive")
+	require.False(t, info.ReadOnly)
+	require.False(t, info.Destructive)
 
-	binding.ActionDescriptor = &resourcev2.ActionDescriptor{ID: "restart", Description: "  "}
+	binding.ActionDescriptor = &sdkaction.Descriptor{
+		ID: "restart", Scope: sdkaction.ScopeInstance, Description: "  ", Effect: sdkaction.EffectRead,
+		ParamsSchema: closedFixtureSchema(nil), Idempotent: true, OpenWorld: true,
+	}
 	info = actionToolInfo(route, binding, "action_restart")
 	require.Equal(t, "(action restart on opaque/items through route route-a.) "+
 		"Values use canonical tagged resource Value encoding.", info.Description)
+	require.True(t, info.ReadOnly)
+	require.False(t, info.Destructive)
+	got := resourceGroupCatalogDescriptors("fixture", []ToolInfo{info})
+	require.Len(t, got, 1)
+	require.True(t, got[0].ReadOnly)
+	require.True(t, got[0].Idempotent)
+	require.True(t, got[0].OpenWorld)
 }
 
 func mustJSON(t *testing.T, value any) []byte {

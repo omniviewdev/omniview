@@ -1,5 +1,5 @@
 import type { IconName, KindTileTone } from '@omniviewdev/kit';
-import { connectionVisualKey } from '@omniviewdev/runtime/ui/v1';
+import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { failureWords } from '../loader/failure';
 import type { HomeConnectionGroup, HomeConnectionRow, HomeEntry } from './Home';
 import { faceOf, type HostConnection, type RecentConnection } from './connections';

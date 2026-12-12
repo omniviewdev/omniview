@@ -6,11 +6,11 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
@@ -18,7 +18,7 @@ import (
 func toolsByName(tools *Tools) map[string]sdktools.Tool {
 	out := map[string]sdktools.Tool{}
 	for _, tool := range tools.Tools() {
-		out[tool.Name] = tool
+		out[tool.ID] = tool
 	}
 	return out
 }
@@ -42,23 +42,8 @@ func text(result *sdktools.Result) string {
 	return result.Content[0].Text
 }
 
-// schema resolves a tool's input schema as the MCP relay does before it
-// offers the tool: a schema that does not resolve is never offered.
-func schema(t *testing.T, tool sdktools.Tool) *jsonschema.Resolved {
-	t.Helper()
-	var decoded jsonschema.Schema
-	require.NoError(t, json.Unmarshal(tool.InputSchema, &decoded))
-	resolved, err := decoded.Resolve(nil)
-	require.NoError(t, err)
-	return resolved
-}
-
-func valid(resolved *jsonschema.Resolved, arguments string) bool {
-	var instance any
-	if json.Unmarshal([]byte(arguments), &instance) != nil {
-		return false
-	}
-	return resolved.Validate(instance) == nil
+func valid(schema *sdkaction.Schema, arguments string) bool {
+	return sdkaction.ValidateJSONValue(*schema, []byte(arguments)) == nil
 }
 
 func TestTheToolsAreOfferedOnlyWhileAPluginIsLinkedForDevelopment(t *testing.T) {
@@ -77,21 +62,16 @@ func TestTheToolsAreOfferedOnlyWhileAPluginIsLinkedForDevelopment(t *testing.T) 
 	assert.Equal(t, 1, heard, "the relay is told to ask again")
 	require.Len(t, byName, 7)
 	for _, name := range []string{"dev_plugins", "dev_logs", "dev_problems"} {
-		annotations := byName[name].Annotations
-		require.NotNil(t, annotations.ReadOnly, name)
-		assert.True(t, *annotations.ReadOnly, name)
+		assert.Equal(t, sdkaction.EffectRead, byName[name].Effect, name)
 	}
-	for _, name := range []string{"dev_load", "dev_unload", "dev_reload", "dev_rebuild"} {
-		annotations := byName[name].Annotations
-		require.NotNil(t, annotations.ReadOnly, name)
-		assert.False(t, *annotations.ReadOnly, name)
-		require.NotNil(t, annotations.Destructive, name)
-		assert.Equal(t, name == "dev_unload", *annotations.Destructive, name)
+	for _, name := range []string{"dev_load", "dev_reload", "dev_rebuild"} {
+		assert.Equal(t, sdkaction.EffectWrite, byName[name].Effect, name)
 	}
+	assert.Equal(t, sdkaction.EffectDestructive, byName["dev_unload"].Effect)
 	for name, tool := range byName {
-		assert.Equal(t, sdktools.ScopePlugin, tool.Scope, name)
+		assert.Equal(t, sdkaction.ScopePlugin, tool.Scope, name)
 		assert.NotEmpty(t, tool.Description, name)
-		schema(t, tool)
+		require.NoError(t, sdktools.ValidateDescriptor(tool.Descriptor), name)
 	}
 	assert.Equal(t, "omniview", tools.ID())
 	assert.Equal(t, "Omniview", tools.Name())
@@ -101,7 +81,8 @@ func TestTheSchemasRefuseWhatTheToolsCannotRun(t *testing.T) {
 	service, _ := newService(t, newFakeHost(devPlugin("p", "Plugin", "resource")))
 	byName := toolsByName(service.MCPTools())
 
-	logs := schema(t, byName["dev_logs"])
+	logs := byName["dev_logs"].ParamsSchema
+	require.NotNil(t, logs)
 	assert.True(t, valid(logs, `{"plugin_id":"p"}`))
 	assert.True(t, valid(logs, `{"plugin_id":"p","after":12,"limit":1000}`))
 	assert.False(t, valid(logs, `{}`), "the plugin is required")
@@ -110,7 +91,8 @@ func TestTheSchemasRefuseWhatTheToolsCannotRun(t *testing.T) {
 	assert.False(t, valid(logs, `{"plugin_id":"p","after":-1}`))
 	assert.False(t, valid(logs, `{"plugin_id":"p","follow":true}`), "an argument no handler reads is refused")
 
-	plugins := schema(t, byName["dev_plugins"])
+	plugins := byName["dev_plugins"].ParamsSchema
+	require.NotNil(t, plugins)
 	assert.True(t, valid(plugins, `{}`))
 	assert.False(t, valid(plugins, `{"plugin_id":"p"}`))
 }

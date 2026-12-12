@@ -1,5 +1,5 @@
 import { MenuHost } from '@omniviewdev/kit';
-import { extensionRootOf, type HostRecord } from '@omniviewdev/runtime/ui/v1';
+import { extensionRootOf, type HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';

@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
@@ -50,18 +51,43 @@ type ToolInfo struct {
 	// Host marks a tool of a host family (host_tools.go). Only the relay sets it.
 	Host     bool
 	Resource *ResourceBinding `json:"-"`
+
+	// These bind consent and dispatch to an admitted custom or host descriptor.
+	descriptorDigest     string
+	explicitConfirmation bool
 }
 
-// hostAuthority reports whether the host built the tool and vouches for its
-// annotations: its own tools (list_connections, the grouped and the per-route
-// resource tools, the tools of a host family), never a plugin's custom tool,
-// whose hints are the plugin's word. The read-only preset and the defaults of
-// consent trust only these.
+// hostAuthority identifies tools whose dispatch lane is owned by the host.
 func (t ToolInfo) hostAuthority() bool {
 	return t.BuiltIn || t.Resource != nil || t.Group != "" || t.Host
 }
 
-// BuildCatalog namespaces every plugin tool, injects connection_id into
+func (t ToolInfo) policyReadOnly() bool {
+	// An action's effect is provider metadata, even when its lane is hosted.
+	return t.hostAuthority() && !t.isResourceAction() && t.ReadOnly
+}
+
+func (t ToolInfo) isResourceAction() bool {
+	return t.Resource != nil && t.Resource.Operation == opResourceAction
+}
+
+func agentEligible(d sdkaction.Descriptor) bool {
+	// MCP only consumes finite results.
+	return !d.Streaming && d.AgentEligible()
+}
+
+func descriptorConfirmation(d *sdkaction.Descriptor) bool {
+	return d != nil && (d.Confirmation != nil || d.Effect == sdkaction.EffectDestructive)
+}
+
+func (t *ToolInfo) applyHints(d sdkaction.Descriptor) {
+	t.ReadOnly = d.Effect == sdkaction.EffectRead
+	t.Destructive = d.Effect == sdkaction.EffectDestructive
+	t.Idempotent = d.Idempotent
+	t.OpenWorld = d.OpenWorld
+}
+
+// BuildCatalog namespaces eligible plugin tools, injects connection_id into
 // connection-scoped schemas and adds one list_connections tool per plugin
 // with connection-scoped tools. The result is sorted by plugin, then name.
 func BuildCatalog(all map[string]tools.PluginTools) []ToolInfo {
@@ -79,15 +105,18 @@ func BuildCatalog(all map[string]tools.PluginTools) []ToolInfo {
 		if pluginName == "" {
 			pluginName = pluginID
 		}
-		descriptors := append([]sdktools.Descriptor(nil), entry.Tools...)
-		sort.SliceStable(descriptors, func(i, j int) bool { return descriptors[i].Name < descriptors[j].Name })
+		descriptors := append([]sdkaction.Descriptor(nil), entry.Tools...)
+		sort.SliceStable(descriptors, func(i, j int) bool { return descriptors[i].ID < descriptors[j].ID })
 
 		var infos []ToolInfo
 		hasConnectionScoped := false
 		for _, d := range descriptors {
+			if !agentEligible(d) {
+				continue
+			}
 			info := toolInfo(pluginID, pluginName, d)
 			info.Generation = entry.Generation
-			if info.Scope == ScopeConnection {
+			if info.Scope == ScopeConnection && info.Status == StatusOK {
 				hasConnectionScoped = true
 			}
 			infos = append(infos, info)
@@ -114,23 +143,19 @@ func BuildCatalog(all map[string]tools.PluginTools) []ToolInfo {
 	return catalog
 }
 
-func toolInfo(pluginID, pluginName string, d sdktools.Descriptor) ToolInfo {
-	annotations := d.Annotations.Resolve()
+func toolInfo(pluginID, pluginName string, d sdkaction.Descriptor) ToolInfo {
 	info := ToolInfo{
-		MCPName:         pluginID + "_" + d.Name,
+		MCPName:         pluginID + "_" + d.ID,
 		PluginID:        pluginID,
 		PluginName:      pluginName,
-		Name:            d.Name,
-		Title:           d.Title,
+		Name:            d.ID,
+		Title:           d.Label,
 		Description:     d.Description,
 		Scope:           string(d.Scope),
 		ConnectionOwner: d.ConnectionOwner,
-		ReadOnly:        annotations.ReadOnly,
-		Destructive:     annotations.Destructive,
-		Idempotent:      annotations.Idempotent,
-		OpenWorld:       annotations.OpenWorld,
 		Status:          StatusOK,
 	}
+	info.applyHints(d)
 	if !mcpToolNamePattern.MatchString(info.MCPName) {
 		info.Status = StatusInvalidName
 		return info
@@ -139,12 +164,17 @@ func toolInfo(pluginID, pluginName string, d sdktools.Descriptor) ToolInfo {
 		info.Status = StatusInvalidSchema
 		return info
 	}
-	schema, ok := objectSchema(d.InputSchema)
+	digest, err := sdkaction.DescriptorDigest(d)
+	if err != nil {
+		info.Status = StatusInvalidSchema
+		return info
+	}
+	schema, ok := objectSchema(d.ParamsSchema)
 	if !ok {
 		info.Status = StatusInvalidSchema
 		return info
 	}
-	if len(d.OutputSchema) > 0 {
+	if d.OutputSchema != nil {
 		output, valid := objectSchema(d.OutputSchema)
 		if !valid {
 			info.Status = StatusInvalidSchema
@@ -157,23 +187,23 @@ func toolInfo(pluginID, pluginName string, d sdktools.Descriptor) ToolInfo {
 		return info
 	}
 	info.InputSchema = schema
+	info.descriptorDigest = digest
+	info.explicitConfirmation = descriptorConfirmation(&d)
 	return info
 }
 
-func objectSchema(raw json.RawMessage) (map[string]any, bool) {
-	if len(raw) == 0 {
+func objectSchema(schema *sdkaction.Schema) (map[string]any, bool) {
+	raw, err := json.Marshal(schema)
+	if err != nil {
 		return nil, false
 	}
-	var schema map[string]any
+	var projected map[string]any
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
-	if err := decoder.Decode(&schema); err != nil {
+	if decoder.Decode(&projected) != nil || !mcpSchemaNumbersSupported(projected) {
 		return nil, false
 	}
-	if schema["type"] != "object" || !mcpSchemaNumbersSupported(schema) {
-		return nil, false
-	}
-	return schema, true
+	return projected, true
 }
 
 // MCP's registration decoder uses float64 internally. Reject numeric overflow

@@ -1,4 +1,4 @@
-import { isCancelledError, parseAppError } from '@omniviewdev/runtime/ui/v1';
+import { isCancelledError, parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { createCentre, createNoticesAnnouncer, createNoticesStore, type Contributions, type LoadedNotices, type NoticesBindings, type NoticesStore, type Route, type TabsStore } from '../../shell';
 import { routeKey, type PluginSource } from './contributions';
 import type { PluginEntry } from './pluginStore';

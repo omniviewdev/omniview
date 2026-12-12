@@ -1,12 +1,54 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActivityClient } from './client';
-import type { ActivityPresentation, StartResourceActionRequest } from './types';
+import type {
+  ActivityChange,
+  ActivityPresentation,
+  ActivityRecord,
+  ResourceActionProposal,
+  StartResourceActionRequest,
+} from './types';
 
 const native = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn() }));
 vi.mock('@wailsio/runtime', () => ({
   Call: { ByName: native.invoke },
   Events: { On: native.listen },
 }));
+const proposal = {
+  route: { connection: 'route' },
+  reference: { address: { provider: 'p', authority: 'a', type: 'disk', scope: [], id: 'worker-03' } },
+  action: 'resize',
+  input: { kind: 'uint64', value: '18446744073709551615' },
+} satisfies ResourceActionProposal;
+const proposalAction = {
+  id: 'resize',
+  kind: 'resource-action' as const,
+  label: 'Review resize',
+  intent: { pluginID: 'p', request: proposal },
+};
+const pinnedRequest = Object.freeze({
+  ...proposal,
+  expectedDescriptor: {
+    id: 'resize', label: 'Resize', scope: 'instance', effect: 'write', streaming: false,
+    paramsSchema: { type: 'object', properties: { capacity: { type: 'integer', maximum: Number('18446744073709551615') } } },
+  },
+  operationId: 'previous-operation',
+});
+const cleanRecord: ActivityRecord = {
+  id: 'activity', revision: 1, source: {}, kind: 'task', severity: 'info',
+  createdAt: '2026-12-03T00:00:00Z', updatedAt: '2026-12-03T00:00:00Z',
+  presentation: { title: 'Capacity', actions: [proposalAction] },
+  visibility: { collapsed: false, toastDismissed: false, read: false },
+};
+const wireRecord: ActivityRecord = {
+  ...cleanRecord,
+  id: 'wire',
+  action: { id: 'resize', label: 'Resize', scope: 'instance', effect: 'write', digest: 'digest' },
+  presentation: {
+    title: 'Capacity',
+    actions: [{ ...proposalAction, intent: { pluginID: 'p', request: pinnedRequest } }],
+  },
+};
+
 let activityClient: ActivityClient;
 beforeEach(async () => {
   vi.resetAllMocks();
@@ -16,13 +58,17 @@ beforeEach(async () => {
 });
 
 describe('activity host bridge', () => {
-  it('encodes the whole reviewed action request without losing integer or negative-zero intent', () => {
+  it('encodes the whole reviewed action request without losing integer or negative-zero intent', async () => {
     const request: StartResourceActionRequest = {
       pluginID: 'opaque-provider',
       request: {
         route: { connection: 'connection' },
         action: 'run',
         typeTarget: { provider: 'opaque-provider', authority: 'connection', type: 'work', scope: [] },
+        expectedDescriptor: {
+          id: 'run', label: 'Run', description: '', icon: '', scope: 'type', effect: 'write', streaming: false,
+          paramsSchema: { type: 'object', properties: { count: { type: 'integer', maximum: '18446744073709551615' } } },
+        },
         input: {
           kind: 'map',
           value: {
@@ -41,12 +87,15 @@ describe('activity host bridge', () => {
         },
       },
     };
-    activityClient.startResourceAction(request);
+    native.invoke.mockResolvedValue(cleanRecord);
+    await activityClient.startResourceAction(request);
     const [, encoded] = native.invoke.mock.calls[0];
     const decoded = JSON.parse(encoded);
     expect(decoded.request.input.value.count.value).toBe('18446744073709551615');
     expect(Object.is(decoded.request.input.value.offset.value, -0)).toBe(true);
     expect(decoded.presentation.progress.current).toBe('9007199254740993');
+    expect(decoded.request.expectedDescriptor.effect).toBe('write');
+    expect(encoded).toContain('"maximum":18446744073709551615');
   });
 
   it('shares an early producer capability with hydration and retains it across observer remounts', async () => {
@@ -54,7 +103,7 @@ describe('activity host bridge', () => {
     native.invoke.mockImplementation(async (name) =>
       name.endsWith('.Subscribe')
         ? { id: `session-${++next}`, snapshot: { revision: 0, records: [] } }
-        : undefined,
+        : cleanRecord,
     );
     const publish = activityClient.publishMessage({ presentation: { title: 'Early diagnostic' } });
     const initial = await activityClient.subscribe();
@@ -90,9 +139,8 @@ describe('activity host bridge', () => {
     let next = 0;
     native.invoke.mockImplementation(async (name) => {
       if (name.endsWith('.Heartbeat')) throw new Error('Producer lease expired');
-      if (name.endsWith('.Subscribe'))
-        return { id: `session-${++next}`, snapshot: { revision: 0, records: [] } };
-      return undefined;
+      if (name.endsWith('.Subscribe')) return { id: `session-${++next}`, snapshot: { revision: 0, records: [] } };
+      return cleanRecord;
     });
     const old = await activityClient.subscribe();
     native.invoke.mockClear();
@@ -134,7 +182,7 @@ describe('activity host bridge', () => {
     native.invoke.mockImplementation(async (name) =>
       name.endsWith('.Subscribe')
         ? { id: 'document', snapshot: { revision: 0, records: [] } }
-        : undefined,
+        : cleanRecord,
     );
     await activityClient.subscribe();
     native.invoke.mockClear();
@@ -153,5 +201,73 @@ describe('activity host bridge', () => {
       expect(input.count.value).toBe('18446744073709551615');
       expect(Object.is(input.offset.value, -0)).toBe(true);
     }
+  });
+
+  it('projects subscription, attach, and change records without changing shared wire values', async () => {
+    const snapshot = { revision: 1, records: [wireRecord, cleanRecord] };
+    native.invoke.mockImplementation(async (name) => name.endsWith('.Subscribe')
+      ? { id: 'document', snapshot }
+      : snapshot);
+    const subscribed = await activityClient.subscribe();
+    const attached = await activityClient.attach(subscribed.id);
+    const current = await activityClient.snapshot();
+    const apply = vi.fn<(change: ActivityChange) => void>();
+    activityClient.listen(subscribed.id, apply);
+    const deliver = native.listen.mock.calls[0][1];
+    deliver({ sender: 'plugin-page', data: null });
+    expect(apply).not.toHaveBeenCalled();
+    deliver({ sender: '', data: snapshot });
+
+    for (const observed of [subscribed.snapshot, attached, current, apply.mock.calls[0][0]]) {
+      expect(observed.records?.[0].presentation.actions).toEqual([proposalAction]);
+      expect(observed.records?.[0].action).toBe(wireRecord.action);
+      expect(observed.records?.[1]).toBe(cleanRecord);
+    }
+    expect(snapshot.records[0].presentation.actions?.[0]).toMatchObject({
+      intent: { request: pinnedRequest },
+    });
+
+    const alreadyProjected = { revision: 1, records: [cleanRecord] };
+    native.invoke.mockResolvedValue(alreadyProjected);
+    expect(await activityClient.snapshot()).toBe(alreadyProjected);
+  });
+
+  it('delivers native observation errors, not window-sent errors', () => {
+    const receive = vi.fn();
+    activityClient.listenObservationErrors(receive);
+    const deliver = native.listen.mock.calls[0][1];
+    const error = { id: 'activity', pluginID: 'p', message: 'Observation ended' };
+    deliver({ sender: 'plugin-page', data: error });
+    deliver({ data: error });
+    expect(receive).toHaveBeenCalledExactlyOnceWith(error);
+  });
+
+  it('allows a producer to report a returned presentation without reusing a stale pin', async () => {
+    native.invoke.mockImplementation(async (name) => name.endsWith('.Subscribe')
+      ? { id: 'producer', snapshot: { revision: 0, records: [] } }
+      : wireRecord);
+    const started = await activityClient.beginTask({ presentation: { title: 'Capacity' } });
+    await activityClient.reportTask({ id: started.id, presentation: started.presentation });
+    const encoded = native.invoke.mock.lastCall?.[2];
+    expect(JSON.parse(encoded).presentation.actions).toEqual([proposalAction]);
+  });
+
+  it.each([
+    { expectedDescriptor: pinnedRequest.expectedDescriptor },
+    { operationId: pinnedRequest.operationId },
+  ])('rejects a pinned proposal in UI writes before any native call', pin => {
+    const request = { ...proposal, ...pin };
+    const presentation: ActivityPresentation = {
+      title: 'Capacity',
+      actions: [{ ...proposalAction, intent: { pluginID: 'p', request } }],
+    };
+    expect(() => activityClient.publishMessage({ presentation }))
+      .toThrow('Activity action proposals cannot carry a descriptor pin or operation ID.');
+    expect(() => activityClient.startResourceAction({
+      pluginID: 'p',
+      request: proposal,
+      presentation,
+    })).toThrow('Activity action proposals cannot carry a descriptor pin or operation ID.');
+    expect(native.invoke).not.toHaveBeenCalled();
   });
 });

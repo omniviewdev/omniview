@@ -23,6 +23,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -214,14 +215,16 @@ func newHarness(t *testing.T) *harness {
 	fakeTools := &fakeTools{plugins: map[string]tools.PluginTools{
 		"kubernetes": {
 			Meta: config.PluginMeta{ID: "kubernetes", Name: "Kubernetes"},
-			Tools: []sdktools.Descriptor{
-				{Name: "list_namespaces", Description: "lists", Scope: sdktools.ScopeConnection, InputSchema: sdktools.ObjectSchema(nil), Annotations: sdktools.Annotations{ReadOnly: new(true)}},
-				{Name: "delete_resource", Description: "deletes", Scope: sdktools.ScopeConnection, InputSchema: sdktools.ObjectSchema(map[string]any{"name": map[string]any{"type": "string"}}, "name"), Annotations: sdktools.Annotations{Destructive: new(true)}},
+			Tools: []sdkaction.Descriptor{
+				{ID: "list_namespaces", Description: "lists", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)},
+				{ID: "delete_resource", Description: "deletes", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectDestructive,
+					ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"name": {Type: sdkaction.SchemaString}}, "name"),
+					Confirmation: &sdkaction.Confirmation{Title: "Delete resource", Message: "This deletes the selected resource.", Label: "Delete"}},
 			},
 		},
 		"alpha": {
 			Meta:  config.PluginMeta{ID: "alpha", Name: "Alpha"},
-			Tools: []sdktools.Descriptor{{Name: "ping", Scope: sdktools.ScopePlugin, InputSchema: sdktools.ObjectSchema(nil), Annotations: sdktools.Annotations{ReadOnly: new(true)}}},
+			Tools: []sdkaction.Descriptor{{ID: "ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}},
 		},
 	}}
 	connections := &fakeConnections{connections: map[string][]sdktypes.Connection{
@@ -754,11 +757,11 @@ func TestRelayToolChangeResyncs(t *testing.T) {
 // contract received through the host controller.
 type arithmeticProvider struct{}
 
-func (arithmeticProvider) ListTools(*sdktypes.PluginContext) ([]sdktools.Descriptor, error) {
-	schema := sdktools.ObjectSchema(map[string]any{"value": map[string]any{"type": "integer"}}, "value")
-	return []sdktools.Descriptor{
-		{Name: "plugin_next", Scope: sdktools.ScopePlugin, InputSchema: schema, Annotations: sdktools.Annotations{ReadOnly: new(true)}},
-		{Name: "connection_next", Scope: sdktools.ScopeConnection, InputSchema: schema, Annotations: sdktools.Annotations{ReadOnly: new(true)}},
+func (arithmeticProvider) ListTools(*sdktypes.PluginContext) ([]sdkaction.Descriptor, error) {
+	schema := closedFixtureSchema(map[string]sdkaction.SchemaProperty{"value": {Type: sdkaction.SchemaInteger}}, "value")
+	return []sdkaction.Descriptor{
+		{ID: "plugin_next", Scope: sdkaction.ScopePlugin, ParamsSchema: schema, Effect: sdkaction.EffectRead},
+		{ID: "connection_next", Scope: sdkaction.ScopeConnection, ParamsSchema: schema, Effect: sdkaction.EffectRead},
 	}, nil
 }
 
@@ -886,15 +889,40 @@ func TestScopedCustomToolReadinessUsesNativeState(t *testing.T) {
 	require.ErrorContains(t, err, "readiness unavailable")
 }
 
-func TestArgumentsRejectDuplicateFieldsBeforeRoutingRemarshal(t *testing.T) {
+func TestActualHTTPRejectsMalformedArgumentsBeforeRoutingRemarshal(t *testing.T) {
+	h := newHarness(t)
+	const name = "kubernetes_delete_resource"
+	require.NoError(t, h.service.SetToolOverride(Scope{}, name, ToolOverride{Enabled: new(true)}))
+	session := h.connect(t, nil)
+	require.Contains(t, toolNames(t, session), name)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
 	for _, raw := range []string{
-		`{"connection_id":"first","connection_id":"second"}`,
-		`{"input":{"name":"first","name":"second"}}`,
-		`{"input":[{"name":"first","name":"second"}]}`,
+		`{"connection_id":"prod","connection_id":"test","name":"one"}`,
+		`{"connection_id":"test","input":{"name":"first","name":"second"}}`,
+		`{"connection_id":"test","input":[{"name":"first","name":"second"}]}`,
+		`{"connection_id":"test","name":"\ud800"}`,
+		`{"connection_id":"test","name":"one","\udc00":true}`,
 	} {
-		require.Error(t, rejectDuplicateFields([]byte(raw)))
+		// Pass the literal wire escapes instead of a pre-decoded Go string.
+		_, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: json.RawMessage(raw)})
+		require.Error(t, err, raw)
+		require.NoError(t, ctx.Err(), "invalid wire arguments must be rejected without waiting for consent")
 	}
-	require.NoError(t, rejectDuplicateFields([]byte(`{"value":9007199254740993,"input":{"name":"one"}}`)))
+	require.Empty(t, h.service.ListPendingConfirmations())
+	h.tools.mu.Lock()
+	calls := len(h.tools.calls)
+	h.tools.mu.Unlock()
+	require.Zero(t, calls)
+
+	approveNext(t, h.service)
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: name, Arguments: json.RawMessage(`{"connection_id":"test","name":"\ud83d\udc31 \ufffd"}`),
+	})
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	require.JSONEq(t, `{"name":"🐱 �"}`, string(h.tools.lastCall().arguments))
 }
 
 func TestBuiltinFencesResultAfterPolicyRevocation(t *testing.T) {
@@ -1340,8 +1368,8 @@ func TestRelayDenialOfABlockedConnectionNamesOnlyTheIDTheClientGave(t *testing.T
 	h.tools.mu.Lock()
 	h.tools.plugins["flux"] = tools.PluginTools{
 		Meta: config.PluginMeta{ID: "flux", Name: "Flux"},
-		Tools: []sdktools.Descriptor{{
-			Name: "reconcile", Scope: sdktools.ScopeConnection, ConnectionOwner: "kubernetes", InputSchema: sdktools.ObjectSchema(nil),
+		Tools: []sdkaction.Descriptor{{
+			ID: "reconcile", Scope: sdkaction.ScopeConnection, ConnectionOwner: "kubernetes", Effect: sdkaction.EffectWrite, ParamsSchema: closedFixtureSchema(nil),
 		}},
 	}
 	h.tools.mu.Unlock()

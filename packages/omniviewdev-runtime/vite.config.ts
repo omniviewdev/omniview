@@ -35,13 +35,13 @@ export default defineConfig({
   build: {
     outDir: outputDirectory,
     lib: {
-      // The object form names each output after its key: `ui/v1` writes `dist/ui/v1.js` (and `.cjs`), the path the package's `exports` map names.
+      // The object form names each output after its key: `ui/v2` writes `dist/ui/v2.js` (and `.cjs`), the path the package's `exports` map names.
       entry: {
         index: resolve(__dirname, "src/index.ts"),
         api: resolve(__dirname, "src/api.ts"),
         models: resolve(__dirname, "src/models.ts"),
         runtime: resolve(__dirname, "src/runtime.ts"),
-        "ui/v1": resolve(__dirname, "src/ui/v1.ts"),
+        "ui/v2": resolve(__dirname, "src/ui/v2.ts"),
         "ui/extensions/v1": resolve(__dirname, "src/ui/extensions/v1.ts"),
         "internal/extensions-v1": resolve(__dirname, "src/ui/extensions/wire.ts"),
       },
@@ -65,7 +65,7 @@ export default defineConfig({
     dts({
       tsconfigPath: './tsconfig.app.json',
       outDirs: outputDirectory,
-      // The curated entry's declarations come from their own program (tsconfig.ui-v1.json, `dist/ui-v1/`): this program holds the main barrel, and an
+      // The curated entry's declarations come from their own program (tsconfig.ui-v2.json, `dist/ui-v2/`): this program holds the main barrel, and an
       // inferred type in a declaration emitted from it would name the barrel (`import('../..')`) and so reach the previous UI library.
       beforeWriteFile: (filePath) => (filePath.split(sep).join("/").startsWith(`${resolve(__dirname, outputDirectory, "ui").split(sep).join("/")}/`) ? false : undefined),
     }),

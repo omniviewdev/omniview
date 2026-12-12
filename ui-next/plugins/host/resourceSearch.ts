@@ -1,17 +1,17 @@
 import { scoreExactTextMatch, TEXT_MATCH_MAX_WORDS, TEXT_MATCH_PHRASE_BONUS } from '@omniviewdev/kit';
-import { resourceVisualKey, typeVisualKey, type ScopeEntry } from '@omniviewdev/runtime/ui/v1';
-import { Call } from '@omniviewdev/runtime/runtime';
+import { resourceVisualKey, typeVisualKey, type ScopeEntry } from '@omniviewdev/runtime/ui/v2';
+import { Call, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import type { CancellablePromise } from '@wailsio/runtime';
 import { addressOfKey } from '../../graph/route';
 import type { PaletteCandidate, PaletteScope, PaletteSeam, PaletteSource, PaletteStore, Route, TabsStore } from '../../shell';
 import { navigationOrigin, sameRoute, staleOrigin } from '../../shell/core/tabs';
 import { fitsUtf8, isPlainObject } from '../../shell/core/tabs/json';
 import { LIMITS, type PaletteState } from '../../shell/core/palette/types';
-import type { DetailPageV1, PageV1 } from '../contract/v1';
+import type { ContributionV1, PageV1, PaletteResourceAddressV1 } from '../contract/v1';
 import { isVisualKey } from '../contract/visualRef';
-import type { PluginSource } from './contributions';
+import { askedPage, type PluginSource } from './contributions';
 import { HOST_PLUGIN } from './hostPages';
-import type { PluginEntry } from './pluginStore';
+import { sameLoad, type PluginEntry } from './pluginStore';
 import type { AskDiscard } from './useViewNavigation';
 
 const OBSERVED_UNAVAILABLE = 'This observed resource is no longer available.';
@@ -98,23 +98,30 @@ function prioritiesOf(value: unknown): KindPriorities | undefined {
   return priorities;
 }
 
-/** Read the static declaration once per ready entry, and only under its owner's key. */
+/** Read each contribution's static priorities once per owner, independently of rail metadata. */
 export function createObservedKindHints(ownerOf: (plugin: string) => PluginEntry | undefined): ObservedRankingContextSource['kindHints'] {
-  const cache = new WeakMap<PluginEntry, ObservedKindHints | null>();
+  const cache = new WeakMap<ContributionV1, Map<string, ObservedKindHints | null>>();
   return (plugin) => {
     const owner = ownerOf(plugin);
     if (owner?.phase !== 'ready') {
       return undefined;
     }
 
-    const cached = cache.get(owner);
+    const { contribution, id } = owner;
+    let byID = cache.get(contribution);
+    if (byID === undefined) {
+      byID = new Map();
+      cache.set(contribution, byID);
+    }
+
+    const cached = byID.get(id);
     if (cached !== undefined) {
       return cached ?? undefined;
     }
 
-    const priorities = fitsUtf8(owner.id, MAX_HINT_KEY_BYTES) ? prioritiesOf(owner.contribution.palette?.resourcePriorities) : undefined;
-    const hints = priorities === undefined ? null : { [owner.id]: { priorities } };
-    cache.set(owner, hints);
+    const priorities = fitsUtf8(id, MAX_HINT_KEY_BYTES) ? prioritiesOf(contribution.palette?.resourcePriorities) : undefined;
+    const hints = priorities === undefined ? null : { [id]: { priorities } };
+    byID.set(id, hints);
     return hints ?? undefined;
   };
 }
@@ -126,9 +133,9 @@ function rankingFor(source: ObservedRankingContextSource, plugin: string | null)
   return { rankingContext, kindHints: owner === undefined ? undefined : source.kindHints(owner) };
 }
 
-async function receive(method: 'SearchObservedResources' | 'ResolveObservedResource', signal: AbortSignal, ...args: readonly unknown[]): Promise<unknown> {
+async function receive(method: string, signal: AbortSignal, ...args: readonly unknown[]): Promise<unknown> {
   signal.throwIfAborted();
-  const call: CancellablePromise<unknown> = Call.ByName(`${SERVICE}.${method}`, ...args);
+  const call: CancellablePromise<unknown> = Call.ByName(method, ...args);
   const cancel = () => {
     void call.cancel().catch(() => undefined);
   };
@@ -143,15 +150,65 @@ async function receive(method: 'SearchObservedResources' | 'ResolveObservedResou
 
 /** These locators and calls belong to this window, not to plugin providers. */
 export const observedResourceTransport: ObservedResourceTransport = {
-  search: async (query, limit, scope, signal) => receive('SearchObservedResources', signal, query, limit, scope),
-  resolve: async (handle, signal) => receive('ResolveObservedResource', signal, handle),
+  search: async (query, limit, scope, signal) => receive(`${SERVICE}.SearchObservedResources`, signal, query, limit, scope),
+  resolve: async (handle, signal) => receive(`${SERVICE}.ResolveObservedResource`, signal, handle),
 };
+
+const ATTACH_INVENTORY = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.EstateInventoryBinding.AttachEstateInventory';
+const ATTACH_RETRY_MS = 500;
+const ATTACH_MAX_RETRY_MS = 5_000;
+
+/** Attach beside first paint, not on search. A socket made before we subscribed may still be opening. */
+export function startEstateInventory(): () => void {
+  let cancelAttempt: (() => void) | undefined;
+  let stopped = false;
+
+  const attach = () => {
+    // Reconnect dispatch may already have captured this callback when cleanup runs.
+    if (stopped) {
+      return;
+    }
+
+    cancelAttempt?.();
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: number | undefined;
+    let delay = ATTACH_RETRY_MS;
+    cancelAttempt = () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
+
+      controller.abort();
+    };
+
+    const attempt = () => {
+      timer = undefined;
+      void receive(ATTACH_INVENTORY, signal).then((retry) => {
+        if (retry === true && !signal.aborted) {
+          timer = window.setTimeout(attempt, delay);
+          delay = Math.min(delay * 2, ATTACH_MAX_RETRY_MS);
+        }
+      }, () => undefined);
+    };
+
+    attempt();
+  };
+
+  const stop = onEventsReconnect(attach);
+  attach();
+  return () => {
+    stopped = true;
+    stop();
+    cancelAttempt?.();
+  };
+}
 
 type Hit = {
   readonly handle: string;
   readonly pluginID: string;
   readonly connectionID: string;
-  readonly id: string;
   readonly resourceKey: string;
   readonly kindLabel: string | undefined;
   readonly name: string;
@@ -170,16 +227,16 @@ function readHit(value: unknown): Hit | undefined {
   const { handle, pluginID, connectionID, id, resourceKey, kindLabel, name, scopeValue, addressKey, tier } = value;
   return shownText(handle) && shownText(pluginID) && shownText(connectionID) && shownText(id) && shownText(resourceKey) &&
     shownText(name) && typeof scopeValue === 'string' && shownText(addressKey)
-    ? { handle, pluginID, connectionID, id, resourceKey, kindLabel: shownText(kindLabel) ? kindLabel : undefined, name, scopeValue, addressKey, tier: typeof tier === 'string' ? tier : undefined }
+    ? { handle, pluginID, connectionID, resourceKey, kindLabel: shownText(kindLabel) ? kindLabel : undefined, name, scopeValue, addressKey, tier: typeof tier === 'string' ? tier : undefined }
     : undefined;
 }
 
 type ObservedTarget = {
   readonly plugin: string;
   readonly connection: string;
-  readonly id: string;
-  readonly typeKey: string;
-  readonly scope: readonly ScopeEntry[];
+  readonly address: PaletteResourceAddressV1;
+  readonly addressKey: string;
+  readonly incarnation: string;
 };
 
 function isScopeEntry(value: unknown): value is ScopeEntry {
@@ -200,11 +257,11 @@ async function resolveObserved(transport: ObservedResourceTransport, handle: str
     return undefined;
   }
 
-  const { pluginID } = value;
+  const { pluginID, addressKey } = value;
   const { connection } = value.route;
   const { address, incarnation } = value.reference;
   if (!shownText(pluginID) || !shownText(connection) || connection !== value.connectionID ||
-      !isPlainObject(address) || !shownText(incarnation)) {
+      !isPlainObject(address) || !shownText(addressKey) || !shownText(incarnation)) {
     return undefined;
   }
 
@@ -214,48 +271,47 @@ async function resolveObserved(transport: ObservedResourceTransport, handle: str
     return undefined;
   }
 
-  return { plugin: pluginID, connection, id, typeKey: typeVisualKey(provider, type), scope };
+  return {
+    plugin: pluginID, connection, addressKey, incarnation,
+    address: Object.freeze({
+      provider, type, id,
+      scope: Object.freeze(scope.map(({ dimension, value }) => Object.freeze({ dimension, value }))),
+    }),
+  };
 }
 
-/** Match the plugin's declared detail type and exact identity; never infer a route from display text. */
-function detailRoute(plugins: PluginSource, { plugin, connection, id, typeKey, scope }: ObservedTarget): Route | undefined {
-  const owner = plugins.getSnapshot().find((entry) => entry.id === plugin);
-  if (owner?.phase !== 'ready') {
+/** Only the verified owner may map the address; the host binds the page to the verified connection. */
+function detailRoute(plugins: PluginSource, owner: PluginEntry | undefined, { connection, address }: ObservedTarget): Route | undefined {
+  if (owner?.phase !== 'ready' ||
+      !sameLoad(plugins.getSnapshot().find((entry) => entry.id === owner.id), owner)) {
     return undefined;
   }
 
-  let match: readonly [string, DetailPageV1] | undefined;
-  for (const [pageId, page] of Object.entries(owner.contribution.pages)) {
-    if (page.kind === 'detail' && page.definition.tile.type === typeKey) {
-      if (match !== undefined) {
-        return undefined;
-      }
-
-      match = [pageId, page];
-    }
-  }
-
-  if (match === undefined) {
+  const { pages, palette } = owner.contribution;
+  const resourceTarget = palette?.resourceTarget;
+  if (resourceTarget === undefined) {
     return undefined;
   }
 
-  const [contribution, page] = match;
-  const { name, facets = [] } = page.definition.identity;
-  if (name === 'connection' || name === '__proto__' || facets.length !== scope.length) {
-    return undefined;
-  }
-
-  const params: Record<string, string> = { connection, [name]: id };
-  for (const facet of facets) {
-    const value = scope.find((entry) => entry.dimension === facet)?.value;
-    if (value === undefined || facet === '__proto__' || Object.hasOwn(params, facet)) {
+  try {
+    const target = resourceTarget(address);
+    if (!isPlainObject(target) || Object.keys(target).some((name) => name !== 'page' && name !== 'params') ||
+        (target.params !== undefined && !isPlainObject(target.params))) {
       return undefined;
     }
 
-    params[facet] = value;
-  }
+    const asked = askedPage(pages, owner.id, connection, target);
+    if ('problem' in asked) {
+      return undefined;
+    }
 
-  return { plugin, contribution, params };
+    const page = pages[asked.route.contribution];
+    const detail = page?.kind === 'detail' || (page?.kind === 'custom' && page.scope === 'connection');
+    // A contributed mapper may synchronously cause a lifecycle change.
+    return detail && sameLoad(plugins.getSnapshot().find((entry) => entry.id === owner.id), owner) ? asked.route : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // Strong name matches beat generic title prefixes (528), but not a whole title (600).
@@ -377,6 +433,7 @@ export function refreshObservedResources(store: PaletteStore, context: ObservedR
 export function openObservedResource(transport: ObservedResourceTransport, plugins: PluginSource, tabs: TabsStore, ask: AskDiscard, refused: (message: string) => void): NonNullable<PaletteSeam['openDeferred']> {
   return async (handle, options, signal) => {
     const origin = navigationOrigin(tabs.getSnapshot());
+    const startedWith = plugins.getSnapshot();
     const target = await resolveObserved(transport, handle, signal);
     if (target === undefined) {
       return undefined;
@@ -387,7 +444,8 @@ export function openObservedResource(transport: ObservedResourceTransport, plugi
         return undefined;
       }
 
-      const route = detailRoute(plugins, target);
+      const owner = startedWith.find((entry) => entry.id === target.plugin);
+      const route = detailRoute(plugins, owner, target);
       if (route === undefined) {
         return { status: 'refused', reason: 'unavailable', message: DETAIL_UNAVAILABLE };
       }
@@ -402,12 +460,13 @@ export function openObservedResource(transport: ObservedResourceTransport, plugi
             const now = tabs.getSnapshot();
             // The draft may change again while the confirmed selection is being reverified.
             const changed = result.tabs.some((id) => now.tabs[id]?.flags !== before.tabs[id]?.flags || now.tabs[id]?.location !== before.tabs[id]?.location);
-            if (resolved === undefined || staleOrigin(now, origin) || changed) {
+            if (resolved?.plugin !== target.plugin || resolved.addressKey !== target.addressKey ||
+                resolved.incarnation !== target.incarnation || staleOrigin(now, origin) || changed) {
               refused(OBSERVED_UNAVAILABLE);
               return;
             }
 
-            const next = detailRoute(plugins, resolved);
+            const next = detailRoute(plugins, owner, resolved);
             if (next === undefined || !sameRoute(route, next)) {
               refused(DETAIL_UNAVAILABLE);
               return;

@@ -1,4 +1,4 @@
-import { resourceKeyOf } from '@omniviewdev/runtime/ui/v1';
+import { resourceKeyOf } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 import { address, changePage, edge, neighbourhood, node, nodeChange, resource } from '../testing';
 import { COMPARE } from '../words';

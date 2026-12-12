@@ -14,6 +14,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -154,8 +155,8 @@ type mockProvider struct {
 	GetResourceGroupsFunc      func(ctx context.Context, route resource.AccessRoute) ([]resource.ResourceGroup, error)
 	GetResourceDefinitionFunc  func(ctx context.Context, route resource.AccessRoute, resourceType string) (resource.ResourceDefinition, error)
 	ScopeValuesFunc            func(ctx context.Context, route resource.AccessRoute, dimension string) ([]string, error)
-	GetActionsFunc             func(ctx context.Context, route resource.AccessRoute, resourceType string) ([]resource.ActionDescriptor, error)
-	StreamActionFunc           func(ctx context.Context, request resource.ActionRequest, stream chan<- resource.ActionEvent) error
+	GetActionsFunc             func(ctx context.Context, route resource.AccessRoute, resourceType string) ([]sdkaction.Descriptor, error)
+	StreamActionFunc           func(ctx context.Context, request resource.ActionRequest, stream chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error
 	ResolveSchemaFunc          func(ctx context.Context, request resource.SchemaRequest) (resource.SchemaBinding, error)
 	GetSchemaDocumentFunc      func(ctx context.Context, route resource.AccessRoute, reference resource.SchemaDocumentReference) (resource.SchemaDocument, error)
 	GetRelationshipsFunc       func(ctx context.Context, route resource.AccessRoute, resourceType string) ([]resource.RelationshipDescriptor, error)
@@ -494,15 +495,15 @@ func (m *mockProvider) ScopeValues(ctx context.Context, route resource.AccessRou
 	return zero, nil
 }
 
-func (m *mockProvider) GetActions(ctx context.Context, route resource.AccessRoute, resourceType string) ([]resource.ActionDescriptor, error) {
+func (m *mockProvider) GetActions(ctx context.Context, route resource.AccessRoute, resourceType string) ([]sdkaction.Descriptor, error) {
 	if m.GetActionsFunc != nil {
 		return m.GetActionsFunc(ctx, route, resourceType)
 	}
-	var zero []resource.ActionDescriptor
+	var zero []sdkaction.Descriptor
 	return zero, nil
 }
 
-func (m *mockProvider) StreamAction(ctx context.Context, request resource.ActionRequest, stream chan<- resource.ActionEvent) error {
+func (m *mockProvider) StreamAction(ctx context.Context, request resource.ActionRequest, stream chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
 	if m.StreamActionFunc != nil {
 		return m.StreamActionFunc(ctx, request, stream)
 	}

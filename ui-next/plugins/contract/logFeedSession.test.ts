@@ -1,5 +1,5 @@
 import type { LogFeed, LogFeedBatch, LogFeedCause, LogFeedSnapshot, LogFeedSource, LogFeedStats } from '@omniviewdev/kit';
-import type { LogSelectionResult, LogSession, LogSessionBatch, LogSessionCause, LogSessionSnapshot, LogSessionSource, LogSessionStalled, LogStreamStats } from '@omniviewdev/runtime/ui/v1';
+import type { LogSelectionResult, LogSession, LogSessionBatch, LogSessionCause, LogSessionSnapshot, LogSessionSource, LogSessionStalled, LogStreamStats } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { LogFeedSnapshotV1, LogFeedV1 } from './v1';
 

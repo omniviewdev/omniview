@@ -47,6 +47,7 @@ export function validateResourceEditorContribution(value: unknown): string | nul
         'kubernetes.csr-approval.v1',
         'kubernetes.pod-eviction.v1',
         'kubernetes.scale.v1',
+        'kubernetes.scale-update.v1',
       ].includes(request.protocol)) return 'Unsupported canonical resource editor request.';
     } else if ((request.source !== undefined && request.source !== 'projection') || typeof request.buildInput !== 'function') {
       return 'Invalid resource editor projection request.';

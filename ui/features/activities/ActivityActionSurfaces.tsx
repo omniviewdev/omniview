@@ -6,9 +6,9 @@ import {
   useActivityActions,
   withConnectionReady,
   type ActionDescriptor,
-  type ActionRequest,
   type ActivityAction,
   type ActivityRecord,
+  type ResourceActionProposal,
   type ResourceNavigationIntent,
 } from '@omniviewdev/runtime';
 import { ResourceClient } from '@omniviewdev/runtime/api';
@@ -23,7 +23,7 @@ import styles from './ActivityActionSurfaces.module.css';
 
 type Review = {
   pluginID: string;
-  request: ActionRequest;
+  request: ResourceActionProposal;
   descriptor: ActionDescriptor;
   record: ActivityRecord;
   draft: ActionParameterDraft;
@@ -33,23 +33,35 @@ type Props = {
   onNavigateResource?: (target: ResourceNavigationIntent) => Promise<void>;
 };
 
-async function discoverAction(pluginID: string, request: ActionRequest): Promise<ActionDescriptor> {
-  const type = request.reference?.address.type ?? request.typeTarget?.type;
-  if (!type || (request.reference === undefined) === (request.typeTarget === undefined)) {
+function targetName(request: ResourceActionProposal): string {
+  return request.typeTarget?.type ?? request.reference?.address.id ?? '';
+}
+
+async function discoverAction(pluginID: string, request: ResourceActionProposal): Promise<ActionDescriptor> {
+  const instance = request.reference?.address;
+  const hasTypeTarget = request.typeTarget !== undefined;
+  const type = request.typeTarget?.type ?? instance?.type;
+  if (
+    type === undefined ||
+    type === '' ||
+    targetName(request) === '' ||
+    // The native type request can also carry a zero-valued reference.
+    (hasTypeTarget && instance !== undefined && (instance.type !== '' || instance.id !== ''))
+  ) {
     throw new Error('The action has no single canonical resource target.');
   }
 
   const actions = await withConnectionReady(pluginID, request.route.connection, async () =>
     ResourceClient.GetActions(pluginID, request.route, type),
   );
-  const descriptor = actions.find((candidate) => candidate.id === request.action);
-  if (!descriptor) {
+  const descriptor = actions?.find((candidate) => candidate.id === request.action);
+  if (descriptor === undefined || descriptor.hidden === true || descriptor.effect === 'open-ui') {
     throw new Error(
       'This action is no longer advertised. Open the resource to review its available actions.',
     );
   }
 
-  if ((request.reference !== undefined) !== (descriptor.scope === 'instance')) {
+  if (descriptor.scope !== (hasTypeTarget ? 'type' : 'instance')) {
     throw new Error(
       'The advertised action target has changed. Open the resource to review its available actions.',
     );
@@ -134,7 +146,7 @@ export function ActivityActionSurfaces({ onNavigateResource }: Props) {
     }
 
     setError('');
-    let input: ActionRequest['input'];
+    let input: ResourceActionProposal['input'];
     try {
       input = actionParameterValue(review.descriptor.paramsSchema, review.draft);
     } catch (cause) {
@@ -216,16 +228,20 @@ export function ActivityActionSurfaces({ onNavigateResource }: Props) {
     [onNavigateResource],
   );
 
+  const confirmation = review?.descriptor.confirmation;
+  const destructive = review?.descriptor.effect === 'destructive';
   return (
     <>
       <ActivitySurfaces onAction={handleAction} canHandleAction={canHandleAction} />
       {review && (
         <Dialog open size="sm" onClose={close}>
-          <Dialog.Title>{review.descriptor.label}</Dialog.Title>
+          <Dialog.Title>
+            {confirmation ? confirmation.title.replaceAll('{name}', () => targetName(review.request)) : review.descriptor.label}
+          </Dialog.Title>
           <Dialog.Body>
             <p className={styles.Context}>
               {review.pluginID} · {review.request.route.connection} ·{' '}
-              {review.request.reference?.address.id ?? review.request.typeTarget?.type}
+              {targetName(review.request)}
             </p>
             <form
               id="activity-action-review"
@@ -249,9 +265,9 @@ export function ActivityActionSurfaces({ onNavigateResource }: Props) {
                 <p>{review.descriptor.description}</p>
               </details>
             )}
-            {review.descriptor.dangerous && (
-              <p className={styles.Warning} role="alert">
-                This action is marked as potentially destructive.
+            {confirmation?.message && (
+              <p className={destructive ? styles.Warning : undefined} role={destructive ? 'alert' : undefined}>
+                {confirmation.message.replaceAll('{name}', () => targetName(review.request))}
               </p>
             )}
             {error && (
@@ -277,11 +293,11 @@ export function ActivityActionSurfaces({ onNavigateResource }: Props) {
             <Button
               type="submit"
               form="activity-action-review"
-              color={review.descriptor.dangerous ? 'danger' : 'brand'}
+              color={destructive ? 'danger' : 'brand'}
               disabled={busy || requiresReview}
               startDecorator={busy ? <Spinner size="xs" /> : undefined}
             >
-              {review.descriptor.label}
+              {confirmation?.label ?? review.descriptor.label}
             </Button>
           </Dialog.Footer>
         </Dialog>

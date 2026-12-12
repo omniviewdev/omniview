@@ -98,7 +98,7 @@ func TestSixPagesAreRetiredInTheTimeOfOneLadder(t *testing.T) {
 				realm = NewWindowRealm(nil)
 				realm.OnRetire(func(key WindowIdentity) { gate.hold(string(rune('a' + key.id))) })
 			}
-			realm.connected, realm.every = sockets.connected, stepped
+			realm.browserWindow, realm.every = sockets.window, stepped
 			opened := openPages(t, realm, sockets, pages)
 			done := sweepAway(realm, sockets, opened)
 			t.Cleanup(func() { gate.pass(); <-done })
@@ -150,7 +150,7 @@ func TestTheSourceOwnerOfEveryWindowIsRetiredBeforeItsSubscribersHear(t *testing
 		mu.Unlock()
 		gate.hold(owner)
 	})
-	realm.connected, realm.every = sockets.connected, stepped
+	realm.browserWindow, realm.every = sockets.window, stepped
 	opened := openPages(t, realm, sockets, pages)
 	refused := make(chan bool, pages)
 	realm.OnRetire(func(key WindowIdentity) {
@@ -187,7 +187,7 @@ func TestAFailingRetirementDoesNotHideTheResultOfAnother(t *testing.T) {
 	gate := newGraceGate()
 	sockets := newPageSockets()
 	realm := NewWindowRealm(nil)
-	realm.connected, realm.every = sockets.connected, stepped
+	realm.browserWindow, realm.every = sockets.window, stepped
 	opened := openPages(t, realm, sockets, pages)
 	var mu sync.Mutex
 	finished := map[uint]bool{}
@@ -235,7 +235,7 @@ func TestRetiringWindowsLeavesNoGoroutineBehind(t *testing.T) {
 		finished++
 		mu.Unlock()
 	})
-	realm.connected, realm.every = sockets.connected, stepped
+	realm.browserWindow, realm.every = sockets.window, stepped
 	opened := openPages(t, realm, sockets, pages)
 	before := runtime.NumGoroutine()
 	awaitClosed(t, sweepAway(realm, sockets, opened), "the sweep")

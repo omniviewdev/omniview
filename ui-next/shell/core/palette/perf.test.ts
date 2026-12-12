@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { searchWords as wordsOf } from '@omniviewdev/kit';
 import { rank } from './rank';
-import { commands, makePalette, resource } from './testing';
+import { commands, makePalette, page, resource } from './testing';
 import type { Candidate, Provider } from './types';
 
 // Performance: ranking is local only for what is small and static, and it must not be felt. Ten thousand commands ranked for a 1-, 3- and 8-character query (the pure ranking, and the
@@ -70,6 +70,70 @@ describe('ten thousand static commands', () => {
     expect(slowest).toBeLessThan(BOUND * 2);
   });
 });
+
+// Report the whole local store query path, not activation or a remote search. No action catalog is projected into the palette here.
+it.runIf(process.env.OMNIVIEW_ACTION_BASELINE === '1')('action baseline: 10,000 mixed local palette candidates', () => {
+  const catalogs = [
+    { section: 'commands', candidates: commands(5_000) },
+    { section: 'goto', candidates: Array.from({ length: 3_000 }, (_, index) =>
+      page(`page-${index}`, index % 5 === 0 ? `Toggle panel workspace ${index}` : `Workspace ${index}`),
+    ) },
+    { section: 'settings', candidates: Array.from({ length: 2_000 }, (_, index): Candidate => ({
+      id: `setting-${index}`, kind: 'setting',
+      title: index % 5 === 0 ? `Toggle panel colour ${index}` : `Colour ${index}`,
+      route: { plugin: 'host', contribution: 'settings' }, reveal: { key: `appearance.option-${index}` },
+    })) },
+  ] as const;
+  const { palette, errors } = makePalette();
+  const matchCalls = { commands: 0, goto: 0, settings: 0 };
+  let publications = 0;
+  try {
+    for (const { section, candidates } of catalogs) {
+      expect(palette.registerProvider({
+        id: `host:${section}`, plugin: 'host', section,
+        match: () => {
+          matchCalls[section] += 1;
+          return candidates;
+        },
+      }).ok).toBe(true);
+    }
+
+    palette.subscribe(() => {
+      publications += 1;
+    });
+    palette.open();
+    const warmupRounds = 5;
+    const timedRounds = 30;
+    const queries = QUERIES.map(([, query]) => ({ query, samplesMs: [] as number[] }));
+    // Rotate all three queries so no sample measures setting the same query twice.
+    for (let round = 0; round < warmupRounds; round += 1) {
+      for (const { query } of queries) {
+        palette.setQuery(query);
+      }
+    }
+
+    matchCalls.commands = matchCalls.goto = matchCalls.settings = publications = 0;
+    for (let round = 0; round < timedRounds; round += 1) {
+      for (const { query, samplesMs } of queries) {
+        const start = performance.now();
+        palette.setQuery(query);
+        const snapshot = palette.getSnapshot();
+        samplesMs.push(performance.now() - start);
+        expect(snapshot.query).toBe(query);
+        expect(snapshot.rows.map(row => row.kind)).toEqual(expect.arrayContaining(['command', 'page', 'setting']));
+      }
+    }
+
+    expect(errors).toEqual([]);
+    console.log(`ACTION_BASELINE ${JSON.stringify({
+      scenario: 'palette-local-store',
+      candidates: Object.fromEntries(catalogs.map(({ section, candidates }) => [section, candidates.length])),
+      warmupRounds, timedRounds, queries, matchCalls, publications,
+    })}`);
+  } finally {
+    palette.dispose();
+  }
+}, 30_000);
 
 describe('a provider that returns five thousand rows', () => {
   it('is cut to twenty and checked for those twenty alone: the answer costs next to nothing', async () => {

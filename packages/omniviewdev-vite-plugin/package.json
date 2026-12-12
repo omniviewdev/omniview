@@ -12,17 +12,19 @@
     ".": {
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
-    }
+    },
+    "./eslint": "./eslint/index.cjs"
   },
   "files": [
     "dist",
-    "shims"
+    "shims",
+    "eslint/*.cjs"
   ],
   "scripts": {
     "build": "pnpm run generate-shims && pnpm run check-shims && node ../../scripts/build-tsup.mjs src/index.ts --format esm,cjs --dts --clean",
     "check-shims": "tsx scripts/check-shim-exports.ts",
     "generate-shims": "tsx scripts/generate-shims.ts",
-    "test": "tsx --test scripts/*.test.ts",
+    "test": "tsx --test scripts/*.test.ts eslint/*.test.mjs",
     "prepublishOnly": "pnpm run build"
   },
   "repository": {

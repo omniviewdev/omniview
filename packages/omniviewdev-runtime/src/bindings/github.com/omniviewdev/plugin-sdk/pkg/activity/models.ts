@@ -7,7 +7,55 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as action$0 from "../action/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as resourcev2$0 from "../resource/v2/models.js";
+
+/**
+ * ActionPin names the action descriptor a resource action task ran.
+ */
+export class ActionPin {
+    "id": string;
+    "label": string;
+    "streaming"?: boolean;
+    "effect": action$0.Effect;
+    "scope": string;
+
+    /**
+     * Digest is the action.DescriptorDigest of the descriptor that ran.
+     */
+    "digest": string;
+
+    /** Creates a new ActionPin instance. */
+    constructor($$source: Partial<ActionPin> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("effect" in $$source)) {
+            this["effect"] = action$0.Effect.$zero;
+        }
+        if (!("scope" in $$source)) {
+            this["scope"] = "";
+        }
+        if (!("digest" in $$source)) {
+            this["digest"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ActionPin instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ActionPin {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ActionPin($$parsedSource as Partial<ActionPin>);
+    }
+}
 
 export class Alert {
     "key": string;
@@ -43,6 +91,14 @@ export class Alert {
 export const Presentation = resourcev2$0.ActivityPresentation;
 export type Presentation = resourcev2$0.ActivityPresentation;
 
+/**
+ * Record is one host-owned activity record.
+ * 
+ * FinishedAt (RFC 3339) is set once, when a task reaches an outcome. Action pins
+ * the descriptor of a resource action task. Data is the latest typed data: a
+ * progress event's, then the result's. The reporter's reply to a plugin leaves out
+ * FinishedAt, Action, Data and Task.CancelEffect, which only the host's windows read.
+ */
 export class Record {
     "id": string;
     "revision": number;
@@ -52,10 +108,13 @@ export class Record {
     "createdAt": string;
     "updatedAt": string;
     "observedAt"?: string;
+    "finishedAt"?: string;
     "parentId"?: string;
     "presentation": Presentation;
     "task"?: Task | null;
     "alert"?: Alert | null;
+    "action"?: ActionPin | null;
+    "data"?: resourcev2$0.Value | null;
     "visibility": Visibility;
 
     /** Creates a new Record instance. */
@@ -96,25 +155,29 @@ export class Record {
      */
     static createFrom($$source: any = {}): Record {
         const $$createField2_0 = $$createType0;
-        const $$createField9_0 = $$createType1;
-        const $$createField10_0 = $$createType3;
-        const $$createField11_0 = $$createType5;
-        const $$createField12_0 = $$createType6;
+        const $$createField10_0 = $$createType1;
+        const $$createField11_0 = $$createType3;
+        const $$createField12_0 = $$createType5;
+        const $$createField13_0 = $$createType7;
+        const $$createField15_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField2_0($$parsedSource["source"]);
         }
         if ("presentation" in $$parsedSource) {
-            $$parsedSource["presentation"] = $$createField9_0($$parsedSource["presentation"]);
+            $$parsedSource["presentation"] = $$createField10_0($$parsedSource["presentation"]);
         }
         if ("task" in $$parsedSource) {
-            $$parsedSource["task"] = $$createField10_0($$parsedSource["task"]);
+            $$parsedSource["task"] = $$createField11_0($$parsedSource["task"]);
         }
         if ("alert" in $$parsedSource) {
-            $$parsedSource["alert"] = $$createField11_0($$parsedSource["alert"]);
+            $$parsedSource["alert"] = $$createField12_0($$parsedSource["alert"]);
+        }
+        if ("action" in $$parsedSource) {
+            $$parsedSource["action"] = $$createField13_0($$parsedSource["action"]);
         }
         if ("visibility" in $$parsedSource) {
-            $$parsedSource["visibility"] = $$createField12_0($$parsedSource["visibility"]);
+            $$parsedSource["visibility"] = $$createField15_0($$parsedSource["visibility"]);
         }
         return new Record($$parsedSource as Partial<Record>);
     }
@@ -191,7 +254,7 @@ export class Snapshot {
      * Creates a new Snapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): Snapshot {
-        const $$createField1_0 = $$createType8;
+        const $$createField1_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField1_0($$parsedSource["records"]);
@@ -215,7 +278,7 @@ export class Source {
      * Creates a new Source instance from a string or object.
      */
     static createFrom($$source: any = {}): Source {
-        const $$createField2_0 = $$createType10;
+        const $$createField2_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resource" in $$parsedSource) {
             $$parsedSource["resource"] = $$createField2_0($$parsedSource["resource"]);
@@ -244,7 +307,7 @@ export class Subscription {
      * Creates a new Subscription instance from a string or object.
      */
     static createFrom($$source: any = {}): Subscription {
-        const $$createField1_0 = $$createType11;
+        const $$createField1_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("snapshot" in $$parsedSource) {
             $$parsedSource["snapshot"] = $$createField1_0($$parsedSource["snapshot"]);
@@ -253,9 +316,20 @@ export class Subscription {
     }
 }
 
+/**
+ * Task is the state of a task record.
+ * 
+ * CancelEffect is what Cancel does while Cancellation is not "unsupported": "stop"
+ * (it interrupts the work; what was done stays) or "detach" (it stops following;
+ * the work goes on). It is empty once Cancellation is "unsupported".
+ * 
+ * UnknownReason is why an "unknown" task has no outcome: "observation-lost" is
+ * recorded for every task the host could no longer observe.
+ */
 export class Task {
     "state": string;
     "cancellation": string;
+    "cancelEffect"?: string;
     "unknownReason"?: string;
 
     /** Creates a new Task instance. */
@@ -315,9 +389,11 @@ const $$createType2 = Task.createFrom;
 const $$createType3 = $Create.Nullable($$createType2);
 const $$createType4 = Alert.createFrom;
 const $$createType5 = $Create.Nullable($$createType4);
-const $$createType6 = Visibility.createFrom;
-const $$createType7 = Record.createFrom;
-const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = resourcev2$0.ResourceNavigationIntent.createFrom;
-const $$createType10 = $Create.Nullable($$createType9);
-const $$createType11 = Snapshot.createFrom;
+const $$createType6 = ActionPin.createFrom;
+const $$createType7 = $Create.Nullable($$createType6);
+const $$createType8 = Visibility.createFrom;
+const $$createType9 = Record.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = resourcev2$0.ResourceNavigationIntent.createFrom;
+const $$createType12 = $Create.Nullable($$createType11);
+const $$createType13 = Snapshot.createFrom;

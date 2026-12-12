@@ -12,12 +12,16 @@ import { describe, expect, it } from 'vitest';
  * request and its client-setup call puts the bearer credential on the clipboard. The host's own
  * approval dialog and settings page import the binding by a path that is not
  * in the shared list.
+ *
+ * The palette's background inventory attachment is also a private host call.
  */
-const RELAY_NAMES = [
+const HOST_ONLY_NAMES = [
   'McpRelayClient',
   'ResolveConfirmation',
   'ListPendingConfirmations',
   'CopyClientSetup',
+  'EstateInventoryBinding',
+  'AttachEstateInventory',
 ] as const;
 
 // The shared list itself cannot be imported here (its monaco entries do not
@@ -54,18 +58,18 @@ describe('plugin-shared surface', () => {
     expect(sharedRuntimeSpecifiers).toEqual(Object.keys(runtimeModules));
   });
 
-  it.each(Object.keys(runtimeModules))('%s does not expose the MCP relay client or its consent and token calls', async (specifier) => {
+  it.each(Object.keys(runtimeModules))('%s does not expose private host services', async (specifier) => {
     const names = reachableNames(await runtimeModules[specifier]());
 
-    expect(RELAY_NAMES.filter(name => names.includes(name))).toEqual([]);
+    expect(HOST_ONLY_NAMES.filter(name => names.includes(name))).toEqual([]);
   });
 
-  it('the generated @omniviewdev/runtime/api shim exports the module\'s names and no relay name', async () => {
+  it('the generated @omniviewdev/runtime/api shim exports the module\'s names and no private host service', async () => {
     const shim = fs.readFileSync(path.join(shimsDirectory, '_omniviewdev__runtime__api.mjs'), 'utf8');
     const shimNames = [...shim.matchAll(/^export \{ binding\d+ as "([^"]+)" \};$/gm)].map(match => match[1]).sort();
     const moduleNames = Object.keys(await runtimeModules['@omniviewdev/runtime/api']()).sort();
 
-    expect(RELAY_NAMES.filter(name => shimNames.includes(name))).toEqual([]);
+    expect(HOST_ONLY_NAMES.filter(name => shimNames.includes(name))).toEqual([]);
     expect(shimNames, 'regenerate shims: pnpm --filter @omniviewdev/vite-plugin generate-shims').toEqual(moduleNames);
   });
 });

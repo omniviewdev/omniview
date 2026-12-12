@@ -66,6 +66,7 @@ pnpm --filter @omniviewdev/kit run test    # the kit's own vitest, Vite 8 (140 t
 pnpm exec tsc -p tsconfig.app.json --noEmit && pnpm exec tsc -p tsconfig.test.json --noEmit && pnpm --filter @omniviewdev/kit run typecheck   # task check:ui-typecheck (3 s)
 
 # lint
+pnpm lint:views ui-next/page/DetailPage.tsx  # shared view rules only, without typechecking, browser probes or a build
 pnpm exec eslint ui-next packages/kit --report-unused-disable-directives && pnpm lint:ui-policy && pnpm lint:css   # new trees only (5 s)
 pnpm lint                                   # what CI runs (20 s; 0 errors, 8 warnings already on main, none in the new trees)
 

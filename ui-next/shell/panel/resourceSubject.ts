@@ -1,4 +1,4 @@
-import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v1';
+import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { normaliseSubject } from '../core/tabs/subject';
 import type { VisualSubject } from '../core/tabs';
 

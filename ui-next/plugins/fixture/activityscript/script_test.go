@@ -51,7 +51,7 @@ type fakeReporter struct {
 	attempts  int
 	succeeded int
 	order     []string
-	begins    []activity.Spec
+	begins    []activity.BeginTaskRequest
 	reports   []activity.ReportTaskRequest
 	finishes  []activity.FinishTaskRequest
 	upserts   []activity.AlertRequest
@@ -79,10 +79,10 @@ func (f *fakeReporter) attempt(method string) (activity.Record, error) {
 	return activity.Record{ID: fmt.Sprintf("rec-%d", f.succeeded)}, nil
 }
 
-func (f *fakeReporter) BeginTask(_ context.Context, spec activity.Spec) (activity.Record, error) {
+func (f *fakeReporter) BeginTask(_ context.Context, request activity.BeginTaskRequest) (activity.Record, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.begins = append(f.begins, spec)
+	f.begins = append(f.begins, request)
 
 	return f.attempt("BeginTask")
 }
@@ -333,8 +333,11 @@ func TestACommandReachesTheReporterAsWritten(t *testing.T) {
 		t.Fatalf("calls %q, want %q", got, wantMethods)
 	}
 
-	if want := []activity.Spec{{Presentation: activity.Presentation{Title: "Import alpha items", Progress: units("0", "5")}}}; !reflect.DeepEqual(reporter.begins, want) {
-		t.Errorf("BeginTask %+v, want %+v", reporter.begins, want)
+	wantBegins := []activity.BeginTaskRequest{{Spec: activity.Spec{
+		Presentation: activity.Presentation{Title: "Import alpha items", Progress: units("0", "5")},
+	}}}
+	if !reflect.DeepEqual(reporter.begins, wantBegins) {
+		t.Errorf("BeginTask %+v, want %+v", reporter.begins, wantBegins)
 	}
 	// The record id the host gave to the begin is the id of the step and of the finish.
 	observed := "2030-01-02T03:04:05.123456789Z"

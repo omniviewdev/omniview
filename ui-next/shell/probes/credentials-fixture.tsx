@@ -14,7 +14,7 @@
 import '@omniviewdev/kit/styles.css';
 import '../../global.css';
 import { type IconName, MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
-import type { AppError } from '@omniviewdev/runtime/ui/v1';
+import type { AppError } from '@omniviewdev/runtime/ui/v2';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useLayoutEffect, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';

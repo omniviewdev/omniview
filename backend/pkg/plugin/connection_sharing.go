@@ -15,12 +15,12 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	v2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/hostconnections"
 	sdklifecycle "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 type sharingProcess struct {
@@ -35,7 +35,7 @@ type sharingState struct {
 }
 
 type sharingTools interface {
-	SetDelegator(func(context.Context, string, sdktools.Descriptor, string) ([]byte, func(), error))
+	SetDelegator(func(context.Context, string, sdkaction.Descriptor, string) ([]byte, func(), error))
 	InvocationBoundary() *invocation.Boundary
 }
 
@@ -238,7 +238,7 @@ func (pm *pluginManager) ownerStates(ctx context.Context, owner string) ([]resou
 	return reader.BorrowableConnections(owner), nil
 }
 
-func (pm *pluginManager) beginDelegation(ctx context.Context, consumer string, desc sdktools.Descriptor, connection string) ([]byte, func(), error) {
+func (pm *pluginManager) beginDelegation(ctx context.Context, consumer string, desc sdkaction.Descriptor, connection string) ([]byte, func(), error) {
 	if pm.sharing == nil {
 		return nil, nil, ownerUnavailable()
 	}
@@ -283,17 +283,16 @@ func (pm *pluginManager) beginDelegation(ctx context.Context, consumer string, d
 		if err != nil {
 			return ownerUnavailable()
 		}
-		for _, state := range states {
-			if state.ID == connection {
-				if state.Started {
-					return nil
-				}
-				return connectionNotStarted()
-			}
+		index := slices.IndexFunc(states, func(state resource.BorrowableConnection) bool {
+			return state.ID == connection
+		})
+		if index < 0 || !states[index].Started {
+			return connectionNotStarted()
 		}
-		return connectionNotStarted()
+		return nil
 	}
-	return process.service.Begin(ctx, desc.ConnectionOwner, v2.AccessRoute{Connection: connection}, grant, desc.Annotations.Resolve().ReadOnly, validate)
+	// A read declaration only narrows the manifest grant; no effect expands it.
+	return process.service.Begin(ctx, desc.ConnectionOwner, v2.AccessRoute{Connection: connection}, grant, desc.Effect == sdkaction.EffectRead, validate)
 }
 
 // BorrowedConnections is a sanitized, grant-aware owner inventory for relay presentation.

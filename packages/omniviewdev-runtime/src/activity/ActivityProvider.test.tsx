@@ -71,7 +71,7 @@ function publish(item: ActivityRecord) {
   records = records.some((value) => value.id === item.id)
     ? records.map((value) => (value.id === item.id ? item : value))
     : [...records, item];
-  listener({ revision: item.revision, record: item });
+  listener({ revision: item.revision, records: [item] });
 }
 function Trigger({
   options = {

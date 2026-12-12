@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 func TestResourceGroupToolsAreTheSameForEveryPlugin(t *testing.T) {
@@ -95,7 +95,8 @@ func TestResourceGroupCatalogDescriptorsListOnlyTheirPlugin(t *testing.T) {
 		{MCPName: "hashed-query", PluginID: "alpha", Status: StatusOK, InputSchema: schema,
 			Resource: &ResourceBinding{PluginID: "alpha", Type: "pods", Operation: "resource.NativeQuery", Language: "selector"}},
 		{MCPName: "hashed-action", PluginID: "alpha", Status: StatusOK, InputSchema: schema,
-			Resource: &ResourceBinding{PluginID: "alpha", Type: "pods", Operation: "resource.Action", Action: "restart"}},
+			Resource: &ResourceBinding{PluginID: "alpha", Type: "pods", Operation: opResourceAction, Action: "restart",
+				ActionDescriptor: &sdkaction.Descriptor{ID: "restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, ParamsSchema: closedFixtureSchema(nil)}}},
 		{MCPName: "hashed-events", PluginID: "alpha", Status: StatusOK, InputSchema: schema,
 			Resource: &ResourceBinding{PluginID: "alpha", Operation: opGetResourceEvents, Types: map[string]RouteType{"pods": {}, "nodes": {}}}},
 		{MCPName: "other-get", PluginID: "beta", Status: StatusOK, InputSchema: schema,
@@ -127,7 +128,7 @@ func TestResourceGroupCatalogDescriptorsListOnlyTheirPlugin(t *testing.T) {
 func TestAPluginToolNamedLikeAGroupIsNotOne(t *testing.T) {
 	catalog := BuildCatalog(map[string]tools.PluginTools{"alpha": {
 		Meta:  config.PluginMeta{ID: "alpha", Name: "Alpha"},
-		Tools: []sdktools.Descriptor{{Name: "resource_read", Scope: sdktools.ScopeConnection, InputSchema: sdktools.ObjectSchema(nil)}},
+		Tools: []sdkaction.Descriptor{{ID: "resource_read", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}},
 	}})
 	require.Len(t, catalog, 2) // the plugin's own list_connections and its tool
 	for _, tool := range catalog {

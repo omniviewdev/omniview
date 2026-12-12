@@ -179,6 +179,12 @@ func (calls *connectionCalls) end(key connectionCallKey) {
 	calls.broadcastLocked()
 }
 
+func (calls *connectionCalls) busy(plugin string) bool {
+	calls.mu.Lock()
+	defer calls.mu.Unlock()
+	return calls.busyLocked(plugin)
+}
+
 // busyLocked reports whether any call of the plugin is registered.
 func (calls *connectionCalls) busyLocked(plugin string) bool {
 	for key := range calls.active {

@@ -1,6 +1,6 @@
 import { GraphHistoryClient, ResourceClient } from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
-import type { AppError } from '@omniviewdev/runtime/ui/v1';
+import type { AppError } from '@omniviewdev/runtime/ui/v2';
 import { clearOffered } from './history';
 
 // What the connection store (`store.ts`) and the verbs (`verbs.ts`) ask of the host, as far as they ask it: the state of every plugin's connections, a start, a check, a stop, a removal, a load of a plugin's connections, and the two events that say a state may have changed. The store is written over this

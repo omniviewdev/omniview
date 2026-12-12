@@ -46,7 +46,7 @@ function rejection(problem: AppError): Error {
  * `CancelError` as a cancellation; any other reason is read as the error it is), though a readiness check that is running goes on until it settles, and nothing is sent after it. A call that names no plugin rejects with a plain
  * `Error`: that is a mistake of the caller, not a failure of a call. A page's own copy of this function, given another plugin's id, rejects with FORBIDDEN and the generic detail: the sentence of the refusal is not kept.
  *
- * The host does not ask the person to confirm a `dangerous` action: the press that calls this is the consent, and a caller that runs one is the one that holds it.
+ * Use this caller-only lane for finite reads. It does not ask for confirmation. The calling UI must obtain any required confirmation before calling it.
  */
 export async function callAction({ pluginID, request, signal }: CallActionOptions): Promise<Value> {
   if (pluginID === '') {

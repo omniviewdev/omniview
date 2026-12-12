@@ -66,7 +66,7 @@ func olderPlugin() grpc.UnaryServerInterceptor {
 	}
 }
 
-func setupGRPCProviderWith(t *testing.T, provider resource.Provider, options ...grpc.ServerOption) *grpcplugin.Client {
+func setupGRPCProviderWith(t testing.TB, provider resource.Provider, options ...grpc.ServerOption) *grpcplugin.Client {
 	t.Helper()
 	listener := bufconn.Listen(grpcTestBufSize)
 	server := grpc.NewServer(append(grpcplugin.ServerOptions(), options...)...)

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Connection } from '@omniviewdev/runtime/ui/v1';
+import type { Connection } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { admit } from '../../contract/admit';
 import type { LogTargetV1, PanelHostV1 } from '../../contract/v1';

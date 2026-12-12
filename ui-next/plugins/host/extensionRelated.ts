@@ -1,6 +1,6 @@
 import { Call } from '@omniviewdev/runtime/runtime';
 import { extensionRootProof, subscribeExtensionRoot } from '@omniviewdev/runtime/internal/extensions-v1';
-import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v1';
+import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v2';
 import { useState, useSyncExternalStore } from 'react';
 import type { ExtensionAuthority, ExtensionDemand } from './extensionAuthority';
 import type { ExtensionFields } from './extensionContract';

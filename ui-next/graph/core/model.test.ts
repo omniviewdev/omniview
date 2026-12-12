@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { address, changePage, changes, COMPLETE, connection, coverageResult, edge, info, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, refuse, scanned, version, versions, world } from '../testing';
 import { addressKeyOf } from '../route';
-import { resourceKeyOf } from '@omniviewdev/runtime/ui/v1';
+import { resourceKeyOf } from '@omniviewdev/runtime/ui/v2';
 import { recordedState } from '../../shell/settings/model/testing';
 import { CHANGES_PAGES, FIND_MOST, FIND_PAGE, FIND_REST_MS, FIND_ROUND_PAGES, HISTORY_PAGE, MAX_NODES } from './model';
 

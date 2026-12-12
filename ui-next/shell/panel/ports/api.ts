@@ -1,6 +1,6 @@
 import { NetworkerClient } from '@omniviewdev/runtime/api';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
-import { parseAppError } from '@omniviewdev/runtime/ui/v1';
+import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { STATE_CHANGE_EVENT, UNLOADED_EVENT, type EventSource } from '../../../plugins/host/lifecycle';
 import { copyToClipboard } from '../logs/clipboard';
 

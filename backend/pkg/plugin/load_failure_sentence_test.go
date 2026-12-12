@@ -15,6 +15,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -276,8 +277,11 @@ func TestStopDevPluginReportsAControllersFailureAsTheHostsOwn(t *testing.T) {
 // declare in requires.connections.
 type undeclaredOwnerTools struct{}
 
-func (undeclaredOwnerTools) ListTools(*sdktypes.PluginContext) ([]sdktools.Descriptor, error) {
-	return []sdktools.Descriptor{{Name: "status", Scope: sdktools.ScopeConnection, ConnectionOwner: "kubernetes", InputSchema: sdktools.ObjectSchema(nil)}}, nil
+func (undeclaredOwnerTools) ListTools(*sdktypes.PluginContext) ([]sdkaction.Descriptor, error) {
+	return []sdkaction.Descriptor{{
+		ID: "status", Label: "Status", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead,
+		ConnectionOwner: "kubernetes", ParamsSchema: sdkaction.Schema{AdditionalProperties: new(false)}.Ptr(),
+	}}, nil
 }
 
 func (undeclaredOwnerTools) CallTool(*sdktypes.PluginContext, sdktools.CallInput) (*sdktools.Result, error) {

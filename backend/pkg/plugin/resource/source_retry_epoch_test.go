@@ -2,7 +2,9 @@ package resource
 
 import (
 	"context"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -124,6 +126,101 @@ func TestSourceTransientFailureOutsideReopenAndPermanentFailure(t *testing.T) {
 			require.NoError(t, ctrl.CloseSourceView(testInvocationContext(), "p1", view.ViewID))
 		})
 	}
+}
+
+type refreshCloseGate struct {
+	resourcev2.SourceStream
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (g refreshCloseGate) Close() {
+	close(g.entered)
+	<-g.release
+	g.SourceStream.Close()
+}
+
+func TestSourceRefreshRejectsRetiringAuthority(t *testing.T) {
+	t.Run("already retiring", func(t *testing.T) { testSourceRefreshDuringRetirement(t, false) })
+	t.Run("starts retiring during refresh", func(t *testing.T) { testSourceRefreshDuringRetirement(t, true) })
+}
+
+func testSourceRefreshDuringRetirement(t *testing.T, whileClosing bool) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		catalog := searchRecoveryCatalog(t, bindingTestEpoch(t), "before")
+		replacement := searchRecoveryCatalog(t, bindingTestEpoch(t), "after")
+		ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
+			p.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+				return catalog, nil
+			}
+		})
+		ctx := testInvocationContext()
+		view := sourceTestOpen(t, ctrl, target)
+		defer func() { _ = ctrl.CloseSourceView(ctx, "p1", view.ViewID) }()
+		original := sourceNextOpen(t, provider)
+		sourceSend(original.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+		synctest.Wait()
+
+		var refreshed chan error
+		var resumeClose func()
+		if whileClosing {
+			s := retryTestSession(ctrl, view.ViewID)
+			closeGate := refreshCloseGate{SourceStream: original.stream, entered: make(chan struct{}), release: make(chan struct{})}
+			resumeClose = sync.OnceFunc(func() { close(closeGate.release) })
+			defer resumeClose()
+			s.mu.Lock()
+			s.stream = closeGate
+			s.mu.Unlock()
+			refreshed = make(chan error, 1)
+			go func() { refreshed <- ctrl.RefreshSourceView(ctx, "p1", view.ViewID) }()
+			<-closeGate.entered
+		}
+
+		route := target.Target.Route
+		resolver := ctrl.finite.authorities["p1"]
+		gate := authorityRemovalGate{
+			authorityFileStore: resolver.root, target: authorityRoutePath(authorityConnection{"p1", route.Connection}),
+			entered: make(chan struct{}), release: make(chan struct{}),
+		}
+		resolver.root = gate
+		resume := sync.OnceFunc(func() { close(gate.release) })
+		defer resume()
+		catalog = replacement
+		retired := make(chan error, 1)
+		go func() {
+			_, _, err := ctrl.ObserveCatalog(ctx, "p1", route)
+			retired <- err
+		}()
+		<-gate.entered
+		if whileClosing {
+			resumeClose()
+			require.Equal(t, scopeCodeResetRequired, resourcev2.ErrorCode(<-refreshed))
+			synctest.Wait()
+		} else {
+			require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(ctrl.RefreshSourceView(ctx, "p1", view.ViewID)))
+			require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(ctrl.RetryConnectionSources(ctx, "p1", route)))
+			select {
+			case <-original.stream.closed:
+				t.Fatal("refresh closed the old stream before its binding could be replaced")
+			default:
+			}
+		}
+		states, err := ctrl.GetSourceStates(ctx, "p1", route)
+		require.NoError(t, err)
+		require.Equal(t, sourceStateFollowing, states.Types[target.Target.Type].State)
+
+		resume()
+		require.Equal(t, scopeCodeResetRequired, resourcev2.ErrorCode(<-retired))
+		reopened := sourceNextOpen(t, provider)
+		require.Equal(t, replacement.Revision, reopened.revision)
+		require.NotEqual(t, target.Target.Authority, reopened.request.Target.Authority)
+		sourceSend(reopened.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+		synctest.Wait()
+		states, err = ctrl.GetSourceStates(ctx, "p1", route)
+		require.NoError(t, err)
+		require.Equal(t, sourceStateFollowing, states.Types[target.Target.Type].State)
+	})
 }
 
 func TestSourceReopenRetiredEpochDoesNotOpen(t *testing.T) {

@@ -1,4 +1,4 @@
-import { parseAppError } from '@omniviewdev/runtime/ui/v1';
+import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 import { failureOf } from './errors';
 import { REASONS } from './words';

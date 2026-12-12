@@ -1,4 +1,4 @@
-import { useConnections, type Connection } from '@omniviewdev/runtime/ui/v1';
+import { useConnections, type Connection } from '@omniviewdev/runtime/ui/v2';
 import type { ShellScopeFace } from '../../contract/v1';
 
 // The connection a page of the connections fixture reads, chosen the way a plugin with real connections chooses it: a route holds a connection's ID (`<name>-<10 hex>`), the frame prints its NAME and never

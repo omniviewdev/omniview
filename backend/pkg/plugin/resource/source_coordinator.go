@@ -703,6 +703,7 @@ func (c *controller) RetireSourceOwner(owner string) {
 		}
 	}
 	sc.mu.Unlock()
+	c.estateInventory.Load().retireOwner(owner)
 	c.scopeWatches.retireOwner(owner)
 	c.graphIngest.Load().retireInterests(owner)
 	// Never acquire a session lock or join a stream while holding sc.mu.
@@ -823,11 +824,7 @@ func (c *controller) RefreshSourceView(ctx context.Context, pluginID, id string)
 	if v == nil {
 		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
 	}
-	if c.sources.retryBinding(v.session) {
-		return ctx.Err()
-	}
-	v.session.refresh()
-	return ctx.Err()
+	return v.session.refresh(ctx)
 }
 
 //nolint:nonamedreturns // Deferred span completion observes the returned error.
@@ -917,10 +914,14 @@ func (c *controller) RetryConnectionSources(
 		}
 	}
 	c.sources.mu.Unlock()
+	var firstErr error
 	for _, s := range sessions {
-		if !c.sources.retryBinding(s) {
-			s.refresh()
+		if refreshErr := s.refresh(ctx); refreshErr != nil && firstErr == nil {
+			firstErr = refreshErr
 		}
+	}
+	if firstErr != nil {
+		return firstErr
 	}
 	return ctx.Err()
 }

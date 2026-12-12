@@ -1,4 +1,4 @@
-// The types of the log session of contract v2: what `openLogSession` (src/logSession.ts) takes and what it hands back, as the curated entry `@omniviewdev/runtime/ui/v1` exports them. The host's side of the contract is the package comment of
+// The types of the log session of contract v2: what `openLogSession` (src/logSession.ts) takes and what it hands back, as the curated entry `@omniviewdev/runtime/ui/v2` exports them. The host's side of the contract is the package comment of
 // backend/pkg/plugin/logsv2 (doc.go); the shapes here are the runtime's reading of it.
 //
 // A session shows the lines of a SET of sources: the pods that a workload owns, the log files of the instances of a group. The plugin owns the catalog of the sources of a resource, which of them stream, and the limit on how many do; the session keeps

@@ -1,5 +1,5 @@
 import { ConfirmDialog, Text } from '@omniviewdev/kit';
-import { parseAppError } from '@omniviewdev/runtime/ui/v1';
+import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { TabsStore } from '../core/tabs';

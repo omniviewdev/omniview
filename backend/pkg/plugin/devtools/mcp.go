@@ -3,10 +3,11 @@ package devtools
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
+	"strconv"
 	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
@@ -14,8 +15,7 @@ import (
 // The agent tools of the development plugins: the same service the window's
 // developer page drives, as a family of host tools the MCP relay serves beside
 // the plugins' own (`omniview_dev_<tool>`). The relay applies its policy and
-// its consent to them as to any tool, and trusts their annotations, which are
-// the host's word.
+// consent to them, using their host-authored effects for classification.
 
 const (
 	// FamilyID names the tools in MCP and keys their switch in the relay's policy.
@@ -80,81 +80,116 @@ func (t *Tools) Tools() []sdktools.Tool {
 		t.tool("dev_plugins", "List development plugins",
 			"List the plugins linked for development from a checkout: their phase (ready, starting, building, failed, stopped), "+
 				"what their source builds, the stages of their lifecycle, their last build, their problems and the actions each offers now.",
-			nil, readOnly(), t.list),
+			sdkaction.EffectRead, closedArguments(nil, nil), nil, t.list),
 		t.tool("dev_load", "Load a development plugin",
 			"Start a development plugin that is stopped or whose start failed: its dev server and its build, then load it. Waits until "+
 				"every stage it needs is ready and returns the plugin; a failure returns the plugin with its phase, error and problems.",
-			pluginArgument(), mutation(false), t.action(ActionStart)),
+			sdkaction.EffectWrite, pluginArgument(), nil, t.action(ActionStart)),
 		t.tool("dev_unload", "Unload a development plugin",
 			"Stop a development plugin: its dev server, its build watcher and its backend. It stays linked; dev_load starts it again.",
-			pluginArgument(), mutation(true), t.action(ActionStop)),
+			sdkaction.EffectDestructive, pluginArgument(), &sdkaction.Confirmation{
+				Title: "Unload development plugin?", Message: "This stops the development server, build watcher, and backend of the selected plugin.",
+				Label: "Unload plugin",
+			}, t.action(ActionStop)),
 		t.tool("dev_reload", "Reload a development plugin",
 			"Load a running development plugin again from what is built, with no build: its backend restarts and the window loads its interface again.",
-			pluginArgument(), mutation(false), t.action(ActionReload)),
+			sdkaction.EffectWrite, pluginArgument(), nil, t.action(ActionReload)),
 		t.tool("dev_rebuild", "Rebuild a development plugin",
 			"Build a development plugin's Go backend again and reload it, its dev server kept. Waits for the build and the reload and returns "+
 				"the plugin: ok is false when the build or the reload failed, and its problems say where.",
-			pluginArgument(), mutation(false), t.action(ActionRebuild)),
+			sdkaction.EffectWrite, pluginArgument(), nil, t.action(ActionRebuild)),
 		t.tool("dev_logs", "Read development output",
 			"Read what a development plugin's build, build watcher and dev server wrote. Without after, the last lines; with after, the lines "+
 				"after that line number (next of an earlier answer), so a caller can follow the output.",
-			logArguments(), readOnly(), t.logs),
+			sdkaction.EffectRead, logArguments(), nil, t.logs),
 		t.tool("dev_problems", "List development problems",
 			"List the problems of a development plugin's source: the Go compiler's errors and the errors of Vite's transform of its interface, "+
 				"each with its file, line and column, and why the plugin failed when it did.",
-			pluginArgument(), readOnly(), t.problems),
+			sdkaction.EffectRead, pluginArgument(), nil, t.problems),
 	}
 }
 
-type handler func(ctx *sdktypes.PluginContext, arguments json.RawMessage) (*sdktools.Result, error)
-
-func (t *Tools) tool(name, title, description string, properties map[string]any, annotations sdktools.Annotations, run handler) sdktools.Tool {
-	required := []string{}
-	if _, ok := properties["plugin_id"]; ok {
-		required = append(required, "plugin_id")
-	}
+func (t *Tools) tool(id, label, description string, effect sdkaction.Effect, params sdkaction.Schema, confirmation *sdkaction.Confirmation, run sdktools.Handler) sdktools.Tool {
 	return sdktools.Tool{
-		Descriptor: sdktools.Descriptor{
-			Name:            name,
-			Title:           title,
+		Descriptor: sdkaction.Descriptor{
+			ID:              id,
+			Label:           label,
 			Description:     description,
-			InputSchema:     sdktools.ObjectSchema(properties, required...),
+			Icon:            "",
+			Scope:           sdkaction.ScopePlugin,
+			Streaming:       false,
+			Effect:          effect,
+			ParamsSchema:    params.Ptr(),
 			OutputSchema:    nil,
-			Scope:           sdktools.ScopePlugin,
-			Annotations:     annotations,
+			Hidden:          false,
+			Group:           "",
+			Order:           0,
+			Confirmation:    confirmation,
+			Availability:    nil,
+			Cancellation:    "",
+			DeadlineSeconds: 0,
+			ProgressSchema:  nil,
+			Idempotent:      effect == sdkaction.EffectRead,
+			OpenWorld:       false,
+			Keybinding:      "",
+			Presentation:    nil,
+			Bulk:            false,
 			ConnectionOwner: "",
 		},
-		Handler: sdktools.Handler(run),
+		Handler: run,
 	}
 }
 
-func readOnly() sdktools.Annotations {
-	return sdktools.Annotations{ReadOnly: new(true), Destructive: new(false), Idempotent: new(true), OpenWorld: new(false)}
-}
-
-func mutation(destructive bool) sdktools.Annotations {
-	return sdktools.Annotations{ReadOnly: new(false), Destructive: new(destructive), Idempotent: new(false), OpenWorld: new(false)}
-}
-
-// argument is the schema of one argument: its JSON type, what it means and
-// its bounds.
-func argument(kind, description string, bounds map[string]any) map[string]any {
-	schema := map[string]any{"type": kind, "description": description}
-	maps.Copy(schema, bounds)
-	return schema
-}
-
-func pluginArgument() map[string]any {
-	return map[string]any{
-		"plugin_id": argument("string", "ID of a development plugin; dev_plugins lists them.", map[string]any{"minLength": 1}),
+func closedArguments(properties map[string]sdkaction.SchemaProperty, required []string) sdkaction.Schema {
+	return sdkaction.Schema{
+		Properties:           properties,
+		Required:             required,
+		Description:          "",
+		AdditionalProperties: new(false),
 	}
 }
 
-func logArguments() map[string]any {
+func pluginArgument() sdkaction.Schema {
+	return closedArguments(map[string]sdkaction.SchemaProperty{
+		"plugin_id": {
+			Type:                 sdkaction.SchemaString,
+			Description:          "ID of a development plugin; dev_plugins lists them.",
+			Enum:                 nil,
+			Minimum:              nil,
+			Maximum:              nil,
+			MinLength:            new(uint64(1)),
+			Properties:           nil,
+			Required:             nil,
+			AdditionalProperties: nil,
+			Items:                nil,
+		},
+	}, []string{"plugin_id"})
+}
+
+func integerArgument(description string, minValue, maxValue *json.Number) sdkaction.SchemaProperty {
+	return sdkaction.SchemaProperty{
+		Type:                 sdkaction.SchemaInteger,
+		Description:          description,
+		Enum:                 nil,
+		Minimum:              minValue,
+		Maximum:              maxValue,
+		MinLength:            nil,
+		Properties:           nil,
+		Required:             nil,
+		AdditionalProperties: nil,
+		Items:                nil,
+	}
+}
+
+func logArguments() sdkaction.Schema {
 	arguments := pluginArgument()
-	arguments["after"] = argument("integer", "Return the lines after this line number; omit for the last lines.", map[string]any{"minimum": 0})
-	arguments["limit"] = argument("integer", fmt.Sprintf("Most lines to return; %d when omitted.", defaultLogLines),
-		map[string]any{"minimum": 1, "maximum": maxToolLogLines})
+	arguments.Properties["after"] = integerArgument(
+		"Return the lines after this line number; omit for the last lines.", sdkaction.Number("0"), nil,
+	)
+	arguments.Properties["limit"] = integerArgument(
+		fmt.Sprintf("Most lines to return; %d when omitted.", defaultLogLines),
+		sdkaction.Number("1"), sdkaction.Number(strconv.Itoa(maxToolLogLines)),
+	)
 	return arguments
 }
 
@@ -198,7 +233,7 @@ type actionResult struct {
 // action runs one action. An action the plugin does not offer now, or a
 // plugin that is not linked, is an error of the call; an action that ran and
 // failed (a build that did not compile) is an answer: ok is false.
-func (t *Tools) action(action Action) handler {
+func (t *Tools) action(action Action) sdktools.Handler {
 	return func(ctx *sdktypes.PluginContext, arguments json.RawMessage) (*sdktools.Result, error) {
 		request, err := decode(arguments)
 		if err != nil {

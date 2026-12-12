@@ -1,0 +1,28 @@
+import type { ActionDescriptor } from './types';
+
+const number = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE]([+-]?\d+))?$/;
+const schemaNumberMember = /("(?:[^"\\]|\\[\s\S])*")([\t\n\r ]*:[\t\n\r ]*(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=[\t\n\r ,}]))?/g;
+
+export function actionNumberToken(value: unknown, count: boolean): string {
+  if (typeof value === 'string' && value.length <= 4096) {
+    const match = number.exec(value);
+    if (match?.[0] === value && Math.abs(Number(match[1] ?? 0)) <= 4096 && (!count || /^\d+$/.test(value))) {
+      return value;
+    }
+  }
+  throw new TypeError('Invalid action schema number');
+}
+
+/** The host returns an admitted catalog as text, before Wails can round its schema bounds. */
+export function decodeActionCatalog(encoded: string): ActionDescriptor[] | null {
+  if (encoded.length > 32 << 20) throw new RangeError('Action catalog JSON byte limit');
+  // In the descriptor vocabulary, only schema assertions use these keys with a scalar number.
+  // Match whole JSON strings so escaped quotes in names and descriptions cannot hide a member.
+  const projected = encoded.replace(schemaNumberMember, (member: string, key: string, _: string, token?: string) => {
+    if (token !== undefined && (key === '"minimum"' || key === '"maximum"' || key === '"minLength"')) {
+      return `${key}:"${actionNumberToken(token, key === '"minLength"')}"`;
+    }
+    return member;
+  });
+  return JSON.parse(projected) as ActionDescriptor[] | null;
+}

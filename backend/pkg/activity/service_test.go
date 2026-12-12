@@ -2,7 +2,9 @@ package activity
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,7 +43,7 @@ func TestProducerOwnershipAndRetirement(t *testing.T) {
 	ctx := context.Background()
 	a := s.Reporter("alpha", "generation-one")
 	b := s.Reporter("beta", "generation-one")
-	r, err := a.BeginTask(ctx, taskSpec("work"))
+	r, err := a.BeginTask(ctx, sdk.BeginTaskRequest{Spec: taskSpec("work")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +52,7 @@ func TestProducerOwnershipAndRetirement(t *testing.T) {
 	}
 	spoof := taskSpec("spoof")
 	spoof.Source = &sdk.Source{PluginID: "beta"}
-	if _, err = a.BeginTask(ctx, spoof); err == nil {
+	if _, err = a.BeginTask(ctx, sdk.BeginTaskRequest{Spec: spoof}); err == nil {
 		t.Fatal("spoofed source accepted")
 	}
 	if err = s.RetireProducer("alpha", "generation-one"); err != nil {
@@ -60,7 +62,7 @@ func TestProducerOwnershipAndRetirement(t *testing.T) {
 		t.Fatal("retired producer accepted")
 	}
 	snapshot := s.Snapshot()
-	if snapshot.Records[0].Task.State != "unknown" {
+	if task := snapshot.Records[0].Task; task.State != "unknown" || task.UnknownReason != "observation-lost" {
 		t.Fatal("lost producer claimed terminal outcome")
 	}
 }
@@ -88,8 +90,11 @@ func TestCancellationAndPresentationStayIndependent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Task.State != "starting" || r.Task.Cancellation != "requested" || called != 1 {
+	if r.Task.State != "starting" || r.Task.Cancellation != "requested" || r.Task.CancelEffect != "stop" || called != 1 {
 		t.Fatalf("false cancellation outcome: %+v", r.Task)
+	}
+	if _, cancelErr := s.RequestCancellation(r.ID); cancelErr != nil || called != 1 {
+		t.Fatalf("repeated cancellation changed callback count to %d: %v", called, cancelErr)
 	}
 	r, err = s.FinishOwnedTask("native:alpha", sdk.FinishTaskRequest{ID: r.ID, State: "succeeded"})
 	if err != nil {
@@ -100,6 +105,36 @@ func TestCancellationAndPresentationStayIndependent(t *testing.T) {
 	}
 	if r.Task.State != "succeeded" {
 		t.Fatal("cancel request replaced real outcome")
+	}
+}
+
+func TestFinishUnknownRecordsObservationLoss(t *testing.T) {
+	s, root := testService(t)
+	record, err := s.BeginOwnedTask("native:alpha", taskSpec("work"), func() error {
+		t.Error("losing observation cancelled work")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	finished, err := s.FinishOwnedTask("native:alpha", sdk.FinishTaskRequest{ID: record.ID, State: "unknown"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finished.FinishedAt == "" || finished.Task.UnknownReason != "observation-lost" ||
+		finished.Task.Cancellation != "unsupported" || finished.Task.CancelEffect != "" {
+		t.Fatalf("lost observation left a cancellable or unfinished task: %+v", finished)
+	}
+	reopened, err := NewService(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failure := reopened.LoadFailure(); failure != nil {
+		t.Fatalf("lost observation was not readable: %v", failure.Cause)
+	}
+	got := reopened.Snapshot().Records[0]
+	if got.FinishedAt != finished.FinishedAt || *got.Task != *finished.Task {
+		t.Fatalf("restart changed lost observation: %+v", got)
 	}
 }
 
@@ -178,7 +213,8 @@ func TestSubscriptionAttachAndRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(changes) != 1 || changes[0].Revision <= snapshot.Revision || changes[0].Record.Revision != r.Revision {
+	if len(changes) != 1 || changes[0].Revision <= snapshot.Revision ||
+		len(changes[0].Records) != 1 || changes[0].Records[0].Revision != r.Revision {
 		t.Fatal("revision not monotonic")
 	}
 	if err = s.Unsubscribe("view", sub.ID); err != nil {
@@ -186,6 +222,30 @@ func TestSubscriptionAttachAndRevision(t *testing.T) {
 	}
 	if !active(s.Snapshot().Records[0]) {
 		t.Fatal("unsubscribe ended producer")
+	}
+}
+
+func TestChangeDoesNotPublishPrunedRecord(t *testing.T) {
+	s, _ := testService(t)
+	// Retained history may have a later timestamp after a wall clock rollback.
+	for i := 1; i <= historyLimit; i++ {
+		id := fmt.Sprintf("%032x", i)
+		s.state.Records[id] = storedRecord{Owner: "ui", Record: sdk.Record{
+			ID: id, Revision: uint64(i), Kind: "message", Severity: "info",
+			CreatedAt: "9999-01-01T00:00:00Z", UpdatedAt: "9999-01-01T00:00:00Z",
+			Presentation: taskSpec("history").Presentation,
+		}}
+	}
+	s.state.Revision = historyLimit
+	var changes []sdk.Change
+	watchActionBaseline(t, s, func(_ string, c sdk.Change) { changes = append(changes, c) })
+	record, err := s.publishMessage("ui", taskSpec("pruned"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 1 || changes[0].Revision != record.Revision ||
+		len(changes[0].Records) != 0 || len(changes[0].RemovedIDs) != 1 || changes[0].RemovedIDs[0] != record.ID {
+		t.Fatalf("change did not reflect final retention state: %+v", changes)
 	}
 }
 
@@ -216,8 +276,90 @@ func TestRestartAndBoundedTerminalRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := restarted.Snapshot().Records[0]
-	if r.Task.State != "unknown" || r.Task.UnknownReason != "host-restarted" {
+	if r.Task.State != "unknown" || r.Task.UnknownReason != "observation-lost" || r.FinishedAt == "" {
 		t.Fatal("restart claimed work continued")
+	}
+}
+
+func openRollbackHistory(t *testing.T, finished bool) (*Service, *appstate.ScopedRoot, sdk.Record) {
+	t.Helper()
+	_, root := newActionBaselineService(t)
+	state := persistedValidationFixture()
+	id := strings.Repeat("a", 32)
+	entry := state.Records[id]
+	at := time.Now().UTC()
+	entry.Record.CreatedAt = at.Add(-time.Hour).Format(time.RFC3339Nano)
+	// This timestamp is ahead of the host clock but its local clock digits
+	// sort earlier than the host's UTC digits.
+	offset := time.FixedZone("previous clock", -12*60*60)
+	entry.Record.UpdatedAt = at.Add(2 * time.Hour).In(offset).Format(time.RFC3339Nano)
+	if finished {
+		entry.Record.Task.State = stateSucceeded
+		entry.Record.FinishedAt = at.Add(time.Hour).Format(time.RFC3339Nano)
+	}
+	state.Records[id] = entry
+	data, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := openActivityFixture(t, root, string(data))
+	if failure := s.LoadFailure(); failure != nil {
+		t.Fatal(failure.Cause)
+	}
+	return s, root, state.Records[id].Record
+}
+
+func TestPresentationEditKeepsTimestampAfterClockRollback(t *testing.T) {
+	s, root, before := openRollbackHistory(t, true)
+	edited, err := s.SetPresentation(sdk.SetPresentationRequest{ID: before.ID, Read: new(true)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if edited.Revision != before.Revision+1 || !edited.Visibility.Read ||
+		edited.UpdatedAt != before.UpdatedAt || edited.FinishedAt != before.FinishedAt {
+		t.Fatalf("edit changed the task timeline: %+v", edited)
+	}
+	replayed := actionBaselineRecord(t, readActionBaselineSnapshot(t, root), before.ID)
+	if !replayed.Visibility.Read || replayed.UpdatedAt != before.UpdatedAt || replayed.FinishedAt != before.FinishedAt {
+		t.Fatalf("edit did not survive replay: %+v", replayed)
+	}
+}
+
+func TestRestartRecoveryKeepsTimestampAfterClockRollback(t *testing.T) {
+	s, root, before := openRollbackHistory(t, false)
+	for _, snapshot := range []sdk.Snapshot{s.Snapshot(), readActionBaselineSnapshot(t, root)} {
+		recovered := actionBaselineRecord(t, snapshot, before.ID)
+		if recovered.Revision != before.Revision+1 || recovered.Task.State != stateUnknown ||
+			recovered.Task.UnknownReason != observationLost ||
+			recovered.UpdatedAt != before.UpdatedAt || recovered.FinishedAt != before.UpdatedAt {
+			t.Fatalf("recovery changed the task timeline: %+v", recovered)
+		}
+	}
+}
+
+func TestActivitySnapshotOrdersInstantsAcrossRFC3339Forms(t *testing.T) {
+	s, _ := newActionBaselineService(t)
+	timestamps := []string{
+		"2026-01-01T00:00:00Z",
+		"2026-01-01T00:00:00.001Z",
+		"2025-12-31T20:30:00-04:00",
+	}
+	for i, timestamp := range timestamps {
+		id := fmt.Sprintf("%032x", i+1)
+		s.state.Records[id] = storedRecord{Owner: "ui", Record: sdk.Record{
+			ID: id, Revision: uint64(i + 1), Kind: kindMessage, Severity: "info",
+			CreatedAt: timestamp, UpdatedAt: timestamp, Presentation: taskSpec("history").Presentation,
+		}}
+	}
+	s.state.Revision = uint64(len(timestamps))
+	records := s.Snapshot().Records
+	if len(records) != len(timestamps) {
+		t.Fatalf("snapshot lost timestamped records: %+v", records)
+	}
+	for i, record := range records {
+		if record.CreatedAt != timestamps[i] {
+			t.Fatalf("snapshot sorted timestamps as strings instead of instants: %+v", record)
+		}
 	}
 }
 

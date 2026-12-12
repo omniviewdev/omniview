@@ -1,5 +1,5 @@
 import { VisualSourceProvider } from '@omniviewdev/kit';
-import type * as Runtime from '@omniviewdev/runtime/ui/v1';
+import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeVisuals, type FakeVisuals } from '../testingVisuals';
@@ -8,7 +8,7 @@ import { StaticShell, staticTabs } from '../testing';
 // The face of a tab whose page is about a resource (a detail page): the resource as the window's visual store has it, in the place the page's glyph had. The store is the backend's; here it is invented, by key.
 
 const watched = vi.hoisted(() => vi.fn<(key?: string) => void>());
-vi.mock('@omniviewdev/runtime/ui/v1', async (importOriginal) => ({ ...(await importOriginal<typeof Runtime>()), useWatchedVisual: watched }));
+vi.mock('@omniviewdev/runtime/ui/v2', async (importOriginal) => ({ ...(await importOriginal<typeof Runtime>()), useWatchedVisual: watched }));
 
 afterEach(() => {
   cleanup();

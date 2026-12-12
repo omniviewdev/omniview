@@ -1,5 +1,5 @@
 import { ExecClient } from '@omniviewdev/runtime/api';
-import { parseAppError } from '@omniviewdev/runtime/ui/v1';
+import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { Stream } from '@wailsio/runtime';
 import { isNativeWindow } from '../../core/native';
 import { CHANNEL_MARKS_VERSION, CHANNEL_TITLE_VERSION, CHANNEL_VERSION, type ChannelEvents, type ChannelLaunch, type ChannelLink, type TerminalChannels } from './channel';

@@ -26,11 +26,11 @@ A **point** is a place an owner publishes. An **outlet** places it in a live vie
 | Role | File | Imports |
 |---|---|---|
 | Owner's contract publisher | A small npm package, packed on its own | Value builders from `@omniviewdev/runtime/ui/extensions/v1`; the points are its named root exports. |
-| Owner's page author | The owner's `ui/src/entry.ts` and page hooks | The points; the pure outlet builders `outlet`, `tabOutlet`, `menuOutlet`; `extensionRootOf`, `pluginData` (the owner's own saved data) and `callAction` (one action of the owner's backend, run once) from `@omniviewdev/runtime/ui/v1`, **in owner code only**. |
+| Owner's page author | The owner's `ui/src/entry.ts` and page hooks | The points; the pure outlet builders `outlet`, `tabOutlet`, `menuOutlet`; `extensionRootOf`, `pluginData` (the owner's own saved data) and `callAction` (one action of the owner's backend, run once) from `@omniviewdev/runtime/ui/v2`, **in owner code only**. |
 | Owner's descriptor | `ui/src/extension.ts` | `definePlugin({ id, points })` with the points imported from the package root. |
 | Contributor's descriptor | `ui/src/extension.ts` | The points from the owner's package root, exact version; the `define*` offer builders. No owner page or backend import. |
-| Features | `ui/src/features.ts` | Types only from the SDK; `@omniviewdev/runtime/ui/v1` and nothing else of the runtime. |
-| Views | `ui/src/views.tsx` | React and `@omniviewdev/kit` (the host's instances); `@omniviewdev/runtime/ui/v1` for the contributor's own data. |
+| Features | `ui/src/features.ts` | Types only from the SDK; `@omniviewdev/runtime/ui/v2` and nothing else of the runtime. |
+| Views | `ui/src/views.tsx` | React and `@omniviewdev/kit` (the host's instances); `@omniviewdev/runtime/ui/v2` for the contributor's own data. |
 | Build | `ui/vite.config.ts` | `omniviewExtensionsV1()` from `@omniviewdev/vite-plugin`. |
 
 `@omniviewdev/runtime/ui/extensions/v1` is a pure library subpath: bundle it, do not expect a shared singleton. The ordinary page contract (`contributionV1`, `assets/entry.js`) is described in [`n19-plugin-seam.md`](n19-plugin-seam.md) and is unchanged. A plugin with no page, only extension offers, is **route-less**: it needs no home, rail entry or `entry.js`.
@@ -105,7 +105,7 @@ export default definePlugin({ id: 'fixture-y-peer', offers: { note, 'show-edges'
 // ui/src/features.ts
 import type plugin from './extension.js';
 import type { OfferInput, OfferResult } from '@omniviewdev/runtime/ui/extensions/v1';
-import { listConnections } from '@omniviewdev/runtime/ui/v1';
+import { listConnections } from '@omniviewdev/runtime/ui/v2';
 type Offers = typeof plugin.offers;
 
 export function note(input: OfferInput<Offers['note']>): OfferResult<Offers['note']> { return { text: input.manager ?? 'N/A' }; }
@@ -228,7 +228,7 @@ const purge = defineMenuOffer(menu.protocol, { /* label, requests, targets */
 
 ## Reading your own plugin's data
 
-A view or feature that imports `@omniviewdev/runtime/ui/v1` is not linked to the entry the owners' pages share. The host links one frozen copy for each load of the contributor in a window, in which:
+A view or feature that imports `@omniviewdev/runtime/ui/v2` is not linked to the entry the owners' pages share. The host links one frozen copy for each load of the contributor in a window, in which:
 
 - every hook that takes a plugin ID (`useConnections`, `useConnectionReadiness`, `useConnectionMetadata`, `useResourceTypes`, `useResolvedResourceTarget`, `useResources`) and the `request.plugin` of `openLogSession` is **your plugin**, whatever you pass or leave out; naming the owner or any other reads your own backend all the same. Reads use the window's query cache, in the partition of your plugin ID;
 - `listConnections({ plugin? })` is `useConnections` for code that is not a component (a command): asked once, as your plugin;
@@ -245,8 +245,8 @@ A view or feature that imports `@omniviewdev/runtime/ui/v1` is not linked to the
 | Asset | When | Contract |
 |---|---|---|
 | `assets/extensions.v1.json` | The plugin declares extensions | Closed UTF-8 JSON, at most 256 KiB, never hand-edited. |
-| `assets/extensions.js` | A section, `info` or `command` offer | One anonymous self-contained `System.register`; exports the named functions. At most 1 MiB. Imports only `@omniviewdev/runtime/ui/v1`. |
-| `assets/views.js` | A view offer | One anonymous `System.register`; exports the named components. At most 1 MiB. Imports only `react`, `react/jsx-runtime`, `react/compiler-runtime`, `@omniviewdev/kit` and `@omniviewdev/runtime/ui/v1`. |
+| `assets/extensions.js` | A section, `info` or `command` offer | One anonymous self-contained `System.register`; exports the named functions. At most 1 MiB. Imports only `@omniviewdev/runtime/ui/v2`. |
+| `assets/views.js` | A view offer | One anonymous `System.register`; exports the named components. At most 1 MiB. Imports only `react`, `react/jsx-runtime`, `react/compiler-runtime`, `@omniviewdev/kit` and `@omniviewdev/runtime/ui/v2`. |
 | `assets/entry.js` | An ordinary page exists | The existing page ABI; a route-less plugin needs none. |
 
 No dynamic import, worker, CSS injection, external asset, second React or `react-dom`. Local pure code is bundled. Optional assets are written atomically and a previously declared one that is no longer declared is removed. A refusal names the specifier or the field (for example `Extension manifest condition on "tags" of offer "gated": expected includes, not equals, for a list field`) and happens again at install, with the same closed decoder. The wire grammar and its bounds are in the [host reference](extension-runtime-v1.md#the-manifest-and-what-the-host-admits).

@@ -1,7 +1,7 @@
 // The log view's vocabulary: what it reads from a feed, and what it keeps.
 //
 // The feed is a STRUCTURAL type. The kit knows nothing of the runtime or the host (design D2.3): `LogFeed` is the smallest shape the view needs, written
-// to match the store that `openLogSession` returns in `@omniviewdev/runtime/ui/v1` (docs/ui-next/status/LOGS-MS.md): that session satisfies it as it is,
+// to match the store that `openLogSession` returns in `@omniviewdev/runtime/ui/v2` (docs/ui-next/status/LOGS-MS.md): that session satisfies it as it is,
 // and the host proves it with `satisfies LogFeed` where it hands one over. A change to either side that breaks the match is a type error there.
 //
 // What the view does with a feed that follows several sources, in a few words (components/LogView/README.md has the rest). It does not show arrival order: it holds what it reads for 150 ms and shows it in the order of the lines'

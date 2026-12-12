@@ -52,7 +52,7 @@ const (
 
 // Reporter is the part of the SDK's activity reporter that the commands use; the SDK's `activity.Reporter` is one.
 type Reporter interface {
-	BeginTask(context.Context, activity.Spec) (activity.Record, error)
+	BeginTask(context.Context, activity.BeginTaskRequest) (activity.Record, error)
 	ReportTask(context.Context, activity.ReportTaskRequest) (activity.Record, error)
 	FinishTask(context.Context, activity.FinishTaskRequest) (activity.Record, error)
 	UpsertAlert(context.Context, activity.AlertRequest) (activity.Record, error)
@@ -454,7 +454,16 @@ func (r *Runner) begin(ctx context.Context, c command) error {
 	if _, found := r.tasks[c.name]; found {
 		return permanentf("task %q is already begun", c.name)
 	}
-	record, err := r.reporter.BeginTask(ctx, activity.Spec{Presentation: presentation(c.title, "", progress(0, c.total)), Source: nil, Severity: "", ParentID: ""})
+	record, err := r.reporter.BeginTask(ctx, activity.BeginTaskRequest{
+		Spec: activity.Spec{
+			Presentation: presentation(c.title, "", progress(0, c.total)),
+			Source:       nil,
+			Severity:     "",
+			ParentID:     "",
+		},
+		Cancellation: "",
+		OnCancel:     nil,
+	})
 	if err != nil {
 		return err
 	}

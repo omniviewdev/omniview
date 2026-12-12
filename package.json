@@ -13,6 +13,7 @@
     "lint": "eslint ui ui-next bench packages e2e/tests e2e/playwright.config.ts --report-unused-disable-directives && pnpm lint:ui-policy && pnpm lint:css",
     "lint:css": "pnpm --filter @omniviewdev/kit run lint:css",
     "lint:ui-policy": "node scripts/ui-audit/check.mjs",
+    "lint:views": "eslint --no-inline-config --config eslint.views.config.cjs",
     "test:ui-policy": "node --test scripts/ui-audit/check.test.mjs",
     "preview": "vite preview",
     "test": "vitest run",

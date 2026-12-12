@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -89,7 +90,7 @@ func TestActionQuotaCountsPendingAndReleasesFailedOpens(t *testing.T) {
 		return canonicalTestCatalog("flat", "opaque"), nil
 	}}
 	started := make(chan struct{}, 33)
-	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, _ chan<- resource.ActionEvent) error {
+	provider.StreamActionFunc = func(ctx context.Context, _ resource.ActionRequest, _ chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
 		started <- struct{}{}
 		<-ctx.Done()
 		return ctx.Err()
@@ -173,10 +174,10 @@ func TestTerminalSnapshotCannotBecomeLateLifetimeTimeout(t *testing.T) {
 	if _, err = registry.attach(ctx, handle.id); err != nil {
 		t.Fatal(err)
 	}
-	registry.update(handle, ActionEventDTO{Type: "complete"}, true)
+	registry.update(handle, ActionEventDTO{Type: sdkaction.EventComplete}, true)
 	timers[1].fn()
 	snapshot, err := registry.attach(ctx, handle.id)
-	if err != nil || snapshot.Event.Type != "complete" || !snapshot.Terminal {
+	if err != nil || snapshot.Event.Type != sdkaction.EventComplete || !snapshot.Terminal {
 		t.Fatal("late lifetime timer overwrote or removed terminal result")
 	}
 	timers[2].fn()
@@ -220,7 +221,7 @@ func TestSuccessfulAttachSurvivesAlreadyStartedAttachmentExpiry(t *testing.T) {
 	if producer.Err() != nil {
 		t.Fatal("stale attachment callback cancelled accepted work")
 	}
-	registry.update(handle, ActionEventDTO{Type: "complete"}, true)
+	registry.update(handle, ActionEventDTO{Type: sdkaction.EventComplete}, true)
 	timers[len(timers)-1].fn()
 	if actionCount(registry) != 0 {
 		t.Fatal("attachment guard disabled legitimate terminal retention expiry")
@@ -255,7 +256,10 @@ func TestActionDispatchFencedAcrossOverlappingRemovalAndShutdown(t *testing.T) {
 			release := func() { once.Do(func() { close(gate) }) }
 			t.Cleanup(release)
 			var emitted atomic.Int32
-			registry.emit = func(string, ActionSnapshot) {
+			registry.emit = func(_ string, snapshot ActionSnapshot) {
+				if scenario == "timeout then service stop" && (!snapshot.Terminal || snapshot.Event.Type != sdkaction.EventUnknown) {
+					t.Errorf("observation timeout reported an unproved outcome: %+v", snapshot)
+				}
 				close(dispatching)
 				<-gate
 				emitted.Add(1)
@@ -265,7 +269,7 @@ func TestActionDispatchFencedAcrossOverlappingRemovalAndShutdown(t *testing.T) {
 				if scenario == "timeout then service stop" {
 					registry.expire(handle, true)
 				} else {
-					registry.update(handle, ActionEventDTO{Type: "progress"}, false)
+					registry.update(handle, ActionEventDTO{Type: sdkaction.EventProgress}, false)
 				}
 				close(dispatched)
 			}()
@@ -328,7 +332,7 @@ func TestActionDispatchFencedAcrossOverlappingRemovalAndShutdown(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Fatal("dispatch did not finish")
 			}
-			registry.update(handle, ActionEventDTO{Type: "progress"}, false)
+			registry.update(handle, ActionEventDTO{Type: sdkaction.EventProgress}, false)
 			if emitted.Load() != 1 || actionCount(registry) != 0 {
 				t.Fatal("completed shutdown allowed another dispatch or retained a handle")
 			}

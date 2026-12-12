@@ -275,6 +275,7 @@ func TestEvaluateRuntimeMethodSelection(t *testing.T) {
 	policy := defaultPolicy(t)
 	allowedID := MethodID(fqnAllowed)
 	deniedID := MethodID(fqnDeniedTerminal)
+	const inventoryAttach = "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.EstateInventoryBinding.AttachEstateInventory"
 	tests := []struct {
 		name   string
 		body   string
@@ -283,6 +284,8 @@ func TestEvaluateRuntimeMethodSelection(t *testing.T) {
 	}{
 		{"denied method by name", callByName(fqnDeniedTerminal, "[]"), ReasonMethodDenied, fqnDeniedTerminal},
 		{"denied method by id", callByID(fqnDeniedTerminal, "[]"), ReasonMethodDenied, fqnDeniedTerminal},
+		{"inventory attach by name", callByName(inventoryAttach, "[]"), ReasonMethodDenied, inventoryAttach},
+		{"inventory attach by id", callByID(inventoryAttach, "[]"), ReasonMethodDenied, inventoryAttach},
 		{"denied method with malformed arguments is still denied",
 			callWith(byID(deniedID), `"args":7`), ReasonMethodDenied, fqnDeniedTerminal},
 		{"unknown name", callWith(byName("main.AppService.Nope"), noArgs), ReasonUnknownMethod, ""},

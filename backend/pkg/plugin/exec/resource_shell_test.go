@@ -16,6 +16,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdkexec "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
@@ -178,7 +179,7 @@ func newShellTest(t *testing.T) *shellTest {
 	f.ctrl.resourceClient = r
 	f.ctrl.startTerminals(t.Context())
 	f.ctrl.handlerMap[endedFixturePlugin] = map[string]sdkexec.Handler{"thing": {
-		Plugin: "canonical", Resource: "thing", DefaultCommand: []string{"registered-shell"}, TargetBuilder: sdkexec.ActionTargetBuilder{Selectors: map[string]string{"target": "$.name"}},
+		Plugin: "canonical", Resource: "thing", DefaultCommand: []string{"registered-shell"}, TargetBuilder: sdkaction.TargetBuilder{Selectors: map[string]string{"target": "$.name"}},
 	}}
 	streamCtx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)

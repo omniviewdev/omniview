@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -111,6 +112,10 @@ type Controller interface {
 	GuardObservedReference(context.Context, string, string, resource.AccessRoute, resource.ResourceReference) (func(context.Context) error, error)
 	// SetDerived installs the derived-metadata store every source session feeds. Native composition only.
 	SetDerived(*derived.Engine)
+	// ConfigureEstateInventory installs the shared native inventory worker at startup.
+	ConfigureEstateInventory(EstateInventoryPolicy, ...EstateInventoryOptions) *EstateInventory
+	ConfigureEstateSearch(*os.File, EstateSearchOptions) error
+	CloseEstateSearch() error
 }
 
 // pluginState holds per-plugin runtime state.
@@ -125,9 +130,11 @@ type pluginState struct {
 	featuresReady            bool
 	sourceEpoch              map[string]uint64
 	sourceChanging           map[string]bool
+	sourceAuthorityRetiring  map[string]uint64
 	borrowableStarts         map[string]uint64
 	connectionLifecycleEpoch map[string]uint64
 	catalogBindings          map[string]catalogBindingState
+	catalogEpochReservations int
 	crashOnce                sync.Once
 	closeOnce                sync.Once
 	closeErr                 error
@@ -143,6 +150,12 @@ type pluginState struct {
 	// routeBindings keeps what the catalog of each connection says of the resources of the graph history while it is current
 	// (route_binding.go). Guarded by pluginsMu.
 	routeBindings map[string]*routeBinding
+}
+
+// Caller holds pluginsMu. Profile edits and durable authority removal own
+// separate fences so completing either cannot open the other's route early.
+func (s *pluginState) sourceTransitioning(connection string) bool {
+	return s.sourceChanging[connection] || s.sourceAuthorityRetiring[connection] != 0
 }
 
 func (s *pluginState) closeSource(provider ResourceProvider) error {
@@ -194,11 +207,12 @@ type controller struct {
 	autoConnectMu       sync.Mutex
 	autoConnectAttempts map[string]string
 
-	sources   *sourceCoordinator
-	boundary  *invocation.Boundary
-	actions   *actionRegistry
-	finite    finiteState
-	inventory inventorySubscriptions
+	sources         *sourceCoordinator
+	boundary        *invocation.Boundary
+	actions         *actionRegistry
+	finite          finiteState
+	inventory       inventorySubscriptions
+	estateInventory atomic.Pointer[EstateInventory]
 
 	searchObservations observedSearchStore
 
@@ -308,6 +322,7 @@ func (c *controller) ServiceStartup(_ context.Context, _ application.ServiceOpti
 
 // ServiceShutdown is called by the Wails v3 runtime when the application shuts down.
 func (c *controller) ServiceShutdown() error {
+	c.estateInventory.Load().Close()
 	c.actions.stopAll()
 	c.scopeWatches.stopAll()
 	c.lastKnown.shutdown()
@@ -844,15 +859,11 @@ func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID 
 		telemetryutil.RecordError(span, err)
 		return types.Connection{}, err
 	}
-	releaseObservation, err := c.fenceStoppedRoute(pluginID, connectionID)
+	releaseObservation, err := c.fenceStoppedRoute(nil, pluginID, connectionID, call.releaseProfiles)
 	if err != nil {
 		return types.Connection{}, err
 	}
 	defer releaseObservation()
-	// Source teardown and the plugin call run without profilesMu. The fence above
-	// already excludes new work on this route, and a profile transaction of this
-	// plugin waits for call.end. ctx is marked with this call, as in StartConnection.
-	call.releaseProfiles()
 
 	conn, err := c.stopNative(ctx, provider, pluginID, connectionID)
 	if err != nil {
@@ -1163,7 +1174,7 @@ func (c *controller) ScopeValues(ctx context.Context, pluginID string, route res
 		attribute.String("connection_id", route.Connection),
 	)
 	defer end(&retErr)
-	ctx, err := c.admit(ctx, "resource.ScopeValues", invocation.Target{Provider: pluginID, Connection: route.Connection, Scope: map[string]string{"dimension": dimension}})
+	ctx, err := c.admit(ctx, "resource.ScopeValues", scopeValuesInvocationTarget(pluginID, route, dimension))
 	if err != nil {
 		return nil, err
 	}
@@ -1181,6 +1192,17 @@ func (c *controller) ScopeValues(ctx context.Context, pluginID string, route res
 	if err != nil {
 		return nil, err
 	}
+	return c.readScopeValues(ctx, pluginID, route, dimension, browser, generation, catalog)
+}
+
+func scopeValuesInvocationTarget(pluginID string, route resource.AccessRoute, dimension string) invocation.Target {
+	var target invocation.Target
+	target.Provider, target.Connection = pluginID, route.Connection
+	target.Scope = map[string]string{"dimension": dimension}
+	return target
+}
+
+func (c *controller) readScopeValues(ctx context.Context, pluginID string, route resource.AccessRoute, dimension string, browser resource.ScopeValuesProvider, generation *pluginState, catalog resource.Catalog) ([]string, error) {
 	if !declaresScopeDimension(catalog, dimension) {
 		return nil, resource.NewError("UNSUPPORTED", "Scope discovery dimension is not declared on this route.")
 	}

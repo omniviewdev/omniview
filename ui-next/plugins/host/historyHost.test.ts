@@ -9,8 +9,8 @@ import type {
   HistoryHostV1,
   HistoryShowResultV1,
   ResourceReference,
-} from '@omniviewdev/runtime/ui/v1';
-import { isCancelledError, parseAppError } from '@omniviewdev/runtime/ui/v1';
+} from '@omniviewdev/runtime/ui/v2';
+import { isCancelledError, parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { NO_REQUEST, requestOf } from '../../graph/route';

@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -88,13 +89,17 @@ func (f *authorityLifecycleFixture) mustResolve() ResolvedReference {
 // persisted returns the authorities the store holds for the route, read from disk.
 func (f *authorityLifecycleFixture) persisted() []string {
 	f.t.Helper()
-	var entries []authorityDiskEntry
-	require.NoError(f.t, json.Unmarshal(authorityDiskBytes(f.t, f.ctrl), &entries))
-	var authorities []string
-	for _, entry := range entries {
-		if entry.Plugin == lifecyclePlugin && entry.Connection == lifecycleRoute {
-			authorities = append(authorities, entry.Authority)
-		}
+	data := authorityDiskBytes(f.t, f.ctrl, lifecycleRoute)
+	if len(data) == 0 {
+		return nil
+	}
+	var record authorityRouteRecord
+	require.NoError(f.t, json.Unmarshal(data, &record))
+	require.Equal(f.t, lifecyclePlugin, record.Plugin)
+	require.Equal(f.t, lifecycleRoute, record.Connection)
+	authorities := make([]string, 0, len(record.Bindings))
+	for _, entry := range record.Bindings {
+		authorities = append(authorities, entry.Authority)
 	}
 	return authorities
 }
@@ -157,4 +162,83 @@ func TestAuthorityLifecycleCharacterization(t *testing.T) {
 	require.Empty(t, restarted.persisted())
 	afterRestart := restarted.mustResolve()
 	require.NotEqual(t, restartedConnection.AddressKey, afterRestart.AddressKey)
+}
+
+func TestAuthorityInvalidationRetryPreservesOnlyCurrentStart(t *testing.T) {
+	for _, scenario := range []string{"retry", "stop", "configuration removal", "provider replacement"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := newAuthorityLifecycleFixture(t, nil)
+			ctx := testInvocationContext()
+			policy := func(string) []EstateInventoryRule {
+				return []EstateInventoryRule{{PluginID: lifecyclePlugin, ResourceType: "objects", Representation: "native"}}
+			}
+			_, err := f.ctrl.StartConnection(ctx, lifecyclePlugin, lifecycleRoute)
+			require.NoError(t, err)
+			first := f.mustResolve()
+			require.Len(t, f.ctrl.estateInventoryRoutes(policy), 1)
+
+			store, err := f.ctrl.pluginStoreFn(lifecyclePlugin)
+			require.NoError(t, err)
+			file := authorityRoutePath(authorityConnection{lifecyclePlugin, lifecycleRoute})
+			oldBytes := authorityDiskBytes(t, f.ctrl, lifecycleRoute)
+			require.NoError(t, store.Remove(file))
+			require.NoError(t, store.MkdirAll(file, 0o700))
+			f.rotateNativeClient()
+			for range 2 {
+				_, err = f.resolve()
+				require.Error(t, err, "authority retirement must fail while the store cannot be replaced")
+				require.Empty(t, f.ctrl.estateInventoryRoutes(policy), "a failed retirement cannot publish readiness")
+			}
+			if scenario == "configuration removal" {
+				// Even if durable cleanup blocks removal of the configured
+				// entry, its former start cannot be carried into recovery.
+				require.Error(t, f.ctrl.invalidateProfileRoutes(lifecyclePlugin, []string{lifecycleRoute}))
+			}
+			require.NoError(t, store.Remove(file))
+			require.NoError(t, store.WriteFile(file, oldBytes, 0o600))
+			switch scenario {
+			case "stop":
+				_, err = f.ctrl.StopConnection(ctx, lifecyclePlugin, lifecycleRoute)
+				require.NoError(t, err)
+			case "provider replacement":
+				registerMockPlugin(f.ctrl, lifecyclePlugin, f.provider)
+			}
+
+			_, err = f.resolve()
+			require.Equal(t, scopeCodeResetRequired, resourcev2.ErrorCode(err), "recovery must reacquire under the new binding")
+			require.Empty(t, f.persisted(), "successful recovery retired the old authority durably")
+			fresh := f.mustResolve()
+			require.NotEqual(t, first.Reference.Address.Authority, fresh.Reference.Address.Authority)
+			if scenario == "retry" {
+				require.Len(t, f.ctrl.estateInventoryRoutes(policy), 1, "inventory must resume without another start")
+			} else {
+				require.Empty(t, f.ctrl.estateInventoryRoutes(policy), "retired starts must not resume")
+			}
+		})
+	}
+}
+
+func TestAuthorityCatalogRetryAdmitsReconciledBinding(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not flush read-only directory handles")
+	}
+	f := newAuthorityLifecycleFixture(t, nil)
+	first := f.mustResolve()
+	f.provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		return bindingTestCatalog(t, f.currentEpoch(), "new-hint", lifecycleClusterFact+"-new"), nil
+	}
+	resolver := f.ctrl.finite.authorities[lifecyclePlugin]
+	fault := &authorityStoreFault{authorityFileStore: resolver.root, denyOpen: authorityRouteDir}
+	resolver.root = fault
+	_, err := f.resolve()
+	require.Error(t, err)
+	persisted := f.persisted()
+	require.Len(t, persisted, 1)
+	require.NotEqual(t, first.Reference.Address.Authority, persisted[0])
+	_, admitted := resolver.Bound(lifecyclePlugin, lifecycleRoute, first.Reference.Address.Provider, "objects")
+	require.False(t, admitted)
+
+	fault.denyOpen = ""
+	recovered := f.mustResolve()
+	require.Equal(t, persisted[0], recovered.Reference.Address.Authority)
 }
