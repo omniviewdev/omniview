@@ -34,7 +34,7 @@ Source IDs: *Omniview theme extensibility plan*, 2026-12-11, T0–T7. This ledge
 | T2.5 Scoped sheets | Verified locally | Both browser engines adopted Signal's sheet, painted it, removed it on disposal and restored Void. No `html` inline style writes. Catalog tests cover unsafe IDs and duplicate registration. |
 | T2.6 Provider | Verified locally | The provider subscribes to the catalog. Selection falls back without losing the requested ID. Appearance tests cover invalid edits, native policy confirmation, and returning themes. |
 | T2.7 Repaint | Verified locally | A linked source save changed a mounted graph edge and existing ANSI terminal cells without navigation or remount. Chromium and WebKit also rendered Signal's Monaco comment style and shape preset. |
-| T3.1 SDK and decoder | Released and pinned | [plugin-sdk v0.39.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.39.0) owns manifest admission (`pkg/config`), capability classification and the strict family decoder (`pkg/theme`). Plugin branding uses `accent`; there is no host decoder copy. |
+| T3.1 SDK and decoder | Released and pinned | [plugin-sdk v0.39.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.39.0) owns manifest admission (`pkg/config`), capability classification and the strict family decoder (`pkg/theme`). Plugin manifests accept `accent`, not `theme`. Only host-owned inventory and recovery files from older releases migrate their stored branding. Journal proof checks use the original bytes. There is no host decoder copy. |
 | T3.2 Process-free start | Verified locally | Arctic archive reached Running and reloaded with no backend, negotiated protocol or UI registration. All 17 OS samples found zero host children. Composed `[themes, visuals]` also installed as data only. |
 | T3.3 Load/watch/remove | Verified locally | Archive install, stop, reload, oversized/malformed/missing named members, rollback, two-owner isolation, linked save and stale publication are covered by targeted race tests. |
 | T3.4 Host binding | Verified locally | Generated `ThemeService.ListThemeFamilies` returns original JSON with owner, revision and lifetime fences. `themes/changed` drives start, stop and linked edits. Cache bindings persist only verified selected paint; tampered colors and retired sources return no cache. |
@@ -134,6 +134,10 @@ The numbered tasks and the narrative specify different levels of detail. The fol
 - **T2/T6:** Both browsers painted all 141 roles. Both author binaries produced identical offline Linux previews across four variants. Seeded scaffolds preserve palette references; lint produces deterministic diagnostics and has a public schema asset.
 - **T3/T7:** Both packagers, host install and preview, and marketplace validation reject executable or script content disguised as README or LICENSE. Registry previews are rendered from submitted colors, not trusted publisher screenshots. Direct submission, private sources and offline folder linking are documented in the [distribution guide](../theme-packs.md).
 - **Scope:** The registry display surface is the ui-next marketplace. No separate storefront or legacy UI was changed. Team profiles share stable appearance IDs; they do not grant trust, distribute credentials or enforce a settings policy.
+
+### SDK cutover: rendering evidence
+
+Chromium and WebKit passed the targeted focus, ANSI, chart and gallery checks at both supported viewports. The broader log mock comparison still reports 34 color or geometry differences. The error-edge color predates the SDK change; the cause of the 8 px WebKit width difference is unverified. The table probe matched all 252 paint checks but also reported the [known fixture icon and observer errors](CV1.md). These are not passing full-page comparisons. No visual threshold was changed.
 
 ## Next dependency
 
