@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -88,13 +89,17 @@ func (f *authorityLifecycleFixture) mustResolve() ResolvedReference {
 // persisted returns the authorities the store holds for the route, read from disk.
 func (f *authorityLifecycleFixture) persisted() []string {
 	f.t.Helper()
-	var entries []authorityDiskEntry
-	require.NoError(f.t, json.Unmarshal(authorityDiskBytes(f.t, f.ctrl), &entries))
-	var authorities []string
-	for _, entry := range entries {
-		if entry.Plugin == lifecyclePlugin && entry.Connection == lifecycleRoute {
-			authorities = append(authorities, entry.Authority)
-		}
+	data := authorityDiskBytes(f.t, f.ctrl, lifecycleRoute)
+	if len(data) == 0 {
+		return nil
+	}
+	var record authorityRouteRecord
+	require.NoError(f.t, json.Unmarshal(data, &record))
+	require.Equal(f.t, lifecyclePlugin, record.Plugin)
+	require.Equal(f.t, lifecycleRoute, record.Connection)
+	authorities := make([]string, 0, len(record.Bindings))
+	for _, entry := range record.Bindings {
+		authorities = append(authorities, entry.Authority)
 	}
 	return authorities
 }
@@ -174,8 +179,10 @@ func TestAuthorityInvalidationRetryPreservesOnlyCurrentStart(t *testing.T) {
 
 			store, err := f.ctrl.pluginStoreFn(lifecyclePlugin)
 			require.NoError(t, err)
-			require.NoError(t, store.Remove(authorityStoreName))
-			require.NoError(t, store.MkdirAll(authorityStoreName, 0o700))
+			file := authorityRoutePath(authorityConnection{lifecyclePlugin, lifecycleRoute})
+			oldBytes := authorityDiskBytes(t, f.ctrl, lifecycleRoute)
+			require.NoError(t, store.Remove(file))
+			require.NoError(t, store.MkdirAll(file, 0o700))
 			f.rotateNativeClient()
 			for range 2 {
 				_, err = f.resolve()
@@ -187,7 +194,8 @@ func TestAuthorityInvalidationRetryPreservesOnlyCurrentStart(t *testing.T) {
 				// entry, its former start cannot be carried into recovery.
 				require.Error(t, f.ctrl.invalidateProfileRoutes(lifecyclePlugin, []string{lifecycleRoute}))
 			}
-			require.NoError(t, store.Remove(authorityStoreName))
+			require.NoError(t, store.Remove(file))
+			require.NoError(t, store.WriteFile(file, oldBytes, 0o600))
 			switch scenario {
 			case "stop":
 				_, err = f.ctrl.StopConnection(ctx, lifecyclePlugin, lifecycleRoute)
@@ -208,4 +216,29 @@ func TestAuthorityInvalidationRetryPreservesOnlyCurrentStart(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAuthorityCatalogRetryAdmitsReconciledBinding(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not flush read-only directory handles")
+	}
+	f := newAuthorityLifecycleFixture(t, nil)
+	first := f.mustResolve()
+	f.provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		return bindingTestCatalog(t, f.currentEpoch(), "new-hint", lifecycleClusterFact+"-new"), nil
+	}
+	resolver := f.ctrl.finite.authorities[lifecyclePlugin]
+	fault := &authorityStoreFault{authorityFileStore: resolver.root, denyOpen: authorityRouteDir}
+	resolver.root = fault
+	_, err := f.resolve()
+	require.Error(t, err)
+	persisted := f.persisted()
+	require.Len(t, persisted, 1)
+	require.NotEqual(t, first.Reference.Address.Authority, persisted[0])
+	_, admitted := resolver.Bound(lifecyclePlugin, lifecycleRoute, first.Reference.Address.Provider, "objects")
+	require.False(t, admitted)
+
+	fault.denyOpen = ""
+	recovered := f.mustResolve()
+	require.Equal(t, persisted[0], recovered.Reference.Address.Authority)
 }

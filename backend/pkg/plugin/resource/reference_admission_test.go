@@ -185,8 +185,8 @@ func TestAdmitReferenceBatchSharesCatalogButAuthorizesEveryReference(t *testing.
 	// the plugin process or advancing the connection epoch.
 	ctrl.finite.mu.Lock()
 	resolver := ctrl.finite.authorities["p1"]
-	_, err = resolver.ObserveCatalog("p1", input.Route.Connection, authorityTestCatalog("p1", nil))
 	ctrl.finite.mu.Unlock()
+	_, err = resolver.ObserveCatalog("p1", input.Route.Connection, authorityTestCatalog("p1", nil))
 	require.NoError(t, err)
 	_, err = ctrl.AdmitReference(batch, "metric.Query", "p1", input.Route, reference("g"))
 	require.Error(t, err)

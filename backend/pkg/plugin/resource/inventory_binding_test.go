@@ -129,3 +129,25 @@ func TestEstateInventoryBindingFencesWindowLifetime(t *testing.T) {
 		require.Zero(t, activeCount(), "a closed browser page retires without a native closing event")
 	})
 }
+
+func TestEstateInventoryBindingRetriesOnlyPendingSetup(t *testing.T) {
+	realm := invocation.NewWindowRealm(nil)
+	windows := invocation.NewAuthenticatedWindows(realm)
+	pending := true
+	binding := NewEstateInventoryBinding(windows, func(context.Context) (func(), error) {
+		if pending {
+			return nil, ErrInventorySetupPending
+		}
+		return nil, ErrInventoryDisabled
+	})
+	window := &inventoryBindingWindow{id: 1}
+	ctx := invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, window), window.ID())
+	retry, err := binding.AttachEstateInventory(ctx)
+	require.NoError(t, err)
+	require.True(t, retry, "setup still in flight asks an authenticated window to retry")
+	pending = false
+	retry, err = binding.AttachEstateInventory(ctx)
+	require.NoError(t, err)
+	require.False(t, retry, "disabled setup is terminal")
+	window.onClose(nil)
+}

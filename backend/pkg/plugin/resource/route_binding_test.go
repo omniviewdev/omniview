@@ -747,7 +747,7 @@ func TestRouteBindingEndsWhenTheConnectionOrThePluginStops(t *testing.T) {
 	t.Run("the connection stops", func(t *testing.T) {
 		bench := smallReadBench(t)
 		first := bench.binding(t)
-		release, err := bench.ctrl.fenceStoppedRoute("p1", reachFull)
+		release, err := bench.ctrl.fenceStoppedRoute(nil, "p1", reachFull, nil)
 		require.NoError(t, err)
 		_, err = bench.ctrl.bindingOf(testInvocationContext(), "p1", bench.route())
 		require.Error(t, err, "the binding of a connection that is stopping is not used")

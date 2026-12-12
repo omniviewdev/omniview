@@ -70,7 +70,7 @@ type boundType struct {
 func (b *routeBinding) currentIn(generation *pluginState, connection string) bool {
 	observed := generation.catalogBindings[connection]
 	return generation == b.generation && generation.provider != nil && generation.ctx != nil && generation.ctx.Err() == nil &&
-		!generation.sourceChanging[connection] && generation.sourceEpoch[connection] == b.epoch &&
+		!generation.sourceTransitioning(connection) && generation.sourceEpoch[connection] == b.epoch &&
 		observed.active == b.active && observed.changes == b.changes
 }
 

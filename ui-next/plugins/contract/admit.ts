@@ -459,7 +459,11 @@ function checkPalette(palette: unknown, problems: Problems): void {
     return;
   }
 
-  const { providers, commands } = palette;
+  const { providers, commands, resourceTarget } = palette;
+  if (resourceTarget !== undefined && !isFunction(resourceTarget)) {
+    problems.push('palette.resourceTarget is not a function');
+  }
+
   if (providers !== undefined) {
     if (!isRecord(providers)) {
       problems.push('palette.providers is not an object');

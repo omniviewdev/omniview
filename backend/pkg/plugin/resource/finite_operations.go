@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"slices"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -53,7 +54,7 @@ func (c *controller) operationGenerationExpected(ctx context.Context, pluginID s
 		c.pluginsMu.RUnlock()
 		return nil, nil, nil, nil, resourcev2.NewError("RESET_REQUIRED", "Expected source generation retired before acquisition.")
 	}
-	if generation.sourceChanging[route.Connection] {
+	if generation.sourceTransitioning(route.Connection) {
 		c.pluginsMu.RUnlock()
 		return nil, nil, nil, nil, resourcev2.NewError("UNAVAILABLE", "Connection configuration is changing.")
 	}
@@ -90,7 +91,7 @@ func (c *controller) currentGenerationLocked(ctx context.Context, pluginID strin
 	if epoch, ok := ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot); ok && generation.sourceEpoch[epoch.Connection] != epoch.Epoch {
 		return resourcev2.NewError("RESET_REQUIRED", "Connection configuration changed.")
 	}
-	if epoch, ok := ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot); ok && generation.sourceChanging[epoch.Connection] {
+	if epoch, ok := ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot); ok && generation.sourceTransitioning(epoch.Connection) {
 		return resourcev2.NewError("UNAVAILABLE", "Connection configuration is changing.")
 	}
 	return nil
@@ -386,6 +387,9 @@ func (c *controller) enumeratePage(ctx context.Context, pluginID string, input H
 		search.catalog = c.observedSearchCatalogState(ctx, pluginID, generation, request.Target.Route)
 	}
 	ctx, descriptor, err := c.admitEnumerationCatalog(ctx, pluginID, provider, generation, request, search.inventory)
+	if err == nil && search.inventory != nil && !slices.Equal(descriptor.IdentityDimensions, search.inventory.scope.shape.identities) {
+		err = errInventoryCatalogChanged
+	}
 	if err != nil {
 		search.failure(ctx, c, pluginID, generation, request.Target, err)
 		return empty, err

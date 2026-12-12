@@ -21,12 +21,13 @@ import (
 
 func inventoryProofStart(t *testing.T, ctrl *controller, window *invocation.Scope, target ResolvedTarget, epoch uint64) *inventorySearchRun {
 	t.Helper()
-	run, err := tryInventoryProofStart(t, ctrl, window, target, epoch)
+	var shape inventorySearchShape
+	run, err := tryInventoryProofStart(t, ctrl, window, target, epoch, shape)
 	require.NoError(t, err)
 	return run
 }
 
-func tryInventoryProofStart(t *testing.T, ctrl *controller, window *invocation.Scope, target ResolvedTarget, epoch uint64) (*inventorySearchRun, error) {
+func tryInventoryProofStart(t *testing.T, ctrl *controller, window *invocation.Scope, target ResolvedTarget, epoch uint64, shape inventorySearchShape) (*inventorySearchRun, error) {
 	t.Helper()
 	useInventoryTestDisk(t, ctrl)
 	connection := target.Target.Route.Connection
@@ -40,7 +41,7 @@ func tryInventoryProofStart(t *testing.T, ctrl *controller, window *invocation.S
 	catalog := gen.catalogBindings[connection]
 	ctrl.pluginsMu.Unlock()
 	require.True(t, ctrl.setInventorySearchEpoch(window.Principal(), epoch, true))
-	return ctrl.beginInventorySearch(window.Context(t.Context()), "p1", target.Target, admission, observedSearchCatalog{revision: catalog.revision, changes: catalog.changes}, target.Target.Type, epoch, nil)
+	return ctrl.beginInventorySearch(window.Context(t.Context()), "p1", target.Target, admission, observedSearchCatalog{revision: catalog.revision, changes: catalog.changes}, target.Target.Type, epoch, nil, shape)
 }
 
 func inventoryProofRead(t *testing.T, run *inventorySearchRun, ctrl *controller, window *invocation.Scope, target ResolvedTarget, cursor *string) (SourcePageMetadata, inventoryPageAdmission) {
@@ -609,6 +610,15 @@ func TestInventoryProofScopeQuotaDoesNotRetainEmptyDiagnostics(t *testing.T) {
 	ctrl, _, provider, wide := sourceTestFixture(t, observedEvidenceScopedCatalog)
 	window := invocation.NewScope(invocation.TrustedUI)
 	ctx := window.Context(t.Context())
+	catalog, catalogErr := ctrl.Catalog(ctx, "p1", resourcev2.CatalogRequest{Route: wide.Target.Route, Refresh: false})
+	require.NoError(t, catalogErr)
+	shape := inventorySearchShape{identities: catalog.Types[0].IdentityDimensions}
+	start := func(target ResolvedTarget) *inventorySearchRun {
+		t.Helper()
+		run, err := tryInventoryProofStart(t, ctrl, window, target, 1, shape)
+		require.NoError(t, err)
+		return run
+	}
 	provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 		page := observedEvidencePage()
 		page.Coverage = resourcev2.Coverage{Kind: "partial", Reason: "Some rows were unavailable."}
@@ -616,7 +626,7 @@ func TestInventoryProofScopeQuotaDoesNotRetainEmptyDiagnostics(t *testing.T) {
 	}
 	for i := range 2 {
 		target := observedEvidenceNamespace(ctx, t, ctrl, wide, "diagnostic-"+strconv.Itoa(i))
-		run := inventoryProofStart(t, ctrl, window, target, 1)
+		run := start(target)
 		inventoryProofRead(t, run, ctrl, window, target, nil)
 		run.Close()
 		require.Equal(t, inventoryRetainedCoverage{Partial: true}, run.ScopeCoverage())
@@ -630,17 +640,17 @@ func TestInventoryProofScopeQuotaDoesNotRetainEmptyDiagnostics(t *testing.T) {
 	}
 	for i := range maxObservedInventoryScopes {
 		target := observedEvidenceNamespace(ctx, t, ctrl, wide, "retained-"+strconv.Itoa(i))
-		run := inventoryProofStart(t, ctrl, window, target, 1)
+		run := start(target)
 		_, result := inventoryProofRead(t, run, ctrl, window, target, nil)
 		run.Close()
 		require.Equal(t, inventoryPageAdmission{Admitted: 1}, result)
 	}
 	overflow := observedEvidenceNamespace(ctx, t, ctrl, wide, "overflow")
-	_, err := tryInventoryProofStart(t, ctrl, window, overflow, 1)
+	_, err := tryInventoryProofStart(t, ctrl, window, overflow, 1, shape)
 	require.ErrorIs(t, err, errInventoryScopeLimit)
 
 	target := observedEvidenceNamespace(ctx, t, ctrl, wide, "retained-0")
-	run := inventoryProofStart(t, ctrl, window, target, 1)
+	run := start(target)
 	_, result := inventoryProofRead(t, run, ctrl, window, target, nil)
 	run.Close()
 	require.Equal(t, inventoryPageAdmission{Admitted: 1}, result, "scope pressure cannot block an existing scope refresh")

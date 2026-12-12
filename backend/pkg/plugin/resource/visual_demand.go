@@ -451,9 +451,8 @@ func (vd *visualDemand) refresh(key demandKey, interest *sourceInterest) {
 	vd.mu.Unlock()
 	s := interest.session
 	s.mu.Lock()
-	idle := len(s.views) == 0 && !s.closed
-	s.mu.Unlock()
-	if idle {
-		s.refresh()
+	defer s.mu.Unlock()
+	if len(s.views) == 0 {
+		_ = s.refreshBoundLocked(s.ctx)
 	}
 }

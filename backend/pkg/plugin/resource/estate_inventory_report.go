@@ -77,7 +77,7 @@ func (s *EstateInventory) captureReport() estateInventoryReportSnapshot {
 	var snapshot estateInventoryReportSnapshot
 	r := &snapshot.report
 	*r = s.counts
-	r.Enabled = s.policy != nil && !s.closed && st.inventoryReadyLocked()
+	r.Enabled = !s.closed && st.inventoryReadyLocked()
 	r.Pages, r.Records, r.Omitted = st.inventoryPages, st.inventoryRecords, st.inventoryOmitted
 	r.Windows, r.Running = len(s.windows), s.running
 	if r.Enabled && r.Windows != 0 {
@@ -232,11 +232,11 @@ func (scope *estateInventoryReportScope) subtractRejected(read *namesearch.DiskR
 		count--
 	}
 	for _, rejected := range scope.rejected.proofs {
-		proof, found, err := readReportRejectedProof(read, rejected)
+		partition, _, proof, found, err := read.Handle(rejected.handle)
 		if err != nil {
 			return 0, err
 		}
-		if found {
+		if found && partition == rejected.partition && proof.Revision == rejected.revision {
 			exclude(&proof)
 		}
 	}
@@ -250,13 +250,4 @@ func (scope *estateInventoryReportScope) subtractRejected(read *namesearch.DiskR
 		}
 	}
 	return count, nil
-}
-
-func readReportRejectedProof(read *namesearch.DiskRead, rejected observedDiskProof) (namesearch.DiskRow, bool, error) {
-	if rejected.throughRun == 0 {
-		partition, _, proof, found, err := read.Handle(rejected.handle)
-		return proof, found && partition == rejected.partition && proof.Revision == rejected.revision, err
-	}
-	proof, found, err := read.Identity(rejected.partition, rejected.address)
-	return proof, found && proof.Incarnation == rejected.incarnation && proof.Run <= rejected.throughRun, err
 }
