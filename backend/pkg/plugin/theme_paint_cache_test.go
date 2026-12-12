@@ -8,11 +8,14 @@ import (
 	"maps"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/settings"
+	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/themepack"
 )
 
@@ -79,7 +82,7 @@ func TestCompiledThemeBootKeepsFixedAndSystemPaintSeparate(t *testing.T) {
 		pm.recordsMu.RUnlock()
 		require.NotNil(t, current.variant)
 		require.True(t, pm.ConfirmThemeAppearance(selection.ID, revision, selection, true))
-		require.NoError(t, store.set(t.Context(), selection.ID, revision, selection, compileThemePaint(current.variant.Paint).Colors))
+		require.NoError(t, store.set(t.Context(), selection.ID, revision, selection, compileThemePaint(current.variant.Paint, nil).Colors))
 	}
 
 	save(fixed)
@@ -263,6 +266,115 @@ func TestCompiledThemeCacheDiscardsCoalescedVariantRetirement(t *testing.T) {
 	assertCompiledThemeCacheMiss(t, store)
 }
 
+func TestCompiledThemeCacheDelayedRetirementCannotEraseReadmission(t *testing.T) {
+	pm := newTestManager(t)
+	store := cacheThemeService(pm, func() string { return themeID })
+	_, err := pm.InstallPluginFromPath(themeArchive(t, "1.0.0", themeFamily("#81A1C1")))
+	require.NoError(t, err)
+	paint, revision := cacheThemeCandidate(t, pm)
+	selection := settings.ThemeSelection{ID: themeID}
+	require.True(t, pm.ConfirmThemeAppearance(themeID, revision, selection, true))
+	require.NoError(t, store.SetCompiledCache(t.Context(), themeID, revision, paint.Colors))
+
+	// Hold a paint transaction at the profile boundary. Inventory and catalog
+	// changes must complete while the writer is stalled.
+	entered, proceed := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(proceed) })
+	defer release()
+	writer := NewCompiledThemeStore(pm, func(settings.ThemeSelection) bool {
+		close(entered)
+		<-proceed
+		return true
+	})
+	dropped := make(chan error, 1)
+	go func() { dropped <- writer.drop(t.Context(), themeID, revision, selection) }()
+	<-entered
+
+	retired := make(chan themeCatalogChange, 1)
+	go func() {
+		if _, lookupErr := pm.GetPlugin(themeOwner); lookupErr != nil {
+			t.Errorf("read inventory during paint transaction: %v", lookupErr)
+		}
+		pm.recordsMu.Lock()
+		families := pm.themeOwners[themeOwner].families
+		change := pm.replaceThemeFamiliesLocked(themeOwner, nil)
+		pm.replaceThemeFamiliesLocked(themeOwner, families)
+		pm.recordsMu.Unlock()
+		retired <- change
+	}()
+	var change themeCatalogChange
+	select {
+	case change = <-retired:
+	case <-time.After(3 * time.Second):
+		t.Fatal("stalled paint transaction blocked plugin inventory or variant retirement")
+	}
+	release()
+	require.ErrorIs(t, <-dropped, errStaleThemePaint, "recheck the revision under the paint lock")
+	assertCompiledThemeCacheMiss(t, store) // Same bytes, same directory, but the old lifetime retired.
+
+	// An I/O error must not lose that retirement. The original receipt is
+	// still on disk when the profile becomes accessible again.
+	profile := pm.stateRoot
+	unavailable := appstate.NewTestService(t)
+	pm.stateRoot = unavailable.RootDir()
+	require.NoError(t, unavailable.Close())
+	pm.emitThemesChanged(themeOwner, change)
+	pm.stateRoot = profile
+	assertCompiledThemeCacheMiss(t, store)
+
+	_, next := cacheThemeCandidate(t, pm)
+	require.True(t, pm.ConfirmThemeAppearance(themeID, next, selection, true))
+	require.NoError(t, store.SetCompiledCache(t.Context(), themeID, next, paint.Colors))
+	pm.emitThemesChanged(themeOwner, change) // The late cleanup must not remove the newly admitted receipt.
+	actual, err := store.GetCompiledCache()
+	require.NoError(t, err)
+	require.Equal(t, &paint, actual)
+}
+
+func TestCompiledThemeCacheReadFencesRetiredParent(t *testing.T) {
+	pm := newTestManager(t)
+	service := userTestService(t, pm)
+	_, err := pm.InstallPluginFromPath(themeArchive(t, "1.0.0", themeFamily("#81A1C1")))
+	require.NoError(t, err)
+	_, err = service.SaveUserTheme(t.Context(), userTestFamily("studio", "Studio", "theme:"+themeID, "#6F91B6"), "")
+	require.NoError(t, err)
+	selection := settings.ThemeSelection{ID: userTestThemeID}
+	store := NewCompiledThemeStore(pm, func(s settings.ThemeSelection) bool { return s == selection })
+	revision := pm.ListThemeFamilies().Revision
+	require.True(t, pm.ConfirmThemeAppearance(selection.ID, revision, selection, true))
+	pm.recordsMu.RLock()
+	ticket := pm.compiledThemeTicketLocked(selection.ID)
+	pm.recordsMu.RUnlock()
+	paint := ticket.paint()
+	require.NoError(t, store.set(t.Context(), selection.ID, revision, selection, paint.Colors))
+
+	// Retire and restore the same parsed parent between source validation and
+	// delivery. Neither pointer equality nor identical bytes prove this lifetime.
+	var checks int
+	var change themeCatalogChange
+	reader := NewCompiledThemeStore(pm, func(s settings.ThemeSelection) bool {
+		checks++
+		if checks == 2 {
+			require.True(t, pm.recordsMu.TryLock(), "reading paint must not block catalog writes")
+			families := pm.themeOwners[themeOwner].families
+			change = pm.replaceThemeFamiliesLocked(themeOwner, nil)
+			pm.replaceThemeFamiliesLocked(themeOwner, families)
+			pm.recordsMu.Unlock()
+		}
+		return s == selection
+	})
+	result, err := reader.get(selection)
+	require.NoError(t, err)
+	require.Equal(t, themeRetired, change)
+	require.Nil(t, result)
+	pm.emitThemesChanged(themeOwner, change)
+
+	next := pm.ListThemeFamilies().Revision
+	require.ErrorIs(t, store.set(t.Context(), selection.ID, next, selection, paint.Colors), errStaleThemePaint)
+	require.True(t, pm.ConfirmThemeAppearance(selection.ID, next, selection, true))
+	require.NoError(t, store.set(t.Context(), selection.ID, next, selection, paint.Colors))
+}
+
 type fixedThemeCache struct {
 	*ThemeService
 	selected func() string
@@ -293,7 +405,7 @@ func cacheThemeCandidate(t *testing.T, pm *pluginManager) (CompiledThemeCache, s
 	defer pm.recordsMu.RUnlock()
 	current, _ := pm.themeCandidatesLocked(themeID)
 	require.NotNil(t, current.variant)
-	return compileThemePaint(current.variant.Paint), pm.themeCatalogRevision
+	return compileThemePaint(current.variant.Paint, nil), pm.themeCatalogRevision
 }
 
 func assertCompiledThemeCacheMiss(t *testing.T, store fixedThemeCache) {
@@ -318,10 +430,11 @@ func publishCacheTestSource(t *testing.T, pm *pluginManager, family string) {
 	root, err := pm.openPluginBundleRoot(themeOwner, "", false)
 	require.NoError(t, err)
 	defer root.Close()
-	pack, err := themepack.LoadRoot(root, pm.records[themeOwner].Metadata, false)
+	pack, err := themepack.LoadRoot(root, pm.records[themeOwner].Metadata)
 	require.NoError(t, err)
 	pm.recordsMu.Lock()
 	changed := pm.replaceThemeFamiliesLocked(themeOwner, pack.Documents)
 	pm.recordsMu.Unlock()
-	require.True(t, changed)
+	require.NotEqual(t, themeUnchanged, changed)
+	pm.emitThemesChanged(themeOwner, changed)
 }

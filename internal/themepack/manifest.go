@@ -1,105 +1,56 @@
 package themepack
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
 	"io"
-	"slices"
+	"os"
 
-	"gopkg.in/yaml.v3"
-
-	theme "github.com/omniviewdev/omniview/internal/themecontract"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
-// Manifest holds the fields of plugin.yaml not modeled by the host's SDK pin.
-type Manifest struct {
-	theme.Declarations
-	Accent *config.PluginTheme `yaml:"accent,omitempty"`
+const (
+	manifestName    = "plugin.yaml"
+	maxManifestSize = 1 << 20
+)
+
+// ReadManifest captures the bounded, confined metadata of a bundle for callers
+// that must preserve the original bytes.
+func ReadManifest(root *os.Root) ([]byte, error) {
+	return readFile(root, manifestName, maxManifestSize)
 }
 
-// DecodeManifest validates a captured YAML manifest's theme and role fields
-// against the already-decoded plugin identity and capabilities.
-func DecodeManifest(data []byte, meta config.PluginMeta) (Manifest, error) {
-	if len(data) > maxManifestSize {
-		return Manifest{}, fmt.Errorf("manifest exceeds %d bytes", maxManifestSize)
+// LoadPluginMetadata loads the SDK manifest from a bounded, confined bundle file.
+func LoadPluginMetadata(location string) (config.PluginMeta, error) {
+	root, err := os.OpenRoot(location)
+	if err != nil {
+		return config.PluginMeta{}, err
 	}
-	decoder := yaml.NewDecoder(bytes.NewReader(data))
-	var node, extra yaml.Node
-	if err := decoder.Decode(&node); err != nil {
-		return Manifest{}, err
-	}
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		if err == nil {
-			err = errors.New("unexpected second YAML document")
-		}
-		return Manifest{}, err
-	}
-	var fields Manifest
-	if err := node.Decode(&fields.Declarations); err != nil {
-		return Manifest{}, err
-	}
-	if err := fields.Validate(meta.ID, meta.Capabilities); err != nil {
-		return Manifest{}, err
-	}
-	if fields.Themes != nil {
-		for i, capability := range meta.Capabilities {
-			if slices.Contains(meta.Capabilities[:i], capability) {
-				return Manifest{}, fmt.Errorf("duplicate capability %q", capability)
-			}
-			if _, ok := types.ParseCapability(capability); !ok && capability != theme.Capability {
-				return Manifest{}, fmt.Errorf("unknown capability %q", capability)
-			}
-		}
-	}
-	var branding struct {
-		Accent *config.PluginTheme `yaml:"accent"`
-	}
-	if err := node.Decode(&branding); err != nil {
-		return Manifest{}, err
-	}
-	fields.Accent = branding.Accent
-	return fields, nil
+	defer root.Close()
+	return ReadMetadata(root)
 }
 
-// EncodeManifest writes build metadata without dropping validated fields
-// introduced after the SDK pin. The caller supplies any trusted provenance.
-func EncodeManifest(meta config.PluginMeta, fields Manifest) ([]byte, error) {
-	if fields.Themes == nil && len(fields.Roles) == 0 && fields.Accent == nil {
-		return yaml.Marshal(meta)
+// ReadMetadata loads the SDK manifest without reopening a held bundle root.
+func ReadMetadata(root *os.Root) (config.PluginMeta, error) {
+	info, err := root.Lstat(manifestName)
+	if err != nil {
+		return config.PluginMeta{}, err
 	}
-	var node yaml.Node
-	if err := node.Encode(meta); err != nil {
-		return nil, err
+	return readStatedMetadata(root, info)
+}
+
+func readStatedMetadata(root *os.Root, info os.FileInfo) (config.PluginMeta, error) {
+	var meta config.PluginMeta
+	file, err := openStatedFile(root, manifestName, info, maxManifestSize)
+	if err != nil {
+		return meta, err
 	}
-	for _, field := range []struct {
-		name  string
-		value any
-	}{
-		{"themes", fields.Themes},
-		{"roles", fields.Roles},
-		{"accent", fields.Accent},
-	} {
-		var value yaml.Node
-		if err := value.Encode(field.value); err != nil {
-			return nil, err
-		}
-		if value.ShortTag() == "!!null" || value.Kind == yaml.SequenceNode && len(value.Content) == 0 {
-			continue
-		}
-		replaced := false
-		for i := 0; i < len(node.Content); i += 2 {
-			if node.Content[i].Value == field.name {
-				node.Content[i+1] = &value
-				replaced = true
-				break
-			}
-		}
-		if !replaced {
-			node.Content = append(node.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: field.name}, &value)
-		}
+	defer file.Close()
+	reader := &io.LimitedReader{R: file, N: maxManifestSize + 1}
+	if err = meta.Load(reader); err != nil {
+		return config.PluginMeta{}, fmt.Errorf("%s: %w", manifestName, err)
 	}
-	return yaml.Marshal(&node)
+	if reader.N == 0 {
+		return config.PluginMeta{}, fmt.Errorf("%s exceeds %d bytes", manifestName, maxManifestSize)
+	}
+	return meta, nil
 }

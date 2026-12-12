@@ -277,6 +277,8 @@ type pluginManager struct {
 	// recordsMu protects running family sources and renderer admission.
 	themeOwners          map[string]*runningThemeOwner
 	themeCatalogRevision string
+	retiredThemePaint    map[string]struct{} // recordsMu; revoke these variant and parent receipts before publishing new paint
+	themePaintMu         sync.RWMutex        // serializes receipt I/O across stores; never acquire while holding recordsMu
 
 	linkedThemeWatches    map[string]*linkedThemeWatch // recordsMu protects linked theme lifetimes
 	themeWatchesClosed    bool                         // recordsMu; shutdown does not admit new watchers
@@ -917,7 +919,7 @@ func (pm *pluginManager) stubMissingDevBinary(name string, state plugintypes.Plu
 		return false
 	}
 
-	meta, metaErr := sdktypes.LoadPluginMetadata(pluginLocation)
+	meta, metaErr := pm.installedMetadata(name)
 	if metaErr != nil {
 		pm.logger.Warnw(pm.ctx, "dev plugin binary missing and metadata unreadable",
 			"pluginID", name, "error", metaErr)
@@ -1001,7 +1003,6 @@ func (pm *pluginManager) GetPlugin(id string) (plugintypes.PluginInfo, error) {
 	pm.recordsMu.RUnlock()
 	pm.addExtensionManifest(&info, install)
 	pm.addIcon(&info)
-	pm.addThemeRoles(&info)
 	return info, nil
 }
 
@@ -1020,7 +1021,6 @@ func (pm *pluginManager) ListPlugins() []plugintypes.PluginInfo {
 	for i, install := range installs {
 		pm.addExtensionManifest(&plugins[i], install)
 		pm.addIcon(&plugins[i])
-		pm.addThemeRoles(&plugins[i])
 	}
 	return plugins
 }

@@ -174,9 +174,21 @@ func (pm *pluginManager) currentInstall(id, generation string) *extensionInstall
 // extensionInfoLocked describes a record and answers its current load, if it has one. A plugin whose archive
 // publication is pending shows no page and no source: its candidate can be Running before the commit is durable.
 func (pm *pluginManager) extensionInfoLocked(r *plugintypes.PluginRecord) (plugintypes.PluginInfo, *extensionInstall) {
-	info := r.ToInfo()
+	_, pending := pm.pendingArchiveState[r.ID]
+	view := r
+	if pending || r.Revision == "" || r.Origin == builtinPluginOrigin {
+		filtered := *r
+		filtered.Metadata.Roles = nil
+		if pending {
+			var accent config.PluginTheme
+			filtered.Metadata.Accent = accent
+			filtered.Metadata.Themes = nil
+		}
+		view = &filtered
+	}
+	info := view.ToInfo()
 	info.ExtensionsOff = pm.extensionsOff
-	if _, pending := pm.pendingArchiveState[r.ID]; pending {
+	if pending {
 		info.HasPage = new(false)
 		return info, nil
 	}

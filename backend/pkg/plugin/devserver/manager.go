@@ -1,7 +1,6 @@
 package devserver
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -26,7 +25,6 @@ import (
 	"github.com/omniviewdev/omniview/internal/themepack"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
@@ -233,12 +231,8 @@ func (m *DevServerManager) startupMetadata(id, source string) (config.PluginMeta
 	root, err := m.pluginsRoot.OpenRoot(id)
 	if err == nil {
 		defer root.Close()
-		data, readErr := themepack.ReadManifest(root)
-		if readErr != nil {
-			return config.PluginMeta{}, readErr
-		}
-		var installed config.PluginMeta
-		if loadErr := installed.Load(bytes.NewReader(data)); loadErr != nil {
+		installed, loadErr := themepack.ReadMetadata(root)
+		if loadErr != nil {
 			return config.PluginMeta{}, loadErr
 		}
 		if themepack.DeclaresThemes(installed) {
@@ -247,7 +241,7 @@ func (m *DevServerManager) startupMetadata(id, source string) (config.PluginMeta
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return config.PluginMeta{}, err
 	}
-	return sdktypes.LoadPluginMetadata(source)
+	return themepack.LoadPluginMetadata(source)
 }
 
 // startDevServer is the shared implementation for StartDevServer and StartDevServerForPath.

@@ -14,9 +14,8 @@ import (
 	"runtime"
 	"strings"
 
-	"gopkg.in/yaml.v2"
-
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
@@ -95,9 +94,13 @@ func decodeArchiveMetadata(reader io.Reader, size int64) (*config.PluginMeta, er
 	if size > maxPluginMetadataSize {
 		return nil, errors.New("plugin.yaml is too large")
 	}
+	bounded := &io.LimitedReader{R: reader, N: maxPluginMetadataSize + 1}
 	var metadata config.PluginMeta
-	if err := yaml.NewDecoder(reader).Decode(&metadata); err != nil {
+	if err := metadata.Load(bounded); err != nil {
 		return nil, fmt.Errorf("invalid plugin.yaml: %w", err)
+	}
+	if bounded.N == 0 {
+		return nil, errors.New("plugin.yaml is too large")
 	}
 	return &metadata, nil
 }
@@ -286,22 +289,8 @@ func parseMetadataFromArchive(path string) (*config.PluginMeta, error) {
 }
 
 func parseMetadataFromPluginPath(path string) (*config.PluginMeta, error) {
-	manifest := filepath.Join(path, pluginMetaFile)
-	info, err := os.Stat(manifest)
+	metadata, err := themepack.LoadPluginMetadata(path)
 	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxPluginMetadataSize {
-		return nil, errors.New("plugin.yaml must be a regular file no larger than one MiB")
-	}
-	file, err := os.Open(manifest)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-
-	var metadata config.PluginMeta
-	if err = yaml.NewDecoder(io.LimitReader(file, maxPluginMetadataSize)).Decode(&metadata); err != nil {
 		return nil, err
 	}
 	return &metadata, nil

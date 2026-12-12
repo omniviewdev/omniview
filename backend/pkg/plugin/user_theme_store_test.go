@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/settings"
-	theme "github.com/omniviewdev/omniview/internal/themecontract"
 	"github.com/omniviewdev/omniview/internal/themepack"
+	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 )
 
 const userTestThemeID = "user:studio/night"
@@ -111,7 +111,7 @@ func TestUserThemesImportOnlyCanonicalBoundedOrdinaryFiles(t *testing.T) {
 	portable := userTestFamily("studio", "Copied Studio", "builtin:void", "#81A1C1")
 	write("studio.theme.json", portable+"\n")
 	write("different.theme.json", portable)
-	write("oversize.theme.json", userTestFamily("oversize", "Large", "builtin:void", "#81A1C1")+strings.Repeat(" ", themepack.MaxFileSize))
+	write("oversize.theme.json", userTestFamily("oversize", "Large", "builtin:void", "#81A1C1")+strings.Repeat(" ", theme.MaxFileSize))
 	write("partial.theme.json", "{")
 	require.NoError(t, state.MkdirAll(filepath.Join(userThemeDirectory, "folder.theme.json"), 0o700))
 

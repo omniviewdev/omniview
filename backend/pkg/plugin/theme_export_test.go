@@ -36,7 +36,7 @@ func exportFixture(t *testing.T, choose func(context.Context) (string, error)) (
 	path := filepath.Join("..", "..", "..", "ui-next", "plugins", "fixture", "theme-pack", themePath)
 	raw, err := os.ReadFile(path)
 	require.NoError(t, err)
-	paint := themepack.CacheColors(admitThemeDocument(t, themeOwner, string(raw))[0].Variants[0].Paint)
+	paint := themepack.CacheColors(admitThemeDocument(t, themeOwner, string(raw))[0].Variants[0].Paint, nil)
 	portable, err := json.Marshal(map[string]any{
 		"schema": "omniview.theme/v1", "contract": 3, "id": "portable", "name": "Portable",
 		"variants": []map[string]any{{

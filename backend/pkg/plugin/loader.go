@@ -204,8 +204,7 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		return plugintypes.PluginInfo{}, apperror.PluginNotFound(id)
 	}
 
-	var err error
-	metadata, err = sdktypes.LoadPluginMetadata(location)
+	metadata, err := pm.installedMetadata(id)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return plugintypes.PluginInfo{}, apperror.New(apperror.TypePluginLoadFailed, http.StatusNotFound,
@@ -218,9 +217,8 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 			WithInstance(id)
 	}
 
-	if metadata.ID != id {
-		return plugintypes.PluginInfo{}, fmt.Errorf("installed metadata ID %q does not match %q", metadata.ID, id)
-	}
+	record = newLoadRecord(id, metadata, opts)
+
 	// Validate based on mode.
 	isDevMode := (opts != nil && opts.DevMode) ||
 		(opts != nil && opts.ExistingState != nil && opts.ExistingState.DevMode)
@@ -234,8 +232,6 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 		}
 	}
 
-	// Build the record directly.
-	record = newLoadRecord(id, metadata, opts)
 	if !record.Enabled {
 		record.Phase = lifecycle.PhaseInstalled
 		record.StateMachine.ForcePhase(record.Phase, "plugin disabled")
@@ -301,7 +297,10 @@ func (pm *pluginManager) loadPluginLocked(id string, opts *LoadPluginOptions) (i
 	}
 	if len(themes.Documents) > 0 && (opts == nil || opts.archive == nil) {
 		pm.recordsMu.Lock()
-		changed := pm.records[id] == record && pm.publishRunningThemesLocked(id, themes.Documents, false)
+		var changed themeCatalogChange
+		if pm.records[id] == record {
+			changed = pm.publishRunningThemesLocked(id, themes.Documents, false)
+		}
 		pm.recordsMu.Unlock()
 		pm.emitThemesChanged(id, changed)
 	}

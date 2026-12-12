@@ -8,6 +8,8 @@ import (
 	"maps"
 	"sync"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/theme"
+
 	_ "embed"
 )
 
@@ -43,22 +45,39 @@ func PaintContract() (int, [sha256.Size]byte) {
 }
 
 // CacheColors resolves a structurally validated candidate for exact cache
-// verification. Contrast admission still belongs to the kit. Plugin colors
-// retain their namespaced keys and never include a CSS property prefix.
-func CacheColors(variant Variant) map[string]string {
-	baseID := variant.Base
-	if variant.NoBuiltinBase {
+// verification. An installed parent supplies the resolved baseline for a
+// personal variant; only its authored derivation targets stay pinned. Contrast
+// admission still belongs to the kit. Plugin color keys retain their namespace.
+func CacheColors(variant theme.Variant, parent *theme.Variant) map[string]string {
+	basis := &variant
+	if parent != nil {
+		basis = parent
+	}
+	baseID := basis.Base
+	if basis.NoBuiltinBase {
 		baseID = ""
 	}
 	paint := paintVocabulary()
 	base := paint.Bases[baseID]
-	colors := make(map[string]string, max(len(base), len(paint.ColorDefaults))+len(variant.Colors))
+	var inherited map[string]string
+	if parent != nil {
+		base = paint.resolveColors(baseID, base, parent.Colors, nil)
+		if len(variant.Colors) == 0 {
+			return base
+		}
+		inherited = parent.Colors
+	}
+	return paint.resolveColors(baseID, base, variant.Colors, inherited)
+}
+
+func (paint *paintInputs) resolveColors(baseID string, base, overrides, inherited map[string]string) map[string]string {
+	colors := make(map[string]string, max(len(base), len(paint.ColorDefaults))+len(overrides))
 	if base == nil {
 		maps.Copy(colors, paint.ColorDefaults)
 	} else {
 		maps.Copy(colors, base)
 	}
-	maps.Copy(colors, variant.Colors)
+	maps.Copy(colors, overrides)
 	island := colors["bg-island"]
 	islandChanged := island != base["bg-island"]
 	percent := paint.TintPercentages[baseID]
@@ -67,7 +86,10 @@ func CacheColors(variant Variant) map[string]string {
 	}
 	for _, rule := range paint.Derivations {
 		target, source, operation := rule[0], rule[1], rule[2]
-		if _, authored := variant.Colors[target]; authored {
+		if _, authored := overrides[target]; authored {
+			continue
+		}
+		if _, pinned := inherited[target]; pinned {
 			continue
 		}
 		value := colors[source]

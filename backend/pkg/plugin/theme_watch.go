@@ -24,13 +24,16 @@ type linkedThemeWatch struct {
 }
 
 func (pm *pluginManager) readInitialThemes(id, source string, meta config.PluginMeta) (themepack.Pack, *linkedThemeWatch, error) {
-	linked := source != "" && themepack.DeclaresThemes(meta)
+	var pack themepack.Pack
+	if !themepack.DeclaresThemes(meta) {
+		return pack, nil, nil
+	}
+	linked := source != ""
 	root, err := pm.openPluginBundleRoot(id, source, linked)
 	if err != nil {
-		return themepack.Pack{}, nil, err
+		return pack, nil, err
 	}
 	defer root.Close()
-	var pack themepack.Pack
 	var watch *linkedThemeWatch
 	if linked {
 		watch = &linkedThemeWatch{
@@ -38,7 +41,7 @@ func (pm *pluginManager) readInitialThemes(id, source string, meta config.Plugin
 		}
 		pack, err = watch.files.Load(root, meta)
 	} else {
-		pack, err = themepack.LoadRoot(root, meta, false)
+		pack, err = themepack.LoadRoot(root, meta)
 	}
 	if err == nil && pack.Only {
 		err = derived.ValidateDataPacks(meta, func(name string, limit int) ([]byte, error) {
@@ -141,8 +144,11 @@ func (pm *pluginManager) publishLinkedThemeUpdate(watch *linkedThemeWatch, files
 	watch.files = files
 	previous := pm.themeOwners[id]
 	hadRefusals := previous != nil && len(previous.reported) != 0
-	changed := err == nil && pm.replaceThemeFamiliesLocked(id, families)
-	problemsChanged := watch.rejection != rejection || changed && hadRefusals
+	var changed themeCatalogChange
+	if err == nil {
+		changed = pm.replaceThemeFamiliesLocked(id, families)
+	}
+	problemsChanged := watch.rejection != rejection || changed != themeUnchanged && hadRefusals
 	watch.rejection = rejection
 	pm.recordsMu.Unlock()
 	if err != nil {

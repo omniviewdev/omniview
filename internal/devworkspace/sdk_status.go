@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsdk"
 	"github.com/omniviewdev/omniview/internal/themepack"
@@ -156,7 +154,7 @@ func committedModuleFiles(manifest devcontract.WorkspaceManifest, sources map[st
 					return files, false, manifestErr
 				}
 				var meta sdkconfig.PluginMeta
-				if decodeErr := yaml.Unmarshal([]byte(data), &meta); decodeErr != nil {
+				if decodeErr := meta.Load(strings.NewReader(data)); decodeErr != nil {
 					return files, false, fmt.Errorf("%s plugin.yaml: %w", id, decodeErr)
 				}
 				if themepack.IsDataOnly(meta) {

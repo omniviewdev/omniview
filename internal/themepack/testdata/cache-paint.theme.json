@@ -1,0 +1,32 @@
+{
+  "schema": "omniview.theme/v1",
+  "contract": 3,
+  "id": "cache-paint",
+  "name": "Cache paint",
+  "palette": { "ink": "#91bEffF0" },
+  "variants": [
+    {
+      "id": "dusk",
+      "name": "Dusk",
+      "scheme": "dark",
+      "extends": "variant:night",
+      "colors": { "bg-island": "#151820", "data-blue": "{palette.ink}" },
+      "pluginColors": { "example": { "outline": "{palette.ink}" } }
+    },
+    {
+      "id": "night",
+      "name": "Night",
+      "scheme": "dark",
+      "extends": "builtin:solarized-dark",
+      "colors": { "border-control": "#819597", "fg-secondary": "#A8B8B9", "icon-success": "#C1C88F", "tint-green": "#243838E0" },
+      "pluginColors": { "example": { "ink": "#aBcDeF" } }
+    },
+    {
+      "id": "day",
+      "name": "Day",
+      "scheme": "light",
+      "extends": "builtin:solarized-light",
+      "colors": { "fg-secondary": "#596F61", "border-control": "#75847A", "data-purple": "#282c70F0" }
+    }
+  ]
+}

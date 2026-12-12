@@ -9,16 +9,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/omniview/internal/themepack"
 )
 
-// The host reads every plugin.yaml through the SDK's types.LoadPluginMetadata. Two promises
-// it relies on were held by the host's own copy of the loader (internal/pluginmeta, deleted
-// when the pin reached the SDK that closes the file) and are held here now.
-
 // A plugin directory without plugin.yaml is reported as 404 "Plugin metadata missing", not
-// as a 500: the loader tells a missing manifest from a bad one by errors.Is(os.ErrNotExist),
-// which holds only while the SDK wraps the open error with %w.
+// as a 500: metadata admission must preserve errors.Is(os.ErrNotExist).
 func TestLoadPlugin_MissingManifestIsReportedAsNotFound(t *testing.T) {
 	pm := newTestManager(t)
 	require.NoError(t, pm.pluginsRoot.MkdirAll("no-meta", 0755))
@@ -31,13 +26,9 @@ func TestLoadPlugin_MissingManifestIsReportedAsNotFound(t *testing.T) {
 	require.Equal(t, "Plugin metadata missing", app.Title)
 }
 
-// The SDK's loader closes plugin.yaml before it returns, on every path. Windows refuses to
-// rename or remove a directory that holds an open file, and the host renames and removes a
-// plugin's directory to update or uninstall the plugin, so an open file fails those with
-// "Access is denied" until the garbage collector finalizes it. Where the system lists a
-// process's descriptors the test counts them; everywhere it makes the move the host makes.
-// The SDK's own tests run in the SDK's CI, whose Windows leg does not run its types package.
-func TestPinnedSDKLoaderClosesTheManifestOnEveryPath(t *testing.T) {
+// Windows refuses to rename or remove a directory that holds an open file.
+// The host must close the confined manifest even when the SDK rejects it.
+func TestBundleMetadataLoaderClosesTheManifestOnEveryPath(t *testing.T) {
 	descriptors := func() (int, bool) {
 		entries, err := os.ReadDir("/dev/fd")
 		return len(entries), err == nil
@@ -59,11 +50,11 @@ func TestPinnedSDKLoaderClosesTheManifestOnEveryPath(t *testing.T) {
 
 			before, listed := descriptors()
 			for range 4 {
-				_, _ = sdktypes.LoadPluginMetadata(dir)
+				_, _ = themepack.LoadPluginMetadata(dir)
 			}
 			if listed {
 				after, _ := descriptors()
-				require.Equal(t, before, after, "the pinned SDK's loader left a file descriptor open")
+				require.Equal(t, before, after, "the bundle loader left a file descriptor open")
 			}
 			require.NoError(t, os.Rename(dir, dir+".renamed"),
 				"the plugin directory cannot be renamed while a file in it is open")

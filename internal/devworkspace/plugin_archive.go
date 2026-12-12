@@ -17,10 +17,11 @@ import (
 	"syscall"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devoutputs"
 	"github.com/omniviewdev/omniview/internal/instance"
-	"github.com/omniviewdev/omniview/internal/themepack"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -113,7 +114,7 @@ func (g *BuildGraph) publishPluginSource(ctx context.Context, plugin devcontract
 		entries = append(entries, visualEntries...)
 	}
 	receipt.Capabilities = append(receipt.Capabilities, metadata.Capabilities...)
-	encodedMetadata, err := themepack.EncodeManifest(metadata, themePack.manifest)
+	encodedMetadata, err := yaml.Marshal(metadata)
 	if err != nil {
 		return "", receipt, err
 	}

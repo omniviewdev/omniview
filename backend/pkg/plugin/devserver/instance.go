@@ -134,7 +134,7 @@ func (inst *DevServerInstance) start(metadata config.PluginMeta) error {
 
 	hasUI, hasBackend := metadata.HasUICapabilities(), metadata.HasBackendCapabilities()
 	if themepack.DeclaresThemes(metadata) {
-		if _, err := themepack.Load(inst.devPath, inst.devPath, metadata); err != nil {
+		if _, err := themepack.LoadLinked(inst.devPath, metadata); err != nil {
 			return fmt.Errorf("invalid theme source: %w", err)
 		}
 	}

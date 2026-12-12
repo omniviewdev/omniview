@@ -73,6 +73,7 @@ func NewCatalog(entries []CatalogEntry) (*Catalog, error) {
 }
 
 func cloneMetadata(meta config.PluginMeta) config.PluginMeta {
+	plugintypes.CloneThemeDeclarations(&meta)
 	meta.Maintainers = slices.Clone(meta.Maintainers)
 	meta.Tags = slices.Clone(meta.Tags)
 	meta.Dependencies = slices.Clone(meta.Dependencies)
@@ -296,7 +297,7 @@ func (pm *pluginManager) SetPluginEnabled(id string, enabled bool) (_ plugintype
 	}
 	record.Enabled = enabled
 	visible := *record
-	themesChanged := false
+	var themesChanged themeCatalogChange
 	pm.recordsMu.Lock()
 	if !enabled {
 		// Cancel reads before observers or provider teardown can block.

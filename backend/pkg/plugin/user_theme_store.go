@@ -20,8 +20,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/omniviewdev/omniview/internal/appstate"
-	theme "github.com/omniviewdev/omniview/internal/themecontract"
 	"github.com/omniviewdev/omniview/internal/themepack"
+	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 )
 
 const (
@@ -111,8 +111,8 @@ func (s *UserThemeStore) list(ctx context.Context) ([]UserThemeRecord, error) {
 }
 
 func (s *UserThemeStore) save(ctx context.Context, familyJSON, revision string) (UserThemeRecord, error) {
-	if len(familyJSON) > themepack.MaxFileSize {
-		return UserThemeRecord{}, fmt.Errorf("%w: Theme family exceeds %d bytes.", errUserThemeInvalid, themepack.MaxFileSize) //nolint:revive,staticcheck // The binding returns a stable code followed by user-facing copy.
+	if len(familyJSON) > theme.MaxFileSize {
+		return UserThemeRecord{}, fmt.Errorf("%w: Theme family exceeds %d bytes.", errUserThemeInvalid, theme.MaxFileSize) //nolint:revive,staticcheck // The binding returns a stable code followed by user-facing copy.
 	}
 	id, document, parseErr := themepack.ParseUserFamily([]byte(familyJSON))
 	if parseErr != nil {
@@ -274,7 +274,7 @@ func (s *UserThemeStore) write(ctx context.Context, root *os.Root, id string, do
 
 func (s *UserThemeStore) withFiles(ctx context.Context, op func(*os.Root) error) error {
 	s.mu.Lock()
-	var changed bool
+	var changed themeCatalogChange
 	defer func() {
 		s.mu.Unlock()
 		s.manager.emitThemesChanged(userThemeOwnerID, changed)
@@ -343,7 +343,7 @@ func (s *UserThemeStore) refresh(root *os.Root) error {
 	return nil
 }
 
-func (s *UserThemeStore) publish() bool {
+func (s *UserThemeStore) publish() themeCatalogChange {
 	families := make([]themepack.Family, 0, len(s.entries))
 	for _, id := range slices.Sorted(maps.Keys(s.entries)) {
 		families = append(families, s.entries[id].document)
@@ -351,7 +351,10 @@ func (s *UserThemeStore) publish() bool {
 	pm := s.manager
 	pm.recordsMu.Lock()
 	defer pm.recordsMu.Unlock()
-	return !pm.themeWatchesClosed && pm.replaceThemeFamiliesLocked(userThemeCatalogKey, families)
+	if pm.themeWatchesClosed {
+		return themeUnchanged
+	}
+	return pm.replaceThemeFamiliesLocked(userThemeCatalogKey, families)
 }
 
 func openUserThemeDirectory(state *appstate.ScopedRoot, create bool) (*os.Root, error) {
@@ -392,7 +395,7 @@ func readUserThemeFile(root *os.Root, name string) ([]byte, fs.FileInfo, error) 
 	if err != nil {
 		return nil, nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > themepack.MaxFileSize {
+	if !info.Mode().IsRegular() || info.Size() > theme.MaxFileSize {
 		return nil, nil, errUserThemeStorage
 	}
 	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
@@ -401,11 +404,11 @@ func readUserThemeFile(root *os.Root, name string) ([]byte, fs.FileInfo, error) 
 	}
 	defer file.Close()
 	opened, err := file.Stat()
-	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) || opened.Size() > themepack.MaxFileSize {
+	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) || opened.Size() > theme.MaxFileSize {
 		return nil, nil, errUserThemeStorage
 	}
-	data, err := io.ReadAll(io.LimitReader(file, themepack.MaxFileSize+1))
-	if err != nil || len(data) > themepack.MaxFileSize {
+	data, err := io.ReadAll(io.LimitReader(file, theme.MaxFileSize+1))
+	if err != nil || len(data) > theme.MaxFileSize {
 		return nil, nil, errUserThemeStorage
 	}
 	return data, opened, nil

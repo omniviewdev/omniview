@@ -26,7 +26,6 @@ import (
 	"github.com/omniviewdev/omniview/internal/instance"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // Only the transaction holding the original marker identity may cross its
@@ -146,7 +145,7 @@ func (pm *pluginManager) commitArchiveInventory(
 		span.SetAttributes(attribute.Bool("state_written", stateWritten))
 		installSpanEnd(span, err)
 	}()
-	themesChanged := false
+	var themesChanged themeCatalogChange
 	defer func() { pm.emitThemesChanged(recovery.ID, themesChanged) }()
 	// Trust may change during candidate startup. Linearize durable publication
 	// with source retirement; never hold the source guard during an event.
@@ -192,7 +191,7 @@ func (pm *pluginManager) preflightArchive(metadata config.PluginMeta, candidate 
 		return nil, err
 	}
 	defer root.Close()
-	pack, err := themepack.LoadRoot(root, metadata, false)
+	pack, err := themepack.LoadRoot(root, metadata)
 	if err != nil {
 		return nil, err
 	}
@@ -708,7 +707,7 @@ func (pm *pluginManager) installArchiveCandidate(
 			return false, statErr
 		}
 	}
-	actualMetadata, metadataErr := sdktypes.LoadPluginMetadata(pm.pluginsRoot.ResolvePath(candidate))
+	actualMetadata, metadataErr := themepack.LoadPluginMetadata(pm.pluginsRoot.ResolvePath(candidate))
 	if metadataErr != nil {
 		return false, apperror.Wrap(metadataErr, apperror.TypePluginInstallFailed,
 			http.StatusUnprocessableEntity, "Invalid extracted plugin metadata")

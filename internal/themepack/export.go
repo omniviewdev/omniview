@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 
-	theme "github.com/omniviewdev/omniview/internal/themecontract"
+	"gopkg.in/yaml.v3"
+
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 )
 
 const (
@@ -68,12 +70,10 @@ func PrepareExportBundle(familyID string, source, portable []byte) (ExportBundle
 		return ExportBundle{}, errors.New("portable theme must match the saved family and contain all its variants without parents")
 	}
 	familyPath := themesDirectory + "/" + family.ID + ".theme.json"
-	manifest, err := EncodeManifest(config.PluginMeta{
+	manifest, err := yaml.Marshal(config.PluginMeta{
 		ID: pluginID, Name: to.Name, Version: "1.0.0", Description: to.Description,
 		Category: theme.Capability, Capabilities: []string{theme.Capability},
-	}, Manifest{
-		Declarations: theme.Declarations{Themes: &theme.ThemesSpec{Families: []string{familyPath}}, Roles: nil},
-		Accent:       nil,
+		Themes: &config.ThemesSpec{Families: []string{familyPath}},
 	})
 	if err != nil {
 		return ExportBundle{}, err

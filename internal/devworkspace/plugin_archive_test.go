@@ -2,6 +2,7 @@ package devworkspace
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -19,7 +20,6 @@ import (
 	"github.com/omniviewdev/omniview/internal/devcompose"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsdk"
-	"github.com/omniviewdev/omniview/internal/themepack"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -289,7 +289,9 @@ func TestPublishPluginArchiveFrontendOnlyThroughOwnedOutputs(t *testing.T) {
 	f := newReuseFixture(t)
 	g := f.g
 	source := filepath.Join(g.workspace.Root, "plugin")
-	writeGraphFixture(t, filepath.Join(source, "plugin.yaml"), "id: plugin\nversion: 0.1.0\nname: Plugin\nschema_version: 1\nsdk_protocol_version: 1\ncapabilities:\n  - ui\n")
+	const manifest = "id: plugin\nversion: 0.1.0\nname: Plugin\nschema_version: 1\nsdk_protocol_version: 1\n" +
+		"roles:\n  - {id: outage, refines: status-error, default: {dark: '#EBAABB'}}\naccent: {colors: {primary: '#123456'}}\n"
+	writeGraphFixture(t, filepath.Join(source, "plugin.yaml"), manifest+"capabilities: [ui]\n")
 	fixtureGit(t, source, "add", "plugin.yaml")
 	fixtureGit(t, source, "commit", "-m", "metadata")
 	inner := g.runProducer
@@ -315,6 +317,17 @@ func TestPublishPluginArchiveFrontendOnlyThroughOwnedOutputs(t *testing.T) {
 	if receipt.AssetFiles != 2 || string(files["assets/entry.js"]) != "export {}\n" || files["bin/plugin"] != nil || !strings.Contains(string(files["plugin.yaml"]), "id: plugin") {
 		t.Fatalf("frontend-only archive layout wrong: %+v %v", receipt, files)
 	}
+	checkMetadata := func(files map[string][]byte) sdkconfig.PluginMeta {
+		t.Helper()
+		var meta sdkconfig.PluginMeta
+		require.NoError(t, meta.Load(bytes.NewReader(files["plugin.yaml"])))
+		require.Equal(t, "#123456", meta.Accent.Colors.Primary)
+		require.Equal(t, []sdkconfig.PluginRole{{
+			ID: "outage", Refines: "status-error", Default: map[string]string{"dark": "#EBAABB"},
+		}}, meta.Roles)
+		return meta
+	}
+	require.Nil(t, checkMetadata(files).Themes)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -322,6 +335,21 @@ func TestPublishPluginArchiveFrontendOnlyThroughOwnedOutputs(t *testing.T) {
 	if sum := sha256.Sum256(raw); hex.EncodeToString(sum[:]) != receipt.ArchiveSHA256 {
 		t.Fatal("receipt digest differs from published archive")
 	}
+
+	const familyPath = "themes/arctic.theme.json"
+	const family = `{"schema":"omniview.theme/v1","contract":3,"id":"arctic","name":"Arctic","variants":[{"id":"night","name":"Night","scheme":"dark","extends":"builtin:void","colors":{"accent":"#81A1C1"}}]}`
+	writeGraphFixture(t, filepath.Join(source, "plugin.yaml"), manifest+"capabilities: [ui, themes]\nthemes: {families: ["+familyPath+"]}\n")
+	writeGraphFixture(t, filepath.Join(source, familyPath), family)
+	path, _, err = g.PublishPluginArchive(t.Context(), plugin)
+	require.NoError(t, err)
+	files = readArchiveFiles(t, path)
+	meta := checkMetadata(files)
+	require.Equal(t, &sdkconfig.ThemesSpec{Families: []string{familyPath}}, meta.Themes)
+	if !bytes.Equal(files[familyPath], []byte(family)) {
+		t.Fatalf("archive changed authored theme family bytes: %q", files[familyPath])
+	}
+	require.Equal(t, []byte("export {}\n"), files["assets/entry.js"])
+
 	assets := filepath.Join(source, "ui", "dist", "assets")
 	if err = os.WriteFile(filepath.Join(assets, "entry.js"), []byte("tampered\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -485,39 +513,4 @@ func TestThemeToolingExcludedFromLinkPlan(t *testing.T) {
 	require.NoError(t, validateRuntimeUIContracts(w, plan))
 	writeGraphFixture(t, filepath.Join(frontend, "package.json"), "changed incidental tooling")
 	require.NoError(t, devcompose.CheckInputs(*plan.Composition))
-}
-
-func TestExecutableArchiveManifestRetainsValidatedThemeMetadata(t *testing.T) {
-	const common = "id: plugin\nroles:\n  - {id: outage, refines: status-error, default: {dark: '#EBAABB'}}\naccent: {colors: {primary: '#123456'}}\n"
-	const family = `{"schema":"omniview.theme/v1","contract":3,"id":"arctic","name":"Arctic","variants":[{"id":"night","name":"Night","scheme":"dark","extends":"builtin:void","colors":{"accent":"#81A1C1"}}]}`
-	for _, tc := range []struct {
-		name, manifest string
-		familyCount    int
-	}{
-		{name: "roles-only UI", manifest: common + "capabilities: [ui]\n"},
-		{name: "UI and backend", manifest: common + "capabilities: [ui, resource, themes]\nthemes: {families: [themes/arctic.theme.json]}\n", familyCount: 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			source := t.TempDir()
-			writeGraphFixture(t, filepath.Join(source, "plugin.yaml"), tc.manifest)
-			writeGraphFixture(t, filepath.Join(source, "themes/arctic.theme.json"), family)
-			meta, pack, err := readArchiveSource(source, "plugin")
-			require.NoError(t, err)
-			encoded, err := themepack.EncodeManifest(meta, pack.manifest)
-			require.NoError(t, err)
-			validated, err := themepack.Validate(meta, encoded, func(name string) ([]byte, error) {
-				require.Equal(t, "themes/arctic.theme.json", name)
-				return []byte(family), nil
-			})
-			require.NoError(t, err)
-			require.Len(t, validated.Documents, tc.familyCount)
-			require.False(t, validated.Only)
-			require.Len(t, validated.Manifest.Roles, 1)
-			require.Equal(t, "outage", validated.Manifest.Roles[0].ID)
-			require.Equal(t, "status-error", validated.Manifest.Roles[0].Refines)
-			require.Equal(t, "#EBAABB", validated.Manifest.Roles[0].Default["dark"])
-			require.NotNil(t, validated.Manifest.Accent)
-			require.Equal(t, "#123456", validated.Manifest.Accent.Colors.Primary)
-		})
-	}
 }

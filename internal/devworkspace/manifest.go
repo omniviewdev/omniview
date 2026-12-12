@@ -12,8 +12,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsdk"
-	"gopkg.in/yaml.v3"
+	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 )
+
+const invalidPluginMetadataExitCode = 2
 
 type Options struct {
 	Home string
@@ -214,11 +216,9 @@ func (m *Manager) plan(ctx context.Context, reg Registry, opts CreateOptions) (d
 			}
 			continue
 		}
-		var meta struct {
-			ID string `yaml:"id"`
-		}
-		if yaml.Unmarshal([]byte(raw), &meta) != nil || !safeID(meta.ID) {
-			return manifest, devcontract.Fail(2, "invalid_plugin_metadata", "registered plugin has invalid committed plugin.yaml identity")
+		var meta sdkconfig.PluginMeta
+		if meta.Load(strings.NewReader(raw)) != nil || !safeID(meta.ID) {
+			return manifest, devcontract.Fail(invalidPluginMetadataExitCode, "invalid_plugin_metadata", "registered plugin has invalid committed plugin.yaml")
 		}
 		if previous, ok := pluginSources[meta.ID]; ok && previous != s.ID {
 			return manifest, devcontract.Fail(3, "ambiguous_plugin", "plugin ID belongs to multiple registered sources")
@@ -248,11 +248,9 @@ func (m *Manager) plan(ctx context.Context, reg Registry, opts CreateOptions) (d
 				}
 				return manifest, devcontract.Fail(3, "missing_plugin", "selected source no longer contains committed plugin metadata")
 			}
-			var meta struct {
-				ID string `yaml:"id"`
-			}
-			if yaml.Unmarshal([]byte(raw), &meta) != nil || meta.ID != id {
-				return manifest, devcontract.Fail(2, "invalid_plugin_metadata", "selected source changed committed plugin identity")
+			var meta sdkconfig.PluginMeta
+			if meta.Load(strings.NewReader(raw)) != nil || meta.ID != id {
+				return manifest, devcontract.Fail(invalidPluginMetadataExitCode, "invalid_plugin_metadata", "selected source changed committed plugin identity")
 			}
 			commits[repositoryID] = commit
 		}

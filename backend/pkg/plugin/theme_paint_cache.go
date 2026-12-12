@@ -22,6 +22,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 )
 
 const (
@@ -87,6 +88,12 @@ func (r *compiledThemeReceipt) selectionID() string {
 		return r.Selection
 	}
 	return r.ThemeID
+}
+
+func (r *compiledThemeReceipt) retired(ids map[string]struct{}) bool {
+	_, themeRetired := ids[r.ThemeID]
+	_, parentRetired := ids[r.ParentID]
+	return themeRetired || parentRetired
 }
 
 type compiledThemeFiles struct {
@@ -300,12 +307,9 @@ func (ticket compiledThemeTicket) matchesSource(pm *pluginManager) bool {
 
 func (ticket compiledThemeTicket) paint() CompiledThemeCache {
 	variant := ticket.current.variant.Paint
+	var parent *theme.Variant
 	if ticket.current.parent != nil {
-		parent := ticket.current.parent.Paint
-		variant.Base, variant.NoBuiltinBase = parent.Base, parent.NoBuiltinBase
-		// Merge authored overrides, not the parent's generated values. The
-		// user's overrides can change the inputs to automatic derivation.
-		variant.Colors = overlayThemePaint(parent.Colors, variant.Colors)
+		parent = &ticket.current.parent.Paint
 		variant.SyntaxStyle = overlayThemePaint(parent.SyntaxStyle, variant.SyntaxStyle)
 		if variant.Shape == "" {
 			variant.Shape = parent.Shape
@@ -314,7 +318,7 @@ func (ticket compiledThemeTicket) paint() CompiledThemeCache {
 			variant.Material = parent.Material
 		}
 	}
-	return compileThemePaint(variant)
+	return compileThemePaint(variant, parent)
 }
 
 func overlayThemePaint(parent, user map[string]string) map[string]string {
@@ -330,7 +334,7 @@ func overlayThemePaint(parent, user map[string]string) map[string]string {
 	return merged
 }
 
-func compileThemePaint(variant themepack.Variant) CompiledThemeCache {
+func compileThemePaint(variant theme.Variant, parent *theme.Variant) CompiledThemeCache {
 	contract, _ := themepack.PaintContract()
 	shape, material, contrast := variant.Shape, variant.Material, variant.Contrast
 	if shape == "" {
@@ -343,7 +347,7 @@ func compileThemePaint(variant themepack.Variant) CompiledThemeCache {
 		contrast = "normal"
 	}
 	return CompiledThemeCache{
-		ThemeID: variant.ID, Contract: contract, Colors: themepack.CacheColors(variant), Scheme: variant.Scheme,
+		ThemeID: variant.ID, Contract: contract, Colors: themepack.CacheColors(variant, parent), Scheme: variant.Scheme,
 		Shape: shape, Material: material, Contrast: contrast, SyntaxStyle: variant.SyntaxStyle,
 	}
 }
@@ -368,6 +372,8 @@ func (s *CompiledThemeStore) lookup(selection settings.ThemeSelection) (*Compile
 		return nil, errCompiledThemeCacheMiss
 	}
 	pm := s.manager
+	pm.themePaintMu.RLock()
+	defer pm.themePaintMu.RUnlock()
 	files := paintFiles(mode)
 	receipt, err := readCompiledThemeReceipt(pm.stateRoot, files.receipt)
 	if err != nil {
@@ -379,7 +385,8 @@ func (s *CompiledThemeStore) lookup(selection settings.ThemeSelection) (*Compile
 	id := receipt.ThemeID
 	pm.recordsMu.RLock()
 	ticket := pm.compiledThemeTicketLocked(id)
-	if ticket.current.variant == nil || !pm.matchesThemeChoiceLocked(selection.ID, id, selection.Scheme, selection.HighContrast) {
+	if receipt.retired(pm.retiredThemePaint) || ticket.current.variant == nil ||
+		!pm.matchesThemeChoiceLocked(selection.ID, id, selection.Scheme, selection.HighContrast) {
 		pm.recordsMu.RUnlock()
 		return nil, errCompiledThemeCacheMiss
 	}
@@ -397,9 +404,12 @@ func (s *CompiledThemeStore) lookup(selection settings.ThemeSelection) (*Compile
 		return nil, errCompiledThemeCacheMiss
 	}
 
+	if !s.matches(selection) {
+		return nil, errCompiledThemeCacheMiss
+	}
 	pm.recordsMu.RLock()
 	defer pm.recordsMu.RUnlock()
-	if !ticket.stillCurrent(pm, id) || !pm.matchesThemeChoiceLocked(selection.ID, id, selection.Scheme, selection.HighContrast) || !s.matches(selection) {
+	if !ticket.stillCurrent(pm, id) || !pm.matchesThemeChoiceLocked(selection.ID, id, selection.Scheme, selection.HighContrast) {
 		return nil, errCompiledThemeCacheMiss
 	}
 	return &record.Paint, nil
@@ -464,21 +474,32 @@ func (s *CompiledThemeStore) set(ctx context.Context, id, revision string, selec
 		return err
 	}
 	defer func() { _ = pm.stateRoot.Remove(admission) }()
-	pm.recordsMu.Lock()
-	switch {
-	case ctx.Err() != nil:
-		err = ctx.Err()
-	case pm.themeCatalogRevision != revision || !ticket.stillCurrent(pm, id) || !s.matches(selection):
-		err = errStaleThemePaint
-	default:
-		// An interrupted publication leaves either the old pair, the new
-		// pair, or a receipt mismatch that reads as a miss.
-		if err = pm.stateRoot.Rename(admission, files.receipt); err == nil {
-			err = pm.stateRoot.Rename(stage, files.paint)
-		}
+	pm.themePaintMu.Lock()
+	defer pm.themePaintMu.Unlock()
+	// Revoke earlier lifetimes before a fresh admission for the same ID.
+	// No delayed retirement can then delete this publication.
+	if err = pm.flushRetiredThemePaint(); err != nil {
+		return err
 	}
-	pm.recordsMu.Unlock()
-	if err != nil {
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	if !s.matches(selection) {
+		return errStaleThemePaint
+	}
+	pm.recordsMu.RLock()
+	current := pm.themeCatalogRevision == revision && ticket.stillCurrent(pm, id) &&
+		pm.matchesThemeChoiceLocked(selection.ID, id, selection.Scheme, selection.HighContrast)
+	pm.recordsMu.RUnlock()
+	if !current {
+		return errStaleThemePaint
+	}
+	// An interrupted publication leaves either the old pair, the new
+	// pair, or a receipt mismatch that reads as a miss.
+	if err = pm.stateRoot.Rename(admission, files.receipt); err != nil {
+		return err
+	}
+	if err = pm.stateRoot.Rename(stage, files.paint); err != nil {
 		return err
 	}
 	return syncUninstallDirectory(pm.stateRoot, ".")
@@ -505,32 +526,56 @@ func marshalCompiledThemeRecord(record compiledThemeRecord, selectionID, parentI
 func (s *CompiledThemeStore) drop(ctx context.Context, id, revision string, selection settings.ThemeSelection) error {
 	mode := paintMode(selection)
 	pm := s.manager
-	pm.recordsMu.Lock()
-	defer pm.recordsMu.Unlock()
+	pm.themePaintMu.Lock()
+	defer pm.themePaintMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if mode == "" || pm.themeWatchesClosed || pm.themeCatalogRevision != revision || !s.matches(selection) ||
-		(id != selection.ID && !pm.matchesThemeChoiceLocked(selection.ID, id, selection.Scheme, selection.HighContrast)) {
+	if mode == "" || !s.matches(selection) {
+		return errStaleThemePaint
+	}
+	pm.recordsMu.RLock()
+	current := !pm.themeWatchesClosed && pm.themeCatalogRevision == revision &&
+		(id == selection.ID || pm.matchesThemeChoiceLocked(selection.ID, id, selection.Scheme, selection.HighContrast))
+	pm.recordsMu.RUnlock()
+	if !current {
 		return errStaleThemePaint
 	}
 	files := paintFiles(mode)
 	return removeCompiledThemeRecord(pm.stateRoot, files, mode == fixedThemePaintMode && themeOwnerFromID(selection.ID) != "")
 }
 
-// The caller holds recordsMu. Remove a retired variant's paint even if its
-// owner still has other variants or no renderer observed the retirement.
-func (pm *pluginManager) invalidateCompiledThemeCacheLocked(id string) {
+// The caller holds themePaintMu, never recordsMu. Claim the batch once: lookups
+// cannot see an old receipt while it is being revoked, even if the variant
+// returns with identical source bytes. Later retirements form a separate batch.
+func (pm *pluginManager) flushRetiredThemePaint() error {
+	pm.recordsMu.Lock()
+	retired := pm.retiredThemePaint
+	pm.retiredThemePaint = nil
+	pm.recordsMu.Unlock()
+	if len(retired) == 0 {
+		return nil
+	}
+	var failed error
 	for _, mode := range [...]string{fixedThemePaintMode, themeSchemeDark, themeSchemeLight, "dark-high", "light-high"} {
 		files := paintFiles(mode)
 		receipt, err := readCompiledThemeReceipt(pm.stateRoot, files.receipt)
-		if err == nil && (receipt.ThemeID == id || receipt.ParentID == id) {
+		if err == nil && receipt.retired(retired) {
 			err = removeCompiledThemeRecord(pm.stateRoot, files, mode == fixedThemePaintMode)
 		}
 		if err != nil && !errors.Is(err, errCompiledThemeCacheMiss) {
-			pm.logger.Warnw(pm.ctx, "could not invalidate retired theme paint", "error", err)
+			failed = errors.Join(failed, err)
 		}
 	}
+	if failed != nil {
+		// A temporarily unreadable profile is not proof of revocation. Keep
+		// the tombstones across reads and retry before the next publication.
+		pm.recordsMu.Lock()
+		maps.Copy(retired, pm.retiredThemePaint)
+		pm.retiredThemePaint = retired
+		pm.recordsMu.Unlock()
+	}
+	return failed
 }
 
 func readCompiledThemeReceipt(state *appstate.ScopedRoot, name string) (compiledThemeReceipt, error) {

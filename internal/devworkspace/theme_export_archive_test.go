@@ -9,9 +9,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/internal/themeauthor/cli"
-	theme "github.com/omniviewdev/omniview/internal/themecontract"
 	"github.com/omniviewdev/omniview/internal/themepack"
+	"github.com/omniviewdev/plugin-sdk/pkg/theme"
+	"github.com/omniviewdev/plugin-sdk/pkg/theme/cli"
 )
 
 func TestExportedThemeFolderPackagesAndLints(t *testing.T) {
@@ -27,7 +27,7 @@ func TestExportedThemeFolderPackagesAndLints(t *testing.T) {
 		"schema": "omniview.theme/v1", "contract": 3, "id": "arctic", "name": "Arctic",
 		"variants": []map[string]any{{
 			"id": "night", "name": "Arctic Night", "scheme": "dark", "contrast": "normal",
-			"colors": themepack.CacheColors(parsed.Variants[0]),
+			"colors": themepack.CacheColors(parsed.Variants[0], nil),
 		}},
 	})
 	require.NoError(t, err)

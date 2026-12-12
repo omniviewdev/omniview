@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"gopkg.in/yaml.v3"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
@@ -725,16 +726,8 @@ func (gw *goWatcherProcess) syncPluginYaml() error {
 	if err != nil {
 		return err
 	}
-	data, readErr := themepack.ReadManifest(sourceRoot)
+	metadata, readErr := themepack.ReadMetadata(sourceRoot)
 	if err = errors.Join(readErr, sourceRoot.Close()); err != nil {
-		return err
-	}
-	var metadata sdkconfig.PluginMeta
-	if err = metadata.Load(bytes.NewReader(data)); err != nil {
-		return err
-	}
-	manifest, err := themepack.DecodeManifest(data, metadata)
-	if err != nil {
 		return err
 	}
 	if gw.ctx != nil {
@@ -755,7 +748,7 @@ func (gw *goWatcherProcess) syncPluginYaml() error {
 			return err
 		}
 	}
-	encoded, err := themepack.EncodeManifest(metadata, manifest)
+	encoded, err := yaml.Marshal(metadata)
 	if err != nil {
 		return err
 	}

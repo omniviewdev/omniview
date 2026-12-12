@@ -18,6 +18,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	sdkstate "github.com/omniviewdev/plugin-sdk/pkg/state"
+	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 )
 
 // Leave room for tar framing in addition to the bounded data members.
@@ -131,8 +132,8 @@ func registryThemeFamilies(ctx context.Context, archive, digest, pluginID, versi
 		}
 		return data, nil
 	}
-	pack, err := themepack.Validate(*meta, manifest, func(name string) ([]byte, error) {
-		return readMember(name, themepack.MaxFileSize)
+	pack, err := themepack.Validate(*meta, func(name string) ([]byte, error) {
+		return readMember(name, theme.MaxFileSize)
 	})
 	if err != nil {
 		return nil, err

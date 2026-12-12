@@ -1,12 +1,13 @@
 package types
 
 import (
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
-	theme "github.com/omniviewdev/omniview/internal/themecontract"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -40,8 +41,6 @@ type PluginInfo struct {
 	// the package), read from the installed package or from the source of a development link, whether or not the plugin runs. Empty: it declares none,
 	// or its file cannot serve as one. It is made by the inventory reads (ListPlugins, GetPlugin) and by no other call that returns a PluginInfo.
 	IconURL string `json:"iconUrl,omitempty"`
-	// ThemeRoles holds validated color declarations from the installed manifest.
-	ThemeRoles []theme.PluginRole `json:"themeRoles,omitempty"`
 	// HasPage is known only for a package that ships an extension manifest and for a development link whose dev server has answered
 	// (true or false as the project says; false while it has not, so that nothing is loaded before its first generation; true for a
 	// dev server that is not served by the preset, so that the window loads the page and says why there is none). A route-less
@@ -116,11 +115,25 @@ func (r *PluginRecord) ToInfo() PluginInfo {
 			LastError:    r.LastError,
 		},
 	}
+	CloneThemeDeclarations(&info.Metadata)
 	if r.Incompatible != nil {
 		facts := *r.Incompatible
 		info.Incompatible = &facts
 	}
 	return info
+}
+
+// CloneThemeDeclarations detaches mutable SDK theme metadata from its source.
+func CloneThemeDeclarations(meta *config.PluginMeta) {
+	meta.Roles = slices.Clone(meta.Roles)
+	for i := range meta.Roles {
+		meta.Roles[i].Default = maps.Clone(meta.Roles[i].Default)
+	}
+	if meta.Themes != nil {
+		themes := *meta.Themes
+		themes.Families = slices.Clone(themes.Families)
+		meta.Themes = &themes
+	}
 }
 
 // NewPluginRecord creates a record with a state machine, not an installation.

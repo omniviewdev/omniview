@@ -20,6 +20,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 	"gopkg.in/yaml.v3"
 )
 
@@ -354,15 +355,21 @@ func workspaceOwner(dir string, configs map[string]map[string]any) string {
 func themeOnlyRepository(w devcontract.ResolvedWorkspace, sources *sourceSet, repo string) (bool, error) {
 	path := filepath.Join(repo, "plugin.yaml")
 	info, err := os.Lstat(path)
-	if err == nil && !info.Mode().IsRegular() {
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil // A selected source may still be a planning skeleton.
+	}
+	if err != nil {
+		return false, refusal("cannot inspect plugin manifest at %s: %v", relative(w.Root, path), err)
+	}
+	if !info.Mode().IsRegular() {
 		return false, refusal("plugin manifest must be a regular file at %s", relative(w.Root, path))
 	}
-	data, err := readInputUpTo(w, nil, path, themepack.MaxFileSize)
+	data, err := readInputUpTo(w, nil, path, theme.MaxFileSize)
 	if err != nil {
 		return false, refusal("cannot read plugin manifest at %s: %v", relative(w.Root, path), err)
 	}
 	var projection sdkconfig.PluginMeta
-	if decodeErr := yaml.Unmarshal(data, &projection); decodeErr != nil {
+	if decodeErr := projection.Load(bytes.NewReader(data)); decodeErr != nil {
 		return false, refusal("cannot decode plugin manifest at %s: %v", relative(w.Root, path), decodeErr)
 	}
 	if !themepack.IsDataOnly(projection) {

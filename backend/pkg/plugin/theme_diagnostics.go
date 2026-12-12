@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
-	theme "github.com/omniviewdev/omniview/internal/themecontract"
+	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 )
 
 const (

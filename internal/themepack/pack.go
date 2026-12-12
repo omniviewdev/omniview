@@ -2,9 +2,7 @@
 package themepack
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,18 +10,9 @@ import (
 	"strings"
 	"syscall"
 
-	theme "github.com/omniviewdev/omniview/internal/themecontract"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 )
-
-const (
-	MaxFamilies     = theme.MaxFamilies
-	MaxFileSize     = theme.MaxFileSize
-	maxManifestSize = 1 << 20
-)
-
-// Variant is a structurally validated variant with resolved overrides.
-type Variant = theme.Variant
 
 // Family preserves the admitted author document for the window compiler.
 type Family struct {
@@ -38,82 +27,45 @@ type VariantPolicy struct {
 	VariantID string
 	Contrast  string
 	Material  string
-	Paint     Variant `json:"-"`
+	Paint     theme.Variant `json:"-"`
 }
 
 // Pack is the validated contribution of one owner. Only marks a theme-only
 // bundle, which must not contain undeclared archive members.
 type Pack struct {
-	Manifest  Manifest
 	Families  []string
 	Documents []Family
 	Only      bool
 }
 
-// Load reads the theme subprojection of plugin.yaml and its declared families.
-// The pinned SDK does not expose Themes yet. Development themes read the
-// live source manifest and keep the installed binding's identity and capabilities.
-func Load(location, linkedSource string, meta config.PluginMeta) (Pack, error) {
-	fromSource := linkedSource != "" && DeclaresThemes(meta)
-	if fromSource {
-		location = linkedSource
-	}
-	root, err := os.OpenRoot(location)
+// LoadLinked checks a live source against its installed binding and admits
+// only the families declared in the source manifest.
+func LoadLinked(source string, meta config.PluginMeta) (Pack, error) {
+	root, err := os.OpenRoot(source)
 	if err != nil {
 		return Pack{}, err
 	}
 	defer root.Close()
-	return LoadRoot(root, meta, fromSource)
-}
-
-// ReadManifest captures the bounded, confined metadata of a bundle.
-func ReadManifest(root *os.Root) ([]byte, error) {
-	return readFile(root, "plugin.yaml", maxManifestSize)
-}
-
-// LoadRoot reads a held bundle directory. If its files are from a linked
-// source, verify the source still names the installed binding.
-func LoadRoot(root *os.Root, meta config.PluginMeta, fromSource bool) (Pack, error) {
 	reader := bundleFiles{root: root, themes: nil, observe: nil}
 	defer reader.close()
-	return loadRoot(meta, fromSource, reader.read)
+	return reader.loadLinked(meta)
 }
 
-func loadRoot(meta config.PluginMeta, fromSource bool, read func(string, int64) ([]byte, error)) (Pack, error) {
-	data, err := read("plugin.yaml", maxManifestSize)
-	if err != nil {
-		return Pack{}, err
-	}
-	if fromSource {
-		var source config.PluginMeta
-		if err = source.Load(bytes.NewReader(data)); err != nil {
-			return Pack{}, fmt.Errorf("plugin.yaml: %w", err)
-		}
-		if source.ID != meta.ID || !slices.Equal(source.Capabilities, meta.Capabilities) {
-			return Pack{}, errors.New("linked theme source changed identity or capabilities; relink the plugin")
-		}
-		meta = source
-	}
-	return Validate(meta, data, func(path string) ([]byte, error) {
-		return read(path, MaxFileSize)
-	})
+// LoadRoot reads family files declared by the admitted metadata from a held bundle.
+func LoadRoot(root *os.Root, meta config.PluginMeta) (Pack, error) {
+	reader := bundleFiles{root: root, themes: nil, observe: nil}
+	defer reader.close()
+	return Validate(meta, reader.readFamily)
 }
 
-// Validate checks a captured manifest and reads only its admitted family
-// paths. readFamily must confine and bound reads to the originating bundle.
-func Validate(meta config.PluginMeta, pluginYAML []byte, readFamily func(path string) ([]byte, error)) (Pack, error) {
-	manifest, err := DecodeManifest(pluginYAML, meta)
-	if err != nil {
-		return Pack{}, fmt.Errorf("plugin.yaml: %w", err)
-	}
-	pack := Pack{Manifest: manifest, Families: nil, Documents: nil, Only: IsDataOnly(meta)}
-	if pack.Only && meta.Requires != nil && len(meta.Requires.Connections) > 0 {
-		return Pack{}, errors.New("data-only themes cannot declare requires.connections")
-	}
-	if manifest.Themes == nil {
+// Validate admits the families named by metadata already validated by the SDK.
+// readFamily must confine and bound reads to the originating bundle.
+func Validate(meta config.PluginMeta, readFamily func(path string) ([]byte, error)) (Pack, error) {
+	pack := Pack{Families: nil, Documents: nil, Only: IsDataOnly(meta)}
+	if meta.Themes == nil {
 		return pack, nil
 	}
-	pack.Families = manifest.Themes.Families
+	pack.Families = meta.Themes.Families
 	pack.Documents = make([]Family, 0, len(pack.Families))
 	seen := make(map[string]bool, len(pack.Families))
 	for _, path := range pack.Families {
@@ -161,7 +113,7 @@ func familySource(path string, data []byte, family theme.Family) Family {
 	return document
 }
 
-// DeclaresThemes reports whether the pinned metadata includes the raw capability.
+// DeclaresThemes reports whether metadata includes the themes capability.
 func DeclaresThemes(meta config.PluginMeta) bool {
 	return slices.Contains(meta.Capabilities, theme.Capability)
 }
@@ -173,11 +125,6 @@ func IsDataOnly(meta config.PluginMeta) bool {
 	})
 }
 
-// ValidFamilyPath admits only flat, canonical theme paths.
-func ValidFamilyPath(path string) bool {
-	return theme.ValidFamilyPath(path)
-}
-
 func readFile(root *os.Root, path string, limit int64) ([]byte, error) {
 	info, err := root.Lstat(path)
 	if err != nil {
@@ -187,6 +134,19 @@ func readFile(root *os.Root, path string, limit int64) ([]byte, error) {
 }
 
 func readStatedFile(root *os.Root, path string, info os.FileInfo, limit int64) ([]byte, error) {
+	file, err := openStatedFile(root, path, info, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err == nil && int64(len(data)) > limit {
+		return nil, fmt.Errorf("%s exceeds %d bytes", path, limit)
+	}
+	return data, err
+}
+
+func openStatedFile(root *os.Root, path string, info os.FileInfo, limit int64) (*os.File, error) {
 	if !info.Mode().IsRegular() || info.Size() > limit {
 		return nil, fmt.Errorf("%s must be a regular file no larger than %d bytes", path, limit)
 	}
@@ -195,17 +155,14 @@ func readStatedFile(root *os.Root, path string, info os.FileInfo, limit int64) (
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
 	opened, err := file.Stat()
 	if err != nil {
+		file.Close()
 		return nil, err
 	}
 	if !os.SameFile(info, opened) || !opened.Mode().IsRegular() || opened.Size() > limit {
+		file.Close()
 		return nil, fmt.Errorf("%s changed while opening", path)
 	}
-	data, err := io.ReadAll(io.LimitReader(file, limit+1))
-	if err == nil && int64(len(data)) > limit {
-		return nil, fmt.Errorf("%s exceeds %d bytes", path, limit)
-	}
-	return data, err
+	return file, nil
 }

@@ -60,10 +60,11 @@ type AcceptedThemeFamily struct {
 }
 
 type themeCandidate struct {
-	family   *themepack.Family
-	variant  *themepack.VariantPolicy
-	lifetime string
-	parent   *themepack.VariantPolicy
+	family         *themepack.Family
+	variant        *themepack.VariantPolicy
+	lifetime       string
+	parent         *themepack.VariantPolicy
+	parentLifetime string
 }
 
 type runningThemeOwner struct {
@@ -184,11 +185,14 @@ func (pm *pluginManager) themeCandidatesLocked(id string) (themeCandidate, theme
 	}
 	current, accepted := owner.candidates[id], owner.accepted[id]
 	if current.variant != nil && current.variant.Paint.ThemeParent != "" {
-		current.parent = pm.themeParentLocked(current.variant).variant
+		parent := pm.themeParentLocked(current.variant)
+		current.parent, current.parentLifetime = parent.variant, parent.lifetime
 	}
-	if accepted.variant != nil && accepted.variant.Paint.ThemeParent != "" &&
-		accepted.parent != pm.themeParentLocked(accepted.variant).variant {
-		accepted = absent
+	if accepted.variant != nil && accepted.variant.Paint.ThemeParent != "" {
+		parent := pm.themeParentLocked(accepted.variant)
+		if accepted.parent != parent.variant || accepted.parentLifetime != parent.lifetime {
+			accepted = absent
+		}
 	}
 	return current, accepted
 }
@@ -310,22 +314,30 @@ func (pm *pluginManager) appendThemeFamily(out *ThemeFamilyOwner, family *themep
 	return earlier
 }
 
+type themeCatalogChange uint8
+
+const (
+	themeUnchanged themeCatalogChange = iota
+	themeChanged
+	themeRetired
+)
+
 // replaceThemeFamiliesLocked replaces the whole owner when its source changes.
-func (pm *pluginManager) replaceThemeFamiliesLocked(id string, families []themepack.Family) bool {
+func (pm *pluginManager) replaceThemeFamiliesLocked(id string, families []themepack.Family) themeCatalogChange {
 	if previous := pm.themeOwners[id]; previous != nil && slices.EqualFunc(previous.families, families, func(a, b themepack.Family) bool {
 		return a.Path == b.Path && bytes.Equal(a.JSON, b.JSON)
 	}) {
-		return false
+		return themeUnchanged
 	}
 	return pm.commitThemeFamiliesLocked(id, families)
 }
 
 // commitThemeFamiliesLocked advances the generation even for byte-identical
 // archives. The caller holds recordsMu and transfers the admitted documents.
-func (pm *pluginManager) commitThemeFamiliesLocked(id string, families []themepack.Family) bool {
+func (pm *pluginManager) commitThemeFamiliesLocked(id string, families []themepack.Family) themeCatalogChange {
 	previous := pm.themeOwners[id]
 	if previous == nil && len(families) == 0 {
-		return false
+		return themeUnchanged
 	}
 	var next *runningThemeOwner
 	revision := uuid.NewString()
@@ -339,8 +351,7 @@ func (pm *pluginManager) commitThemeFamiliesLocked(id string, families []themepa
 		pm.themeOwners[id] = next
 	}
 	pm.themeCatalogRevision = revision
-	pm.retireMissingThemeVariantsLocked(previous, next)
-	return true
+	return pm.retireMissingThemeVariantsLocked(previous, next)
 }
 
 func runningThemeOwnerFor(families []themepack.Family, previous *runningThemeOwner, revision string) *runningThemeOwner {
@@ -361,15 +372,16 @@ func runningThemeOwnerFor(families []themepack.Family, previous *runningThemeOwn
 			if prior := oldCandidates[variant.ID]; prior.variant != nil {
 				lifetime = prior.lifetime
 			}
-			next.candidates[variant.ID] = themeCandidate{family: family, variant: variant, lifetime: lifetime, parent: nil}
+			next.candidates[variant.ID] = themeCandidate{family: family, variant: variant, lifetime: lifetime, parent: nil, parentLifetime: ""}
 		}
 	}
 	return next
 }
 
-func (pm *pluginManager) retireMissingThemeVariantsLocked(previous, next *runningThemeOwner) {
+func (pm *pluginManager) retireMissingThemeVariantsLocked(previous, next *runningThemeOwner) themeCatalogChange {
+	change := themeChanged
 	if previous == nil {
-		return
+		return change
 	}
 	for variantID := range previous.candidates {
 		if next != nil && next.candidates[variantID].variant != nil {
@@ -379,14 +391,19 @@ func (pm *pluginManager) retireMissingThemeVariantsLocked(previous, next *runnin
 			delete(next.accepted, variantID)
 		}
 		if !pm.themeWatchesClosed {
-			pm.invalidateCompiledThemeCacheLocked(variantID)
+			if pm.retiredThemePaint == nil {
+				pm.retiredThemePaint = make(map[string]struct{})
+			}
+			pm.retiredThemePaint[variantID] = struct{}{}
+			change = themeRetired
 		}
 	}
+	return change
 }
 
-func (pm *pluginManager) publishRunningThemesLocked(id string, families []themepack.Family, newInstallation bool) bool {
+func (pm *pluginManager) publishRunningThemesLocked(id string, families []themepack.Family, newInstallation bool) themeCatalogChange {
 	if pm.themeWatchesClosed {
-		return false
+		return themeUnchanged
 	}
 	if record := pm.records[id]; record == nil || !record.Enabled || record.Phase != lifecycle.PhaseRunning {
 		families = nil
@@ -397,12 +414,15 @@ func (pm *pluginManager) publishRunningThemesLocked(id string, families []themep
 	return pm.replaceThemeFamiliesLocked(id, families)
 }
 
-func (pm *pluginManager) retireThemeFamiliesLocked(id string) bool {
+func (pm *pluginManager) retireThemeFamiliesLocked(id string) themeCatalogChange {
 	pm.stopLinkedThemeWatchLocked(id)
 	// Archive replacement holds the previous snapshot until commit or rollback,
 	// unless the host is shutting down and no owner can publish again.
 	_, pending := pm.pendingArchiveState[id]
-	return (!pending || pm.themeWatchesClosed) && pm.replaceThemeFamiliesLocked(id, nil)
+	if pending && !pm.themeWatchesClosed {
+		return themeUnchanged
+	}
+	return pm.replaceThemeFamiliesLocked(id, nil)
 }
 
 func (pm *pluginManager) retireThemeFamilies(id string) {
@@ -412,8 +432,17 @@ func (pm *pluginManager) retireThemeFamilies(id string) {
 	pm.emitThemesChanged(id, changed)
 }
 
-func (pm *pluginManager) emitThemesChanged(id string, changed bool) {
-	if changed {
-		pm.emitter.Emit(EventThemesChanged, id)
+func (pm *pluginManager) emitThemesChanged(id string, change themeCatalogChange) {
+	if change == themeUnchanged {
+		return
 	}
+	if change == themeRetired {
+		pm.themePaintMu.Lock()
+		err := pm.flushRetiredThemePaint()
+		pm.themePaintMu.Unlock()
+		if err != nil {
+			pm.logger.Warnw(pm.ctx, "could not invalidate retired theme paint", "error", err)
+		}
+	}
+	pm.emitter.Emit(EventThemesChanged, id)
 }

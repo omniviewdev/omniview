@@ -8,9 +8,8 @@ import (
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
-	theme "github.com/omniviewdev/omniview/internal/themecontract"
-	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 )
 
 const (
@@ -57,7 +56,7 @@ func (entries *themeArchiveEntries) observe(header *tar.Header) {
 		entries.err = fmt.Errorf("data-only archive disallows non-regular entry %q", header.Name)
 		return
 	}
-	maxEntries := themepack.MaxFamilies + themeArchiveEnvelopeEntries
+	maxEntries := theme.MaxFamilies + themeArchiveEnvelopeEntries
 	if entries.visuals {
 		maxEntries = derived.MaxDataPackArchiveEntries
 		if entries.err = entries.observeCompoundMember(header, name); entries.err != nil {
@@ -77,8 +76,8 @@ func (entries *themeArchiveEntries) observe(header *tar.Header) {
 func (entries *themeArchiveEntries) validateFile(header *tar.Header, name string) error {
 	var limit int
 	switch {
-	case name == pluginMetaFile || name == archiveReadmeFile || name == archiveLicenseFile || themepack.ValidFamilyPath(name):
-		limit = themepack.MaxFileSize
+	case name == pluginMetaFile || name == archiveReadmeFile || name == archiveLicenseFile || theme.ValidFamilyPath(name):
+		limit = theme.MaxFileSize
 	case entries.visuals:
 		limit = derived.DataPackMemberLimit(name)
 	}
@@ -141,7 +140,7 @@ func (entries *themeArchiveEntries) validateDocuments(readMember func(string, in
 		if _, exists := entries.members[name]; !exists {
 			continue
 		}
-		data, err := readMember(name, themepack.MaxFileSize)
+		data, err := readMember(name, theme.MaxFileSize)
 		if err != nil {
 			return err
 		}

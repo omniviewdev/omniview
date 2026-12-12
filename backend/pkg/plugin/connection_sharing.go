@@ -84,9 +84,9 @@ func (pm *pluginManager) validateDependencies(root config.PluginMeta) error {
 				if entry, builtin := pm.builtin(requirement.Plugin); builtin {
 					owner = entry.Metadata
 				} else {
-					owner, err = types.LoadPluginMetadata(pm.pluginsRoot.ResolvePath(requirement.Plugin))
+					owner, err = pm.installedMetadata(requirement.Plugin)
 				}
-				if err != nil || owner.ID != requirement.Plugin || !slices.Contains(owner.Capabilities, "resource") {
+				if err != nil || !slices.Contains(owner.Capabilities, string(types.CapabilityResource)) {
 					return ownerUnavailable()
 				}
 				if _, err := config.GrantConnections(meta, owner); err != nil {

@@ -15,10 +15,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"gopkg.in/yaml.v3"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devoutputs"
+	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 const (
@@ -412,10 +412,8 @@ func validatePlannedPlugins(ctx context.Context, w Workspace, r resource, id str
 			continue
 		}
 		raw, err := git(ctx, r.CommonDir, "", "show", p.TargetSHA+":plugin.yaml")
-		var meta struct {
-			ID string `yaml:"id"`
-		}
-		if err != nil || yaml.Unmarshal([]byte(raw), &meta) != nil || meta.ID != plugin.ID {
+		var meta sdkconfig.PluginMeta
+		if err != nil || meta.Load(strings.NewReader(raw)) != nil || meta.ID != plugin.ID {
 			p.BlockedReason = "plugin_identity_changed"
 			p.BlockerPaths = append(p.BlockerPaths, "plugin.yaml")
 		}

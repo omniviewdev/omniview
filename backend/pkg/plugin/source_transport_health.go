@@ -21,7 +21,8 @@ func (pm *pluginManager) markFatalSourceTransport(id string, backend plugintypes
 	defer lock.Unlock()
 
 	var machine *lifecycle.PluginStateMachine
-	marked, themesChanged := false, false
+	marked := false
+	var themesChanged themeCatalogChange
 	withOwnership(func() {
 		pm.recordsMu.Lock()
 		defer pm.recordsMu.Unlock()

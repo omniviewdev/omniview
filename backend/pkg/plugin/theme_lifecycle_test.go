@@ -10,7 +10,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
-	"github.com/omniviewdev/omniview/internal/themepack"
+	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 )
 
 func TestThemeReloadAndUnloadDoNotDependOnBackendOwnership(t *testing.T) {
@@ -179,8 +179,8 @@ func TestThemeArchiveRejectsInvalidNamedMemberBeforeChangingOwner(t *testing.T) 
 		{name: "missing"},
 		{name: "invalid", extra: []tarEntry{{name: second, mode: 0644, body: strings.Replace(secondFamily, `"colors":`, `"unknown":true,"colors":`, 1)}}},
 		{
-			name: "oversize", reason: fmt.Sprintf("exceeds %d bytes", themepack.MaxFileSize),
-			extra: []tarEntry{{name: second, mode: 0644, body: secondFamily + strings.Repeat(" ", themepack.MaxFileSize-len(secondFamily)+1)}},
+			name: "oversize", reason: fmt.Sprintf("exceeds %d bytes", theme.MaxFileSize),
+			extra: []tarEntry{{name: second, mode: 0644, body: secondFamily + strings.Repeat(" ", theme.MaxFileSize-len(secondFamily)+1)}},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

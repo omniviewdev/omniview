@@ -14,10 +14,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 )
 
 const (
-	validDeclaration = "id: arctic\ncapabilities: [themes]\nthemes:\n  families: [themes/arctic.theme.json]\n"
+	familyPath       = "themes/arctic.theme.json"
+	validDeclaration = "id: arctic\ncapabilities: [themes]\nthemes:\n  families: [" + familyPath + "]\n"
 	validFamily      = `{"schema":"omniview.theme/v1","contract":3,"id":"arctic","name":"Arctic","variants":[{"id":"night","name":"Night","scheme":"dark","extends":"builtin:void","colors":{"accent":"#81A1C1"}}]}`
 
 	maxPaletteEntries    = 256
@@ -27,7 +29,7 @@ const (
 )
 
 func TestValidateThemeFamily(t *testing.T) {
-	meta := config.PluginMeta{ID: "a+@ b%", Capabilities: []string{"themes"}}
+	meta := testThemeMetadata("a+@ b%", familyPath)
 	for name, family := range map[string]string{
 		"duplicate member":   strings.Replace(validFamily, `"id":"arctic"`, `"id":"arctic","id":"arctic"`, 1),
 		"misspelled case":    strings.Replace(validFamily, `"name":"Arctic"`, `"Name":"Arctic"`, 1),
@@ -38,119 +40,84 @@ func TestValidateThemeFamily(t *testing.T) {
 		"unknown role":       strings.Replace(validFamily, `"accent"`, `"--ov-accent"`, 1),
 		"flattened role":     strings.Replace(validFamily, `"accent"`, `"example.accent"`, 1),
 		"null colors":        strings.Replace(validFamily, `{"accent":"#81A1C1"}`, `null`, 1),
-		"oversize":           validFamily + strings.Repeat(" ", MaxFileSize),
+		"retired contract":   strings.Replace(validFamily, `"contract":3`, `"contract":2`, 1),
+		"retired purple":     strings.Replace(validFamily, `"accent"`, `"chart-purple"`, 1),
+		"retired teal":       strings.Replace(validFamily, `"accent"`, `"chart-teal"`, 1),
+		"oversize":           validFamily + strings.Repeat(" ", theme.MaxFileSize),
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := Validate(meta, []byte(validDeclaration), func(string) ([]byte, error) { return []byte(family), nil })
+			_, err := Validate(meta, func(string) ([]byte, error) { return []byte(family), nil })
 			require.Error(t, err)
 		})
 	}
-	pack, err := Validate(meta, []byte(validDeclaration), func(string) ([]byte, error) { return []byte(validFamily), nil })
+	pack, err := Validate(meta, func(string) ([]byte, error) { return []byte(validFamily), nil })
 	require.NoError(t, err)
-	require.Equal(t, []Variant{{ID: "plugin:a%2B%40%20b%25/arctic/night", Name: "Night", Scheme: "dark", Base: "void", Colors: map[string]string{"accent": "#81A1C1"}}}, paintVariants(pack))
+	require.Equal(t, []theme.Variant{{ID: "plugin:a%2B%40%20b%25/arctic/night", Name: "Night", Scheme: "dark", Base: "void", Colors: map[string]string{"accent": "#81A1C1"}}}, paintVariants(pack))
 }
 
-func TestValidateThemeFamilyCanonicalizesRolesBeforeInheritance(t *testing.T) {
+func TestValidateThemeFamilyResolvesPaletteBeforeInheritance(t *testing.T) {
 	const family = `{
 		"schema":"omniview.theme/v1","contract":3,"id":"arctic","name":"Arctic",
 		"palette":{"ice":"#98765432"},
 		"variants":[
 			{"id":"leaf","name":"Leaf","scheme":"dark","extends":"variant:child","colors":{}},
-			{"id":"child","name":"Child","scheme":"dark","extends":"variant:base","colors":{"data-purple":"{palette.ice}","chart-teal":"#ABCDEF","focus-ring":"#AABBCC"}},
-			{"id":"base","name":"Base","scheme":"dark","extends":"builtin:void","colors":{"chart-purple":"#123456","data-cyan":"#314159","fg":"#FEDCBA"}}
+			{"id":"child","name":"Child","scheme":"dark","extends":"variant:base","colors":{"data-purple":"{palette.ice}","data-cyan":"#ABCDEF","focus-ring":"#AABBCC"}},
+			{"id":"base","name":"Base","scheme":"dark","extends":"builtin:void","colors":{"data-purple":"#123456","data-cyan":"#314159","fg":"#FEDCBA"}}
 		]}`
-	for _, tc := range []struct {
-		name, family string
-		child        map[string]string
-	}{
-		{"contract 3 mixed spellings", family, map[string]string{
-			"data-purple": "#98765432", "data-cyan": "#ABCDEF", "fg": "#FEDCBA", "focus-ring": "#AABBCC",
+	pack, err := validateFamily(family)
+	require.NoError(t, err)
+	child := map[string]string{
+		"data-purple": "#98765432", "data-cyan": "#ABCDEF", "fg": "#FEDCBA", "focus-ring": "#AABBCC",
+	}
+	require.Equal(t, []theme.Variant{
+		{ID: "plugin:arctic/arctic/leaf", Name: "Leaf", Scheme: "dark", Base: "void", Colors: child},
+		{ID: "plugin:arctic/arctic/child", Name: "Child", Scheme: "dark", Base: "void", Colors: child},
+		{ID: "plugin:arctic/arctic/base", Name: "Base", Scheme: "dark", Base: "void", Colors: map[string]string{
+			"data-purple": "#123456", "data-cyan": "#314159", "fg": "#FEDCBA",
 		}},
-		{"contract 2 original spellings", strings.NewReplacer(
-			`"contract":3`, `"contract":2`, `"data-purple"`, `"chart-purple"`, `"data-cyan"`, `"chart-teal"`, `,"focus-ring":"#AABBCC"`, "",
-		).Replace(family), map[string]string{"data-purple": "#98765432", "data-cyan": "#ABCDEF", "fg": "#FEDCBA"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			pack, err := validateFamily(tc.family)
-			require.NoError(t, err)
-			require.Equal(t, []Variant{
-				{ID: "plugin:arctic/arctic/leaf", Name: "Leaf", Scheme: "dark", Base: "void", Colors: tc.child},
-				{ID: "plugin:arctic/arctic/child", Name: "Child", Scheme: "dark", Base: "void", Colors: tc.child},
-				{ID: "plugin:arctic/arctic/base", Name: "Base", Scheme: "dark", Base: "void", Colors: map[string]string{
-					"data-purple": "#123456", "data-cyan": "#314159", "fg": "#FEDCBA",
-				}},
-			}, paintVariants(pack))
-		})
-	}
-}
-
-func TestValidateThemeFamilyRejectsConflictingSpellingsInOneVariant(t *testing.T) {
-	for _, tc := range []struct{ legacy, canonical string }{
-		{"chart-purple", "data-purple"},
-		{"chart-teal", "data-cyan"},
-	} {
-		t.Run(tc.legacy, func(t *testing.T) {
-			colors := fmt.Sprintf(`{%q:"#81A1C1",%q:"#81A1C1"}`, tc.legacy, tc.canonical)
-			doc := strings.Replace(validFamily, `{"accent":"#81A1C1"}`, colors, 1)
-			_, err := validateFamily(doc)
-			require.ErrorContains(t, err, fmt.Sprintf(`color roles %q and %q cannot be used together`, tc.legacy, tc.canonical))
-		})
-	}
+	}, paintVariants(pack))
 }
 
 func TestThemeFamilyKitVocabularyParity(t *testing.T) {
+	schema := readKitFamilySchema(t)
+
+	t.Run("current contract roles", func(t *testing.T) {
+		for _, role := range kitColorRoles(t, schema) {
+			require.True(t, theme.IsColorRole(role), "kit admits %q but the SDK does not", role)
+		}
+	})
+	t.Run("built-in bases", func(t *testing.T) {
+		checkKitBaseParity(t, schema)
+	})
+}
+
+func readKitFamilySchema(t *testing.T) *jsonschema.Schema {
+	t.Helper()
 	data, err := os.ReadFile("../../packages/kit/schema/theme/v1.json")
 	require.NoError(t, err)
 	var schema jsonschema.Schema
 	require.NoError(t, json.Unmarshal(data, &schema))
-	vocabulary := readTestVocabulary(t)
-
-	for _, contract := range []int{2, 3} {
-		t.Run(fmt.Sprintf("contract %d roles", contract), func(t *testing.T) {
-			checkKitRoleParity(t, &schema, vocabulary, contract)
-		})
-	}
-	t.Run("built-in bases", func(t *testing.T) {
-		checkKitBaseParity(t, &schema, vocabulary.Bases)
-	})
+	return &schema
 }
 
-func checkKitRoleParity(t *testing.T, schema *jsonschema.Schema, vocabulary testVocabulary, contract int) {
+func kitColorRoles(t *testing.T, schema *jsonschema.Schema) []string {
 	t.Helper()
-	colors := schema.Defs[fmt.Sprintf("contract%dColors", contract)]
+	colors := schema.Defs["variant"].Properties["colors"]
 	require.NotNil(t, colors)
 	require.NotNil(t, colors.PropertyNames)
 	require.NotEmpty(t, colors.PropertyNames.Enum)
-	acceptedByKit := make(map[string]bool, len(colors.PropertyNames.Enum))
-	for _, role := range vocabulary.roles(contract) {
-		acceptedByKit[role] = false
-	}
-	if contract == vocabulary.Current {
-		for alias := range vocabulary.Aliases {
-			acceptedByKit[alias] = false
-		}
-	}
+	roles := make([]string, 0, len(colors.PropertyNames.Enum))
 	for _, name := range colors.PropertyNames.Enum {
-		acceptedByKit[schemaString(t, name)] = true
+		roles = append(roles, schemaString(t, name))
 	}
-	family := strings.Replace(validFamily, `"contract":3`, fmt.Sprintf(`"contract":%d`, contract), 1)
-	for _, role := range slices.Sorted(maps.Keys(acceptedByKit)) {
-		doc := strings.Replace(family, `"accent"`, fmt.Sprintf("%q", role), 1)
-		_, err := validateFamily(doc)
-		if acceptedByKit[role] {
-			require.NoError(t, err, "kit accepts %q", role)
-		} else {
-			require.ErrorContains(t, err, "unknown color role", "kit rejects %q", role)
-		}
-	}
+	return roles
 }
 
-func checkKitBaseParity(t *testing.T, schema *jsonschema.Schema, bases map[string]string) {
+func checkKitBaseParity(t *testing.T, schema *jsonschema.Schema) {
 	t.Helper()
 	variant := schema.Defs["variant"]
 	require.NotNil(t, variant)
 	expected := make(map[string]string)
-	candidates := maps.Clone(bases)
 	for _, branch := range variant.AnyOf {
 		scheme := branch.Properties["scheme"]
 		if scheme == nil {
@@ -163,18 +130,17 @@ func checkKitBaseParity(t *testing.T, schema *jsonschema.Schema, bases map[strin
 		for _, value := range extends.Enum {
 			id := strings.TrimPrefix(schemaString(t, value), "builtin:")
 			expected[id] = name
-			candidates[id] = name
 		}
 	}
 	require.NotEmpty(t, expected)
-	for _, id := range slices.Sorted(maps.Keys(candidates)) {
+	for _, id := range slices.Sorted(maps.Keys(expected)) {
 		for _, scheme := range []string{"dark", "light"} {
 			doc := strings.NewReplacer(`"builtin:void"`, fmt.Sprintf("%q", "builtin:"+id), `"dark"`, fmt.Sprintf("%q", scheme)).Replace(validFamily)
 			_, err := validateFamily(doc)
 			if expected[id] == scheme {
 				require.NoError(t, err, "kit accepts %s on %s", id, scheme)
 			} else {
-				require.ErrorContains(t, err, "extends must name a built-in theme with the same scheme", "kit rejects %s on %s", id, scheme)
+				require.Error(t, err, "kit rejects %s on %s", id, scheme)
 			}
 		}
 	}
@@ -200,7 +166,7 @@ func TestValidateThemeFamilyFlattensVariantsInDeclarationOrder(t *testing.T) {
 		]}`
 	pack, err := validateFamily(family)
 	require.NoError(t, err)
-	require.Equal(t, []Variant{
+	require.Equal(t, []theme.Variant{
 		{ID: "plugin:arctic/arctic/midnight", Name: "Midnight", Scheme: "dark", Base: "void", Colors: map[string]string{"accent": "#123456", "fg": "#FEDCBA", "link": "#314159"}},
 		{ID: "plugin:arctic/arctic/base", Name: "Base", Scheme: "dark", Base: "void", Colors: map[string]string{"accent": "#81A1C1", "fg": "#FEDCBA"}},
 		{ID: "plugin:arctic/arctic/dusk", Name: "Dusk", Scheme: "dark", Base: "void", Colors: map[string]string{"accent": "#98765432", "fg": "#FEDCBA", "link": "#314159"}},
@@ -217,7 +183,7 @@ func TestValidateThemeFamilyFlattensVariantsInDeclarationOrder(t *testing.T) {
 
 func TestValidateThemeFamilyInheritsPluginColorsByOwnerAndRole(t *testing.T) {
 	const family = `{
-		"schema":"omniview.theme/v1","contract":%d,"id":"arctic","name":"Arctic",
+		"schema":"omniview.theme/v1","contract":3,"id":"arctic","name":"Arctic",
 		"palette":{"ice":"#98765432"},
 		"variants":[
 			{"id":"leaf","name":"Leaf","scheme":"dark","extends":"variant:child","colors":{}},
@@ -226,23 +192,19 @@ func TestValidateThemeFamilyInheritsPluginColorsByOwnerAndRole(t *testing.T) {
 			{"id":"base","name":"Base","scheme":"dark","extends":"builtin:void","colors":{"accent":"#123456"},
 				"pluginColors":{"example":{"accent":"#334455","pending":"#8899AA"},"other":{"accent":"#6789AB"}}}
 		]}`
-	for _, contract := range []int{2, 3} {
-		t.Run(fmt.Sprintf("contract %d", contract), func(t *testing.T) {
-			pack, err := validateFamily(fmt.Sprintf(family, contract))
-			require.NoError(t, err)
-			child := map[string]string{
-				"accent": "#FEDCBA", "example.accent": "#98765432", "example.retrying": "#ABCDEF",
-				"example.pending": "#8899AA", "other.accent": "#6789AB",
-			}
-			require.Equal(t, []Variant{
-				{ID: "plugin:arctic/arctic/leaf", Name: "Leaf", Scheme: "dark", Base: "void", Colors: child},
-				{ID: "plugin:arctic/arctic/child", Name: "Child", Scheme: "dark", Base: "void", Colors: child},
-				{ID: "plugin:arctic/arctic/base", Name: "Base", Scheme: "dark", Base: "void", Colors: map[string]string{
-					"accent": "#123456", "example.accent": "#334455", "example.pending": "#8899AA", "other.accent": "#6789AB",
-				}},
-			}, paintVariants(pack))
-		})
+	pack, err := validateFamily(family)
+	require.NoError(t, err)
+	child := map[string]string{
+		"accent": "#FEDCBA", "example.accent": "#98765432", "example.retrying": "#ABCDEF",
+		"example.pending": "#8899AA", "other.accent": "#6789AB",
 	}
+	require.Equal(t, []theme.Variant{
+		{ID: "plugin:arctic/arctic/leaf", Name: "Leaf", Scheme: "dark", Base: "void", Colors: child},
+		{ID: "plugin:arctic/arctic/child", Name: "Child", Scheme: "dark", Base: "void", Colors: child},
+		{ID: "plugin:arctic/arctic/base", Name: "Base", Scheme: "dark", Base: "void", Colors: map[string]string{
+			"accent": "#123456", "example.accent": "#334455", "example.pending": "#8899AA", "other.accent": "#6789AB",
+		}},
+	}, paintVariants(pack))
 }
 
 func TestValidateThemeFamilyRejectsInvalidPluginColors(t *testing.T) {
@@ -332,29 +294,21 @@ func TestValidateThemeFamilyRejectsInvalidInheritance(t *testing.T) {
 }
 
 func TestValidateThemeFamilyCompleteRootsAndMetadata(t *testing.T) {
-	vocabulary := readTestVocabulary(t)
-	for _, tc := range []struct {
-		contract     int
-		scheme, base string
-	}{
-		{vocabulary.Current, "dark", "void"},
-		{vocabulary.Legacy, "light", "light"},
-	} {
+	roles := kitColorRoles(t, readKitFamilySchema(t))
+	for _, tc := range []struct{ scheme, base string }{{"dark", "void"}, {"light", "light"}} {
 		t.Run(tc.scheme, func(t *testing.T) {
-			roles := vocabulary.roles(tc.contract)
 			colors := make(map[string]string, len(roles))
 			for _, role := range roles {
 				colors[role] = "#AABBCC"
 			}
-			delete(colors, "data-purple")
-			colors["chart-purple"] = "#112233"
+			colors["data-purple"] = "#112233"
 			colors["accent"] = "{palette.ice}"
 			encodeFamily := func() string {
 				t.Helper()
 				encoded, err := json.Marshal(colors)
 				require.NoError(t, err)
 				return fmt.Sprintf(`{
-					"schema":"omniview.theme/v1","contract":%d,"id":"arctic","name":"Arctic",
+					"schema":"omniview.theme/v1","contract":3,"id":"arctic","name":"Arctic",
 					"description":%q,"author":{"name":%q,"url":"https://example.com/author"},
 					"palette":{"ice":"#98765432"},
 					"variants":[
@@ -366,7 +320,7 @@ func TestValidateThemeFamilyCompleteRootsAndMetadata(t *testing.T) {
 						{"id":"root","name":"Root","scheme":%q,"colors":%s,"presets":{"shape":"round"},"material":"opaque-only","contrast":"high",
 							"syntaxStyle":{"syntax-comment":"bold italic underline","syntax-variable":"italic"},
 							"pluginColors":{"example":{"accent":"{palette.ice}"}}}
-					]}`, tc.contract, strings.Repeat("雪", maxDescriptionLength), strings.Repeat("雪", maxAuthorNameLength),
+					]}`, strings.Repeat("雪", maxDescriptionLength), strings.Repeat("雪", maxAuthorNameLength),
 					tc.scheme, tc.scheme, tc.scheme, tc.scheme, encoded)
 			}
 			family := encodeFamily()
@@ -385,7 +339,6 @@ func TestValidateThemeFamilyCompleteRootsAndMetadata(t *testing.T) {
 			require.Equal(t, "#112233", leaf.Colors["data-purple"])
 			require.Equal(t, "#98765432", leaf.Colors["accent"])
 			require.Equal(t, "#98765432", leaf.Colors["example.accent"])
-			require.NotContains(t, leaf.Colors, "chart-purple")
 
 			require.Equal(t, "high", root.Contrast)
 			require.Empty(t, inherited.Contrast)
@@ -413,7 +366,7 @@ func TestValidateThemeFamilyCompleteRootsAndMetadata(t *testing.T) {
 }
 
 func TestValidateThemeFamiliesIsolateReferences(t *testing.T) {
-	manifest := strings.Replace(validDeclaration, "[themes/arctic.theme.json]", "[themes/other.theme.json, themes/arctic.theme.json]", 1)
+	meta := testThemeMetadata("arctic", "themes/other.theme.json", familyPath)
 	other := strings.NewReplacer(`"id":"arctic"`, `"id":"other"`, `"id":"night"`, `"id":"foreign"`, `"variants"`, `"palette":{"foreign":"#112233"},"variants"`).Replace(validFamily)
 	for _, test := range []struct {
 		name, from, to, message string
@@ -424,7 +377,7 @@ func TestValidateThemeFamiliesIsolateReferences(t *testing.T) {
 		{"palette in another family", `"#81A1C1"`, `"{palette.foreign}"`, `color role "accent" references unknown palette key "foreign"`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := Validate(config.PluginMeta{ID: "arctic", Capabilities: []string{"themes"}}, []byte(manifest), func(path string) ([]byte, error) {
+			_, err := Validate(meta, func(path string) ([]byte, error) {
 				if path == "themes/other.theme.json" {
 					return []byte(other), nil
 				}
@@ -485,8 +438,7 @@ func TestValidateThemeFamilyPaletteEntryLimit(t *testing.T) {
 		paths = append(paths, path)
 		files[path] = []byte(strings.Replace(family, `"id":"arctic"`, `"id":"`+id+`"`, 1))
 	}
-	manifest := strings.Replace(validDeclaration, "themes/arctic.theme.json", strings.Join(paths, ", "), 1)
-	pack, err = Validate(config.PluginMeta{ID: "arctic", Capabilities: []string{"themes"}}, []byte(manifest), func(path string) ([]byte, error) {
+	pack, err = Validate(testThemeMetadata("arctic", paths...), func(path string) ([]byte, error) {
 		return files[path], nil
 	})
 	require.NoError(t, err)
@@ -507,7 +459,7 @@ func TestValidateThemeFamilyDocumentFields(t *testing.T) {
 	inherited := strings.Replace(validFamily, `,"colors":{"accent":"#81A1C1"}`, "", 1)
 	pack, err = validateFamily(inherited)
 	require.NoError(t, err)
-	require.Equal(t, Variant{
+	require.Equal(t, theme.Variant{
 		ID: "plugin:arctic/arctic/night", Name: "Night", Scheme: "dark", Base: "void",
 		Colors: map[string]string{},
 	}, paintVariants(pack)[0])
@@ -549,33 +501,8 @@ func TestValidateThemeFamilyDocumentFields(t *testing.T) {
 	}
 }
 
-type testVocabulary struct {
-	Legacy       int               `json:"legacyContract"`
-	Current      int               `json:"currentContract"`
-	LegacyRoles  []string          `json:"legacyRoles"`
-	CurrentRoles []string          `json:"currentRoles"`
-	Aliases      map[string]string `json:"aliases"`
-	Bases        map[string]string `json:"bases"`
-}
-
-func (v testVocabulary) roles(contract int) []string {
-	if contract == v.Legacy {
-		return v.LegacyRoles
-	}
-	return v.CurrentRoles
-}
-
-func readTestVocabulary(t *testing.T) testVocabulary {
-	t.Helper()
-	data, err := os.ReadFile("../themecontract/vocabulary.json")
-	require.NoError(t, err)
-	var vocabulary testVocabulary
-	require.NoError(t, json.Unmarshal(data, &vocabulary))
-	return vocabulary
-}
-
-func paintVariants(pack Pack) []Variant {
-	var variants []Variant
+func paintVariants(pack Pack) []theme.Variant {
+	var variants []theme.Variant
 	for _, family := range pack.Documents {
 		for _, variant := range family.Variants {
 			variants = append(variants, variant.Paint)
@@ -584,28 +511,43 @@ func paintVariants(pack Pack) []Variant {
 	return variants
 }
 
+func testThemeMetadata(id string, paths ...string) config.PluginMeta {
+	return config.PluginMeta{
+		ID: id, Capabilities: []string{theme.Capability},
+		Themes: &config.ThemesSpec{Families: paths},
+	}
+}
+
 func validateFamily(family string) (Pack, error) {
-	return Validate(config.PluginMeta{ID: "arctic", Capabilities: []string{"themes"}}, []byte(validDeclaration), func(string) ([]byte, error) {
+	return Validate(testThemeMetadata("arctic", familyPath), func(string) ([]byte, error) {
 		return []byte(family), nil
 	})
 }
 
-func TestValidateThemeManifestRejectsUnsafeOrUndeclaredFamilies(t *testing.T) {
-	for _, test := range []struct {
-		name, manifest string
-		capabilities   []string
-	}{
-		{"escaping path", strings.Replace(validDeclaration, "themes/arctic.theme.json", "themes/../arctic.theme.json", 1), []string{"themes"}},
-		{"backslash path", strings.Replace(validDeclaration, "themes/arctic.theme.json", `themes\arctic.theme.json`, 1), []string{"themes"}},
-		{"duplicate path", strings.Replace(validDeclaration, "themes/arctic.theme.json", "themes/arctic.theme.json, themes/arctic.theme.json", 1), []string{"themes"}},
-		{"capability missing", strings.Replace(validDeclaration, "[themes]", "[ui]", 1), []string{"ui"}},
-		{"declaration missing", "id: arctic\ncapabilities: [themes]\n", []string{"themes"}},
+func TestBundleManifestAdmitsOnlyCanonicalDeclarations(t *testing.T) {
+	const accent = "accent: {colors: {primary: '#112233'}}\n"
+	const retired = "theme: {colors: {primary: '#445566'}}\n"
+	dir := t.TempDir()
+	path := filepath.Join(dir, "plugin.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(validDeclaration+accent), 0600))
+	meta, err := LoadPluginMetadata(dir)
+	require.NoError(t, err)
+	require.Equal(t, "#112233", meta.Accent.Colors.Primary)
+	require.Equal(t, []string{familyPath}, meta.Themes.Families)
+
+	for _, test := range []struct{ name, manifest string }{
+		{"old branding", validDeclaration + retired},
+		{"dual branding", validDeclaration + accent + retired},
+		{"escaping path", strings.Replace(validDeclaration, familyPath, "themes/../arctic.theme.json", 1)},
+		{"backslash path", strings.Replace(validDeclaration, familyPath, `themes\arctic.theme.json`, 1)},
+		{"duplicate path", strings.Replace(validDeclaration, familyPath, familyPath+", "+familyPath, 1)},
+		{"capability missing", strings.Replace(validDeclaration, "[themes]", "[ui]", 1)},
+		{"declaration missing", "id: arctic\ncapabilities: [themes]\n"},
+		{"second document", validDeclaration + "---\nid: shifted\n"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := Validate(config.PluginMeta{ID: "arctic", Capabilities: test.capabilities}, []byte(test.manifest), func(path string) ([]byte, error) {
-				t.Fatalf("invalid declaration was used to read %q", path)
-				return nil, nil
-			})
+			require.NoError(t, os.WriteFile(path, []byte(test.manifest), 0600))
+			_, err = LoadPluginMetadata(dir)
 			require.Error(t, err)
 		})
 	}
@@ -615,9 +557,9 @@ func TestLoadLinkedThemePackRefusesChangedBinding(t *testing.T) {
 	source := t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(source, "themes"), 0700))
 	require.NoError(t, os.WriteFile(filepath.Join(source, "themes", "arctic.theme.json"), []byte(validFamily), 0600))
-	meta := config.PluginMeta{ID: "arctic", Capabilities: []string{"themes"}}
+	meta := testThemeMetadata("arctic", familyPath)
 	require.NoError(t, os.WriteFile(filepath.Join(source, "plugin.yaml"), []byte(validDeclaration), 0600))
-	pack, err := Load("", source, meta)
+	pack, err := LoadLinked(source, meta)
 	require.NoError(t, err)
 	require.Equal(t, "plugin:arctic/arctic/night", paintVariants(pack)[0].ID)
 
@@ -626,7 +568,7 @@ func TestLoadLinkedThemePackRefusesChangedBinding(t *testing.T) {
 		strings.Replace(validDeclaration, "[themes]", "[themes, ui]", 1),
 	} {
 		require.NoError(t, os.WriteFile(filepath.Join(source, "plugin.yaml"), []byte(manifest), 0600))
-		_, err = Load("", source, meta)
+		_, err = LoadLinked(source, meta)
 		require.ErrorContains(t, err, "changed identity or capabilities")
 	}
 }
@@ -640,6 +582,11 @@ func TestLoadThemePackRefusesSymlinkOutsideBundle(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(dir, "themes", "arctic.theme.json")); err != nil {
 		t.Skipf("cannot create symlink: %v", err)
 	}
-	_, err := Load(dir, "", config.PluginMeta{ID: "arctic", Capabilities: []string{"themes"}})
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	defer root.Close()
+	meta, err := ReadMetadata(root)
+	require.NoError(t, err)
+	_, err = LoadRoot(root, meta)
 	require.Error(t, err)
 }

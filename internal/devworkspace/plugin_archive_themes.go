@@ -10,19 +10,17 @@ import (
 	"strings"
 	"syscall"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 )
 
 type archiveThemePack struct {
-	only     bool
-	raw      []byte
-	manifest themepack.Manifest
-	entries  []archiveEntry
+	only    bool
+	raw     []byte
+	entries []archiveEntry
 }
 
 func archiveSource(w Workspace, plugin devcontract.Plugin) (string, sdkconfig.PluginMeta, archiveThemePack, error) {
@@ -52,20 +50,17 @@ func readArchiveSource(source, pluginID string) (sdkconfig.PluginMeta, archiveTh
 	if meta.ID != pluginID {
 		return meta, pack, fmt.Errorf("source metadata declares %q", meta.ID)
 	}
-	only := themepack.IsDataOnly(meta)
-	validated, err := themepack.Validate(meta, raw, func(name string) ([]byte, error) {
-		data, readErr := readArchiveThemeFile(root, name, only)
+	pack.only = themepack.IsDataOnly(meta)
+	if _, err = themepack.Validate(meta, func(name string) ([]byte, error) {
+		data, readErr := readArchiveThemeFile(root, name, pack.only)
 		if readErr != nil {
 			return nil, readErr
 		}
 		pack.entries = append(pack.entries, archiveEntry{name: name, path: "", mode: pluginArchiveFileMode, contents: data})
 		return data, nil
-	})
-	if err != nil {
+	}); err != nil {
 		return meta, archiveThemePack{}, err
 	}
-	pack.only = validated.Only
-	pack.manifest = validated.Manifest
 	if pack.only {
 		pack.raw = raw
 		if collectErr := pack.collectVisualData(root, meta); collectErr != nil {
@@ -114,15 +109,15 @@ func readArchiveManifest(root *os.Root) (sdkconfig.PluginMeta, []byte, error) {
 		return meta, nil, err
 	}
 	defer file.Close()
-	raw, err := io.ReadAll(io.LimitReader(file, themepack.MaxFileSize+1))
+	raw, err := io.ReadAll(io.LimitReader(file, theme.MaxFileSize+1))
 	if err != nil {
 		return meta, nil, err
 	}
-	if len(raw) > themepack.MaxFileSize {
-		return meta, nil, fmt.Errorf("plugin.yaml exceeds %d bytes", themepack.MaxFileSize)
+	if len(raw) > theme.MaxFileSize {
+		return meta, nil, fmt.Errorf("plugin.yaml exceeds %d bytes", theme.MaxFileSize)
 	}
-	if decodeErr := yaml.NewDecoder(bytes.NewReader(raw)).Decode(&meta); decodeErr != nil {
-		return meta, nil, fmt.Errorf("decode plugin.yaml: %w", decodeErr)
+	if err = meta.Load(bytes.NewReader(raw)); err != nil {
+		return meta, nil, fmt.Errorf("decode plugin.yaml: %w", err)
 	}
 	return meta, raw, nil
 }
@@ -209,12 +204,12 @@ func readArchiveThemeFile(root *os.Root, name string, dataOnly bool) ([]byte, er
 		return nil, err
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, themepack.MaxFileSize+1))
+	data, err := io.ReadAll(io.LimitReader(file, theme.MaxFileSize+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > themepack.MaxFileSize {
-		return nil, fmt.Errorf("file exceeds %d bytes", themepack.MaxFileSize)
+	if len(data) > theme.MaxFileSize {
+		return nil, fmt.Errorf("file exceeds %d bytes", theme.MaxFileSize)
 	}
 	return data, nil
 }

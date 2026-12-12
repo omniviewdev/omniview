@@ -3,9 +3,11 @@ package themepack
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/theme"
 )
 
 const themesDirectory = "themes"
@@ -30,7 +32,7 @@ func (f *LinkedFiles) Load(root *os.Root, meta config.PluginMeta) (Pack, error) 
 		f.files = append(f.files, linkedFile{path: path, info: info})
 	}}
 	defer reader.close()
-	return loadRoot(meta, true, reader.read)
+	return reader.loadLinked(meta)
 }
 
 // Changed uses identity as well as metadata: an editor can atomically replace
@@ -85,7 +87,22 @@ func (b *bundleFiles) close() {
 	}
 }
 
-func (b *bundleFiles) read(path string, limit int64) ([]byte, error) {
+func (b *bundleFiles) loadLinked(meta config.PluginMeta) (Pack, error) {
+	info, err := b.stat(b.root, manifestName, manifestName)
+	if err != nil {
+		return Pack{}, err
+	}
+	source, err := readStatedMetadata(b.root, info)
+	if err != nil {
+		return Pack{}, err
+	}
+	if source.ID != meta.ID || !slices.Equal(source.Capabilities, meta.Capabilities) {
+		return Pack{}, errors.New("linked theme source changed identity or capabilities; relink the plugin")
+	}
+	return Validate(source, b.readFamily)
+}
+
+func (b *bundleFiles) readFamily(path string) ([]byte, error) {
 	root, name := b.root, path
 	if family, ok := strings.CutPrefix(path, themesDirectory+"/"); ok {
 		themes, err := b.themeRoot()
@@ -98,7 +115,7 @@ func (b *bundleFiles) read(path string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return readStatedFile(root, name, info, limit)
+	return readStatedFile(root, name, info, theme.MaxFileSize)
 }
 
 func (b *bundleFiles) themeRoot() (*os.Root, error) {

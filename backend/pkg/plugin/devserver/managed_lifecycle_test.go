@@ -19,7 +19,6 @@ import (
 	"github.com/omniviewdev/omniview/internal/themepack"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -149,7 +148,7 @@ func TestBuildMetadataReplacesUntrustedYAMLAttestation(t *testing.T) {
 	root := appstate.NewTestService(t).Plugins()
 	gw := &goWatcherProcess{pluginID: "metadata", devPath: source, pluginsRoot: root}
 	require.NoError(t, gw.syncPluginYaml())
-	installed, err := sdktypes.LoadPluginMetadata(root.ResolvePath("metadata"))
+	installed, err := themepack.LoadPluginMetadata(root.ResolvePath("metadata"))
 	require.NoError(t, err)
 	require.Nil(t, installed.StateIsolation)
 	gw.buildRelativePath = filepath.Join("metadata", ".test-build", "plugin")
@@ -162,19 +161,15 @@ func TestBuildMetadataReplacesUntrustedYAMLAttestation(t *testing.T) {
 	require.NoError(t, err)
 	gw.sdk = selected
 	require.NoError(t, gw.syncPluginYaml())
-	installed, err = sdktypes.LoadPluginMetadata(root.ResolvePath("metadata"))
+	installed, err = themepack.LoadPluginMetadata(root.ResolvePath("metadata"))
 	require.NoError(t, err)
 	evidence, _ := selected.Source()
 	require.NoError(t, installed.StateIsolation.VerifyArtifact(
 		binary, evidence.Revision, evidence.SourceDigest,
 	))
-	encoded, err := os.ReadFile(root.ResolvePath("metadata/plugin.yaml"))
-	require.NoError(t, err)
-	fields, err := themepack.DecodeManifest(encoded, installed)
-	require.NoError(t, err)
-	require.Len(t, fields.Roles, 1)
-	require.Equal(t, "#112233", fields.Roles[0].Default["light"])
-	require.Equal(t, "#445566", fields.Accent.Colors.Primary)
+	require.Len(t, installed.Roles, 1)
+	require.Equal(t, "#112233", installed.Roles[0].Default["light"])
+	require.Equal(t, "#445566", installed.Accent.Colors.Primary)
 	// A published SDK has no checkout revision to attest: the installed
 	// provenance stays cleared instead of inventing one.
 	published, err := devsdk.NewPublishedIdentity(devsdk.Published{
@@ -184,7 +179,7 @@ func TestBuildMetadataReplacesUntrustedYAMLAttestation(t *testing.T) {
 	require.NoError(t, err)
 	gw.sdk = published
 	require.NoError(t, gw.syncPluginYaml())
-	installed, err = sdktypes.LoadPluginMetadata(root.ResolvePath("metadata"))
+	installed, err = themepack.LoadPluginMetadata(root.ResolvePath("metadata"))
 	require.NoError(t, err)
 	require.Nil(t, installed.StateIsolation)
 	original, err := os.ReadFile(path)

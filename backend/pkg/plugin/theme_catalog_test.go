@@ -142,8 +142,8 @@ func policyFamily(variants ...string) string {
 
 func admitThemeDocument(t *testing.T, owner, document string) []themepack.Family {
 	t.Helper()
-	meta := config.PluginMeta{ID: owner, Capabilities: []string{"themes"}}
-	pack, err := themepack.Validate(meta, []byte("themes:\n  families: ["+themePath+"]\n"), func(string) ([]byte, error) {
+	meta := config.PluginMeta{ID: owner, Capabilities: []string{"themes"}, Themes: &config.ThemesSpec{Families: []string{themePath}}}
+	pack, err := themepack.Validate(meta, func(string) ([]byte, error) {
 		return []byte(document), nil
 	})
 	require.NoError(t, err)
