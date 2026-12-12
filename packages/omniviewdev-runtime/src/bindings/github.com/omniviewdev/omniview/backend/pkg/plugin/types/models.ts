@@ -7,9 +7,6 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as theme$0 from "../../../../internal/themecontract/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as config$0 from "../../../../../plugin-sdk/pkg/config/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -140,11 +137,6 @@ export class PluginInfo {
     "iconUrl"?: string;
 
     /**
-     * ThemeRoles holds validated color declarations from the installed manifest.
-     */
-    "themeRoles"?: theme$0.PluginRole[];
-
-    /**
      * HasPage is known only for a package that ships an extension manifest and for a development link whose dev server has answered
      * (true or false as the project says; false while it has not, so that nothing is loaded before its first generation; true for a
      * dev server that is not served by the preset, so that the window loads the page and says why there is none). A route-less
@@ -210,9 +202,8 @@ export class PluginInfo {
         const $$createField1_0 = $$createType1;
         const $$createField6_0 = $$createType2;
         const $$createField13_0 = $$createType3;
-        const $$createField16_0 = $$createType5;
+        const $$createField17_0 = $$createType5;
         const $$createField18_0 = $$createType7;
-        const $$createField19_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -223,14 +214,11 @@ export class PluginInfo {
         if ("archiveProvenance" in $$parsedSource) {
             $$parsedSource["archiveProvenance"] = $$createField13_0($$parsedSource["archiveProvenance"]);
         }
-        if ("themeRoles" in $$parsedSource) {
-            $$parsedSource["themeRoles"] = $$createField16_0($$parsedSource["themeRoles"]);
-        }
         if ("extension" in $$parsedSource) {
-            $$parsedSource["extension"] = $$createField18_0($$parsedSource["extension"]);
+            $$parsedSource["extension"] = $$createField17_0($$parsedSource["extension"]);
         }
         if ("incompatible" in $$parsedSource) {
-            $$parsedSource["incompatible"] = $$createField19_0($$parsedSource["incompatible"]);
+            $$parsedSource["incompatible"] = $$createField18_0($$parsedSource["incompatible"]);
         }
         return new PluginInfo($$parsedSource as Partial<PluginInfo>);
     }
@@ -269,9 +257,7 @@ const $$createType0 = ProtocolRange.createFrom;
 const $$createType1 = config$0.PluginMeta.createFrom;
 const $$createType2 = $Create.Array($Create.Any);
 const $$createType3 = ArchiveProvenance.createFrom;
-const $$createType4 = theme$0.PluginRole.createFrom;
-const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = ExtensionSource.createFrom;
+const $$createType4 = ExtensionSource.createFrom;
+const $$createType5 = $Create.Nullable($$createType4);
+const $$createType6 = Incompatibility.createFrom;
 const $$createType7 = $Create.Nullable($$createType6);
-const $$createType8 = Incompatibility.createFrom;
-const $$createType9 = $Create.Nullable($$createType8);

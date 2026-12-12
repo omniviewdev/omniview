@@ -39,5 +39,31 @@ export class PluginRole {
     }
 }
 
+/**
+ * ThemesSpec lists theme family files relative to the bundle root.
+ */
+export class ThemesSpec {
+    "families"?: string[];
+
+    /** Creates a new ThemesSpec instance. */
+    constructor($$source: Partial<ThemesSpec> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ThemesSpec instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ThemesSpec {
+        const $$createField0_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("families" in $$parsedSource) {
+            $$parsedSource["families"] = $$createField0_0($$parsedSource["families"]);
+        }
+        return new ThemesSpec($$parsedSource as Partial<ThemesSpec>);
+    }
+}
+
 // Private type creation functions
 const $$createType0 = $Create.Map($Create.Any, $Create.Any);
+const $$createType1 = $Create.Array($Create.Any);
