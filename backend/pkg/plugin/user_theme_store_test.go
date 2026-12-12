@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/settings"
-	"github.com/omniviewdev/omniview/internal/themecontract"
+	theme "github.com/omniviewdev/omniview/internal/themecontract"
 	"github.com/omniviewdev/omniview/internal/themepack"
 )
 

@@ -7,10 +7,15 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
-	"github.com/omniviewdev/omniview/internal/themecontract"
+	theme "github.com/omniviewdev/omniview/internal/themecontract"
 )
 
-const maxThemeDiagnosticIssues = 8
+const (
+	maxThemeDiagnosticIssues      = 8
+	maxThemeDiagnosticIDBytes     = 256
+	maxThemeDiagnosticDetailBytes = 128
+	themeDiagnosticRevisionLength = 36 // UUID string length.
+)
 
 // ThemeVariantRefusal reports admission failure for one original catalog candidate.
 type ThemeVariantRefusal struct {
@@ -26,7 +31,7 @@ type ThemeVariantIssue struct {
 }
 
 func (pm *pluginManager) ReportThemeRefusals(ownerID, revision string, refusals []ThemeVariantRefusal) {
-	if len(ownerID) > 256 || len(revision) != 36 || len(refusals) == 0 {
+	if len(ownerID) > maxThemeDiagnosticIDBytes || len(revision) != themeDiagnosticRevisionLength || len(refusals) == 0 {
 		return
 	}
 	pm.recordsMu.Lock()
@@ -38,11 +43,22 @@ func (pm *pluginManager) ReportThemeRefusals(ownerID, revision string, refusals 
 		return
 	}
 
+	log, changed := owner.recordRefusals(refusals, linked, pm.pluginLogMgr != nil)
+	pm.recordsMu.Unlock()
+	if len(log) > 0 {
+		_, _ = pm.pluginLogMgr.Stream(ownerID).Write(log)
+	}
+	if changed && pm.themeProblemsChanged != nil {
+		pm.themeProblemsChanged(ownerID)
+	}
+}
+
+func (owner *runningThemeOwner) recordRefusals(refusals []ThemeVariantRefusal, linked, writeLog bool) ([]byte, bool) {
 	var log []byte
 	var timestamp string
 	changed := false
 	for _, refusal := range refusals[:min(len(refusals), len(owner.candidates))] {
-		if len(refusal.ID) > 256 {
+		if len(refusal.ID) > maxThemeDiagnosticIDBytes {
 			continue
 		}
 		candidate := owner.candidates[refusal.ID]
@@ -52,54 +68,49 @@ func (pm *pluginManager) ReportThemeRefusals(ownerID, revision string, refusals 
 		if _, seen := owner.reported[refusal.ID]; seen {
 			continue
 		}
-		var issues [maxThemeDiagnosticIssues]ThemeVariantIssue
-		n := 0
-		for _, issue := range refusal.Issues[:min(len(refusal.Issues), maxThemeDiagnosticIssues)] {
-			if issue = safeThemeIssue(issue); issue.Code != "" {
-				issues[n] = issue
-				n++
-			}
-		}
-		if n == 0 {
+		details := themeRefusalDetails(refusal.Issues)
+		if details == "" {
 			continue
-		}
-		var details strings.Builder
-		for i, issue := range issues[:n] {
-			if i != 0 {
-				details.WriteString(", ")
-			}
-			details.WriteString(issue.Code)
-			if issue.Detail != "" {
-				details.WriteString(" (")
-				details.WriteString(issue.Detail)
-				details.WriteByte(')')
-			}
 		}
 		if owner.reported == nil {
 			owner.reported = make(map[string]string)
 		}
 		if linked {
-			owner.reported[refusal.ID] = details.String()
+			owner.reported[refusal.ID] = details
 			changed = true
 		} else {
 			owner.reported[refusal.ID] = ""
 		}
-		if pm.pluginLogMgr != nil {
+		if writeLog {
 			if timestamp == "" {
 				timestamp = time.Now().UTC().Format(time.RFC3339)
 			}
 			// Path and variant are canonical values from the backend candidate, not the renderer.
 			log = fmt.Appendf(log, "%s [WARN] Theme variant refused: %s (%s): %s\n",
-				timestamp, candidate.family.Path, candidate.variant.ID, details.String())
+				timestamp, candidate.family.Path, candidate.variant.ID, details)
 		}
 	}
-	pm.recordsMu.Unlock()
-	if len(log) > 0 {
-		_, _ = pm.pluginLogMgr.Stream(ownerID).Write(log)
+	return log, changed
+}
+
+func themeRefusalDetails(issues []ThemeVariantIssue) string {
+	var details strings.Builder
+	for _, issue := range issues[:min(len(issues), maxThemeDiagnosticIssues)] {
+		issue = safeThemeIssue(issue)
+		if issue.Code == "" {
+			continue
+		}
+		if details.Len() != 0 {
+			details.WriteString(", ")
+		}
+		details.WriteString(issue.Code)
+		if issue.Detail != "" {
+			details.WriteString(" (")
+			details.WriteString(issue.Detail)
+			details.WriteByte(')')
+		}
 	}
-	if changed && pm.themeProblemsChanged != nil {
-		pm.themeProblemsChanged(ownerID)
-	}
+	return details.String()
 }
 
 // linkedThemeProblems reports only the current linked source, never an
@@ -113,7 +124,10 @@ func (pm *pluginManager) linkedThemeProblems(id string) []devserver.Problem {
 		return nil
 	}
 	if watch.rejection != "" {
-		return []devserver.Problem{{Source: "theme", Severity: devserver.SeverityError, Message: watch.rejection}}
+		return []devserver.Problem{{
+			Source: "theme", Severity: devserver.SeverityError, Message: watch.rejection,
+			File: "", Location: "", Line: 0, Column: 0,
+		}}
 	}
 	owner := pm.themeOwners[id]
 	if owner == nil || len(owner.reported) == 0 {
@@ -129,6 +143,7 @@ func (pm *pluginManager) linkedThemeProblems(id string) []devserver.Problem {
 			Source: "theme", Severity: devserver.SeverityError, Location: path,
 			File:    filepath.Join(watch.source, filepath.FromSlash(path)),
 			Message: "Theme variant refused (" + variant + "): " + details,
+			Line:    0, Column: 0,
 		})
 	}
 	return problems
@@ -136,7 +151,7 @@ func (pm *pluginManager) linkedThemeProblems(id string) []devserver.Problem {
 
 func safeThemeIssue(issue ThemeVariantIssue) ThemeVariantIssue {
 	code, detail := issue.Code, issue.Detail
-	if len(detail) > 128 {
+	if len(detail) > maxThemeDiagnosticDetailBytes {
 		detail = ""
 	}
 	switch code {
@@ -158,7 +173,7 @@ func safeThemeIssue(issue ThemeVariantIssue) ThemeVariantIssue {
 		"duplicate_id", "variant_unknown", "variant_duplicate", "extends_unknown", "extends_scheme",
 		"extends_cycle", "extends_depth", "stylesheets_unavailable":
 	default:
-		return ThemeVariantIssue{}
+		return ThemeVariantIssue{Code: "", Detail: ""}
 	}
-	return ThemeVariantIssue{Code: code}
+	return ThemeVariantIssue{Code: code, Detail: ""}
 }

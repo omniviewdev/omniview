@@ -3,7 +3,7 @@ package plugin
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"os"
 
 	"github.com/omniviewdev/omniview/internal/themepack"
@@ -17,7 +17,7 @@ func (s *ThemeService) ExportUserTheme(ctx context.Context, familyID, sourceRevi
 		return "", err
 	}
 	if s.ChooseUserThemeExportDirectory == nil {
-		return "", fmt.Errorf("exporting a plugin folder requires the desktop app")
+		return "", errors.New("exporting a plugin folder requires the desktop app")
 	}
 	source, err := s.UserThemes.Get(familyID)
 	if err != nil {

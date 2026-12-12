@@ -726,11 +726,11 @@ func (gw *goWatcherProcess) syncPluginYaml() error {
 		return err
 	}
 	data, readErr := themepack.ReadManifest(sourceRoot)
-	if err := errors.Join(readErr, sourceRoot.Close()); err != nil {
+	if err = errors.Join(readErr, sourceRoot.Close()); err != nil {
 		return err
 	}
 	var metadata sdkconfig.PluginMeta
-	if err := metadata.Load(bytes.NewReader(data)); err != nil {
+	if err = metadata.Load(bytes.NewReader(data)); err != nil {
 		return err
 	}
 	manifest, err := themepack.DecodeManifest(data, metadata)

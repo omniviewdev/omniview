@@ -121,9 +121,9 @@ func TestThemeArchiveCombinesDataOnlyVisualsAndThemes(t *testing.T) {
 		{name: "case alias", pack: pack, where: "visuals/packs/icons/Logo.svg", entries: []tarEntry{icon, {name: "visuals/packs/icons/Logo.svg", mode: 0644, body: svg}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := pm.InstallPluginFromPath(archive("2.0.0", tc.pack, tc.entries...))
-			require.ErrorContains(t, err, "Plugin archive preflight rejected")
-			require.ErrorContains(t, err, tc.where)
+			_, installErr := pm.InstallPluginFromPath(archive("2.0.0", tc.pack, tc.entries...))
+			require.ErrorContains(t, installErr, "Plugin archive preflight rejected")
+			require.ErrorContains(t, installErr, tc.where)
 			require.Equal(t, before, pm.ListThemeFamilies())
 		})
 	}
@@ -192,19 +192,19 @@ func TestThemeArchiveRejectsInvalidNamedMemberBeforeChangingOwner(t *testing.T) 
 				{name: pluginMetaFile, mode: 0644, body: manifest},
 				{name: themePath, mode: 0644, body: themeFamily("#375DA1")},
 			}, tc.extra...))
-			_, err := pm.InstallPluginFromPath(archive)
-			require.ErrorContains(t, err, "Plugin archive preflight rejected")
-			require.ErrorContains(t, err, second)
+			_, installErr := pm.InstallPluginFromPath(archive)
+			require.ErrorContains(t, installErr, "Plugin archive preflight rejected")
+			require.ErrorContains(t, installErr, second)
 			if tc.reason != "" {
-				require.ErrorContains(t, err, tc.reason)
+				require.ErrorContains(t, installErr, tc.reason)
 			}
 			require.False(t, published, "no part of the invalid generation may reach the catalog")
 			require.Equal(t, before, pm.ListThemeFamilies())
-			current, err := pm.pluginsRoot.DirectoryIdentity(themeOwner)
-			require.NoError(t, err)
+			current, identityErr := pm.pluginsRoot.DirectoryIdentity(themeOwner)
+			require.NoError(t, identityErr)
 			require.Equal(t, identity, current)
-			info, err := pm.GetPlugin(themeOwner)
-			require.NoError(t, err)
+			info, lookupErr := pm.GetPlugin(themeOwner)
+			require.NoError(t, lookupErr)
 			require.Equal(t, "1.0.0", info.Metadata.Version)
 			require.Equal(t, string(lifecycle.PhaseRunning), info.Phase)
 		})

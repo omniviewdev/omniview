@@ -12,12 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	regclient "github.com/omniviewdev/registry"
-	"github.com/stretchr/testify/require"
 )
 
 func TestPluginReleaseChannelPersistenceAndSelection(t *testing.T) {
@@ -113,8 +115,8 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 		case strings.HasSuffix(r.URL.Path, "/channels"):
 			_, _ = w.Write([]byte(`{"success":true,"data":[{"channel":"feature-abc","status":"active"}]}`))
 		case strings.HasSuffix(r.URL.Path, "/versions"):
-			require.Equal(t, "feature-abc", r.URL.Query().Get("channel"))
-			require.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+			assert.Equal(t, "feature-abc", r.URL.Query().Get("channel"))
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
 				"success": true,
 				"data": []map[string]any{{
 					"version": version, "channel": "feature-abc",
@@ -124,7 +126,7 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 				}},
 			}))
 		default:
-			require.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
 				"success": true,
 				"data": map[string]any{
 					"version": version,

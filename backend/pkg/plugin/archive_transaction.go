@@ -197,10 +197,10 @@ func (pm *pluginManager) preflightArchive(metadata config.PluginMeta, candidate 
 		return nil, err
 	}
 	if pack.Only {
-		if err := entries.validate(metadata, pack.Families, func(name string, limit int) ([]byte, error) {
+		if archiveErr := entries.validate(metadata, pack.Families, func(name string, limit int) ([]byte, error) {
 			return derived.ReadDataPackMember(root, name, limit)
-		}); err != nil {
-			return nil, err
+		}); archiveErr != nil {
+			return nil, archiveErr
 		}
 	}
 	if !metadata.HasBackendCapabilities() {
@@ -679,11 +679,9 @@ func (pm *pluginManager) installArchiveCandidate(
 		return false, err
 	}
 	extractCtx, extractSpan := installSpanChild(ctx, "plugin.Extract", metadata.ID)
-	strictData := themepack.IsDataOnly(*metadata)
-	themeEntries := themeArchiveEntries{
-		strict:  strictData,
-		visuals: strictData && slices.Contains(metadata.Capabilities, "visuals"),
-	}
+	var themeEntries themeArchiveEntries
+	themeEntries.strict = themepack.IsDataOnly(*metadata)
+	themeEntries.visuals = themeEntries.strict && slices.Contains(metadata.Capabilities, "visuals")
 	err = unpackPluginArchive(path, pm.pluginsRoot.ResolvePath(candidate), verification.digest, &themeEntries)
 	installSpanEnd(extractSpan, err)
 	if err != nil {

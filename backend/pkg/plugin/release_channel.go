@@ -88,7 +88,7 @@ func (pm *pluginManager) installPluginChannelVersion(pluginID, channel, version 
 type hostChannelCandidate struct{ id, version, revision string }
 
 func followsHostChannel(record *plugintypes.PluginRecord) bool {
-	return record != nil && record.Enabled && record.Origin != "builtin" && !record.DevMode &&
+	return record != nil && record.Enabled && record.Origin != builtinPluginOrigin && !record.DevMode &&
 		record.ReleaseChannel == "" && record.ArchiveProvenance.Kind != plugintypes.ArchiveLocal
 }
 
@@ -138,8 +138,8 @@ func (pm *pluginManager) installHostChannelRelease(plugin hostChannelCandidate, 
 		return nil
 	}
 	selection := MarketplaceRelease{
-		PreviousVersion: &plugin.version, PreviousRevision: plugin.revision,
-		Version: version.Version, Channel: version.Channel,
+		PreviousVersion: &plugin.version, PreviousRevision: plugin.revision, PreviousChannel: "",
+		Version: version.Version, Channel: version.Channel, PinChannel: false,
 		RegistrySource: version.RegistrySource, ArtifactChecksum: version.ArtifactChecksum,
 		DataOnlyTheme: dataOnlyTheme,
 	}

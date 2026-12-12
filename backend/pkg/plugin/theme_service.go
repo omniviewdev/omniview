@@ -20,6 +20,7 @@ type ThemeService struct {
 	ChooseUserThemeExportDirectory func(context.Context) (string, error)
 }
 
+//nolint:revive,staticcheck // These binding errors return stable codes followed by complete user-facing sentences.
 var (
 	errUserThemesDisabled  = errors.New("user_theme_unavailable: User themes are not enabled.")
 	errUserThemePermission = errors.New("user_theme_forbidden: Open Appearance in a local Omniview window to edit themes.")

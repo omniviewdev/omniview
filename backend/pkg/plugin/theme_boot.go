@@ -17,19 +17,24 @@ type ThemeBoot struct {
 
 func (s *CompiledThemeStore) Boot(appearance settings.AppearanceSnapshot) ThemeBoot {
 	p := appearance.Preferences
+	system := p.ThemeMode == themeModeSystem
 	ids := [2]string{p.Theme}
-	if p.ThemeMode == "system" {
+	if system {
 		ids = [2]string{p.ThemeDark, p.ThemeLight}
 	}
-	result := ThemeBoot{Appearance: appearance, Catalog: s.manager.bootThemeFamilies(ids)}
-	if p.ThemeMode == "system" {
-		for i, scheme := range [2]string{"dark", "light"} {
+	result := ThemeBoot{Appearance: appearance, Catalog: s.manager.bootThemeFamilies(ids), Paints: nil}
+	var selection settings.ThemeSelection
+	if system {
+		for i, scheme := range [2]string{themeSchemeDark, themeSchemeLight} {
+			selection.ID, selection.Scheme = ids[i], scheme
 			for _, high := range [2]bool{false, true} {
-				result.addPaint(s, settings.ThemeSelection{ID: ids[i], Scheme: scheme, HighContrast: high})
+				selection.HighContrast = high
+				result.addPaint(s, selection)
 			}
 		}
 	} else {
-		result.addPaint(s, settings.ThemeSelection{ID: p.Theme})
+		selection.ID = p.Theme
+		result.addPaint(s, selection)
 	}
 	// A lifecycle change during source or cache reads invalidates both parts of
 	// the snapshot, even when the last owner's cache was already absent.
@@ -40,7 +45,7 @@ func (s *CompiledThemeStore) Boot(appearance settings.AppearanceSnapshot) ThemeB
 		result.Paints = nil
 		result.Catalog = s.manager.bootThemeFamilies(ids)
 	}
-	if p.ThemeMode != "system" && themeOwnerFromID(p.Theme) != "" {
+	if !system && themeOwnerFromID(p.Theme) != "" {
 		result.Catalog.LastSelected = s.LastSelected()
 	}
 	return result
@@ -71,7 +76,7 @@ func (b *ThemeBoot) addPaint(store *CompiledThemeStore, selection settings.Theme
 func (pm *pluginManager) bootThemeFamilies(ids [2]string) ThemeFamiliesSnapshot {
 	pm.recordsMu.RLock()
 	defer pm.recordsMu.RUnlock()
-	result := ThemeFamiliesSnapshot{Revision: pm.themeCatalogRevision, Owners: []ThemeFamilyOwner{}}
+	result := ThemeFamiliesSnapshot{Revision: pm.themeCatalogRevision, Owners: []ThemeFamilyOwner{}, LastSelected: nil}
 	if pm.themeWatchesClosed {
 		return result
 	}
@@ -99,32 +104,45 @@ func (pm *pluginManager) bootThemeFamilies(ids [2]string) ThemeFamiliesSnapshot 
 		if ownerID == "" || !ok || (i == 1 && family == priorFamily) {
 			continue
 		}
-		owner := pm.themeOwners[ownerID]
-		if owner == nil || (ownerID != userThemeCatalogKey && pm.themePluginRecordLocked(ownerID) == nil) {
+		current := pm.bootThemeFamilyLocked(ownerID, family)
+		if current == nil {
 			continue
 		}
-		for j := range owner.families {
-			current := &owner.families[j]
-			if len(current.Variants) == 0 || !strings.HasPrefix(current.Variants[0].ID, family) {
-				continue
-			}
-			add(ownerID, current)
-			if ownerID == userThemeCatalogKey {
-				for _, variant := range current.Variants {
-					_, accepted := pm.themeCandidatesLocked(variant.ID)
-					for _, choice := range [2]*themepack.VariantPolicy{&variant, accepted.variant} {
-						if choice != nil && choice.Paint.ThemeParent != "" {
-							if parent := pm.themeParentLocked(choice); parent.variant != nil {
-								add(themeOwnerFromID(choice.Paint.ThemeParent), parent.family)
-							}
-						}
-					}
-				}
-			}
-			break
+		add(ownerID, current)
+		if ownerID == userThemeCatalogKey {
+			pm.appendBootThemeParentsLocked(current, add)
 		}
 	}
 	return result
+}
+
+func (pm *pluginManager) bootThemeFamilyLocked(ownerID, prefix string) *themepack.Family {
+	owner := pm.themeOwners[ownerID]
+	if owner == nil || (ownerID != userThemeCatalogKey && pm.themePluginRecordLocked(ownerID) == nil) {
+		return nil
+	}
+	for i := range owner.families {
+		family := &owner.families[i]
+		if len(family.Variants) != 0 && strings.HasPrefix(family.Variants[0].ID, prefix) {
+			return family
+		}
+	}
+	return nil
+}
+
+func (pm *pluginManager) appendBootThemeParentsLocked(family *themepack.Family, add func(string, *themepack.Family)) {
+	for i := range family.Variants {
+		variant := &family.Variants[i]
+		_, accepted := pm.themeCandidatesLocked(variant.ID)
+		for _, choice := range [2]*themepack.VariantPolicy{variant, accepted.variant} {
+			if choice == nil || choice.Paint.ThemeParent == "" {
+				continue
+			}
+			if parent := pm.themeParentLocked(choice); parent.variant != nil {
+				add(themeOwnerFromID(choice.Paint.ThemeParent), parent.family)
+			}
+		}
+	}
 }
 
 func familyOfTheme(id string) (string, bool) {
@@ -134,4 +152,3 @@ func familyOfTheme(id string) (string, bool) {
 	}
 	return id[:last+1], true
 }
-

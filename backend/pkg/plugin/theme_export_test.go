@@ -68,8 +68,8 @@ func TestExportUserThemeInstallsWithoutSourceOwner(t *testing.T) {
 	var entries []tarEntry
 	for _, name := range []string{"plugin.yaml", familyPath} {
 		path := filepath.Join(folder, filepath.FromSlash(name))
-		data, err := os.ReadFile(path)
-		require.NoError(t, err)
+		data, readErr := os.ReadFile(path)
+		require.NoError(t, readErr)
 		entries = append(entries, tarEntry{name: name, mode: 0o644, body: string(data)})
 	}
 	meta, err := pm.InstallPluginFromPath(writeTestTarball(t, entries))
@@ -112,8 +112,8 @@ func TestExportUserThemeRejectsUnauthorizedAndStaleSources(t *testing.T) {
 	require.ErrorContains(t, err, "match the saved family")
 
 	service.ChooseUserThemeExportDirectory = func(ctx context.Context) (string, error) {
-		_, err := service.RenameUserTheme(ctx, saved.ID, "New name", saved.Revision)
-		return destination, err
+		_, renameErr := service.RenameUserTheme(ctx, saved.ID, "New name", saved.Revision)
+		return destination, renameErr
 	}
 	_, err = service.ExportUserTheme(t.Context(), saved.ID, saved.Revision, portable)
 	require.ErrorIs(t, err, errUserThemeConflict)

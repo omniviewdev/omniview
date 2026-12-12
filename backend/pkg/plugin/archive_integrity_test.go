@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
@@ -55,27 +56,17 @@ func serveIntegrityReleases(t *testing.T, releases map[string]integrityRelease) 
 				return
 			}
 		}
-		if len(p) >= 4 && p[0] == "v1" && p[1] == "plugins" && p[2] == themeOwner {
-			var result any
-			switch {
-			case p[3] == "versions" && len(p) == 4:
-				items := make([]map[string]any, 0, len(releases))
-				for version, release := range releases {
-					items = append(items, release.metadata(version))
-				}
-				result = items
-			case p[3] == "versions" && len(p) == 5:
-				if release, ok := releases[p[4]]; ok {
-					result = release.metadata(p[4])
-				}
-			case p[3] == "download" && len(p) == 6:
-				http.Redirect(w, req, "http://"+req.Host+"/archive/"+p[4], http.StatusFound)
-				return
-			}
-			if result != nil {
-				if err := json.NewEncoder(w).Encode(map[string]any{"success": true, "data": result}); err != nil {
-					t.Error(err)
-				}
+		if len(p) < 4 || p[0] != "v1" || p[1] != "plugins" || p[2] != themeOwner {
+			http.NotFound(w, req)
+			return
+		}
+		if p[3] == "download" && len(p) == 6 {
+			http.Redirect(w, req, "http://"+req.Host+"/archive/"+p[4], http.StatusFound)
+			return
+		}
+		if p[3] == "versions" {
+			if result := integrityVersions(releases, p[4:]); result != nil {
+				assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"success": true, "data": result}))
 				return
 			}
 		}
@@ -83,6 +74,22 @@ func serveIntegrityReleases(t *testing.T, releases map[string]integrityRelease) 
 	}))
 	t.Cleanup(server.Close)
 	return server, &downloads
+}
+
+func integrityVersions(releases map[string]integrityRelease, segments []string) any {
+	switch len(segments) {
+	case 0:
+		items := make([]map[string]any, 0, len(releases))
+		for version, release := range releases {
+			items = append(items, release.metadata(version))
+		}
+		return items
+	case 1:
+		if release, ok := releases[segments[0]]; ok {
+			return release.metadata(segments[0])
+		}
+	}
+	return nil
 }
 
 func requireRejectedVerification(t *testing.T, err error, reason string) {
@@ -295,7 +302,12 @@ func TestTrustRevokedDuringCandidateStartupCannotPublish(t *testing.T) {
 			var revoked bool
 			var revokeErr error
 			pm.emitter = extensionEventFunc(func(event string, data ...any) {
-				if event != EventStateChange || revoked || data[0].(StateChangePayload).To != lifecycle.PhaseRunning {
+				if event != EventStateChange || revoked {
+					return
+				}
+				payload, ok := data[0].(StateChangePayload)
+				require.True(t, ok)
+				if payload.To != lifecycle.PhaseRunning {
 					return
 				}
 				revoked = true // The candidate has started, but is not durably committed.
@@ -385,7 +397,7 @@ func TestRegistryDownloadErrorDoesNotExposeRemoteText(t *testing.T) {
 				case strings.Contains(req.URL.Path, "/download/"):
 					http.Redirect(w, req, "http://"+req.Host+"/artifact?access="+canary, http.StatusFound)
 				case req.URL.Path == "/artifact":
-					conn, _, err := w.(http.Hijacker).Hijack()
+					conn, _, err := http.NewResponseController(w).Hijack()
 					if err != nil {
 						t.Error(err)
 						return
@@ -401,7 +413,9 @@ func TestRegistryDownloadErrorDoesNotExposeRemoteText(t *testing.T) {
 			var published string
 			pm.emitter = extensionEventFunc(func(event string, data ...any) {
 				if event == EventUpdateError {
-					published = data[0].(UpdateErrorPayload).Error
+					payload, ok := data[0].(UpdateErrorPayload)
+					require.True(t, ok)
+					published = payload.Error
 				}
 			})
 			_, err := pm.InstallPluginVersion(themeOwner, "1.0.0")

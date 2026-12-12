@@ -368,11 +368,11 @@ func TestThemeFamilyArchivePublishesOriginalDocuments(t *testing.T) {
 		Owners []struct {
 			Families []struct {
 				Variants []struct {
-					Extends string
-					Colors  map[string]string
-				}
-			}
-		}
+					Extends string            `json:"extends"`
+					Colors  map[string]string `json:"colors"`
+				} `json:"variants"`
+			} `json:"families"`
+		} `json:"owners"`
 	}
 	require.NoError(t, json.Unmarshal(wire, &decoded))
 	require.Equal(t, "variant:night", decoded.Owners[0].Families[0].Variants[0].Extends)
@@ -402,8 +402,12 @@ func TestThemeArchiveRejectedUpdateKeepsOriginalPalette(t *testing.T) {
 	pm.emitter = extensionEventFunc(func(event string, data ...any) {
 		require.NotEqual(t, EventThemesChanged, event, "the rejected variant never reaches the window")
 		require.Equal(t, old, pm.ListThemeFamilies(), "the previously selected ID keeps its family during rejection")
-		if event == EventStateChange && data[0].(StateChangePayload).To == lifecycle.PhaseRunning {
-			running++
+		if event == EventStateChange {
+			payload, ok := data[0].(StateChangePayload)
+			require.True(t, ok)
+			if payload.To == lifecycle.PhaseRunning {
+				running++
+			}
 		}
 	})
 

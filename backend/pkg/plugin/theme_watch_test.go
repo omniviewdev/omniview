@@ -134,8 +134,8 @@ func TestLinkedThemeSavesKeepOneRunningCatalog(t *testing.T) {
 		ops.Lock()
 		defer ops.Unlock()
 		atomicThemeSave(t, family, themeFamily("#CDEFED"))
-		candidate, sample, err := pm.readInitialThemes(themeOwner, source, record.Metadata)
-		require.NoError(t, err)
+		candidate, sample, readErr := pm.readInitialThemes(themeOwner, source, record.Metadata)
+		require.NoError(t, readErr)
 		require.NoError(t, pm.unloadPluginLocked(themeOwner))
 		return func() { pm.publishLinkedThemeUpdate(watch, sample.files, candidate.Documents, nil) }
 	}()

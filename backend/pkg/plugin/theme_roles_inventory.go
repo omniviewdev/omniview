@@ -13,7 +13,7 @@ import (
 // installed manifest, not an unadmitted linked-source edit. The final check
 // fences the disk read from concurrent archive replacements.
 func (pm *pluginManager) addThemeRoles(info *plugintypes.PluginInfo) {
-	if info.Origin == "builtin" {
+	if info.Origin == builtinPluginOrigin {
 		return
 	}
 	root, err := pm.openPluginBundleRoot(info.ID, "", false)
@@ -26,7 +26,7 @@ func (pm *pluginManager) addThemeRoles(info *plugintypes.PluginInfo) {
 		return
 	}
 	var meta config.PluginMeta
-	if err := meta.Load(bytes.NewReader(data)); err != nil || meta.ID != info.ID ||
+	if err = meta.Load(bytes.NewReader(data)); err != nil || meta.ID != info.ID ||
 		meta.Version != info.Metadata.Version || !slices.Equal(meta.Capabilities, info.Metadata.Capabilities) {
 		return
 	}

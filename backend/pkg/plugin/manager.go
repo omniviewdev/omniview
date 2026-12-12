@@ -12,6 +12,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
@@ -38,9 +42,6 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
-	"github.com/wailsapp/wails/v3/pkg/application"
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/trace"
 )
 
 const (
@@ -1071,7 +1072,7 @@ func (pm *pluginManager) syncRegistryURLLocked() {
 	if !ok {
 		endpoint = pm.registryClient.BaseURL()
 	}
-	if key, ok := developer["registry_public_key"].(string); ok {
+	if key, hasKey := developer["registry_public_key"].(string); hasKey {
 		pm.registryClient.Configure(endpoint, key)
 	} else {
 		pm.registryClient.SetBaseURL(endpoint)

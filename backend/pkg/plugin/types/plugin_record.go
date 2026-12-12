@@ -6,7 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
-	"github.com/omniviewdev/omniview/internal/themecontract"
+	theme "github.com/omniviewdev/omniview/internal/themecontract"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )

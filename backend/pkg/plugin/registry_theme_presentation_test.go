@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -17,20 +18,21 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 	regclient "github.com/omniviewdev/registry"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 const (
-	galleryVersion  = "1.0.0"
-	galleryPath     = "/v1/plugins/" + themeOwner + "/versions/" + galleryVersion + "/theme"
-	galleryImage    = galleryPath + "/arctic/dark.png"
-	galleryArchive  = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	gallerySecret   = "test-gallery-secret"
+	galleryVersion = "1.0.0"
+	galleryPath    = "/v1/plugins/" + themeOwner + "/versions/" + galleryVersion + "/theme"
+	galleryImage   = galleryPath + "/arctic/dark.png"
+	galleryArchive = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	gallerySecret  = "test-gallery-secret"
 )
 
 func galleryTestService(t *testing.T, endpoint string) *MarketplaceRegistryService {
@@ -132,7 +134,7 @@ func TestMarketplaceThemeGalleryImageVerifiesPNG(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wantDigest := galleryTestDigest(tc.data)
-			if tc.wantError == registry.ErrMarketplaceChanged {
+			if errors.Is(tc.wantError, registry.ErrMarketplaceChanged) {
 				wantDigest = digest
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -142,7 +144,7 @@ func TestMarketplaceThemeGalleryImageVerifiesPNG(t *testing.T) {
 				assert.Equal(t, wantDigest, r.URL.Query().Get("image"))
 				w.Header().Set("Content-Type", tc.contentType)
 				if tc.chunked {
-					w.(http.Flusher).Flush()
+					assert.NoError(t, http.NewResponseController(w).Flush())
 				}
 				_, _ = w.Write(tc.data)
 			}))
@@ -220,27 +222,9 @@ func TestMarketplaceThemeGalleryFencesSourceChanges(t *testing.T) {
 				}))
 				t.Cleanup(server.Close)
 				service := galleryTestService(t, server.URL)
-				pm, ctx := service.set.pm, t.Context()
+				ctx := t.Context()
 				var source string
-				if kind == "private" {
-					pm.registryClient.SetBaseURL(server.URL + "/primary")
-					origin, err := service.set.save("", "Gallery registry", server.URL, "")
-					require.NoError(t, err)
-					require.NoError(t, service.SetRegistryToken(ctx, origin.Source, "original-token"))
-					list, err := service.ListRegistries(ctx)
-					require.NoError(t, err)
-					source = list.Registries[1].Source
-					revoke = func() error { return service.SetRegistryToken(ctx, source, "rotated-token") }
-				} else {
-					settings := pkgsettings.NewProvider(pkgsettings.ProviderOpts{PluginSettings: []pkgsettings.Category{{
-						ID: "developer", Settings: map[string]pkgsettings.Setting{
-							"marketplace_url": {ID: "marketplace_url", Type: pkgsettings.Text, Default: server.URL},
-						},
-					}}})
-					pm.settingsProvider = settings
-					source = pm.primaryMarketplace().Source
-					revoke = func() error { return settings.SetSetting("developer.marketplace_url", server.URL+"/changed") }
-				}
+				source, revoke = galleryFenceSource(t, service, server.URL, kind == "private")
 				close(ready)
 				var err error
 				if readImage {
@@ -257,5 +241,29 @@ func TestMarketplaceThemeGalleryFencesSourceChanges(t *testing.T) {
 				require.Equal(t, apperror.TypePluginSelectionChanged, problem.Type)
 			})
 		}
+	}
+}
+
+func galleryFenceSource(t *testing.T, service *MarketplaceRegistryService, endpoint string, private bool) (string, func() error) {
+	t.Helper()
+	pm, ctx := service.set.pm, t.Context()
+	if private {
+		pm.registryClient.SetBaseURL(endpoint + "/primary")
+		origin, err := service.set.save("", "Gallery registry", endpoint, "")
+		require.NoError(t, err)
+		require.NoError(t, service.SetRegistryToken(ctx, origin.Source, "original-token"))
+		list, err := service.ListRegistries(ctx)
+		require.NoError(t, err)
+		source := list.Registries[1].Source
+		return source, func() error { return service.SetRegistryToken(ctx, source, "rotated-token") }
+	}
+	settings := pkgsettings.NewProvider(pkgsettings.ProviderOpts{PluginSettings: []pkgsettings.Category{{
+		ID: "developer", Settings: map[string]pkgsettings.Setting{
+			"marketplace_url": {ID: "marketplace_url", Type: pkgsettings.Text, Default: endpoint},
+		},
+	}}})
+	pm.settingsProvider = settings
+	return pm.primaryMarketplace().Source, func() error {
+		return settings.SetSetting("developer.marketplace_url", endpoint+"/changed")
 	}
 }

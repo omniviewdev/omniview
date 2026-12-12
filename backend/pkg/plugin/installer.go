@@ -29,6 +29,11 @@ import (
 	regclient "github.com/omniviewdev/registry"
 )
 
+const (
+	pluginInstallDirMode   = 0o755
+	pluginManifestFileMode = 0o644
+)
+
 // InstallInDevMode installs a plugin from a directory selected via dialog.
 func (pm *pluginManager) InstallInDevMode() (*config.PluginMeta, error) {
 	path, err := application.Get().Dialog.OpenFile().
@@ -315,7 +320,7 @@ func (pm *pluginManager) readDevInstallManifest(source string) (*config.PluginMe
 // source. In particular a data-only link cannot pick up executable capabilities
 // if its manifest changes between selection and installing the copy.
 func (pm *pluginManager) prepareDevInstallDir(id string, manifest []byte) error {
-	if err := pm.pluginsRoot.MkdirAll(id, 0755); err != nil {
+	if err := pm.pluginsRoot.MkdirAll(id, pluginInstallDirMode); err != nil {
 		return apperror.Internal(err, "Failed to create plugin install location")
 	}
 	root, err := pm.openPluginBundleRoot(id, "", false)
@@ -323,10 +328,10 @@ func (pm *pluginManager) prepareDevInstallDir(id string, manifest []byte) error 
 		return apperror.Internal(err, "Failed to open plugin install location")
 	}
 	defer root.Close()
-	if err = root.WriteFile(pluginMetaFile, manifest, 0644); err != nil {
+	if err = root.WriteFile(pluginMetaFile, manifest, pluginManifestFileMode); err != nil {
 		return apperror.Internal(err, "Failed to copy plugin metadata")
 	}
-	if err = root.MkdirAll("bin", 0755); err != nil {
+	if err = root.MkdirAll("bin", pluginInstallDirMode); err != nil {
 		return apperror.Internal(err, "Failed to create plugin bin directory")
 	}
 	// A failed build of a newly linked source must not leave the previous
@@ -457,7 +462,9 @@ type archiveVerification struct {
 
 func (v archiveVerification) provenance() plugintypes.ArchiveProvenance {
 	if v.registry.ID == "" {
-		return plugintypes.ArchiveProvenance{Kind: plugintypes.ArchiveLocal}
+		return plugintypes.ArchiveProvenance{
+			Kind: plugintypes.ArchiveLocal, RegistryID: "", RegistryName: "", RegistryURL: "", VerifiedSHA256: "",
+		}
 	}
 	return plugintypes.ArchiveProvenance{
 		Kind: plugintypes.ArchiveRegistry, RegistryID: v.registry.ID, RegistryName: v.registry.Name,
@@ -598,7 +605,8 @@ func (pm *pluginManager) InstallPluginFromPath(path string) (meta *config.Plugin
 		}
 		install.finish(err)
 	}()
-	return pm.installPluginArchive(ctx, path, "", "", "", archiveVerification{}, nil)
+	var verification archiveVerification
+	return pm.installPluginArchive(ctx, path, "", "", "", verification, nil)
 }
 
 // installPluginArchive requires the requested identity lock when provided.

@@ -61,7 +61,7 @@ func TestPrivateRegistryInstallsSignedThemeFromItsOwnOrigin(t *testing.T) {
 	const (
 		token        = "registry-test-credential"
 		signedMarker = "signature-test-marker"
-		version     = "1.0.0"
+		version      = "1.0.0"
 	)
 	data, checksum, signature, key := signedArtifact(t, themeArchive(t, version, themeFamily("#81A1C1")))
 	artifact := map[string]any{"checksum": checksum, "signature": signature, "size": len(data)}
@@ -224,8 +224,8 @@ func TestRegistryCredentialsRequireHTTPSBeyondLoopback(t *testing.T) {
 		require.ErrorIs(t, err, errRegistryURL)
 	}
 	for input, expected := range map[string]string{
-		"http://127.0.0.1:57113/": "http://127.0.0.1:57113",
-		"http://[::1]:57113/": "http://[::1]:57113",
+		"http://127.0.0.1:57113/":                  "http://127.0.0.1:57113",
+		"http://[::1]:57113/":                      "http://[::1]:57113",
 		"https://REGISTRY.example.com:443/tenant/": "https://registry.example.com/tenant",
 	} {
 		got, err := normalizeMarketplaceURL(input)

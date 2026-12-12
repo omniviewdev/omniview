@@ -14,24 +14,25 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	regclient "github.com/omniviewdev/registry"
-	"github.com/stretchr/testify/require"
 )
 
 func TestRegistryThemePreviewDoesNotInstall(t *testing.T) {
 	const version = "1.0.0"
 	family := themeFamily("#486884")
 	cases := []struct {
-		name       string
-		version    string
-		extra      []tarEntry
-		alter      func(*RegistryThemeSelection)
-		badSig     bool
-		revoke     bool
-		oversized  bool
-		wantError  string
+		name      string
+		version   string
+		extra     []tarEntry
+		alter     func(*RegistryThemeSelection)
+		badSig    bool
+		revoke    bool
+		oversized bool
+		wantError string
 	}{
 		{name: "signed release", version: version},
 		{name: "wrong manifest version", version: "2.0.0", wantError: apperror.TypeValidation},
@@ -51,35 +52,7 @@ func TestRegistryThemePreviewDoesNotInstall(t *testing.T) {
 				signature = base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))
 			}
 			pm := catalogManager(t, nil)
-			size := len(data)
-			if tc.oversized {
-				size = maxRegistryThemeArchive + 1
-			}
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				switch {
-				case r.URL.Path == "/package":
-					if tc.oversized {
-						w.Header().Set("Content-Range", fmt.Sprintf("bytes 0-16777215/%d", size))
-						w.WriteHeader(http.StatusPartialContent)
-						return
-					}
-					if tc.revoke {
-						pm.registryClient.Configure("http://"+r.Host, "")
-					}
-					http.ServeContent(w, r, "theme.tar.gz", time.Time{}, bytes.NewReader(data))
-				case strings.Contains(r.URL.Path, "/download/"):
-					http.Redirect(w, r, "http://"+r.Host+"/package", http.StatusFound)
-				default:
-					if err := json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{
-						"version": version, "artifacts": map[string]any{regclient.CurrentPlatform(): map[string]any{
-							"checksum": checksum, "signature": signature, "size": size,
-						}},
-					}}); err != nil {
-						t.Error(err)
-					}
-				}
-			}))
-			t.Cleanup(server.Close)
+			server := serveRegistryThemePreview(t, pm, version, integrityRelease{data, checksum, signature}, tc.oversized, tc.revoke)
 			pm.registryClient = registry.NewClient(server.URL)
 			pm.registryClient.Configure(server.URL, key)
 			before := pm.ListThemeFamilies()
@@ -112,4 +85,38 @@ func TestRegistryThemePreviewDoesNotInstall(t *testing.T) {
 			require.ErrorIs(t, err, os.ErrNotExist)
 		})
 	}
+}
+
+func serveRegistryThemePreview(t *testing.T, pm *pluginManager, version string, release integrityRelease, oversized, revoke bool) *httptest.Server {
+	t.Helper()
+	size := len(release.data)
+	if oversized {
+		size = maxRegistryThemeArchive + 1
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/package":
+			if oversized {
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes 0-16777215/%d", size))
+				w.WriteHeader(http.StatusPartialContent)
+				return
+			}
+			if revoke {
+				pm.registryClient.Configure("http://"+r.Host, "")
+			}
+			http.ServeContent(w, r, "theme.tar.gz", time.Time{}, bytes.NewReader(release.data))
+		case strings.Contains(r.URL.Path, "/download/"):
+			http.Redirect(w, r, "http://"+r.Host+"/package", http.StatusFound)
+		default:
+			if err := json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{
+				"version": version, "artifacts": map[string]any{regclient.CurrentPlatform(): map[string]any{
+					"checksum": release.checksum, "signature": release.signature, "size": size,
+				}},
+			}}); err != nil {
+				t.Error(err)
+			}
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
 }

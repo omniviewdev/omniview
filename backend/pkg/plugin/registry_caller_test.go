@@ -4,8 +4,9 @@ import (
 	"context"
 	"testing"
 
-	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/stretchr/testify/require"
+
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 )
 
 // A registry receipt belongs to the installation, not to the requesting window.

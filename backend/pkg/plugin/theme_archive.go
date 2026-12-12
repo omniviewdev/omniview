@@ -8,9 +8,17 @@ import (
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
-	"github.com/omniviewdev/omniview/internal/themecontract"
+	theme "github.com/omniviewdev/omniview/internal/themecontract"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+)
+
+const (
+	archiveReadmeFile      = "README.md"
+	archiveLicenseFile     = "LICENSE"
+	archiveDataPermissions = 0o666
+	// Root and theme directories plus the manifest, README and license.
+	themeArchiveEnvelopeEntries = 5
 )
 
 // Audit the stream that is actually extracted. A filesystem walk would miss
@@ -32,18 +40,7 @@ func (entries *themeArchiveEntries) observe(header *tar.Header) {
 	name := strings.TrimPrefix(header.Name, "./")
 	switch header.Typeflag {
 	case tar.TypeReg:
-		var limit int
-		if name == pluginMetaFile || name == "README.md" || name == "LICENSE" || themepack.ValidFamilyPath(name) {
-			limit = themepack.MaxFileSize
-		} else if entries.visuals {
-			limit = derived.DataPackMemberLimit(name)
-		}
-		if limit == 0 || header.Mode&^int64(0666) != 0 {
-			entries.err = fmt.Errorf("data-only archive disallows file %q (expected declared, non-executable data)", header.Name)
-			return
-		}
-		if header.Size > int64(limit) {
-			entries.err = fmt.Errorf("data-only archive file %q exceeds %d bytes", header.Name, limit)
+		if entries.err = entries.validateFile(header, name); entries.err != nil {
 			return
 		}
 	case tar.TypeDir:
@@ -60,23 +57,12 @@ func (entries *themeArchiveEntries) observe(header *tar.Header) {
 		entries.err = fmt.Errorf("data-only archive disallows non-regular entry %q", header.Name)
 		return
 	}
-	maxEntries := themepack.MaxFamilies + 5
+	maxEntries := themepack.MaxFamilies + themeArchiveEnvelopeEntries
 	if entries.visuals {
 		maxEntries = derived.MaxDataPackArchiveEntries
-		entries.size += header.Size
-		if entries.size > derived.MaxDataPackArchiveBytes {
-			entries.err = fmt.Errorf("compound data archive exceeds %d bytes", derived.MaxDataPackArchiveBytes)
+		if entries.err = entries.observeCompoundMember(header, name); entries.err != nil {
 			return
 		}
-		if entries.folded == nil {
-			entries.folded = make(map[string]bool)
-		}
-		folded := strings.ToLower(name)
-		if entries.folded[folded] {
-			entries.err = fmt.Errorf("compound data archive has a duplicate entry %q", header.Name)
-			return
-		}
-		entries.folded[folded] = true
 	}
 	if _, exists := entries.members[name]; exists || len(entries.members) >= maxEntries {
 		entries.err = fmt.Errorf("data-only archive has duplicate entries or too many files: %q", header.Name)
@@ -88,11 +74,44 @@ func (entries *themeArchiveEntries) observe(header *tar.Header) {
 	entries.members[name] = header.Typeflag == tar.TypeDir
 }
 
+func (entries *themeArchiveEntries) validateFile(header *tar.Header, name string) error {
+	var limit int
+	switch {
+	case name == pluginMetaFile || name == archiveReadmeFile || name == archiveLicenseFile || themepack.ValidFamilyPath(name):
+		limit = themepack.MaxFileSize
+	case entries.visuals:
+		limit = derived.DataPackMemberLimit(name)
+	}
+	if limit == 0 || header.Mode&^archiveDataPermissions != 0 {
+		return fmt.Errorf("data-only archive disallows file %q (expected declared, non-executable data)", header.Name)
+	}
+	if header.Size > int64(limit) {
+		return fmt.Errorf("data-only archive file %q exceeds %d bytes", header.Name, limit)
+	}
+	return nil
+}
+
+func (entries *themeArchiveEntries) observeCompoundMember(header *tar.Header, name string) error {
+	entries.size += header.Size
+	if entries.size > derived.MaxDataPackArchiveBytes {
+		return fmt.Errorf("compound data archive exceeds %d bytes", derived.MaxDataPackArchiveBytes)
+	}
+	folded := strings.ToLower(name)
+	if entries.folded[folded] {
+		return fmt.Errorf("compound data archive has a duplicate entry %q", header.Name)
+	}
+	if entries.folded == nil {
+		entries.folded = make(map[string]bool)
+	}
+	entries.folded[folded] = true
+	return nil
+}
+
 func (entries *themeArchiveEntries) validate(meta config.PluginMeta, families []string, readMember func(string, int) ([]byte, error)) error {
 	if entries.err != nil {
 		return entries.err
 	}
-	allowed := map[string]bool{".": true, "themes": true, pluginMetaFile: false, "README.md": false, "LICENSE": false}
+	allowed := map[string]bool{".": true, "themes": true, pluginMetaFile: false, archiveReadmeFile: false, archiveLicenseFile: false}
 	for _, family := range families {
 		allowed[family] = false
 	}
@@ -114,15 +133,20 @@ func (entries *themeArchiveEntries) validate(meta config.PluginMeta, families []
 			return fmt.Errorf("data-only archive contains undeclared member %q", name)
 		}
 	}
-	for _, name := range [...]string{"README.md", "LICENSE"} {
-		if _, exists := entries.members[name]; exists {
-			data, err := readMember(name, themepack.MaxFileSize)
-			if err != nil {
-				return err
-			}
-			if err := theme.ValidateArchiveText(data); err != nil {
-				return fmt.Errorf("invalid data archive document %q: %w", name, err)
-			}
+	return entries.validateDocuments(readMember)
+}
+
+func (entries *themeArchiveEntries) validateDocuments(readMember func(string, int) ([]byte, error)) error {
+	for _, name := range [...]string{archiveReadmeFile, archiveLicenseFile} {
+		if _, exists := entries.members[name]; !exists {
+			continue
+		}
+		data, err := readMember(name, themepack.MaxFileSize)
+		if err != nil {
+			return err
+		}
+		if err = theme.ValidateArchiveText(data); err != nil {
+			return fmt.Errorf("invalid data archive document %q: %w", name, err)
 		}
 	}
 	return nil

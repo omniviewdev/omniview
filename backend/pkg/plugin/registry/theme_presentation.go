@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	maxThemeImageBytes  = 512 << 10
-	themeImageWidth     = 1280
-	maxThemeImageHeight = 2400
+	maxThemePresentationBytes = 2 << 20
+	maxThemeImageBytes        = 512 << 10
+	themeImageWidth           = 1280
+	maxThemeImageHeight       = 2400
 )
 
 var themeSlug = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
@@ -30,7 +31,7 @@ var themeSlug = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
 var ErrMarketplaceThemeUnsupported = errors.New("marketplace theme does not support this platform")
 
 // ErrMarketplaceThemeImageInvalid reports that the registry did not return an admissible PNG.
-var ErrMarketplaceThemeImageInvalid = errors.New("The theme preview image could not be verified.")
+var ErrMarketplaceThemeImageInvalid = errors.New("The theme preview image could not be verified.") //nolint:revive,staticcheck // Safe verification message displayed verbatim in the gallery.
 
 // ThemeSummary contains the facets of the compatible theme release in the catalog.
 type ThemeSummary struct {
@@ -96,7 +97,7 @@ func readRegistry[T any](ctx context.Context, client *http.Client, endpoint stri
 		return result, &regclient.APIError{StatusCode: resp.StatusCode, Message: http.StatusText(resp.StatusCode)}
 	}
 	reader := &io.LimitedReader{R: resp.Body, N: limit + 1}
-	if err := json.NewDecoder(reader).Decode(&result); err != nil {
+	if err = json.NewDecoder(reader).Decode(&result); err != nil {
 		return result, fmt.Errorf("decode registry response: %w", err)
 	}
 	if reader.N == 0 {
@@ -152,9 +153,9 @@ func (c *Client) GetThemePresentation(ctx context.Context, pluginID, version, so
 		ThemePresentation
 		ArtifactChecksum string `json:"artifact_checksum"`
 	}
-	result, err := readRegistry[*themeRelease](ctx, client, endpoint, 2<<20)
+	result, err := readRegistry[*themeRelease](ctx, client, endpoint, maxThemePresentationBytes)
 	if regclient.IsNotFound(err) {
-		return nil, nil // Registries that predate theme presentation have no gallery endpoint.
+		return nil, nil //nolint:nilnil // Older registries have no gallery endpoint; the binding returns null without error.
 	}
 	if err != nil || result.Data == nil {
 		return nil, themeHTTPError(err)

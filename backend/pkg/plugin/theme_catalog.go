@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/settings"
@@ -18,6 +19,11 @@ import (
 const (
 	userThemeOwnerID    = "user"
 	userThemeCatalogKey = "\x00user" // Distinct from every installable plugin ID, including "user".
+
+	themeModeSystem   = "system"
+	themeSchemeDark   = "dark"
+	themeSchemeLight  = "light"
+	themeContrastHigh = "high"
 )
 
 // ThemeFamiliesSnapshot pairs the running families with the revision used to
@@ -78,7 +84,7 @@ type ThemeMaterialPolicy struct {
 func (pm *pluginManager) ThemeAppearance(id string) ThemeMaterialPolicy {
 	switch id {
 	case "high-contrast-dark", "high-contrast-light":
-		return ThemeMaterialPolicy{Contrast: "high"}
+		return ThemeMaterialPolicy{Contrast: themeContrastHigh, Material: "", Pending: false}
 	}
 	pm.recordsMu.RLock()
 	defer pm.recordsMu.RUnlock()
@@ -88,9 +94,9 @@ func (pm *pluginManager) ThemeAppearance(id string) ThemeMaterialPolicy {
 		if accepted.parent != nil && accepted.variant.Paint.Material == "" {
 			material = accepted.parent.Material
 		}
-		return ThemeMaterialPolicy{Contrast: accepted.variant.Contrast, Material: material}
+		return ThemeMaterialPolicy{Contrast: accepted.variant.Contrast, Material: material, Pending: false}
 	}
-	return ThemeMaterialPolicy{Pending: current.variant != nil}
+	return ThemeMaterialPolicy{Contrast: "", Material: "", Pending: current.variant != nil}
 }
 
 // ConfirmThemeAppearance validates the effective paint for a committed slot.
@@ -142,7 +148,7 @@ func (pm *pluginManager) themeChoiceAllowedLocked(configured, effective, scheme 
 	if current == base && base.variant != nil && (scheme == "" || scheme == base.variant.Paint.Scheme) {
 		// An admitted exact choice at this revision can only be superseded by
 		// its high-contrast sibling. A new revision can change the exact scheme.
-		if !highContrast || variant == nil || variant.Contrast != "high" || base.variant.Contrast == "high" {
+		if !highContrast || variant == nil || variant.Contrast != themeContrastHigh || base.variant.Contrast == themeContrastHigh {
 			return false
 		}
 	}
@@ -156,30 +162,33 @@ func (pm *pluginManager) themeChoiceAllowedLocked(configured, effective, scheme 
 	if known := builtinThemeScheme(configured); known != "" && (scheme == "" || scheme == known) {
 		return false
 	}
-	return (effective == "void" && scheme != "light") || (effective == "light" && scheme != "dark")
+	return (effective == "void" && scheme != themeSchemeLight) || (effective == themeSchemeLight && scheme != themeSchemeDark)
 }
 
 func builtinThemeScheme(id string) string {
 	switch id {
-	case "light", "solarized-light", "high-contrast-light":
-		return "light"
-	case "void", "dark", "obsidian", "carbon", "solarized-dark", "high-contrast-dark":
-		return "dark"
+	case themeSchemeLight, "solarized-light", "high-contrast-light":
+		return themeSchemeLight
+	case "void", themeSchemeDark, "obsidian", "carbon", "solarized-dark", "high-contrast-dark":
+		return themeSchemeDark
 	default:
 		return ""
 	}
 }
 
-func (pm *pluginManager) themeCandidatesLocked(id string) (current, accepted themeCandidate) {
-	if owner := pm.themeOwners[themeOwnerFromID(id)]; owner != nil {
-		current, accepted = owner.candidates[id], owner.accepted[id]
-		if current.variant != nil && current.variant.Paint.ThemeParent != "" {
-			current.parent = pm.themeParentLocked(current.variant).variant
-		}
-		if accepted.variant != nil && accepted.variant.Paint.ThemeParent != "" &&
-			accepted.parent != pm.themeParentLocked(accepted.variant).variant {
-			accepted = themeCandidate{}
-		}
+func (pm *pluginManager) themeCandidatesLocked(id string) (themeCandidate, themeCandidate) {
+	var absent themeCandidate
+	owner := pm.themeOwners[themeOwnerFromID(id)]
+	if owner == nil {
+		return absent, absent
+	}
+	current, accepted := owner.candidates[id], owner.accepted[id]
+	if current.variant != nil && current.variant.Paint.ThemeParent != "" {
+		current.parent = pm.themeParentLocked(current.variant).variant
+	}
+	if accepted.variant != nil && accepted.variant.Paint.ThemeParent != "" &&
+		accepted.parent != pm.themeParentLocked(accepted.variant).variant {
+		accepted = absent
 	}
 	return current, accepted
 }
@@ -204,7 +213,8 @@ func (pm *pluginManager) themeParentLocked(variant *themepack.VariantPolicy) the
 			}
 		}
 	}
-	return themeCandidate{}
+	var absent themeCandidate
+	return absent
 }
 
 func themeOwnerFromID(id string) string {
@@ -233,8 +243,9 @@ func themeOwnerFromID(id string) string {
 func (pm *pluginManager) ListThemeFamilies() ThemeFamiliesSnapshot {
 	pm.recordsMu.RLock()
 	snapshot := ThemeFamiliesSnapshot{
-		Revision: pm.themeCatalogRevision,
-		Owners:   make([]ThemeFamilyOwner, 0, len(pm.themeOwners)),
+		Revision:     pm.themeCatalogRevision,
+		Owners:       make([]ThemeFamilyOwner, 0, len(pm.themeOwners)),
+		LastSelected: nil,
 	}
 	for id, owner := range pm.themeOwners {
 		out := themeFamilyOwnerSnapshot(id, owner, len(owner.families), len(owner.candidates))
@@ -263,7 +274,7 @@ func (pm *pluginManager) ListThemeFamilies() ThemeFamiliesSnapshot {
 
 func themeFamilyOwnerSnapshot(id string, owner *runningThemeOwner, families, candidates int) ThemeFamilyOwner {
 	out := ThemeFamilyOwner{
-		OwnerID: id, Revision: owner.revision, Lifetime: owner.lifetime,
+		OwnerID: id, OwnerKind: "", Revision: owner.revision, Lifetime: owner.lifetime,
 		Families:         make([]json.RawMessage, 0, families),
 		VariantLifetimes: make(map[string]string, candidates),
 		LastAccepted:     []AcceptedThemeFamily{},
@@ -292,7 +303,7 @@ func (pm *pluginManager) appendThemeFamily(out *ThemeFamilyOwner, family *themep
 		if !exists {
 			index = len(out.LastAccepted)
 			earlier[accepted.family] = index
-			out.LastAccepted = append(out.LastAccepted, AcceptedThemeFamily{Family: accepted.family.JSON})
+			out.LastAccepted = append(out.LastAccepted, AcceptedThemeFamily{Family: accepted.family.JSON, Variants: nil})
 		}
 		out.LastAccepted[index].Variants = append(out.LastAccepted[index].Variants, accepted.variant.VariantID)
 	}
@@ -321,45 +332,56 @@ func (pm *pluginManager) commitThemeFamiliesLocked(id string, families []themepa
 	if len(families) == 0 {
 		delete(pm.themeOwners, id)
 	} else {
-		next = &runningThemeOwner{
-			families: families, candidates: make(map[string]themeCandidate), revision: revision, lifetime: revision,
-		}
-		if previous != nil {
-			next.lifetime, next.accepted = previous.lifetime, previous.accepted
-		}
-		for i := range families {
-			family := &families[i]
-			for j := range family.Variants {
-				variant := &family.Variants[j]
-				candidate := themeCandidate{family: family, variant: variant, lifetime: revision}
-				if previous != nil {
-					if prior := previous.candidates[variant.ID]; prior.variant != nil {
-						candidate.lifetime = prior.lifetime
-					}
-				}
-				next.candidates[variant.ID] = candidate
-			}
-		}
+		next = runningThemeOwnerFor(families, previous, revision)
 		if pm.themeOwners == nil {
 			pm.themeOwners = make(map[string]*runningThemeOwner)
 		}
 		pm.themeOwners[id] = next
 	}
 	pm.themeCatalogRevision = revision
+	pm.retireMissingThemeVariantsLocked(previous, next)
+	return true
+}
+
+func runningThemeOwnerFor(families []themepack.Family, previous *runningThemeOwner, revision string) *runningThemeOwner {
+	next := &runningThemeOwner{
+		families: families, candidates: make(map[string]themeCandidate), accepted: nil,
+		revision: revision, lifetime: revision, reported: nil,
+	}
+	var oldCandidates map[string]themeCandidate
 	if previous != nil {
-		for variantID := range previous.candidates {
-			if next != nil {
-				if next.candidates[variantID].variant != nil {
-					continue
-				}
-				delete(next.accepted, variantID)
+		next.lifetime, next.accepted = previous.lifetime, previous.accepted
+		oldCandidates = previous.candidates
+	}
+	for i := range families {
+		family := &families[i]
+		for j := range family.Variants {
+			variant := &family.Variants[j]
+			lifetime := revision
+			if prior := oldCandidates[variant.ID]; prior.variant != nil {
+				lifetime = prior.lifetime
 			}
-			if !pm.themeWatchesClosed {
-				pm.invalidateCompiledThemeCacheLocked(variantID)
-			}
+			next.candidates[variant.ID] = themeCandidate{family: family, variant: variant, lifetime: lifetime, parent: nil}
 		}
 	}
-	return true
+	return next
+}
+
+func (pm *pluginManager) retireMissingThemeVariantsLocked(previous, next *runningThemeOwner) {
+	if previous == nil {
+		return
+	}
+	for variantID := range previous.candidates {
+		if next != nil && next.candidates[variantID].variant != nil {
+			continue
+		}
+		if next != nil {
+			delete(next.accepted, variantID)
+		}
+		if !pm.themeWatchesClosed {
+			pm.invalidateCompiledThemeCacheLocked(variantID)
+		}
+	}
 }
 
 func (pm *pluginManager) publishRunningThemesLocked(id string, families []themepack.Family, newInstallation bool) bool {

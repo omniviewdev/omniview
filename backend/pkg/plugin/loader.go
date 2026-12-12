@@ -56,8 +56,8 @@ const pluginStartTimeout = 15 * time.Second
 
 // LoadPluginOptions configures how a plugin is loaded.
 type LoadPluginOptions struct {
-	DevMode         bool
-	DevModePath     string
+	DevMode         bool                           `json:"DevMode"`
+	DevModePath     string                         `json:"DevModePath"`
 	ExistingState   *plugintypes.PluginStateRecord `json:"-"` // Host inventory only; a binding caller cannot issue an install receipt.
 	archive         *archiveRecovery
 	archiveRestore  bool
@@ -340,7 +340,8 @@ func newLoadRecord(id string, metadata config.PluginMeta, opts *LoadPluginOption
 	if opts != nil && opts.DevMode {
 		record.DevMode = true
 		record.DevPath = opts.DevModePath
-		record.ArchiveProvenance = plugintypes.ArchiveProvenance{}
+		var unverified plugintypes.ArchiveProvenance
+		record.ArchiveProvenance = unverified
 	}
 	return record
 }

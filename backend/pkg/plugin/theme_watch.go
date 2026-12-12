@@ -33,7 +33,9 @@ func (pm *pluginManager) readInitialThemes(id, source string, meta config.Plugin
 	var pack themepack.Pack
 	var watch *linkedThemeWatch
 	if linked {
-		watch = &linkedThemeWatch{meta: meta, source: source, stop: make(chan struct{})}
+		watch = &linkedThemeWatch{
+			meta: meta, source: source, files: themepack.LinkedFiles{}, stop: make(chan struct{}), rejection: "",
+		}
 		pack, err = watch.files.Load(root, meta)
 	} else {
 		pack, err = themepack.LoadRoot(root, meta, false)

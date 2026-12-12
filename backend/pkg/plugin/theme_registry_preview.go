@@ -101,7 +101,8 @@ func themePreviewDownloadError(err error) error {
 func registryThemeFamilies(ctx context.Context, archive, digest, pluginID, version string) ([]json.RawMessage, error) {
 	// Observe the same archive envelope used by installation, but never
 	// extract directories, register an owner, or enter an install transaction.
-	entries := themeArchiveEntries{visuals: true}
+	var entries themeArchiveEntries
+	entries.visuals = true
 	members := make(map[string][]byte)
 	err := readVerifiedPluginArchive(archive, digest, maxRegistryThemeArchive, func(compressed io.Reader) error {
 		return readRegistryThemeMembers(ctx, compressed, &entries, members)
@@ -120,7 +121,7 @@ func registryThemeFamilies(ctx context.Context, archive, digest, pluginID, versi
 	if meta.ID != pluginID || meta.Version != version || !themepack.IsDataOnly(*meta) {
 		return nil, errors.New("expected the selected data-only theme release")
 	}
-	if err := meta.Validate(); err != nil {
+	if err = meta.Validate(); err != nil {
 		return nil, err
 	}
 	readMember := func(name string, limit int) ([]byte, error) {
@@ -136,7 +137,7 @@ func registryThemeFamilies(ctx context.Context, archive, digest, pluginID, versi
 	if err != nil {
 		return nil, err
 	}
-	if err := entries.validate(*meta, pack.Families, readMember); err != nil {
+	if err = entries.validate(*meta, pack.Families, readMember); err != nil {
 		return nil, err
 	}
 	families := make([]json.RawMessage, 0, len(pack.Documents))
@@ -155,31 +156,33 @@ func readRegistryThemeMembers(ctx context.Context, compressed io.Reader, entries
 	uncompressed := &io.LimitedReader{R: gzipReader, N: maxRegistryThemeArchive + 1}
 	tarReader := tar.NewReader(uncompressed)
 	for {
-		if err := ctx.Err(); err != nil {
+		if err = ctx.Err(); err != nil {
 			return err
 		}
-		header, err := tarReader.Next()
-		if errors.Is(err, io.EOF) {
-			break
+		header, nextErr := tarReader.Next()
+		if errors.Is(nextErr, io.EOF) {
+			return checkRegistryThemePadding(uncompressed)
 		}
-		if err != nil {
-			return err
+		if nextErr != nil {
+			return nextErr
 		}
 		entries.observe(header)
 		if entries.err != nil {
 			return entries.err
 		}
-		name := strings.TrimPrefix(header.Name, "./")
 		if header.Typeflag != tar.TypeReg {
 			continue
 		}
 		data := make([]byte, header.Size)
-		if _, err := io.ReadFull(tarReader, data); err != nil {
+		if _, err = io.ReadFull(tarReader, data); err != nil {
 			return err
 		}
-		members[name] = data
+		members[strings.TrimPrefix(header.Name, "./")] = data
 	}
-	// Verify the gzip trailer and allow tar record padding, not a second payload.
+}
+
+// Verify the gzip trailer and allow tar record padding, not a second payload.
+func checkRegistryThemePadding(uncompressed *io.LimitedReader) error {
 	var padding [4096]byte
 	for {
 		n, err := uncompressed.Read(padding[:])

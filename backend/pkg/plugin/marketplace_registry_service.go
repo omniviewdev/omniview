@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"errors"
+	"net/http"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	"github.com/omniviewdev/omniview/internal/keycustody"
@@ -18,7 +19,10 @@ type MarketplaceRegistryService struct {
 }
 
 func NewMarketplaceRegistryService(manager Manager, authorize func(context.Context) bool) *MarketplaceRegistryService {
-	pm := manager.(*pluginManager)
+	pm, ok := manager.(*pluginManager)
+	if !ok {
+		panic("private registries require the host plugin manager")
+	}
 	set := newMarketplaceRegistrySet(pm, keycustody.NewRegistryTokenStore())
 	pm.marketplaceRegistries = set
 	return &MarketplaceRegistryService{set: set, authorize: authorize}
@@ -31,7 +35,7 @@ type MarketplaceRegistryList struct {
 
 func (s *MarketplaceRegistryService) permitted(ctx context.Context) error {
 	if !s.authorize(ctx) {
-		return errors.New("Only the local Omniview window can access private registries.")
+		return errors.New("Only the local Omniview window can access private registries.") //nolint:revive,staticcheck // Shown directly to the caller.
 	}
 	return ctx.Err()
 }
@@ -121,13 +125,13 @@ func marketplaceRegistryReadError(err error) error {
 	var response *regclient.APIError
 	if errors.As(err, &response) {
 		switch response.StatusCode {
-		case 401, 403:
-			return errors.New("The registry denied access. Check its token in Settings.")
-		case 404:
-			return errors.New("The registry did not find this package.")
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return errors.New("The registry denied access. Check its token in Settings.") //nolint:revive,staticcheck // Safe registry guidance displayed verbatim.
+		case http.StatusNotFound:
+			return errors.New("The registry did not find this package.") //nolint:revive,staticcheck // Safe registry guidance displayed verbatim.
 		}
 	}
-	return errors.New("The registry request failed. Check the registry URL and try again.")
+	return errors.New("The registry request failed. Check the registry URL and try again.") //nolint:revive,staticcheck // Safe registry guidance displayed verbatim.
 }
 
 func (s *MarketplaceRegistryService) ListRegistryPlugins(ctx context.Context, source string) ([]registry.AvailablePlugin, error) {

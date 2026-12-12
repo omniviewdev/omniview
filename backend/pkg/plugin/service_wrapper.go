@@ -33,7 +33,7 @@ func (s *ServiceWrapper) allowLocalInstall(ctx context.Context) bool {
 	return s.localAccess(ctx) || (s.AuthorizeLocalInstall != nil && s.AuthorizeLocalInstall(ctx))
 }
 
-var errLocalInstallOnly = errors.New("Installing from this computer requires a local Omniview window or loopback tool.")
+var errLocalInstallOnly = errors.New("Installing from this computer requires a local Omniview window or loopback tool.") //nolint:revive,staticcheck // Shown as a complete instruction to the caller.
 
 type inventoryAudience struct{ local bool }
 
@@ -119,9 +119,10 @@ func (s *ServiceWrapper) GetPlugin(ctx context.Context, id string) (plugintypes.
 }
 func (s *ServiceWrapper) ListPlugins(ctx context.Context) []plugintypes.PluginInfo {
 	infos := s.Mgr.ListPlugins()
-	if !s.localAccess(ctx) {
+	audience := inventoryAudience{local: s.localAccess(ctx)}
+	if !audience.local {
 		for i := range infos {
-			infos[i], _ = (inventoryAudience{}).info(infos[i], nil)
+			infos[i], _ = audience.info(infos[i], nil)
 		}
 	}
 	return infos

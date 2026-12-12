@@ -27,13 +27,17 @@ import (
 const (
 	compiledThemeCacheFile   = "theme-paint-cache.json"
 	compiledThemeReceiptFile = "theme-paint-cache.admitted"
+	fixedThemePaintMode      = "fixed"
 
 	// Allow a complete kit palette plus the family budget of plugin roles.
 	maxCompiledThemeCacheBytes   = 384 << 10
 	maxCompiledThemeReceiptBytes = 1024
 )
 
-var errStaleThemePaint = errors.New("theme selection or catalog revision is no longer current")
+var (
+	errStaleThemePaint        = errors.New("theme selection or catalog revision is no longer current")
+	errCompiledThemeCacheMiss = errors.New("no current admitted theme paint")
+)
 
 // CompiledThemeCache is selected first-paint data, never CSS or an authority to
 // register a theme. Plugin color role keys use owner.role.
@@ -89,10 +93,8 @@ type compiledThemeFiles struct {
 	paint, receipt string
 }
 
-var compiledThemeModes = [...]string{"fixed", "dark", "light", "dark-high", "light-high"}
-
 func paintFiles(mode string) compiledThemeFiles {
-	if mode == "fixed" {
+	if mode == fixedThemePaintMode {
 		return compiledThemeFiles{compiledThemeCacheFile, compiledThemeReceiptFile}
 	}
 	return compiledThemeFiles{"theme-paint-cache-" + mode + ".json", "theme-paint-cache-" + mode + ".admitted"}
@@ -102,9 +104,9 @@ func paintMode(selection settings.ThemeSelection) string {
 	switch selection.Scheme {
 	case "":
 		if !selection.HighContrast {
-			return "fixed"
+			return fixedThemePaintMode
 		}
-	case "light", "dark":
+	case themeSchemeLight, themeSchemeDark:
 		if selection.HighContrast {
 			return selection.Scheme + "-high"
 		}
@@ -159,7 +161,7 @@ func (s *ThemeService) DropCompiledCache(ctx context.Context, themeID, revision 
 // LastSelected is only a fallback scheme hint. It cannot admit paint or a variant.
 func (s *CompiledThemeStore) LastSelected() *ThemeLastSelected {
 	receipt, err := readCompiledThemeReceipt(s.manager.stateRoot, compiledThemeReceiptFile)
-	if err != nil || receipt == nil || (receipt.Scheme != "light" && receipt.Scheme != "dark") {
+	if err != nil || (receipt.Scheme != themeSchemeLight && receipt.Scheme != themeSchemeDark) {
 		return nil
 	}
 	id := receipt.selectionID()
@@ -186,42 +188,46 @@ type compiledThemeSource struct {
 }
 
 func (pm *pluginManager) compiledThemeSourceLocked(owner string, family *themepack.Family) compiledThemeSource {
-	if owner == userThemeCatalogKey {
-		return compiledThemeSource{owner: owner, family: family}
+	var source compiledThemeSource
+	if owner != userThemeCatalogKey {
+		record := pm.themePluginRecordLocked(owner)
+		if record == nil {
+			return source
+		}
+		source.record, source.metadata = record, record.Metadata
+		source.installed, source.devPath = record.InstalledAt, record.DevPath
 	}
-	if record := pm.themePluginRecordLocked(owner); record != nil {
-		return compiledThemeSource{owner: owner, family: family, record: record, metadata: record.Metadata,
-			installed: record.InstalledAt, devPath: record.DevPath}
-	}
-	return compiledThemeSource{}
+	source.owner, source.family = owner, family
+	return source
 }
 
 func (pm *pluginManager) compiledThemeTicketLocked(id string) compiledThemeTicket {
+	var absent compiledThemeTicket
 	if pm.themeWatchesClosed {
-		return compiledThemeTicket{}
+		return absent
 	}
 	current, accepted := pm.themeCandidatesLocked(id)
 	if current.variant == nil {
-		return compiledThemeTicket{}
+		return absent
 	}
 	source := pm.compiledThemeSourceLocked(themeOwnerFromID(id), current.family)
 	if source.family == nil {
-		return compiledThemeTicket{}
+		return absent
 	}
-	ticket := compiledThemeTicket{current: current, accepted: current == accepted, source: source}
+	var parentSource compiledThemeSource
 	if parentID := current.variant.Paint.ThemeParent; parentID != "" {
 		parent := pm.themeParentLocked(current.variant)
 		if parent.variant == nil {
-			return compiledThemeTicket{}
+			return absent
 		}
-		ticket.parent = pm.compiledThemeSourceLocked(themeOwnerFromID(parentID), parent.family)
+		parentSource = pm.compiledThemeSourceLocked(themeOwnerFromID(parentID), parent.family)
 	}
-	return ticket
+	return compiledThemeTicket{current: current, accepted: current == accepted, source: source, parent: parentSource}
 }
 
 func (source compiledThemeSource) same(other compiledThemeSource) bool {
 	return source.family == other.family && source.record == other.record &&
-		source.installed == other.installed && source.devPath == other.devPath
+		source.installed.Equal(other.installed) && source.devPath == other.devPath
 }
 
 func (ticket compiledThemeTicket) stillCurrent(pm *pluginManager, id string) bool {
@@ -349,46 +355,70 @@ func (p CompiledThemeCache) matches(expected CompiledThemeCache) bool {
 }
 
 func (s *CompiledThemeStore) get(selection settings.ThemeSelection) (*CompiledThemeCache, error) {
+	paint, err := s.lookup(selection)
+	if errors.Is(err, errCompiledThemeCacheMiss) {
+		return nil, nil //nolint:nilnil // The window and boot document treat missing or untrusted paint as an optional cache miss.
+	}
+	return paint, err
+}
+
+func (s *CompiledThemeStore) lookup(selection settings.ThemeSelection) (*CompiledThemeCache, error) {
 	mode := paintMode(selection)
 	if mode == "" || themeOwnerFromID(selection.ID) == "" || !s.matches(selection) {
-		return nil, nil
+		return nil, errCompiledThemeCacheMiss
 	}
 	pm := s.manager
 	files := paintFiles(mode)
 	receipt, err := readCompiledThemeReceipt(pm.stateRoot, files.receipt)
-	if err != nil || receipt == nil || receipt.Digest == ([sha256.Size]byte{}) || receipt.selectionID() != selection.ID {
+	if err != nil {
 		return nil, err
+	}
+	if receipt.Digest == ([sha256.Size]byte{}) || receipt.selectionID() != selection.ID {
+		return nil, errCompiledThemeCacheMiss
 	}
 	id := receipt.ThemeID
 	pm.recordsMu.RLock()
 	ticket := pm.compiledThemeTicketLocked(id)
 	if ticket.current.variant == nil || !pm.matchesThemeChoiceLocked(selection.ID, id, selection.Scheme, selection.HighContrast) {
 		pm.recordsMu.RUnlock()
-		return nil, nil
+		return nil, errCompiledThemeCacheMiss
 	}
 	pm.recordsMu.RUnlock()
 
-	data, err := readCompiledThemeFile(pm.stateRoot, files.paint, maxCompiledThemeCacheBytes)
-	if err != nil || data == nil || sha256.Sum256(data) != receipt.Digest {
+	record, err := readCompiledThemeRecord(pm.stateRoot, files.paint, receipt)
+	if err != nil {
 		return nil, err
 	}
-	var record compiledThemeRecord
-	if json.Unmarshal(data, &record, json.RejectUnknownMembers(true)) != nil || record.Paint.ThemeID != id ||
-		(receipt.Scheme != "" && receipt.Scheme != record.Paint.Scheme) || receipt.ParentID != ticket.current.variant.Paint.ThemeParent {
-		return nil, nil
+	if receipt.ParentID != ticket.current.variant.Paint.ThemeParent {
+		return nil, errCompiledThemeCacheMiss
 	}
-
 	key, err := ticket.key(pm, mode)
 	if err != nil || record.Key != key || !record.Paint.matches(ticket.paint()) || !ticket.matchesSource(pm) {
-		return nil, nil
+		return nil, errCompiledThemeCacheMiss
 	}
 
 	pm.recordsMu.RLock()
 	defer pm.recordsMu.RUnlock()
 	if !ticket.stillCurrent(pm, id) || !pm.matchesThemeChoiceLocked(selection.ID, id, selection.Scheme, selection.HighContrast) || !s.matches(selection) {
-		return nil, nil
+		return nil, errCompiledThemeCacheMiss
 	}
 	return &record.Paint, nil
+}
+
+func readCompiledThemeRecord(state *appstate.ScopedRoot, name string, receipt compiledThemeReceipt) (*compiledThemeRecord, error) {
+	data, err := readCompiledThemeFile(state, name, maxCompiledThemeCacheBytes)
+	if err != nil {
+		return nil, err
+	}
+	if data == nil || sha256.Sum256(data) != receipt.Digest {
+		return nil, errCompiledThemeCacheMiss
+	}
+	var record compiledThemeRecord
+	if json.Unmarshal(data, &record, json.RejectUnknownMembers(true)) != nil || record.Paint.ThemeID != receipt.ThemeID ||
+		(receipt.Scheme != "" && receipt.Scheme != record.Paint.Scheme) {
+		return nil, errCompiledThemeCacheMiss
+	}
+	return &record, nil
 }
 
 func (s *CompiledThemeStore) set(ctx context.Context, id, revision string, selection settings.ThemeSelection, colors map[string]string) error {
@@ -419,18 +449,7 @@ func (s *CompiledThemeStore) set(ctx context.Context, id, revision string, selec
 		return err
 	}
 
-	data, err := json.Marshal(compiledThemeRecord{Key: key, Paint: paint})
-	if err != nil {
-		return err
-	}
-	if len(data) > maxCompiledThemeCacheBytes {
-		return fmt.Errorf("compiled theme cache exceeds %d bytes", maxCompiledThemeCacheBytes)
-	}
-	message := compiledThemeReceipt{ThemeID: id, ParentID: ticket.current.variant.Paint.ThemeParent, Scheme: paint.Scheme, Digest: sha256.Sum256(data)}
-	if id != selection.ID {
-		message.Selection = selection.ID
-	}
-	receipt, err := json.Marshal(message)
+	data, receipt, err := marshalCompiledThemeRecord(compiledThemeRecord{Key: key, Paint: paint}, selection.ID, ticket.current.variant.Paint.ThemeParent)
 	if err != nil {
 		return err
 	}
@@ -465,6 +484,24 @@ func (s *CompiledThemeStore) set(ctx context.Context, id, revision string, selec
 	return syncUninstallDirectory(pm.stateRoot, ".")
 }
 
+func marshalCompiledThemeRecord(record compiledThemeRecord, selectionID, parentID string) ([]byte, []byte, error) {
+	data, err := json.Marshal(record)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(data) > maxCompiledThemeCacheBytes {
+		return nil, nil, fmt.Errorf("compiled theme cache exceeds %d bytes", maxCompiledThemeCacheBytes)
+	}
+	if selectionID == record.Paint.ThemeID {
+		selectionID = ""
+	}
+	receipt, err := json.Marshal(compiledThemeReceipt{
+		ThemeID: record.Paint.ThemeID, ParentID: parentID, Selection: selectionID,
+		Scheme: record.Paint.Scheme, Digest: sha256.Sum256(data),
+	})
+	return data, receipt, err
+}
+
 func (s *CompiledThemeStore) drop(ctx context.Context, id, revision string, selection settings.ThemeSelection) error {
 	mode := paintMode(selection)
 	pm := s.manager
@@ -478,34 +515,35 @@ func (s *CompiledThemeStore) drop(ctx context.Context, id, revision string, sele
 		return errStaleThemePaint
 	}
 	files := paintFiles(mode)
-	return removeCompiledThemeRecord(pm.stateRoot, files, mode == "fixed" && themeOwnerFromID(selection.ID) != "")
+	return removeCompiledThemeRecord(pm.stateRoot, files, mode == fixedThemePaintMode && themeOwnerFromID(selection.ID) != "")
 }
 
 // The caller holds recordsMu. Remove a retired variant's paint even if its
 // owner still has other variants or no renderer observed the retirement.
 func (pm *pluginManager) invalidateCompiledThemeCacheLocked(id string) {
-	for _, mode := range compiledThemeModes {
+	for _, mode := range [...]string{fixedThemePaintMode, themeSchemeDark, themeSchemeLight, "dark-high", "light-high"} {
 		files := paintFiles(mode)
 		receipt, err := readCompiledThemeReceipt(pm.stateRoot, files.receipt)
-		if err == nil && receipt != nil && (receipt.ThemeID == id || receipt.ParentID == id) {
-			err = removeCompiledThemeRecord(pm.stateRoot, files, mode == "fixed")
+		if err == nil && (receipt.ThemeID == id || receipt.ParentID == id) {
+			err = removeCompiledThemeRecord(pm.stateRoot, files, mode == fixedThemePaintMode)
 		}
-		if err != nil {
+		if err != nil && !errors.Is(err, errCompiledThemeCacheMiss) {
 			pm.logger.Warnw(pm.ctx, "could not invalidate retired theme paint", "error", err)
 		}
 	}
 }
 
-func readCompiledThemeReceipt(state *appstate.ScopedRoot, name string) (*compiledThemeReceipt, error) {
+func readCompiledThemeReceipt(state *appstate.ScopedRoot, name string) (compiledThemeReceipt, error) {
+	var absent compiledThemeReceipt
 	data, err := readCompiledThemeFile(state, name, maxCompiledThemeReceiptBytes)
-	if err != nil || data == nil {
-		return nil, err
+	if err != nil {
+		return absent, err
 	}
 	var receipt compiledThemeReceipt
-	if json.Unmarshal(data, &receipt, json.RejectUnknownMembers(true)) != nil {
-		return nil, nil
+	if data == nil || json.Unmarshal(data, &receipt, json.RejectUnknownMembers(true)) != nil {
+		return absent, errCompiledThemeCacheMiss
 	}
-	return &receipt, nil
+	return receipt, nil
 }
 
 func readCompiledThemeFile(state *appstate.ScopedRoot, name string, limit int64) ([]byte, error) {
@@ -544,12 +582,12 @@ func readCompiledThemeFile(state *appstate.ScopedRoot, name string, limit int64)
 }
 
 func privateCompiledThemeFile(info fs.FileInfo, limit int64) bool {
-	return info.Mode().IsRegular() && info.Size() <= limit && (runtime.GOOS == "windows" || info.Mode().Perm()&0o077 == 0)
+	return info.Mode().IsRegular() && info.Size() <= limit && (runtime.GOOS == goosWindows || info.Mode().Perm()&0o077 == 0)
 }
 
 func stageCompiledThemeFile(state *appstate.ScopedRoot, name string, data []byte) (string, error) {
 	stage := name + "." + uuid.NewString() + ".tmp"
-	file, err := state.OpenFile(stage, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	file, err := state.OpenFile(stage, os.O_WRONLY|os.O_CREATE|os.O_EXCL, privateProfileFileMode)
 	if err != nil {
 		return "", err
 	}
@@ -570,23 +608,8 @@ func removeCompiledThemeRecord(state *appstate.ScopedRoot, files compiledThemeFi
 	// Keeping the old digest would let a retired paint file become eligible
 	// again if a linked author restored the exact earlier family bytes.
 	if rememberScheme {
-		receipt, err := readCompiledThemeReceipt(state, files.receipt)
-		if err == nil && receipt != nil && receipt.Digest != ([sha256.Size]byte{}) {
-			receipt.Digest = [sha256.Size]byte{}
-			var data []byte
-			var stage string
-			data, err = json.Marshal(receipt)
-			if err == nil {
-				stage, err = stageCompiledThemeFile(state, files.receipt, data)
-			}
-			if err == nil {
-				err = state.Rename(stage, files.receipt)
-				_ = state.Remove(stage)
-			}
-			removed = err == nil
-		}
-		errs = err
-		rememberScheme = err == nil
+		removed, errs = clearCompiledThemeDigest(state, files.receipt)
+		rememberScheme = errs == nil
 	}
 	for _, name := range [...]string{files.receipt, files.paint} {
 		if rememberScheme && name == files.receipt {
@@ -603,4 +626,28 @@ func removeCompiledThemeRecord(state *appstate.ScopedRoot, files compiledThemeFi
 		errs = errors.Join(errs, syncUninstallDirectory(state, "."))
 	}
 	return errs
+}
+
+func clearCompiledThemeDigest(state *appstate.ScopedRoot, name string) (bool, error) {
+	receipt, err := readCompiledThemeReceipt(state, name)
+	if errors.Is(err, errCompiledThemeCacheMiss) {
+		return false, nil
+	}
+	if err != nil || receipt.Digest == ([sha256.Size]byte{}) {
+		return false, err
+	}
+	receipt.Digest = [sha256.Size]byte{}
+	data, err := json.Marshal(receipt)
+	if err != nil {
+		return false, err
+	}
+	stage, err := stageCompiledThemeFile(state, name, data)
+	if err != nil {
+		return false, err
+	}
+	if err = state.Rename(stage, name); err != nil {
+		_ = state.Remove(stage)
+		return false, err
+	}
+	return true, nil
 }

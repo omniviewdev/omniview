@@ -130,7 +130,8 @@ func NewClient(baseURL string) *Client {
 // NewPrivateClient configures a registry's own verification key and reads its
 // token only when sending a direct API request. Redirects never receive it.
 func NewPrivateClient(baseURL, key string, readToken func(context.Context) (string, error)) *Client {
-	c := &Client{readToken: readToken}
+	c := new(Client)
+	c.readToken = readToken
 	c.configureLocked(baseURL, key)
 	return c
 }
@@ -208,9 +209,9 @@ func (c *Client) marketplaceSnapshot() (*regclient.Client, string, bool) {
 	return c.inner, c.source, c.invalidKey
 }
 
-// SourceSnapshot returns the URL and the opaque stamp of one verification policy.
-func (c *Client) SourceSnapshot() (source, baseURL string) {
-	_, baseURL, source = c.httpSnapshot()
+// SourceSnapshot returns the opaque verification stamp and API URL from one snapshot.
+func (c *Client) SourceSnapshot() (string, string) {
+	_, baseURL, source := c.httpSnapshot()
 	return source, baseURL
 }
 
@@ -231,7 +232,8 @@ func newRegistryClient(baseURL string, verificationKey ed25519.PublicKey, owner 
 		Timeout:   30 * time.Second, // Preserve the registry client's default.
 		Transport: &compatibilityTransport{base: base, next: http.DefaultTransport, owner: owner},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
+			const maxRedirects = 10 // Match net/http's default redirect policy.
+			if len(via) >= maxRedirects {
 				return errors.New("stopped after 10 redirects")
 			}
 			// A previous CDN URL can carry a signature in its query.
@@ -442,12 +444,13 @@ func catalogQuery() url.Values {
 
 // fetchAllPlugins walks through all pages and decodes the marketplace's theme summary extension.
 func (c *Client) fetchAllPlugins(ctx context.Context, query url.Values) ([]AvailablePlugin, error) {
+	const maxCatalogPageBytes = 16 << 20
 	client, base, _ := c.httpSnapshot()
 	nightly := c.HostReleaseChannel() == "nightly"
 	var all []AvailablePlugin
 	for page := 1; ; page++ {
 		query.Set("page", strconv.Itoa(page))
-		result, err := readRegistry[[]catalogListing](ctx, client, base+"/v1/plugins?"+query.Encode(), 16<<20)
+		result, err := readRegistry[[]catalogListing](ctx, client, base+"/v1/plugins?"+query.Encode(), maxCatalogPageBytes)
 		if err != nil {
 			c.warn(ctx, "registry list page failed", "page", page, "errorClass", telemetryutil.ErrorClass(err))
 			return nil, fmt.Errorf("listing plugins (page %d): %w", page, err)
@@ -766,7 +769,7 @@ func (c *Client) downloadPluginFromSource(ctx context.Context, pluginID, version
 	if invalidKey {
 		return "", "", ErrInvalidMarketplaceKey
 	}
-	artifact := &artifactRequest{digest: sha256.New(), maxBytes: maxBytes}
+	artifact := &artifactRequest{url: "", digest: sha256.New(), maxBytes: maxBytes}
 	ctx = context.WithValue(ctx, artifactRequestKey{}, artifact)
 	path, err = inner.DownloadPlugin(ctx, pluginID, version)
 	if err != nil {

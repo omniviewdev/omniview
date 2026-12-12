@@ -64,8 +64,9 @@ func TestCompiledThemeBootKeepsFixedAndSystemPaintSeparate(t *testing.T) {
 	dark := settings.ThemeSelection{ID: themeID, Scheme: "dark"}
 	light := settings.ThemeSelection{ID: dayID, Scheme: "light"}
 	high := settings.ThemeSelection{ID: themeID, Scheme: "dark", HighContrast: true}
+	// Read the current request; a bound value receiver would capture the initial mode.
 	store := NewCompiledThemeStore(pm, func(selection settings.ThemeSelection) bool {
-		return request.MatchesThemeSelection(selection)
+		return settings.AppearanceRequest.MatchesThemeSelection(request, selection)
 	})
 	family := strings.Replace(themeFamily("#81A1C1"), `}]}`, `},{"id":"day","name":"Day","scheme":"light","extends":"builtin:light"}]}`, 1)
 	_, err := pm.InstallPluginFromPath(themeArchive(t, "1.0.0", family))
@@ -146,9 +147,9 @@ func TestCompiledThemeCacheRejectsForgedPaint(t *testing.T) {
 	writeCacheTestReceipt(t, pm, payload)
 	assertCompiledThemeCacheMiss(t, store)
 
-	oversize := append(original, bytes.Repeat([]byte{' '}, maxCompiledThemeCacheBytes)...)
-	require.NoError(t, pm.stateRoot.WriteFile(compiledThemeCacheFile, oversize, 0o600))
-	writeCacheTestReceipt(t, pm, oversize)
+	original = append(original, bytes.Repeat([]byte{' '}, maxCompiledThemeCacheBytes)...)
+	require.NoError(t, pm.stateRoot.WriteFile(compiledThemeCacheFile, original, 0o600))
+	writeCacheTestReceipt(t, pm, original)
 	assertCompiledThemeCacheMiss(t, store)
 }
 

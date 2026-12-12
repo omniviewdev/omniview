@@ -15,28 +15,34 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
 	"github.com/omniviewdev/omniview/internal/appstate"
-	"github.com/omniviewdev/omniview/internal/themecontract"
+	theme "github.com/omniviewdev/omniview/internal/themecontract"
 	"github.com/omniviewdev/omniview/internal/themepack"
 )
 
 const (
-	userThemeDirectory = "themes"
-	userThemeSuffix    = ".theme.json"
-	maxUserThemes      = 32
-	maxUserThemeFiles  = 256
+	userThemeDirectory     = "themes"
+	userThemeSuffix        = ".theme.json"
+	maxUserThemes          = 32
+	maxUserThemeFiles      = 256
+	maxUserThemeNameBytes  = utf8.UTFMax * 80
+	privateProfileFileMode = 0o600
+	userThemeDirectoryMode = 0o700
 )
 
+//nolint:revive,staticcheck // These binding errors return stable codes followed by complete user-facing sentences.
 var (
 	errUserThemeConflict = errors.New("user_theme_conflict: The theme changed. Reopen it before saving.")
 	errUserThemeNotFound = errors.New("user_theme_not_found: The theme does not exist.")
 	errUserThemeStorage  = errors.New("user_theme_storage: Could not access the theme folder.")
 	errUserThemeLimit    = errors.New("user_theme_limit: The theme folder holds too many files.")
-	errUserThemeInvalid  = errors.New("user_theme_invalid")
 )
+
+var errUserThemeInvalid = errors.New("user_theme_invalid")
 
 // UserThemeRecord is an editable author document and its opaque write precondition.
 // The revision belongs to this host session, not to the portable file.
@@ -71,16 +77,17 @@ func NewUserThemeStore(manager Manager) (*UserThemeStore, error) {
 	if !ok {
 		panic("user themes require the host plugin manager")
 	}
-	s := &UserThemeStore{manager: pm}
+	s := &UserThemeStore{manager: pm, mu: sync.Mutex{}, entries: nil}
 	return s, s.withFiles(context.Background(), nil)
 }
 
 // Get reads the current editable family, including files copied into the profile.
-func (s *UserThemeStore) Get(id string) (record UserThemeRecord, err error) {
+func (s *UserThemeStore) Get(id string) (UserThemeRecord, error) {
 	if err := validateUserFamilyID(id); err != nil {
 		return UserThemeRecord{}, err
 	}
-	err = s.withFiles(context.Background(), func(*os.Root) error {
+	var record UserThemeRecord
+	err := s.withFiles(context.Background(), func(*os.Root) error {
 		entry, ok := s.entries[id]
 		if !ok {
 			return errUserThemeNotFound
@@ -91,8 +98,9 @@ func (s *UserThemeStore) Get(id string) (record UserThemeRecord, err error) {
 	return record, err
 }
 
-func (s *UserThemeStore) list(ctx context.Context) (records []UserThemeRecord, err error) {
-	err = s.withFiles(ctx, func(*os.Root) error {
+func (s *UserThemeStore) list(ctx context.Context) ([]UserThemeRecord, error) {
+	var records []UserThemeRecord
+	err := s.withFiles(ctx, func(*os.Root) error {
 		records = make([]UserThemeRecord, 0, len(s.entries))
 		for _, id := range slices.Sorted(maps.Keys(s.entries)) {
 			records = append(records, s.entries[id].record(id))
@@ -102,15 +110,16 @@ func (s *UserThemeStore) list(ctx context.Context) (records []UserThemeRecord, e
 	return records, err
 }
 
-func (s *UserThemeStore) save(ctx context.Context, familyJSON, revision string) (record UserThemeRecord, err error) {
+func (s *UserThemeStore) save(ctx context.Context, familyJSON, revision string) (UserThemeRecord, error) {
 	if len(familyJSON) > themepack.MaxFileSize {
-		return UserThemeRecord{}, fmt.Errorf("%w: Theme family exceeds %d bytes.", errUserThemeInvalid, themepack.MaxFileSize)
+		return UserThemeRecord{}, fmt.Errorf("%w: Theme family exceeds %d bytes.", errUserThemeInvalid, themepack.MaxFileSize) //nolint:revive,staticcheck // The binding returns a stable code followed by user-facing copy.
 	}
 	id, document, parseErr := themepack.ParseUserFamily([]byte(familyJSON))
 	if parseErr != nil {
 		return UserThemeRecord{}, fmt.Errorf("%w: %w", errUserThemeInvalid, parseErr)
 	}
-	err = s.withFiles(ctx, func(root *os.Root) error {
+	var record UserThemeRecord
+	err := s.withFiles(ctx, func(root *os.Root) error {
 		prior := s.entries[id]
 		if prior.revision != revision {
 			return errUserThemeConflict
@@ -129,14 +138,15 @@ func (s *UserThemeStore) save(ctx context.Context, familyJSON, revision string) 
 	return record, err
 }
 
-func (s *UserThemeStore) rename(ctx context.Context, id, name, revision string) (record UserThemeRecord, err error) {
+func (s *UserThemeStore) rename(ctx context.Context, id, name, revision string) (UserThemeRecord, error) {
 	if err := validateUserFamilyID(id); err != nil {
 		return UserThemeRecord{}, err
 	}
-	if len(name) > 4*80 {
-		return UserThemeRecord{}, fmt.Errorf("%w: Use a name no longer than 80 characters.", errUserThemeInvalid)
+	if len(name) > maxUserThemeNameBytes {
+		return UserThemeRecord{}, fmt.Errorf("%w: Use a name no longer than 80 characters.", errUserThemeInvalid) //nolint:revive,staticcheck // The binding returns a stable code followed by user-facing copy.
 	}
-	err = s.withFiles(ctx, func(root *os.Root) error {
+	var record UserThemeRecord
+	err := s.withFiles(ctx, func(root *os.Root) error {
 		prior, updateErr := s.editable(id, revision)
 		if updateErr != nil {
 			return updateErr
@@ -196,7 +206,7 @@ func (s *UserThemeStore) delete(ctx context.Context, id, revision string) error 
 
 func validateUserFamilyID(id string) error {
 	if !theme.ValidUserFamilyID(id) {
-		return fmt.Errorf("%w: Invalid theme family ID.", errUserThemeInvalid)
+		return fmt.Errorf("%w: Invalid theme family ID.", errUserThemeInvalid) //nolint:revive,staticcheck // The binding returns a stable code followed by user-facing copy.
 	}
 	return nil
 }
@@ -218,7 +228,7 @@ func (e userThemeEntry) matches(root *os.Root) bool {
 func (s *UserThemeStore) write(ctx context.Context, root *os.Root, id string, doc themepack.Family, prior userThemeEntry) (UserThemeRecord, error) {
 	revision := uuid.NewString()
 	stage := ".theme-" + revision + ".tmp"
-	f, err := root.OpenFile(stage, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := root.OpenFile(stage, os.O_WRONLY|os.O_CREATE|os.O_EXCL, privateProfileFileMode)
 	if err != nil {
 		return UserThemeRecord{}, errUserThemeStorage
 	}
@@ -352,7 +362,7 @@ func openUserThemeDirectory(state *appstate.ScopedRoot, create bool) (*os.Root, 
 	defer profile.Close()
 	info, err := profile.Lstat(userThemeDirectory)
 	if create && errors.Is(err, fs.ErrNotExist) {
-		err = profile.Mkdir(userThemeDirectory, 0o700)
+		err = profile.Mkdir(userThemeDirectory, userThemeDirectoryMode)
 		if err == nil {
 			if err = syncUserThemeDirectory(profile); err != nil {
 				return nil, err
@@ -402,7 +412,7 @@ func readUserThemeFile(root *os.Root, name string) ([]byte, fs.FileInfo, error) 
 }
 
 func syncUserThemeDirectory(root *os.Root) error {
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == goosWindows {
 		return nil
 	}
 	dir, err := root.Open(".")
