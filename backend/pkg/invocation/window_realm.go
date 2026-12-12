@@ -414,10 +414,15 @@ func (r *WindowRealm) sweep() {
 	r.concurrently(len(gone), func(i int) { r.announce(gone[i].key, gone[i].scope) })
 }
 
-// refusalKey carries, in the context of a window refused for lack of a slot, the error the boundary answers with.
+// refusalKey carries a retryable transport refusal to the invocation boundary.
 type refusalKey struct{}
 
 func (r *WindowRealm) Context(ctx context.Context) context.Context {
+	// A marked browser call must not inherit a native fallback or the scope
+	// of an older socket while waiting to reopen resources on its own socket.
+	if client, _ := ctx.Value(pageKey{}).(string); client != "" {
+		return NewAuthenticatedWindows(r).Context(ctx)
+	}
 	window, _ := ctx.Value(application.WindowKey).(application.Window)
 	scope, err := r.AdmitWindow(window)
 	return windowContext(ctx, scope, err)
@@ -429,9 +434,12 @@ func windowContext(ctx context.Context, scope *Scope, err error) context.Context
 	}
 	// A missing, closed, or over-limit window must not retain another realm's grant.
 	ctx = context.WithValue(ctx, principalKey{}, Principal{owner: "", origin: "", generation: ""})
-	if errors.Is(err, ErrWindowLimit) {
-		// The boundary then answers RESOURCE_LIMIT, not the denial of a caller with no host-issued invocation.
+	switch {
+	case errors.Is(err, ErrWindowLimit):
 		ctx = context.WithValue(ctx, refusalKey{}, err)
+	case errors.Is(err, ErrBrowserWindowPending):
+		pending := apperror.WrapWithDetail(err, apperror.TypeConnectionFailed, http.StatusServiceUnavailable, "Window unavailable", "The browser window is reconnecting.")
+		ctx = context.WithValue(ctx, refusalKey{}, pending)
 	}
 	return ctx
 }

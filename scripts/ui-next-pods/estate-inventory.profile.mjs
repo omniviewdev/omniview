@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { checkListener, command, summarizeGateReads, until, WAIT } from './estate-inventory.lib.mjs';
 
 const SECONDS = 5;
+const READY_MS = 1500;
 const QUIET_MS = 1500;
 const POST_GC_AT_MS = 6000;
 const MAX_START_SKEW_MS = 500;
@@ -29,10 +30,8 @@ async function endpoints(host) {
   return resolved;
 }
 
-async function get(endpoint, route, signal) {
-  const response = await fetch(new URL(route, endpoint.url), {
-    redirect: 'error', signal: AbortSignal.any([AbortSignal.timeout(WAIT), ...(signal ? [signal] : [])]),
-  });
+async function get(endpoint, route, signal = AbortSignal.timeout(WAIT)) {
+  const response = await fetch(new URL(route, endpoint.url), { redirect: 'error', signal });
   assert(response.ok, `${endpoint.name} pprof ${route} HTTP ${response.status}`);
   return Buffer.from(await response.arrayBuffer());
 }
@@ -129,32 +128,44 @@ async function reportMemory(dumps, label, env) {
   }
 }
 
-async function timedCapture(processes, { kind, label, home, workload }) {
+export async function timedCapture(processes, { kind, label, home, workload }) {
   const abort = new AbortController();
+  const captureSignal = AbortSignal.any([abort.signal, AbortSignal.timeout(WAIT)]);
+  const requestedAt = performance.now();
+  // net/http/pprof starts recording before its timer. No successful recording
+  // on these direct connections can stop before dispatch plus the duration.
+  const recordingCutoff = requestedAt + SECONDS * 1000;
   const jobs = processes.map(async (endpoint) => {
     const file = path.join(home, `${endpoint.name}-${label}.${kind}`);
-    const bytes = await get(endpoint, `${kind}?seconds=${SECONDS}`, abort.signal);
-    const ended = performance.now();
+    const bytes = await get(endpoint, `${kind}?seconds=${SECONDS}`, captureSignal);
+    const receivedAt = performance.now();
+    assert(receivedAt >= recordingCutoff, `${endpoint.name} ${kind} ended before the requested duration`);
     await writeFile(file, bytes, { mode: 0o600 });
-    return { endpoint, file, ended };
+    return { endpoint, file, receivedAt };
   });
   const captures = Promise.all(jobs);
+  // A handler waiting in pprof.sleep is recording, not starting or flushing.
+  const handler = kind === 'trace' ? 'Trace' : 'Profile';
+  const recordingStack = new RegExp(`net/http/pprof\\.sleep\\+[^\\n]+\\n[^\\n]*\\bnet/http/pprof\\.${handler}\\+`);
+  const polls = processes.map((endpoint) => until(async (signal) => {
+    const stacks = await get(endpoint, 'goroutine?debug=1', signal);
+    return recordingStack.test(stacks);
+  }, `${endpoint.name} recording ${kind}`, READY_MS, abort.signal));
   try {
-    // Both actual runtime handlers must be on-stack before browser activity.
-    const activeStack = `net/http/pprof.${kind === 'trace' ? 'Trace' : 'Profile'}`;
-    const ready = until(async () => (await Promise.all(processes.map(async (endpoint) => {
-      const stacks = await get(endpoint, 'goroutine?debug=1');
-      return stacks.includes(activeStack);
-    }))).every(Boolean), `both active ${kind} handlers`, 1500);
-    const first = await Promise.race([ready.then(() => true), captures.then(() => false)]);
+    const first = await Promise.race([Promise.all(polls).then(() => true), captures.then(() => false)]);
     assert(first, `${kind} exited before the workload`);
     const began = performance.now();
     const [captured, observed] = await Promise.all([captures, workload?.(began)]);
-    return { captured, ...observed, began, ended: Math.min(...captured.map(({ ended }) => ended)) };
+    const transportEnded = Math.max(...captured.map(({ receivedAt }) => receivedAt));
+    return { captured, ...observed, requestedAt, began, recordingCutoff, transportEnded };
   } finally {
     abort.abort();
-    await Promise.allSettled(jobs);
+    await Promise.allSettled([...jobs, ...polls]);
   }
+}
+
+export function completedInRecording({ at, done, status }, started, recordingCutoff) {
+  return status === 200 && at >= started && done <= recordingCutoff;
 }
 
 export async function profileTrial({ kind, disabled, pageSize, host, home, gates, start, prepareSearch, coldPath, inventoryPath, diskSnapshot }) {
@@ -171,22 +182,21 @@ export async function profileTrial({ kind, disabled, pageSize, host, home, gates
       return { started, dumps };
     },
   });
-  const { started, began, ended } = active;
+  const { started, began, recordingCutoff } = active;
   assert(started >= began && started - began <= MAX_START_SKEW_MS, `${label} StartConnection missed the profile start bracket`);
-  assert(ended - started >= SECONDS * 1000 - MAX_START_SKEW_MS, `${label} StartConnection fell too late in the shared capture`);
-  const inWindow = ({ at }, startAt, endAt) => at >= startAt && at <= endAt;
+  assert(recordingCutoff - started >= SECONDS * 1000 - MAX_START_SKEW_MS, `${label} StartConnection fell too late in the shared recording`);
   if (!disabled) {
-    const anchor = gate.requests.find((event) => coldPath(event.pathname) && event.limit > 0 && !event.watch && event.status === 200 &&
-      inWindow(event, started, ended) && event.done <= ended);
+    const anchor = gate.requests.find((event) => coldPath(event.pathname) && event.limit > 0 && !event.watch &&
+      completedInRecording(event, started, recordingCutoff));
     assert(anchor, `${kind} did not overlap a completed cold inventory List on both processes`);
     pageSize = anchor.limit;
   }
   assert(pageSize > 0, 'Missing the enabled capture’s observed inventory page size');
-  const matchedPages = () => gate.requests.filter(({ pathname, watch, limit }) =>
-    !watch && limit === pageSize && inventoryPath(pathname));
-  const matched = matchedPages().filter((event) => inWindow(event, started, ended));
-  const completed = matched.filter((event) => event.status === 200 && event.done <= ended);
-  console.log(`${kind} ${label}: ${SECONDS}s capture; StartConnection ${Math.round(started - began)} ms after both handlers observed, ${Math.round(ended - started)} ms to first capture response. ${completed.length}/${matched.length} reviewed-shape Lists completed (limit=${pageSize}).`);
+  const matchedPage = ({ pathname, watch, limit }) => !watch && limit === pageSize && inventoryPath(pathname);
+  const matched = gate.requests.filter((event) => matchedPage(event) && event.at >= started && event.at <= recordingCutoff);
+  const completed = matched.filter((event) => completedInRecording(event, started, recordingCutoff));
+  const bodyAges = active.captured.map(({ receivedAt }) => Math.round(receivedAt - started));
+  console.log(`${kind} ${label}: ${SECONDS}s capture; StartConnection ${Math.round(started - began)} ms after both handlers observed, at least ${Math.round(recordingCutoff - started)} ms of shared recording remained. Bodies received ${bodyAges.join('/')} ms after start (host/plugin). ${completed.length}/${matched.length} reviewed-shape Lists completed before the recording cutoff (limit=${pageSize}).`);
 
   let postGC = [];
   if (kind === 'profile') {
@@ -198,10 +208,7 @@ export async function profileTrial({ kind, disabled, pageSize, host, home, gates
     await reportProcessMemory(processes, host, `${label} +${POST_GC_AT_MS} ms`, diskSnapshot);
   }
 
-  if (disabled) {
-    assert.equal(gate.requests.filter((event) => coldPath(event.pathname)).length, 0, 'Opt-out performed a cold inventory read');
-    assert.equal(matchedPages().length, 0, 'Opt-out performed a reviewed-shape inventory read');
-  } else if (active.dumps) {
+  if (!disabled && active.dumps) {
     const lastRead = Math.max(...completed.map(({ done }) => done));
     const overlapped = active.dumps.every(({ sampledAt }) => sampledAt <= lastRead);
     console.log(`Overview-triggered snapshots started ${overlapped ? 'before' : 'after'} the last observed reviewed-shape page completed.`);
@@ -230,7 +237,8 @@ export async function profileTrial({ kind, disabled, pageSize, host, home, gates
     kind, home, label: idleLabel,
     workload: kind === 'trace' ? async () => ({ dumps: await snapshots(processes, home, idleLabel) }) : undefined,
   });
-  const idleReads = summarizeGateReads(gates, idle.began, idle.ended, { allowSourceHealth: true });
+  // For absence claims, cover both recordings and their transport envelope.
+  const idleReads = summarizeGateReads(gates, idle.requestedAt, idle.transportEnded, { allowSourceHealth: true });
   assert(!idleReads.unexpected, `${kind} ${idleLabel} control observed unexpected upstream GETs: ${idleReads.unexpected}`);
   console.log(`${kind} ${idleLabel}: ${SECONDS}s no-input control on the ranking surface; no resource reads; ${idleReads.sourceProbes} source liveness probe(s).`);
 
@@ -239,11 +247,18 @@ export async function profileTrial({ kind, disabled, pageSize, host, home, gates
   if (kind === 'profile') {
     // Same open palette and live connections as idle; only the input changes.
     ranking = await timedCapture(processes, { kind, home, label: rankingLabel, workload });
-    assert(ranking.started - ranking.began <= MAX_START_SKEW_MS && ranking.finished <= ranking.ended,
-      `${rankingLabel} did not complete in the shared capture`);
-    const reads = summarizeGateReads(gates, ranking.began, ranking.ended, { allowSourceHealth: true });
+    assert(ranking.started >= ranking.began && ranking.started - ranking.began <= MAX_START_SKEW_MS &&
+      ranking.finished <= ranking.recordingCutoff, `${rankingLabel} did not complete in the shared recording`);
+    const reads = summarizeGateReads(gates, ranking.requestedAt, ranking.transportEnded, { allowSourceHealth: true });
     assert(!reads.unexpected, `${rankingLabel} observed unexpected upstream GETs: ${reads.unexpected}`);
     console.log(`${kind} ${rankingLabel}: ${ranking.count} settled browser searches in ${Math.round(ranking.finished - ranking.started)} ms of ${SECONDS}s captures; no resource reads; ${reads.sourceProbes} source liveness probe(s). CPU samples are process-wide.`);
+  }
+
+  if (disabled) {
+    for (const { requests } of gates) {
+      assert(!requests.some((event) => coldPath(event.pathname)), 'Opt-out performed a cold inventory read');
+      assert(!requests.some(matchedPage), 'Opt-out performed a reviewed-shape inventory read');
+    }
   }
 
   await decode({ kind, label, ...active, host, home });

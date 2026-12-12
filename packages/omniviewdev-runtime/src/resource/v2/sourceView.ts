@@ -1,5 +1,7 @@
 import { replaceEqualDeep } from '@tanstack/react-query';
 import { Events } from '@wailsio/runtime';
+import { parseAppError } from '../../errors/parseAppError';
+import { onEventsReconnect } from '../../eventsReconnect';
 import { classifyFrontendError, recordFrontendSpan } from '../../telemetry/frontendSpans';
 import { CloseSourceView, OpenSourceView, RefreshSourceView, SyncSourceView } from './client';
 import { CollectionRootSource } from './extensionRoot';
@@ -60,6 +62,8 @@ const now = (): number => typeof performance !== 'undefined' && typeof performan
   : Date.now();
 
 const emptyMembers: ReadonlyMap<string, HostRecord> = new Map();
+// A replacement can wait for the old socket's realm slot to retire.
+const reopenDelays = [100, 200, 400, 800, 1600];
 const openViews = new Set<SourceViewClient>();
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', () => {
@@ -79,9 +83,7 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
     recordSync('snapshot', 'initial', openStart, error);
     throw openSourceDenial(error) ?? error;
   }
-  let roots = opened.mode === 'snapshotAndUpdates' && connection
-    ? new CollectionRootSource(pluginID, connection, opened.viewId, targetId, provider, authority, resourceType)
-    : undefined;
+  let roots: CollectionRootSource | undefined;
   let witnessedGeneration: string | undefined;
   /** The synchronization in flight: a snapshot, resync or reset ends at the next snapshotEnd. */
   let pending: { mode: 'snapshot' | 'resync' | 'reset'; reason: SyncReason; start: number; attempt?: number } | undefined =
@@ -125,6 +127,10 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
   let attempts: number[] = [];
   const listeners = new Set<() => void>();
   let membershipFailure: SourceMembershipFailure | undefined;
+  let unsubscribe: (() => void) | undefined;
+  let reconnectVersion = 0;
+  let recovery: Promise<void> | undefined;
+  let wakeRetry: (() => void) | undefined;
 
   function notify(immediate: boolean) {
     // A view nobody listens to (a released one that lingers keeps following its source) has nothing to deliver and schedules nothing: whoever subscribes next reads the snapshot it finds, and every reader does so when it subscribes.
@@ -212,7 +218,7 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
   }
 
   function resync(reason: SyncReason = 'sequence_gap') {
-    if (closed || failed) return;
+    if (closed || failed || !unsubscribe) return;
     staging = undefined;
     awaitingGeneration = true;
     witnessedGeneration = undefined;
@@ -232,7 +238,9 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
     beginSync('resync', reason, attempts.length);
     const sync = pending;
     void SyncSourceView(pluginID, opened.viewId).catch(error => {
-      if (pending === sync) fail('Could not synchronize this source view.', error);
+      if (pending !== sync) return;
+      if (parseAppError(error).code === 'NOT_FOUND') void reopen().catch(() => {});
+      else fail('Could not synchronize this source view.', error);
     });
   }
 
@@ -304,7 +312,7 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
   }
 
   function accept(event: NativeSourceViewEvent) {
-    if (closed || failed || event.viewId !== opened.viewId) return;
+    if (closed || failed || !unsubscribe || event.viewId !== opened.viewId) return;
     // Reset is a control event: overflow can discard events preceding it.
     if (event.kind === 'reset') {
       staging = undefined;
@@ -380,9 +388,95 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
     }
   }
 
-  const unsubscribe = Events.On(opened.topic, event => accept(event.data as NativeSourceViewEvent));
+  function listen(view: HostSourceViewOpened) {
+    opened = view;
+    roots = view.mode === 'snapshotAndUpdates' && connection
+      ? new CollectionRootSource(pluginID, connection, view.viewId, targetId, provider, authority, resourceType)
+      : undefined;
+    unsubscribe = Events.On(view.topic, event => accept(event.data as NativeSourceViewEvent));
+  }
+
+  function closeNative(view: HostSourceViewOpened) {
+    void CloseSourceView(pluginID, view.viewId).catch(() => {});
+  }
+
+  function stopView() {
+    if (!unsubscribe) return;
+    unsubscribe();
+    unsubscribe = undefined;
+    roots?.publish();
+    roots = undefined;
+    closeNative(opened);
+  }
+
+  function resetForReopen() {
+    stopView();
+    if (staging) releaseAbsent(snapshot.records);
+    staging = undefined;
+    generation = rejectedGeneration = witnessedGeneration = undefined;
+    awaitingGeneration = true;
+    failed = false;
+    attempts = [];
+    beginSync('reset', 'reconnect');
+    update({ viewGeneration: undefined, status: { state: 'snapshotting', mode: opened.mode, count: unknownSourceCount } }, 'reset');
+  }
+
+  async function recoverLatest() {
+    while (!closed) {
+      const version = reconnectVersion;
+      for (let attempt = 0; !closed && version === reconnectVersion; attempt++) {
+        let replacement: HostSourceViewOpened | undefined;
+        try {
+          // The replacement must admit the original read, not adopt an old handle.
+          replacement = await OpenSourceView(pluginID, request);
+          if (closed || version !== reconnectVersion) {
+            closeNative(replacement);
+            break;
+          }
+          listen(replacement);
+          await SyncSourceView(pluginID, replacement.viewId);
+          if (version === reconnectVersion) return;
+          break;
+        } catch (error) {
+          if (closed || version !== reconnectVersion) break;
+          const code = parseAppError(error).code;
+          const delay = reopenDelays[attempt];
+          if (delay === undefined || (code !== 'RESOURCE_LIMIT' && code !== 'UNAVAILABLE' && !(replacement && code === 'NOT_FOUND'))) {
+            stopView();
+            fail('Could not reopen this source view.', error);
+            throw error;
+          }
+          endSync(error);
+          if (replacement) resetForReopen();
+          else beginSync('reset', 'reconnect');
+          // The runtime targets ES2020, which does not have Promise.withResolvers.
+          await new Promise<void>((resolve) => {
+            const wake = () => {
+              clearTimeout(timer);
+              wakeRetry = undefined;
+              resolve();
+            };
+            const timer = setTimeout(wake, delay);
+            wakeRetry = wake;
+          });
+        }
+      }
+    }
+  }
+
+  function reopen(supersede = false) {
+    if (closed) return Promise.resolve();
+    if (recovery && !supersede) return recovery;
+    reconnectVersion++;
+    resetForReopen();
+    wakeRetry?.();
+    return recovery ??= recoverLatest().finally(() => { recovery = undefined; });
+  }
+
+  listen(opened);
+  const stopReconnect = onEventsReconnect(() => { void reopen(true).catch(() => {}); });
   const client: SourceViewClient = {
-    mode: opened.mode,
+    get mode() { return opened.mode; },
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     getSnapshot() {
       writable = undefined;
@@ -396,14 +490,18 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
       return snapshot.records.size;
     },
     async refresh() {
+      if (recovery || !unsubscribe || snapshot.status?.state === 'closed') return reopen();
+      const view = opened;
       const wasFailed = failed;
       witnessedGeneration = undefined;
       roots?.publish();
       failed = false;
       attempts = [];
       try {
-        await RefreshSourceView(pluginID, opened.viewId);
+        await RefreshSourceView(pluginID, view.viewId);
       } catch (error) {
+        if (closed || view !== opened || recovery) return recovery;
+        if (parseAppError(error).code === 'NOT_FOUND') return reopen();
         failed = wasFailed;
         throw error;
       }
@@ -411,25 +509,31 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
     close() {
       if (closed) return;
       closed = true;
-      roots?.publish();
+      stopReconnect();
+      wakeRetry?.();
       pending = undefined;
       openViews.delete(client);
-      unsubscribe();
+      stopView();
       if (frame !== undefined && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
       clearTimeout(timer);
       clearTimeout(intervalTimer);
       listeners.clear();
       releaseHeld();
-      void CloseSourceView(pluginID, opened.viewId).catch(() => {});
     },
   };
   openViews.add(client);
   try {
     await SyncSourceView(pluginID, opened.viewId);
   } catch (error) {
-    endSync(error);
-    client.close();
-    throw error;
+    try {
+      if (reconnectVersion !== 0) await recovery;
+      else if (parseAppError(error).code === 'NOT_FOUND') await reopen();
+      else throw error;
+    } catch (cause) {
+      endSync(cause);
+      client.close();
+      throw cause;
+    }
   }
   return client;
 }

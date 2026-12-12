@@ -18,7 +18,9 @@ Five fresh-process pairs with 20,000 offered identities, eight routes, 256 catal
 
 Matched five-second real host/plugin CPU profiles spanned connection startup. Enabled produced 38 inventory-shaped Lists; disabled produced zero. Host/plugin sampled CPU was 1,290/1,250 ms enabled, 760/660 ms disabled, and 20/0 ms in enabled idle. Both post-GC heaps and execution traces were captured. Load averages differed (15.96/12.96); one pair is not an isolated CPU overhead estimate. Profiles were discarded after inspection.
 
+These historical profile measurements predate the tighter API gate and recording-overlap check. Do not compare them directly with new captures.
+
 ## Dev tools
 
-- `scripts/ui-next-pods/estate-inventory.check.mjs <host-bin> <plugin-archive>` runs the cold disabled/enabled browser control. Append `--profiles-only` for matched host and plugin captures. It uses private temporary profiles and a read-only API gate.
+- `node scripts/ui-next-pods/estate-inventory.check.mjs <host-bin> <plugin-archive>` runs the cold disabled/enabled browser control. Append `--profiles-only` for matched host and plugin captures. It uses private temporary profiles and a read-only API gate.
 - `BenchmarkHostEstateInventoryCold` measures acquisition and retention. Use `-benchtime=1x -benchmem -cpu=4`. `BenchmarkHostEstateInventoryDuringScan` measures foreground latency during publication. Use fresh processes for off/on peak RSS and alternate trial order.

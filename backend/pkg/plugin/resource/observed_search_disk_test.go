@@ -250,6 +250,88 @@ func TestObservedDiskExactGetRejectsReplacementDisableAndExpiry(t *testing.T) {
 	})
 }
 
+func TestObservedDiskExactReplacementFencesContinuation(t *testing.T) {
+	synctest.Test(t, testObservedDiskExactReplacementFencesContinuation)
+}
+
+func testObservedDiskExactReplacementFencesContinuation(t *testing.T) {
+	t.Helper()
+	ctrl, _, provider, target := sourceTestFixture(t)
+	configureColdObservedSearch(t, ctrl)
+	owner := invocation.NewScope(invocation.TrustedUI)
+	service := NewObservedResourceSearch(ctrl, owner)
+	old := sourceTestRecord(target.Target, "cart", "initial-instance")
+	replacement := sourceTestRecord(target.Target, "cart", "replacement-instance")
+	exact := ObservedResourceScope{ID: "cart"}
+	run := inventoryProofStart(t, ctrl, owner, target, 1)
+	defer run.Close()
+	provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		page := observedEvidencePage(old)
+		page.NextCursor = new("stale")
+		return page, nil
+	}
+	first, _ := inventoryProofRead(t, run, ctrl, owner, target, nil)
+	hits := searchObserved(t, service, "cart", exact).Hits
+	require.Len(t, hits, 1)
+	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+		require.Equal(t, old.Reference, req.Reference)
+		return replacement, nil
+	}
+	_, err := service.ResolveObservedResource(t.Context(), hits[0].Handle)
+	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
+	require.Empty(t, searchObserved(t, service, "cart", exact).Hits)
+
+	peer := sourceTestRecord(target.Target, "other-cart", "unrelated")
+	provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		page := observedEvidencePage(old, peer)
+		page.NextCursor = new("replacement")
+		return page, nil
+	}
+	stale, admission := inventoryProofRead(t, run, ctrl, owner, target, first.NextCursor)
+	require.Equal(t, inventoryPageAdmission{Admitted: 1, Omitted: 1}, admission)
+	require.Empty(t, searchObserved(t, service, "cart", exact).Hits)
+	require.Len(t, searchObserved(t, service, "other-cart", ObservedResourceScope{ID: "other-cart"}).Hits, 1)
+	synctest.Wait()
+
+	provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		return observedEvidencePage(replacement), nil
+	}
+	_, admission = inventoryProofRead(t, run, ctrl, owner, target, stale.NextCursor)
+	require.Equal(t, inventoryPageAdmission{Admitted: 1}, admission, "the marker fences only the superseded incarnation")
+	current := searchObserved(t, service, "cart", exact).Hits
+	require.Len(t, current, 1)
+	require.NotEqual(t, hits[0].Handle, current[0].Handle)
+	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+		require.Equal(t, replacement.Reference, req.Reference)
+		return replacement, nil
+	}
+	resolved, err := service.ResolveObservedResource(t.Context(), current[0].Handle)
+	require.NoError(t, err)
+	require.Equal(t, replacement.Reference, resolved.Reference)
+}
+
+func TestObservedDiskGetCatalogMissIsNotAbsence(t *testing.T) {
+	ctrl, _, provider, target := sourceTestFixture(t)
+	configureColdObservedSearch(t, ctrl)
+	owner := invocation.NewScope(invocation.TrustedUI)
+	service := NewObservedResourceSearch(ctrl, owner)
+	record := sourceTestRecord(target.Target, "cart", "instance")
+	observeDiskRecords(t, ctrl, provider, owner, target, 1, record)
+	exact := ObservedResourceScope{ID: "cart"}
+	hits := searchObserved(t, service, "cart", exact).Hits
+	require.Len(t, hits, 1)
+	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		return resourcev2.Catalog{}, resourcev2.NewError(scopeCodeNotFound, "The route catalog is not available.")
+	}
+	provider.GetFunc = func(context.Context, resourcev2.GetRequest) (resourcev2.Record, error) {
+		t.Error("missing catalog must not dispatch Get")
+		return record, nil
+	}
+	_, err := service.ResolveObservedResource(t.Context(), hits[0].Handle)
+	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
+	require.Equal(t, hits, searchObserved(t, service, "cart", exact).Hits, "a catalog error cannot contradict a retained positive proof")
+}
+
 func observedDiskRankFixture(t *testing.T, target ResolvedTarget, id string, first byte) resourcev2.Record {
 	t.Helper()
 	const rankAttempts = 1024
@@ -391,12 +473,24 @@ func TestObservedDiskDelayedMissPreservesNewerExactEvidence(t *testing.T) {
 				observeDiskRecords(t, ctrl, provider, owner, target, 1, old)
 				observed := searchObserved(t, service, "cart", ObservedResourceScope{ID: "cart"})
 				require.Len(t, observed.Hits, 1)
+				var fresh *inventorySearchRun
+				var cursor *string
 				provider.GetFunc = func(context.Context, resourcev2.GetRequest) (resourcev2.Record, error) {
-					observeDiskRecords(t, ctrl, provider, owner, target, 1, next)
+					fresh = inventoryProofStart(t, ctrl, owner, target, 1)
+					provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+						page := observedEvidencePage(next)
+						page.NextCursor = new("fresh-continuation")
+						return page, nil
+					}
+					page, admitted := inventoryProofRead(t, fresh, ctrl, owner, target, nil)
+					require.Equal(t, inventoryPageAdmission{Admitted: 1}, admitted)
+					cursor = page.NextCursor
 					return resourcev2.Record{}, resourcev2.NewError("NOT_FOUND", "The selected instance was missing.")
 				}
 				_, err := service.ResolveObservedResource(t.Context(), observed.Hits[0].Handle)
 				require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
+				require.NotNil(t, fresh, "the read reached the provider")
+				defer fresh.Close()
 				synctest.Wait()
 				current := searchObserved(t, service, "cart", ObservedResourceScope{ID: "cart"})
 				require.Len(t, current.Hits, 1, "late exact miss cannot retire newer verified evidence")
@@ -408,6 +502,11 @@ func TestObservedDiskDelayedMissPreservesNewerExactEvidence(t *testing.T) {
 				resolved, err := service.ResolveObservedResource(t.Context(), current.Hits[0].Handle)
 				require.NoError(t, err)
 				require.Equal(t, next.Reference, resolved.Reference)
+				provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+					return observedEvidencePage(next), nil
+				}
+				_, admitted := inventoryProofRead(t, fresh, ctrl, owner, target, cursor)
+				require.Equal(t, inventoryPageAdmission{Admitted: 1}, admitted, "a late miss must not fence a newer run")
 			})
 		})
 	}

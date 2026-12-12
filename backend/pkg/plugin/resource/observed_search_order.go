@@ -138,6 +138,14 @@ func (read observedSearchRouteRead) retiredLocked() bool {
 		read.scope != nil && read.scope.retirement != read.scopeRetirement
 }
 
+func (st *observedSearchStore) noteConnectionStarted(route observedSearchRouteKey) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if clock := st.routeClocks[route]; clock != nil {
+		clock.success++
+	}
+}
+
 func (st *observedSearchStore) noteSearchSuccessLocked(key observedSearchScopeKey, owner string) {
 	route := key.routeKey()
 	clock := st.routeClocks[route]
@@ -248,8 +256,9 @@ type observedSearchRemovalKey struct {
 }
 
 type observedSearchRemovalVersion struct {
-	latest   uint64
-	wildcard uint64 // A removal with no incarnation applies to any incarnation.
+	latest     uint64
+	wildcard   uint64 // A removal with no incarnation applies to any incarnation.
+	throughRun uint64 // The highest inventory run an exact removal contradicts.
 }
 
 type observedSearchReplacementVersion struct {
@@ -271,6 +280,10 @@ func observedSearchRemovalAddress(owner, address string) observedSearchRemovalKe
 }
 
 func (st *observedSearchStore) recordRemovalLocked(key observedSearchRouteKey, owner string, remove observedSearchRemoval) {
+	st.recordRemovalThroughRunLocked(key, owner, remove, st.inventorySerial)
+}
+
+func (st *observedSearchStore) recordRemovalThroughRunLocked(key observedSearchRouteKey, owner string, remove observedSearchRemoval, throughRun uint64) {
 	clock := st.routeClocks[key]
 	if clock == nil || (clock.pages == 0 && clock.inventoryOwners[owner] == 0) || len(remove.addressKey) > maxObservedSearchKeyBytes {
 		return
@@ -305,7 +318,9 @@ func (st *observedSearchStore) recordRemovalLocked(key observedSearchRouteKey, o
 	st.removalVersions += entries
 	clock.removals[address] = version
 	if exact != address {
-		clock.removals[exact] = observedSearchRemovalVersion{latest: clock.removal, wildcard: 0}
+		exactVersion := clock.removals[exact]
+		exactVersion.latest, exactVersion.throughRun = clock.removal, max(exactVersion.throughRun, throughRun)
+		clock.removals[exact] = exactVersion
 	}
 }
 
@@ -347,8 +362,8 @@ func (st *observedSearchStore) clearReplacementVersionsLocked(clock *observedSea
 	clock.replacements = nil
 }
 
-func (read observedSearchRouteRead) inventoryConflictLocked(addressKey string, incarnation *string) bool {
-	return read.clock.floor > read.removal || read.removedLocked(read.inventoryOwner, addressKey, incarnation) ||
+func (read observedSearchRouteRead) inventoryConflictLocked(run uint64, addressKey string, incarnation *string) bool {
+	return read.clock.floor > read.removal || read.removedLocked(read.inventoryOwner, addressKey, incarnation, run) ||
 		read.inventoryReplacementConflictLocked(read.inventoryOwner, addressKey, incarnation)
 }
 
@@ -364,7 +379,7 @@ func (read observedSearchRouteRead) inventoryReplacementConflictLocked(owner, ad
 	return replacement.sequence > read.removal && replacement.incarnation != observedSearchIncarnationDigest(incarnation)
 }
 
-func (read observedSearchRouteRead) removedLocked(owner, addressKey string, incarnation *string) bool {
+func (read observedSearchRouteRead) removedLocked(owner, addressKey string, incarnation *string, run uint64) bool {
 	if read.clock.removal == read.removal || len(read.clock.removals) == 0 || len(addressKey) > maxObservedSearchKeyBytes {
 		return false
 	}
@@ -380,5 +395,6 @@ func (read observedSearchRouteRead) removedLocked(owner, addressKey string, inca
 		return false
 	}
 	key.incarnation = observedSearchIncarnationDigest(incarnation)
-	return read.clock.removals[key].latest > read.removal
+	version = read.clock.removals[key]
+	return version.latest > read.removal && run <= version.throughRun
 }

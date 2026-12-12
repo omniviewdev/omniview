@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -200,5 +201,59 @@ func TestHostEstateInventoryRouteBudgetAllowsLateOwner(t *testing.T) {
 		require.Len(t, peer, 1)
 		require.NotEqual(t, kept[0].Handle, peer[0].Handle)
 		require.Zero(t, f.calls.load().rejected)
+	})
+}
+
+func TestEstateInventoryBatchLimitSurvivesRefreshUntilOmissionsClear(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		routes := make([]string, estateInventoryMaxOwnerBatches+2)
+		for i := range routes {
+			routes[i] = fmt.Sprintf("route-%03d", i)
+		}
+		ctrl, provider := estateTestProvider(t, routes...)
+		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			return estateTestPage(req, req.Target.Route.Connection+"-row", nil), nil
+		}
+		estateTestStart(t, ctrl, routes...)
+		owner := invocation.NewScope(invocation.TrustedUI)
+		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()))
+		defer inv.Close()
+		_, err := inv.Attach(owner.Context(t.Context()))
+		require.NoError(t, err)
+		settled := func(omitted int) {
+			estateTestReport(t, inv, func(r EstateInventoryReport) bool {
+				return r.Exhausted == estateInventoryMaxOwnerBatches && r.Partial == omitted && r.Pending+r.Running == 0
+			})
+		}
+		search := NewObservedResourceSearch(ctrl, owner)
+		exact := func(route string) ObservedResourceSearchResult {
+			id := route + "-row"
+			return searchObserved(t, search, id, ObservedResourceScope{ConnectionID: route, ID: id})
+		}
+		admit, stop := routes[estateInventoryMaxOwnerBatches], routes[estateInventoryMaxOwnerBatches+1]
+		settled(2)
+		require.True(t, exact(admit).CoverageLimited)
+
+		// Refresh existing batches without any new discovery event. The
+		// omission must outlive a timed inventory limit marker.
+		time.Sleep(observedSearchTTL + time.Second)
+		omitted := exact(admit)
+		require.Empty(t, omitted.Hits)
+		require.True(t, omitted.CoverageLimited)
+		require.True(t, omitted.Limited)
+
+		_, err = ctrl.StopConnection(testInvocationContext(), estateTestPlugin, routes[0])
+		require.NoError(t, err)
+		settled(1)
+		require.Len(t, exact(admit).Hits, 1)
+		require.True(t, exact(stop).CoverageLimited)
+
+		_, err = ctrl.StopConnection(testInvocationContext(), estateTestPlugin, stop)
+		require.NoError(t, err)
+		settled(0)
+		restored := exact(admit)
+		require.Len(t, restored.Hits, 1)
+		require.False(t, restored.CoverageLimited)
+		require.False(t, restored.Limited)
 	})
 }

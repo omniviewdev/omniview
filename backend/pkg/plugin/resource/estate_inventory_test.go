@@ -300,6 +300,87 @@ func TestEstateInventoryPacesRoutesAndBoundsRetries(t *testing.T) {
 	})
 }
 
+func TestEstateInventoryStartFencesDelayedStoppedPage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, provider := estateTestProvider(t, "route")
+		foreground := invocation.NewScope(invocation.TrustedUI)
+		inventory := invocation.NewScope(invocation.TrustedUI)
+		entered := make(chan chan struct{})
+		var pages atomic.Int32
+		provider.EnumerateFunc = func(ctx context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			actor, _ := invocation.FromContext(ctx)
+			if actor.Principal() == foreground.Principal() {
+				return estateTestPage(req, "foreground-before-start", nil), nil
+			}
+			if pages.Add(1) == 1 {
+				return estateTestPage(req, "inventory-before-start", new("next")), nil
+			}
+			release := make(chan struct{})
+			select {
+			case entered <- release:
+			case <-ctx.Done():
+				return resourcev2.SourcePage{}, ctx.Err()
+			}
+			select {
+			case <-release:
+				return resourcev2.SourcePage{}, resourcev2.NewError(scopeCodeConnectionNotStarted, "The connection stopped.")
+			case <-ctx.Done():
+				return resourcev2.SourcePage{}, ctx.Err()
+			}
+		}
+		estateTestStart(t, ctrl, "route")
+		ctx := foreground.Context(t.Context())
+		target, err := ctrl.ResolveTarget(ctx, estateTestPlugin, ResolveTargetRequest{
+			Route: resourcev2.AccessRoute{Connection: "route"}, Type: estateTestKind, Representation: "native",
+		})
+		require.NoError(t, err)
+		_, err = ctrl.Enumerate(ctx, estateTestPlugin, HostEnumerateRequest{
+			TargetID: target.TargetID, Request: resourcev2.EnumerateRequest{Target: target.Target, PageSize: 16},
+		})
+		require.NoError(t, err)
+		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()))
+		defer inv.Close()
+		_, err = inv.Attach(inventory.Context(t.Context()))
+		require.NoError(t, err)
+		waitStop := func() chan struct{} {
+			t.Helper()
+			select {
+			case release := <-entered:
+				return release
+			case <-time.After(time.Second):
+				t.Fatal("inventory did not dispatch its page")
+				return nil
+			}
+		}
+		assertEvidence := func(count int) {
+			t.Helper()
+			for _, evidence := range []struct {
+				owner *invocation.Scope
+				name  string
+			}{
+				{foreground, "foreground-before-start"},
+				{inventory, "inventory-before-start"},
+			} {
+				search := NewObservedResourceSearch(ctrl, evidence.owner)
+				result := searchObserved(t, search, evidence.name, ObservedResourceScope{ID: evidence.name})
+				require.Len(t, result.Hits, count, evidence.name)
+			}
+		}
+		delayed := waitStop()
+		assertEvidence(1)
+		estateTestStart(t, ctrl, "route")
+		close(delayed)
+
+		current := waitStop()
+		assertEvidence(1) // No new positive read could have restored either proof.
+		close(current)
+		synctest.Wait()
+		assertEvidence(0)
+		time.Sleep(2 * estateInventoryRefresh)
+		require.EqualValues(t, 3, pages.Load(), "a current stopped answer still parks the lane")
+	})
+}
+
 func TestEstateInventoryCancelsSetupAndStopsLatePages(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "setup", "page")

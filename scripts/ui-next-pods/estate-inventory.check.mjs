@@ -227,18 +227,17 @@ async function trial(label, options, run, copySettings) {
 
 async function disabled({ page, gates, state }) {
   await overview(page, PRIMARY);
-  const input = await search(page, role.name, true);
-  assert.equal(await rows(page, role).count(), 0, 'Disabled control found the cold ClusterRole');
-  await input.press('Escape');
-  const accountInput = await search(page, publicAccount.name, true);
-  // Give a mistakenly enabled asynchronous scan time to leak into this control.
-  await delay(3000);
-  assert.equal(await rows(page, publicAccount).count(), 0, 'Disabled control found the cold ServiceAccount');
-  await accountInput.press('Escape');
+  for (const target of [role, publicAccount]) {
+    const input = await search(page, target.name, true);
+    // A late row can come from host state without any upstream traffic.
+    await assert.rejects(rows(page, target).waitFor({ state: 'attached', timeout: 3000 }), { name: 'TimeoutError' },
+      `Disabled control found the cold ${target.kind} during the hold`);
+    await input.press('Escape');
+  }
   assert(gates.every((gate) => gate.requests.every((event) => !targets.some((target) => event.pathname === target.list || event.pathname === exactPath(target)))),
     'Disabled control primed the target kind or exact object');
   assert.equal(await inventoryDisk(state), null, 'Opt-out created an inventory database');
-  console.log('Disabled: two settled searches missed; no target List or exact Get through a 3 s hold.');
+  console.log('Disabled: two settled searches stayed empty through 3 s holds; no target List or exact Get.');
 }
 
 function assertSearchDidNotRead(gates, began, tested) {

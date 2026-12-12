@@ -307,13 +307,13 @@ func (s *ObservedResourceSearch) resolve(ctx context.Context, principal invocati
 	if !s.allowResolution(ctx, &claim, resolveTarget) || !s.callerCurrent(ctx, principal) {
 		return out, unavailableObservedSearchResult()
 	}
-	admission, current := c.observedClaimAdmission(ctx, &claim)
+	admission, current := c.observedClaimAdmission(ctx, &claim, false)
 	if !current {
 		return out, unavailableObservedSearchResult()
 	}
 	// A matching address alone cannot verify the instance the window saw.
 	if claim.reference.Incarnation == nil {
-		st.rejectClaim(ctx, &claim, false)
+		c.rejectObservedClaim(ctx, &claim, false)
 		return out, unavailableObservedSearchResult()
 	}
 	// Get independently admits the exact reference and pins the catalog
@@ -322,35 +322,31 @@ func (s *ObservedResourceSearch) resolve(ctx context.Context, principal invocati
 	getCtx := context.WithValue(ctx, observedSearchGetCatalogKey{}, key.catalog)
 	getCtx = resourcev2.WithCatalogRevision(getCtx, key.catalog.revision)
 	var check observedSearchGetCheck
+	read := st.beginRouteRead(key.pluginID, key.connectionID)
+	defer st.endRouteRead(read)
+	claim.dispatch.read = read
 	check.addressKey = claim.hit.AddressKey
 	check.current = func(ctx context.Context) bool {
 		if !s.callerCurrent(ctx, principal) || !s.allowResolution(ctx, &claim, resolveTarget) {
 			return false
 		}
-		st.captureClaimCounterpart(ctx, &claim)
-		_, valid := c.observedClaimAdmission(ctx, &claim)
+		_, valid := c.observedClaimAdmission(ctx, &claim, true)
 		return valid
 	}
 	getCtx = context.WithValue(getCtx, observedSearchGetClaimKey{}, &check)
-	read := st.beginRouteRead(key.pluginID, key.connectionID)
-	defer st.endRouteRead(read)
 	record, err := c.getExpected(getCtx, key.pluginID, HostGetRequest{TargetID: handle, Request: get}, &admission)
 	if err != nil {
-		if resourcev2.ErrorCode(err) == scopeCodeConnectionNotStarted {
-			c.retireObservedStoppedRoute(key, read)
-		} else if code, denied := sourceFailureClass(err); denied || code == "NOT_FOUND" || code == scopeCodeResetRequired || code == scopeCodeUnsupported {
-			st.rejectClaim(ctx, &claim, code == "NOT_FOUND" || check.replaced)
-		}
+		c.retireFailedObservedGet(ctx, &claim, read, check.contradicted, err)
 		return out, unavailableObservedSearchResult()
 	}
 	if record.AddressKey != claim.hit.AddressKey || !sameIncarnation(record.Record.Reference.Incarnation, claim.reference.Incarnation) {
-		st.rejectClaim(ctx, &claim, record.AddressKey == claim.hit.AddressKey)
+		c.rejectObservedClaim(ctx, &claim, record.AddressKey == claim.hit.AddressKey)
 		return out, unavailableObservedSearchResult()
 	}
 	if !s.allowResolution(ctx, &claim, resolveTarget) {
 		return out, unavailableObservedSearchResult()
 	}
-	if _, current = c.observedClaimAdmission(ctx, &claim); !current {
+	if _, current = c.observedClaimAdmission(ctx, &claim, false); !current {
 		return out, unavailableObservedSearchResult()
 	}
 	return ObservedResourceResolution{ObservedResourceHit: claim.hit, Reference: copySourceReference(claim.reference), Route: route}, nil
@@ -371,6 +367,19 @@ func (s *ObservedResourceSearch) allowResolution(ctx context.Context, claim *obs
 	}
 	_, err := c.boundary.Admit(ctx, observedResolveOperation, exact)
 	return err == nil
+}
+
+func (c *controller) retireFailedObservedGet(ctx context.Context, claim *observedResourceClaim, read observedSearchRouteRead, contradicted bool, err error) {
+	switch {
+	case resourcev2.ErrorCode(err) == scopeCodeConnectionNotStarted:
+		c.retireObservedStoppedRoute(claim.key(), read)
+	case contradicted:
+		c.rejectObservedClaim(ctx, claim, true)
+	default:
+		if code, denied := sourceFailureClass(err); denied || code == scopeCodeResetRequired || code == scopeCodeUnsupported {
+			c.rejectObservedClaim(ctx, claim, false)
+		}
+	}
 }
 
 func (c *controller) retireObservedStoppedRoute(key observedSearchScopeKey, read observedSearchRouteRead) {

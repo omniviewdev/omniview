@@ -83,16 +83,17 @@ func TestGraphWindowLimitIsForLivePagesAndAnswersWithALimitCode(t *testing.T) {
 		_, _, err := openGraphPage(service, pages, id)
 		require.NoError(t, err)
 	}
-	_, _, err := openGraphPage(service, pages, 65)
+	waiting, _, err := openGraphPage(service, pages, 65)
 	var app *apperror.AppError
 	require.ErrorAs(t, err, &app)
 	require.Equal(t, "RESOURCE_LIMIT", app.Code)
 	require.ErrorIs(t, err, invocation.ErrWindowLimit)
 	require.Equal(t, 64, graphWindowCount(service), "a refused window takes no registry slot")
 
+	ctx := context.WithValue(context.Background(), application.WindowKey, waiting)
 	pages.set("page-1", nil)
 	require.Eventually(t, func() bool {
-		_, _, retry := openGraphPage(service, pages, 65)
+		_, _, _, retry := service.graphWindow(ctx)
 		return retry == nil
 	}, 10*time.Second, 5*time.Millisecond, "a freed slot was not given to the waiting page")
 }

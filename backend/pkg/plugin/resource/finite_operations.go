@@ -202,6 +202,9 @@ func (c *controller) getAdmitted(ctx context.Context, pluginID string, input *Ho
 	}
 	record, err := getter.Get(ctx, request)
 	if err != nil {
+		if check != nil {
+			check.contradicted = resourcev2.ErrorCode(err) == scopeCodeNotFound
+		}
 		c.checkConnectionError(pluginID, err)
 		return noRecord, err
 	}

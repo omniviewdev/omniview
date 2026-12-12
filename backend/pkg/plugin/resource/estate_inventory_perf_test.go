@@ -443,7 +443,7 @@ func TestHostEstateInventoryOffKeepsSearchPassive(t *testing.T) {
 
 func TestHostEstateInventoryExhaustionPreservesPassiveEvidence(t *testing.T) {
 	const routes, rowsPerRoute = 4, 250
-	f := newEstatePerfFixture(t, estatePerfConfig{routes, rowsPerRoute, 128, 32 << 10})
+	f := newEstatePerfFixture(t, estatePerfConfig{routes, rowsPerRoute, 128, 96})
 	f.openDisk(t, estateBenchDefault().search)
 	s, ctx, retire := f.window(t, true)
 	defer retire()

@@ -73,6 +73,9 @@ func (c *controller) commitBorrowableStart(ctx context.Context, pluginID, connec
 		state.borrowableStarts = make(map[string]uint64)
 	}
 	state.borrowableStarts[connection] = state.sourceEpoch[connection]
+	// Publish both fences before releasing the route lock. A stopped answer
+	// already in flight must neither retire search evidence nor park its lane.
+	c.searchObservations.noteConnectionStarted(observedSearchRouteKey{pluginID, connection})
 	c.estateInventory.Load().connectionReady(pluginID, connection)
 	return nil
 }

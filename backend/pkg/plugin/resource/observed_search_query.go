@@ -33,6 +33,7 @@ type observedSearchCandidates struct {
 	passive         map[*observedSearchScope]observedSearchAdmission
 	inventory       map[uint64]observedSearchInventoryCandidate
 	rejections      map[observedDiskProof]struct{}
+	removals        map[observedDiskIdentity]uint64
 	coverageRead    bool
 	coverageExpired bool
 }
@@ -173,14 +174,7 @@ func (s *ObservedResourceSearch) rankPassive(ctx context.Context, snap *observed
 		entry.pending = entry.scope.pending
 		snap.inventory[id] = entry
 	}
-	for proof := range st.inventoryRejections {
-		if _, eligible := snap.inventory[proof.partition]; eligible {
-			if snap.rejections == nil {
-				snap.rejections = make(map[observedDiskProof]struct{})
-			}
-			snap.rejections[proof] = struct{}{}
-		}
-	}
+	snap.captureDiskRejectionsLocked(st)
 	q = scope.query(query, limit, snap)
 	if len(snap.passive) == 0 {
 		return q, nil, true
@@ -201,6 +195,26 @@ func (s *ObservedResourceSearch) rankPassive(ctx context.Context, snap *observed
 		hits[i] = observedSearchPassiveHit{rank: hit, scope: actor.byHandle[hit.ID].scope}
 	}
 	return q, hits, true
+}
+
+func (snap *observedSearchCandidates) captureDiskRejectionsLocked(st *observedSearchStore) {
+	for proof := range st.inventoryRejections {
+		if _, eligible := snap.inventory[proof.partition]; !eligible {
+			continue
+		}
+		if proof.throughRun != 0 {
+			if snap.removals == nil {
+				snap.removals = make(map[observedDiskIdentity]uint64)
+			}
+			key := proof.observedDiskIdentity
+			snap.removals[key] = max(snap.removals[key], proof.throughRun)
+		} else {
+			if snap.rejections == nil {
+				snap.rejections = make(map[observedDiskProof]struct{})
+			}
+			snap.rejections[proof] = struct{}{}
+		}
+	}
 }
 
 func (snap *observedSearchCandidates) rankInventory(ctx context.Context, q namesearch.Query, exactID string, out *ObservedResourceSearchResult) ([]namesearch.DiskMatch, bool) {
@@ -225,7 +239,10 @@ func (snap *observedSearchCandidates) rankInventory(ctx context.Context, q names
 			provisional = true
 			return false
 		}
-		_, pending := snap.rejections[observedDiskProof{partition: partition, revision: row.Revision, handle: row.Document.ID}]
+		if len(snap.removals) != 0 && row.Run <= snap.removals[observedDiskIdentity{partition: partition, address: row.Identity, incarnation: row.Incarnation}] {
+			return false
+		}
+		_, pending := snap.rejections[diskReceiptProof(partition, row.Document.ID, row.Revision)]
 		return !pending
 	}
 	options := namesearch.DiskSearchOptions{Partitions: partitions, ExactName: exactID, Allow: allow}

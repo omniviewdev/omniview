@@ -498,7 +498,7 @@ func (st *observedSearchStore) accountInventoryPageLocked(ctx context.Context, r
 }
 
 func (run *inventorySearchRun) contradictedLocked(row *namesearch.DiskRow) bool {
-	if run.read.inventoryConflictLocked(row.Identity, &row.Incarnation) {
+	if run.read.inventoryConflictLocked(run.id, row.Identity, &row.Incarnation) {
 		return true
 	}
 	address := observedSearchAddress{pluginID: row.Document.Plugin, connectionID: row.Document.Connection, addressKey: row.Identity}

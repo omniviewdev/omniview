@@ -12,11 +12,23 @@ import (
 
 const maxObservedDiskRejections = 64
 
-// Only in-flight physical deletions are tracked in memory. Revision keeps a
-// delayed miss from hiding a new proof at the same address or handle.
+type observedDiskIdentity struct {
+	partition            uint64
+	address, incarnation string
+}
+
+// A generic failure retires a receipt revision. An exact contradiction
+// retires an incarnation through the last inventory run started at dispatch.
 type observedDiskProof struct {
-	partition, revision uint64
-	handle              string
+	observedDiskIdentity
+	handle               string
+	revision, throughRun uint64
+}
+
+func diskReceiptProof(partition uint64, handle string, revision uint64) observedDiskProof {
+	var proof observedDiskProof
+	proof.partition, proof.handle, proof.revision = partition, handle, revision
+	return proof
 }
 
 type observedDiskRejection struct {
@@ -29,9 +41,9 @@ type observedDiskRejection struct {
 type observedSearchGetClaimKey struct{}
 
 type observedSearchGetCheck struct {
-	current    func(context.Context) bool
-	addressKey string
-	replaced   bool
+	current      func(context.Context) bool
+	addressKey   string
+	contradicted bool
 }
 
 // The SDK rejects changed incarnations before returning a HostRecord. This
@@ -42,7 +54,7 @@ func (check *observedSearchGetCheck) noteInvalidResult(err error, expected *stri
 		return
 	}
 	key, keyErr := sourceReferenceKey(ref)
-	check.replaced = keyErr == nil && key == check.addressKey
+	check.contradicted = keyErr == nil && key == check.addressKey
 }
 
 // One claim is valid only for its original owner, acquisition scope and
@@ -58,17 +70,16 @@ type observedResourceClaim struct {
 	representation string
 	reference      resourcev2.ResourceReference
 	hit            ObservedResourceHit
-	counterpart    observedClaimCounterpart
+	dispatch       observedClaimDispatch
 }
 
-// A negative Get may contradict both backends, but must not retire a proof
-// refreshed after the Get dispatched.
-type observedClaimCounterpart struct {
-	row      *observedSearchRecord
-	disk     *namesearch.DiskStore
-	scope    *inventorySearchScope
-	handle   string
-	revision uint64
+type observedClaimDispatch struct {
+	read            observedSearchRouteRead
+	passive         *observedSearchRecord
+	passiveRevision uint64
+	disk            *namesearch.DiskStore
+	inventory       *inventorySearchScope
+	inventoryRun    uint64
 }
 
 func (claim *observedResourceClaim) key() observedSearchScopeKey {
@@ -118,7 +129,7 @@ func (st *observedSearchStore) claimInventory(ctx context.Context, actor *observ
 	scope := actor.inventoryByID[partition]
 	current := scope != nil && disk == st.inventory && st.inventoryScopeCurrentLocked(actor, scope) &&
 		proof.Revision <= scope.proofRevision && !scope.pendingReplacementLocked(proof.Identity, proof.Incarnation)
-	_, pending := st.inventoryRejections[observedDiskProof{partition: partition, revision: proof.Revision, handle: proof.Document.ID}]
+	pending := st.diskProofRejectedLocked(partition, &proof)
 	st.mu.Unlock()
 	if !current || pending {
 		return noClaim
@@ -149,12 +160,12 @@ func (st *observedSearchStore) claimCurrentLocked(claim *observedResourceClaim, 
 		row.representation == claim.representation && (row.isLive() || now.Before(row.deadline))
 }
 
-func (c *controller) observedClaimAdmission(ctx context.Context, claim *observedResourceClaim) (catalogAdmission, bool) {
+func (c *controller) observedClaimAdmission(ctx context.Context, claim *observedResourceClaim, dispatch bool) (catalogAdmission, bool) {
 	var noAdmission catalogAdmission
 	st := &c.searchObservations
 	scope := claim.inventory
-	var scopeRevision, proofRevision uint64
-	var expires time.Time
+	var scopeRevision uint64
+	var proof namesearch.DiskRow
 	if scope != nil {
 		// The revision covers destructive evidence changes in the gap between
 		// the disk snapshot and acquiring generation/ownership locks below.
@@ -169,12 +180,11 @@ func (c *controller) observedClaimAdmission(ctx context.Context, claim *observed
 			row, found, err := read.Row(scope.id, claim.diskRow)
 			if found && row.Document.ID == claim.hit.Handle && row.Identity == claim.hit.AddressKey &&
 				row.Incarnation == *claim.reference.Incarnation {
-				expires = row.ExpiresAt
-				proofRevision = row.Revision
+				proof = row
 			}
 			return err
 		})
-		if err != nil || expires.IsZero() {
+		if err != nil || proof.ExpiresAt.IsZero() {
 			return noAdmission, false
 		}
 	}
@@ -187,12 +197,12 @@ func (c *controller) observedClaimAdmission(ctx context.Context, claim *observed
 	if ctx.Err() != nil || !c.observedSearchScopeCurrentLocked(key) || !st.claimCurrentLocked(claim, now) {
 		return noAdmission, false
 	}
-	if scope != nil {
-		_, pending := st.inventoryRejections[observedDiskProof{partition: scope.id, revision: proofRevision, handle: claim.hit.Handle}]
-		if pending || scope.revision != scopeRevision || proofRevision > scope.proofRevision || !now.Before(expires) ||
-			scope.pendingReplacementLocked(claim.hit.AddressKey, *claim.reference.Incarnation) {
-			return noAdmission, false
-		}
+	if scope != nil && (scope.revision != scopeRevision || proof.Revision > scope.proofRevision || !now.Before(proof.ExpiresAt) ||
+		st.diskProofRejectedLocked(scope.id, &proof) || scope.pendingReplacementLocked(claim.hit.AddressKey, *claim.reference.Incarnation)) {
+		return noAdmission, false
+	}
+	if dispatch {
+		st.captureClaimDispatchLocked(claim)
 	}
 	return catalogAdmission{generation: c.plugins[key.pluginID], epoch: sourceEpochSnapshot{Connection: key.connectionID, Epoch: key.epoch}}, true
 }
@@ -209,48 +219,39 @@ func (st *observedSearchStore) revokeClaimScope(claim *observedResourceClaim) {
 	st.dropScopeLocked(claim.actor, claim.passive)
 }
 
-func (st *observedSearchStore) captureClaimCounterpart(ctx context.Context, claim *observedResourceClaim) {
-	if claim.reference.Incarnation == nil {
-		return
+func (st *observedSearchStore) captureClaimDispatchLocked(claim *observedResourceClaim) {
+	actor, key, dispatch := claim.actor, claim.key(), &claim.dispatch
+	dispatch.inventoryRun = st.inventorySerial
+	addr := observedSearchAddress{pluginID: key.pluginID, connectionID: key.connectionID, addressKey: claim.hit.AddressKey}
+	if row := actor.byAddress[addr]; row != nil && sameIncarnation(row.reference.Incarnation, claim.reference.Incarnation) {
+		dispatch.passive, dispatch.passiveRevision = row, row.revision
 	}
-	actor, key := claim.actor, claim.key()
-	st.mu.Lock()
-	if claim.inventory != nil {
-		addr := observedSearchAddress{pluginID: key.pluginID, connectionID: key.connectionID, addressKey: claim.hit.AddressKey}
-		if row := actor.byAddress[addr]; row != nil && sameIncarnation(row.reference.Incarnation, claim.reference.Incarnation) {
-			claim.counterpart.row, claim.counterpart.revision = row, row.revision
-		}
-		st.mu.Unlock()
-		return
+	if scope := st.inventoryScopeForAddressLocked(actor, key.routeKey(), claim.hit.AddressKey); scope != nil {
+		dispatch.disk, dispatch.inventory = st.inventory, scope
 	}
-	disk := st.inventory
-	scope := st.inventoryScopeForAddressLocked(actor, key.routeKey(), claim.hit.AddressKey)
-	current := scope != nil && st.inventoryScopeCurrentLocked(actor, scope)
-	var acceptedRevision uint64
-	if current {
-		acceptedRevision = scope.proofRevision
-	}
-	st.mu.Unlock()
-	if !current {
-		return
-	}
-	// A miss can retire this copy only when its exact revision was observed.
-	_ = disk.View(ctx, func(read *namesearch.DiskRead) error {
-		row, found, err := read.Identity(scope.id, claim.hit.AddressKey)
-		if found && row.Revision <= acceptedRevision && row.Incarnation == *claim.reference.Incarnation {
-			claim.counterpart.disk, claim.counterpart.scope = disk, scope
-			claim.counterpart.handle, claim.counterpart.revision = row.Document.ID, row.Revision
-		}
-		return err
-	})
 }
 
-func (st *observedSearchStore) stageDiskRejectionLocked(actor *observedSearchActor, disk *namesearch.DiskStore, scope *inventorySearchScope, handle string, revision uint64) observedDiskRejection {
+func (st *observedSearchStore) diskProofRejectedLocked(partition uint64, row *namesearch.DiskRow) bool {
+	if len(st.inventoryRejections) == 0 {
+		return false
+	}
+	if _, pending := st.inventoryRejections[diskReceiptProof(partition, row.Document.ID, row.Revision)]; pending {
+		return true
+	}
+	identity := observedDiskIdentity{partition: partition, address: row.Identity, incarnation: row.Incarnation}
+	for proof := range st.inventoryRejections {
+		if proof.throughRun >= row.Run && proof.observedDiskIdentity == identity {
+			return true
+		}
+	}
+	return false
+}
+
+func (st *observedSearchStore) stageDiskRejectionLocked(actor *observedSearchActor, disk *namesearch.DiskStore, scope *inventorySearchScope, proof observedDiskProof) observedDiskRejection {
 	var noRejection observedDiskRejection
 	if disk != st.inventory || !st.inventoryScopeCurrentLocked(actor, scope) {
 		return noRejection
 	}
-	proof := observedDiskProof{partition: scope.id, revision: revision, handle: handle}
 	if _, exists := st.inventoryRejections[proof]; exists {
 		return noRejection
 	}
@@ -275,7 +276,14 @@ func (st *observedSearchStore) retireUnwritableInventoryScopeLocked(actor *obser
 func (st *observedSearchStore) deleteRejectedDiskProof(ctx context.Context, rejection observedDiskRejection) {
 	ctx, cancel := context.WithTimeout(ctx, estateInventoryTimeout)
 	defer cancel()
-	deleted, err := rejection.disk.DeleteHandle(ctx, rejection.proof.handle, rejection.proof.revision)
+	proof := rejection.proof
+	var deleted bool
+	var err error
+	if proof.throughRun != 0 {
+		deleted, err = rejection.disk.DeleteIdentityThroughRun(ctx, proof.partition, proof.address, proof.incarnation, proof.throughRun)
+	} else {
+		deleted, err = rejection.disk.DeleteHandle(ctx, proof.handle, proof.revision)
+	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	delete(st.inventoryRejections, rejection.proof)
@@ -294,20 +302,31 @@ func (st *observedSearchStore) deleteRejectedDiskProof(ctx context.Context, reje
 	}
 }
 
-func (st *observedSearchStore) rejectClaim(ctx context.Context, claim *observedResourceClaim, missing bool) {
-	if ctx.Err() != nil && !missing {
+func (c *controller) rejectObservedClaim(ctx context.Context, claim *observedResourceClaim, contradicted bool) {
+	if ctx.Err() != nil && !contradicted {
 		return
 	}
-	st.mu.Lock()
-	rejection := st.retireClaimLocked(claim, missing)
-	st.mu.Unlock()
+	key := claim.key()
+	st := &c.searchObservations
+	c.pluginsMu.RLock()
+	var rejection observedDiskRejection
+	if c.observedSearchScopeCurrentLocked(key) {
+		st.mu.Lock()
+		if contradicted {
+			rejection = st.retireContradictedClaimLocked(claim, key)
+		} else {
+			rejection = st.retireClaimReceiptLocked(claim)
+		}
+		st.mu.Unlock()
+	}
+	c.pluginsMu.RUnlock()
 	if rejection.disk != nil {
 		// Retirement outlives the reply, but its disk writer wait is bounded.
 		go st.deleteRejectedDiskProof(context.WithoutCancel(ctx), rejection)
 	}
 }
 
-func (st *observedSearchStore) retireClaimLocked(claim *observedResourceClaim, missing bool) observedDiskRejection {
+func (st *observedSearchStore) retireClaimReceiptLocked(claim *observedResourceClaim) observedDiskRejection {
 	var noRejection observedDiskRejection
 	if !st.claimCurrentLocked(claim, time.Now()) {
 		return noRejection
@@ -318,22 +337,36 @@ func (st *observedSearchStore) retireClaimLocked(claim *observedResourceClaim, m
 		}
 		st.removeLocked(claim.row)
 	}
-	if missing {
-		counterpart := &claim.counterpart
-		if row := counterpart.row; row != nil && row.revision == counterpart.revision && claim.actor.byAddress[row.address] == row {
-			st.removeLocked(row)
-		}
-		// Fence older native cursor pages immediately. Conditional deletion
-		// below preserves any proof already refreshed during the exact Get.
-		st.recordRemovalLocked(claim.key().routeKey(), claim.actor.principal.Owner(), observedSearchRemoval{
-			addressKey: claim.hit.AddressKey, incarnation: claim.reference.Incarnation,
-		})
-	}
 	if scope := claim.inventory; scope != nil {
-		return st.stageDiskRejectionLocked(claim.actor, claim.disk, scope, claim.hit.Handle, claim.revision)
-	}
-	if old := &claim.counterpart; missing && old.scope != nil {
-		return st.stageDiskRejectionLocked(claim.actor, old.disk, old.scope, old.handle, old.revision)
+		proof := diskReceiptProof(scope.id, claim.hit.Handle, claim.revision)
+		return st.stageDiskRejectionLocked(claim.actor, claim.disk, scope, proof)
 	}
 	return noRejection
+}
+
+func (st *observedSearchStore) retireContradictedClaimLocked(claim *observedResourceClaim, key observedSearchScopeKey) observedDiskRejection {
+	var noRejection observedDiskRejection
+	dispatch, actor := &claim.dispatch, claim.actor
+	owner := actor.principal.Owner()
+	if dispatch.read.retiredLocked() || st.actors[owner] != actor {
+		return noRejection
+	}
+	if scope := claim.inventory; scope != nil && (claim.disk != st.inventory || !st.inventoryScopeCurrentLocked(actor, scope)) {
+		return noRejection
+	}
+	if row := dispatch.passive; row != nil && row.revision == dispatch.passiveRevision && actor.byAddress[row.address] == row {
+		st.removeLocked(row)
+	}
+	// A cursor page can refresh its receipt without reacquiring the identity.
+	// Fence older runs even when independent foreground evidence was renewed.
+	remove := observedSearchRemoval{addressKey: claim.hit.AddressKey, incarnation: claim.reference.Incarnation}
+	st.recordRemovalThroughRunLocked(key.routeKey(), owner, remove, dispatch.inventoryRun)
+	scope := dispatch.inventory
+	if scope == nil {
+		return noRejection
+	}
+	var proof observedDiskProof
+	proof.partition, proof.address, proof.incarnation = scope.id, remove.addressKey, *remove.incarnation
+	proof.throughRun = dispatch.inventoryRun
+	return st.stageDiskRejectionLocked(actor, dispatch.disk, scope, proof)
 }

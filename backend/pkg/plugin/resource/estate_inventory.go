@@ -387,12 +387,15 @@ func (s *EstateInventory) changedLocked() {
 	}
 }
 
-func (s *EstateInventory) retireRoute(pluginID, connection string) {
+// retireRoute returns whether inventory had already observed the route stop.
+func (s *EstateInventory) retireRoute(pluginID, connection string) bool {
 	if s == nil {
-		return
+		return false
 	}
+	var stopped bool
 	s.mu.Lock()
 	if lane := s.lanes[observedSearchRouteKey{pluginID, connection}]; lane != nil {
+		stopped = lane.stopped
 		for _, batch := range lane.batches {
 			s.removeBatchLocked(batch)
 		}
@@ -400,6 +403,7 @@ func (s *EstateInventory) retireRoute(pluginID, connection string) {
 	}
 	s.mu.Unlock()
 	signalEstateInventory(s.discover)
+	return stopped
 }
 
 // Called at the host's successful start commit, under the native route fence.

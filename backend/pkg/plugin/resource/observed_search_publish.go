@@ -167,7 +167,7 @@ func (c *controller) observeSearchPage(ctx context.Context, pluginID string, gen
 	for i := range page.Records {
 		row := &page.Records[i]
 		ref := row.Record.Reference
-		if read.removedLocked(owner, row.AddressKey, ref.Incarnation) || disk.finiteConflictLocked(read, probe, i, row.AddressKey, ref.Incarnation) {
+		if read.removedLocked(owner, row.AddressKey, ref.Incarnation, 0) || disk.finiteConflictLocked(read, probe, i, row.AddressKey, ref.Incarnation) {
 			continue
 		}
 		if disk.store != nil {

@@ -149,39 +149,52 @@ export const observedResourceTransport: ObservedResourceTransport = {
 
 const ATTACH_INVENTORY = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.EstateInventoryBinding.AttachEstateInventory';
 const ATTACH_RETRY_MS = 500;
-const ATTACH_RETRIES = 8;
+const ATTACH_MAX_RETRY_MS = 5_000;
 
 /** Attach beside first paint, not on search. A socket made before we subscribed may still be opening. */
 export function startEstateInventory(): () => void {
-  let active: AbortController | undefined;
-  let timer: number | undefined;
-  const clear = () => {
-    active?.abort();
-    window.clearTimeout(timer);
-  };
+  let cancelAttempt: (() => void) | undefined;
+  let stopped = false;
 
   const attach = () => {
-    clear();
+    // Reconnect dispatch may already have captured this callback when cleanup runs.
+    if (stopped) {
+      return;
+    }
+
+    cancelAttempt?.();
     const controller = new AbortController();
-    active = controller;
-    const attempt = (remaining: number) => {
-      void receive(ATTACH_INVENTORY, controller.signal).then((retry) => {
-        if (retry === true && remaining > 0 && !controller.signal.aborted) {
-          timer = window.setTimeout(() => {
-            attempt(remaining - 1);
-          }, ATTACH_RETRY_MS);
+    const { signal } = controller;
+    let timer: number | undefined;
+    let delay = ATTACH_RETRY_MS;
+    cancelAttempt = () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
+
+      controller.abort();
+    };
+
+    const attempt = () => {
+      timer = undefined;
+      void receive(ATTACH_INVENTORY, signal).then((retry) => {
+        if (retry === true && !signal.aborted) {
+          timer = window.setTimeout(attempt, delay);
+          delay = Math.min(delay * 2, ATTACH_MAX_RETRY_MS);
         }
       }, () => undefined);
     };
 
-    attempt(ATTACH_RETRIES);
+    attempt();
   };
 
   const stop = onEventsReconnect(attach);
   attach();
   return () => {
+    stopped = true;
     stop();
-    clear();
+    cancelAttempt?.();
   };
 }
 

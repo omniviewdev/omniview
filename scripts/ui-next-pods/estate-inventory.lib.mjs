@@ -15,12 +15,27 @@ export const PRIMARY = 'kind-kind';
 export const PEER = 'inventory-peer';
 export const WAIT = 15_000;
 const CHANNEL = 'feature-ui-next';
-const KUBE_ROOTS = new Set(['api', 'apis', 'openapi', 'version', 'healthz', 'livez', 'readyz']);
-const DENIED_SEGMENTS = new Set(['exec', 'attach', 'portforward', 'proxy', 'secrets', 'token']);
-const READ_KINDS = new Set([
-  'pods', 'services', 'deployments', 'serviceaccounts', 'namespaces', 'clusterroles',
-  'nodes', 'customresourcedefinitions', 'apiservices',
+const DISCOVERY_ROOTS = new Set(['/version', '/api', '/apis', '/openapi/v2', '/openapi/v3']);
+const API_PATH = /^(\/api\/v1|\/apis\/[a-z0-9]+(?:[.-][a-z0-9]+)*\/v\d+(?:(?:alpha|beta)\d+)?)(?:\/(?:namespaces\/([a-z0-9][a-z0-9-]*)\/)?([a-z]+)(?:\/([a-z0-9][a-z0-9.:-]*))?)?$/;
+const READ_COLLECTIONS = new Map([
+  // Overview sources, discovery monitors, and the reviewed inventory kinds.
+  ['/api/v1/namespaces', 'cluster'],
+  ['/api/v1/nodes', 'cluster'],
+  ['/api/v1/pods', 'both'],
+  ['/api/v1/services', 'both'],
+  ['/api/v1/persistentvolumeclaims', 'both'],
+  ['/api/v1/serviceaccounts', 'namespace'],
+  ['/apis/apps/v1/deployments', 'both'],
+  ['/apis/apps/v1/statefulsets', 'both'],
+  ['/apis/apps/v1/daemonsets', 'both'],
+  ['/apis/batch/v1/jobs', 'both'],
+  ['/apis/batch/v1/cronjobs', 'both'],
+  ['/apis/apiextensions.k8s.io/v1/customresourcedefinitions', 'cluster'],
+  ['/apis/apiregistration.k8s.io/v1/apiservices', 'cluster'],
+  ['/apis/rbac.authorization.k8s.io/v1/clusterroles', 'cluster'],
 ]);
+const EXACT_GETS = new Set(['/api/v1/serviceaccounts', '/apis/rbac.authorization.k8s.io/v1/clusterroles']);
+const READ_KINDS = new Set(Array.from(READ_COLLECTIONS.keys(), (route) => route.slice(route.lastIndexOf('/') + 1)));
 const MAX_REPORTED_READS = 8;
 
 export async function command(file, args, env, input) {
@@ -47,25 +62,39 @@ export function privateEnv(home) {
   };
 }
 
-export async function until(read, label, ms = WAIT) {
-  const deadline = performance.now() + ms;
-  do {
-    const value = await read();
-    if (value) return value;
-    await delay(50);
-  } while (performance.now() < deadline);
-  throw new Error(`Timed out: ${label}`);
+export async function until(read, label, ms = WAIT, cancel) {
+  const deadline = AbortSignal.timeout(ms);
+  const signal = cancel ? AbortSignal.any([deadline, cancel]) : deadline;
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const value = await read(signal);
+      signal.throwIfAborted();
+      if (value) return value;
+      await delay(50, undefined, { signal });
+    }
+  } catch (error) {
+    if (deadline.aborted && !cancel?.aborted) throw new Error(`Timed out: ${label}`, { cause: error });
+    throw error;
+  }
 }
 
-// Require a Kubernetes GET path. Do not expose credentials, upgrades, secret reads,
-// proxy subresources, or arbitrary HTTP through the loopback gate.
+// The loopback gate forwards with kind credentials. Allow only discovery,
+// reviewed List/Watch collections, and the proof's two kinds of exact Gets.
 export function readPath(method, raw) {
   if (method !== 'GET' || typeof raw !== 'string') return null;
   const pathname = raw.split('?', 1)[0].replace(/%3a/gi, ':');
-  if (!/^\/[a-z0-9.:_-]+(?:\/[a-z0-9.:_-]+)*\/?$/i.test(pathname)) return null;
-  const [root, ...segments] = pathname.slice(1).split('/');
-  if (!KUBE_ROOTS.has(root) || segments.some((part) => part === '.' || part === '..' || DENIED_SEGMENTS.has(part.toLowerCase()))) return null;
-  return pathname;
+  if (DISCOVERY_ROOTS.has(pathname)) return pathname;
+  const schema = pathname.startsWith('/openapi/v3/');
+  const route = API_PATH.exec(schema ? pathname.slice('/openapi/v3'.length) : pathname);
+  if (!route) return null;
+  const [, version, namespace, kind, name] = route;
+  if (!kind) return pathname;
+  if (schema) return null;
+  const collection = `${version}/${kind}`;
+  const scope = READ_COLLECTIONS.get(collection);
+  if (scope !== 'both' && scope !== (namespace ? 'namespace' : 'cluster')) return null;
+  return !name || EXACT_GETS.has(collection) ? pathname : null;
 }
 
 function classifyRead({ pathname, watch, limit, continuation, hasResourceVersion, bare }) {
@@ -82,6 +111,8 @@ function classifyRead({ pathname, watch, limit, continuation, hasResourceVersion
   return `${operation} ${kind} (${namespaced ? 'namespace' : 'cluster'}${hasResourceVersion ? ', rv set' : ''})`;
 }
 
+const requestEnd = ({ done, closed }) => done ?? closed ?? Infinity;
+
 export function summarizeGateReads(gates, began, ended, { allowSourceHealth = false } = {}) {
   const samples = [];
   let count = 0;
@@ -89,20 +120,21 @@ export function summarizeGateReads(gates, began, ended, { allowSourceHealth = fa
   for (const [index, { requests }] of gates.entries()) {
     let sourceProbeSeen = false;
     for (const event of requests) {
-      if (event.at < began || event.at > ended) continue;
+      if (event.at > ended || (event.at < began && (event.watch || requestEnd(event) <= began))) continue;
       // The plugin's following-source monitor issues a bare /version GET every
       // 8–12 s. Client-go REST reads send Accept. Only excuse one such probe
       // from a route that already had a live watch before this 5 s window.
       if (allowSourceHealth && !sourceProbeSeen && event.pathname === '/version' && event.bare && event.status === 200 &&
           requests.some((prior) => prior.watch && prior.status === 200 && prior.at < began &&
-            (prior.closed ?? prior.done ?? Infinity) > event.at)) {
+            prior.at <= event.at && requestEnd(prior) > event.at)) {
         sourceProbeSeen = true;
         sourceProbes += 1;
         continue;
       }
       count += 1;
       if (samples.length < MAX_REPORTED_READS) {
-        samples.push(`route ${index + 1} +${Math.round(event.at - began)}ms ${classifyRead(event)} HTTP ${event.status ?? 'pending'}`);
+        const timing = event.at < began ? 'in flight at start' : `+${Math.round(event.at - began)}ms`;
+        samples.push(`route ${index + 1} ${timing} ${classifyRead(event)} HTTP ${event.status ?? 'pending'}`);
       }
     }
   }
@@ -311,9 +343,9 @@ export async function startHost(binary, home, { disabled, profile } = {}) {
     return !timedOut && child.exitCode === 0;
   };
   try {
-    await until(async () => {
+    await until(async (signal) => {
       if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) throw new Error('Isolated host exited before startup');
-      const response = await fetch(base, { redirect: 'error', signal: AbortSignal.timeout(700) }).catch(() => null);
+      const response = await fetch(base, { redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(700)]) }).catch(() => null);
       await response?.body?.cancel();
       return response?.ok;
     }, 'isolated host listening');

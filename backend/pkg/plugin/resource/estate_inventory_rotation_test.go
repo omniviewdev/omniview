@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/namesearch"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -78,17 +79,163 @@ func TestEstateInventoryRotatesBoundedScopesWithoutStarvingKinds(t *testing.T) {
 	})
 }
 
+func TestEstateInventoryWithdrawsUnscheduledPartitionBeforeDiskPrune(t *testing.T) {
+	ctrl, provider := estateTestProvider(t, "route")
+	provider.CatalogFunc = estateTestMixedCatalog
+	values := []string{"kept", "withdrawn"}
+	var discoveryErr error
+	provider.ScopeValuesFunc = func(context.Context, resourcev2.AccessRoute, string) ([]string, error) { return values, discoveryErr }
+	provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		return estateTestPage(req, (*req.Target.Scope[0].Values)[0]+"-row", nil), nil
+	}
+	provider.GetFunc = func(context.Context, resourcev2.GetRequest) (resourcev2.Record, error) {
+		err := errors.New("withdrawn receipt dispatched a Get")
+		t.Error(err)
+		return resourcev2.Record{}, err
+	}
+	estateTestStart(t, ctrl, "route")
+
+	owner := invocation.NewScope(invocation.TrustedUI)
+	ctx, cancel := context.WithTimeout(owner.Context(t.Context()), estateInventoryTimeout)
+	defer cancel()
+	const epoch = 1
+	require.True(t, ctrl.setInventorySearchEpoch(owner.Principal(), epoch, true))
+	rule := estateTestRule()
+	rule.PartitionDimension = "namespace"
+	route := ctrl.estateInventoryRoutes(estateTestPolicy(rule))[0]
+	batch := &estateInventoryBatch{
+		window: &estateInventoryWindow{principal: owner.Principal(), epoch: epoch},
+		lane:   &estateInventoryLane{key: route.key}, admission: route.admission, rules: route.rules, ctx: ctx,
+	}
+	// Drive the real planning and disk maintenance separately to observe the
+	// search grant after a replan but before the retire queue is flushed.
+	inv := &EstateInventory{ctrl: ctrl, ctx: ctx, options: normalizedEstateInventoryOptions(nil)}
+	replan := func(budget int) {
+		batch.scopeBudget = budget
+		plan, err := ctrl.planEstateInventory(ctx, batch)
+		require.NoError(t, err)
+		inv.replaceScopesLocked(batch, plan)
+	}
+	replan(2)
+	for _, job := range batch.jobs {
+		result := inv.acquirePage(ctx, batch, job)
+		require.NoError(t, result.err)
+		job.run = result.run
+		inv.acceptPageLocked(batch, job, result, time.Now())
+	}
+	search := NewObservedResourceSearch(ctrl, owner)
+	exact := func(id string) []ObservedResourceHit {
+		return searchObserved(t, search, id, ObservedResourceScope{ID: id}).Hits
+	}
+	withdrawn := exact("withdrawn-row")
+	kept := exact("kept-row")
+	require.Len(t, withdrawn, 1)
+	require.Len(t, kept, 1)
+
+	replan(1)
+	require.Len(t, batch.jobs, 1)
+	require.Equal(t, "kept", (*batch.jobs[0].scope.resolved.Target.Scope[0].Values)[0], "withdrawn partition must no longer have a job")
+	require.Equal(t, withdrawn, exact("withdrawn-row"), "scope budget alone does not withdraw a partition")
+
+	discoveryErr = resourcev2.NewError("UNAVAILABLE", "Partition discovery interrupted.")
+	replan(1)
+	require.Equal(t, withdrawn, exact("withdrawn-row"), "a failed refresh does not withdraw a partition")
+	discoveryErr = nil
+
+	values = values[:1]
+	replan(1)
+	require.Empty(t, exact("withdrawn-row"))
+	require.Equal(t, kept, exact("kept-row"))
+	_, err := search.ResolveObservedResource(t.Context(), withdrawn[0].Handle)
+	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
+
+	disk := ctrl.searchObservations.inventory
+	hasDiskReceipt := func() bool {
+		var found bool
+		require.NoError(t, disk.View(ctx, func(read *namesearch.DiskRead) error {
+			_, _, _, present, readErr := read.Handle(withdrawn[0].Handle)
+			found = present
+			return readErr
+		}))
+		return found
+	}
+	require.True(t, hasDiskReceipt(), "withdrawal must not wait for the disk write")
+	inv.pruneInventory(time.Now())
+	require.False(t, hasDiskReceipt(), "maintenance must retire the unlinked disk partition")
+	require.Equal(t, kept, exact("kept-row"))
+}
+
+func estateTestReboundCatalog(t *testing.T) resourcev2.Catalog {
+	t.Helper()
+	catalog := canonicalTestCatalog(estateTestPlugin, estateTestKind)
+	revision, err := resourcev2.BindCatalogRevision(bindingTestEpoch(t), catalog.Revision)
+	require.NoError(t, err)
+	catalog.Revision = revision
+	return catalog
+}
+
+func TestEstateInventoryReplansAfterNativeBindingChange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, provider := estateTestProvider(t, "route")
+		ordinary, replacement := provider.CatalogFunc, estateTestReboundCatalog(t)
+		var rebound atomic.Bool
+		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			if rebound.Load() {
+				return replacement, nil
+			}
+			return ordinary(ctx, req)
+		}
+		var oldAuthority, newAuthority atomic.Pointer[string]
+		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			if req.Cursor != nil {
+				err := errors.New("retired cursor reached the provider")
+				t.Error(err)
+				return resourcev2.SourcePage{}, err
+			}
+			if !rebound.Load() {
+				oldAuthority.Store(new(req.Target.Authority))
+				return estateTestPage(req, "old-row", new("old-cursor")), nil
+			}
+			newAuthority.Store(new(req.Target.Authority))
+			return estateTestPage(req, "new-row", nil), nil
+		}
+		estateTestStart(t, ctrl, "route")
+		owner := invocation.NewScope(invocation.TrustedUI)
+		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()))
+		defer inv.Close()
+		_, err := inv.Attach(owner.Context(t.Context()))
+		require.NoError(t, err)
+		estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Pages == 1 })
+		search := NewObservedResourceSearch(ctrl, owner)
+		old := searchObserved(t, search, "old-row", ObservedResourceScope{ID: "old-row"}).Hits
+		require.Len(t, old, 1)
+
+		// The scheduler observes the binding itself while admitting the next
+		// page. No foreground catalog read or start makes the route eligible.
+		rebound.Store(true)
+		estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Pages == 2 && r.Exhausted == 1 })
+		require.NotEqual(t, *oldAuthority.Load(), *newAuthority.Load())
+		require.Empty(t, searchObserved(t, search, "old-row", ObservedResourceScope{ID: "old-row"}).Hits)
+		_, err = search.ResolveObservedResource(t.Context(), old[0].Handle)
+		require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
+		require.Len(t, searchObserved(t, search, "new-row", ObservedResourceScope{ID: "new-row"}).Hits, 1)
+	})
+}
+
 func TestEstateInventoryReportedStopRequiresFreshHostStart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "route")
-		catalog := provider.CatalogFunc
-		var available atomic.Bool
+		catalog, replacement := provider.CatalogFunc, estateTestReboundCatalog(t)
+		var available, rebound atomic.Bool
 		var failed atomic.Int32
 		available.Store(true)
 		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			if !available.Load() {
 				failed.Add(1)
 				return resourcev2.Catalog{}, resourcev2.NewError(scopeCodeConnectionNotStarted, "stopped")
+			}
+			if rebound.Load() {
+				return replacement, nil
 			}
 			return catalog(ctx, req)
 		}
@@ -108,6 +255,16 @@ func TestEstateInventoryReportedStopRequiresFreshHostStart(t *testing.T) {
 		require.Zero(t, inv.Report().Retained)
 		require.Empty(t, searchObserved(t, NewObservedResourceSearch(ctrl, owner), "known-row", ObservedResourceScope{}).Hits)
 		available.Store(true)
+		rebound.Store(true)
+		// A foreground read can recognize a new binding, but must not undo
+		// the reported stop for background inventory.
+		request := ResolveTargetRequest{Route: resourcev2.AccessRoute{Connection: "route"}, Type: estateTestKind, Representation: "native"}
+		_, err = ctrl.ResolveTarget(testInvocationContext(), estateTestPlugin, request)
+		require.Equal(t, scopeCodeResetRequired, resourcev2.ErrorCode(err))
+		_, err = ctrl.ResolveTarget(testInvocationContext(), estateTestPlugin, request)
+		require.NoError(t, err)
+		time.Sleep(estateInventoryRefresh)
+		require.EqualValues(t, 1, inv.Report().Pages)
 		estateTestStart(t, ctrl, "route")
 		report := estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Pages == 2 && r.Exhausted == 1 })
 		require.Equal(t, 1, report.Retained)

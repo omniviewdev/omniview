@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"math"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
@@ -45,9 +46,17 @@ type DiskDeletion struct {
 // DeleteIdentity applies one exact-address removal and reports if it changed
 // the partition. It is safe to target a partition already retired.
 func (s *DiskStore) DeleteIdentity(ctx context.Context, partition uint64, identity string, incarnation *string, different bool) (bool, error) {
-	deleted, err := s.deleteDiskBatch(ctx, []DiskDeletion{{
-		Partition: partition, Identity: identity, Incarnation: incarnation, Different: different,
-	}})
+	return s.deleteOneIdentity(ctx, DiskDeletion{Partition: partition, Identity: identity, Incarnation: incarnation, Different: different}, math.MaxUint64)
+}
+
+// DeleteIdentityThroughRun removes an incarnation from a scan that had
+// already started. A fresh scan's proof survives even with the same handle.
+func (s *DiskStore) DeleteIdentityThroughRun(ctx context.Context, partition uint64, identity, incarnation string, throughRun uint64) (bool, error) {
+	return s.deleteOneIdentity(ctx, DiskDeletion{Partition: partition, Identity: identity, Incarnation: &incarnation, Different: false}, throughRun)
+}
+
+func (s *DiskStore) deleteOneIdentity(ctx context.Context, remove DiskDeletion, throughRun uint64) (bool, error) {
+	deleted, err := s.deleteDiskBatch(ctx, []DiskDeletion{remove}, throughRun)
 	return deleted.count != 0, err
 }
 
@@ -57,7 +66,7 @@ func (s *DiskStore) DeleteIdentities(ctx context.Context, remove []DiskDeletion)
 	var changed []uint64
 	for limit := diskCleanupRows; len(remove) != 0; {
 		n := min(len(remove), limit)
-		deleted, err := s.deleteDiskBatch(ctx, remove[:n])
+		deleted, err := s.deleteDiskBatch(ctx, remove[:n], math.MaxUint64)
 		if errors.Is(err, ErrDiskQuota) && n > 1 {
 			limit = n / diskCleanupShrink
 			continue
@@ -76,7 +85,7 @@ type diskDeleted struct {
 	count      int
 }
 
-func (s *DiskStore) deleteDiskBatch(ctx context.Context, remove []DiskDeletion) (diskDeleted, error) {
+func (s *DiskStore) deleteDiskBatch(ctx context.Context, remove []DiskDeletion, throughRun uint64) (diskDeleted, error) {
 	var deleted diskDeleted
 	err := s.update(ctx, true, func(tx *bolt.Tx) error {
 		parts, retired := tx.Bucket(diskPartitions), tx.Bucket(diskRetired)
@@ -86,7 +95,7 @@ func (s *DiskStore) deleteDiskBatch(ctx context.Context, remove []DiskDeletion) 
 				continue
 			}
 			w := newDiskWriter(tx, part, del.Partition)
-			changed, err := w.deleteIdentity(del)
+			changed, err := w.deleteIdentity(del, throughRun)
 			if err != nil {
 				return err
 			}
@@ -109,7 +118,7 @@ func (s *DiskStore) deleteDiskBatch(ctx context.Context, remove []DiskDeletion) 
 	return deleted, nil
 }
 
-func (w *diskWriter) deleteIdentity(del DiskDeletion) (bool, error) {
+func (w *diskWriter) deleteIdentity(del DiskDeletion, throughRun uint64) (bool, error) {
 	row, raw, err := w.byIdentity(w.identityBytes(del.Identity))
 	if err != nil || raw == nil {
 		return false, err
@@ -117,6 +126,9 @@ func (w *diskWriter) deleteIdentity(del DiskDeletion) (bool, error) {
 	proof, err := readDiskProof(raw)
 	if err != nil {
 		return false, err
+	}
+	if proof.run > throughRun {
+		return false, nil
 	}
 	data, err := decodeDiskRow(raw, proof)
 	if err != nil {
