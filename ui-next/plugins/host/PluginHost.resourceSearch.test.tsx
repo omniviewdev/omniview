@@ -1,3 +1,4 @@
+import type { LinkTarget } from '@omniviewdev/kit';
 import { typeVisualKey } from '@omniviewdev/runtime/ui/v1';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,7 +31,17 @@ const widgetDetail: DetailPageV1 = {
     },
   }),
 };
-const nativeEntry = { ...acmeEntry, contribution: acme({ pages: { ...acmeEntry.contribution.pages, 'widget-inspector': widgetDetail } }) };
+const nativeEntry = {
+  ...acmeEntry,
+  contribution: acme({
+    pages: { ...acmeEntry.contribution.pages, 'widget-inspector': widgetDetail },
+    palette: {
+      resourceTarget: ({ provider, type, id, scope }) => provider === 'catalog' && type === 'catalog::v1::Widget'
+        ? { page: 'widget-inspector', params: { serial: id, area: scope.find(({ dimension }) => dimension === 'area')?.value ?? '' } }
+        : undefined,
+    },
+  }),
+};
 
 type SearchHit = {
   readonly handle: string; readonly name: string; readonly tier: string; readonly scopeValue: string;
@@ -661,9 +672,9 @@ describe('observed resources through the host palette', () => {
     ]);
   });
 
-  it('keeps the result in the palette when the plugin only offers its list', async () => {
+  it.each([acmeEntry, { ...nativeEntry, contribution: { ...nativeEntry.contribution, palette: undefined } }])('keeps the result in the palette without an owner mapping', async (entry) => {
     const item = hit('opaque-pick', 'valve');
-    const { tabs } = mount({ search: async () => searchAnswer([item]), resolve: async () => resolution(item) });
+    const { tabs } = mount({ search: async () => searchAnswer([item]), resolve: async () => resolution(item) }, false, [entry]);
     show();
     query('valve');
     await advance(40);
@@ -672,6 +683,61 @@ describe('observed resources through the host palette', () => {
 
     expect(input()).toHaveValue('valve');
     expect(document.querySelector('[data-palette-part="foot"]')).toHaveTextContent('No detail page is available for this resource.');
+    expect(tabs.getSnapshot().order).toEqual([]);
+  });
+
+  it('opens a connection-scoped custom page with the exact resolved type and scope', async () => {
+    const item = hit('catalog-pick', 'Readable valve', 'exact', 'valve-42');
+    const entry = {
+      ...acmeEntry,
+      contribution: acme({
+        pages: {
+          ...acmeEntry.contribution.pages,
+          'catalog-item': {
+            kind: 'custom', scope: 'connection', icon: 'box', title: 'Catalog item',
+            Body: ({ context: { route } }) => <h2>{`${route.connection}/${route.params.type}/${route.params.area}/${route.params.name}`}</h2>,
+          },
+        },
+        palette: {
+          resourceTarget: ({ type, id, scope }) => ({
+            page: 'catalog-item', params: { type, name: id, area: scope[0]?.value ?? '' },
+          }),
+        },
+      }),
+    };
+    mount({ search: async () => searchAnswer([item]), resolve: async () => ({ ...resolution(item), kindLabel: 'Another kind', scopeValue: 'Display area' }) }, false, [entry]);
+    show();
+    query('Readable valve');
+    await advance(40);
+    enter();
+    await advance(0);
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'north/catalog::v1::Widget/east/valve-42' })).toBeVisible();
+  });
+
+  it.each([
+    ['unregistered page', { page: 'elsewhere', params: { serial: 'object-valve' } }],
+    ['plugin spoof', { page: 'widget-inspector', plugin: 'other' }],
+    ['connection spoof', { page: 'widget-inspector', params: { connection: 'south' } }],
+    ['malformed params', { page: 'widget-inspector', params: { serial: 42 } }],
+    ['list page', { page: 'widgets' }],
+  ])('keeps the palette open for a resolver returning a %s', async (_label, target) => {
+    const item = hit('catalog-pick', 'valve');
+    const owner = {
+      ...nativeEntry,
+      contribution: acme({
+        pages: nativeEntry.contribution.pages,
+        palette: { resourceTarget: () => target as LinkTarget },
+      }),
+    };
+    const other = { ...nativeEntry, id: 'other' };
+    const { tabs } = mount({ search: async () => searchAnswer([item]), resolve: async () => resolution(item) }, false, [owner, other]);
+    show();
+    query('valve');
+    await advance(40);
+    enter();
+    await advance(0);
+    expect(input()).toHaveValue('valve');
     expect(tabs.getSnapshot().order).toEqual([]);
   });
 
@@ -717,10 +783,10 @@ describe('observed resources through the host palette', () => {
     expect(tabs.getSnapshot()).toBe(before);
   });
 
-  it('reverifies the resource before discarding a draft and navigating', async () => {
+  it.each(['unavailable', 'replaced'] as const)('keeps the draft when the resource is %s before confirmation', async (change) => {
     const item = hit('opaque-pick', 'valve');
-    let available = true;
-    const resolve = vi.fn<ObservedResourceTransport['resolve']>(async () => available ? resolution(item) : undefined);
+    let answer: unknown = resolution(item);
+    const resolve = vi.fn<ObservedResourceTransport['resolve']>(async () => answer);
     const { tabs } = mount({ search: async () => searchAnswer([item]), resolve }, false, [nativeEntry]);
     const list = { plugin: 'acme', contribution: 'widgets', params: { connection: 'north' } };
     act(() => {
@@ -735,7 +801,9 @@ describe('observed resources through the host palette', () => {
     enter();
     await advance(0);
 
-    available = false;
+    answer = change === 'unavailable' ? undefined : {
+      ...resolution(item), reference: { ...resolution(item).reference, incarnation: 'incarnation-2' },
+    };
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole('button', { name: 'Discard' }));
     await advance(0);
     expect(resolve).toHaveBeenCalledTimes(2);

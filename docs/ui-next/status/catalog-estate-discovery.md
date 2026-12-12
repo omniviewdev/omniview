@@ -4,9 +4,9 @@ Worktree: `../worktrees/catalog-estate-discovery` (`feat/catalog-estate-discover
 
 Verify that resource search follows started connections' registered types without per-type setup, and that a slow inventory does not hold up connection or foreground use.
 
-## Live catalog proof
+## Immutable workflow pin: discovery and foreground baseline
 
-The final `--catalog-only` and `--connect-gate` runs used the same production `ui_next,server` host, SHA-256 `c99fc6f844769286431bf09a9de259f1db0fef6cd5640a38e9cd01821b6d6fb7`. The non-test resource Go source manifest matched `785817d730c3bb8d5049cecce7e2e67f1889eeb8b14dd57d1533a39fb5065e9c` before and after the build.
+The earlier catalog discovery and `--connect-gate` checkpoint used the same production `ui_next,server` host, SHA-256 `c99fc6f844769286431bf09a9de259f1db0fef6cd5640a38e9cd01821b6d6fb7`. The non-test resource Go source manifest matched `785817d730c3bb8d5049cecce7e2e67f1889eeb8b14dd57d1533a39fb5065e9c` before and after the build. The measurements below belong to that checkpoint, not to the native navigation changes.
 
 The Pods workflow archive came from pin `8a92d07bb905ee27bcb5f0bdcf131b5363b2b00a` (SHA-256 `64877a5cddc86000fc6210277ec3e4e30e62699f3866cd652938b8bc4274c622`); the shared-specifier and vendored-ancestry checks passed.
 
@@ -17,7 +17,11 @@ Both modes used Chromium 156 in browser server mode at 1440 × 900 on macOS arm6
 - With no policy file, both ConfigMaps and the new custom resource appeared in search. The proof installed the CRDs and their instances after the single connection start, with provider pages closed and before querying either new kind. The accepted kind's paged List completed 34.793 s after installation began. The other registered kind reached Kubernetes and received a real HTTP 403 after 34.710 s; its object did not appear in search.
 - The settled typing window sent zero new API requests. The index contained the custom resource identity but not its body-only marker. Shutdown removed the private session directory before harness cleanup.
 - Deletion withdrew the visible custom result in 29.139 s with the same query still open and no reconnect.
-- **Selection and navigation differ:** Enter issued a successful exact Get for each of the custom resource and ConfigMap, and the resolved identities matched the Kind oracle's UID and namespace. Neither Enter opened a detail page. The palette stayed open and said “No detail page is available for this resource.” The pinned bundle's built-in detail definitions do not declare the catalog `tile.type` that the host requires for the mapping. The newer provider's generic custom page is not an existing host resource-to-page contract. An alternate archive was not used to turn this into a navigation pass.
+- At that checkpoint, Enter performed an exact Get for the ConfigMap and custom instance, but neither reached a detail page. The explicit `--control-native-detail-unavailable` run on that host and immutable archive repeated both real UID checks and required the palette to stay open with “No detail page is available for this resource.” It verified no new tab or mounted page, CRD removal without retyping, and a real HTTP 403 on Enter after revoking ConfigMap Get access. The refusal is not a native navigation pass.
+
+## Native detail acceptance gate
+
+`--native-detail` requires both the built-in ConfigMap and the post-connect custom instance to open their provider pages from the palette. It checks the Kind UID, resolved connection ID, rendered namespace and connection name, and loaded page content. A successful Get alone cannot pass. It also checks that the palette actually closes on success, that removing the custom registration withdraws the result without retyping, and that a Get denied by Kind does not open a tab or page. The Pods workflow pin was not changed.
 
 ## Foreground release gate
 
@@ -94,11 +98,13 @@ done | shasum -a 256
 GOWORK=off GOTOOLCHAIN=local go build -tags production,server,ui_next -modfile="$HOST_MODFILE" -o "$HOST" .
 shasum -a 256 "$HOST" "$ARCHIVE"
 node scripts/ui-next-pods/estate-inventory.check.mjs "$HOST" "$ARCHIVE" --catalog-only
+node scripts/ui-next-pods/estate-inventory.check.mjs "$HOST" "$ARCHIVE" --control-native-detail-unavailable
 OMNIVIEW_ESTATE_CONNECT_PAIRS=8 node scripts/ui-next-pods/estate-inventory.check.mjs "$HOST" "$ARCHIVE" --connect-gate
+OMNIVIEW_ESTATE_SCREENSHOT_DIR="$ARTIFACT_DIR" node scripts/ui-next-pods/estate-inventory.check.mjs "$HOST" "$CANDIDATE_ARCHIVE" --native-detail
 node --test scripts/ui-next-pods/estate-inventory.test.mjs
 GOWORK=off GOTOOLCHAIN=local go test -race -tags server,ui_next -modfile="$HOST_MODFILE" . ./internal/estatepolicy ./backend/pkg/plugin/resource \
   -run 'TestInventorySetupNeverWaitsOnForeground|TestResourceInventoryHostSession|TestDefaultPolicy|TestExplicitPolicy|TestDisabledOrMalformed|TestInventoryTuning|TestEstateInventoryBinding|TestAutomaticEstateInventoryReachesLatePartitions|TestEstateInventoryRotatesBoundedScopes|TestHostEstateInventoryPageDoesNotBlock|TestHostEstateInventoryColdCoverageAcrossCatalogTypes|TestHostEstateInventoryOffKeepsSearchPassive|TestEstateInventoryCatalogPersistenceIsolation|TestEstateInventoryCatalogRefresh|TestEstateInventoryReplansAfterNativeBindingChange|TestCatalogBindingRetiredProofLimit|TestCatalogBindingReservesCapacity|TestAuthorityRouteStore|TestAuthorityRouteDoesNotPublish'
 GOWORK=off GOTOOLCHAIN=local go test -tags server -modfile="$HOST_MODFILE" ./backend/pkg/plugin/resource -run 'TestHostEstateInventoryColdCoverageAcrossCatalogTypes' -bench '^BenchmarkHostEstateInventoryCatalogWidth$' -benchtime=96x -benchmem
 ```
 
-`--connect-gate` accepts `OMNIVIEW_ESTATE_CONNECT_PAIRS`, `OMNIVIEW_ESTATE_CONNECT_LIST_DELAY_MS`, and `OMNIVIEW_ESTATE_CONNECT_CONFIGMAPS` for fixture scaling. `--require-custom-detail` adds a strict navigation assertion after catalog/removal checks. The observed custom navigation result would fail that assertion on this pin.
+`--catalog-only` proves discovery, removal and revocation without claiming detail navigation. `--control-native-detail-unavailable` is the refusal control for an archive without routes for either fixture kind. Use `--native-detail` with a matching host and provider candidate. Set `ARTIFACT_DIR` outside the worktree to keep fixture-only screenshots. `--connect-gate` accepts `OMNIVIEW_ESTATE_CONNECT_PAIRS`, `OMNIVIEW_ESTATE_CONNECT_LIST_DELAY_MS`, and `OMNIVIEW_ESTATE_CONNECT_CONFIGMAPS` for fixture scaling.

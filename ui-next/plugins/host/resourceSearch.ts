@@ -7,9 +7,9 @@ import type { PaletteCandidate, PaletteScope, PaletteSeam, PaletteSource, Palett
 import { navigationOrigin, sameRoute, staleOrigin } from '../../shell/core/tabs';
 import { fitsUtf8, isPlainObject } from '../../shell/core/tabs/json';
 import { LIMITS, type PaletteState } from '../../shell/core/palette/types';
-import type { DetailPageV1, PageV1 } from '../contract/v1';
+import type { PageV1, PaletteResourceAddressV1 } from '../contract/v1';
 import { isVisualKey } from '../contract/visualRef';
-import type { PluginSource } from './contributions';
+import { askedPage, type PluginSource } from './contributions';
 import { HOST_PLUGIN } from './hostPages';
 import type { PluginEntry } from './pluginStore';
 import type { AskDiscard } from './useViewNavigation';
@@ -228,9 +228,9 @@ function readHit(value: unknown): Hit | undefined {
 type ObservedTarget = {
   readonly plugin: string;
   readonly connection: string;
-  readonly id: string;
-  readonly typeKey: string;
-  readonly scope: readonly ScopeEntry[];
+  readonly address: PaletteResourceAddressV1;
+  readonly addressKey: string;
+  readonly incarnation: string;
 };
 
 function isScopeEntry(value: unknown): value is ScopeEntry {
@@ -251,11 +251,11 @@ async function resolveObserved(transport: ObservedResourceTransport, handle: str
     return undefined;
   }
 
-  const { pluginID } = value;
+  const { pluginID, addressKey } = value;
   const { connection } = value.route;
   const { address, incarnation } = value.reference;
   if (!shownText(pluginID) || !shownText(connection) || connection !== value.connectionID ||
-      !isPlainObject(address) || !shownText(incarnation)) {
+      !isPlainObject(address) || !shownText(addressKey) || !shownText(incarnation)) {
     return undefined;
   }
 
@@ -265,48 +265,40 @@ async function resolveObserved(transport: ObservedResourceTransport, handle: str
     return undefined;
   }
 
-  return { plugin: pluginID, connection, id, typeKey: typeVisualKey(provider, type), scope };
+  return {
+    plugin: pluginID, connection, addressKey, incarnation,
+    address: Object.freeze({
+      provider, type, id,
+      scope: Object.freeze(scope.map(({ dimension, value }) => Object.freeze({ dimension, value }))),
+    }),
+  };
 }
 
-/** Match the plugin's declared detail type and exact identity; never infer a route from display text. */
-function detailRoute(plugins: PluginSource, { plugin, connection, id, typeKey, scope }: ObservedTarget): Route | undefined {
-  const owner = plugins.getSnapshot().find((entry) => entry.id === plugin);
-  if (owner?.phase !== 'ready') {
+/** Only the verified owner may map the address; the host binds the page to the verified connection. */
+function detailRoute(owner: Extract<PluginEntry, { phase: 'ready' }>, { connection, address }: ObservedTarget): Route | undefined {
+  const { pages, palette } = owner.contribution;
+  const resourceTarget = palette?.resourceTarget;
+  if (resourceTarget === undefined) {
     return undefined;
   }
 
-  let match: readonly [string, DetailPageV1] | undefined;
-  for (const [pageId, page] of Object.entries(owner.contribution.pages)) {
-    if (page.kind === 'detail' && page.definition.tile.type === typeKey) {
-      if (match !== undefined) {
-        return undefined;
-      }
-
-      match = [pageId, page];
-    }
-  }
-
-  if (match === undefined) {
-    return undefined;
-  }
-
-  const [contribution, page] = match;
-  const { name, facets = [] } = page.definition.identity;
-  if (name === 'connection' || name === '__proto__' || facets.length !== scope.length) {
-    return undefined;
-  }
-
-  const params: Record<string, string> = { connection, [name]: id };
-  for (const facet of facets) {
-    const value = scope.find((entry) => entry.dimension === facet)?.value;
-    if (value === undefined || facet === '__proto__' || Object.hasOwn(params, facet)) {
+  try {
+    const target = resourceTarget(address);
+    if (!isPlainObject(target) || Object.keys(target).some((name) => name !== 'page' && name !== 'params') ||
+        (target.params !== undefined && !isPlainObject(target.params))) {
       return undefined;
     }
 
-    params[facet] = value;
-  }
+    const asked = askedPage(pages, owner.id, connection, target);
+    if ('problem' in asked) {
+      return undefined;
+    }
 
-  return { plugin, contribution, params };
+    const page = pages[asked.route.contribution];
+    return page?.kind === 'detail' || (page?.kind === 'custom' && page.scope === 'connection') ? asked.route : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // Strong name matches beat generic title prefixes (528), but not a whole title (600).
@@ -428,6 +420,7 @@ export function refreshObservedResources(store: PaletteStore, context: ObservedR
 export function openObservedResource(transport: ObservedResourceTransport, plugins: PluginSource, tabs: TabsStore, ask: AskDiscard, refused: (message: string) => void): NonNullable<PaletteSeam['openDeferred']> {
   return async (handle, options, signal) => {
     const origin = navigationOrigin(tabs.getSnapshot());
+    const startedWith = plugins.getSnapshot();
     const target = await resolveObserved(transport, handle, signal);
     if (target === undefined) {
       return undefined;
@@ -438,8 +431,13 @@ export function openObservedResource(transport: ObservedResourceTransport, plugi
         return undefined;
       }
 
-      const route = detailRoute(plugins, target);
-      if (route === undefined) {
+      const owner = startedWith.find((entry) => entry.id === target.plugin);
+      if (owner?.phase !== 'ready' || !plugins.getSnapshot().includes(owner)) {
+        return { status: 'refused', reason: 'unavailable', message: DETAIL_UNAVAILABLE };
+      }
+
+      const route = detailRoute(owner, target);
+      if (route === undefined || !plugins.getSnapshot().includes(owner)) {
         return { status: 'refused', reason: 'unavailable', message: DETAIL_UNAVAILABLE };
       }
 
@@ -453,13 +451,14 @@ export function openObservedResource(transport: ObservedResourceTransport, plugi
             const now = tabs.getSnapshot();
             // The draft may change again while the confirmed selection is being reverified.
             const changed = result.tabs.some((id) => now.tabs[id]?.flags !== before.tabs[id]?.flags || now.tabs[id]?.location !== before.tabs[id]?.location);
-            if (resolved === undefined || staleOrigin(now, origin) || changed) {
+            if (resolved?.plugin !== target.plugin || resolved.addressKey !== target.addressKey ||
+                resolved.incarnation !== target.incarnation || staleOrigin(now, origin) || changed) {
               refused(OBSERVED_UNAVAILABLE);
               return;
             }
 
-            const next = detailRoute(plugins, resolved);
-            if (next === undefined || !sameRoute(route, next)) {
+            const next = plugins.getSnapshot().includes(owner) ? detailRoute(owner, resolved) : undefined;
+            if (next === undefined || !sameRoute(route, next) || !plugins.getSnapshot().includes(owner)) {
               refused(DETAIL_UNAVAILABLE);
               return;
             }

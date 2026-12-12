@@ -8,22 +8,25 @@ import { chromium } from 'playwright';
 import { openFromLanding, openPluginPage } from './parity.mjs';
 import { checkForeground, connectionStart, connectOptions } from './estate-inventory.connect.mjs';
 import {
-  BODY_MARKER, CATALOG_FIXTURE, command, copyProfilingSettings, gateOperationCounts, inventoryDisk, inventoryFileContents,
-  openKind, PEER, prepareHome, PRIMARY, privateEnv, startHost, summarizeGateReads, until, WAIT,
+  assertObservedResolution, BODY_MARKER, CATALOG_FIXTURE, command, copyProfilingSettings, gateOperationCounts,
+  inventoryDisk, inventoryFileContents, openKind, PEER, prepareHome, PRIMARY, privateEnv, startHost, summarizeGateReads, until, WAIT,
 } from './estate-inventory.lib.mjs';
 import { mappedFileMemory, profileTrial } from './estate-inventory.profile.mjs';
 
 const [hostArg, archiveArg, mode = '', ...extra] = process.argv.slice(2);
-assert(hostArg && archiveArg && extra.length === 0 &&
-  ['', '--catalog-only', '--connect-gate', '--control-only', '--profiles-only', '--require-custom-detail'].includes(mode),
-  'Usage: node scripts/ui-next-pods/estate-inventory.check.mjs <UI-next server> <Kubernetes archive> [--catalog-only|--connect-gate|--control-only|--profiles-only|--require-custom-detail]');
+const modes = ['--catalog-only', '--native-detail', '--control-native-detail-unavailable', '--connect-gate', '--control-only', '--profiles-only'];
+assert(hostArg && archiveArg && extra.length === 0 && (mode === '' || modes.includes(mode)),
+  `Usage: node scripts/ui-next-pods/estate-inventory.check.mjs <UI-next server> <Kubernetes archive> [${modes.join('|')}]`);
 const binary = path.resolve(hostArg);
 const archive = path.resolve(archiveArg);
 const foreground = mode === '--connect-gate' ? connectOptions() : undefined;
+const navigation = mode === '--native-detail' ? 'native' : mode === '--control-native-detail-unavailable' ? 'unavailable' : undefined;
+const screenshots = process.env.OMNIVIEW_ESTATE_SCREENSHOT_DIR;
 const work = await mkdtemp('/tmp/ovei-'); // Keep child unix-socket paths short.
 const chord = process.platform === 'darwin' ? 'Meta+k' : 'Control+k';
+const DETAIL_UNAVAILABLE = 'No detail page is available for this resource.';
 const CATALOG_WAIT = 60_000;
-const { existing, excluded, added, denied } = CATALOG_FIXTURE;
+const { existing, excluded, added, clusterScoped, denied } = CATALOG_FIXTURE;
 const RESTRICTED_CONFIG = `plugins:
   kubernetes:
     - type: ${existing.type}
@@ -70,6 +73,7 @@ function rows(page, target, connection) {
   let row = page.locator('dialog [role=option][data-kind=resource]')
     .filter({ has: part('text', target.name) }).filter({ has: part('resource-kind', target.kind) });
   if (target.namespace) row = row.filter({ has: part('resource-scope', target.namespace) });
+  else row = row.filter({ hasNot: page.locator('[data-palette-part=resource-scope]') });
   if (connection) row = row.filter({ has: part('resource-connection', connection) });
   return row;
 }
@@ -88,13 +92,13 @@ async function measuredStart(page) {
   return observedAt;
 }
 
-async function paletteResponse(page, method, firstArg) {
+async function paletteResponse(page, method, firstArg, ok = true) {
   const response = await page.waitForResponse((reply) => {
     if (new URL(reply.url()).pathname !== '/wails/runtime' || reply.request().method() !== 'POST') return false;
     const call = reply.request().postDataJSON()?.args;
     return call?.methodName?.endsWith(`.${method}`) && (firstArg === undefined || call.args?.[0] === firstArg);
   }, { timeout: WAIT });
-  assert(response.ok(), `${method} returned HTTP ${response.status()}`);
+  assert.equal(response.ok(), ok, `${method} unexpectedly returned HTTP ${response.status()}`);
   return { response, at: performance.now() };
 }
 
@@ -166,7 +170,7 @@ async function prepareMeasuredSearch(page, disabled) {
   };
 }
 
-async function exactGetAfterEnter(page, input, target, pickedGate, gates, { uid, nativePage = true } = {}) {
+async function exactGetAfterEnter(page, input, target, pickedGate, gates, status = 200) {
   const row = rows(page, target, pickedGate.connection);
   await row.waitFor();
   const id = await row.getAttribute('id');
@@ -176,39 +180,37 @@ async function exactGetAfterEnter(page, input, target, pickedGate, gates, { uid,
     await input.press('ArrowDown');
   }
   assert.equal(await input.getAttribute('aria-activedescendant'), id, 'Keyboard did not select the intended row');
-  const exactGets = (gate) => gate.requests.filter((one) => one.pathname === exactPath(target));
-  const snapshots = gates.map((gate) => exactGets(gate).length);
-  assert(snapshots.every((count) => count === 0), 'Target had an exact read before Enter');
+  const pathname = exactPath(target);
+  const exactGets = (gate) => gate.requests.filter((one) => one.pathname === pathname);
+  if (status === 200) assert(gates.every((gate) => exactGets(gate).length === 0), 'Target had an exact read before Enter');
   const entered = performance.now();
-  const [{ response, at: resolvedAt }] = await Promise.all([paletteResponse(page, 'ResolveObservedResource'), input.press('Enter')]);
-  const read = await until(() => exactGets(pickedGate).find((one) => one.status === 200 && one.done !== undefined), `exact live Get for ${target.kind}`);
-  assert(read.done <= resolvedAt, 'Palette resolution did not wait for the exact Get');
-  if (uid) {
-    const { reference, route } = await response.json();
-    assert(reference?.incarnation === uid && reference?.address?.type === target.type &&
-      reference?.address?.id === target.name && reference.address.scope?.length === 1 &&
-      reference.address.scope[0].dimension === 'namespace' && reference.address.scope[0].value === target.namespace &&
-      typeof route?.connection === 'string' && route.connection.length > 0, 'Exact resolution did not return the oracle identity');
-  }
-  if (nativePage) {
-    await page.getByRole('dialog').waitFor({ state: 'hidden' });
-    await lane(page).getByText(pickedGate.connection, { exact: true }).waitFor();
-    await tabs(page).getByRole('tab', { selected: true }).filter({ hasText: target.name }).waitFor();
-    const detail = page.locator('[data-page-slot]:visible');
-    await detail.getByRole('region', { name: `${target.kind} content`, exact: true }).waitFor();
-    await detail.getByRole('heading', { level: 1, name: target.name, exact: true }).waitFor();
-    if (target === role) {
-      const permissions = detail.getByRole('tab', { name: 'Permissions', exact: true });
-      await permissions.click();
-      await detail.getByRole('tab', { name: 'Permissions', selected: true }).waitFor();
-    }
-  }
+  const [{ response, at: resolvedAt }] = await Promise.all([
+    paletteResponse(page, 'ResolveObservedResource', undefined, status === 200), input.press('Enter'),
+  ]);
+  const read = exactGets(pickedGate).find((one) => one.at >= entered);
+  assert(read?.done <= resolvedAt, `Enter did not wait for the exact ${target.kind} Get on the selected connection`);
+  assert.equal(read.status, status, `Exact ${target.kind} Get returned the wrong status`);
   assert(gates.every((gate) => gate === pickedGate || exactGets(gate).length === 0), 'Exact read used the wrong connection');
-  if (target.namespace) {
-    const notPicked = [...targets, ...Object.values(CATALOG_FIXTURE)].filter((other) => other.kind === target.kind && other !== target);
-    assert(pickedGate.requests.every((one) => !notPicked.some((other) => one.pathname === exactPath(other))), 'Exact read used the wrong namespace');
+  const siblingPaths = [...targets, ...Object.values(CATALOG_FIXTURE)]
+    .filter((other) => other.kind === target.kind && other !== target).map(exactPath);
+  assert(pickedGate.requests.every((one) => one.at < entered || !siblingPaths.includes(one.pathname)),
+    'Exact read used the wrong resource group or namespace');
+  return { response, ms: Math.round(read.done - entered) };
+}
+
+async function openIndexedDetail(page, input, target, pickedGate, gates) {
+  const { ms } = await exactGetAfterEnter(page, input, target, pickedGate, gates);
+  await page.locator('dialog[open]').waitFor({ state: 'detached' });
+  await lane(page).getByText(pickedGate.connection, { exact: true }).waitFor();
+  await tabs(page).getByRole('tab', { selected: true }).filter({ hasText: target.name }).waitFor();
+  const detail = page.locator('[data-page-slot]:visible');
+  await detail.getByRole('region', { name: `${target.kind} content`, exact: true }).waitFor();
+  await detail.getByRole('heading', { level: 1, name: target.name, exact: true }).waitFor();
+  if (target === role) {
+    await detail.getByRole('tab', { name: 'Permissions', exact: true }).click();
+    await detail.getByRole('tab', { name: 'Permissions', selected: true }).waitFor();
   }
-  return Math.round(read.done - entered);
+  return ms;
 }
 
 async function firstPage(gate, target, began = 0, status = 200, timeout = 20_000) {
@@ -327,7 +329,7 @@ async function enabled({ host, page, gates, state }) {
   await fillSearch(page, input, queryFor(publicAccount));
   assert.equal(await rows(page, systemAccount).count(), 0, 'Namespace filter admitted the same-named object from another namespace');
   assertSearchDidNotRead(gates, accountQueryAt, [publicAccount, systemAccount]);
-  const accountGetMs = await exactGetAfterEnter(page, input, publicAccount, primary, gates);
+  const accountGetMs = await openIndexedDetail(page, input, publicAccount, primary, gates);
 
   await tabs(page).getByRole('tab', { name: /^Kubernetes(?:,|$)/ }).click();
   await overview(page, PEER);
@@ -362,7 +364,7 @@ async function enabled({ host, page, gates, state }) {
   const [hasIdentity, hasBody] = await inventoryFileContents(disk.file, [role.name, bodyOnlyField]);
   assert(hasIdentity, 'Database did not contain the cold role identity');
   assert(!hasBody, 'Database contained a body-only role annotation key');
-  const roleGetMs = await exactGetAfterEnter(page, global, role, peer, gates);
+  const roleGetMs = await openIndexedDetail(page, global, role, peer, gates);
   console.log('Enabled: both namespaces surfaced cold; Enter opened kube-public ServiceAccount.');
   console.log('Enabled: unstarted peer stayed out; started peer scoped to one role; global showed both. Enter opened the peer ClusterRole Permissions tab.');
   console.log('Queries issued no fresh List or exact Get for the checked kinds. Enter waited for a successful exact Get.');
@@ -393,107 +395,198 @@ async function restricted({ page, gates }) {
   console.log('Restriction: the selected namespace indexed ConfigMaps; the other namespace and ClusterRoles stayed out.');
 }
 
-async function selectionScreen(page, target, readyText, { close = false } = {}) {
+async function shellSurface(page) {
+  return page.evaluate(() => ({
+    tabs: Array.from(document.querySelectorAll('[data-shell-part=tabStrip] [role=tab]'), (tab) =>
+      [tab.dataset.tabId, tab.getAttribute('aria-label'), tab.getAttribute('aria-selected')]),
+    pages: Array.from(document.querySelectorAll('[data-page-slot]'), (slot) =>
+      [slot.dataset.tabId, Array.from(slot.querySelectorAll('h1'), (heading) => heading.textContent)]),
+  }));
+}
+
+async function capture(page, file) {
+  if (screenshots) await page.screenshot({ path: path.join(screenshots, file), animations: 'disabled' });
+}
+
+const paletteNotice = (dialog, message) => dialog.locator('[data-palette-part=foot]').getByText(message, { exact: true });
+
+async function expectRefused(page, input, target, before, message) {
   const dialog = page.getByRole('dialog');
-  const refusal = dialog.locator('[data-palette-part=foot]').getByText('No detail page is available for this resource.', { exact: true });
-  const view = page.locator('[data-page-slot]:visible');
-  const heading = view.getByRole('heading', { level: 1, name: target.name, exact: true });
-  const ready = view.getByText(readyText, { exact: true });
-  try {
-    await ready.or(refusal).first().waitFor();
-  } catch (error) {
-    if (error.name !== 'TimeoutError') throw error;
+  await paletteNotice(dialog, message).waitFor();
+  assert(await dialog.isVisible() && await input.inputValue() === queryFor(target),
+    `${target.kind} refusal did not keep the palette and its query open`);
+  assert.deepEqual(await shellSurface(page), before, `${target.kind} refusal created or changed a shell tab or page`);
+}
+
+async function checkCatalogDetail(page, input, target, oracle, primary, gates, connection) {
+  const before = await shellSurface(page);
+  const { response } = await exactGetAfterEnter(page, input, target, primary, gates);
+  assertObservedResolution(await response.json(), { connection, target, uid: oracle.metadata.uid });
+  const stem = `${target.kind.toLowerCase()}${target.namespace === undefined ? '-cluster' : ''}`;
+  const label = `${target.kind} (${target.version}, ${target.namespace ?? 'cluster-scoped'})`;
+  if (navigation === 'unavailable') {
+    await expectRefused(page, input, target, before, DETAIL_UNAVAILABLE);
+    await capture(page, `${stem}-unavailable.png`);
+    await input.press('Escape');
+    await page.locator('dialog[open]').waitFor({ state: 'detached' });
+    console.log(`${label}: exact Get matched the Kind UID, but the archive supplied no usable detail route. No tab or page opened.`);
+    return;
   }
-  const nativeDetail = await ready.isVisible() && await heading.isVisible() &&
-    await lane(page).getByText(PRIMARY, { exact: true }).isVisible() && !(await dialog.isVisible());
-  if (nativeDetail) {
-    console.log(`${target.kind} Enter navigated to the provider detail and loaded the selected object.`);
-  } else if (await refusal.isVisible()) {
-    console.log(`${target.kind} Enter did not navigate. Palette stayed open: no detail page is available for this resource.`);
+
+  const openPalette = page.locator('dialog[open]');
+  const refused = paletteNotice(openPalette, DETAIL_UNAVAILABLE);
+  await until(async () => {
+    if ((await openPalette.count()) === 0) return true;
+    assert(!(await refused.isVisible()), `${target.kind} matched the Kind UID but had no native detail route`);
+    return false;
+  }, `${target.kind} palette dismissal`);
+  await lane(page).getByText(primary.connection, { exact: true }).waitFor();
+  const selected = tabs(page).getByRole('tab', { selected: true });
+  await selected.waitFor();
+  const id = await selected.getAttribute('data-tab-id');
+  assert(id && !before.tabs.some(([previous]) => previous === id), `${target.kind} did not open a new selected tab`);
+  const view = page.locator(`[data-page-slot][data-tab-id=${JSON.stringify(id)}]:visible [data-page-layer=shown]`);
+  await view.getByRole('heading', { level: 1, name: target.name, exact: true }).waitFor();
+  const facts = view.locator('header [data-ov-fact]');
+  await facts.getByText(target.kind, { exact: true }).waitFor();
+  if (target.namespace !== undefined) await facts.getByText(target.namespace, { exact: true }).waitFor();
+  else assert.equal(await facts.getByText(added.namespace, { exact: true }).count(), 0, 'Cluster-scoped detail showed the namespaced sibling');
+  if (target === existing) {
+    const content = view.getByRole('region', { name: 'ConfigMap content', exact: true });
+    const keys = Object.keys(oracle.data).length;
+    await content.getByText(`${keys} ${keys === 1 ? 'key' : 'keys'}`, { exact: true }).waitFor();
   } else {
-    console.log(`${target.kind} Enter did not reach a loaded provider detail for the selected object.`);
+    await view.getByRole('navigation', { name: 'Breadcrumb' }).getByText(target.kind, { exact: true }).waitFor();
+    await view.getByText('API version', { exact: true }).waitFor();
+    await view.getByText(oracle.apiVersion, { exact: true }).waitFor();
   }
-  if (close && await dialog.isVisible()) await page.keyboard.press('Escape');
-  if (close && await heading.isVisible()) {
-    await tabs(page).getByRole('tab', { selected: true }).press('Delete');
-    await heading.waitFor({ state: 'detached' });
-  }
-  return nativeDetail;
+  const opened = await shellSurface(page);
+  assert.equal(opened.tabs.length, before.tabs.length + 1, `${target.kind} opened an extra tab`);
+  assert.equal(opened.pages.length, before.pages.length + 1, `${target.kind} mounted an extra page`);
+  assert.equal(await openPalette.count(), 0, `${target.kind} did not stay dismissed`);
+  await capture(page, `${stem}.png`);
+  await selected.press('Delete');
+  await page.locator(`[data-page-slot][data-tab-id=${JSON.stringify(id)}]`).waitFor({ state: 'detached' });
+  assert.deepEqual(await shellSurface(page), before, `Closing ${target.kind} did not restore the original tab and pages`);
+  console.log(`${label}: matched Kind UID by exact Get; Enter dismissed the palette and opened the loaded provider detail on ${primary.connection}.`);
+}
+
+function sameFixture(object, target) {
+  return object.kind === target.kind && object.apiVersion === target.version &&
+    object.metadata?.name === target.name && object.metadata.namespace === target.namespace &&
+    typeof object.metadata.uid === 'string' && object.metadata.uid.length > 0;
 }
 
 async function catalogChanges({ page, gates, state }) {
   const [primary] = gates;
   let starts = 0;
   page.on('request', (sent) => { if (connectionStart(sent)) starts += 1; });
-  await overview(page, PRIMARY);
-  const original = await cluster.read(exactPath(existing));
-  assert(original.kind === existing.kind && typeof original.metadata?.uid === 'string' &&
-    original.data?.payload === BODY_MARKER, 'Missing fixture ConfigMap or body marker');
+  const started = page.waitForRequest(connectionStart);
+  const [request] = await Promise.all([started, overview(page, PRIMARY)]);
+  const connection = request.postDataJSON()?.args?.args?.[1];
+  assert(typeof connection === 'string' && connection.length > 0, 'No ID for the connection started from the landing');
+  const [original, otherConfigMap] = await Promise.all([existing, excluded].map((target) => cluster.read(exactPath(target))));
+  assert(sameFixture(original, existing) && sameFixture(otherConfigMap, excluded) &&
+    original.metadata.uid !== otherConfigMap.metadata.uid && original.data?.payload === BODY_MARKER &&
+    Object.keys(original.data).length !== Object.keys(otherConfigMap.data).length,
+    'The fixture needs same-named ConfigMaps with different UIDs and key counts');
   await firstPage(primary, existing);
   await closeProviderPages(page);
+  const resting = await shellSurface(page);
   assert.equal(starts, 1, 'Expected one explicit connection start');
-  assert(!primary.requests.some((event) => matchesList(event, added)), 'The new kind was queried before registration');
+  assert(!primary.requests.some((event) => matchesList(event, added) || matchesList(event, clusterScoped)),
+    'A custom kind was queried before registration');
 
   // The palette is closed and no provider page remains mounted when these
   // previously unknown kinds are registered. Querying cannot prime the index.
   const installedAt = performance.now();
   await cluster.installCRDs();
-  const [custom, rejected] = await Promise.all([added, denied].map((target) => cluster.read(exactPath(target))));
-  assert(custom.kind === added.kind && typeof custom.metadata?.uid === 'string' &&
-    custom.spec?.message === BODY_MARKER && rejected.kind === denied.kind,
-    'The Kind oracle did not find both custom objects');
-  const [acceptedList, deniedList] = await Promise.all([
+  const [custom, clusterObject, rejected] = await Promise.all([added, clusterScoped, denied]
+    .map((target) => cluster.read(exactPath(target))));
+  assert(sameFixture(custom, added) && sameFixture(clusterObject, clusterScoped) && sameFixture(rejected, denied) &&
+    custom.spec?.message === BODY_MARKER && custom.metadata.uid !== clusterObject.metadata.uid,
+    'The Kind oracle did not find the same-named custom siblings and the denied object');
+  const [acceptedList, clusterList, deniedList] = await Promise.all([
     firstPage(primary, added, installedAt, 200, CATALOG_WAIT),
+    firstPage(primary, clusterScoped, installedAt, 200, CATALOG_WAIT),
     firstPage(primary, denied, installedAt, 403, CATALOG_WAIT),
   ]);
-  console.log(`Post-connect CRD install to paged List response: ${Math.round(acceptedList.done - installedAt)} ms accepted, ${Math.round(deniedList.done - installedAt)} ms denied by Kubernetes.`);
+  const elapsed = ({ done }) => Math.round(done - installedAt);
+  console.log(`Post-connect CRD install to paged List response: ${elapsed(acceptedList)} ms namespaced, ${elapsed(clusterList)} ms cluster-scoped, ${elapsed(deniedList)} ms denied by Kubernetes.`);
   await until(() => {
     const before = performance.now() - 900;
     return gates.every(({ requests }) => requests.every((event) => event.watch || (event.done ?? event.closed) <= before));
   }, 'quiet API gates after catalog ingestion', CATALOG_WAIT);
 
+  const rejectedBeforeSearch = gates.map((gate) => gate.rejected.count);
   const began = performance.now();
-  const input = await openSearch(page);
-  for (const target of [existing, excluded, denied, added]) {
+  let input = await openSearch(page);
+  for (const target of [existing, excluded, denied, added, clusterScoped]) {
     await fillSearch(page, input, queryFor(target));
     if (target === denied) assert.equal(await rows(page, denied).count(), 0, 'The RBAC-denied kind appeared in search');
-    else await rows(page, target, PRIMARY).waitFor();
+    else {
+      await rows(page, target, PRIMARY).waitFor();
+      const sibling = target === existing ? excluded : target === excluded ? existing : undefined;
+      if (sibling) assert.equal(await rows(page, sibling).count(), 0, 'The search mixed same-named ConfigMaps across namespaces');
+    }
   }
+  await rows(page, added, PRIMARY).waitFor();
   const { unexpected } = summarizeGateReads(gates, began, performance.now());
   assert(!unexpected, `Settled palette input sent upstream API calls: ${unexpected}`);
+  assert.deepEqual(gates.map((gate) => gate.rejected.count), rejectedBeforeSearch, 'Settled palette input attempted reads outside the fixture gate');
+  assert.deepEqual(await shellSurface(page), resting, 'A provider list or detail was opened before selection');
+  const catalogPaths = Object.values(CATALOG_FIXTURE).map(exactPath);
+  assert(gates.every(({ requests }) => requests.every(({ pathname }) => !catalogPaths.includes(pathname))),
+    'Catalog search primed an exact object');
   const disk = await inventoryDisk(state);
   assert(disk, 'Catalog inventory must use a private session database');
   const [hasIdentity, hasBody] = await inventoryFileContents(disk.file, [added.name, BODY_MARKER]);
   assert(hasIdentity && !hasBody, 'The session database must retain the custom identity, not its body');
-  console.log('Catalog: post-connect CRD and object surfaced with no resource page visit or policy; the real RBAC-denied kind stayed out.');
+  console.log('Catalog: both post-connect custom instances surfaced without a resource page visit or policy; the real RBAC-denied kind stayed out.');
   console.log('Settled palette searches made zero upstream API calls. On disk: custom identity present, body-only marker absent.');
-  await exactGetAfterEnter(page, input, added, primary, gates, { uid: custom.metadata.uid, nativePage: false });
-  console.log('Custom selection resolved the oracle identity via native exact GET.');
-  const nativeDetail = await selectionScreen(page, added, added.version, { close: true });
-  const dialog = page.getByRole('dialog');
+  const sharedQuery = queryFor(clusterScoped);
+  if (navigation) {
+    await checkCatalogDetail(page, input, added, custom, primary, gates, connection);
+    input = await search(page, sharedQuery);
+    await checkCatalogDetail(page, input, clusterScoped, clusterObject, primary, gates, connection);
+    input = await search(page, queryFor(existing));
+    await checkCatalogDetail(page, input, existing, original, primary, gates, connection);
+    input = await search(page, sharedQuery);
+  } else {
+    console.log('Catalog discovery check only; native detail is checked separately with --native-detail.');
+  }
 
   // Hold the same result open over deletion so a stale row cannot look absent
   // simply because the palette was closed or its query was cleared.
-  const afterGet = await search(page, queryFor(added));
+  const dialog = page.getByRole('dialog');
   const row = rows(page, added, PRIMARY);
   await row.waitFor();
+  const survivor = rows(page, clusterScoped, PRIMARY);
+  await survivor.waitFor();
   const removedAt = performance.now();
   await cluster.removeAddedCRD();
   await until(async () => {
-    const { response } = await paletteResponse(page, 'SearchObservedResources', queryFor(added));
+    const { response } = await paletteResponse(page, 'SearchObservedResources', sharedQuery);
     const { hits } = await response.json();
     assert(Array.isArray(hits), 'Deletion check did not receive settled search hits');
-    return !hits.some((hit) => hit.id === added.name && hit.resourceKey === added.type);
+    const found = (target) => hits.some((hit) => hit.id === target.name && hit.resourceKey === target.type);
+    return !found(added) && found(clusterScoped);
   }, 'catalog search withdrew the deleted registration', CATALOG_WAIT);
   await row.waitFor({ state: 'detached' });
-  assert(await dialog.isVisible() && await afterGet.inputValue() === queryFor(added), 'The deletion check lost its active query');
-  console.log(`CRD removal withdrew the visible result in ${Math.round(performance.now() - removedAt)} ms without typing again.`);
-  await fillSearch(page, afterGet, queryFor(existing));
-  await exactGetAfterEnter(page, afterGet, existing, primary, gates, { uid: original.metadata.uid, nativePage: false });
-  console.log('ConfigMap selection resolved the oracle identity via native exact GET.');
-  await selectionScreen(page, existing, '1 key');
+  await survivor.waitFor();
+  assert(await dialog.isVisible() && await input.inputValue() === sharedQuery, 'The deletion check lost its active query');
+  assert.deepEqual(await shellSurface(page), resting, 'CRD removal created or changed a shell tab or page');
+  console.log(`CRD removal withdrew only the namespaced result in ${Math.round(performance.now() - removedAt)} ms without typing again.`);
+  await fillSearch(page, input, queryFor(existing));
+  await rows(page, existing, PRIMARY).waitFor();
+  await cluster.withConfigMapGetRevoked(async () => {
+    await exactGetAfterEnter(page, input, existing, primary, gates, 403);
+    await expectRefused(page, input, existing, resting, 'This observed resource is no longer available.');
+    await capture(page, 'configmap-revoked.png');
+  });
+  console.log('RBAC revocation: Enter on an observed ConfigMap reached Kind and got HTTP 403; the palette stayed open and no tab or page opened.');
   assert.equal(starts, 1, 'Catalog changes restarted the connection');
-  return { ...disk, nativeDetail };
+  return disk;
 }
 
 try {
@@ -525,8 +618,7 @@ try {
     await trial('disabled', { disabled: true }, disabled);
     if (mode !== '--control-only') {
       await trial('restricted', { restricted: true }, restricted);
-      const catalog = await trial('catalog-default', { requireDisk: true }, catalogChanges);
-      if (mode === '--require-custom-detail') assert(catalog.nativeDetail, 'Custom resource Enter did not open its provider detail');
+      await trial('catalog-default', { requireDisk: true }, catalogChanges);
     }
     if (mode === '') {
       await trial('enabled-default', { requireDisk: true }, enabled);

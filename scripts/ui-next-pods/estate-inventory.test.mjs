@@ -5,11 +5,53 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { readPath, summarizeGateReads } from './estate-inventory.lib.mjs';
+import { assertObservedResolution, CATALOG_FIXTURE, readPath, summarizeGateReads } from './estate-inventory.lib.mjs';
 import { completedInRecording, timedCapture } from './estate-inventory.profile.mjs';
 
 const roles = '/apis/rbac.authorization.k8s.io/v1/clusterroles';
 const account = '/api/v1/namespaces/kube-public/serviceaccounts/default';
+
+test('selection proof rejects a different incarnation, sibling namespace, or connection', () => {
+  const target = CATALOG_FIXTURE.existing;
+  const expected = { uid: 'fixture-incarnation', connection: 'started', target };
+  const reply = {
+    pluginID: 'kubernetes', connectionID: 'started', route: { connection: 'started' },
+    reference: {
+      incarnation: 'fixture-incarnation',
+      address: {
+        provider: 'kubernetes', type: target.type, id: target.name,
+        scope: [{ dimension: 'namespace', value: target.namespace }],
+      },
+    },
+  };
+  assertObservedResolution(reply, expected);
+  assert.throws(() => assertObservedResolution({
+    ...reply, reference: { ...reply.reference, incarnation: 'same-address-replacement' },
+  }, expected), /did not match/);
+  assert.throws(() => assertObservedResolution({
+    ...reply, reference: { ...reply.reference, address: {
+      ...reply.reference.address, scope: [{ dimension: 'namespace', value: CATALOG_FIXTURE.excluded.namespace }],
+    } },
+  }, expected), /did not match/);
+  assert.throws(() => assertObservedResolution({
+    ...reply, route: { connection: 'peer' },
+  }, expected), /did not match/);
+});
+
+test('selection proof distinguishes same-named custom types in different groups', () => {
+  const target = CATALOG_FIXTURE.clusterScoped;
+  const expected = { uid: 'cluster-incarnation', connection: 'started', target };
+  const reply = {
+    pluginID: 'kubernetes', connectionID: 'started', route: { connection: 'started' },
+    reference: {
+      incarnation: 'cluster-incarnation',
+      address: { provider: 'kubernetes', type: target.type, id: target.name, scope: [] },
+    },
+  };
+  assertObservedResolution(reply, expected);
+  reply.reference.address.type = CATALOG_FIXTURE.added.type;
+  assert.throws(() => assertObservedResolution(reply, expected), /did not match/);
+});
 
 test('kind gate admits paged List and exact Get without logging cursor or encoded name', () => {
   assert.equal(readPath('GET', `${roles}?limit=128&continue=opaque`), roles);
@@ -30,6 +72,8 @@ test('kind gate admits discovery and the collections used by Overview and invent
     '/apis/apiextensions.k8s.io/v1/customresourcedefinitions', '/apis/apiregistration.k8s.io/v1/apiservices',
     '/apis/inventory-proof.example.com/v1/inventorywidgets?limit=128',
     '/apis/inventory-proof.example.com/v1/namespaces/inventory-fixture/inventorywidgets/inventory-late-widget',
+    '/apis/inventory-cluster-proof.example.com/v1/inventorywidgets?limit=128',
+    '/apis/inventory-cluster-proof.example.com/v1/inventorywidgets/inventory-late-widget',
     '/apis/inventory-proof.example.com/v1/inventorydenied?limit=128',
   ]) {
     assert.equal(readPath('GET', uri), uri.split('?')[0], uri);
@@ -55,6 +99,7 @@ test('kind gate excludes writes, unrelated reads, and resource subresources', ()
     '/apis/other.example.com/v1/clusterroles', '/apis/other.example.com/v1/private',
     '/apis/inventory-proof.example.com/v1/inventorywidgets/unrelated',
     '/apis/inventory-proof.example.com/v1/namespaces/default/inventorywidgets/inventory-late-widget',
+    '/apis/inventory-cluster-proof.example.com/v1/namespaces/inventory-fixture/inventorywidgets/inventory-late-widget',
     '/openapi/v3/apis/apps/v1/deployments', '/openapi/private', '/version/private',
     '/api/v1/%2e%2e/api/v1/secrets', '/api/v1/../apis', '/api/v1/nodes/example%2fproxy/metrics',
     '//127.0.0.1:1234/version', 'https://127.0.0.1:1234/version',

@@ -23,18 +23,24 @@ const FIXTURE_NAMESPACE = 'inventory-fixture';
 const EXCLUDED_NAMESPACE = 'inventory-excluded';
 const LOAD_NAMESPACE = 'default';
 const customAPI = `/apis/${FIXTURE_GROUP}/v1`;
+const clusterCustomAPI = '/apis/inventory-cluster-proof.example.com/v1';
+const WIDGET_KIND = 'InventoryWidget';
+const WIDGET_NAME = 'inventory-late-widget';
 
 function fixtureTarget(namespace, api, plural, kind, name) {
   const collection = `${api}/${plural}`;
-  const version = api === '/api/v1' ? 'v1' : `${FIXTURE_GROUP}/v1`;
-  const type = `k8s:${api === '/api/v1' ? '' : FIXTURE_GROUP}/${plural}`;
-  return { namespace, name, kind, plural, collection, version, type, list: `${api}/namespaces/${namespace}/${plural}` };
+  const group = api === '/api/v1' ? '' : api.split('/')[2];
+  const version = group ? `${group}/v1` : 'v1';
+  const type = `k8s:${group}/${plural}`;
+  return { namespace, name, kind, plural, group, collection, version, type,
+    list: namespace ? `${api}/namespaces/${namespace}/${plural}` : collection };
 }
 
 export const CATALOG_FIXTURE = {
   existing: fixtureTarget(FIXTURE_NAMESPACE, '/api/v1', 'configmaps', 'ConfigMap', 'inventory-present-config'),
   excluded: fixtureTarget(EXCLUDED_NAMESPACE, '/api/v1', 'configmaps', 'ConfigMap', 'inventory-present-config'),
-  added: fixtureTarget(FIXTURE_NAMESPACE, customAPI, 'inventorywidgets', 'InventoryWidget', 'inventory-late-widget'),
+  added: fixtureTarget(FIXTURE_NAMESPACE, customAPI, 'inventorywidgets', WIDGET_KIND, WIDGET_NAME),
+  clusterScoped: fixtureTarget(undefined, clusterCustomAPI, 'inventorywidgets', WIDGET_KIND, WIDGET_NAME),
   denied: fixtureTarget(FIXTURE_NAMESPACE, customAPI, 'inventorydenied', 'InventoryDenied', 'inventory-denied-widget'),
 };
 export const FOREGROUND_POD = {
@@ -42,6 +48,20 @@ export const FOREGROUND_POD = {
   container: 'inventory-probe-container',
 };
 export const BODY_MARKER = 'inventory-fixture-body-only-do-not-index';
+
+export function assertObservedResolution(result, { connection, target, uid }) {
+  const { reference, route } = result;
+  const address = reference?.address;
+  assert.deepEqual({
+    plugin: result.pluginID, hitConnection: result.connectionID, routeConnection: route?.connection,
+    provider: address?.provider, type: address?.type, name: address?.id, scope: address?.scope, uid: reference?.incarnation,
+  }, {
+    plugin: 'kubernetes', hitConnection: connection, routeConnection: connection,
+    provider: 'kubernetes', type: target.type, name: target.name,
+    scope: target.namespace === undefined ? [] : [{ dimension: 'namespace', value: target.namespace }], uid,
+  }, `Exact ${target.kind} resolution did not match the started route and the Kind identity`);
+}
+
 const API_PATH = /^(\/api\/v1|\/apis\/[a-z0-9]+(?:[.-][a-z0-9]+)*\/v\d+(?:(?:alpha|beta)\d+)?)(?:\/(?:namespaces\/([a-z0-9][a-z0-9-]*)\/)?([a-z]+)(?:\/([a-z0-9][a-z0-9.:-]*))?)?$/;
 const READ_COLLECTIONS = new Map([
   // Forward only the Overview sources, registration monitors, and checked kinds.
@@ -61,6 +81,7 @@ const READ_COLLECTIONS = new Map([
   ['/apis/apiregistration.k8s.io/v1/apiservices', 'cluster'],
   ['/apis/rbac.authorization.k8s.io/v1/clusterroles', 'cluster'],
   [CATALOG_FIXTURE.added.collection, 'both'],
+  [CATALOG_FIXTURE.clusterScoped.collection, 'cluster'],
   // Forward this collection, but never grant it in RBAC. Verify the API's real denial.
   [CATALOG_FIXTURE.denied.collection, 'both'],
 ]);
@@ -219,25 +240,32 @@ function fixtureObject(apiVersion, kind, metadata, fields = {}) {
   return { apiVersion, kind, metadata, ...fields };
 }
 
-function seedObjects() {
+function fixtureReader(revokeConfigMapGet = false) {
   const grants = new Map();
   for (const collection of READ_COLLECTIONS.keys()) {
     if (collection === CATALOG_FIXTURE.denied.collection) continue;
+    if (revokeConfigMapGet && collection === CATALOG_FIXTURE.existing.collection) continue;
     const [, root, groupOrVersion, versionOrResource, resource] = collection.split('/');
     const group = root === 'api' ? '' : groupOrVersion;
     if (!grants.has(group)) grants.set(group, []);
     grants.get(group).push(resource ?? versionOrResource);
   }
-  const role = { apiGroup: 'rbac.authorization.k8s.io', kind: 'ClusterRole', name: FIXTURE_READER };
+  const rules = [...grants].map(([group, resources]) => ({ apiGroups: [group], resources, verbs: ['get', 'list', 'watch'] }));
+  if (revokeConfigMapGet) rules.push({ apiGroups: [''], resources: ['configmaps'], verbs: ['list', 'watch'] });
+  return fixtureObject('rbac.authorization.k8s.io/v1', 'ClusterRole', { name: FIXTURE_READER }, { rules });
+}
+
+function seedObjects() {
   const rbac = 'rbac.authorization.k8s.io/v1';
+  const role = { apiGroup: 'rbac.authorization.k8s.io', kind: 'ClusterRole', name: FIXTURE_READER };
   return [
     fixtureObject('v1', 'Namespace', { name: FIXTURE_NAMESPACE }),
     fixtureObject('v1', 'Namespace', { name: EXCLUDED_NAMESPACE }),
     ...[CATALOG_FIXTURE.existing, CATALOG_FIXTURE.excluded].map(({ namespace, name }) =>
-      fixtureObject('v1', 'ConfigMap', { namespace, name }, { data: { payload: BODY_MARKER } })),
-    fixtureObject(rbac, 'ClusterRole', { name: FIXTURE_READER }, {
-      rules: [...grants].map(([group, resources]) => ({ apiGroups: [group], resources, verbs: ['get', 'list', 'watch'] })),
-    }),
+      fixtureObject('v1', 'ConfigMap', { namespace, name }, {
+        data: namespace === FIXTURE_NAMESPACE ? { payload: BODY_MARKER } : { payload: BODY_MARKER, sibling: 'different object' },
+      })),
+    fixtureReader(),
     fixtureObject(rbac, 'ClusterRoleBinding', { name: FIXTURE_READER }, {
       roleRef: role, subjects: [{ apiGroup: role.apiGroup, kind: 'User', name: FIXTURE_READER }],
     }),
@@ -261,12 +289,12 @@ function foregroundObjects(rows) {
   return objects;
 }
 
-const registrationName = ({ plural }) => `${plural}.${FIXTURE_GROUP}`;
+const registrationName = ({ plural, group }) => `${plural}.${group}`;
 
 function fixtureCRD(target) {
   return fixtureObject('apiextensions.k8s.io/v1', 'CustomResourceDefinition', { name: registrationName(target) }, {
     spec: {
-      group: FIXTURE_GROUP, scope: 'Namespaced', names: { plural: target.plural, kind: target.kind },
+      group: target.group, scope: target.namespace ? 'Namespaced' : 'Cluster', names: { plural: target.plural, kind: target.kind },
       versions: [{
         name: 'v1', served: true, storage: true,
         schema: { openAPIV3Schema: { type: 'object', properties: { spec: { type: 'object', properties: { message: { type: 'string' } } } } } },
@@ -304,7 +332,7 @@ export async function openKind(home, { loadRows = 0 } = {}) {
     return {
       ...transport,
       async installCRDs() {
-        const targets = [CATALOG_FIXTURE.added, CATALOG_FIXTURE.denied];
+        const targets = [CATALOG_FIXTURE.added, CATALOG_FIXTURE.clusterScoped, CATALOG_FIXTURE.denied];
         await writeObjects('apply', targets.map(fixtureCRD), 'inventory CRD apply');
         await kubectl(['wait', '--for=condition=Established', '--timeout=25s', ...targets.map((target) => `crd/${registrationName(target)}`)], 'inventory CRD establishment');
         await writeObjects('apply', targets.map(({ version, kind, namespace, name }) =>
@@ -312,6 +340,19 @@ export async function openKind(home, { loadRows = 0 } = {}) {
       },
       async removeAddedCRD() {
         await kubectl(['delete', 'crd', registrationName(CATALOG_FIXTURE.added), '--timeout=25s'], 'inventory CRD removal');
+      },
+      async withConfigMapGetRevoked(run) {
+        const { list, name } = CATALOG_FIXTURE.existing;
+        const uri = `${list}/${name}`;
+        const status = () => transport.readerStatus(uri);
+        assert.equal(await status(), 200, 'The fixture reader could not Get the ConfigMap before revocation');
+        await writeObjects('apply', [fixtureReader(true)], 'fixture ConfigMap Get revocation');
+        try {
+          await until(async () => (await status()) === 403, 'Kind applies the fixture reader revocation');
+          return await run();
+        } finally {
+          await writeObjects('apply', [fixtureReader()], 'fixture ConfigMap Get restoration');
+        }
       },
       async close() {
         try {
@@ -343,18 +384,26 @@ function kindTransport(config, expectedContext) {
   const agent = new Agent({ ca, cert, key });
   const upstream = (uri, headers, callback) => request(new URL(uri, cluster.server), { agent, headers }, callback);
   const gates = [];
+  const oracleRead = (uri, headers) => {
+    assert(readPath('GET', uri), 'Oracle must use a Kubernetes read path');
+    return new Promise((resolve, reject) => {
+      const req = upstream(uri, { accept: 'application/json', ...headers }, resolve);
+      req.on('error', reject);
+      req.setTimeout(WAIT, () => req.destroy(new Error('Kind oracle timed out')));
+      req.end();
+    });
+  };
 
   return {
     async read(uri) {
-      assert(readPath('GET', uri), 'Oracle must use a Kubernetes read path');
-      const response = await new Promise((resolve, reject) => {
-        const req = upstream(uri, { accept: 'application/json' }, resolve);
-        req.on('error', reject);
-        req.setTimeout(WAIT, () => req.destroy(new Error('Kind oracle timed out')));
-        req.end();
-      });
+      const response = await oracleRead(uri);
       assert(response.statusCode === 200, `Kind oracle returned HTTP ${response.statusCode}`);
       return new Response(response).json();
+    },
+    async readerStatus(uri) {
+      const response = await oracleRead(uri, { 'impersonate-user': FIXTURE_READER });
+      response.destroy();
+      return response.statusCode;
     },
     async gate(connection, { listDelay = 0, holdInventory = false } = {}) {
       const requests = [];
