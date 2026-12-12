@@ -180,8 +180,17 @@ func (s *EstateInventory) completePlanLocked(batch *estateInventoryBatch, result
 		s.enqueueLocked(j, now.Add(estateInventoryBackoff<<(j.resets-1)))
 		return
 	}
-	if !errors.Is(result.err, errInventoryStorage) && s.retryLocked(j, now, code) {
-		return
+	if !errors.Is(result.err, errInventoryStorage) {
+		if s.retryLocked(j, now, code) {
+			return
+		}
+		if sourceTransientError(code) && batch.catalogCheckPreservesPlan() {
+			// Retry at the next catalog interval without replacing the scan.
+			batch.catalog.checkAt = now.Add(estateInventoryCatalogInterval)
+			j.state = estateInventoryIdle
+			s.finishBatchLocked(batch, now)
+			return
+		}
 	}
 	j.state = estateInventoryPartial
 	if _, denied := sourceFailureClass(result.err); denied {

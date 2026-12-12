@@ -159,7 +159,7 @@ func (c *controller) registerInventoryAllocationLocked(ctx context.Context, allo
 		return nil, ctx.Err()
 	case read.retiredLocked(), !c.observedSearchScopeCurrentLocked(key),
 		st.actors[actor.principal.Owner()] != actor, !actor.inventoryEnabled, actor.inventoryEpoch != key.inventoryEpoch,
-		actor.inventoryScopes[key] != nil, actor.inventoryScopeConflicts(scope):
+		actor.inventoryScopes[key] != nil:
 		return nil, retiredInventorySearch()
 	case !st.inventoryReadyLocked(), scope.disk != st.inventory:
 		return nil, errInventoryStorage
@@ -369,11 +369,11 @@ func (run *inventorySearchRun) projectRows(ctx context.Context, records []resour
 		if err != nil || len(address) > maxObservedSearchKeyBytes {
 			continue
 		}
-		matches := inventoryAddressPrefix(address) == scope.identity.prefix
-		if scope.identity.wide {
-			matches = scope.acceptsIdentity(ref.Address)
-		}
-		if !matches {
+		if scope.exactPrefix != "" {
+			if inventoryAddressPrefix(address) != scope.exactPrefix {
+				continue
+			}
+		} else if !scope.acceptsIdentity(ref.Address) {
 			continue
 		}
 		identity := observedSearchAddress{pluginID: scope.key.pluginID, connectionID: scope.key.connectionID, addressKey: address}
@@ -395,7 +395,7 @@ func decodeInventoryReference(scope *inventorySearchScope, row namesearch.DiskRo
 		return empty, false
 	}
 	address := resourcev2.ResourceAddress{Provider: key.provider, Authority: key.authority, Type: key.resourceKey, Scope: scope.identityScope, ID: doc.Name}
-	if scope.identity.wide {
+	if scope.exactPrefix == "" {
 		var valid bool
 		address, valid = decodeInventoryAddress(row.Identity)
 		if !valid || address.ID != doc.Name || !scope.acceptsIdentity(address) {

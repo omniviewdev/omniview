@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"testing/synctest"
 
@@ -10,6 +11,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 func searchRecoveryCatalog(t *testing.T, epoch, revision string) resourcev2.Catalog {
@@ -64,6 +66,77 @@ func TestObservedSearchCatalogChangeRefreshesOnlyFreshWatchEvidence(t *testing.T
 		sourceSend(after.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{change}}})
 		synctest.Wait()
 		require.Len(t, searchObserved(t, service, "new-update", ObservedResourceScope{}).Hits, 1)
+	})
+}
+
+func TestObservedSearchWatchResnapshotsAfterAuthorityRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		epoch := bindingTestEpoch(t)
+		catalog := searchRecoveryCatalog(t, epoch, "before")
+		started, release := make(chan struct{}), make(chan struct{})
+		resume := sync.OnceFunc(func() { close(release) })
+		defer resume()
+		ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
+			p.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+			p.StartConnectionFunc = func(_ context.Context, connection string) (types.ConnectionStatus, error) {
+				close(started)
+				<-release
+				return types.ConnectionStatus{Connection: &types.Connection{ID: connection}, Status: types.ConnectionStatusConnected}, nil
+			}
+		})
+		owner := invocation.NewScope(invocation.TrustedUI)
+		ctx := owner.Context(t.Context())
+		route := target.Target.Route
+		service := NewObservedResourceSearch(ctrl, owner)
+		view, err := ctrl.OpenSourceView(ctx, "p1", HostSourceViewRequest{TargetID: target.TargetID, Target: target.Target, Updates: "ifSupported"})
+		require.NoError(t, err)
+		defer func() { _ = ctrl.CloseSourceView(ctx, "p1", view.ViewID) }()
+		before := sourceNextOpen(t, provider)
+		old := sourceTestRecord(target.Target, "old-proof", "old")
+		sourceSend(before.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(old)}}}})
+		sourceSend(before.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+		synctest.Wait()
+		require.Len(t, searchObserved(t, service, "old-proof", ObservedResourceScope{}).Hits, 1)
+
+		startDone := make(chan error, 1)
+		go func() {
+			_, err := ctrl.StartConnection(ctx, "p1", "sibling")
+			startDone <- err
+		}()
+		<-started
+		catalog = searchRecoveryCatalog(t, epoch, "added-type")
+		extra := catalog.Types[0]
+		extra.Type, extra.DisplayName = "native::Job", "Jobs"
+		catalog.Types = append(catalog.Types, extra)
+		inventoryCtx, err := ctrl.admit(ctx, "resource.Enumerate", readTarget("p1", target.Target))
+		require.NoError(t, err)
+		admission, fresh, err := ctrl.routeCatalog(inventoryCtx, "p1", route)
+		require.NoError(t, err)
+		stamp := ctrl.observedSearchCatalogState(inventoryCtx, "p1", admission.generation, route)
+		_, err = ctrl.resolveCatalogAuthoritySet(inventoryCtx, "p1", route, fresh, admission, &stamp)
+		require.ErrorIs(t, err, errAuthorityCatalogConflict)
+		require.Empty(t, searchObserved(t, service, "old-proof", ObservedResourceScope{}).Hits)
+		require.Empty(t, provider.opens, "a failed commit must not start a replacement watch")
+
+		resume()
+		require.NoError(t, <-startDone)
+		stamp = ctrl.observedSearchCatalogState(inventoryCtx, "p1", admission.generation, route)
+		_, err = ctrl.resolveCatalogAuthoritySet(inventoryCtx, "p1", route, fresh, admission, &stamp)
+		require.NoError(t, err)
+		after := sourceNextOpen(t, provider)
+		require.Equal(t, catalog.Revision, after.revision)
+		require.Equal(t, before.request.Target, after.request.Target)
+		newRecord := sourceTestRecord(target.Target, "new-proof", "new")
+		sourceSend(after.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(newRecord)}}}})
+		sourceSend(after.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+		synctest.Wait()
+		require.Len(t, searchObserved(t, service, "new-proof", ObservedResourceScope{}).Hits, 1)
+		require.Empty(t, searchObserved(t, service, "old-proof", ObservedResourceScope{}).Hits)
+
+		_, err = ctrl.resolveCatalogAuthoritySet(inventoryCtx, "p1", route, fresh, admission, &stamp)
+		require.NoError(t, err)
+		synctest.Wait()
+		require.Empty(t, provider.opens, "an already restored watch must keep its snapshot")
 	})
 }
 

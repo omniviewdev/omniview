@@ -673,9 +673,13 @@ func (s *EstateInventory) considerBatchLocked(batch *estateInventoryBatch, now t
 		return
 	}
 	s.considerCatalogLocked(batch, now, pick)
-	if batch.planner.state == estateInventoryPending {
-		pick.consider(batch, &batch.planner, now)
-		return
+	planner := &batch.planner
+	if planner.state == estateInventoryPending {
+		pick.consider(batch, planner, now)
+		// A periodic check's retry backoff need not stop an existing scan.
+		if !planner.ready.After(now) || !batch.catalogCheckPreservesPlan() {
+			return
+		}
 	}
 	if batch.refresh.After(now) {
 		pick.next = earlierEstateInventory(pick.next, batch.refresh)
@@ -683,7 +687,7 @@ func (s *EstateInventory) considerBatchLocked(batch *estateInventoryBatch, now t
 	}
 	until := s.pressureUntilLocked(batch.window)
 	pressured := until.After(now)
-	if batch.planner.state != estateInventoryIdle {
+	if planner.state != estateInventoryIdle && planner.state != estateInventoryPending {
 		return
 	}
 	for _, candidate := range batch.jobs {

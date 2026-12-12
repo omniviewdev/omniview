@@ -2,12 +2,13 @@ import type { LinkTarget } from '@omniviewdev/kit';
 import { typeVisualKey } from '@omniviewdev/runtime/ui/v1';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CONTRIBUTION_EXPORT_V1 } from '../contract/admit';
 import type { DetailPageV1, FilterListPageV1, PaletteV1 } from '../contract/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
 import { HOME_ROUTE } from './hostPages';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import * as palette from './palette';
-import type { PluginEntry } from './pluginStore';
+import { PluginStore, type PluginEntry } from './pluginStore';
 import type { ObservedResourceTransport } from './resourceSearch';
 import { NO_ROUTE } from './route';
 import { createScopeValues, loadScopes } from './scopes';
@@ -74,11 +75,11 @@ afterAll(() => {
   }
 });
 
-function mount(transport: ObservedResourceTransport, started = false, installed = entries, scopes?: PluginHostProps['scopes'], windows?: PluginHostProps['windows']) {
+function mount(transport: ObservedResourceTransport, started = false, installed: readonly PluginEntry[] | PluginStore = entries, scopes?: PluginHostProps['scopes'], windows?: PluginHostProps['windows']) {
   const create = vi.spyOn(palette, 'createHostPalette');
-  const plugins = { getSnapshot: () => installed, subscribe: () => () => undefined };
+  const plugins = installed instanceof PluginStore ? installed : { getSnapshot: () => installed, subscribe: () => () => undefined };
   render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined}
-    resourceSearch={transport} session={started ? startedOn(installed) : undefined} scopes={scopes} windows={windows} />);
+    resourceSearch={transport} session={started ? startedOn(plugins.getSnapshot()) : undefined} scopes={scopes} windows={windows} />);
   const captured = create.mock.results[0]?.value as palette.HostPalette | undefined;
   const deps = create.mock.calls[0]?.[0];
   if (captured === undefined || deps === undefined) {
@@ -686,6 +687,31 @@ describe('observed resources through the host palette', () => {
     expect(tabs.getSnapshot().order).toEqual([]);
   });
 
+  it('still opens an older plugin’s own results without inferring a target for an observed result', async () => {
+    const item = hit('opaque-pick', 'valve');
+    const resolve = vi.fn<ObservedResourceTransport['resolve']>(async () => resolution(item));
+    const contribution = acme({
+      pages: nativeEntry.contribution.pages,
+      palette: { providers: { inspect: { kind: 'match', section: 'Hardware', match: () => [{
+        id: 'manual', label: 'Manual valve detail', icon: 'box',
+        route: { page: 'widget-inspector', connection: 'south', params: { serial: 'manual-valve', area: 'west' } },
+      }] } } },
+    });
+    const { tabs } = mount({ search: async () => searchAnswer([item]), resolve }, false, [{ ...acmeEntry, contribution }]);
+    show();
+    query('valve');
+    await advance(40);
+    fireEvent.click(screen.getByRole('option', { name: /^Resource: valve,/ }));
+    await advance(0);
+    expect(tabs.getSnapshot().order).toEqual([]);
+
+    fireEvent.click(screen.getByRole('option', { name: /^Page: Manual valve detail/ }));
+    await advance(0);
+    expect(screen.getByRole('heading', { name: 'manual-valve' })).toBeVisible();
+    expect(screen.getByText('Specifications from south')).toBeVisible();
+    expect(resolve).toHaveBeenCalledOnce();
+  });
+
   it('opens a connection-scoped custom page with the exact resolved type and scope', async () => {
     const item = hit('catalog-pick', 'Readable valve', 'exact', 'valve-42');
     const entry = {
@@ -781,6 +807,72 @@ describe('observed resources through the host palette', () => {
     }]);
     expect(warn).toHaveBeenCalledWith('[window] the window could not be opened', failed);
     expect(tabs.getSnapshot()).toBe(before);
+  });
+
+  it.each([
+    ['open', 'icon update'],
+    ['discard', 'icon update'],
+    ['discard', 'replacement'],
+    ['discard', 'unload'],
+  ] as const)('fences resource %s across a plugin %s', async (stage, change) => {
+    const item = hit('opaque-pick', 'valve');
+    const late = deferred<unknown>();
+    const resolve = vi.fn<ObservedResourceTransport['resolve']>(async () => late.promise);
+    const confirm = stage === 'discard';
+    if (confirm) {
+      resolve.mockResolvedValueOnce(resolution(item));
+    }
+
+    const descriptor = { id: 'acme', name: 'Acme', generation: 'first' };
+    const contribution = acme({
+      pages: nativeEntry.contribution.pages,
+      palette: { ...nativeEntry.contribution.palette, resourcePriorities: { [typeVisualKey('catalog', item.resourceKey)]: 'high' } },
+    });
+    const plugins = new PluginStore({
+      importBundle: async () => ({ [CONTRIBUTION_EXPORT_V1]: contribution }),
+      clearBundle: () => undefined,
+      log: () => undefined,
+    });
+    await plugins.load(descriptor);
+    const { tabs, store } = mount({ search: async () => searchAnswer([item]), resolve }, false, plugins);
+    act(() => {
+      if (confirm) {
+        const opened = tabs.open({ route: HOME_ROUTE }, { how: 'new' });
+        if (opened.status === 'done') {
+          tabs.setUnsaved(opened.id, true);
+        }
+      }
+
+      store.open({ scope: [{ plugin: 'acme', kind: 'plugin', id: 'acme', label: 'Acme', noun: 'plugin', icon: '' }] });
+    });
+    query('valve');
+    await advance(40);
+    fireEvent.keyDown(input(), { key: 'Enter', altKey: confirm });
+    if (confirm) {
+      await advance(0);
+      fireEvent.click(within(screen.getByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole('button', { name: 'Discard' }));
+    }
+
+    expect(resolve).toHaveBeenCalledTimes(confirm ? 2 : 1);
+    await act(async () => {
+      if (change === 'icon update') {
+        await plugins.load({ ...descriptor, iconUrl: '/acme.svg' });
+      } else if (change === 'replacement') {
+        await plugins.load({ ...descriptor, generation: 'second' });
+      } else {
+        plugins.unload(descriptor.id, 'uninstalled');
+      }
+
+      late.resolve(resolution(item));
+    });
+
+    if (change === 'icon update') {
+      expect(screen.getByRole('heading', { name: item.id })).toBeVisible();
+    } else {
+      const after = tabs.getSnapshot();
+      expect(after.tabs[after.active ?? '']).toMatchObject({ location: { route: HOME_ROUTE }, flags: { unsaved: true } });
+      expect(screen.queryByRole('heading', { name: item.id })).not.toBeInTheDocument();
+    }
   });
 
   it.each(['unavailable', 'replaced'] as const)('keeps the draft when the resource is %s before confirmation', async (change) => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { detailHref, linkTo } from './detail.mjs';
-import { FOREGROUND_POD, inventoryDisk, isInventoryConfigMapList as inventoryList, PRIMARY, until, WAIT } from './estate-inventory.lib.mjs';
+import { FOREGROUND_POD, inventoryDisk, isInventoryConfigMapList as inventoryList, PRIMARY, requestEnd, until, WAIT } from './estate-inventory.lib.mjs';
 import { choosePods, openFromLanding } from './parity.mjs';
 
 const envInt = (name, fallback, low, high) => {
@@ -54,12 +54,21 @@ function observePodCollection(page) {
 
 const fixtureList = (event) => event.fixturePod && !event.watch && event.status === 200 && event.done !== undefined;
 
-function peakInFlight(requests, since, until, endOf) {
+const overlaps = (event, since, until, ended = requestEnd(event)) =>
+  Math.max(event.at, since) < Math.min(ended, until);
+
+export function inventoryOverlap(requests, phases) {
+  const loaded = requests.filter((event) => event.fixtureConfigMaps && inventoryList(event));
+  return Object.entries(phases).filter(([, [since, until]]) =>
+    loaded.some((event) => overlaps(event, since, until))).map(([phase]) => phase);
+}
+
+function peakInFlight(requests, since, until, endOf = requestEnd) {
   const edges = [];
   for (const event of requests) {
     if (event.watch) continue;
-    const ended = endOf(event) ?? until;
-    if (event.at >= until || ended <= since) continue;
+    const ended = endOf(event) ?? Infinity;
+    if (!overlaps(event, since, until, ended)) continue;
     edges.push([Math.max(event.at, since), 1], [Math.min(ended, until), -1]);
   }
   edges.sort(([a, da], [b, db]) => a - b || da - db);
@@ -134,11 +143,6 @@ async function connectTrial({ page, gates, state, catalog }, { disabled = false,
     assert(parked.parkedAt <= detailRead.at && parked.done === undefined && (parked.closed ?? Infinity) > detailAt,
       'The Pod foreground action did not finish while the background response was still parked');
   }
-  const background = disabled ? null : await until(() => gate.requests.find(inventoryList), 'automatic ConfigMap inventory request');
-  if (disabled) {
-    assert(!gate.requests.some(inventoryList), 'Disabled trial still fetched a background ConfigMap page');
-    assert.equal(await inventoryDisk(state), null, 'Disabled trial created an inventory index');
-  }
   const clickTicks = await page.evaluate(() => performance.getEntriesByName('estate-flow-click', 'mark').map((mark) => mark.startTime));
   assert(clickTicks.length === 3 || clickTicks.length === 4, 'Expected Connect, optional Workloads, Pods, and row clicks');
   const [earliest, latest] = await rendererClockBounds(page, ...before);
@@ -147,9 +151,21 @@ async function connectTrial({ page, gates, state, catalog }, { disabled = false,
   const workloadsAt = clickTicks.length === 4 ? clickTicks[1] + offset : undefined;
   const podsAt = clickTicks.at(-2) + offset;
   const rowAt = clickTicks.at(-1) + offset;
-  assert(start >= dispatchAt && start <= connectedAt && connectedAt <= podsAt && podsAt <= listAt && listAt <= rowAt,
+  assert(start >= dispatchAt && start <= connectedAt && connectedAt <= podsAt && podsAt <= listAt && listAt <= rowAt && rowAt <= detailAt,
     'Trusted browser click marks are outside the measured foreground phases');
-  const acquired = gate.requests.filter((event) => inventoryList(event) && event.at <= detailAt);
+  // Use the latest possible click time to prove overlap despite clock
+  // uncertainty. Driver gaps between actions cannot qualify a pair.
+  const backgroundPhases = inventoryOverlap(gate.requests, {
+    connection: [clickTicks[0] + latest, connectedAt],
+    podsList: [clickTicks.at(-2) + latest, listAt],
+    podDetail: [clickTicks.at(-1) + latest, detailAt],
+  });
+  const duringForeground = (event) => event.at >= start && event.at < detailAt;
+  const acquired = gate.requests.filter((event) => duringForeground(event) && inventoryList(event));
+  if (disabled) {
+    assert(!gate.requests.some(inventoryList), 'Disabled trial still fetched a background ConfigMap page');
+    assert.equal(await inventoryDisk(state), null, 'Disabled trial created an inventory index');
+  }
   const metrics = {
     dispatchToClick: ms(start, dispatchAt), startRequested: ms(requestAt, start), startRPC: ms(connectedAt, requestAt),
     connected: ms(connectedAt, start), choosePods: ms(choosingAt, start),
@@ -164,11 +180,12 @@ async function connectTrial({ page, gates, state, catalog }, { disabled = false,
       .map((event) => ({ kind: event.watch ? 'watch' : 'list', limit: event.limit, status: event.status, ...evidence(event, start) })),
     clockUncertaintyMs: Math.round((latest - earliest) * 500) / 1000,
     registeredTypes: catalog()?.types ?? null,
-    peakFiniteRequests: peakInFlight(gate.requests, start, detailAt, (event) => event.closed ?? event.done),
+    peakFiniteRequests: peakInFlight(gate.requests, start, detailAt),
     peakFiniteWaitingForKindHeaders: peakInFlight(gate.requests, start, detailAt, (event) => event.headersAt ?? event.closed),
     backgroundBeforeDetail: acquired.length, loadedPartitionBeforeDetail: acquired.filter((event) => event.fixtureConfigMaps).length,
-    first128RowList: evidence(gate.requests.find((event) => !event.watch && event.limit === 128), start),
-    firstBackground: evidence(background, start), parkedBackground: evidence(parked, start), foregroundSnapshot: evidence(detailRead, start),
+    backgroundPhases,
+    first128RowList: evidence(gate.requests.find((event) => duringForeground(event) && !event.watch && event.limit === 128), start),
+    firstBackground: evidence(acquired[0], start), parkedBackground: evidence(parked, start), foregroundSnapshot: evidence(detailRead, start),
   };
   console.log(`Foreground ${hold ? 'parked' : disabled ? 'off' : 'on'} (ms from trusted browser click): ${JSON.stringify(metrics)}`);
   return metrics;
@@ -179,6 +196,25 @@ function distribution(values) {
   const mid = Math.floor(sorted.length / 2);
   const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
   return { median, min: sorted[0], max: sorted.at(-1) };
+}
+
+export function summarizeForegroundPairs(pairs) {
+  const included = [];
+  const noOverlap = [];
+  for (const [index, pair] of pairs.entries()) {
+    if (pair.on.backgroundPhases.length === 0) noOverlap.push(index + 1);
+    else included.push(pair);
+  }
+  const metrics = {};
+  if (included.length > 0) {
+    for (const metric of ['dispatchToClick', 'startRequested', 'startRPC', 'connected', 'connectedToPodsClick', 'podsClickToUsableList', 'usableList', 'nativeDetail']) {
+      const off = included.map((pair) => pair.off[metric]);
+      const on = included.map((pair) => pair.on[metric]);
+      const deltas = on.map((time, index) => time - off[index]);
+      metrics[metric] = { off: distribution(off), on: distribution(on), pairedOnMinusOff: deltas, delta: distribution(deltas) };
+    }
+  }
+  return { noOverlap, metrics };
 }
 
 export async function checkForeground(trial, { pairs, listDelay, loadRows }) {
@@ -192,12 +228,12 @@ export async function checkForeground(trial, { pairs, listDelay, loadRows }) {
     }
     pairsOf.push(samples);
   }
-  for (const metric of ['dispatchToClick', 'startRequested', 'startRPC', 'connected', 'connectedToPodsClick', 'podsClickToUsableList', 'usableList', 'nativeDetail']) {
-    const off = pairsOf.map((pair) => pair.off[metric]);
-    const on = pairsOf.map((pair) => pair.on[metric]);
-    const deltas = on.map((time, index) => time - off[index]);
-    console.log(`Foreground ${metric} milliseconds: ${JSON.stringify({ off: distribution(off), on: distribution(on), pairedOnMinusOff: deltas, delta: distribution(deltas) })}`);
+  const { noOverlap, metrics } = summarizeForegroundPairs(pairsOf);
+  console.log(`Foreground load overlap: ${pairs - noOverlap.length}/${pairs} pairs; pairs with no overlap excluded: ${JSON.stringify(noOverlap)}. See each on trial for the overlapping phases.`);
+  for (const [metric, summary] of Object.entries(metrics)) {
+    console.log(`Foreground ${metric} milliseconds: ${JSON.stringify(summary)}`);
   }
   await trial('connect-parked', { gate: { holdInventory: true } }, (session) => connectTrial(session, { hold: true }));
   console.log('Foreground stall check passed. The gate never released the parked ConfigMap response; the same connection loaded and selected a live Pod. Compare timestamps for the observed start ordering.');
+  assert(noOverlap.length < pairs, 'No paired on trial overlapped a measured foreground phase with populated ConfigMap inventory');
 }

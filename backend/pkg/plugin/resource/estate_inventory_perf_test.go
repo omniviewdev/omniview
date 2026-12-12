@@ -77,20 +77,74 @@ func estatePerfPolicy(pluginID string) []EstateInventoryRule {
 	return []EstateInventoryRule{{PluginID: pluginID, ResourceType: estatePerfType, Representation: "native", Scope: estatePerfScope()}}
 }
 
+type estatePerfReadCounters struct {
+	catalog, enumerate, scope, records, payload, connection atomic.Uint64
+}
+
 type estatePerfCounters struct {
-	catalog, enumerate, get, native, connection, scope, rejected, records, payload atomic.Uint64
+	foreground, scheduled estatePerfReadCounters
+	get, native, rejected  atomic.Uint64
+}
+
+type estatePerfScheduledKey struct{}
+
+func attachEstatePerfInventory(ctx context.Context, inventory *EstateInventory) (func(), error) {
+	// Only the scheduler's window-lifetime context carries the marker. Search
+	// and exact Get still use the original context for the same principal.
+	return inventory.Attach(context.WithValue(ctx, estatePerfScheduledKey{}, true))
+}
+
+func (c *estatePerfCounters) reads(ctx context.Context) *estatePerfReadCounters {
+	if ctx.Value(estatePerfScheduledKey{}) != nil {
+		return &c.scheduled
+	}
+	return &c.foreground
+}
+
+func (c *estatePerfCounters) checkConnection(ctx context.Context, _ string) (types.ConnectionStatus, error) {
+	// The connection health timer does not run through request admission.
+	if _, admitted := invocation.FromContext(ctx); admitted {
+		c.foreground.connection.Add(1)
+	} else {
+		c.scheduled.connection.Add(1)
+	}
+	return types.ConnectionStatus{Status: types.ConnectionStatusConnected}, nil
 }
 
 type estatePerfCounts struct {
 	catalog, enumerate, get, native, connection, scope, rejected, records, payload uint64
 }
 
+func (c *estatePerfCounters) loadForeground() estatePerfCounts {
+	return estatePerfCounts{
+		catalog: c.foreground.catalog.Load(), enumerate: c.foreground.enumerate.Load(), scope: c.foreground.scope.Load(),
+		records: c.foreground.records.Load(), payload: c.foreground.payload.Load(),
+		get: c.get.Load(), native: c.native.Load(), connection: c.foreground.connection.Load(), rejected: c.rejected.Load(),
+	}
+}
+
 func (c *estatePerfCounters) load() estatePerfCounts {
-	return estatePerfCounts{c.catalog.Load(), c.enumerate.Load(), c.get.Load(), c.native.Load(), c.connection.Load(), c.scope.Load(), c.rejected.Load(), c.records.Load(), c.payload.Load()}
+	counts := c.loadForeground()
+	counts.catalog += c.scheduled.catalog.Load()
+	counts.enumerate += c.scheduled.enumerate.Load()
+	counts.scope += c.scheduled.scope.Load()
+	counts.records += c.scheduled.records.Load()
+	counts.payload += c.scheduled.payload.Load()
+	counts.connection += c.scheduled.connection.Load()
+	return counts
 }
 
 func (c estatePerfCounts) upstream() uint64 {
 	return c.catalog + c.enumerate + c.get + c.native + c.connection + c.scope
+}
+
+func estatePerfRequireLocalTraffic(t testing.TB, before, after estatePerfCounts, gets uint64) {
+	t.Helper()
+	// Exact Get admits against a catalog, then validates the returned reference
+	// against a fresh catalog. Search must fetch neither.
+	before.catalog += 2 * gets
+	before.get += gets
+	require.Equal(t, before, after, "only exact Get may contact the provider")
 }
 
 type estatePerfRoute struct {
@@ -157,30 +211,27 @@ func newEstatePerfFixture(t testing.TB, cfg estatePerfConfig) *estatePerfFixture
 	}
 	catalog.Types[cfg.catalogTypes-1] = pod
 	provider := &mockProvider{
-		CatalogFunc: func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-			f.calls.catalog.Add(1)
+		CatalogFunc: func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			f.calls.reads(ctx).catalog.Add(1)
 			if f.routes[req.Route.Connection] == nil {
 				return resourcev2.Catalog{}, f.reject("catalog on stopped or unknown route")
 			}
 			return catalog, nil
 		},
 		NativeConnectionsFunc: func(context.Context) ([]types.Connection, error) {
-			f.calls.connection.Add(1)
+			f.calls.foreground.connection.Add(1)
 			return slices.Clone(connections), nil
 		},
 		StartConnectionFunc: func(_ context.Context, id string) (types.ConnectionStatus, error) {
-			f.calls.connection.Add(1)
+			f.calls.foreground.connection.Add(1)
 			if f.routes[id] == nil {
 				return types.ConnectionStatus{}, f.reject("start on stopped or unknown route")
 			}
 			return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id, Name: id}}, nil
 		},
-		CheckConnectionFunc: func(context.Context, string) (types.ConnectionStatus, error) {
-			f.calls.connection.Add(1)
-			return types.ConnectionStatus{Status: types.ConnectionStatusConnected}, nil
-		},
-		ScopeValuesFunc: func(context.Context, resourcev2.AccessRoute, string) ([]string, error) {
-			f.calls.scope.Add(1)
+		CheckConnectionFunc: f.calls.checkConnection,
+		ScopeValuesFunc: func(ctx context.Context, _ resourcev2.AccessRoute, _ string) ([]string, error) {
+			f.calls.reads(ctx).scope.Add(1)
 			return nil, f.reject("scope probe for an exact fixed rule")
 		},
 		EnumerateFunc: f.enumerate,
@@ -218,7 +269,8 @@ func (f *estatePerfFixture) windowAllows(ctx context.Context, route string) bool
 }
 
 func (f *estatePerfFixture) enumerate(ctx context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
-	f.calls.enumerate.Add(1)
+	calls := f.calls.reads(ctx)
+	calls.enumerate.Add(1)
 	connection := req.Target.Route.Connection
 	if !f.windowAllows(ctx, connection) {
 		return resourcev2.SourcePage{}, f.reject("enumeration did not use the authenticated window and granted route")
@@ -243,7 +295,9 @@ func (f *estatePerfFixture) enumerate(ctx context.Context, req resourcev2.Enumer
 		start = n
 	}
 	end := min(start+int(req.PageSize), f.config.rowsPerRoute)
-	if !route.next.CompareAndSwap(int64(start), int64(end)) {
+	// A nil cursor can begin a new scan after a previous chain exhausted.
+	if !route.next.CompareAndSwap(int64(start), int64(end)) &&
+		(start != 0 || !route.next.CompareAndSwap(int64(f.config.rowsPerRoute), int64(end))) {
 		return resourcev2.SourcePage{}, f.reject("duplicate or out-of-order inventory page")
 	}
 	if start == 0 {
@@ -265,8 +319,8 @@ func (f *estatePerfFixture) enumerate(ctx context.Context, req resourcev2.Enumer
 	if end < f.config.rowsPerRoute {
 		page.NextCursor = new(connection + "/" + strconv.Itoa(end))
 	}
-	f.calls.records.Add(uint64(len(records)))
-	f.calls.payload.Add(uint64(payloadBytes))
+	calls.records.Add(uint64(len(records)))
+	calls.payload.Add(uint64(payloadBytes))
 	return page, nil
 }
 
@@ -370,7 +424,7 @@ func (f *estatePerfFixture) diskBytes(t testing.TB) int64 {
 func (f *estatePerfFixture) attach(ctx context.Context, t testing.TB, policy EstateInventoryPolicy) (*EstateInventory, func()) {
 	t.Helper()
 	s := f.ctrl.ConfigureEstateInventory(policy)
-	detach, err := s.Attach(ctx)
+	detach, err := attachEstatePerfInventory(ctx, s)
 	require.NoError(t, err)
 	return s, func() { detach(); s.Close() }
 }
@@ -439,6 +493,10 @@ func TestHostEstateInventoryOffKeepsSearchPassive(t *testing.T) {
 }
 
 func TestHostEstateInventoryExhaustionPreservesPassiveEvidence(t *testing.T) {
+	synctest.Test(t, testEstatePerfExhaustion)
+}
+
+func testEstatePerfExhaustion(t *testing.T) {
 	const routes, rowsPerRoute = 4, 250
 	f := newEstatePerfFixture(t, estatePerfConfig{routes, rowsPerRoute, 128, 96})
 	f.openDisk(t, estateBenchDefault().search)
@@ -451,7 +509,7 @@ func TestHostEstateInventoryExhaustionPreservesPassiveEvidence(t *testing.T) {
 	defer stop()
 	report := estatePerfWait(ctx, t, inventory, routes)
 	estatePerfComplete(t, f, report, before)
-	after := f.calls.load()
+	after := f.calls.loadForeground()
 	hits := estatePerfExact(ctx, t, s, tail, "", 5)
 	require.Len(t, hits, routes, "equal names on distinct routes must remain distinct")
 	foundRoutes := make([]string, len(hits))
@@ -467,7 +525,7 @@ func TestHostEstateInventoryExhaustionPreservesPassiveEvidence(t *testing.T) {
 	}
 	require.Empty(t, estatePerfQuery(ctx, t, s, estatePerfBodyMarker, ObservedResourceScope{}, 5).Hits)
 	require.Len(t, estatePerfExact(ctx, t, s, estatePerfPassive, "", 5), routes, "cursor exhaustion does not assert absence")
-	require.Equal(t, after, f.calls.load(), "settled searches are local")
+	estatePerfRequireLocalTraffic(t, after, f.calls.loadForeground(), 0)
 	connection := f.started[len(f.started)-1]
 	selected := estatePerfExact(ctx, t, s, tail, connection, 1)[0]
 	resolved, err := s.ResolveObservedResource(ctx, selected.Handle)
@@ -475,8 +533,17 @@ func TestHostEstateInventoryExhaustionPreservesPassiveEvidence(t *testing.T) {
 	require.Equal(t, connection, resolved.Route.Connection)
 	require.NotNil(t, resolved.Reference.Incarnation)
 	require.Equal(t, connection+"/"+tail, *resolved.Reference.Incarnation)
-	require.Equal(t, after.get+1, f.calls.load().get)
-	require.Equal(t, after.enumerate, f.calls.load().enumerate)
+	estatePerfRequireLocalTraffic(t, after, f.calls.loadForeground(), 1)
+
+	beforeRefresh := f.calls.load()
+	time.Sleep(estateInventoryRefresh)
+	refreshed := estateTestReport(t, inventory, func(r EstateInventoryReport) bool {
+		return r.Refreshes == routes && r.Exhausted == routes && r.Pending+r.Running == 0
+	})
+	refreshed.Pages -= report.Pages
+	estatePerfComplete(t, f, refreshed, beforeRefresh)
+	require.Len(t, estatePerfExact(ctx, t, s, tail, "", 5), routes)
+	estatePerfRequireLocalTraffic(t, after, f.calls.loadForeground(), 1)
 	stop()
 	require.Empty(t, estatePerfExact(ctx, t, s, tail, "", 5))
 	require.Len(t, estatePerfExact(ctx, t, s, estatePerfPassive, "", 5), routes)
@@ -567,19 +634,20 @@ func newEstateCatalogTrial(t testing.TB, width int) estateCatalogTrial {
 	calls := new(estatePerfCounters)
 	registerMockPlugin(ctrl, estateTestPlugin, &mockProvider{
 		NativeConnectionsFunc: func(context.Context) ([]types.Connection, error) {
-			calls.connection.Add(1)
+			calls.foreground.connection.Add(1)
 			return []types.Connection{connection}, nil
 		},
 		StartConnectionFunc: func(context.Context, string) (types.ConnectionStatus, error) {
-			calls.connection.Add(1)
+			calls.foreground.connection.Add(1)
 			return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &connection}, nil
 		},
-		CatalogFunc: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-			calls.catalog.Add(1)
+		CheckConnectionFunc: calls.checkConnection,
+		CatalogFunc: func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			calls.reads(ctx).catalog.Add(1)
 			return catalog, nil
 		},
-		EnumerateFunc: func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
-			calls.enumerate.Add(1)
+		EnumerateFunc: func(ctx context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			calls.reads(ctx).enumerate.Add(1)
 			name := names[req.Target.Type]
 			if req.Target.Route.Connection != estateWideRoute || name == "" || req.Target.Representation != "native" ||
 				req.PageSize == 0 || req.PageSize > estatePerfPageSize || req.Cursor != nil {
@@ -604,7 +672,7 @@ func newEstateCatalogTrial(t testing.TB, width int) estateCatalogTrial {
 	started := time.Now()
 	inventory := ctrl.ConfigureEstateInventory(func(string) []EstateInventoryRule { return nil })
 	t.Cleanup(inventory.Close)
-	detach, err := inventory.Attach(ctx)
+	detach, err := attachEstatePerfInventory(ctx, inventory)
 	require.NoError(t, err)
 	t.Cleanup(detach)
 	report := estatePerfWait(ctx, t, inventory, width)
@@ -621,13 +689,17 @@ func newEstateCatalogTrial(t testing.TB, width int) estateCatalogTrial {
 func TestHostEstateInventoryColdCoverageAcrossCatalogTypes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		trial := newEstateCatalogTrial(t, 96)
-		before := trial.calls.load()
+		before := trial.calls.loadForeground()
+		scheduled := trial.calls.scheduled.catalog.Load()
+		time.Sleep(estateInventoryCatalogInterval)
+		synctest.Wait()
+		require.Greater(t, trial.calls.scheduled.catalog.Load(), scheduled, "a periodic catalog check must run during the trial")
 		for _, scope := range trial.probes {
 			hits := estatePerfQuery(trial.ctx, t, trial.search, scope.ID, scope, 1).Hits
 			require.Len(t, hits, 1, "unsearchable catalog type %s", scope.ResourceKey)
 			require.Equal(t, scope.ID, hits[0].ID)
 		}
-		require.Equal(t, before, trial.calls.load(), "catalog-width searches must stay local")
+		estatePerfRequireLocalTraffic(t, before, trial.calls.loadForeground(), 0)
 	})
 }
 
@@ -637,7 +709,8 @@ func BenchmarkHostEstateInventoryCatalogWidth(b *testing.B) {
 	for _, width := range []int{16, 96} {
 		b.Run(strconv.Itoa(width), func(b *testing.B) {
 			trial := newEstateCatalogTrial(b, width)
-			before := trial.calls.load()
+			before := trial.calls.loadForeground()
+			pages := trial.calls.load().enumerate
 			scope := ObservedResourceScope{PluginID: estateTestPlugin, ConnectionID: estateWideRoute}
 			b.ReportAllocs()
 			i := 0
@@ -649,9 +722,9 @@ func BenchmarkHostEstateInventoryCatalogWidth(b *testing.B) {
 				}
 				i++
 			}
-			require.Equal(b, before, trial.calls.load(), "catalog-width searches must stay local")
+			estatePerfRequireLocalTraffic(b, before, trial.calls.loadForeground(), 0)
 			b.ReportMetric(float64(trial.settled)/float64(time.Millisecond), "cold-scan-ms")
-			b.ReportMetric(float64(before.enumerate), "inventory-pages")
+			b.ReportMetric(float64(pages), "inventory-pages")
 		})
 	}
 }
@@ -666,7 +739,7 @@ func checkEstatePerfColdCoverage(t testing.TB, f *estatePerfFixture) {
 	report := estatePerfWait(ctx, t, inventory, f.config.routes)
 	estatePerfComplete(t, f, report, before)
 
-	calls := f.calls.load()
+	calls := f.calls.loadForeground()
 	connection := f.started[len(f.started)-1]
 	scoped := ObservedResourceScope{PluginID: estatePerfPlugin, ConnectionID: connection, ResourceKey: estatePerfType}
 	warm := estatePerfExact(ctx, t, s, estatePerfTail, connection, 1)
@@ -692,7 +765,7 @@ func checkEstatePerfColdCoverage(t testing.TB, f *estatePerfFixture) {
 	f.clearDiskCache()
 	require.Len(t, estatePerfCheckOracle(ctx, t, f, s, "payments", ObservedResourceScope{}), estateBenchLimit)
 	require.Empty(t, estatePerfQuery(ctx, t, s, estatePerfBodyMarker, ObservedResourceScope{}, 5).Hits)
-	require.Equal(t, calls, f.calls.load(), "cold queries cannot contact the provider")
+	estatePerfRequireLocalTraffic(t, calls, f.calls.loadForeground(), 0)
 
 	f.clearDiskCache()
 	got, err := s.ResolveObservedResource(ctx, warm[0].Handle)
@@ -701,8 +774,7 @@ func checkEstatePerfColdCoverage(t testing.TB, f *estatePerfFixture) {
 	require.Equal(t, connection, got.Route.Connection)
 	require.NotNil(t, got.Reference.Incarnation)
 	require.Equal(t, connection+"/"+estatePerfTail, *got.Reference.Incarnation)
-	require.Equal(t, calls.get+1, f.calls.load().get)
-	require.Equal(t, calls.enumerate, f.calls.load().enumerate)
+	estatePerfRequireLocalTraffic(t, calls, f.calls.loadForeground(), 1)
 }
 
 type estatePerfJudgment struct{ id, tier string }
@@ -782,7 +854,7 @@ func TestHostEstateInventoryColdAuthorizedWindows(t *testing.T) {
 	search := NewObservedResourceSearch(f.ctrl, f.realm)
 	inventory, stop := f.attach(ctxA, t, estatePerfPolicy)
 	defer stop()
-	detachB, err := inventory.Attach(ctxB)
+	detachB, err := attachEstatePerfInventory(ctxB, inventory)
 	require.NoError(t, err)
 	defer detachB()
 	report := estatePerfWait(ctxA, t, inventory, f.config.routes*2)

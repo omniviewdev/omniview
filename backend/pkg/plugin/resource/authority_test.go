@@ -281,32 +281,30 @@ func TestAuthorityFullyRetiredHintCohortsNeverResurrect(t *testing.T) {
 	require.Equal(t, afterAbsent["pods"].Authority, afterAbsent["deployments"].Authority)
 }
 
-func TestAuthorityRestartProofRequiresMoreThanPersistedHints(t *testing.T) {
+func TestAuthorityMembershipQueriesDoNotAdmitRestartBindings(t *testing.T) {
 	store, err := appstate.NewTestService(t).PluginStore("restart-proof")
 	require.NoError(t, err)
 	resolver, err := NewAuthorityResolver(store)
 	require.NoError(t, err)
-	prior, err := resolver.hasUnprovenRestartBindings("p", "route")
-	require.NoError(t, err)
-	require.False(t, prior)
 	catalog := authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{
 		"unknown":        nil,
 		"claimed-stable": {Scheme: "cluster", ID: "same", Continuity: resourcev2.ContinuityStableNative},
 	})
-	_, err = resolver.ObserveCatalog("p", "route", catalog)
+	observed, err := resolver.ObserveCatalog("p", "route", catalog)
 	require.NoError(t, err)
 	restarted, err := NewAuthorityResolver(store)
 	require.NoError(t, err)
-	prior, err = restarted.hasUnprovenRestartBindings("p", "route")
-	require.NoError(t, err)
-	require.True(t, prior)
-	for _, key := range []authorityConnection{{"other-plugin", "route"}, {"p", "other-route"}} {
-		prior, err = restarted.hasUnprovenRestartBindings(key.plugin, key.connection)
-		require.NoError(t, err)
-		require.False(t, prior)
+	for typ, resolution := range observed {
+		_, admitted := restarted.Bound("p", "route", catalog.Provider, typ)
+		require.False(t, admitted)
+		require.True(t, restarted.Matches("p", "route", catalog.Provider, typ, resolution.Authority))
+		_, admitted = restarted.Bound("p", "route", catalog.Provider, typ)
+		require.False(t, admitted, "durable membership cannot admit restart bindings")
+		require.False(t, restarted.Matches("other-plugin", "route", catalog.Provider, typ, resolution.Authority))
+		require.False(t, restarted.Matches("p", "other-route", catalog.Provider, typ, resolution.Authority))
 	}
 	require.NoError(t, restarted.InvalidateConnection("p", "route"))
-	prior, err = restarted.hasUnprovenRestartBindings("p", "route")
-	require.NoError(t, err)
-	require.False(t, prior)
+	for typ, resolution := range observed {
+		require.False(t, restarted.Matches("p", "route", catalog.Provider, typ, resolution.Authority))
+	}
 }

@@ -36,6 +36,14 @@ function fixtureTarget(namespace, api, plural, kind, name) {
     list: namespace ? `${api}/namespaces/${namespace}/${plural}` : collection };
 }
 
+export const exactPath = ({ list, name }) => `${list}/${name}`;
+
+export const SEARCH_FIXTURE = {
+  role: fixtureTarget(undefined, '/apis/rbac.authorization.k8s.io/v1', 'clusterroles', 'ClusterRole', 'system:controller:certificate-controller'),
+  publicAccount: fixtureTarget('kube-public', '/api/v1', 'serviceaccounts', 'ServiceAccount', 'default'),
+  systemAccount: fixtureTarget('kube-system', '/api/v1', 'serviceaccounts', 'ServiceAccount', 'default'),
+};
+
 export const CATALOG_FIXTURE = {
   existing: fixtureTarget(FIXTURE_NAMESPACE, '/api/v1', 'configmaps', 'ConfigMap', 'inventory-present-config'),
   excluded: fixtureTarget(EXCLUDED_NAMESPACE, '/api/v1', 'configmaps', 'ConfigMap', 'inventory-present-config'),
@@ -62,6 +70,34 @@ export function assertObservedResolution(result, { connection, target, uid }) {
   }, `Exact ${target.kind} resolution did not match the started route and the Kind identity`);
 }
 
+export function assertClusterHeaderFacts(facts, kind) {
+  // The loaded generic detail has a kind and a compact age. Any namespace
+  // would be an additional fact, regardless of its value.
+  assert(facts.length === 2 && facts[0] === kind && /^(?:in )?\d+[smhd]$/.test(facts[1]),
+    `${kind} cluster-scoped detail must show only kind and age, with no namespace fact`);
+}
+
+export function completedFirstPage(event, began, status = 200) {
+  return event.at >= began && !event.watch && !event.continuation && event.limit > 0 &&
+    event.done !== undefined && event.status === status;
+}
+
+export function accountPageEvidence(requests, began) {
+  const { publicAccount, systemAccount } = SEARCH_FIXTURE;
+  let broad = Infinity;
+  let publicDone = Infinity;
+  let systemDone = Infinity;
+  for (const event of requests) {
+    if (!completedFirstPage(event, began)) continue;
+    if (event.pathname === publicAccount.collection) broad = Math.min(broad, event.done);
+    else if (event.pathname === publicAccount.list) publicDone = Math.min(publicDone, event.done);
+    else if (event.pathname === systemAccount.list) systemDone = Math.min(systemDone, event.done);
+  }
+  const scoped = Math.max(publicDone, systemDone);
+  if (broad === Infinity && scoped === Infinity) return null;
+  return { broad: broad === Infinity ? null : broad, scoped: scoped === Infinity ? null : scoped };
+}
+
 const API_PATH = /^(\/api\/v1|\/apis\/[a-z0-9]+(?:[.-][a-z0-9]+)*\/v\d+(?:(?:alpha|beta)\d+)?)(?:\/(?:namespaces\/([a-z0-9][a-z0-9-]*)\/)?([a-z]+)(?:\/([a-z0-9][a-z0-9.:-]*))?)?$/;
 const READ_COLLECTIONS = new Map([
   // Forward only the Overview sources, registration monitors, and checked kinds.
@@ -70,7 +106,7 @@ const READ_COLLECTIONS = new Map([
   ['/api/v1/pods', 'both'],
   ['/api/v1/services', 'both'],
   ['/api/v1/persistentvolumeclaims', 'both'],
-  ['/api/v1/serviceaccounts', 'both'],
+  [SEARCH_FIXTURE.publicAccount.collection, 'both'],
   [CATALOG_FIXTURE.existing.collection, 'both'],
   ['/apis/apps/v1/deployments', 'both'],
   ['/apis/apps/v1/statefulsets', 'both'],
@@ -79,7 +115,7 @@ const READ_COLLECTIONS = new Map([
   ['/apis/batch/v1/cronjobs', 'both'],
   ['/apis/apiextensions.k8s.io/v1/customresourcedefinitions', 'cluster'],
   ['/apis/apiregistration.k8s.io/v1/apiservices', 'cluster'],
-  ['/apis/rbac.authorization.k8s.io/v1/clusterroles', 'cluster'],
+  [SEARCH_FIXTURE.role.collection, 'cluster'],
   [CATALOG_FIXTURE.added.collection, 'both'],
   [CATALOG_FIXTURE.clusterScoped.collection, 'cluster'],
   // Forward this collection, but never grant it in RBAC. Verify the API's real denial.
@@ -87,17 +123,30 @@ const READ_COLLECTIONS = new Map([
 ]);
 const EXACT_GETS = new Set([
   '/api/v1/namespaces/kube-system', // Provider's native cluster identity probe.
-  '/api/v1/namespaces/kube-public/serviceaccounts/default',
-  '/api/v1/namespaces/kube-system/serviceaccounts/default',
-  '/apis/rbac.authorization.k8s.io/v1/clusterroles/system:controller:certificate-controller',
-  ...Object.values(CATALOG_FIXTURE).map(({ list, name }) => `${list}/${name}`),
+  ...Object.values(SEARCH_FIXTURE).map(exactPath),
+  ...Object.values(CATALOG_FIXTURE).map(exactPath),
 ]);
 const READ_KINDS = new Set(Array.from(READ_COLLECTIONS.keys(), (route) => route.slice(route.lastIndexOf('/') + 1)));
 const MAX_REPORTED_READS = 8;
 
+function configMapPartition(pathname) {
+  const route = API_PATH.exec(pathname);
+  if (route?.[1] === '/api/v1' && route[3] === 'configmaps' && route[4] === undefined) return route[2] ?? '';
+}
+
 export function isInventoryConfigMapList(event) {
-  return event.limit === 128 && !event.watch && !event.continuation &&
-    API_PATH.exec(event.pathname)?.[3] === 'configmaps';
+  return event.limit === 128 && !event.watch && configMapPartition(event.pathname) !== undefined;
+}
+
+export function assertRestrictedInventoryReads(gates) {
+  for (const { requests } of gates) {
+    for (const { pathname } of requests) {
+      const partition = configMapPartition(pathname);
+      assert(partition === undefined || partition === CATALOG_FIXTURE.existing.namespace,
+        'Restriction sent a ConfigMap collection request outside the permitted namespace');
+      assert.notEqual(pathname, SEARCH_FIXTURE.role.list, 'Restriction sent an excluded ClusterRole collection request');
+    }
+  }
 }
 
 export function gateOperationCounts(gate) {
@@ -107,9 +156,8 @@ export function gateOperationCounts(gate) {
   for (const event of gate.requests) {
     const action = `${classifyRead(event)} HTTP ${event.status ?? 'pending'}`;
     forwarded[action] = (forwarded[action] ?? 0) + 1;
-    const path = API_PATH.exec(event.pathname);
-    if (event.watch || path?.[3] !== 'configmaps' || path[4] !== undefined) continue;
-    const namespace = path[2];
+    const namespace = configMapPartition(event.pathname);
+    if (event.watch || namespace === undefined) continue;
     if (namespace && !partitions.has(namespace)) partitions.set(namespace, `other-${partitions.size + 1}`);
     const partition = !namespace ? 'all' : namespace === FIXTURE_NAMESPACE ? 'fixture' :
       namespace === EXCLUDED_NAMESPACE ? 'excluded' : partitions.get(namespace);
@@ -192,7 +240,7 @@ function classifyRead({ pathname, watch, limit, continuation, hasResourceVersion
   return `${operation} ${kind} (${namespaced ? 'namespace' : 'cluster'}${hasResourceVersion ? ', rv set' : ''})`;
 }
 
-const requestEnd = ({ done, closed }) => done ?? closed ?? Infinity;
+export const requestEnd = ({ done, closed }) => done ?? closed ?? Infinity;
 
 export function summarizeGateReads(gates, began, ended, { allowSourceHealth = false } = {}) {
   const samples = [];
@@ -342,8 +390,7 @@ export async function openKind(home, { loadRows = 0 } = {}) {
         await kubectl(['delete', 'crd', registrationName(CATALOG_FIXTURE.added), '--timeout=25s'], 'inventory CRD removal');
       },
       async withConfigMapGetRevoked(run) {
-        const { list, name } = CATALOG_FIXTURE.existing;
-        const uri = `${list}/${name}`;
+        const uri = exactPath(CATALOG_FIXTURE.existing);
         const status = () => transport.readerStatus(uri);
         assert.equal(await status(), 200, 'The fixture reader could not Get the ConfigMap before revocation');
         await writeObjects('apply', [fixtureReader(true)], 'fixture ConfigMap Get revocation');
@@ -417,10 +464,11 @@ function kindTransport(config, expectedContext) {
           return;
         }
         const { searchParams } = new URL(incoming.url, 'http://127.0.0.1');
+        const partition = configMapPartition(pathname);
         const event = {
           pathname, at: performance.now(), limit: Number(searchParams.get('limit')),
           watch: searchParams.get('watch') === 'true', continuation: searchParams.has('continue'),
-          fixtureConfigMaps: pathname === `/api/v1/namespaces/${LOAD_NAMESPACE}/configmaps` || pathname === CATALOG_FIXTURE.existing.collection,
+          fixtureConfigMaps: partition === LOAD_NAMESPACE || partition === '',
           fixturePod: pathname === FOREGROUND_POD.list &&
             searchParams.get('fieldSelector') === `metadata.name=${FOREGROUND_POD.name}`,
           hasResourceVersion: searchParams.has('resourceVersion'),
@@ -447,7 +495,8 @@ function kindTransport(config, expectedContext) {
             response.pipe(outgoing);
           };
           response.on('error', () => outgoing.destroy());
-          if (holdInventory && !parked && response.statusCode === 200 && event.fixtureConfigMaps && isInventoryConfigMapList(event)) {
+          if (holdInventory && !parked && response.statusCode === 200 && event.fixtureConfigMaps &&
+              !event.continuation && isInventoryConfigMapList(event)) {
             parked = true;
             event.parkedAt = performance.now();
             // Don't consume or relay this response; cancel with the request.

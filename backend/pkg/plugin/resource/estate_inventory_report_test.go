@@ -79,24 +79,28 @@ func TestEstateInventoryReportMatchesPendingRejectionsOnce(t *testing.T) {
 		require.NoError(t, readErr)
 		require.True(t, found)
 		receipt := diskReceiptProof(partition, row.Document.ID, row.Revision)
-		exact := observedDiskProof{observedDiskIdentity: observedDiskIdentity{partition: partition, address: row.Identity, incarnation: row.Incarnation}, throughRun: row.Run}
+		exact := inventoryMemberDeletion{incarnation: &row.Incarnation, throughRun: row.Run}
 		olderRun, otherIncarnation, otherRevision := exact, exact, receipt
 		olderRun.throughRun--
-		otherIncarnation.incarnation = "previous"
+		otherIncarnation.incarnation = new("previous")
 		otherRevision.revision++
 		for _, tc := range []struct {
-			name     string
-			proofs   []observedDiskProof
-			retained int
+			name      string
+			proofs    []observedDiskProof
+			deletions []inventoryMemberDeletion
+			retained  int
 		}{
-			{name: "exact and receipt overlap", proofs: []observedDiskProof{exact, receipt}, retained: 0},
+			{name: "exact and receipt overlap", proofs: []observedDiskProof{receipt}, deletions: []inventoryMemberDeletion{exact}, retained: 0},
 			{name: "matching receipt", proofs: []observedDiskProof{receipt}, retained: 0},
-			{name: "older run", proofs: []observedDiskProof{olderRun}, retained: 1},
-			{name: "different incarnation", proofs: []observedDiskProof{otherIncarnation}, retained: 1},
+			{name: "older run", deletions: []inventoryMemberDeletion{olderRun}, retained: 1},
+			{name: "different incarnation", deletions: []inventoryMemberDeletion{otherIncarnation}, retained: 1},
 			{name: "different receipt revision", proofs: []observedDiskProof{otherRevision}, retained: 1},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				scope := estateInventoryReportScope{id: partition, revision: admission.Revision, rejected: estateInventoryReportRejections{proofs: tc.proofs}}
+				if len(tc.deletions) != 0 {
+					scope.rejected.deletions = inventoryMemberDeletions{row.Identity: tc.deletions}
+				}
 				count, countErr := scope.count(read)
 				require.NoError(t, countErr)
 				require.Equal(t, tc.retained, count)

@@ -76,7 +76,8 @@ func (c *controller) selectEstateInventoryColdScopes(ctx context.Context, plan *
 		return
 	}
 	layout := builder.coldScopeLayout(clauses)
-	if layout != cursor.layout {
+	continuing := layout == cursor.layout
+	if !continuing {
 		var walk estateInventoryPartitionCursor
 		cursor = estateInventoryColdCursor{layout: layout, walk: walk}
 	}
@@ -86,14 +87,13 @@ func (c *controller) selectEstateInventoryColdScopes(ctx context.Context, plan *
 		walk.left[i] -= min(left, walk.cursor.next[i])
 	}
 	for attempt := 0; attempt < limit && plan.cold.remaining != 0 && ctx.Err() == nil; attempt++ {
-		scope, clause := walk.next(clauses)
+		scope := walk.next(clauses)
 		if scope == nil {
 			break
 		}
 		plan.cold.remaining--
-		// Overlapping grants can offer the same tuple. Its first eligible
-		// clause owns its cold visit, even if a later clause is planned later.
-		if slices.ContainsFunc(clauses[:clause], func(prior estateInventoryClause) bool { return prior.accepts(scope, true) }) {
+		// A matching grant is not evidence that its target was admitted.
+		if len(clauses) > 1 && typ.coldTargetCovered(plan, builder, scope, start, continuing) {
 			continue
 		}
 		c.addEstateInventoryTarget(ctx, plan, builder, typ, scope, start, nil)
@@ -110,6 +110,41 @@ func (c *controller) selectEstateInventoryColdScopes(ctx context.Context, plan *
 		}
 		plan.cursors[kind] = walk.cursor
 	}
+}
+
+func (typ estateInventoryType) coldTargetCovered(plan *estateInventoryPlan, builder *estateInventoryPlanBuilder, scope resourcev2.QueryScope, start int, continuing bool) bool {
+	covers := func(query resourcev2.QueryScope) bool {
+		if len(query) != len(scope) {
+			return false
+		}
+		for i, want := range scope {
+			have := query[i]
+			if have.Dimension != want.Dimension {
+				return false
+			}
+			if typ.identity[i].Name == "" {
+				if !sameEstateInventoryConstraint(have, want) {
+					return false
+				}
+			} else if !estateInventoryConstraintContains(have, want) {
+				return false
+			}
+		}
+		return true
+	}
+	for _, prior := range plan.scopes[start:] {
+		if covers(prior.resolved.Target.Scope) {
+			return true
+		}
+	}
+	if continuing {
+		for _, prior := range builder.registered[typ.descriptor.Type] {
+			if prior.key.catalog == builder.catalog.stamp && covers(prior.query) && !slices.Contains(plan.retired, prior.planKey()) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // A catalog identifies the fixed clauses. Also bind an offset to the sorted

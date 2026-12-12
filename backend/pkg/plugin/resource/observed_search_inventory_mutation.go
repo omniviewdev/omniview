@@ -15,10 +15,11 @@ const inventoryMutationTimeout = 500 * time.Millisecond
 // The caller journals and publishes an entire frame under store.mu. Only
 // inventory actors with potential receipts create conditional deletions.
 type inventoryMemberChanges struct {
-	store     *observedSearchStore
-	actor     *observedSearchActor
-	route     observedSearchRouteKey
-	deletions []namesearch.DiskDeletion
+	store      *observedSearchStore
+	actor      *observedSearchActor
+	route      observedSearchRouteKey
+	throughRun uint64
+	deletions  []namesearch.DiskDeletion
 }
 
 type inventoryMutationBatch struct {
@@ -55,9 +56,15 @@ type inventoryFiniteCandidate struct {
 	blocked      bool
 }
 
+type inventoryFiniteProbeKey struct {
+	index int
+	id    uint64
+}
+
 type inventoryFiniteProbe struct {
 	disk *namesearch.DiskStore
 	rows [MaxEstateInventoryPageSize]inventoryFiniteCandidate
+	more map[inventoryFiniteProbeKey]inventoryFiniteCandidate
 }
 
 // Point reads are needed only for a finite page that crossed publication.
@@ -74,6 +81,10 @@ func (st *observedSearchStore) probeFiniteInventory(ctx context.Context, actor *
 	if err := probe.load(ctx, read.inventoryRevision, page); err != nil {
 		for i := range page.Records {
 			probe.rows[i].blocked = probe.rows[i].id != 0
+		}
+		for key, candidate := range probe.more {
+			candidate.blocked = true
+			probe.more[key] = candidate
 		}
 		if ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) {
 			st.mu.Lock()
@@ -94,15 +105,24 @@ func (st *observedSearchStore) captureFiniteInventoryProbe(actor *observedSearch
 	}
 	var probe *inventoryFiniteProbe
 	for i := range page.Records {
-		scope := st.inventoryScopeForAddressLocked(actor, read.key, page.Records[i].AddressKey)
-		if scope == nil || (!scope.writing && scope.proofRevision <= read.inventoryRevision) {
-			continue
+		for scope := range st.inventoryScopesForAddressLocked(actor, read.key, page.Records[i].AddressKey) {
+			if !scope.writing && scope.proofRevision <= read.inventoryRevision {
+				continue
+			}
+			if probe == nil {
+				probe = new(inventoryFiniteProbe)
+				probe.disk = st.inventory
+			}
+			candidate := inventoryFiniteCandidate{id: scope.id, revision: scope.proofRevision}
+			if probe.rows[i].id == 0 {
+				probe.rows[i] = candidate
+			} else {
+				if probe.more == nil {
+					probe.more = make(map[inventoryFiniteProbeKey]inventoryFiniteCandidate)
+				}
+				probe.more[inventoryFiniteProbeKey{i, scope.id}] = candidate
+			}
 		}
-		if probe == nil {
-			probe = new(inventoryFiniteProbe)
-			probe.disk = st.inventory
-		}
-		probe.rows[i].id, probe.rows[i].revision = scope.id, scope.proofRevision
 	}
 	return probe
 }
@@ -111,17 +131,29 @@ func (probe *inventoryFiniteProbe) load(ctx context.Context, revision uint64, pa
 	ctx, cancel := context.WithTimeout(ctx, inventoryMutationTimeout)
 	defer cancel()
 	return probe.disk.View(ctx, func(read *namesearch.DiskRead) error {
-		for i := range page.Records {
-			candidate := &probe.rows[i]
-			if candidate.id == 0 {
-				continue
-			}
-			row := &page.Records[i]
+		load := func(candidate *inventoryFiniteCandidate, row *HostRecord) error {
 			proof, found, err := read.Identity(candidate.id, row.AddressKey)
-			if err != nil {
+			candidate.blocked = found && proof.Revision > revision && !sameIncarnation(row.Record.Reference.Incarnation, &proof.Incarnation)
+			return err
+		}
+		for i := range page.Records {
+			if err := ctx.Err(); err != nil {
 				return err
 			}
-			candidate.blocked = found && proof.Revision > revision && !sameIncarnation(row.Record.Reference.Incarnation, &proof.Incarnation)
+			if candidate := &probe.rows[i]; candidate.id != 0 {
+				if err := load(candidate, &page.Records[i]); err != nil {
+					return err
+				}
+			}
+		}
+		for key, candidate := range probe.more {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := load(&candidate, &page.Records[key.index]); err != nil {
+				return err
+			}
+			probe.more[key] = candidate
 		}
 		return nil
 	})
@@ -131,36 +163,44 @@ func (changes *inventoryMemberChanges) finiteConflictLocked(read observedSearchR
 	if changes.store == nil {
 		return false
 	}
-	scope := changes.store.inventoryScopeForAddressLocked(changes.actor, changes.route, address)
-	if scope == nil {
-		return false
-	}
-	if read.inventoryReplacementConflictLocked(changes.actor.principal.Owner(), address, incarnation) {
-		return true
-	}
-	// The proof revision cannot identify a write whose disk transaction was
-	// not yet visible to the probe. Fence just its conflicting addresses.
-	for i := range scope.provisional {
-		row := &scope.provisional[i]
-		if row.Identity == address && !sameIncarnation(incarnation, &row.Incarnation) {
+	checked := false
+	for scope := range changes.store.inventoryScopesForAddressLocked(changes.actor, changes.route, address) {
+		if !checked && read.inventoryReplacementConflictLocked(changes.actor.principal.Owner(), address, incarnation) {
+			return true
+		}
+		checked = true
+		// A write may not have reached the disk snapshot. Fence only the
+		// provisional rows that contradict this finite record.
+		for i := range scope.provisional {
+			row := &scope.provisional[i]
+			if row.Identity == address && !sameIncarnation(incarnation, &row.Incarnation) {
+				return true
+			}
+		}
+		if probe != nil && probe.disk == changes.store.inventory {
+			candidate := probe.rows[index]
+			if candidate.id != scope.id {
+				candidate = probe.more[inventoryFiniteProbeKey{index, scope.id}]
+			}
+			if candidate.id == scope.id && candidate.revision == scope.proofRevision {
+				if candidate.blocked {
+					return true
+				}
+				continue
+			}
+		}
+		// A receipt acknowledged after the probe may contradict this row.
+		if scope.proofRevision > read.inventoryRevision {
 			return true
 		}
 	}
-	if probe != nil && probe.disk == changes.store.inventory {
-		candidate := probe.rows[index]
-		if candidate.id == scope.id && candidate.revision == scope.proofRevision {
-			return candidate.blocked
-		}
-	}
-	// Another receipt may have been acknowledged after the unlocked probe.
-	// Keep the finite page's other rows, but don't contradict this partition.
-	return scope.proofRevision > read.inventoryRevision
+	return false
 }
 
 func (st *observedSearchStore) inventoryChangesLocked(actor *observedSearchActor, route observedSearchRouteKey) inventoryMemberChanges {
 	var changes inventoryMemberChanges
 	if st.inventoryReadyLocked() && actor != nil && len(actor.inventoryScopes) != 0 {
-		changes.store, changes.actor, changes.route = st, actor, route
+		changes.store, changes.actor, changes.route, changes.throughRun = st, actor, route, st.inventorySerial
 	}
 	return changes
 }
@@ -181,8 +221,12 @@ func (changes *inventoryMemberChanges) replace(address string, incarnation *stri
 	if changes.store == nil || incarnation == nil {
 		return
 	}
-	if scope := changes.store.inventoryScopeForAddressLocked(changes.actor, changes.route, address); scope != nil {
-		changes.store.recordInventoryReplacementLocked(changes.route, changes.actor.principal.Owner(), address, incarnation)
+	recorded := false
+	for scope := range changes.store.inventoryScopesForAddressLocked(changes.actor, changes.route, address) {
+		if !recorded {
+			changes.store.recordInventoryReplacementLocked(changes.route, changes.actor.principal.Owner(), address, incarnation)
+			recorded = true
+		}
 		changes.append(scope, address, incarnation, true)
 	}
 }
@@ -191,13 +235,13 @@ func (changes *inventoryMemberChanges) remove(remove observedSearchRemoval) {
 	if changes.store == nil {
 		return
 	}
-	if scope := changes.store.inventoryScopeForAddressLocked(changes.actor, changes.route, remove.addressKey); scope != nil {
+	for scope := range changes.store.inventoryScopesForAddressLocked(changes.actor, changes.route, remove.addressKey) {
 		changes.append(scope, remove.addressKey, remove.incarnation, false)
 	}
 }
 
 func (changes *inventoryMemberChanges) append(scope *inventorySearchScope, address string, incarnation *string, different bool) {
-	if len(address) > maxObservedSearchKeyBytes || scope.retained == 0 && !scope.writing {
+	if scope.firstRun > changes.throughRun || len(address) > maxObservedSearchKeyBytes || scope.retained == 0 && !scope.writing {
 		return
 	}
 	if incarnation != nil && len(*incarnation) > maxObservedSearchKeyBytes {
@@ -234,7 +278,7 @@ func (changes *inventoryMemberChanges) stageLocked() *inventoryMutationBatch {
 	}
 	mutation := &inventoryMutationBatch{
 		actor: changes.actor, disk: st.inventory, deadline: time.Now().Add(inventoryMutationTimeout),
-		throughRun: st.inventorySerial, deletions: deletions,
+		throughRun: changes.throughRun, deletions: deletions,
 	}
 	if st.inventoryMutations == nil {
 		st.inventoryMutations = make(map[*inventoryMutationBatch]struct{})
@@ -245,8 +289,8 @@ func (changes *inventoryMemberChanges) stageLocked() *inventoryMutationBatch {
 	return mutation
 }
 
-// Source publication also holds a session lock. Drain its staged work with
-// one worker, rather than extending the frame's lock lifetime to disk I/O.
+// Drain staged changes with one worker. Neither a source frame nor an exact
+// Get failure should wait for the writer after publishing its logical fence.
 func (changes *inventoryMemberChanges) enqueueLocked() {
 	mutation := changes.stageLocked()
 	if mutation == nil {

@@ -561,7 +561,7 @@ func TestSourceCoordinatorDropsOldGeneration(t *testing.T) {
 	s.mu.Lock()
 	oldDone := s.done
 	s.mu.Unlock()
-	s.refresh()
+	require.NoError(t, s.refresh(testInvocationContext()))
 	<-opener.opened
 	old.frame <- resourcev2.SourceFrame{Begin: &resourcev2.SourceBegin{Mode: resourcev2.SourceModeSnapshotAndUpdates}}
 	select {

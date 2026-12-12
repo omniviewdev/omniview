@@ -454,6 +454,6 @@ func (vd *visualDemand) refresh(key demandKey, interest *sourceInterest) {
 	idle := len(s.views) == 0 && !s.closed
 	s.mu.Unlock()
 	if idle {
-		s.refresh()
+		_ = s.refresh(context.WithoutCancel(interest.ctx))
 	}
 }

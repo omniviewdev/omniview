@@ -204,28 +204,34 @@ func (s *sourceSession) publishStatusLocked(state string, err error) {
 
 func (s *sourceSession) run() {
 	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
-		return
-	}
-	s.startLocked(nil)
+	s.startLocked()
 	s.mu.Unlock()
 }
-func (s *sourceSession) startLocked(refresh *sourceSearchRefresh) {
+
+func (s *sourceSession) startLocked() {
 	if s.closed {
 		return
 	}
+	s.retireAttemptLocked()
+	s.openAttemptLocked(nil)
+}
+
+func (s *sourceSession) retireAttemptLocked() {
 	if s.generationCancel != nil {
 		s.generationCancel()
 	}
 	s.dropSearchSourceLocked()
+	s.generation = ""
+	s.discardStagingLocked()
+}
+
+func (s *sourceSession) openAttemptLocked(refresh *sourceSearchRefresh) {
 	s.searchCatalog.revision, s.searchCatalog.changes = "", 0
 	s.searchResnapshot = refresh != nil
 	generation := uuid.NewString()
 	s.generation = generation
 	s.admission = nil
 	s.admissionContext = nil
-	s.discardStagingLocked()
 	s.staging = make(map[string]sourceMember)
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.generationCancel = cancel
@@ -655,25 +661,46 @@ func (s *sourceSession) resetLocked(message string) {
 				)
 			}
 			s.autoReopening = true
-			s.startLocked(nil)
+			s.startLocked()
 		}
 	}()
 }
-func (s *sourceSession) refresh() {
+func (s *sourceSession) refresh(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
-		return
+		return ctx.Err()
 	}
-	s.refreshLocked(nil)
+	c := s.coordinator.ctrl
+	generation, connection := s.pluginGeneration, s.target.Route.Connection
+	captured := captureCatalogAdmission(s.ctx, generation)
+	if err := s.ctx.Err(); err != nil {
+		return err
+	}
+	if captured.epoch.Connection != connection {
+		return errSourceReadTransition
+	}
+	c.pluginsMu.RLock()
+	epoch, err := c.currentSourceEpochLocked(ctx, s.pluginID, generation, connection)
+	c.pluginsMu.RUnlock()
+	if err != nil {
+		return err
+	}
+	if captured.epoch.Epoch != epoch {
+		go s.coordinator.recoverBindingSession(s, generation, epoch)
+		return ctx.Err()
+	}
+	if err := s.refreshLocked(nil); err != nil {
+		return err
+	}
+	return ctx.Err()
 }
 
-func (s *sourceSession) refreshLocked(refresh *sourceSearchRefresh) {
+func (s *sourceSession) refreshLocked(refresh *sourceSearchRefresh) error {
+	c := s.coordinator.ctrl
 	s.attempts = nil
 	s.autoReopening = false
-	if s.generationCancel != nil {
-		s.generationCancel()
-	}
+	s.retireAttemptLocked()
 	if s.stream != nil {
 		s.stream.Close()
 		s.stream = nil
@@ -682,15 +709,26 @@ func (s *sourceSession) refreshLocked(refresh *sourceSearchRefresh) {
 		v.resetLocked("sourceReset", "Source refreshed.")
 		v.syncLocked("")
 	}
-	s.startLocked(refresh)
+	// Closing the stream and rebuilding view snapshots may block. Recheck
+	// under the source fence before publishing a new opening state.
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	admission := captureCatalogAdmission(s.ctx, s.pluginGeneration)
+	var expected *observedSearchCatalog
+	if refresh != nil {
+		expected = &refresh.catalog
+	}
+	if _, err := c.catalogStateLocked(s.ctx, s.pluginID, admission, expected); err != nil {
+		return err
+	}
+	s.openAttemptLocked(refresh)
+	return nil
 }
 
 // Caller holds both coordinator and session locks.
 func (s *sourceSession) rebindLocked(target resourcev2.ReadTarget, opener resourcev2.SourceStreamOpener, generation *pluginState, ctx context.Context, cancel context.CancelFunc, mode string) {
 	s.cancel()
-	if s.generationCancel != nil {
-		s.generationCancel()
-	}
+	s.retireAttemptLocked()
 	if s.stream != nil {
 		s.stream.Close()
 		s.stream = nil
@@ -708,7 +746,7 @@ func (s *sourceSession) rebindLocked(target resourcev2.ReadTarget, opener resour
 	for _, v := range s.views {
 		v.resetLocked("sourceReset", "Source binding changed.")
 	}
-	s.startLocked(nil)
+	s.openAttemptLocked(nil)
 }
 
 // Caller holds both coordinator and session locks.

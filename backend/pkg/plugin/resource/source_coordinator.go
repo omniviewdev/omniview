@@ -824,11 +824,7 @@ func (c *controller) RefreshSourceView(ctx context.Context, pluginID, id string)
 	if v == nil {
 		return resourcev2.NewError("NOT_FOUND", "Source view not found.")
 	}
-	if c.sources.retryBinding(v.session) {
-		return ctx.Err()
-	}
-	v.session.refresh()
-	return ctx.Err()
+	return v.session.refresh(ctx)
 }
 
 //nolint:nonamedreturns // Deferred span completion observes the returned error.
@@ -918,10 +914,14 @@ func (c *controller) RetryConnectionSources(
 		}
 	}
 	c.sources.mu.Unlock()
+	var firstErr error
 	for _, s := range sessions {
-		if !c.sources.retryBinding(s) {
-			s.refresh()
+		if err := s.refresh(ctx); err != nil && firstErr == nil {
+			firstErr = err
 		}
+	}
+	if firstErr != nil {
+		return firstErr
 	}
 	return ctx.Err()
 }

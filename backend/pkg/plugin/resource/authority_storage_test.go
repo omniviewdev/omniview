@@ -2,10 +2,14 @@ package resource
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"runtime"
+	"strconv"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -23,9 +27,7 @@ func TestAuthorityMigratesOnlyChangedRouteAndPreservesRetirement(t *testing.T) {
 	firstFile, otherFile := authorityRoutePath(first), authorityRoutePath(other)
 	resolver, err := NewAuthorityResolver(store)
 	require.NoError(t, err)
-	prior, err := resolver.hasUnprovenRestartBindings(first.plugin, first.connection)
-	require.NoError(t, err)
-	require.True(t, prior)
+	require.True(t, resolver.Matches(first.plugin, first.connection, "native", "objects", "local:first"))
 	_, published := resolver.Bound(first.plugin, first.connection, "native", "objects")
 	require.False(t, published, "loading restart proof must not admit a previous source's authority")
 	_, err = store.Stat(authorityRouteDir)
@@ -97,16 +99,79 @@ func TestAuthorityRouteStoreEnforcesAggregateByteLimit(t *testing.T) {
 	require.ErrorContains(t, err, "route store limit exceeded")
 }
 
-type authoritySyncFailure struct{ authorityFileStore }
+type authorityStoreFault struct {
+	authorityFileStore
+	denyOpen     string
+	beforeRename func(string) error
+	beforeRemove func(string) error
+}
 
-func (r authoritySyncFailure) OpenFile(name string, flag int, mode os.FileMode) (*os.File, error) {
-	if name == authorityRouteDir {
-		return nil, errors.New("uncertain authority directory flush")
+var errAuthoritySync = errors.New("uncertain authority directory flush")
+
+func (r *authorityStoreFault) OpenFile(name string, flag int, mode os.FileMode) (*os.File, error) {
+	if name == r.denyOpen {
+		return nil, errAuthoritySync
 	}
 	return r.authorityFileStore.OpenFile(name, flag, mode)
 }
 
-func TestAuthorityRouteDoesNotPublishUncertainRename(t *testing.T) {
+func (r *authorityStoreFault) Rename(from, to string) error {
+	if r.beforeRename != nil {
+		if err := r.beforeRename(to); err != nil {
+			return err
+		}
+	}
+	return r.authorityFileStore.Rename(from, to)
+}
+
+func (r *authorityStoreFault) Remove(path string) error {
+	if r.beforeRemove != nil {
+		if err := r.beforeRemove(path); err != nil {
+			return err
+		}
+	}
+	return r.authorityFileStore.Remove(path)
+}
+
+func TestAuthorityFirstMutationSyncsParentAfterRestart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not flush read-only directory handles")
+	}
+	store, err := appstate.NewTestService(t).PluginStore("parent-sync")
+	require.NoError(t, err)
+	resolver, err := NewAuthorityResolver(store)
+	require.NoError(t, err)
+	fault := &authorityStoreFault{authorityFileStore: store, denyOpen: "."}
+	resolver.root = fault
+	catalog := authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"objects": nil})
+	_, err = resolver.ObserveCatalog("p", "route", catalog)
+	require.ErrorIs(t, err, errAuthoritySync)
+	_, err = store.Stat(authorityRouteDir)
+	require.NoError(t, err, "mkdir completed before the failed parent sync")
+
+	restarted, err := NewAuthorityResolver(store)
+	require.NoError(t, err)
+	restarted.root = fault
+	_, err = restarted.ObserveCatalog("p", "route", catalog)
+	require.ErrorIs(t, err, errAuthoritySync, "directory lookup after process restart is not a durability barrier")
+	path := authorityRoutePath(authorityConnection{"p", "route"})
+	_, err = store.Stat(path)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	fault.denyOpen = ""
+	_, err = restarted.ObserveCatalog("p", "route", catalog)
+	require.NoError(t, err)
+
+	retiring, err := NewAuthorityResolver(store)
+	require.NoError(t, err)
+	fault.denyOpen, retiring.root = ".", fault
+	require.ErrorIs(t, retiring.InvalidateConnection("p", "route"), errAuthoritySync, "removal is also a mutation")
+	_, err = store.Stat(path)
+	require.NoError(t, err)
+	fault.denyOpen = ""
+	require.NoError(t, retiring.InvalidateConnection("p", "route"))
+}
+
+func TestAuthorityRetriesUncertainRename(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows does not flush read-only directory handles")
 	}
@@ -116,10 +181,266 @@ func TestAuthorityRouteDoesNotPublishUncertainRename(t *testing.T) {
 	require.NoError(t, err)
 	first, err := resolver.ObserveCatalog("p", "route", authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"objects": nil}))
 	require.NoError(t, err)
-	resolver.root = authoritySyncFailure{resolver.root}
-	_, err = resolver.ObserveCatalog("p", "route", authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"replacement": nil}))
-	require.ErrorContains(t, err, "uncertain authority directory flush")
+	fault := &authorityStoreFault{authorityFileStore: store, denyOpen: authorityRouteDir}
+	resolver.root = fault
+	replacement := authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"replacement": nil})
+	_, err = resolver.ObserveCatalog("p", "route", replacement)
+	require.ErrorIs(t, err, errAuthoritySync)
+	path := authorityRoutePath(authorityConnection{"p", "route"})
+	persisted, err := store.ReadFile(path)
+	require.NoError(t, err)
+	var record authorityRouteRecord
+	require.NoError(t, json.Unmarshal(persisted, &record))
+	require.Len(t, record.Bindings, 1)
+	proposed := record.Bindings[0].Authority
+
 	require.False(t, resolver.Matches("p", "route", "native", "objects", first["objects"].Authority))
+	require.False(t, resolver.Matches("p", "route", "native", "replacement", proposed))
+	_, err = resolver.ObserveCatalog("p", "route", replacement)
+	require.ErrorIs(t, err, errAuthoritySync)
 	_, admitted := resolver.Bound("p", "route", "native", "replacement")
 	require.False(t, admitted)
+
+	fault.denyOpen = path
+	_, err = resolver.ObserveCatalog("p", "route", replacement)
+	require.ErrorIs(t, err, errAuthoritySync, "recovery must verify the renamed record")
+	require.False(t, resolver.Matches("p", "route", "native", "replacement", proposed))
+
+	fault.denyOpen = ""
+	resolved, err := resolver.ObserveCatalog("p", "route", replacement)
+	require.NoError(t, err)
+	require.Equal(t, proposed, resolved["replacement"].Authority, "retry must reconcile the committed record, not mint another ID")
+	require.True(t, resolver.Matches("p", "route", "native", "replacement", proposed))
+}
+
+func TestAuthorityRetriesUncertainLegacyTombstone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not flush read-only directory handles")
+	}
+	store, err := appstate.NewTestService(t).PluginStore("tombstone-sync")
+	require.NoError(t, err)
+	require.NoError(t, store.WriteFile(authorityStoreName, []byte(authorityLegacyFixture), 0o600))
+	resolver, err := NewAuthorityResolver(store)
+	require.NoError(t, err)
+	fault := &authorityStoreFault{authorityFileStore: store, denyOpen: authorityRouteDir}
+	resolver.root = fault
+	require.ErrorIs(t, resolver.InvalidateConnection("p", "first/雪"), errAuthoritySync)
+	require.False(t, resolver.Matches("p", "first/雪", "native", "objects", "local:first"))
+	require.True(t, resolver.Matches("p", "other", "native", "objects", "local:other"))
+	require.ErrorIs(t, resolver.InvalidateConnection("p", "first/雪"), errAuthoritySync)
+	fault.denyOpen = ""
+	require.NoError(t, resolver.InvalidateConnection("p", "first/雪"))
+
+	reopened, err := NewAuthorityResolver(store)
+	require.NoError(t, err)
+	require.False(t, reopened.Matches("p", "first/雪", "native", "objects", "local:first"))
+	catalog := authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"objects": nil})
+	resolved, err := reopened.ObserveCatalog("p", "first/雪", catalog)
+	require.NoError(t, err)
+	require.NotEqual(t, "local:first", resolved["objects"].Authority)
+}
+
+func TestAuthorityRetriesAfterStageCleanupFailure(t *testing.T) {
+	store, err := appstate.NewTestService(t).PluginStore("stage-cleanup")
+	require.NoError(t, err)
+	resolver, err := NewAuthorityResolver(store)
+	require.NoError(t, err)
+	catalog := authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"objects": nil})
+	first, err := resolver.ObserveCatalog("p", "route", catalog)
+	require.NoError(t, err)
+	fault := &authorityStoreFault{
+		authorityFileStore: store,
+		beforeRename:       func(string) error { return os.ErrPermission },
+		beforeRemove:       func(string) error { return os.ErrPermission },
+	}
+	resolver.root = fault
+	replacement := authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"replacement": nil})
+	_, err = resolver.ObserveCatalog("p", "route", replacement)
+	require.ErrorIs(t, err, os.ErrPermission)
+	require.True(t, resolver.Matches("p", "route", "native", "objects", first["objects"].Authority))
+	temp := authorityRoutePath(authorityConnection{"p", "route"}) + ".tmp"
+	_, err = store.Stat(temp)
+	require.NoError(t, err, "the failed cleanup left a stage behind")
+
+	fault.beforeRename, fault.beforeRemove = nil, nil
+	second, err := resolver.ObserveCatalog("p", "route", replacement)
+	require.NoError(t, err)
+	require.False(t, resolver.Matches("p", "route", "native", "objects", first["objects"].Authority))
+	require.True(t, resolver.Matches("p", "route", "native", "replacement", second["replacement"].Authority))
+	_, err = store.Stat(temp)
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func TestAuthorityCountsUnreadBindingsAndReservesQuotaAtomically(t *testing.T) {
+	store, err := appstate.NewTestService(t).PluginStore("binding-quota")
+	require.NoError(t, err)
+	require.NoError(t, store.WriteFile(authorityStoreName, []byte(authorityLegacyFixture), 0o600))
+	require.NoError(t, store.MkdirAll(authorityRouteDir, 0o700))
+	// Keep the limit fixture to a few bounded records, not 65,535 files.
+	rows := make([]authorityDiskBinding, 1024)
+	for i := range rows {
+		rows[i] = authorityDiskBinding{Provider: "native", ResourceType: strconv.Itoa(i), Authority: "local:fixture"}
+	}
+	tombstone := authorityConnection{"p", "first/雪"}
+	data, err := json.Marshal(authorityRouteRecord{Plugin: tombstone.plugin, Connection: tombstone.connection, Bindings: rows[:0]})
+	require.NoError(t, err)
+	require.NoError(t, store.WriteFile(authorityRoutePath(tombstone), data, 0o600))
+	// One unshadowed v1 binding and all v2 records leave exactly one slot.
+	for remaining, i := maxAuthorityBindings-2, 0; remaining > 0; i++ {
+		key := authorityConnection{"p", strconv.Itoa(i)}
+		n := min(remaining, len(rows))
+		data, err := json.Marshal(authorityRouteRecord{Plugin: key.plugin, Connection: key.connection, Bindings: rows[:n]})
+		require.NoError(t, err)
+		require.NoError(t, store.WriteFile(authorityRoutePath(key), data, 0o600))
+		remaining -= n
+	}
+	resolver, err := NewAuthorityResolver(store)
+	require.NoError(t, err)
+	fault := &authorityStoreFault{authorityFileStore: store, denyOpen: authorityRoutePath(authorityConnection{"p", "0"})}
+	resolver.root = fault
+	two := authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"objects": nil, "extra": nil})
+	_, err = resolver.ObserveCatalog("p", "contender", two)
+	require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err), "unread routes consume binding quota on restart")
+	one := authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"objects": nil})
+	_, err = resolver.ObserveCatalog("p", "contender", one)
+	require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err), "unreadable records retain their conservative charge")
+	require.True(t, resolver.Matches("p", "other", "native", "objects", "local:other"), "quota refinement cannot fence unrelated reads")
+	fault.denyOpen = ""
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	path := authorityRoutePath(authorityConnection{"p", "winner"})
+	fault.beforeRename = func(target string) error {
+		if target == path {
+			close(entered)
+			<-release
+			return os.ErrPermission
+		}
+		return nil
+	}
+	done := make(chan struct{})
+	var winnerErr error
+	go func() {
+		defer close(done)
+		_, winnerErr = resolver.ObserveCatalog("p", "winner", one)
+	}()
+	t.Cleanup(func() {
+		resume()
+		<-done
+	})
+	select {
+	case <-entered:
+	case <-done:
+		t.Fatalf("the exact remaining slot was not available: %v", winnerErr)
+	case <-time.After(time.Second):
+		t.Fatal("quota reservation never reached the rename")
+	}
+	contenderDone := make(chan struct{})
+	var contenderErr error
+	go func() {
+		defer close(contenderDone)
+		_, contenderErr = resolver.ObserveCatalog("p", "contender", one)
+	}()
+	t.Cleanup(func() {
+		resume()
+		<-contenderDone
+	})
+	select {
+	case <-contenderDone:
+		require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(contenderErr), "an in-flight write reserves its quota without blocking other routes")
+	case <-time.After(time.Second):
+		t.Fatal("unrelated route waited for the staged write")
+	}
+	resume()
+	<-done
+	require.ErrorIs(t, winnerErr, os.ErrPermission)
+	fault.beforeRename = nil
+	_, err = resolver.ObserveCatalog("p", "winner", one)
+	require.NoError(t, err, "a failed rename releases the reservation")
+
+	if runtime.GOOS != "windows" {
+		fault.denyOpen = authorityRouteDir
+		require.ErrorIs(t, resolver.InvalidateConnection("p", "winner"), errAuthoritySync)
+		_, admitted := resolver.Bound("p", "winner", "native", "objects")
+		require.False(t, admitted)
+		_, err = resolver.ObserveCatalog("p", "contender", one)
+		require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err), "uncertain removal cannot release quota")
+		fault.denyOpen = ""
+	}
+	require.NoError(t, resolver.InvalidateConnection("p", "winner"))
+	_, err = resolver.ObserveCatalog("p", "contender", one)
+	require.NoError(t, err, "durable retirement frees capacity for another route")
+}
+
+func TestAuthorityRouteSlotsSurviveChurnAndKeepLiveUsersPinned(t *testing.T) {
+	store, err := appstate.NewTestService(t).PluginStore("route-churn")
+	require.NoError(t, err)
+	resolver, err := NewAuthorityResolver(store)
+	require.NoError(t, err)
+	for i := range maxAuthorityBindings + 1 {
+		require.NoError(t, resolver.InvalidateConnection("p", strconv.Itoa(i)), "empty routes must not consume a lifetime slot")
+	}
+	key := authorityConnection{"p", "route"}
+	catalog := authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"objects": nil})
+	first, err := resolver.ObserveCatalog(key.plugin, key.connection, catalog)
+	require.NoError(t, err)
+	pinned, err := resolver.route(key)
+	require.NoError(t, err)
+	func() {
+		defer resolver.releaseRoute(pinned)
+		require.NoError(t, resolver.InvalidateConnection(key.plugin, key.connection))
+		waiter, err := resolver.route(key)
+		require.NoError(t, err)
+		defer resolver.releaseRoute(waiter)
+		require.Same(t, pinned, waiter, "a queued operation still owns the original route lock")
+	}()
+	reused, err := resolver.route(key)
+	require.NoError(t, err)
+	defer resolver.releaseRoute(reused)
+	require.NotSame(t, pinned, reused, "durable retirement and the last user release reclaim the slot")
+	next, err := resolver.ObserveCatalog(key.plugin, key.connection, catalog)
+	require.NoError(t, err)
+	require.NotEqual(t, first["objects"].Authority, next["objects"].Authority)
+}
+
+func TestAuthorityAbandonedStageHoldsSlotUntilCleanup(t *testing.T) {
+	store, err := appstate.NewTestService(t).PluginStore("stage-slots")
+	require.NoError(t, err)
+	resolver, err := NewAuthorityResolver(store)
+	require.NoError(t, err)
+	// Model other live users in memory; only the final slot needs disk I/O.
+	pinned := make([]*authorityRoute, 0, maxAuthorityBindings-1)
+	defer func() {
+		for _, route := range pinned {
+			resolver.releaseRoute(route)
+		}
+	}()
+	for i := range maxAuthorityBindings - 1 {
+		route, err := resolver.route(authorityConnection{"p", strconv.Itoa(i)})
+		require.NoError(t, err)
+		pinned = append(pinned, route)
+	}
+	fault := &authorityStoreFault{
+		authorityFileStore: store,
+		beforeRename:       func(string) error { return os.ErrPermission },
+		beforeRemove:       func(string) error { return os.ErrPermission },
+	}
+	resolver.root = fault
+	catalog := authorityTestCatalog("native", map[string]*resourcev2.NativeAuthorityHint{"objects": nil})
+	_, err = resolver.ObserveCatalog("p", "abandoned", catalog)
+	require.ErrorIs(t, err, os.ErrPermission)
+
+	for _, connection := range []string{"another", "third"} {
+		_, err = resolver.ObserveCatalog("p", connection, catalog)
+		require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err), "each stranded stage still owns a slot")
+		_, err = store.Stat(authorityRoutePath(authorityConnection{"p", connection}) + ".tmp")
+		require.ErrorIs(t, err, os.ErrNotExist)
+	}
+	fault.beforeRemove = nil
+	require.NoError(t, resolver.InvalidateConnection("p", "abandoned"))
+	_, err = store.Stat(authorityRoutePath(authorityConnection{"p", "abandoned"}) + ".tmp")
+	require.ErrorIs(t, err, os.ErrNotExist)
+	fault.beforeRename = nil
+	_, err = resolver.ObserveCatalog("p", "another", catalog)
+	require.NoError(t, err, "retiring the abandoned stage frees its slot")
 }

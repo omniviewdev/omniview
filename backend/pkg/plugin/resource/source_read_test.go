@@ -473,7 +473,7 @@ func TestSourceReadSnapshotOnlyFailurePreservesClassAndEvidence(t *testing.T) {
 			sourceSend(first.stream, boundary)
 			awaitNativeRow(ctx, t, interest, key, "r")
 			baseline := nativeBaseline(ctx, t, interest, key)
-			interest.session.refresh()
+			require.NoError(t, interest.session.refresh(ctx))
 			second := sourceNextOpen(t, provider)
 			sourceSend(second.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: code, Message: "provider detail"}})
 			awaitNativeRead(ctx, t, interest, func(snapshot *sourceReadSnapshot) bool { return snapshot.err() != nil })

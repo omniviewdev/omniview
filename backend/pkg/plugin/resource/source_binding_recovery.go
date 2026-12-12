@@ -26,7 +26,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	s.mu.Lock()
 	sc.mu.Lock()
 	sc.ctrl.pluginsMu.RLock()
-	current := sc.ctrl.plugins[s.pluginID] == generation && generation.provider != nil && generation.ctx.Err() == nil && generation.sourceEpoch[s.target.Route.Connection] == epoch && !generation.sourceTransitioning(s.target.Route.Connection)
+	current := sc.bindingRecoveryCurrentLocked(s, generation, epoch)
 	if !current || sc.sessions[s.key] != s || s.closed || !sc.hasInterestsLocked(s) {
 		sc.ctrl.pluginsMu.RUnlock()
 		sc.mu.Unlock()
@@ -110,7 +110,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	s.mu.Lock()
 	sc.mu.Lock()
 	sc.ctrl.pluginsMu.RLock()
-	current = sc.ctrl.plugins[s.pluginID] == generation && generation.provider != nil && generation.ctx.Err() == nil && generation.sourceEpoch[target.Route.Connection] == epoch && !generation.sourceTransitioning(target.Route.Connection)
+	current = sc.bindingRecoveryCurrentLocked(s, generation, epoch)
 	sc.ctrl.pluginsMu.RUnlock()
 	if !current || sc.sessions[s.key] != s || s.closed || !sc.hasRecoveryInterestsLocked(s) {
 		sc.mu.Unlock()
@@ -141,6 +141,20 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	if cancel != nil {
 		cancel()
 	}
+}
+
+// Caller holds the session and plugin generation locks.
+func (sc *sourceCoordinator) bindingRecoveryCurrentLocked(s *sourceSession, generation *pluginState, epoch uint64) bool {
+	if s.pluginGeneration != generation {
+		return false
+	}
+	connection := s.target.Route.Connection
+	captured := captureCatalogAdmission(s.ctx, generation).epoch
+	if captured.Connection != connection || captured.Epoch == epoch {
+		return false // A concurrent recovery may have already replaced this binding.
+	}
+	current, err := sc.ctrl.currentSourceEpochLocked(generation.ctx, s.pluginID, generation, connection)
+	return err == nil && current == epoch
 }
 
 // Caller holds both the session and coordinator locks.

@@ -7,11 +7,11 @@ import type { PaletteCandidate, PaletteScope, PaletteSeam, PaletteSource, Palett
 import { navigationOrigin, sameRoute, staleOrigin } from '../../shell/core/tabs';
 import { fitsUtf8, isPlainObject } from '../../shell/core/tabs/json';
 import { LIMITS, type PaletteState } from '../../shell/core/palette/types';
-import type { PageV1, PaletteResourceAddressV1 } from '../contract/v1';
+import type { ContributionV1, PageV1, PaletteResourceAddressV1 } from '../contract/v1';
 import { isVisualKey } from '../contract/visualRef';
 import { askedPage, type PluginSource } from './contributions';
 import { HOST_PLUGIN } from './hostPages';
-import type { PluginEntry } from './pluginStore';
+import { sameLoad, type PluginEntry } from './pluginStore';
 import type { AskDiscard } from './useViewNavigation';
 
 const OBSERVED_UNAVAILABLE = 'This observed resource is no longer available.';
@@ -98,23 +98,30 @@ function prioritiesOf(value: unknown): KindPriorities | undefined {
   return priorities;
 }
 
-/** Read the static declaration once per ready entry, and only under its owner's key. */
+/** Read each contribution's static priorities once per owner, independently of rail metadata. */
 export function createObservedKindHints(ownerOf: (plugin: string) => PluginEntry | undefined): ObservedRankingContextSource['kindHints'] {
-  const cache = new WeakMap<PluginEntry, ObservedKindHints | null>();
+  const cache = new WeakMap<ContributionV1, Map<string, ObservedKindHints | null>>();
   return (plugin) => {
     const owner = ownerOf(plugin);
     if (owner?.phase !== 'ready') {
       return undefined;
     }
 
-    const cached = cache.get(owner);
+    const { contribution, id } = owner;
+    let byID = cache.get(contribution);
+    if (byID === undefined) {
+      byID = new Map();
+      cache.set(contribution, byID);
+    }
+
+    const cached = byID.get(id);
     if (cached !== undefined) {
       return cached ?? undefined;
     }
 
-    const priorities = fitsUtf8(owner.id, MAX_HINT_KEY_BYTES) ? prioritiesOf(owner.contribution.palette?.resourcePriorities) : undefined;
-    const hints = priorities === undefined ? null : { [owner.id]: { priorities } };
-    cache.set(owner, hints);
+    const priorities = fitsUtf8(id, MAX_HINT_KEY_BYTES) ? prioritiesOf(contribution.palette?.resourcePriorities) : undefined;
+    const hints = priorities === undefined ? null : { [id]: { priorities } };
+    byID.set(id, hints);
     return hints ?? undefined;
   };
 }
@@ -202,7 +209,6 @@ type Hit = {
   readonly handle: string;
   readonly pluginID: string;
   readonly connectionID: string;
-  readonly id: string;
   readonly resourceKey: string;
   readonly kindLabel: string | undefined;
   readonly name: string;
@@ -221,7 +227,7 @@ function readHit(value: unknown): Hit | undefined {
   const { handle, pluginID, connectionID, id, resourceKey, kindLabel, name, scopeValue, addressKey, tier } = value;
   return shownText(handle) && shownText(pluginID) && shownText(connectionID) && shownText(id) && shownText(resourceKey) &&
     shownText(name) && typeof scopeValue === 'string' && shownText(addressKey)
-    ? { handle, pluginID, connectionID, id, resourceKey, kindLabel: shownText(kindLabel) ? kindLabel : undefined, name, scopeValue, addressKey, tier: typeof tier === 'string' ? tier : undefined }
+    ? { handle, pluginID, connectionID, resourceKey, kindLabel: shownText(kindLabel) ? kindLabel : undefined, name, scopeValue, addressKey, tier: typeof tier === 'string' ? tier : undefined }
     : undefined;
 }
 
@@ -275,7 +281,12 @@ async function resolveObserved(transport: ObservedResourceTransport, handle: str
 }
 
 /** Only the verified owner may map the address; the host binds the page to the verified connection. */
-function detailRoute(owner: Extract<PluginEntry, { phase: 'ready' }>, { connection, address }: ObservedTarget): Route | undefined {
+function detailRoute(plugins: PluginSource, owner: PluginEntry | undefined, { connection, address }: ObservedTarget): Route | undefined {
+  if (owner?.phase !== 'ready' ||
+      !sameLoad(plugins.getSnapshot().find((entry) => entry.id === owner.id), owner)) {
+    return undefined;
+  }
+
   const { pages, palette } = owner.contribution;
   const resourceTarget = palette?.resourceTarget;
   if (resourceTarget === undefined) {
@@ -295,7 +306,9 @@ function detailRoute(owner: Extract<PluginEntry, { phase: 'ready' }>, { connecti
     }
 
     const page = pages[asked.route.contribution];
-    return page?.kind === 'detail' || (page?.kind === 'custom' && page.scope === 'connection') ? asked.route : undefined;
+    const detail = page?.kind === 'detail' || (page?.kind === 'custom' && page.scope === 'connection');
+    // A contributed mapper may synchronously cause a lifecycle change.
+    return detail && sameLoad(plugins.getSnapshot().find((entry) => entry.id === owner.id), owner) ? asked.route : undefined;
   } catch {
     return undefined;
   }
@@ -432,12 +445,8 @@ export function openObservedResource(transport: ObservedResourceTransport, plugi
       }
 
       const owner = startedWith.find((entry) => entry.id === target.plugin);
-      if (owner?.phase !== 'ready' || !plugins.getSnapshot().includes(owner)) {
-        return { status: 'refused', reason: 'unavailable', message: DETAIL_UNAVAILABLE };
-      }
-
-      const route = detailRoute(owner, target);
-      if (route === undefined || !plugins.getSnapshot().includes(owner)) {
+      const route = detailRoute(plugins, owner, target);
+      if (route === undefined) {
         return { status: 'refused', reason: 'unavailable', message: DETAIL_UNAVAILABLE };
       }
 
@@ -457,8 +466,8 @@ export function openObservedResource(transport: ObservedResourceTransport, plugi
               return;
             }
 
-            const next = plugins.getSnapshot().includes(owner) ? detailRoute(owner, resolved) : undefined;
-            if (next === undefined || !sameRoute(route, next) || !plugins.getSnapshot().includes(owner)) {
+            const next = detailRoute(plugins, owner, resolved);
+            if (next === undefined || !sameRoute(route, next)) {
               refused(DETAIL_UNAVAILABLE);
               return;
             }

@@ -316,3 +316,253 @@ func TestEstateInventoryExplicitEmptyPolicyDoesNotAcquire(t *testing.T) {
 		require.Zero(t, calls.Load())
 	})
 }
+
+func TestEstateInventoryIntersectsLargeFiniteCatalogScopes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const width, overlap = 12000, "shared-zone"
+		ctrl, provider := estateTestProvider(t, "route")
+		zones := []resourcev2.Dimension{{Name: "zone"}}
+		get, enumerate := make([]string, width+1), make([]string, width+1)
+		for i := range width {
+			get[i], enumerate[i] = fmt.Sprintf("get%05d", width-i), fmt.Sprintf("enum%05d", i)
+		}
+		get[width], enumerate[width] = overlap, overlap
+		catalog := canonicalTestCatalog(estateTestPlugin, estateTestKind)
+		catalog.Types = append(catalog.Types, catalogInventoryType(catalogInventoryFinite, zones, zones,
+			resourcev2.QueryScope{catalogInventoryOneOf("zone", get...)},
+			resourcev2.QueryScope{catalogInventoryOneOf("zone", enumerate...)}))
+		provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			if req.Target.Type == estateTestKind {
+				return estateTestPage(req, "unrelated-visible", nil), nil
+			}
+			if catalogInventorySingleton(req.Target.Scope, "zone") != overlap {
+				return resourcev2.SourcePage{}, errors.New("enumerated outside the intersection")
+			}
+			row := sourceTestRecord(req.Target, "overlap-visible", "current")
+			row.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "zone", Value: overlap}}
+			return observedEvidencePage(row), nil
+		}
+		estateTestStart(t, ctrl, "route")
+		owner := invocation.NewScope(invocation.TrustedUI)
+		inv := ctrl.ConfigureEstateInventory(nil)
+		defer inv.Close()
+		_, err := inv.Attach(owner.Context(t.Context()))
+		require.NoError(t, err)
+		estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Pages == 2 && r.Running+r.Pending == 0 })
+		search := NewObservedResourceSearch(ctrl, owner)
+		for _, id := range []string{"overlap-visible", "unrelated-visible"} {
+			require.Len(t, searchObserved(t, search, id, ObservedResourceScope{ID: id}).Hits, 1)
+		}
+	})
+}
+
+type estateInventoryCancelDuringScan struct {
+	context.Context
+	cancel context.CancelFunc
+	checks int
+}
+
+func (ctx *estateInventoryCancelDuringScan) Err() error {
+	ctx.checks++
+	if ctx.checks == 4 {
+		ctx.cancel()
+	}
+	return ctx.Context.Err()
+}
+
+func TestEstateInventoryFiniteIntersectionHonorsCancellationAndEmptyValues(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cancelling := &estateInventoryCancelDuringScan{Context: ctx, cancel: cancel}
+	left, right := make([]string, 12000), make([]string, 12000)
+	values, err := intersectEstateInventoryValues(cancelling, left, right, true)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Nil(t, values)
+
+	for _, tc := range []struct {
+		name       string
+		selection  []string
+		allowEmpty bool
+		want       []string
+	}{
+		{name: "unrestricted", allowEmpty: true, want: []string{"b", "", "a"}},
+		{name: "empty selection", selection: []string{}, allowEmpty: true, want: []string{}},
+		{name: "exclude empty", selection: []string{"", "a", "b"}, want: []string{"b", "a"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			values, err := intersectEstateInventoryValues(t.Context(), []string{"b", "", "a"}, tc.selection, tc.allowEmpty)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, values)
+		})
+	}
+}
+
+func TestEstateInventoryKeepsIndependentSelectorProofs(t *testing.T) {
+	for _, namespaced := range []bool{false, true} {
+		t.Run(fmt.Sprintf("namespaced=%t", namespaced), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, provider := estateTestProvider(t, "route")
+				owner := invocation.NewScope(invocation.TrustedUI)
+				const shared, missing, deleted = "selector-proof-shared", "selector-proof-missing", "selector-proof-deleted"
+				filter := resourcev2.Dimension{Name: "filter"}
+				var identity []resourcev2.Dimension
+				query := []resourcev2.Dimension{filter}
+				get := resourcev2.QueryScope{catalogInventoryAny(filter.Name)}
+				online := resourcev2.QueryScope{catalogInventoryOneOf(filter.Name, "online")}
+				offline := resourcev2.QueryScope{catalogInventoryOneOf(filter.Name, "offline")}
+				recordScope := []resourcev2.ScopeEntry{}
+				if namespaced {
+					namespace := resourcev2.Dimension{Name: "namespace"}
+					identity = []resourcev2.Dimension{namespace}
+					query = append(query, namespace)
+					get = append(get, catalogInventoryAny(namespace.Name))
+					online = append(online, catalogInventoryAny(namespace.Name))
+					offline = append(offline, catalogInventoryOneOf(namespace.Name, "team"))
+					recordScope = append(recordScope, resourcev2.ScopeEntry{Dimension: namespace.Name, Value: "team"})
+				}
+				typ := catalogInventoryType(estateTestKind, identity, query, get, online)
+				typ.Capabilities = append(typ.Capabilities,
+					resourcev2.Capability{Operation: resourcev2.OperationEnumerate, Scope: offline},
+					resourcev2.Capability{Operation: resourcev2.OperationDelete, Scope: get})
+				catalog := canonicalTestCatalog(estateTestPlugin, estateTestKind)
+				catalog.Types[0] = typ
+				provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+				provider.ScopeValuesFunc = func(context.Context, resourcev2.AccessRoute, string) ([]string, error) {
+					return nil, resourcev2.NewError("UNSUPPORTED", "No namespace discovery.")
+				}
+				provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+					selector := catalogInventorySingleton(req.Target.Scope, filter.Name)
+					if selector != "online" && selector != "offline" {
+						return resourcev2.SourcePage{}, errors.New("missing enumeration filter")
+					}
+					record := func(id string) resourcev2.Record {
+						row := sourceTestRecord(req.Target, id, "current")
+						row.Reference.Address.Scope = recordScope
+						return row
+					}
+					return observedEvidencePage(record("selector-proof-"+selector), record(shared), record(missing), record(deleted)), nil
+				}
+				provider.GetFunc = func(ctx context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+					ref := req.Reference
+					call, _ := invocation.FromContext(ctx)
+					if call.Principal() != owner.Principal() || req.Route.Connection != "route" || !slices.Equal(ref.Address.Scope, recordScope) ||
+						ref.Incarnation == nil || *ref.Incarnation != "current" {
+						return resourcev2.Record{}, errors.New("Get did not receive the authorized exact identity")
+					}
+					if ref.Address.ID == missing {
+						return resourcev2.Record{}, resourcev2.NewError("NOT_FOUND", "The selected resource is missing.")
+					}
+					row := canonicalTestRecord(ref.Address.Provider, ref.Address.Authority, ref.Address.Type, ref.Address.ID)
+					row.Reference = ref
+					return row, nil
+				}
+				provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
+					ref := req.Reference
+					row := canonicalTestRecord(ref.Address.Provider, ref.Address.Authority, ref.Address.Type, ref.Address.ID)
+					row.Reference = ref
+					return row, nil
+				}
+				var denyOnline atomic.Bool
+				onlineScope := encodeInvocationQueryScope(online)
+				ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, op string, target invocation.Target) error {
+					if denyOnline.Load() && op == "resource.Enumerate" && target.Scope["query-scope"] == onlineScope {
+						return errors.New("online enumeration revoked")
+					}
+					return nil
+				}))
+				estateTestStart(t, ctrl, "route")
+				inv := ctrl.ConfigureEstateInventory(nil)
+				defer inv.Close()
+				_, err := inv.Attach(owner.Context(t.Context()))
+				require.NoError(t, err)
+				estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Exhausted == 2 })
+				search := NewObservedResourceSearch(ctrl, owner)
+				out, err := search.SearchObservedResources(t.Context(), "selector-proof", 5, ObservedResourceScope{})
+				require.NoError(t, err)
+				require.Len(t, out.Hits, 5, "duplicate proofs must not consume result slots")
+				require.False(t, out.Limited)
+				hits := make(map[string]string, len(out.Hits))
+				for _, hit := range out.Hits {
+					hits[hit.ID] = hit.Handle
+				}
+				for _, id := range []string{"selector-proof-online", "selector-proof-offline", shared} {
+					resolved, err := search.ResolveObservedResource(t.Context(), hits[id])
+					require.NoError(t, err)
+					require.Equal(t, id, resolved.Reference.Address.ID)
+				}
+
+				_, err = search.ResolveObservedResource(t.Context(), hits[missing])
+				require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
+				require.Empty(t, searchObserved(t, search, missing, ObservedResourceScope{ID: missing}).Hits)
+				resolved, err := search.ResolveObservedResource(t.Context(), hits[deleted])
+				require.NoError(t, err)
+				_, err = ctrl.Mutate(owner.Context(t.Context()), estateTestPlugin, resourcev2.MutationRequest{
+					Route: resolved.Route, Reference: resolved.Reference, Operation: "delete", Input: resourcev2.Value{Kind: "null"},
+				})
+				require.NoError(t, err)
+				require.Empty(t, searchObserved(t, search, deleted, ObservedResourceScope{ID: deleted}).Hits)
+
+				denyOnline.Store(true)
+				require.Empty(t, searchObserved(t, search, "selector-proof-online", ObservedResourceScope{ID: "selector-proof-online"}).Hits)
+				_, err = search.ResolveObservedResource(t.Context(), hits["selector-proof-online"])
+				require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
+				remaining := searchObserved(t, search, shared, ObservedResourceScope{ID: shared}).Hits
+				require.Len(t, remaining, 1, "revoking one selector must leave the other's duplicate proof")
+				_, err = search.ResolveObservedResource(t.Context(), remaining[0].Handle)
+				require.NoError(t, err)
+			})
+		})
+	}
+}
+
+func TestEstateInventoryColdNarrowScopeNeedsAnAdmittedCover(t *testing.T) {
+	for _, denyBroad := range []bool{false, true} {
+		t.Run(fmt.Sprintf("deny-broad=%t", denyBroad), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, provider := estateTestProvider(t, "route")
+				namespace := []resourcev2.Dimension{{Name: "namespace"}}
+				broad := resourcev2.QueryScope{catalogInventoryAny("namespace")}
+				narrow := resourcev2.QueryScope{catalogInventoryOneOf("namespace", "team")}
+				typ := catalogInventoryType(estateTestKind, namespace, namespace, broad, broad)
+				typ.Capabilities = append(typ.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationEnumerate, Scope: narrow})
+				catalog := canonicalTestCatalog(estateTestPlugin, estateTestKind)
+				catalog.Types[0] = typ
+				provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+				provider.ScopeValuesFunc = func(context.Context, resourcev2.AccessRoute, string) ([]string, error) {
+					return nil, resourcev2.NewError("UNSUPPORTED", "No namespace discovery.")
+				}
+				broadQuery := encodeInvocationQueryScope(broad)
+				ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, op string, target invocation.Target) error {
+					if denyBroad && op == "resource.ResolveTarget" && target.Scope["query-scope"] == broadQuery {
+						return errors.New("broad scope denied")
+					}
+					return nil
+				}))
+				provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+					id := "broad-team"
+					if catalogInventorySingleton(req.Target.Scope, "namespace") == "team" {
+						id = "narrow-team"
+					}
+					row := sourceTestRecord(req.Target, id, "current")
+					row.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "team"}}
+					return observedEvidencePage(row), nil
+				}
+				estateTestStart(t, ctrl, "route")
+				owner := invocation.NewScope(invocation.TrustedUI)
+				inv := ctrl.ConfigureEstateInventory(nil)
+				defer inv.Close()
+				_, err := inv.Attach(owner.Context(t.Context()))
+				require.NoError(t, err)
+				estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Exhausted == 1 && r.Running+r.Pending == 0 })
+				search := NewObservedResourceSearch(ctrl, owner)
+				want, absent := "broad-team", "narrow-team"
+				if denyBroad {
+					want, absent = absent, want
+				}
+				require.Len(t, searchObserved(t, search, want, ObservedResourceScope{ID: want}).Hits, 1)
+				require.Empty(t, searchObserved(t, search, absent, ObservedResourceScope{ID: absent}).Hits)
+			})
+		})
+	}
+}

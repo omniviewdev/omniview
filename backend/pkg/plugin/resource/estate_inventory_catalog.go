@@ -19,9 +19,10 @@ func estateInventoryPacedScan(pages int, pace time.Duration) time.Duration {
 }
 
 type estateInventoryCatalogMark struct {
-	stamp  observedSearchCatalog
-	digest [sha256.Size]byte
-	types  int
+	stamp         observedSearchCatalog
+	digest        [sha256.Size]byte
+	types         int
+	fingerprinted bool
 }
 
 type estateInventoryCatalogLifecycle struct {
@@ -84,6 +85,10 @@ func (s *EstateInventory) catalogObserved(pluginID string, admission catalogAdmi
 	signalEstateInventory(s.wake)
 }
 
+func (batch *estateInventoryBatch) catalogCheckPreservesPlan() bool {
+	return batch.catalog.checkOnly && batch.planner.resets == 0 && batch.catalog.changed <= batch.catalog.mark.stamp.changes
+}
+
 // Called between jobs in the route lane. A changed catalog supersedes a pending
 // page or scan timer; an unchanged periodic check leaves the scan alone.
 func (s *EstateInventory) considerCatalogLocked(batch *estateInventoryBatch, now time.Time, pick *estateInventoryPick) {
@@ -99,8 +104,9 @@ func (s *EstateInventory) considerCatalogLocked(batch *estateInventoryBatch, now
 		if catalog.checkAt.After(now) {
 			pick.next = earlierEstateInventory(pick.next, catalog.checkAt)
 		} else {
+			checkOnly := batch.planner.state == estateInventoryIdle
 			s.enqueuePlanLocked(batch, time.Time{})
-			catalog.checkOnly = true
+			catalog.checkOnly = checkOnly
 		}
 	}
 }

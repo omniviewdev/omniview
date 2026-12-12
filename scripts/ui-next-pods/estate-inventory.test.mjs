@@ -5,7 +5,11 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { assertObservedResolution, CATALOG_FIXTURE, readPath, summarizeGateReads } from './estate-inventory.lib.mjs';
+import { inventoryOverlap, summarizeForegroundPairs } from './estate-inventory.connect.mjs';
+import {
+  accountPageEvidence, assertClusterHeaderFacts, assertObservedResolution, assertRestrictedInventoryReads,
+  CATALOG_FIXTURE, readPath, SEARCH_FIXTURE, summarizeGateReads,
+} from './estate-inventory.lib.mjs';
 import { completedInRecording, timedCapture } from './estate-inventory.profile.mjs';
 
 const roles = '/apis/rbac.authorization.k8s.io/v1/clusterroles';
@@ -51,6 +55,61 @@ test('selection proof distinguishes same-named custom types in different groups'
   assertObservedResolution(reply, expected);
   reply.reference.address.type = CATALOG_FIXTURE.added.type;
   assert.throws(() => assertObservedResolution(reply, expected), /did not match/);
+});
+
+test('one broad ServiceAccount page never supplies two scoped page timings', () => {
+  const { publicAccount, systemAccount } = SEARCH_FIXTURE;
+  const page = (pathname, done, options) => ({ pathname, at: 10, done, status: 200, limit: 128, ...options });
+  const broad = page(publicAccount.collection, 30);
+  const publicPage = page(publicAccount.list, 40);
+  const continuation = page(publicAccount.collection, 50, { continuation: true });
+  const systemPage = page(systemAccount.list, 60);
+  assert.equal(accountPageEvidence([publicPage, continuation], 5), null);
+  assert.deepEqual(accountPageEvidence([broad, publicPage, continuation], 5), { broad: 30, scoped: null });
+  assert.deepEqual(accountPageEvidence([publicPage, systemPage], 5), { broad: null, scoped: 60 });
+  assert.deepEqual(accountPageEvidence([broad, publicPage, continuation, systemPage], 5), { broad: 30, scoped: 60 });
+});
+
+test('restricted inventory rejects ConfigMap Lists for any other namespace or all namespaces', () => {
+  const { existing, excluded } = CATALOG_FIXTURE;
+  const allowed = [{ pathname: existing.list }, { pathname: `${excluded.list}/${excluded.name}` }];
+  assertRestrictedInventoryReads([{ requests: allowed }]);
+  for (const pathname of [existing.collection, excluded.list, '/api/v1/namespaces/default/configmaps']) {
+    assert.throws(() => assertRestrictedInventoryReads([{ requests: [...allowed, { pathname }] }]), /outside the permitted namespace/);
+  }
+});
+
+test('loaded cluster detail rejects any extra namespace fact', () => {
+  const { kind } = CATALOG_FIXTURE.clusterScoped;
+  assertClusterHeaderFacts([kind, '42s'], kind);
+  assert.throws(() => assertClusterHeaderFacts([kind, 'default', '42s'], kind), /no namespace fact/);
+  assert.throws(() => assertClusterHeaderFacts([kind, 'default'], kind), /no namespace fact/);
+});
+
+test('post-detail, idle-gap, and unpopulated reads cannot qualify a foreground pair', () => {
+  const phases = { connection: [10, 20], podsList: [30, 40], podDetail: [50, 80] };
+  const event = { pathname: '/api/v1/namespaces/default/configmaps', limit: 128, fixtureConfigMaps: true };
+  const missed = inventoryOverlap([
+    { ...event, at: 21, done: 30 },
+    { ...event, at: 42, closed: 49 },
+    { ...event, at: 80, done: 99 },
+    { ...event, at: 32, done: 38, fixtureConfigMaps: false },
+    { ...event, at: 55, done: 56, pathname: `${event.pathname}/object` },
+  ], phases);
+  const hit = inventoryOverlap([{ ...event, at: 39, closed: 51, continuation: true }], phases);
+  assert.deepEqual(missed, []);
+  assert.deepEqual(hit, ['podsList', 'podDetail']);
+
+  const summary = summarizeForegroundPairs([
+    { off: { nativeDetail: 90 }, on: { nativeDetail: 200, backgroundPhases: missed } },
+    { off: { nativeDetail: 91 }, on: { nativeDetail: 95, backgroundPhases: hit } },
+  ]);
+  assert.deepEqual(summary.noOverlap, [1]);
+  assert.deepEqual(summary.metrics.nativeDetail, {
+    off: { median: 91, min: 91, max: 91 },
+    on: { median: 95, min: 95, max: 95 },
+    pairedOnMinusOff: [4], delta: { median: 4, min: 4, max: 4 },
+  });
 });
 
 test('kind gate admits paged List and exact Get without logging cursor or encoded name', () => {

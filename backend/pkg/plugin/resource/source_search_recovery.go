@@ -51,7 +51,7 @@ func (s *sourceSession) refreshSearchCatalog(admission catalogAdmission, catalog
 		}
 		if resourcev2.SourceOperationalContractEqual(binding.Descriptor, descriptor, request) &&
 			s.coordinator.ctrl.observedSearchCatalogState(s.ctx, s.pluginID, s.pluginGeneration, s.target.Route) == stamp {
-			s.refreshLocked(&sourceSearchRefresh{catalog: stamp, descriptor: descriptor})
+			_ = s.refreshLocked(&sourceSearchRefresh{catalog: stamp, descriptor: descriptor})
 		}
 		return
 	}

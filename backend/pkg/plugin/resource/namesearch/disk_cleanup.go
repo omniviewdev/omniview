@@ -46,17 +46,7 @@ type DiskDeletion struct {
 // DeleteIdentity applies one exact-address removal and reports if it changed
 // the partition. It is safe to target a partition already retired.
 func (s *DiskStore) DeleteIdentity(ctx context.Context, partition uint64, identity string, incarnation *string, different bool) (bool, error) {
-	return s.deleteOneIdentity(ctx, DiskDeletion{Partition: partition, Identity: identity, Incarnation: incarnation, Different: different}, math.MaxUint64)
-}
-
-// DeleteIdentityThroughRun removes an incarnation from a scan that had
-// already started. A fresh scan's proof survives even with the same handle.
-func (s *DiskStore) DeleteIdentityThroughRun(ctx context.Context, partition uint64, identity, incarnation string, throughRun uint64) (bool, error) {
-	return s.deleteOneIdentity(ctx, DiskDeletion{Partition: partition, Identity: identity, Incarnation: &incarnation, Different: false}, throughRun)
-}
-
-func (s *DiskStore) deleteOneIdentity(ctx context.Context, remove DiskDeletion, throughRun uint64) (bool, error) {
-	deleted, err := s.deleteDiskBatch(ctx, []DiskDeletion{remove}, throughRun)
+	deleted, err := s.deleteDiskBatch(ctx, []DiskDeletion{{Partition: partition, Identity: identity, Incarnation: incarnation, Different: different}}, math.MaxUint64)
 	return deleted.count != 0, err
 }
 

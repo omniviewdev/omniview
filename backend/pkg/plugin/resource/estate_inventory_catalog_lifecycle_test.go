@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -18,12 +20,17 @@ import (
 )
 
 func TestEstateInventoryCatalogDiscoversAndWithdrawsTypes(t *testing.T) {
-	for _, revision := range []string{"new-revision", "same-revision"} {
+	for _, revision := range []string{"new-revision", "same-revision", "same-revision-unfingerprintable"} {
 		t.Run(revision, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				const kind, name = "dynamic::Widget", "created-after-connect"
 				ctrl, provider := estateTestProvider(t, "route")
 				present := canonicalTestCatalog(estateTestPlugin, kind)
+				if revision == "same-revision-unfingerprintable" {
+					present.Types[0].Description = strings.Repeat("x", inventoryCatalogProofBytes+1)
+					_, fingerprinted := inventoryCatalogFingerprint(present)
+					require.False(t, fingerprinted)
+				}
 				empty := present
 				empty.Types = nil
 				withdrawn := present
@@ -83,6 +90,64 @@ func TestEstateInventoryCatalogDiscoversAndWithdrawsTypes(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestEstateInventoryCatalogCheckFailureKeepsCursorRunnable(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const pages = 5
+		ctrl, provider := estateTestProvider(t, "route")
+		catalog := provider.CatalogFunc
+		var plans, failures, firstContinuationFailures atomic.Int32
+		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			call, _ := invocation.FromContext(ctx)
+			if call.Principal().Origin() == invocation.TrustedUI && call.Operation() == "resource.Catalog" {
+				// Let initial planning and the pages' own admission succeed.
+				if n := plans.Add(1); n > 1 && n <= estateInventoryRetries+2 {
+					failures.Add(1)
+					return resourcev2.Catalog{}, resourcev2.NewError("UNAVAILABLE", "transient catalog check failure")
+				}
+			}
+			return catalog(ctx, req)
+		}
+		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			i := estateTestCursor(t, req)
+			switch i {
+			case 0, 1:
+				// Cross the catalog interval within the original cursor chain.
+				time.Sleep(estateInventoryCatalogInterval / 2)
+			case 2:
+				firstContinuationFailures.Store(failures.Load())
+				fallthrough
+			case 3:
+				// Finish these pages after the next check retry becomes due.
+				time.Sleep(2 * estateInventoryBackoff)
+			}
+			var next *string
+			if i+1 < pages {
+				next = new(strconv.Itoa(i + 1))
+			}
+			return estateTestPage(req, "paged-row-"+strconv.Itoa(i), next), nil
+		}
+		estateTestStart(t, ctrl, "route")
+		owner := invocation.NewScope(invocation.TrustedUI)
+		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(estateTestRule()), EstateInventoryOptions{PageSize: 1})
+		defer inv.Close()
+		_, err := inv.Attach(owner.Context(t.Context()))
+		require.NoError(t, err)
+
+		report := estateTestReportWithin(t, inv, estateInventoryCatalogInterval+time.Second, func(r EstateInventoryReport) bool {
+			return r.Exhausted == 1
+		})
+		require.EqualValues(t, 1, firstContinuationFailures.Load(), "a continuation must run during the check's retry backoff")
+		require.EqualValues(t, estateInventoryRetries+1, failures.Load())
+		require.Equal(t, failures.Load()+1, plans.Load(), "the cursor must finish before the next catalog check")
+		require.EqualValues(t, estateInventoryRetries, report.Retries)
+		require.Zero(t, report.Refreshes+report.Resets)
+		require.EqualValues(t, pages, report.Pages)
+		require.Equal(t, pages, report.Retained)
+		tail := "paged-row-" + strconv.Itoa(pages-1)
+		require.Len(t, searchObserved(t, NewObservedResourceSearch(ctrl, owner), tail, ObservedResourceScope{ID: tail}).Hits, 1)
+	})
 }
 
 func TestEstateInventoryCatalogRefreshCoalescesAuthorizedWindows(t *testing.T) {

@@ -8,13 +8,14 @@ import { chromium } from 'playwright';
 import { openFromLanding, openPluginPage } from './parity.mjs';
 import { checkForeground, connectionStart, connectOptions } from './estate-inventory.connect.mjs';
 import {
-  assertObservedResolution, BODY_MARKER, CATALOG_FIXTURE, command, copyProfilingSettings, gateOperationCounts,
-  inventoryDisk, inventoryFileContents, openKind, PEER, prepareHome, PRIMARY, privateEnv, startHost, summarizeGateReads, until, WAIT,
+  accountPageEvidence, assertClusterHeaderFacts, assertObservedResolution, assertRestrictedInventoryReads, BODY_MARKER, CATALOG_FIXTURE,
+  command, completedFirstPage, copyProfilingSettings, exactPath, gateOperationCounts, inventoryDisk, inventoryFileContents,
+  openKind, PEER, prepareHome, PRIMARY, privateEnv, SEARCH_FIXTURE, startHost, summarizeGateReads, until, WAIT,
 } from './estate-inventory.lib.mjs';
 import { mappedFileMemory, profileTrial } from './estate-inventory.profile.mjs';
 
 const [hostArg, archiveArg, mode = '', ...extra] = process.argv.slice(2);
-const modes = ['--catalog-only', '--native-detail', '--control-native-detail-unavailable', '--connect-gate', '--control-only', '--profiles-only'];
+const modes = ['--catalog-only', '--native-detail', '--control-native-detail-unavailable', '--connect-gate', '--profiles-only'];
 assert(hostArg && archiveArg && extra.length === 0 && (mode === '' || modes.includes(mode)),
   `Usage: node scripts/ui-next-pods/estate-inventory.check.mjs <UI-next server> <Kubernetes archive> [${modes.join('|')}]`);
 const binary = path.resolve(hostArg);
@@ -35,21 +36,11 @@ const RESTRICTED_CONFIG = `plugins:
         - {dimension: namespace, match: oneOf, values: [${existing.namespace}]}
         - {dimension: name, match: any}
 `;
-const role = {
-  name: 'system:controller:certificate-controller', kind: 'ClusterRole',
-  list: '/apis/rbac.authorization.k8s.io/v1/clusterroles',
-};
+const { role, publicAccount, systemAccount } = SEARCH_FIXTURE;
 const roleVariants = ['system:controller:certificate-contr', 'ficate-controller', 'system:controller:certificate-controllre'];
 const bodyOnlyField = 'rbac.authorization.kubernetes.io/autoupdate';
-const account = (namespace) => ({
-  name: 'default', kind: 'ServiceAccount', namespace, list: `/api/v1/namespaces/${namespace}/serviceaccounts`,
-  collection: '/api/v1/serviceaccounts',
-});
-const publicAccount = account('kube-public');
-const systemAccount = account('kube-system');
-const targets = [role, publicAccount, systemAccount];
+const targets = Object.values(SEARCH_FIXTURE);
 const queryFor = (target) => `${target.name} kind:${target.kind}${target.namespace ? ` scope:${target.namespace}` : ''}`;
-const exactPath = (target) => `${target.list}/${target.name}`;
 const matchesList = ({ pathname }, target) => pathname === target.list || pathname === target.collection;
 const listPage = (event, target) => matchesList(event, target) && !event.watch && event.limit > 0;
 const serviceAccountPartition = /^\/api\/v1\/(?:namespaces\/[^/]+\/)?serviceaccounts$/;
@@ -214,7 +205,7 @@ async function openIndexedDetail(page, input, target, pickedGate, gates) {
 }
 
 async function firstPage(gate, target, began = 0, status = 200, timeout = 20_000) {
-  return until(() => gate.requests.find((one) => one.at >= began && listPage(one, target) && one.done !== undefined && one.status === status),
+  return until(() => gate.requests.find((one) => completedFirstPage(one, began, status) && matchesList(one, target)),
     `background ${target.kind} page (HTTP ${status})`, timeout);
 }
 
@@ -316,7 +307,7 @@ async function enabled({ host, page, gates, state }) {
   assert(initial.bytes > 0 && initial.allocated > 0, 'Cold database has no allocated bytes');
   const started = await overview(page, PRIMARY);
   const firstRole = await firstPage(primary, role);
-  const [publicPage, systemPage] = await Promise.all([firstPage(primary, publicAccount), firstPage(primary, systemAccount)]);
+  const accountPages = await until(() => accountPageEvidence(primary.requests, started), 'a broad ServiceAccount page or both scoped first pages');
   assert(peer.requests.every((event) => !targets.some((target) => listPage(event, target))), 'Unstarted peer was scanned');
   // Enumerations were observed before the first query. No list/detail tab was opened.
   const disk = await until(async () => {
@@ -373,7 +364,12 @@ async function enabled({ host, page, gates, state }) {
   console.log('Enabled: both namespaces surfaced cold; Enter opened kube-public ServiceAccount.');
   console.log('Enabled: unstarted peer stayed out; started peer scoped to one role; global showed both. Enter opened the peer ClusterRole Permissions tab.');
   console.log('Queries issued no fresh List or exact Get for the checked kinds. Enter waited for a successful exact Get.');
-  console.log(`Unprofiled: click-to-first-role-page ${Math.round(firstRole.done - started)} ms; click-to-both-account-pages ${Math.round(Math.max(publicPage.done, systemPage.done) - started)} ms; click-to-observed-account-rows ${Math.round(coldRowsAt - started)} ms; global input-to-observed-frame ${inputToFrameMs} ms; Enter-to-exact-GET response ${accountGetMs}/${roleGetMs} ms (ServiceAccount/ClusterRole).`);
+  const pages = [
+    `start-action-to-first-role-page ${Math.round(firstRole.done - started)} ms`,
+    ...(accountPages.broad === null ? [] : [`start-action-to-first-all-namespace-account-page ${Math.round(accountPages.broad - started)} ms`]),
+    ...(accountPages.scoped === null ? [] : [`start-action-to-both-scoped-account-pages ${Math.round(accountPages.scoped - started)} ms`]),
+  ];
+  console.log(`Unprofiled: ${pages.join('; ')}; start-action-to-observed-both-account-rows ${Math.round(coldRowsAt - started)} ms; global input-to-observed-frame ${inputToFrameMs} ms; Enter-to-exact-GET response ${accountGetMs}/${roleGetMs} ms (ServiceAccount/ClusterRole).`);
   if (process.platform === 'darwin') {
     const vm = await mappedFileMemory(host.pid, host.env, disk.file);
     assert(vm.regions > 0 && vm.pages[1] > 0, 'Host did not map resident inventory file pages');
@@ -395,8 +391,7 @@ async function restricted({ page, gates }) {
     'Restriction admitted a same-named ConfigMap from another namespace');
   await fillSearch(page, input, queryFor(role));
   assert.equal(await rows(page, role).count(), 0, 'Restriction admitted an excluded kind');
-  assert(primary.requests.every((event) => event.pathname !== role.list && !matchesList(event, excluded)),
-    'Restriction sent an excluded List upstream');
+  assertRestrictedInventoryReads(gates);
   console.log('Restriction: the selected namespace indexed ConfigMaps; the other namespace and ClusterRoles stayed out.');
 }
 
@@ -453,10 +448,6 @@ async function checkCatalogDetail(page, input, target, oracle, primary, gates, c
   assert(id && !before.tabs.some(([previous]) => previous === id), `${target.kind} did not open a new selected tab`);
   const view = page.locator(`[data-page-slot][data-tab-id=${JSON.stringify(id)}]:visible [data-page-layer=shown]`);
   await view.getByRole('heading', { level: 1, name: target.name, exact: true }).waitFor();
-  const facts = view.locator('header [data-ov-fact]');
-  await facts.getByText(target.kind, { exact: true }).waitFor();
-  if (target.namespace !== undefined) await facts.getByText(target.namespace, { exact: true }).waitFor();
-  else assert.equal(await facts.getByText(added.namespace, { exact: true }).count(), 0, 'Cluster-scoped detail showed the namespaced sibling');
   if (target === existing) {
     const content = view.getByRole('region', { name: 'ConfigMap content', exact: true });
     const keys = Object.keys(oracle.data).length;
@@ -465,6 +456,13 @@ async function checkCatalogDetail(page, input, target, oracle, primary, gates, c
     await view.getByRole('navigation', { name: 'Breadcrumb' }).getByText(target.kind, { exact: true }).waitFor();
     await view.getByText('API version', { exact: true }).waitFor();
     await view.getByText(oracle.apiVersion, { exact: true }).waitFor();
+  }
+  const facts = view.locator('header [data-ov-fact]');
+  if (target.namespace !== undefined) {
+    await facts.getByText(target.kind, { exact: true }).waitFor();
+    await facts.getByText(target.namespace, { exact: true }).waitFor();
+  } else {
+    assertClusterHeaderFacts(await facts.allTextContents(), target.kind);
   }
   const opened = await shellSurface(page);
   assert.equal(opened.tabs.length, before.tabs.length + 1, `${target.kind} opened an extra tab`);
@@ -597,12 +595,13 @@ async function catalogChanges({ page, gates, state }) {
 
 try {
   cluster = await openKind(work, foreground);
-  const [a, b, c, namespaces] = await Promise.all([...targets.map((target) => cluster.read(exactPath(target))), cluster.read('/api/v1/namespaces')]);
-  assert([a, b, c].every((object, i) => object.kind === targets[i].kind && object.metadata?.name === targets[i].name && object.metadata?.namespace === targets[i].namespace),
-    'Kind oracle did not return the exact objects');
-  assert(b.metadata.uid !== c.metadata.uid, 'Namespace check needs distinct same-named objects');
-  assert(Object.hasOwn(a.metadata.annotations ?? {}, bodyOnlyField), 'Kind oracle did not confirm the role’s body-only field');
-  console.log(`Kind oracle: one ClusterRole and two same-named ServiceAccounts confirmed; ${namespaces.items.length} live namespaces.`);
+  if (!foreground) {
+    const [a, b, c, namespaces] = await Promise.all([...targets.map((target) => cluster.read(exactPath(target))), cluster.read('/api/v1/namespaces')]);
+    assert([a, b, c].every((object, i) => sameFixture(object, targets[i])), 'Kind oracle did not return the exact objects');
+    assert(b.metadata.uid !== c.metadata.uid, 'Namespace check needs distinct same-named objects');
+    assert(Object.hasOwn(a.metadata.annotations ?? {}, bodyOnlyField), 'Kind oracle did not confirm the role’s body-only field');
+    console.log(`Kind oracle: one ClusterRole and two same-named ServiceAccounts confirmed; ${namespaces.items.length} live namespaces.`);
+  }
   browser = await chromium.launch({ env: privateEnv(work), handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
   console.log(`Real Chromium ${browser.version()}, browser server mode, 1440×900.`);
   assert(!interrupted, 'Interrupted');
@@ -622,10 +621,8 @@ try {
     }
   } else {
     await trial('disabled', { disabled: true }, disabled);
-    if (mode !== '--control-only') {
-      await trial('restricted', { restricted: true }, restricted);
-      await trial('catalog-default', { requireDisk: true }, catalogChanges);
-    }
+    await trial('restricted', { restricted: true }, restricted);
+    await trial('catalog-default', { requireDisk: true }, catalogChanges);
     if (mode === '') {
       await trial('enabled-default', { requireDisk: true }, enabled);
       await trial('enabled-no-hot-cache', { requireDisk: true, noHotCache: true }, enabled);

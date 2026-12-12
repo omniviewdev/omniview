@@ -73,11 +73,7 @@ func (c *controller) resolveAuthority(ctx context.Context, pluginID string, rout
 	if err != nil {
 		return AuthorityResolution{}, err
 	}
-	resolution, ok := resolutions[resourceType]
-	if !ok {
-		return AuthorityResolution{}, resourcev2.NewError("NOT_FOUND", "Resource type is not in the observed catalog.")
-	}
-	return resolution, nil
+	return resolutions[resourceType], nil
 }
 
 type catalogAuthoritySet struct {
@@ -95,26 +91,41 @@ func (c *controller) resolveCatalogAuthoritySet(ctx context.Context, pluginID st
 	if err := ctx.Err(); err != nil {
 		return catalogAuthoritySet{}, err
 	}
-	observation, err := c.observeCatalogBinding(ctx, pluginID, route, catalog, admission, expectedCatalog)
-	if err != nil {
-		return catalogAuthoritySet{}, err
-	}
-	resolutions, err := c.resolveObservedCatalogAuthorities(ctx, pluginID, route, catalog, admission, observation.stamp, expectedCatalog != nil)
-	if err == nil && observation.revisionChanged {
-		c.sources.refreshSearchCatalog(pluginID, admission, catalog, observation.stamp, resolutions.byType)
-	}
-	return resolutions, err
-}
-
-func (c *controller) resolveObservedCatalogAuthorities(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission, stamp observedSearchCatalog, background bool) (catalogAuthoritySet, error) {
-	if admission.epoch.Connection != route.Connection {
+	if route.Connection == "" || route.Connection != admission.epoch.Connection {
 		return catalogAuthoritySet{}, resourcev2.NewError(scopeCodeResetRequired, "Catalog admission did not match the connection.")
 	}
-	resolver, err := c.catalogResolverFor(ctx, pluginID, admission, stamp)
+	binding, err := resourcev2.CatalogBindingEpoch(catalog.Revision)
 	if err != nil {
 		return catalogAuthoritySet{}, err
 	}
-	return c.commitCatalogAuthorities(ctx, resolver, pluginID, catalog, admission, stamp, background)
+	resolver, needsRestartProof, err := c.catalogResolverFor(ctx, pluginID, admission, expectedCatalog)
+	if err != nil {
+		return catalogAuthoritySet{}, err
+	}
+	authority, err := resolver.route(authorityConnection{pluginID, route.Connection})
+	if err != nil {
+		return catalogAuthoritySet{}, err
+	}
+	defer resolver.releaseRoute(authority)
+
+	background := expectedCatalog != nil
+	var retireRestart bool
+	if needsRestartProof {
+		retireRestart, err = catalogRestartNeedsRetirement(resolver, authority, background)
+		if err != nil {
+			return catalogAuthoritySet{}, err
+		}
+	}
+	state, err := c.observeCatalogBinding(ctx, authority, catalog.Revision, binding, admission, expectedCatalog, retireRestart)
+	if err != nil {
+		return catalogAuthoritySet{}, err
+	}
+	stamp := state.stamp()
+	resolutions, err := c.commitCatalogAuthorities(ctx, resolver, authority, catalog, admission, stamp, background)
+	if err == nil && state.refreshPending && c.claimCatalogSearchRefresh(pluginID, admission, stamp) {
+		c.sources.refreshSearchCatalog(pluginID, admission, catalog, stamp, resolutions.byType)
+	}
+	return resolutions, err
 }
 
 // Caller holds finite.mu.
@@ -137,95 +148,95 @@ func (c *controller) catalogAuthorityResolverLocked(pluginID string) *AuthorityR
 // went away. A route binding (route_binding.go) is current only while the count is the one it was verified at.
 // All access is protected by pluginsMu.
 type catalogBindingState struct {
-	active   string
-	retired  map[string]struct{}
-	revision string
-	changes  uint64
+	active         string
+	retired        map[string]struct{}
+	revision       string
+	changes        uint64
+	refreshPending bool
 }
 
-type catalogObservation struct {
-	stamp           observedSearchCatalog
-	revisionChanged bool
+func (state catalogBindingState) stamp() observedSearchCatalog {
+	return observedSearchCatalog{revision: state.revision, changes: state.changes}
 }
 
-func (c *controller) observeCatalogBinding(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission, expectedCatalog *observedSearchCatalog) (catalogObservation, error) {
-	var observation catalogObservation
-	binding, err := resourcev2.CatalogBindingEpoch(catalog.Revision)
-	if err != nil {
-		return observation, err
+func (c *controller) observeCatalogBinding(ctx context.Context, route *authorityRoute, revision, binding string, admission catalogAdmission, expectedCatalog *observedSearchCatalog, retireRestart bool) (catalogBindingState, error) {
+	if !lockCatalogAuthority(&route.catalogCommitMu, expectedCatalog != nil) {
+		return catalogBindingState{}, errAuthorityCatalogConflict
 	}
+	pluginID, connection := route.key.plugin, route.key.connection
 	c.pluginsMu.Lock()
 	defer c.pluginsMu.Unlock()
-	var checkedRestart, retireRestart bool
-	for {
-		state, stateErr := c.catalogStateForObservationLocked(ctx, pluginID, route, admission, expectedCatalog)
-		if stateErr != nil {
-			return observation, stateErr
-		}
-		if state.active != "" || checkedRestart {
-			return c.applyCatalogObservationLocked(pluginID, route, catalog, admission, state, binding, retireRestart && state.active == "")
-		}
-		// Load any previous source generation's assignments before binding
-		// the route, but do not hold a host lock during the store read.
-		c.finite.mu.Lock()
-		resolver := c.catalogAuthorityResolverLocked(pluginID)
-		c.finite.mu.Unlock()
-		c.pluginsMu.Unlock()
-		retireRestart, err = resolver.hasUnprovenRestartBindings(pluginID, route.Connection)
-		c.pluginsMu.Lock()
-		if err != nil {
-			return observation, err
-		}
-		checkedRestart = true
+	state, err := c.catalogStateLocked(ctx, pluginID, admission, expectedCatalog)
+	if err != nil {
+		route.catalogCommitMu.Unlock()
+		return catalogBindingState{}, err
 	}
-}
-
-func (c *controller) catalogStateForObservationLocked(ctx context.Context, pluginID string, route resourcev2.AccessRoute, admission catalogAdmission, expectedCatalog *observedSearchCatalog) (catalogBindingState, error) {
-	var empty catalogBindingState
 	generation := admission.generation
-	if err := c.currentGenerationLocked(ctx, pluginID, generation); err != nil {
-		return empty, err
+	if state.active != binding {
+		// Native retirement advances the route epoch before releasing
+		// pluginsMu, then waits for the writer without the catalog fence.
+		route.catalogCommitMu.Unlock()
+		if err := c.observeNativeCatalogBindingLocked(pluginID, connection, revision, binding, generation, state, retireRestart && state.active == ""); err != nil {
+			return catalogBindingState{}, err
+		}
+		return generation.catalogBindings[connection], nil
 	}
-	if generation.ctx.Err() != nil {
-		return empty, resourcev2.NewError("RESET_REQUIRED", "Provider generation retired.")
-	}
-	if route.Connection == "" || admission.epoch.Connection != route.Connection || generation.sourceEpoch[route.Connection] != admission.epoch.Epoch {
-		return empty, resourcev2.NewError("RESET_REQUIRED", "Connection configuration changed during catalog acquisition.")
-	}
-	if generation.sourceTransitioning(route.Connection) {
-		return empty, resourcev2.NewError("UNAVAILABLE", "Connection configuration is changing.")
-	}
-	state := generation.catalogBindings[route.Connection]
-	// A plan or page may observe a new revision only while the expected
-	// catalog is still current, including whether it went away.
-	if expectedCatalog != nil && !expectedCatalog.matches(state) {
-		return empty, errCatalogRevisionChanged
+	defer route.catalogCommitMu.Unlock()
+	if state.revision != revision {
+		// The change count ends bindings even if an earlier revision returns.
+		c.searchObservations.dropRoute(pluginID, connection)
+		state.revision, state.changes = revision, state.changes+1
+		state.refreshPending = true
+		generation.catalogBindings[connection] = state
+		delete(generation.routeBindings, connection)
+		c.estateInventory.Load().catalogObserved(pluginID, admission, state.stamp())
 	}
 	return state, nil
 }
 
-func (c *controller) applyCatalogObservationLocked(pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission, state catalogBindingState, binding string, retireRestart bool) (catalogObservation, error) {
-	var observation catalogObservation
+// Caller holds pluginsMu. The captured epoch is not inferred from the catalog.
+func (c *controller) catalogStateLocked(ctx context.Context, pluginID string, admission catalogAdmission, expected *observedSearchCatalog) (catalogBindingState, error) {
+	generation, connection := admission.generation, admission.epoch.Connection
+	epoch, err := c.currentSourceEpochLocked(ctx, pluginID, generation, connection)
+	if err != nil {
+		return catalogBindingState{}, err
+	}
+	if epoch != admission.epoch.Epoch {
+		return catalogBindingState{}, resourcev2.NewError(scopeCodeResetRequired, "Connection configuration changed during catalog acquisition.")
+	}
+	state := generation.catalogBindings[connection]
+	if expected != nil && !expected.matches(state) {
+		return catalogBindingState{}, errCatalogRevisionChanged
+	}
+	return state, nil
+}
+
+// Caller holds pluginsMu.
+func (c *controller) currentSourceEpochLocked(ctx context.Context, pluginID string, generation *pluginState, connection string) (uint64, error) {
+	if err := c.currentGenerationLocked(ctx, pluginID, generation); err != nil {
+		return 0, err
+	}
+	if generation.ctx.Err() != nil {
+		return 0, resourcev2.NewError(scopeCodeResetRequired, "Provider generation retired.")
+	}
+	if generation.sourceTransitioning(connection) {
+		return 0, resourcev2.NewError("UNAVAILABLE", "Connection configuration is changing.")
+	}
+	return generation.sourceEpoch[connection], nil
+}
+
+// Consume the refresh only once this exact revision has durable authorities.
+func (c *controller) claimCatalogSearchRefresh(pluginID string, admission catalogAdmission, stamp observedSearchCatalog) bool {
+	c.pluginsMu.Lock()
+	defer c.pluginsMu.Unlock()
 	generation := admission.generation
-	if state.active != binding {
-		if err := c.observeNativeCatalogBindingLocked(pluginID, route.Connection, catalog.Revision, binding, generation, state, retireRestart); err != nil {
-			return observation, err
-		}
-		state = generation.catalogBindings[route.Connection]
-	} else if state.revision != catalog.Revision {
-		// For unfenced callers the last observation wins. The change
-		// count ends bindings even if an earlier revision returns.
-		c.searchObservations.dropRoute(pluginID, route.Connection)
-		state.revision, state.changes = catalog.Revision, state.changes+1
-		generation.catalogBindings[route.Connection] = state
-		delete(generation.routeBindings, route.Connection)
-		observation.revisionChanged = true
+	state, err := c.catalogStateLocked(generation.ctx, pluginID, admission, &stamp)
+	if err != nil || !state.refreshPending {
+		return false
 	}
-	observation.stamp = observedSearchCatalog{revision: state.revision, changes: state.changes}
-	if observation.revisionChanged {
-		c.estateInventory.Load().catalogObserved(pluginID, admission, observation.stamp)
-	}
-	return observation, nil
+	state.refreshPending = false
+	generation.catalogBindings[admission.epoch.Connection] = state
+	return true
 }
 
 // Caller holds pluginsMu.
@@ -261,6 +272,7 @@ func (c *controller) observeNativeCatalogBindingLocked(pluginID, connection, rev
 		state.retired[previous] = struct{}{}
 	}
 	state.active, state.revision, state.changes = binding, revision, state.changes+1
+	state.refreshPending = false
 	if generation.catalogBindings == nil {
 		generation.catalogBindings = make(map[string]catalogBindingState)
 	}

@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -215,4 +216,29 @@ func TestAuthorityInvalidationRetryPreservesOnlyCurrentStart(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAuthorityCatalogRetryAdmitsReconciledBinding(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not flush read-only directory handles")
+	}
+	f := newAuthorityLifecycleFixture(t, nil)
+	first := f.mustResolve()
+	f.provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		return bindingTestCatalog(t, f.currentEpoch(), "new-hint", lifecycleClusterFact+"-new"), nil
+	}
+	resolver := f.ctrl.finite.authorities[lifecyclePlugin]
+	fault := &authorityStoreFault{authorityFileStore: resolver.root, denyOpen: authorityRouteDir}
+	resolver.root = fault
+	_, err := f.resolve()
+	require.Error(t, err)
+	persisted := f.persisted()
+	require.Len(t, persisted, 1)
+	require.NotEqual(t, first.Reference.Address.Authority, persisted[0])
+	_, admitted := resolver.Bound(lifecyclePlugin, lifecycleRoute, first.Reference.Address.Provider, "objects")
+	require.False(t, admitted)
+
+	fault.denyOpen = ""
+	recovered := f.mustResolve()
+	require.Equal(t, persisted[0], recovered.Reference.Address.Authority)
 }

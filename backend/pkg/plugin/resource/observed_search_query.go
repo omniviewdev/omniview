@@ -35,7 +35,6 @@ type observedSearchCandidates struct {
 	passive         map[*observedSearchScope]observedSearchAdmission
 	inventory       map[uint64]observedSearchInventoryCandidate
 	rejections      map[observedDiskProof]struct{}
-	removals        map[observedDiskIdentity]uint64
 	coverageRead    bool
 	coverageExpired bool
 }
@@ -215,18 +214,10 @@ func (snap *observedSearchCandidates) captureDiskRejectionsLocked(st *observedSe
 		}
 		entry.coverageLimited = true
 		snap.inventory[proof.partition] = entry
-		if proof.throughRun != 0 {
-			if snap.removals == nil {
-				snap.removals = make(map[observedDiskIdentity]uint64)
-			}
-			key := proof.observedDiskIdentity
-			snap.removals[key] = max(snap.removals[key], proof.throughRun)
-		} else {
-			if snap.rejections == nil {
-				snap.rejections = make(map[observedDiskProof]struct{})
-			}
-			snap.rejections[proof] = struct{}{}
+		if snap.rejections == nil {
+			snap.rejections = make(map[observedDiskProof]struct{})
 		}
+		snap.rejections[proof] = struct{}{}
 	}
 	st.visitInventoryDeletionsLocked(func(partition uint64, address string, deletion inventoryMemberDeletion) {
 		entry, eligible := snap.inventory[partition]
@@ -265,9 +256,6 @@ func (snap *observedSearchCandidates) rankInventory(ctx context.Context, q names
 			return false
 		}
 		if entry.deletions.rejects(&row) {
-			return false
-		}
-		if len(snap.removals) != 0 && row.Run <= snap.removals[observedDiskIdentity{partition: partition, address: row.Identity, incarnation: row.Incarnation}] {
 			return false
 		}
 		_, pending := snap.rejections[diskReceiptProof(partition, row.Document.ID, row.Revision)]

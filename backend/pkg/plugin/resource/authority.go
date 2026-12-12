@@ -38,18 +38,21 @@ type authorityBinding struct {
 }
 
 type authorityRoute struct {
-	key  authorityConnection
-	name string
+	key   authorityConnection
+	name  string
+	users int // protected by AuthorityResolver.mu
 
-	mu        sync.Mutex
-	published atomic.Pointer[authoritySnapshot]
-	cold      *authoritySnapshot // loaded for restart proof, not yet admitted
+	catalogCommitMu sync.Mutex
+	mu              sync.Mutex
+	published       atomic.Pointer[authoritySnapshot]
+	cold            *authoritySnapshot // loaded for restart proof, not yet admitted
+	pending         *authorityPendingWrite
+	abandonedStage  bool // retains the slot until the stage can be reclaimed
 }
 
 type authoritySnapshot struct {
 	bindings    map[authorityType]authorityBinding
 	publication *authorityPublication
-	err         error
 }
 
 // A certificate can retain this token without keeping the old bindings alive.
@@ -67,13 +70,11 @@ type AuthorityResolver struct {
 	root         authorityFileStore
 	dirReady     atomic.Bool
 
-	mu         sync.Mutex
-	routes     map[authorityConnection]*authorityRoute
-	legacy     map[authorityConnection]map[authorityType]authorityBinding
-	disk       map[string]authorityFileInfo
-	diskBytes  int64
-	diskFiles  int
-	boundTypes int
+	mu     sync.Mutex
+	routes map[authorityConnection]*authorityRoute
+	legacy map[authorityConnection]map[authorityType]authorityBinding
+	disk   map[string]authorityFileInfo
+	usage  authorityUsage // includes bounded unread counts and in-flight reservations
 }
 
 func newAuthorityResolver(openRoot func() (*appstate.ScopedRoot, error), publishMu *sync.Mutex) *AuthorityResolver {
@@ -93,6 +94,8 @@ func NewAuthorityResolver(root *appstate.ScopedRoot) (*AuthorityResolver, error)
 	return r, nil
 }
 
+// route pins a slot until releaseRoute. Waiters and writers must share its locks
+// even if another caller retires the bindings while they hold a reference.
 func (r *AuthorityResolver) route(key authorityConnection) (*authorityRoute, error) {
 	if key.plugin == "" || key.connection == "" || !utf8.ValidString(key.plugin) || !utf8.ValidString(key.connection) {
 		return nil, errors.New("authority: explicit UTF-8 plugin and connection required")
@@ -103,15 +106,32 @@ func (r *AuthorityResolver) route(key authorityConnection) (*authorityRoute, err
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if route := r.routes[key]; route != nil {
+		route.users++
 		return route, nil
 	}
 	if len(r.routes) == maxAuthorityBindings {
 		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Authority route limit reached.")
 	}
-	route := new(authorityRoute)
-	route.key, route.name = key, authorityRouteFilename(key)
+	route := &authorityRoute{key: key, name: authorityRouteFilename(key), users: 1}
 	r.routes[key] = route
 	return route, nil
+}
+
+func (r *AuthorityResolver) releaseRoute(route *authorityRoute) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	route.users--
+	// Each user unlocks before release, so the slot has no writers at zero users.
+	if route.users != 0 || route.pending != nil || route.abandonedStage {
+		return
+	}
+	snapshot := route.published.Load()
+	if snapshot == nil {
+		snapshot = route.cold
+	}
+	if snapshot == nil || len(snapshot.bindings) == 0 {
+		delete(r.routes, route.key)
+	}
 }
 
 func (r *AuthorityResolver) snapshot(pluginID, connectionID string) *authoritySnapshot {
@@ -119,26 +139,24 @@ func (r *AuthorityResolver) snapshot(pluginID, connectionID string) *authoritySn
 		return nil
 	}
 	r.mu.Lock()
-	route := r.routes[authorityConnection{pluginID, connectionID}]
-	r.mu.Unlock()
-	if route == nil {
-		return nil
+	defer r.mu.Unlock()
+	if route := r.routes[authorityConnection{pluginID, connectionID}]; route != nil {
+		return route.published.Load()
 	}
-	return route.published.Load()
+	return nil
 }
 
-func (r *AuthorityResolver) publish(route *authorityRoute, bindings map[authorityType]authorityBinding, err error) *authoritySnapshot {
-	snapshot := &authoritySnapshot{bindings: bindings, publication: new(authorityPublication), err: err}
-	r.publishSnapshot(route, snapshot)
-	return snapshot
-}
-
-func (r *AuthorityResolver) publishSnapshot(route *authorityRoute, snapshot *authoritySnapshot) {
+func (r *AuthorityResolver) publishRouteLocked(route *authorityRoute, snapshot *authoritySnapshot) *authoritySnapshot {
+	route.cold = nil
+	if snapshot != nil {
+		snapshot.publication = new(authorityPublication)
+	}
 	if r.publishMu != nil {
 		r.publishMu.Lock()
 		defer r.publishMu.Unlock()
 	}
 	route.published.Store(snapshot)
+	return snapshot
 }
 
 // Bound reads the immutable assignment of an already loaded route without disk IO.
@@ -161,6 +179,7 @@ func (r *AuthorityResolver) ObserveCatalog(pluginID, connectionID string, catalo
 	if err != nil {
 		return nil, err
 	}
+	defer r.releaseRoute(route)
 	route.mu.Lock()
 	defer route.mu.Unlock()
 	base, err := r.loadRouteLocked(route)
@@ -171,7 +190,7 @@ func (r *AuthorityResolver) ObserveCatalog(pluginID, connectionID string, catalo
 	if err != nil || bindings == nil {
 		return resolved, err
 	}
-	if _, err = r.persistRouteLocked(route, base, bindings, nil); err != nil {
+	if _, err = r.persistRouteLocked(route, bindings, nil); err != nil {
 		return nil, err
 	}
 	return resolved, nil
@@ -257,6 +276,7 @@ func (r *AuthorityResolver) invalidateConnection(key authorityConnection, guard 
 	if err != nil {
 		return err
 	}
+	defer r.releaseRoute(route)
 	route.mu.Lock()
 	defer route.mu.Unlock()
 	if guard != nil {
@@ -264,25 +284,32 @@ func (r *AuthorityResolver) invalidateConnection(key authorityConnection, guard 
 			return err
 		}
 	}
-	base, err := r.loadRouteLocked(route)
-	if err != nil || len(base.bindings) == 0 {
+	load := r.peekRouteLocked
+	if route.pending != nil {
+		load = r.recoverRouteLocked
+	}
+	base, err := load(route)
+	if err != nil {
 		return err
 	}
-	_, err = r.persistRouteLocked(route, base, nil, guard)
-	return err
-}
-
-// Persisted hints do not prove that a new native source generation can use an
-// old route's assignments, including hints claiming stable identity.
-func (r *AuthorityResolver) hasUnprovenRestartBindings(pluginID, connectionID string) (bool, error) {
-	route, err := r.route(authorityConnection{pluginID, connectionID})
-	if err != nil {
-		return false, err
+	if len(base.bindings) != 0 {
+		var commit func(func() error) error
+		if guard != nil {
+			commit = func(mutate func() error) error {
+				if err := guard(); err != nil {
+					return err
+				}
+				return mutate()
+			}
+		}
+		if _, err = r.persistRouteLocked(route, nil, commit); err != nil {
+			return err
+		}
 	}
-	route.mu.Lock()
-	defer route.mu.Unlock()
-	snapshot, err := r.peekRouteLocked(route)
-	return err == nil && len(snapshot.bindings) != 0, err
+	if route.abandonedStage {
+		return r.removeAuthorityStageLocked(route, authorityRouteDir+"/"+route.name+".tmp")
+	}
+	return nil
 }
 
 // Matches checks durable membership without issuing identity. A cold route is
@@ -297,8 +324,9 @@ func (r *AuthorityResolver) Matches(pluginID, connectionID, provider, resourceTy
 		if err != nil {
 			return false
 		}
+		defer r.releaseRoute(route)
 		route.mu.Lock()
-		snapshot, err = r.loadRouteLocked(route)
+		snapshot, err = r.peekRouteLocked(route)
 		route.mu.Unlock()
 		if err != nil {
 			return false
