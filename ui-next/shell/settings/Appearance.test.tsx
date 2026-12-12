@@ -1,11 +1,13 @@
+import { ThemeCatalog, ThemeProvider } from '@omniviewdev/kit';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { PropsWithChildren } from 'react';
 import { fakeHost, fakeWindows } from './model/testing';
 import { mount, settle, teardown } from './testing';
 import SettingsWindow from './window';
 
 const capabilities = vi.hoisted(() => ({ glass: false, translucent: true, forcedOpaque: false }));
-vi.mock('../../appearance', () => ({ useAppearanceCapabilities: () => capabilities }));
+vi.mock('../../appearance', () => ({ useAppearanceCapabilities: () => capabilities, useThemePreview: () => undefined }));
 
 afterEach(() => {
   Object.assign(capabilities, { glass: false, translucent: true, forcedOpaque: false });
@@ -20,8 +22,9 @@ describe('Colors', () => {
   it('shows a preview from each built-in palette and checks only the saved ID', async () => {
     const m = await mount({ values: { 'appearance.theme': 'solarized-light' } });
     const group = screen.getByRole('radiogroup', { name: 'Theme' });
-    expect(group).toHaveAccessibleDescription(/The color theme for the application UI/);
-    const radios = within(group).getAllByRole<HTMLInputElement>('radio');
+    const builtIn = within(group).getByRole('group', { name: 'Built in' });
+    expect(within(group).queryByRole('group', { name: 'Yours' })).not.toBeInTheDocument();
+    const radios = within(builtIn).getAllByRole<HTMLInputElement>('radio');
     expect(radios.map(radio => radio.value)).toEqual([
       'void', 'dark', 'light', 'obsidian', 'carbon', 'solarized-dark', 'solarized-light', 'high-contrast-dark', 'high-contrast-light',
     ]);
@@ -70,6 +73,151 @@ describe('Colors', () => {
     expect(group.getByRole('radio', { name: 'Light' })).toBeChecked();
     expect(group.queryByRole('radio', { name: /Unavailable/ })).toBeNull();
     expect(m.host.calls.commit).toEqual([]);
+  });
+
+  it('commits an admitted variant ID through keyboard selection and excludes refused picker entries', async () => {
+    vi.stubGlobal('CSSStyleSheet', class {
+      css = '';
+      replaceSync(css: string) {
+        this.css = css;
+      }
+    });
+    const target = document.implementation.createHTMLDocument('Theme');
+    Object.defineProperty(target, 'adoptedStyleSheets', { value: [], writable: true });
+    const catalog = new ThemeCatalog(target);
+    try {
+      const id = 'plugin:test-pack/ice/night';
+      catalog.replace('test-pack', [{
+        schema: 'omniview.theme/v1', contract: 3, id: 'ice', name: 'Ice & Snow', variants: [
+          { id: 'night', name: 'Night', extends: 'builtin:void', scheme: 'dark', colors: { 'border-control': '#808A98', 'fg-secondary': '#98A4B0' } },
+          { id: 'dusk', name: 'Dusk', extends: 'variant:night', scheme: 'dark' },
+          { id: 'refused', name: 'Refused', extends: 'builtin:void', scheme: 'dark', colors: { fg: '#191A1C' } },
+        ],
+      }]);
+      const wrapper = ({ children }: PropsWithChildren) => <ThemeProvider catalog={catalog}>{children}</ThemeProvider>;
+      const m = await mount({ wrapper });
+      const group = within(screen.getByRole('radiogroup', { name: 'Theme' }));
+      const installed = within(group.getByRole('group', { name: 'Installed' }));
+      const family = within(installed.getByRole('group', { name: 'Ice & Snow' }));
+      expect(family.getByRole('radio', { name: 'Dusk' })).toBeVisible();
+      expect(group.queryByRole('radio', { name: 'Refused' })).toBeNull();
+      group.getByRole('radio', { name: 'Void' }).focus();
+      await m.user.keyboard('{End}');
+      await settle(m.clock);
+      const chosen = family.getByRole('radio', { name: 'Night' });
+      expect(chosen).toHaveFocus();
+      expect(chosen).toHaveAccessibleDescription('Dark');
+      expect(m.host.calls.commit).toEqual([{ 'appearance.theme': id }]);
+      const saved = m.host.values.get('appearance.theme');
+      m.unmount();
+
+      const restarted = await mount({ values: { 'appearance.theme': saved }, wrapper });
+      const restored = screen.getByRole('radio', { name: 'Night' });
+      expect(restored).toBeChecked();
+      restored.focus();
+      act(() => {
+        catalog.replace('test-pack', []);
+      });
+      expect(screen.getByRole('radiogroup', { name: 'Theme' })).toHaveAccessibleDescription(`Unavailable: ${id}`);
+      expect(screen.getByRole('radio', { name: `Unavailable: ${id}` })).toBeChecked();
+      expect(screen.getByRole('radio', { name: 'Void' })).toHaveFocus();
+      expect(restarted.host.calls.commit).toEqual([]);
+    } finally {
+      teardown();
+      catalog.replace('test-pack', []);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps a selected personal theme in Yours and announces its temporary base', async () => {
+    vi.stubGlobal('CSSStyleSheet', class {
+      css = '';
+
+      replaceSync(value: string) {
+        this.css = value;
+      }
+    });
+    const target = document.implementation.createHTMLDocument('Theme');
+    Object.defineProperty(target, 'adoptedStyleSheets', { value: [], writable: true });
+    const catalog = new ThemeCatalog(target);
+    const parent = 'plugin:user/ice/night';
+    const id = 'user:ice/night';
+    const user = { kind: 'user' } as const;
+    const variant = { id: 'night', name: 'Night', extends: 'builtin:void', scheme: 'dark', colors: { 'border-control': '#808A98', 'fg-secondary': '#98A4B0' } } as const;
+    const family = { schema: 'omniview.theme/v1', contract: 3, id: 'ice', name: 'Ice', variants: [variant] } as const;
+    const personal = { ...family, variants: [{ ...variant, name: 'My Night', extends: `theme:${parent}` as const }] };
+    const wrapper = ({ children }: PropsWithChildren) => <ThemeProvider catalog={catalog}>{children}</ThemeProvider>;
+    try {
+      catalog.replace('user', [family]);
+      catalog.replace(user, [personal]);
+      const m = await mount({ wrapper });
+      const group = within(screen.getByRole('radiogroup', { name: 'Theme' }));
+      expect(within(group.getByRole('group', { name: 'Installed' })).getByRole('radio', { name: 'Night' })).toBeVisible();
+      const choice = within(group.getByRole('group', { name: 'Yours' })).getByRole('radio', { name: 'My Night' });
+      await m.user.click(choice);
+      await settle(m.clock);
+      expect(choice).toBeChecked();
+      expect(m.host.calls.commit).toEqual([{ 'appearance.theme': id }]);
+
+      act(() => {
+        catalog.replace('user', []);
+        catalog.replace(user, [personal]);
+      });
+      expect(choice).toBeChecked();
+      expect(choice).toHaveAccessibleDescription('Dark Base theme unavailable. Using Void until it returns.');
+      expect(group.getByText('Base theme unavailable. Using Void until it returns.')).toBeVisible();
+
+      act(() => {
+        catalog.replace('user', [family]);
+        catalog.replace(user, [personal]);
+      });
+      expect(choice).toBeChecked();
+      expect(choice).toHaveAccessibleDescription('Dark');
+      expect(group.queryByText(/Base theme unavailable/)).not.toBeInTheDocument();
+    } finally {
+      teardown();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps separate fixed and scheme choices when switching theme mode', async () => {
+    const missing = 'plugin:ice/polar/night';
+    const m = await mount({ values: { 'appearance.theme': 'carbon', 'appearance.themeDark': missing } });
+    const appearance = within(screen.getByRole('region', { name: 'Colors' }));
+    const mode = within(appearance.getByRole('radiogroup', { name: 'Theme mode' }));
+    const pick = (name: string) => within(appearance.getByRole('radiogroup', { name }));
+    expect(mode.getByRole('radio', { name: 'Fixed' })).toBeChecked();
+    expect(pick('Theme').getByRole('radio', { name: 'Carbon' })).toBeChecked();
+    expect(appearance.queryByRole('radiogroup', { name: 'Dark theme' })).not.toBeInTheDocument();
+    await m.user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'Dark theme');
+    expect(screen.getByText('No matching settings.')).toBeInTheDocument();
+
+    await m.user.click(mode.getByRole('radio', { name: 'Follow System' }));
+    await settle(m.clock);
+    expect(appearance.queryByRole('radiogroup', { name: 'Theme' })).not.toBeInTheDocument();
+    const dark = pick('Dark theme');
+    const light = pick('Light theme');
+    expect(dark.getByRole('radio', { name: `Unavailable: ${missing}` })).toBeChecked();
+    const hits = within(screen.getByRole('group', { name: 'Search results' }));
+    await m.user.click(hits.getByRole('button', { name: /Dark theme/ }));
+    expect(dark.getByRole('radio', { name: 'Void' })).toHaveFocus();
+    expect(light.getByRole('radio', { name: 'Light' })).toBeChecked();
+    expect(dark.queryByRole('radio', { name: 'High Contrast Light' })).not.toBeInTheDocument();
+    expect(light.queryByRole('radio', { name: 'High Contrast Dark' })).not.toBeInTheDocument();
+    await m.user.click(dark.getByRole('radio', { name: 'Obsidian' }));
+    await settle(m.clock);
+    await m.user.click(light.getByRole('radio', { name: 'Solarized Light' }));
+    await settle(m.clock);
+
+    await m.user.click(mode.getByRole('radio', { name: 'Fixed' }));
+    await settle(m.clock);
+    expect(pick('Theme').getByRole('radio', { name: 'Carbon' })).toBeChecked();
+    expect(m.host.calls.commit).toEqual([
+      { 'appearance.themeMode': 'system' },
+      { 'appearance.themeDark': 'obsidian' },
+      { 'appearance.themeLight': 'solarized-light' },
+      { 'appearance.themeMode': 'fixed' },
+    ]);
   });
 
   it('restores the applied theme after a refused save and describes the error on the group', async () => {

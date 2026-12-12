@@ -682,7 +682,7 @@ function geometryEmpty(where, M, O) {
 // page's one button; padding, margin and gap sit in different boxes) is compared as geometry above and not here.
 const mockOf = (M, role, index) => paintAt(M, role, index);
 
-// THE TILE'S HUE, a documented difference. The mock's avatar takes its tone from a hash of the plugin's name over a chart palette, which a host cannot reproduce: its teal is rgb(106, 174, 166) (`--ov-chart-teal`), the fill 24% of it over
+// THE TILE'S HUE, a documented difference. The mock's avatar takes its tone from a hash of the plugin's name over a chart palette, which a host cannot reproduce: its teal is rgb(106, 174, 166) (the kit's `--ov-data-cyan` in the default theme), the fill 24% of it over
 // the island. The page's tile takes the accent a plugin's contribution names and maps it to the kit's brand hue (`--ov-brand-<accent>`, rgb(1, 168, 141) for teal), as the kit's `KindTile`, the shell's tree and the rail do, so the rail and the list
 // show one plugin in one colour. A tile with no accent is the mock's neutral tile (`--ov-fg-muted`) and is compared with the mock's own numbers; a tile with an accent is compared with the token's, through the same 24% rule.
 // The kit's `PluginIcon` says its hue as `data-ov-tone` on its root (`neutral` for a plugin that names none, the mock's neutral tile, which the tones table keys by '') and paints the tile on its `[data-ov-face]` child.

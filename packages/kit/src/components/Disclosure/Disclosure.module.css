@@ -76,7 +76,7 @@
   }
 
   .trigger:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 

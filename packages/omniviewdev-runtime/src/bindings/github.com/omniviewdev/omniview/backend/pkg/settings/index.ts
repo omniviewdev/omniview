@@ -14,5 +14,6 @@ export {
     ConnectionResult,
     ConnectionSetting,
     Scope,
-    Snapshot
+    Snapshot,
+    ThemeSelection
 } from "./models.js";

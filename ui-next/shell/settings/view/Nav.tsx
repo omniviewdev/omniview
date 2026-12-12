@@ -1,5 +1,5 @@
 import { Icon, isIconName, RovingGroup, SearchField, Text, type IconName } from '@omniviewdev/kit';
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { press, stopOf, toggled, visibleRows } from '../../core/tree';
 import type { PageView } from './Page';
 import { kitGlyphOf } from './glyph';
@@ -54,8 +54,8 @@ function branchesOf(pages: readonly PageView[], notices: readonly NavNotice[]): 
 
 type Hit = { readonly page: PageView; readonly title: string; readonly field?: string };
 
-/** Only names the form actually displays are searchable. Never index values, including secret drafts. */
-function matches(pages: readonly PageView[], needle: string): readonly Hit[] {
+/** Match labels only, including those that can become visible while a search is open. */
+function candidatesOf(pages: readonly PageView[], needle: string): readonly Hit[] {
   const hits: Hit[] = [];
   if (needle !== '') {
     for (const page of pages) {
@@ -65,7 +65,7 @@ function matches(pages: readonly PageView[], needle: string): readonly Hit[] {
 
       for (const id of page.fields) {
         const field = page.form.field(id);
-        if (field?.visible && field.label.toLowerCase().includes(needle)) {
+        if (field?.label.toLowerCase().includes(needle)) {
           hits.push({ page, title: field.label, field: id });
         }
       }
@@ -73,6 +73,47 @@ function matches(pages: readonly PageView[], needle: string): readonly Hit[] {
   }
 
   return hits;
+}
+
+function searchOf(pages: readonly PageView[], needle: string) {
+  const candidates = candidatesOf(pages, needle);
+  let hits: readonly Hit[] = [];
+
+  return {
+    subscribe: (changed: () => void) => {
+      const stops: Array<() => void> = [];
+      for (const { page: { form }, field } of candidates) {
+        if (field !== undefined) {
+          stops.push(form.subscribeTo(() => form.field(field)?.visible, changed));
+        }
+      }
+
+      return () => {
+        for (const stop of stops) {
+          stop();
+        }
+      };
+    },
+    read: () => {
+      let next: Hit[] | undefined;
+      let index = 0;
+      for (const hit of candidates) {
+        if (hit.field !== undefined && !hit.page.form.field(hit.field)?.visible) {
+          continue;
+        }
+
+        if (next === undefined && hits[index] !== hit) {
+          next = hits.slice(0, index);
+        }
+
+        next?.push(hit);
+        index++;
+      }
+
+      hits = next ?? (index < hits.length ? hits.slice(0, index) : hits);
+      return hits;
+    },
+  };
 }
 
 /** The search stays fixed above the scrollable tree. Browsing follows focus; search previews nothing until a result is chosen. */
@@ -92,7 +133,8 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
 
   const nav = useRef<HTMLElement>(null);
   const needle = query.trim().toLowerCase();
-  const hits = useMemo(() => matches(pages, needle), [pages, needle]);
+  const search = useMemo(() => searchOf(pages, needle), [pages, needle]);
+  const hits = useSyncExternalStore(search.subscribe, search.read);
   const nodes = useMemo(() => branchesOf(pages, notices), [pages, notices]);
   const rows = useMemo(() => visibleRows(nodes, open), [nodes, open]);
   const stop = stopOf(rows, lastStop, selected === undefined ? undefined : pageKey(selected));

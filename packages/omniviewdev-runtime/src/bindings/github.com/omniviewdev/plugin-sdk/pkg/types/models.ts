@@ -76,6 +76,12 @@ export enum Capability {
      * It requires neither a backend process nor frontend components.
      */
     CapabilityVisuals = "visuals",
+
+    /**
+     * CapabilityThemes ships declarative theme families (plugin.yaml themes.families).
+     * It requires neither a backend process nor frontend components.
+     */
+    CapabilityThemes = "themes",
 };
 
 /**

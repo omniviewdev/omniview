@@ -123,7 +123,7 @@ const STATE_SOURCES: readonly LogFeedSource[] = [
 ];
 
 /**
- * A source in every state a chip says: connecting and reconnecting (the loader), waiting and pending (the clock, the text dimmed), ended (stopped), failed (an error) and removed (struck through); a source that
+ * A source in every state a chip says: connecting and reconnecting (the loader), waiting and pending (the clock), ended (stopped), failed (an error) and removed (struck through); a source that
  * streams, and one that is only in the catalog, have no glyph. A state is never colour alone: hover or focus a chip for the words, with the producer's reason after them (the names are alike so that the glyph is what tells them apart).
  */
 export const States = () => <Scene sources={STATE_SOURCES} on={STATE_SOURCES.filter((entry) => entry.state !== 'available' && entry.state !== 'removed').map((entry) => entry.id)} width="roomy" />;

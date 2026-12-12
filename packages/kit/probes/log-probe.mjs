@@ -73,6 +73,7 @@ const LABEL = 'Omniview host logs';
 /** The Tab stops of the log, in order, each as [role, name]: the field, the toggles and steps (one stop: a roving row), the level choice (one stop) and the list (one stop). */
 const TAB_STOPS = [['input', 'Search logs'], ['button', 'Match case'], ['radio', 'All'], ['grid', `Log lines, ${LABEL}`]];
 const MOCK_LEVELS = ['info', 'warn', 'error', 'info', 'debug', 'info', 'warn', 'info', 'debug', 'info'];
+const ANSI_YELLOW = 'rgb(211, 157, 77)';
 const MESSAGE_98 = 'worker 2 reconciled 97 objects';
 /** Row `row` (from 1) as the list copies it: the clock (the probe's page is in UTC), the level padded to five, the source of the line (the parity fixtures' feed names `source/main`; a copy carries the source of every line that has one, as the mock's `lineText` does) and two spaces, and the text, without the escape sequence that line 4 holds. */
 const copyLine = (row) => {
@@ -546,9 +547,9 @@ function geometryChecks(m, kit, top) {
     checks.push(equal(`geometry.level.${level}.wordColor`, row.levelWordStyle.color, k?.level.wordColor ?? null));
   }
 
-  // The ANSI span: the amber of the mock's `.plog__a`, on the words it covers.
+  // These words match the mock, but their SGR 33 ink belongs to the terminal palette.
   checks.push(equal('geometry.ansi.text', L.special.ansi.text, top.ansi?.text ?? null));
-  checks.push(equal('geometry.ansi.color', L.special.ansi.style.color, top.ansi?.color ?? null));
+  checks.push(equal('geometry.ansi.color', ANSI_YELLOW, top.ansi?.color ?? null));
   checks.push(rect('geometry.ansi.rect', L.special.ansi.rect, top.ansi?.rect ?? null, TEXT));
   checks.push(equal('geometry.long.chars', L.special.long.chars, top.long?.chars ?? null));
   checks.push(rect('geometry.long.rect', L.special.long.rowRect, top.long?.rect ?? null));
@@ -674,7 +675,9 @@ async function sectionGeometry(page, where, m, size) {
   await stage(page, 'List', size);
   await untilAtRest(page);
   const kit = await page.evaluate(() => window.__lp.readList());
+  const ink = await page.addStyleTag({ content: `[data-probe-stage] { --ov-ansi-yellow: ${ANSI_YELLOW}; }` });
   const top = await page.evaluate(() => window.__lp.readTop());
+  await ink.evaluate(el => el.remove());
   const checks = geometryChecks(m, kit, top);
   const bad = judge(where, checks);
   console.log(`${where} geometry: ${checks.length} checks, ${bad.length} differ`);
@@ -998,6 +1001,9 @@ const openTip = (page) => page.evaluate(() => { const host = document.querySelec
 /** The `Sources` fixture of the parity examples (LogView.parity.examples.tsx: the list scenario's 90 lines written by three sources in turn), staged at the size of the mock's Logs tool, where the column is on screen. */
 async function sectionSources(page, where, size) {
   await stage(page, 'Sources', size);
+  // A separate data role must repaint the swatch without changing the theme's link color.
+  const blue = 'rgb(115, 190, 255)';
+  const theme = await page.addStyleTag({ content: `${STAGED} { --ov-data-blue: ${blue}; }` });
   const read = await page.evaluate((selector) => {
     const r2 = (v) => Math.round(v * 100) / 100;
     const grid = document.querySelector(`${selector} [role="grid"]`);
@@ -1014,11 +1020,12 @@ async function sectionSources(page, where, size) {
       const cell = cells[2].getBoundingClientRect();
       const c = chip.getBoundingClientRect();
       const swatch = getComputedStyle(chip, '::before');
-      sources.set(full, { full, cut: name.scrollWidth > name.clientWidth, chipX: r2(c.left - cell.left), chipY: r2(c.top - box.top), chipH: r2(c.height), chipW: r2(c.width), nameX: r2(name.getBoundingClientRect().left - c.left), swatch: [swatch.width, swatch.height, swatch.borderTopLeftRadius], hue: chip.getAttribute('data-ov-hue') });
+      sources.set(full, { full, cut: name.scrollWidth > name.clientWidth, chipX: r2(c.left - cell.left), chipY: r2(c.top - box.top), chipH: r2(c.height), chipW: r2(c.width), nameX: r2(name.getBoundingClientRect().left - c.left), swatch: [swatch.width, swatch.height, swatch.borderTopLeftRadius], paint: swatch.backgroundColor, hue: chip.getAttribute('data-ov-hue') });
     }
 
     return { heads: heads.map((h) => h.textContent), widths: heads.map((h) => r2(h.getBoundingClientRect().width)), colcount: grid.getAttribute('aria-colcount'), sources: [...sources.values()] };
   }, STAGED);
+  await theme.evaluate((style) => style.remove());
   const wantNames = ['app', 'sidecar', CUT_NAME];
   const number = (id, mock, kit, tol) => ({ id, kind: 'number', mock, kit, tol });
   const checks = [
@@ -1026,9 +1033,9 @@ async function sectionSources(page, where, size) {
     equal('sources.colcount', '4', read.colcount),
     equal('sources.head.widths', MOCK_SOURCE.heads, read.widths.slice(0, 3)),
     equal('sources.names', wantNames, read.sources.map((s) => s.full)),
-    // Owner decision D9 (LOGS-MS) changed the series on purpose, a mock erratum: the hues that double as status roles come last (blue, purple, cyan, green, amber, red, gray). The fixture's three sources carry no labels, so each
-    // has a hue of its own in that order: blue, purple, cyan, where the mock's own order (SRC_COLORS: blue, green, amber, purple, cyan, red, gray) gave blue, green, amber.
+    // Owner decision D9 (LOGS-MS) puts blue, purple and cyan first. The fixture's three sources carry no labels, so they take those three hues rather than the mock's blue, green and amber.
     equal('sources.hues', ['blue', 'purple', 'cyan'], read.sources.map((s) => s.hue)),
+    equal('sources.swatch.app.paint', blue, read.sources.find((s) => s.full === 'app')?.paint ?? null),
     equal('sources.cut', [false, false, true], read.sources.map((s) => s.cut)),
   ];
   for (const s of read.sources) {
@@ -1097,7 +1104,8 @@ async function runAll() {
         const context = await browser.newContext({ viewport: VIEWPORTS[viewportName], deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC' });
         const errors = [];
         try {
-          const page = await load(context, partsUrl, errors);
+          // Only the accessibility pass needs the other LogView stories.
+          const page = await load(context, wanted('axe') ? partsUrl : `${partsUrl}&part=LogViewParity`, errors);
           for (const [name, run] of [
             ['geometry', () => sectionGeometry(page, where, m, size)],
             ['find', () => sectionFind(page, where, m, size)],

@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -173,6 +174,8 @@ func boundServiceTypes() []any {
 		(*processinfo.Service)(nil),
 		(*settingsservice.Binding)(nil),
 		(*plugin.ServiceWrapper)(nil),
+		(*plugin.MarketplaceRegistryService)(nil), // next UI only
+		(*plugin.ThemeService)(nil),
 		(*plugin.CredentialService)(nil),
 		(*mcprelay.ServiceWrapper)(nil),
 		(*pluginlog.ServiceWrapper)(nil), // registered only when plugin logging is available
@@ -193,9 +196,11 @@ func checkAuditPolicy(instances ...any) error {
 
 // compareServiceTypes reports every service type that is registered but not
 // declared in boundServiceTypes, declared but not registered, or registered
-// twice. The plugin log and profiling probe services may be absent.
+// twice. Services that are conditional on the build or runtime may be absent.
 func compareServiceTypes(declared, registered []any) error {
-	return compareServiceTypesWith(declared, registered, []any{(*pluginlog.ServiceWrapper)(nil), (*wkperf.Service)(nil)})
+	return compareServiceTypesWith(declared, registered, []any{
+		(*plugin.MarketplaceRegistryService)(nil), (*pluginlog.ServiceWrapper)(nil), (*wkperf.Service)(nil),
+	})
 }
 
 // compareServiceTypesWith is compareServiceTypes with an explicit list of
@@ -337,6 +342,7 @@ func main() {
 	}
 	perf.Mark("host.shell.environment.ready")
 	var pluginAssets, defaultAssets http.Handler
+	var loadThemeBoot func(*http.Request) any
 	options := application.Options{
 		Name:        profile.Descriptor.DisplayName,
 		Description: appName + " " + version.Version,
@@ -359,10 +365,16 @@ func main() {
 			next.ServeHTTP(w, r)
 		})
 		identity := profile.Descriptor.BootIdentity()
-		if perf == nil {
-			return instance.BootMiddleware(identity)(dispatch)
+		theme := func(r *http.Request) any {
+			if loadThemeBoot == nil {
+				return nil
+			}
+			return loadThemeBoot(r)
 		}
-		serve := instance.BootMiddleware(identity, perf.BootScript(inspectorRequested))(dispatch)
+		if perf == nil {
+			return instance.BootMiddlewareWithTheme(identity, theme)(dispatch)
+		}
+		serve := instance.BootMiddlewareWithTheme(identity, theme, perf.BootScript(inspectorRequested))(dispatch)
 		return perf.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodGet && r.URL.Path == "/" {
 				perf.Mark("host.asset.root.entry")
@@ -370,6 +382,10 @@ func main() {
 			}
 			serve.ServeHTTP(w, r)
 		}))
+	}
+	serverMode := application.System.IsServer()
+	if themeBootEnabled {
+		options.Assets.Middleware = application.ChainMiddleware(userThemeCallerMiddleware(serverMode), options.Assets.Middleware)
 	}
 	// Inside the policy, so a refused request is never held.
 	browserSockets := hostruntime.EventsSocketMiddleware()
@@ -919,6 +935,37 @@ func main() {
 	// Wrap the plugin manager interface in a concrete struct for v3 service
 	// registration (NewService requires a concrete pointer type).
 	pluginManagerSvc := &plugin.ServiceWrapper{Mgr: pluginManager}
+	appearanceService := &settingsservice.Binding{Service: coreSettings}
+	themeService := new(plugin.ThemeService)
+	themeService.Mgr = pluginManager
+	themeService.Cache = plugin.NewCompiledThemeStore(pluginManager, coreSettings.MatchesThemeSelection)
+	var marketplaceRegistries *plugin.MarketplaceRegistryService
+	if themeBootEnabled {
+		authorizeLocalWindow := func(ctx context.Context) bool { return authorizeUserThemeCaller(ctx, app) }
+		pluginManagerSvc.AuthorizePrivateMarketplace = authorizeLocalWindow
+		pluginManagerSvc.AuthorizeLocalInstall = func(ctx context.Context) bool {
+			return ctx.Value(loopbackToolCallerKey{}) == true
+		}
+		marketplaceRegistries = plugin.NewMarketplaceRegistryService(pluginManager, authorizeLocalWindow)
+		userThemes, themeErr := plugin.NewUserThemeStore(pluginManager)
+		if themeErr != nil {
+			log.Warnw(context.Background(), "could not load user themes", "error", themeErr)
+		}
+		themeService.UserThemes = userThemes
+		themeService.AuthorizeUserThemes = authorizeLocalWindow
+		if !serverMode {
+			themeService.ChooseUserThemeExportDirectory = chooseUserThemeExportDirectory
+		}
+		loadThemeBoot = func(r *http.Request) any {
+			ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+			defer cancel()
+			appearance, appearanceErr := appearanceService.GetAppearance(ctx)
+			if appearanceErr != nil {
+				return nil
+			}
+			return themeService.Cache.Boot(appearance)
+		}
+	}
 	extensionReads := resource.NewExtensionReadService(resourceController, resourceUIRealm, resourceBoundary, pluginManager.ResolveExtensionRead)
 	extensionDiagnostics := extensiondiagnostics.NewBroker()
 
@@ -1023,12 +1070,16 @@ func main() {
 		application.NewService(&profiling.ServiceWrapper{Service: hostProfiling}),
 		application.NewService(uiInspection),
 		application.NewService(processInventory),
-		application.NewService(&settingsservice.Binding{Service: coreSettings}),
+		application.NewService(appearanceService),
+		application.NewService(themeService),
 		application.NewService(pluginManagerSvc),
 		application.NewService(credentialService),
 		application.NewService(&mcprelay.ServiceWrapper{Relay: mcpRelay}),
 	}
 
+	if marketplaceRegistries != nil {
+		services = append(services, application.NewService(marketplaceRegistries))
+	}
 	if pluginLogManager != nil {
 		services = append(
 			services,
@@ -1076,6 +1127,7 @@ func main() {
 			backgroundBlue,
 			backgroundAlpha,
 		),
+		Hidden:             themeBootEnabled,
 		UseApplicationMenu: true,
 		Mac: application.MacWindow{
 			TitleBar:           macTitleBar(),
@@ -1083,7 +1135,7 @@ func main() {
 			WebviewPreferences: macWebviewPreferences(),
 		},
 	}
-	windowmaterial.Configure(app, coreSettings, &windowTemplate)
+	themeService.ConfirmAppearance = windowmaterial.Configure(app, coreSettings, &windowTemplate, pluginManager)
 
 	// Create the main window
 	mainWindowOptions := windowTemplate

@@ -6,7 +6,7 @@ import { Count } from '../Count';
 import { Icon } from '../Icon';
 import { menuTrigger } from '../Menu';
 import { ResourceGlyph } from '../ResourceGlyph';
-import { Status, type StatusRole } from '../Status';
+import { Status, type StatusRefinement, type StatusRole } from '../Status';
 import { tip } from '../TooltipHost';
 import styles from './PagedPicker.module.css';
 
@@ -28,6 +28,7 @@ type OptionRowProps = RowProps & {
   readonly stateLabel: string | undefined;
   readonly stateRole: StatusRole | undefined;
   readonly stateQueued: boolean;
+  readonly stateRefinement: StatusRefinement | undefined;
   /** Why the row is in its state: its tooltip. */
   readonly note: string | undefined;
   readonly figure: string | undefined;
@@ -52,7 +53,7 @@ function Mark({ checked }: { readonly checked: boolean }) {
  * One row of the picker's list: the mark of its choice, the glyph of its visual, its label with the values of the dimensions under it, its state in a glyph and a word, and its figure. It takes only plain values and holds no handler of
  * its own (the list has one for every row), so a change of the selection draws only the rows whose own values changed.
  */
-export const OptionRow = memo(function OptionRow({ id, index, size, checked, active, label, values, stateLabel, stateRole, stateQueued, note, figure, visual, rowId, menu }: OptionRowProps) {
+export const OptionRow = memo(function OptionRow({ id, index, size, checked, active, label, values, stateLabel, stateRole, stateQueued, stateRefinement, note, figure, visual, rowId, menu }: OptionRowProps) {
   return (
     <div
       {...dataAttributes(tip(note === undefined || stateLabel === undefined ? note : `${stateLabel}: ${note}`))}
@@ -78,7 +79,7 @@ export const OptionRow = memo(function OptionRow({ id, index, size, checked, act
       </span>
       {stateLabel === undefined || stateRole === undefined ? null : (
         <span className={styles.state}>
-          {stateRole === 'progress' ? <Status role="progress" queued={stateQueued}>{stateLabel}</Status> : <Status role={stateRole}>{stateLabel}</Status>}
+          {stateRole === 'progress' ? <Status role="progress" queued={stateQueued} refinement={stateRefinement}>{stateLabel}</Status> : <Status role={stateRole} refinement={stateRefinement}>{stateLabel}</Status>}
         </span>
       )}
       {figure === undefined ? null : <span className={styles.figure}>{figure}</span>}

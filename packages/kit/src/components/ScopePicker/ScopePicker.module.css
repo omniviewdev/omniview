@@ -159,6 +159,7 @@
     --_sub: var(--ov-fg-editor);
 
     background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none);
   }
 
   /* A fill is not drawn in forced colours: the active option is an outline there. */

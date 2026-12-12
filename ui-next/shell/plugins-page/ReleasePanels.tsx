@@ -5,7 +5,7 @@ import { capabilityWord } from './capabilityWords';
 import { blockedRelease, channelOf, dateLabel, ratingOf, releaseId, releaseVerb, type CatalogPlugin, type Marketplace, type Release } from './core/catalog';
 import type { Installed } from './core/types';
 import styles from './Detail.module.css';
-import { marketplaceKey, marketplaceReadOptions, usePluginReadme, useReleaseHistory } from './marketplace';
+import { marketplaceReadOptions, registryQueryScope, usePluginReadme, useReleaseHistory } from './marketplace';
 
 type OpenLink = ((url: string) => void) | undefined;
 
@@ -142,7 +142,7 @@ export function ChannelVersions({ client, id, installedChannel, ...versions }: V
   readonly installedChannel: string;
 }) {
   const [channel, setChannel] = useState('');
-  const channels = useQuery({ ...marketplaceReadOptions, queryKey: [...marketplaceKey, 'channels', id], queryFn: async () => client.channels(id) });
+  const channels = useQuery({ ...marketplaceReadOptions, queryKey: [...registryQueryScope(client.registry), 'channels', id], queryFn: async () => client.channels(id) });
   const history = useReleaseHistory(channel === '' ? undefined : client, id, installedChannel, channel);
   const options = [{ id: '', label: 'Current channel' }, ...(channels.data ?? []).map((id) => ({ id, label: id }))];
   const menu = useMenu([{ id: 'channel', kind: 'radio', options, value: channel, onChange: setChannel }], channel);
@@ -268,7 +268,7 @@ export function Permissions({ installed, release }: { readonly installed: Instal
 export function Reviews({ plugin, client }: { readonly plugin: CatalogPlugin; readonly client: Marketplace }) {
   const reviews = useInfiniteQuery({
     ...marketplaceReadOptions,
-    queryKey: [...marketplaceKey, 'reviews', plugin.id],
+    queryKey: [...registryQueryScope(client.registry), 'reviews', plugin.id],
     queryFn: async ({ pageParam }) => client.reviews(plugin.id, pageParam),
     initialPageParam: 1,
     enabled: plugin.review_count > 0,

@@ -17,7 +17,7 @@
   }
 
   .root:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 
@@ -60,7 +60,7 @@
   /* Reserve the perimeter outside the scrollport. Opaque sticky cells and platform scrollbars cannot paint over
      it; focus recolours those same two pixels without moving a single row. The resting perimeter is one hairline. */
   .root[data-ov-windowed]:focus-visible {
-    border-color: var(--ov-accent);
+    border-color: var(--ov-focus-ring);
     outline: none;
   }
 
@@ -139,7 +139,7 @@
   }
 
   .windowFace:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 
@@ -440,7 +440,7 @@
   }
 
   .groupName[aria-expanded]:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 
@@ -482,7 +482,7 @@
   }
 
   .mark[data-ov-detail-trigger]:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
   }
 
   .details {

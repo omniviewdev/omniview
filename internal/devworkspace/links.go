@@ -118,6 +118,8 @@ type linkFile struct {
 	Pending bool `json:"pending,omitempty"`
 }
 
+const linkPhaseLinked = "linked"
+
 type linkJournal struct {
 	SchemaVersion int                           `json:"schemaVersion"`
 	WorkspaceID   string                        `json:"workspaceID"`
@@ -274,6 +276,13 @@ func makeLinkPlan(w Workspace) (linkPlan, error) {
 			continue
 		}
 		seen[root] = true
+		only, metadataErr := archiveSourceThemeOnly(root)
+		if metadataErr != nil {
+			return p, fmt.Errorf("plugin %s metadata: %w", plugin.ID, metadataErr)
+		}
+		if only {
+			continue
+		}
 		frontend := root
 		if err := ownedLinkDirectory(w.Root, filepath.Join(root, "ui")); err != nil {
 			return p, err

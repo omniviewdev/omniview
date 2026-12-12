@@ -1291,7 +1291,7 @@ describe('the PageHeader stylesheet', () => {
     expect(rule('.crumbList')).toMatchObject({ display: 'flex', 'align-items': 'center', 'flex-wrap': 'wrap', gap: 'var(--ov-spacing-4)', margin: '0', padding: '0', 'list-style': 'none' });
     expect(rule('.crumbLink')).toMatchObject({ color: 'var(--ov-link)', background: 'none', border: '0', padding: '0' });
     expect(rule('.crumbLink:hover')['text-decoration']).toBe('underline');
-    expect(rule('.crumbLink:focus-visible').outline).toBe('2px solid var(--ov-accent)');
+    expect(rule('.crumbLink:focus-visible').outline).toBe('2px solid var(--ov-focus-ring)');
   });
 
   it('uses only tokens for colour and type, and no hex colour', () => {

@@ -2,6 +2,8 @@ package plugin
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +11,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 var stateMu sync.RWMutex
@@ -18,11 +21,58 @@ const stateFileName = "plugin_state.json"
 // stateFilePerm is the permission of the state files the manager writes.
 const stateFilePerm os.FileMode = 0o644
 
+const recoveryMarkerSizeLimit = 1 << 20
+
 // recoveryPluginState is the inventory snapshot embedded in strict recovery
 // journals. Retain a legacy load time in the proof, not in restored inventory.
 type recoveryPluginState struct {
 	types.PluginStateRecord
 	LastLoadAt time.Time `json:"installedAt,omitzero"`
+}
+
+// Only host-written inventory and recovery records use these decoders. Manifests,
+// RPCs, bindings, and all writers keep the released SDK's wire format.
+//
+//nolint:gochecknoglobals // Immutable decoder options shared by the disk readers.
+var (
+	storedMetadata = jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(readStoredMetadata))
+	// The journal writer encodes the file identity's [16]byte as an array.
+	storedJournal = jsonv2.JoinOptions(storedMetadata, jsonv2.RejectUnknownMembers(true), json.FormatByteArrayAsArray(true))
+)
+
+func readStoredMetadata(dec *jsontext.Decoder, meta *config.PluginMeta) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	strict, _ := jsonv2.GetOption(dec.Options(), jsonv2.RejectUnknownMembers)
+	if sdkErr := meta.UnmarshalJSON(data); sdkErr != nil {
+		// SDK v0.37 always wrote theme, even for empty branding.
+		// Rename exactly that member, never interpret it as a theme declaration.
+		var fields map[string]jsontext.Value
+		if err = jsonv2.Unmarshal(data, &fields); err != nil || fields["theme"].Kind() != jsontext.KindBeginObject ||
+			fields["accent"] != nil || fields["themes"] != nil || fields["roles"] != nil {
+			return sdkErr
+		}
+		fields["accent"] = fields["theme"]
+		delete(fields, "theme")
+		data, err = jsonv2.Marshal(fields)
+		if err != nil {
+			return err
+		}
+		if err = meta.UnmarshalJSON(data); err != nil {
+			return err
+		}
+		strict = true // Only the known host-written shape qualifies for migration.
+	}
+	if strict {
+		// The SDK's UnmarshalJSON does not inherit the journal's unknown-field
+		// policy. Check the SDK field layout without overriding its own decoder.
+		type fields config.PluginMeta
+		var shape fields
+		return jsonv2.Unmarshal(data, &shape, jsonv2.RejectUnknownMembers(true))
+	}
+	return nil
 }
 
 // writePluginStateJSON atomically persists plugin records as JSON.
@@ -154,7 +204,7 @@ func (pm *pluginManager) readPluginStateJSONLocked() ([]types.PluginStateRecord,
 	}
 
 	var records []types.PluginStateRecord
-	if err = json.Unmarshal(data, &records); err != nil {
+	if err = jsonv2.Unmarshal(data, &records, json.DefaultOptionsV1(), jsontext.AllowDuplicateNames(false), storedMetadata); err != nil {
 		return nil, fmt.Errorf("error parsing state file: %w", err)
 	}
 

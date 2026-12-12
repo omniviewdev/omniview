@@ -2,9 +2,12 @@ import { PluginManager, SettingsService, WindowClient } from '@omniviewdev/runti
 import { PluginCapability } from '@omniviewdev/runtime/models';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { readRunning, STATE_CHANGE_EVENT } from '../../plugins/host/lifecycle';
+import { isNativeWindow } from '../core/native';
+import { MAIN_WINDOW } from '../session/window';
 import { pageClock } from './clock';
 import { createSettingsSession, type SettingsSession } from './model/session';
 import { HOST_SCOPE, type SettingsClient, type SettingsRequest, type SettingsWindowClient } from './model/types';
+import { FIND_MORE_THEMES_EVENT } from './useFindMoreThemes';
 
 // PluginInfo.capabilities comes from the backend handshake; metadata.capabilities is only the manifest.
 const INVENTORY_EVENTS = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/enablement_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/dev_install_complete', 'plugin/dev_reload_complete', 'plugin/recovered', 'plugin/unloaded'] as const;
@@ -69,5 +72,12 @@ export function runtimeWindowClient(): SettingsWindowClient {
         }
       }),
     hide: async () => WindowClient.HideSettings(),
+    findMoreThemes: !isNativeWindow() ? undefined : () => {
+      void Events.Emit(FIND_MORE_THEMES_EVENT, null)
+        .then(async () => WindowClient.Focus(MAIN_WINDOW))
+        .catch((error: unknown) => {
+          console.error('[settings] could not open the theme marketplace', error);
+        });
+    },
   };
 }

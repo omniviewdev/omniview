@@ -132,7 +132,7 @@ jobs:
           BUILD_PACKAGE: ./cmd/omniview-dev
           CGO_ENABLED: "0"
         run: |
-          bash build/darwin/build-universal.sh bin/omniview-dev -modfile="$GO_MODFILE" -tags server -trimpath -buildvcs=false \
+          bash build/darwin/build-universal.sh bin/omniview-dev -modfile="$GO_MODFILE" -tags "server,$HOST_BUILD_TAGS" -trimpath -buildvcs=false \
             -ldflags "-w -s \
               -X github.com/omniviewdev/omniview/internal/version.Version=${{ inputs.version }} \
               -X github.com/omniviewdev/omniview/internal/version.GitCommit=${{ github.sha }}"

@@ -504,7 +504,7 @@ describe('the TagList stylesheet', () => {
   });
 
   it('draws a focus ring on the toggle for the keyboard only', () => {
-    expect(rule('.toggle:focus-visible')).toEqual({ outline: '2px solid var(--ov-accent)', 'outline-offset': '2px' });
+    expect(rule('.toggle:focus-visible')).toEqual({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '2px' });
     expect(css).not.toMatch(/:focus[^-]/);
   });
 });

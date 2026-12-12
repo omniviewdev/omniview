@@ -149,6 +149,21 @@ describe('PluginIcon', () => {
       }
     });
 
+    it('overlays a refined status without changing the image or announcing another name', () => {
+      const { container, rerender } = render(<PluginIcon src="/_/plugins/example/icon" fallback="package" label="Service" />);
+      const root = rootOf(container);
+      const picture = root.querySelector('img');
+
+      rerender(<PluginIcon src="/_/plugins/example/icon" fallback="package" label="Service, failed again" status={{ owner: 'service', id: 'startup', refines: 'status-error' }} />);
+      expect(root.querySelector('img')).toBe(picture);
+      expect(root.hasAttribute('style')).toBe(false);
+      expect(root.getAttribute('aria-label')).toBe('Service, failed again');
+      const badge = badgeOf(root);
+      expect(badge?.hasAttribute('aria-label')).toBe(false);
+      expect(badge?.style.getPropertyValue('--_status-refinement')).toBe('var(--ov-plugin-service_startup)');
+      expect(badge?.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('status-error');
+    });
+
     it('overlays the fallback glyph too, and a tile', () => {
       const { container } = render(<PluginIcon fallback="package" size={28} tint tone="teal" status="error" />);
       const root = rootOf(container);
@@ -324,8 +339,7 @@ describe('the PluginIcon stylesheet', () => {
     expect(rule('.root')['--_gap']).toBe('2px');
   });
 
-  it('draws the loader in the accent and thick, and turns it under the two gates of the kit\'s motion', () => {
-    expect(rule('.badge[data-ov-role=\'progress\']')).toEqual({ color: 'var(--ov-accent)' });
+  it('draws the loader thick and turns it under the two gates of the kit\'s motion', () => {
     expect(rule('.badge[data-ov-role=\'progress\'] path')).toEqual({ 'stroke-width': '3' });
     const spin = ':where(:root:not([data-ov-motion=\'reduced\'])) .badge[data-ov-role=\'progress\'] > svg';
     expect(rule(spin).animation).toBe('spin 1.2s linear infinite');

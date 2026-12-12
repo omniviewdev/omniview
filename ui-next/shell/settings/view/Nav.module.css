@@ -156,11 +156,12 @@
   .item:focus,
   .item[aria-current='page']:focus {
     background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none);
   }
 
   .result:focus-visible,
   .item:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 }

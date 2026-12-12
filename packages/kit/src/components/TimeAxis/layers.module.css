@@ -38,25 +38,33 @@
     stroke-width: 1;
   }
 
-  .text {
-    fill: var(--ov-fg-muted);
+  .text,
+  .tickText {
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-12);
     font-variant-numeric: tabular-nums;
   }
 
+  .text {
+    fill: var(--ov-fg-muted);
+  }
+
+  .tickText {
+    fill: var(--ov-chart-axis);
+  }
+
   .textDim {
-    fill: var(--ov-fg-secondary);
+    opacity: 0.75;
   }
 
   .observed {
     fill: var(--ov-tint-blue);
-    stroke: var(--ov-info-border);
+    stroke: var(--ov-data-blue);
     stroke-width: 1;
   }
 
   .partial {
-    stroke: var(--ov-info-border);
+    stroke: var(--ov-data-blue);
     stroke-width: 1;
   }
 
@@ -78,7 +86,7 @@
 
   /* Where the record begins: a solid tick across the strip, a little heavier than the ticks of the scale, with a transparent strip round it for the pointer. */
   .startTick {
-    stroke: var(--ov-fg-secondary);
+    stroke: var(--ov-chart-axis);
     stroke-width: 2;
     stroke-linecap: round;
   }
@@ -95,23 +103,23 @@
   }
 
   .bar {
-    fill: var(--ov-link);
+    fill: var(--ov-data-blue);
     opacity: 0.85;
   }
 
   .barUndated {
-    stroke: var(--ov-link);
+    stroke: var(--ov-data-blue);
+    stroke-width: 1;
+  }
+
+  .tick,
+  .tickMajor {
+    stroke: var(--ov-chart-axis);
     stroke-width: 1;
   }
 
   .tick {
-    stroke: var(--ov-border-control);
-    stroke-width: 1;
-  }
-
-  .tickMajor {
-    stroke: var(--ov-border-raised);
-    stroke-width: 1;
+    opacity: 0.6;
   }
 
   .patternBefore {
@@ -124,12 +132,12 @@
   }
 
   .patternPartialLine {
-    stroke: var(--ov-info-border);
+    stroke: var(--ov-data-blue);
     stroke-width: 1;
   }
 
   .patternUndated {
-    stroke: var(--ov-link);
+    stroke: var(--ov-data-blue);
     stroke-width: 1;
   }
 }

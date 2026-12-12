@@ -41,7 +41,7 @@ const (
 	probeBranch         = "main"
 	probeMainField      = probeBranch // the same word: package.json's field that names the entry
 	probePeerDeps       = "peerDependencies"
-	probeHost           = "omniview"
+	hostRepositoryID    = "omniview"
 	probeUI             = "ui"
 	probeBaseUI         = "@omniviewdev/base-ui"
 	probeAIUI           = "@omniviewdev/ai-ui"
@@ -381,7 +381,7 @@ func (p *protocolProbe) fixture(scratch string) *probeFixture {
 	f.protocolProbe = p
 	collection := filepath.Join(scratch, "collection")
 	var sources []SourceSpec
-	for _, name := range []string{probeHost, probeSDK, probeUI} {
+	for _, name := range []string{hostRepositoryID, probeSDK, probeUI} {
 		sources = append(sources, p.repository(collection, name, ""))
 	}
 	pluginIDs := []string{"kubernetes", "probe"}
@@ -405,7 +405,7 @@ func (p *protocolProbe) fixture(scratch string) *probeFixture {
 	p.noError(err, "create the probe workspace")
 	p.ok(len(f.w.Manifest.Plugins) == len(pluginIDs), "the probe workspace selects its plugins")
 	f.root = f.w.Root
-	f.host, err = f.w.RepositoryPath(probeHost)
+	f.host, err = f.w.RepositoryPath(hostRepositoryID)
 	p.noError(err, "find the probe host")
 	f.ui, err = f.w.RepositoryPath(probeUI)
 	p.noError(err, "find the probe ui")

@@ -1,7 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { Icon } from '../Icon';
-import { STATUS_GLYPHS } from '../Status/roles';
+import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import styles from './StaleIndicator.module.css';
 
 /**
@@ -80,8 +79,18 @@ export function StaleIndicator({ label, description, graceMs = STALE_GRACE_MS, .
   const explanation = description?.trim() ?? '';
   return (
     <>
-      <span {...dataAttributes(rest)} ref={mark} className={styles.root} role="img" aria-label={label} aria-describedby={explanation === '' ? undefined : descriptionId} data-ov-tip={label} tabIndex={0}>
-        <Icon name={STATUS_GLYPHS.attention} />
+      <span
+        {...dataAttributes(rest)}
+        className={statusPaintClass(styles.root, 'attention')}
+        data-ov-role="attention"
+        ref={mark}
+        role="img"
+        aria-label={label}
+        aria-describedby={explanation === '' ? undefined : descriptionId}
+        data-ov-tip={label}
+        tabIndex={0}
+      >
+        <StatusGlyph role="attention" />
       </span>
       {explanation === '' ? null : (
         <span id={descriptionId} hidden>

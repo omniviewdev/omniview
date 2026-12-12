@@ -112,7 +112,7 @@
     --_tone: var(--ov-brand-teal);
   }
 
-  /* The badge: the glyph of the state's role (the four status glyphs and the play glyph pin their own paints), over the corner, 2 px beyond it. */
+  /* The badge: the glyph of the state's role, over the corner, 2 px beyond it. */
   .badge {
     position: absolute;
     inset-block-end: -2px;
@@ -120,7 +120,6 @@
     display: flex;
     width: var(--_badge);
     height: var(--_badge);
-    color: var(--ov-icon);
     pointer-events: none;
   }
 
@@ -129,11 +128,7 @@
     height: 100%;
   }
 
-  /* The loader is an arc of ink: in the accent, and thick enough to read at the size of a badge. */
-  .badge[data-ov-role='progress'] {
-    color: var(--ov-accent);
-  }
-
+  /* The loader's arc is thick enough to read at the size of a badge. */
   .badge[data-ov-role='progress'] path {
     stroke-width: 3;
   }

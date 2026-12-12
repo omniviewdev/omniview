@@ -1,0 +1,216 @@
+@layer ov.shell {
+  .modalBoundary {
+    display: contents;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(320px, 2fr) minmax(0, 3fr);
+    grid-template-rows: minmax(0, 1fr);
+    min-block-size: 0;
+    min-inline-size: 0;
+    border-block: 1px solid var(--ov-border-subtle);
+  }
+
+  .inspector, .preview {
+    min-inline-size: 0;
+    padding: var(--ov-spacing-12);
+    overflow: auto;
+  }
+
+  .inspector {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    border-inline-end: 1px solid var(--ov-border-subtle);
+  }
+
+  .preview {
+    background-color: var(--ov-bg-inline);
+  }
+
+  .preview > :first-child {
+    margin-block: 0 var(--ov-spacing-8);
+  }
+
+  .identity, .roles, .paletteFields, .paletteEntry, .paletteNew, .roleDetail, .contrast {
+    display: grid;
+    justify-items: stretch;
+    gap: var(--ov-spacing-6);
+    min-inline-size: 0;
+  }
+
+  .paletteFields, .roleDetail {
+    padding: var(--ov-spacing-8);
+  }
+
+  .paletteNew {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    border-block-start: 1px solid var(--ov-border-subtle);
+    padding-block-start: var(--ov-spacing-8);
+  }
+
+  .paletteNew > :last-child {
+    grid-column: 1 / -1;
+  }
+
+  .rolesList, .pairList {
+    display: grid;
+    gap: var(--ov-spacing-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .role {
+    display: grid;
+    grid-template-columns: var(--ov-spacing-16) minmax(0, 1fr) minmax(0, auto);
+    align-items: center;
+    gap: var(--ov-spacing-6);
+    inline-size: 100%;
+    min-block-size: var(--ov-row-target);
+    padding: var(--ov-spacing-4) var(--ov-spacing-6);
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: transparent;
+    color: var(--ov-fg);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .role:hover {
+    background-color: var(--ov-hover-row);
+  }
+
+  .role[aria-expanded='true'] {
+    background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none);
+  }
+
+  .role:focus-visible, .nativeColor:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .roleName {
+    font-family: var(--ov-font-code);
+    overflow-wrap: anywhere;
+  }
+
+  .marker, .note {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    overflow-wrap: anywhere;
+  }
+
+  .marker {
+    max-inline-size: 14ch;
+    text-align: end;
+  }
+
+  .marker [data-theme-editor-level='Warning'] {
+    color: var(--ov-warning-fg);
+  }
+
+  .marker [data-theme-editor-level='Error'], .marker [data-theme-editor-level='Invalid color'], .error {
+    color: var(--ov-error-fg);
+  }
+
+  :root:is([data-ov-theme-contrast='high'], [data-ov-theme^='high-contrast-']) .role[aria-expanded='true'] .marker,
+  :root:is([data-ov-theme-contrast='high'], [data-ov-theme^='high-contrast-']) .role[aria-expanded='true'] .marker [data-theme-editor-level] {
+    color: var(--ov-fg);
+  }
+
+  .note, .error {
+    margin: 0;
+  }
+
+  .swatch {
+    inline-size: var(--ov-spacing-16);
+    block-size: var(--ov-spacing-16);
+    overflow: hidden;
+    border: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-bg-window);
+    forced-color-adjust: none;
+  }
+
+  .colorField {
+    display: grid;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  .colorTools, .commands {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-6);
+  }
+
+  .nativeColor {
+    inline-size: var(--ov-control-height);
+    block-size: var(--ov-row-target);
+    padding: var(--ov-spacing-2);
+    border: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-inline);
+  }
+
+  .pair {
+    display: grid;
+    justify-items: start;
+    gap: var(--ov-spacing-2);
+    padding-block: var(--ov-spacing-4);
+    border-block-start: 1px solid var(--ov-border-subtle);
+    overflow-wrap: anywhere;
+  }
+
+  .footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
+  }
+
+  .messages {
+    flex: 1 1 200px;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .messages .error {
+    max-block-size: 5lh;
+    overflow: auto;
+    white-space: pre-line;
+  }
+
+  .commands {
+    justify-content: flex-end;
+    margin-inline-start: auto;
+  }
+
+  .waiting {
+    padding: var(--ov-spacing-12);
+  }
+
+  @media (max-width: 760px) {
+    .layout {
+      display: block;
+      overflow: auto;
+    }
+
+    .inspector, .preview {
+      overflow: visible;
+      border-inline-end: 0;
+    }
+
+    .preview {
+      border-block-start: 1px solid var(--ov-border-subtle);
+    }
+  }
+}

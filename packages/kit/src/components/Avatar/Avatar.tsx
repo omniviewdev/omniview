@@ -55,7 +55,7 @@ export type AvatarProps = Look & {
 } & AvatarFace &
   DataAttributes;
 
-/** The hues a name can take, in the order the mock picks them: blue (the link), purple, cyan (the teal) and gray (the muted text). */
+/** The data hues a name can take, in the order the mock picks them. */
 const TONES = ['blue', 'purple', 'cyan', 'gray'] as const satisfies readonly DataColor[];
 
 /** The hue of the data palette that each tone of the visual store draws in a box. The data palette has no pink: a pink tone draws purple. */

@@ -38,19 +38,19 @@
   /* The paints the artwork pins to a theme role: the chevron grey and the status colours (design 11 palette policy). A literal
      colour of the artwork is a presentation attribute; ink is currentColor. */
   .root path[data-ov-fill='success'] {
-    fill: var(--ov-icon-success);
+    fill: var(--ov-status-healthy);
   }
 
   .root path[data-ov-fill='error'] {
-    fill: var(--ov-icon-error);
+    fill: var(--ov-status-error);
   }
 
   .root path[data-ov-fill='info'] {
-    fill: var(--ov-icon-info);
+    fill: var(--ov-status-info);
   }
 
   .root path[data-ov-fill='warning'] {
-    fill: var(--ov-icon-warning);
+    fill: var(--ov-status-attention);
   }
 
   .root path[data-ov-fill='warning-mark'] {

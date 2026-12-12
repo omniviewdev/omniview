@@ -96,6 +96,7 @@ import * as tagListModule from '../components/TagList/TagList.examples';
 import * as textModule from '../components/Text/Text.examples';
 import * as textAreaModule from '../components/TextArea/TextArea.examples';
 import * as textInputModule from '../components/TextInput/TextInput.examples';
+import * as themeGalleryModule from '../components/ThemeGallery/ThemeGallery.examples';
 import * as timeAxisModule from '../components/TimeAxis/TimeAxis.examples';
 import * as timelineModule from '../components/Timeline/Timeline.examples';
 import * as toggleModule from '../components/Toggle/Toggle.examples';
@@ -202,6 +203,7 @@ export const partExamples = {
   Text: textModule,
   TextArea: textAreaModule,
   TextInput: textInputModule,
+  ThemeGallery: themeGalleryModule,
   TimeAxis: timeAxisModule,
   Timeline: timelineModule,
   Toggle: toggleModule,

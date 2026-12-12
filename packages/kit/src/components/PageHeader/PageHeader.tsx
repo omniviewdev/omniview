@@ -7,7 +7,7 @@ import type { KindTileTone } from '../KindTile';
 import { menuTrigger, useMenu, type MenuItem, type MenuSource } from '../Menu';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { StaleIndicator } from '../StaleIndicator';
-import { Status, type StatusRole } from '../Status';
+import { Status, type StatusRefinement, type StatusRole } from '../Status';
 import { laneMode } from './lane';
 import { isDisabled, overflowItems, withAdded, type OverflowEntry } from './overflow';
 import type { PageOperation } from './operation';
@@ -64,7 +64,7 @@ type PageHeaderProgressState = { readonly role: 'progress'; readonly queued?: bo
 type PageHeaderStaticState = { readonly role: Exclude<StatusRole, 'progress'> };
 
 /** The lifecycle state, first in the identity line: the platform's own word and the role that chooses its glyph (design 13 SR1). */
-export type PageHeaderState = { readonly label: string } & (PageHeaderProgressState | PageHeaderStaticState);
+export type PageHeaderState = { readonly label: string; readonly refinement?: StatusRefinement | undefined } & (PageHeaderProgressState | PageHeaderStaticState);
 
 /** A fact of the identity line: its text, optionally a glyph before it and a Copy button after it. */
 export type PageHeaderFact = {
@@ -325,11 +325,11 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
             {state === undefined ? null : (
               <span className={styles.state} data-ov-state-chip="">
                 {state.role === 'progress' ? (
-                  <Status role="progress" queued={state.queued}>
+                  <Status role="progress" queued={state.queued} refinement={state.refinement}>
                     {state.label}
                   </Status>
                 ) : (
-                  <Status role={state.role}>{state.label}</Status>
+                  <Status role={state.role} refinement={state.refinement}>{state.label}</Status>
                 )}
               </span>
             )}

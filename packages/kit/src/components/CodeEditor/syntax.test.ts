@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { THEME_DEFINITIONS } from '../../../tokens/themes.ts';
 import type { EditorSyntaxRole } from './editorState';
-import { isSyntaxRole, SYNTAX_ROLES, themeRulesOf, type SyntaxRule } from './syntax';
+import { isSyntaxRole, opaqueTokenColor, SYNTAX_ROLES, themeRulesOf, type SyntaxRule } from './syntax';
+
+it('preserves translucent syntax against the editor surface when Monaco discards alpha', () => {
+  expect(opaqueTokenColor('#FF000080', '#0000FF')).toBe('#80007f');
+  expect(opaqueTokenColor('#FF000000', '#0000FF')).toBe('#0000ff');
+  expect(opaqueTokenColor('#FF0000', '#0000FF')).toBe('#FF0000');
+});
 
 // A language names a role of the theme for each of its tokens, and the editor gives it the colour that the theme which is on holds for the role: in each of the nine themes, and again when the person changes theme.
 
@@ -73,6 +79,13 @@ describe('the colours of a language in the dark and in the light theme', () => {
     expect(rules).toHaveLength(EVERY_ROLE.length - 1);
   });
 
+  it('applies combined styles, clears an inherited style, and leaves an absent style to Monaco', () => {
+    const styles = { keyword: 'bold italic', comment: 'normal' };
+    const rules = themeRulesOf(EVERY_ROLE, colorsOf('void'), role => styles[role as keyof typeof styles] ?? '');
+    expect(rules.find(rule => rule.token === 'keyword.ov1')?.fontStyle).toBe('bold italic');
+    expect(rules.find(rule => rule.token === 'comment.ov1')?.fontStyle).toBe('');
+    expect(rules.find(rule => rule.token === 'number.ov1')).not.toHaveProperty('fontStyle');
+  });
   it('are rules for the tokens of the language and for no other', () => {
     expect(themeRulesOf([{ token: 'word.ov7', role: 'keyword' }], colorsOf('dark'))).toEqual([{ token: 'word.ov7', foreground: '#CF8E6D' }]);
     expect(themeRulesOf([], colorsOf('dark'))).toEqual([]);

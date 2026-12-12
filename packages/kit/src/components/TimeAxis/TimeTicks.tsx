@@ -46,7 +46,7 @@ export function TimeTicks({ zone = 'local', timeZone, ...rest }: TimeTicksProps)
       <path className={styles.tick} d={marks.minor} />
       <path className={styles.tickMajor} d={marks.major} />
       {plan.labels.map((label) => (
-        <text key={`${label.x}-${label.text}`} className={label.dim ? `${styles.text} ${styles.textDim}` : styles.text} x={label.x} y={geometry.labelBaseline} textAnchor="middle">
+        <text key={`${label.x}-${label.text}`} className={label.dim ? `${styles.tickText} ${styles.textDim}` : styles.tickText} x={label.x} y={geometry.labelBaseline} textAnchor="middle">
           {label.text}
         </text>
       ))}

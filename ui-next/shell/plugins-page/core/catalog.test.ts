@@ -1,5 +1,6 @@
+import { THEME_FAMILY_CONTRACT } from '@omniviewdev/kit/theme';
 import { describe, expect, it } from 'vitest';
-import { hasNewerPublication, recommendedRelease, releaseVerb } from './catalog';
+import { facetValues, hasNewerPublication, listEntry, recommendedRelease, releaseVerb } from './catalog';
 import { createPluginsModel } from './model';
 import { catalogEntry, harness, inventoryEntry, publishedRelease } from './testing';
 
@@ -7,6 +8,15 @@ function installedVersion(version: string) {
   const seed = [inventoryEntry('alpha', { metadata: { version } })];
   return createPluginsModel(harness(seed, { seed: () => seed }).deps).row('alpha');
 }
+
+it('lists only current-contract themes as supported in the marketplace', () => {
+  const entry = (contracts: readonly number[]) => listEntry('palette', undefined, catalogEntry('palette', {
+    theme_summary: { contracts, schemes: ['dark'], high_contrast: false },
+  }), 'marketplace');
+  expect(facetValues(entry([THEME_FAMILY_CONTRACT]), 'marketplace', 'themeContract')).toEqual(['Supported by this version']);
+  expect(facetValues(entry([2]), 'marketplace', 'themeContract')).toEqual(['Not supported by this version']);
+  expect(facetValues(entry([THEME_FAMILY_CONTRACT, 2]), 'marketplace', 'themeContract')).toEqual(['Not supported by this version']);
+});
 
 describe('choosing a published release', () => {
   it('prefers a compatible release on the effective feature channel, then falls back to a supported stable package', () => {

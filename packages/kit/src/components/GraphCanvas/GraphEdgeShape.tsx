@@ -5,9 +5,9 @@ import styles from './GraphShapes.module.css';
 
 export type GraphEdgeShapeProps = {
   readonly edge: GraphSceneEdge;
-  /** The line touches the selected node: it takes the accent. */
+  /** The line touches the selected node: it takes the graph's selection ink. */
   readonly selected?: boolean | undefined;
-  /** It is the selected connection: the accent, thicker. */
+  /** It is the selected connection: the graph's selection ink, thicker. */
   readonly picked?: boolean | undefined;
   /** The pointer is over it: thicker. */
   readonly hovered?: boolean | undefined;
@@ -46,7 +46,7 @@ function Edge({ edge, selected = false, picked = false, hovered = false, focused
 
 /**
  * One connection: a line from ring to ring with an arrowhead at its end, solid when it exists, dashed when it was removed, dotted when it was last seen before a gap, and dotted with no head when it is not shown
- * yet; thicker, in the colour of a comparison mark when it carries one; in the accent when it is the selected connection or touches the selected node. Drawn in the units of an svg scene. Its word is `GraphEdgeLabel`'s. Props
+ * yet; thicker, in the colour of a comparison mark when it carries one; in the selection ink when it is the selected connection or touches the selected node. Drawn in the units of an svg scene. Its word is `GraphEdgeLabel`'s. Props
  * are closed: no `className`, no `style`; `data-*` passes through.
  */
 export const GraphEdgeShape = memo(Edge);

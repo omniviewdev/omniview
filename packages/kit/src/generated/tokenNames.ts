@@ -127,8 +127,6 @@ export type ColorRole =
   | 'warning-control'
   | 'warning-control-inactive'
   | 'progress-track'
-  | 'chart-purple'
-  | 'chart-teal'
   | 'syntax-keyword'
   | 'syntax-string'
   | 'syntax-number'
@@ -159,7 +157,65 @@ export type ColorRole =
   | 'tint-red'
   | 'tint-purple'
   | 'tint-cyan'
-  | 'tint-gray';
+  | 'tint-gray'
+  | 'focus-ring'
+  | 'focus-ring-inner'
+  | 'terminal-bg'
+  | 'terminal-fg'
+  | 'terminal-cursor'
+  | 'terminal-cursor-accent'
+  | 'terminal-selection'
+  | 'terminal-selection-inactive'
+  | 'ansi-black'
+  | 'ansi-red'
+  | 'ansi-green'
+  | 'ansi-yellow'
+  | 'ansi-blue'
+  | 'ansi-magenta'
+  | 'ansi-cyan'
+  | 'ansi-white'
+  | 'ansi-bright-black'
+  | 'ansi-bright-red'
+  | 'ansi-bright-green'
+  | 'ansi-bright-yellow'
+  | 'ansi-bright-blue'
+  | 'ansi-bright-magenta'
+  | 'ansi-bright-cyan'
+  | 'ansi-bright-white'
+  | 'status-healthy'
+  | 'status-healthy-tint'
+  | 'status-running'
+  | 'status-running-tint'
+  | 'status-progress'
+  | 'status-progress-tint'
+  | 'status-attention'
+  | 'status-attention-tint'
+  | 'status-error'
+  | 'status-error-tint'
+  | 'status-stopped'
+  | 'status-stopped-tint'
+  | 'status-info'
+  | 'status-info-tint'
+  | 'data-blue'
+  | 'data-green'
+  | 'data-amber'
+  | 'data-red'
+  | 'data-purple'
+  | 'data-cyan'
+  | 'data-gray'
+  | 'chart-grid'
+  | 'chart-axis'
+  | 'graph-canvas'
+  | 'graph-canvas-past'
+  | 'graph-edge'
+  | 'graph-edge-weak'
+  | 'graph-ring'
+  | 'graph-selected'
+  | 'diff-added-bg'
+  | 'diff-removed-bg'
+  | 'diff-added-fg'
+  | 'diff-removed-fg'
+  | 'shadow-color';
 export const COLOR_ROLES = [
   'bg-window',
   'bg-island',
@@ -213,8 +269,6 @@ export const COLOR_ROLES = [
   'warning-control',
   'warning-control-inactive',
   'progress-track',
-  'chart-purple',
-  'chart-teal',
   'syntax-keyword',
   'syntax-string',
   'syntax-number',
@@ -246,6 +300,64 @@ export const COLOR_ROLES = [
   'tint-purple',
   'tint-cyan',
   'tint-gray',
+  'focus-ring',
+  'focus-ring-inner',
+  'terminal-bg',
+  'terminal-fg',
+  'terminal-cursor',
+  'terminal-cursor-accent',
+  'terminal-selection',
+  'terminal-selection-inactive',
+  'ansi-black',
+  'ansi-red',
+  'ansi-green',
+  'ansi-yellow',
+  'ansi-blue',
+  'ansi-magenta',
+  'ansi-cyan',
+  'ansi-white',
+  'ansi-bright-black',
+  'ansi-bright-red',
+  'ansi-bright-green',
+  'ansi-bright-yellow',
+  'ansi-bright-blue',
+  'ansi-bright-magenta',
+  'ansi-bright-cyan',
+  'ansi-bright-white',
+  'status-healthy',
+  'status-healthy-tint',
+  'status-running',
+  'status-running-tint',
+  'status-progress',
+  'status-progress-tint',
+  'status-attention',
+  'status-attention-tint',
+  'status-error',
+  'status-error-tint',
+  'status-stopped',
+  'status-stopped-tint',
+  'status-info',
+  'status-info-tint',
+  'data-blue',
+  'data-green',
+  'data-amber',
+  'data-red',
+  'data-purple',
+  'data-cyan',
+  'data-gray',
+  'chart-grid',
+  'chart-axis',
+  'graph-canvas',
+  'graph-canvas-past',
+  'graph-edge',
+  'graph-edge-weak',
+  'graph-ring',
+  'graph-selected',
+  'diff-added-bg',
+  'diff-removed-bg',
+  'diff-added-fg',
+  'diff-removed-fg',
+  'shadow-color',
 ] as const satisfies readonly ColorRole[];
 
 export type TokenName =
@@ -334,8 +446,6 @@ export type TokenName =
   | '--ov-warning-control'
   | '--ov-warning-control-inactive'
   | '--ov-progress-track'
-  | '--ov-chart-purple'
-  | '--ov-chart-teal'
   | '--ov-syntax-keyword'
   | '--ov-syntax-string'
   | '--ov-syntax-number'
@@ -367,6 +477,64 @@ export type TokenName =
   | '--ov-tint-purple'
   | '--ov-tint-cyan'
   | '--ov-tint-gray'
+  | '--ov-focus-ring'
+  | '--ov-focus-ring-inner'
+  | '--ov-terminal-bg'
+  | '--ov-terminal-fg'
+  | '--ov-terminal-cursor'
+  | '--ov-terminal-cursor-accent'
+  | '--ov-terminal-selection'
+  | '--ov-terminal-selection-inactive'
+  | '--ov-ansi-black'
+  | '--ov-ansi-red'
+  | '--ov-ansi-green'
+  | '--ov-ansi-yellow'
+  | '--ov-ansi-blue'
+  | '--ov-ansi-magenta'
+  | '--ov-ansi-cyan'
+  | '--ov-ansi-white'
+  | '--ov-ansi-bright-black'
+  | '--ov-ansi-bright-red'
+  | '--ov-ansi-bright-green'
+  | '--ov-ansi-bright-yellow'
+  | '--ov-ansi-bright-blue'
+  | '--ov-ansi-bright-magenta'
+  | '--ov-ansi-bright-cyan'
+  | '--ov-ansi-bright-white'
+  | '--ov-status-healthy'
+  | '--ov-status-healthy-tint'
+  | '--ov-status-running'
+  | '--ov-status-running-tint'
+  | '--ov-status-progress'
+  | '--ov-status-progress-tint'
+  | '--ov-status-attention'
+  | '--ov-status-attention-tint'
+  | '--ov-status-error'
+  | '--ov-status-error-tint'
+  | '--ov-status-stopped'
+  | '--ov-status-stopped-tint'
+  | '--ov-status-info'
+  | '--ov-status-info-tint'
+  | '--ov-data-blue'
+  | '--ov-data-green'
+  | '--ov-data-amber'
+  | '--ov-data-red'
+  | '--ov-data-purple'
+  | '--ov-data-cyan'
+  | '--ov-data-gray'
+  | '--ov-chart-grid'
+  | '--ov-chart-axis'
+  | '--ov-graph-canvas'
+  | '--ov-graph-canvas-past'
+  | '--ov-graph-edge'
+  | '--ov-graph-edge-weak'
+  | '--ov-graph-ring'
+  | '--ov-graph-selected'
+  | '--ov-diff-added-bg'
+  | '--ov-diff-removed-bg'
+  | '--ov-diff-added-fg'
+  | '--ov-diff-removed-fg'
+  | '--ov-shadow-color'
   | '--ov-surface-backdrop'
   | '--ov-surface-chrome'
   | '--ov-surface-content'
@@ -459,8 +627,6 @@ export const TOKEN_NAMES = [
   '--ov-warning-control',
   '--ov-warning-control-inactive',
   '--ov-progress-track',
-  '--ov-chart-purple',
-  '--ov-chart-teal',
   '--ov-syntax-keyword',
   '--ov-syntax-string',
   '--ov-syntax-number',
@@ -492,6 +658,64 @@ export const TOKEN_NAMES = [
   '--ov-tint-purple',
   '--ov-tint-cyan',
   '--ov-tint-gray',
+  '--ov-focus-ring',
+  '--ov-focus-ring-inner',
+  '--ov-terminal-bg',
+  '--ov-terminal-fg',
+  '--ov-terminal-cursor',
+  '--ov-terminal-cursor-accent',
+  '--ov-terminal-selection',
+  '--ov-terminal-selection-inactive',
+  '--ov-ansi-black',
+  '--ov-ansi-red',
+  '--ov-ansi-green',
+  '--ov-ansi-yellow',
+  '--ov-ansi-blue',
+  '--ov-ansi-magenta',
+  '--ov-ansi-cyan',
+  '--ov-ansi-white',
+  '--ov-ansi-bright-black',
+  '--ov-ansi-bright-red',
+  '--ov-ansi-bright-green',
+  '--ov-ansi-bright-yellow',
+  '--ov-ansi-bright-blue',
+  '--ov-ansi-bright-magenta',
+  '--ov-ansi-bright-cyan',
+  '--ov-ansi-bright-white',
+  '--ov-status-healthy',
+  '--ov-status-healthy-tint',
+  '--ov-status-running',
+  '--ov-status-running-tint',
+  '--ov-status-progress',
+  '--ov-status-progress-tint',
+  '--ov-status-attention',
+  '--ov-status-attention-tint',
+  '--ov-status-error',
+  '--ov-status-error-tint',
+  '--ov-status-stopped',
+  '--ov-status-stopped-tint',
+  '--ov-status-info',
+  '--ov-status-info-tint',
+  '--ov-data-blue',
+  '--ov-data-green',
+  '--ov-data-amber',
+  '--ov-data-red',
+  '--ov-data-purple',
+  '--ov-data-cyan',
+  '--ov-data-gray',
+  '--ov-chart-grid',
+  '--ov-chart-axis',
+  '--ov-graph-canvas',
+  '--ov-graph-canvas-past',
+  '--ov-graph-edge',
+  '--ov-graph-edge-weak',
+  '--ov-graph-ring',
+  '--ov-graph-selected',
+  '--ov-diff-added-bg',
+  '--ov-diff-removed-bg',
+  '--ov-diff-added-fg',
+  '--ov-diff-removed-fg',
+  '--ov-shadow-color',
   '--ov-surface-backdrop',
   '--ov-surface-chrome',
   '--ov-surface-content',

@@ -56,7 +56,7 @@
     cursor: pointer;
   }
 
-  .label[data-ov-locked='true'] {
+  .label:has(> input[aria-disabled='true']) {
     color: var(--ov-fg-disabled);
     cursor: default;
   }

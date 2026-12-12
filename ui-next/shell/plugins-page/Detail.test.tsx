@@ -431,9 +431,9 @@ describe('the details card', () => {
   it('has a row for each fact the plugin has, and none for what it lacks', async () => {
     await open([inventoryEntry('alpha', { metadata: { license: '', category: '', author: null, capabilities: ['ui', 'resource', 'exec', 'networker', 'log', 'metric', 'settings', 'tools', 'odd'] } })]);
 
-    expect(rowLabels()).toEqual(['Version', 'Source', 'Provides']);
-    const provides = document.querySelectorAll('[data-pl-part="card-row"] dd')[2];
-    expect(provides?.textContent).toBe('Pages, Resources, Shell access, Port forwarding, Logs, Metrics, Settings, Tools, Odd');
+    expect(rowLabels()).toEqual(['Version', 'Signature', 'Source', 'Provides']);
+    expect(part('card')).toHaveTextContent('Not recorded for this installation');
+    expect(part('card')).toHaveTextContent('Pages, Resources, Shell access, Port forwarding, Logs, Metrics, Settings, Tools, Odd');
   });
 
   it('says where the plugin came from', async () => {
@@ -441,9 +441,26 @@ describe('the details card', () => {
     expect(part('card')).toHaveTextContent('Built into Omniview');
   });
 
-  it('says a development link is linked from a source folder', async () => {
+  it('labels an archive opened from a file unsigned, regardless of its declared author', async () => {
+    await open([inventoryEntry('alpha', { archiveProvenance: { kind: 'local' }, metadata: { author: { name: 'Verified Publisher' } } })]);
+    expect(part('card')).toHaveTextContent('Unsigned (local)');
+    expect(part('card')).toHaveTextContent('Local archive');
+    expect(part('card')).not.toHaveTextContent('Verified registry signature');
+  });
+
+  it('shows the registry which verified the installed archive without looking up its current listing', async () => {
+    await open([inventoryEntry('alpha', { archiveProvenance: {
+      kind: 'registry', registryID: 'team', registryName: 'Design team', registryURL: 'https://themes.example', verifiedSHA256: 'a'.repeat(64),
+    } })]);
+    expect(part('card')).toHaveTextContent('Verified registry signature');
+    expect(part('card')).toHaveTextContent('Design team · https://themes.example');
+    expect(part('card')).not.toHaveTextContent('Unsigned');
+  });
+
+  it('labels a development link unsigned and names its source', async () => {
     await open([inventoryEntry('alpha', { devMode: true })]);
-    expect(Array.from(document.querySelectorAll('[data-pl-part="card-row"] dd'), (value) => value.textContent)).toContain('Linked from a source folder');
+    expect(part('card')).toHaveTextContent('Unsigned (local)');
+    expect(part('card')).toHaveTextContent('Linked from a source folder');
   });
 
   it('keeps the installed date, channel and requirements together, with the repository link in the header', async () => {
@@ -451,7 +468,7 @@ describe('the details card', () => {
       releaseChannel: 'beta', installedAt: '2026-11-02T12:00:00Z', metadata: { repository: 'example.test/repo', website: 'https://example.test', dependencies: ['other >= 1.0.0'] },
     })]);
 
-    expect(rowLabels()).toEqual(['Version', 'Requires', 'Source', 'Installed', 'Channel', 'Provides', 'Website']);
+    expect(rowLabels()).toEqual(['Version', 'Signature', 'Requires', 'Source', 'Installed', 'Channel', 'Provides', 'Website']);
     expect(part('card')).toHaveTextContent('Nov 2, 2026');
     expect(part('card')).toHaveTextContent('other >= 1.0.0');
     expect(screen.getByRole('link', { name: 'Repository' })).toHaveAttribute('href', 'https://example.test/repo');

@@ -1,6 +1,15 @@
 import type { Guide } from './catalog.ts';
 
 export const entries = {
+  ThemeGallery: {
+    category: 'Editors',
+    summary: 'Preview a theme across a small workspace, including text, tools, resource states and command surfaces.',
+    guidance: [
+      'Pass a complete palette from the theme catalog or compiler. A draft can be previewed before its contrast checks pass.',
+      'Give adjacent previews distinct labels. Each gallery paints only its own region, without changing the installed theme.',
+      'Select a resource, switch the graph to the past, or focus a validation field to inspect interaction states.',
+    ],
+  },
   CodeEditor: {
     category: 'Editors',
     summary: 'Read and edit YAML, JSON, plain text or a language of your own with keyboard navigation, optional local schema assistance, completion from what the caller has in memory and the caller’s own problem markers.',

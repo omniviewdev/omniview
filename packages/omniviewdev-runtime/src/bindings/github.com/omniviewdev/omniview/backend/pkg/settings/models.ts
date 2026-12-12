@@ -58,6 +58,9 @@ export class AppearancePreferences {
     "menuOpacity": number;
     "sheetOpacity": number;
     "theme": string;
+    "themeMode": string;
+    "themeDark": string;
+    "themeLight": string;
     "density": string;
     "textSize": string;
     "motion": string;
@@ -85,6 +88,15 @@ export class AppearancePreferences {
         }
         if (!("theme" in $$source)) {
             this["theme"] = "";
+        }
+        if (!("themeMode" in $$source)) {
+            this["themeMode"] = "";
+        }
+        if (!("themeDark" in $$source)) {
+            this["themeDark"] = "";
+        }
+        if (!("themeLight" in $$source)) {
+            this["themeLight"] = "";
         }
         if (!("density" in $$source)) {
             this["density"] = "";
@@ -332,6 +344,48 @@ export class Snapshot {
             $$parsedSource["stored"] = $$createField2_0($$parsedSource["stored"]);
         }
         return new Snapshot($$parsedSource as Partial<Snapshot>);
+    }
+}
+
+/**
+ * ThemeSelection identifies a window's committed slot and the media conditions
+ * under which it resolved that slot. Fixed selections have an empty scheme.
+ * Epoch and generation order reports from a single window, not its peers.
+ */
+export class ThemeSelection {
+    "id": string;
+    "scheme": string;
+    "highContrast": boolean;
+    "epoch": number;
+    "generation": number;
+
+    /** Creates a new ThemeSelection instance. */
+    constructor($$source: Partial<ThemeSelection> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("scheme" in $$source)) {
+            this["scheme"] = "";
+        }
+        if (!("highContrast" in $$source)) {
+            this["highContrast"] = false;
+        }
+        if (!("epoch" in $$source)) {
+            this["epoch"] = 0;
+        }
+        if (!("generation" in $$source)) {
+            this["generation"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ThemeSelection instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ThemeSelection {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ThemeSelection($$parsedSource as Partial<ThemeSelection>);
     }
 }
 

@@ -245,7 +245,7 @@ describe('the StaleIndicator stylesheet', () => {
   });
 
   it('shows the keyboard focus the way every control does', () => {
-    expect(rule('.root:focus-visible')).toMatchObject({ outline: '2px solid var(--ov-accent)', 'outline-offset': '2px' });
+    expect(rule('.root:focus-visible')).toMatchObject({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '2px' });
   });
 
   it('uses only tokens for colour and size, and no hex colour', () => {

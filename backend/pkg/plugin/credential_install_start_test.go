@@ -455,8 +455,9 @@ func TestEveryStateOfAnInstalledPluginKeepsItsCredentialsAcrossAFailedAndASucces
 		{"running", func(*rollbackHost) {}, false, true},
 		{"running, after the host started again", func(h *rollbackHost) { h.restart() }, false, true},
 		{"disabled", func(h *rollbackHost) {
-			_, err := h.pm.SetPluginEnabled(credentialPluginID, false)
+			info, err := h.pm.SetPluginEnabled(credentialPluginID, false)
 			require.NoError(h.t, err)
+			require.False(h.t, info.Enabled)
 		}, false, false},
 		{"failed: its binary is gone when the host starts", func(h *rollbackHost) {
 			require.NoError(h.t, h.pm.pluginsRoot.Remove(filepath.Join(credentialPluginID, "bin", plugintypes.BinaryName())))
@@ -482,20 +483,39 @@ func TestEveryStateOfAnInstalledPluginKeepsItsCredentialsAcrossAFailedAndASucces
 			id := h.mustEnter("secret-" + rollbackSentinel)
 			row.arrange(h)
 
+			original, installed := h.listed()
+			disabled := !row.refused && installed && !original.Enabled
 			h.pm.managers[rollbackProbe] = refusesToStart()
+			if disabled {
+				// The disabled candidate still commits its files and inventory, but never starts.
+				h.failCommit()
+			}
 			_, err = h.pm.InstallPluginFromPath(h.archive("1.1.0"))
-			require.Error(t, err, "the update fails")
+			if disabled {
+				h.fixCommit()
+				require.ErrorContains(t, err, "Failed to persist plugin state")
+			} else {
+				require.Error(t, err, "the update fails")
+			}
 			h.requireKeeps(id)
 			if row.refused {
 				return
 			}
-			_, listed := h.listed()
+			restored, listed := h.listed()
 			require.True(t, listed, "the plugin is still installed")
+			require.Equal(t, "1.0.0", restored.Metadata.Version)
+			require.Equal(t, row.served, restored.Enabled)
 
-			delete(h.pm.managers, rollbackProbe)
+			if !disabled {
+				delete(h.pm.managers, rollbackProbe)
+			}
 			_, err = h.pm.InstallPluginFromPath(h.archive("1.2.0"))
 			require.NoError(t, err, "the update that succeeds")
 			h.requireKeeps(id)
+			updated, listed := h.listed()
+			require.True(t, listed)
+			require.Equal(t, "1.2.0", updated.Metadata.Version)
+			require.Equal(t, row.served, updated.Enabled)
 			if row.served {
 				h.requireServed(id)
 			}

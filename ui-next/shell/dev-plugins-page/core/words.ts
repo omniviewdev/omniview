@@ -94,7 +94,7 @@ export function durationOf(ms: number): string {
 export const OUTPUT_LABEL = (name: string): string => `${name} output`;
 
 /** The tools the host's problems come from, in the words a row shows them: the host names them by the tool, and a tool it has no word for is shown as it came. */
-export const TOOL_WORDS: Readonly<Record<string, string>> = Object.freeze({ 'go-build': 'Go build', vite: 'Vite' });
+export const TOOL_WORDS: Readonly<Record<string, string>> = Object.freeze({ 'go-build': 'Go build', vite: 'Vite', theme: 'Theme' });
 export const toolWord = (tool: string): string => TOOL_WORDS[tool] ?? tool;
 
 /** The label of the list of a plugin's problems. */

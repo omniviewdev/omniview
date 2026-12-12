@@ -9,7 +9,7 @@ import styles from './GraphShapes.module.css';
 export type GraphNodeShapeProps = {
   /** The node, as the scene holds it. It is drawn at `node.x`, `node.y` of the svg it is in. */
   readonly node: GraphSceneNode;
-  /** The accent halo: it is the selected node. */
+  /** The selection halo: it is the selected node. */
   readonly selected?: boolean | undefined;
   /** The ring of the keyboard focus. */
   readonly focused?: boolean | undefined;
@@ -175,7 +175,7 @@ function Shape({ node, selected = false, focused = false, hovered = false, showL
 
 /**
  * One node, in the units of an svg scene: a body in the tint of its kind with a ring in the kind's hue and its glyph (or its resolved picture) inside; the centre's double ring; the selection's
- * accent halo; the keyboard focus ring; a comparison mark's ring and its sign in the corner; the clock, minus or question mark of a node last seen, removed or not observed; its label and second line; and the "+N" pill of
+ * halo; the keyboard focus ring; a comparison mark's ring and its sign in the corner; the clock, minus or question mark of a node last seen, removed or not observed; its label and second line; and the "+N" pill of
  * what is left out. The state is a ring style (solid, dashed, hatched, dotted), a badge and, in the list and the screen reader, a word: never a colour alone. It takes no pointer: the canvas tests by geometry. Props are closed:
  * no `className`, no `style`; `data-*` passes through to the node's group.
  */

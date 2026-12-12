@@ -193,13 +193,16 @@ export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error';
  */
 export type LogTimestamps = 'local' | 'utc';
 
-/** The closed set of hues a coloured span may take: the mock's own (`.plog__a[data-hue]`), each a token of the theme. */
+/** The categorical palette for log sources. */
 export type LogHue = 'red' | 'green' | 'amber' | 'blue' | 'purple' | 'cyan' | 'gray';
+
+/** ANSI text uses a separate palette, with distinct colors for the bright codes. */
+export type AnsiHue = LogHue | `bright-${Exclude<LogHue, 'gray'>}`;
 
 /** A run of a line's text with one paint: the colour an ANSI escape gave it, and whether it is bold. */
 export type PaintedRun = {
   readonly text: string;
-  readonly hue?: LogHue | undefined;
+  readonly hue?: AnsiHue | undefined;
   readonly bold?: boolean | undefined;
 };
 

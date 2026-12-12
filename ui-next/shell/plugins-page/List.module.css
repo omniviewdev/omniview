@@ -30,6 +30,13 @@
     justify-content: center;
   }
 
+  .registryPicker {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: var(--ov-spacing-8);
+  }
+
   .head [data-pl-filtered] {
     position: relative;
   }

@@ -1,6 +1,8 @@
 package types
 
 import (
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -10,15 +12,31 @@ import (
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
+// ArchiveProvenance is an install receipt issued by the host, never by plugin.yaml.
+// A zero receipt means that the origin of this installation was not recorded.
+type ArchiveProvenance struct {
+	Kind           string `json:"kind"`
+	RegistryID     string `json:"registryID,omitempty"`
+	RegistryName   string `json:"registryName,omitempty"`
+	RegistryURL    string `json:"registryURL,omitempty"`
+	VerifiedSHA256 string `json:"verifiedSHA256,omitempty"`
+}
+
+const (
+	ArchiveLocal    = "local"
+	ArchiveRegistry = "registry"
+)
+
 // PluginInfo is the host-owned, frontend-safe plugin inventory descriptor.
 type PluginInfo struct {
 	sdktypes.PluginInfo
-	Origin            string    `json:"origin"`
-	FrontendModule    string    `json:"frontendModule"`
-	ReleaseChannel    string    `json:"releaseChannel"`
-	Revision          string    `json:"revision"`
-	InstalledAt       time.Time `json:"installedAt,omitzero"`
-	DeclarationsKnown bool      `json:"declarationsKnown"`
+	Origin            string            `json:"origin"`
+	FrontendModule    string            `json:"frontendModule"`
+	ReleaseChannel    string            `json:"releaseChannel"`
+	Revision          string            `json:"revision"`
+	InstalledAt       time.Time         `json:"installedAt,omitzero"`
+	ArchiveProvenance ArchiveProvenance `json:"archiveProvenance,omitzero"`
+	DeclarationsKnown bool              `json:"declarationsKnown"`
 	// IconURL is where the host serves the plugin's own icon, an address on the window's origin: the image the manifest names in `icon_url` (a path in
 	// the package), read from the installed package or from the source of a development link, whether or not the plugin runs. Empty: it declares none,
 	// or its file cannot serve as one. It is made by the inventory reads (ListPlugins, GetPlugin) and by no other call that returns a PluginInfo.
@@ -49,16 +67,17 @@ type ExtensionSource struct {
 // It holds both persisted configuration and runtime-only fields.
 type PluginRecord struct {
 	// Persisted fields.
-	ID             string                `json:"id"`
-	Phase          lifecycle.PluginPhase `json:"phase"`
-	Metadata       config.PluginMeta     `json:"metadata"`
-	Enabled        bool                  `json:"enabled"`
-	DevMode        bool                  `json:"devMode"`
-	DevPath        string                `json:"devPath,omitempty"`
-	LastError      string                `json:"lastError,omitempty"`
-	ErrorCount     int                   `json:"errorCount"`
-	InstalledAt    time.Time             `json:"archiveInstalledAt,omitzero"`
-	ReleaseChannel string                `json:"releaseChannel,omitempty"`
+	ID                string                `json:"id"`
+	Phase             lifecycle.PluginPhase `json:"phase"`
+	Metadata          config.PluginMeta     `json:"metadata"`
+	Enabled           bool                  `json:"enabled"`
+	DevMode           bool                  `json:"devMode"`
+	DevPath           string                `json:"devPath,omitempty"`
+	LastError         string                `json:"lastError,omitempty"`
+	ErrorCount        int                   `json:"errorCount"`
+	InstalledAt       time.Time             `json:"archiveInstalledAt,omitzero"`
+	ReleaseChannel    string                `json:"releaseChannel,omitempty"`
+	ArchiveProvenance ArchiveProvenance     `json:"archiveProvenance,omitzero"`
 
 	// Runtime-only fields (not persisted).
 	Origin          string                        `json:"-"`
@@ -84,7 +103,7 @@ func (r *PluginRecord) ToInfo() PluginInfo {
 	}
 	info := PluginInfo{
 		Origin: origin, FrontendModule: r.FrontendModule, ReleaseChannel: r.ReleaseChannel,
-		Revision: r.Revision, InstalledAt: r.InstalledAt, DeclarationsKnown: r.Metadata.Capabilities != nil,
+		Revision: r.Revision, InstalledAt: r.InstalledAt, ArchiveProvenance: r.ArchiveProvenance, DeclarationsKnown: r.Metadata.Capabilities != nil,
 		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, PluginInfo: sdktypes.PluginInfo{
 			ID:           r.ID,
 			Metadata:     r.Metadata,
@@ -96,11 +115,25 @@ func (r *PluginRecord) ToInfo() PluginInfo {
 			LastError:    r.LastError,
 		},
 	}
+	CloneThemeDeclarations(&info.Metadata)
 	if r.Incompatible != nil {
 		facts := *r.Incompatible
 		info.Incompatible = &facts
 	}
 	return info
+}
+
+// CloneThemeDeclarations detaches mutable SDK theme metadata from its source.
+func CloneThemeDeclarations(meta *config.PluginMeta) {
+	meta.Roles = slices.Clone(meta.Roles)
+	for i := range meta.Roles {
+		meta.Roles[i].Default = maps.Clone(meta.Roles[i].Default)
+	}
+	if meta.Themes != nil {
+		themes := *meta.Themes
+		themes.Families = slices.Clone(themes.Families)
+		meta.Themes = &themes
+	}
 }
 
 // NewPluginRecord creates a record with a state machine, not an installation.
@@ -127,30 +160,32 @@ func NewPluginRecord(id string, meta config.PluginMeta, initialPhase lifecycle.P
 // Archive transactions record archiveInstalledAt. Legacy installedAt values
 // were last-load timestamps and must not be presented as installation dates.
 type PluginStateRecord struct {
-	ID             string                `json:"id"`
-	Phase          lifecycle.PluginPhase `json:"phase"`
-	Metadata       config.PluginMeta     `json:"metadata"`
-	Enabled        bool                  `json:"enabled"`
-	DevMode        bool                  `json:"devMode"`
-	DevPath        string                `json:"devPath,omitempty"`
-	LastError      string                `json:"lastError,omitempty"`
-	ErrorCount     int                   `json:"errorCount"`
-	InstalledAt    time.Time             `json:"archiveInstalledAt,omitzero"`
-	ReleaseChannel string                `json:"releaseChannel,omitempty"`
+	ID                string                `json:"id"`
+	Phase             lifecycle.PluginPhase `json:"phase"`
+	Metadata          config.PluginMeta     `json:"metadata"`
+	Enabled           bool                  `json:"enabled"`
+	DevMode           bool                  `json:"devMode"`
+	DevPath           string                `json:"devPath,omitempty"`
+	LastError         string                `json:"lastError,omitempty"`
+	ErrorCount        int                   `json:"errorCount"`
+	InstalledAt       time.Time             `json:"archiveInstalledAt,omitzero"`
+	ReleaseChannel    string                `json:"releaseChannel,omitempty"`
+	ArchiveProvenance ArchiveProvenance     `json:"archiveProvenance,omitzero"`
 }
 
 // ToStateRecord converts a PluginRecord to its persistable form.
 func (r *PluginRecord) ToStateRecord() PluginStateRecord {
 	return PluginStateRecord{
-		ID:             r.ID,
-		Phase:          r.Phase,
-		Metadata:       r.Metadata,
-		Enabled:        r.Enabled,
-		DevMode:        r.DevMode,
-		DevPath:        r.DevPath,
-		LastError:      r.LastError,
-		ErrorCount:     r.ErrorCount,
-		InstalledAt:    r.InstalledAt,
-		ReleaseChannel: r.ReleaseChannel,
+		ID:                r.ID,
+		Phase:             r.Phase,
+		Metadata:          r.Metadata,
+		Enabled:           r.Enabled,
+		DevMode:           r.DevMode,
+		DevPath:           r.DevPath,
+		LastError:         r.LastError,
+		ErrorCount:        r.ErrorCount,
+		InstalledAt:       r.InstalledAt,
+		ReleaseChannel:    r.ReleaseChannel,
+		ArchiveProvenance: r.ArchiveProvenance,
 	}
 }

@@ -1,0 +1,411 @@
+@layer ov.components {
+  .root {
+    display: grid;
+    gap: var(--ov-spacing-12);
+    min-width: 0;
+    padding: var(--ov-spacing-12);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-island);
+    background-color: var(--ov-surface-chrome);
+    color: var(--ov-fg);
+  }
+
+  .workspace {
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--ov-border-raised);
+    border-radius: var(--ov-radius-island);
+    background-color: var(--ov-surface-content);
+  }
+
+  .chrome {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--ov-spacing-12);
+    padding: 0 var(--ov-spacing-8);
+    border-bottom: 1px solid var(--ov-border-subtle);
+    background-color: var(--ov-surface-chrome);
+  }
+
+  /* Workspace tabs have a framed resting face; the toolbar tab's own hover and focus remain interactive. */
+  .chrome [role='tab'][aria-selected='false']:not(:hover) {
+    border-color: var(--ov-tab-inactive-border);
+    background-color: var(--ov-tab-inactive-bg);
+  }
+
+  .chrome [role='tab'][aria-selected='true'] > svg {
+    color: var(--ov-icon-active);
+  }
+
+  .identity,
+  .resource,
+  .status,
+  .sources > li,
+  .tooltip > strong {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+  }
+
+  .identity {
+    font-weight: 600;
+  }
+
+  .resource {
+    white-space: nowrap;
+  }
+
+  .status {
+    padding: var(--ov-spacing-2) var(--ov-spacing-6);
+    border-radius: var(--ov-radius-control);
+    white-space: nowrap;
+  }
+
+  .workspaceGrid,
+  .grid,
+  .overlays {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(17rem, 30%)), 1fr));
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  .workspaceGrid {
+    padding: var(--ov-spacing-8);
+  }
+
+  .tile {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-island);
+    background-color: var(--ov-surface-content);
+  }
+
+  .heading {
+    margin: 0;
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+    border-bottom: 1px solid var(--ov-border-subtle);
+    font-size: var(--ov-fs-13);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+  }
+
+  .detail,
+  .fields,
+  .chart {
+    display: grid;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-12);
+  }
+
+  .sources,
+  .checks {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12ch), 1fr));
+    gap: var(--ov-spacing-6);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .checks {
+    grid-template-columns: 1fr;
+  }
+
+  .checks > li {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: var(--ov-spacing-6);
+    align-items: center;
+  }
+
+  .progressLabel {
+    color: var(--ov-fg-secondary);
+  }
+
+  .editor,
+  .terminal {
+    flex: 1;
+    margin: 0;
+    padding: var(--ov-spacing-12);
+    border-radius: 0 0 var(--ov-radius-island) var(--ov-radius-island);
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-18);
+    overflow-wrap: anywhere;
+  }
+
+  .editor {
+    background-color: var(--ov-bg-editor);
+    color: var(--ov-fg-editor);
+    white-space: pre-wrap;
+  }
+
+  .editor code,
+  .terminal code {
+    font-family: inherit;
+  }
+
+  .codeLine {
+    display: grid;
+    grid-template-columns: var(--ov-spacing-16) minmax(0, 1fr);
+    gap: var(--ov-spacing-8);
+  }
+
+  .lineNumber {
+    color: var(--ov-fg-muted);
+    text-align: end;
+  }
+
+  .ink {
+    --_ink: currentcolor;
+
+    color: var(--_ink);
+  }
+
+  .ink[data-bold] {
+    font-weight: 600;
+  }
+
+  .ink[data-italic] {
+    font-style: italic;
+  }
+
+  .ink[data-underline] {
+    text-decoration: underline;
+  }
+
+  .terminal {
+    background-color: var(--ov-terminal-bg);
+    color: var(--ov-terminal-fg);
+  }
+
+  .ansi {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14ch), 1fr));
+    gap: var(--ov-spacing-2) var(--ov-spacing-4);
+    margin: var(--ov-spacing-8) 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .cursor {
+    background-color: var(--ov-terminal-cursor);
+    color: var(--ov-terminal-cursor-accent);
+  }
+
+  .terminalSelected {
+    background-color: var(--ov-terminal-selection);
+  }
+
+  .terminalInactive {
+    background-color: var(--ov-terminal-selection-inactive);
+  }
+
+  .chart > svg {
+    display: block;
+    width: 100%;
+  }
+
+  .chartGrid {
+    fill: none;
+    stroke: var(--ov-chart-grid);
+  }
+
+  .chartAxis {
+    fill: none;
+    stroke: var(--ov-chart-axis);
+  }
+
+  .barValue {
+    fill: var(--ov-fg-on-data);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+  }
+
+  .chartLegend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-4) var(--ov-spacing-8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .chartLegend > li {
+    --_tint: transparent;
+    --_hue: currentcolor;
+
+    padding: var(--ov-spacing-2) var(--ov-spacing-6);
+    border-inline-start: var(--ov-spacing-4) solid var(--_hue);
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--_tint);
+    font-size: var(--ov-fs-12);
+  }
+
+  .patch {
+    margin: var(--ov-spacing-8) var(--ov-spacing-8) 0;
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-18);
+  }
+
+  .patch code {
+    font-family: inherit;
+  }
+
+  .patch ins,
+  .patch del {
+    display: block;
+    padding: var(--ov-spacing-2) var(--ov-spacing-8);
+    text-decoration: none;
+  }
+
+  .patch ins {
+    background-color: var(--ov-diff-added-bg);
+    color: var(--ov-diff-added-fg);
+  }
+
+  .patch del {
+    background-color: var(--ov-diff-removed-bg);
+    color: var(--ov-diff-removed-fg);
+  }
+
+  .graphOptions {
+    padding: var(--ov-spacing-4) var(--ov-spacing-8);
+  }
+
+  .graph {
+    height: 174px;
+  }
+
+  .states,
+  .menu {
+    display: grid;
+    margin: var(--ov-spacing-8);
+    padding: var(--ov-spacing-4);
+    list-style: none;
+  }
+
+  .states {
+    gap: var(--ov-spacing-8);
+  }
+
+  .states > li,
+  .menuSelected,
+  .menu a {
+    padding: var(--ov-spacing-4) var(--ov-spacing-8);
+    border-radius: var(--ov-radius-control);
+  }
+
+  .activeSelection,
+  .menuSelected {
+    background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none);
+  }
+
+  .inactiveSelection {
+    background-color: var(--ov-selection-inactive);
+  }
+
+  .focused {
+    border: 1px solid var(--ov-focus-ring-inner);
+    background-color: var(--ov-bg-inline);
+    outline: 2px solid var(--ov-focus-ring);
+  }
+
+  .menu,
+  .tooltip,
+  .dialog {
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-popup);
+    box-shadow: var(--ov-shadow-popup);
+  }
+
+  .menu {
+    background-color: var(--ov-surface-menu);
+  }
+
+  .menuSelected,
+  .menu a {
+    display: flex;
+    box-sizing: border-box;
+    align-items: center;
+    gap: var(--ov-spacing-6);
+    min-height: var(--ov-control-height);
+    width: 100%;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .menuSelected:hover,
+  .menu a:hover {
+    background-color: var(--ov-hover-row);
+  }
+
+  .menuSelected:active {
+    background-color: var(--ov-pressed);
+  }
+
+  .menu a {
+    color: var(--ov-link);
+  }
+
+  .menuSelected:focus-visible,
+  .menu a:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .tooltip,
+  .dialog {
+    margin: var(--ov-spacing-8);
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+  }
+
+  .tooltip {
+    display: grid;
+    gap: var(--ov-spacing-4);
+    background-color: var(--ov-bg-feedback);
+    box-shadow: var(--ov-shadow-tooltip);
+  }
+
+  .tooltip > strong,
+  .dialog > strong {
+    font-weight: 600;
+  }
+
+  .tooltip > strong > svg {
+    color: var(--ov-icon-help);
+  }
+
+  .tooltip > span {
+    color: var(--ov-fg-muted);
+  }
+
+  /* An open, non-modal dialog stays in its preview rather than the window's top layer. */
+  .dialog {
+    position: static;
+    width: auto;
+    max-width: none;
+    background-color: var(--ov-surface-sheet);
+    color: var(--ov-fg);
+  }
+
+  .dialog > p {
+    margin: var(--ov-spacing-4) 0 var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: end;
+    gap: var(--ov-spacing-6);
+  }
+}

@@ -25,11 +25,18 @@ export class AvailablePlugin {
     "repository": string;
     "url": string;
     "publisher_name": string;
+    "author_name"?: string;
     "installed": boolean;
     "installed_version": string;
     "latest_version": string;
     "latest_release_at"?: string;
     "update_available": boolean;
+
+    /**
+     * Capabilities are declarations of the latest compatible release. Nil means unrecorded.
+     */
+    "capabilities": string[] | null;
+    "theme_summary"?: ThemeSummary | null;
 
     /** Creates a new AvailablePlugin instance. */
     constructor($$source: Partial<AvailablePlugin> = {}) {
@@ -90,6 +97,9 @@ export class AvailablePlugin {
         if (!("update_available" in $$source)) {
             this["update_available"] = false;
         }
+        if (!("capabilities" in $$source)) {
+            this["capabilities"] = null;
+        }
 
         Object.assign(this, $$source);
     }
@@ -99,9 +109,17 @@ export class AvailablePlugin {
      */
     static createFrom($$source: any = {}): AvailablePlugin {
         const $$createField5_0 = $$createType0;
+        const $$createField21_0 = $$createType1;
+        const $$createField22_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("tags" in $$parsedSource) {
             $$parsedSource["tags"] = $$createField5_0($$parsedSource["tags"]);
+        }
+        if ("capabilities" in $$parsedSource) {
+            $$parsedSource["capabilities"] = $$createField21_0($$parsedSource["capabilities"]);
+        }
+        if ("theme_summary" in $$parsedSource) {
+            $$parsedSource["theme_summary"] = $$createField22_0($$parsedSource["theme_summary"]);
         }
         return new AvailablePlugin($$parsedSource as Partial<AvailablePlugin>);
     }
@@ -166,7 +184,7 @@ export class DownloadStats {
      * Creates a new DownloadStats instance from a string or object.
      */
     static createFrom($$source: any = {}): DownloadStats {
-        const $$createField3_0 = $$createType2;
+        const $$createField3_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("daily_stats" in $$parsedSource) {
             $$parsedSource["daily_stats"] = $$createField3_0($$parsedSource["daily_stats"]);
@@ -216,6 +234,170 @@ export class Review {
     static createFrom($$source: any = {}): Review {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new Review($$parsedSource as Partial<Review>);
+    }
+}
+
+export class ThemeFamily {
+    "id": string;
+    "name": string;
+    "description"?: string;
+    "author"?: string;
+    "contract": number;
+    "variants": ThemeVariant[];
+
+    /** Creates a new ThemeFamily instance. */
+    constructor($$source: Partial<ThemeFamily> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("contract" in $$source)) {
+            this["contract"] = 0;
+        }
+        if (!("variants" in $$source)) {
+            this["variants"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ThemeFamily instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ThemeFamily {
+        const $$createField5_0 = $$createType7;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("variants" in $$parsedSource) {
+            $$parsedSource["variants"] = $$createField5_0($$parsedSource["variants"]);
+        }
+        return new ThemeFamily($$parsedSource as Partial<ThemeFamily>);
+    }
+}
+
+/**
+ * ThemePresentation is display-only metadata for a published data-only theme.
+ */
+export class ThemePresentation {
+    "name"?: string;
+    "description"?: string;
+    "license"?: string;
+    "authors"?: string[];
+    "families": ThemeFamily[];
+
+    /** Creates a new ThemePresentation instance. */
+    constructor($$source: Partial<ThemePresentation> = {}) {
+        if (!("families" in $$source)) {
+            this["families"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ThemePresentation instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ThemePresentation {
+        const $$createField3_0 = $$createType0;
+        const $$createField4_0 = $$createType9;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("authors" in $$parsedSource) {
+            $$parsedSource["authors"] = $$createField3_0($$parsedSource["authors"]);
+        }
+        if ("families" in $$parsedSource) {
+            $$parsedSource["families"] = $$createField4_0($$parsedSource["families"]);
+        }
+        return new ThemePresentation($$parsedSource as Partial<ThemePresentation>);
+    }
+}
+
+/**
+ * ThemeSummary contains the facets of the compatible theme release in the catalog.
+ */
+export class ThemeSummary {
+    "contracts": number[];
+    "schemes": string[];
+    "high_contrast": boolean;
+
+    /** Creates a new ThemeSummary instance. */
+    constructor($$source: Partial<ThemeSummary> = {}) {
+        if (!("contracts" in $$source)) {
+            this["contracts"] = [];
+        }
+        if (!("schemes" in $$source)) {
+            this["schemes"] = [];
+        }
+        if (!("high_contrast" in $$source)) {
+            this["high_contrast"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ThemeSummary instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ThemeSummary {
+        const $$createField0_0 = $$createType10;
+        const $$createField1_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("contracts" in $$parsedSource) {
+            $$parsedSource["contracts"] = $$createField0_0($$parsedSource["contracts"]);
+        }
+        if ("schemes" in $$parsedSource) {
+            $$parsedSource["schemes"] = $$createField1_0($$parsedSource["schemes"]);
+        }
+        return new ThemeSummary($$parsedSource as Partial<ThemeSummary>);
+    }
+}
+
+export class ThemeVariant {
+    "id": string;
+    "name": string;
+    "scheme": string;
+    "contrast": string;
+    "swatches": { [_ in string]?: string };
+    "warnings": number;
+    "preview_sha256": string;
+
+    /** Creates a new ThemeVariant instance. */
+    constructor($$source: Partial<ThemeVariant> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("scheme" in $$source)) {
+            this["scheme"] = "";
+        }
+        if (!("contrast" in $$source)) {
+            this["contrast"] = "";
+        }
+        if (!("swatches" in $$source)) {
+            this["swatches"] = {};
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = 0;
+        }
+        if (!("preview_sha256" in $$source)) {
+            this["preview_sha256"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ThemeVariant instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ThemeVariant {
+        const $$createField4_0 = $$createType11;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("swatches" in $$parsedSource) {
+            $$parsedSource["swatches"] = $$createField4_0($$parsedSource["swatches"]);
+        }
+        return new ThemeVariant($$parsedSource as Partial<ThemeVariant>);
     }
 }
 
@@ -296,7 +478,7 @@ export class VersionInfo {
      * Creates a new VersionInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): VersionInfo {
-        const $$createField6_0 = $$createType3;
+        const $$createField6_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("capabilities" in $$parsedSource) {
             $$parsedSource["capabilities"] = $$createField6_0($$parsedSource["capabilities"]);
@@ -307,6 +489,14 @@ export class VersionInfo {
 
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = DailyStat.createFrom;
-const $$createType2 = $Create.Array($$createType1);
-const $$createType3 = $Create.Nullable($$createType0);
+const $$createType1 = $Create.Nullable($$createType0);
+const $$createType2 = ThemeSummary.createFrom;
+const $$createType3 = $Create.Nullable($$createType2);
+const $$createType4 = DailyStat.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = ThemeVariant.createFrom;
+const $$createType7 = $Create.Array($$createType6);
+const $$createType8 = ThemeFamily.createFrom;
+const $$createType9 = $Create.Array($$createType8);
+const $$createType10 = $Create.Array($Create.Any);
+const $$createType11 = $Create.Map($Create.Any, $Create.Any);

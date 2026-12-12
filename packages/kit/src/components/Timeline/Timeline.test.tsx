@@ -5,6 +5,7 @@ import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { DATA_COLORS } from '../../theme/dataColor';
 import { Timeline, type TimelineProps, type TimelineRow } from './Timeline';
 import * as examples from './Timeline.examples';
 
@@ -385,6 +386,16 @@ describe('the Timeline stylesheet', () => {
     expect(columns).toContain('var(--_meta)');
     for (const width of ['160', '240']) {
       expect(declarationsOf(css, `.root[data-ov-meta-width='${width}']`)['--_meta']).toBe(`${width}px`);
+    }
+  });
+
+  it('paints chart guides independently of the accent or categorical fill used by spans and their tails', () => {
+    expect(declarationsOf(css, '.line')['background-color']).toBe('var(--ov-chart-grid)');
+    for (const selector of ['.span', '.tail']) {
+      expect(declarationsOf(css, selector)['--_fill']).toBe('var(--ov-accent)');
+      for (const hue of DATA_COLORS) {
+        expect(declarationsOf(css, `${selector}[data-ov-tone='${hue}']`)['--_fill']).toBe(`var(--ov-data-${hue})`);
+      }
     }
   });
 

@@ -5,6 +5,7 @@ import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { DATA_COLORS } from '../../theme/dataColor';
 import { Meter, type MeterProps } from './Meter';
 import * as examples from './Meter.examples';
 
@@ -192,6 +193,19 @@ describe('the Meter stylesheet', () => {
     expect(declarationsOf(css, '.root[data-ov-size=\'standard\']')).toMatchObject({ '--_height': '12px' });
     expect(declarationsOf(css, '.root[data-ov-size=\'tall\']')).toMatchObject({ '--_height': '24px' });
     expect(declarationsOf(css, '.rail')).toMatchObject({ 'background-color': 'var(--ov-progress-track)' });
+  });
+
+  it('uses the accent paint pair until a tone selects a fill with its own foreground', () => {
+    expect(declarationsOf(css, '.part')).toMatchObject({
+      '--_fill': 'var(--ov-accent)',
+      '--_ink': 'var(--ov-fg-over-accent)',
+      'background-color': 'var(--_fill)',
+      color: 'var(--_ink)',
+    });
+    expect(declarationsOf(css, '.part[data-ov-tone]')['--_ink']).toBe('var(--ov-fg-on-data)');
+    for (const hue of DATA_COLORS) {
+      expect(declarationsOf(css, `.part[data-ov-tone='${hue}']`)['--_fill']).toBe(`var(--ov-data-${hue})`);
+    }
   });
 
   it('fades the end of an open meter, the track and the amounts alike, and never the marks', () => {

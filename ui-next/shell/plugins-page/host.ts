@@ -1,9 +1,11 @@
 import { DevServerManager, PluginManager } from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
 import type { QueryClient } from '@tanstack/react-query';
+import * as RegistryService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/marketplaceregistryservice';
 import { INVENTORY_KEY } from '../../plugins/host/useInstalledPlugins';
 import { isNativeWindow } from '../core/native';
-import { channelOf, type Marketplace } from './core/catalog';
+import { readRegistryDirectory, type ConfiguredRegistry } from '../registryDirectory';
+import { channelOf, isPortableTheme, type Marketplace, type ReleaseHistory } from './core/catalog';
 import type { PluginActions } from './core/model';
 import type { InventoryEntry } from './core/types';
 import type { DevelopmentClient } from './Development';
@@ -20,22 +22,29 @@ const actions: PluginActions = {
   uninstall: async (id) => PluginManager.UninstallPlugin(id),
 };
 
+async function readBound<T>(call: Promise<T> & { cancel: () => Promise<unknown> }, signal: AbortSignal): Promise<T> {
+  const cancel = () => {
+    void call.cancel().catch(() => undefined);
+  };
+
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    return await call;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
+async function readReleaseHistory(call: Promise<ReleaseHistory> & { cancel: () => Promise<unknown> }, signal: AbortSignal): Promise<ReleaseHistory> {
+  const history = await readBound(call, signal);
+  return { ...history, versions: history.versions ?? [] };
+}
+
 const marketplace: Marketplace = {
   catalog: async () => (await PluginManager.ListAvailablePlugins()) ?? [],
   releases: async (id, channel, page, signal) => {
     signal.throwIfAborted();
-    const call = PluginManager.GetMarketplaceReleaseHistory(id, channel, page);
-    const cancel = () => {
-      void call.cancel().catch(() => undefined);
-    };
-
-    signal.addEventListener('abort', cancel, { once: true });
-    try {
-      const history = await call;
-      return { ...history, versions: history.versions ?? [] };
-    } finally {
-      signal.removeEventListener('abort', cancel);
-    }
+    return readReleaseHistory(PluginManager.GetMarketplaceReleaseHistory(id, channel, page), signal);
   },
   channels: async (id) => {
     const { channels } = await PluginManager.GetPluginReleaseState(id);
@@ -43,17 +52,47 @@ const marketplace: Marketplace = {
   },
   readme: async (id) => PluginManager.GetPluginReadme(id),
   reviews: async (id, page) => (await PluginManager.GetPluginReviews(id, page)) ?? [],
+  themePresentation: async (id, release, signal) => {
+    signal.throwIfAborted();
+    return readBound(RegistryService.GetMarketplaceThemePresentation(release.registry_source, id, release.version, release.artifact_checksum), signal);
+  },
+  themeImage: async (id, release, family, variant, signal) => {
+    signal.throwIfAborted();
+    return readBound(RegistryService.GetMarketplaceThemeImage(release.registry_source, id, release.version,
+      release.artifact_checksum, family, variant.id, variant.preview_sha256), signal);
+  },
   install: async (id, release, explicitChannel, previous) => PluginManager.InstallMarketplaceRelease(id, {
     version: release.version,
     channel: channelOf(release),
     registrySource: release.registry_source,
     artifactChecksum: release.artifact_checksum,
+    dataOnlyTheme: isPortableTheme(release.capabilities),
     pinChannel: explicitChannel,
     previousVersion: previous?.version ?? null,
     previousChannel: previous?.channel ?? '',
     previousRevision: previous?.revision ?? '',
   }),
 };
+
+function marketplaceFor(registry: ConfiguredRegistry): Marketplace {
+  if (registry.builtin) {
+    return { ...marketplace, registry };
+  }
+
+  const { source } = registry;
+  return {
+    ...marketplace,
+    registry,
+    catalog: async () => (await RegistryService.ListRegistryPlugins(source)) ?? [],
+    releases: async (id, channel, page, signal) => {
+      signal.throwIfAborted();
+      return readReleaseHistory(RegistryService.GetRegistryReleaseHistory(source, id, channel, page), signal);
+    },
+    channels: async (id) => (await RegistryService.ListRegistryChannels(source, id)) ?? [],
+    readme: async (id) => RegistryService.GetRegistryReadme(source, id),
+    reviews: async (id, page) => (await RegistryService.GetRegistryReviews(source, id, page)) ?? [],
+  };
+}
 
 /** The inventory the window already holds (`useInstalledPlugins` reads it into the one query client), so the page's first frame has its list. */
 function seed(queryClient: QueryClient): readonly InventoryEntry[] | undefined {
@@ -73,6 +112,7 @@ const development: DevelopmentClient = {
 
 export const productionDeps: PluginsPageDeps = {
   read, actions, events: Events, seed, marketplace, development,
+  registries: { list: readRegistryDirectory, client: marketplaceFor },
   readInstalledReadme: async (id, revision) => PluginManager.GetInstalledPluginReadme(id, revision),
   local: isNativeWindow() ? {
     pick: async (kind) => PluginManager.PickNewLocalPlugin(kind === 'folder'),

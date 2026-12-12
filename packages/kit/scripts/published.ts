@@ -5,7 +5,9 @@ export type PublishedManifest = {
   readonly publishConfig: { readonly exports: Readonly<Record<string, unknown>> };
 };
 
-const EXCLUDED = ['!dist/examples.js', '!dist/examples.d.ts', '!dist/generated/examples.d.ts', '!dist/components/**/*.examples.d.ts'] as const;
+const EXCLUDED = [
+  '!dist/examples.js', '!dist/types/src/examples.d.ts', '!dist/types/src/generated/examples.d.ts', '!dist/types/src/components/**/*.examples.d.ts',
+] as const;
 
 /** What is wrong with the published shape of the manifest: `publishConfig.exports` is `exports` without `./examples`, and `files` excludes the examples. */
 export function checkPublished(manifest: PublishedManifest): string[] {

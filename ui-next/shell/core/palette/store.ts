@@ -1,7 +1,7 @@
 import { searchWords as wordsOf } from '@omniviewdev/kit';
 import { dispositionOf } from '../tabs/disposition';
 import { isObject } from '../tabs/json';
-import { arrange, canPreselect, composeAsync, composeStatic, participates, rankAllRows, TITLES, type ComposeInput, type Entry, type Seam, type StaticResult } from './compose';
+import { arrange, canPreselect, composeAsync, composePicker, composeStatic, participates, rankAllRows, TITLES, type ComposeInput, type Entry, type Seam, type StaticResult } from './compose';
 import { record, recentOf, serialiseRecents } from './recents';
 import { AVAILABLE, chipOf, clip, ownRow, sentenceCase } from './results';
 import { createRunner, type Answer, type AsyncSource, type Runner } from './runner';
@@ -29,6 +29,7 @@ import {
   type OpenResult,
   type OpenPalette,
   type PaletteKind,
+  type PalettePicker,
   type PaletteSeam,
   type PaletteState,
   type PersistedPalette,
@@ -84,6 +85,7 @@ export type PaletteStore = {
   /** Refreshes one local provider against the current query. An invalidation also discards the visible frame. */
   readonly refreshSource: (id: string, invalidate?: boolean) => boolean;
 
+  /** Opening a picker replaces the current search; it keeps the same modal surface. */
   readonly open: (options?: OpenPalette) => boolean;
   readonly close: () => boolean;
   readonly toggle: (options?: OpenPalette) => boolean;
@@ -273,6 +275,8 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   let boundary = 0;
   let batching = 0;
   let opening: AbortController | undefined;
+  let picker: PalettePicker | undefined;
+  let pickerLabels: PaletteState['picker'];
   let disposed = false;
 
   const guarded = <T>(run: () => T, fallback: T, where: string): T => {
@@ -383,13 +387,30 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     }
 
     const active = rows[index];
+    const hints = picker === undefined ? hintsOf(active, view, options.windows === true) : [
+      ...(active !== undefined && canPreselect(active) ? [{ keys: 'Enter', label: 'Select' }] : []),
+      { keys: 'Escape', label: 'Cancel' },
+    ];
     return {
       ...frame, sections, rows, active: active?.id ?? '', activeIndex: index, focused: selected.active !== '' && rows.length > 0,
-      hints: Object.freeze(hintsOf(active, view, options.windows === true)), notice: core.notice,
+      hints: Object.freeze(hints), notice: core.notice,
     };
   };
 
   const composeFrame = (view: Core['view'], previous: Frame): Frame => {
+    if (picker !== undefined) {
+      const query = core.applied;
+      const words = wordsOf(query);
+      const { rows, initial } = composePicker(picker, words, seam);
+      if (core.active === '' && words.length === 0 && initial !== undefined) {
+        core = { ...core, ...selectionOf(initial) };
+      }
+
+      const total = rows.length;
+      const note: Note | undefined = total > 0 ? undefined : query.trim() === '' ? { type: 'nothing' } : { type: 'no-results', query: query.trim() };
+      return present({ ...BLANK_FRAME, frameQuery: query, rows, note, total, sentence: sentenceOf(total, 0) }, view, previous.activeIndex, '');
+    }
+
     const { input, fixed } = fixedOf();
     const answers = runner.answers();
     let sections: readonly Section[];
@@ -466,18 +487,19 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
     const frame = !core.open ? BLANK_FRAME : core.view === 'results' ? results : details;
     const frameCurrent = core.open && !core.composing && opening === undefined && (core.view === 'sources' || resultsCurrent);
-    if (frame === displayed && core.open === state.open && core.query === state.query && core.kind === state.kind
+    if (frame === displayed && core.open === state.open && pickerLabels === state.picker && core.query === state.query && core.kind === state.kind
       && core.view === state.view && core.chips === state.chips && core.memo === state.memo && core.chip === state.chip
       && core.composing === state.composing && core.running === state.running && core.recents === state.recents
       && frameCurrent === state.frameCurrent && searching === state.searching) {
       return state;
     }
 
-    const changed = frame.rows !== displayed.rows || frame.frameQuery !== displayed.frameQuery || core.view !== state.view || core.open !== state.open;
+    const changed = frame.rows !== displayed.rows || frame.frameQuery !== displayed.frameQuery || core.view !== state.view || core.open !== state.open || pickerLabels !== state.picker;
     displayed = frame;
     return Object.freeze({
       ...frame, version: PALETTE_VERSION,
-      open: core.open, query: core.query, kind: core.kind, view: core.view, chips: core.chips, memo: core.memo, chip: core.chip,
+      open: core.open, ...(pickerLabels === undefined ? {} : { picker: pickerLabels }),
+      query: core.query, kind: core.kind, view: core.view, chips: core.chips, memo: core.memo, chip: core.chip,
       composing: core.composing, frameRevision: state.frameRevision + Number(changed), frameCurrent, searching, running: core.running, recents: core.recents,
     });
   };
@@ -560,7 +582,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   /** The providers that would be asked now, at most eight (S71): none for an empty unscoped query, the Tabs kind or the Settings kind. */
   const wanted = (): Wanted => {
     const query = core.applied.trim();
-    if (!core.open || core.composing || !ASYNC_KINDS.includes(core.kind) || (query === '' && core.chips.length === 0)) {
+    if (!core.open || picker !== undefined || core.composing || !ASYNC_KINDS.includes(core.kind) || (query === '' && core.chips.length === 0)) {
       return { list: [], overflow: 0 };
     }
 
@@ -707,13 +729,15 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   const open = (opening: OpenPalette = {}): boolean =>
     act(() => {
-      if (disposed || core.open) {
+      if (disposed || (core.open && opening.picker === undefined)) {
         return false;
       }
 
+      picker = opening.picker;
+      pickerLabels = picker === undefined ? undefined : Object.freeze({ title: picker.title, placeholder: picker.placeholder });
       const query = (opening.query ?? '').slice(0, LIMITS.query);
-      const kind = opening.kind ?? 'all';
-      const chips = Object.freeze([...(opening.scope ?? [])].slice(0, LIMITS.chips));
+      const kind = picker === undefined ? opening.kind ?? 'all' : 'commands';
+      const chips = picker === undefined ? Object.freeze([...(opening.scope ?? [])].slice(0, LIMITS.chips)) : EMPTY;
       session += 1;
       core = { ...fresh(core.recents), open: true, query, applied: query, kind, chips, memo: chips.map(() => ({ query: '', kind, active: '' })), current: opening.current };
       invalidateFrame();
@@ -734,6 +758,8 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       settle = undefined;
       memo = undefined;
       core = fresh(core.recents);
+      picker = undefined;
+      pickerLabels = undefined;
       detailChoice = selectionOf(undefined);
       overflow = 0;
       return true;
@@ -745,7 +771,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   const apply = (raw: string, force: boolean): void => {
     let value = raw.slice(0, LIMITS.query);
     let kind = core.kind;
-    const prefix = value === '' ? undefined : kindOfPrefix(value.charAt(0));
+    const prefix = picker !== undefined || value === '' ? undefined : kindOfPrefix(value.charAt(0));
     if (core.applied === '' && prefix !== undefined && !core.composing) {
       kind = prefix;
       value = value.slice(1);
@@ -786,7 +812,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   const setKind = (kind: PaletteKind): boolean =>
     act(() => {
-      if (!core.open || (kind === core.kind && core.view === 'results')) {
+      if (!core.open || picker !== undefined || (kind === core.kind && core.view === 'results')) {
         return false;
       }
 
@@ -813,7 +839,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   const showSources = (frameRevision?: number): boolean =>
     act(() => {
-      if (disposed || !core.open || core.composing || core.view === 'sources' || !matchesFrame(frameRevision)) {
+      if (disposed || !core.open || picker !== undefined || core.composing || core.view === 'sources' || !matchesFrame(frameRevision)) {
         return false;
       }
 
@@ -1153,6 +1179,10 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
           // A command acts: it ignores the modifiers, and the host revalidates it just before it runs (S64).
           if (row.availability.state === 'unavailable') {
             return refuse('unavailable', `${row.title.text}: ${row.availability.reason === '' ? 'Unavailable' : row.availability.reason}`, true);
+          }
+
+          if (picker !== undefined && core.running === '') {
+            choose(row);
           }
 
           return run(row, action.command);

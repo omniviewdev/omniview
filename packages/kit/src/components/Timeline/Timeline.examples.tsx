@@ -35,9 +35,26 @@ export const NowAndOpen = () => (
       rows={[
         { id: 'fetch', label: 'fetch', spans: [{ from: 0, to: 40, label: 'fetch 40 s', tone: 'success' }] },
         { id: 'build', label: 'build', spans: [{ from: 40, to: 70, label: 'build 30 s', tone: 'error' }], marks: [{ at: 70, label: 'Exit 1', icon: 'close', tone: 'error' }] },
-        { id: 'serve', label: 'serve', spans: [{ from: 70, to: 120, label: 'serve, running', open: true }] },
+        { id: 'serve', label: 'serve', spans: [{ from: 70, to: 120, label: 'serve, running', tone: 'cyan', open: true }] },
       ]}
     />
+  </div>
+);
+
+const SERIES: readonly TimelineRow[] = [
+  { id: 'queue', label: 'Queue', spans: [{ from: 0, to: 5, label: 'Queued 5 s', tone: 'gray' }] },
+  { id: 'prepare', label: 'Prepare', spans: [{ from: 5, to: 13, label: 'Prepared 8 s', tone: 'blue' }] },
+  { id: 'fetch', label: 'Fetch', spans: [{ from: 13, to: 32, label: 'Fetched 19 s', tone: 'green' }] },
+  { id: 'build', label: 'Build', spans: [{ from: 32, to: 68, label: 'Built 36 s', tone: 'amber' }] },
+  { id: 'test', label: 'Test', spans: [{ from: 68, to: 94, label: 'Tested 26 s', tone: 'red' }] },
+  { id: 'bundle', label: 'Bundle', spans: [{ from: 94, to: 109, label: 'Bundled 15 s', tone: 'purple' }] },
+  { id: 'publish', label: 'Publish', spans: [{ from: 109, to: 118, label: 'Published 9 s', tone: 'cyan' }] },
+];
+
+/** Seven phases of one run, each drawn on the same time scale in its own data hue. */
+export const Series = () => (
+  <div className={styles.frame}>
+    <Timeline label="Run phases" domain={[0, 120]} format={number} unit="s" rows={SERIES} />
   </div>
 );
 

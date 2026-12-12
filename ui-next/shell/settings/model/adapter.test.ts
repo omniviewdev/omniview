@@ -132,7 +132,8 @@ describe('what is not drawn, and why', () => {
     expect(fieldOf('appearance.textSize')).toMatchObject({ kind: 'select', display: 'slider', default: '100' });
     expect(fieldOf('appearance.motion')).toMatchObject({ kind: 'select', display: 'segmented' });
     expect(model.pages.find((page) => page.id === 'appearance')?.fields).toEqual([
-      'appearance.theme', 'appearance.density', 'appearance.textSize', 'appearance.motion',
+      'appearance.themeMode', 'appearance.theme', 'appearance.themeDark', 'appearance.themeLight',
+      'appearance.density', 'appearance.textSize', 'appearance.motion',
       'appearance.windowMaterial', 'appearance.glassStyle', 'appearance.chromeOpacity', 'appearance.contentOpacity', 'appearance.menuOpacity', 'appearance.sheetOpacity',
     ]);
   });

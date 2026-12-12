@@ -1,6 +1,6 @@
-import { Button, CollectionFooter, EmptyBody, ErrorBody, IconButton, Line, LoadingBody, Rating, RovingGroup, SearchField, SegmentedControl, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
+import { Button, CollectionFooter, EmptyBody, ErrorBody, Field, IconButton, Line, LoadingBody, Rating, RovingGroup, SearchField, SegmentedControl, Select, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
 import { memo, useDeferredValue, useMemo, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
-import { compactCount, facetsOf, filterCount, hasNewerPublication, listEntry, marketplaceInstallation, ratingOf, SORTS, visibleIds, type CatalogPlugin, type Facet, type Filters, type Sort, type Source } from './core/catalog';
+import { compactCount, facetsOf, filterCount, hasNewerPublication, listEntry, marketplaceInstallation, otherRegistry, ratingOf, SORTS, visibleIds, type CatalogPlugin, type Facet, type Filters, type MarketplaceRegistryRef, type Sort, type Source } from './core/catalog';
 import type { PluginsModel, Tile as TileSpec } from './core/model';
 import type { LocalPluginPick } from './core/types';
 import { useList, useRow } from './hooks';
@@ -49,8 +49,8 @@ function moveInstalledFocus(event: KeyboardEvent<HTMLDivElement>): void {
   next?.focus();
 }
 
-const MarketRow = memo(function MarketRow({ model, plugin, selected, choose, releaseBusy }: { readonly model: PluginsModel; readonly plugin: CatalogPlugin; readonly selected: boolean; readonly choose: (id: string) => void; readonly releaseBusy: boolean }) {
-  const row = marketplaceInstallation(useRow(model, plugin.id));
+const MarketRow = memo(function MarketRow({ model, plugin, registry, selected, choose, releaseBusy }: { readonly model: PluginsModel; readonly plugin: CatalogPlugin; readonly registry?: MarketplaceRegistryRef | undefined; readonly selected: boolean; readonly choose: (id: string) => void; readonly releaseBusy: boolean }) {
+  const row = marketplaceInstallation(useRow(model, plugin.id), registry);
   const update = hasNewerPublication(row, plugin);
   const word = row?.state.word;
   const status = releaseBusy ? 'Changing release…' : word === undefined || word === '' ? update ? 'Newer release published' : row === undefined ? '' : 'Installed' : word;
@@ -86,14 +86,22 @@ type ListProps = {
   readonly model: PluginsModel;
   readonly catalog: Catalog;
   readonly source: Source;
+  readonly registry?: MarketplaceRegistryRef | undefined;
+  readonly registryPicker?: {
+    readonly registries: readonly MarketplaceRegistryRef[];
+    readonly selected: string;
+    readonly onSelect: (id: string) => void;
+    readonly onManage?: (() => void) | undefined;
+  } | undefined;
   readonly onSource: (source: Source) => void;
+  readonly onClearThemeFilter?: (() => void) | undefined;
   readonly marketChoice: string | null;
   readonly onMarketChoice: (id: string) => void;
   readonly releaseChangingId?: string | undefined;
   readonly onLocalPick?: ((kind: LocalPluginPick) => void) | undefined;
 };
 
-export function List({ model, catalog, source, onSource, marketChoice, onMarketChoice, releaseChangingId, onLocalPick }: ListProps) {
+export function List({ model, catalog, source, registry, registryPicker, onSource, onClearThemeFilter, marketChoice, onMarketChoice, releaseChangingId, onLocalPick }: ListProps) {
   const { status, ids, selected } = useList(model);
   const localMenu = useMenu(onLocalPick === undefined ? [] : [
     { id: 'archive', kind: 'action', label: 'Install from file…', onSelect: () => {
@@ -110,7 +118,7 @@ export function List({ model, catalog, source, onSource, marketChoice, onMarketC
   const [sortBySource, setSort] = useState<Partial<Record<Source, Sort>>>({});
   const filters = filtersBySource[source] ?? CLOSED_FILTERS;
   const sort = sortBySource[source] ?? 'name';
-  const filtered = filterCount(filters);
+  const filtered = filterCount(filters) + (onClearThemeFilter === undefined ? 0 : 1);
   const browse = source === 'marketplace';
   const total = browse ? entries.size : ids.length;
   const active = query.trim() !== '' || filtered !== 0 || sort !== 'name';
@@ -122,12 +130,21 @@ export function List({ model, catalog, source, onSource, marketChoice, onMarketC
     }
 
     const keys = browse ? [...entries.keys()] : ids;
-    return visibleIds(keys.map((id) => listEntry(id, revision === 0 ? undefined : model.row(id), entries.get(id), source)), source, query, filters, sort);
-  }, [active, browse, entries, filters, ids, model, query, revision, sort, source]);
+    return visibleIds(keys.map((id) => {
+      const installed = revision === 0 ? undefined : model.row(id);
+      const matches = otherRegistry(installed, registry) === undefined;
+      return listEntry(id, browse && !matches ? undefined : installed, !browse && !matches ? undefined : entries.get(id), source);
+    }), source, query, filters, sort);
+  }, [active, browse, entries, filters, ids, model, query, registry, revision, sort, source]);
+
+  const clearFilters = () => {
+    setFilters((previous) => ({ ...previous, [source]: CLOSED_FILTERS }));
+    onClearThemeFilter?.();
+  };
 
   const clear = () => {
     setDraft('');
-    setFilters((previous) => ({ ...previous, [source]: CLOSED_FILTERS }));
+    clearFilters();
   };
 
   const changeFilter = (facet: Facet, value: string, checked: boolean) => {
@@ -140,7 +157,11 @@ export function List({ model, catalog, source, onSource, marketChoice, onMarketC
 
   const filterMenu = useMenu(() => {
     const keys = browse ? [...entries.keys()] : ids;
-    const options = facetsOf(keys.map((id) => listEntry(id, model.row(id), entries.get(id), source)), source, filters);
+    const options = facetsOf(keys.map((id) => {
+      const installed = model.row(id);
+      const matches = otherRegistry(installed, registry) === undefined;
+      return listEntry(id, browse && !matches ? undefined : installed, !browse && !matches ? undefined : entries.get(id), source);
+    }), source, filters);
     const items: MenuItem[] = options.map(({ id, label, values }) => ({
       id, label, kind: 'submenu',
       items: values.map((value) => ({
@@ -151,9 +172,7 @@ export function List({ model, catalog, source, onSource, marketChoice, onMarketC
       })),
     }));
     if (filtered !== 0) {
-      items.push({ id: 'clear', kind: 'action', label: 'Clear all filters', onSelect: () => {
-        setFilters((previous) => ({ ...previous, [source]: CLOSED_FILTERS }));
-      } });
+      items.push({ id: 'clear', kind: 'action', label: 'Clear all filters', onSelect: clearFilters });
     }
 
     return items;
@@ -183,7 +202,8 @@ export function List({ model, catalog, source, onSource, marketChoice, onMarketC
       <div data-pl-part="list-empty">
         <EmptyBody
           title={hasQuery ? 'No matching plugins' : browse ? 'The marketplace is empty' : 'No plugins installed'}
-          hint={hasQuery ? 'Change the search or filters.' : browse ? 'No plugins are listed for this version of Omniview.' : 'Plugins add pages, tools and connections to Omniview.'}
+          hint={onClearThemeFilter !== undefined && entries.size === 0 ? 'No compatible releases in this catalog declare themes.'
+            : hasQuery ? 'Change the search or filters.' : browse ? 'No plugins are listed for this version of Omniview.' : 'Plugins add pages, tools and connections to Omniview.'}
         />
         {hasQuery ? <Button onClick={clear}>Clear search and filters</Button> : browse ? null : <Button onClick={() => {
           onSource('marketplace');
@@ -195,8 +215,12 @@ export function List({ model, catalog, source, onSource, marketChoice, onMarketC
       <RovingGroup label="Plugin list" kind="column">
         {browse ? listed.map((id) => {
           const plugin = entries.get(id);
-          return plugin === undefined ? null : <MarketRow key={id} model={model} plugin={plugin} selected={id === marketChoice} choose={onMarketChoice} releaseBusy={id === releaseChangingId} />;
-        }) : listed.map((id) => <Row key={id} model={model} id={id} selected={id === selected} catalog={entries.get(id)} releaseBusy={releaseChangingId === id} />)}
+          return plugin === undefined ? null : <MarketRow key={id} model={model} plugin={plugin} registry={registry} selected={id === marketChoice} choose={onMarketChoice} releaseBusy={id === releaseChangingId} />;
+        }) : listed.map((id) => {
+          const listing = entries.get(id);
+          const catalogEntry = listing !== undefined && otherRegistry(model.row(id), registry) === undefined ? listing : undefined;
+          return <Row key={id} model={model} id={id} selected={id === selected} catalog={catalogEntry} releaseBusy={releaseChangingId === id} />;
+        })}
       </RovingGroup>
     );
   }
@@ -210,10 +234,19 @@ export function List({ model, catalog, source, onSource, marketChoice, onMarketC
     <section className={styles.list} aria-label={label} data-pl-part="list">
       <div className={styles.head} data-pl-part="list-head">
         <SegmentedControl label="Plugin source" value={source} options={segmented} onValueChange={onSource} data-pl-part="list-source" />
+        {!browse || registryPicker === undefined ? null : (
+          <div className={styles.registryPicker}>
+            <Field label="Marketplace registry" layout="stacked">
+              <Select options={registryPicker.registries.map(({ id, name }) => ({ value: id, label: name }))}
+                value={registryPicker.selected} width="fill" onValueChange={registryPicker.onSelect} />
+            </Field>
+            {registryPicker.onManage === undefined ? null : <Button variant="ghost" size="row" onClick={registryPicker.onManage}>Manage registries</Button>}
+          </div>
+        )}
         <div><SearchField label="Search plugins" value={draft} onValueChange={setDraft} /></div>
         <RovingGroup label="List options" role="toolbar" gap={4}>
           <Button icon="list-filter" size="compact" variant="ghost" description={filtered === 0 ? undefined : `${filtered} filters applied`} data-pl-filtered={filtered === 0 ? undefined : ''} {...menuTrigger(filterMenu)}>
-            Filter
+            {onClearThemeFilter === undefined ? 'Filter' : 'Filter: Themes'}
           </Button>
           <Button size="compact" variant="ghost" {...menuTrigger(sortMenu)}>Sort</Button>
           <span className={styles.refresh}>

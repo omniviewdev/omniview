@@ -49,6 +49,7 @@ export type SettingsControl = {
   readonly open: (target?: string) => void;
   /** Closes the sheet, whether it is open or still loading, and gives the focus back to what had it when it was asked for. */
   readonly close: () => void;
+  readonly findMoreThemes?: (() => void) | undefined;
   readonly page: PageMemory;
 };
 
@@ -57,6 +58,8 @@ export type SettingsControlOptions = {
   readonly load: () => Promise<SurfaceModule>;
   /** Where there are native windows: asks the host to show its Settings window (one instance: a second ask focuses it), on the page `target` names, or where it was left when it is given none. Absent: Settings is the sheet. A host that cannot show it leaves the person with the sheet. */
   readonly openWindow?: ((target?: string) => Promise<unknown>) | undefined;
+  /** Opens theme discovery in the workspace. A successful open dismisses the sheet. */
+  readonly findMoreThemes?: (() => boolean) | undefined;
   /** The host's settings service. Absent: the sheet reads the runtime's. */
   readonly client?: SettingsClient | undefined;
   /** Hears why the code could not be loaded. The sheet stays closed and can be asked for again. Default: the console. */
@@ -65,7 +68,7 @@ export type SettingsControlOptions = {
 
 const CLOSED: SettingsSheetState = Object.freeze({ open: false });
 
-export function createSettingsControl({ load, client, openWindow, onError }: SettingsControlOptions): SettingsControl {
+export function createSettingsControl({ load, client, openWindow, findMoreThemes, onError }: SettingsControlOptions): SettingsControl {
   let state: SettingsSheetState = CLOSED;
   let loading: Promise<SurfaceModule> | undefined;
   // Somebody asked and has not closed it again: the sheet is opening or open.
@@ -170,6 +173,11 @@ export function createSettingsControl({ load, client, openWindow, onError }: Set
     },
     open,
     close,
+    findMoreThemes: findMoreThemes === undefined ? undefined : () => {
+      if (findMoreThemes()) {
+        close();
+      }
+    },
     page: memory,
   };
 }

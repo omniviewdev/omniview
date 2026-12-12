@@ -363,6 +363,8 @@ export type PersistedPalette = { readonly version: typeof PALETTE_VERSION; reado
 export type PaletteState = {
   readonly version: typeof PALETTE_VERSION;
   readonly open: boolean;
+  /** The labels of an isolated host picker, absent for ordinary search. */
+  readonly picker?: Pick<PalettePicker, 'title' | 'placeholder'> | undefined;
   /** What the input shows. A typed prefix is consumed: it is in `kind`. */
   readonly query: string;
   readonly kind: PaletteKind;
@@ -455,9 +457,19 @@ export type PaletteSeam = {
   readonly announce?: ((text: string) => void) | undefined;
 };
 
+/** A command can replace search with a local list of choices, without replacing the dialog. */
+export type PalettePicker = {
+  readonly title: string;
+  readonly placeholder: string;
+  /** The candidate selected when the input is empty, if it is still available. */
+  readonly initial?: string | undefined;
+  readonly choices: () => readonly Candidate[];
+};
+
 export type OpenPalette = {
   readonly query?: string | undefined;
   readonly kind?: PaletteKind | undefined;
+  readonly picker?: PalettePicker | undefined;
   /** The chips to start with: `[]` or absent for none (S69). `seedChips` builds the pair for the tab on screen. */
   readonly scope?: readonly Chip[] | undefined;
   /** The route on screen: it is left out of the recent list, so the first recent is where the user was before (S73). */

@@ -1,32 +1,29 @@
 @layer ov.components {
-  /* The shapes a graph is drawn with, in the units of the scene (one unit is one pixel at zoom 1; the scene scales them); the paint is tokens only. A node's kind sets two private
-     properties, its hue (the ink of the ring and the glyph) and its tint (the body), and its state changes the ring: solid exists, dashed is removed, hatched was last seen before a gap, dotted could not be observed or is not shown
-     yet. A comparison mark is a sign, a line style and a colour, never a colour alone. Text carries a halo of the canvas colour so that a line passing under it does not cut it; a canvas that shows the past is the inline
-     colour, so the halo follows it. Nothing here receives the pointer: the part hit-tests by geometry. */
+  /* The shapes a graph is drawn with, in the units of the scene (one unit is one pixel at zoom 1; the scene scales them); the paint is tokens only. A node's kind sets its hue (the ink of the ring and the glyph) and its tint (the body).
+     Its state changes the ring: solid exists, dashed is removed, hatched was last seen before a gap, dotted could not be observed or is not shown yet. A comparison mark is a sign, a line style and a colour, never a colour alone.
+     Text carries a halo of the current canvas colour so that a line passing under it does not cut it. Nothing here receives the pointer: the part hit-tests by geometry. */
   .ring {
     fill: none;
-    stroke: var(--ov-border-control);
+    stroke: var(--ov-graph-ring);
     stroke-width: 1;
     stroke-dasharray: 2 5;
     pointer-events: none;
   }
 
+  .node,
+  .ringLabel,
+  .edgeLabel,
+  .slotBg {
+    --_ground: var(--_graph-ground, var(--ov-graph-canvas));
+  }
+
   .ringLabel,
   .label,
   .edgeLabel {
-    stroke: var(--ov-bg-island);
+    stroke: var(--_ground);
     paint-order: stroke;
     stroke-linejoin: round;
     pointer-events: none;
-  }
-
-  [data-ov-time='past'] .ringLabel,
-  [data-ov-time='past'] .label,
-  [data-ov-time='past'] .edgeLabel,
-  [data-ov-time='gap'] .ringLabel,
-  [data-ov-time='gap'] .label,
-  [data-ov-time='gap'] .edgeLabel {
-    stroke: var(--ov-bg-inline);
   }
 
   .ringLabel {
@@ -37,11 +34,35 @@
     text-anchor: middle;
   }
 
+  /* ---- comparison marks ---- */
+  .edge[data-ov-mark='added'],
+  .node[data-ov-mark='added'] {
+    --_mark-ink: var(--ov-status-healthy);
+    --_mark-tint: var(--ov-status-healthy-tint);
+  }
+
+  .edge[data-ov-mark='removed'],
+  .node[data-ov-mark='removed'] {
+    --_mark-ink: var(--ov-status-error);
+    --_mark-tint: var(--ov-status-error-tint);
+  }
+
+  .edge[data-ov-mark='changed'],
+  .node[data-ov-mark='changed'] {
+    --_mark-ink: var(--ov-status-attention);
+    --_mark-tint: var(--ov-status-attention-tint);
+  }
+
   /* ---- connections ---- */
   .edge {
-    --_ink: var(--ov-fg-secondary);
+    --_ink: var(--_mark-ink, var(--ov-graph-edge));
 
     pointer-events: none;
+  }
+
+  .edge[data-ov-state='unavailable'],
+  .edge[data-ov-dimmed='true'] {
+    --_ink: var(--_mark-ink, var(--ov-graph-edge-weak));
   }
 
   .line {
@@ -68,18 +89,6 @@
     stroke-linecap: round;
   }
 
-  .edge[data-ov-mark='added'] {
-    --_ink: var(--ov-success-fg);
-  }
-
-  .edge[data-ov-mark='removed'] {
-    --_ink: var(--ov-error-fg);
-  }
-
-  .edge[data-ov-mark='changed'] {
-    --_ink: var(--ov-warning-fg);
-  }
-
   .edge[data-ov-mark='added'] .line {
     stroke-width: 2;
   }
@@ -97,7 +106,7 @@
 
   /* A line that touches the selected node. */
   .edge[data-ov-selected='true'] {
-    --_ink: var(--ov-accent);
+    --_ink: var(--ov-graph-selected);
   }
 
   .edge[data-ov-selected='true'] .line {
@@ -126,45 +135,41 @@
 
   /* ---- nodes ---- */
   .node {
-    --_hue: var(--ov-fg-muted);
+    --_hue: var(--ov-data-gray);
     --_tint: var(--ov-tint-gray);
+    --_mark-ink: var(--ov-data-gray);
 
     pointer-events: none;
   }
 
   .node[data-ov-hue='blue'] {
-    --_hue: var(--ov-link);
+    --_hue: var(--ov-data-blue);
     --_tint: var(--ov-tint-blue);
   }
 
   .node[data-ov-hue='green'] {
-    --_hue: var(--ov-success-fg);
+    --_hue: var(--ov-data-green);
     --_tint: var(--ov-tint-green);
   }
 
   .node[data-ov-hue='amber'] {
-    --_hue: var(--ov-warning-fg);
+    --_hue: var(--ov-data-amber);
     --_tint: var(--ov-tint-amber);
   }
 
   .node[data-ov-hue='red'] {
-    --_hue: var(--ov-error-fg);
+    --_hue: var(--ov-data-red);
     --_tint: var(--ov-tint-red);
   }
 
   .node[data-ov-hue='purple'] {
-    --_hue: var(--ov-chart-purple);
+    --_hue: var(--ov-data-purple);
     --_tint: var(--ov-tint-purple);
   }
 
   .node[data-ov-hue='cyan'] {
-    --_hue: var(--ov-chart-teal);
+    --_hue: var(--ov-data-cyan);
     --_tint: var(--ov-tint-cyan);
-  }
-
-  .node[data-ov-hue='gray'] {
-    --_hue: var(--ov-fg-muted);
-    --_tint: var(--ov-tint-gray);
   }
 
   .node[data-ov-dimmed='true'] {
@@ -183,7 +188,7 @@
   }
 
   .hatchLine {
-    stroke: var(--ov-fg-secondary);
+    stroke: var(--ov-graph-edge);
     stroke-width: 1;
   }
 
@@ -220,19 +225,19 @@
   }
 
   .glyph path[data-ov-fill='success'] {
-    fill: var(--ov-icon-success);
+    fill: var(--ov-status-healthy);
   }
 
   .glyph path[data-ov-fill='error'] {
-    fill: var(--ov-icon-error);
+    fill: var(--ov-status-error);
   }
 
   .glyph path[data-ov-fill='info'] {
-    fill: var(--ov-icon-info);
+    fill: var(--ov-status-info);
   }
 
   .glyph path[data-ov-fill='warning'] {
-    fill: var(--ov-icon-warning);
+    fill: var(--ov-status-attention);
   }
 
   .glyph path[data-ov-fill='warning-mark'] {
@@ -244,56 +249,41 @@
   }
 
   .glyph path[data-ov-stroke='success'] {
-    stroke: var(--ov-icon-success);
+    stroke: var(--ov-status-running);
+  }
+
+  .node:is([data-ov-state='removed'], [data-ov-state='unknown'], [data-ov-state='unavailable'], [data-ov-state='group']) .body {
+    fill: var(--_ground);
+    stroke: var(--ov-graph-edge);
   }
 
   .node[data-ov-state='removed'] .body {
-    fill: var(--ov-bg-island);
-    stroke: var(--ov-fg-secondary);
     stroke-dasharray: 3.5 3;
   }
 
-  [data-ov-time='past'] .node[data-ov-state='removed'] .body,
-  [data-ov-time='gap'] .node[data-ov-state='removed'] .body,
-  [data-ov-time='past'] .node[data-ov-state='unknown'] .body,
-  [data-ov-time='gap'] .node[data-ov-state='unknown'] .body,
-  [data-ov-time='past'] .node[data-ov-state='unavailable'] .body,
-  [data-ov-time='gap'] .node[data-ov-state='unavailable'] .body,
-  [data-ov-time='past'] .node[data-ov-state='group'] .body,
-  [data-ov-time='gap'] .node[data-ov-state='group'] .body {
-    fill: var(--ov-bg-inline);
-  }
-
   .node[data-ov-state='removed'] .glyph {
-    color: var(--ov-fg-secondary);
+    color: var(--ov-graph-edge);
   }
 
   .node[data-ov-state='unknown'] .body {
-    fill: var(--ov-bg-island);
-    stroke: var(--ov-fg-secondary);
     stroke-dasharray: 1 3.5;
     stroke-linecap: round;
     stroke-width: 2;
   }
 
   .node[data-ov-state='unavailable'] .body {
-    fill: var(--ov-bg-island);
-    stroke: var(--ov-fg-secondary);
     stroke-dasharray: 2 3.5;
     stroke-linecap: round;
-    stroke-width: 1.5;
   }
 
   .node[data-ov-state='group'] .body {
-    fill: var(--ov-bg-island);
-    stroke: var(--ov-border-raised);
-    stroke-width: 1.5;
+    stroke: var(--ov-graph-edge-weak);
   }
 
   .node[data-ov-state='unknown'] .glyph,
   .node[data-ov-state='unavailable'] .glyph,
   .node[data-ov-state='group'] .glyph {
-    color: var(--ov-fg-muted);
+    color: var(--ov-data-gray);
   }
 
   .node[data-ov-state='removed'] .label,
@@ -311,27 +301,22 @@
 
   .markRing {
     fill: none;
+    stroke: var(--_mark-ink);
     stroke-width: 2;
   }
 
-  .node[data-ov-mark='added'] .markRing {
-    stroke: var(--ov-success-fg);
-  }
-
   .node[data-ov-mark='removed'] .markRing {
-    stroke: var(--ov-error-fg);
     stroke-dasharray: 4 3;
   }
 
   .node[data-ov-mark='changed'] .markRing {
-    stroke: var(--ov-warning-fg);
     stroke-dasharray: 1.5 3;
     stroke-linecap: round;
   }
 
   .halo {
     fill: none;
-    stroke: var(--ov-accent);
+    stroke: var(--ov-graph-selected);
     stroke-width: 2;
   }
 
@@ -343,58 +328,31 @@
   }
 
   /* ---- the badge in a node's upper right: the sign of a mark, the clock of a node last seen before a gap, the "?" of one that was not observed ---- */
-  .badgeBg {
-    fill: var(--ov-bg-island);
-  }
-
-  [data-ov-time='past'] .badgeBg,
-  [data-ov-time='gap'] .badgeBg {
-    fill: var(--ov-bg-inline);
+  .badgeBg,
+  .badge {
+    fill: var(--_ground);
   }
 
   .badge {
-    fill: var(--ov-bg-island);
-    stroke: var(--ov-fg-secondary);
+    stroke: var(--ov-graph-edge);
     stroke-width: 1.5;
   }
 
-  .badge[data-ov-mark='added'] {
-    fill: var(--ov-success-bg);
-    stroke: var(--ov-success-fg);
-  }
-
-  .badge[data-ov-mark='removed'] {
-    fill: var(--ov-error-bg);
-    stroke: var(--ov-error-fg);
-  }
-
-  .badge[data-ov-mark='changed'] {
-    fill: var(--ov-warning-bg);
-    stroke: var(--ov-warning-fg);
+  .badge[data-ov-mark] {
+    fill: var(--_mark-tint);
+    stroke: var(--_mark-ink);
   }
 
   .badgeGlyph {
-    color: var(--ov-fg-muted);
+    color: var(--ov-data-gray);
   }
 
   .sign {
     fill: none;
-    stroke: var(--ov-fg-muted);
+    stroke: var(--_mark-ink);
     stroke-width: 1.5;
     stroke-linecap: round;
     stroke-linejoin: round;
-  }
-
-  .sign[data-ov-mark='added'] {
-    stroke: var(--ov-success-fg);
-  }
-
-  .sign[data-ov-mark='removed'] {
-    stroke: var(--ov-error-fg);
-  }
-
-  .sign[data-ov-mark='changed'] {
-    stroke: var(--ov-warning-fg);
   }
 
   /* ---- labels ---- */
@@ -428,7 +386,7 @@
   /* ---- the "+N" pill ---- */
   .pillBg {
     fill: var(--ov-bg-popup);
-    stroke: var(--ov-border-raised);
+    stroke: var(--ov-graph-edge-weak);
     stroke-width: 1;
   }
 
@@ -452,7 +410,7 @@
   }
 
   .edge[data-ov-picked='true'] {
-    --_ink: var(--ov-accent);
+    --_ink: var(--ov-graph-selected);
   }
 
   .edge[data-ov-picked='true'] .line {
@@ -473,21 +431,16 @@
   }
 
   .edgeLabel[data-ov-picked='true'] {
-    fill: var(--ov-accent);
+    fill: var(--ov-graph-selected);
     font-weight: 600;
   }
 
   /* ---- the pill that says a node has no connections on one side ---- */
   .slotBg {
-    fill: var(--ov-bg-island);
-    stroke: var(--ov-border-raised);
+    fill: var(--_ground);
+    stroke: var(--ov-graph-edge-weak);
     stroke-width: 1;
     stroke-dasharray: 3 3;
-  }
-
-  [data-ov-time='past'] .slotBg,
-  [data-ov-time='gap'] .slotBg {
-    fill: var(--ov-bg-inline);
   }
 
   .slotText {

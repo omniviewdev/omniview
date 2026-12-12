@@ -413,8 +413,8 @@ describe('the Chip stylesheet', () => {
   });
 
   it('draws a focus ring for the keyboard only: outside the box for the chip, inside it for the Remove button', () => {
-    expect(rule('.root:focus-visible')).toEqual({ outline: '2px solid var(--ov-accent)', 'outline-offset': '2px' });
-    expect(rule('.remove:focus-visible')['outline-offset']).toBe('-2px');
+    expect(rule('.root:focus-visible')).toEqual({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '2px' });
+    expect(rule('.remove:focus-visible')).toEqual({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '-2px' });
     expect(css).not.toMatch(/:focus\s*[{,]/);
   });
 
@@ -437,7 +437,7 @@ describe('the Chip stylesheet', () => {
   it('never fades a state with opacity, and takes its paint from tokens', () => {
     expect(css).not.toMatch(/opacity\s*:/);
     for (const token of [
-      '--ov-border-subtle', '--ov-border-control', '--ov-border-raised', '--ov-fg', '--ov-fg-muted', '--ov-link', '--ov-icon', '--ov-accent', '--ov-bg-inline',
+      '--ov-border-subtle', '--ov-border-control', '--ov-border-raised', '--ov-fg', '--ov-fg-muted', '--ov-link', '--ov-icon', '--ov-bg-inline',
       '--ov-selection-inactive', '--ov-hover-row', '--ov-hover-toolbar', '--ov-control-height', '--ov-success-fg', '--ov-warning-fg', '--ov-error-fg',
     ]) {
       expect(css, token).toContain(`var(${token})`);

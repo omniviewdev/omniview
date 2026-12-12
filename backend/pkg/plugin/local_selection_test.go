@@ -56,7 +56,9 @@ func TestNewLocalArchiveRejectsChangedBytesAndLeavesOtherSelectionValid(t *testi
 	data, err := os.ReadFile(changed)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(original, data, 0600))
-	require.ErrorContains(t, pm.InstallNewLocalPlugin(before.Token), "does not match the reviewed package")
+	var problem *apperror.AppError
+	require.ErrorAs(t, pm.InstallNewLocalPlugin(before.Token), &problem)
+	require.Equal(t, apperror.TypePluginSelectionChanged, problem.Type)
 	_, err = pm.GetPlugin("flux")
 	require.Error(t, err)
 	require.NoError(t, pm.InstallNewLocalPlugin(other.Token))

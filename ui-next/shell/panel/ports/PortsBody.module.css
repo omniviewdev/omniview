@@ -166,7 +166,7 @@
      shell's own (2 px of the accent, inset, as the tree's rows and the bell have), drawn inside the element: a ring on its outer edge reads as a frame around the whole table, bleeding out of the panel. */
   .scroll:focus-visible,
   .ports:focus-visible {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 

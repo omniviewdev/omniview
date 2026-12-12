@@ -53,6 +53,14 @@ export function EndDrag(sessionID: string, clientX: number, clientY: number): $C
 }
 
 /**
+ * FirstPaintReady releases the startup gate only for the calling native
+ * window. A stale reply cannot identify a replacement window by name.
+ */
+export function FirstPaintReady(backdrop: string): $CancellablePromise<void> {
+    return $Call.ByID(3456996324, backdrop);
+}
+
+/**
  * Focus shows, restores and focuses the named window.
  */
 export function Focus(name: string): $CancellablePromise<void> {

@@ -901,7 +901,7 @@ async function themesPass(page, viewportName) {
       'hover tint': [roles['--ov-hover-row'], tintOf(hover.st.td[2])],
       'selected, table focused': [roles['--ov-selection-active'], active.st.td[2].bg],
       'selected, table not focused': [roles['--ov-selection-inactive'], inactive.st.td[2].bg],
-      'focus ring': [roles['--ov-accent'], ring],
+      'focus ring': [roles['--ov-focus-ring'], ring],
       'mark off edge': [roles['--ov-border-raised'], rest.offEdge],
       'mark off fill': [roles['--ov-bg-island'], rest.offFill],
       'mark on fill': [roles['--ov-accent'], rest.onFill],

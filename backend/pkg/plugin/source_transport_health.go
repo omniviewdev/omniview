@@ -22,6 +22,7 @@ func (pm *pluginManager) markFatalSourceTransport(id string, backend plugintypes
 
 	var machine *lifecycle.PluginStateMachine
 	marked := false
+	var themesChanged themeCatalogChange
 	withOwnership(func() {
 		pm.recordsMu.Lock()
 		defer pm.recordsMu.Unlock()
@@ -32,11 +33,13 @@ func (pm *pluginManager) markFatalSourceTransport(id string, backend plugintypes
 		record.Phase = lifecycle.PhaseFailed
 		record.LastError = fatalSourceTransportMessage
 		machine = record.StateMachine
+		themesChanged = pm.retireThemeFamiliesLocked(id)
 		marked = true
 	})
 	if !marked {
 		return
 	}
+	pm.emitThemesChanged(id, themesChanged)
 	if pm.healthChecker != nil {
 		pm.healthChecker.CancelRecovery(id)
 	}

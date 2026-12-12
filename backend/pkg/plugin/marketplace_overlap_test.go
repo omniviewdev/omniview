@@ -17,16 +17,19 @@ import (
 )
 
 func TestMarketplaceInstallKeepsReviewedArtifact(t *testing.T) {
-	t.Run("disable and key change during signed download", func(t *testing.T) {
-		testMarketplaceInstall(t, false)
+	t.Run("disable waits for a signed update with unchanged trust", func(t *testing.T) {
+		testMarketplaceInstall(t, false, false)
+	})
+	t.Run("key revoked during signed download", func(t *testing.T) {
+		testMarketplaceInstall(t, false, true)
 	})
 	t.Run("same version republished with different signed bytes", func(t *testing.T) {
-		testMarketplaceInstall(t, true)
+		testMarketplaceInstall(t, true, false)
 	})
 }
 
-//nolint:gocognit // This test drives both outcomes of one full signed transaction.
-func testMarketplaceInstall(t *testing.T, republished bool) {
+//nolint:gocognit // This test drives the publication and refusal outcomes of a real signed transaction.
+func testMarketplaceInstall(t *testing.T, republished, revoked bool) {
 	pm := newTestManager(t)
 	const id = "flux"
 	installExtension(t, pm, id)
@@ -111,8 +114,9 @@ func testMarketplaceInstall(t *testing.T, republished bool) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("install did not reach the download")
 	}
-	// Changing trust on the same URL does not affect the verified download already in progress.
-	pm.registryClient.Configure(server.URL, "invalid replacement key")
+	if revoked {
+		pm.registryClient.Configure(server.URL, "invalid replacement key")
+	}
 	attempted := make(chan struct{})
 	go func() {
 		close(attempted)
@@ -126,18 +130,31 @@ func testMarketplaceInstall(t *testing.T, republished bool) {
 	case <-time.After(25 * time.Millisecond):
 	}
 	close(release)
-	for _, done := range []<-chan error{installed, disabled} {
+	for _, done := range []chan error{installed, disabled} {
 		select {
 		case err := <-done:
-			require.NoError(t, err)
+			if done == installed && revoked {
+				var problem *apperror.AppError
+				require.ErrorAs(t, err, &problem)
+				require.Equal(t, apperror.TypePluginSelectionChanged, problem.Type)
+			} else {
+				require.NoError(t, err)
+			}
 		case <-time.After(2 * time.Second):
 			t.Fatal("disable and package change deadlocked")
 		}
 	}
 	result, err := pm.GetPlugin(id)
 	require.NoError(t, err)
-	require.Equal(t, "2.0.0", result.Metadata.Version)
-	require.NotEqual(t, current.Revision, result.Revision)
+	if revoked {
+		require.Equal(t, current.Metadata.Version, result.Metadata.Version)
+		require.Equal(t, current.Revision, result.Revision)
+		require.Equal(t, current.ArchiveProvenance, result.ArchiveProvenance)
+	} else {
+		require.Equal(t, "2.0.0", result.Metadata.Version)
+		require.NotEqual(t, current.Revision, result.Revision)
+		require.Equal(t, checksum, result.ArchiveProvenance.VerifiedSHA256)
+	}
 	require.False(t, result.Enabled)
 }
 

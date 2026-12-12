@@ -16,8 +16,9 @@ import (
 	"github.com/omniviewdev/omniview/internal/devsdk"
 	"github.com/omniviewdev/omniview/internal/devsession"
 	"github.com/omniviewdev/omniview/internal/devsource"
+	"github.com/omniviewdev/omniview/internal/themepack"
 	logging "github.com/omniviewdev/plugin-sdk/log"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/stretchr/testify/require"
 )
 
@@ -49,6 +50,26 @@ func TestCapabilityReadinessIsNotApplicable(t *testing.T) {
 	if state.GRPCConnected || state.RPCStatus != StageNotApplicable || state.ControllerStatus != StageNotApplicable || !state.Ready {
 		t.Fatalf("UI-only stage mismatch: %+v", state)
 	}
+}
+
+func TestThemePackStartsReadyWithoutProcesses(t *testing.T) {
+	inst, _, _ := newTestInstance(t, "arctic")
+	require.NoError(t, os.WriteFile(filepath.Join(inst.devPath, "plugin.yaml"), []byte("id: arctic\nname: Arctic\nversion: 1.0.0\ncapabilities: [themes]\nthemes:\n  families: [themes/night.theme.json]\n"), 0600))
+	admitted := config.PluginMeta{ID: "arctic", Capabilities: []string{"themes"}}
+	require.ErrorContains(t, inst.start(admitted), "themes/night.theme.json")
+	require.False(t, inst.State().Ready)
+	require.NoError(t, os.Mkdir(filepath.Join(inst.devPath, "themes"), 0700))
+	family, err := os.ReadFile("../../../../ui-next/plugins/fixture/theme-pack/themes/arctic.theme.json")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(inst.devPath, "themes", "night.theme.json"), family, 0600))
+	require.NoError(t, inst.start(admitted))
+	t.Cleanup(func() { require.NoError(t, inst.Stop()) })
+	state := inst.State()
+	require.True(t, state.Ready)
+	require.Equal(t, DevProcessStatusNotApplicable, state.ViteStatus)
+	require.Equal(t, StageNotApplicable, state.BuildStatus)
+	require.Nil(t, inst.vite)
+	require.Nil(t, inst.goWatcher)
 }
 
 func TestViteProbeRequiresActualViteHTTP(t *testing.T) {
@@ -120,12 +141,14 @@ func TestBuildMetadataReplacesUntrustedYAMLAttestation(t *testing.T) {
 	path := filepath.Join(source, "plugin.yaml")
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
-	data = append(data, []byte("state_isolation:\n  sdk_revision: forged\n  binary_sha256: forged\n")...)
+	data = append(data, []byte("state_isolation:\n  sdk_revision: forged\n  binary_sha256: forged\n"+
+		"roles:\n  - id: warning-outline\n    derive: warning-fg\n    default: {light: '#112233'}\n"+
+		"accent: {colors: {primary: '#445566'}}\n")...)
 	require.NoError(t, os.WriteFile(path, data, 0600))
 	root := appstate.NewTestService(t).Plugins()
 	gw := &goWatcherProcess{pluginID: "metadata", devPath: source, pluginsRoot: root}
 	require.NoError(t, gw.syncPluginYaml())
-	installed, err := sdktypes.LoadPluginMetadata(root.ResolvePath("metadata"))
+	installed, err := themepack.LoadPluginMetadata(root.ResolvePath("metadata"))
 	require.NoError(t, err)
 	require.Nil(t, installed.StateIsolation)
 	gw.buildRelativePath = filepath.Join("metadata", ".test-build", "plugin")
@@ -138,12 +161,15 @@ func TestBuildMetadataReplacesUntrustedYAMLAttestation(t *testing.T) {
 	require.NoError(t, err)
 	gw.sdk = selected
 	require.NoError(t, gw.syncPluginYaml())
-	installed, err = sdktypes.LoadPluginMetadata(root.ResolvePath("metadata"))
+	installed, err = themepack.LoadPluginMetadata(root.ResolvePath("metadata"))
 	require.NoError(t, err)
 	evidence, _ := selected.Source()
 	require.NoError(t, installed.StateIsolation.VerifyArtifact(
 		binary, evidence.Revision, evidence.SourceDigest,
 	))
+	require.Len(t, installed.Roles, 1)
+	require.Equal(t, "#112233", installed.Roles[0].Default["light"])
+	require.Equal(t, "#445566", installed.Accent.Colors.Primary)
 	// A published SDK has no checkout revision to attest: the installed
 	// provenance stays cleared instead of inventing one.
 	published, err := devsdk.NewPublishedIdentity(devsdk.Published{
@@ -153,7 +179,7 @@ func TestBuildMetadataReplacesUntrustedYAMLAttestation(t *testing.T) {
 	require.NoError(t, err)
 	gw.sdk = published
 	require.NoError(t, gw.syncPluginYaml())
-	installed, err = sdktypes.LoadPluginMetadata(root.ResolvePath("metadata"))
+	installed, err = themepack.LoadPluginMetadata(root.ResolvePath("metadata"))
 	require.NoError(t, err)
 	require.Nil(t, installed.StateIsolation)
 	original, err := os.ReadFile(path)

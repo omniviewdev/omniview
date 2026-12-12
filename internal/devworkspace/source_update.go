@@ -9,11 +9,10 @@ import (
 	"reflect"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/omniviewdev/omniview/internal/devcompose"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devcontrol"
+	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 const (
@@ -628,10 +627,8 @@ func validateCapturedPlugins(ctx context.Context, w Workspace, r *resource, p Re
 			continue
 		}
 		raw, err := git(ctx, r.CommonDir, "", "show", p.TargetSHA+":plugin.yaml")
-		var meta struct {
-			ID string `yaml:"id"`
-		}
-		if err != nil || yaml.Unmarshal([]byte(raw), &meta) != nil || meta.ID != plugin.ID {
+		var meta sdkconfig.PluginMeta
+		if err != nil || meta.Load(strings.NewReader(raw)) != nil || meta.ID != plugin.ID {
 			return sourceUpdateFailure("plugin_identity_changed", "captured target changes selected plugin identity")
 		}
 	}

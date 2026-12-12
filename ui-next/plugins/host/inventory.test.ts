@@ -1,11 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { listedPlugin } from '../testing';
-import { describePlugins, pluginsWithoutPage, type InstalledPlugin } from './inventory';
+import { describePlugins, pluginsWithoutPage, themeRoleOwners, type InstalledPlugin } from './inventory';
 
 // What the host's inventory (`PluginManager.ListPlugins`) says of each plugin, as the window reads it (PU2): which plugins have an interface to load, under what name, and which the host holds as failed. The phase is read and nothing else of
 // the plugin's state: the inventory carries the text of its last error (`lastError`), which is the plugins page's to show, never the window's.
 
 const plugin = (patch: Partial<InstalledPlugin> & { readonly id: string }): InstalledPlugin => ({ origin: 'external', enabled: true, phase: 'Running', metadata: { name: `Name of ${patch.id}` }, ...patch });
+
+describe('theme role owners', () => {
+  it('keeps role owners without a page and retires them when stopped, disabled, incompatible, or removed', () => {
+    const roles = [{ id: 'outline', derive: 'accent' }, { id: 'stalled', refines: 'status-error' }];
+    const owner = plugin({ id: 'atlas', hasPage: false, metadata: { name: 'Atlas', roles } });
+    const peer = plugin({ id: 'beacon', metadata: { name: 'Beacon', roles } });
+    const other = [peer, plugin({ id: 'bare' })];
+    expect(themeRoleOwners([owner, ...other])).toEqual([{ id: 'atlas', roles }, { id: 'beacon', roles }]);
+    for (const next of [
+      [{ ...owner, enabled: false }, ...other],
+      [{ ...owner, phase: 'Stopped' }, ...other],
+      [{ ...owner, incompatible: { pluginProtocol: 1, accepted: { oldest: 2, newest: 2 } } }, ...other],
+      other,
+    ]) {
+      expect(themeRoleOwners(next)).toEqual([{ id: 'beacon', roles }]);
+    }
+  });
+});
 
 describe('describePlugins', () => {
   it('names each plugin by its manifest, else by its id', () => {

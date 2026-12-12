@@ -177,9 +177,9 @@ describe('the Ports stylesheet: what it says of the empty state and of the focus
     expect(hint['line-height']).toBe('var(--ov-lh-16)');
   });
 
-  it('draws the ring of the scroller, which the host gives the focus to when it puts a menu away, inside the scroller: the shell\'s ring, 2 px of the accent, inset', () => {
+  it('draws the shell\'s 2 px focus ring inside the scroller when the host returns focus from a menu', () => {
     const ring = declaredFor(css, '.scroll:focus-visible');
-    expect(ring.outline).toBe('2px solid var(--ov-accent)');
+    expect(ring.outline).toBe('2px solid var(--ov-focus-ring)');
     expect(ring['outline-offset']).toBe('-2px');
   });
 });
@@ -187,7 +187,7 @@ describe('the Ports stylesheet: what it says of the empty state and of the focus
 describe('the Ports stylesheet: the ring of the body', () => {
   it('draws the shell\'s ring inside the body too, which takes the keyboard while the list is read again: the same ring as the scroller\'s', () => {
     const ring = declaredFor(css, '.ports:focus-visible');
-    expect(ring.outline).toBe('2px solid var(--ov-accent)');
+    expect(ring.outline).toBe('2px solid var(--ov-focus-ring)');
     expect(ring['outline-offset']).toBe('-2px');
   });
 });

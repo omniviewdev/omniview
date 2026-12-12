@@ -89,7 +89,8 @@ export function Sheet({ title, onClose, closeDisabledReason, children, size = 's
       aria-describedby={describedBy}
       data-ov-part="sheet"
       onCancel={(event) => {
-        // Escape is the browser's close request, and it is the caller's to answer: the browser does not close the dialog behind it.
+        // React bubbles cancel. Only the dialog that received Escape may answer the request.
+        event.stopPropagation();
         event.preventDefault();
         if (closeDisabledReason === undefined) {
           onClose();

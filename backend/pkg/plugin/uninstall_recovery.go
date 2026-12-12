@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -72,7 +73,7 @@ func (pm *pluginManager) readUninstallRecovery(id string) (*uninstallRecovery, e
 	}
 	defer file.Close()
 	info, err := file.Stat()
-	if err != nil || info.Size() > 1<<20 {
+	if err != nil || info.Size() > recoveryMarkerSizeLimit {
 		return nil, errors.Join(err, errors.New("uninstall recovery exceeds its size limit"))
 	}
 	started, err := readUninstallRecoveryHeader(file)
@@ -83,9 +84,7 @@ func (pm *pluginManager) readUninstallRecovery(id string) (*uninstallRecovery, e
 		CleanupStarted uint8              `json:"cleanupStarted"`
 		Record         *uninstallRecovery `json:"record"`
 	}
-	decoder := json.NewDecoder(io.LimitReader(file, 1<<20))
-	decoder.DisallowUnknownFields()
-	if err = decoder.Decode(&envelope); err != nil {
+	if err = jsonv2.UnmarshalRead(io.LimitReader(file, recoveryMarkerSizeLimit), &envelope, storedJournal); err != nil {
 		return nil, fmt.Errorf("invalid uninstall recovery for %s: %w", id, err)
 	}
 	recovery := envelope.Record
@@ -93,9 +92,6 @@ func (pm *pluginManager) readUninstallRecovery(id string) (*uninstallRecovery, e
 		return nil, errors.New("uninstall recovery disposal phase changed or is invalid")
 	}
 	recovery.cleanupStarted = started
-	if err = decoder.Decode(new(any)); err != io.EOF {
-		return nil, errors.New("uninstall recovery contains trailing data")
-	}
 	profile, err := filepath.EvalSymlinks(pm.stateRoot.ResolvePath(""))
 	if err != nil {
 		return nil, err
@@ -448,6 +444,7 @@ func (pm *pluginManager) restoreUninstallRecovery(ctx context.Context, id string
 	record.Enabled, record.DevMode, record.DevPath = state.Enabled, state.DevMode, state.DevPath
 	record.ErrorCount, record.InstalledAt = state.ErrorCount, state.InstalledAt
 	record.ReleaseChannel = state.ReleaseChannel
+	record.ArchiveProvenance = state.ArchiveProvenance
 	record.LastError = detail
 	pm.recordsMu.Lock()
 	pm.records[id] = record

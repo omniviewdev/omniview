@@ -36,6 +36,7 @@ func (manager *pluginManager) validateManagedSource(id, source string, archive *
 // source without the canonical install transaction or delete its user data.
 func (manager *pluginManager) retainStoppedDevInventory(state plugintypes.PluginStateRecord, reason string) {
 	record := plugintypes.NewPluginRecord(state.ID, state.Metadata, lifecycle.PhaseStopped)
+	manager.restoreStoppedThemeMetadata(record)
 	record.Enabled, record.DevMode, record.DevPath = state.Enabled, true, state.DevPath
 	record.InstalledAt, record.ErrorCount = state.InstalledAt, state.ErrorCount
 	record.ReleaseChannel = state.ReleaseChannel

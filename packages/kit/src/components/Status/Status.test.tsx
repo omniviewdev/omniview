@@ -4,6 +4,7 @@ import { render, screen } from '@testing-library/react';
 import type { ComponentType, ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { isStatusRefinement, type StatusRefinement } from './refinement';
 import { Status, type StatusProps, type StatusRole } from './Status';
 import { STATUS_GLYPHS, STATUS_ROLES } from './roles';
 import * as examples from './Status.examples';
@@ -44,6 +45,35 @@ describe('the state-role table', () => {
   });
 });
 
+const refinableError = {
+  owner: 'example',
+  id: 'repeated-failure',
+  refines: 'status-error',
+  defaults: { light: '#9C325F', dark: '#E08FA4' },
+} as const satisfies StatusRefinement;
+
+describe('status refinement declarations', () => {
+  it('accepts independent owners, valid local names and optional literal defaults', () => {
+    expect(isStatusRefinement(refinableError)).toBe(true);
+    expect(isStatusRefinement({ ...refinableError, owner: `a${'0'.repeat(63)}`, defaults: { dark: '#12345678' } })).toBe(true);
+    expect(isStatusRefinement({ ...refinableError, defaults: undefined })).toBe(true);
+  });
+
+  it.each([
+    null,
+    { ...refinableError, owner: 'other.plugin' },
+    { ...refinableError, id: 'Failure' },
+    { ...refinableError, id: `a${'0'.repeat(64)}` },
+    { ...refinableError, id: 'error\n' },
+    { ...refinableError, refines: 'status-error-tint' },
+    { ...refinableError, defaults: { light: 'var(--ov-accent)' } },
+    { ...refinableError, defaults: { dark: '#FFFFFF;' } },
+    { ...refinableError, defaults: [] },
+  ])('rejects a malformed declaration: %j', (declaration) => {
+    expect(isStatusRefinement(declaration)).toBe(false);
+  });
+});
+
 describe('Status', () => {
   it('is a span that holds a glyph and the word, and its text is the word', () => {
     const { container } = render(<Status role="running">Running</Status>);
@@ -74,6 +104,43 @@ describe('Status', () => {
       const { container } = render(<Status role="error">CrashLoopBackOff</Status>);
       expect(container.textContent).toBe('CrashLoopBackOff');
     });
+  });
+
+  it('keeps the parent artwork and the native word through refinement and back', () => {
+    const { container, rerender } = render(<Status role="error" data-testid="status">Failed again</Status>);
+    const status = screen.getByTestId('status');
+    const artwork = status.querySelector('svg')?.outerHTML;
+    const rootBefore = document.documentElement.getAttribute('style');
+
+    rerender(<Status role="error" data-testid="status" refinement={refinableError}>Failed again</Status>);
+    expect(status.textContent).toBe('Failed again');
+    expect(status.querySelector('svg')?.outerHTML).toBe(artwork);
+    expect(status.style.getPropertyValue('--_status-refinement')).toBe(
+      'var(--ov-plugin-example_repeated-failure, var(--_ov-plugin-default-light, #9C325F) var(--_ov-plugin-default-dark, #E08FA4))',
+    );
+    expect(document.documentElement.getAttribute('style')).toBe(rootBefore);
+
+    rerender(<Status role="error" data-testid="status">Failed again</Status>);
+    expect(status.style.getPropertyValue('--_status-refinement')).toBe('');
+    expect(glyphOf(container)).toBe('status-error');
+  });
+
+  it('keeps the parent ink available for a missing or invalid scheme default', () => {
+    render(<Status role="error" data-testid="status" refinement={{ ...refinableError, defaults: { light: 'var(--ov-accent)', dark: '#E08FA4' } }}>Failed again</Status>);
+    expect(screen.getByTestId('status').style.getPropertyValue('--_status-refinement')).toBe(
+      'var(--ov-plugin-example_repeated-failure, var(--_ov-plugin-default-light, var(--_status-role-ink)) var(--_ov-plugin-default-dark, #E08FA4))',
+    );
+  });
+
+  it('does not query a malformed name or a refinement of another role', () => {
+    const { container, rerender } = render(<Status role="error" data-testid="status" refinement={{ ...refinableError, id: 'repeated-failure);' }}>Failed again</Status>);
+    const status = screen.getByTestId('status');
+    expect(status.hasAttribute('style')).toBe(false);
+    expect(glyphOf(container)).toBe('status-error');
+
+    rerender(<Status role="running" data-testid="status" refinement={refinableError}>Running</Status>);
+    expect(status.hasAttribute('style')).toBe(false);
+    expect(glyphOf(container)).toBe('play');
   });
 
   describe('progress', () => {
@@ -180,6 +247,20 @@ describe('Status', () => {
 // The stylesheet, as the rules it holds (jsdom lays nothing out; a browser's layout is probed in packages/kit/probes).
 const css = await readFile(path.join(import.meta.dirname, 'Status.module.css'), 'utf8');
 const rule = (selector: string) => declarationsOf(css, selector);
+const glyphCSS = await readFile(path.join(import.meta.dirname, 'StatusGlyph.module.css'), 'utf8');
+
+describe('status glyph paint', () => {
+  it.each(STATUS_ROLES)('uses the %s role for its glyph ink and tint', (role) => {
+    expect(declarationsOf(glyphCSS, `.paint[data-ov-role='${role}']`)).toMatchObject({
+      '--_status-role-ink': `var(--ov-status-${role})`,
+      '--_status-tint': `var(--ov-status-${role}-tint)`,
+    });
+  });
+
+  it('uses the running tint instead of the fixed play artwork fill', () => {
+    expect(declarationsOf(glyphCSS, '.paint > svg[data-ov-status-glyph][data-ov-glyph=\'play\'] path').fill).toBe('var(--_status-tint)');
+  });
+});
 
 describe('the Status stylesheet', () => {
   it('sits in the components layer, and only there', () => {
@@ -210,10 +291,6 @@ describe('the Status stylesheet', () => {
     expect(rule('.root > svg')['align-self']).toBe('center');
   });
 
-  it('puts the glyph in the icon role, and the glyphs that pin a paint of their own keep it', () => {
-    expect(rule('.root > svg').color).toBe('var(--ov-icon)');
-  });
-
   it('never paints the word in a state colour: severity is the glyph\'s, the word stays plain', () => {
     expect(css).not.toMatch(/--ov-(?:success|warning|error|info)/);
     expect(css).not.toMatch(/opacity\s*:/);
@@ -237,6 +314,10 @@ const MATRIX: Readonly<Record<string, Row>> = {
   AllRoles: {
     words: ['Passed', 'Running', 'Shutting down', 'Pending', 'Attention', 'Failed', 'Stopped', 'Update available'],
     glyphs: ['status-success', 'play', 'loader-circle', 'clock', 'status-warning', 'status-error', 'circle-minus', 'status-info'],
+  },
+  Refinements: {
+    words: ['Failed', 'Startup keeps failing', 'Restart needed', 'Retry stalled'],
+    glyphs: ['status-error', 'status-error', 'status-error', 'status-error'],
   },
   BooleanWord: { words: ['No'], glyphs: [] },
 };

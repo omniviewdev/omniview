@@ -64,13 +64,19 @@ func installExtension(t *testing.T, pm *pluginManager, id string, additional ...
 // of the checksum, and the host verifies the extracted archive against that checksum.
 func signedArtifact(t *testing.T, archive string) ([]byte, string, string, string) {
 	t.Helper()
-	data, err := os.ReadFile(archive)
-	require.NoError(t, err)
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	data, checksum, signature := signTestArchive(t, archive, privateKey)
+	return data, checksum, signature, hex.EncodeToString(publicKey)
+}
+
+func signTestArchive(t *testing.T, archive string, privateKey ed25519.PrivateKey) ([]byte, string, string) {
+	t.Helper()
+	data, err := os.ReadFile(archive)
 	require.NoError(t, err)
 	hash := sha256.Sum256(data)
 	checksum := hex.EncodeToString(hash[:])
-	return data, checksum, base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, []byte(checksum))), hex.EncodeToString(publicKey)
+	return data, checksum, base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, []byte(checksum)))
 }
 
 // installSignedExtension installs through the real registry client: the signature and the checksum of the download are
@@ -547,8 +553,8 @@ func TestUnpackPluginArchiveChecksTheVerifiedDigest(t *testing.T) {
 	data, err := os.ReadFile(archive)
 	require.NoError(t, err)
 	sum := sha256.Sum256(data)
-	require.NoError(t, unpackPluginArchive(archive, t.TempDir(), hex.EncodeToString(sum[:])))
-	err = unpackPluginArchive(archive, t.TempDir(), strings.Repeat("a", sha256.Size*2))
+	require.NoError(t, unpackPluginArchive(archive, t.TempDir(), hex.EncodeToString(sum[:]), nil))
+	err = unpackPluginArchive(archive, t.TempDir(), strings.Repeat("a", sha256.Size*2), nil)
 	require.ErrorContains(t, err, "does not match the reviewed package")
-	require.NoError(t, unpackPluginArchive(archive, t.TempDir(), ""), "an archive that was not downloaded has no digest to check")
+	require.NoError(t, unpackPluginArchive(archive, t.TempDir(), "", nil), "an archive that was not downloaded has no digest to check")
 }

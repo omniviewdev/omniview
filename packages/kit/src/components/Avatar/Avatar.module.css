@@ -6,7 +6,7 @@
      (tint.test.ts holds it; the two Solarized themes mix their tint less for it). The glyph is not text and needs 3:1, which the hue keeps, in
      every theme. The box is contained, so a picture or a long name never moves the layout. */
   .root {
-    --_hue: var(--ov-link);
+    --_hue: var(--ov-data-blue);
     --_tint: var(--ov-tint-blue);
 
     display: inline-flex;
@@ -51,38 +51,33 @@
     border-radius: var(--ov-radius-control);
   }
 
-  .root[data-ov-color='blue'] {
-    --_hue: var(--ov-link);
-    --_tint: var(--ov-tint-blue);
-  }
-
   .root[data-ov-color='green'] {
-    --_hue: var(--ov-success-fg);
+    --_hue: var(--ov-data-green);
     --_tint: var(--ov-tint-green);
   }
 
   .root[data-ov-color='amber'] {
-    --_hue: var(--ov-warning-fg);
+    --_hue: var(--ov-data-amber);
     --_tint: var(--ov-tint-amber);
   }
 
   .root[data-ov-color='red'] {
-    --_hue: var(--ov-error-fg);
+    --_hue: var(--ov-data-red);
     --_tint: var(--ov-tint-red);
   }
 
   .root[data-ov-color='purple'] {
-    --_hue: var(--ov-chart-purple);
+    --_hue: var(--ov-data-purple);
     --_tint: var(--ov-tint-purple);
   }
 
   .root[data-ov-color='cyan'] {
-    --_hue: var(--ov-chart-teal);
+    --_hue: var(--ov-data-cyan);
     --_tint: var(--ov-tint-cyan);
   }
 
   .root[data-ov-color='gray'] {
-    --_hue: var(--ov-fg-muted);
+    --_hue: var(--ov-data-gray);
     --_tint: var(--ov-tint-gray);
   }
 

@@ -79,7 +79,11 @@ describe('the stylelint config makes three exceptions', () => {
   it('lets the generated stylesheet define tokens and derive RGB surface paints, not mix arbitrary colours', async () => {
     expect(await lint('.a { --ov-fg: #D1D3D9; }', 'src/generated/tokens.css')).toEqual([]);
     expect(await lint('.a { --ov-surface-content: rgb(25 26 28 / 94%); }', 'src/generated/tokens.css')).toEqual([]);
-    expect(await lint('.a { --ov-surface-content: color-mix(in srgb, transparent, currentcolor); }', 'src/generated/tokens.css')).toContain('function-disallowed-list');
+    const generated = 'src/generated/tokens.css';
+    const shadow = 'color-mix(in srgb, var(--ov-shadow-color) 40%, transparent)';
+    expect(await lint(`.a { --ov-shadow-tooltip: 0 2px 8px ${shadow}; }`, generated)).toEqual([]);
+    expect(await lint(`.a { --ov-surface-content: ${shadow}; }`, generated)).toContain('declaration-property-value-disallowed-list');
+    expect(await lint('.a { --ov-shadow-popup: color-mix(in srgb, transparent, currentcolor); }', generated)).toContain('declaration-property-value-disallowed-list');
   });
 
   it('lets the host\'s document reset write a rule for body, and only that file', async () => {

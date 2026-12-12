@@ -2,7 +2,7 @@ import { ErrorBody, LinkProvider, ViewFrame, type PageOperation } from '@omnivie
 import { ResourcePrefetchScope } from '@omniviewdev/runtime';
 import { SaveFileDialog, WriteFileContent } from '@omniviewdev/runtime/api';
 import { Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
-import { useTabLabelsSetting } from '../../appearance';
+import { useTabLabelsSetting, useThemePreview, type ThemePreview } from '../../appearance';
 import { DetailPage, headingOf, ListPage, recallOffered, rememberOffered, type DetailSource, type ListFilterSource, type ListPageProps, type ListSource, type PageMemory } from '../../page';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
 import { ListStatusPage } from '../../page/ListPage';
@@ -71,7 +71,9 @@ import type { ToolBadges } from '../../shell/panel/badge';
 import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../../shell/panel/operations';
 import { createProblems, ProblemsBody, PROBLEMS_TOOL, PROBLEMS_TOOL_ID, type Problems } from '../../shell/panel/problems';
 import type { OpenSubject } from '../../shell/panel/subject';
-import { pluginsPage } from '../../shell/plugins-page';
+import { openThemeMarketplace, pluginsPage } from '../../shell/plugins-page';
+import { MAIN_WINDOW } from '../../shell/session/window';
+import { FIND_MORE_THEMES_EVENT } from '../../shell/settings/useFindMoreThemes';
 import { credentialsPage } from '../../shell/credentials-page';
 import { openable } from '../contract/admit';
 import { currentOf, leafOf, readTarget, type LeafTarget } from '../contract/sidebarTargets';
@@ -628,7 +630,7 @@ function createWarmup({ plugins, tabs, contributions, connections, selection, co
  * The tab model, the panel, the rail's choice and the command palette of a window, over its plugins, from the session when there is one. They live as long as the window does. A part the session has
  * nothing for starts as it does with no session: no tab (the empty window), a closed panel, no rail entry chosen.
  */
-function createHost(plugins: PluginSource, panel: PanelStore | undefined, session: LoadedSession | undefined, onCloseWindow: (() => void) | undefined, saved: LoadedNotices | undefined, openSettingsWindow: ((target?: string) => Promise<unknown>) | undefined, terminalOptions: TerminalsOptions | undefined, connectionsApi: ConnectionsApi | undefined, activity: ActivityFeed | undefined, networker: PortForwardNetwork | undefined, userActivation: (() => boolean | undefined) | undefined, portsOptions: Partial<PortsDeps> | undefined, windows: WindowService | undefined, authority: ExtensionAuthority | null, scopes: WindowScopes | undefined, history: HistorySource | undefined, resourceSearch: ObservedResourceTransport | undefined): Host {
+function createHost(plugins: PluginSource, panel: PanelStore | undefined, session: LoadedSession | undefined, onCloseWindow: (() => void) | undefined, saved: LoadedNotices | undefined, openSettingsWindow: ((target?: string) => Promise<unknown>) | undefined, terminalOptions: TerminalsOptions | undefined, connectionsApi: ConnectionsApi | undefined, activity: ActivityFeed | undefined, networker: PortForwardNetwork | undefined, userActivation: (() => boolean | undefined) | undefined, portsOptions: Partial<PortsDeps> | undefined, windows: WindowService | undefined, authority: ExtensionAuthority | null, scopes: WindowScopes | undefined, history: HistorySource | undefined, resourceSearch: ObservedResourceTransport | undefined, themePreview: ThemePreview | undefined): Host {
   const frames = new Published<FrameV1>();
   const nodes = new Published<readonly SidebarNodeV1[] | null>();
   const pluginScopeNodes = new Published<readonly SidebarNodeV1[] | null>();
@@ -712,7 +714,11 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   const operations = createOperations({ feed, resolve, fail: (failure) => {
     cancelFailed(notices.store, failure);
   } });
-  const settings = createSettingsControl({ load: async () => import('../../shell/settings/surface'), openWindow: openSettingsWindow });
+  const settings = createSettingsControl({
+    load: async () => import('../../shell/settings/surface'),
+    openWindow: openSettingsWindow,
+    findMoreThemes: () => openThemeMarketplace(tabs).status === 'done',
+  });
   const slots = createSlotSwitch();
   const filterButton = (): HTMLButtonElement | undefined => {
     if (store.getSnapshot().maximized) {
@@ -771,7 +777,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     rail: createRailChoice(restored?.rail ?? null),
     contributions,
     opened: new Published<string>(),
-    palette: createHostPalette({ tabs: navigation.tabs, tabNavigation: navigation, plugins, contributions, nodes, frames, names, connections, resources, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
+    palette: createHostPalette({ tabs: navigation.tabs, tabNavigation: navigation, plugins, contributions, nodes, frames, names, connections, resources, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, themePreview, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
     notices,
     settings,
     slots,
@@ -2120,8 +2126,9 @@ function useSidebarMenuNavigation(
 export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, panel: given, session, savedNotices, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, statusItems, history, rail: arrangement, devtools }: PluginHostProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const tabLabels = useTabLabelsSetting();
+  const themePreview = useThemePreview();
   const authority = useContext(ExtensionAuthorityContext);
-  const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes, history, resourceSearch));
+  const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes, history, resourceSearch, themePreview));
   const [platform] = useState(() => platformOf(navigator));
   // A link at load waits for its plugin; each distinct link opens once. Where it stands is the host's (an external store), not state of this component: opening it is the effect's whole job.
   const { tabs, frames, names, nodes, routes, opened } = host;
@@ -2560,6 +2567,26 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       }),
     [windows, host],
   );
+  useEffect(() => {
+    if (windows === undefined) {
+      return;
+    }
+
+    let listening = true;
+    const stop = windows.on(FIND_MORE_THEMES_EVENT, () => {
+      void windows.name().then((name) => {
+        if (listening && name === MAIN_WINDOW) {
+          host.settings.findMoreThemes?.();
+        }
+      }).catch((error: unknown) => {
+        console.error('[plugins] could not identify the workspace for the theme marketplace', error);
+      });
+    });
+    return () => {
+      listening = false;
+      stop();
+    };
+  }, [windows, host]);
   // What the two tools list is read from the producers the window already holds, and kept true by their events for as long as the window is on screen (`panelTools.ts`).
   useEffect(() => attachPanelTools({ plugins, connections: host.connections?.store, feed: host.feed, problems: host.problems, operations: host.operations, resolve: host.resolve, extensions: authority ?? undefined, devtools }), [plugins, host, authority, devtools]);
   // The overlay's chord, from anywhere in the window but over a modal: what it comes to is said to the window's live region.

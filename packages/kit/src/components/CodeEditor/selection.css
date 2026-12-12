@@ -1,0 +1,6 @@
+@layer ov.components {
+  .monaco-editor .focused .selected-text,
+  .monaco-editor .suggest-widget .monaco-list-row.focused {
+    background-image: var(--_ov-selection-indicator, none);
+  }
+}

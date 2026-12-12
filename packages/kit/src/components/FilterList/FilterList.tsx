@@ -53,7 +53,7 @@ function Row({ group, item, onChange }: RowProps) {
   const { visual } = item;
   return (
     <li className={styles.item} data-ov-part="item">
-      <label className={styles.label} data-ov-locked={item.disabledReason === undefined ? undefined : 'true'}>
+      <label className={styles.label}>
         <Checkbox
           checked={item.checked}
           disabledReason={item.disabledReason}

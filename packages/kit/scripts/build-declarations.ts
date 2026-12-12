@@ -22,7 +22,9 @@ if (entry === undefined) {
   throw new Error('The installed @typescript/native has no tsc entry point');
 }
 
-const result = spawnSync(process.execPath, [path.resolve(path.dirname(manifestPath), entry), '-p', 'tsconfig.build.json', '--outDir', outputDirectory(root)], {
+const result = spawnSync(process.execPath, [
+  path.resolve(path.dirname(manifestPath), entry), '-p', 'tsconfig.build.json', '--outDir', path.join(outputDirectory(root), 'types'),
+], {
   cwd: root,
   stdio: 'inherit',
 });

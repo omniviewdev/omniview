@@ -48,9 +48,13 @@ export default defineConfig({
     emptyOutDir: true,
     license: { fileName: 'licenses.md' },
     lib: {
-      // `index` is the plugin-facing API; `examples` is for the parts page, tests and workshop, not shared with plugins.
+      // `index` is shared with plugins, `examples` is development-only, and `theme` is the DOM-free authoring API.
       // Markdown implementation chunks are lazy; the separately built editor runtime has its own stylesheet.
-      entry: { index: path.join(root, 'src/entry.ts'), examples: path.join(root, 'src/examples.ts') },
+      entry: {
+        index: path.join(root, 'src/entry.ts'),
+        examples: path.join(root, 'src/examples.ts'),
+        theme: path.join(root, 'src/themeCompiler.ts'),
+      },
       formats: ['es'],
       fileName: (_format, name) => `${name}.js`,
       cssFileName: 'styles',

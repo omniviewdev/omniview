@@ -29,6 +29,7 @@ func init() {
 	application.RegisterEvent[UpdatePayload](EventUpdateComplete)
 	application.RegisterEvent[application.Void](EventInitComplete)
 	application.RegisterEvent[InventoryChangedPayload](EventInventoryChanged)
+	application.RegisterEvent[string](EventThemesChanged)
 	application.RegisterEvent[application.Void](EventRailChanged)
 	application.RegisterEvent[PluginErrorPayload](EventCrash)
 	application.RegisterEvent[PluginErrorPayload](EventCrashRecoveryFailed)
@@ -77,6 +78,9 @@ const (
 
 	// Durable installed-inventory changes.
 	EventInventoryChanged = "plugin/inventory_changed"
+
+	// Theme catalog invalidation carries the affected owner's plugin ID.
+	EventThemesChanged = "themes/changed"
 
 	// The order of the window's rail, or which plugins are off it, changed (manager_rail.go): a plugin was placed, moved, hidden or shown. It carries nothing; the next GetRailLayout says the order.
 	EventRailChanged = "plugin/rail_changed"

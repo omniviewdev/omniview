@@ -5,6 +5,15 @@
 /** The members of a person or a group a manifest names. */
 export type InventoryAuthor = { readonly name: string };
 
+/** Issued by the host for the installed archive, never inferred from a listing or manifest. */
+export type ArchiveProvenance = {
+  readonly kind: string;
+  readonly registryID?: string;
+  readonly registryName?: string;
+  readonly registryURL?: string;
+  readonly verifiedSHA256?: string;
+};
+
 /**
  * The members of an inventory entry (`PluginInfo`, `backend/pkg/plugin/types/plugin_record.go`) that the page reads. NOT read: `lastError`, the text of the last error the host held for the plugin, which is raw (file paths,
  * the process's own first line, recovery directories) and which no gate has cleaned; the page says why a plugin failed in the host's own words and from the causes the host's events carry (`ui-next/plugins/loader/failure.ts`).
@@ -19,6 +28,7 @@ export type InventoryEntry = {
   readonly releaseChannel: string;
   readonly revision: string;
   readonly installedAt?: string | undefined;
+  readonly archiveProvenance?: ArchiveProvenance | undefined;
   readonly declarationsKnown: boolean;
   /** Where the host serves the plugin's own icon: an address on the window's origin that the host made from the image the manifest names. Absent: the plugin declares none, or its file cannot serve as one. The member that holds the manifest's own text of it (`metadata.icon_url`) is not read. */
   readonly iconUrl?: string | undefined;
@@ -48,6 +58,7 @@ export type Installed = {
   readonly versionIdentity: string;
   readonly revision: string;
   readonly installedAt: string;
+  readonly archiveProvenance?: ArchiveProvenance | undefined;
   readonly description: string;
   readonly publisher: string;
   readonly license: string;

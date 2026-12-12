@@ -39,7 +39,7 @@ func (pm *pluginManager) GetInstalledPluginReadme(id string, revision string) (s
 		return "", nil // Built-in records do not point to an external package directory.
 	}
 
-	root, err := pm.installedReadmeRoot(id, devPath, linked)
+	root, err := pm.openPluginBundleRoot(id, devPath, linked)
 	if err != nil {
 		return "", errReadmeUnavailable
 	}
@@ -60,7 +60,7 @@ func (pm *pluginManager) GetInstalledPluginReadme(id string, revision string) (s
 	return string(data), nil
 }
 
-func (pm *pluginManager) installedReadmeRoot(id string, source string, linked bool) (*os.Root, error) {
+func (pm *pluginManager) openPluginBundleRoot(id string, source string, linked bool) (*os.Root, error) {
 	if !linked {
 		plugins, err := pm.pluginsRoot.OpenRoot(".")
 		if err != nil {

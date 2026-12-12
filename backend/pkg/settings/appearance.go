@@ -15,6 +15,34 @@ type AppearanceRequest struct {
 	WindowMaterial string
 	GlassStyle     string
 	Theme          string
+	ThemeMode      string
+	ThemeDark      string
+	ThemeLight     string
+}
+
+// ThemeSelection identifies a window's committed slot and the media conditions
+// under which it resolved that slot. Fixed selections have an empty scheme.
+// Epoch and generation order reports from a single window, not its peers.
+type ThemeSelection struct {
+	ID           string  `json:"id"`
+	Scheme       string  `json:"scheme"`
+	HighContrast bool    `json:"highContrast"`
+	Epoch        float64 `json:"epoch"`
+	Generation   uint64  `json:"generation"`
+}
+
+func (r AppearanceRequest) MatchesThemeSelection(selection ThemeSelection) bool {
+	if r.ThemeMode != "system" {
+		return selection.ID == r.Theme && selection.Scheme == "" && !selection.HighContrast
+	}
+	switch selection.Scheme {
+	case "dark":
+		return selection.ID == r.ThemeDark
+	case "light":
+		return selection.ID == r.ThemeLight
+	default:
+		return false
+	}
 }
 
 // AppearanceMaterial describes what this window can actually render. Capabilities
@@ -35,6 +63,9 @@ type AppearancePreferences struct {
 	MenuOpacity    int    `json:"menuOpacity"`
 	SheetOpacity   int    `json:"sheetOpacity"`
 	Theme          string `json:"theme"`
+	ThemeMode      string `json:"themeMode"`
+	ThemeDark      string `json:"themeDark"`
+	ThemeLight     string `json:"themeLight"`
 	Density        string `json:"density"`
 	TextSize       string `json:"textSize"`
 	Motion         string `json:"motion"`
@@ -65,12 +96,25 @@ func appearancePreferences(values map[string]any) AppearancePreferences {
 		WindowMaterial: text("windowMaterial"), GlassStyle: text("glassStyle"),
 		ChromeOpacity: number("chromeOpacity"), ContentOpacity: number("contentOpacity"),
 		MenuOpacity: number("menuOpacity"), SheetOpacity: number("sheetOpacity"),
-		Theme: text("theme"), Density: text("density"), TextSize: text("textSize"), Motion: text("motion"), TabLabels: text("tabLabels"),
+		Theme: text("theme"), ThemeMode: text("themeMode"), ThemeDark: text("themeDark"), ThemeLight: text("themeLight"),
+		Density: text("density"), TextSize: text("textSize"), Motion: text("motion"), TabLabels: text("tabLabels"),
 	}
 }
 
 func (p AppearancePreferences) request() AppearanceRequest {
-	return AppearanceRequest{WindowMaterial: p.WindowMaterial, GlassStyle: p.GlassStyle, Theme: p.Theme}
+	return AppearanceRequest{
+		WindowMaterial: p.WindowMaterial, GlassStyle: p.GlassStyle,
+		Theme: p.Theme, ThemeMode: p.ThemeMode, ThemeDark: p.ThemeDark, ThemeLight: p.ThemeLight,
+	}
+}
+
+// MatchesThemeSelection verifies that a cache operation still addresses a
+// committed slot without consulting the renderer or changing the preference.
+func (s *Service) MatchesThemeSelection(selection ThemeSelection) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	p := s.appearance
+	return p != nil && p.transition == nil && p.preferences.request().MatchesThemeSelection(selection)
 }
 
 // SetupAppearance seeds the next build's material controller from durable settings

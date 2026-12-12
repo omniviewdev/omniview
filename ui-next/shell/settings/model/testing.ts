@@ -52,6 +52,9 @@ export const APPEARANCE = category('appearance', 'Appearance', 'Customize the lo
   setting('menuOpacity', 'integer', 'In-app menus', '', 90),
   setting('sheetOpacity', 'integer', 'Sheets and dialogs', '', 96),
   setting('theme', 'text', 'Theme', 'The color theme for the application UI', 'void'),
+  setting('themeMode', 'text', 'Theme mode', '', 'fixed', { options: opts(['fixed', 'Fixed'], ['system', 'Follow System']) }),
+  setting('themeDark', 'text', 'Dark theme', '', 'void'),
+  setting('themeLight', 'text', 'Light theme', '', 'light'),
   setting('density', 'text', 'UI Density', 'Choose comfortable spacing or a compact layout.', 'comfortable', { options: opts(['comfortable', 'Comfortable'], ['compact', 'Compact']) }),
   setting('textSize', 'text', 'UI Text Size', 'Scale interface text independently of density. Terminal and code editor fonts stay unchanged.', '100', {
     options: opts(['80', '80%'], ['90', '90%'], ['100', '100%'], ['110', '110%'], ['125', '125%']),

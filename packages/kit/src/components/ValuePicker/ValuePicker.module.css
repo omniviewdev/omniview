@@ -160,8 +160,8 @@
   }
 
   .input:focus-visible {
-    border-color: var(--ov-bg-island);
-    outline: 2px solid var(--ov-accent);
+    border-color: var(--ov-focus-ring-inner);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: 0;
   }
 
@@ -251,7 +251,8 @@
 
   .option[data-ov-active] {
     background-color: var(--ov-selection-active);
-    outline: 1px solid var(--ov-accent);
+    background-image: var(--_ov-selection-indicator, none);
+    outline: 1px solid var(--ov-focus-ring);
     outline-offset: -1px;
   }
 

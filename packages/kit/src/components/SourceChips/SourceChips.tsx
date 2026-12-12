@@ -3,11 +3,11 @@ import { flushSync } from 'react-dom';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { fallbackOf } from '../../shared/visualRef';
 import type { LogFeedDimension, LogFeedSource } from '../../log/types';
-import { Icon } from '../Icon';
 import { menuTrigger, useMenu, type MenuItem } from '../Menu';
 import type { PagedPicker, PagedPickerProps } from '../PagedPicker';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { RovingGroup } from '../RovingGroup';
+import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import { tip } from '../TooltipHost';
 import { chipWidth, nextMode, rowWidth, type Mode } from './fit';
 import { markOf } from './marks';
@@ -291,8 +291,8 @@ export function SourceChips({ label, sources, dimensions, shown, total, partial,
                   )}
                   <span className={styles.text}>{texts[index]}</span>
                   {mark === undefined ? null : (
-                    <span className={styles.mark} aria-hidden="true">
-                      <Icon name={mark.glyph} />
+                    <span className={statusPaintClass(styles.mark, mark.role)} data-ov-role={mark.role} aria-hidden="true">
+                      <StatusGlyph role={mark.role} queued={mark.queued} />
                     </span>
                   )}
                 </button>

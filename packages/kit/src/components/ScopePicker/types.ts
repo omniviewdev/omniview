@@ -1,10 +1,11 @@
 import type { IconName } from '../Icon';
-import type { StatusRole } from '../Status';
+import type { StatusRefinement, StatusRole } from '../Status';
 
 /** An option's status is a word and a glyph, never colour alone. */
 export type ScopePickerState = {
   readonly role: StatusRole;
   readonly word: string;
+  readonly refinement?: StatusRefinement | undefined;
 };
 
 export type ScopePickerOption = {

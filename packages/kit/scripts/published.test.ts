@@ -19,14 +19,14 @@ describe('checkPublished', () => {
   });
 
   it('names a public entry missing from publishConfig.exports: it would vanish from the tarball', () => {
-    const { './styles.css': _styles, ...without } = manifest.publishConfig.exports;
+    const { './theme': _theme, ...without } = manifest.publishConfig.exports;
 
     expect(checkPublished({ ...manifest, publishConfig: { exports: without } })).toEqual(['publishConfig.exports must be exports without "./examples"']);
   });
 
   it('names an examples exclusion removed from files (the negative control)', () => {
-    const files = manifest.files.filter((entry) => entry !== '!dist/components/**/*.examples.d.ts');
+    const files = manifest.files.filter((entry) => entry !== '!dist/types/src/components/**/*.examples.d.ts');
 
-    expect(checkPublished({ ...manifest, files })).toEqual(['files must exclude dist/components/**/*.examples.d.ts: examples are development-only']);
+    expect(checkPublished({ ...manifest, files })).toEqual(['files must exclude dist/types/src/components/**/*.examples.d.ts: examples are development-only']);
   });
 });

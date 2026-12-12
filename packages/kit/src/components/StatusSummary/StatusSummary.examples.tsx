@@ -1,4 +1,5 @@
 import { StatusSummary } from '@omniviewdev/kit';
+import { REPEATED_STARTUP_FAILURE } from '../Status/exampleRefinement';
 import styles from './StatusSummary.examples.module.css';
 
 /** The line that leads an overview: a status, a bold value with what it counts, plain facts, a muted dot between the parts. */
@@ -14,6 +15,17 @@ export const Degraded = () => (
   <StatusSummary
     label="orders-api status"
     items={[{ status: { role: 'error', label: 'Degraded' } }, { value: '2/3', label: 'ready', tone: 'error' }, { text: '1 unavailable', tone: 'error' }]}
+  />
+);
+
+/** A rollout can carry the same plugin-defined error ink in a state and a compact badge. The badge keeps the parent tint. */
+export const RefinedFailure = () => (
+  <StatusSummary
+    label="Service status"
+    items={[
+      { status: { role: 'error', label: 'Startup keeps failing', refinement: REPEATED_STARTUP_FAILURE } },
+      { badge: { status: REPEATED_STARTUP_FAILURE, count: 3, label: 'Failed attempts' } },
+    ]}
   />
 );
 

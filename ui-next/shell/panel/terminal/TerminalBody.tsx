@@ -46,7 +46,7 @@ const CONFIRM_MS = 2_000;
 const COPY_FAILED = 'Couldn\'t copy. The clipboard isn\'t available here. Copy the selection with the keyboard.';
 
 /** The theme's own attributes on the root: a change to any of them is a new look for the screen. */
-const LOOK = ['data-ov-theme', 'data-ov-text-size', 'data-ov-density'];
+const LOOK = ['data-ov-theme', 'data-ov-theme-revision', 'data-ov-text-size', 'data-ov-density'];
 
 const nothing = (): (() => void) => () => undefined;
 

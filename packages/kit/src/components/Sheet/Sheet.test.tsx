@@ -486,6 +486,24 @@ describe('Sheet: Escape', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
+  it('lets only the dialog that receives Escape ask to close', () => {
+    const outerClose = vi.fn();
+    const innerClose = vi.fn();
+    render(
+      <Sheet title="Outer" onClose={outerClose}>
+        <Sheet title="Inner" onClose={innerClose}><p>Content</p></Sheet>
+      </Sheet>,
+    );
+
+    expect(cancel(screen.getByRole('dialog', { name: 'Inner' })).defaultPrevented).toBe(true);
+    expect(innerClose).toHaveBeenCalledOnce();
+    expect(outerClose).not.toHaveBeenCalled();
+
+    cancel(screen.getByRole('dialog', { name: 'Outer' }));
+    expect(outerClose).toHaveBeenCalledOnce();
+    expect(innerClose).toHaveBeenCalledOnce();
+  });
+
   it('never closes itself: mounting is opening, so the dialog stays until the caller stops rendering it', () => {
     render(<Bare />);
     cancel(dialog());

@@ -1,4 +1,5 @@
 import { Stack, Status } from '@omniviewdev/kit';
+import { REPEATED_STARTUP_FAILURE } from './exampleRefinement';
 
 /** A good verdict or outcome: the filled check, pinned to the success colour. */
 export const Healthy = () => <Status role="healthy">Passed</Status>;
@@ -41,6 +42,22 @@ export const AllRoles = () => (
     <Status role="error">Failed</Status>
     <Status role="stopped">Stopped</Status>
     <Status role="info">Update available</Status>
+  </Stack>
+);
+
+/** A plugin can distinguish failures by ink without inventing a new glyph. Missing paint falls back to the parent. */
+export const Refinements = () => (
+  <Stack gap={8} align="start">
+    <Status role="error" data-example-status="base">Failed</Status>
+    <Status role="error" data-example-status="refined" refinement={REPEATED_STARTUP_FAILURE}>Startup keeps failing</Status>
+    <Status role="error" data-example-status="fallback" refinement={{ owner: 'fixture-a-ok', id: 'restart-needed', refines: 'status-error' }}>Restart needed</Status>
+    <Status
+      role="error"
+      data-example-status="dark-only"
+      refinement={{ owner: 'fixture-a-ok', id: 'retry-stalled', refines: 'status-error', defaults: { dark: '#DF9490' } }}
+    >
+      Retry stalled
+    </Status>
   </Stack>
 );
 

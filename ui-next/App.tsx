@@ -9,6 +9,7 @@ import {
   THEMES,
   Text,
   ThemeProvider,
+  type ThemeCatalog,
   tokenVar,
   useTheme,
 } from '@omniviewdev/kit';
@@ -92,16 +93,16 @@ function Frame({ onNextTheme, onNextDensity, onNextTextSize }: FrameProps) {
   );
 }
 
-export function App() {
+export function App({ catalog }: { readonly catalog?: ThemeCatalog }) {
   const [themeId, setThemeId] = useState<string>(DEFAULT_THEME_ID);
   const [density, setDensity] = useState(DEFAULT_DENSITY);
   const [textSize, setTextSize] = useState(DEFAULT_TEXT_SIZE);
 
   return (
-    <ThemeProvider themeId={themeId} density={density} textSize={textSize}>
+    <ThemeProvider themeId={themeId} catalog={catalog} density={density} textSize={textSize}>
       <Frame
         onNextTheme={() => {
-          setThemeId((current) => next(THEMES.map((theme) => theme.id), current));
+          setThemeId((current) => next((catalog?.getSnapshot() ?? THEMES).map((theme) => theme.id), current));
         }}
         onNextDensity={() => {
           setDensity((current) => next(DENSITIES, current));

@@ -8,6 +8,7 @@ import {
   Notice,
   VisualSourceProvider,
   type GraphEngine,
+  type GraphKind,
   type GraphLayoutKind,
   type GraphLegend,
   type GraphNode,
@@ -78,12 +79,14 @@ const centreOf = (graph: SampleGraph): string => graph.nodes.find((node) => node
 type ExploreProps = {
   readonly graph: SampleGraph;
   readonly label: string;
+  readonly kinds?: Readonly<Record<string, GraphKind>> | undefined;
   readonly layout?: GraphLayoutKind | undefined;
   readonly steps?: number | undefined;
   readonly time?: GraphTime | undefined;
   readonly legend?: GraphLegend | undefined;
   readonly overlay?: ReactNode;
   readonly selected?: string | undefined;
+  readonly picked?: string | undefined;
   readonly view?: GraphView | undefined;
   readonly size?: 'stage' | 'tall' | 'narrow' | undefined;
   readonly engine?: GraphEngine | undefined;
@@ -92,9 +95,9 @@ type ExploreProps = {
 };
 
 /** One canvas with the selection and the view held where a host holds them: here, in state. Selecting, activating and expanding report what they did beside the canvas, so an example shows the callbacks. */
-function Explore({ graph, label, layout, steps, time, legend, overlay, selected, view: initialView = 'graph', size = 'stage', engine, slots, onEngineFailure }: ExploreProps) {
+function Explore({ graph, label, kinds = SAMPLE_KINDS, layout, steps, time, legend, overlay, selected, picked, view: initialView = 'graph', size = 'stage', engine, slots, onEngineFailure }: ExploreProps) {
   const [selectedId, setSelectedId] = useState<string | undefined>(selected);
-  const [selectedEdge, setSelectedEdge] = useState<string | undefined>(undefined);
+  const [selectedEdge, setSelectedEdge] = useState<string | undefined>(picked);
   const [view, setView] = useState<GraphView>(initialView);
   const [said, setSaid] = useState('');
   const [nodes, setNodes] = useState<readonly GraphNode[]>(graph.nodes);
@@ -107,7 +110,7 @@ function Explore({ graph, label, layout, steps, time, legend, overlay, selected,
           label={label}
           nodes={nodes}
           edges={graph.edges}
-          kinds={SAMPLE_KINDS}
+          kinds={kinds}
           nouns={SAMPLE_NOUNS}
           centreId={centreOf(graph)}
           selectedId={selectedId}
@@ -154,13 +157,58 @@ export const Basic = () => {
   return <Explore graph={{ ...graph, edges }} label="Graph, 3 resources and 2 connections, centred on checkout-api." steps={1} legend={SENSE_KEY} />;
 };
 
+const THEME_KINDS: Readonly<Record<string, GraphKind>> = {
+  ...SAMPLE_KINDS,
+  task: { label: 'Task', hue: 'red', glyph: 'box' },
+};
+
+const THEME_GRAPH: SampleGraph = {
+  nodes: [
+    { id: 'purple', kind: 'application', label: 'Application', step: 0, state: 'present' },
+    { id: 'blue', kind: 'release', label: 'Release', step: 1, state: 'present' },
+    { id: 'green', kind: 'route', label: 'Route', step: 1, state: 'present' },
+    { id: 'amber', kind: 'host', label: 'Host', step: 1, state: 'present' },
+    { id: 'red', kind: 'task', label: 'Task', step: 1, state: 'present' },
+    { id: 'cyan', kind: 'instance', label: 'Instance', step: 1, state: 'present' },
+    { id: 'gray', kind: 'settings', label: 'Settings', step: 1, state: 'present' },
+    { id: 'pending', kind: 'host', label: 'Other host', step: 2, state: 'unavailable' },
+  ],
+  edges: [
+    { id: 'incident', from: 'purple', to: 'blue', label: 'owns', state: 'present' },
+    { id: 'normal', from: 'purple', to: 'green', label: 'routes through', state: 'present' },
+    { id: 'host', from: 'purple', to: 'amber', label: 'runs on', state: 'present' },
+    { id: 'picked', from: 'purple', to: 'red', label: 'schedules', state: 'present' },
+    { id: 'instance', from: 'purple', to: 'cyan', label: 'owns', state: 'present' },
+    { id: 'dimmed', from: 'purple', to: 'gray', label: 'uses', state: 'present', dimmed: true },
+    { id: 'weak', from: 'amber', to: 'pending', state: 'unavailable' },
+  ],
+};
+
+/** Seven kind hues, the step rings, a selected node and connection, and a connection whose other end is not shown yet. */
+export const ThemeRoles = () => {
+  const [drawn, setDrawn] = useState(false);
+  if (!drawn) {
+    return (
+      <Button
+        onClick={() => {
+          setDrawn(true);
+        }}
+      >
+        Draw theme roles
+      </Button>
+    );
+  }
+
+  return <Explore graph={THEME_GRAPH} kinds={THEME_KINDS} label="Graph showing seven kind hues and selected connections." selected="blue" picked="picked" steps={2} size="tall" />;
+};
+
 /** Three steps out, as a real application is: ten resources and seventeen connections. The graph is fitted whole where its labels can be read, with the words of the connections drawn from a scale of 0.6; a graph too large even for that is cut at the edges and reached by panning, and the fit tool shows the whole of it at any scale. */
 export const ThreeSteps = () => <Explore graph={reachGraph()} label="Graph, centred on checkout-api. 3 steps. Showing now." steps={3} />;
 
 /** Every state of a node and of a connection in one picture, with the key open on request: exists, removed, last seen before a gap, not observed, not shown yet, and connections left out. */
 export const AllStates = () => <Explore graph={statesGraph()} label="Graph with every state of a node and a connection." legend={KEY} selected="rel" size="tall" />;
 
-/** A canvas that shows the past: the inline background and a thin border in the info colour, and a banner the host draws over it says which moment. */
+/** A canvas that shows the past: its own ground and a thin border in the info colour, and a banner the host draws over it says which moment. */
 export const PastTime = () => (
   <Explore
     graph={neighbourhoodGraph()}

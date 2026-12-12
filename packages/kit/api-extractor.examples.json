@@ -1,7 +1,7 @@
 {
   "$schema": "https://developer.microsoft.com/json-schemas/api-extractor/v7/api-extractor.schema.json",
   "extends": "./api-extractor.json",
-  "mainEntryPointFilePath": "<projectFolder>/dist/examples.d.ts",
+  "mainEntryPointFilePath": "<projectFolder>/dist/types/src/examples.d.ts",
   "apiReport": {
     "enabled": true,
     "reportFolder": "<projectFolder>/api/",

@@ -2,6 +2,7 @@ package devworkspace
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
@@ -10,10 +11,9 @@ import (
 	"github.com/omniviewdev/omniview/internal/devsdk"
 )
 
-// BuildPluginArchive builds one plugin's JavaScript and native backend closure,
-// then invokes the canonical owned-output archive writer. Checked-in bindings
-// remain JavaScript inputs. It never builds or launches the host, installs the
-// archive, or claims that a native connection negotiated successfully.
+// BuildPluginArchive packages a theme-only source directly, or builds a plugin's
+// JavaScript and native backend closure for the owned-output archive writer.
+// It never builds or launches the host or installs the archive.
 func (m *Manager) BuildPluginArchive(ctx context.Context, name, pluginID string, output io.Writer) (string, ArchivePluginStatus, error) {
 	var receipt ArchivePluginStatus
 	w, unlock, err := m.linkWorkspace(ctx, name)
@@ -25,16 +25,6 @@ func (m *Manager) BuildPluginArchive(ctx context.Context, name, pluginID string,
 			unlock()
 		}
 	}()
-	j, err := loadLinkJournal(w)
-	if err != nil {
-		return "", receipt, err
-	}
-	if j.Phase != "linked" || !sameManifest(j.Manifest, w.Manifest) || j.Plan.Composition == nil {
-		return "", receipt, fmt.Errorf("plugin archive build requires a successfully linked source composition")
-	}
-	if err = j.Evidence.validateRoots(j.Plan.Roots); err != nil {
-		return "", receipt, err
-	}
 	var plugin devcontract.Plugin
 	for _, selected := range w.Manifest.Plugins {
 		if selected.ID == pluginID {
@@ -44,6 +34,34 @@ func (m *Manager) BuildPluginArchive(ctx context.Context, name, pluginID string,
 	}
 	if plugin.ID == "" {
 		return "", receipt, fmt.Errorf("plugin %s is not selected", pluginID)
+	}
+	source, metadata, themePack, err := archiveSource(w, plugin)
+	if err != nil {
+		return "", receipt, err
+	}
+	if themePack.only {
+		g := new(BuildGraph)
+		g.workspace = w
+		g.options.Generation = uuid.NewString()
+		err = g.withBuildLock(ctx, func() error {
+			_, receipt, err = g.publishThemeArchive(plugin, metadata, themePack)
+			return err
+		})
+		if err != nil {
+			return "", ArchivePluginStatus{}, err
+		}
+		return receipt.Archive, receipt, nil
+	}
+
+	j, err := loadLinkJournal(w)
+	if err != nil {
+		return "", receipt, err
+	}
+	if j.Phase != linkPhaseLinked || !sameManifest(j.Manifest, w.Manifest) || j.Plan.Composition == nil {
+		return "", receipt, errors.New("plugin archive build requires a successfully linked source composition")
+	}
+	if err = j.Evidence.validateRoots(j.Plan.Roots); err != nil {
+		return "", receipt, err
 	}
 	nodes, err := planBuildNodes(w)
 	if err != nil {
@@ -107,7 +125,7 @@ func (m *Manager) BuildPluginArchive(ctx context.Context, name, pluginID string,
 			return err
 		}
 		g.recordBuilt(backend.ID, identity)
-		_, receipt, err = g.PublishPluginArchive(ctx, plugin)
+		_, receipt, err = g.publishPluginSource(ctx, plugin, source, metadata, themePack)
 		return err
 	}); err != nil {
 		return "", ArchivePluginStatus{}, err

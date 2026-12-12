@@ -311,7 +311,7 @@ describe('the PathTree stylesheet', () => {
   it('puts the toggle where the line stands, a box of the width of a level, so that the names of lines of one depth start at one place whether they open or not', () => {
     expect(declarationsOf(css, '.gutter')).toMatchObject({ 'inline-size': 'var(--_step)', flex: 'none' });
     expect(declarationsOf(css, '.toggle')['min-inline-size']).toBe('0');
-    expect(declarationsOf(css, '.toggle:focus-visible')).toMatchObject({ outline: '2px solid var(--ov-accent)', 'outline-offset': '-2px' });
+    expect(declarationsOf(css, '.toggle:focus-visible')).toMatchObject({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '-2px' });
   });
 
   it('ends a line with its cells: the name takes what is left and gives way, the type and the cells keep their size', () => {

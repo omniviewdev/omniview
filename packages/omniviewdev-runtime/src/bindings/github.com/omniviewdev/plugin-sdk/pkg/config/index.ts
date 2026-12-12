@@ -11,9 +11,11 @@ export {
     PluginMaintainer,
     PluginMeta,
     PluginResourceComponent,
+    PluginRole,
     PluginTheme,
     PluginThemeColors,
     RequiresSpec,
     StateIsolationProvenance,
+    ThemesSpec,
     VisualsSpec
 } from "./models.js";

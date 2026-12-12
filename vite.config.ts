@@ -8,6 +8,7 @@ import { dirname } from 'path';
 import { workspaceViteCacheDirectory, workspaceVitePort, workspaceViteRoots } from './packages/omniviewdev-vite-plugin/src/workspace';
 import { managedViteFeedback } from './packages/omniviewdev-vite-plugin/src/feedback';
 import { vitestCaches } from './vitest.cache';
+import { themeBootAsset } from './ui-next/themeBootVite';
 
 // if in ESM context
 const __filename = fileURLToPath(import.meta.url);
@@ -159,6 +160,7 @@ export default defineConfig({
     force: true,
   } : uiNextRoot ? { exclude: nextAssets } : undefined,
   plugins: [
+    uiNextRoot && themeBootAsset(path.join(uiNextRoot, 'themeBootEntry.ts')),
     managedViteFeedback(),
     {
       name: 'managed-yaml-worker-stage',

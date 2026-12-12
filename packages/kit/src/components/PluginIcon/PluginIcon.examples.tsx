@@ -1,4 +1,5 @@
 import { PluginIcon, Stack } from '@omniviewdev/kit';
+import { REPEATED_STARTUP_FAILURE } from '../Status/exampleRefinement';
 
 /** A plugin with no image of its own: the fallback glyph, in the icon role, in a 20 px box. It is decoration; the plugin's name is beside it. */
 export const Glyph = () => <PluginIcon fallback="package" />;
@@ -44,6 +45,9 @@ export const Tinted = () => (
 
 /** The plugin failed: its icon stays, and the error badge says what happened to it. The badge is drawn, never announced: the words beside the icon say it. */
 export const Failed = () => <PluginIcon fallback="package" size={24} status="error" />;
+
+/** A refined failure paints only the error badge. The face stays the plugin's own. */
+export const RefinedStatus = () => <PluginIcon fallback="package" size={24} status={REPEATED_STARTUP_FAILURE} label="Plugin, startup keeps failing" />;
 
 /** The plugin is starting again: the same icon, and the loader turns on its corner. It stands still when the window or the system asks for less motion. */
 export const Starting = () => <PluginIcon fallback="package" size={24} status="progress" />;

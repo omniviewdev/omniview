@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import type { ComponentType } from 'react';
 import { describe, expect, it } from 'vitest';
 import { Badge, badgeName } from './Badge';
 import * as examples from './Badge.examples';
@@ -71,6 +72,32 @@ describe('Badge', () => {
     expect(starting.getAttribute('data-ov-spin')).toBe('true');
     expect(starting.hasAttribute('data-ov-tone')).toBe(false);
     expect(starting.hasAttribute('data-ov-pulse')).toBe(false);
+  });
+
+  it('names and counts a status without exposing its decorative glyph', () => {
+    render(<Badge label="Jobs running" status="running" count={3} />);
+    const badge = screen.getByRole('img', { name: 'Jobs running: 3' });
+    expect(badge.textContent).toBe('3');
+    const glyph = badge.querySelector('svg');
+    expect(glyph?.getAttribute('data-ov-glyph')).toBe('play');
+    expect(glyph?.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('preserves the parent glyph when a plugin refines and then releases its ink', () => {
+    const { rerender } = render(<Badge label="Job failed" status={{ owner: 'worker', id: 'stalled', refines: 'status-error' }} />);
+    const badge = screen.getByRole('img', { name: 'Job failed' });
+    const glyph = badge.querySelector('svg');
+    expect(glyph?.getAttribute('data-ov-glyph')).toBe('status-error');
+    expect(badge.style.getPropertyValue('--_status-refinement')).toBe('var(--ov-plugin-worker_stalled)');
+
+    rerender(<Badge label="Job failed" status="error" />);
+    expect(badge.querySelector('svg')).toBe(glyph);
+    expect(badge.style.getPropertyValue('--_status-refinement')).toBe('');
+  });
+
+  it.each([{ icon: 'lock' }, { range: true }])('rejects a second glyph alongside a status: %j', (conflict) => {
+    const UntypedBadge = Badge as unknown as ComponentType<Record<string, unknown>>;
+    expect(() => render(<UntypedBadge label="Failed" status="error" {...conflict} />)).toThrow(/one glyph/u);
   });
 
   it('refuses a badge with no name, or with nothing to draw', () => {

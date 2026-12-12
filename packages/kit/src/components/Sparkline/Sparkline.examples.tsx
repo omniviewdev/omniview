@@ -19,6 +19,19 @@ export const Fitted = () => (
   </Stack>
 );
 
+/** Seven series drawn in the data palette, with the latest sample marked on each line. */
+export const Series = () => (
+  <Stack gap={4}>
+    <Sparkline label="Requests, last minute" values={[20, 45, 42, 38, 55, 50, 64]} max={100} tone="blue" />
+    <Sparkline label="Downloads, last minute" values={[32, 25, 28, 36, 44, 55, 51]} max={100} tone="green" />
+    <Sparkline label="Uploads, last minute" values={[8, 12, 46, 29, 24, 22, 15]} max={100} tone="amber" />
+    <Sparkline label="Queries, last minute" values={[62, 56, 65, 42, 50, 63, 78]} max={100} tone="red" />
+    <Sparkline label="Reads, last minute" values={[42, 52, 49, 34, 37, 42, 44]} max={100} tone="purple" />
+    <Sparkline label="Writes, last minute" values={[5, 8, 10, 26, 19, 8, 16]} max={100} tone="cyan" />
+    <Sparkline label="Checks, last minute" values={[20, 21, 25, 20, 26, 22, 30]} max={100} tone="gray" />
+  </Stack>
+);
+
 /** The tone is the line's colour, for what the line is about; the name still says what it is. */
 export const Tones = () => (
   <Stack gap={4}>

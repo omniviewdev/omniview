@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"path"
 	"strings"
@@ -100,7 +101,13 @@ func ParsePack(pluginID string, fsys fs.FS, file string) (Pack, error) {
 	if !fs.ValidPath(file) || path.Ext(file) != ".json" {
 		return Pack{}, fmt.Errorf("pack path %q is not a .json file inside the bundle", file)
 	}
-	data, err := readBounded(fsys, file, maxPackBytes)
+	return parsePack(pluginID, file, func(name string, limit int) ([]byte, error) {
+		return readBounded(fsys, name, limit)
+	}, false)
+}
+
+func parsePack(pluginID, file string, read func(string, int) ([]byte, error), strictPaths bool) (Pack, error) {
+	data, err := read(file, maxPackBytes)
 	if err != nil {
 		return Pack{}, fmt.Errorf("pack %s: %w", file, err)
 	}
@@ -108,7 +115,7 @@ func ParsePack(pluginID string, fsys fs.FS, file string) (Pack, error) {
 	if err = strictDecode(data, &doc); err != nil {
 		return Pack{}, fmt.Errorf("pack %s is not well formed: %s", file, jsonProblem(err))
 	}
-	pack, err := doc.parse(pluginID, fsys, path.Dir(file))
+	pack, err := doc.parse(pluginID, path.Dir(file), read, strictPaths)
 	if err != nil {
 		return Pack{}, fmt.Errorf("pack %s: %w", file, err)
 	}
@@ -117,7 +124,7 @@ func ParsePack(pluginID string, fsys fs.FS, file string) (Pack, error) {
 
 // parse validates a pack document of pluginID and reads its assets, which are
 // relative to dir.
-func (doc *packDocument) parse(pluginID string, fsys fs.FS, dir string) (Pack, error) {
+func (doc *packDocument) parse(pluginID, dir string, read func(string, int) ([]byte, error), strictPaths bool) (Pack, error) {
 	if doc.Schema != PackSchema {
 		return Pack{}, fmt.Errorf("schema is not %q", PackSchema)
 	}
@@ -127,7 +134,7 @@ func (doc *packDocument) parse(pluginID string, fsys fs.FS, dir string) (Pack, e
 	if err := doc.checkCounts(); err != nil {
 		return Pack{}, err
 	}
-	assets, modes, err := doc.readAssets(fsys, dir)
+	assets, modes, err := doc.readAssets(dir, read, strictPaths)
 	if err != nil {
 		return Pack{}, err
 	}
@@ -163,7 +170,7 @@ func (doc *packDocument) checkCounts() error {
 }
 
 // readAssets reads the declared assets from dir, with their modes by id.
-func (doc *packDocument) readAssets(fsys fs.FS, dir string) ([]PackAsset, map[string]Mode, error) {
+func (doc *packDocument) readAssets(dir string, read func(string, int) ([]byte, error), strictPaths bool) ([]PackAsset, map[string]Mode, error) {
 	var assets []PackAsset
 	modes := make(map[string]Mode, len(doc.Assets))
 	total := 0
@@ -172,7 +179,10 @@ func (doc *packDocument) readAssets(fsys fs.FS, dir string) ([]PackAsset, map[st
 		if err != nil {
 			return nil, nil, err
 		}
-		data, err := readBounded(fsys, name, maxPackAssetBytes)
+		if strictPaths && (!validDataPath(asset.File) || DataPackMemberLimit(name) != maxPackAssetBytes) {
+			return nil, nil, fmt.Errorf("asset %q has a noncanonical path %q", asset.ID, asset.File)
+		}
+		data, err := read(name, maxPackAssetBytes)
 		if err != nil {
 			return nil, nil, fmt.Errorf("asset %q: %w", asset.ID, err)
 		}
@@ -303,7 +313,12 @@ func readBounded(fsys fs.FS, name string, limit int) ([]byte, error) {
 	if info.Size() > int64(limit) {
 		return nil, fmt.Errorf("%s is larger than %d KiB", name, limit/kib)
 	}
-	data, err := fs.ReadFile(fsys, name)
+	file, err := fsys.Open(name)
+	if err != nil {
+		return nil, fmt.Errorf("%s cannot be read", name)
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
 	if err != nil {
 		return nil, fmt.Errorf("%s cannot be read", name)
 	}

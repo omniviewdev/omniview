@@ -510,7 +510,8 @@ describe('the NumberInput stylesheet', () => {
 
   it('takes the focus ring on the group when the field has the focus, and the error colours when the field is invalid', () => {
     expect(rule('.group:focus-within').outline).toBe('2px solid var(--_ring)');
-    expect(rule('.group:focus-within')['--_border']).toBe('var(--ov-bg-island)');
+    expect(rule('.group')['--_ring']).toBe('var(--ov-focus-ring)');
+    expect(rule('.group:focus-within')['--_border']).toBe('var(--ov-focus-ring-inner)');
     expect(rule('.group:has([aria-invalid=\'true\'])')['--_border']).toBe('var(--ov-error-control-inactive)');
     expect(rule('.group:has([aria-invalid=\'true\']):focus-within')['--_ring']).toBe('var(--ov-error-control)');
   });

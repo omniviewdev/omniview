@@ -693,6 +693,27 @@ describe('ListFilterBar previews', () => {
     expect(exactStatus.querySelector('[data-ov-glyph="clock"]')).not.toBeNull();
   });
 
+  it('refreshes the refinement in a chip and its preview without changing the selected word', () => {
+    let dark = '#112233';
+    const field: ListFilterBarField = {
+      id: 'state',
+      label: 'State',
+      readSelection: () => ({ rules: [{ op: 'anyOf', values: [{
+        label: 'Failed again',
+        visual: { role: 'error', refinement: { owner: 'atlas', id: 'startup', refines: 'status-error', defaults: { dark } } },
+      }] }] }),
+    };
+    const paint = (element: HTMLElement) => within(element).getByText('Failed again').style.getPropertyValue('--_status-refinement');
+    render(previewFixture([field]));
+    const button = trigger('state');
+    expect(paint(button)).toContain('#112233');
+
+    dark = '#445566';
+    focusForPreview(button);
+    expect(paint(screen.getByRole('dialog', { name: 'State details' }))).toContain('#445566');
+    expect(paint(trigger('state'))).toContain('#445566');
+  });
+
   it('draws the image an applied value has, in the chip and in its card, and follows the source when it says another image', () => {
     let image = '/_/plugins/atlas/icon?v=1';
     const field: ListFilterBarField = {

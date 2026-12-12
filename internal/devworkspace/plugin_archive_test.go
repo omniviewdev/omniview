@@ -2,6 +2,7 @@ package devworkspace
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -13,6 +14,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
+	"github.com/omniviewdev/omniview/internal/devcompose"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsdk"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -284,7 +289,9 @@ func TestPublishPluginArchiveFrontendOnlyThroughOwnedOutputs(t *testing.T) {
 	f := newReuseFixture(t)
 	g := f.g
 	source := filepath.Join(g.workspace.Root, "plugin")
-	writeGraphFixture(t, filepath.Join(source, "plugin.yaml"), "id: plugin\nversion: 0.1.0\nname: Plugin\nschema_version: 1\nsdk_protocol_version: 1\ncapabilities:\n  - ui\n")
+	const manifest = "id: plugin\nversion: 0.1.0\nname: Plugin\nschema_version: 1\nsdk_protocol_version: 1\n" +
+		"roles:\n  - {id: outage, refines: status-error, default: {dark: '#EBAABB'}}\naccent: {colors: {primary: '#123456'}}\n"
+	writeGraphFixture(t, filepath.Join(source, "plugin.yaml"), manifest+"capabilities: [ui]\n")
 	fixtureGit(t, source, "add", "plugin.yaml")
 	fixtureGit(t, source, "commit", "-m", "metadata")
 	inner := g.runProducer
@@ -310,6 +317,17 @@ func TestPublishPluginArchiveFrontendOnlyThroughOwnedOutputs(t *testing.T) {
 	if receipt.AssetFiles != 2 || string(files["assets/entry.js"]) != "export {}\n" || files["bin/plugin"] != nil || !strings.Contains(string(files["plugin.yaml"]), "id: plugin") {
 		t.Fatalf("frontend-only archive layout wrong: %+v %v", receipt, files)
 	}
+	checkMetadata := func(files map[string][]byte) sdkconfig.PluginMeta {
+		t.Helper()
+		var meta sdkconfig.PluginMeta
+		require.NoError(t, meta.Load(bytes.NewReader(files["plugin.yaml"])))
+		require.Equal(t, "#123456", meta.Accent.Colors.Primary)
+		require.Equal(t, []sdkconfig.PluginRole{{
+			ID: "outage", Refines: "status-error", Default: map[string]string{"dark": "#EBAABB"},
+		}}, meta.Roles)
+		return meta
+	}
+	require.Nil(t, checkMetadata(files).Themes)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -317,6 +335,21 @@ func TestPublishPluginArchiveFrontendOnlyThroughOwnedOutputs(t *testing.T) {
 	if sum := sha256.Sum256(raw); hex.EncodeToString(sum[:]) != receipt.ArchiveSHA256 {
 		t.Fatal("receipt digest differs from published archive")
 	}
+
+	const familyPath = "themes/arctic.theme.json"
+	const family = `{"schema":"omniview.theme/v1","contract":3,"id":"arctic","name":"Arctic","variants":[{"id":"night","name":"Night","scheme":"dark","extends":"builtin:void","colors":{"accent":"#81A1C1"}}]}`
+	writeGraphFixture(t, filepath.Join(source, "plugin.yaml"), manifest+"capabilities: [ui, themes]\nthemes: {families: ["+familyPath+"]}\n")
+	writeGraphFixture(t, filepath.Join(source, familyPath), family)
+	path, _, err = g.PublishPluginArchive(t.Context(), plugin)
+	require.NoError(t, err)
+	files = readArchiveFiles(t, path)
+	meta := checkMetadata(files)
+	require.Equal(t, &sdkconfig.ThemesSpec{Families: []string{familyPath}}, meta.Themes)
+	if !bytes.Equal(files[familyPath], []byte(family)) {
+		t.Fatalf("archive changed authored theme family bytes: %q", files[familyPath])
+	}
+	require.Equal(t, []byte("export {}\n"), files["assets/entry.js"])
+
 	assets := filepath.Join(source, "ui", "dist", "assets")
 	if err = os.WriteFile(filepath.Join(assets, "entry.js"), []byte("tampered\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -324,4 +357,160 @@ func TestPublishPluginArchiveFrontendOnlyThroughOwnedOutputs(t *testing.T) {
 	if _, _, err = g.PublishPluginArchive(context.Background(), plugin); err == nil {
 		t.Fatal("asset mutated after the recorded publication was packaged")
 	}
+}
+
+func TestThemeOnlyArchiveFromWorkspace(t *testing.T) {
+	ctx := context.Background()
+	m, _ := fixtureManager(t, "kubernetes")
+	w, err := m.Create(ctx, CreateOptions{Slug: "theme-archive", Plugins: []string{"kubernetes"}})
+	require.NoError(t, err)
+	plugin := w.Manifest.Plugins[0]
+	source, err := w.RepositoryPath(plugin.RepositoryID)
+	require.NoError(t, err)
+	const manifest = `# This comment and unknown metadata must survive.
+id: kubernetes
+version: 1.0.0
+name: Arctic
+capabilities: [themes]
+themes:
+  families: [themes/arctic.theme.json]
+future_metadata: preserved
+`
+	const family = `{"schema":"omniview.theme/v1","contract":3,"id":"arctic","name":"Arctic","variants":[{"id":"night","name":"Night","scheme":"dark","extends":"builtin:void","colors":{"accent":"#81A1C1"}}]}`
+	const familyPath = "themes/arctic.theme.json"
+	writeGraphFixture(t, filepath.Join(source, "plugin.yaml"), manifest)
+	writeGraphFixture(t, filepath.Join(source, familyPath), family)
+	writeGraphFixture(t, filepath.Join(source, "themes", "undeclared.theme.json"), "not a family")
+	writeGraphFixture(t, filepath.Join(source, "bin", "plugin"), "not a producer output")
+	writeGraphFixture(t, filepath.Join(source, "assets", "entry.js"), "throw new Error('not a producer output')")
+	writeGraphFixture(t, filepath.Join(source, "go.mod"), "module tools")
+	writeGraphFixture(t, filepath.Join(source, "package.json"), `{"name":"tools","packageManager":"npm@11","dependencies":{"@mui/material":"*"}}`)
+	host, err := w.RepositoryPath("omniview")
+	require.NoError(t, err)
+	writeGraphFixture(t, filepath.Join(host, "package.json"), `{"name":"host","packageManager":"pnpm@12.14.0"}`)
+	writeConsumerModule(t, host, devsdk.FloorVersion)
+	report := PreflightLaunch(ctx, w, LaunchOptions{Mode: "browser", LinkEvidence: launchEvidence()}, devsdk.ReleasePolicy())
+	require.True(t, report.Ready, "%v", issueCodes(report))
+	require.Equal(t, []SDKConsumer{{RepositoryID: "omniview", RequiredVersion: devsdk.FloorVersion, Verification: SDKUnresolved}}, report.SDK.Consumers)
+	nodes, err := planBuildNodes(w)
+	require.NoError(t, err)
+	for _, node := range nodes {
+		require.NotEqual(t, "plugin-ui:"+plugin.ID, node.ID)
+		require.NotEqual(t, "plugin-backend:"+plugin.ID, node.ID)
+	}
+
+	check := func(path string, receipt ArchivePluginStatus) {
+		t.Helper()
+		require.Equal(t, map[string][]byte{
+			"plugin.yaml": []byte(manifest),
+			familyPath:    []byte(family),
+		}, readArchiveFiles(t, path))
+		require.Empty(t, receipt.BackendSHA256)
+		require.Zero(t, receipt.AssetFiles)
+	}
+
+	// No source composition has been linked and no producer outputs exist.
+	path, receipt, err := m.BuildPluginArchive(ctx, "theme-archive", plugin.ID, io.Discard)
+	require.NoError(t, err)
+	check(path, receipt)
+
+	g := &BuildGraph{workspace: w, options: BuildOptions{Generation: NewGeneration()}, Nodes: []BuildNode{
+		{ID: "plugin-ui:" + plugin.ID, Directory: filepath.Join(source, "ui")},
+		{ID: "plugin-backend:" + plugin.ID, Directory: source},
+	}}
+	path, receipt, err = g.PublishPluginArchive(ctx, plugin)
+	require.NoError(t, err)
+	check(path, receipt)
+
+	writeGraphFixture(t, filepath.Join(source, familyPath), "{}")
+	_, _, err = g.PublishPluginArchive(ctx, plugin)
+	require.ErrorContains(t, err, familyPath)
+	check(path, receipt)
+	writeGraphFixture(t, filepath.Join(source, familyPath), family)
+
+	writeGraphFixture(t, filepath.Join(source, "plugin.yaml"), manifest+strings.Repeat(" ", 256<<10))
+	_, _, err = g.PublishPluginArchive(ctx, plugin)
+	require.ErrorContains(t, err, "plugin.yaml exceeds")
+	check(path, receipt)
+	writeGraphFixture(t, filepath.Join(source, "plugin.yaml"), manifest)
+
+	outside := t.TempDir()
+	writeGraphFixture(t, filepath.Join(outside, "arctic.theme.json"), family)
+	require.NoError(t, os.Rename(filepath.Join(source, "themes"), filepath.Join(source, "old-themes")))
+	require.NoError(t, os.Symlink(outside, filepath.Join(source, "themes")))
+	_, _, err = g.PublishPluginArchive(ctx, plugin)
+	require.Error(t, err)
+	check(path, receipt)
+
+	require.NoError(t, os.Remove(filepath.Join(source, "themes")))
+	require.NoError(t, os.Rename(filepath.Join(source, "old-themes"), filepath.Join(source, "themes")))
+	original := source + "-original"
+	require.NoError(t, os.Rename(source, original))
+	require.NoError(t, os.Symlink(original, source))
+	_, _, err = g.PublishPluginArchive(ctx, plugin)
+	require.Error(t, err)
+	check(path, receipt)
+}
+
+func TestThemeAndVisualWorkspaceArchiveUsesDeclaredFileGraph(t *testing.T) {
+	g := graphFixture(t, graphFixtureOptions{Stage: graphFixturePlanned})
+	plugin := g.workspace.Manifest.Plugins[0]
+	source, err := g.workspace.RepositoryPath(plugin.RepositoryID)
+	require.NoError(t, err)
+	const manifest = "id: plugin\ncapabilities: [themes, visuals]\nthemes: {families: [themes/arctic.theme.json]}\nvisuals: {packs: [visuals/nested/brand.json]}\n"
+	const family = `{"schema":"omniview.theme/v1","contract":3,"id":"arctic","name":"Arctic","variants":[{"id":"night","name":"Night","scheme":"dark","extends":"builtin:void","colors":{"accent":"#81A1C1"}}]}`
+	const visual = `{"schema":"` + derived.PackSchema + `","id":"plugin/brand","assets":[{"id":"logo","file":"icons/logo.svg","mode":"mask"}]}`
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg"/>`
+	want := map[string][]byte{
+		"plugin.yaml":                   []byte(manifest),
+		"themes/arctic.theme.json":      []byte(family),
+		"visuals/nested/brand.json":     []byte(visual),
+		"visuals/nested/icons/logo.svg": []byte(svg),
+	}
+	for path, body := range want {
+		writeGraphFixture(t, filepath.Join(source, path), string(body))
+	}
+	writeGraphFixture(t, filepath.Join(source, "visuals/nested/icons/unused.svg"), svg)
+	writeGraphFixture(t, filepath.Join(source, "visuals/nested/icons/main.js"), "export {}")
+	archive, receipt, err := g.PublishPluginArchive(t.Context(), plugin)
+	require.NoError(t, err)
+	require.Equal(t, want, readArchiveFiles(t, archive))
+	require.Empty(t, receipt.BackendSHA256)
+
+	icons := filepath.Join(source, "visuals/nested/icons")
+	require.NoError(t, os.Rename(icons, icons+"-other"))
+	require.NoError(t, os.Symlink("icons-other", icons))
+	_, _, err = g.PublishPluginArchive(t.Context(), plugin)
+	require.ErrorContains(t, err, "must be a directory, not a link")
+	require.Equal(t, want, readArchiveFiles(t, archive), "a failed rebuild leaves the prior archive published")
+}
+
+func TestThemeToolingExcludedFromLinkPlan(t *testing.T) {
+	g := graphFixture(t, graphFixtureOptions{Stage: graphFixturePlanned})
+	w := g.workspace
+	plugin := w.Manifest.Plugins[0]
+	source, err := w.RepositoryPath(plugin.RepositoryID)
+	require.NoError(t, err)
+	host, err := w.RepositoryPath("omniview")
+	require.NoError(t, err)
+	writeGraphFixture(t, filepath.Join(source, "plugin.yaml"),
+		"id: plugin\ncapabilities: [themes]\nthemes: {families: [themes/arctic.theme.json]}\n")
+	writeGraphFixture(t, filepath.Join(source, "themes/arctic.theme.json"),
+		`{"schema":"omniview.theme/v1","contract":3,"id":"arctic","name":"Arctic","variants":[{"id":"night","name":"Night","scheme":"dark","extends":"builtin:void","colors":{"accent":"#81A1C1"}}]}`)
+	writeGraphFixture(t, filepath.Join(source, "go.mod"), "module tools")
+	frontend := filepath.Join(source, "ui")
+	writeGraphFixture(t, filepath.Join(frontend, "package.json"),
+		`{"name":"tools","packageManager":"npm@11","dependencies":{"@mui/material":"*"}}`)
+	plan, err := makeLinkPlan(w)
+	require.NoError(t, err)
+	require.Equal(t, []string{host}, plan.GoRoots)
+	for _, root := range plan.Roots {
+		require.NotEqual(t, frontend, root.Path)
+	}
+	for _, consumer := range plan.Consumers {
+		require.NotEqual(t, frontend, consumer.Path)
+	}
+	require.NoError(t, validateRuntimeUIContracts(w, plan))
+	writeGraphFixture(t, filepath.Join(frontend, "package.json"), "changed incidental tooling")
+	require.NoError(t, devcompose.CheckInputs(*plan.Composition))
 }

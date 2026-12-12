@@ -80,6 +80,39 @@ A plugin linked to its source tree (`omniview-dev plugin dev link`, the workspac
 24. A connection the host refused to start on its credential is `failed`, never `unauthorized`, and says why (CRR1). The host's code for it (`CREDENTIAL_TARGET_MISMATCH`, `CREDENTIAL_AUDIENCE_MISMATCH`, `CREDENTIAL_ISSUER_UNAVAILABLE`, `CREDENTIAL_UNUSABLE` (a credential the host could not serve: its issuer refused for good, an input gone or rejected, a sign-in or access of the issuer's own, a locked keychain), `CREDENTIAL_RECORD_DAMAGED`, `CREDENTIAL_STORE_UNREADABLE`, `CREDENTIAL_REMOVAL_LIST_UNUSABLE`) is worded by the window (`host/connections/words.ts`, held to `backend/pkg/apperror/resource.go` by its test): `ConnectionV1.reason` is one line that names the credential as the cause, `credentialRefused` is `true`, and `ConnectionsHostV1.openCredentials?.()` opens the Credentials page, where a person chooses, replaces or binds the credential again. A page that draws Sign in for `unauthorized` draws something else for such a connection: signing in does not end it. Both members are optional additions to version 1, so a plugin tests for them.
 25. A page may warm itself before it is opened, and the host decides when (P1). Every kind of page has an optional `usePrefetch(context)`: a read-only call of the data hooks `usePage` calls (a custom page: those its Body calls), with the same arguments, so the keys and reference counts are the page's own and the click finds what was read. It connects nothing, records nothing, publishes no count, opens no session and draws nothing. `host/prefetch.tsx` mounts it in an invisible slot inside its own error boundary (`PrefetchHost`) while a person shows intent: the pointer rests 80 ms on a sidebar entry or a link (`LinkHandler.onIntent`), focus or a highlighted palette row stays 120 ms. At most two slots (the newest intent evicts the oldest), each let go 2 s after the intent ends and at once when its page opens (an intent that nothing ends, because the link or the entry went away with the pointer or the focus on it and sent no leave or blur, ends 10 s after it began; links and the sidebar's tree say it themselves when they go away or are hidden); never while the document is hidden, for a route that is on screen or kept alive in a tab, or when the host cannot warm it. A host that predates it ignores the member, and a plugin without it is not warmed.
 
+## Declare plugin colors
+
+Declare colors in `plugin.yaml` when themes should be able to change them:
+
+```yaml
+id: example-plugin
+capabilities: [ui]
+roles:
+  - id: stalled
+    description: Retry limit reached
+    refines: status-error
+    default: { dark: "#E28ABD", light: "#944173" }
+  - id: panel-outline
+    derive: accent
+```
+
+Use the installed plugin ID and local role ID with the kit hook:
+
+```tsx
+import { Status, usePluginRole } from '@omniviewdev/kit';
+
+function StalledStatus() {
+  const stalled = usePluginRole('example-plugin', 'stalled');
+  return <Status role="error" refinement={stalled?.refinement}>Stalled</Status>;
+}
+```
+
+Use `refinement` for `Status`, `StatusSummary`, or a `PluginIcon` badge; use `color` for custom paint. If the owner is inactive or the role is unknown, the hook returns `undefined`, so keep the ordinary kit color as the fallback.
+
+The theme supplies an override at `pluginColors[owner][id]`. Without one, the role uses its optional default for the current scheme, then the effective built-in color. Defaults must be six- or eight-digit hex literals. Declare exactly one base: `refines` takes a built-in status ink and keeps its glyph; `derive` takes a built-in color role and affects color only. The owner and role IDs start with a lowercase letter and contain only lowercase letters, digits, and hyphens, up to 64 characters. Role IDs must be unique within the plugin. Existing `contributionV1.statusRefinements` declarations still work.
+
+See the installed fixture's [`plugin.yaml` generator](fixture/src/manifest.ts) and [role usage](fixture/src/pages.tsx).
+
 ## A landing in a plugin
 
 ```ts

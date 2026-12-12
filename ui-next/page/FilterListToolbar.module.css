@@ -173,6 +173,7 @@
 
   .counted:has(> .option > input:checked) {
     background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none);
   }
 
   .option:has(> input:checked) .description,
@@ -186,7 +187,7 @@
 
   .option:focus-visible,
   .option:has(> input:focus-visible) {
-    outline: 2px solid var(--ov-accent);
+    outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
   }
 

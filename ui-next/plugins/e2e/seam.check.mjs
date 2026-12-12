@@ -1202,6 +1202,9 @@ async function checkHealthy(page, base, engine) {
   await page.getByRole('tab', { name: 'Items' }).waitFor({ timeout: 30_000 });
   await page.getByRole('treeitem', { name: 'Items', selected: true }).waitFor();
   for (const name of ['orders-api', 'ledger-sync', 'ghost-service', 'vault-keeper', 'flaky-gateway']) await page.getByRole('link', { name }).waitFor();
+  const refinedInk = page.locator('[data-fixture="refined-status"] svg[data-ov-glyph="status-error"] > path[data-ov-fill="error"]');
+  const { fill, scheme } = await refinedInk.evaluate(path => ({ fill: getComputedStyle(path).fill, scheme: getComputedStyle(path).colorScheme }));
+  assert.equal(fill, scheme === 'light' ? 'rgb(148, 65, 115)' : 'rgb(226, 138, 189)', `${engine}: the installed plugin's declared refinement paints its error glyph without a theme pack`);
   // K3a. The list sorts, in a plugin built outside the host's tree: its definition says it opens on Name, ascending, and its Name and Group columns declare their keys (plugins/fixture/src/pages.tsx); its five items are in
   // neither order, and two of them (orders-api and ledger-sync) are of one group. The header of the sort in force says so (`aria-sort`), a press on another column sorts it ascending with the tie in the order the SOURCE gave
   // (not in the order of the name), a press on the column in force turns it round, Enter and Space on the header's button do the same and leave the focus on it, and a column that declares no key has no button.
@@ -1813,7 +1816,7 @@ async function checkPalette(page, base, engine) {
   assert.deepEqual(
     labels.filter((label) => !tabLabels.includes(label)),
     // Written out, not derived: this list is the oracle. Read from `commandsOf` (plugins/host/palette.ts) it would compare the palette with its own source and could never fail; a new command is added here by the pull request that adds it (rule 39: run the seam before the push).
-    [`Command: Toggle maximized panel, Panel, ${mac ? '⌃⌥⇧J' : 'Ctrl+Alt+Shift+J'}`, `Command: Toggle panel, Panel, ${mac ? '⌃⌥J' : 'Ctrl+Alt+J'}`, 'Command: New terminal, Panel', 'Command: Terminal: Toggle Screen Reader Mode, Panel', `Command: Settings, Window, ${mac ? '⌃⌥,' : 'Ctrl+Alt+,'}`, 'Command: Plugins, Window', 'Command: Home, Window'],
+    [`Command: Toggle maximized panel, Panel, ${mac ? '⌃⌥⇧J' : 'Ctrl+Alt+Shift+J'}`, `Command: Toggle panel, Panel, ${mac ? '⌃⌥J' : 'Ctrl+Alt+J'}`, 'Command: New terminal, Panel', 'Command: Terminal: Toggle Screen Reader Mode, Panel', `Command: Settings, Window, ${mac ? '⌃⌥,' : 'Ctrl+Alt+,'}`, 'Command: Change theme, Window', 'Command: Plugins, Window', 'Command: Home, Window'],
     `${engine}: the other commands are the host's, and only those`,
   );
   await shot('commands');

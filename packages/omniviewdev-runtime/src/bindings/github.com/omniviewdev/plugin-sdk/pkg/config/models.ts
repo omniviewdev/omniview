@@ -5,6 +5,10 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as theme$0 from "../theme/models.js";
+
 /**
  * ConnectionExport limits exported operations to explicit resource patterns.
  */
@@ -233,7 +237,7 @@ export class PluginMeta {
     "tags": string[];
     "dependencies": string[];
     "capabilities": string[];
-    "theme": PluginTheme;
+    "accent": PluginTheme;
     "components": PluginComponents;
     "schema_version": number;
     "sdk_protocol_version": number;
@@ -245,6 +249,16 @@ export class PluginMeta {
      * ship packs and nothing else: no binary and no UI.
      */
     "visuals"?: VisualsSpec | null;
+
+    /**
+     * Themes lists declarative appearance theme families, separate from Accent branding.
+     */
+    "themes"?: ThemesSpec | null;
+
+    /**
+     * Roles declares plugin-owned colors that a window theme can override.
+     */
+    "roles"?: PluginRole[];
 
     /**
      * StateIsolation is inspectable before launch; only a trusted builder's
@@ -296,8 +310,8 @@ export class PluginMeta {
         if (!("capabilities" in $$source)) {
             this["capabilities"] = [];
         }
-        if (!("theme" in $$source)) {
-            this["theme"] = (new PluginTheme());
+        if (!("accent" in $$source)) {
+            this["accent"] = (new PluginTheme());
         }
         if (!("components" in $$source)) {
             this["components"] = (new PluginComponents());
@@ -327,6 +341,8 @@ export class PluginMeta {
         const $$createField20_0 = $$createType14;
         const $$createField21_0 = $$createType16;
         const $$createField22_0 = $$createType18;
+        const $$createField23_0 = $$createType20;
+        const $$createField24_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("author" in $$parsedSource) {
             $$parsedSource["author"] = $$createField10_0($$parsedSource["author"]);
@@ -343,8 +359,8 @@ export class PluginMeta {
         if ("capabilities" in $$parsedSource) {
             $$parsedSource["capabilities"] = $$createField14_0($$parsedSource["capabilities"]);
         }
-        if ("theme" in $$parsedSource) {
-            $$parsedSource["theme"] = $$createField15_0($$parsedSource["theme"]);
+        if ("accent" in $$parsedSource) {
+            $$parsedSource["accent"] = $$createField15_0($$parsedSource["accent"]);
         }
         if ("components" in $$parsedSource) {
             $$parsedSource["components"] = $$createField16_0($$parsedSource["components"]);
@@ -358,8 +374,14 @@ export class PluginMeta {
         if ("visuals" in $$parsedSource) {
             $$parsedSource["visuals"] = $$createField21_0($$parsedSource["visuals"]);
         }
+        if ("themes" in $$parsedSource) {
+            $$parsedSource["themes"] = $$createField22_0($$parsedSource["themes"]);
+        }
+        if ("roles" in $$parsedSource) {
+            $$parsedSource["roles"] = $$createField23_0($$parsedSource["roles"]);
+        }
         if ("state_isolation" in $$parsedSource) {
-            $$parsedSource["state_isolation"] = $$createField22_0($$parsedSource["state_isolation"]);
+            $$parsedSource["state_isolation"] = $$createField24_0($$parsedSource["state_isolation"]);
         }
         return new PluginMeta($$parsedSource as Partial<PluginMeta>);
     }
@@ -410,7 +432,17 @@ export class PluginResourceComponent {
 }
 
 /**
- * PluginTheme supplies presentation defaults for the plugin's frontend.
+ * PluginRole declares a plugin-owned color that themes can override.
+ */
+export const PluginRole = theme$0.PluginRole;
+
+/**
+ * PluginRole declares a plugin-owned color that themes can override.
+ */
+export type PluginRole = theme$0.PluginRole;
+
+/**
+ * PluginTheme supplies the plugin's branding colors, not a window theme.
  */
 export class PluginTheme {
     "colors": PluginThemeColors;
@@ -428,7 +460,7 @@ export class PluginTheme {
      * Creates a new PluginTheme instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginTheme {
-        const $$createField0_0 = $$createType19;
+        const $$createField0_0 = $$createType23;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("colors" in $$parsedSource) {
             $$parsedSource["colors"] = $$createField0_0($$parsedSource["colors"]);
@@ -488,7 +520,7 @@ export class RequiresSpec {
      * Creates a new RequiresSpec instance from a string or object.
      */
     static createFrom($$source: any = {}): RequiresSpec {
-        const $$createField0_0 = $$createType21;
+        const $$createField0_0 = $$createType25;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connections" in $$parsedSource) {
             $$parsedSource["connections"] = $$createField0_0($$parsedSource["connections"]);
@@ -553,6 +585,16 @@ export class StateIsolationProvenance {
 }
 
 /**
+ * ThemesSpec lists theme family file paths relative to the plugin bundle root.
+ */
+export const ThemesSpec = theme$0.ThemesSpec;
+
+/**
+ * ThemesSpec lists theme family file paths relative to the plugin bundle root.
+ */
+export type ThemesSpec = theme$0.ThemesSpec;
+
+/**
  * VisualsSpec lists the declarative visual packs a plugin ships. Each entry is
  * a pack file path relative to the plugin bundle root; the host validates them.
  */
@@ -596,8 +638,12 @@ const $$createType13 = RequiresSpec.createFrom;
 const $$createType14 = $Create.Nullable($$createType13);
 const $$createType15 = VisualsSpec.createFrom;
 const $$createType16 = $Create.Nullable($$createType15);
-const $$createType17 = StateIsolationProvenance.createFrom;
+const $$createType17 = theme$0.ThemesSpec.createFrom;
 const $$createType18 = $Create.Nullable($$createType17);
-const $$createType19 = PluginThemeColors.createFrom;
-const $$createType20 = ConnectionRequirement.createFrom;
-const $$createType21 = $Create.Array($$createType20);
+const $$createType19 = theme$0.PluginRole.createFrom;
+const $$createType20 = $Create.Array($$createType19);
+const $$createType21 = StateIsolationProvenance.createFrom;
+const $$createType22 = $Create.Nullable($$createType21);
+const $$createType23 = PluginThemeColors.createFrom;
+const $$createType24 = ConnectionRequirement.createFrom;
+const $$createType25 = $Create.Array($$createType24);

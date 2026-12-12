@@ -57,6 +57,85 @@ func TestWriteAndReadJSON_RoundTrip(t *testing.T) {
 	assert.Equal(t, "/dev/path", r.DevPath)
 }
 
+func TestReadJSON_MigratesOnlyStoredBranding(t *testing.T) {
+	pm := newTestManagerWithAppstate(t)
+	const checksum = "bf45da0283b04ce2978a46a85609fa5651489b44448ede6c2523d6be159d28df"
+	const wire = `[
+		{"id":"branded","phase":"Stopped","enabled":false,"devMode":true,"devPath":"/src/branded","releaseChannel":"beta",
+		 "installedAt":"2026-01-05T02:04:06Z","archiveProvenance":{"kind":"registry","registryID":"official","verifiedSHA256":"` + checksum + `"},
+		 "metadata":{"id":"branded","capabilities":["ui"],"theme":{"colors":{"primary":"#123456","secondary":"#234567","tertiary":"#345678"}}}},
+		{"id":"unbranded","enabled":true,"metadata":{"id":"unbranded","theme":{"colors":{"primary":"","secondary":"","tertiary":""}}}},
+		{"id":"current","metadata":{"id":"current","accent":{"colors":{"primary":"#456789"}},"roles":[{"id":"outline","derive":"accent"}]}}
+	]`
+	var states []types.PluginStateRecord
+	require.ErrorContains(t, json.Unmarshal([]byte(wire), &states), "accent", "ordinary SDK consumers must still reject retired branding")
+	require.NoError(t, pm.stateRoot.WriteFile(stateFileName, []byte(wire), 0o644))
+
+	states, err := pm.readPluginStateJSON()
+	require.NoError(t, err)
+	require.Len(t, states, 3)
+	branded := states[0]
+	require.Equal(t, config.PluginThemeColors{Primary: "#123456", Secondary: "#234567", Tertiary: "#345678"}, branded.Metadata.Accent.Colors)
+	require.Equal(t, []string{"ui"}, branded.Metadata.Capabilities)
+	require.Nil(t, branded.Metadata.Themes)
+	require.Nil(t, branded.Metadata.Roles)
+	require.False(t, branded.Enabled)
+	require.True(t, branded.DevMode)
+	require.Equal(t, "/src/branded", branded.DevPath)
+	require.Equal(t, "beta", branded.ReleaseChannel)
+	require.Equal(t, types.ArchiveProvenance{Kind: types.ArchiveRegistry, RegistryID: "official", VerifiedSHA256: checksum}, branded.ArchiveProvenance)
+	require.True(t, branded.InstalledAt.IsZero(), "a historical load time is not an installation date")
+	require.True(t, states[1].Enabled)
+	require.Zero(t, states[1].ArchiveProvenance)
+	require.Nil(t, states[1].Metadata.Capabilities)
+	require.Equal(t, "#456789", states[2].Metadata.Accent.Colors.Primary)
+	require.Len(t, states[2].Metadata.Roles, 1)
+	require.Equal(t, "outline", states[2].Metadata.Roles[0].ID)
+
+	unchanged, err := pm.stateRoot.ReadFile(stateFileName)
+	require.NoError(t, err)
+	if string(unchanged) != wire {
+		t.Fatal("reading inventory rewrote the file")
+	}
+	require.NoError(t, pm.writePluginStateRecords(states))
+	current, err := pm.stateRoot.ReadFile(stateFileName)
+	require.NoError(t, err)
+	var rewritten []types.PluginStateRecord
+	require.NoError(t, json.Unmarshal(current, &rewritten), "the next ordinary write must emit only the released format")
+	require.Equal(t, states, rewritten)
+}
+
+func TestReadJSON_RejectsMixedOrMalformedStoredBranding(t *testing.T) {
+	for name, fields := range map[string]string{
+		"ambiguous accent":     `"theme":{},"accent":{}`,
+		"mixed declarations":   `"theme":{},"themes":{"families":["x.json"]}`,
+		"mixed roles":          `"theme":{},"roles":[{"id":"promoted","derive":"accent"}]`,
+		"wrong scope":          `"theme":{"archiveProvenance":{"kind":"registry"}}`,
+		"unknown legacy color": `"theme":{"colors":{"primary":"#123456","verified":true}}`,
+		"null legacy branding": `"theme":null`,
+		"invalid current role": `"accent":{},"roles":null`,
+		"duplicate branding":   `"theme":{},"theme":{}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			pm := newTestManagerWithAppstate(t)
+			wire := `[{"id":"flux","metadata":{"id":"flux",` + fields + `}}]`
+			require.NoError(t, pm.stateRoot.WriteFile(stateFileName, []byte(wire), 0o644))
+			records, err := pm.readPluginStateJSON()
+			require.Error(t, err)
+			require.Nil(t, records)
+		})
+	}
+}
+
+func TestReadJSON_CannotMergeLegacyAndCurrentSnapshots(t *testing.T) {
+	pm := newTestManagerWithAppstate(t)
+	wire := `[{"id":"flux","metadata":{"id":"flux","theme":{}},"metadata":{"roles":[{"id":"promoted","derive":"accent"}]}}]`
+	require.NoError(t, pm.stateRoot.WriteFile(stateFileName, []byte(wire), 0o644))
+	records, err := pm.readPluginStateJSON()
+	require.Error(t, err)
+	require.Nil(t, records)
+}
+
 func TestReadJSON_EmptyFile(t *testing.T) {
 	pm := newTestManagerWithAppstate(t)
 

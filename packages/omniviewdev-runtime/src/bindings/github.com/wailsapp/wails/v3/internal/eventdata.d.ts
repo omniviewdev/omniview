@@ -96,6 +96,7 @@ declare module "@wailsio/runtime" {
             "settings/changed": settings$0.Scope;
             "settings/state": window$0.SettingsState;
             "source/STATE": resource$0.HostSourceStateEvent;
+            "themes/changed": string;
             "windows/changed": window$0.WindowsChangedEvent;
             "windows/closed": window$0.WindowClosedEvent;
             "windows/drag/begin": window$0.DragBeginEvent;

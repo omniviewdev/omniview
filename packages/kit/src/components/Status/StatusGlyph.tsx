@@ -1,0 +1,19 @@
+import { Icon, type IconSize } from '../Icon';
+import { QUEUED_GLYPH, STATUS_GLYPHS, type StatusRole } from './roles';
+import styles from './StatusGlyph.module.css';
+
+/** Scope the status ink and optional tint to the element holding the glyph. */
+export function statusPaintClass(className: string | undefined, role: StatusRole | undefined, tint = false) {
+  return role === undefined ? className : `${className ?? ''} ${styles.paint}${tint ? ` ${styles.tinted}` : ''}`;
+}
+
+type StatusGlyphProps = {
+  readonly role: StatusRole;
+  readonly size?: IconSize | undefined;
+  readonly queued?: boolean | undefined;
+};
+
+/** The only glyph for this meaning. A refinement can change its ink, not its shape or the contrasting mark. */
+export function StatusGlyph({ role, size, queued }: StatusGlyphProps) {
+  return <Icon name={queued === true && role === 'progress' ? QUEUED_GLYPH : STATUS_GLYPHS[role]} size={size} data-ov-status-glyph="" />;
+}

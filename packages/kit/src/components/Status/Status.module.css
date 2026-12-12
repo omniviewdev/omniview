@@ -25,10 +25,8 @@
     white-space: nowrap;
   }
 
-  /* The glyph is centred on the line, which is the word's: in Inter the capitals are centred in their line. It takes the icon role; the glyphs that pin a paint
-     of their own (the status colours, the play glyph) keep it. */
+  /* The glyph is centred on the line, which is the word's: in Inter the capitals are centred in their line. */
   .root > svg {
     align-self: center;
-    color: var(--ov-icon);
   }
 }

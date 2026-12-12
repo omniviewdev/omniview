@@ -1,0 +1,65 @@
+@layer ov.shell {
+  .gallery,
+  .family,
+  .variant {
+    display: grid;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .gallery {
+    inline-size: 100%;
+    gap: var(--ov-spacing-12);
+    overflow-wrap: anywhere;
+  }
+
+  .gallery p,
+  .gallery h3,
+  .variant h5,
+  .family h4 {
+    margin: 0;
+  }
+
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .variants {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    align-items: start;
+    gap: var(--ov-spacing-12);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .variant {
+    padding: var(--ov-spacing-12);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    background: var(--ov-bg-inline);
+  }
+
+  .swatches {
+    inline-size: 120px;
+    max-inline-size: 100%;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+  }
+
+  .imageSlot {
+    aspect-ratio: 1280 / 1067;
+    min-inline-size: 0;
+  }
+
+  .preview {
+    display: block;
+    inline-size: 100%;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+  }
+}

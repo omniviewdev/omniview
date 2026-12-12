@@ -1,8 +1,10 @@
 package plugin
 
 import (
-	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -44,6 +46,7 @@ type archiveRecovery struct {
 	Previous          *recoveryPluginState        `json:"previous"`
 	Candidate         config.PluginMeta           `json:"candidate"`
 	markerIdentity    appstate.FilesystemIdentity
+	recordDigest      [sha256.Size]byte // Immutable wire record, before any disk-format migration.
 	committed         bool
 }
 
@@ -124,7 +127,7 @@ func (pm *pluginManager) decodeArchiveRecovery(id string, file *os.File, identit
 	if err != nil {
 		return nil, err
 	}
-	if info.Size() > 1<<20 || (runtime.GOOS != "windows" && info.Mode().Perm() != 0600) {
+	if info.Size() > recoveryMarkerSizeLimit || (runtime.GOOS != goosWindows && info.Mode().Perm() != 0600) {
 		return nil, errors.New("archive recovery marker is not a bounded 0600 file")
 	}
 	committed, err := readArchiveRecoveryHeader(file)
@@ -132,21 +135,20 @@ func (pm *pluginManager) decodeArchiveRecovery(id string, file *os.File, identit
 		return nil, err
 	}
 	var envelope struct {
-		Committed uint8            `json:"committed"`
-		Record    *archiveRecovery `json:"record"`
+		Committed uint8          `json:"committed"`
+		Record    jsontext.Value `json:"record"`
 	}
-	decoder := json.NewDecoder(io.NewSectionReader(file, 0, 1<<20))
-	decoder.DisallowUnknownFields()
-	if err = decoder.Decode(&envelope); err != nil {
+	if err = jsonv2.UnmarshalRead(io.NewSectionReader(file, 0, recoveryMarkerSizeLimit), &envelope, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("invalid archive recovery for %s: %w", id, err)
 	}
-	if envelope.Record == nil || envelope.Committed > 1 || committed != (envelope.Committed == 1) {
+	if envelope.Record.Kind() != jsontext.KindBeginObject || envelope.Committed > 1 || committed != (envelope.Committed == 1) {
 		return nil, errors.New("archive recovery commit phase changed or is invalid")
 	}
-	if err = decoder.Decode(new(any)); err != io.EOF {
-		return nil, errors.New("archive recovery contains trailing data")
+	recovery := new(archiveRecovery)
+	if err = jsonv2.Unmarshal(envelope.Record, recovery, storedJournal); err != nil {
+		return nil, fmt.Errorf("invalid archive recovery for %s: %w", id, err)
 	}
-	recovery := envelope.Record
+	recovery.recordDigest = sha256.Sum256(envelope.Record)
 	recovery.markerIdentity, recovery.committed = identity, committed
 	if err = pm.validateArchiveRecoveryRecord(recovery, id); err != nil {
 		return nil, err
@@ -272,9 +274,8 @@ func (pm *pluginManager) prepareArchiveRecovery(id, stage string, previous *plug
 	if err != nil {
 		return nil, err
 	}
-	preparedJSON, err := json.Marshal(prepared)
-	if err != nil || prepared.committed || !bytes.Equal(recordJSON, preparedJSON) {
-		return nil, errors.Join(err, errors.New("archive recovery immutable record changed during preparation"))
+	if prepared.committed || prepared.recordDigest != sha256.Sum256(recordJSON) {
+		return nil, errors.New("archive recovery immutable record changed during preparation")
 	}
 	if err = pm.validateArchiveRecoveryDirectories(prepared); err != nil {
 		return nil, err
@@ -506,6 +507,7 @@ func (pm *pluginManager) reconcileArchiveRecoveries() (map[string]bool, error) {
 			record.Enabled, record.DevMode, record.DevPath = state.Enabled, state.DevMode, state.DevPath
 			record.ErrorCount, record.InstalledAt = state.ErrorCount, state.InstalledAt
 			record.ReleaseChannel = state.ReleaseChannel
+			record.ArchiveProvenance = state.ArchiveProvenance
 		}
 		record.LastError = fmt.Sprintf("pending archive replacement; recovery files at %s", pm.pluginsRoot.ResolvePath(recovery.Stage))
 		if recovery.committed {
