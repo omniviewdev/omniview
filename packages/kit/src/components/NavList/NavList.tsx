@@ -6,8 +6,9 @@ import type { IdentityMark } from '../IdentityCell';
 import { MiddleEllipsis } from '../MiddleEllipsis';
 import { ResourceGlyph } from '../ResourceGlyph';
 import type { StatusRefinement } from '../Status/refinement';
+import { refinementInk } from '../Status/refinement';
 import { hasStatusGlyph, type StatusRole } from '../Status/roles';
-import { StatusGlyph, statusPaint } from '../Status/StatusGlyph';
+import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import { tip } from '../TooltipHost';
 import styles from './NavList.module.css';
 
@@ -200,7 +201,13 @@ export function NavList({ label, groups, selected, onSelect, id, ...rest }: NavL
                   )}
                 </span>
                 {status === undefined ? null : (
-                  <span {...dataAttributes(tip(status.label))} {...statusPaint(styles.status, status.role, status.refinement)} data-ov-part="status">
+                  <span
+                    {...dataAttributes(tip(status.label))}
+                    className={statusPaintClass(styles.status, status.role)}
+                    data-ov-role={status.role}
+                    data-ov-part="status"
+                    style={{ '--_status-refinement': refinementInk(status.role, status.refinement) }}
+                  >
                     <StatusGlyph role={status.role} queued={status.queued} />
                   </span>
                 )}

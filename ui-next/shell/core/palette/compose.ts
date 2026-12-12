@@ -340,18 +340,28 @@ export function composePicker(picker: PalettePicker, words: readonly string[], s
   let initial: Row | undefined;
   const add = (candidate: Candidate, score: number) => {
     const cand = candidateOf(candidate, PICKER_OWNER);
-    if (cand === undefined) return;
+    if (cand === undefined) {
+      return;
+    }
 
     const row = rowFor(cand, { section: PICKER_OWNER.section, words, availability: seam.availability, inert: false, score });
     rows.push(row);
-    if (cand.id === picker.initial && canPreselect(row)) initial = row;
+    if (cand.id === picker.initial && canPreselect(row)) {
+      initial = row;
+    }
   };
+
   if (words.length === 0) {
-    for (const candidate of candidates) add(candidate, 0);
+    for (const candidate of candidates) {
+      add(candidate, 0);
+    }
   } else {
     const { hits } = rank([{ owner: PICKER_OWNER.provider, candidates }], words, candidates.length);
-    for (const { candidate, score } of hits) add(candidate, score);
+    for (const { candidate, score } of hits) {
+      add(candidate, score);
+    }
   }
+
   return { rows: Object.freeze(rows), initial };
 }
 

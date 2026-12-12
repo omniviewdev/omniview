@@ -17,6 +17,7 @@ function parentRole(value: unknown): StatusRole | undefined {
   if (typeof value !== 'string' || !value.startsWith('status-')) {
     return undefined;
   }
+
   const role = value.slice('status-'.length) as StatusRole;
   return STATUS_ROLES.includes(role) ? role : undefined;
 }
@@ -41,10 +42,11 @@ export function statusRoleOf(status: StatusRole | StatusRefinement | undefined):
 }
 
 /** The theme override wins; the active CSS scope chooses a validated default or the unrefined ink. */
-export function refinementInk(role: StatusRole, refinement: StatusRefinement | undefined): string | undefined {
-  if (refinement?.refines !== `status-${role}`) {
+export function refinementInk(role: StatusRole | undefined, refinement: StatusRefinement | undefined): string | undefined {
+  if (role === undefined || refinement?.refines !== `status-${role}`) {
     return undefined;
   }
+
   const { owner, id } = refinement;
   const property = typeof owner === 'string' && typeof id === 'string' ? pluginColorProperty(owner, id) : undefined;
   if (property === undefined) {

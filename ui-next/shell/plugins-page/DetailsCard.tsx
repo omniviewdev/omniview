@@ -12,24 +12,40 @@ import { packageSize } from './ReleasePanels';
 type Fact = { readonly label: string; readonly value: ReactNode; readonly mono?: boolean };
 
 function sourceOf(plugin: Installed): string {
-  if (plugin.builtin) return 'Built into Omniview';
-  if (plugin.devMode) return 'Linked from a source folder';
+  if (plugin.builtin) {
+    return 'Built into Omniview';
+  }
+
+  if (plugin.devMode) {
+    return 'Linked from a source folder';
+  }
 
   const receipt = plugin.archiveProvenance;
   if (receipt?.kind === 'registry') {
     return [receipt.registryName, receipt.registryURL].filter(Boolean).join(' · ');
   }
+
   return receipt?.kind === 'local' ? 'Local archive' : 'Installed';
 }
 
 function signatureOf(plugin: Installed | undefined): string {
-  if (plugin === undefined) return 'Required at install';
-  if (plugin.builtin) return '';
-  if (plugin.devMode || plugin.archiveProvenance?.kind === 'local') return 'Unsigned (local)';
+  if (plugin === undefined) {
+    return 'Required at install';
+  }
+
+  if (plugin.builtin) {
+    return '';
+  }
+
+  if (plugin.devMode || plugin.archiveProvenance?.kind === 'local') {
+    return 'Unsigned (local)';
+  }
+
   if (plugin.archiveProvenance?.kind === 'registry' && plugin.archiveProvenance.verifiedSHA256) {
     // The registry signs the archive, not the manifest author's identity.
     return 'Verified registry signature';
   }
+
   return 'Not recorded for this installation';
 }
 

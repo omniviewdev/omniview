@@ -36,7 +36,9 @@ const container = document.getElementById('root')!;
 const firstPaint = prepareFirstPaint(container);
 
 function CommitStandalonePaint() {
-  useLayoutEffect(firstPaint.handoff, []);
+  useLayoutEffect(() => {
+    firstPaint.handoff();
+  }, []);
   return null;
 }
 

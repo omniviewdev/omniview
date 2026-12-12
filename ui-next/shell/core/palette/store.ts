@@ -1184,6 +1184,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
           if (picker !== undefined && core.running === '') {
             choose(row);
           }
+
           return run(row, action.command);
         case 'resolve':
         case 'open':

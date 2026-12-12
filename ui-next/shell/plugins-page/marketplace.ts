@@ -13,6 +13,7 @@ const IDLE_CATALOG = ['plugins-marketplace-idle', 'catalog'] as const;
 export function registryQueryScope(registry: MarketplaceRegistryRef | undefined) {
   return registry === undefined || registry.builtin ? marketplaceKey : [...marketplaceKey, 'registry', registry.source] as const;
 }
+
 const EMPTY_CATALOG: ReadonlyMap<string, CatalogPlugin> = new Map();
 // A disabled observer must not attach to the previous listing's populated cache entry.
 const IDLE_RECOMMENDATION = ['plugins-marketplace-idle', 'recommendation'] as const;
@@ -32,6 +33,7 @@ export function watchMarketplaceCache(queryClient: QueryClient, events: EventSou
   const refreshDirectory = () => {
     void queryClient.invalidateQueries({ queryKey: REGISTRY_DIRECTORY_KEY }, { cancelRefetch: false });
   };
+
   // The new source stamp gives edited registries fresh query keys. Do not
   // refetch the stale stamp while the directory update is still in flight.
   const stopRegistries = events.On(REGISTRIES_CHANGED, refreshDirectory);

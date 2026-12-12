@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { THEME_TOKEN_PREFIX } from '../../generated/themePalettes';
 import { COLOR_ROLES } from '../../generated/tokenNames';
-import { DATA_COLORS, DATA_COLOR_ROLES } from '../../theme/dataColor';
+import { dataColorVar, DATA_COLORS } from '../../theme/dataColor';
 import { tokenVar } from '../../theme/tokenVar';
 import type { EditorSyntaxRole } from '../CodeEditor';
 import { SYNTAX_ROLES } from '../CodeEditor/syntax';
@@ -95,14 +95,14 @@ export function ChartSample() {
           <path className={styles.chartAxis} d="M10 8V86H268" />
           {DATA_COLORS.map((hue, index) => (
             <g key={hue}>
-              <rect x={18 + index * 36} y={86 - chartHeight[hue]} width="26" height={chartHeight[hue]} fill={tokenVar(DATA_COLOR_ROLES[hue])} />
+              <rect x={18 + index * 36} y={86 - chartHeight[hue]} width="26" height={chartHeight[hue]} fill={dataColorVar(hue)} />
               <text x={31 + index * 36} y={82} textAnchor="middle" className={styles.barValue}>{chartHeight[hue]}</text>
             </g>
           ))}
         </svg>
         <ul className={styles.chartLegend} role="list" aria-label="Chart series">
           {DATA_COLORS.map((hue) => (
-            <li key={hue} style={{ '--_tint': tokenVar(`${THEME_TOKEN_PREFIX}tint-${hue}`), '--_hue': tokenVar(DATA_COLOR_ROLES[hue]) }}>{hue}</li>
+            <li key={hue} style={{ '--_tint': tokenVar(`${THEME_TOKEN_PREFIX}tint-${hue}`), '--_hue': dataColorVar(hue) }}>{hue}</li>
           ))}
         </ul>
       </div>

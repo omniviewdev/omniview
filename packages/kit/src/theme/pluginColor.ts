@@ -1,3 +1,5 @@
+import { TOKEN_PREFIX } from '../../tokens/manifest.ts';
+
 const segment = /^[a-z][a-z0-9-]{0,63}$/;
 const hex = /^#[a-fA-F0-9]{6}(?:[a-fA-F0-9]{2})?$/;
 
@@ -17,6 +19,9 @@ export function pluginColorDefault(
 
 /** The separator cannot appear in either segment, so independent owners never collide. */
 export function pluginColorProperty(owner: string, id: string): string | undefined {
-  if (!segment.test(owner) || !segment.test(id) || owner !== owner.trim() || id !== id.trim()) return undefined;
-  return `--ov-plugin-${owner}_${id}`;
+  if (!segment.test(owner) || !segment.test(id) || owner !== owner.trim() || id !== id.trim()) {
+    return undefined;
+  }
+
+  return `${TOKEN_PREFIX}plugin-${owner}_${id}`;
 }

@@ -8,7 +8,7 @@ import { contrastPairs } from './contrastPairs.ts';
 import { COLOR_ROLES, SURFACE_FILLS, TOKEN_PREFIX, type ColorRole } from './manifest.ts';
 
 const components = new URL('../src/components/', import.meta.url);
-const componentCss = (path: string) => readFile(new URL(path, components), 'utf8');
+const componentCss = async (path: string) => readFile(new URL(path, components), 'utf8');
 const varName = (value?: string) => /^var\((--[a-z0-9_-]+)\)$/.exec(value ?? '')?.[1];
 
 function roleOf(value: string | undefined, locals?: Readonly<Record<string, string>>): string | undefined {
@@ -88,7 +88,10 @@ describe('contrast pair coverage', () => {
       for (const { selector, declarations } of cssRules(await componentCss(file))) {
         const ink = roleOf(declarations.color);
         const rawFill = roleOf(declarations['background-color'] ?? declarations.background);
-        if (ink === undefined || rawFill === undefined) continue;
+        if (ink === undefined || rawFill === undefined) {
+          continue;
+        }
+
         const fill = generatedFills[rawFill] ?? rawFill;
         if (ink === 'fg-on-data' || ink === 'icon-active' || (ink === 'fg-over-accent' && fill === 'accent') ||
           (ambientInk.includes(ink) && surfaces.includes(fill)) ||
@@ -103,16 +106,22 @@ describe('contrast pair coverage', () => {
     const command = await readFile(new URL('../src/shared/command.module.css', import.meta.url), 'utf8');
     const commandFace = declarationsOf(command, '.root');
     for (const { selector, declarations } of cssRules(command)) {
-      if (declarations['--_fg'] !== 'var(--ov-fg-over-accent)') continue;
+      if (declarations['--_fg'] !== 'var(--ov-fg-over-accent)') {
+        continue;
+      }
+
       expectRatio(roleOf(commandFace.color, declarations), roleOf(commandFace['background-color'], declarations), selector);
     }
 
     const avatar = await componentCss('Avatar/Avatar.module.css');
     const tinted = declarationsOf(avatar, '.root');
-    const solid = declarationsOf(avatar, ".root[data-ov-fill='solid']");
+    const solid = declarationsOf(avatar, '.root[data-ov-fill=\'solid\']');
     const glyph = declarationsOf(avatar, '.root > svg');
     for (const { selector, declarations } of cssRules(avatar)) {
-      if (declarations['--_hue'] === undefined) continue;
+      if (declarations['--_hue'] === undefined) {
+        continue;
+      }
+
       const tint = roleOf(tinted['background-color'], declarations);
       expectRatio(roleOf(tinted.color), tint, selector);
       expectRatio(roleOf(glyph.color, declarations), tint, selector);
@@ -123,7 +132,10 @@ describe('contrast pair coverage', () => {
     const part = declarationsOf(meter, '.part');
     const track = roleOf(declarationsOf(meter, '.rail')['background-color']);
     for (const { selector, declarations } of cssRules(meter)) {
-      if (declarations['--_fill'] === undefined) continue;
+      if (declarations['--_fill'] === undefined) {
+        continue;
+      }
+
       expect(contrastPairs, selector).toContainEqual(expect.objectContaining({
         foreground: roleOf(part.color), background: roleOf(part['background-color'], declarations),
         backdrop: expect.arrayContaining([track]), kind: 'ratio',
@@ -135,13 +147,17 @@ describe('contrast pair coverage', () => {
     const priorInks: string[] = [];
     for (const { selector, declarations } of cssRules(status)) {
       const ink = roleOf(declarations['--_status-role-ink']);
-      if (ink === undefined) continue;
+      if (ink === undefined) {
+        continue;
+      }
+
       expectRatio(ink, roleOf(badge['background-color'], declarations), selector);
       expectRatio(ink, 'bg-island', selector);
       for (const prior of priorInks) {
         expect(normalFindings.some(({ kind, foreground, background, min }) => kind === 'distance' && min === 10 &&
           ((foreground === prior && background === ink) || (foreground === ink && background === prior))), `${prior} vs ${ink}`).toBe(true);
       }
+
       priorInks.push(ink);
     }
   });

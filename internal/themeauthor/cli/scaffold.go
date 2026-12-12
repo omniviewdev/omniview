@@ -9,9 +9,22 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/omniviewdev/omniview/internal/themecontract"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
+
+	theme "github.com/omniviewdev/omniview/internal/themecontract"
+)
+
+const (
+	schemeDark                = "dark"
+	schemeLight               = "light"
+	contrastNormal            = "normal"
+	contrastHigh              = "high"
+	slotHCDark                = "hc-dark"
+	slotHCLight               = "hc-light"
+	builtinVoid               = "void"
+	builtinLight              = "light"
+	builtinHighContrastPrefix = "high-contrast-"
 )
 
 type authorFamily struct {
@@ -21,6 +34,11 @@ type authorFamily struct {
 	Name     string            `json:"name"`
 	Palette  map[string]string `json:"palette,omitempty"`
 	Variants []authorVariant   `json:"variants"`
+}
+
+func newAuthorFamily(id, name string, variants []authorVariant) authorFamily {
+	schema, contract := theme.CurrentFormat()
+	return authorFamily{Schema: schema, Contract: contract, ID: id, Name: name, Palette: nil, Variants: variants}
 }
 
 type authorVariant struct {
@@ -36,19 +54,18 @@ type authorVariant struct {
 	Material     string                       `json:"material,omitempty"`
 }
 
+func newAuthorVariant(id, name, scheme, contrast string) authorVariant {
+	var variant authorVariant
+	variant.ID, variant.Name, variant.Scheme, variant.Contrast = id, name, scheme, contrast
+	return variant
+}
+
 type authorPresets struct {
 	Shape string `json:"shape"`
 }
 
 type variantSlot struct {
 	id, name, scheme, contrast string
-}
-
-var variantSlots = [...]variantSlot{
-	{id: "dark", name: "Dark", scheme: "dark", contrast: "normal"},
-	{id: "light", name: "Light", scheme: "light", contrast: "normal"},
-	{id: "hc-dark", name: "High Contrast Dark", scheme: "dark", contrast: "high"},
-	{id: "hc-light", name: "High Contrast Light", scheme: "light", contrast: "high"},
 }
 
 func newCommand() *cobra.Command {
@@ -62,73 +79,89 @@ func newCommand() *cobra.Command {
 			"scheme and contrast slots in declaration order; other slots start from their built-ins.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			id := args[0]
-			if !theme.ValidID(id) {
-				return usage("theme ID must start with a lowercase letter and contain at most 64 lowercase letters, digits or hyphens")
-			}
-			if !portableFileName(id) {
-				return usage("theme ID cannot be a reserved file name")
-			}
 			wanted := variants
 			if !cmd.Flags().Changed("variants") {
 				switch from {
-				case "void":
-					wanted = []string{"dark"}
-				case "light":
-					wanted = []string{"light"}
+				case builtinVoid:
+					wanted = []string{schemeDark}
+				case builtinLight:
+					wanted = []string{schemeLight}
 				}
 			}
-			slots, err := selectSlots(wanted)
-			if err != nil {
-				return err
-			}
-			var seeds []CompiledVariant
-			if from != "" && from != "void" && from != "light" {
-				result, err := compilePath(cmd.Context(), from)
-				if err != nil {
-					return fail(5, "theme_new_failed", err.Error())
-				}
-				if result.Failed() {
-					return invalidSource(cmd, result.Findings)
-				}
-				seeds = result.Variants
-			}
-			family, err := scaffoldFamily(id, slots, seeds)
-			if err != nil {
-				return err
-			}
-			data, err := json.MarshalIndent(family, "", "  ")
-			if err != nil {
-				return fail(5, "theme_new_failed", err.Error())
-			}
-			data = append(data, '\n')
-			familyPath := "themes/" + id + ".theme.json"
-			result, err := compileSource(cmd.Context(), source{owner: id, families: []SourceFamily{{
-				File: filepath.Join(id, filepath.FromSlash(familyPath)), Family: data,
-			}}}, false)
-			if err != nil {
-				return fail(5, "theme_new_failed", err.Error())
-			}
-			if result.Failed() {
-				return invalidSource(cmd, result.Findings)
-			}
-			if err := writeScaffold(family, familyPath, data); err != nil {
-				return fail(5, "theme_new_failed", err.Error())
-			}
-			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Created %q.\n", id); err != nil {
-				return exit(5)
-			}
-			return nil
+			return createScaffold(cmd, args[0], from, wanted)
 		},
 	}
 	cmd.Flags().StringVar(&from, "from", "", "Use void, light, or a theme family file as a starting point")
-	cmd.Flags().StringSliceVar(&variants, "variants", []string{"dark", "light", "hc-dark", "hc-light"}, "Comma-separated variant IDs")
+	cmd.Flags().StringSliceVar(&variants, "variants", []string{schemeDark, schemeLight, slotHCDark, slotHCLight}, "Comma-separated variant IDs")
 	return cmd
+}
+
+func createScaffold(cmd *cobra.Command, id, from string, variants []string) error {
+	if !theme.ValidID(id) {
+		return usage("theme ID must start with a lowercase letter and contain at most 64 lowercase letters, digits or hyphens")
+	}
+	if !portableFileName(id) {
+		return usage("theme ID cannot be a reserved file name")
+	}
+	slots, err := selectSlots(variants)
+	if err != nil {
+		return err
+	}
+	seeds, err := scaffoldSeeds(cmd, from)
+	if err != nil {
+		return err
+	}
+	family, err := scaffoldFamily(id, slots, seeds)
+	if err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(family, "", "  ")
+	if err != nil {
+		return fail(statusFailure, "theme_new_failed", err.Error())
+	}
+	data = append(data, '\n')
+	familyPath := "themes/" + id + ".theme.json"
+	input := singleFamilySource(id, filepath.Join(id, filepath.FromSlash(familyPath)), data)
+	result, err := compileSource(cmd.Context(), input, false)
+	if err != nil {
+		return fail(statusFailure, "theme_new_failed", err.Error())
+	}
+	if result.Failed() {
+		return invalidSource(cmd, result.Findings)
+	}
+	if writeErr := writeScaffold(family, familyPath, data); writeErr != nil {
+		return fail(statusFailure, "theme_new_failed", writeErr.Error())
+	}
+	if _, printErr := fmt.Fprintf(cmd.OutOrStdout(), "Created %q.\n", id); printErr != nil {
+		return exit(statusFailure)
+	}
+	return nil
+}
+
+func scaffoldSeeds(cmd *cobra.Command, from string) ([]CompiledVariant, error) {
+	switch from {
+	case "", builtinVoid, builtinLight:
+		return nil, nil
+	}
+	result, err := compilePath(cmd.Context(), from)
+	if err != nil {
+		return nil, fail(statusFailure, "theme_new_failed", err.Error())
+	}
+	if result.Failed() {
+		return nil, invalidSource(cmd, result.Findings)
+	}
+	return result.Variants, nil
 }
 
 func selectSlots(ids []string) ([]variantSlot, error) {
 	if len(ids) == 0 {
 		return nil, usage("select at least one variant")
+	}
+	variantSlots := [...]variantSlot{
+		{id: schemeDark, name: "Dark", scheme: schemeDark, contrast: contrastNormal},
+		{id: schemeLight, name: "Light", scheme: schemeLight, contrast: contrastNormal},
+		{id: slotHCDark, name: "High Contrast Dark", scheme: schemeDark, contrast: contrastHigh},
+		{id: slotHCLight, name: "High Contrast Light", scheme: schemeLight, contrast: contrastHigh},
 	}
 	slots := make([]variantSlot, 0, len(ids))
 	var used uint8
@@ -156,15 +189,11 @@ func selectSlots(ids []string) ([]variantSlot, error) {
 }
 
 func scaffoldFamily(id string, slots []variantSlot, seeds []CompiledVariant) (authorFamily, error) {
-	schema, contract := theme.CurrentFormat()
 	words := strings.FieldsFunc(id, func(r rune) bool { return r == '-' })
 	for i, word := range words {
 		words[i] = strings.ToUpper(word[:1]) + word[1:]
 	}
-	family := authorFamily{
-		Schema: schema, Contract: contract, ID: id, Name: strings.Join(words, " "),
-		Variants: make([]authorVariant, 0, len(slots)),
-	}
+	family := newAuthorFamily(id, strings.Join(words, " "), make([]authorVariant, 0, len(slots)))
 	// A single source family has one bounded palette. For bundles with
 	// independently named palettes, retain the resolved values instead.
 	var palette *map[string]string
@@ -175,7 +204,7 @@ func scaffoldFamily(id string, slots []variantSlot, seeds []CompiledVariant) (au
 	}
 	seeded := false
 	for _, slot := range slots {
-		variant := authorVariant{ID: slot.id, Name: slot.name, Scheme: slot.scheme, Contrast: slot.contrast}
+		variant := newAuthorVariant(slot.id, slot.name, slot.scheme, slot.contrast)
 		for _, seed := range seeds {
 			if seed.Scheme == slot.scheme && seed.Contrast == slot.contrast {
 				applySeed(&variant, seed, palette)
@@ -186,7 +215,7 @@ func scaffoldFamily(id string, slots []variantSlot, seeds []CompiledVariant) (au
 		if variant.Extends == "" {
 			variant.Extends = "builtin:" + scaffoldBase(slot.scheme, slot.contrast)
 			ink := "#93BCD6"
-			if slot.scheme == "light" {
+			if slot.scheme == schemeLight {
 				ink = "#365875"
 			}
 			if len(seeds) == 0 {
@@ -197,7 +226,7 @@ func scaffoldFamily(id string, slots []variantSlot, seeds []CompiledVariant) (au
 		family.Variants = append(family.Variants, variant)
 	}
 	if len(seeds) != 0 && !seeded {
-		return authorFamily{}, fail(1, "theme_source_no_variant", "the source has no variant matching the requested scheme and contrast")
+		return authorFamily{}, fail(statusInvalid, "theme_source_no_variant", "the source has no variant matching the requested scheme and contrast")
 	}
 	return family, nil
 }
@@ -244,13 +273,13 @@ func seedColor(palette *map[string]string, key, color string) string {
 }
 
 func scaffoldBase(scheme, contrast string) string {
-	if contrast == "high" {
-		return "high-contrast-" + scheme
+	if contrast == contrastHigh {
+		return builtinHighContrastPrefix + scheme
 	}
-	if scheme == "light" {
-		return "light"
+	if scheme == schemeLight {
+		return builtinLight
 	}
-	return "void"
+	return builtinVoid
 }
 
 func writeScaffold(family authorFamily, familyPath string, data []byte) error {
@@ -267,8 +296,8 @@ func writeScaffold(family authorFamily, familyPath string, data []byte) error {
 		return err
 	}
 	defer parent.Close()
-	if err := parent.Mkdir(family.ID, 0o755); err != nil {
-		return err
+	if mkdirErr := parent.Mkdir(family.ID, publicDirMode); mkdirErr != nil {
+		return mkdirErr
 	}
 	root, err := openSubdirectory(parent, family.ID)
 	if err != nil {
@@ -276,20 +305,20 @@ func writeScaffold(family authorFamily, familyPath string, data []byte) error {
 	}
 	defer root.Close()
 	// Publish the manifest last. Even an interrupted scaffold cannot be installed.
-	if err := writeScaffoldFiles(root, []archiveMember{
+	if writeErr := writeScaffoldFiles(root, []archiveMember{
 		{name: familyPath, data: data}, {name: "README.md", data: []byte(readme)},
 		{name: "LICENSE", data: []byte("Choose a license and replace this file before distributing the theme.\n")},
 		{name: manifestName, data: manifest},
-	}); err != nil {
+	}); writeErr != nil {
 		info, _ := root.Stat(".")
 		removeOwned(parent, family.ID, info)
-		return err
+		return writeErr
 	}
 	return nil
 }
 
 func writeScaffoldFiles(root *os.Root, files []archiveMember) error {
-	if err := root.Mkdir("themes", 0o755); err != nil {
+	if err := root.Mkdir("themes", publicDirMode); err != nil {
 		return err
 	}
 	themes, err := openSubdirectory(root, "themes")
@@ -308,23 +337,23 @@ func writeScaffoldFiles(root *os.Root, files []archiveMember) error {
 		if file, inside := strings.CutPrefix(name, "themes/"); inside {
 			target, name = themes, file
 		}
-		file, err := target.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-		if err == nil {
+		file, writeErr := target.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, publicFileMode)
+		if writeErr == nil {
 			var info os.FileInfo
-			info, err = file.Stat()
-			if err == nil {
+			info, writeErr = file.Stat()
+			if writeErr == nil {
 				created = append(created, createdFile{root: target, name: name, info: info})
-				_, err = file.Write(input.data)
+				_, writeErr = file.Write(input.data)
 			}
-			err = errors.Join(err, file.Close())
+			writeErr = errors.Join(writeErr, file.Close())
 		}
-		if err != nil {
+		if writeErr != nil {
 			for _, output := range created {
 				removeOwned(output.root, output.name, output.info)
 			}
 			info, _ := themes.Stat(".")
 			removeOwned(root, "themes", info)
-			return err
+			return writeErr
 		}
 	}
 	return nil

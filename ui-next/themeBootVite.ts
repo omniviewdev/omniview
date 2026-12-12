@@ -16,6 +16,7 @@ export function themeBootAsset(entry: string): Plugin {
     });
     return result.outputFiles[0].contents;
   };
+
   return {
     name: 'omniview-theme-boot',
     configResolved(config) {
@@ -25,7 +26,10 @@ export function themeBootAsset(entry: string): Plugin {
         || paths.some((path) => resolve(config.root, path) === resolve(config.root, 'index.html')));
     },
     async buildStart() {
-      if (!isAppBuild) return;
+      if (!isAppBuild) {
+        return;
+      }
+
       const source = await compile();
       const hash = createHash('sha256').update(source).digest('hex').slice(0, 16);
       const fileName = `assets/theme-boot-${hash}.js`;
@@ -44,7 +48,10 @@ export function themeBootAsset(entry: string): Plugin {
     transformIndexHtml: {
       order: 'post',
       handler(html) {
-        if (!html.includes('data-ov-boot-pending')) return [];
+        if (!html.includes('data-ov-boot-pending')) {
+          return [];
+        }
+
         return [{ tag: 'script', attrs: { src: url, blocking: 'render' }, injectTo: 'head-prepend' }];
       },
     },

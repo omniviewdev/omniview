@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,13 +12,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/omniviewdev/omniview/internal/themecontract"
+	theme "github.com/omniviewdev/omniview/internal/themecontract"
+
+	_ "embed"
 )
 
 //go:embed compiler.js.txt
 var compiler string
 
-const compilerTimeout = 15 * time.Second
+const (
+	compilerTimeout = 15 * time.Second
+	severityError   = "error"
+)
 
 // LintFinding locates a schema, compilation, or accessibility diagnostic.
 type LintFinding struct {
@@ -38,7 +42,7 @@ type LintReport struct {
 
 // Failed reports whether any finding prevents admission.
 func (report LintReport) Failed() bool {
-	return slices.ContainsFunc(report.Findings, func(f LintFinding) bool { return f.Severity == "error" })
+	return slices.ContainsFunc(report.Findings, func(f LintFinding) bool { return f.Severity == severityError })
 }
 
 // SourceFamily pairs an original theme document with its diagnostic location.
@@ -100,10 +104,6 @@ func compilePath(ctx context.Context, path string) (compilation, error) {
 	return compileSource(ctx, readSource(path, false), true)
 }
 
-func compileFamilies(ctx context.Context, owner string, families []SourceFamily) (compilation, error) {
-	return compileSource(ctx, source{owner: owner, families: families}, true)
-}
-
 func compileSource(ctx context.Context, input source, includeVariants bool) (compilation, error) {
 	findings := input.findings
 	if findings == nil {
@@ -124,9 +124,11 @@ func compileSource(ctx context.Context, input source, includeVariants bool) (com
 		families = append(families, candidate)
 	}
 	if len(families) == 0 {
-		return compilation{LintReport: LintReport{Findings: findings}}, nil
+		return compilation{LintReport: LintReport{Findings: findings}, Variants: nil}, nil
 	}
-	result, err := runCompiler(ctx, compilerRequest{Owner: input.owner, Families: families, IncludeVariants: includeVariants})
+	result, err := runCompiler(ctx, compilerRequest{
+		Owner: input.owner, Families: families, Builtins: nil, IncludeVariants: includeVariants,
+	})
 	if err != nil {
 		return compilation{}, err
 	}
@@ -135,12 +137,12 @@ func compileSource(ctx context.Context, input source, includeVariants bool) (com
 }
 
 func compileBuiltin(ctx context.Context, id string) (CompiledVariant, error) {
-	result, err := runCompiler(ctx, compilerRequest{Builtins: []string{id}})
+	result, err := runCompiler(ctx, compilerRequest{Owner: "", Families: nil, Builtins: []string{id}, IncludeVariants: false})
 	if err != nil {
 		return CompiledVariant{}, err
 	}
 	if len(result.Variants) == 0 {
-		return CompiledVariant{}, fail(1, "theme_builtin_unknown", fmt.Sprintf("unknown built-in theme %q", id))
+		return CompiledVariant{}, fail(statusInvalid, "theme_builtin_unknown", fmt.Sprintf("unknown built-in theme %q", id))
 	}
 	return result.Variants[0], nil
 }
@@ -180,6 +182,10 @@ func runCompiler(ctx context.Context, request compilerRequest) (compilation, err
 		}
 		return compilation{}, fmt.Errorf("run theme compiler: %w", err)
 	}
+	return decodeCompilation(output)
+}
+
+func decodeCompilation(output []byte) (compilation, error) {
 	var response struct {
 		LintReport
 		Variants []struct {
@@ -194,18 +200,18 @@ func runCompiler(ctx context.Context, request compilerRequest) (compilation, err
 	}
 	result := compilation{LintReport: response.LintReport, Variants: make([]CompiledVariant, 0, len(response.Variants))}
 	for _, entry := range response.Variants {
-		variant := CompiledVariant{File: entry.File, Family: entry.Family, ID: entry.ID, Definition: entry.Definition}
-		definition := struct {
-			*CompiledVariant
+		var definition struct {
+			CompiledVariant
 			Report struct {
 				Roles map[string]RoleOrigin `json:"roles"`
 			} `json:"report"`
-		}{CompiledVariant: &variant}
+		}
 		if err := json.Unmarshal(entry.Definition, &definition); err != nil {
 			return compilation{}, fmt.Errorf("decode compiled theme definition: %w", err)
 		}
-		variant.Origins = definition.Report.Roles
-		result.Variants = append(result.Variants, variant)
+		definition.File, definition.Family, definition.ID = entry.File, entry.Family, entry.ID
+		definition.Definition, definition.Origins = entry.Definition, definition.Report.Roles
+		result.Variants = append(result.Variants, definition.CompiledVariant)
 	}
 	return result, nil
 }

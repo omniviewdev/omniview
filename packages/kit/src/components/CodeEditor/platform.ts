@@ -7,6 +7,7 @@ import { configureMonacoYaml } from 'monaco-yaml';
 import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker.js?worker&url';
 import jsonWorker from 'monaco-editor/esm/vs/language/json/json.worker.js?worker&url';
 import yamlWorker from 'monaco-yaml/yaml.worker.js?worker&url';
+import { THEME_TOKEN_PREFIX } from '../../generated/themePalettes';
 import { tokenVar } from '../../theme/tokenVar';
 import { createModels } from './models';
 import { opaqueTokenColor, themeRulesOf, type SyntaxRule } from './syntax';
@@ -161,12 +162,15 @@ function defineTheme(computed: CSSStyleDeclaration) {
   const contrast = root.getAttribute('data-ov-theme-contrast');
   const high = contrast === 'high' || (contrast === null && (themeBase === 'high-contrast-light' || themeBase === 'high-contrast-dark'));
   const base = computed.colorScheme === 'light' ? (high ? 'hc-light' : 'vs') : (high ? 'hc-black' : 'vs-dark');
-  const tokenStyle = (role: SyntaxRule['role']) => computed.getPropertyValue(`--ov-syntax-${role}-style`).trim();
+  const tokenStyle = (role: SyntaxRule['role']) => computed.getPropertyValue(`${THEME_TOKEN_PREFIX}syntax-${role}-style`).trim();
   const editorColors = Object.fromEntries(Object.entries(colors).map(([name, token]) =>
     [name, name === 'editor.foreground' ? tokenColor(token) : color(token)]));
   // Monaco's HC defaults force black or white selected glyphs regardless of the author's fill.
   // Use the same editor-backdrop composite as the high-contrast selection audit.
-  if (high) editorColors['editor.selectionForeground'] = editorColors['editor.foreground']!;
+  if (high) {
+    editorColors['editor.selectionForeground'] = editorColors['editor.foreground']!;
+  }
+
   monaco.editor.defineTheme('ov-editor', {
     base, inherit: true,
     colors: editorColors,

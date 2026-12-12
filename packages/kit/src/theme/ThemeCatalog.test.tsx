@@ -48,14 +48,17 @@ function compile(owner: string) {
       { id: 'night', name: 'Night', scheme: 'dark', extends: 'variant:parent' },
     ],
   }, 'night', { owner });
-  if (!result.ok) throw new Error(JSON.stringify(result.errors));
+  if (!result.ok) {
+    throw new Error(JSON.stringify(result.errors));
+  }
+
   return result.definition;
 }
 
 describe('theme catalog', () => {
   it('registers a compiled definition, paints only its document, and restores the selected fallback on dispose', () => {
     const { target, otherSheet, catalog } = context();
-    const owner = "quoted'owner/child";
+    const owner = 'quoted\'owner/child';
     const definition = compile(owner);
     const id = 'plugin:quoted%27owner%2Fchild/palette/night';
     const original = catalog.getSnapshot();
@@ -77,7 +80,9 @@ describe('theme catalog', () => {
     expect(target.documentElement.hasAttribute('style')).toBe(false);
     expect(document.documentElement.getAttribute('data-ov-theme')).toBe(rootTheme);
 
-    act(() => stop());
+    act(() => {
+      stop();
+    });
     expect(result.current).toMatchObject({ isFallback: true, requestedThemeId: id, activeTheme: { id: 'void' } });
     expect(target.documentElement.getAttribute('data-ov-theme')).toBe('void');
     expect(target.adoptedStyleSheets).toEqual([otherSheet]);
@@ -99,16 +104,24 @@ describe('theme catalog', () => {
     });
     expect(result.current).toMatchObject({ requestedThemeId: id, isFallback: false, activeTheme: { id } });
 
-    act(() => catalog.replace('demo', [family(sibling, opposite)]));
+    act(() => {
+      catalog.replace('demo', [family(sibling, opposite)]);
+    });
     expect(result.current).toMatchObject({ requestedThemeId: id, isFallback: true, activeTheme: { id: siblingID } });
     expect(target.documentElement.getAttribute('data-ov-theme')).toBe(siblingID);
 
-    act(() => catalog.replace('demo', [family(opposite)]));
+    act(() => {
+      catalog.replace('demo', [family(opposite)]);
+    });
     expect(result.current).toMatchObject({ requestedThemeId: id, isFallback: true, activeTheme: { id: defaultID, scheme } });
-    act(() => catalog.replace('demo', []));
+    act(() => {
+      catalog.replace('demo', []);
+    });
     expect(target.documentElement.getAttribute('data-ov-theme')).toBe(defaultID);
 
-    act(() => catalog.replace('demo', [family(selected)], { lifetime: 'reinstalled' }));
+    act(() => {
+      catalog.replace('demo', [family(selected)], { lifetime: 'reinstalled' });
+    });
     expect(result.current).toMatchObject({ requestedThemeId: id, isFallback: false, activeTheme: { id } });
     expect(target.documentElement.getAttribute('data-ov-theme')).toBe(id);
   });
@@ -153,7 +166,7 @@ describe('theme catalog', () => {
 
   it('uses validated user cache paint before sources and rejects an invalid cached role', () => {
     const { target, otherSheet } = context();
-    Object.defineProperty(target, 'defaultView', { value: { CSSStyleSheet } });
+    Object.defineProperty(target, 'defaultView', { value: globalThis });
     const id = 'user:palette/night';
     const { colors } = compile('user');
     const cache = { themeId: id, contract: 3, scheme: 'dark', contrast: 'normal', material: 'any', shape: 'default', colors };
@@ -175,9 +188,13 @@ describe('theme catalog', () => {
     const wrapper = ({ children }: PropsWithChildren) => <ThemeProvider catalog={catalog} themeId={id}>{children}</ThemeProvider>;
     const { result } = renderHook(useTheme, { wrapper });
     expect(result.current.activeTheme.id).toBe('void');
-    act(() => catalog.rememberScheme('plugin:another-owner/palette/day', 'light'));
+    act(() => {
+      catalog.rememberScheme('plugin:another-owner/palette/day', 'light');
+    });
     expect(result.current.activeTheme.id).toBe('void');
-    act(() => catalog.rememberScheme(id, 'light'));
+    act(() => {
+      catalog.rememberScheme(id, 'light');
+    });
     expect(result.current).toMatchObject({ requestedThemeId: id, isFallback: true, activeTheme: { id: 'light' } });
     expect(target.adoptedStyleSheets).toEqual([otherSheet]);
   });
@@ -268,7 +285,7 @@ describe('theme catalog', () => {
 
   it('refuses malformed selectors while admitting an unchanged built-in palette', () => {
     const { catalog } = context();
-    const malformed = { ...installed, id: "night'] { color: red }" };
+    const malformed = { ...installed, id: 'night\'] { color: red }' };
     const unchanged = { ...installed, colors: {} };
     expect(catalog.replace('demo', [family(malformed, unchanged)]).refusals).toMatchObject([
       { issues: [{ code: 'id_invalid' }] },

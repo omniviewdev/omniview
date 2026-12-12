@@ -49,8 +49,11 @@ export function renderThemeRule<Colour extends string>(
         const behind = Number.parseInt(windowColor.slice(offset, offset + 2), 16);
         return Math.round(channel * alpha + behind * (1 - alpha));
       }).join(' ');
-      if (!forceOpaque) solidFills.push(`    ${prefix}surface-${role}: rgb(${solid});`);
+      if (!forceOpaque) {
+        solidFills.push(`    ${prefix}surface-${role}: rgb(${solid});`);
+      }
     }
+
     if (forceOpaque) {
       lines.push(`    ${prefix}surface-${role}: rgb(${solid});`);
     } else {

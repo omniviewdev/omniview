@@ -27,22 +27,45 @@ const record = (value: unknown): value is Record<string, unknown> => value !== n
 
 function cachedPaint(input: FirstThemePaintInput) {
   const cache = input.cache;
-  if (!record(cache)) return undefined;
+  if (!record(cache)) {
+    return undefined;
+  }
+
   const { themeId, contract, colors, scheme, contrast, material, shape, syntaxStyle } = cache;
   // The focused source, not a receipt, decides whether another same-family
   // variant can supersede the configured ID.
-  if (themeId !== input.id || !themeVariantOwner(input.id) || contract !== THEME_FAMILY_CONTRACT || !record(colors)) return undefined;
-  if ((scheme !== 'dark' && scheme !== 'light') || (input.scheme !== undefined && input.scheme !== scheme)) return undefined;
-  if ((contrast !== 'normal' && contrast !== 'high') || (input.highContrast && contrast !== 'high')) return undefined;
-  if (material !== 'any' && material !== 'opaque-only') return undefined;
-  if (shape !== 'default' && shape !== 'sharp' && shape !== 'round') return undefined;
-  if (syntaxStyle !== undefined && !record(syntaxStyle)) return undefined;
+  if (themeId !== input.id || !themeVariantOwner(input.id) || contract !== THEME_FAMILY_CONTRACT || !record(colors)) {
+    return undefined;
+  }
+
+  if ((scheme !== 'dark' && scheme !== 'light') || (input.scheme !== undefined && input.scheme !== scheme)) {
+    return undefined;
+  }
+
+  if ((contrast !== 'normal' && contrast !== 'high') || (input.highContrast && contrast !== 'high')) {
+    return undefined;
+  }
+
+  if (material !== 'any' && material !== 'opaque-only') {
+    return undefined;
+  }
+
+  if (shape !== 'default' && shape !== 'sharp' && shape !== 'round') {
+    return undefined;
+  }
+
+  if (syntaxStyle !== undefined && !record(syntaxStyle)) {
+    return undefined;
+  }
 
   const palette: Partial<Record<string, string>> = Object.create(null);
   const pluginColors: Record<PluginColorRole, string> = Object.create(null);
   let colorCount = 0;
   for (const [role, color] of Object.entries(colors)) {
-    if (!isThemeColor(color)) return undefined;
+    if (!isThemeColor(color)) {
+      return undefined;
+    }
+
     if (isColorRole(role)) {
       palette[role] = color;
       colorCount++;
@@ -52,34 +75,55 @@ function cachedPaint(input: FirstThemePaintInput) {
       return undefined;
     }
   }
+
   const bg = palette['bg-window'];
-  if (colorCount !== COLOR_ROLES.length || !bg) return undefined;
+  if (colorCount !== COLOR_ROLES.length || !bg) {
+    return undefined;
+  }
+
   // Recheck admission under this build's policy, not just its color grammar.
   const paint = compileDefinition({
     schemaVersion: contract, id: themeId, colors: palette as CompiledThemeDefinition['colors'], pluginColors,
-    scheme, contrast, material, presets: { shape }, syntaxStyle: (syntaxStyle ?? {}) as CompiledThemeDefinition['syntaxStyle'],
+    scheme, contrast, material, presets: { shape }, syntaxStyle: syntaxStyle ?? {},
   });
   return paint.ok ? { id: themeId, scheme, backdrop: bg.slice(0, 7), css: paint.css } : undefined;
 }
 
 function originalPaint(target: Document, input: FirstThemePaintInput) {
   const catalog = new ThemeCatalog(target);
-  if (input.lastSelected?.id === input.id) catalog.rememberScheme(input.id, input.lastSelected.scheme);
+  if (input.lastSelected?.id === input.id) {
+    catalog.rememberScheme(input.id, input.lastSelected.scheme);
+  }
+
   const owners = input.owners ?? [];
   let personal: ThemeCatalogOwnerInput | undefined;
   for (const owner of owners) {
-    if (owner.ownerKind === 'user') personal = owner;
-    else catalog.replace(owner.ownerID, owner.families, owner);
+    if (owner.ownerKind === 'user') {
+      personal = owner;
+    } else {
+      catalog.replace(owner.ownerID, owner.families, owner);
+    }
   }
+
   const user = { kind: 'user' } as const;
-  if (personal) catalog.replace(user, personal.families, personal);
+  if (personal) {
+    catalog.replace(user, personal.families, personal);
+  }
+
   const { id, scheme, owner } = catalog.resolve(input.id, input.scheme, input.highContrast);
-  const palette = (owner !== undefined && catalog.getDefinition(id)) || THEME_PALETTES.find(theme => theme.id === id) || THEME_PALETTES[0];
+  const palette = (owner === undefined ? undefined : catalog.getDefinition(id)) ?? THEME_PALETTES.find(theme => theme.id === id) ?? THEME_PALETTES[0];
   return {
     id, scheme, backdrop: palette.colors['bg-window'].slice(0, 7), css: '',
     dispose: () => {
-      if (personal) catalog.replace(user, []);
-      for (const source of owners) if (source.ownerKind !== 'user') catalog.replace(source.ownerID, []);
+      if (personal) {
+        catalog.replace(user, []);
+      }
+
+      for (const source of owners) {
+        if (source.ownerKind !== 'user') {
+          catalog.replace(source.ownerID, []);
+        }
+      }
     },
   };
 }
@@ -99,11 +143,17 @@ export function applyFirstThemePaint(target: Document, input: FirstThemePaintInp
     sheet.replaceSync(`${paint.css}\n:root[data-ov-boot-pending] { background-color: ${paint.backdrop}; color-scheme: ${paint.scheme}; }`);
     target.adoptedStyleSheets = [...target.adoptedStyleSheets, sheet];
   }
+
   return {
     backdrop: paint.backdrop,
     dispose() {
-      if (sheet) target.adoptedStyleSheets = target.adoptedStyleSheets.filter((entry) => entry !== sheet);
-      if ('dispose' in paint && typeof paint.dispose === 'function') paint.dispose();
+      if (sheet) {
+        target.adoptedStyleSheets = target.adoptedStyleSheets.filter((entry) => entry !== sheet);
+      }
+
+      if ('dispose' in paint && typeof paint.dispose === 'function') {
+        paint.dispose();
+      }
     },
   };
 }

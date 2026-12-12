@@ -256,7 +256,7 @@ export type ThemeFamilyInput = {
             readonly url?: `https://${string}`;
         };
         readonly palette?: Readonly<Record<string, `#${string}`>>;
-        readonly variants: readonly ThemeFamilyVariantInput<Contract>[];
+        readonly variants: ReadonlyArray<ThemeFamilyVariantInput<Contract>>;
     };
 }[FamilyContract];
 

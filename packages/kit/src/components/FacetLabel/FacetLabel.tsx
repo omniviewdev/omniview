@@ -1,7 +1,8 @@
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { KindTile, type KindTileProps } from '../KindTile';
+import { refinementInk } from '../Status/refinement';
 import { hasStatusGlyph, type StatusIndicator } from '../Status/roles';
-import { StatusGlyph, statusPaint } from '../Status/StatusGlyph';
+import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import styles from './FacetLabel.module.css';
 
 /**
@@ -24,7 +25,13 @@ export type FacetLabelProps = {
 export function FacetLabel({ children, visual, ...rest }: FacetLabelProps) {
   const state = visual !== undefined && 'role' in visual && hasStatusGlyph(children) ? visual : undefined;
   return (
-    <span data-ov-part="facet-label" {...dataAttributes(rest)} {...statusPaint(styles.label, state?.role, state?.refinement)}>
+    <span
+      data-ov-part="facet-label"
+      {...dataAttributes(rest)}
+      className={statusPaintClass(styles.label, state?.role)}
+      data-ov-role={state?.role}
+      style={{ '--_status-refinement': refinementInk(state?.role, state?.refinement) }}
+    >
       {visual !== undefined && 'icon' in visual ? <KindTile icon={visual.icon} tone={visual.tone} size={16} visual={visual.image === undefined ? undefined : { src: visual.image }} /> : null}
       {state === undefined ? null : <StatusGlyph role={state.role} queued={state.queued} />}
       {children}

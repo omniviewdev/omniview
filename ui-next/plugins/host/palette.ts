@@ -755,6 +755,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
             command: { id: APPLY_THEME, arg: id },
           }));
         }
+
         return themeChoices;
       },
     },
@@ -768,7 +769,9 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     }
 
     if (command.id === APPLY_THEME) {
-      if (themePreview === undefined || store.getSnapshot().picker === undefined || typeof command.arg !== 'string') return false;
+      if (themePreview === undefined || store.getSnapshot().picker === undefined || typeof command.arg !== 'string') {
+        return false;
+      }
 
       return themePreview.commit(command.arg).then((applied): PaletteCommandOutcome =>
         applied ? true : { ok: false, reason: 'Could not save this theme.' });
@@ -1049,10 +1052,15 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       ...(frames === undefined ? [] : [frames.subscribe(refresh)]),
       ...(themePreview === undefined ? [] : [
         themePreview.catalog.subscribe(() => {
-          if (store.getSnapshot().picker !== undefined) store.refresh();
+          if (store.getSnapshot().picker !== undefined) {
+            store.refresh();
+          }
         }),
         store.subscribeTo(({ picker, frameCurrent, rows, activeIndex }) => {
-          if (picker === undefined || !frameCurrent) return undefined;
+          if (picker === undefined || !frameCurrent) {
+            return undefined;
+          }
+
           const action = rows[activeIndex]?.action;
           return action?.type === 'run' && action.command.id === APPLY_THEME && typeof action.command.arg === 'string' ? action.command.arg : undefined;
         }, themePreview.preview),

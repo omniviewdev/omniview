@@ -1,16 +1,10 @@
 import { Icon, type IconSize } from '../Icon';
-import { refinementInk, type StatusRefinement } from './refinement';
 import { QUEUED_GLYPH, STATUS_GLYPHS, type StatusRole } from './roles';
 import styles from './StatusGlyph.module.css';
 
-/** Scope the ink and tint to the element already holding the glyph. Other icons and the status word keep their own colours. */
-export function statusPaint(className: string | undefined, role: StatusRole | undefined, refinement?: StatusRefinement, tint = false) {
-  const ink = role === undefined || refinement === undefined ? undefined : refinementInk(role, refinement);
-  return {
-    className: role === undefined ? className : `${className ?? ''} ${styles.paint}${tint ? ` ${styles.tinted}` : ''}`,
-    'data-ov-role': role,
-    style: ink === undefined ? undefined : { '--_status-refinement': ink },
-  };
+/** Scope the status ink and optional tint to the element holding the glyph. */
+export function statusPaintClass(className: string | undefined, role: StatusRole | undefined, tint = false) {
+  return role === undefined ? className : `${className ?? ''} ${styles.paint}${tint ? ` ${styles.tinted}` : ''}`;
 }
 
 type StatusGlyphProps = {

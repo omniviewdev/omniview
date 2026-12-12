@@ -6,13 +6,22 @@ function readBootData(): ThemeBootData | undefined {
   const node = document.getElementById('ov-theme-boot');
   node?.remove();
   const screen = new URLSearchParams(window.location.search).get('screen');
-  if (screen === 'parts' || screen === 'tooltip-stress') return undefined;
+  if (screen === 'parts' || screen === 'tooltip-stress') {
+    return undefined;
+  }
+
   const json = node?.textContent;
-  if (!json) return undefined;
+  if (!json) {
+    return undefined;
+  }
+
   try {
     return JSON.parse(json) as ThemeBootData;
   } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
+    if (!(error instanceof SyntaxError)) {
+      throw error;
+    }
+
     return undefined;
   }
 }
@@ -25,7 +34,7 @@ const lastSelected = prior && (prior.scheme === 'light' || prior.scheme === 'dar
 let current: FirstThemePaint | undefined;
 const paint = () => {
   const selection = data && themeSelection(data.appearance.preferences, media.dark.matches, media.contrast.matches);
-  const scheme = selection?.scheme || undefined;
+  const scheme = selection?.scheme === '' ? undefined : selection?.scheme;
   const mode = !scheme ? 'fixed' : selection?.highContrast ? `${scheme}-high` as const : scheme;
   const next = applyFirstThemePaint(document, selection && {
     id: selection.id, ...(scheme && { scheme }), highContrast: selection.highContrast,
@@ -40,9 +49,12 @@ if (data?.appearance.preferences.themeMode === 'system') {
   media.dark.addEventListener('change', paint);
   media.contrast.addEventListener('change', paint);
 }
+
 window.__OMNIVIEW_THEME_BOOT__ = {
   ...(data && { data }),
-  get backdrop() { return current!.backdrop; },
+  get backdrop() {
+    return current!.backdrop;
+  },
   dispose() {
     media.dark.removeEventListener('change', paint);
     media.contrast.removeEventListener('change', paint);

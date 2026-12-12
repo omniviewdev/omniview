@@ -45,13 +45,17 @@ export function mergeResolvedPalette(
       errors.push({ code: 'color_invalid', role, message: `Color role "${role}" requires a 6- or 8-digit hex literal.` });
     }
   }
+
   // The generated derivations are in dependency order. Every input is either an earlier derivation or a required role.
   for (const role of COLOR_ROLES) {
     if (!Object.hasOwn(colors, role) && !colorDerivations.has(role)) {
       errors.push({ code: 'role_missing', role, message: `Missing color role "${role}".` });
     }
   }
-  if (errors.length) return { ok: false, errors };
+
+  if (errors.length) {
+    return { ok: false, errors };
+  }
 
   const resolved = fillDerivedColors(colors, THEME_COLOR_DERIVATIONS, baseId, overrides, base);
   return { ok: true, colors: resolved };
@@ -72,5 +76,6 @@ export function validateResolvedPalette(theme: ContrastTheme): ResolvedPaletteCo
   for (const finding of checkContrast(theme, contrastPairs)) {
     (finding.level === 'error' ? findings.errors : finding.level === 'warning' ? findings.warnings : findings.info).push(finding);
   }
+
   return findings;
 }

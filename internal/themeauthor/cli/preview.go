@@ -5,8 +5,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/omniviewdev/omniview/internal/themeauthor/cli/internal/preview"
 	"github.com/spf13/cobra"
+
+	"github.com/omniviewdev/omniview/internal/themeauthor/cli/internal/preview"
 )
 
 func addPreviewCommand(root *cobra.Command) {
@@ -22,7 +23,7 @@ func addPreviewCommand(root *cobra.Command) {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if showLicenses {
 				if _, err := fmt.Fprint(cmd.OutOrStdout(), preview.Licenses()); err != nil {
-					return exit(5)
+					return exit(statusFailure)
 				}
 				return nil
 			}
@@ -31,13 +32,13 @@ func addPreviewCommand(root *cobra.Command) {
 			}
 			result, err := compilePath(cmd.Context(), pathArg(args))
 			if err != nil {
-				return fail(5, "theme_preview_failed", err.Error())
+				return fail(statusFailure, "theme_preview_failed", err.Error())
 			}
 			if result.Failed() {
 				return invalidSource(cmd, result.Findings)
 			}
-			if err := renderPreviews(cmd, result.Variants, out, browser); err != nil {
-				return fail(5, "theme_preview_failed", err.Error())
+			if renderErr := renderPreviews(cmd, result.Variants, out, browser); renderErr != nil {
+				return fail(statusFailure, "theme_preview_failed", renderErr.Error())
 			}
 			return nil
 		},
@@ -54,8 +55,8 @@ func renderPreviews(cmd *cobra.Command, variants []CompiledVariant, out, browser
 		return err
 	}
 	defer renderer.Close()
-	if err := os.MkdirAll(out, 0o755); err != nil {
-		return err
+	if mkdirErr := os.MkdirAll(out, publicDirMode); mkdirErr != nil {
+		return mkdirErr
 	}
 	stage, err := os.MkdirTemp(out, ".ov-theme-preview-")
 	if err != nil {
@@ -67,22 +68,22 @@ func renderPreviews(cmd *cobra.Command, variants []CompiledVariant, out, browser
 	names := make([]string, 0, len(variants))
 	for _, variant := range variants {
 		name := variant.Family + "_" + variant.ID + ".png"
-		image, err := renderer.Capture(variant.Definition)
-		if err != nil {
-			return fmt.Errorf("%s: %w", name, err)
+		image, captureErr := renderer.Capture(variant.Definition)
+		if captureErr != nil {
+			return fmt.Errorf("%s: %w", name, captureErr)
 		}
-		if err := os.WriteFile(filepath.Join(stage, name), image, 0o644); err != nil {
-			return err
+		if writeErr := os.WriteFile(filepath.Join(stage, name), image, publicFileMode); writeErr != nil {
+			return writeErr
 		}
 		names = append(names, name)
 	}
 	for _, name := range names {
 		destination := filepath.Join(out, name)
-		if err := os.Rename(filepath.Join(stage, name), destination); err != nil {
-			return err
+		if renameErr := os.Rename(filepath.Join(stage, name), destination); renameErr != nil {
+			return renameErr
 		}
-		if _, err := fmt.Fprintln(cmd.OutOrStdout(), destination); err != nil {
-			return err
+		if _, writeErr := fmt.Fprintln(cmd.OutOrStdout(), destination); writeErr != nil {
+			return writeErr
 		}
 	}
 	return nil

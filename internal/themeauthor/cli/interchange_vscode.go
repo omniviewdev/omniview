@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 )
 
 // These are workbench color IDs, not TextMate or semantic token selectors.
+//
+//nolint:gochecknoglobals // This fixed lookup is shared by every import.
 var vscodeColorRoles = map[string]string{
 	"titleBar.activeBackground":            "bg-window",
 	"sideBar.background":                   "bg-island",
@@ -27,8 +30,8 @@ var vscodeColorRoles = map[string]string{
 	"menu.border":                          "border-popup",
 	"input.border":                         "border-control",
 	"button.background":                    "accent",
-	"textLink.foreground":                   "link",
-	"focusBorder":                           "focus-ring",
+	"textLink.foreground":                  "link",
+	"focusBorder":                          "focus-ring",
 	"list.activeSelectionBackground":       "selection-active",
 	"list.inactiveSelectionBackground":     "selection-inactive",
 	"list.hoverBackground":                 "hover-row",
@@ -50,22 +53,22 @@ var vscodeColorRoles = map[string]string{
 	"terminalCursor.background":            "terminal-cursor-accent",
 	"terminal.selectionBackground":         "terminal-selection",
 	"terminal.inactiveSelectionBackground": "terminal-selection-inactive",
-	"terminal.ansiBlack":                    "ansi-black",
-	"terminal.ansiRed":                      "ansi-red",
-	"terminal.ansiGreen":                    "ansi-green",
-	"terminal.ansiYellow":                   "ansi-yellow",
-	"terminal.ansiBlue":                     "ansi-blue",
-	"terminal.ansiMagenta":                  "ansi-magenta",
-	"terminal.ansiCyan":                     "ansi-cyan",
-	"terminal.ansiWhite":                    "ansi-white",
-	"terminal.ansiBrightBlack":              "ansi-bright-black",
-	"terminal.ansiBrightRed":                "ansi-bright-red",
-	"terminal.ansiBrightGreen":              "ansi-bright-green",
-	"terminal.ansiBrightYellow":             "ansi-bright-yellow",
-	"terminal.ansiBrightBlue":               "ansi-bright-blue",
-	"terminal.ansiBrightMagenta":            "ansi-bright-magenta",
-	"terminal.ansiBrightCyan":               "ansi-bright-cyan",
-	"terminal.ansiBrightWhite":              "ansi-bright-white",
+	"terminal.ansiBlack":                   "ansi-black",
+	"terminal.ansiRed":                     "ansi-red",
+	"terminal.ansiGreen":                   "ansi-green",
+	"terminal.ansiYellow":                  "ansi-yellow",
+	"terminal.ansiBlue":                    "ansi-blue",
+	"terminal.ansiMagenta":                 "ansi-magenta",
+	"terminal.ansiCyan":                    "ansi-cyan",
+	"terminal.ansiWhite":                   "ansi-white",
+	"terminal.ansiBrightBlack":             "ansi-bright-black",
+	"terminal.ansiBrightRed":               "ansi-bright-red",
+	"terminal.ansiBrightGreen":             "ansi-bright-green",
+	"terminal.ansiBrightYellow":            "ansi-bright-yellow",
+	"terminal.ansiBrightBlue":              "ansi-bright-blue",
+	"terminal.ansiBrightMagenta":           "ansi-bright-magenta",
+	"terminal.ansiBrightCyan":              "ansi-bright-cyan",
+	"terminal.ansiBrightWhite":             "ansi-bright-white",
 }
 
 type vscodeColor struct {
@@ -98,7 +101,8 @@ func importVSCode(ctx context.Context, file string, data []byte, requestedBase, 
 		return nil, issues, err
 	}
 	base := scaffoldBase(scheme, contrast)
-	family := newImportFamily(file, importIdentity{Name: name, Scheme: scheme, Contrast: contrast}, id, base, make(map[string]string))
+	identity := importIdentity{ID: "", Name: name, Variant: "", Scheme: scheme, Contrast: contrast}
+	family := newImportFamily(file, identity, id, base, make(map[string]string))
 	return vetVSCodeColors(ctx, file, family, changes, issues)
 }
 
@@ -108,186 +112,210 @@ func readVSCodeColors(root map[string]any) ([]vscodeColor, []interchangeIssue, e
 		if key == "name" || key == "type" || key == "colors" {
 			continue
 		}
-		path := "/" + pointerEscape.Replace(key)
-		switch key {
-		case "$schema":
-			issues = append(issues, interchangeIssue{path, "unmapped", "schema hints are not loaded"})
-		case "tokenColors":
-			const reason = "TextMate syntax rules have no workbench color mapping"
-			if rules, ok := value.([]any); ok {
-				for i := range rules {
-					issues = append(issues, interchangeIssue{fmt.Sprintf("%s/%d", path, i), "unmapped", reason})
-				}
-			} else {
-				issues = append(issues, interchangeIssue{path, "unmapped", reason + "; external files are not loaded"})
-			}
-		case "semanticTokenColors":
-			const reason = "semantic token selectors have no workbench color mapping"
-			if rules, ok := value.(map[string]any); ok {
-				for selector := range rules {
-					issues = append(issues, interchangeIssue{path + "/" + pointerEscape.Replace(selector), "unmapped", reason})
-				}
-			} else {
-				issues = append(issues, interchangeIssue{path, "unmapped", reason})
-			}
-		case "include":
-			issues = append(issues, interchangeIssue{path, "unmapped", "theme includes are not loaded; supply a standalone theme"})
-		default:
-			issues = append(issues, interchangeIssue{path, "unmapped", "not a workbench color or theme identity field"})
-		}
+		issues = appendVSCodeFieldIssues(issues, key, value)
 	}
-	colors, ok := root["colors"].(map[string]any)
-	if !ok {
-		return nil, issues, fmt.Errorf("VS Code theme requires a colors object")
+	colors, object := root["colors"].(map[string]any)
+	if !object {
+		return nil, issues, errors.New("VS Code theme requires a colors object")
 	}
 	var changes []vscodeColor
 	for _, key := range slices.Sorted(maps.Keys(colors)) {
-		path := "/colors/" + pointerEscape.Replace(key)
+		path := jsonPointer("", "colors", key)
 		role, mapped := vscodeColorRoles[key]
 		if !mapped {
-			issues = append(issues, interchangeIssue{path, "unmapped", "no Omniview role for this workbench color"})
+			issues = append(issues, interchangeIssue{path, issueUnmapped, "no Omniview role for this workbench color"})
 			continue
 		}
 		color, ok := vscodeLiteralColor(colors[key])
 		if !ok {
-			issues = append(issues, interchangeIssue{path, "unmapped", "expected a literal #RGB, #RGBA, #RRGGBB or #RRGGBBAA color for " + role})
+			issues = append(issues, interchangeIssue{path, issueUnmapped, "expected a literal #RGB, #RGBA, #RRGGBB or #RRGGBBAA color for " + role})
 			continue
 		}
 		changes = append(changes, vscodeColor{path, role, color})
 	}
 	if len(changes) == 0 {
-		return nil, issues, fmt.Errorf("no workbench color entries map to Omniview roles")
+		return nil, issues, errors.New("no workbench color entries map to Omniview roles")
 	}
 	return changes, issues, nil
 }
 
+func appendVSCodeFieldIssues(issues []interchangeIssue, key string, value any) []interchangeIssue {
+	path := jsonPointer("", key)
+	switch key {
+	case "$schema":
+		return append(issues, interchangeIssue{path, issueUnmapped, "schema hints are not loaded"})
+	case "tokenColors":
+		const reason = "TextMate syntax rules have no workbench color mapping"
+		rules, ok := value.([]any)
+		if !ok {
+			return append(issues, interchangeIssue{path, issueUnmapped, reason + "; external files are not loaded"})
+		}
+		for i := range rules {
+			issues = append(issues, interchangeIssue{fmt.Sprintf("%s/%d", path, i), issueUnmapped, reason})
+		}
+		return issues
+	case "semanticTokenColors":
+		const reason = "semantic token selectors have no workbench color mapping"
+		rules, ok := value.(map[string]any)
+		if !ok {
+			return append(issues, interchangeIssue{path, issueUnmapped, reason})
+		}
+		for selector := range rules {
+			issues = append(issues, interchangeIssue{jsonPointer(path, selector), issueUnmapped, reason})
+		}
+		return issues
+	case "include":
+		return append(issues, interchangeIssue{path, issueUnmapped, "theme includes are not loaded; supply a standalone theme"})
+	default:
+		return append(issues, interchangeIssue{path, issueUnmapped, "not a workbench color or theme identity field"})
+	}
+}
+
 func vscodeLiteralColor(value any) (string, bool) {
 	color, ok := value.(string)
-	if !ok || len(color) < 4 || color[0] != '#' {
+	if !ok || len(color) < shortRGBLen || color[0] != '#' {
 		return "", false
 	}
 	switch len(color) {
-	case 4, 5:
-		var expanded [9]byte
+	case shortRGBLen, shortRGBALen:
+		var expanded [hexRGBALen]byte
 		expanded[0] = '#'
 		for i := 1; i < len(color); i++ {
-			expanded[2*i-1], expanded[2*i] = color[i], color[i]
+			at := hex.EncodedLen(i)
+			expanded[at-1], expanded[at] = color[i], color[i]
 		}
-		color = string(expanded[:2*len(color)-1])
-	case 7, 9:
+		color = string(expanded[:1+hex.EncodedLen(len(color)-1)])
+	case hexRGBLen, hexRGBALen:
 	default:
 		return "", false
 	}
-	var channels [4]byte
+	var channels [rgbaChannels]byte
 	_, err := hex.Decode(channels[:], []byte(color[1:]))
 	return color, err == nil
 }
 
-func vscodeAppearance(typ, base string) (scheme, contrast string, err error) {
+func vscodeAppearance(typ, base string) (string, string, error) {
 	if typ == "" {
-		switch base {
-		case "void":
-			return "dark", "normal", nil
-		case "light":
-			return "light", "normal", nil
-		case "high-contrast-dark":
-			return "dark", "high", nil
-		case "high-contrast-light":
-			return "light", "high", nil
-		case "":
-			return "", "", fmt.Errorf("pass --base for a VS Code theme without a type")
-		default:
-			return "", "", fmt.Errorf("VS Code --base must be void, light, high-contrast-dark or high-contrast-light")
-		}
+		return vscodeBaseAppearance(base)
 	}
 
-	var expected string
+	var scheme, contrast string
 	switch typ {
-	case "dark", "vs-dark":
-		expected, scheme, contrast = "void", "dark", "normal"
-	case "light", "vs":
-		expected, scheme, contrast = "light", "light", "normal"
+	case schemeDark, "vs-dark":
+		scheme, contrast = schemeDark, contrastNormal
+	case schemeLight, "vs":
+		scheme, contrast = schemeLight, contrastNormal
 	case "hc", "hcDark", "hc-black":
-		expected, scheme, contrast = "high-contrast-dark", "dark", "high"
-	case "hcLight", "hc-light":
-		expected, scheme, contrast = "high-contrast-light", "light", "high"
+		scheme, contrast = schemeDark, contrastHigh
+	case "hcLight", slotHCLight:
+		scheme, contrast = schemeLight, contrastHigh
 	default:
 		return "", "", fmt.Errorf("unsupported VS Code theme type %q", typ)
 	}
-	if base != "" && base != expected {
+	if base != "" && base != scaffoldBase(scheme, contrast) {
 		return "", "", fmt.Errorf("--base %q conflicts with VS Code theme type %q", base, typ)
 	}
 	return scheme, contrast, nil
 }
 
-// Try the complete mapping first so dependent paints can succeed together.
-// Subdivide only failed batches; every retained batch passes with the paints
-// retained so far, and each dropped color gets the compiler's actual reason.
-func vetVSCodeColors(ctx context.Context, file string, family authorFamily, changes []vscodeColor, issues []interchangeIssue) ([]byte, []interchangeIssue, error) {
-	colors := family.Variants[0].Colors
-	var accepted int
-	try := func(batch []vscodeColor) (string, error) {
-		for _, change := range batch {
-			colors[change.role] = change.value
-		}
-		encoded, err := json.Marshal(family)
-		if err != nil {
-			return "", err
-		}
-		input := source{owner: interchangeOwner, families: []SourceFamily{{File: file, Family: encoded}}}
-		result, err := compileSource(ctx, input, false)
-		if err != nil {
-			return "", interchangeCompilerError(err)
-		}
-		if !result.Failed() {
-			accepted += len(batch)
-			return "", nil
-		}
-		for _, change := range batch {
-			delete(colors, change.role)
-		}
-		return interchangeLintErrors(result), nil
+func vscodeBaseAppearance(base string) (string, string, error) {
+	switch base {
+	case builtinVoid:
+		return schemeDark, contrastNormal, nil
+	case builtinLight:
+		return schemeLight, contrastNormal, nil
+	case builtinHighContrastPrefix + schemeDark:
+		return schemeDark, contrastHigh, nil
+	case builtinHighContrastPrefix + schemeLight:
+		return schemeLight, contrastHigh, nil
+	case "":
+		return "", "", errors.New("pass --base for a VS Code theme without a type")
+	default:
+		return "", "", errors.New("VS Code --base must be void, light, high-contrast-dark or high-contrast-light")
 	}
-	var divide func([]vscodeColor, string) error
-	divide = func(batch []vscodeColor, failure string) error {
-		if len(batch) == 1 {
-			change := batch[0]
-			issues = append(issues, interchangeIssue{change.path, "rejected", fmt.Sprintf("%s = %s failed strict lint: %s", change.role, change.value, failure)})
-			return nil
-		}
-		n := len(batch) / 2
-		for _, part := range [2][]vscodeColor{batch[:n], batch[n:]} {
-			failure, err := try(part)
-			if err != nil {
-				return err
-			}
-			if failure != "" {
-				if err := divide(part, failure); err != nil {
-					return err
-				}
-			}
-		}
+}
+
+func vetVSCodeColors(ctx context.Context, file string, family authorFamily, changes []vscodeColor, issues []interchangeIssue) ([]byte, []interchangeIssue, error) {
+	selection := vscodeSelection{file: file, family: family, issues: issues, accepted: false}
+	if err := selection.apply(ctx, changes); err != nil {
+		return nil, selection.issues, err
+	}
+	output, err := encodeInterchange(selection.family)
+	return output, selection.issues, err
+}
+
+type vscodeSelection struct {
+	file     string
+	family   authorFamily
+	issues   []interchangeIssue
+	accepted bool
+}
+
+// Try the complete mapping first so dependent paints can succeed together.
+func (s *vscodeSelection) apply(ctx context.Context, changes []vscodeColor) error {
+	failure, err := s.tryColors(ctx, changes)
+	if err != nil || failure == "" {
+		return err
+	}
+	baseFailure, err := s.tryColors(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if baseFailure != "" {
+		return fmt.Errorf("import base failed strict theme lint: %s", baseFailure)
+	}
+	if splitErr := s.divide(ctx, changes, failure); splitErr != nil {
+		return splitErr
+	}
+	if !s.accepted {
+		return errors.New("no mapped VS Code colors passed strict theme lint")
+	}
+	return nil
+}
+
+func (s *vscodeSelection) tryColors(ctx context.Context, batch []vscodeColor) (string, error) {
+	colors := s.family.Variants[0].Colors
+	for _, change := range batch {
+		colors[change.role] = change.value
+	}
+	encoded, err := json.Marshal(s.family)
+	if err != nil {
+		return "", err
+	}
+	result, err := compileSource(ctx, singleFamilySource(interchangeOwner, s.file, encoded), false)
+	if err != nil {
+		return "", interchangeCompilerError(err)
+	}
+	if !result.Failed() {
+		s.accepted = s.accepted || len(batch) != 0
+		return "", nil
+	}
+	for _, change := range batch {
+		delete(colors, change.role)
+	}
+	return interchangeLintErrors(result), nil
+}
+
+// Subdivide only failed batches, testing against the paints retained so far.
+func (s *vscodeSelection) divide(ctx context.Context, batch []vscodeColor, failure string) error {
+	if len(batch) == 1 {
+		change := batch[0]
+		s.issues = append(s.issues, interchangeIssue{change.path, "rejected", fmt.Sprintf("%s = %s failed strict lint: %s", change.role, change.value, failure)})
 		return nil
 	}
-	failure, err := try(changes)
-	if err != nil {
-		return nil, issues, err
-	}
-	if failure != "" {
-		baseFailure, err := try(nil)
+	const batchParts = 2
+	n := len(batch) / batchParts
+	for _, part := range [batchParts][]vscodeColor{batch[:n], batch[n:]} {
+		partFailure, err := s.tryColors(ctx, part)
 		if err != nil {
-			return nil, issues, err
+			return err
 		}
-		if baseFailure != "" {
-			return nil, issues, fmt.Errorf("import base failed strict theme lint: %s", baseFailure)
+		if partFailure == "" {
+			continue
 		}
-		if err := divide(changes, failure); err != nil {
-			return nil, issues, err
-		}
-		if accepted == 0 {
-			return nil, issues, fmt.Errorf("no mapped VS Code colors passed strict theme lint")
+		if splitErr := s.divide(ctx, part, partFailure); splitErr != nil {
+			return splitErr
 		}
 	}
-	output, err := encodeInterchange(family)
-	return output, issues, err
+	return nil
 }

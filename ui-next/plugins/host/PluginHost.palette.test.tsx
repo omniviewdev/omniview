@@ -148,6 +148,7 @@ describe('Change theme through the shell palette', () => {
       };
       return { revision, preferences, material: { effective: 'opaque', glass: false, translucent: false, forcedOpaque: false, reason: '' } };
     };
+
     let saved = snapshot(1, 'light');
     let changed: ((revision: number) => void) | undefined;
     const commitTheme = vi.fn<(id: string) => Promise<boolean>>();
@@ -155,7 +156,11 @@ describe('Change theme through the shell palette', () => {
       <WindowAppearance
         source={{
           read: async () => saved,
-          changed: listener => { changed = listener; return () => { changed = undefined; }; },
+          changed: listener => {
+            changed = listener; return () => {
+              changed = undefined;
+            };
+          },
           reconnect: () => () => undefined,
           commitTheme,
         }}
@@ -168,7 +173,9 @@ describe('Change theme through the shell palette', () => {
       commitTheme,
       async change(theme: string) {
         saved = snapshot(saved.revision + 1, theme);
-        await act(async () => { changed?.(saved.revision); });
+        await act(async () => {
+          changed?.(saved.revision);
+        });
       },
     };
   }
@@ -220,7 +227,13 @@ describe('Change theme through the shell palette', () => {
   });
 
   it('distinguishes the personal theme from a plugin named user and previews the correct variant', async () => {
-    vi.stubGlobal('CSSStyleSheet', class { replaceSync() {} });
+    vi.stubGlobal('CSSStyleSheet', class {
+      css = '';
+
+      replaceSync(value: string) {
+        this.css = value;
+      }
+    });
     const originalSheets = Object.getOwnPropertyDescriptor(document, 'adoptedStyleSheets');
     Object.defineProperty(document, 'adoptedStyleSheets', { configurable: true, writable: true, value: [] });
     const variant = {
@@ -252,9 +265,15 @@ describe('Change theme through the shell palette', () => {
       await user.keyboard('{Escape}');
       expect(root).toHaveAttribute('data-ov-theme', 'light');
     } finally {
-      await act(async () => { cleanup(); });
-      if (originalSheets) Object.defineProperty(document, 'adoptedStyleSheets', originalSheets);
-      else Reflect.deleteProperty(document, 'adoptedStyleSheets');
+      await act(async () => {
+        cleanup();
+      });
+      if (originalSheets) {
+        Object.defineProperty(document, 'adoptedStyleSheets', originalSheets);
+      } else {
+        Reflect.deleteProperty(document, 'adoptedStyleSheets');
+      }
+
       vi.unstubAllGlobals();
     }
   });
@@ -273,8 +292,12 @@ describe('Change theme through the shell palette', () => {
     expect(commitTheme.mock.calls).toEqual([['obsidian']]);
 
     await change('obsidian');
-    await act(async () => { pending.resolve(true); });
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await act(async () => {
+      pending.resolve(true);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
     expect(root).toHaveAttribute('data-ov-theme', 'obsidian');
     expect(commitTheme.mock.calls).toEqual([['obsidian']]);
   });

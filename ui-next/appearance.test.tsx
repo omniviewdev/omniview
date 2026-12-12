@@ -146,7 +146,9 @@ describe('committed window appearance', () => {
       expect(document.adoptedStyleSheets).toEqual([ownedSheet]);
 
       read.mockResolvedValueOnce(reply('unrelated', [unreadable, other]));
-      await act(async () => { refresh?.(); });
+      await act(async () => {
+        refresh?.();
+      });
       expect(report).toHaveBeenCalledTimes(1);
       expect(document.adoptedStyleSheets[0]).toBe(ownedSheet);
 
@@ -191,13 +193,17 @@ describe('committed window appearance', () => {
       expect(root).toHaveAttribute('data-ov-theme', 'void');
       expect(root).toHaveAttribute('data-ov-material', 'in-page');
       expect(dropCache).toHaveBeenCalledWith('void', 'removed', fixed);
-      await act(async () => { confirmation.resolve(); });
+      await act(async () => {
+        confirmation.resolve();
+      });
       expect(writeCache.mock.calls.some(([, revision]) => revision === 'edited')).toBe(false);
       expect(document.adoptedStyleSheets).toHaveLength(0);
       expect(confirm).toHaveBeenLastCalledWith('void', 'removed', fixed, false);
       mounted.unmount();
     } finally {
-      await act(async () => { cleanup(); });
+      await act(async () => {
+        cleanup();
+      });
       Reflect.deleteProperty(document, 'adoptedStyleSheets');
       vi.unstubAllGlobals();
     }
@@ -337,14 +343,18 @@ describe('committed window appearance', () => {
 
     const selections = confirm.mock.calls.length;
     fx.read.mockResolvedValueOnce(snapshot(2, { ...preferences, themeDark: 'carbon' }));
-    await act(async () => { fx.change(2); });
+    await act(async () => {
+      fx.change(2);
+    });
     expect(screen.getByText('solarized-light:no-glass:normal')).toBeInTheDocument();
     expect(confirm).toHaveBeenCalledTimes(selections);
     media('(prefers-color-scheme: dark)', true);
     expect(screen.getByText('carbon:no-glass:normal')).toBeInTheDocument();
 
     fx.read.mockResolvedValueOnce(snapshot(3, { ...preferences, themeMode: 'fixed', themeDark: 'carbon' }));
-    await act(async () => { fx.change(3); });
+    await act(async () => {
+      fx.change(3);
+    });
     expect(screen.getByText('obsidian:no-glass:normal')).toBeInTheDocument();
     media('(prefers-color-scheme: dark)', false);
     expect(screen.getByText('obsidian:no-glass:normal')).toBeInTheDocument();
@@ -365,17 +375,25 @@ describe('committed window appearance', () => {
     function PreviewControls() {
       const theme = useThemePreview()!;
       return <>
-        <button onClick={() => theme.preview('high-contrast-dark')}>Preview</button>
-        <button onClick={() => theme.preview(undefined)}>Cancel</button>
+        <button onClick={() => {
+          theme.preview('high-contrast-dark');
+        }}>Preview</button>
+        <button onClick={() => {
+          theme.preview(undefined);
+        }}>Cancel</button>
         <button onClick={async () => {
-          if (await theme.commit('high-contrast-dark')) theme.preview(undefined);
+          if (await theme.commit('high-contrast-dark')) {
+            theme.preview(undefined);
+          }
         }}>Apply</button>
       </>;
     }
 
     render(<WindowAppearance source={{ ...fx.source, commitTheme }} themeSource={themeSource}><Consumer /><PreviewControls /></WindowAppearance>);
     await screen.findByText('solarized-light:no-glass:normal');
-    await waitFor(() => expect(dropCache).toHaveBeenCalledTimes(1));
+    await waitFor(() => {
+      expect(dropCache).toHaveBeenCalledTimes(1);
+    });
 
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     expect(screen.getByText('high-contrast-dark:no-glass:normal')).toBeInTheDocument();
@@ -390,9 +408,13 @@ describe('committed window appearance', () => {
     await user.click(screen.getByRole('button', { name: 'Apply' }));
     expect(commitTheme).toHaveBeenCalledExactlyOnceWith('high-contrast-dark');
     fx.read.mockReturnValueOnce(authoritative.promise);
-    await act(async () => { commit.resolve(true); });
+    await act(async () => {
+      commit.resolve(true);
+    });
     expect(screen.getByText('high-contrast-dark:no-glass:normal')).toBeInTheDocument();
-    await act(async () => { authoritative.resolve(snapshot(2, { ...preferences, themeMode: 'fixed', theme: 'high-contrast-dark' })); });
+    await act(async () => {
+      authoritative.resolve(snapshot(2, { ...preferences, themeMode: 'fixed', theme: 'high-contrast-dark' }));
+    });
     expect(screen.getByText('high-contrast-dark:no-glass:forced')).toBeInTheDocument();
     expect(root).toHaveAttribute('data-ov-material', 'opaque');
     expect(confirm).toHaveBeenLastCalledWith('high-contrast-dark', 'themes', expect.objectContaining({ id: 'high-contrast-dark', scheme: '' }), false);
@@ -431,15 +453,17 @@ describe('committed window appearance', () => {
         return <>
           <output>{activeTheme.name}</output>
           <output aria-label="Available themes">{names.join(', ')}</output>
-          <button onClick={() => session.tryTheme('release', { scheme: 'dark', highContrast: false }, new AbortController().signal, async () => [family])}>Try now</button>
-          <button onClick={() => session.tryTheme('release', { scheme: 'dark', highContrast: false }, new AbortController().signal, () => download.promise)}>Try slowly</button>
+          <button onClick={async () => session.tryTheme('release', { scheme: 'dark', highContrast: false }, new AbortController().signal, async () => [family])}>Try now</button>
+          <button onClick={async () => session.tryTheme('release', { scheme: 'dark', highContrast: false }, new AbortController().signal, async () => download.promise)}>Try slowly</button>
           <button onClick={session.close}>Close preview</button>
         </>;
       }
 
       render(<WindowAppearance source={fx.source} themeSource={themeSource}><PreviewControls /></WindowAppearance>);
       await screen.findByText('Light', { exact: true });
-      await waitFor(() => expect(dropCache).toHaveBeenCalledTimes(1));
+      await waitFor(() => {
+        expect(dropCache).toHaveBeenCalledTimes(1);
+      });
       const tryNow = screen.getByRole('button', { name: 'Try now' });
       await user.click(tryNow);
       expect(screen.getByText('Try Night', { exact: true })).toBeInTheDocument();
@@ -454,14 +478,20 @@ describe('committed window appearance', () => {
       expect(document.adoptedStyleSheets).toHaveLength(0);
 
       await user.click(screen.getByRole('button', { name: 'Try slowly' }));
-      await act(async () => { fx.reconnect(); });
-      await act(async () => { download.resolve([family]); });
+      await act(async () => {
+        fx.reconnect();
+      });
+      await act(async () => {
+        download.resolve([family]);
+      });
       expect(root).toHaveAttribute('data-ov-theme', 'light');
       expect(document.adoptedStyleSheets).toHaveLength(0);
 
       await user.click(tryNow);
       expect(screen.getByText('Try Night', { exact: true })).toBeInTheDocument();
-      await act(async () => { fx.reconnect(); });
+      await act(async () => {
+        fx.reconnect();
+      });
       expect(root).toHaveAttribute('data-ov-theme', 'light');
       expect(document.adoptedStyleSheets).toHaveLength(0);
     } finally {

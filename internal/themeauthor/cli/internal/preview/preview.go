@@ -5,9 +5,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	_ "embed"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image/png"
 	"io"
@@ -20,6 +20,8 @@ import (
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+
+	_ "embed"
 )
 
 //go:embed assets/gallery.html.gz
@@ -29,9 +31,13 @@ var gallery []byte
 var licenses string
 
 const (
-	viewportWidth  = 1280
-	viewportHeight = 2400
-	maxPNGBytes    = 512 << 10
+	viewportWidth      = 1280
+	viewportHeight     = 2400
+	maxPNGBytes        = 512 << 10
+	browserStartupTime = 12 * time.Second
+	browserSessionTime = 90 * time.Second
+	gallerySetupTime   = 10 * time.Second
+	galleryCaptureTime = 8 * time.Second
 )
 
 // Licenses returns the redistribution notices for the embedded gallery.
@@ -51,7 +57,7 @@ func Open(parent context.Context, executable string) (*Renderer, error) {
 		return nil, err
 	}
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.StartTimeout(12*time.Second),
+		chromedp.StartTimeout(browserStartupTime),
 		chromedp.Flag("disable-component-update", true),
 		chromedp.Flag("disable-gpu", true),
 		chromedp.Flag("disable-quic", true),
@@ -65,35 +71,34 @@ func Open(parent context.Context, executable string) (*Renderer, error) {
 	if executable != "" {
 		opts = append(opts, chromedp.ExecPath(executable))
 	}
-	deadline, cancelDeadline := context.WithTimeout(parent, 90*time.Second)
+	deadline, cancelDeadline := context.WithTimeout(parent, browserSessionTime)
 	allocator, cancelAllocator := chromedp.NewExecAllocator(deadline, opts...)
 	ctx, cancelTab := chromedp.NewContext(allocator)
-	renderer := &Renderer{ctx: ctx, close: func() {
+	release := func() {
 		cancelTab()
 		cancelAllocator()
 		cancelDeadline()
-	}}
-	if err := chromedp.Do(ctx); err != nil {
-		renderer.Close()
-		return nil, fmt.Errorf("start Chromium (install Chromium or use --browser PATH): %w", err)
 	}
-	setup, cancelSetup := context.WithTimeout(ctx, 10*time.Second)
+	if startErr := chromedp.Do(ctx); startErr != nil {
+		release()
+		return nil, fmt.Errorf("start Chromium (install Chromium or use --browser PATH): %w", startErr)
+	}
+	setup, cancelSetup := context.WithTimeout(ctx, gallerySetupTime)
 	defer cancelSetup()
-	if err := loadGallery(setup, address); err != nil {
-		renderer.Close()
-		return nil, fmt.Errorf("load embedded ThemeGallery: %w", err)
+	if loadErr := loadGallery(setup, address); loadErr != nil {
+		release()
+		return nil, fmt.Errorf("load embedded ThemeGallery: %w", loadErr)
 	}
 	function, err := chromedp.Run(setup, chromedp.Evaluate[*runtime.RemoteObject]("globalThis.renderOmniviewThemeGallery"))
 	if err != nil {
-		renderer.Close()
+		release()
 		return nil, fmt.Errorf("find embedded ThemeGallery: %w", err)
 	}
 	if function.ObjectID == "" {
-		renderer.Close()
-		return nil, fmt.Errorf("embedded ThemeGallery did not initialize")
+		release()
+		return nil, errors.New("embedded ThemeGallery did not initialize")
 	}
-	renderer.render = function.ObjectID
-	return renderer, nil
+	return &Renderer{ctx: ctx, render: function.ObjectID, close: release}, nil
 }
 
 func loadGallery(ctx context.Context, address string) error {
@@ -111,9 +116,9 @@ func loadGallery(ctx context.Context, address string) error {
 		return err
 	}
 	// Fit the whole gallery in the initial surface so capture never resizes the compositor.
-	if _, err := chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
-		Width: viewportWidth, Height: viewportHeight, DeviceScaleFactor: 1,
-	}); err != nil {
+	var metrics emulation.SetDeviceMetricsOverrideParams
+	metrics.Width, metrics.Height, metrics.DeviceScaleFactor = viewportWidth, viewportHeight, 1
+	if _, err := chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, metrics); err != nil {
 		return err
 	}
 	if _, err := chromedp.Call(ctx, emulation.SetTimezoneOverride, emulation.SetTimezoneOverrideParams{TimezoneID: "UTC"}); err != nil {
@@ -123,7 +128,7 @@ func loadGallery(ctx context.Context, address string) error {
 		return err
 	}
 	if _, err := chromedp.Call(ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{
-		Features: []*emulation.MediaFeature{{Name: "prefers-reduced-motion", Value: "reduce"}},
+		Media: "", Features: []*emulation.MediaFeature{{Name: "prefers-reduced-motion", Value: "reduce"}},
 	}); err != nil {
 		return err
 	}
@@ -139,11 +144,11 @@ func galleryURL() (string, error) {
 	var url strings.Builder
 	url.WriteString("data:text/html;base64,")
 	encoded := base64.NewEncoder(base64.StdEncoding, &url)
-	if _, err := io.Copy(encoded, compressed); err != nil {
-		return "", err
+	if _, copyErr := io.Copy(encoded, compressed); copyErr != nil { //nolint:gosec // G110: Only the trusted build-time gallery embed is decompressed.
+		return "", copyErr
 	}
-	if err := encoded.Close(); err != nil {
-		return "", err
+	if closeErr := encoded.Close(); closeErr != nil {
+		return "", closeErr
 	}
 	return url.String(), nil
 }
@@ -158,7 +163,7 @@ type dimensions struct {
 
 // Capture accepts only the strict compiler's completed definition, never an input script or URL.
 func (r *Renderer) Capture(definition json.RawMessage) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(r.ctx, 8*time.Second)
+	ctx, cancel := context.WithTimeout(r.ctx, galleryCaptureTime)
 	defer cancel()
 	size, err := chromedp.Run(ctx, chromedp.CallFunctionOn[dimensions](
 		"function (definition) { return this(definition); }",
@@ -174,10 +179,10 @@ func (r *Renderer) Capture(definition json.RawMessage) ([]byte, error) {
 	if size.Width != viewportWidth || size.Height < 1 || size.Height > viewportHeight {
 		return nil, fmt.Errorf("unexpected gallery dimensions: %d × %d", size.Width, size.Height)
 	}
-	image, err := chromedp.Call(ctx, page.CaptureScreenshot, page.CaptureScreenshotParams{
-		Format: page.CaptureScreenshotFormatPng,
-		Clip:   &page.Viewport{Width: float64(size.Width), Height: float64(size.Height), Scale: 1},
-	})
+	var capture page.CaptureScreenshotParams
+	capture.Format = page.CaptureScreenshotFormatPng
+	capture.Clip = &page.Viewport{X: 0, Y: 0, Width: float64(size.Width), Height: float64(size.Height), Scale: 1}
+	image, err := chromedp.Call(ctx, page.CaptureScreenshot, capture)
 	if err != nil {
 		return nil, err
 	}

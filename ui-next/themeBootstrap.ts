@@ -1,3 +1,4 @@
+import { tokenVar } from '@omniviewdev/kit';
 import { WindowClient, type AppearanceSnapshot } from '@omniviewdev/runtime/api';
 import { isNativeWindow } from './shell/core/native';
 import { preloadThemeCatalog, type ThemeCatalogSeed } from './themeCatalog';
@@ -21,7 +22,10 @@ export function prepareFirstPaint(container: HTMLElement): FirstPaint {
   return {
     ...(appearance && { appearance }), ...(catalog && { catalog }),
     handoff() {
-      if (released) return;
+      if (released) {
+        return;
+      }
+
       released = true;
       const root = document.documentElement;
       const stagedBackdrop = native ? initial?.backdrop : undefined;
@@ -34,9 +38,13 @@ export function prepareFirstPaint(container: HTMLElement): FirstPaint {
         // The provider's insertion effects already installed the current palette.
         // An ordered-out WKWebView may not run rAF; resolve style synchronously
         // and give Wails the same backplate color before it shows the window.
-        const live = getComputedStyle(root).getPropertyValue('--ov-bg-window').trim();
+        const live = getComputedStyle(root).getPropertyValue(tokenVar('--ov-bg-window').slice(4, -1)).trim();
         const backdrop = /^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(live) ? live.slice(0, 7) : stagedBackdrop;
-        if (backdrop) void WindowClient.FirstPaintReady(backdrop).catch(() => {});
+        if (backdrop) {
+          void WindowClient.FirstPaintReady(backdrop).catch(() => {
+            // A disconnected native window cannot receive the backdrop.
+          });
+        }
       }
     },
   };

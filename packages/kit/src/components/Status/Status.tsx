@@ -1,7 +1,8 @@
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { refinementInk } from './refinement';
 import { hasStatusGlyph, type StatusIndicator } from './roles';
 import styles from './Status.module.css';
-import { StatusGlyph, statusPaint } from './StatusGlyph';
+import { StatusGlyph, statusPaintClass } from './StatusGlyph';
 
 export type { StatusRole } from './roles';
 
@@ -24,7 +25,12 @@ export function Status({ role, children, queued, refinement, ...rest }: StatusPr
   }
 
   return (
-    <span {...dataAttributes(rest)} {...statusPaint(styles.root, role, refinement)}>
+    <span
+      {...dataAttributes(rest)}
+      className={statusPaintClass(styles.root, role)}
+      data-ov-role={role}
+      style={{ '--_status-refinement': refinementInk(role, refinement) }}
+    >
       <StatusGlyph role={role} queued={queued} />
       {children}
     </span>

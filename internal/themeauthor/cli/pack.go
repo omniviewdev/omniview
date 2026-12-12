@@ -32,7 +32,7 @@ func packCommand() *cobra.Command {
 			}
 			result, err := compileSource(cmd.Context(), input, false)
 			if err != nil {
-				return fail(5, "theme_pack_failed", err.Error())
+				return fail(statusFailure, "theme_pack_failed", err.Error())
 			}
 			if result.Failed() {
 				return invalidSource(cmd, result.Findings)
@@ -41,11 +41,11 @@ func packCommand() *cobra.Command {
 			if destination == "" {
 				destination = input.owner + ".tar.gz"
 			}
-			if err := writeArchive(destination, input.archive); err != nil {
-				return fail(5, "theme_pack_failed", err.Error())
+			if packErr := writeArchive(destination, input.archive); packErr != nil {
+				return fail(statusFailure, "theme_pack_failed", packErr.Error())
 			}
-			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Packed %q.\n", destination); err != nil {
-				return exit(5)
+			if _, writeErr := fmt.Fprintf(cmd.OutOrStdout(), "Packed %q.\n", destination); writeErr != nil {
+				return exit(statusFailure)
 			}
 			return nil
 		},
@@ -67,7 +67,7 @@ func writeArchive(path string, members []archiveMember) error {
 		return err
 	}
 	defer root.Close()
-	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, publicFileMode)
 	if err != nil {
 		return err
 	}
@@ -75,9 +75,9 @@ func writeArchive(path string, members []archiveMember) error {
 	if err == nil {
 		err = archiveTo(file, members)
 	}
-	if err := errors.Join(err, file.Close()); err != nil {
+	if archiveErr := errors.Join(err, file.Close()); archiveErr != nil {
 		removeOwned(root, name, info)
-		return err
+		return archiveErr
 	}
 	return nil
 }
@@ -85,9 +85,11 @@ func writeArchive(path string, members []archiveMember) error {
 func archiveTo(out io.Writer, members []archiveMember) error {
 	compressed := gzip.NewWriter(out)
 	archive := tar.NewWriter(compressed)
+	var header tar.Header
+	header.Typeflag, header.Mode = tar.TypeReg, publicFileMode
 	for _, member := range members {
-		header := &tar.Header{Name: member.name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(member.data))}
-		if err := archive.WriteHeader(header); err != nil {
+		header.Name, header.Size = member.name, int64(len(member.data))
+		if err := archive.WriteHeader(&header); err != nil {
 			return err
 		}
 		if _, err := archive.Write(member.data); err != nil {

@@ -64,13 +64,26 @@ function densityEntries(density: Density): Array<[string, string]> {
 }
 
 export function renderThemePalettes(themes: readonly ThemeDefinition[]): string {
+  const palettes = themes.map(({ id, scheme, colors }) => [
+    '  {',
+    `    id: ${quote(id)},`,
+    `    scheme: ${quote(scheme)},`,
+    '    colors: {',
+    ...Object.entries(colors).map(([role, color]) => `      ${quote(role)}: ${quote(color)},`),
+    '    },',
+    '  },',
+  ].join('\n'));
+  const derivations = COLOR_DERIVATIONS.map(([target, source, operation]) =>
+    `  [${quote(target)}, ${quote(source)}${operation === undefined ? '' : `, ${quote(operation)}`}],`);
+  const fills = surfaceFills.map(([role, { colour, opacity }]) => `  [${quote(role)}, { colour: ${quote(colour)}, opacity: ${quote(opacity)} }],`);
+  const radii = Object.entries(RADII).map(([role, radius]) => `${quote(role)}: ${radius}`).join(', ');
   return [
     `// ${BANNER}`,
-    `export const THEME_PALETTES = ${JSON.stringify(themes.map(({ id, scheme, colors }) => ({ id, scheme, colors })), null, 2)} as const;`,
-    `export const THEME_COLOR_DERIVATIONS = [\n${COLOR_DERIVATIONS.map((rule) => `  ${JSON.stringify(rule)},`).join('\n')}\n] as const;`,
-    `export const THEME_SURFACE_FILLS = ${JSON.stringify(surfaceFills)} as const;`,
-    `export const THEME_RADII = ${JSON.stringify(RADII)} as const;`,
-    `export const THEME_TOKEN_PREFIX = ${JSON.stringify(TOKEN_PREFIX)};`,
+    'export const THEME_PALETTES = [', ...palettes, '] as const;',
+    'export const THEME_COLOR_DERIVATIONS = [', ...derivations, '] as const;',
+    'export const THEME_SURFACE_FILLS = [', ...fills, '] as const;',
+    `export const THEME_RADII = { ${radii} } as const;`,
+    `export const THEME_TOKEN_PREFIX = ${quote(TOKEN_PREFIX)};`,
     '',
   ].join('\n');
 }

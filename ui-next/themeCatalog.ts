@@ -53,15 +53,18 @@ export const hostThemeCatalogSource: ThemeCatalogSource = {
   dropCache: dropCompiledThemeCache,
   report: (owner, revision, refusals) => {
     const reports = refusals.map(refusal => {
-      const issues: { code: string; detail?: string }[] = [];
+      const issues: Array<{ code: string; detail?: string }> = [];
       for (const issue of refusal.issues) {
         const code = issue.code;
         const detail = 'finding' in issue ? `${issue.finding.foreground}/${issue.finding.background}`
           : code === 'metadata_invalid' ? issue.field
             : code === 'role_duplicate' ? issue.role : undefined;
         issues.push({ code, ...(detail && { detail }) });
-        if (issues.length === maxReportIssues) break;
+        if (issues.length === maxReportIssues) {
+          break;
+        }
       }
+
       return { id: refusal.id, issues };
     });
     void ThemeService.ReportThemeRefusals(owner, revision, reports).catch(() => {
@@ -71,11 +74,13 @@ export const hostThemeCatalogSource: ThemeCatalogSource = {
 };
 
 function rememberScheme(catalog: ThemeCatalog, hint: ThemeCatalogRead['lastSelected']) {
-  if (hint?.scheme === 'light' || hint?.scheme === 'dark') catalog.rememberScheme(hint.id, hint.scheme);
+  if (hint?.scheme === 'light' || hint?.scheme === 'dark') {
+    catalog.rememberScheme(hint.id, hint.scheme);
+  }
 }
 
 function replaceUser(catalog: ThemeCatalog, owner: ThemeOwnerRead, previous: AdmittedOwner | null | undefined): AdmittedOwner {
-  if (previous && previous.revision === owner.revision && previous.parents) {
+  if (previous?.revision === owner.revision && previous.parents) {
     let changed = false;
     for (const [id, definition] of previous.parents) {
       if (catalog.getDefinition(id) !== definition) {
@@ -83,7 +88,10 @@ function replaceUser(catalog: ThemeCatalog, owner: ThemeOwnerRead, previous: Adm
         break;
       }
     }
-    if (!changed) return previous;
+
+    if (!changed) {
+      return previous;
+    }
   }
 
   const parents = new Map<string, EffectiveThemeDefinition | undefined>();
@@ -91,10 +99,13 @@ function replaceUser(catalog: ThemeCatalog, owner: ThemeOwnerRead, previous: Adm
     for (const variant of family.variants) {
       if (variant.extends?.startsWith('theme:plugin:')) {
         const id = variant.extends.slice(6);
-        if (!parents.has(id)) parents.set(id, catalog.getDefinition(id));
+        if (!parents.has(id)) {
+          parents.set(id, catalog.getDefinition(id));
+        }
       }
     }
   }
+
   const { admitted } = catalog.replace(userOwner, owner.families, owner);
   return { revision: owner.revision, admitted, parents };
 }
@@ -113,10 +124,12 @@ export function preloadThemeCatalog(read: ThemeCatalogRead, target: Document): T
       owners.set(pluginKey(owner.ownerID), null);
     }
   }
+
   if (personal) {
     catalog.replace(userOwner, personal.families, personal);
     owners.set(userKey, null);
   }
+
   return { catalog, owners };
 }
 
@@ -126,17 +139,24 @@ export function useThemeCatalog(source = hostThemeCatalogSource, selection?: The
   const selected = useRef<{ selection: ThemeSelection | undefined; confirm: (() => void) | undefined }>({ selection: undefined, confirm: undefined });
 
   useEffect(() => {
+    const state = selected.current;
     let generation = 0;
     let live = true;
     let revision: string | undefined;
     let attempt: { readonly id: string; readonly revision: string; readonly selection: ThemeSelection } | undefined;
 
     const confirm = () => {
-      const request = selected.current.selection;
-      if (!request || revision === undefined || (!source.confirm && !source.dropCache)) return;
+      const request = state.selection;
+      if (!request || revision === undefined || (!source.confirm && !source.dropCache)) {
+        return;
+      }
+
       const scheme = request.scheme === 'dark' || request.scheme === 'light' ? request.scheme : undefined;
       const { id, owner, ownerKind } = catalog.resolve(request.id, scheme, request.highContrast);
-      if (attempt?.selection === request && attempt.revision === revision && attempt.id === id) return;
+      if (attempt?.selection === request && attempt.revision === revision && attempt.id === id) {
+        return;
+      }
+
       const key = ownerKind === 'user' ? userKey : owner === undefined ? undefined : pluginKey(decodeURIComponent(owner));
       let definition = key === undefined ? undefined : owners.current?.get(key)?.admitted.get(id);
       if (definition?.missingParent) {
@@ -145,13 +165,19 @@ export function useThemeCatalog(source = hostThemeCatalogSource, selection?: The
         const parent = catalog.getDefinition(definition.parent);
         // A retained last-good plugin palette can still be shown, but it is
         // not proof that the current candidate or its dependent paint was admitted.
-        if (parent?.owner.kind !== 'plugin' || !owners.current?.get(pluginKey(parent.owner.id))?.admitted.has(parent.id)) definition = undefined;
+        if (parent?.owner.kind !== 'plugin' || !owners.current?.get(pluginKey(parent.owner.id))?.admitted.has(parent.id)) {
+          definition = undefined;
+        }
       }
+
       const ticket = { id, revision, selection: request };
       attempt = ticket;
       const commit = async () => {
         await source.confirm?.(id, ticket.revision, request, definition !== undefined);
-        if (!live || attempt !== ticket || selected.current.selection !== request || revision !== ticket.revision) return;
+        if (!live || attempt !== ticket || state.selection !== request || revision !== ticket.revision) {
+          return;
+        }
+
         if (definition && source.confirm && source.writeCache) {
           const colors = Object.keys(definition.pluginColors).length
             ? { ...definition.colors, ...definition.pluginColors }
@@ -162,16 +188,22 @@ export function useThemeCatalog(source = hostThemeCatalogSource, selection?: The
         }
         // Last-good paint stays available, but cannot confirm or overwrite the refused candidate's cache.
       };
+
       void commit().catch(() => {
-        if (attempt === ticket) attempt = undefined;
+        if (attempt === ticket) {
+          attempt = undefined;
+        }
       });
     };
 
-    selected.current.confirm = confirm;
+    state.confirm = confirm;
     const refresh = () => {
       const ticket = ++generation;
       void source.read().then((next) => {
-        if (!live || ticket !== generation) return;
+        if (!live || ticket !== generation) {
+          return;
+        }
+
         rememberScheme(catalog, next.lastSelected);
         if (next.revision !== revision) {
           const previous = owners.current;
@@ -182,25 +214,35 @@ export function useThemeCatalog(source = hostThemeCatalogSource, selection?: The
               personal = owner;
               continue;
             }
+
             const key = pluginKey(owner.ownerID);
             const prior = previous?.get(key);
-            if (prior && prior.revision === owner.revision) {
+            if (prior?.revision === owner.revision) {
               current.set(key, prior);
               continue;
             }
 
             const { admitted, refusals } = catalog.replace(owner.ownerID, owner.families, owner);
             current.set(key, { revision: owner.revision, admitted });
-            if (refusals.length) source.report?.(owner.ownerID, owner.revision, refusals);
+            if (refusals.length) {
+              source.report?.(owner.ownerID, owner.revision, refusals);
+            }
           }
-          if (previous) for (const key of previous.keys()) {
-            if (key !== userKey && !current.has(key)) catalog.replace(key.slice(pluginPrefix.length), []);
+
+          if (previous) {
+            for (const key of previous.keys()) {
+              if (key !== userKey && !current.has(key)) {
+                catalog.replace(key.slice(pluginPrefix.length), []);
+              }
+            }
           }
+
           if (personal) {
             current.set(userKey, replaceUser(catalog, personal, previous?.get(userKey)));
           } else if (previous?.has(userKey)) {
             catalog.replace(userOwner, []);
           }
+
           owners.current = current;
           revision = next.revision;
           attempt = undefined;
@@ -218,7 +260,9 @@ export function useThemeCatalog(source = hostThemeCatalogSource, selection?: The
       refresh();
     });
     const show = () => {
-      if (!document.hidden) refresh();
+      if (!document.hidden) {
+        refresh();
+      }
     };
 
     document.addEventListener('visibilitychange', show);
@@ -227,15 +271,23 @@ export function useThemeCatalog(source = hostThemeCatalogSource, selection?: The
 
     return () => {
       live = false;
-      selected.current.confirm = undefined;
+      state.confirm = undefined;
       stop();
       disconnect();
       document.removeEventListener('visibilitychange', show);
       window.removeEventListener('focus', show);
       // StrictMode re-subscribes in the same turn. Keep the supplied paint through that handoff.
       queueMicrotask(() => {
-        if (selected.current.confirm) return;
-        if (owners.current) for (const key of owners.current.keys()) catalog.replace(key === userKey ? userOwner : key.slice(pluginPrefix.length), []);
+        if (state.confirm) {
+          return;
+        }
+
+        if (owners.current) {
+          for (const key of owners.current.keys()) {
+            catalog.replace(key === userKey ? userOwner : key.slice(pluginPrefix.length), []);
+          }
+        }
+
         owners.current = undefined;
       });
     };

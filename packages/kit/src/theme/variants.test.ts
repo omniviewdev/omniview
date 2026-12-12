@@ -13,9 +13,15 @@ function compile(input: CompileThemeFamily['variants'][number]) {
 
 function rendered(input: CompileThemeFamily['variants'][number]): string {
   const definition = compile(input);
-  if (!definition.ok) throw new Error(JSON.stringify(definition.errors));
+  if (!definition.ok) {
+    throw new Error(JSON.stringify(definition.errors));
+  }
+
   const result = compileDefinition(definition.definition, true);
-  if (!result.ok) throw new Error(JSON.stringify(result.issues));
+  if (!result.ok) {
+    throw new Error(JSON.stringify(result.issues));
+  }
+
   return result.css;
 }
 
@@ -60,7 +66,10 @@ describe('derived paint in installed themes', () => {
     ['one.bad}', '#FFFFFF'], ['one.two', 'url(example.org)'],
   ])('rejects unsafe plugin property %j with value %j', (role, color) => {
     const result = compile(variant);
-    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    if (!result.ok) {
+      throw new Error(JSON.stringify(result.errors));
+    }
+
     expect(compileDefinition({ ...result.definition, pluginColors: { [role]: color } })).toMatchObject({ ok: false });
   });
 
@@ -106,6 +115,7 @@ describe('derived paint in installed themes', () => {
     })) {
       expect(css).toContain(`--ov-${role}: ${paint};`);
     }
+
     expect(css).not.toMatch(/--ov-chart-(?:purple|teal):/);
   });
 

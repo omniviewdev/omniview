@@ -86,8 +86,11 @@ for (const entry of entries.filter((name) => name.endsWith('.map'))) {
 const packed = await packedOutput();
 const themeExport = manifest.exports['./theme'] as { types: string; import: string };
 for (const target of Object.values(themeExport)) {
-  if (!packed.has(target.slice(2))) problems.push(`Theme compiler export ${target} is missing from the packed kit`);
+  if (!packed.has(target.slice(2))) {
+    problems.push(`Theme compiler export ${target} is missing from the packed kit`);
+  }
 }
+
 // Check lazy and shared chunks too: only React is external. The example entry imports the kit as a consumer.
 const scripts = new Set(entries.filter(name => name.endsWith('.js')).map(name => name.split(path.sep).join('/')));
 const importsByScript = new Map<string, string[]>();
@@ -137,10 +140,14 @@ for (const entry of scripts) {
 const themeScripts = new Set([themeExport.import.replace(/^\.\/dist\//, '')]);
 for (const script of themeScripts) {
   for (const specifier of importsByScript.get(script) ?? []) {
-    if (!specifier.startsWith('.')) problems.push(`Theme compiler imports ${specifier}; it must run without React or the browser`);
-    else themeScripts.add(path.posix.join(path.posix.dirname(script), specifier));
+    if (!specifier.startsWith('.')) {
+      problems.push(`Theme compiler imports ${specifier}; it must run without React or the browser`);
+    } else {
+      themeScripts.add(path.posix.join(path.posix.dirname(script), specifier));
+    }
   }
 }
+
 if (!problems.length) {
   // Exercise the actual built entry from its selected output directory, with no DOM.
   const { compileThemeVariant } = await import(pathToFileURL(inDist(themeExport.import)).href) as typeof ThemeCompiler;

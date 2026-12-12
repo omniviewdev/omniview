@@ -58,7 +58,10 @@ const completeExample = {
   author: { name: 'Example Author', url: 'https://example.com/author' },
   variants: ['void', 'light', 'high-contrast-dark', 'high-contrast-light'].map((base) => {
     const theme = THEME_DEFINITIONS.find(({ id }) => id === base);
-    if (!theme) throw new Error(`Missing example palette ${base}`);
+    if (!theme) {
+      throw new Error(`Missing example palette ${base}`);
+    }
+
     const highContrast = base.startsWith('high-contrast-');
     return {
       id: highContrast ? base : theme.scheme,
@@ -179,12 +182,11 @@ const pluginColorsWith = (value: unknown) => variantWith({ pluginColors: value }
 const pluginRoleWith = (value: unknown) => pluginColorsWith({ 'example-plugin': { retrying: value } });
 const invalidPluginSegments = ['', 'Example', '1example', 'example.plugin', 'example_plugin', `${longKey}a`, 'example\n'];
 const omit = (record: Record<string, unknown>, key: string) => {
-  const rest = { ...record };
-  delete rest[key];
+  const { [key]: _omitted, ...rest } = record;
   return rest;
 };
 
-const invalid: [string, unknown][] = [
+const invalid: Array<[string, unknown]> = [
   ['non-object family', []],
   ['missing schema version', omit(literalFamily, 'schema')],
   ['future schema version', { ...literalFamily, schema: 'omniview.theme/v2' }],
@@ -265,9 +267,9 @@ const invalid: [string, unknown][] = [
   ['flat plugin role among built-in roles', variantWith({ colors: { 'example-plugin.retrying': '#81A1C1' } })],
   ['null plugin colors', pluginColorsWith(null)],
   ['array plugin colors', pluginColorsWith([])],
-  ['null plugin namespace', pluginColorsWith({ 'example-plugin': null })],
-  ['array plugin namespace', pluginColorsWith({ 'example-plugin': [] })],
-  ...invalidPluginSegments.flatMap((key): [string, unknown][] => [
+  ['null plugin role map', pluginColorsWith({ 'example-plugin': null })],
+  ['array plugin role map', pluginColorsWith({ 'example-plugin': [] })],
+  ...invalidPluginSegments.flatMap((key): Array<[string, unknown]> => [
     [`invalid plugin owner ${JSON.stringify(key)}`, pluginColorsWith({ [key]: { retrying: '#81A1C1' } })],
     [`invalid plugin role ${JSON.stringify(key)}`, pluginColorsWith({ 'example-plugin': { [key]: '#81A1C1' } })],
   ]),

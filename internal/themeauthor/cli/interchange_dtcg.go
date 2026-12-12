@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -10,21 +11,21 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/omniviewdev/omniview/internal/themecontract"
+	theme "github.com/omniviewdev/omniview/internal/themecontract"
 )
 
 const (
 	dtcgThemeExtension = "dev.omniview.theme"
+	dtcgColorGroup     = "color"
+	dtcgColorType      = "color"
 	maxDTCGReferences  = 64
 )
 
-var pointerUnescape = strings.NewReplacer("~1", "/", "~0", "~")
-
 type dtcgColor struct {
-	ColorSpace string     `json:"colorSpace"`
-	Components [3]float64 `json:"components"`
-	Alpha      *float64   `json:"alpha,omitempty"`
-	Hex        string     `json:"hex"`
+	ColorSpace string               `json:"colorSpace"`
+	Components [rgbChannels]float64 `json:"components"`
+	Alpha      *float64             `json:"alpha,omitempty"`
+	Hex        string               `json:"hex"`
 }
 
 type dtcgToken struct {
@@ -33,20 +34,21 @@ type dtcgToken struct {
 
 func exportDTCG(variant CompiledVariant) ([]byte, error) {
 	colors := make(map[string]any, len(variant.Colors)+1)
-	colors["$type"] = "color"
+	colors["$type"] = dtcgColorType
 	for role, value := range variant.Colors {
-		var channels [4]byte
+		var channels [rgbaChannels]byte
 		n, err := hex.Decode(channels[:], []byte(value[1:]))
 		if err != nil {
 			return nil, fmt.Errorf("invalid compiled color for %s: %w", role, err)
 		}
 		color := dtcgColor{
 			ColorSpace: "srgb",
-			Components: [3]float64{float64(channels[0]) / 255, float64(channels[1]) / 255, float64(channels[2]) / 255},
-			Hex:        value[:7],
+			Components: [rgbChannels]float64{float64(channels[0]) / colorByteMax, float64(channels[1]) / colorByteMax, float64(channels[2]) / colorByteMax},
+			Alpha:      nil,
+			Hex:        value[:hexRGBLen],
 		}
-		if n == 4 {
-			alpha := float64(channels[3]) / 255
+		if n == rgbaChannels {
+			alpha := float64(channels[rgbChannels]) / colorByteMax
 			color.Alpha = &alpha
 		}
 		colors[role] = dtcgToken{Value: color}
@@ -57,8 +59,8 @@ func exportDTCG(variant CompiledVariant) ([]byte, error) {
 	}
 	identity := importIdentity{ID: id, Name: variant.Name, Variant: variant.ID, Scheme: variant.Scheme, Contrast: variant.Contrast}
 	return encodeInterchange(map[string]any{
-		"color":       colors,
-		"$extensions": map[string]importIdentity{dtcgThemeExtension: identity},
+		dtcgColorGroup: colors,
+		"$extensions":  map[string]importIdentity{dtcgThemeExtension: identity},
 	})
 }
 
@@ -67,49 +69,13 @@ func importDTCG(ctx context.Context, file string, data []byte, base, id string) 
 	if err != nil {
 		return nil, nil, err
 	}
-	identity, err := dtcgIdentity(root)
+	identity, err := resolveDTCGIdentity(ctx, root, base)
 	if err != nil {
 		return nil, nil, err
 	}
-	if base != "" {
-		builtin, err := compileBuiltin(ctx, base)
-		if err != nil {
-			return nil, nil, interchangeCompilerError(err)
-		}
-		if identity.Scheme != "" && identity.Scheme != builtin.Scheme {
-			return nil, nil, fmt.Errorf("--base %q conflicts with DTCG scheme %q", base, identity.Scheme)
-		}
-		identity.Scheme = builtin.Scheme
-		if identity.Contrast == "" {
-			identity.Contrast = builtin.Contrast
-		}
-	}
-	if identity.Scheme == "" {
-		return nil, nil, fmt.Errorf("pass --base for a DTCG document without an Omniview scheme")
-	}
-	group, ok := root["color"].(map[string]any)
-	if !ok {
-		return nil, nil, fmt.Errorf("DTCG requires a top-level color group")
-	}
-	colors := make(map[string]string)
-	var issues []interchangeIssue
-	for _, role := range slices.Sorted(maps.Keys(group)) {
-		if strings.HasPrefix(role, "$") && role != "$root" {
-			continue
-		}
-		path := "/color/" + pointerEscape.Replace(role)
-		if !theme.IsColorRole(role) {
-			issues = append(issues, interchangeIssue{path, "unmapped", "not a canonical Omniview color role"})
-			continue
-		}
-		color, err := resolveDTCGColor(root, []string{"color", role})
-		if err != nil {
-			return nil, issues, fmt.Errorf("%s: %w", path, err)
-		}
-		colors[role] = color
-	}
-	if len(colors) == 0 {
-		return nil, issues, fmt.Errorf("the color group contains no Omniview color roles")
+	colors, issues, err := readDTCGColors(root)
+	if err != nil {
+		return nil, issues, err
 	}
 	encoded, err := encodeInterchange(newImportFamily(file, identity, id, base, colors))
 	if err == nil {
@@ -117,6 +83,58 @@ func importDTCG(ctx context.Context, file string, data []byte, base, id string) 
 		_, err = theme.ParseFamily(interchangeOwner, encoded)
 	}
 	return encoded, issues, err
+}
+
+func resolveDTCGIdentity(ctx context.Context, root map[string]any, base string) (importIdentity, error) {
+	identity, err := dtcgIdentity(root)
+	if err != nil {
+		return importIdentity{}, err
+	}
+	if base != "" {
+		builtin, compileErr := compileBuiltin(ctx, base)
+		if compileErr != nil {
+			return importIdentity{}, interchangeCompilerError(compileErr)
+		}
+		if identity.Scheme != "" && identity.Scheme != builtin.Scheme {
+			return importIdentity{}, fmt.Errorf("--base %q conflicts with DTCG scheme %q", base, identity.Scheme)
+		}
+		identity.Scheme = builtin.Scheme
+		if identity.Contrast == "" {
+			identity.Contrast = builtin.Contrast
+		}
+	}
+	if identity.Scheme == "" {
+		return importIdentity{}, errors.New("pass --base for a DTCG document without an Omniview scheme")
+	}
+	return identity, nil
+}
+
+func readDTCGColors(root map[string]any) (map[string]string, []interchangeIssue, error) {
+	group, ok := root[dtcgColorGroup].(map[string]any)
+	if !ok {
+		return nil, nil, errors.New("DTCG requires a top-level color group")
+	}
+	colors := make(map[string]string)
+	var issues []interchangeIssue
+	for _, role := range slices.Sorted(maps.Keys(group)) {
+		if strings.HasPrefix(role, "$") && role != "$root" {
+			continue
+		}
+		if !theme.IsColorRole(role) {
+			path := jsonPointer("", dtcgColorGroup, role)
+			issues = append(issues, interchangeIssue{path, issueUnmapped, "not a canonical Omniview color role"})
+			continue
+		}
+		color, err := resolveDTCGColor(root, []string{dtcgColorGroup, role})
+		if err != nil {
+			return nil, issues, fmt.Errorf("%s: %w", jsonPointer("", dtcgColorGroup, role), err)
+		}
+		colors[role] = color
+	}
+	if len(colors) == 0 {
+		return nil, issues, errors.New("the color group contains no Omniview color roles")
+	}
+	return colors, issues, nil
 }
 
 func dtcgIdentity(root map[string]any) (importIdentity, error) {
@@ -127,7 +145,7 @@ func dtcgIdentity(root map[string]any) (importIdentity, error) {
 	}
 	extensions, ok := raw.(map[string]any)
 	if !ok {
-		return identity, fmt.Errorf("DTCG $extensions must be an object")
+		return identity, errors.New("DTCG $extensions must be an object")
 	}
 	raw, present = extensions[dtcgThemeExtension]
 	if !present {
@@ -160,26 +178,18 @@ func resolveDTCGColor(root map[string]any, path []string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if typ != "" && typ != "color" {
+		if typ != "" && typ != dtcgColorType {
 			return "", fmt.Errorf("token type %q is not color", typ)
 		}
-		value, hasValue := token["$value"]
-		var next []string
-		if ref, hasRef := token["$ref"]; hasRef {
-			if hasValue {
-				return "", fmt.Errorf("a color token cannot specify both $ref and $value")
-			}
-			next, err = dtcgPointerPath(ref)
-			if err != nil {
-				return "", err
-			}
-		} else if alias, ok := value.(string); ok && strings.HasPrefix(alias, "{") && strings.HasSuffix(alias, "}") {
-			next = strings.Split(alias[1:len(alias)-1], ".")
-		} else {
+		next, err := dtcgColorReference(token)
+		if err != nil {
+			return "", err
+		}
+		if next == nil {
 			if typ == "" {
-				return "", fmt.Errorf("missing DTCG color type")
+				return "", errors.New("missing DTCG color type")
 			}
-			return importDTCGColor(value)
+			return importDTCGColor(token["$value"])
 		}
 		if seen == nil {
 			seen = make(map[string]bool)
@@ -192,6 +202,20 @@ func resolveDTCGColor(root map[string]any, path []string) (string, error) {
 		path = next
 	}
 	return "", fmt.Errorf("DTCG color reference chain exceeds %d tokens", maxDTCGReferences)
+}
+
+func dtcgColorReference(token map[string]any) ([]string, error) {
+	value, hasValue := token["$value"]
+	if ref, hasRef := token["$ref"]; hasRef {
+		if hasValue {
+			return nil, errors.New("a color token cannot specify both $ref and $value")
+		}
+		return dtcgPointerPath(ref)
+	}
+	if alias, ok := value.(string); ok && strings.HasPrefix(alias, "{") && strings.HasSuffix(alias, "}") {
+		return strings.Split(alias[1:len(alias)-1], "."), nil
+	}
+	return nil, nil
 }
 
 func dtcgLookup(root map[string]any, path []string) (map[string]any, string, error) {
@@ -226,7 +250,7 @@ func dtcgLookup(root map[string]any, path []string) (map[string]any, string, err
 func dtcgPointerPath(value any) ([]string, error) {
 	ref, ok := value.(string)
 	if !ok || !strings.HasPrefix(ref, "#/") {
-		return nil, fmt.Errorf("DTCG $ref must be a local pointer to a token's $value")
+		return nil, errors.New("DTCG $ref must be a local pointer to a token's $value")
 	}
 	fragment, err := url.PathUnescape(ref[2:])
 	if err != nil {
@@ -238,39 +262,59 @@ func dtcgPointerPath(value any) ([]string, error) {
 	}
 	path = path[:len(path)-1]
 	for i, segment := range path {
-		for at := range len(segment) {
-			if segment[at] == '~' && (at+1 == len(segment) || segment[at+1] != '0' && segment[at+1] != '1') {
-				return nil, fmt.Errorf("invalid JSON Pointer escape in DTCG $ref %q", ref)
-			}
+		decoded, valid := unescapePointerSegment(segment)
+		if !valid {
+			return nil, fmt.Errorf("invalid JSON Pointer escape in DTCG $ref %q", ref)
 		}
-		path[i] = pointerUnescape.Replace(segment)
+		path[i] = decoded
 	}
 	return path, nil
 }
 
-func dtcgReferenceKey(path []string) string {
-	var key strings.Builder
-	key.WriteByte('#')
-	for _, part := range path {
-		key.WriteByte('/')
-		key.WriteString(pointerEscape.Replace(part))
+func unescapePointerSegment(segment string) (string, bool) {
+	at := strings.IndexByte(segment, '~')
+	if at < 0 {
+		return segment, true
 	}
-	return key.String()
+	var decoded strings.Builder
+	decoded.Grow(len(segment) - 1)
+	for at >= 0 {
+		decoded.WriteString(segment[:at])
+		if at+1 == len(segment) {
+			return "", false
+		}
+		switch segment[at+1] {
+		case '0':
+			decoded.WriteByte('~')
+		case '1':
+			decoded.WriteByte('/')
+		default:
+			return "", false
+		}
+		segment = segment[at+len("~0"):]
+		at = strings.IndexByte(segment, '~')
+	}
+	decoded.WriteString(segment)
+	return decoded.String(), true
+}
+
+func dtcgReferenceKey(path []string) string {
+	return jsonPointer("#", path...)
 }
 
 func importDTCGColor(value any) (string, error) {
-	obj, ok := value.(map[string]any)
-	if !ok {
-		return "", fmt.Errorf("$value must be a DTCG 2025.10 color object or reference")
+	obj, object := value.(map[string]any)
+	if !object {
+		return "", errors.New("$value must be a DTCG 2025.10 color object or reference")
 	}
 	if obj["colorSpace"] != "srgb" {
-		return "", fmt.Errorf("only the DTCG srgb color space maps to Omniview colors")
+		return "", errors.New("only the DTCG srgb color space maps to Omniview colors")
 	}
-	components, ok := obj["components"].([]any)
-	if !ok || len(components) != 3 {
-		return "", fmt.Errorf("DTCG srgb colors need exactly three components")
+	components, array := obj["components"].([]any)
+	if !array || len(components) != rgbChannels {
+		return "", errors.New("DTCG srgb colors need exactly three components")
 	}
-	var rgb [3]byte
+	var rgb [rgbChannels]byte
 	for i, component := range components {
 		b, ok := dtcgColorByte(component)
 		if !ok {
@@ -281,12 +325,12 @@ func importDTCGColor(value any) (string, error) {
 	color := fmt.Sprintf("#%02X%02X%02X", rgb[0], rgb[1], rgb[2])
 	if rawHex, present := obj["hex"]; present {
 		text, ok := rawHex.(string)
-		var fallback [3]byte
-		if !ok || len(text) != 7 || text[0] != '#' {
-			return "", fmt.Errorf("DTCG hex fallback must be a 6-digit hex color")
+		var fallback [rgbChannels]byte
+		if !ok || len(text) != hexRGBLen || text[0] != '#' {
+			return "", errors.New("DTCG hex fallback must be a 6-digit hex color")
 		}
 		if _, err := hex.Decode(fallback[:], []byte(text[1:])); err != nil {
-			return "", fmt.Errorf("DTCG hex fallback must be a 6-digit hex color")
+			return "", errors.New("DTCG hex fallback must be a 6-digit hex color")
 		}
 		if fallback == rgb {
 			color = text
@@ -295,7 +339,7 @@ func importDTCGColor(value any) (string, error) {
 	if rawAlpha, present := obj["alpha"]; present {
 		alpha, ok := dtcgColorByte(rawAlpha)
 		if !ok {
-			return "", fmt.Errorf("DTCG alpha must be a number in [0, 1]")
+			return "", errors.New("DTCG alpha must be a number in [0, 1]")
 		}
 		color += fmt.Sprintf("%02X", alpha)
 	}
@@ -307,5 +351,5 @@ func dtcgColorByte(value any) (byte, bool) {
 	if !ok || n < 0 || n > 1 {
 		return 0, false
 	}
-	return byte(math.Round(n * 255)), true
+	return byte(math.Round(n * colorByteMax)), true
 }

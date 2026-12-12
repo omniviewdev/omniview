@@ -26,13 +26,14 @@ function mixTint(hue: string, surface: string, percent: number): string {
   for (let at = 1; at <= 5; at += 2) {
     color += hexByte((h * byte(hue, at) + s * byte(surface, at)) / total);
   }
+
   return total === 25500 ? color : color + hexByte(total / 100);
 }
 
 /** Fill derived paint in place. Rules are already in dependency order. */
 export function fillDerivedColors(
   resolved: Partial<Colors>,
-  derivations: readonly ColorDerivation<ColorRole>[],
+  derivations: ReadonlyArray<ColorDerivation<ColorRole>>,
   baseId: string,
   explicit: Readonly<Partial<Colors>> = resolved,
   base?: Readonly<Colors>,
@@ -51,10 +52,12 @@ export function fillDerivedColors(
 
     const value = colors[source];
     // Retain the base swatch unless a dependency changed.
-    if (base !== undefined && value === base[source] && (operation !== 'tint' || !islandChanged)) {
+    if (value === base?.[source] && (operation !== 'tint' || !islandChanged)) {
       continue;
     }
+
     colors[target] = operation === 'tint' ? mixTint(value, island, percent) : value;
   }
+
   return colors;
 }

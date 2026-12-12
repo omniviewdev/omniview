@@ -11,8 +11,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/omniviewdev/omniview/internal/themeauthor/cli"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/internal/themeauthor/cli"
 )
 
 func TestThemeLintFindsContrastErrorAndAcceptsThemePack(t *testing.T) {

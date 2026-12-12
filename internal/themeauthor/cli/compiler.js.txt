@@ -195,9 +195,9 @@ var OmniviewThemeLint = (function(exports) {
 	// src/generated/themePalettes.ts
 	var THEME_PALETTES = [
 		{
-			"id": "void",
-			"scheme": "dark",
-			"colors": {
+			id: "void",
+			scheme: "dark",
+			colors: {
 				"bg-window": "#26282C",
 				"bg-island": "#191A1C",
 				"bg-editor": "#191A1C",
@@ -342,9 +342,9 @@ var OmniviewThemeLint = (function(exports) {
 			}
 		},
 		{
-			"id": "dark",
-			"scheme": "dark",
-			"colors": {
+			id: "dark",
+			scheme: "dark",
+			colors: {
 				"bg-window": "#2B2D30",
 				"bg-island": "#1E1F22",
 				"bg-editor": "#1E1F22",
@@ -489,9 +489,9 @@ var OmniviewThemeLint = (function(exports) {
 			}
 		},
 		{
-			"id": "light",
-			"scheme": "light",
-			"colors": {
+			id: "light",
+			scheme: "light",
+			colors: {
 				"bg-window": "#EDEEF0",
 				"bg-island": "#FFFFFF",
 				"bg-editor": "#FFFFFF",
@@ -636,9 +636,9 @@ var OmniviewThemeLint = (function(exports) {
 			}
 		},
 		{
-			"id": "obsidian",
-			"scheme": "dark",
-			"colors": {
+			id: "obsidian",
+			scheme: "dark",
+			colors: {
 				"bg-window": "#161618",
 				"bg-island": "#0F0F10",
 				"bg-editor": "#0F0F10",
@@ -783,9 +783,9 @@ var OmniviewThemeLint = (function(exports) {
 			}
 		},
 		{
-			"id": "carbon",
-			"scheme": "dark",
-			"colors": {
+			id: "carbon",
+			scheme: "dark",
+			colors: {
 				"bg-window": "#262A31",
 				"bg-island": "#1C1F24",
 				"bg-editor": "#1C1F24",
@@ -930,9 +930,9 @@ var OmniviewThemeLint = (function(exports) {
 			}
 		},
 		{
-			"id": "solarized-dark",
-			"scheme": "dark",
-			"colors": {
+			id: "solarized-dark",
+			scheme: "dark",
+			colors: {
 				"bg-window": "#073642",
 				"bg-island": "#002B36",
 				"bg-editor": "#002B36",
@@ -1077,9 +1077,9 @@ var OmniviewThemeLint = (function(exports) {
 			}
 		},
 		{
-			"id": "solarized-light",
-			"scheme": "light",
-			"colors": {
+			id: "solarized-light",
+			scheme: "light",
+			colors: {
 				"bg-window": "#EEE8D5",
 				"bg-island": "#FDF6E3",
 				"bg-editor": "#FDF6E3",
@@ -1224,9 +1224,9 @@ var OmniviewThemeLint = (function(exports) {
 			}
 		},
 		{
-			"id": "high-contrast-dark",
-			"scheme": "dark",
-			"colors": {
+			id: "high-contrast-dark",
+			scheme: "dark",
+			colors: {
 				"bg-window": "#000000",
 				"bg-island": "#000000",
 				"bg-editor": "#000000",
@@ -1371,9 +1371,9 @@ var OmniviewThemeLint = (function(exports) {
 			}
 		},
 		{
-			"id": "high-contrast-light",
-			"scheme": "light",
-			"colors": {
+			id: "high-contrast-light",
+			scheme: "light",
+			colors: {
 				"bg-window": "#FFFFFF",
 				"bg-island": "#FFFFFF",
 				"bg-editor": "#FFFFFF",
@@ -1609,258 +1609,6 @@ var OmniviewThemeLint = (function(exports) {
 		["diff-removed-bg", "error-bg"],
 		["diff-added-fg", "success-fg"],
 		["diff-removed-fg", "error-fg"]
-	];
-	// src/theme/pluginColor.ts
-	var hex = /^#[a-fA-F0-9]{6}(?:[a-fA-F0-9]{2})?$/;
-	function isThemeColor(value) {
-		return typeof value === "string" && hex.test(value) && value === value.trim();
-	}
-	// tokens/contrast.ts
-	function parseColor(hex) {
-		if (!isThemeColor(hex)) throw new TypeError("Expected an sRGB hex color (#RRGGBB or #RRGGBBAA).");
-		const bytes = Number.parseInt(hex.slice(1), 16);
-		const hasAlpha = hex.length === 9;
-		const rgb = hasAlpha ? bytes >>> 8 : bytes;
-		return {
-			r: (rgb >>> 16) / 255,
-			g: (rgb >>> 8 & 255) / 255,
-			b: (rgb & 255) / 255,
-			alpha: hasAlpha ? (bytes & 255) / 255 : 1
-		};
-	}
-	/** Paint in encoded sRGB, without rounding channels, before converting to linear light. */
-	function paint(color, backdrop) {
-		const { alpha } = color;
-		if (alpha === 1) return color;
-		if (backdrop === void 0 || alpha === 0) return backdrop;
-		const through = 1 - alpha;
-		return {
-			r: color.r * alpha + backdrop.r * through,
-			g: color.g * alpha + backdrop.g * through,
-			b: color.b * alpha + backdrop.b * through
-		};
-	}
-	function resolveBackdrop(layers, colorFor) {
-		if (!layers) return void 0;
-		let r = 0, g = 0, b = 0;
-		let through = 1;
-		for (const role of layers) {
-			const color = colorFor(role);
-			if (color.alpha === 0) continue;
-			if (color.alpha === 1 && through === 1) return color;
-			const share = through * color.alpha;
-			r += color.r * share;
-			g += color.g * share;
-			b += color.b * share;
-			if (color.alpha === 1) return {
-				r,
-				g,
-				b
-			};
-			through *= 1 - color.alpha;
-		}
-	}
-	function linear(channel) {
-		return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
-	}
-	function luminance(color) {
-		return .2126 * linear(color.r) + .7152 * linear(color.g) + .0722 * linear(color.b);
-	}
-	function labAxis(value) {
-		return value > 216 / 24389 ? Math.cbrt(value) : (24389 / 27 * value + 16) / 116;
-	}
-	function lab(color, simulation) {
-		let r = linear(color.r), g = linear(color.g), b = linear(color.b);
-		if (simulation) {
-			const [x, y, z] = SIMULATIONS[simulation];
-			const channel = ([a, c, d]) => Math.max(0, Math.min(1, a * r + c * g + d * b));
-			[r, g, b] = [
-				channel(x),
-				channel(y),
-				channel(z)
-			];
-		}
-		const x = labAxis((.4124564 * r + .3575761 * g + .1804375 * b) / .95047);
-		const y = labAxis(.2126729 * r + .7151522 * g + .072175 * b);
-		const z = labAxis((.0193339 * r + .119192 * g + .9503041 * b) / 1.08883);
-		return [
-			116 * y - 16,
-			500 * (x - y),
-			200 * (y - z)
-		];
-	}
-	var SIMULATIONS = {
-		protanopia: [
-			[
-				.152286,
-				1.052583,
-				-.204868
-			],
-			[
-				.114503,
-				.786281,
-				.099216
-			],
-			[
-				-.003882,
-				-.048116,
-				1.051998
-			]
-		],
-		deuteranopia: [
-			[
-				.367322,
-				.860646,
-				-.227968
-			],
-			[
-				.280085,
-				.672501,
-				.047413
-			],
-			[
-				-.01182,
-				.04294,
-				.968881
-			]
-		],
-		tritanopia: [
-			[
-				1.255528,
-				-.076749,
-				-.178779
-			],
-			[
-				-.078411,
-				.930809,
-				.147602
-			],
-			[
-				.004733,
-				.691367,
-				.3039
-			]
-		]
-	};
-	var colorVisions = Object.keys(SIMULATIONS);
-	function measure(kind, foreground, background, simulation) {
-		if (kind === "ratio") {
-			const a = luminance(foreground), b = luminance(background);
-			return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
-		}
-		const [l1, a1, b1] = lab(foreground, simulation);
-		const [l2, a2, b2] = lab(background, simulation);
-		return Math.hypot(l1 - l2, a1 - a2, b1 - b2);
-	}
-	function needsBackdrop(kind, foreground, background) {
-		return background.alpha < 1 || kind === "distance" && foreground.alpha < 1;
-	}
-	function measurePair(pair, colorFor, simulation, inspect) {
-		const foreground = colorFor(pair.foreground), background = colorFor(pair.background);
-		const backdrop = needsBackdrop(pair.kind, foreground, background) ? resolveBackdrop(pair.backdrop, colorFor) : void 0;
-		const paintedBackground = paint(background, backdrop);
-		if (!paintedBackground) return void 0;
-		let beneathForeground = paintedBackground;
-		if (pair.kind === "distance") beneathForeground = backdrop;
-		else if (foreground.alpha < 1 && pair.foregroundBackdrop !== void 0) beneathForeground = resolveBackdrop(pair.foregroundBackdrop, colorFor);
-		const paintedForeground = paint(foreground, beneathForeground);
-		if (!paintedForeground) return void 0;
-		inspect?.(paintedForeground, paintedBackground);
-		return measure(pair.kind, paintedForeground, paintedBackground, simulation);
-	}
-	function paintsPair(pair, scheme, mode) {
-		return pair.excludeScheme !== scheme && (pair.onlyContrast === void 0 || pair.onlyContrast === mode);
-	}
-	function finding(pair, level, measured, min, message) {
-		const { id, kind, foreground, background, backdrop, foregroundBackdrop } = pair;
-		return {
-			id,
-			kind,
-			foreground,
-			background,
-			...backdrop && { backdrop },
-			...foregroundBackdrop && { foregroundBackdrop },
-			level,
-			measured,
-			min,
-			message
-		};
-	}
-	/** Advisory simulated separation; the underlying contrast audit owns unmeasurable paint errors. */
-	function checkColorVision(theme, pairs) {
-		const findings = [];
-		const paints = /* @__PURE__ */ new Map();
-		const colorFor = (role) => {
-			let paint = paints.get(role);
-			if (!paint) {
-				paint = parseColor(theme.colors[role]);
-				paints.set(role, paint);
-			}
-			return paint;
-		};
-		const mode = theme.contrast ?? "normal";
-		for (const pair of pairs) {
-			if (pair.kind !== "distance" || !paintsPair(pair, theme.scheme, mode)) continue;
-			const policy = pair[mode];
-			if (policy.level === "info") continue;
-			for (const simulation of colorVisions) {
-				const measured = measurePair(pair, colorFor, simulation);
-				if (measured !== void 0 && measured < policy.min) findings.push({
-					...finding(pair, "warning", measured, policy.min, `${simulation}: simulated CIE76 ΔE ${measured} is below ${policy.min}.`),
-					id: `${pair.id}@${simulation}`
-				});
-			}
-		}
-		return findings;
-	}
-	/** Report unmet policies and exemptions for a resolved palette. Unmeasurable paint stacks are errors. */
-	function checkContrast(theme, pairs) {
-		const ids = /* @__PURE__ */ new Set();
-		const literals = /* @__PURE__ */ new Map();
-		const colorFor = (role) => {
-			const hex = theme.colors[role];
-			const cached = literals.get(hex);
-			if (cached) return cached;
-			const color = parseColor(hex);
-			literals.set(hex, color);
-			return color;
-		};
-		const mode = theme.contrast ?? "normal";
-		const findings = [];
-		for (const pair of pairs) {
-			if (ids.has(pair.id)) throw new Error(`Duplicate contrast pair ID: ${pair.id}`);
-			ids.add(pair.id);
-			if (!paintsPair(pair, theme.scheme, mode)) continue;
-			const policy = pair[mode];
-			if (policy.level === "info") {
-				findings.push(finding(pair, "info", null, null, "Exempt from contrast requirements."));
-				continue;
-			}
-			const measured = measurePair(pair, colorFor);
-			if (measured === void 0) findings.push(finding(pair, "error", null, policy.min, "Contrast measurement requires an opaque backdrop."));
-			else if (measured < policy.min) {
-				const unit = pair.kind === "ratio" ? ":1" : "";
-				const metric = pair.kind === "ratio" ? "Contrast ratio" : "CIE76 ΔE";
-				findings.push(finding(pair, policy.level, measured, policy.min, `${metric} ${measured}${unit} is below ${policy.min}${unit}.`));
-			}
-		}
-		return findings;
-	}
-	// src/theme/dataColor.ts
-	/**
-	* The data palette: the seven hues that mark data (a folder, an avatar, a swatch). They are not the brand hues of a provider's tile
-	* (`KindTileTone`) and not the roles of a state (`Status`, `Chip`). Each hue is a `data-*` role that every theme defines.
-	* Each also has a tint role (`tint-blue`, `tint-green`, ...): the hue mixed over `bg-island` (24%; less in the two Solarized
-	* themes, so that the foreground reads at 4.5:1 on every tint). A hue never carries a meaning alone; the name beside it does.
-	*/
-	var DATA_COLORS = [
-		"blue",
-		"green",
-		"amber",
-		"red",
-		"purple",
-		"cyan",
-		"gray"
 	];
 	// tokens/manifest.ts
 	var { chart: legacyChartRoles, ...coreColorRoleGroups } = {
@@ -2115,6 +1863,258 @@ var OmniviewThemeLint = (function(exports) {
 		]),
 		...Object.values(dependentSources).flatMap(copyRules)
 	];
+	// src/theme/pluginColor.ts
+	var hex = /^#[a-fA-F0-9]{6}(?:[a-fA-F0-9]{2})?$/;
+	function isThemeColor(value) {
+		return typeof value === "string" && hex.test(value) && value === value.trim();
+	}
+	// tokens/contrast.ts
+	function parseColor(hex) {
+		if (!isThemeColor(hex)) throw new TypeError("Expected an sRGB hex color (#RRGGBB or #RRGGBBAA).");
+		const bytes = Number.parseInt(hex.slice(1), 16);
+		const hasAlpha = hex.length === 9;
+		const rgb = hasAlpha ? bytes >>> 8 : bytes;
+		return {
+			r: (rgb >>> 16) / 255,
+			g: (rgb >>> 8 & 255) / 255,
+			b: (rgb & 255) / 255,
+			alpha: hasAlpha ? (bytes & 255) / 255 : 1
+		};
+	}
+	/** Paint in encoded sRGB, without rounding channels, before converting to linear light. */
+	function paint(color, backdrop) {
+		const { alpha } = color;
+		if (alpha === 1) return color;
+		if (backdrop === void 0 || alpha === 0) return backdrop;
+		const through = 1 - alpha;
+		return {
+			r: color.r * alpha + backdrop.r * through,
+			g: color.g * alpha + backdrop.g * through,
+			b: color.b * alpha + backdrop.b * through
+		};
+	}
+	function resolveBackdrop(layers, colorFor) {
+		if (!layers) return;
+		let r = 0, g = 0, b = 0;
+		let through = 1;
+		for (const role of layers) {
+			const color = colorFor(role);
+			if (color.alpha === 0) continue;
+			if (color.alpha === 1 && through === 1) return color;
+			const share = through * color.alpha;
+			r += color.r * share;
+			g += color.g * share;
+			b += color.b * share;
+			if (color.alpha === 1) return {
+				r,
+				g,
+				b
+			};
+			through *= 1 - color.alpha;
+		}
+	}
+	function linear(channel) {
+		return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+	}
+	function luminance(color) {
+		return .2126 * linear(color.r) + .7152 * linear(color.g) + .0722 * linear(color.b);
+	}
+	function labAxis(value) {
+		return value > 216 / 24389 ? Math.cbrt(value) : (24389 / 27 * value + 16) / 116;
+	}
+	function lab(color, simulation) {
+		let r = linear(color.r), g = linear(color.g), b = linear(color.b);
+		if (simulation) {
+			const [x, y, z] = SIMULATIONS[simulation];
+			const channel = ([a, c, d]) => Math.max(0, Math.min(1, a * r + c * g + d * b));
+			[r, g, b] = [
+				channel(x),
+				channel(y),
+				channel(z)
+			];
+		}
+		const x = labAxis((.4124564 * r + .3575761 * g + .1804375 * b) / .95047);
+		const y = labAxis(.2126729 * r + .7151522 * g + .072175 * b);
+		const z = labAxis((.0193339 * r + .119192 * g + .9503041 * b) / 1.08883);
+		return [
+			116 * y - 16,
+			500 * (x - y),
+			200 * (y - z)
+		];
+	}
+	var SIMULATIONS = {
+		protanopia: [
+			[
+				.152286,
+				1.052583,
+				-.204868
+			],
+			[
+				.114503,
+				.786281,
+				.099216
+			],
+			[
+				-.003882,
+				-.048116,
+				1.051998
+			]
+		],
+		deuteranopia: [
+			[
+				.367322,
+				.860646,
+				-.227968
+			],
+			[
+				.280085,
+				.672501,
+				.047413
+			],
+			[
+				-.01182,
+				.04294,
+				.968881
+			]
+		],
+		tritanopia: [
+			[
+				1.255528,
+				-.076749,
+				-.178779
+			],
+			[
+				-.078411,
+				.930809,
+				.147602
+			],
+			[
+				.004733,
+				.691367,
+				.3039
+			]
+		]
+	};
+	var colorVisions = Object.keys(SIMULATIONS);
+	function measure(kind, foreground, background, simulation) {
+		if (kind === "ratio") {
+			const a = luminance(foreground), b = luminance(background);
+			return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+		}
+		const [l1, a1, b1] = lab(foreground, simulation);
+		const [l2, a2, b2] = lab(background, simulation);
+		return Math.hypot(l1 - l2, a1 - a2, b1 - b2);
+	}
+	function needsBackdrop(kind, foreground, background) {
+		return background.alpha < 1 || kind === "distance" && foreground.alpha < 1;
+	}
+	function measurePair(pair, colorFor, simulation, inspect) {
+		const foreground = colorFor(pair.foreground), background = colorFor(pair.background);
+		const backdrop = needsBackdrop(pair.kind, foreground, background) ? resolveBackdrop(pair.backdrop, colorFor) : void 0;
+		const paintedBackground = paint(background, backdrop);
+		if (!paintedBackground) return;
+		let beneathForeground = paintedBackground;
+		if (pair.kind === "distance") beneathForeground = backdrop;
+		else if (foreground.alpha < 1 && pair.foregroundBackdrop !== void 0) beneathForeground = resolveBackdrop(pair.foregroundBackdrop, colorFor);
+		const paintedForeground = paint(foreground, beneathForeground);
+		if (!paintedForeground) return;
+		inspect?.(paintedForeground, paintedBackground);
+		return measure(pair.kind, paintedForeground, paintedBackground, simulation);
+	}
+	function paintsPair(pair, scheme, mode) {
+		return pair.excludeScheme !== scheme && (pair.onlyContrast === void 0 || pair.onlyContrast === mode);
+	}
+	function finding(pair, level, measured, min, message) {
+		const { id, kind, foreground, background, backdrop, foregroundBackdrop } = pair;
+		return {
+			id,
+			kind,
+			foreground,
+			background,
+			...backdrop && { backdrop },
+			...foregroundBackdrop && { foregroundBackdrop },
+			level,
+			measured,
+			min,
+			message
+		};
+	}
+	/** Advisory simulated separation; the underlying contrast audit owns unmeasurable paint errors. */
+	function checkColorVision(theme, pairs) {
+		const findings = [];
+		const paints = /* @__PURE__ */ new Map();
+		const colorFor = (role) => {
+			let paint = paints.get(role);
+			if (!paint) {
+				paint = parseColor(theme.colors[role]);
+				paints.set(role, paint);
+			}
+			return paint;
+		};
+		const mode = theme.contrast ?? "normal";
+		for (const pair of pairs) {
+			if (pair.kind !== "distance" || !paintsPair(pair, theme.scheme, mode)) continue;
+			const policy = pair[mode];
+			if (policy.level === "info") continue;
+			for (const simulation of colorVisions) {
+				const measured = measurePair(pair, colorFor, simulation);
+				if (measured !== void 0 && measured < policy.min) findings.push({
+					...finding(pair, "warning", measured, policy.min, `${simulation}: simulated CIE76 ΔE ${measured} is below ${policy.min}.`),
+					id: `${pair.id}@${simulation}`
+				});
+			}
+		}
+		return findings;
+	}
+	/** Report unmet policies and exemptions for a resolved palette. Unmeasurable paint stacks are errors. */
+	function checkContrast(theme, pairs) {
+		const ids = /* @__PURE__ */ new Set();
+		const literals = /* @__PURE__ */ new Map();
+		const colorFor = (role) => {
+			const hex = theme.colors[role];
+			const cached = literals.get(hex);
+			if (cached) return cached;
+			const color = parseColor(hex);
+			literals.set(hex, color);
+			return color;
+		};
+		const mode = theme.contrast ?? "normal";
+		const findings = [];
+		for (const pair of pairs) {
+			if (ids.has(pair.id)) throw new Error(`Duplicate contrast pair ID: ${pair.id}`);
+			ids.add(pair.id);
+			if (!paintsPair(pair, theme.scheme, mode)) continue;
+			const policy = pair[mode];
+			if (policy.level === "info") {
+				findings.push(finding(pair, "info", null, null, "Exempt from contrast requirements."));
+				continue;
+			}
+			const measured = measurePair(pair, colorFor);
+			if (measured === void 0) findings.push(finding(pair, "error", null, policy.min, "Contrast measurement requires an opaque backdrop."));
+			else if (measured < policy.min) {
+				const unit = pair.kind === "ratio" ? ":1" : "";
+				const metric = pair.kind === "ratio" ? "Contrast ratio" : "CIE76 ΔE";
+				findings.push(finding(pair, policy.level, measured, policy.min, `${metric} ${measured}${unit} is below ${policy.min}${unit}.`));
+			}
+		}
+		return findings;
+	}
+	// src/theme/dataColor.ts
+	/**
+	* The data palette: the seven hues that mark data (a folder, an avatar, a swatch). They are not the brand hues of a provider's tile
+	* (`KindTileTone`) and not the roles of a state (`Status`, `Chip`). Each hue is a `data-*` role that every theme defines.
+	* Each also has a tint role (`tint-blue`, `tint-green`, ...): the hue mixed over `bg-island` (24%; less in the two Solarized
+	* themes, so that the foreground reads at 4.5:1 on every tint). A hue never carries a meaning alone; the name beside it does.
+	*/
+	var DATA_COLORS = [
+		"blue",
+		"green",
+		"amber",
+		"red",
+		"purple",
+		"cyan",
+		"gray"
+	];
 	// tokens/contrastPairs.ts
 	var error = (min) => ({
 		level: "error",
@@ -2208,6 +2208,12 @@ var OmniviewThemeLint = (function(exports) {
 	var diffFills = [["diff-added-fg", "diff-added-bg"], ["diff-removed-fg", "diff-removed-bg"]];
 	var statusInks = COLOR_ROLE_GROUPS.status.filter((role) => !role.endsWith("-tint"));
 	var dataInks = DATA_COLORS.map((hue) => `data-${hue}`);
+	var dataSeparations = [];
+	var priorInk;
+	for (const ink of dataInks) {
+		if (priorInk !== void 0) dataSeparations.push(dataDistance(priorInk, ink, overIsland));
+		priorInk = ink;
+	}
 	var allStatusDistances = (inks) => inks.flatMap((foreground, i) => inks.slice(i + 1).map((background) => statusDistance(foreground, background, overIsland)));
 	var groups = {
 		"body-text": [
@@ -2306,7 +2312,7 @@ var OmniviewThemeLint = (function(exports) {
 			...ink === "ansi-black" ? { excludeScheme: "dark" } : ink === "ansi-white" ? { excludeScheme: "light" } : {}
 		}))],
 		syntax: COLOR_ROLE_GROUPS.syntax.map((ink) => syntax(ink, "bg-editor", overWindow)),
-		"data-separation": dataInks.slice(1).map((ink, i) => dataDistance(dataInks[i], ink, overIsland)),
+		"data-separation": dataSeparations,
 		"status-separation": [...allStatusDistances(statusInks), ...allStatusDistances(severityFills.map(([ink]) => ink))]
 	};
 	/** Reviewed pair inventory for kit components and host terminal paint on opaque surfaces. */
@@ -2348,7 +2354,7 @@ var OmniviewThemeLint = (function(exports) {
 		for (const [target, source, operation] of derivations) {
 			if (explicit[target] !== void 0) continue;
 			const value = colors[source];
-			if (base !== void 0 && value === base[source] && (operation !== "tint" || !islandChanged)) continue;
+			if (value === base?.[source] && (operation !== "tint" || !islandChanged)) continue;
 			colors[target] = operation === "tint" ? mixTint(value, island, percent) : value;
 		}
 		return colors;
@@ -2416,7 +2422,7 @@ var OmniviewThemeLint = (function(exports) {
 	var idPattern = /^(?:plugin:((?:[A-Za-z0-9._~-]|%[0-9A-F]{2})+)\/|(user:))[a-z][a-z0-9-]{0,63}\/[a-z][a-z0-9-]{0,63}$/;
 	/** Encode a plugin ID exactly as the host does for its owner-qualified theme IDs. */
 	function encodeOwner(owner) {
-		if (!owner) return void 0;
+		if (!owner) return;
 		try {
 			return encodeURIComponent(owner).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
 		} catch (error) {
@@ -2429,9 +2435,9 @@ var OmniviewThemeLint = (function(exports) {
 		const segment = encodeOwner(owner);
 		return segment === void 0 ? void 0 : `plugin:${segment}/`;
 	}
-	/** The canonical encoded plugin owner segment, or the reserved `user:` namespace. */
+	/** The canonical encoded plugin owner segment, or the reserved `user:` owner. */
 	function themeVariantOwner(id) {
-		if (id.length > 256 || id !== id.trim()) return void 0;
+		if (id.length > 256 || id !== id.trim()) return;
 		const match = idPattern.exec(id);
 		const plugin = match?.[1];
 		if (!plugin?.includes("%")) return plugin ?? match?.[2];
@@ -2489,7 +2495,7 @@ var OmniviewThemeLint = (function(exports) {
 		const prior = builtinDefinitions.get(id);
 		if (prior) return prior;
 		const palette = THEME_PALETTES.find((theme) => theme.id === id);
-		if (!palette) return void 0;
+		if (!palette) return;
 		const roles = {};
 		for (const role of COLOR_ROLES$1) roles[role] = derivedRole(role) ?? {
 			kind: "inherited",
@@ -2517,9 +2523,10 @@ var OmniviewThemeLint = (function(exports) {
 	}
 	/** Compile one original family variant without the DOM. Validate the file structure against the family schema first. */
 	function compileThemeVariant(family, variantId, context) {
-		if (family.schema !== "omniview.theme/v1") return refused({
+		const schema = family.schema;
+		if (schema !== "omniview.theme/v1") return refused({
 			code: "schema_unsupported",
-			schema: family.schema,
+			schema,
 			message: `Expected theme schema ${THEME_FAMILY_FORMAT}.`
 		});
 		const legacy = family.contract === 2;
@@ -2528,10 +2535,10 @@ var OmniviewThemeLint = (function(exports) {
 			contract: family.contract,
 			message: `Unsupported theme contract ${family.contract}.`
 		});
-		const namespace = themeOwnerPrefix(context.owner);
-		if (namespace === void 0) return refused({
+		const ownerPrefix = themeOwnerPrefix(context.owner);
+		if (ownerPrefix === void 0) return refused({
 			code: "owner_invalid",
-			owner: String(context.owner),
+			owner: typeof context.owner === "string" ? context.owner : "",
 			message: "Theme owner must be a nonempty, valid Unicode plugin ID."
 		});
 		const owner = typeof context.owner === "string" ? {
@@ -2559,7 +2566,7 @@ var OmniviewThemeLint = (function(exports) {
 			variantId,
 			message: `Unknown variant "${variantId}".`
 		});
-		const prefix = `${namespace}${family.id}/`;
+		const prefix = `${ownerPrefix}${family.id}/`;
 		const lineage = [];
 		const schemeDefault = selected.scheme === "light" ? "light" : "void";
 		let builtin;
@@ -2780,7 +2787,7 @@ var OmniviewThemeLint = (function(exports) {
 			...author
 		};
 		const externalSource = (role) => {
-			if (!external) return void 0;
+			if (!external) return;
 			const origin = external.report.roles[role];
 			return {
 				kind: "inherited",

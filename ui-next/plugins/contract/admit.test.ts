@@ -214,7 +214,7 @@ describe('admit: plugin status refinements', () => {
     ['more than 64 declarations', Array.from({ length: 65 }, (_, index) => ({ ...refinement, id: `status-${String(index)}` }))],
     ['a sparse list', Array<unknown>(1)],
     ['a non-object declaration', [null]],
-    ['an owner outside the namespace grammar', [{ ...refinement, owner: 'acme.dev' }]],
+    ['an owner outside the plugin ID grammar', [{ ...refinement, owner: 'acme.dev' }]],
     ['an id containing an owner', [{ ...refinement, id: 'acme.status-stalled' }]],
     ['an id with a trailing line break', [{ ...refinement, id: 'status-stalled\n' }]],
     ['an id exceeding 64 characters', [{ ...refinement, id: `x${'y'.repeat(64)}` }]],

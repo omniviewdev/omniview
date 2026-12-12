@@ -5,7 +5,10 @@ import { portableThemeFamily } from './themeExport';
 
 function installedSignal() {
   const result = compileThemeVariant(signal as CompileThemeFamily, 'night', { owner: 'signal' });
-  if (!result.ok) throw new Error(JSON.stringify(result.errors));
+  if (!result.ok) {
+    throw new Error(JSON.stringify(result.errors));
+  }
+
   return result.definition;
 }
 
@@ -38,7 +41,10 @@ describe('portable user theme', () => {
       expect(variant.extends).toBeUndefined();
       const effective = compileThemeVariant(draft, variant.id, { owner: { kind: 'user' }, resolveParent });
       const installed = compileThemeVariant(portable, variant.id, { owner: 'theme-portable' });
-      if (!effective.ok || !installed.ok) throw new Error(`Variant ${variant.id} did not compile`);
+      if (!effective.ok || !installed.ok) {
+        throw new Error(`Variant ${variant.id} did not compile`);
+      }
+
       expect(installed.definition).toMatchObject({
         name: effective.definition.name,
         scheme: effective.definition.scheme,
@@ -50,6 +56,7 @@ describe('portable user theme', () => {
         pluginColors: effective.definition.pluginColors,
       });
     }
+
     expect(portable.variants[0]).toMatchObject({
       colors: { accent: '#496EDF', 'graph-edge': '#8EACC8' },
       syntaxStyle: { 'syntax-comment': 'bold italic', 'syntax-key': 'normal' },

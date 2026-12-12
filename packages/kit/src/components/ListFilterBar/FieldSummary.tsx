@@ -40,8 +40,7 @@ function sameVisual(left: FacetVisual | undefined, right: FacetVisual | undefine
 
   const { refinement: before } = left;
   const { refinement: after } = right;
-  return before === after || (before !== undefined && after !== undefined
-    && before.owner === after.owner && before.id === after.id && before.refines === after.refines
+  return before === after || (before !== undefined && before.owner === after?.owner && before.id === after.id && before.refines === after.refines
     && before.defaults?.dark === after.defaults?.dark && before.defaults?.light === after.defaults?.light);
 }
 

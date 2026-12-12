@@ -68,7 +68,7 @@ export default {
       files: ['src/generated/**/*.css'],
       rules: {
         'color-no-hex': null,
-        'function-disallowed-list': colourFunctions.filter((fn) => fn !== 'rgb'),
+        'function-disallowed-list': colourFunctions.filter((fn) => fn !== 'rgb' && fn !== 'color-mix'),
         'property-disallowed-list': null,
         'declaration-property-value-allowed-list': null,
         'no-unknown-custom-properties': null,

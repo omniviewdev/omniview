@@ -20,7 +20,7 @@ func lintCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			result, err := LintPath(cmd.Context(), pathArg(args))
 			if err != nil {
-				return fail(5, "theme_lint_failed", err.Error())
+				return fail(statusFailure, "theme_lint_failed", err.Error())
 			}
 			out := cmd.OutOrStdout()
 			if jsonOutput {
@@ -32,10 +32,10 @@ func lintCommand() *cobra.Command {
 				}
 			}
 			if err != nil {
-				return exit(5)
+				return exit(statusFailure)
 			}
 			if result.Failed() {
-				return exit(1)
+				return exit(statusInvalid)
 			}
 			return nil
 		},
@@ -62,9 +62,9 @@ func writeFindings(w io.Writer, findings []LintFinding) error {
 
 func invalidSource(cmd *cobra.Command, findings []LintFinding) error {
 	if err := writeFindings(cmd.ErrOrStderr(), findings); err != nil {
-		return exit(5)
+		return exit(statusFailure)
 	}
-	return exit(1)
+	return exit(statusInvalid)
 }
 
 func reportCommand() *cobra.Command {
@@ -75,14 +75,14 @@ func reportCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			result, err := compilePath(cmd.Context(), pathArg(args))
 			if err != nil {
-				return fail(5, "theme_report_failed", err.Error())
+				return fail(statusFailure, "theme_report_failed", err.Error())
 			}
 			if result.Failed() {
 				return invalidSource(cmd, result.Findings)
 			}
 			for _, variant := range result.Variants {
-				if err := writeOrigins(cmd.OutOrStdout(), variant); err != nil {
-					return exit(5)
+				if writeErr := writeOrigins(cmd.OutOrStdout(), variant); writeErr != nil {
+					return exit(statusFailure)
 				}
 			}
 			return nil

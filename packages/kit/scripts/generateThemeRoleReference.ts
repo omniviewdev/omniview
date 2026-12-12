@@ -47,7 +47,10 @@ ${groups}
 const target = resolve(sdk, 'docs/theme-roles.md');
 if (flag === '--check') {
   const actual = await readFile(target, 'utf8').catch((error) => {
-    if (error.code !== 'ENOENT') throw error;
+    if (error.code !== 'ENOENT') {
+      throw error;
+    }
+
     return undefined;
   });
   if (actual !== expected) {

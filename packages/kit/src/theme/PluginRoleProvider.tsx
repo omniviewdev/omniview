@@ -1,4 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { THEME_TOKEN_PREFIX } from '../generated/themePalettes';
 import { isStatusRefinement, type StatusRefinement } from '../components/Status/refinement';
 import { pluginColorDefault, pluginColorProperty } from './pluginColor';
 import { isColorRole } from './resolvedPalette';
@@ -7,13 +8,13 @@ import { tokenVar } from './tokenVar';
 /** The manifest declarations the host projects for one active plugin. */
 export type PluginRoleOwner = {
   readonly id: string;
-  readonly roles: readonly {
+  readonly roles: ReadonlyArray<{
     readonly id: string;
     readonly description?: string | undefined;
     readonly derive?: string | undefined;
     readonly refines?: string | undefined;
     readonly default?: { readonly dark?: string | undefined; readonly light?: string | undefined } | null | undefined;
-  }[];
+  }>;
 };
 
 export type PluginRoleValue = {
@@ -48,7 +49,7 @@ function resolveRole(owner: string, { id, derive, refines, default: defaults }: 
     return undefined;
   }
 
-  const base = tokenVar(`--ov-${parent}`);
+  const base = tokenVar(`${THEME_TOKEN_PREFIX}${parent}`);
   const color = `var(${property}, ${pluginColorDefault(defaults, base) ?? base})`;
   return refinement === undefined ? { color } : { color, refinement };
 }

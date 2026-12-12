@@ -49,9 +49,14 @@ async function generate(relative: string, content: string) {
   }
 }
 
-for (const [relative, content] of outputs) await generate(relative, content);
+for (const [relative, content] of outputs) {
+  await generate(relative, content);
+}
+
 // The compiler imports the generated palettes and token names, so bundle it after those are current.
-if (!stale.length) await generate('../../internal/themeauthor/cli/compiler.js.txt', await renderLintCompiler(root));
+if (!stale.length) {
+  await generate('../../internal/themeauthor/cli/compiler.js.txt', await renderLintCompiler(root));
+}
 
 if (stale.length > 0) {
   process.stderr.write(

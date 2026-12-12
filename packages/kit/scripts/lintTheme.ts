@@ -5,7 +5,7 @@ import type { ContrastFinding } from '../tokens/contrast.ts';
 
 type LintRequest = {
   readonly owner?: string;
-  readonly families?: readonly { readonly file: string; readonly family: CompileThemeFamily }[];
+  readonly families?: ReadonlyArray<{ readonly file: string; readonly family: CompileThemeFamily }>;
   readonly builtins?: readonly string[];
   readonly includeVariants?: boolean;
 };
@@ -32,28 +32,44 @@ export function compileThemeRequest({ owner, families = [], builtins = [], inclu
   const variants: CompiledVariant[] = [];
   for (const id of builtins) {
     const definition = getBuiltinDefinition(id);
-    if (definition) variants.push({ file: '', family: '', id, definition });
+    if (definition) {
+      variants.push({ file: '', family: '', id, definition });
+    }
   }
+
   for (const { file, family } of families) {
     for (const { id: variant } of family.variants) {
       const collectContrast = ({ id, level, foreground, message }: ContrastFinding) => {
         findings.push({ file, variant, severity: level, role: foreground, rule: id, message });
       };
+
       const result = compileThemeVariant(family, variant, { owner: owner ?? '' });
       if (result.ok) {
-        if (includeVariants) variants.push({ file, family: family.id, id: variant, definition: result.definition });
+        if (includeVariants) {
+          variants.push({ file, family: family.id, id: variant, definition: result.definition });
+        }
       } else {
         for (const error of result.errors) {
-          if (error.code === 'contrast_failed') collectContrast(error.finding);
-          else findings.push({
-            file, variant, severity: 'error', rule: error.code, message: error.message,
-            ...('role' in error && error.role !== undefined && { role: error.role }),
-          });
+          if (error.code === 'contrast_failed') {
+            collectContrast(error.finding);
+          } else {
+            findings.push({
+              file, variant, severity: 'error', rule: error.code, message: error.message,
+              ...('role' in error && error.role !== undefined && { role: error.role }),
+            });
+          }
         }
       }
-      for (const finding of result.report.warnings) collectContrast(finding);
-      for (const finding of result.report.info) collectContrast(finding);
+
+      for (const finding of result.report.warnings) {
+        collectContrast(finding);
+      }
+
+      for (const finding of result.report.info) {
+        collectContrast(finding);
+      }
     }
   }
+
   return { findings, variants };
 }

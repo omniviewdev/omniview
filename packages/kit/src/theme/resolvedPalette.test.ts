@@ -4,7 +4,10 @@ import { THEME_PALETTES } from '../generated/themePalettes.js';
 import { mergeResolvedPalette, type ResolvedPaletteResult } from './resolvedPalette.js';
 
 function resolved(result: ResolvedPaletteResult) {
-  if (!result.ok) throw new Error(result.errors.map(error => error.message).join('\n'));
+  if (!result.ok) {
+    throw new Error(result.errors.map(error => error.message).join('\n'));
+  }
+
   return result.colors;
 }
 

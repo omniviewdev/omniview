@@ -18,12 +18,10 @@ import { upgradeContract2Colors, type AddedThemeColors } from './upgrades.ts';
  */
 export const DEFAULT_THEME_ID = 'void';
 
-export const CONTRACT_2_THEME_DEFINITIONS: readonly (
-  Omit<ThemeDefinition, 'colors'> & {
-    readonly colors: Readonly<Record<Contract2Role, string>>;
-    readonly addedColors: AddedThemeColors;
-  }
-)[] = [
+export const CONTRACT_2_THEME_DEFINITIONS: ReadonlyArray<Omit<ThemeDefinition, 'colors'> & {
+  readonly colors: Readonly<Record<Contract2Role, string>>;
+  readonly addedColors: AddedThemeColors;
+}> = [
   {
     schemaVersion: 2,
     id: 'void',

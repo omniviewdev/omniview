@@ -40,9 +40,11 @@ for (const line of inventory.trimEnd().split('\n')) {
     const dest = join(out, subdir, name);
     let data = await readFile(join(dir, name));
     if (name.endsWith('.go')) {
-      const code = data.toString().replaceAll(`"${upstream}"`, `"${downstream}/themecontract"`)
+      const original = data.toString();
+      const code = original.replaceAll(`"${upstream}"`, `theme "${downstream}/themecontract"`)
         .replaceAll(`"${upstream}/`, `"${downstream}/themeauthor/`);
-      data = Buffer.from(code);
+      // Rebased import paths can change their order within a Go import group.
+      if (code !== original) data = execFileSync('gofmt', { input: code });
     }
     expected.add(dest);
     const old = await readFile(dest).catch(error => { if (error.code !== 'ENOENT') throw error; });

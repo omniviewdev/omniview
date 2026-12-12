@@ -183,6 +183,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
     setSource(next);
     tabs.replace(tabId, PLUGINS_ROUTE);
   };
+
   const [marketChoice, setMarketChoice] = useState<string | null>(null);
   const marketId = marketChoice !== null && catalog.entries.has(marketChoice) ? marketChoice : catalog.entries.keys().next().value ?? null;
   const id = source === 'installed' ? selected : marketId;
@@ -233,6 +234,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
       operations.clearFailure();
       setStaleSelection(null);
     };
+
     const stopRegistries = deps.events.On(REGISTRIES_CHANGED, clearRelease);
     const stopSettings = deps.events.On('settings/changed', ({ data }) => {
       if (typeof data === 'object' && data !== null && 'kind' in data && data.kind === 'host') {
@@ -317,7 +319,9 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
             operations.clearFailure();
             setStaleSelection(null);
           },
-          onManage: openSettings === undefined ? undefined : () => { openSettings(REGISTRY_SETTINGS_TARGET); },
+          onManage: openSettings === undefined ? undefined : () => {
+            openSettings(REGISTRY_SETTINGS_TARGET);
+          },
         }}
         onSource={(next) => {
           if (themesOnly && next === 'installed') {

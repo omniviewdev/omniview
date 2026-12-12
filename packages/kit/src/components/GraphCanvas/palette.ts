@@ -1,4 +1,4 @@
-import { DATA_COLOR_ROLES, type DataColor } from '../../theme/dataColor';
+import { dataColorVar, type DataColor } from '../../theme/dataColor';
 import { tokenVar } from '../../theme/tokenVar';
 import type { GraphPalette } from './engine';
 import type { GraphTime } from './types';
@@ -11,7 +11,7 @@ function read(style: CSSStyleDeclaration, token: `var(${string})`): string {
 /** The baseline's paint roles, resolved on the engine's element for a renderer that cannot read a stylesheet. */
 export function readPalette(element: Element, time: GraphTime): GraphPalette {
   const style = getComputedStyle(element);
-  const hue = (color: DataColor, tint: `var(${string})`) => ({ ink: read(style, tokenVar(DATA_COLOR_ROLES[color])), tint: read(style, tint) });
+  const hue = (color: DataColor, tint: `var(${string})`) => ({ ink: read(style, dataColorVar(color)), tint: read(style, tint) });
   return {
     background: read(style, time === 'live' ? tokenVar('--ov-graph-canvas') : tokenVar('--ov-graph-canvas-past')),
     text: read(style, tokenVar('--ov-fg')),

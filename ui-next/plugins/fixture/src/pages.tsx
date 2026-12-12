@@ -21,7 +21,7 @@ function ThemeCell() {
   const { activeTheme } = useTheme();
   const outline = usePluginRole(FIXTURE_PLUGIN_ID, OUTLINE_ROLE);
   return (
-    <span className={styles.theme} style={{ outlineColor: outline?.color }} data-fixture="theme">
+    <span className={styles.theme} style={{ '--_theme-outline': outline?.color }} data-fixture="theme">
       <Text>{activeTheme.name}</Text>
     </span>
   );

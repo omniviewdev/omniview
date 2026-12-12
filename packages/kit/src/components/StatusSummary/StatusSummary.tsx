@@ -1,6 +1,6 @@
 import { Fragment, useId, type ReactElement } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { Badge, type BadgeProps } from '../Badge';
+import { BadgeFromSpec, type BadgeProps } from '../Badge/Badge';
 import { Status, type StatusRefinement, type StatusRole } from '../Status';
 import { tip } from '../TooltipHost';
 import styles from './StatusSummary.module.css';
@@ -73,7 +73,7 @@ function itemOf(item: StatusSummaryItem): ReactElement {
   if ('badge' in item) {
     return (
       <span className={styles.item} data-ov-part="item" data-ov-kind="badge">
-        <Badge {...item.badge} />
+        <BadgeFromSpec badge={item.badge} />
       </span>
     );
   }

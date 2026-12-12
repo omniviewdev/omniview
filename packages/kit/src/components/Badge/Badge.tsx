@@ -2,9 +2,9 @@ import { useId } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { ChipTone } from '../Chip';
 import { Icon, type IconName } from '../Icon';
-import { statusRoleOf, type StatusRefinement } from '../Status/refinement';
+import { refinementInk, statusRoleOf, type StatusRefinement } from '../Status/refinement';
 import type { StatusRole } from '../Status/roles';
-import { StatusGlyph, statusPaint } from '../Status/StatusGlyph';
+import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import { tip as tipAttributes } from '../TooltipHost';
 import styles from './Badge.module.css';
 
@@ -61,8 +61,16 @@ export function badgeName(label: string, count: number | undefined, atLeast: boo
  * both, on hover and, while the badge is a Tab stop, on keyboard focus. It draws no word of its own: the words are the name and the tip, which is why a badge never stands for a fact that is not also in the name. A tone gives it
  * the edge and fill of a chip. A status uses its role's glyph and tint instead. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function Badge({ label, detail, description, icon, status, range = false, count, atLeast = false, tone, pulse, spin, focusable = true, ...rest }: BadgeProps) {
-  const descriptionId = useId();
+export function Badge(input: BadgeProps) {
+  return renderBadge(input, useId());
+}
+
+/** Render the same closed badge from a compound part's typed configuration. */
+export function BadgeFromSpec({ badge }: { readonly badge: BadgeProps }) {
+  return renderBadge(badge, useId());
+}
+
+function renderBadge({ label, detail, description, icon, status, range = false, count, atLeast = false, tone, pulse, spin, focusable = true, ...rest }: BadgeProps, descriptionId: string) {
   const role = statusRoleOf(status);
   if (label.trim() === '') {
     throw new TypeError('Badge needs a label: a glyph with no name tells no one anything');
@@ -84,7 +92,9 @@ export function Badge({ label, detail, description, icon, status, range = false,
       <span
         {...dataAttributes(rest)}
         {...dataAttributes(tipAttributes(explanation === '' ? name : `${name}\n${explanation}`))}
-        {...statusPaint(styles.root, role, typeof status === 'string' ? undefined : status, true)}
+        className={statusPaintClass(styles.root, role, true)}
+        data-ov-role={role}
+        style={{ '--_status-refinement': refinementInk(role, typeof status === 'string' ? undefined : status) }}
         role="img"
         aria-label={name}
         aria-describedby={described === '' ? undefined : descriptionId}

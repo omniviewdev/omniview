@@ -3002,7 +3002,7 @@ export type PluginIconTone = KindTileTone | 'inherit';
 // @public
 export type PluginRoleOwner = {
     readonly id: string;
-    readonly roles: readonly {
+    readonly roles: ReadonlyArray<{
         readonly id: string;
         readonly description?: string | undefined;
         readonly derive?: string | undefined;
@@ -3011,7 +3011,7 @@ export type PluginRoleOwner = {
             readonly dark?: string | undefined;
             readonly light?: string | undefined;
         } | null | undefined;
-    }[];
+    }>;
 };
 
 // @public
@@ -3978,17 +3978,17 @@ export type ThemeCatalogOwnerInput = ThemeCatalogReplacement & {
 export type ThemeCatalogRefusal = {
     readonly id: string;
     readonly owner?: string;
-    readonly issues: readonly (ThemeAdmissionIssue | ThemeCompileError)[];
+    readonly issues: ReadonlyArray<ThemeAdmissionIssue | ThemeCompileError>;
 };
 
 // @public (undocumented)
 export type ThemeCatalogReplacement = {
     readonly lifetime?: string | undefined;
     readonly variantLifetimes?: Readonly<Record<string, string | undefined>>;
-    readonly lastAccepted?: readonly {
+    readonly lastAccepted?: ReadonlyArray<{
         readonly family: CompileThemeFamily;
         readonly variants: readonly string[];
-    }[];
+    }>;
 };
 
 // @public (undocumented)

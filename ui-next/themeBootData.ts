@@ -8,6 +8,7 @@ export type ThemeBootData = {
 };
 
 declare global {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- augmenting the global Window takes an interface
   interface Window {
     __OMNIVIEW_THEME_BOOT__?: {
       readonly data?: ThemeBootData;

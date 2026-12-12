@@ -20,10 +20,10 @@ export type ContrastPair = {
   readonly high: ContrastPolicy;
 } & (
   | {
-      readonly kind: 'ratio';
-      /** For independently resolved paints: layers below the foreground instead of the painted background. */
-      readonly foregroundBackdrop?: readonly ColorRole[];
-    }
+    readonly kind: 'ratio';
+    /** For independently resolved paints: layers below the foreground instead of the painted background. */
+    readonly foregroundBackdrop?: readonly ColorRole[];
+  }
   | { readonly kind: 'distance'; readonly foregroundBackdrop?: never }
 );
 
@@ -46,7 +46,10 @@ type Srgba = Rgb & { readonly alpha: number };
 type Kind = ContrastPair['kind'];
 
 function parseColor(hex: string): Srgba {
-  if (!isThemeColor(hex)) throw new TypeError('Expected an sRGB hex color (#RRGGBB or #RRGGBBAA).');
+  if (!isThemeColor(hex)) {
+    throw new TypeError('Expected an sRGB hex color (#RRGGBB or #RRGGBBAA).');
+  }
+
   const bytes = Number.parseInt(hex.slice(1), 16);
   const hasAlpha = hex.length === 9;
   const rgb = hasAlpha ? bytes >>> 8 : bytes;
@@ -56,8 +59,14 @@ function parseColor(hex: string): Srgba {
 /** Paint in encoded sRGB, without rounding channels, before converting to linear light. */
 function paint(color: Srgba, backdrop: Rgb | undefined): Rgb | undefined {
   const { alpha } = color;
-  if (alpha === 1) return color;
-  if (backdrop === undefined || alpha === 0) return backdrop;
+  if (alpha === 1) {
+    return color;
+  }
+
+  if (backdrop === undefined || alpha === 0) {
+    return backdrop;
+  }
+
   const through = 1 - alpha;
   return {
     r: color.r * alpha + backdrop.r * through,
@@ -67,21 +76,34 @@ function paint(color: Srgba, backdrop: Rgb | undefined): Rgb | undefined {
 }
 
 function resolveBackdrop(layers: readonly ColorRole[] | undefined, colorFor: (role: ColorRole) => Srgba): Rgb | undefined {
-  if (!layers) return undefined;
+  if (!layers) {
+    return undefined;
+  }
+
   let r = 0, g = 0, b = 0;
   let through = 1;
   // Accumulate visible contributions front to back until an opaque layer closes the stack.
   for (const role of layers) {
     const color = colorFor(role);
-    if (color.alpha === 0) continue;
-    if (color.alpha === 1 && through === 1) return color;
+    if (color.alpha === 0) {
+      continue;
+    }
+
+    if (color.alpha === 1 && through === 1) {
+      return color;
+    }
+
     const share = through * color.alpha;
     r += color.r * share;
     g += color.g * share;
     b += color.b * share;
-    if (color.alpha === 1) return { r, g, b };
+    if (color.alpha === 1) {
+      return { r, g, b };
+    }
+
     through *= 1 - color.alpha;
   }
+
   return undefined;
 }
 
@@ -104,6 +126,7 @@ function lab(color: Rgb, simulation?: ColorVision): readonly [number, number, nu
     const channel = ([a, c, d]: readonly [number, number, number]) => Math.max(0, Math.min(1, a * r + c * g + d * b));
     [r, g, b] = [channel(x), channel(y), channel(z)];
   }
+
   // Linear sRGB to XYZ, normalized by the D65 reference white, then to CIELAB.
   const x = labAxis((0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047);
   const y = labAxis(0.2126729 * r + 0.7151522 * g + 0.0721750 * b);
@@ -126,6 +149,7 @@ function measure(kind: Kind, foreground: Rgb, background: Rgb, simulation?: Colo
     const a = luminance(foreground), b = luminance(background);
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   }
+
   const [l1, a1, b1] = lab(foreground, simulation);
   const [l2, a2, b2] = lab(background, simulation);
   return Math.hypot(l1 - l2, a1 - a2, b1 - b2);
@@ -140,7 +164,10 @@ function measureHex(kind: Kind, foreground: string, background: string, backdrop
   const surface = backdrop !== undefined && needsBackdrop(kind, fg, bg) ? paint(parseColor(backdrop), undefined) : undefined;
   const paintedBackground = paint(bg, surface);
   const paintedForeground = paint(fg, kind === 'ratio' ? paintedBackground : surface);
-  if (!paintedBackground || !paintedForeground) throw new RangeError('Contrast measurement requires an opaque backdrop.');
+  if (!paintedBackground || !paintedForeground) {
+    throw new RangeError('Contrast measurement requires an opaque backdrop.');
+  }
+
   return measure(kind, paintedForeground, paintedBackground);
 }
 
@@ -163,7 +190,9 @@ function measurePair(
   const foreground = colorFor(pair.foreground), background = colorFor(pair.background);
   const backdrop = needsBackdrop(pair.kind, foreground, background) ? resolveBackdrop(pair.backdrop, colorFor) : undefined;
   const paintedBackground = paint(background, backdrop);
-  if (!paintedBackground) return undefined;
+  if (!paintedBackground) {
+    return undefined;
+  }
 
   let beneathForeground: Rgb | undefined = paintedBackground;
   if (pair.kind === 'distance') {
@@ -171,8 +200,12 @@ function measurePair(
   } else if (foreground.alpha < 1 && pair.foregroundBackdrop !== undefined) {
     beneathForeground = resolveBackdrop(pair.foregroundBackdrop, colorFor);
   }
+
   const paintedForeground = paint(foreground, beneathForeground);
-  if (!paintedForeground) return undefined;
+  if (!paintedForeground) {
+    return undefined;
+  }
+
   inspect?.(paintedForeground, paintedBackground);
   return measure(pair.kind, paintedForeground, paintedBackground, simulation);
 }
@@ -185,11 +218,15 @@ function apcaLuminance({ r, g, b }: Rgb): number {
 /** APCA 0.0.98G-4g advisory Lc, with positive polarity for dark text on a light surface. */
 function apcaContrast(foreground: Rgb, background: Rgb): number {
   const text = apcaLuminance(foreground), surface = apcaLuminance(background);
-  if (Math.abs(surface - text) < 0.0005) return 0;
+  if (Math.abs(surface - text) < 0.0005) {
+    return 0;
+  }
+
   if (surface > text) {
     const contrast = 1.14 * (surface ** 0.56 - text ** 0.57);
     return contrast < 0.1 ? 0 : (contrast - 0.027) * 100;
   }
+
   const contrast = 1.14 * (surface ** 0.65 - text ** 0.62);
   return contrast > -0.1 ? 0 : (contrast + 0.027) * 100;
 }
@@ -205,10 +242,15 @@ export function inspectContrastPair(theme: ContrastTheme, pair: ContrastPair, ad
   readonly policy: ContrastPolicy;
 } | undefined {
   const mode = theme.contrast ?? 'normal';
-  if (!paintsPair(pair, theme.scheme, mode)) return undefined;
+  if (!paintsPair(pair, theme.scheme, mode)) {
+    return undefined;
+  }
+
   let apca: number | null = null;
   const measured = measurePair(pair, role => parseColor(theme.colors[role]), undefined,
-    advice && pair.kind === 'ratio' ? (fg, bg) => { apca = apcaContrast(fg, bg); } : undefined);
+    advice && pair.kind === 'ratio' ? (fg, bg) => {
+      apca = apcaContrast(fg, bg);
+    } : undefined);
   return { measured: measured ?? null, apca, policy: pair[mode] };
 }
 
@@ -230,13 +272,21 @@ export function checkColorVision(theme: ContrastTheme, pairs: readonly ContrastP
       paint = parseColor(theme.colors[role]);
       paints.set(role, paint);
     }
+
     return paint;
   };
+
   const mode = theme.contrast ?? 'normal';
   for (const pair of pairs) {
-    if (pair.kind !== 'distance' || !paintsPair(pair, theme.scheme, mode)) continue;
+    if (pair.kind !== 'distance' || !paintsPair(pair, theme.scheme, mode)) {
+      continue;
+    }
+
     const policy = pair[mode];
-    if (policy.level === 'info') continue;
+    if (policy.level === 'info') {
+      continue;
+    }
+
     for (const simulation of colorVisions) {
       const measured = measurePair(pair, colorFor, simulation);
       if (measured !== undefined && measured < policy.min) {
@@ -247,6 +297,7 @@ export function checkColorVision(theme: ContrastTheme, pairs: readonly ContrastP
       }
     }
   }
+
   return findings;
 }
 
@@ -257,23 +308,33 @@ export function checkContrast(theme: ContrastTheme, pairs: readonly ContrastPair
   const colorFor = (role: ColorRole): Srgba => {
     const hex = theme.colors[role];
     const cached = literals.get(hex);
-    if (cached) return cached;
+    if (cached) {
+      return cached;
+    }
+
     const color = parseColor(hex);
     literals.set(hex, color);
     return color;
   };
+
   const mode = theme.contrast ?? 'normal';
   const findings: ContrastFinding[] = [];
   for (const pair of pairs) {
-    if (ids.has(pair.id)) throw new Error(`Duplicate contrast pair ID: ${pair.id}`);
+    if (ids.has(pair.id)) {
+      throw new Error(`Duplicate contrast pair ID: ${pair.id}`);
+    }
+
     ids.add(pair.id);
-    if (!paintsPair(pair, theme.scheme, mode)) continue;
+    if (!paintsPair(pair, theme.scheme, mode)) {
+      continue;
+    }
 
     const policy = pair[mode];
     if (policy.level === 'info') {
       findings.push(finding(pair, 'info', null, null, 'Exempt from contrast requirements.'));
       continue;
     }
+
     const measured = measurePair(pair, colorFor);
     if (measured === undefined) {
       findings.push(finding(pair, 'error', null, policy.min, 'Contrast measurement requires an opaque backdrop.'));
@@ -283,5 +344,6 @@ export function checkContrast(theme: ContrastTheme, pairs: readonly ContrastPair
       findings.push(finding(pair, policy.level, measured, policy.min, `${metric} ${measured}${unit} is below ${policy.min}${unit}.`));
     }
   }
+
   return findings;
 }

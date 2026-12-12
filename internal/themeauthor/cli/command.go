@@ -47,6 +47,12 @@ func Run(ctx context.Context, args []string, out, diagnostics io.Writer) int {
 	return RenderError(args, out, diagnostics, root.ExecuteContext(ctx))
 }
 
+const (
+	statusInvalid = 1
+	statusUsage   = 2
+	statusFailure = 5
+)
+
 type commandError struct {
 	status  int
 	Code    string `json:"code"`
@@ -59,8 +65,8 @@ func fail(status int, code, message string) error {
 	return &commandError{status: status, Code: code, Message: message}
 }
 
-func usage(message string) error { return fail(2, "usage", message) }
-func exit(status int) error      { return &commandError{status: status} }
+func usage(message string) error { return fail(statusUsage, "usage", message) }
+func exit(status int) error      { return fail(status, "", "") }
 
 // RenderError returns the shared exit status and writes command diagnostics.
 // Arguments must start after the theme command name in an embedding CLI.
@@ -71,19 +77,19 @@ func RenderError(args []string, out, diagnostics io.Writer, err error) int {
 	var failure *commandError
 	if !errors.As(err, &failure) {
 		// Cobra may include the executable name or raw arguments in usage errors.
-		failure = &commandError{status: 2, Code: "usage", Message: "invalid command or arguments; see command help"}
+		failure = &commandError{status: statusUsage, Code: "usage", Message: "invalid command or arguments; see command help"}
 	}
 	if failure.Code == "" {
 		return failure.status
 	}
 	if wantsJSON(args) {
-		if err := json.NewEncoder(out).Encode(struct {
+		if encodeErr := json.NewEncoder(out).Encode(struct {
 			Error *commandError `json:"error"`
-		}{failure}); err != nil {
-			return 5
+		}{Error: failure}); encodeErr != nil {
+			return statusFailure
 		}
-	} else if _, err := fmt.Fprintf(diagnostics, "%s: %s\n", failure.Code, singleLine(failure.Message)); err != nil {
-		return 5
+	} else if _, writeErr := fmt.Fprintf(diagnostics, "%s: %s\n", failure.Code, singleLine(failure.Message)); writeErr != nil {
+		return statusFailure
 	}
 	return failure.status
 }

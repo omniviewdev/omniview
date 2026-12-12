@@ -272,7 +272,9 @@ export function PaletteSurface() {
           store.close();
         }
       }}
-      onClose={() => { store.close(); }}
+      onClose={() => {
+        store.close();
+      }}
       onCancel={(event) => {
         // The browser's own close request (Escape with the focus on a control that is not the input, a platform's back gesture) is what the model takes Escape for: the Sources list goes back to the results with
         // the search kept, the results close, and what the model keeps is kept. The browser does not close the dialog behind it.

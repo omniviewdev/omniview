@@ -33,14 +33,12 @@ func run(args []string, out, diagnostics io.Writer) int {
 	return runWithInput(context.Background(), args, os.Stdin, out, diagnostics)
 }
 
-// Feature-only command packages register here without being linked into the stable desktop helper.
+// A feature command group is linked only in builds that provide it.
 type featureCommandGroup struct {
 	name        string
 	newCommand  func() *cobra.Command
 	renderError func([]string, io.Writer, io.Writer, error) int
 }
-
-var featureCommandGroups []featureCommandGroup
 
 func newRootCommand(in io.Reader, out, diagnostics io.Writer) *cobra.Command {
 	root := &cobra.Command{
@@ -89,7 +87,7 @@ func newRootCommand(in io.Reader, out, diagnostics io.Writer) *cobra.Command {
 	addControlCommands(root, in)
 	addViteFeedbackCommand(root)
 	addDiagnosticsCommands(root)
-	for _, feature := range featureCommandGroups {
+	for _, feature := range featureCommandGroups() {
 		root.AddCommand(feature.newCommand())
 	}
 	configureCommandGroups(root)
@@ -153,7 +151,7 @@ func runWithInput(ctx context.Context, args []string, in io.Reader, out, diagnos
 		return 0
 	}
 	if len(args) > 0 {
-		for _, feature := range featureCommandGroups {
+		for _, feature := range featureCommandGroups() {
 			if args[0] == feature.name {
 				return feature.renderError(args[1:], out, diagnostics, err)
 			}

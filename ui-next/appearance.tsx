@@ -118,7 +118,10 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
   const [media] = useState(readAppearanceMedia);
   const [view, setView] = useState(() => {
     const snapshot = boot?.appearance;
-    if (!snapshot) return initial;
+    if (!snapshot) {
+      return initial;
+    }
+
     const choice = themeSelection(snapshot.preferences, media.dark.matches, media.contrast.matches);
     const selection: WindowSelection = { ...choice, epoch: performance.timeOrigin, generation: 0 };
     const theme = boot?.catalog && selectedTheme(boot.catalog.catalog, selection);
@@ -136,20 +139,33 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
       const selection = applied.current.selection;
       return selection ? selectedTheme(catalog, selection).id : DEFAULT_THEME_ID;
     },
-    preview: (id) => setPreviewId(id && catalog.getSnapshot().some((theme) => theme.id === id) ? id : undefined),
+    preview: (id) => {
+      setPreviewId(id && catalog.getSnapshot().some((theme) => theme.id === id) ? id : undefined);
+    },
     commit: async (id) => {
-      if (!catalog.getSnapshot().some((theme) => theme.id === id) || !source.commitTheme) return false;
+      if (!catalog.getSnapshot().some((theme) => theme.id === id) || !source.commitTheme) {
+        return false;
+      }
+
       try {
-        if (!await source.commitTheme(id)) return false;
+        if (!await source.commitTheme(id)) {
+          return false;
+        }
+
         const accepted = await acceptTheme.current?.(id) ?? false;
-        if (accepted) closeRegistryPreview();
+        if (accepted) {
+          closeRegistryPreview();
+        }
+
         return accepted;
       } catch {
         return false;
       }
     },
   }), [catalog, closeRegistryPreview, source]);
-  useLayoutEffect(() => { boot?.handoff(); }, [boot]);
+  useLayoutEffect(() => {
+    boot?.handoff();
+  }, [boot]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -184,6 +200,7 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
         selectionGeneration = Math.max(selectionGeneration, previous?.generation ?? 0) + 1;
         selection = { ...choice, epoch: performance.timeOrigin, generation: selectionGeneration };
       }
+
       const forced = requiresOpaque(snapshot, media, selectedTheme(catalog, selection));
       // No desktop reveal until this window's native backing is ready. Unrecognized modes stay solid.
       const effective = material.effective;
@@ -208,12 +225,18 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
         settle();
         return;
       }
-      if (queued) return;
+
+      if (queued) {
+        return;
+      }
 
       queued = true;
       queueMicrotask(() => {
         queued = false;
-        if (!live) return;
+        if (!live) {
+          return;
+        }
+
         if (document.hidden) {
           settle();
           return;
@@ -221,22 +244,28 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
 
         const ticket = generation;
         void source.read().then((next) => {
-          if (!live || ticket !== generation) return;
+          if (!live || ticket !== generation) {
+            return;
+          }
+
           if (next.revision > revision) {
             revision = next.revision;
             snapshot = next;
             paint();
           }
+
           settle(snapshot);
         }, () => {
           // Keep the last committed paints (solid before the first read). Reconnect or showing the window asks again.
-          if (live && ticket === generation) settle();
+          if (live && ticket === generation) {
+            settle();
+          }
         });
       });
     };
 
     // The application targets ES2023; only its test project has Promise.withResolvers.
-    acceptTheme.current = (id) => new Promise((resolve) => {
+    acceptTheme.current = async (id) => new Promise((resolve) => {
       settle();
       accepted = { id, resolve };
       refresh();
@@ -258,14 +287,21 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
       paint();
     });
     const paintVisible = () => {
-      if (!document.hidden) paint();
+      if (!document.hidden) {
+        paint();
+      }
     };
+
     const onVisibility = () => {
       paintVisible();
       refresh();
     };
+
     const queries = Object.values(media);
-    for (const query of queries) query.addEventListener('change', paintVisible);
+    for (const query of queries) {
+      query.addEventListener('change', paintVisible);
+    }
+
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('focus', refresh);
     window.addEventListener('online', refresh);
@@ -278,7 +314,10 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
       offChange();
       offReconnect();
       offCatalog();
-      for (const query of queries) query.removeEventListener('change', paintVisible);
+      for (const query of queries) {
+        query.removeEventListener('change', paintVisible);
+      }
+
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('focus', refresh);
       window.removeEventListener('online', refresh);
@@ -294,7 +333,7 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
 
   const selection = view.selection;
   const registryPaint = previewId === undefined ? registryPreview.current : undefined;
-  const scheme = previewId || registryPaint ? undefined : selection?.scheme || undefined;
+  const scheme = previewId !== undefined || registryPaint !== undefined || selection?.scheme === '' ? undefined : selection?.scheme;
   return (
     <ThemeProvider themeId={previewId ?? registryPaint?.variant.id ?? selection?.id ?? DEFAULT_THEME_ID}
       scheme={scheme} highContrast={scheme !== undefined && selection?.highContrast} density={view.density}

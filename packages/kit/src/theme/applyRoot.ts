@@ -7,7 +7,10 @@
  */
 
 function writeAttribute(root: HTMLElement, attribute: string, value: string | null): void {
-  if (root.getAttribute(attribute) === value) return;
+  if (root.getAttribute(attribute) === value) {
+    return;
+  }
+
   if (value === null) {
     root.removeAttribute(attribute);
   } else {
@@ -16,10 +19,15 @@ function writeAttribute(root: HTMLElement, attribute: string, value: string | nu
 }
 
 /** Set theme attributes before paint and restore their previous values on cleanup. */
-export function applyRootAttributes(root: HTMLElement, values: readonly (readonly [string, string | null])[]): () => void {
+export function applyRootAttributes(root: HTMLElement, values: ReadonlyArray<readonly [string, string | null]>): () => void {
   const previous = values.map(([attribute]) => [attribute, root.getAttribute(attribute)] as const);
-  for (const [attribute, value] of values) writeAttribute(root, attribute, value);
+  for (const [attribute, value] of values) {
+    writeAttribute(root, attribute, value);
+  }
+
   return () => {
-    for (const [attribute, value] of previous) writeAttribute(root, attribute, value);
+    for (const [attribute, value] of previous) {
+      writeAttribute(root, attribute, value);
+    }
   };
 }

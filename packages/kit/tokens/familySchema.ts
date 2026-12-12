@@ -13,7 +13,7 @@ const authorURLPattern = String.raw`^https://[^/?#\\\x00-\x20\x7f][^\\\x00-\x20\
 function variantColors(
   definition: 'contract2Colors' | 'contract3Colors',
   requiredRoles: readonly string[],
-  aliases: readonly [string, string][] = [],
+  aliases: ReadonlyArray<[string, string]> = [],
 ) {
   const required = requiredRoles.filter(role => !aliases.some(([, canonical]) => role === canonical));
   return {
@@ -68,6 +68,7 @@ export function renderFamilySchema(themes: readonly ThemeDefinition[]): string {
   for (const theme of themes) {
     builtins[theme.scheme].push(`builtin:${theme.id}`);
   }
+
   const aliases = Object.entries(THEME_FAMILY_ROLE_ALIASES);
 
   const schema = {

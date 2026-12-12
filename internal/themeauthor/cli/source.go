@@ -12,15 +12,18 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	"github.com/omniviewdev/omniview/internal/themecontract"
-	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"gopkg.in/yaml.v3"
+
+	theme "github.com/omniviewdev/omniview/internal/themecontract"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 const (
 	manifestName    = "plugin.yaml"
 	maxManifestSize = 1 << 20
+	publicFileMode  = 0o644
+	publicDirMode   = 0o755
 )
 
 type source struct {
@@ -28,6 +31,13 @@ type source struct {
 	families []SourceFamily
 	findings []LintFinding
 	archive  []archiveMember
+}
+
+func singleFamilySource(owner, file string, data []byte) source {
+	return source{
+		owner: owner, families: []SourceFamily{{File: file, Family: data}},
+		findings: nil, archive: nil,
+	}
 }
 
 type pluginManifest struct {
@@ -41,7 +51,7 @@ type pluginManifest struct {
 }
 
 func schemaFinding(file string, err error) LintFinding {
-	return LintFinding{File: file, Rule: "schema", Severity: "error", Message: err.Error()}
+	return LintFinding{File: file, Variant: "", Role: "", Rule: "schema", Severity: severityError, Message: err.Error()}
 }
 
 func (input *source) addError(file string, err error) {
@@ -63,7 +73,7 @@ func readSource(path string, packing bool) source {
 		var family []byte
 		family, err = readFamilyFile(path, info)
 		if err == nil {
-			return source{owner: "theme-lint", families: []SourceFamily{{File: path, Family: family}}}
+			return singleFamilySource("theme-lint", path, family)
 		}
 	}
 	input.addError(path, err)
@@ -117,26 +127,13 @@ func readBundle(path string, info os.FileInfo, packing bool) source {
 	defer themes.Close()
 	if packing {
 		input.archive = append(input.archive, archiveMember{name: manifestName, data: manifest})
-		for _, name := range []string{"README.md", "LICENSE"} {
-			data, err := readBundleMember(root, name, theme.MaxFileSize)
-			switch {
-			case errors.Is(err, fs.ErrNotExist):
-			case err != nil:
-				input.addError(filepath.Join(path, name), err)
-			default:
-				if err := theme.ValidateArchiveText(data); err != nil {
-					input.addError(filepath.Join(path, name), err)
-					continue
-				}
-				input.archive = append(input.archive, archiveMember{name: name, data: data})
-			}
-		}
+		input.addArchiveText(root, path)
 	}
 	for _, name := range families {
 		location := filepath.Join(path, filepath.FromSlash(name))
-		data, err := readBundleMember(themes, strings.TrimPrefix(name, "themes/"), theme.MaxFileSize)
-		if err != nil {
-			input.addError(location, err)
+		data, readErr := readBundleMember(themes, strings.TrimPrefix(name, "themes/"), theme.MaxFileSize)
+		if readErr != nil {
+			input.addError(location, readErr)
 			continue
 		}
 		input.families = append(input.families, SourceFamily{File: location, Family: data})
@@ -147,21 +144,31 @@ func readBundle(path string, info os.FileInfo, packing bool) source {
 	return input
 }
 
-func readManifest(data []byte, packing bool) (owner string, families []string, err error) {
-	decoder := yaml.NewDecoder(bytes.NewReader(data))
-	var document, extra yaml.Node
-	if err := decoder.Decode(&document); err != nil {
-		return "", nil, err
-	}
-	if err := decoder.Decode(&extra); err != io.EOF {
-		if err == nil {
-			err = errors.New("unexpected second YAML document")
+func (input *source) addArchiveText(root *os.Root, path string) {
+	for _, name := range []string{"README.md", "LICENSE"} {
+		data, err := readBundleMember(root, name, theme.MaxFileSize)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+		case err != nil:
+			input.addError(filepath.Join(path, name), err)
+		default:
+			if textErr := theme.ValidateArchiveText(data); textErr != nil {
+				input.addError(filepath.Join(path, name), textErr)
+				continue
+			}
+			input.archive = append(input.archive, archiveMember{name: name, data: data})
 		}
+	}
+}
+
+func readManifest(data []byte, packing bool) (string, []string, error) {
+	document, err := decodeManifestDocument(data)
+	if err != nil {
 		return "", nil, err
 	}
 	var declarations theme.Declarations
-	if err := document.Decode(&declarations); err != nil {
-		return "", nil, err
+	if decodeErr := document.Decode(&declarations); decodeErr != nil {
+		return "", nil, decodeErr
 	}
 	// The host's SDK pin names only the legacy branding key. Check both
 	// spellings before decoding the rest of the metadata in either binary.
@@ -169,56 +176,88 @@ func readManifest(data []byte, packing bool) (owner string, families []string, e
 		Accent *config.PluginTheme `yaml:"accent"`
 		Theme  *config.PluginTheme `yaml:"theme"`
 	}
-	if err := document.Decode(&branding); err != nil {
-		return "", nil, err
+	if decodeErr := document.Decode(&branding); decodeErr != nil {
+		return "", nil, decodeErr
 	}
 	var manifest config.PluginMeta
-	if err := document.Decode(&manifest); err != nil {
-		return "", nil, err
+	if decodeErr := document.Decode(&manifest); decodeErr != nil {
+		return "", nil, decodeErr
 	}
 	if manifest.ID == "" || strings.TrimSpace(manifest.ID) != manifest.ID {
 		return "", nil, errors.New("plugin manifest must name its ID")
 	}
-	if err := declarations.Validate(manifest.ID, manifest.Capabilities); err != nil {
-		return "", nil, err
+	if validationErr := declarations.Validate(manifest.ID, manifest.Capabilities); validationErr != nil {
+		return "", nil, validationErr
 	}
 	if declarations.Themes == nil {
 		return "", nil, errors.New("plugin manifest does not declare theme families")
 	}
+	if validationErr := validateManifestCapabilities(&manifest); validationErr != nil {
+		return "", nil, validationErr
+	}
+	if validationErr := manifest.Validate(); validationErr != nil {
+		return "", nil, validationErr
+	}
+	families := declarations.Themes.Families
+	if packing {
+		if packErr := validatePackManifest(&manifest, families); packErr != nil {
+			return "", nil, packErr
+		}
+	}
+	return manifest.ID, families, nil
+}
+
+func decodeManifestDocument(data []byte) (yaml.Node, error) {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	var document, extra yaml.Node
+	if err := decoder.Decode(&document); err != nil {
+		return yaml.Node{}, err
+	}
+	err := decoder.Decode(&extra)
+	switch {
+	case errors.Is(err, io.EOF):
+		return document, nil
+	case err != nil:
+		return yaml.Node{}, err
+	default:
+		return yaml.Node{}, errors.New("unexpected second YAML document")
+	}
+}
+
+func validateManifestCapabilities(manifest *config.PluginMeta) error {
 	for i, capability := range manifest.Capabilities {
 		if slices.Contains(manifest.Capabilities[:i], capability) {
-			return "", nil, fmt.Errorf("duplicate capability %q", capability)
+			return fmt.Errorf("duplicate capability %q", capability)
 		}
 		if _, ok := types.ParseCapability(capability); !ok && capability != theme.Capability {
-			return "", nil, fmt.Errorf("unknown capability %q", capability)
+			return fmt.Errorf("unknown capability %q", capability)
 		}
 	}
 	onlyData := !slices.ContainsFunc(manifest.Capabilities, func(capability string) bool {
 		return capability != theme.Capability && capability != "visuals"
 	})
 	if onlyData && manifest.Requires != nil && len(manifest.Requires.Connections) > 0 {
-		return "", nil, errors.New("data-only themes cannot declare requires.connections")
+		return errors.New("data-only themes cannot declare requires.connections")
 	}
-	if err := manifest.Validate(); err != nil {
-		return "", nil, err
+	return nil
+}
+
+func validatePackManifest(manifest *config.PluginMeta, families []string) error {
+	if len(manifest.Capabilities) != 1 || manifest.Visuals != nil {
+		return errors.New("theme pack requires a theme-only plugin")
 	}
-	if packing {
-		if len(manifest.Capabilities) != 1 || manifest.Visuals != nil {
-			return "", nil, errors.New("theme pack requires a theme-only plugin")
-		}
-		if strings.TrimSpace(manifest.Version) == "" {
-			return "", nil, errors.New("theme pack requires a plugin version")
-		}
-		if !portableFileName(manifest.ID) {
-			return "", nil, fmt.Errorf("plugin ID %q is not a portable file name", manifest.ID)
-		}
-		for _, name := range declarations.Themes.Families {
-			if !portableFileName(strings.TrimPrefix(name, "themes/")) {
-				return "", nil, fmt.Errorf("theme family path %q is not portable", name)
-			}
+	if strings.TrimSpace(manifest.Version) == "" {
+		return errors.New("theme pack requires a plugin version")
+	}
+	if !portableFileName(manifest.ID) {
+		return fmt.Errorf("plugin ID %q is not a portable file name", manifest.ID)
+	}
+	for _, name := range families {
+		if !portableFileName(strings.TrimPrefix(name, "themes/")) {
+			return fmt.Errorf("theme family path %q is not portable", name)
 		}
 	}
-	return manifest.ID, declarations.Themes.Families, nil
+	return nil
 }
 
 // Check the output name on every OS. Theme archives can be extracted on Windows.
@@ -263,17 +302,17 @@ func openSubdirectory(root *os.Root, name string) (*os.Root, error) {
 	return dir, nil
 }
 
-func readBundleMember(root *os.Root, name string, max int64) ([]byte, error) {
+func readBundleMember(root *os.Root, name string, limit int64) ([]byte, error) {
 	info, err := root.Lstat(name)
 	if err != nil {
 		return nil, err
 	}
-	return readStatedFile(root, name, info, max)
+	return readStatedFile(root, name, info, limit)
 }
 
-func readStatedFile(root *os.Root, name string, info os.FileInfo, max int64) ([]byte, error) {
-	if !info.Mode().IsRegular() || info.Size() > max {
-		return nil, fmt.Errorf("%s must be a regular file no larger than %d bytes", name, max)
+func readStatedFile(root *os.Root, name string, info os.FileInfo, limit int64) ([]byte, error) {
+	if !info.Mode().IsRegular() || info.Size() > limit {
+		return nil, fmt.Errorf("%s must be a regular file no larger than %d bytes", name, limit)
 	}
 	// A file replaced with a FIFO must not block before the identity check.
 	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
@@ -282,12 +321,12 @@ func readStatedFile(root *os.Root, name string, info os.FileInfo, max int64) ([]
 	}
 	defer file.Close()
 	opened, err := file.Stat()
-	if err != nil || !os.SameFile(info, opened) || !opened.Mode().IsRegular() || opened.Size() > max {
+	if err != nil || !os.SameFile(info, opened) || !opened.Mode().IsRegular() || opened.Size() > limit {
 		return nil, fmt.Errorf("%s changed while opening", name)
 	}
-	data, err := io.ReadAll(io.LimitReader(file, max+1))
-	if err == nil && int64(len(data)) > max {
-		return nil, fmt.Errorf("%s exceeds %d bytes", name, max)
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err == nil && int64(len(data)) > limit {
+		return nil, fmt.Errorf("%s exceeds %d bytes", name, limit)
 	}
 	return data, err
 }

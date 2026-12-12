@@ -2,9 +2,9 @@ import { memo, useState } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Icon, type IconName, type IconSize } from '../Icon';
 import { isLocalSource, type KindTileTone } from '../KindTile/KindTile';
-import { statusRoleOf, type StatusRefinement } from '../Status/refinement';
+import { refinementInk, statusRoleOf, type StatusRefinement } from '../Status/refinement';
 import type { StatusRole } from '../Status/roles';
-import { StatusGlyph, statusPaint } from '../Status/StatusGlyph';
+import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import styles from './PluginIcon.module.css';
 
 /** The box in pixels: 16 in a dense tree or a tab, 20 in the rail, 24 beside a name in a list, 28 in the header of a page. */
@@ -76,7 +76,11 @@ function Mark({ src, fallback, tone = 'neutral', size = 20, glyph, tint = false,
         )}
       </span>
       {role === undefined ? null : (
-        <span {...statusPaint(styles.badge, role, typeof status === 'string' ? undefined : status)}>
+        <span
+          className={statusPaintClass(styles.badge, role)}
+          data-ov-role={role}
+          style={{ '--_status-refinement': refinementInk(role, typeof status === 'string' ? undefined : status) }}
+        >
           <StatusGlyph role={role} size={12} />
         </span>
       )}

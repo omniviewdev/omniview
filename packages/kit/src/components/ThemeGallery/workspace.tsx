@@ -8,7 +8,7 @@ import { KeyValue } from '../KeyValue';
 import { PluginIcon } from '../PluginIcon';
 import { ProgressBar } from '../ProgressBar';
 import { ResourceGlyph } from '../ResourceGlyph';
-import { StatusGlyph, statusPaint } from '../Status/StatusGlyph';
+import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
 import { STATUS_ROLES, type StatusRole } from '../Status/roles';
 import { TabPanel, Tabs, type TabsItem } from '../Tabs';
 import styles from './ThemeGallery.module.css';
@@ -40,7 +40,7 @@ const columns: ReadonlyArray<DataTableColumn<Resource>> = [
   {
     id: 'status', header: 'Status', fit: 'flex', lead: 28, text: ({ role }) => specimens[role].label,
     cell: ({ role }) => (
-      <span className={statusPaint(styles.status, role, undefined, true).className} data-ov-role={role}>
+      <span className={statusPaintClass(styles.status, role, true)} data-ov-role={role}>
         <StatusGlyph role={role} queued={role === 'progress'} size={12} />
         {specimens[role].label}
       </span>

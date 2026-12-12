@@ -234,13 +234,13 @@ const tintSources = {
   'tint-gray': 'data-gray',
 } as const satisfies Record<(typeof coreColorRoleGroups.tint)[number], ColorRole>;
 
-const copyRules = (sources: Readonly<Record<string, ColorRole | null>>): ColorDerivation<ColorRole>[] =>
+const copyRules = (sources: Readonly<Record<string, ColorRole | null>>): Array<ColorDerivation<ColorRole>> =>
   Object.entries(sources).flatMap(([role, from]) => (from === null ? [] : [[role as ColorRole, from]]));
 
 const { data: dataSources, ...dependentSources } = addedColorSources;
 
 /** Evaluate hues before tints and tints before status fills. */
-export const COLOR_DERIVATIONS: readonly ColorDerivation<ColorRole>[] = [
+export const COLOR_DERIVATIONS: ReadonlyArray<ColorDerivation<ColorRole>> = [
   ...copyRules(dataSources),
   ...coreColorRoleGroups.tint.map((role) => [role, tintSources[role], 'tint'] as const),
   ...Object.values(dependentSources).flatMap(copyRules),

@@ -30,7 +30,9 @@ afterEach(() => {
 it('keeps boot paint mounted and fills the partial catalog on the first same-revision read', async () => {
   class Sheet {
     css = '';
-    replaceSync(css: string) { this.css = css; }
+    replaceSync(css: string) {
+      this.css = css;
+    }
   }
   vi.stubGlobal('CSSStyleSheet', Sheet);
   const target = document.implementation.createHTMLDocument('Theme handoff');
@@ -40,8 +42,8 @@ it('keeps boot paint mounted and fills the partial catalog on the first same-rev
   const original = target.adoptedStyleSheets[0];
   const response = Promise.withResolvers<ThemeCatalogRead>();
   const source: ThemeCatalogSource = {
-    read: () => response.promise,
-    changed: () => () => {},
+    read: async () => response.promise,
+    changed: () => vi.fn(),
   };
 
   function CatalogWindow() {
@@ -55,10 +57,12 @@ it('keeps boot paint mounted and fills the partial catalog on the first same-rev
   expect(target.adoptedStyleSheets[0]).toBe(original);
   expect(screen.queryByText('Cloud Night')).toBeNull();
 
-  await act(async () => response.resolve({ revision: 'revision', owners: [
-    { ...owner, families: [ice, { ...ice, id: 'cloud', name: 'Cloud', variants: [{ ...night, name: 'Cloud Night' }] }] },
-    { ownerID: 'mist-pack', revision: 'mist-revision', families: [{ ...ice, id: 'mist', name: 'Mist', variants: [{ ...night, name: 'Mist Night' }] }] },
-  ] }));
+  await act(async () => {
+    response.resolve({ revision: 'revision', owners: [
+      { ...owner, families: [ice, { ...ice, id: 'cloud', name: 'Cloud', variants: [{ ...night, name: 'Cloud Night' }] }] },
+      { ownerID: 'mist-pack', revision: 'mist-revision', families: [{ ...ice, id: 'mist', name: 'Mist', variants: [{ ...night, name: 'Mist Night' }] }] },
+    ] });
+  });
   expect(screen.getByText('Cloud Night')).toBeVisible();
   expect(screen.getByText('Mist Night')).toBeVisible();
   expect(screen.getByLabelText('Active theme')).toHaveTextContent('Ice Night');
@@ -68,7 +72,9 @@ it('keeps boot paint mounted and fills the partial catalog on the first same-rev
 it('paints the selected user theme across parent uninstall and reinstall without caching degraded paint', async () => {
   class Sheet {
     css = '';
-    replaceSync(css: string) { this.css = css; }
+    replaceSync(css: string) {
+      this.css = css;
+    }
   }
   vi.stubGlobal('CSSStyleSheet', Sheet);
   const target = document.implementation.createHTMLDocument('User theme handoff');
@@ -82,10 +88,13 @@ it('paints the selected user theme across parent uninstall and reinstall without
   let read: ThemeCatalogRead = { revision: 'first', owners: [personal, plugin] };
   const seed = preloadThemeCatalog(read, target);
   const choose = { id: userId, scheme: '', highContrast: false, epoch: 0, generation: 1 };
-  let refresh: () => void = () => {};
+  let refresh: () => void = vi.fn();
   const source: ThemeCatalogSource = {
-    read: () => Promise.resolve(read),
-    changed: (listener) => { refresh = listener; return () => {}; },
+    read: async () => Promise.resolve(read),
+    changed: (listener) => {
+      refresh = listener;
+      return vi.fn();
+    },
     confirm: vi.fn().mockResolvedValue(undefined),
     writeCache: vi.fn().mockResolvedValue(undefined),
   };
@@ -97,7 +106,9 @@ it('paints the selected user theme across parent uninstall and reinstall without
 
   render(<CatalogWindow />);
   expect(screen.getByLabelText('Active theme')).toHaveTextContent('My palette');
-  await act(async () => {});
+  await act(async () => {
+    // Let the first authoritative catalog read settle.
+  });
   expect(source.writeCache).toHaveBeenLastCalledWith(userId, 'first', choose, expect.objectContaining({ 'border-control': '#808A98' }));
 
   await act(async () => {

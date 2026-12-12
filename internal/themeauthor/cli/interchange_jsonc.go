@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 )
 
@@ -15,54 +16,78 @@ func normalizeJSONC(data []byte) ([]byte, error) {
 		case ' ', '\t', '\n', '\r':
 			continue
 		case '"':
-			for i++; i < len(data) && data[i] != '"'; i++ {
-				if data[i] == '\\' {
-					i++
-				}
-			}
+			i = jsoncStringEnd(data, i+1)
 			if i >= len(data) {
-				return nil, fmt.Errorf("unterminated JSONC string")
+				return nil, errors.New("unterminated JSONC string")
 			}
 		case '/':
-			if i+1 == len(data) {
+			end, err := jsoncCommentEnd(data, i)
+			if err != nil {
+				return nil, err
+			}
+			if end == i {
 				break
 			}
-			var end int
-			switch data[i+1] {
-			case '/':
-				end = i + 2
-				for end < len(data) && data[end] != '\n' && data[end] != '\r' {
-					end++
-				}
-			case '*':
-				n := bytes.Index(data[i+2:], []byte("*/"))
-				if n == -1 {
-					return nil, fmt.Errorf("unterminated JSONC block comment at byte %d", i)
-				}
-				end = i + n + 4
-			default:
-				break
-			}
-			if end == 0 {
-				break
-			}
-			for ; i < end; i++ {
-				if data[i] != '\n' && data[i] != '\r' {
-					data[i] = ' '
-				}
-			}
-			i--
+			blankJSONCComment(data[i:end])
+			i = end - 1
 			continue
 		case '}', ']':
-			if before >= 0 && data[previous] == ',' {
-				switch data[before] {
-				case '{', '[', ',', ':':
-				default:
-					data[previous] = ' '
-				}
-			}
+			stripJSONCTrailingComma(data, before, previous)
 		}
 		before, previous = previous, i
 	}
 	return data, nil
+}
+
+func jsoncStringEnd(data []byte, start int) int {
+	i := start
+	for i < len(data) && data[i] != '"' {
+		if data[i] == '\\' {
+			i++
+		}
+		i++
+	}
+	return i
+}
+
+func jsoncCommentEnd(data []byte, start int) (int, error) {
+	body := start + len("//")
+	if body > len(data) {
+		return start, nil
+	}
+	switch data[body-1] {
+	case '/':
+		for body < len(data) && data[body] != '\n' && data[body] != '\r' {
+			body++
+		}
+		return body, nil
+	case '*':
+		const closeComment = "*/"
+		end := bytes.Index(data[body:], []byte(closeComment))
+		if end < 0 {
+			return 0, fmt.Errorf("unterminated JSONC block comment at byte %d", start)
+		}
+		return body + end + len(closeComment), nil
+	default:
+		return start, nil
+	}
+}
+
+func blankJSONCComment(comment []byte) {
+	for i, b := range comment {
+		if b != '\n' && b != '\r' {
+			comment[i] = ' '
+		}
+	}
+}
+
+func stripJSONCTrailingComma(data []byte, before, previous int) {
+	if before < 0 || data[previous] != ',' {
+		return
+	}
+	switch data[before] {
+	case '{', '[', ',', ':':
+	default:
+		data[previous] = ' '
+	}
 }

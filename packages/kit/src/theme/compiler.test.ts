@@ -13,10 +13,9 @@ const darkPaints: Partial<Record<ColorRole, true>> = {
   'diff-added-bg': true, 'diff-removed-bg': true, 'terminal-bg': true,
   'focus-ring-inner': true, 'fg-on-data': true, 'fg-over-accent': true, 'icon-active': true,
 };
-const darkColors = {} as Record<ColorRole, `#${string}`>;
-for (const role of COLOR_ROLES) {
-  darkColors[role] = darkPaints[role] ? '#000000' : role.startsWith('tint-') || role.endsWith('-tint') ? '#333333' : '#FFFFFF';
-}
+const darkColors = Object.fromEntries<`#${string}`>(COLOR_ROLES.map(role => [
+  role, darkPaints[role] ? '#000000' : role.startsWith('tint-') || role.endsWith('-tint') ? '#333333' : '#FFFFFF',
+])) as Record<ColorRole, `#${string}`>;
 const root = { id: 'root', name: 'Root', scheme: 'dark', colors: darkColors } as const;
 
 function family(variants: CompileThemeFamily['variants'], palette?: CompileThemeFamily['palette']): CompileThemeFamily {
@@ -24,12 +23,18 @@ function family(variants: CompileThemeFamily['variants'], palette?: CompileTheme
 }
 
 function success(result: ThemeCompileResult) {
-  if (!result.ok) throw new Error(result.errors.map(error => error.message).join('\n'));
+  if (!result.ok) {
+    throw new Error(result.errors.map(error => error.message).join('\n'));
+  }
+
   return result;
 }
 
 function failure(result: ThemeCompileResult) {
-  if (result.ok) throw new Error(`Compiled invalid theme ${result.definition.id}`);
+  if (result.ok) {
+    throw new Error(`Compiled invalid theme ${result.definition.id}`);
+  }
+
   return result;
 }
 
@@ -57,7 +62,7 @@ describe('compileThemeVariant', () => {
       },
     ], { ink: '#DDDDDD' });
     const original = structuredClone(input);
-    const owner = "author/50%!'()* café";
+    const owner = 'author/50%!\'()* café';
     const { definition, report } = success(compileThemeVariant(input, 'child', { owner }));
 
     expect(input).toEqual(original);
@@ -83,7 +88,7 @@ describe('compileThemeVariant', () => {
     expect(Object.keys(report.roles).sort()).toEqual([...COLOR_ROLES, 'first-owner.edge', 'first-owner.ink', 'second-owner.edge'].sort());
   });
 
-  it('inherits an exact installed theme only for the user namespace and recomputes automatic roles', () => {
+  it('inherits an exact installed theme only for personal themes and recomputes automatic roles', () => {
     const parent = success(compileThemeVariant(family([{
       id: 'parent', name: 'Parent', scheme: 'dark', extends: 'builtin:void',
       colors: { 'border-control': '#808A98', 'fg-secondary': '#98A4B0', 'ansi-red': '#DD1122' },
@@ -235,7 +240,7 @@ describe('compileThemeVariant', () => {
 
 // The file schema owns document shape. These cases test compiler diagnostics for bad values and unresolved semantics.
 function rawVariant(fields: Record<string, unknown>): ThemeFamilyVariantInput {
-  return { ...root, ...fields } as ThemeFamilyVariantInput;
+  return { ...root, ...fields };
 }
 
 const builtin = { id: 'root', name: 'Root', scheme: 'dark', extends: 'builtin:void' } as const;

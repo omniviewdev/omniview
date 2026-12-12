@@ -67,6 +67,17 @@ type StatusInk = Exclude<(typeof COLOR_ROLE_GROUPS.status)[number], `${string}-t
 const statusInks = COLOR_ROLE_GROUPS.status.filter((role): role is StatusInk => !role.endsWith('-tint'));
 const dataInks = DATA_COLORS.map((hue): `data-${typeof hue}` => `data-${hue}`);
 
+// Compare neighboring hues in the categorical order, not brand colors or the chart's grid/axis guides.
+const dataSeparations: ContrastPair[] = [];
+let priorInk: (typeof dataInks)[number] | undefined;
+for (const ink of dataInks) {
+  if (priorInk !== undefined) {
+    dataSeparations.push(dataDistance(priorInk, ink, overIsland));
+  }
+
+  priorInk = ink;
+}
+
 const allStatusDistances = (inks: readonly ColorRole[]) => inks.flatMap((foreground, i) =>
   inks.slice(i + 1).map((background) => statusDistance(foreground, background, overIsland)));
 
@@ -159,8 +170,7 @@ const groups = {
     })),
   ],
   syntax: COLOR_ROLE_GROUPS.syntax.map((ink) => syntax(ink, 'bg-editor', overWindow)),
-  // Compare neighboring hues in the exported categorical order, not brand colors or the chart's grid/axis guides.
-  'data-separation': dataInks.slice(1).map((ink, i) => dataDistance(dataInks[i]!, ink, overIsland)),
+  'data-separation': dataSeparations,
   // Status meaning still comes from the glyph or label. Compare hues within each status vocabulary, not across aliases.
   'status-separation': [...allStatusDistances(statusInks), ...allStatusDistances(severityFills.map(([ink]) => ink))],
 } satisfies Record<ContrastPairGroup, readonly ContrastPair[]>;

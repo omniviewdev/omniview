@@ -115,7 +115,9 @@ describe('Colors', () => {
       const restored = screen.getByRole('radio', { name: 'Night' });
       expect(restored).toBeChecked();
       restored.focus();
-      act(() => catalog.replace('test-pack', []));
+      act(() => {
+        catalog.replace('test-pack', []);
+      });
       expect(screen.getByRole('radiogroup', { name: 'Theme' })).toHaveAccessibleDescription(`Unavailable: ${id}`);
       expect(screen.getByRole('radio', { name: `Unavailable: ${id}` })).toBeChecked();
       expect(screen.getByRole('radio', { name: 'Void' })).toHaveFocus();
@@ -128,7 +130,13 @@ describe('Colors', () => {
   });
 
   it('keeps a selected personal theme in Yours and announces its temporary base', async () => {
-    vi.stubGlobal('CSSStyleSheet', class { replaceSync() {} });
+    vi.stubGlobal('CSSStyleSheet', class {
+      css = '';
+
+      replaceSync(value: string) {
+        this.css = value;
+      }
+    });
     const target = document.implementation.createHTMLDocument('Theme');
     Object.defineProperty(target, 'adoptedStyleSheets', { value: [], writable: true });
     const catalog = new ThemeCatalog(target);
