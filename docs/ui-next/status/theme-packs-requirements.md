@@ -141,8 +141,15 @@ Chromium and WebKit passed the targeted focus, ANSI, chart and gallery checks at
 
 ## Next dependency
 
-Host implementation and exemption review: [Omniview PR #1078](https://github.com/omniviewdev/omniview/pull/1078). This PR does not publish the companion repositories.
+The host implementation and exemption review [merged in #1078](https://github.com/omniviewdev/omniview/pull/1078). That merge did not release the desktop app or publish the companion repositories.
 
 T1–T7 local evidence and capture limits are listed above. Native T6 captures are under `.local/t6-proof/screenshots/`. Native T7 captures are under `.local/t7-proof/screenshots/`: `09-private-verified-install.png`, `12-local-unsigned-install.png`, `14-final-verified-gallery.png`, and `16-final-changed-image-blocked.png`. The same native session recovered after valid bytes were restored. Browser controls and publication receipts are under `.local/t7-proof/`.
 
-Shipping remains separate: release the matching marketplace worker/API, registry CLI and ui-next host. [plugin-sdk v0.39.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.39.0) is already published. Deploy the worker with its Chromium sandbox profile. Hosted CI, a production registry rollout, and live Linux/Windows credential-store access were not verified by this milestone.
+### Marketplace rollout
+
+| Deliverable | Evidence and promotion gate |
+| --- | --- |
+| Theme decoder and author CLI | [SDK v0.39.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.39.0) published. |
+| Marketplace API and worker | The public marketplace answered `/v1/health` and `/v1/plugins` before rollout. This does not verify theme support. Promote only with a sandboxed worker render and verify a signed gallery against the served artifact. |
+| Registry CLI | The registry CLI is distinct from the released SDK author CLI. A published version must package and submit a data-only archive without requiring a plugin binary. |
+| Desktop and private registries | A desktop release and live Linux/Windows credential-store verification remain separate. |
