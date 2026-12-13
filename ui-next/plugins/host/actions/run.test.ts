@@ -36,6 +36,10 @@ const reference = {
 };
 const route = { connection: 'work' };
 const target = { pluginID: 'fixture', route, reference };
+const revisionSchema = {
+  type: 'object', additionalProperties: false, required: ['expectedSourceRevision'],
+  properties: { expectedSourceRevision: { type: 'string' }, mode: { type: 'string' } },
+} as const;
 
 function item(overrides: Partial<ActionDescriptor> = {}): ActionItemV1 {
   const descriptor: ActionDescriptor = {
@@ -164,6 +168,49 @@ describe('window action runner', () => {
     expect(native.callHostAction).not.toHaveBeenCalled();
     expect(native.StreamAction).not.toHaveBeenCalled();
     expect(runner.getSnapshot()).toBeNull();
+    runner.dispose();
+  });
+
+  it('adds the exact observed revision to supplied parameters before tracked admission', async () => {
+    const { runner } = setup();
+    const action = { ...item({ effect: 'write', paramsSchema: revisionSchema }), expectedSourceRevision: '  /007  ' };
+    await runner.runAction(action, { input, current: () => true });
+    expect(native.startResourceAction).toHaveBeenCalledOnce();
+    expect(native.startResourceAction.mock.calls[0][0].request.input).toEqual({ kind: 'map', value: {
+      mode: { kind: 'string', value: 'selected' },
+      expectedSourceRevision: { kind: 'string', value: '  /007  ' },
+    } });
+    runner.dispose();
+  });
+
+  it('rejects a mismatched revision from direct input or form submission before admission', async () => {
+    const { runner } = setup();
+    const action = { ...item({ effect: 'write', paramsSchema: revisionSchema }), expectedSourceRevision: 'current' };
+    const forged: Value = { kind: 'map', value: { expectedSourceRevision: { kind: 'string', value: 'forged' } } };
+    const current = () => true;
+    await expect(runner.runAction(action, { input: forged, current })).rejects.toThrow();
+
+    const run = runner.runAction(action, { current });
+    const form = runner.getSnapshot();
+    if (form?.kind !== 'parameters') {
+      throw new Error('Missing parameter form');
+    }
+
+    expect(() => {
+      form.validateInput(forged);
+    }).toThrow(TypeError);
+    form.submit(forged);
+    await expect(run).rejects.toThrow();
+    expect(native.withHostActionConnectionReady).not.toHaveBeenCalled();
+    expect(native.startResourceAction).not.toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it('requires a live displayed target guard even when the item has an observed revision', async () => {
+    const { runner } = setup();
+    const action = { ...item({ effect: 'write', paramsSchema: revisionSchema }), expectedSourceRevision: 'observed' };
+    await expect(runner.runAction(action, { input })).rejects.toThrow('This action is no longer available for the current target.');
+    expect(native.startResourceAction).not.toHaveBeenCalled();
     runner.dispose();
   });
 
@@ -508,6 +555,21 @@ describe('bound action joins', () => {
     expect(native.runBulkAction).not.toHaveBeenCalled();
     form.dismiss();
     await expect(result).rejects.toThrow('The action was cancelled.');
+    runner.dispose();
+  });
+
+  it('never applies a shared input to a batch that needs instance-specific revisions', async () => {
+    const { runner } = setup();
+    const descriptor = { ...first.descriptor, paramsSchema: revisionSchema };
+    const batch = [
+      { ...first, descriptor, expectedSourceRevision: 'one' },
+      { ...second, descriptor, expectedSourceRevision: 'two' },
+    ];
+    await expect(runner.runBulk(batch, {
+      input: { kind: 'map', value: { expectedSourceRevision: { kind: 'string', value: 'one' } } },
+      current: () => true,
+    })).rejects.toThrow('This set of targets cannot run the action together.');
+    expect(native.runBulkAction).not.toHaveBeenCalled();
     runner.dispose();
   });
 

@@ -1,6 +1,6 @@
 /*
- * The vocabulary guard (decision A13): the host and the kit are plugin-agnostic, so the words of a plugin's domain (here: Kubernetes) are written nowhere in the
- * new trees. The scan reads every text file of `ui-next/` and of `packages/kit/`, and leaves out three places where such words are the subject and not a leak:
+ * The vocabulary guard (decision A13): the host, kit and page contract are plugin-agnostic. The scan reads `ui-next/`, `packages/kit/` and the published
+ * declarations in `packages/omniviewdev-runtime/pages-v1/`. It leaves out three places where plugin words are the subject and not a leak:
  *
  *   packages/kit/eslint        this guard: it defines the words, and its tests spell them
  *   packages/kit/probes        the recordings of the design mock, whose sample data is Kubernetes
@@ -21,8 +21,9 @@ export const TEXT_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.
 const SKIPPED_NAMES = new Set(['node_modules', 'dist', 'coverage']);
 
 /** The trees the scan reads, each with the directories (repo-relative, posix) it leaves out. */
-export const TREES = [
+const TREES = [
   { dir: 'packages/kit', skipped: ['packages/kit/eslint', 'packages/kit/probes'] },
+  { dir: 'packages/omniviewdev-runtime/pages-v1', skipped: [] },
   { dir: 'ui-next', skipped: ['ui-next/plugins/fixture'] },
 ];
 
@@ -91,7 +92,7 @@ export function ratchetFailures(hits, allowed = RATCHET) {
 /** The failure message: every `file:line:word`, and where a plugin's words belong. */
 export function formatFailures(hits) {
   return [
-    "Plugin vocabulary in the host or the kit (decision A13: both are plugin-agnostic; a plugin's code and its words live in the plugin's own repository).",
+    "Plugin vocabulary in the host, kit or page contract (decision A13: all are plugin-agnostic; a plugin's code and its words live in the plugin's own repository).",
     'Name the thing neutrally. The only places these words may stand are the guard itself (packages/kit/eslint), the mock recordings (packages/kit/probes) and the neutral fixture plugin (ui-next/plugins/fixture).',
     ...hits.map(({ file, line, word }) => `  ${file}:${line}:${word}`),
   ].join('\n');

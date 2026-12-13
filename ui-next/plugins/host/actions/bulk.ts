@@ -3,7 +3,7 @@ import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore }
 import type { ListSelectionAction, ListSelectionBatch } from '../../../page/selection';
 import { useNotices } from '../../../shell';
 import type { ActivityFeed } from '../../../shell/panel/activity';
-import type { ScopeSelectionV1 } from '../../contract/v1';
+import type { ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { PluginSource } from '../contributions';
 import { placeNow, type PlaceHost } from '../detailScope';
 import { nativeWitness } from '../resourceDelete';

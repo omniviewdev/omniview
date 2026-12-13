@@ -1,7 +1,7 @@
 import type { NetworkerClient } from '@omniviewdev/runtime/api';
 import type { ResourceReference, Value } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import type { ContextV1, LogTargetV1, PaletteCommandContextV1, PanelHostV1, PortForwardErrorCodeV1, PortForwardErrorV1, PortForwardRequestV1, PortForwardSessionV1 } from './v1';
+import type { ContextV1, LogTargetV1, PaletteCommandContextV1, PanelHostV1, PortForwardErrorCodeV1, PortForwardErrorV1, PortForwardRequestV1, PortForwardSessionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 
 // The ports member of the panel handle (PF1, a minor addition to version 1: the rule is at the head of `v1.ts`). What this file proves is TYPES, so the proof is the compiler's: `tsc -p tsconfig.test.json` (CI's typecheck)
 // fails on any line below when the member stops being additive, stops being optional, stops being the runtime's typed start less what the host fills in, or changes what a plugin is answered and refused with. Vitest does not

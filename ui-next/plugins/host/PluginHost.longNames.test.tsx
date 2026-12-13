@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore } from '../../shell';
-import type { ContextV1, OverviewPageV1 } from '../contract/v1';
+import type { ContextV1, OverviewPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
 import type { ConnectionsApi } from './connections/api';
 import { NAME_MAX } from './connectionName';

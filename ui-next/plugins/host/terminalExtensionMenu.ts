@@ -6,7 +6,7 @@ import type { TabsStore } from '../../shell/core/tabs';
 import { navigationOrigin, staleOrigin } from '../../shell/core/tabs/state';
 import { focusPage, focusPanel } from '../../shell/panel/focus';
 import type { TerminalSessions } from '../../shell/panel/terminal/TerminalSessions';
-import type { TerminalMenuOriginV1, TerminalMenuOutletV1 } from '../contract/v1';
+import type { TerminalMenuOriginV1, TerminalMenuOutletV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
 import { carryOutCommand, commandsOf, type CommandChosen } from './extensionCommand';
 import { evaluateExtensionFeature } from './extensionFeature';

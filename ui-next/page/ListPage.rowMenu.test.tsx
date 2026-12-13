@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { installPopover, teardown } from '../shell/notices/testing';
-import type { ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource } from './definition';
+import type { ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage, type ListPageProps } from './ListPage';
 import type { ListSelectionBatch } from './selection';
 

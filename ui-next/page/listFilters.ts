@@ -2,7 +2,7 @@ import { isIconName, type FacetVisual, type StatusRole } from '@omniviewdev/kit'
 import { isTone } from '../shell/core/palette/types';
 import { fitsUtf8, isPlainObject, jsonBytes } from '../shell/core/tabs/json';
 import { LIMITS } from '../shell/core/tabs/types';
-import type { ListFilterCatalog, ListFilterDefinition, ListFilterField, ListFilterSource } from './definition';
+import type { ListFilterCatalog, ListFilterDefinition, ListFilterField, ListFilterSource } from '@omniviewdev/runtime/ui/pages/v1';
 import { keptSearch, SEARCH_KEPT_MAX } from './kept';
 import { normalizeSearch } from './view';
 

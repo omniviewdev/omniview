@@ -1,4 +1,4 @@
-import type { ShellScopeFace } from '../../contract/v1';
+import type { ShellScopeFace } from '@omniviewdev/runtime/ui/pages/v1';
 
 /**
  * The scope lane of the fixture's pages: the connection the page is read in, said by its NAME in the face the contract marks as the connection (`role: 'connection'`, C1g). A route carries a connection by its KEY, and the fixture's

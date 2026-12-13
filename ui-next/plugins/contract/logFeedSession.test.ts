@@ -1,7 +1,7 @@
 import type { LogFeed, LogFeedBatch, LogFeedCause, LogFeedSnapshot, LogFeedSource, LogFeedStats } from '@omniviewdev/kit';
 import type { LogSelectionResult, LogSession, LogSessionBatch, LogSessionCause, LogSessionSnapshot, LogSessionSource, LogSessionStalled, LogStreamStats } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import type { LogFeedSnapshotV1, LogFeedV1 } from './v1';
+import type { LogFeedSnapshotV1, LogFeedV1 } from '@omniviewdev/runtime/ui/pages/v1';
 
 // The second contract between the runtime and the kit: the runtime's `openLogSession` (packages/omniviewdev-runtime, LOGS-MS S2b) returns a `LogSession`, which reads a set of sources with the status of each. Like `logFeed.test.ts`, which holds the proofs for a feed a plugin
 // writes itself, what this file proves is TYPES, and the proof is the compiler's: `tsc -p tsconfig.test.json` fails on any line below when the runtime's session stops being a kit feed. Vitest does not typecheck, so the runtime half of each test only

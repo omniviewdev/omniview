@@ -1,7 +1,7 @@
 import { Text, useTheme, type DataTableColumn } from '@omniviewdev/kit';
 import { useConnections } from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useState } from 'react';
-import type { ContextV1, ListPageV1, ListPageViewV1, ListSource } from '../../contract/v1';
+import type { ContextV1, ListPageV1, ListPageViewV1, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
 import { ItemLink } from './detail';
 import styles from './fixture.module.css';
 import { ITEMS, type Item } from './items';

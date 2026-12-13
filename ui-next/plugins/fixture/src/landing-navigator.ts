@@ -1,6 +1,6 @@
 import type { DataColor, StatusRole } from '@omniviewdev/kit';
 import { useMemo, useSyncExternalStore } from 'react';
-import type { ConnectionV1, ConnectionsViewV1, SidebarContextV1, SidebarNodeV1 } from '../../contract/v1';
+import type { ConnectionV1, ConnectionsViewV1, SidebarContextV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 
 // The navigator of the connections fixture's landing variant (KL5; `entry-landing.tsx`): what the plugin's sidebar hook answers while one of the plugin's two pages that are read in no connection (the landing and the page of all its connections) is on screen,
 // from the connections the host hands the hook (`context.connections`, the window's own store: nothing here holds a list). An entry that opens the landing, two that open it with a parameter (the filters, each with its count), and a group of the plugin's

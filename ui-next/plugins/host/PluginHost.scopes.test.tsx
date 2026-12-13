@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TabsState } from '../../shell/core/tabs';
 import { openSession, SESSION_VERSION, type AttachOptions, type LoadedSession } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
-import type { ContextV1, ContributionV1, CustomPageV1, DetailPageV1, DetailSource, OverviewPageV1, ShellScopeFace, SidebarContextV1 } from '../contract/v1';
+import type { ContextV1, ContributionV1, CustomPageV1, DetailPageV1, DetailSource, OverviewPageV1, ShellScopeFace, SidebarContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, widgetPage } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
 import { unusedVerbs } from './homeTesting';

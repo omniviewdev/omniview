@@ -1,5 +1,5 @@
 import { useConnections, type Connection } from '@omniviewdev/runtime/ui/v2';
-import type { ShellScopeFace } from '../../contract/v1';
+import type { ShellScopeFace } from '@omniviewdev/runtime/ui/pages/v1';
 
 // The connection a page of the connections fixture reads, chosen the way a plugin with real connections chooses it: a route holds a connection's ID (`<name>-<10 hex>`), the frame prints its NAME and never
 // the id. A route that names none, or one the plugin does not know, takes the plugin's first connection; while the connections are on their way there is none and the lane says so.

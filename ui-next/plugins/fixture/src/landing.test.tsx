@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { admit, openable } from '../../contract/admit';
-import type { ConnectionV1, ConnectionVerbResultV1, ConnectionsHostV1, ConnectionsViewV1, CustomPageContextV1 } from '../../contract/v1';
+import type { ConnectionV1, ConnectionVerbResultV1, ConnectionsHostV1, ConnectionsViewV1, CustomPageContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { contributionV1 as withoutLanding } from './entry-connections';
 import { contributionV1 } from './entry-landing';
 

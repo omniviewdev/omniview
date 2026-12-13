@@ -1,5 +1,5 @@
 import { admitOrThrow } from '../contract/admit';
-import type { ContributionV1 } from '../contract/v1';
+import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { canRetry, classify, DevServerError, incompatibleFailure, unloadedFailure, type GoneCause, type Incompatibility, type LoadFailure, type UnloadCause } from '../loader/failure';
 
 // What the host knows about each installed plugin's interface: loading, ready with its contribution, or failed with why. Framework-free (React reads it

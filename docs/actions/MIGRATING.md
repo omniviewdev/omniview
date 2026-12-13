@@ -176,3 +176,7 @@ Remove UI dialogs that only duplicate host action confirmation. Remove old MCP a
 Expect the native host to deny a confirmation-required call when the user declines, the request expires or is cancelled, its authority changes, or the private window is unavailable. Browser/server mode and native builds with the optional Wails MCP inspector cannot approve. Display the host's error; do not fall back to a different binding, supply an approval flag, or retry automatically. To make a new attempt, rediscover the action when its descriptor or target changed.
 
 Quiet reads stay with the caller and create no activity entry. Approval, when required, does not change that. Track admitted changes through Activity, not through transport success. A denial can be recorded without dispatch. An observed cancellation or denial is not the same as losing observation; verify the provider outcome before retrying an unknown attempt.
+
+## Bind the displayed source revision
+
+For a single-instance action, declare `expectedSourceRevision` as a required top-level string to bind it to the displayed resource. The host sends the exact nonempty `sourceRevision` from a current record with the same reference, including its incarnation. The field is not editable. The action is unavailable without that evidence. The host rejects conflicting supplied values and does not offer these actions through shared-input bulk. A retry binds current evidence instead of replaying a saved revision. Optional and nested fields remain ordinary inputs.

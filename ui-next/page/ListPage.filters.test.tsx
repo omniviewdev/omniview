@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIMITS } from '../shell/core/tabs/types';
 import { installPopover, teardown } from '../shell/notices/testing';
-import type { ListFilterDefinition, ListFilterSource } from './definition';
+import type { ListFilterDefinition, ListFilterSource } from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage } from './ListPage';
 import type { PageMemory } from './memory';
 import { FELT_MS, REFRESH_LIMIT_MS } from './useRefreshFeedback';

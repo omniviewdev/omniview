@@ -7,7 +7,7 @@ import {
   type ActionSnapshot, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
 } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { resourceDeleteAddressKey } from '../../../../packages/omniviewdev-runtime/src/resource/v2/delete';
-import { emptyParameters, needsParameters } from './parameters';
+import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
 import type { ActionStore } from './store';
 import { BUILTIN_DELETE_ACTION, type ActionItemV1 } from './types';
 
@@ -117,10 +117,29 @@ function fitsActivityTitle(title: string): boolean {
     (title.length * 3 <= activityTitleLimit || new TextEncoder().encode(title).length <= activityTitleLimit);
 }
 
+function rejectRevisionMismatch(input: Value, revision: string): void {
+  if (input.kind === 'map' && Object.hasOwn(input.value, EXPECTED_SOURCE_REVISION)) {
+    const supplied = input.value[EXPECTED_SOURCE_REVISION];
+    if (supplied?.kind !== 'string' || supplied.value !== revision) {
+      throw new TypeError('The supplied source revision does not match the displayed resource.');
+    }
+  }
+}
+
+function bindSourceRevision(input: Value, revision: string): Value {
+  if (input.kind !== 'map') {
+    throw new TypeError('A source revision requires an action input object.');
+  }
+
+  rejectRevisionMismatch(input, revision);
+  // Own the bound field even when the caller supplied the same value.
+  return { kind: 'map', value: { ...input.value, [EXPECTED_SOURCE_REVISION]: { kind: 'string', value: revision } } };
+}
+
 function singleEnvelope(
-  item: ActionItemV1, input: Value, tracked: boolean, retryOf: string | undefined,
+  item: ActionItemV1, input: Value, tracked: boolean, retryOf: string | undefined, revision: string | undefined,
 ): Exclude<HostActionBudgetRequest, { lane: 'bulk' }> {
-  const request = requestFor(item, input);
+  const request = requestFor(item, revision === undefined ? input : bindSourceRevision(input, revision));
   if (retryOf !== undefined) {
     return { lane: 'retry', request: { request, retryOf } };
   }
@@ -138,7 +157,7 @@ function assertBulk(items: readonly ActionItemV1[]): void {
   const first = items[0];
   const anchor = first?.ref.target.reference?.address;
   const descriptor = first?.descriptor;
-  if (anchor === undefined || descriptor?.scope !== 'instance' || descriptor?.bulk !== true ||
+  if (anchor === undefined || descriptor?.scope !== 'instance' || descriptor?.bulk !== true || requiresSourceRevision(descriptor) ||
       (descriptor.effect !== 'write' && descriptor.effect !== 'destructive') || descriptor.id === BUILTIN_DELETE_ACTION) {
     throw new RunIssue(invalidBatch);
   }
@@ -548,8 +567,13 @@ export function createActionRunner(store: ActionStore): ActionRunner {
   }
 
   async function runAction(item: ActionItemV1, options?: RunOptions): Promise<void> {
-    return invoke(() => item.disabledReason === undefined && store.current(item), options, async intent => {
-      const { descriptor, ref: { action, target: { pluginID } } } = item;
+    const { descriptor } = item;
+    const needsRevision = requiresSourceRevision(descriptor);
+    const revision = needsRevision ? item.expectedSourceRevision : undefined;
+    // A catalog receipt alone does not prove that its instance is still displayed.
+    const hasEvidence = !needsRevision || (typeof revision === 'string' && revision.length > 0 && options?.current !== undefined);
+    return invoke(() => hasEvidence && item.disabledReason === undefined && store.current(item), options, async intent => {
+      const { ref: { action, target: { pluginID } } } = item;
       const { id, signal, check, current, sent, cancel } = intent;
       const { authorize, retryOf } = options ?? {};
       if (descriptor.effect === 'open-ui') {
@@ -561,14 +585,18 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         throw new RunIssue(stale);
       }
 
-      const supplied = retryOf === undefined ? options?.input : undefined;
-      const input = supplied !== undefined ? structuredClone(supplied) : needsParameters(descriptor)
+      const supplied = options?.input;
+      if (retryOf !== undefined && revision !== undefined && supplied !== undefined) {
+        rejectRevisionMismatch(supplied, revision);
+      }
+
+      const input = retryOf === undefined && supplied !== undefined ? structuredClone(supplied) : needsParameters(descriptor)
         ? await ask(intent, item, value => {
-          assertHostActionRequestBudget(pluginID, singleEnvelope(item, value, tracked, retryOf)); 
+          assertHostActionRequestBudget(pluginID, singleEnvelope(item, value, tracked, retryOf, revision));
         })
         : emptyParameters(descriptor);
       check();
-      const envelope = singleEnvelope(item, input, tracked, retryOf);
+      const envelope = singleEnvelope(item, input, tracked, retryOf, revision);
       show({ id, kind: 'running', label: descriptor.label, dismiss: tracked ? undefined : cancel });
       const beforeDispatch = authorize === undefined ? undefined : async () => {
         check();

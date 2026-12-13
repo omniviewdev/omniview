@@ -1,5 +1,15 @@
 import type { ActionDescriptor, Schema, SchemaProperty, Value } from '@omniviewdev/runtime/ui/v2';
 
+export const EXPECTED_SOURCE_REVISION = 'expectedSourceRevision';
+
+/** Only an explicitly required top-level string on an instance action is bound by the host. */
+export function requiresSourceRevision({ scope, paramsSchema }: ActionDescriptor): boolean {
+  const properties = paramsSchema?.properties;
+  return scope === 'instance' && paramsSchema?.required?.includes(EXPECTED_SOURCE_REVISION) === true &&
+    properties !== undefined && Object.hasOwn(properties, EXPECTED_SOURCE_REVISION) &&
+    properties[EXPECTED_SOURCE_REVISION]?.type === 'string';
+}
+
 export function needsParameters(descriptor: ActionDescriptor): boolean {
   const schema = descriptor.paramsSchema;
   return schema !== undefined && (schema.additionalProperties !== false ||
@@ -42,13 +52,17 @@ export type TypedDraft = ObjectDraft
 
 export type ParameterDraft = TypedDraft | ChoiceDraft;
 
-export function objectDraft(schema: Schema): ObjectDraft {
+export function objectDraft(schema: Schema, expectedSourceRevision?: string): ObjectDraft {
   const required = new Set(schema.required);
   const open = schema.additionalProperties !== false;
   const fields: ObjectField[] = [];
   for (const [name, property] of Object.entries(schema.properties ?? {})) {
     const needed = required.delete(name);
-    fields.push({ name, schema: property, required: needed, value: needed ? parameterDraft(property) : undefined });
+    const value = !needed ? undefined :
+      expectedSourceRevision !== undefined && name === EXPECTED_SOURCE_REVISION && property.type === 'string'
+        ? { kind: 'string' as const, schema: property, text: expectedSourceRevision }
+        : parameterDraft(property);
+    fields.push({ name, schema: property, required: needed, value });
   }
 
   for (const name of required) {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ContributionV1, PanelToolV1 } from '../contract/v1';
+import type { ContributionV1, PanelToolV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { LoadFailure } from '../loader/failure';
 import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, routeInputOf, routeV1Of, sessionV1, toolOf } from './panel';
 import type { PluginEntry } from './pluginStore';

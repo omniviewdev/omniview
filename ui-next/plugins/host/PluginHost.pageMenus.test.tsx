@@ -12,7 +12,7 @@ import {
   READINESS_LINGER_MS, getConnectionReadinessGeneration, invalidateConnectionReadiness,
   requireConnectionReady, resetConnectionReadinessForTests,
 } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
-import type { MenuOutlet, RowDetail } from '../../page';
+import type { ContextV1, CustomPageContextV1, CustomPageV1, DetailPageV1, DetailPageViewV1, DetailSource, FilterListPageV1, ListPageV1, ListPageViewV1, MenuOutlet, RowDetail, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { useNotices, type NoticesStore, type TabsStore } from '../../shell';
 import { STATE_VERSION } from '../../shell/core/tabs';
 import { installPopover, teardown } from '../../shell/notices/testing';
@@ -21,7 +21,6 @@ import { createActivityFeed, type ActivityFeed } from '../../shell/panel/activit
 import { task, units } from '../../shell/panel/operations/testing';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
-import type { ContextV1, CustomPageContextV1, CustomPageV1, DetailPageV1, DetailPageViewV1, DetailSource, FilterListPageV1, ListPageV1, ListPageViewV1, SidebarNodeV1 } from '../contract/v1';
 import { acme } from '../testing';
 import { joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
 import { createActionStore } from './actions/store';

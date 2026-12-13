@@ -1,5 +1,5 @@
 import type { PageHeaderCommands, PageHeaderFact, PageHeaderState, PageOperation, TabsItem } from '@omniviewdev/kit';
-import type { DetailPageDefinition, DetailSection, DetailSource, DetailTab, DetailTabContent, DetailView } from './detailDefinition';
+import type { DetailPageDefinition, DetailSection, DetailSource, DetailTab, DetailTabContent, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { headingOf, nameOf, type RouteParams } from './detailIdentity';
 
 // The detail page as a function of its definition, its route and its source: the decisions, in plain data, with no framework. The page draws them (`DetailPage.tsx`); the tests read them.

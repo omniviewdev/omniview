@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installDialog } from '../../shell/palette/testing';
 import type { RecordedState } from '../../shell/settings/model/recordedConnections';
 import { recordedState } from '../../shell/settings/model/testing';
-import type { ContextV1, DetailPageV1, DetailView } from '../contract/v1';
+import type { ContextV1, DetailPageV1, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import type { HistorySource } from './historyHost';
 import { createFollowerDouble } from '../../testing/followerDouble';

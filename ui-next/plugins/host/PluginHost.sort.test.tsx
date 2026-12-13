@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
-import type { ContextV1, DetailPageV1, ListPageV1, ListPageViewV1 } from '../contract/v1';
+import type { ContextV1, DetailPageV1, ListPageV1, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';

@@ -2,7 +2,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Route } from '../../shell';
-import type { ContextV1 } from '../contract/v1';
+import type { ContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { createPrefetcher, INTENT_DEBOUNCE_MS, INTENT_DWELL_MS, INTENT_LIFETIME_MS, MAX_PREFETCHES, PREFETCH_RELEASE_MS, PrefetchHost, routeKeyOf, type Prefetcher } from './prefetch';
 
 // The prefetcher decides WHEN a page's warm-up runs: a person's intent (the pointer rests, the keyboard focuses, a palette row is highlighted, a link is hovered) must last a moment before anything is read, at most two warm-ups

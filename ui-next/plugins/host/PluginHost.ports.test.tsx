@@ -2,7 +2,7 @@ import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { createPanelStore, PORTS_TOOL, PORTS_TOOL_ID, type PanelStore } from '../../shell';
-import type { ContextV1, PanelHostV1, PortForwardErrorV1, SidebarContextV1 } from '../contract/v1';
+import type { ContextV1, PanelHostV1, PortForwardErrorV1, SidebarContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { unloadedFailure } from '../loader/failure';
 import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';

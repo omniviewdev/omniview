@@ -4,7 +4,7 @@ import { useLayoutEffect } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { CONTRIBUTION_EXPORT_V1 } from '../contract/admit';
-import type { ContributionV1, ListPageViewV1, PanelBodyPropsV1, PanelToolV1 } from '../contract/v1';
+import type { ContributionV1, ListPageViewV1, PanelBodyPropsV1, PanelToolV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { widgetPage, WIDGETS, type Widget } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import { PluginStore, type PluginDescriptor } from './pluginStore';

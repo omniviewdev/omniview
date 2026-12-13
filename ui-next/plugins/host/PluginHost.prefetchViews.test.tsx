@@ -5,7 +5,7 @@ import { useMemo } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { PREFETCH_VIEW_LINGER_MS } from '../../../packages/omniviewdev-runtime/src/resource/v2/sourceViewLimits';
 import { createPanelStore } from '../../shell';
-import type { ContextV1, ListPageV1, ListPageViewV1, SidebarNodeV1 } from '../contract/v1';
+import type { ContextV1, ListPageV1, ListPageViewV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
 import { pluginSource } from './homeTesting';
 import { PluginHost } from './PluginHost';

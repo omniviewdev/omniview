@@ -633,6 +633,9 @@ importers:
       '@omniviewdev/base-ui':
         specifier: ~0.17.3
         version: 0.17.3(@types/react@19.3.0)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@omniviewdev/kit':
+        specifier: workspace:*
+        version: link:../kit
       '@tanstack/react-query':
         specifier: 5.105.0
         version: 5.105.0(@types/react@19.3.0)(react@19.3.1)

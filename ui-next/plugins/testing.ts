@@ -1,5 +1,5 @@
 import { openSession, SESSION_VERSION, type LoadedSession } from '../shell/session';
-import type { ContributionV1, ContextV1, ListPageV1, ListPageViewV1 } from './contract/v1';
+import type { ContributionV1, ContextV1, ListPageV1, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { HOME_PAGE } from './host/contributions';
 import type { InstalledPlugin } from './host/inventory';
 import type { EventSource } from './host/lifecycle';

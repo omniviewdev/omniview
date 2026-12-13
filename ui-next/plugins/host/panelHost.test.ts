@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLogStreams, createPanelStore, LOGS_TOOL, type LogStreams, type PanelStore } from '../../shell';
 import { fakeFeed } from '../../shell/panel/logs/testing';
-import type { LogTargetV1, PanelHostV1 } from '../contract/v1';
+import type { LogTargetV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { panelHostsOf } from './panelHost';
 import type { PortForwardStart, PortForwardStop, PortForwarding } from './portForward';
 import { ledgerWorld } from './portTesting';

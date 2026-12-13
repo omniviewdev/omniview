@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
-import type { Description, ShellTreeNode, TabsStore } from '../../shell';
+import type { Description, TabsStore } from '../../shell';
 import type { ExtensionViewRoute, TabRoute } from '../../shell/core/tabs';
-import type { ContributionV1, SidebarNodeV1 } from '../contract/v1';
+import type { ContributionV1, ShellTreeNode, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ConnectionsState } from './connections/store';
 import { connectionOf, readsNoConnection } from './contributions';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionPlacement } from './extensionAuthority';

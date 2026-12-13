@@ -1,5 +1,5 @@
 import type { LogStreams, LogTarget } from '../../shell';
-import type { LogSessionV1, LogTargetV1, PanelHostV1 } from '../contract/v1';
+import type { LogSessionV1, LogTargetV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { routeInputOf } from './panel';
 import { MAX_FORWARDS_PER_CONNECTION, MAX_FORWARDS_PER_WINDOW, portsOf, type PortForwarding } from './portForward';
 import { createForwardLedger } from './portLedger';

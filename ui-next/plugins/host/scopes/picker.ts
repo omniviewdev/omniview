@@ -1,6 +1,6 @@
 import type { ScopePickerOption, ScopePickerState } from '@omniviewdev/kit';
 import type { ShellScopePicker } from '../../../shell';
-import type { ScopeDimensionV1, ScopeSelectionV1 } from '../../contract/v1';
+import type { ScopeDimensionV1, ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { compareValues } from './order';
 import { isListed, type ScopeValuesState } from './values';
 

@@ -1,18 +1,20 @@
 import type { ComponentType, ReactNode } from 'react';
-import type { IconName, LinkTarget, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StatusRole, VisualRef } from '@omniviewdev/kit';
+import type { IconName, LinkTarget, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StatusRefinement, StatusRole, VisualRef } from '@omniviewdev/kit';
 import type { ExtensionRootV1, HistoryHostV1, HostRecord, ResourceReference, ScopeEntry, TypeActionTarget, Value, VisualKey } from '@omniviewdev/runtime/ui/v2';
-import type { DetailPageDefinition, DetailSource, DetailTab, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from '../../page';
-import type { ShellAccent, ShellScopeFace, ShellTreeNode } from '../../shell';
-import type { StatusRefinement } from '@omniviewdev/kit';
+import type { ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from './definition.js';
+import type { DetailPageDefinition, DetailSource, DetailTab } from './detailDefinition.js';
+import type { ShellAccent, ShellScopeFace, ShellTreeNode } from './shell.js';
 
 // A plugin writes its contribution against this one module: the types of the list page, the detail page, the overview page and the shell it fills in come out of it.
 export type {
   DetailIdentity,
   DetailKvSection,
   DetailListSection,
+  DetailOutlet,
   DetailPageDefinition,
   DetailPlacement,
   DetailSection,
+  DetailSectionBase,
   DetailSource,
   DetailState,
   DetailTab,
@@ -20,23 +22,26 @@ export type {
   DetailTabContent,
   DetailTagsSection,
   DetailView,
+} from './detailDefinition.js';
+export type {
   ListFilterCatalog,
   ListFilterDefinition,
   ListFilterField,
+  ListFilterLabel,
   ListFilterSource,
   ListPageDefinition,
   ListQuickFilter,
   ListQuickFilters,
   ListSource,
   ListSourceState,
+  MenuOutlet,
   RowDetail,
-} from '../../page';
-export type { ShellAccent, ShellScopeFace } from '../../shell';
+} from './definition.js';
+export type { ShellAccent, ShellApproximateCount, ShellCount, ShellRowStatus, ShellScopeFace, ShellTreeNode } from './shell.js';
 export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 
-// The first contribution contract, version 1: what a plugin's new-UI bundle hands the host, and nothing else. Types only; the module's run time
-// counterpart is `admit.ts`. Written to move to the surface plugins import (docs/ui-next/slices/n19-plugin-seam.md, 2.5): it imports the host's
-// types for the shell and the list page now, and when they move out they move together with this file.
+// The first contribution contract, version 1: what a plugin's new-UI bundle hands the host, and nothing else. This entry defines only types;
+// the host admits the bundle's contribution at run time.
 //
 // A bundle exports ONE value, named for the contract it implements: `contributionV1`. A later contract is a new export beside it
 // (`contributionV2`), so one archive can serve hosts of two contract generations and a host takes the highest version it knows. There is no
@@ -208,11 +213,11 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 // the Settings page of its own plugin, and no other. A contributor never reaches them (decision A29): a contributed view is given its `input` (and `related`), a card and an information item their input and a signal, and a command its `CommandContextV1` (`signal`, `openPage` for the contributor's own pages, in the
 // background, and `copyText`); the page context is made in one place, for the owner's Body. `openPage` is bounded as a command's is (at most 16 parameters, each name and value at most 1,024 characters) and opens at most 8 new tabs from one page in any second: a page that loops opens a handful and is told once in the console, and a call beyond either bound is ignored.
 //
-// A plugin's own saved data (LH2) is minor, and it is not a member of the contribution: it is a NEW NAME of the curated runtime entry a bundle imports (`../loader/specifiers.ts`), `pluginData({ pluginID, key })` of `@omniviewdev/runtime/ui/v2`, which gives a store of one JSON value under a key of the
+// A plugin's own saved data (LH2) is minor, and it is not a member of the contribution: it is a NEW NAME of the curated runtime entry a bundle imports, `pluginData({ pluginID, key })` of `@omniviewdev/runtime/ui/v2`, which gives a store of one JSON value under a key of the
 // plugin's own saved data in the host (`{ subscribe, getSnapshot, swap, refresh }`: read on the first subscriber, written by compare-and-swap on the revision that was read, and read again when the host tells every window `plugin/data/changed` or the events connection comes back). (1) Nothing that exists is
 // removed, renamed or given another meaning: the entry has one name more, and the host's data service, which the store is made of, has no new method (its `CompareAndSwap` refuses a value over 8 MiB of compact JSON, a limit of the host's own that is far above the 512 KiB the store refuses at before it asks, because the previous UI's functional updates write through it; `Set` is not bounded). (2) Every bundle written before
 // it is admitted and drawn as before: a bundle that never imports the name is unchanged. (3) Rule (3) turns round, as for `ctx.panel`: there is nothing in the artifact for an older admission to refuse, and a host that predates the name has an entry without it, so a plugin that needs it tests for it
-// (`typeof pluginData === 'function'`) and hides what depends on it, and is never drawn wrong. A contributor never has it: the copy of the entry that the host links to a contribution leaves the name out (`../host/extensionRuntime.ts`) and a contributor's build is refused for importing it by name. Any plugin's code can
+// (`typeof pluginData === 'function'`) and hides what depends on it, and is never drawn wrong. A contributor never has it: the entry the host links for extension contributors leaves the name out, and a contributor's build is refused for importing it by name. Any plugin's code can
 // name another plugin's ID, because the host's data service does not check who asks: accepted, and minimisation only (R10, docs/ui-next/decisions.md). The event is told to every window and session of the host: any code there can see THAT a plugin wrote a key, and when, and never the value (it holds none).
 //
 // The quick view of a custom page (LH4c) is minor, on the terms of the open verbs (LH1): `CustomPageContextV1` gains ONE NEW optional member that the host fills in, `inspector`, and `InspectRecordV1` is the data it takes. (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is admitted and
@@ -281,7 +286,7 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 // and records the page's connection (`ContextV1.route.connection`, or, when the route names none, the plugin's only connection), made for that plugin and that connection alone: no request names either, so a page reads the history of its own connection and no other, and a resource of another provider is refused. The handle reads and never writes, and holds no
 // statement of the history's own language: a statement is the host's. Where it is absent a plugin offers no view of the history: no tab, no section, no command. What `extraTabs` is for, and how a tab that is not in the definition is selected and restored, is written at `DetailView.extraTabs`.
 //
-// Everything a plugin may use at run time is the shared list (`../loader/specifiers.ts`): React, the kit and, with the curated runtime entry, the
+// Everything a plugin may use at run time is on the host's shared module list: React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
 
 /**
@@ -953,7 +958,8 @@ export type TerminalMenuOutletV1 = {
   readonly outlet: { readonly point: string; readonly context: Readonly<Record<string, string | number | readonly string[]>> };
 };
 
-type TerminalSessionsV1 = PanelSessionsV1 & {
+/** Session cards and the optional menu outlet for the host's terminal tool. */
+export type TerminalSessionsV1 = PanelSessionsV1 & {
   readonly useMenuOutlet?: ((origin: TerminalMenuOriginV1) => TerminalMenuOutletV1 | undefined) | undefined;
 };
 
@@ -1472,7 +1478,8 @@ export type PaletteAnswerV1 = {
   readonly message?: string | undefined;
 };
 
-type PaletteProviderBaseV1 = {
+/** Section and scope options common to both kinds of palette provider. */
+export type PaletteProviderBaseV1 = {
   /** The heading of the provider's section, 40 characters at most. The palette puts the plugin's name before it ("Acme · Widgets") and calls the source by it in its status line. */
   readonly section: string;
   /** Which filter under the input shows the section besides All: Go to (default) or Commands. */

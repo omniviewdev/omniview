@@ -1,4 +1,4 @@
-import type { ScopeDimensionV1 } from '../../contract/v1';
+import type { ScopeDimensionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 
 // Test support only: no code of the app imports this file. The tests of this directory do, and so do the tests of the window that wires it (`windowScopes.test.ts`, `PluginHost.scopes.test.tsx`). Two dimensions in neutral words (one that takes several values, one that takes one) and a promise a test settles itself.
 

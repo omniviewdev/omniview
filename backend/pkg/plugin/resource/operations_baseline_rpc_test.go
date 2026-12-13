@@ -657,6 +657,7 @@ func TestActionBaselineWarmMenuPreservesEmptyCatalogs(t *testing.T) {
 func TestActionBaselinePagedReadIsQuiet(t *testing.T) {
 	ctx := actionBaselineContext(t)
 	const typ = "k8s:rbac.authorization.k8s.io/roles"
+	const pages = 50
 	catalog := makeActionBaselineCatalog()
 	catalog.Types[0].Type, catalog.Types[0].DisplayName = typ, "Role"
 	descriptor := sdkaction.Descriptor{
@@ -680,23 +681,37 @@ func TestActionBaselinePagedReadIsQuiet(t *testing.T) {
 					"nextCursor": {Kind: "string", String: "page-2"},
 					"urlRows":    {Kind: "null"},
 				}}, nil
-			case "page-2":
-				return sdkresource.Value{Kind: "map", Map: map[string]sdkresource.Value{
-					"rows":       {Kind: "list", List: []sdkresource.Value{}},
-					"nextCursor": {Kind: "string"},
-					"urlRows":    {Kind: "list", List: []sdkresource.Value{}},
-				}}, nil
 			case "abort":
 				started <- struct{}{}
 				<-ctx.Done()
 				stopped <- ctx.Err()
 				return sdkresource.Value{}, ctx.Err()
 			default:
-				return sdkresource.Value{}, sdkresource.NewError("INVALID_REQUEST", "Unknown page cursor.")
+				var page int
+				if _, err := fmt.Sscanf(cursor, "page-%d", &page); err != nil || page < 2 || page > pages {
+					return sdkresource.Value{}, sdkresource.NewError("INVALID_REQUEST", "Unknown page cursor.")
+				}
+				next := ""
+				if page < pages {
+					next = fmt.Sprintf("page-%d", page+1)
+				}
+				return sdkresource.Value{Kind: "map", Map: map[string]sdkresource.Value{
+					"rows":       {Kind: "list", List: []sdkresource.Value{}},
+					"nextCursor": {Kind: "string", String: next},
+					"urlRows":    {Kind: "list", List: []sdkresource.Value{}},
+				}}, nil
 			}
 		},
 	})
-	activities := installTestActionRecorder(t, ctrl, store, nil)
+	var changes atomic.Uint64
+	activities := installTestActionRecorder(t, ctrl, store, func(string, hostactivity.Change) {
+		changes.Add(1)
+	})
+	const owner = "action-baseline-test"
+	sub, err := activities.Subscribe(owner)
+	require.NoError(t, err)
+	_, err = activities.Attach(owner, sub.ID)
+	require.NoError(t, err)
 	before, err := store.ReadFile("activities.json")
 	require.NoError(t, err)
 	request, err := actionBaselineDiscover(ctx, ctrl, typ, descriptor.ID)
@@ -716,12 +731,19 @@ func TestActionBaselinePagedReadIsQuiet(t *testing.T) {
 	require.Equal(t, sdkresource.Value{Kind: "null"}, first.Map["urlRows"])
 	cursor := first.Map["nextCursor"]
 	require.Equal(t, sdkresource.Value{Kind: "string", String: "page-2"}, cursor)
-	request.Input.Map["cursor"] = cursor
-	second, err := ctrl.Action(ctx, actionBaselinePlugin, request)
-	require.NoError(t, err)
-	require.Equal(t, sdkresource.Value{Kind: "list", List: []sdkresource.Value{}}, second.Map["rows"])
-	require.Equal(t, sdkresource.Value{Kind: "list", List: []sdkresource.Value{}}, second.Map["urlRows"])
-	require.Equal(t, sdkresource.Value{Kind: "string"}, second.Map["nextCursor"])
+	emptyRows := sdkresource.Value{Kind: "list", List: []sdkresource.Value{}}
+	for page := 2; page <= pages; page++ {
+		request.Input.Map["cursor"] = cursor
+		result, pageErr := ctrl.Action(ctx, actionBaselinePlugin, request)
+		require.NoError(t, pageErr, "page %d", page)
+		require.Equal(t, emptyRows, result.Map["rows"], "page %d", page)
+		require.Equal(t, emptyRows, result.Map["urlRows"], "page %d", page)
+		cursor = result.Map["nextCursor"]
+		if page < pages {
+			require.Equal(t, sdkresource.Value{Kind: "string", String: fmt.Sprintf("page-%d", page+1)}, cursor)
+		}
+	}
+	require.Equal(t, sdkresource.Value{Kind: "string"}, cursor)
 
 	request.Input.Map["cursor"] = sdkresource.Value{Kind: "string", String: "abort"}
 	readCtx, cancel := context.WithCancel(ctx)
@@ -741,8 +763,9 @@ func TestActionBaselinePagedReadIsQuiet(t *testing.T) {
 	require.NoError(t, err)
 	require.ErrorIs(t, stoppedErr, context.Canceled)
 
-	require.Equal(t, actionBaselineCounts{actionBaselineUnary: 3}, wire.since(mark))
+	require.Equal(t, actionBaselineCounts{actionBaselineUnary: pages + 1}, wire.since(mark))
 	require.Empty(t, activities.Snapshot().Records)
+	require.Zero(t, changes.Load(), "quiet pages and cancellation must not publish activity changes")
 	after, err := store.ReadFile("activities.json")
 	require.NoError(t, err)
 	require.Equal(t, before, after, "quiet pages must not write the activity store")

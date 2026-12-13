@@ -3,7 +3,7 @@
 // The mock groups the thousands of every collection count (`H.count`: `groupedDecimal`, core.js:1874) and the kit's footer does the same with a comma, whatever the locale of the window
 // (`grouped` in CollectionCount.tsx): the sidebar's figures read as the footer's do, so "1,234" in the one is "1,234" in the other. An estimate in a footer is the words "About 120"; in the
 // sidebar's 12 px slot there is no room for words, and the owner approved a tilde (Q2a): "~1,234", which assistive technology hears as "about 1,234".
-import type { ShellCount } from '../registration';
+import type { ShellCount } from '@omniviewdev/runtime/ui/pages/v1';
 
 /** What a count is drawn as. */
 export type CountText = {

@@ -1,6 +1,6 @@
 import type { IconName, StatusRole } from '@omniviewdev/kit';
 import type { PageMemory } from '../../../page';
-import type { ShellAccent } from '../../../plugins/contract/v1';
+import type { ShellAccent } from '@omniviewdev/runtime/ui/pages/v1';
 import type { PluginSource } from '../../../plugins/host/contributions';
 import { readUnloaded, type EventSource } from '../../../plugins/host/lifecycle';
 import type { PluginEntry } from '../../../plugins/host/pluginStore';

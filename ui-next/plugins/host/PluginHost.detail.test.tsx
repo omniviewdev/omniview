@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TabsStore } from '../../shell';
 import { installDialog } from '../../shell/palette/testing';
-import type { ContextV1, DetailPageV1, DetailSource, DetailView, ListPageV1 } from '../contract/v1';
+import type { ContextV1, DetailPageV1, DetailSource, DetailView, ListPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
 import type { ConnectionsApi } from './connections';
 import { describeDetail } from './contributions';

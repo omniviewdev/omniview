@@ -1,5 +1,5 @@
 import { useConnections } from '@omniviewdev/runtime/ui/v2';
-import type { ContributionV1 } from '../../contract/v1';
+import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { connectionItemsPage, connectionOverviewPage } from './connection-pages';
 
 // The connections fixture's bundle (`fixture-f-conn`, build.mjs): a rail entry, a sidebar with the overview and one list page, and the pages themselves: the overview (HM3), which is the page a connection lands on and so the plugin's home, and a list that reads the plugin's

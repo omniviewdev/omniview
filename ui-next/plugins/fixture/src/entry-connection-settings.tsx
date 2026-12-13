@@ -1,4 +1,4 @@
-import type { ContributionV1 } from '../../contract/v1';
+import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { connectionSettingsPage } from './connection-settings-pages';
 import { contributionV1 as connections } from './entry-connections';
 

@@ -1,6 +1,6 @@
 import { Button, Stack, Text, TextInput } from '@omniviewdev/kit';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { ConnectionSettingsResultV1, ConnectionSettingsV1, CustomPageContextV1, CustomPageV1 } from '../../contract/v1';
+import type { ConnectionSettingsResultV1, ConnectionSettingsV1, CustomPageContextV1, CustomPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 
 // The connections fixture's page of connection settings (LH5, `writeConnectionsPlugin(…, { connectionSettings: true })`, build.mjs): a custom page, read in no connection, that reads and writes the plugin's one setting for the connection `north` through
 // `context.settings.connection`, and subscribes to it. What it says of an answer is one line, `Last answer`, and what its subscriber heard is another, `Heard`: the check reads both. The setting is `note` (`../connections-process`), which refuses the note `refused`.

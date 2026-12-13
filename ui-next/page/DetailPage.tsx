@@ -23,7 +23,7 @@ import {
 } from '@omniviewdev/kit';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import styles from './DetailPage.module.css';
-import type { DetailPageDefinition, DetailSection, DetailSource, DetailTabContent } from './detailDefinition';
+import type { DetailPageDefinition, DetailSection, DetailSource, DetailTabContent } from '@omniviewdev/runtime/ui/pages/v1';
 import type { RouteParams } from './detailIdentity';
 import { deriveDetailModel, LOADING_STATE, overviewColumns, type DetailBody } from './detailView';
 import { keepDetailTab, keptDetailTab } from './kept';

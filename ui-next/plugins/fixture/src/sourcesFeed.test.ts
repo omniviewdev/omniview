@@ -1,6 +1,6 @@
 import type { LogFeedLine } from '@omniviewdev/kit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LogFeedSourcesV1, LogFeedSourceV1, LogFeedV1, LogOpenOptionsV1, LogSourceSelectionV1 } from '../../contract/v1';
+import type { LogFeedSourcesV1, LogFeedSourceV1, LogFeedV1, LogOpenOptionsV1, LogSourceSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { logTargetsOf, type FixtureLogHooks } from './logs';
 
 // The fixture's two Logs sessions of a SET of sources (logs.ts, sourcesFeed.ts): a fake feed that implements the widened contract of a log feed (plugins/contract/v1.ts, LOGS-MS) the way a plugin on the SDK's v2 scheduler does, so that

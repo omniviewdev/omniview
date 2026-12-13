@@ -1,4 +1,4 @@
-import type { ListFilterCatalog, ListFilterField } from '../../page';
+import type { ListFilterCatalog, ListFilterField } from '@omniviewdev/runtime/ui/pages/v1';
 import { standingOf, type SlotRow } from './core/slots';
 import type { Row } from './core/types';
 import { FILTERS, SLOTS } from './core/words';

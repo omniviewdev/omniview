@@ -11,7 +11,7 @@ import { installPopover, teardown } from '../../shell/notices/testing';
 import { installDialog } from '../../shell/palette/testing';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
-import type { DetailPageV1, DetailPageViewV1, DetailSource, DetailView, OverviewPageV1 } from '../contract/v1';
+import type { DetailPageV1, DetailPageViewV1, DetailSource, DetailView, OverviewPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';

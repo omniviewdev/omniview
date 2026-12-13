@@ -34,7 +34,7 @@ import type {
   LogSourceRowV1,
   LogSourceSelectionV1,
   LogTargetV1,
-} from './v1';
+} from '@omniviewdev/runtime/ui/pages/v1';
 
 // LOGS-MS S4b: the contract's feed says what a feed of a SET of sources says (the state of each source, the counts, the dimensions, why nothing streams, how the session ended) and has the calls that page its
 // catalog and change its selection, and a target opens with the options the host reopens it with. Every member is new and optional, so a plugin written before them is still a plugin. Like `logFeed.test.ts`, what this

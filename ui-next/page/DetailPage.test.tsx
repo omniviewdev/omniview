@@ -2,7 +2,7 @@ import { MenuHost, VisualSourceProvider, type TileVisual, type VisualSource } fr
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DetailPageDefinition, DetailSource, DetailState, DetailView } from './detailDefinition';
+import type { DetailPageDefinition, DetailSource, DetailState, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { DetailPage } from './DetailPage';
 import { FELT_MS, REFRESH_LIMIT_MS } from './useRefreshFeedback';
 

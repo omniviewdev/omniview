@@ -1,6 +1,6 @@
 import { Suspense, useState, useSyncExternalStore, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import type { Route } from '../../shell';
-import type { ContextV1 } from '../contract/v1';
+import type { ContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { ContributionBoundary } from './ContributionBoundary';
 
 // Prefetch on intent. A person who rests the pointer on a sidebar entry or a link, focuses one with the keyboard, or highlights a palette row is about to open a page. The page's own optional hook

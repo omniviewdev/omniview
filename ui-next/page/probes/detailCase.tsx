@@ -1,7 +1,8 @@
 import { Link, LinkProvider, type DataTableColumn, type LinkHandler } from '@omniviewdev/kit';
 import { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { DetailPage, type DetailPageDefinition, type DetailSource, type DetailState, type DetailTableSection, type DetailView } from '..';
+import type { DetailPageDefinition, DetailSource, DetailState, DetailTableSection, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
+import { DetailPage } from '..';
 import type { ShellRegistration } from '../../shell';
 import { StaticShell, STATIC_RAIL, staticTabs } from '../../shell/testing';
 

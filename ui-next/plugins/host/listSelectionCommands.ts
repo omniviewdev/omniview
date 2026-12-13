@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { getConnectionReadinessGeneration } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import type { ListSelectionAction } from '../../page/selection';
-import type { ListSelectionActionV1, ScopeSelectionV1 } from '../contract/v1';
+import type { ListSelectionActionV1, ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { PluginSource } from './contributions';
 import { placeNow, type PlaceHost } from './detailScope';
 import { useRunPageCommand } from './pageFailures';

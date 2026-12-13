@@ -1,6 +1,6 @@
 import { ErrorBody, SectionCard } from '@omniviewdev/kit';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import type { DetailSection } from './detailDefinition';
+import type { DetailSection } from '@omniviewdev/runtime/ui/pages/v1';
 
 type BoundaryProps = {
   /** The section the boundary holds. A section that cannot be drawn is told by its title and its id, and a section the plugin gives anew is another try. */

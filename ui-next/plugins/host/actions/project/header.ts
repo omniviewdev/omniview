@@ -32,6 +32,7 @@ export function projectHeader(
 
   let primary = own?.primary;
   let menu: PageHeaderMenuItem[] | undefined;
+  let fallbackMenuIndex = 0;
   for (const item of candidates) {
     const { descriptor: { id, label, icon, effect, presentation }, disabledReason } = item;
     if (reserved.has(id)) {
@@ -40,15 +41,26 @@ export function projectHeader(
 
     reserved.add(id);
     const command = { id, label, icon: isIconName(icon) ? icon : undefined, onSelect: () => {
-      select(item); 
+      select(item);
     } };
-    if (primary === undefined && presentation?.primary === true && effect !== 'destructive') {
+    if (own?.primary === undefined && presentation?.primary === true && effect !== 'destructive'
+      && (primary === undefined || (primary.disabledReason !== undefined && disabledReason === undefined))) {
+      if (primary !== undefined) {
+        const { disabledReason: disabled, ...fallback } = primary;
+        menu ??= [...(own?.menu ?? [])];
+        menu.splice(fallbackMenuIndex, 0, { ...fallback, disabled });
+      } else if (disabledReason !== undefined) {
+        // Keep the fallback's sorted position if an enabled primary replaces it.
+        fallbackMenuIndex = menu?.length ?? own?.menu?.length ?? 0;
+      }
+
       primary = { ...command, disabledReason };
-    } else {
-      menu ??= [...(own?.menu ?? [])];
-      // Kit groups destructive entries last, including the owner's, behind its separator.
-      menu.push({ ...command, disabled: disabledReason, destructive: effect === 'destructive' });
+      continue;
     }
+
+    menu ??= [...(own?.menu ?? [])];
+    // Kit groups destructive entries last, including the owner's, behind its separator.
+    menu.push({ ...command, disabled: disabledReason, destructive: effect === 'destructive' });
   }
 
   if (primary === own?.primary && menu === undefined) {

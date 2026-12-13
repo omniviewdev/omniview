@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ScopeDimensionV1, ScopeSelectionV1 } from '../../contract/v1';
+import type { ScopeDimensionV1, ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { ALL_OPTION, NOT_FOUND, pickerOf } from './picker';
 import { deferred, tiers, zones, type Deferred } from './testing';
 import { createScopeValues, type ScopeValuesState } from './values';

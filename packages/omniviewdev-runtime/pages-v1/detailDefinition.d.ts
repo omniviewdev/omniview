@@ -14,7 +14,7 @@ import type {
 import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v2';
 import type { ReactNode } from 'react';
 
-// What a detail page is, and what feeds it. Plain data and one function per question, as the list page's (`definition.ts`): the page is a pure function of
+// What a detail page is, and what feeds it. Plain data and one function per question, as in `ListPageDefinition`: the page is a pure function of
 // `(definition, params, source)`, the source a prop and never a hook the definition calls, so the page reads no data layer and knows no plugin. The design is the mock's page-kit
 // detail composition (page header, in-page tabs, an Overview of sections: design 12 PH1 to PH3, FS1, KV1; design 13 OVW1).
 
@@ -65,7 +65,7 @@ export type DetailPageDefinition = {
  *
  * A state other than `ready` replaces the body of the page and leaves the header and the strip where they are. A failure that comes after a view does not replace it.
  *
- * It is ONE state, for the whole page (an overview page's hook answers it too). It says nothing of any one section: a section that is loading, partial, failed or not available says so in the plugin's own words, in the section (`SectionBase`).
+ * It is ONE state, for the whole page (an overview page's hook answers it too). It says nothing of any one section: a section that is loading, partial, failed or not available says so in the plugin's own words, in the section (`DetailSectionBase`).
  */
 export type DetailState =
   | { readonly kind: 'loading' }
@@ -83,7 +83,7 @@ export type DetailPlacement = 'main' | 'aside';
  * No fake zeros: a section states loading, partial, failed or not available, in its own words, in its rows and cells, its `count` and its `action` (a Retry on the section); a plugin never draws a zero, a dash or `None` for a read that has not answered or has failed (the kit's `MissingValue` is the dash of a value that does not
  * apply). The page cannot know what a read is, so it cannot enforce this; what it does is contain a section that cannot be drawn: it says `<title> failed to display.` with a Retry in its own card, and the page and the other sections stay (`SectionBoundary`).
  */
-type SectionBase = {
+export type DetailSectionBase = {
   /** Names the section in its column and keys it. */
   readonly id: string;
   /** The heading, a noun of at most three words ("Details"). */
@@ -97,7 +97,7 @@ type SectionBase = {
 };
 
 /** Name and value pairs (design 12 KV1): the object's identity facts. */
-export type DetailKvSection = SectionBase & {
+export type DetailKvSection = DetailSectionBase & {
   readonly kind: 'kv';
   readonly placement?: DetailPlacement | undefined;
   readonly rows: readonly KeyValueRow[];
@@ -110,7 +110,7 @@ export type DetailKvSection = SectionBase & {
  * A small table: a bounded first set of what the object holds (its parts, its conditions), with the kit's columns. It is drawn in the main column only: a table in the narrow
  * aside would scroll sideways, so what is listed there is a `list`.
  */
-export type DetailTableSection<TRow> = SectionBase & {
+export type DetailTableSection<TRow> = DetailSectionBase & {
   readonly kind: 'table';
   readonly placement?: 'main' | undefined;
   readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
@@ -123,7 +123,7 @@ export type DetailTableSection<TRow> = SectionBase & {
 };
 
 /** Chips of a key and a value, labels and annotations as one anatomy: open, a bounded first set and "Show all N" for the rest (design 13 OVW1). */
-export type DetailTagsSection = SectionBase & {
+export type DetailTagsSection = DetailSectionBase & {
   readonly kind: 'tags';
   readonly placement?: DetailPlacement | undefined;
   readonly items: readonly TagItem[];
@@ -132,7 +132,7 @@ export type DetailTagsSection = SectionBase & {
 };
 
 /** Rows of a title over a muted detail line and a trailing value: what happened lately, what uses the object. */
-export type DetailListSection = SectionBase & {
+export type DetailListSection = DetailSectionBase & {
   readonly kind: 'list';
   readonly placement?: DetailPlacement | undefined;
   readonly rows: readonly ListRow[];
@@ -145,7 +145,7 @@ export type DetailListSection = SectionBase & {
 export type DetailSection = DetailKvSection | DetailTableSection<any> | DetailTagsSection | DetailListSection;
 
 /** The pure SDK outlet builders check a point's exact context before erasing its type at this ordinary page boundary. */
-type DetailOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
+export type DetailOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
 
 /**
  * What a tab shows. The Overview is typed data the page lays out; any other tab is the plugin's own content, drawn as given. `kind: 'overview'` here is the typed content of a TAB, which any tab of a detail page or of an overview page may hold: it is neither the kind of an overview PAGE (`OverviewPageV1`) nor the id of a tab

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ScopeSelectionV1 } from '../../contract/v1';
+import type { ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { restoreScopes } from './persist';
 import { createScopeSelection, MAX_CHOICES, MAX_VALUE_LENGTH, MAX_VALUES } from './selection';
 import { tiers, zones } from './testing';

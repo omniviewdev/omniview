@@ -1,6 +1,7 @@
 import { Button, Chip, IconButton, IdentityCell, KindTile, MissingValue, Status, compactAge, tip, useAge, type DataTableColumn } from '@omniviewdev/kit';
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
-import { ListPage, type ListFilterDefinition, type PageMemory } from '../../page';
+import type { ListFilterDefinition } from '@omniviewdev/runtime/ui/pages/v1';
+import { ListPage, type PageMemory } from '../../page';
 import { filtersOf, pluginChoicesOf, searchTextOf } from './catalog';
 import { stampOf } from './core/text';
 import type { Row } from './core/types';

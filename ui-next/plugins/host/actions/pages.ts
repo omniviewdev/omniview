@@ -3,7 +3,7 @@ import { extensionRootOf, type ExtensionRootV1, type HostRecord, type ResourceRe
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { watchHostActionReadiness } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { getConnectionReadinessGeneration, isConnectionReadinessCurrent } from '../../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
-import type { DetailPageViewV1, ListPageViewV1, ScopeSelectionV1 } from '../../contract/v1';
+import type { DetailPageViewV1, ListPageViewV1, ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { ownData } from '../detailScope';
 import { nativeWitness, type DisplayedDeleteTarget } from '../resourceDelete';
 import type { ScopeSelectionStore } from '../scopes';

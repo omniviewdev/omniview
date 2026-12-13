@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createTabsStore, type Description, type Route } from '../../shell';
-import type { CustomPageV1, FrameV1, OverviewPageV1 } from '../contract/v1';
+import type { CustomPageV1, FrameV1, OverviewPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { unloadedFailure } from '../loader/failure';
 import { acme } from '../testing';
 import { ConnectionNames } from './connectionName';
