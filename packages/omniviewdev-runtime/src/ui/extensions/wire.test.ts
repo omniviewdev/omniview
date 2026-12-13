@@ -79,6 +79,29 @@ describe('extension manifest decoder', () => {
   });
 });
 
+describe('backend action offers', () => {
+  const offer = { ...menu, id: 'default', label: 'Restart', requests: [] };
+  const decodeAction = (action: unknown) => decode({
+    id: 'peer', offers: [{ ...offer, action }], bindings: [{ offer: offer.id, target: 'owner/tools' }],
+  }, 'peer');
+
+  it('preserves the exact SDK action ID without requiring a named executable export', () => {
+    const action = { kind: 'action', id: 'maintenance/Redémarrer' };
+    expect(decodeAction(action).offers[0]).toEqual({ ...offer, action });
+  });
+
+  it.each([undefined, '', 1, {}, '\uD800'])('rejects invalid SDK action ID %j', id => {
+    expect(() => decodeAction({ kind: 'action', id })).toThrow(/action\.id|well-formed Unicode/);
+  });
+
+  it.each([
+    ['callback', 'run'], ['input', {}], ['params', {}], ['approved', false], ['confirm', null],
+    ['provider', 'owner'], ['target', 'owner/tools'], ['point', 'owner/tools'], ['offer', 'restart'],
+  ])('rejects injected %s', (member, value) => {
+    expect(() => decodeAction({ kind: 'action', id: 'restart', [member as string]: value })).toThrow(/action: expected only these members/);
+  });
+});
+
 describe('bounded duplicate-aware JSON', () => {
   it.each([
     ['duplicate root member', '{"id":"owner","\\u0069d":"owner"}', /unique object members/],

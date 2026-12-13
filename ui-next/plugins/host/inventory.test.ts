@@ -61,14 +61,15 @@ describe('describePlugins', () => {
     expect(describePlugins([plugin({ id: 'built', origin: 'builtin' }), plugin({ id: 'off', enabled: false }), plugin({ id: 'acme' })]).map((described) => described.id)).toEqual(['acme']);
   });
 
-  it('distinguishes a resource provider, an explicit UI-only plugin and an older inventory without capabilities', () => {
+  it('distinguishes a running resource provider, an explicit UI-only plugin and an older inventory without capabilities', () => {
     const providers = describePlugins([
       listedPlugin('resource', ['ui', 'resource']),
       listedPlugin('ui-only', ['ui']),
       listedPlugin('not-detected', ['ui', 'resource'], { capabilities: ['settings'] }),
       listedPlugin('legacy', null),
+      listedPlugin('legacy', null, { phase: 'Stopped' }),
     ]);
-    expect(providers.map(item => item.resourceProvider)).toEqual([true, false, false, undefined]);
+    expect(providers.map(item => item.resourceProvider)).toEqual([true, false, false, undefined, false]);
     expect(providers[3]).not.toHaveProperty('resourceProvider');
   });
 
@@ -84,11 +85,12 @@ describe('describePlugins', () => {
       expect(describePlugins([running])).toEqual([{ id: 'pager', name: 'Name of pager', resourceProvider: true }]);
     });
 
-    it('loads a plugin whose manifest lists `ui` before its backend ran, while it runs and after it stopped', () => {
-      const [before, after] = [listedPlugin('pager', ['ui', 'resource'], { phase: 'Installed' }), listedPlugin('pager', ['ui', 'resource'], { phase: 'Stopped' })];
+    it.each(['Installed', 'Stopped'])('admits action discovery only after the resource provider goes from %s to Running, without waiting to load the page', (phase) => {
+      const before = listedPlugin('pager', ['ui', 'resource'], { phase });
+      const running = listedPlugin('pager', ['ui', 'resource']);
 
-      expect([before.capabilities, after.capabilities]).toEqual([null, null]);
-      expect(ids([before, after])).toEqual(['pager', 'pager']);
+      expect(describePlugins([before])).toEqual([{ id: 'pager', name: 'Name of pager', resourceProvider: false }]);
+      expect(describePlugins([running])).toEqual([{ id: 'pager', name: 'Name of pager', resourceProvider: true }]);
     });
 
     it('has no entry for a plugin whose manifest lists capabilities and not `ui`, whatever the host holds it as, in every state of its backend', () => {
@@ -99,7 +101,7 @@ describe('describePlugins', () => {
     });
 
     it('keeps the entry of a plugin with an interface that the host holds as failed, with its mark of failure', () => {
-      expect(describePlugins([listedPlugin('pager', ['ui', 'resource'], { phase: 'Failed' })])).toEqual([{ id: 'pager', name: 'Name of pager', failed: true, resourceProvider: true }]);
+      expect(describePlugins([listedPlugin('pager', ['ui', 'resource'], { phase: 'Failed' })])).toEqual([{ id: 'pager', name: 'Name of pager', failed: true, resourceProvider: false }]);
     });
 
     it('loads a plugin whose manifest the inventory does not give, as it always loaded one, and does not read the detected set in its place', () => {
@@ -111,17 +113,19 @@ describe('describePlugins', () => {
   });
 
   it.each(['Failed', 'BuildFailed'])('says the host holds a plugin as failed when its phase is %s', (phase) => {
-    expect(describePlugins([plugin({ id: 'acme', phase })])).toEqual([{ id: 'acme', name: 'Name of acme', failed: true }]);
+    expect(describePlugins([plugin({ id: 'acme', phase })])).toEqual([{ id: 'acme', name: 'Name of acme', failed: true, resourceProvider: false }]);
   });
 
   it.each(['Running', 'Starting', 'Recovering', 'Stopped', 'Installed', 'Degraded', ''])('says nothing of failure for a plugin in the phase %s: its interface is read and the host\'s events say the rest', (phase) => {
-    expect(describePlugins([plugin({ id: 'acme', phase })])).toEqual([{ id: 'acme', name: 'Name of acme' }]);
+    const [entry] = describePlugins([plugin({ id: 'acme', phase })]);
+    expect(entry).toMatchObject({ id: 'acme', name: 'Name of acme' });
+    expect(entry).not.toHaveProperty('failed');
   });
 
   it('says the host refused a plugin for the protocol it speaks, with the two numbers it decided on, and nothing of its text', () => {
     const refused = plugin({ id: 'acme', phase: 'Failed', incompatible: { pluginProtocol: 2, accepted: { oldest: 1, newest: 1 } } });
 
-    expect(describePlugins([refused])).toEqual([{ id: 'acme', name: 'Name of acme', failed: true, incompatible: { pluginProtocol: 2, accepted: { oldest: 1, newest: 1 } } }]);
+    expect(describePlugins([refused])).toEqual([{ id: 'acme', name: 'Name of acme', failed: true, resourceProvider: false, incompatible: { pluginProtocol: 2, accepted: { oldest: 1, newest: 1 } } }]);
   });
 
   it('reads the numbers and nothing else of what the host sent as incompatible', () => {
@@ -139,8 +143,11 @@ describe('describePlugins', () => {
     ['text', 'protocol 2'],
     ['numbers that are text', { pluginProtocol: '2', accepted: { oldest: 1, newest: 1 } }],
     ['a range that is not one', { pluginProtocol: 2, accepted: { oldest: 2, newest: 1 } }],
-  ])('says nothing of a refusal for an inventory entry whose incompatible is %s: the plugin is described as it would be without it', (_name, incompatible) => {
-    expect(describePlugins([plugin({ id: 'acme', phase: 'Failed', incompatible })])).toEqual([{ id: 'acme', name: 'Name of acme', failed: true }]);
+  ])('keeps the failure without reporting an incompatibility when the inventory says %s', (_name, incompatible) => {
+    const [entry] = describePlugins([plugin({ id: 'acme', phase: 'Failed', incompatible })]);
+
+    expect(entry).toHaveProperty('failed', true);
+    expect(entry).not.toHaveProperty('incompatible');
   });
 
   it('reads no text of the plugin\'s state into what it describes', () => {

@@ -1,15 +1,20 @@
 import { MenuHost, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
+import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { makeNotices, type Fixture } from '../../shell/core/notices/testing';
 import { installPopover, teardown } from '../../shell/notices/testing';
+import { createActionRunner } from './actions/run';
+import { createActionStore } from './actions/store';
 import { ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionSource } from './extensionAuthority';
 import { commandsOf, type CommandChosen } from './extensionCommand';
-import { contributedMenu, infoNotice, withContributions, type Contributed, type MenuActs, type MenuOpening } from './extensionMenu';
+import { contributedMenu, infoNotice, sidebarActs, withContributions, type Contributed, type MenuActs, type MenuOpening } from './extensionMenu';
 
 const evaluate = vi.hoisted(() => vi.fn());
+const { startResourceAction, callHostAction } = vi.hoisted(() => ({ startResourceAction: vi.fn(), callHostAction: vi.fn() }));
 vi.mock('./extensionFeature', () => ({ evaluateExtensionFeature: evaluate }));
+vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original => ({ ...await original<Record<string, unknown>>(), startResourceAction, callHostAction }));
 
 // The composition every menu shares, over the real authority and the kit's real menu: the owner's items, a separator, then the contributors' in the authority's order; what is chosen goes back to the surface's own acts.
 
@@ -21,11 +26,12 @@ const owner: ExtensionSource = { id: 'owner', generation: 'owner-life', ordinary
     { ...menu, id: 'actions', label: 'Actions', placement: 'context-menu', contract: locator('actions') },
     { ...panel, id: 'panels', label: 'Panels', placement: 'detail-tab', contract: locator('panels') },
   ] }) };
-/** `opens`: the item opens a view (its contributor's `panel`, bound to the owner's tab point) and not information. `command`: the item runs the contributor's code. `only`: the item is for this `tag` alone. */
-type Item = { readonly id: string; readonly label: string; readonly opens?: true; readonly command?: true; readonly only?: string };
+/** `opens` targets the contributor panel; `command` runs code; `action` names a backend action. `only` limits an item to one tag. */
+type Item = { readonly id: string; readonly label: string; readonly opens?: true; readonly command?: true; readonly action?: string; readonly only?: string };
 function contributor(id: string, items: readonly Item[]): ExtensionSource {
   const offers = items.map(item => ({ ...menu, id: item.id, label: item.label, requests: ['tag'],
-    action: item.opens ? { kind: 'openView', point: 'owner/panels', offer: 'panel' } : item.command ? { kind: 'command' } : { kind: 'info' } }));
+    action: item.opens ? { kind: 'openView', point: 'owner/panels', offer: 'panel' } : item.command ? { kind: 'command' }
+      : item.action !== undefined ? { kind: 'action', id: item.action } : { kind: 'info' } }));
   const view = items.some(item => item.opens);
   return { id, generation: `${id}-life`, ordinaryReady: false,
     manifest: JSON.stringify({ schemaVersion: 1, id, points: [], offers: [...offers, ...(view ? [{ ...panel, id: 'panel', label: 'Panel', requests: [] }] : [])],
@@ -84,6 +90,8 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   evaluate.mockReset();
+  startResourceAction.mockReset();
+  callHostAction.mockReset();
 });
 afterAll(teardown);
 
@@ -350,6 +358,152 @@ describe('information told as a notice', () => {
       answer.resolve({ text: 'late' });
     });
     expect(told(f)).toEqual([]);
+  });
+});
+
+describe('a named backend action', () => {
+  const descriptor: ActionDescriptor = {
+    id: 'clear-cache', label: 'Clear cache', description: '', icon: '', scope: 'plugin', effect: 'destructive', streaming: false,
+    confirmation: { title: 'Clear the cache?', label: 'Clear' },
+  };
+  const action = { id: 'clear', label: 'Clear data', action: descriptor.id };
+
+  async function catalog(selected = descriptor) {
+    const load = vi.fn(async (plugin: string, route: { connection: string }): Promise<readonly ActionDescriptor[]> => {
+      if (route.connection) {
+        return [{ ...descriptor, scope: 'connection', id: 'clear-connection' }];
+      }
+
+      return [plugin === 'alpha' ? selected : descriptor];
+    });
+    const store = createActionStore(load);
+    const runner = createActionRunner(store);
+    for (const [pluginID, connection] of [['alpha', ''], ['alpha', 'west'], ['owner', '']] as const) {
+      store.retain({ pluginID, route: { connection } });
+    }
+
+    await Promise.resolve(); // The window prewarmed all three catalogs before opening a menu.
+    const standing = surface();
+    return {
+      runner, store, load, acts: (authority: ExtensionAuthority) => {
+        const { acts } = standing;
+        return sidebarActs(authority, { ...acts, connection: 'west' }, null, makeNotices().store, acts.name, { store, runner });
+      },
+      leave() {
+        standing.live = false;
+        for (const changed of standing.watchers) {
+          changed();
+        }
+      },
+    };
+  }
+
+  it('uses only the contributor catalog and keeps ineligible offers out of the placement cap', async () => {
+    const actions = await catalog();
+    startResourceAction.mockResolvedValue({ id: 'recorded' });
+    const { authority, user, show } = await trigger([contributor('alpha', [
+      { id: 'a', label: 'Missing', action: 'missing' },
+      { id: 'b', label: 'Other scope', action: 'clear-connection' },
+      { id: 'c', label: 'Another missing action', action: 'another' },
+      action,
+    ]), contributor('beta', [{ ...action, label: 'Wrong contributor' }])], actions.acts);
+    const described = authority.catalogue().points.find(point => point.point === opening.point)?.entries.find(entry => entry.offer === 'alpha/clear');
+    expect(described).toMatchObject({ label: 'Clear data', state: 'active', when: expect.stringContaining('fewer than 3') });
+    actions.load.mockClear();
+    await show();
+    expect(drawn()).toEqual(['Copy name', 'Describe', 'Clear data']);
+    expect(actions.load).not.toHaveBeenCalled();
+    expect(startResourceAction).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('menuitem', { name: 'Clear data' }));
+    expect(startResourceAction).toHaveBeenCalledOnce();
+    expect(startResourceAction.mock.calls[0]?.[0]).toEqual(expect.objectContaining({
+      pluginID: 'alpha', request: {
+        route: { connection: '' }, action: descriptor.id, input: { kind: 'null' }, expectedDescriptor: descriptor,
+      },
+    }));
+    expect(evaluate).not.toHaveBeenCalled();
+    actions.runner.dispose();
+    actions.store.dispose();
+  });
+
+  it('dismisses an open menu when its catalog observation ends, and only a new opening can use its replacement', async () => {
+    const actions = await catalog();
+    startResourceAction.mockResolvedValue({ id: 'recorded' });
+    const { user, show, opened } = await trigger([contributor('alpha', [action])], actions.acts);
+    await show();
+    const stale = opened()?.items[0];
+    if (stale?.kind !== 'action') {
+      throw new Error('Missing action');
+    }
+
+    await act(async () => {
+      actions.store.invalidate('alpha', '');
+    });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    stale.onSelect();
+    expect(startResourceAction).not.toHaveBeenCalled();
+
+    await show();
+    await user.click(screen.getByRole('menuitem', { name: 'Clear data' }));
+    expect(startResourceAction).toHaveBeenCalledOnce();
+    actions.runner.dispose();
+    actions.store.dispose();
+  });
+
+  it('never sends a draft from a chosen action after the contributor reloads', async () => {
+    const actions = await catalog({ ...descriptor, paramsSchema: { type: 'object', properties: { mode: { type: 'string' } } } });
+    const peer = contributor('alpha', [action]);
+    const { authority, user, show } = await trigger([peer], actions.acts);
+    await show();
+    await user.click(screen.getByRole('menuitem', { name: 'Clear data' }));
+    const form = actions.runner.getSnapshot();
+    if (form?.kind !== 'parameters') {
+      throw new Error('Missing parameter form');
+    }
+
+    await authority.replaceSources([owner, { ...peer, generation: 'alpha-reloaded' }]);
+    await act(async () => {
+      form.submit({ kind: 'map', value: { mode: { kind: 'string', value: 'manual' } } });
+    });
+    expect(startResourceAction).not.toHaveBeenCalled();
+    expect(evaluate).not.toHaveBeenCalled();
+    actions.runner.dispose();
+    actions.store.dispose();
+  });
+
+  it.each(['Done', 'navigation', 'contributor unload'] as const)('keeps a read result through an unrelated catalog update, then releases it on %s', async exit => {
+    const inspect: ActionDescriptor = {
+      id: 'inspect-cache', label: 'Inspect cache', description: '', icon: '', scope: 'plugin', effect: 'read', streaming: false,
+      outputSchema: { type: 'object', properties: { state: { type: 'string' } } },
+    };
+    const actions = await catalog(inspect);
+    callHostAction.mockResolvedValue({ kind: 'map', value: { state: { kind: 'string', value: 'Ready' } } });
+    const { authority, user, show, opened } = await trigger([contributor('alpha', [{ id: 'inspect', label: 'Inspect cache', action: inspect.id }])], actions.acts);
+    await show();
+    await user.click(screen.getByRole('menuitem', { name: 'Inspect cache' }));
+
+    await act(async () => {
+      actions.store.invalidate('owner', '');
+    });
+    const result = actions.runner.getSnapshot();
+    expect(result).toMatchObject({ kind: 'result', text: '{"state":"Ready"}' });
+    if (result?.kind !== 'result') {
+      throw new Error('Missing read result');
+    }
+
+    act(() => {
+      if (exit === 'Done') {
+        result.dismiss();
+      } else if (exit === 'navigation') {
+        actions.leave();
+      } else {
+        authority.retireSource('alpha');
+      }
+    });
+    expect(actions.runner.getSnapshot()).toBeNull();
+    expect(opened()?.live()).toBe(false);
+    actions.runner.dispose();
+    actions.store.dispose();
   });
 });
 

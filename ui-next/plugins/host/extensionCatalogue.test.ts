@@ -330,6 +330,7 @@ describe('what a menu item does', () => {
     { ...base, id: 'open', label: 'Open', action: { kind: 'openView', point: 'owner/side', offer: 'tool' } },
     { ...base, id: 'run', label: 'Run', action: { kind: 'command' } },
     { ...base, id: 'ask', label: 'Ask', action: { kind: 'command', confirm: { title: 'Ask', body: 'Sure?', verb: 'Ask' } } },
+    { ...base, id: 'restart', label: 'Restart', action: { kind: 'action', id: 'cache/restart' } },
     { ...base, id: 'wipe', label: 'Wipe', action: { kind: 'command', confirm: { title: 'Wipe', body: 'Gone.', verb: 'Wipe', destructive: true } } },
     tool,
   ] as const satisfies readonly ExtensionOffer[];
@@ -341,7 +342,7 @@ describe('what a menu item does', () => {
     await a.replaceSources([ownerOfMenus, peerOfMenus]);
     expect(entriesOf(a, 'owner/actions').map(e => [e.offer, e.action])).toEqual([
       ['peer/about', { kind: 'info' }], ['peer/ask', { kind: 'command', confirm: { destructive: false } }], ['peer/open', { kind: 'openView' }],
-      ['peer/run', { kind: 'command' }], ['peer/wipe', { kind: 'command', confirm: { destructive: true } }],
+      ['peer/restart', { kind: 'action' }], ['peer/run', { kind: 'command' }], ['peer/wipe', { kind: 'command', confirm: { destructive: true } }],
     ]);
     expect(entriesOf(a, 'owner/side').map(e => [e.offer, 'action' in e])).toEqual([['peer/tool', false]]);
     a.dispose();

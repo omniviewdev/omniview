@@ -47,7 +47,7 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 
 const readAsset = vi.fn();
 const nativeActions = vi.hoisted(() => ({
-  GetActions: vi.fn(), callHostAction: vi.fn(),
+  GetActions: vi.fn(), callHostAction: vi.fn(), confirmExtensionCommand: vi.fn(),
   startResourceAction: vi.fn(), withHostActionConnectionReady: vi.fn(), watchHostActionReadiness: () => () => undefined,
 }));
 vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...nativeActions }));
@@ -399,6 +399,7 @@ beforeEach(() => {
   network.mockClear();
   nativeActions.GetActions.mockReset().mockResolvedValue([]);
   nativeActions.callHostAction.mockReset().mockResolvedValue({ kind: 'null' });
+  nativeActions.confirmExtensionCommand.mockReset();
   nativeActions.startResourceAction.mockReset();
   nativeActions.withHostActionConnectionReady.mockReset().mockImplementation(async (_plugin, _route, run) => run());
   rowOutlet.mockClear();
@@ -1594,7 +1595,7 @@ it.each<[string, unknown, string, boolean]>([
 const askOffer = { ...mp, id: 'ask', label: 'Ask it', requests: ['tag'], action: { kind: 'command', confirm: { title: 'Ask the cluster', body: 'It changes nothing.', verb: 'Ask' } } } as const;
 const asker: ExtensionSource = { id: 'cmd', generation: 'cmd-life', ordinaryReady: false, manifest: manifest('cmd', { offers: [askOffer], bindings: [{ target: 'owner/actions', offer: 'ask' }] }) };
 
-it('asks which row a command is for by the name the list gives it, and says it so in the result, whatever opaque key the list gives its rows', async () => {
+it('requests native consent with the displayed row name and keeps the opaque row key out of the result', async () => {
   vi.stubGlobal('__command', command);
   command.mockReset().mockReturnValue({ ok: true });
   const { authority, set, notices } = await mount('list');
@@ -1603,13 +1604,18 @@ it('asks which row a command is for by the name the list gives it, and says it s
     await authority.replaceSources([peer, asker, owner]);
   });
   set(ROWS.map((row) => ({ ...row, key: `row:${row.name}-9f3c0b` }))); // A key no person reads: a per-read hash.
+  const approved = Promise.withResolvers<boolean>();
+  nativeActions.confirmExtensionCommand.mockReturnValueOnce(Object.assign(approved.promise, { cancel: async () => undefined }));
   openRow('alpha');
-  const user = userEvent.setup();
-  await user.click(screen.getByRole('menuitem', { name: 'Ask it' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Ask the cluster' });
-  expect(within(dialog).getByText('From cmd · alpha')).toBeVisible();
-  expect(dialog.textContent).not.toContain('row:');
-  await user.click(within(dialog).getByRole('button', { name: 'Ask' }));
+  await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Ask it' }));
+  expect(nativeActions.confirmExtensionCommand).toHaveBeenCalledExactlyOnceWith('cmd', expect.objectContaining({
+    point: 'owner/actions', offer: 'cmd/ask', target: expect.objectContaining({ label: 'alpha' }),
+  }));
+  expect(screen.queryByRole('dialog', { name: 'Ask the cluster' })).toBeNull();
+  expect(command).not.toHaveBeenCalled();
+  await act(async () => {
+    approved.resolve(true);
+  });
   await waitFor(() => {
     expect(told(notices())).toEqual([['cmd', 'Ask it · alpha', 'Ask it finished.', 'info']]);
   });

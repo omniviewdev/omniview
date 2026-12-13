@@ -22,8 +22,11 @@ import { NO_ROUTE } from './route';
 
 // Everything from manifest decoding through named System.register dispatch and the real page/kit is live.
 const readAsset = vi.fn();
-vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original => ({
-  ...await original<Record<string, unknown>>(), GetActions: vi.fn().mockResolvedValue([]),
+const confirmation = vi.hoisted(() => vi.fn());
+vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
+  ...await original<Record<string, unknown>>(),
+  GetActions: async () => [],
+  confirmExtensionCommand: confirmation,
 }));
 // A leaked desktop call (including a late cancellation) must fail this native-free fixture, never reach localhost.
 const network = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected transport outside the detail fixture'));
@@ -159,6 +162,7 @@ function assetRead(text: string | Promise<string>, cancel: () => Promise<void> =
 
 beforeEach(() => {
   network.mockClear();
+  confirmation.mockReset();
   vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation(readAsset);
   readAsset.mockReset().mockImplementation((_id, _generation, role) => assetRead(role === 'features' ? features : views));
 });
@@ -654,7 +658,7 @@ it('isolates one contributor load failure and preserves an independently install
   expect(tab('Peer panel (peer/inspect)')).toBe(sibling);
 });
 
-// THE COMMAND ACTION (EX8) on a detail page's header: a contributor `cmd` with three commands beside the standard one, whose code the test holds at a gate. Everything else is the real window: the page, the kit's menu, the host's notices and its dialog.
+// A detail header serves three commands beside the standard item. The page and menu are live; the native consent reply and contributor code are held by the test.
 const commandOffers = [
   { ...mp, id: 'run', label: 'Run it', requests: ['tag'], action: { kind: 'command' } },
   { ...mp, id: 'wipe', label: 'Wipe it', requests: ['tag'], action: { kind: 'command', confirm: { title: 'Wipe the cache', body: 'Everything it holds is lost.', verb: 'Wipe', destructive: true } } },
@@ -672,9 +676,6 @@ const command = vi.fn<(name: string, input: Readonly<Record<string, unknown>>, c
 async function mountCommander(kind: 'detail' | 'overview' = 'detail') {
   vi.stubGlobal('__command', command);
   command.mockReset().mockReturnValue({ ok: true });
-  vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function stub(this: Element) {
-    return (this.closest('[hidden]') === null ? [{ width: 1, height: 1 }] : []) as unknown as DOMRectList;
-  });
   const mounted = await mount(kind === 'overview' ? view('connection', scope, true) : view(), kind, peer, kind === 'overview' ? [{ label: 'Connection', icon: 'server', text: 'West cluster', role: 'connection' }] : []);
   readAsset.mockImplementation((id: string, _generation: string, role: string) => assetRead(role === 'features' ? (id === 'cmd' ? commandCode : features) : views));
   await act(async () => {
@@ -720,27 +721,26 @@ it('runs a command chosen in the owner\'s header menu: the item says that it run
   expect(item('Run it')).not.toHaveAttribute('aria-disabled');
 });
 
-it('asks first, in the host\'s own dialog, for a command that declares a question: Cancel runs nothing, and its verb runs it', async () => {
+it('keeps a detail command busy while native consent is pending and frees it without running on denial', async () => {
   const { notices } = await mountCommander();
+  const answer = Promise.withResolvers<boolean>();
+  confirmation.mockReturnValueOnce(Object.assign(answer.promise, { cancel: async () => undefined }));
   const user = userEvent.setup();
   await user.click(trigger());
   await user.click(item('Wipe it'));
-  const dialog = await screen.findByRole('dialog', { name: 'Wipe the cache', description: 'Everything it holds is lost.' });
-  expect(within(dialog).getByText('From cmd · wheel')).toBeVisible(); // The object's name, which is the page's own title: the key of its scope is never said.
-  expect(dialog.textContent).not.toContain('first');
-  expect(command).not.toHaveBeenCalled();
-  expect(readAsset.mock.calls.filter(([, , role]) => role === 'features')).toEqual([]); // None of the contributor's code was read to ask.
-  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(confirmation).toHaveBeenCalledExactlyOnceWith('cmd', expect.objectContaining({
+    point: 'owner/actions', offer: 'cmd/wipe', target: expect.objectContaining({ label: 'wheel' }),
+  }));
   expect(screen.queryByRole('dialog', { name: 'Wipe the cache' })).toBeNull();
-  expect([command.mock.calls.length, told(notices())]).toEqual([0, []]);
+  expect(command).not.toHaveBeenCalled();
+  expect(readAsset.mock.calls.filter(([, , role]) => role === 'features')).toEqual([]);
   await user.click(trigger());
-  expect(item('Wipe it')).not.toHaveAttribute('aria-disabled'); // A person who cancelled leaves nothing running.
-  await user.click(item('Wipe it'));
-  await user.click(within(await screen.findByRole('dialog', { name: 'Wipe the cache' })).getByRole('button', { name: 'Wipe' }));
-  await waitFor(() => {
-    expect(told(notices())).toEqual([['cmd', 'Wipe it · wheel', 'Wipe it finished.', 'info']]);
+  expect(item('Wipe it')).toHaveAttribute('aria-disabled', 'true');
+  await act(async () => {
+    answer.resolve(false);
   });
-  expect(command.mock.calls.map(([name]) => name)).toEqual(['wipe']);
+  expect(item('Wipe it')).not.toHaveAttribute('aria-disabled');
+  expect([command.mock.calls.length, told(notices())]).toEqual([0, []]);
 });
 
 it('names what a command chosen in the header menu of an overview page is for by the page\'s own heading, the name of its connection, the key of its scope never being a name', async () => {

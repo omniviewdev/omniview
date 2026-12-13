@@ -171,11 +171,12 @@ describe('what a row says in its Why column', () => {
     expect(entryOf(buildExtensionsView(input({ catalogue: everyState }), NO_FILTER).rows, 'peer/tool').why).toEqual({ first: '', second: '', full: '' });
   });
 
-  it('says what a menu item does on its row: shows information, opens a view, or runs a command that asks first and says when that is destructive; and finds it by that', () => {
+  it('describes each menu item, distinguishes backend actions from commands, and finds each by what it does', () => {
     const doing = (offer: string, action: CatalogueEntry['action']): CatalogueEntry => ({ ...entry('owner/tabs', offer), ...(action === undefined ? {} : { action }) });
     const actions = catalogue({ points: [{ ...tabs, entries: [
       doing('peer/note', { kind: 'info' }),
       doing('peer/go', { kind: 'openView' }),
+      doing('peer/restart', { kind: 'action' }),
       doing('peer/sync', { kind: 'command' }),
       doing('peer/ask', { kind: 'command', confirm: { destructive: false } }),
       doing('peer/wipe', { kind: 'command', confirm: { destructive: true } }),
@@ -185,12 +186,14 @@ describe('what a row says in its Why column', () => {
     expect(entriesOf(rows).map((row) => [row.offer, row.action])).toEqual([
       ['peer/note', 'shows information'],
       ['peer/go', 'opens a view in the plugin\'s sidebar or as a tab; not offered on a page without one'],
+      ['peer/restart', 'runs a backend action'],
       ['peer/sync', 'runs a command'],
       ['peer/ask', 'runs a command, asks first'],
       ['peer/wipe', 'runs a command, asks first (destructive)'],
       ['peer/card', ''],
     ]);
     expect(keys(buildExtensionsView(input({ catalogue: actions }), { ...NO_FILTER, query: 'destructive' }).rows)).toEqual(['owner:owner:owner', 'point:owner/tabs', 'entry:owner/tabs|peer/wipe']);
+    expect(keys(buildExtensionsView(input({ catalogue: actions }), { ...NO_FILTER, query: 'backend action' }).rows)).toEqual(['owner:owner:owner', 'point:owner/tabs', 'entry:owner/tabs|peer/restart']);
   });
 });
 

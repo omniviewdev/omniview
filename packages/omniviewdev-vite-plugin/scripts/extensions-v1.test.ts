@@ -266,6 +266,24 @@ test('switching between scalar-only and view-only peers removes obsolete role as
   assert.deepEqual(files(root), ['extensions.v1.json', 'views.js']);
 });
 
+test('an action-only peer ships only a manifest and cannot inject action fields', async () => {
+  const root = peerProject(base), src = path.join(root, 'src'), file = path.join(src, 'extension.ts');
+  rmSync(path.join(src, 'views.tsx'));
+  rmSync(path.join(src, 'features.ts'));
+  const descriptor = `import {definePlugin, defineMenuOffer} from '${SDK}';import {terminal} from '${POINTS}';
+    const restart = defineMenuOffer(terminal.protocol,{label:'Restart',requests:[],targets:[terminal],action:{kind:'action',id:'cache/restart'}});
+    export default definePlugin({id:'${PEER}', offers:{default:restart}});`;
+  write(file, descriptor);
+  await compile(root);
+  assert.deepEqual(files(root), ['extensions.v1.json']);
+  const manifest = JSON.parse(read(path.join(assets(root), 'extensions.v1.json')));
+  assert.deepEqual(manifest.offers[0].action, {kind:'action',id:'cache/restart'});
+  assert.deepEqual(manifest.bindings, [{offer:'default',target:`${OWNER}/actions`}]);
+
+  write(file, descriptor.replace("id:'cache/restart'", "id:'cache/restart',params:{force:true}"));
+  await assert.rejects(compile(root), /action|params/);
+});
+
 test('bindings use the complete external point and the canonical same-contributor destination check', async () => {
   const root = peerProject(base), file = path.join(root, 'src/extension.ts');
   for (const [change, reason] of [
