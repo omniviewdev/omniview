@@ -1,10 +1,21 @@
 # Migrate plugin actions
 
-For the current host bindings and approval behavior, see [P3: host bindings and native confirmation](#p3-host-bindings-and-native-confirmation). For the prepared-dispatch SDK pin, see [P2: prepared dispatch in v0.38.0](#p2-prepared-dispatch-in-v0380).
+Upgrade to [Omniview Plugin SDK v0.40.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.40.0) and rebuild the plugin for a host that supports the same contracts. You do not need to install intermediate SDK releases. See the [action model](README.md) for current behavior and the [author guide](AUTHORING.md) for a runnable Kubernetes cordon example.
 
-## P1: the v0.37.0 break
+```sh
+GOWORK=off go get github.com/omniviewdev/plugin-sdk@v0.40.0
+```
 
-P1 moved plugins from v0.36.0 to [Omniview Plugin SDK v0.37.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.37.0). Use a host built for the same contracts. There are no aliases for the old Go types or defaults for missing effects. The SDK release does not imply a compatible desktop release.
+| Contract | Value |
+| --- | --- |
+| Go Plugin SDK | `v0.40.0` |
+| Resource wire | `4` |
+| Tools wire | `3` (`omniview.sdk.tools.v3`) |
+| gRPC metadata | `omniview-protocol-version: 2` |
+| SDK handshake | `1` |
+| Curated UI runtime | `@omniviewdev/runtime/ui/v2` |
+
+The SDK release and desktop releases are separate. A successful SDK handshake alone does not establish resource or tools compatibility. Resource descriptors still travel as JSON inside protobuf; their semantics broke in `v0.37.0`. Prepared dispatch and affected receipts are negotiated extensions on resource wire `4`, not changes to the handshake.
 
 ## Move resource descriptors and events
 
@@ -28,7 +39,7 @@ remove := resourcev2.ActionDescriptor{
 }
 ```
 
-**After (v0.37):**
+**After:**
 
 ```go
 agentVisible := false
@@ -73,9 +84,19 @@ event := action.Event[resourcev2.Value, resourcev2.ResourceOperationError, resou
 }
 ```
 
-Emit `EventReady`, then any `EventProgress`, then one terminal event: `EventComplete`, `EventError`, `EventCancelled`, or `EventUnknown`. Keep the typed `Error` and `Activity` fields. Use `ProgressSchema` for progress data and `OutputSchema` for `complete.Data`. `action.Outcome` distinguishes success, failure, cancellation, unknown, and denial. Lost observation is unknown. `CancellationStop` requests a stop; `CancellationDetach` ends observation without stopping work. The deadline defaults to 600 seconds and cannot exceed `action.MaxDeadlineSeconds` (21,600).
+Return a setup error before `EventReady` if work cannot start. Otherwise emit one `EventReady`, any `EventProgress` or `EventAffected`, and one terminal event: `EventComplete`, `EventError`, `EventCancelled`, or `EventUnknown`. Keep typed `Error` and `Activity` fields. Use `ProgressSchema` for progress data and `OutputSchema` for a finite result or `complete.Data`. Remove the old `output` event. Denial is an outcome before dispatch, not a stream event. Losing observation is unknown, not cancellation. `CancellationStop` requests a stop; `CancellationDetach` ends observation without stopping work. The execution deadline defaults to 600 seconds and cannot exceed `action.MaxDeadlineSeconds` (21,600).
 
-**Affected-resource receipts (planned P6 transport, not shipped in P1):** The host binds the run and environment. Each receipt records resource type, canonical scope, ID, incarnation UID, and disposition (`accepted` or `uncertain`). Frames follow a monotonic sequence and allow at most 256 unique receipts and 64 KiB encoded per frame. Mark evidence incomplete on loss. Never infer receipts from previews or progress counts. Already-accepted receipts survive partial completion, cancellation, or an unknown outcome.
+If upgrading from v0.35.0 or earlier, also update plugin-reported tasks: `BeginTask` takes an `activity.BeginTaskRequest` containing the `Spec` and, if offered, the cancellation mode and callback. The producer reports the final outcome with `FinishTask`. Activity subscribers apply `Change.Records` and `RemovedIDs` together at the published revision. Do not assume one record per update or replay a removal as an upsert.
+
+## Report affected resources from streams
+
+SDK v0.40.0 negotiates `resourcev2.FeatureActionReceipts` for both ordinary and prepared action streams. A v0.40.0 SDK server omits receipt events for peers that do not announce support. Do not write a fallback into progress or result payloads.
+
+Emit an `action.EventAffected` with only its `Affected` field set to an `action.AffectedFrame`. After `ready`, number frames from 1 with no gaps. Each non-final frame holds up to 256 distinct `AffectedResource` identities and fits within 64 KiB of JSON. Set `Type`, canonical `Scope` sorted by dimension, `ID`, `Incarnation`, and `Disposition`. Use `action.DispositionAccepted` when the native system accepted the mutation, and `action.DispositionUncertain` when dispatch may have changed it. Do not report preview candidates or operations the native system refused. The host supplies the route, environment, and run identity.
+
+Finish the receipt sequence with the next sequence number, `Final: true`, and an empty resource list. Only progress and the terminal event may follow the watermark. Do not send a watermark if reporting was cut short. No frames make no claim about coverage. Previously admitted receipts survive partial failure, cancellation, and an unknown outcome; they do not prove the whole action succeeded.
+
+The host, not the plugin, records resource history. Keep raw inputs, results, and secrets out of receipts and action presentation. On hosts with history, extend the existing **History** tab with optional `ctx.history.actionRuns` and pass the exact resource reference, including its incarnation. Respect missing history, unavailable or excluded connections, and opaque page cursors. Do not populate a replacement list from Activity or issue another mutation to repair a local history failure.
 
 ## Move agent-only tools to the shared schema
 
@@ -111,7 +132,7 @@ Migrate `Idempotent` and `OpenWorld` separately from `Effect`: neither is inferr
 
 Action, tool, and native-query schemas use the same bounded Draft 2020-12 subset. Use an explicit object root in JSON; `action.Schema` emits it for you. Preserve nested `properties` and `required`, boolean `additionalProperties`, string `enum` and `minLength`, inclusive numeric bounds, and a single `items` schema for arrays. Use `action.Number` with a decimal string, not a `float64` bound. Validation rejects references, formats, defaults, and duplicate keys. It does not coerce values.
 
-A declaration with `uniqueItems` fails admission. For any unsupported constraint, enforce the same rule explicitly in native validation before accepting the affected payload. Otherwise do not register the declaration. Never silently drop a constraint.
+A declaration with `uniqueItems` fails admission. If a required constraint is outside the subset, enforce it explicitly in the native handler before accepting input or publishing output. Otherwise do not register the declaration. Never silently drop a constraint.
 
 A nil schema is undeclared. Use a closed object with no properties for a no-argument tool; it accepts only `{}`.
 
@@ -119,43 +140,27 @@ A nil schema is undeclared. Use a closed object with no properties for a no-argu
 
 `Presentation.Primary` is a header suggestion. `Palette` and `Agent` are `*bool`: leave them nil for no preference; use a pointer to `false` for an opt-out. Hidden actions, `open-ui` actions, and actions without a parameter schema are not eligible for automatic agent discovery. Agent dispatch remains unary. Opt sensitive utility reads out with `Agent` set to false and preserve any existing confirmation. `Hidden` and availability conditions do not replace access checks. A `Keybinding` is a chord suggestion, not an active shortcut; the user must accept it.
 
-The descriptor and schema changes break the curated UI runtime. Change imports to `@omniviewdev/runtime/ui/v2` and rebuild for the matching host. The host does not serve `/ui/v1` or an alias. The page contribution contract and `@omniviewdev/runtime/ui/extensions/v1` stay at v1. P1 adds no UI controls; keep typed local UI commands and dedicated session controls.
+Change curated runtime imports to `@omniviewdev/runtime/ui/v2` and rebuild for the matching host. The host does not serve `/ui/v1` or an alias. The page contribution contract and `@omniviewdev/runtime/ui/extensions/v1` stay at v1.
 
 In `/ui/v2`, action schema `minimum`, `maximum`, and `minLength` are exact JSON number lexemes represented as strings, such as `minimum: '9007199254740993'` and `minLength: '0'`. Do not convert them to JavaScript numbers. Native-query schemas still use `Schema<number>`. When invoking a discovered action, always echo the newly discovered descriptor unchanged as `request.expectedDescriptor`. Do not substitute a provider proposal or rebuild the descriptor from form values.
 
-## Replace the SDK target builder and command package
+## Replace backend commands and synthetic resource types
 
 - Replace `exec.ActionTargetBuilder` and `logs.ActionTargetBuilder` with `action.TargetBuilder`. Replace the package-specific `ActionTargetBuilderFromProto` helpers with `action.TargetBuilderFromProto`. The shared protobuf target builder stays.
-- To migrate off `pkg/v1/command`, move backend operations with no resource type into `resourcev2.Config.ConnectionActions` or `resourcev2.Config.PluginActions`. Use typed parameters and results instead of opaque command payloads. Use connection scope for a selected connection; use plugin scope for work that needs none. The command package removal is separate cleanup; it does not apply to local UI commands.
+- Move operations from the removed `pkg/v1/command` package into `resourcev2.Config.ConnectionActions` or `resourcev2.Config.PluginActions` when they do not have a resource type. Use typed parameters and results. Keep local UI commands and session controls.
+- Remove synthetic resource types used only to run connection queries. For example, Kubernetes registers server version, API discovery, adapter metrics, and Tigera evidence as connection-scoped reads instead of advertising `kubernetes:editor-queries`. Use the correct scope at dispatch. The curated `callAction` does not accept connection or plugin targets.
 
-## Check the version gates
+## Reuse discovered actions at dispatch
 
-| Contract | P1 value |
-| --- | --- |
-| SDK release | `v0.37.0` |
-| Resource wire | `4` |
-| Tools contract | `3` (`tools.v3`) |
-| `omniview-protocol-version` metadata header | `2` (required by related reads) |
-| SDK handshake | `1` |
-| Curated UI runtime | `@omniviewdev/runtime/ui/v2` |
+Advertise the exact descriptor in public discovery and register the handler at that scope. A matching ID or private registration is not enough. Ordinary SDK `Action` and `StreamAction` still discover normally; they require no new handler callback.
 
-Resource descriptors still travel as JSON inside protobuf. The new descriptor semantics are incompatible despite that unchanged envelope. Tools v3 carries strict descriptor JSON and checks the expected descriptor digest before dispatch. Verify matching host and plugin builds together, and verify that mismatched resource and tools versions are rejected. A successful SDK handshake alone does not establish compatibility.
+A Go transport consumer holding an admitted catalog observation can use `ActionPrepared` or `StreamActionPrepared` after negotiating `FeaturePreparedActions`. Pass the descriptor in `ExpectedDescriptor` and pin the observed catalog revision in the context for routed actions. Use the observed `ResourceType` for instance or type scope and a zero `ResourceType` for connection or plugin scope. Plugin scope has no catalog revision. The SDK server checks public membership and exact scoped registration before dispatch.
 
-## P2: prepared dispatch in v0.38.0
+Select the ordinary method before dispatch for a same-wire peer that does not support prepared dispatch. Do not fall back after rejection. If the descriptor or target changed, rediscover and review it before making a new request. If the outcome is unknown, verify the provider outcome before attempting the same change.
 
-P2 moved the host and plugin SDK pin to [v0.38.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.38.0). It kept the P1 descriptor types, resource wire `4`, tools contract `3`, and curated UI runtime `/ui/v2`. Existing controller registrations and typed event handlers did not need new callbacks to opt in. Advertise the exact descriptor for the route and type in public discovery, and keep it consistent with the registration that serves the exact scope. A private scoped registration or matching ID cannot stand in for public descriptor membership.
+## Switch host bindings and approval
 
-Most callers keep using ordinary `Action` or `StreamAction`, which still discover. Go transport consumers that already retain an admitted catalog observation can use `ActionPrepared` or `StreamActionPrepared` only after negotiating `FeaturePreparedActions`. Pass the discovered descriptor in `ExpectedDescriptor` and pin the observed catalog revision in the context for routed actions. Pass the observed `ResourceType` for an instance or type target; pass a zero `ResourceType` for connection or plugin scope. Plugin scope needs no revision. The SDK server still verifies both the public declaration and exact scoped admission.
-
-Select the unsuffixed method before dispatch for a same-wire peer that does not support the feature, such as v0.37.0. Do not retry through a different method after rejection or replay when the outcome is unknown. Rediscover and review a changed descriptor before any new attempt.
-
-P2 kept the existing `/ui/v2` helpers, Wails entrypoints, and confirmation paths. It introduced quiet reads and durable change activity, with progress coalesced in 250 ms windows. Attach and cancel remained owner-bound.
-
-## P3: host bindings and native confirmation
-
-SDK action declarations and registrations do not change in P3. Rebuild plugin UI against the runtime for the matching host.
-
-- Next-shell plugins use the curated `@omniviewdev/runtime/ui/v2` entry, which exposes owner-bound `callAction` for a finite call. It does not expose action discovery or `useActivityActions`.
+- Next-shell plugins use the curated `@omniviewdev/runtime/ui/v2` entry, which exposes owner-bound `callAction` for a finite instance or type action. It does not expose action discovery or `useActivityActions`. Keep sensitive results local to the calling page rather than putting them in a shared cache.
 - In the current shell, the main `@omniviewdev/runtime` entry provides resource action discovery and execution hooks, and `useActivityActions().startResourceAction` for adopted work. Do not import the main entry in a next-shell plugin; the next shell rejects it.
 - The contributor runtime does not grant either execution capability.
 
@@ -165,7 +170,7 @@ Host code that called generated Wails bindings directly must switch to `actions.
 
 | Removed Wails binding | Replacement |
 | --- | --- |
-| Resource `GetActions` | `List`; use `Get` to retrieve one descriptor |
+| Resource `GetActions` | `List`; use `Get` for one descriptor or `ListPinned` for a catalog with descriptor digests |
 | Resource `Action` | `Run` with `unary` |
 | Resource `StreamAction` | `Run` with `stream` |
 | Activity `StartResourceAction` | `Run` with `tracked` |
@@ -177,6 +182,17 @@ Expect the native host to deny a confirmation-required call when the user declin
 
 Quiet reads stay with the caller and create no activity entry. Approval, when required, does not change that. Track admitted changes through Activity, not through transport success. A denial can be recorded without dispatch. An observed cancellation or denial is not the same as losing observation; verify the provider outcome before retrying an unknown attempt.
 
-## Bind the displayed source revision
+## Offer actions in the next shell
 
-For a single-instance action, declare `expectedSourceRevision` as a required top-level string to bind it to the displayed resource. The host sends the exact nonempty `sourceRevision` from a current record with the same reference, including its incarnation. The field is not editable. The action is unavailable without that evidence. The host rejects conflicting supplied values and does not offer these actions through shared-input bulk. A retry binds current evidence instead of replaying a saved revision. Optional and nested fields remain ordinary inputs.
+Remove duplicate TypeScript command lists for operations served by the backend. Use the admitted Go descriptor to supply the label, effect, confirmation, group, order, and `Presentation.Primary`. Give the page the current target reference, including its incarnation, so it can offer the right actions. Keep genuine local commands and dedicated session controls. In particular, do not remove the separate approval for opening a privileged Kubernetes node shell.
+
+For an extension menu offer, import the published contribution types from `@omniviewdev/runtime/ui/extensions/v1` instead of vendoring them. Use `{ kind: 'action', id }` to name the contributor's own advertised plugin-scoped action. The menu does not confer the owner's backend permissions. Do not change type-only offers into local callbacks that bypass the host's approval.
+
+For a single-instance action, declare `expectedSourceRevision` as a required top-level string to bind it to the displayed resource. The next shell sends the exact nonempty `sourceRevision` from a current record with the same reference, including its incarnation. The field is not editable. The action is unavailable without that evidence. The host rejects conflicting supplied values and does not offer these actions through shared-input bulk. A retry binds current evidence instead of replaying the saved revision. Optional and nested fields remain ordinary inputs. The native handler must enforce the revision precondition when it writes.
+
+## Check the migration
+
+- Run the plugin and matching host together. Exercise discovery and execution for each scope and lane you use. Verify that incompatible wire versions and stale descriptors, resource identities, and declared revisions are refused.
+- Approve and decline a destructive action in the native window. Check that a call without native approval cannot dispatch. If you offer bulk, check one approval and one Activity child per target, plus rejection of duplicate targets or a selection over 50.
+- Page and abort a quiet read without Activity or history entries. Verify that a change records Activity and that cancelled, denied, and unknown outcomes remain distinct. A warm menu should not request the action catalog again.
+- For streams that report affected resources, check an accepted receipt, an uncertain receipt, and an interrupted sequence. The optional history should show the same run ID on the intended and affected incarnations, without confusing a recreated resource with its predecessor. Check that Activity still works when history is disabled or absent.
