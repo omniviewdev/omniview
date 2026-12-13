@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -24,9 +25,9 @@ func TestAdoptedStreamObservesReadyPresentation(t *testing.T) {
 			return nil
 		},
 	})
-	updates := make(chan ActionSnapshot, 2)
+	updates := make(chan actions.ActionSnapshot, 2)
 	request := admittedActionRequest(t, ctrl, "p1", "conn-1", "opaque", "restart")
-	_, err := ctrl.AdoptStreamAction(testInvocationContext(), "p1", request, func(snapshot ActionSnapshot) {
+	_, err := ctrl.AdoptStreamAction(testInvocationContext(), "p1", request, func(snapshot actions.ActionSnapshot) {
 		updates <- snapshot
 	})
 	if err != nil {
@@ -63,9 +64,9 @@ func TestFiniteActivityKeepsKnownSuccessWhenResultExceedsSnapshotBudget(t *testi
 			return sdkresource.Value{Kind: "string", String: strings.Repeat("a", 64*1024)}, nil
 		},
 	})
-	updates := make(chan ActionSnapshot, 1)
+	updates := make(chan actions.ActionSnapshot, 1)
 	request := admittedActionRequest(t, ctrl, "p1", "conn-1", "pods", "restart")
-	_, start, err := ctrl.PrepareActivityAction(testInvocationContext(), "p1", request, func(snapshot ActionSnapshot) { updates <- snapshot })
+	_, start, err := ctrl.PrepareActivityAction(testInvocationContext(), "p1", request, func(snapshot actions.ActionSnapshot) { updates <- snapshot })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,8 +105,8 @@ func TestFiniteActivityStartsOnceAfterPersistenceAndOutlivesBrowser(t *testing.T
 	request.ExpectedDescriptor = &descriptor
 	ctx, browserGone := context.WithCancel(testInvocationContext())
 	defer browserGone()
-	updates := make(chan ActionSnapshot, 1)
-	cancel, start, err := ctrl.PrepareActivityAction(ctx, "p1", request, func(snapshot ActionSnapshot) {
+	updates := make(chan actions.ActionSnapshot, 1)
+	cancel, start, err := ctrl.PrepareActivityAction(ctx, "p1", request, func(snapshot actions.ActionSnapshot) {
 		updates <- snapshot
 	})
 	if err != nil {
@@ -162,7 +163,7 @@ func TestActivityActionRejectsStaleExecutionLaneBeforeMutation(t *testing.T) {
 	stale := advertised
 	stale.Streaming = false
 	request.ExpectedDescriptor = &stale
-	_, _, err := ctrl.PrepareActivityAction(testInvocationContext(), "p1", request, func(ActionSnapshot) {})
+	_, _, err := ctrl.PrepareActivityAction(testInvocationContext(), "p1", request, func(actions.ActionSnapshot) {})
 	if err == nil || calls.Load() != 0 {
 		t.Fatal("untrusted execution lane bypassed fresh descriptor review")
 	}
@@ -180,7 +181,7 @@ func TestActivityActionDoesNotRetryDescriptorErrors(t *testing.T) {
 	}
 	registerActionTestPlugin(ctrl, "p1", provider)
 	request := admittedActionRequest(t, ctrl, "p1", "conn-1", "pods", "restart")
-	_, _, err := ctrl.PrepareActivityAction(testInvocationContext(), "p1", request, func(ActionSnapshot) {})
+	_, _, err := ctrl.PrepareActivityAction(testInvocationContext(), "p1", request, func(actions.ActionSnapshot) {})
 	if err == nil || metadataCalls.Load() != 1 {
 		t.Fatal("descriptor failure was retried or suppressed")
 	}

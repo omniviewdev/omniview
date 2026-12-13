@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	hostactions "github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -511,7 +512,7 @@ func TestHostActionLanesRejectInvalidEffectBeforeDispatch(t *testing.T) {
 			handle, err := ctrl.StreamAction(ctx, "p1", request)
 			require.Equal(t, test.code, requireAppError(t, err).Code)
 			require.Empty(t, handle)
-			cancel, start, err := ctrl.PrepareActivityAction(ctx, "p1", request, func(ActionSnapshot) {})
+			cancel, start, err := ctrl.PrepareActivityAction(ctx, "p1", request, func(hostactions.ActionSnapshot) {})
 			require.Equal(t, test.code, requireAppError(t, err).Code)
 			require.Nil(t, cancel)
 			require.Nil(t, start)
@@ -547,7 +548,7 @@ func TestHostActionsRejectCallerSuppliedOperationIDs(t *testing.T) {
 	handle, err := ctrl.StreamAction(ctx, "p1", stream)
 	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
 	require.Empty(t, handle)
-	cancel, start, err := ctrl.PrepareActivityAction(ctx, "p1", request, func(ActionSnapshot) {})
+	cancel, start, err := ctrl.PrepareActivityAction(ctx, "p1", request, func(hostactions.ActionSnapshot) {})
 	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
 	require.Nil(t, cancel)
 	require.Nil(t, start)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
@@ -451,14 +452,14 @@ func failingAction(t *testing.T, descriptor sdkaction.Descriptor, release <-chan
 type observedOutcome struct {
 	mu       sync.Mutex
 	recorded []string
-	terminal chan ActionSnapshot
+	terminal chan actions.ActionSnapshot
 }
 
 func newObservedOutcome() *observedOutcome {
-	return &observedOutcome{terminal: make(chan ActionSnapshot, 1)}
+	return &observedOutcome{terminal: make(chan actions.ActionSnapshot, 1)}
 }
 
-func (o *observedOutcome) observe(snapshot ActionSnapshot) {
+func (o *observedOutcome) observe(snapshot actions.ActionSnapshot) {
 	encoded, err := json.Marshal(snapshot)
 	if err != nil {
 		encoded = []byte(fmt.Sprintf("%+v", snapshot))

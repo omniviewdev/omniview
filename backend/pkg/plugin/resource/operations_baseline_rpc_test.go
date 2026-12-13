@@ -13,7 +13,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	hostactions "github.com/omniviewdev/omniview/backend/pkg/actions"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
@@ -259,7 +259,7 @@ type actionBaselineExecution struct {
 	descriptor sdkaction.Descriptor
 	changed    atomic.Bool
 	nativeRuns atomic.Uint64
-	terminal   chan ActionSnapshot
+	terminal   chan hostactions.ActionSnapshot
 	recorded   chan sdkactivity.Record
 	activities *hostactivity.Service
 	store      *appstate.ScopedRoot
@@ -269,7 +269,7 @@ func newActionBaselineExecution(tb testing.TB, descriptor sdkaction.Descriptor, 
 	tb.Helper()
 	f := &actionBaselineExecution{
 		descriptor: descriptor,
-		terminal:   make(chan ActionSnapshot, 1),
+		terminal:   make(chan hostactions.ActionSnapshot, 1),
 		recorded:   make(chan sdkactivity.Record, 1),
 		store:      appstate.NewTestService(tb).RootDir(),
 	}
@@ -303,7 +303,7 @@ func newActionBaselineExecution(tb testing.TB, descriptor sdkaction.Descriptor, 
 		},
 	}
 	f.ctrl, f.wire = newActionBaselineController(tb, provider)
-	f.ctrl.Runs().SetEmitter(func(_ string, snapshot ActionSnapshot) { f.observe(snapshot) })
+	f.ctrl.Runs().SetEmitter(func(_ string, snapshot hostactions.ActionSnapshot) { f.observe(snapshot) })
 	f.activities = installTestActionRecorder(tb, f.ctrl, f.store, func(_ string, change hostactivity.Change) {
 		for _, record := range change.Records {
 			if record.FinishedAt == "" {
@@ -328,7 +328,7 @@ func (f *actionBaselineExecution) discover(ctx context.Context) (sdkresource.Act
 	return actionBaselineDiscover(ctx, f.ctrl, actionBaselineType, f.descriptor.ID)
 }
 
-func (f *actionBaselineExecution) observe(snapshot ActionSnapshot) {
+func (f *actionBaselineExecution) observe(snapshot hostactions.ActionSnapshot) {
 	if snapshot.Terminal {
 		f.terminal <- snapshot
 	}
@@ -418,7 +418,7 @@ func (f *actionBaselineExecution) run(ctx context.Context, lane actionBaselineLa
 	return actionBaselineOutcome{value: value}, err
 }
 
-func actionBaselineOutput(snapshot ActionSnapshot) (sdkresource.Value, error) {
+func actionBaselineOutput(snapshot hostactions.ActionSnapshot) (sdkresource.Value, error) {
 	if snapshot.Event.Error != nil {
 		return sdkresource.Value{}, snapshot.Event.Error
 	}
@@ -661,7 +661,7 @@ type actionBaselineHistory struct {
 	bindings atomic.Uint64
 }
 
-func (h *actionBaselineHistory) BindActionRun(ctx context.Context, start actions.RunStart) actions.RunObserver {
+func (h *actionBaselineHistory) BindActionRun(ctx context.Context, start hostactions.RunStart) hostactions.RunObserver {
 	h.bindings.Add(1)
 	return h.ingest.BindActionRun(ctx, start)
 }
@@ -734,7 +734,7 @@ func TestActionBaselinePagedReadIsQuiet(t *testing.T) {
 		changes.Add(1)
 	})
 	require.NoError(t, err)
-	ctrl.SetRecorder(actions.NewRecorder(activities, nil, history))
+	ctrl.SetRecorder(hostactions.NewRecorder(activities, nil, history))
 	t.Cleanup(func() {
 		ctrl.Hub.Runs().StopAll()
 		require.NoError(t, activities.Shutdown())
