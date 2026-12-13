@@ -1,4 +1,4 @@
-import type { ActionSnapshot } from '@omniviewdev/runtime';
+import type { ActionSnapshot, DeleteBatchResult } from '@omniviewdev/runtime';
 import type { ActionDescriptor, Value } from '@omniviewdev/runtime/ui/v2';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createActionRunner, triggerAction } from './run';
@@ -15,12 +15,8 @@ const native = vi.hoisted(() => ({
   withHostActionConnectionReady: vi.fn(),
   runBulkAction: vi.fn(),
   retryAction: vi.fn(),
-  executeResourceDelete: vi.fn(),
 }));
 vi.mock('@omniviewdev/runtime', async (original) => ({ ...await original<object>(), ...native }));
-vi.mock('../../../../packages/omniviewdev-runtime/src/resource/v2/delete', async (original) => ({
-  ...await original<object>(), executeResourceDelete: native.executeResourceDelete,
-}));
 
 const empty: Value = { kind: 'null' };
 const input: Value = { kind: 'map', value: { mode: { kind: 'string', value: 'selected' } } };
@@ -243,7 +239,7 @@ describe('bound action joins', () => {
 
   it('collects one common input and dispatches one immutable batch', async () => {
     const { runner } = setup();
-    native.runBulkAction.mockResolvedValue({ task: { state: 'succeeded' } });
+    native.runBulkAction.mockResolvedValue({ task: { state: 'running' } });
     const descriptor = { ...first.descriptor, paramsSchema: { type: 'object' } as const };
     const batch = [{ ...first, descriptor }, { ...second, descriptor }];
     const run = runner.runBulk(batch);
@@ -260,12 +256,34 @@ describe('bound action joins', () => {
     runner.dispose();
   });
 
-  it.each(['failed', 'unknown', 'cancelled'] as const)('does not report a %s batch as success', async state => {
+  it.each(['failed', 'unknown', 'cancelled', 'denied'] as const)('does not report a %s batch as accepted', async state => {
     const { runner } = setup();
     native.runBulkAction.mockResolvedValue({ task: { state } });
     await expect(runner.runBulk([first, second])).rejects.toThrow();
     expect(runner.getSnapshot()).toMatchObject({ kind: 'failure' });
     expect(native.runBulkAction).toHaveBeenCalledTimes(1);
+    runner.dispose();
+  });
+
+  it('checks the multiplied input budget against the exact batch without closing the form', async () => {
+    const { runner } = setup();
+    const descriptor = { ...first.descriptor, paramsSchema: { type: 'object' } as const };
+    const template = { ...first, descriptor };
+    const batch = Array.from({ length: 50 }, (_, index) => ({
+      ...template,
+      ref: { ...first.ref, target: {
+        ...target, reference: { ...reference, address: { ...reference.address, id: `item-${index}` } },
+      } },
+    }));
+    const result = runner.runBulk(batch);
+    const form = runner.getSnapshot();
+    if (form?.kind !== 'parameters') throw new Error('Missing batch form');
+    const many: Value = { kind: 'list', value: Array.from({ length: 3000 }, () => empty) };
+    expect(() => form.validateInput({ kind: 'map', value: { many } })).toThrow();
+    expect(runner.getSnapshot()).toBe(form);
+    expect(native.runBulkAction).not.toHaveBeenCalled();
+    form.dismiss();
+    await expect(result).rejects.toThrow('The action was cancelled.');
     runner.dispose();
   });
 
@@ -355,22 +373,29 @@ describe('bound action joins', () => {
     const deletion = item({ id: BUILTIN_DELETE_ACTION, effect: 'destructive' });
     await expect(runner.runAction(deletion)).rejects.toThrow();
     expect(native.startResourceAction).not.toHaveBeenCalled();
-    const pending = Promise.withResolvers<object>();
+    const receipt: DeleteBatchResult = {
+      record: { id: 'deleted', revision: 1, kind: 'task', severity: 'info', source: {}, createdAt: '', updatedAt: '',
+        presentation: { title: 'Delete item' }, visibility: { collapsed: false, toastDismissed: false, read: false } },
+      outcomes: [{ target: { reference }, status: 'accepted', reference }],
+    };
+    const pending = Promise.withResolvers<DeleteBatchResult>();
     const started = Promise.withResolvers<void>();
     const invalidated = vi.fn();
-    native.executeResourceDelete.mockImplementation(async ({ current: live, watch }) => {
+    const execute = vi.fn(async ({ current: live, watch }: {
+      current: () => boolean;
+      watch: (changed: () => void) => () => void;
+    }) => {
       const stop = watch(() => { if (!live()) invalidated(); });
       started.resolve();
       try { return await pending.promise; } finally { stop(); }
     });
     const run = runner.runDelete(deletion, {
-      request: { route, targets: [{ reference }] }, current: () => true,
+      request: { route, targets: [{ reference }] }, current: () => true, execute,
     });
     await started.promise;
     current.mockReturnValue(false);
     changed();
     expect(invalidated).toHaveBeenCalledTimes(1);
-    const receipt = { record: { id: 'deleted' }, outcomes: [{ status: 'accepted', reference }] };
     pending.resolve(receipt);
     await expect(run).resolves.toBe(receipt);
     runner.dispose();

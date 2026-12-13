@@ -64,8 +64,9 @@ func TestResolveExtensionCommandRequiresTheExactManifestBinding(t *testing.T) {
 		"masked field":                       func(req *actions.CommandRequest) { req.Input["area"] = json.RawMessage(`"private"`) },
 		"wrong condition":                    func(req *actions.CommandRequest) { req.Input["tags"] = json.RawMessage(`["inactive"]`) },
 		"null list member":                   func(req *actions.CommandRequest) { req.Input["tags"] = json.RawMessage(`["active",null]`) },
-		"wrong scalar type":                  func(req *actions.CommandRequest) { req.Input["rank"] = json.RawMessage(`"7"`) },
-		"missing required fact":             func(req *actions.CommandRequest) { delete(req.Input, "rank") },
+		"wrong scalar type":                   func(req *actions.CommandRequest) { req.Input["rank"] = json.RawMessage(`"7"`) },
+		"nonfinite fact":                      func(req *actions.CommandRequest) { req.Input["rank"] = json.RawMessage(`1e999`) },
+		"missing required fact":              func(req *actions.CommandRequest) { delete(req.Input, "rank") },
 	} {
 		t.Run(why, func(t *testing.T) {
 			probe := request
@@ -106,9 +107,9 @@ func TestResolveExtensionCommandRefusesMalformedQuestionAndChangedPoint(t *testi
 	require.True(t, ok)
 	peerPath := "peer/assets/" + extensionManifestFile
 	for name, bad := range map[string]string{
-		"duplicate body":  strings.Replace(commandContributorManifest, `"body":"This removes queued work."`, `"body":"This removes queued work.","body":"Another question."`, 1),
-		"explicit false":  strings.Replace(commandContributorManifest, `"destructive":true`, `"destructive":false`, 1),
-		"mixed action":    strings.Replace(commandContributorManifest, `"kind":"command","confirm"`, `"kind":"command","point":"owner/tasks","confirm"`, 1),
+		"duplicate body":    strings.Replace(commandContributorManifest, `"body":"This removes queued work."`, `"body":"This removes queued work.","body":"Another question."`, 1),
+		"explicit false":    strings.Replace(commandContributorManifest, `"destructive":true`, `"destructive":false`, 1),
+		"mixed action":      strings.Replace(commandContributorManifest, `"kind":"command","confirm"`, `"kind":"command","point":"owner/tasks","confirm"`, 1),
 		"wrong manifest ID": strings.Replace(commandContributorManifest, `"id":"peer"`, `"id":"impostor"`, 1),
 	} {
 		t.Run(name, func(t *testing.T) {

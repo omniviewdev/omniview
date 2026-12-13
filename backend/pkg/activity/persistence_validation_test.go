@@ -14,7 +14,7 @@ import (
 func persistedValidationFixture() diskState {
 	id := strings.Repeat("a", 32)
 	return diskState{Version: activityDiskVersion, Revision: 1, Records: map[string]storedRecord{
-		id: {Owner: "native:alpha", Actor: nil, Record: sdk.Record{
+		id: {Owner: "native:alpha", Actor: nil, NativeAction: nil, Record: sdk.Record{
 			ID: id, Revision: 1, Kind: "task", Severity: "info",
 			CreatedAt: "2026-01-01T00:00:00Z", UpdatedAt: "2026-01-01T00:00:01Z",
 			Presentation: sdk.Presentation{Title: "Work"},

@@ -70,11 +70,8 @@ func TestNativeActionRetryPersistsLineageAndTypeQuery(t *testing.T) {
 	view := nativeActionView(t, s.Snapshot(), first.ID)
 	require.Equal(t, &Actor{Kind: "you", SessionLabel: ""}, view.Actor)
 	require.True(t, view.RetryEligible)
-	require.NoError(t, func() error {
-		_, retryErr := s.BeginUserTypeActionAttempt(nativeAttemptOwner, spec, pin, target, first.ID)
-		require.ErrorIs(t, retryErr, ErrActionRetryUnavailable)
-		return nil
-	}())
+	_, err = s.BeginUserTypeActionAttempt(nativeAttemptOwner, spec, pin, target, first.ID)
+	require.ErrorIs(t, err, ErrActionRetryUnavailable)
 
 	reopened, err := NewService(root, nil)
 	require.NoError(t, err)

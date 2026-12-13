@@ -52,8 +52,8 @@ func TestChangeCloneIsolatesRecordsAndTombstones(t *testing.T) {
 		},
 	}
 	records := []*storedRecord{
-		{Record: original, Owner: "native:alpha", Actor: &storedActor{Kind: actorYou, SessionID: ""}},
-		{Record: sdk.Record{ID: "second", Task: &sdk.Task{State: "paused"}}, Owner: "native:alpha", Actor: nil},
+		{Record: original, Owner: "native:alpha", Actor: &storedActor{Kind: actorYou, SessionID: ""}, NativeAction: nil},
+		{Record: sdk.Record{ID: "second", Task: &sdk.Task{State: "paused"}}, Owner: "native:alpha", Actor: nil, NativeAction: nil},
 	}
 	removed := []string{"removed"}
 	cloned := viewChange(3, records, removed)

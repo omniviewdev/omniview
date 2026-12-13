@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -169,6 +172,41 @@ func TestExtensionCommandChecksLifetimesAndManifestAfterApproval(t *testing.T) {
 	}
 }
 
+func TestExtensionCommandCannotAnswerAReconnectedBrowser(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const sweep = time.Millisecond
+		first := &wailsTestPage{Window: nil, id: 1, client: "document"}
+		replacement := &wailsTestPage{Window: nil, id: 2, client: first.client}
+		var socket atomic.Pointer[wailsTestPage]
+		socket.Store(first)
+		windows := invocation.NewAuthenticatedWindows(invocation.NewWindowRealm(nil, invocation.WithPageSweep(func(client string) application.Window {
+			if window := socket.Load(); window != nil && window.client == client {
+				return window
+			}
+			return nil
+		}, sweep)))
+		defer func() {
+			socket.Store(nil)
+			time.Sleep(3 * sweep)
+			synctest.Wait()
+		}()
+		ctx := invocation.WithPage(context.WithValue(t.Context(), application.WindowKey, first), first.client)
+		_, scope, err := windows.AdmitCaller(ctx)
+		require.NoError(t, err)
+		hub := newDiagnosticHub(t, nil)
+		contract := testCommandContract(t.Context(), t.Context())
+		resolver := commandResolverFunc(func(CommandRequest) (CommandContract, bool) { return contract, true })
+		hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) {
+			socket.Store(replacement)
+			return true, nil
+		})))
+
+		approved, err := hub.ConfirmExtensionCommand(scope.Context(ctx), windows, resolver, "peer", testCommandRequest())
+		require.False(t, approved)
+		requireActionBindingCode(t, err, "CANCELLED")
+	})
+}
+
 func TestExtensionCommandCannotUseForeignOrUnboundedInput(t *testing.T) {
 	hub := newDiagnosticHub(t, nil)
 	windows := invocation.NewAuthenticatedWindows(invocation.NewWindowRealm(nil))
@@ -181,9 +219,9 @@ func TestExtensionCommandCannotUseForeignOrUnboundedInput(t *testing.T) {
 	require.False(t, approved)
 	requireActionBindingCode(t, err, "INVALID_REQUEST")
 	for name, change := range map[string]func(*CommandRequest){
-		"no subject":    func(req *CommandRequest) { req.Target.Subject = "" },
-		"no scope key":  func(req *CommandRequest) { req.Target.ScopeKey = "" },
-		"no input":      func(req *CommandRequest) { req.Input = nil },
+		"no subject":     func(req *CommandRequest) { req.Target.Subject = "" },
+		"no scope key":   func(req *CommandRequest) { req.Target.ScopeKey = "" },
+		"no input":       func(req *CommandRequest) { req.Input = nil },
 		"too much input": func(req *CommandRequest) { req.Input["rank"] = json.RawMessage(`"` + strings.Repeat("x", 16<<10) + `"`) },
 	} {
 		t.Run(name, func(t *testing.T) {

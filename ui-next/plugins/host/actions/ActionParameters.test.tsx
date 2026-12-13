@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import type { ActionDescriptor, Schema } from '@omniviewdev/runtime/ui/v2';
+import { assertHostActionRequestBudget } from '@omniviewdev/runtime';
+import type { ActionDescriptor, Schema, SchemaProperty, Value } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { installDialog } from '../../../shell/palette/testing';
 import { ActionParameters } from './ActionParameters';
@@ -17,10 +18,12 @@ function item(paramsSchema: Schema): ActionItemV1 {
   return { descriptor: { ...descriptor, paramsSchema }, ref: { action: descriptor.id, target: { pluginID: 'test', route: { connection: '' } } } };
 }
 
-function mount(schema: Schema) {
+function mount(schema: Schema, validate?: (action: ActionItemV1, input: Value) => void) {
   const onSubmit = vi.fn();
   const onCancel = vi.fn();
-  const view = render(<ActionParameters item={item(schema)} onSubmit={onSubmit} onCancel={onCancel} />);
+  const action = item(schema);
+  const validateInput = validate === undefined ? undefined : (input: Value) => validate(action, input);
+  const view = render(<ActionParameters item={action} validateInput={validateInput} onSubmit={onSubmit} onCancel={onCancel} />);
   return { onSubmit, onCancel, ...view };
 }
 
@@ -30,7 +33,7 @@ const select = (root: HTMLElement, name: string, option: string) => {
   const choice = within(field).getByRole<HTMLOptionElement>('option', { name: option });
   fireEvent.change(field, { target: { value: choice.value } });
 };
-const click = (name: string, scope = screen) => fireEvent.click(scope.getByRole('button', { name, exact: true }));
+const click = (name: string, scope: Pick<typeof screen, 'getByRole'> = screen) => fireEvent.click(scope.getByRole('button', { name, exact: true }));
 
 it('distinguishes undeclared, closed empty, and open empty schemas', () => {
   expect(needsParameters(descriptor)).toBe(false);
@@ -161,6 +164,54 @@ it('accepts required undeclared and arbitrary fields in an open object without o
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {
     unconstrained: { kind: 'null' }, ['__proto__']: { kind: 'list', value: [{ kind: 'bool', value: false }] },
   } });
+});
+
+it('keeps the form open when tagged nesting exceeds the actual unary envelope depth', () => {
+  let child: SchemaProperty = { type: 'array', items: { type: 'array' } };
+  for (let depth = 0; depth < 29; depth++) {
+    child = { type: 'object', additionalProperties: false, required: ['node'], properties: { node: child } };
+  }
+  const { onSubmit } = mount({
+    type: 'object', additionalProperties: false, required: ['node'], properties: { node: child },
+  }, ({ ref, descriptor: expectedDescriptor }, input) => assertHostActionRequestBudget(ref.target.pluginID, {
+    lane: 'unary', request: { route: ref.target.route, action: ref.action, expectedDescriptor, input },
+  }));
+  click('Add item');
+  const inner = screen.getByRole('group', { name: 'Item 1' });
+  click('Add item', within(inner));
+  select(inner, 'Item 1 type', 'String');
+  text('Item 1', 'keep my draft');
+  click('Continue');
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert')).toHaveTextContent(/action request limit/i);
+  expect(screen.getByRole('textbox', { name: 'Item 1' })).toHaveValue('keep my draft');
+  click('Remove item 1', within(inner));
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledOnce();
+});
+
+it('keeps a shared draft open when a bulk envelope exceeds the actual UTF-8 byte budget', () => {
+  const { onSubmit } = mount({
+    type: 'object', required: ['note'], properties: { note: { type: 'string' } },
+  }, ({ ref, descriptor: d }, input) => {
+    const route = { connection: 'local' };
+    const expectedDescriptor = { ...d, scope: 'instance', effect: 'write', bulk: true } as const;
+    assertHostActionRequestBudget(ref.target.pluginID, {
+      lane: 'bulk', request: { requests: Array.from({ length: 50 }, (_, id) => ({
+        route, action: ref.action, expectedDescriptor, input,
+        reference: { address: { provider: 'test', authority: 'local', type: 'items', scope: [], id: String(id) } },
+      })) },
+    });
+  });
+  const draft = 'é'.repeat(340_000);
+  text('note', draft);
+  click('Continue');
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert')).toHaveTextContent(/action request limit/i);
+  expect(screen.getByRole('textbox', { name: 'note' })).toHaveValue(draft);
+  text('note', 'short');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledOnce();
 });
 
 it('cancels through the dialog without submitting or keeping the prior draft', () => {

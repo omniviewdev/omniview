@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -256,6 +257,14 @@ func TestWailsRunDispatchesWithWindowPrincipal(t *testing.T) {
 		require.NoError(t, err)
 		require.JSONEq(t, test.wire, string(encoded))
 	}
+}
+
+func TestWailsRunRejectsOversizedCommandBeforeDecoding(t *testing.T) {
+	service, ctx, _ := newWailsLaneFixture(t, &wailsLaneController{})
+	encoded := `{"input":{"fact":"` + strings.Repeat("x", 128<<10) + `"}}`
+	result, err := service.Run(ctx, "p1", laneCommand, encoded)
+	requireActionBindingCode(t, err, "RESOURCE_LIMIT")
+	require.Empty(t, result)
 }
 
 func TestWailsRunReportsNativeFailureWithoutForgingConsent(t *testing.T) {

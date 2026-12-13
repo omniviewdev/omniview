@@ -92,6 +92,8 @@ func TestNativeRecorderBatchRequiresOwnedCallerAndCommitsExactChildren(t *testin
 	foreign := invocation.NewScope(invocation.TrustedUI).Context(ctx)
 	_, _, err = recorder.beginBatch(foreign, pipelineGuardPlugin, "Change resources", requests, nil)
 	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
+	_, _, err = recorder.beginBatch(ctx, "other-plugin", "Change resources", requests, nil)
+	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
 	require.Empty(t, service.Snapshot().Records)
 
 	invalid := second
@@ -148,6 +150,9 @@ func TestRetryReconfirmsFreshInputAndRejectsChangedTypeReplay(t *testing.T) {
 	root := records[0]
 	require.Equal(t, string(sdkaction.OutcomeFailed), root.Task.State)
 	require.Equal(t, request.TypeTarget, root.TypeTarget)
+	require.NotNil(t, root.Action)
+	require.Equal(t, root.ID, root.RetryRootID)
+	require.EqualValues(t, 1, root.Attempt)
 
 	prompts := make(chan Confirmation, 8)
 	hub.SetBroker(NewBroker(pipelineConsentPresenter(func(_ context.Context, confirmation Confirmation) (bool, error) {
@@ -213,7 +218,15 @@ func TestRetryReconfirmsFreshInputAndRejectsChangedTypeReplay(t *testing.T) {
 	require.Error(t, err)
 	require.Empty(t, record.ID)
 	require.Empty(t, prompts)
-	require.Len(t, service.Snapshot().Records, 2)
+	records = service.Snapshot().Records
+	require.Len(t, records, 2)
+	for _, recorded := range records {
+		if recorded.ID != root.ID {
+			require.Equal(t, retry.ID, recorded.ID)
+			require.Equal(t, root.ID, recorded.RetryRootID)
+			require.EqualValues(t, 2, recorded.Attempt)
+		}
+	}
 	require.EqualValues(t, 1, provider.dispatches.Load())
 }
 
@@ -227,7 +240,9 @@ func TestRetryRejectsChangedIncarnationAndUnobservedOutcome(t *testing.T) {
 	provider.replyErr = resourcev2.NewError("CONFLICT", "action failed")
 	_, err := hub.Action(ctx, pipelineGuardPlugin, request)
 	require.Error(t, err)
-	root := service.Snapshot().Records[0]
+	records := service.Snapshot().Records
+	require.Len(t, records, 1)
+	root := records[0]
 	require.Equal(t, string(sdkaction.OutcomeFailed), root.Task.State)
 
 	for _, incarnation := range []*string{nil, new("replacement")} {
@@ -242,7 +257,7 @@ func TestRetryRejectsChangedIncarnationAndUnobservedOutcome(t *testing.T) {
 	provider.replyErr = MarkOutcomeUnknown(provider.replyErr)
 	_, err = hub.Action(ctx, pipelineGuardPlugin, request)
 	require.Error(t, err)
-	records := service.Snapshot().Records
+	records = service.Snapshot().Records
 	require.Len(t, records, 2)
 	for _, candidate := range records {
 		if candidate.ID == root.ID {
