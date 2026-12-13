@@ -1,4 +1,8 @@
 {
+  "packages/kit/probes/brand-mark-probe.mjs": {
+    "probe": true,
+    "controls": ["light-shows-dark-version", "image-stretched"]
+  },
   "packages/kit/probes/editor-presentation-probe.mjs": {
     "probe": true,
     "controls": []
