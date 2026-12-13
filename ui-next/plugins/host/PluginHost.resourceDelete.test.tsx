@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { CancellablePromise } from '@wailsio/runtime';
 import type { ActivityRecord } from '@omniviewdev/runtime';
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
-import { useLayoutEffect, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeleteBatchRequest, DeleteBatchResult } from '../../../packages/omniviewdev-runtime/src/action/host';
 import { checkDeleteOrigin, runDeleteBatch, withdrawDeleteBatch } from '../../../packages/omniviewdev-runtime/src/action/hostClient';
@@ -214,15 +214,22 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
     usePage(context) {
       const row = useDetail();
       const isRefreshing = useRefreshing();
-      if (row === undefined) {
+      const observed = useMemo(() => {
+        if (row === undefined) {
+          return undefined;
+        }
+
+        const target = rowTarget(row.name, row.incarnation, row.revision);
+        return { target, observation: detailObservation(row, target) };
+      }, [row]);
+      if (row === undefined || observed === undefined) {
         return { source: { state: { kind: 'not-found' }, view: undefined, refreshing: false, refresh } };
       }
 
-      const target = rowTarget(row.name, row.incarnation, row.revision);
-      const observation = detailObservation(row, target);
+      const { target, observation } = observed;
       return {
         resourceReference: row.unavailable ? undefined : target.reference,
-        actionRecord: row.unavailable || readDetailRecord === false ? undefined : () =>
+        actionRecord: row.unavailable === true || readDetailRecord === false ? undefined : () =>
           readDetailRecord === undefined ? observation : readDetailRecord(observation),
         ...(readDetailTarget === undefined ? {} : { deleteTarget: () => readDetailTarget(target) }),
         source: {
@@ -971,8 +978,11 @@ describe('host resource deletion', () => {
       source.publish();
     });
     expectCooperativeWithdrawal(native.cancel);
+    source.publish('fresh', rows);
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    expectCooperativeWithdrawal(native.cancel);
+    expect(submit).toHaveBeenCalledOnce();
     await act(async () => {
-      source.publish('fresh', rows);
       native.finish(accepted(openedDelete()));
     });
     expect(within(screen.getByRole('main')).getByText('Deletion requested')).toBeVisible();

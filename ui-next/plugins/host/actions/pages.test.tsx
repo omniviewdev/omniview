@@ -184,6 +184,7 @@ it('rechecks committed detail evidence when its reader withdraws or revises with
     read = () => {
       throw new Error('Source closed');
     };
+
     expect(readDisplayed()).toBeUndefined();
     read = () => undefined;
     expect(readDisplayed()).toBeUndefined();
@@ -207,17 +208,17 @@ it('restores detail evidence only after a fresh native publication, even at the 
     actionRecord: resolve,
   };
   try {
-    const { result, rerender } = renderHook(({ refreshing, actionRecord }: {
-      refreshing: boolean; actionRecord: DetailPageViewV1['actionRecord'];
-    }) => useDetailActionPage(options, { ...detail, source: { ...detail.source, refreshing }, actionRecord }),
-    { initialProps: { refreshing: true, actionRecord: resolve } });
+    const initialProps: { refreshing: boolean; actionRecord: DetailPageViewV1['actionRecord'] } = { refreshing: true, actionRecord: resolve };
+    const { result, rerender } = renderHook(({ refreshing, actionRecord }) =>
+      useDetailActionPage(options, { ...detail, source: { ...detail.source, refreshing }, actionRecord }), { initialProps });
     expect(resolve).not.toHaveBeenCalled();
     await act(async () => {
       rerender({ refreshing: false, actionRecord: resolve });
     });
     const [item] = actions.active();
     expect(item?.ref.action).toBe('restart');
-    expect(result.current.readDisplayed()).toMatchObject({ revision: '7' });
+    const pinned = result.current.readDisplayed();
+    expect(pinned).toMatchObject({ revision: '7' });
     expect(readiness.watch).not.toHaveBeenCalled();
 
     readiness.generation = 1;
@@ -244,13 +245,99 @@ it('restores detail evidence only after a fresh native publication, even at the 
     });
     expect(result.current.readDisplayed()).toBeUndefined();
 
-    native.publish('fresh', rows);
-    await act(async () => {
+    const read = result.current.readDisplayed;
+    act(() => {
       rerender({ refreshing: false, actionRecord: resolve });
     });
-    expect(result.current.readDisplayed()).toMatchObject({ revision: '7', reference: shown.record.reference });
+    expect(read()).toBeUndefined();
+    native.publish('fresh', rows);
+    expect(read(pinned)).toBeUndefined();
+    await act(async () => {
+      expect(read()).toMatchObject({ revision: '7', reference: shown.record.reference });
+    });
+    expect(read(pinned)).toBeUndefined();
     expect(actions.active()[0]?.ref.action).toBe('restart');
     expect(actions.current(item)).toBe(false);
+  } finally {
+    stop();
+  }
+});
+
+it.each(['following', 'finished'] as const)('restores %s detail evidence after a temporary refresh and hide', mode => {
+  const { options, stop } = windowHost();
+  const shown = record('7');
+  if (mode === 'following') {
+    const native = new CollectionRootSource(owner.id, connectionID, 'view', shown.targetId, type.provider, type.authority, type.type);
+    native.remember(shown, '1');
+    native.publish('first', new Map([[shown.key, shown]]));
+  }
+
+  const observation: DetailPageViewV1 = {
+    source: { state: { kind: 'ready' }, view: { tabs: {} }, refreshing: false, refresh: async () => undefined },
+    resourceReference: shown.record.reference,
+    ...(mode === 'following' ? { actionRecord: () => shown } : {
+      deleteTarget: () => ({ name: 'a', kind: 'Widget', reference: shown.record.reference, expectedRevision: '7' }),
+    }),
+  };
+  const hidden = vi.spyOn(document, 'hidden', 'get');
+  try {
+    const { result, rerender } = renderHook(({ refreshing }) =>
+      useDetailActionPage(options, { ...observation, source: { ...observation.source, refreshing } }),
+    { initialProps: { refreshing: false } });
+    const read = result.current.readDisplayed;
+    expect(read()).toMatchObject({ revision: '7' });
+    rerender({ refreshing: true });
+    expect(read()).toBeUndefined();
+    rerender({ refreshing: false });
+    expect(read()).toMatchObject({ revision: '7' });
+
+    act(() => {
+      hidden.mockReturnValue(true);
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(read()).toBeUndefined();
+    act(() => {
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(read()).toMatchObject({ revision: '7' });
+  } finally {
+    hidden.mockRestore();
+    stop();
+  }
+});
+
+it.each(['new read generation', 'new provider revision'] as const)('recovers a retired Delete snapshot only with a %s', freshness => {
+  const { actions, options, stop } = windowHost();
+  const { record: { reference } } = record('7');
+  const source: DetailPageViewV1['source'] = {
+    state: { kind: 'ready' }, view: { tabs: {} }, refreshing: false, refresh: async () => undefined,
+  };
+  const target = (revision: string) => () => ({ name: 'a', kind: 'Widget', reference, expectedRevision: revision });
+  const initial = { deleteGeneration: 'snapshot-1', deleteTarget: target('7') };
+  readiness.generation = 1;
+  readiness.watch.mockReturnValue(() => undefined);
+  try {
+    const { result, rerender } = renderHook((evidence) =>
+      useDetailActionPage(options, { ...evidence, resourceReference: reference, source }), { initialProps: initial });
+    const read = result.current.readDisplayed;
+    const retired = read();
+    expect(retired).toMatchObject({ revision: '7' });
+    act(() => {
+      readiness.generation = 2;
+      readiness.watch.mock.calls[0][2]();
+    });
+    rerender({ ...initial, deleteTarget: target('7') });
+    expect(read()).toBeUndefined();
+
+    const nextRevision = freshness === 'new provider revision' ? '8' : '7';
+    rerender({ deleteGeneration: freshness === 'new read generation' ? 'snapshot-2' : 'snapshot-1', deleteTarget: target(nextRevision) });
+    expect(read()).toMatchObject({ revision: nextRevision });
+    expect(read(retired)).toBeUndefined();
+    expect(actions.active()).toEqual([]);
+
+    rerender(initial);
+    expect(read()).toBeUndefined();
   } finally {
     stop();
   }

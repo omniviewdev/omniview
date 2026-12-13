@@ -1150,7 +1150,6 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const actionPage = useListActionPage({ actions, entry, tabId, location, connection: readIn, selection, chosen, view, getRowKey });
   const bindDelete = useCallback((rows: readonly TRow[] | undefined, scope: unknown, verifyFilter: (() => boolean) | undefined) => {
     bind({
-      ready: rows !== undefined,
       scope,
       verifySelection: rows === undefined ? undefined : (confirmed, rowKeys) =>
         verifyFilter?.() !== false && matchesDeleteSelection(rows, getRowKey, deleteTarget, confirmed, rowKeys),
@@ -1358,28 +1357,12 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   const requested = useSyncExternalStore(identity === undefined ? ABSENT.subscribe : deletes.subscribeReceipts, () => (
     readIn !== undefined && identity !== undefined && deletes.wasRequested(entry, readIn, identity)
   ));
-  const { refresh, refreshing, state, view } = source;
+  const { refresh, state, view } = source;
   useReportSettled(detailSettled(source));
-  const { header: actionHeader, observesRecord, readDisplayed } = useDetailActionPage({ actions, entry, tabId, location, connection: readIn, selection, chosen }, evidence);
+  const { header: actionHeader, readDisplayed } = useDetailActionPage({ actions, entry, tabId, location, connection: readIn, selection, chosen }, evidence);
   useLayoutEffect(() => {
-    if (state.kind !== 'ready' || view === undefined) {
-      bind(null);
-      return;
-    }
-
-    const displayed = readDisplayed();
-    const revision = displayed !== undefined && deleteIdentity(displayed.reference) === key ? displayed.revision : undefined;
-    bind({
-      ready: !refreshing && (!observesRecord || revision !== undefined),
-      scope: chosen, key, revision, refresh,
-      verifySelection: observesRecord ? (targets) => {
-        const live = readDisplayed();
-        return live?.revision !== undefined && live.revision === revision &&
-          deleteIdentity(live.reference) === key && targets.length === 1 &&
-          targets[0].key === key && targets[0].expectedRevision === revision;
-      } : undefined,
-    });
-  }, [bind, evidence, state.kind, view, refreshing, chosen, key, refresh, observesRecord, readDisplayed]);
+    bind(state.kind === 'ready' && view !== undefined ? { scope: chosen, key, refresh, readDisplayed } : null);
+  }, [bind, evidence, state.kind, view, chosen, key, refresh, readDisplayed]);
   const ownCommands = useGuardedHeader(view?.commands, entry.id);
   const guardedCommands = useActionHeader(ownCommands, 'instance', actionHeader?.target, actionHeader?.capture ?? ABSENT.getSnapshot);
   const outlets = useOwnerOutlets({ ...host, source }, entries, headingOf(page.definition, route.params));

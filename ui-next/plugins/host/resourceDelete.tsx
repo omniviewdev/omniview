@@ -28,14 +28,21 @@ type SnapshotTarget = ResourceDeleteTargetV1 & {
 };
 type DeleteSelection = Pick<ListSelectionBatch<unknown>, 'rowKeys' | 'current' | 'watch' | 'clear'>;
 type AskPageResourceDelete = (targets: readonly ResourceDeleteTargetV1[] | undefined, selection?: DeleteSelection) => void;
-type PageEvidence = {
-  readonly ready: boolean;
-  readonly scope?: unknown;
-  readonly key?: string | undefined;
-  readonly revision?: string | undefined;
-  readonly verifySelection?: ((targets: readonly SnapshotTarget[], rowKeys: readonly string[] | undefined) => boolean) | undefined;
-  readonly refresh: () => Promise<void>;
+export type DisplayedDeleteTarget = {
+  readonly reference: ResourceReference;
+  readonly revision: string;
+  readonly witness: string;
 };
+
+type PageEvidence = {
+  readonly scope?: unknown;
+  readonly refresh: () => Promise<void>;
+} & ({
+  readonly key: string | undefined;
+  readonly readDisplayed: (pinned?: DisplayedDeleteTarget) => DisplayedDeleteTarget | undefined;
+} | {
+  readonly verifySelection: ((targets: readonly SnapshotTarget[], rowKeys: readonly string[] | undefined) => boolean) | undefined;
+});
 
 type DeleteOrigin = {
   readonly owner: Owner;
@@ -51,7 +58,7 @@ export type ResourceDeletes = {
   readonly subscribeReceipts: (listener: () => void) => () => void;
   readonly wasRequested: (owner: Owner, connection: string, key: string) => boolean;
   readonly ask: (origin: DeleteOrigin, input: readonly ResourceDeleteTargetV1[]) => void;
-  readonly unavailable: () => void;
+  readonly unavailable: (detail?: string) => void;
 };
 
 export function deleteIdentity({ address, incarnation }: ResourceReference): string {
@@ -372,8 +379,8 @@ export function createResourceDeletes(notices: NoticesStore, actions: DeleteActi
     },
     wasRequested,
     ask,
-    unavailable: () => {
-      refuse(UNAVAILABLE); 
+    unavailable: (detail = UNAVAILABLE) => {
+      refuse(detail);
     },
   };
 }
@@ -391,8 +398,8 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
       return;
     }
 
-    if (!evidence?.ready || previous === null || evidence.scope !== previous.scope ||
-        evidence.key !== previous.key || evidence.revision !== previous.revision) {
+    if (evidence === null || previous === null || evidence.scope !== previous.scope ||
+        'readDisplayed' in evidence || evidence.verifySelection === undefined) {
       notify();
     } else {
       // Selection and filter guards from sibling layout effects must see the same committed view.
@@ -418,6 +425,13 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
       return;
     }
 
+    const displayed = 'readDisplayed' in evidence ? evidence.readDisplayed() : undefined;
+    const key = nativeKey(displayed?.witness);
+    if ('readDisplayed' in evidence && (key === undefined || key !== evidence.key)) {
+      deletes.unavailable(UNPINNED);
+      return;
+    }
+
     const location = tabs.getSnapshot().tabs[tabId]?.location;
     const generation = getConnectionReadinessGeneration(entry.id, connection);
 
@@ -433,7 +447,7 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
     const current = () => stillBound() && place.current() && tabs.getSnapshot().tabs[tabId]?.location === location;
     const stillReady = (confirmed: readonly SnapshotTarget[]) => {
       const latest = held.current;
-      if (latest === null || !latest.ready || latest.scope !== evidence.scope || latest.key !== evidence.key) {
+      if (latest === null || latest.scope !== evidence.scope) {
         return false;
       }
 
@@ -441,12 +455,12 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
         return false;
       }
 
-      if (latest.verifySelection !== undefined) {
-        return latest.verifySelection(confirmed, selection?.rowKeys);
+      if ('readDisplayed' in latest) {
+        return displayed !== undefined && latest.key === key && confirmed.length === 1 &&
+          confirmed[0].key === key && confirmed[0].expectedRevision === displayed.revision && latest.readDisplayed(displayed) === displayed;
       }
 
-      return latest.key !== undefined && confirmed.length === 1 && confirmed[0].key === latest.key &&
-        ((evidence.revision === undefined && latest.revision === undefined) || latest.revision === confirmed[0].expectedRevision);
+      return displayed === undefined && latest.verifySelection?.(confirmed, selection?.rowKeys) === true;
     };
 
     deletes.ask({

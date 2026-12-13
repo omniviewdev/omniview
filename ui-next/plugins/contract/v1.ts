@@ -476,6 +476,10 @@ export type DetailPageViewV1 = {
   readonly resourceReference?: ResourceReference | undefined;
   /** The already displayed native record, only while it is current. Do not resolve or fetch it here. */
   readonly actionRecord?: (() => HostRecord | undefined) | undefined;
+  /** Read the displayed resource's exact Delete target and revision, or `undefined` when the read is no longer current. Do not fetch or discover actions. If `actionRecord` is also present, both must agree. */
+  readonly deleteTarget?: (() => ResourceDeleteTargetV1 | undefined) | undefined;
+  /** The accepted read generation of `deleteTarget` when the source has no live native root. Change only on a new readable acquisition, not on rerenders or while showing retained content. */
+  readonly deleteGeneration?: string | undefined;
   /** True while this visit owns a dirty in-memory draft. Keep reporting it across subtabs and read failures. Report false when the draft is discarded or clean. */
   readonly unsaved?: boolean | undefined;
 };
