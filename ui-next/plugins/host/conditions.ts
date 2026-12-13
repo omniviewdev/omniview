@@ -100,7 +100,7 @@ const NOT_CONFIRMED = 'Not confirmed';
  * process is lost, so it does not know that the alert is still true and says so, in a sentence that names the plugin, instead of hiding what may well be true or claiming it is. A task and a message are never a condition. The
  * row is about the connection when the window knows it and goes to it, else to the plugin; a record of the host's own work names no plugin and has no page.
  */
-export function alertConditions(records: readonly ActivityRecordLike[], resolve: SourceResolver): readonly Condition[] {
+export function alertConditions(records: readonly ActivityRecordLike[], resolve: SourceResolver, fixesOf?: (record: ActivityRecordLike) => Condition['fixes']): readonly Condition[] {
   const conditions: Condition[] = [];
   for (const record of records) {
     if (record.kind !== 'alert' || record.alert === undefined || record.alert.state === 'resolved') {
@@ -111,6 +111,7 @@ export function alertConditions(records: readonly ActivityRecordLike[], resolve:
     const plugin = resolve.plugin(pluginID);
     const { title, message } = record.presentation;
     const firing = record.alert.state === 'firing';
+    const fixes = firing ? fixesOf?.(record) : undefined;
     conditions.push({
       key: `alert:${record.id}`,
       severity: firing ? ALERT_SEVERITY[record.severity] : 'warning',
@@ -119,6 +120,7 @@ export function alertConditions(records: readonly ActivityRecordLike[], resolve:
       source: { id: plugin.id, name: plugin.name },
       target: pluginID === undefined || pluginID === '' || connectionID === undefined ? undefined : resolve.connection(pluginID, connectionID),
       subject: subjectOf(record.source, resolve),
+      ...(fixes === undefined ? {} : { fixes }),
     });
   }
 

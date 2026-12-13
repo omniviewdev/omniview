@@ -1,15 +1,16 @@
-import { DataView, IconButton, MissingValue, Status, tip, type DataTableColumn } from '@omniviewdev/kit';
+import { DataView, IconButton, MissingValue, Status, menuTrigger, tip, useMenu, type DataTableColumn, type MenuSource } from '@omniviewdev/kit';
 import { createContext, useContext, useSyncExternalStore, type ReactElement } from 'react';
 import { PanelEmpty } from '../PanelEmpty';
 import type { OpenSubject } from '../subject';
 import { TargetCell } from '../TargetCell';
+import { sameFixes } from './model';
 import styles from './Problems.module.css';
 import { PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
 import type { Condition, Problems } from './types';
 import { NO_PAGE, NO_TARGET, openLabel, PROBLEM_NOUNS, PROBLEMS_LABEL, ROLE_OF } from './words';
 
 // The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the conditions that are true now as one table, the Condition (a status of the severity, with the producer's own word), the Source (the plugin),
-// the Target (what it is about, with the connection's glyph where it is about one) and the button that opens the row's subject; while none is true, the panel's empty state. It reads the model through `useSyncExternalStore`, so it renders when the model said something changed
+// the Target (what it is about, with the connection's glyph where it is about one), and its commands: Open and any available fixes. While none is true, it shows the panel's empty state. It reads the model through `useSyncExternalStore`, so it renders when the model said something changed
 // and for nothing else, and the model keeps every row's object while it says the same, so a row renders only when its own condition did (the kit's table renders a row when its object changes).
 //
 // First slice (docs/ui-next/status/PT1.md): no Since column (no producer says when a plugin's or a connection's condition began), no filters, no toolbar and no inspector. Each is a later slice, and no control stands in for
@@ -17,6 +18,7 @@ import { NO_PAGE, NO_TARGET, openLabel, PROBLEM_NOUNS, PROBLEMS_LABEL, ROLE_OF }
 
 /** The open command of the window, which the buttons of the rows reach without the stable column list having to know it: the list is made once, and a cell is a function of its row alone. */
 const OpenContext = createContext<OpenSubject | null>(null);
+const FixMenuContext = createContext<string | null>(null);
 
 function useOpen(): OpenSubject {
   const open = useContext(OpenContext);
@@ -44,6 +46,36 @@ function OpenButton({ condition }: { readonly condition: Condition }) {
         }
       }}
     />
+  );
+}
+
+function ProblemCommands({ condition }: { readonly condition: Condition }) {
+  const menu = useContext(FixMenuContext);
+  const { fixes } = condition;
+  const fix = fixes?.[0];
+  if (fix === undefined) {
+    return <OpenButton condition={condition} />;
+  }
+
+  const more = `Fix ${condition.label}`;
+  return (
+    <div className={styles.actions}>
+      <OpenButton condition={condition} />
+      {fixes?.length === 1 ? (
+        <IconButton
+          icon="wrench"
+          label={fix.label}
+          variant="ghost"
+          tone={fix.destructive ? 'danger' : undefined}
+          size="row"
+          disabledReason={fix.disabledReason}
+          {...tip(fix.disabledReason ?? fix.label)}
+          onClick={fix.run}
+        />
+      ) : menu === null ? null : (
+        <IconButton icon="wrench" label={more} variant="ghost" size="row" data-ov-menu-label={more} {...tip(more)} {...menuTrigger(menu, condition.key)} />
+      )}
+    </div>
   );
 }
 
@@ -89,6 +121,11 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
   { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 48, cell: (row) => <OpenButton condition={row} /> },
 ];
 
+const FIX_COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
+  ...COLUMNS.slice(0, -1),
+  { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 72, cell: (row) => <ProblemCommands condition={row} /> },
+];
+
 const keyOf = (row: Condition): string => row.key;
 
 type ProblemsBodyProps = {
@@ -100,32 +137,64 @@ type ProblemsBodyProps = {
 
 export function ProblemsBody({ problems, open }: ProblemsBodyProps): ReactElement {
   const { rows } = useSyncExternalStore(problems.subscribe, problems.getSnapshot);
+  const fixMenu = useMenu((key): MenuSource | undefined => {
+    const readFixes = () => problems.getSnapshot().rows.find((row) => row.key === key)?.fixes;
+    const fixes = readFixes();
+    if (fixes === undefined || fixes.length < 2) {
+      return undefined;
+    }
+
+    return {
+      items: fixes.map((fix, index) => ({
+        id: String(index),
+        kind: 'action',
+        label: fix.label,
+        disabled: fix.disabledReason,
+        destructive: fix.destructive,
+        onSelect: fix.run,
+      })),
+      subscribe(update) {
+        // Only the fixes of this opening matter. Updates to other conditions don't close it.
+        const changed = () => {
+          if (!sameFixes(fixes, readFixes())) {
+            update(null);
+          }
+        };
+
+        const stop = problems.subscribe(changed);
+        changed();
+        return stop;
+      },
+    };
+  }, problems);
   if (rows.length === 0) {
     return <PanelEmpty icon={PROBLEMS_EMPTY_ICON} title={PROBLEMS_EMPTY.title} hint={PROBLEMS_EMPTY.hint} />;
   }
 
   return (
     <OpenContext value={open}>
-      <div className={styles.problems} data-shell-part="problemsBody">
-        <div className={styles.view}>
-          <DataView<Condition>
-            label={PROBLEMS_LABEL}
-            table={{
-              rows,
-              getRowKey: keyOf,
-              columns: COLUMNS,
-              lines: 1,
-              rowsAreImmutable: true,
-              onRowActivate: (row, event) => {
-                if (row.subject !== undefined) {
-                  open(row.subject, event);
-                }
-              },
-            }}
-            footer={{ shown: rows.length, total: { kind: 'exact', value: rows.length }, noun: PROBLEM_NOUNS.one, plural: PROBLEM_NOUNS.other }}
-          />
+      <FixMenuContext value={fixMenu}>
+        <div className={styles.problems} data-shell-part="problemsBody">
+          <div className={styles.view}>
+            <DataView<Condition>
+              label={PROBLEMS_LABEL}
+              table={{
+                rows,
+                getRowKey: keyOf,
+                columns: rows.some((row) => row.fixes?.length) ? FIX_COLUMNS : COLUMNS,
+                lines: 1,
+                rowsAreImmutable: true,
+                onRowActivate: (row, event) => {
+                  if (row.subject !== undefined) {
+                    open(row.subject, event);
+                  }
+                },
+              }}
+              footer={{ shown: rows.length, total: { kind: 'exact', value: rows.length }, noun: PROBLEM_NOUNS.one, plural: PROBLEM_NOUNS.other }}
+            />
+          </div>
         </div>
-      </div>
+      </FixMenuContext>
     </OpenContext>
   );
 }

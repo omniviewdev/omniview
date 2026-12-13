@@ -52,6 +52,8 @@ export type PageActionBinding = {
 
 export type WindowActionHost = {
   attach(): () => void;
+  /** Whether the window has current connection authority, also for an off-page alert. */
+  connectionReady(pluginID: string, connection: string): boolean;
   /** Stable identity of a live, foreground page visit. Reading it never acquires data. */
   visit(place: ActionPagePlace): Record<string, unknown> | undefined;
   binding(slot: Record<string, unknown>, scope: PageScope): PageActionBinding | undefined;
@@ -308,6 +310,7 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
 
     lease.release();
     runtime.store.invalidate(lease.owner.id, lease.target.route.connection);
+    changed();
   }
 
   function syncCatalogs() {
@@ -356,9 +359,12 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
     }
 
     for (const [key, { owner, connection }] of wanted) {
-      if (!connectionLeases.has(key)) {
-        connectionLeases.set(key, retain(owner, connection));
+      if (connectionLeases.has(key)) {
+        continue;
       }
+
+      connectionLeases.set(key, retain(owner, connection));
+      changed();
     }
 
     syncForeground();
@@ -543,6 +549,16 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
       }
 
       return true;
+    },
+    connectionReady(pluginID, connection) {
+      if (!attached || eventsDown || waitingForConnections) {
+        return false;
+      }
+
+      const key = connectionKey(pluginID, connection);
+      const lease = connectionLeases.get(key);
+      return lease !== undefined && !blocked.has(key) &&
+        sameCatalogOwner(plugins.getSnapshot().find(entry => entry.id === pluginID), lease.owner);
     },
     visit: livePage,
     binding,

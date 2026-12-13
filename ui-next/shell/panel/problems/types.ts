@@ -21,6 +21,13 @@ export type Condition = {
   readonly target: string | undefined;
   /** Where the row goes (`../subject`), or `undefined` when the condition has no page of its own. */
   readonly subject: Subject | undefined;
+  /** Catalog commands offered for this condition. They never replace Open. */
+  readonly fixes?: ReadonlyArray<{
+    readonly label: string;
+    readonly disabledReason?: string | undefined;
+    readonly destructive?: boolean | undefined;
+    readonly run: () => void;
+  }>;
 };
 
 /** How many conditions of each severity are listed. */

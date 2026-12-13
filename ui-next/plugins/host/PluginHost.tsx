@@ -116,7 +116,7 @@ import { contextResolver } from './tabContext';
 import { createResourceDeletes, deleteIdentity, listDeleteActions, listRowWitness, matchesDeleteSelection, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
 import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './terminalExtensionMenu';
 import { TerminalMenuContent } from './TerminalMenuContent';
-import { attachPanelTools, badgesOf, cancelFailed, resolverOf, subjectOpener } from './panelTools';
+import { attachPanelTools, badgesOf, cancelFailed, createProblemActionOwners, resolverOf, subjectOpener, type ProblemActionOwners } from './panelTools';
 import { openExternal } from './openExternal';
 import { portNamesOf } from './portNames';
 import { windowActivation, type PortForwardNetwork, type PortForwarding } from './portForward';
@@ -306,6 +306,7 @@ type Host = {
   readonly actions: WindowActionHost;
   /** The Problems and Operations tools of the bottom panel: their models, fed by what the window already holds (`panelTools.ts`), the badges their tabs carry, and the answer to "what is this plugin or connection called". */
   readonly problems: Problems;
+  readonly problemActionOwners: ProblemActionOwners;
   readonly operations: Operations;
   readonly toolBadges: ToolBadges;
   readonly feed: ActivityFeed;
@@ -797,6 +798,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     deletes: createResourceDeletes(notices.store, actions),
     actions,
     problems,
+    problemActionOwners: createProblemActionOwners(),
     operations,
     toolBadges: badgesOf(problems, operations),
     feed,
@@ -2639,7 +2641,10 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     };
   }, [windows, host]);
   // What the two tools list is read from the producers the window already holds, and kept true by their events for as long as the window is on screen (`panelTools.ts`).
-  useEffect(() => attachPanelTools({ plugins, connections: host.connections?.store, feed: host.feed, problems: host.problems, operations: host.operations, resolve: host.resolve, extensions: authority ?? undefined, devtools }), [plugins, host, authority, devtools]);
+  useEffect(() => attachPanelTools({
+    plugins, connections: host.connections?.store, feed: host.feed, problems: host.problems, operations: host.operations,
+    resolve: host.resolve, extensions: authority ?? undefined, devtools, actions: host.actions, problemActionOwners: host.problemActionOwners,
+  }), [plugins, host, authority, devtools]);
   // The overlay's chord, from anywhere in the window but over a modal: what it comes to is said to the window's live region.
   const slotGuards = useMemo(() => ({ blocked: () => host.palette.store.getSnapshot().open || host.terminals.modal.open() || host.settings.getSnapshot().open, say: host.notices.announcer.polite.announce }), [host]);
   useSlotsChord(host.slots, slotGuards);

@@ -52,6 +52,22 @@ function sameSubject(a: Subject | undefined, b: Subject | undefined): boolean {
   return b.kind === 'connection' && a.plugin === b.plugin && a.connection === b.connection;
 }
 
+export function sameFixes(a: Condition['fixes'], b: Condition['fixes']): boolean {
+  if (a === b) {
+    return true;
+  }
+
+  if (a === undefined || a.length !== b?.length) {
+    return false;
+  }
+
+  return a.every((fix, index) => {
+    const other = b[index];
+    return fix.label === other.label && fix.disabledReason === other.disabledReason &&
+      fix.destructive === other.destructive && fix.run === other.run;
+  });
+}
+
 /** Equal in every member, nested ones by value: what a producer builds anew each time is the condition it built before. */
 function same(a: Condition, b: Condition): boolean {
   return (
@@ -63,6 +79,7 @@ function same(a: Condition, b: Condition): boolean {
       a.source.id === b.source.id &&
       a.source.name === b.source.name &&
       a.target === b.target &&
+      sameFixes(a.fixes, b.fixes) &&
       sameSubject(a.subject, b.subject))
   );
 }

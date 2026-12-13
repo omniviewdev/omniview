@@ -1,11 +1,15 @@
 import { dispositionOf, type Contributions, type TabsStore } from '../../shell';
 import type { NoticesStore } from '../../shell/core/notices';
-import type { ActivityFeed, SourceResolver } from '../../shell/panel/activity';
+import type { ActivityFeed, ActivityRecordLike, SourceResolver } from '../../shell/panel/activity';
 import { HOST_SOURCE } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
 import type { OpenSubject, Subject } from '../../shell/panel/subject';
 import { OPERATIONS_TOOL_ID, type CancelFailure, type Operations } from '../../shell/panel/operations';
-import { PROBLEMS_TOOL_ID, type Problems } from '../../shell/panel/problems';
+import { PROBLEMS_TOOL_ID, type Condition, type Problems } from '../../shell/panel/problems';
+import type { WindowActionHost } from './actions/host';
+import { problemProposal, projectProblemFixes, sameProblemProposal, type ProblemProposal } from './actions/project/problems';
+import { triggerAction } from './actions/run';
+import type { ActionItemV1 } from './actions/types';
 import { activityConditions, alertConditions, connectionConditions, devPluginConditions, extensionConditions, pluginConditions } from './conditions';
 import type { ConnectionActions, ConnectionsStore, HostConnection } from './connections';
 import { HOME_PAGE, type PluginSource } from './contributions';
@@ -93,17 +97,250 @@ export type PanelToolsDeps = {
   readonly extensions?: Pick<ExtensionAuthority, 'refusals' | 'sourceName' | 'subscribeCatalogue' | 'diagnostics'> | undefined;
   /** Absent: the window has no development service, and no linked plugin is ever a problem. */
   readonly devtools?: { readonly getSnapshot: () => DevPluginsSnapshot; readonly subscribe: (listener: () => void) => () => void } | undefined;
+  /** The one action host of this window. */
+  readonly actions?: Pick<WindowActionHost, 'store' | 'runner' | 'connectionReady' | 'subscribe'> | undefined;
+  readonly problemActionOwners?: ProblemActionOwners | undefined;
   readonly feed: ActivityFeed;
   readonly problems: Problems;
   readonly operations: Operations;
   readonly resolve: SourceResolver;
 };
 
-/**
- * Keeps both tools true for as long as the window is on screen: reads every producer once, and again when it says it changed. Answers the function that stops it (nothing is followed afterwards). It costs
- * three subscriptions, two more when the window has extensions, and the Operations model's own, and no timer.
- */
-export function attachPanelTools({ plugins, connections, feed, problems, operations, resolve, extensions, devtools }: PanelToolsDeps): () => void {
+type Sighting = {
+  readonly occurrences: number;
+  /** Unbound before the first ready UI load, null once a bound load ends. */
+  readonly load: symbol | undefined | null;
+};
+
+export type ProblemActionOwners = {
+  readonly sightings: Map<string, Sighting>;
+  readonly loadOf: (entry: PluginEntry | undefined) => symbol | undefined;
+};
+
+/** Preserve scalar load evidence across reattachments without keeping unloaded contributions alive. */
+export function createProblemActionOwners(): ProblemActionOwners {
+  const loads = new WeakMap<Record<string, unknown>, { readonly generation: string | undefined; readonly token: symbol }>();
+  return {
+    sightings: new Map(),
+    loadOf: (entry) => {
+      if (entry?.phase !== 'ready') {
+        return undefined;
+      }
+
+      let load = loads.get(entry.contribution);
+      if (load === undefined || load.generation !== entry.generation) {
+        load = { generation: entry.generation, token: Symbol() };
+        loads.set(entry.contribution, load);
+      }
+
+      return load.token;
+    },
+  };
+}
+
+type Fixes = NonNullable<Condition['fixes']>;
+type LiveProposal = {
+  readonly occurrences: number;
+  readonly proposal: ProblemProposal;
+  readonly load: symbol;
+  readonly disabledReason: string | undefined;
+  catalog?: { version: number; items: readonly ActionItemV1[]; fixes: Fixes | undefined };
+};
+type ProblemActionDeps = Pick<PanelToolsDeps, 'plugins' | 'feed'>;
+
+const STALE_ALERT = 'This alert is no longer confirmed by the current plugin.';
+const UNOBSERVED_ALERT = 'Activity is unavailable.';
+const UNOBSERVED_ROUTE = 'The alert’s connection is not ready.';
+const UNKNOWN_INSTANCE = 'This alert does not identify the current resource instance.';
+
+function problemActions({ store, runner, connectionReady }: NonNullable<PanelToolsDeps['actions']>, { plugins, feed }: ProblemActionDeps, { sightings, loadOf }: ProblemActionOwners) {
+  let live: ReadonlyMap<string, LiveProposal> | undefined;
+  const releases = new Map<string, () => void>();
+  const parsed = new WeakMap<ActivityRecordLike, ProblemProposal | null>();
+  const running = new Set<() => void>();
+
+  const ownerOf = (id: string) => plugins.getSnapshot().find((entry) => entry.id === id);
+
+  function sync(records: readonly ActivityRecordLike[]): void {
+    let next: Map<string, LiveProposal> | undefined;
+    let needed: Set<string> | undefined;
+    const observable = feed.getError() === undefined;
+    const seen = observable && sightings.size > 0 ? new Set<string>() : undefined;
+    for (const record of records) {
+      if (record.kind !== 'alert' || record.alert === undefined) {
+        continue;
+      }
+
+      if (seen !== undefined && sightings.has(record.id)) {
+        seen.add(record.id);
+      }
+
+      if (!record.presentation.actions?.length) {
+        continue;
+      }
+
+      let proposal = parsed.get(record);
+      if (proposal === undefined) {
+        proposal = problemProposal(record) ?? null;
+        parsed.set(record, proposal);
+      }
+
+      if (proposal === null) {
+        continue;
+      }
+
+      const { target: { pluginID, route, reference } } = proposal;
+      const { occurrences } = record.alert;
+      const load = loadOf(ownerOf(pluginID));
+      let sighting = sightings.get(record.id);
+      // The activity service supplies proposals only while their native reporter is live.
+      // Bind those proposals to the first ready UI load, including when the feed arrives before inventory.
+      if (observable && (sighting === undefined || sighting.occurrences < occurrences ||
+          (sighting.occurrences === occurrences && sighting.load === undefined && load !== undefined))) {
+        sighting = { occurrences, load };
+        sightings.set(record.id, sighting);
+        seen?.add(record.id);
+      } else if (sighting?.occurrences === occurrences && typeof sighting.load === 'symbol' && sighting.load !== load) {
+        // Seeing the bound load end is irreversible for this occurrence.
+        sighting = { occurrences, load: null };
+        sightings.set(record.id, sighting);
+      }
+
+      if (load === undefined) {
+        continue;
+      }
+
+      // Use the action host's live route (including event transport readiness), not a cached
+      // connected state. Drop the type lease across gaps so recovery starts a fresh catalog read.
+      const routeReady = connectionReady(pluginID, route.connection);
+      if (routeReady) {
+        const key = JSON.stringify([pluginID, route.connection, reference.address.type]);
+        needed ??= new Set();
+        needed.add(key);
+        if (!releases.has(key)) {
+          releases.set(key, store.retain(proposal.target));
+        }
+      }
+
+      const proposer = sighting?.occurrences === occurrences ? sighting.load : undefined;
+      const reason = !observable ? UNOBSERVED_ALERT : proposer !== load ? STALE_ALERT :
+        !routeReady ? UNOBSERVED_ROUTE : reference.incarnation === undefined ? UNKNOWN_INSTANCE : undefined;
+      const previous = live?.get(record.id);
+      next ??= new Map();
+      next.set(record.id, previous?.occurrences === occurrences && previous.load === load &&
+        previous.disabledReason === reason && (previous.proposal === proposal || sameProblemProposal(previous.proposal, proposal))
+        ? previous : { occurrences, proposal, load, disabledReason: reason });
+    }
+
+    live = next;
+    if (seen !== undefined) {
+      for (const id of sightings.keys()) {
+        if (!seen.has(id)) {
+          sightings.delete(id);
+        }
+      }
+    }
+
+    for (const [key, release] of releases) {
+      if (needed?.has(key)) {
+        continue;
+      }
+
+      releases.delete(key);
+      release();
+    }
+
+    for (const changed of running) {
+      changed();
+    }
+  }
+
+  function fixesOf(record: ActivityRecordLike): Fixes | undefined {
+    const { id } = record;
+    const held = live?.get(id);
+    if (held === undefined) {
+      return undefined;
+    }
+
+    const version = store.snapshot();
+    const previous = held.catalog;
+    if (previous?.version === version) {
+      return previous.fixes;
+    }
+
+    const items = projectProblemFixes(held.proposal, store.items(held.proposal.target));
+    if (previous?.items.length === items.length && previous.items.every((item, index) =>
+      item.descriptor === items[index].descriptor && store.current(item))) {
+      previous.version = version;
+      return previous.fixes;
+    }
+
+    const fixes = items.length === 0 ? undefined : items.map((item) => {
+      const disabledReason = held.disabledReason ?? item.disabledReason;
+      const current = (): boolean => {
+        if (disabledReason !== undefined || live?.get(id) !== held ||
+            feed.getError() !== undefined || !store.current(item)) {
+          return false;
+        }
+
+        const { pluginID, route } = held.proposal.target;
+        if (loadOf(ownerOf(pluginID)) !== held.load || !connectionReady(pluginID, route.connection)) {
+          return false;
+        }
+
+        const record = feed.getSnapshot().find((entry) => entry.id === id);
+        const proposal = record?.alert?.occurrences === held.occurrences ? problemProposal(record) : undefined;
+        return proposal !== undefined && sameProblemProposal(held.proposal, proposal);
+      };
+
+      return {
+        label: item.descriptor.label,
+        disabledReason,
+        destructive: item.descriptor.effect === 'destructive',
+        run: () => {
+          if (!current()) {
+            return;
+          }
+
+          triggerAction(runner, item, {
+            current,
+            watch: (changed) => {
+              running.add(changed);
+              return () => {
+                running.delete(changed); 
+              };
+            },
+          });
+        },
+      };
+    });
+    held.catalog = { version, items, fixes };
+    return fixes;
+  }
+
+  return {
+    sync,
+    fixesOf,
+    stop: () => {
+      live = undefined;
+      for (const changed of running) {
+        changed();
+      }
+
+      running.clear();
+      for (const release of releases.values()) {
+        release();
+      }
+
+      releases.clear();
+    },
+  };
+}
+
+/** Keeps both tools current from their window's producers without polling. Detaching releases all retained catalogs. */
+export function attachPanelTools({ plugins, connections, feed, problems, operations, resolve, extensions, devtools, actions, problemActionOwners = createProblemActionOwners() }: PanelToolsDeps): () => void {
+  const fixes = actions === undefined ? undefined : problemActions(actions, { plugins, feed }, problemActionOwners);
+  let syncingAlerts = false;
   const syncPlugins = (): void => {
     problems.set('plugins', pluginConditions(plugins.getSnapshot()));
   };
@@ -118,7 +355,19 @@ export function attachPanelTools({ plugins, connections, feed, problems, operati
   };
 
   const syncAlerts = (): void => {
-    problems.set('alerts', alertConditions(feed.getSnapshot(), resolve));
+    // Releasing a catalog can synchronously notify the action host. Publish the completed reconciliation once.
+    if (syncingAlerts) {
+      return;
+    }
+
+    syncingAlerts = true;
+    try {
+      const records = feed.getSnapshot();
+      fixes?.sync(records);
+      problems.set('alerts', alertConditions(records, resolve, fixes?.fixesOf));
+    } finally {
+      syncingAlerts = false;
+    }
   };
 
   // The feed says the service could not be observed with a sentence: the one condition of the host that says so is true for as long as the sentence is there.
@@ -160,6 +409,7 @@ export function attachPanelTools({ plugins, connections, feed, problems, operati
     extensions?.subscribeCatalogue(syncExtensions),
     extensions?.diagnostics.subscribe(syncExtensions),
     devtools?.subscribe(syncDevPlugins),
+    actions?.subscribe(syncAlerts),
     feed.subscribe(() => {
       syncAlerts();
       syncActivity();
@@ -170,6 +420,8 @@ export function attachPanelTools({ plugins, connections, feed, problems, operati
     for (const stop of stops) {
       stop?.();
     }
+
+    fixes?.stop();
   };
 }
 
