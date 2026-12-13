@@ -117,11 +117,12 @@ export function PaletteSurface() {
     field.focus({ preventScroll: true });
     field.setSelectionRange(field.value.length, field.value.length);
     return () => {
+      const { reusedTab } = store.getSnapshot();
       queueMicrotask(() => {
-        restoreFocus(remembered);
+        restoreFocus(remembered, reusedTab);
       });
     };
-  }, []);
+  }, [store]);
 
   // After every draw: a control that held the focus and left with its markup (the `+N` link, a Retry that was answered) gives the keyboard back to the input, and a row the keyboard moved to is
   // brought into view. A focus that is on the document's own body is lost; one in the browser's own chrome is not (the document keeps its active element there).

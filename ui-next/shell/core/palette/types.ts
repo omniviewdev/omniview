@@ -363,6 +363,8 @@ export type PersistedPalette = { readonly version: typeof PALETTE_VERSION; reado
 export type PaletteState = {
   readonly version: typeof PALETTE_VERSION;
   readonly open: boolean;
+  /** The palette closed after choosing an already open tab without changing its page. Background opens do not count. */
+  readonly reusedTab: boolean;
   /** The labels of an isolated host picker, absent for ordinary search. */
   readonly picker?: Pick<PalettePicker, 'title' | 'placeholder'> | undefined;
   /** What the input shows. A typed prefix is consumed: it is in `kind`. */

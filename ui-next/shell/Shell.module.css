@@ -75,4 +75,9 @@
   .island:focus-visible {
     outline: 0;
   }
+
+  /* A palette arrival keeps the focused panel's position in the tab order. Only that focus is quiet. */
+  .island [role='tabpanel'][data-shell-arrival-focus]:focus-visible {
+    outline: 0;
+  }
 }
