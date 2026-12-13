@@ -6,7 +6,8 @@
 // rule it names taken out (docs/ui-next/status/N24-D1.md).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -417,11 +418,85 @@ test('N31: a group that comes after another in a merged job runs whatever happen
   assert.ok(jobOf('pr-checks.yml', 'go-checks')['timeout-minutes'] >= 20 && jobOf('pr-checks.yml', 'ui-build')['timeout-minutes'] >= 20, 'a merged job is the sum of the jobs it replaced');
 });
 
-test('N34: a pull request runs PR Checks and nothing of the nightly workflow: no e2e, no Linux build, no Windows tests, no release contracts, and the nightly workflow is not triggered by a pull request', () => {
+test('N34: a pull request runs PR Checks and nothing of the nightly workflow, including the action performance comparison', () => {
   assert.deepEqual(Object.keys(workflow['pr.yml'].on).sort(), ['schedule', 'workflow_dispatch']);
   assert.deepEqual(Object.keys(workflow['pr-checks.yml'].on), ['pull_request']);
-  assert.deepEqual(Object.keys(workflow['pr.yml'].jobs), ['windows-connection-profiles', 'release-contracts', 'cache-primer-go', 'cache-primer-ui', 'e2e-application', 'e2e-tests', 'build-artifacts']);
+  assert.deepEqual(Object.keys(workflow['pr.yml'].jobs), ['windows-connection-profiles', 'release-contracts', 'cache-primer-go', 'cache-primer-ui', 'e2e-application', 'e2e-tests', 'build-artifacts', 'action-performance']);
   assert.equal(Object.hasOwn(workflow['pr.yml'].jobs, 'build-artifacts-windows'), false);
   assert.equal(Object.keys(workflow['pr-checks.yml'].jobs).length, 8, 'the most a pull request runs: the classifier, the guard, Go (build and tests, lint), the corpus, the UI (build, tests) and the gate');
   assert.equal(workflow['pr.yml'].concurrency['cancel-in-progress'], false);
+});
+
+test('the nightly comparison rejects input drift in either sampled snapshot', () => {
+  const step = stepsOf('pr.yml', 'action-performance').find(({ name }) => name === 'Verify the sampled source snapshots');
+  const directory = mkdtempSync(path.join(tmpdir(), 'action-snapshots-'));
+  roots.push(directory);
+  const results = path.join(directory, 'evidence');
+  const files = [];
+  for (const [variant, input] of [['baseline', 'host/pnpm-lock.yaml'], ['candidate', 'sdk/go.sum']]) {
+    const file = path.join(directory, 'action-sources', variant, input);
+    const content = `locked ${variant} dependencies\n`;
+    const hash = createHash('sha256').update(content).digest('hex');
+    mkdirSync(path.dirname(file), { recursive: true });
+    mkdirSync(path.join(results, variant), { recursive: true });
+    writeFileSync(file, content);
+    writeFileSync(path.join(results, variant, 'snapshot.sha256'), `${hash}  ${input}\n`);
+    files.push({ file, input, content });
+  }
+
+  const verify = () => runStep(step, { GITHUB_WORKSPACE: directory, ACTION_RESULTS: results });
+  const intact = verify();
+  assert.equal(intact.status, 0, intact.output);
+  for (const { file, input, content } of files) {
+    writeFileSync(file, `${content}added during hydration or sampling\n`);
+    const drift = verify();
+    assert.ok(drift.status > 0, drift.output);
+    assert.ok(drift.output.includes(`${input}: FAILED`), drift.output);
+    writeFileSync(file, content);
+  }
+});
+
+test('nightly UI timings fail closed when a passing Vitest run omitted a probe or left it incomplete', () => {
+  const step = stepsOf('pr.yml', 'action-performance').find(({ name }) => name === 'Require the recorded UI timing probes');
+  const directory = mkdtempSync(path.join(tmpdir(), 'action-ui-timings-'));
+  roots.push(directory);
+  const opening = { ms: 3, popups: 1 };
+  const menu = { firstOpen: opening, laterOpens: Array(99).fill(opening), warmP95Ms: 3 };
+  const projection = { samplesMs: Array(100).fill(1), p95Ms: 1 };
+  const records = [
+    { scenario: 'warm-row-menu-projection', ...projection },
+    { scenario: 'warm-header-menu-projection', ...projection },
+    {
+      scenario: 'jsdom-host-page-menus',
+      fixture: { rows: 1000 },
+      menus: menu,
+      headerMenus: menu,
+      progress: { updates: 100, elapsedMs: 24 },
+    },
+    {
+      scenario: 'palette-local-store',
+      candidates: { commands: 5000, goto: 3000, settings: 2000 },
+      queries: Array(3).fill({ samplesMs: Array(30).fill(5) }),
+    },
+  ];
+  const verdict = (samples, status = 'passed') => {
+    const title = 'answers keystrokes within budget with 10,000 local candidates including 2,000 host actions';
+    writeFileSync(path.join(directory, 'ui-report.json'), JSON.stringify({ testResults: [{ assertionResults: [{ title, status }] }] }));
+    writeFileSync(path.join(directory, 'ui-timing.log'), samples.map((record) => `ACTION_BASELINE ${JSON.stringify(record)}\n`).join(''));
+    return runStep(step, { ACTION_RESULTS: directory });
+  };
+
+  const complete = verdict(records);
+  assert.equal(complete.status, 0, complete.output);
+  for (const omitted of records) {
+    const result = verdict(records.filter((record) => record !== omitted));
+    assert.ok(result.status > 0, result.output);
+    assert.ok(result.output.includes(`expected one timing record for ${omitted.scenario}`), result.output);
+  }
+  const missingHeaderOpens = verdict(records.map((record) => record.menus ? { ...record, headerMenus: undefined } : record));
+  assert.ok(missingHeaderOpens.status > 0, missingHeaderOpens.output);
+  assert.ok(missingHeaderOpens.output.includes('incomplete timing samples for jsdom-host-page-menus'), missingHeaderOpens.output);
+  const skippedBudget = verdict(records, 'pending');
+  assert.ok(skippedBudget.status > 0, skippedBudget.output);
+  assert.ok(skippedBudget.output.includes('action-inclusive palette budget test did not pass'), skippedBudget.output);
 });

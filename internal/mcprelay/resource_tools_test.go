@@ -593,6 +593,53 @@ func TestTaggedD4ProjectionAndDispatchPreserveNestedAssertions(t *testing.T) {
 	require.Equal(t, "9007199254740993", size.Uint)
 }
 
+func TestProjectedActionSchemasAreIndependent(t *testing.T) {
+	ctrl, source := generatedController(t)
+	source.actions = true
+	schema := closedFixtureSchema(map[string]sdkaction.SchemaProperty{
+		"reason": {Type: sdkaction.SchemaString, Enum: []string{"planned", "urgent"}},
+	}, "reason")
+	for _, id := range []string{"inspect", "check"} {
+		source.actionDescriptors = append(source.actionDescriptors, sdkaction.Descriptor{
+			ID: id, Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead, ParamsSchema: schema,
+		})
+	}
+	findAction := func(tools []ToolInfo, route, action string) ToolInfo {
+		t.Helper()
+		for _, tool := range tools {
+			if tool.Resource.Route.Connection == route && tool.Resource.Action == action {
+				return tool
+			}
+		}
+		t.Fatalf("missing action %s on %s", action, route)
+		return ToolInfo{}
+	}
+	catalog := generatedTools(t, ctrl)
+	first := findAction(catalog, "route-a", "inspect")
+	sibling := findAction(catalog, "route-a", "check")
+	otherRoute := findAction(catalog, "route-b", "inspect")
+	want := mustJSON(t, first.InputSchema)
+	wantOtherRoute := mustJSON(t, otherRoute.InputSchema)
+
+	first.InputSchema["additionalProperties"] = true
+	referenceRequired, ok := schemaAt(t, first.InputSchema, "properties", "reference", "required").([]string)
+	require.True(t, ok)
+	referenceRequired[0] = "changed"
+	inputRequired, ok := schemaAt(t, first.InputSchema, "properties", "input", "properties", "value", "required").([]string)
+	require.True(t, ok)
+	inputRequired[0] = "changed"
+	edited := mustJSON(t, first.InputSchema)
+	require.NotEqual(t, want, edited)
+	require.Equal(t, []string{"reason"}, first.Resource.ActionDescriptor.ParamsSchema.Required)
+
+	first.Resource.ActionDescriptor.ParamsSchema.Properties["reason"].Enum[0] = "changed"
+	require.Equal(t, edited, mustJSON(t, first.InputSchema))
+	require.Equal(t, want, mustJSON(t, sibling.InputSchema))
+	require.Equal(t, wantOtherRoute, mustJSON(t, otherRoute.InputSchema))
+	next := findAction(generatedTools(t, ctrl), "route-a", "inspect")
+	require.Equal(t, want, mustJSON(t, next.InputSchema))
+}
+
 func TestRetainedResourceActionRejectsDescriptorABA(t *testing.T) {
 	ctrl, source := generatedController(t)
 	source.actions = true

@@ -60,3 +60,17 @@ A streaming handler can report affected identities through the SDK's negotiated 
 Report receipts as `action.EventAffected` with an `AffectedFrame` and no other payload. Start at sequence 1 and advance by one per frame. Each data frame carries up to 256 distinct identities and at most 64 KiB of encoded JSON. Send an empty final frame as a watermark before the terminal event. No frames make no coverage claim. A missing watermark after data, stale or rejected evidence, or an unknown outcome can leave **Incomplete evidence**. The host keeps receipts already admitted even if the run later fails, is cancelled, or becomes unknown. See [how to migrate a stream producer](MIGRATING.md#report-affected-resources-from-streams).
 
 Resource history rechecks access before a read and returns only links to the queried incarnation. It does not invent resource identities for non-resource actions. It keeps action and descriptor identifiers and a keyed digest of allowlisted, non-secret parameters, not raw inputs, results, or credentials. Recording respects the **Resource history** switch, connection and kind selection, Clear, retention, and storage pressure. The defaults are 365 days and 2 GiB, not a promise to keep every run that long. Activity and security audit remain independent of the history provider. A local recording failure does not change the native outcome and must not cause another dispatch.
+
+## Check action performance
+
+Pull request unit tests guard RPC, render, and persistence counts. **Nightly validation** runs the elapsed-time gate, including warm row and header menus, visible activity progress, and the 10,000-candidate palette. To run just this gate on a pushed branch, select **Run only the action performance gate** in the workflow's **Run workflow** form, or run:
+
+```sh
+gh workflow run pr.yml --ref <branch> -f action_benchmarks_only=true
+```
+
+Download the `action-performance` artifact for the raw Go samples, source and fixture manifests, comparison, and UI timings. The job builds both snapshots on the same Ubuntu runner and never reuses timings from past runs.
+
+A package gets five fresh measurements for each snapshot when its compiled benchmark executable or benchmark inputs differ. If the executables are byte-for-byte identical and the arguments and fixture inputs match, the job measures the package once and uses that same set in both reports. `candidate/manifest.txt` identifies those shared measurements and records the executable digest; they are not independent samples. The absolute catalog and RBAC latency probes still run on both snapshots.
+
+Refresh the baseline only after reviewing a known-good run. Update `BASELINE_HOST_SHA`, `BASELINE_KUBERNETES_SHA`, and `BASELINE_SDK_VERSION` together in [the nightly workflow](../../.github/workflows/pr.yml) to the full commits and SDK release recorded for that run. Rerun the action gate against the new baseline before merging the pin changes.

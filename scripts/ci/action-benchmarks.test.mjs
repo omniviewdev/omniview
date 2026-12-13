@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -8,106 +8,256 @@ import { fileURLToPath } from 'node:url';
 
 const checkout = fileURLToPath(new URL('../../', import.meta.url));
 const runner = fileURLToPath(new URL('./action-benchmarks.sh', import.meta.url));
+const comparator = fileURLToPath(new URL('./action-budgets.mjs', import.meta.url));
+const variants = ['baseline', 'candidate'];
 
-// Go can return success for a skipped export or without all benchmark samples.
-// Use synthetic stdout so these checks need neither external worktrees nor Go.
+// Emit an actual executable when Go is asked to compile a package. Its bytes
+// and execution trace let the tests distinguish compile, measure and reuse.
 const fakeGo = `#!/usr/bin/env bash
 set -euo pipefail
+variant=baseline
+if [[ $PWD == "$CANDIDATE_ROOT/"* ]]; then variant=candidate; fi
 case "$*" in
   version)
-    printf 'go version test-toolchain linux/amd64\n'
+    printf 'go version test-toolchain linux/arm64\\n'
     ;;
   *TestActionBaselineKubernetesCatalogFixture*)
+    printf '%s catalog export\\n' "$variant" >> "$PROBE_LOG"
     if [[ $SCENARIO != skip-export ]]; then
-      printf '{"catalog":"fresh fixture"}\n' > "$OMNIVIEW_ACTION_BASELINE_CATALOG_OUT"
+      catalog='fresh fixture'
+      if [[ $SCENARIO == changed-catalog && $variant == candidate ]]; then catalog='changed fixture'; fi
+      printf '{"catalog":"%s"}\\n' "$catalog" > "$OMNIVIEW_ACTION_BASELINE_CATALOG_OUT"
     fi
     ;;
   *TestActionBaselineKubernetesRBACPages*)
+    printf '%s RBAC export\\n' "$variant" >> "$PROBE_LOG"
     if [[ $SCENARIO != skip-rbac-export ]]; then
-      printf '{"pages":"fresh fixture"}\n' > "$OMNIVIEW_ACTION_RBAC_PAGES_OUT"
+      printf '{"pages":"fresh fixture"}\\n' > "$OMNIVIEW_ACTION_RBAC_PAGES_OUT"
     fi
     ;;
-  *' -bench '*)
-    # These scenarios exercise the Kubernetes report gate, not later packages.
-    [[ $2 == ./pkg/plugin/resource ]] || exit 99
-    cat -- "$KUBERNETES_STDOUT"
+  *TestActionBaselineColdCatalogP95*)
+    printf '%s cold catalog\\n' "$variant" >> "$PROBE_LOG"
+    grep -q 'fixture' "$OMNIVIEW_ACTION_BASELINE_CATALOG"
+    if [[ $SCENARIO == failed-probe && $variant == baseline ]]; then
+      printf 'seeded cold catalog p95 failure\\n'
+      exit 1
+    fi
+    printf '%s\\n' '--- PASS: TestActionBaselineColdCatalogP95 (0.00s)'
+    ;;
+  *TestActionBaselineWarmPageP95*)
+    printf '%s warm RBAC\\n' "$variant" >> "$PROBE_LOG"
+    grep -q 'fixture' "$OMNIVIEW_ACTION_RBAC_PAGES"
+    printf '%s\\n' '--- PASS: TestActionBaselineWarmPageP95 (0.00s)'
+    ;;
+  'test -c -trimpath -buildvcs=false -o '*)
+    [[ $# == 7 ]]
+    package=\${7#./}
+    report="$REPORTS/$package/benchmark.txt"
+    if [[ $variant == candidate && -s $REPORTS/$package/candidate.txt ]]; then
+      report="$REPORTS/$package/candidate.txt"
+    fi
+    [[ -s $report ]]
+    {
+      printf '%s\\n' '#!/usr/bin/env bash' 'set -euo pipefail'
+      printf 'package=%q\\nreport=%q\\nrun_log=%q\\nfixture_log=%q\\n' "$package" "$report" "$RUN_LOG" "$FIXTURE_LOG"
+      cat <<'TEST_PROGRAM'
+arguments=" $* "
+[[ "$arguments" == *' -test.count=5 '* && "$arguments" == *' -test.benchtime=500ms '* &&
+   "$arguments" == *' -test.cpu=2 '* && "$arguments" == *' -test.run=^$ '* &&
+   "$arguments" == *' -test.short '* && "$arguments" == *' -test.benchmem '* ]]
+selection=
+for arg; do
+  if [[ $arg == -test.bench=* ]]; then selection=\${arg#*=}; fi
+done
+[[ -n $selection ]]
+printf '%s %s\\n' "$package" "\${report##*/}" >> "$run_log"
+if [[ $package == backend/pkg/plugin/resource ]]; then
+  cat -- "$OMNIVIEW_ACTION_BASELINE_CATALOG" >> "$fixture_log"
+else
+  [[ -z \${OMNIVIEW_ACTION_BASELINE_CATALOG-} ]]
+fi
+awk -v selection="$selection" '
+  /^Benchmark/ {
+    split($1, parts, "/")
+    parent = parts[1]
+    sub(/-2$/, "", parent)
+    if (parent !~ selection) next
+  }
+  { print }
+' "$report"
+TEST_PROGRAM
+    } > "$6"
+    chmod +x "$6"
     ;;
   *)
-    printf 'Unexpected go invocation: %s\n' "$*" >&2
+    printf 'Unexpected go invocation: %s\\n' "$*" >&2
     exit 1
     ;;
 esac
 `;
 
-const pageLatency = 'BenchmarkActionBaselineKubernetesRBACPageLatency/';
-const pageEight = `${pageLatency}page-size=8`;
-const kubeCases = [
-  'BenchmarkActionBaselineKubernetesDiscovery/assemble',
-  'BenchmarkActionBaselineKubernetesDiscovery/lookup',
-  pageEight,
-  `${pageLatency}page-size=32`,
-  `${pageLatency}page-size=64`,
-  'BenchmarkRBACPermissionsProjection/32-rules',
-  'BenchmarkRBACPermissionsProjection/256-rules',
-  'BenchmarkWorkloadRBACFilterWindows/all-targets-cached',
-  'BenchmarkWorkloadRBACFilterWindows/search-group-state-cached',
-  'BenchmarkWorkloadRBACFilterWindows/rotating-role-filters-cached',
-  'BenchmarkWorkloadRBACFilterWindows/rotating-role-filters-fresh',
+const host = 'github.com/omniviewdev/omniview';
+const sdk = 'github.com/omniviewdev/plugin-sdk';
+const kube = 'github.com/omniview/kubernetes';
+const kubePackage = 'pkg/plugin/resource';
+const resourcePackage = 'backend/pkg/plugin/resource';
+const registryPackage = 'backend/pkg/actions';
+const pageLatency = 'BenchmarkActionBaselineKubernetesRBACPageLatency';
+const pageEight = `${pageLatency}/page-size=8`;
+const family = (name, ...leaves) => leaves.map((leaf) => `${name}/${leaf}`);
+const packages = [
+  [kube, kubePackage, [
+    ...family('BenchmarkActionBaselineKubernetesDiscovery', 'assemble', 'lookup'),
+    ...family(pageLatency, 'page-size=8', 'page-size=32', 'page-size=64'),
+    ...family('BenchmarkRBACPermissionsProjection', '32-rules', '256-rules'),
+    ...family('BenchmarkWorkloadRBACFilterWindows', 'all-targets-cached', 'search-group-state-cached',
+      'rotating-role-filters-cached', 'rotating-role-filters-fresh'),
+  ]],
+  [sdk, 'pkg/action', [
+    'BenchmarkValidate', 'BenchmarkDescriptorDigest',
+    ...family('BenchmarkActionBaselineCatalogValidation', 'Single', 'Catalog500', 'Catalog500RejectLastDepth'),
+    ...family('BenchmarkActionBaselineDescriptorDigest', 'Single', 'Catalog500', 'RejectDepth'),
+    ...family('BenchmarkD4Validation', 'AdmitSchema', 'RejectInvertedExactBounds', 'ValidateRawExact',
+      'ValidateCompiledRawExact', 'ValidateTaggedExact', 'ValidateCompiledTaggedExact', 'RejectInstanceWorkBudget',
+      'RejectNumberBudget'),
+  ]],
+  [sdk, 'pkg/v1/tools', family('BenchmarkActionBaselineToolsSchemaAdmission', 'Valid', 'ValidClosedMinLength',
+    'RejectByteBudget', 'RejectDepthBudget', 'RejectNodeBudget', 'RejectExponentBudget', 'RejectNumberLengthBudget',
+    'RejectLocalReference')],
+  [host, registryPackage, [
+    'BenchmarkRegistryLookup', 'BenchmarkRegistryList', ...family('BenchmarkCatalogAdmit', '64-types', '512-types'),
+  ]],
+  [host, 'backend/pkg/activity', [
+    ...family('BenchmarkActivityProgressPersist', 'runs=1', 'runs=4'),
+    ...family('BenchmarkActionBaselineProgressPersistence', 'runs=1', 'runs=4'),
+  ]],
+  [host, 'internal/mcprelay', [
+    'BenchmarkActionBaselineMCPProjection', 'BenchmarkMCPProjection',
+    ...family('BenchmarkActionBaselineGroupedDiscovery', 'ToolList', 'Catalog'),
+  ]],
+  [host, resourcePackage, [
+    ...family('BenchmarkInvokePrepared', 'Unary', 'Stream', 'TrackedUnary', 'TrackedStream'),
+    ...family('BenchmarkActionBaselineRPC', 'Readiness/WarmCheck', 'Unary/ColdDiscovery', 'Stream/ColdDiscovery',
+      'TrackedUnary/ColdDiscovery', 'TrackedStream/ColdDiscovery', 'Unary/StaleDescriptor', 'Stream/OpenAndCancel'),
+    ...family('BenchmarkActionBaselineCatalogAdmission', 'ColdFetch', 'Fetched'),
+    ...family('BenchmarkActionBaselineCatalogDiscovery', 'ColdObservation', 'RetainedObservation'),
+  ]],
 ];
 
-function kubeReport(scenario) {
-  const pkg = 'github.com/omniview/kubernetes/pkg/plugin/resource';
-  const lines = ['goos: linux', 'goarch: arm64', `pkg: ${pkg}`];
-  if (scenario !== 'no-cpu') lines.push('cpu: test CPU');
-  for (const name of kubeCases) {
+function benchmarkReport(module, pkg, names, scenario) {
+  const lines = ['goos: linux', 'goarch: arm64', `pkg: ${module}/${pkg}`];
+  if (pkg !== kubePackage || scenario !== 'no-cpu') lines.push('cpu: test CPU');
+  for (const name of names) {
     const repetitions = name === pageEight && scenario === 'short-family' ? 4 : 5;
+    const ns = name === 'BenchmarkRegistryLookup' && scenario === 'regression' ? 111
+      : name === 'BenchmarkMCPProjection' && scenario === 'high-mcp' ? 5_000_001 : 100;
     for (let trial = 0; trial < repetitions; trial++) {
       const fault = trial === 2 && name === pageEight;
-      const metrics = [1, 'ns/op', 0, 'B/op', 0, 'allocs/op'];
-      if (name.startsWith(pageLatency) && !(fault && scenario === 'missing-p95')) {
+      const metrics = [ns, 'ns/op', 0, 'B/op', 0, 'allocs/op'];
+      if (name.startsWith(`${pageLatency}/`) && !(fault && scenario === 'missing-p95')) {
         metrics.push(fault && scenario === 'high-p95' ? 200_000_001 : 200_000_000, 'p95-ns/page');
       }
       lines.push([`${name}-2`, 10, ...metrics].join('\t'));
     }
   }
-  lines.push(`ok\t${pkg}\t0.1s`);
-  return `${lines.join('\n')}\n`;
+  return `${lines.join('\n')}\nPASS\n`;
 }
 
-function runScenario(t, scenario) {
+function runScenario(t, scenario, { paired = false, status = 1 } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'action-benchmarks-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(path.join(dir, 'go'), fakeGo, { mode: 0o755 });
-  const kubeStdout = path.join(dir, 'kube stdout');
-  writeFileSync(kubeStdout, kubeReport(scenario));
+  writeFileSync(path.join(dir, 'benchstat'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const reports = path.join(dir, 'reports');
+  for (const [module, pkg, names] of packages) {
+    const packageDir = path.join(reports, pkg);
+    mkdirSync(packageDir, { recursive: true });
+    const seeded = pkg === registryPackage && scenario === 'regression';
+    writeFileSync(path.join(packageDir, 'benchmark.txt'), benchmarkReport(module, pkg, names, seeded ? '' : scenario));
+    if (seeded) {
+      writeFileSync(path.join(packageDir, 'candidate.txt'), benchmarkReport(module, pkg, names, scenario));
+    }
+  }
   const output = path.join(dir, 'benchmark output');
   mkdirSync(output);
   const stale = path.join(output, 'kubernetes-catalog.json');
   const stalePages = path.join(output, 'kubernetes-rbac-pages.json');
   writeFileSync(stale, '{"catalog":"prior invocation"}\n');
   writeFileSync(stalePages, '{"pages":"prior invocation"}\n');
-  const result = spawnSync('bash', [runner, checkout, checkout, checkout, output], {
-    cwd: dir,
-    encoding: 'utf8',
-    timeout: 5_000,
-    env: {
-      ...process.env,
-      PATH: `${dir}${path.delimiter}${process.env.PATH}`,
-      OMNIVIEW_ACTION_BASELINE_CATALOG: stale,
-      OMNIVIEW_ACTION_BASELINE_CATALOG_OUT: stale,
-      OMNIVIEW_ACTION_RBAC_PAGES: stalePages,
-      OMNIVIEW_ACTION_RBAC_PAGES_OUT: stalePages,
-      KUBERNETES_STDOUT: kubeStdout,
-      SCENARIO: scenario,
-    },
+  const roots = variants.flatMap((variant) => {
+    const variantRoot = path.join(dir, variant);
+    mkdirSync(variantRoot);
+    if (paired) {
+      mkdirSync(path.join(output, variant));
+      writeFileSync(path.join(output, variant, 'source-manifest.txt'), `source=${variant}\n`);
+    }
+    return ['host', 'sdk', 'kubernetes'].map((repo) => {
+      const root = path.join(variantRoot, repo);
+      symlinkSync(checkout, root, 'dir');
+      return root;
+    });
   });
+
+  const runLog = path.join(dir, 'runs.txt');
+  const probeLog = path.join(dir, 'probes.txt');
+  const fixtureLog = path.join(dir, 'fixtures.txt');
+  const env = {
+    ...process.env,
+    PATH: `${dir}${path.delimiter}${process.env.PATH}`,
+    OMNIVIEW_ACTION_BASELINE_CATALOG: stale,
+    OMNIVIEW_ACTION_BASELINE_CATALOG_OUT: stale,
+    OMNIVIEW_ACTION_RBAC_PAGES: stalePages,
+    OMNIVIEW_ACTION_RBAC_PAGES_OUT: stalePages,
+    CANDIDATE_ROOT: path.join(dir, 'candidate'),
+    REPORTS: reports,
+    RUN_LOG: runLog,
+    PROBE_LOG: probeLog,
+    FIXTURE_LOG: fixtureLog,
+    SCENARIO: scenario,
+  };
+  const args = paired ? ['--paired', ...roots] : roots.slice(0, 3);
+  const result = spawnSync('bash', [runner, ...args, output], { cwd: dir, encoding: 'utf8', timeout: 5_000, env });
+  if (result.error) throw result.error;
+  assert.equal(result.status, status, result.stderr);
+
+  const stage = readdirSync(output).find((name) => name.startsWith('incomplete.'));
+  if (status !== 0) {
+    assert.ok(stage, result.stderr);
+    assert.equal(existsSync(path.join(output, paired ? 'candidate' : '', 'benchmarks.txt')), false);
+  } else {
+    assert.equal(stage, undefined, result.stderr);
+  }
+  return {
+    stderr: result.stderr, incomplete: stage && path.join(output, stage), output, dir, env,
+    runs: () => readFileSync(runLog, 'utf8').trim().split('\n').sort(),
+    probes: () => readFileSync(probeLog, 'utf8').trim().split('\n').sort(),
+    fixtures: () => readFileSync(fixtureLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line).catalog),
+  };
+}
+
+function variantEvidence(run, variant, file) {
+  return readFileSync(path.join(run.output, variant, file), 'utf8');
+}
+
+function manifestValue(run, variant, field) {
+  const prefix = `${field}=`;
+  return variantEvidence(run, variant, 'manifest.txt').split('\n')
+    .find((line) => line.startsWith(prefix))?.slice(prefix.length);
+}
+
+function compare(run) {
+  const result = spawnSync(process.execPath, [
+    comparator, path.join(run.output, 'baseline', 'benchmarks.txt'), path.join(run.output, 'candidate', 'benchmarks.txt'),
+    path.join(run.output, 'candidate', 'required-benchmarks.txt'),
+  ], { cwd: run.dir, encoding: 'utf8', timeout: 5_000, env: run.env });
   if (result.error) throw result.error;
   assert.equal(result.status, 1, result.stderr);
-  assert.equal(existsSync(path.join(output, 'benchmarks.txt')), false);
-  const stage = readdirSync(output).find((name) => name.startsWith('incomplete.'));
-  assert.ok(stage, result.stderr);
-  return { stderr: result.stderr, incomplete: path.join(output, stage) };
+  return result.stderr;
 }
+
+const allRuns = packages.map(([, pkg]) => `${pkg} benchmark.txt`);
+const allProbes = variants.flatMap((variant) =>
+  ['catalog export', 'RBAC export', 'cold catalog', 'warm RBAC'].map((probe) => `${variant} ${probe}`)).sort();
 
 test('a skipped Kubernetes export cannot reuse a catalog from an earlier invocation', (t) => {
   assert.match(runScenario(t, 'skip-export').stderr, /Kubernetes catalog export produced no fixture/);
@@ -132,11 +282,65 @@ test('one over-budget RBAC p95 fails despite a low iteration average and preserv
     /^BenchmarkActionBaselineKubernetesRBACPageLatency\/page-size=8-2[^\n]*200000001\tp95-ns\/page/m);
 });
 
-test('a package without a CPU header and with p95 at the limit reaches the next package', (t) => {
-  const { stderr, incomplete } = runScenario(t, 'no-cpu');
-  assert.match(stderr, /go test failed in .*: \.\/pkg\/action\b/);
-  assert.match(readFileSync(path.join(incomplete, 'benchmarks.txt'), 'utf8'),
+test('standalone accepts a missing CPU header and page p95 at the limit', (t) => {
+  const run = runScenario(t, 'no-cpu', { status: 0 });
+  assert.match(variantEvidence(run, '', 'benchmarks.txt'),
     /^BenchmarkActionBaselineKubernetesDiscovery\/assemble-2\b/m);
-  assert.match(readFileSync(path.join(incomplete, 'manifest.txt'), 'utf8'),
+  assert.match(variantEvidence(run, '', 'manifest.txt'),
     /^cpu\.github\.com\/omniview\/kubernetes\/pkg\/plugin\/resource=unavailable$/m);
+  assert.deepEqual(run.runs(), [...allRuns].sort());
+});
+
+test('identical executables are measured once and still face the absolute MCP cap', (t) => {
+  const run = runScenario(t, 'high-mcp', { paired: true, status: 0 });
+  assert.deepEqual(run.runs(), [...allRuns].sort());
+  assert.deepEqual(run.probes(), allProbes);
+  assert.deepEqual(run.fixtures(), ['fresh fixture']);
+  assert.equal(variantEvidence(run, 'baseline', 'benchmarks.txt'), variantEvidence(run, 'candidate', 'benchmarks.txt'));
+  assert.equal(variantEvidence(run, 'candidate', 'source-manifest.txt'), 'source=candidate\n');
+  for (const [module, pkg] of packages) {
+    const imported = `${module}/${pkg}`;
+    const digest = manifestValue(run, 'candidate', `executable_sha256.${imported}`);
+    assert.match(digest, /^[a-f0-9]{64}$/);
+    assert.equal(digest, manifestValue(run, 'baseline', `executable_sha256.${imported}`));
+    assert.equal(manifestValue(run, 'candidate', `measurement.${imported}`),
+      'identical executable measured once; source=baseline/benchmarks.txt');
+    assert.ok(run.stderr.includes(`${imported}: identical executable measured once (sha256=${digest}; source=baseline/benchmarks.txt)`));
+  }
+  assert.match(compare(run), /BenchmarkMCPProjection: median 5000001 ns\/op exceeds 5 ms/);
+});
+
+test('a changed executable gets independent samples and exposes the seeded regression', (t) => {
+  const run = runScenario(t, 'regression', { paired: true, status: 0 });
+  assert.deepEqual(run.runs(), [...allRuns, `${registryPackage} candidate.txt`].sort());
+  assert.deepEqual(run.probes(), allProbes);
+  const key = `${host}/${registryPackage}`;
+  assert.notEqual(manifestValue(run, 'baseline', `executable_sha256.${key}`),
+    manifestValue(run, 'candidate', `executable_sha256.${key}`));
+  assert.equal(manifestValue(run, 'candidate', `measurement.${key}`), 'measured; executable differs');
+  const samples = variantEvidence(run, 'candidate', 'benchmarks.txt').match(/^BenchmarkRegistryLookup-2\t10\t111\tns\/op/gm);
+  assert.equal(samples?.length, 5);
+  assert.match(compare(run), /BenchmarkRegistryLookup: median ns\/op 100 -> 111 \(\+11\.00%; limit \+10%\)/);
+});
+
+test('a changed catalog prevents reuse for the resource package even with the same executable', (t) => {
+  const run = runScenario(t, 'changed-catalog', { paired: true, status: 0 });
+  assert.deepEqual(run.runs(), [...allRuns, `${resourcePackage} benchmark.txt`].sort());
+  assert.deepEqual(run.fixtures(), ['fresh fixture', 'changed fixture']);
+  const key = `${host}/${resourcePackage}`;
+  assert.equal(manifestValue(run, 'baseline', `executable_sha256.${key}`),
+    manifestValue(run, 'candidate', `executable_sha256.${key}`));
+  assert.notEqual(manifestValue(run, 'baseline', 'catalog_sha256'), manifestValue(run, 'candidate', 'catalog_sha256'));
+  assert.equal(manifestValue(run, 'candidate', `measurement.${key}`), 'measured; catalog fixture differs');
+});
+
+test('an absolute probe failure preserves evidence and does not stop the other probes', (t) => {
+  const run = runScenario(t, 'failed-probe', { paired: true });
+  assert.match(run.stderr, /one or more absolute probes failed/);
+  assert.deepEqual(run.probes(), allProbes);
+  assert.match(readFileSync(path.join(run.incomplete, 'baseline', 'cold-catalog.txt'), 'utf8'),
+    /seeded cold catalog p95 failure/);
+  assert.match(readFileSync(path.join(run.incomplete, 'candidate', 'warm-rbac-page.txt'), 'utf8'),
+    /--- PASS: TestActionBaselineWarmPageP95/);
+  assert.equal(existsSync(path.join(run.incomplete, 'work')), false);
 });

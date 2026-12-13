@@ -2,11 +2,16 @@ name: Nightly validation
 
 # NOT ON PULL REQUESTS (N34, the owner's order of 2026-11-25: a pull request runs only what is needed for the IDE to build and its unit tests pass; the rest runs at night and on request, and `ci-main-red`
 # opens its issue when a night is red). This file is still called pr.yml because scripts/ci/check-image.mjs moves the digest of the CI image in it. It holds the application suite (e2e), the Linux build,
-# the Windows tests of the connection profiles and the release packaging contracts. Every job runs.
+# the Windows tests of the connection profiles, the release packaging contracts and the action performance gate. The full set runs on schedule and by default on dispatch.
 on:
   schedule:
     - cron: "47 2 * * *"
   workflow_dispatch:
+    inputs:
+      action_benchmarks_only:
+        description: Run only the action performance gate
+        type: boolean
+        default: false
 
 # A run is never cancelled by a newer one.
 concurrency:
@@ -25,6 +30,7 @@ env:
 jobs:
   windows-connection-profiles:
     name: Windows connection profiles
+    if: ${{ !inputs.action_benchmarks_only }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -95,6 +101,7 @@ jobs:
   # The release packaging contracts (they were steps of Go checks on a pull request): the Homebrew cask publication and the syntax of the macOS packaging scripts.
   release-contracts:
     name: Release packaging contracts
+    if: ${{ !inputs.action_benchmarks_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -116,6 +123,7 @@ jobs:
   # the Go build cache and the pnpm store under the keys `Go checks`, `Go lint` and the UI jobs restore (go.sum, pnpm-lock.yaml), so that a pull request starts warm. They fail when the install or the build does.
   cache-primer-go:
     name: Go build cache primer
+    if: ${{ !inputs.action_benchmarks_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container:
@@ -181,6 +189,7 @@ jobs:
 
   cache-primer-ui:
     name: pnpm store primer
+    if: ${{ !inputs.action_benchmarks_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -219,12 +228,13 @@ jobs:
   # One canonical application execution; the exact required check name stays
   # stable even though reusable workflow checks have a caller/job prefix.
   e2e-application:
+    if: ${{ !inputs.action_benchmarks_only }}
     uses: ./.github/workflows/e2e-runner.yml
 
   e2e-tests:
     name: e2e-tests
     needs: [e2e-application]
-    if: always()
+    if: ${{ always() && !inputs.action_benchmarks_only }}
     runs-on: ubuntu-slim
     timeout-minutes: 1
     steps:
@@ -249,6 +259,7 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────────────
   build-artifacts:
     name: build-artifacts (linux/amd64)
+    if: ${{ !inputs.action_benchmarks_only }}
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/omniviewdev/omniview-ci:ubuntu24-v1
@@ -324,3 +335,257 @@ jobs:
               -X github.com/omniviewdev/omniview/internal/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
               -X github.com/omniviewdev/omniview/internal/version.Development=true \
               -X github.com/omniviewdev/omniview/internal/appstate.buildStateDir=~/.omniview-pr"
+
+  action-performance:
+    name: Action performance budgets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Reviewed source snapshot, not timings from another machine. Refresh these pins together.
+      BASELINE_HOST_SHA: a26447c314145feac8efd5885ea05a98de8f6d1a
+      BASELINE_KUBERNETES_SHA: b6a7c7462881ce0bee0426650ab3607e78da0d56
+      BASELINE_SDK_VERSION: v0.40.0
+      CGO_ENABLED: "1"
+      GOWORK: "off"
+      GOTOOLCHAIN: local
+      GOFLAGS: -mod=readonly
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - name: Record the selected snapshots and runner
+        run: |
+          out="$RUNNER_TEMP/action-performance"
+          mkdir -p "$out"
+          printf 'ACTION_RESULTS=%s\n' "$out" >> "$GITHUB_ENV"
+          {
+            printf 'baseline_host=%s\nbaseline_kubernetes=%s\nbaseline_sdk_version=%s\n' \
+              "$BASELINE_HOST_SHA" "$BASELINE_KUBERNETES_SHA" "$BASELINE_SDK_VERSION"
+            printf 'candidate_host=%s\nrunner=ubuntu-24.04\nrunner_image=%s\n' "$GITHUB_SHA" "${ImageVersion:-unknown}"
+            uname -srm
+            uptime
+          } > "$out/run-manifest.txt"
+
+      - name: Checkout the candidate host
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: action-sources/candidate/host
+          persist-credentials: false
+
+      - name: Checkout the baseline host
+        uses: actions/checkout@v4
+        with:
+          repository: omniviewdev/omniview
+          ref: ${{ env.BASELINE_HOST_SHA }}
+          path: action-sources/baseline/host
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.3"
+          cache: true
+          cache-dependency-path: |
+            action-sources/baseline/host/go.sum
+            action-sources/candidate/host/go.sum
+            action-sources/candidate/host/.github/workflows/ui-next-pods.yml
+            action-sources/candidate/host/.github/workflows/pr.yml
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          version: 12.14.0
+          node-version-file: "false"
+          install: false
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        run: printf 'path=%s\n' "$(pnpm store path)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.path }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('action-sources/candidate/host/**/pnpm-lock.yaml') }}
+          restore-keys: ${{ runner.os }}-pnpm-store-
+
+      - name: Install frozen frontend dependencies
+        working-directory: action-sources/candidate/host
+        run: pnpm install --frozen-lockfile
+
+      - name: Resolve and checkout each snapshot's plugin sources
+        working-directory: action-sources/candidate/host
+        run: |
+          candidate_kube="$(node --input-type=module - <<'JS'
+          import { readFileSync } from 'node:fs';
+          import { parse } from 'yaml';
+
+          const { KUBERNETES_PLUGIN_REPOSITORY: repo, KUBERNETES_PLUGIN_REF: pin } =
+            parse(readFileSync('.github/workflows/ui-next-pods.yml', 'utf8')).env;
+          if (repo !== 'omniviewdev/omniview-plugin-kubernetes' || !/^[a-f0-9]{40}$/.test(pin)) {
+            throw new Error('Expected an exact Kubernetes source commit in ui-next-pods.yml');
+          }
+          console.log(pin);
+          JS
+          )"
+
+          checkout() {
+            local repo=$1 revision=$2 root=$3
+            git init --quiet "$root"
+            git -C "$root" fetch --quiet --depth=1 --no-tags "https://github.com/$repo.git" "$revision"
+            git -C "$root" checkout --quiet --detach FETCH_HEAD
+            test "$(git -C "$root" rev-parse HEAD)" = "$revision"
+          }
+
+          for variant in baseline candidate; do
+            root="$GITHUB_WORKSPACE/action-sources/$variant"
+            host_sha="$GITHUB_SHA"
+            host_repo="$GITHUB_REPOSITORY"
+            kube_sha="$candidate_kube"
+            if [[ $variant == baseline ]]; then
+              host_sha="$BASELINE_HOST_SHA"
+              host_repo=omniviewdev/omniview
+              kube_sha="$BASELINE_KUBERNETES_SHA"
+            fi
+            test "$(git -C "$root/host" rev-parse HEAD)" = "$host_sha"
+            sdk_version="$(cd "$root/host" && go list -m -f '{{.Version}}' github.com/omniviewdev/plugin-sdk)"
+            if [[ $variant == baseline && $sdk_version != "$BASELINE_SDK_VERSION" ]]; then
+              echo "::error::Baseline host selects SDK $sdk_version, not $BASELINE_SDK_VERSION"
+              exit 1
+            fi
+            sdk_sha="$(node "$root/host/e2e/scripts/sdk-source.mjs" print)"
+            mkdir -p "$ACTION_RESULTS/$variant"
+            {
+              printf 'host=%s@%s\n' "$host_repo" "$host_sha"
+              printf 'sdk=omniviewdev/plugin-sdk@%s\nsdk_version=%s\n' "$sdk_sha" "$sdk_version"
+              printf 'kubernetes=omniviewdev/omniview-plugin-kubernetes@%s\n' "$kube_sha"
+            } > "$ACTION_RESULTS/$variant/source-manifest.txt"
+            checkout omniviewdev/plugin-sdk "$sdk_sha" "$root/sdk"
+            checkout omniviewdev/omniview-plugin-kubernetes "$kube_sha" "$root/kubernetes"
+            # Hash committed inputs, not files the SDK resolver or pnpm has already touched.
+            for input in {host,sdk,kubernetes}/go.{mod,sum} host/pnpm-lock.yaml; do
+              hash="$(git -C "$root/${input%/*}" show "HEAD:${input##*/}" | sha256sum)"
+              printf '%s  %s\n' "${hash%% *}" "$input"
+            done > "$ACTION_RESULTS/$variant/snapshot.sha256"
+          done
+
+      - name: Prepare native dependencies and warm Go module caches
+        id: dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev libwayland-dev
+          export GOBIN="$RUNNER_TEMP/action-bin"
+          mkdir -p "$GOBIN"
+          go install golang.org/x/perf/cmd/benchstat@v0.0.0-20251023143056-3684bd442cc8
+          go install github.com/go-task/task/v3/cmd/task@v3.54.0
+          printf '%s\n' "$GOBIN" >> "$GITHUB_PATH"
+          {
+            go version
+            go version -m "$GOBIN/benchstat"
+            "$GOBIN/task" --version
+            node --version
+            pnpm --version
+            pkg-config --modversion gtk4 webkitgtk-6.0 wayland-client
+          } > "$ACTION_RESULTS/tools.txt"
+          for variant in baseline candidate; do
+            root="$GITHUB_WORKSPACE/action-sources/$variant"
+            for repo in host sdk kubernetes; do
+              (cd "$root/$repo" && go mod download)
+            done
+            (cd "$root" && sha256sum -c "$ACTION_RESULTS/$variant/snapshot.sha256")
+          done
+
+      - name: Sample paired Go benchmarks on the same runner
+        working-directory: action-sources/candidate/host
+        run: |
+          baseline="$GITHUB_WORKSPACE/action-sources/baseline"
+          candidate="$GITHUB_WORKSPACE/action-sources/candidate"
+          bash scripts/ci/action-benchmarks.sh --paired \
+            "$baseline/host" "$baseline/sdk" "$baseline/kubernetes" \
+            "$candidate/host" "$candidate/sdk" "$candidate/kubernetes" "$ACTION_RESULTS" \
+            2>&1 | tee "$ACTION_RESULTS/runner.log"
+
+      - name: Verify the sampled source snapshots
+        run: |
+          if command -v sha256sum >/dev/null; then
+            checksum=(sha256sum)
+          else
+            checksum=(shasum -a 256)
+          fi
+          for variant in baseline candidate; do
+            (cd "$GITHUB_WORKSPACE/action-sources/$variant" && "${checksum[@]}" -c "$ACTION_RESULTS/$variant/snapshot.sha256")
+          done
+
+      - name: Apply the action benchmark budgets
+        working-directory: action-sources/candidate/host
+        run: |
+          {
+            printf '%s\n\n' 'Packages marked as measured once in candidate/manifest.txt share samples; those rows are not independent comparisons.'
+            node scripts/ci/action-budgets.mjs "$ACTION_RESULTS/baseline/benchmarks.txt" \
+              "$ACTION_RESULTS/candidate/benchmarks.txt" "$ACTION_RESULTS/candidate/required-benchmarks.txt"
+          } 2>&1 | tee "$ACTION_RESULTS/comparison.txt"
+
+      - name: Measure the warm menus, visible progress and palette
+        id: ui-timing
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        working-directory: action-sources/candidate/host
+        env:
+          OMNIVIEW_ACTION_BASELINE: "1"
+          NO_COLOR: "1"
+        run: |
+          task packages
+          uptime > "$ACTION_RESULTS/ui-load.txt"
+          pnpm exec vitest run --silent=false --no-file-parallelism --reporter=verbose --reporter=json \
+            --outputFile.json="$ACTION_RESULTS/ui-report.json" \
+            ui-next/plugins/host/PluginHost.pageMenus.test.tsx ui-next/shell/core/palette/perf.test.ts \
+            -t 'action baseline:|answers keystrokes within budget with 10,000 local candidates' \
+            2>&1 | tee "$ACTION_RESULTS/ui-timing.log"
+
+      - name: Require the recorded UI timing probes
+        if: ${{ !cancelled() && steps.ui-timing.outcome == 'success' }}
+        run: |
+          # A successful Vitest exit alone also permits skipped or filtered-out probes.
+          sed -n 's/^ACTION_BASELINE //p' "$ACTION_RESULTS/ui-timing.log" > "$ACTION_RESULTS/ui-samples.jsonl"
+          jq -es '
+            def duration: type == "number" and . >= 0;
+            def durations($n): type == "array" and length == $n and all(.[]; duration);
+            def opening: .popups == 1 and (.ms | duration);
+            def menu:
+              (.firstOpen | opening) and (.laterOpens | length == 99 and all(.[]; opening))
+              and (.warmP95Ms | duration);
+            def projection: (.samplesMs | durations(100)) and (.p95Ms | duration);
+            def require_record($scenario; valid):
+              map(select(.scenario == $scenario)) |
+              if length != 1 then error("expected one timing record for \($scenario)")
+              elif (.[0] | valid) then true
+              else error("incomplete timing samples for \($scenario)")
+              end;
+
+            require_record("warm-row-menu-projection"; projection) and
+            require_record("warm-header-menu-projection"; projection) and
+            require_record("jsdom-host-page-menus";
+              .fixture.rows == 1000 and (.menus | menu) and (.headerMenus | menu) and
+              .progress.updates == 100 and (.progress.elapsedMs | duration)) and
+            require_record("palette-local-store";
+              ([.candidates[]] | add == 10000) and
+              (.queries | length == 3 and all(.[]; .samplesMs | durations(30))))
+          ' "$ACTION_RESULTS/ui-samples.jsonl"
+          jq -e '
+            any(.testResults[].assertionResults[];
+              .title == "answers keystrokes within budget with 10,000 local candidates including 2,000 host actions"
+              and .status == "passed") or error("action-inclusive palette budget test did not pass")
+          ' "$ACTION_RESULTS/ui-report.json"
+
+      - name: Upload action snapshots and raw timings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: action-performance
+          path: ${{ runner.temp }}/action-performance/
+          if-no-files-found: error
+          retention-days: 30
