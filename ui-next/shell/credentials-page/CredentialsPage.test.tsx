@@ -1,5 +1,6 @@
 import { HoverCardHost, MenuHost, TooltipHost } from '@omniviewdev/kit';
 import { fieldLabel, typeTitle } from './core/titles';
+import { kindOf } from './core/kinds';
 import { act, cleanup, createEvent, fireEvent, render, screen, within, type RenderResult } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
@@ -527,6 +528,53 @@ describe('the states with nothing to list', () => {
   it('says there are no credentials yet when plugins offer them and none is stored', async () => {
     await drawn({ status: USABLE, plugins: [{ id: 'atlas', name: 'Atlas Deploy', running: true }], credentials: { atlas: [] }, bindings: { atlas: [] } });
     expect(panelOf()).toHaveTextContent('No credentials yetEntered and issued credentials appear here.');
+  });
+
+  // The panel of a store with nothing in it is where the first credential is made, so the header has the commands it has with a list: every button of the page that is not in the panel.
+  const EMPTY_STORE: World = { status: USABLE, plugins: [{ id: 'atlas', name: 'Atlas Deploy', running: true }], credentials: { atlas: [] }, bindings: { atlas: [] } };
+  const headerOf = (): string[] => screen.getAllByRole('button').filter((button) => panelOf()?.contains(button) !== true).map((button) => button.getAttribute('aria-label') ?? button.textContent ?? '');
+
+  it('offers the first credential where there is none: New credential in the panel and in the header, with New issued credential and Connections, and either opens the gallery of kinds', async () => {
+    await drawn(EMPTY_STORE);
+    expect(within(panelOf()!).getAllByRole('button').map((button) => button.textContent)).toEqual(['New credential']);
+    expect(headerOf()).toEqual(['New credential', 'New issued credential', 'Connections', 'Refresh Credentials']);
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'New credential' }));
+    await flush();
+    expect(within(screen.getByRole('dialog', { name: 'New credential' })).getByRole('radiogroup', { name: 'Kind of credential' })).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'New credential' })).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'New credential' }).find((button) => panelOf()?.contains(button) !== true)!);
+    await flush();
+    expect(within(screen.getByRole('dialog', { name: 'New credential' })).getByRole('radiogroup', { name: 'Kind of credential' })).toBeInTheDocument();
+  });
+
+  it('goes to the connections\' side from an empty store, which has the way back and no command to make a credential', async () => {
+    await drawn(EMPTY_STORE);
+    press('Connections');
+    await flush();
+    expect(screen.getByRole('region', { name: 'Connections' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New credential' })).toBeNull();
+    press('Credentials');
+    await flush();
+    expect(panelOf()).toHaveAttribute('data-cu-state', 'empty');
+  });
+
+  it('keeps the commands in the header of a store with no plugin that keeps credentials, and says why a credential cannot be made', async () => {
+    await drawn({ status: USABLE, plugins: [], credentials: {}, bindings: {} });
+    // A command that cannot be used says why in its description, which is part of what the button reads.
+    expect(headerOf()).toEqual([expect.stringMatching(/^New credential/), expect.stringMatching(/^New issued credential/), 'Connections', 'Refresh Credentials']);
+    const create = screen.getByRole('button', { name: 'New credential' });
+    expect(create).toHaveAttribute('aria-disabled', 'true');
+    expect(create).toHaveAccessibleDescription('No plugin that keeps credentials is running.');
+  });
+
+  it.each([
+    ['locked', unusable('custody-locked', 'retry')],
+    ['damaged', unusable('damaged', 'user')],
+    ['without a keychain', unusable('no-custody', 'user')],
+  ])('keeps only Refresh in the header of a store that is %s: nothing is made in it', async (_name, status) => {
+    await drawn({ ...EMPTY_STORE, status });
+    expect(headerOf()).toEqual(['Refresh Credentials']);
+    expect(screen.queryByRole('button', { name: 'New credential' })).toBeNull();
   });
 
   it('says the list of plugins could not be read, with the one action that can help', async () => {
@@ -1277,18 +1325,39 @@ describe('entering a credential', () => {
     fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: option }));
   };
 
-  /** The sheet of a new credential, with the plugin chosen by its name: none is chosen for the person, and nothing is read until it is. */
-  const openNew = async (plugin = 'Atlas Deploy'): Promise<HTMLElement> => {
+  /** The sheet of a new credential, at the gallery of kinds: no kind is chosen for the person, and nothing is asked until one is. */
+  const openNew = async (): Promise<HTMLElement> => {
     press('New credential');
-    await flush();
-    choose(within(sheetOf('New credential')).getByRole('combobox', { name: /^Plugin/ }), plugin);
     await flush();
     return sheetOf('New credential');
   };
 
-  /** Chooses a type of the plugin by its title, which a row names with whose type it is: the SDK's types are built in, any other is the plugin's. */
-  const typeOf = (sheet: HTMLElement, id: string, plugin = 'Atlas Deploy'): void => {
-    choose(within(sheet).getByRole('combobox', { name: /^Type/ }), `${typeTitle(id)} ${id.startsWith('core.') ? 'Built in' : `From ${plugin}`}`);
+  /** The kind a test stands for each type of the SDK with: the catalog's most general one. A type that no kind is for is a card of its own, by its title. */
+  const KIND_OF: Readonly<Record<string, string>> = {
+    'core.bearer/v1': 'generic.bearer',
+    'core.basic/v1': 'generic.login',
+    'core.x509/v1': 'generic.tls',
+    'core.ssh-key/v1': 'ssh.key',
+    'core.ssh-cert/v1': 'ssh.cert',
+    'core.aws-credentials/v1': 'aws.access-keys',
+    'core.opaque/v1': 'generic.secret',
+    'core.oauth-token-set/v1': 'generic.oauth-tokens',
+  };
+
+  /** Chooses the card of a kind by its title in the gallery (going back to it first where a form is open) and goes on to its form: no plugin is asked for, whoever takes the kind. */
+  const pick = (sheet: HTMLElement, title: string): void => {
+    const back = within(sheet).queryByRole('button', { name: 'Change kind' });
+    if (back !== null) {
+      fireEvent.click(back);
+    }
+
+    fireEvent.click(within(sheet).getByRole('radio', { name: title }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Next' }));
+  };
+
+  /** Chooses the kind of a type of the SDK (the catalog's most general one) or the card of a type that no kind is for (by its title). */
+  const typeOf = (sheet: HTMLElement, id: string): void => {
+    pick(sheet, kindOf(KIND_OF[id] ?? '')?.title ?? typeTitle(id));
   };
 
   /** What a plugin that keeps AWS credentials declares for them: the SDK's canonical type, whose field names are names and not words. */
@@ -1307,19 +1376,17 @@ describe('entering a credential', () => {
     ],
   };
 
-  it('offers every type the plugin declares by its title, one with fields of several lines too, and draws the fields of a type with the secret masked', async () => {
+  it('offers the kinds in their categories, each card by its title, and draws the fields of a kind with the secret masked', async () => {
     await drawn();
     const sheet = await openNew();
-    fireEvent.click(within(sheet).getByRole('combobox', { name: /^Type/ }));
-    const list = screen.getByRole('listbox', { name: /^Type/ });
-    for (const title of ['Bearer token', 'Username and password', 'X.509 certificate', 'SSH key', 'SSH certificate']) {
-      expect(within(list).getByRole('option', { name: `${title} Built in` })).not.toHaveAttribute('aria-disabled');
+    const cards = within(sheet).getByRole('radiogroup', { name: 'Kind of credential' });
+    for (const title of ['Bearer token', 'Username and password', 'TLS certificate and key', 'SSH private key', 'SSH certificate']) {
+      expect(within(cards).getByRole('radio', { name: title })).not.toHaveAttribute('aria-disabled', 'true');
     }
 
-    // A type is known by its title and its glyph, and never by its id.
-    expect(list).not.toHaveTextContent('core.');
-    fireEvent.keyDown(list, { key: 'Escape' });
-    expect(sheet).not.toHaveTextContent('not yet');
+    // A kind is known by its title and its mark, and never by the id of its type.
+    expect(cards).not.toHaveTextContent('core.');
+    expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAttribute('aria-disabled', 'true');
     typeOf(sheet, 'core.basic/v1');
     expect(boxOf(sheet, /^Username/)).not.toHaveAttribute('type', 'password');
     expect(boxOf(sheet, /^Password/)).toHaveAttribute('type', 'password');
@@ -1341,36 +1408,39 @@ describe('entering a credential', () => {
     expect(document.body.innerHTML).not.toContain(SECRET);
   });
 
-  it('asks for the plugin first: none is chosen for the person, the sheet reads nothing for it, and Create says what to do', async () => {
+  it('starts at the gallery: no kind is chosen for the person, no plugin is asked, and Next says what to do', async () => {
     const { twin } = await drawn();
     press('New credential');
     await flush();
     const sheet = sheetOf('New credential');
-    expect(within(sheet).getByRole('combobox', { name: /^Plugin/ })).toHaveTextContent('Choose a plugin');
-    expect(sheet).not.toHaveTextContent('Reading what this plugin lets you enter');
-    expect(within(sheet).queryByRole('combobox', { name: /^Type/ })).toBeNull();
-    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAttribute('aria-disabled', 'true');
-    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Choose a plugin.');
+    expect(within(sheet).getAllByRole('radio').some((card) => card.getAttribute('aria-checked') === 'true')).toBe(false);
+    expect(within(sheet).queryByRole('combobox')).toBeNull();
+    expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAttribute('aria-disabled', 'true');
+    expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAccessibleDescription('Choose a kind of credential.');
+    // What the plugins declare was read with the inventory, once for each: the gallery is made of it, and choosing a kind asks nothing more.
     expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'delta-vault']);
-    choose(within(sheet).getByRole('combobox', { name: /^Plugin/ }), 'Atlas Deploy');
-    await flush();
-    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'delta-vault', 'atlas']);
-    expect(within(sheetOf('New credential')).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Choose a type.');
+    typeOf(sheet, 'core.bearer/v1');
+    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'delta-vault']);
   });
 
-  it('labels the fields of a type by their names read as words, groups what must be entered from what may be left empty, and marks a secret by a lock, not by a word in or under its label', async () => {
+  it('labels the fields of a kind by their names read as words, groups them in the kind\'s sections, leaves out what the kind hides, and marks a secret by a lock, not by a word in or under its label', async () => {
     await drawn({ ...filled(NOW), declarations: { atlas: AWS } });
     const sheet = await openNew();
     typeOf(sheet, 'core.aws-credentials/v1');
-    expect(within(sheet).getByRole('combobox', { name: /^Type/ })).toHaveTextContent('AWS credentials');
-    expect(within(sheet).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Credential', 'Values', 'Optional']);
-    expect([...sheet.querySelectorAll('label')].map((label) => label.textContent)).toEqual(['Plugin*', 'Type*', 'Name*', 'Access key ID*', 'Secret access key*', 'Session token']);
+    expect(sheet).toHaveTextContent('AWS access keys');
+    expect(within(sheet).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Credential', 'Access keys']);
+    expect([...sheet.querySelectorAll('label')].map((label) => label.textContent)).toEqual(['Name*', 'Access key ID*', 'Secret access key*']);
     // No name of a field and no id of a type is said anywhere in the form.
     expect(sheet).not.toHaveTextContent(/access_key_id|secret_access_key|session_token|core\.aws/);
     // A secret has a lock beside its label, named Secret, which describes its field; a field that is no secret has none.
-    expect(within(sheet).getAllByRole('img', { name: 'Secret' })).toHaveLength(2);
+    expect(within(sheet).getAllByRole('img', { name: 'Secret' })).toHaveLength(1);
     expect(boxOf(sheet, /^Secret access key/)).toHaveAccessibleDescription(/Secret\. Hidden as you type it/);
     expect(boxOf(sheet, /^Access key ID/)).not.toHaveAccessibleDescription(/Secret/);
+    // The temporary kind of the same type asks for the session token too, which the first leaves out.
+    pick(sheet, 'AWS temporary credentials');
+    expect(within(sheet).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Credential', 'Access keys']);
+    expect([...sheet.querySelectorAll('label')].map((label) => label.textContent)).toEqual(['Name*', 'Access key ID*', 'Secret access key*', 'Session token*']);
+    expect(within(sheet).getAllByRole('img', { name: 'Secret' })).toHaveLength(2);
   });
 
   it('says the label of a field where the host\'s refusal names it, as the form does: the name of the field is in no text and no attribute of the sheet', async () => {
@@ -1395,15 +1465,20 @@ describe('entering a credential', () => {
     }
   });
 
-  it('chooses the plugin for the person when only one is offered, and reads what it declares at once', async () => {
-    const { twin } = await drawn({ ...filled(NOW), plugins: filled(NOW).plugins.filter((plugin) => plugin.id === 'atlas') });
-    press('New credential');
+  it('never asks which plugin keeps a credential, whoever takes the kind: the form is drawn from what the first plugin that declares it says, and the host is sent the credential once', async () => {
+    const KEYS: WireDeclarations = { reason: '', maxLabelBytes: 256, types: [{ id: 'core.bearer/v1', origin: 'core', owner: '', title: 'Bearer token', fields: [{ name: 'token', secret: true, required: true, format: '', multiline: false, maxBytes: 0 }] }] };
+    const { twin } = await drawn({ ...filled(NOW), declarations: { atlas: KEYS, borealis: KEYS, 'delta-vault': KEYS } });
+    const sheet = await openNew();
+    typeOf(sheet, 'core.bearer/v1');
+    // Three running plugins declare the type and none is asked for: the form is the kind's, at once.
+    expect(within(sheet).queryByRole('combobox', { name: /^(Keep for|Plugin)/ })).toBeNull();
+    expect(within(sheet).queryByText('Choose a plugin.')).toBeNull();
+    fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'deploy token' } });
+    fireEvent.change(within(sheet).getByLabelText(/^Token/), { target: { value: 'never-an-example' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     await flush();
-    const sheet = sheetOf('New credential');
-    expect(within(sheet).queryByRole('combobox', { name: /^Plugin/ })).toBeNull();
-    expect(within(sheet).getByRole('combobox', { name: /^Type/ })).toBeInTheDocument();
-    // The page read each plugin's declarations with the inventory, and the sheet reads the one it enters for again: what is entered is what the plugin declares now.
-    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'atlas']);
+    expect(twin.calls.filter((call) => call.name === 'create')).toMatchObject([{ plugin: 'atlas' }]);
+    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'delta-vault']);
   });
 
   it('warns, once a value has rested, that it is not the shape its field says, in words that never hold the value, and does not turn Create off', async () => {
@@ -1415,22 +1490,29 @@ describe('entering a credential', () => {
     fireEvent.change(boxOf(sheet, /^Access key ID/), { target: { value: NOT_A_KEY_ID } });
     fireEvent.change(boxOf(sheet, /^Secret access key/), { target: { value: SECRET } });
     // A value that was just typed is not told it is wrong at every key.
-    expect(sheet.textContent).not.toContain('A key ID starts with');
+    expect(sheet.textContent).not.toContain('key ID starts with');
     await act(async () => {
       vi.advanceTimersByTime(700);
     });
-    expect(sheet.textContent).toContain('A key ID starts with AKIA or ASIA and has 20 characters.');
+    expect(sheet.textContent).toContain('A long-lived key ID starts with AKIA. For ASIA, use temporary credentials.');
     expect(sheet.textContent).toContain('A secret access key has 40 characters. Copy it again.');
     expect(sheet.textContent).not.toContain(NOT_A_KEY_ID);
     expect(document.body.innerHTML).not.toContain(SECRET);
     expect(within(sheet).getByRole('button', { name: 'Create' })).not.toHaveAttribute('aria-disabled', 'true');
-    // A value that is typed over it is not warned of until it rests, and a value that fits is warned of nothing.
-    fireEvent.change(boxOf(sheet, /^Access key ID/), { target: { value: 'AKIAIOSFODNN7EXAMPLE' } });
-    expect(sheet.textContent).not.toContain('A key ID starts with');
+    // A key that begins as the kind says but is not the shape of a key ID is told by the format's line instead.
+    fireEvent.change(boxOf(sheet, /^Access key ID/), { target: { value: 'AKIA123' } });
     await act(async () => {
       vi.advanceTimersByTime(700);
     });
-    expect(sheet.textContent).not.toContain('A key ID starts with');
+    expect(sheet.textContent).toContain('A key ID starts with AKIA or ASIA and has 20 characters.');
+    expect(sheet.textContent).not.toContain('A long-lived key ID starts with');
+    // A value that is typed over it is not warned of until it rests, and a value that fits is warned of nothing.
+    fireEvent.change(boxOf(sheet, /^Access key ID/), { target: { value: 'AKIAIOSFODNN7EXAMPLE' } });
+    expect(sheet.textContent).not.toContain('key ID starts with');
+    await act(async () => {
+      vi.advanceTimersByTime(700);
+    });
+    expect(sheet.textContent).not.toContain('key ID starts with');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     await flush();
     expect(writes(twin, 'create')).toMatchObject([{ plugin: 'atlas', type: 'core.aws-credentials/v1', label: 'aws keys', material: { access_key_id: 'AKIAIOSFODNN7EXAMPLE', secret_access_key: SECRET } }]);
@@ -1440,7 +1522,8 @@ describe('entering a credential', () => {
     await drawn();
     const sheet = await openNew();
     typeOf(sheet, 'core.aws-credentials/v1');
-    fireEvent.change(boxOf(sheet, /^Access key ID/), { target: { value: 'wrong-id-1234567890' } });
+    // It begins as the kind says, so that what is asked of it is its format.
+    fireEvent.change(boxOf(sheet, /^Access key ID/), { target: { value: 'AKIA123' } });
     await act(async () => {
       vi.advanceTimersByTime(700);
     });
@@ -1471,10 +1554,10 @@ describe('entering a credential', () => {
   it('says what is missing beside the command that is off, one thing at a time in the order the form is drawn, and sends nothing', async () => {
     const { twin } = await drawn();
     const sheet = await openNew();
+    expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAccessibleDescription('Choose a kind of credential.');
+    typeOf(sheet, 'core.bearer/v1');
     const create = () => within(sheet).getByRole('button', { name: 'Create' });
     expect(create()).toHaveAttribute('aria-disabled', 'true');
-    expect(create()).toHaveAccessibleDescription('Choose a type.');
-    typeOf(sheet, 'core.bearer/v1');
     expect(create()).toHaveAccessibleDescription('Name it.');
     fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'staging token' } });
     expect(create()).toHaveAccessibleDescription('Enter token.');
@@ -1552,18 +1635,17 @@ describe('entering a credential', () => {
     maxLabelBytes: 256,
     types: [ENGINE_LOGIN, { id: 'atlas.plain/v1', fields: [{ name: 'address', secret: false, required: true, format: 'url', multiline: false, maxBytes: 0 }] }],
   };
-  const ENGINE = 'Engine login From Atlas Deploy';
+  const ENGINE = 'Engine login';
 
   it('draws what a plugin declares of a type in its own words: the title, what it is for and whose it is, the sections, for each field the label, what it is for and an example, the values of a field in a select, a field with an order first; and a secret with its lock and none of an example or a default', async () => {
     await drawn({ ...filled(NOW), declarations: { atlas: PRESENTED } });
     const sheet = await openNew();
-    choose(within(sheet).getByRole('combobox', { name: /^Type/ }), ENGINE);
-    const type = within(sheet).getByRole('combobox', { name: /^Type/ });
-    expect(type).toHaveTextContent('Engine login');
-    // What the type is for, and whose it is, stay in view once the list has closed.
-    expect(type).toHaveAccessibleDescription(/^Signs in to an engine\. From Atlas Deploy\.\s*$/);
+    // The card says what the type is for, in the plugin's words, and the form is drawn from the type.
+    expect(within(sheet).getByRole('radio', { name: ENGINE })).toHaveAccessibleDescription(/^Signs in to an engine\.\s*$/);
+    pick(sheet, ENGINE);
+    expect(sheet).toHaveTextContent('Engine login');
     expect(within(sheet).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Credential', 'Server', 'Sign in']);
-    expect([...sheet.querySelectorAll('label')].map((label) => label.textContent)).toEqual(['Plugin*', 'Type*', 'Name*', 'Engine*', 'Server address*', 'Access token*']);
+    expect([...sheet.querySelectorAll('label')].map((label) => label.textContent)).toEqual(['Name*', 'Engine*', 'Server address*', 'Access token*']);
     expect(boxOf(sheet, /^Server address/)).toHaveAttribute('placeholder', 'https://host:8200');
     expect(boxOf(sheet, /^Server address/)).toHaveAccessibleDescription(/^Where the engine listens\.\s*$/);
     const engine = boxOf(sheet, /^Engine/);
@@ -1578,22 +1660,21 @@ describe('entering a credential', () => {
   it('starts a type from the defaults that it declares and another type from its own: what was typed for the one is not carried to the other, and no secret starts from a default', async () => {
     await drawn({ ...filled(NOW), declarations: { atlas: PRESENTED } });
     const sheet = await openNew();
-    const types = (): HTMLElement => within(sheet).getByRole('combobox', { name: /^Type/ });
-    choose(types(), ENGINE);
+    pick(sheet, ENGINE);
     expect(boxOf(sheet, /^Server address/)).toHaveValue('https://127.0.0.1:8200');
     expect(boxOf(sheet, /^Engine/)).toHaveValue('kv');
     expect(boxOf(sheet, /^Access token/)).toHaveValue('');
     fireEvent.change(boxOf(sheet, /^Server address/), { target: { value: 'https://typed.example' } });
     typeOf(sheet, 'atlas.plain/v1');
     expect(boxOf(sheet, /^Address/)).toHaveValue('');
-    choose(types(), ENGINE);
+    pick(sheet, ENGINE);
     expect(boxOf(sheet, /^Server address/)).toHaveValue('https://127.0.0.1:8200');
   });
 
   it('sends what the form started from with what was typed: the defaults are the material\'s values, and the secret is only what the person typed', async () => {
     const { twin } = await drawn({ ...filled(NOW), declarations: { atlas: PRESENTED } });
     const sheet = await openNew();
-    choose(within(sheet).getByRole('combobox', { name: /^Type/ }), ENGINE);
+    pick(sheet, ENGINE);
     fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'engine login' } });
     fireEvent.change(boxOf(sheet, /^Access token/), { target: { value: SECRET } });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
@@ -1920,11 +2001,73 @@ describe('entering a credential', () => {
     await drawn();
     const sheet = await openNew();
     const size = (): string | null => sheet.querySelector('[data-ov-size]')?.getAttribute('data-ov-size') ?? null;
-    expect(size()).toBe('narrow');
-    typeOf(sheet, 'core.x509/v1');
+    // The gallery is as wide as its cards need, the form of a key is as wide as a line of one, and the form of a token is narrow.
     expect(size()).toBe('standard');
     typeOf(sheet, 'core.bearer/v1');
     expect(size()).toBe('narrow');
+    typeOf(sheet, 'core.x509/v1');
+    expect(size()).toBe('standard');
+  });
+
+  it('goes on from an issuer\'s card to the sheet that makes an issued credential, with that issuer chosen, and not to a form of material', async () => {
+    await drawn();
+    const sheet = await openNew();
+    fireEvent.click(within(sheet).getByRole('radio', { name: 'tokens' }));
+    expect(within(sheet).getByRole('radio', { name: 'tokens' })).toHaveAccessibleDescription('Issued by Delta Vault');
+    // An issuer whose plugin declares no category stands in the page's own group of them, and not in the category of a kind of what it makes.
+    expect(within(within(sheet).getByRole('group', { name: /^Issued/ })).getByRole('radio', { name: 'tokens' })).toBeInTheDocument();
+    expect(within(within(sheet).getByRole('group', { name: /^Cloud/ })).queryByRole('radio', { name: 'tokens' })).toBeNull();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Next' }));
+    await flush();
+    expect(screen.queryByRole('dialog', { name: 'New credential' })).toBeNull();
+    const issued = sheetOf('New issued credential');
+    expect(issued).toHaveTextContent('tokens');
+    expect(within(issued).queryByRole('button', { name: 'Next' })).toBeNull();
+  });
+
+  it('says why a card cannot be chosen: a kind that no running plugin takes, and an issuer that the host does not serve; and goes on from neither', async () => {
+    await drawn();
+    const sheet = await openNew();
+    const nobody = within(sheet).getByRole('radio', { name: 'OAuth tokens' });
+    expect(nobody).toHaveAttribute('aria-disabled', 'true');
+    expect(nobody).toHaveAccessibleDescription('No running plugin takes this.');
+    const sso = within(sheet).getByRole('radio', { name: 'sso' });
+    expect(sso).toHaveAttribute('aria-disabled', 'true');
+    expect(sso).toHaveAccessibleDescription('The host does not serve this issuer yet: may ask you to sign in.');
+    fireEvent.click(nobody);
+    fireEvent.click(sso);
+    expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('says that a plugin could not say what it accepts, with a Try again, and not that the plugins are being read for ever: the cards it may take are not known and not refused, and the command asks again', async () => {
+    const { twin } = await drawn(filled(NOW), FILLED_CONNECTIONS, undefined, true, (own) => {
+      own.fail('declarations', 'atlas', new Error('not loaded'));
+    });
+    const sheet = await openNew();
+    expect(sheet).toHaveTextContent('Couldn\'t read what some plugins accept, so some kinds may be missing.');
+    expect(sheet).not.toHaveTextContent('Reading what the plugins accept');
+    expect(within(sheet).getByRole('radio', { name: 'OAuth tokens' })).toHaveAccessibleDescription('Couldn\'t read what every plugin accepts.');
+    twin.fail('declarations', 'atlas', undefined);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Try again' }));
+    await flush();
+    expect(within(sheet).queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(within(sheet).getByRole('radio', { name: 'OAuth tokens' })).toHaveAccessibleDescription('No running plugin takes this.');
+    expect(within(sheet).getByRole('radio', { name: 'AWS access keys' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('finds the cards that match every word of a search, says so when none does, and leaves nothing chosen that the search hides', async () => {
+    await drawn();
+    const sheet = await openNew();
+    const search = within(sheet).getByRole('searchbox', { name: 'Search the kinds of credential' });
+    fireEvent.click(within(sheet).getByRole('radio', { name: 'Bearer token' }));
+    expect(within(sheet).getByRole('button', { name: 'Next' })).not.toHaveAttribute('aria-disabled', 'true');
+    fireEvent.change(search, { target: { value: 'aws temp' } });
+    expect(within(sheet).getAllByRole('radio')).toHaveLength(1);
+    expect(within(sheet).getByRole('radio', { name: 'AWS temporary credentials' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAccessibleDescription('Choose a kind of credential.');
+    fireEvent.change(search, { target: { value: 'zzzz nothing like it' } });
+    expect(within(sheet).queryAllByRole('radio')).toHaveLength(0);
+    expect(sheet).toHaveTextContent('No kind of credential matches');
   });
 });
 
@@ -1952,10 +2095,22 @@ describe('the marks of the plugins', () => {
     expect(drawnBy(markOf('Delta Vault'))).toBe('lock');
   });
 
-  it('draws a plugin the window does not list by the host\'s glyph for a plugin, and never fails for it', async () => {
+  it('draws a plugin the window does not list by a key and never by the host\'s package, and never fails for it', async () => {
     await drawn();
     const first = document.querySelector('[data-cu-part="list"] [data-cu-part="plugin-mark"]');
-    expect(drawnBy(first)).toBe('package');
+    expect(drawnBy(first)).toBe('key-round');
+  });
+
+  it('draws a plugin that ships no image and names no glyph by a key, never by the host\'s package, and falls back to the same key when its image cannot be loaded', async () => {
+    const entries = [{ id: 'delta-vault', name: 'Delta Vault', phase: 'ready', contribution: { plugin: { name: 'Delta Vault' } } }, { id: 'atlas', name: 'Atlas Deploy', phase: 'ready', iconUrl: IMAGE, contribution: { plugin: { name: 'Atlas Deploy' } } }];
+    plugins = { getSnapshot: () => entries, subscribe: () => () => undefined } as unknown as PluginSource;
+    await drawn();
+    const list = document.querySelector<HTMLElement>('[data-cu-part="list"]');
+    const markOf = (name: string): Element | null | undefined => within(list!).getAllByText(name)[0]?.parentElement?.querySelector('[data-cu-part="plugin-mark"]');
+    expect(drawnBy(markOf('Delta Vault'))).toBe('key-round');
+    expect(drawnBy(markOf('Atlas Deploy'))).toBe(IMAGE);
+    fireEvent.error(markOf('Atlas Deploy')!.querySelector('img')!);
+    expect(drawnBy(markOf('Atlas Deploy'))).toBe('key-round');
   });
 
   it('draws the plugin by the same mark in the header of the detail and among its facts, and says the type by its title and its glyph', async () => {
@@ -1991,21 +2146,7 @@ describe('the marks of the plugins', () => {
     expect(within(editor).getAllByRole('checkbox').map((box) => box.closest('label')?.textContent)).toEqual(['Atlas Deploy', 'Borealis Registry', 'Delta Vault']);
   });
 
-  it('offers the plugins in the New credential sheet by their marks, and shows the chosen one in the closed select', async () => {
-    plugins = marked();
-    await drawn();
-    press('New credential');
-    await flush();
-    const sheet = sheetOf('New credential');
-    fireEvent.click(within(sheet).getByRole('combobox', { name: /^Plugin/ }));
-    const list = screen.getByRole('listbox', { name: /^Plugin/ });
-    expect(drawnBy(within(list).getByRole('option', { name: 'Atlas Deploy' }))).toBe(IMAGE);
-    expect(drawnBy(within(list).getByRole('option', { name: 'Delta Vault' }))).toBe('lock');
-    fireEvent.click(within(list).getByRole('option', { name: 'Delta Vault' }));
-    expect(drawnBy(within(sheetOf('New credential')).getByRole('combobox', { name: /^Plugin/ }))).toBe('lock');
-  });
-
-  it('says in every row of the Type list whose the type is, in words and in a mark: a type of the SDK\'s is built in, a plugin\'s has the plugin\'s mark and name, so that a plugin\'s type titled like a built-in one does not read as it', async () => {
+  it('says whose a type is that no kind is for, by the plugin\'s mark and name, so that a plugin\'s type titled like a built-in one does not read as it', async () => {
     plugins = marked();
     const SAME_TITLE: WireDeclarations = {
       reason: '',
@@ -2018,25 +2159,13 @@ describe('the marks of the plugins', () => {
     await drawn({ ...filled(NOW), declarations: { atlas: SAME_TITLE } });
     press('New credential');
     await flush();
-    fireEvent.click(within(sheetOf('New credential')).getByRole('combobox', { name: /^Plugin/ }));
-    fireEvent.click(within(screen.getByRole('listbox', { name: /^Plugin/ })).getByRole('option', { name: 'Atlas Deploy' }));
-    await flush();
-    const types = (): HTMLElement => within(sheetOf('New credential')).getByRole('combobox', { name: /^Type/ });
-    const rowsOf = (): HTMLElement => {
-      fireEvent.click(types());
-      return screen.getByRole('listbox', { name: /^Type/ });
-    };
-
-    // The two rows have the one title and tell themselves apart by the words and the mark beside it.
-    expect(within(rowsOf()).getAllByRole('option').map((row) => row.querySelector('[data-ov-part="option-label"]')?.textContent)).toEqual(['AWS credentials', 'AWS credentials']);
-    expect(drawnBy(within(screen.getByRole('listbox', { name: /^Type/ })).getByRole('option', { name: 'AWS credentials Built in' }))).toBe('server');
-    expect(drawnBy(within(screen.getByRole('listbox', { name: /^Type/ })).getByRole('option', { name: 'AWS credentials From Atlas Deploy' }))).toBe(IMAGE);
-    fireEvent.click(within(screen.getByRole('listbox', { name: /^Type/ })).getByRole('option', { name: 'AWS credentials From Atlas Deploy' }));
-    expect(drawnBy(types())).toBe(IMAGE);
-    expect(types()).toHaveAccessibleDescription(/^From Atlas Deploy\.\s*$/);
-    fireEvent.click(within(rowsOf()).getByRole('option', { name: 'AWS credentials Built in' }));
-    expect(drawnBy(types())).toBe('server');
-    expect(types()).toHaveAccessibleDescription(/^Built in\.\s*$/);
+    const sheet = sheetOf('New credential');
+    // The SDK's type is the catalog's kinds, titled as the catalog titles them; the plugin's own is a card of its own, with its plugin's mark and name.
+    const own = within(sheet).getByRole('radio', { name: 'AWS credentials' });
+    expect(own).toHaveAccessibleDescription('From Atlas Deploy');
+    expect(drawnBy(own)).toBe(IMAGE);
+    expect(within(sheet).getAllByRole('radio', { name: 'AWS credentials' })).toHaveLength(1);
+    expect(within(sheet).getByRole('radio', { name: 'AWS access keys' })).toBeInTheDocument();
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bodyOf, type BodyFacts } from './body';
+import { bodyOf, type Body, type BodyFacts } from './body';
 import { rowsOf } from './model';
 import { bindingsOf, credentialsOf } from './read';
 import type { PluginFacts, Row, StorePanel } from './types';
@@ -24,7 +24,7 @@ describe('bodyOf', () => {
   });
 
   it('is one panel in place of the list when the store cannot be used, with the action only where trying again can help', () => {
-    expect(bodyOf(facts({ store: locked }))).toEqual({ kind: 'panel', panel: { id: 'store', tone: 'warning', title: 'Keychain locked', line: 'Unlock it, then try again.', action: 'retry', reason: 'custody-locked', recovery: 'clears' } });
+    expect(bodyOf(facts({ store: locked }))).toEqual({ kind: 'panel', panel: { id: 'store', tone: 'warning', title: 'Keychain locked', line: 'Unlock it, then try again.', action: 'retry', reason: 'custody-locked', recovery: 'clears', commands: false } });
     expect(bodyOf(facts({ store: { ...locked, recovery: 'unknown', reason: 'from-the-future' } }))).toMatchObject({ kind: 'panel', panel: { id: 'store', action: undefined, recovery: 'unknown' } });
   });
 
@@ -69,9 +69,26 @@ describe('bodyOf', () => {
   });
 
   it('says nothing to list as a panel, and every plugin that failed with the host\'s line for the first', () => {
-    expect(bodyOf(facts({ rows: [] }))).toMatchObject({ kind: 'panel', panel: { id: 'empty', action: undefined } });
+    // The panel of a store with nothing in it is where the first credential is made.
+    expect(bodyOf(facts({ rows: [] }))).toMatchObject({ kind: 'panel', panel: { id: 'empty', action: 'new', commands: true } });
     const failed = rowsFor(plugin({ credentials: undefined, problem: { kind: 'timeout', text: 'The credential operation took too long. Try again.' } }));
     expect(bodyOf(facts({ rows: failed }))).toMatchObject({ kind: 'panel', panel: { id: 'failed', tone: 'error', line: 'The credential operation took too long. Try again.', action: 'retry' } });
+  });
+
+  it('keeps the header\'s commands beside the panels of a store that can be used and has something to do (nothing in it, no plugin, a reset that ended), and beside no other', () => {
+    const kept = (body: Body): boolean | undefined => (body.kind === 'panel' ? body.panel.commands : undefined);
+    expect(kept(bodyOf(facts({ rows: [] })))).toBe(true);
+    expect(kept(bodyOf(facts({ plugins: 0, rows: [] })))).toBe(true);
+    expect(kept(bodyOf(facts({ reset: 'done', rows: [] })))).toBe(true);
+    // Not while the store waits on the keychain, was damaged or locked, has no keychain, could not be read, or a read was stopped or failed.
+    expect(kept(bodyOf(facts({ loaded: false, waiting: true, rows: [] })))).toBe(false);
+    expect(kept(bodyOf(facts({ store: locked, rows: [] })))).toBe(false);
+    expect(kept(bodyOf(facts({ store: damaged, rows: [] })))).toBe(false);
+    expect(kept(bodyOf(facts({ store: noKeychain, rows: [] })))).toBe(false);
+    expect(kept(bodyOf(facts({ reset: 'failed', rows: [] })))).toBe(false);
+    expect(kept(bodyOf(facts({ statusFailed: true, rows: [] })))).toBe(false);
+    expect(kept(bodyOf(facts({ cancelled: true, rows: [] })))).toBe(false);
+    expect(kept(bodyOf(facts({ inventory: 'failed', plugins: 0, rows: [] })))).toBe(false);
   });
 
   it('keeps the list when only some plugins failed: a row says which, and the rest are listed', () => {

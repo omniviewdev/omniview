@@ -4,14 +4,14 @@ import type { HostPageProps } from '../../plugins/host/hostPages';
 import type { PluginEntry } from '../../plugins/host/pluginStore';
 import { DEFAULT_RAIL_ICON, failedOf, railOf } from '../../plugins/host/rail';
 
-// The mark of a plugin on this page: what the window's rail draws for it (`plugins/host/rail.ts`: the plugin's own image where the host serves one, else the glyph and the hue its contribution names, else the host's glyph for a plugin), so a plugin
-// is found by the same mark in the rail, in the list, in the filter, in the detail and in the pickers. The page is given the plugin store (`HostPageProps.plugins`), reads the marks from it and hands them down by context; a part drawn without
-// the page (a test of a cell) has none, and draws the host's glyph.
+// The mark of a plugin on this page: what the window's rail draws for it (`plugins/host/rail.ts`: the plugin's own image where the host serves one, else the glyph and the hue its contribution names), so a plugin
+// is found by the same mark in the rail, in the list, in the filter, in the detail and in the pickers. A plugin that ships no image and names no glyph is drawn by a key and not by the host's glyph for a plugin (a package, a cube: it says nothing of what the plugin
+// does, and every plugin on this page keeps credentials). The page is given the plugin store (`HostPageProps.plugins`), reads the marks from it and hands them down by context; a part drawn without the page (a test of a cell) has none, and draws the key.
 
 export type PluginMark = { readonly icon: IconName; readonly tone: KindTileTone; readonly image: string | undefined };
 
-/** The mark of a plugin the window does not list, or lists without an interface (it is loading, or has no page): the host's own glyph for a plugin, in the neutral tile. */
-export const NO_MARK: PluginMark = { icon: DEFAULT_RAIL_ICON, tone: 'neutral', image: undefined };
+/** The mark of a plugin that ships no image and names no glyph, of one the window does not list, and of one it lists without an interface (it is loading, or has no page): the key, in the neutral tile. It is also what an image that cannot be loaded falls back to. */
+export const NO_MARK: PluginMark = { icon: 'key-round', tone: 'neutral', image: undefined };
 
 /** The mark of every plugin the window lists, as the rail draws it: the entries that contribute, and the ones that did not load; a plugin that is loading has only its icon, which the host serves whether or not the plugin runs. */
 export function marksOf(entries: readonly PluginEntry[]): ReadonlyMap<string, PluginMark> {
@@ -21,7 +21,7 @@ export function marksOf(entries: readonly PluginEntry[]): ReadonlyMap<string, Pl
   }
 
   for (const entry of [...railOf(entries), ...failedOf(entries)]) {
-    marks.set(entry.id, { icon: entry.icon, tone: entry.accent ?? 'neutral', image: entry.image });
+    marks.set(entry.id, { icon: entry.icon === DEFAULT_RAIL_ICON && entry.accent === undefined ? NO_MARK.icon : entry.icon, tone: entry.accent ?? 'neutral', image: entry.image });
   }
 
   return marks;

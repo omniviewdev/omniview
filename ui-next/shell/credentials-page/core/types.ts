@@ -89,6 +89,8 @@ export type WireType = {
   readonly owner?: string | undefined;
   readonly title?: string | undefined;
   readonly description?: string | undefined;
+  readonly category?: string | undefined;
+  readonly icon?: string | undefined;
   readonly groups?: ReadonlyArray<{ readonly name: string; readonly title: string; readonly collapsed: boolean }> | null | undefined;
 };
 
@@ -123,6 +125,8 @@ export type WireIssuer = {
   readonly reason: string;
   readonly title?: string | undefined;
   readonly description?: string | undefined;
+  readonly category?: string | undefined;
+  readonly icon?: string | undefined;
   readonly parameters?: ReadonlyArray<{
     readonly name: string;
     readonly required: boolean;

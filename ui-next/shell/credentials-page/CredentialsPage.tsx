@@ -1,4 +1,5 @@
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import type { PageHeaderCommands } from '@omniviewdev/kit';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ConnectionsState } from '../../plugins/host/connections';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
 import { pageMemoryOf, usePageMemory } from '../../plugins/host/pageMemory';
@@ -6,7 +7,7 @@ import { isPlainObject } from '../core/tabs/json';
 import { useMaybeNotices } from '../notices/context';
 import { BindSheet, type BindMode } from './BindSheet';
 import type { CredentialsClient } from './core/types';
-import { ENTRY, PAGE } from './core/words';
+import { ENTRY, ISSUED, PAGE, SLOTS } from './core/words';
 import { ConnectionsView } from './ConnectionsView';
 import { CredentialsList } from './CredentialsList';
 import styles from './CredentialsPage.module.css';
@@ -66,7 +67,8 @@ function CredentialsPageBody({ tabs, tabId, connections, deps }: HostPageProps &
   const [asking, setAsking] = useState(false);
   const [entry, setEntry] = useState<EntryMode | undefined>(undefined);
   const [binding, setBinding] = useState<BindMode | undefined>(undefined);
-  const [issuing, setIssuing] = useState(false);
+  // The issued sheet is open when this is a text: the key of the issuer the gallery chose, or empty where the person chooses it there.
+  const [issuing, setIssuing] = useState<string | undefined>(undefined);
   // Which side the page is on is kept in the tab's memory, with what else the lists keep there, so that the page's own entry (the rail's key) can take it back to the credentials: the page opens on the credentials.
   const side = useSyncExternalStore(tabs.subscribe, () => viewOf(memory.read()));
   const { body } = snapshot;
@@ -77,13 +79,14 @@ function CredentialsPageBody({ tabs, tabId, connections, deps }: HostPageProps &
     setAsking(true);
   };
 
+  // The gallery's cards and the issued sheet are made of what the plugins declare: what a plugin could not say when it was asked is asked again as either opens.
   const openNew = useCallback((): void => {
-    setEntry({ kind: 'create' });
-  }, []);
-  const openIssued = useCallback((): void => {
-    // What a plugin could not say when it was asked is asked again as the sheet that needs it opens.
     void store.declareMissing();
-    setIssuing(true);
+    setEntry({ kind: 'create' });
+  }, [store]);
+  const openIssued = useCallback((): void => {
+    void store.declareMissing();
+    setIssuing('');
   }, [store]);
   // A new credential needs a store that can be used and a running plugin that keeps credentials, and so does a new issued one.
   const newReason = snapshot.status?.usable === false ? ENTRY.unusable : snapshot.offering.length === 0 ? ENTRY.noPlugin : undefined;
@@ -94,15 +97,28 @@ function CredentialsPageBody({ tabs, tabId, connections, deps }: HostPageProps &
   const showConnections = useCallback((): void => {
     memory.write(withView(memory.read(), 'connections'));
   }, [memory]);
+  // The header's commands, with the list and beside a panel that keeps them: a new credential (filled), a new issued one (both say why where they cannot be made), and the connections' side.
+  const commands = useMemo<Pick<PageHeaderCommands, 'primary' | 'secondary'>>(
+    () => ({
+      primary: { id: 'new-credential', label: ENTRY.create.title, icon: 'plus', onSelect: openNew, disabledReason: newReason },
+      secondary: [
+        { id: 'new-issued', label: ISSUED.open, icon: 'plus', onSelect: openIssued, disabledReason: newReason },
+        { id: 'connections', label: SLOTS.open, icon: 'plug', onSelect: showConnections },
+      ],
+    }),
+    [openNew, newReason, openIssued, showConnections],
+  );
+  // A panel keeps them where the store can be used and there is something to do: the panel of a store with nothing in it is where the first credential is made. A store that is locked, damaged or has no keychain keeps its Refresh only.
+  const withCommands = snapshot.status?.usable === true && body.kind === 'panel' && body.panel.commands;
 
   return (
     <div className={styles.page} data-cu-page="" data-cu-body={body.kind}>
-      {body.kind === 'list' && side === 'connections' ? (
+      {side === 'connections' && (body.kind === 'list' || withCommands) ? (
         <ConnectionsView snapshot={snapshot} store={store} memory={memory} onBind={setBinding} onCredentials={showCredentials} />
       ) : (
         <>
           <div className={styles.list} data-cu-part="list" data-cu-body={body.kind}>
-            {body.kind === 'panel' ? <StatePanel panel={body.panel} store={store} reading={snapshot.reading} onReset={ask} /> : <CredentialsList snapshot={snapshot} store={store} memory={memory} onNew={openNew} newReason={newReason} onIssued={openIssued} onConnections={showConnections} />}
+            {body.kind === 'panel' ? <StatePanel panel={body.panel} store={store} reading={snapshot.reading} onReset={ask} onNew={newReason === undefined ? openNew : undefined} commands={withCommands ? commands : undefined} /> : <CredentialsList snapshot={snapshot} store={store} memory={memory} commands={commands} />}
           </div>
           {body.kind === 'panel' ? null : <Detail row={snapshot.selected} store={store} onEntry={setEntry} onBind={setBinding} onIssued={openIssued} />}
         </>
@@ -123,14 +139,23 @@ function CredentialsPageBody({ tabs, tabId, connections, deps }: HostPageProps &
         <EntrySheet
           mode={entry}
           offering={snapshot.offering}
+          declared={snapshot.declared}
+          declaredAll={snapshot.declaredAll}
+          unread={!snapshot.declaredAll && snapshot.loaded && !snapshot.reading}
+          issuers={snapshot.issuers}
           store={store}
+          onIssued={(issuer) => {
+            setEntry(undefined);
+            setIssuing(issuer);
+          }}
           onClose={() => {
             setEntry(undefined);
           }}
         />
       )}
-      {issuing ? (
+      {issuing === undefined ? null : (
         <IssuedSheet
+          initialIssuer={issuing}
           offering={snapshot.offering}
           rows={snapshot.rows}
           declared={snapshot.declared}
@@ -138,10 +163,10 @@ function CredentialsPageBody({ tabs, tabId, connections, deps }: HostPageProps &
           words={snapshot.words}
           store={store}
           onClose={() => {
-            setIssuing(false);
+            setIssuing(undefined);
           }}
         />
-      ) : null}
+      )}
       {binding === undefined ? null : (
         <BindSheet
           mode={binding}

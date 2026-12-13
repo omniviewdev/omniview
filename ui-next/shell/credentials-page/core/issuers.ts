@@ -36,6 +36,9 @@ export type IssuerFacts = {
   readonly title: string;
   /** One line that says what the issuer does, or empty. */
   readonly description: string;
+  /** The category and the glyph the plugin declares for it (a category of the SDK's closed list, a name of the kit's glyphs), or empty: how the gallery groups and draws it. */
+  readonly category: string;
+  readonly icon: string;
   /** The id of the type of credential it makes. */
   readonly produces: string;
   readonly serving: boolean;
@@ -96,6 +99,8 @@ export function issuersOf(wire: readonly WireIssuer[] | null | undefined): reado
         issuer,
         title: plain(entry.title, SAY.title) || issuer,
         description: plain(entry.description, SAY.description),
+        category: plain(entry.category, BOUNDS.type),
+        icon: plain(entry.icon, BOUNDS.type),
         produces: plain(entry.produces, BOUNDS.type),
         serving: entry.serving,
         reason: entry.serving ? '' : entry.reason === 'asks-a-person' || entry.reason === 'revokes' ? entry.reason : 'unknown',

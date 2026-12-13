@@ -28,6 +28,8 @@ export type EntryField = {
   readonly initial: string;
   /** The format the field declares (the SDK's vocabulary: `aws-access-key-id`, `pem-certificate-chain`), or empty: what a value looks like, which the form checks as a warning. */
   readonly format: string;
+  /** What the value must begin with, held as a warning: only a kind of the catalog (`kinds.ts`) says it, and its line says what is wrong and what to do. */
+  readonly starts?: { readonly with: readonly string[]; readonly say: string } | undefined;
   /** From 1, puts the field before those of its section that have none; 0 is none. */
   readonly order: number;
   /** The values the form offers for the field, none for a secret or a multiline field, whatever the host said. */
@@ -47,6 +49,9 @@ export type EntryType = {
   readonly origin: 'plugin' | 'core';
   /** The plugin that declares a plugin's type, by its id; empty for the SDK's. */
   readonly owner: string;
+  /** The category and the glyph the plugin declares for it (a category of the SDK's closed list, a name of the kit's glyphs), or empty: how the gallery groups and draws a type that no kind of the catalog is for. */
+  readonly category: string;
+  readonly icon: string;
   readonly groups: readonly EntryGroup[];
   readonly fields: readonly EntryField[];
 };
@@ -174,6 +179,8 @@ export function declaredOf(wire: WireDeclarations | null | undefined): Declared 
       description: plain(type.description, SAY.description),
       origin,
       owner: origin === 'core' ? '' : plain(type.owner, BOUNDS.plugin) || plain(wire?.plugin, BOUNDS.plugin),
+      category: plain(type.category, BOUNDS.type),
+      icon: plain(type.icon, BOUNDS.type),
       groups,
       fields: fieldsOf(type.fields),
     }];

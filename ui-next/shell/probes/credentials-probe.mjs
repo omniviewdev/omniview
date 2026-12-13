@@ -71,7 +71,7 @@
 //                               raw-type         a type is said by its id (core.bearer/v1) where a person reads its title (Bearer token)               -> scene.titles
 //                               raw-label        a field is labelled by its name (access_key_id) where a person reads its label (Access key ID)        -> scene.titles
 //                               secret-word      the word secret stands beside the label of a secret field, where its lock should be alone             -> scene.titles
-//                               rows-uneven      the plugin and type fields of the form are a row taller than the fields under them                      -> layout.form
+//                               rows-uneven      the secret fields of the form are a row taller than the fields over them                        -> layout.form
 //                               origin-hidden    the rows of the Type list do not say whose each type is: the words of the SDK's types are gone         -> scene.presented
 //   ASSERTION_OFF=<regex>     drops the failures whose line matches, as if the assertion that says them were not there: the control's own is removed with it, and the control must then print NOT DETECTED
 //
@@ -174,6 +174,21 @@ const reword = (from, to) => async (page) =>
     [from, to],
   );
 const CONTROLS = {
+  // A stored credential is the host's and no plugin keeps it: a form that asks which plugin keeps it (here a field put into the sheet) is the fault.
+  'plugin-asked': {
+    section: 'entry',
+    named: 'entry.plugin',
+    allowed: ['entry.plugin', 'entry.gallery'],
+    plant: async (page) =>
+      page.evaluate(() => {
+        const ask = () => {
+          const sheet = document.querySelector('dialog[data-cu-part="entry"]');
+          if (sheet !== null && sheet.querySelector('[data-probe-plugin]') === null) sheet.insertAdjacentHTML('beforeend', '<label data-probe-plugin>Keep for <select><option>Atlas Deploy</option></select></label>');
+        };
+        new MutationObserver(ask).observe(document.body, { childList: true, subtree: true });
+        ask();
+      }),
+  },
   'detail-wide': { section: 'scenes', scenes: ['filled'], named: 'layout.detail', allowed: ['layout.detail'], plant: style('[data-cu-page] { grid-template-columns: minmax(0, 1fr) 5px 420px !important; }') },
   'list-overflow': {
     section: 'scenes',
@@ -492,9 +507,9 @@ Object.assign(CONTROLS, {
       }),
   },
   // The plugin and type fields with no lane under them were 22 px shorter than the fields under them: the rows of the form did not keep one rhythm.
-  'rows-uneven': { section: 'polish', named: 'layout.form', allowed: ['layout.form'], plant: style('dialog[data-cu-part="entry"] [data-ov-layout]:has([role="combobox"]) { padding-bottom: 14px !important; }') },
+  'rows-uneven': { section: 'polish', named: 'layout.form', allowed: ['layout.form'], plant: style('dialog[data-cu-part="entry"] [data-ov-layout]:has(input[type="password"]) { padding-bottom: 14px !important; }') },
   // A plugin may title its own type as it likes: with the words of the SDK's types gone from the rows of the Type list, its type titled AWS credentials reads exactly like the SDK's.
-  'origin-hidden': { section: 'presented', named: 'scene.presented', allowed: ['scene.presented'], plant: reword('Built in', '') },
+  'origin-hidden': { section: 'presented', named: 'scene.presented', allowed: ['scene.presented'], plant: reword('From Atlas Deploy', '') },
   // A plugin says its slots by a title and a line: with the title gone from the Slot column, a person reads the name the host is asked by.
   'slot-raw': { section: 'presented', named: 'presented.slots', allowed: ['presented.slots'], plant: reword('API access', 'api') },
   // An issuer says itself and its settings by the words its plugin declares: with its title gone from the list of issuers, a person reads its id.
@@ -502,7 +517,15 @@ Object.assign(CONTROLS, {
   // A label is the words of a plugin and may be one long word: with the label's wrap taken away (what it was before the kit's label broke a long word), it runs out of its track and the sheet scrolls sideways.
   'label-nowrap': { section: 'longwords', named: 'longwords.issued', allowed: ['longwords.issued'], plant: style('dialog[data-cu-part="issued"] label { overflow-wrap: normal !important; min-width: auto !important; }') },
   // A value that is not the shape its field says is warned of under the field once it has rested: with the warnings hidden, the form says nothing of a key that is not one.
-  'format-silent': { section: 'entry', named: 'entry.format', allowed: ['entry.format'], plant: style('dialog[data-cu-part="entry"] [data-ov-part="lane"][data-ov-kind="warning"] { display: none !important; }') },
+  'format-silent': { section: 'entry', named: 'entry.format', allowed: ['entry.format', 'entry.gallery'], plant: style('dialog[data-cu-part="entry"] [data-ov-part="lane"][data-ov-kind="warning"] { display: none !important; }') },
+  // A kind that no running plugin takes says why it cannot be chosen, in place of its line: with the reason gone, the card is off and says nothing of why.
+  'reason-hidden': { section: 'entry', named: 'entry.gallery', allowed: ['entry.gallery'], plant: reword('No running plugin takes this.', 'Unavailable') },
+  // The gallery is the SDK's categories, each a heading over its cards: with the headings gone, the cards are not in categories.
+  'groups-hidden': { section: 'entry', named: 'entry.gallery', allowed: ['entry.gallery'], plant: style('dialog[data-cu-part="entry"] [data-ov-part="group"] h3 { display: none !important; }') },
+  // An issuer that its plugin gives no category is filed in the page's own group of issuers, and never in the category of a kind of what it makes: with that group's name changed to a kind's category, the issuers read as filed there.
+  'issued-misfiled': { section: 'entry', named: 'entry.gallery', allowed: ['entry.gallery'], plant: reword('Issued', 'Cloud') },
+  // The first credential is made where there is none: with New credential said otherwise, an empty store (and a store with no plugin, which keeps the same commands) offers none.
+  'new-hidden': { section: 'scenes', named: 'scene.empty', allowed: ['scene.empty', 'scene.none'], plant: reword('New credential', 'Add') },
 });
 if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
 
@@ -510,11 +533,11 @@ if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE
 // What the scenes say. A word is a text the page must hold, or a pattern for the ones that count time (a lease that ends in 42 minutes says 41 or 42 a moment later).
 
 const PANELS = {
-  none: { state: 'plugins', tone: 'info', words: ['No credential plugins', 'Plugins that keep credentials appear here.'], buttons: [] },
-  empty: { state: 'empty', tone: 'info', words: ['No credentials yet', 'Entered and issued credentials appear here.'], buttons: [] },
-  locked: { state: 'store', tone: 'warning', words: ['Keychain locked', 'Unlock it, then try again.'], buttons: ['Try again'] },
-  nokeychain: { state: 'store', tone: 'info', words: ['No keychain', 'This build can\'t keep credentials.'], buttons: ['Reset store'] },
-  damaged: { state: 'store', tone: 'error', words: ['Store damaged', 'It can\'t be used until it is reset.'], buttons: ['Reset store'] },
+  none: { state: 'plugins', tone: 'info', words: ['No credential plugins', 'Plugins that keep credentials appear here.'], buttons: [], header: ['New credential', 'New issued credential', 'Connections', 'Refresh Credentials'] },
+  empty: { state: 'empty', tone: 'info', words: ['No credentials yet', 'Entered and issued credentials appear here.'], buttons: ['New credential'], header: ['New credential', 'New issued credential', 'Connections', 'Refresh Credentials'] },
+  locked: { state: 'store', tone: 'warning', words: ['Keychain locked', 'Unlock it, then try again.'], buttons: ['Try again'], header: ['Refresh Credentials'] },
+  nokeychain: { state: 'store', tone: 'info', words: ['No keychain', 'This build can\'t keep credentials.'], buttons: ['Reset store'], header: ['Refresh Credentials'] },
+  damaged: { state: 'store', tone: 'error', words: ['Store damaged', 'It can\'t be used until it is reset.'], buttons: ['Reset store'], header: ['Refresh Credentials'] },
 };
 const ROWS = [
   ['ci-token', ['Atlas Deploy', 'Bearer token', 'Entered', 'Ready', '2 connections']],
@@ -581,6 +604,8 @@ const READ = () => {
     hasTable: document.querySelector('[role="region"][aria-label="Credentials"]') !== null,
     hasSearch: document.querySelector('[data-cu-page] input[type="search"]') !== null,
     title: text(document.querySelector('[data-cu-page] h1')),
+    // The header's commands: every visible button of the page that is not in the panel (a panel scene has no list and no detail).
+    header: [...document.querySelectorAll('[data-cu-page] button')].filter((button) => button.checkVisibility() && button.closest('[data-cu-part="state"]') === null).map((button) => button.getAttribute('aria-label') ?? text(button)),
     listText: text(list),
     detailText: text(detail),
     heading: text(detail === null ? null : detail.querySelector('h2')),
@@ -748,8 +773,11 @@ async function scenesSection(browser, engine, viewportName, viewport, origin, pl
         const seen = S !== null && S.box !== null && S.box.w >= 120 && S.box.h >= 60;
         const missing = S === null ? want.words : want.words.filter((word) => !S.text.includes(word));
         const buttons = S === null ? [] : S.buttons;
-        if (!seen || S.id !== want.state || S.tone !== want.tone || !S.glyph || JSON.stringify(buttons) !== JSON.stringify(want.buttons) || missing.length > 0) {
-          fail(`scene.${scene}`, `panel ${S === null ? 'not drawn' : `${seen ? '' : 'not in view (it has no box of 120 x 60 px); '}${S.id} (wanted ${want.state}), tone ${S.tone} (wanted ${want.tone}), glyph ${String(S.glyph)}, buttons ${JSON.stringify(buttons)} (wanted ${JSON.stringify(want.buttons)})`}; missing ${JSON.stringify(missing)}`);
+        // A command that cannot be used says why in what its button reads, after its name.
+        const header = view.header ?? [];
+        const headerFits = header.length === want.header.length && want.header.every((name, at) => header[at].startsWith(name));
+        if (!seen || S.id !== want.state || S.tone !== want.tone || !S.glyph || JSON.stringify(buttons) !== JSON.stringify(want.buttons) || !headerFits || missing.length > 0) {
+          fail(`scene.${scene}`, `panel ${S === null ? 'not drawn' : `${seen ? '' : 'not in view (it has no box of 120 x 60 px); '}${S.id} (wanted ${want.state}), tone ${S.tone} (wanted ${want.tone}), glyph ${String(S.glyph)}, buttons ${JSON.stringify(buttons)} (wanted ${JSON.stringify(want.buttons)}), header ${JSON.stringify(header)} (wanted ${JSON.stringify(want.header)})`}; missing ${JSON.stringify(missing)}`);
         }
       } else {
         if (P === null || L === null || D === null) {
@@ -1275,31 +1303,34 @@ const ENTRY_READ = ([selector, secret]) => {
   };
 };
 
-/** The name of a row of a list that says whose each row is after its title: a type of the SDK's is Built in, a plugin's is From the plugin. A row of a list that says nothing of the kind has its title alone. */
-const rowNamed = (title) => new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: Built in| From .+)?$`);
-
-/** Chooses an option of a select whose options carry marks: its list is a popup in the top layer, outside the sheet, so the row is looked for in the page. */
-async function chooseRich(page, scope, label, option) {
-  await scope.getByRole('combobox', { name: label }).click();
-  await page.getByRole('listbox').getByRole('option', { name: rowNamed(option) }).click();
-  await sleep(150);
+/** Chooses a kind's card in the gallery of a new credential and goes on to its form. */
+async function chooseKind(page, scope, title) {
+  await scope.getByRole('radio', { name: title, exact: true }).click();
+  await scope.getByRole('button', { name: 'Next' }).click();
+  await sleep(250);
 }
 
-/** The rows of the open list of a type select: each title, whose the type is as the row says it, whether it is off, and its mark (an image or a glyph) with what draws it. */
-const TYPES_READ = () =>
-  [...document.querySelectorAll('[role="listbox"] [role="option"]')].map((row) => {
-    const label = (row.querySelector('[data-ov-part="option-label"]')?.textContent ?? '').trim();
+/** The cards of the gallery that is open: each title, the line under it (the reason where it cannot be chosen), its group, whether it is off and whether it is chosen, and its mark (an image or a glyph) with what draws it. */
+const KINDS_READ = () =>
+  [...document.querySelectorAll('[role="radio"]')].filter((card) => card.checkVisibility()).map((card) => {
+    const text = (id) => (document.getElementById(id ?? '')?.textContent ?? '').trim();
     return {
-      label,
-      origin: (row.textContent ?? '').trim().slice(label.length).trim(),
-      off: row.getAttribute('aria-disabled') === 'true',
-      mark: row.querySelector('img, svg') !== null,
-      drawn: row.querySelector('img')?.getAttribute('src') ?? row.querySelector('svg[data-ov-glyph]')?.getAttribute('data-ov-glyph') ?? null,
+      label: text(card.getAttribute('aria-labelledby')),
+      line: text(card.getAttribute('aria-describedby')),
+      // A heading that is not drawn (display: none) has its text all the same: only what is drawn says which category a card is in.
+      group: (() => {
+        const heading = card.closest('[data-ov-part="group"]')?.querySelector('h3, h4');
+        return heading?.checkVisibility() === true ? (heading.textContent ?? '').replace(/\d+$/, '').trim() : '';
+      })(),
+      off: card.getAttribute('aria-disabled') === 'true',
+      chosen: card.getAttribute('aria-checked') === 'true',
+      mark: card.querySelector('img, svg') !== null,
+      drawn: card.querySelector('img')?.getAttribute('src') ?? card.querySelector('svg[data-ov-glyph]')?.getAttribute('data-ov-glyph') ?? null,
     };
   });
 
-/** The titles of the types that the multiline section chooses. */
-const TYPE_TITLES = { 'core.ssh-key/v1': 'SSH key', 'core.x509/v1': 'X.509 certificate' };
+/** The titles of the kinds that the multiline section chooses. */
+const KIND_TITLES = { 'core.ssh-key/v1': 'SSH private key', 'core.x509/v1': 'TLS certificate and key' };
 
 /** The forms that enter a credential, replace what one holds and rename it. */
 async function entrySection(browser, engine, viewportName, viewport, origin, plant) {
@@ -1327,19 +1358,15 @@ async function entrySection(browser, engine, viewportName, viewport, origin, pla
     await page.getByRole('button', { name: 'New credential' }).click();
     if (!(await arrives())) fail('scene.entry', 'the sheet is not open after New credential was pressed');
     else {
-      // No plugin is chosen for the person, nothing is read for it, and Create says what to do first.
+      // The sheet opens at the gallery of kinds: none is chosen for the person, no plugin is asked for, and Next says what to do first.
       const reasonOf = async (locator) => locator.evaluate((button) => ({ off: button.getAttribute('aria-disabled') === 'true', reason: (button.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean).map((id) => (document.getElementById(id)?.textContent ?? '').trim()).join(' ').trim() }));
-      const first = { plugin: ((await sheet.getByRole('combobox', { name: /^Plugin/ }).textContent().catch(() => null)) ?? '').trim() === 'Choose a plugin' ? '' : 'a plugin', ...(await reasonOf(sheet.getByRole('button', { name: 'Create' }))), reading: ((await read())?.text ?? '').includes('Reading what this plugin') };
-      if (first.plugin !== '' || !first.off || first.reason !== 'Choose a plugin.' || first.reading) fail('scene.entry', `the sheet of a new credential opens with the plugin "${first.plugin}" and Create ${first.off ? 'off' : 'on'} saying "${first.reason}", ${first.reading ? 'reading' : 'not reading'} what a plugin declares (wanted no plugin chosen, Create off saying "Choose a plugin.", and nothing read)`);
-      await shot('entry-plugin');
-      await chooseRich(page, sheet, /^Plugin/, 'Atlas Deploy');
-      await sleep(300);
+      const first = { chosen: await sheet.getByRole('radio', { checked: true }).count(), selects: await sheet.getByRole('combobox').count(), ...(await reasonOf(sheet.getByRole('button', { name: 'Next' }))) };
+      if (first.chosen !== 0 || first.selects !== 0 || !first.off || first.reason !== 'Choose a kind of credential.') fail('scene.entry', `the sheet of a new credential opens with ${first.chosen} kind(s) chosen and ${first.selects} select(s), and Next ${first.off ? 'off' : 'on'} saying "${first.reason}" (wanted none chosen, no select, Next off saying "Choose a kind of credential.")`);
+      const types = await page.evaluate(KINDS_READ);
+      await shot('entry-gallery');
+      await chooseKind(page, sheet, 'Username and password');
       const second = await reasonOf(sheet.getByRole('button', { name: 'Create' }));
-      if (!second.off || second.reason !== 'Choose a type.') fail('scene.entry', `with the plugin chosen Create is ${second.off ? 'off' : 'on'} saying "${second.reason}" (wanted off, saying "Choose a type.")`);
-      await sheet.getByRole('combobox', { name: /^Type/ }).click();
-      const types = await page.evaluate(TYPES_READ);
-      await shot('entry-type');
-      await page.getByRole('listbox').getByRole('option', { name: rowNamed('Username and password') }).click();
+      if (!second.off || second.reason !== 'Name it.') fail('scene.entry', `with the kind chosen Create is ${second.off ? 'off' : 'on'} saying "${second.reason}" (wanted off, saying "Name it.")`);
       await sheet.getByLabel(/^Name/).fill('staging login');
       await sheet.getByLabel(/^Username/).fill('deploy');
       await sheet.getByLabel(/^Password/).fill(ENTRY_SECRET);
@@ -1351,9 +1378,9 @@ async function entrySection(browser, engine, viewportName, viewport, origin, pla
       if (view === null || view.title !== 'New credential' || !inWindow(view)) lacks.push(`the sheet is ${JSON.stringify(view?.frame)} in a window of ${view?.iw} x ${view?.ih}, titled "${view?.title}" (wanted New credential, inside the window)`);
       if (view !== null) {
         const bearer = types.find((option) => option.label === 'Bearer token');
-        const certificate = types.find((option) => option.label === 'X.509 certificate');
-        const key = types.find((option) => option.label === 'SSH key');
-        if (bearer === undefined || bearer.off || certificate === undefined || certificate.off || key === undefined || key.off || types.some((option) => option.label.includes('not yet'))) lacks.push(`the types are ${JSON.stringify(types)} (wanted Bearer token, X.509 certificate and SSH key on, and nothing that says not yet)`);
+        const certificate = types.find((option) => option.label === 'TLS certificate and key');
+        const key = types.find((option) => option.label === 'SSH private key');
+        if (bearer === undefined || bearer.off || certificate === undefined || certificate.off || key === undefined || key.off || types.some((option) => option.label.includes('not yet'))) lacks.push(`the kinds are ${JSON.stringify(types)} (wanted Bearer token, TLS certificate and key and SSH private key on, and nothing that says not yet)`);
         if (password === undefined || password.type !== 'password' || username === undefined || username.type === 'password') lacks.push(`the secret field is ${JSON.stringify(password)} and the username ${JSON.stringify(username)} (wanted the secret masked and the username plain)`);
         if (view.leaked) lacks.push('the secret is in the markup of the page (wanted nowhere)');
       }
@@ -1396,9 +1423,10 @@ async function entrySection(browser, engine, viewportName, viewport, origin, pla
     await page.getByRole('button', { name: 'New credential' }).click();
     if (!(await arrives())) fail('entry.format', 'the sheet is not open after New credential was pressed for an AWS key');
     else {
-      await chooseRich(page, sheet, /^Plugin/, 'Atlas Deploy');
-      await sleep(300);
-      await chooseRich(page, sheet, /^Type/, 'AWS credentials');
+      await chooseKind(page, sheet, 'AWS access keys');
+      // A stored credential is the host's and no plugin keeps it: the form asks for none, however many plugins take the kind.
+      const asked = await sheet.getByLabel(/^(Keep for|Plugin)\b/).count();
+      if (asked > 0) fail('entry.plugin', `the form of an AWS key has ${String(asked)} field(s) that ask which plugin keeps it (wanted none: a credential is the host's)`);
       await sheet.getByLabel(/^Name/).fill('aws keys');
       await sheet.getByLabel(/^Access key ID/).fill(FORMAT_WRONG);
       await sheet.getByLabel(/^Secret access key/).fill(ENTRY_SECRET);
@@ -1406,7 +1434,7 @@ async function entrySection(browser, engine, viewportName, viewport, origin, pla
       const warned = await page.evaluate(FORMAT_READ, ENTRY_DIALOG);
       const lacks = [];
       // The kit says "Warning:" before the line, for a reader who does not see its colour.
-      const wanted = ['A key ID starts with AKIA or ASIA and has 20 characters.', 'A secret access key has 40 characters. Copy it again.'].map((line) => `Warning: ${line}`);
+      const wanted = ['A long-lived key ID starts with AKIA. For ASIA, use temporary credentials.', 'A secret access key has 40 characters. Copy it again.'].map((line) => `Warning: ${line}`);
       if (warned === null || JSON.stringify(warned.warnings) !== JSON.stringify(wanted)) lacks.push(`the warnings are ${JSON.stringify(warned?.warnings)} (wanted ${JSON.stringify(wanted)}, one under each field, once the values rested)`);
       if (warned !== null && (warned.errors.length > 0 || warned.text.includes(FORMAT_WRONG) || warned.html.includes(ENTRY_SECRET))) lacks.push(`the sheet says ${JSON.stringify(warned.errors)} as refusals, ${warned.text.includes(FORMAT_WRONG) ? 'holds' : 'does not hold'} the wrong value in its words and ${warned.html.includes(ENTRY_SECRET) ? 'holds' : 'does not hold'} the secret in its markup (wanted no refusal, and neither)`);
       if (warned !== null && warned.createOff) lacks.push('Create is off while the values are of the wrong shape (wanted on: a warning is not a refusal)');
@@ -1416,6 +1444,64 @@ async function entrySection(browser, engine, viewportName, viewport, origin, pla
       const mended = await page.evaluate(FORMAT_READ, ENTRY_DIALOG);
       if (mended === null || JSON.stringify(mended.warnings) !== JSON.stringify([wanted[1]])) lacks.push(`after the key ID was mended the warnings are ${JSON.stringify(mended?.warnings)} (wanted only the one of the secret)`);
       if (lacks.length > 0) fail('entry.format', lacks.join('; '));
+      await sheet.getByRole('button', { name: 'Cancel' }).click();
+      await sleep(250);
+    }
+    // The gallery of kinds: the SDK's categories in their order, a mark on every card, a kind that no running plugin takes off with its reason, a search that leaves the cards that match and says so when none does, the two forms of the AWS type, and a certificate pasted wrong.
+    await page.getByRole('button', { name: 'New credential' }).click();
+    if (!(await arrives())) fail('entry.gallery', 'the sheet is not open after New credential was pressed for the gallery');
+    else {
+      const lacks = [];
+      const search = sheet.getByLabel('Search the kinds of credential');
+      const cards = await page.evaluate(KINDS_READ);
+      const groups = [...new Set(cards.map((card) => card.group))];
+      // The categories the probe knows by name, in their order: the gallery may have more (a product's own), and never these out of order.
+      const order = ['Cloud', 'Databases', 'Source control', 'SSH', 'Logins', 'Tokens', 'Certificates', 'Other', 'Issued'];
+      if (groups.length < 6 || groups.filter((group) => order.includes(group)).join('|') !== order.filter((group) => groups.includes(group)).join('|')) lacks.push(`the gallery's groups are ${JSON.stringify(groups)} (wanted the SDK's categories in their order, 6 or more)`);
+      const unmarked = cards.filter((card) => !card.mark).map((card) => card.label);
+      if (cards.length < 25 || unmarked.length > 0) lacks.push(`the gallery has ${cards.length} cards, and ${JSON.stringify(unmarked)} have no mark (wanted 25 or more, each with one)`);
+      const nobody = cards.find((card) => card.label === 'OAuth tokens');
+      if (nobody === undefined || !nobody.off || nobody.line !== 'No running plugin takes this.') lacks.push(`the card of a kind that no plugin takes is ${JSON.stringify(nobody)} (wanted off, saying "No running plugin takes this." in place of its line)`);
+      // An issuer that its plugin gives no category is in the page's own group of issuers, and never in the category of a kind of what it makes.
+      const issuers = cards.filter((card) => ['tokens', 'sso', 'burst', 'certs'].includes(card.label));
+      if (issuers.length !== 4 || issuers.some((card) => card.group !== 'Issued')) lacks.push(`the issuers are filed in ${JSON.stringify(issuers.map((card) => [card.label, card.group]))} (wanted the four of them, each in Issued)`);
+      await shot('gallery-categories');
+      await search.fill('aws temp');
+      await sleep(250);
+      const found = (await page.evaluate(KINDS_READ)).map((card) => card.label);
+      if (found.join('|') !== 'AWS temporary credentials') lacks.push(`a search for "aws temp" leaves ${JSON.stringify(found)} (wanted only AWS temporary credentials)`);
+      await shot('gallery-search');
+      await search.fill('oauth');
+      await sleep(250);
+      await shot('gallery-unavailable');
+      await search.fill('issued');
+      await sleep(250);
+      const issued = await page.evaluate(KINDS_READ);
+      await shot('gallery-issued');
+      if (issued.length !== 4 || issued.some((card) => card.group !== 'Issued')) lacks.push(`a search for "issued" leaves ${JSON.stringify(issued.map((card) => [card.label, card.group]))} (wanted the four issuers, in the group Issued)`);
+      await search.fill('zzzz nothing like it');
+      await sleep(250);
+      if ((await sheet.getByText('No kind of credential matches').count()) !== 1 || (await page.evaluate(KINDS_READ)).length !== 0) lacks.push('a search that matches nothing does not say so, or still shows cards');
+      await shot('gallery-empty');
+      await search.fill('');
+      await sleep(250);
+      await chooseKind(page, sheet, 'AWS access keys');
+      const keys = await page.evaluate(FORM_READ, ENTRY_DIALOG);
+      await shot('gallery-aws-keys');
+      await sheet.getByRole('button', { name: 'Change kind' }).click();
+      await chooseKind(page, sheet, 'AWS temporary credentials');
+      const session = await page.evaluate(FORM_READ, ENTRY_DIALOG);
+      await shot('gallery-aws-session');
+      if (keys === null || keys.labels.join('|') !== 'Name|Access key ID|Secret access key') lacks.push(`the form of AWS access keys has the labels ${JSON.stringify(keys?.labels)} (wanted Name, Access key ID and Secret access key: no session token)`);
+      if (session === null || session.labels.join('|') !== 'Name|Access key ID|Secret access key|Session token') lacks.push(`the form of AWS temporary credentials has the labels ${JSON.stringify(session?.labels)} (wanted the session token too)`);
+      await sheet.getByRole('button', { name: 'Change kind' }).click();
+      await chooseKind(page, sheet, 'TLS certificate and key');
+      await sheet.locator('textarea').first().fill('not a certificate');
+      await sleep(900);
+      const pem = await page.evaluate(FORMAT_READ, ENTRY_DIALOG);
+      if (pem === null || !pem.warnings.includes('Warning: Not a PEM certificate. Paste the file from its BEGIN line.')) lacks.push(`the warnings of a certificate pasted wrong are ${JSON.stringify(pem?.warnings)} (wanted the line that says it is not a PEM certificate)`);
+      await shot('gallery-pem');
+      if (lacks.length > 0) fail('entry.gallery', lacks.join('; '));
       await sheet.getByRole('button', { name: 'Cancel' }).click();
       await sleep(250);
     }
@@ -1511,9 +1597,7 @@ async function multilineSection(browser, engine, viewportName, viewport, origin,
   const open = async (type, name) => {
     await page.getByRole('button', { name: 'New credential' }).click();
     if (!(await arrives())) return false;
-    await chooseRich(page, sheet, /^Plugin/, 'Atlas Deploy');
-    await sleep(300);
-    await chooseRich(page, sheet, /^Type/, TYPE_TITLES[type]);
+    await chooseKind(page, sheet, KIND_TITLES[type]);
     await sheet.getByLabel(/^Name/).fill(name);
     return true;
   };
@@ -2598,41 +2682,34 @@ async function polishSection(browser, engine, viewportName, viewport, origin, pl
 
     await page.getByRole('button', { name: 'New credential' }).click();
     await page.waitForSelector(`${ENTRY_DIALOG}[open]`, { timeout: 4000 });
-    await sheet.getByRole('combobox', { name: /^Plugin/ }).click();
-    const plugins = await choices('[role="listbox"] [role="option"]');
-    await shot('polish-plugin-picker');
-    await scan('with the plugin picker open');
-    if (plugins.length < 3) faults.push(`the plugin picker offers ${JSON.stringify(plugins.map((row) => row.name))} (wanted the plugins that run, 3 or more)`);
-    for (const row of plugins) {
-      const fault = choiceFault(row);
-      if (fault !== null) faults.push(`the plugin picker's row ${row.name} ${fault}`);
+    const gallery = await page.evaluate(KINDS_READ);
+    await shot('polish-gallery');
+    await scan('with the gallery open');
+    if (gallery.length < 10) faults.push(`the gallery offers ${JSON.stringify(gallery.map((card) => card.label))} (wanted every kind of the catalog, 10 or more)`);
+    for (const card of gallery) {
+      if (!card.mark) faults.push(`the kind ${card.label} has no mark`);
     }
 
     if (faults.length > 0) fail('scene.marks', faults.join('; '));
 
-    // Titles: the types by their titles with a mark each, AWS credentials among them; the fields of its form by labels, in groups, a secret by a lock and no word.
-    await page.getByRole('listbox').getByRole('option', { name: ATLAS, exact: true }).click();
-    await sleep(300);
-    await sheet.getByRole('combobox', { name: /^Type/ }).click();
-    const types = await page.evaluate(TYPES_READ);
-    await shot('polish-type-picker');
-    await page.getByRole('listbox').getByRole('option', { name: rowNamed('AWS credentials') }).click();
+    // Titles: the kinds by their titles with a mark each, AWS among them; the fields of its form by labels, in groups, a secret by a lock and no word.
+    const types = gallery;
+    await chooseKind(page, sheet, 'AWS temporary credentials');
     await sheet.getByLabel(/^Name/).fill('production keys');
     await sleep(200);
     const form = await page.evaluate(FORM_READ, ENTRY_DIALOG);
     await shot('polish-form-aws');
     await scan('with the form of AWS credentials open');
     const lacks = [];
-    const titles = ['AWS credentials', 'Bearer token', 'Username and password', 'X.509 certificate', 'SSH key', 'SSH certificate'];
+    const titles = ['AWS access keys', 'AWS temporary credentials', 'Bearer token', 'Username and password', 'TLS certificate and key', 'SSH private key', 'SSH certificate'];
     const missing = titles.filter((title) => !types.some((type) => type.label === title));
-    if (missing.length > 0 || types.some((type) => !type.mark || /core\.|\/v\d/.test(type.label))) lacks.push(`the type picker lists ${JSON.stringify(types)} (wanted ${JSON.stringify(titles)}, each with a mark, and no id)`);
-    if (types.some((type) => type.origin !== 'Built in')) lacks.push(`the type picker says ${JSON.stringify(types.map((type) => type.origin))} of whose its types are (wanted Built in for each of the SDK's)`);
+    if (missing.length > 0 || types.some((type) => !type.mark || /core\.|\/v\d/.test(type.label))) lacks.push(`the gallery lists ${JSON.stringify(types)} (wanted ${JSON.stringify(titles)}, each with a mark, and no id)`);
     const shown = await page.evaluate(() => document.querySelector('[data-cu-part="list"]')?.textContent ?? '');
     if (!shown.includes('Bearer token') || !shown.includes('Login') || /core\.|\/v\d/.test(shown)) lacks.push(`the list says ${JSON.stringify(shown.match(/core\.[\w.-]+\/v\d|[\w.-]+\.[\w-]+\/v\d|Bearer token|Login/g))} for the types of its credentials (wanted the titles Bearer token and Login, and no id)`);
     if (form === null) lacks.push('the form of AWS credentials is not open');
     else {
-      const labels = ['Plugin', 'Type', 'Name', 'Access key ID', 'Secret access key', 'Session token'];
-      const groups = ['Credential', 'Values', 'Optional'];
+      const labels = ['Name', 'Access key ID', 'Secret access key', 'Session token'];
+      const groups = ['Credential', 'Access keys'];
       if (form.labels.join('|') !== labels.join('|')) lacks.push(`the form's labels are ${JSON.stringify(form.labels)} (wanted ${JSON.stringify(labels)})`);
       if (form.sections.join('|') !== groups.join('|')) lacks.push(`the form's groups are ${JSON.stringify(form.sections)} (wanted ${JSON.stringify(groups)})`);
       if (form.locks.join('|') !== 'Secret access key|Session token') lacks.push(`the locks stand beside ${JSON.stringify(form.locks)} (wanted Secret access key and Session token)`);
@@ -2701,20 +2778,14 @@ async function presentedSection(browser, engine, viewportName, viewport, origin,
     await sleep(200);
     await page.getByRole('button', { name: 'New credential' }).click();
     await page.waitForSelector(`${ENTRY_DIALOG}[open]`, { timeout: 4000 });
-    await chooseRich(page, sheet, /^Plugin/, ATLAS);
-    await sheet.getByRole('combobox', { name: /^Type/ }).click();
-    const types = await page.evaluate(TYPES_READ);
-    await shot('presented-type-picker');
+    const types = await page.evaluate(KINDS_READ);
+    await shot('presented-gallery');
     const lacks = [];
-    // Two types are titled AWS credentials, the SDK's and a plugin's: they are told apart by the words beside the title and by the mark before it.
-    const says = ['Built in', `From ${ATLAS}`];
-    const aws = types.filter((type) => type.label === 'AWS credentials');
-    const builtIn = aws.find((type) => type.origin === says[0]);
-    const plugged = aws.find((type) => type.origin === says[1]);
-    if (types.some((type) => !says.includes(type.origin))) lacks.push(`the Type list says ${JSON.stringify(types.map((type) => [type.label, type.origin]))} (wanted Built in or From ${ATLAS} after every title)`);
-    if (aws.length !== 2 || builtIn === undefined || plugged === undefined) lacks.push(`the Type list has ${JSON.stringify(aws)} for the two types titled AWS credentials (wanted one Built in and one From ${ATLAS})`);
-    else if (builtIn.drawn === plugged.drawn || plugged.drawn !== ATLAS_SRC) lacks.push(`the two rows of AWS credentials are drawn by ${JSON.stringify([builtIn.drawn, plugged.drawn])} (wanted the type's own glyph for the one and ${ATLAS_SRC}, the plugin's image, for the other)`);
-    await page.getByRole('listbox').getByRole('option', { name: rowNamed('Engine login') }).click();
+    // A plugin's type titled AWS credentials is a card of its own: told apart from the SDK's kinds by the words under its title and by the mark before it.
+    const own = types.filter((type) => type.label === 'AWS credentials');
+    if (own.length !== 1 || own[0].line !== `From ${ATLAS}`) lacks.push(`the gallery has ${JSON.stringify(own)} for the plugin's type titled AWS credentials (wanted one, saying From ${ATLAS} under its title)`);
+    else if (own[0].drawn !== ATLAS_SRC) lacks.push(`the card of the plugin's AWS credentials is drawn by ${JSON.stringify(own[0].drawn)} (wanted ${ATLAS_SRC}, the plugin's image)`);
+    await chooseKind(page, sheet, 'Engine login');
     await sleep(250);
     const form = await page.evaluate(FORM_READ, ENTRY_DIALOG);
     const fields = await page.evaluate((selector) => {
@@ -2729,7 +2800,7 @@ async function presentedSection(browser, engine, viewportName, viewport, origin,
     await shot('presented-form');
     if (form === null) lacks.push('the form of Engine login is not open');
     else {
-      const labels = ['Plugin', 'Type', 'Name', 'Engine', 'Server address', 'Access token'];
+      const labels = ['Name', 'Engine', 'Server address', 'Access token'];
       const sections = ['Credential', 'Server', 'Sign in'];
       if (form.labels.join('|') !== labels.join('|')) lacks.push(`the form's labels are ${JSON.stringify(form.labels)} (wanted the plugin's own, ${JSON.stringify(labels)}, a field with an order first)`);
       if (form.sections.join('|') !== sections.join('|')) lacks.push(`the form's sections are ${JSON.stringify(form.sections)} (wanted ${JSON.stringify(sections)})`);

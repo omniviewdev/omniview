@@ -136,6 +136,8 @@ const issuerFacts = (over: Partial<IssuerFacts> = {}): IssuerFacts => ({
   issuer: 'tokens',
   title: 'tokens',
   description: '',
+  category: '',
+  icon: '',
   produces: 'core.bearer/v1',
   serving: true,
   reason: '',

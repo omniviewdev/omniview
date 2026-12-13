@@ -16,7 +16,7 @@ const TYPE_TILES: Readonly<Record<string, Tile>> = {
   'core.ssh-cert/v1': { icon: 'square-terminal', tone: 'teal' },
   'core.oauth-token-set/v1': { icon: 'globe', tone: 'pink' },
   'core.opaque/v1': { icon: 'scroll-text', tone: 'neutral' },
-  'core.aws-credentials/v1': { icon: 'server', tone: 'orange' },
+  'core.aws-credentials/v1': { icon: 'cloud', tone: 'orange' },
 };
 
 const OTHER: Tile = { icon: 'key-round', tone: 'neutral' };

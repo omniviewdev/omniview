@@ -6,7 +6,7 @@ import { PAGE, RESET } from './words';
 // cannot be used, a read waits on the keychain, nothing is there yet, or every read failed. A panel takes the place of the list; it is not a banner over one. How a change ended is no panel: it is a short confirmation (a toast), and the list and the
 // header stay. Pure: a function of what the store holds.
 
-export type PanelAction = 'retry' | 'stop' | 'reset';
+export type PanelAction = 'retry' | 'stop' | 'reset' | 'new';
 
 export type Panel = {
   readonly id: 'store' | 'reset' | 'resetFailed' | 'waiting' | 'stopped' | 'unreachable' | 'unlisted' | 'plugins' | 'empty' | 'failed';
@@ -19,6 +19,8 @@ export type Panel = {
   readonly reason: string;
   /** Whether the store's state clears by itself, for the panel of a store that cannot be used; `none` otherwise. */
   readonly recovery: StorePanel['recovery'] | 'none';
+  /** Whether the header keeps the page's commands (a new credential, a new issued one, the connections' side) beside this panel where the store can be used: a store with nothing in it is where the first credential is made. */
+  readonly commands: boolean;
 };
 
 export type Body = { readonly kind: 'loading' } | { readonly kind: 'list' } | { readonly kind: 'panel'; readonly panel: Panel };
@@ -41,9 +43,9 @@ export type BodyFacts = {
   readonly rows: readonly Row[];
 };
 
-const panel = (id: Panel['id'], tone: PanelTone, words: { readonly title: string; readonly hint?: string }, action: PanelAction | undefined, extra?: { readonly line?: string; readonly reason?: string; readonly recovery?: Panel['recovery'] }): Body => ({
+const panel = (id: Panel['id'], tone: PanelTone, words: { readonly title: string; readonly hint?: string }, action: PanelAction | undefined, extra?: { readonly line?: string; readonly reason?: string; readonly recovery?: Panel['recovery']; readonly commands?: boolean }): Body => ({
   kind: 'panel',
-  panel: { id, tone, title: words.title, line: extra?.line ?? words.hint ?? '', action, reason: extra?.reason ?? '', recovery: extra?.recovery ?? 'none' },
+  panel: { id, tone, title: words.title, line: extra?.line ?? words.hint ?? '', action, reason: extra?.reason ?? '', recovery: extra?.recovery ?? 'none', commands: extra?.commands ?? false },
 });
 
 export function bodyOf(facts: BodyFacts): Body {
@@ -68,7 +70,7 @@ export function bodyOf(facts: BodyFacts): Body {
   }
 
   if (facts.reset === 'done' && !facts.statusFailed && rows.length === 0 && (store === undefined || store.recovery === 'build')) {
-    return panel('reset', 'info', RESET.done, undefined);
+    return panel('reset', 'info', RESET.done, undefined, { commands: true });
   }
 
   if (store !== undefined) {
@@ -84,7 +86,7 @@ export function bodyOf(facts: BodyFacts): Body {
   }
 
   if (facts.plugins === 0) {
-    return panel('plugins', 'info', PAGE.plugins, undefined);
+    return panel('plugins', 'info', PAGE.plugins, undefined, { commands: true });
   }
 
   if (credentials.length === 0) {
@@ -93,7 +95,7 @@ export function bodyOf(facts: BodyFacts): Body {
       return panel('failed', 'error', PAGE.failed, 'retry', { line: problems[0]?.note ?? '' });
     }
 
-    return problems.length === 0 ? panel('empty', 'info', PAGE.empty, undefined) : { kind: 'list' };
+    return problems.length === 0 ? panel('empty', 'info', PAGE.empty, 'new', { commands: true }) : { kind: 'list' };
   }
 
   return { kind: 'list' };
