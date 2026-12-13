@@ -3,11 +3,13 @@ package plugin
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"io/fs"
 	"os"
 	"sync"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
@@ -45,6 +47,11 @@ type extensionInstall struct {
 	snapshot  *devExtension
 	devSource string // the source a link is served from, which is where its dev server is found
 
+	// Set on the first successful inventory publication and never replaced.
+	// Native consumers can check the live asset without taking ownership of
+	// the digest from the renderer or pinning later bytes for an old load.
+	manifestDigest atomic.Pointer[[sha256.Size]byte]
+
 	readsOnce sync.Once
 	reads     map[string]declaredRead // local point ID -> declared read; decoded once per generation
 	readsErr  error
@@ -54,7 +61,7 @@ func newExtensionInstall(id string, machine *lifecycle.PluginStateMachine, snaps
 	life, cancel := context.WithCancel(context.Background())
 	return &extensionInstall{
 		id: id, machine: machine, generation: rand.Text(), life: life, cancel: cancel, snapshot: snapshot, devSource: devSource,
-		readsOnce: sync.Once{}, reads: nil, readsErr: nil,
+		manifestDigest: atomic.Pointer[[sha256.Size]byte]{}, readsOnce: sync.Once{}, reads: nil, readsErr: nil,
 	}
 }
 
@@ -230,7 +237,7 @@ func (pm *pluginManager) addExtensionManifest(info *plugintypes.PluginInfo, s *e
 	if !pm.extensionCurrent(info.ID, s) {
 		return
 	}
-	info.Extension = extensionSource(s.generation, data, err)
+	info.Extension = s.extensionSource(data, err)
 }
 
 // addDevExtension adds what the dev server of a development link compiled: its page, and its source. A project that
@@ -254,21 +261,31 @@ func addDevExtension(info *plugintypes.PluginInfo, s *extensionInstall) {
 		info.Extension = &plugintypes.ExtensionSource{Generation: s.generation, Manifest: "", Error: ""}
 		return
 	}
-	info.Extension = extensionSource(s.generation, data, err)
+	info.Extension = s.extensionSource(data, err)
 }
 
 // extensionSource is the source of a load from what reading its manifest answered.
-func extensionSource(generation string, manifest []byte, err error) *plugintypes.ExtensionSource {
-	source := &plugintypes.ExtensionSource{Generation: generation, Manifest: "", Error: ""}
+func (s *extensionInstall) extensionSource(manifest []byte, err error) *plugintypes.ExtensionSource {
+	source := &plugintypes.ExtensionSource{Generation: s.generation, Manifest: "", Error: ""}
 	switch {
-	case err == nil:
+	case err == nil && s.pinManifest(sha256.Sum256(manifest)):
 		source.Manifest = string(manifest)
+	case err == nil:
+		source.Error = "extensions.v1.json changed. Reload the plugin to publish it."
 	case errors.Is(err, errExtensionTooLarge):
 		source.Error = "extensions.v1.json is larger than 256 KiB."
 	default:
 		source.Error = "extensions.v1.json could not be read."
 	}
 	return source
+}
+
+func (s *extensionInstall) pinManifest(digest [sha256.Size]byte) bool {
+	if published := s.manifestDigest.Load(); published != nil {
+		return *published == digest
+	}
+	// Two inventories can read concurrently. At most one digest can win.
+	return s.manifestDigest.CompareAndSwap(nil, &digest) || *s.manifestDigest.Load() == digest
 }
 
 // ReadExtensionAsset returns the module of one role, "features" or "views", of the load that issued generation. It

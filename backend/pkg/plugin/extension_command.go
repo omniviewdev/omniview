@@ -132,14 +132,19 @@ func (pm *pluginManager) ResolveExtensionCommand(request actions.CommandRequest)
 
 func (pm *pluginManager) extensionCommandManifest(install *extensionInstall) (extensionCommandManifest, [sha256.Size]byte, bool) {
 	var manifest extensionCommandManifest
-	var digest [sha256.Size]byte
+	var zero [sha256.Size]byte
+	published := install.manifestDigest.Load()
+	if published == nil {
+		return manifest, zero, false
+	}
 	data, err := pm.readInstallAsset(install, extensionManifestFile, extensionManifestLimit)
-	if err != nil || len(data) > extensionManifestLimit || jsonv2.Unmarshal(data, &manifest, jsonv2.RejectUnknownMembers(true)) != nil ||
+	if err != nil || len(data) > extensionManifestLimit || sha256.Sum256(data) != *published ||
+		jsonv2.Unmarshal(data, &manifest, jsonv2.RejectUnknownMembers(true)) != nil ||
 		manifest.Version != 1 || manifest.ID != install.id || manifest.Points == nil || manifest.Offers == nil || manifest.Bindings == nil ||
 		len(manifest.Points) > extensionListLimit || len(manifest.Offers) > extensionListLimit || len(manifest.Bindings) > extensionListLimit {
-		return extensionCommandManifest{}, digest, false
+		return extensionCommandManifest{}, zero, false
 	}
-	return manifest, sha256.Sum256(data), true
+	return manifest, *published, true
 }
 
 func extensionCommandDeclarationOf(declarations []extensionCommandDeclaration, id string) *extensionCommandDeclaration {

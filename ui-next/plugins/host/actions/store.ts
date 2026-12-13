@@ -114,7 +114,9 @@ export function createActionStore(load: LoadCatalog): ActionStore {
 
     let actions: Catalog['actions'];
     for (const descriptor of descriptors) {
-      if (descriptor.id === BUILTIN_DELETE_ACTION || descriptor.hidden || (descriptor.effect === 'read' && descriptor.confirmation)) continue;
+      // Catalog projections dispatch through the host service. Local presentation needs its own adapter.
+      if (descriptor.id === BUILTIN_DELETE_ACTION || descriptor.hidden || descriptor.effect === 'open-ui' ||
+          (descriptor.effect === 'read' && descriptor.confirmation)) continue;
       freezeDescriptorTree(descriptor);
       actions ??= {};
       (actions[descriptor.scope] ??= []).push(descriptor);

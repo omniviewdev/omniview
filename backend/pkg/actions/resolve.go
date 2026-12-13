@@ -119,13 +119,22 @@ func (h *Hub) discoverActions(ctx context.Context, pluginID string, route resour
 	}
 	defer cleanup()
 	list, observation, err := h.registry.list(source.Context, source, pluginID, route, typ)
-	if err == nil && typ == "" {
-		// The native owner or policy can change while the provider answers.
-		if err = invocation.Recheck(source.Context); err != nil {
-			return nil, ActionObservation{}, err
-		}
+	if err != nil || typ != "" {
+		return list, observation, err
 	}
-	return list, observation, err
+	// Policy may change during discovery, and the source may retire while
+	// reauthorization runs. Fence the observation after the policy check.
+	if err := invocation.Recheck(source.Context); err != nil {
+		return nil, ActionObservation{}, err
+	}
+	stamp, err := actionCatalogStamp(source.Context, source, route)
+	if err != nil {
+		return nil, ActionObservation{}, err
+	}
+	if stamp != observation.key.stamp {
+		return nil, ActionObservation{}, errRegistryChanged
+	}
+	return list, observation, nil
 }
 
 type preparedAction struct {
