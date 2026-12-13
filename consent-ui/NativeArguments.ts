@@ -56,8 +56,8 @@ function onlyFields(value: JSONObject, fields: readonly string[]): boolean {
 
 // JSON.parse validates the grammar but discards repeated properties and rounds
 // numbers. Scan the valid text to detect duplicates at every object and retain
-// the raw input token for display.
-function inputToken(raw: string): string | undefined {
+// the raw input token for display when the root object supplies one.
+function scanJSON(raw: string): { readonly input: string | undefined } | undefined {
   const containers: (Set<string> | null)[] = [];
   let expectingKey = false;
   let atInput = false;
@@ -99,7 +99,7 @@ function inputToken(raw: string): string | undefined {
       }
     }
   }
-  return input;
+  return { input };
 }
 
 function isScopeEntry(value: unknown): value is Address['scope'][number] {
@@ -107,11 +107,24 @@ function isScopeEntry(value: unknown): value is Address['scope'][number] {
     && text(value.dimension) && typeof value.value === 'string';
 }
 
+function isIdentityScope(value: unknown): value is Address['scope'] {
+  if (!Array.isArray(value)) {
+    return false;
+  }
+  const dimensions = new Set<string>();
+  for (const entry of value) {
+    if (!isScopeEntry(entry) || dimensions.has(entry.dimension)) {
+      return false;
+    }
+    dimensions.add(entry.dimension);
+  }
+  return true;
+}
+
 function isAddress(value: unknown): value is Address {
   return isObject(value) && onlyFields(value, ['provider', 'authority', 'type', 'scope', 'id'])
     && text(value.provider) && text(value.authority) && text(value.type) && text(value.id)
-    && Array.isArray(value.scope) && value.scope.every(isScopeEntry)
-    && new Set(value.scope.map(entry => entry.dimension)).size === value.scope.length;
+    && isIdentityScope(value.scope);
 }
 
 function isReference(value: unknown): value is Reference {
@@ -161,6 +174,36 @@ function isActionInput(value: unknown): value is JSONObject & { readonly kind: s
   }
 }
 
+function matchesDeleteScope(scope: TargetBinding['Scope'], address: Address): boolean {
+  if (scope === null || !onlyFields(scope, ['authority', 'resource-scope']) || scope.authority !== address.authority) {
+    return false;
+  }
+  const raw = scope['resource-scope'];
+  if (typeof raw !== 'string') {
+    return false;
+  }
+  let mirrored: unknown;
+  try {
+    mirrored = JSON.parse(raw);
+  } catch {
+    return false;
+  }
+
+  // Go marshals a nil routing slice as null; the SDK address marshaler
+  // canonicalizes that same dimensionless scope to [] and sorts dimensions.
+  if (mirrored === null) {
+    return address.scope.length === 0;
+  }
+  if (!isIdentityScope(mirrored) || mirrored.length !== address.scope.length || !scanJSON(raw)) {
+    return false;
+  }
+  const values = new Map<string, string>();
+  for (const { dimension, value } of address.scope) {
+    values.set(dimension, value);
+  }
+  return mirrored.every(({ dimension, value }) => values.get(dimension) === value);
+}
+
 function readBatch(stage: NativeStage, body: JSONObject, inputJSON: string, target: TargetBinding, incarnation: string): NativeDetails | undefined {
   const { route, input, targets } = body;
   const deleting = stage === 'resource-delete';
@@ -174,7 +217,7 @@ function readBatch(stage: NativeStage, body: JSONObject, inputJSON: string, targ
   const firstReference = targets[0]!.reference;
   const first = firstReference.address;
   if (deleting && targets.length === 1) {
-    if (target.Object !== first.id || incarnation !== firstReference.incarnation) {
+    if (target.Object !== first.id || incarnation !== firstReference.incarnation || !matchesDeleteScope(target.Scope, first)) {
       return undefined;
     }
   } else if (target.Object !== '' || target.Scope !== null || incarnation !== '') {
@@ -228,7 +271,7 @@ export function readNativeDetails(stage: NativeStage, {
   if (!isObject(body)) {
     return undefined;
   }
-  const inputJSON = inputToken(raw);
+  const inputJSON = scanJSON(raw)?.input;
   if (!inputJSON) {
     return undefined;
   }

@@ -68,7 +68,8 @@ function decodePrompt(value: unknown): Prompt | undefined {
   if ((stage !== 'action-batch' && stage !== 'resource-delete' && stage !== 'command')
     || request.origin !== 'trusted-ui' || !request.target.Provider || data.pluginID !== request.target.Provider
     || (request.effect !== 'write' && request.effect !== 'destructive')
-    || (stage === 'resource-delete' && (request.effect !== 'destructive' || request.providerDeclared))) {
+    || request.providerDeclared !== (stage !== 'resource-delete')
+    || (stage === 'resource-delete' && request.effect !== 'destructive')) {
     return undefined;
   }
   const details = readNativeDetails(stage, request);
