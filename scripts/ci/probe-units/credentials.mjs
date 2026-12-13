@@ -100,4 +100,14 @@ export const units = [
     plants: 'page',
     seconds: 30,
   },
+  // The negative control of what the entry form says of a value that is not the shape its field says: a key that is not one, said nothing of under its field (`entry.format`).
+  {
+    id: 'credentials-controls-format',
+    name: 'Probe that the Credentials page probe sees a form that says nothing of a value that is not the shape of its field',
+    script: 'ui-next/shell/probes/credentials-probe.mjs',
+    env: { FONT_DELAY_MS: '40' },
+    controls: ['format-silent'],
+    plants: 'page',
+    seconds: 30,
+  },
 ];

@@ -18,8 +18,16 @@ import { createNoticesAnnouncer } from '../notices/host';
 import { installPopover, teardown } from '../notices/testing';
 import type { WireCredential, WireDeclarations, WireIssuer, WireStatus } from './core/types';
 import { createCredentialsPage } from './CredentialsPage';
+import { warningOf } from './core/formats';
 import { COALESCE_MS, WAIT_MS } from './store';
 import { bound, connection, createTwin, ENGINE_LOGIN, fakeConnections, filled, FILLED_CONNECTIONS, issued, manualClock, refusal, storeError, stored, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
+import type * as Formats from './core/formats';
+
+// The checks of the formats are the real ones, wrapped so that a test can count how often the page asks them.
+vi.mock('./core/formats', async (importOriginal) => {
+  const actual = await importOriginal<typeof Formats>();
+  return { ...actual, warningOf: vi.fn(actual.warningOf) };
+});
 
 // The Credentials page over the in-memory service: what it draws for each state of the store and of a credential, what a person can do on it (choose a row, search, filter, sort, read again, stop waiting) and what it never does. It is the host's list page
 // with this page's columns and filters, a quick-view panel for the detail, and one centred panel in place of the list when there is no list to draw. jsdom lays nothing out, so the table's region gets the size a browser would give it.
@@ -1396,6 +1404,68 @@ describe('entering a credential', () => {
     expect(within(sheet).getByRole('combobox', { name: /^Type/ })).toBeInTheDocument();
     // The page read each plugin's declarations with the inventory, and the sheet reads the one it enters for again: what is entered is what the plugin declares now.
     expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'atlas']);
+  });
+
+  it('warns, once a value has rested, that it is not the shape its field says, in words that never hold the value, and does not turn Create off', async () => {
+    const { twin } = await drawn();
+    const sheet = await openNew();
+    typeOf(sheet, 'core.aws-credentials/v1');
+    const NOT_A_KEY_ID = 'wrong-id-1234567890';
+    fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'aws keys' } });
+    fireEvent.change(boxOf(sheet, /^Access key ID/), { target: { value: NOT_A_KEY_ID } });
+    fireEvent.change(boxOf(sheet, /^Secret access key/), { target: { value: SECRET } });
+    // A value that was just typed is not told it is wrong at every key.
+    expect(sheet.textContent).not.toContain('A key ID starts with');
+    await act(async () => {
+      vi.advanceTimersByTime(700);
+    });
+    expect(sheet.textContent).toContain('A key ID starts with AKIA or ASIA and has 20 characters.');
+    expect(sheet.textContent).toContain('A secret access key has 40 characters. Copy it again.');
+    expect(sheet.textContent).not.toContain(NOT_A_KEY_ID);
+    expect(document.body.innerHTML).not.toContain(SECRET);
+    expect(within(sheet).getByRole('button', { name: 'Create' })).not.toHaveAttribute('aria-disabled', 'true');
+    // A value that is typed over it is not warned of until it rests, and a value that fits is warned of nothing.
+    fireEvent.change(boxOf(sheet, /^Access key ID/), { target: { value: 'AKIAIOSFODNN7EXAMPLE' } });
+    expect(sheet.textContent).not.toContain('A key ID starts with');
+    await act(async () => {
+      vi.advanceTimersByTime(700);
+    });
+    expect(sheet.textContent).not.toContain('A key ID starts with');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+    await flush();
+    expect(writes(twin, 'create')).toMatchObject([{ plugin: 'atlas', type: 'core.aws-credentials/v1', label: 'aws keys', material: { access_key_id: 'AKIAIOSFODNN7EXAMPLE', secret_access_key: SECRET } }]);
+  });
+
+  it('asks a format once for each value that rests, and not again at a render that a key in another field causes', async () => {
+    await drawn();
+    const sheet = await openNew();
+    typeOf(sheet, 'core.aws-credentials/v1');
+    fireEvent.change(boxOf(sheet, /^Access key ID/), { target: { value: 'wrong-id-1234567890' } });
+    await act(async () => {
+      vi.advanceTimersByTime(700);
+    });
+    expect(sheet.textContent).toContain('A key ID starts with AKIA or ASIA and has 20 characters.');
+    const asked = vi.mocked(warningOf).mock.calls.length;
+    expect(asked).toBeGreaterThan(0);
+    // A key in the name renders the form each time, and asks the format of the key ID nothing.
+    for (const name of ['a', 'ab', 'abc']) {
+      fireEvent.change(boxOf(sheet, /^Name/), { target: { value: name } });
+    }
+
+    expect(vi.mocked(warningOf).mock.calls.length).toBe(asked);
+  });
+
+  it('says nothing of a value in a field whose format the page does not check, whatever the value is', async () => {
+    const { twin } = await drawn();
+    const sheet = await openNew();
+    typeOf(sheet, 'core.basic/v1');
+    fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'login' } });
+    fireEvent.change(boxOf(sheet, /^Username/), { target: { value: 'not an email, and the field declares no format' } });
+    await act(async () => {
+      vi.advanceTimersByTime(700);
+    });
+    expect(sheet.querySelectorAll('[data-ov-part="message"]')).toHaveLength(0);
+    expect(writes(twin, 'create')).toEqual([]);
   });
 
   it('says what is missing beside the command that is off, one thing at a time in the order the form is drawn, and sends nothing', async () => {

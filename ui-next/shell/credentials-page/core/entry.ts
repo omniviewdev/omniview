@@ -26,6 +26,8 @@ export type EntryField = {
   readonly group: string;
   /** What the form starts the field with: never for a secret or a multiline field, whatever the host said. */
   readonly initial: string;
+  /** The format the field declares (the SDK's vocabulary: `aws-access-key-id`, `pem-certificate-chain`), or empty: what a value looks like, which the form checks as a warning. */
+  readonly format: string;
   /** From 1, puts the field before those of its section that have none; 0 is none. */
   readonly order: number;
   /** The values the form offers for the field, none for a secret or a multiline field, whatever the host said. */
@@ -141,6 +143,7 @@ function fieldsOf(fields: WireType['fields'] | null | undefined): readonly Entry
       initial: plainField ? exactly(field.default, SAY.initial) : '',
       order: positive(field.order),
       choices,
+      format: plain(field.format, BOUNDS.type),
     }];
   }));
 }

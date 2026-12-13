@@ -501,6 +501,8 @@ Object.assign(CONTROLS, {
   'issuer-raw': { section: 'presented', named: 'presented.issuer', allowed: ['presented.issuer'], plant: reword('Short-lived tokens', 'tokens') },
   // A label is the words of a plugin and may be one long word: with the label's wrap taken away (what it was before the kit's label broke a long word), it runs out of its track and the sheet scrolls sideways.
   'label-nowrap': { section: 'longwords', named: 'longwords.issued', allowed: ['longwords.issued'], plant: style('dialog[data-cu-part="issued"] label { overflow-wrap: normal !important; min-width: auto !important; }') },
+  // A value that is not the shape its field says is warned of under the field once it has rested: with the warnings hidden, the form says nothing of a key that is not one.
+  'format-silent': { section: 'entry', named: 'entry.format', allowed: ['entry.format'], plant: style('dialog[data-cu-part="entry"] [data-ov-part="lane"][data-ov-kind="warning"] { display: none !important; }') },
 });
 if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
 
@@ -1389,12 +1391,54 @@ async function entrySection(browser, engine, viewportName, viewport, origin, pla
       await sheet.getByRole('button', { name: 'Cancel' }).click();
       await sleep(250);
     }
+
+    // A value that is not the shape its field says: the warning stands under the field once the value has rested, holds nothing of the value, is a warning and not a refusal, and Create stays on.
+    await page.getByRole('button', { name: 'New credential' }).click();
+    if (!(await arrives())) fail('entry.format', 'the sheet is not open after New credential was pressed for an AWS key');
+    else {
+      await chooseRich(page, sheet, /^Plugin/, 'Atlas Deploy');
+      await sleep(300);
+      await chooseRich(page, sheet, /^Type/, 'AWS credentials');
+      await sheet.getByLabel(/^Name/).fill('aws keys');
+      await sheet.getByLabel(/^Access key ID/).fill(FORMAT_WRONG);
+      await sheet.getByLabel(/^Secret access key/).fill(ENTRY_SECRET);
+      await sleep(900);
+      const warned = await page.evaluate(FORMAT_READ, ENTRY_DIALOG);
+      const lacks = [];
+      // The kit says "Warning:" before the line, for a reader who does not see its colour.
+      const wanted = ['A key ID starts with AKIA or ASIA and has 20 characters.', 'A secret access key has 40 characters. Copy it again.'].map((line) => `Warning: ${line}`);
+      if (warned === null || JSON.stringify(warned.warnings) !== JSON.stringify(wanted)) lacks.push(`the warnings are ${JSON.stringify(warned?.warnings)} (wanted ${JSON.stringify(wanted)}, one under each field, once the values rested)`);
+      if (warned !== null && (warned.errors.length > 0 || warned.text.includes(FORMAT_WRONG) || warned.html.includes(ENTRY_SECRET))) lacks.push(`the sheet says ${JSON.stringify(warned.errors)} as refusals, ${warned.text.includes(FORMAT_WRONG) ? 'holds' : 'does not hold'} the wrong value in its words and ${warned.html.includes(ENTRY_SECRET) ? 'holds' : 'does not hold'} the secret in its markup (wanted no refusal, and neither)`);
+      if (warned !== null && warned.createOff) lacks.push('Create is off while the values are of the wrong shape (wanted on: a warning is not a refusal)');
+      await shot('entry-format');
+      await sheet.getByLabel(/^Access key ID/).fill('AKIAIOSFODNN7EXAMPLE');
+      await sleep(900);
+      const mended = await page.evaluate(FORMAT_READ, ENTRY_DIALOG);
+      if (mended === null || JSON.stringify(mended.warnings) !== JSON.stringify([wanted[1]])) lacks.push(`after the key ID was mended the warnings are ${JSON.stringify(mended?.warnings)} (wanted only the one of the secret)`);
+      if (lacks.length > 0) fail('entry.format', lacks.join('; '));
+      await sheet.getByRole('button', { name: 'Cancel' }).click();
+      await sleep(250);
+    }
   } finally {
     await context.close();
   }
 
   return out;
 }
+
+/** A value of the wrong shape for an AWS access key ID, which the probe looks for in the words and the markup of the sheet: a warning never holds it. */
+const FORMAT_WRONG = 'wrong-id-probe-9d2c41';
+
+/** What the entry sheet warns of, or null when it is not open: the lines of the warnings under its fields, the lines of its refusals, its words and its markup (to look for what must not be in them), and whether Create is off. */
+const FORMAT_READ = (selector) => {
+  const dialog = document.querySelector(selector);
+  if (dialog === null || !dialog.hasAttribute('open')) return null;
+  const text = (element) => (element.innerText ?? '').replace(/\s+/g, ' ').trim();
+  // A lane that is not drawn (display: none) has its text as `innerText` all the same: only what is visible is what a person reads.
+  const lanes = (kind) => [...dialog.querySelectorAll(`[data-ov-part="lane"][data-ov-kind="${kind}"]`)].filter((lane) => lane.checkVisibility()).map((lane) => text(lane)).filter((line) => line !== '');
+  const create = dialog.querySelector('[data-ov-part="primary"]');
+  return { warnings: lanes('warning'), errors: lanes('error'), text: text(dialog), html: dialog.outerHTML, createOff: create !== null && create.getAttribute('aria-disabled') === 'true' };
+};
 
 /** A key of the shape OpenSSH writes: its armour and six lines of 70 characters. It is made up, and every line carries the sentinel the probe looks for in the page. */
 const MULTILINE_SENTINEL = 'probe-key-4c9e17ab';
