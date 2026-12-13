@@ -12,7 +12,7 @@
  * icon/text gap, 6 the label/control gap, 8 the related gap, 12 the pane inset and row gap, 16 the gap between independent
  * controls, 20 the gap between unrelated groups; 2 is a hairline adjustment inside a component, 24 the largest step.
  *
- * Not carried yet, because no part reads them: motion, z-index, icon sizes, the control insets and the shell geometry, and the shadows
+ * Not carried yet, because no part reads them: z-index, icon sizes, the control insets and the shell geometry, and the shadows
  * other than the tooltip's and the popup's. Each arrives with the first screen that needs it.
  */
 
@@ -265,6 +265,14 @@ export const RADII = { mark: 2, control: 4, tab: 6, popup: 8, island: 10 } as co
 
 /** The height of a standard control, in pixels (`--ov-control-height`). */
 export const CONTROL_HEIGHT = 28;
+
+/**
+ * Motion: how long a part takes to move (`--ov-duration-<role>`, milliseconds) and how it eases (`--ov-easing-<role>`). `short` is a
+ * part following the pointer inside itself (a tab strip's thumb). Under `prefers-reduced-motion: reduce` every duration is 0 ms, so a
+ * transition written with these tokens does not run at all: no part needs a reduced-motion rule of its own.
+ */
+export const DURATIONS = { short: 150 } as const;
+export const EASINGS = { standard: 'cubic-bezier(0.2, 0, 0, 1)' } as const;
 
 /** Shadows keep the kit's geometry and original opacity multipliers. Only their ink is a theme role. */
 export const SHADOWS = {

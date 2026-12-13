@@ -9,6 +9,8 @@ import {
   DEFAULT_TEXT_SIZE,
   DENSITIES,
   DENSITY_TOKENS,
+  DURATIONS,
+  EASINGS,
   FONT_SIZES,
   FONTS,
   LINE_HEIGHTS,
@@ -47,6 +49,8 @@ export function tokenNames(): readonly string[] {
     ...SPACING.map((step) => name(`spacing-${step}`)),
     ...Object.keys(RADII).map((role) => name(`radius-${role}`)),
     name('control-height'),
+    ...Object.keys(DURATIONS).map((role) => name(`duration-${role}`)),
+    ...Object.keys(EASINGS).map((role) => name(`easing-${role}`)),
     ...Object.keys(SHADOWS).map((role) => name(`shadow-${role}`)),
     ...densityTokenNames.map((token) => name(token)),
     ...groups.flatMap(([, roles]) => roles.map((role) => name(role))),
@@ -145,9 +149,22 @@ export function renderTokensCss(themes: readonly ThemeDefinition[], defaultTheme
           ...SPACING.map((step): [string, string] => [name(`spacing-${step}`), px(step)]),
           ...Object.entries(RADII).map(([role, size]): [string, string] => [name(`radius-${role}`), px(size)]),
           [name('control-height'), px(CONTROL_HEIGHT)],
+          ...Object.entries(DURATIONS).map(([role, ms]): [string, string] => [name(`duration-${role}`), `${ms}ms`]),
+          ...Object.entries(EASINGS).map(([role, curve]): [string, string] => [name(`easing-${role}`), curve]),
         ],
         '    ',
       ),
+      '  }',
+    ].join('\n'),
+  );
+
+  blocks.push(
+    [
+      '  /* Reduced motion: every duration is 0 ms, so no transition written with them runs. */',
+      '  @media (prefers-reduced-motion: reduce) {',
+      '    :root {',
+      declarations(Object.keys(DURATIONS).map((role): [string, string] => [name(`duration-${role}`), '0ms']), '      '),
+      '    }',
       '  }',
     ].join('\n'),
   );

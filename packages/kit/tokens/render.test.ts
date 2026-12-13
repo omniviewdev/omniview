@@ -80,6 +80,8 @@ describe('the generated token files', () => {
         }
       });
     });
+    // Reduced motion stops every movement at the token: a duration of 0 ms runs no transition.
+    expect(overrides.get('(prefers-reduced-motion: reduce)')).toEqual({ '--ov-duration-short': '0ms' });
     for (const query of ['(forced-colors: active)', '(prefers-contrast: more)', '(prefers-reduced-transparency: reduce)']) {
       expect(overrides.get(query), query).toMatchObject({ '--_material-floor': '100%', '--ov-surface-backdrop': 'var(--_opaque-window)' });
     }
