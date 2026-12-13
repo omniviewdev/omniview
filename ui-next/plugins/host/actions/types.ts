@@ -20,4 +20,6 @@ export type ActionItemV1 = {
   readonly ref: ActionRefV1;
   readonly descriptor: ActionDescriptor;
   readonly disabledReason?: string;
+  /** Scalar input from this item's matching displayed record, never from the draft. */
+  readonly expectedSourceRevision?: string;
 };

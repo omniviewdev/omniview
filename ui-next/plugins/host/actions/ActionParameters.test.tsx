@@ -30,7 +30,7 @@ function mount(schema: Schema, validate?: (action: ActionItemV1, input: Value) =
   return { onSubmit, onCancel, ...view };
 }
 
-const text = (name: string, value: string, scope = screen) => fireEvent.change(scope.getByRole('textbox', { name }), { target: { value } });
+const text = (name: string, value: string, scope: Pick<typeof screen, 'getByRole'> = screen) => fireEvent.change(scope.getByRole('textbox', { name }), { target: { value } });
 const select = (root: HTMLElement, name: string, option: string) => {
   const field = within(root).getByRole('combobox', { name });
   const choice = within(field).getByRole<HTMLOptionElement>('option', { name: option });
@@ -47,6 +47,31 @@ it('distinguishes undeclared, closed empty, and open empty schemas', () => {
   expect(emptyParameters(closed)).toEqual({ kind: 'map', value: {} });
   expect(needsParameters({ ...descriptor, paramsSchema: { type: 'object' } })).toBe(true);
   expect(needsParameters({ ...closed, paramsSchema: { ...closed.paramsSchema, properties: { note: { type: 'string' } } } })).toBe(true);
+});
+
+it('prefills the current revision as read-only without binding a nested field of the same name', () => {
+  const revision = '  opaque/007  ';
+  const revisionField = { type: 'string', minLength: '1' } as const;
+  const base = item({
+    type: 'object', additionalProperties: false, required: ['expectedSourceRevision', 'options'],
+    properties: {
+      expectedSourceRevision: revisionField,
+      options: { type: 'object', additionalProperties: false, required: ['expectedSourceRevision'], properties: { expectedSourceRevision: revisionField } },
+    },
+  });
+  const action: ActionItemV1 = {
+    ...base, descriptor: { ...base.descriptor, scope: 'instance' }, expectedSourceRevision: revision,
+  };
+  const onSubmit = vi.fn();
+  render(<ActionParameters item={action} onSubmit={onSubmit} onCancel={() => undefined} />);
+
+  expect(screen.getByDisplayValue(revision, { trim: false, collapseWhitespace: false })).toHaveAttribute('readonly');
+  text('expectedSourceRevision', 'typed', within(screen.getByRole('group', { name: /options/ })));
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: {
+    expectedSourceRevision: { kind: 'string', value: revision },
+    options: { kind: 'map', value: { expectedSourceRevision: { kind: 'string', value: 'typed' } } },
+  } });
 });
 
 it('submits nested tagged input with exact signed and unsigned bounds, false and an empty enum', () => {

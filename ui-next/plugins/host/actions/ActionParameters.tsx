@@ -2,7 +2,7 @@ import { Button, Field, FormActions, Notice, Select, Sheet, Stack, Text, TextAre
 import type { SchemaProperty, Value } from '@omniviewdev/runtime/ui/v2';
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  emptyParameters, MAX_PARAMETER_DEPTH, objectDraft, parameterDraft, readParameters,
+  emptyParameters, EXPECTED_SOURCE_REVISION, MAX_PARAMETER_DEPTH, objectDraft, parameterDraft, readParameters, requiresSourceRevision,
   type ObjectDraft, type ParameterDraft, type ParameterIssue, type ParameterPath, type TypedDraft,
 } from './parameters';
 import type { ActionItemV1 } from './types';
@@ -76,15 +76,24 @@ function Group({ label, description, required, children }: {
   );
 }
 
-function ObjectFields({ draft, onChange, path, context }: {
+function ObjectFields({ draft, onChange, path, context, expectedSourceRevision }: {
   readonly draft: ObjectDraft;
   readonly onChange: (draft: ObjectDraft) => void;
   readonly path: ParameterPath;
   readonly context: EditorContext;
+  readonly expectedSourceRevision?: string | undefined;
 }) {
   return (
     <Stack gap={12} align="stretch">
       {draft.fields.map(({ name, schema, required, value }) => {
+        if (name === EXPECTED_SOURCE_REVISION && expectedSourceRevision !== undefined) {
+          return (
+            <Field key={name} label={name} required layout="stacked" help={schema?.description ?? 'From the displayed resource.'} message={fieldMessage(context, [name])}>
+              <TextArea rows={1} mono readOnly value={expectedSourceRevision} onValueChange={() => undefined} />
+            </Field>
+          );
+        }
+
         const change = (next: ParameterDraft | undefined) => {
           onChange({
             ...draft, fields: draft.fields.map((field) => field.name === name ? { ...field, value: next } : field),
@@ -253,7 +262,8 @@ export function ActionParameters({ item, validateInput, onSubmit, onCancel }: {
 }) {
   const { descriptor } = item;
   const schema = descriptor.paramsSchema;
-  const [draft, setDraft] = useState(() => schema === undefined ? undefined : objectDraft(schema));
+  const revision = requiresSourceRevision(descriptor) ? item.expectedSourceRevision : undefined;
+  const [draft, setDraft] = useState(() => schema === undefined ? undefined : objectDraft(schema, revision));
   const [problem, setProblem] = useState<SubmissionProblem>();
   const issues = problem?.kind === 'fields' ? problem.issues : undefined;
   const root = useRef<HTMLDivElement>(null);
@@ -312,7 +322,7 @@ export function ActionParameters({ item, validateInput, onSubmit, onCancel }: {
           )}
           {draft === undefined || (!draft.open && draft.fields.length === 0)
             ? <Text as="p" tone="muted">This action has no parameters.</Text>
-            : <ObjectFields draft={draft} onChange={change} path={[]} context={{ issues, submit }} />}
+            : <ObjectFields draft={draft} onChange={change} path={[]} context={{ issues, submit }} expectedSourceRevision={revision} />}
         </Stack>
       </div>
     </Sheet>

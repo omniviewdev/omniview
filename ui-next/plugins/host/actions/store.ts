@@ -1,5 +1,6 @@
 import type { AccessRoute, ActionDescriptor, ActionScope } from '@omniviewdev/runtime/ui/v2';
-import { actionDisabledReason } from './availability';
+import { actionDisabledReason, sameReference } from './availability';
+import { requiresSourceRevision } from './parameters';
 import { BUILTIN_DELETE_ACTION, type ActionItemV1, type ActionTargetV1 } from './types';
 
 export type ActionStore = {
@@ -72,9 +73,13 @@ function ownTarget({ pluginID, reference, typeTarget }: ActionTargetV1, route: A
   return Object.freeze({ pluginID, route });
 }
 
-function projectItem(target: ActionTargetV1, descriptor: ActionDescriptor, disabledReason?: string): ActionItemV1 {
+function projectItem(target: ActionTargetV1, descriptor: ActionDescriptor, disabledReason?: string, expectedSourceRevision?: string): ActionItemV1 {
   const ref = Object.freeze({ action: descriptor.id, target });
-  return Object.freeze(disabledReason === undefined ? { ref, descriptor } : { ref, descriptor, disabledReason });
+  return Object.freeze({
+    ref, descriptor,
+    ...(disabledReason === undefined ? undefined : { disabledReason }),
+    ...(expectedSourceRevision === undefined ? undefined : { expectedSourceRevision }),
+  });
 }
 
 function freezeDescriptorTree(value: unknown): void {
@@ -266,8 +271,15 @@ export function createActionStore(load: LoadCatalog): ActionStore {
       }
 
       const owned = ownTarget(target, entry.route);
+      const { record } = target;
       return descriptors.map((descriptor) => {
-        const item = projectItem(owned, descriptor, actionDisabledReason(descriptor.availability, target));
+        const needsRevision = requiresSourceRevision(descriptor);
+        const sourceRevision = needsRevision ? record?.sourceRevision : undefined;
+        const revision = typeof sourceRevision === 'string' && sourceRevision.length > 0 && owned.reference !== undefined &&
+          record !== undefined && sameReference(owned.reference, record.reference) ? sourceRevision : undefined;
+        const disabledReason = actionDisabledReason(descriptor.availability, target) ??
+          (needsRevision && revision === undefined ? 'The current resource revision is unavailable.' : undefined);
+        const item = projectItem(owned, descriptor, disabledReason, revision);
         origins.set(item, entry.observation);
         return item;
       });

@@ -237,4 +237,43 @@ describe('window action store', () => {
     expect(withEvidence.ref.target).not.toHaveProperty('record');
     expect(withoutEvidence.disabledReason).toMatch(/unavailable/i);
   });
+
+  it('binds only a required top-level string to the exact revision of the matching instance', async () => {
+    const { store, requests } = deferredCatalog();
+    const reference = { ...a.reference!, incarnation: 'original' };
+    const target = { ...a, reference };
+    const paramsSchema = {
+      type: 'object', required: ['expectedSourceRevision'], properties: { expectedSourceRevision: { type: 'string' } },
+    } as const;
+    store.retain(target);
+    await requests[0].resolve([
+      descriptor('bound', { paramsSchema }),
+      descriptor('optional', { paramsSchema: { ...paramsSchema, required: [] } }),
+      descriptor('nested', { paramsSchema: { type: 'object', properties: { options: paramsSchema } } }),
+      descriptor('numeric', { paramsSchema: { ...paramsSchema, properties: { expectedSourceRevision: { type: 'integer' } } } }),
+    ]);
+    const record = {
+      reference: structuredClone(reference), representation: { id: 'native', revision: 'representation-only' },
+      body: { kind: 'null' }, coverage: { kind: 'complete', paths: [] }, sourceRevision: '  opaque/007  ',
+    } as const;
+
+    for (const missing of [
+      target,
+      { ...target, record: { ...record, sourceRevision: '' } },
+      { ...target, record: { ...record, reference: { ...reference, incarnation: 'replacement' } } },
+    ]) {
+      const [bound, ...ordinary] = store.items(missing);
+      expect(bound.disabledReason).toBe('The current resource revision is unavailable.');
+      expect(bound).not.toHaveProperty('expectedSourceRevision');
+      expect(ordinary.map(({ disabledReason }) => disabledReason)).toEqual([undefined, undefined, undefined]);
+    }
+
+    const [bound, ...ordinary] = store.items({ ...target, record });
+    expect(bound.expectedSourceRevision).toBe('  opaque/007  ');
+    expect(bound.disabledReason).toBeUndefined();
+    expect(bound.ref.target).not.toHaveProperty('record');
+    for (const item of ordinary) {
+      expect(item).not.toHaveProperty('expectedSourceRevision');
+    }
+  });
 });

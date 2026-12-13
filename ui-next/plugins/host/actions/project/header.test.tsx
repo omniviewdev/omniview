@@ -63,6 +63,32 @@ describe('resource actions in the page header', () => {
     expect(select).toHaveBeenLastCalledWith(restore);
   });
 
+  it('promotes an enabled primary and keeps the unavailable alternative in sorted overflow', () => {
+    const inspect = action('inspect', 'Review changes', { order: 10 });
+    const apply = {
+      ...action('apply', 'Apply changes', { order: 20, presentation: { primary: true } }),
+      disabledReason: 'No current representation',
+    };
+    const compare = action('compare', 'Compare changes', { order: 30 });
+    const retry = action('retry', 'Retry changes', { order: 40, presentation: { primary: true } });
+    const select = vi.fn();
+    renderHeader([retry, compare, apply, inspect], select);
+
+    expect(screen.queryByRole('button', { name: 'Apply changes' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry changes' }));
+    expect(select).toHaveBeenCalledExactlyOnceWith(retry);
+
+    const menu = openMore();
+    expect(menu.getAllByRole('menuitem').map(item => item.textContent)).toEqual([
+      'Review changes', 'Apply changes', 'Compare changes',
+    ]);
+    const unavailable = menu.getByRole('menuitem', { name: 'Apply changes' });
+    expect(unavailable).toHaveAttribute('aria-disabled', 'true');
+    expect(unavailable).toHaveAttribute('aria-description', 'No current representation');
+    fireEvent.click(unavailable);
+    expect(select).toHaveBeenCalledTimes(1);
+  });
+
   it('preserves local session activation and owner overflow, without repeating a command ID', () => {
     const openSession = vi.fn();
     const chooseReplica = vi.fn();

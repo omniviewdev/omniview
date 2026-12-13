@@ -5,12 +5,16 @@ import { createTabsStore, type Route } from '../../../shell';
 import { acme } from '../../testing';
 import { connection, connectionStore, pluginSource } from '../homeTesting';
 import { createActionHost, type ActionPagePlace } from './host';
-import type { ActionTargetV1 } from './types';
+import type { ActionItemV1, ActionTargetV1 } from './types';
 
 const nativeList = vi.hoisted(() => vi.fn());
+const nativeRetry = vi.hoisted(() => vi.fn());
 vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async original => ({
   ...await original<Record<string, unknown>>(),
   GetActions: nativeList,
+  retryAction: nativeRetry,
+  withHostActionConnectionReady: async (_plugin: string, _route: unknown, dispatch: () => Promise<unknown>) => dispatch(),
+  watchHostActionReadiness: () => () => undefined,
 }));
 
 const owner = { id: 'acme', name: 'Acme', phase: 'ready', generation: 'first', contribution: acme() } as const;
@@ -142,6 +146,63 @@ it('does not reuse focus or an old type reply when another tab takes over', asyn
   expect(actions.current(item)).toBe(false);
   expect(ids()).toEqual([]);
   expect(requests).toHaveLength(5);
+});
+
+it('withdraws an open retry when its displayed revision disappears and binds a new observation on retry', async () => {
+  nativeRetry.mockReset().mockResolvedValue({ task: { state: 'running' } });
+  const { actions, open, requests } = windowHost();
+  const place = open('north');
+  const slot = {};
+  const route = { connection: 'north' };
+  const reference = { address: { provider: widget.provider, authority: widget.authority, type: widget.type, scope: [], id: 'a' }, incarnation: 'first' };
+  const target = { pluginID: owner.id, route, reference };
+  const publish = (revision?: string) => {
+    const instance: ActionTargetV1 = revision === undefined ? target : { ...target, record: {
+      reference, sourceRevision: revision, representation: { id: 'native', revision: 'representation-only' },
+      coverage: { kind: 'complete', paths: [] }, body: { kind: 'null' },
+    } };
+    actions.publish(slot, place, { instance, instanceRevision: revision, current: () => true });
+  };
+
+  publish('old');
+  const bound: ActionDescriptor = {
+    ...descriptor('Update', 'instance'), paramsSchema: {
+      type: 'object', additionalProperties: false,
+      required: ['expectedSourceRevision'], properties: { expectedSourceRevision: { type: 'string' } },
+    },
+  };
+  requests[3].resolve([bound]);
+  await nextTurn();
+
+  const retry = async (item: ActionItemV1) => actions.runner.runAction(item, { retryOf: 'previous', current: () => actions.current(item) });
+  const old = retry(actions.active()[0]);
+  const oldForm = actions.runner.getSnapshot();
+  if (oldForm?.kind !== 'parameters') {
+    throw new Error('Missing retry form');
+  }
+
+  publish();
+  await expect(old).rejects.toThrow('This action is no longer available for the current target.');
+  oldForm.submit({ kind: 'map', value: {} });
+  await expect(retry(actions.active()[0])).rejects.toThrow('This action is no longer available for the current target.');
+  expect(nativeRetry).not.toHaveBeenCalled();
+
+  publish('  fresh/002  ');
+  const fresh = retry(actions.active()[0]);
+  const freshForm = actions.runner.getSnapshot();
+  if (freshForm?.kind !== 'parameters') {
+    throw new Error('Missing fresh retry form');
+  }
+
+  freshForm.submit({ kind: 'map', value: {} });
+  await fresh;
+  expect(nativeRetry).toHaveBeenCalledOnce();
+  expect(nativeRetry.mock.calls[0].slice(0, 2)).toEqual([owner.id, {
+    retryOf: 'previous', request: {
+      route, reference, action: bound.id, expectedDescriptor: bound,
+      input: { kind: 'map', value: { expectedSourceRevision: { kind: 'string', value: '  fresh/002  ' } } },
+    },
+  }]);
 });
 
 it('does not restore a captured type action after the same target is withdrawn and republished', async () => {
