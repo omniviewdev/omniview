@@ -93,8 +93,8 @@ type TableProps = {
 function Table({ data, window, epoch, out, list = columns }: TableProps) {
   const scope = useRef<HTMLDivElement>(null);
   // `available` 0: the columns as they want to be, which is the sample's measure and nothing the planner adds to it.
-  const plan = useTableFit({ columns: list, rows: data, window, available: 0, scope, epoch });
-  out.widths = plan.widths;
+  const fit = useTableFit({ columns: list, rows: data, window, available: 0, scope, epoch });
+  out.widths = fit.plan.widths;
   return <div ref={scope} />;
 }
 
@@ -191,6 +191,22 @@ describe('the widths of the columns', () => {
     const many = Array.from({ length: 5000 }, (_, index) => ({ name: `job-${index % 9}`, note: index === 2600 ? 'p'.repeat(80) : 'ok' }));
     render(<Table data={many} window={{ first: 0, last: 30 }} epoch={24} out={out} />);
     expect(out.widths[1]).toBe(last(80 * 5));
+  });
+
+  it('has the canvas set its text up once for the page: one short string in each of the three faces, whatever the number of tables', () => {
+    const page = document.implementation.createHTMLDocument('page');
+    const host = () => page.body.appendChild(page.createElement('div'));
+    let warm = 0;
+    widthOf = (text) => {
+      warm += text === 'Hg' ? 1 : 0;
+      return text.length * 5;
+    };
+
+    const out: Probe = { widths: [] };
+    render(<Table data={rows(4, 4)} epoch={24} out={out} />, { container: host() });
+    expect(warm).toBe(3);
+    render(<Table data={rows(4, 4)} epoch={24} out={out} />, { container: host() });
+    expect(warm).toBe(3);
   });
 
   it('read the font of the scope: the canvas is asked in the face the table is drawn in', () => {
