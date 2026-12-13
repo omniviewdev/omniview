@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -114,7 +117,7 @@ func TestNativeActionRetryFencesIdentityAndOutcome(t *testing.T) {
 	spec.Source.Resource = &resourcev2.ResourceNavigationIntent{
 		PluginID: "alpha", TargetID: "type", Representation: "default", Route: resourcev2.AccessRoute{Connection: "cluster"},
 		Reference: resourcev2.ResourceReference{
-			Address: resourcev2.ResourceAddress{Provider: "provider", Authority: "authority", Type: "type", Scope: nil, ID: "item"},
+			Address:     resourcev2.ResourceAddress{Provider: "provider", Authority: "authority", Type: "type", Scope: nil, ID: "item"},
 			Incarnation: new("old"),
 		},
 	}
@@ -254,7 +257,7 @@ func TestNativeActionBatchCommitsOnceAndRejectsRelinking(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, emitted, 1)
 	require.Len(t, children, 2)
-	require.EqualValues(t, len(children), emitted[0].Records[0].BatchSize)
+	require.Equal(t, len(children), emitted[0].Records[0].BatchSize)
 	require.Empty(t, parent.ParentID)
 	require.Equal(t, parent.Revision+1, children[0].Revision)
 	require.Equal(t, children[0].Revision+1, children[1].Revision)
@@ -425,6 +428,86 @@ func TestNativeActionBatchCancellationRequiresItsAuthenticatedWindow(t *testing.
 		require.Equal(t, cancellationRequested, got.Task.Cancellation)
 	}
 	require.Equal(t, 1, calls)
+}
+
+type batchPageWindow struct {
+	batchTestWindow
+	client string
+}
+
+func (w *batchPageWindow) ClientID() string { return w.client }
+
+func TestNativeActionBatchCancellationProjectionFencesReplacedSocket(t *testing.T) {
+	s, _ := newActionBaselineService(t)
+	synctest.Test(t, func(t *testing.T) {
+		const client = "page"
+		var current atomic.Pointer[batchPageWindow]
+		first := &batchPageWindow{
+			batchTestWindow: batchTestWindow{activityTestWindow: activityTestWindow{Window: nil, id: 1}},
+			client:          client,
+		}
+		current.Store(first)
+		realm := invocation.NewWindowRealm(nil, invocation.WithPageSweep(func(id string) application.Window {
+			if window := current.Load(); id == client && window != nil {
+				return window
+			}
+			return nil
+		}, time.Second))
+		t.Cleanup(func() {
+			current.Store(nil)
+			time.Sleep(3 * time.Second) // Advance the realm's two retirement sweeps on the virtual clock.
+		})
+		var frontend FrontendService
+		frontend.Service, frontend.Realm = s, realm
+		ctx := invocation.WithPage(context.WithValue(context.Background(), application.WindowKey, first), client)
+		admitted, err := invocation.NewBoundary(nil).Admit(invocation.NewAuthenticatedWindows(realm).Context(ctx), "actions.bulk", invocation.Target{})
+		require.NoError(t, err)
+		caller, ok := invocation.FromContext(admitted)
+		require.True(t, ok)
+		sub, err := frontend.Subscribe(ctx)
+		require.NoError(t, err)
+		_, err = frontend.Attach(ctx, sub.ID)
+		require.NoError(t, err)
+		var latest Change
+		s.emit = func(_ string, change Change) { latest = change }
+		parent, _, err := s.BeginUserActionBatchForCaller(nativeAttemptOwner, caller, taskSpec("Batch"),
+			[]sdk.Spec{taskSpec("First")}, func() error { return nil })
+		require.NoError(t, err)
+		require.Equal(t, cancellationAvailable, latest.Records[0].Task.Cancellation)
+
+		replacement := &batchPageWindow{
+			batchTestWindow: batchTestWindow{activityTestWindow: activityTestWindow{Window: nil, id: 2}},
+			client:          client,
+		}
+		current.Store(replacement)
+		require.NoError(t, caller.Principal().WindowLifetime().Err(), "socket replacement precedes the retirement sweep")
+		_, err = s.ReportOwnedTask(nativeAttemptOwner, sdk.ReportTaskRequest{
+			ID: parent.ID, Presentation: parent.Presentation, State: stateRunning, ObservedAt: "", Data: nil,
+		})
+		require.NoError(t, err)
+		require.Equal(t, cancellationUnsupported, latest.Records[0].Task.Cancellation)
+
+		reopened := invocation.WithPage(context.WithValue(context.Background(), application.WindowKey, replacement), client)
+		newCall, err := invocation.NewBoundary(nil).Admit(invocation.NewAuthenticatedWindows(realm).Context(reopened), "actions.bulk", invocation.Target{})
+		require.NoError(t, err)
+		newCaller, ok := invocation.FromContext(newCall)
+		require.True(t, ok)
+		require.NotEqual(t, caller.Principal(), newCaller.Principal())
+		view, err := frontend.Snapshot(reopened)
+		require.NoError(t, err)
+		require.Equal(t, cancellationUnsupported, nativeActionView(t, view, parent.ID).Task.Cancellation)
+		require.NoError(t, frontend.Heartbeat(ctx, sub.ID), "a stale socket can renew its document lease but not rebind the view")
+		newParent, _, err := s.BeginUserActionBatchForCaller(nativeAttemptOwner, newCaller, taskSpec("New batch"),
+			[]sdk.Spec{taskSpec("First")}, func() error { return nil })
+		require.NoError(t, err)
+		require.Equal(t, newParent.ID, latest.Records[0].ID)
+		require.Equal(t, cancellationAvailable, latest.Records[0].Task.Cancellation, "the existing subscription follows its document")
+		_, err = frontend.RequestCancellation(reopened, parent.ID)
+		require.Error(t, err, "rebind does not transfer an earlier batch's cancellation capability")
+		got, err := frontend.RequestCancellation(reopened, newParent.ID)
+		require.NoError(t, err)
+		require.Equal(t, cancellationRequested, got.Task.Cancellation)
+	})
 }
 
 func TestNativeActionDiskValidationRejectsSpoofedLineage(t *testing.T) {

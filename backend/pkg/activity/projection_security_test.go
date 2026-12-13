@@ -67,7 +67,16 @@ func TestFailedProducerRetirementWithdrawsAlertFixesWithoutEditingDisk(t *testin
 	attached, err := s.Attach("fresh window", sub.ID)
 	require.NoError(t, err)
 	assertWithdrawn(nativeActionView(t, attached, first.ID))
-	input.Key, input.ObservedAt = "pressure", at.Add(time.Second).Format(time.RFC3339Nano)
+
+	resolved, err := replacement.ResolveAlert(t.Context(), sdk.ResolveAlertRequest{
+		Key: "pressure", ObservedAt: at.Add(time.Second).Format(time.RFC3339Nano),
+	})
+	require.NoError(t, err)
+	require.Equal(t, first.ID, resolved.ID)
+	require.Equal(t, stateResolved, resolved.Alert.State)
+	require.Equal(t, presentation.Actions[1:], resolved.Presentation.Actions)
+	require.Equal(t, presentation.Actions[1:], nativeActionView(t, s.Snapshot(), first.ID).Presentation.Actions)
+	input.Key, input.ObservedAt = "pressure", at.Add(2*time.Second).Format(time.RFC3339Nano)
 	newAlert, err := replacement.UpsertAlert(t.Context(), input)
 	require.NoError(t, err)
 	require.Equal(t, first.ID, newAlert.ID)
@@ -82,7 +91,7 @@ func TestBatchRejectionDoesNotCommitEmptyIncarnation(t *testing.T) {
 	child.Source.Resource = &resourcev2.ResourceNavigationIntent{
 		PluginID: "alpha", TargetID: "type", Representation: "default", Route: resourcev2.AccessRoute{Connection: "cluster"},
 		Reference: resourcev2.ResourceReference{
-			Address: resourcev2.ResourceAddress{Provider: "provider", Authority: "authority", Type: "type", Scope: nil, ID: "item"},
+			Address:     resourcev2.ResourceAddress{Provider: "provider", Authority: "authority", Type: "type", Scope: nil, ID: "item"},
 			Incarnation: new(""),
 		},
 	}
