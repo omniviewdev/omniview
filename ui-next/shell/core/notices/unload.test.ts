@@ -2,61 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { makeNotices } from './testing';
 import { TIMING } from './types';
 
-// A plugin that leaves (ch16 S88, S89, PO1: "a plugin that is off contributes nothing"; S84: a function that cannot run stays visible, disabled, with the reason): its operations end, its
-// notices' actions are marked unavailable, what it posts afterwards is refused, and a plugin that comes back starts clean. Never a dead button.
+// When a plugin leaves, its notices' callbacks become unavailable, its old producer is refused, and a new producer starts clean.
 
 const route = { plugin: 'cloud', contribution: 'instances', params: { id: 'i-1' } };
-
-describe('a plugin leaves: its operations end', () => {
-  it('ends each as unknown, the outcome that cannot be known: the producer is lost (S74), unread, with no toast and no announcement of its own', () => {
-    const { store, said } = makeNotices();
-    const cloud = store.forSource('cloud');
-    cloud.begin({ title: 'Restarting api-gateway', initiator: 'user', target: 'api-gateway', progress: { current: 3, total: 7 }, onCancel: () => undefined });
-    cloud.begin({ title: 'Syncing connections' });
-    store.forSource('stack').begin({ title: 'Rolling out' });
-    store.dismissToasts();
-    said.length = 0;
-    expect(store.removePlugin('cloud')).toBe(true);
-    const state = store.getSnapshot();
-    expect(state.active.map((record) => record.source)).toEqual(['stack']);
-    const lost = state.recent.filter((record) => record.source === 'cloud');
-    expect(lost.map((record) => [record.state, record.severity, record.word, record.unread, record.progress])).toEqual([['unknown', 'warning', 'Outcome unknown.', true, undefined], ['unknown', 'warning', 'Outcome unknown.', true, undefined]]);
-    expect(lost.map((record) => record.text).sort()).toEqual(['Check api-gateway. Cloud isn\'t running.', 'Check the target. Cloud isn\'t running.']);
-    expect(state.toasts.items).toEqual([]);
-    expect(said).toEqual([]);
-    expect(state.bell.dot).toBe('warning');
-  });
-
-  it('never calls the code of a plugin that is not there: its cancel is not asked', () => {
-    const { store } = makeNotices();
-    let asked = 0;
-    const op = store.forSource('cloud').begin({ title: 'Backing up', onCancel: () => {
-      asked += 1;
-    } });
-    store.removePlugin('cloud');
-    expect(store.run(op.id, 'cancel')).toMatchObject({ status: 'refused' });
-    expect(asked).toBe(0);
-  });
-
-  it('answers nothing when there is nothing to do, and does not touch the host\'s own work', () => {
-    const { store } = makeNotices();
-    store.begin({ title: 'Syncing' });
-    expect(store.removePlugin('cloud')).toBe(true);
-    expect(store.removePlugin('cloud')).toBe(false);
-    expect(store.removePlugin('host')).toBe(false);
-    expect(store.getSnapshot().active).toHaveLength(1);
-  });
-
-  it('lets the users of the status area see the count fall at once', () => {
-    const { store } = makeNotices();
-    store.forSource('cloud').begin({ title: 'A' });
-    store.forSource('cloud').begin({ title: 'B' });
-    store.forSource('stack').begin({ title: 'C' });
-    expect(store.getSnapshot().activity.count).toBe(3);
-    store.removePlugin('cloud');
-    expect(store.getSnapshot().activity).toMatchObject({ count: 1, text: 'C' });
-  });
-});
 
 describe('a plugin leaves: its notices\' actions are marked unavailable (never a dead button)', () => {
   it('shows the action of its code disabled with the reason, and keeps what is data: a route and a command are the host\'s to answer', () => {
@@ -78,7 +26,7 @@ describe('a plugin leaves: its notices\' actions are marked unavailable (never a
 
   it('says why in words under the text, for a surface that has room (X9)', () => {
     const { store } = makeNotices();
-    store.forSource('cloud').begin({ title: 'Connecting to prod-db', initiator: 'user', onRetry: () => undefined }).fail('Nothing answered.');
+    store.forSource('cloud').notify({ title: 'Connection failed', severity: 'error', initiator: 'user', actions: [{ kind: 'retry', run: () => undefined }] });
     store.removePlugin('cloud');
     expect(store.getSnapshot().recent[0]).toMatchObject({ reason: 'Retry is unavailable. Cloud isn\'t running.' });
   });
@@ -87,8 +35,7 @@ describe('a plugin leaves: its notices\' actions are marked unavailable (never a
     const { store } = makeNotices();
     const cloud = store.forSource('cloud');
     cloud.notify({ title: 'A', actions: [{ id: 'a', label: 'A', run: () => undefined }] });
-    cloud.begin({ title: 'B', initiator: 'user', onRetry: () => undefined, actions: [{ id: 'b', label: 'B', run: () => undefined }] }).fail();
-    cloud.begin({ title: 'C', initiator: 'user', onCancel: () => undefined });
+    cloud.notify({ title: 'B', severity: 'error', actions: [{ kind: 'retry', run: () => undefined }, { id: 'b', label: 'B', run: () => undefined }] });
     store.removePlugin('cloud');
     for (const record of [...store.getSnapshot().recent, ...store.getSnapshot().active]) {
       for (const action of record.actions) {
@@ -129,18 +76,13 @@ describe('a plugin leaves: its notices\' actions are marked unavailable (never a
 });
 
 describe('a plugin that left cannot post (epoch fencing)', () => {
-  it('refuses what a producer made before the plugin left: its notices, its operations, and the handles it still holds', () => {
+  it('refuses notices and errors from a producer made before the plugin left', () => {
     const { store } = makeNotices();
     const stale = store.forSource('cloud');
-    const op = stale.begin({ title: 'Backing up' });
     store.removePlugin('cloud');
-    const count = store.getSnapshot().recent.length;
     expect(stale.notify({ title: 'Zombie' })).toMatchObject({ id: '', refused: expect.stringContaining('cloud') as string });
-    expect(stale.begin({ title: 'Zombie' }).refused).not.toBe('');
     expect(stale.fromError({ type: 'omniview:internal', title: 'Error', status: 500, detail: 'x' })).toMatchObject({ id: '' });
-    expect(op.progress(5)).toBe(false);
-    expect(op.succeed()).toBe(false);
-    expect(store.getSnapshot().recent).toHaveLength(count);
+    expect(store.getSnapshot().recent).toEqual([]);
   });
 
   it('starts clean when the plugin comes back: a new producer works, its old actions say they did not survive', () => {

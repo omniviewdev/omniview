@@ -10,7 +10,7 @@ import type { OpenSubject } from '../subject';
 import { createOperations } from './model';
 import { OperationsBody } from './OperationsBody';
 import { names, T0, task, units } from './testing';
-import type { CancelFailure } from './types';
+import type { CancelFailure, OperationRetry } from './types';
 
 // The body of the Operations tool (ch16 S122: "an `H.dataView` over the record store"): the empty words, the table, and the cells of one row, against the real model over the real feed. jsdom lays nothing out, so the table's region
 // gets the size a browser would give it (rows are in view) and what is asserted of the layout is what the markup and the stylesheet carry; the measured layout is the probe's.
@@ -26,7 +26,7 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 const NOW = T0 + 30_000;
 
 /** `error` is the sentence of a failed observation of the activity service: what the provider says when it could not read it. */
-function mount(records: readonly ActivityRecordLike[] = [], options: { readonly cancel?: (id: string) => Promise<unknown>; readonly strict?: boolean; readonly error?: string } = {}) {
+function mount(records: readonly ActivityRecordLike[] = [], options: { readonly cancel?: (id: string) => Promise<unknown>; readonly retry?: OperationRetry; readonly strict?: boolean; readonly error?: string } = {}) {
   const cancel = vi.fn<(id: string) => Promise<unknown>>(options.cancel ?? (async () => undefined));
   const markRead = vi.fn<(id: string) => Promise<unknown>>(async () => undefined);
   const control = createActivityFeed({ cancel, markRead });
@@ -35,6 +35,7 @@ function mount(records: readonly ActivityRecordLike[] = [], options: { readonly 
   const operations = createOperations({
     feed: control.feed,
     resolve: known.resolve,
+    retry: options.retry,
     fail: (failure) => {
       failures.push(failure);
     },
@@ -674,6 +675,64 @@ describe('when 200 rows arrive together', () => {
   });
 });
 
+describe('action attempts and batch outcomes', () => {
+  it('reuses the row for a linked retry, names the latest attempt, and shows no Retry for an unknown result', async () => {
+    const started = Promise.withResolvers<boolean>();
+    const run = vi.fn<OperationRetry['run']>(async () => started.promise);
+    const first: ActivityRecordLike = {
+      ...task('root', { title: 'Sync inventory', state: 'cancelled' }),
+      actor: { kind: 'you' }, retryRootId: 'root', attempt: 1, retryEligible: true,
+    };
+    const { push, user, cancel } = mount([first], { retry: { available: () => true, run, subscribe: () => () => undefined } });
+    const row = rowOf('Sync inventory');
+    await user.click(within(row).getByRole('button', { name: 'Retry Sync inventory' }));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(cancel).not.toHaveBeenCalled();
+    expect(within(row).getByRole('button', { name: 'Retry Sync inventory' })).toHaveAccessibleDescription('Opening retry…');
+    expect(stateOf('Sync inventory').word).toBe('Canceled');
+
+    push([first, { ...first, id: 'attempt-2', attempt: 2, task: { state: 'unknown', cancellation: 'unsupported' } }]);
+    expect(rowOf('Sync inventory')).toBe(row);
+    expect(within(row).getByText('Attempt 2')).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: 'Retry Sync inventory' })).not.toBeInTheDocument();
+    expect(stateOf('Sync inventory').word).toBe('Outcome unknown');
+    await act(async () => {
+      started.resolve(true);
+    });
+  });
+
+  it('distinguishes skipped, canceled and missing targets in a partial batch', () => {
+    const parent = { ...task('batch', { title: 'Sync selected', state: 'failed' }), batchSize: 6 };
+    const child = (zone: string, state: TaskState) => ({
+      ...task(zone, { title: 'Sync', state, source: {
+        pluginID: 'alpha', connectionID: 'c-1', resource: {
+          route: { connection: 'c-1' },
+          reference: { address: { provider: 'alpha', authority: 'authority', type: 'inventory', id: 'example', scope: [{ dimension: 'zone', value: zone }] } },
+        },
+      } }),
+      parentId: 'batch', batchChild: true,
+    });
+    const blocked = child('fifth', 'failed');
+    const reason = 'Permission denied. Request ID: req-1234.';
+    mount([
+      parent, child('first', 'succeeded'), child('second', 'unknown'),
+      child('third', 'cancelled'), { ...child('fourth', 'cancelled'), batchSkipped: true },
+      { ...blocked, presentation: { ...blocked.presentation, message: reason } },
+    ]);
+    expect(within(rowOf('Sync selected')).getByText('Batch')).toBeInTheDocument();
+    const first = within(rowOf('example (zone: first)'));
+    const second = within(rowOf('example (zone: second)'));
+    expect(first.getByText('Batch item')).toBeInTheDocument();
+    expect(first.getByText('Succeeded')).toBeInTheDocument();
+    expect(second.getByText('Outcome unknown')).toBeInTheDocument();
+    expect(stateOf('example (zone: third)').word).toBe('Canceled');
+    expect(stateOf('example (zone: fourth)').word).toBe('Skipped');
+    expect(stateOf('example (zone: fifth)')).toMatchObject({ word: 'Failed', tip: reason });
+    expect(stateOf('Sync selected').word).toBe('Partially succeeded');
+    expect(cell('Sync selected', 'progress')).toHaveTextContent('6 targets · 1 succeeded · 1 failed · 1 canceled · 1 skipped · 1 unknown · 1 not shown');
+  });
+});
+
 describe('marking read: what the tool has shown for a second (S81)', () => {
   beforeEach(() => {
     vi.useRealTimers();
@@ -699,6 +758,17 @@ describe('marking read: what the tool has shown for a second (S81)', () => {
     const { feedRead } = mount([task('a', { state: 'failed', at: 0 }), task('b', { state: 'failed', at: 1 })]);
     advance(1000);
     expect(feedRead.mock.calls).toEqual([['b'], ['a']]);
+  });
+
+  it('gives a new failed attempt its own second even though the same operation row remains', () => {
+    const first = { ...task('first', { state: 'failed' }), retryRootId: 'first', attempt: 1 };
+    const { push, feedRead } = mount([first]);
+    advance(500);
+    push([first, { ...first, id: 'second', attempt: 2 }]);
+    advance(999);
+    expect(feedRead).not.toHaveBeenCalled();
+    advance(1);
+    expect(feedRead).toHaveBeenCalledExactlyOnceWith('second');
   });
 
   it('arms nothing while nothing is unread: running work is never unread, and what finished well needs no look', () => {
