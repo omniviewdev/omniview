@@ -97,6 +97,20 @@ it('reports nonfinite values and checks decimal bounds against the transmitted d
   } });
 });
 
+it('allows explicit integral doubles in an integer schema without rounding plain large integers', () => {
+  const { onSubmit } = mount({ type: 'object', required: ['count'], properties: { count: { type: 'integer' } } });
+  text('count', '18446744073709551616');
+  click('Continue');
+  expect(screen.getByRole('textbox', { name: 'count' })).toHaveAccessibleDescription(/64-bit range/);
+  text('count', '1.5');
+  click('Continue');
+  expect(screen.getByRole('textbox', { name: 'count' })).toHaveAccessibleDescription(/whole number/);
+  expect(onSubmit).not.toHaveBeenCalled();
+  text('count', '1e24');
+  click('Continue');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ kind: 'map', value: { count: { kind: 'double', value: 1e24 } } });
+});
+
 it('keeps array values in order and distinguishes removing an optional field from supplying an empty value', () => {
   const { onSubmit } = mount({
     type: 'object', additionalProperties: false, required: ['items'], properties: {
