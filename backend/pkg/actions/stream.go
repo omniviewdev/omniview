@@ -77,9 +77,21 @@ func (h *Hub) openResolvedStream(ctx context.Context, pluginID string, input res
 		return "", err
 	}
 	defer cleanup()
-	id, _, err := h.openStream(ctx, pluginID, action, nil, "", observer, observer != nil, nil)
+	publication := streamPublic
+	if observer != nil {
+		publication = streamPrivate
+	}
+	id, _, err := h.openStream(ctx, pluginID, action, nil, "", observer, publication, nil)
 	return id, err
 }
+
+type streamPublication uint8
+
+const (
+	streamPublic streamPublication = iota
+	streamPrivate
+	streamTracked
+)
 
 type bulkStreamAdmission struct {
 	recording Recording
@@ -87,7 +99,7 @@ type bulkStreamAdmission struct {
 	settled   chan struct{}
 }
 
-func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAction, presentation *sdkactivity.Presentation, parentID string, observer func(ActionSnapshot), private bool, batch *bulkStreamAdmission) (string, Recording, error) {
+func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAction, presentation *sdkactivity.Presentation, parentID string, observer func(ActionSnapshot), publication streamPublication, batch *bulkStreamAdmission) (string, Recording, error) {
 	validators, err := compileActionEventValidators(action.Request.ExpectedDescriptor)
 	if err != nil {
 		return "", nil, err
@@ -126,7 +138,7 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 		}
 	}()
 	producerCtx, cancelCause := context.WithCancelCause(producerBase)
-	configureStreamReservation(producerCtx, reservation, action, cancelCause, recording, observer, private)
+	nativeStop := configureStreamReservation(producerCtx, reservation, action, cancelCause, recording, observer, publication != streamPublic)
 	stopBridge := opening.bridge(ctx, cancelCause)
 	defer stopBridge()
 
@@ -136,15 +148,14 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	inbox := h.startStreamProducer(ctx, producerCtx, &opening, producerDiagnostic, pluginID, action, dispatch, proof)
 	fence := actionStreamFence{verify: action.Verify, invalidate: action.Invalidate, legacyRemote: dispatch.legacyRemote}
 
-	reservation.ready, nativeReply, err = inbox.awaitReady(ctx, producerCtx, &opening, validators, fence, request.ID())
-	if err != nil {
-		return "", recording, err
-	}
-	handle, err := opening.commit(ctx, producerCtx, h.runs, reservation, fence.verify)
+	handle, nativeReply, err := opening.commitReady(ctx, producerCtx, h.runs, reservation, &inbox, validators, fence)
 	if err != nil {
 		return "", recording, err
 	}
 	transferred = true
+	if publication == streamTracked && nativeStop {
+		h.registerTrackedStreamStop(observationCtx, reservation.request, recording, action.Request.OperationID, handle.id)
+	}
 	go func() {
 		if batch != nil {
 			defer close(batch.settled)
@@ -164,7 +175,7 @@ func (h *Hub) admitStreamExecution(ctx context.Context, pluginID string, action 
 	return recording, nil, err
 }
 
-func configureStreamReservation(ctx context.Context, reservation *actionReservation, action preparedAction, cancelCause context.CancelCauseFunc, recording Recording, observer func(ActionSnapshot), private bool) {
+func configureStreamReservation(ctx context.Context, reservation *actionReservation, action preparedAction, cancelCause context.CancelCauseFunc, recording Recording, observer func(ActionSnapshot), private bool) bool {
 	reservation.observer = observer
 	reservation.private = private
 	mode := action.Request.ExpectedDescriptor.Cancellation
@@ -173,15 +184,36 @@ func configureStreamReservation(ctx context.Context, reservation *actionReservat
 		reservation.record = func(snapshot ActionSnapshot) { recordActionSnapshot(recording, snapshot) }
 	}
 	canceller, ok := action.source.Provider.(resourcev2.ActionCanceller)
-	if ok && action.Request.OperationID != "" && mode == sdkaction.CancellationStop {
+	if ok && action.ActionCancellation && action.Request.OperationID != "" && mode == sdkaction.CancellationStop {
 		reservation.requestCancel = requestNativeCancellation(ctx, action.source.Lifetime, canceller, action.Request.OperationID, reservation.request.ID())
-	} else if recording != nil || observer != nil {
+		return true
+	}
+	if recording != nil || observer != nil {
 		reservation.requestCancel = func() error {
 			// Interrupt legacy producers, but retain observation until a native
 			// terminal reply, transport loss, or the execution deadline.
 			cancelCause(context.Canceled)
 			return nil
 		}
+	}
+	return false
+}
+
+func (h *Hub) registerTrackedStreamStop(ctx context.Context, caller invocation.Request, recording Recording, operationID, handleID string) {
+	r, ok := recording.(*nativeRecording)
+	if !ok || operationID != r.id {
+		return
+	}
+	principal := caller.Principal()
+	if principal.Origin() != invocation.TrustedUI || !caller.OwnedBy(ctx) || principal.WindowLifetime().Done() == nil {
+		return
+	}
+	if err := r.service.RegisterUserActionStop(r.owner, r.id, caller, func() error {
+		return h.runs.requestCancellation(handleID)
+	}); err != nil {
+		// The native stream is already committed; losing the stop control
+		// cannot turn its accepted launch into a failure.
+		actionDiagnosticFromContext(ctx).record(ctx, "stop_registration", resourceOutcomeError, err)
 	}
 }
 
@@ -278,6 +310,16 @@ func (s *streamEstablishment) beginDispatch(ctx, producerCtx context.Context, ac
 	}
 	s.dispatched = err == nil
 	return err
+}
+
+func (s *streamEstablishment) commitReady(ctx, producerCtx context.Context, runs *Runs, reservation *actionReservation, inbox *streamInbox, validators actionEventValidators, fence actionStreamFence) (*actionHandle, bool, error) {
+	ready, nativeReply, err := inbox.awaitReady(ctx, producerCtx, s, validators, fence, reservation.request.ID())
+	reservation.ready = ready
+	if err != nil {
+		return nil, nativeReply, err
+	}
+	handle, err := s.commit(ctx, producerCtx, runs, reservation, fence.verify)
+	return handle, nativeReply, err
 }
 
 func (s *streamEstablishment) commit(ctx, producerCtx context.Context, runs *Runs, reservation *actionReservation, verify func(context.Context) error) (*actionHandle, error) {
@@ -424,26 +466,60 @@ func checkStreamReady(ctx, producerCtx context.Context, event actionStreamEvent,
 	return safe.Activity, false, nil
 }
 
-// CancelAction only requests a stop. The stream remains authoritative for its
-// terminal outcome, even when the plugin found nothing registered to cancel.
+// Concurrent stop requests share one RPC result. After an RPC error, only a
+// new explicit stop request can try again.
 func requestNativeCancellation(ctx, lifetime context.Context, provider resourcev2.ActionCanceller, operationID, requestID string) func() error {
-	return sync.OnceValue(func() error {
-		if err := lifetime.Err(); err != nil {
-			return apperror.ForResource(err, requestID)
+	type attempt struct {
+		done chan struct{}
+		err  error
+	}
+	var mu sync.Mutex
+	var inFlight *attempt
+	var delivered bool
+	return func() error {
+		mu.Lock()
+		if delivered {
+			mu.Unlock()
+			return nil
 		}
-		// A confirmed terminal can close the producer before this RPC replies.
-		// Let the acknowledgement survive the producer, not its generation.
-		cancelCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), actionStartupTimeout)
-		defer stop()
-		unlink := context.AfterFunc(lifetime, stop)
-		defer unlink()
-		if _, err := provider.CancelAction(cancelCtx, operationID); err != nil {
-			app := apperror.ForResource(err, requestID)
-			app.Err = nil
-			return app
+		if pending := inFlight; pending != nil {
+			mu.Unlock()
+			<-pending.done
+			return pending.err
 		}
-		return nil
-	})
+		pending := &attempt{done: make(chan struct{}), err: nil}
+		inFlight = pending
+		mu.Unlock()
+
+		pending.err = sendNativeCancellation(ctx, lifetime, provider, operationID, requestID)
+
+		mu.Lock()
+		delivered = pending.err == nil
+		inFlight = nil
+		close(pending.done)
+		mu.Unlock()
+		return pending.err
+	}
+}
+
+func sendNativeCancellation(ctx, lifetime context.Context, provider resourcev2.ActionCanceller, operationID, requestID string) error {
+	// A confirmed terminal can close the producer before this RPC replies.
+	// Let the acknowledgement survive the producer, not its generation.
+	cancelCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), actionStartupTimeout)
+	defer stop()
+	unlink := context.AfterFunc(lifetime, stop)
+	defer unlink()
+	if err := lifetime.Err(); err != nil {
+		return apperror.ForResource(err, requestID)
+	}
+	// Only the stream reports a terminal outcome. A nil error, even with a
+	// false response, means the provider handled the request.
+	if _, err := provider.CancelAction(cancelCtx, operationID); err != nil {
+		app := apperror.ForResource(err, requestID)
+		app.Err = nil
+		return app
+	}
+	return nil
 }
 
 func actionProtocolError(detail string) error {

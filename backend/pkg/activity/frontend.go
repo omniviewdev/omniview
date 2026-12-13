@@ -385,5 +385,8 @@ func (f *FrontendService) RequestCancellation(ctx context.Context, id string) (R
 	if _, err := f.caller(ctx); err != nil {
 		return Record{}, err
 	}
-	return f.Service.requestCancellation(id, f.viewPrincipal(ctx), true)
+	windows, principal := f.authenticatedWindow(ctx)
+	return f.Service.requestCancellation(id, principal, func() bool {
+		return windows.CallerCurrent(ctx, principal)
+	})
 }

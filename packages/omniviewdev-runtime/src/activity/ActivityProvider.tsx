@@ -9,7 +9,7 @@ import {
   type ActivityActionsValue,
   type ActivityContextValue,
 } from './context';
-import { ActivityStore, connectActivityStore, isActiveTask } from './store';
+import { ActivityStore, captureReconnectSnapshot, connectActivityStore, isActiveTask } from './store';
 import type {
   ActivityAction,
   ActivityRecord,
@@ -45,6 +45,8 @@ export function ActivityProvider({ children }: ActivityProviderProps) {
   React.useEffect(() => {
     let stopped = false;
     let heartbeating = false;
+    let reconnectRead = 0;
+    let reconnectReadFailed = false;
     let observer = new AbortController();
     // Whether the store is being fed. A heartbeat renews the producer lease, not the subscription,
     // so only the subscription says whether the provider can observe.
@@ -76,6 +78,15 @@ export function ActivityProvider({ children }: ActivityProviderProps) {
         }
       }
     };
+    const refreshCaller = (applySnapshot = store.captureSnapshot(), retryOnFailure = true) => {
+      const read = ++reconnectRead;
+      reconnectReadFailed = false;
+      void activityClient.snapshot().then((snapshot) => {
+        if (!stopped) applySnapshot(snapshot);
+      }, () => {
+        if (!stopped && retryOnFailure && read === reconnectRead) reconnectReadFailed = true;
+      });
+    };
     // The sentence of a lease the host did not renew, or nothing when it did.
     const renew = async () => {
       try {
@@ -101,6 +112,7 @@ export function ActivityProvider({ children }: ActivityProviderProps) {
         // got through while the subscription is down makes it again, and the provider can observe
         // when that succeeds.
         if (failure !== undefined || feed === 'failed') await connect();
+        else if (reconnectReadFailed) refreshCaller();
       } finally {
         heartbeating = false;
       }
@@ -108,10 +120,10 @@ export function ActivityProvider({ children }: ActivityProviderProps) {
     // Nothing is replayed to a socket that opens again: what the host told while the page's events socket was down is lost to the page, so the records are read again each time one
     // opens (the runtime hears the sockets made after its first subscriber: the first read of the page is connect()'s). Whether the host is there is the heartbeat's to say.
     const stopReconnect = onEventsReconnect(() => {
-      const applySnapshot = store.captureSnapshot();
-      void activityClient.snapshot().then((snapshot) => {
-        if (!stopped) applySnapshot(snapshot);
-      }, () => undefined);
+      const apply = store[captureReconnectSnapshot](() => {
+        if (!stopped) refreshCaller(store.captureSnapshot(), false);
+      });
+      refreshCaller(apply);
     });
     void connect();
     void heartbeat();

@@ -268,6 +268,7 @@ const MATRIX: Readonly<Record<string, Row>> = {
 describe('Link intent', () => {
   type Phase = 'on' | 'off';
   type How = 'pointer' | 'focus';
+  const mouseMove = { pointerType: 'mouse', buttons: 0, clientX: 11, clientY: 10, movementX: 1 };
   const intentOf = () => {
     const onIntent = vi.fn<(target: LinkTarget, phase: Phase, how: How) => void>();
     const parts = handlerOf();
@@ -284,13 +285,30 @@ describe('Link intent', () => {
     return { ...view, link: screen.getByRole('link', { name: 'orders-api' }) };
   }
 
-  it('says on when the pointer rests on the link and off when it leaves, with the link\'s target, and says it was the pointer', () => {
+  it.each(['mouse', 'pen'])('starts one pointer intent on %s movement, not on entry or a layout move', (pointerType) => {
     const { handler, onIntent } = intentOf();
     const { link } = renderIntent(handler);
-    fireEvent.pointerEnter(link, { pointerType: 'mouse' });
+    const at = { pointerType, buttons: 0, clientX: 10, clientY: 10 };
+
+    // Layout changes can send both entry and a zero-delta move to the row under a stationary pointer.
+    fireEvent.pointerEnter(link, at);
+    expect(onIntent).not.toHaveBeenCalled();
+    fireEvent.pointerMove(link, { ...at, movementX: 0, movementY: 0 });
+    expect(onIntent).not.toHaveBeenCalled();
+
+    // Engines can omit movement deltas despite changing client coordinates.
+    fireEvent.pointerMove(link, { ...at, clientX: 10.5, movementX: 0, movementY: 0 });
     expect(onIntent.mock.calls).toEqual([[TARGET, 'on', 'pointer']]);
-    fireEvent.pointerLeave(link, { pointerType: 'mouse' });
+    fireEvent.pointerMove(link, { ...at, clientX: 12, movementX: 1 });
+    expect(onIntent.mock.calls).toEqual([[TARGET, 'on', 'pointer']]);
+
+    const away = { ...at, clientX: 13 };
+    fireEvent.pointerLeave(link, away);
+    fireEvent.pointerEnter(link, away);
     expect(onIntent.mock.calls).toEqual([[TARGET, 'on', 'pointer'], [TARGET, 'off', 'pointer']]);
+
+    fireEvent.pointerMove(link, { ...away, clientY: 11, movementY: 1 });
+    expect(onIntent.mock.calls).toEqual([[TARGET, 'on', 'pointer'], [TARGET, 'off', 'pointer'], [TARGET, 'on', 'pointer']]);
   });
 
   it('says on when the keyboard focuses the link and off when focus leaves it, and says it was the focus', () => {
@@ -309,7 +327,7 @@ describe('Link intent', () => {
   it('keeps the pointer and the focus apart: the pointer that leaves says nothing of the focus that stays', () => {
     const { handler, onIntent } = intentOf();
     const { link, unmount } = renderIntent(handler);
-    fireEvent.pointerEnter(link, { pointerType: 'mouse' });
+    fireEvent.pointerMove(link, mouseMove);
     act(() => {
       link.focus();
     });
@@ -321,19 +339,67 @@ describe('Link intent', () => {
     expect(onIntent).toHaveBeenCalledTimes(4);
   });
 
-  it('says nothing for a touch: a finger is not an intent to open, and it has no hover to rest on', () => {
+  it.each([
+    { pointerType: 'touch', buttons: 0 },
+    { pointerType: 'mouse', buttons: 1 },
+    { pointerType: 'mouse', buttons: 2 },
+    { pointerType: 'mouse', buttons: 4 },
+  ])('ignores $pointerType movement with buttons=$buttons', (pointer) => {
     const { handler, onIntent } = intentOf();
     const { link, unmount } = renderIntent(handler);
-    fireEvent.pointerEnter(link, { pointerType: 'touch' });
-    fireEvent.pointerLeave(link, { pointerType: 'touch' });
+    fireEvent.pointerEnter(link, { ...pointer, clientX: 10 });
+    fireEvent.pointerMove(link, { ...pointer, clientX: 11, movementX: 1 });
+    fireEvent.pointerLeave(link, { ...pointer, clientX: 12 });
     unmount();
     expect(onIntent).not.toHaveBeenCalled();
+  });
+
+  it('ends pointer intent on press without blocking the click that opens the link', () => {
+    const { handler, onIntent } = intentOf();
+    const { onOpen } = handlerOf();
+    const { link } = renderIntent({ ...handler, onOpen });
+
+    fireEvent.pointerMove(link, mouseMove);
+    expect(fireEvent.pointerDown(link, { pointerType: 'mouse', button: 0, buttons: 1 })).toBe(true);
+    expect(onIntent.mock.calls).toEqual([[TARGET, 'on', 'pointer'], [TARGET, 'off', 'pointer']]);
+
+    fireEvent.pointerMove(link, { ...mouseMove, buttons: 1, clientX: 12 });
+    fireEvent.pointerUp(link, { pointerType: 'mouse', button: 0 });
+    expect(fireEvent.click(link, { button: 0 })).toBe(false);
+    expect(onOpen.mock.calls).toEqual([[TARGET, FACTS]]);
+    expect(onIntent).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves the context menu native and ends only an active pointer intent', () => {
+    const { handler, onIntent } = intentOf();
+    const { link } = renderIntent(handler);
+    act(() => {
+      link.focus();
+    });
+
+    expect(fireEvent.contextMenu(link, { button: 2 })).toBe(true);
+    expect(onIntent.mock.calls).toEqual([[TARGET, 'on', 'focus']]);
+
+    fireEvent.pointerMove(link, mouseMove);
+    expect(fireEvent.contextMenu(link, { button: 2 })).toBe(true);
+    expect(onIntent.mock.calls).toEqual([
+      [TARGET, 'on', 'focus'],
+      [TARGET, 'on', 'pointer'],
+      [TARGET, 'off', 'pointer'],
+    ]);
+    fireEvent.pointerLeave(link, { pointerType: 'mouse' });
+
+    act(() => {
+      link.blur();
+    });
+    expect(onIntent).toHaveBeenCalledTimes(4);
+    expect(onIntent.mock.calls.at(-1)).toEqual([TARGET, 'off', 'focus']);
   });
 
   it('is not needed: a handler without it gives a link that still works, and the anchor carries no extra attribute', () => {
     const { handler, onOpen } = handlerOf();
     const { link } = renderIntent(handler);
-    fireEvent.pointerEnter(link, { pointerType: 'mouse' });
+    fireEvent.pointerMove(link, mouseMove);
     act(() => {
       link.focus();
     });
@@ -346,7 +412,7 @@ describe('Link intent', () => {
     it('says off for what it said on for, when it unmounts', () => {
       const { handler, onIntent } = intentOf();
       const { link, unmount } = renderIntent(handler);
-      fireEvent.pointerEnter(link, { pointerType: 'mouse' });
+      fireEvent.pointerMove(link, mouseMove);
       expect(onIntent).toHaveBeenCalledTimes(1);
       unmount();
       expect(onIntent.mock.calls).toEqual([[TARGET, 'on', 'pointer'], [TARGET, 'off', 'pointer']]);
@@ -365,7 +431,7 @@ describe('Link intent', () => {
     it('says nothing more when it unmounts after it said off', () => {
       const { handler, onIntent } = intentOf();
       const { link, unmount } = renderIntent(handler);
-      fireEvent.pointerEnter(link, { pointerType: 'mouse' });
+      fireEvent.pointerMove(link, mouseMove);
       fireEvent.pointerLeave(link, { pointerType: 'mouse' });
       act(() => {
         link.focus();
@@ -385,15 +451,15 @@ describe('Link intent', () => {
         </LinkProvider>
       );
       const view = render(tab('visible'));
-      fireEvent.pointerEnter(view.getByRole('link', { name: 'orders-api', hidden: true }), { pointerType: 'mouse' });
+      fireEvent.pointerMove(view.getByRole('link', { name: 'orders-api', hidden: true }), mouseMove);
       expect(onIntent).toHaveBeenCalledTimes(1);
 
       view.rerender(tab('hidden'));
       expect(onIntent.mock.calls).toEqual([[TARGET, 'on', 'pointer'], [TARGET, 'off', 'pointer']]);
       view.rerender(tab('visible'));
       expect(onIntent).toHaveBeenCalledTimes(2);
-      // A pointer that is on it again says so itself.
-      fireEvent.pointerEnter(view.getByRole('link', { name: 'orders-api' }), { pointerType: 'mouse' });
+      // The first movement after the tab is shown starts a new intent.
+      fireEvent.pointerMove(view.getByRole('link', { name: 'orders-api' }), { ...mouseMove, clientX: 12 });
       expect(onIntent.mock.calls.at(-1)).toEqual([TARGET, 'on', 'pointer']);
     });
 
@@ -405,7 +471,7 @@ describe('Link intent', () => {
           <Link to={TARGET}>orders-api</Link>
         </LinkProvider>,
       );
-      fireEvent.pointerEnter(view.getByRole('link'), { pointerType: 'mouse' });
+      fireEvent.pointerMove(view.getByRole('link'), mouseMove);
       view.rerender(
         <LinkProvider handler={handler}>
           <Link to={other}>orders-api</Link>
@@ -423,7 +489,7 @@ describe('Link intent', () => {
           <Link to={TARGET}>orders-api</Link>
         </LinkProvider>,
       );
-      fireEvent.pointerEnter(view.getByRole('link'), { pointerType: 'mouse' });
+      fireEvent.pointerMove(view.getByRole('link'), mouseMove);
       view.rerender(
         <LinkProvider handler={second.handler}>
           <Link to={TARGET}>orders-api</Link>
@@ -435,7 +501,7 @@ describe('Link intent', () => {
     });
   });
 
-  it('renders nothing for a hover: the link keeps no state, so resting on it and leaving it commit no render', () => {
+  it('commits no renders for pointer or focus intent', () => {
     const { handler } = intentOf();
     let commits = 0;
     const view = render(
@@ -452,7 +518,11 @@ describe('Link intent', () => {
     );
     const link = view.getByRole('link', { name: 'orders-api' });
     const before = commits;
-    fireEvent.pointerEnter(link, { pointerType: 'mouse' });
+    fireEvent.pointerMove(link, mouseMove);
+    fireEvent.pointerDown(link, { pointerType: 'mouse', button: 0, buttons: 1 });
+    fireEvent.pointerUp(link, { pointerType: 'mouse', button: 0 });
+    fireEvent.pointerMove(link, { ...mouseMove, clientX: 12 });
+    fireEvent.contextMenu(link, { button: 2 });
     fireEvent.pointerLeave(link, { pointerType: 'mouse' });
     act(() => {
       link.focus();

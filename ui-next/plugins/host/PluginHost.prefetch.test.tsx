@@ -290,17 +290,38 @@ describe('a pointer that rests on an entry of the sidebar', () => {
   });
 });
 
-describe('a pointer that rests on a link', () => {
-  it('warms the page the link opens, in the connection of the page it is in', () => {
-    mount();
+const linkMove = { pointerType: 'mouse', buttons: 0, clientX: 11, clientY: 10, movementX: 1 };
 
-    fireEvent.pointerEnter(screen.getByRole('link', { name: 'alpha' }), { pointerType: 'mouse' });
+describe('pointer intent on a link', () => {
+  it('does not warm a row link that appears beneath a stationary pointer', () => {
+    mount();
+    const link = screen.getByRole('link', { name: 'alpha' });
+    const stationary = { ...linkMove, movementX: 0, movementY: 0 };
+
+    fireEvent.pointerMove(document.body, stationary);
+    fireEvent.pointerEnter(link, stationary);
+    fireEvent.pointerMove(link, stationary);
     wait(INTENT_DWELL_MS);
+
+    expect(warm.log).toEqual([]);
+  });
+
+  it('warms the destination in the current connection on the first move onto the link even when native deltas are zero', () => {
+    mount();
+    const link = screen.getByRole('link', { name: 'alpha' });
+    const arrived = { ...linkMove, movementX: 0, movementY: 0 };
+
+    fireEvent.pointerMove(document.body, { ...arrived, clientX: 10 });
+    fireEvent.pointerEnter(link, arrived);
+    fireEvent.pointerMove(link, arrived);
+    wait(INTENT_DWELL_MS - 1);
+    expect(warm.log).toEqual([]);
+    wait(1);
 
     expect(warm.log).toEqual(['on gadgets']);
     expect(warm.contexts[0]?.route).toEqual({ page: 'gadgets', connection: undefined, params: {} });
 
-    fireEvent.pointerLeave(screen.getByRole('link', { name: 'alpha' }), { pointerType: 'mouse' });
+    fireEvent.pointerLeave(link, { pointerType: 'mouse' });
     wait(PREFETCH_RELEASE_MS);
     expect(warm.live).toBe(0);
   });
@@ -308,7 +329,23 @@ describe('a pointer that rests on a link', () => {
   it('does not warm for a touch, which has no pointer to rest', () => {
     mount();
 
-    fireEvent.pointerEnter(screen.getByRole('link', { name: 'alpha' }), { pointerType: 'touch' });
+    fireEvent.pointerMove(screen.getByRole('link', { name: 'alpha' }), { ...linkMove, pointerType: 'touch', buttons: 1 });
+    wait(INTENT_DWELL_MS + PREFETCH_RELEASE_MS);
+
+    expect(warm.log).toEqual([]);
+  });
+
+  it.each([
+    { event: 'pointer leave', cancel: (link: HTMLElement) => fireEvent.pointerLeave(link, { pointerType: 'mouse' }) },
+    { event: 'pointer press', cancel: (link: HTMLElement) => fireEvent.pointerDown(link, { pointerType: 'mouse', button: 0, buttons: 1 }) },
+    { event: 'context menu', cancel: (link: HTMLElement) => fireEvent.contextMenu(link, { button: 2 }) },
+  ])('does not warm when $event cancels before dwell', ({ cancel }) => {
+    mount();
+    const link = screen.getByRole('link', { name: 'alpha' });
+
+    fireEvent.pointerMove(link, linkMove);
+    wait(INTENT_DWELL_MS - 1);
+    cancel(link);
     wait(INTENT_DWELL_MS + PREFETCH_RELEASE_MS);
 
     expect(warm.log).toEqual([]);
@@ -316,15 +353,19 @@ describe('a pointer that rests on a link', () => {
 });
 
 describe('a link that goes away with the pointer or the focus on it', () => {
-  it('waits longer for a focus than for the pointer', () => {
+  it('keeps the longer focus dwell when a press cancels pointer dwell', () => {
     mount();
+    const link = screen.getByRole('link', { name: 'alpha' });
 
     act(() => {
-      screen.getByRole('link', { name: 'alpha' }).focus();
+      link.focus();
     });
-    wait(INTENT_DWELL_MS);
-    expect(warm.live).toBe(0);
+    fireEvent.pointerMove(link, linkMove);
+    wait(INTENT_DWELL_MS - 1);
+    fireEvent.pointerDown(link, { pointerType: 'mouse', button: 0, buttons: 1 });
     wait(INTENT_DEBOUNCE_MS - INTENT_DWELL_MS);
+    expect(warm.log).toEqual([]);
+    wait(1);
 
     expect(warm.log).toEqual(['on gadgets']);
     expect(warm.contexts[0]?.route).toEqual({ page: 'gadgets', connection: undefined, params: {} });
@@ -332,7 +373,7 @@ describe('a link that goes away with the pointer or the focus on it', () => {
 
   it('lets the warm-up go when the page the link is in is left in its tab: a link that is gone sends no leave', () => {
     const { tabs } = mount();
-    fireEvent.pointerEnter(screen.getByRole('link', { name: 'alpha' }), { pointerType: 'mouse' });
+    fireEvent.pointerMove(screen.getByRole('link', { name: 'alpha' }), linkMove);
     wait(INTENT_DWELL_MS);
     expect(warm.live).toBe(1);
 
@@ -362,7 +403,7 @@ describe('a link that goes away with the pointer or the focus on it', () => {
 
   it('lets the warm-up go after INTENT_LIFETIME_MS when nothing said the intent ended, whatever the control was', () => {
     mount();
-    fireEvent.pointerEnter(screen.getByRole('link', { name: 'alpha' }), { pointerType: 'mouse' });
+    fireEvent.pointerMove(screen.getByRole('link', { name: 'alpha' }), linkMove);
     wait(INTENT_DWELL_MS);
     expect(warm.live).toBe(1);
 

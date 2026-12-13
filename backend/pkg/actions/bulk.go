@@ -436,7 +436,7 @@ func (h *Hub) observeBulkStream(pluginID string, action preparedAction, recordin
 	settled := make(chan struct{})
 	batch := &bulkStreamAdmission{recording: recording, proof: proof, settled: settled}
 	ctx := action.Context
-	id, _, err := h.openStream(ctx, pluginID, action, nil, "", observe, true, batch)
+	id, _, err := h.openStream(ctx, pluginID, action, nil, "", observe, streamPrivate, batch)
 	if err != nil {
 		select {
 		case snapshot := <-terminal:

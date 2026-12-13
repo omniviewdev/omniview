@@ -89,8 +89,9 @@ type subscription struct {
 }
 
 type taskCancellation struct {
-	run    func() error
-	caller invocation.Principal
+	run         func() error
+	caller      invocation.Principal
+	actionState string // Nonempty only for a native attempt's process-local grant.
 }
 
 // Service serializes persistence and publication. An event never precedes its durable commit.
@@ -370,7 +371,7 @@ func (s *Service) publishLocked(removed []string, records ...*storedRecord) {
 	}
 	checkCaller := false
 	for _, v := range records {
-		if v.NativeAction != nil && v.NativeAction.BatchSize != 0 && active(v.Record) && s.cancellations[v.Record.ID].run != nil {
+		if v.NativeAction != nil && !v.NativeAction.BatchChild && active(v.Record) && s.cancellations[v.Record.ID].caller.Owner() != "" {
 			checkCaller = true
 			break
 		}
@@ -658,7 +659,7 @@ func (s *Service) beginOwnedTask(owner string, spec sdk.Spec, cancel func() erro
 	}
 	r, err = s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: actor, NativeAction: nil})
 	if err == nil && cancel != nil {
-		s.cancellations[r.ID] = taskCancellation{run: cancel, caller: invocation.Principal{}}
+		s.cancellations[r.ID] = taskCancellation{run: cancel, caller: invocation.Principal{}, actionState: ""}
 	}
 	return r, err
 }
@@ -819,6 +820,10 @@ func (s *Service) finishOwnedTask(owner string, req sdk.FinishTaskRequest, skipp
 	}
 	r, progressErr, err := s.commitObservationEndLocked(v, req.Presentation != nil)
 	if err != nil {
+		if v.isNativeStreamingAttempt() {
+			durable := s.state.Records[req.ID]
+			s.withdrawActionStopLocked(&durable)
+		}
 		if req.Presentation != nil && errors.Is(err, errStorageLimit) {
 			err = fmt.Errorf("%w: %w", ErrTaskPresentation, err)
 		}

@@ -154,8 +154,6 @@ func (h *Hub) beginRecording(ctx context.Context, pluginID string, a *preparedAc
 			return nil, err
 		}
 	}
-	// Activity IDs can be observed across windows. Keep stop callbacks on
-	// owner-bound action handles until the activity surface authenticates owners.
 	if recording == nil {
 		var err error
 		recording, err = h.recorder.Begin(ctx, pluginID, a.Request, presentation, parentID)
@@ -466,7 +464,11 @@ func (h *Hub) launchTrackedAction(ctx context.Context, pluginID string, input re
 		return launch, missingRecorder()
 	}
 	if action.Request.ExpectedDescriptor.Streaming {
-		return h.startTrackedStream(pluginID, action, presentation, parentID, observer, target)
+		publication := streamTracked
+		if staged {
+			publication = streamPrivate
+		}
+		return h.startTrackedStream(pluginID, action, presentation, parentID, observer, publication, target)
 	}
 	if staged {
 		if startErr := h.checkStart(action.Context, pluginID, action); startErr != nil {
@@ -494,7 +496,7 @@ func (h *Hub) launchTrackedAction(ctx context.Context, pluginID string, input re
 	return launch, nil
 }
 
-func (h *Hub) startTrackedStream(pluginID string, action preparedAction, presentation *sdkactivity.Presentation, parentID string, observer func(ActionSnapshot), target invocation.Target) (activityLaunch, error) {
+func (h *Hub) startTrackedStream(pluginID string, action preparedAction, presentation *sdkactivity.Presentation, parentID string, observer func(ActionSnapshot), publication streamPublication, target invocation.Target) (activityLaunch, error) {
 	streamCtx, diagnostic := h.startActionDiagnostic(action.Context, "resource.StreamAction.Admission", target)
 	var err error
 	defer func() { diagnostic.finish(streamCtx, "admission", err) }()
@@ -504,7 +506,7 @@ func (h *Hub) startTrackedStream(pluginID string, action preparedAction, present
 		return launch, err
 	}
 	action.Context = streamCtx
-	id, recording, err := h.openStream(streamCtx, pluginID, action, presentation, parentID, observer, true, nil)
+	id, recording, err := h.openStream(streamCtx, pluginID, action, presentation, parentID, observer, publication, nil)
 	launch.recording = recording
 	if err != nil {
 		h.host.Finish(streamCtx, &err)
