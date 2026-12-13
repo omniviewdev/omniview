@@ -21,7 +21,9 @@ function sameTypeTarget(a: TypeActionTarget, b: TypeActionTarget): boolean {
       return other?.match === 'any';
     }
 
-    return other?.match === 'oneOf' && entry.values.length === other.values.length && entry.values.every((value) => other.values.includes(value));
+    return other?.match === 'oneOf'
+      && entry.values.every((value) => other.values.includes(value))
+      && other.values.every((value) => entry.values.includes(value));
   });
 }
 

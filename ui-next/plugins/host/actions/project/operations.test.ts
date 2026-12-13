@@ -68,6 +68,27 @@ describe('retry projection', () => {
     expect(projectOperationRetry([widened, live], saved)).toBe(live);
   });
 
+  it.each([
+    { name: 'duplicate values', values: ['north', 'north'], savedValues: ['north'], dimension: 'zone', matches: true },
+    { name: 'a missing distinct value', values: ['north', 'south'], savedValues: ['north', 'north'], dimension: 'zone', matches: false },
+    { name: 'an extra distinct value', values: ['north', 'north'], savedValues: ['north', 'south'], dimension: 'zone', matches: false },
+    { name: 'reordered duplicate values', values: ['south', 'north', 'south'], savedValues: ['north', 'north', 'south'], dimension: 'zone', matches: true },
+    { name: 'a different dimension', values: ['north'], savedValues: ['north'], dimension: 'region', matches: false },
+  ])('matches retry scopes by distinct values per dimension: $name', ({ values, savedValues, dimension, matches }) => {
+    const typeTarget = { provider: 'provider', authority: 'authority', type: 'widgets', scope: [{ dimension: 'zone', match: 'oneOf' as const, values: savedValues }] };
+    const saved = { ...attempt, action: { ...action, scope: 'type' as const }, source: { pluginID: 'alpha', connectionID: 'c-1' }, typeTarget };
+    const live: ActionItemV1 = {
+      ref: {
+        action: 'sync',
+        target: { pluginID: 'alpha', route, typeTarget: { ...typeTarget, scope: [{ dimension, match: 'oneOf', values }] } },
+      },
+      descriptor: { ...item.descriptor, scope: 'type' },
+    };
+    catalogDigests.set(live.descriptor, saved.action.digest);
+
+    expect(projectOperationRetry([live], saved)).toBe(matches ? live : undefined);
+  });
+
   it('hands the runner only the current action, attempt ID, and a guard for the fresh input flow', async () => {
     let currentItem: ActionItemV1 | undefined = item;
     let sameAttempt = true;
