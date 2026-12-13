@@ -48,14 +48,14 @@ const withParameters: ActionDescriptor = {
 };
 
 type Row = Widget & { readonly observed: HostRecord };
-function row(name: string, { id = name, revision = '7', bay = '2', restartable = true } = {}): Row {
+function row(name: string, { id = name, revision = '7', bay = '2', restartable = true, incarnation = `birth:${name}` } = {}): Row {
   return {
     key: name, name, observed: {
       key: `record:${name}`, addressKey: `address:${id}`, targetId: 'collection', route: { connection: 'north' },
       record: {
         reference: {
           address: { provider: 'acme', authority: 'workshop', type: 'deployment', scope: [{ dimension: 'bay', value: bay }], id },
-          incarnation: `birth:${name}`,
+          incarnation,
         },
         sourceRevision: revision, representation: { id: 'current', revision: '1' }, coverage: { kind: 'complete', paths: [] },
         body: { kind: 'map', value: { restartable: { kind: 'bool', value: restartable } } },
@@ -88,7 +88,7 @@ function scenario(rows: readonly Row[], descriptor = restart) {
   };
 
   const snapshot = () => view;
-  const recordOf = vi.fn((item: Widget) => (item as Row).observed);
+  const recordOf = vi.fn((item: Widget): HostRecord | undefined => (item as Row).observed);
   const widgets = widgetPage('Deployments', function useDeployments(context) {
     const state = useSyncExternalStore(subscribe, snapshot);
     const list = answering(state.rows, 'Deployments')(context);
@@ -225,6 +225,40 @@ describe('list bulk actions', () => {
     expect(selected()).not.toBeChecked();
     expect(screen.queryByText('3 selected')).toBeNull();
   });
+
+  it.each(['same incarnation', 'different incarnation', 'missing record'] as const)(
+    'only clears a successful rollout after a lookup gap if terminal identity is provable: %s',
+    async evidence => {
+      const { recordOf, update, updateActivity } = scenario(deployments);
+      await selectAll();
+      run();
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog', { name: 'Running action' })).toBeNull();
+      });
+
+      updateActivity(parent('running'));
+      recordOf.mockReturnValue(undefined);
+      await act(async () => {
+        update({ rows: [...deployments] });
+      });
+      expect(selected()).toBeChecked();
+
+      if (evidence !== 'missing record') {
+        const updated = row('api', { revision: '8' });
+        // A row's selection witness alone does not prove that newly resolved evidence has its incarnation.
+        const observed = evidence === 'different incarnation' ? row('api', { revision: '8', incarnation: 'replaced' }).observed : updated.observed;
+        recordOf.mockImplementation(item => item.key === updated.key ? observed : (item as Row).observed);
+        update({ rows: [updated, ...deployments.slice(1)] });
+      }
+
+      updateActivity(parent('succeeded'));
+      if (evidence === 'same incarnation') {
+        expect(selected()).not.toBeChecked();
+      } else {
+        expect(selected()).toBeChecked();
+      }
+    },
+  );
 
   it.each([1, 50])('runs %i selected resources as one accepted batch with cold connection readiness', async count => {
     native.withHostActionConnectionReady.mockImplementationOnce(async (_plugin, _route, dispatch) => {

@@ -54,11 +54,11 @@ function recordIn<TRow>(row: TRow, recordOf: NonNullable<BulkOptions<TRow>['reco
 function clearOnSuccess(
   activity: ActivityFeed,
   id: string,
-  current: () => boolean,
+  current: (phase: 'pending' | 'success') => boolean,
   watch: (notify: () => void) => () => void,
   clear: () => void,
 ): void {
-  if (!current()) {
+  if (!current('pending')) {
     return;
   }
 
@@ -84,7 +84,7 @@ function clearOnSuccess(
       return;
     }
 
-    const accepted = state === 'succeeded' && current();
+    const accepted = state === 'succeeded' && current('success');
     stop();
     if (accepted) {
       clear();
@@ -93,7 +93,7 @@ function clearOnSuccess(
 
   const stopActivity = activity.subscribe(checkResult);
   stopSelection = watch(() => {
-    if (!current()) {
+    if (!current('pending')) {
       stop();
     }
   });
@@ -203,7 +203,7 @@ export function useBulkActions<TRow>({ host, plugins, readIn, scope, typeTarget,
       pins.push({ record: new WeakRef(record), key, targetId, addressKey, sourceRevision, incarnation: reference.incarnation });
     }
 
-    const sameSelection = (requireVersion: boolean) => {
+    const sameSelection = (phase: 'admission' | 'pending' | 'success') => {
       const latest = lifecycle.read();
       if (latest === undefined || latest.scope !== chosen || latest.typeKey !== typeKey || latest.target.route.connection !== connection ||
         !place.current() || !plugins.getSnapshot().includes(entry) || tabs.getSnapshot().tabs[tabId]?.location !== location) {
@@ -217,6 +217,12 @@ export function useBulkActions<TRow>({ host, plugins, readIn, scope, typeTarget,
 
       if (!readiness.current()) {
         return false;
+      }
+
+      // The accepted write can retire displayed records before the next source update.
+      // In between, rely on the selection's committed intent, membership and witnesses.
+      if (phase === 'pending') {
+        return true;
       }
 
       return displayed.every((row, index) => {
@@ -233,7 +239,7 @@ export function useBulkActions<TRow>({ host, plugins, readIn, scope, typeTarget,
         }
 
         // An admitted write can change versions. Completion still needs the same selected identities.
-        return !requireVersion || (record === pin.record.deref() && record.sourceRevision === pin.sourceRevision &&
+        return phase === 'success' || (record === pin.record.deref() && record.sourceRevision === pin.sourceRevision &&
           actionDisabledReason(descriptor.availability, { pluginID: entry.id, route: access, reference: items[index].ref.target.reference, record }) === undefined);
       });
     };
@@ -253,9 +259,9 @@ export function useBulkActions<TRow>({ host, plugins, readIn, scope, typeTarget,
       };
     };
 
-    void runner.runBulk(items, { current: () => sameSelection(true), watch }).then(
+    void runner.runBulk(items, { current: () => sameSelection('admission'), watch }).then(
       receipt => {
-        clearOnSuccess(activity, receipt.id, () => sameSelection(false), watch,
+        clearOnSuccess(activity, receipt.id, sameSelection, watch,
           () => {
             clear(new Set(rowKeys), undefined, { sameIntent: true });
           });
