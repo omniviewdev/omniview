@@ -13,11 +13,15 @@ import (
 // childModes are the stand-ins for the consent child: the test executable runs
 // one when it is launched with an argument that starts with its key. The
 // function gets the rest of the argument.
-var childModes = map[string]func(rest string) int{}
+func childModes() map[string]func(rest string) int {
+	modes := map[string]func(rest string) int{fakeChildArgument: runFakeChild}
+	registerNativeModes(modes)
+	return modes
+}
 
 func TestMain(m *testing.M) {
 	if len(os.Args) == 2 {
-		for prefix, run := range childModes {
+		for prefix, run := range childModes() {
 			if rest, ok := strings.CutPrefix(os.Args[1], prefix); ok {
 				os.Exit(run(rest))
 			}

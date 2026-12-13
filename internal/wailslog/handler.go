@@ -16,12 +16,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 )
 
-// userOutcomes are the problem types of a bound call that ended by the person's choice, matched by their type URI.
-var userOutcomes = map[string]struct{}{
-	apperror.TypeActionDeclined: {},
-	apperror.TypeCancelled:      {},
-}
-
 // New wraps inner so that a Wails "Binding call failed" record whose bound method returned a user outcome is logged at Info instead
 // of Error. Every other record, and the level that inner is enabled at, are unchanged.
 func New(inner slog.Handler) slog.Handler {
@@ -68,6 +62,15 @@ func isUserOutcome(message string) bool {
 	if err := json.NewDecoder(strings.NewReader(message[start:])).Decode(&problem); err != nil {
 		return false
 	}
-	_, ok := userOutcomes[problem.Type]
-	return ok
+	return isUserOutcomeType(problem.Type)
+}
+
+// isUserOutcomeType reports whether a problem type URI is one of a bound call that ended by the person's choice.
+func isUserOutcomeType(problemType string) bool {
+	switch problemType {
+	case apperror.TypeActionDeclined, apperror.TypeCancelled:
+		return true
+	default:
+		return false
+	}
 }

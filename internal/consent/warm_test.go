@@ -30,8 +30,6 @@ import (
 //	die-first: the first child ever started leaves at once; the others serve
 const fakeChildArgument = "--test-consent-fake="
 
-func init() { childModes[fakeChildArgument] = runFakeChild }
-
 type servedFrame struct {
 	Profile   string            `json:"profile"`
 	Request   string            `json:"request"`
@@ -53,7 +51,7 @@ func runFakeChild(rest string) int {
 	case "die":
 		return exitFailure
 	case "die-first":
-		if first, err := os.OpenFile(filepath.Join(dir, "first"), os.O_CREATE|os.O_EXCL, 0o600); err == nil {
+		if first, openErr := os.OpenFile(filepath.Join(dir, "first"), os.O_CREATE|os.O_EXCL, 0o600); openErr == nil {
 			_ = first.Close()
 			return exitFailure
 		}
@@ -62,10 +60,10 @@ func runFakeChild(rest string) int {
 	if readPacket(os.Stdin, maxPromptBytes, &frame) != nil || !frame.valid() {
 		return exitFailure
 	}
-	served, err := json.Marshal(servedFrame{
+	served, marshalErr := json.Marshal(servedFrame{
 		Profile: profile, Request: frame.Request.ID, Challenge: frame.Challenge, Anchor: frame.Anchor,
 	})
-	if err != nil || os.WriteFile(name+".served", served, 0o600) != nil {
+	if marshalErr != nil || os.WriteFile(name+".served", served, 0o600) != nil {
 		return exitFailure
 	}
 	if mode == "hold" {
@@ -115,8 +113,8 @@ func served(t *testing.T, dir string) map[string]servedFrame {
 	require.NoError(t, err)
 	result := make(map[string]servedFrame, len(files))
 	for _, file := range files {
-		body, err := os.ReadFile(file)
-		require.NoError(t, err)
+		body, readErr := os.ReadFile(file)
+		require.NoError(t, readErr)
 		var frame servedFrame
 		require.NoError(t, json.Unmarshal(body, &frame))
 		result[filepath.Base(frame.Profile)] = frame

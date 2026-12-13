@@ -47,12 +47,13 @@ const (
 //go:embed testdata
 var nativeFixture embed.FS
 
-func init() {
-	// Only the test executable can launch a second webview in the child.
-	childModes[nativeProofArgument] = func(string) int { return runNativeProof("", true) }
-	childModes[nativeCloseArgument] = func(string) int { return runNativeProof("", false) }
-	childModes[nativeWarmArgument] = func(dir string) int { return runNativeProof(dir, false) }
-	childModes[nativeFitArgument] = func(dir string) int { return runNativeProof(dir, false) }
+// registerNativeModes adds the children that only the test executable can
+// launch: a second webview in the child.
+func registerNativeModes(modes map[string]func(rest string) int) {
+	modes[nativeProofArgument] = func(string) int { return runNativeProof("", true) }
+	modes[nativeCloseArgument] = func(string) int { return runNativeProof("", false) }
+	modes[nativeWarmArgument] = func(dir string) int { return runNativeProof(dir, false) }
+	modes[nativeFitArgument] = func(dir string) int { return runNativeProof(dir, false) }
 }
 
 func TestNativeConsentWindowProvenance(t *testing.T) {
@@ -111,8 +112,8 @@ func TestNativeConsentWindowFitsItsContent(t *testing.T) {
 	for _, line := range strings.Split(strings.TrimSpace(string(log)), "\n") {
 		var label string
 		var b bounds
-		_, err := fmt.Sscanf(line, "%s %d %d %d %d", &label, &b.x, &b.top, &b.width, &b.height)
-		require.NoError(t, err, line)
+		_, scanErr := fmt.Sscanf(line, "%s %d %d %d %d", &label, &b.x, &b.top, &b.width, &b.height)
+		require.NoError(t, scanErr, line)
 		if label == "shown" {
 			shown = b
 		} else {

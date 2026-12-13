@@ -72,11 +72,12 @@ type dialog struct {
 }
 
 func newDialog(parent context.Context, assets fs.FS) *dialog {
+	var unarmed prompt
 	ctx, stop := context.WithCancel(parent)
 	return &dialog{
 		ctx: ctx, stop: stop, assets: assets, chosen: make(chan struct{}), ready: make(chan struct{}),
 		rendered: make(chan struct{}), armed: make(chan struct{}), windowID: "", onResize: nil, mu: sync.Mutex{},
-		prompt: prompt{}, anchor: nil, height: 0, decision: pending, document: false, issued: false, drawn: false,
+		prompt: unarmed, anchor: nil, height: 0, decision: pending, document: false, issued: false, drawn: false,
 	}
 }
 

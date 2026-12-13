@@ -33,6 +33,8 @@ const (
 	// dragHeight is the strip along the top edge that moves the window where
 	// the title bar is hidden: the page is the whole window.
 	dragHeight = 28
+	// halves is the number of equal parts that centering splits a span into.
+	halves = 2
 	// The host window's colour (main.go): the first frame is never white.
 	backgroundRed   = 13
 	backgroundGreen = 17
@@ -278,7 +280,7 @@ func fitToContent(app *application.App, view *application.WebviewWindow, d *dial
 }
 
 func center(rect application.Rect) application.Point {
-	return application.Point{X: rect.X + rect.Width/2, Y: rect.Y + rect.Height/2}
+	return application.Point{X: rect.X + rect.Width/halves, Y: rect.Y + rect.Height/halves}
 }
 
 // workAreaAt is the visible part of the screen nearest point. Where there is
@@ -288,7 +290,7 @@ func workAreaAt(app *application.App, point application.Point) application.Rect 
 		return screen.WorkArea
 	}
 	const unbounded = 1 << 20
-	return application.Rect{X: -unbounded, Y: -unbounded, Width: 2 * unbounded, Height: 2 * unbounded}
+	return application.Rect{X: -unbounded, Y: -unbounded, Width: unbounded * halves, Height: unbounded * halves}
 }
 
 // heightFor is the window height that shows content pixels of page: no less
@@ -314,8 +316,8 @@ func fitted(top, content int, area application.Rect) (int, int) {
 // anchor while keeping it inside area, the visible part of the screen. A window
 // larger than the area sticks to its top-left.
 func centered(anchor, area application.Rect, width, height int) (int, int) {
-	x := anchor.X + (anchor.Width-width)/2
-	y := anchor.Y + (anchor.Height-height)/2
+	x := anchor.X + (anchor.Width-width)/halves
+	y := anchor.Y + (anchor.Height-height)/halves
 	return clamp(x, area.X, area.X+area.Width-width), clamp(y, area.Y, area.Y+area.Height-height)
 }
 
