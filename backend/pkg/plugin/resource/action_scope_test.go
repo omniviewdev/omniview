@@ -16,7 +16,7 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-func requireNativeScopedActionContext(t *testing.T, ctx context.Context, plugin string, route resourcev2.AccessRoute, action string) {
+func requireNativeScopedActionContext(ctx context.Context, t *testing.T, plugin string, route resourcev2.AccessRoute, action string) {
 	t.Helper()
 	request, ok := invocation.FromContext(ctx)
 	require.True(t, ok && request.OwnedBy(ctx))
@@ -86,13 +86,13 @@ func TestNativeScopedActionsListAndRun(t *testing.T) {
 					if request.Operation() == "resource.Action" {
 						action = descriptor.ID
 					}
-					requireNativeScopedActionContext(t, ctx, plugin, route, action)
+					requireNativeScopedActionContext(ctx, t, plugin, route, action)
 					require.Empty(t, typ)
 					return []sdkaction.Descriptor{descriptor}, nil
 				},
 				ActionFunc: func(ctx context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
 					require.Equal(t, tc.route, request.Route)
-					requireNativeScopedActionContext(t, ctx, plugin, request.Route, descriptor.ID)
+					requireNativeScopedActionContext(ctx, t, plugin, request.Route, descriptor.ID)
 					require.Equal(t, tc.scope, request.Scope())
 					dispatches++
 					return result, nil
