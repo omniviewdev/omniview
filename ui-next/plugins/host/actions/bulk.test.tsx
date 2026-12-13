@@ -94,6 +94,7 @@ function scenario(rows: readonly Row[], descriptor = restart, witness: 'native' 
     const { reference } = (item as Row).observed.record;
     return witness === 'native' ? reference : nativeWitness(reference) ?? item.key;
   };
+
   const widgets = widgetPage('Deployments', function useDeployments(context) {
     const state = useSyncExternalStore(subscribe, snapshot);
     const list = answering(state.rows, 'Deployments')(context);
