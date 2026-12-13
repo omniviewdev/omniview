@@ -93,6 +93,23 @@ it('does not reuse focus or an old type reply when another tab takes over', asyn
   expect(requests).toHaveLength(5);
 });
 
+it('does not restore a captured type action after the same target is withdrawn and republished', async () => {
+  const { actions, open, requests } = windowHost();
+  const place = open('north');
+  const slot = {};
+  const type = { pluginID: owner.id, route: { connection: 'north' }, typeTarget: widget };
+  actions.publish(slot, place, { type, current: () => true });
+  requests[3].resolve([descriptor('Type', 'type')]);
+  await Promise.resolve();
+  const [item] = actions.active();
+  expect(actions.current(item)).toBe(true);
+  actions.publish(slot, place, { type, current: () => false });
+  actions.publish(slot, place, { type, current: () => true });
+  expect(actions.current(item)).toBe(false);
+  expect(actions.active().map(action => action.ref.action)).toEqual(['Type']);
+  expect(requests).toHaveLength(4);
+});
+
 it('retires a changed load or connection before late replies can restore its actions', async () => {
   const { actions, open, requests, ids, plugins, connections } = windowHost();
   open('north');
