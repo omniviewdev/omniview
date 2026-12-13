@@ -100,6 +100,12 @@ export type DataTableProps<TRow> = {
   /** A plain click on a row. Controls inside the row keep their own clicks. Rows are not Tab stops: expose the same action in a control. */
   readonly onRowActivate?: ((row: TRow, event: MouseEvent<HTMLElement>) => void) | undefined;
   /**
+   * Reports the row and its existing key when a control takes focus or a mouse press lands in the row.
+   * A focus or press elsewhere in the table reports `undefined` for both. Leaving the table does not report.
+   * This does not activate or select the row and adds no Tab stops.
+   */
+  readonly onRowFocus?: ((row: TRow | undefined, key: string | undefined) => void) | undefined;
+  /**
    * The caller never changes a row object after giving it: a changed row is a new object and an unchanged row keeps its identity, and sort
    * keys are pure. Then a sparse update costs near-linear sorting work instead of a full sort (about 10 times fewer comparisons).
    */

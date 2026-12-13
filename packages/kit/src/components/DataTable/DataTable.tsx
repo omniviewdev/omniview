@@ -69,6 +69,7 @@ export function DataTable<TRow>({
   onSortChange,
   selection,
   onRowActivate,
+  onRowFocus,
   rowsAreImmutable = false,
   maxHeight,
   rowMenu,
@@ -116,12 +117,27 @@ export function DataTable<TRow>({
   const lastPinned = plan.scroll ? plan.pinned.lastIndexOf(true) : -1;
   const coverStart = lastPinned < 0 ? 0 : (plan.offsets[lastPinned] ?? 0) + (plan.widths[lastPinned] ?? 0);
   const coverEnd = plan.end < 0 ? 0 : (plan.widths[plan.end] ?? 0);
+
+  const reportRowFocus = (region: HTMLDivElement, target: EventTarget) => {
+    if (onRowFocus === undefined || !(target instanceof Element) || !region.contains(target)) {
+      return;
+    }
+
+    // React events can bubble from portals. Only a row of this table supplies evidence, never a nested table's index.
+    const element = target.closest('tr[data-ov-index]');
+    const row = element?.parentElement?.parentElement?.parentElement === region
+      ? sorted[Number(element.getAttribute('data-ov-index'))]
+      : undefined;
+    onRowFocus(row?.original, row?.id);
+  };
+
   // A press gives its control the focus in the same task as its mousedown, so the flag lasts that long: a table that moves under the pointer loses the click, and `:focus-visible` does not tell a press from a key on a text field.
-  const onPress = () => {
+  const onPress = (event: MouseEvent<HTMLDivElement>) => {
     pressedRef.current = true;
     setTimeout(() => {
       pressedRef.current = false;
     });
+    reportRowFocus(event.currentTarget, event.target);
   };
 
   // WebKit counts a control inside the region as in view while a pinned column covers it, so a control that takes the focus is moved clear of the pins by hand, as the scroll padding does where an engine honours it.
@@ -182,6 +198,12 @@ export function DataTable<TRow>({
         if (next !== scrolledRef.current) {
           scrolledRef.current = next;
           setScrolled(next);
+        }
+      }}
+      onFocusCapture={onRowFocus === undefined ? undefined : (event) => {
+        // A plain cell press may give focus to the region, not the row. Keep the row that received the press.
+        if (!pressedRef.current) {
+          reportRowFocus(event.currentTarget, event.target);
         }
       }}
       onFocus={onFocus}

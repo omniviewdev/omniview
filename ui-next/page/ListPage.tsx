@@ -37,6 +37,8 @@ type ListMenus<TRow> = {
   readonly tableData?: Readonly<Record<`data-${string}`, string | undefined>> | undefined;
   /** Host-only: the row a person activated (a click on it), for a page that shows it elsewhere, such as a detail beside the list. Rows are no Tab stop, so a page that gives this has a control in the row for the keyboard. */
   readonly onRowActivate?: ((row: TRow) => void) | undefined;
+  /** Host-only: the ready row and its key from a table focus or press. The host owns the lifetime of this evidence. */
+  readonly onRowFocus?: NonNullable<DataViewProps<TRow>['table']>['onRowFocus'];
 };
 
 type ListShellProps<TRow> = ListMenus<TRow> & {
@@ -595,7 +597,7 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, stale, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData, onRowActivate, selectionHint,
+  state, commands, operation, stale, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData, onRowActivate, onRowFocus, selectionHint,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const menuScope = actionRows === undefined ? undefined : scope;
@@ -787,6 +789,9 @@ function ListCollection<TRow>({
         rowsAreImmutable: true,
         onRowActivate: onRowActivate === undefined ? undefined : (row) => {
           onRowActivate(row);
+        },
+        onRowFocus: onRowFocus === undefined ? undefined : (row, key) => {
+          onRowFocus(ready ? row : undefined, ready ? key : undefined);
         },
         selection,
         rowMenu: (heldReason === undefined

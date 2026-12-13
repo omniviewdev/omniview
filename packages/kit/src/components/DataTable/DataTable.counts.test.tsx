@@ -230,7 +230,7 @@ describe('renders', () => {
 
   it('reports row focus only on interaction, without rendering the table or building a new window', () => {
     const rows = jobs(128);
-    const onRowFocus = vi.fn<RowFocus & {}>();
+    const onRowFocus = vi.fn<NonNullable<RowFocus>>();
     const table = setup(rows, onRowFocus);
     const region = table.view.getByRole('region');
     Object.defineProperty(region, 'scrollTop', { configurable: true, value: 2000 });

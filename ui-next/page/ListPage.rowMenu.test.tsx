@@ -131,7 +131,7 @@ describe('ListPage: row focus', () => {
     const user = userEvent.setup();
     const onRowFocus = vi.fn();
     const rowMenu = vi.fn(own);
-    const definition = { ...base, rowMenu, defaultSort: undefined };
+    const definition = { ...base, rowMenu };
     const draw = (refreshing: boolean) => (
       <MenuHost>
         <ListPage definition={definition} source={{ ...source(), refreshing }} onRowFocus={onRowFocus} />

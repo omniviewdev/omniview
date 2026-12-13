@@ -447,6 +447,9 @@ describe('row focus', () => {
     keyOf.mockClear();
 
     fireEvent.mouseDown(screen.getByText('item-2'), { button: 2 });
+    act(() => {
+      screen.getByRole('region', { name: 'Items' }).focus();
+    });
     expect(onRowFocus).toHaveBeenCalledExactlyOnceWith(rows[3], 'k2');
     expect(onToggle).not.toHaveBeenCalled();
     expect(onRowActivate).not.toHaveBeenCalled();
