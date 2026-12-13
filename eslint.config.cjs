@@ -732,7 +732,13 @@ module.exports = [
   },
   {
     ...sharedConfig,
-    files: ['ui/**/*.{ts,tsx}', 'ui-next/**/*.{ts,tsx}', 'consent-ui/**/*.{ts,tsx}', 'packages/kit/{src,tokens,scripts}/**/*.{ts,tsx}'],
+    files: [
+      'ui/**/*.{ts,tsx}',
+      'ui-next/**/*.{ts,tsx}',
+      'consent-ui/**/*.{ts,tsx}',
+      'packages/kit/{src,tokens,scripts}/**/*.{ts,tsx}',
+      'packages/omniviewdev-runtime/pages-v1/**/*.d.ts',
+    ],
     languageOptions: {
       ...sharedConfig.languageOptions,
       parserOptions: {
