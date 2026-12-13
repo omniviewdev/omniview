@@ -820,7 +820,7 @@ describe('window height', () => {
   });
 
   it('holds a resize until the host has answered the rendered signal', async () => {
-    let answerRendered = () => undefined;
+    let answerRendered: () => void = () => undefined;
     const fetch = vi.fn<typeof globalThis.fetch>(async url => {
       if (url === requestURL) {
         return Response.json({ request, challenge });
@@ -828,7 +828,9 @@ describe('window height', () => {
 
       if (url === renderedURL) {
         await new Promise<void>(resolve => {
-          answerRendered = resolve; 
+          answerRendered = () => {
+            resolve();
+          };
         });
       }
 
@@ -851,10 +853,12 @@ describe('window height', () => {
   });
 
   it('puts the height it has when fonts are ready into the rendered signal', async () => {
-    let fontsReady = () => undefined;
+    let fontsReady: () => void = () => undefined;
     Object.defineProperty(document, 'fonts', {
       configurable: true, value: { ready: new Promise<void>(resolve => {
-        fontsReady = resolve; 
+        fontsReady = () => {
+          resolve();
+        };
       }) },
     });
     const fetch = privateChannel(Response.json({ request, challenge }));

@@ -18,6 +18,10 @@ import (
 
 // New wraps inner so that a Wails "Binding call failed" record whose bound method returned a user outcome is logged at Info instead
 // of Error. Every other record, and the level that inner is enabled at, are unchanged.
+//
+// The wrapper can only lower the level of those records, never raise any level, and it never adds, removes or changes an attribute or
+// a group. The host relies on that to hand Wails' own default logger through it at the unchanged LogLevel without changing what the
+// framework logs, or where (it must keep logged arguments and results of bound calls at the level that Wails chose).
 func New(inner slog.Handler) slog.Handler {
 	return handler{inner: inner}
 }

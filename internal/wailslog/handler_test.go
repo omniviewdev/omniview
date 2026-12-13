@@ -2,10 +2,13 @@ package wailslog
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/errs"
 
@@ -73,5 +76,64 @@ func TestAttributesAndGroupsReachTheWrappedHandler(t *testing.T) {
 	got := out.String()
 	if !strings.Contains(got, "level=INFO") || !strings.Contains(got, "component=wails") || !strings.Contains(got, "call.id=7") {
 		t.Fatalf("attributes were lost or the level was not lowered: %q", got)
+	}
+}
+
+// recorder keeps the records that reach it, so that a test can compare them with what was logged.
+type recorder struct {
+	level   slog.Level
+	records *[]slog.Record
+}
+
+func (r recorder) Enabled(_ context.Context, level slog.Level) bool { return level >= r.level }
+
+func (r recorder) Handle(_ context.Context, record slog.Record) error {
+	*r.records = append(*r.records, record)
+	return nil
+}
+
+func (r recorder) WithAttrs([]slog.Attr) slog.Handler { return r }
+func (r recorder) WithGroup(string) slog.Handler      { return r }
+
+func attrsOf(record slog.Record) []slog.Attr {
+	var attrs []slog.Attr
+	record.Attrs(func(attr slog.Attr) bool {
+		attrs = append(attrs, attr)
+		return true
+	})
+	return attrs
+}
+
+// The wrapper only ever lowers Error records of user outcomes. No record is raised, whatever its message, and no attribute is
+// added to, removed from or changed in any record.
+func TestNoRecordIsRaisedAndNoAttributeIsAdded(t *testing.T) {
+	outcome := bindingFailure(apperror.Cancelled())
+	for _, level := range []slog.Level{slog.LevelDebug - 4, slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError, slog.LevelError + 4} {
+		for name, message := range map[string]string{"a user outcome": outcome, "another message": "Binding call complete"} {
+			t.Run(name+" at "+level.String(), func(t *testing.T) {
+				var got []slog.Record
+				handler := New(recorder{level: slog.LevelDebug - 8, records: &got})
+				record := slog.NewRecord(time.Unix(1, 0), level, message, 0)
+				record.AddAttrs(slog.String("a", "b"), slog.Int("n", 1))
+				if err := handler.Handle(t.Context(), record); err != nil {
+					t.Fatal(err)
+				}
+				if len(got) != 1 {
+					t.Fatalf("expected the record to be passed on once, got %d", len(got))
+				}
+				if got[0].Level > level {
+					t.Fatalf("a record was raised from %s to %s", level, got[0].Level)
+				}
+				if got[0].Level != level && (level != slog.LevelError && level != slog.LevelError+4 || name != "a user outcome") {
+					t.Fatalf("a record other than the error of a user outcome changed level, from %s to %s", level, got[0].Level)
+				}
+				if got[0].Message != message || !got[0].Time.Equal(record.Time) || got[0].PC != record.PC {
+					t.Fatalf("the record changed besides its level: %+v", got[0])
+				}
+				if want, have := attrsOf(record), attrsOf(got[0]); !slices.EqualFunc(want, have, slog.Attr.Equal) {
+					t.Fatalf("the attributes changed: %v became %v", want, have)
+				}
+			})
+		}
 	}
 }
