@@ -430,6 +430,33 @@ describe('row activation', () => {
   });
 });
 
+describe('row focus', () => {
+  it('reports the pressed row in sorted order without changing selection or activating it', () => {
+    const rows = items(6).reverse();
+    const keyOf = vi.fn(getRowKey);
+    const onRowFocus = vi.fn();
+    const onRowActivate = vi.fn();
+    const onToggle = vi.fn();
+    render(
+      <DataTable label="Items" rows={rows} getRowKey={keyOf} columns={columns}
+        sort={{ column: 'name', direction: 'ascending' }}
+        selection={{ selected: new Set(['k1']), label: (row) => `Select ${row.name}`, onToggle }}
+        onRowFocus={onRowFocus} onRowActivate={onRowActivate} />,
+    );
+    expect(onRowFocus).not.toHaveBeenCalled();
+    keyOf.mockClear();
+
+    fireEvent.mouseDown(screen.getByText('item-2'), { button: 2 });
+    expect(onRowFocus).toHaveBeenCalledExactlyOnceWith(rows[3], 'k2');
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(onRowActivate).not.toHaveBeenCalled();
+    expect(keyOf).not.toHaveBeenCalled();
+
+    fireEvent.mouseDown(screen.getByRole('columnheader', { name: 'Name' }));
+    expect(onRowFocus).toHaveBeenLastCalledWith(undefined, undefined);
+  });
+});
+
 describe('rowMenu', () => {
   const resolver = vi.fn((key: string | undefined): MenuAction[] | null => (key === undefined || key === 'gone' ? null : [{ kind: 'action', id: 'open', label: `Open ${key}`, onSelect: () => undefined }]));
   const withMenu = (rowCount: number, extra: Array<DataTableColumn<Item>> = []) => (

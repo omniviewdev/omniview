@@ -126,6 +126,36 @@ describe('ListPage: the menu of a row', () => {
   });
 });
 
+describe('ListPage: row focus', () => {
+  it('follows keyboard focus without opening the row menu or publishing a row during refresh', async () => {
+    const user = userEvent.setup();
+    const onRowFocus = vi.fn();
+    const rowMenu = vi.fn(own);
+    const definition = { ...base, rowMenu, defaultSort: undefined };
+    const draw = (refreshing: boolean) => (
+      <MenuHost>
+        <ListPage definition={definition} source={{ ...source(), refreshing }} onRowFocus={onRowFocus} />
+      </MenuHost>
+    );
+    const { rerender } = render(draw(false));
+    expect(onRowFocus).not.toHaveBeenCalled();
+
+    act(() => {
+      screen.getByRole('button', { name: 'alpha' }).focus();
+    });
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'beta' })).toHaveFocus();
+    expect(onRowFocus.mock.calls).toEqual([[ITEMS[0], 'a'], [ITEMS[1], 'b']]);
+    expect(rowMenu).not.toHaveBeenCalled();
+
+    rerender(draw(true));
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'gamma' })).toHaveFocus();
+    expect(onRowFocus).toHaveBeenLastCalledWith(undefined, undefined);
+    expect(rowMenu).not.toHaveBeenCalled();
+  });
+});
+
 describe('ListPage: selection and row actions', () => {
   type Selection = NonNullable<ListPageProps<Item>['selection']>;
   const filterDefinition: ListFilterDefinition<Item> = {
