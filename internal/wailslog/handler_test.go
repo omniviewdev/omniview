@@ -107,33 +107,48 @@ func attrsOf(record slog.Record) []slog.Attr {
 // The wrapper only ever lowers Error records of user outcomes. No record is raised, whatever its message, and no attribute is
 // added to, removed from or changed in any record.
 func TestNoRecordIsRaisedAndNoAttributeIsAdded(t *testing.T) {
-	outcome := bindingFailure(apperror.Cancelled())
+	messages := map[string]string{"a user outcome": bindingFailure(apperror.Cancelled()), "another message": "Binding call complete"}
 	for _, level := range []slog.Level{slog.LevelDebug - 4, slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError, slog.LevelError + 4} {
-		for name, message := range map[string]string{"a user outcome": outcome, "another message": "Binding call complete"} {
+		for name, message := range messages {
 			t.Run(name+" at "+level.String(), func(t *testing.T) {
-				var got []slog.Record
-				handler := New(recorder{level: slog.LevelDebug - 8, records: &got})
-				record := slog.NewRecord(time.Unix(1, 0), level, message, 0)
-				record.AddAttrs(slog.String("a", "b"), slog.Int("n", 1))
-				if err := handler.Handle(t.Context(), record); err != nil {
-					t.Fatal(err)
+				want := level
+				if name == "a user outcome" && level >= slog.LevelError {
+					want = slog.LevelInfo
 				}
-				if len(got) != 1 {
-					t.Fatalf("expected the record to be passed on once, got %d", len(got))
-				}
-				if got[0].Level > level {
-					t.Fatalf("a record was raised from %s to %s", level, got[0].Level)
-				}
-				if got[0].Level != level && (level != slog.LevelError && level != slog.LevelError+4 || name != "a user outcome") {
-					t.Fatalf("a record other than the error of a user outcome changed level, from %s to %s", level, got[0].Level)
-				}
-				if got[0].Message != message || !got[0].Time.Equal(record.Time) || got[0].PC != record.PC {
-					t.Fatalf("the record changed besides its level: %+v", got[0])
-				}
-				if want, have := attrsOf(record), attrsOf(got[0]); !slices.EqualFunc(want, have, slog.Attr.Equal) {
-					t.Fatalf("the attributes changed: %v became %v", want, have)
-				}
+				sent := slog.NewRecord(time.Unix(1, 0), level, message, 0)
+				sent.AddAttrs(slog.String("a", "b"), slog.Int("n", 1))
+				requireOnlyLevelChanged(t, passedOn(t, sent), sent, want)
 			})
 		}
+	}
+}
+
+// passedOn is the one record that the wrapper hands to the handler it wraps for record.
+func passedOn(t *testing.T, record slog.Record) slog.Record {
+	t.Helper()
+	var got []slog.Record
+	if err := New(recorder{level: slog.LevelDebug - 8, records: &got}).Handle(t.Context(), record); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("expected the record to be passed on once, got %d", len(got))
+	}
+	return got[0]
+}
+
+// requireOnlyLevelChanged fails unless got is sent with the level want, and with the same message, time, call site and attributes.
+func requireOnlyLevelChanged(t *testing.T, got, sent slog.Record, want slog.Level) {
+	t.Helper()
+	if got.Level > sent.Level {
+		t.Fatalf("a record was raised from %s to %s", sent.Level, got.Level)
+	}
+	if got.Level != want {
+		t.Fatalf("the level of a %s record became %s, not %s", sent.Level, got.Level, want)
+	}
+	if got.Message != sent.Message || !got.Time.Equal(sent.Time) || got.PC != sent.PC {
+		t.Fatalf("the record changed besides its level: %+v", got)
+	}
+	if before, after := attrsOf(sent), attrsOf(got); !slices.EqualFunc(before, after, slog.Attr.Equal) {
+		t.Fatalf("the attributes changed: %v became %v", before, after)
 	}
 }

@@ -65,6 +65,10 @@ const exchange = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.filt
 const findLegacyDialog = async () => screen.findByRole('dialog', { name: 'Allow action request?' });
 // The next consent page is the window itself. Its technical rows sit in a disclosure that starts collapsed.
 const findPrompt = async () => screen.findByRole('alertdialog');
+// The lane takes the focus in a passive effect, which React runs after the commit that shows the prompt: the prompt can be found before the focus is there.
+const focused = async (control: HTMLElement) => waitFor(() => {
+  expect(control).toHaveFocus();
+});
 async function findDialog() {
   const prompt = await findPrompt();
   await userEvent.setup().click(within(prompt).getByRole('button', { name: 'Details' }));
@@ -162,7 +166,7 @@ for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
       const fetch = privateChannel(Response.json({ request: { ...request, effect: 'read' }, challenge }));
       render(<ConsentPage Confirm={Confirm} />);
       const dialog = await find();
-      expect(within(dialog).getByRole('button', { name: denyLabel })).toHaveFocus();
+      await focused(within(dialog).getByRole('button', { name: denyLabel }));
       await userEvent.setup().keyboard('{Enter}');
       await screen.findByText('Decision sent.');
       expectDecision(fetch, false);
@@ -186,7 +190,7 @@ for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
       privateChannel(Response.json({ request: credentialCopy, challenge }));
       render(<ConsentPage Confirm={Confirm} />);
       // The legacy page always starts on denial. The next one starts on the primary for a person's own write.
-      expect(within(await find()).getByRole('button', { name: flavour === 'next' ? 'Allow' : denyLabel })).toHaveFocus();
+      await focused(within(await find()).getByRole('button', { name: flavour === 'next' ? 'Allow' : denyLabel }));
       const prompt = within(await open());
       const stage = prompt.getByText('Approval stage').nextElementSibling;
       expect(stage).toHaveTextContent('Copy bearer credential to clipboard');
@@ -716,7 +720,7 @@ describe('next consent window', () => {
 
   it('starts on the primary command for a person, so Enter approves', async () => {
     const { fetch, prompt } = await show();
-    expect(prompt.getByRole('button', { name: 'Restart Pods' })).toHaveFocus();
+    await focused(prompt.getByRole('button', { name: 'Restart Pods' }));
     await userEvent.setup().keyboard('{Enter}');
     await screen.findByText('Decision sent.');
     expectDecision(fetch, true);
@@ -725,7 +729,7 @@ describe('next consent window', () => {
   it('starts on Cancel for an agent or a destructive request, so Enter denies', async () => {
     for (const overrides of [{ origin: 'external-agent' }, { effect: 'destructive' }] as const) {
       const { fetch, prompt } = await show(overrides);
-      expect(prompt.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+      await focused(prompt.getByRole('button', { name: 'Cancel' }));
       await userEvent.setup().keyboard('{Enter}');
       await screen.findByText('Decision sent.');
       expectDecision(fetch, false);

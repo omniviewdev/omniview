@@ -319,33 +319,40 @@ func importsPackage(file *ast.File, name, path string) bool {
 func declaresAny(function *ast.FuncDecl, names ...string) bool {
 	declared := false
 	ast.Inspect(function, func(node ast.Node) bool {
-		var idents []*ast.Ident
-		switch n := node.(type) {
-		case *ast.AssignStmt:
-			if n.Tok == token.DEFINE {
-				for _, lhs := range n.Lhs {
-					if ident, isIdent := lhs.(*ast.Ident); isIdent {
-						idents = append(idents, ident)
-					}
-				}
-			}
-		case *ast.ValueSpec:
-			idents = n.Names
-		case *ast.Field:
-			idents = n.Names
-		case *ast.RangeStmt:
-			for _, expr := range []ast.Expr{n.Key, n.Value} {
-				if ident, isIdent := expr.(*ast.Ident); isIdent {
-					idents = append(idents, ident)
-				}
-			}
-		}
-		for _, ident := range idents {
-			declared = declared || slices.Contains(names, ident.Name)
-		}
+		declared = declared || slices.ContainsFunc(declaredIdents(node), func(ident *ast.Ident) bool {
+			return slices.Contains(names, ident.Name)
+		})
 		return true
 	})
 	return declared
+}
+
+// declaredIdents is the names that the node declares, when it is a declaration of variables, constants, parameters or fields.
+func declaredIdents(node ast.Node) []*ast.Ident {
+	switch n := node.(type) {
+	case *ast.AssignStmt:
+		if n.Tok == token.DEFINE {
+			return identsOf(n.Lhs...)
+		}
+	case *ast.ValueSpec:
+		return n.Names
+	case *ast.Field:
+		return n.Names
+	case *ast.RangeStmt:
+		return identsOf(n.Key, n.Value)
+	}
+	return nil
+}
+
+// identsOf is the expressions that are plain names, in order.
+func identsOf(exprs ...ast.Expr) []*ast.Ident {
+	var idents []*ast.Ident
+	for _, expr := range exprs {
+		if ident, isIdent := expr.(*ast.Ident); isIdent {
+			idents = append(idents, ident)
+		}
+	}
+	return idents
 }
 
 // consentOptionsFaults permits only the literal initialization and the call
