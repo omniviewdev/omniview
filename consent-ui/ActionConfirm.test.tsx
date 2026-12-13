@@ -294,6 +294,7 @@ it.each([
   { problem: 'wrong access route', overrides: { argumentsJSON: batchArguments([batchTarget(1)]).replace('connection-42', 'foreign') } },
   { problem: 'foreign provider', overrides: { pluginID: 'foreign', argumentsJSON: batchArguments([batchTarget(1)]) } },
   { problem: 'foreign origin', overrides: { origin: 'external-agent', argumentsJSON: batchArguments([batchTarget(1)]) } },
+  { problem: 'false host effect provenance', overrides: { providerDeclared: false, argumentsJSON: batchArguments([batchTarget(1)]) } },
 ])('fails closed on a batch with $problem', async ({ overrides }) => {
   const fetch = privateChannel(Response.json({ request: { ...nativeBatch, ...overrides }, challenge }));
   render(<ConsentPage Confirm={NextActionConfirm} />);
@@ -366,6 +367,65 @@ it('supports a single deletion when its exact pins match the native summary', as
   expect(target).toHaveTextContent('object-1');
   expect(target).toHaveTextContent('incarnation-1');
   expect(target).toHaveTextContent('revision-1');
+});
+
+it('matches the singleton deletion scope by dimension, not by order', async () => {
+  const target = deleteTarget(1);
+  const scope = [{ dimension: 'location', value: 'one' }, { dimension: 'scope', value: 'test-scope' }];
+  privateChannel(Response.json({
+    challenge,
+    request: {
+      ...singleNativeDelete,
+      target: {
+        ...singleNativeDelete.target,
+        Scope: { ...singleNativeDelete.target.Scope, 'resource-scope': JSON.stringify([...scope].reverse()) },
+      },
+      argumentsJSON: deleteArguments([{ ...target, reference: { ...target.reference, address: { ...target.reference.address, scope } } }]),
+    },
+  }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+
+  const entry = within(await findDialog()).getByRole('listitem');
+  expect(entry).toHaveTextContent('location');
+  expect(entry).toHaveTextContent('test-scope');
+});
+
+it('matches a nil Go routing scope to the SDK’s empty canonical address scope', async () => {
+  const target = deleteTarget(1);
+  privateChannel(Response.json({
+    challenge,
+    request: {
+      ...singleNativeDelete,
+      target: {
+        ...singleNativeDelete.target,
+        Scope: { ...singleNativeDelete.target.Scope, 'resource-scope': 'null' },
+      },
+      argumentsJSON: deleteArguments([{ ...target, reference: { ...target.reference, address: { ...target.reference.address, scope: [] } } }]),
+    },
+  }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+
+  const entry = within(await findDialog()).getByRole('listitem');
+  expect(entry).toHaveTextContent('"scope": []');
+});
+
+it.each([
+  { problem: 'a contradictory authority', scope: { ...singleNativeDelete.target.Scope, authority: 'foreign' } },
+  { problem: 'a contradictory scope value', scope: { ...singleNativeDelete.target.Scope, 'resource-scope': '[{"dimension":"scope","value":"foreign"}]' } },
+  { problem: 'duplicate scope fields', scope: { ...singleNativeDelete.target.Scope, 'resource-scope': '[{"dimension":"scope","value":"foreign","value":"test-scope"}]' } },
+])('refuses singleton deletion with $problem', async ({ scope }) => {
+  const fetch = privateChannel(Response.json({
+    challenge,
+    request: {
+      ...singleNativeDelete,
+      target: { ...singleNativeDelete.target, Scope: scope },
+      argumentsJSON: deleteArguments([deleteTarget(1)]),
+    },
+  }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+  expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
 });
 
 it('preserves legacy exact deletion requests with an explicitly unpinned incarnation', async () => {
@@ -451,10 +511,11 @@ it('can approve an exact command from a context without a connection or display 
 });
 
 it.each([
-  { problem: 'mismatched offer', argumentsJSON: nativeCommand.argumentsJSON.replace('sample-plugin/run-editor', 'different-offer') },
-  { problem: 'duplicate input', argumentsJSON: nativeCommand.argumentsJSON.replace('"input":', '"input":{},"input":') },
-])('fails closed on a command with $problem', async ({ argumentsJSON }) => {
-  const fetch = privateChannel(Response.json({ request: { ...nativeCommand, argumentsJSON }, challenge }));
+  { problem: 'mismatched offer', overrides: { argumentsJSON: nativeCommand.argumentsJSON.replace('sample-plugin/run-editor', 'different-offer') } },
+  { problem: 'duplicate input', overrides: { argumentsJSON: nativeCommand.argumentsJSON.replace('"input":', '"input":{},"input":') } },
+  { problem: 'false host effect provenance', overrides: { providerDeclared: false } },
+])('fails closed on a command with $problem', async ({ overrides }) => {
+  const fetch = privateChannel(Response.json({ request: { ...nativeCommand, ...overrides }, challenge }));
   render(<ConsentPage Confirm={NextActionConfirm} />);
   expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
   expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
