@@ -2101,6 +2101,41 @@ describe('the marks of the plugins', () => {
     expect(drawnBy(first)).toBe('key-round');
   });
 
+  it('draws a plugin that has no interface by what its manifest declares: the image the host serves for it, else its glyph where the kit has it, else the key, in the list, the filter and the detail', async () => {
+    // The window's plugin store lists none of them: a backend with no interface has no entry there.
+    const declared = filled(NOW);
+    const world: World = {
+      ...declared,
+      plugins: declared.plugins.map((plugin) => {
+        switch (plugin.id) {
+          case 'atlas': return { ...plugin, icon: 'LuVault', iconUrl: IMAGE };
+          case 'borealis': return { ...plugin, icon: 'LuLock' };
+          default: return { ...plugin, icon: 'LuNoSuchGlyph' };
+        }
+      }),
+    };
+    await drawn(world);
+    const list = document.querySelector<HTMLElement>('[data-cu-part="list"]');
+    const markOf = (name: string): Element | null | undefined => within(list!).getAllByText(name)[0]?.parentElement?.querySelector('[data-cu-part="plugin-mark"]');
+    expect(drawnBy(markOf('Atlas Deploy'))).toBe(IMAGE);
+    expect(drawnBy(markOf('Borealis Registry'))).toBe('lock');
+    expect(drawnBy(markOf('Delta Vault'))).toBe('key-round');
+    press('Show details of ci-token');
+    expect(drawnBy(detailOf().querySelector('[data-ov-part="header"] [data-ov-part="icon"]'))).toBe(IMAGE);
+    fireEvent.click(document.querySelector<HTMLButtonElement>('button[data-ov-filter-field="plugin"]')!);
+    const editor = screen.getByRole('group', { name: 'Plugin values' });
+    expect(drawnBy(within(editor).getByRole('checkbox', { name: 'Atlas Deploy' }).closest('label'))).toBe(IMAGE);
+  });
+
+  it('draws a plugin the window\'s store lists by the mark of the rail, whatever its manifest declares', async () => {
+    plugins = marked();
+    const declared = filled(NOW);
+    await drawn({ ...declared, plugins: declared.plugins.map((plugin) => (plugin.id === 'delta-vault' ? { ...plugin, icon: 'LuLock', iconUrl: '/_/plugins/delta-vault/icon?v=9' } : plugin)) });
+    const list = document.querySelector<HTMLElement>('[data-cu-part="list"]');
+    const markOf = (name: string): Element | null | undefined => within(list!).getAllByText(name)[0]?.parentElement?.querySelector('[data-cu-part="plugin-mark"]');
+    expect(drawnBy(markOf('Delta Vault'))).toBe('lock');
+  });
+
   it('draws a plugin that ships no image and names no glyph by a key, never by the host\'s package, and falls back to the same key when its image cannot be loaded', async () => {
     const entries = [{ id: 'delta-vault', name: 'Delta Vault', phase: 'ready', contribution: { plugin: { name: 'Delta Vault' } } }, { id: 'atlas', name: 'Atlas Deploy', phase: 'ready', iconUrl: IMAGE, contribution: { plugin: { name: 'Atlas Deploy' } } }];
     plugins = { getSnapshot: () => entries, subscribe: () => () => undefined } as unknown as PluginSource;

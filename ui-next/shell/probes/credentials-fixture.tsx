@@ -34,10 +34,14 @@ import type { ShellAccent } from '@omniviewdev/runtime/ui/pages/v1';
 const params = new URLSearchParams(window.location.search);
 const SCENE = params.get('scene') ?? 'filled';
 const scenes = worlds(Number(params.get('now') ?? Date.now()));
-const world = scenes[SCENE];
-if (world === undefined) {
+const scene = scenes[SCENE];
+if (scene === undefined) {
   throw new Error(`?scene= must be one of ${Object.keys(scenes).join(', ')}`);
 }
+
+// A plugin that is only a backend: its manifest lists `credential` and not `ui`, so the window's plugin store has no entry for it and the rail no mark, and the image the host serves for it (the probe writes it beside the build) is read from the service's list of plugins.
+const BACKEND_ONLY: Readonly<Record<string, string>> = { 'delta-vault': '/shell/probes/vault-icon.svg' };
+const world = { ...scene, plugins: scene.plugins.map((plugin) => (BACKEND_ONLY[plugin.id] === undefined ? plugin : { ...plugin, icon: 'LuLock', iconUrl: BACKEND_ONLY[plugin.id] })) };
 
 const twin = createTwin(world);
 const held = params.get('hold');
@@ -54,12 +58,12 @@ const MARKS: Readonly<Record<string, { readonly icon: IconName; readonly accent:
   atlas: { icon: 'rocket', accent: 'teal', iconUrl: '/shell/probes/atlas-icon.svg' },
   borealis: { icon: 'package', accent: 'blue' },
   cirrus: { icon: 'gauge', accent: 'orange' },
-  'delta-vault': { icon: 'lock', accent: 'purple' },
 };
 // The entries are shaped as the real host sends them: the manifest's list in `metadata.capabilities`, and at the top level the set the running process detected, which never holds `ui`.
 const installed: readonly InstalledPlugin[] = world.plugins.map((plugin) => {
-  const iconUrl = MARKS[plugin.id]?.iconUrl;
-  return listedPlugin(plugin.id, ['ui', 'credential'], { metadata: { name: plugin.name, version: '1.0.0', capabilities: ['ui', 'credential'] }, ...(iconUrl === undefined ? {} : { iconUrl }) });
+  const iconUrl = MARKS[plugin.id]?.iconUrl ?? BACKEND_ONLY[plugin.id];
+  const capabilities = BACKEND_ONLY[plugin.id] === undefined ? ['ui', 'credential'] : ['credential'];
+  return listedPlugin(plugin.id, capabilities, { metadata: { name: plugin.name, version: '1.0.0', capabilities }, ...(iconUrl === undefined ? {} : { iconUrl }) });
 });
 const loader: LoaderDeps = {
   importBundle: async (id) => ({ contributionV1: acme({ plugin: { name: id, accent: MARKS[id]?.accent ?? 'blue' }, rail: { icon: MARKS[id]?.icon ?? 'box' } }) }),

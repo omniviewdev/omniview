@@ -230,6 +230,21 @@ describe('searching settings', () => {
     expect(screen.getByText('No plugin settings available.')).toBeInTheDocument();
   });
 
+  it('draws a plugin by the image the host serves for it, and by its glyph (else the package) where it ships none or the image cannot be loaded', async () => {
+    const field = setting('enabled', 'toggle', 'Enabled', '', true);
+    await mount({
+      prepare: host => {
+        host.plugin({ id: 'example', name: 'Example', description: '', icon: 'LuVault', iconUrl: '/_/plugins/example/icon?v=1' }, [field]);
+        host.plugin({ id: 'plain', name: 'Plain', description: '', icon: 'LuCode' }, [field]);
+      },
+    });
+    expect(treeItem('Example').querySelector('img')).toHaveAttribute('src', '/_/plugins/example/icon?v=1');
+    expect(treeItem('Plain').querySelector('img')).toBeNull();
+    expect(treeItem('Plain').querySelector('svg')).toHaveAttribute('data-ov-glyph', 'code');
+    fireEvent.error(treeItem('Example').querySelector('img')!);
+    expect(treeItem('Example').querySelector('svg')).toHaveAttribute('data-ov-glyph', 'package');
+  });
+
   it('shows an explicit empty plugin target instead of an unrelated core page', async () => {
     await mount({
       page: 'plugin/empty',

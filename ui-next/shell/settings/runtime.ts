@@ -19,7 +19,7 @@ export function runtimeClient(): SettingsClient {
     commit: async (scope, values) => SettingsService.Commit(scope, values),
     inventory: async () => ((await PluginManager.ListPlugins()) ?? [])
       .filter(({ capabilities }) => capabilities?.includes(PluginCapability.CapabilitySettings))
-      .map(({ id, metadata }) => ({ id, name: metadata.name, description: metadata.description, icon: metadata.icon })),
+      .map(({ id, metadata, iconUrl }) => ({ id, name: metadata.name, description: metadata.description, icon: metadata.icon, iconUrl })),
     onInventoryChanged: (listener) => {
       const stops = INVENTORY_EVENTS.map((name) => Events.On(name, listener));
       // A normal reload completes with this transition, not a dev-install or inventory event.

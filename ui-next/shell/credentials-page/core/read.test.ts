@@ -114,6 +114,14 @@ describe('pluginsOf and statusOf', () => {
     expect(pluginsOf(null)).toEqual([]);
   });
 
+  it('keeps what the manifest says of a plugin\'s mark: the glyph it names and the address the host serves its image at, and nothing for either it does not say', () => {
+    expect(pluginsOf([{ id: 'a', name: 'A', running: true, icon: 'LuVault', iconUrl: '/_/plugins/a/icon?v=1' }, { id: 'b', name: 'B', running: true, icon: '', iconUrl: '' }, { id: 'c', name: 'C', running: true, iconUrl: 7 }])).toEqual([
+      { id: 'a', name: 'A', running: true, icon: 'LuVault', iconUrl: '/_/plugins/a/icon?v=1' },
+      { id: 'b', name: 'B', running: true },
+      { id: 'c', name: 'C', running: true },
+    ]);
+  });
+
   it('reads whether the store is usable, why not and what ends it; a recovery of a newer host is unknown', () => {
     expect(statusOf({ usable: true, reason: '', recovery: 'none' })).toEqual({ usable: true, reason: '', recovery: 'none' });
     expect(statusOf({ usable: false, reason: 'custody-locked', recovery: 'retry' })).toEqual({ usable: false, reason: 'custody-locked', recovery: 'retry' });

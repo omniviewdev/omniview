@@ -87,6 +87,7 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
             title: plugin.title,
             description: plugin.description,
             icon: plugin.icon,
+            iconUrl: plugin.iconUrl,
             fields: declared.fields,
             branch: 'plugins',
             form: state.form,

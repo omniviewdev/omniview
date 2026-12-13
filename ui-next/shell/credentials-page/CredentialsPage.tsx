@@ -18,7 +18,7 @@ import { IssuedSheet } from './IssuedSheet';
 import { MarksProvider, usePluginMarks } from './marks';
 import { ResetDialog } from './ResetDialog';
 import { StatePanel } from './StatePanel';
-import { createCredentialsStore, type ConnectionSource, type Schedule } from './store';
+import { createCredentialsStore, type ConnectionSource, type CredentialsStore, type Schedule } from './store';
 
 // The Credentials page of the host: every credential of every credential-capable plugin, the ones that were entered and the ones a plugin issues, what state each is in, and which connections use it. The list is the host's list page, with the filter bar the
 // plugins' resource lists have, and the detail is the quick-view panel of the window's other pages; when there is no list to draw (the store cannot be used, nothing is there yet) the main area is one centred panel and the detail goes. This page READS, RESETS the store behind a typed confirmation where only a reset ends its state, and changes one credential at a time behind a form or a
@@ -49,19 +49,7 @@ const viewOf = (kept: unknown): View => (isPlainObject(kept) && kept.view === 'c
 /** The tab's memory with the side set; every other member of it (the list's own: its search, its filters, its scroll) is kept. */
 const withView = (kept: unknown, view: View): Record<string, unknown> => ({ ...(isPlainObject(kept) ? kept : {}), view });
 
-function CredentialsPageBody({ tabs, tabId, connections, deps }: HostPageProps & { readonly deps: CredentialsPageDeps }) {
-  // How a change the host made ended is said in a short confirmation, a toast of the window's own: the sheet closes and the list and the header stay as they were. The window's notices are one object for as long as the window lives, and the store is made once with them.
-  const notices = useMaybeNotices();
-  const [store] = useState(() =>
-    createCredentialsStore({
-      client: deps.client,
-      connections: connections?.store ?? NO_CONNECTIONS,
-      schedule: deps.schedule,
-      announce: (outcome) => {
-        notices?.store.notify({ severity: outcome.severity, title: outcome.title, detail: outcome.line, initiator: 'user' });
-      },
-    }),
-  );
+function CredentialsPageBody({ tabs, tabId, store }: Pick<HostPageProps, 'tabs' | 'tabId'> & { readonly store: CredentialsStore }) {
   const snapshot = useCredentials(store);
   const memory = usePageMemory(tabs, tabId);
   const [asking, setAsking] = useState(false);
@@ -182,12 +170,28 @@ function CredentialsPageBody({ tabs, tabId, connections, deps }: HostPageProps &
   );
 }
 
-/** The page and the marks of the window's plugins, read from its plugin store: every part of the page draws a plugin by the mark the rail draws for it. */
+/**
+ * The page and the marks of the window's plugins: every part of the page draws a plugin by the mark the rail draws for it (read from the window's plugin store), and one the store does not list, a backend with no interface, by what its manifest declares (read with
+ * the page's own list of plugins).
+ */
 function CredentialsPageView(props: HostPageProps & { readonly deps: CredentialsPageDeps }) {
-  const marks = usePluginMarks(props.plugins);
+  // How a change the host made ended is said in a short confirmation, a toast of the window's own: the sheet closes and the list and the header stay as they were. The window's notices are one object for as long as the window lives, and the store is made once with them.
+  const notices = useMaybeNotices();
+  const { deps, connections } = props;
+  const [store] = useState(() =>
+    createCredentialsStore({
+      client: deps.client,
+      connections: connections?.store ?? NO_CONNECTIONS,
+      schedule: deps.schedule,
+      announce: (outcome) => {
+        notices?.store.notify({ severity: outcome.severity, title: outcome.title, detail: outcome.line, initiator: 'user' });
+      },
+    }),
+  );
+  const marks = usePluginMarks(props.plugins, useCredentials(store).declaredMarks);
   return (
     <MarksProvider value={marks}>
-      <CredentialsPageBody {...props} />
+      <CredentialsPageBody tabs={props.tabs} tabId={props.tabId} store={store} />
     </MarksProvider>
   );
 }
