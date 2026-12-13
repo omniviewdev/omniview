@@ -86,7 +86,7 @@ func (c *controller) observeDeleteRecord(ctx context.Context, source actionCatal
 
 func optionalDeleteReadError(err error) error {
 	switch apperror.ForResource(err, "").Code {
-	case "UNSUPPORTED", forbiddenCode:
+	case scopeCodeUnsupported, forbiddenCode:
 		return nil // An optional read grants no mutation permission.
 	default:
 		return err

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"strings"
 	"sync"
-	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -38,7 +37,8 @@ const (
 type DeleteBatchRequest struct {
 	Route   resourcev2.AccessRoute `json:"route"`
 	Targets []DeleteBatchTarget    `json:"targets"`
-	Token   string                 `json:"token"`
+	// Token is the exact timestamp-prefixed UUIDv4 minted before submission.
+	Token string `json:"token"`
 }
 
 type DeleteBatchTarget struct {
@@ -167,7 +167,6 @@ func ownDeleteBatch(input DeleteBatchRequest) ([]resourcev2.MutationRequest, err
 // RunNativeDeleteBatch runs the reserved destructive builtin for an admitted
 // window. Ordinary provider action lanes cannot approve or dispatch it.
 func (h *Hub) RunNativeDeleteBatch(ctx context.Context, pluginID string, input DeleteBatchRequest, prepare func(context.Context, []resourcev2.MutationRequest) (NativeDeletePlan, error)) (_ DeleteBatchResult, retErr error) {
-	admissionDeadline := time.Now().Add(deleteTokenRetention)
 	ctx, end := startOperation(ctx, "resource.Mutate", attribute.String("plugin_id", pluginID))
 	defer end(&retErr)
 	defer func() {
@@ -203,13 +202,13 @@ func (h *Hub) RunNativeDeleteBatch(ctx context.Context, pluginID string, input D
 	}
 	caller, _ := invocation.FromContext(ctx)
 	key := deleteFlightKey{owner: caller.Principal(), plugin: pluginID, token: token}
-	return h.runAdmittedDeleteBatch(ctx, requests, key, admissionDeadline, prepare)
+	return h.runAdmittedDeleteBatch(ctx, requests, key, prepare)
 }
 
-func (h *Hub) runAdmittedDeleteBatch(ctx context.Context, requests []resourcev2.MutationRequest, key deleteFlightKey, admissionDeadline time.Time, prepare func(context.Context, []resourcev2.MutationRequest) (NativeDeletePlan, error)) (DeleteBatchResult, error) {
+func (h *Hub) runAdmittedDeleteBatch(ctx context.Context, requests []resourcev2.MutationRequest, key deleteFlightKey, prepare func(context.Context, []resourcev2.MutationRequest) (NativeDeletePlan, error)) (DeleteBatchResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, actionExecutionDeadline)
 	defer cancel()
-	if err := h.deletions.begin(ctx, key, cancel, admissionDeadline); err != nil {
+	if err := h.deletions.begin(ctx, key, cancel); err != nil {
 		return DeleteBatchResult{}, err
 	}
 	defer h.deletions.finish(key)

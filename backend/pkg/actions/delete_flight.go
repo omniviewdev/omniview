@@ -2,6 +2,9 @@ package actions
 
 import (
 	"context"
+	"errors"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -11,12 +14,22 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-const deleteTokenRetention = 30 * time.Second
+const (
+	deleteTokenRetention = 30 * time.Second
+	deleteTokenUUIDBytes = 36
+	deleteTokenTimeBytes = 19 // A positive int64 in decimal.
+)
+
+// Both fields identify an attempt; the nonce alone does not identify the token.
+type deleteToken struct {
+	issuedAtMillis int64
+	nonce          uuid.UUID
+}
 
 type deleteFlightKey struct {
 	owner  invocation.Principal
 	plugin string
-	token  uuid.UUID
+	token  deleteToken
 }
 
 type deleteFlight struct {
@@ -32,18 +45,44 @@ type deleteFlights struct {
 	entries map[deleteFlightKey]deleteFlight
 }
 
-func parseDeleteToken(token string) (uuid.UUID, error) {
-	id, err := uuid.Parse(token)
-	if err != nil || id.Version() != 4 || id.Variant() != uuid.RFC4122 || id.String() != token {
-		return uuid.Nil, invalidDelete("Deletion requires a canonical UUIDv4 token.")
+func parseDeleteToken(raw string) (deleteToken, error) {
+	if len(raw) > deleteTokenTimeBytes+1+deleteTokenUUIDBytes {
+		return deleteToken{}, invalidDeleteToken()
 	}
-	return id, nil
+	timestamp, identifier, separated := strings.Cut(raw, ".")
+	if !separated || len(identifier) != deleteTokenUUIDBytes {
+		return deleteToken{}, invalidDeleteToken()
+	}
+	millis, err := strconv.ParseInt(timestamp, 10, 64)
+	if err != nil || millis <= 0 || strconv.FormatInt(millis, 10) != timestamp {
+		return deleteToken{}, invalidDeleteToken()
+	}
+	id, err := uuid.Parse(identifier)
+	if err != nil || id.Version() != 4 || id.Variant() != uuid.RFC4122 || id.String() != identifier {
+		return deleteToken{}, invalidDeleteToken()
+	}
+	return deleteToken{issuedAtMillis: millis, nonce: id}, nil
+}
+
+func invalidDeleteToken() error {
+	return invalidDelete("Deletion requires a Unix millisecond timestamp followed by a canonical UUIDv4.")
+}
+
+func (t deleteToken) checkAdmission(now time.Time) error {
+	millis := now.UnixMilli()
+	if t.issuedAtMillis > millis {
+		return invalidDelete("The deletion token timestamp is in the future.")
+	}
+	if millis-t.issuedAtMillis >= deleteTokenRetention.Milliseconds() {
+		return context.DeadlineExceeded
+	}
+	return nil
 }
 
 // WithdrawDelete revokes pending work without cancelling its result transport.
 // Acknowledgment neither grants permission nor reports another owner's state.
 func (h *Hub) WithdrawDelete(ctx context.Context, pluginID, token string) (bool, error) {
-	id, err := parseDeleteToken(token)
+	parsed, err := parseDeleteToken(token)
 	if err != nil {
 		return false, err
 	}
@@ -59,24 +98,23 @@ func (h *Hub) WithdrawDelete(ctx context.Context, pluginID, token string) (bool,
 		return false, err
 	}
 	caller, _ := invocation.FromContext(ctx)
-	key := deleteFlightKey{owner: caller.Principal(), plugin: pluginID, token: id}
+	key := deleteFlightKey{owner: caller.Principal(), plugin: pluginID, token: parsed}
 	if err = h.deletions.withdraw(key); err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
-func (d *deleteFlights) begin(ctx context.Context, key deleteFlightKey, cancel context.CancelFunc, deadline time.Time) error {
+func (d *deleteFlights) begin(ctx context.Context, key deleteFlightKey, cancel context.CancelFunc) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	now := time.Now()
-	// A withdrawal acknowledged during admission must remain live until
-	// registration, or this invocation must fail before it can prompt.
-	if !now.Before(deadline) {
-		return context.DeadlineExceeded
+	// Expiry begins before transport submission, not when Run reaches Go.
+	if err := key.token.checkAdmission(now); err != nil {
+		return err
 	}
 	d.pruneLocked(now)
 	if _, exists := d.entries[key]; exists {
@@ -95,13 +133,9 @@ func (d *deleteFlights) withdraw(key deleteFlightKey) error {
 	d.pruneLocked(now)
 	entry, exists := d.entries[key]
 	if !exists {
-		if err := d.reserveLocked(key); err != nil {
-			d.mu.Unlock()
-			return err
-		}
-		d.entries[key] = deleteFlight{pending: nil, expires: now.Add(deleteTokenRetention)}
+		err := d.rememberWithdrawalLocked(key, now)
 		d.mu.Unlock()
-		return nil
+		return err
 	}
 	cancel := entry.pending
 	if cancel != nil {
@@ -112,6 +146,22 @@ func (d *deleteFlights) withdraw(key deleteFlightKey) error {
 	if cancel != nil {
 		cancel()
 	}
+	return nil
+}
+
+func (d *deleteFlights) rememberWithdrawalLocked(key deleteFlightKey, now time.Time) error {
+	if err := key.token.checkAdmission(now); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil // This token can no longer enter admission.
+		}
+		return err
+	}
+	if err := d.reserveLocked(key); err != nil {
+		return err
+	}
+	// The token is not from the future, so this covers its entire admission
+	// lifetime. Active and finished requests are acknowledged independently.
+	d.entries[key] = deleteFlight{pending: nil, expires: now.Add(deleteTokenRetention)}
 	return nil
 }
 
