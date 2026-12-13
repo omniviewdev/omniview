@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createActivityFeed, HOST_SOURCE, type ActivityFeed, type ActivityRecordLike, type ActivitySeverity, type TaskState } from '../activity';
 import { createOperations } from './model';
 import { copy, names, other, T0, task, units, type Cancellation } from './testing';
-import type { CancelFailure, Operation, OperationsSnapshot } from './types';
+import type { CancelFailure, Operation, OperationRetry, OperationsSnapshot } from './types';
 
 // The model of the Operations tool (ch16 S122, S74, S81, S84, S114): the feed's task records as rows that hold every decision a table needs (the order, the words a producer gave, what Cancel may say, what is unread), and a
 // snapshot that keeps its object while it says the same, so the one React reader (`useSyncExternalStore`) renders only for what changed. Against the real feed (`createActivityFeed`), with invented plugins.
@@ -14,6 +14,7 @@ type Options = {
   readonly cancel?: (id: string) => Promise<unknown>;
   readonly markRead?: (id: string) => Promise<unknown>;
   readonly fail?: (failure: CancelFailure) => void;
+  readonly retry?: OperationRetry;
   /** What the feed does instead of the real one's, for the calls that throw before they return a promise. */
   readonly feed?: Partial<ActivityFeed>;
   /** `false`: the model is made and not attached. */
@@ -40,7 +41,7 @@ function setup(options: Options = {}) {
   };
   const known = names();
   const fail = vi.fn<(failure: CancelFailure) => void>(options.fail ?? (() => undefined));
-  const operations = createOperations({ feed, resolve: known.resolve, fail });
+  const operations = createOperations({ feed, resolve: known.resolve, fail, retry: options.retry });
   const detach = options.attach === false ? () => undefined : operations.attach();
   const rows = (): readonly Operation[] => operations.getSnapshot().rows;
   const row = (id: string): Operation => {
@@ -111,6 +112,149 @@ describe('which records are rows', () => {
     }).not.toThrow();
     expect(ids()).toEqual(['c', 'a', 'b']);
     expect(records.map((record) => record.id)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('linked attempts', () => {
+  it('uses the latest attempt even when an older record updates or the first attempt has expired', async () => {
+    const { push, row, ids, snapshot, operations, markRead, cancel } = setup();
+    const first = { ...task('first', { state: 'failed', at: 10 }), retryRootId: 'first', attempt: 1 };
+    const second = { ...task('next', { state: 'running', cancellation: 'available', at: 8 }), retryRootId: 'first', attempt: 2 };
+    const ordinary = task('other', { state: 'succeeded' });
+
+    push([first, ordinary]);
+    expect(snapshot().unread.ids).toEqual(['first']);
+    const unchanged = row('other');
+    push([second, first, ordinary]);
+    expect(ids()).toEqual(['first', 'other']);
+    expect(row('first')).toMatchObject({ state: 'running', attempt: { id: 'next', number: 2 } });
+    expect(snapshot().unread.ids).toEqual([]);
+    expect(row('other')).toBe(unchanged);
+
+    await operations.cancel('first');
+    expect(cancel).not.toHaveBeenCalled();
+    await operations.cancel('first', 'next');
+    expect(cancel).toHaveBeenCalledExactlyOnceWith('next');
+
+    push([ordinary, { ...second, task: { state: 'failed', cancellation: 'unsupported' } }]);
+    expect(row('first').state).toBe('failed');
+    expect(snapshot().unread.ids).toEqual(['next']);
+    await operations.markRead(snapshot().unread.ids);
+    expect(markRead).toHaveBeenCalledExactlyOnceWith('next');
+  });
+
+  it('fences a retry across the fresh-input flow and keeps it distinct from Cancel', async () => {
+    const pending = deferred();
+    let stillCurrent = () => false;
+    const launch = vi.fn<OperationRetry['run']>(async (_record, current) => {
+      stillCurrent = current;
+      await pending.promise;
+      return true;
+    });
+    const { push, row, operations, cancel } = setup({ retry: {
+      available: () => true,
+      run: launch,
+      subscribe: () => () => undefined,
+    } });
+    const first: ActivityRecordLike = {
+      ...task('first', { state: 'failed' }),
+      actor: { kind: 'you' },
+      retryRootId: 'first',
+      attempt: 1,
+      retryEligible: true,
+    };
+
+    push([first]);
+    expect(row('first').retry).toBe('available');
+    const invoking = operations.retry('first', 'first');
+    await operations.retry('first', 'first');
+    expect(launch).toHaveBeenCalledTimes(1);
+    expect(row('first')).toMatchObject({ state: 'failed', retry: 'requested', cancel: 'none' });
+    expect(cancel).not.toHaveBeenCalled();
+    expect(stillCurrent()).toBe(true);
+    push([{ ...first, visibility: { read: true } }]);
+    expect(stillCurrent()).toBe(true);
+    push([first, { ...first, id: 'next', attempt: 2, task: { state: 'unknown', cancellation: 'unsupported' } }]);
+    expect(stillCurrent()).toBe(false);
+    await operations.retry('first', 'first');
+    await operations.retry('first', 'next');
+    expect(launch).toHaveBeenCalledTimes(1);
+    expect(row('first').retry).toBeUndefined();
+    pending.resolve(undefined);
+    await invoking;
+  });
+
+  it('keeps a superseded failure and its unread badge out of the panel when its successor is trimmed first', () => {
+    const { push, ids, snapshot } = setup();
+    const superseded = { ...task('first', { state: 'failed' }), retryRootId: 'first', attempt: 1, retrySuperseded: true };
+    const latest = { ...task('second', { state: 'succeeded' }), retryRootId: 'first', attempt: 2 };
+    const independent = task('other', { state: 'succeeded' });
+
+    push([superseded, latest, independent]);
+    expect(ids()).toContain('first');
+    push([superseded, independent]);
+    expect(ids()).toEqual(['other']);
+    expect(snapshot().badge).toBeUndefined();
+  });
+
+  it('waits for the linked activity after admission before offering another retry of the same operation', async () => {
+    const launch = vi.fn<OperationRetry['run']>(async () => true);
+    const { operations, push, row } = setup({ retry: {
+      available: () => true,
+      run: launch,
+      subscribe: () => () => undefined,
+    } });
+    const failed: ActivityRecordLike = {
+      ...task('first', { state: 'failed' }),
+      actor: { kind: 'you' }, retryRootId: 'first', attempt: 1, retryEligible: true,
+    };
+
+    push([failed]);
+    await operations.retry('first', 'first');
+    expect(row('first').retry).toBe('requested');
+    await operations.retry('first', 'first');
+    expect(launch).toHaveBeenCalledTimes(1);
+    push([failed, { ...failed, id: 'second', attempt: 2 }]);
+    expect(row('first').retry).toBe('available');
+  });
+});
+
+describe('bulk operations', () => {
+  it('lets only the window given the native cancellation offer stop a batch', async () => {
+    const initiated = { ...task('batch', { cancellation: 'available' }), actor: { kind: 'you' as const }, batchSize: 1 };
+    const other = { ...initiated, task: { state: 'running' as const, cancellation: 'unsupported' as const } };
+    const owner = setup();
+    const observer = setup();
+
+    owner.push([initiated]);
+    observer.push([other]);
+    expect(observer.row('batch').cancel).toBe('none');
+    await observer.operations.cancel('batch');
+    expect(observer.cancel).not.toHaveBeenCalled();
+    await owner.operations.cancel('batch');
+    expect(owner.cancel).toHaveBeenCalledExactlyOnceWith('batch');
+  });
+
+  it('groups targets under one active batch, preserves child row identity, and reports missing and partial outcomes separately', () => {
+    const { push, row, ids, snapshot } = setup();
+    const parent = { ...task('batch', { at: 4, cancellation: 'available' }), batchSize: 3 };
+    const child = (id: string, state: TaskState) => ({ ...task(id, { state, at: 5, cancellation: 'available' }), parentId: 'batch', batchChild: true });
+    const done = child('a-done', 'succeeded');
+    const running = child('b-running', 'running');
+    const outside = task('other', { at: 6 });
+    push([running, outside, done, parent]);
+
+    expect(ids()).toEqual(['other', 'batch', 'b-running', 'a-done']);
+    expect(snapshot().active).toBe(2);
+    expect(row('batch').batch).toMatchObject({ kind: 'parent', total: 3, observed: 2, states: { succeeded: 1, running: 1 } });
+    expect(row('b-running')).toMatchObject({ batch: { kind: 'child', parentId: 'batch' }, cancel: 'none' });
+    const stable = row('a-done');
+
+    push([done, child('b-running', 'failed'), child('c-missing', 'unknown'), { ...parent, task: { state: 'failed', cancellation: 'unsupported' } }, outside]);
+    expect(row('a-done')).toBe(stable);
+    expect(row('batch').batch).toMatchObject({ kind: 'parent', total: 3, observed: 3, states: { succeeded: 1, failed: 1, unknown: 1 } });
+    expect(snapshot().active).toBe(1);
+    expect(snapshot().unread.ids).toEqual(['batch', 'b-running', 'c-missing']);
   });
 });
 

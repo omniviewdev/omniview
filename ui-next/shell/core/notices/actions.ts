@@ -60,8 +60,8 @@ export function commandOf(value: unknown): CommandRef | undefined {
 
 /**
  * What a producer wrote, as data: at most four, an id and a label each, one way to act each (a route, a command, or code), the first Open the Open. An action that has no way to act, or
- * has two, or names a route or a command that is not valid data, is refused with its reason: a button must do the one thing it says. A Retry may rest on the handle's `onRetry`, and a Cancel
- * only relabels the one the model adds.
+ * has two, or names a route or a command that is not valid data, is refused with its reason: a button must do the one thing it says. Legacy Retry declarations can be shown disabled when
+ * their callbacks are unavailable. Cancel declarations can only label a cancel action that the record already supports.
  */
 export function declareActions(list: unknown): Declared {
   const decls: ActionDecl[] = [];
@@ -150,7 +150,7 @@ export type ResolveInput = {
   readonly cancellation: Cancellation;
   readonly target: Target | undefined;
   readonly decls: readonly ActionDecl[];
-  /** Which callbacks of the producer exist now: its cancel, its retry (the handle's or a declared one's), and the code of a custom action by id. */
+  /** Which callbacks exist now: cancel, retry and custom actions by id. */
   readonly handlers: { readonly cancel: boolean; readonly retry: boolean; readonly has: (id: string) => boolean };
   /** Why the producer's code cannot run, when its plugin left ("Cloud isn't running."); empty while it can. */
   readonly dead: string;

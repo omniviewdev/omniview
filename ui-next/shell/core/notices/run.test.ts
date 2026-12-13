@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeNotices } from './testing';
+import { makeNotices, savedOperation } from './testing';
 
 // Running an action (ch16 S64, S74, S81, S84; ch05 RC1; the mock's `run`, `requestCancel`, `openTarget`, `failedAction`, shell-notify.js:462-537): a route opens through the tab model with the
 // disposition of the modifiers; a command runs through the registry with plain arguments; the producer's own code runs with what it needs to know. Acting on a record marks it read. What
@@ -43,11 +43,10 @@ describe('a route action', () => {
     expect(store.getSnapshot().toasts.items).toEqual([]);
   });
 
-  it('opens the object the work produced, from the Open that the record offers', () => {
-    const { store, opened } = makeNotices();
-    const op = store.begin({ title: 'Running now', doneTitle: 'Started Job nightly', initiator: 'user', target: { label: 'Job nightly', kind: 'job', route } });
-    op.succeed();
-    expect(store.run(op.id, 'open')).toMatchObject({ status: 'done' });
+  it('opens the object that a restored operation created, from the Open that the record offers', () => {
+    const operation = savedOperation({ doneTitle: 'Started Job nightly', target: { label: 'Job nightly', kind: 'job', route } });
+    const { store, opened } = makeNotices({ initial: { records: [operation], muted: {} } });
+    expect(store.run(operation.id, 'open')).toMatchObject({ status: 'done' });
     expect(opened[0]?.destination.route).toEqual(route);
   });
 
@@ -65,8 +64,7 @@ describe('a route action', () => {
   it('is left out of the record that would open the page the user is on (OF3)', () => {
     const { store, on } = makeNotices();
     on.route = { plugin: 'cloud', contribution: 'jobs', params: { id: 'nightly' } };
-    const op = store.begin({ title: 'Running now', initiator: 'user', target: { label: 'Job nightly', kind: 'job', route: { plugin: 'cloud', contribution: 'jobs', params: { id: 'nightly' } } } });
-    op.succeed();
+    store.notify({ title: 'Job started', initiator: 'user', target: { label: 'Job nightly', kind: 'job', route: on.route } });
     expect(store.getSnapshot().recent[0]?.actions).toEqual([]);
     on.route = undefined;
     store.refresh();
@@ -206,8 +204,7 @@ describe('what fails is contained (a throwing action, a rejecting one, a seam th
         throw new Error('broken');
       },
     });
-    const op = store.begin({ title: 'Working', initiator: 'user', origin: { anchor: 'x' }, target: { label: 't', route } });
-    op.succeed();
+    store.notify({ title: 'Work finished', initiator: 'user', origin: { anchor: 'x' }, target: { label: 't', route } });
     store.notify({ title: 'A', actions: [{ id: 'go', route }] });
     expect(store.getSnapshot().recent).toHaveLength(2);
     expect(store.getSnapshot().recent[0]?.actions[0]?.disabled).toBe('');

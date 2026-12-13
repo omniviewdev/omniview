@@ -6,8 +6,8 @@ import { TargetCell } from '../TargetCell';
 import { ago, stampOf } from './ago';
 import styles from './Operations.module.css';
 import { OPERATIONS_EMPTY, OPERATIONS_ICON, OPERATIONS_UNAVAILABLE } from './tool';
-import type { Operation, Operations } from './types';
-import { CANCELING, CANCELING_FACE, NO_PROGRESS, NO_START, NO_TARGET, OPEN_ICON, STATE_FACES, type StateFace } from './words';
+import type { BatchParent, Operation, Operations } from './types';
+import { CANCELING, CANCELING_FACE, NO_PROGRESS, NO_START, NO_TARGET, OPEN_ICON, OPENING_RETRY, PARTIAL_FACE, SKIPPED_FACE, STATE_FACES, type StateFace } from './words';
 
 // The body of the Operations tool (ch16 S122: "an `H.dataView` over the record store"): the empty words, or what the window says when it could not read the activity service (the feed's error: a failed read holds no task either, and "No operations"
 // would say what the window does not know), or the table of the host's tasks, running first, with the footer's count. It draws what the model says (./model.ts) and decides nothing: the order, the words of progress, what Cancel may say
@@ -22,8 +22,8 @@ const READ_AFTER_MS = 1000;
 /** The unread ids this body listed in one change, which share one timer: each of them was listed when the others were, so its second ends when that timer does. */
 type Listing = { readonly ids: readonly string[] };
 
-/** What the cells of a row do: a cell is a function of its row alone (the table renders a cell again only when its row changes), so the two things a button needs that are not the row's come down by context. */
-type Commands = { readonly cancel: Operations['cancel']; readonly open: OpenSubject };
+/** The row has no callbacks. Commands come down by context. */
+type Commands = Pick<Operations, 'cancel' | 'retry'> & { readonly open: OpenSubject };
 
 const CommandsContext = createContext<Commands | null>(null);
 
@@ -45,14 +45,26 @@ function Clipped({ children }: { readonly children: ReactNode }) {
   );
 }
 
-function operationCell({ title, actorLabel }: Operation): ReactNode {
-  return actorLabel === undefined ? <Clipped>{title}</Clipped> : (
+function operationCell({ title, actorLabel, attempt, batch }: Operation): ReactNode {
+  const retry = attempt !== undefined && attempt.number > 1;
+  if (actorLabel === undefined && batch === undefined && !retry) {
+    return <Clipped>{title}</Clipped>;
+  }
+
+  return (
     <Clipped>
-      <span role="note" aria-label={`Started by ${actorLabel}`}>
-        <Chip size="small" tone="muted">{actorLabel}</Chip>
-      </span>
-      {' '}
+      {batch === undefined ? null : <><Chip size="small" tone="muted">{batch.kind === 'parent' ? 'Batch' : 'Batch item'}</Chip>{' '}</>}
+      {actorLabel === undefined ? null : (
+        <>
+          <span role="note" aria-label={`Started by ${actorLabel}`}>
+            <Chip size="small" tone="muted">{actorLabel}</Chip>
+          </span>
+          {' '}
+        </>
+      )}
+      {retry ? <><Chip size="small" tone="muted">{`Attempt ${String(attempt.number)}`}</Chip>{' '}</> : null}
       <span>{title}</span>
+      {batch?.kind !== 'child' || batch.resource === undefined ? null : <>{' · '}<span>{batch.resource}</span></>}
     </Clipped>
   );
 }
@@ -75,12 +87,42 @@ function stateCell(row: Operation): ReactNode {
     return statusOf(CANCELING_FACE, undefined);
   }
 
-  const showReason = row.state === 'failed' || row.state === 'denied' || row.state === 'unknown';
-  return statusOf(STATE_FACES[row.state], showReason ? row.message : undefined);
+  if (row.batch?.kind === 'child' && row.batch.skipped) {
+    return statusOf(SKIPPED_FACE, row.message);
+  }
+
+  const partial = row.state === 'failed' && row.batch?.kind === 'parent' &&
+    row.batch.states.succeeded > 0 && row.batch.states.succeeded < row.batch.total;
+  const showReason = row.state === 'failed' || row.state === 'denied' || row.state === 'unknown' || (row.batch !== undefined && !row.active);
+  return statusOf(partial ? PARTIAL_FACE : STATE_FACES[row.state], showReason ? row.message : undefined);
+}
+
+const BATCH_WORDS = [
+  ['succeeded', 'succeeded'], ['failed', 'failed'], ['denied', 'denied'], ['cancelled', 'canceled'], ['skipped', 'skipped'],
+  ['unknown', 'unknown'], ['running', 'running'], ['paused', 'paused'], ['starting', 'waiting'],
+] as const;
+
+function batchText({ total, observed, states }: BatchParent): string {
+  const parts = [`${String(total)} ${total === 1 ? 'target' : 'targets'}`];
+  for (const [state, label] of BATCH_WORDS) {
+    if (states[state] > 0) {
+      parts.push(`${String(states[state])} ${label}`);
+    }
+  }
+
+  if (total > observed) {
+    parts.push(`${String(total - observed)} not shown`);
+  }
+
+  return parts.join(' · ');
 }
 
 /** The producer's count: a 4 px bar named for the work (the bar is the picture, the words are the producer's), or a dash for what cannot be measured. A count that is not a part of a whole has its words and no bar. */
 function ProgressCell({ row }: { readonly row: Operation }) {
+  if (row.batch?.kind === 'parent') {
+    return <Clipped>{batchText(row.batch)}</Clipped>;
+  }
+
   const face = row.progress;
   if (face === undefined) {
     return <MissingValue name={NO_PROGRESS} />;
@@ -115,13 +157,15 @@ function StartedCell({ at }: { readonly at: number }) {
 }
 
 /**
- * Cancel and Open, in that order (a row is not a Tab stop, so its action is also a button in it). Cancel is drawn only when the producer offers it (S84); while a request is pending it keeps its place, unavailable, with the reason.
+ * Cancel or Retry, then Open. Cancel stops the active attempt; Retry opens a new one. A pending button keeps its place, unavailable, with the reason.
  * Open goes to the thing the row is about: the connection when the window knows it, else the plugin; the host's own work has no page and no Open.
  */
 function ActionsCell({ row }: { readonly row: Operation }) {
-  const { cancel, open } = useCommands();
+  const { cancel, open, retry } = useCommands();
   const { subject } = row;
+  const attemptId = row.attempt?.id ?? row.id;
   const pending = row.cancel === 'requested';
+  const opening = row.retry === 'requested';
   const where = `Open ${row.target ?? row.source.name}`;
   return (
     <span className={styles.actions}>
@@ -134,7 +178,20 @@ function ActionsCell({ row }: { readonly row: Operation }) {
           disabledReason={pending ? CANCELING : undefined}
           {...tip(pending ? CANCELING : 'Cancel')}
           onClick={() => {
-            void cancel(row.id);
+            void cancel(row.id, attemptId);
+          }}
+        />
+      )}
+      {row.retry === undefined ? null : (
+        <IconButton
+          icon="rotate-cw"
+          variant="ghost"
+          size="row"
+          label={`Retry ${row.title}`}
+          disabledReason={opening ? OPENING_RETRY : undefined}
+          {...tip(opening ? OPENING_RETRY : 'Retry as a new attempt')}
+          onClick={() => {
+            void retry(row.id, attemptId);
           }}
         />
       )}
@@ -204,7 +261,9 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
 
     const timer = setTimeout(() => {
       timers.current.delete(timer);
-      const due = listing.ids.filter((id) => listed.current.get(id) === listing);
+      const current = operations.getSnapshot().unread.ids;
+      const unreadAtMark = current === ids ? unreadNow : new Set(current);
+      const due = listing.ids.filter((id) => listed.current.get(id) === listing && unreadAtMark.has(id));
       if (due.length > 0) {
         void operations.markRead(due);
       }
@@ -243,7 +302,7 @@ export function OperationsBody({ operations, open }: OperationsBodyProps): React
   };
 
   return (
-    <CommandsContext value={{ cancel: operations.cancel, open }}>
+    <CommandsContext value={{ cancel: operations.cancel, retry: operations.retry, open }}>
       <div className={styles.operations}>
         <DataView<Operation>
           label="Operations"

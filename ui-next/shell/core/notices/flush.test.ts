@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { makeNotices } from './testing';
 import { TIMING } from './types';
 
-// One snapshot per flush (the lead's brief; ch16 S86, S107, S108, S151: a progress tick writes what the user can see and no more). The store is the shape `useSyncExternalStore` wants: a
+// One snapshot per flush. The store is the shape `useSyncExternalStore` wants: a
 // snapshot that is always current, and a listener that is called at most once a frame, however many changes came in it. A change that is a no-op returns the same snapshot and tells nobody; what
 // did not change is the same object, so a view that draws it can skip it.
 
@@ -29,7 +29,7 @@ describe('the snapshot', () => {
 
   it('is JSON, whatever happened: no function and no cycle', () => {
     const { store } = makeNotices();
-    store.begin({ title: 'Working', initiator: 'user', progress: { current: 1, total: 2 }, onCancel: () => undefined, actions: [{ id: 'x', label: 'X', run: () => undefined }] });
+    store.notify({ title: 'Working', initiator: 'user', actions: [{ id: 'x', label: 'X', run: () => undefined }] });
     store.notify({ title: 'A', actions: [{ id: 'go', route: { plugin: 'cloud', contribution: 'instances' } }] });
     store.mute('cloud');
     const text = JSON.stringify(store.getSnapshot());
@@ -48,21 +48,19 @@ describe('the snapshot', () => {
 
   it('keeps every part of it that did not change as the same object: a view skips what it already drew', () => {
     const { store } = makeNotices();
-    const op = store.begin({ title: 'Working', initiator: 'user', progress: { current: 0, total: 100 } });
-    store.notify({ title: 'A' });
-    store.notify({ title: 'B' });
+    const first = store.notify({ title: 'A' });
+    const second = store.notify({ title: 'B' });
     const before = store.getSnapshot();
-    op.progress({ current: 40 });
+    store.read(first.id);
     const after = store.getSnapshot();
-    expect(after).not.toBe(before);
-    expect(after.recent).toBe(before.recent);
+    expect(after.recent[1]).not.toBe(before.recent[1]);
+    expect(after.recent[1]?.read).toBe(true);
     expect(after.recent[0]).toBe(before.recent[0]);
-    expect(after.bell).toBe(before.bell);
-    expect(after.counts).toBe(before.counts);
+    expect(after.active).toBe(before.active);
+    expect(after.activity).toBe(before.activity);
     expect(after.muted).toBe(before.muted);
-    expect(after.active[0]).not.toBe(before.active[0]);
-    expect(after.toasts.items[0]?.record).toBe(after.active[0]);
-    expect(store.selectors.record('n2')).toBe(before.recent[1]);
+    expect(after.toasts.items[0]).toBe(before.toasts.items[1]);
+    expect(store.selectors.record(second.id)).toBe(before.recent[0]);
   });
 
   it('keeps the toasts of records that did not change as the same objects', () => {
@@ -70,7 +68,7 @@ describe('the snapshot', () => {
     store.notify({ title: 'A' });
     store.notify({ title: 'B' });
     const before = store.getSnapshot().toasts.items;
-    store.begin({ title: 'C' });
+    store.mute('cloud');
     expect(store.getSnapshot().toasts.items).toBe(before);
   });
 
@@ -111,17 +109,18 @@ describe('who is told, and when (one snapshot per frame)', () => {
   it('builds one snapshot for what a frame brought, not one for each change', async () => {
     const { store, clock } = makeNotices();
     store.subscribe(() => undefined);
-    const op = store.begin({ title: 'Uploading', initiator: 'user', progress: { current: 0, total: 1000 } });
+    const notice = { title: 'Connection lost', key: 'connection' };
+    store.notify(notice);
     await clock.advance(frame);
     const before = store.stats().snapshots;
-    for (let tick = 1; tick <= 1000; tick += 1) {
-      op.progress({ current: tick });
+    for (let repeat = 0; repeat < 1000; repeat += 1) {
+      store.notify(notice);
     }
 
     await clock.advance(frame);
-    // The first tick of a frame is told at once; the rest are one trailing flush.
+    // The first change of a frame is told at once; the rest are one trailing flush.
     expect(store.stats().snapshots - before).toBeLessThanOrEqual(2);
-    expect(store.getSnapshot().active[0]?.progress?.fraction).toBe(1);
+    expect(store.getSnapshot().recent[0]?.count).toBe(1001);
   });
 
   it('tells nobody of a change that changed nothing', async () => {
@@ -251,68 +250,12 @@ describe('who is told, and when (one snapshot per frame)', () => {
       told += 1;
     });
     store.notify({ title: 'A' });
-    store.begin({ title: 'B', initiator: 'user', progress: { current: 0, total: 10 } });
+    store.notify({ title: 'B' });
     store.mute('cloud');
     store.remove('n1');
     store.dispose();
     expect(clock.pending()).toBe(0);
     await clock.advance(10 * 60_000);
     expect(told).toBe(1);
-  });
-});
-
-describe('what a screen reader is told of a bar changes at most once a second (S86)', () => {
-  it('takes the value of a tick into the bar at once and into the words once a second', async () => {
-    const { store, clock } = makeNotices();
-    const op = store.begin({ title: 'Uploading', progress: { current: 0, total: 100 } });
-    const words: string[] = [];
-    const note = (): void => {
-      const text = store.getSnapshot().active[0]?.progress?.a11y.text ?? '';
-      if (words.at(-1) !== text) {
-        words.push(text);
-      }
-    };
-
-    note();
-    for (let tick = 1; tick <= 900; tick += 1) {
-      op.progress({ current: Math.ceil(tick / 9) });
-      await clock.advance(1);
-      note();
-    }
-
-    expect(store.getSnapshot().active[0]?.progress?.fraction).toBe(1);
-    expect(words.length).toBeLessThanOrEqual(3);
-    await clock.advance(TIMING.a11y);
-    note();
-    expect(words.at(-1)).toBe('100 of 100');
-    expect(store.getSnapshot().active[0]?.progress?.a11y).toMatchObject({ now: 100, current: 100, total: 100 });
-  });
-
-  it('says a state at once: paused and queued are read when they happen, not up to a second later', () => {
-    const { store } = makeNotices();
-    const op = store.begin({ title: 'Uploading', progress: { current: 40, total: 100, unit: '%' } });
-    expect(store.getSnapshot().active[0]?.progress?.a11y.text).toBe('40%');
-    op.pause();
-    expect(store.getSnapshot().active[0]?.progress?.a11y.text).toBe('40%, paused');
-    op.resume();
-    expect(store.getSnapshot().active[0]?.progress?.a11y.text).toBe('40%');
-  });
-
-  it('keeps a bar that cannot be measured as "Working…", with no value', () => {
-    const { store } = makeNotices();
-    store.begin({ title: 'Refreshing', progress: 'indeterminate' });
-    expect(store.getSnapshot().active[0]?.progress).toMatchObject({ kind: 'indeterminate', fraction: null, a11y: { now: null, text: 'Working…' } });
-  });
-
-  it('makes the words of the status area the same sample as the bar\'s, so two surfaces of one sync never disagree (QA-SF-27)', async () => {
-    const { store, clock } = makeNotices();
-    const op = store.begin({ title: 'Syncing connections', progress: { current: 0, total: 12, unit: 'connections' } });
-    op.progress({ current: 2 });
-    const first = store.getSnapshot();
-    expect(first.activity.bar?.text).toBe(first.active[0]?.progress?.a11y.text);
-    await clock.advance(TIMING.a11y + 250);
-    const next = store.getSnapshot();
-    expect(next.activity.bar?.text).toBe('2 of 12 connections');
-    expect(next.activity.bar?.text).toBe(next.active[0]?.progress?.a11y.text);
   });
 });

@@ -1,14 +1,12 @@
 import { resolveActions, type ActionDecl } from './actions';
 import { present, type Phrase } from './copy';
 import { attention, isActive, unread, urgent, type Facts } from './policy';
-import { fractionOf } from './progress';
-import type { A11y, ActionCall, Availability, Cancellation, CommandRef, Field, FoldKind, Initiator, Kind, Origin, Progress, ProgressView, RecordView, Route, Severity, State, Target } from './types';
+import type { ActionCall, Availability, CommandRef, Field, FoldKind, Initiator, Kind, Origin, RecordView, Route, Severity, State, Target } from './types';
 
 // The record the store holds (mutable, private) and the view it makes of it (frozen, public). A view is made once for a change of the record and reused until it changes again: a record that did not
 // change is the same object in the next snapshot, so a view that renders it can skip it, and the work of a snapshot is bounded by what changed, never by what exists.
 
 export type Handlers = {
-  cancel: (() => unknown) | undefined;
   retry: (() => unknown) | undefined;
   /** The code of the producer's own actions, by id. */
   actions: Map<string, (call: ActionCall) => unknown>;
@@ -31,10 +29,8 @@ export type Rec = {
   /** The highest severity the producer asked for: an operation's severity never goes below it. */
   raised: Severity | undefined;
   severity: Severity;
-  progress: Progress | null;
   fields: readonly Field[];
   decls: readonly ActionDecl[];
-  cancellation: Cancellation;
   /** How it folds, and the key it is found by: the kind is only said once it has folded something (`count` above one). */
   foldKind: FoldKind;
   foldKey: string;
@@ -48,14 +44,9 @@ export type Rec = {
   read: boolean;
   toasted: boolean;
   toastDismissed: boolean;
-  /** Its outcome was over the source's budget: it keeps its place in the history and raises no toast. */
-  limited: boolean;
   inlineDismissed: boolean;
   /** Its plugin left: the code of its actions is gone. */
   dead: boolean;
-  /** What a screen reader was last told of the bar, and when. */
-  pub: A11y | undefined;
-  pubAt: number;
   view: RecordView | undefined;
   /** The view before something outside the record made it stale (a mute, the host's answers): kept so that a view that says the same is not a new object. */
   prior: RecordView | undefined;
@@ -105,23 +96,6 @@ function detailsOf(rec: Rec, limit: number): string {
   return text.length > limit ? text.slice(text.length - limit) : text;
 }
 
-function progressView(rec: Rec): ProgressView | undefined {
-  const progress = rec.progress;
-  if (progress === null || !isActive(rec.state) || rec.pub === undefined) {
-    return undefined;
-  }
-
-  const a11y = rec.pub;
-  if (progress.kind === 'indeterminate') {
-    return Object.freeze({ kind: 'indeterminate', fraction: null, a11y });
-  }
-
-  const fraction = fractionOf(progress) ?? 0;
-  return progress.kind === 'steps'
-    ? Object.freeze({ kind: 'steps', fraction, current: progress.current, total: progress.total, label: progress.label, steps: progress.steps, a11y })
-    : Object.freeze({ kind: 'determinate', fraction, current: progress.current, total: progress.total, unit: progress.unit, a11y });
-}
-
 /** The view of a record, made once for a change of it. */
 export function viewOf(rec: Rec, context: ViewContext, limit: number): RecordView {
   if (rec.view !== undefined) {
@@ -133,7 +107,7 @@ export function viewOf(rec: Rec, context: ViewContext, limit: number): RecordVie
   const actions = resolveActions({
     state: rec.state,
     kind: rec.kind,
-    cancellation: rec.cancellation,
+    cancellation: 'unsupported',
     target: rec.target,
     decls: rec.decls,
     handlers,
@@ -155,8 +129,8 @@ export function viewOf(rec: Rec, context: ViewContext, limit: number): RecordVie
     doneTitle: rec.doneTitle,
     detail: rec.detail,
     target: rec.target,
-    progress: rec.progress,
-    cancellation: rec.cancellation,
+    progress: null,
+    cancellation: 'unsupported',
     cancelLabel: rec.decls.find((decl) => decl.kind === 'cancel')?.label ?? '',
     attempt: rec.attempt,
     count: rec.count,
@@ -183,10 +157,10 @@ export function viewOf(rec: Rec, context: ViewContext, limit: number): RecordVie
     details: detailsOf(rec, limit),
     target: rec.target,
     produced: open?.route !== undefined && rec.target !== undefined ? Object.freeze({ label: rec.target.label, route: open.route }) : undefined,
-    progress: progressView(rec),
+    progress: undefined,
     fields: rec.fields,
     actions,
-    cancellation: rec.cancellation,
+    cancellation: 'unsupported',
     count: rec.count,
     fold: foldOf(rec),
     attempt: rec.attempt,

@@ -272,7 +272,7 @@ describe('the buttons of a toast', () => {
   it('paints a Retry as the one primary button, with the glyph that turns', async () => {
     const m = mount();
     act(() => {
-      m.f.store.begin({ title: 'Reconnecting data source', initiator: 'user', onRetry: () => undefined }).fail('Nothing answered.');
+      m.f.store.notify({ title: 'Reconnecting failed', severity: 'error', initiator: 'user', actions: [{ kind: 'retry', run: () => undefined }] });
     });
     await m.flush();
     const [toast] = toastsOf();

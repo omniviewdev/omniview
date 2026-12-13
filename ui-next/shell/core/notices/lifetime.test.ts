@@ -78,48 +78,15 @@ describe('how long a toast lives', () => {
 
   it('keeps the toast of a failure whose Retry is not enabled: a disabled Retry is not a decision, and a failure sticks without one', async () => {
     const { store, clock } = makeNotices();
-    store.begin({ title: 'Reconnecting', initiator: 'user', actions: [{ kind: 'retry' }] }).fail('Nothing answered.');
+    store.notify({ title: 'Reconnecting failed', severity: 'error', initiator: 'user', actions: [{ kind: 'retry' }], detail: 'Nothing answered.' });
     expect(store.getSnapshot().toasts.items.map((item) => item.sticky)).toEqual([true]);
     await clock.advance(10 * 60_000);
     expect(store.getSnapshot().toasts.items).toHaveLength(1);
   });
 
-  it('keeps the toast of work the user started until it ends, then closes it seven seconds after (S78: updated in place)', async () => {
-    const { store, clock } = makeNotices();
-    const op = store.begin({ title: 'Scaling orders-api', doneTitle: 'Scaled orders-api', initiator: 'user', progress: { current: 0, total: 10 } });
-    await clock.advance(5 * 60_000);
-    expect(store.getSnapshot().toasts.items.map((item) => [item.id, item.sticky])).toEqual([['n1', true]]);
-    op.succeed();
-    expect(store.getSnapshot().toasts.items.map((item) => [item.id, item.sticky])).toEqual([['n1', false]]);
-    await clock.advance(TIMING.toast + 1);
-    expect(store.getSnapshot().toasts.items).toEqual([]);
-  });
-
-  it('keeps the toast of a failure that has a Retry, and updates it in place when the work starts over', async () => {
-    const { store, clock } = makeNotices();
-    const op = store.begin({ title: 'Reconnecting data source', initiator: 'user', onRetry: () => undefined });
-    op.fail('Nothing answered.');
-    await clock.advance(5 * 60_000);
-    expect(store.getSnapshot().toasts.items.map((item) => item.sticky)).toEqual([true]);
-    const key = store.getSnapshot().toasts.items[0]?.key;
-    op.restart();
-    expect(store.getSnapshot().toasts.items[0]?.key).toBe(key);
-  });
-
-  it('puts a toast back for a failure the user dismissed when it fails again (S78: a failure must not vanish)', () => {
-    const { store } = makeNotices();
-    const op = store.begin({ title: 'Reconnecting data source', initiator: 'user', onRetry: () => undefined });
-    op.fail('Nothing answered.');
-    op.dismiss();
-    expect(store.getSnapshot().toasts.items).toEqual([]);
-    op.restart();
-    op.fail('Nothing answered.');
-    expect(ids(store.getSnapshot().toasts.items)).toEqual([op.id]);
-  });
-
   it('says an error of work the user started interrupts (role="alert"), and nothing else does (S86)', () => {
     const { store } = makeNotices();
-    store.begin({ title: 'Scaling', initiator: 'user' }).fail('No.');
+    store.notify({ title: 'Scaling failed', severity: 'error', initiator: 'user', detail: 'No.' });
     store.notify({ title: 'Info' });
     store.notify({ title: 'System error', severity: 'error' });
     expect(store.getSnapshot().toasts.items.map((item) => item.urgent)).toEqual([true, false, false]);
@@ -315,18 +282,16 @@ describe('the stack (S79)', () => {
     expect(store.dismissToasts()).toBe(0);
   });
 
-  it('keeps one toast for a record however it changes: its key is its id, so the view moves it and never makes it again (S108)', () => {
+  it('keeps the toast key when the notice folds another occurrence into the same record (S108)', () => {
     const { store } = makeNotices();
-    const op = store.begin({ title: 'Uploading', initiator: 'user', progress: { current: 0, total: 100 } });
+    const notice = store.notify({ title: 'Connection lost', group: 'connection' });
     const key = store.getSnapshot().toasts.items[0]?.key;
-    for (let tick = 1; tick <= 100; tick += 1) {
-      op.progress({ current: tick });
-    }
+    store.notify({ title: 'Connection still down', group: 'connection' });
 
     const { items } = store.getSnapshot().toasts;
     expect(items).toHaveLength(1);
     expect(items[0]?.key).toBe(key);
-    expect(items[0]?.record?.progress).toMatchObject({ current: 100 });
+    expect(items[0]?.record).toMatchObject({ id: notice.id, count: 2 });
   });
 
   it('drops the toast of a record that was removed or read', () => {
