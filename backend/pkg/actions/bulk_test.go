@@ -60,6 +60,11 @@ type bulkTestFixture struct {
 
 func newBulkTestFixture(t *testing.T, count int, stream bool, policy invocation.Authorizer) bulkTestFixture {
 	t.Helper()
+	return newBulkTestFixtureWithChanges(t, count, stream, policy, nil)
+}
+
+func newBulkTestFixtureWithChanges(t *testing.T, count int, stream bool, policy invocation.Authorizer, onChange func(hostactivity.Change)) bulkTestFixture {
+	t.Helper()
 	catalog := newRegistryFixture(t, 1, 1)
 	catalog.catalog.Stamp.Generation = WithProviderGeneration(catalog.catalog.Stamp.Generation, "test-generation")
 	descriptor := &catalog.list[0]
@@ -73,9 +78,12 @@ func newBulkTestFixture(t *testing.T, count int, stream bool, policy invocation.
 	changes := make(chan hostactivity.Change, 2*count+8)
 	activity, err := hostactivity.NewService(appstate.NewTestService(t).RootDir(), func(_ string, change hostactivity.Change) {
 		changes <- change
+		if onChange != nil {
+			onChange(change)
+		}
 	})
 	require.NoError(t, err)
-	hub.SetRecorder(NewRecorder(activity, nil))
+	hub.SetRecorder(NewRecorder(activity, nil, nil))
 	t.Cleanup(func() {
 		stopBulkTestHub(hub)
 		require.NoError(t, activity.Shutdown())
@@ -312,6 +320,8 @@ func TestBulkRechecksEachTargetsAuthority(t *testing.T) {
 		}
 		return nil
 	}))
+	history := newMutationHistoryProbe()
+	f.hub.SetRecorder(NewRecorder(f.activity, nil, history))
 	f.approve()
 	f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
 		revoked.Store(true)
@@ -322,6 +332,9 @@ func TestBulkRechecksEachTargetsAuthority(t *testing.T) {
 	parent = f.terminal(t, parent)
 	require.Equal(t, string(sdkaction.OutcomeFailed), parent.Task.State)
 	require.Equal(t, map[string]string{"deployment-0": "succeeded", "deployment-1": "denied", "deployment-2": "succeeded"}, f.childStates(parent.ID))
+	history.requireChildren(t, parent.ID, f.input.Requests[0].Action, map[string]sdkaction.Outcome{
+		"deployment-0": sdkaction.OutcomeSucceeded, "deployment-1": sdkaction.OutcomeDenied, "deployment-2": sdkaction.OutcomeSucceeded,
+	})
 }
 
 func TestBulkRechecksWholeSetBeforeCommit(t *testing.T) {
@@ -377,6 +390,8 @@ func TestBulkDoesNotDispatchChangedDescriptorAfterApproval(t *testing.T) {
 
 func TestBulkDeclineLeavesNoStartedChildren(t *testing.T) {
 	f := newBulkTestFixture(t, 3, false, nil)
+	history := newMutationHistoryProbe()
+	f.hub.SetRecorder(NewRecorder(f.activity, nil, history))
 	f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) { return false, nil })))
 	parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
 	requirePipelineCode(t, err, "FORBIDDEN")
@@ -384,6 +399,9 @@ func TestBulkDeclineLeavesNoStartedChildren(t *testing.T) {
 	require.Contains(t, parent.Presentation.Message, "3 skipped")
 	require.Equal(t, map[string]string{"deployment-0": "cancelled", "deployment-1": "cancelled", "deployment-2": "cancelled"}, f.childStates(parent.ID))
 	require.ElementsMatch(t, []string{"deployment-0", "deployment-1", "deployment-2"}, f.skippedChildren(parent.ID))
+	history.requireChildren(t, parent.ID, f.input.Requests[0].Action, map[string]sdkaction.Outcome{
+		"deployment-0": runOutcomeSkipped, "deployment-1": runOutcomeSkipped, "deployment-2": runOutcomeSkipped,
+	})
 }
 
 func TestBulkConfirmationAndActivityKeepUsableTitle(t *testing.T) {

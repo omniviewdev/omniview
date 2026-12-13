@@ -1,0 +1,251 @@
+package actions
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"sync"
+	"time"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// RunHistory optionally binds an admitted action to history before dispatch.
+// BindActionRun is synchronous; nil means the run is outside recorded history.
+type RunHistory interface {
+	BindActionRun(context.Context, RunStart) RunObserver
+}
+
+// RunObserver receives borrowed, validated frames before the first terminal
+// outcome. Neither callback runs under the recording mutex.
+//
+// An observer that closes unfinished runs on shutdown can also implement
+// ReserveFinish. The method must preserve the first outcome without waiting on
+// storage. It can be called more than once with the same outcome.
+//
+// BindResultReference optionally accepts a validated Delete reply before
+// terminal observation. It can only supply the missing UID of the exact target.
+type RunObserver interface {
+	Affected(*sdkaction.AffectedFrame)
+	Finish(outcome sdkaction.Outcome)
+}
+
+type runFinishReserver interface {
+	ReserveFinish(sdkaction.Outcome)
+}
+
+type runResultReferenceBinder interface {
+	BindResultReference(resourcev2.ResourceReference)
+}
+
+// BindDeleteResultReference forwards only the reference of a successful native
+// Delete after the host validates its exact address against the admitted request.
+func BindDeleteResultReference(ctx context.Context, consent *DeleteConsent, reference resourcev2.ResourceReference) {
+	var recording Recording
+	if consent != nil {
+		recording = consent.recording
+	} else {
+		recording = agentRecording(ctx)
+	}
+	if recorder, ok := recording.(interface {
+		bindResultReference(resourcev2.ResourceReference)
+	}); ok {
+		recorder.bindResultReference(reference)
+	}
+}
+
+func (r *ownedRecording) bindResultReference(reference resourcev2.ResourceReference) {
+	r.mu.Lock()
+	binder, active := r.observer.(runResultReferenceBinder)
+	r.mu.Unlock()
+	if active {
+		binder.BindResultReference(reference)
+	}
+}
+
+// RunStart identifies one activity attempt and its exact admitted target.
+// Request carries routing and descriptor evidence, not argument values.
+type RunStart struct {
+	RunID            string
+	PluginID         string
+	ActorKind        string
+	SessionLabel     string
+	RetryOf          string
+	ParentID         string
+	DescriptorDigest string
+	ParamsHash       string
+	Started          time.Time
+	Request          resourcev2.ActionRequest
+	// RevokedOutcome reports a known terminal outcome after shutdown revokes
+	// a pre-dispatch gate, or "" if dispatch may have committed. It never
+	// blocks and retains neither caller context nor request input.
+	RevokedOutcome func() sdkaction.Outcome
+}
+
+const (
+	runActorPerson = "person"
+	runActorAgent  = "agent"
+
+	runOutcomeSkipped sdkaction.Outcome = "skipped" // Host-only: no dispatch was attempted.
+)
+
+type finishedRun struct {
+	observer RunObserver
+	outcome  sdkaction.Outcome
+}
+
+func (r finishedRun) publish() {
+	if r.observer != nil {
+		r.observer.Finish(r.outcome)
+	}
+}
+
+type keyedRunHistory struct {
+	RunHistory
+	params func() *runParamsHasher
+}
+
+// WithRunParamsKey wraps a sink so recorders can share one ephemeral key.
+// Create one wrapper for the process and pass it to both recorders.
+func WithRunParamsKey(history RunHistory) RunHistory {
+	if history == nil {
+		return nil
+	}
+	return keyRunHistory(history)
+}
+
+func keyRunHistory(history RunHistory) *keyedRunHistory {
+	switch keyed := history.(type) {
+	case nil:
+		return nil
+	case *keyedRunHistory:
+		return keyed
+	default:
+		return &keyedRunHistory{RunHistory: history, params: sync.OnceValue(newRunParamsHasher)}
+	}
+}
+
+// SHA-256 of "omniview/native/action/v1:@host/delete", independent of catalog pins.
+const deleteRunDigest = "c2f92e7e549aec1ff5b1ab6378a3cee0748eb37dd37095a710abbea8440c482a"
+
+func (h *keyedRunHistory) digests(request *resourcev2.ActionRequest, pin *sdkactivity.ActionPin) (string, string) {
+	descriptor := request.ExpectedDescriptor
+	if descriptor == nil && request.Action == DeleteActionID {
+		return deleteRunDigest, h.params().empty
+	}
+	if descriptor == nil || (descriptor.Effect != sdkaction.EffectWrite && descriptor.Effect != sdkaction.EffectDestructive) {
+		return "", ""
+	}
+
+	var digest string
+	if pin != nil {
+		digest = pin.Digest
+	} else {
+		var err error
+		digest, err = sdkaction.DescriptorDigest(*descriptor)
+		if err != nil {
+			return "", ""
+		}
+	}
+	return digest, h.params().paramsHash(descriptor.ParamsSchema, request.Input)
+}
+
+func (h *keyedRunHistory) bind(ctx context.Context, activity sdkactivity.Record, start RunStart) RunObserver {
+	if start.DescriptorDigest == "" {
+		start.DescriptorDigest, start.ParamsHash = h.digests(&start.Request, activity.Action)
+		if start.DescriptorDigest == "" {
+			return nil
+		}
+	}
+	start.RunID, start.ParentID = activity.ID, activity.ParentID
+	start.Started, _ = time.Parse(time.RFC3339Nano, activity.CreatedAt)
+	var noInput resourcev2.Value
+	start.Request.Input = noInput
+	start.RevokedOutcome = revokedRunOutcome(ctx, start.RunID)
+	return h.BindActionRun(ctx, start)
+}
+
+type runParamsHasher struct {
+	key   [sha256.Size]byte
+	empty string
+}
+
+func newRunParamsHasher() *runParamsHasher {
+	h := new(runParamsHasher)
+	// crypto/rand.Read fills the key or terminates the process.
+	_, _ = rand.Read(h.key[:])
+	h.empty = h.hash([]byte("{}"))
+	return h
+}
+
+func (h *runParamsHasher) paramsHash(schema *sdkaction.Schema, input resourcev2.Value) string {
+	// The SDK has already admitted the input against this exact descriptor.
+	if schema == nil || schema.AdditionalProperties == nil || *schema.AdditionalProperties || input.Kind != "map" {
+		return h.empty
+	}
+	selected := auditedRunValues(schema.Properties, input.Map)
+	if len(selected) == 0 {
+		return h.empty
+	}
+	// Go orders map keys, and the SDK preserves exact tagged numbers.
+	canonical, err := json.Marshal(selected)
+	if err != nil {
+		return h.empty
+	}
+	return h.hash(canonical)
+}
+
+// A schema type is not a privacy declaration. Only these known operational
+// controls qualify. Leave every other name, string, and container out.
+func auditedRunValues(schema map[string]sdkaction.SchemaProperty, input map[string]resourcev2.Value) map[string]resourcev2.Value {
+	fields := [...]struct {
+		name    string
+		numeric bool
+	}{
+		{"count", true},
+		{"deleteEmptyDirData", false},
+		{"dryRun", false},
+		{"force", false},
+		{"gracePeriodSeconds", true},
+		{"ignoreDaemonSets", false},
+		{"replicas", true},
+		{"reuse_values", false},
+		{"revision", true},
+		{"timeoutSeconds", true},
+	}
+	var selected map[string]resourcev2.Value
+	for _, field := range fields {
+		value := input[field.name]
+		if !auditedRunScalar(field.numeric, schema[field.name].Type, value.Kind) {
+			continue
+		}
+		if selected == nil {
+			selected = make(map[string]resourcev2.Value)
+		}
+		selected[field.name] = value
+	}
+	return selected
+}
+
+func auditedRunScalar(numeric bool, declared sdkaction.SchemaType, kind string) bool {
+	if !numeric {
+		const valueBool = "bool"
+		return declared == sdkaction.SchemaBoolean && kind == valueBool
+	}
+	if declared != sdkaction.SchemaInteger && declared != sdkaction.SchemaNumber {
+		return false
+	}
+	return kind == "int64" || kind == "uint64" || kind == "double"
+}
+
+func (h *runParamsHasher) hash(canonical []byte) string {
+	mac := hmac.New(sha256.New, h.key[:])
+	_, _ = mac.Write(canonical)
+	var sum [sha256.Size]byte
+	return hex.EncodeToString(mac.Sum(sum[:0]))
+}

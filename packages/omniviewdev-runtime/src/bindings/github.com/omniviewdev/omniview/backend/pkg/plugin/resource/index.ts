@@ -30,6 +30,8 @@ export {
     FiniteQueryResult,
     FiniteQueryRow,
     FiniteQuerySource,
+    GraphActionRun,
+    GraphActionRunsResult,
     GraphHistoryCatalogRequest,
     GraphHistoryChangedPayload,
     GraphHistoryChanges,

@@ -729,10 +729,15 @@ func main() {
 	// cannot say whether a version ever held details, so only this can.
 	graphDetails := resource.NewGraphHistoryDetailsRecord(stateDir.RootDir(), log.Named("graph-history"))
 	graphIngest := resource.NewGraphIngest(resourceController, graphHistoryBackend, graphHistorySettings, log.Named("graph-history"), graphDetails)
+	var actionHistory actions.RunHistory
+	if graphHistoryErr == nil && graphhistory.InBuild() {
+		actionHistory = actions.WithRunParamsKey(graphIngest)
+	}
 	// The history's files are in the state root, so the disk that holds the root is the one a compaction needs room on. References are
 	// checked against the binding of their route, which asks the plugin for its catalog once and not for each resource of a read.
 	graphHistory := resource.NewGraphHistoryService(graphIngest.ValidateReference, resourceUIRealm, resourceBoundary, graphHistoryBackend,
 		graphHistorySettings, graphIngest, resource.NewGraphHistoryActivity(activityService), log.Named("graph-history"),
+		resource.WithAuthenticatedActionHistory(authenticatedWindows),
 		resource.WithDiskSpace(func() (uint64, error) { return diskspace.Available(stateDir.Root()) }))
 
 	settingsController := settings.NewController(log, settingsStore)
@@ -825,7 +830,7 @@ func main() {
 	// The credential store opens with the key custody of this instance, and an uninstall erases the plugin's records
 	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
 	wireCredentialStore(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)
-	plugin.ConfigureActivities(pluginManager, resourceController, activityService)
+	plugin.ConfigureActivities(pluginManager, resourceController, activityService, actionHistory)
 	telemetry.RegisterPluginProcessSource(func() []telemetry.PluginProcess {
 		var processes []telemetry.PluginProcess
 		for _, info := range pluginManager.GetPluginProcesses() {
@@ -1016,7 +1021,7 @@ func main() {
 		Graph:               relayGraph,
 		Facts:               visualEngine,
 		Broker:              broker,
-		Recorder:            actions.NewAgentRecorder(activityService),
+		Recorder:            actions.NewAgentRecorder(activityService, actionHistory),
 		HostTools:           []mcprelay.HostTools{devTools.MCPTools()},
 		// A plugin's name as a person reads it, from the manager's records alone (GetPlugin also reads the disk).
 		Names: func(pluginID string) string {
@@ -1049,6 +1054,9 @@ func main() {
 		// 1. Controllers — need ctx before plugin loading
 		application.NewService(actions.NewService(resourceController, authenticatedWindows, pluginManager)),
 		application.NewService(&activity.FrontendService{Service: activityService, Realm: resourceUIRealm}),
+		// Wails shuts services down in reverse order. The relay and resource
+		// controller settle action observations before graph history closes.
+		application.NewService(graphHistory),
 		application.NewService(&resource.ServiceWrapper{
 			Ctrl:            resourceController,
 			Realm:           resourceUIRealm,
@@ -1058,7 +1066,6 @@ func main() {
 		application.NewService(inventoryBinding),
 		application.NewService(extensionReads),
 		application.NewService(graphService),
-		application.NewService(graphHistory),
 		application.NewService(resourceVisuals),
 		application.NewService(&exec.ServiceWrapper{Ctrl: execController, Realm: resourceUIRealm}),
 		application.NewService(&networker.ServiceWrapper{Ctrl: networkerController, Realm: resourceUIRealm}),

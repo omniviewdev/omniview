@@ -1,5 +1,5 @@
 import type { ResourceReference, ScopeEntry } from '../resource/v2/domain';
-import type { GraphHistoryChanges, GraphHistoryCoverageResult, GraphHistoryInstant, GraphHistoryMatches, GraphHistoryNeighbourhood, GraphHistoryReason, GraphHistoryRecording, GraphHistoryUnit, GraphHistoryVersions } from '../resource/v2/graph-history';
+import type { GraphActionRunsResult, GraphHistoryChanges, GraphHistoryCoverageResult, GraphHistoryInstant, GraphHistoryMatches, GraphHistoryNeighbourhood, GraphHistoryReason, GraphHistoryRecording, GraphHistoryUnit, GraphHistoryVersions } from '../resource/v2/graph-history';
 
 // What a plugin's pages are given to read how the resources of one of its connections, and the relationships between them, changed over time: the types of the history handle (`ContextV1.history`, `ui-next/plugins/contract/v1.ts`). The
 // handle is the host's, made for ONE plugin and ONE of its connections, and it is the only way a plugin reaches the history: no request has a member that names a plugin or a connection, so a read is about the plugin's own connection and no
@@ -98,6 +98,8 @@ export type HistoryHostV1 = {
   readonly info: (options?: HistoryReadOptionsV1) => Promise<HistoryInfoV1>;
   /** The versions of one resource, newest first. */
   readonly versions: (request: HistoryVersionsRequestV1, options?: HistoryReadOptionsV1) => Promise<GraphHistoryVersions>;
+  /** Terminal action runs for the exact `reference.incarnation`, newest first, at most 200 per page. Older hosts may omit this read. */
+  readonly actionRuns?: (request: HistoryVersionsRequestV1, options?: HistoryReadOptionsV1) => Promise<GraphActionRunsResult>;
   /** The resources around one resource, and the relationships between them, as of an instant. */
   readonly neighbourhood: (request: HistoryNeighbourhoodRequestV1, options?: HistoryReadOptionsV1) => Promise<GraphHistoryNeighbourhood>;
   /** What changed among one resource and its neighbours in a window. */
@@ -125,7 +127,7 @@ export type HistoryHostV1 = {
 
 /** What changed of the history of the connection a handle is for: what a page that shows it reads again. */
 export type HistoryChangeV1 = {
-  /** What a read of the history of the connection returns changed: `versions`, `neighbourhood`, `changes`, `coverage` and `find` may now answer otherwise. Never set before the page listened. */
+  /** What a read of the history of the connection returns changed: `versions`, `actionRuns`, `neighbourhood`, `changes`, `coverage` and `find` may now answer otherwise. Never set before the page listened. */
   readonly data: boolean;
   /** What `info` says changed: the connection connected or stopped, recording went on or off, a kind began to record or was interrupted, the history was cleared, or the person chose another promptness. */
   readonly recording: boolean;

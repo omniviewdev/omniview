@@ -15,7 +15,7 @@ const (
 	// never converted. TestFloorMatchesTheControllerPin fails when the
 	// controller's own pin moves, so raising the floor is always a deliberate edit
 	// of this constant.
-	FloorVersion = "v0.39.0"
+	FloorVersion = "v0.40.0"
 
 	// minimumFloor is the lowest value FloorVersion may ever take: the first
 	// release with reviewed state-root isolation behavior. A drifting pin can
@@ -171,6 +171,11 @@ var reviewedReleases = []Published{
 	{
 		Module: Module, Version: "v0.39.0",
 		ModuleSum: "h1:Z0bTSGGAiP/CJzGp5J0LK/eC71yw0x1GC3G3mqp75zk=",
+		GoModSum:  "h1:xm0jNHmldR4YXBviM9NU8yJpSUtImkehHH7DU+9tn10=",
+	},
+	{
+		Module: Module, Version: "v0.40.0",
+		ModuleSum: "h1:J/ZRV55ZxEeaeX01pmDjGaqjVtqL4dwZSO5T4OiS1QY=",
 		GoModSum:  "h1:xm0jNHmldR4YXBviM9NU8yJpSUtImkehHH7DU+9tn10=",
 	},
 }

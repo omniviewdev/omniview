@@ -85,6 +85,36 @@ func requireAgentActivity(t *testing.T, h *harness, outcome sdkaction.Outcome) a
 	return record
 }
 
+type relayRunHistoryProbe struct {
+	bound     chan actions.RunStart
+	finished  chan relayRunTerminal
+	reference *resourcev2.ResourceReference
+}
+
+type relayRunTerminal struct {
+	outcome   sdkaction.Outcome
+	reference *resourcev2.ResourceReference
+}
+
+func newRelayRunHistoryProbe() *relayRunHistoryProbe {
+	return &relayRunHistoryProbe{bound: make(chan actions.RunStart, 4), finished: make(chan relayRunTerminal, 4), reference: nil}
+}
+
+func (h *relayRunHistoryProbe) BindActionRun(_ context.Context, start actions.RunStart) actions.RunObserver {
+	h.bound <- start
+	return h
+}
+
+func (*relayRunHistoryProbe) Affected(*sdkaction.AffectedFrame) {}
+
+func (h *relayRunHistoryProbe) BindResultReference(reference resourcev2.ResourceReference) {
+	h.reference = &reference
+}
+
+func (h *relayRunHistoryProbe) Finish(outcome sdkaction.Outcome) {
+	h.finished <- relayRunTerminal{outcome: outcome, reference: h.reference}
+}
+
 func TestGroupedActionConsentRecordsOneOperationAndAuditsDenial(t *testing.T) {
 	for _, tc := range []struct {
 		name, stage string
@@ -100,7 +130,8 @@ func TestGroupedActionConsentRecordsOneOperationAndAuditsDenial(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			descriptor := groupChangeDescriptor()
-			h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{descriptor}})
+			history := newRelayRunHistoryProbe()
+			h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{descriptor}}, history)
 			provider.catalogMu.Lock()
 			provider.actionErr = tc.nativeErr
 			provider.catalogMu.Unlock()
@@ -110,12 +141,23 @@ func TestGroupedActionConsentRecordsOneOperationAndAuditsDenial(t *testing.T) {
 			done := asyncRelayTool(t.Context(), session, groupChangeCall())
 			group := h.presenter.next(t)
 			require.Empty(t, h.activity.Snapshot().Records, "effect is unknown until exact resolution")
+			require.Empty(t, history.bound)
 			require.Zero(t, provider.starts.Load())
 			group.decide <- tc.stage != "group"
 			if tc.stage != "group" {
 				exact := h.presenter.next(t)
 				requireExactConsent(t, group, exact, descriptor)
 				require.Len(t, h.activity.Snapshot().Records, 1, "record the admitted change before the exact prompt")
+				start := receiveRelay(t, history.bound)
+				require.Equal(t, h.activity.Snapshot().Records[0].ID, start.RunID)
+				require.Equal(t, "agent", start.ActorKind)
+				require.Equal(t, exact.request.SessionID[:8], start.SessionLabel)
+				require.Equal(t, exact.request.DescriptorDigest, start.DescriptorDigest)
+				require.Equal(t, descriptor.ID, start.Request.Action)
+				require.Empty(t, start.Request.Reference, "a type action never invents an instance")
+				require.NotNil(t, start.Request.TypeTarget)
+				require.Equal(t, "opaque/items", start.Request.TypeTarget.Type)
+				require.Empty(t, start.Request.Input)
 				require.Zero(t, provider.completedActions(), "the group decision cannot dispatch the exact action")
 				exact.decide <- tc.stage != "exact"
 			}
@@ -124,6 +166,11 @@ func TestGroupedActionConsentRecordsOneOperationAndAuditsDenial(t *testing.T) {
 			require.Equal(t, tc.outcome != sdkaction.OutcomeSucceeded, reply.result.IsError)
 			require.Equal(t, tc.calls, provider.completedActions())
 			record := requireAgentActivity(t, h, tc.outcome)
+			if tc.stage != "group" {
+				require.Equal(t, tc.outcome, receiveRelay(t, history.finished).outcome)
+			}
+			require.Empty(t, history.bound)
+			require.Empty(t, history.finished, "an unresolved group has no history; a resolved action ends once")
 			require.Equal(t, "alpha", record.Source.PluginID)
 			require.Equal(t, "route-a", record.Source.ConnectionID)
 			require.NotNil(t, record.Actor)
@@ -142,6 +189,30 @@ func TestGroupedActionConsentRecordsOneOperationAndAuditsDenial(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGroupedReadActionStaysQuietThroughExactConsent(t *testing.T) {
+	descriptor := groupChangeDescriptor()
+	descriptor.Effect = sdkaction.EffectRead
+	history := newRelayRunHistoryProbe()
+	h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{descriptor}}, history)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+	session := h.connect(t, nil)
+	done := asyncRelayTool(t.Context(), session, groupChangeCall())
+	exact := h.presenter.next(t)
+	require.Equal(t, "exact", exact.request.Stage)
+	require.Equal(t, string(sdkaction.EffectRead), exact.request.Effect)
+	require.Empty(t, h.activity.Snapshot().Records)
+	require.Empty(t, history.bound)
+	exact.decide <- true
+
+	reply := receiveRelay(t, done)
+	require.NoError(t, reply.err)
+	require.False(t, reply.result.IsError)
+	require.Equal(t, 1, provider.completedActions())
+	require.Empty(t, h.activity.Snapshot().Records)
+	require.Empty(t, history.bound)
+	require.Empty(t, history.finished)
 }
 
 func requireExactConsent(t *testing.T, group, exact shownConsent, descriptor sdkaction.Descriptor) {
@@ -166,7 +237,7 @@ func requireExactConsent(t *testing.T, group, exact shownConsent, descriptor sdk
 
 func TestExactConsentCannotOutliveProviderGeneration(t *testing.T) {
 	descriptor := groupChangeDescriptor()
-	h, provider, stop := newNativeRelayHarness(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{descriptor}})
+	h, provider, stop := newNativeRelayHarness(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{descriptor}}, nil)
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
 	session := h.connect(t, nil)
 	done := asyncRelayTool(t.Context(), session, groupChangeCall())
@@ -185,7 +256,7 @@ func TestExactConsentCannotOutliveProviderGeneration(t *testing.T) {
 
 func TestExactConsentCannotAuthorizeChangedCatalog(t *testing.T) {
 	descriptor := groupChangeDescriptor()
-	h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{descriptor}})
+	h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{descriptor}}, nil)
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
 	session := h.connect(t, nil)
 	done := asyncRelayTool(t.Context(), session, groupChangeCall())
@@ -233,7 +304,7 @@ func TestCustomToolRevokedBeforeNativeAdmissionIsCancelled(t *testing.T) {
 	activity := newRelayActivity(t)
 	relay := New(Options{
 		Log: logging.NewNop(), Store: &memoryStore{}, Tools: ctrl, Authority: authority, Version: "test",
-		Broker: actions.NewBroker(withSettingsApproval(presenter)), Recorder: actions.NewAgentRecorder(activity),
+		Broker: actions.NewBroker(withSettingsApproval(presenter)), Recorder: actions.NewAgentRecorder(activity, nil),
 	})
 	relay.listenAddr = "127.0.0.1:0"
 	service, settingsCtx := testSettingsService(t, relay)
@@ -343,6 +414,44 @@ func (s *mutationReplyService) Mutate(_ context.Context, _ string, req resourcev
 	return resourcev2.Record{}, s.err
 }
 
+func TestGroupedDeleteBindsValidatedReplyIncarnation(t *testing.T) {
+	const group = "alpha_resource_write"
+	uid := "native-deleted-incarnation"
+	history := newRelayRunHistoryProbe()
+	h, _, _ := newNativeRelayHarness(t, &generatedNativeSource{mutationIncarnation: &uid}, history)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, group, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+	route := resourcev2.AccessRoute{Connection: "route-a"}
+	host := invocation.HostContext(t.Context())
+	_, err := h.relay.connections.StartConnection(host, "alpha", route.Connection)
+	require.NoError(t, err)
+	tools, err := BuildResourceCatalog(host, h.relay.connections, []ResourceRoute{{PluginID: "alpha", PluginName: "Alpha", Route: route}})
+	require.NoError(t, err)
+	mutation := findGenerated(t, tools, route.Connection, opResourceMutate)
+	session := h.connect(t, nil)
+	done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: group, Arguments: map[string]any{
+		"connection_id": route.Connection, "operation": "delete", "resource_type": mutation.Resource.Type,
+		"arguments": map[string]any{
+			"reference": laneReference(mutation, mutation.Resource.Type),
+			"input":     resourcev2.Value{Kind: "null"},
+		},
+	}})
+	shown := h.presenter.nextForCall(t.Context(), t, done)
+	start := receiveRelay(t, history.bound)
+	require.Nil(t, start.Request.Reference.Incarnation)
+	require.Equal(t, actions.DeleteActionID, start.Request.Action)
+	shown.decide <- true
+
+	reply := receiveRelay(t, done)
+	require.NoError(t, reply.err)
+	require.False(t, reply.result.IsError)
+	finished := receiveRelay(t, history.finished)
+	require.Equal(t, sdkaction.OutcomeSucceeded, finished.outcome)
+	require.NotNil(t, finished.reference)
+	require.Equal(t, start.Request.Reference.Address, finished.reference.Address)
+	require.Equal(t, &uid, finished.reference.Incarnation)
+	require.Equal(t, start.RunID, requireAgentActivity(t, h, sdkaction.OutcomeSucceeded).ID)
+}
+
 func TestMutationUsesNativeDispatchAndReplyEvidence(t *testing.T) {
 	reset := resourcev2.NewError("RESET_REQUIRED", agentTestInput)
 	beforeReset := apperror.ForResource(reset, "test")
@@ -354,8 +463,10 @@ func TestMutationUsesNativeDispatchAndReplyEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		err     error
+		deny    bool
 		outcome sdkaction.Outcome
 	}{
+		{name: "exact denial on the existing group record", deny: true, outcome: sdkaction.OutcomeDenied},
 		{name: "reset before dispatch", err: beforeReset, outcome: sdkaction.OutcomeFailed},
 		{name: "timeout before dispatch", err: beforeTimeout, outcome: sdkaction.OutcomeFailed},
 		{name: "denial before dispatch", err: beforeDenial, outcome: sdkaction.OutcomeDenied},
@@ -363,6 +474,8 @@ func TestMutationUsesNativeDispatchAndReplyEvidence(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
+			history := newRelayRunHistoryProbe()
+			h.relay.recorder = actions.NewAgentRecorder(h.activity, history)
 			controller, _ := generatedController(t)
 			service := &mutationReplyService{laneService: newLaneService(t, controller), err: tc.err, requests: make(chan resourcev2.MutationRequest, 1)}
 			h.relay.connections = &laneHTTPConnections{
@@ -375,26 +488,43 @@ func TestMutationUsesNativeDispatchAndReplyEvidence(t *testing.T) {
 			const group = "fixture_resource_write"
 			require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, group, ToolOverride{Enabled: new(true), Confirm: new(false)}))
 			mutation := findGenerated(t, laneTools(t, service, ResourceReaders{}), "route-a", opResourceMutate)
+			reference := laneReference(mutation, mutation.Resource.Type)
+			reference["incarnation"] = "uid-item"
 			session := h.connect(t, nil)
 			events := captureRelayAudit(h.relay)
 			done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: group, Arguments: map[string]any{
 				"connection_id": "route-a", "operation": "delete", "resource_type": mutation.Resource.Type,
 				"arguments": map[string]any{
-					"reference": laneReference(mutation, mutation.Resource.Type),
+					"reference": reference,
 					"input":     resourcev2.Value{Kind: "null"},
 				},
 			}})
 			shown := h.presenter.nextForCall(t.Context(), t, done)
 			require.Equal(t, "delete", shown.request.Target.Action)
-			shown.decide <- true
+			require.Equal(t, string(sdkaction.EffectDestructive), shown.request.Effect)
+			start := receiveRelay(t, history.bound)
+			require.Equal(t, actions.DeleteActionID, start.Request.Action)
+			require.Equal(t, "item", start.Request.Reference.Address.ID)
+			require.NotNil(t, start.Request.Reference.Incarnation)
+			require.Equal(t, "uid-item", *start.Request.Reference.Incarnation)
+			require.Len(t, start.DescriptorDigest, 64)
+			require.Empty(t, service.requests)
+			shown.decide <- !tc.deny
 
 			reply := receiveRelay(t, done)
 			text, failed := toolText(t, reply.result, reply.err)
 			require.True(t, failed)
 			require.NotContains(t, text, agentTestInput)
-			received := receiveRelay(t, service.requests)
-			require.Equal(t, "item", received.Reference.Address.ID)
-			requireAgentActivity(t, h, tc.outcome)
+			if !tc.deny {
+				received := receiveRelay(t, service.requests)
+				require.Equal(t, start.Request.Reference, received.Reference)
+			}
+			require.Empty(t, service.requests, "do not dispatch a denied request or replay a lost one")
+			record := requireAgentActivity(t, h, tc.outcome)
+			require.Equal(t, record.ID, start.RunID)
+			require.Equal(t, tc.outcome, receiveRelay(t, history.finished).outcome)
+			require.Empty(t, history.bound)
+			require.Empty(t, history.finished)
 			outcomes := auditOutcomes(t, events, shown.request.InvocationID, shown.request.SessionID)
 			require.NotEmpty(t, outcomes)
 			require.Equal(t, string(tc.outcome), outcomes[len(outcomes)-1])

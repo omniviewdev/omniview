@@ -1,4 +1,6 @@
 import type {
+  GraphActionRun,
+  GraphActionRunsResult,
   GraphHistoryCatalog,
   GraphHistoryCatalogRequest,
   GraphHistoryChanges,
@@ -133,6 +135,20 @@ export const version = (from: string, to = '', overrides: Partial<GraphHistoryVe
 
 export const versions = (list: readonly GraphHistoryVersion[]): GraphHistoryVersions => ({ versions: list, next: '', coverage: COMPLETE, truncation: { truncated: false, causes: [] } });
 
+export const actionRun = (actionID: string, overrides: Partial<GraphActionRun> = {}): GraphActionRun => ({
+  runID: `run-${actionID}`,
+  actionID,
+  actorKind: 'person',
+  sessionLabel: '',
+  started: '1700000000000000',
+  finished: '1700000002000000',
+  outcome: 'succeeded',
+  role: 'target',
+  disposition: '',
+  incomplete: false,
+  ...overrides,
+});
+
 /** A read that the history's bound on its work ended: it names `scan`, besides what cut it already. */
 export const scanned = <Read extends { readonly truncation: GraphHistoryTruncation }>(read: Read): Read => ({ ...read, truncation: { truncated: true, causes: [...read.truncation.causes, 'scan'] } });
 
@@ -197,6 +213,7 @@ export type FakeHistoryCalls = {
   readonly changes: Array<Call<GraphHistoryChangesRequest, GraphHistoryChanges>>;
   readonly coverage: Array<Call<GraphHistoryCoverageRequest, GraphHistoryCoverageResult>>;
   readonly history: Array<Call<GraphHistoryRequest, GraphHistoryVersions>>;
+  readonly actionRuns: Array<Call<GraphHistoryRequest, GraphActionRunsResult>>;
   readonly find: Array<Call<GraphHistoryFindRequest, GraphHistoryMatches>>;
   /** The statements a person ran. */
   readonly statement: Array<Call<GraphHistoryStatementRequest, GraphHistoryStatementResult>>;
@@ -216,7 +233,7 @@ export type FakeHistory = {
 
 /** The host's graph history, answering nothing until the test says: each call is kept, in order, with what it asked. */
 export function fakeHistory(): FakeHistory {
-  const calls: FakeHistoryCalls = { info: [], neighbourhood: [], changes: [], coverage: [], history: [], find: [], statement: [], joins: [], carriers: [], catalog: [] };
+  const calls: FakeHistoryCalls = { info: [], neighbourhood: [], changes: [], coverage: [], history: [], actionRuns: [], find: [], statement: [], joins: [], carriers: [], catalog: [] };
   const make = <Request, Answer>(list: Array<Call<Request, Answer>>) => (request: Request): Cancellable<Answer> => {
     const call = Object.assign(deferred<Answer>(), { request });
     list.push(call);
@@ -244,6 +261,7 @@ export function fakeHistory(): FakeHistory {
     changes: make(calls.changes),
     coverage: make(calls.coverage),
     history: make(calls.history),
+    actionRuns: make(calls.actionRuns),
     find: make(calls.find),
     statement: (request) => (request.text === JOINS_STATEMENT ? joins(request) : request.text === CARRIERS_STATEMENT ? carriers(request) : runs(request)),
     catalog: make(calls.catalog),

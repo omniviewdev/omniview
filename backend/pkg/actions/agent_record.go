@@ -2,19 +2,22 @@ package actions
 
 import (
 	"context"
+	"strings"
 
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // AgentRecorder persists admitted relay operations before consent or dispatch.
 type AgentRecorder struct {
 	service *hostactivity.Service
+	history *keyedRunHistory
 }
 
-func NewAgentRecorder(service *hostactivity.Service) *AgentRecorder {
-	return &AgentRecorder{service: service}
+func NewAgentRecorder(service *hostactivity.Service, history RunHistory) *AgentRecorder {
+	return &AgentRecorder{service: service, history: keyRunHistory(history)}
 }
 
 type agentRecordingKey struct{}
@@ -52,10 +55,15 @@ func (r *AgentRecorder) Begin(ctx context.Context, req Confirmation) (context.Co
 	if err != nil {
 		return ctx, nil, err
 	}
+	var label string
+	if r.history != nil {
+		// BeginAgentTask validated the host-issued session as a canonical UUIDv4.
+		label = strings.Clone(req.SessionID[:8])
+	}
 	run := &AgentRun{
 		ownedRecording: newOwnedRecording(r.service, owner, started),
-		outcome:        "",
-		finishErr:      nil,
+		history:        r.history,
+		sessionLabel:   label,
 	}
 	return context.WithValue(ctx, agentRecordingKey{}, run), run, nil
 }
@@ -91,8 +99,48 @@ func agentOperationName(name string) bool {
 // terminal outcome first. It never retains a provider presentation or result.
 type AgentRun struct {
 	ownedRecording
-	outcome   sdkaction.Outcome
-	finishErr error
+	history      *keyedRunHistory
+	sessionLabel string
+	finished     bool
+	finishErr    error
+}
+
+// BindEvidence attaches the first exact, admitted resource action to this run.
+// Starting a group or admitting a non-resource tool does not bind evidence.
+func (r *AgentRun) BindEvidence(ctx context.Context, plugin string, input resourcev2.ActionRequest) {
+	r.mu.Lock()
+	history := r.history
+	if history == nil {
+		r.mu.Unlock()
+		return
+	}
+	r.history = nil
+	started := r.committed
+	r.mu.Unlock()
+
+	var evidence RunStart
+	evidence.PluginID, evidence.ActorKind, evidence.SessionLabel, evidence.Request = plugin, runActorAgent, r.sessionLabel, input
+	observer := history.bind(ctx, started, evidence)
+	if observer == nil {
+		return
+	}
+
+	r.mu.Lock()
+	// Relay retirement can observe the terminal outcome while binding is in flight.
+	if r.outcome == "" {
+		r.observer = observer
+		r.mu.Unlock()
+		return
+	}
+	finish := finishedRun{observer: observer, outcome: r.outcome}
+	r.reserveRunFinish(finish)
+	if !r.finished {
+		r.observer = observer
+		r.mu.Unlock()
+		return
+	}
+	r.mu.Unlock()
+	finish.publish()
 }
 
 func (r *AgentRun) Observe(snapshot ActionSnapshot) {
@@ -114,10 +162,23 @@ func (r *AgentRun) Outcome() (sdkaction.Outcome, bool) {
 // even if the first observation came through Observe or history is cleared.
 func (r *AgentRun) Finish(outcome sdkaction.Outcome) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if r.outcome == "" {
 		r.outcome = outcome
-		_, r.finishErr = r.finish(outcome, nil)
+		r.history = nil
 	}
-	return r.finishErr
+	var finish finishedRun
+	if !r.finished {
+		r.reserveRunFinish(finishedRun{observer: r.observer, outcome: r.outcome})
+		// Another finish may have committed the same first outcome while we
+		// dropped mu to reserve it. In that case reuse its storage result.
+		if !r.finished {
+			_, r.finishErr = r.finish(r.outcome, nil)
+			r.finished = true
+			finish = r.takeFinishedRun()
+		}
+	}
+	err := r.finishErr
+	r.mu.Unlock()
+	finish.publish()
+	return err
 }

@@ -3,6 +3,7 @@ import { parseAppError } from '../../errors/parseAppError';
 import { ErrorTypes } from '../../errors/types';
 import type { ResolveTargetRequest } from './host';
 import type {
+  GraphActionRunsResult,
   GraphHistoryFindRequest,
   GraphHistoryInfo,
   GraphHistoryMatches,
@@ -68,6 +69,7 @@ function window() {
   };
   const neighbourhoods: Array<{ readonly request: GraphHistoryNeighbourhoodRequest; readonly answer: Deferred<GraphHistoryNeighbourhood> }> = [];
   const versionReads: Array<{ readonly request: GraphHistoryRequest; readonly answer: Deferred<GraphHistoryVersions> }> = [];
+  const actionRunReads: Array<{ readonly request: GraphHistoryRequest; readonly answer: Deferred<GraphActionRunsResult> }> = [];
   const finds: GraphHistoryFindRequest[] = [];
   const info = vi.fn((): Deferred<GraphHistoryInfo> => deferred());
   const reads: GraphHistoryReads = {
@@ -84,12 +86,17 @@ function window() {
       versionReads.push({ request, answer });
       return answer;
     },
+    actionRuns: (request) => {
+      const answer = deferred<GraphActionRunsResult>();
+      actionRunReads.push({ request, answer });
+      return answer;
+    },
     find: (request) => {
       finds.push(request);
       return deferred<GraphHistoryMatches>();
     },
   };
-  return { client, asked, answers, reads, neighbourhoods, versionReads, finds, info };
+  return { client, asked, answers, reads, neighbourhoods, versionReads, actionRunReads, finds, info };
 }
 
 const empty = (): GraphHistoryNeighbourhood => ({
@@ -172,6 +179,27 @@ describe('withCurrentAuthority', () => {
     host.neighbourhoods[1]?.answer.resolve(empty());
     await flush();
     expect(answered).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the exact incarnation and cursor when an action run page needs fresh authority', async () => {
+    const host = window();
+    const port = withCurrentAuthority(host.reads, host.client);
+    const reference = { address: { provider: PLUGIN, authority: 'saved-authority', type: 'widgets', scope: [], id: 'w1' }, incarnation: 'removed-uid' };
+    const request = { target: { pluginID: PLUGIN, route: { connection: CONNECTION }, reference }, cursor: 'opaque-cursor' };
+    const read = port.actionRuns(request);
+    host.answers[0]?.resolve(resolved('a1'));
+    await flush();
+    host.actionRunReads[0]?.answer.reject(resetRequired());
+    await flush();
+    host.answers[1]?.resolve(resolved('a2'));
+    await flush();
+
+    expect(host.actionRunReads.map((call) => call.request)).toEqual(['a1', 'a2'].map((authority) => ({
+      ...request, target: { ...request.target, reference: { ...reference, address: { ...reference.address, authority } } },
+    })));
+
+    host.actionRunReads[1]?.answer.resolve({ runs: [], next: 'next-page' });
+    await expect(read).resolves.toEqual({ runs: [], next: 'next-page' });
   });
 
   it('shows a second refusal as the answer, and does not ask a third time', async () => {

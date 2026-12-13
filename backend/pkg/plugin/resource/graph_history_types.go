@@ -141,18 +141,38 @@ const (
 	GraphHistoryTypeIncomplete GraphHistoryTypeState = "incomplete"
 )
 
-// GraphHistoryRequest asks for the versions of one resource, newest first.
+// GraphHistoryRequest asks for versions or action runs of one resource, newest first.
 type GraphHistoryRequest struct {
-	// Target names the connection and the resource. The resource is required.
+	// Target names the connection and the resource. Action runs require an exact incarnation.
 	Target GraphHistoryTarget `json:"target"`
 	// From is the earliest instant, inclusive, and empty for the start of the history. To is the end, exclusive, and empty
-	// for now.
+	// for now. For action runs the window applies to the time the run finished.
 	From graphhistory.Instant `json:"from"`
 	To   graphhistory.Instant `json:"to"`
-	// Limit is the number of versions of a page: 50 when zero, at most 500.
+	// Limit is the page size: 50 when zero, at most 500 versions or 200 action runs.
 	Limit int `json:"limit"`
 	// Cursor continues a result: the next of the page before it.
 	Cursor string `json:"cursor"`
+}
+
+// GraphActionRun describes a run only in relation to the requested incarnation.
+type GraphActionRun struct {
+	RunID        string               `json:"runID"`
+	ActionID     string               `json:"actionID"`
+	ActorKind    string               `json:"actorKind"`
+	SessionLabel string               `json:"sessionLabel"`
+	Started      graphhistory.Instant `json:"started"`
+	Finished     graphhistory.Instant `json:"finished"`
+	Outcome      string               `json:"outcome"`
+	Role         string               `json:"role"`
+	Disposition  string               `json:"disposition"`
+	Incomplete   bool                 `json:"incomplete"`
+}
+
+// GraphActionRunsResult is a page of action runs at the requested incarnation.
+type GraphActionRunsResult struct {
+	Runs []GraphActionRun `json:"runs"`
+	Next string           `json:"next"`
 }
 
 // GraphHistoryNeighbourhoodRequest asks for the resources around one resource.

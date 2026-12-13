@@ -37,7 +37,8 @@ export enum Effect {
 
 /**
  * EventType names one event of an action stream. After exactly one ready event,
- * the producer may send progress and must end with one terminal event.
+ * the producer may send progress and affected receipts, and must end with one
+ * terminal event. Only progress and a terminal event may follow a watermark.
  */
 export enum EventType {
     /**
@@ -54,6 +55,11 @@ export enum EventType {
      * Progress data, a presentation, or both.
      */
     EventProgress = "progress",
+
+    /**
+     * Affected receipts or their final watermark.
+     */
+    EventAffected = "affected",
 
     /**
      * Successful completion, with optional result data.

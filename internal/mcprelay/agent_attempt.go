@@ -40,7 +40,7 @@ func (r *Relay) runToolAttempt(ctx context.Context, tool ToolInfo, conn *sdktype
 		ctx = context.WithValue(ctx, agentAttemptKey{}, attempt)
 	}
 	confirm, authErr := r.authority.Confirm(ctx)
-	ctx, err := r.prepareAgentAttempt(ctx, attempt, tool, confirm, r.authority.Approve)
+	ctx, err := r.prepareAgentAttempt(ctx, attempt, tool, nil, confirm, r.authority.Approve)
 	if err == nil {
 		err = authErr
 	}
@@ -77,17 +77,24 @@ func (r *Relay) finishAgentAttempt(ctx context.Context, attempt *agentAttempt, e
 	r.authority.Record(ctx, string(outcome))
 }
 
-func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, tool ToolInfo, confirm bool, approve func(context.Context) error) (context.Context, error) {
+func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, tool ToolInfo, exact *resourceInvocation, confirm bool, approve func(context.Context) error) (context.Context, error) {
 	begin := !tool.ReadOnly && !attempt.unresolved && attempt.run == nil
-	if !begin && !confirm {
-		return ctx, nil
+	var req actions.Confirmation
+	if begin || confirm {
+		req = r.authority.confirmation(ctx, confirm)
 	}
-	req := r.authority.confirmation(ctx, confirm)
 	if begin {
 		var err error
 		ctx, err = r.beginAgentAttempt(ctx, attempt, req)
 		if err != nil {
 			return ctx, err
+		}
+	}
+	// A write group's row may already exist. Only this resolution can add
+	// resource evidence, even when policy does not require another question.
+	if exact != nil && attempt.run != nil && !tool.ReadOnly {
+		if request, ok := tool.Resource.runEvidence(exact); ok {
+			attempt.run.BindEvidence(ctx, tool.PluginID, request)
 		}
 	}
 	if !confirm {

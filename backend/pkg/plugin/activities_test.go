@@ -196,7 +196,7 @@ func newWiredActivityAction(t *testing.T, outcomeErr error, stopRequests chan<- 
 	f.manager = &pluginManager{logger: logging.NewNop(), emitter: resource.NoopEmitter{}}
 	f.hub = actions.New(host, nil)
 	t.Cleanup(f.hub.Runs().StopAll)
-	ConfigureActivities(f.manager, wiredActivityController{hub: f.hub}, f.service)
+	ConfigureActivities(f.manager, wiredActivityController{hub: f.hub}, f.service, nil)
 	return f
 }
 

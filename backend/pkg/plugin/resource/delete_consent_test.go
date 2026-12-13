@@ -162,9 +162,94 @@ func holdDeleteConsent(ctrl *controller) (<-chan actions.Confirmation, chan<- st
 	return presented, approve
 }
 
+type deleteHistoryProbe struct {
+	starts    chan actions.RunStart
+	outcomes  chan observedDeleteOutcome
+	reference *resourcev2.ResourceReference
+}
+
+type observedDeleteOutcome struct {
+	outcome   sdkaction.Outcome
+	reference *resourcev2.ResourceReference
+}
+
+func observeDeleteHistory(ctrl *controller, activity *hostactivity.Service) *deleteHistoryProbe {
+	history := &deleteHistoryProbe{
+		starts: make(chan actions.RunStart, 2), outcomes: make(chan observedDeleteOutcome, 2), reference: nil,
+	}
+	ctrl.SetRecorder(actions.NewRecorder(activity, nil, history))
+	return history
+}
+
+func (h *deleteHistoryProbe) BindActionRun(_ context.Context, start actions.RunStart) actions.RunObserver {
+	h.starts <- start
+	return h
+}
+
+func (*deleteHistoryProbe) Affected(*sdkaction.AffectedFrame) {}
+
+func (h *deleteHistoryProbe) BindResultReference(reference resourcev2.ResourceReference) {
+	h.reference = &reference
+}
+
+func (h *deleteHistoryProbe) Finish(outcome sdkaction.Outcome) {
+	h.outcomes <- observedDeleteOutcome{outcome: outcome, reference: h.reference}
+}
+
+func TestDeleteBindsOnlyValidatedReplyIncarnation(t *testing.T) {
+	for _, tc := range []struct {
+		name, replyUID string
+		wrongAddress   bool
+	}{
+		{name: "exact returned UID", replyUID: "accepted-instance", wrongAddress: false},
+		{name: "no returned UID", replyUID: "", wrongAddress: false},
+		{name: "wrong reply address", replyUID: "wrong-instance", wrongAddress: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl, _ := newTestControllerWithEmitter(t)
+			history := observeDeleteHistory(ctrl, allowTestDelete(t, ctrl))
+			provider := finiteTestProvider("native")
+			provider.MutateFunc = func(_ context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+				address := request.Reference.Address
+				if tc.wrongAddress {
+					address.ID = "other"
+				}
+				record := canonicalTestRecord(address.Provider, address.Authority, address.Type, address.ID)
+				if tc.replyUID != "" {
+					record.Reference.Incarnation = new(tc.replyUID)
+				}
+				return record, nil
+			}
+			registerMockPlugin(ctrl, "p1", provider)
+			request := deleteConsentRequest(t, ctrl)
+			request.Reference.Incarnation = nil
+			ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+			result, err := ctrl.Mutate(ctx, "p1", request)
+			start := waitForDeleteConsent(t, history.starts)
+			require.Nil(t, start.Request.Reference.Incarnation)
+			terminal := waitForDeleteConsent(t, history.outcomes)
+			if tc.wrongAddress {
+				require.Equal(t, "INTERNAL", requireAppError(t, err).Code)
+				require.Equal(t, sdkaction.OutcomeUnknown, terminal.outcome)
+				require.Nil(t, terminal.reference)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, sdkaction.OutcomeSucceeded, terminal.outcome)
+			if tc.replyUID == "" {
+				require.Nil(t, terminal.reference, "a name cannot identify the deleted incarnation")
+				return
+			}
+			require.Equal(t, &result.Reference, terminal.reference)
+			require.Equal(t, new(tc.replyUID), terminal.reference.Incarnation)
+		})
+	}
+}
+
 func TestDeleteApprovalBindsOwnedInputAndPreconditions(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	activity := newTestActionRecorder(t, ctrl)
+	history := observeDeleteHistory(ctrl, activity)
 	provider := finiteTestProvider("native")
 	dispatched := make(chan resourcev2.MutationRequest, 1)
 	provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
@@ -209,6 +294,13 @@ func TestDeleteApprovalBindsOwnedInputAndPreconditions(t *testing.T) {
 	require.Equal(t, "original-revision", *actual.ExpectedRevision)
 	require.Equal(t, "18446744073709551615", actual.Input.Map["version"].Uint)
 	require.Equal(t, approved, actual)
+	ctrl.StopConsent()
+	start := waitForDeleteConsent(t, history.starts)
+	require.NotNil(t, start.RevokedOutcome)
+	require.Empty(t, start.RevokedOutcome(), "committed dispatch does not become a pre-dispatch cancellation")
+	terminal := waitForDeleteConsent(t, history.outcomes)
+	require.Equal(t, sdkaction.OutcomeSucceeded, terminal.outcome)
+	require.Nil(t, terminal.reference, "the requested UID was already pinned")
 }
 
 func TestAdmittedWindowCloseRevokesPendingDelete(t *testing.T) {
@@ -245,10 +337,21 @@ func TestAdmittedWindowCloseRevokesPendingDelete(t *testing.T) {
 }
 
 func TestShutdownDrainsApprovedDeleteDuringValidation(t *testing.T) {
+	t.Run("validation stops", func(t *testing.T) { testShutdownDuringDeleteValidation(t, false) })
+	t.Run("validation remains blocked", func(t *testing.T) { testShutdownDuringDeleteValidation(t, true) })
+}
+
+func testShutdownDuringDeleteValidation(t *testing.T, blocked bool) {
+	t.Helper()
 	ctrl, _ := newTestControllerWithEmitter(t)
 	activity := newTestActionRecorder(t, ctrl)
+	history := observeDeleteHistory(ctrl, activity)
 	provider := finiteTestProvider("native")
 	checking := make(chan struct{})
+	revoked := make(chan struct{})
+	releaseValidation := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(releaseValidation) })
+	defer unblock()
 	var approved atomic.Bool
 	catalog := provider.CatalogFunc
 	provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
@@ -256,6 +359,10 @@ func TestShutdownDrainsApprovedDeleteDuringValidation(t *testing.T) {
 		if approved.Load() && call.Operation() == "resource.Mutate" {
 			close(checking)
 			<-ctx.Done()
+			close(revoked)
+			if blocked {
+				<-releaseValidation
+			}
 			return resourcev2.Catalog{}, ctx.Err()
 		}
 		return catalog(ctx, request)
@@ -276,20 +383,33 @@ func TestShutdownDrainsApprovedDeleteDuringValidation(t *testing.T) {
 		done <- err
 	}()
 	waitForDeleteConsent(t, presented)
+	start := waitForDeleteConsent(t, history.starts)
+	require.NotNil(t, start.RevokedOutcome)
+	require.Empty(t, start.RevokedOutcome())
 	approved.Store(true)
 	close(allow)
 	waitForDeleteConsent(t, checking)
 
-	stopped := make(chan struct{})
-	go func() {
-		ctrl.StopConsent()
-		close(stopped)
-	}()
-	waitForDeleteConsent(t, stopped)
+	drainCtx, cancelDrain := context.WithCancel(t.Context())
+	defer cancelDrain()
+	stopped := make(chan error, 1)
+	go func() { stopped <- ctrl.ShutdownActions(drainCtx) }()
+	waitForDeleteConsent(t, revoked)
+	if blocked {
+		cancelDrain()
+		require.ErrorIs(t, waitForDeleteConsent(t, stopped), context.Canceled)
+		require.Empty(t, done, "the drain ends without waiting on the native catalog")
+		require.Empty(t, history.outcomes)
+		require.Equal(t, sdkaction.OutcomeCancelled, start.RevokedOutcome(), "history already knows no dispatch can occur")
+		unblock()
+	} else {
+		require.NoError(t, waitForDeleteConsent(t, stopped))
+	}
+	problem := requireAppError(t, waitForDeleteConsent(t, done))
+	require.Equal(t, sdkaction.OutcomeCancelled, waitForDeleteConsent(t, history.outcomes).outcome)
 	records := activity.Snapshot().Records
 	require.Len(t, records, 1)
 	require.Equal(t, string(sdkaction.OutcomeCancelled), records[0].Task.State)
-	problem := requireAppError(t, waitForDeleteConsent(t, done))
 	require.Equal(t, "CANCELLED", problem.Code)
 	require.True(t, problem.NotDispatched)
 	require.Zero(t, dispatches.Load())

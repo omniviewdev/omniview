@@ -39,7 +39,8 @@ type Maintenance interface {
 	// be called as often as the host likes.
 	Usage(ctx context.Context) (Usage, error)
 	// Expire raises the history start to the horizon of the request and deletes, in one bounded step, some of the history
-	// that ended at or before it. The history never starts before its first write, so a horizon earlier than that, which the
+	// that ended at or before it, including action runs by finish time. An action read does not reach expired runs while
+	// a pass still deletes them. The history never starts before its first write, so a horizon earlier than that, which the
 	// host asks for while the history is younger than the retention it keeps, moves nothing and deletes nothing. The host
 	// calls it again, paced, while the result says More. A call whose horizon is empty, or at or before the history start,
 	// continues an unfinished pass and does nothing when none is unfinished. A horizon later than the clock of the history is
@@ -87,8 +88,10 @@ type Maintenance interface {
 	// context when the context ends.
 	Redact(ctx context.Context, request RedactRequest) (RedactResult, error)
 	// Clear removes everything the history recorded of one environment, in bounded steps: the versions of its resources with their
-	// labels and attributes, the identities of the resources, their relationships and correlation keys, and the coverage of its
-	// populations. It is the operation behind a person's choice to clear what was recorded for a connection, and it deletes for good:
+	// labels and attributes, the identities of the resources, their relationships and correlation keys, the coverage of its
+	// populations, and its action runs with all their links. For action runs the cutoff uses when the sink recorded the
+	// run, not its finish time. It is the operation behind a person's choice to clear what was recorded for a connection,
+	// and it deletes for good:
 	// nothing that only reads the history can reach it. The environment stays. The handle the host keeps for it is as valid after a
 	// pass as before it, and what the host records into it next is the first of a history that begins then, as in an environment that was
 	// just made. Another environment is never touched, and nor is anything the host keeps of its own.
@@ -97,10 +100,12 @@ type Maintenance interface {
 	// Before that the result named. The first call of a pass may leave Before empty, which asks for everything written so far: the
 	// implementation takes the instant itself, from its own clock and never earlier than the stamp of any frame it has given, so that
 	// every version that exists when it takes it began before it, whatever the clock of the host says and whatever a step of a clock did
-	// (see [Sink.Clock]). It says which instant it took in the result and the host keeps it, so that a pass that a restart of the host
-	// cut goes on with the same one; a call that is cancelled before it answers has told the host no instant, and the host asks again
-	// with Before empty, which begins a pass with a later instant that removes what the first did and the little that was recorded since.
-	// A pass removes what began before Before and never what began at or after it. A host that stops its writers of the environment and
+	// (see [Sink.Clock]). This fence is also strictly later than every action recording stamp in the environment. The host keeps the returned
+	// instant, so a pass cut by a restart goes on with the same one. If a call was cancelled before reporting its instant, Before empty
+	// resumes a pending pass or takes a new fence if none is pending. An explicit fence for a new pass must also be strictly later than the
+	// environment's latest durable action recording stamp; a fence at or before that stamp is [ErrInvalid] and changes nothing.
+	// A pass removes what began before Before (or, for action runs, what was recorded before Before), not what began or was
+	// recorded at or after it. A host that stops its writers of the environment and
 	// flushes what the sink holds before the first call clears all that was recorded, and what a writer sends later is recorded as the
 	// first of the history that the environment has from Before on. A call whose Before is not the one of the unfinished pass begins another
 	// pass, and what the earlier one removed stays removed. A pass that is repeated after it ended removes nothing and says so.
@@ -132,7 +137,9 @@ type Maintenance interface {
 	// Compact rewrites the files to give the space of expired history back to the operating system. It holds writers
 	// off for as long as it takes, which grows with the size of the file, and needs free disk space of up to twice the
 	// size of the file, so the host calls it only on a person's request. It is also what removes from the files the bytes of the details
-	// that [Maintenance.Redact] removed and of the environments that [Maintenance.Clear] cleared. A call that fails or is cancelled leaves the files as they were.
+	// that [Maintenance.Redact] removed and of the environments that [Maintenance.Clear] cleared. A rewrite that fails
+	// or is cancelled leaves that file as it was. If more than one file is rewritten, a completed rewrite is not rolled
+	// back when a later rewrite fails. Compaction never changes the retained history.
 	Compact(ctx context.Context) error
 }
 
@@ -160,8 +167,8 @@ type ExpireRequest struct {
 	// Horizon is the instant before which the history may be deleted: what ended at or before it expires. The host
 	// asks for the clock minus the retention it keeps, an instant no writer observes at.
 	Horizon Instant `json:"horizon"`
-	// MaxRows bounds the work of the step: the intervals it deletes and the identities it releases together. Zero
-	// takes DefaultExpireRows and a value over MaxExpireRows is lowered to it.
+	// MaxRows bounds the work of the step: the intervals and action runs it deletes and the identities it releases
+	// together. Zero takes DefaultExpireRows and a value over MaxExpireRows is lowered to it.
 	MaxRows int `json:"maxRows"`
 }
 
@@ -171,7 +178,7 @@ type ExpireResult struct {
 	// step, and that start otherwise. The history never starts before its first write, so a horizon earlier than that does
 	// not move it. It is empty while nothing has been recorded.
 	HistoryStart Instant `json:"historyStart"`
-	// Removed is the number of intervals the step deleted and identities it released.
+	// Removed is the number of intervals and action runs the step deleted and identities it released.
 	Removed int `json:"removed"`
 	// More is true when the step stopped at its bound and another call, with the same request, continues the pass.
 	More bool `json:"more"`
@@ -238,13 +245,12 @@ type RedactResult struct {
 type ClearRequest struct {
 	// Environment is the history to clear: the handle that [Sink.EnsureEnvironment] returned for it.
 	Environment Environment `json:"environment"`
-	// Before is the instant at which the host stopped recording into the environment: what began before it is removed, and what began at or
-	// after it is never touched, whenever it was written. It is empty only on the first call of a pass that asks for everything written so far
-	// (see [Maintenance.Clear]); otherwise it is never later than the clock of the history: a pass vouches for instants that have passed. The
-	// calls of one pass carry the same Before.
+	// Before is the cutoff in the history's clock. What began before it is removed, and what began at or after it is never touched.
+	// For an action run, use when the sink recorded it instead. Empty resumes a pending pass or starts one for everything written so far.
+	// An explicit Before is never later than the clock of the history. See [Maintenance.Clear] for the bounds of a new fence.
 	Before Instant `json:"before"`
-	// MaxRows bounds the work of the step: the versions, relationship intervals, key intervals, coverage intervals and identities it deletes
-	// together. Zero takes DefaultClearRows and a value over MaxClearRows is lowered to it. The calls of one pass may differ in it.
+	// MaxRows bounds the work of the step: the versions, relationship intervals, key intervals, coverage intervals, identities and action
+	// runs it deletes together. Zero takes DefaultClearRows and a value over MaxClearRows is lowered to it. Calls of one pass may differ in it.
 	MaxRows int `json:"maxRows"`
 	// Abandon asks for the end of the unfinished pass of the environment, and for no step (see [Maintenance.Clear]): the pass whose Before the request
 	// names, or whichever is unfinished when Before is empty. MaxRows is ignored.

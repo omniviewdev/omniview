@@ -29,7 +29,7 @@ func newRecorderTestService(t *testing.T) *hostactivity.Service {
 
 func newNativeRecorderForTest(t *testing.T, service *hostactivity.Service, onError func(plugin, id string, err error, unavailable bool)) *nativeRecorder {
 	t.Helper()
-	recorder, ok := NewRecorder(service, onError).(*nativeRecorder)
+	recorder, ok := NewRecorder(service, onError, nil).(*nativeRecorder)
 	require.True(t, ok, "a configured activity service must supply a native recorder")
 	return recorder
 }
@@ -374,7 +374,7 @@ func recorderTestPresentation(plugin string) sdkactivity.Presentation {
 func TestProviderUpdatesPreserveContextualNavigationThroughCompletion(t *testing.T) {
 	service := newRecorderTestService(t)
 	initial := recorderTestPresentation("alpha")
-	recording, err := NewRecorder(service, nil).Begin(t.Context(), "alpha", resourcev2.ActionRequest{}, &initial, "")
+	recording, err := NewRecorder(service, nil, nil).Begin(t.Context(), "alpha", resourcev2.ActionRequest{}, &initial, "")
 	require.NoError(t, err)
 	result := &resourcev2.Value{Kind: "string", String: "private business result"}
 	recording.Observe(ActionSnapshot{Sequence: 1, Event: ActionEventDTO{
@@ -402,7 +402,7 @@ func TestForeignProviderPresentationCannotPoisonTerminalOutcome(t *testing.T) {
 	notices := make(chan recorderNotice, 4)
 	recorder := NewRecorder(service, func(plugin, id string, err error, unavailable bool) {
 		notices <- recorderNotice{plugin, id, err, unavailable}
-	})
+	}, nil)
 	initial := recorderTestPresentation("alpha")
 	recording, err := recorder.Begin(t.Context(), "alpha", resourcev2.ActionRequest{}, &initial, "")
 	require.NoError(t, err)
@@ -436,7 +436,7 @@ func TestRecorderReportsUndurableProgressAndKeepsCommittedRecord(t *testing.T) {
 	notices := make(chan recorderNotice, 2)
 	recorder := NewRecorder(service, func(plugin, id string, err error, unavailable bool) {
 		notices <- recorderNotice{plugin, id, err, unavailable}
-	})
+	}, nil)
 	recording, err := recorder.Begin(t.Context(), "alpha", resourcev2.ActionRequest{Action: "restart"}, nil, "")
 	require.NoError(t, err)
 	before := recording.Current()
@@ -473,7 +473,7 @@ func TestRecorderReportsUndurableProgressAndKeepsCommittedRecord(t *testing.T) {
 
 func TestActivityStoresCancelledAndUnknownOutcomes(t *testing.T) {
 	service := newRecorderTestService(t)
-	recorder := NewRecorder(service, nil)
+	recorder := NewRecorder(service, nil, nil)
 	for _, tc := range []struct {
 		event sdkaction.EventType
 		state string
@@ -527,7 +527,7 @@ func TestRecorderLogsDelayedProgressFailureWithoutWarningAfterHistoryClear(t *te
 func TestRecorderCurrentReturnsDetachedTerminalAfterHistoryClear(t *testing.T) {
 	service := newRecorderTestService(t)
 	initial := recorderTestPresentation("alpha")
-	recording, err := NewRecorder(service, nil).Begin(t.Context(), "alpha", resourcev2.ActionRequest{}, &initial, "")
+	recording, err := NewRecorder(service, nil, nil).Begin(t.Context(), "alpha", resourcev2.ActionRequest{}, &initial, "")
 	require.NoError(t, err)
 	recording.Observe(ActionSnapshot{Sequence: 1, Terminal: true, Event: ActionEventDTO{Type: sdkaction.EventComplete}})
 	records := service.Snapshot().Records
@@ -548,7 +548,7 @@ func TestRecorderCurrentReturnsDetachedTerminalAfterHistoryClear(t *testing.T) {
 func TestActivitySeparatesUnavailableResultFromKnownSuccess(t *testing.T) {
 	service := newRecorderTestService(t)
 	rejected := make(chan error, 2)
-	recorder := NewRecorder(service, func(_ string, _ string, err error, _ bool) { rejected <- err })
+	recorder := NewRecorder(service, func(_ string, _ string, err error, _ bool) { rejected <- err }, nil)
 	recording, err := recorder.Begin(t.Context(), "alpha", resourcev2.ActionRequest{}, nil, "")
 	require.NoError(t, err)
 	recording.Observe(ActionSnapshot{

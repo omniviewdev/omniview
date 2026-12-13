@@ -48,6 +48,7 @@ type GraphIngest struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	work     sync.WaitGroup
+	actions  graphActionRecorder
 	// details is the host's record of how the details of each type were recorded, and of what the person decided about older
 	// ones. It is nil for an ingest that keeps none.
 	details *GraphHistoryDetailsRecord
@@ -89,12 +90,12 @@ func NewGraphIngest(ctrl Controller, sink graphhistory.Sink, settings GraphHisto
 }
 
 func newGraphIngest(ctrl *controller, sink graphhistory.Sink, settings GraphHistorySettings, log logging.Logger, clock ingestClock) *GraphIngest {
-	ctx, cancel := context.WithCancel(context.Background())
-	ingest := &GraphIngest{
-		ctrl: ctrl, sink: sink, settings: settings, log: log, clock: clock, ctx: ctx, cancel: cancel,
-		work: sync.WaitGroup{}, details: nil, noRoom: atomic.Bool{}, signals: nil, promptness: atomic.Pointer[graphhistory.Promptness]{},
-		mu: sync.Mutex{}, stopped: false, connections: make(map[ingestConnectionKey]*ingestConnection), ending: make(map[*ingestConnection]struct{}),
-	}
+	ingest := new(GraphIngest)
+	ingest.ctrl, ingest.sink, ingest.settings = ctrl, sink, settings
+	ingest.log, ingest.clock = log, clock
+	ingest.ctx, ingest.cancel = context.WithCancel(context.Background())
+	ingest.connections = make(map[ingestConnectionKey]*ingestConnection)
+	ingest.ending = make(map[*ingestConnection]struct{})
 	ingest.signals = newGraphHistorySignals(ingest, clock, func(payload GraphHistoryChangedPayload) {
 		if ctrl != nil && ctrl.emitter != nil {
 			ctrl.emitter.Emit(EventGraphHistoryChanged, payload)
@@ -205,6 +206,7 @@ func (g *GraphIngest) SettingsChanged() {
 	if g == nil {
 		return
 	}
+	g.invalidateActionRuns(func(key ingestConnectionKey, _ graphhistory.Environment) bool { return !g.actionRecordingEnabled(key) })
 	g.applyPromptness()
 	g.decideAgain()
 	g.stateChanged()
@@ -218,6 +220,7 @@ func (g *GraphIngest) decideAgain() {
 	if g == nil {
 		return
 	}
+	g.invalidateActionRuns(func(_ ingestConnectionKey, environment graphhistory.Environment) bool { return g.clearing(environment) })
 	for _, held := range g.held() {
 		held.wake()
 	}
@@ -247,6 +250,8 @@ func (g *GraphIngest) stopRecordingIn(environment graphhistory.Environment) {
 	if g == nil {
 		return
 	}
+	// A write already admitted to the sink must end before Clear takes its cutoff.
+	writing := g.invalidateActionRuns(func(_ ingestConnectionKey, candidate graphhistory.Environment) bool { return candidate == environment })
 	g.mu.Lock()
 	all := make([]*ingestConnection, 0, len(g.connections)+len(g.ending))
 	for _, held := range g.connections {
@@ -259,6 +264,9 @@ func (g *GraphIngest) stopRecordingIn(environment graphhistory.Environment) {
 	g.mu.Unlock()
 	for _, held := range all {
 		held.stopRecordingIn(environment)
+	}
+	if writing != nil {
+		<-writing
 	}
 }
 
@@ -287,8 +295,8 @@ func (g *GraphIngest) held() []*ingestConnection {
 	return all
 }
 
-// Shutdown ends every interest and resets every unit, then returns when the work of the ingest has ended or ctx is
-// done. The sink is not closed: it belongs to whoever opened it.
+// Shutdown ends every interest, resets every unit and drains action history, then returns when the work of the
+// ingest has ended or ctx is done. The sink is not closed: it belongs to whoever opened it.
 func (g *GraphIngest) Shutdown(ctx context.Context) error {
 	if g == nil {
 		return nil
@@ -296,6 +304,7 @@ func (g *GraphIngest) Shutdown(ctx context.Context) error {
 	g.mu.Lock()
 	g.stopped = true
 	g.mu.Unlock()
+	cancelWrites := g.stopActionRecording()
 	g.cancel()
 	g.signals.stop()
 	done := make(chan struct{})
@@ -307,6 +316,9 @@ func (g *GraphIngest) Shutdown(ctx context.Context) error {
 	case <-done:
 		return nil
 	case <-ctx.Done():
+		if cancelWrites != nil {
+			cancelWrites()
+		}
 		return ctx.Err()
 	}
 }

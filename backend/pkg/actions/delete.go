@@ -98,9 +98,11 @@ type DeleteEvidence struct {
 }
 
 // NativeDeletePlan is assembled by the resource controller, not decoded from a
-// window. Dispatch calls its single-use gate with the final source fence before
-// sending the exact mutation. Release drops the captured acquisition.
+// window. Context retains the admitted source for consent and run evidence.
+// Dispatch calls its single-use gate with the final source fence before sending
+// the exact mutation. Release drops the captured acquisition.
 type NativeDeletePlan struct {
+	Context    context.Context
 	Lifetime   context.Context
 	Generation string
 	Digest     string
@@ -226,10 +228,11 @@ func (h *Hub) runAdmittedDeleteBatch(ctx context.Context, requests []resourcev2.
 		return DeleteBatchResult{}, err
 	}
 	defer plan.Release()
-	return h.confirmNativeDeleteBatch(ctx, plan, requests, key, cancel)
+	return h.confirmNativeDeleteBatch(plan, requests, key, cancel)
 }
 
-func (h *Hub) confirmNativeDeleteBatch(ctx context.Context, plan NativeDeletePlan, requests []resourcev2.MutationRequest, key deleteFlightKey, cancel context.CancelFunc) (DeleteBatchResult, error) {
+func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourcev2.MutationRequest, key deleteFlightKey, cancel context.CancelFunc) (DeleteBatchResult, error) {
+	ctx := plan.Context
 	var result DeleteBatchResult
 	caller, _ := invocation.FromContext(ctx)
 	confirmation, records, err := deleteBatchConfirmation(caller.Target(), plan, requests)
@@ -277,7 +280,7 @@ func (h *Hub) runNativeDeleteChildren(ctx context.Context, approval *batchApprov
 	outcomes := make([]DeleteBatchOutcome, len(requests))
 	var tally batchTally
 	for i, request := range requests {
-		outcome, snapshot := h.runNativeDeleteChild(ctx, approval, plan, request, stop)
+		outcome, snapshot := h.runNativeDeleteChild(ctx, approval, plan, request, children[i], stop)
 		outcomes[i] = outcome
 		switch outcome.Status {
 		case deleteAccepted:
@@ -343,10 +346,7 @@ func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, re
 	records := make([]resourcev2.ActionRequest, len(requests))
 	for i, request := range requests {
 		args.Targets[i] = deleteApprovalTarget{DeleteBatchTarget: DeleteBatchTarget{Reference: request.Reference, ExpectedRevision: request.ExpectedRevision}, Evidence: plan.Evidence[i]}
-		records[i] = resourcev2.ActionRequest{
-			Route: request.Route, Reference: request.Reference, TypeTarget: nil, Action: DeleteActionID,
-			Input: request.Input, ExpectedDescriptor: nil, OperationID: "",
-		}
+		records[i] = deleteRunRequest(request)
 	}
 	encoded, err := json.Marshal(args)
 	if err != nil {
@@ -360,10 +360,22 @@ func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, re
 	return confirmation, records, nil
 }
 
-func (h *Hub) runNativeDeleteChild(ctx context.Context, approval *batchApproval, plan NativeDeletePlan, request resourcev2.MutationRequest, cancel context.CancelFunc) (DeleteBatchOutcome, ActionSnapshot) {
+func deleteRunRequest(input resourcev2.MutationRequest) resourcev2.ActionRequest {
+	return resourcev2.ActionRequest{
+		Route: input.Route, Reference: input.Reference, TypeTarget: nil, Action: DeleteActionID,
+		Input: input.Input, ExpectedDescriptor: nil, OperationID: "",
+	}
+}
+
+func (h *Hub) runNativeDeleteChild(ctx context.Context, approval *batchApproval, plan NativeDeletePlan, request resourcev2.MutationRequest, recording Recording, cancel context.CancelFunc) (DeleteBatchOutcome, ActionSnapshot) {
 	caller, _ := invocation.FromContext(ctx)
+	if err := h.consentLifetime.Err(); err != nil {
+		var noReply resourcev2.ResourceReference
+		return deleteChildOutcome(request, noReply, caller.ID(), false, err)
+	}
 	var gate nativeDeleteGate
 	gate.requestID = caller.ID()
+	gate.runFence = approval.childFence(recording.ID())
 	reference, err := observeDeleteCall(ctx, h.runs, cancel, func(reservation *actionReservation) (resourcev2.ResourceReference, error) {
 		return plan.Dispatch(ctx, request, func(child context.Context, fence func() error) error {
 			return gate.commit(child, approval, request, reservation, fence)
@@ -379,6 +391,7 @@ type nativeDeleteGate struct {
 	sent      bool
 	sealed    bool
 	requestID string
+	runFence  *consentDispatchFence
 }
 
 func (g *nativeDeleteGate) begin(requestID string) error {
@@ -425,6 +438,9 @@ func (g *nativeDeleteGate) commit(ctx context.Context, approval *batchApproval, 
 		return unavailableAction()
 	}
 	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := approval.commitChild(g.runFence); err != nil {
 		return err
 	}
 	g.sent = true

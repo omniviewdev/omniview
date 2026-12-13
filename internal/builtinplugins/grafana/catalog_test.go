@@ -92,7 +92,7 @@ func TestGrafanaPluginServiceActivationWithHostActivities(t *testing.T) {
 	defer manager.Shutdown()
 	activities, err := hostactivity.NewService(roots.RootDir(), nil)
 	require.NoError(t, err)
-	plugin.ConfigureActivities(manager, resources, activities)
+	plugin.ConfigureActivities(manager, resources, activities, nil)
 	ctx := t.Context()
 	require.NoError(t, manager.Initialize(ctx))
 	service := &plugin.ServiceWrapper{Mgr: manager}

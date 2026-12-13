@@ -190,7 +190,7 @@ func TestGroupedActionRetainsExactProofWithLargeCatalog(t *testing.T) {
 	const actionTypes = 513
 	h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{
 		actions: true, typeCount: actionTypes, actionDescriptors: []sdkaction.Descriptor{groupChangeDescriptor()},
-	})
+	}, nil)
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
 	session := h.connect(t, nil)
 	done := asyncRelayTool(t.Context(), session, groupChangeCall())

@@ -205,6 +205,8 @@ type ingestObserved struct {
 	// whole says that the session enumerated everything it was asked to and no row it listed was uncertain: the listing is not
 	// partial. A source that follows its type from a listing that was partial observes none of it.
 	whole bool
+	// action is the admission of the native interest this listing was taken from.
+	action graphActionSource
 }
 
 // requested returns how many times the history asked for the type to be listed again. A listing that begins now is outdated by
@@ -297,6 +299,7 @@ func (s *ingestSource) run() {
 		interest, err := s.acquire()
 		if err == nil {
 			err = s.follow(interest)
+			s.unbindActionSource()
 			g.ctrl.sources.releaseInterest(interest)
 		}
 		if s.finish(err) != ingestRetry {
@@ -353,6 +356,7 @@ func (s *ingestSource) acquire() (*sourceInterest, error) {
 		c.sources.releaseInterest(interest)
 		return nil, err
 	}
+	s.bindActionSource(catalog, interest)
 	return interest, nil
 }
 

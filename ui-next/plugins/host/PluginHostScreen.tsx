@@ -83,6 +83,7 @@ const historySource: HistorySource = {
     changes: (request) => GraphHistoryClient.Changes(request),
     coverage: (request) => GraphHistoryClient.Coverage(request),
     history: (request) => GraphHistoryClient.History(request),
+    actionRuns: (request) => GraphHistoryClient.actionRuns(request),
     find: (request) => GraphHistoryClient.Find(request),
     /* eslint-enable @typescript-eslint/promise-function-async */
   },

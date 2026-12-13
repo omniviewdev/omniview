@@ -270,14 +270,36 @@ export type GraphHistoryTarget = {
  */
 export type GraphHistoryInfoRequest = { readonly pluginID: string; readonly route?: AccessRoute };
 
-/** The versions of one resource, newest first. */
+/** Versions or action runs for one resource, newest first. Action runs require the exact incarnation. */
 export type GraphHistoryRequest = {
   readonly target: GraphHistoryTarget;
   readonly from?: GraphHistoryInstant;
   readonly to?: GraphHistoryInstant;
-  /** At most 500. The host's default applies when it is zero. */
+  /** At most 500 versions or 200 action runs. The host's default applies when it is zero. */
   readonly limit?: number;
   readonly cursor?: string;
+};
+
+/** One terminal action run, described only in relation to the requested resource incarnation. */
+export type GraphActionRun = {
+  readonly runID: string;
+  readonly actionID: string;
+  readonly actorKind: 'person' | 'agent';
+  /** An eight-character agent session label, or empty for a person. */
+  readonly sessionLabel: string;
+  readonly started: GraphHistoryInstant;
+  readonly finished: GraphHistoryInstant;
+  readonly outcome: 'succeeded' | 'failed' | 'cancelled' | 'denied' | 'unknown' | 'skipped';
+  readonly role: 'target' | 'affected';
+  /** The disposition of an affected resource. Empty for a target. */
+  readonly disposition: '' | 'accepted' | 'uncertain';
+  readonly incomplete: boolean;
+};
+
+/** A page of action runs, newest first. Continue with `next` until it is empty. */
+export type GraphActionRunsResult = {
+  readonly runs: GraphActionRun[];
+  readonly next: string;
 };
 
 /** The resources around one resource, at one instant. */

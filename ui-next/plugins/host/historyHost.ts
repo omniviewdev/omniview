@@ -147,6 +147,14 @@ function handleFor(plugin: string, connection: string, reads: GraphHistoryReads,
   return Object.freeze({
     info,
     versions: async (request: HistoryVersionsRequestV1, options?: HistoryReadOptionsV1) => ended(() => read.history({ target: about(request.reference), ...pick(request, VERSIONS) }), options),
+    actionRuns: async (request: HistoryVersionsRequestV1, options?: HistoryReadOptionsV1) => ended(() => {
+      const target = about(request.reference);
+      if (!isText(target.reference.incarnation)) {
+        throw invalid('Action history requires a valid resource incarnation.');
+      }
+
+      return read.actionRuns({ target, ...pick(request, VERSIONS) });
+    }, options),
     neighbourhood: async (request: HistoryNeighbourhoodRequestV1, options?: HistoryReadOptionsV1) => ended(() => read.neighbourhood({ target: about(request.reference), ...pick(request, NEIGHBOURHOOD) }), options),
     changes: async (request: HistoryChangesRequestV1, options?: HistoryReadOptionsV1) => ended(() => read.changes({ target: about(request.reference), ...pick(request, CHANGES) }), options),
     coverage: async (request: HistoryCoverageRequestV1, options?: HistoryReadOptionsV1) => ended(() => read.coverage({ target: { pluginID: plugin, route }, ...pick(request, COVERAGE) }), options),

@@ -13,9 +13,11 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -654,8 +656,19 @@ func TestActionBaselineWarmMenuPreservesEmptyCatalogs(t *testing.T) {
 	}
 }
 
+type actionBaselineHistory struct {
+	ingest   *GraphIngest
+	bindings atomic.Uint64
+}
+
+func (h *actionBaselineHistory) BindActionRun(ctx context.Context, start actions.RunStart) actions.RunObserver {
+	h.bindings.Add(1)
+	return h.ingest.BindActionRun(ctx, start)
+}
+
 func TestActionBaselinePagedReadIsQuiet(t *testing.T) {
-	ctx := actionBaselineContext(t)
+	// Native history binds owned UI actions, not internal host calls.
+	ctx := invocation.NewScope(invocation.TrustedUI).Context(actionBaselineContext(t))
 	const typ = "k8s:rbac.authorization.k8s.io/roles"
 	const pages = 50
 	catalog := makeActionBaselineCatalog()
@@ -703,9 +716,28 @@ func TestActionBaselinePagedReadIsQuiet(t *testing.T) {
 			}
 		},
 	})
+	sink := newIngestSink()
+	settings := &ingestSettings{}
+	settings.enabled.Store(true)
+	ingest := NewGraphIngest(ctrl, sink, settings, logging.NewNop(), nil)
+	history := &actionBaselineHistory{ingest: ingest}
+	t.Cleanup(func() {
+		shutdownCtx, stopShutdown := context.WithTimeout(context.Background(), 2*time.Second)
+		defer stopShutdown()
+		require.NoError(t, ingest.Shutdown(shutdownCtx))
+		_, writes := sink.actions()
+		require.Zero(t, writes, "quiet pages and cancellation must not write ActionRun history")
+	})
+
 	var changes atomic.Uint64
-	activities := installTestActionRecorder(t, ctrl, store, func(string, hostactivity.Change) {
+	activities, err := hostactivity.NewService(store, func(string, hostactivity.Change) {
 		changes.Add(1)
+	})
+	require.NoError(t, err)
+	ctrl.SetRecorder(actions.NewRecorder(activities, nil, history))
+	t.Cleanup(func() {
+		ctrl.Hub.Runs().StopAll()
+		require.NoError(t, activities.Shutdown())
 	})
 	const owner = "action-baseline-test"
 	sub, err := activities.Subscribe(owner)
@@ -764,6 +796,7 @@ func TestActionBaselinePagedReadIsQuiet(t *testing.T) {
 	require.ErrorIs(t, stoppedErr, context.Canceled)
 
 	require.Equal(t, actionBaselineCounts{actionBaselineUnary: pages + 1}, wire.since(mark))
+	require.Zero(t, history.bindings.Load(), "quiet pages and cancellation must not bind ActionRun history")
 	require.Empty(t, activities.Snapshot().Records)
 	require.Zero(t, changes.Load(), "quiet pages and cancellation must not publish activity changes")
 	after, err := store.ReadFile("activities.json")

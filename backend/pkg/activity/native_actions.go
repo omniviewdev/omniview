@@ -110,6 +110,17 @@ func (s *Service) beginUserActionAttempt(owner string, spec sdk.Spec, pin sdk.Ac
 	return cloneRecord(current.Record), nil
 }
 
+// OwnedActionRetryRoot returns the first attempt ID for an owned action attempt.
+func (s *Service) OwnedActionRetryRoot(owner, id string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record, ok := s.state.Records[id]
+	if !ok || record.Owner != owner || record.NativeAction == nil {
+		return ""
+	}
+	return record.NativeAction.RetryRootID
+}
+
 func retryableOutcome(state string) bool {
 	return state == stateFailed || state == stateDenied || state == stateCancelled
 }

@@ -61,10 +61,33 @@ func (h *Hub) SetBroker(broker *Broker) { h.broker = broker }
 // StopConsent revokes pending approvals and waits for their local activity
 // outcomes, not for any operation already admitted to provider execution.
 func (h *Hub) StopConsent() {
+	h.revokeConsent()
+	h.pendingConsent.Wait()
+}
+
+func (h *Hub) revokeConsent() {
 	h.consentMu.Lock()
 	h.stopConsent()
 	h.consentMu.Unlock()
-	h.pendingConsent.Wait()
+}
+
+// ShutdownActions closes admission and drains local terminal observations.
+// A provider stuck in pre-dispatch validation must not hold history open.
+func (h *Hub) ShutdownActions(ctx context.Context) error {
+	h.revokeConsent()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.runs.StopAll()
+		h.pendingConsent.Wait()
+		h.WaitForActionBatches()
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // WaitForActionBatches drains durable parent and child outcomes after StopConsent

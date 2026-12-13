@@ -1,5 +1,7 @@
 import type { CodeEditorMarker, RangePresetValue, TimeBand, TimeBucket, TimeSpan } from '@omniviewdev/kit';
 import type {
+  GraphActionRun,
+  GraphActionRunsResult,
   GraphHistoryCatalog,
   GraphHistoryCatalogRequest,
   GraphHistoryChanges,
@@ -44,6 +46,8 @@ export type HistoryPort = {
   readonly changes: (request: GraphHistoryChangesRequest) => Cancellable<GraphHistoryChanges>;
   readonly coverage: (request: GraphHistoryCoverageRequest) => Cancellable<GraphHistoryCoverageResult>;
   readonly history: (request: GraphHistoryRequest) => Cancellable<GraphHistoryVersions>;
+  /** The terminal action runs for one recorded resource incarnation. */
+  readonly actionRuns: (request: GraphHistoryRequest) => Cancellable<GraphActionRunsResult>;
   /** The resources of one kind whose names begin with a prefix, as of a time (now when none is given), a page at a time. */
   readonly find: (request: GraphHistoryFindRequest) => Cancellable<GraphHistoryMatches>;
   /** One read-only statement, run over what the connection records. */
@@ -216,7 +220,19 @@ export type GapsView =
   | { readonly kind: 'ready'; readonly spans: readonly TimeSpan[]; readonly cut: boolean }
   | { readonly kind: 'failed' };
 
-/** What the History view is: the versions that were read, the gaps, the rows of the list that those make, the row the details are of and what they say. */
+/** The action runs of the selected incarnation, independently of the versions. `unavailable`: the selected version has no recorded incarnation. */
+export type ActionsView =
+  | { readonly kind: 'idle' | 'unavailable' | 'loading' | 'failed' }
+  | {
+    readonly kind: 'ready';
+    readonly runs: readonly GraphActionRun[];
+    readonly more: 'end' | 'available' | 'reading' | 'failed';
+    /** Older pages are held until an explicit refresh or an invalidation of the read's scope. */
+    readonly browsing: boolean;
+    readonly refresh: 'idle' | 'reading' | 'failed';
+  };
+
+/** The versions, gaps and selected row of the History view, and the action runs of that row's incarnation. */
 export type HistoryView = {
   readonly versions: VersionsView;
   readonly gaps: GapsView;
@@ -225,6 +241,7 @@ export type HistoryView = {
   /** The row the details are of: the person's choice while it is in the list, else the version current at the instant the page shows, else the newest row. */
   readonly selectedId: string | undefined;
   readonly selected: VersionDetail | undefined;
+  readonly actions: ActionsView;
 };
 
 /** The comparison of the graph at two times, once the route names two: the reads and what they make. */

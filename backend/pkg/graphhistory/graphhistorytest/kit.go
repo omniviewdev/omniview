@@ -1,6 +1,5 @@
-// Package graphhistorytest holds the contract tests of the parts of the history seam that let a window follow a history as it changes:
-// the commit event, the instant an answer is complete up to, and the promptness a sink writes with. An implementation of
-// [graphhistory.Backend] runs them against itself:
+// Package graphhistorytest holds contract tests for a window that follows history and for action run history.
+// An implementation of [graphhistory.Backend] runs them against itself:
 //
 //	func TestContract(t *testing.T) {
 //		graphhistorytest.Run(t, graphhistorytest.Harness{
@@ -88,13 +87,24 @@ func Sentences() []Sentence {
 		{"promptness: a value that is not a level is invalid and changes nothing", sentencePromptnessInvalid},
 		{"promptness: no frame is lost whatever the level, and a change of level loses none", sentencePromptnessLosesNothing},
 		{"promptness: live commits without a flush", sentenceLiveCommitsWithoutAFlush},
+		{"action runs: a denied attempt is committed once without a flush", sentenceActionAttempt},
+		{"action runs: only the exact authorized identity and incarnation are returned", sentenceActionIsolation},
+		{"action runs: evidence is kept across reconnects", sentenceActionReconnect},
+		{"action runs: pages are ordered by finish time and ID", sentenceActionPages},
+		{"action runs: projected page bytes are bounded without skipping runs", sentenceActionBytePages},
+		{"action runs: expiry removes old attempts from reads", sentenceActionExpire},
+		{"action runs: a clear hides the entire environment until complete and leaves others alone", sentenceActionClear},
+		{"action runs: a new clear fence must follow every durable recording stamp", sentenceActionClearFence},
+		{"action runs: admission, not wall-clock start, decides whether a run can be recorded after clear", sentenceActionClearAdmission},
 	}
 }
 
 const (
-	eventuallyTimeout = 5 * time.Second
-	defaultQuiet      = 50 * time.Millisecond
-	passDelay         = 2 * time.Millisecond
+	eventuallyTimeout  = 5 * time.Second
+	defaultQuiet       = 50 * time.Millisecond
+	passDelay          = 2 * time.Millisecond
+	kitEnvironmentName = "kit"
+	kitUIDScheme       = "kit.uid"
 	// pageSize is how many versions or matches a read of the kit asks for, and smallPage the page of the read a handler makes.
 	pageSize  = 10
 	smallPage = 5
@@ -169,7 +179,7 @@ func start(t T, harness Harness) *kit {
 	backend.SetEventHandler(log.add)
 	ctx := context.Background()
 	env, err := backend.EnsureEnvironment(ctx, graphhistory.EnvironmentSpec{
-		Fingerprints: []graphhistory.Fingerprint{{Scheme: "kit.uid", Value: "kit", Strong: true, Exclusive: false}}, DisplayName: "kit",
+		Fingerprints: []graphhistory.Fingerprint{{Scheme: kitUIDScheme, Value: kitEnvironmentName, Strong: true, Exclusive: false}}, DisplayName: kitEnvironmentName,
 	})
 	if err != nil {
 		t.Fatalf("EnsureEnvironment: %v", err)

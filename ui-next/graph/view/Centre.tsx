@@ -283,12 +283,12 @@ function ExplorePanel({ model, state, say, timeZone }: CentreProps) {
 }
 
 /** The panel of the view that is shown, and the name of the landmark it is. */
-const LANDMARKS = { explore: LANDMARK.canvas, history: LANDMARK.versions, query: LANDMARK.query } as const;
+const LANDMARKS = { explore: LANDMARK.canvas, history: LANDMARK.history, query: LANDMARK.query } as const;
 
 function Panel(props: CentreProps) {
   switch (props.state.request.view) {
     case 'history':
-      return <HistoryPanel model={props.model} state={props.state} timeZone={props.timeZone} />;
+      return <HistoryPanel model={props.model} state={props.state} say={props.say} timeZone={props.timeZone} />;
     case 'query':
       return <QueryPanel model={props.model} state={props.state} say={props.say} />;
     case 'explore':

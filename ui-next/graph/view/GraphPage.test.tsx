@@ -15,7 +15,7 @@ import { addressKeyOf, GRAPH_PAGE, paramsOf } from '../route';
 import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';
 import { createFollowerDouble } from '../../testing/followerDouble';
 import { expectNoProse, MAX_TIP_WORDS, watchTips, wordsOf, type TipWatch } from '../../testing/prose';
-import { address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, TIP_NAMES, version, versions } from '../testing';
+import { actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, joinsAnswer, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, TIP_NAMES, version, versions } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 
 // The page over a host whose every answer the test gives: what each pane draws for each state of the history, and what pressing a control does to the model and to the tab's route. The canvas, the axis and the rest are the kit's parts.
@@ -1086,6 +1086,96 @@ describe('the Graph page: the History view', () => {
     expect(pane.getAllByRole('img', { name: /Value not kept/u }).length).toBeGreaterThan(0);
     // What a version does not hold is said nowhere on the pane.
     expect(visible(/does not hold the relationships/u)).toHaveLength(0);
+  });
+
+  it('shows terminal actions with the actor and evidence separate from the outcome', async () => {
+    const made = await listed(versions([{ ...NEWEST, incarnation: 'uid-1' }]));
+    const actions = within(screen.getByRole('region', { name: 'Actions' }));
+    expect(actions.getByText('Reading actions')).toBeDefined();
+    await act(async () => {
+      made.history.calls.actionRuns[0]?.resolve({
+        runs: [
+          actionRun('widget.repair', { actorKind: 'agent', sessionLabel: 'a1b2c3d4', outcome: 'unknown', role: 'affected', disposition: 'uncertain', incomplete: true }),
+          actionRun('widget.delete', { finished: '1700000001000000', outcome: 'denied' }),
+        ],
+        next: '',
+      });
+      await settle();
+    });
+
+    const list = within(actions.getByRole('list', { name: 'Action runs' }));
+    const [repair, remove] = list.getAllByRole('listitem').map((item) => within(item));
+    expect(repair?.getByText('widget.repair')).toBeDefined();
+    expect(repair?.getByText('Agent · a1b2c3d4')).toBeDefined();
+    expect(repair?.getByText(/^Finished .*:22$/u)).toBeDefined();
+    expect(repair?.getByText('Unknown')).toBeDefined();
+    expect(repair?.getByText('Uncertain effect')).toBeDefined();
+    expect(repair?.getByText('Incomplete evidence')).toBeDefined();
+    expect(remove?.getByText('widget.delete')).toBeDefined();
+    expect(remove?.getByText('Person')).toBeDefined();
+    expect(remove?.getByText('Denied')).toBeDefined();
+    expect(remove?.queryByText('Uncertain effect')).toBeNull();
+    expectNoProse(screen.getByRole('region', { name: 'Actions' }));
+  });
+
+  it('distinguishes an unread identity from the absence of action runs', async () => {
+    const made = await listed();
+    const actions = within(screen.getByRole('region', { name: 'Actions' }));
+    expect(actions.getByText('No recorded identity')).toBeDefined();
+    expect(actions.queryByText('No action runs')).toBeNull();
+    expect(made.history.calls.actionRuns).toHaveLength(0);
+  });
+
+  it('uses the action cursor, keeps the first page on a failed next page, and retries that cursor', async () => {
+    const made = await listed(versions([{ ...NEWEST, incarnation: 'uid-1' }]));
+    const actions = within(screen.getByRole('region', { name: 'Actions' }));
+    const user = userEvent.setup();
+    await act(async () => {
+      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.repair')], next: 'next-actions' });
+      await settle();
+    });
+    await user.click(actions.getByRole('button', { name: 'Load more actions' }));
+    expect(made.history.calls.actionRuns[1]?.request).toMatchObject({ cursor: 'next-actions', target: { reference: { incarnation: 'uid-1' } } });
+    expect(made.history.calls.history).toHaveLength(1);
+
+    await act(async () => {
+      made.history.calls.actionRuns[1]?.reject(new Error('Connection interrupted'));
+      await settle();
+    });
+    expect(actions.getByText('More actions not read')).toBeDefined();
+    expect(actions.getByText('widget.repair')).toBeDefined();
+    await user.click(actions.getByRole('button', { name: 'Retry actions' }));
+    expect(made.history.calls.actionRuns[2]?.request.cursor).toBe('next-actions');
+
+    await act(async () => {
+      made.history.calls.actionRuns[2]?.resolve({ runs: [actionRun('widget.create', { finished: '1699999999000000', started: '1699999998000000' })], next: '' });
+      await settle();
+    });
+    expect(actions.getByText('widget.repair')).toBeDefined();
+    expect(actions.getByText('widget.create')).toBeDefined();
+    expect(actions.queryByRole('button', { name: 'Load more actions' })).toBeNull();
+  });
+
+  it.each([['forbidden', 403], ['unauthorized', 401]] as const)('does not keep an earlier action page or reveal details on a %s refusal', async (code, status) => {
+    const made = await listed(versions([{ ...NEWEST, incarnation: 'uid-1' }]));
+    const actions = within(screen.getByRole('region', { name: 'Actions' }));
+    const user = userEvent.setup();
+    await act(async () => {
+      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.repair')], next: 'next-actions' });
+      await settle();
+    });
+    await user.click(actions.getByRole('button', { name: 'Load more actions' }));
+    await act(async () => {
+      made.history.calls.actionRuns[1]?.reject({ type: `omniview:resource/${code}`, title: 'Access denied', status, detail: 'Private resource name' });
+      await settle();
+    });
+
+    expect(actions.getByText('Actions not read')).toBeDefined();
+    expect(actions.queryByText('Private resource name')).toBeNull();
+    expect(actions.queryByText('widget.repair')).toBeNull();
+    expect(actions.queryByText('No action runs')).toBeNull();
+    await user.click(actions.getByRole('button', { name: 'Retry actions' }));
+    expect(made.history.calls.actionRuns[2]?.request.cursor).toBe('');
   });
 
   it('says the first version recorded has nothing before it to compare with, by a glyph and two words, when it is chosen', async () => {

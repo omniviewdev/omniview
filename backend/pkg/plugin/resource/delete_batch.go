@@ -67,7 +67,7 @@ func (c *controller) prepareDeleteBatch(ctx context.Context, pluginID string, re
 		return actions.NativeDeletePlan{}, err
 	}
 	return actions.NativeDeletePlan{
-		Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, Revision: stamp.Changes, Evidence: evidence,
+		Context: ctx, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, Revision: stamp.Changes, Evidence: evidence,
 		Recheck: func(ctx context.Context) error {
 			return c.recheckDeleteBatch(ctx, source, stamp, digest, requests)
 		},

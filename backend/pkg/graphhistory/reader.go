@@ -67,6 +67,11 @@ type Reader interface {
 	Info(ctx context.Context) (Info, error)
 	// History returns the versions of one resource, newest first, a page at a time.
 	History(ctx context.Context, query HistoryQuery) (HistoryResult, error)
+	// ActionRuns pages terminal attempts that link to one exact identity and incarnation. It returns only links
+	// that match that identity, even when the caller may read a run's other links. It does not resolve other runs
+	// or require the resource to still exist. An unauthorized root or unknown or clearing environment is [ErrNotFound].
+	// An error returns no rows or continuation, never part of a page.
+	ActionRuns(ctx context.Context, query ActionRunsQuery) (ActionRunsResult, error)
 	// Neighbourhood returns the resources around one resource, in both directions, as of an instant or now.
 	Neighbourhood(ctx context.Context, query NeighbourhoodQuery) (NeighbourhoodResult, error)
 	// Find returns the resources of one type whose names begin with a prefix, as of an instant or now, in order of scope key

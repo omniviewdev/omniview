@@ -501,6 +501,26 @@ export class ExtensionRootV1 {
 export function folderVisualKey(pluginId: string, folderId: string): VisualKey;
 
 // @public
+export type GraphActionRun = {
+    readonly runID: string;
+    readonly actionID: string;
+    readonly actorKind: 'person' | 'agent';
+    readonly sessionLabel: string;
+    readonly started: GraphHistoryInstant;
+    readonly finished: GraphHistoryInstant;
+    readonly outcome: 'succeeded' | 'failed' | 'cancelled' | 'denied' | 'unknown' | 'skipped';
+    readonly role: 'target' | 'affected';
+    readonly disposition: '' | 'accepted' | 'uncertain';
+    readonly incomplete: boolean;
+};
+
+// @public
+export type GraphActionRunsResult = {
+    readonly runs: GraphActionRun[];
+    readonly next: string;
+};
+
+// @public
 export type GraphHistoryBuildReason = 'notInBuild';
 
 // @public
@@ -799,6 +819,7 @@ export type HistoryFindRequestV1 = {
 export type HistoryHostV1 = {
     readonly info: (options?: HistoryReadOptionsV1) => Promise<HistoryInfoV1>;
     readonly versions: (request: HistoryVersionsRequestV1, options?: HistoryReadOptionsV1) => Promise<GraphHistoryVersions>;
+    readonly actionRuns?: (request: HistoryVersionsRequestV1, options?: HistoryReadOptionsV1) => Promise<GraphActionRunsResult>;
     readonly neighbourhood: (request: HistoryNeighbourhoodRequestV1, options?: HistoryReadOptionsV1) => Promise<GraphHistoryNeighbourhood>;
     readonly changes: (request: HistoryChangesRequestV1, options?: HistoryReadOptionsV1) => Promise<GraphHistoryChanges>;
     readonly coverage: (request: HistoryCoverageRequestV1, options?: HistoryReadOptionsV1) => Promise<GraphHistoryCoverageResult>;
@@ -839,6 +860,10 @@ export type HistoryOperations = {
     readonly versions: {
         readonly request: HistoryVersionsRequestV1;
         readonly answer: GraphHistoryVersions;
+    };
+    readonly actionRuns: {
+        readonly request: HistoryVersionsRequestV1;
+        readonly answer: GraphActionRunsResult;
     };
     readonly neighbourhood: {
         readonly request: HistoryNeighbourhoodRequestV1;

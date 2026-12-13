@@ -162,6 +162,8 @@ export type {
   HistoryVersionsRequestV1,
 } from './history';
 export type {
+  GraphActionRun,
+  GraphActionRunsResult,
   GraphHistoryCause,
   GraphHistoryChangeKind,
   GraphHistoryChanges,

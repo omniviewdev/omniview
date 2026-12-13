@@ -312,6 +312,7 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		action + "Run",
 		action + "Attach",
 		action + "Cancel",
+		plugin + "/resource.GraphHistoryService.ActionRuns",
 		// Metric provider credentials and persisted plugin data.
 		plugin + "/metric.ServiceWrapper.SaveProviderConnection",
 		plugin + "/data.ServiceWrapper.Set",

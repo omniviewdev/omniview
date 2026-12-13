@@ -104,7 +104,7 @@ func hostHarness(t *testing.T, family *fakeFamily, plugins map[string]tools.Plug
 	relay := New(Options{
 		Log: logging.NewNop(), Store: &memoryStore{}, Tools: fakeTools, Connections: &fakeConnections{},
 		Version: "test", Broker: actions.NewBroker(withSettingsApproval(presenter)), HostTools: []HostTools{family},
-		Recorder: actions.NewAgentRecorder(activity),
+		Recorder: actions.NewAgentRecorder(activity, nil),
 	})
 	relay.listenAddr = "127.0.0.1:0"
 	service, settingsCtx := testSettingsService(t, relay)

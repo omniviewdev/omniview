@@ -34,6 +34,17 @@ type Sink interface {
 	// environment is [ErrInvalid] and changes nothing. It may wait for a file, so the host calls it once for each
 	// connection, when the connection is ready, and not on a hot path.
 	EnsureEnvironment(ctx context.Context, spec EnvironmentSpec) (Environment, error)
+	// RecordActionRun atomically commits one terminal attempt and all its links before returning success. It is
+	// not a frame and does not wait for Flush or Promptness. The host calls this from a bounded worker, never
+	// under an action stream or ingest lock. The sink does not take ownership of the run's links.
+	//
+	// An identical repeat of a stored run is a successful no-op; a conflicting repeat is [ErrInvalid] and
+	// changes nothing. Link order does not affect equality, and an omitted admission stamp equals Started.
+	// A run names one ensured environment, with or without links. Unknown or clearing
+	// environments are [ErrNotFound]. A new record of an expired run or one admitted before a completed clear
+	// fence is refused, so retrying a write cannot bring back deleted history. Use Admitted for that fence,
+	// defaulting to Started when unset. An identical retry keeps its original admission stamp.
+	RecordActionRun(ctx context.Context, run ActionRun) error
 	// BeginSnapshot says that a listing of the population starts. Changes that arrive before its end are named by it.
 	BeginSnapshot(population Population) error
 	// SnapshotPart adds resources of the listing, in any number of calls of any size: the sink cuts parts that are too
@@ -215,8 +226,8 @@ type Event struct {
 	Relist RelistReason `json:"relist"`
 	// Err is the cause of EventStopped and EventFailed. The host logs its class and never its text.
 	Err error `json:"-"`
-	// Populations, for EventCommitted: the populations whose committed frames changed what a read of them returns, as the host
-	// named them, each at most once and in no order, at most MaxAllow of them. It holds every such population of every
+	// Populations, for EventCommitted: the populations whose committed frames or action links changed what a read
+	// returns, each at most once and in no order, at most MaxAllow of them. It holds every such population of every
 	// environment that Overflow does not name.
 	Populations []Population `json:"populations"`
 	// Overflow, for EventCommitted: the environments in which more populations were committed than the event can name, each
@@ -240,16 +251,15 @@ const (
 	// EventFailed means the history cannot be used any more and the sink has ended: every call after it is [ErrClosed]
 	// or [ErrUnavailable]. The host closes the backend and the history is unavailable until it is opened again.
 	EventFailed EventKind = "failed"
-	// EventCommitted means that frames were committed, so that a read now returns something it did not before. It is what lets
-	// a window read again when the history changed and on no other cause, and these are the rules that keep it from missing a
-	// change and from asking for nothing:
+	// EventCommitted means that a commit changed what a read returns. It is what lets a window read again when the
+	// history changed and on no other cause, and these are the rules that keep it from missing a change and from asking
+	// for nothing:
 	//
-	//   - It is sent after the frames are committed: a read that begins after the handler is called sees every frame the event
-	//     names, and the handler may read, as it may call the sink.
-	//   - It names, in Event.Populations, every population one of whose committed frames changed what a read of it returns: a
-	//     node, a version or an edge was opened or closed, or the observation of the population began or ended (a reset, or a
-	//     complete snapshot). A heartbeat, an empty batch and a frame that changes nothing name nothing, so that a population
-	//     nobody changes is never named.
+	//   - It is sent after the commit: a read that begins after the handler is called sees the changes the event names,
+	//     and the handler may read, as it may call the sink.
+	//   - It names, in Event.Populations, every population whose committed data changed what a read of it returns: a
+	//     node, a version or an edge was opened or closed, the observation of the population began or ended, or a
+	//     run with a link in the population was added. Heartbeats, empty batches and repeated action runs name nothing.
 	//   - It is told at least once for each commit and no more is promised. The sink merges the commits of a span into one event,
 	//     may deliver events concurrently and in any order, and may name a population again for a commit it named already; a
 	//     window reads again for every event it hears and counts none. So the sink loses none: when it would name more

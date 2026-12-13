@@ -1,7 +1,8 @@
 import { Chip, EmptyState, HistoryList, WorkspaceToolbar } from '@omniviewdev/kit';
 import type { GraphModel, GraphSnapshot } from '../core/model';
-import { historyBannersOf, historyMarksOf, problemLine, type HistoryBannerAction } from '../core/present';
+import { historyBannersOf, historyMarksOf, problemLine, type HistoryBannerAction, type Say } from '../core/present';
 import { HISTORY, LANDMARK } from '../words';
+import { ActionRuns } from './ActionRuns';
 import { Banners } from './Banners';
 import { PageMenu } from './Legend';
 import { Marks } from './Marks';
@@ -72,8 +73,8 @@ function VersionList({ model, state, timeZone }: Props) {
   }
 }
 
-/** What the History view shows under the strip of views: the resource it is about, what the page has to say about the reads, and the list. */
-export function HistoryPanel({ model, state, timeZone }: Props) {
+/** The History centre: the resource, its versions, and the action runs for the selected incarnation. */
+export function HistoryPanel({ model, state, say, timeZone }: Props & { readonly say: Say }) {
   const banners = historyBannersOf(state);
   const resource = state.request.resource;
   const run = (action: HistoryBannerAction): void => {
@@ -99,6 +100,7 @@ export function HistoryPanel({ model, state, timeZone }: Props) {
       <div className={styles.versions}>
         <VersionList model={model} state={state} timeZone={timeZone} />
       </div>
+      <ActionRuns model={model} actions={state.history.actions} say={say} />
     </>
   );
 }
