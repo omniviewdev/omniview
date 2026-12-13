@@ -25,6 +25,27 @@ export type DataTableSort = {
   readonly direction: DataTableDirection;
 };
 
+/**
+ * What the person chose for a table's columns, kept by whoever owns the table: the kit draws what it says and holds nothing of it. A
+ * layout lists the columns the person has *seen*, so that a column that is new to them (a plugin added it) is not mistaken for one they
+ * chose to hide or to show: it takes the default its declaration gives, and joins the person's order after the column declared before it.
+ */
+export type DataTableLayout = {
+  /**
+   * The ids of the columns the person has seen, in the order they chose. Ids that name no declared column are kept by the owner and
+   * ignored here. The identity column stays first and a trailing commands column stays last, whatever this says.
+   */
+  readonly order?: readonly string[] | undefined;
+  /** Among the ids in `order`, the ones the person hid. An id that is not in `order` is a column they have not seen: this does not apply to it. A `required` column and the identity column are never hidden. */
+  readonly hidden?: readonly string[] | undefined;
+  /**
+   * A column's width in px, its padding included (the unit of `DataTableColumn.width`). A column without an entry takes the width the table
+   * plans for it. A width is never under what the column needs: 160 px for the identity column, 72 for the others, its header, and for a
+   * `fixed` column the width it declares.
+   */
+  readonly widths?: Readonly<Record<string, number>> | undefined;
+};
+
 /** One column of a table of `TRow`. A list of columns keeps its identity across renders: build it once, or memoize it. */
 export type DataTableColumn<TRow> = {
   /** Names the column in the sort state; unique in the table. */
@@ -39,6 +60,12 @@ export type DataTableColumn<TRow> = {
    */
   readonly hideHeader?: boolean | undefined;
   readonly fit: DataTableFit;
+  /** The person cannot hide this column. The identity column (the first with `fit: 'id'`) and the trailing commands column are required without saying so. */
+  readonly required?: boolean | undefined;
+  /** The column is not drawn until the person shows it. It applies to a column they have not seen yet (see `DataTableLayout.order`): once they have, what they chose holds. */
+  readonly defaultHidden?: true | undefined;
+  /** `false`: the table takes no width of the person's for this column, whatever the layout holds. */
+  readonly resizable?: false | undefined;
   /** The width of a `fixed` column's cell in px, its padding included: the mock's fitted widths (a ready count 59, a status 157). */
   readonly width?: number | undefined;
   readonly align?: DataTableAlign | undefined;
@@ -86,7 +113,15 @@ export type DataTableProps<TRow> = {
   readonly rows: readonly TRow[];
   /** The identity of a row: stable across updates, never a field a person edits. */
   readonly getRowKey: (row: TRow) => string;
+  /** The columns the table declares, those the person hid included: `layout` chooses which are drawn, so showing or hiding one does not change this list, and a hidden column still sorts when `sort` names it. */
   readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
+  /**
+   * The person's choice of columns: which are shown, in what order and how wide. A change of what is shown renders each row in view once; a change of widths alone, or a new object that makes
+   * the same choice, renders none. Without it the table draws every column that is not `defaultHidden`, in the order declared, at the widths it plans.
+   */
+  readonly layout?: DataTableLayout | undefined;
+  /** Called with the whole next layout when the person changes it through a control of the table. A table without it draws no such control, and `layout` is only read. */
+  readonly onLayoutChange?: ((next: DataTableLayout) => void) | undefined;
   /** Two-line rows (an identity with a line under it) are 40 px; one-line rows 24 px. Compact density takes 2 px off each. */
   readonly lines?: 1 | 2 | undefined;
   /**

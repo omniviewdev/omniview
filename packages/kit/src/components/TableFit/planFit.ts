@@ -9,6 +9,8 @@
 // its full floor. When it scrolls, or even when it does not, the leading utility columns and the identity stay put (they are pinned).
 // A column of commands that ends the row (`trailing`) is pinned to the end edge once the table scrolls, so the buttons of a row stay in reach when a region beside the
 // page narrows it (the quick view). The mock pins at the start only; the end is the kit's.
+// A column whose width the person set (`user`) is counted with the fixed columns, as the mock's solver counts it (`fitSolve`): it takes no part in
+// sharing the room and gives none up. It keeps its kind, which the pins are planned from: an identity column the person made wider is still the identity.
 //
 // What the mock does with the DOM (it measures every cell of every row in a probe) the kit does with numbers: the natural width of a
 // flexible column comes from a sample of the rows (`sample.ts`, `fitColumns.ts`), and the planner only sees the result (ruling R9).
@@ -32,6 +34,8 @@ export type FitInput = {
   readonly utility?: boolean | undefined;
   /** A column of commands that ends the row (the last, `fixed` and with no header word): it sticks to the end edge once the table scrolls. */
   readonly trailing?: boolean | undefined;
+  /** The person set this column's width, and `natural` is it: the column is counted with the fixed columns, whatever its kind, and keeps its kind for the pins. */
+  readonly user?: boolean | undefined;
 };
 
 export type FitPlan = {
@@ -74,7 +78,7 @@ export function planFit(columns: readonly FitInput[], available: number, options
   const flex: FlexColumn[] = [];
   let fixedTotal = 0;
   columns.forEach((input, index) => {
-    if (input.kind === 'fixed') {
+    if (input.kind === 'fixed' || input.user === true) {
       fixedTotal += input.natural;
     } else {
       flex.push({ index, input });

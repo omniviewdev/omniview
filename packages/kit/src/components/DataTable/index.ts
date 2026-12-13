@@ -1,9 +1,11 @@
 export { DataTable } from './DataTable';
+export { resolveColumns } from './resolveColumns';
 export type {
   DataTableAlign,
   DataTableColumn,
   DataTableDirection,
   DataTableFit,
+  DataTableLayout,
   DataTableProps,
   DataTableSelection,
   DataTableSort,

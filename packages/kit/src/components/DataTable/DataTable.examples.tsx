@@ -1,4 +1,4 @@
-import { Button, DataTable, Icon, IconButton, menuTrigger, useMenu, type DataTableColumn, type DataTableSort } from '@omniviewdev/kit';
+import { Button, DataTable, Icon, IconButton, Stack, menuTrigger, useMenu, type DataTableColumn, type DataTableLayout, type DataTableSort } from '@omniviewdev/kit';
 import { useMemo, useState } from 'react';
 import styles from './DataTable.examples.module.css';
 
@@ -41,6 +41,17 @@ const columns: ReadonlyArray<DataTableColumn<Job>> = [
   attemptsColumn,
 ];
 
+const day = (time: number) => new Date(time).toISOString().slice(0, 10);
+
+// `created` is not drawn until the person asks for it (`defaultHidden`); the identity is first and never hidden, whatever the layout says.
+const layoutColumns: ReadonlyArray<DataTableColumn<Job>> = [
+  { id: 'name', header: 'Name', fit: 'id', sortKey: (row) => row.name, text: (row) => row.name, cell: (row) => row.name },
+  { id: 'group', header: 'Group', fit: 'flex', sortKey: (row) => row.group, text: (row) => row.group, cell: (row) => row.group },
+  { id: 'created', header: 'Created', fit: 'flex', defaultHidden: true, sortKey: (row) => row.created, sortKind: 'number', text: (row) => day(row.created), cell: (row) => day(row.created) },
+  stateColumn,
+  attemptsColumn,
+];
+
 const twoLine: ReadonlyArray<DataTableColumn<Job>> = [
   {
     id: 'name',
@@ -64,6 +75,40 @@ const twoLine: ReadonlyArray<DataTableColumn<Job>> = [
 export const Default = () => {
   const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'ascending' });
   return <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={columns} sort={sort} onSortChange={setSort} maxHeight={320} />;
+};
+
+/**
+ * The columns the person chose are the page's: it keeps the `layout`, and the table draws it. The buttons stand in for what edits it. A column that is hidden is not
+ * a column of the table (its cells are never made); showing one renders each row in view once, and a width renders none. The sort is the page's too: the table keeps
+ * sorting by a column it does not draw.
+ */
+export const ColumnLayout = () => {
+  const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'ascending' });
+  // The person has seen every column of the list: `order` names them all, and what they hid is in `hidden`.
+  const [layout, setLayout] = useState<DataTableLayout>({ order: ['name', 'group', 'created', 'state', 'attempts'], hidden: ['created'], widths: {} });
+  const hidden = layout.hidden ?? [];
+  const toggle = (id: string) => {
+    setLayout({ ...layout, hidden: hidden.includes(id) ? hidden.filter((entry) => entry !== id) : [...hidden, id] });
+  };
+
+  const widths = layout.widths ?? {};
+  const wide = widths.group !== undefined;
+  return (
+    <>
+      <Stack direction="row" gap={8} align="center">
+        <Button variant="secondary" pressed={!hidden.includes('created')} onClick={() => {
+          toggle('created');
+        }}>Created column</Button>
+        <Button variant="secondary" pressed={!hidden.includes('state')} onClick={() => {
+          toggle('state');
+        }}>State column</Button>
+        <Button variant="secondary" pressed={wide} onClick={() => {
+          setLayout({ ...layout, widths: wide ? {} : { group: 260 } });
+        }}>Wide group column</Button>
+      </Stack>
+      <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={layoutColumns} layout={layout} sort={sort} onSortChange={setSort} maxHeight={320} />
+    </>
+  );
 };
 
 /** Two-line rows (40 px): an identity with a second line under it. */
