@@ -281,6 +281,9 @@ func (r *Registry) list(ctx context.Context, source Source, plugin string, route
 }
 
 func (r *Registry) Resolve(ctx context.Context, source Source, plugin string, input resourcev2.ActionRequest, streaming *bool) (Plan, error) {
+	if reservedHostActionID(input.Action) {
+		return Plan{}, resourcev2.NewError("INVALID_REQUEST", "This action ID is reserved for the host.")
+	}
 	if source.Discovery {
 		return Plan{}, errRegistryChanged
 	}
@@ -801,6 +804,11 @@ func fetchActionDescriptors(ctx context.Context, source Source, provider resourc
 	}
 	if err = resourcev2.ValidateActionCatalogResponse(route, typ, list); err != nil {
 		return nil, false, err
+	}
+	for i := range list {
+		if reservedHostActionID(list[i].ID) {
+			return nil, false, resourcev2.NewError("PROVIDER_ERROR", "A provider advertised an action ID reserved for the host.")
+		}
 	}
 	if err = verifyActionCatalog(ctx, source, route, catalog); err != nil {
 		return nil, false, err

@@ -535,6 +535,7 @@ export type DataTableProps<TRow> = {
     readonly onSortChange?: ((sort: DataTableSort) => void) | undefined;
     readonly selection?: DataTableSelection<TRow> | undefined;
     readonly onRowActivate?: ((row: TRow, event: MouseEvent_2<HTMLElement>) => void) | undefined;
+    readonly onRowFocus?: ((row: TRow | undefined, key: string | undefined) => void) | undefined;
     readonly rowsAreImmutable?: boolean | undefined;
     readonly maxHeight?: number | undefined;
     readonly rowMenu?: string | undefined;

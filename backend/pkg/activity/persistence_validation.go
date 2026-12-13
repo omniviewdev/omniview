@@ -111,7 +111,7 @@ func validatePersistedState(state diskState) error {
 	if uint64(len(state.Records)) > math.MaxUint64-state.Revision {
 		return fmt.Errorf("snapshot revision lacks recovery headroom")
 	}
-	return nil
+	return validateNativeActionLinks(state.Records)
 }
 
 func validatePersistedRecord(id string, stored storedRecord, revision uint64) error {
@@ -137,7 +137,10 @@ func validatePersistedRecord(id string, stored storedRecord, revision uint64) er
 	if err := validateSpec(sdk.Spec{Source: &r.Source, Severity: r.Severity, ParentID: r.ParentID, Presentation: r.Presentation}, stored.Owner); err != nil {
 		return fmt.Errorf("invalid specification: %w", err)
 	}
-	return validatePersistedKind(stored.Owner, r)
+	if err := validatePersistedKind(stored.Owner, r); err != nil {
+		return err
+	}
+	return validateStoredNativeAction(stored)
 }
 
 func validateStoredActor(v *storedRecord) error {

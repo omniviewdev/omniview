@@ -103,7 +103,7 @@ func TestSavedTaskHistoryRetainsLegacyAndOptionalMetadata(t *testing.T) {
 	record.Data = &resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
 		"affected": {Kind: "uint64", Uint: "18446744073709551615"},
 	}}
-	state.Records[record.ID] = storedRecord{Owner: legacy.Owner, Record: record, Actor: nil}
+	state.Records[record.ID] = storedRecord{Owner: legacy.Owner, Record: record, Actor: nil, NativeAction: nil}
 	state.Revision = record.Revision
 	data, err := json.Marshal(state)
 	if err != nil {
@@ -313,7 +313,7 @@ func TestHistoryOverflowPrunesOldestInsteadOfRejectingEveryCommit(t *testing.T) 
 		record := seed
 		record.ID = fmt.Sprintf("%032x", i)
 		record.Revision = uint64(i)
-		state.Records[record.ID] = storedRecord{Record: record, Owner: "native:alpha", Actor: nil}
+		state.Records[record.ID] = storedRecord{Record: record, Owner: "native:alpha", Actor: nil, NativeAction: nil}
 	}
 	state.Revision = 250
 	data, err := json.Marshal(state)

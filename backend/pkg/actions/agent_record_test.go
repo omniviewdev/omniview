@@ -210,7 +210,7 @@ func TestDenyRecordingKeepsHumanOutcomeAndPresentation(t *testing.T) {
 	require.NoError(t, err)
 	run, err := NewRecorder(service, nil).Begin(ctx, "alpha", resourcev2.ActionRequest{}, &presentation, "")
 	require.NoError(t, err)
-	denyRecording(run)
+	denyRecording(run, nil)
 	run.Observe(ActionSnapshot{Sequence: 1, Terminal: true, Event: ActionEventDTO{Type: sdkaction.EventComplete}})
 	records := service.Snapshot().Records
 	require.Len(t, records, 1)

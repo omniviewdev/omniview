@@ -1,5 +1,7 @@
 import { CancellablePromise } from '@wailsio/runtime/cancellable';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { HostStartResourceActionRequest } from '../action/hostTypes';
+import { startResourceAction } from '../action/tracked';
 import type { ActivityClient } from './client';
 import type {
   ActivityChange,
@@ -103,6 +105,35 @@ describe('activity host bridge', () => {
     expect(decoded.presentation.progress.current).toBe('9007199254740993');
     expect(decoded.request.expectedDescriptor.effect).toBe('write');
     expect(encoded).toContain('"maximum":18446744073709551615');
+  });
+
+  it.each([
+    ['plugin', ''],
+    ['connection', 'connection'],
+  ] as const)('restricts a tracked %s action to the private host caller', async (scope, connection) => {
+    const request: HostStartResourceActionRequest = {
+      pluginID: 'opaque-provider',
+      request: {
+        route: { connection }, action: 'run', input: { kind: 'null' },
+        expectedDescriptor: {
+          id: 'run', label: 'Run', description: '', icon: '', scope, effect: 'write', streaming: false,
+        },
+      },
+      presentation: { title: 'Work' },
+    };
+    native.invoke.mockResolvedValueOnce({ record: cleanRecord });
+
+    expect(() => activityClient.startResourceAction(request as StartResourceActionRequest)).toThrow('The action requires a resource target.');
+    expect(native.invoke).not.toHaveBeenCalled();
+
+    await expect(startResourceAction(request)).resolves.toEqual(cleanRecord);
+    const [, , , encoded] = native.invoke.mock.calls[0];
+    expect(native.invoke).toHaveBeenCalledExactlyOnceWith(
+      'github.com/omniviewdev/omniview/backend/pkg/actions.Service.Run',
+      request.pluginID, 'tracked', encoded,
+    );
+    const { route, ...targetless } = request.request;
+    expect(JSON.parse(encoded)).toEqual({ ...request, request: connection ? { route, ...targetless } : targetless });
   });
 
   it('cancels the host call while waiting for a tracked run', async () => {

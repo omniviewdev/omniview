@@ -48,7 +48,8 @@ export {
     SchemaDocumentReference,
     ScopeEntry,
     ScopeExtractor,
-    SourceCoverage
+    SourceCoverage,
+    TypeActionTarget
 } from "./models.js";
 
 export type {

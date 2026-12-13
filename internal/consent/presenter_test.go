@@ -3,7 +3,9 @@
 package consent
 
 import (
+	"bytes"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,6 +45,24 @@ func TestDecisionProofRejectsExtraOutput(t *testing.T) {
 	require.NoError(t, err)
 	_, err = output.proof()
 	require.Error(t, err)
+}
+
+func TestConsentPromptDoesNotTruncateOverflowingArguments(t *testing.T) {
+	request := newTestDialog(t.Context()).prompt
+	request.Request.Stage = "action-batch"
+	request.Request.ArgumentsJSON = `{"input":"` + strings.Repeat("<", 1<<20) + `"}`
+	body, err := encodePayload(request, maxPromptBytes)
+	require.NoError(t, err)
+
+	var decoded prompt
+	require.NoError(t, decodeJSON(bytes.NewReader(body), &decoded))
+	require.Equal(t, request.Request.ArgumentsJSON, decoded.Request.ArgumentsJSON)
+
+	// These bytes fit before JSON escaping, but the real prompt envelope exceeds the cap.
+	request.Request.ArgumentsJSON = `{"input":"` + strings.Repeat("<", maxPromptBytes/6) + `"}`
+	body, err = encodePayload(request, maxPromptBytes)
+	require.ErrorIs(t, err, errUnavailable)
+	require.Nil(t, body)
 }
 
 func TestConsentChildDoesNotInheritHostDebugOrProfile(t *testing.T) {

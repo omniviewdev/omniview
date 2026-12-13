@@ -1,11 +1,13 @@
 import { Call, type CancellablePromise } from '@wailsio/runtime';
+import { projectActivityRecord } from '../activity/proposals';
 import type { ActivityRecord } from '../activity/types';
 import type { Value } from '../resource/v2/domain';
+import type { DeleteBatchResult } from './hostTypes';
 
 const service = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service';
 
 export function invokeAction<T>(
-  method: 'List' | 'Get' | 'Run' | 'Attach' | 'Cancel',
+  method: 'List' | 'ListPinned' | 'Get' | 'Run' | 'Attach' | 'Cancel',
   ...args: unknown[]
 ): CancellablePromise<T> {
   return Call.ByName(`${service}.${method}`, ...args);
@@ -16,6 +18,11 @@ type RunResults = {
   unary: { value: Value };
   stream: { handle: string };
   tracked: { record: ActivityRecord };
+  bulk: { record: ActivityRecord };
+  retry: { record: ActivityRecord };
+  delete: { delete: DeleteBatchResult };
+  'delete-withdraw': { value: Value };
+  command: { value: Value };
 };
 
 export function runAction<Lane extends keyof RunResults>(
@@ -24,4 +31,17 @@ export function runAction<Lane extends keyof RunResults>(
   encoded: string,
 ): CancellablePromise<RunResults[Lane]> {
   return invokeAction('Run', pluginID, lane, encoded);
+}
+
+export type ActionReceiptObserver = (record: ActivityRecord) => void;
+
+/** Observe admission in the raw Wails reaction, before the projected promise settles. */
+export function runRecordedAction(
+  pluginID: string, lane: 'tracked' | 'bulk' | 'retry', encoded: string, observe?: ActionReceiptObserver,
+): CancellablePromise<ActivityRecord> {
+  return runAction(pluginID, lane, encoded).then(({ record }) => {
+    const receipt = projectActivityRecord(record);
+    observe?.(receipt);
+    return receipt;
+  });
 }

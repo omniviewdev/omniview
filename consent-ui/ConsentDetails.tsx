@@ -1,4 +1,5 @@
 import type { ActionConfirmProps } from './ConsentPage';
+import type { NativeDetails } from './NativeArguments';
 
 export const CONSENT_TITLE = 'Allow action request?';
 export const CONSENT_MESSAGE = 'Approval applies only to this request. Canceling or closing the window denies it.';
@@ -12,6 +13,18 @@ const stageCopy = {
   exact: {
     label: 'Exact action',
     description: 'Allows the requested action on the target shown below.',
+  },
+  'action-batch': {
+    label: 'Exact action batch',
+    description: 'Allows the requested action with these parameters on every listed target.',
+  },
+  'resource-delete': {
+    label: 'Resource deletion',
+    description: 'Allows deletion of every listed target with provider defaults. Review the available warnings before approving.',
+  },
+  command: {
+    label: 'Extension command',
+    description: 'Allows the named command to run in the context shown below.',
   },
   settings: {
     label: 'Host settings change',
@@ -47,13 +60,82 @@ function Prose({ title, message }: { readonly title: string; readonly message: s
   );
 }
 
+type Batch = Extract<NativeDetails, { readonly kind: 'batch' }>;
+type BatchTarget = Batch['targets'][number];
+
+function DeletionEvidence({ evidence }: Pick<BatchTarget, 'evidence'>) {
+  if (!evidence || Object.keys(evidence).length === 0) {
+    return <p>Deletion evidence unavailable.</p>;
+  }
+
+  return (
+    <dl>
+      {evidence.propagation !== undefined && <>
+        <dt>Propagation</dt>
+        <dd><bdi>{visibleText(evidence.propagation)}</bdi></dd>
+      </>}
+      {evidence.finalizers !== undefined && <>
+        <dt>Finalizers</dt>
+        <dd>{evidence.finalizers.length === 0 ? 'None reported' : (
+          <ul>{evidence.finalizers.map((finalizer, index) => (
+            <li key={index}><bdi>{visibleText(finalizer)}</bdi></li>
+          ))}</ul>
+        )}</dd>
+      </>}
+      {evidence.dependents !== undefined && <>
+        <dt>Dependents</dt>
+        <dd>{evidence.dependents.length === 0 ? 'None reported' : (
+          <ul>{evidence.dependents.map((reference, index) => (
+            <li key={index}>
+              <pre dir="ltr" data-ov-selectable="">{visibleText(JSON.stringify(reference, null, 2), true)}</pre>
+            </li>
+          ))}</ul>
+        )}</dd>
+      </>}
+      {evidence.warnings !== undefined && evidence.warnings.length !== 0 && <>
+        <dt>Warnings</dt>
+        <dd><ul>{evidence.warnings.map((warning, index) => (
+          <li key={index}><bdi>{visibleText(warning)}</bdi></li>
+        ))}</ul></dd>
+      </>}
+    </dl>
+  );
+}
+
+function AffectedTargets({ targets, deleting }: Pick<Batch, 'targets'> & { readonly deleting: boolean }) {
+  return (
+    <>
+      <h2>Affected targets ({targets.length})</h2>
+      {deleting && <p>Warnings may include provider text. This preview may not include every dependent or finalizer.</p>}
+      <ol aria-label="Affected targets">
+        {targets.map(({ reference, expectedRevision, evidence }, index) => (
+          <li key={index}>
+            <pre dir="ltr" data-ov-selectable="">{visibleText(JSON.stringify(reference.address, null, 2), true)}</pre>
+            <dl>
+              <dt>Incarnation</dt>
+              <dd><bdi>{reference.incarnation === undefined ? 'Not pinned' : visibleText(reference.incarnation)}</bdi></dd>
+              {deleting && <>
+                <dt>Expected revision</dt>
+                <dd><bdi>{expectedRevision === undefined ? 'Not pinned' : visibleText(expectedRevision)}</bdi></dd>
+              </>}
+            </dl>
+            {deleting && <DeletionEvidence evidence={evidence} />}
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}
+
 export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>) {
   const isAgent = request.origin === 'external-agent';
   const stage = stageCopy[request.stage];
   // Effect classification does not attest who authored the display text.
-  const hasHostProse = request.stage === 'settings' || request.stage === 'credential';
+  const hasHostProse = request.stage === 'settings' || request.stage === 'credential' || request.stage === 'resource-delete';
   const hasProse = request.title !== '' || request.message !== '';
   const hasDisplayNames = request.pluginName !== '' || request.connectionName !== '';
+  const details = request.stage === 'action-batch' || request.stage === 'resource-delete' || request.stage === 'command'
+    ? request.details : undefined;
   return (
     <>
       <dl>
@@ -61,6 +143,18 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
         <dd><strong>{stage.label}</strong><br />{stage.description}</dd>
         <dt>Action ID</dt>
         <dd><bdi>{visibleText(request.target.Action) || 'Not resolved'}</bdi></dd>
+        {details?.kind === 'command' && <>
+          <dt>Extension point</dt>
+          <dd><bdi>{visibleText(details.point)}</bdi></dd>
+          <dt>Declared command label</dt>
+          <dd><bdi>{visibleText(details.label)}</bdi></dd>
+          <dt>Provider-declared confirmation verb</dt>
+          <dd><bdi>{visibleText(details.verb)}</bdi></dd>
+          {details.targetLabel !== undefined && <>
+            <dt>Context label</dt>
+            <dd><bdi>{visibleText(details.targetLabel)}</bdi></dd>
+          </>}
+        </>}
         <dt>Request ID</dt>
         <dd><bdi>{visibleText(request.id)}</bdi></dd>
         <dt>Actor</dt>
@@ -80,15 +174,16 @@ export function ConsentDetails({ request }: Pick<ActionConfirmProps, 'request'>)
           <dt>Tool ID</dt>
           <dd><bdi>{visibleText(request.mcpName)}</bdi></dd>
         </>}
-        {(request.incarnation || (request.stage === 'exact' && request.target.Object)) && <>
+        {(!details && (request.incarnation || (request.stage === 'exact' && request.target.Object))) && <>
           <dt>Incarnation</dt>
           <dd><bdi>{visibleText(request.incarnation) || 'Not pinned'}</bdi></dd>
         </>}
       </dl>
-      <h2>Target</h2>
+      <h2>{details ? 'Access route and action' : 'Target'}</h2>
       <pre dir="ltr" data-ov-selectable="" aria-label="Target">{visibleText(JSON.stringify(request.target, null, 2), true)}</pre>
+      {details?.kind === 'batch' && <AffectedTargets targets={details.targets} deleting={request.stage === 'resource-delete'} />}
       <h2>Parameters</h2>
-      <pre dir="ltr" data-ov-selectable="" aria-label="Parameters">{visibleText(request.argumentsJSON, true)}</pre>
+      <pre dir="ltr" data-ov-selectable="" aria-label="Parameters">{visibleText(details?.inputJSON ?? request.argumentsJSON, true)}</pre>
       <p>⟦U+…⟧ shows a character by its code point.</p>
       {hasHostProse && hasProse && (
         <section aria-label="Host details">

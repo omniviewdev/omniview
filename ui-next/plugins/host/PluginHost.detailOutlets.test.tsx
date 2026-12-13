@@ -22,6 +22,9 @@ import { NO_ROUTE } from './route';
 
 // Everything from manifest decoding through named System.register dispatch and the real page/kit is live.
 const readAsset = vi.fn();
+vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original => ({
+  ...await original<Record<string, unknown>>(), GetActions: vi.fn().mockResolvedValue([]),
+}));
 // A leaked desktop call (including a late cancellation) must fail this native-free fixture, never reach localhost.
 const network = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected transport outside the detail fixture'));
 const views = `System.register(['react/jsx-runtime'],function(ex){var jsx;return {setters:[function(m){jsx=m.jsx;}],execute:function(){

@@ -17,7 +17,7 @@ const mcpInputArgument = "input"
 // MCPEligible reports whether a descriptor can be offered to a finite MCP caller.
 // It does not authorize execution.
 func MCPEligible(d *sdkaction.Descriptor) bool {
-	return d != nil && !d.Streaming && d.AgentEligible()
+	return d != nil && !reservedHostActionID(d.ID) && !d.Streaming && d.AgentEligible()
 }
 
 // MCPResourceActionEligible restricts the grouped action tool to resource scopes.

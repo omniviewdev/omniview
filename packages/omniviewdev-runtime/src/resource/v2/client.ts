@@ -1,6 +1,6 @@
 import { Call, Events, type CancellablePromise } from '@wailsio/runtime';
-import { decodeActionCatalog, decodeActionDescriptor } from '../../action/catalogJSON';
-import { invokeAction, runAction } from '../../action/service';
+import { Action as nativeAction, GetAction as nativeGetAction, GetActions as nativeGetActions, StreamAction as nativeStreamAction } from '../../action/native';
+import { invokeAction } from '../../action/service';
 import type { ActionEvent } from '../../action/types';
 import { projectActivityPresentation } from '../../activity/proposals';
 import type {
@@ -57,9 +57,8 @@ import type {
   ResolveTargetRequest,
 } from './host';
 import type { Connection } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
-import { encodeActionRequestJSON, encodeRequestJSON } from './requestJSON';
-import { observeFrontendOperation } from '../../telemetry/frontendSpans';
-import type { FrontendSpanAttributes } from '../../telemetry/frontendSpanSchema';
+import { encodeRequestJSON, ResourceActionTargetError } from './requestJSON';
+import { observeResourceCall } from './observeCall';
 import type { ConnectionMetadataEnvelope } from '../../connection/metadata';
 import type { ActivityPresentation } from '../../activity/types';
 import { visualStore } from '../../visuals/host';
@@ -67,20 +66,6 @@ import { visualStore } from '../../visuals/host';
 const service = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper';
 function invoke<T>(method: string, ...args: unknown[]): CancellablePromise<T> {
   return Call.ByName(`${service}.${method}`, ...args);
-}
-
-function observeResourceCall<T>(
-  operation: 'get' | 'enumerate' | 'native_query' | 'mutate' | 'action' | 'stream_action',
-  pluginID: string,
-  call: CancellablePromise<T>,
-  resourceType?: string,
-): CancellablePromise<T> {
-  const attrs: FrontendSpanAttributes = { operation, plugin_id: pluginID };
-  if (resourceType) attrs.resource_type = resourceType;
-  return observeFrontendOperation('frontend.resource.call', attrs, call);
-}
-function actionResourceType(request: ActionRequest): string | undefined {
-  return request.reference?.address.type ?? request.typeTarget?.type;
 }
 
 export const Features = (pluginID: string) => invoke<FeatureSet>('Features', pluginID);
@@ -122,14 +107,7 @@ export const Mutate = (pluginID: string, request: MutationRequest) =>
     invoke<Record>('Mutate', pluginID, encodeRequestJSON(request, [pluginID])),
     request.reference.address.type,
   );
-export const Action = (pluginID: string, request: ActionRequest) =>
-  observeResourceCall(
-    'action',
-    pluginID,
-    runAction(pluginID, 'unary', encodeActionRequestJSON(request, [pluginID, 'unary']))
-      .then(({ value }) => value),
-    actionResourceType(request),
-  );
+export const Action = (pluginID: string, request: ActionRequest) => nativeAction(pluginID, request, true);
 export const ResolveTarget = (pluginID: string, request: ResolveTargetRequest) =>
   invoke<ResolvedResourceTarget>('ResolveTarget', pluginID, request);
 export const ResolveReference = (pluginID: string, request: ResolveReferenceRequest) =>
@@ -185,18 +163,18 @@ export const GetHealth = (pluginID: string, request: GetRequest, body: Value) =>
   );
 export const GetResourceEvents = (pluginID: string, request: GetRequest, limit: number) =>
   invoke<ResourceEvent[]>('GetResourceEvents', pluginID, request, limit);
+function captureResourceCatalogRoute({ connection }: AccessRoute, type: string): AccessRoute {
+  if (typeof connection !== 'string' || connection === '' || typeof type !== 'string' || type === '') {
+    throw new ResourceActionTargetError();
+  }
+  return { connection };
+}
+
 export const GetActions = (pluginID: string, route: AccessRoute, type: string) =>
-  invokeAction<string>('List', pluginID, route, type).then(decodeActionCatalog);
+  nativeGetActions(pluginID, captureResourceCatalogRoute(route, type), type);
 export const GetAction = (pluginID: string, route: AccessRoute, type: string, actionID: string) =>
-  invokeAction<string>('Get', pluginID, route, type, actionID).then(decodeActionDescriptor);
-export const StreamAction = (pluginID: string, request: ActionRequest) =>
-  observeResourceCall(
-    'stream_action',
-    pluginID,
-    runAction(pluginID, 'stream', encodeActionRequestJSON(request, [pluginID, 'stream']))
-      .then(({ handle }) => handle),
-    actionResourceType(request),
-  );
+  nativeGetAction(pluginID, captureResourceCatalogRoute(route, type), type, actionID);
+export const StreamAction = (pluginID: string, request: ActionRequest) => nativeStreamAction(pluginID, request, true);
 export interface ActionSnapshot {
   sequence: number;
   event: ActionEvent<Value, AppError, ActivityPresentation>;

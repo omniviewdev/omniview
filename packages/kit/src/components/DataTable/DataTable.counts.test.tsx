@@ -6,7 +6,7 @@
 // bench reads the same counts in WebKit and Chromium on real rows.
 import { act, fireEvent, render } from '@testing-library/react';
 import { Profiler, useState, type ReactElement } from 'react';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Icon } from '../Icon';
 import { DataTable } from './DataTable';
 import type { DataTableColumn, DataTableProps } from './types';
@@ -121,30 +121,32 @@ describe('elements', () => {
 });
 
 describe('renders', () => {
-  function Harness({ rows, onCommit }: { rows: Job[]; onCommit: () => void }) {
+  type RowFocus = DataTableProps<Job>['onRowFocus'];
+
+  function Harness({ rows, onCommit, onRowFocus }: { rows: Job[]; onCommit: () => void; onRowFocus: RowFocus }) {
     const [tick, setTick] = useState(0);
     return (
       <>
         <button type="button" data-testid="parent" onClick={() => {
           setTick(tick + 1); 
         }}>{`parent ${tick}`}</button>
-        <Counted onCommit={onCommit} label="Jobs" rows={rows} getRowKey={getRowKey} columns={columns} selection={selection} onRowActivate={() => undefined} lines={2} rowsAreImmutable />
+        <Counted onCommit={onCommit} label="Jobs" rows={rows} getRowKey={getRowKey} columns={columns} selection={selection} onRowActivate={() => undefined} onRowFocus={(row, key) => onRowFocus?.(row, key)} lines={2} rowsAreImmutable />
       </>
     );
   }
 
-  const setup = (rows: Job[]) => {
+  const setup = (rows: Job[], onRowFocus?: RowFocus) => {
     let commits = 0;
     const onCommit = () => {
       commits += 1;
     };
 
-    const view = render(<Harness rows={rows} onCommit={onCommit} />);
+    const view = render(<Harness rows={rows} onCommit={onCommit} onRowFocus={onRowFocus} />);
     return {
       view,
       commits: () => commits,
       rerender: (next: Job[]) => {
-        view.rerender(<Harness rows={next} onCommit={onCommit} />); 
+        view.rerender(<Harness rows={next} onCommit={onCommit} onRowFocus={onRowFocus} />);
       },
       settle: () => {
         commits = 0;
@@ -226,6 +228,31 @@ describe('renders', () => {
     expect(table.commits()).toBe(0);
   });
 
+  it('reports row focus only on interaction, without rendering the table or building a new window', () => {
+    const rows = jobs(128);
+    const onRowFocus = vi.fn<NonNullable<RowFocus>>();
+    const table = setup(rows, onRowFocus);
+    const region = table.view.getByRole('region');
+    Object.defineProperty(region, 'scrollTop', { configurable: true, value: 2000 });
+    act(() => {
+      fireEvent.scroll(region);
+    });
+    expect(onRowFocus).not.toHaveBeenCalled();
+
+    table.settle();
+    const row = rows[60];
+    if (row === undefined) {
+      throw new Error('Missing fixture row 60 in the scrolled window');
+    }
+
+    act(() => {
+      table.view.getByRole('checkbox', { name: `Select ${row.name}` }).focus();
+    });
+    expect(onRowFocus).toHaveBeenCalledExactlyOnceWith(row, row.key);
+    expect(table.commits()).toBe(0);
+    expect(cellCalls).toBe(0);
+  });
+
   it('a click on a checkbox renders at most two rows in one commit (MNR-T4)', () => {
     const rowsOnce = jobs(5025);
     let commits = 0;
@@ -271,7 +298,7 @@ describe('listeners and writes', () => {
     };
 
     try {
-      const view = render(<DataTable label="Jobs" rows={jobs(rows)} getRowKey={getRowKey} columns={columns} selection={selection} onRowActivate={() => undefined} lines={2} />);
+      const view = render(<DataTable label="Jobs" rows={jobs(rows)} getRowKey={getRowKey} columns={columns} selection={selection} onRowActivate={() => undefined} onRowFocus={() => undefined} lines={2} />);
       const region = view.getByRole('region');
       act(() => {
         fireEvent.scroll(region);

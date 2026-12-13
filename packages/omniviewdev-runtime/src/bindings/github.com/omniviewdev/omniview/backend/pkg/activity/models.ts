@@ -59,6 +59,14 @@ export class Record {
     "data"?: resourcev2$0.Value | null;
     "visibility": activity$0.Visibility;
     "actor"?: Actor | null;
+    "retryRootId"?: string;
+    "attempt"?: number;
+    "retryEligible"?: boolean;
+    "retrySuperseded"?: boolean;
+    "typeTarget"?: resourcev2$0.TypeActionTarget | null;
+    "batchSize"?: number;
+    "batchChild"?: boolean;
+    "batchSkipped"?: boolean;
 
     /** Creates a new Record instance. */
     constructor($$source: Partial<Record> = {}) {
@@ -104,6 +112,7 @@ export class Record {
         const $$createField13_0 = $$createType7;
         const $$createField15_0 = $$createType8;
         const $$createField16_0 = $$createType10;
+        const $$createField21_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
             $$parsedSource["source"] = $$createField2_0($$parsedSource["source"]);
@@ -125,6 +134,9 @@ export class Record {
         }
         if ("actor" in $$parsedSource) {
             $$parsedSource["actor"] = $$createField16_0($$parsedSource["actor"]);
+        }
+        if ("typeTarget" in $$parsedSource) {
+            $$parsedSource["typeTarget"] = $$createField21_0($$parsedSource["typeTarget"]);
         }
         return new Record($$parsedSource as Partial<Record>);
     }
@@ -150,7 +162,7 @@ export class Snapshot {
      * Creates a new Snapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): Snapshot {
-        const $$createField1_0 = $$createType12;
+        const $$createField1_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField1_0($$parsedSource["records"]);
@@ -179,7 +191,7 @@ export class Subscription {
      * Creates a new Subscription instance from a string or object.
      */
     static createFrom($$source: any = {}): Subscription {
-        const $$createField1_0 = $$createType13;
+        const $$createField1_0 = $$createType15;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("snapshot" in $$parsedSource) {
             $$parsedSource["snapshot"] = $$createField1_0($$parsedSource["snapshot"]);
@@ -200,6 +212,8 @@ const $$createType7 = $Create.Nullable($$createType6);
 const $$createType8 = activity$0.Visibility.createFrom;
 const $$createType9 = Actor.createFrom;
 const $$createType10 = $Create.Nullable($$createType9);
-const $$createType11 = Record.createFrom;
-const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = Snapshot.createFrom;
+const $$createType11 = resourcev2$0.TypeActionTarget.createFrom;
+const $$createType12 = $Create.Nullable($$createType11);
+const $$createType13 = Record.createFrom;
+const $$createType14 = $Create.Array($$createType13);
+const $$createType15 = Snapshot.createFrom;

@@ -47,6 +47,24 @@ describe('load', () => {
     expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', generation: 'two' });
   });
 
+  it('keeps the latest resource capability when a bundle is already loading for the same generation', async () => {
+    const pending = Promise.withResolvers<unknown>();
+    const loader = deps(async () => pending.promise);
+    const importBundle = vi.spyOn(loader, 'importBundle');
+    const store = new PluginStore(loader);
+    const plugin = descriptor('acme');
+
+    const loading = store.load(plugin);
+    await store.load({ ...plugin, resourceProvider: false });
+    pending.resolve(good());
+    await loading;
+
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', resourceProvider: false });
+    await store.load({ ...plugin, resourceProvider: true });
+    expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', resourceProvider: true });
+    expect(importBundle).toHaveBeenCalledOnce();
+  });
+
   it('drops the answer of a load still in flight for a generation that a newer one replaced', async () => {
     const pending = Promise.withResolvers<unknown>();
     const started = Promise.withResolvers<AbortSignal>();

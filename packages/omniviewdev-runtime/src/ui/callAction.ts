@@ -1,9 +1,11 @@
 import type { CancellablePromise } from '@wailsio/runtime';
-import { withActionConnectionReady } from '../connection/connectionReadiness';
+import type { HostActionRequest } from '../action/hostTypes';
+import { Action } from '../action/native';
+import { watchActionConnectionReadiness, withActionConnectionReady } from '../connection/connectionReadiness';
 import { parseAppError } from '../errors/parseAppError';
 import { ErrorTypes, type AppError } from '../errors/types';
-import { Action } from '../resource/v2/client';
-import type { ActionRequest, Value } from '../resource/v2/domain';
+import type { AccessRoute, ActionRequest, Value } from '../resource/v2/domain';
+import { ResourceActionTargetError } from '../resource/v2/requestJSON';
 
 export interface CallActionOptions {
   /** The plugin whose backend runs the action. */
@@ -17,9 +19,27 @@ export interface CallActionOptions {
   signal?: AbortSignal;
 }
 
+export type CallHostActionOptions = Omit<CallActionOptions, 'request'> & {
+  request: HostActionRequest;
+  /** Check the host's selected action once, immediately before send, after authorization and encoding. */
+  current?: () => boolean;
+  /** Authorize a live host demand after readiness. A refusal never sends the action. */
+  authorize?: () => Promise<boolean>;
+};
+
 const changed: AppError = {
   type: ErrorTypes.RESOURCE_RESET_REQUIRED, code: 'RESET_REQUIRED', status: 409, title: 'Connection changed',
   detail: 'The connection changed while the action was running, so its answer was not delivered.', recovery: 'restartQuery',
+};
+
+const staleTarget: AppError = {
+  type: ErrorTypes.RESOURCE_RESET_REQUIRED, code: 'RESET_REQUIRED', status: 409, title: 'Action target changed',
+  detail: 'The action target changed before the action was sent.', recovery: 'restartQuery',
+};
+
+const forbidden: AppError = {
+  type: ErrorTypes.RESOURCE_FORBIDDEN, code: 'FORBIDDEN', status: 403, title: 'Access denied',
+  detail: 'The operation is not permitted.', recovery: 'none',
 };
 
 /** The one shape a rejection has: an `Error` that holds the host's public problem and nothing else. `parseAppError` reads it back, as it reads a rejection of any other call. */
@@ -34,7 +54,7 @@ function rejection(problem: AppError): Error {
  * nothing is invalidated afterwards (a page that wants fresh data asks for it), and the caller shows failures instead of the runtime raising a notification. The host leaves quiet reads out of activity
  * and applies its activity policy to other actions. Each call asks the host: none is shared with another, retried or remembered by the runtime. A value that must not
  * outlive the press that asked for it, such as a stored secret shown on request or a credential typed into a form, is therefore held by the component that asked and by nothing else. That depends on one guard outside this
- * file: Wails writes the arguments and the result of every binding call to its own log at the debug level, and the host never sets that level (`TestTheOptionsHandedToWailsSetNeitherLoggerNorLogLevel`, root package, fails when it
+ * file: Wails writes the arguments and the result of every binding call to its own log at the debug level, and the host never sets that level (`TestWailsApplicationsKeepPrivateDataOutOfLogs`, root package, fails when it
  * does; `credential_service_types.go` gives the reason). Re-check that line of Wails (`messageprocessor_call.go`, "Binding call complete") whenever Wails is upgraded.
  *
  * The connection must be ready. A fresh, event-tracked connected snapshot can avoid a readiness check. The call never starts the connection, sends on a changed connection, or delivers an answer that arrives after it changed. The frontend knows only the
@@ -48,7 +68,44 @@ function rejection(problem: AppError): Error {
  *
  * Use this caller-only lane for quiet finite reads. The host obtains any required confirmation before dispatch.
  */
-export async function callAction({ pluginID, request, signal }: CallActionOptions): Promise<Value> {
+export function callAction(input: CallActionOptions): Promise<Value> {
+  return callOnce(input, true);
+}
+
+/** Run a unary action from the host, including connection and plugin actions. */
+export function callHostAction(options: CallHostActionOptions): Promise<Value> {
+  return callOnce(options, false);
+}
+
+/**
+ * Fence a host action around its connection, if any. If the operation obtains
+ * a durable record or stream handle, capture it inside the callback: the
+ * connection can change after the host replies. Authorization in `beforeDispatch`
+ * is followed by a synchronous readiness check before `operation` begins.
+ */
+export function withHostActionConnectionReady<T>(
+  pluginID: string,
+  { connection }: AccessRoute,
+  operation: () => Promise<T>,
+  beforeDispatch?: () => Promise<void>,
+): Promise<T> {
+  if (connection !== '') return withActionConnectionReady(pluginID, connection, operation, beforeDispatch);
+
+  // Plugin scope has no readiness to check. Defer dispatch so cancellation can be armed first.
+  return beforeDispatch ? Promise.resolve().then(beforeDispatch).then(operation) : Promise.resolve().then(operation);
+}
+
+/** Retain the current readiness generation while the host observes a result. */
+export function watchHostActionReadiness(pluginID: string, { connection }: AccessRoute, invalidated: () => void): () => void {
+  return connection === '' ? () => {} : watchActionConnectionReadiness(pluginID, connection, invalidated);
+}
+
+function requireCurrent(signal: AbortSignal | undefined, current: (() => boolean) | undefined): void {
+  if (current && !current()) throw rejection(staleTarget);
+  signal?.throwIfAborted();
+}
+
+async function callOnce({ pluginID, request, signal, current, authorize }: CallHostActionOptions, resourceOnly: boolean): Promise<Value> {
   if (pluginID === '') {
     throw new Error('callAction needs the plugin whose action it runs.');
   }
@@ -56,21 +113,31 @@ export async function callAction({ pluginID, request, signal }: CallActionOption
   signal?.throwIfAborted();
   // The connection that is checked is the connection that is asked: a caller that changes its object while the check runs changes neither.
   const { connection } = request.route;
-  const sent: ActionRequest = { ...request, route: { connection } };
+  if (resourceOnly && (typeof connection !== 'string' || connection === '')) throw rejection(forbidden);
+  const sent: HostActionRequest = { ...request, route: { connection } };
   let running: CancellablePromise<Value> | undefined;
   let answered = false;
+  const currentTarget = resourceOnly ? undefined : current;
+  const beforeDispatch = resourceOnly || authorize === undefined ? undefined : async () => {
+    signal?.throwIfAborted();
+    if (!(await authorize())) throw rejection(forbidden);
+  };
+  const beforeSend = signal || currentTarget ? () => requireCurrent(signal, currentTarget) : undefined;
+  const dispatch = async (): Promise<Value> => {
+    signal?.throwIfAborted();
+    // Untyped callers of the curated entry cannot send a non-resource target.
+    running = Action(pluginID, sent, resourceOnly, beforeSend);
+    const value = await running;
+    answered = true;
+    return value;
+  };
   const work = (async (): Promise<Value> => {
     try {
-      return await withActionConnectionReady(pluginID, connection, async () => {
-        signal?.throwIfAborted();
-        running = Action(pluginID, sent);
-        const value = await running;
-        answered = true;
-        return value;
-      });
+      return await withHostActionConnectionReady(pluginID, sent.route, dispatch, beforeDispatch);
     } catch (cause) {
       // Only the fence that follows a finished call can fail after it answered: the answer is dropped with it.
-      throw rejection(answered ? changed : parseAppError(cause));
+      if (answered) throw rejection(changed);
+      throw rejection(cause instanceof ResourceActionTargetError ? forbidden : parseAppError(cause));
     }
   })();
   if (signal === undefined) {

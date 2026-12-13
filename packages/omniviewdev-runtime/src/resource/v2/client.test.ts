@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { actionDescriptorDigestOf, GetActions as getHostActions } from '../../action/pinnedCatalog';
 import type { ActionRequest, SchemaDocumentRequest, SchemaRequest } from './domain';
 import type { HostGetRequest } from './host';
 import type { QuerySpec } from './query';
@@ -119,6 +120,30 @@ describe('action service transport', () => {
       [`${actionService}.List`, 'provider', route, type],
       [`${actionService}.Get`, 'provider', route, type, 'resize'],
     ]);
+  });
+
+  it.each([
+    ['plugin', ''],
+    ['connection', 'route/雪'],
+  ] as const)('observes the %s catalog and pins the exact decoded descriptor instance', async (scope, connection) => {
+    const route = { connection };
+    const digest = 'f'.repeat(64);
+    transport.call.mockResolvedValueOnce(`[{
+      "digest":"${digest}",
+      "descriptor":{
+        "id":"rotate","label":"Rotate","description":"","icon":"","scope":"${scope}","effect":"write","streaming":false,
+        "paramsSchema":{"type":"object","properties":{"limit":{"type":"integer","maximum":18446744073709551615}}}
+      }
+    }]`);
+
+    expect(() => GetActions('provider', route, '')).toThrow('The action requires a resource target.');
+    expect(transport.call).not.toHaveBeenCalled();
+
+    const [descriptor] = await getHostActions('provider', route, '');
+    expect(descriptor!.paramsSchema?.properties?.limit).toEqual({ type: 'integer', maximum: '18446744073709551615' });
+    expect(actionDescriptorDigestOf(descriptor!)).toBe(digest);
+    expect(actionDescriptorDigestOf({ ...descriptor! })).toBeUndefined();
+    expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${actionService}.ListPinned`, 'provider', route, '');
   });
 
   it('opens one stream with exact input and only cancels the returned handle', async () => {

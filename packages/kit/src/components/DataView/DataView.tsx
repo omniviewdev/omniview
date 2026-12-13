@@ -92,6 +92,7 @@ function TableOf<TRow>({ label, table, rows, pending }: TableOfProps<TRow> & { r
       onSortChange={table.onSortChange}
       selection={table.selection}
       onRowActivate={table.onRowActivate}
+      onRowFocus={table.onRowFocus}
       rowsAreImmutable={table.rowsAreImmutable}
       maxHeight={table.maxHeight}
       rowMenu={table.rowMenu}

@@ -36,6 +36,9 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 // page has. With `tool`, the owner also has a sidebar (point `tools`) and the contributor an `Open tool` item that opens its view there: offered where the page has the sidebar to open it in, and not on a page read in no connection.
 
 const readAsset = vi.fn();
+vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original => ({
+  ...await original<Record<string, unknown>>(), GetActions: vi.fn().mockResolvedValue([]),
+}));
 const network = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected transport outside the page menu fixture'));
 const features = `System.register([],function(ex){return {execute:function(){
   ex('always',function(){return {text:'Always told'};});

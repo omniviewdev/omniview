@@ -230,7 +230,7 @@ func TestChangeDoesNotPublishPrunedRecord(t *testing.T) {
 	// Retained history may have a later timestamp after a wall clock rollback.
 	for i := 1; i <= historyLimit; i++ {
 		id := fmt.Sprintf("%032x", i)
-		s.state.Records[id] = storedRecord{Owner: "ui", Actor: nil, Record: sdk.Record{
+		s.state.Records[id] = storedRecord{Owner: "ui", Actor: nil, NativeAction: nil, Record: sdk.Record{
 			ID: id, Revision: uint64(i), Kind: "message", Severity: "info",
 			CreatedAt: "9999-01-01T00:00:00Z", UpdatedAt: "9999-01-01T00:00:00Z",
 			Presentation: taskSpec("history").Presentation,
@@ -346,7 +346,7 @@ func TestActivitySnapshotOrdersInstantsAcrossRFC3339Forms(t *testing.T) {
 	}
 	for i, timestamp := range timestamps {
 		id := fmt.Sprintf("%032x", i+1)
-		s.state.Records[id] = storedRecord{Owner: "ui", Actor: nil, Record: sdk.Record{
+		s.state.Records[id] = storedRecord{Owner: "ui", Actor: nil, NativeAction: nil, Record: sdk.Record{
 			ID: id, Revision: uint64(i + 1), Kind: kindMessage, Severity: "info",
 			CreatedAt: timestamp, UpdatedAt: timestamp, Presentation: taskSpec("history").Presentation,
 		}}

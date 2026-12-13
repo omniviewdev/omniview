@@ -4,8 +4,10 @@ import (
 	"context"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourceauthoring"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -81,6 +83,11 @@ type Service interface {
 	GetHealth(ctx context.Context, pluginID string, request resourcev2.GetRequest, body resourcev2.Value) (*resourcev2.ResourceHealth, error)
 	GetResourceEvents(ctx context.Context, pluginID string, request resourcev2.GetRequest, limit uint32) ([]resourcev2.ResourceEvent, error)
 	GetActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string) ([]sdkaction.Descriptor, error)
+	RunBulk(ctx context.Context, pluginID string, request actions.BulkRequest) (sdkactivity.Record, error)
+	RetryAction(ctx context.Context, pluginID string, request actions.RetryRequest) (sdkactivity.Record, error)
+	RunDeleteBatch(ctx context.Context, pluginID string, request actions.DeleteBatchRequest) (actions.DeleteBatchResult, error)
+	WithdrawDelete(ctx context.Context, pluginID, token string) (bool, error)
+	ConfirmExtensionCommand(ctx context.Context, windows invocation.AuthenticatedWindows, resolver actions.CommandResolver, pluginID string, request actions.CommandRequest) (bool, error)
 	StreamAction(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (string, error)
 	AttachStreamAction(ctx context.Context, handleID string) (ActionSnapshot, error)
 	CancelStreamAction(ctx context.Context, handleID string) error

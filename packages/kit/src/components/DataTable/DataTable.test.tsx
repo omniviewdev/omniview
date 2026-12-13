@@ -430,6 +430,114 @@ describe('row activation', () => {
   });
 });
 
+describe('row focus', () => {
+  it('reports the pressed row in sorted order without changing selection or activating it', () => {
+    const rows = items(6).reverse();
+    const keyOf = vi.fn(getRowKey);
+    const onRowFocus = vi.fn();
+    const onRowActivate = vi.fn();
+    const onToggle = vi.fn();
+    render(
+      <DataTable label="Items" rows={rows} getRowKey={keyOf} columns={columns}
+        sort={{ column: 'name', direction: 'ascending' }}
+        selection={{ selected: new Set(['k1']), label: (row) => `Select ${row.name}`, onToggle }}
+        onRowFocus={onRowFocus} onRowActivate={onRowActivate} />,
+    );
+    expect(onRowFocus).not.toHaveBeenCalled();
+    keyOf.mockClear();
+
+    fireEvent.mouseDown(screen.getByText('item-2'), { button: 2 });
+    act(() => {
+      screen.getByRole('region', { name: 'Items' }).focus();
+    });
+    expect(onRowFocus).toHaveBeenCalledExactlyOnceWith(rows[3], 'k2');
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(onRowActivate).not.toHaveBeenCalled();
+    expect(keyOf).not.toHaveBeenCalled();
+
+    fireEvent.mouseDown(screen.getByRole('columnheader', { name: 'Name' }));
+    expect(onRowFocus).toHaveBeenLastCalledWith(undefined, undefined);
+  });
+
+  it('reports a different row that a press handler focuses in the same task', () => {
+    const rows = items(3);
+    const onRowFocus = vi.fn();
+    let target: HTMLElement | undefined;
+    const withControl: Array<DataTableColumn<Item>> = [...columns, {
+      id: 'go', header: 'Go', fit: 'fixed', width: 60,
+      cell: (row) => <button type="button" onMouseDown={row.key === 'k0' ? () => target?.focus() : undefined}>{`Go ${row.name}`}</button>,
+    }];
+    render(<DataTable label="Items" rows={rows} getRowKey={getRowKey} columns={withControl} onRowFocus={onRowFocus} />);
+    target = screen.getByRole('button', { name: 'Go item-1' });
+
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'Go item-0' }));
+    expect(document.activeElement).toBe(target);
+    expect(onRowFocus.mock.calls).toEqual([[rows[0], 'k0'], [rows[1], 'k1']]);
+  });
+
+  it.each(['unchanged', 'replaced', 'removed'] as const)('restores region focus from a dialog with the pressed row %s', (update) => {
+    vi.useFakeTimers();
+    try {
+      const rows = items(3);
+      const onRowFocus = vi.fn();
+      const draw = (shown: readonly Item[], dialog: boolean) => (
+        <>
+          <button type="button">Before the table</button>
+          <DataTable label="Items" rows={shown} getRowKey={getRowKey} columns={columns} onRowFocus={onRowFocus} />
+          {dialog ? <dialog open><button type="button">Inside the dialog</button></dialog> : null}
+        </>
+      );
+      const { rerender } = render(draw(rows, false));
+      const region = screen.getByRole('region', { name: 'Items' });
+      fireEvent.mouseDown(screen.getByText('item-0'));
+      act(() => {
+        region.focus();
+        vi.advanceTimersByTime(1);
+      });
+      rerender(draw(rows, true));
+      act(() => {
+        screen.getByRole('button', { name: 'Inside the dialog' }).focus();
+      });
+      const shown = update === 'replaced' ? rows.map((row) => row.key === 'k0' ? { ...row, name: 'New item-0' } : row)
+        : update === 'removed' ? rows.slice(1) : rows;
+      rerender(draw(shown, false));
+      act(() => {
+        region.focus();
+      });
+
+      expect(onRowFocus.mock.calls).toEqual(update === 'unchanged'
+        ? [[rows[0], 'k0']]
+        : [[rows[0], 'k0'], [undefined, undefined]]);
+
+      if (update === 'unchanged') {
+        act(() => {
+          screen.getByRole('button', { name: 'Before the table' }).focus();
+          region.focus();
+        });
+        expect(onRowFocus).toHaveBeenLastCalledWith(undefined, undefined);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not keep the pressed row when it unmounts before the region takes focus', () => {
+    const rows = items(3);
+    const onRowFocus = vi.fn();
+    const draw = (shown: readonly Item[]) => (
+      <DataTable label="Items" rows={shown} getRowKey={getRowKey} columns={columns} onRowFocus={onRowFocus} />
+    );
+    const { rerender } = render(draw(rows));
+    fireEvent.mouseDown(screen.getByText('item-0'));
+    rerender(draw(rows.slice(1)));
+    act(() => {
+      screen.getByRole('region', { name: 'Items' }).focus();
+    });
+
+    expect(onRowFocus.mock.calls).toEqual([[rows[0], 'k0'], [undefined, undefined]]);
+  });
+});
+
 describe('rowMenu', () => {
   const resolver = vi.fn((key: string | undefined): MenuAction[] | null => (key === undefined || key === 'gone' ? null : [{ kind: 'action', id: 'open', label: `Open ${key}`, onSelect: () => undefined }]));
   const withMenu = (rowCount: number, extra: Array<DataTableColumn<Item>> = []) => (

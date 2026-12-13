@@ -108,7 +108,10 @@ export function ActivityProvider({ children }: ActivityProviderProps) {
     // Nothing is replayed to a socket that opens again: what the host told while the page's events socket was down is lost to the page, so the records are read again each time one
     // opens (the runtime hears the sockets made after its first subscriber: the first read of the page is connect()'s). Whether the host is there is the heartbeat's to say.
     const stopReconnect = onEventsReconnect(() => {
-      void activityClient.snapshot().then(store.applySnapshot, () => undefined);
+      const applySnapshot = store.captureSnapshot();
+      void activityClient.snapshot().then((snapshot) => {
+        if (!stopped) applySnapshot(snapshot);
+      }, () => undefined);
     });
     void connect();
     void heartbeat();
@@ -137,7 +140,8 @@ export function ActivityProvider({ children }: ActivityProviderProps) {
   );
   const clearHistory = React.useCallback(async () => {
     await activityClient.clearHistory();
-    store.applySnapshot(await activityClient.snapshot());
+    const applySnapshot = store.captureSnapshot();
+    applySnapshot(await activityClient.snapshot());
   }, [store]);
   const notify = React.useCallback(
     async ({ title, severity, details, actions }: NotificationOptions) => {

@@ -1,5 +1,5 @@
 import { Call, Events, type CancellablePromise } from '@wailsio/runtime';
-import { runAction } from '../action/service';
+import { startResourceOnlyAction } from '../action/tracked';
 import { encodeActivityRequestJSON } from '../resource/v2/requestJSON';
 import { projectActivityRecord, projectActivityRecords } from './proposals';
 import type {
@@ -15,7 +15,6 @@ import type {
   ReportTaskRequest,
   ResolveAlertRequest,
   SetPresentationRequest,
-  StartResourceActionRequest,
 } from './types';
 
 const service = 'github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService';
@@ -106,8 +105,6 @@ export const activityClient = {
   clearHistory: () => invoke<void>('ClearHistory'),
   requestCancellation: (id: string) =>
     invoke<ActivityRecord>('RequestCancellation', id).then(projectActivityRecord),
-  startResourceAction: (request: StartResourceActionRequest) =>
-    runAction(request.pluginID, 'tracked', encodeActivityRequestJSON(request, [request.pluginID, 'tracked']))
-      .then(({ record }) => projectActivityRecord(record)),
+  startResourceAction: startResourceOnlyAction,
 };
 export type ActivityClient = typeof activityClient;

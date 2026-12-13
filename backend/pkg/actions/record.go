@@ -50,34 +50,145 @@ func (r *nativeRecorder) reportProgressError(owner, id string, err error) {
 
 func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourcev2.ActionRequest, presentation *sdkactivity.Presentation, parentID string) (Recording, error) {
 	if presentation == nil {
-		title := input.Action
-		if d := input.ExpectedDescriptor; d != nil && d.Label != "" && len(d.Label) <= 512 {
-			title = d.Label
-		}
-		if title == "" || len(title) > 512 {
-			title = "Resource action"
-		}
-		presentation = &sdkactivity.Presentation{Title: title, Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil}
+		presentation = new(actionRecordPresentation(&input))
 	}
 	owner := nativeActionOwnerPrefix + plugin
-	// The generic activity cancel path does not check resource action ownership.
-	// Only the owner-checked stream path may request native cancellation.
 	spec := sdkactivity.Spec{
 		Presentation: *presentation,
 		ParentID:     parentID,
 		Source:       &sdkactivity.Source{PluginID: plugin, ConnectionID: input.Route.Connection, Resource: nil},
 		Severity:     "",
 	}
+	caller, ok := invocation.FromContext(ctx)
+	user := ok && caller.OwnedBy(ctx) && caller.Principal().Origin() == invocation.TrustedUI
+	retryOf := retryAction(ctx)
 	var started sdkactivity.Record
 	var err error
-	if request, ok := invocation.FromContext(ctx); ok && request.OwnedBy(ctx) && request.Principal().Origin() == invocation.TrustedUI {
-		started, err = r.service.BeginUserActionTask(owner, spec)
-	} else {
+	switch {
+	case retryOf != "" && !user:
+		return nil, resourcev2.NewError("FORBIDDEN", "Retry requires an admitted local caller.")
+	case user:
+		started, err = r.beginUserAttempt(owner, spec, &input, retryOf)
+	default:
+		// Only the owner-checked stream handle may cancel a single action.
 		started, err = r.service.BeginOwnedTask(owner, spec, nil)
+	}
+	if errors.Is(err, hostactivity.ErrActionRetryUnavailable) {
+		return nil, resourcev2.NewError("CONFLICT", "The selected action attempt cannot be retried.")
 	}
 	if err != nil {
 		return nil, err
 	}
+	return r.recording(owner, started), nil
+}
+
+func (r *nativeRecorder) beginUserAttempt(owner string, spec sdkactivity.Spec, input *resourcev2.ActionRequest, retryOf string) (sdkactivity.Record, error) {
+	descriptor := input.ExpectedDescriptor
+	if descriptor == nil {
+		if retryOf != "" {
+			return sdkactivity.Record{}, hostactivity.ErrActionRetryUnavailable
+		}
+		// A host-owned operation such as a raw mutation has no advertised action.
+		return r.service.BeginUserActionTask(owner, spec)
+	}
+	if descriptor.ID != input.Action || descriptor.Scope != input.Scope() {
+		return sdkactivity.Record{}, actionProtocolError("The admitted action does not match its recording.")
+	}
+	digest, err := sdkaction.DescriptorDigest(*descriptor)
+	if err != nil {
+		return sdkactivity.Record{}, actionProtocolError("The admitted action cannot be recorded.")
+	}
+	pin := sdkactivity.ActionPin{
+		ID: descriptor.ID, Label: descriptor.Label, Streaming: descriptor.Streaming,
+		Effect: descriptor.Effect, Scope: string(descriptor.Scope), Digest: digest,
+	}
+	if input.TypeTarget != nil {
+		return r.service.BeginUserTypeActionAttempt(owner, spec, pin, *input.TypeTarget, retryOf)
+	}
+	spec.Source.Resource = recordedInstance(spec.Source.PluginID, input)
+	return r.service.BeginUserActionAttempt(owner, spec, pin, retryOf)
+}
+
+func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, requests []resourcev2.ActionRequest, cancel func() error) (Recording, []Recording, error) {
+	caller, ok := invocation.FromContext(ctx)
+	if !ok || !caller.OwnedBy(ctx) || caller.Principal().Origin() != invocation.TrustedUI {
+		return nil, nil, resourcev2.NewError("FORBIDDEN", "An admitted local caller is required to record a batch.")
+	}
+	if len(requests) == 0 {
+		return nil, nil, resourcev2.NewError("INVALID_REQUEST", "A batch must have at least one action.")
+	}
+	target := caller.Target()
+	if target.Provider != plugin || target.Connection != requests[0].Route.Connection {
+		return nil, nil, resourcev2.NewError("FORBIDDEN", "The batch does not match the admitted route.")
+	}
+	if err := invocation.Recheck(ctx); err != nil {
+		return nil, nil, err
+	}
+
+	if !validActionRecordTitle(title) {
+		title = actionRecordTitle(&requests[0])
+	}
+	owner := nativeActionOwnerPrefix + plugin
+	parent := sdkactivity.Spec{
+		Presentation: sdkactivity.Presentation{Title: title, Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil},
+		Source:       &sdkactivity.Source{PluginID: plugin, ConnectionID: target.Connection, Resource: nil},
+		Severity:     "",
+		ParentID:     "",
+	}
+	children := make([]sdkactivity.Spec, len(requests))
+	for i := range requests {
+		input := &requests[i]
+		if input.Route.Connection != target.Connection {
+			return nil, nil, resourcev2.NewError("INVALID_REQUEST", "All batch actions must use the same connection.")
+		}
+		children[i] = sdkactivity.Spec{
+			Presentation: actionRecordPresentation(input),
+			Source:       &sdkactivity.Source{PluginID: plugin, ConnectionID: input.Route.Connection, Resource: recordedInstance(plugin, input)},
+			Severity:     "",
+			ParentID:     "",
+		}
+	}
+	started, startedChildren, err := r.service.BeginUserActionBatchForCaller(owner, caller, parent, children, cancel)
+	if err != nil {
+		return nil, nil, err
+	}
+	recordings := make([]Recording, len(startedChildren))
+	for i := range startedChildren {
+		recordings[i] = r.recording(owner, startedChildren[i])
+	}
+	return r.recording(owner, started), recordings, nil
+}
+
+func validActionRecordTitle(title string) bool {
+	return title != "" && len(title) <= 512
+}
+
+func actionRecordTitle(input *resourcev2.ActionRequest) string {
+	if d := input.ExpectedDescriptor; d != nil && validActionRecordTitle(d.Label) {
+		return d.Label
+	}
+	if validActionRecordTitle(input.Action) {
+		return input.Action
+	}
+	return "Resource action"
+}
+
+func actionRecordPresentation(input *resourcev2.ActionRequest) sdkactivity.Presentation {
+	return sdkactivity.Presentation{Title: actionRecordTitle(input), Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil}
+}
+
+func recordedInstance(plugin string, input *resourcev2.ActionRequest) *resourcev2.ResourceNavigationIntent {
+	if input.Scope() != sdkaction.ScopeInstance {
+		return nil
+	}
+	// The SDK source carries replay identity, not a resolved navigation grant.
+	return &resourcev2.ResourceNavigationIntent{
+		PluginID: plugin, TargetID: input.Reference.Address.Type, Route: input.Route,
+		Reference: input.Reference, Representation: "default",
+	}
+}
+
+func (r *nativeRecorder) recording(owner string, started sdkactivity.Record) *nativeRecording {
 	return &nativeRecording{
 		ownedRecording: newOwnedRecording(r.service, owner, started),
 		onError:        r.onError,
@@ -85,7 +196,7 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 		contextual:     started.Presentation.Actions,
 		running:        false,
 		terminal:       false,
-	}, nil
+	}
 }
 
 type ownedRecording struct {
@@ -129,16 +240,33 @@ func (r *nativeRecording) Observe(snapshot ActionSnapshot) {
 }
 
 // Denial is a host outcome, not a provider stream event.
-func denyRecording(recording Recording) {
+func denyRecording(recording Recording, presentation *sdkactivity.Presentation) {
 	switch r := recording.(type) {
 	case *AgentRun:
 		_ = r.Finish(sdkaction.OutcomeDenied)
 	case *nativeRecording:
 		r.mu.Lock()
-		unavailable, err := r.finish(sdkaction.OutcomeDenied, nil)
+		if presentation != nil {
+			presentation = new(mergeActivityPresentation(r.presentation, presentation, r.contextual))
+		}
+		unavailable, err := r.finish(sdkaction.OutcomeDenied, presentation)
 		r.mu.Unlock()
 		r.reportError(err, unavailable)
 	}
+}
+
+// Skipping is a host outcome: the child never reached provider dispatch.
+func skipBatchRecording(recording Recording, presentation sdkactivity.Presentation) {
+	if r, ok := recording.(*nativeRecording); ok {
+		r.mu.Lock()
+		unavailable, err := r.finishSkipped(presentation)
+		r.mu.Unlock()
+		r.reportError(err, unavailable)
+		return
+	}
+	event := cancelledActionEvent()
+	event.Activity = &presentation
+	recordActionSnapshot(recording, ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: false})
 }
 
 func (r *nativeRecording) reportError(err error, unavailable bool) {
@@ -184,26 +312,50 @@ func snapshotOutcome(snapshot ActionSnapshot) sdkaction.Outcome {
 }
 
 func (r *nativeRecording) finish(outcome sdkaction.Outcome, presentation *sdkactivity.Presentation) (bool, error) {
-	if r.terminal {
+	if !r.markTerminal() {
 		return false, nil
+	}
+	return r.ownedRecording.finish(outcome, presentation)
+}
+
+func (r *nativeRecording) finishSkipped(presentation sdkactivity.Presentation) (bool, error) {
+	if presentation.Actions == nil {
+		presentation.Actions = r.contextual
+	}
+	if !r.markTerminal() {
+		return false, nil
+	}
+	return r.commitFinish(&presentation, func(update *sdkactivity.Presentation) (sdkactivity.Record, error) {
+		return r.service.FinishSkippedActionChild(r.owner, r.id, update)
+	})
+}
+
+func (r *nativeRecording) markTerminal() bool {
+	if r.terminal {
+		return false
 	}
 	r.terminal = true
 	var emptyPresentation sdkactivity.Presentation
 	r.presentation = emptyPresentation
 	r.contextual = nil
-	return r.ownedRecording.finish(outcome, presentation)
+	return true
+}
+
+func (r *ownedRecording) finish(outcome sdkaction.Outcome, presentation *sdkactivity.Presentation) (bool, error) {
+	return r.commitFinish(presentation, func(update *sdkactivity.Presentation) (sdkactivity.Record, error) {
+		return r.service.FinishOwnedTask(r.owner, sdkactivity.FinishTaskRequest{
+			ID: r.id, State: string(outcome), Presentation: update, Data: nil,
+		})
+	})
 }
 
 // The caller holds mu. A rejected presentation need not lose a known outcome.
-func (r *ownedRecording) finish(outcome sdkaction.Outcome, presentation *sdkactivity.Presentation) (bool, error) {
-	finish := sdkactivity.FinishTaskRequest{ID: r.id, State: string(outcome), Presentation: presentation, Data: nil}
-	record, err := r.service.FinishOwnedTask(r.owner, finish)
+func (r *ownedRecording) commitFinish(presentation *sdkactivity.Presentation, commit func(*sdkactivity.Presentation) (sdkactivity.Record, error)) (bool, error) {
+	record, err := commit(presentation)
 	unavailable := err != nil
 	if errors.Is(err, hostactivity.ErrTaskPresentation) {
-		// A rejected presentation must not erase a known terminal outcome.
-		finish.Presentation = nil
 		var fallbackErr error
-		record, fallbackErr = r.service.FinishOwnedTask(r.owner, finish)
+		record, fallbackErr = commit(nil)
 		err = errors.Join(err, fallbackErr)
 		unavailable = fallbackErr != nil
 	}

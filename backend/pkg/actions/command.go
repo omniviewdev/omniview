@@ -1,0 +1,248 @@
+package actions
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+const (
+	commandOperation       = "extension.ConfirmCommand"
+	commandEndpointLimit   = 257
+	commandGenerationLimit = 128
+	commandTargetLimit     = 4096
+	commandTargetLabelMax  = 320 // A label of up to 80 UTF-16 units fits in this many UTF-8 bytes.
+	commandFieldsLimit     = 64
+	commandInputLimit      = 16 << 10
+)
+
+// CommandTarget identifies a displayed menu's subject. These fields describe
+// the choice; none authorizes access to a connection or resource.
+type CommandTarget struct {
+	Subject    string `json:"subject"`
+	ScopeKey   string `json:"scopeKey"`
+	Connection string `json:"connection,omitempty"`
+	Label      string `json:"label,omitempty"`
+}
+
+// CommandRequest names the menu offer and its exact choice, not dialog copy.
+// Input contains only the facts projected for that command by the menu host.
+type CommandRequest struct {
+	Point                 string                     `json:"point"`
+	Offer                 string                     `json:"offer"`
+	OwnerGeneration       string                     `json:"ownerGeneration"`
+	ContributorGeneration string                     `json:"contributorGeneration"`
+	Target                CommandTarget              `json:"target"`
+	Input                 map[string]json.RawMessage `json:"input"`
+}
+
+// CommandResolver supplies consent metadata only from the matching live loads.
+// It verifies the binding and projected facts, and returns no execution grant.
+type CommandResolver interface {
+	ResolveExtensionCommand(CommandRequest) (CommandContract, bool)
+}
+
+// CommandContract is native-only metadata for a declared command question.
+type CommandContract struct {
+	Title           string
+	Body            string
+	Verb            string
+	Label           string
+	ContributorName string
+	Destructive     bool
+	ManifestDigest  [2][sha256.Size]byte // Owner and contributor, respectively.
+	OwnerLife       context.Context
+	ContributorLife context.Context
+}
+
+func (c CommandContract) live() bool {
+	return c.OwnerLife != nil && c.ContributorLife != nil && c.OwnerLife.Err() == nil && c.ContributorLife.Err() == nil
+}
+
+func (c CommandContract) sameQuestion(other CommandContract) bool {
+	return c.ManifestDigest == other.ManifestDigest && c.Title == other.Title && c.Body == other.Body &&
+		c.Verb == other.Verb && c.Label == other.Label && c.ContributorName == other.ContributorName && c.Destructive == other.Destructive
+}
+
+// ConfirmExtensionCommand requests one private decision for an authenticated
+// window. It dispatches nothing and returns no authority the host can redeem.
+func (h *Hub) ConfirmExtensionCommand(
+	ctx context.Context, windows invocation.AuthenticatedWindows, resolver CommandResolver, pluginID string, input CommandRequest,
+) (bool, error) {
+	target := invocation.Target{
+		Provider: pluginID, Connection: input.Target.Connection, ResourceType: "", Object: "", Action: input.Offer, Scope: nil,
+	}
+	ctx, err := h.host.Admit(ctx, commandOperation, target)
+	if err != nil {
+		return false, err
+	}
+	approved, err := h.confirmAdmittedCommand(ctx, windows, resolver, target, input)
+	h.host.Finish(ctx, &err)
+	return approved && err == nil, err
+}
+
+func (h *Hub) confirmAdmittedCommand(
+	ctx context.Context, windows invocation.AuthenticatedWindows, resolver CommandResolver, target invocation.Target, input CommandRequest,
+) (bool, error) {
+	request, _ := invocation.FromContext(ctx)
+	principal := request.Principal()
+	if principal.Origin() != invocation.TrustedUI || !request.OwnedBy(ctx) || windows.WindowRealm == nil || !windows.CallerCurrent(ctx, principal) {
+		return false, resourcev2.NewError(actionForbiddenCode, "Extension commands require their authenticated window.")
+	}
+	if !input.own(target.Provider) {
+		return false, resourcev2.NewError("INVALID_REQUEST", "Invalid extension command choice.")
+	}
+	if resolver == nil {
+		return false, resourcev2.NewError("UNAVAILABLE", "Extension command confirmation is unavailable.")
+	}
+
+	deadline := time.Now().Add(confirmationTimeout)
+	wait, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	contract, resolved := resolver.ResolveExtensionCommand(input)
+	if err := wait.Err(); err != nil {
+		return false, err
+	}
+	if !resolved || !contract.live() {
+		return false, resourcev2.NewError(actionForbiddenCode, "The declared extension command is not available for this choice.")
+	}
+	// Pending consent already watches the caller, hub and contributor. The
+	// owner is independent of the contributor and must also revoke a question.
+	stopOwner := watchCancellation(contract.OwnerLife, cancel)
+	defer stopOwner()
+	pending, err := h.beginConsent(wait, contract.ContributorLife)
+	if err != nil {
+		return false, err
+	}
+	defer pending.end()
+
+	confirmation, err := commandConfirmation(input, target, contract)
+	if err != nil {
+		return false, err
+	}
+	if err = h.askHumanConsent(pending.ctx, confirmation); err != nil {
+		var refusal *resourcev2.ResourceOperationError
+		if errors.As(err, &refusal) && refusal.Code == actionForbiddenCode {
+			return false, nil
+		}
+		return false, err
+	}
+
+	if err = recheckCommandReply(pending.ctx, windows, resolver, input, contract, deadline); err != nil {
+		return false, err
+	}
+	err = pending.commit()
+	return err == nil, err
+}
+
+func recheckCommandReply(
+	ctx context.Context, windows invocation.AuthenticatedWindows, resolver CommandResolver, input CommandRequest, contract CommandContract, deadline time.Time,
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	current, resolved := resolver.ResolveExtensionCommand(input)
+	if !resolved || !contract.live() || !current.live() || !contract.sameQuestion(current) {
+		return context.Canceled
+	}
+	if err := invocation.Recheck(ctx); err != nil {
+		return err
+	}
+	request, _ := invocation.FromContext(ctx)
+	if !windows.CallerCurrent(ctx, request.Principal()) || !contract.live() || !current.live() {
+		return context.Canceled
+	}
+	if !time.Now().Before(deadline) {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+// own validates the host request envelope and takes its own copy of the facts
+// before an interactive wait. The resolver admits their exact manifest types.
+func (r *CommandRequest) own(pluginID string) bool {
+	contributor, offer, qualified := strings.Cut(r.Offer, "/")
+	if !qualified || contributor == "" || offer == "" || contributor != pluginID || len(r.Offer) > commandEndpointLimit ||
+		!boundedCommandString(r.Point, commandEndpointLimit, true) ||
+		!boundedCommandString(r.OwnerGeneration, commandGenerationLimit, true) ||
+		!boundedCommandString(r.ContributorGeneration, commandGenerationLimit, true) ||
+		!boundedCommandString(r.Target.Subject, commandTargetLimit, true) ||
+		!boundedCommandString(r.Target.ScopeKey, commandTargetLimit, true) ||
+		!boundedCommandString(r.Target.Connection, commandTargetLimit, false) ||
+		!boundedCommandString(r.Target.Label, commandTargetLabelMax, false) || r.Input == nil || len(r.Input) > commandFieldsLimit {
+		return false
+	}
+	// Compact JSON has braces, a separator between fields, and three bytes
+	// of quoting and colon per field. Declared field names are ASCII IDs.
+	const fieldOverhead = len(`"":,`)
+	remaining := commandInputLimit - 1
+	for key, value := range r.Input {
+		if !boundedCommandString(key, commandGenerationLimit, true) || len(value) == 0 || len(value) > remaining {
+			return false
+		}
+		remaining -= len(key) + len(value) + fieldOverhead
+		if remaining < 0 {
+			return false
+		}
+	}
+	owned := make(map[string]json.RawMessage, len(r.Input))
+	for key, value := range r.Input {
+		owned[key] = bytes.Clone(value)
+	}
+	r.Input = owned
+	return true
+}
+
+func boundedCommandString(value string, limit int, required bool) bool {
+	return (!required || value != "") && len(value) <= limit && utf8.ValidString(value)
+}
+
+type commandConsentArguments struct {
+	Point  string                     `json:"point"`
+	Offer  string                     `json:"offer"`
+	Label  string                     `json:"label"`
+	Target CommandTarget              `json:"target"`
+	Input  map[string]json.RawMessage `json:"input"`
+}
+
+func commandConfirmation(input CommandRequest, target invocation.Target, contract CommandContract) (Confirmation, error) {
+	arguments, err := json.Marshal(commandConsentArguments{
+		Point: input.Point, Offer: input.Offer, Label: contract.Label, Target: input.Target, Input: input.Input,
+	})
+	if err != nil {
+		return Confirmation{}, resourcev2.NewError("INVALID_REQUEST", "The extension command facts cannot be confirmed.")
+	}
+	// The lengths disambiguate the two opaque generations from each other
+	// and from the exact display data. Manifest digests have fixed lengths.
+	digest := sha256.New()
+	_, _ = digest.Write(contract.ManifestDigest[0][:])
+	_, _ = digest.Write(contract.ManifestDigest[1][:])
+	var generationLength [binary.MaxVarintLen64]byte
+	_, _ = digest.Write(binary.AppendVarint(generationLength[:0], int64(len(input.OwnerGeneration))))
+	_, _ = digest.Write(binary.AppendVarint(generationLength[:0], int64(len(input.ContributorGeneration))))
+	_, _ = digest.Write([]byte(input.OwnerGeneration))
+	_, _ = digest.Write([]byte(input.ContributorGeneration))
+	_, _ = digest.Write(arguments)
+
+	effect := sdkaction.EffectWrite
+	if contract.Destructive {
+		effect = sdkaction.EffectDestructive
+	}
+	confirmation := humanConfirmation(target, input.ContributorGeneration, hex.EncodeToString(digest.Sum(nil)), string(arguments), 0, effect,
+		sdkaction.Confirmation{Title: contract.Title, Message: contract.Body, Label: contract.Verb}, nil)
+	confirmation.Stage = "command"
+	confirmation.PluginName = contract.ContributorName
+	confirmation.ProviderDeclared = true
+	return confirmation, nil
+}

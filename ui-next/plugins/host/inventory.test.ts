@@ -61,6 +61,17 @@ describe('describePlugins', () => {
     expect(describePlugins([plugin({ id: 'built', origin: 'builtin' }), plugin({ id: 'off', enabled: false }), plugin({ id: 'acme' })]).map((described) => described.id)).toEqual(['acme']);
   });
 
+  it('distinguishes a resource provider, an explicit UI-only plugin and an older inventory without capabilities', () => {
+    const providers = describePlugins([
+      listedPlugin('resource', ['ui', 'resource']),
+      listedPlugin('ui-only', ['ui']),
+      listedPlugin('not-detected', ['ui', 'resource'], { capabilities: ['settings'] }),
+      listedPlugin('legacy', null),
+    ]);
+    expect(providers.map(item => item.resourceProvider)).toEqual([true, false, false, undefined]);
+    expect(providers[3]).not.toHaveProperty('resourceProvider');
+  });
+
   // The entries below are what the real host sends (`listedPlugin`): `metadata.capabilities` is the manifest's list, the top-level `capabilities` is what the process detected, which never holds `ui` and is empty until the process runs. A backend that works and has
   // nothing to draw (its manifest lists `credential` and no `ui`) has no bundle: reading one was a load that failed, and the rail drew its mark with the badge "did not load".
   describe('the interface a plugin has, from its manifest', () => {
@@ -70,7 +81,7 @@ describe('describePlugins', () => {
       const running = listedPlugin('pager', ['ui', 'resource', 'credential']);
 
       expect(running.capabilities).toEqual(['resource', 'credential', 'settings']);
-      expect(describePlugins([running])).toEqual([{ id: 'pager', name: 'Name of pager' }]);
+      expect(describePlugins([running])).toEqual([{ id: 'pager', name: 'Name of pager', resourceProvider: true }]);
     });
 
     it('loads a plugin whose manifest lists `ui` before its backend ran, while it runs and after it stopped', () => {
@@ -88,7 +99,7 @@ describe('describePlugins', () => {
     });
 
     it('keeps the entry of a plugin with an interface that the host holds as failed, with its mark of failure', () => {
-      expect(describePlugins([listedPlugin('pager', ['ui', 'resource'], { phase: 'Failed' })])).toEqual([{ id: 'pager', name: 'Name of pager', failed: true }]);
+      expect(describePlugins([listedPlugin('pager', ['ui', 'resource'], { phase: 'Failed' })])).toEqual([{ id: 'pager', name: 'Name of pager', failed: true, resourceProvider: true }]);
     });
 
     it('loads a plugin whose manifest the inventory does not give, as it always loaded one, and does not read the detected set in its place', () => {

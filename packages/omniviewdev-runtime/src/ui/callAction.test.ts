@@ -11,9 +11,10 @@ import { parseAppError } from '../errors/parseAppError';
 import { ErrorTypes } from '../errors/types';
 import type { EventsLink } from '../eventsReconnect';
 import { useExecuteAction } from '../hooks/resource/useResourceActions';
+import type { HostActionRequest } from '../action/hostTypes';
 import type { ActionRequest, Value } from '../resource/v2/domain';
 import { setFrontendSpanRecorder } from '../telemetry/frontendSpans';
-import { callAction } from './callAction';
+import { callAction, callHostAction, watchHostActionReadiness } from './callAction';
 
 const transport = vi.hoisted(() => ({
   call: vi.fn<(method: string, plugin: string, lane: 'unary', payload: string) => unknown>(),
@@ -206,6 +207,177 @@ describe('callAction', () => {
     await callAction({ pluginID, request: typeScoped });
 
     expect(sentAt()).toEqual(typeScoped);
+  });
+
+  it.each([
+    ['plugin', ''],
+    ['connection', 'east/β'],
+  ] as const)('runs a %s action without inventing a resource target', async (_scope, connection) => {
+    transport.call.mockResolvedValueOnce(answerReply);
+    const targetless: HostActionRequest = {
+      route: { connection }, action: request.action, input: request.input,
+    };
+
+    expect(await callHostAction({ pluginID, request: targetless })).toBe(answer);
+
+    expect(transport.call).toHaveBeenCalledExactlyOnceWith(run, pluginID, 'unary', expect.any(String));
+    expect(sentAt()).toEqual(connection ? targetless : { action: targetless.action, input: targetless.input });
+    expect(transport.check.mock.calls).toEqual(connection ? [[pluginID, connection]] : []);
+    expect(transport.start).not.toHaveBeenCalled();
+  });
+
+  it('rechecks a host action selection after readiness and refuses stale dispatch', async () => {
+    const checking = Promise.withResolvers<void>();
+    transport.check.mockImplementationOnce(async () => checking.promise.then(() => ({ status: 'CONNECTED' })));
+    let current = true;
+    const pending = callHostAction({ pluginID, request, current: () => current });
+
+    current = false;
+    checking.resolve();
+
+    expect(await failureOf(pending)).toMatchObject({ code: 'RESET_REQUIRED', title: 'Action target changed' });
+    expect(transport.call).not.toHaveBeenCalled();
+  });
+
+  it.each(['connection generation', 'event link', 'selected target'])('refuses a dispatch when %s changes during authorization', async change => {
+    const awaiting = Promise.withResolvers<void>();
+    const authorization = Promise.withResolvers<boolean>();
+    let current = true;
+    const pending = callHostAction({
+      pluginID, request, current: () => current,
+      authorize: () => {
+        awaiting.resolve();
+        return authorization.promise;
+      },
+    });
+    await awaiting.promise;
+    expect(transport.check).toHaveBeenCalledExactlyOnceWith(pluginID, request.route.connection);
+
+    if (change === 'selected target') {
+      current = false;
+    } else if (change === 'event link') {
+      emitEventsLink('down');
+    } else {
+      emitConnectionStatus('DISCONNECTED');
+      emitConnectionStatus('CONNECTED');
+    }
+    authorization.resolve(true);
+
+    expect(await failureOf(pending)).toMatchObject({ code: 'RESET_REQUIRED' });
+    expect(transport.call).not.toHaveBeenCalled();
+  });
+
+  it('checks current once at send, after authorization and exact encoding', async () => {
+    const steps: string[] = [];
+    transport.call.mockImplementationOnce(async () => {
+      steps.push('send');
+      return answerReply;
+    });
+    const input: Value = {
+      kind: 'string',
+      get value() {
+        steps.push('encode');
+        return SENT;
+      },
+    };
+
+    await expect(callHostAction({
+      pluginID, request: { ...request, input },
+      authorize: async () => { steps.push('authorize'); return true; },
+      current: () => { steps.push('current'); return true; },
+    })).resolves.toBe(answer);
+
+    expect(steps).toEqual(['authorize', 'encode', 'current', 'send']);
+  });
+
+  it('does not dispatch after authorization refuses the action', async () => {
+    const pending = callHostAction({ pluginID, request, authorize: async () => false });
+
+    expect(await failureOf(pending)).toMatchObject({ code: 'FORBIDDEN' });
+    expect(transport.call).not.toHaveBeenCalled();
+  });
+
+  it.each(['connection generation', 'event link'])('invalidates a retained action result once when the %s changes', async change => {
+    await warmConnection();
+    const invalidated = vi.fn();
+    const disposed = vi.fn();
+    watchHostActionReadiness(pluginID, request.route, disposed)();
+    const stop = watchHostActionReadiness(pluginID, request.route, invalidated);
+    try {
+      if (change === 'connection generation') {
+        emitConnectionStatus('DISCONNECTED');
+        emitConnectionStatus('CONNECTED');
+      } else {
+        emitEventsLink('down');
+        emitEventsLink('up');
+      }
+      expect(invalidated).toHaveBeenCalledOnce();
+      expect(disposed).not.toHaveBeenCalled();
+    } finally {
+      stop();
+    }
+  });
+
+  it('still drops a connection action answer when the connection changes', async () => {
+    const running = inFlight();
+    const sent = Promise.withResolvers<void>();
+    transport.call.mockImplementationOnce(() => {
+      sent.resolve();
+      return running.call;
+    });
+
+    const pending = callHostAction({
+      pluginID, request: { route: request.route, action: request.action, input: request.input },
+    });
+    await sent.promise;
+    emitConnectionStatus('DISCONNECTED');
+    running.resolve(answer);
+
+    const error = await failureOf(pending);
+    expect(error).toMatchObject({ code: 'RESET_REQUIRED' });
+    expect(everythingOf(error)).not.toContain(ANSWERED);
+  });
+
+  it('does not dispatch a targetless request passed from untyped plugin code', async () => {
+    const untyped = { route: { connection: '' }, action: request.action, input: request.input } as ActionRequest;
+
+    expect(await failureOf(callAction({ pluginID, request: untyped }))).toMatchObject({ code: 'FORBIDDEN' });
+    expect(transport.call).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['inherits its address', () => Object.create({ address: request.reference!.address })],
+    ['drops its address during serialization', () => {
+      const reference = {
+        get incarnation() {
+          Reflect.deleteProperty(reference, 'address');
+          return undefined;
+        },
+        address: request.reference!.address,
+      };
+      return reference;
+    }],
+    ['includes a noncanonical type alias', () => ({ address: { type: 'widgets/v2', Type: '' } })],
+  ] as const)('does not send a plugin resource action whose target %s', async (_description, reference) => {
+    const untyped = { ...request, reference: reference() } as ActionRequest;
+
+    expect(await failureOf(callAction({ pluginID, request: untyped }))).toMatchObject({ code: 'FORBIDDEN' });
+    expect(transport.call).not.toHaveBeenCalled();
+  });
+
+  it('stops a plugin action before dispatch without waiting for a connection', async () => {
+    const stop = new AbortController();
+    const reason = new DOMException('The window moved on', 'AbortError');
+    const pending = callHostAction({
+      pluginID,
+      request: { route: { connection: '' }, action: request.action, input: request.input },
+      signal: stop.signal,
+    });
+    stop.abort(reason);
+
+    expect(await pending.catch(error => error)).toBe(reason);
+    expect(transport.call).not.toHaveBeenCalled();
+    expect(transport.check).not.toHaveBeenCalled();
   });
 
   it('keeps no copy: each call asks the host again and answers its own value', async () => {

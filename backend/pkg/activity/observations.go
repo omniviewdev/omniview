@@ -1,13 +1,17 @@
 package activity
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -35,8 +39,13 @@ func validatePresentation(p sdk.Presentation, owner string, legacyReplay bool) e
 		if action.Kind == "cancel-task" && (!legacyReplay || !ui) {
 			return errors.New("producer cancellation intents are not accepted")
 		}
-		if !ui && action.Target != nil && action.Target.PluginID != pluginID {
-			return errors.New("cross-plugin navigation intent")
+		if target := action.Target; target != nil {
+			if !ui && target.PluginID != pluginID {
+				return errors.New("cross-plugin navigation intent")
+			}
+			if incarnationErr := validateNavigationIncarnation(target); incarnationErr != nil {
+				return incarnationErr
+			}
 		}
 		if action.Intent == nil {
 			continue
@@ -89,6 +98,9 @@ func validateSourceResource(source *sdk.Source, pluginID string) error {
 	if source.Resource == nil {
 		return nil
 	}
+	if err := validateNavigationIncarnation(source.Resource); err != nil {
+		return err
+	}
 	presentation := sdk.Presentation{
 		Title:    "Source",
 		Message:  "",
@@ -116,15 +128,24 @@ func validateSourceResource(source *sdk.Source, pluginID string) error {
 	return nil
 }
 
+// Navigation validation in the SDK checks route and address, but its strict
+// reference decoder also requires a nonempty UTF-8 incarnation when present.
+func validateNavigationIncarnation(target *resourcev2.ResourceNavigationIntent) error {
+	if token := target.Reference.Incarnation; token != nil && (*token == "" || !utf8.ValidString(*token)) {
+		return errors.New("invalid resource incarnation")
+	}
+	return nil
+}
+
 func (s *Service) publishMessage(owner string, spec sdk.Spec) (sdk.Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, err := s.specLocked(owner, spec)
+	r, err := s.specLocked(owner, spec, now())
 	if err != nil {
 		return r, err
 	}
 	r.Kind = kindMessage
-	return s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: nil})
+	return s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: nil, NativeAction: nil})
 }
 
 func (s *Service) upsertAlert(owner string, req sdk.AlertRequest) (sdk.Record, error) {
@@ -169,10 +190,10 @@ func (s *Service) upsertAlert(owner string, req sdk.AlertRequest) (sdk.Record, e
 		}
 		return s.commitLocked(v)
 	}
-	if err := s.admitRecordLocked(owner, kindAlert); err != nil {
+	if err := s.admitRecordsLocked(owner, kindAlert, 1); err != nil {
 		return sdk.Record{}, err
 	}
-	r, err := s.specLocked(owner, req.Spec)
+	r, err := s.specLocked(owner, req.Spec, now())
 	if err != nil {
 		return r, err
 	}
@@ -185,7 +206,7 @@ func (s *Service) upsertAlert(owner string, req sdk.AlertRequest) (sdk.Record, e
 		AcknowledgedAt: "",
 		SnoozedUntil:   "",
 	}
-	return s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: nil})
+	return s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: nil, NativeAction: nil})
 }
 
 func (s *Service) resolveAlert(owner string, req sdk.ResolveAlertRequest) (sdk.Record, error) {
@@ -202,9 +223,13 @@ func (s *Service) resolveAlert(owner string, req sdk.ResolveAlertRequest) (sdk.R
 			continue
 		}
 		if !newer(req.ObservedAt, v.Record.ObservedAt) {
-			return cloneRecord(v.Record), nil
+			return cloneProjectedRecord(v.Record, v.Owner != owner), nil
 		}
 		v = detach(v)
+		if v.Owner != owner {
+			// A resolution reports an outcome, not fresh presentation.
+			v.Record.Presentation.Actions = actionsWithoutProposals(v.Record.Presentation.Actions)
+		}
 		v.Owner = owner
 		v.Record.Alert.State = stateResolved
 		v.Record.ObservedAt = req.ObservedAt
@@ -214,6 +239,10 @@ func (s *Service) resolveAlert(owner string, req sdk.ResolveAlertRequest) (sdk.R
 }
 
 func (s *Service) SetPresentation(req sdk.SetPresentationRequest) (Record, error) {
+	return s.setPresentationFor(req, invocation.Principal{})
+}
+
+func (s *Service) setPresentationFor(req sdk.SetPresentationRequest, principal invocation.Principal) (Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, ok := s.state.Records[req.ID]
@@ -235,7 +264,7 @@ func (s *Service) SetPresentation(req sdk.SetPresentationRequest) (Record, error
 			return Record{}, err
 		}
 	}
-	return s.commitViewLocked(v)
+	return s.commitViewLocked(v, principal)
 }
 
 func setAlertPresentation(alert *sdk.Alert, snoozedUntil *string, acknowledged *bool) error {
@@ -283,29 +312,37 @@ func (s *Service) ClearHistory() error {
 }
 
 func (s *Service) RequestCancellation(id string) (Record, error) {
+	return s.requestCancellation(id, invocation.Principal{}, false)
+}
+
+func (s *Service) requestCancellation(id string, principal invocation.Principal, frontend bool) (Record, error) {
 	s.mu.Lock()
 	v, ok := s.state.Records[id]
 	cancel := s.cancellations[id]
-	if !ok || !active(v.Record) || cancel == nil {
+	if !ok || !active(v.Record) || cancel.run == nil || (v.NativeAction.isBatch() && !cancel.batchAllowed(principal, frontend)) {
 		s.mu.Unlock()
 		return Record{}, errors.New("cancellation unavailable")
 	}
 	if v.Record.Task.Cancellation == cancellationRequested {
-		r := viewRecord(v.Record, v.Actor)
+		r := s.viewRecordLocked(v, principal)
 		s.mu.Unlock()
 		return r, nil
 	}
 	v = detach(v)
 	v.Record.Task.Cancellation = cancellationRequested
-	r, err := s.commitViewLocked(v)
+	r, err := s.commitViewLocked(v, principal)
 	s.mu.Unlock()
 	if err != nil {
 		return r, err
 	}
-	if err = cancel(); err != nil {
-		return r, err
+	return r, cancel.run()
+}
+
+func (c taskCancellation) batchAllowed(principal invocation.Principal, frontend bool) bool {
+	if c.caller.Owner() == "" {
+		return !frontend
 	}
-	return r, nil
+	return c.caller == principal && c.caller.WindowLifetime().Err() == nil
 }
 
 // RetireProducer fences late reports and records lost observations as unknown.
@@ -315,12 +352,17 @@ func (s *Service) RetireProducer(pluginID, generation string) error {
 
 func (s *Service) retire(owner string) error {
 	s.mu.Lock()
+	originalRevision := s.state.Revision
+	producersRevoked := s.producers[owner] || (owner == "" && len(s.producers) != 0)
 	type progressFailure struct {
 		owner, id string
 		err       error
 	}
 	var failures []progressFailure
 	defer func() {
+		if producersRevoked {
+			s.publishWithdrawnAlertActionsLocked(owner, originalRevision)
+		}
 		handler := s.onActionProgressError
 		s.mu.Unlock()
 		for _, failure := range failures {
@@ -364,6 +406,29 @@ func (s *Service) retire(owner string) error {
 		delete(s.cancellations, id)
 	}
 	return nil
+}
+
+// Failure to record an observation loss cannot keep an executable proposal
+// live. Reproject alerts not already republished by a successful commit; their
+// durable record, revision, and remaining controls are unchanged.
+func (s *Service) publishWithdrawnAlertActionsLocked(owner string, through uint64) {
+	if s.emit == nil {
+		return
+	}
+	var withdrawn []*storedRecord
+	for _, v := range s.state.Records {
+		r := v.Record
+		if (owner == "" || v.Owner == owner) && s.producerUnavailableLocked(v.Owner) &&
+			r.Alert != nil && r.Revision <= through && slices.ContainsFunc(r.Presentation.Actions, isResourceProposal) {
+			withdrawn = append(withdrawn, &v)
+		}
+	}
+	if len(withdrawn) != 0 {
+		slices.SortFunc(withdrawn, func(a, b *storedRecord) int {
+			return cmp.Compare(a.Record.Revision, b.Record.Revision)
+		})
+		s.publishLocked(nil, withdrawn...)
+	}
 }
 
 func (s *Service) Shutdown() error {

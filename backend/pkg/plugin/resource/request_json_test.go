@@ -90,7 +90,7 @@ func TestResolveReferenceJSONRejectsAmbiguousInput(t *testing.T) {
 func actionJSONBinding(t *testing.T, ctrl *controller) (*actions.Service, context.Context) {
 	t.Helper()
 	windows, open := newActionTestWindows(t.Context(), t, ctrl.RetireSourceOwner)
-	return actions.NewService(ctrl, windows), open(1)
+	return actions.NewService(ctrl, windows, nil), open(1)
 }
 
 func TestActionListReturnsLosslessCatalogJSON(t *testing.T) {
@@ -107,6 +107,11 @@ func TestActionListReturnsLosslessCatalogJSON(t *testing.T) {
 		}},
 		"invalid": {{ID: "inspect", Scope: sdkaction.ScopeInstance}},
 	}
+	changed := catalogs["declared"][0]
+	changed.ParamsSchema = &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{
+		"revision": {Type: sdkaction.SchemaInteger, Minimum: sdkaction.Number("9007199254740992")},
+	}}
+	catalogs["changed"] = []sdkaction.Descriptor{changed}
 	registerActionTestPlugin(ctrl, "p1", &mockProvider{
 		GetActionsFunc: func(_ context.Context, route resource.AccessRoute, _ string) ([]sdkaction.Descriptor, error) {
 			return catalogs[route.Connection], nil
@@ -114,7 +119,7 @@ func TestActionListReturnsLosslessCatalogJSON(t *testing.T) {
 	})
 	binding, ctx := actionJSONBinding(t, ctrl)
 	getActions := func(connection string) (string, error) {
-		return binding.List(ctx, "p1", resource.AccessRoute{Connection: connection}, "pods")
+		return binding.List(ctx, "p1", actions.CatalogRoute{Connection: connection}, "pods")
 	}
 	encoded, err := getActions("undeclared")
 	require.NoError(t, err)
@@ -133,12 +138,38 @@ func TestActionListReturnsLosslessCatalogJSON(t *testing.T) {
 	require.NotNil(t, bound)
 	require.Equal(t, minimum, bound.String())
 
-	selected, err := binding.Get(ctx, "p1", resource.AccessRoute{Connection: "declared"}, "pods", "inspect")
+	selected, err := binding.Get(ctx, "p1", actions.CatalogRoute{Connection: "declared"}, "pods", "inspect")
 	require.NoError(t, err)
 	require.Contains(t, selected, `"minimum":`+minimum)
 	var descriptor sdkaction.Descriptor
 	require.NoError(t, json.Unmarshal([]byte(selected), &descriptor))
 	require.Equal(t, decoded[0], descriptor)
+
+	type pinnedDescriptor struct {
+		Descriptor sdkaction.Descriptor `json:"descriptor"`
+		Digest     string               `json:"digest"`
+	}
+	listPinned := func(connection string) ([]pinnedDescriptor, string) {
+		t.Helper()
+		wire, pinErr := binding.ListPinned(ctx, "p1", actions.CatalogRoute{Connection: connection}, "pods")
+		require.NoError(t, pinErr)
+		var pinned []pinnedDescriptor
+		require.NoError(t, json.Unmarshal([]byte(wire), &pinned))
+		return pinned, wire
+	}
+	pinned, wire := listPinned("declared")
+	require.Contains(t, wire, `"minimum":`+minimum)
+	require.Len(t, pinned, 1)
+	require.Equal(t, decoded[0], pinned[0].Descriptor)
+	digest, err := sdkaction.DescriptorDigest(descriptor)
+	require.NoError(t, err)
+	require.Equal(t, digest, pinned[0].Digest)
+
+	changedPin, _ := listPinned("changed")
+	require.Len(t, changedPin, 1)
+	require.NotEqual(t, pinned[0].Digest, changedPin[0].Digest, "a schema-only edit invalidates the pin")
+	_, empty := listPinned("undeclared")
+	require.Equal(t, "[]", empty)
 
 	encoded, err = getActions("invalid")
 	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
@@ -146,29 +177,61 @@ func TestActionListReturnsLosslessCatalogJSON(t *testing.T) {
 }
 
 func TestActionDiscoveryRejectsOverdeepDescriptorJSON(t *testing.T) {
-	item := sdkaction.SchemaProperty{Type: sdkaction.SchemaString}
-	for range resource.MaxValueDepth {
-		item = sdkaction.SchemaProperty{Type: sdkaction.SchemaArray, Items: new(item)}
+	catalogAtDepth := func(arrays int) []sdkaction.Descriptor {
+		item := sdkaction.SchemaProperty{Type: sdkaction.SchemaString}
+		for range arrays {
+			item = sdkaction.SchemaProperty{Type: sdkaction.SchemaArray, Items: new(item)}
+		}
+		return []sdkaction.Descriptor{{
+			ID: "inspect", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead,
+			ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"nested": item}},
+		}}
 	}
-	catalog := []sdkaction.Descriptor{{
-		ID: "inspect", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead,
-		ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"nested": item}},
-	}}
+	// The catalog, descriptor, schema, properties and string assertion use
+	// the remainder of the depth budget beyond the nested array assertions.
+	atLimit := append(catalogAtDepth(resource.MaxValueDepth-5), sdkaction.Descriptor{
+		ID: "inspect-other", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead,
+	})
+	overLimit := catalogAtDepth(resource.MaxValueDepth)
 	ctrl, _ := newTestControllerWithEmitter(t)
 	registerActionTestPlugin(ctrl, "p1", &mockProvider{
-		GetActionsFunc: func(context.Context, resource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
-			return catalog, nil
+		GetActionsFunc: func(_ context.Context, route resource.AccessRoute, _ string) ([]sdkaction.Descriptor, error) {
+			if route.Connection == "at-limit" {
+				return atLimit, nil
+			}
+			return overLimit, nil
 		},
 	})
 	binding, ctx := actionJSONBinding(t, ctrl)
+	limitedRoute := actions.CatalogRoute{Connection: "at-limit"}
+	original, err := binding.List(ctx, "p1", limitedRoute, "pods")
+	require.NoError(t, err)
+	projected, err := binding.ListPinned(ctx, "p1", limitedRoute, "pods")
+	require.NoError(t, err, "host projection metadata must not consume the descriptor's depth budget")
+	var pins []struct {
+		Descriptor json.RawMessage `json:"descriptor"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(projected), &pins))
+	var descriptors []json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(original), &descriptors))
+	require.Len(t, pins, 2)
+	require.Len(t, descriptors, len(pins))
+	for i, pin := range pins {
+		require.JSONEq(t, string(descriptors[i]), string(pin.Descriptor))
+	}
+
 	route := resource.AccessRoute{Connection: "conn-1"}
-	_, err := ctrl.GetActions(testInvocationContext(), "p1", route, "pods")
+	_, err = ctrl.GetActions(testInvocationContext(), "p1", route, "pods")
 	require.NoError(t, err, "fixture must pass typed catalog admission")
 
-	encoded, err := binding.List(ctx, "p1", route, "pods")
+	catalogRoute := actions.CatalogRoute(route)
+	encoded, err := binding.List(ctx, "p1", catalogRoute, "pods")
 	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
 	require.Empty(t, encoded)
-	encoded, err = binding.Get(ctx, "p1", route, "pods", "inspect")
+	encoded, err = binding.ListPinned(ctx, "p1", catalogRoute, "pods")
+	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
+	require.Empty(t, encoded)
+	encoded, err = binding.Get(ctx, "p1", catalogRoute, "pods", "inspect")
 	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
 	require.Empty(t, encoded)
 }

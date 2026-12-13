@@ -12,10 +12,6 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as resourcev2$0 from "../../../../plugin-sdk/pkg/resource/v2/models.js";
-
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
 /**
@@ -37,15 +33,23 @@ export function Cancel(id: string): $CancellablePromise<void> {
 /**
  * Get carries one admitted descriptor as JSON text, using the same catalog as List.
  */
-export function Get(pluginID: string, route: resourcev2$0.AccessRoute, typ: string, actionID: string): $CancellablePromise<string> {
+export function Get(pluginID: string, route: $models.CatalogRoute, typ: string, actionID: string): $CancellablePromise<string> {
     return $Call.ByID(2529280911, pluginID, route, typ, actionID);
 }
 
 /**
  * List carries admitted descriptors as JSON text to preserve exact schema bounds.
  */
-export function List(pluginID: string, route: resourcev2$0.AccessRoute, typ: string): $CancellablePromise<string> {
+export function List(pluginID: string, route: $models.CatalogRoute, typ: string): $CancellablePromise<string> {
     return $Call.ByID(777568873, pluginID, route, typ);
+}
+
+/**
+ * ListPinned carries admitted descriptors and the native digest of each as JSON
+ * text, so retry selectors can compare pins without rounding schema numbers.
+ */
+export function ListPinned(pluginID: string, route: $models.CatalogRoute, typ: string): $CancellablePromise<string> {
+    return $Call.ByID(3748431235, pluginID, route, typ);
 }
 
 /**

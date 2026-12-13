@@ -550,9 +550,7 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 	var sent bool
 	var consent *actions.DeleteConsent
 	defer func() { finishMutation(retErr, sent, consent) }()
-	target := referenceTarget(pluginID, request.Route, request.Reference)
-	target.Action = request.Operation
-	ctx, err := c.admit(ctx, "resource.Mutate", target)
+	ctx, err := c.admit(ctx, "resource.Mutate", mutationTarget(pluginID, request))
 	if err != nil {
 		return _result, err
 	}
@@ -593,17 +591,21 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 		return _result, err
 	}
 	sent = true
+	return c.dispatchMutation(ctx, source, mutator, request, descriptor)
+}
+
+func (c *controller) dispatchMutation(ctx context.Context, source actionCatalogSource, mutator resourcev2.Mutator, request resourcev2.MutationRequest, descriptor resourcev2.ResourceType) (resourcev2.Record, error) {
 	record, err := mutator.Mutate(ctx, request)
 	if err != nil {
-		return _result, err
+		return resourcev2.Record{}, err
 	}
 	if err := resourcev2.ValidateOperationResult(request, record, descriptor); err != nil {
-		return _result, err
+		return resourcev2.Record{}, err
 	}
-	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
-		return _result, err
+	if err = source.current(ctx); err != nil {
+		return resourcev2.Record{}, err
 	}
-	c.observeInventoryMutation(ctx, pluginID, generation, request, record.Reference)
+	c.observeInventoryMutation(ctx, source.plugin, source.admission.generation, request, record.Reference)
 	telemetry.RecordResourceRecords(ctx, "mutate", 1)
 	// Plugin facts reach windows as visuals through views, never as record content.
 	record.Derived = nil
@@ -674,19 +676,31 @@ func recheckDelete(ctx context.Context, source actionCatalogSource, stamp action
 	if err := invocation.Recheck(ctx); err != nil {
 		return resourcev2.ResourceType{}, err
 	}
-	if err := source.checkStamp(ctx, stamp); err != nil {
-		return resourcev2.ResourceType{}, err
-	}
-	catalog, err := source.provider.Catalog(ctx, resourcev2.CatalogRequest{Route: request.Route, Refresh: false})
+	catalog, err := currentDeleteCatalog(ctx, source, stamp)
 	if err != nil {
 		return resourcev2.ResourceType{}, err
 	}
+	return verifyDeleteDescriptor(catalog, digest, request)
+}
+
+func currentDeleteCatalog(ctx context.Context, source actionCatalogSource, stamp actions.Stamp) (resourcev2.Catalog, error) {
+	if err := source.checkStamp(ctx, stamp); err != nil {
+		return resourcev2.Catalog{}, err
+	}
+	catalog, err := source.provider.Catalog(ctx, resourcev2.CatalogRequest{Route: source.route, Refresh: false})
+	if err != nil {
+		return resourcev2.Catalog{}, err
+	}
 	if err = resourcev2.ValidateCatalog(catalog); err != nil {
-		return resourcev2.ResourceType{}, err
+		return resourcev2.Catalog{}, err
 	}
-	if err = checkObservedCatalog(ctx, source.plugin, request.Route, catalog); err != nil {
-		return resourcev2.ResourceType{}, err
+	if err = checkObservedCatalog(ctx, source.plugin, source.route, catalog); err != nil {
+		return resourcev2.Catalog{}, err
 	}
+	return catalog, nil
+}
+
+func verifyDeleteDescriptor(catalog resourcev2.Catalog, digest string, request resourcev2.MutationRequest) (resourcev2.ResourceType, error) {
 	descriptor, err := resourcev2.AdmitCatalogOperation(catalog, request)
 	if err != nil {
 		return resourcev2.ResourceType{}, errCatalogRevisionChanged

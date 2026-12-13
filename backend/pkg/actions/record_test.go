@@ -1,7 +1,10 @@
 package actions
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,6 +12,7 @@ import (
 
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -21,6 +25,333 @@ func newRecorderTestService(t *testing.T) *hostactivity.Service {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, service.Shutdown()) })
 	return service
+}
+
+func newNativeRecorderForTest(t *testing.T, service *hostactivity.Service, onError func(plugin, id string, err error, unavailable bool)) *nativeRecorder {
+	t.Helper()
+	recorder, ok := NewRecorder(service, onError).(*nativeRecorder)
+	require.True(t, ok, "a configured activity service must supply a native recorder")
+	return recorder
+}
+
+func recorderInstanceRequest(fixture *registryFixture, id string, incarnation *string) resourcev2.ActionRequest {
+	request := pipelineGuardRequest(fixture)
+	target := request.TypeTarget
+	request.TypeTarget = nil
+	request.Reference = resourcev2.ResourceReference{
+		Address: resourcev2.ResourceAddress{
+			Provider: target.Provider, Authority: target.Authority, Type: target.Type, ID: id,
+			Scope: []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "default"}},
+		},
+		Incarnation: incarnation,
+	}
+	return request
+}
+
+func TestNativeRecorderPinsInstanceWithoutRecordingActionData(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	fixture.list[0].Scope = sdkaction.ScopeInstance
+	fixture.list[0].Effect = sdkaction.EffectWrite
+	hub, _, ctx := newPipelineGuardHub(t, fixture, nil)
+	service := usePipelineGuardRecorder(t, hub)
+
+	request := recorderInstanceRequest(fixture, "object", new("original-incarnation"))
+	secret := request.Input.Map["name"]
+	secret.String = "private invocation argument"
+	request.Input.Map["name"] = secret
+	_, err := hub.Action(ctx, pipelineGuardPlugin, request)
+	require.NoError(t, err)
+
+	records := service.Snapshot().Records
+	require.Len(t, records, 1)
+	record := records[0]
+	digest, err := sdkaction.DescriptorDigest(fixture.list[0])
+	require.NoError(t, err)
+	require.NotNil(t, record.Actor)
+	require.Equal(t, "you", record.Actor.Kind)
+	require.Equal(t, &sdkactivity.ActionPin{
+		ID: request.Action, Label: fixture.list[0].Label, Streaming: false,
+		Effect: sdkaction.EffectWrite, Scope: string(sdkaction.ScopeInstance), Digest: digest,
+	}, record.Action)
+	require.NotNil(t, record.Source.Resource)
+	require.Equal(t, request.Reference, record.Source.Resource.Reference)
+	require.Equal(t, request.Route, record.Source.Resource.Route)
+	require.Equal(t, string(sdkaction.OutcomeSucceeded), record.Task.State)
+	require.Nil(t, record.Data)
+	snapshot, err := json.Marshal(record)
+	require.NoError(t, err)
+	require.NotContains(t, string(snapshot), secret.String)
+}
+
+func batchRecorderTestContext(t *testing.T, first resourcev2.ActionRequest) context.Context {
+	t.Helper()
+	window := invocation.NewScope(invocation.TrustedUI)
+	ctx, err := invocation.NewBoundary(nil).Admit(window.Context(t.Context()), "resource.Action", actionTarget(pipelineGuardPlugin, first))
+	require.NoError(t, err)
+	return ctx
+}
+
+func TestNativeRecorderBatchFallsBackForInvalidParentTitle(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		title string
+		label string
+		want  string
+	}{
+		{name: "empty", title: "", label: "", want: "restart"},
+		{name: "over 512 bytes", title: strings.Repeat("é", 257), label: "Restart", want: "Restart"},
+		{name: "exactly 512 bytes", title: strings.Repeat("é", 256), label: "Restart", want: strings.Repeat("é", 256)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := newRegistryFixture(t, 1, 1)
+			descriptor := &fixture.list[0]
+			descriptor.ID, descriptor.Label = "restart", tc.label
+			descriptor.Scope, descriptor.Effect = sdkaction.ScopeInstance, sdkaction.EffectWrite
+			request := recorderInstanceRequest(fixture, "object", nil)
+			request.ExpectedDescriptor = descriptor
+			ctx := batchRecorderTestContext(t, request)
+			recorder := newNativeRecorderForTest(t, newRecorderTestService(t), nil)
+
+			parent, children, err := recorder.beginBatch(ctx, pipelineGuardPlugin, tc.title, []resourcev2.ActionRequest{request}, nil)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, parent.Current().Presentation.Title)
+			require.Len(t, children, 1)
+			require.Equal(t, parent.ID(), children[0].Current().ParentID)
+		})
+	}
+}
+
+func TestNativeRecorderSkippedChildSurvivesRejectedPresentation(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	request := recorderInstanceRequest(fixture, "object", nil)
+	ctx := batchRecorderTestContext(t, request)
+	service := newRecorderTestService(t)
+	notices := make(chan recorderNotice, 2)
+	recorder := newNativeRecorderForTest(t, service, func(plugin, id string, err error, unavailable bool) {
+		notices <- recorderNotice{plugin: plugin, id: id, err: err, unavailable: unavailable}
+	})
+	_, children, err := recorder.beginBatch(ctx, pipelineGuardPlugin, "Change resources", []resourcev2.ActionRequest{request}, nil)
+	require.NoError(t, err)
+	require.Len(t, children, 1)
+	child := children[0]
+	initial := child.Current().Presentation
+
+	var invalid sdkactivity.Presentation
+	skipBatchRecording(child, invalid)
+	notice := receiveConsentTest(t, notices)
+	require.Equal(t, child.ID(), notice.id)
+	require.ErrorIs(t, notice.err, hostactivity.ErrTaskPresentation)
+	require.False(t, notice.unavailable)
+
+	child.Observe(ActionSnapshot{
+		Sequence: 2, Event: ActionEventDTO{Type: sdkaction.EventComplete, Activity: nil, Data: nil, Error: nil},
+		Terminal: true, ResultUnavailable: false,
+	})
+	record := child.Current()
+	require.Equal(t, string(sdkaction.OutcomeCancelled), record.Task.State)
+	require.Equal(t, initial, record.Presentation)
+	for _, item := range service.Snapshot().Records {
+		if item.ID == child.ID() {
+			require.True(t, item.BatchSkipped)
+			return
+		}
+	}
+	t.Fatal("skipped child missing from activity")
+}
+
+func TestNativeRecorderBatchRequiresOwnedCallerAndCommitsExactChildren(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	fixture.list[0].Scope = sdkaction.ScopeInstance
+	fixture.list[0].Effect = sdkaction.EffectWrite
+	first := recorderInstanceRequest(fixture, "one", new("first-incarnation"))
+	second := recorderInstanceRequest(fixture, "two", nil)
+	first.ExpectedDescriptor, second.ExpectedDescriptor = &fixture.list[0], &fixture.list[0]
+	requests := []resourcev2.ActionRequest{first, second}
+	service := newRecorderTestService(t)
+	recorder := newNativeRecorderForTest(t, service, nil)
+	ctx := batchRecorderTestContext(t, first)
+
+	foreign := invocation.NewScope(invocation.TrustedUI).Context(ctx)
+	_, _, err := recorder.beginBatch(foreign, pipelineGuardPlugin, "Change resources", requests, nil)
+	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
+	_, _, err = recorder.beginBatch(ctx, "other-plugin", "Change resources", requests, nil)
+	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
+	require.Empty(t, service.Snapshot().Records)
+
+	invalid := second
+	invalid.Reference.Address.ID = ""
+	_, _, err = recorder.beginBatch(ctx, pipelineGuardPlugin, "Change resources", []resourcev2.ActionRequest{first, invalid}, nil)
+	require.Error(t, err)
+	require.Empty(t, service.Snapshot().Records, "a rejected child must not leave a partial batch")
+
+	cancelCalls := 0
+	parent, children, err := recorder.beginBatch(ctx, pipelineGuardPlugin, "Change resources", requests, func() error {
+		cancelCalls++
+		return nil
+	})
+	require.NoError(t, err)
+	require.Len(t, service.Snapshot().Records, 3)
+	require.Len(t, children, len(requests))
+	require.Equal(t, "available", parent.Current().Task.Cancellation)
+	_, err = service.RequestCancellation(parent.ID())
+	require.Error(t, err, "the generic path must not cancel another window's batch")
+	require.Zero(t, cancelCalls)
+	require.Equal(t, "available", parent.Current().Task.Cancellation)
+	for i, child := range children {
+		record := child.Current()
+		require.Equal(t, parent.ID(), record.ParentID)
+		require.Equal(t, "unsupported", record.Task.Cancellation)
+		require.NotNil(t, record.Source.Resource)
+		require.Equal(t, requests[i].Reference, record.Source.Resource.Reference)
+	}
+}
+
+func TestRetryReconfirmsFreshInputAndRejectsChangedTypeReplay(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 2)
+	for i := range fixture.list {
+		fixture.list[i].Effect = sdkaction.EffectWrite
+	}
+	fixture.catalog.Resource.Types[0].Capabilities[0].Scope[0] = resourcev2.ScopeConstraint{
+		Dimension: "namespace", Match: resourcev2.ScopeAny, Values: nil,
+	}
+	allow := true
+	permitted := invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, _ invocation.Target) error {
+		if !allow {
+			return errors.New("action no longer allowed")
+		}
+		return nil
+	})
+	hub, provider, ctx := newPipelineGuardHub(t, fixture, permitted)
+	service := usePipelineGuardRecorder(t, hub)
+	request := pipelineGuardRequest(fixture)
+	provider.replyErr = resourcev2.NewError("CONFLICT", "provider rejected the action")
+	_, err := hub.Action(ctx, pipelineGuardPlugin, request)
+	requirePipelineCode(t, err, "CONFLICT")
+	records := service.Snapshot().Records
+	require.Len(t, records, 1)
+	root := records[0]
+	require.Equal(t, string(sdkaction.OutcomeFailed), root.Task.State)
+	require.Equal(t, request.TypeTarget, root.TypeTarget)
+	require.NotNil(t, root.Action)
+	require.Equal(t, root.ID, root.RetryRootID)
+	require.EqualValues(t, 1, root.Attempt)
+
+	prompts := make(chan Confirmation, 8)
+	hub.SetBroker(NewBroker(pipelineConsentPresenter(func(_ context.Context, confirmation Confirmation) (bool, error) {
+		prompts <- confirmation
+		return false, nil
+	})))
+
+	for _, change := range []struct {
+		name string
+		edit func(*resourcev2.ActionRequest)
+	}{
+		{name: "action", edit: func(input *resourcev2.ActionRequest) { input.Action = fixture.list[0].ID }},
+		{name: "scope", edit: func(input *resourcev2.ActionRequest) {
+			input.TypeTarget.Scope[0] = resourcev2.ScopeConstraint{Dimension: "namespace", Match: resourcev2.ScopeAny, Values: nil}
+		}},
+		{name: "forged operation ID", edit: func(input *resourcev2.ActionRequest) { input.OperationID = root.ID }},
+	} {
+		t.Run(change.name, func(t *testing.T) {
+			attempt := ownActionRequest(request)
+			change.edit(&attempt)
+			record, retryErr := hub.RetryAction(ctx, pipelineGuardPlugin, RetryRequest{Request: attempt, RetryOf: root.ID})
+			require.Error(t, retryErr)
+			require.Empty(t, record.ID)
+		})
+	}
+	record, err := hub.RetryAction(invocation.HostContext(ctx), pipelineGuardPlugin, RetryRequest{Request: request, RetryOf: root.ID})
+	requirePipelineCode(t, err, "FORBIDDEN")
+	require.Empty(t, record.ID)
+	allow = false
+	record, err = hub.RetryAction(ctx, pipelineGuardPlugin, RetryRequest{Request: request, RetryOf: root.ID})
+	allow = true
+	requirePipelineCode(t, err, "FORBIDDEN")
+	require.Empty(t, record.ID)
+	require.Empty(t, prompts)
+	require.EqualValues(t, 1, provider.dispatches.Load())
+	require.Len(t, service.Snapshot().Records, 1)
+
+	fresh := request.Input.Map["name"]
+	fresh.String = "fresh retry argument"
+	request.Input.Map["name"] = fresh
+	retry, err := hub.RetryAction(ctx, pipelineGuardPlugin, RetryRequest{Request: request, RetryOf: root.ID})
+	requirePipelineCode(t, err, "FORBIDDEN")
+	require.NotEmpty(t, retry.ID)
+	require.NotEqual(t, root.ID, retry.ID)
+	require.Empty(t, retry.ParentID)
+	require.Equal(t, root.Action, retry.Action)
+	require.Equal(t, string(sdkaction.OutcomeDenied), retry.Task.State)
+	prompt := receiveConsentTest(t, prompts)
+	require.Equal(t, root.Action.Digest, prompt.DescriptorDigest)
+	var shown actionConsentArguments
+	require.NoError(t, json.Unmarshal([]byte(prompt.ArgumentsJSON), &shown))
+	require.Equal(t, request.TypeTarget, shown.TypeTarget)
+	require.Equal(t, fresh, shown.Input.Map["name"])
+	require.EqualValues(t, 1, provider.dispatches.Load())
+
+	record, err = hub.RetryAction(ctx, pipelineGuardPlugin, RetryRequest{Request: request, RetryOf: root.ID})
+	requirePipelineCode(t, err, "CONFLICT")
+	require.Empty(t, record.ID)
+
+	fixture.catalog.Stamp.Changes++
+	fixture.list[1].Label = "Changed action label"
+	record, err = hub.RetryAction(ctx, pipelineGuardPlugin, RetryRequest{Request: request, RetryOf: retry.ID})
+	require.Error(t, err)
+	require.Empty(t, record.ID)
+	require.Empty(t, prompts)
+	records = service.Snapshot().Records
+	require.Len(t, records, 2)
+	for _, recorded := range records {
+		if recorded.ID != root.ID {
+			require.Equal(t, retry.ID, recorded.ID)
+			require.Equal(t, root.ID, recorded.RetryRootID)
+			require.EqualValues(t, 2, recorded.Attempt)
+		}
+	}
+	require.EqualValues(t, 1, provider.dispatches.Load())
+}
+
+func TestRetryRejectsChangedIncarnationAndUnobservedOutcome(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	fixture.list[0].Scope = sdkaction.ScopeInstance
+	fixture.list[0].Effect = sdkaction.EffectWrite
+	hub, provider, ctx := newPipelineGuardHub(t, fixture, nil)
+	service := usePipelineGuardRecorder(t, hub)
+	request := recorderInstanceRequest(fixture, "object", new("original"))
+	provider.replyErr = resourcev2.NewError("CONFLICT", "action failed")
+	_, err := hub.Action(ctx, pipelineGuardPlugin, request)
+	require.Error(t, err)
+	records := service.Snapshot().Records
+	require.Len(t, records, 1)
+	root := records[0]
+	require.Equal(t, string(sdkaction.OutcomeFailed), root.Task.State)
+
+	for _, incarnation := range []*string{nil, new("replacement")} {
+		attempt := request
+		attempt.Reference.Incarnation = incarnation
+		record, retryErr := hub.RetryAction(ctx, pipelineGuardPlugin, RetryRequest{Request: attempt, RetryOf: root.ID})
+		requirePipelineCode(t, retryErr, "CONFLICT")
+		require.Empty(t, record.ID)
+	}
+	require.Len(t, service.Snapshot().Records, 1)
+
+	provider.replyErr = MarkOutcomeUnknown(provider.replyErr)
+	_, err = hub.Action(ctx, pipelineGuardPlugin, request)
+	require.Error(t, err)
+	records = service.Snapshot().Records
+	require.Len(t, records, 2)
+	for _, candidate := range records {
+		if candidate.ID == root.ID {
+			continue
+		}
+		require.Equal(t, string(sdkaction.OutcomeUnknown), candidate.Task.State)
+		record, retryErr := hub.RetryAction(ctx, pipelineGuardPlugin, RetryRequest{Request: request, RetryOf: candidate.ID})
+		requirePipelineCode(t, retryErr, "CONFLICT")
+		require.Empty(t, record.ID)
+	}
+	require.Len(t, service.Snapshot().Records, 2)
+	require.EqualValues(t, 2, provider.dispatches.Load())
 }
 
 func recorderTestPresentation(plugin string) sdkactivity.Presentation {

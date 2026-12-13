@@ -69,7 +69,7 @@ func newActionBaselineWailsFixture(ctx context.Context, t *testing.T, catalog sd
 	})
 	return actionBaselineWailsFixture{
 		owner: owner, other: other, resource: &ServiceWrapper{Ctrl: ctrl, Realm: windows.WindowRealm, MutationWindows: windows},
-		actions:  actions.NewService(ctrl, windows),
+		actions:  actions.NewService(ctrl, windows, nil),
 		activity: &hostactivity.FrontendService{Service: service, Realm: windows.WindowRealm}, wire: wire, events: events,
 		complete: complete, activityChanged: activityChanged,
 	}
@@ -110,7 +110,8 @@ func (f actionBaselineWailsFixture) warm(t *testing.T, descriptor sdkaction.Desc
 		Scope: []sdkresource.ScopeEntry{{Dimension: "namespace", Value: "baseline"}}, Representation: representation,
 	})
 	require.NoError(t, err)
-	menu, err := f.actions.List(f.owner, actionBaselinePlugin, resolved.Route, actionBaselineType)
+	catalogRoute := actions.CatalogRoute(resolved.Route)
+	menu, err := f.actions.List(f.owner, actionBaselinePlugin, catalogRoute, actionBaselineType)
 	require.NoError(t, err)
 	var options []sdkaction.Descriptor
 	require.NoError(t, json.Unmarshal([]byte(menu), &options))
@@ -118,14 +119,14 @@ func (f actionBaselineWailsFixture) warm(t *testing.T, descriptor sdkaction.Desc
 
 	mark := f.wire.since(actionBaselineCounts{})
 	for range 3 {
-		warm, menuErr := f.actions.List(f.owner, actionBaselinePlugin, resolved.Route, actionBaselineType)
+		warm, menuErr := f.actions.List(f.owner, actionBaselinePlugin, catalogRoute, actionBaselineType)
 		require.NoError(t, menuErr)
 		require.Equal(t, menu, warm)
 	}
-	selected, err := f.actions.Get(f.owner, actionBaselinePlugin, resolved.Route, actionBaselineType, descriptor.ID)
+	selected, err := f.actions.Get(f.owner, actionBaselinePlugin, catalogRoute, actionBaselineType, descriptor.ID)
 	require.NoError(t, err)
 	require.Equal(t, encodeActionBaselineWails(t, descriptor), selected)
-	_, err = f.actions.Get(f.owner, actionBaselinePlugin, resolved.Route, actionBaselineType, "not-advertised")
+	_, err = f.actions.Get(f.owner, actionBaselinePlugin, catalogRoute, actionBaselineType, "not-advertised")
 	require.Equal(t, "NOT_FOUND", requireAppError(t, err).Code)
 	require.Zero(t, f.wire.since(mark), "warm Wails discovery must not renegotiate features or rediscover actions")
 	return resolved, sdkresource.ActionRequest{
@@ -235,7 +236,7 @@ func TestActionBaselineWailsBoundary(t *testing.T) {
 				value := actionBaselineResult()
 				run, err := f.actions.Run(f.owner, actionBaselinePlugin, "unary", encodeActionBaselineWails(t, request))
 				require.NoError(t, err)
-				require.Equal(t, actions.RunResult{Value: &value}, run)
+				require.Equal(t, actions.RunResult{Value: &value, Handle: "", Record: nil, Delete: nil}, run)
 			}
 			require.Equal(t, lane.dispatches(), f.wire.since(mark), "include every warm RPC, including readiness, discovery and feature negotiation")
 			if !lane.tracked {

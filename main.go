@@ -1047,7 +1047,7 @@ func main() {
 	// OnPluginStart on all controllers — they need ctx for gRPC streams.
 	services := []application.Service{
 		// 1. Controllers — need ctx before plugin loading
-		application.NewService(actions.NewService(resourceController, authenticatedWindows)),
+		application.NewService(actions.NewService(resourceController, authenticatedWindows, pluginManager)),
 		application.NewService(&activity.FrontendService{Service: activityService, Realm: resourceUIRealm}),
 		application.NewService(&resource.ServiceWrapper{
 			Ctrl:            resourceController,
