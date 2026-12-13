@@ -1,5 +1,5 @@
 import type { ActivityRecord } from '@omniviewdev/runtime';
-import type { ActionDescriptor, Value } from '@omniviewdev/runtime/ui/v2';
+import { ErrorTypes, parseAppError, type ActionDescriptor, type Value } from '@omniviewdev/runtime/ui/v2';
 import { CancellablePromise } from '@wailsio/runtime/cancellable';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as HostRuntime from '../../../../packages/omniviewdev-runtime/src/action/host';
@@ -716,6 +716,68 @@ describe('bound action joins', () => {
     runner.dispose();
   });
 
+  it('refuses delete as busy without replacing or sending another action draft', async () => {
+    const { runner } = setup();
+    const execute = vi.fn();
+    const deletion = item({ id: BUILTIN_DELETE_ACTION, effect: 'destructive' });
+    const run = runner.runAction(item({ paramsSchema: { type: 'object', properties: { mode: { type: 'string' } } } }));
+    const draft = runner.getSnapshot();
+    try {
+      await expect(runner.runDelete(deletion, {
+        request: { route, targets: [{ reference }] }, current: () => true, execute,
+      }).catch(parseAppError)).resolves.toMatchObject({
+        type: ErrorTypes.RESOURCE_LIMIT, status: 429, code: 'RESOURCE_LIMIT', notDispatched: true,
+      });
+      expect(runner.getSnapshot()).toBe(draft);
+      expect(execute).not.toHaveBeenCalled();
+      expect(native.callHostAction).not.toHaveBeenCalled();
+      if (draft?.kind !== 'parameters') {
+        throw new Error('Missing parameter form');
+      }
+
+      draft.submit(input);
+      await run;
+      expect(native.callHostAction).toHaveBeenCalledWith(expect.objectContaining({
+        request: expect.objectContaining({ input }),
+      }));
+    } finally {
+      runner.dispose();
+      await run.catch(() => undefined);
+    }
+  });
+
+  it('refuses delete as busy while another action awaits its native result', async () => {
+    const { runner } = setup();
+    const execute = vi.fn();
+    const deletion = item({ id: BUILTIN_DELETE_ACTION, effect: 'destructive' });
+    const started = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<Value>();
+    native.callHostAction.mockImplementation(() => {
+      started.resolve();
+      return answer.promise;
+    });
+    const run = runner.runAction(item());
+    await started.promise;
+    const running = runner.getSnapshot();
+    try {
+      await expect(runner.runDelete(deletion, {
+        request: { route, targets: [{ reference }] }, current: () => true, execute,
+      }).catch(parseAppError)).resolves.toMatchObject({
+        type: ErrorTypes.RESOURCE_LIMIT, status: 429, code: 'RESOURCE_LIMIT', notDispatched: true,
+      });
+      expect(runner.getSnapshot()).toBe(running);
+      expect(execute).not.toHaveBeenCalled();
+      expect(native.callHostAction).toHaveBeenCalledTimes(1);
+    } finally {
+      answer.resolve(empty);
+      try {
+        await run;
+      } finally {
+        runner.dispose();
+      }
+    }
+  });
+
   it('keeps reserved delete out of the generic action lanes and binds its adapter to the window', async () => {
     const { runner, current, changed } = setup();
     const deletion = item({ id: BUILTIN_DELETE_ACTION, effect: 'destructive' });
@@ -746,8 +808,11 @@ describe('bound action joins', () => {
       }
     });
     await expect(runner.runDelete(deletion, {
-      request: { route, targets: [] }, current: () => true, execute,
-    })).rejects.toMatchObject({ notDispatched: true });
+      request: { route, targets: [{ reference: { ...reference, incarnation: 'birth-2' } }] },
+      current: () => true, execute,
+    }).catch(parseAppError)).resolves.toMatchObject({
+      type: ErrorTypes.RESOURCE_RESET_REQUIRED, status: 409, code: 'RESET_REQUIRED', notDispatched: true,
+    });
     expect(execute).not.toHaveBeenCalled();
     const run = runner.runDelete(deletion, {
       request: { route, targets: [{ reference }] }, current: () => true, execute,
