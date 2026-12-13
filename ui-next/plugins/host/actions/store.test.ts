@@ -19,13 +19,21 @@ function descriptor(id: string, patch: Partial<ActionDescriptor> = {}): ActionDe
 }
 
 function deferredCatalog() {
-  const requests: Array<{ connection: string; type: string; resolve: (list: readonly ActionDescriptor[]) => void }> = [];
-  const store = createActionStore(async (_plugin, route, key) => {
+  const requests: Array<{ connection: string; type: string; resolve: (list: readonly ActionDescriptor[]) => Promise<readonly ActionDescriptor[]> }> = [];
+  const load = vi.fn(async (_plugin: string, route: ActionTargetV1['route'], key: string) => {
     const { promise, resolve } = Promise.withResolvers<readonly ActionDescriptor[]>();
-    requests.push({ connection: route.connection, type: key, resolve });
+    const index = requests.length;
+    requests.push({
+      connection: route.connection, type: key,
+      async resolve(list) {
+        resolve(list);
+        // Wait for the loader's returned promise, which the store is already observing.
+        return load.mock.results[index].value;
+      },
+    });
     return promise;
   });
-  return { store, requests };
+  return { store: createActionStore(load), requests };
 }
 
 const ids = (store: ActionStore, target: ActionTargetV1) => store.items(target).map((item) => item.ref.action);
@@ -46,19 +54,20 @@ describe('window action store', () => {
     expect(requests.map(({ connection, type }) => [connection, type])).toEqual([
       ['a', 'widget'], ['a', ''], ['', ''], ['a', 'gadget'],
     ]);
-    requests[0].resolve([
-      descriptor('hidden', { hidden: true }),
-      descriptor('read-by-caller', { effect: 'read', confirmation: { title: 'Read?', label: 'Read' } }),
-      descriptor('read', { effect: 'read' }),
-      descriptor('write', { confirmation: { title: 'Write?', label: 'Write' } }),
-      descriptor('local-instance', { effect: 'open-ui' }),
-      descriptor('local-type', { effect: 'open-ui', scope: 'type' }),
-      descriptor('type', { scope: 'type' }),
+    await Promise.all([
+      requests[0].resolve([
+        descriptor('hidden', { hidden: true }),
+        descriptor('read-by-caller', { effect: 'read', confirmation: { title: 'Read?', label: 'Read' } }),
+        descriptor('read', { effect: 'read' }),
+        descriptor('write', { confirmation: { title: 'Write?', label: 'Write' } }),
+        descriptor('local-instance', { effect: 'open-ui' }),
+        descriptor('local-type', { effect: 'open-ui', scope: 'type' }),
+        descriptor('type', { scope: 'type' }),
+      ]),
+      requests[1].resolve([descriptor('connection', { scope: 'connection' })]),
+      requests[2].resolve([descriptor('plugin', { scope: 'plugin' })]),
+      requests[3].resolve([descriptor('gadget', { scope: 'type' })]),
     ]);
-    requests[1].resolve([descriptor('connection', { scope: 'connection' })]);
-    requests[2].resolve([descriptor('plugin', { scope: 'plugin' })]);
-    requests[3].resolve([descriptor('gadget', { scope: 'type' })]);
-    await Promise.resolve();
     expect(ids(store, a)).toEqual(['read', 'write']);
     expect(ids(store, type)).toEqual(['type']);
     expect(ids(store, connection)).toEqual(['connection']);
@@ -85,14 +94,13 @@ describe('window action store', () => {
     expect(store.instanceDescriptors(type)).toEqual([]);
     expect(requests).toHaveLength(0);
     const release = store.retain(type);
-    requests[0].resolve([
+    await requests[0].resolve([
       descriptor('visible', { availability: { representation: 'native', reason: 'Paused.', when: [{ field: ['paused'], op: 'absent' }] } }),
       descriptor('hidden', { hidden: true }),
       descriptor('caller-only', { effect: 'read', confirmation: { title: 'Read?', label: 'Read' } }),
       descriptor('local', { effect: 'open-ui' }),
       descriptor('type', { scope: 'type' }),
     ]);
-    await Promise.resolve();
     expect(store.instanceDescriptors(type).map(({ id }) => id)).toEqual(['visible']);
     expect(ids(store, type)).toEqual(['type']);
     release();
@@ -110,8 +118,7 @@ describe('window action store', () => {
     expect(store.current({ ...first.item })).toBe(false);
 
     store.retain(type);
-    requests[0].resolve([deletion, descriptor('legitimate-plugin-action')]);
-    await Promise.resolve();
+    await requests[0].resolve([deletion, descriptor('legitimate-plugin-action')]);
     expect(ids(store, target)).toEqual(['legitimate-plugin-action']);
     expect(store.instanceDescriptors(type).map(({ id }) => id)).toEqual(['legitimate-plugin-action']);
     store.invalidate(a.pluginID, b.route.connection);
@@ -136,13 +143,13 @@ describe('window action store', () => {
     const releaseB = store.retain(b);
     releaseB();
     const releaseNewA = store.retain(a);
-    requests[0].resolve([descriptor('old-a')]);
-    requests[1].resolve([descriptor('old-b')]);
-    await Promise.resolve();
+    await Promise.all([
+      requests[0].resolve([descriptor('old-a')]),
+      requests[1].resolve([descriptor('old-b')]),
+    ]);
     expect(ids(store, a)).toEqual([]);
     expect(ids(store, b)).toEqual([]);
-    requests[2].resolve([descriptor('new-a')]);
-    await Promise.resolve();
+    await requests[2].resolve([descriptor('new-a')]);
     releaseA();
     expect(ids(store, a)).toEqual(['new-a']);
     releaseNewA();
@@ -153,9 +160,10 @@ describe('window action store', () => {
     const { store, requests } = deferredCatalog();
     store.retain(a);
     store.retain(b);
-    requests[0].resolve([descriptor('same')]);
-    requests[1].resolve([descriptor('other')]);
-    await Promise.resolve();
+    await Promise.all([
+      requests[0].resolve([descriptor('same')]),
+      requests[1].resolve([descriptor('other')]),
+    ]);
     const [oldA] = store.items(a);
     const [oldB] = store.items(b);
     store.invalidate(a.pluginID, a.route.connection);
@@ -163,11 +171,9 @@ describe('window action store', () => {
     expect(store.current(oldB)).toBe(true);
     expect(ids(store, a)).toEqual([]);
     store.invalidate(a.pluginID, a.route.connection);
-    requests[3].resolve([descriptor('same')]);
-    await Promise.resolve();
+    await requests[3].resolve([descriptor('same')]);
     const [newA] = store.items(a);
-    requests[2].resolve([descriptor('stale')]);
-    await Promise.resolve();
+    await requests[2].resolve([descriptor('stale')]);
     expect(ids(store, a)).toEqual(['same']);
     expect(store.current(oldA)).toBe(false);
     expect(store.current(newA)).toBe(true);
@@ -180,8 +186,7 @@ describe('window action store', () => {
     const { store, requests } = deferredCatalog();
     const before = store.snapshot();
     store.retain(a);
-    requests[0].resolve([descriptor('ready')]);
-    await Promise.resolve();
+    await requests[0].resolve([descriptor('ready')]);
     const observed: number[] = [];
     const listener = () => observed.push(store.snapshot());
     const unsubscribeFirst = store.subscribe(() => {
@@ -194,8 +199,7 @@ describe('window action store', () => {
     expect(ids(store, a)).toEqual(['ready']);
     store.invalidate(a.pluginID);
     expect(observed).toEqual([]);
-    requests[1].resolve([descriptor('reloaded')]);
-    await Promise.resolve();
+    await requests[1].resolve([descriptor('reloaded')]);
     expect(observed).toEqual([store.snapshot()]);
   });
 
@@ -205,7 +209,7 @@ describe('window action store', () => {
     load.mockRejectedValueOnce(new Error('disconnected'));
     const store = createActionStore(load);
     store.retain(a);
-    await Promise.resolve();
+    await load.mock.results[0].value.catch(() => undefined);
     expect(ids(store, a)).toEqual([]);
     expect(load).toHaveBeenCalledTimes(1);
     store.invalidate(a.pluginID);
@@ -213,7 +217,7 @@ describe('window action store', () => {
     store.dispose();
     const retired = store.snapshot();
     finish.resolve([descriptor('too-late')]);
-    await Promise.resolve();
+    await load.mock.results[1].value;
     expect(ids(store, a)).toEqual([]);
     expect(store.snapshot()).toBe(retired);
   });
@@ -221,10 +225,9 @@ describe('window action store', () => {
   it('uses matching record evidence without retaining it on the item', async () => {
     const { store, requests } = deferredCatalog();
     store.retain(a);
-    requests[0].resolve([descriptor('run', { availability: {
+    await requests[0].resolve([descriptor('run', { availability: {
       representation: 'native', reason: 'Already paused.', when: [{ field: ['paused'], op: 'absent' }],
     } })]);
-    await Promise.resolve();
     const [withEvidence] = store.items({ ...a, record: {
       reference: a.reference!, representation: { id: 'native', revision: '1' }, coverage: { kind: 'complete', paths: [] },
       body: { kind: 'map', value: {} },
