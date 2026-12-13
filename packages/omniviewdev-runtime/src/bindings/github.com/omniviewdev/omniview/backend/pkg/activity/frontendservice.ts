@@ -50,7 +50,8 @@ export function FinishTask(sessionID: string, encoded: string): $CancellableProm
 }
 
 /**
- * Heartbeat renews only the specified document's report-only producer lease.
+ * Heartbeat renews only the specified document's report-only producer lease
+ * and refreshes its projection if the document reconnected.
  */
 export function Heartbeat(id: string): $CancellablePromise<void> {
     return $Call.ByID(2283730775, id);
