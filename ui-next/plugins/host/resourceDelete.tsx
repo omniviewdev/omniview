@@ -1,35 +1,38 @@
-import { ConfirmDialog, KindTile, ListRows, Stack, Status, Text } from '@omniviewdev/kit';
-import { parseAppError, type AppError, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
-import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { parseAppError, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 import { getConnectionReadinessGeneration } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
-import { executeResourceDelete, MAX_RESOURCE_DELETE_TARGETS, resourceDeleteAddressKey, type ResourceDeleteOutcome } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';
-import type { ListSelectionAction, ListSelectionOptions } from '../../page/selection';
+import { MAX_RESOURCE_DELETE_TARGETS, resourceDeleteAddressKey } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';
+import type { ListSelectionAction, ListSelectionBatch, ListSelectionOptions } from '../../page/selection';
 import type { NoticesStore } from '../../shell';
+import { LIMITS } from '../../shell/core/notices';
 import { line } from '../../shell/core/notices/text';
 import type { ResourceDeleteTargetV1 } from '../contract/v1';
+import { runBuiltinDelete, type DeleteActionHost } from './actions/project/delete';
+import { BUILTIN_DELETE_ACTION } from './actions/types';
 import type { PluginSource } from './contributions';
 import { placeNow, type PlaceHost } from './detailScope';
-import styles from './resourceDelete.module.css';
 
 const MAX_RECENT_REQUESTS = MAX_RESOURCE_DELETE_TARGETS * 10;
 const UNAVAILABLE = 'The resources are no longer available for deletion. Refresh and select them again.';
+const UNPINNED = 'Refresh the resource to verify its identity and revision before deleting it.';
 const ALREADY_REQUESTED = 'Deletion has already been requested for a selected resource.';
 const RESOURCE_WITNESS = 'resource:';
 const OPAQUE_WITNESS = 'opaque:';
-const DELETE_ACTION = '@host/delete';
 
 type Owner = PlaceHost['entry'];
-type SnapshotTarget = ResourceDeleteTargetV1 & { readonly key: string; readonly addressKey: string };
-type DeleteSelection = {
-  readonly rowKeys: readonly string[];
-  readonly current: () => readonly unknown[] | undefined;
-  readonly clear: (acceptedRowKeys: ReadonlySet<string>) => void;
+type SnapshotTarget = ResourceDeleteTargetV1 & {
+  readonly reference: ResourceReference & { readonly incarnation: string };
+  readonly expectedRevision: string;
+  readonly key: string;
+  readonly addressKey: string;
 };
+type DeleteSelection = Pick<ListSelectionBatch<unknown>, 'rowKeys' | 'current' | 'watch' | 'clear'>;
 type AskPageResourceDelete = (targets: readonly ResourceDeleteTargetV1[] | undefined, selection?: DeleteSelection) => void;
 type PageEvidence = {
   readonly ready: boolean;
   readonly scope?: unknown;
   readonly key?: string | undefined;
+  readonly revision?: string | undefined;
   readonly verifySelection?: ((targets: readonly SnapshotTarget[], rowKeys: readonly string[] | undefined) => boolean) | undefined;
   readonly refresh: () => Promise<void>;
 };
@@ -37,32 +40,18 @@ type PageEvidence = {
 type DeleteOrigin = {
   readonly owner: Owner;
   readonly connection: string;
-  readonly name: string;
   readonly current: () => boolean;
   readonly stillReady: (targets: readonly SnapshotTarget[]) => boolean;
   readonly watch: (notify: () => void) => () => void;
   readonly refresh: () => void;
-  readonly restoreFocus?: (() => void) | undefined;
   readonly selection?: DeleteSelection | undefined;
 };
 
-type OpenDelete = {
-  readonly origin: DeleteOrigin;
-  readonly targets: readonly SnapshotTarget[];
-} & (
-  | { readonly phase: 'question' | 'pending' }
-  | { readonly phase: 'result'; readonly outcomes: readonly ResourceDeleteOutcome[]; readonly error?: AppError | undefined }
-);
-
 export type ResourceDeletes = {
-  readonly getSnapshot: () => OpenDelete | null;
-  readonly subscribe: (listener: () => void) => () => void;
   readonly subscribeReceipts: (listener: () => void) => () => void;
   readonly wasRequested: (owner: Owner, connection: string, key: string) => boolean;
   readonly ask: (origin: DeleteOrigin, input: readonly ResourceDeleteTargetV1[]) => void;
   readonly unavailable: () => void;
-  readonly confirm: () => void;
-  readonly close: () => void;
 };
 
 export function deleteIdentity({ address, incarnation }: ResourceReference): string {
@@ -114,7 +103,7 @@ function declaredWitness(witness: unknown): witness is string {
   return typeof witness === 'string' && (witness.startsWith(RESOURCE_WITNESS) || witness.startsWith(OPAQUE_WITNESS));
 }
 
-/** The targets are stable at approval, but the list observation and its capabilities can change. */
+/** The request is pinned, but the list observation and its capabilities can change. */
 export function matchesDeleteSelection<TRow>(
   rows: readonly TRow[],
   getRowKey: (row: TRow) => string,
@@ -178,76 +167,157 @@ export function matchesDeleteSelection<TRow>(
   return false;
 }
 
-/** Copy only the admitted fields. A live row or caller-owned array must not change an open question. */
+/** A live row or caller-owned array must not change a pending native request. */
 function snapshotOf(target: ResourceDeleteTargetV1): SnapshotTarget | undefined {
-  const { name, kind, scope, expectedRevision, reference } = target;
+  const { name, kind, expectedRevision, reference } = target;
   const shownName = line(name, 256), shownKind = line(kind, 120);
-  if (!shownName || !shownKind || (expectedRevision !== undefined && typeof expectedRevision !== 'string')) {
+  if (!shownName || !shownKind || !nonempty(expectedRevision)) {
     return undefined;
   }
 
   const { address, incarnation } = reference;
-  const { provider, authority, type, id, scope: coordinates } = address;
-  if (![provider, authority, type, id].every(nonempty) ||
-    (incarnation !== undefined && !nonempty(incarnation)) || !Array.isArray(coordinates)) {
+  const { provider, authority, type, id, scope } = address;
+  if (!nonempty(incarnation) || ![provider, authority, type, id].every(nonempty) || !Array.isArray(scope)) {
     return undefined;
   }
 
-  const copied = coordinates.map(({ dimension, value }) => ({ dimension, value }));
-  if (copied.some(({ dimension, value }) => typeof dimension !== 'string' || typeof value !== 'string')) {
-    return undefined;
+  const coordinates = [];
+  for (const { dimension, value } of scope) {
+    if (!nonempty(dimension) || typeof value !== 'string') {
+      return undefined;
+    }
+
+    coordinates.push({ dimension, value });
   }
 
-  const exact = { address: { provider, authority, type, id, scope: copied }, ...(incarnation === undefined ? {} : { incarnation }) };
+  const exact = { address: { provider, authority, type, id, scope: coordinates }, incarnation };
   const addressKey = resourceDeleteAddressKey(exact.address);
-  return { reference: exact, addressKey, key: JSON.stringify([addressKey, incarnation]), name: shownName, kind: shownKind, scope: line(scope, 256), expectedRevision };
+  return { reference: exact, addressKey, key: JSON.stringify([addressKey, incarnation]), name: shownName, kind: shownKind, expectedRevision };
 }
 
-function needsRefresh(outcome: ResourceDeleteOutcome): boolean {
-  return outcome.status !== 'failed' || outcome.error.status === 404 || outcome.error.status === 409;
-}
-
-/** One review and one submission per window. Native admission owns approval. */
-export function createResourceDeletes(notices: NoticesStore, execute = executeResourceDelete): ResourceDeletes {
+/** One in-flight request per window. The native lane owns approval and records the result. */
+export function createResourceDeletes(notices: NoticesStore, actions: DeleteActionHost): ResourceDeletes {
   const listeners = new Set<() => void>();
-  const receiptListeners = new Set<() => void>();
-  // Keep recent acknowledgments keyed by plugin load, connection and incarnation, not by a page or a name.
+  // An acknowledgement belongs to a plugin load, connection and incarnation, never to a name or displayed row key.
   const requested = new WeakMap<Owner, Set<string>>();
-  let open: OpenDelete | null = null;
   let submitting = false;
-  let unwatch: (() => void) | undefined;
   const receiptKey = (connection: string, key: string) => JSON.stringify([connection, key]);
   const wasRequested = (owner: Owner, connection: string, key: string) => requested.get(owner)?.has(receiptKey(connection, key)) === true;
 
-  function publish(next: OpenDelete | null) {
-    open = next;
-    for (const listener of listeners) {
-      listener();
+  function refuse(detail: string, requestId?: string) {
+    const id = line(requestId, 256);
+    const correlation = id === '' ? '' : `Request ID: ${id}`;
+    const available = LIMITS.detail - correlation.length - 1;
+    notices.notify({
+      title: 'Couldn’t delete resources', severity: 'error', initiator: 'user',
+      detail: correlation === '' ? detail : available > 1 ? `${line(detail, available)} ${correlation}` : correlation,
+      details: correlation !== '' && detail.length > available ? `${line(detail, 4096)}\n${correlation}` : undefined,
+    });
+  }
+
+  async function submit(origin: DeleteOrigin, targets: readonly SnapshotTarget[]) {
+    try {
+      const result = await runBuiltinDelete(actions, origin.owner.id, {
+        route: { connection: origin.connection },
+        targets: targets.map(({ reference, expectedRevision }) => ({ reference, expectedRevision })),
+      }, () => origin.current() && origin.stillReady(targets), origin.watch).catch(cause => {
+        const error = parseAppError(cause);
+        if (error.notDispatched) {
+          if (origin.current()) {
+            if (error.status === 404 || error.status === 409) {
+              origin.refresh();
+            }
+
+            if (error.code !== 'CANCELLED') {
+              refuse(error.detail, error.requestId);
+            }
+          }
+        } else {
+          // Cancellation can race native dispatch. Do not assume that nothing happened or offer a retry.
+          origin.refresh();
+          notices.notify({
+            title: 'Deletion outcome unverified', severity: 'warning', initiator: 'user', source: origin.owner.id,
+            detail: 'Check Operations and refresh the affected resources before trying again.',
+          });
+        }
+
+        return undefined;
+      });
+
+      if (result === undefined) {
+        return;
+      }
+
+      const selection = origin.selection;
+      let accepted = 0;
+      let uncertain = 0;
+      let refresh = false;
+      let acceptedRows: Set<string> | undefined;
+      let receipts: Set<string> | undefined;
+      for (const [index, outcome] of result.outcomes.entries()) {
+        if (outcome.status !== 'accepted') {
+          if (outcome.status === 'uncertain') {
+            uncertain++;
+          }
+
+          refresh ||= outcome.status === 'uncertain' || outcome.error.status === 404 || outcome.error.status === 409;
+          continue;
+        }
+
+        accepted++;
+        refresh = true;
+        if (selection !== undefined) {
+          (acceptedRows ??= new Set()).add(selection.rowKeys[index]);
+        }
+
+        receipts ??= requested.get(origin.owner) ?? new Set();
+        receipts.add(receiptKey(origin.connection, targets[index].key));
+      }
+
+      if (receipts !== undefined) {
+        for (const key of receipts) {
+          if (receipts.size <= MAX_RECENT_REQUESTS) {
+            break;
+          }
+
+          receipts.delete(key);
+        }
+
+        requested.set(origin.owner, receipts);
+        if (acceptedRows !== undefined && origin.current()) {
+          selection?.clear(acceptedRows);
+        }
+
+        for (const listener of listeners) {
+          listener();
+        }
+      }
+
+      if (refresh) {
+        origin.refresh();
+      }
+
+      const total = targets.length;
+      if (accepted === total) {
+        const name = total === 1 && origin.current() ? targets[0].name : undefined;
+        notices.notify({
+          title: 'Deletion requested', severity: 'info', initiator: 'user',
+          detail: name ?? `${total} ${total === 1 ? 'resource' : 'resources'}`, source: origin.owner.id,
+        });
+      } else {
+        notices.notify({
+          title: uncertain > 0 ? 'Deletion outcome unverified' : 'Deletion incomplete',
+          severity: 'warning', initiator: 'user', source: origin.owner.id,
+          detail: `${accepted} of ${total} deletion requests accepted. ${uncertain > 0 ? 'Verify unconfirmed outcomes before trying again.' : 'See Operations for details.'}`,
+        });
+      }
+    } finally {
+      submitting = false;
     }
-  }
-
-  function stopWatching() {
-    unwatch?.();
-    unwatch = undefined;
-  }
-
-  function dismiss() {
-    stopWatching();
-    publish(null);
-  }
-
-  function close() {
-    if (open !== null && open.phase !== 'pending') {
-      dismiss();
-    }
-  }
-
-  function refuse(detail: string) {
-    notices.notify({ title: 'Couldn’t delete resources', severity: 'error', detail, initiator: 'user' });
   }
 
   function ask(origin: DeleteOrigin, input: readonly ResourceDeleteTargetV1[]) {
-    if (open !== null || submitting || !origin.current() || input.length === 0) {
+    if (submitting || !origin.current() || input.length === 0) {
       return;
     }
 
@@ -262,7 +332,7 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
       for (const item of input) {
         const target = snapshotOf(item);
         if (target === undefined) {
-          refuse(UNAVAILABLE);
+          refuse(!nonempty(item.reference.incarnation) || !nonempty(item.expectedRevision) ? UNPINNED : UNAVAILABLE);
           return;
         }
 
@@ -271,12 +341,12 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
           return;
         }
 
-        addresses.add(target.addressKey);
         if (wasRequested(origin.owner, origin.connection, target.key)) {
           refuse(ALREADY_REQUESTED);
           return;
         }
 
+        addresses.add(target.addressKey);
         targets.push(target);
       }
     } catch {
@@ -289,143 +359,49 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
       return;
     }
 
-    const question: OpenDelete = { origin, targets, phase: 'question' };
-    unwatch = origin.watch(() => {
-      if (open?.origin === origin && !origin.current()) {
-        dismiss();
-      }
-    });
-    publish(question);
-  }
-
-  function finish(origin: DeleteOrigin, result: OpenDelete | null) {
-    submitting = false;
-    if (open?.origin === origin) {
-      if (result === null || !origin.current()) {
-        dismiss();
-      } else {
-        publish(result);
-      }
-    }
-  }
-
-  async function run({ origin, targets }: OpenDelete) {
-    let outcomes: readonly ResourceDeleteOutcome[];
-    try {
-      outcomes = await execute({ pluginID: origin.owner.id, route: { connection: origin.connection }, targets });
-    } catch (cause) {
-      finish(origin, { origin, targets, phase: 'result', outcomes: [], error: parseAppError(cause) });
-      return;
-    }
-
-    let accepted = 0;
-    let acceptedRows: Set<string> | undefined;
-    const selection = origin.selection;
-    let receipts: Set<string> | undefined;
-    for (const [index, outcome] of outcomes.entries()) {
-      if (outcome.status !== 'accepted') {
-        continue;
-      }
-
-      const target = targets[index];
-      accepted++;
-      if (selection !== undefined) {
-        (acceptedRows ??= new Set()).add(selection.rowKeys[index]);
-      }
-
-      receipts ??= requested.get(origin.owner) ?? new Set();
-      receipts.add(receiptKey(origin.connection, target.key));
-      // An address-only request may return an incarnation. Neither key matches a replacement.
-      if (target.reference.incarnation === undefined && outcome.reference.incarnation !== undefined) {
-        receipts.add(receiptKey(origin.connection, deleteIdentity(outcome.reference)));
-      }
-    }
-
-    if (receipts !== undefined) {
-      while (receipts.size > MAX_RECENT_REQUESTS) {
-        const oldest = receipts.values().next();
-        if (!oldest.done) {
-          receipts.delete(oldest.value);
-        }
-      }
-
-      requested.set(origin.owner, receipts);
-      if (acceptedRows !== undefined) {
-        selection?.clear(acceptedRows);
-      }
-
-      for (const listener of receiptListeners) {
-        listener();
-      }
-    }
-
-    if (outcomes.some(needsRefresh)) {
-      origin.refresh();
-    }
-
-    if (accepted === targets.length) {
-      const name = targets.length === 1 && open?.origin === origin && origin.current() ? targets[0].name : undefined;
-      finish(origin, null);
-      notices.notify({ title: 'Deletion requested', severity: 'info', initiator: 'user',
-        detail: name ?? `${targets.length} ${targets.length === 1 ? 'resource' : 'resources'}`, source: origin.owner.id });
-    } else {
-      finish(origin, { origin, targets, phase: 'result', outcomes });
-    }
+    submitting = true;
+    void submit(origin, targets);
   }
 
   return {
-    getSnapshot: () => open,
-    subscribe(listener: () => void) {
+    subscribeReceipts(listener) {
       listeners.add(listener);
       return () => {
-        listeners.delete(listener);
-      };
-    },
-    subscribeReceipts(listener) {
-      receiptListeners.add(listener);
-      return () => {
-        receiptListeners.delete(listener);
+        listeners.delete(listener); 
       };
     },
     wasRequested,
     ask,
     unavailable: () => {
-      refuse(UNAVAILABLE);
+      refuse(UNAVAILABLE); 
     },
-    confirm() {
-      const question = open;
-      if (question?.phase !== 'question') {
-        return;
-      }
-
-      if (!question.origin.current()) {
-        close();
-        return;
-      }
-
-      if (!question.origin.stillReady(question.targets)) {
-        close();
-        refuse(UNAVAILABLE);
-        return;
-      }
-
-      // Losing the visible dialog does not release the submission slot.
-      submitting = true;
-      publish({ ...question, phase: 'pending' });
-      void run(question);
-    },
-    close,
   };
 }
 
-/** Bind a plugin's request to the tab, visit, load, and connection that offered it. Only committed data can authorize a question. */
+/** Bind a native request to the tab, visit, load, and connection that supplied committed delete evidence. */
 export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginSource, host: PlaceHost, connection: string | undefined) {
   const { entry, route, tabs, tabId, connections } = host;
   const held = useRef<PageEvidence | null>(null);
   const onEvidence = useRef<(() => void) | undefined>(undefined);
   const bind = useCallback((evidence: PageEvidence | null) => {
+    const previous = held.current;
     held.current = evidence;
-    onEvidence.current?.();
+    const notify = onEvidence.current;
+    if (notify === undefined) {
+      return;
+    }
+
+    if (!evidence?.ready || previous === null || evidence.scope !== previous.scope ||
+        evidence.key !== previous.key || evidence.revision !== previous.revision) {
+      notify();
+    } else {
+      // Selection and filter guards from sibling layout effects must see the same committed view.
+      queueMicrotask(() => {
+        if (onEvidence.current === notify) {
+          notify();
+        } 
+      });
+    }
   }, []);
   useLayoutEffect(() => () => {
     bind(null);
@@ -450,7 +426,8 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
       const row = listed();
       const latest = held.current;
       return latest !== null && latest.scope === evidence.scope && plugins.getSnapshot().includes(entry) &&
-        row?.state === 'connected' && row.busy === undefined && getConnectionReadinessGeneration(entry.id, connection) === generation;
+        row?.state === 'connected' && row.busy === undefined &&
+        (generation === undefined || getConnectionReadinessGeneration(entry.id, connection) === generation);
     };
 
     const current = () => stillBound() && place.current() && tabs.getSnapshot().tabs[tabId]?.location === location;
@@ -468,42 +445,33 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
         return latest.verifySelection(confirmed, selection?.rowKeys);
       }
 
-      return latest.key !== undefined && confirmed.length === 1 && confirmed[0].key === latest.key;
+      return latest.key !== undefined && confirmed.length === 1 && confirmed[0].key === latest.key &&
+        ((evidence.revision === undefined && latest.revision === undefined) || latest.revision === confirmed[0].expectedRevision);
     };
 
     deletes.ask({
-      owner: entry, connection, name: line(listed()?.name, 200) || 'the current connection', current, stillReady, selection,
+      owner: entry, connection, current, stillReady, selection,
       watch(notify) {
         onEvidence.current = notify;
         const offPlace = place.watch(notify);
         const offPlugins = plugins.subscribe(notify);
+        const offSelection = selection?.watch(notify);
         return () => {
           onEvidence.current = undefined;
           offPlace();
           offPlugins();
+          offSelection?.();
         };
       },
       refresh() {
-        if (stillBound()) {
-          // A failed follow-up read belongs to the source, not to the already-sent mutation.
-          const refresh = held.current?.refresh;
-          if (refresh) {
-            void Promise.resolve().then(refresh).catch(error => {
-              console.error('[plugins] Resource refresh after deletion failed', error);
-            });
+        // A failed follow-up read belongs to the source, not to the already-sent mutation.
+        void Promise.resolve().then(async () => {
+          if (stillBound()) {
+            return held.current?.refresh();
           }
-        }
-      },
-      restoreFocus() {
-        // The kit returns focus to the opener. If a live update removed that control, stay in the initiating page.
-        const active = document.activeElement;
-        if (!current() || (active !== null && active !== document.body && active !== document.documentElement && active.isConnected) ||
-          document.querySelector('dialog[open]') !== null) {
-          return;
-        }
-
-        const page = [...document.querySelectorAll<HTMLElement>('[data-page-slot]')].find(slot => slot.dataset.tabId === tabId);
-        (page?.querySelector<HTMLElement>('input[type="search"]') ?? page?.closest<HTMLElement>('[data-shell-focus]'))?.focus({ preventScroll: true });
+        }).catch(error => {
+          console.error('[plugins] Resource refresh after deletion failed', error);
+        });
       },
     }, targets);
   }, [entry, route, tabs, tabId, connections, connection, plugins, deletes]);
@@ -538,7 +506,7 @@ export function listDeleteActions<TRow>(
 
   return {
     action: {
-      id: DELETE_ACTION, label: 'Delete selected', icon: 'trash', tone: 'danger',
+      id: BUILTIN_DELETE_ACTION, label: 'Delete selected', icon: 'trash', tone: 'danger',
       limit: { max: MAX_RESOURCE_DELETE_TARGETS, reason: `Select at most ${MAX_RESOURCE_DELETE_TARGETS} resources to delete.` },
       blocked: {
         includes: identity => {
@@ -547,7 +515,7 @@ export function listDeleteActions<TRow>(
         },
         reason: ALREADY_REQUESTED,
       },
-      onSelect({ rows, rowKeys, clear, current, witnessFor, capturedFor }) {
+      onSelect({ rows, rowKeys, clear, current, watch, witnessFor, capturedFor }) {
         const targets: ResourceDeleteTargetV1[] = [];
         for (const [index, row] of rows.entries()) {
           const rowKey = rowKeys[index];
@@ -561,11 +529,11 @@ export function listDeleteActions<TRow>(
           targets.push(target);
         }
 
-        ask(targets, { rowKeys, clear, current });
+        ask(targets, { rowKeys, clear, current, watch });
       },
     },
     capture: {
-      action: DELETE_ACTION,
+      action: BUILTIN_DELETE_ACTION,
       max: MAX_RESOURCE_DELETE_TARGETS,
       reason: 'Select the rows again to verify their delete targets.',
       required: witness => !declaredWitness(witness),
@@ -579,143 +547,38 @@ export function listDeleteActions<TRow>(
       },
     },
     subscribe: deletes.subscribeReceipts,
-    rowItems(row, { rowKeys, clear, current, witnessFor }) {
+    rowItems(row, { rowKeys, clear, current, watch, witnessFor }) {
       const pinned = witnessFor(rowKeys[0]);
       let target: SnapshotTarget | undefined;
+      let unavailable = UNAVAILABLE;
       if (ready) {
         const observed = targetFor(row, pinned);
-        try {
-          target = observed === undefined ? undefined : snapshotOf(observed);
-        } catch {
-          // A malformed target cannot authorize a row-menu action.
+        if (observed !== undefined) {
+          try {
+            target = snapshotOf(observed);
+            if (target === undefined && (!nonempty(observed.reference.incarnation) || !nonempty(observed.expectedRevision))) {
+              unavailable = UNPINNED;
+            }
+          } catch {
+            // A malformed target cannot authorize a row-menu action.
+          }
         }
       }
 
-      const disabled = target === undefined ? 'This resource is unavailable for deletion.'
+      const disabled = target === undefined ? unavailable
         : requested(target.key) ? 'Deletion has already been requested.' : undefined;
       const needsCapture = !declaredWitness(pinned);
-      const witness = needsCapture && target?.reference.incarnation ? RESOURCE_WITNESS + target.key : undefined;
+      const witness = needsCapture && target !== undefined ? RESOURCE_WITNESS + target.key : undefined;
       return [{
-        kind: 'action', id: DELETE_ACTION, label: 'Delete', icon: 'trash', destructive: true, disabled,
+        kind: 'action', id: BUILTIN_DELETE_ACTION, label: 'Delete', icon: 'trash', destructive: true, disabled,
         onSelect: () => {
           if (target !== undefined) {
-            ask([target], { rowKeys, current, clear: keys => {
-              if (!needsCapture || witness !== undefined) {
-                clear(keys, witness);
-              }
+            ask([target], { rowKeys, current, watch, clear: keys => {
+              clear(keys, witness); 
             } });
           }
         },
       }];
     },
   };
-}
-
-function OutcomeStatus({ status }: { readonly status: ResourceDeleteOutcome['status'] }) {
-  switch (status) {
-    case 'accepted':
-      return <Status role="progress" queued data-resource-delete-part="outcome">Requested</Status>;
-    case 'uncertain':
-      return <Status role="attention" data-resource-delete-part="outcome">Unverified</Status>;
-    case 'failed':
-      return <Status role="error" data-resource-delete-part="outcome">Not sent</Status>;
-  }
-}
-
-function DeleteProblem({ error }: { readonly error: AppError }) {
-  return (
-    <Stack gap={4} data-resource-delete-part="problem">
-      <Text selectable>{line(error.title, 120) || 'Delete failed'}</Text>
-      <Text tone="muted" selectable>{line(error.detail, 512)}</Text>
-      {error.requestId ? (
-        <Text variant="caption" tone="muted" selectable>Request ID: {line(error.requestId, 120)}</Text>
-      ) : null}
-    </Stack>
-  );
-}
-
-/** One scroll stop for the complete selection; each identity and its qualifiers can wrap independently. */
-function DeleteTargets({ targets, outcomes }: {
-  readonly targets: readonly SnapshotTarget[];
-  readonly outcomes?: readonly ResourceDeleteOutcome[] | undefined;
-}) {
-  const label = outcomes === undefined ? 'Resources to delete' : 'Resource deletion results';
-  const rows = targets.map((target, index) => {
-    const outcome = outcomes?.[index];
-    return {
-      id: target.key,
-      icon: <KindTile icon="box" />,
-      title: <Text as="p" variant="title" selectable data-resource-delete-part="name">{target.name}</Text>,
-      detail: (
-        <Stack gap={4} data-resource-delete-part="details">
-          <div className={styles.qualifiers}>
-            <Text variant="caption" tone="muted" selectable data-resource-delete-part="kind">{target.kind}</Text>
-            {target.scope ? (
-              <Text variant="caption" tone="muted" selectable data-resource-delete-part="scope">{target.scope}</Text>
-            ) : null}
-          </div>
-          {outcome === undefined || outcome.status === 'accepted' ? null : <DeleteProblem error={outcome.error} />}
-        </Stack>
-      ),
-      meta: outcome === undefined ? undefined : <OutcomeStatus status={outcome.status} />,
-    };
-  });
-
-  return (
-    <div className={styles.scroll} role="region" aria-label={`Review ${label.toLowerCase()}`} tabIndex={0} data-resource-delete-part="scroll">
-      <ListRows label={label} rows={rows} data-resource-delete-part="targets" />
-    </div>
-  );
-}
-
-export function ResourceDeleteQuestion({ deletes }: { readonly deletes: ResourceDeletes }) {
-  const open = useSyncExternalStore(deletes.subscribe, deletes.getSnapshot);
-  const restoreFocus = open?.origin.restoreFocus;
-  useEffect(() => () => {
-    if (restoreFocus) {
-      queueMicrotask(restoreFocus);
-    }
-  }, [restoreFocus]);
-  useEffect(() => deletes.close, [deletes]);
-  if (open === null) {
-    return null;
-  }
-
-  const { origin, targets, phase } = open;
-  const single = targets.length === 1 ? targets[0] : undefined;
-  const result = phase === 'result' ? open : undefined;
-  const accepted = result?.outcomes.reduce((count, outcome) => count + Number(outcome.status === 'accepted'), 0) ?? 0;
-  const uncertain = result?.outcomes.some(outcome => outcome.status === 'uncertain') ?? false;
-  const requestCount = targets.length === 1 ? '1 deletion request' : `${targets.length} deletion requests`;
-  const title = result ? 'Delete results' : `Review deletion of ${single?.kind ?? `${targets.length} resources`}`;
-  const message = result
-    ? result.error
-      ? `Couldn’t submit deletion on ${origin.name}.`
-      : `${accepted} of ${targets.length} deletion requests accepted on ${origin.name}.${uncertain ? ' Verify unknown outcomes before trying again.' : ''}`
-    : phase === 'pending'
-      ? `Waiting for ${requestCount} on ${origin.name}…`
-      : `Review the selection on ${origin.name}. Deletion requires approval in a separate native window and cannot be undone.`;
-  return (
-    <ConfirmDialog
-      title={title}
-      icon="trash"
-      tone="danger"
-      data-resource-delete-phase={phase}
-      message={message}
-      confirmLabel="Continue to approval"
-      phase={phase === 'question' ? undefined : phase}
-      onConfirm={deletes.confirm}
-      onCancel={deletes.close}
-      details={(
-        <Stack gap={8}>
-          {result?.error ? (
-            <div className={styles.problem} role="alert">
-              <DeleteProblem error={result.error} />
-            </div>
-          ) : null}
-          <DeleteTargets key={result === undefined ? 'targets' : 'results'} targets={targets} outcomes={result?.outcomes} />
-        </Stack>
-      )}
-    />
-  );
 }

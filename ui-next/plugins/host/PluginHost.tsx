@@ -113,7 +113,7 @@ import { watchRecordingNotice } from './recordingNotice';
 import { createResourceShells } from './resourceShells';
 import { activeResourceTypeOf, createObservedKindHints, openObservedResource, type ObservedRankingContext, type ObservedResourceTransport } from './resourceSearch';
 import { contextResolver } from './tabContext';
-import { createResourceDeletes, deleteIdentity, listDeleteActions, listRowWitness, matchesDeleteSelection, ResourceDeleteQuestion, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
+import { createResourceDeletes, deleteIdentity, listDeleteActions, listRowWitness, matchesDeleteSelection, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
 import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './terminalExtensionMenu';
 import { TerminalMenuContent } from './TerminalMenuContent';
 import { attachPanelTools, badgesOf, cancelFailed, resolverOf, subjectOpener } from './panelTools';
@@ -794,7 +794,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     connectionsHosts,
     warmup,
     verbs,
-    deletes: createResourceDeletes(notices.store),
+    deletes: createResourceDeletes(notices.store, actions),
     actions,
     problems,
     operations,
@@ -1360,10 +1360,26 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   ));
   const { refresh, refreshing, state, view } = source;
   useReportSettled(detailSettled(source));
-  const actionHeader = useDetailActionPage({ actions, entry, tabId, location, connection: readIn, selection, chosen }, evidence);
+  const { header: actionHeader, observesRecord, readDisplayed } = useDetailActionPage({ actions, entry, tabId, location, connection: readIn, selection, chosen }, evidence);
   useLayoutEffect(() => {
-    bind(state.kind === 'ready' && view !== undefined ? { ready: !refreshing, scope: chosen, key, refresh } : null);
-  }, [bind, state.kind, view, refreshing, chosen, key, refresh]);
+    if (state.kind !== 'ready' || view === undefined) {
+      bind(null);
+      return;
+    }
+
+    const displayed = readDisplayed();
+    const revision = displayed !== undefined && deleteIdentity(displayed.reference) === key ? displayed.revision : undefined;
+    bind({
+      ready: !refreshing && (!observesRecord || revision !== undefined),
+      scope: chosen, key, revision, refresh,
+      verifySelection: observesRecord ? (targets) => {
+        const live = readDisplayed();
+        return live?.revision !== undefined && live.revision === revision &&
+          deleteIdentity(live.reference) === key && targets.length === 1 &&
+          targets[0].key === key && targets[0].expectedRevision === revision;
+      } : undefined,
+    });
+  }, [bind, evidence, state.kind, view, refreshing, chosen, key, refresh, observesRecord, readDisplayed]);
   const ownCommands = useGuardedHeader(view?.commands, entry.id);
   const guardedCommands = useActionHeader(ownCommands, 'instance', actionHeader?.target, actionHeader?.capture ?? ABSENT.getSnapshot);
   const outlets = useOwnerOutlets({ ...host, source }, entries, headingOf(page.definition, route.params));
@@ -2798,7 +2814,6 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       {terminals.prompt}
       {host.verbs === undefined ? null : <ConnectionQuestion questions={host.verbs.questions} />}
       {authority === null ? null : <ExtensionCommandQuestion authority={authority} />}
-      <ResourceDeleteQuestion deletes={host.deletes} />
       <WindowActionDialogs actions={host.actions} />
       <SlotOverlay slots={host.slots} authority={authority} name={(plugin) => contributorName(entries, authority, plugin)} />
     </WindowProviders>

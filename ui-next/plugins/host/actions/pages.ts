@@ -124,14 +124,11 @@ type ReadinessPin = {
 
 /** Keep an observed generation live without checking or starting the connection on mount. */
 function pinReadiness({ entry, connection }: ActionPagePlace, invalidated: () => void): ReadinessPin {
-  let pinned = getConnectionReadinessGeneration(entry.id, connection);
+  let pinned: number | undefined;
   let retired = false;
   let stop: (() => void) | undefined;
-  const current = () => {
-    const observed = getConnectionReadinessGeneration(entry.id, connection);
-    pinned ??= observed;
-    return !retired && observed === pinned;
-  };
+  // Discovery must not adopt an idle generation that belongs to another action.
+  const current = () => !retired && (pinned === undefined || getConnectionReadinessGeneration(entry.id, connection) === pinned);
 
   return {
     current,
@@ -140,13 +137,16 @@ function pinReadiness({ entry, connection }: ActionPagePlace, invalidated: () =>
         return false;
       }
 
-      // A cold static page has no runtime entry until its first invocation.
-      if (stop === undefined && isConnectionReadinessCurrent(entry.id, connection, pinned)) {
-        const release = watchHostActionReadiness(entry.id, { connection }, invalidated);
-        if (retired) {
-          release();
-        } else {
-          stop = release;
+      if (stop === undefined) {
+        const observed = getConnectionReadinessGeneration(entry.id, connection);
+        if (observed !== undefined && isConnectionReadinessCurrent(entry.id, connection, observed)) {
+          const release = watchHostActionReadiness(entry.id, { connection }, invalidated);
+          if (retired) {
+            release();
+          } else {
+            pinned = observed;
+            stop = release;
+          }
         }
       }
 
@@ -302,8 +302,19 @@ export function ListActionPublication<TRow>({ bind, clear, rows, scope, verifyFi
   return null;
 }
 
+type DisplayedReference = {
+  readonly reference: ResourceReference;
+  readonly revision: string | undefined;
+};
+
+type DetailActionPage = {
+  readonly header: PageActionBinding | undefined;
+  readonly observesRecord: boolean;
+  readonly readDisplayed: () => DisplayedReference | undefined;
+};
+
 /** The detail page's single existing reader supplies its live record. Retained content is not evidence. */
-export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1): PageActionBinding | undefined {
+export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1): DetailActionPage {
   const { actions, chosen, selection } = options;
   const candidate = ownData(view, 'actionRecord');
   const resolve = typeof candidate === 'function' ? candidate as NonNullable<DetailPageViewV1['actionRecord']> : undefined;
@@ -311,27 +322,24 @@ export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1
   const { source, resourceReference: expected } = view;
   const ready = visit !== undefined && source.state.kind === 'ready' && source.view !== undefined && !source.refreshing;
   const header = useSyncExternalStore(ready ? actions.subscribe : idle, () => ready ? actions.binding(slot, 'instance') : undefined);
-  const held = useRef<{ readonly visit: Record<string, unknown>; readonly version: string; readonly readiness: ReadinessPin } | undefined>(undefined);
+  const held = useRef<{ readonly visit: Record<string, unknown>; readonly readiness: ReadinessPin } | undefined>(undefined);
+  const displayed = useRef<{ readonly at: DisplayedReference; readonly version: string; readonly current: () => boolean } | undefined>(undefined);
   const revoked = useRef<{ readonly visit: Record<string, unknown>; readonly version: string } | undefined>(undefined);
   const clear = useCallback(() => {
     held.current?.readiness.release();
     held.current = undefined;
+    displayed.current = undefined;
     actions.clear(slot);
   }, [actions, slot]);
-  const revoke = useCallback(() => {
-    const observation = held.current;
-    if (observation !== undefined) {
-      revoked.current = { visit: observation.visit, version: observation.version };
-    }
-
-    clear();
-  }, [clear]);
+  const readDisplayed = useCallback(() => {
+    const live = displayed.current;
+    return live?.current() ? live.at : undefined;
+  }, []);
 
   useLayoutEffect(() => clear, [clear]);
   useLayoutEffect(() => {
-    const previous = held.current;
-    if (previous !== undefined && !previous.readiness.current()) {
-      revoke();
+    if (revoked.current?.visit !== visit) {
+      revoked.current = undefined;
     }
 
     if (place === undefined || visit === undefined || !ready || actions.visit(place) !== visit) {
@@ -339,38 +347,42 @@ export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1
       return;
     }
 
-    if (revoked.current?.visit !== visit) {
-      revoked.current = undefined;
+    const rememberRevoked = () => {
+      if (displayed.current !== undefined) {
+        revoked.current = { visit, version: displayed.current.version };
+      }
+    };
+
+    const previous = held.current;
+    const retained = previous?.visit === visit && previous.readiness.current() ? previous.readiness : undefined;
+    if (retained === undefined && previous?.visit === visit) {
+      rememberRevoked();
     }
 
-    const witness = scopeMatches(place, selection, chosen) ? instanceAt(place, resolve, undefined, expected) : undefined;
-    // Header snapshot changes can render again without a new displayed observation.
-    if (witness === undefined || revoked.current?.version === witness.version) {
-      clear();
-      return;
-    }
-
-    const live = held.current;
-    const readiness = live?.visit === visit ? live.readiness : pinReadiness(place, () => {
+    const readiness = retained ?? pinReadiness(place, () => {
       if (held.current?.readiness === readiness) {
-        revoke();
+        rememberRevoked();
+        clear();
       }
     });
-    if (live?.readiness !== readiness) {
-      live?.readiness.release();
-    }
-
-    if (live?.readiness !== readiness || live.version !== witness.version) {
-      held.current = { visit, version: witness.version, readiness };
-    }
-
-    if (!readiness.hold()) {
-      clear();
-      return;
+    if (previous?.readiness !== readiness) {
+      previous?.readiness.release();
+      held.current = { visit, readiness };
     }
 
     const current = () => scopeMatches(place, selection, chosen) && readiness.current();
+    const witness = current() ? instanceAt(place, resolve, undefined, expected) : undefined;
+    // Removing the header can rerender the data hook before it has a fresh observation.
+    if (witness === undefined || revoked.current?.version === witness.version || !readiness.hold()) {
+      clear();
+      return;
+    }
 
+    displayed.current = {
+      at: { reference: witness.target.reference, revision: witness.target.record.sourceRevision },
+      version: witness.version,
+      current: () => actions.visit(place) === visit && current(),
+    };
     actions.publish(slot, place, {
       instance: witness.target,
       instanceRevision: witness.version,
@@ -378,6 +390,6 @@ export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1
       verify: (reference) => reference !== undefined && readiness.hold() &&
         matchesWitness(witness, instanceAt(place, resolve, undefined, expected), reference),
     });
-  }, [actions, place, visit, slot, ready, source, resolve, expected, chosen, selection, clear, revoke]);
-  return header;
+  }, [actions, place, visit, slot, ready, source, resolve, expected, chosen, selection, clear]);
+  return { header, observesRecord: resolve !== undefined, readDisplayed };
 }
