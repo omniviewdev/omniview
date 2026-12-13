@@ -317,6 +317,7 @@ function deleteArguments(targets: readonly unknown[]) {
 it('shows readable exact identities for deletions with the same ID in different scopes', async () => {
   const id = `same-${inert}\u202E`;
   const type = 'objects/v1\u200D';
+  const dimension = `region${'x'.repeat(120)}`;
   const affected = ['west\u200B', 'east'].map((region, index) => {
     const target = deleteTarget(index + 1);
     return {
@@ -326,7 +327,7 @@ it('shows readable exact identities for deletions with the same ID in different 
         address: {
           ...target.reference.address, id, type,
           scope: [
-            { dimension: 'region\u2067', value: region },
+            { dimension: `${dimension}\u2067`, value: region },
             { dimension: 'partition', value: index === 0 ? '' : inert },
           ],
         },
@@ -350,7 +351,7 @@ it('shows readable exact identities for deletions with the same ID in different 
     const entry = within(entries[index] as HTMLElement);
     const expectedID = `same-${inert}⟦U+202E⟧`;
     const expectedType = 'objects/v1⟦U+200D⟧';
-    const expectedDimension = 'region⟦U+2067⟧';
+    const expectedDimension = `${dimension}⟦U+2067⟧`;
     const expectedRegion = index === 0 ? 'west⟦U+200B⟧' : 'east';
 
     expect(entry.getByText('Resource ID').nextElementSibling?.querySelector('bdi')).toBeVisible();
@@ -371,6 +372,7 @@ it('shows readable exact identities for deletions with the same ID in different 
     } else {
       expect(partitionValue?.querySelector('bdi')?.textContent).toBe(inert);
     }
+
     expect(partitionValue).toBeVisible();
 
     const exactAddress = entries[index].querySelector('pre');
@@ -387,6 +389,7 @@ it('shows readable exact identities for deletions with the same ID in different 
     expect(entry.getByText('Incarnation').nextElementSibling?.textContent).toBe(reference.incarnation);
     expect(entry.getByText('Expected revision').nextElementSibling?.textContent).toBe(expectedRevision);
   }
+
   expect(dialog.queryByRole('img')).toBeNull();
 });
 

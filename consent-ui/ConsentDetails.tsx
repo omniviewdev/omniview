@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import type { ActionConfirmProps } from './ConsentPage';
 import type { NativeDetails } from './NativeArguments';
 
@@ -63,6 +64,26 @@ function Prose({ title, message }: { readonly title: string; readonly message: s
 type Batch = Extract<NativeDetails, { readonly kind: 'batch' }>;
 type BatchTarget = Batch['targets'][number];
 
+function DeletionIdentity({ address }: Pick<BatchTarget['reference'], 'address'>) {
+  return (
+    <dl>
+      <dt>Resource ID</dt>
+      <dd><bdi>{visibleText(address.id)}</bdi></dd>
+      <dt>Resource type</dt>
+      <dd><bdi>{visibleText(address.type)}</bdi></dd>
+      {address.scope.length === 0 ? <>
+        <dt>Scope</dt>
+        <dd>No scope dimensions</dd>
+      </> : address.scope.map(({ dimension, value }) => (
+        <Fragment key={dimension}>
+          <dt>Scope: <bdi>{visibleText(dimension)}</bdi></dt>
+          <dd>{value === '' ? <em>Empty value</em> : <bdi>{visibleText(value)}</bdi>}</dd>
+        </Fragment>
+      ))}
+    </dl>
+  );
+}
+
 function DeletionEvidence({ evidence }: Pick<BatchTarget, 'evidence'>) {
   if (!evidence || Object.keys(evidence).length === 0) {
     return <p>Deletion evidence unavailable.</p>;
@@ -110,6 +131,7 @@ function AffectedTargets({ targets, deleting }: Pick<Batch, 'targets'> & { reado
       <ol aria-label="Affected targets">
         {targets.map(({ reference, expectedRevision, evidence }, index) => (
           <li key={index}>
+            {deleting && <DeletionIdentity address={reference.address} />}
             <pre dir="ltr" data-ov-selectable="">{visibleText(JSON.stringify(reference.address, null, 2), true)}</pre>
             <dl>
               <dt>Incarnation</dt>

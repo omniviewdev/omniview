@@ -752,7 +752,7 @@ describe('bound action joins', () => {
     const deletion = item({ id: BUILTIN_DELETE_ACTION, effect: 'destructive' });
     const started = Promise.withResolvers<void>();
     const answer = Promise.withResolvers<Value>();
-    native.callHostAction.mockImplementation(() => {
+    native.callHostAction.mockImplementation(async () => {
       started.resolve();
       return answer.promise;
     });

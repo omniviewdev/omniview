@@ -70,6 +70,12 @@ class RunIssue extends Error {
   }
 }
 
+class BusyIssue extends RunIssue {
+  constructor() {
+    super('Another action is already running in this window.', false);
+  }
+}
+
 /** For void event handlers. Direct callers receive the same fixed failure shown in the window. */
 export function triggerAction(runner: ActionRunner, item: ActionItemV1, options?: RunOptions): void {
   void runner.runAction(item, options).catch((error: unknown) => {
@@ -436,15 +442,15 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     const id = ++nextID;
     // A second press cannot replace a draft or in-flight invocation.
     if (active !== undefined) {
-      const message = 'Another action is already running in this window.';
+      const issue = new BusyIssue();
       if (showErrors && dialog === null) {
-        show({ id, kind: 'failure', message, dismiss: () => {
+        show({ id, kind: 'failure', message: issue.message, dismiss: () => {
           dismiss(id); 
         } });
       }
 
       release?.();
-      throw new RunIssue(message, false);
+      throw issue;
     }
 
     const abort = new AbortController();
@@ -686,8 +692,10 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       }
 
       const problem = publicIssue(error);
-      throw Object.assign(problem, {
-        type: ErrorTypes.RESOURCE_RESET_REQUIRED, status: 409, code: 'RESET_REQUIRED',
+      const refusal = problem instanceof BusyIssue
+        ? { type: ErrorTypes.RESOURCE_LIMIT, status: 429, code: 'RESOURCE_LIMIT' }
+        : { type: ErrorTypes.RESOURCE_RESET_REQUIRED, status: 409, code: 'RESET_REQUIRED' };
+      throw Object.assign(problem, refusal, {
         title: 'Delete not started', detail: problem.message, recovery: 'none', notDispatched: true,
       });
     });
