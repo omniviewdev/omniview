@@ -7,8 +7,11 @@ import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import { useLayoutEffect, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeleteBatchRequest, DeleteBatchResult } from '../../../packages/omniviewdev-runtime/src/action/host';
-import { runDeleteBatch, withdrawDeleteBatch } from '../../../packages/omniviewdev-runtime/src/action/hostClient';
+import { checkDeleteOrigin, runDeleteBatch, withdrawDeleteBatch } from '../../../packages/omniviewdev-runtime/src/action/hostClient';
+import { CheckConnection } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';
+import { ConnectionStatus, ConnectionStatusCode } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import { resetConnectionReadinessForTests } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
+import { CollectionRootSource } from '../../../packages/omniviewdev-runtime/src/resource/v2/extensionRoot';
 import type { TabsStore } from '../../shell';
 import { installPopover, teardown } from '../../shell/notices/testing';
 import type { LoadedSession } from '../../shell/session';
@@ -23,7 +26,7 @@ import { deleteIdentity } from './resourceDelete';
 import type { HostRoute } from './route';
 
 vi.mock(import('../../../packages/omniviewdev-runtime/src/action/hostClient'), async original => ({
-  ...await original(), runDeleteBatch: vi.fn(), withdrawDeleteBatch: vi.fn(),
+  ...await original(), runDeleteBatch: vi.fn(), withdrawDeleteBatch: vi.fn(), checkDeleteOrigin: vi.fn(),
 }));
 vi.mock(import('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper'), async original => ({
   ...await original(), CheckConnection: vi.fn().mockResolvedValue({ status: 'CONNECTED' }),
@@ -31,6 +34,7 @@ vi.mock(import('../../../packages/omniviewdev-runtime/src/bindings/github.com/om
 
 const submit = vi.mocked(runDeleteBatch);
 const withdraw = vi.mocked(withdrawDeleteBatch);
+const checkOrigin = vi.mocked(checkDeleteOrigin);
 const record: ActivityRecord = {
   id: 'delete-1', revision: 1, kind: 'task', severity: 'info', source: { pluginID: 'acme', connectionID: 'north' },
   createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', presentation: { title: 'Delete resources' },
@@ -119,7 +123,7 @@ type Filters = {
   readonly keyMode?: Extract<ListFilterField<Widget>, { kind: 'keyed' }>['keyMode'];
 };
 
-type ListOptions = {
+type ScenarioOptions = {
   readonly deletion?: 'current' | 'legacy' | 'none';
   readonly selectionActions?: ReadonlyArray<ListSelectionActionV1<Widget>>;
   readonly rowMenu?: ListPageDefinition<Widget>['rowMenu'];
@@ -128,10 +132,24 @@ type ListOptions = {
   readonly resolveDelete?: (row: Row) => ResourceDeleteTargetV1 | undefined;
   readonly captureTabs?: boolean;
   readonly filters?: Filters;
+  readonly readDetailRecord?: false | ((record: HostRecord) => HostRecord | undefined);
+  readonly readDetailTarget?: (target: ResourceDeleteTargetV1) => ResourceDeleteTargetV1 | undefined;
+  readonly requestedDetailRevision?: string;
 };
 
-function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA, BETA], options: ListOptions = {}) {
-  const { deletion = 'current', selectionActions, rowMenu, headerOutlet, selectionIdentity, resolveDelete, captureTabs = false, filters } = options;
+function detailObservation(row: Row, target = rowTarget(row.name, row.incarnation, row.revision)): HostRecord {
+  return {
+    key: row.key, addressKey: row.name, targetId: 'widgets/north', route: { connection: 'north' },
+    record: {
+      reference: target.reference, sourceRevision: target.expectedRevision, body: { kind: 'null' },
+      representation: { id: 'display', revision: '1' }, coverage: { kind: 'complete', paths: [] },
+    },
+  };
+}
+
+function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA, BETA], options: ScenarioOptions = {}) {
+  const { deletion = 'current', selectionActions, rowMenu, headerOutlet, selectionIdentity, resolveDelete, captureTabs = false, filters,
+    readDetailRecord, readDetailTarget, requestedDetailRevision } = options;
   const rows = resourceState(initialRows);
   const detail = resourceState<Row | undefined>(ALPHA);
   const refreshing = resourceState(false);
@@ -201,22 +219,20 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
       }
 
       const target = rowTarget(row.name, row.incarnation, row.revision);
-      const observation: HostRecord = {
-        key: row.key, addressKey: row.name, targetId: 'widgets/north', route: { connection: 'north' },
-        record: {
-          reference: target.reference, sourceRevision: target.expectedRevision, body: { kind: 'null' },
-          representation: { id: 'display', revision: '1' }, coverage: { kind: 'complete', paths: [] },
-        },
-      };
+      const observation = detailObservation(row, target);
       return {
         resourceReference: row.unavailable ? undefined : target.reference,
-        actionRecord: row.unavailable ? undefined : () => observation,
+        actionRecord: row.unavailable || readDetailRecord === false ? undefined : () =>
+          readDetailRecord === undefined ? observation : readDetailRecord(observation),
+        ...(readDetailTarget === undefined ? {} : { deleteTarget: () => readDetailTarget(target) }),
         source: {
           state: { kind: 'ready' }, refreshing: isRefreshing, refresh,
           view: {
             state: { role: 'error', label: 'Needs repair' },
             operation: row.terminating ? { title: 'Termination', state: 'running', text: 'Resource is terminating' } : undefined,
-            commands: context.deleteResources === undefined ? undefined : { danger: { id: 'delete', label: 'Delete', onSelect: () => context.deleteResources?.([target]) } },
+            commands: context.deleteResources === undefined ? undefined : { danger: { id: 'delete', label: 'Delete', onSelect: () => {
+              context.deleteResources?.([requestedDetailRevision === undefined ? target : { ...target, expectedRevision: requestedDetailRevision }]);
+            } } },
             tabs: { overview: { kind: 'custom', content: `Observed ${row.incarnation}` } },
           },
         },
@@ -269,6 +285,8 @@ beforeEach(() => {
   // eslint-disable-next-line @typescript-eslint/promise-function-async -- The binding promise retains its own cancel method.
   submit.mockReset().mockImplementation((_plugin, request) => CancellablePromise.resolve(accepted(request)));
   withdraw.mockReset();
+  // eslint-disable-next-line @typescript-eslint/promise-function-async -- Retain the binding promise's cancel method.
+  checkOrigin.mockReset().mockImplementation(() => CancellablePromise.resolve(''));
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(4000);
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
   const prototype = HTMLDialogElement.prototype;
@@ -616,7 +634,7 @@ describe('host resource deletion', () => {
       const { reference } = rowTarget(row.name, 'replacement');
       return (row as Row).incarnation === 'replacement' ? reference : deleteIdentity(reference);
     } } },
-  ] satisfies ReadonlyArray<{ name: string; config: ListOptions }>)('fences a reused row key ($name)', async ({ config }) => {
+  ] satisfies ReadonlyArray<{ name: string; config: ScenarioOptions }>)('fences a reused row key ($name)', async ({ config }) => {
     const { user, rows } = scenario(route('widgets'), [ALPHA, BETA], config);
     await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
     await user.click(selected('beta'));
@@ -835,6 +853,130 @@ describe('host resource deletion', () => {
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
     expect(screen.getByText('Couldn’t delete resources')).toBeVisible();
     expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('refuses a caller-supplied detail revision when the page supplies only identity', async () => {
+    const { user } = scenario(route('widget', { name: 'alpha' }), undefined, {
+      readDetailRecord: false, requestedDetailRevision: '8',
+    });
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(screen.getByText('Refresh the resource to verify its identity and revision before deleting it.')).toBeVisible();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('deletes a finished snapshot only at its observed revision', async () => {
+    const { user } = scenario(route('widget', { name: 'alpha' }), undefined, {
+      readDetailRecord: false, readDetailTarget: target => target,
+    });
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(openedDelete().targets[0].expectedRevision).toBe('7');
+    expect(within(screen.getByRole('main')).getByText('Deletion requested')).toBeVisible();
+  });
+
+  it('refuses a different revision from the one observed by a delete-only reader', async () => {
+    const { user } = scenario(route('widget', { name: 'alpha' }), undefined, {
+      readDetailRecord: false, readDetailTarget: target => target, requestedDetailRevision: '8',
+    });
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(screen.getByText('Couldn’t delete resources')).toBeVisible();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('rechecks actionRecord before opening consent even when deleteTarget still reports a revision', async () => {
+    let readable = true;
+    const { user } = scenario(route('widget', { name: 'alpha' }), undefined, {
+      readDetailRecord: shown => readable ? shown : undefined,
+      readDetailTarget: target => target,
+    });
+    const button = await screen.findByRole('button', { name: 'Delete' });
+    readable = false;
+    await user.click(button);
+    expect(screen.getByText('Couldn’t delete resources')).toBeVisible();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('checks the displayed revision again after asynchronous connection readiness', async () => {
+    let readable = true;
+    const { user } = scenario(route('widget', { name: 'alpha' }), undefined, {
+      readDetailRecord: shown => readable ? shown : detailObservation({ ...ALPHA, revision: '8' }),
+    });
+    const button = await screen.findByRole('button', { name: 'Delete' });
+    let ready!: (status: ConnectionStatus) => void;
+    vi.mocked(CheckConnection).mockReturnValueOnce(new CancellablePromise<ConnectionStatus>(resolve => {
+      ready = resolve;
+    }));
+    await user.click(button);
+    expect(submit).not.toHaveBeenCalled();
+
+    readable = false;
+    await act(async () => {
+      ready(new ConnectionStatus({ status: ConnectionStatusCode.ConnectionStatusConnected }));
+    });
+    expect(screen.getByText('Couldn’t delete resources')).toBeVisible();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('does not echo a pending consent challenge after the detail reader withdraws without rendering', async () => {
+    const native = pendingDelete();
+    let readable = true;
+    scenario(route('widget', { name: 'alpha' }), undefined, {
+      readDetailRecord: shown => readable ? shown : undefined,
+    });
+    const button = await screen.findByRole('button', { name: 'Delete' });
+    let demand!: (challenge: string) => void;
+    checkOrigin.mockReturnValueOnce(new CancellablePromise<string>(resolve => {
+      demand = resolve;
+    }));
+
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        fireEvent.click(button);
+      });
+      const token = submit.mock.calls[0]?.[2];
+      expect(token).toEqual(expect.any(String));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(checkOrigin).toHaveBeenCalledExactlyOnceWith('acme', { token, challenge: '' });
+
+      readable = false;
+      await act(async () => {
+        demand('native-challenge');
+      });
+      expectCooperativeWithdrawal(native.cancel);
+      readable = true;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(checkOrigin).toHaveBeenCalledOnce();
+      expect(submit).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('withdraws a retired native publication before the detail renders again, without dropping an accepted receipt', async () => {
+    const native = pendingDelete(true);
+    const shown = detailObservation(ALPHA);
+    const source = new CollectionRootSource('acme', 'north', 'view', shown.targetId, 'acme', 'workshop', 'widget');
+    const rows = new Map([[shown.key, shown]]);
+    source.remember(shown, '1');
+    source.publish('first', rows);
+    const { user } = scenario(route('widget', { name: 'alpha' }), undefined, { readDetailRecord: () => shown });
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(openedDelete().targets[0].expectedRevision).toBe('7');
+
+    await act(async () => {
+      source.publish();
+    });
+    expectCooperativeWithdrawal(native.cancel);
+    await act(async () => {
+      source.publish('fresh', rows);
+      native.finish(accepted(openedDelete()));
+    });
+    expect(within(screen.getByRole('main')).getByText('Deletion requested')).toBeVisible();
+    expect(submit).toHaveBeenCalledOnce();
   });
 
   it('keeps the detail open after acceptance and offers return only after the source reports absence', async () => {
