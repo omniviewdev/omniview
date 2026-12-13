@@ -118,6 +118,29 @@ func (s *Service) List(ctx context.Context, pluginID string, route CatalogRoute,
 	return encodeActionDescriptors(catalog)
 }
 
+type pinnedActionDescriptor struct {
+	Descriptor *sdkaction.Descriptor `json:"descriptor"`
+	Digest     string                `json:"digest"`
+}
+
+// ListPinned carries admitted descriptors and the native digest of each as JSON
+// text, so retry selectors can compare pins without rounding schema numbers.
+func (s *Service) ListPinned(ctx context.Context, pluginID string, route CatalogRoute, typ string) (string, error) {
+	catalog, err := s.discover(ctx, pluginID, resourcev2.AccessRoute(route), typ)
+	if err != nil {
+		return "", err
+	}
+	pinned := make([]pinnedActionDescriptor, len(catalog))
+	for i := range catalog {
+		digest, digestErr := sdkaction.DescriptorDigest(catalog[i])
+		if digestErr != nil {
+			return "", apperror.ForResource(digestErr, uuid.NewString())
+		}
+		pinned[i] = pinnedActionDescriptor{Descriptor: &catalog[i], Digest: digest}
+	}
+	return encodeActionDescriptors(pinned)
+}
+
 // Get carries one admitted descriptor as JSON text, using the same catalog as List.
 func (s *Service) Get(ctx context.Context, pluginID string, route CatalogRoute, typ, actionID string) (string, error) {
 	catalog, err := s.discover(ctx, pluginID, resourcev2.AccessRoute(route), typ)
