@@ -64,6 +64,15 @@ function setup() {
   } };
 }
 
+async function nextNativeDispatch(): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  native.watchHostActionReadiness.mockImplementation(() => {
+    resolve();
+    return () => undefined;
+  });
+  return promise;
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
   native.callHostAction.mockResolvedValue(empty);
@@ -200,12 +209,10 @@ describe('window action runner', () => {
     let invalidate: (() => void) | undefined;
     native.watchHostActionReadiness.mockImplementation((_plugin, _route, changed) => {
       invalidate = changed;
+      started.resolve();
       return () => undefined;
     });
-    byName.mockImplementation(async () => {
-      started.resolve();
-      return nativeReceipt.promise;
-    });
+    byName.mockReturnValue(nativeReceipt.promise);
     const run = runner.runAction(item({ effect: 'write' }));
     await started.promise;
     nativeReceipt.resolve({ record: {
@@ -418,13 +425,10 @@ describe('window action runner', () => {
   it('releases a handle that arrives after disposal without attaching or publishing it', async () => {
     const { runner } = setup();
     const opening = Promise.withResolvers<string>();
-    const started = Promise.withResolvers<void>();
-    native.StreamAction.mockImplementation(async () => {
-      started.resolve();
-      return Object.assign(opening.promise, { cancel: vi.fn() });
-    });
+    const started = nextNativeDispatch();
+    native.StreamAction.mockReturnValue(Object.assign(opening.promise, { cancel: vi.fn() }));
     const run = runner.runAction(item({ streaming: true }));
-    await started.promise;
+    await started;
     runner.dispose();
     await expect(run).rejects.toThrow();
     opening.resolve('late-handle');
@@ -520,12 +524,9 @@ describe('bound action joins', () => {
   it('retiring a watched batch cancels its pending host call without reporting success', async () => {
     const { runner } = setup();
     const pending = Promise.withResolvers<Record<string, unknown>>();
-    const started = Promise.withResolvers<void>();
+    const started = nextNativeDispatch();
     const cancel = vi.fn();
-    native.runBulkAction.mockImplementation(async () => {
-      started.resolve();
-      return Object.assign(pending.promise, { cancel });
-    });
+    native.runBulkAction.mockReturnValue(Object.assign(pending.promise, { cancel }));
     let notify: (() => void) | undefined;
     let live = true;
     const unwatch = vi.fn();
@@ -534,7 +535,7 @@ describe('bound action joins', () => {
         notify = changed; return unwatch; 
       },
     });
-    await started.promise;
+    await started;
     live = false;
     notify?.();
     await expect(run).rejects.toThrow();
@@ -568,15 +569,12 @@ describe('bound action joins', () => {
   it('keeps a retry in native consent when its own successor supersedes the predecessor', async () => {
     const { runner, changed } = setup();
     const nativeReceipt = Promise.withResolvers<Record<string, unknown>>();
-    const nativeStarted = Promise.withResolvers<void>();
+    const nativeStarted = nextNativeDispatch();
     const cancel = vi.fn();
-    native.retryAction.mockImplementation(async () => {
-      nativeStarted.resolve();
-      return Object.assign(nativeReceipt.promise, { cancel });
-    });
+    native.retryAction.mockReturnValue(Object.assign(nativeReceipt.promise, { cancel }));
     let eligible = true;
     const run = runner.runAction(first, { retryOf: 'prior', retryCurrent: () => eligible });
-    await nativeStarted.promise;
+    await nativeStarted;
     eligible = false;
     changed();
     expect(cancel).not.toHaveBeenCalled();
@@ -604,14 +602,11 @@ describe('bound action joins', () => {
   it('keeps item authority armed after dispatching a retry', async () => {
     const { runner, current, changed } = setup();
     const nativeReceipt = Promise.withResolvers<Record<string, unknown>>();
-    const nativeStarted = Promise.withResolvers<void>();
+    const nativeStarted = nextNativeDispatch();
     const cancel = vi.fn();
-    native.retryAction.mockImplementation(async () => {
-      nativeStarted.resolve();
-      return Object.assign(nativeReceipt.promise, { cancel });
-    });
+    native.retryAction.mockReturnValue(Object.assign(nativeReceipt.promise, { cancel }));
     const run = runner.runAction(first, { retryOf: 'prior', retryCurrent: () => true });
-    await nativeStarted.promise;
+    await nativeStarted;
     current.mockReturnValue(false);
     changed();
     await expect(run).rejects.toThrow('This action is no longer available for the current target.');
@@ -624,15 +619,12 @@ describe('bound action joins', () => {
     const { runner } = setup();
     const demand = new AbortController();
     const pending = Promise.withResolvers<Record<string, unknown>>();
-    const started = Promise.withResolvers<void>();
+    const started = nextNativeDispatch();
     const cancel = vi.fn();
     const release = vi.fn();
-    native.startResourceAction.mockImplementation(async () => {
-      started.resolve();
-      return Object.assign(pending.promise, { cancel });
-    });
+    native.startResourceAction.mockReturnValue(Object.assign(pending.promise, { cancel }));
     const run = runner.runAction(first, { signal: demand.signal, release });
-    await started.promise;
+    await started;
     demand.abort();
     await expect(run).rejects.toThrow('The action was cancelled.');
     expect(cancel).toHaveBeenCalledTimes(1);
