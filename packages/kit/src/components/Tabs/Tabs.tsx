@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Count } from '../Count';
 import { Icon, type IconName } from '../Icon';
@@ -13,6 +13,12 @@ export type TabsItem = {
   readonly count?: number | undefined;
 };
 
+/**
+ * How the strip is drawn. `plain` (the default) is the detail page's row of free faces. `segmented` closes the faces in one well of the
+ * control height, as tall as a button beside it, with a thumb that slides to the selected face: the strip reads as one control.
+ */
+export type TabsVariant = 'plain' | 'segmented';
+
 export type TabsProps = {
   /** Names the strip: what the tabs are sections of ("Item sections"). */
   readonly label: string;
@@ -22,7 +28,11 @@ export type TabsProps = {
   readonly onSelect: (id: string) => void;
   /** The base id the parts' ids derive from: the strip's tab is `<id>-tab-<tab id>`, the one panel it switches is `<id>-panel`. */
   readonly id: string;
+  readonly variant?: TabsVariant | undefined;
 } & DataAttributes;
+
+/** Where the thumb sits: the selected face's offset from the strip's padding edge and its width, in pixels. */
+type Thumb = { readonly x: number; readonly w: number };
 
 const tabId = (base: string, id: string) => `${base}-tab-${id}`;
 const panelId = (base: string) => `${base}-panel`;
@@ -32,16 +42,58 @@ const panelId = (base: string) => `${base}-panel`;
  * (the selected tab; the others are reached with the arrows). Left and Right move to the neighbour and wrap, Home and End go to the
  * ends, and a tab that gets the focus this way is selected (automatic activation). Enter and Space are the button's click. The strip
  * does not wrap: it scrolls sideways when the tabs do not fit. Pair it with a `TabPanel` of the same `id`. With no tabs it draws
- * nothing. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * nothing. The segmented variant draws its selection as one thumb under the faces, placed from the selected face's layout and moved
+ * with the motion tokens; before there is a layout (the first paint, an engine with none) the selected face paints itself. Props are
+ * closed: no `className`, no `style`; `data-*` passes through.
  */
-export function Tabs({ label, tabs, selected, onSelect, id, ...rest }: TabsProps): ReactElement | null {
+export function Tabs({ label, tabs, selected, onSelect, id, variant = 'plain', ...rest }: TabsProps): ReactElement | null {
+  const strip = useRef<HTMLDivElement>(null);
+  const [thumb, setThumb] = useState<Thumb | undefined>(undefined);
+  const segmented = variant === 'segmented';
+  // A selected id that names no tab leaves the strip without a stop; the first tab is it then.
+  const stopIndex = Math.max(0, tabs.findIndex((tab) => tab.id === selected));
+
+  // The thumb follows the selected face: placed before the paint when the selection changes, and again when any face or the strip
+  // changes size (a font arrives, a count grows, the text size changes). The faces are observed, not only the strip: a face before
+  // the selected one that grows moves it while the strip, clamped to its box, may keep its size.
+  useLayoutEffect(() => {
+    const element = strip.current;
+    if (!segmented || element === null) {
+      return undefined;
+    }
+
+    const faces = element.querySelectorAll<HTMLElement>('[role="tab"]');
+    const place = () => {
+      const face = faces[stopIndex];
+      const w = face?.offsetWidth ?? 0;
+      const x = face?.offsetLeft ?? 0;
+      // A face with no width has no layout yet: no thumb, so the selected face paints itself.
+      setThumb((previous) => (w <= 0 ? undefined : previous?.x === x && previous.w === w ? previous : { x, w }));
+    };
+
+    place();
+    if (typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    const observer = new ResizeObserver(place);
+    observer.observe(element);
+    for (const face of faces) {
+      observer.observe(face);
+    }
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [segmented, stopIndex, tabs.length]);
+
   const first = tabs[0];
   if (first === undefined) {
     return null;
   }
 
-  // A selected id that names no tab leaves the strip without a stop; the first tab is it then.
-  const stop = tabs.some((tab) => tab.id === selected) ? selected : first.id;
+  const stop = tabs[stopIndex]?.id ?? first.id;
+  const drawn = segmented ? thumb : undefined;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // A key that something else took, a composition, and a chord are not the strip's.
@@ -77,7 +129,20 @@ export function Tabs({ label, tabs, selected, onSelect, id, ...rest }: TabsProps
   };
 
   return (
-    <div {...dataAttributes(rest)} className={styles.root} role="tablist" aria-label={label} data-ov-part="tabs" onKeyDown={onKeyDown}>
+    <div
+      {...dataAttributes(rest)}
+      ref={strip}
+      className={styles.root}
+      role="tablist"
+      aria-label={label}
+      data-ov-part="tabs"
+      data-ov-variant={segmented ? 'segmented' : undefined}
+      data-ov-thumb={drawn === undefined ? undefined : 'true'}
+      onKeyDown={onKeyDown}
+    >
+      {drawn === undefined ? null : (
+        <span className={styles.thumb} aria-hidden="true" data-ov-part="tab-thumb" style={{ '--_thumb-x': `${drawn.x}px`, '--_thumb-w': `${drawn.w}px` }} />
+      )}
       {tabs.map((tab) => {
         const isSelected = tab.id === selected;
         return (

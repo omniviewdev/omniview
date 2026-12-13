@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType, type ReactElement } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { rootWrites } from '../../../scripts/rootWrites.ts';
 import { TabPanel, Tabs, type TabPanelProps, type TabsItem, type TabsProps } from './Tabs';
@@ -394,6 +394,10 @@ describe('Tabs', () => {
   });
 
   describe('the segmented variant', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
     // jsdom lays nothing out: every box is 0 by 0. A layout is given here as the faces' offsets, 80 px each, the first 2 px in from the
     // strip's padding edge (its inset), so the thumb has a face to follow.
     const layOut = () => {
@@ -675,8 +679,8 @@ describe('the Tabs stylesheet', () => {
       'border-color': 'var(--ov-tab-border)',
       'background-color': 'var(--ov-tab-bg)',
       'border-radius': 'var(--ov-radius-control)',
-      width: 'var(--_thumb-w)',
-      transform: 'translateX(var(--_thumb-x))',
+      width: 'var(--_thumb-w, 0)',
+      transform: 'translateX(var(--_thumb-x, 0))',
       'transition-property': 'transform, width',
       'transition-duration': 'var(--ov-duration-short)',
       'transition-timing-function': 'var(--ov-easing-standard)',

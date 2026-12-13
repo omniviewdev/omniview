@@ -28,6 +28,15 @@
     --ov-radius-popup: 8px;
     --ov-radius-island: 10px;
     --ov-control-height: 28px;
+    --ov-duration-short: 150ms;
+    --ov-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  /* Reduced motion: every duration is 0 ms, so no transition written with them runs. */
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --ov-duration-short: 0ms;
+    }
   }
 
   /* Resolve the kit elevation scale wherever a window or nested palette sets shadow ink. */
