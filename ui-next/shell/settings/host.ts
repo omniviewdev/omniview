@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react';
 import { rememberFocus, restoreFocus, type Remembered } from '../palette/focus';
 import type { SettingsSession } from './model/session';
-import { pageOfTarget } from './model/target';
+import { ACTION_SHORTCUTS_PAGE_ID, pageOfTarget } from './model/target';
 import type { SettingsClient } from './model/types';
 
 // The part of Settings that is always loaded: whether the sheet is open, the page it was last on, and the loading of everything else. The sheet itself (the adapter, the session, the parts it draws) is a chunk of the build that the
@@ -43,8 +43,8 @@ export type SettingsControl = {
   readonly getSnapshot: () => SettingsSheetState;
   readonly subscribe: (listener: () => void) => () => void;
   /**
-   * Asks for Settings, on the page `target` names (a settings address, as `pluginTarget` makes it: `model/target.ts`) or, with none, where it was left. As a window, the host shows it (and focuses the one that is open) and is given the target; as a sheet, it opens when its code has arrived, on that page. Asked again
-   * while it loads or is open, it does nothing but name the page for the sheet that has not drawn yet.
+   * Asks for Settings, on the page `target` names (a settings address, as `pluginTarget` makes it: `model/target.ts`) or, with none, where it was left. As a window, the host shows it (and focuses the one that is open) and is given the target; as a sheet, it opens when its code has arrived, on that page. Action
+   * Shortcuts stays in a sheet in the workspace because it uses the workspace's live action context. Asked again while a sheet loads or is open, it does nothing but name the page for the sheet that has not drawn yet.
    */
   readonly open: (target?: string) => void;
   /** Closes the sheet, whether it is open or still loading, and gives the focus back to what had it when it was asked for. */
@@ -117,8 +117,8 @@ export function createSettingsControl({ load, client, openWindow, findMoreThemes
 
   const open = (target?: string): void => {
     // The page the sheet opens on is named before its code is loaded: the sheet reads where Settings was left when it draws.
+    const page = target === undefined ? undefined : pageOfTarget(target);
     const sheet = (): void => {
-      const page = target === undefined ? undefined : pageOfTarget(target);
       if (page !== undefined) {
         memory.set(page);
       }
@@ -126,7 +126,9 @@ export function createSettingsControl({ load, client, openWindow, findMoreThemes
       openSheet();
     };
 
-    if (openWindow === undefined) {
+    // Action shortcuts use the originating workspace's live action context. Once a sheet is on
+    // its way, another Settings request belongs to it, never to a second window.
+    if (wanted || openWindow === undefined || page === ACTION_SHORTCUTS_PAGE_ID) {
       sheet();
       return;
     }

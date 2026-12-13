@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { deferred } from '../core/fields/testing';
 import { createSettingsControl, type SettingsControl, type SurfaceModule } from './host';
 import { fakeHost, fakeSession } from './model/testing';
+import { ACTION_SHORTCUTS_SETTINGS_TARGET } from './model/target';
 import type { SettingsClient } from './model/types';
 
 // The control is the part of Settings that is always loaded: whether the sheet is open, the page it was last on, and the loading of everything else. A closed sheet is a store that holds nothing, so that the
@@ -67,6 +68,30 @@ describe('where there are native windows', () => {
     await flush();
     expect(openWindow).toHaveBeenNthCalledWith(1, '/settings?section=plugins&plugin=acme');
     expect(openWindow).toHaveBeenNthCalledWith(2, undefined);
+  });
+
+  it('opens action shortcuts alongside the live action context, not in the native settings window', async () => {
+    const { module } = moduleOf();
+    const openWindow = vi.fn(async () => undefined);
+    const control = createSettingsControl({ load: async () => module, openWindow });
+
+    control.open(ACTION_SHORTCUTS_SETTINGS_TARGET);
+    control.open();
+    await flush();
+
+    expect(openWindow).not.toHaveBeenCalled();
+    expect(control.getSnapshot().open).toBe(true);
+    expect(control.page.get()).toBe('actionShortcuts');
+
+    control.open();
+    await flush();
+    expect(openWindow).not.toHaveBeenCalled();
+    expect(control.getSnapshot().open).toBe(true);
+
+    control.close();
+    control.open();
+    await flush();
+    expect(openWindow).toHaveBeenCalledExactlyOnceWith(undefined);
   });
 
   it('leaves the person with the sheet, on the page that was asked for, when the host cannot show its window, and says why', async () => {

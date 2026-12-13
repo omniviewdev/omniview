@@ -4,8 +4,10 @@ import { isIconName } from '@omniviewdev/kit';
 import type { AccessRoute, ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, createTabsStore, ACCESSIBLE_VIEW_COMMAND, NEW_TERMINAL, seedChips, SCREEN_READER_COMMAND, TERMINAL_TOOL, TERMINAL_TOOL_ID, type Destination, type PaletteStore, type PanelStore, type Route, type TabsStore } from '../../shell';
+import { ACTION_SHORTCUTS_SETTINGS_TARGET } from '../../shell/settings/model/target';
 import type { FrameV1, PaletteCommandV1, PaletteJsonV1, PaletteMatchProviderV1, PaletteRowV1, PaletteSearchProviderV1, PaletteV1, PanelHostV1, SidebarNodeV1 } from '../contract/v1';
 import { acme, answering, widgetPage } from '../testing';
+import { createActionChordBindings } from './actions/project/chords';
 import { createActionRunner } from './actions/run';
 import { createActionStore } from './actions/store';
 import type { ActionItemV1, ActionTargetV1 } from './actions/types';
@@ -173,7 +175,7 @@ type Setup = {
   /** What the Terminal's accessible scrollback command runs. Present, the palette offers it. */
   readonly terminalAccessibleView?: HostPaletteDeps['terminalAccessibleView'];
   /** Opens Settings: the window's own, or the sheet. Present, the palette offers the Settings command. */
-  readonly openSettings?: () => void;
+  readonly openSettings?: HostPaletteDeps['openSettings'];
   /** Starts a session in the Terminal tool. Present, the palette offers the New terminal command. */
   readonly newTerminal?: () => void;
   /** Present, the palette offers the Terminal's pane commands (focus the next and the previous pane, resize a pane, equalise the panes). */
@@ -182,6 +184,7 @@ type Setup = {
   readonly slots?: HostPaletteDeps['slots'];
   readonly filterButton?: HostPaletteDeps['filterButton'];
   readonly actions?: HostPaletteDeps['actions'];
+  readonly actionBindings?: HostPaletteDeps['actionBindings'];
   /** The names the window learned and the host's list that gives them: what a row of the palette says a connection by. */
   readonly names?: ConnectionNames;
 };
@@ -227,7 +230,7 @@ function build(setup: Setup = {}): World {
     },
   });
   const watched = watching(setup.tabs === undefined ? tabs : setup.tabs(tabs));
-  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots, actions: setup.actions });
+  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots, actions: setup.actions, actionBindings: setup.actionBindings });
   return {
     palette,
     store: palette.store,
@@ -274,10 +277,10 @@ const titlesOf = (w: World, section: string): string[] => rowsOf(w, section).map
 describe('foreground actions in the Commands source', () => {
   const descriptor: ActionDescriptor = {
     id: 'review', label: 'Review focused item', description: '', icon: 'box', scope: 'instance', effect: 'write', streaming: false,
-    presentation: { palette: true }, paramsSchema: { type: 'object', properties: { note: { type: 'string' } } },
+    presentation: { palette: true }, paramsSchema: { type: 'object', properties: { note: { type: 'string' } } }, keybinding: 'Alt+Shift+F7',
   };
 
-  function fixture() {
+  function fixture(setup: Pick<Setup, 'actionBindings' | 'openSettings' | 'platform'> = {}) {
     const catalog = createActionStore(async () => [descriptor, { ...descriptor, id: 'preview', label: 'Preview focused item' }]);
     const runner = createActionRunner(catalog);
     const target = (id: string, connection = 'west'): ActionTargetV1 => ({
@@ -322,7 +325,7 @@ describe('foreground actions in the Commands source', () => {
         };
       },
     };
-    const w = build({ actions });
+    const w = build({ actions, ...setup });
     let stopPalette: (() => void) | undefined = w.palette.attach();
     function detachPalette() {
       stopPalette?.();
@@ -358,6 +361,38 @@ describe('foreground actions in the Commands source', () => {
       },
     };
   }
+
+  it('shows accepted shortcuts live, not descriptor suggestions, and opens their workspace settings', async () => {
+    let saved: string | null = null;
+    const bindings = createActionChordBindings({
+      getItem: () => saved,
+      setItem: (_key, value) => {
+        saved = value;
+      },
+    }, async (apply) => apply());
+    const key = { pluginID: 'acme', action: 'review', scope: 'instance', resourceType: 'acme/item' } as const;
+    const openSettings = vi.fn();
+    const w = fixture({ platform: 'other', actionBindings: bindings, openSettings });
+    try {
+      await Promise.resolve();
+      expect(rowTitled(w, descriptor.label).shortcut).toBeUndefined();
+      await bindings.set(key, 'Alt+Shift+F8', undefined);
+      expect(rowTitled(w, descriptor.label).shortcut).toBe('Alt+Shift+F8');
+      const revision = bindings.snapshot()[0]?.revision;
+      expect(await bindings.remove(key, revision)).toBeUndefined();
+      expect(rowTitled(w, descriptor.label).shortcut).toBeUndefined();
+
+      w.store.setQuery('Action Shortcuts');
+      const shortcuts = rowTitled(w, 'Action Shortcuts');
+      expect(w.store.activate(shortcuts.id)).toMatchObject({ status: 'ran', outcome: 'done' });
+      expect(w.store.getSnapshot().open).toBe(false);
+      expect(openSettings).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(openSettings).toHaveBeenCalledExactlyOnceWith(ACTION_SHORTCUTS_SETTINGS_TARGET);
+    } finally {
+      w.dispose();
+    }
+  });
 
   it('refreshes open results when the catalog arrives and replaces old picks without changing the row identity', async () => {
     const w = fixture();

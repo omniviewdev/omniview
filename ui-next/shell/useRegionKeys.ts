@@ -1,4 +1,5 @@
-import { useEffect, useEffectEvent, type RefObject } from 'react';
+import type { RefObject } from 'react';
+import { useChordRoute, withinChordTarget } from './chords/router';
 import { cycle, escapeTarget } from './core/regions';
 
 // The keyboard between the shell's regions (ch16 S12): F6 and Shift+F6 cycle them in reading order, Escape from any region but the page
@@ -40,9 +41,6 @@ function regionOf(root: HTMLElement, node: EventTarget | null): string | undefin
   return region !== null && root.contains(region) ? region.dataset.shellRegion : undefined;
 }
 
-/** Whether a node is inside a dialog or a popover: Escape there is the layer's own, wherever the layer sits in the document. */
-const inLayer = (node: EventTarget | null): boolean => node instanceof Element && node.closest('dialog, [popover]') !== null;
-
 function move(event: KeyboardEvent, target: HTMLElement | undefined): void {
   if (target !== undefined) {
     event.preventDefault();
@@ -50,9 +48,8 @@ function move(event: KeyboardEvent, target: HTMLElement | undefined): void {
   }
 }
 
-function onKeyDown(root: HTMLElement, event: KeyboardEvent): Ask | undefined {
-  // `keyCode` 229 is a key that belongs to an input method: Safari and WKWebView say `isComposing` false for the Escape that confirms a composition (the kit's menu reads it the same way), and that Escape is not a close.
-  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) {
+function onKeyDown(root: HTMLElement, event: KeyboardEvent, target: Element | null): Ask | undefined {
+  if (event.altKey || event.ctrlKey || event.metaKey) {
     return undefined;
   }
 
@@ -60,47 +57,29 @@ function onKeyDown(root: HTMLElement, event: KeyboardEvent): Ask | undefined {
     const stops = stopsOf(root);
     const next = cycle(stops.map((stop) => stop.id), regionOf(root, event.target), event.shiftKey ? -1 : 1);
     move(event, stops.find((stop) => stop.id === next)?.target);
-  } else if (event.key === 'Escape' && !event.shiftKey) {
+  } else if (event.key === 'Escape' && !event.shiftKey && !withinChordTarget(target, 'dialog, [role="dialog"], [popover]')) {
     const region = regionOf(root, event.target);
     if (region === INSPECTOR) {
-      if (inLayer(event.target)) {
-        return undefined;
-      }
-
       event.preventDefault();
       return 'close-inspector';
     }
 
-    const target = escapeTarget(region, PAGE);
-    move(event, stopsOf(root).find((stop) => stop.id === target)?.target);
+    const destination = escapeTarget(region, PAGE);
+    move(event, stopsOf(root).find((stop) => stop.id === destination)?.target);
   }
 
   return undefined;
 }
 
 /**
- * One keydown listener on the document for as long as the shell is mounted: F6 works from anywhere in the window, including from
- * nothing focused (it then enters the first region), and a key something else already took is left alone. `closeInspector` is what asks the owner of the right region to close it.
+ * F6 works from anywhere in the window, including from nothing focused (it enters
+ * the first region). Escape in the right region asks its owner to close it.
  */
 export function useRegionKeys(root: RefObject<HTMLElement | null>, closeInspector?: () => void): void {
-  const close = useEffectEvent(() => {
-    closeInspector?.();
-  });
-  useEffect(() => {
+  useChordRoute('regions', (event, { target }) => {
     const element = root.current;
-    if (element === null) {
-      return undefined;
+    if (element !== null && onKeyDown(element, event, target) === 'close-inspector') {
+      closeInspector?.();
     }
-
-    const listener = (event: KeyboardEvent) => {
-      if (onKeyDown(element, event) === 'close-inspector') {
-        close();
-      }
-    };
-
-    document.addEventListener('keydown', listener);
-    return () => {
-      document.removeEventListener('keydown', listener);
-    };
-  }, [root]);
+  });
 }

@@ -1,7 +1,10 @@
 import { Stack, Text } from '@omniviewdev/kit';
+import { useContext } from 'react';
 import type { FormStore } from '../../core/fields';
+import { ActionShortcutSettingsContext } from '../context';
 import type { SettingsPage } from '../model/adapter';
 import type { ScopeSession } from '../model/session';
+import { ACTION_SHORTCUTS_PAGE_ID } from '../model/target';
 import { AppearanceGroups } from './AppearanceGroups';
 import { hostClearClient } from './clearClient';
 import { GraphHistoryCompaction } from './GraphHistoryCompaction';
@@ -23,6 +26,7 @@ export type PageView = SettingsPage & {
 };
 
 export function Page({ headingLevel, page }: { readonly headingLevel: HeadingLevel; readonly page: PageView }) {
+  const actionShortcuts = useContext(ActionShortcutSettingsContext);
   const { form, session } = page;
   const level = headingLevel === 'h2' ? 'h3' : 'h4';
   // The Resource history page keeps the explanation of each setting in a tip, and the page's own in its guide, so that it carries no sentence.
@@ -56,7 +60,9 @@ export function Page({ headingLevel, page }: { readonly headingLevel: HeadingLev
           </Text>
         )}
       </header>
-      {page.branch === 'core' && page.id === 'appearance' ? (
+      {page.branch === 'core' && page.id === ACTION_SHORTCUTS_PAGE_ID ? (
+        actionShortcuts
+      ) : page.branch === 'core' && page.id === 'appearance' ? (
         <AppearanceGroups fields={page.fields} level={level} form={form} session={session} />
       ) : page.branch === 'core' && page.id === 'resourceVisuals' ? (
         <>

@@ -1,5 +1,6 @@
 import { Button, IconButton, tip } from '@omniviewdev/kit';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useChordRoute } from '../../shell/chords/router';
 import type { ExtensionAuthority } from './extensionAuthority';
 import { badgeWidth, placeBadges, type Box } from './slotBadges';
 import { labelsOf, type SlotFacts, type SlotLabel } from './slotLabels';
@@ -57,19 +58,14 @@ function useFacts(authority: ExtensionAuthority, name: SlotFacts['name']): SlotF
 
 /** Escape turns the overlay off from anywhere in the window, unless something that is open took the key first (a menu, a dialog, a field). */
 function useEscape(slots: SlotSwitch): void {
-  useEffect(() => {
-    const listener = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape' && !event.defaultPrevented) {
-        event.preventDefault();
-        slots.set(false);
-      }
-    };
+  useChordRoute('slots-escape', (event) => {
+    if (event.key !== 'Escape') {
+      return;
+    }
 
-    window.addEventListener('keydown', listener);
-    return () => {
-      window.removeEventListener('keydown', listener);
-    };
-  }, [slots]);
+    event.preventDefault();
+    slots.set(false);
+  });
 }
 
 /**

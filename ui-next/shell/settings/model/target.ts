@@ -7,6 +7,9 @@ export const pluginTarget = (id: string): string => `/settings?section=plugins&p
 /** The target that names the Resource history page of Settings, which the host's own notices and pages that explain recording send a person to. */
 export const HISTORY_SETTINGS_TARGET = '/settings?category=graphHistory';
 
+export const ACTION_SHORTCUTS_PAGE_ID = 'actionShortcuts';
+export const ACTION_SHORTCUTS_SETTINGS_TARGET = `/settings?category=${ACTION_SHORTCUTS_PAGE_ID}`;
+
 /** The page a target names, or `undefined` when it names none. */
 export function pageOfTarget(target: string): string | undefined {
   const query = target.split('#', 1)[0]?.split('?', 2)[1];
