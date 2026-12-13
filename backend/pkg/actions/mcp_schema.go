@@ -3,6 +3,7 @@ package actions
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -16,15 +17,12 @@ const (
 	mcpSchemaAdditionalProperties = "additionalProperties"
 	mcpSchemaItems                = "items"
 	mcpSchemaDescription          = "description"
-	mcpSchemaOneOf                = "oneOf"
-	mcpSchemaEnum                 = "enum"
-	mcpSchemaConst                = "const"
-	mcpSchemaMinLength            = "minLength"
 	mcpSchemaString               = string(sdkaction.SchemaString)
 	mcpSchemaArray                = string(sdkaction.SchemaArray)
 	mcpKindField                  = "kind"
 	mcpValueField                 = "value"
 	mcpDimensionField             = "dimension"
+	mcpMapKind                    = "map"
 )
 
 // MCPObjectSchema projects an admitted plain-JSON SDK tool schema. It retains
@@ -64,10 +62,78 @@ func mcpSchemaNumbersSupported(value any) bool {
 	return true
 }
 
+// Fixed schema nodes are JSON values inside the public maps. Keep owned slices
+// for dynamic keywords and use arrays for fixed keywords.
+type mcpClosedSchema[P, R any] struct {
+	AdditionalProperties bool   `json:"additionalProperties"`
+	Description          string `json:"description,omitempty"`
+	Properties           P      `json:"properties"`
+	Required             R      `json:"required"`
+	Type                 string `json:"type"`
+}
+
+func mcpClosedObject[P, R any](properties P, required R) mcpClosedSchema[P, R] {
+	return mcpClosedSchema[P, R]{
+		AdditionalProperties: false, Description: "", Properties: properties, Required: required, Type: mcpSchemaObject,
+	}
+}
+
+func mcpClosedObjectMap(properties map[string]any, required []string) map[string]any {
+	return map[string]any{
+		mcpSchemaType: mcpSchemaObject, mcpSchemaProperties: properties,
+		mcpSchemaRequired: required, mcpSchemaAdditionalProperties: false,
+	}
+}
+
+type mcpConstSchema struct {
+	Const string `json:"const"`
+}
+
+type mcpTypeSchema struct {
+	Type string `json:"type"`
+}
+
+type mcpStringSchema struct {
+	Enum []string `json:"enum,omitempty"`
+	// A nil interface omits the keyword without omitting an explicit zero.
+	MinLength any    `json:"minLength,omitempty"`
+	Pattern   string `json:"pattern,omitempty"`
+	Type      string `json:"type"`
+}
+
+type mcpEnumSchema[E any] struct {
+	Enum E      `json:"enum,omitempty"`
+	Type string `json:"type"`
+}
+
+func mcpStringEnum[E any](values E) mcpEnumSchema[E] {
+	return mcpEnumSchema[E]{Enum: values, Type: mcpSchemaString}
+}
+
+type mcpArraySchema[I any] struct {
+	Items I      `json:"items"`
+	Type  string `json:"type"`
+}
+
+type mcpTaggedFields struct {
+	Kind  mcpConstSchema `json:"kind"`
+	Value any            `json:"value"`
+}
+
+type mcpTaggedBranchSchema = mcpClosedSchema[mcpTaggedFields, [2]string]
+
+type mcpTaggedNumberSchema struct {
+	Description string                   `json:"description,omitempty"`
+	OneOf       [3]mcpTaggedBranchSchema `json:"oneOf"`
+}
+
 // MCPTaggedSchema describes canonical resource Values, not a lossy projection
 // to JSON numbers. Native validation still enforces exact numeric bounds.
 func MCPTaggedSchema(schema *sdkaction.Schema) map[string]any {
-	result := mcpTaggedObject(schema.Properties, schema.Required, schema.AdditionalProperties)
+	result := mcpClosedObjectMap(map[string]any{
+		mcpKindField:  mcpConstSchema{Const: mcpMapKind},
+		mcpValueField: mcpTaggedObject(schema.Properties, schema.Required, schema.AdditionalProperties),
+	}, []string{mcpKindField, mcpValueField})
 	if schema.Description != "" {
 		result[mcpSchemaDescription] = schema.Description
 	}
@@ -76,15 +142,12 @@ func MCPTaggedSchema(schema *sdkaction.Schema) map[string]any {
 
 // MCPTaggedValueSchema describes a canonical Value with no declared constraint.
 func MCPTaggedValueSchema() map[string]any {
-	return map[string]any{
-		mcpSchemaType: mcpSchemaObject,
-		mcpSchemaProperties: map[string]any{
-			mcpKindField:  map[string]any{mcpSchemaType: mcpSchemaString, mcpSchemaEnum: []string{"null", "bool", "string", "int64", "uint64", "double", "timestamp", "list", "map"}},
-			mcpValueField: map[string]any{},
-		},
-		mcpSchemaRequired: []string{mcpKindField}, mcpSchemaAdditionalProperties: false,
-		mcpSchemaDescription: "Canonical tagged resource Value. Int64/uint64 payloads are decimal strings; timestamps retain nanoseconds and double payloads retain negative zero.",
-	}
+	result := mcpClosedObjectMap(map[string]any{
+		mcpKindField:  mcpStringEnum([9]string{"null", "bool", "string", "int64", "uint64", "double", "timestamp", "list", mcpMapKind}),
+		mcpValueField: struct{}{},
+	}, []string{mcpKindField})
+	result[mcpSchemaDescription] = "Canonical tagged resource Value. Int64/uint64 payloads are decimal strings; timestamps retain nanoseconds and double payloads retain negative zero."
+	return result
 }
 
 func mcpTaggedObject(properties map[string]sdkaction.SchemaProperty, required []string, additionalProperties *bool) map[string]any {
@@ -97,60 +160,54 @@ func mcpTaggedObject(properties map[string]sdkaction.SchemaProperty, required []
 		payload[mcpSchemaProperties] = projected
 	}
 	if len(required) > 0 {
-		payload[mcpSchemaRequired] = required
+		payload[mcpSchemaRequired] = slices.Clone(required)
 	}
 	if additionalProperties != nil {
 		payload[mcpSchemaAdditionalProperties] = *additionalProperties
 	}
-	return mcpTaggedBranch("map", payload)
+	return payload
 }
 
-func mcpTaggedBranch(kind string, payload map[string]any) map[string]any {
-	return map[string]any{
-		mcpSchemaType:       mcpSchemaObject,
-		mcpSchemaProperties: map[string]any{mcpKindField: map[string]any{mcpSchemaConst: kind}, mcpValueField: payload},
-		mcpSchemaRequired:   []string{mcpKindField, mcpValueField}, mcpSchemaAdditionalProperties: false,
-	}
+func mcpTaggedBranch(kind string, payload any, description string) mcpTaggedBranchSchema {
+	branch := mcpClosedObject(mcpTaggedFields{Kind: mcpConstSchema{Const: kind}, Value: payload}, [2]string{mcpKindField, mcpValueField})
+	branch.Description = description
+	return branch
 }
 
-func mcpTaggedProperty(property *sdkaction.SchemaProperty) map[string]any {
-	var result map[string]any
+func mcpTaggedProperty(property *sdkaction.SchemaProperty) any {
+	description := mcpTaggedDescription(property)
 	switch property.Type {
 	case sdkaction.SchemaString:
-		payload := map[string]any{mcpSchemaType: mcpSchemaString}
+		payload := mcpStringSchema{Enum: nil, MinLength: nil, Pattern: "", Type: mcpSchemaString}
 		if len(property.Enum) > 0 {
-			payload[mcpSchemaEnum] = property.Enum
+			payload.Enum = slices.Clone(property.Enum)
 		}
 		if property.MinLength != nil {
-			payload[mcpSchemaMinLength] = *property.MinLength
+			payload.MinLength = *property.MinLength
 		}
-		result = mcpTaggedBranch("string", payload)
+		return mcpTaggedBranch("string", payload, description)
 	case sdkaction.SchemaBoolean:
-		result = mcpTaggedBranch("bool", map[string]any{mcpSchemaType: string(sdkaction.SchemaBoolean)})
+		return mcpTaggedBranch("bool", mcpTypeSchema{Type: string(sdkaction.SchemaBoolean)}, description)
 	case sdkaction.SchemaInteger, sdkaction.SchemaNumber:
-		result = map[string]any{mcpSchemaOneOf: []any{
-			mcpTaggedBranch("int64", map[string]any{mcpSchemaType: mcpSchemaString, "pattern": "^-?(0|[1-9][0-9]*)$"}),
-			mcpTaggedBranch("uint64", map[string]any{mcpSchemaType: mcpSchemaString, "pattern": "^(0|[1-9][0-9]*)$"}),
-			mcpTaggedBranch("double", map[string]any{mcpSchemaType: string(property.Type)}),
+		return mcpTaggedNumberSchema{Description: description, OneOf: [3]mcpTaggedBranchSchema{
+			mcpTaggedBranch("int64", mcpStringSchema{Enum: nil, MinLength: nil, Pattern: "^-?(0|[1-9][0-9]*)$", Type: mcpSchemaString}, ""),
+			mcpTaggedBranch("uint64", mcpStringSchema{Enum: nil, MinLength: nil, Pattern: "^(0|[1-9][0-9]*)$", Type: mcpSchemaString}, ""),
+			mcpTaggedBranch("double", mcpTypeSchema{Type: string(property.Type)}, ""),
 		}}
 	case sdkaction.SchemaObject:
-		result = mcpTaggedObject(property.Properties, property.Required, property.AdditionalProperties)
+		return mcpTaggedBranch(mcpMapKind, mcpTaggedObject(property.Properties, property.Required, property.AdditionalProperties), description)
 	case sdkaction.SchemaArray:
-		var items map[string]any
+		var items any
 		if property.Items == nil {
 			items = MCPTaggedValueSchema()
 		} else {
 			items = mcpTaggedProperty(property.Items)
 		}
-		result = mcpTaggedBranch("list", map[string]any{mcpSchemaType: mcpSchemaArray, mcpSchemaItems: items})
+		return mcpTaggedBranch("list", mcpArraySchema[any]{Items: items, Type: mcpSchemaArray}, description)
 	default:
 		// Only admitted D4 schemas reach this projection.
 		panic("unsupported action schema property type")
 	}
-	if description := mcpTaggedDescription(property); description != "" {
-		result[mcpSchemaDescription] = description
-	}
-	return result
 }
 
 func mcpTaggedDescription(property *sdkaction.SchemaProperty) string {
@@ -171,62 +228,69 @@ func mcpTaggedDescription(property *sdkaction.SchemaProperty) string {
 	return description
 }
 
-func mcpDimensionSchema(dimensions []resourcev2.Dimension) map[string]any {
-	schema := map[string]any{mcpSchemaType: mcpSchemaString}
-	if len(dimensions) > 0 {
-		names := make([]string, len(dimensions))
-		for i := range dimensions {
-			names[i] = dimensions[i].Name
-		}
-		schema[mcpSchemaEnum] = names
+func mcpDimensionSchema(dimensions []resourcev2.Dimension) mcpEnumSchema[[]string] {
+	names := make([]string, len(dimensions))
+	for i := range dimensions {
+		names[i] = dimensions[i].Name
 	}
-	return schema
+	return mcpStringEnum(names)
+}
+
+type mcpQueryScopeFields struct {
+	Dimension mcpEnumSchema[[]string]       `json:"dimension"`
+	Match     mcpEnumSchema[[2]string]      `json:"match"`
+	Values    mcpArraySchema[mcpTypeSchema] `json:"values"`
 }
 
 // MCPResourceScopeSchema describes the route's declared query dimensions.
 func MCPResourceScopeSchema(dimensions []resourcev2.Dimension) map[string]any {
+	items := mcpClosedObject(mcpQueryScopeFields{
+		Dimension: mcpDimensionSchema(dimensions),
+		Match:     mcpStringEnum([2]string{"any", "oneOf"}),
+		Values:    mcpArraySchema[mcpTypeSchema]{Items: mcpTypeSchema{Type: mcpSchemaString}, Type: mcpSchemaArray},
+	}, [2]string{mcpDimensionField, "match"})
 	return map[string]any{
-		mcpSchemaType: mcpSchemaArray, "minItems": len(dimensions), "maxItems": len(dimensions),
-		mcpSchemaItems: map[string]any{
-			mcpSchemaType: mcpSchemaObject,
-			mcpSchemaProperties: map[string]any{
-				mcpDimensionField: mcpDimensionSchema(dimensions),
-				"match":           map[string]any{mcpSchemaType: mcpSchemaString, mcpSchemaEnum: []string{"any", "oneOf"}},
-				"values":          map[string]any{mcpSchemaType: mcpSchemaArray, mcpSchemaItems: map[string]any{mcpSchemaType: mcpSchemaString}},
-			},
-			mcpSchemaRequired: []string{mcpDimensionField, "match"}, mcpSchemaAdditionalProperties: false,
-		},
+		mcpSchemaType: mcpSchemaArray, "minItems": len(dimensions), "maxItems": len(dimensions), mcpSchemaItems: items,
 	}
+}
+
+type mcpReferenceEntryFields struct {
+	Dimension mcpEnumSchema[[]string] `json:"dimension"`
+	Value     mcpTypeSchema           `json:"value"`
+}
+
+type mcpReferenceScopeSchema struct {
+	Items    mcpClosedSchema[mcpReferenceEntryFields, [2]string] `json:"items"`
+	MaxItems int                                                 `json:"maxItems"`
+	MinItems int                                                 `json:"minItems"`
+	Type     string                                              `json:"type"`
+}
+
+type mcpReferenceAddressFields struct {
+	Authority mcpConstSchema          `json:"authority"`
+	ID        mcpStringSchema         `json:"id"`
+	Provider  mcpConstSchema          `json:"provider"`
+	Scope     mcpReferenceScopeSchema `json:"scope"`
+	Type      mcpConstSchema          `json:"type"`
 }
 
 // MCPResourceReferenceSchema binds an instance reference to its observed type and authority.
 func MCPResourceReferenceSchema(target *resourcev2.ReadTarget, dimensions []resourcev2.Dimension) map[string]any {
-	scope := map[string]any{
-		mcpSchemaType: mcpSchemaArray, "minItems": len(dimensions), "maxItems": len(dimensions),
-		mcpSchemaItems: map[string]any{
-			mcpSchemaType: mcpSchemaObject,
-			mcpSchemaProperties: map[string]any{
-				mcpDimensionField: mcpDimensionSchema(dimensions), mcpValueField: map[string]any{mcpSchemaType: mcpSchemaString},
-			},
-			mcpSchemaRequired: []string{mcpDimensionField, mcpValueField}, mcpSchemaAdditionalProperties: false,
-		},
+	scope := mcpReferenceScopeSchema{
+		Items: mcpClosedObject(mcpReferenceEntryFields{
+			Dimension: mcpDimensionSchema(dimensions),
+			Value:     mcpTypeSchema{Type: mcpSchemaString},
+		}, [2]string{mcpDimensionField, mcpValueField}),
+		MaxItems: len(dimensions), MinItems: len(dimensions), Type: mcpSchemaArray,
 	}
-	address := map[string]any{
-		mcpSchemaType: mcpSchemaObject,
-		mcpSchemaProperties: map[string]any{
-			"provider":    map[string]any{mcpSchemaConst: target.Provider},
-			"authority":   map[string]any{mcpSchemaConst: target.Authority},
-			mcpSchemaType: map[string]any{mcpSchemaConst: target.Type},
-			"scope":       scope,
-			"id":          map[string]any{mcpSchemaType: mcpSchemaString, mcpSchemaMinLength: 1},
-		},
-		mcpSchemaRequired: []string{"provider", "authority", mcpSchemaType, "scope", "id"}, mcpSchemaAdditionalProperties: false,
-	}
-	return map[string]any{
-		mcpSchemaType: mcpSchemaObject,
-		mcpSchemaProperties: map[string]any{
-			"address": address, "incarnation": map[string]any{mcpSchemaType: mcpSchemaString},
-		},
-		mcpSchemaRequired: []string{"address"}, mcpSchemaAdditionalProperties: false,
-	}
+	address := mcpClosedObject(mcpReferenceAddressFields{
+		Authority: mcpConstSchema{Const: target.Authority},
+		ID:        mcpStringSchema{Enum: nil, MinLength: 1, Pattern: "", Type: mcpSchemaString},
+		Provider:  mcpConstSchema{Const: target.Provider},
+		Scope:     scope,
+		Type:      mcpConstSchema{Const: target.Type},
+	}, [5]string{"provider", "authority", mcpSchemaType, "scope", "id"})
+	return mcpClosedObjectMap(map[string]any{
+		"address": address, "incarnation": mcpTypeSchema{Type: mcpSchemaString},
+	}, []string{"address"})
 }

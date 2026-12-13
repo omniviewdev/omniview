@@ -58,6 +58,57 @@ func TestMCPResourceActionRejectsIneligibleDirectCalls(t *testing.T) {
 	}
 }
 
+func TestMCPResourceBindingSchemaWireShape(t *testing.T) {
+	dimensions := []resourcev2.Dimension{{Name: "namespace"}, {Name: "workspace"}}
+	target := resourcev2.ReadTarget{Provider: "native", Authority: "cluster-a", Type: "items"}
+	reference, err := json.Marshal(MCPResourceReferenceSchema(&target, dimensions))
+	require.NoError(t, err)
+	require.JSONEq(t, `{
+		"additionalProperties":false,
+		"properties":{
+			"address":{
+				"additionalProperties":false,
+				"properties":{
+					"authority":{"const":"cluster-a"},
+					"id":{"minLength":1,"type":"string"},
+					"provider":{"const":"native"},
+					"scope":{
+						"items":{
+							"additionalProperties":false,
+							"properties":{"dimension":{"enum":["namespace","workspace"],"type":"string"},"value":{"type":"string"}},
+							"required":["dimension","value"],
+							"type":"object"
+						},
+						"maxItems":2,"minItems":2,"type":"array"
+					},
+					"type":{"const":"items"}
+				},
+				"required":["provider","authority","type","scope","id"],
+				"type":"object"
+			},
+			"incarnation":{"type":"string"}
+		},
+		"required":["address"],
+		"type":"object"
+	}`, string(reference))
+
+	scope, err := json.Marshal(MCPResourceScopeSchema(dimensions))
+	require.NoError(t, err)
+	require.JSONEq(t, `{
+		"items":{
+			"additionalProperties":false,
+			"properties":{
+				"dimension":{"enum":["namespace","workspace"],"type":"string"},
+				"match":{"enum":["any","oneOf"],"type":"string"},
+				"values":{"items":{"type":"string"},"type":"array"}
+			},
+			"required":["dimension","match"],
+			"type":"object"
+		},
+		"maxItems":2,"minItems":2,"type":"array"
+	}`, string(scope))
+}
+
 func mcpTypeRequest(target resourcev2.ReadTarget, id string, descriptor *sdkaction.Descriptor, input resourcev2.Value) resourcev2.ActionRequest {
 	return resourcev2.ActionRequest{
 		Route: target.Route, TypeTarget: &resourcev2.TypeActionTarget{

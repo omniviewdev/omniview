@@ -80,7 +80,7 @@ func ProjectMCPResourceAction(d *sdkaction.Descriptor, typ *resourcev2.ResourceT
 
 func mcpResourceActionSchema(d *sdkaction.Descriptor, typ *resourcev2.ResourceType, target *resourcev2.ReadTarget) map[string]any {
 	properties := map[string]any{
-		MCPConnectionID:  map[string]any{mcpSchemaType: mcpSchemaString, mcpSchemaEnum: []string{target.Route.Connection}},
+		MCPConnectionID:  mcpStringEnum([1]string{target.Route.Connection}),
 		mcpInputArgument: MCPTaggedSchema(d.ParamsSchema),
 	}
 	var required []string
@@ -91,10 +91,7 @@ func mcpResourceActionSchema(d *sdkaction.Descriptor, typ *resourcev2.ResourceTy
 		properties["reference"] = MCPResourceReferenceSchema(target, typ.IdentityDimensions)
 		required = []string{MCPConnectionID, "reference", mcpInputArgument}
 	}
-	return map[string]any{
-		mcpSchemaType: mcpSchemaObject, mcpSchemaProperties: properties,
-		mcpSchemaRequired: required, mcpSchemaAdditionalProperties: false,
-	}
+	return mcpClosedObjectMap(properties, required)
 }
 
 type mcpActionDispatcher interface {
