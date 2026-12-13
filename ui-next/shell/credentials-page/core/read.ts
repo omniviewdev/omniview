@@ -141,7 +141,15 @@ export function pluginsOf(wire: unknown): readonly CredentialPlugin[] {
     }
 
     seen.add(id);
-    plugins.push({ id, name: plain(record.name, BOUNDS.plugin) || plain(id, BOUNDS.plugin), running: record.running === true });
+    const icon = plain(record.icon, BOUNDS.plugin);
+    const iconUrl = typeof record.iconUrl === 'string' ? record.iconUrl : '';
+    plugins.push({
+      id,
+      name: plain(record.name, BOUNDS.plugin) || plain(id, BOUNDS.plugin),
+      running: record.running === true,
+      ...(icon === '' ? {} : { icon }),
+      ...(iconUrl === '' ? {} : { iconUrl }),
+    });
   }
 
   return plugins;

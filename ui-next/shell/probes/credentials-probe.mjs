@@ -682,7 +682,7 @@ const DETAIL_READ = () => {
 
 // ---------------------------------------------------------------------------------------------------------------------------
 
-/** The one plugin of the fixture that has an image, which the host serves from the plugin's own icon: a file beside the build, at the address the fixture gives (credentials-fixture.tsx). */
+/** The plugins of the fixture that have an image, which the host serves from the plugin's own icon: a file beside the build, at the address the fixture gives (credentials-fixture.tsx). The second belongs to a plugin that is only a backend: the window's plugin store lists nothing of it. */
 const ATLAS_ICON = { file: 'shell/probes/atlas-icon.svg', svg: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#2bb3a3"/><path d="M6.5 16.5 12 6.5l5.5 10z" fill="#ffffff"/></svg>' };
 
 /** The fixture, built with the repository's own Vite configuration (credentials-build.mjs). BUILD_CACHE: build once into `<dir>/credentials-fixture/production` and read it afterwards. */
@@ -690,8 +690,11 @@ function buildFixture() {
   const dist = process.env.FIXTURE_DIST !== undefined && process.env.FIXTURE_DIST !== '' ? process.env.FIXTURE_DIST : sharedBuild({ kind: 'credentials-fixture', mode: 'production', build: (out, env) => execFileSync('node', [path.join(here, 'credentials-build.mjs'), out], { cwd: repo, env: { ...env, OMNIVIEW_UI: 'next' }, stdio: 'pipe' }) });
   mkdirSync(path.dirname(path.join(dist, ATLAS_ICON.file)), { recursive: true });
   writeFileSync(path.join(dist, ATLAS_ICON.file), ATLAS_ICON.svg);
+  writeFileSync(path.join(dist, VAULT_ICON.file), VAULT_ICON.svg);
   return dist;
 }
+
+const VAULT_ICON = { file: 'shell/probes/vault-icon.svg', svg: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="3" fill="#7b61ff"/><circle cx="12" cy="12" r="5" fill="#ffffff"/></svg>' };
 
 const fixtureUrl = (origin, scene, query = '', hash = '#/host/credentials') => `${origin}/shell/probes/credentials-fixture.html?scene=${scene}${query}${hash}`;
 
@@ -2551,8 +2554,10 @@ async function railSection(browser, engine, viewportName, viewport, origin, plan
 
 const ATLAS = 'Atlas Deploy';
 /** The glyph the fixture's rail gives each plugin that has no image. */
-const GLYPHS = { 'Borealis Registry': 'package', 'Cirrus Metrics': 'gauge', 'Delta Vault': 'lock' };
+const GLYPHS = { 'Borealis Registry': 'package', 'Cirrus Metrics': 'gauge' };
 const ATLAS_SRC = `/${ATLAS_ICON.file}`;
+/** The images the host serves, by the plugin's name: Delta Vault has no interface, so its image is the only mark the window has for it. */
+const IMAGES = { [ATLAS]: ATLAS_SRC, 'Delta Vault': `/${VAULT_ICON.file}` };
 
 /** The marks of the plugins: in the Plugin column of the table, and in the header and the facts of the detail, each with its plugin's name, its face (an image or a glyph), whether the image loaded and its box. */
 const MARKS_READ = () => {
@@ -2575,13 +2580,13 @@ const MARKS_READ = () => {
 const markFault = (mark) => {
   if (mark === null) return 'is not drawn';
   if (mark.w < 16 || mark.w > 24 || mark.h < 16 || mark.h > 24) return `is ${mark.w} x ${mark.h} px (wanted 16 to 24 each way)`;
-  if (mark.name === ATLAS) return mark.face === 'image' && mark.src === ATLAS_SRC && mark.loaded === true ? null : `is the ${mark.face} ${mark.src ?? mark.glyph}${mark.loaded === false ? ', which did not load' : ''} (wanted the plugin's image, loaded)`;
+  if (IMAGES[mark.name] !== undefined) return mark.face === 'image' && mark.src === IMAGES[mark.name] && mark.loaded === true ? null : `is the ${mark.face} ${mark.src ?? mark.glyph}${mark.loaded === false ? ', which did not load' : ''} (wanted the plugin's image ${IMAGES[mark.name]}, loaded)`;
   return mark.face === 'glyph' && mark.glyph === GLYPHS[mark.name] ? null : `is the ${mark.face} ${mark.glyph ?? mark.src} (wanted the glyph ${GLYPHS[mark.name]})`;
 };
 
 /** What a choice of a list is (an option of the filter, a row of the picker): the plugin's image or its glyph, beside its name. */
 const choiceFault = (choice) => {
-  if (choice.name === ATLAS) return choice.src === ATLAS_SRC ? null : `has the image ${choice.src} (wanted ${ATLAS_SRC})`;
+  if (IMAGES[choice.name] !== undefined) return choice.src === IMAGES[choice.name] ? null : `has the image ${choice.src} (wanted ${IMAGES[choice.name]})`;
   return choice.src === null && choice.glyphs.includes(GLYPHS[choice.name]) ? null : `has the image ${choice.src} and the glyphs ${JSON.stringify(choice.glyphs)} (wanted the glyph ${GLYPHS[choice.name]})`;
 };
 

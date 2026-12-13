@@ -1,4 +1,4 @@
-import { Icon, isIconName, RovingGroup, SearchField, Text, type IconName } from '@omniviewdev/kit';
+import { Icon, isIconName, PluginIcon, RovingGroup, SearchField, Text, type IconName } from '@omniviewdev/kit';
 import { useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { press, stopOf, toggled, visibleRows } from '../../core/tree';
 import type { PageView } from './Page';
@@ -20,6 +20,8 @@ type Item = {
   readonly id: string;
   readonly label: string;
   readonly icon?: IconName | undefined;
+  /** Where the host serves the image the page's plugin ships: drawn in the glyph's place, which is what stands when it cannot be loaded. */
+  readonly image?: string | undefined;
   readonly page?: PageView;
   readonly retry?: () => void;
   readonly children?: readonly Item[];
@@ -34,7 +36,7 @@ function branchesOf(pages: readonly PageView[], notices: readonly NavNotice[]): 
   const plugins: Item[] = [];
   for (const page of pages) {
     const icon = isIconName(page.icon) ? page.icon : kitGlyphOf(page.icon) ?? (page.branch === 'plugins' ? 'package' : undefined);
-    (page.branch === 'core' ? core : plugins).push({ id: pageKey(page.id), label: page.title, icon, page });
+    (page.branch === 'core' ? core : plugins).push({ id: pageKey(page.id), label: page.title, icon, image: page.iconUrl, page });
   }
 
   plugins.push(...notices);
@@ -256,7 +258,7 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
                   }}
                 >
                   {expandable ? <span className={styles.chevron}><Icon name={expanded ? 'chevron-down' : 'chevron-right'} /></span> : null}
-                  {node.icon ? <span className={styles.glyph}><Icon name={node.icon} /></span> : null}
+                  {node.icon ? <span className={styles.glyph}>{node.image === undefined ? <Icon name={node.icon} /> : <PluginIcon src={node.image} fallback={node.icon} size={16} />}</span> : null}
                   <span className={styles.label} data-settings-part="tree-label" data-ov-clip="">{node.label}</span>
                 </li>
               );

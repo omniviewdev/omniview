@@ -121,7 +121,7 @@ export const credentialsClient: CredentialsClient = {
         const capabilities = metadata.capabilities as readonly string[] | null | undefined;
         return capabilities?.includes(PluginCapability.CapabilityCredential) === true;
       })
-      .map(({ id, metadata, enabled, phase }) => ({ id, name: metadata.name, running: enabled && phase === 'Running' }));
+      .map(({ id, metadata, enabled, phase, iconUrl }) => ({ id, name: metadata.name, running: enabled && phase === 'Running', icon: metadata.icon, iconUrl }));
   },
   onEvent: (listener) => {
     const stops = Object.values(EVENTS).map((name) =>

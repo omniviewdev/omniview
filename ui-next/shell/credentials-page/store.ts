@@ -95,6 +95,8 @@ export type CredentialsSnapshot = {
   readonly problems: readonly PluginProblem[];
   /** How many plugins declare the credential capability. */
   readonly plugins: number;
+  /** What each credential-capable plugin's manifest says of its mark, for the plugins the window's plugin store does not list (a backend with no interface). */
+  readonly declaredMarks: ReadonlyArray<{ readonly id: string; readonly icon: string | undefined; readonly iconUrl: string | undefined }>;
   /** The plugins that can be asked to keep a credential: running, and read without a problem. */
   readonly offering: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   /** The connections the window lists for a plugin, by name, with whether each runs: what a person chooses among to bind a slot. */
@@ -291,7 +293,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     const held = new Map(plugins.map((plugin) => [plugin.id, plugin]));
     plugins = [...list].sort(byName).map((plugin) => {
       const before = held.get(plugin.id);
-      return { id: plugin.id, name: plugin.name, running: plugin.running, credentials: before?.credentials, bindings: before?.bindings, damaged: before?.damaged ?? [], problem: before?.problem };
+      return { id: plugin.id, name: plugin.name, running: plugin.running, icon: plugin.icon, iconUrl: plugin.iconUrl, credentials: before?.credentials, bindings: before?.bindings, damaged: before?.damaged ?? [], problem: before?.problem };
     });
   };
 
@@ -808,6 +810,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       stale,
       problems: plugins.flatMap((plugin) => (plugin.problem === undefined ? [] : [{ plugin: plugin.id, pluginName: plugin.name, problem: plugin.problem }])),
       plugins: plugins.length,
+      declaredMarks: plugins.map(({ id, icon, iconUrl }) => ({ id, icon, iconUrl })),
       offering: plugins.filter((plugin) => plugin.running && plugin.problem === undefined).map((plugin) => ({ id: plugin.id, name: plugin.name })),
       connectionsOf: named.names.of,
       declared: (plugin) => declaredBy.get(plugin),

@@ -38,8 +38,8 @@ export type HostCategory = {
 export type SettingsScope = { readonly kind: 'host' } | { readonly kind: 'plugin'; readonly pluginId: string };
 export const HOST_SCOPE = { kind: 'host' } as const;
 
-/** Display metadata for an installed plugin whose backend has a settings provider. */
-export type SettingsPlugin = { readonly id: string; readonly name: string; readonly description: string; readonly icon: string };
+/** Display metadata for an installed plugin whose backend has a settings provider: `icon` is the SDK's glyph name, `iconUrl` where the host serves the image the plugin ships (absent when it ships none). */
+export type SettingsPlugin = { readonly id: string; readonly name: string; readonly description: string; readonly icon: string; readonly iconUrl?: string | undefined };
 
 export type HostSnapshot = {
   readonly categories: Readonly<Record<string, HostCategory | undefined>>;

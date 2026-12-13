@@ -21,6 +21,8 @@ export type HeadingLevel = 'h2' | 'h3';
 /** One drawable page and the scope that owns every read, edit and announcement on it. */
 export type PageView = SettingsPage & {
   readonly branch: 'core' | 'plugins';
+  /** Where the host serves the image of the plugin the page is of (a page of the plugins' branch): its mark in the navigation, over the glyph. */
+  readonly iconUrl?: string | undefined;
   readonly form: FormStore;
   readonly session: ScopeSession;
 };

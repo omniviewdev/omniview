@@ -8,6 +8,7 @@ export type PluginPage = {
   readonly title: string;
   readonly description: string;
   readonly icon: string;
+  readonly iconUrl?: string | undefined;
   readonly session: ScopeSession;
 };
 
@@ -75,7 +76,7 @@ export function createPluginPages(read: SettingsClient['inventory'], create: (pl
       }
 
       const entries: PluginPage[] = [];
-      for (const { id, name, description, icon } of installed.values()) {
+      for (const { id, name, description, icon, iconUrl } of installed.values()) {
         let session = scopes.get(id);
         if (session) {
           session.changed(); // A reload can replace the settings schema without changing the manifest.
@@ -91,13 +92,13 @@ export function createPluginPages(read: SettingsClient['inventory'], create: (pl
           return;
         }
 
-        entries.push({ id: pluginPageId(id), pluginId: id, title: name.trim() || id, description, icon, session });
+        entries.push({ id: pluginPageId(id), pluginId: id, title: name.trim() || id, description, icon, iconUrl, session });
       }
 
       entries.sort((a, b) => a.title.localeCompare(b.title, 'en') || a.pluginId.localeCompare(b.pluginId, 'en'));
       if (snapshot.phase !== 'ready' || entries.length !== snapshot.entries.length || entries.some((entry, index) => {
         const previous = snapshot.entries[index];
-        return entry.session !== previous.session || entry.title !== previous.title || entry.description !== previous.description || entry.icon !== previous.icon;
+        return entry.session !== previous.session || entry.title !== previous.title || entry.description !== previous.description || entry.icon !== previous.icon || entry.iconUrl !== previous.iconUrl;
       })) {
         publish({ phase: 'ready', entries });
       }

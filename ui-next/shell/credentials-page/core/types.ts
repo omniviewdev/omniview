@@ -47,8 +47,11 @@ export type WireBinding = {
   readonly damaged: boolean;
 };
 
-/** A plugin that declares the credential capability, as the inventory says it (`PluginManager.ListPlugins`): its manifest's name and whether its process runs. */
-export type CredentialPlugin = { readonly id: string; readonly name: string; readonly running: boolean };
+/**
+ * A plugin that declares the credential capability, as the inventory says it (`PluginManager.ListPlugins`): its manifest's name, whether its process runs, and what its manifest says of its mark: the glyph it names (`icon`, the SDK's name for it) and the address
+ * where the host serves the image it ships (`iconUrl`). A plugin that is only a backend has no entry in the window's plugin store, so this is where the page reads its mark.
+ */
+export type CredentialPlugin = { readonly id: string; readonly name: string; readonly running: boolean; readonly icon?: string | undefined; readonly iconUrl?: string | undefined };
 
 /** What the host tells the window, one value for each `credential/*` event, read from the payload by the seam's adapter. */
 export type CredentialEvent =
@@ -259,6 +262,9 @@ export type PluginFacts = {
   readonly id: string;
   readonly name: string;
   readonly running: boolean;
+  /** What the plugin's manifest says of its mark (`CredentialPlugin`). */
+  readonly icon?: string | undefined;
+  readonly iconUrl?: string | undefined;
   readonly credentials: readonly CredentialFacts[] | undefined;
   readonly bindings: readonly BindingFacts[] | undefined;
   /** The connections whose record of bindings fails authentication: the all-connections list cannot name one, so the page lists each connection of the plugin when it shows a damaged record. */

@@ -145,6 +145,20 @@ func TestInstalledPluginHasItsDeclaredIconWhetherOrNotItRuns(t *testing.T) {
 	require.Equal(t, row.IconURL, mustGetPlugin(t, pm, "flux").IconURL, "GetPlugin says what ListPlugins says")
 }
 
+// The icon is the package's, not the interface's: a plugin that is only a backend (no `ui` capability, so no bundle and no page) has its icon described and served as any other.
+func TestBackendOnlyPluginHasItsDeclaredIcon(t *testing.T) {
+	pm := newTestManager(t)
+	_, err := pm.InstallPluginFromPath(iconPackage(t, "flux", "assets/icon.svg", tarEntry{name: "assets/icon.svg", mode: 0644, body: iconSVG}))
+	require.NoError(t, err)
+	pm.recordsMu.Lock()
+	pm.records["flux"].Metadata.Capabilities = []string{"credential"}
+	pm.recordsMu.Unlock()
+
+	row := requireIcon(t, pm, "flux", "image/svg+xml", []byte(iconSVG))
+	require.False(t, row.Metadata.HasUICapabilities(), "the fixture has no interface")
+	require.True(t, strings.HasPrefix(row.IconURL, "/_/plugins/flux/icon?v="), row.IconURL)
+}
+
 func mustGetPlugin(t *testing.T, pm *pluginManager, id string) plugintypes.PluginInfo {
 	t.Helper()
 	info, err := pm.GetPlugin(id)
