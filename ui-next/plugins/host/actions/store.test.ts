@@ -78,6 +78,24 @@ describe('window action store', () => {
     expect(ids(store, a)).toEqual([]);
   });
 
+  it('discovers instance descriptors from a retained type before any row exists', async () => {
+    const { store, requests } = deferredCatalog();
+    expect(store.instanceDescriptors(type)).toEqual([]);
+    expect(requests).toHaveLength(0);
+    const release = store.retain(type);
+    requests[0].resolve([
+      descriptor('visible', { availability: { representation: 'native', reason: 'Paused.', when: [{ field: ['paused'], op: 'absent' }] } }),
+      descriptor('hidden', { hidden: true }),
+      descriptor('caller-only', { effect: 'read', confirmation: { title: 'Read?', label: 'Read' } }),
+      descriptor('type', { scope: 'type' }),
+    ]);
+    await Promise.resolve();
+    expect(store.instanceDescriptors(type).map(({ id }) => id)).toEqual(['visible']);
+    expect(ids(store, type)).toEqual(['type']);
+    release();
+    expect(store.instanceDescriptors(type)).toEqual([]);
+  });
+
   it('does not resurrect a released A request after switching A–B–A', async () => {
     const { store, requests } = deferredCatalog();
     const releaseA = store.retain(a);

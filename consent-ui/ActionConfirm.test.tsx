@@ -286,6 +286,105 @@ it.each([
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
 });
 
+it('shows native deletion warnings and exact dependents without implying missing evidence is safe', async () => {
+  const warning = `${inert}\u202E`;
+  const boundDependent = batchTarget(3).reference;
+  const affected = [
+    { ...batchTarget(1), evidence: {
+      propagation: 'Foreground',
+      finalizers: ['pending-finalizer'],
+      dependents: [boundDependent],
+      warnings: [warning],
+    } },
+    batchTarget(2),
+  ];
+  privateChannel(Response.json({
+    challenge,
+    request: {
+      ...nativeBatch,
+      stage: 'resource-delete',
+      providerDeclared: false,
+      target: { ...nativeBatch.target, Action: '@host/delete' },
+      argumentsJSON: JSON.stringify({ route: { connection: 'connection-42' }, input: { kind: 'null' }, targets: affected }),
+    },
+  }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+
+  const dialog = within(await findDialog());
+  expect(dialog.getByText('Resource deletion')).toBeVisible();
+  expect(dialog.getByText('Effect').nextElementSibling).toHaveTextContent('Host classification: destructive');
+  const targets = dialog.getByRole('list', { name: 'Affected targets' }).children;
+  expect(targets).toHaveLength(2);
+  expect(targets[0]).toHaveTextContent('Foreground');
+  expect(targets[0]).toHaveTextContent('pending-finalizer');
+  expect(targets[0]).toHaveTextContent('object-3');
+  expect(targets[0]).toHaveTextContent('incarnation-3');
+  expect(targets[0]).toHaveTextContent(warning.replace('\u202E', '⟦U+202E⟧'));
+  expect(targets[1]).toHaveTextContent('Deletion evidence unavailable.');
+  expect(dialog.queryByRole('img')).toBeNull();
+});
+
+it('does not offer native deletion approval when evidence cannot be displayed', async () => {
+  const fetch = privateChannel(Response.json({
+    challenge,
+    request: {
+      ...nativeBatch,
+      stage: 'resource-delete',
+      providerDeclared: false,
+      target: { ...nativeBatch.target, Action: '@host/delete' },
+      argumentsJSON: JSON.stringify({
+        route: { connection: 'connection-42' },
+        input: { kind: 'null' },
+        targets: [{ ...batchTarget(1), evidence: { warnings: { hidden: 'Not a list' } } }],
+      }),
+    },
+  }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+  expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+});
+
+const commandParameters = `{"fraction":0.123456789012345678900,"number":9007199254740993,"nested":{"input":{"different":true}},"text":"${inert}"}`;
+const nativeCommand = {
+  ...request,
+  stage: 'command',
+  origin: 'trusted-ui',
+  providerDeclared: true,
+  effect: 'write',
+  target: {
+    Provider: 'sample-plugin', Action: 'sample-plugin/run-editor', Connection: 'connection-42',
+    ResourceType: '', Object: '', Scope: null,
+  },
+  argumentsJSON: `{"point":"owner-plugin/focus","offer":"sample-plugin/run-editor","label":"Run editor command","target":{"subject":"opaque-subject","scopeKey":"opaque-scope","connection":"connection-42","label":"Visible target"},"input":${commandParameters}}`,
+};
+
+it('shows the native command identity and exact parameters without disclosing opaque target keys', async () => {
+  privateChannel(Response.json({ request: nativeCommand, challenge }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+
+  const dialog = within(await findDialog());
+  expect(dialog.getByText('Extension command')).toBeVisible();
+  expect(dialog.getByText('owner-plugin/focus')).toBeVisible();
+  expect(dialog.getByText('Action ID').nextElementSibling).toHaveTextContent('sample-plugin/run-editor');
+  expect(dialog.getByText('Run editor command')).toBeVisible();
+  expect(dialog.getByText('Visible target')).toBeVisible();
+  expect(dialog.getByLabelText('Parameters').textContent).toBe(commandParameters);
+  expect(await findDialog()).not.toHaveTextContent(/opaque-subject|opaque-scope/);
+  expect(dialog.queryByRole('img')).toBeNull();
+});
+
+it.each([
+  { problem: 'mismatched offer', argumentsJSON: nativeCommand.argumentsJSON.replace('sample-plugin/run-editor', 'different-offer') },
+  { problem: 'duplicate input', argumentsJSON: nativeCommand.argumentsJSON.replace('"input":', '"input":{},"input":') },
+])('fails closed on a command with $problem', async ({ argumentsJSON }) => {
+  const fetch = privateChannel(Response.json({ request: { ...nativeCommand, argumentsJSON }, challenge }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+  expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+});
+
 it('fails closed without offering a retry when the child rejects the decision', async () => {
   const fetch = privateChannel(Response.json({ request, challenge })).mockResolvedValue(new Response(null, { status: 403 }));
   render(<ConsentPage Confirm={NextActionConfirm} />);
