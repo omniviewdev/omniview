@@ -1,11 +1,15 @@
 import { MenuHost } from '@omniviewdev/kit';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { CancellablePromise } from '@wailsio/runtime';
+import type { ActivityRecord } from '@omniviewdev/runtime';
+import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import { useLayoutEffect, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { executeResourceDelete } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';
+import type { DeleteBatchRequest, DeleteBatchResult } from '../../../packages/omniviewdev-runtime/src/action/host';
+import { runDeleteBatch, withdrawDeleteBatch } from '../../../packages/omniviewdev-runtime/src/action/hostClient';
+import { resetConnectionReadinessForTests } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import type { TabsStore } from '../../shell';
-import { createNoticesStore } from '../../shell/core/notices';
 import { installPopover, teardown } from '../../shell/notices/testing';
 import type { LoadedSession } from '../../shell/session';
 import { admitOrThrow } from '../contract/admit';
@@ -15,14 +19,59 @@ import type { ConnectionsApi } from './connections/api';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
-import { createResourceDeletes, deleteIdentity, ResourceDeleteQuestion } from './resourceDelete';
+import { deleteIdentity } from './resourceDelete';
 import type { HostRoute } from './route';
 
-vi.mock(import('../../../packages/omniviewdev-runtime/src/resource/v2/delete'), async original => ({
-  ...await original(), executeResourceDelete: vi.fn(),
+vi.mock(import('../../../packages/omniviewdev-runtime/src/action/hostClient'), async original => ({
+  ...await original(), runDeleteBatch: vi.fn(), withdrawDeleteBatch: vi.fn(),
+}));
+vi.mock(import('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper'), async original => ({
+  ...await original(), CheckConnection: vi.fn().mockResolvedValue({ status: 'CONNECTED' }),
 }));
 
-const execute = vi.mocked(executeResourceDelete);
+const submit = vi.mocked(runDeleteBatch);
+const withdraw = vi.mocked(withdrawDeleteBatch);
+const record: ActivityRecord = {
+  id: 'delete-1', revision: 1, kind: 'task', severity: 'info', source: { pluginID: 'acme', connectionID: 'north' },
+  createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', presentation: { title: 'Delete resources' },
+  visibility: { collapsed: false, toastDismissed: false, read: false },
+};
+const accepted = (request: DeleteBatchRequest): DeleteBatchResult => ({
+  record, outcomes: request.targets.map(target => ({ target, status: 'accepted', reference: target.reference })),
+});
+const refused = {
+  type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, code: 'FORBIDDEN',
+  detail: 'The operation is not permitted.',
+};
+
+function refuseNext(error: Error) {
+  // eslint-disable-next-line @typescript-eslint/promise-function-async -- The binding promise retains its own cancel method.
+  submit.mockImplementationOnce(() => CancellablePromise.reject(error));
+}
+
+function pendingDelete(keepReply = false) {
+  const cancel = vi.fn<() => void>();
+  let finish!: (result: DeleteBatchResult) => void;
+  let fail!: (error: unknown) => void;
+  const pending = new CancellablePromise<DeleteBatchResult>((resolve, reject) => {
+    finish = resolve;
+    fail = reject;
+  }, cancel);
+  submit.mockReturnValueOnce(pending);
+  // eslint-disable-next-line @typescript-eslint/promise-function-async -- The withdrawal promise retains its own cancel method.
+  withdraw.mockImplementationOnce(() => {
+    if (!keepReply) {
+      fail({
+        type: 'omniview:cancelled', title: 'Cancelled', status: 499, code: 'CANCELLED',
+        detail: 'Deletion was cancelled before dispatch.', notDispatched: true,
+      });
+    }
+
+    return CancellablePromise.resolve(true);
+  });
+  return { cancel, finish, fail };
+}
+
 const route = (page: string, params = {}): HostRoute => ({ plugin: 'acme', page, connection: 'north', params });
 const noShells = Object.freeze([]);
 const rowTarget = (name: string, incarnation: string | undefined, expectedRevision = '7'): ResourceDeleteTargetV1 => ({
@@ -85,9 +134,11 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
   const { deletion = 'current', selectionActions, rowMenu, headerOutlet, selectionIdentity, resolveDelete, captureTabs = false, filters } = options;
   const rows = resourceState(initialRows);
   const detail = resourceState<Row | undefined>(ALPHA);
+  const refreshing = resourceState(false);
   const refresh = vi.fn<() => Promise<void>>(async () => undefined);
   const { useValue: useRows } = rows;
   const { useValue: useDetail } = detail;
+  const { useValue: useRefreshing } = refreshing;
   let askFromList: ContextV1['deleteResources'];
   const widgets = widgetPage('Widgets', function useWidgetsPage(context) {
     const current = useRows();
@@ -144,15 +195,24 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
     definition: { kind: 'Widget', tile: { icon: 'box' }, list: { page: 'widgets', label: 'Widgets' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] },
     usePage(context) {
       const row = useDetail();
+      const isRefreshing = useRefreshing();
       if (row === undefined) {
         return { source: { state: { kind: 'not-found' }, view: undefined, refreshing: false, refresh } };
       }
 
-      const target = rowTarget(row.name, row.incarnation);
+      const target = rowTarget(row.name, row.incarnation, row.revision);
+      const observation: HostRecord = {
+        key: row.key, addressKey: row.name, targetId: 'widgets/north', route: { connection: 'north' },
+        record: {
+          reference: target.reference, sourceRevision: target.expectedRevision, body: { kind: 'null' },
+          representation: { id: 'display', revision: '1' }, coverage: { kind: 'complete', paths: [] },
+        },
+      };
       return {
         resourceReference: row.unavailable ? undefined : target.reference,
+        actionRecord: row.unavailable ? undefined : () => observation,
         source: {
-          state: { kind: 'ready' }, refreshing: false, refresh,
+          state: { kind: 'ready' }, refreshing: isRefreshing, refresh,
           view: {
             state: { role: 'error', label: 'Needs repair' },
             operation: row.terminating ? { title: 'Termination', state: 'running', text: 'Resource is terminating' } : undefined,
@@ -194,8 +254,8 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
   const host = (at: HostRoute) => <MenuHost><PluginHost {...props} link={at} /></MenuHost>;
   const view = render(host(link));
   return {
-    user: userEvent.setup(), rows, detail, refresh,
-    reload: () => tabs?.reload(),
+    user: userEvent.setup(), rows, detail, refresh, refreshing,
+    unmount: view.unmount, reload: () => tabs?.reload(),
     deleteFromList: (target: ResourceDeleteTargetV1) => askFromList?.([target]),
     open: (at: HostRoute) => {
       view.rerender(host(at));
@@ -206,7 +266,9 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
 const nativeShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
 
 beforeEach(() => {
-  execute.mockReset();
+  // eslint-disable-next-line @typescript-eslint/promise-function-async -- The binding promise retains its own cancel method.
+  submit.mockReset().mockImplementation((_plugin, request) => CancellablePromise.resolve(accepted(request)));
+  withdraw.mockReset();
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(4000);
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
   const prototype = HTMLDialogElement.prototype;
@@ -219,6 +281,7 @@ beforeEach(() => {
 
 afterEach(() => {
   teardown();
+  resetConnectionReadinessForTests();
   if (nativeShowModal === undefined) {
     Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
   }
@@ -226,7 +289,19 @@ afterEach(() => {
 
 const selected = (name: string) => screen.getByRole('checkbox', { name: `Select ${name}` });
 const bulk = () => screen.getByRole('button', { name: 'Delete selected' });
-const inDialog = () => within(screen.getByRole('dialog'));
+function openedDelete(): DeleteBatchRequest {
+  const request = submit.mock.calls[0]?.[1];
+  if (request === undefined) {
+    throw new Error('Expected a native delete request.');
+  }
+
+  return request;
+}
+
+function expectCooperativeWithdrawal(cancel: () => void) {
+  expect(withdraw).toHaveBeenCalledExactlyOnceWith('acme', { token: submit.mock.calls[0][2] });
+  expect(cancel).not.toHaveBeenCalled();
+}
 
 const copyNames: ListSelectionActionV1<Widget> = {
   id: 'copy-names', label: 'Copy selected names', icon: 'copy',
@@ -256,7 +331,7 @@ describe('plugin list selection commands', () => {
     }
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(execute).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it('admits an older row-menu bundle and keeps its menu without adding selection', async () => {
@@ -390,182 +465,147 @@ describe('plugin list selection commands', () => {
   });
 });
 
-describe('confirmed resource deletion in the window', () => {
-  it('does not send caller mutations made after the approval snapshot', () => {
-    const controller = createResourceDeletes(createNoticesStore());
-    const owner = { id: 'acme', name: 'Acme', phase: 'ready', contribution: acme() } as const;
-    const target = rowTarget('alpha', 'first-alpha');
-    execute.mockImplementationOnce(async ({ targets }) => targets.map(item => ({ target: item, status: 'accepted', reference: item.reference })));
-    controller.ask({
-      owner, connection: 'north', name: 'North lab',
-      current: () => true, stillReady: () => true, watch: () => () => undefined, refresh: () => undefined,
-    }, [target]);
-    target.reference.address.id = 'beta';
-    target.reference.address.scope[0].value = '9';
-    target.reference.incarnation = 'replacement';
-
-    controller.confirm();
-    expect(execute).toHaveBeenCalledWith({ pluginID: 'acme', route: { connection: 'north' }, targets: [
-      expect.objectContaining({ reference: rowTarget('alpha', 'first-alpha').reference, expectedRevision: '7' }),
-    ] });
-  });
-
-  it('confirms the exact row and connection and lets Cancel return to the row without deleting it', async () => {
+describe('host resource deletion', () => {
+  it('asks native approval for just the row-menu target, retaining the unrelated selection on denial', async () => {
     installPopover();
-    const { user } = scenario();
-    const checkbox = await screen.findByRole('checkbox', { name: 'Select alpha' });
+    refuseNext(Object.assign(new Error(refused.detail), refused, { notDispatched: true }));
+    const { user, refresh } = scenario();
+    await screen.findByRole('checkbox', { name: 'Select beta' });
     await user.click(selected('beta'));
-    checkbox.focus();
-    // Native input context menus belong to the input. Invoke the row's menu on the row itself.
     fireEvent.contextMenu(screen.getByRole('row', { name: /alpha/ }), { button: 2, clientX: 40, clientY: 60 });
     await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
 
-    const dialog = screen.getByRole('dialog', { name: 'Review deletion of Widget', description: /North lab/ });
-    const targets = within(dialog).getByRole('list', { name: 'Resources to delete' });
-    const target = within(targets).getByRole('listitem');
-    expect(within(target).getByText('alpha')).toBeVisible();
-    expect(within(target).getByText('Widget')).toBeVisible();
-    expect(within(target).getByText('Bay 2')).toBeVisible();
-    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
-    expect(cancel).toHaveFocus();
-    await user.click(cancel);
-    expect(execute).not.toHaveBeenCalled();
-    expect(checkbox).toHaveFocus();
+    expect(await screen.findByText('Couldn’t delete resources')).toBeVisible();
+    expect(submit).toHaveBeenCalledExactlyOnceWith('acme', {
+      route: { connection: 'north' },
+      targets: [{ reference: rowTarget(ALPHA.name, ALPHA.incarnation).reference, expectedRevision: '7' }],
+    }, expect.any(String));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(selected('beta')).toBeChecked();
+    expect(refresh).not.toHaveBeenCalled();
   });
 
-  it.each([10, 50])('keeps all %i resources available to review with one keyboard scroll stop', async count => {
-    const deletes = createResourceDeletes(createNoticesStore());
-    const owner = { id: 'acme', name: 'Acme', phase: 'ready', contribution: acme() } as const;
-    const longName = `component-${'x'.repeat(210)}-tail`;
-    const longScope = `workspace-${'y'.repeat(210)}-tail`;
-    const targets = Array.from({ length: count }, (_, index) => ({
-      ...rowTarget(index === count - 1 ? longName : `component-${index + 1}`, `instance-${index}`),
-      kind: index % 2 === 0 ? 'Widget' : 'Archive',
-      scope: index === 0 ? undefined : index === count - 1 ? longScope : 'Bay 2',
-    }));
-    const user = userEvent.setup();
-    render(
-      <>
-        <button type="button" onClick={() => {
-          deletes.ask({
-            owner, connection: 'north', name: 'North lab',
-            current: () => true, stillReady: () => true, watch: () => () => undefined, refresh: () => undefined,
-          }, targets);
-        }}>Review deletion</button>
-        <ResourceDeleteQuestion deletes={deletes} />
-      </>,
-    );
-
-    const opener = screen.getByRole('button', { name: 'Review deletion' });
-    await user.click(opener);
-    const dialog = screen.getByRole('dialog', { name: `Review deletion of ${count} resources`, description: /North lab/ });
-    const review = within(dialog).getByRole('region', { name: 'Review resources to delete' });
-    const list = within(review).getByRole('list', { name: 'Resources to delete' });
-    const rows = within(list).getAllByRole('listitem');
-    expect(rows).toHaveLength(count);
-    expect(within(dialog).getAllByText(/North lab/)).toHaveLength(1);
-    expect(within(rows[0]).getByText('Widget')).toBeVisible();
-    expect(within(rows[0]).queryByText('Bay 2')).not.toBeInTheDocument();
-    expect(within(rows[count - 1]).getByText(longName)).toBeVisible();
-    expect(within(rows[count - 1]).getByText(longScope)).toBeVisible();
-    expect(within(rows[count - 1]).getByText('Archive')).toBeVisible();
-
-    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
-    expect(cancel).toHaveFocus();
-    await user.tab({ shift: true });
-    expect(review).toHaveFocus();
-    await user.tab();
-    expect(cancel).toHaveFocus();
-    await user.keyboard('{Enter}');
-    expect(dialog).not.toBeInTheDocument();
-    expect(opener).toHaveFocus();
-    expect(execute).not.toHaveBeenCalled();
-  });
-
-  it('keeps pending locked, distinguishes reported outcomes, and removes only accepted rows from selection', async () => {
-    const { user, refresh } = scenario(route('widgets'), [ALPHA, BETA, GAMMA]);
+  it('pins the page request instead of reading a caller-owned reference after readiness', async () => {
+    const { deleteFromList } = scenario();
     await screen.findByRole('checkbox', { name: 'Select alpha' });
-    const release = Promise.withResolvers<void>();
-    execute.mockImplementationOnce(async ({ targets }) => {
-      await release.promise;
-      return [
-        { target: targets[0], status: 'accepted', reference: targets[0].reference },
-        { target: targets[1], status: 'uncertain', error: { type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, code: 'FORBIDDEN', detail: 'You don’t have permission to delete this resource.', requestId: 'request-2' } },
-        { target: targets[2], status: 'failed', error: { type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, code: 'FORBIDDEN', detail: 'The operation is not permitted.', notDispatched: true } },
-      ];
+    const input = rowTarget(ALPHA.name, ALPHA.incarnation);
+    await act(async () => {
+      deleteFromList(input);
+      input.reference.address.id = BETA.name;
+      input.reference.address.scope[0].value = 'replacement';
+      input.reference.incarnation = BETA.incarnation;
     });
-    await user.click(selected('alpha'));
+
+    expect(submit).toHaveBeenCalledExactlyOnceWith('acme', {
+      route: { connection: 'north' },
+      targets: [{ reference: rowTarget(ALPHA.name, ALPHA.incarnation).reference, expectedRevision: '7' }],
+    }, expect.any(String));
+  });
+
+  it('reports partial and unknown outcomes without another prompt or clearing unaccepted rows', async () => {
+    const native = pendingDelete();
+    const { user, refresh } = scenario(route('widgets'), [ALPHA, BETA, GAMMA]);
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
     await user.click(selected('beta'));
     await user.click(selected('gamma'));
-    const trigger = bulk();
-    await user.click(trigger);
-    const dialog = screen.getByRole('dialog', { name: 'Review deletion of 3 resources' });
-    const items = within(within(dialog).getByRole('list', { name: 'Resources to delete' })).getAllByRole('listitem');
-    expect(items.map(item => within(item).getByText(/^(alpha|beta|gamma)$/).textContent)).toEqual(['alpha', 'beta', 'gamma']);
-    expect(execute).not.toHaveBeenCalled();
-    const confirm = inDialog().getByRole('button', { name: 'Continue to approval' });
-    await user.click(confirm);
-    expect(confirm).toHaveAttribute('aria-busy', 'true');
-    fireEvent.click(confirm);
-    fireEvent.click(inDialog().getByRole('button', { name: 'Close' }));
-    fireEvent(dialog, new Event('cancel', { cancelable: true }));
-    expect(dialog).toBeVisible();
-    expect(execute).toHaveBeenCalledTimes(1);
-    expect(execute).toHaveBeenCalledWith({ pluginID: 'acme', route: { connection: 'north' }, targets: [
-      expect.objectContaining({ reference: rowTarget('alpha', 'first-alpha').reference, expectedRevision: '7' }),
-      expect.objectContaining({ reference: rowTarget('beta', 'first-beta').reference, expectedRevision: '7' }),
-      expect.objectContaining({ reference: rowTarget('gamma', 'first-gamma').reference, expectedRevision: '7' }),
-    ] });
-
+    await user.click(bulk());
+    await user.click(bulk());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(submit).toHaveBeenCalledExactlyOnceWith('acme', {
+      route: { connection: 'north' },
+      targets: [ALPHA, BETA, GAMMA].map(row => ({
+        reference: rowTarget(row.name, row.incarnation).reference, expectedRevision: '7',
+      })),
+    }, expect.any(String));
+    expect(selected('alpha')).toBeChecked();
+    expect(selected('beta')).toBeChecked();
+    expect(selected('gamma')).toBeChecked();
+    const [first, second, third] = openedDelete().targets;
     await act(async () => {
-      release.resolve();
+      native.finish({
+        record,
+        outcomes: [
+          { target: first, status: 'accepted', reference: first.reference },
+          { target: second, status: 'uncertain', error: refused },
+          { target: third, status: 'skipped', error: { ...refused, notDispatched: true } },
+        ],
+      }); 
     });
-    const results = screen.getByRole('dialog', { name: 'Delete results', description: /1 of 3 deletion requests accepted on North lab/ });
-    const list = within(results).getByRole('list', { name: 'Resource deletion results' });
-    const [first, second, third] = within(list).getAllByRole('listitem');
-    expect(first).toHaveTextContent('alpha');
-    expect(first).toHaveTextContent('Requested');
-    expect(second).toHaveTextContent('beta');
-    expect(second).toHaveTextContent('Access denied');
-    expect(second).toHaveTextContent('Unverified');
-    expect(second).toHaveTextContent('Request ID: request-2');
-    expect(third).toHaveTextContent('gamma');
-    expect(third).toHaveTextContent('Not sent');
-    expect(third).toHaveTextContent('Access denied');
-    expect(third).toHaveTextContent('The operation is not permitted.');
-    const done = within(results).getByRole('button', { name: 'Done' });
-    expect(done).toHaveFocus();
-    expect(within(results).queryByRole('button', { name: 'Continue to approval' })).not.toBeInTheDocument();
-    await user.click(done);
-    expect(trigger).toHaveFocus();
+
+    expect(screen.getByText('Deletion outcome unverified')).toBeVisible();
+    expect(screen.getByText(/1 of 3 deletion requests accepted/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
     expect(selected('alpha')).not.toBeChecked();
     expect(selected('beta')).toBeChecked();
     expect(selected('gamma')).toBeChecked();
-    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(submit).toHaveBeenCalledOnce();
   });
 
-  it.each(['current', 'legacy'] as const)('disables %s selection after a list context request is accepted', async deletion => {
+  it.each([404, 409])('refreshes the live source and shows a safe request ID after native preflight %s', async status => {
+    const requestId = 'c1b0994d-91df-42f5-9474-08127bb86c99';
+    const detail = `The pinned observation is no longer current. ${'Read the latest revision before selecting this resource again. '.repeat(3)}`;
+    refuseNext(Object.assign(new Error(detail), refused, {
+      status, code: status === 404 ? 'NOT_FOUND' : 'CONFLICT', detail,
+      requestId: `\u001b[31m${requestId}\u202e`, notDispatched: true,
+    }));
+    const { user, refresh } = scenario();
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+
+    const notice = await screen.findByText(/^The pinned observation is no longer current\./);
+    expect(notice).toBeVisible();
+    expect(notice.textContent?.endsWith(`Request ID: ${requestId}`)).toBe(true);
+    expect(selected('alpha')).toBeChecked();
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it('does not refresh a departed page after a late native refusal', async () => {
+    const native = pendingDelete(true);
+    const { user, refresh, open } = scenario(route('widget', { name: 'alpha' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    open(route('gadgets'));
+    expect(await screen.findByRole('heading', { name: 'Gadgets' })).toBeVisible();
+
+    await act(async () => {
+      native.fail({ ...refused, code: 'NOT_FOUND', status: 404, notDispatched: true }); 
+    });
+    expect(refresh).not.toHaveBeenCalled();
+    expect(screen.queryByText('Couldn’t delete resources')).not.toBeInTheDocument();
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the selection and reports uncertainty when the native result is lost', async () => {
+    refuseNext(new Error('lost native reply'));
+    const { user, refresh } = scenario();
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+
+    expect(await screen.findByText('Deletion outcome unverified')).toBeVisible();
+    expect(selected('alpha')).toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it.each(['current', 'legacy'] as const)('blocks %s selection after an independent list request is accepted', async deletion => {
     const { user, deleteFromList } = scenario(route('widgets'), [ALPHA, BETA], { deletion });
-    execute.mockImplementationOnce(async ({ targets }) => targets.map(target => ({ target, status: 'accepted', reference: target.reference })));
     const checkbox = await screen.findByRole('checkbox', { name: 'Select alpha' });
     await user.click(checkbox);
-    expect(bulk()).not.toHaveAttribute('aria-disabled', 'true');
-
-    act(() => {
-      deleteFromList(rowTarget('alpha', 'first-alpha'));
-    });
-    await user.click(inDialog().getByRole('button', { name: 'Continue to approval' }));
+    await act(async () => deleteFromList(rowTarget('alpha', 'first-alpha')));
 
     expect(checkbox).toBeChecked();
-    expect(bulk()).toHaveAttribute('aria-disabled', 'true');
+    expect(bulk()).toHaveAccessibleDescription('Deletion has already been requested for a selected resource.');
+    await user.click(bulk());
+    expect(submit).toHaveBeenCalledOnce();
   });
 
   it.each([
     { name: 'current', config: {} },
     { name: 'legacy', config: { deletion: 'legacy' } },
     { name: 'throwing witness', config: { selectionIdentity: () => {
-      throw new Error('Identity unavailable');
+      throw new Error('Identity unavailable'); 
     } } },
     { name: 'address-only witness', config: { selectionIdentity: (row: Widget) => rowTarget(row.name, undefined).reference } },
     { name: 'malformed witness', config: { selectionIdentity: (row: Widget) => {
@@ -578,20 +618,18 @@ describe('confirmed resource deletion in the window', () => {
     } } },
   ] satisfies ReadonlyArray<{ name: string; config: ListOptions }>)('fences a reused row key ($name)', async ({ config }) => {
     const { user, rows } = scenario(route('widgets'), [ALPHA, BETA], config);
-    await screen.findByRole('checkbox', { name: 'Select alpha' });
-    await user.click(selected('alpha'));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
     await user.click(selected('beta'));
     act(() => {
-      rows.set([{ ...ALPHA, incarnation: 'replacement' }, BETA]);
+      rows.set([{ ...ALPHA, incarnation: 'replacement' }, BETA]); 
     });
     expect(bulk()).toHaveAccessibleDescription('Some selected rows are hidden, changed, or unavailable. Clear selection or select rows again.');
     await user.click(bulk());
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(execute).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
 
     await user.click(selected('alpha'));
     await user.click(bulk());
-    expect(screen.getByRole('dialog', { name: 'Review deletion of 2 resources' })).toBeVisible();
+    expect(openedDelete().targets.map(target => target.reference.incarnation)).toEqual(['replacement', 'first-beta']);
   });
 
   it('does not use an opaque witness as a receipt key', async () => {
@@ -599,18 +637,17 @@ describe('confirmed resource deletion in the window', () => {
     const { user, deleteFromList } = scenario(route('widgets'), [ALPHA, BETA], {
       selectionIdentity: () => deleteIdentity(unrelated.reference),
     });
-    execute.mockImplementationOnce(async ({ targets }) => targets.map(target => ({ target, status: 'accepted', reference: target.reference })));
     await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
-    act(() => {
-      deleteFromList(unrelated);
-    });
-    await user.click(inDialog().getByRole('button', { name: 'Continue to approval' }));
-
+    await act(async () => deleteFromList(unrelated));
     await user.click(bulk());
-    expect(inDialog().getByText('alpha')).toBeVisible();
+
+    expect(submit).toHaveBeenLastCalledWith('acme', {
+      route: { connection: 'north' }, targets: [{ reference: rowTarget(ALPHA.name, ALPHA.incarnation).reference, expectedRevision: '7' }],
+    }, expect.any(String));
+    expect(selected('alpha')).not.toBeChecked();
   });
 
-  it.each(['current', 'legacy'] as const)('refuses %s Delete when a retained display object retargets', async deletion => {
+  it.each(['current', 'legacy'] as const)('refuses %s delete when a retained display object retargets', async deletion => {
     let incarnation = ALPHA.incarnation;
     const { user } = scenario(route('widgets'), [ALPHA, BETA], {
       deletion,
@@ -620,11 +657,10 @@ describe('confirmed resource deletion in the window', () => {
     await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
     incarnation = 'replacement';
     await user.click(bulk());
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(execute).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
   });
 
-  it.each(['bulk action', 'row menu'] as const)('rejects a target that conflicts with the displayed v2 witness in the %s', async entry => {
+  it.each(['bulk action', 'row menu'] as const)('rejects a target that conflicts with the displayed witness in the %s', async entry => {
     installPopover();
     const { user } = scenario(route('widgets'), [ALPHA, BETA], {
       resolveDelete: row => rowTarget(row.name, 'replacement'),
@@ -635,58 +671,22 @@ describe('confirmed resource deletion in the window', () => {
       await user.click(bulk());
       expect(screen.getByText('Couldn’t delete resources')).toBeVisible();
     } else {
-      const row = await screen.findByRole('row', { name: /alpha/ });
-      fireEvent.contextMenu(row, { button: 2, clientX: 40, clientY: 60 });
+      fireEvent.contextMenu(await screen.findByRole('row', { name: /alpha/ }), { button: 2, clientX: 40, clientY: 60 });
       expect(screen.getByRole('menuitem', { name: 'Delete' })).toHaveAttribute('aria-disabled', 'true');
     }
 
-    expect(screen.queryByRole('dialog', { name: /^Delete / })).not.toBeInTheDocument();
-    expect(execute).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
   });
 
-  it.each(['bulk action', 'row menu'] as const)('rechecks the displayed identity before an address-only confirmation from the %s', async entry => {
+  it('explains why an unversioned target cannot be deleted from its row menu', async () => {
     installPopover();
-    const { user, rows } = scenario(route('widgets'), [ALPHA, BETA], {
-      selectionIdentity: row => (row as Row).incarnation ?? row.key,
-      resolveDelete: row => ({ ...rowTarget(row.name, undefined), expectedRevision: undefined }),
-    });
-    if (entry === 'bulk action') {
-      await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
-      await user.click(bulk());
-    } else {
-      const row = await screen.findByRole('row', { name: /alpha/ });
-      fireEvent.contextMenu(row, { button: 2, clientX: 40, clientY: 60 });
-      await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
-    }
-
-    const dialog = screen.getByRole('dialog', { name: 'Review deletion of Widget' });
-    const confirm = within(dialog).getByRole('button', { name: 'Continue to approval' });
-    act(() => {
-      rows.set([{ ...ALPHA, incarnation: 'replacement' }, BETA]);
-    });
-    await user.click(confirm);
-    expect(screen.getByText('Couldn’t delete resources')).toBeVisible();
-    expect(dialog).not.toBeInTheDocument();
-    expect(execute).not.toHaveBeenCalled();
-  });
-
-  it('verifies an unkeyed request at the source tail again before confirming', async () => {
-    const resolveDelete = vi.fn((row: Row) => rowTarget(row.name, row.incarnation, row.revision));
-    const { user, rows, deleteFromList } = scenario(route('widgets'), [ALPHA, BETA, GAMMA], { resolveDelete });
-    await screen.findByRole('heading', { name: 'Widgets' });
-    expect(resolveDelete).not.toHaveBeenCalled();
-    act(() => {
-      deleteFromList(rowTarget(GAMMA.name, GAMMA.incarnation));
-    });
-
-    const confirm = inDialog().getByRole('button', { name: 'Continue to approval' });
-    act(() => {
-      rows.set([ALPHA, BETA, { ...GAMMA, revision: '8' }]);
-    });
-    await user.click(confirm);
-    expect(resolveDelete.mock.calls.map(([row]) => row.name)).toEqual(['alpha', 'beta', 'gamma', 'alpha', 'beta', 'gamma']);
-    expect(screen.getByText('Couldn’t delete resources')).toBeVisible();
-    expect(execute).not.toHaveBeenCalled();
+    const { user } = scenario(route('widgets'), [{ ...ALPHA, revision: '' }, BETA]);
+    fireEvent.contextMenu(await screen.findByRole('row', { name: /alpha/ }), { button: 2, clientX: 40, clientY: 60 });
+    const remove = screen.getByRole('menuitem', { name: 'Delete' });
+    expect(remove).toHaveAttribute('aria-disabled', 'true');
+    expect(remove.getAttribute('aria-description')).toContain('Refresh the resource to verify its identity and revision');
+    await user.click(remove);
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -694,63 +694,101 @@ describe('confirmed resource deletion in the window', () => {
     ['became unavailable', [{ ...ALPHA, unavailable: true }, BETA]],
     ['changed incarnation', [{ ...ALPHA, incarnation: 'replacement' }, BETA]],
     ['changed revision', [{ ...ALPHA, revision: '8' }, BETA]],
-  ] as const)('refuses the whole confirmation when a selected resource %s', async (_, latest) => {
+  ] as const)('cancels native approval when a selected resource %s', async (_, latest) => {
+    const native = pendingDelete();
     const { user, rows } = scenario();
     await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
     await user.click(selected('beta'));
     await user.click(bulk());
-    const confirm = inDialog().getByRole('button', { name: 'Continue to approval' });
-
-    act(() => {
-      rows.set(latest);
+    await act(async () => {
+      rows.set(latest); 
     });
-    await user.click(confirm);
+
+    expectCooperativeWithdrawal(native.cancel);
+    expect(selected('beta')).toBeChecked();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByText('Couldn’t delete resources')).toBeVisible();
-    expect(execute).not.toHaveBeenCalled();
+    expect(submit).toHaveBeenCalledOnce();
   });
 
-  it('can confirm the same selected target after an unrelated row updates', async () => {
-    const { user, rows } = scenario();
-    execute.mockImplementationOnce(async ({ targets }) => targets.map(target => ({ target, status: 'accepted', reference: target.reference })));
+  it('cancels a native approval when a selected row is removed from the batch', async () => {
+    const native = pendingDelete();
+    const { user } = scenario();
     await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(selected('beta'));
     await user.click(bulk());
-    const confirm = inDialog().getByRole('button', { name: 'Continue to approval' });
+    await user.click(selected('beta'));
 
-    act(() => {
-      rows.set([ALPHA, { ...BETA, revision: '8' }]);
-    });
-    await user.click(confirm);
-    expect(execute).toHaveBeenCalledExactlyOnceWith({ pluginID: 'acme', route: { connection: 'north' }, targets: [
-      expect.objectContaining({ reference: rowTarget('alpha', 'first-alpha').reference, expectedRevision: '7' }),
-    ] });
+    expectCooperativeWithdrawal(native.cancel);
+    expect(selected('alpha')).toBeChecked();
+    expect(selected('beta')).not.toBeChecked();
+    expect(submit).toHaveBeenCalledOnce();
   });
 
-  it('retains an explicit identity across row updates and asks with the latest revision', async () => {
+  it('keeps committed result observation when a delete watch removes the first selected row', async () => {
+    const native = pendingDelete(true);
     const { user, rows } = scenario();
-    execute.mockImplementationOnce(async ({ targets }) => targets.map(target => ({ target, status: 'accepted', reference: target.reference })));
     await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
-    act(() => {
-      rows.set([{ ...ALPHA, revision: '8' }, BETA]);
+    await user.click(selected('beta'));
+    await user.click(bulk());
+    await act(async () => {
+      rows.set([BETA]); 
+    });
+    expectCooperativeWithdrawal(native.cancel);
+
+    await act(async () => {
+      native.finish(accepted(openedDelete())); 
+    });
+    expect(selected('beta')).not.toBeChecked();
+    expect(screen.queryByText('Deletion outcome unverified')).not.toBeInTheDocument();
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it('does not cancel approval for an unchanged target when an unrelated row updates', async () => {
+    const native = pendingDelete();
+    const { user, rows } = scenario();
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await act(async () => {
+      rows.set([{ ...ALPHA, revision: '8' }, BETA]); 
     });
     await user.click(bulk());
-    await user.click(inDialog().getByRole('button', { name: 'Continue to approval' }));
-    expect(execute).toHaveBeenCalledExactlyOnceWith({ pluginID: 'acme', route: { connection: 'north' }, targets: [
-      expect.objectContaining({ reference: rowTarget('alpha', 'first-alpha').reference, expectedRevision: '8' }),
-    ] });
+    expect(openedDelete().targets[0].expectedRevision).toBe('8');
+
+    await act(async () => {
+      rows.set([{ ...ALPHA, revision: '8' }, { ...BETA, revision: '9' }]); 
+    });
+    expect(withdraw).not.toHaveBeenCalled();
+    await act(async () => {
+      native.finish(accepted(openedDelete())); 
+    });
+    expect(selected('alpha')).not.toBeChecked();
   });
 
   it.each([
-    ['presence', 'selection'],
-    ['hidden', 'selection'],
-    ['hidden', 'page request'],
-  ] as const)('refuses confirmation after value policy changes to %s without new rows (%s)', async (revoked, origin) => {
-    installPopover();
-    let mode: 'values' | typeof revoked = 'values';
-    const { user, deleteFromList } = scenario(route('widgets'), [ALPHA, BETA], {
-      filters: { useFiltering: () => READABLE_FILTERING, keyMode: () => mode },
+    ['read access is denied', DENIED_FILTERING],
+    ['the readable scope changes', { ...READABLE_FILTERING, contextKey: 'widgets/elsewhere' }],
+  ] as const)('cancels native approval when %s', async (_, next) => {
+    const native = pendingDelete();
+    const filtering = resourceState<ListFilterSource<Widget>['filtering']>(READABLE_FILTERING);
+    const { user } = scenario(route('widgets'), [ALPHA, BETA], { filters: { useFiltering: filtering.useValue } });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(bulk());
+
+    await act(async () => {
+      filtering.set(next); 
     });
-    await user.click(await screen.findByRole('button', { name: 'Add filter' }));
+    expectCooperativeWithdrawal(native.cancel);
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it('cancels a filtered page request when its applied filter excludes the target', async () => {
+    installPopover();
+    const native = pendingDelete();
+    const { user, deleteFromList } = scenario(route('widgets'), [ALPHA, BETA], {
+      filters: { useFiltering: () => READABLE_FILTERING },
+    });
+    await screen.findByRole('checkbox', { name: 'Select beta' });
+    await act(async () => deleteFromList(rowTarget(BETA.name, BETA.incarnation)));
+    await user.click(screen.getByRole('button', { name: 'Add filter' }));
     const panel = within(screen.getByRole('dialog', { name: 'Filter fields' }));
     await user.click(panel.getByRole('button', { name: 'Labels' }));
     await user.click(await within(panel.getByRole('group', { name: 'Labels keys' })).findByRole('button', { name: 'track' }));
@@ -758,74 +796,10 @@ describe('confirmed resource deletion in the window', () => {
     await user.click(editor.getByRole('button', { name: 'Any of' }));
     await user.click(await editor.findByRole('checkbox', { name: 'stable' }));
     await user.click(panel.getByRole('button', { name: 'Close filter fields' }));
+
     expect(screen.queryByRole('checkbox', { name: 'Select beta' })).toBeNull();
-
-    if (origin === 'selection') {
-      await user.click(selected('alpha'));
-      await user.click(bulk());
-    } else {
-      act(() => deleteFromList(rowTarget(ALPHA.name, ALPHA.incarnation)));
-    }
-
-    const confirm = within(screen.getByRole('dialog', { name: 'Review deletion of Widget' })).getByRole('button', { name: 'Continue to approval' });
-    mode = revoked;
-    fireEvent.click(confirm);
-
-    expect(execute).not.toHaveBeenCalled();
-    expect(screen.queryByRole('dialog', { name: 'Review deletion of Widget' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Remove unavailable key from Labels' })).toBeVisible();
-  });
-
-  it.each([
-    ['read access is denied', DENIED_FILTERING],
-    ['the readable scope changes', { ...READABLE_FILTERING, contextKey: 'widgets/elsewhere' }],
-  ] as const)('withdraws an open question immediately when %s', async (_, next) => {
-    const filtering = resourceState<ListFilterSource<Widget>['filtering']>(READABLE_FILTERING);
-    const { user } = scenario(route('widgets'), [ALPHA, BETA], { filters: { useFiltering: filtering.useValue } });
-    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
-    await user.click(bulk());
-    expect(within(screen.getByRole('dialog', { name: 'Review deletion of Widget' })).getByText('Bay 2')).toBeVisible();
-
-    act(() => {
-      filtering.set(next);
-    });
-
-    expect(screen.queryByRole('dialog', { name: 'Review deletion of Widget' })).toBeNull();
-    expect(execute).not.toHaveBeenCalled();
-  });
-
-  it('hides a submitted prompt on denial without starting another request or restoring the withdrawn result', async () => {
-    const filtering = resourceState<ListFilterSource<Widget>['filtering']>(READABLE_FILTERING);
-    const { user } = scenario(route('widgets'), [ALPHA, BETA], { filters: { useFiltering: filtering.useValue } });
-    const release = Promise.withResolvers<void>();
-    execute.mockImplementationOnce(async ({ targets }) => {
-      await release.promise;
-      return targets.map(target => ({ target, status: 'failed', error: {
-        type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, code: 'FORBIDDEN', detail: 'Permission was withdrawn.',
-      } }));
-    });
-    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
-    await user.click(bulk());
-    await user.click(inDialog().getByRole('button', { name: 'Continue to approval' }));
-    expect(execute).toHaveBeenCalledOnce();
-
-    act(() => {
-      filtering.set(DENIED_FILTERING);
-    });
-    expect(screen.queryByRole('dialog')).toBeNull();
-    act(() => {
-      filtering.set(READABLE_FILTERING);
-    });
-    await user.click(selected('beta'));
-    expect(bulk()).not.toHaveAttribute('aria-disabled', 'true');
-    await user.click(bulk());
-    expect(screen.queryByRole('dialog')).toBeNull();
-
-    await act(async () => {
-      release.resolve();
-    });
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(execute).toHaveBeenCalledOnce();
+    expectCooperativeWithdrawal(native.cancel);
+    expect(submit).toHaveBeenCalledOnce();
   });
 
   it.each(['current', 'legacy'] as const)('bounds %s header selection before resolving delete targets', async deletion => {
@@ -837,57 +811,50 @@ describe('confirmed resource deletion in the window', () => {
     expect(bulk()).toHaveAccessibleDescription('Select at most 50 resources to delete.');
 
     await user.click(selected('item-0'));
-    expect(resolveDelete).not.toHaveBeenCalled();
     if (deletion === 'legacy') {
       expect(bulk()).toHaveAccessibleDescription('Select the rows again to verify their delete targets.');
       await user.click(screen.getByRole('button', { name: 'Clear selection' }));
       await user.click(selected('item-50'));
       expect(resolveDelete).toHaveBeenCalledExactlyOnceWith(rows[50]);
-      await user.click(bulk());
-      expect(inDialog().getByText('item-50')).toBeVisible();
-    } else {
-      await user.click(bulk());
-      expect(screen.getByRole('dialog', { name: 'Review deletion of 50 resources' })).toBeVisible();
-      expect(resolveDelete.mock.calls.length).toBeLessThanOrEqual(100);
     }
 
-    expect(execute).not.toHaveBeenCalled();
+    await user.click(bulk());
+    expect(openedDelete().targets).toHaveLength(deletion === 'legacy' ? 1 : 50);
+    expect(openedDelete().targets.at(-1)?.reference.address.id).toBe('item-50');
   });
 
-  it('refuses deletion on a ready detail that does not supply a resource reference', async () => {
+  it.each([
+    { ...ALPHA, unavailable: true },
+    { ...ALPHA, incarnation: undefined },
+    { ...ALPHA, revision: '' },
+  ])('refuses a detail delete with missing exact evidence (%j)', async row => {
     const { user, detail } = scenario(route('widget', { name: 'alpha' }));
     act(() => {
-      detail.set({ ...ALPHA, unavailable: true });
+      detail.set(row); 
     });
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
-
     expect(screen.getByText('Couldn’t delete resources')).toBeVisible();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(execute).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it('keeps the detail open after acceptance and offers return only after the source reports absence', async () => {
     const { user, detail } = scenario(route('widget', { name: 'alpha' }));
-    execute.mockImplementationOnce(async ({ targets }) => targets.map(target => ({ target, status: 'accepted', reference: target.reference })));
-    const trigger = await screen.findByRole('button', { name: 'Delete' });
-    await user.click(trigger);
-    await user.click(inDialog().getByRole('button', { name: 'Continue to approval' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByText('Observed first-alpha')).toBeVisible();
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
     const main = within(screen.getByRole('main'));
     expect(main.getByText('Deletion requested')).toBeVisible();
+    expect(main.getByText('Observed first-alpha')).toBeVisible();
     expect(main.getByText('Needs repair')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Return to Widgets' })).not.toBeInTheDocument();
 
     act(() => {
-      detail.set({ ...ALPHA, terminating: true });
+      detail.set({ ...ALPHA, terminating: true }); 
     });
     expect(main.getByText('Resource is terminating')).toBeVisible();
     expect(main.getByText('Needs repair')).toBeVisible();
     expect(main.queryByText('Deletion requested')).not.toBeInTheDocument();
 
     act(() => {
-      detail.set(undefined);
+      detail.set(undefined); 
     });
     expect(screen.getByText('Resource no longer exists')).toBeVisible();
     expect(screen.getByRole('heading', { name: 'alpha' })).toBeVisible();
@@ -895,67 +862,79 @@ describe('confirmed resource deletion in the window', () => {
     expect(screen.getByRole('heading', { name: 'Widgets' })).toBeVisible();
   });
 
-  it('recognizes both the provisional and returned identities without blocking a replacement on the same detail route', async () => {
+  it('does not apply an acceptance receipt to a replacement on the same detail route', async () => {
     const { user, detail } = scenario(route('widget', { name: 'alpha' }));
-    act(() => {
-      detail.set({ ...ALPHA, incarnation: undefined });
-    });
-    execute.mockImplementationOnce(async ({ targets }) => targets.map(target => ({
-      target, status: 'accepted', reference: { ...target.reference, incarnation: 'first-alpha' },
-    })));
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
-    await user.click(inDialog().getByRole('button', { name: 'Continue to approval' }));
     const main = within(screen.getByRole('main'));
     expect(main.getByText('Deletion requested')).toBeVisible();
     await user.click(main.getByRole('button', { name: 'Delete' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(submit).toHaveBeenCalledOnce();
 
     act(() => {
-      detail.set(ALPHA);
+      detail.set({ ...ALPHA, incarnation: 'replacement' }); 
     });
-    expect(main.getByText('Deletion requested')).toBeVisible();
-    await user.click(main.getByRole('button', { name: 'Delete' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-
-    act(() => {
-      detail.set({ ...ALPHA, incarnation: 'replacement' });
-    });
-
-    expect(main.getByText('Observed replacement')).toBeVisible();
     expect(main.queryByText('Deletion requested')).not.toBeInTheDocument();
     await user.click(main.getByRole('button', { name: 'Delete' }));
-    expect(screen.getByRole('dialog', { name: 'Review deletion of Widget' })).toBeVisible();
-    expect(execute).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenLastCalledWith('acme', {
+      route: { connection: 'north' }, targets: [{ reference: rowTarget('alpha', 'replacement').reference, expectedRevision: '7' }],
+    }, expect.any(String));
   });
 
-  it('does not redirect another page when an earlier tab’s deletion finishes', async () => {
-    const { user, open } = scenario(route('widget', { name: 'alpha' }));
-    const release = Promise.withResolvers<void>();
-    execute.mockImplementationOnce(async ({ targets }) => {
-      await release.promise;
-      return targets.map(target => ({ target, status: 'accepted', reference: target.reference }));
-    });
+  it('receives a committed receipt after the owning tab leaves without redirecting the new page', async () => {
+    const native = pendingDelete(true);
+    const detailRoute = route('widget', { name: 'alpha' });
+    const { user, open } = scenario(detailRoute);
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
-    await user.click(inDialog().getByRole('button', { name: 'Continue to approval' }));
-    open(route('gadgets'));
-    const heading = await screen.findByRole('heading', { name: 'Gadgets' });
-
-    await act(async () => {
-      release.resolve();
-    });
-    expect(heading).toBeVisible();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Return to Widgets' })).not.toBeInTheDocument();
-  });
-
-  it('withdraws an unconfirmed question when its tab leaves the screen', async () => {
-    const { user, open } = scenario(route('widget', { name: 'alpha' }));
-    await user.click(await screen.findByRole('button', { name: 'Delete' }));
-    const confirm = inDialog().getByRole('button', { name: 'Continue to approval' });
     open(route('gadgets'));
     expect(await screen.findByRole('heading', { name: 'Gadgets' })).toBeVisible();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    fireEvent.click(confirm);
-    expect(execute).not.toHaveBeenCalled();
+    expectCooperativeWithdrawal(native.cancel);
+    await act(async () => {
+      native.finish(accepted(openedDelete())); 
+    });
+
+    expect(screen.getByRole('heading', { name: 'Gadgets' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Return to Widgets' })).not.toBeInTheDocument();
+    open(detailRoute);
+    expect(await within(screen.getByRole('main')).findByText('Deletion requested')).toBeVisible();
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it.each(['refresh', 'revision change'] as const)('withdraws detail approval after %s', async invalidation => {
+    const native = pendingDelete();
+    const { user, detail, refreshing } = scenario(route('widget', { name: 'alpha' }));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+
+    await act(async () => {
+      if (invalidation === 'refresh') {
+        refreshing.set(true);
+      } else {
+        detail.set({ ...ALPHA, revision: '8' });
+      }
+    });
+    expectCooperativeWithdrawal(native.cancel);
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it.each(['navigation', 'reload', 'unmount'] as const)('withdraws native approval on %s', async departure => {
+    const native = pendingDelete();
+    const { user, open, reload, unmount } = scenario(route('widget', { name: 'alpha' }), undefined, { captureTabs: true });
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+
+    await act(async () => {
+      if (departure === 'navigation') {
+        open(route('gadgets'));
+      } else if (departure === 'reload') {
+        reload();
+      } else {
+        unmount();
+      }
+    });
+    expectCooperativeWithdrawal(native.cancel);
+    if (departure === 'navigation') {
+      expect(await screen.findByRole('heading', { name: 'Gadgets' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Return to Widgets' })).not.toBeInTheDocument();
+    }
+
+    expect(submit).toHaveBeenCalledOnce();
   });
 });

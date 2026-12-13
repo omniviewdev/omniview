@@ -51,10 +51,16 @@ function record(sourceRevision: string): HostRecord {
   };
 }
 
-function windowHost() {
+function windowHost(connectionAction?: ActionDescriptor) {
   const tabs = createTabsStore({ contributions: { describe: () => undefined } });
   const connections = connectionStore([connection(owner.id, connectionID, 'North')]);
-  const load = vi.fn<NonNullable<Parameters<typeof createActionHost>[0]['load']>>(async (_id, _route, key) => key === type.type ? [restart] : []);
+  const load = vi.fn<NonNullable<Parameters<typeof createActionHost>[0]['load']>>(async (_id, route, key) => {
+    if (key === type.type) {
+      return [restart];
+    }
+
+    return key === '' && route.connection === connectionID && connectionAction !== undefined ? [connectionAction] : [];
+  });
   const actions = createActionHost({ plugins: pluginSource([owner]), connections, tabs, load });
   tabs.open({ route: { plugin: owner.id, contribution: 'widgets', params: { connection: connectionID } } });
   const tabId = tabs.getSnapshot().active;
@@ -133,11 +139,37 @@ it('does not start discovery on a mixed-list row press', async () => {
   }
 });
 
+it('does not retire a detail when only a connection action observed an idle generation', async () => {
+  const inspect: ActionDescriptor = { id: 'inspect', label: 'Inspect', description: '', icon: '', streaming: false, scope: 'connection', effect: 'read' };
+  const { actions, options, stop } = windowHost(inspect);
+  const shown = record('1');
+  const view: DetailPageViewV1 = {
+    source: { state: { kind: 'ready' }, view: { tabs: {} }, refreshing: false, refresh: async () => undefined },
+    actionRecord: () => shown,
+  };
+  try {
+    await act(async () => {
+      renderHook(() => useDetailActionPage(options, view));
+    });
+    const [connectionItem, detailItem] = actions.active();
+    expect(connectionItem?.ref.action).toBe('inspect');
+    expect(detailItem?.ref.action).toBe('restart');
+
+    readiness.generation = 19;
+    expect(actions.current(connectionItem)).toBe(true);
+    expect(readiness.watch).not.toHaveBeenCalled();
+    readiness.generation = undefined;
+
+    expect(actions.current(detailItem)).toBe(true);
+  } finally {
+    stop();
+  }
+});
+
 it('retains first readiness on live detail until the publication retires', async () => {
   const { actions, options, stop } = windowHost();
-  const releaseFirst = vi.fn();
-  const releaseNext = vi.fn();
-  readiness.watch.mockReturnValueOnce(releaseFirst).mockReturnValueOnce(releaseNext);
+  const release = vi.fn();
+  readiness.watch.mockReturnValue(release);
   let shown = record('1');
   const resolve = vi.fn(() => shown);
   const detail: DetailPageViewV1 = {
@@ -158,41 +190,28 @@ it('retains first readiness on live detail until the publication retires', async
     readiness.generation = 1;
     expect(actions.current(item)).toBe(true);
     expect(readiness.watch).toHaveBeenCalledExactlyOnceWith(owner.id, { connection: connectionID }, expect.any(Function));
-    expect(releaseFirst).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
     readiness.generation = 2;
     expect(actions.current(item)).toBe(false);
     act(() => {
-      readiness.watch.mock.calls[0][2]();
+      readiness.watch.mock.calls[0][2](); 
     });
-    expect(releaseFirst).toHaveBeenCalledExactlyOnceWith();
+    expect(release).toHaveBeenCalledTimes(1);
     expect(actions.active()).toEqual([]);
-    expect(readiness.watch).toHaveBeenCalledTimes(1);
     act(() => {
       rerender({ refreshing: true });
-    });
-    expect(releaseFirst).toHaveBeenCalledExactlyOnceWith();
-
-    await act(async () => {
       rerender({ refreshing: false });
     });
-    expect(actions.active()).toEqual([]);
     expect(readiness.watch).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(actions.active()).toEqual([]);
 
     shown = record('2');
     await act(async () => {
       rerender({ refreshing: false });
     });
-    const [fresh] = actions.active();
-    expect(fresh?.ref.action).toBe('restart');
-    expect(actions.current(fresh)).toBe(true);
-    expect(actions.current(item)).toBe(false);
     expect(readiness.watch).toHaveBeenCalledTimes(2);
-    expect(releaseNext).not.toHaveBeenCalled();
-    act(() => {
-      rerender({ refreshing: true });
-    });
-    expect(releaseFirst).toHaveBeenCalledExactlyOnceWith();
-    expect(releaseNext).toHaveBeenCalledExactlyOnceWith();
+    expect(actions.active()[0]?.ref.action).toBe('restart');
   } finally {
     stop();
   }

@@ -1,7 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { connectionReadinessStore, requireConnectionReady } from '../../connection/connectionReadiness';
+import { CancellablePromise } from '@wailsio/runtime';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DeleteBatchResult, DeleteBatchTarget } from '../../action/hostTypes';
+import { resetConnectionReadinessForTests } from '../../connection/connectionReadiness';
 import { ErrorTypes } from '../../errors/types';
-import { executeResourceDelete, MAX_RESOURCE_DELETE_TARGETS, type ResourceDeleteTarget } from './delete';
+import { executeResourceDelete, MAX_RESOURCE_DELETE_TARGETS } from './delete';
 
 const transport = vi.hoisted(() => ({
   call: vi.fn(),
@@ -9,9 +11,9 @@ const transport = vi.hoisted(() => ({
   start: vi.fn(),
   listeners: new Map<string, (event: { data: unknown }) => void>(),
 }));
-vi.mock('@wailsio/runtime', () => ({
+vi.mock('@wailsio/runtime', async original => ({
+  ...await original<object>(),
   Call: { ByName: transport.call },
-  Create: { Any: (value: unknown) => value, Array: (fn: unknown) => fn, Nullable: (fn: unknown) => fn, Map: (_key: unknown, fn: unknown) => fn },
   Events: {
     On: (name: string, listener: (event: { data: unknown }) => void) => {
       transport.listeners.set(name, listener);
@@ -26,12 +28,19 @@ vi.mock('../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resou
 
 const pluginID = 'inventory/plugin';
 const route = { connection: 'east/β' };
-const service = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper';
+const run = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service.Run';
+const fresh = () => true;
+const record: DeleteBatchResult['record'] = {
+  id: 'native-delete-1', revision: 8, kind: 'task', severity: 'warning', source: { pluginID, connectionID: route.connection },
+  createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', presentation: { title: 'Delete resources' },
+  visibility: { collapsed: false, toastDismissed: false, read: false },
+};
+
 function emitConnectionStatus(status: string) {
   transport.listeners.get('connection/status')?.({ data: { pluginID, connectionID: route.connection, status } });
 }
 
-function target(scope: string, revision?: string): ResourceDeleteTarget {
+function target(scope: string, expectedRevision = 'native:92'): DeleteBatchTarget {
   return {
     reference: {
       address: {
@@ -40,13 +49,8 @@ function target(scope: string, revision?: string): ResourceDeleteTarget {
       },
       incarnation: `current/uid/${scope}`,
     },
-    ...(revision === undefined ? {} : { expectedRevision: revision }),
+    expectedRevision,
   };
-}
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((complete) => { resolve = complete; });
-  return { promise, resolve };
 }
 
 beforeEach(() => {
@@ -54,165 +58,199 @@ beforeEach(() => {
   transport.check.mockReset().mockResolvedValue({ status: 'CONNECTED' });
   transport.start.mockReset();
 });
+afterEach(() => {
+  resetConnectionReadinessForTests();
+  vi.useRealTimers();
+});
 
 describe('executeResourceDelete', () => {
-  it('retains acknowledged identity and structured errors without dropping other accepted requests', async () => {
-    const observed = target('one', '9007199254740993');
-    const selected = { ...observed, reference: { address: observed.reference.address } };
-    const targets = [selected, target('two'), target('three'), target('four')];
+  it('mints the deletion token after readiness and sends one batch with exact revisions', async () => {
+    vi.useFakeTimers();
+    const checked = Promise.withResolvers<{ status: string }>();
+    transport.check.mockReturnValueOnce(checked.promise);
+    const targets = [target('one', '9007199254740993'), target('two'), target('three')];
     const denied = {
       type: ErrorTypes.RESOURCE_FORBIDDEN, title: 'Access denied', status: 403,
       code: 'FORBIDDEN', detail: 'The operation is not permitted.', recovery: 'none', requestId: 'delete-refusal-123',
+    } as const;
+    const reference = { ...targets[0].reference, address: { ...targets[0].reference.address, scope: [...targets[0].reference.address.scope].reverse() } };
+    const result: DeleteBatchResult = {
+      record,
+      outcomes: [
+        { target: targets[0], status: 'accepted', reference },
+        { target: targets[1], status: 'uncertain', error: denied },
+        { target: targets[2], status: 'skipped', error: { ...denied, notDispatched: true } },
+      ],
     };
-    const unsupported = {
-      type: ErrorTypes.NOT_IMPLEMENTED, title: 'Unsupported operation', status: 501,
-      code: 'UNSUPPORTED', detail: 'Operation is not declared for this type and scope.', recovery: 'refreshContract',
-    };
-    transport.call.mockResolvedValueOnce({ reference: observed.reference })
-      .mockRejectedValueOnce(new Error(JSON.stringify(denied)))
-      .mockRejectedValueOnce(new Error(JSON.stringify(unsupported)))
-      .mockResolvedValueOnce({ reference: targets[3].reference });
+    transport.call.mockReturnValueOnce(CancellablePromise.resolve({ delete: result }));
 
-    expect(await executeResourceDelete({ pluginID, route, targets })).toEqual([
-      { target: targets[0], status: 'accepted', reference: observed.reference },
-      { target: targets[1], status: 'uncertain', error: denied },
-      { target: targets[2], status: 'uncertain', error: unsupported },
-      { target: targets[3], status: 'accepted', reference: targets[3].reference },
-    ]);
-    expect(transport.call.mock.calls.map(([name, plugin, payload]) => [name, plugin, JSON.parse(payload)])).toEqual(
-      targets.map((selected) => [`${service}.Mutate`, pluginID, {
-        route, ...selected, operation: 'delete', input: { kind: 'null' },
-      }]),
-    );
+    const execution = executeResourceDelete({ pluginID, route, targets, current: fresh });
+    const readyAt = Date.now() + 31_000;
+    vi.setSystemTime(readyAt);
+    checked.resolve({ status: 'CONNECTED' });
+
+    expect(await execution).toEqual(result);
+    expect(transport.call).toHaveBeenCalledTimes(1);
+    const [method, plugin, lane, encoded] = transport.call.mock.calls[0];
+    const token = new RegExp(`^${readyAt}\\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`);
+    expect([method, plugin, lane, JSON.parse(encoded)]).toEqual([run, pluginID, 'delete', {
+      route, targets, token: expect.stringMatching(token),
+    }]);
   });
 
-  it('reports a host refusal as unsent without mistaking a provider refusal for it', async () => {
-    const targets = [target('not approved'), target('provider refusal')];
+  it.each([true, false])('preserves a native refusal and its dispatch knowledge (%s) without replay', async notDispatched => {
     const denied = {
-      type: ErrorTypes.RESOURCE_FORBIDDEN, title: 'Access denied', status: 403,
-      code: 'FORBIDDEN', detail: 'The operation is not permitted.', recovery: 'none',
-      notDispatched: true,
+      type: ErrorTypes.RESOURCE_FORBIDDEN, title: 'Access denied', status: 403, code: 'FORBIDDEN',
+      detail: 'The operation is not permitted.', requestId: 'delete-refusal-123',
+      ...(notDispatched ? { notDispatched: true } : {}),
     };
-    transport.call.mockRejectedValueOnce(new Error(JSON.stringify(denied)))
-      .mockRejectedValueOnce(new Error(JSON.stringify({
-        code: 'FORBIDDEN', title: 'Provider refusal', message: 'The provider denied the request.', notDispatched: true,
-      })));
+    transport.call.mockImplementationOnce(() => CancellablePromise.reject(new Error(JSON.stringify(denied))));
 
-    expect(await executeResourceDelete({ pluginID, route, targets })).toEqual([
-      { target: targets[0], status: 'failed', error: denied },
-      { target: targets[1], status: 'uncertain', error: expect.objectContaining({ code: 'FORBIDDEN' }) },
-    ]);
-    expect(transport.call).toHaveBeenCalledTimes(2);
+    const error = await executeResourceDelete({ pluginID, route, targets: [target('one')], current: fresh }).catch((cause: unknown) => cause);
+    expect(error).toMatchObject(denied);
+    if (!notDispatched) expect(error).not.toHaveProperty('notDispatched');
+    expect(transport.call).toHaveBeenCalledOnce();
   });
 
-  it.each(['TIMEOUT', 'CANCELLED', 'RESET_REQUIRED', 'INVALID_REQUEST', 'NOT_FOUND', 'transport'])('reports %s after dispatch as uncertain without replay', async (code) => {
-    const targets = [target('unknown'), target('next')];
-    const cause = code === 'transport'
-      ? new Error('lost reply with private diagnostic')
-      : new Error(JSON.stringify({ code, title: 'Mutation failed', message: 'Mutation result could not be confirmed.' }));
-    transport.call.mockRejectedValueOnce(cause).mockResolvedValueOnce({ reference: targets[1].reference });
-
-    const outcomes = await executeResourceDelete({ pluginID, route, targets });
-    expect(outcomes).toEqual([
-      { target: targets[0], status: 'uncertain', error: expect.objectContaining(
-        code === 'transport' ? { type: ErrorTypes.INTERNAL, detail: 'The operation could not be completed.' } : { code },
-      ) },
-      { target: targets[1], status: 'accepted', reference: targets[1].reference },
-    ]);
-    expect(transport.call.mock.calls.map(([, , payload]) => JSON.parse(payload).reference)).toEqual(
-      targets.map((selected) => selected.reference),
-    );
-  });
-
-  it('preserves acknowledgments and leaves later targets unsent when the ready generation changes', async () => {
-    const targets = [target('first'), target('in flight'), target('not sent')];
-    const started = deferred();
-    const finish = deferred();
-    transport.call.mockResolvedValueOnce({ reference: targets[0].reference }).mockImplementationOnce(() => {
-      started.resolve();
-      return finish.promise.then(() => ({ reference: targets[1].reference }));
+  it('latches evidence withdrawal while waiting for readiness; later restoration does not send the batch', async () => {
+    const checked = Promise.withResolvers<{ status: string }>();
+    transport.check.mockReturnValueOnce(checked.promise);
+    let current = true;
+    let changed!: () => void;
+    const cleanup = vi.fn();
+    const execution = executeResourceDelete({
+      pluginID, route, targets: [target('one')], current: () => current,
+      watch(notify) { changed = notify; return cleanup; },
     });
-    const execution = executeResourceDelete({ pluginID, route, targets });
-    await started.promise;
+    current = false;
+    changed();
+    current = true;
+    changed();
+
+    await expect(execution).rejects.toMatchObject({ code: 'RESET_REQUIRED', notDispatched: true });
+    expect(cleanup).toHaveBeenCalledOnce();
+    checked.resolve({ status: 'CONNECTED' });
+    expect(transport.call).not.toHaveBeenCalled();
+  });
+
+  it('rechecks the observed target after readiness even without a change notification', async () => {
+    const checked = Promise.withResolvers<{ status: string }>();
+    transport.check.mockReturnValueOnce(checked.promise);
+    let current = true;
+    const execution = executeResourceDelete({ pluginID, route, targets: [target('one')], current: () => current });
+    current = false;
+    checked.resolve({ status: 'CONNECTED' });
+
+    await expect(execution).rejects.toMatchObject({ code: 'RESET_REQUIRED', notDispatched: true });
+    expect(transport.call).not.toHaveBeenCalled();
+  });
+
+  it('refuses a new readiness generation before the native request', async () => {
+    const checked = Promise.withResolvers<{ status: string }>();
+    transport.check.mockReturnValueOnce(checked.promise);
+    const execution = executeResourceDelete({ pluginID, route, targets: [target('one')], current: fresh });
     emitConnectionStatus('DISCONNECTED');
     emitConnectionStatus('CONNECTED');
-    finish.resolve();
+    checked.resolve({ status: 'CONNECTED' });
 
-    expect(await execution).toEqual([
-      { target: targets[0], status: 'accepted', reference: targets[0].reference },
-      { target: targets[1], status: 'accepted', reference: targets[1].reference },
-      { target: targets[2], status: 'failed', error: expect.objectContaining({ code: 'RESET_REQUIRED' }) },
-    ]);
+    await expect(execution).rejects.toMatchObject({ code: 'RESET_REQUIRED', notDispatched: true });
+    expect(transport.call).not.toHaveBeenCalled();
+  });
+
+  it('withdraws through the same token and retains receipts after native commit and a generation change', async () => {
+    const targets = [target('one'), target('two')];
+    const result: DeleteBatchResult = {
+      record, outcomes: targets.map(target => ({ target, status: 'accepted', reference: target.reference })),
+    };
+    const started = Promise.withResolvers<void>();
+    const reply = Promise.withResolvers<{ delete: DeleteBatchResult }>();
+    const cancel = vi.fn<() => void>();
+    transport.call.mockImplementationOnce(() => {
+      started.resolve();
+      return new CancellablePromise(resolve => { resolve(reply.promise); }, cancel);
+    }).mockReturnValueOnce(CancellablePromise.resolve({ value: { kind: 'bool', value: true } }));
+    const execution = executeResourceDelete({ pluginID, route, targets, current: fresh });
+    await started.promise;
+    const { token } = JSON.parse(transport.call.mock.calls[0][3]);
+    emitConnectionStatus('DISCONNECTED');
+    emitConnectionStatus('CONNECTED');
+
+    expect(transport.call).toHaveBeenLastCalledWith(run, pluginID, 'delete-withdraw', JSON.stringify({ token }));
+    reply.resolve({ delete: result });
+    await expect(execution).resolves.toEqual(result);
+    expect(cancel).not.toHaveBeenCalled();
     expect(transport.call).toHaveBeenCalledTimes(2);
   });
 
-  it.each([false, true])('does not send any target after a reset during readiness (already observed: %s)', async (observed) => {
-    const unsubscribe = observed ? connectionReadinessStore(pluginID, route.connection).subscribe(() => {}) : undefined;
-    try {
-      if (observed) await requireConnectionReady(pluginID, route.connection);
-      const checking = deferred();
-      const checked = deferred();
-      transport.check.mockImplementationOnce(() => {
-        checking.resolve();
-        return checked.promise.then(() => ({ status: 'CONNECTED' }));
-      });
-      const selected = target('original');
-      const execution = executeResourceDelete({ pluginID, route, targets: [selected] });
-      await checking.promise;
-      emitConnectionStatus('DISCONNECTED');
-      emitConnectionStatus('CONNECTED');
-      checked.resolve();
-
-      expect(await execution).toEqual([
-        { target: selected, status: 'failed', error: expect.objectContaining({ code: 'RESET_REQUIRED' }) },
-      ]);
-      expect(transport.call).not.toHaveBeenCalled();
-    } finally {
-      unsubscribe?.();
+  it.each(['unacknowledged', 'rejected', 'unanswered'] as const)('reports uncertainty after a %s withdrawal', async reply => {
+    const stalledCleanup = reply === 'unanswered' ? Promise.withResolvers<void>() : undefined;
+    if (stalledCleanup !== undefined) vi.useFakeTimers();
+    const started = Promise.withResolvers<void>();
+    const cancel = vi.fn(() => stalledCleanup?.promise);
+    transport.call.mockImplementationOnce(() => {
+      started.resolve();
+      return new CancellablePromise(() => undefined, cancel);
+    }).mockImplementationOnce(() => {
+      switch (reply) {
+        case 'unacknowledged': return CancellablePromise.resolve({ value: { kind: 'bool', value: false } });
+        case 'rejected': return CancellablePromise.reject(new Error('lost withdrawal reply'));
+        case 'unanswered': return new CancellablePromise(() => undefined, () => stalledCleanup?.promise);
+      }
+    });
+    let current = true;
+    let changed!: () => void;
+    const cleanup = vi.fn();
+    const execution = executeResourceDelete({
+      pluginID, route, targets: [target('one')], current: () => current,
+      watch(notify) { changed = notify; return cleanup; },
+    });
+    const observed = vi.fn<(cause: unknown) => void>();
+    const error = execution.catch((cause: unknown) => {
+      observed(cause);
+      return cause;
+    });
+    await started.promise;
+    current = false;
+    changed();
+    changed();
+    if (stalledCleanup !== undefined) {
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(observed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: 'CANCELLED' }));
+      expect(cleanup).toHaveBeenCalledOnce();
+      stalledCleanup.resolve();
     }
+
+    expect(await error).toMatchObject({ code: 'CANCELLED' });
+    expect(await error).not.toHaveProperty('notDispatched');
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(transport.call).toHaveBeenCalledTimes(2);
   });
 
-  it('reports targets as unsent when readiness refuses, without auto-connecting', async () => {
+  it('refuses disconnected readiness without auto-connecting', async () => {
     transport.check.mockResolvedValue({ status: 'DISCONNECTED' });
-    const selected = target('one');
-    expect(await executeResourceDelete({ pluginID, route, targets: [selected] })).toEqual([
-      { target: selected, status: 'failed', error: expect.objectContaining({
-        code: 'CONNECTION_ERROR', detail: 'Connection east/β is disconnected. Connect before continuing.',
-      }) },
-    ]);
-    expect(transport.check).toHaveBeenCalledExactlyOnceWith(pluginID, route.connection);
+    await expect(executeResourceDelete({ pluginID, route, targets: [target('one')], current: fresh })).rejects.toMatchObject({
+      code: 'CONNECTION_ERROR', notDispatched: true,
+    });
     expect(transport.start).not.toHaveBeenCalled();
     expect(transport.call).not.toHaveBeenCalled();
   });
 
-  it.each([
-    {
-      type: ErrorTypes.CONNECTION_NOT_FOUND, title: 'Not found', status: 404, code: 'NOT_FOUND',
-      detail: 'The connection was not found.', recovery: 'none', requestId: 'check-404',
-    },
-    {
-      type: ErrorTypes.RESOURCE_FORBIDDEN, title: 'Access denied', status: 403, code: 'FORBIDDEN',
-      detail: 'The operation is not permitted.', recovery: 'none', requestId: 'check-403',
-    },
-  ])('preserves readiness refusal $code without dispatching', async (error) => {
-    transport.check.mockRejectedValue(new Error(JSON.stringify(error)));
-    const selected = target('one');
-    expect(await executeResourceDelete({ pluginID, route, targets: [selected] })).toEqual([
-      { target: selected, status: 'failed', error },
-    ]);
-    expect(transport.call).not.toHaveBeenCalled();
-  });
-
-  it('rejects oversized and repeated addresses before any write', async () => {
+  it('refuses oversized, duplicate, mixed-collection and unpinned batches before native admission', async () => {
     const oversized = Array.from({ length: MAX_RESOURCE_DELETE_TARGETS + 1 }, (_, index) => target(String(index)));
-    await expect(executeResourceDelete({ pluginID, route, targets: oversized })).rejects.toMatchObject({ code: 'RESOURCE_LIMIT' });
-
+    await expect(executeResourceDelete({ pluginID, route, targets: oversized, current: fresh })).rejects.toMatchObject({
+      code: 'RESOURCE_LIMIT', notDispatched: true,
+    });
     const first = target('one');
-    const duplicate: ResourceDeleteTarget = { reference: {
-      address: { ...first.reference.address, scope: [...first.reference.address.scope].reverse() },
-      incarnation: 'another-observation',
-    } };
-    await expect(executeResourceDelete({ pluginID, route, targets: [first, duplicate] })).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+    const { address } = first.reference;
+    const duplicate = { ...first, reference: { address: { ...address, scope: [...address.scope].reverse() }, incarnation: 'replacement' } };
+    const mixed = { ...first, reference: { ...first.reference, address: { ...address, authority: 'other-authority' } } };
+    for (const targets of [[], [first, duplicate], [first, mixed], [{ ...first, reference: { address } }], [{ reference: first.reference }]]) {
+      await expect(executeResourceDelete({ pluginID, route, targets, current: fresh })).rejects.toMatchObject({
+        code: 'INVALID_REQUEST', notDispatched: true,
+      });
+    }
+    expect(transport.check).not.toHaveBeenCalled();
     expect(transport.call).not.toHaveBeenCalled();
   });
 });
