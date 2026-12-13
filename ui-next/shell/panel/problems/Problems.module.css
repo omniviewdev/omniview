@@ -41,6 +41,11 @@
     white-space: nowrap;
   }
 
+  .actions {
+    display: flex;
+    align-items: center;
+  }
+
   /* The full sentence of a condition, for a screen reader: in the cell and read, never drawn. It takes no room and holds no focus. */
   .description {
     position: absolute;

@@ -205,6 +205,25 @@ it('retires a changed load or connection before late replies can restore its act
   expect(ids()).toEqual(['Fresh plugin']);
 });
 
+it('publishes readiness loss and recovery without a foreground tab', () => {
+  const { actions, connections, stop } = windowHost();
+  const ready = () => actions.connectionReady(owner.id, 'north');
+  const observed: boolean[] = [];
+  const off = actions.subscribe(() => {
+    observed.push(ready()); 
+  });
+  stops.push(off);
+  expect(ready()).toBe(true);
+  expect(actions.active()).toEqual([]);
+
+  connections.set({ connections: [connection(owner.id, 'north', 'North', 'disconnected'), south] });
+  expect(ready()).toBe(false);
+  connections.set({ connections: [north, south] });
+  expect(ready()).toBe(true);
+  stop();
+  expect(observed).toEqual([false, true, false]);
+});
+
 it('preloads a backend-only contributor and fences each generation before its menu can open', async () => {
   const pluginID = 'route-less-peer';
   const first = new AbortController();

@@ -1,8 +1,9 @@
+import { MenuHost } from '@omniviewdev/kit';
 import type * as Kit from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within, type RenderResult } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { Profiler, type ReactNode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { OpenSubject } from '../subject';
 import { createProblems } from './model';
 import { ProblemsBody } from './ProblemsBody';
@@ -130,6 +131,91 @@ function watchCells(): Map<string, number> {
 
   return calls;
 }
+
+describe('problem fixes', () => {
+  let popoverRule: HTMLStyleElement;
+
+  beforeAll(() => {
+    // jsdom's Popover API stand-in marks an open element but doesn't make it visible.
+    popoverRule = document.createElement('style');
+    popoverRule.textContent = '[popover][data-test-popover-open] { display: block !important; }';
+    document.head.append(popoverRule);
+  });
+
+  afterAll(() => {
+    popoverRule.remove();
+  });
+
+  it('runs a fix by its own command without navigating through Open or the row', async () => {
+    const run = vi.fn();
+    const { user, open } = mount([{ ...ERROR, fixes: [{ label: 'Restart device', run }] }]);
+    await user.click(screen.getByRole('button', { name: 'Restart device' }));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Open Alpha Cloud' }));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the menu open when the selected problem’s fixes are unchanged', async () => {
+    const problems = createProblems();
+    const restart = vi.fn();
+    const diagnose = vi.fn();
+    const open = vi.fn();
+    const fixes = [{ label: 'Restart device', run: restart }, { label: 'Diagnose device', run: diagnose }];
+    problems.set('test', [{ ...ERROR, fixes }]);
+    render(<MenuHost><ProblemsBody problems={problems} open={open} /></MenuHost>);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Fix Did not start' }));
+    const menu = within(await screen.findByRole('menu', { name: 'Fix Did not start' }));
+
+    act(() => {
+      problems.set('unrelated', [INFO]);
+    });
+    expect(menu.getByRole('menuitem', { name: 'Diagnose device' })).toBeInTheDocument();
+    act(() => {
+      problems.set('test', [{ ...ERROR, title: 'The problem was described differently.', fixes: fixes.map((fix) => ({ ...fix })) }]);
+    });
+    await user.click(menu.getByRole('menuitem', { name: 'Diagnose device' }));
+    expect(diagnose).toHaveBeenCalledOnce();
+    expect(restart).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('dismisses the open menu when its problem loses a fix', async () => {
+    const problems = createProblems();
+    const restart = vi.fn();
+    const first = { label: 'Restart device', run: restart };
+    problems.set('test', [{ ...ERROR, fixes: [first, { label: 'Diagnose device', run: vi.fn() }] }]);
+    render(<MenuHost><ProblemsBody problems={problems} open={vi.fn()} /></MenuHost>);
+    const trigger = screen.getByRole('button', { name: 'Fix Did not start' });
+    act(() => {
+      trigger.focus();
+    });
+    await userEvent.setup().keyboard('{ArrowDown}');
+    const menu = within(await screen.findByRole('menu', { name: 'Fix Did not start' }));
+    expect(menu.getByRole('menuitem', { name: 'Diagnose device' })).toBeInTheDocument();
+
+    act(() => {
+      problems.set('test', [{ ...ERROR, fixes: [first] }]);
+    });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restart device' })).toBeInTheDocument();
+    expect(restart).not.toHaveBeenCalled();
+  });
+
+  it('explains an unavailable fix and keeps Open available', async () => {
+    const run = vi.fn();
+    const { user, open } = mount([{ ...ERROR, fixes: [{ label: 'Restart device', disabledReason: 'The device state is unknown.', run }] }]);
+    const fix = screen.getByRole('button', { name: 'Restart device' });
+    expect(fix).toHaveAccessibleDescription('The device state is unknown.');
+    await user.click(fix);
+    await user.click(screen.getByRole('button', { name: 'Open Alpha Cloud' }));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(run).not.toHaveBeenCalled();
+  });
+});
 
 describe('with no condition', () => {
   it('says that there is no problem and that plugins and connections are healthy, as the panel\'s polite status', () => {
