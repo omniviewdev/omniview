@@ -62,7 +62,12 @@ describe('window action store', () => {
     expect(ids(store, connection)).toEqual(['connection']);
     expect(ids(store, plugin)).toEqual(['plugin']);
     expect(ids(store, otherType)).toEqual(['gadget']);
-    const [item] = store.items(a);
+    const borrowed = structuredClone(a);
+    const [item] = store.items(borrowed);
+    borrowed.reference!.address.id = 'different';
+    borrowed.route.connection = 'b';
+    expect(item.ref.target.reference?.address.id).toBe('one');
+    expect(item.ref.target.route.connection).toBe('a');
     expect(store.current(item)).toBe(true);
     expect(store.current({ ...item })).toBe(false);
     releaseA();
