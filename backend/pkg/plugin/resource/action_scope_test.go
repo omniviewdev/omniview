@@ -234,6 +234,36 @@ func TestScopedActionDiscoveryRechecksAuthorityBeforePublication(t *testing.T) {
 	require.Nil(t, list)
 }
 
+func TestScopedActionDiscoveryRejectsEpochRetiredDuringReauthorization(t *testing.T) {
+	const plugin = "p1"
+	route := resourcev2.AccessRoute{Connection: "conn-1"}
+	ctrl, _ := newTestControllerWithEmitter(t)
+	listed := false
+	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error {
+		if listed {
+			// The caller is still authorized, but the connection stopped.
+			ctrl.pluginsMu.Lock()
+			err := ctrl.invalidateStoppedSourceRoutesLocked(plugin, route.Connection)
+			ctrl.pluginsMu.Unlock()
+			require.NoError(t, err)
+		}
+		return nil
+	}))
+	registerMockPlugin(ctrl, plugin, &mockProvider{
+		CatalogFunc: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			return canonicalTestCatalog(plugin, "objects"), nil
+		},
+		GetActionsFunc: func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+			listed = true
+			return []sdkaction.Descriptor{{ID: "inspect", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead}}, nil
+		},
+	})
+	ctx := invocation.NewScope(invocation.TrustedUI).Context(t.Context())
+	list, err := ctrl.GetActions(ctx, plugin, route, "")
+	require.Equal(t, "RESET_REQUIRED", requireAppError(t, err).Code)
+	require.Nil(t, list)
+}
+
 func TestPluginScopeActionStreamKeepsProviderLifetime(t *testing.T) {
 	const plugin = "p1"
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)

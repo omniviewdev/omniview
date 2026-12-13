@@ -101,11 +101,15 @@ func TestResolveExtensionCommandRetiresEitherInstallation(t *testing.T) {
 	require.True(t, ok)
 }
 
-func TestResolveExtensionCommandRefusesMalformedQuestionAndChangedPoint(t *testing.T) {
+func TestResolveExtensionCommandRefusesMalformedQuestionAndIncompatiblePoint(t *testing.T) {
 	pm, request := commandPluginFixture(t)
-	before, ok := pm.ResolveExtensionCommand(request)
-	require.True(t, ok)
 	peerPath := "peer/assets/" + extensionManifestFile
+	reloadPeer := func(t *testing.T) {
+		t.Helper()
+		_, err := pm.ReloadPlugin("peer")
+		require.NoError(t, err)
+		request.ContributorGeneration = extensionGeneration(t, pm, "peer")
+	}
 	for name, bad := range map[string]string{
 		"duplicate body":    strings.Replace(commandContributorManifest, `"body":"This removes queued work."`, `"body":"This removes queued work.","body":"Another question."`, 1),
 		"explicit false":    strings.Replace(commandContributorManifest, `"destructive":true`, `"destructive":false`, 1),
@@ -114,17 +118,60 @@ func TestResolveExtensionCommandRefusesMalformedQuestionAndChangedPoint(t *testi
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.NoError(t, pm.pluginsRoot.WriteFile(peerPath, []byte(bad), 0644))
+			reloadPeer(t)
 			_, ok := pm.ResolveExtensionCommand(request)
 			require.False(t, ok)
 		})
 	}
-	updated := strings.Replace(commandContributorManifest, "This removes queued work.", "This removes completed work too.", 1)
-	require.NoError(t, pm.pluginsRoot.WriteFile(peerPath, []byte(updated), 0644))
-	after, ok := pm.ResolveExtensionCommand(request)
-	require.True(t, ok)
-	require.NotEqual(t, before.ManifestDigest, after.ManifestDigest, "a different native question cannot accept the original answer")
+	require.NoError(t, pm.pluginsRoot.WriteFile(peerPath, []byte(commandContributorManifest), 0644))
+	reloadPeer(t)
 	owner := strings.Replace(commandOwnerManifest, `"rank":"number"`, `"rank":"string"`, 1)
 	require.NoError(t, pm.pluginsRoot.WriteFile("owner/assets/"+extensionManifestFile, []byte(owner), 0644))
-	_, ok = pm.ResolveExtensionCommand(request)
+	_, err := pm.ReloadPlugin("owner")
+	require.NoError(t, err)
+	request.OwnerGeneration = extensionGeneration(t, pm, "owner")
+	_, ok := pm.ResolveExtensionCommand(request)
 	require.False(t, ok, "the contributor's protocol must match the owner's actual point")
+}
+
+func TestResolveExtensionCommandRejectsMutationAfterInventoryPublication(t *testing.T) {
+	for pluginID, updated := range map[string]string{
+		"owner": strings.Replace(commandOwnerManifest, `"label":"Tasks"`, `"label":"Queued tasks"`, 1),
+		"peer":  strings.Replace(commandContributorManifest, "This removes queued work.", "This removes completed work too.", 1),
+	} {
+		t.Run(pluginID, func(t *testing.T) {
+			pm, request := commandPluginFixture(t)
+			generation := request.ContributorGeneration
+			if pluginID == "owner" {
+				generation = request.OwnerGeneration
+			}
+			// The UI has the original manifest and generation from inventory.
+			// A first native request must not admit a new question under it.
+			require.NoError(t, pm.pluginsRoot.WriteFile(pluginID+"/assets/"+extensionManifestFile, []byte(updated), 0644))
+			_, ok := pm.ResolveExtensionCommand(request)
+			require.False(t, ok, "inventory pins the bytes even before the first native confirmation")
+
+			published := listedPlugin(t, pm, pluginID).Extension
+			require.NotNil(t, published)
+			require.Equal(t, generation, published.Generation)
+			require.Empty(t, published.Manifest, "relisting must not publish different bytes under an already published generation")
+			require.NotEmpty(t, published.Error)
+			_, ok = pm.ResolveExtensionCommand(request)
+			require.False(t, ok, "relisting must not repin the old generation")
+
+			_, err := pm.ReloadPlugin(pluginID)
+			require.NoError(t, err)
+			published = listedPlugin(t, pm, pluginID).Extension
+			require.NotNil(t, published)
+			require.NotEqual(t, generation, published.Generation)
+			require.Equal(t, updated, published.Manifest)
+			if pluginID == "owner" {
+				request.OwnerGeneration = published.Generation
+			} else {
+				request.ContributorGeneration = published.Generation
+			}
+			_, ok = pm.ResolveExtensionCommand(request)
+			require.True(t, ok, "a new generation can publish the new manifest")
+		})
+	}
 }

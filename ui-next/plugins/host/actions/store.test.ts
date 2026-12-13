@@ -51,6 +51,8 @@ describe('window action store', () => {
       descriptor('read-by-caller', { effect: 'read', confirmation: { title: 'Read?', label: 'Read' } }),
       descriptor('read', { effect: 'read' }),
       descriptor('write', { confirmation: { title: 'Write?', label: 'Write' } }),
+      descriptor('local-instance', { effect: 'open-ui' }),
+      descriptor('local-type', { effect: 'open-ui', scope: 'type' }),
       descriptor('type', { scope: 'type' }),
     ]);
     requests[1].resolve([descriptor('connection', { scope: 'connection' })]);
@@ -87,6 +89,7 @@ describe('window action store', () => {
       descriptor('visible', { availability: { representation: 'native', reason: 'Paused.', when: [{ field: ['paused'], op: 'absent' }] } }),
       descriptor('hidden', { hidden: true }),
       descriptor('caller-only', { effect: 'read', confirmation: { title: 'Read?', label: 'Read' } }),
+      descriptor('local', { effect: 'open-ui' }),
       descriptor('type', { scope: 'type' }),
     ]);
     await Promise.resolve();

@@ -471,7 +471,7 @@ describe('row focus', () => {
     target = screen.getByRole('button', { name: 'Go item-1' });
 
     fireEvent.mouseDown(screen.getByRole('button', { name: 'Go item-0' }));
-    expect(target).toHaveFocus();
+    expect(document.activeElement).toBe(target);
     expect(onRowFocus.mock.calls).toEqual([[rows[0], 'k0'], [rows[1], 'k1']]);
   });
 
