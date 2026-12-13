@@ -121,6 +121,20 @@ describe('action service transport', () => {
     ]);
   });
 
+  it.each([
+    ['plugin', ''],
+    ['connection', 'route/雪'],
+  ] as const)('requests the %s catalog without substituting a resource type', async (scope, connection) => {
+    const route = { connection };
+    const descriptor = {
+      id: 'rotate', label: 'Rotate', description: '', icon: '', scope, effect: 'write', streaming: false,
+    };
+    transport.call.mockResolvedValueOnce(JSON.stringify([descriptor]));
+
+    await expect(GetActions('provider', route, '')).resolves.toEqual([descriptor]);
+    expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${actionService}.List`, 'provider', route, '');
+  });
+
   it('opens one stream with exact input and only cancels the returned handle', async () => {
     const action: ActionRequest = {
       route: request.route,

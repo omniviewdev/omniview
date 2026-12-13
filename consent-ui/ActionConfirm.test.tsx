@@ -220,6 +220,72 @@ it.each([
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
 });
 
+function batchTarget(index: number) {
+  return {
+    reference: {
+      address: {
+        provider: 'sample-plugin',
+        authority: 'host-resource-authority',
+        type: 'objects/v1',
+        scope: [{ dimension: 'scope', value: index === 50 ? '\u202Eremote' : 'test-scope' }],
+        id: `object-${index}`,
+      },
+      incarnation: `incarnation-${index}`,
+    },
+    expectedRevision: `revision-${index}`,
+  };
+}
+
+const batchTargets = Array.from({ length: 50 }, (_, index) => batchTarget(index + 1));
+const batchInput = '{"kind":"double","value":-0}';
+const nativeBatch = {
+  ...request,
+  stage: 'action-batch',
+  origin: 'trusted-ui',
+  target: { ...request.target, Object: '', Scope: null, Action: 'restart' },
+};
+
+function batchArguments(targets: readonly unknown[]) {
+  return `{"route":{"connection":"connection-42"},"input":${batchInput},"targets":${JSON.stringify(targets)}}`;
+}
+
+it('shows all 50 pinned batch targets and exact common input in one native approval', async () => {
+  const argumentsJSON = batchArguments(batchTargets);
+  const fetch = privateChannel(Response.json({ request: { ...nativeBatch, argumentsJSON }, challenge }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+
+  const dialog = within(await findDialog());
+  expect(dialog.getByText('Exact action batch')).toBeVisible();
+  expect(dialog.getByText('You (IDE window, including its plugins)')).toBeVisible();
+  const targets = within(dialog.getByRole('list', { name: 'Affected targets' })).getAllByRole('listitem');
+  expect(targets).toHaveLength(50);
+  expect(targets[0]).toHaveTextContent('object-1');
+  expect(targets[49]).toHaveTextContent('object-50');
+  expect(targets[49]).toHaveTextContent('host-resource-authority');
+  expect(targets[49]).toHaveTextContent('⟦U+202E⟧remote');
+  expect(targets[49]).toHaveTextContent('incarnation-50');
+  expect(targets[49]).toHaveTextContent('revision-50');
+  expect(dialog.getByLabelText('Parameters')).toHaveTextContent(batchInput);
+  await userEvent.setup().click(dialog.getByRole('button', { name: 'Allow' }));
+  await screen.findByText('Decision sent.');
+  expectDecision(fetch, true);
+});
+
+it.each([
+  { problem: '51 targets', overrides: { argumentsJSON: batchArguments([...batchTargets, batchTarget(51)]) } },
+  { problem: 'no targets', overrides: { argumentsJSON: batchArguments([]) } },
+  { problem: 'invalid JSON', overrides: { argumentsJSON: '{"targets":[' } },
+  { problem: 'missing object identity', overrides: { argumentsJSON: batchArguments([{ reference: { address: { id: 'impostor' } } }]) } },
+  { problem: 'wrong access route', overrides: { argumentsJSON: batchArguments([batchTarget(1)]).replace('connection-42', 'foreign') } },
+  { problem: 'foreign origin', overrides: { origin: 'external-agent', argumentsJSON: batchArguments([batchTarget(1)]) } },
+])('fails closed on a batch with $problem', async ({ overrides }) => {
+  const fetch = privateChannel(Response.json({ request: { ...nativeBatch, ...overrides }, challenge }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('No action request is available.');
+  expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL]);
+});
+
 it('fails closed without offering a retry when the child rejects the decision', async () => {
   const fetch = privateChannel(Response.json({ request, challenge })).mockResolvedValue(new Response(null, { status: 403 }));
   render(<ConsentPage Confirm={NextActionConfirm} />);
