@@ -1193,7 +1193,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
         <ListDeleteBinding rows={visibleRows} chosen={chosen} scope={scope}
           bind={bindDelete} clear={clearDelete} verifyFilter={verifyFilter} />
       )}
-      <ListWithMenus definition={page.definition} rows={rows} menuScope={scope} host={host} entries={entries} view={view}
+      <ListWithMenus definition={page.definition} rows={rows} visibleRows={visibleRows} readIn={readIn} menuScope={scope} host={host} entries={entries} view={view}
         plugins={plugins} context={context} verifyFilter={verifyFilter}>
         {draw}
       </ListWithMenus>

@@ -126,6 +126,31 @@ describe('ListPage: the menu of a row', () => {
   });
 });
 
+it('retires the header menu when the host action revision changes within the same list scope', () => {
+  const previous = vi.fn();
+  const current = vi.fn();
+  const ready = source();
+  const draw = (menuRevision: string, onSelect: () => void) => (
+    <MenuHost>
+      <ListPage definition={base} source={ready} withMenus={(_rows, renderList) => renderList({
+        commands: { menu: [{ id: 'inspect', label: 'Inspect', onSelect }] },
+        menuRevision,
+      })} />
+    </MenuHost>
+  );
+  const { rerender } = render(draw('first', previous));
+  const trigger = screen.getByRole('button', { name: 'More actions for Items' });
+  fireEvent.click(trigger);
+  expect(screen.getByRole('menuitem', { name: 'Inspect' })).toBeVisible();
+
+  rerender(draw('second', current));
+  expect(screen.queryByRole('menu')).toBeNull();
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Inspect' }));
+  expect(previous).not.toHaveBeenCalled();
+  expect(current).toHaveBeenCalledOnce();
+});
+
 describe('ListPage: row focus', () => {
   it('follows keyboard focus without opening the row menu or publishing a row during refresh', async () => {
     const user = userEvent.setup();
