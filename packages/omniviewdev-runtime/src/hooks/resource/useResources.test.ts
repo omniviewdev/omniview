@@ -1125,6 +1125,38 @@ it('guards mutations and actions while disconnected', async () => {
   client.clear();
 });
 
+it('does not replay resource mutations or actions when the query client defaults to retrying', async () => {
+  const { client, wrapper } = setup();
+  client.setDefaultOptions({ ...client.getDefaultOptions(), mutations: { retry: 1, retryDelay: 0 } });
+  native.mutate.mockRejectedValueOnce(new Error('write refused'));
+  native.action.mockRejectedValueOnce(new Error('action refused'));
+  const getRequest = {
+    targetId: request.targetId,
+    request: { route: row.route, reference: row.record.reference, representation: 'raw' },
+  };
+  const hook = renderHook(() => ({
+    resource: useResource({ pluginID: 'provider', request: getRequest, enabled: false }),
+    mutations: useResourceMutations({ pluginID: 'provider' }),
+    action: useExecuteAction({ pluginID: 'provider' }),
+  }), { wrapper });
+  const input = { kind: 'map', value: {} } as const;
+  await act(async () => {
+    await expect(hook.result.current.resource.mutate({ operation: 'mutationUpdate', input })).rejects.toThrow('write refused');
+    expect(native.mutate).toHaveBeenCalledOnce();
+    native.mutate.mockRejectedValueOnce(new Error('write refused'));
+    await expect(hook.result.current.mutations.mutate({
+      route: row.route, reference: row.record.reference, operation: 'create', input,
+    })).rejects.toThrow('write refused');
+    expect(native.mutate).toHaveBeenCalledTimes(2);
+    await expect(hook.result.current.action.executeAction({
+      route: row.route, reference: row.record.reference, action: 'install', input,
+    })).rejects.toThrow('action refused');
+    expect(native.action).toHaveBeenCalledOnce();
+  });
+  hook.unmount();
+  client.clear();
+});
+
 it('separates group caches by opaque route', async () => {
   native.groups.mockImplementation((_plugin: string, route: { connection: string }) =>
     ready([{ id: route.connection }]),

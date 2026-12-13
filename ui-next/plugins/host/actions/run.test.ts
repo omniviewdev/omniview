@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as HostRuntime from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { ActionSnapshot, DeleteBatchResult } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { createActionRunner, triggerAction } from './run';
-import type { ActionStore } from './store';
+import { createActionStore, type ActionStore } from './store';
 import { BUILTIN_DELETE_ACTION, type ActionItemV1 } from './types';
 
 const native = vi.hoisted(() => ({
@@ -54,7 +54,8 @@ function setup() {
   const listeners = new Set<() => void>();
   const current = vi.fn(() => true);
   const store: ActionStore = {
-    current, retain: vi.fn(), invalidate: vi.fn(), items: vi.fn(), snapshot: vi.fn(), dispose: vi.fn(),
+    current, retain: vi.fn(), invalidate: vi.fn(), refreshAfterReset: vi.fn(), retryFailedDiscovery: vi.fn(), catalogToken: () => undefined,
+    items: vi.fn(), snapshot: vi.fn(), dispose: vi.fn(),
     instanceDescriptors: () => [], registerBuiltinDelete: () => undefined,
     subscribe: listener => {
       listeners.add(listener); return () => listeners.delete(listener); 
@@ -454,6 +455,40 @@ describe('window action runner', () => {
     expect(stop).toHaveBeenCalledTimes(1);
     expect(native.CancelStreamAction).toHaveBeenCalledExactlyOnceWith('owner-handle');
     runner.dispose();
+  });
+
+  it('refreshes a retained streaming catalog but preserves uncertainty when terminal observation resets', async () => {
+    const old = item({ streaming: true }).descriptor;
+    const load = vi.fn().mockResolvedValueOnce([old]).mockResolvedValueOnce([{ ...old, label: 'Updated' }]);
+    const store = createActionStore(load);
+    const runner = createActionRunner(store);
+    store.retain(target);
+    await Promise.resolve();
+    const [selected] = store.items(target);
+    const listening = Promise.withResolvers<(snapshot: ActionSnapshot) => void>();
+    native.StreamAction.mockResolvedValue('owner-handle');
+    native.ListenStreamAction.mockImplementation((_handle, receive) => {
+      listening.resolve(receive);
+      return () => undefined;
+    });
+    native.AttachStreamAction.mockResolvedValue({ sequence: 1, terminal: false, event: { type: 'ready' } });
+
+    const run = runner.runAction(selected);
+    const receive = await listening.promise;
+    receive({
+      sequence: 2, terminal: true, event: { type: 'unknown', error: {
+        type: ErrorTypes.RESOURCE_PARTIAL, code: 'RESET_REQUIRED', status: 422,
+        title: 'Unknown', detail: 'The catalog changed while observing the action.',
+      } },
+    });
+    await expect(run).rejects.toThrow('The action outcome is unknown.');
+    expect(store.items(target)[0]?.descriptor.label).toBe('Updated');
+    await expect(runner.runAction(selected)).rejects.toThrow('This action is no longer available for the current target.');
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(native.StreamAction).toHaveBeenCalledOnce();
+    expect(native.CancelStreamAction).toHaveBeenCalledExactlyOnceWith('owner-handle');
+    runner.dispose();
+    store.dispose();
   });
 
   it('reports lost observation without exposing snapshot errors or launching again', async () => {

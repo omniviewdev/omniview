@@ -7,8 +7,10 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
+	"github.com/wailsapp/wails/v3/pkg/application"
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
@@ -91,13 +93,13 @@ func NewService(controller wailsController, windows invocation.AuthenticatedWind
 	return &Service{controller: controller, windows: windows, commandResolver: commandResolver}
 }
 
-func (s *Service) admit(ctx context.Context) (context.Context, error) {
+func (s *Service) admit(ctx context.Context) (context.Context, *invocation.Scope, error) {
 	if err := ctx.Err(); err != nil {
-		return ctx, apperror.ForResource(err, uuid.NewString())
+		return ctx, nil, apperror.ForResource(err, uuid.NewString())
 	}
 	_, scope, err := s.windows.AdmitCaller(ctx)
 	if err == nil {
-		return scope.Context(ctx), nil
+		return scope.Context(ctx), scope, nil
 	}
 	switch {
 	case errors.Is(err, invocation.ErrBrowserWindowPending):
@@ -105,11 +107,11 @@ func (s *Service) admit(ctx context.Context) (context.Context, error) {
 	case errors.Is(err, invocation.ErrWindowUnavailable):
 		err = apperror.WrapWithDetail(err, apperror.TypeResourceForbidden, http.StatusForbidden, "Access denied", "Resource actions require an authenticated window.")
 	}
-	return ctx, apperror.ForResource(err, uuid.NewString())
+	return ctx, nil, apperror.ForResource(err, uuid.NewString())
 }
 
 func (s *Service) discover(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
-	ctx, err := s.admit(ctx)
+	ctx, _, err := s.admit(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +217,7 @@ func encodeActionDescriptors(value any) (string, error) {
 
 // Run decodes the existing request envelope for the selected lane.
 func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunResult, error) {
-	ctx, err := s.admit(ctx)
+	ctx, scope, err := s.admit(ctx)
 	if err != nil {
 		return RunResult{}, classifyRunError(err, lane == laneDelete)
 	}
@@ -223,11 +225,11 @@ func (s *Service) Run(ctx context.Context, pluginID, lane, encoded string) (RunR
 	case laneUnary, laneStream:
 		return s.runAction(ctx, pluginID, lane, encoded)
 	case laneTracked:
-		return s.runTracked(ctx, pluginID, encoded)
+		return s.runTracked(ctx, scope.Principal(), pluginID, encoded)
 	case laneBulk:
-		return s.runBulk(ctx, pluginID, encoded)
+		return s.runBulk(ctx, scope.Principal(), pluginID, encoded)
 	case laneRetry:
-		return s.runRetry(ctx, pluginID, encoded)
+		return s.runRetry(ctx, scope.Principal(), pluginID, encoded)
 	case laneDelete:
 		return s.runDelete(ctx, pluginID, encoded)
 	case laneDeleteWithdraw:
@@ -261,8 +263,48 @@ func (s *Service) runAction(ctx context.Context, pluginID, lane, encoded string)
 	return RunResult{Value: &value, Handle: "", Record: nil, Delete: nil}, nil
 }
 
-func (s *Service) runTracked(ctx context.Context, pluginID, encoded string) (RunResult, error) {
+const (
+	actionCatalogResetEvent = "action/catalog-reset"
+	actionCatalogTokenField = "catalogToken"
+)
+
+type actionCatalogToken string
+
+func (token *actionCatalogToken) UnmarshalJSON(data []byte) error {
+	var value string
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	if len(value) != 36 || uuid.Validate(value) != nil {
+		return resourcev2.NewError("INVALID_REQUEST", "Invalid action catalog token.")
+	}
+	*token = actionCatalogToken(value)
+	return nil
+}
+
+func (s *Service) withCatalogReset(ctx context.Context, caller invocation.Principal, token actionCatalogToken) context.Context {
+	if token == "" {
+		return ctx
+	}
+	window, _ := ctx.Value(application.WindowKey).(application.Window) // Already authenticated by admit.
+	notify := sync.OnceFunc(func() {
+		if !s.windows.CallerCurrent(ctx, caller) {
+			return
+		}
+		// Server-mode Wails broadcasts events. The opaque token only matches
+		// the issuing page's retained observation and carries no action data.
+		if _, browser := window.(interface{ ClientID() string }); browser {
+			window.EmitEvent(actionCatalogResetEvent, string(token))
+		} else {
+			window.DispatchWailsEvent(&application.CustomEvent{Name: actionCatalogResetEvent, Data: string(token), Sender: ""})
+		}
+	})
+	return context.WithValue(ctx, actionCatalogResetKey{}, notify)
+}
+
+func (s *Service) runTracked(ctx context.Context, caller invocation.Principal, pluginID, encoded string) (RunResult, error) {
 	var input sdkactivity.StartResourceActionRequest
+	var token actionCatalogToken
 	// ParentID has no wire field. Only native batch admission can set it.
 	if err := decodeRunObject(ctx, "resource.Action.Prepare", pluginID, laneTracked, encoded, runObject{
 		{name: "pluginID", destination: &input.PluginID, optional: false},
@@ -271,34 +313,39 @@ func (s *Service) runTracked(ctx context.Context, pluginID, encoded string) (Run
 		{name: "targetId", destination: &input.TargetID, optional: true},
 		{name: "representation", destination: &input.Representation, optional: true},
 		{name: "doneMessage", destination: &input.DoneMessage, optional: true},
+		{name: actionCatalogTokenField, destination: &token, optional: true},
 	}); err != nil {
 		return RunResult{}, err
 	}
 	if input.PluginID != pluginID {
 		return RunResult{}, invalidRun("The tracked action plugin does not match the route.")
 	}
-	return recordRun(s.controller.StartResourceAction(ctx, input))
+	return recordRun(s.controller.StartResourceAction(s.withCatalogReset(ctx, caller, token), input))
 }
 
-func (s *Service) runBulk(ctx context.Context, pluginID, encoded string) (RunResult, error) {
+func (s *Service) runBulk(ctx context.Context, caller invocation.Principal, pluginID, encoded string) (RunResult, error) {
 	var input BulkRequest
+	var token actionCatalogToken
 	if err := decodeRunObject(ctx, "resource.Action.Bulk", pluginID, laneBulk, encoded, runObject{
 		{name: "requests", destination: &input.Requests, optional: false},
+		{name: actionCatalogTokenField, destination: &token, optional: true},
 	}); err != nil {
 		return RunResult{}, err
 	}
-	return recordRun(s.controller.RunBulk(ctx, pluginID, input))
+	return recordRun(s.controller.RunBulk(s.withCatalogReset(ctx, caller, token), pluginID, input))
 }
 
-func (s *Service) runRetry(ctx context.Context, pluginID, encoded string) (RunResult, error) {
+func (s *Service) runRetry(ctx context.Context, caller invocation.Principal, pluginID, encoded string) (RunResult, error) {
 	var input RetryRequest
+	var token actionCatalogToken
 	if err := decodeRunObject(ctx, "resource.Action.Retry", pluginID, laneRetry, encoded, runObject{
 		{name: "request", destination: &input.Request, optional: false},
 		{name: "retryOf", destination: &input.RetryOf, optional: false},
+		{name: actionCatalogTokenField, destination: &token, optional: true},
 	}); err != nil {
 		return RunResult{}, err
 	}
-	return recordRun(s.controller.RetryAction(ctx, pluginID, input))
+	return recordRun(s.controller.RetryAction(s.withCatalogReset(ctx, caller, token), pluginID, input))
 }
 
 func (s *Service) runDelete(ctx context.Context, pluginID, encoded string) (RunResult, error) {
@@ -491,7 +538,7 @@ func finishRunDecode(ctx context.Context, operation, pluginID string, err error)
 
 // Attach returns a stream snapshot only to its admitted owner.
 func (s *Service) Attach(ctx context.Context, id string) (ActionSnapshot, error) {
-	ctx, err := s.admit(ctx)
+	ctx, _, err := s.admit(ctx)
 	if err != nil {
 		return ActionSnapshot{}, err
 	}
@@ -500,7 +547,7 @@ func (s *Service) Attach(ctx context.Context, id string) (ActionSnapshot, error)
 
 // Cancel applies the pipeline's cancellation policy to an owned stream.
 func (s *Service) Cancel(ctx context.Context, id string) error {
-	ctx, err := s.admit(ctx)
+	ctx, _, err := s.admit(ctx)
 	if err != nil {
 		return err
 	}

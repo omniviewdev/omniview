@@ -40,28 +40,85 @@ func TestAgentPresetOverridesRespectScopeAndNamedMembership(t *testing.T) {
 	require.True(t, tool.Enabled(global, AgentPolicyScope{Preset: "Inspect"}, lookup), "user-saved grant overrides global denial")
 }
 
-func TestAgentConfirmationWaiverCannotOverrideMandatoryConsent(t *testing.T) {
+func TestAgentOperationConfirmation(t *testing.T) {
 	explicit := &sdkaction.Descriptor{
 		Effect:       sdkaction.EffectRead,
 		Confirmation: &sdkaction.Confirmation{Title: "Read report", Message: "This report contains sensitive data.", Label: "Read"},
 	}
 	for _, tc := range []struct {
-		name      string
-		class     AgentToolClass
-		operation AgentOperationPolicy
-		required  bool
+		name         string
+		publicClass  AgentToolClass
+		facts        AgentOperationFacts
+		defaultAsk   bool
+		mandatoryAsk bool
 	}{
-		{name: "custom handler", class: AgentCustomTool, required: true},
-		{name: "host delete", class: AgentHostTool, operation: AgentOperationPolicy{HostRequired: true}, required: true},
-		{name: "destructive action", class: AgentHostTool, operation: AgentOperationPolicy{Descriptor: &sdkaction.Descriptor{Effect: sdkaction.EffectDestructive}}, required: true},
-		{name: "explicit read", class: AgentHostTool, operation: AgentOperationPolicy{Descriptor: explicit}, required: true},
-		{name: "waivable group default", class: AgentHostTool, operation: AgentOperationPolicy{ConfirmByDefault: true}},
-		{name: "waivable action default", class: AgentResourceAction, operation: AgentOperationPolicy{ConfirmByDefault: true}},
+		{
+			name: "custom handler", publicClass: AgentCustomTool,
+			facts:      AgentOperationFacts{Class: AgentCustomTool},
+			defaultAsk: true, mandatoryAsk: true,
+		},
+		{
+			name: "connection preflight read", publicClass: AgentHostTool,
+			facts: AgentOperationFacts{Class: AgentHostTool},
+		},
+		{
+			name: "unresolved write group", publicClass: AgentHostTool,
+			facts:      AgentOperationFacts{Class: AgentHostTool, GroupPreflight: true, Destructive: true},
+			defaultAsk: true,
+		},
+		{
+			name: "exact raw update", publicClass: AgentHostTool,
+			facts:      AgentOperationFacts{Class: AgentHostTool, RawMutation: true, MutationVerb: "update", Destructive: true},
+			defaultAsk: true,
+		},
+		{
+			name: "exact raw delete without destructive hint", publicClass: AgentHostTool,
+			facts:      AgentOperationFacts{Class: AgentHostTool, RawMutation: true, MutationVerb: "delete"},
+			defaultAsk: true, mandatoryAsk: true,
+		},
+		{
+			name: "explicit raw update", publicClass: AgentHostTool,
+			facts:      AgentOperationFacts{Class: AgentHostTool, RawMutation: true, MutationVerb: "update", ExplicitConfirmation: true},
+			defaultAsk: true, mandatoryAsk: true,
+		},
+		{
+			name: "destructive host tool", publicClass: AgentHostTool,
+			facts:      AgentOperationFacts{Class: AgentHostTool, Destructive: true},
+			defaultAsk: true, mandatoryAsk: true,
+		},
+		{
+			name: "explicit host read", publicClass: AgentHostTool,
+			facts:      AgentOperationFacts{Class: AgentHostTool, ExplicitConfirmation: true},
+			defaultAsk: true, mandatoryAsk: true,
+		},
+		{
+			name: "exact read action in group", publicClass: AgentHostTool,
+			facts:      AgentOperationFacts{Class: AgentResourceAction, Descriptor: &sdkaction.Descriptor{Effect: sdkaction.EffectRead}},
+			defaultAsk: true,
+		},
+		{
+			name: "standalone write action", publicClass: AgentResourceAction,
+			facts:      AgentOperationFacts{Class: AgentResourceAction, Descriptor: &sdkaction.Descriptor{Effect: sdkaction.EffectWrite}, Destructive: true},
+			defaultAsk: true,
+		},
+		{
+			name: "exact destructive action in group", publicClass: AgentHostTool,
+			facts:      AgentOperationFacts{Class: AgentResourceAction, Descriptor: &sdkaction.Descriptor{Effect: sdkaction.EffectDestructive}},
+			defaultAsk: true, mandatoryAsk: true,
+		},
+		{
+			name: "exact explicit read action in group", publicClass: AgentHostTool,
+			facts:      AgentOperationFacts{Class: AgentResourceAction, Descriptor: explicit},
+			defaultAsk: true, mandatoryAsk: true,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tool := AgentToolPolicy{Class: tc.class}
-			require.Equal(t, tc.required, tool.Confirm(tc.operation, new(false), nil))
-			require.Equal(t, tc.required, tool.Confirm(tc.operation, new(true), new(false)))
+			tool := AgentToolPolicy{Class: tc.publicClass}
+			operation := tc.facts.Policy()
+			require.Equal(t, tc.defaultAsk, tool.Confirm(operation, nil, nil), "default")
+			require.Equal(t, tc.mandatoryAsk, tool.Confirm(operation, new(false), nil), "global waiver")
+			require.Equal(t, tc.mandatoryAsk, tool.Confirm(operation, new(true), new(false)), "connection waiver")
+			require.True(t, tool.Confirm(operation, new(false), new(true)), "connection opt-in")
 		})
 	}
 }

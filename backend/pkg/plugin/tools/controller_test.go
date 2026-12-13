@@ -2,11 +2,20 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -42,7 +51,7 @@ func (f *fakeProvider) CallTool(ctx *sdktypes.PluginContext, input sdktools.Call
 }
 
 type fakeBackend struct {
-	provider *fakeProvider
+	provider Provider
 	version  int
 }
 
@@ -298,6 +307,122 @@ func TestCancellationReportsWhetherCustomToolReachedProvider(t *testing.T) {
 				require.False(t, reply.Dispatched)
 				require.Zero(t, calls)
 			}
+		})
+	}
+}
+
+func TestToolExecutionUsesEarlierDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		declared uint32
+		parent   time.Duration
+		want     time.Duration
+	}{
+		{name: "declared deadline", declared: 1, parent: time.Minute, want: time.Second},
+		{name: "default deadline", parent: 20 * time.Minute, want: 600 * time.Second},
+		{name: "earlier caller deadline", declared: 5, parent: 500 * time.Millisecond, want: 500 * time.Millisecond},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl := NewController(logging.NewNop(), nil)
+				provider := &fakeProvider{
+					descriptors: []sdkaction.Descriptor{{
+						ID: "change", Label: "Change", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectWrite,
+						ParamsSchema: sdkaction.Schema{AdditionalProperties: new(false)}.Ptr(), DeadlineSeconds: tc.declared,
+					}},
+					callHook: func(ctx *sdktypes.PluginContext, _ sdktools.CallInput) {
+						<-ctx.Context.Done()
+					},
+				}
+				require.NoError(t, ctrl.OnPluginStart("alpha", config.PluginMeta{}, &fakeBackend{provider: provider}))
+
+				ctx, cancel := context.WithTimeout(t.Context(), tc.parent)
+				defer cancel()
+				started := time.Now()
+				reply, err := ctrl.CallTool(ctx, "alpha", nil, "change", []byte(`{}`))
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+				require.Equal(t, tc.want, time.Since(started))
+				require.True(t, reply.Dispatched)
+				require.Nil(t, reply.Result)
+			})
+		})
+	}
+}
+
+type failingToolRPCServer struct {
+	toolspb.UnimplementedToolsPluginServer
+
+	startup, rediscovered *toolspb.ListToolsResponse
+	discoveryErr          error
+	lists, calls          atomic.Int32
+}
+
+func (s *failingToolRPCServer) ListTools(context.Context, *toolspb.ListToolsRequest) (*toolspb.ListToolsResponse, error) {
+	if s.lists.Add(1) == 1 {
+		return s.startup, nil
+	}
+	return s.rediscovered, s.discoveryErr
+}
+
+func (s *failingToolRPCServer) CallTool(context.Context, *toolspb.CallToolRequest) (*toolspb.CallToolResponse, error) {
+	s.calls.Add(1)
+	return nil, status.Error(codes.Unavailable, "Tool discovery failed.")
+}
+
+func TestControllerPreservesSDKToolDispatchEvidence(t *testing.T) {
+	descriptor := sdkaction.Descriptor{
+		ID: "change", Label: "Change", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectWrite,
+		ParamsSchema: sdkaction.Schema{AdditionalProperties: new(false)}.Ptr(),
+	}
+	catalog := func(t *testing.T, d sdkaction.Descriptor) *toolspb.ListToolsResponse {
+		t.Helper()
+		raw, err := json.Marshal(d)
+		require.NoError(t, err)
+		return &toolspb.ListToolsResponse{ContractVersion: sdktools.ContractVersion, DescriptorsJson: [][]byte{raw}}
+	}
+
+	for _, tc := range []struct {
+		name         string
+		discoveryErr error
+		drift        bool
+		code         codes.Code
+		calls        int32
+	}{
+		{name: "rediscovery failed", discoveryErr: status.Error(codes.Unavailable, "Tool discovery failed."), code: codes.Unavailable},
+		{name: "descriptor changed", drift: true, code: codes.FailedPrecondition},
+		{name: "execution reply lost", code: codes.Unavailable, calls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			latest := descriptor
+			if tc.drift {
+				latest.Label = "Replacement"
+			}
+			peer := &failingToolRPCServer{
+				startup: catalog(t, descriptor), rediscovered: catalog(t, latest), discoveryErr: tc.discoveryErr,
+			}
+			listener := bufconn.Listen(1024 * 1024)
+			server := grpc.NewServer()
+			toolspb.RegisterToolsPluginServer(server, peer)
+			go func() { _ = server.Serve(listener) }()
+			t.Cleanup(server.Stop)
+			conn, err := grpc.NewClient("passthrough:///tools-dispatch",
+				grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
+				grpc.WithTransportCredentials(insecure.NewCredentials()),
+			)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = conn.Close() })
+			client, err := (&sdktools.Plugin{}).GRPCClient(t.Context(), nil, conn)
+			require.NoError(t, err)
+			provider, ok := client.(Provider)
+			require.True(t, ok)
+			ctrl := NewController(logging.NewNop(), nil)
+			require.NoError(t, ctrl.OnPluginStart("alpha", config.PluginMeta{}, &fakeBackend{provider: provider}))
+
+			reply, err := ctrl.CallTool(t.Context(), "alpha", nil, "change", []byte(`{}`))
+			require.Equal(t, tc.code, status.Code(err))
+			require.Equal(t, tc.calls != 0, reply.Dispatched)
+			require.Nil(t, reply.Result)
+			require.Equal(t, tc.calls, peer.calls.Load())
 		})
 	}
 }

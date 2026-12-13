@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -23,6 +24,21 @@ func MCPEligible(d *sdkaction.Descriptor) bool {
 // MCPResourceActionEligible restricts the grouped action tool to resource scopes.
 func MCPResourceActionEligible(d *sdkaction.Descriptor) bool {
 	return MCPEligible(d) && (d.Scope == sdkaction.ScopeInstance || d.Scope == sdkaction.ScopeType)
+}
+
+func mcpResourceActionRequiresIncarnation(d *sdkaction.Descriptor) bool {
+	return d.Scope == sdkaction.ScopeInstance && (d.Effect == sdkaction.EffectWrite || d.Effect == sdkaction.EffectDestructive)
+}
+
+// ValidateMCPResourceActionIncarnation checks the identity required to bind an
+// admitted instance change to its observed resource in History. The native
+// provider must still fence the write against that exact incarnation.
+func ValidateMCPResourceActionIncarnation(d *sdkaction.Descriptor, incarnation *string) error {
+	if mcpResourceActionRequiresIncarnation(d) &&
+		(incarnation == nil || *incarnation == "" || !graphhistory.ValidText(*incarnation)) {
+		return resourcev2.NewError("INVALID_REQUEST", "Use the nonempty incarnation from the observed resource reference.")
+	}
+	return nil
 }
 
 // MCPHints describe an exact action to the model, not a policy classification.
@@ -88,7 +104,7 @@ func mcpResourceActionSchema(d *sdkaction.Descriptor, typ *resourcev2.ResourceTy
 		properties["scope"] = MCPResourceScopeSchema(typ.QueryDimensions)
 		required = []string{MCPConnectionID, mcpInputArgument}
 	} else {
-		properties["reference"] = MCPResourceReferenceSchema(target, typ.IdentityDimensions)
+		properties["reference"] = mcpResourceReferenceSchema(target, typ.IdentityDimensions, mcpResourceActionRequiresIncarnation(d))
 		required = []string{MCPConnectionID, "reference", mcpInputArgument}
 	}
 	return mcpClosedObjectMap(properties, required)
@@ -112,6 +128,9 @@ func DispatchMCPResourceAction(ctx context.Context, dispatcher mcpActionDispatch
 	descriptor := request.ExpectedDescriptor
 	if !MCPResourceActionEligible(descriptor) {
 		err := resourcev2.NewError("UNSUPPORTED", "Action is not available to agents.")
+		return resourcev2.Value{}, MCPPreflightError(err)
+	}
+	if err := ValidateMCPResourceActionIncarnation(descriptor, request.Reference.Incarnation); err != nil {
 		return resourcev2.Value{}, MCPPreflightError(err)
 	}
 	// Validate against the retained declaration, not against a second copy of

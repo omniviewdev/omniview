@@ -122,6 +122,13 @@ type resourceArguments struct {
 	RelationshipType *string                       `json:"relationshipType"`
 }
 
+func (args resourceArguments) incarnation() string {
+	if args.Reference != nil && args.Reference.Incarnation != nil {
+		return *args.Reference.Incarnation
+	}
+	return ""
+}
+
 type catalogObserver interface {
 	ObserveCatalog(context.Context, string, resourcev2.AccessRoute) (resourcev2.Catalog, resource.Observation, error)
 	ResolveToolTarget(context.Context, string, resourcev2.AccessRoute, string) (resourcev2.ReadTarget, error)
@@ -740,6 +747,11 @@ func (binding *ResourceBinding) arguments(raw []byte) (resourceArguments, resour
 	if needsReference {
 		if err := resourcev2.ValidateAddress(args.Reference.Address, descriptor.IdentityDimensions); err != nil {
 			return args, target, err
+		}
+		if binding.Operation == opResourceAction {
+			if err := actions.ValidateMCPResourceActionIncarnation(binding.ActionDescriptor, args.Reference.Incarnation); err != nil {
+				return args, target, err
+			}
 		}
 	}
 	if binding.QuerySchema != nil {

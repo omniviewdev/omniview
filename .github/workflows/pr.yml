@@ -530,7 +530,7 @@ jobs:
               "$ACTION_RESULTS/candidate/benchmarks.txt" "$ACTION_RESULTS/candidate/required-benchmarks.txt"
           } 2>&1 | tee "$ACTION_RESULTS/comparison.txt"
 
-      - name: Measure the warm menus, visible progress and palette
+      - name: Measure warm action projections, menus, visible progress and palette
         id: ui-timing
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         working-directory: action-sources/candidate/host
@@ -543,6 +543,7 @@ jobs:
           pnpm exec vitest run --silent=false --no-file-parallelism --reporter=verbose --reporter=json \
             --outputFile.json="$ACTION_RESULTS/ui-report.json" \
             ui-next/plugins/host/PluginHost.pageMenus.test.tsx ui-next/shell/core/palette/perf.test.ts \
+            ui-next/plugins/host/actions/project/projectionBaseline.test.tsx \
             -t 'action baseline:|answers keystrokes within budget with 10,000 local candidates' \
             2>&1 | tee "$ACTION_RESULTS/ui-timing.log"
 
@@ -568,6 +569,12 @@ jobs:
 
             require_record("warm-row-menu-projection"; projection) and
             require_record("warm-header-menu-projection"; projection) and
+            require_record("warm-palette-projection"; projection) and
+            require_record("warm-bulk-projection"; projection) and
+            require_record("warm-problems-projection"; projection) and
+            require_record("warm-retry-projection"; projection) and
+            require_record("warm-chords-projection"; projection) and
+            require_record("warm-extension-projection"; projection) and
             require_record("jsdom-host-page-menus";
               .fixture.rows == 1000 and (.menus | menu) and (.headerMenus | menu) and
               .progress.updates == 100 and (.progress.elapsedMs | duration)) and
@@ -576,9 +583,11 @@ jobs:
               (.queries | length == 3 and all(.[]; .samplesMs | durations(30))))
           ' "$ACTION_RESULTS/ui-samples.jsonl"
           jq -e '
-            any(.testResults[].assertionResults[];
-              .title == "answers keystrokes within budget with 10,000 local candidates including 2,000 host actions"
-              and .status == "passed") or error("action-inclusive palette budget test did not pass")
+            def passed($title): any(.testResults[].assertionResults[]; .title == $title and .status == "passed");
+            (passed("answers keystrokes within budget with 10,000 local candidates including 2,000 host actions")
+              or error("action-inclusive palette budget test did not pass")) and
+            (passed("action baseline: non-menu projections from retained action catalogs")
+              or error("non-menu action projection timing test did not pass"))
           ' "$ACTION_RESULTS/ui-report.json"
 
       - name: Upload action snapshots and raw timings

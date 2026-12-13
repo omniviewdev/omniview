@@ -25,6 +25,8 @@ import (
 
 var tracer = otel.Tracer("omniview.tools")
 
+const defaultToolDeadline = 600 * time.Second
+
 // Provider is the SDK tools provider dispensed from a plugin backend.
 type Provider = sdktools.Provider
 
@@ -48,7 +50,8 @@ type toolCatalog struct {
 }
 
 // CallResult carries host evidence independently of the provider's reply.
-// Dispatched stays true if admission reached the provider but lost its result.
+// Dispatched reports whether the execution RPC or in-process provider was
+// called, even if no result was received. Discovery does not count.
 type CallResult struct {
 	Result     *sdktools.Result
 	Dispatched bool
@@ -461,17 +464,20 @@ func (c *controller) callTool(
 			return CallResult{}, admitErr
 		}
 	}
-	callCtx, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(generation.ctx, cancel)
-	defer stop()
-	defer cancel()
-	ctx = callCtx
-
 	selected, err := entry.eligibleTool(ctx, name)
 	if err != nil {
 		return CallResult{}, err
 	}
 	descriptor := selected.descriptor
+	timeout := defaultToolDeadline
+	if descriptor.DeadlineSeconds != 0 {
+		timeout = time.Duration(descriptor.DeadlineSeconds) * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	stop := context.AfterFunc(generation.ctx, cancel)
+	defer stop()
+	defer cancel()
+
 	borrowed := descriptor.ConnectionOwner != ""
 	if borrowed && (connection == nil || connection.ID == "" || delegator == nil) {
 		return CallResult{}, resourcev2.NewError("DELEGATION_NOT_ACTIVE", "The delegated tool call is not active.")
@@ -518,8 +524,8 @@ func (c *controller) dispatchTool(
 	ctx context.Context, pluginID string, generation *toolGeneration, provider Provider,
 	connection *sdktypes.Connection, input sdktools.CallInput,
 ) (CallResult, error) {
-	// The lifetime watcher is asynchronous. Check both lifetimes after all
-	// admission work and only attest dispatch once the provider is called.
+	// The lifetime watcher is asynchronous. Check both lifetimes again after
+	// host admission. The SDK client also checks before the execution RPC.
 	if err := generation.ctx.Err(); err != nil {
 		return CallResult{}, err
 	}
@@ -534,8 +540,14 @@ func (c *controller) dispatchTool(
 		pluginCtx = sdktypes.NewPluginContext(ctx, "mcp", nil, nil, nil)
 	}
 
-	result, err := provider.CallTool(pluginCtx, input)
 	reply := CallResult{Result: nil, Dispatched: true}
+	var result *sdktools.Result
+	var err error
+	if client, ok := provider.(*sdktools.PluginClient); ok {
+		result, reply.Dispatched, err = client.CallToolWithDispatch(pluginCtx, input)
+	} else {
+		result, err = provider.CallTool(pluginCtx, input)
+	}
 	if cancelErr := ctx.Err(); cancelErr != nil {
 		return reply, cancelErr
 	}

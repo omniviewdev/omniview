@@ -107,6 +107,35 @@ type AgentOperationPolicy struct {
 	ConfirmByDefault bool
 }
 
+// AgentOperationFacts describe the exact operation or unresolved group at the
+// current gate, independently of the public tool that owns the overrides.
+type AgentOperationFacts struct {
+	Class                AgentToolClass
+	GroupPreflight       bool
+	Destructive          bool
+	ExplicitConfirmation bool
+	RawMutation          bool
+	MutationVerb         string
+	Descriptor           *sdkaction.Descriptor
+}
+
+// Policy classifies the operation's confirmation requirement and default.
+func (f AgentOperationFacts) Policy() AgentOperationPolicy {
+	var policy AgentOperationPolicy
+	policy.HostRequired = f.ExplicitConfirmation
+	policy.ConfirmByDefault = f.Destructive
+	switch {
+	case f.Class == AgentResourceAction:
+		policy.Descriptor = f.Descriptor
+		policy.ConfirmByDefault = true
+	case f.RawMutation:
+		policy.HostRequired = policy.HostRequired || MutationRequiresConfirmation(f.MutationVerb)
+	case f.Class == AgentHostTool && !f.GroupPreflight:
+		policy.HostRequired = policy.HostRequired || f.Destructive
+	}
+	return policy
+}
+
 // RequiresConfirmation reports whether overrides may not waive consent.
 func (t AgentToolPolicy) RequiresConfirmation(operation AgentOperationPolicy) bool {
 	return t.Class == AgentCustomTool || operation.HostRequired ||

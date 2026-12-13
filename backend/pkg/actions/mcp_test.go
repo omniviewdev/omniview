@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -107,6 +108,81 @@ func TestMCPResourceBindingSchemaWireShape(t *testing.T) {
 		},
 		"maxItems":2,"minItems":2,"type":"array"
 	}`, string(scope))
+}
+
+func TestMCPInstanceActionSchemaRequiresObservedIncarnationForChanges(t *testing.T) {
+	typ := resourcev2.ResourceType{Type: "items", DisplayName: "Items"}
+	target := resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: "cluster"}, Type: typ.Type, Provider: "native", Authority: "cluster-a"}
+	for _, effect := range []sdkaction.Effect{sdkaction.EffectRead, sdkaction.EffectWrite, sdkaction.EffectDestructive} {
+		t.Run(string(effect), func(t *testing.T) {
+			descriptor := sdkaction.Descriptor{
+				ID: "inspect", Scope: sdkaction.ScopeInstance, Effect: effect, ParamsSchema: &sdkaction.Schema{AdditionalProperties: new(false)},
+				Confirmation: &sdkaction.Confirmation{Title: "Run action", Message: "Review the resource.", Label: "Run"},
+			}
+			projected, ok := ProjectMCPResourceAction(&descriptor, &typ, &target)
+			require.True(t, ok)
+			encoded, err := json.Marshal(projected.InputSchema)
+			require.NoError(t, err)
+			var schema jsonschema.Schema
+			require.NoError(t, json.Unmarshal(encoded, &schema))
+			resolved, err := schema.Resolve(nil)
+			require.NoError(t, err)
+
+			reference := map[string]any{"address": map[string]any{
+				"provider": target.Provider, "authority": target.Authority, "type": typ.Type, "id": "item", "scope": []any{},
+			}}
+			args := map[string]any{
+				MCPConnectionID: target.Route.Connection, "reference": reference,
+				"input": map[string]any{"kind": "map", "value": map[string]any{}},
+			}
+			if effect == sdkaction.EffectRead {
+				require.NoError(t, resolved.Validate(args), "address-only reads stay available")
+			} else {
+				require.Error(t, resolved.Validate(args), "an omitted incarnation cannot authorize a change")
+				for _, token := range []any{"", nil, "before\x00after", strings.Repeat("x", graphhistory.MaxNameBytes+1)} {
+					reference["incarnation"] = token
+					require.Error(t, resolved.Validate(args))
+				}
+			}
+			reference["incarnation"] = "observed-uid"
+			require.NoError(t, resolved.Validate(args))
+		})
+	}
+}
+
+func TestDispatchMCPInstanceWriteRequiresObservedIncarnation(t *testing.T) {
+	descriptor := sdkaction.Descriptor{
+		ID: "cordon", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, ParamsSchema: &sdkaction.Schema{AdditionalProperties: new(false)},
+	}
+	request := resourcev2.ActionRequest{
+		Route: resourcev2.AccessRoute{Connection: "cluster"}, Action: descriptor.ID, ExpectedDescriptor: &descriptor,
+		Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{
+			Provider: "native", Authority: "cluster-a", Type: "items", ID: "item", Scope: []resourcev2.ScopeEntry{},
+		}},
+		Input: resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{}},
+	}
+	calls := 0
+	provider := mcpActionFunc(func(_ context.Context, _ string, actual resourcev2.ActionRequest) (resourcev2.Value, error) {
+		calls++
+		require.Equal(t, request.Reference, actual.Reference)
+		return resourcev2.Value{Kind: "null"}, nil
+	})
+
+	maxMultibyteChars := graphhistory.MaxNameBytes / len("é")
+	for _, token := range []*string{nil, new(""), new("\xff"), new("before\x00after"), new(strings.Repeat("é", maxMultibyteChars+1))} {
+		request.Reference.Incarnation = token
+		_, err := DispatchMCPResourceAction(t.Context(), provider, "fixture", request)
+		require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+		var refused *apperror.AppError
+		require.ErrorAs(t, err, &refused)
+		require.True(t, refused.NotDispatched)
+		require.Zero(t, calls)
+	}
+
+	request.Reference.Incarnation = new(strings.Repeat("é", maxMultibyteChars))
+	_, err := DispatchMCPResourceAction(t.Context(), provider, "fixture", request)
+	require.NoError(t, err)
+	require.Equal(t, 1, calls)
 }
 
 func mcpTypeRequest(target resourcev2.ReadTarget, id string, descriptor *sdkaction.Descriptor, input resourcev2.Value) resourcev2.ActionRequest {

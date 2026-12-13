@@ -12,8 +12,9 @@ name: UI next Pods cluster check
 # the plugin connects to a cluster that already has the group, and reads that host's first Pods page, never pressing Retry: the page must list the Pods as kubectl does, the host must refuse no request of it, and the host's facts for
 # the connection must name the group (`unavailable-group` mode of pods-cluster.check.mjs, unavailable.mjs). Against the plugin before #281 (ec5a06ea) that check fails on the first load.
 #
-# THE PIN. Kubernetes #392 on `feature/ui-next` adds a cordon example and real RBAC samples. It includes #391 (873bece95c36e63b9052eae91ca8e919c26f634b), which adds drain receipts and History and was packed from host a8e444c05d35a8fb44cb7b8d04a6ea8a55e59b18 (#1102).
-# The previous pin was 5896ca9e5cd946cfb157d89d1f85a57ac5775e59 (Kubernetes #390), built from host 2c58da7001fdc0d9abdcc57d3f3caecdc2a72cb1 (#1100). The types-only pages contract is no longer copied.
+# THE PIN. Kubernetes #393 on `feature/ui-next` prevents implicit action replay and reports observation loss. It retains host vendor a8e444c05d35a8fb44cb7b8d04a6ea8a55e59b18 (#1102).
+# Before #393: b6a7c7462881ce0bee0426650ab3607e78da0d56 (#392: cordon example and real RBAC samples), including #391 (873bece95c36e63b9052eae91ca8e919c26f634b: drain receipts and History, same host vendor).
+# Before #392: 5896ca9e5cd946cfb157d89d1f85a57ac5775e59 (Kubernetes #390), built from host 2c58da7001fdc0d9abdcc57d3f3caecdc2a72cb1 (#1100). The types-only pages contract is no longer copied.
 # Before #390: e4f9c6e36d893167cc5c863304318f897c3ccc8e (Kubernetes #389), packed from c1871c3d5ef418730fdd1ac51db9b51852a5c213.
 # Before #389: 9004672d8aca02d959828e7861db3c1631520331 (Kubernetes #388), which was vendored from host a4e82a6ee1aa61a148bcdb5b832e4d7e3f99224f (#1085), preserved the native Deployment gate and allowed an explicit retry after a declined Secret reveal.
 # Before #388: 6438a032d2391ed0b881e848c410a965f36024d3 (Kubernetes #383), which maps verified resource addresses to native detail pages.
@@ -60,7 +61,7 @@ env:
   # The Kubernetes plugin: its `feature/ui-next` branch at the pin described above. Bump it deliberately.
   KUBERNETES_PLUGIN_REPOSITORY: omniviewdev/omniview-plugin-kubernetes
   KUBERNETES_PLUGIN_BRANCH: feature/ui-next
-  KUBERNETES_PLUGIN_REF: b6a7c7462881ce0bee0426650ab3607e78da0d56
+  KUBERNETES_PLUGIN_REF: 63113e8c852a7a58cdec0819ed73f17553eff70c
   # The host in the mode the skeleton used: browser server mode, channel feature-ui-next, a private HOME per host (scripts/ui-next-pods/host.sh).
   # OMNIVIEW_UI=next is set on the step that builds the host only: the plugin has no flavour switch (decision A16) and its build must not see one.
   OMNIVIEW_E2E_WORK: ${{ github.workspace }}/.ui-next-pods

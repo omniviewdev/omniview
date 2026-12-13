@@ -466,6 +466,12 @@ test('nightly UI timings fail closed when a passing Vitest run omitted a probe o
   const records = [
     { scenario: 'warm-row-menu-projection', ...projection },
     { scenario: 'warm-header-menu-projection', ...projection },
+    { scenario: 'warm-palette-projection', ...projection },
+    { scenario: 'warm-bulk-projection', ...projection },
+    { scenario: 'warm-problems-projection', ...projection },
+    { scenario: 'warm-retry-projection', ...projection },
+    { scenario: 'warm-chords-projection', ...projection },
+    { scenario: 'warm-extension-projection', ...projection },
     {
       scenario: 'jsdom-host-page-menus',
       fixture: { rows: 1000 },
@@ -479,9 +485,12 @@ test('nightly UI timings fail closed when a passing Vitest run omitted a probe o
       queries: Array(3).fill({ samplesMs: Array(30).fill(5) }),
     },
   ];
-  const verdict = (samples, status = 'passed') => {
-    const title = 'answers keystrokes within budget with 10,000 local candidates including 2,000 host actions';
-    writeFileSync(path.join(directory, 'ui-report.json'), JSON.stringify({ testResults: [{ assertionResults: [{ title, status }] }] }));
+  const verdict = (samples, { palette = 'passed', projections = 'passed' } = {}) => {
+    const assertionResults = [
+      { title: 'answers keystrokes within budget with 10,000 local candidates including 2,000 host actions', status: palette },
+      { title: 'action baseline: non-menu projections from retained action catalogs', status: projections },
+    ];
+    writeFileSync(path.join(directory, 'ui-report.json'), JSON.stringify({ testResults: [{ assertionResults }] }));
     writeFileSync(path.join(directory, 'ui-timing.log'), samples.map((record) => `ACTION_BASELINE ${JSON.stringify(record)}\n`).join(''));
     return runStep(step, { ACTION_RESULTS: directory });
   };
@@ -496,7 +505,14 @@ test('nightly UI timings fail closed when a passing Vitest run omitted a probe o
   const missingHeaderOpens = verdict(records.map((record) => record.menus ? { ...record, headerMenus: undefined } : record));
   assert.ok(missingHeaderOpens.status > 0, missingHeaderOpens.output);
   assert.ok(missingHeaderOpens.output.includes('incomplete timing samples for jsdom-host-page-menus'), missingHeaderOpens.output);
-  const skippedBudget = verdict(records, 'pending');
+  const shortChords = verdict(records.map((record) => record.scenario === 'warm-chords-projection'
+    ? { ...record, samplesMs: record.samplesMs.slice(1) } : record));
+  assert.ok(shortChords.status > 0, shortChords.output);
+  assert.ok(shortChords.output.includes('incomplete timing samples for warm-chords-projection'), shortChords.output);
+  const skippedBudget = verdict(records, { palette: 'pending' });
   assert.ok(skippedBudget.status > 0, skippedBudget.output);
   assert.ok(skippedBudget.output.includes('action-inclusive palette budget test did not pass'), skippedBudget.output);
+  const skippedProjections = verdict(records, { projections: 'pending' });
+  assert.ok(skippedProjections.status > 0, skippedProjections.output);
+  assert.ok(skippedProjections.output.includes('non-menu action projection timing test did not pass'), skippedProjections.output);
 });

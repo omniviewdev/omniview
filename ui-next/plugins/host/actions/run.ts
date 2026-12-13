@@ -56,6 +56,7 @@ export type ActionRunner = {
 };
 
 const stale = 'This action is no longer available for the current target.';
+const catalogChanged = 'The available actions changed. Select the action again.';
 const failed = 'The action could not be completed.';
 const unknown = 'The action outcome is unknown.';
 const cancelled = 'The action was cancelled.';
@@ -66,6 +67,12 @@ const activityTitleLimit = 512;
 
 class RunIssue extends Error {
   constructor(message: string, readonly show = true) {
+    super(message);
+  }
+}
+
+class CatalogResetIssue extends RunIssue {
+  constructor(message = catalogChanged) {
     super(message);
   }
 }
@@ -95,7 +102,7 @@ function publicIssue(error: unknown): RunIssue {
     return new RunIssue(cancelled);
   }
 
-  return new RunIssue(code === 'RESET_REQUIRED' ? stale : failed);
+  return code === 'RESET_REQUIRED' ? new CatalogResetIssue() : new RunIssue(failed);
 }
 
 function requestFor(item: ActionItemV1, input: Value): HostActionRequest {
@@ -138,16 +145,18 @@ function bindSourceRevision(input: Value, revision: string): Value {
 
 function singleEnvelope(
   item: ActionItemV1, input: Value, tracked: boolean, retryOf: string | undefined, revision: string | undefined,
+  catalogToken: string | undefined,
 ): Exclude<HostActionBudgetRequest, { lane: 'bulk' }> {
   const request = requestFor(item, revision === undefined ? input : bindSourceRevision(input, revision));
+  const observation = catalogToken === undefined ? undefined : { catalogToken };
   if (retryOf !== undefined) {
-    return { lane: 'retry', request: { request, retryOf } };
+    return { lane: 'retry', request: { request, retryOf, ...observation } };
   }
 
   if (tracked) {
     const { label } = item.descriptor;
     const title = fitsActivityTitle(label) ? label : fitsActivityTitle(request.action) ? request.action : 'Resource action';
-    return { lane: 'tracked', request: { pluginID: item.ref.target.pluginID, request, presentation: { title } } };
+    return { lane: 'tracked', request: { pluginID: item.ref.target.pluginID, request, presentation: { title }, ...observation } };
   }
 
   return { lane: item.descriptor.streaming ? 'stream' : 'unary', request };
@@ -318,8 +327,13 @@ async function terminalSnapshot(handle: string, signal: AbortSignal): Promise<Va
         switch (event.type) {
           case 'complete': resolve(event.data); break;
           case 'cancelled': reject(new RunIssue(cancelled)); break;
-          case 'error': reject(new RunIssue(failed)); break;
-          case 'progress': case 'ready': case 'unknown': reject(new RunIssue(unknown)); break;
+          case 'error':
+            reject(event.error?.code === 'RESET_REQUIRED' ? new CatalogResetIssue() : new RunIssue(failed));
+            break;
+          case 'unknown':
+            reject(event.error?.code === 'RESET_REQUIRED' ? new CatalogResetIssue(unknown) : new RunIssue(unknown));
+            break;
+          case 'progress': case 'ready': reject(new RunIssue(unknown)); break;
         }
       };
 
@@ -331,8 +345,9 @@ async function terminalSnapshot(handle: string, signal: AbortSignal): Promise<Va
         snapshot => {
           attaching = undefined; receive(snapshot); 
         },
-        () => {
-          attaching = undefined; reject(new RunIssue(unknown)); 
+        (error: unknown) => {
+          attaching = undefined;
+          reject(parseAppError(error).code === 'RESET_REQUIRED' ? new CatalogResetIssue(unknown) : new RunIssue(unknown));
         },
       );
     });
@@ -449,7 +464,8 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
   async function invoke<T>(
     available: () => boolean, options: LiveOptions | undefined, work: (intent: Intent) => Promise<T>,
-    { showErrors = true, currentBeforeSend, release }: {
+    { catalogItem, showErrors = true, currentBeforeSend, release }: {
+      readonly catalogItem?: ActionItemV1 | undefined;
       readonly showErrors?: boolean; readonly currentBeforeSend?: () => boolean; readonly release?: () => void;
     } = {},
   ): Promise<T> {
@@ -511,7 +527,9 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     };
 
     let unwatchReadiness: (() => void) | undefined;
+    let dispatched = false;
     const sent = (pluginID: string, route: AccessRoute) => {
+      dispatched = true;
       // Native retry admission publishes a successor before consent, retiring the predecessor.
       preflight = undefined;
       unwatchReadiness = watchHostActionReadiness(pluginID, route, () => {
@@ -541,7 +559,12 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         throw error;
       }
 
-      const issue = publicIssue(signal.aborted ? signal.reason : error);
+      const reported = publicIssue(error);
+      const issue = signal.aborted ? publicIssue(signal.reason) : reported;
+      if (dispatched && catalogItem !== undefined && reported instanceof CatalogResetIssue) {
+        store.refreshAfterReset(catalogItem);
+      }
+
       if (!disposed) {
         show(issue.show ? { id, kind: 'failure', message: issue.message, dismiss: () => {
           dismiss(id); 
@@ -585,6 +608,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         throw new RunIssue(stale);
       }
 
+      const catalogToken = tracked ? store.catalogToken(item) : undefined;
       const supplied = options?.input;
       if (retryOf !== undefined && revision !== undefined && supplied !== undefined) {
         rejectRevisionMismatch(supplied, revision);
@@ -592,11 +616,11 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
       const input = retryOf === undefined && supplied !== undefined ? structuredClone(supplied) : needsParameters(descriptor)
         ? await ask(intent, item, value => {
-          assertHostActionRequestBudget(pluginID, singleEnvelope(item, value, tracked, retryOf, revision));
+          assertHostActionRequestBudget(pluginID, singleEnvelope(item, value, tracked, retryOf, revision, catalogToken));
         })
         : emptyParameters(descriptor);
       check();
-      const envelope = singleEnvelope(item, input, tracked, retryOf, revision);
+      const envelope = singleEnvelope(item, input, tracked, retryOf, revision, catalogToken);
       show({ id, kind: 'running', label: descriptor.label, dismiss: tracked ? undefined : cancel });
       const beforeDispatch = authorize === undefined ? undefined : async () => {
         check();
@@ -639,6 +663,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         dismiss(id); 
       } });
     }, {
+      catalogItem: item,
       currentBeforeSend: options?.retryOf === undefined ? undefined : options.retryCurrent,
       release: options?.release,
     });
@@ -653,7 +678,9 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       const { pluginID, route } = first.ref.target;
       const { descriptor } = first;
       const { id, signal, check, sent } = intent;
+      const catalogToken = store.catalogToken(first);
       const request = (input: Value) => ({
+        ...(catalogToken === undefined ? undefined : { catalogToken }),
         requests: selected.map(({ ref }) => {
           const { reference } = ref.target;
           if (reference === undefined) {
@@ -682,7 +709,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
       show(null);
       return record;
-    });
+    }, { catalogItem: selected[0] });
   }
 
   async function runDelete(item: ActionItemV1, { request, current: origin, watch, execute }: DeleteOptions): Promise<DeleteBatchResult> {

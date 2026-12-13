@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -191,6 +192,7 @@ func TestWailsRunRejectsUntrustedLaneArguments(t *testing.T) {
 		{"tracked plugin mismatch", laneTracked, `{"pluginID":"other","request":` + action + `,"presentation":{}}`},
 		{"tracked parent spoof", laneTracked, `{"pluginID":"p1","request":` + action + `,"presentation":{},"parentId":"someone-else"}`},
 		{"tracked parent null", laneTracked, `{"pluginID":"p1","request":` + action + `,"presentation":{},"parentId":null}`},
+		{"tracked invalid catalog token", laneTracked, `{"pluginID":"p1","request":` + action + `,"presentation":{},"catalogToken":"invalid"}`},
 		{"bulk approval", laneBulk, `{"requests":[` + action + `],"approved":true}`},
 		{"bulk caller parent", laneBulk, `{"requests":[` + action + `],"parentId":"spoofed"}`},
 		{"bulk duplicate key", laneBulk, `{"requests":[],"requests":[` + action + `]}`},
@@ -335,6 +337,85 @@ func TestWailsRunDispatchesWithWindowPrincipal(t *testing.T) {
 		commandWire, marshalErr := json.Marshal(commandResult)
 		require.NoError(t, marshalErr)
 		require.JSONEq(t, test.wire, string(commandWire))
+	}
+}
+
+type resetEventWindow struct {
+	wailsTestNativePage
+	id     uint
+	events chan *application.CustomEvent
+}
+
+func (w *resetEventWindow) ID() uint { return w.id }
+
+func (w *resetEventWindow) DispatchWailsEvent(event *application.CustomEvent) {
+	w.events <- event
+}
+
+func TestWailsTrackedStreamRefreshesOnlyIssuingCatalog(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		ready bool
+	}{
+		{name: "before ready", ready: false},
+		{name: "after ready", ready: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newRegistryFixture(t, 1, 1)
+			fixture.list[0].Effect, fixture.list[0].Streaming = sdkaction.EffectWrite, true
+			hub, provider, _ := newPipelineGuardHub(t, fixture, nil)
+			activity := usePipelineGuardRecorder(t, hub)
+			unblock := make(chan struct{})
+			finish := sync.OnceFunc(func() { close(unblock) })
+			defer finish()
+			provider.stream = func(out chan<- actionStreamEvent) error {
+				if test.ready {
+					out <- actionStreamEvent{Type: sdkaction.EventReady}
+					<-unblock
+				}
+				out <- actionStreamEvent{
+					Type:  sdkaction.EventError,
+					Error: &resourcev2.ResourceOperationError{Code: actionResetRequired, Message: "Declaration changed."},
+				}
+				return nil
+			}
+
+			issuer := &resetEventWindow{wailsTestNativePage: wailsTestNativePage{Window: nil}, id: 1, events: make(chan *application.CustomEvent, 2)}
+			other := &resetEventWindow{wailsTestNativePage: wailsTestNativePage{Window: nil}, id: 2, events: make(chan *application.CustomEvent, 2)}
+			realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(register func(application.Window)) {
+				register(issuer)
+				register(other)
+			}))
+			controller := &wailsLaneController{Hub: hub, bulk: nil, retry: nil, delete: nil, withdrawDelete: nil, command: nil}
+			service := NewService(controller, invocation.NewAuthenticatedWindows(realm), nil)
+			ctx := invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, issuer), issuer.ID())
+			token := uuid.NewString()
+			request := pipelineGuardRequest(fixture)
+			request.ExpectedDescriptor = &fixture.list[0]
+			encoded, err := json.Marshal(map[string]any{
+				"pluginID": pipelineGuardPlugin, "request": request,
+				"presentation": map[string]string{"title": "Change items"}, actionCatalogTokenField: token,
+			})
+			require.NoError(t, err)
+
+			result, err := service.Run(ctx, pipelineGuardPlugin, laneTracked, string(encoded))
+			if test.ready {
+				require.NoError(t, err)
+				require.NotNil(t, result.Record)
+				require.Empty(t, issuer.events)
+			} else {
+				requireActionBindingCode(t, err, actionResetRequired)
+			}
+			finish()
+			event := receiveConsentTest(t, issuer.events)
+			require.Equal(t, actionCatalogResetEvent, event.Name)
+			require.Equal(t, token, event.Data)
+			require.Empty(t, other.events)
+			require.EqualValues(t, 1, provider.dispatches.Load())
+			records := activity.Snapshot().Records
+			require.Len(t, records, 1)
+			require.Equal(t, string(sdkaction.OutcomeFailed), records[0].Task.State)
+		})
 	}
 }
 

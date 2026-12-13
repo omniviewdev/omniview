@@ -32,6 +32,7 @@ type authorityCall struct {
 	arguments               []byte
 	operation               string
 	target                  invocation.Target
+	incarnation             string
 	bound, dispatched       bool
 	confirm, approved       bool
 	graphRootAdmitted       bool
@@ -196,12 +197,14 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 		operation = "resource.ListConnections"
 		target = invocation.Target{Provider: tool.PluginID}
 	}
+	var incarnation string
 	if tool.Resource != nil {
-		var err error
-		target, err = tool.Resource.InvocationTarget(args)
+		decoded, readTarget, err := tool.Resource.arguments(args)
 		if err != nil {
 			return ctx, err
 		}
+		target = tool.Resource.invocationTarget(decoded, readTarget)
+		incarnation = decoded.incarnation()
 		operation = tool.Resource.Operation
 		if connection != "" && connection != target.Connection {
 			return ctx, errAuthority
@@ -222,7 +225,7 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 	c := &authorityCall{principal: scope.Principal(), ctx: callCtx, cancel: cancel,
 		credential: parent.credential, session: session.id, id: uuid.NewString(), epoch: a.epoch,
 		policy: a.policy, catalog: a.catalog, tool: tool, connection: connection,
-		arguments: append([]byte(nil), args...), operation: operation, target: target, bound: true}
+		arguments: append([]byte(nil), args...), operation: operation, target: target, incarnation: incarnation, bound: true}
 	c.confirm = a.cfg.Confirm(tool.PluginID, connection, tool)
 	// Authority replaces its document on update; the captured maps remain
 	// immutable and share the exact revision used to bind consent.
@@ -279,6 +282,7 @@ func (a *Authority) resolveResourceGroup(ctx context.Context, tool ToolInfo, raw
 	c.resolved = &tool
 	c.operation = tool.Resource.Operation
 	c.target = target
+	c.incarnation = args.incarnation()
 	c.arguments = append([]byte(nil), raw...)
 	c.confirm = a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, tool)
 	c.approved = false

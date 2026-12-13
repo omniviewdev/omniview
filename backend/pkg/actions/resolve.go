@@ -134,7 +134,7 @@ func (h *Hub) discoverActions(ctx context.Context, pluginID string, route resour
 	if err != nil {
 		return nil, ActionObservation{}, err
 	}
-	if stamp != observation.key.stamp {
+	if stamp != observation.key.stamp || !observation.listCurrent() {
 		return nil, ActionObservation{}, errRegistryChanged
 	}
 	return list, observation, nil
@@ -146,11 +146,13 @@ type preparedAction struct {
 	consent *pendingConsent
 }
 
-func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.ActionRequest, streaming *bool) (preparedAction, func(), error) {
-	if err := validateHostActionRequest(ctx, request); err != nil {
+func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.ActionRequest, streaming *bool) (_ preparedAction, _ func(), retErr error) {
+	resolveCtx, span := startActionStage(ctx, actionResolveSpan)
+	defer func() { endActionStage(span, retErr) }()
+	if err := validateHostActionRequest(resolveCtx, request); err != nil {
 		return preparedAction{}, nil, err
 	}
-	source, cleanup, err := h.host.Acquire(ctx, pluginID, request.Route)
+	source, cleanup, err := h.host.Acquire(resolveCtx, pluginID, request.Route)
 	if err != nil {
 		return preparedAction{}, nil, err
 	}
@@ -159,12 +161,16 @@ func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.A
 		cleanup()
 		return preparedAction{}, nil, err
 	}
+	plan.Context = restoreActionSpan(plan.Context, ctx, span)
+	source.Context = restoreActionSpan(source.Context, ctx, span)
 	return preparedAction{Plan: plan, source: source, consent: nil}, cleanup, nil
 }
 
 // Cache expiry is not a change in the approved evidence. Refresh only on the
 // same acquired source and retain the exact descriptor pin.
-func (h *Hub) refreshApprovedAction(ctx context.Context, pluginID string, action *preparedAction, stamp Stamp) error {
+func (h *Hub) refreshApprovedAction(ctx context.Context, pluginID string, action *preparedAction, stamp Stamp) (retErr error) {
+	ctx, span := startActionStage(ctx, actionResolveSpan)
+	defer func() { endActionStage(span, retErr) }()
 	approved := action.observation
 	if err := approved.checkAgainst(approved, action.Request.Action); err != nil {
 		return err
@@ -208,6 +214,8 @@ func checkApprovalStamp(ctx context.Context, source Source, expected Stamp) erro
 // revalidate admits ordinary providers against fresh native evidence. Their
 // Action methods may ignore ExpectedDescriptor, unlike prepared transport.
 func (a preparedAction) revalidate(ctx context.Context) (retErr error) {
+	ctx, span := startActionStage(ctx, actionResolveSpan)
+	defer func() { endActionStage(span, retErr) }()
 	if err := a.Check(ctx); err != nil {
 		return err
 	}

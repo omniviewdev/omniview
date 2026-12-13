@@ -1,4 +1,4 @@
-import type { AccessRoute, ActionDescriptor, ActionScope } from '@omniviewdev/runtime/ui/v2';
+import { parseAppError, type AccessRoute, type ActionDescriptor, type ActionScope } from '@omniviewdev/runtime/ui/v2';
 import { actionDisabledReason, sameReference } from './availability';
 import { requiresSourceRevision } from './parameters';
 import { BUILTIN_DELETE_ACTION, type ActionItemV1, type ActionTargetV1 } from './types';
@@ -7,6 +7,12 @@ export type ActionStore = {
   retain(target: ActionTargetV1): () => void;
   /** Retire retained catalogs for one connection, or all catalogs of a plugin. */
   invalidate(pluginID: string, connection?: string): void;
+  /** Refresh only the retained observation that issued a rejected action. */
+  refreshAfterReset(itemOrToken: ActionItemV1 | string): void;
+  /** Try discovery again only for retained catalogs that failed to load. */
+  retryFailedDiscovery(): void;
+  /** Opaque observation identity to correlate asynchronous native resets. */
+  catalogToken(item: ActionItemV1): string | undefined;
   subscribe(listener: () => void): () => void;
   snapshot(): number;
   items(target: ActionTargetV1): readonly ActionItemV1[];
@@ -24,7 +30,7 @@ export type BuiltinDeleteRegistration = {
 };
 
 type LoadCatalog = (pluginID: string, route: AccessRoute, type: string) => Promise<readonly ActionDescriptor[]>;
-type Observation = { readonly key: string };
+type Observation = { readonly key: string; token?: string };
 type Catalog = {
   readonly pluginID: string;
   readonly route: AccessRoute;
@@ -101,6 +107,8 @@ function freezeDescriptorTree(value: unknown): void {
 export function createActionStore(load: LoadCatalog): ActionStore {
   const catalogs = new Map<string, Catalog>();
   const origins = new WeakMap<ActionItemV1, Observation>();
+  const observationsByToken = new Map<string, Observation>();
+  const failedDiscovery = new Set<Observation>();
   const builtinDeletes = new Set<ActionItemV1>();
   const subscriptions = new Set<{ readonly listener: () => void }>();
   let version = 0;
@@ -120,24 +128,57 @@ export function createActionStore(load: LoadCatalog): ActionStore {
     }
   }
 
-  function isLive(entry: Catalog, observation: Observation): boolean {
-    return catalogs.get(observation.key) === entry && entry.observation === observation;
+  function liveCatalog(observation: Observation | undefined): Catalog | undefined {
+    if (observation === undefined) {
+      return undefined;
+    }
+
+    const entry = catalogs.get(observation.key);
+    return entry?.observation === observation ? entry : undefined;
+  }
+
+  function retireObservation(observation: Observation): void {
+    failedDiscovery.delete(observation);
+    if (observation.token !== undefined) {
+      observationsByToken.delete(observation.token);
+    }
+  }
+
+  function renew(entry: Catalog): Observation {
+    retireObservation(entry.observation);
+    entry.actions = undefined;
+    const observation = { key: entry.observation.key };
+    entry.observation = observation;
+    return observation;
   }
 
   async function refresh(entry: Catalog, observation: Observation): Promise<void> {
-    if (!isLive(entry, observation)) {
-      return;
-    }
-
+    // Claim the demand before calling the loader so retain/focus/online join
+    // this read instead of starting one of their own.
+    failedDiscovery.delete(observation);
     let descriptors: readonly ActionDescriptor[];
-    try {
-      descriptors = await load(entry.pluginID, entry.route, entry.type);
-    } catch {
-      // A failed read leaves no catalog. A lifecycle invalidation can try again.
-      return;
+    for (let attempt = 0; ; attempt++) {
+      if (liveCatalog(observation) !== entry) {
+        return;
+      }
+
+      try {
+        descriptors = await load(entry.pluginID, entry.route, entry.type);
+        break;
+      } catch (error) {
+        // A discovery reset can retire the native cache. Try that read once
+        // more, but never replay the action that prompted discovery.
+        if (attempt !== 0 || parseAppError(error).code !== 'RESET_REQUIRED') {
+          if (liveCatalog(observation) === entry) {
+            failedDiscovery.add(observation);
+          }
+
+          return;
+        }
+      }
     }
 
-    if (!isLive(entry, observation)) {
+    if (liveCatalog(observation) !== entry) {
       return;
     }
 
@@ -178,8 +219,12 @@ export function createActionStore(load: LoadCatalog): ActionStore {
       const { pluginID, route: { connection } } = target;
       const key = catalogKey(pluginID, connection, type);
       const entry: Catalog = catalogs.get(key) ?? { pluginID, route: Object.freeze({ connection }), type, users: 0, observation: { key } };
-      if (entry.users++ === 0) {
+      const first = entry.users++ === 0;
+      if (first) {
         catalogs.set(key, entry);
+      }
+
+      if (first || failedDiscovery.has(entry.observation)) {
         void refresh(entry, entry.observation);
       }
 
@@ -195,6 +240,7 @@ export function createActionStore(load: LoadCatalog): ActionStore {
         }
 
         catalogs.delete(key);
+        retireObservation(entry.observation);
         if (entry.actions) {
           entry.actions = undefined;
           publish();
@@ -204,16 +250,13 @@ export function createActionStore(load: LoadCatalog): ActionStore {
     invalidate(pluginID, connection) {
       const retired: Array<{ entry: Catalog; observation: Observation }> = [];
       let visible = false;
-      for (const [key, entry] of catalogs) {
+      for (const entry of catalogs.values()) {
         if (entry.pluginID !== pluginID || (connection !== undefined && entry.route.connection !== connection)) {
           continue;
         }
 
         visible ||= entry.actions !== undefined;
-        entry.actions = undefined;
-        const observation = { key };
-        entry.observation = observation;
-        retired.push({ entry, observation });
+        retired.push({ entry, observation: renew(entry) });
       }
 
       for (const item of builtinDeletes) {
@@ -231,6 +274,42 @@ export function createActionStore(load: LoadCatalog): ActionStore {
       for (const { entry, observation } of retired) {
         void refresh(entry, observation);
       }
+    },
+    refreshAfterReset(itemOrToken) {
+      const observation = typeof itemOrToken === 'string' ? observationsByToken.get(itemOrToken) : origins.get(itemOrToken);
+      const entry = liveCatalog(observation);
+      if (entry === undefined) {
+        return;
+      }
+
+      const next = renew(entry);
+      publish();
+      void refresh(entry, next);
+    },
+    retryFailedDiscovery() {
+      if (failedDiscovery.size === 0) {
+        return;
+      }
+
+      for (const observation of [...failedDiscovery]) {
+        const entry = liveCatalog(observation);
+        if (entry !== undefined && failedDiscovery.has(observation)) {
+          void refresh(entry, observation);
+        }
+      }
+    },
+    catalogToken(item) {
+      const observation = origins.get(item);
+      if (observation === undefined || liveCatalog(observation) === undefined) {
+        return undefined;
+      }
+
+      if (observation.token === undefined) {
+        observation.token = crypto.randomUUID();
+        observationsByToken.set(observation.token, observation);
+      }
+
+      return observation.token;
     },
     subscribe(listener) {
       if (disposed) {
@@ -309,8 +388,7 @@ export function createActionStore(load: LoadCatalog): ActionStore {
         return true;
       }
 
-      const observation = origins.get(item);
-      return observation !== undefined && catalogs.get(observation.key)?.observation === observation;
+      return liveCatalog(origins.get(item)) !== undefined;
     },
     dispose() {
       if (disposed) {
@@ -326,6 +404,8 @@ export function createActionStore(load: LoadCatalog): ActionStore {
       }
 
       catalogs.clear();
+      observationsByToken.clear();
+      failedDiscovery.clear();
       if (visible) {
         publish();
       }

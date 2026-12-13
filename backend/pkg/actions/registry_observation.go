@@ -169,12 +169,25 @@ func sameDescriptorEvidence(revision *descriptorEvidence, next map[string]action
 	return true
 }
 
+// An empty ID is a list lookup: the complete advertisement must still match.
 func (o ActionObservation) currentLocked(id string) bool {
 	if o.revision == nil {
 		return false
 	}
 	slot := o.registry.observations[o.key]
-	return slot != nil && slot.revision != nil && slot.revision.byID[id].epoch == o.revision.byID[id].epoch
+	if slot == nil || slot.revision == nil {
+		return false
+	}
+	if id == "" {
+		return slot.revision == o.revision
+	}
+	return slot.revision.byID[id].epoch == o.revision.byID[id].epoch
+}
+
+func (o ActionObservation) listCurrent() bool {
+	o.registry.mu.Lock()
+	defer o.registry.mu.Unlock()
+	return o.currentLocked("")
 }
 
 func (o ActionObservation) checkAgainst(actual ActionObservation, id string) error {

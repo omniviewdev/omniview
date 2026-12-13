@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
@@ -24,50 +25,163 @@ import (
 )
 
 func TestActionDiagnosticDoesNotExportInputOrProviderError(t *testing.T) {
-	hub := New(nil, nil)
+	fixture := newRegistryFixture(t, 1, 1)
+	hub, provider, _ := newPipelineGuardHub(t, fixture, nil)
 	recorder := captureActionSpans(t, hub)
-	request := diagnosticRequest("nodes", "drain")
-	request.Input = resourcev2.Value{Kind: "string", String: "secret-input"}
-	ctx, diagnostic := hub.beginActionDiagnostic(context.Background(), "resource.Action", "p1", request)
-	diagnostic.finish(ctx, "completion", &resourcev2.ResourceOperationError{Code: "FORBIDDEN", Message: "secret-provider-message"})
-	spans := recorder.Ended()
-	require.Len(t, spans, 1)
-	text := fmt.Sprint(spans[0].Attributes(), spans[0].Events(), spans[0].Status())
-	require.Contains(t, text, "FORBIDDEN")
-	require.Contains(t, text, "failure")
-	require.Equal(t, "FORBIDDEN", spans[0].Status().Description)
-	require.Contains(t, text, "drain")
-	require.NotContains(t, text, "secret-input")
-	require.NotContains(t, text, "secret-provider-message")
+	request := pipelineGuardRequest(fixture)
+	request.Input.Map["name"] = resourcev2.Value{Kind: "string", String: "secret-input"}
+	provider.replyErr = resourcev2.NewError("FORBIDDEN", "secret-provider-message")
+
+	_, err := hub.Action(invocation.HostContext(t.Context()), pipelineGuardPlugin, request)
+	requirePipelineCode(t, err, "FORBIDDEN")
+	require.EqualValues(t, 1, provider.dispatches.Load())
+
+	root := requireActionSpan(t, recorder, "resource.Action", "")
+	dispatch := requireActionSpan(t, recorder, "resource.action.dispatch", "")
+	require.Equal(t, root.SpanContext(), dispatch.Parent())
+	require.Equal(t, "FORBIDDEN", dispatch.Status().Description)
+	require.Equal(t, "failure", diagnosticAttribute(dispatch, "outcome"))
+	require.Equal(t, request.Action, diagnosticAttribute(root, "action"))
+	for _, span := range recorder.Ended() {
+		require.NotContains(t, []string{"resource.action.record", "resource.action.first_event"}, span.Name())
+		text := fmt.Sprint(span.Attributes(), span.Events(), span.Status())
+		require.NotContains(t, text, "secret-input")
+		require.NotContains(t, text, "secret-provider-message")
+	}
 	require.Equal(t, "PROVIDER_ERROR", telemetryutil.ErrorClass(errors.New("secret error")))
 }
 
+func TestActionStageFilterSkipsStagesWithoutChangingExecution(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	fixture.list[0].Effect = sdkaction.EffectWrite
+	hub, provider, _ := newPipelineGuardHub(t, fixture, nil)
+	service := usePipelineGuardRecorder(t, hub)
+	spans := captureActionSpans(t, hub)
+	hub.SetTraceStageFilter(func(trace.TracerProvider) bool { return false })
+
+	_, err := hub.Action(invocation.HostContext(t.Context()), pipelineGuardPlugin, pipelineGuardRequest(fixture))
+	require.NoError(t, err)
+	require.EqualValues(t, 1, provider.dispatches.Load())
+	records := service.Snapshot().Records
+	require.Len(t, records, 1)
+	require.Equal(t, "succeeded", records[0].Task.State)
+	requireActionSpan(t, spans, "resource.Action", "")
+	for _, span := range spans.Ended() {
+		require.False(t, strings.HasPrefix(span.Name(), "resource.action."), span.Name())
+	}
+}
+
+func TestActionStagesCloseWhenConfirmationIsCanceled(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	requireActionConsent(fixture, false, sdkaction.EffectDestructive)
+	authorized := make(chan time.Time, 1)
+	hub, provider, ctx := newPipelineGuardHub(t, fixture, invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error {
+		select {
+		case authorized <- time.Now():
+		default:
+		}
+		return nil
+	}))
+	service := usePipelineGuardRecorder(t, hub)
+	presented, _ := holdActionConsent(hub)
+	recorder := captureActionSpans(t, hub)
+	hub.broker.tracer = hub.tracer
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := hub.Action(ctx, pipelineGuardPlugin, pipelineGuardRequest(fixture))
+		done <- err
+	}()
+	at := receiveConsentTest(t, authorized)
+	receiveConsentTest(t, presented)
+	policy := requireActionSpan(t, recorder, "resource.action.policy", "")
+	resolve := requireActionSpan(t, recorder, "resource.action.resolve", "")
+	begin := requireActionSpan(t, recorder, "resource.action.record", "begin")
+	require.False(t, policy.StartTime().After(at))
+	require.False(t, policy.EndTime().Before(at))
+	for _, span := range recorder.Ended() {
+		require.NotEqual(t, "resource.action.confirm_wait", span.Name())
+	}
+
+	cancel()
+	requirePipelineCode(t, receiveConsentTest(t, done), "CANCELLED")
+	wait := requireActionSpan(t, recorder, "resource.action.confirm_wait", "")
+	terminal := requireActionSpan(t, recorder, "resource.action.record", "terminal")
+	root := requireActionSpan(t, recorder, "resource.Action", "")
+	for _, stage := range []sdktrace.ReadOnlySpan{policy, resolve, begin, wait, terminal} {
+		require.Equal(t, root.SpanContext(), stage.Parent(), stage.Name())
+	}
+	require.Equal(t, "cancelled", diagnosticAttribute(wait, "outcome"))
+	require.Equal(t, "success", diagnosticAttribute(terminal, "outcome"))
+	require.False(t, policy.EndTime().After(wait.StartTime()))
+	require.False(t, resolve.EndTime().After(wait.StartTime()))
+	require.False(t, begin.EndTime().After(wait.StartTime()))
+	require.False(t, wait.EndTime().After(terminal.StartTime()))
+	require.Zero(t, provider.dispatches.Load())
+	for _, span := range recorder.Ended() {
+		require.NotEqual(t, "resource.action.dispatch", span.Name())
+	}
+	records := service.Snapshot().Records
+	require.Len(t, records, 1)
+	require.Equal(t, "cancelled", records[0].Task.State)
+}
+
 func TestStreamActionSpanCoversProducerLifetime(t *testing.T) {
+	entered := make(chan time.Time, 1)
+	sendReady := make(chan struct{})
+	allowReady := sync.OnceFunc(func() { close(sendReady) })
+	defer allowReady()
 	release := make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
 	defer unblock()
-	hub := newDiagnosticHub(t, func(_ context.Context, _ resourcev2.ActionRequest, events chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
-		events <- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]{Type: sdkaction.EventReady}
+	hub := newDiagnosticHub(t, func(_ context.Context, _ resourcev2.ActionRequest, events chan<- actionStreamEvent) error {
+		entered <- time.Now()
+		<-sendReady
+		events <- actionStreamEvent{Type: sdkaction.EventReady}
 		<-release
 		return context.Canceled
 	})
 	recorder := captureActionSpans(t, hub)
-	ctx := invocation.HostContext(context.Background())
-	id, err := hub.StreamAction(ctx, "p1", diagnosticRequest("opaque", "restart"))
-	require.NoError(t, err)
+	ctx := invocation.HostContext(t.Context())
+	opened := make(chan error, 1)
+	go func() {
+		_, err := hub.StreamAction(ctx, "p1", diagnosticRequest("opaque", "restart"))
+		opened <- err
+	}()
+	started := receiveConsentTest(t, entered)
 	for _, span := range recorder.Ended() {
-		require.NotEqual(t, "resource.StreamAction", span.Name())
+		require.NotContains(t, []string{"resource.action.first_event", "resource.action.dispatch", "resource.StreamAction"}, span.Name())
 	}
+	released := time.Now()
+	allowReady()
+	require.NoError(t, receiveConsentTest(t, opened))
+
+	first := requireActionSpan(t, recorder, "resource.action.first_event", "")
+	require.Equal(t, "success", diagnosticAttribute(first, "outcome"))
+	require.False(t, first.StartTime().After(started))
+	require.False(t, first.EndTime().Before(released))
+	for _, span := range recorder.Ended() {
+		require.NotContains(t, []string{"resource.action.dispatch", "resource.StreamAction"}, span.Name())
+	}
+
 	unblock()
 	require.Eventually(t, func() bool {
 		for _, span := range recorder.Ended() {
 			if span.Name() == "resource.StreamAction" {
-				return strings.Contains(fmt.Sprint(span.Attributes()), "canceled")
+				return diagnosticAttribute(span, "outcome") == "canceled"
 			}
 		}
 		return false
 	}, 2*time.Second, time.Millisecond)
-	_ = hub.CancelStreamAction(ctx, id)
+	producer := requireActionSpan(t, recorder, "resource.StreamAction", "")
+	dispatch := requireActionSpan(t, recorder, "resource.action.dispatch", "")
+	require.Equal(t, producer.SpanContext(), first.Parent())
+	require.Equal(t, producer.SpanContext(), dispatch.Parent())
+	require.Equal(t, "canceled", diagnosticAttribute(dispatch, "outcome"))
+	require.False(t, dispatch.StartTime().After(started))
+	require.False(t, dispatch.EndTime().Before(first.EndTime()))
 }
 
 func TestStreamActionSpanWaitsForTerminalObservation(t *testing.T) {
@@ -101,6 +215,8 @@ func TestStreamActionSpanWaitsForTerminalObservation(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("terminal event was not observed")
 	}
+	terminal := requireActionSpan(t, recorder, "resource.action.record", "terminal")
+	require.Equal(t, "success", diagnosticAttribute(terminal, "outcome"))
 	for _, span := range recorder.Ended() {
 		require.NotEqual(t, "resource.StreamAction", span.Name())
 	}
@@ -116,22 +232,126 @@ func TestStreamActionSpanWaitsForTerminalObservation(t *testing.T) {
 }
 
 func TestStreamActionSpanEndsAfterAdmissionFailure(t *testing.T) {
-	hub := newDiagnosticHub(t, func(context.Context, resourcev2.ActionRequest, chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
-		return errors.New("private provider error")
-	})
-	recorder := captureActionSpans(t, hub)
-	ctx := invocation.HostContext(context.Background())
-	_, err := hub.StreamAction(ctx, "p1", diagnosticRequest("opaque", "restart"))
-	require.Error(t, err)
-	require.Eventually(t, func() bool {
-		for _, span := range recorder.Ended() {
-			if span.Name() == "resource.StreamAction" {
-				text := fmt.Sprint(span.Attributes(), span.Events(), span.Status())
-				return strings.Contains(text, "PROVIDER_ERROR") && !strings.Contains(text, "private provider error")
+	for _, outcome := range []string{"failure", "canceled"} {
+		t.Run(outcome, func(t *testing.T) {
+			entered := make(chan struct{})
+			release := make(chan struct{})
+			unblock := sync.OnceFunc(func() { close(release) })
+			defer unblock()
+			hub := newDiagnosticHub(t, func(ctx context.Context, _ resourcev2.ActionRequest, _ chan<- actionStreamEvent) error {
+				close(entered)
+				if outcome == "canceled" {
+					<-release
+					return ctx.Err()
+				}
+				return errors.New("private provider error")
+			})
+			recorder := captureActionSpans(t, hub)
+			ctx, cancel := context.WithCancel(invocation.HostContext(t.Context()))
+			defer cancel()
+			opened := make(chan error, 1)
+			go func() {
+				_, err := hub.StreamAction(ctx, "p1", diagnosticRequest("opaque", "restart"))
+				opened <- err
+			}()
+			receiveConsentTest(t, entered)
+			if outcome == "canceled" {
+				cancel()
 			}
+			require.Error(t, receiveConsentTest(t, opened))
+			first := requireActionSpan(t, recorder, "resource.action.first_event", "")
+			require.Equal(t, outcome, diagnosticAttribute(first, "outcome"))
+			requireActionSpan(t, recorder, "resource.action.record", "terminal")
+			unblock()
+			require.Eventually(t, func() bool {
+				for _, span := range recorder.Ended() {
+					if span.Name() == "resource.StreamAction" {
+						return diagnosticAttribute(span, "outcome") == outcome
+					}
+				}
+				return false
+			}, 2*time.Second, time.Millisecond)
+
+			dispatch := requireActionSpan(t, recorder, "resource.action.dispatch", "")
+			require.Equal(t, outcome, diagnosticAttribute(dispatch, "outcome"))
+			for _, span := range recorder.Ended() {
+				require.NotContains(t, fmt.Sprint(span.Attributes(), span.Events(), span.Status()), "private provider error")
+			}
+		})
+	}
+}
+
+func TestAgentRecordSpansReportStoreFailureWithoutRepeatingFinish(t *testing.T) {
+	hub := New(nil, nil)
+	spans := captureActionSpans(t, hub)
+	ctx, parent := hub.tracer.Start(t.Context(), "mcp.relay.tools/call")
+	endParent := sync.OnceFunc(func() { parent.End() })
+	defer endParent()
+
+	root := appstate.NewTestService(t).RootDir()
+	service, err := hostactivity.NewService(root, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, service.Shutdown()) })
+	history := newTestRunHistory()
+	recorder := NewAgentRecorder(service, history)
+	req := Confirmation{
+		PluginID: pipelineGuardPlugin, SessionID: agentTestSession, Effect: string(sdkaction.EffectWrite),
+		ArgumentsJSON: `{"password":"private-consent-value"}`, CredentialID: "private-agent-credential",
+	}
+	ctx, run, err := recorder.Begin(ctx, req)
+	require.NoError(t, err)
+	ctx, reused, err := recorder.Begin(ctx, req)
+	require.NoError(t, err)
+	require.Same(t, run, reused)
+
+	fixture := newRegistryFixture(t, 1, 1)
+	fixture.list[0].Effect = sdkaction.EffectWrite
+	request := pipelineGuardRequest(fixture)
+	request.ExpectedDescriptor = &fixture.list[0]
+	run.BindEvidence(ctx, pipelineGuardPlugin, request)
+	require.Equal(t, run.ID(), receiveConsentTest(t, history.starts).RunID)
+	endParent()
+
+	require.NoError(t, root.Remove("activities.json"))
+	require.NoError(t, root.MkdirAll("activities.json", 0700))
+	t.Cleanup(func() { require.NoError(t, root.Remove("activities.json")) })
+	commitErr := run.Finish(sdkaction.OutcomeSucceeded)
+	require.Error(t, commitErr)
+	require.ErrorIs(t, run.Finish(sdkaction.OutcomeUnknown), commitErr)
+	history.requireEnd(t, run.ID(), sdkaction.OutcomeSucceeded)
+
+	for _, phase := range []string{"begin", "evidence", "terminal"} {
+		span := requireActionSpan(t, spans, "resource.action.record", phase)
+		require.Equal(t, parent.SpanContext(), span.Parent())
+		text := fmt.Sprint(span.Attributes(), span.Events(), span.Status())
+		require.NotContains(t, text, "private-consent-value")
+		require.NotContains(t, text, "private-agent-credential")
+		require.NotContains(t, text, agentTestSession)
+	}
+	terminal := requireActionSpan(t, spans, "resource.action.record", "terminal")
+	require.Equal(t, "failure", diagnosticAttribute(terminal, "outcome"))
+}
+
+func requireActionSpan(t *testing.T, recorder *tracetest.SpanRecorder, name, phase string) sdktrace.ReadOnlySpan {
+	t.Helper()
+	var found sdktrace.ReadOnlySpan
+	for _, span := range recorder.Ended() {
+		if span.Name() == name && (phase == "" || diagnosticAttribute(span, "phase") == phase) {
+			require.Nil(t, found, "duplicate span %s (%s)", name, phase)
+			found = span
 		}
-		return false
-	}, 2*time.Second, time.Millisecond)
+	}
+	require.NotNil(t, found, "missing span %s (%s)", name, phase)
+	return found
+}
+
+func diagnosticAttribute(span sdktrace.ReadOnlySpan, key string) string {
+	for _, attr := range span.Attributes() {
+		if string(attr.Key) == key {
+			return attr.Value.AsString()
+		}
+	}
+	return ""
 }
 
 func captureActionSpans(t *testing.T, hub *Hub) *tracetest.SpanRecorder {
