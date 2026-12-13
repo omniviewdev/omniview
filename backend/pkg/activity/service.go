@@ -85,6 +85,7 @@ type subscription struct {
 	owner     string
 	armed     bool
 	principal invocation.Principal
+	current   func() bool
 }
 
 type taskCancellation struct {
@@ -367,10 +368,22 @@ func (s *Service) publishLocked(removed []string, records ...*storedRecord) {
 	if s.emit == nil {
 		return
 	}
-	for id, sub := range s.subscriptions {
-		if sub.armed {
-			s.emit("activity/change/"+id, s.viewChangeLocked(sub.principal, records, removed))
+	checkCaller := false
+	for _, v := range records {
+		if v.NativeAction != nil && v.NativeAction.BatchSize != 0 && active(v.Record) && s.cancellations[v.Record.ID].run != nil {
+			checkCaller = true
+			break
 		}
+	}
+	for id, sub := range s.subscriptions {
+		if !sub.armed {
+			continue
+		}
+		principal := sub.principal
+		if checkCaller && sub.current != nil && !sub.current() {
+			principal = invocation.Principal{}
+		}
+		s.emit("activity/change/"+id, s.viewChangeLocked(principal, records, removed))
 	}
 }
 
@@ -504,24 +517,35 @@ func (s *Service) subscribeFor(owner string, principal invocation.Principal) (Su
 		return Subscription{}, errors.New("producer subscription limit reached")
 	}
 	id := newID()
-	s.subscriptions[id] = subscription{owner: owner, armed: false, principal: principal}
+	s.subscriptions[id] = subscription{owner: owner, armed: false, principal: principal, current: nil}
 	return Subscription{ID: id, Snapshot: s.snapshotLocked(principal)}, nil
 }
 
 func (s *Service) Attach(owner, id string) (Snapshot, error) {
-	return s.attachFor(owner, id, invocation.Principal{})
+	return s.attachFor(owner, id, invocation.Principal{}, nil)
 }
 
-func (s *Service) attachFor(owner, id string, principal invocation.Principal) (Snapshot, error) {
+func (s *Service) attachFor(owner, id string, principal invocation.Principal, current func() bool) (Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sub, ok := s.subscriptions[id]
 	if !ok || sub.owner != owner {
 		return Snapshot{}, errors.New("subscription unavailable")
 	}
-	sub.armed, sub.principal = true, principal
+	sub.armed, sub.principal, sub.current = true, principal, current
 	s.subscriptions[id] = sub
 	return s.snapshotLocked(principal), nil
+}
+
+func (s *Service) rebindView(owner, id string, principal invocation.Principal, current func() bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sub, ok := s.subscriptions[id]
+	if !ok || !sub.armed || sub.owner != owner || sub.principal == principal || !current() {
+		return
+	}
+	sub.principal, sub.current = principal, current
+	s.subscriptions[id] = sub
 }
 
 func (s *Service) Unsubscribe(owner, id string) error {
@@ -592,14 +616,14 @@ func (s *Service) specLocked(owner string, spec sdk.Spec, createdAt string) (sdk
 	if spec.Source != nil {
 		source = cloneSource(*spec.Source)
 	}
-	return sdk.Record{
-		ID:           newID(),
-		Source:       source,
-		Severity:     severity,
-		CreatedAt:    createdAt,
-		Presentation: clonePresentation(spec.Presentation),
-		ParentID:     spec.ParentID,
-	}, nil
+	var record sdk.Record
+	record.ID = newID()
+	record.Source = source
+	record.Severity = severity
+	record.CreatedAt = createdAt
+	record.Presentation = clonePresentation(spec.Presentation)
+	record.ParentID = spec.ParentID
+	return record, nil
 }
 
 // BeginAgentTask is the native admission path for a relay operation. Session

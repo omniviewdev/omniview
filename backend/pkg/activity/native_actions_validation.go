@@ -25,18 +25,26 @@ func validateStoredNativeAction(v storedRecord) error {
 		return errors.New("only an unstarted, cancelled batch child can be marked skipped")
 	}
 	if m.isBatch() {
-		if m.RetryRootID != "" || m.Attempt != 0 || m.TypeTarget != nil || m.Superseded || r.Action != nil {
-			return errors.New("batch activity cannot carry retry metadata")
-		}
-		if m.BatchChild {
-			if m.BatchSize != 0 || r.ParentID == "" || hasGenericCancellation(r.Task) {
-				return errors.New("invalid action batch child")
-			}
-		} else if m.BatchSize < 1 || m.BatchSize > maxActionBatchChildren || r.ParentID != "" {
-			return errors.New("invalid action batch parent")
-		}
-		return nil
+		return validateNativeBatchRecord(r, m)
 	}
+	return validateNativeAttempt(r, m)
+}
+
+func validateNativeBatchRecord(r *sdk.Record, m *storedNativeAction) error {
+	if m.RetryRootID != "" || m.Attempt != 0 || m.TypeTarget != nil || m.Superseded || r.Action != nil {
+		return errors.New("batch activity cannot carry retry metadata")
+	}
+	if m.BatchChild {
+		if m.BatchSize != 0 || r.ParentID == "" || hasGenericCancellation(r.Task) {
+			return errors.New("invalid action batch child")
+		}
+	} else if m.BatchSize < 1 || m.BatchSize > maxActionBatchChildren || r.ParentID != "" {
+		return errors.New("invalid action batch parent")
+	}
+	return nil
+}
+
+func validateNativeAttempt(r *sdk.Record, m *storedNativeAction) error {
 	if r.ParentID != "" || m.Attempt == 0 || uint64(m.Attempt) > r.Revision || !persistedActivityID(m.RetryRootID) ||
 		(m.Attempt == 1) != (m.RetryRootID == r.ID) || r.Action == nil || hasGenericCancellation(r.Task) {
 		return errors.New("invalid action retry lineage")
@@ -49,12 +57,13 @@ func validateStoredNativeAction(v storedRecord) error {
 	}
 	var emptyInput resourcev2.Value
 	emptyInput.Kind = "null"
-	request := resourcev2.ActionRequest{
-		Route: resourcev2.AccessRoute{Connection: r.Source.ConnectionID}, Reference: resourcev2.ResourceReference{},
-		TypeTarget: m.TypeTarget, Action: r.Action.ID, Input: emptyInput, ExpectedDescriptor: nil, OperationID: "",
-	}
+	var reference resourcev2.ResourceReference
 	if r.Source.Resource != nil {
-		request.Reference = r.Source.Resource.Reference
+		reference = r.Source.Resource.Reference
+	}
+	request := resourcev2.ActionRequest{
+		Route: resourcev2.AccessRoute{Connection: r.Source.ConnectionID}, Reference: reference,
+		TypeTarget: m.TypeTarget, Action: r.Action.ID, Input: emptyInput, ExpectedDescriptor: nil, OperationID: "",
 	}
 	if request.Scope() != sdkaction.Scope(r.Action.Scope) {
 		return errors.New("action pin scope does not match its source")
@@ -97,8 +106,7 @@ func validateNativeActionLinks(records map[string]storedRecord) error {
 			}
 			continue
 		}
-		if parent.NativeAction == nil || parent.NativeAction.BatchSize == 0 || parent.Owner != v.Owner ||
-			parent.Record.CreatedAt != v.Record.CreatedAt || !sameBatchSource(parent.Record.Source, v.Record.Source) {
+		if !isBatchChildOf(v, parent) {
 			return errors.New("batch child does not match its parent")
 		}
 		if children == nil {
@@ -109,6 +117,15 @@ func validateNativeActionLinks(records map[string]storedRecord) error {
 			return errors.New("batch has more children than admitted")
 		}
 	}
+	return validateRetryLinks(records, retries)
+}
+
+func isBatchChildOf(child, parent storedRecord) bool {
+	return parent.NativeAction != nil && parent.NativeAction.BatchSize != 0 && parent.Owner == child.Owner &&
+		parent.Record.CreatedAt == child.Record.CreatedAt && sameBatchSource(parent.Record.Source, child.Record.Source)
+}
+
+func validateRetryLinks(records map[string]storedRecord, retries []retryPosition) error {
 	slices.SortFunc(retries, func(a, b retryPosition) int {
 		if order := strings.Compare(a.root, b.root); order != 0 {
 			return order

@@ -100,13 +100,7 @@ func cloneProjectedPresentation(presentation sdk.Presentation, omitProposals boo
 	}
 	presentation.Metrics = slices.Clone(presentation.Metrics)
 	if omitProposals {
-		actions := presentation.Actions
-		presentation.Actions = nil
-		for _, action := range actions {
-			if !isResourceProposal(action) {
-				presentation.Actions = append(presentation.Actions, action)
-			}
-		}
+		presentation.Actions = actionsWithoutProposals(presentation.Actions)
 	} else {
 		presentation.Actions = slices.Clone(presentation.Actions)
 	}
@@ -123,6 +117,16 @@ func cloneProjectedPresentation(presentation sdk.Presentation, omitProposals boo
 		}
 	}
 	return presentation
+}
+
+func actionsWithoutProposals(actions []resourcev2.ActivityAction) []resourcev2.ActivityAction {
+	var kept []resourcev2.ActivityAction
+	for _, action := range actions {
+		if !isResourceProposal(action) {
+			kept = append(kept, action)
+		}
+	}
+	return kept
 }
 
 func isResourceProposal(action resourcev2.ActivityAction) bool {

@@ -137,6 +137,11 @@ func (f *FrontendService) caller(ctx context.Context) (application.Window, error
 // A report-only session survives an events reconnect; permission to cancel an
 // aggregate does not. Bind view controls to the actual current window scope.
 func (f *FrontendService) viewPrincipal(ctx context.Context) invocation.Principal {
+	_, principal := f.authenticatedWindow(ctx)
+	return principal
+}
+
+func (f *FrontendService) authenticatedWindow(ctx context.Context) (invocation.AuthenticatedWindows, invocation.Principal) {
 	var windows invocation.AuthenticatedWindows
 	switch realm := f.Realm.(type) {
 	case *invocation.WindowRealm:
@@ -146,13 +151,20 @@ func (f *FrontendService) viewPrincipal(ctx context.Context) invocation.Principa
 	case *invocation.AuthenticatedWindows:
 		windows = *realm
 	default:
-		return invocation.Principal{}
+		return windows, invocation.Principal{}
 	}
 	_, scope, err := windows.AdmitCaller(ctx)
 	if err != nil {
-		return invocation.Principal{}
+		return windows, invocation.Principal{}
 	}
-	return scope.Principal()
+	return windows, scope.Principal()
+}
+
+func currentObserverWindow(ctx context.Context, windows invocation.AuthenticatedWindows, principal invocation.Principal) func() bool {
+	if principal.Owner() == "" {
+		return nil
+	}
+	return func() bool { return windows.CallerCurrent(ctx, principal) }
 }
 
 func (f *FrontendService) session(ctx context.Context, id string, renew bool) (frontendSession, error) {
@@ -176,17 +188,43 @@ func (f *FrontendService) session(ctx context.Context, id string, renew bool) (f
 	return session, nil
 }
 
-// Heartbeat renews only the specified document's report-only producer lease.
+// Heartbeat renews only the specified document's report-only producer lease
+// and refreshes its projection if the document reconnected.
 func (f *FrontendService) Heartbeat(ctx context.Context, id string) error {
-	_, err := f.session(ctx, id, true)
-	return err
+	session, err := f.session(ctx, id, true)
+	if err != nil {
+		return err
+	}
+	windows, principal := f.authenticatedWindow(ctx)
+	if current := currentObserverWindow(ctx, windows, principal); current != nil {
+		f.Service.rebindView(session.viewOwner, id, principal, current)
+	}
+	return nil
 }
 
 func (f *FrontendService) Snapshot(ctx context.Context) (Snapshot, error) {
-	if _, err := f.caller(ctx); err != nil {
+	window, err := f.caller(ctx)
+	if err != nil {
 		return Snapshot{}, err
 	}
-	return f.Service.snapshotFor(f.viewPrincipal(ctx)), nil
+	windows, principal := f.authenticatedWindow(ctx)
+	// The browser reads a snapshot after reconnecting. Rebind its existing
+	// listeners before publishing again, not the batches' cancellation owners.
+	if current := currentObserverWindow(ctx, windows, principal); current != nil {
+		f.rebindViews(invocation.CallerOf(ctx, window), principal, current)
+	}
+	return f.Service.snapshotFor(principal), nil
+}
+
+func (f *FrontendService) rebindViews(caller invocation.WindowIdentity, principal invocation.Principal, current func() bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	at := time.Now()
+	for id, session := range f.sessions {
+		if session.caller == caller && at.Sub(session.lastHeartbeat) <= frontendProducerLease {
+			f.Service.rebindView(session.viewOwner, id, principal, current)
+		}
+	}
 }
 
 func (f *FrontendService) Subscribe(ctx context.Context) (Subscription, error) {
@@ -229,7 +267,8 @@ func (f *FrontendService) Attach(ctx context.Context, id string) (Snapshot, erro
 	if err != nil {
 		return Snapshot{}, err
 	}
-	return f.Service.attachFor(session.viewOwner, id, f.viewPrincipal(ctx))
+	windows, principal := f.authenticatedWindow(ctx)
+	return f.Service.attachFor(session.viewOwner, id, principal, currentObserverWindow(ctx, windows, principal))
 }
 
 // Unsubscribe removes a view, never cancels work or immediately retires producers.

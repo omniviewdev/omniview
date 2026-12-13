@@ -25,7 +25,7 @@ type storedNativeAction struct {
 	TypeTarget   *resourcev2.TypeActionTarget `json:"typeTarget,omitempty"`
 	BatchSize    int                          `json:"batchSize,omitempty"`
 	BatchChild   bool                         `json:"batchChild,omitempty"`
-	BatchSkipped bool                        `json:"batchSkipped,omitempty"`
+	BatchSkipped bool                         `json:"batchSkipped,omitempty"`
 }
 
 func (m *storedNativeAction) isBatch() bool {
@@ -89,12 +89,13 @@ func (s *Service) beginUserActionAttempt(owner string, spec sdk.Spec, pin sdk.Ac
 	if !ok || !retryEligible(previous) || !sameRetryIdentity(previous, current) {
 		return sdk.Record{}, ErrActionRetryUnavailable
 	}
-	if math.MaxUint64-s.state.Revision < 2 {
+	const retryRevisions = 2 // Superseded predecessor and new attempt.
+	if math.MaxUint64-s.state.Revision < retryRevisions {
 		return sdk.Record{}, errActivityRevisionExhausted
 	}
 	current.NativeAction.RetryRootID = previous.NativeAction.RetryRootID
 	current.NativeAction.Attempt = previous.NativeAction.Attempt + 1
-	if err = s.prepareCommitLocked(&current, s.state.Revision+2, time.Now().UTC()); err != nil {
+	if err = s.prepareCommitLocked(&current, s.state.Revision+retryRevisions, time.Now().UTC()); err != nil {
 		return sdk.Record{}, err
 	}
 	// Keep history ordering independent of supersession. A trim may remove

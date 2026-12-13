@@ -43,8 +43,8 @@ func validatePresentation(p sdk.Presentation, owner string, legacyReplay bool) e
 			if !ui && target.PluginID != pluginID {
 				return errors.New("cross-plugin navigation intent")
 			}
-			if err := validateNavigationIncarnation(target); err != nil {
-				return err
+			if incarnationErr := validateNavigationIncarnation(target); incarnationErr != nil {
+				return incarnationErr
 			}
 		}
 		if action.Intent == nil {
@@ -223,9 +223,13 @@ func (s *Service) resolveAlert(owner string, req sdk.ResolveAlertRequest) (sdk.R
 			continue
 		}
 		if !newer(req.ObservedAt, v.Record.ObservedAt) {
-			return cloneRecord(v.Record), nil
+			return cloneProjectedRecord(v.Record, v.Owner != owner), nil
 		}
 		v = detach(v)
+		if v.Owner != owner {
+			// A resolution reports an outcome, not fresh presentation.
+			v.Record.Presentation.Actions = actionsWithoutProposals(v.Record.Presentation.Actions)
+		}
 		v.Owner = owner
 		v.Record.Alert.State = stateResolved
 		v.Record.ObservedAt = req.ObservedAt
