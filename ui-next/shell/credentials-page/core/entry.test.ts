@@ -34,7 +34,7 @@ describe('what a person may enter, from what the plugin declares', () => {
       { id: 'vendor.custom/v2', word: 'Custom v2' },
     ]);
     expect(declaredOf(WIRE).types[1]?.fields).toEqual([
-      { name: 'key', label: 'Key', secret: true, required: true, multiline: true, maxBytes: 100, help: '', placeholder: '', group: '', initial: '', order: 0, choices: [] },
+      { name: 'key', label: 'Key', secret: true, required: true, multiline: true, maxBytes: 100, help: '', placeholder: '', group: '', initial: '', order: 0, choices: [], format: 'text' },
     ]);
   });
 
@@ -205,8 +205,13 @@ describe('a refusal of the host that names a field', () => {
   });
 
   it('puts a label in as it is, whatever characters it holds', () => {
-    const odd = [{ name: 'x_a', label: 'X $& $1', secret: false, required: true, multiline: false, maxBytes: 0, help: '', placeholder: '', group: '', initial: '', order: 0, choices: [] }];
+    const odd = [{ name: 'x_a', label: 'X $& $1', secret: false, required: true, multiline: false, maxBytes: 0, help: '', placeholder: '', group: '', initial: '', order: 0, choices: [], format: '' }];
     expect(inLabels('The field "x_a" is required.', odd)).toBe('The field "X $& $1" is required.');
+  });
+
+  it('reads the format a field declares, cleaned and bounded, and none where it declares none', () => {
+    const [declared] = declaredOf({ reason: '', maxLabelBytes: 0, types: [{ id: 'vendor.k/v1', fields: [field('id', { format: 'aws-access-key-id' }), field('odd', { format: 'te\u202ext' }), field('plain', { format: '' })] }] }).types;
+    expect(declared?.fields.map((entry) => entry.format)).toEqual(['aws-access-key-id', 'text', '']);
   });
 });
 

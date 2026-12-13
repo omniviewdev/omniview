@@ -1,6 +1,7 @@
 import { Field, FormActions, Notice, RichSelect, SectionCard, SecretInput, Select, Sheet, TextArea, TextInput, type RichSelectOption } from '@omniviewdev/kit';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { inLabels, materialOf, originOf, problemsOf, reasonOf, sectionsOf, startOf, withoutSecrets, withPlain, type Declared, type EntryField } from './core/entry';
+import { warningOf } from './core/formats';
 import type { Row } from './core/types';
 import { ENTRY, FORM } from './core/words';
 import { tileVisual, typeTileOf } from './look';
@@ -44,6 +45,9 @@ const LINES = 6;
 /** What a person has typed, when nothing yet. */
 const NOTHING_TYPED: ReadonlyMap<string, string> = new Map();
 
+/** How long what a person typed rests before the form says that its shape is not its format's: a value that is still being typed is not told it is wrong at every key. */
+const SETTLE_MS = 600;
+
 function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFormProps) {
   const row = mode.kind === 'create' ? undefined : mode.row;
   // `null` while the host is read, `undefined` when it could not say.
@@ -51,6 +55,16 @@ function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFo
   const [typeId, setTypeId] = useState(row?.type ?? '');
   const [label, setLabel] = useState(mode.kind === 'rename' ? mode.row.label : '');
   const [values, setValues] = useState(NOTHING_TYPED);
+  // What was typed a moment ago: the warnings of the formats are said of this, and only for a field that still holds it.
+  const [settled, setSettled] = useState(NOTHING_TYPED);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSettled(values);
+    }, SETTLE_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [values]);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
 
@@ -96,6 +110,18 @@ function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFo
   }, [plugin, replacing, replacedType, store]);
 
   const problems = problemsOf(withFields ? type : undefined, { label, values }, ready?.maxLabel ?? LABEL_BYTES, labelled);
+  // What each field's format says of the value that has rested in it: asked once for each value that rests (a check may read 64 KiB), and not at every render, which a key in another field causes as well.
+  const warnings = useMemo(
+    () =>
+      new Map(
+        (type?.fields ?? []).flatMap((field): Array<[string, string]> => {
+          const text = settled.get(field.name) ?? '';
+          const warning = text === '' ? undefined : warningOf(field.format, text);
+          return warning === undefined ? [] : [[field.name, warning]];
+        }),
+      ),
+    [type, settled],
+  );
   const marks = useMarks();
   // A type is chosen by its title, which its owner writes, so what says whose it is stands beside the title in every row: the mark of the plugin that declares it and its name, or a built-in type's own glyph and the word for it. A plugin's type that is titled like a built-in one does not read as it.
   const typeOptions: RichSelectOption[] = (ready?.types ?? []).map((candidate) => ({
@@ -161,6 +187,8 @@ function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFo
   const fieldOf = (field: EntryField): ReactNode => {
     const text = values.get(field.name) ?? '';
     const problem = text === '' ? undefined : problems.fields.get(field.name);
+    // What a value that has rested is held against, its format: a warning, never a refusal (the host's check of the material has the last word), and none while the field is refused for its size.
+    const warning = text === '' || problem !== undefined || settled.get(field.name) !== text ? undefined : warnings.get(field.name);
     const limit = field.maxBytes > 0 ? field.maxBytes : undefined;
     const example = field.placeholder === '' ? undefined : field.placeholder;
     // A value that the credential holds and the type does not offer (a replacement starts from what it holds) is offered too, so that the select never says another value than the one that is sent. A field that may be left empty can be returned to empty: its list has an
@@ -178,7 +206,7 @@ function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFo
     };
 
     return (
-      <Field key={field.name} label={field.label} required={field.required} mark={field.secret ? FORM.secret : undefined} help={field.help === '' ? undefined : field.help} layout="stacked" lane message={problem === undefined ? undefined : { kind: 'error', text: problem }}>
+      <Field key={field.name} label={field.label} required={field.required} mark={field.secret ? FORM.secret : undefined} help={field.help === '' ? undefined : field.help} layout="stacked" lane message={problem !== undefined ? { kind: 'error', text: problem } : warning === undefined ? undefined : { kind: 'warning', text: warning }}>
         {field.secret ? (
           field.multiline ? (
             <SecretInput multiline presence="unset" changed={text !== ''} rows={LINES} maxBytes={limit} onValueChange={change} onRevert={forget} />
