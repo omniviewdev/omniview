@@ -54,7 +54,7 @@ function setup() {
   const listeners = new Set<() => void>();
   const current = vi.fn(() => true);
   const store: ActionStore = {
-    current, retain: vi.fn(), invalidate: vi.fn(), refreshAfterReset: vi.fn(), catalogToken: () => undefined,
+    current, retain: vi.fn(), invalidate: vi.fn(), refreshAfterReset: vi.fn(), retryFailedDiscovery: vi.fn(), catalogToken: () => undefined,
     items: vi.fn(), snapshot: vi.fn(), dispose: vi.fn(),
     instanceDescriptors: () => [], registerBuiltinDelete: () => undefined,
     subscribe: listener => {

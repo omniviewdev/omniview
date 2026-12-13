@@ -233,8 +233,31 @@ describe('window action store', () => {
     store.invalidate(a.pluginID, a.route.connection);
     release();
     await requests[3].reject(reset);
+    store.retryFailedDiscovery();
     expect(requests).toHaveLength(4);
     expect(ids(store, a)).toEqual([]);
+  });
+
+  it('retries failed discovery when another consumer retains the same catalog', async () => {
+    const { store, requests } = deferredCatalog();
+    const release = store.retain(a);
+    await requests[0].resolve([descriptor('old')]);
+    const [old] = store.items(a);
+    store.refreshAfterReset(old);
+    await requests[1].reject(new Error('Temporary discovery failure'));
+    expect(ids(store, a)).toEqual([]);
+
+    const releaseType = store.retain(type);
+    const releaseRow = store.retain(a);
+    store.retryFailedDiscovery();
+    expect(requests).toHaveLength(3);
+    releaseType();
+    releaseRow();
+
+    await requests[2].resolve([descriptor('updated')]);
+    expect(ids(store, a)).toEqual(['updated']);
+    expect(store.current(old)).toBe(false);
+    release();
   });
 
   it('suppresses errors until explicit refresh, and dispose fences later completion', async () => {

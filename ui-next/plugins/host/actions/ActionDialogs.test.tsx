@@ -18,7 +18,8 @@ function setup() {
   const store: ActionStore = {
     current: () => true, subscribe: () => () => undefined,
     snapshot: () => 0, items: () => [], retain: () => () => undefined,
-    invalidate: () => undefined, refreshAfterReset: () => undefined, catalogToken: () => undefined, dispose: () => undefined,
+    invalidate: () => undefined, refreshAfterReset: () => undefined, retryFailedDiscovery: () => undefined,
+    catalogToken: () => undefined, dispose: () => undefined,
     instanceDescriptors: () => [], registerBuiltinDelete: () => undefined,
   };
   const runner = createActionRunner(store);

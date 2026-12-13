@@ -638,9 +638,17 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
           lifecycle.store.refreshAfterReset(data);
         }
       }));
+      const retryCatalogs = () => {
+        lifecycle.store.retryFailedDiscovery();
+      };
+
       document.addEventListener('visibilitychange', placeChanged);
+      window.addEventListener('focus', retryCatalogs);
+      window.addEventListener('online', retryCatalogs);
       stops.push(() => {
-        document.removeEventListener('visibilitychange', placeChanged); 
+        document.removeEventListener('visibilitychange', placeChanged);
+        window.removeEventListener('focus', retryCatalogs);
+        window.removeEventListener('online', retryCatalogs);
       });
       if (connections !== undefined) {
         stops.push(Events.On('connection/status', ({ data, sender }) => {

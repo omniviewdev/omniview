@@ -57,10 +57,14 @@ function windowHost(contributors?: Parameters<typeof createActionHost>[0]['contr
   const plugins = pluginSource([owner]);
   const connections = connectionStore([north, south]);
   const tabs = createTabsStore({ contributions: { describe: () => undefined, availability: () => ({ state: 'available' }) } });
-  const requests: Array<{ pluginID: string; connection: string; type: string; resolve: (list: readonly ActionDescriptor[]) => void }> = [];
+  const requests: Array<{
+    pluginID: string; connection: string; type: string;
+    resolve: (list: readonly ActionDescriptor[]) => void;
+    reject: (reason: Error) => void;
+  }> = [];
   const actions = createActionHost({ plugins, connections, tabs, contributors, load: async (pluginID, route, type) => {
-    const { promise, resolve } = Promise.withResolvers<readonly ActionDescriptor[]>();
-    requests.push({ pluginID, connection: route.connection, type, resolve });
+    const { promise, resolve, reject } = Promise.withResolvers<readonly ActionDescriptor[]>();
+    requests.push({ pluginID, connection: route.connection, type, resolve, reject });
     return promise;
   } });
   const route = (connection: string): Route => ({ plugin: owner.id, contribution: 'widgets', params: { connection } });
@@ -183,12 +187,13 @@ it('withdraws rejected action pins, reads only the retained catalog and requires
   expect(requests).toHaveLength(5);
 });
 
-it('refreshes an admitted tracked action on terminal reset without replaying or reviving retired projections', async () => {
+it.each(['focus', 'online'])('recovers a retained catalog from a tracked reset and failed discovery on %s without replay', async recoverOn => {
   nativeStart.mockReset().mockResolvedValue({ id: 'admitted', task: { state: 'running' } });
   const { actions, ids, open, requests, stop } = windowHost();
   open('north');
   requests[0].resolve([descriptor('Plugin', 'plugin')]);
   requests[1].resolve([descriptor('North', 'connection')]);
+  requests[2].resolve([]);
   await nextTurn();
   const [unaffected, old] = actions.active();
   await actions.runner.runAction(old);
@@ -210,13 +215,25 @@ it('refreshes an admitted tracked action on terminal reset without replaying or 
   expect(actions.active()[0]).toBe(unaffected);
   expect(nativeStart).toHaveBeenCalledOnce();
 
-  requests[3].resolve([{ ...descriptor('North', 'connection'), label: 'Updated' }]);
+  requests[3].reject(new Error('Temporary discovery failure'));
+  await nextTurn();
+  expect(ids()).toEqual(['Plugin']);
+  expect(requests).toHaveLength(4);
+  window.dispatchEvent(new Event(recoverOn));
+  window.dispatchEvent(new Event('focus'));
+  window.dispatchEvent(new Event('online'));
+  expect(requests.slice(4).map(({ connection, type }) => [connection, type])).toEqual([['north', '']]);
+  expect(actions.active()[0]).toBe(unaffected);
+
+  requests[4].resolve([{ ...descriptor('North', 'connection'), label: 'Updated' }]);
   await nextTurn();
   const selected = actions.active()[1];
   for (const receive of resetListeners) {
     receive({ data: token });
   }
 
+  window.dispatchEvent(new Event(recoverOn));
+  expect(requests).toHaveLength(5);
   expect(actions.current(selected)).toBe(true);
   await expect(actions.runner.runAction(old)).rejects.toThrow();
   expect(nativeStart).toHaveBeenCalledOnce();
@@ -228,7 +245,8 @@ it('refreshes an admitted tracked action on terminal reset without replaying or 
     receive({ data: newToken });
   }
 
-  expect(requests).toHaveLength(4);
+  window.dispatchEvent(new Event(recoverOn));
+  expect(requests).toHaveLength(5);
   expect(nativeStart).toHaveBeenCalledTimes(2);
 });
 
