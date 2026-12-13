@@ -6,6 +6,7 @@ import { ownData } from '../detailScope';
 import type { ScopeSelectionStore } from '../scopes';
 import { sameReference } from './availability';
 import type { ActionPagePlace, WindowActionHost } from './host';
+import { addressInActionType } from './target';
 import type { ActionTargetV1 } from './types';
 
 type PageOptions = Omit<ActionPagePlace, 'connection'> & {
@@ -68,8 +69,7 @@ function instanceAt(place: ActionPagePlace, resolve: (() => HostRecord | undefin
         (reference.incarnation !== undefined && !nonempty(reference.incarnation)) ||
         !nonempty(representation.id) || !nonempty(representation.revision) || !nonempty(body.kind) || !Array.isArray(coverage.paths) ||
         (expected !== undefined && !sameReference(expected, reference))) return undefined;
-    if (type !== undefined && (provider !== type.provider || authority !== type.authority || kind !== type.type ||
-      !type.scope.every(entry => entry.match === 'any' || scope.some(value => value.dimension === entry.dimension && entry.values.includes(value.value))))) return undefined;
+    if (type !== undefined && !addressInActionType(reference.address, type)) return undefined;
     return {
       target: { pluginID: place.entry.id, route: { connection: place.connection }, reference, record },
       version: JSON.stringify([key, addressKey, targetId, sourceRevision, representation.id, representation.revision]),
@@ -98,6 +98,16 @@ function scopeMatches({ entry, connection }: ActionPagePlace, selection: PageOpt
     selection.get(entry.id, connection, dimensions) === chosen;
 }
 
+/** A page can already be connected before the runtime observes readiness. Pin the first generation it sees. */
+function pinReadiness({ entry, connection }: ActionPagePlace) {
+  let pinned = getConnectionReadinessGeneration(entry.id, connection);
+  return () => {
+    const observed = getConnectionReadinessGeneration(entry.id, connection);
+    pinned ??= observed;
+    return observed === pinned;
+  };
+}
+
 /** Keep row observation lazy. The table publishes only the row the person focuses or presses. */
 export function useListActionPage<TRow>(options: PageOptions & {
   readonly view: Pick<ListPageViewV1<TRow>, 'actionRecord' | 'actionTypeTarget'>;
@@ -107,7 +117,7 @@ export function useListActionPage<TRow>(options: PageOptions & {
   const candidate = ownData(view, 'actionRecord');
   const recordOf = typeof candidate === 'function' ? candidate as ListPageViewV1<TRow>['actionRecord'] : undefined;
   const rawType = ownData(view, 'actionTypeTarget');
-  const { place, visit, slot } = usePageVisit(options, recordOf !== undefined || rawType !== undefined);
+  const { place, visit, slot } = usePageVisit(options, rawType !== undefined);
   const type = useMemo(() => typeTargetAt(place, rawType), [place, rawType]);
   const latest = useRef<ListBinding<TRow> | undefined>(undefined);
   const focus = useRef<Focus<TRow> | undefined>(undefined);
@@ -138,21 +148,19 @@ export function useListActionPage<TRow>(options: PageOptions & {
   }, [actions, slot]);
 
   const bind = useCallback<BindList<TRow>>((rows, scope, verifyFilter) => {
-    if (place === undefined || visit === undefined || actions.visit(place) !== visit) {
+    if (type === undefined || place === undefined || visit === undefined || actions.visit(place) !== visit) {
       clear();
       return;
     }
     const previous = latest.current;
-    const generation = getConnectionReadinessGeneration(place.entry.id, place.connection);
-    const current = () => rows !== undefined && scopeMatches(place, selection, chosen) &&
-      getConnectionReadinessGeneration(place.entry.id, place.connection) === generation;
+    const sameReadiness = pinReadiness(place);
+    const current = () => rows !== undefined && scopeMatches(place, selection, chosen) && sameReadiness();
     const binding = { place, visit, type, chosen, rows, scope, recordOf, getRowKey, current, verifyFilter };
     latest.current = binding;
     const focused = focus.current;
-    if (focused !== undefined && (!current() || previous?.visit !== visit || previous.chosen !== chosen || previous.scope !== scope ||
+    if (focused !== undefined && (!current() || previous?.visit !== visit || !previous.current() || previous.chosen !== chosen || previous.scope !== scope ||
       rows?.includes(focused.row) !== true || recordOf === undefined ||
-      (previous.recordOf !== recordOf && !matchesWitness(focused.witness,
-        instanceAt(place, () => recordOf(focused.row), type?.typeTarget), focused.witness.target.reference)))) {
+      !matchesWitness(focused.witness, instanceAt(place, () => recordOf(focused.row), type.typeTarget), focused.witness.target.reference))) {
       focus.current = undefined;
     }
     publish(binding);
@@ -182,7 +190,7 @@ export function useListActionPage<TRow>(options: PageOptions & {
     publish(binding);
   }, [actions, publish]);
 
-  return { bind: place === undefined ? undefined : bind, clear, onRowFocus: recordOf === undefined || place === undefined ? undefined : onRowFocus };
+  return { bind: type === undefined ? undefined : bind, clear, onRowFocus: recordOf === undefined || type === undefined ? undefined : onRowFocus };
 }
 
 /** Bind what the list layout can actually act on, not the complete source or its retained rows. */
@@ -213,9 +221,8 @@ export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1
       actions.clear(slot);
       return;
     }
-    const generation = getConnectionReadinessGeneration(place.entry.id, place.connection);
-    const current = () => scopeMatches(place, selection, chosen) &&
-      getConnectionReadinessGeneration(place.entry.id, place.connection) === generation;
+    const sameReadiness = pinReadiness(place);
+    const current = () => scopeMatches(place, selection, chosen) && sameReadiness();
     const witness = current() ? instanceAt(place, resolve, undefined, expected) : undefined;
     if (witness === undefined) {
       actions.clear(slot);

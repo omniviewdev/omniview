@@ -127,8 +127,8 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
   let publication: Publication | undefined;
   let typeEvidence = 0;
   let instanceEvidence = 0;
-  let projected: readonly (Projection | undefined)[] = [];
-  let items = EMPTY;
+  let projected: (Projection | undefined)[] = [];
+  let items: readonly ActionItemV1[] | undefined = EMPTY;
 
   function subscribe(listener: () => void) {
     listeners.add(listener);
@@ -165,10 +165,18 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
     }
   }
 
+  function discardProjection(index: 2 | 3) {
+    if (projected[index] === undefined) return;
+    projected[index] = undefined;
+    items = undefined;
+  }
+
   function releasePage() {
     publication = undefined;
     typeEvidence++;
     instanceEvidence++;
+    discardProjection(2);
+    discardProjection(3);
     for (const release of pageLeases.values()) release();
     pageLeases.clear();
   }
@@ -284,7 +292,7 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
         return undefined;
       }
     });
-    if (next.some((entry, i) => entry !== projected[i])) {
+    if (items === undefined || next.some((entry, i) => entry !== projected[i])) {
       projected = next;
       items = next.flatMap(entry => entry?.items ?? EMPTY);
     }
@@ -324,10 +332,18 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
         const instance = previous?.evidence.instanceRevision === evidence.instanceRevision && sameTarget(previous?.instance, nextInstance) ? previous?.instance : nextInstance;
         publication = { slot, foreground: visit, type, instance, evidence, wasCurrent };
         const changedReadiness = wasCurrent !== previous?.wasCurrent;
-        if (changedReadiness || type !== previous?.type) typeEvidence++;
-        if (changedReadiness || instance !== previous?.instance || evidence.instanceRevision !== previous?.evidence.instanceRevision) instanceEvidence++;
+        const changedType = changedReadiness || type !== previous?.type;
+        const changedInstance = changedReadiness || instance !== previous?.instance || evidence.instanceRevision !== previous?.evidence.instanceRevision;
+        if (changedType) {
+          typeEvidence++;
+          discardProjection(2);
+        }
+        if (changedInstance) {
+          instanceEvidence++;
+          discardProjection(3);
+        }
         syncPageLeases(type, instance);
-        if (changedReadiness || type !== previous?.type || instance !== previous?.instance || evidence.instanceRevision !== previous?.evidence.instanceRevision) changed();
+        if (changedType || changedInstance) changed();
       });
     },
     clear(slot) {
