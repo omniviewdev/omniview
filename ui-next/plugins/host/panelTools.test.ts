@@ -1,3 +1,4 @@
+import type { ActionDescriptor, ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it, vi } from 'vitest';
 import type { TabsStore } from '../../shell';
 import { makeNotices } from '../../shell/core/notices/testing';
@@ -7,6 +8,8 @@ import { createProblems, PROBLEMS_TOOL_ID } from '../../shell/panel/problems';
 import { acme } from '../testing';
 import { unloadedFailure } from '../loader/failure';
 import { alertConditions } from './conditions';
+import type { ActionRunner } from './actions/run';
+import { createActionStore } from './actions/store';
 import { createConnectionActions, type ActionResult, type ConnectOutcome, type ConnectionsState, type ConnectionsStore, type HostConnection } from './connections';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import type { PluginEntry } from './pluginStore';
@@ -70,7 +73,7 @@ const alert = (id: string, state: 'firing' | 'resolved' | 'unknown', extra: Part
 });
 
 /** The window: every producer a test can drive, the two real models over them, and the wiring attached. */
-function mount(entries: readonly PluginEntry[] = [ready('alpha', 'Alpha Cloud')], connections: ConnectionsState['connections'] = [], failure?: string, extensions?: ExtensionAuthority, devtools?: PanelToolsDeps['devtools']) {
+function mount(entries: readonly PluginEntry[] = [ready('alpha', 'Alpha Cloud')], connections: ConnectionsState['connections'] = [], failure?: string, extensions?: ExtensionAuthority, devtools?: PanelToolsDeps['devtools'], actions?: PanelToolsDeps['actions']) {
   const plugins = source(entries);
   const store = source(state(connections));
   const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
@@ -81,11 +84,232 @@ function mount(entries: readonly PluginEntry[] = [ready('alpha', 'Alpha Cloud')]
     control.push([], failure);
   }
 
-  const stop = attachPanelTools({ plugins, connections: store, feed: control.feed, problems, operations, resolve, extensions, devtools });
+  const stop = attachPanelTools({ plugins, connections: store, feed: control.feed, problems, operations, resolve, extensions, devtools, actions });
   const heard = vi.fn();
   problems.subscribe(heard);
   return { plugins, store, control, problems, operations, resolve, stop, heard, rows: () => problems.getSnapshot().rows, ops: () => operations.getSnapshot().rows };
 }
+
+describe('fixes offered by firing alerts', () => {
+  const connection: HostConnection = { plugin: 'alpha', key: 'north', name: 'North', state: 'connected', reason: undefined };
+  const reference: ResourceReference = {
+    address: { provider: 'provider', type: 'device', authority: 'origin', id: 'device-a', scope: [{ dimension: 'room', value: 'server' }] },
+    incarnation: 'first',
+  };
+  const route = { connection: connection.key };
+  const sourceResource = { pluginID: 'alpha', route, reference, targetId: 'target', representation: 'summary' };
+  const restart: ActionDescriptor = { id: 'restart', label: 'Restart device', description: '', icon: '', scope: 'instance', streaming: false, effect: 'write' };
+  const diagnose: ActionDescriptor = { ...restart, id: 'diagnose', label: 'Diagnose device', availability: { representation: 'status', when: [{ op: 'present', field: ['enabled'] }], reason: 'Device is not enabled.' } };
+
+  const propose = (referenceToFix = reference, pluginID = 'alpha', action = restart.id) => ({
+    id: 'fix',
+    label: 'Untrusted label',
+    kind: 'resource-action',
+    intent: { pluginID, request: { route, reference: referenceToFix, action, input: { kind: 'string', value: 'Do not reuse this' }, expectedDescriptor: { id: action, label: 'Untrusted pin' }, operationId: 'untrusted-operation' } },
+  });
+
+  const reported = (proposal: unknown, occurrences = 1, target = reference) => alert('device-alert', 'firing', {
+    alert: { key: 'device-alert', state: 'firing', occurrences },
+    source: { pluginID: 'alpha', connectionID: route.connection, resource: { ...sourceResource, reference: target } },
+    presentation: { title: 'Device needs attention', actions: [proposal] },
+  });
+
+  function setup(descriptor = restart, entries?: readonly PluginEntry[]) {
+    const load = vi.fn(async () => [descriptor]);
+    const catalog = createActionStore(load);
+    const link = source(true);
+    const runAction = vi.fn<ActionRunner['runAction']>(async () => undefined);
+    const alpha = ready('alpha', 'Alpha Cloud');
+    const panel = mount(entries ?? [alpha], [connection], undefined, undefined, undefined, {
+      store: catalog,
+      runner: { runAction, runBulk: vi.fn(), runDelete: vi.fn(), busy: () => false, subscribe: () => () => undefined, getSnapshot: () => null, dispose: () => undefined },
+      connectionReady: link.getSnapshot,
+      subscribe(listener) {
+        const stopLink = link.subscribe(listener);
+        const stopCatalog = catalog.subscribe(listener);
+        return () => {
+          stopLink();
+          stopCatalog();
+        };
+      },
+    });
+    return { ...panel, alpha, catalog, link, load, runAction, fix: () => panel.rows().find((row) => row.key === 'alert:device-alert')?.fixes?.[0] };
+  }
+
+  it('uses the current catalog label and runner, never the alert pin or supplied inputs', async () => {
+    const panel = setup();
+    panel.control.push([reported(propose())]);
+    expect(panel.runAction).not.toHaveBeenCalled();
+    await vi.waitFor(() => {
+      expect(panel.fix()?.label).toBe('Restart device'); 
+    });
+    expect(panel.rows()[0].subject).toEqual({ kind: 'connection', plugin: 'alpha', connection: 'north' });
+
+    panel.fix()?.run();
+    expect(panel.runAction).toHaveBeenCalledWith(
+      expect.objectContaining({ descriptor: expect.objectContaining({ label: 'Restart device' }), ref: { action: 'restart', target: { pluginID: 'alpha', route, reference } } }),
+      { current: expect.any(Function), watch: expect.any(Function) },
+    );
+    panel.stop();
+  });
+
+  it.each([
+    { name: 'before inventory', entries: [] },
+    { name: 'during generationless loading', entries: [{ id: 'alpha', name: 'Alpha Cloud', phase: 'loading' }] },
+  ] satisfies ReadonlyArray<{ name: string; entries: readonly PluginEntry[] }>)('offers a fix when an alert observed $name gets a ready owner', async ({ entries }) => {
+    const panel = setup(restart, entries);
+    panel.control.push([reported(propose())]);
+    expect(panel.fix()).toBeUndefined();
+
+    panel.plugins.set([panel.alpha]);
+    await vi.waitFor(() => {
+      expect(panel.fix()?.label).toBe('Restart device'); 
+    });
+    expect(panel.fix()?.disabledReason).toBeUndefined();
+    panel.fix()?.run();
+    expect(panel.runAction).toHaveBeenCalledOnce();
+    panel.stop();
+  });
+
+  it('never offers a fix for a foreign proposer or a different resource incarnation', () => {
+    const panel = setup();
+    panel.control.push([reported(propose(reference, 'beta'))]);
+    expect(panel.load).not.toHaveBeenCalled();
+    panel.control.push([reported(propose({ ...reference, incarnation: 'replacement' }), 2)]);
+    expect(panel.load).not.toHaveBeenCalled();
+    expect(panel.fix()).toBeUndefined();
+    panel.stop();
+  });
+
+  it('disables a discovered action when the alert has no resource data to evaluate its condition', async () => {
+    const panel = setup(diagnose);
+    panel.control.push([reported(propose(reference, 'alpha', diagnose.id))]);
+    await vi.waitFor(() => {
+      expect(panel.fix()?.disabledReason).toBe('The resource data needed for this action is unavailable.'); 
+    });
+    panel.fix()?.run();
+    expect(panel.runAction).not.toHaveBeenCalled();
+    panel.stop();
+  });
+
+  it('does not offer to fix a replacement instance when the report has no incarnation', async () => {
+    const panel = setup();
+    const target = { address: reference.address };
+    panel.control.push([reported(propose(target), 1, target)]);
+    await vi.waitFor(() => {
+      expect(panel.fix()?.disabledReason).toBe('This alert does not identify the current resource instance.'); 
+    });
+    panel.fix()?.run();
+    expect(panel.runAction).not.toHaveBeenCalled();
+    panel.stop();
+  });
+
+  it('invalidates an open action flow once the alert resolves, even when it fires again', async () => {
+    const panel = setup();
+    const firing = reported(propose());
+    panel.control.push([firing]);
+    await vi.waitFor(() => {
+      expect(panel.fix()?.label).toBe('Restart device'); 
+    });
+    panel.fix()?.run();
+    const live = panel.runAction.mock.calls[0]?.[1];
+    const check = live?.current;
+    const lost = vi.fn();
+    const unwatch = live?.watch?.(() => {
+      if (!check?.()) {
+        lost();
+      } 
+    });
+    expect(check?.()).toBe(true);
+
+    panel.control.push([alert('device-alert', 'resolved', { presentation: firing.presentation, source: firing.source })]);
+    expect(panel.rows()).toEqual([]);
+    expect(check?.()).toBe(false);
+    expect(lost).toHaveBeenCalledOnce();
+    unwatch?.();
+
+    panel.control.push([reported(propose(), 2)]);
+    await vi.waitFor(() => {
+      expect(panel.fix()?.label).toBe('Restart device'); 
+    });
+    expect(check?.()).toBe(false);
+    panel.stop();
+  });
+
+  it('rediscovers a fix for the same firing alert after the action connection recovers', async () => {
+    const panel = setup();
+    const firing = reported(propose());
+    panel.control.push([firing]);
+    await vi.waitFor(() => {
+      expect(panel.fix()?.label).toBe('Restart device'); 
+    });
+    const stale = panel.fix();
+
+    panel.load.mockRejectedValueOnce(new Error('Transport is down'));
+    panel.catalog.invalidate('alpha', route.connection);
+    panel.link.set(false);
+    stale?.run();
+    expect(panel.runAction).not.toHaveBeenCalled();
+    expect(panel.fix()).toBeUndefined();
+
+    panel.load.mockResolvedValueOnce([{ ...restart, label: 'Restart recovered device' }]);
+    panel.link.set(true);
+    await vi.waitFor(() => {
+      expect(panel.fix()?.label).toBe('Restart recovered device'); 
+    });
+    panel.fix()?.run();
+    expect(panel.runAction).toHaveBeenCalledOnce();
+    panel.stop();
+  });
+
+  it('revokes a cached fix when the host removes retired producer proposals from a firing alert', async () => {
+    const panel = setup();
+    const firing = reported(propose());
+    panel.control.push([firing]);
+    await vi.waitFor(() => {
+      expect(panel.fix()?.label).toBe('Restart device'); 
+    });
+    const stale = panel.fix();
+    panel.control.push([{
+      ...firing,
+      presentation: { title: firing.presentation.title, actions: [{ kind: 'navigate-resource', id: 'open', label: 'Open device', target: sourceResource }] },
+    }]);
+
+    expect(panel.rows()[0].label).toBe('Device needs attention');
+    expect(panel.rows()[0].subject).toEqual({ kind: 'connection', plugin: 'alpha', connection: 'north' });
+    expect(panel.fix()).toBeUndefined();
+    stale?.run();
+    expect(panel.runAction).not.toHaveBeenCalled();
+    panel.stop();
+  });
+
+  it('refuses cached fixes when the feed cannot observe the alert or its producer has been replaced', async () => {
+    const panel = setup();
+    const firing = reported(propose());
+    panel.control.push([firing]);
+    await vi.waitFor(() => {
+      expect(panel.fix()?.label).toBe('Restart device'); 
+    });
+    const stale = panel.fix();
+    panel.control.push([firing], 'Activity unavailable');
+    stale?.run();
+    expect(panel.runAction).not.toHaveBeenCalled();
+    expect(panel.rows().some((row) => row.label === 'Device needs attention')).toBe(true);
+
+    panel.plugins.set([{ ...panel.alpha, generation: 'replacement' }]);
+    panel.control.push([{ ...firing }]);
+    stale?.run();
+    expect(panel.runAction).not.toHaveBeenCalled();
+    expect(panel.fix()?.disabledReason).toBeDefined();
+
+    panel.control.push([reported(propose(), 2)]);
+    await vi.waitFor(() => {
+      expect(panel.fix()?.disabledReason).toBeUndefined(); 
+    });
+    expect(panel.fix()?.label).toBe('Restart device');
+    panel.stop();
+  });
+});
 
 describe('the names the tools say', () => {
   const plugins = source<readonly PluginEntry[]>([ready('alpha', 'Alpha Cloud'), failed('beta', 'Beta Tools')]);
