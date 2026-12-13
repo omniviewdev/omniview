@@ -54,7 +54,7 @@ func (h *Hub) streamAction(ctx context.Context, pluginID string, input resourcev
 	ctx, diagnostic := h.beginActionDiagnostic(ctx, "resource.StreamAction.Admission", pluginID, input)
 	var err error
 	defer func() { diagnostic.finish(ctx, "admission", err) }()
-	ctx, err = h.host.Admit(ctx, "resource.StreamAction", diagnostic.target)
+	ctx, err = h.admitActionPolicy(ctx, "resource.StreamAction", diagnostic.target)
 	if err != nil {
 		return "", err
 	}
@@ -145,10 +145,18 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 	observationCtx, producerDiagnostic := h.startActionDiagnostic(producerBase, "resource.StreamAction", actionDiagnosticFromContext(ctx).target)
 	producerDiagnostic.observationDone = make(chan struct{})
 	producerCtx = trace.ContextWithSpan(producerCtx, producerDiagnostic.span)
+	// Start waiting before the producer can send its first frame. This span
+	// ends on native readiness or failure, not on stream termination.
+	readyCtx, span := startActionStage(producerCtx, actionFirstEventSpan)
 	inbox := h.startStreamProducer(ctx, producerCtx, &opening, producerDiagnostic, pluginID, action, dispatch, proof)
 	fence := actionStreamFence{verify: action.Verify, invalidate: action.Invalidate, legacyRemote: dispatch.legacyRemote}
 
-	handle, nativeReply, err := opening.commitReady(ctx, producerCtx, h.runs, reservation, &inbox, validators, fence)
+	reservation.ready, nativeReply, err = inbox.awaitReady(ctx, readyCtx, &opening, validators, fence, reservation.request.ID())
+	endActionStage(span, err)
+	if err != nil {
+		return "", recording, err
+	}
+	handle, err := opening.commit(ctx, producerCtx, h.runs, reservation, fence.verify)
 	if err != nil {
 		return "", recording, err
 	}
@@ -313,16 +321,6 @@ func (s *streamEstablishment) beginDispatch(ctx, producerCtx context.Context, ac
 	return err
 }
 
-func (s *streamEstablishment) commitReady(ctx, producerCtx context.Context, runs *Runs, reservation *actionReservation, inbox *streamInbox, validators actionEventValidators, fence actionStreamFence) (*actionHandle, bool, error) {
-	ready, nativeReply, err := inbox.awaitReady(ctx, producerCtx, s, validators, fence, reservation.request.ID())
-	reservation.ready = ready
-	if err != nil {
-		return nil, nativeReply, err
-	}
-	handle, err := s.commit(ctx, producerCtx, runs, reservation, fence.verify)
-	return handle, nativeReply, err
-}
-
 func (s *streamEstablishment) commit(ctx, producerCtx context.Context, runs *Runs, reservation *actionReservation, verify func(context.Context) error) (*actionHandle, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -390,13 +388,15 @@ func (h *Hub) startStreamProducer(ctx, producerCtx context.Context, opening *str
 	return streamInbox{events: events, result: result, completed: false, resultErr: nil}
 }
 
-func (h *Hub) produceStream(ctx, producerCtx context.Context, opening *streamEstablishment, pluginID string, action preparedAction, dispatch streamDispatch, events chan<- actionStreamEvent, proof *bulkChildProof) error {
+func (h *Hub) produceStream(ctx, producerCtx context.Context, opening *streamEstablishment, pluginID string, action preparedAction, dispatch streamDispatch, events chan<- actionStreamEvent, proof *bulkChildProof) (retErr error) {
 	if err := h.validateActionDispatch(producerCtx, pluginID, action, dispatch.prepared != nil || proof != nil); err != nil {
 		return err
 	}
 	if err := opening.beginDispatch(ctx, producerCtx, action, proof); err != nil {
 		return err
 	}
+	producerCtx, span := startActionStage(producerCtx, actionDispatchSpan)
+	defer func() { endActionStage(span, retErr) }()
 	var err error
 	if dispatch.prepared != nil {
 		err = dispatch.prepared.StreamActionPrepared(producerCtx, action.Request, action.Type, events)

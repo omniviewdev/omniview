@@ -39,11 +39,18 @@ func groupChangeDescriptor() sdkaction.Descriptor {
 }
 
 func groupChangeCall() *mcp.CallToolParams {
+	return groupChangeCallFor(nil)
+}
+
+func groupChangeCallFor(reference *resourcev2.ResourceReference) *mcp.CallToolParams {
+	args := map[string]any{"input": map[string]any{
+		"kind": "map", "value": map[string]any{"label": map[string]any{"kind": "string", "value": agentTestInput}},
+	}}
+	if reference != nil {
+		args["reference"] = *reference
+	}
 	return &mcp.CallToolParams{Name: groupActionName, Arguments: map[string]any{
-		"connection_id": "route-a", "operation": "action", "resource_type": "opaque/items", "action": "clean",
-		"arguments": map[string]any{"input": map[string]any{
-			"kind": "map", "value": map[string]any{"label": map[string]any{"kind": "string", "value": agentTestInput}},
-		}},
+		"connection_id": "route-a", "operation": "action", "resource_type": "opaque/items", "action": "clean", "arguments": args,
 	}}
 }
 
@@ -191,17 +198,88 @@ func TestGroupedActionConsentRecordsOneOperationAndAuditsDenial(t *testing.T) {
 	}
 }
 
+func groupInstanceActionCall(t *testing.T, h *harness, incarnation *string) (*mcp.CallToolParams, resourcev2.ResourceReference) {
+	t.Helper()
+	host := invocation.HostContext(t.Context())
+	route := resourcev2.AccessRoute{Connection: "route-a"}
+	_, err := h.relay.connections.StartConnection(host, "alpha", route.Connection)
+	require.NoError(t, err)
+	catalog, err := BuildResourceCatalog(host, h.relay.connections, []ResourceRoute{{PluginID: "alpha", PluginName: "Alpha", Route: route}})
+	require.NoError(t, err)
+	target := findGenerated(t, catalog, route.Connection, opResourceAction).Resource.Target
+	reference := resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{
+		Provider: target.Provider, Authority: target.Authority, Type: target.Type, ID: "item", Scope: []resourcev2.ScopeEntry{},
+	}, Incarnation: incarnation}
+	return groupChangeCallFor(&reference), reference
+}
+
+func TestGroupedInstanceActionKeepsIncarnationForConsentDispatchAndHistory(t *testing.T) {
+	const currentUID = "current-uid"
+	for _, tc := range []struct {
+		name, uid string
+		outcome   sdkaction.Outcome
+	}{
+		{name: "observed instance", uid: currentUID, outcome: sdkaction.OutcomeSucceeded},
+		{name: "replaced instance", uid: "previous-uid", outcome: sdkaction.OutcomeFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			descriptor := groupChangeDescriptor()
+			descriptor.Scope = sdkaction.ScopeInstance
+			history := newRelayRunHistoryProbe()
+			sent := make(chan resourcev2.ResourceReference, 2)
+			h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{
+				actions: true, actionDescriptors: []sdkaction.Descriptor{descriptor},
+				validateAction: func(request resourcev2.ActionRequest) error {
+					sent <- request.Reference
+					if request.Reference.Incarnation == nil || *request.Reference.Incarnation != currentUID {
+						return resourcev2.NewError("CONFLICT", "Resource incarnation changed.")
+					}
+					return nil
+				},
+			}, history)
+			require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+			call, reference := groupInstanceActionCall(t, h, &tc.uid)
+			done := asyncRelayTool(t.Context(), h.connect(t, nil), call)
+			exact := h.presenter.nextForCall(t.Context(), t, done)
+			require.Equal(t, "exact", exact.request.Stage)
+			require.Equal(t, tc.uid, exact.request.Incarnation)
+			var approved struct {
+				Reference resourcev2.ResourceReference `json:"reference"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(exact.request.ArgumentsJSON), &approved))
+			require.Equal(t, reference, approved.Reference)
+			start := receiveRelay(t, history.bound)
+			require.Equal(t, reference, start.Request.Reference)
+			require.Empty(t, sent, "native dispatch waits for exact consent")
+			exact.decide <- true
+
+			reply := receiveRelay(t, done)
+			require.NoError(t, reply.err)
+			require.Equal(t, tc.outcome != sdkaction.OutcomeSucceeded, reply.result.IsError)
+			require.Equal(t, reference, receiveRelay(t, sent))
+			require.Equal(t, 1, provider.completedActions(), "never retry with the replacement UID")
+			require.Empty(t, sent)
+			finished := receiveRelay(t, history.finished)
+			require.Equal(t, tc.outcome, finished.outcome)
+			require.Nil(t, finished.reference, "an admitted instance must not be rebound")
+			require.Equal(t, start.RunID, requireAgentActivity(t, h, tc.outcome).ID)
+		})
+	}
+}
+
 func TestGroupedReadActionStaysQuietThroughExactConsent(t *testing.T) {
 	descriptor := groupChangeDescriptor()
-	descriptor.Effect = sdkaction.EffectRead
+	descriptor.Scope, descriptor.Effect = sdkaction.ScopeInstance, sdkaction.EffectRead
 	history := newRelayRunHistoryProbe()
 	h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{descriptor}}, history)
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+	call, _ := groupInstanceActionCall(t, h, nil)
 	session := h.connect(t, nil)
-	done := asyncRelayTool(t.Context(), session, groupChangeCall())
-	exact := h.presenter.next(t)
+	done := asyncRelayTool(t.Context(), session, call)
+	exact := h.presenter.nextForCall(t.Context(), t, done)
 	require.Equal(t, "exact", exact.request.Stage)
 	require.Equal(t, string(sdkaction.EffectRead), exact.request.Effect)
+	require.Empty(t, exact.request.Incarnation)
 	require.Empty(t, h.activity.Snapshot().Records)
 	require.Empty(t, history.bound)
 	exact.decide <- true

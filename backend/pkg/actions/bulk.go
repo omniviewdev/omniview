@@ -22,6 +22,7 @@ const (
 	maxBulkTargets        = 50
 	batchTerminalSequence = 2
 	actionForbiddenCode   = "FORBIDDEN"
+	actionCancelledCode   = "CANCELLED"
 )
 
 // BulkRequest names one homogeneous set of advertised instance mutations.
@@ -202,7 +203,7 @@ func (h *Hub) admitBulkChild(ctx context.Context, pluginID string, input resourc
 	if input.ExpectedDescriptor.Streaming {
 		operation = "resource.StreamAction"
 	}
-	ctx, err := h.host.Admit(ctx, operation, actionTarget(pluginID, input))
+	ctx, err := h.admitActionPolicy(ctx, operation, actionTarget(pluginID, input))
 	if err != nil {
 		return ctx, err
 	}
@@ -370,7 +371,11 @@ func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []r
 		}
 		snapshot, sent := h.runBulkChild(ctx, pluginID, request, child, pin, approval)
 		outcome := snapshotOutcome(snapshot)
-		if !sent && snapshot.Event.Error != nil && snapshot.Event.Error.Code == actionForbiddenCode {
+		var code string
+		if err := snapshot.Event.Error; err != nil {
+			code = err.Code
+		}
+		if !sent && code == actionForbiddenCode {
 			outcome = sdkaction.OutcomeDenied
 		}
 		if !sent && outcome == sdkaction.OutcomeCancelled {
@@ -378,9 +383,10 @@ func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []r
 		} else {
 			tally.add(outcome)
 		}
-		// A lost reply may still represent running work. Do not start other
-		// children or replay the action after losing that observation.
-		stop = outcome == sdkaction.OutcomeUnknown || snapshot.Event.Error != nil && snapshot.Event.Error.Code == actionResetRequired
+		// A lost reply may still represent running work, and cancellation
+		// after dispatch does not roll back any effects. Skip the rest.
+		stop = outcome == sdkaction.OutcomeUnknown || code == actionResetRequired ||
+			sent && (outcome == sdkaction.OutcomeCancelled || code == actionCancelledCode)
 	}
 	tally.finish(parent, title)
 }

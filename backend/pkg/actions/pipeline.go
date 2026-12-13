@@ -25,25 +25,26 @@ type Host interface {
 
 // Hub owns resource action admission, execution and run observation.
 type Hub struct {
-	host            Host
-	runs            *Runs
-	deletions       deleteFlights
-	registry        *Registry
-	recorder        Recorder
-	tracer          trace.Tracer
-	broker          *Broker
-	consentLifetime context.Context
-	stopConsent     context.CancelFunc
-	consentMu       sync.Mutex
-	pendingConsent  sync.WaitGroup
-	activeBatches   sync.WaitGroup
+	host             Host
+	runs             *Runs
+	deletions        deleteFlights
+	registry         *Registry
+	recorder         Recorder
+	tracer           trace.Tracer
+	traceStageFilter TraceStageFilter
+	broker           *Broker
+	consentLifetime  context.Context
+	stopConsent      context.CancelFunc
+	consentMu        sync.Mutex
+	pendingConsent   sync.WaitGroup
+	activeBatches    sync.WaitGroup
 }
 
 func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 	lifetime, stop := context.WithCancel(context.Background())
 	return &Hub{
 		host: host, runs: newRuns(emit), deletions: deleteFlights{mu: sync.Mutex{}, entries: nil},
-		registry: NewRegistry(), recorder: nil, tracer: resourceTracer(),
+		registry: NewRegistry(), recorder: nil, tracer: resourceTracer(), traceStageFilter: nil,
 		broker: nil, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
 		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{},
 	}
@@ -57,6 +58,9 @@ func (h *Hub) SetRecorder(recorder Recorder) { h.recorder = recorder }
 
 // SetBroker installs the private presenter before the hub begins serving requests.
 func (h *Hub) SetBroker(broker *Broker) { h.broker = broker }
+
+// SetTraceStageFilter configures stage tracing before the hub serves requests.
+func (h *Hub) SetTraceStageFilter(filter TraceStageFilter) { h.traceStageFilter = filter }
 
 // StopConsent revokes pending approvals and waits for their local activity
 // outcomes, not for any operation already admitted to provider execution.
@@ -129,6 +133,20 @@ func (a preparedAction) detachedLifetime() (context.Context, context.CancelFunc)
 	return ctx, func() { stop(); cancel() }
 }
 
+func (h *Hub) admitActionPolicy(ctx context.Context, operation string, target invocation.Target) (context.Context, error) {
+	checkCtx, span := startActionStage(ctx, actionPolicySpan)
+	admitted, err := h.host.Admit(checkCtx, operation, target)
+	endActionStage(span, err)
+	return restoreActionSpan(admitted, ctx, span), err
+}
+
+func recheckActionPolicy(ctx context.Context) error {
+	ctx, span := startActionStage(ctx, actionPolicySpan)
+	err := invocation.Recheck(ctx)
+	endActionStage(span, err)
+	return err
+}
+
 func (h *Hub) checkStart(ctx context.Context, pluginID string, a preparedAction) error {
 	if h.runs.Blocked(pluginID) {
 		return unavailableAction()
@@ -152,7 +170,7 @@ func (h *Hub) validateActionDispatch(ctx context.Context, pluginID string, actio
 		if err := h.consentLifetime.Err(); err != nil {
 			return err
 		}
-		if err := invocation.Recheck(ctx); err != nil {
+		if err := recheckActionPolicy(ctx); err != nil {
 			return err
 		}
 	}
@@ -201,7 +219,7 @@ func (h *Hub) Action(ctx context.Context, pluginID string, input resourcev2.Acti
 			problem.NotDispatched = !sent
 		}
 	}()
-	ctx, err := h.host.Admit(ctx, "resource.Action", diagnostic.target)
+	ctx, err := h.admitActionPolicy(ctx, "resource.Action", diagnostic.target)
 	if err != nil {
 		return resourcev2.Value{}, err
 	}
@@ -313,7 +331,9 @@ func (h *Hub) commitUnaryDispatch(ctx context.Context, pluginID string, action p
 	return nil
 }
 
-func (a preparedAction) callUnary(ctx context.Context, prepared preparedActioner, usePrepared bool) (resourcev2.Value, error) {
+func (a preparedAction) callUnary(ctx context.Context, prepared preparedActioner, usePrepared bool) (_ resourcev2.Value, retErr error) {
+	ctx, span := startActionStage(ctx, actionDispatchSpan)
+	defer func() { endActionStage(span, retErr) }()
 	if usePrepared {
 		return prepared.ActionPrepared(ctx, a.Request, a.Type)
 	}
@@ -456,7 +476,7 @@ func (h *Hub) startTrackedAction(ctx context.Context, pluginID string, input res
 	ctx, diagnostic := h.beginActionDiagnostic(ctx, "resource.Action.Prepare", pluginID, input)
 	var err error
 	defer func() { diagnostic.finish(ctx, "admission", err) }()
-	ctx, err = h.host.Admit(ctx, "resource.Action", diagnostic.target)
+	ctx, err = h.admitActionPolicy(ctx, "resource.Action", diagnostic.target)
 	var launch activityLaunch
 	if err != nil {
 		return launch, err
@@ -523,7 +543,7 @@ func (h *Hub) startTrackedStream(pluginID string, action preparedAction, present
 	streamCtx, diagnostic := h.startActionDiagnostic(action.Context, "resource.StreamAction.Admission", target)
 	var err error
 	defer func() { diagnostic.finish(streamCtx, "admission", err) }()
-	streamCtx, err = h.host.Admit(streamCtx, "resource.StreamAction", diagnostic.target)
+	streamCtx, err = h.admitActionPolicy(streamCtx, "resource.StreamAction", diagnostic.target)
 	var launch activityLaunch
 	if err != nil {
 		return launch, err

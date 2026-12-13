@@ -659,6 +659,75 @@ func TestRegistryProviderResetReloadsRouteEvidence(t *testing.T) {
 	}
 }
 
+func TestRegistryConcurrentOwnerResetsRetireBothRouteCatalogs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fixture, r := newRegistryFixture(t, 2, 1), NewRegistry()
+		input := fixture.request()
+		typ := input.TypeTarget.Type
+		boundary := invocation.NewBoundary(nil)
+		owner := func() context.Context {
+			ctx, err := boundary.Admit(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "resource.GetActions", invocation.Target{})
+			require.NoError(t, err)
+			return ctx
+		}
+		first, second := owner(), owner()
+		firstRequest, _ := invocation.FromContext(first)
+		for _, ctx := range []context.Context{first, second} {
+			_, err := r.List(ctx, fixture.source(ctx), registryTestPlugin, input.Route, fixture.catalog.Resource.Types[0].Type)
+			require.NoError(t, err)
+		}
+
+		oldRevision := fixture.catalog.Stamp.Revision
+		const newRevision = "replacement-revision"
+		firstGate, secondGate := make(chan struct{}), make(chan struct{})
+		releaseFirst := sync.OnceFunc(func() { close(firstGate) })
+		releaseSecond := sync.OnceFunc(func() { close(secondGate) })
+		defer releaseFirst()
+		defer releaseSecond()
+		fixture.load = func(context.Context, string) (Catalog, error) {
+			if fixture.catalog.Stamp.Revision == oldRevision {
+				fixture.catalog.Resource.Revision = newRevision
+				fixture.catalog.Stamp.Revision = newRevision
+				fixture.catalog.Stamp.Changes++
+			}
+			return fixture.catalog, nil
+		}
+		fixture.p.list = func(ctx context.Context, _ resourcev2.AccessRoute, gotType string) ([]sdkaction.Descriptor, error) {
+			revision, _ := resourcev2.CatalogRevisionFromContext(ctx)
+			if gotType == typ && revision == oldRevision {
+				request, _ := invocation.FromContext(ctx)
+				if request.Principal() == firstRequest.Principal() {
+					<-firstGate
+				} else {
+					<-secondGate
+				}
+				return nil, resourcev2.NewError(actionResetRequired, "Provider rejected the old revision.")
+			}
+			return fixture.list, nil
+		}
+		discover := func(ctx context.Context, result chan<- error) {
+			_, err := r.List(ctx, fixture.source(ctx), registryTestPlugin, input.Route, typ)
+			result <- err
+		}
+		firstReset, secondReset := make(chan error, 1), make(chan error, 1)
+		go discover(first, firstReset)
+		go discover(second, secondReset)
+		synctest.Wait()
+		releaseFirst()
+		require.Equal(t, actionResetRequired, resourcev2.ErrorCode(<-firstReset))
+		releaseSecond()
+		require.Equal(t, actionResetRequired, resourcev2.ErrorCode(<-secondReset))
+
+		// The first owner's refresh must not hide a failure to retire the
+		// second owner's route. Refresh through the second owner first.
+		for _, ctx := range []context.Context{second, first} {
+			list, err := r.List(ctx, fixture.source(ctx), registryTestPlugin, input.Route, typ)
+			require.NoError(t, err)
+			require.Len(t, list, 1)
+		}
+	})
+}
+
 func TestRegistryResetFencesSiblingDiscoveryStillInFlight(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
@@ -977,6 +1046,86 @@ func TestRegistryObservationPinsOnlyTheApprovedDescriptor(t *testing.T) {
 	observe()
 	_, err = r.Resolve(WithActionObservation(ctx, current), source, registryTestPlugin, input, nil)
 	require.Equal(t, actionResetRequired, resourcev2.ErrorCode(err), "same-descriptor rediscovery after retirement needs a new approval")
+}
+
+func TestRegistryListRefreshesChangedPinsAndStaysWarm(t *testing.T) {
+	ctx := t.Context()
+	fixture, r := newRegistryFixture(t, 1, 2), NewRegistry()
+	input, source := fixture.request(), fixture.source(ctx)
+	typ := input.TypeTarget.Type
+	list, err := r.List(ctx, source, registryTestPlugin, input.Route, typ)
+	require.NoError(t, err)
+	require.Equal(t, "Inspect", list[1].Label)
+	old, err := r.Resolve(ctx, source, registryTestPlugin, input, nil)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, fixture.p.calls.Load())
+
+	retained := source
+	retained.Discovery = true
+	fixture.list[1].Label = "New declaration"
+	_, err = r.List(ctx, retained, registryTestPlugin, input.Route, typ)
+	require.NoError(t, err)
+	list, err = r.List(ctx, source, registryTestPlugin, input.Route, typ)
+	require.NoError(t, err)
+	require.Equal(t, "New declaration", list[1].Label)
+	require.EqualValues(t, 3, fixture.p.calls.Load())
+
+	// A late reset for the older declaration cannot evict the replacement.
+	old.Invalidate()
+	for range 3 {
+		list, err = r.List(ctx, source, registryTestPlugin, input.Route, typ)
+		require.NoError(t, err)
+		require.Equal(t, "New declaration", list[1].Label)
+	}
+	require.EqualValues(t, 2, fixture.loads.Load(), "only the original load and the uncached retained discovery read the route")
+	require.EqualValues(t, 3, fixture.p.calls.Load())
+}
+
+func TestRegistryListDoesNotReturnPinsRetiredDuringVerification(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		fixture, r := newRegistryFixture(t, 1, 1), NewRegistry()
+		input, source := fixture.request(), fixture.source(ctx)
+		typ := input.TypeTarget.Type
+		_, err := r.List(ctx, source, registryTestPlugin, input.Route, typ)
+		require.NoError(t, err)
+
+		gate := make(chan struct{})
+		release := sync.OnceFunc(func() { close(gate) })
+		defer release()
+		stalled := source
+		stalled.Verify = func(ctx context.Context, catalog Catalog) error {
+			<-gate
+			return source.Verify(ctx, catalog)
+		}
+		type result struct {
+			list []sdkaction.Descriptor
+			err  error
+		}
+		late := make(chan result, 1)
+		go func() {
+			list, listErr := r.List(ctx, stalled, registryTestPlugin, input.Route, typ)
+			late <- result{list: list, err: listErr}
+		}()
+		synctest.Wait()
+
+		retained := source
+		retained.Discovery = true
+		fixture.list = nil
+		_, err = r.List(ctx, retained, registryTestPlugin, input.Route, typ)
+		require.NoError(t, err)
+		release()
+		old := <-late
+		require.Empty(t, old.list)
+		require.Equal(t, actionResetRequired, resourcev2.ErrorCode(old.err))
+
+		for range 2 {
+			list, listErr := r.List(ctx, source, registryTestPlugin, input.Route, typ)
+			require.NoError(t, listErr)
+			require.Empty(t, list)
+		}
+		require.EqualValues(t, 3, fixture.p.calls.Load(), "a fresh empty list is warm")
+	})
 }
 
 func TestRegistryLateDiscoveryCannotReplaceNewDescriptorEvidence(t *testing.T) {

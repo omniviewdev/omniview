@@ -274,7 +274,7 @@ func (r *Registry) list(ctx context.Context, source Source, plugin string, route
 	if err != nil {
 		return nil, ActionObservation{}, err
 	}
-	if err = r.check(ctx, source, actionKey, catalog, entry); err != nil {
+	if err = r.check(ctx, source, actionKey, catalog, entry, true); err != nil {
 		return nil, ActionObservation{}, err
 	}
 	return cloneDescriptors(entry.list), entry.observation, nil
@@ -345,7 +345,7 @@ func (r *Registry) resolve(ctx context.Context, source Source, provider resource
 		PreparedActions:    entry.features.prepared,
 		ActionCancellation: entry.features.cancellation,
 		Check: func(ctx context.Context) error {
-			return r.check(ctx, source, actionKey, catalog, entry)
+			return r.check(ctx, source, actionKey, catalog, entry, false)
 		},
 		Verify: func(ctx context.Context) error {
 			if key.route.Connection == "" {
@@ -355,10 +355,16 @@ func (r *Registry) resolve(ctx context.Context, source Source, provider resource
 		},
 		Invalidate: func() {
 			r.mu.Lock()
-			if entry.observation.currentLocked(id) {
+			current := entry.observation.currentLocked(id)
+			if current {
 				r.retireEvidenceLocked(entry.observation.key)
 			}
-			r.retireCatalogLocked(actionKey.registryCatalog, catalog)
+			// Legacy revalidation can publish newer descriptor evidence before
+			// rejecting the plan. Retire the route behind the rejected cache
+			// entry, but never a replacement already admitted into that cache.
+			if current || r.descriptors[actionKey] == entry {
+				r.retireCatalogLocked(actionKey.registryCatalog, catalog)
+			}
 			r.mu.Unlock()
 		},
 		observation: entry.observation,
@@ -529,7 +535,7 @@ func (r *Registry) actions(ctx context.Context, source Source, provider resource
 			r.mu.Unlock()
 			return nil, errRegistryChanged
 		}
-		if entry := r.descriptors[key]; entry != nil && now.Before(entry.expires) && (id == "" || entry.observation.currentLocked(id)) {
+		if entry := r.descriptors[key]; entry != nil && now.Before(entry.expires) && entry.observation.currentLocked(id) {
 			r.mu.Unlock()
 			return entry, nil
 		}
@@ -579,6 +585,8 @@ func (r *Registry) fetchActions(ctx context.Context, source Source, provider res
 	}
 	err = r.finishLoadLocked(key, flight, err, retry)
 	if read.reset && currentFlight {
+		// Another owner may already have retired the shared descriptor
+		// evidence. This provider reset still rejects our route catalog.
 		r.retireDescriptorReadLocked(read.version)
 		r.retireCatalogLocked(key.registryCatalog, catalog)
 	}
@@ -662,16 +670,19 @@ func keepRegistryEntry[K comparable, V any](entries map[K]V, key K, value V, lim
 	entries[key] = value
 }
 
-func (r *Registry) check(ctx context.Context, source Source, key registryEntry, catalog *catalogSnapshot, entry *descriptorSnapshot) error {
+func (r *Registry) check(ctx context.Context, source Source, key registryEntry, catalog *catalogSnapshot, entry *descriptorSnapshot, listing bool) error {
 	if err := verifyActionCatalog(ctx, source, key.route, catalog.value); err != nil {
 		return err
 	}
 	now := r.now()
 	r.mu.Lock()
-	current := r.catalogs[key.registryCatalog] == catalog && r.descriptors[key] == entry && now.Before(catalog.expires) && now.Before(entry.expires)
-	r.mu.Unlock()
-	if !current {
+	defer r.mu.Unlock()
+	if r.catalogs[key.registryCatalog] != catalog || r.descriptors[key] != entry || !now.Before(catalog.expires) || !now.Before(entry.expires) {
 		return errRegistryExpired
+	}
+	// Source verification may have raced with a newer descriptor observation.
+	if listing && !entry.observation.currentLocked("") {
+		return errRegistryChanged
 	}
 	return nil
 }

@@ -50,6 +50,7 @@ export const useExecuteAction = ({ pluginID: explicitPluginID }: { pluginID?: st
   const queryClient = useQueryClient();
   const { notify } = useNotifications();
   const mutation = useMutation({
+    retry: false,
     mutationFn: async (request: ActionRequest) => {
       await requireConnectionReady(pluginID, request.route.connection);
       return Action(pluginID, request);

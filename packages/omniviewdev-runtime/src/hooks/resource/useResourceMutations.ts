@@ -12,6 +12,7 @@ export const useResourceMutations = ({ pluginID: explicitPluginID }: { pluginID?
   const queryClient = useQueryClient();
   const { notify } = useNotifications();
   const mutation = useMutation({
+    retry: false,
     mutationFn: async (request: MutationRequest) => {
       await requireConnectionReady(pluginID, request.route.connection);
       return Mutate(pluginID, request);

@@ -49,6 +49,7 @@ func TestServiceDisabled(t *testing.T) {
 	tracer := otel.Tracer("test")
 	_, span := tracer.Start(context.Background(), "test")
 	assert.True(t, span.SpanContext().IsValid())
+	assert.False(t, svc.TraceExportFilter()(span.TracerProvider()))
 	span.End()
 
 	assert.NotNil(t, svc.ZapLogger())
@@ -122,8 +123,10 @@ func TestApplyConfig_ToggleTracesOnOff(t *testing.T) {
 	svc.switchableTraceExp.Swap(recorder)
 
 	// Generate a span — should be exported
+	filter := svc.TraceExportFilter()
 	tracer := otel.Tracer("test")
 	_, span := tracer.Start(context.Background(), "before-toggle")
+	assert.True(t, filter(span.TracerProvider()))
 	span.End()
 	svc.tracerProvider.ForceFlush(context.Background())
 	assert.NotEmpty(t, recorder.GetSpans())
@@ -138,7 +141,12 @@ func TestApplyConfig_ToggleTracesOnOff(t *testing.T) {
 
 	// Generate a span — should NOT be exported (noop exporter)
 	_, span = tracer.Start(context.Background(), "after-toggle-off")
+	assert.True(t, span.IsRecording(), "the global sampler is unchanged")
+	assert.False(t, filter(span.TracerProvider()))
 	span.End()
+	independent := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(tracetest.NewSpanRecorder()))
+	t.Cleanup(func() { require.NoError(t, independent.Shutdown(context.Background())) })
+	assert.True(t, filter(independent))
 	svc.tracerProvider.ForceFlush(context.Background())
 	assert.Empty(t, recorder.GetSpans())
 
@@ -151,6 +159,7 @@ func TestApplyConfig_ToggleTracesOnOff(t *testing.T) {
 	svc.switchableTraceExp.Swap(recorder)
 
 	_, span = tracer.Start(context.Background(), "after-toggle-on")
+	assert.True(t, filter(span.TracerProvider()))
 	span.End()
 	svc.tracerProvider.ForceFlush(context.Background())
 	assert.NotEmpty(t, recorder.GetSpans())

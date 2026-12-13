@@ -38,6 +38,7 @@ type generatedNativeSource struct {
 	actionDiscoveryError      error
 	actionCalls               int
 	expectedAction            *sdkaction.Descriptor
+	validateAction            func(resourcev2.ActionRequest) error
 	gets                      bool
 	catalogCalls              int
 	typeCount                 int
@@ -436,6 +437,11 @@ func (source *generatedNativeSource) GetActions(context.Context, resourcev2.Acce
 func (source *generatedNativeSource) Action(_ context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
 	source.actionCalls++
 	source.expectedAction = request.ExpectedDescriptor
+	if source.validateAction != nil {
+		if err := source.validateAction(request); err != nil {
+			return resourcev2.Value{}, err
+		}
+	}
 	return request.Input, nil
 }
 

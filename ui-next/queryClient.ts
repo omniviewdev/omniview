@@ -7,8 +7,10 @@ import { QueryClient } from '@tanstack/react-query';
  * own focus behaviour because of it. A bare `new QueryClient()` refetches each stale query on focus and retries three times any query
  * that sets no `retry` of its own (docs/ui-next/optimisations.md RTM-14, MNR-D8).
  *
- * It sets nothing else: the hooks keep their own `retry: false` and `gcTime: 0` (RTM-09), per query and not as a default.
+ * Queries keep retry and garbage collection settings in their hooks (RTM-09). Mutations must never replay automatically.
  */
 export function createQueryClient(): QueryClient {
-  return new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } });
+  return new QueryClient({
+    defaultOptions: { queries: { refetchOnWindowFocus: false }, mutations: { retry: false } },
+  });
 }

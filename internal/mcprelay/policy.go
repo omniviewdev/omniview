@@ -190,33 +190,33 @@ func (c *Config) Validate() error {
 
 // ---- evaluation ----
 
-func (t ToolInfo) agentPolicy() actions.AgentToolPolicy {
-	class := actions.AgentCustomTool
+func (t ToolInfo) agentClass() actions.AgentToolClass {
 	switch {
 	case t.isResourceAction():
-		class = actions.AgentResourceAction
+		return actions.AgentResourceAction
 	case t.hostAuthority():
-		class = actions.AgentHostTool
+		return actions.AgentHostTool
+	default:
+		return actions.AgentCustomTool
 	}
-	return actions.AgentToolPolicy{Name: t.MCPName, Class: class, ReadOnlyHint: t.ReadOnly}
+}
+
+func (t ToolInfo) agentPolicy() actions.AgentToolPolicy {
+	return actions.AgentToolPolicy{Name: t.MCPName, Class: t.agentClass(), ReadOnlyHint: t.ReadOnly}
 }
 
 func (t ToolInfo) operationPolicy() actions.AgentOperationPolicy {
-	policy := actions.AgentOperationPolicy{
-		Descriptor:       nil,
-		HostRequired:     t.explicitConfirmation,
-		ConfirmByDefault: t.Destructive,
+	var facts actions.AgentOperationFacts
+	facts.Class = t.agentClass()
+	facts.GroupPreflight = t.Group != ""
+	facts.Destructive = t.Destructive
+	facts.ExplicitConfirmation = t.explicitConfirmation
+	if binding := t.Resource; binding != nil {
+		facts.RawMutation = binding.Operation == opResourceMutate
+		facts.MutationVerb = binding.Verb
+		facts.Descriptor = binding.ActionDescriptor
 	}
-	switch {
-	case t.isResourceAction():
-		policy.Descriptor = t.Resource.ActionDescriptor
-		policy.ConfirmByDefault = true
-	case t.Resource != nil && t.Resource.Operation == opResourceMutate:
-		policy.HostRequired = policy.HostRequired || actions.MutationRequiresConfirmation(t.Resource.Verb)
-	case t.Group == "":
-		policy.HostRequired = policy.HostRequired || (t.hostAuthority() && t.Destructive)
-	}
-	return policy
+	return facts.Policy()
 }
 
 func (p Policy) toolScope(name string) actions.AgentPolicyScope {

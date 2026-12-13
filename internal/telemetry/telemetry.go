@@ -22,6 +22,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 	nooptrace "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -262,6 +263,29 @@ func (s *Service) Shutdown(ctx context.Context) error {
 
 // TracerProvider returns the SDK TracerProvider, or nil when telemetry is disabled.
 func (s *Service) TracerProvider() *sdktrace.TracerProvider { return s.tracerProvider }
+
+// TraceExportFilter lets callers skip optional spans the runtime would discard.
+// Capture it after Init; exporter swaps are visible without the settings lock.
+// Independent providers keep their own recording policy.
+func (s *Service) TraceExportFilter() func(trace.TracerProvider) bool {
+	s.mu.RLock()
+	provider, exporter := s.tracerProvider, s.switchableTraceExp
+	s.mu.RUnlock()
+	if provider == nil {
+		return nil
+	}
+	return func(candidate trace.TracerProvider) bool {
+		if candidate != provider {
+			return true
+		}
+		switch exporter.load().(type) {
+		case nil, noopSpanExporter:
+			return false
+		default:
+			return true
+		}
+	}
+}
 
 // LoggerProvider returns the SDK LoggerProvider, or nil when log shipping is disabled.
 func (s *Service) LoggerProvider() *sdklog.LoggerProvider { return s.loggerProvider }

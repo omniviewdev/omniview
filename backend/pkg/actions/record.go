@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 
+	"go.opentelemetry.io/otel/trace"
+
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
@@ -26,6 +28,8 @@ type Recording interface {
 }
 
 const nativeActionOwnerPrefix = "native:"
+
+type actionCatalogResetKey struct{}
 
 // NewRecorder uses the native activity store. onError reports rejected or
 // undurable updates; unavailable asks the caller to warn of an observation loss.
@@ -49,7 +53,9 @@ func (r *nativeRecorder) reportProgressError(owner, id string, err error) {
 	r.onError(strings.TrimPrefix(owner, nativeActionOwnerPrefix), id, err, lookupErr == nil && current.FinishedAt == "")
 }
 
-func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourcev2.ActionRequest, presentation *sdkactivity.Presentation, parentID string) (Recording, error) {
+func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourcev2.ActionRequest, presentation *sdkactivity.Presentation, parentID string) (_ Recording, retErr error) {
+	recordCtx, span, diagnostic := traceStageFilterFromContext(ctx).beginRecordStage(ctx)
+	defer func() { endActionStage(span, retErr) }()
 	if presentation == nil {
 		presentation = new(actionRecordPresentation(&input))
 	}
@@ -79,7 +85,8 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 	if err != nil {
 		return nil, err
 	}
-	recording := r.recording(owner, started)
+	recording := r.recording(ctx, owner, started)
+	recording.diagnostic = diagnostic
 	if user && r.history != nil {
 		var retryRoot string
 		if retryOf != "" {
@@ -87,7 +94,7 @@ func (r *nativeRecorder) Begin(ctx context.Context, plugin string, input resourc
 		}
 		var evidence RunStart
 		evidence.PluginID, evidence.ActorKind, evidence.RetryOf, evidence.Request = plugin, runActorPerson, retryRoot, input
-		recording.observer = r.history.bind(ctx, started, evidence)
+		recording.observer = r.history.bind(recordCtx, started, evidence)
 	}
 	return recording, nil
 }
@@ -119,7 +126,7 @@ func (r *nativeRecorder) beginUserAttempt(owner string, spec sdkactivity.Spec, i
 	return r.service.BeginUserActionAttempt(owner, spec, pin, retryOf)
 }
 
-func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, requests []resourcev2.ActionRequest, cancel func() error) (Recording, []Recording, error) {
+func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, requests []resourcev2.ActionRequest, cancel func() error) (_ Recording, _ []Recording, retErr error) {
 	caller, ok := invocation.FromContext(ctx)
 	if !ok || !caller.OwnedBy(ctx) || caller.Principal().Origin() != invocation.TrustedUI {
 		return nil, nil, resourcev2.NewError("FORBIDDEN", "An admitted local caller is required to record a batch.")
@@ -131,10 +138,12 @@ func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, r
 	if target.Provider != plugin || target.Connection != requests[0].Route.Connection {
 		return nil, nil, resourcev2.NewError("FORBIDDEN", "The batch does not match the admitted route.")
 	}
-	if err := invocation.Recheck(ctx); err != nil {
+	if err := recheckActionPolicy(ctx); err != nil {
 		return nil, nil, err
 	}
 
+	recordCtx, span, diagnostic := traceStageFilterFromContext(ctx).beginRecordStage(ctx)
+	defer func() { endActionStage(span, retErr) }()
 	if !validActionRecordTitle(title) {
 		title = actionRecordTitle(&requests[0])
 	}
@@ -171,18 +180,21 @@ func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, r
 	}
 	recordings := make([]Recording, len(startedChildren))
 	for i, child := range startedChildren {
-		recording := r.recording(owner, child)
+		recording := r.recording(ctx, owner, child)
+		recording.diagnostic = diagnostic
 		if evidence.DescriptorDigest != "" {
 			if i < len(requests) {
 				evidence.Request = requests[i]
-				recording.observer = r.history.bind(ctx, child, evidence)
+				recording.observer = r.history.bind(recordCtx, child, evidence)
 			} else {
 				panic("activity batch has more children than admitted requests")
 			}
 		}
 		recordings[i] = recording
 	}
-	return r.recording(owner, started), recordings, nil
+	parentRecording := r.recording(ctx, owner, started)
+	parentRecording.diagnostic = diagnostic
+	return parentRecording, recordings, nil
 }
 
 func validActionRecordTitle(title string) bool {
@@ -217,10 +229,12 @@ func recordedInstance(plugin string, input *resourcev2.ActionRequest) *resourcev
 	}
 }
 
-func (r *nativeRecorder) recording(owner string, started sdkactivity.Record) *nativeRecording {
+func (r *nativeRecorder) recording(ctx context.Context, owner string, started sdkactivity.Record) *nativeRecording {
+	reset, _ := ctx.Value(actionCatalogResetKey{}).(func())
 	return &nativeRecording{
 		ownedRecording: newOwnedRecording(r.service, owner, started),
 		onError:        r.onError,
+		catalogReset:   reset,
 		presentation:   started.Presentation,
 		contextual:     started.Presentation.Actions,
 		running:        false,
@@ -228,9 +242,10 @@ func (r *nativeRecorder) recording(owner string, started sdkactivity.Record) *na
 }
 
 type ownedRecording struct {
-	service *hostactivity.Service
-	owner   string
-	id      string
+	service    *hostactivity.Service
+	owner      string
+	id         string
+	diagnostic *actionRecordDiagnostic
 
 	mu        sync.Mutex
 	committed sdkactivity.Record
@@ -239,7 +254,10 @@ type ownedRecording struct {
 }
 
 func newOwnedRecording(service *hostactivity.Service, owner string, started sdkactivity.Record) ownedRecording {
-	return ownedRecording{service: service, owner: owner, id: started.ID, mu: sync.Mutex{}, committed: started}
+	return ownedRecording{
+		service: service, owner: owner, id: started.ID, diagnostic: nil,
+		mu: sync.Mutex{}, committed: started, outcome: "", observer: nil,
+	}
 }
 
 func (r *ownedRecording) ID() string { return r.id }
@@ -281,7 +299,8 @@ func (r *ownedRecording) reserveRunFinish(finish finishedRun) {
 
 type nativeRecording struct {
 	ownedRecording
-	onError func(plugin, id string, err error, unavailable bool)
+	onError      func(plugin, id string, err error, unavailable bool)
+	catalogReset func()
 
 	presentation sdkactivity.Presentation // Last accepted presentation, even if progress is queued.
 	contextual   []resourcev2.ActivityAction
@@ -293,7 +312,19 @@ func (r *nativeRecording) Observe(snapshot ActionSnapshot) {
 	if snapshot.Terminal {
 		outcome = snapshotOutcome(snapshot)
 	}
-	r.update(outcome, func() (bool, error) { return r.observe(snapshot) })
+	var reset func()
+	r.update(outcome, func() (bool, error) {
+		if snapshot.Terminal {
+			if snapshot.Event.Error != nil && snapshot.Event.Error.Code == actionResetRequired {
+				reset = r.catalogReset
+			}
+			r.catalogReset = nil
+		}
+		return r.observe(snapshot)
+	})
+	if reset != nil {
+		reset()
+	}
 }
 
 func (r *nativeRecording) update(outcome sdkaction.Outcome, apply func() (bool, error)) {
@@ -303,8 +334,10 @@ func (r *nativeRecording) update(outcome sdkaction.Outcome, apply func() (bool, 
 		return
 	}
 	var finish finishedRun
+	var span trace.Span
 	if outcome != "" {
 		r.outcome = outcome
+		span = r.diagnostic.terminalSpan()
 		finish = r.takeFinishedRun()
 		r.reserveRunFinish(finish)
 	}
@@ -316,6 +349,7 @@ func (r *nativeRecording) update(outcome sdkaction.Outcome, apply func() (bool, 
 	}
 	r.mu.Unlock()
 	finish.publish()
+	endActionStage(span, err)
 	r.reportError(err, unavailable)
 }
 

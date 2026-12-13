@@ -1,14 +1,14 @@
 # Migrate plugin actions
 
-Upgrade to [Omniview Plugin SDK v0.40.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.40.0) and rebuild the plugin for a host that supports the same contracts. You do not need to install intermediate SDK releases. See the [action model](README.md) for current behavior and the [author guide](AUTHORING.md) for a runnable Kubernetes cordon example.
+Upgrade directly to [Omniview Plugin SDK v0.41.0](https://github.com/omniviewdev/plugin-sdk/tree/v0.41.0) and rebuild the plugin for a host that supports the same contracts. See the [action model](README.md) and the [author guide](AUTHORING.md) for a runnable Kubernetes cordon example.
 
 ```sh
-GOWORK=off go get github.com/omniviewdev/plugin-sdk@v0.40.0
+GOWORK=off go get github.com/omniviewdev/plugin-sdk@v0.41.0
 ```
 
 | Contract | Value |
 | --- | --- |
-| Go Plugin SDK | `v0.40.0` |
+| Go Plugin SDK | `v0.41.0` |
 | Resource wire | `4` |
 | Tools wire | `3` (`omniview.sdk.tools.v3`) |
 | gRPC metadata | `omniview-protocol-version: 2` |
@@ -84,13 +84,17 @@ event := action.Event[resourcev2.Value, resourcev2.ResourceOperationError, resou
 }
 ```
 
-Return a setup error before `EventReady` if work cannot start. Otherwise emit one `EventReady`, any `EventProgress` or `EventAffected`, and one terminal event: `EventComplete`, `EventError`, `EventCancelled`, or `EventUnknown`. Keep typed `Error` and `Activity` fields. Use `ProgressSchema` for progress data and `OutputSchema` for a finite result or `complete.Data`. Remove the old `output` event. Denial is an outcome before dispatch, not a stream event. Losing observation is unknown, not cancellation. `CancellationStop` requests a stop; `CancellationDetach` ends observation without stopping work. The execution deadline defaults to 600 seconds and cannot exceed `action.MaxDeadlineSeconds` (21,600).
+Return a setup error before `EventReady` if work cannot start. Otherwise emit one `EventReady`, any `EventProgress` or `EventAffected`, and one terminal event: `EventComplete`, `EventError`, `EventCancelled`, or `EventUnknown`. Keep typed `Error` and `Activity` fields. Use `ProgressSchema` for progress data and `OutputSchema` for a finite result or `complete.Data`. Remove the old `output` event. Denial is an outcome before dispatch, not a stream event. `CancellationStop` requests a stop; `CancellationDetach` ends observation without stopping work. The execution deadline defaults to 600 seconds and cannot exceed `action.MaxDeadlineSeconds` (21,600).
+
+Keep a confirmed refusal distinct from losing observation of a dispatched mutation. Kubernetes can accept a Deployment, DaemonSet, or StatefulSet restart before the rollout watch fails to open or stops reporting. Report the outcome as unknown, not as a failed or cancelled restart. Do not send another mutation to recover observation. The host stops dispatching further bulk targets when it loses observation of a dispatched child. The user must verify provider state before submitting a new request for any target that still needs the change.
+
+Apply the same distinction to finite actions. Kubernetes **Run Command** attempts pod exec once and does not retry the command if the stream times out or disconnects. Closing the stream does not prove the process exited. If the reply to a CronJob **Run Now** call leaves Job creation uncertain, report **Unknown** and do not replay the create. The user must inspect the CronJob's Jobs before deciding whether to submit another request.
 
 If upgrading from v0.35.0 or earlier, also update plugin-reported tasks: `BeginTask` takes an `activity.BeginTaskRequest` containing the `Spec` and, if offered, the cancellation mode and callback. The producer reports the final outcome with `FinishTask`. Activity subscribers apply `Change.Records` and `RemovedIDs` together at the published revision. Do not assume one record per update or replay a removal as an upsert.
 
 ## Report affected resources from streams
 
-SDK v0.40.0 negotiates `resourcev2.FeatureActionReceipts` for both ordinary and prepared action streams. A v0.40.0 SDK server omits receipt events for peers that do not announce support. Do not write a fallback into progress or result payloads.
+SDK v0.40.0 introduced `resourcev2.FeatureActionReceipts` for both ordinary and prepared action streams. The SDK server omits receipt events for peers that do not announce support. Do not write a fallback into progress or result payloads.
 
 Emit an `action.EventAffected` with only its `Affected` field set to an `action.AffectedFrame`. After `ready`, number frames from 1 with no gaps. Each non-final frame holds up to 256 distinct `AffectedResource` identities and fits within 64 KiB of JSON. Set `Type`, canonical `Scope` sorted by dimension, `ID`, `Incarnation`, and `Disposition`. Use `action.DispositionAccepted` when the native system accepted the mutation, and `action.DispositionUncertain` when dispatch may have changed it. Do not report preview candidates or operations the native system refused. The host supplies the route, environment, and run identity.
 
@@ -130,6 +134,8 @@ Migrate `Idempotent` and `OpenWorld` separately from `Effect`: neither is inferr
 
 `ListTools` returns `[]action.Descriptor`. If you implement a tool caller, `CallInput.Name` still holds the tool ID. Pass `CallInput.ExpectedDescriptorDigest` from `action.DescriptorDigest` of the listed descriptor. Keep connection ownership and delegation for connection-scoped tools.
 
+Custom tool execution uses the earlier of the caller's deadline and the admitted descriptor's `DeadlineSeconds` (600 seconds when unset). The descriptor deadline starts at execution admission, after confirmation. Handlers must observe the execution context. Go hosts can use `(*tools.PluginClient).CallToolWithDispatch` to distinguish local rejections from errors after the tool RPC begins. A true dispatch result does not prove the remote handler ran. If dispatch may have happened and there is no definitive reply, preserve the uncertainty and do not retry automatically. `Provider.CallTool` and the wire contract are unchanged.
+
 Action, tool, and native-query schemas use the same bounded Draft 2020-12 subset. Use an explicit object root in JSON; `action.Schema` emits it for you. Preserve nested `properties` and `required`, boolean `additionalProperties`, string `enum` and `minLength`, inclusive numeric bounds, and a single `items` schema for arrays. Use `action.Number` with a decimal string, not a `float64` bound. Validation rejects references, formats, defaults, and duplicate keys. It does not coerce values.
 
 A declaration with `uniqueItems` fails admission. If a required constraint is outside the subset, enforce it explicitly in the native handler before accepting input or publishing output. Otherwise do not register the declaration. Never silently drop a constraint.
@@ -156,7 +162,9 @@ Advertise the exact descriptor in public discovery and register the handler at t
 
 A Go transport consumer holding an admitted catalog observation can use `ActionPrepared` or `StreamActionPrepared` after negotiating `FeaturePreparedActions`. Pass the descriptor in `ExpectedDescriptor` and pin the observed catalog revision in the context for routed actions. Use the observed `ResourceType` for instance or type scope and a zero `ResourceType` for connection or plugin scope. Plugin scope has no catalog revision. The SDK server checks public membership and exact scoped registration before dispatch.
 
-Select the ordinary method before dispatch for a same-wire peer that does not support prepared dispatch. Do not fall back after rejection. If the descriptor or target changed, rediscover and review it before making a new request. If the outcome is unknown, verify the provider outcome before attempting the same change.
+Select the ordinary method before dispatch for a same-wire peer that does not support prepared dispatch. Do not fall back after rejection. On `RESET_REQUIRED`, discard the stale declaration and rediscover the affected catalog. Require the user to review the current target and select the action again. Do not automatically submit the request after refresh.
+
+For MCP `write` and `destructive` actions on a resource instance, submit the exact observed resource `reference`, including its nonempty `incarnation`. Both direct and grouped calls require it, even if policy already approved connection startup. Keep the same reference through authorization, confirmation, and native dispatch. Reject absent or invalid incarnation evidence rather than inferring identity from the name. Preserve the provider's incarnation precondition so a replacement cannot receive a request intended for its predecessor.
 
 ## Switch host bindings and approval
 
@@ -178,9 +186,9 @@ Host code that called generated Wails bindings directly must switch to `actions.
 
 Remove UI dialogs that only duplicate host action confirmation. Remove old MCP approval event listeners and calls to `ListPendingConfirmations` and `ResolveConfirmation`. There is no replacement JavaScript approval API. Do not remove input forms or confirmations for separate controls, such as starting a privileged shell. Keep confirmation text on destructive descriptors and on any action, including a read, that explicitly requires approval.
 
-Expect the native host to deny a confirmation-required call when the user declines, the request expires or is cancelled, its authority changes, or the private window is unavailable. Browser/server mode and native builds with the optional Wails MCP inspector cannot approve. Display the host's error; do not fall back to a different binding, supply an approval flag, or retry automatically. To make a new attempt, rediscover the action when its descriptor or target changed.
+Expect the native host to deny a confirmation-required call when the user declines, the request expires or is cancelled, its authority changes, or the private window is unavailable. Browser/server mode and native builds with the optional Wails MCP inspector cannot approve. Display the host's error; do not fall back to a different binding, supply an approval flag, or retry automatically.
 
-Quiet reads stay with the caller and create no activity entry. Approval, when required, does not change that. Track admitted changes through Activity, not through transport success. A denial can be recorded without dispatch. An observed cancellation or denial is not the same as losing observation; verify the provider outcome before retrying an unknown attempt.
+Quiet reads stay with the caller and create no Activity entry. Approval, when required, does not change that. Track admitted changes through Activity, not through transport success. A denial can be recorded without dispatch. A **Retry** offered in Operations starts a new user request with current discovery, access checks, and any required confirmation. It is not an automatic replay. For an unknown outcome, the user must inspect provider state before deciding whether to submit another request.
 
 ## Offer actions in the next shell
 
@@ -188,13 +196,19 @@ Replace a duplicate TypeScript command only when the host catalog offers the ope
 
 Automatic next-shell surfaces omit hidden actions, `open-ui` actions, and reads that declare confirmation. Keep local commands for local presentation. Keep a dedicated owner control for any omitted action users still need. For a finite instance or type action, the owner can use `callAction`; it does not bypass native approval. Do not remove confirmation to make a read appear in the catalog. Keep dedicated session controls, including separate approval for opening a privileged Kubernetes node shell.
 
+Declare a closed `OutputSchema` for a result shown in the action UI and return only the fields the user needs. Kubernetes **Read scale** (`kubernetes.scale-replicas.v1`) returns two integer fields: `currentReplicas` and `desiredReplicas`. The existing `kubernetes.scale.v1` is a separate hidden action that still returns the full Scale object to the editor. Scale updates are unchanged.
+
 For an extension menu offer, import the published contribution types from `@omniviewdev/runtime/ui/extensions/v1` instead of vendoring them. Use `{ kind: 'action', id }` for the contributor's own advertised plugin-scoped action. The same exclusions apply, so an extension offer cannot restore a read that requires confirmation. The menu does not confer the owner's backend permissions.
 
 For a single-instance action, declare `expectedSourceRevision` as a required top-level string to bind it to the displayed resource. The next shell sends the exact nonempty `sourceRevision` from a current record with the same reference, including its incarnation. The field is not editable. The action is unavailable without that evidence. The host rejects conflicting supplied values and does not offer these actions through shared-input bulk. A retry binds current evidence instead of replaying the saved revision. Optional and nested fields remain ordinary inputs. The native handler must enforce the revision precondition when it writes.
 
 ## Check the migration
 
-- Run the plugin and matching host together. Exercise discovery and execution for each scope and lane you use. Verify that incompatible wire versions and stale descriptors, resource identities, and declared revisions are refused.
-- Approve and decline a destructive action in the native window. Check that a call without native approval cannot dispatch. If you offer bulk, check one approval and one Activity child per target, plus rejection of duplicate targets or a selection over 50.
-- Page and abort a quiet read without Activity or history entries. Verify that a change records Activity and that cancelled, denied, and unknown outcomes remain distinct. A warm menu should not request the action catalog again.
+- Run the plugin and matching host together. Exercise discovery and execution for each scope and lane you use. Verify that incompatible wire versions and stale descriptors, resource identities, and declared revisions are refused. After stale catalog rejection, check that refreshed actions require fresh selection and do not dispatch by themselves. A warm menu should not request the action catalog again.
+- Approve and decline a destructive action in the native window. Check that a call without native approval cannot dispatch. For MCP instance mutations, check that missing, empty, or stale incarnations cannot mutate the target or a replacement.
+- For bulk, check one approval and one Activity child per target, plus rejection of duplicate targets or a selection over 50. After a dispatched child loses observation, check that Activity marks it unknown and the remaining targets skipped. Neither the child nor the batch should run again without a new user request.
+- Page and abort a quiet read without Activity or history entries. Check that a schema-backed read displays only its declared result. Verify that a change records Activity and that cancelled, denied, and unknown outcomes remain distinct.
+- For custom tools, verify the earlier execution deadline wins. Check that a local rejection before dispatch differs from losing the reply after dispatch.
 - For streams that report affected resources, check an accepted receipt, an uncertain receipt, and an interrupted sequence. The optional history should show the same run ID on the intended and affected incarnations, without confusing a recreated resource with its predecessor. Check that Activity still works when history is disabled or absent.
+
+Use PR build and unit checks for correctness and count regressions. The separate [nightly performance gate](README.md#check-action-performance) checks elapsed time and can be run on demand.

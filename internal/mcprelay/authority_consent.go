@@ -2,7 +2,6 @@ package mcprelay
 
 import (
 	"context"
-	"encoding/json"
 	"strconv"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -59,6 +58,7 @@ func (a *Authority) confirmation(ctx context.Context, present bool) actions.Conf
 	if present {
 		// The broker isolates the immutable target scope from the presenter.
 		req.Target = c.target
+		req.Incarnation = c.incarnation
 		if req.Target.Action == "" {
 			req.Target.Action = c.operation
 		}
@@ -79,9 +79,6 @@ func (a *Authority) confirmation(ctx context.Context, present bool) actions.Conf
 	req.DescriptorDigest = tool.descriptorDigest
 	if tool.Resource != nil {
 		req.Generation, _ = tool.Resource.Observation.Generation()
-		if req.Target.Object != "" {
-			req.Incarnation = confirmationIncarnation(args)
-		}
 	} else if tool.Generation != 0 {
 		req.Generation = strconv.FormatUint(tool.Generation, 10)
 	}
@@ -90,17 +87,6 @@ func (a *Authority) confirmation(ctx context.Context, present bool) actions.Conf
 	}
 	setConsentText(&req, tool)
 	return req
-}
-
-func confirmationIncarnation(args []byte) string {
-	var bound struct {
-		Reference struct {
-			Incarnation string `json:"incarnation"`
-		} `json:"reference"`
-	}
-	// The immutable arguments already passed resource target admission.
-	_ = json.Unmarshal(args, &bound)
-	return bound.Reference.Incarnation
 }
 
 // Policy supplies the same bound policy document for inventory filtering. A

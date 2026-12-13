@@ -675,6 +675,8 @@ func main() {
 	visualEngine := derived.NewEngine(derived.Options{Assets: visualAssets, Artwork: visualArtwork,
 		UnsavedRules: settingsStore == nil, Logger: log.Named("visuals")})
 	resourceController := resource.NewController(log, settingsProvider, stateDir.PluginStore, resourceBoundary)
+	actionTraceFilter := telemetrySvc.TraceExportFilter()
+	resourceController.SetTraceStageFilter(actionTraceFilter)
 	broker := actions.NewBroker(consent.NewPresenter())
 	resourceController.SetBroker(broker)
 	resourceController.SetDerived(visualEngine)
@@ -1006,6 +1008,8 @@ func main() {
 	}); ok {
 		borrowedConnections = borrower.BorrowedConnections
 	}
+	agentRecorder := actions.NewAgentRecorder(activityService, actionHistory)
+	agentRecorder.SetTraceStageFilter(actionTraceFilter)
 	mcpRelay := mcprelay.New(mcprelay.Options{
 		Log:                 log,
 		Store:               mcpRelayStore,
@@ -1021,7 +1025,7 @@ func main() {
 		Graph:               relayGraph,
 		Facts:               visualEngine,
 		Broker:              broker,
-		Recorder:            actions.NewAgentRecorder(activityService, actionHistory),
+		Recorder:            agentRecorder,
 		HostTools:           []mcprelay.HostTools{devTools.MCPTools()},
 		// A plugin's name as a person reads it, from the manager's records alone (GetPlugin also reads the disk).
 		Names: func(pluginID string) string {

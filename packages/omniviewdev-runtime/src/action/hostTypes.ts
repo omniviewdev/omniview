@@ -7,13 +7,18 @@ export type HostActionRequest = ActionRequest | (
   Omit<ActionRequest, 'reference' | 'typeTarget'> & { reference?: never; typeTarget?: never }
 );
 
-export type HostStartResourceActionRequest = Omit<StartResourceActionRequest, 'request'> & { request: HostActionRequest };
+type CatalogTracked = {
+  /** Identifies the window's catalog observation, never authorizes the action. */
+  readonly catalogToken?: string;
+};
 
-export interface BulkActionRequest {
+export type HostStartResourceActionRequest = Omit<StartResourceActionRequest, 'request'> & { request: HostActionRequest } & CatalogTracked;
+
+export interface BulkActionRequest extends CatalogTracked {
   readonly requests: readonly ActionRequest[];
 }
 
-export interface RetryActionRequest {
+export interface RetryActionRequest extends CatalogTracked {
   readonly request: HostActionRequest;
   readonly retryOf: string;
 }

@@ -19,19 +19,113 @@ const (
 	resourceOutcomeFailure  = "failure"
 	resourceOutcomeCanceled = "canceled"
 	resourceOutcomeError    = "error"
+
+	resourceTraceScope   = "omniview.resource"
+	actionResolveSpan    = "resource.action.resolve"
+	actionPolicySpan     = "resource.action.policy"
+	actionDispatchSpan   = "resource.action.dispatch"
+	actionFirstEventSpan = "resource.action.first_event"
+	actionRecordSpan     = "resource.action.record"
 )
 
-func resourceTracer() trace.Tracer { return otel.Tracer("omniview.resource") }
+func resourceTracer() trace.Tracer { return otel.Tracer(resourceTraceScope) }
 
 func startOperation(ctx context.Context, name string, attrs ...attribute.KeyValue) (context.Context, func(*error)) {
 	ctx, span := resourceTracer().Start(ctx, name, trace.WithAttributes(attrs...))
-	return ctx, func(err *error) {
-		span.SetAttributes(attribute.String("outcome", diagnosticOutcome(*err)))
-		if *err != nil {
-			telemetryutil.RecordError(span, *err)
-		}
-		span.End()
+	return ctx, func(err *error) { endActionStage(span, *err) }
+}
+
+// TraceStageFilter reports whether a recording provider should start action stages.
+type TraceStageFilter func(trace.TracerProvider) bool
+
+type traceStageFilterKey struct{}
+
+// Raw delete shares the consent and record paths without an action diagnostic.
+func (h *Hub) withTraceStageFilter(ctx context.Context) context.Context {
+	if h.traceStageFilter == nil || actionDiagnosticFromContext(ctx) != nil {
+		return ctx
 	}
+	return context.WithValue(ctx, traceStageFilterKey{}, h.traceStageFilter)
+}
+
+func traceStageFilterFromContext(ctx context.Context) TraceStageFilter {
+	if d := actionDiagnosticFromContext(ctx); d != nil {
+		return d.traceStageFilter
+	}
+	filter, _ := ctx.Value(traceStageFilterKey{}).(TraceStageFilter)
+	return filter
+}
+
+func (f TraceStageFilter) allows(provider trace.TracerProvider) bool {
+	return f == nil || f(provider)
+}
+
+func (f TraceStageFilter) provider(ctx context.Context) trace.TracerProvider {
+	parent := trace.SpanFromContext(ctx)
+	if !parent.IsRecording() {
+		return nil
+	}
+	provider := parent.TracerProvider()
+	if !f.allows(provider) {
+		return nil
+	}
+	return provider
+}
+
+func (f TraceStageFilter) start(ctx context.Context, name string) (context.Context, trace.Span) {
+	if provider := f.provider(ctx); provider != nil {
+		return provider.Tracer(resourceTraceScope).Start(ctx, name)
+	}
+	return ctx, nil
+}
+
+func startActionStage(ctx context.Context, name string) (context.Context, trace.Span) {
+	return traceStageFilterFromContext(ctx).start(ctx, name)
+}
+
+func restoreActionSpan(ctx, parent context.Context, stage trace.Span) context.Context {
+	if stage != nil {
+		return trace.ContextWithSpan(ctx, trace.SpanFromContext(parent))
+	}
+	return ctx
+}
+
+func endActionStage(span trace.Span, err error) {
+	if span == nil {
+		return
+	}
+	if span.IsRecording() {
+		span.SetAttributes(attribute.String("outcome", diagnosticOutcome(err)))
+		telemetryutil.RecordError(span, err)
+	}
+	span.End()
+}
+
+// Terminal recording can outlive its invocation. Retain only trace identity,
+// not the request context, its cancellation, or a live span.
+type actionRecordDiagnostic struct {
+	provider trace.TracerProvider
+	parent   trace.SpanContext
+	filter   TraceStageFilter
+}
+
+func (f TraceStageFilter) beginRecordStage(ctx context.Context) (context.Context, trace.Span, *actionRecordDiagnostic) {
+	provider := f.provider(ctx)
+	if provider == nil {
+		return ctx, nil, nil
+	}
+	d := &actionRecordDiagnostic{provider: provider, parent: trace.SpanContextFromContext(ctx), filter: f}
+	ctx, span := provider.Tracer(resourceTraceScope).Start(ctx, actionRecordSpan, trace.WithAttributes(attribute.String("phase", "begin")))
+	return ctx, span, d
+}
+
+func (d *actionRecordDiagnostic) terminalSpan() trace.Span {
+	if d == nil || !d.filter.allows(d.provider) {
+		return nil
+	}
+	ctx := trace.ContextWithSpanContext(context.Background(), d.parent)
+	_, span := d.provider.Tracer(resourceTraceScope).Start(ctx, actionRecordSpan, trace.WithAttributes(attribute.String("phase", "terminal")))
+	return span
 }
 
 func diagnosticOutcome(err error) string {
@@ -47,10 +141,11 @@ func diagnosticOutcome(err error) string {
 type actionDiagnosticKey struct{}
 
 type actionDiagnostic struct {
-	host            Host
-	target          invocation.Target
-	span            trace.Span
-	observationDone chan struct{}
+	host             Host
+	target           invocation.Target
+	span             trace.Span
+	traceStageFilter TraceStageFilter
+	observationDone  chan struct{}
 }
 
 func (h *Hub) beginActionDiagnostic(ctx context.Context, name, pluginID string, request resourcev2.ActionRequest) (context.Context, *actionDiagnostic) {
@@ -59,8 +154,10 @@ func (h *Hub) beginActionDiagnostic(ctx context.Context, name, pluginID string, 
 
 func (h *Hub) startActionDiagnostic(ctx context.Context, name string, target invocation.Target) (context.Context, *actionDiagnostic) {
 	ctx, span := h.tracer.Start(ctx, name)
-	d := &actionDiagnostic{host: h.host, target: target, span: span, observationDone: nil}
-	span.SetAttributes(attribute.String("plugin_id", d.target.Provider), attribute.String("connection_id", d.target.Connection), attribute.String("resource_type", d.target.ResourceType), attribute.String("resource_id", d.target.Object), attribute.String("action", d.target.Action))
+	d := &actionDiagnostic{host: h.host, target: target, span: span, traceStageFilter: h.traceStageFilter, observationDone: nil}
+	if span.IsRecording() {
+		span.SetAttributes(attribute.String("plugin_id", d.target.Provider), attribute.String("connection_id", d.target.Connection), attribute.String("resource_type", d.target.ResourceType), attribute.String("resource_id", d.target.Object), attribute.String("action", d.target.Action))
+	}
 	return context.WithValue(ctx, actionDiagnosticKey{}, d), d
 }
 

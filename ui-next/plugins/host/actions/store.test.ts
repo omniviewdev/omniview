@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
+import { ErrorTypes, type ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { createActionStore, type ActionStore } from './store';
 import { BUILTIN_DELETE_ACTION, type ActionTargetV1 } from './types';
 
@@ -19,9 +19,14 @@ function descriptor(id: string, patch: Partial<ActionDescriptor> = {}): ActionDe
 }
 
 function deferredCatalog() {
-  const requests: Array<{ connection: string; type: string; resolve: (list: readonly ActionDescriptor[]) => Promise<readonly ActionDescriptor[]> }> = [];
+  const requests: Array<{
+    connection: string;
+    type: string;
+    resolve: (list: readonly ActionDescriptor[]) => Promise<readonly ActionDescriptor[]>;
+    reject: (reason: unknown) => Promise<void>;
+  }> = [];
   const load = vi.fn(async (_plugin: string, route: ActionTargetV1['route'], key: string) => {
-    const { promise, resolve } = Promise.withResolvers<readonly ActionDescriptor[]>();
+    const { promise, resolve, reject } = Promise.withResolvers<readonly ActionDescriptor[]>();
     const index = requests.length;
     requests.push({
       connection: route.connection, type: key,
@@ -29,6 +34,10 @@ function deferredCatalog() {
         resolve(list);
         // Wait for the loader's returned promise, which the store is already observing.
         return load.mock.results[index].value;
+      },
+      async reject(reason) {
+        reject(reason);
+        await load.mock.results[index].value.catch(() => undefined);
       },
     });
     return promise;
@@ -202,6 +211,30 @@ describe('window action store', () => {
     expect(observed).toEqual([]);
     await requests[1].resolve([descriptor('reloaded')]);
     expect(observed).toEqual([store.snapshot()]);
+  });
+
+  it('bounds discovery resets and never reloads a released observation', async () => {
+    const { store, requests } = deferredCatalog();
+    const reset = {
+      type: ErrorTypes.RESOURCE_RESET_REQUIRED, code: 'RESET_REQUIRED', status: 409, title: 'Reset required', detail: 'Catalog changed.',
+    };
+    const release = store.retain(a);
+    await requests[0].resolve([descriptor('old')]);
+    const [item] = store.items(a);
+    store.refreshAfterReset(item);
+    expect(ids(store, a)).toEqual([]);
+    await requests[1].reject(reset);
+    expect(requests).toHaveLength(3);
+    await requests[2].reject(reset);
+    expect(requests).toHaveLength(3);
+    expect(ids(store, a)).toEqual([]);
+    expect(store.current(item)).toBe(false);
+
+    store.invalidate(a.pluginID, a.route.connection);
+    release();
+    await requests[3].reject(reset);
+    expect(requests).toHaveLength(4);
+    expect(ids(store, a)).toEqual([]);
   });
 
   it('suppresses errors until explicit refresh, and dispose fences later completion', async () => {

@@ -633,6 +633,11 @@ export function createActionHost({ plugins, tabs, connections, contributors, loa
         contributors?.subscribeCatalogue(() => {
           update(syncContributors); 
         })];
+      stops.push(Events.On('action/catalog-reset', ({ data, sender }) => {
+        if ((sender ?? '') === '' && typeof data === 'string') {
+          lifecycle.store.refreshAfterReset(data);
+        }
+      }));
       document.addEventListener('visibilitychange', placeChanged);
       stops.push(() => {
         document.removeEventListener('visibilitychange', placeChanged); 

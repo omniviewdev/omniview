@@ -1,6 +1,6 @@
 # Author a resource action
 
-Use [Plugin SDK v0.40.0](https://github.com/omniviewdev/plugin-sdk/releases/tag/v0.40.0) with a host that supports the same action contract. Declare the action once in Go. Kubernetes **Cordon Node** is an instance action that sets `spec.unschedulable` on one node. It does not evict pods.
+Use [Plugin SDK v0.41.0](https://github.com/omniviewdev/plugin-sdk/tree/v0.41.0) with a host that supports the same action contract. Declare the action once in Go. Kubernetes **Cordon Node** is an instance action that sets `spec.unschedulable` on one node. It does not evict pods.
 
 ## 1. Declare what the action does
 

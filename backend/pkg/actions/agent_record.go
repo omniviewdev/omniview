@@ -4,6 +4,9 @@ import (
 	"context"
 	"strings"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -12,13 +15,17 @@ import (
 
 // AgentRecorder persists admitted relay operations before consent or dispatch.
 type AgentRecorder struct {
-	service *hostactivity.Service
-	history *keyedRunHistory
+	service          *hostactivity.Service
+	history          *keyedRunHistory
+	traceStageFilter TraceStageFilter
 }
 
 func NewAgentRecorder(service *hostactivity.Service, history RunHistory) *AgentRecorder {
-	return &AgentRecorder{service: service, history: keyRunHistory(history)}
+	return &AgentRecorder{service: service, history: keyRunHistory(history), traceStageFilter: nil}
 }
+
+// SetTraceStageFilter configures stage tracing before the recorder serves requests.
+func (r *AgentRecorder) SetTraceStageFilter(filter TraceStageFilter) { r.traceStageFilter = filter }
 
 type agentRecordingKey struct{}
 
@@ -36,7 +43,7 @@ func agentRecording(ctx context.Context) Recording {
 
 // Begin takes host-bound confirmation metadata, not tool inputs. Reads are
 // quiet. A known non-read group can reuse its row at the exact dispatch gate.
-func (r *AgentRecorder) Begin(ctx context.Context, req Confirmation) (context.Context, *AgentRun, error) {
+func (r *AgentRecorder) Begin(ctx context.Context, req Confirmation) (_ context.Context, _ *AgentRun, retErr error) {
 	if req.Effect == string(sdkaction.EffectRead) {
 		return ctx, nil, nil
 	}
@@ -46,6 +53,8 @@ func (r *AgentRecorder) Begin(ctx context.Context, req Confirmation) (context.Co
 	if r == nil || r.service == nil {
 		return ctx, nil, missingRecorder()
 	}
+	_, span, diagnostic := r.traceStageFilter.beginRecordStage(ctx)
+	defer func() { endActionStage(span, retErr) }()
 	owner := nativeActionOwnerPrefix + req.PluginID
 	if req.PluginID == "" {
 		owner = nativeActionOwnerPrefix + "agent"
@@ -61,10 +70,14 @@ func (r *AgentRecorder) Begin(ctx context.Context, req Confirmation) (context.Co
 		label = strings.Clone(req.SessionID[:8])
 	}
 	run := &AgentRun{
-		ownedRecording: newOwnedRecording(r.service, owner, started),
-		history:        r.history,
-		sessionLabel:   label,
+		ownedRecording:   newOwnedRecording(r.service, owner, started),
+		history:          r.history,
+		sessionLabel:     label,
+		traceStageFilter: r.traceStageFilter,
+		finished:         false,
+		finishErr:        nil,
 	}
+	run.diagnostic = diagnostic
 	return context.WithValue(ctx, agentRecordingKey{}, run), run, nil
 }
 
@@ -99,10 +112,11 @@ func agentOperationName(name string) bool {
 // terminal outcome first. It never retains a provider presentation or result.
 type AgentRun struct {
 	ownedRecording
-	history      *keyedRunHistory
-	sessionLabel string
-	finished     bool
-	finishErr    error
+	history          *keyedRunHistory
+	sessionLabel     string
+	traceStageFilter TraceStageFilter
+	finished         bool
+	finishErr        error
 }
 
 // BindEvidence attaches the first exact, admitted resource action to this run.
@@ -118,9 +132,17 @@ func (r *AgentRun) BindEvidence(ctx context.Context, plugin string, input resour
 	started := r.committed
 	r.mu.Unlock()
 
+	ctx, span := r.traceStageFilter.start(ctx, actionRecordSpan)
+	if span != nil {
+		span.SetAttributes(attribute.String("phase", "evidence"))
+	}
+	defer endActionStage(span, nil)
 	var evidence RunStart
 	evidence.PluginID, evidence.ActorKind, evidence.SessionLabel, evidence.Request = plugin, runActorAgent, r.sessionLabel, input
 	observer := history.bind(ctx, started, evidence)
+	if span != nil {
+		span.SetAttributes(attribute.Bool("graph_bound", observer != nil))
+	}
 	if observer == nil {
 		return
 	}
@@ -167,11 +189,13 @@ func (r *AgentRun) Finish(outcome sdkaction.Outcome) error {
 		r.history = nil
 	}
 	var finish finishedRun
+	var span trace.Span
 	if !r.finished {
 		r.reserveRunFinish(finishedRun{observer: r.observer, outcome: r.outcome})
 		// Another finish may have committed the same first outcome while we
 		// dropped mu to reserve it. In that case reuse its storage result.
 		if !r.finished {
+			span = r.diagnostic.terminalSpan()
 			_, r.finishErr = r.finish(r.outcome, nil)
 			r.finished = true
 			finish = r.takeFinishedRun()
@@ -180,5 +204,6 @@ func (r *AgentRun) Finish(outcome sdkaction.Outcome) error {
 	err := r.finishErr
 	r.mu.Unlock()
 	finish.publish()
+	endActionStage(span, err)
 	return err
 }

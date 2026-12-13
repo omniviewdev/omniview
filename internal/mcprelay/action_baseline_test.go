@@ -393,7 +393,7 @@ func TestActionBaselineGroupedDiscovery(t *testing.T) {
 		"reference": map[string]any{"address": map[string]any{
 			"provider": target.Provider, "authority": target.Authority, "type": target.Type,
 			"id": "example", "scope": []any{map[string]any{"dimension": "namespace", "value": "demo"}},
-		}},
+		}, "incarnation": "observed-uid"},
 		"input": map[string]any{"kind": "map", "value": params},
 	}
 	require.NoError(t, resolved.Validate(args))

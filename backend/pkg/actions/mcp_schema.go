@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"slices"
+	"strconv"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -22,6 +24,8 @@ const (
 	mcpKindField                  = "kind"
 	mcpValueField                 = "value"
 	mcpDimensionField             = "dimension"
+	mcpAddressField               = "address"
+	mcpIncarnationField           = "incarnation"
 	mcpMapKind                    = "map"
 )
 
@@ -274,8 +278,20 @@ type mcpReferenceAddressFields struct {
 	Type      mcpConstSchema          `json:"type"`
 }
 
+type mcpObservedIncarnationSchema struct {
+	Description string `json:"description"`
+	MaxLength   int    `json:"maxLength"`
+	MinLength   int    `json:"minLength"`
+	Pattern     string `json:"pattern"`
+	Type        string `json:"type"`
+}
+
 // MCPResourceReferenceSchema binds an instance reference to its observed type and authority.
 func MCPResourceReferenceSchema(target *resourcev2.ReadTarget, dimensions []resourcev2.Dimension) map[string]any {
+	return mcpResourceReferenceSchema(target, dimensions, false)
+}
+
+func mcpResourceReferenceSchema(target *resourcev2.ReadTarget, dimensions []resourcev2.Dimension, requireIncarnation bool) map[string]any {
 	scope := mcpReferenceScopeSchema{
 		Items: mcpClosedObject(mcpReferenceEntryFields{
 			Dimension: mcpDimensionSchema(dimensions),
@@ -290,7 +306,17 @@ func MCPResourceReferenceSchema(target *resourcev2.ReadTarget, dimensions []reso
 		Scope:     scope,
 		Type:      mcpConstSchema{Const: target.Type},
 	}, [5]string{"provider", "authority", mcpSchemaType, "scope", "id"})
-	return mcpClosedObjectMap(map[string]any{
-		"address": address, "incarnation": mcpTypeSchema{Type: mcpSchemaString},
-	}, []string{"address"})
+	properties := map[string]any{mcpAddressField: address}
+	if requireIncarnation {
+		properties[mcpIncarnationField] = mcpObservedIncarnationSchema{
+			Description: "Copy the incarnation from the observed resource reference. At most " + strconv.Itoa(graphhistory.MaxNameBytes) + " UTF-8 bytes.",
+			MaxLength:   graphhistory.MaxNameBytes,
+			MinLength:   1,
+			Pattern:     `^[^\x00]*$`,
+			Type:        mcpSchemaString,
+		}
+		return mcpClosedObjectMap(properties, []string{mcpAddressField, mcpIncarnationField})
+	}
+	properties[mcpIncarnationField] = mcpTypeSchema{Type: mcpSchemaString}
+	return mcpClosedObjectMap(properties, []string{mcpAddressField})
 }

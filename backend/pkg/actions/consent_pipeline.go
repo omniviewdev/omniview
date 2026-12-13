@@ -311,7 +311,7 @@ func (h *Hub) approveAction(ctx context.Context, plugin string, action *prepared
 	if err = h.askHumanConsent(ctx, confirmation); err != nil {
 		return err
 	}
-	if err = invocation.Recheck(ctx); err != nil {
+	if err = recheckActionPolicy(ctx); err != nil {
 		return err
 	}
 	return h.refreshApprovedAction(ctx, plugin, action, stamp)
@@ -353,7 +353,8 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation Confirmat
 		confirmation.Target.ResourceType != target.ResourceType {
 		return nil, nil, nil, resourcev2.NewError("FORBIDDEN", "The batch does not match the admitted invocation.")
 	}
-	if err := invocation.Recheck(ctx); err != nil {
+	ctx = h.withTraceStageFilter(ctx)
+	if err := recheckActionPolicy(ctx); err != nil {
 		return nil, nil, nil, err
 	}
 	if h.runs.Blocked(target.Provider) {
@@ -445,7 +446,7 @@ func (a *batchApproval) check(ctx context.Context) error {
 	if err := a.checkOwner(ctx); err != nil {
 		return err
 	}
-	return invocation.Recheck(ctx)
+	return recheckActionPolicy(ctx)
 }
 
 // commit must follow a recheck of the whole set. Parent task cancellation
@@ -549,7 +550,7 @@ func (h *Hub) ConfirmDelete(ctx, lifetime context.Context, generation, digest st
 	if h.runs.Blocked(target.Provider) {
 		return input, nil, unavailableAction()
 	}
-	pending, err := h.beginConsent(ctx, lifetime)
+	pending, err := h.beginConsent(h.withTraceStageFilter(ctx), lifetime)
 	if err != nil {
 		return input, nil, err
 	}

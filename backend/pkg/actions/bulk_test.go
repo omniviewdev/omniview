@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -320,6 +322,7 @@ func TestBulkRechecksEachTargetsAuthority(t *testing.T) {
 		}
 		return nil
 	}))
+	spans := captureActionSpans(t, f.hub)
 	history := newMutationHistoryProbe()
 	f.hub.SetRecorder(NewRecorder(f.activity, nil, history))
 	f.approve()
@@ -335,6 +338,21 @@ func TestBulkRechecksEachTargetsAuthority(t *testing.T) {
 	history.requireChildren(t, parent.ID, f.input.Requests[0].Action, map[string]sdkaction.Outcome{
 		"deployment-0": sdkaction.OutcomeSucceeded, "deployment-1": sdkaction.OutcomeDenied, "deployment-2": sdkaction.OutcomeSucceeded,
 	})
+	var revokedChild, deniedPolicyParent string
+	for _, span := range spans.Ended() {
+		switch span.Name() {
+		case "resource.Action.BulkChild":
+			if diagnosticAttribute(span, "resource_id") == "deployment-1" {
+				revokedChild = span.SpanContext().SpanID().String()
+			}
+		case "resource.action.policy":
+			if diagnosticAttribute(span, "error_class") == "FORBIDDEN" {
+				deniedPolicyParent = span.Parent().SpanID().String()
+			}
+		}
+	}
+	require.NotEmpty(t, revokedChild)
+	require.Equal(t, revokedChild, deniedPolicyParent)
 }
 
 func TestBulkRechecksWholeSetBeforeCommit(t *testing.T) {
@@ -725,6 +743,70 @@ func TestBulkStreamAwaitsTerminalAcrossChildren(t *testing.T) {
 	parent := f.terminal(t, result.record)
 	require.Equal(t, string(sdkaction.OutcomeFailed), parent.Task.State)
 	require.Equal(t, map[string]string{"deployment-0": "succeeded", "deployment-1": "unknown", "deployment-2": "cancelled"}, f.childStates(parent.ID))
+}
+
+func TestBulkStreamSkipsRemainingChildrenAfterInterruption(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		terminal actionStreamEvent
+		err      error
+		outcome  sdkaction.Outcome
+	}{
+		{"unknown terminal", actionStreamEvent{Type: sdkaction.EventUnknown, Data: nil, Error: nil, Activity: nil}, nil, sdkaction.OutcomeUnknown},
+		{"cancelled terminal", actionStreamEvent{Type: sdkaction.EventCancelled, Data: nil, Error: nil, Activity: nil}, nil, sdkaction.OutcomeCancelled},
+		{"cancellation error", actionStreamEvent{Type: sdkaction.EventError, Data: nil, Error: &resourcev2.ResourceOperationError{Code: "CANCELLED"}, Activity: nil}, nil, sdkaction.OutcomeFailed},
+		{"missing terminal", actionStreamEvent{}, nil, sdkaction.OutcomeUnknown},
+		{"transport interrupted", actionStreamEvent{}, status.Error(codes.Unavailable, "Stream interrupted."), sdkaction.OutcomeUnknown},
+		{"transport cancelled", actionStreamEvent{}, status.Error(codes.Canceled, "Stream cancelled."), sdkaction.OutcomeUnknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newBulkTestFixture(t, 3, true, nil)
+			history := newMutationHistoryProbe()
+			f.hub.SetRecorder(NewRecorder(f.activity, nil, history))
+			f.approve()
+			const readyTitle = "Restart accepted"
+			ready := actionStreamEvent{Type: sdkaction.EventReady, Data: nil, Error: nil, Activity: &resourcev2.ActivityPresentation{Title: readyTitle}}
+			var dispatches atomic.Int32
+			finishFirst := make(chan struct{})
+			f.provider.stream = func(ctx context.Context, request resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+				dispatches.Add(1)
+				out <- ready
+				if request.Reference.Address.ID != "deployment-0" {
+					out <- actionStreamEvent{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
+					return nil
+				}
+				select {
+				case <-finishFirst:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+				if tc.terminal.Type != "" {
+					out <- tc.terminal
+				}
+				return tc.err
+			}
+			parent, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+			require.NoError(t, err)
+			f.awaitState(t, func(record hostactivity.Record) bool {
+				return record.ParentID == parent.ID && record.Presentation.Title == readyTitle &&
+					record.Source.Resource != nil && record.Source.Resource.Reference.Address.ID == "deployment-0"
+			})
+			close(finishFirst)
+			parent = f.terminal(t, parent)
+
+			require.EqualValues(t, 1, dispatches.Load())
+			require.Equal(t, string(tc.outcome), parent.Task.State)
+			require.Contains(t, parent.Presentation.Message, "1 "+string(tc.outcome))
+			require.Contains(t, parent.Presentation.Message, "2 skipped")
+			require.Equal(t, map[string]string{
+				"deployment-0": string(tc.outcome), "deployment-1": "cancelled", "deployment-2": "cancelled",
+			}, f.childStates(parent.ID))
+			require.ElementsMatch(t, []string{"deployment-1", "deployment-2"}, f.skippedChildren(parent.ID))
+			history.requireChildren(t, parent.ID, f.input.Requests[0].Action, map[string]sdkaction.Outcome{
+				"deployment-0": tc.outcome, "deployment-1": runOutcomeSkipped, "deployment-2": runOutcomeSkipped,
+			})
+		})
+	}
 }
 
 func TestBulkCancelsReadyStreamButAwaitsNativeTerminal(t *testing.T) {

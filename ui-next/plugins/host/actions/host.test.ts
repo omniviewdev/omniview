@@ -1,5 +1,6 @@
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
+import type * as Runtime from '@omniviewdev/runtime/runtime';
+import { ErrorTypes, type ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createTabsStore, type Route } from '../../../shell';
 import { acme } from '../../testing';
@@ -9,10 +10,28 @@ import type { ActionItemV1, ActionTargetV1 } from './types';
 
 const nativeList = vi.hoisted(() => vi.fn());
 const nativeRetry = vi.hoisted(() => vi.fn());
+const nativeRead = vi.hoisted(() => vi.fn());
+const nativeStart = vi.hoisted(() => vi.fn());
+const resetListeners = vi.hoisted(() => new Set<(event: { data: unknown; sender?: string }) => void>());
+vi.mock('@omniviewdev/runtime/runtime', async original => {
+  const runtime = await original<typeof Runtime>();
+  return { ...runtime, Events: { ...runtime.Events, On: (name: string, listen: (event: { data: unknown; sender?: string }) => void) => {
+    if (name !== 'action/catalog-reset') {
+      return () => undefined;
+    }
+
+    resetListeners.add(listen);
+    return () => {
+      resetListeners.delete(listen);
+    };
+  } } };
+});
 vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async original => ({
   ...await original<Record<string, unknown>>(),
   GetActions: nativeList,
   retryAction: nativeRetry,
+  callHostAction: nativeRead,
+  startResourceAction: nativeStart,
   withHostActionConnectionReady: async (_plugin: string, _route: unknown, dispatch: () => Promise<unknown>) => dispatch(),
   watchHostActionReadiness: () => () => undefined,
 }));
@@ -120,6 +139,99 @@ it('warms the ready plugin and both live connections, but projects only the acti
   expect(requests).toHaveLength(3);
 });
 
+it('withdraws rejected action pins, reads only the retained catalog and requires a new selection', async () => {
+  nativeRead.mockReset().mockImplementation(async ({ current }) => {
+    expect(current()).toBe(true);
+    return { kind: 'null' };
+  }).mockImplementationOnce(async ({ current }) => {
+    expect(current()).toBe(true);
+    throw Object.assign(new Error('A private provider detail.'), {
+      type: ErrorTypes.RESOURCE_RESET_REQUIRED, code: 'RESET_REQUIRED', status: 409, title: 'Reset required', detail: 'A private provider detail.',
+    });
+  });
+  const { actions, open, ids, requests } = windowHost();
+  const place = open('north');
+  const slot = {};
+  const target: ActionTargetV1 = { pluginID: owner.id, route: { connection: 'north' }, typeTarget: widget };
+  actions.publish(slot, place, { type: target, current: () => true });
+  requests[1].resolve([descriptor('North', 'connection')]);
+  requests[3].resolve([{ ...descriptor('inspect', 'type'), effect: 'read', label: 'Previous' }]);
+  await nextTurn();
+  const [unaffected, stale] = actions.active();
+  const oldHeader = actions.binding(slot, 'type')?.capture();
+
+  await expect(actions.runner.runAction(stale)).rejects.toThrow('The available actions changed. Select the action again.');
+  expect(actions.runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'The available actions changed. Select the action again.' });
+  expect(ids()).toEqual(['North']);
+  expect(oldHeader?.()).toBe(false);
+  expect(actions.binding(slot, 'type')).toBeUndefined();
+  expect(actions.active()[0]).toBe(unaffected);
+  expect(requests.slice(4).map(({ connection, type }) => [connection, type])).toEqual([['north', widget.type]]);
+
+  const fresh = { ...descriptor('inspect', 'type'), effect: 'read' as const, label: 'Current' };
+  requests[4].resolve([fresh]);
+  await nextTurn();
+  const selected = actions.active()[1];
+  expect(selected.descriptor).toEqual(fresh);
+  expect(actions.binding(slot, 'type')?.capture()?.()).toBe(true);
+  await expect(actions.runner.runAction(stale)).rejects.toThrow('This action is no longer available for the current target.');
+  expect(nativeRead).toHaveBeenCalledTimes(1);
+  expect(requests).toHaveLength(5);
+  await actions.runner.runAction(selected);
+  expect(nativeRead).toHaveBeenCalledTimes(2);
+  expect(nativeRead.mock.calls[1]?.[0].request.expectedDescriptor).toBe(selected.descriptor);
+  expect(requests).toHaveLength(5);
+});
+
+it('refreshes an admitted tracked action on terminal reset without replaying or reviving retired projections', async () => {
+  nativeStart.mockReset().mockResolvedValue({ id: 'admitted', task: { state: 'running' } });
+  const { actions, ids, open, requests, stop } = windowHost();
+  open('north');
+  requests[0].resolve([descriptor('Plugin', 'plugin')]);
+  requests[1].resolve([descriptor('North', 'connection')]);
+  await nextTurn();
+  const [unaffected, old] = actions.active();
+  await actions.runner.runAction(old);
+  const token = nativeStart.mock.calls[0]?.[0].catalogToken as string;
+  expect(actions.runner.getSnapshot()).toBeNull();
+
+  for (const receive of resetListeners) {
+    receive({ data: token, sender: 'another window' });
+  }
+
+  expect(ids()).toEqual(['Plugin', 'North']);
+  for (const receive of resetListeners) {
+    receive({ data: token });
+    receive({ data: token });
+  }
+
+  expect(ids()).toEqual(['Plugin']);
+  expect(requests.slice(3).map(({ connection, type }) => [connection, type])).toEqual([['north', '']]);
+  expect(actions.active()[0]).toBe(unaffected);
+  expect(nativeStart).toHaveBeenCalledOnce();
+
+  requests[3].resolve([{ ...descriptor('North', 'connection'), label: 'Updated' }]);
+  await nextTurn();
+  const selected = actions.active()[1];
+  for (const receive of resetListeners) {
+    receive({ data: token });
+  }
+
+  expect(actions.current(selected)).toBe(true);
+  await expect(actions.runner.runAction(old)).rejects.toThrow();
+  expect(nativeStart).toHaveBeenCalledOnce();
+  await actions.runner.runAction(selected);
+  expect(nativeStart.mock.calls[1]?.[0].request.expectedDescriptor.label).toBe('Updated');
+  const newToken = nativeStart.mock.calls[1]?.[0].catalogToken as string;
+  stop();
+  for (const receive of resetListeners) {
+    receive({ data: newToken });
+  }
+
+  expect(requests).toHaveLength(4);
+  expect(nativeStart).toHaveBeenCalledTimes(2);
+});
+
 it('does not reuse focus or an old type reply when another tab takes over', async () => {
   const { actions, open, ids, requests, tabs } = windowHost();
   const place = open('north');
@@ -198,6 +310,7 @@ it('withdraws an open retry when its displayed revision disappears and binds a n
   await fresh;
   expect(nativeRetry).toHaveBeenCalledOnce();
   expect(nativeRetry.mock.calls[0].slice(0, 2)).toEqual([owner.id, {
+    catalogToken: expect.any(String),
     retryOf: 'previous', request: {
       route, reference, action: bound.id, expectedDescriptor: bound,
       input: { kind: 'map', value: { expectedSourceRevision: { kind: 'string', value: '  fresh/002  ' } } },

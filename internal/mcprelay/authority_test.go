@@ -186,6 +186,51 @@ func TestResolvedResourceActionConsentOverridesGroupWaiver(t *testing.T) {
 	}
 }
 
+func TestAuthorityRejectsMissingOrInvalidActionIncarnationBeforeExactConsent(t *testing.T) {
+	a, _, _, ctx := authorityFixture(t)
+	const plugin, connection, typ = "alpha", "cluster", "items"
+	var group ToolInfo
+	for _, tool := range resourceGroupTools(plugin, "Alpha") {
+		if tool.Group == resourceActionGroup {
+			group = tool
+			break
+		}
+	}
+	route := ResourceRoute{PluginID: plugin, Route: resourcev2.AccessRoute{Connection: connection}}
+	descriptor := groupChangeDescriptor()
+	descriptor.Scope = sdkaction.ScopeInstance
+	action := actionToolInfo(route, ResourceBinding{
+		PluginID: plugin, Route: route.Route, Type: typ, Operation: opResourceAction, ActionDescriptor: &descriptor,
+		Target: resourcev2.ReadTarget{Provider: "native", Authority: "cluster-a", Type: typ},
+	}, "action_clean")
+	a.UpdateCatalog([]ToolInfo{group, action})
+
+	for _, tc := range []struct{ name, incarnationField string }{
+		{name: "omitted"},
+		{name: "empty", incarnationField: `,"incarnation":""`},
+		{name: "null", incarnationField: `,"incarnation":null`},
+		{name: "not a history token", incarnationField: `,"incarnation":"a\u0000b"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := []byte(`{"reference":{"address":{"provider":"native","authority":"cluster-a","type":"items","id":"item","scope":[]}` +
+				tc.incarnationField + `},"input":{"kind":"map","value":{"label":{"kind":"string","value":"fixture"}}}}`)
+			_, err := a.Bind(ctx, action, connection, args)
+			require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err), "direct admission must refuse before consent")
+
+			bound, err := a.Bind(ctx, group, connection, []byte(`{}`))
+			require.NoError(t, err)
+			require.NoError(t, a.Approve(bound), "the startup gate does not approve an action")
+			require.NoError(t, a.Dispatch(bound, func(callCtx context.Context) error {
+				// Call exact admission directly, without the published JSON schema.
+				_, _, resolveErr := a.resolveResourceGroup(callCtx, action, args)
+				require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(resolveErr))
+				require.ErrorIs(t, a.approveResolvedResource(callCtx), errAuthority)
+				return nil
+			}))
+		})
+	}
+}
+
 func TestAuthorityRevocationDuringConsentPreventsProviderCall(t *testing.T) {
 	a, cfg, tool, ctx := authorityFixture(t)
 	bound, err := a.Bind(ctx, tool, "", []byte(`{"input":"immutable"}`))
