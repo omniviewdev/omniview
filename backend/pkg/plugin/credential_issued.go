@@ -277,11 +277,12 @@ type issuedMeta struct {
 	inputs         map[string]credentialhost.CredentialID
 }
 
-// recipe is what the lease cache is told of the recipe.
+// recipe is what the lease cache is told of the recipe, but for the revocation class of the issuer, which only the issuer's declaration
+// says (issuedBook.Recipe).
 func (m issuedMeta) recipe() credentialhost.Recipe {
 	return credentialhost.Recipe{
 		Issuer: credential.IssuerRef{Plugin: m.issuerPlugin, Issuer: m.issuer}, Type: m.typeID, Candidate: m.key, Parameters: m.parameters,
-		Inputs: m.inputs, MaxTTL: m.maxTTL,
+		Inputs: m.inputs, MaxTTL: m.maxTTL, Revocation: "", Label: m.label,
 	}
 }
 
@@ -986,8 +987,8 @@ func (s *IssuedCredentials) forgetRecord(id string) {
 		s.cache.InputGone(credentialhost.CredentialID(id))
 		return
 	}
-	s.cache.Forget(func(_ string, forgotten credentialhost.CredentialID, _ credential.IssuerRef) bool {
-		return string(forgotten) == id
+	s.cache.Forget(func(_ string, forgotten credentialhost.CredentialID, _ credential.IssuerRef) (credentialhost.RetireCause, bool) {
+		return credentialhost.CauseRecipeDeleted, string(forgotten) == id
 	})
 }
 
@@ -999,16 +1000,26 @@ func (s *IssuedCredentials) parentReplaced(id credentialhost.CredentialID) {
 }
 
 // forgetPlugin makes the cache forget what the plugin held, and what its issuers made for any plugin: the entries that it had as a consumer
-// of a recipe, whose grants were erased with it, and the recipes that name it as their issuer, which were erased.
+// of a recipe, whose grants were erased with it, and the recipes that name it as their issuer, which were erased. A lease of a recipe that
+// the plugin issued is retired for the removal of the issuer, which no one is left to revoke it for, and one that the plugin held as a
+// consumer for the removal of the consumer.
 func (s *IssuedCredentials) forgetPlugin(pluginID string) {
-	s.cache.Forget(func(plugin string, _ credentialhost.CredentialID, issuer credential.IssuerRef) bool {
-		return plugin == pluginID || issuer.Plugin == pluginID
+	s.cache.Forget(func(plugin string, _ credentialhost.CredentialID, issuer credential.IssuerRef) (credentialhost.RetireCause, bool) {
+		switch {
+		case issuer.Plugin == pluginID:
+			return credentialhost.CauseIssuerRemoved, true
+		case plugin == pluginID:
+			return credentialhost.CauseConsumerRemoved, true
+		}
+		return "", false
 	})
 }
 
 // forgetAll makes the cache forget every recipe: the credential store was reset.
 func (s *IssuedCredentials) forgetAll() {
-	s.cache.Forget(func(string, credentialhost.CredentialID, credential.IssuerRef) bool { return true })
+	s.cache.Forget(func(string, credentialhost.CredentialID, credential.IssuerRef) (credentialhost.RetireCause, bool) {
+		return credentialhost.CauseStoreReset, true
+	})
 }
 
 // taken says whether the host's store has a record under the id.
@@ -1283,10 +1294,13 @@ func (b issuedBook) Recipe(
 	if !bound {
 		return credentialhost.Recipe{}, credentialhost.ErrUnavailable
 	}
-	if declared, ok := issuerDeclared(process.declarations, meta.issuer); !ok || !recipeServed(declared, meta) {
+	declared, ok := issuerDeclared(process.declarations, meta.issuer)
+	if !ok || !recipeServed(declared, meta) {
 		return credentialhost.Recipe{}, credentialhost.ErrNotConfigured
 	}
-	return meta.recipe(), nil
+	recipe := meta.recipe()
+	recipe.Revocation = declared.Revocation
+	return recipe, nil
 }
 
 // issuerPanicked is the log line of a call to an issuer plugin that panicked, which the host recovered and told the cache as a failure

@@ -526,10 +526,14 @@ func TestLeaseCacheARejectionWhileARenewalIsInProgressEndsItAndAnIssueFollows(t 
 			if deaf {
 				require.Equal(t, "tok-3", token(served), "what the renewal returned was not served")
 				require.True(t, wiped(rig.issuer.lease(1).token), "it was wiped")
+				require.True(t, wiped(rig.issuer.lease(1).state), "with its state")
+				require.Empty(t, rig.issuer.retiredLeases(), "and not retired: it is the lease that was rejected, which is retired when its copy is given back")
+				rig.cache.Release(first)
 				retired := rig.issuer.retiredLeases()
-				require.Len(t, retired, 1, "and retired at once, as a lease that was never served")
-				require.False(t, retired[0].served)
-				require.Equal(t, "state-2", retired[0].state)
+				require.Len(t, retired, 1)
+				require.True(t, retired[0].served)
+				require.Equal(t, "state-1", retired[0].state)
+				require.Equal(t, CauseRejected, retired[0].cause)
 			} else {
 				require.Equal(t, "tok-2", token(served))
 			}

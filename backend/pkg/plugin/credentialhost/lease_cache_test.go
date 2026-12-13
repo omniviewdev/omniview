@@ -144,6 +144,13 @@ type issuerCall struct {
 	handle    []byte
 	state     string
 	ctx       context.Context
+	// given is the very slice that an issue was given as its handle, to see that the cache wipes it when the call returns.
+	given []byte
+	// consumer and credential are whom an issue says the lease is made for and of which recipe, and issueOperation the issue that a
+	// renewal says made the lease that it extends.
+	consumer       string
+	credential     CredentialID
+	issueOperation string
 }
 
 // madeLease is the bytes of a lease that the backend returned, the very slices, which the cache wipes.
@@ -156,12 +163,20 @@ type madeLease struct {
 type retiredLease struct {
 	recipe   Recipe
 	revision uint64
-	served   bool
-	digest   [sha256.Size]byte
-	state    string
-	expiry   time.Time
-	// handle is the very slice that Retire was given, to see that the cache wipes it when Retire returns.
+	// served says that the lease was served: it was told of at a revision.
+	served bool
+	digest [sha256.Size]byte
+	state  string
+	expiry time.Time
+	// consumer, credential, operation and cause are whom the lease was made for, by which issue, and why it ended.
+	consumer   string
+	credential CredentialID
+	operation  string
+	cause      RetireCause
+	// handle is the very slice that Retire was given, to see that the cache wipes it when Retire returns, and seen what it said when it
+	// was called.
 	handle []byte
+	seen   []byte
 }
 
 // scriptedIssuer is a backend that returns a lease of ttl, whose token and state say which one it is, unless its script says
@@ -200,13 +215,16 @@ func (s *scriptedIssuer) failWith(err error) {
 }
 
 func (s *scriptedIssuer) Issue(ctx context.Context, call IssueCall) (Issued, error) {
-	return s.answer(ctx, issuerCall{operation: call.Operation, recipe: call.Recipe, maxTTL: call.MaxTTL, ctx: ctx})
+	return s.answer(ctx, issuerCall{
+		operation: call.Operation, recipe: call.Recipe, maxTTL: call.MaxTTL, ctx: ctx, handle: append([]byte(nil), call.Handle...),
+		given: call.Handle, consumer: call.Consumer, credential: call.Credential,
+	})
 }
 
 func (s *scriptedIssuer) Renew(ctx context.Context, call RenewCall) (Issued, error) {
 	return s.answer(ctx, issuerCall{
 		renew: true, operation: call.Operation, recipe: call.Recipe, maxTTL: call.MaxTTL, ctx: ctx,
-		revision: call.Revision, handle: append([]byte(nil), call.Handle...), state: string(call.State),
+		revision: call.Revision, handle: append([]byte(nil), call.Handle...), state: string(call.State), issueOperation: call.IssueOperation,
 	})
 }
 
@@ -255,10 +273,11 @@ func (s *scriptedIssuer) answer(ctx context.Context, call issuerCall) (Issued, e
 func (s *scriptedIssuer) Retire(call RetireCall) {
 	s.mu.Lock()
 	retired := retiredLease{
-		recipe: call.Recipe, revision: call.Revision, served: len(call.Handle) > 0, state: string(call.State), expiry: call.Expiry,
-		handle: call.Handle,
+		recipe: call.Recipe, revision: call.Revision, served: call.Revision != 0, state: string(call.State), expiry: call.Expiry,
+		consumer: call.Consumer, credential: call.Credential, operation: call.Operation, cause: call.Cause, handle: call.Handle,
+		seen: append([]byte(nil), call.Handle...),
 	}
-	if retired.served {
+	if len(call.Handle) > 0 {
 		retired.digest = sha256.Sum256(call.Handle)
 	}
 	s.retired = append(s.retired, retired)

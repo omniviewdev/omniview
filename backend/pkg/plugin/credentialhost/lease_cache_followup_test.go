@@ -149,8 +149,8 @@ func TestLeaseCacheACallerThatGoesWhileTheRecipeIsAskedForStartsNoIssue(t *testi
 // still bound to it would be served a new lease. It asks the book again, and the entry that it makes is of what the book says then.
 func TestLeaseCacheARecipeThatWasReadBeforeAForgetRanIsAskedForAgainAndNotMadeAnEntryOfWhenItIsGone(t *testing.T) {
 	forget := func(rig *cacheRig) {
-		rig.cache.Forget(func(plugin string, id CredentialID, _ credential.IssuerRef) bool {
-			return plugin == rig.who.Plugin && id == rig.id
+		rig.cache.Forget(func(plugin string, id CredentialID, _ credential.IssuerRef) (RetireCause, bool) {
+			return CauseRecipeDeleted, plugin == rig.who.Plugin && id == rig.id
 		})
 	}
 	run := func(t *testing.T, change func(rig *cacheRig)) (*cacheRig, error) {
@@ -354,8 +354,8 @@ func TestLeaseCacheForgetEndsTheEntriesThatMatchWithTheirLeasesAndSubscribersAnd
 	require.Equal(t, credential.StatusActive, watch.next(t).Status)
 	require.Equal(t, credential.StatusActive, kept.next(t).Status)
 
-	rig.cache.Forget(func(plugin string, id CredentialID, issuer credential.IssuerRef) bool {
-		return plugin == testPlugin && id == rig.id && issuer == testRecipe().Issuer
+	rig.cache.Forget(func(plugin string, id CredentialID, issuer credential.IssuerRef) (RetireCause, bool) {
+		return CauseRecipeDeleted, plugin == testPlugin && id == rig.id && issuer == testRecipe().Issuer
 	})
 
 	require.Equal(t, []credential.ReplacementStatus{credential.StatusUnbound}, statuses(watch.told()), "its subscribers are told that it is gone")
@@ -400,7 +400,7 @@ func TestLeaseCacheForgetEndsTheAttemptThatIsUnderWayAndDropsWhatItReturns(t *te
 	}()
 	awaitSignal(t, ended.entered, "the issue is at the backend")
 
-	rig.cache.Forget(func(string, CredentialID, credential.IssuerRef) bool { return true })
+	rig.cache.Forget(func(string, CredentialID, credential.IssuerRef) (RetireCause, bool) { return CauseRecipeDeleted, true })
 
 	awaitSignal(t, next.entered, "the caller that waited asks again, and the attempt of the new entry is at the backend")
 	require.Error(t, rig.issuer.call(0).ctx.Err(), "the attempt of the forgotten entry was ended")
