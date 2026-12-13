@@ -124,10 +124,10 @@ const slotName: ListFilterField<SlotRow> = {
   visual: { icon: 'plug', tone: 'blue' },
   kind: 'string',
   suggest: 'observed',
-  read: (row) => (row.slot === '' ? undefined : row.slot),
+  read: (row) => (row.slot === '' ? undefined : row.slotTitle),
 };
 
 export const slotFiltersOf = memoOf<SlotRow>((plugins) => ({ primary: 'standing', pinned: ['standing', 'plugin'], fields: [standing, pluginField<SlotRow>(plugins), slotName] }));
 
 /** Everything a person can read in a slot's row, in lower case: what the search looks in. Never the key of a connection. */
-export const slotSearchTextOf = (row: SlotRow): string => [row.name, row.pluginName, row.slot, row.label, row.face.word].join(' ').toLowerCase();
+export const slotSearchTextOf = (row: SlotRow): string => [row.name, row.pluginName, row.slot, row.slotTitle, row.label, row.face.word].join(' ').toLowerCase();

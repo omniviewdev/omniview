@@ -142,7 +142,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(NATIVE_VIEWPORTS).join(',')).split(',');
-const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete,entry,polish,presented,multiline,bind,connections,issued,rail').split(',');
+const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete,entry,polish,presented,longwords,multiline,bind,connections,issued,rail').split(',');
 const wants = (name) => SECTIONS.includes(name);
 const SHOTS = process.env.SHOTS ?? '';
 const DUMP = process.env.DUMP === '1';
@@ -495,6 +495,12 @@ Object.assign(CONTROLS, {
   'rows-uneven': { section: 'polish', named: 'layout.form', allowed: ['layout.form'], plant: style('dialog[data-cu-part="entry"] [data-ov-layout]:has([role="combobox"]) { padding-bottom: 14px !important; }') },
   // A plugin may title its own type as it likes: with the words of the SDK's types gone from the rows of the Type list, its type titled AWS credentials reads exactly like the SDK's.
   'origin-hidden': { section: 'presented', named: 'scene.presented', allowed: ['scene.presented'], plant: reword('Built in', '') },
+  // A plugin says its slots by a title and a line: with the title gone from the Slot column, a person reads the name the host is asked by.
+  'slot-raw': { section: 'presented', named: 'presented.slots', allowed: ['presented.slots'], plant: reword('API access', 'api') },
+  // An issuer says itself and its settings by the words its plugin declares: with its title gone from the list of issuers, a person reads its id.
+  'issuer-raw': { section: 'presented', named: 'presented.issuer', allowed: ['presented.issuer'], plant: reword('Short-lived tokens', 'tokens') },
+  // A label is the words of a plugin and may be one long word: with the label's wrap taken away (what it was before the kit's label broke a long word), it runs out of its track and the sheet scrolls sideways.
+  'label-nowrap': { section: 'longwords', named: 'longwords.issued', allowed: ['longwords.issued'], plant: style('dialog[data-cu-part="issued"] label { overflow-wrap: normal !important; min-width: auto !important; }') },
 });
 if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
 
@@ -2691,6 +2697,94 @@ async function presentedSection(browser, engine, viewportName, viewport, origin,
     if (fields.engine?.tag !== 'SELECT' || fields.engine?.value !== 'kv') lacks.push(`the engine field is ${JSON.stringify(fields.engine)} (wanted a select that starts from its default)`);
     if (fields.token?.value !== '' || fields.token?.example === 'never-an-example') lacks.push(`the token field is ${JSON.stringify(fields.token)} (a secret starts from nothing and is given no example)`);
     if (lacks.length > 0) fail('scene.presented', lacks.join('; '));
+    // The same plugin's words on the other surfaces: the connections' side says each slot by the title its plugin declares and what it is for, and the sheet that makes an issued credential says the issuer, its settings and the credential it reads by theirs.
+    await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('button', { name: 'Connections', exact: true }).click();
+    await page.waitForSelector('[role="region"][aria-label="Connections"] tbody tr', { timeout: 4000 }).catch(() => undefined);
+    await sleep(500);
+    const cells = await page.evaluate(() => {
+      const region = document.querySelector('[role="region"][aria-label="Connections"]');
+      if (region === null) return null;
+      const at = [...region.querySelectorAll('th')].findIndex((head) => (head.innerText ?? '').trim() === 'Slot');
+      return at < 0 ? null : [...region.querySelectorAll('tbody tr')].map((row) => (row.children[at]?.innerText ?? '').replace(/\s+/g, ' ').trim());
+    });
+    const slotLacks = [];
+    if (cells === null || cells.length === 0) slotLacks.push('the connections have no Slot column to read');
+    else if (!cells.includes('API access') || !cells.includes('Deploy hook') || cells.includes('api') || cells.includes('deploy')) slotLacks.push(`the Slot column says ${JSON.stringify([...new Set(cells)])} (wanted each slot by the title its plugin declares, API access and Deploy hook, and none by its name)`);
+    await page.locator('[role="region"][aria-label="Connections"] tbody tr').filter({ hasText: 'API access' }).first().getByRole('button', { name: /^Show details of/ }).click({ timeout: 3000 }).catch(() => undefined);
+    await sleep(250);
+    const slotDetail = await page.evaluate(() => (document.querySelector('[data-cu-part="detail"]')?.innerText ?? '').replace(/\s+/g, ' ').trim());
+    if (!slotDetail.includes('Reaches the deploy API.')) slotLacks.push(`the detail of a slot says "${slotDetail.slice(0, 200)}" (wanted what the slot is for, Reaches the deploy API.)`);
+    await shot('presented-slots');
+    if (slotLacks.length > 0) fail('presented.slots', slotLacks.join('; '));
+    await page.getByRole('tabpanel', { name: 'Credentials' }).getByRole('button', { name: 'Credentials', exact: true }).click();
+    await page.getByRole('button', { name: 'New issued credential', exact: true }).click({ timeout: 4000 });
+    await page.waitForSelector(`${ISSUED_DIALOG}[open]`, { timeout: 4000 });
+    const issuerLacks = [];
+    const titled = 'Delta Vault \u00b7 Short-lived tokens \u00b7 Bearer token';
+    const opening = await page.evaluate(ISSUED_READ, ISSUED_DIALOG);
+    const options = opening?.selects.find((select) => select.label.startsWith('Issuer'))?.options.map((option) => option.label) ?? [];
+    if (!options.includes(titled)) issuerLacks.push(`the issuers are ${JSON.stringify(options)} (wanted ${titled}: the issuer by the title its plugin declares)`);
+    await page.locator(ISSUED_DIALOG).getByLabel(/^Issuer/).selectOption({ label: titled }, { timeout: 3000 }).catch(() => undefined);
+    await sleep(500);
+    const chosen = await page.evaluate(ISSUED_READ, ISSUED_DIALOG);
+    const text = await page.evaluate((selector) => (document.querySelector(selector)?.innerText ?? '').replace(/\s+/g, ' '), ISSUED_DIALOG);
+    const scope = chosen?.selects.find((select) => select.label.startsWith('Scope'));
+    const login = chosen?.selects.find((select) => select.label.startsWith('Vault login'));
+    if (!chosen?.fields.some((field) => field.startsWith('Audience')) || scope?.value !== 'read' || scope.options.map((option) => option.label).join('|') !== 'Read only|Read and write' || login === undefined) issuerLacks.push(`the settings are ${JSON.stringify([chosen?.fields, chosen?.selects.map((select) => [select.label, select.value])])} (wanted Audience, a Scope that starts at Read only with its two choices, and the input as Vault login)`);
+    for (const line of ['Exchanges a Vault login for a token that expires.', 'The service the token is for.', 'What the token may do.', 'The login the issuer signs in with.']) if (!text.includes(line)) issuerLacks.push(`the sheet does not say "${line}"`);
+    await shot('presented-issuer');
+    if (issuerLacks.length > 0) fail('presented.issuer', issuerLacks.join('; '));
+  } finally {
+    await context.close();
+  }
+
+  return out;
+}
+
+/** What of a sheet is wider than its place: each element that scrolls sideways and holds more than it shows, and each label that ends past the sheet's edge. */
+const OVERFLOW_READ = (selector) => {
+  const dialog = document.querySelector(selector);
+  if (dialog === null || !dialog.hasAttribute('open')) return null;
+  const edge = dialog.getBoundingClientRect().right;
+  const reach = (element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return Math.max(element.getBoundingClientRect().right, range.getBoundingClientRect().right);
+  };
+  const sticking = (container) => [...container.querySelectorAll('*')].filter((element) => element.children.length === 0 && reach(element) > container.getBoundingClientRect().left + container.clientWidth + 1).slice(0, 4).map((element) => `${element.tagName.toLowerCase()}[${element.getAttribute('data-ov-part') ?? ''}] "${(element.textContent ?? '').slice(0, 10)}" to ${Math.round(reach(element))}`);
+  // WebKit reports a body's scroll width 8 px over its client width on a sheet that holds nothing wide (the same sheet, with ordinary labels): what scrolls sideways is what has something reaching past the container.
+  const scrolls = [...dialog.querySelectorAll('*')].filter((element) => element.scrollWidth > element.clientWidth + 1 && ['auto', 'scroll'].includes(getComputedStyle(element).overflowX) && sticking(element).length > 0).map((element) => `${element.tagName.toLowerCase()} ${element.scrollWidth} > ${element.clientWidth} (${sticking(element).join(', ')})`);
+  const past = [...dialog.querySelectorAll('label')].filter((label) => label.getBoundingClientRect().right > edge + 1).map((label) => (label.textContent ?? '').slice(0, 12));
+  return { scrolls, past };
+};
+
+/** A plugin names a setting and an input of its issuer by one long word, the longest a label may be: the sheet that makes an issued credential holds it in the label's track and does not scroll sideways. */
+async function longwordsSection(browser, engine, viewportName, viewport, origin, plant) {
+  const { out, fail } = reporter(`${engine} ${viewportName}`);
+  const { page, context, errors } = await scenePage(browser, origin, viewport, 'longwords');
+  const shot = async (name) => {
+    if (SHOTS === '') return;
+    mkdirSync(SHOTS, { recursive: true });
+    await page.mouse.move(1, 1);
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${engine}-${viewportName}.png`) });
+  };
+  try {
+    for (const error of errors) fail('page.error', `longwords: ${error}`);
+    if (plant !== undefined) await plant(page);
+    await sleep(200);
+    await page.getByRole('button', { name: 'New issued credential', exact: true }).click({ timeout: 4000 });
+    await page.waitForSelector(`${ISSUED_DIALOG}[open]`, { timeout: 4000 });
+    const opening = await page.evaluate(ISSUED_READ, ISSUED_DIALOG);
+    const issuer = opening?.selects.find((select) => select.label.startsWith('Issuer'))?.options.map((option) => option.label).find((label) => label.includes('tokens'));
+    if (issuer === undefined) fail('longwords.issued', `the issuers are ${JSON.stringify(opening?.selects.map((select) => [select.label, select.options.map((option) => option.label)]))} (wanted one that makes tokens, to read its settings)`);
+    else {
+      await page.locator(ISSUED_DIALOG).getByLabel(/^Issuer/).selectOption({ label: issuer }, { timeout: 3000 });
+      await sleep(500);
+      const seen = await page.evaluate(OVERFLOW_READ, ISSUED_DIALOG);
+      await shot('longwords-issued');
+      if (seen === null || seen.scrolls.length > 0 || seen.past.length > 0) fail('longwords.issued', `the sheet that makes an issued credential scrolls sideways in ${JSON.stringify(seen?.scrolls)} and has labels past its edge ${JSON.stringify(seen?.past)} (wanted a label of one long word broken in its track: nothing wider than its place)`);
+    }
   } finally {
     await context.close();
   }
@@ -2712,6 +2806,7 @@ async function runSection(browser, engine, section, viewportName, plant, scenes,
   if (section === 'multiline') return multilineSection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'polish') return polishSection(browser, engine, viewportName, viewport, origin, plant, axe);
   if (section === 'presented') return presentedSection(browser, engine, viewportName, viewport, origin, plant);
+  if (section === 'longwords') return longwordsSection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'bind') return bindSection(browser, engine, viewportName, viewport, origin, plant, axe);
   if (section === 'connections') return connectionsSection(browser, engine, viewportName, viewport, origin, plant, axe);
   if (section === 'issued') return issuedSection(browser, engine, viewportName, viewport, origin, plant, axe);

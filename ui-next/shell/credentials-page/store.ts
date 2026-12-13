@@ -8,6 +8,7 @@ import { outcomeOf, type Replaced, type Verb } from './core/bindings';
 import { panelOf, rowsOfAll } from './core/model';
 import { askedOutcome, candidatesOf, createdOutcome, issuersOf, refusedAskOutcome, type CandidateFacts, type IssuerFacts } from './core/issuers';
 import { deletedAfterRead, endedLeases, holdingIssued, isNothing, nextLeaseEnd, NOTHING, undecidedIssuers, wantsAfter, type Occurrence, type Wants } from './core/plan';
+import { NO_WORDS, presentationOf, type Presentation } from './core/presentation';
 import { bindAnswerOf, bindingsOf, credentialsOf, pluginsOf, statusOf } from './core/read';
 import { canReset, type ResetOutcome } from './core/reset';
 import { BOUNDS, keyOf, plain } from './core/text';
@@ -98,6 +99,12 @@ export type CredentialsSnapshot = {
   readonly offering: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   /** The connections the window lists for a plugin, by name, with whether each runs: what a person chooses among to bind a slot. */
   readonly connectionsOf: (plugin: string) => readonly ConnectionChoice[];
+  /** What a plugin that runs declares, as the page read it with the inventory (and again for a plugin that is new): its types with their fields, and its slots with their words. None for a plugin that was not read, which did not answer or does not run. */
+  readonly declared: (plugin: string) => Declared | undefined;
+  /** Every plugin that runs has answered what it declares, so that one that has no slots is known to have none. A plugin that could not say is not one that declares nothing: it is asked again by the next read, and by `declareMissing`. */
+  readonly declaredAll: boolean;
+  /** What a type, a slot, an issuer and an input are called to a person: the words a plugin declares first, the page's own after. */
+  readonly words: Presentation;
   /** Every row, in the order the list opens in: filtering and sorting are the list's. */
   readonly rows: readonly Row[];
   /** The row the detail shows: the one the person chose while it is there, else the first row, and none once the person closed the detail. */
@@ -109,6 +116,8 @@ export type CredentialsStore = {
   readonly getSnapshot: () => CredentialsSnapshot;
   /** A person asks to read everything again (Refresh): the status, then each plugin's credentials and bindings. A locked store is tried, which may raise the keychain's prompt. Resolves when the read is over, and never rejects. */
   readonly refresh: () => Promise<void>;
+  /** The sheet that makes an issued credential needs what every plugin declares: a plugin that could not say when it was asked is asked once more as the sheet opens, by the read of the inventory and no more. Resolves when that read is over (at once when nothing is missing), and never rejects. */
+  readonly declareMissing: () => Promise<void>;
   /** A person asks to read one plugin's credentials and bindings again (Retry). */
   readonly retry: (plugin: string) => void;
   /** A person stops waiting for what is pending, and what is wanted after it. Nothing is read again until somebody asks. */
@@ -221,6 +230,14 @@ export function createCredentialsStore({ client, connections, schedule = timeout
   let waiting = false;
   let cancelled = false;
   let stale = false;
+  // What each plugin that runs declares, the plugins asked by the read that is running, the plugins seen stopped since they were read, and the issuers the plugins declare: kept across reads, so that a plugin that stops keeps its words, and the words made of them (`presentation.ts`). A plugin that could not say is asked again by the next read, and so is one that runs again after it was stopped: a plugin that is loaded again may declare other things.
+  let declaredBy: ReadonlyMap<string, Declared> = new Map();
+  let declaredNow = new Set<string>();
+  const restarted = new Set<string>();
+  // The issuers that were read, by key: the host lists the issuers of the plugins that run, so a read that omits one (its plugin stopped) does not take its words away, and a recipe of it is still told by its titles.
+  let issuerWords: ReadonlyMap<string, IssuerFacts> = new Map();
+  let issuersRead = false;
+  let presentation: Presentation = NO_WORDS;
   let resetting = false;
   let reset: ResetOutcome | undefined;
   /** A change of a binding is with the host now: one at a time. */
@@ -451,6 +468,65 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     }
   };
 
+  /**
+   * What the plugins that run declare, for each that has not answered, and the issuers the plugins declare: the words of the page (`presentation.ts`). What a plugin declares does not change while it runs, so a read that comes again (the window shown again, a reset) asks
+   * for what is missing and no more: a plugin that could not say, and a plugin that runs again after it was seen stopped. What could not be read leaves what the page had, and a person is told nothing of it: the words are not what a person came for, and a title the page does not have is its own word or the id.
+   */
+  const readDeclared = async (run: number, signal: AbortSignal): Promise<void> => {
+    for (const plugin of plugins) {
+      if (!plugin.running && declaredBy.has(plugin.id)) {
+        restarted.add(plugin.id);
+      }
+    }
+
+    const missing = plugins.filter((plugin) => plugin.running && (!declaredBy.has(plugin.id) || restarted.has(plugin.id)) && !declaredNow.has(plugin.id)).map(({ id }) => id);
+    if (missing.length === 0 && issuersRead) {
+      return;
+    }
+
+    declaredNow = new Set([...declaredNow, ...missing]);
+
+    // One wait for every call (they are concurrent, and one wait is one timer): a plugin that does not answer is a page that is waiting, with the way to stop it.
+    const [read, issued] = await awaiting(
+      Promise.all([
+        Promise.all(
+          missing.map(async (id): Promise<readonly [string, Declared | undefined]> => {
+            try {
+              return [id, declaredOf(await client.declarations(id, signal))];
+            } catch {
+              return [id, undefined];
+            }
+          }),
+        ),
+        client.issuers(signal).then(issuersOf, () => undefined),
+      ]),
+    );
+    if (run !== epoch) {
+      return;
+    }
+
+    if (signal.aborted) {
+      // A person stopped waiting while it was asked: the calls that ended with the stop are no failure to be silent about, and the read is stopped as any other is.
+      cancelled = true;
+      changed();
+      return;
+    }
+
+    const next = new Map(declaredBy);
+    for (const [id, found] of read) {
+      if (found !== undefined) {
+        next.set(id, found);
+        restarted.delete(id);
+      }
+    }
+
+    declaredBy = next;
+    issuersRead = issuersRead || issued !== undefined;
+    issuerWords = new Map([...issuerWords, ...(issued ?? []).map((issuer): [string, IssuerFacts] => [issuer.key, issuer])]);
+    presentation = presentationOf(declaredBy, [...issuerWords.values()]);
+    changed();
+  };
+
   /** The status, then each plugin's lists when the store can be read: usable, or locked and a person asked (the list is what raises the prompt that unlocks it). */
   const readAll = async (run: number, signal: AbortSignal): Promise<void> => {
     const now = await readStatus(run, signal);
@@ -459,6 +535,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     }
 
     if (now.usable || (person && now.recovery === 'retry')) {
+      await readDeclared(run, signal);
       for (const plugin of plugins.map(({ id }) => id)) {
         if (run !== epoch || signal.aborted) {
           return;
@@ -501,6 +578,9 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       }
 
       changed();
+      if (status?.usable === true) {
+        await readDeclared(run, signal);
+      }
     } catch (error) {
       const failure = refused(error, run);
       if (failure !== undefined && failure.kind !== 'cancelled') {
@@ -579,6 +659,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
 
     const run = epoch;
     running = run;
+    declaredNow = new Set();
     const own = new AbortController();
     controller = own;
     reading = true;
@@ -704,7 +785,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       named = { state, names: namesOf(state) };
     }
 
-    const rows = rowsOfAll(plugins, named.names, gone);
+    const rows = rowsOfAll(plugins, named.names, gone, presentation);
     const panel = status === undefined ? undefined : panelOf(status);
     return {
       loaded,
@@ -724,6 +805,9 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       plugins: plugins.length,
       offering: plugins.filter((plugin) => plugin.running && plugin.problem === undefined).map((plugin) => ({ id: plugin.id, name: plugin.name })),
       connectionsOf: named.names.of,
+      declared: (plugin) => declaredBy.get(plugin),
+      declaredAll: plugins.every((plugin) => !plugin.running || declaredBy.has(plugin.id)),
+      words: presentation,
       rows,
       selected: selectedKey === null ? undefined : rows.find((row) => row.key === selectedKey) ?? rows[0],
     };
@@ -887,6 +971,19 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       const states = connections.refresh();
       void drain();
       await Promise.all([over, states]);
+    },
+    declareMissing: async () => {
+      if (!listening || status?.usable !== true || !plugins.some((plugin) => plugin.running && !declaredBy.has(plugin.id))) {
+        return;
+      }
+
+      // The read of the inventory asks for what no plugin answered, one call at a time, with the page's own wait and the way to stop it.
+      wants = { ...wants, inventory: true };
+      const over = new Promise<void>((resolve) => {
+        waiters.push(resolve);
+      });
+      void drain();
+      await over;
     },
     retry: (plugin) => {
       readAgain(plugin);

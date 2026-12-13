@@ -75,6 +75,9 @@
     font-weight: 400;
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
+    /* A label that is one long word (a plugin names a field, and nothing says its name has a break) breaks where it must, in the track it has: it never widens the track or pushes the form past its place. */
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .root[data-ov-unavailable='true'] > .label,

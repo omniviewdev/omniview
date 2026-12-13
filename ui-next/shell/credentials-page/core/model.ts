@@ -1,7 +1,7 @@
 import { failureNeedsPerson, failureWords, leaseNeedsAttention, leaseWords } from './leases';
+import { NO_WORDS, type Presentation } from './presentation';
 import { offersReset } from './reset';
 import { BOUNDS, keyOf, plain } from './text';
-import { typeTitle } from './titles';
 import type { BindingFacts, ConnectionNames, CredentialFacts, Face, InputUse, IssuedFacts, PluginFacts, ReadBy, Row, StorePanel, StoreStatus, UsedBy } from './types';
 import {
   CANNOT_AUTHENTICATE, CONNECTION_UNLISTED, CONNECTION_UNREAD, DAMAGED_LABEL, entryOf, KIND_WORDS, MISSING, NO_KEYCHAIN_BUILD, PROBLEM, RECORD, REASONS, REFUSALS, STATUS_FACES, STATUS_NOTES, TARGET_MISMATCH, UNKNOWN_REASON, UNNAMED_CREDENTIAL, UNREADABLE_LABEL, USED_LEASE,
@@ -25,19 +25,20 @@ export function panelOf(status: StoreStatus): StorePanel | undefined {
 const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** A connection that uses a credential by a slot: the window's name and state for it, or a word that says the window does not list it (never the key). */
-function bindingUse(plugin: string, binding: BindingFacts, names: ConnectionNames): UsedBy {
+function bindingUse(plugin: string, binding: BindingFacts, names: ConnectionNames, words: Presentation): UsedBy {
+  const slotTitle = binding.slot === '' ? '' : words.slotTitle(plugin, binding.slot);
   const found = names.find(plugin, binding.connection);
   if (found !== undefined) {
-    return { connection: binding.connection, slot: binding.slot, known: 'listed', name: found.name, face: found.face, connected: found.connected, refusal: found.code === undefined ? undefined : entryOf(REFUSALS, found.code), approvable: found.code === TARGET_MISMATCH };
+    return { connection: binding.connection, slot: binding.slot, slotTitle, known: 'listed', name: found.name, face: found.face, connected: found.connected, refusal: found.code === undefined ? undefined : entryOf(REFUSALS, found.code), approvable: found.code === TARGET_MISMATCH };
   }
 
-  return { connection: binding.connection, slot: binding.slot, known: names.loaded ? 'unlisted' : 'unread', name: names.loaded ? CONNECTION_UNLISTED : CONNECTION_UNREAD, face: undefined, connected: false, refusal: undefined, approvable: false };
+  return { connection: binding.connection, slot: binding.slot, slotTitle, known: names.loaded ? 'unlisted' : 'unread', name: names.loaded ? CONNECTION_UNLISTED : CONNECTION_UNREAD, face: undefined, connected: false, refusal: undefined, approvable: false };
 }
 
 /** By name as plain text (a machine's locale moves no row), then slot, then key. */
 const byUse = (a: UsedBy, b: UsedBy): number => raw(a.name.toLowerCase(), b.name.toLowerCase()) || raw(a.name, b.name) || raw(a.slot, b.slot) || raw(a.connection, b.connection);
 
-function usesOf(plugin: PluginFacts, names: ConnectionNames): ReadonlyMap<string, readonly UsedBy[]> {
+function usesOf(plugin: PluginFacts, names: ConnectionNames, words: Presentation): ReadonlyMap<string, readonly UsedBy[]> {
   const uses = new Map<string, UsedBy[]>();
   for (const binding of plugin.bindings ?? []) {
     if (binding.damaged || binding.credential === '') {
@@ -45,7 +46,7 @@ function usesOf(plugin: PluginFacts, names: ConnectionNames): ReadonlyMap<string
     }
 
     const list = uses.get(binding.credential) ?? [];
-    list.push(bindingUse(plugin.id, binding, names));
+    list.push(bindingUse(plugin.id, binding, names, words));
     uses.set(binding.credential, list);
   }
 
@@ -87,7 +88,7 @@ const NO_CHAIN: Chain = { find: () => 'unread', readers: () => NONE };
 const byReader = (a: ReadBy, b: ReadBy): number => raw(a.label.toLowerCase(), b.label.toLowerCase()) || raw(a.label, b.label) || raw(a.input, b.input) || raw(a.key, b.key);
 
 /** The chain of every plugin's credentials: who reads whom. */
-export function chainOf(plugins: readonly PluginFacts[]): Chain {
+export function chainOf(plugins: readonly PluginFacts[], words: Presentation = NO_WORDS): Chain {
   const lists = new Map(plugins.map((plugin) => [plugin.id, plugin.credentials === undefined ? undefined : new Map(plugin.credentials.map((credential) => [credential.id, credential]))]));
   const readers = new Map<string, ReadBy[]>();
   for (const plugin of plugins) {
@@ -100,7 +101,7 @@ export function chainOf(plugins: readonly PluginFacts[]): Chain {
       for (const input of issued.inputs) {
         const at = keyOf(issued.issuerPlugin, input.credential);
         const list = readers.get(at) ?? [];
-        list.push({ key: keyOf(plugin.id, credential.id), label: labelOf(credential), input: input.name, face: faceOf(credential) });
+        list.push({ key: keyOf(plugin.id, credential.id), label: labelOf(credential), input: input.name, inputTitle: words.inputTitle(issued.issuerPlugin, issued.issuer, input.name), face: faceOf(credential) });
         readers.set(at, list);
       }
     }
@@ -120,18 +121,19 @@ export function chainOf(plugins: readonly PluginFacts[]): Chain {
 }
 
 /** The credentials an issued credential reads, each as the page can say it. */
-function inputsOf(issued: IssuedFacts, chain: Chain): readonly InputUse[] {
+function inputsOf(issued: IssuedFacts, chain: Chain, words: Presentation): readonly InputUse[] {
   return issued.inputs.map((input): InputUse => {
+    const title = words.inputTitle(issued.issuerPlugin, issued.issuer, input.name);
     const found = chain.find(issued.issuerPlugin, input.credential);
     if (found === 'unread') {
-      return { name: input.name, known: 'unread', key: '', label: input.name, face: undefined, rejected: false };
+      return { name: input.name, title, known: 'unread', key: '', label: input.name, face: undefined, rejected: false };
     }
 
     if (found === 'missing') {
-      return { name: input.name, known: 'missing', key: '', label: input.name, face: MISSING.face, rejected: false };
+      return { name: input.name, title, known: 'missing', key: '', label: input.name, face: MISSING.face, rejected: false };
     }
 
-    return { name: input.name, known: 'listed', key: keyOf(issued.issuerPlugin, found.id), label: labelOf(found), face: faceOf(found), rejected: found.status === 'needs-attention' };
+    return { name: input.name, title, known: 'listed', key: keyOf(issued.issuerPlugin, found.id), label: labelOf(found), face: faceOf(found), rejected: found.status === 'needs-attention' };
   });
 }
 
@@ -142,7 +144,7 @@ function aboutOf(input: string, inputs: readonly InputUse[]): string | undefined
     return `\u201c${plain(use.label, 40)}\u201d`;
   }
 
-  return input === '' ? undefined : `Input \u201c${input}\u201d`;
+  return input === '' ? undefined : `Input \u201c${use?.title ?? input}\u201d`;
 }
 
 /**
@@ -172,11 +174,11 @@ function leased(uses: readonly UsedBy[], credential: CredentialFacts): readonly 
   return note === undefined ? uses : uses.map((use) => ({ ...use, lease: note }));
 }
 
-function credentialRow(plugin: PluginFacts, credential: CredentialFacts, usedBy: readonly UsedBy[], issuers: ReadonlyMap<string, string>, chain: Chain): Row {
+function credentialRow(plugin: PluginFacts, credential: CredentialFacts, usedBy: readonly UsedBy[], issuers: ReadonlyMap<string, string>, chain: Chain, presented: Presentation): Row {
   const issuer = credential.issued?.issuerPlugin;
   const base = {
     key: keyOf(plugin.id, credential.id), plugin: plugin.id, pluginName: plugin.name, pluginRunning: plugin.running, id: credential.id, usedBy: cannotServe(credential) ? unserved(usedBy) : leased(usedBy, credential), readBy: chain.readers(plugin.id, credential.id), created: credential.created, updated: credential.updated, revision: credential.revision,
-    issued: credential.issued, issuerName: issuer === undefined ? '' : issuers.get(issuer) ?? plain(issuer, BOUNDS.plugin),
+    issued: credential.issued, issuerName: issuer === undefined ? '' : issuers.get(issuer) ?? plain(issuer, BOUNDS.plugin), issuerTitle: credential.issued === undefined ? '' : presented.issuerTitle(credential.issued.issuerPlugin, credential.issued.issuer),
   };
   if (credential.status === 'unreadable' || credential.status === 'damaged') {
     // Nothing but the id and a time is known of such a record: no label, no type, no kind (`credential_stored.go`).
@@ -184,7 +186,7 @@ function credentialRow(plugin: PluginFacts, credential: CredentialFacts, usedBy:
   }
 
   const lease = credential.kind === 'issued' ? credential.issued?.lease : undefined;
-  const inputs = credential.kind === 'issued' && credential.issued !== undefined ? inputsOf(credential.issued, chain) : NONE;
+  const inputs = credential.kind === 'issued' && credential.issued !== undefined ? inputsOf(credential.issued, chain, presented) : NONE;
   // The words of why the last attempt failed name the input it is about, and a failure that needs a person is the line a person reads first: it says what the state alone cannot.
   const failure = lease === undefined ? undefined : failureWords(lease.failure, aboutOf(lease.input, inputs), inputs.find((candidate) => candidate.name === lease.input)?.rejected === true);
   const needsPerson = lease !== undefined && failureNeedsPerson(lease.failure);
@@ -195,7 +197,7 @@ function credentialRow(plugin: PluginFacts, credential: CredentialFacts, usedBy:
     form: 'credential',
     label: labelOf(credential),
     type: credential.type,
-    typeWord: typeTitle(credential.type),
+    typeWord: presented.typeTitle(credential.type),
     kind: credential.kind,
     kindWord: KIND_WORDS[credential.kind],
     face: faceOf(credential),
@@ -207,7 +209,7 @@ function credentialRow(plugin: PluginFacts, credential: CredentialFacts, usedBy:
 }
 
 /** What a row that is no credential of an issuer has to say of the chain: nothing. */
-const NO_LINKS = { inputs: NONE, readBy: NONE, failure: undefined } as const;
+const NO_LINKS = { inputs: NONE, readBy: NONE, failure: undefined, issuerTitle: '' } as const;
 
 /** A binding whose credential the plugin no longer has: one row for the credential's id, with the connections that name it. */
 function missingRow(plugin: PluginFacts, id: string, usedBy: readonly UsedBy[]): Row {
@@ -229,13 +231,13 @@ function recordRow(plugin: PluginFacts, at: string, usedBy: readonly UsedBy[]): 
  * Every row of one plugin: its credentials in the host's order (oldest first), then the credentials its bindings name and it no longer has, then its damaged records of bindings. A binding whose credential exists is not dangling (`exists`),
  * and one the credentials read does not list yet (it was made after that read) is left for the read its event asks for.
  */
-export function rowsOf(plugin: PluginFacts, names: ConnectionNames, issuers: ReadonlyMap<string, string> = new Map(), chain: Chain = NO_CHAIN): readonly Row[] {
-  const uses = usesOf(plugin, names);
+export function rowsOf(plugin: PluginFacts, names: ConnectionNames, issuers: ReadonlyMap<string, string> = new Map(), chain: Chain = NO_CHAIN, presented: Presentation = NO_WORDS): readonly Row[] {
+  const uses = usesOf(plugin, names, presented);
   const rows: Row[] = [];
   const listed = new Set<string>();
   for (const credential of plugin.credentials ?? []) {
     listed.add(credential.id);
-    rows.push(credentialRow(plugin, credential, uses.get(credential.id) ?? [], issuers, chain));
+    rows.push(credentialRow(plugin, credential, uses.get(credential.id) ?? [], issuers, chain, presented));
   }
 
   const dangling = new Set((plugin.bindings ?? []).filter((binding) => !binding.damaged && !binding.exists && binding.credential !== '' && !listed.has(binding.credential)).map((binding) => binding.credential));
@@ -245,7 +247,7 @@ export function rowsOf(plugin: PluginFacts, names: ConnectionNames, issuers: Rea
 
   const records = (plugin.bindings ?? []).filter((binding) => binding.damaged).length;
   for (const connection of plugin.damaged) {
-    rows.push(recordRow(plugin, connection, unserved([bindingUse(plugin.id, { connection, slot: '', credential: '', exists: false, damaged: true }, names)])));
+    rows.push(recordRow(plugin, connection, unserved([bindingUse(plugin.id, { connection, slot: '', credential: '', exists: false, damaged: true }, names, presented)])));
   }
 
   for (let unnamed = plugin.damaged.length; unnamed < records; unnamed += 1) {
@@ -299,10 +301,10 @@ function recorded(plugins: readonly PluginFacts[], gone: ReadonlySet<string>): r
 }
 
 /** Every row of every plugin, in the order the list opens in. `gone` is what the store knows was deleted, as `keyOf(plugin, id)`. */
-export function rowsOfAll(plugins: readonly PluginFacts[], names: ConnectionNames, gone: ReadonlySet<string> = NOT_GONE): readonly Row[] {
+export function rowsOfAll(plugins: readonly PluginFacts[], names: ConnectionNames, gone: ReadonlySet<string> = NOT_GONE, presented: Presentation = NO_WORDS): readonly Row[] {
   const issuers = new Map(plugins.map((plugin) => [plugin.id, plugin.name]));
   const held = recorded(plugins, gone);
-  const chain = chainOf(held);
-  const rows = held.flatMap((plugin) => rowsOf(plugin, names, issuers, chain));
+  const chain = chainOf(held, presented);
+  const rows = held.flatMap((plugin) => rowsOf(plugin, names, issuers, chain, presented));
   return rows.sort(byLabel);
 }

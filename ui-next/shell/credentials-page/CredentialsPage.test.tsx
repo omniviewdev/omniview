@@ -16,7 +16,7 @@ import { makeNotices, manualClock as noticesClock, type Fixture } from '../core/
 import { NoticesProvider } from '../notices/context';
 import { createNoticesAnnouncer } from '../notices/host';
 import { installPopover, teardown } from '../notices/testing';
-import type { WireCredential, WireDeclarations, WireStatus } from './core/types';
+import type { WireCredential, WireDeclarations, WireIssuer, WireStatus } from './core/types';
 import { createCredentialsPage } from './CredentialsPage';
 import { COALESCE_MS, WAIT_MS } from './store';
 import { bound, connection, createTwin, ENGINE_LOGIN, fakeConnections, filled, FILLED_CONNECTIONS, issued, manualClock, refusal, storeError, stored, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
@@ -107,8 +107,9 @@ async function flush(): Promise<void> {
 
 type Drawn = { readonly twin: Twin; readonly clock: ManualClock; readonly view: RenderResult; readonly connections: FakeConnections; readonly notices: Fixture; readonly page: HostPageDefinition };
 
-async function drawn(world: World = filled(NOW), listed = FILLED_CONNECTIONS, wrap: (page: ReactElement) => ReactElement = (page) => page, ready = true): Promise<Drawn> {
+async function drawn(world: World = filled(NOW), listed = FILLED_CONNECTIONS, wrap: (page: ReactElement) => ReactElement = (page) => page, ready = true, before?: (twin: Twin) => void): Promise<Drawn> {
   const twin = createTwin(world);
+  before?.(twin);
   const timers = manualClock();
   const connections = fakeConnections(listed);
   const page = createCredentialsPage({ client: twin.client, schedule: timers.schedule });
@@ -631,8 +632,8 @@ describe('a lease that moves', () => {
     const { twin, clock: timers } = await drawn();
     press('Show details of deploy token');
     const expires = () => within(detailOf()).getByText('Expires', { selector: 'dt' }).nextElementSibling?.textContent;
-    // What the page reads when it is shown, but the list of plugins: the status, then each plugin.
-    const shown = twin.calls.filter((call) => call.name !== 'plugins').map((call) => call.name);
+    // What the page reads when it is shown, but the list of plugins and what they declare (asked once): the status, then each plugin.
+    const shown = twin.calls.filter((call) => !['plugins', 'declarations', 'issuers'].includes(call.name)).map((call) => call.name);
     expect(expires()).toBe('in 42m 2026-12-07 10:42 UTC');
     // The window was hidden, and what the host said of the renewal was never heard: the service holds the lease that ends later, and nothing told the page.
     twin.set(withLease(twin.world(), 'atlas', 'cr-active', { state: 'active', expires: new Date(NOW + 90 * 60_000).toISOString() }));
@@ -767,9 +768,9 @@ describe('what the page never does', () => {
     expect(screen.queryAllByRole('menuitem')).toEqual([]);
   });
 
-  it('reads no more than the status, the plugins, and the lists, and calls the reset only for a person who confirmed it', async () => {
+  it('reads no more than the status, the plugins, what they declare, and the lists, and calls the reset only for a person who confirmed it', async () => {
     const { twin } = await drawn();
-    expect([...new Set(twin.calls.map((call) => call.name))].sort()).toEqual(['bindings', 'credentials', 'plugins', 'status']);
+    expect([...new Set(twin.calls.map((call) => call.name))].sort()).toEqual(['bindings', 'credentials', 'declarations', 'issuers', 'plugins', 'status']);
   });
 });
 
@@ -1332,7 +1333,7 @@ describe('entering a credential', () => {
     expect(document.body.innerHTML).not.toContain(SECRET);
   });
 
-  it('asks for the plugin first: none is chosen for the person, nothing is read for it, and Create says what to do', async () => {
+  it('asks for the plugin first: none is chosen for the person, the sheet reads nothing for it, and Create says what to do', async () => {
     const { twin } = await drawn();
     press('New credential');
     await flush();
@@ -1342,10 +1343,10 @@ describe('entering a credential', () => {
     expect(within(sheet).queryByRole('combobox', { name: /^Type/ })).toBeNull();
     expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAttribute('aria-disabled', 'true');
     expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Choose a plugin.');
-    expect(twin.calls.filter((call) => call.name === 'declarations')).toEqual([]);
+    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'delta-vault']);
     choose(within(sheet).getByRole('combobox', { name: /^Plugin/ }), 'Atlas Deploy');
     await flush();
-    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas']);
+    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'delta-vault', 'atlas']);
     expect(within(sheetOf('New credential')).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Choose a type.');
   });
 
@@ -1393,7 +1394,8 @@ describe('entering a credential', () => {
     const sheet = sheetOf('New credential');
     expect(within(sheet).queryByRole('combobox', { name: /^Plugin/ })).toBeNull();
     expect(within(sheet).getByRole('combobox', { name: /^Type/ })).toBeInTheDocument();
-    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas']);
+    // The page read each plugin's declarations with the inventory, and the sheet reads the one it enters for again: what is entered is what the plugin declares now.
+    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'atlas']);
   });
 
   it('says what is missing beside the command that is off, one thing at a time in the order the form is drawn, and sends nothing', async () => {
@@ -2427,10 +2429,10 @@ describe('the slots of each connection', () => {
 
   const credentialBox = (sheet: HTMLElement): HTMLSelectElement => within(sheet).getByRole<HTMLSelectElement>('combobox', { name: /^Credential/ });
 
-  it('opens on the credentials, goes between the two sides with the header\'s commands, and reads what each plugin declares only when the connections are shown', async () => {
+  it('opens on the credentials, goes between the two sides with the header\'s commands, and reads what each plugin declares once, whichever side is shown', async () => {
     const { twin } = await drawn();
     expect(screen.queryByRole('region', { name: 'Connections' })).toBeNull();
-    expect(twin.calls.filter((call) => call.name === 'declarations')).toEqual([]);
+    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'delta-vault']);
     press('Connections');
     await flush();
     expect(slotsTable()).toBeInTheDocument();
@@ -2695,6 +2697,34 @@ describe('making an issued credential, and asking an issuer again', () => {
     expect(options.map((option) => option.disabled)).toEqual([false, false, true, true]);
     expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAttribute('aria-disabled', 'true');
     expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Choose an issuer.');
+  });
+
+  it('shows a required setting that has choices and no placeholder as not chosen, so that the choice a person sees first is one that was chosen', async () => {
+    const regional: WireIssuer = { plugin: 'delta-vault', issuer: 'tokens', produces: 'core.bearer/v1', serving: true, reason: '', parameters: [{ name: 'region', required: true, format: '', choices: [{ value: 'eu', label: 'Europe' }] }], inputs: [] };
+    await drawn({ ...filled(NOW), issuers: [regional] });
+    const sheet = await openIssued();
+    choose(sheet, /^Issuer/, /\u00b7 tokens \u00b7/);
+    await flush();
+    const region = boxOf(sheet, /^region/);
+    expect(region.value).toBe('');
+    expect(region.options[0]).toHaveTextContent('Choose a value');
+    fireEvent.change(region, { target: { value: 'eu' } });
+    expect(region.value).toBe('eu');
+  });
+
+  it('asks a plugin again that could not say what it declares as the sheet opens, so that the plugin is offered for an issuer that makes what its slot takes', async () => {
+    const { twin } = await drawn(filled(NOW), FILLED_CONNECTIONS, undefined, true, (own) => {
+      own.fail('declarations', 'atlas', new Error('not loaded'));
+    });
+    const declarations = (): number => twin.calls.filter((call) => call.name === 'declarations' && call.plugin === 'atlas').length;
+    expect(declarations()).toBe(1);
+    twin.fail('declarations', 'atlas', undefined);
+    const sheet = await openIssued();
+    expect(declarations()).toBe(2);
+    choose(sheet, /^Issuer/, /\u00b7 tokens \u00b7/);
+    await flush();
+    const plugins = within(boxOf(sheet, /^For plugin/)).getAllByRole<HTMLOptionElement>('option').filter((option) => option.value !== '');
+    expect(plugins.map((option) => [option.textContent, option.disabled])).toEqual([['Atlas Deploy', false], ['Borealis Registry', true], ['Delta Vault', true]]);
   });
 
   it('asks the issuer for its candidates when it is chosen and lists them in the order a person reads them, with where each comes from, its tier and what it claims, and offers only the plugins that have a slot that takes what the issuer makes', async () => {

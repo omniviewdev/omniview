@@ -1,4 +1,5 @@
 import type { SlotDeclaration } from './entry';
+import { NO_WORDS, type Presentation } from './presentation';
 import type { ConnectionChoice, Face, FailureWords, Row } from './types';
 import { SLOTS } from './words';
 
@@ -20,8 +21,14 @@ export type SlotRow = {
   readonly connected: boolean;
   /** Empty for a connection's damaged record of bindings, which has no slot. */
   readonly slot: string;
+  /** What a person calls the slot: its plugin's title for it, else its name; empty for a connection's damaged record, which has none. */
+  readonly slotTitle: string;
+  /** One line that says what the slot is for, in its plugin's words, or empty. */
+  readonly slotNote: string;
   /** The ids of the types the slot takes, where the plugin's declarations are known. */
   readonly accepts: readonly string[];
+  /** What those types are called, in the same order. */
+  readonly takes: readonly string[];
   /** What is bound: a credential, or the row of a binding whose credential is gone or that the host cannot read; none where nothing is. */
   readonly bound: Row | undefined;
   /** What a person reads of what is bound: the credential's name, or that nothing is. */
@@ -37,6 +44,9 @@ export type SlotRow = {
 };
 
 const NO_TYPES: readonly string[] = [];
+
+/** No slot: what a plugin that has not been read declares. */
+export const NO_SLOTS: readonly SlotDeclaration[] = [];
 
 const keyOf = (plugin: string, connection: string, slot: string): string => JSON.stringify([plugin, connection, slot]);
 
@@ -54,6 +64,7 @@ export function slotRowsOf(
   offering: ReadonlyArray<{ readonly id: string; readonly name: string }>,
   connectionsOf: (plugin: string) => readonly ConnectionChoice[],
   slotsOf: (plugin: string) => readonly SlotDeclaration[],
+  words: Presentation = NO_WORDS,
 ): readonly SlotRow[] {
   const made = new Map<string, SlotRow>();
   for (const row of rows) {
@@ -63,6 +74,8 @@ export function slotRowsOf(
         continue;
       }
 
+      const declaredSlot = slotsOf(row.plugin).find((declared) => declared.name === use.slot);
+      const accepts = declaredSlot?.accepts ?? NO_TYPES;
       made.set(key, {
         key,
         plugin: row.plugin,
@@ -72,7 +85,10 @@ export function slotRowsOf(
         name: use.name,
         connected: use.connected,
         slot: use.slot,
-        accepts: slotsOf(row.plugin).find((declared) => declared.name === use.slot)?.accepts ?? NO_TYPES,
+        slotTitle: use.slotTitle,
+        slotNote: declaredSlot?.description ?? '',
+        accepts,
+        takes: accepts.map(words.typeTitle),
         bound: row,
         label: row.label,
         face: row.face,
@@ -99,7 +115,10 @@ export function slotRowsOf(
             name: choice.name,
             connected: choice.connected,
             slot: slot.name,
+            slotTitle: slot.title,
+            slotNote: slot.description,
             accepts: slot.accepts,
+            takes: slot.accepts.map(words.typeTitle),
             bound: undefined,
             label: SLOTS.none.label,
             face: SLOTS.none.face,
