@@ -1,10 +1,15 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, PANEL_HOST, type TerminalsOptions } from '../../shell';
+import { manualClock } from '../../shell/core/fields/testing';
 import { fakeEngineLoader, fakeTerminalFeed, type FakeEngineLoader } from '../../shell/panel/terminal/testing';
-import { acme } from '../testing';
-import { PluginHost } from './PluginHost';
+import { createSettingsSession } from '../../shell/settings/model/session';
+import { fakeHost } from '../../shell/settings/model/testing';
+import type * as settingsRuntime from '../../shell/settings/runtime';
+import { acme, startedOn } from '../testing';
+import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE } from './route';
 import type { WindowService } from './windows';
@@ -16,6 +21,21 @@ const EVENT = 'menu/command';
 const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() }];
 const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
 
+const nativeList = vi.hoisted(() => vi.fn());
+vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original => ({
+  ...await original<Record<string, unknown>>(),
+  GetActions: nativeList,
+}));
+vi.mock('../../shell/settings/runtime', async original => ({
+  ...await original<typeof settingsRuntime>(),
+  createSession: () => createSettingsSession({ client: fakeHost().client, scheduler: manualClock().scheduler }),
+}));
+
+// Warm the lazy Settings module so opening the real sheet does not race its first transform.
+beforeAll(async () => {
+  await import('../../shell/settings/surface');
+}, 60_000);
+
 // jsdom has no modal dialog: a stand-in that opens the element, as the attribute does (what a modal does in a real engine is the shell's probes').
 const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void };
 dialog.showModal ??= function showModal(this: HTMLDialogElement) {
@@ -23,6 +43,7 @@ dialog.showModal ??= function showModal(this: HTMLDialogElement) {
 };
 
 beforeEach(() => {
+  nativeList.mockReset().mockResolvedValue([]);
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 
@@ -57,11 +78,11 @@ function service() {
   };
 }
 
-function mount(windows?: WindowService) {
+function mount(windows?: WindowService, options: Pick<PluginHostProps, 'openSettingsWindow' | 'session'> = {}) {
   const loader: FakeEngineLoader = fakeEngineLoader();
   const terminals: TerminalsOptions = { load: loader.load, target: () => ({ plugin: PANEL_HOST, id: 'fake', title: 'Terminal', open: () => fakeTerminalFeed() }) };
   const panel = createPanelStore();
-  const view = render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} panel={panel} terminals={terminals} windows={windows} />);
+  const view = render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} panel={panel} terminals={terminals} windows={windows} {...options} />);
   return { ...view, loader, panel };
 }
 
@@ -139,6 +160,58 @@ describe('the menu\'s commands in a native window', () => {
     world.emit('host.panel.toggle');
 
     expect(panel.getSnapshot().open).toBe(false);
+  });
+
+  it('keeps the action draft and ignores other native commands until the form closes', async () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const user = userEvent.setup();
+    const rename: ActionDescriptor = {
+      id: 'rename', label: 'Rename widget', description: '', icon: 'box', scope: 'plugin', effect: 'write', streaming: false,
+      presentation: { palette: true }, paramsSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+    };
+    nativeList.mockResolvedValue([rename]);
+    const world = service();
+    const { panel } = mount(world.windows, { session: startedOn(entries) });
+
+    world.emit('host.search');
+    await user.type(await screen.findByRole('combobox'), 'Rename widget');
+    await user.click(await screen.findByRole('option', { name: /Rename widget/ }));
+    const form = await screen.findByRole('dialog', { name: 'Rename widget' });
+    const name = within(form).getByRole('textbox', { name: 'name' });
+    await user.type(name, 'unsent draft');
+
+    world.emit('host.search');
+    world.emit('host.panel.toggle');
+    expect(screen.getAllByRole('dialog')).toEqual([form]);
+    expect(name).toHaveValue('unsent draft');
+    expect(panel.getSnapshot().open).toBe(false);
+
+    await user.click(within(form).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(form).not.toBeInTheDocument();
+    });
+    world.emit('host.panel.toggle');
+    expect(panel.getSnapshot().open).toBe(true);
+  });
+
+  it('opens Action Shortcuts locally but ignores native Search while Settings is open', async () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const user = userEvent.setup();
+    const world = service();
+    const openSettingsWindow = vi.fn(async () => undefined);
+    const { panel } = mount(world.windows, { openSettingsWindow });
+
+    world.emit('host.settings.actionShortcuts');
+    const settings = await screen.findByRole('dialog', { name: 'Settings' });
+    expect(openSettingsWindow).not.toHaveBeenCalled();
+    world.emit('host.search');
+    world.emit('host.panel.toggle');
+    expect(screen.getAllByRole('dialog')).toEqual([settings]);
+    expect(panel.getSnapshot().open).toBe(false);
+
+    await user.click(within(settings).getByRole('button', { name: 'Close' }));
+    world.emit('host.panel.toggle');
+    expect(panel.getSnapshot().open).toBe(true);
   });
 
   it('is ignored while the question of closing a running terminal is open: nothing runs behind that modal either', async () => {

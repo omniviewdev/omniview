@@ -20,7 +20,7 @@ const flush = async (): Promise<void> => {
 
 function Stand({ onClose }: SurfaceProps) {
   return (
-    <div role="dialog" aria-label="Settings" aria-modal="true">
+    <div role="dialog" aria-label="Settings" aria-modal="true" data-settings-part="sheet">
       <button type="button" onClick={onClose}>
         Close
       </button>

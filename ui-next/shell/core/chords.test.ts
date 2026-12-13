@@ -1,7 +1,44 @@
 import { describe, expect, it } from 'vitest';
-import { chordOf, paneChordOf, panelChordOf, platformOf, type KeyLike } from './chords';
+import { chordFromEvent, chordOf, formatChord, isReservedChord, paneChordOf, panelChordOf, parseChord, platformOf, resolveChord, type KeyLike } from './chords';
 
 const key = (code: string, over: Partial<KeyLike> = {}): KeyLike => ({ code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...over });
+
+describe('user action chords', () => {
+  it('accepts SDK spelling and modifier order without treating typed characters as physical keys', () => {
+    expect(parseChord('Mod+Alt+R')).toBeDefined();
+    expect(parseChord('Control+Shift+Meta+F24')).toBeDefined();
+    expect(parseChord('Alt+Plus')).toBeDefined();
+    for (const chord of ['Alt+Mod+R', 'Mod+Control+R', 'Shift+Shift+R', 'ctrl+r', 'Control+F25', 'Control++']) {
+      expect(parseChord(chord), chord).toBeUndefined();
+    }
+
+    expect(chordFromEvent({ ...key('KeyR', { metaKey: true, altKey: true }), key: '®' }, 'mac')).toBe('Mod+Alt+R');
+    expect(chordFromEvent({ ...key('KeyR', { ctrlKey: true, altKey: true }), key: '®' }, 'other')).toBe('Mod+Alt+R');
+    expect(chordFromEvent(key('KeyR', { ctrlKey: true, altKey: true, getModifierState: name => name === 'AltGraph' }), 'other')).toBeUndefined();
+    expect(chordFromEvent(key('KeyR', { metaKey: true, keyCode: 229 }), 'mac')).toBeUndefined();
+    const keypad = chordFromEvent(key('NumpadAdd', { altKey: true }), 'other');
+    expect(keypad).toBe('Alt+Plus');
+    expect(resolveChord(keypad!, 'other')).not.toBe(resolveChord('Alt+Shift+=', 'other'));
+    const shiftedKeypad = chordFromEvent(key('NumpadAdd', { altKey: true, shiftKey: true }), 'other');
+    expect(shiftedKeypad).toBe('Alt+Shift+Plus');
+    expect(resolveChord(shiftedKeypad!, 'other')).not.toBe(resolveChord(keypad!, 'other'));
+    expect(formatChord('Mod+Alt+R', 'mac')).toBe('⌘⌥R');
+    expect(formatChord('Mod+Alt+R', 'other')).toBe('Ctrl+Alt+R');
+    expect(formatChord('Mod+Alt+ArrowDown', 'mac', 'words')).toBe('Command+Option+Arrow Down');
+  });
+
+  it('keeps shell, platform and ordinary keyboard navigation keys off limits', () => {
+    for (const chord of [
+      'Mod+K', 'Mod+Shift+E', 'Mod+Shift+T', 'Mod+Shift+=', 'Control+Shift+`',
+      'Control+Alt+ArrowLeft', 'Control+Alt+Shift+J', 'Alt+Meta+ArrowDown',
+      'Control+L', 'Control+X', 'Alt+F4', 'Shift+F6', 'Tab', 'Enter', 'Space', 'ArrowDown',
+    ]) {
+      expect(isReservedChord(chord), chord).toBe(true);
+    }
+
+    expect(isReservedChord('Mod+Alt+R')).toBe(false);
+  });
+});
 
 describe('platformOf', () => {
   it('reads a Mac from the platform, or from the user agent when there is no platform', () => {

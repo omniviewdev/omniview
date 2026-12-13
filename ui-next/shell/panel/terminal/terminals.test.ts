@@ -24,8 +24,8 @@ vi.mock('./localShell', async (importOriginal) => {
   return { ...original, localShellTarget: vi.fn(), localProfileTarget: vi.fn(), localHereTarget: vi.fn() };
 });
 
-// The terminal's one listener on the window: Command K clears a terminal that has the focus, ahead of the palette that also has it for a chord (docs/ui-next/status/T1.md, decision 13). It is added before the
-// palette's, so it sees the key first and, when it takes it, nothing after it does. Against a real screen over a fake emulator.
+// The terminal's window route gets Command K before the palette (docs/ui-next/status/T1.md,
+// decision 13). A real screen over a fake emulator proves it clears only the focused screen.
 
 const APPEARANCE: EngineAppearance = {
   theme: { background: '#000', foreground: '#fff', cursor: '#fff', cursorAccent: '#000', selectionBackground: '#222', selectionInactiveBackground: '#111', palette: Array.from({ length: 16 }, () => '#888') },

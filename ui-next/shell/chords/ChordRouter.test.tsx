@@ -1,0 +1,91 @@
+import { cleanup, fireEvent, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { boot } from '../core/tabs/testing';
+import { staticPanel } from '../panel/testing';
+import { usePanelChords } from '../panel/usePanelChords';
+import { useSettingsWindowChord } from '../settings/useSettingsChords';
+import { useTabChords } from '../tabs/useTabChords';
+
+function focusButton(container = document.body) {
+  const button = document.createElement('button');
+  container.append(button);
+  button.focus();
+  return button;
+}
+
+function tabs(platform = 'MacIntel') {
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+  const fixture = boot({ home: false });
+  fixture.openAll(['first', 'second']);
+  return fixture;
+}
+
+afterEach(() => {
+  cleanup();
+  document.body.replaceChildren();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('window chord routing', () => {
+  it('lets the panel own Close Session ahead of Close Tab, even with no session', () => {
+    const fixture = tabs();
+    const panel = staticPanel();
+    renderHook(() => {
+      useTabChords(fixture.store, undefined);
+      usePanelChords(panel.store);
+    });
+    const region = document.createElement('section');
+    region.setAttribute('data-shell-region', 'panel');
+    document.body.append(region);
+    const inside = focusButton(region);
+    const close = { code: 'KeyW', key: 'w', metaKey: true };
+    expect(fireEvent.keyDown(inside, close)).toBe(false);
+    expect(fixture.ids()).toHaveLength(2);
+
+    const outside = focusButton();
+    outside.addEventListener('keydown', event => {
+      event.preventDefault(); 
+    }, { once: true });
+    fireEvent.keyDown(outside, close);
+    expect(fixture.ids()).toHaveLength(2);
+    fireEvent.keyDown(outside, close);
+    expect(fixture.ids()).toHaveLength(1);
+  });
+
+  it('leaves the native New Terminal accelerator alone on Windows and Linux', () => {
+    const fixture = tabs('Win32');
+    vi.stubGlobal('chrome', { webview: { postMessage: vi.fn() } });
+    fixture.store.close();
+    renderHook(() => {
+      useTabChords(fixture.store, undefined); 
+    });
+    const target = focusButton();
+    const reopen = { code: 'KeyT', key: 'T', ctrlKey: true, shiftKey: true };
+    expect(fireEvent.keyDown(target, reopen)).toBe(true);
+    expect(fixture.ids()).toHaveLength(1);
+    fireEvent.keyDown(target, { ...reopen, altKey: true });
+    expect(fixture.ids()).toHaveLength(2);
+  });
+
+  it('gives Settings shortcut capture and nested dialogs the keyboard before window close', () => {
+    const close = vi.fn();
+    renderHook(() => {
+      useSettingsWindowChord(close, true); 
+    });
+    const field = focusButton();
+    field.setAttribute('data-shell-chord-capture', '');
+    const escape = { code: 'Escape', key: 'Escape' };
+    expect(fireEvent.keyDown(field, escape)).toBe(true);
+    field.removeAttribute('data-shell-chord-capture');
+    fireEvent.keyDown(field, { ...escape, keyCode: 229 });
+    const modal = document.createElement('dialog');
+    modal.open = true;
+    document.body.append(modal);
+    expect(fireEvent.keyDown(focusButton(modal), escape)).toBe(true);
+    expect(close).not.toHaveBeenCalled();
+    modal.remove();
+    fireEvent.keyDown(field, escape);
+    expect(close).toHaveBeenCalledOnce();
+  });
+});
