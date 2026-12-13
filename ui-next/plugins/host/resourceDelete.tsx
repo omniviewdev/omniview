@@ -71,7 +71,7 @@ export function deleteIdentity({ address, incarnation }: ResourceReference): str
 
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 
-function nativeWitness(reference: ResourceReference): string | undefined {
+export function nativeWitness(reference: ResourceReference): string | undefined {
   const { address, incarnation } = reference;
   const { provider, authority, type, id, scope } = address;
   if (!nonempty(incarnation) || !nonempty(provider) || !nonempty(authority) || !nonempty(type) || !nonempty(id) || !Array.isArray(scope)) {

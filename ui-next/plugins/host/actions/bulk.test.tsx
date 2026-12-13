@@ -10,6 +10,7 @@ import { acme, answering, widgetPage, type Widget } from '../../testing';
 import type { ConnectionsApi } from '../connections/api';
 import { pluginSource, unusedVerbs } from '../homeTesting';
 import { PluginHost } from '../PluginHost';
+import { nativeWitness } from '../resourceDelete';
 
 const native = vi.hoisted(() => ({
   GetActions: vi.fn(),
@@ -78,7 +79,7 @@ function parent(state: TaskState, id = 'operation'): ActivityRecordLike {
   };
 }
 
-function scenario(rows: readonly Row[], descriptor = restart) {
+function scenario(rows: readonly Row[], descriptor = restart, witness: 'native' | 'opaque' | 'absent' = 'native') {
   native.GetActions.mockResolvedValue([descriptor, { ...descriptor, id: 'alpha', label: 'Single only', bulk: false }]);
   const listeners = new Set<() => void>();
   let view = { rows, refreshing: false };
@@ -89,13 +90,17 @@ function scenario(rows: readonly Row[], descriptor = restart) {
 
   const snapshot = () => view;
   const recordOf = vi.fn((item: Widget): HostRecord | undefined => (item as Row).observed);
+  const selectionIdentity = witness === 'absent' ? undefined : (item: Widget) => {
+    const { reference } = (item as Row).observed.record;
+    return witness === 'native' ? reference : nativeWitness(reference) ?? item.key;
+  };
   const widgets = widgetPage('Deployments', function useDeployments(context) {
     const state = useSyncExternalStore(subscribe, snapshot);
     const list = answering(state.rows, 'Deployments')(context);
     return {
       ...list, source: { ...list.source, refreshing: state.refreshing },
       actionTypeTarget: typeTarget, actionRecord: recordOf,
-      selectionIdentity: (item: Widget) => (item as Row).observed.record.reference,
+      selectionIdentity,
     };
   });
   const entry = {
@@ -226,10 +231,17 @@ describe('list bulk actions', () => {
     expect(screen.queryByText('3 selected')).toBeNull();
   });
 
-  it.each(['same incarnation', 'different incarnation', 'missing record'] as const)(
-    'only clears a successful rollout after a lookup gap if terminal identity is provable: %s',
-    async evidence => {
-      const { recordOf, update, updateActivity } = scenario(deployments);
+  it.each([
+    { evidence: 'same incarnation', witness: 'native', clears: true },
+    { evidence: 'different incarnation', witness: 'native', clears: false },
+    { evidence: 'other connection', witness: 'native', clears: false },
+    { evidence: 'missing record', witness: 'native', clears: true },
+    { evidence: 'missing record', witness: 'opaque', clears: false },
+    { evidence: 'missing record', witness: 'absent', clears: false },
+  ] as const)(
+    'only clears after a rollout if terminal identity is provable: $evidence, $witness witness',
+    async ({ evidence, witness, clears }) => {
+      const { recordOf, update, updateActivity } = scenario(deployments, restart, witness);
       await selectAll();
       run();
       await waitFor(() => {
@@ -245,14 +257,15 @@ describe('list bulk actions', () => {
 
       if (evidence !== 'missing record') {
         const updated = row('api', { revision: '8' });
-        // A row's selection witness alone does not prove that newly resolved evidence has its incarnation.
-        const observed = evidence === 'different incarnation' ? row('api', { revision: '8', incarnation: 'replaced' }).observed : updated.observed;
+        // A matching selection witness cannot override a conflicting terminal record.
+        const observed = evidence === 'different incarnation' ? row('api', { revision: '8', incarnation: 'replaced' }).observed
+          : evidence === 'other connection' ? { ...updated.observed, route: { connection: 'other' } } : updated.observed;
         recordOf.mockImplementation(item => item.key === updated.key ? observed : (item as Row).observed);
         update({ rows: [updated, ...deployments.slice(1)] });
       }
 
       updateActivity(parent('succeeded'));
-      if (evidence === 'same incarnation') {
+      if (clears) {
         expect(selected()).not.toBeChecked();
       } else {
         expect(selected()).toBeChecked();
@@ -301,8 +314,8 @@ describe('list bulk actions', () => {
     expect(native.runBulkAction).not.toHaveBeenCalled();
   });
 
-  it.each(['refreshing', 'new revision', 'filter'] as const)('retires a pending batch when the displayed list changes: %s', async change => {
-    const { update } = scenario(deployments, withParameters);
+  it.each(['refreshing', 'new revision', 'filter', 'lookup gap'] as const)('retires a pending batch when the displayed list changes: %s', async change => {
+    const { recordOf, update } = scenario(deployments, withParameters);
     await selectAll();
     run();
     const proceed = await fillForm();
@@ -310,6 +323,9 @@ describe('list bulk actions', () => {
       update({ refreshing: true });
     } else if (change === 'new revision') {
       update({ rows: [row('api', { revision: '8' }), ...deployments.slice(1)] });
+    } else if (change === 'lookup gap') {
+      recordOf.mockReturnValue(undefined);
+      update({ rows: [...deployments] });
     } else {
       const search = screen.getByRole('searchbox', { name: 'Search Deployments' });
       fireEvent.change(search, { target: { value: 'worker' } });

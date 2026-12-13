@@ -6,6 +6,7 @@ import type { ActivityFeed } from '../../../shell/panel/activity';
 import type { ScopeSelectionV1 } from '../../contract/v1';
 import type { PluginSource } from '../contributions';
 import { placeNow, type PlaceHost } from '../detailScope';
+import { nativeWitness } from '../resourceDelete';
 import { actionDisabledReason } from './availability';
 import { useActionHost } from './context';
 import { MAX_BULK_TARGETS, projectBulk } from './project/bulk';
@@ -34,19 +35,20 @@ type EvidencePin = {
   readonly addressKey: string;
   readonly sourceRevision: string | undefined;
   readonly incarnation: string | undefined;
+  readonly witness: string | undefined;
 };
 
+/** Undefined is a lookup gap; null is invalid evidence, which no witness can override. */
 function recordIn<TRow>(row: TRow, recordOf: NonNullable<BulkOptions<TRow>['recordOf']>, connection: string, wanted: TypeActionTarget) {
   try {
     const observed = recordOf(row);
-    if (observed?.route.connection !== connection) {
+    if (observed === undefined) {
       return undefined;
     }
 
-    return addressInActionType(observed.record.reference.address, wanted) ? observed : undefined;
+    return observed.route.connection === connection && addressInActionType(observed.record.reference.address, wanted) ? observed : null;
   } catch {
-    // An adapter that cannot recover the displayed record cannot authorize this selection.
-    return undefined;
+    return null;
   }
 }
 
@@ -153,7 +155,7 @@ export function useBulkActions<TRow>({ host, plugins, readIn, scope, typeTarget,
   const [lifecycle] = useState(() => createBulkBinding<NonNullable<typeof binding>>());
   useLayoutEffect(() => lifecycle.bind(binding), [binding, lifecycle]);
 
-  const select = useCallback((descriptor: ActionDescriptor, { rowKeys, current: currentRows, watch: watchRows, clear }: ListSelectionBatch<TRow>) => {
+  const select = useCallback((descriptor: ActionDescriptor, { rowKeys, current: currentRows, watch: watchRows, witnessFor, clear }: ListSelectionBatch<TRow>) => {
     const origin = lifecycle.read();
     if (origin === undefined || store === undefined || runner === undefined || !store.instanceDescriptors(origin.target).includes(descriptor)) {
       return;
@@ -179,7 +181,7 @@ export function useBulkActions<TRow>({ host, plugins, readIn, scope, typeTarget,
     const items: ActionItemV1[] = [];
     for (const row of rows) {
       const observed = recordIn(row, readRecord, connection, wanted);
-      if (observed === undefined) {
+      if (!observed) {
         unavailable(UNAVAILABLE);
         return;
       }
@@ -200,7 +202,7 @@ export function useBulkActions<TRow>({ host, plugins, readIn, scope, typeTarget,
       }
 
       items.push(item);
-      pins.push({ record: new WeakRef(record), key, targetId, addressKey, sourceRevision, incarnation: reference.incarnation });
+      pins.push({ record: new WeakRef(record), key, targetId, addressKey, sourceRevision, incarnation: reference.incarnation, witness: nativeWitness(reference) });
     }
 
     const sameSelection = (phase: 'admission' | 'pending' | 'success') => {
@@ -226,12 +228,17 @@ export function useBulkActions<TRow>({ host, plugins, readIn, scope, typeTarget,
       }
 
       return displayed.every((row, index) => {
+        const pin = pins[index];
         const observed = recordIn(row, latest.recordOf, connection, wanted);
         if (observed === undefined) {
+          // currentRows already revalidated the committed row witness against this batch.
+          return phase === 'success' && pin.witness !== undefined && witnessFor(rowKeys[index]) === pin.witness;
+        }
+
+        if (observed === null) {
           return false;
         }
 
-        const pin = pins[index];
         const { record } = observed;
         if (observed.key !== pin.key || observed.targetId !== pin.targetId || record.reference.incarnation !== pin.incarnation ||
           resourceKeyOf(record.reference.address) !== pin.addressKey) {
