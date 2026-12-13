@@ -1,0 +1,87 @@
+import { isIconName, type MenuItem } from '@omniviewdev/kit';
+import type { ActionItemV1 } from '../types';
+
+type RowMenuSections = {
+  readonly regular: readonly MenuItem[];
+  readonly destructive: readonly MenuItem[];
+};
+
+const PREFIX = '@host/action:row';
+const ACTIONS: MenuItem = { kind: 'separator', id: `${PREFIX}:actions` };
+const DANGER: MenuItem = { kind: 'separator', id: `${PREFIX}:danger` };
+
+/** Group IDs are stable slugs. Sort by group, then order within it, then ID. */
+export function projectRowMenu(items: readonly ActionItemV1[], select: (item: ActionItemV1) => void): RowMenuSections | undefined {
+  const instances = items.filter(({ descriptor }) => descriptor.scope === 'instance');
+  if (instances.length === 0) {
+    return undefined;
+  }
+
+  instances.sort(({ descriptor: a }, { descriptor: b }) => {
+    const left = a.group ?? '', right = b.group ?? '';
+    if (left !== right) {
+      return left < right ? -1 : 1;
+    }
+
+    return (a.order ?? 0) - (b.order ?? 0) || (a.id < b.id ? -1 : a.id === b.id ? 0 : 1);
+  });
+
+  const regular: MenuItem[] = [], destructive: MenuItem[] = [];
+  let regularGroup: string | undefined;
+  let destructiveGroup: string | undefined;
+  for (const item of instances) {
+    const { descriptor: { id, label, icon, effect, group = '' }, disabledReason } = item;
+    const danger = effect === 'destructive';
+    const section = danger ? destructive : regular;
+    const previous = danger ? destructiveGroup : regularGroup;
+    if (previous !== undefined && previous !== group) {
+      section.push({ kind: 'separator', id: `${PREFIX}:${danger ? 'danger-group' : 'group'}:${group}` });
+    }
+
+    if (danger) {
+      destructiveGroup = group;
+    } else {
+      regularGroup = group;
+    }
+
+    section.push({
+      kind: 'action', id: `${PREFIX}:item:${id}`, label, icon: isIconName(icon) ? icon : undefined,
+      destructive: danger, disabled: disabledReason, onSelect: () => {
+        select(item);
+      },
+    });
+  }
+
+  return { regular, destructive };
+}
+
+/** Keep the extension source's item IDs and callbacks; put destructive items in the final section. */
+export function joinRowMenu(existing: readonly MenuItem[], { regular, destructive }: RowMenuSections): readonly MenuItem[] {
+  const menu: MenuItem[] = [];
+  const existingDanger: MenuItem[] = [];
+  for (const item of existing) {
+    if ('destructive' in item && item.destructive) {
+      existingDanger.push(item);
+    } else {
+      menu.push(item);
+    }
+  }
+
+  if (regular.length > 0) {
+    if (menu.length > 0) {
+      menu.push(ACTIONS);
+    }
+
+    menu.push(...regular);
+  }
+
+  if (destructive.length > 0 || existingDanger.length > 0) {
+    if (menu.length > 0) {
+      menu.push(DANGER);
+    }
+
+    menu.push(...destructive, ...existingDanger);
+  }
+
+  return menu;
+}
