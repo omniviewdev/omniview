@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -17,10 +19,14 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+func nativeDeleteBatchToken() string {
+	return strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString()
+}
+
 func nativeDeleteBatchRequest(t *testing.T, ctrl *controller, ids ...string) actions.DeleteBatchRequest {
 	t.Helper()
 	mutation := deleteConsentRequest(t, ctrl)
-	input := actions.DeleteBatchRequest{Route: mutation.Route, Targets: make([]actions.DeleteBatchTarget, len(ids)), Token: uuid.NewString()}
+	input := actions.DeleteBatchRequest{Route: mutation.Route, Targets: make([]actions.DeleteBatchTarget, len(ids)), Token: nativeDeleteBatchToken()}
 	for i, id := range ids {
 		reference := mutation.Reference
 		reference.Address.ID = id
@@ -374,7 +380,7 @@ func TestNativeDeleteWithdrawalRacesPendingAdmission(t *testing.T) {
 	require.True(t, requireAppError(t, err).NotDispatched)
 	require.Empty(t, presented)
 
-	input.Token = uuid.NewString()
+	input.Token = nativeDeleteBatchToken()
 	done := make(chan error, 1)
 	go func() {
 		_, runErr := ctrl.RunDeleteBatch(owner, "p1", input)

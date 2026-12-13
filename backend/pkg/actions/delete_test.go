@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -87,15 +89,57 @@ func TestProviderCannotClaimHostActionNamespace(t *testing.T) {
 func TestDeleteWithdrawalCannotExpireBeforeAnOldAdmission(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var flights deleteFlights
-		key := deleteFlightKey{owner: invocation.NewScope(invocation.TrustedUI).Principal(), plugin: "provider", token: uuid.New()}
-		deadline := time.Now().Add(deleteTokenRetention)
+		wire := strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString()
+		token, err := parseDeleteToken(wire)
+		require.NoError(t, err)
+		key := deleteFlightKey{owner: invocation.NewScope(invocation.TrustedUI).Principal(), plugin: "provider", token: token}
 		require.NoError(t, flights.withdraw(key))
 
-		// Authorization for this invocation did not finish during admission.
-		// Expiry of the withdrawal marker must not revive that invocation.
+		// The original Run reaches the host only after the withdrawal marker
+		// expires. Parsing it at that point must not renew admission.
 		time.Sleep(deleteTokenRetention)
+		delayed, err := parseDeleteToken(wire)
+		require.NoError(t, err)
+		key.token = delayed
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		require.ErrorIs(t, flights.begin(ctx, key, cancel, deadline), context.DeadlineExceeded)
+		require.ErrorIs(t, flights.begin(ctx, key, cancel), context.DeadlineExceeded)
+	})
+}
+
+func TestDeleteTokenRejectsNoncanonicalAndFutureTimestamps(t *testing.T) {
+	const nonce = "cd7a4fbd-3a6f-4679-8104-0224137abf5c"
+	for _, malformed := range []string{
+		nonce, "0." + nonce, "01." + nonce, "+1." + nonce, "-1." + nonce,
+		"1." + strings.ToUpper(nonce), "1.cd7a4fbd-3a6f-3679-8104-0224137abf5c",
+	} {
+		_, err := parseDeleteToken(malformed)
+		require.Error(t, err)
+	}
+	var flights deleteFlights
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	wire := strconv.FormatInt(time.Now().Add(deleteTokenRetention).UnixMilli(), 10) + "." + nonce
+	token, err := parseDeleteToken(wire)
+	require.NoError(t, err)
+	key := deleteFlightKey{owner: invocation.NewScope(invocation.TrustedUI).Principal(), plugin: "provider", token: token}
+	err = flights.begin(ctx, key, cancel)
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
+	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(flights.withdraw(key)))
+}
+
+func TestNativeDeleteRespectsWithdrawalAfterAdmissionExpires(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var flights deleteFlights
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		wire := strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString()
+		token, err := parseDeleteToken(wire)
+		require.NoError(t, err)
+		key := deleteFlightKey{owner: invocation.NewScope(invocation.TrustedUI).Principal(), plugin: "provider", token: token}
+		require.NoError(t, flights.begin(ctx, key, cancel))
+		time.Sleep(deleteTokenRetention)
+		require.NoError(t, flights.withdraw(key))
+		require.ErrorIs(t, ctx.Err(), context.Canceled)
 	})
 }
