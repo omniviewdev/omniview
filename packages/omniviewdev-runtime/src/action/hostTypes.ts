@@ -34,6 +34,10 @@ export interface DeleteBatchRequest {
   readonly targets: readonly DeleteBatchTarget[];
 }
 
+export interface DeleteBatchWithdrawRequest {
+  readonly token: string;
+}
+
 export type DeleteBatchOutcome = { readonly target: DeleteBatchTarget } & (
   | { readonly status: 'accepted'; readonly reference: ResourceReference }
   | { readonly status: 'failed' | 'uncertain' | 'skipped'; readonly error: AppError }

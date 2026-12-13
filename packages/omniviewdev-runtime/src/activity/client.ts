@@ -1,5 +1,5 @@
 import { Call, Events, type CancellablePromise } from '@wailsio/runtime';
-import { startResourceAction } from '../action/native';
+import { startResourceAction } from '../action/tracked';
 import { encodeActivityRequestJSON } from '../resource/v2/requestJSON';
 import { projectActivityRecord, projectActivityRecords } from './proposals';
 import type {

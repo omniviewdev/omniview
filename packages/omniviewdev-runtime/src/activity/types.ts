@@ -72,9 +72,11 @@ export type ActivityRecord = {
   readonly retryRootId?: string;
   readonly attempt?: number;
   readonly retryEligible?: boolean;
+  readonly retrySuperseded?: boolean;
   readonly typeTarget?: TypeActionTarget;
   readonly batchSize?: number;
   readonly batchChild?: boolean;
+  readonly batchSkipped?: boolean;
   data?: Value;
   task?: {
     state: TaskState;

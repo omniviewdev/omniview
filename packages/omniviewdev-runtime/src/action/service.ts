@@ -6,7 +6,7 @@ import type { DeleteBatchResult } from './hostTypes';
 const service = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service';
 
 export function invokeAction<T>(
-  method: 'List' | 'Get' | 'Run' | 'Attach' | 'Cancel',
+  method: 'List' | 'ListPinned' | 'Get' | 'Run' | 'Attach' | 'Cancel',
   ...args: unknown[]
 ): CancellablePromise<T> {
   return Call.ByName(`${service}.${method}`, ...args);
@@ -20,6 +20,7 @@ type RunResults = {
   bulk: { record: ActivityRecord };
   retry: { record: ActivityRecord };
   delete: { delete: DeleteBatchResult };
+  'delete-withdraw': { value: Value };
   command: { value: Value };
 };
 

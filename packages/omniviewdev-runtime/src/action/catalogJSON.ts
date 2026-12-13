@@ -31,6 +31,10 @@ export function decodeActionCatalog(encoded: string): ActionDescriptor[] | null 
   return decodeActionJSON(encoded);
 }
 
+export function decodePinnedActionCatalog(encoded: string): { descriptor: ActionDescriptor; digest: string }[] {
+  return decodeActionJSON(encoded);
+}
+
 export function decodeActionDescriptor(encoded: string): ActionDescriptor {
   return decodeActionJSON(encoded);
 }
