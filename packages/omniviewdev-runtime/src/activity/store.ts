@@ -61,20 +61,30 @@ function mergeSameRevisionView(current: ActivityRecord, view: ActivityRecord): A
     };
   }
 
-  if (view.batchSize !== undefined && view.task?.cancellation === 'unsupported' &&
-      current.task !== undefined && current.task.cancellation !== 'unsupported') {
-    const task: NonNullable<ActivityRecord['task']> = { ...current.task, cancellation: 'unsupported' };
-    delete task.cancelEffect;
-    next = { ...next, task };
-  }
   return next;
 }
+
+function withBatchCancellation(record: ActivityRecord, observed: ActivityRecord['task']): ActivityRecord {
+  if (record.batchSize === undefined || record.task === undefined || !isActiveTask(record)) return record;
+
+  const cancellation = observed?.cancellation ?? 'unsupported';
+  const cancelEffect = observed?.cancelEffect;
+  if (record.task.cancellation === cancellation && record.task.cancelEffect === cancelEffect) return record;
+
+  const task = { ...record.task, cancellation };
+  if (cancelEffect === undefined) delete task.cancelEffect;
+  else task.cancelEffect = cancelEffect;
+  return { ...record, task };
+}
+
+type RecordFrame = 'receipt' | 'change' | 'snapshot';
 
 /** One read model; presentation surfaces never own a second history. */
 export class ActivityStore {
   private records = new Map<string, ActivityRecord>();
   private tombstones = new Map<string, number>();
   private snapshotRevision = -1;
+  private snapshotRequest = 0;
   private listeners = new Set<() => void>();
   private diagnostics = new Map<string, DiagnosticAction[]>();
   private view: ActivityView = {
@@ -129,12 +139,12 @@ export class ActivityStore {
         // An equal-revision frame may still narrow an existing record's
         // projection, but cannot reinsert anything absent from the snapshot.
         if ((record.revision > this.snapshotRevision || this.records.get(record.id)?.revision === record.revision) &&
-            this.put(record, true)) changed = true;
+            this.put(record, 'change')) changed = true;
       }
     }
     if (changed) this.emit();
   };
-  private put(record: ActivityRecord, fromHost = false) {
+  private put(record: ActivityRecord, frame: RecordFrame) {
     if (record.revision <= (this.tombstones.get(record.id) ?? -1)) return false;
     const current = this.records.get(record.id);
     if (!current) {
@@ -142,25 +152,42 @@ export class ActivityStore {
       return true;
     }
     if (record.revision <= current.revision) {
-      const next = fromHost && record.revision === current.revision
-        ? mergeSameRevisionView(current, record)
-        : current.actor === undefined && record.actor !== undefined
-          ? { ...current, actor: record.actor }
-          : current;
+      let next = current;
+      if (frame !== 'receipt' && record.revision === current.revision) {
+        next = mergeSameRevisionView(current, record);
+        // A snapshot projects the current caller. Changes covered by that
+        // snapshot may still withdraw an alert proposal, but their scoped
+        // cancellation was already superseded by the snapshot.
+        if (frame === 'snapshot' ||
+            (record.revision > this.snapshotRevision && record.task?.cancellation === 'unsupported')) {
+          next = withBatchCancellation(next, record.task);
+        }
+      } else if (current.actor === undefined && record.actor !== undefined) {
+        next = { ...current, actor: record.actor };
+      }
       if (next === current) return false;
       this.records.set(record.id, next);
       return true;
     }
-    const next = fromHost ? record : fillHostFields(record, current);
+    const next = frame === 'receipt' ? fillHostFields(record, current) : record;
     this.records.set(record.id, next.actor === undefined && current.actor !== undefined
       ? { ...next, actor: current.actor }
       : next);
     return true;
   }
   applyRecord = (record: ActivityRecord) => {
-    if (record.revision > this.snapshotRevision && this.put(record)) this.emit();
+    if (record.revision > this.snapshotRevision && this.put(record, 'receipt')) this.emit();
   };
   applySnapshot = (snapshot: ActivitySnapshot) => {
+    this.snapshotRequest++;
+    this.reconcileSnapshot(snapshot, true);
+  };
+  /** Track where an asynchronous snapshot was requested, not when its reply arrived. */
+  captureSnapshot = () => {
+    const request = ++this.snapshotRequest;
+    return (snapshot: ActivitySnapshot) => this.reconcileSnapshot(snapshot, request === this.snapshotRequest);
+  };
+  private reconcileSnapshot(snapshot: ActivitySnapshot, refreshCaller: boolean) {
     if (snapshot.revision < this.snapshotRevision) return;
     const present = new Set(snapshot.records.map((record) => record.id));
     for (const [id, record] of this.records) {
@@ -170,10 +197,15 @@ export class ActivityStore {
         this.diagnostics.delete(id);
       }
     }
-    for (const record of snapshot.records) this.put(record, true);
+    for (const record of snapshot.records) {
+      // Even a late response can fill the durable hydration gap before
+      // Attach. Only the latest read may replace the caller's availability.
+      const projected = refreshCaller ? record : withBatchCancellation(record, this.records.get(record.id)?.task);
+      this.put(projected, 'snapshot');
+    }
     this.snapshotRevision = snapshot.revision;
     this.emit();
-  };
+  }
   setDiagnosticActions = (id: string, actions: DiagnosticAction[]) => {
     this.diagnostics.set(id, actions);
     this.emit();
@@ -204,6 +236,7 @@ export async function connectActivityStore(
   client: Pick<ActivityClient, 'subscribe' | 'listen' | 'attach' | 'unsubscribe'>,
   signal: AbortSignal,
 ) {
+  const applySubscription = store.captureSnapshot();
   const subscription = await client.subscribe();
   let stop: (() => void) | undefined;
   const dispose = () => {
@@ -217,10 +250,11 @@ export async function connectActivityStore(
   }
   signal.addEventListener('abort', dispose, { once: true });
   try {
-    store.applySnapshot(subscription.snapshot);
+    applySubscription(subscription.snapshot);
     stop = client.listen(subscription.id, store.applyChange);
+    const applyAttachment = store.captureSnapshot();
     const snapshot = await client.attach(subscription.id);
-    if (!signal.aborted) store.applySnapshot(snapshot);
+    if (!signal.aborted) applyAttachment(snapshot);
   } catch (error) {
     signal.removeEventListener('abort', dispose);
     dispose();

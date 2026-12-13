@@ -254,4 +254,3 @@ func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children [
 	}
 	return cloneRecord(staged[0].Record), result, nil
 }
-
