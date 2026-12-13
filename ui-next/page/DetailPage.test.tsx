@@ -1,7 +1,7 @@
-import { VisualSourceProvider, type TileVisual, type VisualSource } from '@omniviewdev/kit';
+import { MenuHost, VisualSourceProvider, type TileVisual, type VisualSource } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DetailPageDefinition, DetailSource, DetailState, DetailView } from './detailDefinition';
 import { DetailPage } from './DetailPage';
 import { FELT_MS, REFRESH_LIMIT_MS } from './useRefreshFeedback';
@@ -38,6 +38,15 @@ const page = (given: DetailSource) => <DetailPage definition={definition} params
 
 const REPORT = 'Couldn\'t refresh lathe-4: The read timed out.';
 
+const popoverRule = document.createElement('style');
+beforeAll(() => {
+  // jsdom does not apply the browser's :popover-open display rule.
+  popoverRule.textContent = '[popover][data-test-popover-open] { display: block !important; }';
+  document.head.append(popoverRule);
+});
+afterAll(() => {
+  popoverRule.remove();
+});
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -70,6 +79,39 @@ it('uses the object\'s visual only while showing its authorized view', () => {
   expect(tile).toHaveAttribute('data-ov-tone', 'neutral');
   expect(screen.queryByText('Assembly')).toBeNull();
   expect(screen.getByText('Access to lathe-4 is denied')).toBeInTheDocument();
+});
+
+it('retires the old resource menu without replacing the detail operation', () => {
+  const old = vi.fn();
+  const current = vi.fn();
+  const shown: DetailView = { ...view, operation: { title: 'Copying item', state: 'running', text: 'Copy in progress' } };
+  const drawn = (revision: string, onSelect: () => void) => (
+    <MenuHost>
+      <DetailPage
+        definition={definition}
+        params={params}
+        source={source({ kind: 'ready' }, shown)}
+        guardedCommands={{ menu: [{ id: 'inspect', label: 'Inspect item', onSelect }] }}
+        menuRevision={revision}
+        operationFallback={{ title: 'Delete resource', state: 'running', text: 'Deletion requested' }}
+      />
+    </MenuHost>
+  );
+  const { rerender } = render(drawn('before', old));
+  expect(screen.getByText('Copy in progress')).toBeInTheDocument();
+  expect(screen.queryByText('Deletion requested')).toBeNull();
+  const trigger = screen.getByRole('button', { name: 'More actions for lathe-4' });
+  fireEvent.click(trigger);
+  expect(screen.getByRole('menuitem', { name: 'Inspect item' })).toBeInTheDocument();
+
+  rerender(drawn('after', current));
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(trigger).toHaveFocus();
+  expect(screen.getByText('Copy in progress')).toBeInTheDocument();
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Inspect item' }));
+  expect(current).toHaveBeenCalledOnce();
+  expect(old).not.toHaveBeenCalled();
 });
 
 describe('the frame (one scroll region)', () => {

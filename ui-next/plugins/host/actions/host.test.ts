@@ -154,6 +154,30 @@ it('does not restore a captured type action after the same target is withdrawn a
   expect(requests).toHaveLength(4);
 });
 
+it('retires a header snapshot when its catalog changes, even if the command label stays the same', async () => {
+  const { actions, open, requests } = windowHost();
+  const place = open('north');
+  const slot = {};
+  const type = { pluginID: owner.id, route: { connection: 'north' }, typeTarget: widget };
+  actions.publish(slot, place, { type, current: () => true });
+  requests[3].resolve([descriptor('Type', 'type')]);
+  await nextTurn();
+  const header = actions.binding(slot, 'type');
+  const current = header?.capture();
+  expect(current?.()).toBe(true);
+
+  requests[2].resolve([descriptor('South', 'connection')]);
+  await nextTurn();
+  expect(actions.binding(slot, 'type')?.revision).toBe(header?.revision);
+  expect(current?.()).toBe(true);
+
+  actions.store.invalidate(owner.id, 'north');
+  requests.at(-1)?.resolve([{ ...descriptor('Type', 'type'), effect: 'read' }]);
+  await nextTurn();
+  expect(actions.binding(slot, 'type')?.revision).not.toBe(header?.revision);
+  expect(current?.()).toBe(false);
+});
+
 it('retires a changed load or connection before late replies can restore its actions', async () => {
   const { actions, open, requests, ids, plugins, connections } = windowHost();
   open('north');

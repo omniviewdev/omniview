@@ -8,15 +8,25 @@ import { connection, connectionStore, pluginSource } from '../homeTesting';
 import { createActionHost } from './host';
 import { useDetailActionPage, useListActionPage } from './pages';
 
-const readiness = vi.hoisted(() => ({ generation: undefined as number | undefined }));
+const readiness = vi.hoisted(() => ({
+  generation: undefined as number | undefined,
+  watch: vi.fn<(plugin: string, route: { connection: string }, invalidated: () => void) => () => void>(),
+}));
 vi.mock('../../../../packages/omniviewdev-runtime/src/connection/connectionReadiness', async (original) => ({
   ...await original<Record<string, unknown>>(),
   getConnectionReadinessGeneration: () => readiness.generation,
+  isConnectionReadinessCurrent: (_plugin: string, _connection: string, expected: number | undefined) =>
+    expected !== undefined && expected === readiness.generation,
+}));
+vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
+  ...await original<Record<string, unknown>>(),
+  watchHostActionReadiness: readiness.watch,
 }));
 
 afterEach(() => {
   cleanup();
   readiness.generation = undefined;
+  readiness.watch.mockReset();
 });
 
 const owner = { id: 'acme', name: 'Acme', phase: 'ready', contribution: acme() } as const;
@@ -123,9 +133,12 @@ it('does not start discovery on a mixed-list row press', async () => {
   }
 });
 
-it('adopts first readiness on live detail, then rejects generation changes and refreshes', async () => {
+it('retains first readiness on live detail until the publication retires', async () => {
   const { actions, options, stop } = windowHost();
-  const shown = record('1');
+  const releaseFirst = vi.fn();
+  const releaseNext = vi.fn();
+  readiness.watch.mockReturnValueOnce(releaseFirst).mockReturnValueOnce(releaseNext);
+  let shown = record('1');
   const resolve = vi.fn(() => shown);
   const detail: DetailPageViewV1 = {
     source: { state: { kind: 'ready' }, view: { tabs: {} }, refreshing: false, refresh: async () => undefined },
@@ -141,14 +154,45 @@ it('adopts first readiness on live detail, then rejects generation changes and r
     });
     const [item] = actions.active();
     expect(item?.ref.action).toBe('restart');
+    expect(readiness.watch).not.toHaveBeenCalled();
     readiness.generation = 1;
     expect(actions.current(item)).toBe(true);
+    expect(readiness.watch).toHaveBeenCalledExactlyOnceWith(owner.id, { connection: connectionID }, expect.any(Function));
+    expect(releaseFirst).not.toHaveBeenCalled();
     readiness.generation = 2;
     expect(actions.current(item)).toBe(false);
     act(() => {
-      rerender({ refreshing: true }); 
+      readiness.watch.mock.calls[0][2]();
+    });
+    expect(releaseFirst).toHaveBeenCalledExactlyOnceWith();
+    expect(actions.active()).toEqual([]);
+    expect(readiness.watch).toHaveBeenCalledTimes(1);
+    act(() => {
+      rerender({ refreshing: true });
+    });
+    expect(releaseFirst).toHaveBeenCalledExactlyOnceWith();
+
+    await act(async () => {
+      rerender({ refreshing: false });
     });
     expect(actions.active()).toEqual([]);
+    expect(readiness.watch).toHaveBeenCalledTimes(1);
+
+    shown = record('2');
+    await act(async () => {
+      rerender({ refreshing: false });
+    });
+    const [fresh] = actions.active();
+    expect(fresh?.ref.action).toBe('restart');
+    expect(actions.current(fresh)).toBe(true);
+    expect(actions.current(item)).toBe(false);
+    expect(readiness.watch).toHaveBeenCalledTimes(2);
+    expect(releaseNext).not.toHaveBeenCalled();
+    act(() => {
+      rerender({ refreshing: true });
+    });
+    expect(releaseFirst).toHaveBeenCalledExactlyOnceWith();
+    expect(releaseNext).toHaveBeenCalledExactlyOnceWith();
   } finally {
     stop();
   }

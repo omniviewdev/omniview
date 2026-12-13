@@ -1,0 +1,109 @@
+import type { PageHeaderCommands } from '@omniviewdev/kit';
+import { useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { useActionHost } from './context';
+import type { ActionHost } from './host';
+import { projectHeader } from './project/header';
+import { triggerAction } from './run';
+import type { ActionStore } from './store';
+import type { ActionItemV1, ActionTargetV1 } from './types';
+
+type Capture = () => (() => boolean) | undefined;
+const idle = () => () => undefined;
+const EMPTY: readonly ActionItemV1[] = [];
+const noActions = () => EMPTY;
+
+function catalogReader(store: ActionStore, target: ActionTargetV1) {
+  let revision: number | undefined;
+  let items = EMPTY;
+  return () => {
+    const next = store.snapshot();
+    if (revision !== next) {
+      revision = next;
+      items = store.items(target);
+    }
+
+    return items;
+  };
+}
+
+function createHeaderAuthority() {
+  let committed: { host: ActionHost; target: ActionTargetV1 } | undefined;
+  // The window runner has at most one invocation.
+  let observer: (() => void) | undefined;
+
+  return {
+    bind(host: ActionHost | undefined, target: ActionTargetV1 | undefined) {
+      committed = host === undefined || target === undefined ? undefined : { host, target };
+      return () => {
+        committed = undefined;
+        observer?.();
+      };
+    },
+    changed() {
+      // Filter/readiness evidence can change without replacing the action target.
+      observer?.();
+    },
+    select(host: ActionHost, target: ActionTargetV1, item: ActionItemV1, capture: Capture) {
+      const binding = committed;
+      if (binding?.target !== target || binding.host !== host || !host.store.current(item)) {
+        return;
+      }
+
+      const stillHere = capture();
+      if (!stillHere?.()) {
+        return;
+      }
+
+      triggerAction(host.runner, item, {
+        current: () => committed === binding && stillHere(),
+        watch: (changed) => {
+          observer = changed;
+          const unsubscribe = host.subscribe(changed);
+          return () => {
+            unsubscribe();
+            observer = undefined;
+          };
+        },
+      });
+    },
+  };
+}
+
+/** Read the page's retained catalog. The page owns the target's publication and authority. */
+export function useActionHeader(
+  own: PageHeaderCommands | undefined,
+  scope: 'type' | 'instance',
+  target: ActionTargetV1 | undefined,
+  capture: Capture,
+): PageHeaderCommands | undefined {
+  const host = useActionHost();
+  const store = target === undefined ? undefined : host?.store;
+  const getSnapshot = useMemo(() => store === undefined || target === undefined ? noActions : catalogReader(store, target), [store, target]);
+  const items = useSyncExternalStore(store?.subscribe ?? idle, getSnapshot);
+  const [authority] = useState(createHeaderAuthority);
+  useLayoutEffect(() => authority.bind(host, target), [authority, host, target]);
+  useLayoutEffect(() => {
+    authority.changed();
+  });
+
+  return useMemo(() => {
+    if (host === undefined || target === undefined) {
+      return own;
+    }
+
+    return projectHeader(own, items, scope, (item) => {
+      authority.select(host, target, item, capture);
+    });
+  }, [authority, capture, host, items, own, scope, target]);
+}
+
+/** Compose below the list's filter gate without replacing its existing menu owner. */
+export function ListActionHeader({ own, target, capture, children }: {
+  readonly own: PageHeaderCommands | undefined;
+  readonly target: ActionTargetV1 | undefined;
+  readonly capture: Capture;
+  readonly children: (commands: PageHeaderCommands | undefined) => ReactElement;
+}) {
+  const commands = useActionHeader(own, 'type', target, capture);
+  return children(commands);
+}

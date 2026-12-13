@@ -56,6 +56,8 @@ export type DetailPageProps = {
   /** Host-only, as `renderStrip` is: what the header's overflow menu is extended with when it opens, after the owner's own items. */
   readonly extendMenu?: PageHeaderProps['extendMenu'];
   readonly guardedCommands?: Omit<PageHeaderCommands, 'utility'> | undefined;
+  /** Retires open command menus when the host withdraws or replaces the displayed action target. */
+  readonly menuRevision?: PageHeaderProps['menuRevision'];
   /** Host-only return action after a confirmed deletion is observed. */
   readonly notFoundAction?: FormAction | undefined;
   /** Host progress follows the plugin's native operation and the detail's own read feedback. */
@@ -197,7 +199,7 @@ function Body({ body, name, afterMainSections, notFoundAction }: { readonly body
  * the identity line is always present (a progress word while the object is on its way, the kind when the plugin gives no fact), and the Refresh command is the page's. The user's own
  * Refresh is felt in the header's slot, as the list's is.
  */
-export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, notFoundAction, operationFallback }: DetailPageProps) {
+export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, menuRevision, notFoundAction, operationFallback }: DetailPageProps) {
   const [chosen, setChosen] = useState(() => keptDetailTab(memory?.read()));
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const id = useId();
@@ -259,6 +261,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
         state={model.loading && loadingWord ? LOADING_STATE : model.state}
         facts={model.facts}
         commands={commands}
+        menuRevision={menuRevision}
         extendMenu={extendMenu}
         operation={model.operation ?? feedback.operation ?? reported ?? operationFallback ?? null}
       />
