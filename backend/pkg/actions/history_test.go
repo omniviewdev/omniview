@@ -252,7 +252,7 @@ func TestRunHistoryRetryLinksFirstAttemptWithoutReplay(t *testing.T) {
 	for _, replicas := range []string{"2", "3"} {
 		request.Input.Map["replicas"] = resourcev2.Value{Kind: "int64", Int: replicas}
 		retry, retryErr := hub.RetryAction(ctx, pipelineGuardPlugin, RetryRequest{Request: request, RetryOf: previous.RunID})
-		requirePipelineCode(t, retryErr, "FORBIDDEN")
+		requirePipelineCode(t, retryErr, "DECLINED")
 		start := receiveConsentTest(t, history.starts)
 		require.Equal(t, retry.ID, start.RunID)
 		require.NotEqual(t, previous.RunID, start.RunID)

@@ -12,6 +12,7 @@ const cases = [
   ['CONNECTION_ERROR', 'omniview:connection/failed', 503],
   ['CERTIFICATE_ERROR', 'omniview:connection/failed', 502],
   ['CANCELLED', 'omniview:cancelled', 499],
+  ['DECLINED', 'omniview:action/declined', 499],
 ] as const;
 
 it.each(cases)('preserves %s meaning across SDK fallback decoding', (code, type, status) => {
@@ -51,4 +52,11 @@ it.each(['__proto__', 'constructor', 'toString'])('does not accept inherited %s 
   const error = parseAppError({ code, title: 'secret-title', message: 'secret-detail' });
   expect(error.code).toBe('INTERNAL');
   expect(JSON.stringify(error)).not.toContain('secret');
+});
+
+it('shows the host\'s own words for a decline, whatever a provider says under the code', () => {
+  const error = parseAppError({ code: 'DECLINED', title: 'secret-title', message: 'secret-body', suggestions: ['secret'] });
+  expect(error).toMatchObject({ type: 'omniview:action/declined', code: 'DECLINED', title: 'Declined', detail: 'The request was not approved.' });
+  expect(JSON.stringify(error)).not.toContain('secret');
+  expect(isCancelledError({ code: 'DECLINED', title: 'Declined', message: 'The request was not approved.' })).toBe(false);
 });

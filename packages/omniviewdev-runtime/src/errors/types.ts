@@ -77,6 +77,9 @@ export const ErrorTypes = {
   // Credential
   CREDENTIAL_STORE_UNAVAILABLE: 'omniview:credential/store-unavailable',
 
+  // Action
+  ACTION_DECLINED: 'omniview:action/declined',
+
   // General
   CANCELLED: 'omniview:cancelled',
   INTERNAL: 'omniview:internal',

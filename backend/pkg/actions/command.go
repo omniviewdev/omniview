@@ -133,7 +133,7 @@ func (h *Hub) confirmAdmittedCommand(
 	}
 	if err = h.askHumanConsent(pending.ctx, confirmation); err != nil {
 		var refusal *resourcev2.ResourceOperationError
-		if errors.As(err, &refusal) && refusal.Code == actionForbiddenCode {
+		if errors.As(err, &refusal) && refusal.Code == actionDeclinedCode {
 			return false, nil
 		}
 		return false, err

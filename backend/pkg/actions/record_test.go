@@ -276,7 +276,7 @@ func TestRetryReconfirmsFreshInputAndRejectsChangedTypeReplay(t *testing.T) {
 	fresh.String = "fresh retry argument"
 	request.Input.Map["name"] = fresh
 	retry, err := hub.RetryAction(ctx, pipelineGuardPlugin, RetryRequest{Request: request, RetryOf: root.ID})
-	requirePipelineCode(t, err, "FORBIDDEN")
+	requirePipelineCode(t, err, "DECLINED")
 	require.NotEmpty(t, retry.ID)
 	require.NotEqual(t, root.ID, retry.ID)
 	require.Empty(t, retry.ParentID)

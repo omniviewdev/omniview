@@ -247,7 +247,7 @@ func TestWailsDeleteOriginCannotBypassNativeDenial(t *testing.T) {
 		receiveConsentTest(t, f.prompt)
 		require.Empty(t, f.current(f.caller, t, wailsTestDeletePlugin, token, wailsTestForgedEcho))
 		f.decision <- false
-		requireWailsDeleteOriginRefused(t, receiveConsentTest(t, done), "FORBIDDEN")
+		requireWailsDeleteOriginRefused(t, receiveConsentTest(t, done), "DECLINED")
 		require.Empty(t, f.current(f.caller, t, wailsTestDeletePlugin, token, ""))
 		require.Zero(t, f.rechecks.Load())
 		require.Zero(t, f.dispatched.Load())

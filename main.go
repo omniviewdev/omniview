@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -72,6 +73,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	"github.com/omniviewdev/omniview/internal/uiinspection"
 	"github.com/omniviewdev/omniview/internal/version"
+	"github.com/omniviewdev/omniview/internal/wailslog"
 	"github.com/omniviewdev/omniview/internal/windowmaterial"
 	"github.com/omniviewdev/omniview/internal/wkperf"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -360,6 +362,9 @@ func main() {
 		Mac:    macApplicationOptions(),
 		Linux:  application.LinuxOptions{ProgramName: appName},
 	}
+	// Wails logs every error a bound method returns at Error level. A declined confirmation and a cancelled call are the person's
+	// answers, so they are logged below it; everything else goes to Wails' own logger as before.
+	options.Logger = slog.New(wailslog.New(application.DefaultLogger(options.LogLevel).Handler()))
 	// The outer wrapper sees embedded assets and the internal Vite proxy alike.
 	options.Assets.Middleware = func(next http.Handler) http.Handler {
 		defaultAssets = next
@@ -677,7 +682,7 @@ func main() {
 	resourceController := resource.NewController(log, settingsProvider, stateDir.PluginStore, resourceBoundary)
 	actionTraceFilter := telemetrySvc.TraceExportFilter()
 	resourceController.SetTraceStageFilter(actionTraceFilter)
-	broker := actions.NewBroker(consent.NewPresenter())
+	broker := actions.NewBroker(consent.NewPresenter(app))
 	resourceController.SetBroker(broker)
 	resourceController.SetDerived(visualEngine)
 	windowLog := invocation.WithLogger(log.Named("window-realm"))

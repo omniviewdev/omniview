@@ -5,7 +5,7 @@ import { LIMITS, type ErrorContext, type HostError, type NoticeInput } from './t
 // The host's error as a notice (docs/ui-next/status/E0-1.md; decision R13: one parser and one describer, and the parser is the runtime's `parseAppError`, which this takes the answer of). The
 // title is the class's, a short phrase the host owns ("Not found", "Timed out"); the detail is the sentence: the plugin's own when it wrote one (E0-1, B-02), else the host's class sentence.
 // The classes whose text the host words itself (FORBIDDEN and UNAUTHORIZED, and INTERNAL and PROVIDER_ERROR, which the host's rule C02 treats the same: no arbitrary remote text in chrome,
-// K14) keep it, whatever a caller or a plugin would put in its place. A cancellation is never a notice. What is not the host's complete envelope is a generic failure that shows none of what
+// K14) keep it, whatever a caller or a plugin would put in its place. A cancellation, or a decline in the confirmation window, is never a notice. What is not the host's complete envelope is a generic failure that shows none of what
 // it said: raw text is never chrome. `recovery`, `actions` and `instance` are not read: P5 deletes them at the flip, and they name the old shell's router.
 
 const GENERIC_TITLE = 'Operation failed';
@@ -22,6 +22,7 @@ const CODE_OF_TYPE: Readonly<Record<string, string>> = Object.freeze({
   'omniview:resource/provider-error': 'PROVIDER_ERROR',
   'omniview:resource/partial': 'PARTIAL_RESULT',
   'omniview:cancelled': 'CANCELLED',
+  'omniview:action/declined': 'DECLINED',
 });
 
 const text = (value: unknown, limit: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= limit;
@@ -69,7 +70,8 @@ export function noticeFromHostError(error: unknown, context: ErrorContext = {}):
   }
 
   const code = envelope.code ?? CODE_OF_TYPE[envelope.type] ?? '';
-  if (code === 'CANCELLED' || envelope.type === 'omniview:cancelled') {
+  // A decline in the confirmation window is the person's answer, as a cancellation is: nothing to report.
+  if (code === 'CANCELLED' || code === 'DECLINED' || envelope.type === 'omniview:cancelled' || envelope.type === 'omniview:action/declined') {
     return undefined;
   }
 

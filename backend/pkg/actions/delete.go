@@ -323,7 +323,7 @@ func recordDeleteChild(child Recording, outcome DeleteBatchOutcome, snapshot Act
 		skipBatchRecording(child, presentation)
 		return
 	}
-	if problem.NotDispatched && problem.Code == actionForbiddenCode {
+	if problem.NotDispatched && deniedBeforeDispatch(problem.Code) {
 		denyRecording(child, &presentation)
 		return
 	}

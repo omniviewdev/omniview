@@ -59,6 +59,11 @@ const CodeCredentialAudienceMismatch = "CREDENTIAL_AUDIENCE_MISMATCH" //nolint:g
 // Credentials page says which it is, for the credential.
 const CodeCredentialUnusable = "CREDENTIAL_UNUSABLE" //nolint:gosec // G101: the name of an error class, not a credential.
 
+// CodeDeclined is the class of an action, batch or deletion that the person did not approve in the host's confirmation window. It is
+// the person's answer, not a failure, and it is not a permission failure: FORBIDDEN stays the class of a refusal that the person did
+// not make. Only the host raises it; the words of the class are the host's own.
+const CodeDeclined = "DECLINED"
+
 type resourceClass struct {
 	uri      string
 	status   int
@@ -82,6 +87,8 @@ func classifyResource(code string) (string, resourceClass) {
 		c = resourceClass{TypeNotImplemented, 501, "refreshContract", "Unsupported operation", "This operation is not supported."}
 	case "FORBIDDEN":
 		c = resourceClass{TypeResourceForbidden, 403, "none", "Access denied", "The operation is not permitted."}
+	case CodeDeclined:
+		c = resourceClass{TypeActionDeclined, statusClientClosedRequest, "none", "Declined", "The request was not approved."}
 	case "UNAUTHORIZED":
 		c = resourceClass{TypeResourceUnauthorized, 401, "none", "Authentication required", "The provider requires authentication."}
 	case "NOT_FOUND":
@@ -166,6 +173,8 @@ func codeFromType(e *AppError) string {
 		return "UNAUTHORIZED"
 	case TypeCancelled:
 		return "CANCELLED"
+	case TypeActionDeclined:
+		return CodeDeclined
 	case TypeValidation:
 		return "INVALID_REQUEST"
 	case TypeNotImplemented:
@@ -201,7 +210,7 @@ func codeFromType(e *AppError) string {
 // The class decides the title and the sentence the user reads. For a class that may
 // show provider text the provider's own sentence replaces the class's, after
 // PublicText has cleaned it, and the class's stays when there is none or it is
-// refused. FORBIDDEN, UNAUTHORIZED, INTERNAL, PROVIDER_ERROR, CANCELLED, CREDENTIAL_STORE_UNREADABLE, CREDENTIAL_RECORD_DAMAGED,
+// refused. FORBIDDEN, UNAUTHORIZED, INTERNAL, PROVIDER_ERROR, CANCELLED, DECLINED, CREDENTIAL_STORE_UNREADABLE, CREDENTIAL_RECORD_DAMAGED,
 // CREDENTIAL_REMOVAL_LIST_UNUSABLE, CREDENTIAL_ISSUER_UNAVAILABLE, CREDENTIAL_UNUSABLE, CREDENTIAL_TARGET_MISMATCH and
 // CREDENTIAL_AUDIENCE_MISMATCH always use the class's text.
 func ForResource(err error, requestID string) *AppError {
@@ -306,7 +315,7 @@ func providerSentence(roe *resource.ResourceOperationError) string {
 // whatever a provider says.
 func classTextOnly(code string) bool {
 	switch code {
-	case "FORBIDDEN", "UNAUTHORIZED", "INTERNAL", "PROVIDER_ERROR", "CANCELLED", CodeCredentialStoreUnreadable, CodeCredentialRecordDamaged,
+	case "FORBIDDEN", "UNAUTHORIZED", "INTERNAL", "PROVIDER_ERROR", "CANCELLED", CodeDeclined, CodeCredentialStoreUnreadable, CodeCredentialRecordDamaged,
 		CodeCredentialRemovalListUnusable, CodeCredentialIssuerUnavailable, CodeCredentialUnusable, CodeCredentialTargetMismatch, CodeCredentialAudienceMismatch:
 		return true
 	}

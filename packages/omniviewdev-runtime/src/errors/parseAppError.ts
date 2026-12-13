@@ -20,6 +20,7 @@ const resourceCodes: Record<string, readonly [string, number, AppError['recovery
   CONFLICT: [ErrorTypes.RESOURCE_CONFLICT, 409, 'refreshContract'],
   ALREADY_EXISTS: [ErrorTypes.RESOURCE_CONFLICT, 409, 'refreshContract'],
   CANCELLED: [ErrorTypes.CANCELLED, 499, 'none'],
+  DECLINED: [ErrorTypes.ACTION_DECLINED, 499, 'none'],
   TIMEOUT: [ErrorTypes.RESOURCE_TIMEOUT, 408, 'none'],
   UNAVAILABLE: [ErrorTypes.CONNECTION_FAILED, 503, 'reconnect'],
   CONNECTION_ERROR: [ErrorTypes.CONNECTION_FAILED, 503, 'reconnect'],
@@ -67,6 +68,11 @@ const hostCredentialWords: Record<string, { readonly title: string; readonly det
     detail:
       "A credential for this connection can't be used now, so the connection was not started. The Credentials page says why and what to do about it.",
   },
+};
+
+/** The words of the classes that the host alone raises, outside the credential store: the person's answer in the confirmation window. */
+const hostClassWords: Record<string, { readonly title: string; readonly detail: string }> = {
+  DECLINED: { title: 'Declined', detail: 'The request was not approved.' },
 };
 
 /** The tokens a terminal's SHELL_UNAVAILABLE problem uses (backend/pkg/terminal, internal/shellenv); any other token is 'other'. */
@@ -202,7 +208,9 @@ function decode(error: unknown, depth: number): AppError | undefined {
     const [type, status, recovery] = resourceCodes[code]!;
     const hostWords = Object.prototype.hasOwnProperty.call(hostCredentialWords, code)
       ? hostCredentialWords[code]
-      : undefined;
+      : Object.prototype.hasOwnProperty.call(hostClassWords, code)
+        ? hostClassWords[code]
+        : undefined;
     const safe =
       code === 'FORBIDDEN' ||
       code === 'UNAUTHORIZED' ||
