@@ -241,6 +241,10 @@ describe('renders', () => {
 
     table.settle();
     const row = rows[60];
+    if (row === undefined) {
+      throw new Error('Missing fixture row 60 in the scrolled window');
+    }
+
     act(() => {
       table.view.getByRole('checkbox', { name: `Select ${row.name}` }).focus();
     });
