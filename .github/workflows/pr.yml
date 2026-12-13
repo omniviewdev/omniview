@@ -339,7 +339,7 @@ jobs:
   action-performance:
     name: Action performance budgets
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     defaults:
@@ -500,29 +500,35 @@ jobs:
             (cd "$root" && sha256sum -c "$ACTION_RESULTS/$variant/snapshot.sha256")
           done
 
-      - name: Sample the baseline and candidate on the same runner
+      - name: Sample paired Go benchmarks on the same runner
         working-directory: action-sources/candidate/host
         run: |
-          status=0
+          baseline="$GITHUB_WORKSPACE/action-sources/baseline"
+          candidate="$GITHUB_WORKSPACE/action-sources/candidate"
+          bash scripts/ci/action-benchmarks.sh --paired \
+            "$baseline/host" "$baseline/sdk" "$baseline/kubernetes" \
+            "$candidate/host" "$candidate/sdk" "$candidate/kubernetes" "$ACTION_RESULTS" \
+            2>&1 | tee "$ACTION_RESULTS/runner.log"
+
+      - name: Verify the sampled source snapshots
+        run: |
+          if command -v sha256sum >/dev/null; then
+            checksum=(sha256sum)
+          else
+            checksum=(shasum -a 256)
+          fi
           for variant in baseline candidate; do
-            root="$GITHUB_WORKSPACE/action-sources/$variant"
-            out="$ACTION_RESULTS/$variant"
-            if ! bash scripts/ci/action-benchmarks.sh "$root/host" "$root/sdk" "$root/kubernetes" "$out" \
-                2>&1 | tee "$out/runner.log"; then
-              status=1
-            fi
+            (cd "$GITHUB_WORKSPACE/action-sources/$variant" && "${checksum[@]}" -c "$ACTION_RESULTS/$variant/snapshot.sha256")
           done
-          exit "$status"
 
       - name: Apply the action benchmark budgets
         working-directory: action-sources/candidate/host
         run: |
-          for variant in baseline candidate; do
-            (cd "$GITHUB_WORKSPACE/action-sources/$variant" && sha256sum -c "$ACTION_RESULTS/$variant/snapshot.sha256")
-          done
-          node scripts/ci/action-budgets.mjs "$ACTION_RESULTS/baseline/benchmarks.txt" \
-            "$ACTION_RESULTS/candidate/benchmarks.txt" "$ACTION_RESULTS/candidate/required-benchmarks.txt" \
-            2>&1 | tee "$ACTION_RESULTS/comparison.txt"
+          {
+            printf '%s\n\n' 'Packages marked as measured once in candidate/manifest.txt share samples; those rows are not independent comparisons.'
+            node scripts/ci/action-budgets.mjs "$ACTION_RESULTS/baseline/benchmarks.txt" \
+              "$ACTION_RESULTS/candidate/benchmarks.txt" "$ACTION_RESULTS/candidate/required-benchmarks.txt"
+          } 2>&1 | tee "$ACTION_RESULTS/comparison.txt"
 
       - name: Measure the warm menus, visible progress and palette
         id: ui-timing

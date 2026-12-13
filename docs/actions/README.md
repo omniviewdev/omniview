@@ -69,6 +69,8 @@ Pull request unit tests guard RPC, render, and persistence counts. **Nightly val
 gh workflow run pr.yml --ref <branch> -f action_benchmarks_only=true
 ```
 
-Download the run's `action-performance` artifact for both sets of raw Go samples, the source and fixture manifests, the comparison, and the UI timings. The job rebuilds the reviewed baseline and the candidate on the same Ubuntu runner; it does not compare with timings from a past run.
+Download the `action-performance` artifact for the raw Go samples, source and fixture manifests, comparison, and UI timings. The job builds both snapshots on the same Ubuntu runner and never reuses timings from past runs.
+
+A package gets five fresh measurements for each snapshot when its compiled benchmark executable or benchmark inputs differ. If the executables are byte-for-byte identical and the arguments and fixture inputs match, the job measures the package once and uses that same set in both reports. `candidate/manifest.txt` identifies those shared measurements and records the executable digest; they are not independent samples. The absolute catalog and RBAC latency probes still run on both snapshots.
 
 Refresh the baseline only after reviewing a known-good run. Update `BASELINE_HOST_SHA`, `BASELINE_KUBERNETES_SHA`, and `BASELINE_SDK_VERSION` together in [the nightly workflow](../../.github/workflows/pr.yml) to the full commits and SDK release recorded for that run. Rerun the action gate against the new baseline before merging the pin changes.

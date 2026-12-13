@@ -6,7 +6,8 @@
 // rule it names taken out (docs/ui-next/status/N24-D1.md).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -424,6 +425,35 @@ test('N34: a pull request runs PR Checks and nothing of the nightly workflow, in
   assert.equal(Object.hasOwn(workflow['pr.yml'].jobs, 'build-artifacts-windows'), false);
   assert.equal(Object.keys(workflow['pr-checks.yml'].jobs).length, 8, 'the most a pull request runs: the classifier, the guard, Go (build and tests, lint), the corpus, the UI (build, tests) and the gate');
   assert.equal(workflow['pr.yml'].concurrency['cancel-in-progress'], false);
+});
+
+test('the nightly comparison rejects input drift in either sampled snapshot', () => {
+  const step = stepsOf('pr.yml', 'action-performance').find(({ name }) => name === 'Verify the sampled source snapshots');
+  const directory = mkdtempSync(path.join(tmpdir(), 'action-snapshots-'));
+  roots.push(directory);
+  const results = path.join(directory, 'evidence');
+  const files = [];
+  for (const [variant, input] of [['baseline', 'host/pnpm-lock.yaml'], ['candidate', 'sdk/go.sum']]) {
+    const file = path.join(directory, 'action-sources', variant, input);
+    const content = `locked ${variant} dependencies\n`;
+    const hash = createHash('sha256').update(content).digest('hex');
+    mkdirSync(path.dirname(file), { recursive: true });
+    mkdirSync(path.join(results, variant), { recursive: true });
+    writeFileSync(file, content);
+    writeFileSync(path.join(results, variant, 'snapshot.sha256'), `${hash}  ${input}\n`);
+    files.push({ file, input, content });
+  }
+
+  const verify = () => runStep(step, { GITHUB_WORKSPACE: directory, ACTION_RESULTS: results });
+  const intact = verify();
+  assert.equal(intact.status, 0, intact.output);
+  for (const { file, input, content } of files) {
+    writeFileSync(file, `${content}added during hydration or sampling\n`);
+    const drift = verify();
+    assert.ok(drift.status > 0, drift.output);
+    assert.ok(drift.output.includes(`${input}: FAILED`), drift.output);
+    writeFileSync(file, content);
+  }
 });
 
 test('nightly UI timings fail closed when a passing Vitest run omitted a probe or left it incomplete', () => {
