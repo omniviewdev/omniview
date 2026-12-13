@@ -1,12 +1,16 @@
 import { isIconName, type PageHeaderCommands, type PageHeaderMenuItem } from '@omniviewdev/kit';
 import type { ActionItemV1 } from '../types';
 
+const notPending = () => false;
+const PENDING_REASON = 'In progress';
+
 /** Merge catalog commands without taking over the owner's command slots or the page's Refresh. */
 export function projectHeader(
   own: PageHeaderCommands | undefined,
   items: readonly ActionItemV1[],
   scope: 'type' | 'instance',
   select: (item: ActionItemV1) => void,
+  pending: (item: ActionItemV1) => boolean = notPending,
 ): PageHeaderCommands | undefined {
   if (items.length === 0) {
     return own;
@@ -40,6 +44,7 @@ export function projectHeader(
     }
 
     reserved.add(id);
+    const waiting = pending(item);
     const command = { id, label, icon: isIconName(icon) ? icon : undefined, onSelect: () => {
       select(item);
     } };
@@ -54,13 +59,14 @@ export function projectHeader(
         fallbackMenuIndex = menu?.length ?? own?.menu?.length ?? 0;
       }
 
-      primary = { ...command, disabledReason };
+      // The button keeps its face and label; the kit marks it aria-busy and the host ignores presses until the run settles.
+      primary = { ...command, disabledReason, busy: waiting };
       continue;
     }
 
     menu ??= [...(own?.menu ?? [])];
     // Kit groups destructive entries last, including the owner's, behind its separator.
-    menu.push({ ...command, disabled: disabledReason, destructive: effect === 'destructive' });
+    menu.push({ ...command, disabled: disabledReason ?? (waiting ? PENDING_REASON : undefined), destructive: effect === 'destructive' });
   }
 
   if (primary === own?.primary && menu === undefined) {

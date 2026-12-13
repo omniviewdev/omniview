@@ -5,12 +5,14 @@ package consent
 import (
 	"embed"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 )
 
 // NewPresenter refuses builds without the private native surface. This includes
 // the optional Wails mcp tag, which starts a renderer-debugging HTTP server.
-func NewPresenter() actions.Presenter { return nil }
+func NewPresenter(*application.App) actions.Presenter { return nil }
 
 // RunChild intercepts and refuses child launches without starting the host.
 func RunChild(args []string, _ embed.FS) (bool, int) {

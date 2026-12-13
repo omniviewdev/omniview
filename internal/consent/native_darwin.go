@@ -8,6 +8,7 @@ package consent
 #include <stdbool.h>
 #include <stdlib.h>
 bool omniviewIsolateConsentWebView(const char *document);
+void omniviewHideConsentFromDock(void);
 */
 import "C"
 
@@ -31,8 +32,14 @@ func nativeOptions(_ string) (dialogPlatformOptions, bool) {
 		var options dialogPlatformOptions
 		return options, false
 	}
+	// A warm child waits hidden for its prompt, as long as the host runs. It
+	// must not take a Dock icon, a menu bar or focus until its window shows.
+	C.omniviewHideConsentFromDock()
 	return dialogPlatformOptions{
-		mac:     application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
+		mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: true,
+			ActivationPolicy: application.ActivationPolicyAccessory,
+		},
 		windows: application.WindowsOptions{},
 		linux:   application.LinuxOptions{},
 	}, true

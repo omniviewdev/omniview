@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { ActionConfirm as CurrentActionConfirm } from '../ui/consent/ActionConfirm';
@@ -13,6 +14,8 @@ HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogEle
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  Reflect.deleteProperty(document, 'fonts');
 });
 
 const challenge = 'private-answer-challenge';
@@ -55,26 +58,58 @@ function privateChannel(response: Response) {
 
 const requestURL = '/__omniview_consent/request';
 const answerURL = '/__omniview_consent/answer';
-const findDialog = async () => screen.findByRole('dialog', { name: 'Allow action request?' });
-
-function expectDecision(fetch: Mock<typeof globalThis.fetch>, approved: boolean) {
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual([requestURL, answerURL]);
-  expect(fetch).toHaveBeenNthCalledWith(1, requestURL, expect.objectContaining({ credentials: 'omit', cache: 'no-store', redirect: 'error' }));
-  expect(fetch).toHaveBeenNthCalledWith(2, answerURL, {
-    method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ challenge, approved }),
-  });
+const renderedURL = '/__omniview_consent/rendered';
+const resizeURL = '/__omniview_consent/resize';
+// The page tells the host it drew the prompt, and how tall it is; those calls are not part of the decision exchange.
+const exchange = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.filter(([url]) => url !== renderedURL && url !== resizeURL);
+const findLegacyDialog = async () => screen.findByRole('dialog', { name: 'Allow action request?' });
+// The next consent page is the window itself. Its technical rows sit in a disclosure that starts collapsed.
+const findPrompt = async () => screen.findByRole('alertdialog');
+async function findDialog() {
+  const prompt = await findPrompt();
+  await userEvent.setup().click(within(prompt).getByRole('button', { name: 'Details' }));
+  return prompt;
 }
 
-for (const { flavour, Confirm, denyLabel } of [
-  { flavour: 'current', Confirm: CurrentActionConfirm, denyLabel: 'Deny' },
-  { flavour: 'next', Confirm: NextActionConfirm, denyLabel: 'Cancel' },
-]) {
+function expectDecision(fetch: Mock<typeof globalThis.fetch>, approved: boolean) {
+  const calls = exchange(fetch);
+  expect(calls.map(([url]) => url)).toEqual([requestURL, answerURL]);
+  expect(calls[0]).toEqual([requestURL, expect.objectContaining({ credentials: 'omit', cache: 'no-store', redirect: 'error' })]);
+  expect(calls[1]).toEqual([answerURL, {
+    method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ challenge, approved }),
+  }]);
+}
+
+type Flavour = {
+  readonly flavour: string;
+  readonly Confirm: typeof CurrentActionConfirm;
+  readonly denyLabel: string;
+  readonly allowLabel: string;
+  readonly find: () => Promise<HTMLElement>;
+  readonly open: () => Promise<HTMLElement>;
+  readonly escape: (prompt: HTMLElement) => Promise<void>;
+};
+
+for (const { flavour, Confirm, denyLabel, allowLabel, find, open, escape } of [
+  {
+    flavour: 'current', Confirm: CurrentActionConfirm, denyLabel: 'Deny', allowLabel: 'Allow', find: findLegacyDialog, open: findLegacyDialog,
+    escape: async prompt => {
+      fireEvent(prompt, new Event('cancel', { cancelable: true })); 
+    },
+  },
+  {
+    flavour: 'next', Confirm: NextActionConfirm, denyLabel: 'Cancel', allowLabel: 'Restart Pods', find: findPrompt, open: findDialog,
+    escape: async () => {
+      await userEvent.setup().keyboard('{Escape}'); 
+    },
+  },
+] satisfies readonly Flavour[]) {
   describe(`${flavour} consent`, () => {
     it('puts the host-bound action, actor and target before potentially provider-supplied prose', async () => {
       const fetch = privateChannel(Response.json({ request, challenge }));
       render(<ConsentPage Confirm={Confirm} />);
-      const prompt = within(await findDialog());
+      const prompt = within(await open());
       const prose = prompt.getByRole('region', { name: 'Request details (may include provider text)' });
       const boundTarget = prompt.getByLabelText('Target');
       const rawParameters = prompt.getByLabelText('Parameters');
@@ -98,7 +133,7 @@ for (const { flavour, Confirm, denyLabel } of [
       expect(boundTarget.textContent).toBe(JSON.stringify(request.target, null, 2));
       expect(rawParameters.textContent).toBe(parameters);
       expect(prompt.queryByRole('img')).toBeNull();
-      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(exchange(fetch)).toHaveLength(1);
     });
 
     it('exposes hidden characters in identifiers, prose and raw parameters without rounding', async () => {
@@ -114,19 +149,19 @@ for (const { flavour, Confirm, denyLabel } of [
         },
       }));
       render(<ConsentPage Confirm={Confirm} />);
-      const prompt = within(await findDialog());
+      const prompt = within(await open());
       expect(prompt.getByText('Action ID').nextElementSibling).toHaveTextContent(`remove${visible}`);
       expect(prompt.getByLabelText('Target').textContent).toContain(`"Object": "${visible}"`);
-      expect(prompt.getByText(`Label ${visible}⟦U+0007⟧`)).toBeVisible();
+      expect(prompt.getAllByText(`Label ${visible}⟦U+0007⟧`).length).toBeGreaterThan(0);
       expect(prompt.getByLabelText('Parameters').textContent).toBe(
         `{"n":9007199254740993,"d":0.123456789012345678900,"z":-0,"text":"${visible}","escape":"\\u202E"}`,
       );
     });
 
-    it('focuses denial even for a read, so Enter cannot approve', async () => {
+    it('focuses denial for an agent request even for a read, so Enter cannot approve', async () => {
       const fetch = privateChannel(Response.json({ request: { ...request, effect: 'read' }, challenge }));
       render(<ConsentPage Confirm={Confirm} />);
-      const dialog = await findDialog();
+      const dialog = await find();
       expect(within(dialog).getByRole('button', { name: denyLabel })).toHaveFocus();
       await userEvent.setup().keyboard('{Enter}');
       await screen.findByText('Decision sent.');
@@ -150,34 +185,35 @@ for (const { flavour, Confirm, denyLabel } of [
       } satisfies ActionConfirmProps['request'];
       privateChannel(Response.json({ request: credentialCopy, challenge }));
       render(<ConsentPage Confirm={Confirm} />);
-      const prompt = within(await findDialog());
+      // The legacy page always starts on denial. The next one starts on the primary for a person's own write.
+      expect(within(await find()).getByRole('button', { name: flavour === 'next' ? 'Allow' : denyLabel })).toHaveFocus();
+      const prompt = within(await open());
       const stage = prompt.getByText('Approval stage').nextElementSibling;
       expect(stage).toHaveTextContent('Copy bearer credential to clipboard');
       expect(stage).toHaveTextContent('Anyone with the copied credential can use the relay as allowed by its policy.');
       expect(stage!.compareDocumentPosition(prompt.getByLabelText('Parameters')) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
       expect(prompt.queryByText('Host settings change')).toBeNull();
-      expect(prompt.getByRole('button', { name: denyLabel })).toHaveFocus();
     });
 
     it('denies on Escape, not just via the deny control', async () => {
       const fetch = privateChannel(Response.json({ request, challenge }));
       render(<ConsentPage Confirm={Confirm} />);
-      const dialog = await findDialog();
-      fireEvent(dialog, new Event('cancel', { cancelable: true }));
+      const dialog = await open();
+      await escape(dialog);
       await screen.findByText('Decision sent.');
       expectDecision(fetch, false);
     });
 
     it('requires the explicit approval control and submits at most one answer', async () => {
       const fetch = privateChannel(Response.json({
-        request: { ...request, origin: 'trusted-ui', sessionID: 'human-window', label: denyLabel },
+        request: { ...request, origin: 'trusted-ui', sessionID: 'human-window', label: 'Restart Pods' },
         challenge,
       }));
       render(<ConsentPage Confirm={Confirm} />);
-      const prompt = within(await findDialog());
+      const prompt = within(await open());
       expect(prompt.getByText('You (IDE window, including its plugins)')).toBeVisible();
       expect(prompt.getByText('human-window')).toBeVisible();
-      const allow = prompt.getByRole('button', { name: 'Allow' });
+      const allow = prompt.getByRole('button', { name: allowLabel });
       const deny = prompt.getByRole('button', { name: denyLabel });
       act(() => {
         fireEvent.click(allow);
@@ -185,7 +221,7 @@ for (const { flavour, Confirm, denyLabel } of [
       });
       await screen.findByText('Decision sent.');
       expectDecision(fetch, true);
-      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByRole(flavour === 'next' ? 'alertdialog' : 'dialog')).toBeNull();
     });
   });
 }
@@ -571,8 +607,8 @@ it('shows the native command identity and exact parameters without disclosing op
   expect(dialog.getByText('owner-plugin/focus')).toBeVisible();
   expect(dialog.getByText('Action ID').nextElementSibling).toHaveTextContent('sample-plugin/run-editor');
   expect(dialog.getByText('Run editor command')).toBeVisible();
-  expect(dialog.getByText(`Purge ${inert}⟦U+202E⟧`)).toBeVisible();
-  expect(dialog.getByRole('button', { name: 'Allow' })).toBeVisible();
+  expect(dialog.getByText(`Purge ${inert}⟦U+202E⟧`, { selector: 'dd bdi' })).toBeVisible();
+  expect(dialog.getByRole('button', { name: `Purge ${inert}⟦U+202E⟧` })).toBeVisible();
   expect(dialog.getByText('Visible target')).toBeVisible();
   expect(dialog.getByLabelText('Parameters').textContent).toBe(commandParameters);
   expect(prompt).not.toHaveTextContent(/opaque-subject|opaque-scope/);
@@ -592,7 +628,7 @@ it('can approve an exact command from a context without a connection or display 
 
   const dialog = within(await findDialog());
   expect(dialog.queryByText('Context label')).toBeNull();
-  await userEvent.setup().click(dialog.getByRole('button', { name: 'Allow' }));
+  await userEvent.setup().click(dialog.getByRole('button', { name: `Purge ${inert}⟦U+202E⟧` }));
   await screen.findByText('Decision sent.');
   expectDecision(fetch, true);
 });
@@ -612,9 +648,289 @@ it.each([
 it('fails closed without offering a retry when the child rejects the decision', async () => {
   const fetch = privateChannel(Response.json({ request, challenge })).mockResolvedValue(new Response(null, { status: 403 }));
   render(<ConsentPage Confirm={NextActionConfirm} />);
-  const dialog = await findDialog();
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+  const dialog = await findPrompt();
+  expect(within(dialog).queryByRole('button', { name: 'Close' })).toBeNull();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify delivery');
   expectDecision(fetch, false);
   expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+});
+
+describe('next consent window', () => {
+  const userRequest = {
+    ...request,
+    origin: 'trusted-ui',
+    sessionID: 'human-window',
+    effect: 'write',
+    title: 'Restart Deployment grafana?',
+    message: 'The pods of this deployment restart one by one.',
+    label: 'Restart Pods',
+  } satisfies ActionConfirmProps['request'];
+
+  async function show(overrides: Partial<ActionConfirmProps['request']> = {}) {
+    const fetch = privateChannel(Response.json({ request: { ...userRequest, ...overrides }, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    return { fetch, prompt: within(await findPrompt()) };
+  }
+
+  it('leads with the declared wording and keeps the technical rows behind Details', async () => {
+    const { prompt } = await show();
+    expect(prompt.getByRole('heading', { level: 1, name: 'Restart Deployment grafana?' })).toBeVisible();
+    expect(prompt.getByText('The pods of this deployment restart one by one.')).toBeVisible();
+    expect(prompt.getByRole('button', { name: 'Restart Pods' })).toBeVisible();
+    expect(prompt.getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
+    expect(prompt.queryByText('Approval stage')).toBeNull();
+    expect(prompt.queryByText(userRequest.id)).toBeNull();
+    expect(prompt.queryByLabelText('Target')).toBeNull();
+
+    await userEvent.setup().click(prompt.getByRole('button', { name: 'Details' }));
+    expect(prompt.getByText('Approval stage')).toBeVisible();
+    expect(prompt.getByText(userRequest.id)).toBeVisible();
+    expect(prompt.getByLabelText('Target')).toBeVisible();
+  });
+
+  it('falls back to the action and to Allow when the action declares no wording', async () => {
+    const { prompt } = await show({ title: '', message: '', label: undefined });
+    expect(prompt.getByRole('heading', { level: 1, name: 'Run remove?' })).toBeVisible();
+    expect(prompt.getByText('Approval applies only to this request. Canceling or closing the window denies it.')).toBeVisible();
+    expect(prompt.getByRole('button', { name: 'Allow' })).toBeVisible();
+  });
+
+  it('exposes hidden characters in the headline and the confirm label', async () => {
+    const { prompt } = await show({ title: 'Delete \u202Efdp', label: 'Run\u200B' });
+    expect(prompt.getByRole('heading', { level: 1 })).toHaveTextContent('Delete ⟦U+202E⟧fdp');
+    expect(prompt.getByRole('button', { name: 'Run⟦U+200B⟧' })).toBeVisible();
+  });
+
+  it('shows the danger tone only for a destructive effect', async () => {
+    const { prompt } = await show();
+    expect(prompt.getByRole('button', { name: 'Restart Pods' })).toHaveAttribute('data-ov-tone', 'neutral');
+    cleanup();
+
+    privateChannel(Response.json({ request: { ...userRequest, effect: 'destructive' }, challenge }));
+    render(<ConsentPage Confirm={NextActionConfirm} />);
+    const destructive = within(await findPrompt());
+    expect(destructive.getByRole('button', { name: 'Restart Pods' })).toHaveAttribute('data-ov-tone', 'danger');
+    expect(destructive.getByRole('button', { name: 'Cancel' })).toHaveAttribute('data-ov-tone', 'neutral');
+  });
+
+  it('starts on the primary command for a person, so Enter approves', async () => {
+    const { fetch, prompt } = await show();
+    expect(prompt.getByRole('button', { name: 'Restart Pods' })).toHaveFocus();
+    await userEvent.setup().keyboard('{Enter}');
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, true);
+  });
+
+  it('starts on Cancel for an agent or a destructive request, so Enter denies', async () => {
+    for (const overrides of [{ origin: 'external-agent' }, { effect: 'destructive' }] as const) {
+      const { fetch, prompt } = await show(overrides);
+      expect(prompt.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+      await userEvent.setup().keyboard('{Enter}');
+      await screen.findByText('Decision sent.');
+      expectDecision(fetch, false);
+      cleanup();
+    }
+  });
+
+  it('says an external agent asked', async () => {
+    const { prompt } = await show({ origin: 'external-agent' });
+    expect(prompt.getByText('Requested by an external agent.')).toBeVisible();
+  });
+
+  it('has no close control, no inner modal and no card', async () => {
+    await show();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+  });
+});
+
+// What the page sends the host about its window, in order.
+const sizeCall = (url: string, height?: number) => [url, {
+  method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
+  headers: { 'Content-Type': 'application/json' }, body: height === undefined ? '{}' : JSON.stringify({ height }),
+}];
+const windowCalls = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.filter(([url]) => url === renderedURL || url === resizeURL);
+const urls = (fetch: Mock<typeof globalThis.fetch>) => fetch.mock.calls.map(([url]) => url);
+
+it('tells the host once that the prompt is drawn, and not before there is a prompt', async () => {
+  const fetch = privateChannel(Response.json({ request, challenge }));
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  expect(urls(fetch)).toEqual([requestURL]);
+  await findPrompt();
+  await vi.waitFor(() => {
+    expect(urls(fetch)).toEqual([requestURL, renderedURL]); 
+  });
+  // jsdom has no layout, so the page has no height to give.
+  expect(fetch).toHaveBeenLastCalledWith(...sizeCall(renderedURL));
+  await userEvent.setup().keyboard('{Escape}');
+  await screen.findByText('Decision sent.');
+  expect(urls(fetch).filter(url => url === renderedURL)).toHaveLength(1);
+});
+
+it('still offers the decision when the host rejects the rendered signal', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async url => (
+    url === requestURL ? Response.json({ request, challenge })
+      : new Response(null, { status: url === renderedURL || url === resizeURL ? 410 : 204 })
+  ));
+  vi.stubGlobal('fetch', fetch);
+  render(<ConsentPage Confirm={NextActionConfirm} />);
+  await userEvent.setup().click(within(await findPrompt()).getByRole('button', { name: 'Details' }));
+  await userEvent.setup().keyboard('{Escape}');
+  await screen.findByText('Decision sent.');
+  expectDecision(fetch, false);
+});
+
+describe('window height', () => {
+  const reporter: { say?: ActionConfirmProps['onContentHeight'] } = {};
+  // A page that reports 333 as soon as it is drawn, and whatever else the test says later.
+  function Reports({ onContentHeight, onDecision }: ActionConfirmProps) {
+    useLayoutEffect(() => {
+      reporter.say = onContentHeight;
+      onContentHeight?.(333);
+    }, [onContentHeight]);
+    return <button type="button" onClick={() => {
+      onDecision(false); 
+    }}>Cancel</button>;
+  }
+
+  async function drawn(Confirm: typeof Reports | typeof NextActionConfirm | typeof CurrentActionConfirm = Reports) {
+    const fetch = privateChannel(Response.json({ request, challenge }));
+    render(<ConsentPage Confirm={Confirm} />);
+    await waitFor(() => {
+      expect(urls(fetch)).toContain(renderedURL); 
+    });
+    return fetch;
+  }
+
+  it('gives the host the content height with the rendered signal', async () => {
+    const fetch = await drawn();
+    expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 333)]);
+  });
+
+  it('sends each later height as a resize, once, in order', async () => {
+    const fetch = await drawn();
+    reporter.say?.(333);
+    reporter.say?.(480);
+    reporter.say?.(480);
+    reporter.say?.(260);
+    await waitFor(() => {
+      expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 333), sizeCall(resizeURL, 480), sizeCall(resizeURL, 260)]);
+    });
+  });
+
+  it('holds a resize until the host has answered the rendered signal', async () => {
+    let answerRendered = () => undefined;
+    const fetch = vi.fn<typeof globalThis.fetch>(async url => {
+      if (url === requestURL) {
+        return Response.json({ request, challenge });
+      }
+
+      if (url === renderedURL) {
+        await new Promise<void>(resolve => {
+          answerRendered = resolve; 
+        });
+      }
+
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal('fetch', fetch);
+    render(<ConsentPage Confirm={Reports} />);
+    await waitFor(() => {
+      expect(urls(fetch)).toEqual([requestURL, renderedURL]); 
+    });
+    reporter.say?.(480);
+    // A page that did not wait would have sent it by now, or one tick later.
+    await act(async () => undefined);
+    expect(urls(fetch)).toEqual([requestURL, renderedURL]);
+    answerRendered();
+    await waitFor(() => {
+      expect(urls(fetch)).toEqual([requestURL, renderedURL, resizeURL]); 
+    });
+    expect(fetch.mock.calls.at(-1)).toEqual(sizeCall(resizeURL, 480));
+  });
+
+  it('puts the height it has when fonts are ready into the rendered signal', async () => {
+    let fontsReady = () => undefined;
+    Object.defineProperty(document, 'fonts', {
+      configurable: true, value: { ready: new Promise<void>(resolve => {
+        fontsReady = resolve; 
+      }) },
+    });
+    const fetch = privateChannel(Response.json({ request, challenge }));
+    render(<ConsentPage Confirm={Reports} />);
+    await screen.findByRole('button', { name: 'Cancel' });
+    // Fonts change where lines break: the page says so before they are in, and the host hears only the last.
+    reporter.say?.(350);
+    expect(windowCalls(fetch)).toEqual([]);
+    fontsReady();
+    await waitFor(() => {
+      expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 350)]); 
+    });
+  });
+
+  it('has no height to give for a page that never reports one', async () => {
+    for (const Confirm of [CurrentActionConfirm, NextActionConfirm]) {
+      const fetch = await drawn(Confirm);
+      expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL)]);
+      cleanup();
+    }
+  });
+
+  it('still takes the decision when the host refuses a resize', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async url => (
+      url === requestURL ? Response.json({ request, challenge })
+        : new Response(null, { status: url === resizeURL ? 410 : 204 })
+    ));
+    vi.stubGlobal('fetch', fetch);
+    render(<ConsentPage Confirm={Reports} />);
+    await waitFor(() => {
+      expect(urls(fetch)).toContain(renderedURL); 
+    });
+    reporter.say?.(480);
+    await waitFor(() => {
+      expect(urls(fetch)).toContain(resizeURL); 
+    });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel' }));
+    await screen.findByText('Decision sent.');
+    expectDecision(fetch, false);
+  });
+
+  describe('of the next page', () => {
+    // A 300 px window in which the header, the footer and the gaps leave the scroller 140 px: it holds the details
+    // or the bare bar of the disclosure, whatever fits. The content is as tall as it is, not as tall as its scroller.
+    function layout(content: { collapsed: number; open: number }) {
+      const isDisclosure = (element: Element) => element.getAttribute('data-ov-part') === 'disclosure';
+      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function clientHeight(this: Element) {
+        if (this.getAttribute('role') === 'alertdialog') {
+          return 300;
+        }
+
+        return this.firstElementChild && isDisclosure(this.firstElementChild) ? 140 : 0;
+      });
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function getBoundingClientRect(this: Element) {
+        const height = !isDisclosure(this) ? 0 : this.getAttribute('data-ov-open') === 'true' ? content.open : content.collapsed;
+        return { height, width: 460, x: 0, y: 0, top: 0, left: 0, right: 460, bottom: height, toJSON: () => ({}) };
+      });
+    }
+
+    it('reports the height its content needs, and a new one each time the details open or close', async () => {
+      layout({ collapsed: 40, open: 400.4 });
+      const fetch = await drawn(NextActionConfirm);
+      // 300 - 140 + 40: the page, less the scroller's slack.
+      expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 200)]);
+
+      const user = userEvent.setup();
+      const details = within(await findPrompt()).getByRole('button', { name: 'Details' });
+      await user.click(details);
+      // The details do not fit the scroller: the window needs the page's height plus what the scroller cannot show.
+      await waitFor(() => {
+        expect(windowCalls(fetch).at(-1)).toEqual(sizeCall(resizeURL, 561)); 
+      });
+      await user.click(details);
+      await waitFor(() => {
+        expect(windowCalls(fetch)).toEqual([sizeCall(renderedURL, 200), sizeCall(resizeURL, 561), sizeCall(resizeURL, 200)]);
+      });
+    });
+  });
 });

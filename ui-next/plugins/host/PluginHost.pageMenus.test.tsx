@@ -599,7 +599,7 @@ it.each([false, true])('admits the first tracked row action on cold readiness an
 
   openRow('alpha');
   await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Restart item' }));
-  expect(screen.getByRole('dialog', { name: 'Running action' })).toBeVisible();
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
   expect(nativeActions.startResourceAction.mock.calls[0]?.[0]).toMatchObject({
     request: { action: 'restart', reference: { incarnation: 'observed-a' } },

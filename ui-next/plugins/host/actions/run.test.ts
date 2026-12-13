@@ -172,6 +172,54 @@ describe('window action runner', () => {
     runner.dispose();
   });
 
+  it('marks the action pending while the host confirms and dispatches, with no dialog', async () => {
+    const { runner } = setup();
+    const action = item({ effect: 'write', confirmation: { title: 'Apply changes?', label: 'Apply' } });
+    const sibling = { ...item({ effect: 'write', id: 'other' }) };
+    const admission = Promise.withResolvers<{ id: string }>();
+    native.startResourceAction.mockReturnValue(admission.promise);
+    const changes = vi.fn();
+    runner.subscribe(changes);
+    const run = runner.runAction(action, { input });
+    expect(runner.pending(action)).toBe(true);
+    expect(runner.pending(sibling)).toBe(false);
+    expect(runner.getSnapshot()).toBeNull();
+    // A second press is dropped without a window.
+    await expect(runner.runAction(action, { input })).rejects.toThrow('Another action is already running in this window.');
+    expect(runner.getSnapshot()).toBeNull();
+    admission.resolve({ id: 'tracked' });
+    await run;
+    expect(runner.pending(action)).toBe(false);
+    expect(runner.getPending()).toBeUndefined();
+    expect(changes).toHaveBeenCalled();
+    runner.dispose();
+  });
+
+  it('treats a declined confirmation as the person\'s choice: pending clears and no failure is shown', async () => {
+    const { runner } = setup();
+    const action = item({ effect: 'destructive', confirmation: { title: 'Apply changes?', label: 'Apply' } });
+    native.startResourceAction.mockRejectedValue({ code: 'DECLINED', title: 'Declined', message: 'The request was not approved.' });
+    const run = runner.runAction(action, { input });
+    expect(runner.pending(action)).toBe(true);
+    await expect(run).rejects.toThrow('The request was not approved.');
+    expect(runner.getSnapshot()).toBeNull();
+    expect(runner.pending(action)).toBe(false);
+    runner.dispose();
+  });
+
+  it('reports a refused permission as a failure, not as a decline', async () => {
+    const { runner } = setup();
+    const action = item({ effect: 'destructive', confirmation: { title: 'Apply changes?', label: 'Apply' } });
+    const refusal = { type: 'omniview:resource/forbidden', code: 'FORBIDDEN', title: 'Access denied', status: 403, detail: 'The operation is not permitted.' };
+    native.startResourceAction.mockRejectedValue(refusal);
+    const failure = await runner.runAction(action, { input }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).toMatchObject({ show: true });
+    expect((failure as Error).message).not.toBe('The request was not approved.');
+    expect(runner.pending(action)).toBe(false);
+    runner.dispose();
+  });
+
   it('adds the exact observed revision to supplied parameters before tracked admission', async () => {
     const { runner } = setup();
     const action = { ...item({ effect: 'write', paramsSchema: revisionSchema }), expectedSourceRevision: '  /007  ' };

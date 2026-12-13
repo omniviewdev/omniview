@@ -23,24 +23,6 @@ export function ActionDialogs({ runner }: { readonly runner: ActionRunner }) {
     );
   }
 
-  if (dialog.kind === 'running') {
-    const { dismiss } = dialog;
-    return (
-      <Sheet
-        key={dialog.id}
-        title="Running action"
-        meta={dialog.label}
-        size="narrow"
-        describedBy={messageId}
-        onClose={dismiss ?? ignoreClose}
-        closeDisabledReason={dismiss === undefined ? 'Waiting for the host' : undefined}
-        footer={dismiss === undefined ? undefined : <FormActions cancel={{ label: 'Cancel', onSelect: dismiss }} autoFocus="cancel" />}
-      >
-        <div id={messageId} role="status"><Text>Waiting for the host.</Text></div>
-      </Sheet>
-    );
-  }
-
   return (
     <Sheet
       key={dialog.id}
@@ -57,8 +39,4 @@ export function ActionDialogs({ runner }: { readonly runner: ActionRunner }) {
       </Stack>
     </Sheet>
   );
-}
-
-function ignoreClose(): void {
-  // The native action broker owns any pending decision for a tracked dispatch.
 }

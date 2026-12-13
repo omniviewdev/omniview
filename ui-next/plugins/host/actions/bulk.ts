@@ -12,10 +12,12 @@ import { useActionHost } from './context';
 import { MAX_BULK_TARGETS, projectBulk } from './project/bulk';
 import { pinActionReadiness } from './readiness';
 import { addressInActionType } from './target';
+import { bulkPendingKey } from './run';
 import type { ActionItemV1 } from './types';
 
 const EMPTY: readonly ActionDescriptor[] = Object.freeze([]);
 const idle = () => () => undefined;
+const noPending = () => undefined;
 const UNAVAILABLE = 'Some selected resources are unavailable for this action.';
 
 type BulkOptions<TRow> = {
@@ -142,6 +144,8 @@ export function useBulkActions<TRow>({ host, plugins, readIn, scope, typeTarget,
   const { store: notices } = useNotices();
   const store = actions?.store;
   const runner = actions?.runner;
+  const connectionOf = readIn ?? '';
+  const waiting = useSyncExternalStore(runner?.subscribe ?? idle, runner?.getPending ?? noPending);
   const { entry, route, tabs, tabId, connections } = host;
   const target = useMemo(() => readIn === undefined || typeTarget === undefined ? undefined : {
     pluginID: entry.id, route: { connection: readIn }, typeTarget,
@@ -284,6 +288,7 @@ export function useBulkActions<TRow>({ host, plugins, readIn, scope, typeTarget,
       if (command !== undefined) {
         commands.push({
           ...command,
+          busy: waiting?.has(bulkPendingKey(entry.id, connectionOf, descriptor.id)) === true,
           onSelect(batch) {
             select(descriptor, batch);
           },
@@ -292,5 +297,5 @@ export function useBulkActions<TRow>({ host, plugins, readIn, scope, typeTarget,
     }
 
     return commands.length === 0 ? undefined : commands;
-  }, [descriptors, select]);
+  }, [descriptors, select, waiting, entry.id, connectionOf]);
 }

@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactEle
 import { useActionHost } from './context';
 import type { ActionHost } from './host';
 import { projectHeader } from './project/header';
-import { triggerAction } from './run';
+import { actionPendingKey, triggerAction } from './run';
 import type { ActionStore } from './store';
 import type { ActionItemV1, ActionTargetV1 } from './types';
 
@@ -11,6 +11,7 @@ type Capture = () => (() => boolean) | undefined;
 const idle = () => () => undefined;
 const EMPTY: readonly ActionItemV1[] = [];
 const noActions = () => EMPTY;
+const noPending = () => undefined;
 
 function catalogReader(store: ActionStore, target: ActionTargetV1) {
   let revision: number | undefined;
@@ -49,6 +50,11 @@ function createHeaderAuthority() {
         return;
       }
 
+      // The control already shows this run waiting on the host.
+      if (host.runner.pending(item)) {
+        return;
+      }
+
       const stillHere = capture();
       if (!stillHere?.()) {
         return;
@@ -80,6 +86,8 @@ export function useActionHeader(
   const store = target === undefined ? undefined : host?.store;
   const getSnapshot = useMemo(() => store === undefined || target === undefined ? noActions : catalogReader(store, target), [store, target]);
   const items = useSyncExternalStore(store?.subscribe ?? idle, getSnapshot);
+  const runner = host?.runner;
+  const waiting = useSyncExternalStore(runner?.subscribe ?? idle, runner?.getPending ?? noPending);
   const [authority] = useState(createHeaderAuthority);
   useLayoutEffect(() => authority.bind(host, target), [authority, host, target]);
   useLayoutEffect(() => {
@@ -93,8 +101,8 @@ export function useActionHeader(
 
     return projectHeader(own, items, scope, (item) => {
       authority.select(host, target, item, capture);
-    });
-  }, [authority, capture, host, items, own, scope, target]);
+    }, (item) => waiting?.has(actionPendingKey(item)) === true);
+  }, [authority, capture, host, items, own, scope, target, waiting]);
 }
 
 /** Compose below the list's filter gate without replacing its existing menu owner. */

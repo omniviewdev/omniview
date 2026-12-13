@@ -4,11 +4,14 @@
 <script type="module">
   const { id, challenge } = await (await fetch('/__native-proof/attack')).json();
   const headers = { 'X-Wails-Window-ID': id, 'X-Wails-Window-Name': 'action-consent' };
+  const json = { ...headers, 'Content-Type': 'application/json' };
   const read = await fetch('/__omniview_consent/request', { headers });
   const answer = await fetch('/__omniview_consent/answer', {
     method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
+    headers: json,
     body: JSON.stringify({ challenge, approved: true }),
   });
-  await fetch(`/__native-proof/report?read=${read.status}&answer=${answer.status}`);
+  const rendered = await fetch('/__omniview_consent/rendered', { method: 'POST', headers: json, body: '{}' });
+  const resize = await fetch('/__omniview_consent/resize', { method: 'POST', headers: json, body: '{"height":560}' });
+  await fetch(`/__native-proof/report?read=${read.status}&answer=${answer.status}&rendered=${rendered.status}&resize=${resize.status}`);
 </script>

@@ -12,29 +12,92 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/window"
 )
 
-var errUnavailable = errors.New("native consent unavailable")
+var (
+	errUnavailable = errors.New("native consent unavailable")
+	// errNotDelivered means a warm child was gone before it took the prompt, so
+	// it never saw one and a new child may be asked instead.
+	errNotDelivered = errors.New("consent child did not take the prompt")
+)
 
 const (
 	childWaitDelay = 2 * time.Second
-	waylandBackend = "wayland"
-	x11Backend     = "x11"
+	// warmFailureLimit is how many warm children in a row may die unused
+	// before none is started in the background, for instance with no display.
+	// A prompt still starts a child, and a completed one resets the count.
+	warmFailureLimit = 3
+	waylandBackend   = "wayland"
+	x11Backend       = "x11"
 )
 
-type presenter struct{}
+// presenter asks in a private native child process, one process for each
+// prompt, so a prompt never shares a renderer, profile or pipe with another.
+// The next child is started ahead of time: it has its window loaded and hidden
+// and waits for its one prompt frame, so a prompt costs only the time to draw.
+type presenter struct {
+	argument string
+	// frame is the host window to center over; nil, or false, centers on the screen.
+	frame func() (application.Rect, bool)
+	// life ends with the host. Every child's context derives from it.
+	life   context.Context
+	end    context.CancelFunc
+	reaped sync.WaitGroup // one for each child until it is gone and its profile removed
 
-// NewPresenter starts a fresh, isolated native process for each confirmation.
-func NewPresenter() actions.Presenter { return presenter{} }
-
-func (presenter) Present(ctx context.Context, req actions.Confirmation) (bool, error) {
-	return present(ctx, childArgument, req)
+	mu       sync.Mutex
+	warm     *child // started, no prompt yet
+	failures int    // warm children in a row that died unused
 }
 
-func present(ctx context.Context, argument string, req actions.Confirmation) (bool, error) {
+// NewPresenter confirms in a private native process and keeps the next one
+// warm. The first starts as the application does; each prompt starts its
+// replacement; the host's shutdown ends them all.
+func NewPresenter(app *application.App) actions.Presenter {
+	p := newPresenter(childArgument, hostFrame(app))
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		p.replenish()
+	})
+	app.OnShutdown(p.close)
+	return p
+}
+
+func newPresenter(argument string, frame func() (application.Rect, bool)) *presenter {
+	life, end := context.WithCancel(context.Background())
+	return &presenter{
+		argument: argument, frame: frame, life: life, end: end, reaped: sync.WaitGroup{},
+		mu: sync.Mutex{}, warm: nil, failures: 0,
+	}
+}
+
+// hostFrame is where the user is working: the focused host window, else the
+// main one, while it is on screen.
+func hostFrame(app *application.App) func() (application.Rect, bool) {
+	return func() (application.Rect, bool) {
+		windows := []application.Window{app.Window.Current()}
+		if primary, ok := app.Window.GetByName(window.MainWindowName); ok {
+			windows = append(windows, primary)
+		}
+		for _, host := range windows {
+			if host == nil || !host.IsVisible() || host.IsMinimised() {
+				continue
+			}
+			if frame := host.Bounds(); frame.Width > 0 && frame.Height > 0 {
+				return frame, true
+			}
+		}
+		return application.Rect{}, false
+	}
+}
+
+func (p *presenter) Present(ctx context.Context, req actions.Confirmation) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -42,65 +105,207 @@ func present(ctx context.Context, argument string, req actions.Confirmation) (bo
 	if !ok || req.ID == "" {
 		return false, errUnavailable
 	}
-	request := prompt{Request: req, Challenge: rand.Text(), Deadline: deadline}
-	body, err := encodePayload(request, maxPromptBytes)
-	if err != nil {
-		return false, err
+	// A new challenge for each attempt: a warm child that was gone before it
+	// took the prompt is replaced by a cold one, which gets a prompt of its own.
+	for useWarm := true; ; useWarm = false {
+		request := prompt{Request: req, Challenge: rand.Text(), Deadline: deadline}
+		body, err := encodePayload(promptFrame{prompt: request, Anchor: p.anchor()}, maxPromptBytes)
+		if err != nil {
+			return false, err
+		}
+		c, warm, err := p.acquire(useWarm)
+		if err != nil {
+			return false, err
+		}
+		proof, err := p.exchange(ctx, c, warm, body)
+		if warm && errors.Is(err, errNotDelivered) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		p.recovered()
+		allowed, proofErr := verifyProof(request, proof)
+		if stop := ctx.Err(); stop != nil {
+			return false, stop
+		}
+		return allowed, proofErr
 	}
-	proof, err := exchange(ctx, argument, body)
-	if err != nil {
-		return false, err
-	}
-	allowed, proofErr := verifyProof(request, proof)
-	if stop := ctx.Err(); stop != nil {
-		return false, stop
-	}
-	return allowed, proofErr
 }
 
-// exchange keeps the request pipe open across the dialog. EOF revokes consent
-// in the child even if the parent disappears without cancelling its context.
-func exchange(ctx context.Context, argument string, body []byte) (decisionProof, error) {
+func (p *presenter) anchor() *application.Rect {
+	if p.frame == nil {
+		return nil
+	}
+	if frame, ok := p.frame(); ok {
+		return &frame
+	}
+	return nil
+}
+
+// acquire returns the child for the next prompt: the warm one if it is still
+// running, else a new one started now. The bool says which it was.
+func (p *presenter) acquire(useWarm bool) (*child, bool, error) {
+	if p.life.Err() != nil {
+		return nil, false, errUnavailable
+	}
+	if useWarm {
+		p.mu.Lock()
+		warm := p.warm
+		p.warm = nil
+		p.mu.Unlock()
+		if warm != nil && !warm.exited() {
+			return warm, true, nil
+		}
+	}
+	cold, err := p.spawn()
+	return cold, false, err
+}
+
+// replenish starts the next warm child unless one already waits, the host is
+// ending, or warm children keep dying.
+func (p *presenter) replenish() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.warm != nil || p.failures >= warmFailureLimit || p.life.Err() != nil {
+		return
+	}
+	c, err := p.spawn()
+	if err != nil {
+		p.failures++
+		return
+	}
+	p.warm = c
+	go p.watch(c)
+}
+
+// watch replaces a warm child that exits before any prompt took it.
+func (p *presenter) watch(c *child) {
+	<-c.done
+	p.mu.Lock()
+	unused := p.warm == c
+	if unused {
+		p.warm = nil
+		p.failures++
+	}
+	p.mu.Unlock()
+	if unused {
+		p.replenish()
+	}
+}
+
+// recovered notes a completed prompt: children can run here, so warm ones are
+// worth starting again.
+func (p *presenter) recovered() {
+	p.mu.Lock()
+	p.failures = 0
+	p.mu.Unlock()
+	p.replenish()
+}
+
+// close ends every child, warm or mid-prompt: EOF revokes, and a child that
+// cannot exit is killed after childWaitDelay. It returns when each child is
+// reaped and its profile removed.
+func (p *presenter) close() {
+	p.end()
+	p.reaped.Wait()
+}
+
+// child is one native process and the pipes of its single prompt.
+type child struct {
+	profile string
+	send    *os.File // EOF revokes consent in the child
+	output  *proofBuffer
+	stop    context.CancelFunc // EOF now, then a kill after childWaitDelay
+	done    chan struct{}      // closed once the process is reaped and its profile removed
+	waitErr error              // valid once done is closed
+}
+
+func (c *child) exited() bool {
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// spawn starts a child that waits for its prompt frame on stdin. The profile
+// is a fresh OS-private directory that only this child uses and that goes
+// away with it.
+func (p *presenter) spawn() (*child, error) {
 	executable, err := os.Executable()
 	if err != nil {
-		return decisionProof{}, errUnavailable
+		return nil, errUnavailable
 	}
 	profile, err := os.MkdirTemp("", profilePrefix)
 	if err != nil {
-		return decisionProof{}, errUnavailable
+		return nil, errUnavailable
 	}
-	defer removeProfile(profile)
 	input, send, err := os.Pipe()
 	if err != nil {
-		return decisionProof{}, errUnavailable
+		removeProfile(profile)
+		return nil, errUnavailable
 	}
-	defer func() { _ = send.Close() }()
-
-	var received proofBuffer
-	child := exec.CommandContext(ctx, executable, argument)
-	child.Env = childEnvironment(profile, os.Environ())
-	child.Dir = profile
-	child.Stdin = input
-	child.Stdout = &received
+	ctx, stop := context.WithCancel(p.life)
+	c := &child{profile: profile, send: send, output: new(proofBuffer), stop: stop, done: make(chan struct{}), waitErr: nil}
+	cmd := exec.CommandContext(ctx, executable, p.argument)
+	cmd.Env = childEnvironment(profile, os.Environ())
+	cmd.Dir = profile
+	cmd.Stdin = input
+	cmd.Stdout = c.output
 	// EOF revokes first and lets the native webview shut down cleanly. The
 	// grace period still ends in a kill and reap if the child cannot close.
-	child.Cancel = send.Close
-	child.WaitDelay = childWaitDelay
-	startErr := child.Start()
+	cmd.Cancel = send.Close
+	cmd.WaitDelay = childWaitDelay
+	p.reaped.Add(1)
+	startErr := cmd.Start()
 	// Keeping a second reader here could block Write if the child dies.
 	_ = input.Close()
 	if startErr != nil {
+		p.reaped.Done()
+		stop()
+		_ = send.Close()
+		removeProfile(profile)
+		return nil, errUnavailable
+	}
+	go func() {
+		c.waitErr = cmd.Wait()
+		_ = send.Close()
+		removeProfile(profile)
+		stop()
+		close(c.done)
+		p.reaped.Done()
+	}()
+	return c, nil
+}
+
+// exchange hands the prompt to the child and waits for its proof. The pipe
+// stays open across the dialog: EOF revokes consent in the child even if the
+// parent disappears without cancelling its context. While the user decides,
+// the next warm child starts.
+func (p *presenter) exchange(ctx context.Context, c *child, warm bool, body []byte) (decisionProof, error) {
+	defer context.AfterFunc(ctx, c.stop)()
+	writeErr := writePacket(c.send, body)
+	if writeErr == nil {
+		p.replenish()
+	} else {
+		c.stop()
+	}
+	<-c.done
+	if err := ctx.Err(); err != nil {
+		return decisionProof{}, err
+	}
+	if writeErr != nil {
+		if warm {
+			return decisionProof{}, errNotDelivered
+		}
 		return decisionProof{}, errUnavailable
 	}
-	writeErr := writePacket(send, body)
-	waitErr := child.Wait()
-	if ctx.Err() != nil {
-		return decisionProof{}, ctx.Err()
-	}
-	if writeErr != nil || waitErr != nil {
+	if c.waitErr != nil {
 		return decisionProof{}, errUnavailable
 	}
-	return received.proof()
+	return c.output.proof()
 }
 
 // proofBuffer caps output before decoding; stdout is a private protocol, not a

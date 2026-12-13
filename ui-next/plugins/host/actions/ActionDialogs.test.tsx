@@ -50,25 +50,28 @@ it('renders caller output as inert text and removes it when dismissed', async ()
   runner.dispose();
 });
 
-it('has no local approval controls while the host handles confirmation', async () => {
+it('shows no dialog while the host handles confirmation, only pending state on the action', async () => {
   const { runner, action } = setup();
   const pending = Promise.withResolvers<Value>();
   native.callHostAction.mockReturnValue(pending.promise);
+  const confirmed: ActionItemV1 = {
+    ...action,
+    descriptor: { ...action.descriptor, confirmation: { title: 'Reveal restricted answer?', label: 'Reveal' } },
+  };
   act(() => {
-    triggerAction(runner, {
-      ...action,
-      descriptor: { ...action.descriptor, confirmation: { title: 'Reveal restricted answer?', label: 'Reveal' } },
-    }); 
+    triggerAction(runner, confirmed);
   });
-  const waiting = screen.getByRole('dialog', { name: 'Running action' });
-  expect(within(waiting).queryByRole('button', { name: 'Reveal' })).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByText('Waiting for the host.')).toBeNull();
   expect(screen.queryByText('Reveal restricted answer?')).toBeNull();
+  expect(runner.pending(confirmed)).toBe(true);
   await act(async () => {
-    pending.resolve({ kind: 'null' }); 
+    pending.resolve({ kind: 'null' });
   });
+  expect(runner.pending(confirmed)).toBe(false);
   expect(screen.getByRole('dialog', { name: 'Action result' })).toBeVisible();
   act(() => {
-    runner.dispose(); 
+    runner.dispose();
   });
 });
 

@@ -174,6 +174,15 @@ async function selectAll() {
   fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all loaded rows' }));
 }
 
+/** The batch command is aria-busy while the host confirms and admits it; no dialog stands in for that. */
+async function admitted() {
+  await waitFor(() => {
+    expect(native.runBulkAction).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Restart' })).not.toHaveAttribute('aria-busy');
+  });
+  expect(screen.queryByRole('dialog', { name: 'Running action' })).toBeNull();
+}
+
 function run() {
   fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
 }
@@ -219,8 +228,11 @@ describe('list bulk actions', () => {
     run();
     fireEvent.click(await fillForm());
 
-    const waiting = await screen.findByRole('dialog', { name: 'Running action' });
-    expect(within(waiting).queryByRole('button', { name: 'Restart deployments' })).toBeNull();
+    await waitFor(() => {
+      expect(native.runBulkAction).toHaveBeenCalledOnce();
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Restart' })).toHaveAttribute('aria-busy', 'true');
     expect(selected()).toBeChecked();
     expect(native.runBulkAction).toHaveBeenCalledOnce();
     const requests = native.runBulkAction.mock.calls[0][1].requests as ActionRequest[];
@@ -231,7 +243,7 @@ describe('list bulk actions', () => {
     await act(async () => {
       approval.resolve(parent('running'));
     });
-    expect(screen.queryByRole('dialog', { name: 'Running action' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Restart' })).not.toHaveAttribute('aria-busy');
     expect(selected()).toBeChecked();
     update({ rows: [row('api', { revision: '8' }), ...deployments.slice(1)] });
     updateActivity(parent('succeeded'));
@@ -252,9 +264,7 @@ describe('list bulk actions', () => {
       const { recordOf, update, updateActivity } = scenario(deployments, restart, witness);
       await selectAll();
       run();
-      await waitFor(() => {
-        expect(screen.queryByRole('dialog', { name: 'Running action' })).toBeNull();
-      });
+      await admitted();
 
       updateActivity(parent('running'));
       recordOf.mockReturnValue(undefined);
@@ -289,9 +299,7 @@ describe('list bulk actions', () => {
     const { updateActivity } = scenario(Array.from({ length: count }, (_, index) => row(`item-${index}`)));
     await selectAll();
     run();
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Running action' })).toBeNull();
-    });
+    await admitted();
     expect(screen.getByText(`${count} selected`)).toBeVisible();
     updateActivity(parent('succeeded'));
     expect(screen.queryByText(`${count} selected`)).toBeNull();
@@ -355,7 +363,10 @@ describe('list bulk actions', () => {
     scenario(deployments);
     await selectAll();
     run();
-    await screen.findByRole('dialog', { name: 'Running action' });
+    await waitFor(() => {
+      expect(native.runBulkAction).toHaveBeenCalledOnce();
+    });
+    expect(screen.getByRole('button', { name: 'Restart' })).toHaveAttribute('aria-busy', 'true');
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select worker' }));
 
@@ -379,9 +390,7 @@ describe('list bulk actions', () => {
     const { updateActivity } = scenario(deployments);
     await selectAll();
     run();
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Running action' })).toBeNull();
-    });
+    await admitted();
 
     updateActivity(parent('failed'));
     expect(screen.getByText('3 selected')).toBeVisible();
@@ -401,8 +410,8 @@ describe('list bulk actions', () => {
 
     await waitFor(() => {
       expect(native.runBulkAction).toHaveBeenCalledOnce();
-      expect(screen.queryByRole('dialog', { name: 'Running action' })).toBeNull();
     });
+    await admitted();
     expect(screen.queryByRole('dialog', { name: 'Action failed' })).toBeNull();
     updateActivity(parent('succeeded'));
     await waitFor(() => {
@@ -423,9 +432,7 @@ describe('list bulk actions', () => {
     const { updateActivity } = scenario(deployments);
     await selectAll();
     run();
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Running action' })).toBeNull();
-    });
+    await admitted();
 
     if (change === 'idle expiry') {
       connection.expireIdle();
@@ -449,16 +456,12 @@ describe('list bulk actions', () => {
     const { updateActivity } = scenario(deployments);
     await selectAll();
     run();
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Running action' })).toBeNull();
-    });
+    await admitted();
 
     fireEvent.click(selected());
     fireEvent.click(selected());
     run();
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Running action' })).toBeNull();
-    });
+    await admitted();
 
     updateActivity(parent('succeeded', 'first'));
     expect(screen.getByText('3 selected')).toBeVisible();

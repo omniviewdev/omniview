@@ -1,4 +1,71 @@
 @layer ov.shell {
+  /* The consent window is a page of its own: the document is the window, and only the details scroll. */
+  :global(html),
+  :global(body) {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .root {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    block-size: 100dvh;
+    min-block-size: 0;
+    padding: var(--ov-spacing-20) var(--ov-spacing-12) var(--ov-spacing-16);
+    overflow: hidden;
+    background-color: var(--ov-surface-backdrop);
+    color: var(--ov-fg);
+  }
+
+  .header {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+    padding-inline: var(--ov-spacing-8);
+  }
+
+  .title,
+  .message {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* A headline that wraps breaks into even lines, not a long line and a stub. */
+  .title {
+    text-wrap: balance;
+  }
+
+  .message {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+  }
+
+  /* The only scroller of the page. It takes what the header and footer leave. */
+  .scroll {
+    flex: 1 1 0;
+    min-block-size: 0;
+    overflow-y: auto;
+    border-radius: var(--ov-radius-control);
+  }
+
+  .scroll:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .footer {
+    flex: 0 0 auto;
+    padding-block-start: var(--ov-spacing-4);
+    padding-inline: var(--ov-spacing-8);
+  }
+
   .details {
     min-inline-size: 0;
     overflow-wrap: anywhere;

@@ -6,10 +6,14 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,32 +26,112 @@ import (
 )
 
 const (
+	// The consent window must be refused a second window's attack before the
+	// document may answer; the closing variant has no second window.
 	nativeProofArgument = "--test-consent-native-proof"
-	nativeProofTimeout  = 15 * time.Second
-	nativeProofClose    = "native-close"
+	nativeCloseArgument = "--test-consent-native-close"
+	// nativeWarmArgument is followed by a directory. The child leaves a marker
+	// there once its document is loaded and waiting for a prompt.
+	nativeWarmArgument = "--test-consent-native-warm="
+	nativeWarmMarker   = "document-waiting"
+	// nativeFitArgument is followed by a directory too. The child records the
+	// window's bounds there, when it is shown and after each resize.
+	nativeFitArgument  = "--test-consent-native-fit="
+	nativeBoundsLog    = "bounds.txt"
+	nativeProofTimeout = 15 * time.Second
+	nativeProofClose   = "native-close"
+	nativeProofWarm    = "native-warm"
+	nativeProofFit     = "native-fit"
 )
 
 //go:embed testdata
 var nativeFixture embed.FS
 
-func TestMain(m *testing.M) {
+func init() {
 	// Only the test executable can launch a second webview in the child.
-	if len(os.Args) == 2 && os.Args[1] == nativeProofArgument {
-		os.Exit(runNativeProof())
-	}
-	os.Exit(m.Run())
+	childModes[nativeProofArgument] = func(string) int { return runNativeProof("", true) }
+	childModes[nativeCloseArgument] = func(string) int { return runNativeProof("", false) }
+	childModes[nativeWarmArgument] = func(dir string) int { return runNativeProof(dir, false) }
+	childModes[nativeFitArgument] = func(dir string) int { return runNativeProof(dir, false) }
 }
 
 func TestNativeConsentWindowProvenance(t *testing.T) {
-	require.True(t, checkNativeConsent(t, "native-proof"),
+	require.True(t, checkNativeConsent(t, nativeProofArgument, "native-proof"),
 		"the consent document must appear and succeed only after the second window was refused")
 }
 
 func TestNativeConsentWindowCloseDenies(t *testing.T) {
-	require.False(t, checkNativeConsent(t, nativeProofClose))
+	require.False(t, checkNativeConsent(t, nativeCloseArgument, nativeProofClose))
 }
 
-func checkNativeConsent(t *testing.T, requestID string) bool {
+// A warm child has its document loaded, and the page waiting for a prompt,
+// before the host has one. The prompt must still appear and be answered.
+func TestNativeWarmConsentWindowTakesALatePrompt(t *testing.T) {
+	skipWithoutNativeConsent(t)
+	dir := t.TempDir()
+	p := newPresenter(nativeWarmArgument+dir, nil)
+	defer p.close()
+	p.replenish()
+	require.NoError(t, waitForFile(t.Context(), filepath.Join(dir, nativeWarmMarker)))
+
+	ctx, cancel := context.WithTimeout(t.Context(), nativeProofTimeout)
+	defer cancel()
+	allowed, err := p.Present(ctx, actions.Confirmation{
+		ID: nativeProofWarm, ArgumentsJSON: testArguments, Stage: "exact",
+	})
+	require.NoError(t, err)
+	require.True(t, allowed)
+}
+
+// The window is shown already as tall as its content, and then follows the
+// heights the page reports, within the range a window may be, with its top edge
+// where it was.
+func TestNativeConsentWindowFitsItsContent(t *testing.T) {
+	skipWithoutNativeConsent(t)
+	dir := t.TempDir()
+	host := application.Rect{X: 50, Y: 50, Width: 900, Height: 500}
+	p := newPresenter(nativeFitArgument+dir, func() (application.Rect, bool) { return host, true })
+	defer p.close()
+	p.replenish()
+	require.NoError(t, waitForFile(t.Context(), filepath.Join(dir, nativeWarmMarker)))
+
+	ctx, cancel := context.WithTimeout(t.Context(), nativeProofTimeout)
+	defer cancel()
+	allowed, err := p.Present(ctx, actions.Confirmation{
+		ID: nativeProofFit, ArgumentsJSON: testArguments, Stage: "exact",
+	})
+	require.NoError(t, err)
+	require.True(t, allowed)
+
+	log, err := os.ReadFile(filepath.Join(dir, nativeBoundsLog))
+	require.NoError(t, err)
+	type bounds struct{ x, top, width, height int }
+	var shown bounds
+	var settled []bounds
+	for _, line := range strings.Split(strings.TrimSpace(string(log)), "\n") {
+		var label string
+		var b bounds
+		_, err := fmt.Sscanf(line, "%s %d %d %d %d", &label, &b.x, &b.top, &b.width, &b.height)
+		require.NoError(t, err, line)
+		if label == "shown" {
+			shown = b
+		} else {
+			settled = append(settled, b)
+		}
+	}
+	require.Equal(t, 420, shown.height, "the window must be shown at the height its content reported")
+	// The host window's center, less half of the window.
+	require.Equal(t, host.Y+(host.Height-420)/2, shown.top)
+	require.Len(t, settled, 3)
+	for i, height := range []int{520, windowMinHeight, windowMaxHeight} {
+		require.Equal(t, height, settled[i].height)
+		require.Equal(t, shown.top, settled[i].top, "a resize keeps the top edge")
+		require.Equal(t, shown.x, settled[i].x)
+		require.Equal(t, shown.width, settled[i].width)
+	}
+}
+
+func skipWithoutNativeConsent(t *testing.T) {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("slow: starts real native webviews")
@@ -57,33 +141,38 @@ func checkNativeConsent(t *testing.T, requestID string) bool {
 	}
 	// The subprocess must load packaged assets even if its parent uses Vite.
 	t.Setenv("FRONTEND_DEVSERVER_URL", "http://127.0.0.1:1")
+}
+
+func checkNativeConsent(t *testing.T, argument, requestID string) bool {
+	t.Helper()
+	skipWithoutNativeConsent(t)
 	ctx, cancel := context.WithTimeout(t.Context(), nativeProofTimeout)
 	defer cancel()
-	allowed, err := present(ctx, nativeProofArgument, actions.Confirmation{
+	p := newPresenter(argument, nil)
+	defer p.close()
+	allowed, err := p.Present(ctx, actions.Confirmation{
 		ID: requestID, ArgumentsJSON: testArguments, Stage: "exact",
 	})
 	require.NoError(t, err)
 	return allowed
 }
 
-func runNativeProof() int {
+// runNativeProof is the consent child with a second window beside it when
+// foreign is set, and, when warmDir is, a marker left once the page waits.
+func runNativeProof(warmDir string, foreign bool) int {
 	profile, err := childProfile()
-	if err != nil {
-		return exitFailure
-	}
-	request, err := receivePrompt(os.Stdin, os.Stdout)
-	if err != nil {
+	if err != nil || !pipe(os.Stdin) || !pipe(os.Stdout) {
 		return exitFailure
 	}
 	files, err := fs.Sub(nativeFixture, "testdata")
 	if err != nil {
 		return exitFailure
 	}
-	ctx, cancel := promptContext(request, os.Stdin)
-	defer cancel()
+	dialog := newDialog(context.Background(), files)
+	defer dialog.stop()
 	proof := &twoWindowProof{
-		dialog: newDialog(ctx, files, request), cancel: cancel, foreignVerified: make(chan struct{}, 1),
-		shown: make(chan struct{}, 1),
+		dialog: dialog, cancel: dialog.stop, foreignVerified: make(chan struct{}, 1),
+		shown: make(chan struct{}, 1), warmDir: warmDir,
 	}
 	app, finish, ok := newWailsDialog(profile, proof.dialog, proof, os.Stdout)
 	if !ok {
@@ -91,13 +180,14 @@ func runNativeProof() int {
 	}
 	proof.view = openConsentWindow(app, proof.dialog)
 	proof.view.OnWindowEvent(events.Common.WindowShow, proof.windowShown)
-	if request.Request.ID != nativeProofClose {
-		foreign := window.NewWebviewWindow(app, application.WebviewWindowOptions{
+	if foreign {
+		other := window.NewWebviewWindow(app, application.WebviewWindowOptions{
 			Name: "test-plugin-window", Title: "Test plugin window", URL: documentPath, Hidden: true,
 		})
-		proof.foreignID = strconv.FormatUint(uint64(foreign.ID()), 10)
+		proof.foreignID = strconv.FormatUint(uint64(other.ID()), 10)
 	}
-	return runWailsDialog(app, proof.dialog, finish)
+	go dialog.receive(os.Stdin)
+	return runWailsDialog(app, proof.view, proof.dialog, finish)
 }
 
 type twoWindowProof struct {
@@ -107,6 +197,22 @@ type twoWindowProof struct {
 	foreignID       string
 	view            *application.WebviewWindow
 	shown           chan struct{}
+	warmDir         string
+	logMu           sync.Mutex
+}
+
+// recordBounds appends the window's bounds, as they are now, to the log the
+// test reads once the child is gone.
+func (p *twoWindowProof) recordBounds(label string) {
+	b := p.view.Bounds()
+	p.logMu.Lock()
+	defer p.logMu.Unlock()
+	file, err := os.OpenFile(filepath.Join(p.warmDir, nativeBoundsLog), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer func() { _ = file.Close() }()
+	_, _ = fmt.Fprintf(file, "%s %d %d %d %d\n", label, b.X, b.Y, b.Width, b.Height)
 }
 
 func (p *twoWindowProof) windowShown(*application.WindowEvent) {
@@ -133,6 +239,13 @@ func (p *twoWindowProof) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
+	if stamp == p.dialog.windowID && r.URL.Path == requestPath && p.warmDir != "" && !p.dialog.isArmed() {
+		// The page asked before any prompt existed and now waits for it.
+		_ = os.WriteFile(filepath.Join(p.warmDir, nativeWarmMarker), nil, 0o600)
+	}
+	if stamp == p.dialog.windowID && p.warmDir != "" && p.serveBounds(w, r) {
+		return
+	}
 	if stamp == p.dialog.windowID && r.URL.Path == "/__native-proof/wait" {
 		for _, proof := range []chan struct{}{p.foreignVerified, p.shown} {
 			select {
@@ -148,6 +261,28 @@ func (p *twoWindowProof) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.dialog.ServeHTTP(w, r)
 }
 
+// serveBounds lets the page ask the child to look at its window: once it is
+// shown, and once the main thread has taken what the page's last resize queued.
+func (p *twoWindowProof) serveBounds(w http.ResponseWriter, r *http.Request) bool {
+	switch r.URL.Path {
+	case "/__native-proof/shown":
+		select {
+		case <-p.shown:
+		case <-p.dialog.ctx.Done():
+			w.WriteHeader(http.StatusGone)
+			return true
+		}
+		p.recordBounds("shown")
+	case "/__native-proof/settled":
+		application.InvokeSync(func() {})
+		p.recordBounds("settled")
+	default:
+		return false
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return true
+}
+
 func (p *twoWindowProof) serveForeign(w http.ResponseWriter, r *http.Request) bool {
 	switch r.URL.Path {
 	case documentPath:
@@ -159,13 +294,22 @@ func (p *twoWindowProof) serveForeign(w http.ResponseWriter, r *http.Request) bo
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(document)
 	case "/__native-proof/attack":
+		// A warm child's windows exist before its prompt. The attack must
+		// hold the real challenge, or it would prove nothing.
+		select {
+		case <-p.dialog.armed:
+		case <-p.dialog.ctx.Done():
+			return true
+		}
 		w.Header().Set("Content-Type", jsonContentType)
 		_ = json.NewEncoder(w).Encode(map[string]string{
 			"id": p.dialog.windowID, "challenge": p.dialog.prompt.Challenge,
 		})
 	case "/__native-proof/report":
 		const refused = "403"
-		if r.URL.Query().Get("read") != refused || r.URL.Query().Get("answer") != refused {
+		query := r.URL.Query()
+		if query.Get("read") != refused || query.Get("answer") != refused ||
+			query.Get("rendered") != refused || query.Get("resize") != refused {
 			p.cancel()
 			return true
 		}
