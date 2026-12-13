@@ -193,7 +193,7 @@ func (pm *pluginManager) AttachCredentialSources(ctx context.Context, pluginID, 
 	if attached && held.current(epoch, desired, approved) {
 		return nil
 	}
-	return pm.attachCredentialSet(ctx, process, connectionID, epoch, desired, generation)
+	return pm.attachCredentialSet(ctx, pluginID, process, connectionID, epoch, desired, generation)
 }
 
 // CredentialSourcesAttachment says what AttachCredentialSources would do for the connection under epoch, and does nothing:
@@ -250,14 +250,17 @@ func credentialSetValid(slots map[string]struct{}, desired map[string]credential
 }
 
 func (pm *pluginManager) attachCredentialSet(
-	ctx context.Context, process credentialProcess, connectionID string, epoch uint64,
+	ctx context.Context, pluginID string, process credentialProcess, connectionID string, epoch uint64,
 	desired map[string]credentialhost.CredentialID, generation uint64,
 ) error {
 	// Preparing a set revokes the connection's previous one, whatever becomes of the attach: from here the host holds no
-	// set of it that it could call current.
+	// set of it that it could call current, and a recipe that only that set held is read by no connection of the plugin once this
+	// attach is done, whatever it comes to: its lease ends.
 	pm.credentialBinds.mu.Lock()
+	replaced := process.attached[connectionID]
 	delete(process.attached, connectionID)
 	pm.credentialBinds.mu.Unlock()
+	defer func() { pm.endLeases(pluginID, slotCredentials(replaced.slots)...) }()
 
 	set, err := process.credentials.Prepare(connectionID, desired)
 	if err != nil {
@@ -316,12 +319,15 @@ func attachClass(err error) codes.Code {
 // RevokeCredentialSources revokes in the registry every reference of the connections' sources, and forgets that they
 // were attached, so that the next start of each attaches a new set under a greater revision. The resource controller
 // calls it before the plugin sees what retires the connections, under its profile lock: it calls nothing but the
-// registry, and waits for nothing.
+// registry, the lease cache and the controller's record of what runs, and waits for nothing. A recipe that only the sets it revokes
+// held is read by no connection of the plugin any more: its lease ends.
 func (pm *pluginManager) RevokeCredentialSources(pluginID string, connectionIDs []string) {
+	var revoked []credentialhost.CredentialID
 	pm.credentialBinds.mu.Lock()
 	process, bound := pm.credentialBinds.processes[pluginID]
 	if bound {
 		for _, id := range connectionIDs {
+			revoked = append(revoked, slotCredentials(process.attached[id].slots)...)
 			delete(process.attached, id)
 		}
 	}
@@ -332,4 +338,5 @@ func (pm *pluginManager) RevokeCredentialSources(pluginID string, connectionIDs 
 	for _, id := range connectionIDs {
 		process.credentials.Remove(id)
 	}
+	pm.endLeases(pluginID, revoked...)
 }

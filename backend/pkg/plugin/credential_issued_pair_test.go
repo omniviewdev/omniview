@@ -514,3 +514,25 @@ func TestTheIssuedCredentialChainLeavesNoGoroutineBehindOnceItsPluginsAreUnloade
 
 	requireGoroutinesBackTo(t, before, "the chain has ended", append(credentialBindCreators(), "credentialhost")...)
 }
+
+// A binding that was cleared for the next start of a running connection leaves its lease while the connection runs, and the stop of the
+// connection ends it: the set that was attached holds nothing that a running connection serves. Nothing is asked of the issuer for it again.
+func TestStoppingARunningConnectionWhoseBindingWasClearedForItsNextStartEndsTheLease(t *testing.T) {
+	ic := newIssuedChain(t)
+	id := ic.recipe("ttl60s")
+	ic.bindAndStart(id, "conn-1")
+	_, digest := leaseOf(t, ic.check("conn-1"))
+	outcome, err := ic.pm.ClearCredentialBinding(ic.hostContext(), credentialPluginID, "conn-1", api, BindingApplyAtNextStart)
+	require.NoError(t, err)
+	require.Equal(t, BindingSavedForNextStart, outcome.Applied)
+	require.Equal(t, IssuedLeaseActive, ic.leaseState(id).State, "the running connection still holds the lease")
+	_, still := leaseOf(t, ic.check("conn-1"))
+	require.Equal(t, digest, still, "and is served it")
+
+	_, err = ic.ctrl.StopConnection(ic.hostContext(), credentialPluginID, "conn-1")
+	require.NoError(t, err)
+
+	require.Equal(t, IssuedLeaseIdle, ic.leaseState(id).State, "the stop ends the lease")
+	require.False(t, ic.pm.IssuedCredentials().Cache().State(credentialPluginID, id).Entry)
+	require.Len(t, ic.issues(), 1, "and the issuer was asked for nothing more")
+}

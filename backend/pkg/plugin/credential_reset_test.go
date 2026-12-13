@@ -731,6 +731,8 @@ func (*parkedChanges) RestartRunningConnection(context.Context, string, string) 
 	return false, nil
 }
 
+func (*parkedChanges) ConnectionStarted(string, string) bool { return false }
+
 func (c *parkedChanges) release() { c.once.Do(func() { close(c.freed) }) }
 
 // A change of a binding that wrote its record before the reset and reaches the table after it is overtaken: the table is not given a

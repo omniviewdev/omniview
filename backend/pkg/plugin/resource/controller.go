@@ -862,6 +862,7 @@ func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID 
 	}
 	defer finishResource(ctx, &retErr)
 	c.retireConnectionCalls(pluginID, connectionID)
+	stops := c.credentialStops()
 	ctx, call, err := c.beginConnectionCall(ctx, pluginID, connectionID)
 	if err != nil {
 		return types.Connection{}, err
@@ -888,6 +889,9 @@ func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID 
 	if err != nil {
 		telemetryutil.RecordError(span, err)
 		return types.Connection{}, err
+	}
+	if stops != nil {
+		stops.ConnectionStopped(pluginID, connectionID)
 	}
 	return conn, nil
 }
