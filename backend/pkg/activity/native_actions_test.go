@@ -522,6 +522,305 @@ func TestNativeActionBatchCancellationProjectionFencesReplacedSocket(t *testing.
 	})
 }
 
+func admitNativeActionStopCaller(t *testing.T, ctx context.Context) invocation.Request {
+	t.Helper()
+	// Admit the same operation for an external agent so registration, not admission, rejects it.
+	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error {
+		return nil
+	}))
+	admitted, err := boundary.Admit(ctx, "resource.StreamAction",
+		invocation.Target{Provider: "alpha", Connection: "cluster", Action: "restart"})
+	require.NoError(t, err)
+	caller, ok := invocation.FromContext(admitted)
+	require.True(t, ok)
+	return caller
+}
+
+func beginNativeStreamingAttempt(t *testing.T, s *Service) sdk.Record {
+	t.Helper()
+	pin := nativeAttemptPin(sdkaction.ScopeConnection)
+	pin.Streaming = true
+	attempt, err := s.BeginUserActionAttempt(nativeAttemptOwner, nativeAttemptSpec(), pin, "")
+	require.NoError(t, err)
+	return attempt
+}
+
+func reportNativeAttemptRunning(t *testing.T, s *Service, attempt sdk.Record) {
+	t.Helper()
+	_, err := s.ReportOwnedTask(nativeAttemptOwner, sdk.ReportTaskRequest{
+		ID: attempt.ID, Presentation: attempt.Presentation, State: stateRunning,
+	})
+	require.NoError(t, err)
+}
+
+func TestNativeActionStopProjectsOnlyToItsAuthenticatedWindow(t *testing.T) {
+	for _, tc := range []struct {
+		outcome      string
+		cancellation string
+	}{
+		{stateCancelled, cancellationAcknowledged},
+		{stateSucceeded, cancellationUnsupported},
+	} {
+		t.Run(tc.outcome, func(t *testing.T) {
+			s, root := newActionBaselineService(t)
+			realm := invocation.NewWindowRealm(nil)
+			frontend := &FrontendService{Service: s, Realm: realm}
+			fallback := batchTestCaller(1)
+			owner := invocation.WithNativeWindowID(fallback, 1)
+			other := invocation.WithNativeWindowID(batchTestCaller(2), 2)
+			caller := admitNativeActionStopCaller(t, invocation.NewAuthenticatedWindows(realm).Context(owner))
+			attempt := beginNativeStreamingAttempt(t, s)
+
+			ownerSub, err := frontend.Subscribe(owner)
+			require.NoError(t, err)
+			otherSub, err := frontend.Subscribe(other)
+			require.NoError(t, err)
+			_, err = frontend.Attach(owner, ownerSub.ID)
+			require.NoError(t, err)
+			_, err = frontend.Attach(other, otherSub.ID)
+			require.NoError(t, err)
+			changes := make(map[string]Change)
+			s.emit = func(topic string, change Change) { changes[topic] = change }
+			emitted := func(sub Subscription) Record {
+				t.Helper()
+				change := changes["activity/change/"+sub.ID]
+				return nativeActionView(t, Snapshot{Revision: change.Revision, Records: change.Records}, attempt.ID)
+			}
+
+			calls := 0
+			stop := func() error { calls++; return nil }
+			require.NoError(t, s.RegisterUserActionStop(nativeAttemptOwner, attempt.ID, caller, stop))
+			reportNativeAttemptRunning(t, s, attempt)
+			offer := emitted(ownerSub)
+			require.Equal(t, stateRunning, offer.Task.State)
+			require.Equal(t, cancellationAvailable, offer.Task.Cancellation)
+			require.Equal(t, cancelEffectStop, offer.Task.CancelEffect)
+			require.Equal(t, cancellationUnsupported, emitted(otherSub).Task.Cancellation)
+			require.Empty(t, emitted(otherSub).Task.CancelEffect)
+
+			for _, observer := range []struct {
+				ctx          context.Context
+				cancellation string
+				effect       string
+			}{
+				{owner, cancellationAvailable, cancelEffectStop},
+				{other, cancellationUnsupported, ""},
+				{fallback, cancellationUnsupported, ""},
+			} {
+				view, err := frontend.Snapshot(observer.ctx)
+				require.NoError(t, err)
+				fresh, err := frontend.Subscribe(observer.ctx)
+				require.NoError(t, err)
+				attached, err := frontend.Attach(observer.ctx, fresh.ID)
+				require.NoError(t, err)
+				for _, snapshot := range []Snapshot{view, fresh.Snapshot, attached} {
+					task := nativeActionView(t, snapshot, attempt.ID).Task
+					require.Equal(t, observer.cancellation, task.Cancellation)
+					require.Equal(t, observer.effect, task.CancelEffect)
+				}
+			}
+
+			assertNoDurableStop := func() {
+				t.Helper()
+				data, err := root.ReadFile("activities.json")
+				require.NoError(t, err)
+				disk, err := decodePersistedState(data)
+				require.NoError(t, err)
+				require.Contains(t, disk.Records, attempt.ID)
+				task := disk.Records[attempt.ID].Record.Task
+				require.Equal(t, cancellationUnsupported, task.Cancellation)
+				require.Empty(t, task.CancelEffect)
+				require.NotContains(t, string(data), caller.ID())
+				require.NotContains(t, string(data), caller.Principal().Owner())
+			}
+			assertNoDurableStop()
+			for _, ctx := range []context.Context{other, fallback} {
+				_, err = frontend.RequestCancellation(ctx, attempt.ID)
+				require.Error(t, err)
+			}
+			_, err = s.RequestCancellation(attempt.ID)
+			require.Error(t, err, "a generic Go caller cannot request the window's stop")
+			require.Zero(t, calls)
+
+			requested, err := frontend.RequestCancellation(owner, attempt.ID)
+			require.NoError(t, err)
+			require.Equal(t, stateRunning, requested.Task.State)
+			require.Empty(t, requested.FinishedAt)
+			require.Equal(t, cancellationRequested, requested.Task.Cancellation)
+			require.Equal(t, cancelEffectStop, requested.Task.CancelEffect)
+			require.Greater(t, requested.Revision, offer.Revision)
+			require.Equal(t, cancellationRequested, emitted(ownerSub).Task.Cancellation)
+			require.Equal(t, cancellationUnsupported, emitted(otherSub).Task.Cancellation)
+			require.Empty(t, emitted(otherSub).Task.CancelEffect)
+			assertNoDurableStop()
+
+			again, err := frontend.RequestCancellation(owner, attempt.ID)
+			require.NoError(t, err)
+			require.Equal(t, requested.Revision, again.Revision)
+			require.Equal(t, cancellationRequested, again.Task.Cancellation)
+			require.Equal(t, 1, calls)
+
+			reportNativeAttemptRunning(t, s, attempt)
+			require.Equal(t, cancellationRequested, emitted(ownerSub).Task.Cancellation)
+			require.Equal(t, cancellationUnsupported, emitted(otherSub).Task.Cancellation)
+			require.Equal(t, cancellationUnsupported, nativeActionView(t, s.Snapshot(), attempt.ID).Task.Cancellation)
+
+			finishNativeAttempt(t, s, attempt, tc.outcome)
+			for _, sub := range []Subscription{ownerSub, otherSub} {
+				terminal := emitted(sub)
+				require.Equal(t, tc.outcome, terminal.Task.State)
+				require.NotEmpty(t, terminal.FinishedAt)
+				require.Equal(t, tc.cancellation, terminal.Task.Cancellation)
+				require.Empty(t, terminal.Task.CancelEffect)
+			}
+			_, err = frontend.RequestCancellation(owner, attempt.ID)
+			require.Error(t, err)
+			require.Error(t, s.RegisterUserActionStop(nativeAttemptOwner, attempt.ID, caller, stop))
+			require.Equal(t, 1, calls)
+		})
+	}
+}
+
+func TestNativeActionStopProjectionFencesReplacedSocket(t *testing.T) {
+	s, _ := newActionBaselineService(t)
+	synctest.Test(t, func(t *testing.T) {
+		const client = "page"
+		var current atomic.Pointer[batchPageWindow]
+		first := &batchPageWindow{
+			batchTestWindow: batchTestWindow{activityTestWindow: activityTestWindow{Window: nil, id: 1}},
+			client:          client,
+		}
+		current.Store(first)
+		realm := invocation.NewWindowRealm(nil, invocation.WithPageSweep(func(id string) application.Window {
+			if window := current.Load(); id == client && window != nil {
+				return window
+			}
+			return nil
+		}, time.Second))
+		t.Cleanup(func() {
+			current.Store(nil)
+			time.Sleep(3 * time.Second) // Advance the realm's two retirement sweeps on the virtual clock.
+		})
+		frontend := &FrontendService{Service: s, Realm: realm}
+		ctx := invocation.WithPage(context.WithValue(context.Background(), application.WindowKey, first), client)
+		windows := invocation.NewAuthenticatedWindows(realm)
+		caller := admitNativeActionStopCaller(t, windows.Context(ctx))
+		sub, err := frontend.Subscribe(ctx)
+		require.NoError(t, err)
+		_, err = frontend.Attach(ctx, sub.ID)
+		require.NoError(t, err)
+		var latest Change
+		s.emit = func(_ string, change Change) { latest = change }
+		report := func(attempt sdk.Record, want string) {
+			t.Helper()
+			reportNativeAttemptRunning(t, s, attempt)
+			task := nativeActionView(t, Snapshot{Revision: latest.Revision, Records: latest.Records}, attempt.ID).Task
+			require.Equal(t, want, task.Cancellation)
+		}
+		var oldStops, newStops int
+		attempt := beginNativeStreamingAttempt(t, s)
+		require.NoError(t, s.RegisterUserActionStop(nativeAttemptOwner, attempt.ID, caller, func() error {
+			oldStops++
+			return nil
+		}))
+		report(attempt, cancellationAvailable)
+
+		replacement := &batchPageWindow{
+			batchTestWindow: batchTestWindow{activityTestWindow: activityTestWindow{Window: nil, id: 2}},
+			client:          client,
+		}
+		current.Store(replacement)
+		require.NoError(t, caller.Principal().WindowLifetime().Err(), "replacement precedes retirement")
+		_, err = frontend.RequestCancellation(ctx, attempt.ID)
+		require.Error(t, err, "a replaced socket cannot stop even its own attempt")
+		report(attempt, cancellationUnsupported)
+
+		reopened := invocation.WithPage(context.WithValue(context.Background(), application.WindowKey, replacement), client)
+		newCaller := admitNativeActionStopCaller(t, windows.Context(reopened))
+		fresh := beginNativeStreamingAttempt(t, s)
+		require.NoError(t, s.RegisterUserActionStop(nativeAttemptOwner, fresh.ID, newCaller, func() error {
+			newStops++
+			return nil
+		}))
+		report(fresh, cancellationUnsupported)
+
+		require.NoError(t, frontend.Heartbeat(reopened, sub.ID))
+		require.NoError(t, frontend.Heartbeat(ctx, sub.ID), "a stale heartbeat cannot recover view authority")
+		report(fresh, cancellationAvailable)
+		report(attempt, cancellationUnsupported)
+		_, err = frontend.RequestCancellation(reopened, attempt.ID)
+		require.Error(t, err, "rebind cannot transfer the original stop capability")
+		_, err = frontend.RequestCancellation(ctx, fresh.ID)
+		require.Error(t, err)
+		got, err := frontend.RequestCancellation(reopened, fresh.ID)
+		require.NoError(t, err)
+		require.Equal(t, cancellationRequested, got.Task.Cancellation)
+		require.Zero(t, oldStops)
+		require.Equal(t, 1, newStops)
+
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+		require.Error(t, caller.Principal().WindowLifetime().Err())
+		unbound := beginNativeStreamingAttempt(t, s)
+		require.Error(t, s.RegisterUserActionStop(nativeAttemptOwner, unbound.ID, caller, func() error {
+			t.Error("retired socket registered a stop")
+			return nil
+		}))
+	})
+}
+
+func TestNativeActionStopRejectsUnauthorizedRegistration(t *testing.T) {
+	s, _ := newActionBaselineService(t)
+	realm := invocation.NewWindowRealm(nil)
+	frontend := &FrontendService{Service: s, Realm: realm}
+	window := invocation.WithNativeWindowID(batchTestCaller(1), 1)
+	caller := admitNativeActionStopCaller(t, invocation.NewAuthenticatedWindows(realm).Context(window))
+	agentCaller := admitNativeActionStopCaller(t, invocation.NewScope(invocation.ExternalAgent).Context(t.Context()))
+	unboundUI := admitNativeActionStopCaller(t, invocation.NewScope(invocation.TrustedUI).Context(t.Context()))
+	attempt := beginNativeStreamingAttempt(t, s)
+	nonStreaming, err := s.BeginUserActionAttempt(nativeAttemptOwner, nativeAttemptSpec(), nativeAttemptPin(sdkaction.ScopeConnection), "")
+	require.NoError(t, err)
+	agent, err := s.BeginAgentTask(nativeAttemptOwner, *nativeAttemptSpec().Source, "Restart", actorTestSession)
+	require.NoError(t, err)
+	parent, children, err := s.BeginUserActionBatch(nativeAttemptOwner, taskSpec("Batch"), []sdk.Spec{taskSpec("Child")}, nil)
+	require.NoError(t, err)
+
+	rejected := func() error { t.Error("rejected callback ran"); return nil }
+	for _, tc := range []struct {
+		name   string
+		id     string
+		owner  string
+		caller invocation.Request
+	}{
+		{"wrong producer", attempt.ID, "native:beta", caller},
+		{"agent caller", attempt.ID, nativeAttemptOwner, agentCaller},
+		{"agent activity", agent.ID, nativeAttemptOwner, caller},
+		{"batch child", children[0].ID, nativeAttemptOwner, caller},
+		{"batch parent", parent.ID, nativeAttemptOwner, caller},
+		{"non-streaming", nonStreaming.ID, nativeAttemptOwner, caller},
+		{"unbound UI", attempt.ID, nativeAttemptOwner, unboundUI},
+		{"missing caller", attempt.ID, nativeAttemptOwner, invocation.Request{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Error(t, s.RegisterUserActionStop(tc.owner, tc.id, tc.caller, rejected))
+			_, err := frontend.RequestCancellation(window, tc.id)
+			require.Error(t, err)
+		})
+	}
+
+	stops := 0
+	require.Error(t, s.RegisterUserActionStop(nativeAttemptOwner, attempt.ID, caller, nil))
+	require.NoError(t, s.RegisterUserActionStop(nativeAttemptOwner, attempt.ID, caller, func() error {
+		stops++
+		return nil
+	}))
+	require.Error(t, s.RegisterUserActionStop(nativeAttemptOwner, attempt.ID, caller, rejected))
+	reportNativeAttemptRunning(t, s, attempt)
+	_, err = frontend.RequestCancellation(window, attempt.ID)
+	require.NoError(t, err)
+	require.Equal(t, 1, stops, "duplicate registration cannot replace the original stop")
+}
+
 func TestNativeActionDiskValidationRejectsSpoofedLineage(t *testing.T) {
 	s, root := newActionBaselineService(t)
 	spec, pin := nativeAttemptSpec(), nativeAttemptPin(sdkaction.ScopeConnection)
