@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react';
 import type { IconName, LinkTarget, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StatusRole, VisualRef } from '@omniviewdev/kit';
-import type { ExtensionRootV1, HistoryHostV1, HostRecord, ResourceReference, ScopeEntry, Value, VisualKey } from '@omniviewdev/runtime/ui/v2';
+import type { ExtensionRootV1, HistoryHostV1, HostRecord, ResourceReference, ScopeEntry, TypeActionTarget, Value, VisualKey } from '@omniviewdev/runtime/ui/v2';
 import type { DetailPageDefinition, DetailSource, DetailTab, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from '../../page';
 import type { ShellAccent, ShellScopeFace, ShellTreeNode } from '../../shell';
 import type { StatusRefinement } from '@omniviewdev/kit';
@@ -424,6 +424,10 @@ export type ListPageViewV1<TRow> = {
   readonly selectionIdentity?: ((row: TRow) => string | ResourceReference) | undefined;
   /** Opt in to the host's row and selection Delete actions. Return the row's exact current target, or `undefined` when it cannot be deleted. */
   readonly deleteTarget?: ((row: TRow) => ResourceDeleteTargetV1 | undefined) | undefined;
+  /** The already displayed native record for this row. Do not resolve or fetch it here. */
+  readonly actionRecord?: ((row: TRow) => HostRecord | undefined) | undefined;
+  /** Exact native type and scope read by this list. Omit for a mixed or non-resource list. */
+  readonly actionTypeTarget?: TypeActionTarget | undefined;
 };
 
 /**
@@ -470,6 +474,8 @@ export type DetailPageViewV1 = {
   readonly source: DetailSource;
   /** The reference of the displayed record, including while it refreshes. The host uses it to distinguish a pending deletion from a replacement at the same route. */
   readonly resourceReference?: ResourceReference | undefined;
+  /** The already displayed native record, only while it is current. Do not resolve or fetch it here. */
+  readonly actionRecord?: (() => HostRecord | undefined) | undefined;
   /** True while this visit owns a dirty in-memory draft. Keep reporting it across subtabs and read failures. Report false when the draft is discarded or clean. */
   readonly unsaved?: boolean | undefined;
 };

@@ -1,0 +1,387 @@
+import { Events } from '@omniviewdev/runtime/runtime';
+import { GetActions } from '../../../../packages/omniviewdev-runtime/src/action/host';
+import { observeEventsLink } from '../../../../packages/omniviewdev-runtime/src/eventsReconnect';
+import type { Location, TabId, TabsStore } from '../../../shell';
+import type { ConnectionsStore } from '../connections';
+import type { PluginSource } from '../contributions';
+import { sameLoad, type PluginEntry } from '../pluginStore';
+import { sidebarScope } from '../sidebarMount';
+import { createActionRunner, type ActionRunner } from './run';
+import { createActionStore, type ActionStore } from './store';
+import type { ActionItemV1, ActionTargetV1 } from './types';
+
+export interface ActionHost {
+  readonly store: ActionStore;
+  readonly runner: ActionRunner;
+  subscribe(listener: () => void): () => void;
+  snapshot(): number;
+  active(): readonly ActionItemV1[];
+  /** Whether this exact foreground projection can still be invoked. */
+  current(item: ActionItemV1): boolean;
+}
+
+type Ready = Extract<PluginEntry, { phase: 'ready' }>;
+
+export type ActionPagePlace = {
+  readonly entry: Ready;
+  readonly location: Location;
+  readonly tabId: TabId;
+  readonly connection: string;
+};
+
+export type ActionPageEvidence = {
+  /** A type catalog can be kept warm even while its page cannot act. */
+  readonly type?: ActionTargetV1 | undefined;
+  readonly instance?: ActionTargetV1 | undefined;
+  readonly instanceRevision?: string | undefined;
+  /** Pure check used for discovery. */
+  readonly current: () => boolean;
+  /** Recheck the exact current data and filter immediately before invocation. */
+  readonly verify?: ((item: ActionItemV1) => boolean) | undefined;
+};
+
+export interface WindowActionHost extends ActionHost {
+  attach(): () => void;
+  /** Stable identity of a live, foreground page visit. Reading it never acquires data. */
+  visit(place: ActionPagePlace): object | undefined;
+  publish(slot: object, place: ActionPagePlace, evidence: ActionPageEvidence): void;
+  clear(slot: object): void;
+}
+
+type HostDeps = {
+  readonly plugins: PluginSource;
+  readonly tabs: Pick<TabsStore, 'getSnapshot' | 'subscribe'>;
+  readonly connections?: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe' | 'refresh'> | undefined;
+  readonly load?: Parameters<typeof createActionStore>[0];
+};
+
+type Lease = {
+  readonly owner: Ready;
+  readonly target: ActionTargetV1;
+  readonly release: () => void;
+};
+
+type Foreground = {
+  readonly tabId: TabId;
+  readonly visit: number;
+  readonly location: Location;
+  readonly plugin: Lease;
+  readonly connection: Lease | undefined;
+};
+
+type Publication = {
+  readonly slot: object;
+  readonly foreground: Foreground;
+  readonly type: ActionTargetV1 | undefined;
+  readonly instance: ActionTargetV1 | undefined;
+  readonly evidence: ActionPageEvidence;
+  readonly wasCurrent: boolean;
+};
+
+type Projection = {
+  readonly target: ActionTargetV1;
+  readonly version: number;
+  readonly items: readonly ActionItemV1[];
+};
+
+const EMPTY: readonly ActionItemV1[] = Object.freeze([]);
+const NOOP = () => undefined;
+
+async function loadActions(...args: Parameters<typeof GetActions>) {
+  return (await GetActions(...args)) ?? [];
+}
+
+function sameTarget(a: ActionTargetV1 | undefined, b: ActionTargetV1 | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.pluginID !== b.pluginID || a.route.connection !== b.route.connection) return false;
+  if (a.reference || b.reference) return a.reference === b.reference && a.record === b.record;
+  const left = a.typeTarget;
+  const right = b.typeTarget;
+  return left !== undefined && right !== undefined && left.provider === right.provider && left.authority === right.authority && left.type === right.type &&
+    left.scope.length === right.scope.length && left.scope.every((entry, i) => {
+      const other = right.scope[i];
+      return entry.dimension === other.dimension && (entry.match === 'any' ? other.match === 'any' :
+        other.match === 'oneOf' && entry.values.length === other.values.length && entry.values.every((value, j) => value === other.values[j]));
+    });
+}
+
+const connectionKey = (plugin: string, connection: string) => JSON.stringify([plugin, connection]);
+
+/** Own action discovery, invocation and committed targets for exactly one window. */
+export function createActionHost({ plugins, tabs, connections, load = loadActions }: HostDeps): WindowActionHost {
+  const pluginLeases = new Map<string, Lease>();
+  const connectionLeases = new Map<string, Lease>();
+  const pageLeases = new Map<string, () => void>();
+  const blocked = new Set<string>();
+  const listeners = new Set<() => void>();
+  let attached = false;
+  let retired = false;
+  let eventsDown = false;
+  let eventsEpoch = 0;
+  let waitingForConnections = false;
+  let version = 0;
+  let depth = 0;
+  let dirty = false;
+  let foreground: Foreground | undefined;
+  let publication: Publication | undefined;
+  let projected: readonly (Projection | undefined)[] = [];
+  let items = EMPTY;
+
+  function subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  }
+
+  function services() {
+    const store = createActionStore(load);
+    // The window forwards catalog changes and also withdraws visits without
+    // dropping their plugin and connection catalogs.
+    return { store, runner: createActionRunner({ ...store, subscribe }) };
+  }
+  let runtime = services();
+
+  function changed() {
+    if (depth > 0) {
+      dirty = true;
+      return;
+    }
+    const published = ++version;
+    for (const listener of [...listeners]) {
+      if (published !== version) break;
+      if (listeners.has(listener)) listener();
+    }
+  }
+
+  function update(apply: () => void) {
+    depth++;
+    try { apply(); } finally {
+      if (--depth === 0 && dirty) {
+        dirty = false;
+        changed();
+      }
+    }
+  }
+
+  function releasePage() {
+    publication = undefined;
+    for (const release of pageLeases.values()) release();
+    pageLeases.clear();
+  }
+
+  function readForeground() {
+    if (!attached || eventsDown || document.hidden) return undefined;
+    const { active, activeVisit, tabs: allTabs } = tabs.getSnapshot();
+    if (active === null) return undefined;
+    const location = allTabs[active]?.location;
+    if (location === undefined) return undefined;
+    const plugin = pluginLeases.get(location.route.plugin);
+    if (!plugin || !sameLoad(plugins.getSnapshot().find(entry => entry.id === plugin.owner.id), plugin.owner)) return undefined;
+    const key = waitingForConnections ? undefined : sidebarScope(plugin.owner, location.route, connections?.getSnapshot());
+    const connection = key == null ? undefined : connectionLeases.get(connectionKey(plugin.owner.id, key));
+    return foreground?.tabId === active && foreground.visit === activeVisit && foreground.location === location &&
+      foreground.plugin === plugin && foreground.connection === connection ? foreground : { tabId: active, visit: activeVisit, location, plugin, connection };
+  }
+
+  function syncForeground() {
+    const next = readForeground();
+    if (next === foreground) return;
+    foreground = next;
+    projected = [];
+    items = EMPTY;
+    releasePage();
+    changed();
+  }
+
+  function livePage(place: ActionPagePlace): Foreground | undefined {
+    const current = foreground;
+    return current !== undefined && current.tabId === place.tabId && current.location === place.location &&
+      current.connection?.target.route.connection === place.connection && sameLoad(current.plugin.owner, place.entry) &&
+      readForeground() === current ? current : undefined;
+  }
+
+  function retain(owner: Ready, connection: string): Lease {
+    const target = { pluginID: owner.id, route: { connection } };
+    return { owner, target, release: runtime.store.retain(target) };
+  }
+
+  function retireConnection(key: string, lease: Lease) {
+    connectionLeases.delete(key);
+    if (foreground?.connection === lease) syncForeground();
+    lease.release();
+    runtime.store.invalidate(lease.owner.id, lease.target.route.connection);
+  }
+
+  function syncCatalogs() {
+    const owners = new Map<string, Ready>();
+    if (!eventsDown) {
+      for (const entry of plugins.getSnapshot()) {
+        if (entry.phase === 'ready') owners.set(entry.id, entry);
+      }
+    }
+    const wanted = new Map<string, { owner: Ready; connection: string }>();
+    const known = connections?.getSnapshot();
+    if (!eventsDown && !waitingForConnections && known?.loaded && !known.failed) {
+      for (const { plugin, key, state, busy } of known.connections) {
+        const owner = owners.get(plugin);
+        const id = connectionKey(plugin, key);
+        if (owner && state === 'connected' && busy === undefined && !blocked.has(id)) wanted.set(id, { owner, connection: key });
+      }
+    }
+    for (const [key, lease] of connectionLeases) {
+      if (!sameLoad(wanted.get(key)?.owner, lease.owner)) retireConnection(key, lease);
+    }
+    for (const [id, lease] of pluginLeases) {
+      if (sameLoad(owners.get(id), lease.owner)) continue;
+      pluginLeases.delete(id);
+      syncForeground();
+      lease.release();
+      runtime.store.invalidate(id);
+    }
+    for (const [id, owner] of owners) {
+      if (!pluginLeases.has(id)) pluginLeases.set(id, retain(owner, ''));
+    }
+    for (const [key, { owner, connection }] of wanted) {
+      if (!connectionLeases.has(key)) connectionLeases.set(key, retain(owner, connection));
+    }
+    syncForeground();
+  }
+
+  function syncPageLeases(type: ActionTargetV1 | undefined, instance: ActionTargetV1 | undefined) {
+    const typeKey = type?.typeTarget?.type;
+    const instanceKey = instance?.reference?.address.type;
+    for (const [key, release] of pageLeases) {
+      if (key !== typeKey && key !== instanceKey) {
+        pageLeases.delete(key);
+        release();
+      }
+    }
+    if (typeKey !== undefined && type !== undefined && !pageLeases.has(typeKey)) pageLeases.set(typeKey, runtime.store.retain(type));
+    if (instanceKey !== undefined && instance !== undefined && !pageLeases.has(instanceKey)) pageLeases.set(instanceKey, runtime.store.retain(instance));
+  }
+
+  function active(): readonly ActionItemV1[] {
+    const current = foreground;
+    if (current === undefined || current !== readForeground()) return EMPTY;
+    const page = publication?.foreground === current && publication.evidence.current() ? publication : undefined;
+    const targets = [current.plugin.target, current.connection?.target, page?.type, page?.instance];
+    const store = runtime.store;
+    const revision = store.snapshot();
+    const next = targets.map((target, index): Projection | undefined => {
+      if (target === undefined) return undefined;
+      const previous = projected[index];
+      if (previous?.target === target && (previous.version === revision || (previous.items.length > 0 && previous.items.every(store.current)))) return previous;
+      return { target, version: revision, items: store.items(target) };
+    });
+    if (next.some((entry, i) => entry !== projected[i])) {
+      projected = next;
+      items = next.flatMap(entry => entry?.items ?? EMPTY);
+    }
+    return items;
+  }
+
+  return {
+    get store() { return runtime.store; },
+    get runner() { return runtime.runner; },
+    snapshot: () => version,
+    subscribe,
+    active,
+    current(item) {
+      if (!runtime.store.current(item) || !active().includes(item)) return false;
+      if (item.ref.target.reference || item.ref.target.typeTarget) {
+        const page = publication;
+        try {
+          return page !== undefined && page.evidence.verify?.(item) !== false && publication === page && active().includes(item);
+        } catch {
+          return false;
+        }
+      }
+      return true;
+    },
+    visit: livePage,
+    publish(slot, place, evidence) {
+      const visit = livePage(place);
+      if (visit === undefined) return;
+      update(() => {
+        const previous = publication?.slot === slot ? publication : undefined;
+        if (!previous) releasePage();
+        const exact = (target: ActionTargetV1 | undefined) => target?.pluginID === place.entry.id && target.route.connection === place.connection ? target : undefined;
+        const nextType = exact(evidence.type);
+        const nextInstance = exact(evidence.instance);
+        const wasCurrent = evidence.current();
+        const type = sameTarget(previous?.type, nextType) ? previous?.type : nextType;
+        const instance = previous?.evidence.instanceRevision === evidence.instanceRevision && sameTarget(previous?.instance, nextInstance) ? previous?.instance : nextInstance;
+        publication = { slot, foreground: visit, type, instance, evidence, wasCurrent };
+        syncPageLeases(type, instance);
+        if (!previous || type !== previous.type || instance !== previous.instance || wasCurrent !== previous.wasCurrent) changed();
+      });
+    },
+    clear(slot) {
+      if (publication?.slot !== slot) return;
+      update(() => {
+        releasePage();
+        changed();
+      });
+    },
+    attach() {
+      if (attached) return NOOP;
+      if (retired) runtime = services();
+      attached = true;
+      const lifecycle = runtime;
+      const catalogsChanged = () => update(syncCatalogs);
+      const placeChanged = () => update(syncForeground);
+      const stops = [lifecycle.store.subscribe(changed), tabs.subscribe(placeChanged), plugins.subscribe(catalogsChanged), connections?.subscribe(catalogsChanged)];
+      document.addEventListener('visibilitychange', placeChanged);
+      stops.push(() => document.removeEventListener('visibilitychange', placeChanged));
+      if (connections !== undefined) {
+        stops.push(Events.On('connection/status', ({ data, sender }) => {
+          if (sender || typeof data?.pluginID !== 'string' || typeof data.connectionID !== 'string' || typeof data.status !== 'string') return;
+          const key = connectionKey(data.pluginID, data.connectionID);
+          update(() => {
+            if (data.status === 'CONNECTED') blocked.delete(key);
+            else blocked.add(key);
+            const lease = connectionLeases.get(key);
+            if (lease) retireConnection(key, lease);
+            syncCatalogs();
+          });
+        }));
+      }
+      stops.push(observeEventsLink(link => {
+        if (!attached || runtime !== lifecycle || (link === 'down') === eventsDown) return;
+        eventsDown = link === 'down';
+        const epoch = ++eventsEpoch;
+        waitingForConnections = connections !== undefined;
+        if (!eventsDown) {
+          blocked.clear();
+          void connections?.refresh().then(() => {
+            if (attached && runtime === lifecycle && eventsEpoch === epoch) {
+              waitingForConnections = false;
+              catalogsChanged();
+            }
+          });
+        }
+        catalogsChanged();
+      }));
+      update(() => {
+        syncCatalogs();
+        if (retired) changed();
+      });
+      return () => {
+        if (!attached || runtime !== lifecycle) return;
+        attached = false;
+        retired = true;
+        for (const stop of stops) stop?.();
+        update(() => {
+          syncForeground();
+          pluginLeases.clear();
+          connectionLeases.clear();
+          blocked.clear();
+          eventsDown = false;
+          waitingForConnections = false;
+          lifecycle.runner.dispose();
+          lifecycle.store.dispose();
+          changed();
+        });
+      };
+    },
+  };
+}
