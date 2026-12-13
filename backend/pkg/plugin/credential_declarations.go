@@ -36,7 +36,12 @@ func (pm *pluginManager) CredentialDeclarations(pluginID string) CredentialDecla
 		}
 		return answer
 	}
-	answer.Types = enterableTypeDeclarations(pluginID, inventory)
+	// A type that nothing takes, a placeholder that the plugin declares and no slot accepts, is not one that a credential can be entered of:
+	// the forms offer what the host takes (credentialRegistry.offeredTo).
+	registry := pm.credentialTypes()
+	answer.Types = slices.DeleteFunc(enterableTypeDeclarations(pluginID, inventory), func(declared CredentialTypeDeclaration) bool {
+		return !registry.offeredTo(pluginID, declared.ID)
+	})
 	answer.Slots = slotDeclarations(inventory)
 	if len(answer.Types) == 0 && len(answer.Slots) == 0 {
 		answer.Reason = DeclarationsNone

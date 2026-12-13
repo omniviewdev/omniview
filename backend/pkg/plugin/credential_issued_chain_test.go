@@ -19,7 +19,7 @@ import (
 // session enters a credential of the issuer's own type for its plugin, as a person does, and returns its ID.
 func (ic *issuedChain) session(text string) credentialhost.CredentialID {
 	ic.t.Helper()
-	id, err := ic.pm.StoredCredentials().Create(ic.t.Context(), credentialIssuerPluginID, NewCredential{
+	id, err := ic.pm.StoredCredentials().Create(ic.t.Context(), NewCredential{
 		Type: credentialIssuerSessionType, Label: "a session", Material: material(map[string]string{"token": text}),
 	})
 	require.NoError(ic.t, err)
@@ -29,7 +29,7 @@ func (ic *issuedChain) session(text string) credentialhost.CredentialID {
 // replaceSession replaces what the credential holds, as a person does.
 func (ic *issuedChain) replaceSession(id credentialhost.CredentialID, text string) {
 	ic.t.Helper()
-	_, err := ic.pm.StoredCredentials().Replace(ic.t.Context(), credentialIssuerPluginID, id, material(map[string]string{"token": text}))
+	_, err := ic.pm.StoredCredentials().Replace(ic.t.Context(), id, material(map[string]string{"token": text}))
 	require.NoError(ic.t, err)
 }
 
@@ -108,14 +108,14 @@ func TestTheCredentialThatARecipeReadsIsDeletedAndTheLeaseIsWithdrawnTheRecipeIs
 	require.NoError(t, first.err)
 	_, watching := ic.watch("conn-1")
 
-	require.NoError(t, ic.pm.StoredCredentials().Delete(t.Context(), credentialIssuerPluginID, session))
+	require.NoError(t, ic.pm.StoredCredentials().Delete(t.Context(), session))
 
 	require.Equal(t, credential.StatusUnbound, watching.next().Status, "the plugin that reads the lease is told that it is gone, at once")
 	require.Equal(t, "err:credential-required", ic.check("conn-1"), "and is told that the credential is required, as for any that is not there")
 	require.Equal(t, IssuedLease{State: IssuedLeaseNeedsAttention, Failure: IssuedFailureInputGone, Input: credentialIssuerInput}, ic.leaseState(id),
 		"the recipe is kept, and says what it waits for")
 	require.Len(t, ic.issues(), 1, "the issuer is not asked for a credential that is gone")
-	listed, err := ic.pm.IssuedCredentials().List(t.Context(), credentialPluginID)
+	listed, err := ic.pm.IssuedCredentials().List(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, map[string]credentialhost.CredentialID{credentialIssuerInput: session}, listed[0].Inputs, "and still names it")
 
@@ -138,9 +138,7 @@ func TestACredentialThatTheServiceRejectsNeedsAttentionAndTheIssuerIsNotAskedAga
 
 	require.Equal(t, "err:reauthentication-required", ic.check("conn-1"), "a sign-in is needed, as the plugin is told for any recipe that needs a person")
 
-	info, err := ic.pm.StoredCredentials().Info(t.Context(), credentialIssuerPluginID, rejected)
-	require.NoError(t, err)
-	require.Equal(t, CredentialNeedsAttention, info.Status, "the credential that the service rejected needs attention")
+	require.True(t, ic.pm.StoredCredentials().Rejected(credentialIssuerPluginID, rejected), "the credential that the service rejected needs attention, for the issuer's plugin")
 	require.Equal(t, IssuedLease{State: IssuedLeaseIssuing, Failure: IssuedFailureInputSignIn, Input: credentialIssuerInput}, ic.leaseState(id),
 		"and the recipe is not parked: it waits for the credential")
 	require.Equal(t, "err:reauthentication-required", ic.check("conn-1"))

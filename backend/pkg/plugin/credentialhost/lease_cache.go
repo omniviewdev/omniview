@@ -23,11 +23,13 @@ import (
 // says. It belongs to the host and not to a bind: one cache serves every Generation, its timers and attempts outlive any of
 // them, and nothing of it is persisted.
 //
-// Whose lease. A credential ID is a recipe of one plugin, and the cache has one entry for each recipe of each plugin, keyed by
-// the plugin that asks (Requester.Plugin) and the ID. Every connection and slot of a plugin that is bound to a recipe shares its
-// one lease, and no lease is served to another plugin than the one that asked for it. The recipe book is asked only to make an
-// entry that does not exist, with no lock held, and its answer is kept for the life of the entry. Every call of Lease returns a
-// separate copy of the lease, which Release wipes: the lease that the cache keeps is never handed out.
+// Whose lease. A credential ID is a recipe of the host, which any number of plugins may be bound to, and the cache has one entry for
+// each plugin that asks for it, keyed by the plugin (Requester.Plugin) and the ID. Every connection and slot of a plugin that is bound to a
+// recipe shares its one lease, and no lease is served to another plugin than the one that asked for it: N plugins bound to one recipe make N
+// entries and N calls of the issuer, which is never told whom it makes the lease for (IssueCall has no consumer), and a rejection that parks one
+// plugin's entry leaves the others' as they are. The recipe book is asked only to make an entry that does not exist, with no lock held, and its
+// answer is kept for the life of the entry. Every call of Lease returns a separate copy of the lease, which Release wipes: the lease that the
+// cache keeps is never handed out.
 //
 // What a lease is. The host stamps what it serves: the type and the issuer of the recipe, a handle of its own, a revision, the
 // expiry that the issuer gave, and the revocation class ttl-bound, the only one that is served. A handle is random and 16 bytes
@@ -225,9 +227,10 @@ var errBackendPanic = errors.New("the issuer backend failed")
 // and the registry tells the plugin, as it does for a recipe that needs a person, that attention is needed.
 var ErrPermanent = errors.New("the issuer's answer cannot be used")
 
-// Recipe is what an issuer is asked to issue for one credential ID of a plugin: the issuer, the type of the credential that
-// comes out, the candidate that the issuer is asked for, the typed parameters that it is asked with, the credentials that it reads as
-// its inputs, and how long a lease of it may live. It is host metadata, with no material in it.
+// Recipe is what an issuer is asked to issue for one credential ID: the issuer, the type of the credential that comes out, the
+// candidate that the issuer is asked for, the typed parameters that it is asked with, the credentials that it reads as its inputs, and
+// how long a lease of it may live. It is host metadata, with no material in it. A recipe is the host's and no plugin's: each plugin that
+// is bound to it has an entry of its own (see Whose lease).
 type Recipe struct {
 	// Issuer is the issuer plugin and the issuer within it. The lease the cache serves names it.
 	Issuer credential.IssuerRef
@@ -240,21 +243,18 @@ type Recipe struct {
 	// them.
 	Parameters map[string]string
 	// Inputs are the credentials that the issuer reads while it makes a lease, by the name of the input that the issuer declares: the
-	// ID of each is of a credential of the issuer's plugin. They are the same for the life of the recipe, and none for an issuer that
-	// declares none. The cache never changes them, and it never reads them: the backend resolves them (an InputError says which one
-	// failed), and the cache ends the entry when one of them is gone (InputGone).
+	// ID of each is of a credential of the host, which a person picked for the input. They are the same for the life of the recipe, and none
+	// for an issuer that declares none. The cache never changes them, and it never reads them: the backend resolves them (an InputError
+	// says which one failed), and the cache ends the entry when one of them is gone (InputGone).
 	Inputs map[string]CredentialID
 	// MaxTTL is the longest that a lease of the recipe may live, from the moment it was received. Zero is DefaultLeaseTTL, and
 	// no recipe gets more than MaxLeaseTTL. A cap that is not zero and is below MinLeaseTTL is refused: no lease could be served.
 	MaxTTL time.Duration
 }
 
-// input says which input of the recipe names the credential of the plugin, and whether one does: the plugin is the issuer's, because
-// that is whose credential an input is. When several do, which is not something that a recipe is made with, it is the first by name.
-func (r Recipe) input(plugin string, id CredentialID) (string, bool) {
-	if r.Issuer.Plugin != plugin {
-		return "", false
-	}
+// input says which input of the recipe names the credential, and whether one does. When several do, which is not something that a
+// recipe is made with, it is the first by name.
+func (r Recipe) input(id CredentialID) (string, bool) {
 	for _, name := range slices.Sorted(maps.Keys(r.Inputs)) {
 		if r.Inputs[name] == id {
 			return name, true
@@ -986,18 +986,18 @@ func (c *LeaseCache) Forget(match func(plugin string, id CredentialID, issuer cr
 	c.retireCounted(drop)
 }
 
-// InputGone is told that the credential of the plugin was deleted: the recipes that name it as one of their inputs cannot be issued
+// InputGone is told that the credential was deleted: the recipes of every plugin that name it as one of their inputs cannot be issued
 // without it, and nothing makes it again, because an id is not made twice. The entries of those recipes lose their lease, which is
 // withdrawn as Forget withdraws it, and an attempt that is under way is ended; their subscribers are told that the credential is unbound;
 // and the entries are parked for it (ParkInputGone), so that the recipe is kept, and says what it waits for. An entry that was parked
 // already is parked for this instead, whatever it was parked for: a sign-in that the issuer wanted or a refusal that it made cannot be
 // put right once the credential that the recipe reads is gone, and what a person is told is which input is gone. A recipe that has no
 // entry is not touched: its first attempt finds the input gone, and parks it then.
-func (c *LeaseCache) InputGone(owner string, id CredentialID) {
+func (c *LeaseCache) InputGone(id CredentialID) {
 	c.mu.Lock()
 	var drop []*grant
 	for _, e := range c.entries {
-		slot, named := e.recipe.input(owner, id)
+		slot, named := e.recipe.input(id)
 		if !named {
 			continue
 		}
@@ -1018,17 +1018,17 @@ func (c *LeaseCache) InputGone(owner string, id CredentialID) {
 	c.retireCounted(drop)
 }
 
-// InputReplaced is told that the credential of the plugin that recipes name as an input was replaced, so that what the issuer reads of it
+// InputReplaced is told that the credential that recipes name as an input was replaced, so that what the issuer reads of it
 // is other than it was. A recipe that is parked because the issuer refused what it was asked or what it made for good, which may have
 // been what it read, is reset, as a person who found the cause would reset it. So is one whose last attempt failed because this input needs
 // a sign-in, whether or not its lease has run out: it is attempted at once, and not when its backoff ends, which may be a minute off.
 // Any other entry is left as it is: a lease that is served is not made again, and one whose attempts fail for another reason is
 // attempted again at its own time.
-func (c *LeaseCache) InputReplaced(owner string, id CredentialID) {
+func (c *LeaseCache) InputReplaced(id CredentialID) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, e := range c.entries {
-		if slot, named := e.recipe.input(owner, id); named && e.helpedByReplacement(slot) {
+		if slot, named := e.recipe.input(id); named && e.helpedByReplacement(slot) {
 			c.resetLocked(e)
 		}
 	}

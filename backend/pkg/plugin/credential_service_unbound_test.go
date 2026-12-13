@@ -27,7 +27,7 @@ func TestAPluginThatIsNotRunningWithCredentialSupportIsRefusedAlikeWhetherItIsSt
 	installPluginFixture(t, f.pm, declaresNone, nil, true)
 	f.load(declaresNone)
 	events := &testRecordingEmitter{}
-	svc := NewCredentialService(f.pm, events, nil)
+	svc := NewCredentialService(f.pm, events, &answeringApprover{answer: nil})
 	replacement := materialOf(t, map[string]string{"token": "secret-2"})
 
 	type call struct {
@@ -97,7 +97,7 @@ func TestAPluginThatIsNotRunningWithCredentialSupportIsRefusedAlikeWhetherItIsSt
 	require.NoError(t, err)
 	listed, err = svc.ListCredentials(ctx, stopped)
 	require.NoError(t, err)
-	require.Empty(t, listed, "uninstalling the plugin removed its credentials")
+	require.Len(t, listed, 1, "a credential is the host's: uninstalling the plugin that declared its type leaves it, listed under that plugin")
 	views, err := svc.ListCredentialBindings(ctx, stopped, "")
 	require.NoError(t, err)
 	require.Empty(t, views, "and its bindings")

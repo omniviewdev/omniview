@@ -41,16 +41,27 @@ type credentialManager struct {
 	resetErr     error
 	resets       int
 	applied      []plugin.BindingApply
+	// bindings is what the manager lists for any plugin. A plugin that has a binding that names a credential has a grant of it on record, so
+	// that a bind of it is not put to a person, which this host has no one to ask: the tests that bind say which they have.
+	bindings []plugin.CredentialBinding
 }
 
 func (m *credentialManager) StoredCredentials() *plugin.StoredCredentials { return nil }
+
+func (m *credentialManager) IssuedCredentials() *plugin.IssuedCredentials { return nil }
 
 func (m *credentialManager) CredentialDeclarations(string) plugin.CredentialDeclarations {
 	return m.declarations
 }
 
 func (m *credentialManager) CredentialBindings(context.Context, string, string) ([]plugin.CredentialBinding, error) {
-	return nil, nil
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.bindings, nil
+}
+
+func (m *credentialManager) CheckCredentialBinding(context.Context, string, string, credentialhost.CredentialID) error {
+	return nil
 }
 
 func (m *credentialManager) SetCredentialBinding(
@@ -221,6 +232,7 @@ func TestARefusalOfTheServiceReachesTheClientInTheServicesWords(t *testing.T) {
 // The classes of refusal that a stub of the manager can produce each exit with the status of their class.
 func TestRefusalsOfTheBindingsExitWithTheStatusOfTheirClass(t *testing.T) {
 	manager, _, _, client := newCredentialFixture(t)
+	manager.bindings = []plugin.CredentialBinding{{Plugin: "p", Connection: "k", Slot: "s", Credential: "c", Damaged: false}}
 	for _, tt := range []struct {
 		err  error
 		code string
@@ -286,6 +298,7 @@ func TestTheAnswersOfTheServiceAreReadByTheClient(t *testing.T) {
 		t.Fatalf("a plugin with no bindings has an empty list: %s", bindings.Result)
 	}
 
+	manager.bindings = []plugin.CredentialBinding{{Plugin: "p", Connection: "k", Slot: "access", Credential: "c", Damaged: false}}
 	manager.outcome = plugin.BindingOutcome{
 		Applied: plugin.BindingRestarted, StoppedMeanwhile: false,
 		Restart: apperror.New(apperror.TypeInternal, 500, "Start failed", "The connection could not be started."),

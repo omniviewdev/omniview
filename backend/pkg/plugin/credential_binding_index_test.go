@@ -632,7 +632,7 @@ func TestAPluginThatDeclaresNoSlotIsNotReadThroughTheIndexWhateverTheStoreIs(t *
 	inventory := bindingInventory(bindingPluginA)
 	inventory.Slots = nil
 	f.install(bindingPluginA, inventory)
-	f.createToken(bindingPluginA, "secret-a")
+	f.cf.put(t, bindingPluginB, "a-record", "secret-b")
 	custody, _ := unreadableStoreRows()[0].damage(t, f.cf) // There is no custody.
 	f.custody = custody
 	f.restart()

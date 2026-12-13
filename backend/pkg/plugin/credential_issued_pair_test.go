@@ -346,7 +346,7 @@ func TestAStartIsRefusedAsUnavailableWhenTheIssuerIsNotLoaded(t *testing.T) {
 
 func TestAStartIsRefusedAsACredentialThatCannotBeUsedWhenTheIssuerNoLongerDeclaresWhatTheRecipeNames(t *testing.T) {
 	ic := newIssuedChain(t)
-	view, err := ic.records.OwnerView(t.Context(), credentialPluginID)
+	view, err := ic.records.HostView(t.Context())
 	require.NoError(t, err)
 	id := credentialhost.CredentialID(issuedIDPrefix + "DROPPEDDROPPEDDROPPEDDROPPED")
 	require.NoError(t, ic.pm.IssuedCredentials().write(t.Context(), view, id, issuedMeta{
@@ -458,7 +458,7 @@ func TestTheUninstallOfTheIssuerErasesTheRecipesThatNameItAndTheConnectionIsTold
 
 	require.NoError(t, ic.records.OnPluginUninstalled(t.Context(), credentialIssuerPluginID))
 
-	listed, err := ic.pm.IssuedCredentials().List(t.Context(), credentialPluginID)
+	listed, err := ic.pm.IssuedCredentials().List(t.Context())
 	require.NoError(t, err)
 	require.Empty(t, listed, "the recipes that named the issuer are gone")
 	require.Equal(t, credential.StatusUnbound, watching.next().Status, "and the plugin that watched one is told")

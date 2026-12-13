@@ -21,6 +21,7 @@ import (
 //	the file is damaged                                                           damaged, for a person
 //	the file is of a format that this build does not know                         unsupported-version, for a person
 //	the list of erasures owed cannot be relied on                                 owed-list-unreadable, for a person
+//	the store holds a credential that a plugin owns (an earlier form)             legacy-records, for a person: the reset ends it
 //	no store could be had for this attempt                                        io or unavailable, retry
 //
 // Reading it creates nothing: a store that is Empty has no file, and one that is locked is opened again, as every attempt that needs
@@ -61,6 +62,12 @@ func (c *CredentialRecords) statusLocked(ctx context.Context) (CredentialStoreSt
 	case credentialstore.Empty, credentialstore.Ready:
 		if c.custody == keycustody.KindUnavailable {
 			return c.unusable(StoredReasonNoCustody), true
+		}
+		if err = c.legacyLocked(ctx, store); err != nil {
+			if ctx.Err() != nil {
+				return CredentialStoreStatus{Usable: false, Reason: "", Recovery: ""}, false
+			}
+			return c.unusable(unavailableReason(err)), true
 		}
 		return CredentialStoreStatus{Usable: true, Reason: "", Recovery: StoreRecoveryNone}, true
 	case credentialstore.LockedNoCustody:

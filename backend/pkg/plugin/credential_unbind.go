@@ -359,7 +359,7 @@ func (c *CredentialRecords) settleUnbindsLocked(ctx context.Context, store recor
 	if err != nil || len(ids) == 0 {
 		return unusable(err)
 	}
-	view := &OwnerRecords{records: c, owner: owner}
+	view := &OwnerRecords{records: c, owner: owner, kind: credentialstore.KindBinding}
 	var errs []error
 	var removed []string
 	for _, id := range ids {

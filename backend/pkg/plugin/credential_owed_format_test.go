@@ -104,6 +104,7 @@ func damagedLists() []damagedList {
 		{"an owner of 129 bytes", owedWithDigest(owedTestHeader + strings.Repeat("a", credentialstore.MaxOwnerBytes+1) + "\n")},
 		{"an owner with a space in it", owedWithDigest(owedTestHeader + "a b\n")},
 		{"an owner that is a path", owedWithDigest(owedTestHeader + "../flux\n")},
+		{"the host's own owner, which is no plugin", owedWithDigest(owedTestHeader + credentialstore.HostOwner + "\n")},
 		{"an owner with a NUL in it", owedWithDigest(owedTestHeader + "flux\x00\n")},
 		{"owners out of order", owedWithDigest(owedTestHeader + "other\nflux\n")},
 		{"an owner named twice", owedWithDigest(owedTestHeader + "flux\nflux\n")},

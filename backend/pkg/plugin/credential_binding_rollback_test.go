@@ -49,7 +49,7 @@ func (h *rollbackHost) loadWithBindings(commitFails bool) *rolledBackBindings {
 	r.installed = h.installing(r.archive)
 	receive(t, r.stage.entered, "the plugin is loading, with its bind in place")
 	r.token = h.mustEnter("secret-" + rollbackSentinel)
-	login, err := h.pm.StoredCredentials().Create(t.Context(), credentialPluginID, NewCredential{
+	login, err := h.pm.StoredCredentials().Create(t.Context(), NewCredential{
 		Type: loginOf(credentialPluginID), Label: "a login",
 		Material: material(map[string]string{"user": "ada", "secret": "login-" + rollbackSentinel}),
 	})
@@ -76,6 +76,15 @@ func (r *rolledBackBindings) write(name string) lateBinding {
 	}}
 }
 
+// requireNothingOfTheBindings requires that the store holds no record of the plugin and that no file holds the id of the record of
+// either connection that was bound; the credentials that were entered are the host's, and stay.
+func (r *rolledBackBindings) requireNothingOfTheBindings() {
+	r.h.t.Helper()
+	for _, connection := range []string{"one", "two"} {
+		r.h.requireNothingOf(credentialhost.CredentialID(bindingRecordID(credentialPluginID, connection)), nil)
+	}
+}
+
 // requireNothingLeft requires that the installation left nothing of the plugin, that the store holds no record of it once the plugin
 // is installed again, with the erasure that was owed settled before it was, and that the plugin installed again lists no binding and
 // is started with nothing bound. A rollback that did not owe has the store clean before that, which owedUntilReinstalled says it did.
@@ -85,7 +94,7 @@ func (r *rolledBackBindings) requireNothingLeft(owedUntilReinstalled bool) {
 	t.Helper()
 	h.requireRolledBack()
 	if !owedUntilReinstalled {
-		h.requireNothingOf(r.token, nil)
+		r.requireNothingOfTheBindings()
 	}
 	if r.commitFails {
 		h.fixCommit()
@@ -93,7 +102,7 @@ func (r *rolledBackBindings) requireNothingLeft(owedUntilReinstalled bool) {
 	delete(h.pm.managers, rollbackProbe)
 	_, err := h.pm.InstallPluginFromPath(r.archive)
 	require.NoError(t, err, "the plugin is installed again")
-	h.requireNothingOf(r.token, nil)
+	r.requireNothingOfTheBindings()
 	requireStartsWithNothingBound(t, h.pm, r.last.Load(), credentialPluginID, "one", "two")
 }
 

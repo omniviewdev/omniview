@@ -176,11 +176,11 @@ func (f *credentialStoreFixture) observe(storeFor func(context.Context) (*creden
 	f.pm.AddUninstallObserver(NewCredentialRecords(f.svc.RootDir(), storeFor, keycustody.KindDevelopmentFile, f.pm.logger))
 }
 
-// put stores a credential of the owner. The id is in the clear in the store file; the secret and the meta are sealed.
+// put stores a record of the owner, which is a binding record, the only kind that a plugin owns. The id is in the clear in the store file; the secret and the meta are sealed.
 func (f *credentialStoreFixture) put(t *testing.T, owner, id, secret string) {
 	t.Helper()
 	record := credentialstore.Record{
-		ID: id, Owner: owner, Kind: credentialstore.KindCredential, Meta: map[string]string{"account": "ops-" + secret},
+		ID: id, Owner: owner, Kind: credentialstore.KindBinding, Meta: map[string]string{"account": "ops-" + secret},
 	}.WithSecret([]byte(secret))
 	require.NoError(t, f.store.Put(context.Background(), record))
 }

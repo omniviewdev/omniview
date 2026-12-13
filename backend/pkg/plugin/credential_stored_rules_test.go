@@ -44,6 +44,9 @@ func (f *storedFixture) declareWide(owner string) {
 	}
 	inventory := f.bound[owner]
 	inventory.Types = append(slices.Clone(inventory.Types), credential.TypeDeclaration{ID: wideOf(owner), Fields: fields})
+	// A type that no slot takes is not one that a credential is entered of, so the slot takes it.
+	inventory.Slots = slices.Clone(inventory.Slots)
+	inventory.Slots[0].Accepts = append(slices.Clone(inventory.Slots[0].Accepts), wideOf(owner))
 	f.bound[owner] = inventory
 }
 
@@ -107,7 +110,7 @@ func TestEachRuleOfTheCheckRefusesWhatItIsAboutAndWritesNothing(t *testing.T) {
 		{"a label with a NUL", tokenOf(a), "nul\x00", tokenMaterial("t"), invalidBy(StoredReasonLabel, "")},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			id, err := f.stored.Create(context.Background(), a, NewCredential{Type: c.typeID, Label: c.label, Material: c.material})
+			id, err := f.stored.Create(context.Background(), NewCredential{Type: c.typeID, Label: c.label, Material: c.material})
 
 			require.Empty(t, id)
 			var invalid *CredentialInvalidError
@@ -160,7 +163,7 @@ func TestEachRuleOfTheCheckAdmitsWhatItIsAboutAndTheLimitsAreExact(t *testing.T)
 		{"a label of letters of every script, with spaces", tokenOf(a), "  Production \u65e5\u672c\u8a9e \u2713 \u00e9  ", tokenMaterial("t"), nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			id, err := f.stored.Create(ctx, a, NewCredential{Type: c.typeID, Label: c.label, Material: c.material})
+			id, err := f.stored.Create(ctx, NewCredential{Type: c.typeID, Label: c.label, Material: c.material})
 			require.NoError(t, err)
 
 			lease, err := f.lease(a, id)
@@ -178,7 +181,10 @@ func TestEachRuleOfTheCheckAdmitsWhatItIsAboutAndTheLimitsAreExact(t *testing.T)
 
 	// The SDK's own limit of the number of fields: a type of 32 fields takes a material of 32, and no more.
 	var fields []credential.Field
-	many := credential.Inventory{Types: []credential.TypeDeclaration{{ID: a + ".wide/v1", Fields: fields}}}
+	many := credential.Inventory{
+		Types: []credential.TypeDeclaration{{ID: a + ".wide/v1", Fields: fields}},
+		Slots: []credential.Slot{{Name: "api", Accepts: []string{a + ".wide/v1"}}},
+	}
 	for i := range maxMaterialFields {
 		many.Types[0].Fields = append(many.Types[0].Fields, credential.Field{Name: "f" + strconv.Itoa(i)})
 	}
@@ -189,41 +195,41 @@ func TestEachRuleOfTheCheckAdmitsWhatItIsAboutAndTheLimitsAreExact(t *testing.T)
 	for i := range maxMaterialFields {
 		wide["f"+strconv.Itoa(i)] = "v"
 	}
-	_, err := f.stored.Create(ctx, a, NewCredential{Type: a + ".wide/v1", Label: "l", Material: material(wide)})
+	_, err := f.stored.Create(ctx, NewCredential{Type: a + ".wide/v1", Label: "l", Material: material(wide)})
 	require.NoError(t, err, "as many fields as the SDK admits")
 	wide["f32"] = "v"
-	_, err = f.stored.Create(ctx, a, NewCredential{Type: a + ".wide/v1", Label: "l", Material: material(wide)})
+	_, err = f.stored.Create(ctx, NewCredential{Type: a + ".wide/v1", Label: "l", Material: material(wide)})
 	require.ErrorIs(t, err, ErrCredentialInvalid)
 	require.Equal(t, invalidBy(StoredReasonTooManyFields, ""), err)
 
 	// The material that the caller handed over is not kept, not changed and not wiped by Create.
 	given := tokenMaterial("secret-" + storedSentinel)
 	f.bind(a)
-	_, err = f.stored.Create(ctx, a, NewCredential{Type: tokenOf(a), Label: "l", Material: given})
+	_, err = f.stored.Create(ctx, NewCredential{Type: tokenOf(a), Label: "l", Material: given})
 	require.NoError(t, err)
 	require.Equal(t, "secret-"+storedSentinel, string(given["token"]), "Create leaves the caller's material as it was")
 }
 
-func TestAPluginThatHasNoBindCannotHaveACredentialMadeOrReplacedAndEverythingElseStillWorks(t *testing.T) {
+func TestACredentialOfATypeWhoseDeclarerDoesNotRunCannotBeMadeOrReplacedAndEverythingElseStillWorks(t *testing.T) {
 	f := newStoredFixture(t, storedPluginA)
 	ctx := context.Background()
 	id := f.createToken(storedPluginA, "secret-one")
 	f.unbind(storedPluginA)
 
-	_, err := f.stored.Create(ctx, storedPluginA, NewCredential{Type: tokenOf(storedPluginA), Label: "l", Material: tokenMaterial("t")})
-	require.ErrorIs(t, err, ErrCredentialPluginNotBound)
-	_, err = f.stored.Replace(ctx, storedPluginA, id, tokenMaterial("secret-two"))
-	require.ErrorIs(t, err, ErrCredentialPluginNotBound, "what it is checked against is not known: the credential is left as it is")
+	_, err := f.stored.Create(ctx, NewCredential{Type: tokenOf(storedPluginA), Label: "l", Material: tokenMaterial("t")})
+	require.Equal(t, invalidBy(StoredReasonType, ""), err, "a type that nothing declares is not one that a credential is entered of")
+	_, err = f.stored.Replace(ctx, id, tokenMaterial("secret-two"))
+	require.Equal(t, invalidBy(StoredReasonType, ""), err, "what it is checked against is not known: the credential is left as it is")
 
-	infos, err := f.stored.List(ctx, storedPluginA)
+	infos, err := f.stored.List(ctx)
 	require.NoError(t, err)
 	require.Len(t, infos, 1, "a list still works")
-	require.NoError(t, f.stored.Rename(ctx, storedPluginA, id, "renamed"), "and a rename")
+	require.NoError(t, f.stored.Rename(ctx, id, "renamed"), "and a rename")
 	revision, text := f.leased(storedPluginA, id, "token")
 	require.EqualValues(t, 1, revision)
 	require.Equal(t, "secret-one", text, "and a lease, which the SDK checks against its own pin")
-	require.NoError(t, f.stored.Delete(ctx, storedPluginA, id), "and a delete")
-	infos, err = f.stored.List(ctx, storedPluginA)
+	require.NoError(t, f.stored.Delete(ctx, id), "and a delete")
+	infos, err = f.stored.List(ctx)
 	require.NoError(t, err)
 	require.Empty(t, infos)
 }
@@ -240,16 +246,16 @@ func TestAPluginThatDeclaresNothingAUserCouldEnterIsRefusedAndOneWhoseDeclaratio
 	}
 	f.mu.Unlock()
 
-	_, err := f.stored.Replace(ctx, storedPluginA, id, material(map[string]string{"user": "u", "secret": "s2"}))
+	_, err := f.stored.Replace(ctx, id, material(map[string]string{"user": "u", "secret": "s2"}))
 	require.Equal(t, invalidBy(StoredReasonType, ""), err, "the declarations that the plugin pinned now are what the material is checked against")
-	require.NoError(t, f.stored.Rename(ctx, storedPluginA, id, "old login"))
-	require.NoError(t, f.stored.Delete(ctx, storedPluginA, id))
+	require.NoError(t, f.stored.Rename(ctx, id, "old login"))
+	require.NoError(t, f.stored.Delete(ctx, id))
 
 	// A plugin that is bound and declares no type, no slot and no issuer input has nothing to enter.
 	f.mu.Lock()
 	f.bound[storedPluginA] = credential.Inventory{}
 	f.mu.Unlock()
-	_, err = f.stored.Create(ctx, storedPluginA, NewCredential{Type: credential.TypeBearer, Label: "l", Material: tokenMaterial("t")})
+	_, err = f.stored.Create(ctx, NewCredential{Type: credential.TypeBearer, Label: "l", Material: tokenMaterial("t")})
 	require.Equal(t, invalidBy(StoredReasonType, ""), err)
 }
 
@@ -260,7 +266,7 @@ func TestAFailedReplacementLeavesTheCredentialAndItsRevisionAsTheyWere(t *testin
 	_, told, _ := f.watch(storedPluginA, id)
 
 	for _, bad := range []credential.Material{material(map[string]string{}), tokenMaterial(""), material(map[string]string{"token": "t", "other": "x"})} {
-		_, err := f.stored.Replace(ctx, storedPluginA, id, bad)
+		_, err := f.stored.Replace(ctx, id, bad)
 		require.ErrorIs(t, err, ErrCredentialInvalid)
 	}
 
@@ -327,7 +333,7 @@ func TestTheSecretOfARecordIsReadBackExactlyAndOnlyWhenItIsOneThatWasMade(t *tes
 
 func TestTheMetaOfARecordIsReadBackExactlyAndOnlyWhenItIsOneThatWasMade(t *testing.T) {
 	created := time.Date(2026, 12, 1, 10, 20, 30, 123456789, time.UTC)
-	meta := storedMeta{typeID: "p.token/v1", label: "a label", created: created, revision: 7, status: CredentialNeedsAttention}
+	meta := storedMeta{typeID: "p.token/v1", label: "a label", created: created, revision: 7}
 	encoded := encodeStoredMeta(meta)
 	require.Len(t, encoded, storedMetaEntries)
 	require.Equal(t, "2026-12-01T10:20:30.123456789Z", encoded[storedMetaCreated])
@@ -335,7 +341,7 @@ func TestTheMetaOfARecordIsReadBackExactlyAndOnlyWhenItIsOneThatWasMade(t *testi
 
 	decoded, ok := decodeStoredMeta(credentialstore.KindCredential, encoded)
 	require.True(t, ok)
-	require.Equal(t, storedMeta{typeID: "p.token/v1", label: "a label", created: created, revision: 7, status: CredentialNeedsAttention}, decoded)
+	require.Equal(t, storedMeta{typeID: "p.token/v1", label: "a label", created: created, revision: 7}, decoded)
 
 	change := func(key, value string) map[string]string {
 		changed := map[string]string{}
@@ -351,23 +357,22 @@ func TestTheMetaOfARecordIsReadBackExactlyAndOnlyWhenItIsOneThatWasMade(t *testi
 	}
 	extra := change("extra", "x")
 	for name, bad := range map[string]map[string]string{
-		"another layout":                       change(storedMetaFormat, "2"),
-		"no layout":                            change(storedMetaFormat, ""),
-		"no type":                              change(storedMetaType, ""),
-		"a type that is too long":              change(storedMetaType, strings.Repeat("t", maxStoredTypeBytes+1)),
-		"no label":                             change(storedMetaLabel, ""),
-		"a label that is not printable":        change(storedMetaLabel, "a\nb"),
-		"a time that is not canonical":         change(storedMetaCreated, "2026-12-01T12:20:30.123456789+02:00"),
-		"a time with a zero fraction":          change(storedMetaCreated, "2026-12-01T10:20:30.000000000Z"),
-		"a time that is not a time":            change(storedMetaCreated, "yesterday"),
-		"a revision of zero":                   change(storedMetaRevision, "0"),
-		"a revision with a zero before":        change(storedMetaRevision, "07"),
-		"a revision with a sign":               change(storedMetaRevision, "+7"),
-		"a revision that is not a number":      change(storedMetaRevision, "seven"),
-		"a revision at the end of the numbers": change(storedMetaRevision, strconv.FormatUint(^uint64(0), 10)),
-		"a status that is not one":             change(storedMetaStatus, "unreadable"),
-		"no status":                            change(storedMetaStatus, ""),
-		"an entry more":                        extra,
+		"another layout":                         change(storedMetaFormat, "2"),
+		"no layout":                              change(storedMetaFormat, ""),
+		"no type":                                change(storedMetaType, ""),
+		"a type that is too long":                change(storedMetaType, strings.Repeat("t", maxStoredTypeBytes+1)),
+		"no label":                               change(storedMetaLabel, ""),
+		"a label that is not printable":          change(storedMetaLabel, "a\nb"),
+		"a time that is not canonical":           change(storedMetaCreated, "2026-12-01T12:20:30.123456789+02:00"),
+		"a time with a zero fraction":            change(storedMetaCreated, "2026-12-01T10:20:30.000000000Z"),
+		"a time that is not a time":              change(storedMetaCreated, "yesterday"),
+		"a revision of zero":                     change(storedMetaRevision, "0"),
+		"a revision with a zero before":          change(storedMetaRevision, "07"),
+		"a revision with a sign":                 change(storedMetaRevision, "+7"),
+		"a revision that is not a number":        change(storedMetaRevision, "seven"),
+		"a revision at the end of the numbers":   change(storedMetaRevision, strconv.FormatUint(^uint64(0), 10)),
+		"the status that an earlier layout kept": change("status", "ready"),
+		"an entry more":                          extra,
 	} {
 		_, ok = decodeStoredMeta(credentialstore.KindCredential, bad)
 		require.False(t, ok, name)

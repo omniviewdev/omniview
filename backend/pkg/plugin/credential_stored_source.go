@@ -16,23 +16,29 @@ import (
 // The lease source of the credential registry (credentialhost.LeaseSource) over the stored credentials: what a plugin that
 // presents the reference of a binding is served.
 //
-// Whose credential. Every call is made for the plugin whose bind it is (credentialhost.Requester.Plugin), and reaches the
-// store only through that plugin's view of its records: an id of another plugin's credential is not found there, and is
-// answered as an id that was never configured, which is also what an unknown id is, so that nothing tells the two apart.
+// Whose credential. A stored credential is the host's, and every call is made for the plugin whose bind it is (credentialhost.Requester.Plugin)
+// through a reference that the host minted for a binding of that plugin: the plugin never names a credential, and the id that the source
+// is asked for is the one that the binding names. What makes the plugin allowed to read it is the grant, which a person gave when the binding
+// was made (credential_grant.go), and the layers that keep a wrong credential from a plugin are the binding's admission when it is made,
+// its admission again at every start (bindingsAdmitted), the references that the host mints for the admitted set only, and the check
+// that the lease the source made is of a type that the slot takes (credentialRouter). An id that names no credential, or one that is
+// not a stored credential's, is answered as an id that was never configured, which is also what an unknown id is.
 //
 // What a lease is. Lease reads the record and builds the lease from it: its type, the handle and the revision that it was
 // written with, static expiry and the revocation class of a secret that was pasted (ttl-bound), and a copy of each field of the
-// material. The SDK requires every lease to name an issuer, and a stored credential has none: it is the plugin's own, so the
-// lease names the plugin and the issuer storedLeaseIssuer. A credential is only ever served to the plugin that owns it, and the
-// bind refuses a plugin that declares an issuer of that name (bindIssuerReserved), so that no lease which a plugin's own issuer
-// makes can name it: what carries the name is a stored credential of the plugin that is served it. Every lease is a separate
-// copy that the caller gives back with Release, which wipes it; Lease wipes everything else that it read, whatever it answers.
+// material. The SDK requires every lease to name an issuer, and a stored credential has none: it is the user's own, so the
+// lease names the plugin that reads it and the issuer storedLeaseIssuer. The bind refuses a plugin that declares an issuer of that
+// name (bindIssuerReserved), so that no lease which a plugin's own issuer makes can name it: what carries the name is a stored
+// credential that the plugin is served. Every lease is a separate copy that the caller gives back with Release, which wipes it; Lease
+// wipes everything else that it read, whatever it answers.
 //
 // What the lease source answers, by the state of the credential and of the store:
 //
 //	a ready credential        Lease: its lease. Current: its revision and the digest of its handle. Subscribe: its revision, ACTIVE
-//	needs attention           Lease: ErrSignInRequired. Current: no lease. Subscribe: its revision, NEEDS_INTERACTION
-//	no such credential, the id of another plugin's, an id that cannot be one, or a store with no records
+//	a credential that the grant's target rejected, until the material is replaced, the credential is deleted, the binding changes,
+//	the plugin's bind ends or the host restarts
+//	                          Lease: ErrSignInRequired for that grant alone. Current: no lease. Subscribe: its revision, NEEDS_INTERACTION
+//	no such credential, an id that cannot be one, or a store with no records
 //	                          Lease, Subscribe: ErrNotConfigured. Current: no lease. Reject: nothing to do
 //	a record that is damaged or of another layout
 //	                          Lease, Subscribe: an internal failure. Current: no lease
@@ -41,25 +47,28 @@ import (
 //	the store is locked in any other way (no custody, the key is missing, another kind of custody, a damaged file or one of
 //	another version), the list of erasures owed cannot be relied on, or the file system failed
 //	                          Lease, Subscribe: an internal failure, because nothing a plugin or a sign-in can do ends it
-//	an erasure that an uninstall of the plugin left owed, which could not be settled
+//	an erasure that an uninstall left owed, which could not be settled
 //	                          Lease, Subscribe: ErrNotConfigured, because what is in the store is what the uninstalled plugin
 //	                          left, which this installation never owns. Current: no lease. Reject: nothing to do
 //	the context of the call ended
 //	                          its own class
 //
 // Reject. The plugin reports that the target rejected the lease with this handle and revision. It acts only if that lease is
-// still the current one, which it decides under the writers' gate: a report of an older revision, of another handle, of a
-// credential that was deleted and of one that needs attention already is dropped. A report that is acted on marks the credential
-// as needing attention, at the next revision, and tells its watchers. The credential is not deleted and not served again, and
-// the host does not refresh it, until the user replaces its material: a rejection cannot loop.
+// still the one that the grant is served, which it decides under the writers' gate: a report of an older revision, of another handle,
+// of a credential that was deleted and of a grant that is rejected already is dropped. A report that is acted on stops that grant: the
+// credential is not marked, not deleted and not served to that grant again, and the host does not refresh it, until the user replaces its
+// material or binds the slot again: a rejection cannot loop. It is the grant that stops (the plugin, the connection and the slot) and not the
+// credential: what another plugin's server, or this plugin's other connections, make of the same credential is theirs, so that no plugin can
+// park a credential for the others. What is remembered of a rejection is in memory, and the revision that a grant is served and told is the
+// credential's plus the number of times that this run has rejected the grant (grantState), so that the notification of the rejection is
+// greater than the lease that was served, as the SDK requires, and a replacement afterwards is greater than that.
 //
-// Subscribe. A watcher is given the credential's revision and status and then, in the order of the revisions, each change: the
-// material replaced (ACTIVE), the credential marked as needing attention (NEEDS_INTERACTION) and the credential deleted
-// (UNBOUND, after which nothing more is sent). A notification carries a revision greater than every one before it, and is made
-// only once the store has the write that it reports.
+// Subscribe. A watcher is given the revision and the status that its grant is served, and then, in the order of the revisions, each change:
+// the material replaced (ACTIVE), its own grant rejected (NEEDS_INTERACTION) and the credential deleted (UNBOUND, after which nothing more is
+// sent). A notification carries a revision greater than every one before it, and is made only once the store has the write that it reports.
 //
 // No dialog. A plugin's call is not something that a person asked of the credentials, so every read that is made for a plugin
-// (Lease, Current, the snapshot of Subscribe, and what Reject reads and writes) runs under keycustody.WithoutPrompts: a keychain that
+// (Lease, Current, the snapshot of Subscribe, and what Reject reads) runs under keycustody.WithoutPrompts: a keychain that
 // would have to ask the user for the key, because it is locked or does not admit this program, is a custody that is locked here,
 // which a plugin is told as ErrSignInRequired. The user ends it from the credentials page, where a dialog may be raised
 // (CredentialRecords).
@@ -72,7 +81,105 @@ const storedLeaseIssuer = "stored"
 // sentence, which the registry reduces to an internal failure.
 var errStoredInternal = errors.New("plugin: a stored credential cannot be served")
 
-// absent says whether a failure of the store is that it holds no such credential for the plugin, or that the id cannot be one.
+// grantWho names a grant for what a rejection is remembered by: the plugin that reads the credential and the connection and the slot that
+// it reads it through. The read that an issuer plugin makes of an input of its operation (Requester.Input) has no connection, and is the
+// plugin and the name of the input.
+type grantWho struct {
+	plugin     string
+	connection string
+	slot       string
+}
+
+// whoOf is the grant that a call is made for.
+func whoOf(requester credentialhost.Requester) grantWho {
+	return grantWho{plugin: requester.Plugin, connection: requester.Connection, slot: requester.Slot}
+}
+
+// grantState is what this run remembers of a grant of a credential that a target rejected. It is memory only, and none of it is secret.
+type grantState struct {
+	// skew is how many times this run has rejected the grant: the revision that it is served and told is the credential's plus this. It only
+	// grows (until the credential is deleted, or the plugin's bind ends), so that what a rejection tells is greater than what it was served
+	// and what a replacement tells afterwards is greater than that.
+	skew uint64
+	// rejectedAt is the revision of the credential that the grant was last rejected at, and 0 when it is not rejected: a replacement ends the
+	// rejection by making a revision above it, and by clearing it.
+	rejectedAt uint64
+}
+
+// stateLocked is the grant's state, made when there is none. The caller holds mu.
+func (s *StoredCredentials) stateLocked(id credentialhost.CredentialID, who grantWho) *grantState {
+	if s.grants[id] == nil {
+		s.grants[id] = make(map[grantWho]*grantState)
+	}
+	if s.grants[id][who] == nil {
+		s.grants[id][who] = &grantState{skew: 0, rejectedAt: 0}
+	}
+	return s.grants[id][who]
+}
+
+// grantLocked says whether the grant is rejected at the revision of the credential, and the revision that the grant is served for it. The
+// caller holds mu.
+func (s *StoredCredentials) grantLocked(id credentialhost.CredentialID, who grantWho, revision uint64) (bool, uint64) {
+	state := s.grants[id][who]
+	if state == nil {
+		return false, revision
+	}
+	return state.rejectedAt == revision, revision + state.skew
+}
+
+// skewLocked is how many times this run has rejected the grant. The caller holds mu.
+func (s *StoredCredentials) skewLocked(id credentialhost.CredentialID, who grantWho) uint64 {
+	if state := s.grants[id][who]; state != nil {
+		return state.skew
+	}
+	return 0
+}
+
+// unreject ends the rejection of what the plugin's slot of the connection was served, whatever credential that was: the binding of the slot
+// changed, which is a person's choice of what the slot is served from now on. The revisions that were told stay counted.
+func (s *StoredCredentials) unreject(pluginID, connectionID, slot string) {
+	who := grantWho{plugin: pluginID, connection: connectionID, slot: slot}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, grants := range s.grants {
+		if state := grants[who]; state != nil {
+			state.rejectedAt = 0
+		}
+	}
+}
+
+// Rejected says whether a grant of the plugin to the credential is one that a target rejected and that nothing has ended since: a replacement
+// of the material, a new binding of the slot, or the end of the plugin's bind. The credential is the host's, and no plugin's rejection writes
+// it, so this is what the page of the plugin lists it as needing attention by.
+func (s *StoredCredentials) Rejected(pluginID string, id credentialhost.CredentialID) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for who, state := range s.grants[id] {
+		if who.plugin == pluginID && state.rejectedAt != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// forgetGrants forgets what this run remembers of the plugin's grants: its bind ended (a stop, a reload, a crash, an uninstall), and what
+// it reads next it reads through references of a bind that is new, whose revisions are counted from the start again.
+func (s *StoredCredentials) forgetGrants(pluginID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, grants := range s.grants {
+		for who := range grants {
+			if who.plugin == pluginID {
+				delete(grants, who)
+			}
+		}
+		if len(grants) == 0 {
+			delete(s.grants, id)
+		}
+	}
+}
+
+// absent says whether a failure of the store is that it holds no such credential, or that the id cannot be one.
 func absent(err error) bool {
 	return errors.Is(err, credentialstore.ErrNotFound) || errors.Is(err, credentialstore.ErrInvalid)
 }
@@ -107,88 +214,84 @@ func rejectFailure(err error) error {
 	return nil
 }
 
-// read returns the plugin's stored credential that the id names, which the caller wipes. Whatever the door or the store
-// answers with is returned as it is, for leaseFailure to classify.
-func (s *StoredCredentials) read(ctx context.Context, pluginID string, id credentialhost.CredentialID) (*storedCredential, error) {
+// read returns the stored credential that the id names, which the caller wipes. Whatever the door or the store answers with is returned as
+// it is, for leaseFailure to classify.
+func (s *StoredCredentials) read(ctx context.Context, id credentialhost.CredentialID) (*storedCredential, error) {
 	// A plugin's call is not a person's request: it never prompts, and a keychain that would have is a custody that is locked (see CredentialRecords).
 	ctx = keycustody.WithoutPrompts(ctx)
-	view, err := s.records.OwnerView(ctx, pluginID)
+	view, err := s.records.HostView(ctx)
 	if err != nil {
 		return nil, err
 	}
 	return s.load(ctx, view, id)
 }
 
-// lease builds the lease of the credential for its owner. Nothing of it is shared with the record: the handle and every field of
-// the material are copies, which Release wipes.
-func (c *storedCredential) lease(pluginID string) credential.Lease {
+// lease builds the lease of the credential for the plugin that reads it, at the revision that the grant is served. Nothing of it is shared
+// with the record: the handle and every field of the material are copies, which Release wipes.
+func (c *storedCredential) lease(pluginID string, revision uint64) credential.Lease {
 	material := make(credential.Material, len(c.material))
 	for name, value := range c.material {
 		material[name] = bytes.Clone(value)
 	}
 	return credential.Lease{
 		Type: c.meta.typeID, Issuer: credential.IssuerRef{Plugin: pluginID, Issuer: storedLeaseIssuer},
-		Handle: bytes.Clone(c.handle), Revision: c.meta.revision, Expiry: credential.Static(), RenewAfter: time.Time{},
+		Handle: bytes.Clone(c.handle), Revision: revision, Expiry: credential.Static(), RenewAfter: time.Time{},
 		Renewable: false, MaxTTL: 0, Revocation: credential.TTLBound, ParentLeases: nil, Material: material,
 	}
 }
 
-// replacementStatus is the status that a watcher is told of a credential.
-func replacementStatus(status CredentialStatus) credential.ReplacementStatus {
-	if status == CredentialReady {
-		return credential.StatusActive
-	}
-	return credential.StatusNeedsInteraction
-}
-
-// Lease returns the credential's current lease, which is a copy that Release wipes.
+// Lease returns the credential's current lease, which is a copy that Release wipes. A grant that a target rejected is not served.
 func (s *StoredCredentials) Lease(
 	ctx context.Context, who credentialhost.Requester, id credentialhost.CredentialID,
 ) (credential.Lease, error) {
-	cur, err := s.read(ctx, who.Plugin, id)
+	cur, err := s.read(ctx, id)
 	if err != nil {
 		return credential.Lease{}, leaseFailure(err)
 	}
 	defer cur.wipe()
-	if cur.meta.status != CredentialReady {
+	s.mu.Lock()
+	rejected, revision := s.grantLocked(id, whoOf(who), cur.meta.revision)
+	s.mu.Unlock()
+	if rejected {
 		return credential.Lease{}, credentialhost.ErrSignInRequired
 	}
-	return cur.lease(who.Plugin), nil
+	return cur.lease(who.Plugin, revision), nil
 }
 
 // Release wipes a lease that Lease returned: the lease is a copy, so that nothing else holds its bytes.
 func (*StoredCredentials) Release(lease credential.Lease) { lease.Wipe() }
 
-// Current says which lease is the current one, without making any: a credential that needs attention, one that is not there and
-// a store that cannot be read have none.
+// Current says which lease is the current one, without making any: a credential that the grant's target rejected, one that is not there
+// and a store that cannot be read have none.
 func (s *StoredCredentials) Current(
 	ctx context.Context, who credentialhost.Requester, id credentialhost.CredentialID,
 ) (credentialhost.LeaseIdentity, bool) {
 	identity := credentialhost.LeaseIdentity{Revision: 0, HandleDigest: [sha256.Size]byte{}}
-	cur, err := s.read(ctx, who.Plugin, id)
+	cur, err := s.read(ctx, id)
 	if err != nil {
 		return identity, false
 	}
 	defer cur.wipe()
-	if cur.meta.status != CredentialReady {
+	s.mu.Lock()
+	rejected, revision := s.grantLocked(id, whoOf(who), cur.meta.revision)
+	s.mu.Unlock()
+	if rejected {
 		return identity, false
 	}
-	identity.Revision, identity.HandleDigest = cur.meta.revision, sha256.Sum256(cur.handle)
+	identity.Revision, identity.HandleDigest = revision, sha256.Sum256(cur.handle)
 	return identity, true
 }
 
-// Reject marks the credential as needing attention if the lease with this handle and revision is still the current one, and
-// does nothing otherwise. It keeps nothing of the handle. When the store made the change and owes its last steps the answer is
-// ErrCredentialCommitIncomplete, and the credential is marked and its watchers are told all the same: the registry reports that to
-// the plugin as a failure, and the plugin's report again finds the credential marked already, and is dropped.
+// Reject stops the grant if the lease with this handle and revision is still the one that it is served, and does nothing otherwise. It
+// keeps nothing of the handle. Only the grant that reported it is affected, and nothing is written: the credential stays as it is for every other
+// plugin and every other connection, and the grant's watchers are told that it needs a sign-in, at the revision of its own that the
+// rejection makes. The windows are told that where the lease of the plugin's credential stands has changed (observeRejections).
 func (s *StoredCredentials) Reject(
 	ctx context.Context, who credentialhost.Requester, id credentialhost.CredentialID, handle []byte, revision uint64,
 ) error {
 	// A plugin's call is not a person's request: it never prompts (see CredentialRecords).
 	ctx = keycustody.WithoutPrompts(ctx)
-	var told CredentialChangedPayload
-	defer s.tell(&told)
-	view, err := s.records.OwnerView(ctx, who.Plugin)
+	view, err := s.records.HostView(ctx)
 	if err != nil {
 		return rejectFailure(err)
 	}
@@ -201,22 +304,27 @@ func (s *StoredCredentials) Reject(
 		return rejectFailure(err)
 	}
 	defer cur.wipe()
-	if cur.meta.status != CredentialReady || cur.meta.revision != revision || !bytes.Equal(cur.handle, handle) {
+	grant := whoOf(who)
+	s.mu.Lock()
+	rejected, served := s.grantLocked(id, grant, cur.meta.revision)
+	if rejected || served != revision || !bytes.Equal(cur.handle, handle) {
+		s.mu.Unlock()
 		return nil
 	}
-	next := cur.meta
-	next.revision++
-	next.status = CredentialNeedsAttention
-	err = s.write(ctx, view, id, next, cur.handle, fieldsOf(cur.material))
-	if !made(err) {
-		return leaseFailure(err)
+	state := s.stateLocked(id, grant)
+	state.rejectedAt = cur.meta.revision
+	state.skew++
+	s.seq++
+	s.publishRejectedLocked(id, grant, cur.meta.revision+state.skew)
+	told := s.rejected
+	s.mu.Unlock()
+	if told != nil {
+		told(who.Plugin, id)
 	}
-	s.publish(id, credential.Replacement{Revision: next.revision, Status: credential.StatusNeedsInteraction}, false)
-	told = CredentialChangedPayload{PluginID: who.Plugin, CredentialID: id, Change: CredentialChangeNeedsAttention}
-	return err
+	return nil
 }
 
-// Subscribe takes the credential's revision and status, and registers notify for each change after it, in one step. The store
+// Subscribe takes the revision and status that the grant is served, and registers notify for each change after it, in one step. The store
 // is read with no lock; the subscription is registered only if nothing was published since the read began, and the read is
 // made again if something was, so that no change falls between the snapshot and the first notification. A change that was
 // written before the read and published after the registration is not told: its revision is not greater than the snapshot's.
@@ -227,15 +335,21 @@ func (s *StoredCredentials) Subscribe(
 		s.mu.Lock()
 		published := s.seq
 		s.mu.Unlock()
-		cur, err := s.read(ctx, who.Plugin, id)
+		cur, err := s.read(ctx, id)
 		if err != nil {
 			return credential.Replacement{}, nil, leaseFailure(err)
 		}
-		snapshot := credential.Replacement{Revision: cur.meta.revision, Status: replacementStatus(cur.meta.status)}
+		revision := cur.meta.revision
 		cur.wipe()
-		w := &storedWatch{notify: notify, last: snapshot.Revision}
+		w := &storedWatch{who: whoOf(who), notify: notify, last: 0}
 		s.mu.Lock()
 		if s.seq == published {
+			rejected, served := s.grantLocked(id, w.who, revision)
+			snapshot := credential.Replacement{Revision: served, Status: credential.StatusActive}
+			if rejected {
+				snapshot.Status = credential.StatusNeedsInteraction
+			}
+			w.last = served
 			if s.watching[id] == nil {
 				s.watching[id] = make(map[*storedWatch]struct{})
 			}
@@ -261,28 +375,59 @@ func (s *StoredCredentials) unwatch(id credentialhost.CredentialID, w *storedWat
 	}
 }
 
-// publish tells the watchers of a credential of a change that the store has, each of them only if its revision is greater than
-// any it was told of, and counts it for the subscriptions that are being made. A final change ends the credential's watchers: the
-// credential is gone, and an id is never made again. It is called by the writer that holds the gate, so that the changes of one
-// credential are told in the order that they were made in, and with mu, which notify, which never blocks, may be called under.
-func (s *StoredCredentials) publish(id credentialhost.CredentialID, next credential.Replacement, final bool) {
+// tellLocked tells a watcher of a change at the revision, if it is greater than any it was told of. The caller holds mu, which notify, which
+// never blocks, may be called under.
+func tellLocked(w *storedWatch, revision uint64, status credential.ReplacementStatus) {
+	if revision > w.last {
+		w.last = revision
+		w.notify(credential.Replacement{Revision: revision, Status: status})
+	}
+}
+
+// publishReplaced tells the watchers of a credential that its material was replaced, each at the revision that its grant is served
+// (revision, plus the rejections of the grant), and ends every rejection of the credential: a person replaced what the target
+// rejected, and every grant of it is served again. It counts as a change for the subscriptions that are being made. It is called by the
+// writer that holds the gate, so that the changes of one credential are told in the order that they were made in.
+func (s *StoredCredentials) publishReplaced(id credentialhost.CredentialID, revision uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.seq++
+	for _, state := range s.grants[id] {
+		state.rejectedAt = 0
+	}
 	for w := range s.watching[id] {
-		if next.Revision > w.last {
-			w.last = next.Revision
-			w.notify(next)
+		tellLocked(w, revision+s.skewLocked(id, w.who), credential.StatusActive)
+	}
+}
+
+// publishRejectedLocked tells the watchers of the grant, and of no other, that it needs a sign-in, at the revision that the rejection made.
+// The caller holds mu.
+func (s *StoredCredentials) publishRejectedLocked(id credentialhost.CredentialID, who grantWho, revision uint64) {
+	for w := range s.watching[id] {
+		if w.who == who {
+			tellLocked(w, revision, credential.StatusNeedsInteraction)
 		}
 	}
-	if final {
-		delete(s.watching, id)
+}
+
+// publishDeleted tells the watchers of a credential that was deleted at revision that it is unbound, each at a revision above any that
+// it was told, and ends them and what is remembered of the credential's grants: the credential is gone, and an id is never made again. It
+// is called by the writer that holds the gate, as publishReplaced is.
+func (s *StoredCredentials) publishDeleted(id credentialhost.CredentialID, revision uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seq++
+	watchers := s.watching[id]
+	delete(s.watching, id)
+	delete(s.grants, id)
+	for w := range watchers {
+		tellLocked(w, max(revision+1, w.last+1), credential.StatusUnbound)
 	}
 }
 
 // publishGone tells the watchers of a credential whose record could not be decoded when it was deleted, so that the revision that it
 // had is not known, that it is unbound, at the revision after the last that any of them was told of, and ends them. It is called by
-// the writer that holds the gate, as publish is.
+// the writer that holds the gate, as publishDeleted is.
 func (s *StoredCredentials) publishGone(id credentialhost.CredentialID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -301,6 +446,7 @@ func (s *StoredCredentials) publishAllGone() {
 	for id := range s.watching {
 		s.goneLocked(id)
 	}
+	clear(s.grants)
 }
 
 // credentialWatcherFailed is the log line of a watcher whose notification panicked while it was told that its credential is gone; its
@@ -309,8 +455,8 @@ func (s *StoredCredentials) publishAllGone() {
 const credentialWatcherFailed = "credential watcher failed while it was told that its credential is gone" //nolint:gosec // G101: the text of a log line, not a credential.
 
 // goneLocked tells the watchers of the credential that it is unbound, at the revision after the last that any of them was told of, and
-// ends them. The caller holds mu. A watcher is ended before it is told, and a notification that panics is logged and goes no further
-// (tellGone): the others are told.
+// ends them, with what is remembered of the credential's grants. The caller holds mu. A watcher is ended before it is told, and a
+// notification that panics is logged and goes no further (tellGone): the others are told.
 func (s *StoredCredentials) goneLocked(id credentialhost.CredentialID) {
 	var last uint64
 	for w := range s.watching[id] {
@@ -319,6 +465,7 @@ func (s *StoredCredentials) goneLocked(id credentialhost.CredentialID) {
 	next := credential.Replacement{Revision: last + 1, Status: credential.StatusUnbound}
 	watchers := s.watching[id]
 	delete(s.watching, id)
+	delete(s.grants, id)
 	for w := range watchers {
 		w.last = next.Revision
 		s.tellGone(w, next)

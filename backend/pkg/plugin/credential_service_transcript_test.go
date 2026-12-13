@@ -33,7 +33,7 @@ func TestWithNothingStoredTheServiceTellsWhatItToldBeforeIssuedCredentialsWereLi
 	f := newBindingFixture(t)
 	f.install(bindingPluginA, bindingInventory(bindingPluginA))
 	events := &testRecordingEmitter{}
-	service := NewCredentialService(f.pm, events, nil)
+	service := NewCredentialService(f.pm, events, &answeringApprover{answer: nil})
 	ctx := t.Context()
 	const absent = "AAAAAAAAAAAAAAAAAAAAAAAAAA"
 	held := materialOf(t, map[string]string{"token": "x"})

@@ -513,7 +513,7 @@ func resetRivals() []resetRival {
 			name: "a write of a credential", holdsIn: "Put",
 			start: func(ctx context.Context, f *resetFixture, _ resetHolds) <-chan error {
 				return run(func() error {
-					_, err := f.pm.StoredCredentials().Create(ctx, resetPlugin, NewCredential{
+					_, err := f.pm.StoredCredentials().Create(ctx, NewCredential{
 						Type: tokenOf(resetPlugin), Label: "rival", Material: tokenMaterial("rival-secret-" + resetSentinel),
 					})
 					return err
@@ -827,12 +827,12 @@ func TestAChangeOfABindingThatTheResetOvertookDoesNotLandOnARecordThatIsGone(t *
 	})
 }
 
-// The six states that only a reset ends tell a person to reset the store, and say what that erases and what a person can do after it;
+// The seven states that only a reset ends tell a person to reset the store, and say what that erases and what a person can do after it;
 // no other sentence of the API says a word of it, and none promises more than that: not a recovery, a repair or a restoration.
 func TestExactlyTheStatesThatOnlyAResetEndsTellAPersonToResetTheStore(t *testing.T) {
 	offered := map[StoredReason]bool{ //nolint:exhaustive // The reasons whose sentence offers the reset; every other reason is checked as not offering it.
 		StoredReasonKeyMissing: true, StoredReasonKindMismatch: true, StoredReasonDamaged: true, StoredReasonUnsupportedVersion: true,
-		StoredReasonErasureOwed: true, StoredReasonOwedListUnreadable: true,
+		StoredReasonErasureOwed: true, StoredReasonOwedListUnreadable: true, StoredReasonLegacyRecords: true,
 	}
 	for reason, words := range storedReasonWords() {
 		sentence := strings.ToLower(words.sentence(""))
