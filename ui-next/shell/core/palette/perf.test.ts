@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { searchWords as wordsOf } from '@omniviewdev/kit';
+import { projectPalette } from '../../../plugins/host/actions/project/palette';
+import type { ActionItemV1 } from '../../../plugins/host/actions/types';
 import { rank } from './rank';
 import { commands, makePalette, page, resource } from './testing';
 import type { Candidate, Provider } from './types';
@@ -69,6 +71,46 @@ describe('ten thousand static commands', () => {
     );
     expect(slowest).toBeLessThan(BOUND * 2);
   });
+});
+
+it('answers keystrokes within budget with 10,000 local candidates including 2,000 host actions', () => {
+  const target = { pluginID: 'fixture', route: { connection: 'west' } };
+  const items: ActionItemV1[] = Array.from({ length: 2_000 }, (_, index) => {
+    const id = `inspect-${index}`;
+    return {
+      ref: { action: id, target },
+      descriptor: {
+        id, label: `Toggle panel sample ${index}`, description: '', icon: 'box',
+        scope: 'connection', effect: 'read', streaming: false,
+      },
+    };
+  });
+  const receipts = new Map(items.map((item, index) => [item, index]));
+  const staticCommands = commands(5_000);
+  const pages = Array.from({ length: 3_000 }, (_, index) => page(`page-${index}`, `Workspace ${index}`));
+  const { palette } = makePalette();
+  try {
+    palette.registerProvider({
+      id: 'host:commands', plugin: 'host', section: 'commands',
+      match: (_query, scope) => [...staticCommands, ...projectPalette(items, scope, receipts)],
+    });
+    palette.registerProvider({ id: 'host:pages', plugin: 'host', section: 'goto', match: () => pages });
+    palette.open();
+    for (const [, query] of QUERIES) {
+      const times = Array.from({ length: 3 }, () => {
+        palette.setQuery('');
+        const start = performance.now();
+        palette.setQuery(query);
+        return performance.now() - start;
+      });
+      expect(Math.min(...times)).toBeLessThan(BOUND);
+    }
+
+    palette.setQuery('toggle panel sample 1999');
+    expect(palette.getSnapshot().rows[0]?.title.text).toBe('Toggle panel sample 1999');
+  } finally {
+    palette.dispose();
+  }
 });
 
 // Report the whole local store query path, not activation or a remote search. No action catalog is projected into the palette here.
