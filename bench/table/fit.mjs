@@ -58,11 +58,24 @@ for (const variant of args.layouts.split(',')) {
 
 await browser.close();
 await server.close();
+// Rep 1 of a page is JIT- and canvas-cold, and the p95 of 30 is its second largest: it is reported on its own, and the steady cold plan is
+// the other 29 (B5-PROFILE.md). `cold` in fit.json stays all 30, as BASELINE-columns.md recorded it.
+const percentile = (values, p) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))] ?? 0;
+};
+
+for (const entry of results.fit) {
+  const [rep1 = 0, ...steady] = entry.coldReps;
+  entry.rep1Ms = rep1;
+  entry.planMsSteady = { n: steady.length, p50: percentile(steady, 0.5), p95: percentile(steady, 0.95) };
+}
+
 writeFileSync(path.join(out, 'fit.json'), `${JSON.stringify({ ...results, environment: environment({ [engine]: browserVersion }) }, null, 2)}\n`);
 for (const entry of results.fit) {
   const worst = Math.max(...entry.sampleVsOracle.map((column) => Math.abs(column.textDiff)));
   const worstPlan = Math.max(...entry.plans.flatMap((plan) => plan.diff.map(Math.abs)));
-  process.stdout.write(`${engine} ${entry.dataset}: plan cold p50 ${entry.planMs.cold.p50.toFixed(2)} p95 ${entry.planMs.cold.p95.toFixed(2)} warm p50 ${entry.planMs.warm.p50.toFixed(2)} ms; sampled vs oracle worst ${worst}px, plan width worst ${worstPlan}px; growth changes ${entry.growth.changes}\n`);
+  process.stdout.write(`${engine} ${entry.dataset}: plan cold p50 ${entry.planMs.cold.p50.toFixed(2)} p95 ${entry.planMs.cold.p95.toFixed(2)} warm p50 ${entry.planMs.warm.p50.toFixed(2)} ms; rep 1 ${entry.rep1Ms.toFixed(2)} ms, reps 2-30 p50 ${entry.planMsSteady.p50.toFixed(2)} p95 ${entry.planMsSteady.p95.toFixed(2)}; sampled vs oracle worst ${worst}px, plan width worst ${worstPlan}px; growth changes ${entry.growth.changes}\n`);
 }
 
 for (const entry of results.table) {

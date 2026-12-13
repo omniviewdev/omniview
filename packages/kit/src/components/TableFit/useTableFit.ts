@@ -1,12 +1,13 @@
 import { useLayoutEffect, useMemo, useState, type RefObject } from 'react';
 import { fitInputs, type FitColumnDeclaration } from './fitColumns';
-import { planFit, type FitPlan } from './planFit';
+import { planFit, type FitInput, type FitPlan } from './planFit';
 import {
   createTextMeasurer,
   longestIndexes,
   measureSample,
   mergeSamples,
   sampleIndexes,
+  warmTextMeasurer,
   type ColumnSample,
   type FitFont,
   type SampledColumn,
@@ -53,6 +54,9 @@ function fontsOf(scope: Element): Record<FitFont, string> {
     mono: `${style.fontWeight} ${size}px monospace`,
   };
 }
+
+// The pages whose engine has been made to set its text up (`warmTextMeasurer`): the first `measureText` of a page costs 3 to 4.5 ms, once.
+const warmed = new WeakSet<Document>();
 
 function canvasContext(scope: Element) {
   const canvas = scope.ownerDocument.createElement('canvas');
@@ -150,6 +154,9 @@ function longestRows<TRow>(rows: readonly TRow[], columns: ReadonlyArray<FitColu
   return new Map(columns.map((column) => [column.id, known.get(sourceOf(column)) ?? []]));
 }
 
+/** What the fit gives the table: the plan, and the inputs it was made from (what each column wants, before the container's width is shared out). */
+export type TableFit = { readonly plan: FitPlan; readonly inputs: FitInput[] };
+
 /**
  * The column widths of a table (R9): declared widths for the fixed columns, a SAMPLED measurement for the flexible ones, one plan for the
  * container's width. The sample is the first and the last rows, the rows in view and the rows that hold the longest strings of each column
@@ -157,7 +164,7 @@ function longestRows<TRow>(rows: readonly TRow[], columns: ReadonlyArray<FitColu
  * a width only grows from one measurement to the next with the same measurer. The plan is arithmetic over those numbers and runs for every
  * change of container width. A column that has a width of the person's (`user`) is not measured at all.
  */
-export function useTableFit<TRow>({ columns, rows, window, available, scope, epoch }: TableFitOptions<TRow>): FitPlan {
+export function useTableFit<TRow>({ columns, rows, window, available, scope, epoch }: TableFitOptions<TRow>): TableFit {
   const [measure, setMeasure] = useState<TextMeasurer>(estimator);
 
   useLayoutEffect(() => {
@@ -176,6 +183,12 @@ export function useTableFit<TRow>({ columns, rows, window, available, scope, epo
         setMeasure(() => createTextMeasurer(fontsOf(element), context));
       }
     };
+
+    // The engine's setup for text is paid here, once for the page, and not inside the first sample.
+    if (!warmed.has(element.ownerDocument)) {
+      warmed.add(element.ownerDocument);
+      warmTextMeasurer(fontsOf(element), first);
+    }
 
     read(first);
     // A face that was not loaded measured as its fallback, and layout asks for a face only after the first paint, so the measure is made
@@ -211,5 +224,6 @@ export function useTableFit<TRow>({ columns, rows, window, available, scope, epo
     return grow(columns, measure, measureSample(rows, sampleIndexes(rows.length, visible), flexible, measure, longest));
   }, [rows, columns, flexible, longest, first, last, measure]);
   const inputs = useMemo(() => fitInputs(columns, samples, measure), [columns, samples, measure]);
-  return useMemo(() => planFit(inputs, available), [inputs, available]);
+  const plan = useMemo(() => planFit(inputs, available), [inputs, available]);
+  return useMemo(() => ({ plan, inputs }), [plan, inputs]);
 }

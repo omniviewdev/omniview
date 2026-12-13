@@ -134,7 +134,7 @@ export function DataTable<TRow>({
   const fitted = useMemo(() => fitColumns(visible, hasSelection, canSort, widths), [visible, hasSelection, canSort, widths]);
   const first = windowed.items[0];
   const last = windowed.items.at(-1);
-  const plan = useTableFit({
+  const { plan } = useTableFit({
     columns: fitted,
     rows: sorted,
     window: first === undefined || last === undefined ? undefined : { first: first.index, last: last.index },
