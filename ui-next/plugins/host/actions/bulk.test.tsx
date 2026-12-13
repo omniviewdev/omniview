@@ -21,7 +21,14 @@ const native = vi.hoisted(() => ({
 vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async original => ({ ...await original<Record<string, unknown>>(), ...native }));
 const generation = vi.hoisted(() => vi.fn<() => number | undefined>());
 vi.mock('../../../../packages/omniviewdev-runtime/src/connection/connectionReadiness', async original => ({
-  ...await original<Record<string, unknown>>(), getConnectionReadinessGeneration: generation,
+  ...await original<Record<string, unknown>>(),
+  getConnectionReadinessGeneration: generation,
+  captureConnectionReadiness: () => {
+    const captured = generation();
+    return captured === undefined ? undefined : { generation: captured, current: () => generation() === captured };
+  },
+  watchActionConnectionReadiness: (plugin: string, connection: string, invalidate: () => void) =>
+    native.watchHostActionReadiness(plugin, { connection }, invalidate),
 }));
 
 const typeTarget: TypeActionTarget = {
@@ -124,6 +131,31 @@ function scenario(rows: readonly Row[], descriptor = restart) {
           listener();
         }
       });
+    },
+  };
+}
+
+function simulateReadyConnection() {
+  const watching = new Set<() => void>();
+  generation.mockReturnValue(1);
+  native.watchHostActionReadiness.mockImplementation((_plugin, _route, invalidate) => {
+    watching.add(invalidate);
+    return () => {
+      watching.delete(invalidate);
+    };
+  });
+
+  return {
+    expireIdle() {
+      if (watching.size === 0) {
+        generation.mockReturnValue(undefined);
+      }
+    },
+    replace() {
+      generation.mockReturnValue(2);
+      for (const invalidate of watching) {
+        invalidate();
+      }
     },
   };
 }
@@ -297,16 +329,37 @@ describe('list bulk actions', () => {
     expect(selected()).toBeChecked();
   });
 
-  it.each(['idle expiry', 'readiness lost'] as const)('fences a slow admitted batch through %s', async change => {
-    let idleExpiry = false;
-    const watching = new Set<() => void>();
-    generation.mockImplementation(() => idleExpiry && watching.size === 0 ? undefined : 1);
-    native.watchHostActionReadiness.mockImplementation((_plugin, _route, invalidate) => {
-      watching.add(invalidate);
-      return () => {
-        watching.delete(invalidate);
-      };
+  it('keeps the common parameter draft across an idle readiness expiry', async () => {
+    const connection = simulateReadyConnection();
+    const { updateActivity } = scenario(deployments, withParameters);
+    await selectAll();
+    run();
+    const proceed = await fillForm();
+
+    connection.expireIdle();
+    expect(screen.getByRole('textbox', { name: 'reason' })).toHaveValue('Rotate certificates');
+    fireEvent.click(proceed);
+
+    await waitFor(() => {
+      expect(native.runBulkAction).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('dialog', { name: 'Running action' })).toBeNull();
     });
+    expect(screen.queryByRole('dialog', { name: 'Action failed' })).toBeNull();
+    updateActivity(parent('succeeded'));
+    await waitFor(() => {
+      expect(selected()).not.toBeChecked();
+    });
+  });
+
+  it.each(['idle expiry', 'readiness lost', 'readiness lost after a cold start'] as const)('fences a slow admitted batch through %s', async change => {
+    const connection = simulateReadyConnection();
+    if (change === 'readiness lost after a cold start') {
+      generation.mockReturnValue(undefined);
+      native.withHostActionConnectionReady.mockImplementationOnce(async (_plugin, _route, dispatch) => {
+        generation.mockReturnValue(1);
+        return dispatch();
+      });
+    }
 
     const { updateActivity } = scenario(deployments);
     await selectAll();
@@ -316,12 +369,10 @@ describe('list bulk actions', () => {
     });
 
     if (change === 'idle expiry') {
-      idleExpiry = true;
+      connection.expireIdle();
     } else {
       act(() => {
-        for (const invalidate of watching) {
-          invalidate();
-        }
+        connection.replace();
       });
     }
 
