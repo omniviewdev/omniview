@@ -259,3 +259,91 @@ export function scrollWindow(record) {
 }
 
 export const SPARSE = { eventsPerSecond: 5, recordsPerEvent: 2, recreateEvery: 10, seed: 1 };
+
+// ---- the column workloads (columns.mjs) -------------------------------------------------------------------------------------------------
+
+/** Like `calibrate`, for the horizontal wheel: what a deltaX of `requested` px scrolls in this engine. */
+export async function calibrateX(page) {
+  await page.evaluate(() => window.__bench.resetScrollX());
+  const schedule = wheelSchedule({ hz: 60, segments: [{ durationMs: 500, pxPerSec: 400 }] });
+  await driveWheel({ schedule, send: (deltaX) => page.mouse.wheel(deltaX, 0) });
+  await sleep(400);
+  const delivered = await page.evaluate(() => window.__bench.scrollLeft());
+  await page.evaluate(() => window.__bench.resetScrollX());
+  const scale = delivered > 0 ? schedule.requestedPx / delivered : 1;
+  return { requestedPx: schedule.requestedPx, deliveredPx: delivered, scale: Math.round(scale * 1000) / 1000 };
+}
+
+/**
+ * Paced horizontal wheel input at `pxPerSec` for `durationMs`, 60 events a second. A table is a few hundred px wider than its region, so
+ * 1,200 px/s for 5 s would reach the end in well under a second: the direction turns at each end (a sweep is `range` px), and the scroll
+ * keeps moving for the whole time, as a person scrolling back and forth does.
+ */
+export async function wheelX(page, { durationMs, range, pxPerSec = 1200, hz = 60, scale = 1 }) {
+  const sweepMs = Math.max(100, Math.round((range / pxPerSec) * 1000));
+  const segments = [];
+  let left = durationMs;
+  let sign = 1;
+  while (left > 0) {
+    const span = Math.min(sweepMs, left);
+    segments.push({ durationMs: span, pxPerSec: sign * pxPerSec });
+    left -= span;
+    sign = -sign;
+  }
+
+  const schedule = wheelSchedule({ hz, segments, scale });
+  const drive = await driveWheel({ schedule, send: (deltaX) => page.mouse.wheel(deltaX, 0) });
+  return { ...summarizeDrive(schedule, drive), sweeps: segments.length, sweepMs, range };
+}
+
+/**
+ * The pointer's path of a drag: from `fromX` out `dxPx` and back to `netPx` from where it began (0: where it began), in `durationMs` at `hz`
+ * moves a second: the first half out, the second back. Shaped as a wheel schedule (`deltaY` holds the x positions) so that the one paced
+ * sender, which never waits for the browser before the next event is due, drives it.
+ */
+export function dragSchedule({ fromX, dxPx, durationMs, hz = 60, netPx = 0 }) {
+  const intervalMs = 1000 / hz;
+  const events = Math.floor(durationMs / intervalMs + 1e-9);
+  const plannedMs = new Float64Array(events);
+  const xs = new Float64Array(events);
+  for (let index = 0; index < events; index += 1) {
+    plannedMs[index] = (index + 1) * intervalMs;
+    const t = (index + 1) / events;
+    xs[index] = fromX + Math.round(t <= 0.5 ? dxPx * t * 2 : dxPx + (netPx - dxPx) * (t - 0.5) * 2);
+  }
+
+  return { hz, intervalMs, durationMs, events, plannedMs, deltaY: xs, requestedPx: dxPx + Math.abs(dxPx - netPx), scale: 1 };
+}
+
+/** Send the moves of a drag schedule at `y`, each at its due time. The caller presses and releases the button. */
+export async function driveMoves(page, schedule, y) {
+  const drive = await driveWheel({ schedule, send: (x) => page.mouse.move(x, y) });
+  return summarizeDrive(schedule, drive);
+}
+
+/** A schedule of `count` presses `gapMs` apart (the first one `gapMs` in), for the same sender. */
+export function pressSchedule({ count, gapMs }) {
+  const plannedMs = new Float64Array(count);
+  for (let index = 0; index < count; index += 1) {
+    plannedMs[index] = (index + 1) * gapMs;
+  }
+
+  return { hz: 1000 / gapMs, intervalMs: gapMs, durationMs: count * gapMs, events: count, plannedMs, deltaY: new Float64Array(count), requestedPx: 0, scale: 1 };
+}
+
+/** Press a control (a real mouse click at its centre) `count` times, `gapMs` apart. */
+export async function drivePresses(page, schedule, box) {
+  const drive = await driveWheel({ schedule, send: () => page.mouse.click(box.x, box.y) });
+  return summarizeDrive(schedule, drive);
+}
+
+/** The JS heap in bytes, after a collection (Chromium only: CDP). */
+export async function heapUsed(cdp) {
+  if (cdp === undefined) {
+    return null;
+  }
+
+  await cdp.send('HeapProfiler.collectGarbage');
+  const { usedSize, totalSize } = await cdp.send('Runtime.getHeapUsage');
+  return { usedSize, totalSize };
+}

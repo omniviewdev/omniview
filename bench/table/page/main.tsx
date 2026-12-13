@@ -1,5 +1,7 @@
-// The bench page. One variant per page load (`?variant=s|r|c`), chosen by the runner:
+// The bench page. One variant per page load (`?variant=s|r|c|kc|rc|pf`), chosen by the runner:
 //   variant   s  the kit's DataTable        r  the old table (@omniviewdev/base-ui)        c  the control: a windowed scroller of plain divs
+//             the column workloads (columns.mjs): kc the built kit with its column state in the caller, rc the old table with TanStack's column
+//             state and resizing, pf the resize prototypes (`?resize=none|state|dom|tanstack|end|columns`); `cols=wide|narrow` picks the column set
 //   rows      the row file: 25, 1025, 5025 (the kind corpus) or tail-5025 (the long-tailed synthetic set)
 //   cells     plain (default) or real: the narrow Pods row's cells
 //   overscan, step   the control's window constants (default 8 and 4, the table's)
@@ -35,6 +37,18 @@ async function load(): Promise<VariantModule> {
 
   if (variant === 'c') {
     return import('./variants/Control');
+  }
+
+  if (variant === 'kc') {
+    return import('./variants/KitColumns');
+  }
+
+  if (variant === 'rc') {
+    return import('./variants/ReferenceColumns');
+  }
+
+  if (variant === 'pf') {
+    return import('./variants/KitColumnsProto');
   }
 
   return import('./variants/Kit');

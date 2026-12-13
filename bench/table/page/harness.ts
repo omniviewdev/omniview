@@ -39,6 +39,39 @@ export type Probe = {
   readonly sortControl: () => HTMLElement | null;
 };
 
+/** What a COLUMN variant (columns.mjs) tells the runner beyond the `Probe`: where its header cells and resize handles are, and how to put the columns back. */
+export type ColumnsApi = {
+  /** The ids of the columns shown, in order. */
+  readonly ids: () => readonly string[];
+  /** The header cell of a column. */
+  readonly header: (id: string) => HTMLElement | null;
+  /** The element a user drags to resize a column; null when the table has none. */
+  readonly handle: (id: string) => HTMLElement | null;
+  /** Back to the columns as the page opened: order, visibility and widths. */
+  readonly reset: () => void;
+  /** What the variant is, for the record (strategy, flags, whether `content-visibility` took effect). */
+  readonly facts: () => Record<string, unknown>;
+};
+
+/** One user action seen by the page: the event, and the end of the first frame that could show its effect. Times are `performance.now()`. */
+export type OpRecord = {
+  readonly type: string;
+  /** `event.timeStamp`: when the engine made the event (before the page's main thread could have been busy). */
+  readonly event: number;
+  /** When the page's capture listener saw it. */
+  readonly arrival: number;
+  /** The pointer's x (`clientX`) for a mouse or pointer event, NaN for any other. */
+  readonly x: number;
+  /** React's commits so far (the profiling build; 0 in the normal one): the commits between two actions are the first's. */
+  readonly commits: number;
+  /** The number of frames that had started when it arrived: the first frame that can show its effect has this index. */
+  readonly afterFrame: number;
+  /** The macrotask after that frame (its callbacks, React's commit, style, layout and the main-thread part of paint). NaN until then. */
+  done: number;
+  /** The index of that frame. -1 until then. */
+  doneFrame: number;
+};
+
 export type UpdateSpec = { readonly eventsPerSecond: number; readonly recordsPerEvent: number; readonly recreateEvery: number; readonly seed: number };
 
 const CAPACITY = 1 << 15;
@@ -50,6 +83,8 @@ declare global {
     __benchCounts?: { adds: number; removes: number; inRegionAdds: number };
     /** Calls of the cells' render functions, counted by the variants that count (the count runs). */
     __cellCalls?: number;
+    /** Calls of every cell's render function in the column sets (the count runs): `__cellCalls` counts the identity cell only. */
+    __cellRenders?: number;
   }
 }
 
@@ -84,7 +119,12 @@ export class Harness {
   readonly above = new Float64Array(CAPACITY).fill(Number.NaN);
   readonly below = new Float64Array(CAPACITY).fill(Number.NaN);
   readonly mounted = new Float64Array(CAPACITY).fill(Number.NaN);
+  /** The horizontal scroll position per frame; only read when `recordHorizontal` is set (the column variants), so no other variant pays for it. */
+  readonly scrollLefts = new Float64Array(CAPACITY).fill(Number.NaN);
+  recordHorizontal = false;
   frames = 0;
+  /** Set by a column variant. */
+  columns: ColumnsApi | undefined;
 
   probe: Probe | undefined;
   /** The rows the page was given, and the rows now (after live updates). */
@@ -102,6 +142,12 @@ export class Harness {
   private updatesActive = false;
   private updateLedger = { events: 0, touches: 0, recreated: 0, removed: 0, added: 0 };
   private cellCallsAtStart = 0;
+  private cellRendersAtStart = 0;
+  private ops: OpRecord[] = [];
+  private opsCursor = 0;
+  private opsPending = 0;
+  private opTypes: string[] = [];
+  private widthWatch: { readonly observer: ResizeObserver; readonly samples: Array<[number, number]> } | undefined;
 
   /** React's own count of what it rendered (the profiling build; the normal build leaves it at zero): commits by phase and their durations. */
   readonly profile: { commits: number; mount: number; update: number; 'nested-update': number; actualMs: number; baseMs: number; log: Array<[string, number, number]> } = { commits: 0, mount: 0, update: 0, 'nested-update': 0, actualMs: 0, baseMs: 0, log: [] };
@@ -125,6 +171,10 @@ export class Harness {
       const index = event.data;
       const elapsed = performance.now() - (this.startedAt[index] ?? 0);
       this.work[index] = elapsed;
+      if (this.opsPending > 0) {
+        this.resolveOps(index);
+      }
+
       if (this.scrollAt !== null && this.frameWaiter !== null) {
         const waiter = this.frameWaiter;
         const since = performance.now() - this.scrollAt;
@@ -222,6 +272,7 @@ export class Harness {
       scrollerHeight: scroller?.clientHeight ?? null,
       scrollerWidth: scroller?.clientWidth ?? null,
       scrollRange: scroller === null || scroller === undefined ? null : scroller.scrollHeight - scroller.clientHeight,
+      scrollRangeX: scroller === null || scroller === undefined ? null : scroller.scrollWidth - scroller.clientWidth,
       mountToFirstRowMs: this.firstRowAt - this.mountedAt,
       elements: document.querySelectorAll('*').length,
       mountedRows: this.mountedRows(),
@@ -269,6 +320,10 @@ export class Harness {
 
     const top = scroller.scrollTop;
     this.scrollTops[index] = top;
+    if (this.recordHorizontal) {
+      this.scrollLefts[index] = scroller.scrollLeft;
+    }
+
     let first: Element | null = body.firstElementChild;
     while (first !== null && !first.hasAttribute(probe.indexAttribute)) {
       first = first.nextElementSibling;
@@ -299,6 +354,7 @@ export class Harness {
     this.longTasks = [];
     this.longFrames = [];
     this.cellCallsAtStart = window.__cellCalls ?? 0;
+    this.cellRendersAtStart = window.__cellRenders ?? 0;
     return this.frames;
   }
 
@@ -345,14 +401,133 @@ export class Harness {
     return {
       frames: to - from,
       intervals,
+      stamps: slice(this.stamps),
       work: slice(this.work),
       scrollTops: slice(this.scrollTops),
+      scrollLefts: slice(this.scrollLefts),
       mounted: slice(this.mounted),
       coverage: { scored, holes, boundary, minAbove: Number.isFinite(minAbove) ? minAbove : null, minBelow: Number.isFinite(minBelow) ? minBelow : null },
       longTasks: this.longTasks,
       longFrames: this.longFrames,
       cellCalls: (window.__cellCalls ?? 0) - this.cellCallsAtStart,
+      cellRenders: (window.__cellRenders ?? 0) - this.cellRendersAtStart,
     };
+  }
+
+  // ---- user actions (the column workloads) -------------------------------------------------------------------------------------------
+
+  private readonly onOp = (event: Event) => {
+    this.ops.push({ type: event.type, event: event.timeStamp, arrival: performance.now(), x: event instanceof MouseEvent ? event.clientX : Number.NaN, commits: this.profile.commits, afterFrame: this.frames, done: Number.NaN, doneFrame: -1 });
+    this.opsPending += 1;
+  };
+
+  /** Close every action that arrived before frame `frame` started: its effect is on screen when that frame's macrotask runs. Actions are in arrival order, so they close in order. */
+  private resolveOps(frame: number) {
+    const now = performance.now();
+    for (let op = this.ops[this.opsCursor]; op !== undefined && op.afterFrame <= frame; op = this.ops[this.opsCursor]) {
+      op.done = now;
+      op.doneFrame = frame;
+      this.opsCursor += 1;
+      this.opsPending -= 1;
+    }
+  }
+
+  /** From now on, record every event of these types (capture phase on the window, before any listener of the page) and when the first frame after it was done. */
+  armOps(types: readonly string[]) {
+    this.disarmOps();
+    this.ops = [];
+    this.opsCursor = 0;
+    this.opsPending = 0;
+    this.opTypes = [...types];
+    for (const type of this.opTypes) {
+      window.addEventListener(type, this.onOp, { capture: true, passive: true });
+    }
+  }
+
+  private disarmOps() {
+    for (const type of this.opTypes) {
+      window.removeEventListener(type, this.onOp, { capture: true });
+    }
+
+    this.opTypes = [];
+  }
+
+  /** Stop recording. An action whose frame never came (the run ended first) has `done` NaN. */
+  takeOps(): OpRecord[] {
+    this.disarmOps();
+    const taken = this.ops;
+    this.ops = [];
+    this.opsPending = 0;
+    this.opsCursor = 0;
+    return taken;
+  }
+
+  /** The centre and size of an element the runner drives: a column's `handle` or `header`, or one of the page's `control` buttons (`toggle`, `move`). */
+  box(kind: 'handle' | 'header' | 'control', id: string) {
+    const element = kind === 'control' ? document.querySelector<HTMLElement>(`[data-bench-op="${id}"]`) : kind === 'handle' ? this.columns?.handle(id) ?? null : this.columns?.header(id) ?? null;
+    if (element === null) {
+      return null;
+    }
+
+    const rect = element.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+  }
+
+  /** The width of a column's header cell, in px. */
+  headerWidth(id: string): number | null {
+    return this.columns?.header(id)?.getBoundingClientRect().width ?? null;
+  }
+
+  /** The text of every header cell in order: what the table drew, to be read against `columns.ids()`. */
+  headers(): string[] {
+    return [...document.querySelectorAll('[data-bench-scroller] thead th')].map((cell) => cell.textContent.trim());
+  }
+
+  /** Watch a header cell's width through a ResizeObserver (one callback a frame at most, after layout): the widths a drag actually drew. */
+  watchWidth(id: string): boolean {
+    this.stopWatchWidth();
+    const element = this.columns?.header(id);
+    if (element === null || element === undefined) {
+      return false;
+    }
+
+    const samples: Array<[number, number]> = [];
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        samples.push([performance.now(), entry.borderBoxSize[0]?.inlineSize ?? entry.contentRect.width]);
+      }
+    });
+    observer.observe(element, { box: 'border-box' });
+    this.widthWatch = { observer, samples };
+    return true;
+  }
+
+  stopWatchWidth(): Array<[number, number]> {
+    const watch = this.widthWatch;
+    this.widthWatch = undefined;
+    watch?.observer.disconnect();
+    return watch?.samples ?? [];
+  }
+
+  scrollLeft(): number {
+    return this.probe?.scroller()?.scrollLeft ?? 0;
+  }
+
+  async resetScrollX() {
+    const scroller = this.probe?.scroller();
+    if (scroller !== null && scroller !== undefined) {
+      scroller.scrollLeft = 0;
+    }
+
+    await nextFrame();
+    await nextFrame();
+  }
+
+  /** Put the columns back as the page opened them, and wait for the frames that draw it. */
+  async resetColumns() {
+    this.columns?.reset();
+    await nextFrame();
+    await nextFrame();
   }
 
   async idle(ms: number) {
