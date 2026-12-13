@@ -11,9 +11,9 @@ import { parseAppError } from '../errors/parseAppError';
 import { ErrorTypes } from '../errors/types';
 import type { EventsLink } from '../eventsReconnect';
 import { useExecuteAction } from '../hooks/resource/useResourceActions';
-import type { ActionRequest, Value } from '../resource/v2/domain';
+import type { ActionRequest, HostActionRequest, Value } from '../resource/v2/domain';
 import { setFrontendSpanRecorder } from '../telemetry/frontendSpans';
-import { callAction } from './callAction';
+import { callAction, callHostAction } from './callAction';
 
 const transport = vi.hoisted(() => ({
   call: vi.fn<(method: string, plugin: string, lane: 'unary', payload: string) => unknown>(),
@@ -206,6 +206,54 @@ describe('callAction', () => {
     await callAction({ pluginID, request: typeScoped });
 
     expect(sentAt()).toEqual(typeScoped);
+  });
+
+  it.each([
+    ['plugin', ''],
+    ['connection', 'east/β'],
+  ] as const)('runs a %s action without inventing a resource target', async (_scope, connection) => {
+    transport.call.mockResolvedValueOnce(answerReply);
+    const targetless: HostActionRequest = {
+      route: { connection }, action: request.action, input: request.input,
+    };
+
+    expect(await callHostAction({ pluginID, request: targetless })).toBe(answer);
+
+    expect(transport.call).toHaveBeenCalledExactlyOnceWith(run, pluginID, 'unary', expect.any(String));
+    expect(sentAt()).toEqual(targetless);
+    expect(transport.check.mock.calls).toEqual(connection ? [[pluginID, connection]] : []);
+    expect(transport.start).not.toHaveBeenCalled();
+  });
+
+  it('still drops a connection action answer when the connection changes', async () => {
+    const running = inFlight();
+    transport.call.mockReturnValueOnce(running.call);
+
+    const pending = callHostAction({
+      pluginID, request: { route: request.route, action: request.action, input: request.input },
+    });
+    await settle();
+    emitConnectionStatus('DISCONNECTED');
+    running.resolve(answer);
+
+    const error = await failureOf(pending);
+    expect(error).toMatchObject({ code: 'RESET_REQUIRED' });
+    expect(everythingOf(error)).not.toContain(ANSWERED);
+  });
+
+  it('stops a plugin action before dispatch without waiting for a connection', async () => {
+    const stop = new AbortController();
+    const reason = new DOMException('The window moved on', 'AbortError');
+    const pending = callHostAction({
+      pluginID,
+      request: { route: { connection: '' }, action: request.action, input: request.input },
+      signal: stop.signal,
+    });
+    stop.abort(reason);
+
+    expect(await pending.catch(error => error)).toBe(reason);
+    expect(transport.call).not.toHaveBeenCalled();
+    expect(transport.check).not.toHaveBeenCalled();
   });
 
   it('keeps no copy: each call asks the host again and answers its own value', async () => {

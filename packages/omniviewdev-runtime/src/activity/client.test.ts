@@ -105,6 +105,31 @@ describe('activity host bridge', () => {
     expect(encoded).toContain('"maximum":18446744073709551615');
   });
 
+  it.each([
+    ['plugin', ''],
+    ['connection', 'connection'],
+  ] as const)('starts a tracked %s action with no resource target', async (scope, connection) => {
+    const request: StartResourceActionRequest = {
+      pluginID: 'opaque-provider',
+      request: {
+        route: { connection }, action: 'run', input: { kind: 'null' },
+        expectedDescriptor: {
+          id: 'run', label: 'Run', description: '', icon: '', scope, effect: 'write', streaming: false,
+        },
+      },
+      presentation: { title: 'Work' },
+    };
+    native.invoke.mockResolvedValueOnce({ record: cleanRecord });
+
+    await expect(activityClient.startResourceAction(request)).resolves.toEqual(cleanRecord);
+    const [, , , encoded] = native.invoke.mock.calls[0];
+    expect(native.invoke).toHaveBeenCalledExactlyOnceWith(
+      'github.com/omniviewdev/omniview/backend/pkg/actions.Service.Run',
+      request.pluginID, 'tracked', encoded,
+    );
+    expect(JSON.parse(encoded)).toEqual(request);
+  });
+
   it('cancels the host call while waiting for a tracked run', async () => {
     const reply = CancellablePromise.withResolvers<{ record: ActivityRecord }>();
     const cancelNative = vi.fn();

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeActionCatalog } from '../../action/catalogJSON';
 import { encodeActionRequestJSON, encodeRequestJSON } from './requestJSON';
-import type { ActionRequest } from './domain';
+import type { ActionRequest, HostActionRequest } from './domain';
 
 describe('exact Wails request text', () => {
   it('preserves negative zero through ordinary outer JSON.stringify', () => {
@@ -62,6 +62,29 @@ describe('exact Wails request text', () => {
     expect(encoded).toContain('"minLength":0');
     expect(JSON.parse(encoded).input).toEqual(request.input);
     expect(decodeActionCatalog('null')).toBeNull();
+  });
+
+  it.each([
+    ['plugin', ''],
+    ['connection', 'route/雪'],
+  ] as const)('preserves an exact %s descriptor without inventing identity', (scope, connection) => {
+    const expectedDescriptor = decodeActionCatalog(`[{
+      "id":"rotate","label":"Rotate","description":"","icon":"",
+      "scope":"${scope}","effect":"write","streaming":false,
+      "paramsSchema":{"type":"object","properties":{"count":{"type":"integer","maximum":18446744073709551615}}}
+    }]`)?.[0];
+    const request: HostActionRequest = {
+      route: { connection }, action: 'rotate', input: { kind: 'null' }, expectedDescriptor,
+    };
+
+    const encoded = encodeActionRequestJSON(request);
+    const decoded = JSON.parse(encoded);
+
+    expect(encoded).toContain('"maximum":18446744073709551615');
+    expect(decoded.route).toEqual({ connection });
+    expect(decoded.expectedDescriptor.scope).toBe(scope);
+    expect(decoded).not.toHaveProperty('reference');
+    expect(decoded).not.toHaveProperty('typeTarget');
   });
 
   it.each(['01', '1e4097', '1\n', '1,"effect":"read"'])(
