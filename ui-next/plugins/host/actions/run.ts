@@ -210,10 +210,11 @@ async function nativeUntilSettled<T>(call: Promise<T> & NativeCall, signal: Abor
   }
 }
 
+type MutationEnvelope = Extract<HostActionBudgetRequest, { lane: 'tracked' | 'bulk' | 'retry' }>;
+
 async function admitMutation(
-  pluginID: string, route: AccessRoute, signal: AbortSignal,
-  send: (observe: (record: ActivityRecord) => void) => Promise<ActivityRecord> & NativeCall,
-  beforeDispatch?: () => Promise<void>,
+  pluginID: string, route: AccessRoute, signal: AbortSignal, envelope: MutationEnvelope,
+  dispatch: () => void, beforeDispatch?: () => Promise<void>,
 ): Promise<ActivityRecord> {
   let receipt: ActivityRecord | undefined;
   const work = withHostActionConnectionReady(pluginID, route, async () => {
@@ -237,7 +238,11 @@ async function admitMutation(
       finish();
     };
 
-    const call = send(observe);
+    dispatch();
+    // Hold the native promise itself: an async wrapper would erase its cancellation.
+    const call = envelope.lane === 'tracked' ? startResourceAction(envelope.request, observe)
+      : envelope.lane === 'bulk' ? runBulkAction(pluginID, envelope.request, observe)
+        : retryAction(pluginID, envelope.request, observe);
     const observed = call.then(record => {
       if (!settled) {
         observe(record);
@@ -568,13 +573,10 @@ export function createActionRunner(store: ActionStore): ActionRunner {
 
       if (envelope.lane === 'tracked' || envelope.lane === 'retry') {
         const { route } = envelope.request.request;
-        await admitMutation(pluginID, route, signal, async observe => {
+        await admitMutation(pluginID, route, signal, envelope, () => {
           check();
           sent(pluginID, route);
           signal.throwIfAborted();
-          return envelope.lane === 'tracked'
-            ? startResourceAction(envelope.request, observe)
-            : retryAction(pluginID, envelope.request, observe);
         }, beforeDispatch);
         // Admission is not completion. The operation's host-owned activity reports its outcome.
         show(null);
@@ -635,11 +637,10 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         : emptyParameters(descriptor);
       check();
       show({ id, kind: 'running', label: descriptor.label, dismiss: undefined });
-      const record = await admitMutation(pluginID, route, signal, async observe => {
+      const record = await admitMutation(pluginID, route, signal, { lane: 'bulk', request: request(input) }, () => {
         check();
         sent(pluginID, route);
         signal.throwIfAborted();
-        return runBulkAction(pluginID, request(input), observe);
       });
       if (record.task === undefined) {
         throw new RunIssue(unknown);
