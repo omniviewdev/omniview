@@ -1,13 +1,18 @@
 package actions
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -77,4 +82,20 @@ func TestProviderCannotClaimHostActionNamespace(t *testing.T) {
 	_, err = registry.Resolve(ctx, source, registryTestPlugin, request, nil)
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 	require.False(t, MCPResourceActionEligible(&fixture.list[0]))
+}
+
+func TestDeleteWithdrawalCannotExpireBeforeAnOldAdmission(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var flights deleteFlights
+		key := deleteFlightKey{owner: invocation.NewScope(invocation.TrustedUI).Principal(), plugin: "provider", token: uuid.New()}
+		deadline := time.Now().Add(deleteTokenRetention)
+		require.NoError(t, flights.withdraw(key))
+
+		// Authorization for this invocation did not finish during admission.
+		// Expiry of the withdrawal marker must not revive that invocation.
+		time.Sleep(deleteTokenRetention)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		require.ErrorIs(t, flights.begin(ctx, key, cancel, deadline), context.DeadlineExceeded)
+	})
 }

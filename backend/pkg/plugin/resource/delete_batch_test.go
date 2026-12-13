@@ -148,7 +148,9 @@ func TestNativeDeleteBatchRechecksEachTargetAfterApproval(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	newTestActionRecorder(t, ctrl)
 	provider := finiteTestProvider("native")
-	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) { return batchDeleteRecord(req), nil }
+	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+		return batchDeleteRecord(req), nil
+	}
 	var sent []string
 	var revoke atomic.Bool
 	provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
@@ -180,7 +182,9 @@ func TestNativeDeleteBatchRejectsStaleRevisionBeforePrompt(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	activity := newTestActionRecorder(t, ctrl)
 	provider := finiteTestProvider("native")
-	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) { return batchDeleteRecord(req), nil }
+	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+		return batchDeleteRecord(req), nil
+	}
 	var sent, prompted atomic.Int32
 	provider.MutateFunc = func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error) {
 		sent.Add(1)
@@ -245,7 +249,9 @@ func TestNativeDeleteBatchDetachesTransportButParentCanCancel(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	activity := newTestActionRecorder(t, ctrl)
 	provider := finiteTestProvider("native")
-	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) { return batchDeleteRecord(req), nil }
+	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+		return batchDeleteRecord(req), nil
+	}
 	running := make(chan context.Context, 3)
 	provider.MutateFunc = func(ctx context.Context, _ resourcev2.MutationRequest) (resourcev2.Record, error) {
 		running <- ctx
@@ -308,7 +314,9 @@ func TestNativeDeleteWithdrawalMatchesOnlyItsWindowAndPlugin(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	newTestActionRecorder(t, ctrl)
 	provider := finiteTestProvider("native")
-	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) { return batchDeleteRecord(req), nil }
+	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+		return batchDeleteRecord(req), nil
+	}
 	var sent atomic.Int32
 	provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
 		sent.Add(1)
@@ -345,7 +353,9 @@ func TestNativeDeleteWithdrawalRacesPendingAdmission(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	newTestActionRecorder(t, ctrl)
 	provider := finiteTestProvider("native")
-	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) { return batchDeleteRecord(req), nil }
+	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+		return batchDeleteRecord(req), nil
+	}
 	var sent atomic.Int32
 	provider.MutateFunc = func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error) {
 		sent.Add(1)
@@ -367,8 +377,8 @@ func TestNativeDeleteWithdrawalRacesPendingAdmission(t *testing.T) {
 	input.Token = uuid.NewString()
 	done := make(chan error, 1)
 	go func() {
-		_, err := ctrl.RunDeleteBatch(owner, "p1", input)
-		done <- err
+		_, runErr := ctrl.RunDeleteBatch(owner, "p1", input)
+		done <- runErr
 	}()
 	waitForDeleteConsent(t, presented)
 	acknowledged, err = ctrl.WithdrawDelete(owner, "p1", input.Token)
@@ -380,11 +390,160 @@ func TestNativeDeleteWithdrawalRacesPendingAdmission(t *testing.T) {
 	require.Zero(t, sent.Load())
 }
 
+func TestNativeDeleteBatchShutdownDoesNotAwaitProvider(t *testing.T) {
+	t.Run("before dispatch", func(t *testing.T) { testNativeDeleteBatchShutdown(t, false) })
+	t.Run("after dispatch", func(t *testing.T) { testNativeDeleteBatchShutdown(t, true) })
+}
+
+func testNativeDeleteBatchShutdown(t *testing.T, blockedAfterDispatch bool) {
+	t.Helper()
+	ctrl, _ := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
+	provider := finiteTestProvider("native")
+	blocked := make(chan struct{}, 1)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	var sent atomic.Int32
+	provider.CatalogFunc = func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		caller, _ := invocation.FromContext(ctx)
+		if !blockedAfterDispatch && sent.Load() == 1 && caller.Target().Object == "two" {
+			blocked <- struct{}{}
+			<-release // The provider ignores cancellation.
+		}
+		return canonicalTestCatalog("native", "pods"), nil
+	}
+	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+		return batchDeleteRecord(req), nil
+	}
+	provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
+		sent.Add(1)
+		if blockedAfterDispatch {
+			blocked <- struct{}{}
+			<-release
+		}
+		return batchDeleteRecord(resourcev2.GetRequest{Route: req.Route, Reference: req.Reference, Representation: "native"}), nil
+	}
+	registerMockPlugin(ctrl, "p1", provider)
+	input := nativeDeleteBatchRequest(t, ctrl, "one", "two", "three")
+	ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(context.Context, actions.Confirmation) (bool, error) {
+		return true, nil
+	})))
+	type reply struct {
+		result actions.DeleteBatchResult
+		err    error
+	}
+	done := make(chan reply, 1)
+	go func() {
+		result, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "p1", input)
+		done <- reply{result: result, err: err}
+	}()
+	waitForDeleteConsent(t, blocked)
+
+	stopped := make(chan struct{})
+	go func() {
+		ctrl.StopConsent()
+		ctrl.WaitForActionBatches()
+		close(stopped)
+	}()
+	waitForDeleteConsent(t, stopped)
+	report := waitForDeleteConsent(t, done)
+	require.NoError(t, report.err)
+	require.Len(t, report.result.Outcomes, 3)
+	firstStatus := "accepted"
+	if blockedAfterDispatch {
+		firstStatus = "uncertain"
+	}
+	require.Equal(t, firstStatus, report.result.Outcomes[0].Status)
+	require.Equal(t, "skipped", report.result.Outcomes[1].Status)
+	require.Equal(t, "skipped", report.result.Outcomes[2].Status)
+	require.Equal(t, int32(1), sent.Load())
+	require.Equal(t, 1, ctrl.Runs().Count(), "blocked provider still holds its slot")
+}
+
+func TestNativeDeleteBatchShutdownReleasesBlockedApprovalRecheck(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	activity := newTestActionRecorder(t, ctrl)
+	provider := finiteTestProvider("native")
+	checking := make(chan struct{}, 1)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	var approved atomic.Bool
+	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		if approved.Load() {
+			checking <- struct{}{}
+			<-release
+		}
+		return canonicalTestCatalog("native", "pods"), nil
+	}
+	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+		return batchDeleteRecord(req), nil
+	}
+	var sent atomic.Int32
+	provider.MutateFunc = func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error) {
+		sent.Add(1)
+		return resourcev2.Record{}, nil
+	}
+	registerMockPlugin(ctrl, "p1", provider)
+	input := nativeDeleteBatchRequest(t, ctrl, "one", "two")
+	ctrl.SetBroker(actions.NewBroker(deleteConsentPresenter(func(context.Context, actions.Confirmation) (bool, error) {
+		approved.Store(true)
+		return true, nil
+	})))
+	done := make(chan error, 1)
+	go func() {
+		_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "p1", input)
+		done <- err
+	}()
+	waitForDeleteConsent(t, checking)
+	stopped := make(chan struct{})
+	go func() {
+		ctrl.StopConsent()
+		close(stopped)
+	}()
+	waitForDeleteConsent(t, stopped)
+	problem := requireAppError(t, waitForDeleteConsent(t, done))
+	require.Equal(t, "CANCELLED", problem.Code)
+	require.True(t, problem.NotDispatched)
+	require.Zero(t, sent.Load())
+	records := activity.Snapshot().Records
+	require.Len(t, records, 3)
+	for _, record := range records {
+		require.Equal(t, string(sdkaction.OutcomeCancelled), record.Task.State)
+	}
+}
+
+func TestNativeDeleteBatchShutdownCancelsInitialEvidenceRead(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
+	provider := finiteTestProvider("native")
+	read := make(chan struct{}, 1)
+	provider.GetFunc = func(ctx context.Context, _ resourcev2.GetRequest) (resourcev2.Record, error) {
+		read <- struct{}{}
+		<-ctx.Done()
+		return resourcev2.Record{}, ctx.Err()
+	}
+	registerMockPlugin(ctrl, "p1", provider)
+	input := nativeDeleteBatchRequest(t, ctrl, "one")
+	presented, _ := holdDeleteConsent(ctrl)
+	done := make(chan error, 1)
+	go func() {
+		_, err := ctrl.RunDeleteBatch(invocation.NewScope(invocation.TrustedUI).Context(t.Context()), "p1", input)
+		done <- err
+	}()
+	waitForDeleteConsent(t, read)
+	ctrl.StopConsent()
+	err := waitForDeleteConsent(t, done)
+	require.Equal(t, "CANCELLED", requireAppError(t, err).Code)
+	require.Empty(t, presented)
+}
+
 func TestNativeDeleteBatchFencesEpochAfterFinalAuthorization(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	newTestActionRecorder(t, ctrl)
 	provider := finiteTestProvider("native")
-	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) { return batchDeleteRecord(req), nil }
+	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
+		return batchDeleteRecord(req), nil
+	}
 	var sent atomic.Int32
 	provider.MutateFunc = func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error) {
 		sent.Add(1)
