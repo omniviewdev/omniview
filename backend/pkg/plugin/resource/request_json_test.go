@@ -177,27 +177,58 @@ func TestActionListReturnsLosslessCatalogJSON(t *testing.T) {
 }
 
 func TestActionDiscoveryRejectsOverdeepDescriptorJSON(t *testing.T) {
-	item := sdkaction.SchemaProperty{Type: sdkaction.SchemaString}
-	for range resource.MaxValueDepth {
-		item = sdkaction.SchemaProperty{Type: sdkaction.SchemaArray, Items: new(item)}
+	catalogAtDepth := func(arrays int) []sdkaction.Descriptor {
+		item := sdkaction.SchemaProperty{Type: sdkaction.SchemaString}
+		for range arrays {
+			item = sdkaction.SchemaProperty{Type: sdkaction.SchemaArray, Items: new(item)}
+		}
+		return []sdkaction.Descriptor{{
+			ID: "inspect", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead,
+			ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"nested": item}},
+		}}
 	}
-	catalog := []sdkaction.Descriptor{{
-		ID: "inspect", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead,
-		ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"nested": item}},
-	}}
+	// The catalog, descriptor, schema, properties and string assertion use
+	// the remainder of the depth budget beyond the nested array assertions.
+	atLimit := append(catalogAtDepth(resource.MaxValueDepth-5), sdkaction.Descriptor{
+		ID: "inspect-other", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead,
+	})
+	overLimit := catalogAtDepth(resource.MaxValueDepth)
 	ctrl, _ := newTestControllerWithEmitter(t)
 	registerActionTestPlugin(ctrl, "p1", &mockProvider{
-		GetActionsFunc: func(context.Context, resource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
-			return catalog, nil
+		GetActionsFunc: func(_ context.Context, route resource.AccessRoute, _ string) ([]sdkaction.Descriptor, error) {
+			if route.Connection == "at-limit" {
+				return atLimit, nil
+			}
+			return overLimit, nil
 		},
 	})
 	binding, ctx := actionJSONBinding(t, ctrl)
+	limitedRoute := actions.CatalogRoute{Connection: "at-limit"}
+	original, err := binding.List(ctx, "p1", limitedRoute, "pods")
+	require.NoError(t, err)
+	projected, err := binding.ListPinned(ctx, "p1", limitedRoute, "pods")
+	require.NoError(t, err, "host projection metadata must not consume the descriptor's depth budget")
+	var pins []struct {
+		Descriptor json.RawMessage `json:"descriptor"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(projected), &pins))
+	var descriptors []json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(original), &descriptors))
+	require.Len(t, pins, 2)
+	require.Len(t, descriptors, len(pins))
+	for i, pin := range pins {
+		require.JSONEq(t, string(descriptors[i]), string(pin.Descriptor))
+	}
+
 	route := resource.AccessRoute{Connection: "conn-1"}
-	_, err := ctrl.GetActions(testInvocationContext(), "p1", route, "pods")
+	_, err = ctrl.GetActions(testInvocationContext(), "p1", route, "pods")
 	require.NoError(t, err, "fixture must pass typed catalog admission")
 
 	catalogRoute := actions.CatalogRoute(route)
 	encoded, err := binding.List(ctx, "p1", catalogRoute, "pods")
+	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
+	require.Empty(t, encoded)
+	encoded, err = binding.ListPinned(ctx, "p1", catalogRoute, "pods")
 	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
 	require.Empty(t, encoded)
 	encoded, err = binding.Get(ctx, "p1", catalogRoute, "pods", "inspect")

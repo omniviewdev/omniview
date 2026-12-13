@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeActionCatalog } from '../../action/catalogJSON';
+import { decodeActionCatalog, decodePinnedActionCatalog } from '../../action/catalogJSON';
 import type { HostActionRequest } from '../../action/hostTypes';
 import { assertHostActionRequestBudget, encodeActionRequestJSON, encodeRequestJSON } from './requestJSON';
 import type { ActionRequest } from './domain';
@@ -35,6 +35,24 @@ describe('exact Wails request text', () => {
     const decoded = JSON.parse(encodeActionRequestJSON(request));
     expect(decoded).toEqual(request);
     expect(decoded).not.toHaveProperty('reference');
+  });
+
+  it('admits the native digest envelope around a near-limit descriptor catalog', () => {
+    const count = 2048;
+    const item = (id: string, description: string) =>
+      `{"id":"${id}","label":"Action","description":"${description}","icon":"","scope":"plugin","effect":"read","streaming":false}`;
+    const legacyLimit = 32 << 20;
+    const description = 'x'.repeat(legacyLimit / count - item('a0000', '').length - 2);
+    const digest = 'a'.repeat(64);
+    const encoded = `[${Array.from({ length: count }, (_, index) =>
+      `{"descriptor":${item(`a${index.toString(16).padStart(4, '0')}`, description)},"digest":"${digest}"}`).join(',')}]`;
+
+    expect(encoded.length).toBeGreaterThan(legacyLimit);
+    const catalog = decodePinnedActionCatalog(encoded);
+    expect(catalog).toHaveLength(count);
+    expect(catalog.at(-1)?.digest).toBe(digest);
+    expect(catalog.at(-1)?.descriptor.description.length).toBe(description.length);
+    expect(() => decodePinnedActionCatalog(' '.repeat((37 << 20) + 1))).toThrow('Action catalog JSON byte limit');
   });
 
   it('round trips nested catalog bounds without changing the reviewed descriptor or user data', () => {
