@@ -89,6 +89,27 @@ describe('retry projection', () => {
     expect(projectOperationRetry([live], saved)).toBe(matches ? live : undefined);
   });
 
+  it('reads the foreground actions once for Retry controls until their catalog changes', () => {
+    let revision = 0;
+    const active = vi.fn<() => readonly ActionItemV1[]>().mockReturnValue([item]);
+    const retry = createOperationRetry({
+      active, snapshot: () => revision,
+      current: candidate => candidate === item && revision === 0, subscribe: () => () => undefined,
+      runner: { runAction: vi.fn() },
+    });
+    const independent = { ...attempt, id: 'independent-attempt', retryRootId: 'other-root' };
+    expect(retry.available(attempt)).toBe(true);
+    expect(retry.available(independent)).toBe(true);
+    expect(retry.available({ ...attempt, retryEligible: false })).toBe(false);
+    expect(active).toHaveBeenCalledOnce();
+
+    revision += 1;
+    active.mockReturnValue([]);
+    expect(retry.available(attempt)).toBe(false);
+    expect(retry.available(independent)).toBe(false);
+    expect(active).toHaveBeenCalledTimes(2);
+  });
+
   it('hands the runner only the current action, attempt ID, and a guard for the fresh input flow', async () => {
     let currentItem: ActionItemV1 | undefined = item;
     let sameAttempt = true;

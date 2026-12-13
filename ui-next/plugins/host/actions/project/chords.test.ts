@@ -181,7 +181,7 @@ describe('running a shortcut in the host', () => {
     const runner = observingRunner();
     const { runAction } = runner;
     const host = {
-      active: () => active,
+      active: vi.fn(() => active),
       current: (item: ActionItemV1) => allowed && active.includes(item),
       runner,
     };
@@ -196,9 +196,14 @@ describe('running a shortcut in the host', () => {
 
     active = [first];
     expect(press()).toBe(true);
+    expect(host.active).not.toHaveBeenCalled();
     await result.current.set(key, suggested, undefined);
+    expect(fireEvent.keyDown(button, { code: 'KeyT', key: '†', metaKey: true, altKey: true })).toBe(true);
+    expect(host.active).not.toHaveBeenCalled();
+
     active = [];
     expect(press()).toBe(true);
+    expect(host.active).toHaveBeenCalledOnce();
     active = [first];
     allowed = false;
     expect(press()).toBe(true);

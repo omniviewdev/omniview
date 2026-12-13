@@ -116,6 +116,7 @@ describe('window action store', () => {
     const first = store.registerBuiltinDelete(target, deletion)!;
     expect(store.current(first.item)).toBe(true);
     expect(store.current({ ...first.item })).toBe(false);
+    expect(requests).toHaveLength(0);
 
     store.retain(type);
     await requests[0].resolve([deletion, descriptor('legitimate-plugin-action')]);

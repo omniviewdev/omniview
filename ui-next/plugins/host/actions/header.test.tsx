@@ -48,6 +48,7 @@ function DetailHeaderView({ target, capture }: Pick<Parameters<typeof ListAction
 
 function setup(descriptor: ActionDescriptor, own?: PageHeaderCommands, initial = target) {
   const store = createActionStore(async () => [descriptor]);
+  const readItems = vi.spyOn(store, 'items');
   const runner = createActionRunner(store);
   const publications = new Set<() => void>();
   const host: ActionHost = {
@@ -79,6 +80,7 @@ function setup(descriptor: ActionDescriptor, own?: PageHeaderCommands, initial =
   return {
     capture,
     release,
+    readItems,
     publish() {
       for (const listener of publications) {
         listener();
@@ -98,8 +100,11 @@ it('withdraws a released catalog from an open header, retaining the local sessio
   const mounted = setup(inspect, { primary: { id: 'session', label: 'Open session', onSelect: openSession } });
   const session = screen.getByRole('button', { name: 'Open session' });
   const overflow = await screen.findByRole('button', { name: 'More actions for Items' });
+  const reads = mounted.readItems.mock.calls.length;
+  expect(reads).toBeGreaterThan(0);
   fireEvent.click(overflow);
   expect(screen.getByRole('menuitem', { name: 'Inspect collection' })).toBeVisible();
+  expect(mounted.readItems).toHaveBeenCalledTimes(reads);
 
   // MenuHost closes a removed menu after its registration cleanup's microtask.
   await act(async () => {

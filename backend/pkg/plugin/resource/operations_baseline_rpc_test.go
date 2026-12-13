@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -26,10 +29,17 @@ import (
 )
 
 const (
-	actionBaselinePlugin     = "kubernetes"
-	actionBaselineType       = "k8s:apps/deployments"
-	actionBaselineReason     = "synthetic-private-reason"
-	actionBaselineConnection = "synthetic-cluster"
+	actionBaselinePlugin              = "kubernetes"
+	actionBaselineType                = "k8s:apps/deployments"
+	actionBaselineReason              = "synthetic-private-reason"
+	actionBaselineConnection          = "synthetic-cluster"
+	actionBaselineWarmMenuResolutions = 100
+	actionBaselineReadPages           = 50
+	actionBaselineReadPageRows        = 8
+	actionBaselineReadPagesEnv        = "OMNIVIEW_ACTION_RBAC_PAGES"
+	actionBaselineRBACRole            = "k8s:rbac.authorization.k8s.io/roles"
+	actionBaselineRBACPermissions     = "kubernetes.rbac-permissions.v1"
+	actionBaselineAbortCursor         = "abort"
 )
 
 func actionBaselineRoute() sdkresource.AccessRoute {
@@ -490,9 +500,12 @@ func TestActionBaselineRPCDispatch(t *testing.T) {
 			ctx := actionBaselineContext(t)
 			f := newActionBaselineExecution(t, lane.descriptor(), nil)
 			mark := f.wire.since(actionBaselineCounts{})
+			mark.log(t, "feature negotiation")
 			require.Equal(t, actionBaselineCounts{actionBaselineFeatures: 1}, mark)
 			require.NoError(t, f.checkConnection(ctx))
-			require.Equal(t, actionBaselineCounts{actionBaselineCheck: 1}, f.wire.since(mark))
+			ready := f.wire.since(mark)
+			ready.log(t, "initial readiness")
+			require.Equal(t, actionBaselineCounts{actionBaselineCheck: 1}, ready)
 
 			mark = f.wire.since(actionBaselineCounts{})
 			request, err := f.discover(ctx)
@@ -509,23 +522,24 @@ func TestActionBaselineRPCDispatch(t *testing.T) {
 
 			mark = f.wire.since(actionBaselineCounts{})
 			require.NoError(t, f.checkConnection(ctx))
-			require.Equal(t, actionBaselineCounts{actionBaselineCheck: 1}, f.wire.since(mark), "measure readiness apart from dispatch")
+			ready = f.wire.since(mark)
+			ready.log(t, "warm readiness")
+			require.Equal(t, actionBaselineCounts{actionBaselineCheck: 1}, ready, "measure readiness apart from dispatch")
 
 			mark = f.wire.since(actionBaselineCounts{})
-			for range 3 {
+			for range actionBaselineWarmMenuResolutions {
 				menu, menuErr := f.ctrl.GetActions(ctx, actionBaselinePlugin, request.Route, actionBaselineType)
 				require.NoError(t, menuErr)
 				require.Equal(t, []sdkaction.Descriptor{*request.ExpectedDescriptor}, menu)
 			}
-			require.Zero(t, f.wire.since(mark), "warm menu discovery must not call the plugin")
+			menuCalls := f.wire.since(mark)
+			menuCalls.log(t, "warm menu")
+			require.Zero(t, menuCalls, "warm menu discovery must not call the plugin")
 
+			mark = f.wire.since(actionBaselineCounts{})
 			capture := f.captureDispatch()
 			outcome, err := f.run(ctx, lane, request)
 			require.NoError(t, err)
-			dispatch := f.wire.since(mark)
-			dispatch.log(t, "warm dispatch")
-			require.Equal(t, lane.dispatches(), dispatch, "count every RPC, including hidden discovery")
-			require.EqualValues(t, 1, f.nativeRuns.Load())
 			if !lane.tracked {
 				require.Equal(t, actionBaselineResult(), outcome.value)
 			}
@@ -558,6 +572,10 @@ func TestActionBaselineRPCDispatch(t *testing.T) {
 				}
 				require.Len(t, f.activities.Snapshot().Records, 1, "one mutation must create exactly one activity")
 			}
+			dispatch := f.wire.since(mark)
+			dispatch.log(t, "warm dispatch")
+			require.Equal(t, lane.dispatches(), dispatch, "count every RPC, including hidden discovery")
+			require.EqualValues(t, 1, f.nativeRuns.Load())
 
 			mark = f.wire.since(actionBaselineCounts{})
 			before := f.activities.Snapshot().Revision
@@ -648,10 +666,12 @@ func TestActionBaselineWarmMenuPreservesEmptyCatalogs(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tc.descriptors, got)
 			mark := wire.since(actionBaselineCounts{})
-			got, err = ctrl.GetActions(ctx, actionBaselinePlugin, actionBaselineRoute(), actionBaselineType)
-			require.NoError(t, err)
-			require.Equal(t, tc.descriptors, got)
-			require.Zero(t, wire.since(mark))
+			for range actionBaselineWarmMenuResolutions {
+				got, err = ctrl.GetActions(ctx, actionBaselinePlugin, actionBaselineRoute(), actionBaselineType)
+				require.NoError(t, err)
+				require.Equal(t, tc.descriptors, got)
+			}
+			require.Zero(t, wire.since(mark), "warm empty menus must not call the plugin")
 		})
 	}
 }
@@ -666,16 +686,161 @@ func (h *actionBaselineHistory) BindActionRun(ctx context.Context, start hostact
 	return h.ingest.BindActionRun(ctx, start)
 }
 
+type actionBaselineRBACPage struct {
+	Value         sdkresource.Value `json:"value"`
+	ProviderNanos time.Duration     `json:"providerNanos"`
+}
+
+type actionBaselineRBACPageExport struct {
+	Descriptor sdkaction.Descriptor     `json:"descriptor"`
+	Input      sdkresource.Value        `json:"input"`
+	Pages      []actionBaselineRBACPage `json:"pages"`
+}
+
+func decodeActionBaselineRBACPages(data []byte) (*actionBaselineRBACPageExport, error) {
+	var fixture actionBaselineRBACPageExport
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		return nil, err
+	}
+	if len(fixture.Pages) != actionBaselineReadPages {
+		return nil, fmt.Errorf("got %d RBAC pages, want %d", len(fixture.Pages), actionBaselineReadPages)
+	}
+	descriptor := fixture.Descriptor
+	if descriptor.ID != actionBaselineRBACPermissions || descriptor.Scope != sdkaction.ScopeInstance ||
+		descriptor.Effect != sdkaction.EffectRead || descriptor.Streaming {
+		return nil, fmt.Errorf("fixture must advertise the unary RBAC instance read")
+	}
+	if descriptor.ParamsSchema == nil || !slices.Contains(descriptor.ParamsSchema.Required, "resourceVersion") ||
+		descriptor.OutputSchema == nil || !slices.Contains(descriptor.OutputSchema.Required, "rows") {
+		return nil, fmt.Errorf("fixture must include the RBAC input and output schemas")
+	}
+	if err := sdkresource.ValidateActionCatalogResponse(actionBaselineRoute(), actionBaselineRBACRole, []sdkaction.Descriptor{descriptor}); err != nil {
+		return nil, fmt.Errorf("RBAC fixture descriptor: %w", err)
+	}
+	if err := sdkresource.ValidateActionInput(descriptor, fixture.Input); err != nil {
+		return nil, fmt.Errorf("RBAC fixture input: %w", err)
+	}
+	version, size := fixture.Input.Map["resourceVersion"], fixture.Input.Map["pageSize"]
+	if version.Kind != "string" || version.String == "" || size.Kind != "int64" || size.Int != strconv.Itoa(actionBaselineReadPageRows) {
+		return nil, fmt.Errorf("fixture input must include resourceVersion and pageSize=%d", actionBaselineReadPageRows)
+	}
+	for i, page := range fixture.Pages {
+		if page.ProviderNanos <= 0 {
+			return nil, fmt.Errorf("page %d: missing positive provider duration", i+1)
+		}
+		rows := page.Value.Map["rows"]
+		if page.Value.Kind != "map" || rows.Kind != "list" || len(rows.List) != actionBaselineReadPageRows {
+			return nil, fmt.Errorf("page %d: got %d RBAC rows, want %d", i+1, len(rows.List), actionBaselineReadPageRows)
+		}
+		for _, row := range rows.List {
+			resource := row.Map["resource"]
+			if row.Kind != "map" || resource.Kind != "string" || resource.String == "" {
+				return nil, fmt.Errorf("page %d: RBAC row is missing its resource", i+1)
+			}
+		}
+		next := page.Value.Map["nextCursor"]
+		if next.Kind != "string" || next.String == actionBaselineAbortCursor || (next.String == "") != (i == len(fixture.Pages)-1) {
+			return nil, fmt.Errorf("page %d: invalid next cursor", i+1)
+		}
+	}
+	return &fixture, nil
+}
+
+func TestActionBaselineRBACFixtureRejectsUnpopulated(t *testing.T) {
+	_, err := decodeActionBaselineRBACPages([]byte(`{"pages":[]}`))
+	require.ErrorContains(t, err, "got 0 RBAC pages, want 50")
+
+	fixture := actionBaselineQuietReadFixture()
+	for i := range fixture.Pages {
+		fixture.Pages[i].Value.Map["rows"] = sdkresource.Value{Kind: "list", List: []sdkresource.Value{}}
+		fixture.Pages[i].ProviderNanos = time.Millisecond
+	}
+	data, err := json.Marshal(fixture)
+	require.NoError(t, err)
+	_, err = decodeActionBaselineRBACPages(data)
+	require.ErrorContains(t, err, "page 1: got 0 RBAC rows, want 8")
+}
+
+func TestActionBaselineWarmPageP95(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow: warm page wall timing runs only on demand")
+	}
+	path := os.Getenv(actionBaselineReadPagesEnv)
+	if path == "" {
+		t.Skipf("set %s to the Kubernetes RBAC page export", actionBaselineReadPagesEnv)
+	}
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	fixture, err := decodeActionBaselineRBACPages(data)
+	require.NoError(t, err)
+
+	// The safety deadline includes setup and cancellation, with headroom
+	// beyond the aggregate of the individual page budgets and outliers.
+	ctx, cancel := context.WithTimeout(invocation.HostContext(t.Context()), 30*time.Second)
+	defer cancel()
+	var samples [actionBaselineReadPages]time.Duration
+	runActionBaselinePagedReadIsQuiet(t, ctx, fixture, samples[:])
+	requireActionBaselineP95(t, "warm RBAC page (host dispatch + provider)", samples[:], 200*time.Millisecond)
+}
+
+func actionBaselineQuietReadFixture() *actionBaselineRBACPageExport {
+	pages := make([]actionBaselineRBACPage, actionBaselineReadPages)
+	emptyRows := sdkresource.Value{Kind: "list", List: []sdkresource.Value{}}
+	for i := range pages {
+		next := ""
+		if i+1 < len(pages) {
+			next = fmt.Sprintf("page-%d", i+2)
+		}
+		pages[i].Value = sdkresource.Value{Kind: "map", Map: map[string]sdkresource.Value{
+			"rows":       emptyRows,
+			"nextCursor": {Kind: "string", String: next},
+			"urlRows":    emptyRows,
+		}}
+	}
+	pages[0].Value.Map["rows"] = sdkresource.Value{Kind: "list", List: []sdkresource.Value{{Kind: "string", String: "get pods"}}}
+	pages[0].Value.Map["urlRows"] = sdkresource.Value{Kind: "null"}
+	return &actionBaselineRBACPageExport{
+		Descriptor: sdkaction.Descriptor{
+			ID: actionBaselineRBACPermissions, Label: "Inspect permissions", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead,
+			ParamsSchema: &sdkaction.Schema{
+				Properties: map[string]sdkaction.SchemaProperty{
+					"resourceVersion": {Type: sdkaction.SchemaString},
+					"pageSize":        {Type: sdkaction.SchemaInteger},
+					"cursor":          {Type: sdkaction.SchemaString},
+				},
+				Required: []string{"resourceVersion"},
+			},
+			OutputSchema: &sdkaction.Schema{
+				Properties: map[string]sdkaction.SchemaProperty{"rows": {Type: sdkaction.SchemaArray}},
+				Required:   []string{"rows"},
+			},
+		},
+		Input: sdkresource.Value{Kind: "map", Map: map[string]sdkresource.Value{
+			"resourceVersion": {Kind: "string", String: "42"},
+			"pageSize":        {Kind: "int64", Int: strconv.Itoa(actionBaselineReadPageRows)},
+		}},
+		Pages: pages,
+	}
+}
+
 func TestActionBaselinePagedReadIsQuiet(t *testing.T) {
+	runActionBaselinePagedReadIsQuiet(t, actionBaselineContext(t), actionBaselineQuietReadFixture(), nil)
+}
+
+func runActionBaselinePagedReadIsQuiet(t *testing.T, ctx context.Context, fixture *actionBaselineRBACPageExport, samples []time.Duration) {
 	// Native history binds owned UI actions, not internal host calls.
-	ctx := invocation.NewScope(invocation.TrustedUI).Context(actionBaselineContext(t))
-	const typ = "k8s:rbac.authorization.k8s.io/roles"
-	const pages = 50
+	ctx = invocation.NewScope(invocation.TrustedUI).Context(ctx)
 	catalog := makeActionBaselineCatalog()
-	catalog.Types[0].Type, catalog.Types[0].DisplayName = typ, "Role"
-	descriptor := sdkaction.Descriptor{
-		ID: "kubernetes.rbac-permissions.v1", Label: "Inspect permissions", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead,
-		ParamsSchema: &sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"cursor": {Type: sdkaction.SchemaString}}},
+	catalog.Types[0].Type, catalog.Types[0].DisplayName = actionBaselineRBACRole, "Role"
+	descriptors := []sdkaction.Descriptor{fixture.Descriptor}
+	pageByCursor := make(map[string]sdkresource.Value, len(fixture.Pages))
+	next := ""
+	for i, page := range fixture.Pages {
+		if _, duplicate := pageByCursor[next]; duplicate {
+			t.Fatalf("page %d: repeated cursor", i+1)
+		}
+		pageByCursor[next] = page.Value
+		next = page.Value.Map["nextCursor"].String
 	}
 	started, stopped := make(chan struct{}, 1), make(chan error, 1)
 	store := appstate.NewTestService(t).RootDir()
@@ -684,36 +849,20 @@ func TestActionBaselinePagedReadIsQuiet(t *testing.T) {
 			return catalog, nil
 		},
 		GetActionsFunc: func(context.Context, sdkresource.AccessRoute, string) ([]sdkaction.Descriptor, error) {
-			return []sdkaction.Descriptor{descriptor}, nil
+			return descriptors, nil
 		},
 		ActionFunc: func(ctx context.Context, request sdkresource.ActionRequest) (sdkresource.Value, error) {
-			switch cursor := request.Input.Map["cursor"].String; cursor {
-			case "":
-				return sdkresource.Value{Kind: "map", Map: map[string]sdkresource.Value{
-					"rows":       {Kind: "list", List: []sdkresource.Value{{Kind: "string", String: "get pods"}}},
-					"nextCursor": {Kind: "string", String: "page-2"},
-					"urlRows":    {Kind: "null"},
-				}}, nil
-			case "abort":
+			cursor := request.Input.Map["cursor"].String
+			if cursor == actionBaselineAbortCursor {
 				started <- struct{}{}
 				<-ctx.Done()
 				stopped <- ctx.Err()
 				return sdkresource.Value{}, ctx.Err()
-			default:
-				var page int
-				if _, err := fmt.Sscanf(cursor, "page-%d", &page); err != nil || page < 2 || page > pages {
-					return sdkresource.Value{}, sdkresource.NewError("INVALID_REQUEST", "Unknown page cursor.")
-				}
-				next := ""
-				if page < pages {
-					next = fmt.Sprintf("page-%d", page+1)
-				}
-				return sdkresource.Value{Kind: "map", Map: map[string]sdkresource.Value{
-					"rows":       {Kind: "list", List: []sdkresource.Value{}},
-					"nextCursor": {Kind: "string", String: next},
-					"urlRows":    {Kind: "list", List: []sdkresource.Value{}},
-				}}, nil
 			}
+			if page, ok := pageByCursor[cursor]; ok {
+				return page, nil
+			}
+			return sdkresource.Value{}, sdkresource.NewError("INVALID_REQUEST", "Unknown page cursor.")
 		},
 	})
 	sink := newIngestSink()
@@ -746,38 +895,41 @@ func TestActionBaselinePagedReadIsQuiet(t *testing.T) {
 	require.NoError(t, err)
 	before, err := store.ReadFile("activities.json")
 	require.NoError(t, err)
-	request, err := actionBaselineDiscover(ctx, ctrl, typ, descriptor.ID)
+	request, err := actionBaselineDiscover(ctx, ctrl, actionBaselineRBACRole, fixture.Descriptor.ID)
 	require.NoError(t, err)
 	mark := wire.since(actionBaselineCounts{})
 
-	request.Input = sdkresource.Value{Kind: "map", Map: map[string]sdkresource.Value{}}
+	request.Input = fixture.Input
+	request.Input.Map["cursor"] = sdkresource.Value{Kind: "string"}
 	_, err = ctrl.StartResourceAction(ctx, sdkactivity.StartResourceActionRequest{
-		PluginID: actionBaselinePlugin, Request: request, Presentation: sdkactivity.Presentation{Title: descriptor.Label},
+		PluginID: actionBaselinePlugin, Request: request, Presentation: sdkactivity.Presentation{Title: fixture.Descriptor.Label},
 	})
 	require.Equal(t, "UNSUPPORTED", requireAppError(t, err).Code)
 	require.Zero(t, wire.since(mark), "a quiet read cannot enter the tracked lane")
 
-	first, err := ctrl.Action(ctx, actionBaselinePlugin, request)
-	require.NoError(t, err)
-	require.Equal(t, sdkresource.Value{Kind: "list", List: []sdkresource.Value{{Kind: "string", String: "get pods"}}}, first.Map["rows"])
-	require.Equal(t, sdkresource.Value{Kind: "null"}, first.Map["urlRows"])
-	cursor := first.Map["nextCursor"]
-	require.Equal(t, sdkresource.Value{Kind: "string", String: "page-2"}, cursor)
-	emptyRows := sdkresource.Value{Kind: "list", List: []sdkresource.Value{}}
-	for page := 2; page <= pages; page++ {
-		request.Input.Map["cursor"] = cursor
-		result, pageErr := ctrl.Action(ctx, actionBaselinePlugin, request)
-		require.NoError(t, pageErr, "page %d", page)
-		require.Equal(t, emptyRows, result.Map["rows"], "page %d", page)
-		require.Equal(t, emptyRows, result.Map["urlRows"], "page %d", page)
-		cursor = result.Map["nextCursor"]
-		if page < pages {
-			require.Equal(t, sdkresource.Value{Kind: "string", String: fmt.Sprintf("page-%d", page+1)}, cursor)
+	for i, page := range fixture.Pages {
+		var start time.Time
+		if samples != nil {
+			start = time.Now()
 		}
+		result, pageErr := ctrl.Action(ctx, actionBaselinePlugin, request)
+		if samples != nil {
+			// Replay includes host admission and wire encoding/decoding.
+			// Add the matching provider call measured before export.
+			hostElapsed := time.Since(start)
+			elapsed := hostElapsed + page.ProviderNanos
+			if elapsed < hostElapsed {
+				t.Fatalf("page %d: composite duration overflows", i+1)
+			}
+			samples[i] = elapsed
+		}
+		require.NoError(t, pageErr, "page %d", i+1)
+		require.Equal(t, page.Value, result, "page %d", i+1)
+		request.Input.Map["cursor"] = result.Map["nextCursor"]
 	}
-	require.Equal(t, sdkresource.Value{Kind: "string"}, cursor)
+	require.Equal(t, sdkresource.Value{Kind: "string"}, request.Input.Map["cursor"])
 
-	request.Input.Map["cursor"] = sdkresource.Value{Kind: "string", String: "abort"}
+	request.Input.Map["cursor"] = sdkresource.Value{Kind: "string", String: actionBaselineAbortCursor}
 	readCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	result := make(chan error, 1)
@@ -795,7 +947,7 @@ func TestActionBaselinePagedReadIsQuiet(t *testing.T) {
 	require.NoError(t, err)
 	require.ErrorIs(t, stoppedErr, context.Canceled)
 
-	require.Equal(t, actionBaselineCounts{actionBaselineUnary: pages + 1}, wire.since(mark))
+	require.Equal(t, actionBaselineCounts{actionBaselineUnary: actionBaselineReadPages + 1}, wire.since(mark))
 	require.Zero(t, history.bindings.Load(), "quiet pages and cancellation must not bind ActionRun history")
 	require.Empty(t, activities.Snapshot().Records)
 	require.Zero(t, changes.Load(), "quiet pages and cancellation must not publish activity changes")

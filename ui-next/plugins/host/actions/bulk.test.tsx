@@ -207,8 +207,15 @@ describe('list bulk actions', () => {
     const { recordOf, update, updateActivity } = scenario(deployments, withParameters);
     await screen.findByRole('checkbox', { name: 'Select api' });
     expect(recordOf).not.toHaveBeenCalled();
+    expect(native.GetActions.mock.calls.filter(([, , type]) => type === typeTarget.type)).toEqual([
+      ['acme', { connection: 'north' }, typeTarget.type],
+    ]);
+    const discoveryCalls = native.GetActions.mock.calls.length;
     await selectAll();
+    expect(screen.getByRole('button', { name: 'Restart' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Single only' })).toBeNull();
+    expect(recordOf).not.toHaveBeenCalled();
+    expect(native.GetActions).toHaveBeenCalledTimes(discoveryCalls);
     run();
     fireEvent.click(await fillForm());
 
@@ -293,12 +300,13 @@ describe('list bulk actions', () => {
     expect(requests.map(request => request.reference?.address.id)).toEqual(Array.from({ length: count }, (_, index) => `item-${index}`));
   });
 
-  it('explains the limit on 51 selections without splitting or clearing the selection', async () => {
-    scenario(Array.from({ length: 51 }, (_, index) => row(`item-${index}`)));
+  it('explains the limit on 51 selections without resolving targets, splitting or clearing the selection', async () => {
+    const { recordOf } = scenario(Array.from({ length: 51 }, (_, index) => row(`item-${index}`)));
     await selectAll();
     expect(screen.getByRole('button', { name: 'Restart' })).toHaveAccessibleDescription('Select at most 50 resources for this action.');
     run();
     expect(screen.getByText('51 selected')).toBeVisible();
+    expect(recordOf).not.toHaveBeenCalled();
     expect(native.runBulkAction).not.toHaveBeenCalled();
   });
 

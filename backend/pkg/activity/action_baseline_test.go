@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"fmt"
 	"io/fs"
-	"os"
 	"reflect"
 	"strconv"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -115,46 +115,58 @@ func watchActionBaseline(tb testing.TB, s *Service, emit func(string, Change)) {
 	}
 }
 
-// actionBaselineCommits counts atomic replacements of the durable file at the
-// publication boundary. Each replacement on this path follows a file Sync;
-// this measures committed files and their bytes, not block I/O or syscalls.
+// Observe successful replacements after the real filesystem rename. Multiple
+// writes before a single publication, or with no publication, still count.
+type actionBaselineCommitStore struct {
+	*appstate.ScopedRoot
+	replaced func()
+}
+
+func (r *actionBaselineCommitStore) Rename(from, to string) error {
+	if err := r.ScopedRoot.Rename(from, to); err != nil {
+		return err
+	}
+	if to == actionBaselineFile {
+		r.replaced()
+	}
+	return nil
+}
+
 type actionBaselineCommits struct {
 	last    fs.FileInfo
 	commits int
 	bytes   int64
-	err     error
-}
-
-func (c *actionBaselineCommits) sample(root *appstate.ScopedRoot) {
-	if c.err != nil {
-		return
-	}
-	info, err := root.Stat(actionBaselineFile)
-	if err != nil {
-		c.err = err
-		return
-	}
-	if c.last != nil && !os.SameFile(c.last, info) {
-		c.commits++
-		c.bytes += info.Size()
-	}
-	c.last = info
 }
 
 func countActionBaselineCommits(tb testing.TB, s *Service, root *appstate.ScopedRoot, run func() error) actionBaselineCommits {
 	tb.Helper()
 	var physical actionBaselineCommits
-	physical.sample(root)
-	emit := s.emit
-	s.emit = func(string, Change) { physical.sample(root) }
+	var statErr error
+	store := &actionBaselineCommitStore{ScopedRoot: root, replaced: func() {
+		physical.commits++
+		if statErr == nil {
+			physical.last, statErr = root.Stat(actionBaselineFile)
+			if statErr == nil {
+				physical.bytes += physical.last.Size()
+			}
+		}
+	}}
+	s.mu.Lock()
+	original := s.root
+	s.root = store
+	s.mu.Unlock()
 	err := run()
-	s.emit = emit
+	s.mu.Lock()
+	s.root = original
+	s.mu.Unlock()
 	if err != nil {
 		tb.Fatal(err)
 	}
-	physical.sample(root)
-	if physical.err != nil {
-		tb.Fatal(physical.err)
+	if physical.last == nil && statErr == nil {
+		physical.last, statErr = root.Stat(actionBaselineFile)
+	}
+	if statErr != nil {
+		tb.Fatal(statErr)
 	}
 	return physical
 }
@@ -172,7 +184,6 @@ func BenchmarkActionBaselineProgressPersistence(b *testing.B) {
 			}
 
 			// Count one warm burst separately so stat calls do not affect timings.
-			// Publication runs under the service mutex, after each baseline commit.
 			progress := countActionBaselineCommits(b, s, root, func() error {
 				return reportActionBaselineBurst(report, runs)
 			})
@@ -370,41 +381,87 @@ func watchDurableActionBaseline(t *testing.T, s *Service, root *appstate.ScopedR
 }
 
 func TestActionBaselineProgressDurability(t *testing.T) {
-	s, root := newActionBaselineService(t)
-	runs := startActionBaselineRuns(t, s, actionBaselineConcurrentRuns)
-	assertPublished := watchDurableActionBaseline(t, s, root, len(runs))
-	if err := reportActionBaselineBurst(s.ReportOwnedTask, runs); err != nil {
-		t.Fatal(err)
-	}
-	finished, finishErr := s.FinishOwnedTask(actionBaselineOwner, sdk.FinishTaskRequest{ID: runs[0].id, State: "succeeded"})
-	if finishErr != nil {
-		t.Fatal(finishErr)
-	}
-	if finished.Task == nil || finished.Task.State != "succeeded" {
-		t.Fatalf("finish returned the wrong outcome: %+v", finished.Task)
-	}
-	assertActionBaselineProgress(t, runs[0], finished)
-	if onDisk := actionBaselineRecord(t, readActionBaselineSnapshot(t, root), finished.ID); !reflect.DeepEqual(onDisk, finished) {
-		t.Fatalf("finish returned before persisting terminal activity: got %+v, want %+v", onDisk, finished)
-	}
-	assertPublished(finished)
-	if err := s.Shutdown(); err != nil {
-		t.Fatal(err)
-	}
-
-	stopped := s.Snapshot()
-	for _, run := range runs[1:] {
-		r := actionBaselineRecord(t, stopped, run.id)
-		if r.Task == nil || r.Task.State != "unknown" || r.Task.UnknownReason != "observation-lost" || r.FinishedAt == "" {
-			t.Fatalf("shutdown claimed an outcome for live activity %s: %+v", run.id, r.Task)
+	synctest.Test(t, func(t *testing.T) {
+		s, root := newActionBaselineService(t)
+		runs := startActionBaselineRuns(t, s, actionBaselineConcurrentRuns)
+		assertPublished := watchDurableActionBaseline(t, s, root, len(runs))
+		var commits, previous int
+		s.root = &actionBaselineCommitStore{ScopedRoot: root, replaced: func() { commits++ }}
+		assertCommits := func(stage string, want int, run func() error) {
+			t.Helper()
+			if err := run(); err != nil {
+				t.Fatalf("%s: %v", stage, err)
+			}
+			s.mu.Lock()
+			total := commits
+			s.mu.Unlock()
+			if got := total - previous; got != want {
+				t.Fatalf("%s replaced %s %d times, want %d", stage, actionBaselineFile, got, want)
+			}
+			previous = total
 		}
-		assertActionBaselineProgress(t, run, r)
-		assertPublished(r)
-	}
-	if r := actionBaselineRecord(t, stopped, finished.ID); !reflect.DeepEqual(r, finished) {
-		t.Fatalf("shutdown changed finished activity: got %+v, want %+v", r, finished)
-	}
-	assertActionBaselineReopened(t, root, stopped, len(runs))
+		report := func() error { return reportActionBaselineBurst(s.ReportActionProgress, runs) }
+
+		assertCommits("first 249 ms", 0, func() error {
+			if err := report(); err != nil {
+				return err
+			}
+			advanceActionTimers(249 * time.Millisecond)
+			return nil
+		})
+		assertCommits("250 ms flush", len(runs), func() error {
+			advanceActionTimers(time.Millisecond)
+			return nil
+		})
+
+		running := readActionBaselineSnapshot(t, root)
+		for _, run := range runs {
+			r := actionBaselineRecord(t, running, run.id)
+			if r.Task == nil || r.Task.State != "running" {
+				t.Fatalf("progress did not persist running activity %s: %+v", run.id, r.Task)
+			}
+			assertActionBaselineProgress(t, run, r)
+			assertPublished(r)
+			// The terminal commit must fold in new progress, not the prior window.
+			run.reports[len(run.reports)-1].Presentation.Message = "Final progress before termination"
+		}
+		assertCommits("queue progress for the next window", 0, report)
+
+		var finished sdk.Record
+		assertCommits("finish with pending progress", 1, func() error {
+			var err error
+			finished, err = s.FinishOwnedTask(actionBaselineOwner, sdk.FinishTaskRequest{ID: runs[0].id, State: "succeeded"})
+			return err
+		})
+		if finished.Task == nil || finished.Task.State != "succeeded" {
+			t.Fatalf("finish returned the wrong outcome: %+v", finished.Task)
+		}
+		assertActionBaselineProgress(t, runs[0], finished)
+		if onDisk := actionBaselineRecord(t, readActionBaselineSnapshot(t, root), finished.ID); !reflect.DeepEqual(onDisk, finished) {
+			t.Fatalf("finish returned before persisting terminal activity: got %+v, want %+v", onDisk, finished)
+		}
+		assertPublished(finished)
+
+		assertCommits("shutdown with pending progress", len(runs)-1, s.Shutdown)
+		assertCommits("after shutdown", 0, func() error {
+			advanceActionTimers(500 * time.Millisecond)
+			return nil
+		})
+
+		stopped := s.Snapshot()
+		for _, run := range runs[1:] {
+			r := actionBaselineRecord(t, stopped, run.id)
+			if r.Task == nil || r.Task.State != "unknown" || r.Task.UnknownReason != "observation-lost" || r.FinishedAt == "" {
+				t.Fatalf("shutdown claimed an outcome for live activity %s: %+v", run.id, r.Task)
+			}
+			assertActionBaselineProgress(t, run, r)
+			assertPublished(r)
+		}
+		if r := actionBaselineRecord(t, stopped, finished.ID); !reflect.DeepEqual(r, finished) {
+			t.Fatalf("shutdown changed finished activity: got %+v, want %+v", r, finished)
+		}
+		assertActionBaselineReopened(t, root, stopped, len(runs))
+	})
 }
 
 func assertActionBaselineReopened(t *testing.T, root *appstate.ScopedRoot, stopped Snapshot, count int) {

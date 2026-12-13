@@ -281,7 +281,8 @@ describe('foreground actions in the Commands source', () => {
   };
 
   function fixture(setup: Pick<Setup, 'actionBindings' | 'openSettings' | 'platform'> = {}) {
-    const catalog = createActionStore(async () => [descriptor, { ...descriptor, id: 'preview', label: 'Preview focused item' }]);
+    const load = vi.fn(async () => [descriptor, { ...descriptor, id: 'preview', label: 'Preview focused item' }]);
+    const catalog = createActionStore(load);
     const runner = createActionRunner(catalog);
     const target = (id: string, connection = 'west'): ActionTargetV1 => ({
       pluginID: 'acme', route: { connection },
@@ -300,8 +301,8 @@ describe('foreground actions in the Commands source', () => {
     };
 
     const stopCatalog = catalog.subscribe(publish);
-    const actions: NonNullable<HostPaletteDeps['actions']> = {
-      active: () => {
+    const actions = {
+      active: vi.fn(() => {
         const version = catalog.snapshot();
         if (projection?.target === focused && (projection.version === version ||
             (projection.items.length > 0 && projection.items.every(catalog.current)))) {
@@ -315,7 +316,7 @@ describe('foreground actions in the Commands source', () => {
 
         projection = { target: focused, version, items };
         return items;
-      },
+      }),
       current: item => origins.get(item) === focused && catalog.current(item),
       snapshot: () => revision, runner,
       subscribe: listener => {
@@ -324,7 +325,7 @@ describe('foreground actions in the Commands source', () => {
           listeners.delete(listener); 
         };
       },
-    };
+    } satisfies NonNullable<HostPaletteDeps['actions']>;
     const w = build({ actions, ...setup });
     let stopPalette: (() => void) | undefined = w.palette.attach();
     function detachPalette() {
@@ -337,7 +338,7 @@ describe('foreground actions in the Commands source', () => {
     w.store.setQuery('Review focused item');
 
     return {
-      ...w, catalog, runner, listeners, target, detachPalette,
+      ...w, catalog, load, readActions: actions.active, runner, listeners, target, detachPalette,
       focus(id: string, notify = true) {
         focused = target(id);
         if (notify) {
@@ -389,6 +390,29 @@ describe('foreground actions in the Commands source', () => {
       expect(openSettings).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(0);
       expect(openSettings).toHaveBeenCalledExactlyOnceWith(ACTION_SHORTCUTS_SETTINGS_TARGET);
+    } finally {
+      w.dispose();
+    }
+  });
+
+  it('filters warm palette actions without reading a new foreground projection', async () => {
+    const w = fixture();
+    try {
+      await Promise.resolve();
+      const review = w.pick();
+      const reads = w.readActions.mock.calls.length;
+      expect(reads).toBeGreaterThan(0);
+
+      const preview = 'Preview focused item';
+      w.store.setQuery(preview);
+      const filtered = titlesOf(w, 'commands');
+      expect(filtered).toContain(preview);
+      expect(filtered).not.toContain(descriptor.label);
+
+      w.store.setQuery(descriptor.label);
+      expect(w.pick()).toEqual(review);
+      expect(w.readActions).toHaveBeenCalledTimes(reads);
+      expect(w.load).toHaveBeenCalledExactlyOnceWith('acme', { connection: 'west' }, 'acme/item');
     } finally {
       w.dispose();
     }
