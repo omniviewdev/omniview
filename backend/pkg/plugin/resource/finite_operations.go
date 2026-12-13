@@ -602,7 +602,7 @@ func (c *controller) dispatchMutation(ctx context.Context, source actionCatalogS
 	if err := resourcev2.ValidateOperationResult(request, record, descriptor); err != nil {
 		return resourcev2.Record{}, err
 	}
-	if err := source.current(ctx); err != nil {
+	if err = source.current(ctx); err != nil {
 		return resourcev2.Record{}, err
 	}
 	c.observeInventoryMutation(ctx, source.plugin, source.admission.generation, request, record.Reference)

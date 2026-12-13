@@ -17,8 +17,8 @@ const (
 	deleteFinalizersFact  = "delete.finalizers"
 	deleteWarningsFact    = "delete.warnings"
 	deleteDependentLink   = "delete.dependent"
-	deleteEvidenceItems    = 16
-	deleteEvidenceBytes    = 256
+	deleteEvidenceItems   = 16
+	deleteEvidenceBytes   = 256
 )
 
 func deleteRepresentation(descriptor resourcev2.ResourceType) string {
@@ -33,7 +33,8 @@ func deleteRepresentation(descriptor resourcev2.ResourceType) string {
 
 // The native record can contradict the selected revision, but never replaces
 // it. Delete-only grants still use the provider's exact mutation preconditions.
-func (c *controller) observeDeleteRecord(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, mutation resourcev2.MutationRequest) (record resourcev2.Record, _ error) {
+func (c *controller) observeDeleteRecord(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, mutation resourcev2.MutationRequest) (resourcev2.Record, error) {
+	var record resourcev2.Record
 	getter, ok := source.provider.(resourcev2.Getter)
 	representation := deleteRepresentation(descriptor)
 	if !ok || representation == "" {
@@ -85,7 +86,7 @@ func (c *controller) observeDeleteRecord(ctx context.Context, source actionCatal
 
 func optionalDeleteReadError(err error) error {
 	switch apperror.ForResource(err, "").Code {
-	case "UNSUPPORTED", "FORBIDDEN":
+	case "UNSUPPORTED", forbiddenCode:
 		return nil // An optional read grants no mutation permission.
 	default:
 		return err
@@ -99,12 +100,12 @@ type deletePreview struct {
 	inspected int
 }
 
-func (c *controller) readDeleteEvidence(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, request resourcev2.MutationRequest, relationshipObservation *Observation) (*actions.DeleteEvidence, error) {
+func (c *controller) readDeleteEvidence(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, request resourcev2.MutationRequest, relationshipObservation Observation) (actions.DeleteEvidence, error) {
+	var preview deletePreview
 	record, err := c.observeDeleteRecord(ctx, source, catalog, descriptor, request)
 	if err != nil || record.SourceRevision == nil {
-		return nil, err
+		return preview.DeleteEvidence, err
 	}
-	var preview deletePreview
 	if record.Derived != nil && resourcev2.ValidateDerivedFacts(descriptor, *record.Derived) == nil {
 		preview.addFacts(record.Derived.Facts)
 		for _, link := range record.Derived.Links {
@@ -121,16 +122,13 @@ func (c *controller) readDeleteEvidence(ctx context.Context, source actionCatalo
 			preview.addFinalizers(record.Body.Map["spec"])
 		}
 	}
-	if relationshipObservation != nil {
-		c.readDeleteRelationships(WithObservation(ctx, *relationshipObservation), source, catalog, record, &preview)
+	if relationshipObservation.admission.generation != nil {
+		c.readDeleteRelationships(WithObservation(ctx, relationshipObservation), source, catalog, record, &preview)
 	}
 	if preview.limited {
 		preview.Warnings = append(preview.Warnings, "Some provider deletion evidence could not be shown.")
 	}
-	if preview.Propagation == "" && len(preview.Finalizers)+len(preview.Dependents)+len(preview.Warnings) == 0 {
-		return nil, nil
-	}
-	return &preview.DeleteEvidence, nil
+	return preview.DeleteEvidence, nil
 }
 
 func (p *deletePreview) addFacts(facts map[string]resourcev2.FactValue) {
@@ -151,7 +149,7 @@ func (p *deletePreview) addFinalizers(object resourcev2.Value) {
 			p.limited = true
 			return
 		}
-		if value.Kind != "string" {
+		if value.Kind != relatedFieldString {
 			p.limited = true
 			continue
 		}
@@ -164,8 +162,8 @@ func (p *deletePreview) appendText(values *[]string, text string) {
 		p.limited = true
 		return
 	}
-	if text := p.publicText(text); text != "" && !slices.Contains(*values, text) {
-		*values = append(*values, text)
+	if public := p.publicText(text); public != "" && !slices.Contains(*values, public) {
+		*values = append(*values, public)
 	}
 }
 

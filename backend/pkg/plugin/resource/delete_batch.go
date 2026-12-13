@@ -14,7 +14,7 @@ import (
 // RunDeleteBatch is the native execution lane for the reserved delete builtin.
 // It does not route through public Mutate, which retains its own protection.
 func (c *controller) RunDeleteBatch(ctx context.Context, pluginID string, input actions.DeleteBatchRequest) (actions.DeleteBatchResult, error) {
-	return c.Hub.RunNativeDeleteBatch(ctx, pluginID, input, func(ctx context.Context, requests []resourcev2.MutationRequest) (actions.NativeDeletePlan, error) {
+	return c.RunNativeDeleteBatch(ctx, pluginID, input, func(ctx context.Context, requests []resourcev2.MutationRequest) (actions.NativeDeletePlan, error) {
 		return c.prepareDeleteBatch(ctx, pluginID, requests)
 	})
 }
@@ -59,32 +59,9 @@ func (c *controller) prepareDeleteBatch(ctx context.Context, pluginID string, re
 	if err != nil {
 		return actions.NativeDeletePlan{}, err
 	}
-	relationshipObservation, err := deleteRelationshipObservation(ctx, source, catalog, descriptor)
+	evidence, err := c.prepareDeleteEvidence(ctx, source, catalog, descriptor, requests)
 	if err != nil {
 		return actions.NativeDeletePlan{}, err
-	}
-	evidence := make([]*actions.DeleteEvidence, len(requests))
-	for i, request := range requests {
-		// All targets share native authority and type, but catalog scope and
-		// invocation policy must still admit each exact object separately.
-		child := ctx
-		if i != 0 {
-			child, err = c.admit(ctx, "resource.Mutate", mutationTarget(pluginID, request))
-			if err != nil {
-				return actions.NativeDeletePlan{}, err
-			}
-			if _, err = resourcev2.AdmitCatalogOperation(catalog, request); err != nil {
-				return actions.NativeDeletePlan{}, err
-			}
-		}
-		child, err = c.reauthorizeDeleteScope(child, source, request, descriptor)
-		if err != nil {
-			return actions.NativeDeletePlan{}, err
-		}
-		evidence[i], err = c.readDeleteEvidence(child, source, catalog, descriptor, request, relationshipObservation)
-		if err != nil {
-			return actions.NativeDeletePlan{}, err
-		}
 	}
 	if err = source.checkStamp(ctx, stamp); err != nil {
 		return actions.NativeDeletePlan{}, err
@@ -101,20 +78,55 @@ func (c *controller) prepareDeleteBatch(ctx context.Context, pluginID string, re
 	}, nil
 }
 
+func (c *controller) prepareDeleteEvidence(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType, requests []resourcev2.MutationRequest) ([]*actions.DeleteEvidence, error) {
+	relationshipObservation, err := deleteRelationshipObservation(ctx, source, catalog, descriptor)
+	if err != nil {
+		return nil, err
+	}
+	evidence := make([]*actions.DeleteEvidence, len(requests))
+	for i, request := range requests {
+		// All targets share native authority and type, but catalog scope and
+		// invocation policy must still admit each exact object separately.
+		child := ctx
+		if i != 0 {
+			child, err = c.admit(ctx, "resource.Mutate", mutationTarget(source.plugin, request))
+			if err != nil {
+				return nil, err
+			}
+			if _, err = resourcev2.AdmitCatalogOperation(catalog, request); err != nil {
+				return nil, err
+			}
+		}
+		child, err = c.reauthorizeDeleteScope(child, source, request, descriptor)
+		if err != nil {
+			return nil, err
+		}
+		preview, previewErr := c.readDeleteEvidence(child, source, catalog, descriptor, request, relationshipObservation)
+		if previewErr != nil {
+			return nil, previewErr
+		}
+		if preview.Propagation != "" || len(preview.Finalizers)+len(preview.Dependents)+len(preview.Warnings) > 0 {
+			evidence[i] = &preview
+		}
+	}
+	return evidence, nil
+}
+
 // Optional relationship discovery uses its ordinary admission path but must
 // never acquire a replacement epoch while previewing this exact mutation.
-func deleteRelationshipObservation(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType) (*Observation, error) {
+func deleteRelationshipObservation(ctx context.Context, source actionCatalogSource, catalog resourcev2.Catalog, descriptor resourcev2.ResourceType) (Observation, error) {
+	var absent Observation
 	if _, ok := source.provider.(resourcev2.RelationshipProvider); !ok || slices.Contains(descriptor.Links, deleteDependentLink) {
-		return nil, nil
+		return absent, nil
 	}
 	if observed, ok := ctx.Value(observationKey{}).(Observation); ok {
-		return &observed, nil
+		return observed, nil
 	}
 	encoded, err := json.Marshal(catalog)
 	if err != nil {
-		return nil, resourcev2.NewError("PROVIDER_ERROR", "The provider catalog cannot be retained for deletion review.")
+		return absent, resourcev2.NewError("PROVIDER_ERROR", "The provider catalog cannot be retained for deletion review.")
 	}
-	return &Observation{admission: source.admission, plugin: source.plugin, route: source.route, digest: sha256.Sum256(encoded), discovery: nil}, nil
+	return Observation{admission: source.admission, plugin: source.plugin, route: source.route, digest: sha256.Sum256(encoded), discovery: nil}, nil
 }
 
 func (c *controller) recheckDeleteBatch(ctx context.Context, source actionCatalogSource, stamp actions.Stamp, digest string, requests []resourcev2.MutationRequest) error {
@@ -132,9 +144,9 @@ func (c *controller) recheckDeleteBatch(ctx context.Context, source actionCatalo
 		return err
 	}
 	for _, request := range requests {
-		child, err := c.admit(ctx, "resource.Mutate", mutationTarget(source.plugin, request))
-		if err != nil {
-			return err
+		child, admitErr := c.admit(ctx, "resource.Mutate", mutationTarget(source.plugin, request))
+		if admitErr != nil {
+			return admitErr
 		}
 		if _, err = resourcev2.AdmitCatalogOperation(catalog, request); err != nil {
 			return err
@@ -160,7 +172,8 @@ func (c *controller) reauthorizeDeleteScope(ctx context.Context, source actionCa
 	return c.boundary.Reauthorize(ctx, target)
 }
 
-func (c *controller) dispatchBatchDelete(ctx context.Context, source actionCatalogSource, mutator resourcev2.Mutator, stamp actions.Stamp, digest string, request resourcev2.MutationRequest, commit actions.DeleteDispatchGate) (reference resourcev2.ResourceReference, retErr error) {
+func (c *controller) dispatchBatchDelete(ctx context.Context, source actionCatalogSource, mutator resourcev2.Mutator, stamp actions.Stamp, digest string, request resourcev2.MutationRequest, commit actions.DeleteDispatchGate) (_ resourcev2.ResourceReference, retErr error) {
+	var reference resourcev2.ResourceReference
 	ctx, err := c.admit(ctx, "resource.Mutate", mutationTarget(source.plugin, request))
 	if err != nil {
 		return reference, err

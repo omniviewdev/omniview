@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -24,10 +26,11 @@ const DeleteActionID = hostActionPrefix + "delete"
 func reservedHostActionID(id string) bool { return strings.HasPrefix(id, hostActionPrefix) }
 
 const (
-	deleteAccepted  = "accepted"
-	deleteFailed    = "failed"
-	deleteUncertain = "uncertain"
-	deleteSkipped   = "skipped"
+	deleteAccepted      = "accepted"
+	deleteFailed        = "failed"
+	deleteUncertain     = "uncertain"
+	deleteSkipped       = "skipped"
+	deleteResourceTitle = "Delete resource"
 )
 
 // DeleteBatchRequest carries exact targets for one route. It cannot supply
@@ -60,7 +63,7 @@ func (t *DeleteBatchTarget) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(reference, &result.Reference); err != nil {
 		return err
 	}
-	if revision, ok := fields["expectedRevision"]; ok {
+	if revision, present := fields["expectedRevision"]; present {
 		if err := json.Unmarshal(revision, &result.ExpectedRevision); err != nil || result.ExpectedRevision == nil {
 			return invalidDelete("Invalid deletion revision.")
 		}
@@ -163,7 +166,8 @@ func ownDeleteBatch(input DeleteBatchRequest) ([]resourcev2.MutationRequest, err
 
 // RunNativeDeleteBatch runs the reserved destructive builtin for an admitted
 // window. Ordinary provider action lanes cannot approve or dispatch it.
-func (h *Hub) RunNativeDeleteBatch(ctx context.Context, pluginID string, input DeleteBatchRequest, prepare func(context.Context, []resourcev2.MutationRequest) (NativeDeletePlan, error)) (result DeleteBatchResult, retErr error) {
+func (h *Hub) RunNativeDeleteBatch(ctx context.Context, pluginID string, input DeleteBatchRequest, prepare func(context.Context, []resourcev2.MutationRequest) (NativeDeletePlan, error)) (_ DeleteBatchResult, retErr error) {
+	admissionDeadline := time.Now().Add(deleteTokenRetention)
 	ctx, end := startOperation(ctx, "resource.Mutate", attribute.String("plugin_id", pluginID))
 	defer end(&retErr)
 	defer func() {
@@ -178,45 +182,58 @@ func (h *Hub) RunNativeDeleteBatch(ctx context.Context, pluginID string, input D
 
 	token, err := parseDeleteToken(input.Token)
 	if err != nil {
-		return result, err
+		return DeleteBatchResult{}, err
 	}
 	requests, err := ownDeleteBatch(input)
 	if err != nil {
-		return result, err
+		return DeleteBatchResult{}, err
 	}
 	first := requests[0]
 	firstTarget := referenceTarget(pluginID, first.Route, first.Reference)
 	firstTarget.Action = first.Operation
 	ctx, err = h.host.Admit(ctx, "resource.Mutate", firstTarget)
 	if err != nil {
-		return result, err
+		return DeleteBatchResult{}, err
 	}
 	if !humanInvocation(ctx) {
-		return result, resourcev2.NewError("FORBIDDEN", "Deletion requires an admitted window.")
+		return DeleteBatchResult{}, resourcev2.NewError(actionForbiddenCode, "Deletion requires an admitted window.")
 	}
 	if h.runs.Blocked(pluginID) {
-		return result, unavailableAction()
+		return DeleteBatchResult{}, unavailableAction()
 	}
 	caller, _ := invocation.FromContext(ctx)
+	key := deleteFlightKey{owner: caller.Principal(), plugin: pluginID, token: token}
+	return h.runAdmittedDeleteBatch(ctx, requests, key, admissionDeadline, prepare)
+}
+
+func (h *Hub) runAdmittedDeleteBatch(ctx context.Context, requests []resourcev2.MutationRequest, key deleteFlightKey, admissionDeadline time.Time, prepare func(context.Context, []resourcev2.MutationRequest) (NativeDeletePlan, error)) (DeleteBatchResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, actionExecutionDeadline)
 	defer cancel()
-	key := deleteFlightKey{owner: caller.Principal(), plugin: pluginID, token: token}
-	if err = h.deletions.begin(key, cancel); err != nil {
-		return result, err
+	if err := h.deletions.begin(ctx, key, cancel, admissionDeadline); err != nil {
+		return DeleteBatchResult{}, err
 	}
 	defer h.deletions.finish(key)
-	stopWindow := watchCancellation(caller.Principal().WindowLifetime(), cancel)
+	stopWindow := watchCancellation(key.owner.WindowLifetime(), cancel)
 	defer stopWindow()
-	if err = invocation.Recheck(ctx); err != nil {
-		return result, err
+	stopHub := watchCancellation(h.consentLifetime, cancel)
+	defer stopHub()
+	if err := invocation.Recheck(ctx); err != nil {
+		return DeleteBatchResult{}, err
 	}
-
-	plan, err := prepare(ctx, requests)
+	plan, err := observeDeleteCall(ctx, h.runs, cancel, func(*actionReservation) (NativeDeletePlan, error) {
+		return prepare(ctx, requests)
+	}, func(unclaimed NativeDeletePlan) { unclaimed.Release() })
 	if err != nil {
-		return result, err
+		return DeleteBatchResult{}, err
 	}
 	defer plan.Release()
-	confirmation, records, err := deleteBatchConfirmation(firstTarget, plan, requests)
+	return h.confirmNativeDeleteBatch(ctx, plan, requests, key, cancel)
+}
+
+func (h *Hub) confirmNativeDeleteBatch(ctx context.Context, plan NativeDeletePlan, requests []resourcev2.MutationRequest, key deleteFlightKey, cancel context.CancelFunc) (DeleteBatchResult, error) {
+	var result DeleteBatchResult
+	caller, _ := invocation.FromContext(ctx)
+	confirmation, records, err := deleteBatchConfirmation(caller.Target(), plan, requests)
 	if err != nil {
 		return result, err
 	}
@@ -229,7 +246,10 @@ func (h *Hub) RunNativeDeleteBatch(ctx context.Context, pluginID string, input D
 	}
 	defer approval.end()
 	var runCtx context.Context
-	if err = plan.Recheck(approval.ctx); err == nil {
+	_, err = observeDeleteCall(approval.ctx, h.runs, cancel, func(*actionReservation) (struct{}, error) {
+		return struct{}{}, plan.Recheck(approval.ctx)
+	}, nil)
+	if err == nil {
 		runCtx, err = approval.commit()
 	}
 	if err == nil {
@@ -265,7 +285,7 @@ func (h *Hub) runNativeDeleteChildren(ctx context.Context, approval *batchApprov
 			markBatchSkipped(children[i])
 			continue
 		case deleteFailed:
-			if outcome.Error.Code == "FORBIDDEN" {
+			if outcome.Error.Code == actionForbiddenCode {
 				tally.denied++
 			} else {
 				tally.failed++
@@ -278,33 +298,31 @@ func (h *Hub) runNativeDeleteChildren(ctx context.Context, approval *batchApprov
 }
 
 func recordDeleteChild(child Recording, outcome DeleteBatchOutcome, snapshot ActionSnapshot) {
-	if problem := outcome.Error; problem != nil {
-		presentation := child.Current().Presentation
-		presentation.Message = problem.Detail
-		if outcome.Status == deleteUncertain {
-			presentation.Message = "Deletion outcome is unknown. " + presentation.Message
-		}
-		if problem.RequestID != "" {
-			presentation.Message += " Request ID: " + problem.RequestID + "."
-		}
-		snapshot.Event.Activity = &presentation
-		snapshot.Event.Error = nil
-		if problem.NotDispatched && problem.Code == "FORBIDDEN" {
-			if native, ok := child.(*nativeRecording); ok {
-				native.mu.Lock()
-				unavailable, err := native.finish(sdkaction.OutcomeDenied, &presentation)
-				native.mu.Unlock()
-				native.reportError(err, unavailable)
-				return
-			}
-		}
+	problem := outcome.Error
+	if problem == nil {
+		recordActionSnapshot(child, snapshot)
+		return
 	}
+	presentation := child.Current().Presentation
+	presentation.Message = problem.Detail
+	if outcome.Status == deleteUncertain {
+		presentation.Message = "Deletion outcome is unknown. " + presentation.Message
+	}
+	if problem.RequestID != "" {
+		presentation.Message += " Request ID: " + problem.RequestID + "."
+	}
+	if problem.NotDispatched && problem.Code == actionForbiddenCode {
+		denyRecording(child, &presentation)
+		return
+	}
+	snapshot.Event.Activity = &presentation
+	snapshot.Event.Error = nil
 	recordActionSnapshot(child, snapshot)
 }
 
 func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, requests []resourcev2.MutationRequest) (Confirmation, []resourcev2.ActionRequest, error) {
 	first := requests[0]
-	text := sdkaction.Confirmation{Title: "Delete resource", Message: "Deleting this resource cannot be undone. Acceptance does not mean removal is complete.", Label: "Delete"}
+	text := sdkaction.Confirmation{Title: deleteResourceTitle, Message: "Deleting this resource cannot be undone. Acceptance does not mean removal is complete.", Label: "Delete"}
 	incarnation := first.Reference.Incarnation
 	if len(requests) > 1 {
 		target.Object, target.Scope, incarnation = "", nil, nil
@@ -325,7 +343,7 @@ func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, re
 	if err != nil {
 		return Confirmation{}, nil, invalidDelete("Deletion arguments cannot be confirmed.")
 	}
-	if err := resourcev2.ValidateJSON(encoded); err != nil {
+	if err = resourcev2.ValidateJSON(encoded); err != nil {
 		return Confirmation{}, nil, err
 	}
 	confirmation := humanConfirmation(target, plan.Generation, plan.Digest, string(encoded), plan.Revision, sdkaction.EffectDestructive, text, incarnation)
@@ -334,79 +352,149 @@ func deleteBatchConfirmation(target invocation.Target, plan NativeDeletePlan, re
 }
 
 func (h *Hub) runNativeDeleteChild(ctx context.Context, approval *batchApproval, plan NativeDeletePlan, request resourcev2.MutationRequest, cancel context.CancelFunc) (DeleteBatchOutcome, ActionSnapshot) {
+	caller, _ := invocation.FromContext(ctx)
+	var gate nativeDeleteGate
+	gate.requestID = caller.ID()
+	reference, err := observeDeleteCall(ctx, h.runs, cancel, func(reservation *actionReservation) (resourcev2.ResourceReference, error) {
+		return plan.Dispatch(ctx, request, func(child context.Context, fence func() error) error {
+			return gate.commit(child, approval, request, reservation, fence)
+		})
+	}, nil)
+	sent, requestID := gate.seal()
+	return deleteChildOutcome(request, reference, requestID, sent, err)
+}
+
+type nativeDeleteGate struct {
+	mu        sync.Mutex
+	attempted bool
+	sent      bool
+	sealed    bool
+	requestID string
+}
+
+func (g *nativeDeleteGate) begin(requestID string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.sealed {
+		return context.Canceled
+	}
+	if g.attempted {
+		return resourcev2.NewError(actionForbiddenCode, "The deletion approval has already been consumed.")
+	}
+	g.attempted = true
+	g.requestID = requestID
+	return nil
+}
+
+func (g *nativeDeleteGate) commit(ctx context.Context, approval *batchApproval, request resourcev2.MutationRequest, reservation *actionReservation, fence func() error) error {
+	admitted, _ := invocation.FromContext(ctx)
+	if err := g.begin(admitted.ID()); err != nil {
+		return err
+	}
+	if err := approval.check(ctx); err != nil {
+		return err
+	}
+	target := admitted.Target()
+	exact := referenceTarget(target.Provider, request.Route, request.Reference)
+	if admitted.Operation() != "resource.Mutate" || target.Action != request.Operation || target.Object != exact.Object ||
+		target.Scope["resource-scope"] != exact.Scope["resource-scope"] || target.Scope[invocationAuthority] != exact.Scope[invocationAuthority] {
+		return resourcev2.NewError(actionForbiddenCode, "The approval does not cover this deletion target.")
+	}
+	if err := fence(); err != nil {
+		return err
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.sealed {
+		return context.Canceled
+	}
+	runs := approval.hub.runs
+	runs.mu.Lock()
+	defer runs.mu.Unlock()
+	if _, current := runs.pending[reservation]; !current || reservation.closing {
+		return unavailableAction()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	g.sent = true
+	return nil
+}
+
+// The observer seals the gate before deciding whether cancellation lost an
+// outcome or prevented dispatch. No provider call holds the gate lock.
+func (g *nativeDeleteGate) seal() (bool, string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.sealed = true
+	return g.sent, g.requestID
+}
+
+func deleteChildOutcome(request resourcev2.MutationRequest, reference resourcev2.ResourceReference, requestID string, sent bool, err error) (DeleteBatchOutcome, ActionSnapshot) {
 	outcome := DeleteBatchOutcome{
 		Target: DeleteBatchTarget{Reference: request.Reference, ExpectedRevision: request.ExpectedRevision},
 		Status: deleteFailed, Reference: nil, Error: nil,
 	}
-	admitted, _ := invocation.FromContext(ctx)
-	var reserved *actionReservation
-	defer func() {
-		if reserved != nil {
-			h.runs.release(reserved)
-		}
-	}()
-	var attempted, sent bool
-	commit := func(child context.Context, fence func() error) error {
-		if attempted {
-			return resourcev2.NewError("FORBIDDEN", "The deletion approval has already been consumed.")
-		}
-		attempted = true
-		admitted, _ = invocation.FromContext(child)
-		if err := approval.check(child); err != nil {
-			return err
-		}
-		target := admitted.Target()
-		exact := referenceTarget(target.Provider, request.Route, request.Reference)
-		if admitted.Operation() != "resource.Mutate" || target.Action != request.Operation || target.Object != exact.Object ||
-			target.Scope["resource-scope"] != exact.Scope["resource-scope"] || target.Scope[invocationAuthority] != exact.Scope[invocationAuthority] {
-			return resourcev2.NewError("FORBIDDEN", "The approval does not cover this deletion target.")
-		}
-		var err error
-		reserved, err = h.runs.reserve(admitted, cancel)
-		if err != nil {
-			return err
-		}
-		if err := fence(); err != nil {
-			return err
-		}
-		if err := child.Err(); err != nil {
-			return err
-		}
-		sent = true
-		return nil
+	event := sdkaction.EventError
+	switch {
+	case sent && err == nil:
+		outcome.Status, outcome.Reference, event = deleteAccepted, &reference, sdkaction.EventComplete
+	case sent:
+		outcome.Status, event = deleteUncertain, sdkaction.EventUnknown
+	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
+		outcome.Status, event = deleteSkipped, sdkaction.EventCancelled
+	case err == nil:
+		err = unavailableAction()
 	}
-	var reference resourcev2.ResourceReference
-	err := ctx.Err()
-	if err == nil {
-		reference, err = plan.Dispatch(ctx, request, commit)
-	}
-	var event ActionEventDTO
-	requestID := admitted.ID()
-	if problem, ok := err.(*apperror.AppError); ok && problem.RequestID != "" {
+	if err != nil {
+		var problem *apperror.AppError
 		// The native adapter normalizes its errors before returning. Its
 		// request ID is available even when the child never reaches the gate.
-		requestID = problem.RequestID
-	}
-	switch {
-	case err == nil && sent:
-		outcome.Status, outcome.Reference = deleteAccepted, &reference
-		event = ActionEventDTO{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
-	case sent:
-		outcome.Status = deleteUncertain
-		outcome.Error = apperror.ForResource(err, requestID)
-		event = ActionEventDTO{Type: sdkaction.EventUnknown, Data: nil, Error: nil, Activity: nil}
-	default:
-		if err == nil {
-			err = unavailableAction()
+		if errors.As(err, &problem) && problem.RequestID != "" {
+			requestID = problem.RequestID
 		}
 		outcome.Error = apperror.ForResource(err, requestID)
-		outcome.Error.NotDispatched = true
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			outcome.Status = deleteSkipped
-			event = cancelledActionEvent()
-		} else {
-			event = ActionEventDTO{Type: sdkaction.EventError, Data: nil, Error: nil, Activity: nil}
-		}
+		outcome.Error.NotDispatched = !sent
 	}
-	return outcome, ActionSnapshot{Sequence: 1, Event: event, Terminal: true, ResultUnavailable: false}
+	return outcome, ActionSnapshot{
+		Sequence: 1, Event: ActionEventDTO{Type: event, Data: nil, Error: nil, Activity: nil}, Terminal: true, ResultUnavailable: false,
+	}
+}
+
+type deleteCallResult[T any] struct {
+	value T
+	err   error
+}
+
+// Retain the slot until the native call returns, even if the observer has
+// already finalized cancellation. Late replies cannot update activity.
+func observeDeleteCall[T any](ctx context.Context, runs *Runs, cancel context.CancelFunc, call func(*actionReservation) (T, error), discard func(T)) (T, error) {
+	var zero T
+	if err := ctx.Err(); err != nil {
+		return zero, err
+	}
+	caller, _ := invocation.FromContext(ctx)
+	reservation, err := runs.reserve(caller, cancel)
+	if err != nil {
+		return zero, err
+	}
+	done := make(chan deleteCallResult[T])
+	go func() {
+		value, callErr := call(reservation)
+		runs.release(reservation)
+		select {
+		case done <- deleteCallResult[T]{value: value, err: callErr}:
+		case <-ctx.Done():
+			if callErr == nil && discard != nil {
+				discard(value)
+			}
+		}
+	}()
+	select {
+	case result := <-done:
+		return result.value, result.err
+	case <-ctx.Done():
+		return zero, ctx.Err()
+	}
 }

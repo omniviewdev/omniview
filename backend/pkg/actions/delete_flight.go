@@ -53,7 +53,7 @@ func (h *Hub) WithdrawDelete(ctx context.Context, pluginID, token string) (bool,
 		return false, err
 	}
 	if !humanInvocation(ctx) {
-		return false, resourcev2.NewError("FORBIDDEN", "Deletion withdrawal requires an admitted window.")
+		return false, resourcev2.NewError(actionForbiddenCode, "Deletion withdrawal requires an admitted window.")
 	}
 	if err = invocation.Recheck(ctx); err != nil {
 		return false, err
@@ -66,10 +66,19 @@ func (h *Hub) WithdrawDelete(ctx context.Context, pluginID, token string) (bool,
 	return true, nil
 }
 
-func (d *deleteFlights) begin(key deleteFlightKey, cancel context.CancelFunc) error {
+func (d *deleteFlights) begin(ctx context.Context, key deleteFlightKey, cancel context.CancelFunc, deadline time.Time) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.pruneLocked(time.Now())
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	now := time.Now()
+	// A withdrawal acknowledged during admission must remain live until
+	// registration, or this invocation must fail before it can prompt.
+	if !now.Before(deadline) {
+		return context.DeadlineExceeded
+	}
+	d.pruneLocked(now)
 	if _, exists := d.entries[key]; exists {
 		return invalidDelete("This deletion token has already been used or withdrawn.")
 	}
