@@ -748,6 +748,8 @@ export const FILLED_CONNECTIONS: readonly HostConnection[] = [
 export function worlds(now: number): Readonly<Record<string, World>> {
   const none: World = { status: USABLE, plugins: [], credentials: {}, bindings: {} };
   const empty: World = { status: USABLE, plugins: [{ id: 'atlas', name: 'Atlas Deploy', running: true }, ISSUER], credentials: { atlas: [] }, bindings: { atlas: [] } };
+  // A word that has no break, as long as a label may be: the SDK bounds a label at 64 characters and says nothing of where it breaks.
+  const LONG_WORD = 'W'.repeat(64);
   return {
     // Nothing to list: no plugin declares the capability.
     none,
@@ -760,7 +762,50 @@ export function worlds(now: number): Readonly<Record<string, World>> {
     // A store whose file is damaged: only a person ends it.
     damaged: { ...empty, status: unusable('damaged', 'user') },
     filled: filled(now),
-    // A plugin that declares a type of its own with the words it wants a form to say, and another titled like the SDK's AWS type: the Type list says which is which.
-    presented: { ...filled(now), declarations: { atlas: { reason: '', maxLabelBytes: 256, types: [...(DECLARED.atlas?.types ?? []), ENGINE_LOGIN, { id: 'atlas.aws/v1', origin: 'plugin', owner: 'atlas', title: 'AWS credentials', fields: [field('key', true)] }] } } },
+    // A plugin that declares a type of its own with the words it wants a form to say, and another titled like the SDK's AWS type: the Type list says which is which. The plugin also says its slots by a title and a line, and its issuer, the issuer's settings and its input in words of their own.
+    presented: {
+      ...filled(now),
+      declarations: {
+        atlas: {
+          reason: '',
+          maxLabelBytes: 256,
+          types: [...(DECLARED.atlas?.types ?? []), ENGINE_LOGIN, { id: 'atlas.aws/v1', origin: 'plugin', owner: 'atlas', title: 'AWS credentials', fields: [field('key', true)] }],
+          slots: [
+            { name: 'api', accepts: ['core.bearer/v1', 'core.basic/v1', 'core.x509/v1'], title: 'API access', description: 'Reaches the deploy API.' },
+            { name: 'deploy', accepts: ['core.bearer/v1'], title: 'Deploy hook', description: 'Called when a release goes out.' },
+          ],
+        },
+      },
+      issuers: ISSUERS.map((issuer) =>
+        issuer.issuer === 'tokens'
+          ? {
+            ...issuer,
+            title: 'Short-lived tokens',
+            description: 'Exchanges a Vault login for a token that expires.',
+            parameters: [
+              { name: 'audience', required: true, format: 'url', label: 'Audience', help: 'The service the token is for.', placeholder: 'https://api.example.com', order: 1 },
+              { name: 'scope', required: false, format: '', label: 'Scope', help: 'What the token may do.', default: 'read', choices: [{ value: 'read', label: 'Read only' }, { value: 'write', label: 'Read and write' }], order: 2 },
+            ],
+            inputs: [{ name: 'login', accepts: ['delta.login/v1'], title: 'Vault login', description: 'The login the issuer signs in with.' }],
+          }
+          : issuer,
+      ),
+    },
+    // A plugin that names a field of its own type, an issuer's setting and an issuer's input by one long word: no sheet may grow past its place for it.
+    longwords: {
+      ...filled(now),
+      declarations: {
+        atlas: { reason: '', maxLabelBytes: 256, types: [...(DECLARED.atlas?.types ?? []), { id: 'atlas.long/v1', origin: 'plugin', owner: 'atlas', title: LONG_WORD, fields: [field('key', true, { label: LONG_WORD })] }] },
+      },
+      issuers: ISSUERS.map((issuer) =>
+        issuer.issuer === 'tokens'
+          ? {
+            ...issuer,
+            parameters: [{ name: 'audience', required: true, format: 'url', label: LONG_WORD, order: 1 }],
+            inputs: [{ name: 'login', accepts: ['delta.login/v1'], title: LONG_WORD }],
+          }
+          : issuer,
+      ),
+    },
   };
 }

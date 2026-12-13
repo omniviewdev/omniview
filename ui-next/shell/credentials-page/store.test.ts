@@ -112,7 +112,7 @@ describe('what the store reads when it is shown', () => {
     await idle(store);
     // The damaged record of Atlas's bindings is named by asking each connection the window lists for it.
     expect(names(twin)).toEqual([
-      'plugins', 'status',
+      'plugins', 'status', 'declarations:atlas', 'declarations:borealis', 'declarations:delta-vault', 'issuers',
       'credentials:atlas', 'bindings:atlas:', 'bindings:atlas:production', 'bindings:atlas:staging', 'bindings:atlas:review', 'bindings:atlas:sandbox',
       'credentials:borealis', 'bindings:borealis:',
       'credentials:cirrus', 'bindings:cirrus:',
@@ -120,6 +120,136 @@ describe('what the store reads when it is shown', () => {
     ]);
     expect(snapshot(store)).toMatchObject({ loaded: true, inventory: 'ready', plugins: 4, statusFailed: false, panel: undefined, body: { kind: 'list' } });
     expect(snapshot(store).rows).toHaveLength(16);
+  });
+
+  it('reads what each plugin that runs declares, and the issuers, with the inventory, and says a type, a slot, an issuer and an input by the words they declare', async () => {
+    const declared = {
+      reason: '',
+      maxLabelBytes: 256,
+      types: [{ id: 'core.bearer/v1', title: 'Deploy token', fields: [] }],
+      slots: [{ name: 'api', accepts: ['core.bearer/v1'], title: 'API access', description: 'Reaches the deploy API.' }],
+    };
+    const { store, show } = setup({
+      ...filled(NOW),
+      declarations: { atlas: declared },
+      issuers: [{ plugin: 'delta-vault', issuer: 'tokens', produces: 'core.bearer/v1', serving: true, reason: '', title: 'Short-lived tokens', parameters: [], inputs: [{ name: 'login', accepts: ['delta.login/v1'], title: 'Vault login' }] }],
+    });
+    show();
+    await idle(store);
+    const { words, declared: read, declaredAll } = snapshot(store);
+    expect(read('atlas')?.slots).toEqual([{ name: 'api', accepts: ['core.bearer/v1'], title: 'API access', description: 'Reaches the deploy API.' }]);
+    expect(declaredAll).toBe(true);
+    expect(words.typeTitle('core.bearer/v1')).toBe('Deploy token');
+    expect(words.slotTitle('atlas', 'api')).toBe('API access');
+    expect(words.issuerTitle('delta-vault', 'tokens')).toBe('Short-lived tokens');
+    expect(words.inputTitle('delta-vault', 'tokens', 'login')).toBe('Vault login');
+    // What no plugin declared words for is the page's own, or the name it is asked by.
+    expect(words.slotTitle('atlas', 'other')).toBe('other');
+    expect(words.issuerTitle('delta-vault', 'other')).toBe('other');
+  });
+
+  it('asks again only for what has not answered: a read that comes again reads the status and the lists, and a plugin whose declarations failed is asked once more', async () => {
+    const { twin, store, show } = setup();
+    twin.fail('declarations', 'borealis', new Error('not loaded'));
+    show();
+    await idle(store);
+    expect(snapshot(store).declared('borealis')).toBeUndefined();
+    expect(snapshot(store).declared('atlas')).toBeDefined();
+    // The page does not tell a person that a plugin's words were not read: they are the page's own, or the id. A plugin that could not say is not counted as one that declares nothing.
+    expect(snapshot(store)).toMatchObject({ declaredAll: false, problems: [] });
+    const before = twin.calls.length;
+    await store.refresh();
+    expect(names(twin).slice(before).filter((call) => call.startsWith('declarations') || call === 'issuers')).toEqual(['declarations:borealis', 'issuers']);
+    twin.fail('declarations', 'borealis', undefined);
+    const again = twin.calls.length;
+    await store.refresh();
+    expect(names(twin).slice(again).filter((call) => call.startsWith('declarations') || call === 'issuers')).toEqual(['declarations:borealis', 'issuers']);
+    expect(snapshot(store).declared('borealis')).toBeDefined();
+    expect(snapshot(store).declaredAll).toBe(true);
+    const last = twin.calls.length;
+    await store.refresh();
+    expect(names(twin).slice(last).filter((call) => call.startsWith('declarations') || call === 'issuers')).toEqual([]);
+  });
+
+  it('asks a plugin again that could not say what it declares when a sheet that needs it asks, by the read of the inventory and no more, and asks nothing once every plugin has answered', async () => {
+    const { twin, store, show } = setup();
+    twin.fail('declarations', 'borealis', new Error('not loaded'));
+    show();
+    await idle(store);
+    twin.fail('declarations', 'borealis', undefined);
+    const before = twin.calls.length;
+    await store.declareMissing();
+    // The read of the inventory: the plugins, what the plugins that did not answer declare, the issuers, and the lists of a plugin that holds an issued credential.
+    expect(names(twin).slice(before)).toEqual(['plugins', 'declarations:borealis', 'issuers', 'credentials:atlas']);
+    expect(snapshot(store)).toMatchObject({ declaredAll: true, reading: false });
+    expect(snapshot(store).declared('borealis')).toBeDefined();
+    const last = twin.calls.length;
+    await store.declareMissing();
+    expect(twin.calls.length).toBe(last);
+  });
+
+  it('asks a plugin again that runs again after it was seen stopped, keeps what it declared while it is stopped, and asks no more once it has answered', async () => {
+    const { twin, store, show } = setup();
+    show();
+    await idle(store);
+    const first = snapshot(store).declared('atlas');
+    expect(first).toBeDefined();
+    const atlas = (running: boolean) => twin.world().plugins.map((plugin) => (plugin.id === 'atlas' ? { ...plugin, running } : plugin));
+    twin.set({ plugins: atlas(false) });
+    await store.refresh();
+    expect(snapshot(store).declared('atlas')).toBe(first);
+    const stopped = twin.calls.length;
+    twin.set({ plugins: atlas(true), declarations: { ...twin.world().declarations, atlas: { reason: '', maxLabelBytes: 256, types: [], slots: [{ name: 'fresh', accepts: [], title: 'Fresh' }] } } });
+    await store.refresh();
+    expect(names(twin).slice(stopped).filter((call) => call.startsWith('declarations'))).toEqual(['declarations:atlas']);
+    expect(snapshot(store).declared('atlas')?.slots.map((slot) => slot.name)).toEqual(['fresh']);
+    const again = twin.calls.length;
+    await store.refresh();
+    expect(names(twin).slice(again).filter((call) => call.startsWith('declarations'))).toEqual([]);
+  });
+
+  it('says that the page is waiting when what the plugins declare takes long, and says no more when they answer', async () => {
+    const { twin, clock, store, show } = setup();
+    twin.hold('declarations', 'atlas');
+    show();
+    await turns();
+    clock.fire(WAIT_MS);
+    expect(snapshot(store)).toMatchObject({ waiting: true, reading: true });
+    twin.release();
+    await idle(store);
+    expect(snapshot(store)).toMatchObject({ waiting: false, reading: false });
+  });
+
+  it('keeps a stop that comes while what the plugins declare or the issuers are asked: the read is stopped, with its way to ask again, and is not taken for an empty store', async () => {
+    for (const held of ['declarations', 'issuers'] as const) {
+      const { twin, store, show } = setup();
+      twin.hold(held);
+      show();
+      await turns();
+      store.cancel();
+      await idle(store);
+      expect(snapshot(store)).toMatchObject({ cancelled: true, reading: false, loaded: true, problems: [] });
+      expect(snapshot(store).rows).toHaveLength(0);
+      expect(twin.pending()).toBe(0);
+    }
+  });
+
+  it('keeps the words of an issuer whose plugin stopped: a read that comes for another plugin lists the issuers of the plugins that run, and a recipe of the stopped one is still told by its titles', async () => {
+    const { twin, store, show } = setup({
+      ...filled(NOW),
+      issuers: [{ plugin: 'delta-vault', issuer: 'tokens', produces: 'core.bearer/v1', serving: true, reason: '', title: 'Short-lived tokens', parameters: [], inputs: [{ name: 'login', accepts: ['delta.login/v1'], title: 'Vault login' }] }],
+    });
+    show();
+    await idle(store);
+    expect(snapshot(store).words.issuerTitle('delta-vault', 'tokens')).toBe('Short-lived tokens');
+    // Delta Vault stops and a new plugin runs: the issuers are read again, and the host omits the stopped one.
+    const world = twin.world();
+    twin.set({ plugins: [...world.plugins.map((plugin) => (plugin.id === 'delta-vault' ? { ...plugin, running: false } : plugin)), { id: 'epsilon', name: 'Epsilon Jobs', running: true }], credentials: { ...world.credentials, epsilon: [] }, bindings: { ...world.bindings, epsilon: [] } });
+    const before = twin.calls.length;
+    await store.refresh();
+    expect(names(twin).slice(before)).toContain('issuers');
+    expect(snapshot(store).words.issuerTitle('delta-vault', 'tokens')).toBe('Short-lived tokens');
+    expect(snapshot(store).words.inputTitle('delta-vault', 'tokens', 'login')).toBe('Vault login');
   });
 
   it('has one call pending at a time, however many plugins there are', async () => {
@@ -329,7 +459,7 @@ describe('what the host says changed', () => {
     clock.fire(COALESCE_MS);
     await idle(store);
     // Atlas holds issued credentials, which are read again as well (the next test says why).
-    expect(names(twin).slice(before)).toEqual(['plugins', 'credentials:atlas', 'credentials:epsilon', 'bindings:epsilon:']);
+    expect(names(twin).slice(before)).toEqual(['plugins', 'declarations:epsilon', 'issuers', 'credentials:atlas', 'credentials:epsilon', 'bindings:epsilon:']);
     expect(snapshot(store).plugins).toBe(4);
   });
 
@@ -739,9 +869,9 @@ describe('a read that waits', () => {
     expect(snapshot(store)).toMatchObject({ waiting: false, reading: false, cancelled: true, problems: [] });
     expect(twin.pending()).toBe(0);
     expect(clock.pending()).toBe(0);
-    expect(names(twin)).toEqual(['plugins', 'status', 'credentials:atlas']);
+    expect(names(twin)).toEqual(['plugins', 'status', 'declarations:atlas', 'declarations:borealis', 'declarations:delta-vault', 'issuers', 'credentials:atlas']);
     await turns();
-    expect(twin.calls).toHaveLength(3);
+    expect(twin.calls).toHaveLength(7);
   });
 
   it('reads again when a person asks after stopping, and the notice of the stop goes', async () => {
@@ -768,7 +898,7 @@ describe('a read that waits', () => {
     await turns();
     clock.fire(COALESCE_MS);
     await turns();
-    expect(names(twin).filter((call) => call.includes('borealis'))).toEqual([]);
+    expect(names(twin).filter((call) => call.includes('borealis') && !call.startsWith('declarations'))).toEqual([]);
   });
 });
 
@@ -869,7 +999,7 @@ describe('the reset of the credential store', () => {
     await done;
     expect(snapshot(store)).toMatchObject({ resetting: false, reset: 'done', status: { usable: true } });
     await idle(store);
-    expect(names(twin).slice(before)).toEqual(['plugins', 'status', 'credentials:atlas', 'bindings:atlas:', 'credentials:borealis', 'bindings:borealis:', 'credentials:cirrus', 'bindings:cirrus:', 'credentials:delta-vault', 'bindings:delta-vault:']);
+    expect(names(twin).slice(before)).toEqual(['plugins', 'declarations:atlas', 'declarations:borealis', 'declarations:delta-vault', 'issuers', 'status', 'credentials:atlas', 'bindings:atlas:', 'credentials:borealis', 'bindings:borealis:', 'credentials:cirrus', 'bindings:cirrus:', 'credentials:delta-vault', 'bindings:delta-vault:']);
     expect(snapshot(store)).toMatchObject({ reset: 'done', rows: [], body: { kind: 'panel', panel: { id: 'reset' } } });
   });
 
@@ -1300,7 +1430,7 @@ describe('the window being shown again', () => {
     const { twin, clock, store, visible, show } = setup();
     show();
     await idle(store);
-    const first = names(twin).filter((call) => call !== 'plugins');
+    const first = names(twin).filter((call) => call !== 'plugins' && !call.startsWith('declarations:') && call !== 'issuers');
     const before = twin.calls.length;
     twin.set(withLease(twin.world(), 'atlas', 'cr-active', { state: 'active', expires: new Date(NOW + 90 * 60_000).toISOString() }));
     expect(deployToken(store)).toBe(NOW + 42 * 60_000);
@@ -1316,7 +1446,7 @@ describe('the window being shown again', () => {
     const { twin, clock, store, visible, show } = setup();
     show();
     await idle(store);
-    const first = names(twin).filter((call) => call !== 'plugins');
+    const first = names(twin).filter((call) => call !== 'plugins' && !call.startsWith('declarations:') && call !== 'issuers');
     const before = twin.calls.length;
     twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'cr-active' });
     visible.again();

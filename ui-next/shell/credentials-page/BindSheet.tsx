@@ -17,7 +17,7 @@ import type { CredentialsStore } from './store';
 // the gap between the host's event and this window's read of it.
 
 /** A slot of a connection, as a change or a clear is about it: the connection's key is what the host is asked by and is never drawn; the name is what a person reads. */
-export type Target = { readonly connection: string; readonly slot: string; readonly name: string; readonly connected: boolean };
+export type Target = { readonly connection: string; readonly slot: string; readonly slotTitle: string; readonly name: string; readonly connected: boolean };
 
 export type BindMode =
   | { readonly kind: 'bind'; readonly row: Row }
@@ -152,7 +152,7 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose }: BindShe
       ? []
       : [
         { label: BIND.field.connection, value: use.name },
-        ...(use.slot === '' ? [] : [{ label: BIND.field.slot, value: use.slot, mono: true }]),
+        ...(use.slot === '' ? [] : [{ label: BIND.field.slot, value: use.slotTitle, mono: use.slotTitle === use.slot }]),
         ...(mode.kind === 'clear' && current?.form === 'credential' ? [{ label: BIND.field.credential, value: current.label }] : []),
       ];
 
@@ -209,7 +209,7 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose }: BindShe
                 />
               </Field>
               <Field label={BIND.field.slot} required>
-                <Select value={chosenSlot?.name ?? ''} onValueChange={setSlot} options={slots.map((candidate) => ({ value: candidate.name, label: candidate.name }))} placeholder={BIND.pick.slot} />
+                <Select value={chosenSlot?.name ?? ''} onValueChange={setSlot} options={slots.map((candidate) => ({ value: candidate.name, label: candidate.title }))} placeholder={BIND.pick.slot} />
               </Field>
             </>
           ) : null}

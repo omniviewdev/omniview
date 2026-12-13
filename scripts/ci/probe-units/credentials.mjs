@@ -80,13 +80,23 @@ export const units = [
     plants: 'page',
     seconds: 70,
   },
-  // The negative control of what a person sees of a plugin's own declarations: the rows of the Type list that do not say whose each type is, so that a plugin's type titled like the SDK's reads exactly like it (`scene.presented`).
+  // The negative controls of what a person sees of a plugin's own declarations: the rows of the Type list that do not say whose each type is, so that a plugin's type titled like the SDK's reads exactly like it (`scene.presented`), the Slot column that says a slot by its name where its plugin declares a title (`presented.slots`), and the issuer that is said by its id (`presented.issuer`).
   {
     id: 'credentials-controls-presented',
-    name: 'Probe that the Credentials page probe sees a type list that does not say whose each type is',
+    name: 'Probe that the Credentials page probe sees a type list that does not say whose each type is, a slot said by its name and an issuer said by its id',
     script: 'ui-next/shell/probes/credentials-probe.mjs',
     env: { FONT_DELAY_MS: '40' },
-    controls: ['origin-hidden'],
+    controls: ['origin-hidden', 'slot-raw', 'issuer-raw'],
+    plants: 'page',
+    seconds: 30,
+  },
+  // The negative control of a label that is one long word (`longwords.issued`): with the label's wrap taken away, the sheet that makes an issued credential scrolls sideways.
+  {
+    id: 'credentials-controls-longwords',
+    name: 'Probe that the Credentials page probe sees a sheet that scrolls sideways for a label of one long word',
+    script: 'ui-next/shell/probes/credentials-probe.mjs',
+    env: { FONT_DELAY_MS: '40' },
+    controls: ['label-nowrap'],
     plants: 'page',
     seconds: 30,
   },

@@ -34,7 +34,10 @@ function plugin(credentials: ReadonlyArray<Record<string, unknown>>, bindings: R
   return { id: 'atlas', name: 'Atlas', running: true, credentials: credentialsOf(credentials), bindings: bindingsOf(bindings), damaged: [], problem: undefined, ...over };
 }
 
-const SLOT_DECLARATIONS: readonly SlotDeclaration[] = [{ name: 'api', accepts: ['core.bearer/v1', 'core.basic/v1'] }, { name: 'deploy', accepts: ['core.bearer/v1'] }];
+const SLOT_DECLARATIONS: readonly SlotDeclaration[] = [
+  { name: 'api', accepts: ['core.bearer/v1', 'core.basic/v1'], title: 'api', description: '' },
+  { name: 'deploy', accepts: ['core.bearer/v1'], title: 'deploy', description: '' },
+];
 const OFFERING = [{ id: 'atlas', name: 'Atlas' }];
 
 const slotsOf = (id: string): readonly SlotDeclaration[] => (id === 'atlas' ? SLOT_DECLARATIONS : []);
@@ -98,7 +101,7 @@ describe('slotRowsOf: a row for each slot of each connection', () => {
 
   it('is in the order the list opens in: the connection\'s name as plain text, then the plugin, then the slot, whatever the order of the lists', () => {
     const listed: readonly ConnectionChoice[] = [{ key: 'z', name: 'zeta', connected: false }, { key: 'a', name: 'Alpha', connected: false }, { key: 'b', name: 'alpha', connected: false }];
-    const rows = slotRowsOf([], OFFERING, () => listed, () => [{ name: 'two', accepts: [] }, { name: 'one', accepts: [] }]);
+    const rows = slotRowsOf([], OFFERING, () => listed, () => [{ name: 'two', accepts: [], title: 'two', description: '' }, { name: 'one', accepts: [], title: 'one', description: '' }]);
     expect(summary(rows)).toEqual(['Alpha/one: Not bound', 'Alpha/two: Not bound', 'alpha/one: Not bound', 'alpha/two: Not bound', 'zeta/one: Not bound', 'zeta/two: Not bound']);
   });
 });

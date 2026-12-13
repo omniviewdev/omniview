@@ -46,10 +46,47 @@ The design is the owner's study (private; its ids and section numbers are not co
 
 WebKit, 1440 x 900, Void, the parts page: `CUG-assets/kit/ChoiceCards-<Example>-webkit-1440x900.png` for `NoneChosen`, `OneChosen`, `OneUnavailable` (and `OneUnavailable-focused`: the arrows moved onto the card that cannot be chosen, its reason as its line and its tip), `CallerMark`, `Searchable`, `NarrowContainer`, and `Icon-AllGlyphs-webkit-1440x900.png` (the registry with the two new glyphs).
 
-## Not verified
+## Not verified (PR 1)
 
 - The root `pnpm test` and `pnpm lint` were not run whole (CI runs them). The kit probe (`kit-probe.mjs`) was not run: `main` is red in it already, in parts this change does not touch (`CUV3`), and the part has no case in it. The form probe's other sections were run clean before the rebase (2,866 checks, 0 failures) and not again after it: the sections do not touch this change.
 - Linux and Windows.
+
+## PR 2: what changes
+
+The page says a type, a slot, an issuer, an issuer's setting and an input by the words its plugin declares (the SDK's presentation: titles, descriptions, labels, help, examples, defaults, order, choices), then by its own words (`core/titles.ts`), then by the id or the name it is asked by. Before this, the entry form said the declared words (#1054); the list, the detail, the slots, the issuer sheet and the bind sheet still named types, slots and issuers as they did.
+
+- **Store.** It reads what each plugin that runs declares (`GetCredentialDeclarations`) and the issuers (`ListCredentialIssuers`) with the status, before the lists, and for a plugin that starts; it keeps them across reads (a plugin that stops keeps its words) and puts them in the snapshot: `words`, `declared(plugin)`, `declaredAll`. A read that comes again (the window shown again, a reset) asks only for the plugins that have not answered, once for each read, and for the issuers only when one of those is asked or they were never read: what a plugin declares does not change while it runs. A read that fails leaves what the page had and tells nobody: the words are not what a person came for.
+- **`core/presentation.ts`**: `Presentation` (`typeTitle`, `slotTitle`, `issuerTitle`, `inputTitle`), `NO_WORDS`, `presentationOf`. A type is titled once for all plugins, by the first that declares it; a slot by its plugin; an issuer and its inputs by the issuer. `core/entry.ts` reads a slot's title and description, `core/issuers.ts` an issuer's title and description, each setting's label, help, example, default, order and choices, and each input's title and description (all cleaned and bounded as every text of a plugin's is).
+- **`core/model.ts`, `core/slots.ts`**: `typeWord` is the declared title; `UsedBy.slotTitle`, `InputUse.title`, `ReadBy.inputTitle`, `Row.issuerTitle`, `SlotRow.slotTitle`, `slotNote` and `takes`.
+- **Views.** The Slot column, its filter and its search; the slot's detail (what it is for, what it takes by type title); the detail's Lease, Inputs and Used by; the bind sheet's slot choice and fact; the issued sheet (the issuer by its title with its line, each setting by its label with its help, example, default, choices and order, each input by its title).
+- `hooks.ts` `useSlotDeclarations` goes: the connections' side and the issued sheet read the snapshot's. The page's read contract moved with it: it reads the status, the plugins, what they declare, the issuers and the lists, and the tests that said nothing is read for declarations until a sheet or the connections' side is shown say what is read now. The sheets that enter a credential and bind a slot still read a plugin's declarations again when they open: what is entered is what the plugin declares now.
+- **A label of one long word.** A plugin's label is up to 64 characters and need not have a break; in the kit's aligned layout the label's track is 96 to 140 px, and a label that could not break ran under the control and past the sheet's edge, so the sheet that makes an issued credential scrolled sideways (812 px of content in 630). The kit's `Field` label now breaks a long word in its track and may shrink below it (`overflow-wrap: anywhere`, `min-width: 0`, in every layout): `label.css.test.ts` holds the rules, and the probe's `longwords` section holds the sheet in both engines, with a plugin that names an issuer's setting and input by 64 W's. The kit's `verify` passes with it (rc 0).
+
+## What ran (PR 2)
+
+`uptime` before the probe: load average 7 to 11.
+
+- `pnpm exec tsc -p tsconfig.app.json --noEmit` and `-p tsconfig.test.json --noEmit`: rc 0 (after `task packages`, which the rebase onto `main` needed).
+- `pnpm exec vitest run ui-next/shell/credentials-page` (the VM pool): 21 files, 580 tests pass. New: `core/presentation.test.ts` (words before the page's own, the same slot name in two plugins and the same input name in two issuers kept apart, the first declaration of a type wins, a slot row's title, note and types), `core/entry.test.ts`, `core/issuers.test.ts`, `core/model.test.ts` (the words reach the row, the chain and the issuer), `store.test.ts` (the store reads both and says the words; a read that comes again asks only for what has not answered, and a plugin that cannot say is asked again by the next read and as the sheet that makes an issued credential opens, and is not counted as one that declares nothing; a plugin that runs again after it was stopped is asked again; the wait on what the plugins declare says the page is waiting), `core/text.test.ts` and `core/entry.test.ts` and `core/issuers.test.ts` (the value of a choice and what a field starts with are kept as the plugin wrote them, and the words that name a choice are cleaned), and page tests (a required setting that has choices and no placeholder shows as not chosen; the sheet asks a plugin again that could not say). The tests that pinned the old read sequence say the new one.
+- `pnpm exec eslint ui-next/shell/credentials-page`: clean.
+- **Credentials probe**, every section, WebKit and Chromium at 1440 x 900 and 1280 x 800, `FONT_DELAY_MS=40`: ok. Its first run with the store reading declarations again on every read failed `idle.visible` (the window shown again after it was hidden must make one read, of the status and the lists), which is how the store came to ask only for what is missing. The `presented` scene now has the plugin say its slots (`API access`, `Deploy hook`, each with a line) and its issuer, the issuer's settings and its input in words of their own, and checks the Slot column, a slot's detail, the issuer's option, each setting's label, help and choices, and the input's title and line.
+- **Negative controls** (the probe's own, 1440 x 900), each with the clean page and the perturbed one, then with its assertion removed (`ASSERTION_OFF`). The three that this change added ran in Chromium first, and in WebKit (`ENGINES=webkit`) after the review asked for it:
+
+  | Control | Perturbation | Assertion | With it | Assertion removed |
+  | --- | --- | --- | --- | --- |
+  | `slot-raw` | the title of a slot is gone from the Slot column: the name shows | `presented.slots` | detected (Chromium, WebKit) | NOT DETECTED (Chromium, WebKit) |
+  | `issuer-raw` | the title of an issuer is gone from the list of issuers: the id shows | `presented.issuer` | detected (Chromium, WebKit) | NOT DETECTED (Chromium, WebKit) |
+  | `origin-hidden` (before this change) | the words of the SDK's types are gone from the Type list | `scene.presented` | detected (Chromium) | NOT DETECTED (Chromium) |
+  | `label-nowrap` | the label's wrap is taken away (what it was before the kit's label broke a long word) | `longwords.issued` | detected (Chromium, WebKit) | NOT DETECTED (Chromium, WebKit) |
+
+## Screenshots (PR 2)
+
+WebKit, 1440 x 900, Void, the `presented` world: `CUG-assets/page/presented-slots-webkit-1440x900.png` (the connections' side: each slot by its title, the slot's detail with what it is for and what it takes) and `CUG-assets/page/presented-issuer-webkit-1440x900.png` (the sheet that makes an issued credential: the issuer by its title with its line, each setting by its label with its help, example and choices, the credential it reads by its title).
+
+## Not verified (PR 2)
+
+- The words on the credential list and the detail are covered by the unit tests (`model.test.ts`, `presentation.test.ts`) and by the page tests, and the probe's `presented` world declares no type title that differs from the page's own: the list's words did not change there, so the probe does not see them.
+- The bind sheet's slot choice by title is covered by the page tests, not by a probe scene.
 
 ## Dev tools
 
@@ -62,3 +99,6 @@ WebKit, 1440 x 900, Void, the parts page: `CUG-assets/kit/ChoiceCards-<Example>-
 - 2026-12-09: PR 1 written (kit): `ChoiceCards`, two glyphs, examples, tests, the form probe's `choicecards` section and eight negative controls, docs guidance, API report.
 - 2026-12-13: the owner's decision supersedes that plan: the catalog's files may name real products (`CATALOG_ALLOWANCE`, a scoped allowance in the guard, with a test that the words are still refused everywhere else), so the group and its kinds are named "Kubernetes", "Kubernetes bearer token", and so on; a declared category the page has no word for is still titled by its id read as words.
 - 2026-12-13: PR 1 rebased onto `91006acd6`, and again onto `230a6fe3f` (#1059, the brand marks, which added its own allowance to the same guard: both stay); CodeRabbit's three findings fixed: the ids of the groups and of the cards are in separate namespaces (a group named `0-title` named the first card), the text of a card that cannot be chosen is no clipping trigger (the pointer on it shows the reason), the card controls run in WebKit as well (`engines`); the kit's type check, as `main` has it now, flagged one unchecked index in the test, which is fixed.
+- 2026-12-13: PR 2 written (page): the words a plugin declares for its slots, issuers, settings and inputs, on every surface.
+- 2026-12-13: review of PR 2 (S1): a label of one long word of 64 characters ran out of the kit's aligned label track and the issued sheet scrolled sideways; fixed in the kit's `Field` label, with a stylesheet test, a probe section (`longwords`) and a control (`label-nowrap`).
+- 2026-12-13: CodeRabbit on PR 2 once its base was `main`: the controls of this change run in WebKit too (table above); the value of a choice and what a setting starts with are sent as the plugin declared them and not cleaned as text (two spaces stay two); a required setting with choices and no placeholder now shows as not chosen (it showed its first choice without having chosen it, and a single choice could not be chosen at all); a plugin that could not say what it declares is asked again (as the sheet that makes an issued credential opens, and by the next read) and is not counted as one that declares nothing; a plugin that runs again after it was stopped is asked again; the wait on what the plugins declare is one wait, with the way to stop it.

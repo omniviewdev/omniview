@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOUNDS, countOf, instantOf, keyOf, plain, stampOf } from './text';
+import { BOUNDS, countOf, exactly, instantOf, keyOf, plain, stampOf } from './text';
 
 // The one rule for text that is not the host's own: bounded and cleaned before it enters the store, drawn only as text.
 
@@ -23,6 +23,23 @@ describe('plain: a plugin\'s text as one line of plain text', () => {
     expect(cut.endsWith('…')).toBe(true);
     expect(plain(`${'a'.repeat(9)}😀😀`, 11)).not.toMatch(/[\ud800-\udbff]$/);
     expect([plain(undefined, 9), plain(null, 9), plain({}, 9), plain(['a'], 9)]).toEqual(['', '', '', '']);
+  });
+});
+
+describe('exactly: a value that is sent back to the plugin as the plugin wrote it', () => {
+  it('keeps a printable value as it was written, spaces included, where cleaning would change what the plugin is sent', () => {
+    expect(exactly('a  b', 40)).toBe('a  b');
+    expect(exactly(' lead and trail ', 40)).toBe(' lead and trail ');
+    expect(plain('a  b', 40)).toBe('a b');
+  });
+
+  it('cleans what cannot be kept as it is: control and format characters, a text over its bound, a text of white space, and what is not text', () => {
+    expect(exactly('kv\u001b[31m', 40)).toBe('kv');
+    expect(exactly('pay\u202Epal', 40)).toBe('paypal');
+    expect(exactly('line one\nline two', 40)).toBe('line one line two');
+    expect(exactly('x'.repeat(41), 40)).toBe(plain('x'.repeat(41), 40));
+    expect(exactly('x'.repeat(41), 40)).toHaveLength(40);
+    expect([exactly('   ', 40), exactly(undefined, 40), exactly(null, 40), exactly({}, 40)]).toEqual(['', '', '', '']);
   });
 });
 

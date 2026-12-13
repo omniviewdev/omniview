@@ -142,7 +142,21 @@ describe('rowsOfAll: the chain, from an issued credential to the credentials it 
   it('shows the credential an issued credential reads, by its label and state, though it is a credential of another plugin', () => {
     const rows = rowsOfAll([plugin([reading('deploy', 'active', { login: 'cr-login' })]), issuer([login])], names({}));
     const deploy = rows.find((row) => row.label === 'deploy');
-    expect(deploy?.inputs).toEqual([{ name: 'login', known: 'listed', key: JSON.stringify(['delta', 'cr-login']), label: 'vault login', face: { role: 'attention', word: 'Needs attention' }, rejected: true }]);
+    expect(deploy?.inputs).toEqual([{ name: 'login', title: 'login', known: 'listed', key: JSON.stringify(['delta', 'cr-login']), label: 'vault login', face: { role: 'attention', word: 'Needs attention' }, rejected: true }]);
+  });
+
+  it('says a slot, an input, an issuer and a type by the words their plugins declare', () => {
+    const words = {
+      typeTitle: (type: string) => (type === 'delta.login/v1' ? 'Vault login' : type),
+      slotTitle: (owner: string, slot: string) => `${owner} slot ${slot}`,
+      issuerTitle: (owner: string, issuerId: string) => `${owner} issuer ${issuerId}`,
+      inputTitle: (owner: string, issuerId: string, input: string) => `${owner} ${issuerId} input ${input}`,
+    };
+    const rows = rowsOfAll([plugin([reading('deploy', 'active', { login: 'cr-login' })]), issuer([login])], names({}), new Set(), words);
+    expect(rows.find((row) => row.label === 'deploy')?.inputs.map((input) => input.title)).toEqual([expect.stringMatching(/ input login$/)]);
+    expect(rows.find((row) => row.label === 'deploy')?.issuerTitle).toMatch(/^delta issuer /);
+    expect(rows.find((row) => row.label === 'vault login')?.typeWord).toBe('Vault login');
+    expect(rows.find((row) => row.label === 'vault login')?.readBy.map((reader) => reader.inputTitle)).toEqual([expect.stringMatching(/ input login$/)]);
   });
 
   it('shows the issued credentials that read a credential, in the order of their names, one for each input it fills', () => {
@@ -159,7 +173,7 @@ describe('rowsOfAll: the chain, from an issued credential to the credentials it 
       inputs: [{ name: 'login', known: 'missing', key: '', label: 'login', face: { word: 'Missing' }, rejected: false }], note: 'Input \u201clogin\u201d was deleted. Make a new issued credential.', failure: { label: 'Input deleted' },
     });
     const unread = rowsOfAll([plugin([reading('a', 'active', { login: 'cr-login' })]), issuer(undefined)], names({}));
-    expect(unread.find((row) => row.label === 'a')?.inputs).toEqual([{ name: 'login', known: 'unread', key: '', label: 'login', face: undefined, rejected: false }]);
+    expect(unread.find((row) => row.label === 'a')?.inputs).toEqual([{ name: 'login', title: 'login', known: 'unread', key: '', label: 'login', face: undefined, rejected: false }]);
     expect(rowsOfAll([plugin([reading('a', 'active', { login: 'cr-login' })])], names({})).find((row) => row.label === 'a')?.inputs[0]?.known).toBe('unread');
   });
 
