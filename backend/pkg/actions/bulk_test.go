@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -149,7 +150,7 @@ func (f bulkTestFixture) terminal(t *testing.T, parent sdkactivity.Record) sdkac
 
 func TestBulkBoundsAndAtomicAdmission(t *testing.T) {
 	for _, count := range []int{0, 1, 3, 50, 51} {
-		t.Run(fmt.Sprint(count), func(t *testing.T) {
+		t.Run(strconv.Itoa(count), func(t *testing.T) {
 			stream := count == 50
 			f := newBulkTestFixture(t, count, stream, nil)
 			confirmations := make(chan Confirmation, count+1)
@@ -421,7 +422,7 @@ type bulkTestResult struct {
 	err    error
 }
 
-func startBulkTest(f bulkTestFixture, ctx context.Context) <-chan bulkTestResult {
+func (f bulkTestFixture) start(ctx context.Context) <-chan bulkTestResult {
 	done := make(chan bulkTestResult, 1)
 	go func() {
 		parent, err := f.hub.RunBulk(ctx, pipelineGuardPlugin, f.input)
@@ -440,7 +441,7 @@ func TestBulkCallerCancellationRevokesPendingConsent(t *testing.T) {
 	})))
 	ctx, cancel := context.WithCancel(f.ctx)
 	defer cancel()
-	done := startBulkTest(f, ctx)
+	done := f.start(ctx)
 	receiveConsentTest(t, presented)
 	cancel()
 	result := receiveConsentTest(t, done)
@@ -463,7 +464,7 @@ func TestBulkCommittedRunOutlivesTransportCancellation(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(f.ctx)
 	defer cancel()
-	result := receiveConsentTest(t, startBulkTest(f, ctx))
+	result := receiveConsentTest(t, f.start(ctx))
 	require.NoError(t, result.err)
 	require.Empty(t, result.record.FinishedAt)
 	cancel()
@@ -484,7 +485,7 @@ func TestBulkConcurrentShutdownDrainsAggregate(t *testing.T) {
 		<-release
 		return resourcev2.Value{Kind: "null"}, nil
 	}
-	result := receiveConsentTest(t, startBulkTest(f, f.ctx))
+	result := receiveConsentTest(t, f.start(f.ctx))
 	require.NoError(t, result.err)
 	require.Equal(t, "deployment-0", receiveConsentTest(t, entered))
 	stopped := make(chan hostactivity.Snapshot, 2)
@@ -537,7 +538,7 @@ func TestBulkCancelsUnaryButAwaitsNativeReply(t *testing.T) {
 		close(stopAccepted)
 		return true, nil
 	}
-	result := receiveConsentTest(t, startBulkTest(f, f.ctx))
+	result := receiveConsentTest(t, f.start(f.ctx))
 	require.NoError(t, result.err)
 	call := receiveConsentTest(t, entered)
 	require.NotEmpty(t, call.operationID)
@@ -585,7 +586,7 @@ func TestBulkCancellationDuringChildValidationPersistsSkipped(t *testing.T) {
 				}
 				return original(ctx, route, typ)
 			}
-			result := receiveConsentTest(t, startBulkTest(f, f.ctx))
+			result := receiveConsentTest(t, f.start(f.ctx))
 			require.NoError(t, result.err)
 			receiveConsentTest(t, validating)
 			f.hub.StopConsent()
@@ -597,6 +598,83 @@ func TestBulkCancellationDuringChildValidationPersistsSkipped(t *testing.T) {
 			require.ElementsMatch(t, []string{"deployment-1", "deployment-2"}, f.skippedChildren(parent.ID))
 		})
 	}
+}
+
+func TestBulkUncooperativeRefreshCannotDelayShutdown(t *testing.T) {
+	for _, afterFirstDispatch := range []bool{false, true} {
+		t.Run(fmt.Sprintf("after-first-dispatch=%t", afterFirstDispatch), func(t *testing.T) {
+			f := newBulkTestFixture(t, 3, false, nil)
+			var blockRefresh atomic.Bool
+			f.hub.SetBroker(NewBroker(pipelineConsentPresenter(func(context.Context, Confirmation) (bool, error) {
+				blockRefresh.Store(!afterFirstDispatch)
+				return true, nil
+			})))
+			var sends atomic.Int32
+			f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+				sends.Add(1)
+				blockRefresh.Store(true)
+				return resourcev2.Value{Kind: "null"}, nil
+			}
+			refreshing, release := make(chan struct{}), make(chan struct{})
+			defer close(release)
+			original := f.catalog.p.list
+			f.catalog.p.list = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
+				if blockRefresh.Load() {
+					close(refreshing)
+					<-release // Deliberately ignores ctx until shutdown and the test have finished.
+				}
+				return original(ctx, route, typ)
+			}
+			done := f.start(f.ctx)
+			receiveConsentTest(t, refreshing)
+			stopped := make(chan struct{})
+			go func() {
+				stopBulkTestHub(f.hub)
+				close(stopped)
+			}()
+			receiveConsentTest(t, stopped)
+			result := receiveConsentTest(t, done)
+			if afterFirstDispatch {
+				require.NoError(t, result.err)
+				parent := f.terminal(t, result.record)
+				require.Equal(t, "failed", parent.Task.State)
+				require.EqualValues(t, 1, sends.Load())
+				require.ElementsMatch(t, []string{"deployment-1", "deployment-2"}, f.skippedChildren(parent.ID))
+			} else {
+				requirePipelineCode(t, result.err, "CANCELLED")
+				require.Equal(t, "cancelled", result.record.Task.State)
+				require.Zero(t, sends.Load())
+				require.ElementsMatch(t, []string{"deployment-0", "deployment-1", "deployment-2"}, f.skippedChildren(result.record.ID))
+			}
+		})
+	}
+}
+
+func TestBulkStopWithoutNegotiationCancelsUnaryContext(t *testing.T) {
+	f := newBulkTestFixture(t, 3, false, nil)
+	f.catalog.list[0].Cancellation = sdkaction.CancellationStop
+	for i := range f.input.Requests {
+		f.input.Requests[i].ExpectedDescriptor = new(f.catalog.list[0].Clone())
+	}
+	f.approve()
+	entered, stopped, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	defer close(release)
+	f.provider.unary = func(ctx context.Context, _ resourcev2.ActionRequest) (resourcev2.Value, error) {
+		close(entered)
+		<-ctx.Done()
+		close(stopped)
+		<-release
+		return resourcev2.Value{Kind: "null"}, nil
+	}
+	result := receiveConsentTest(t, f.start(f.ctx))
+	require.NoError(t, result.err)
+	receiveConsentTest(t, entered)
+	f.hub.StopConsent()
+	receiveConsentTest(t, stopped)
+	parent := f.terminal(t, result.record)
+	require.Equal(t, "unknown", parent.Task.State)
+	require.Contains(t, parent.Presentation.Message, "1 unknown")
+	require.ElementsMatch(t, []string{"deployment-1", "deployment-2"}, f.skippedChildren(parent.ID))
 }
 
 func TestBulkStreamAwaitsTerminalAcrossChildren(t *testing.T) {
@@ -621,7 +699,7 @@ func TestBulkStreamAwaitsTerminalAcrossChildren(t *testing.T) {
 		}
 		return nil
 	}
-	result := receiveConsentTest(t, startBulkTest(f, f.ctx))
+	result := receiveConsentTest(t, f.start(f.ctx))
 	require.NoError(t, result.err)
 	require.Empty(t, result.record.FinishedAt)
 	receiveConsentTest(t, firstReady)
@@ -644,7 +722,7 @@ func TestBulkCancelsReadyStreamButAwaitsNativeTerminal(t *testing.T) {
 		out <- actionStreamEvent{Type: sdkaction.EventCancelled, Data: nil, Error: nil, Activity: nil}
 		return nil
 	}
-	result := receiveConsentTest(t, startBulkTest(f, f.ctx))
+	result := receiveConsentTest(t, f.start(f.ctx))
 	require.NoError(t, result.err)
 	f.awaitState(t, func(record hostactivity.Record) bool {
 		return record.ParentID == result.record.ID && record.Task.State == "running"
@@ -662,7 +740,7 @@ func TestTrackedActionCannotInjectBatchParent(t *testing.T) {
 	_, err := f.hub.StartResourceAction(f.ctx, sdkactivity.StartResourceActionRequest{
 		PluginID: pipelineGuardPlugin, Request: f.input.Requests[0],
 		Presentation: sdkactivity.Presentation{Title: "Restart", Message: "", Details: "", Progress: nil, Metrics: nil, Actions: nil},
-		ParentID: "caller-supplied-parent",
+		ParentID:     "caller-supplied-parent",
 	})
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err))
 	require.Empty(t, f.activity.Snapshot().Records)
