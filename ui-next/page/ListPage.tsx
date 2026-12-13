@@ -28,6 +28,8 @@ type ListMenus<TRow> = {
   readonly extendRowMenu?: ((row: TRow, own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource) | undefined;
   /** What the host adds to the header's overflow menu, as `PageHeader` takes it. */
   readonly extendMenu?: PageHeaderProps['extendMenu'];
+  /** Host-only: changing the revision dismisses an open header menu even if the list scope is unchanged. */
+  readonly menuRevision?: PageHeaderProps['menuRevision'];
   /**
    * What the page offered on its rows the last time it was ready (the selection actions): while the rows load or are read again the table keeps the selection column it will have, so no header or cell moves when they arrive.
    * The host gives it only while the rows load or are being read again, and only from what the page offered; a page that offered none draws no column.
@@ -597,7 +599,7 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, stale, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData, onRowActivate, onRowFocus, selectionHint,
+  state, commands, operation, stale, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, selectionHint,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const menuScope = actionRows === undefined ? undefined : scope;
@@ -620,7 +622,7 @@ function ListCollection<TRow>({
     ...selectionRows, scope: selectionScope, text: selectionScope.text, filter: selectionScope.filter,
     enabled, ready, settled: ready && settled, getRowKey, getRowIdentity, capture,
   }, [selectionRows, selectionScope, enabled, ready, settled, getRowKey, getRowIdentity, capture]);
-  const selected = useListSelection(live);
+  const selected = useListSelection(live, verifyFilter);
 
   const authority = useRef<SelectionAuthority | undefined>(undefined);
   useLayoutEffect(() => {
@@ -770,10 +772,11 @@ function ListCollection<TRow>({
     };
   }, menuScope);
 
+  const headerMenuRevision = menuRevision === undefined ? menuScope : JSON.stringify([menuScope, menuRevision]);
   return (
     <DataView<TRow>
       label={definition.title}
-      header={<PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={actionRows === undefined ? undefined : extendMenu} menuRevision={menuScope} operation={operation} stale={stale} />}
+      header={<PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={actionRows === undefined ? undefined : extendMenu} menuRevision={headerMenuRevision} operation={operation} stale={stale} />}
       quickFilters={quickFilters}
       toolbar={toolbarContent}
       toolbarLayout={compact ? 'compact' : undefined}

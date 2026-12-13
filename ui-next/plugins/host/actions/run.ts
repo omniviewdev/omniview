@@ -1,18 +1,39 @@
 import {
   AttachStreamAction, CancelStreamAction, ListenStreamAction, StreamAction,
-  callHostAction, startResourceAction, valueToJSONText, withHostActionConnectionReady,
-  type ActionSnapshot, type HostActionRequest,
+  assertHostActionRequestBudget, callHostAction, retryAction, runBulkAction, startResourceAction,
+  valueToJSONText, withHostActionConnectionReady,
+  type ActionSnapshot, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
 } from '@omniviewdev/runtime';
-import { parseAppError, type Value } from '@omniviewdev/runtime/ui/v2';
+import { parseAppError, type ResourceReference, type Value } from '@omniviewdev/runtime/ui/v2';
+import { resourceDeleteAddressKey } from '../../../../packages/omniviewdev-runtime/src/resource/v2/delete';
 import { emptyParameters, needsParameters } from './parameters';
 import type { ActionStore } from './store';
-import type { ActionItemV1 } from './types';
+import { BUILTIN_DELETE_ACTION, type ActionItemV1, type ActionTargetV1 } from './types';
 
-type RunOptions = { readonly current?: () => boolean; readonly input?: Value };
+type Watch = (changed: () => void) => () => void;
+type LiveOptions = {
+  readonly current?: () => boolean;
+  readonly watch?: Watch;
+  readonly signal?: AbortSignal;
+};
+type BulkOptions = LiveOptions & { readonly input?: Value };
+type RunOptions = BulkOptions & {
+  readonly authorize?: () => Promise<boolean>;
+  readonly retryOf?: string;
+};
+type DeleteOptions = {
+  readonly request: DeleteBatchRequest;
+  readonly current: () => boolean;
+  readonly watch?: Watch;
+  readonly execute: (request: DeleteBatchRequest & {
+    readonly pluginID: string; readonly current: () => boolean; readonly watch: Watch;
+  }) => Promise<DeleteBatchResult>;
+};
+type ValidateInput = (input: Value) => void;
 
 type DialogBase = { readonly id: number };
 type ActionDialog = DialogBase & (
-  | { readonly kind: 'parameters'; readonly item: ActionItemV1; readonly submit: (input: Value) => void; readonly dismiss: () => void }
+  | { readonly kind: 'parameters'; readonly item: ActionItemV1; readonly validateInput: ValidateInput; readonly submit: (input: Value) => void; readonly dismiss: () => void }
   | { readonly kind: 'running'; readonly label: string; readonly dismiss: (() => void) | undefined }
   | { readonly kind: 'result'; readonly label: string; readonly message: string; readonly text: string | undefined; readonly dismiss: () => void }
   | { readonly kind: 'failure'; readonly message: string; readonly dismiss: () => void }
@@ -20,6 +41,8 @@ type ActionDialog = DialogBase & (
 
 export type ActionRunner = {
   readonly runAction: (item: ActionItemV1, options?: RunOptions) => Promise<void>;
+  readonly runBulk: (items: readonly ActionItemV1[], options?: BulkOptions) => Promise<void>;
+  readonly runDelete: (item: ActionItemV1, options: DeleteOptions) => Promise<DeleteBatchResult>;
   readonly subscribe: (listener: () => void) => () => void;
   readonly getSnapshot: () => ActionDialog | null;
   readonly dispose: () => void;
@@ -29,6 +52,8 @@ const stale = 'This action is no longer available for the current target.';
 const failed = 'The action could not be completed.';
 const unknown = 'The action outcome is unknown.';
 const cancelled = 'The action was cancelled.';
+const invalidBatch = 'This set of targets cannot run the action together.';
+const maxBulkTargets = 50;
 const resultLimit = 8192;
 
 class RunIssue extends Error {
@@ -59,6 +84,52 @@ function requestFor(item: ActionItemV1, input: Value): HostActionRequest {
   if (target.reference !== undefined) return { ...base, reference: target.reference };
   if (target.typeTarget !== undefined) return { ...base, typeTarget: target.typeTarget };
   return base;
+}
+
+function singleEnvelope(
+  item: ActionItemV1, input: Value, tracked: boolean, retryOf: string | undefined,
+): Exclude<HostActionBudgetRequest, { lane: 'bulk' }> {
+  const request = requestFor(item, input);
+  if (retryOf !== undefined) return { lane: 'retry', request: { request, retryOf } };
+  if (tracked) {
+    return { lane: 'tracked', request: { pluginID: item.ref.target.pluginID, request, presentation: { title: item.descriptor.label } } };
+  }
+  return { lane: item.descriptor.streaming ? 'stream' : 'unary', request };
+}
+
+type InstanceItem = ActionItemV1 & {
+  readonly ref: { readonly target: ActionTargetV1 & { readonly reference: ResourceReference } };
+};
+
+function assertBulk(items: readonly ActionItemV1[]): asserts items is readonly [InstanceItem, ...InstanceItem[]] {
+  const first = items[0];
+  const anchor = first?.ref.target.reference?.address;
+  const descriptor = first?.descriptor;
+  if (anchor === undefined || descriptor?.scope !== 'instance' || descriptor?.bulk !== true ||
+      (descriptor.effect !== 'write' && descriptor.effect !== 'destructive') || descriptor.id === BUILTIN_DELETE_ACTION) {
+    throw new RunIssue(invalidBatch);
+  }
+  const keys = new Set<string>();
+  for (const item of items) {
+    const target = item.ref.target;
+    const address = target.reference?.address;
+    if (address === undefined || item.descriptor !== descriptor || item.ref.action !== descriptor.id ||
+        target.pluginID !== first.ref.target.pluginID || target.route.connection !== first.ref.target.route.connection ||
+        address.provider !== anchor.provider || address.authority !== anchor.authority || address.type !== anchor.type) {
+      throw new RunIssue(invalidBatch);
+    }
+    const key = resourceDeleteAddressKey(address);
+    if (keys.has(key)) throw new RunIssue(invalidBatch);
+    keys.add(key);
+  }
+}
+
+function requireKnownAdmission(state: string | undefined): void {
+  switch (state) {
+    case 'unknown': throw new RunIssue(unknown);
+    case 'cancelled': throw new RunIssue(cancelled);
+    case 'failed': case 'denied': throw new RunIssue(failed);
+  }
 }
 
 type NativeCall = { cancel: () => unknown };
@@ -123,18 +194,19 @@ async function terminalSnapshot(handle: string, signal: AbortSignal): Promise<Va
 }
 
 async function streamRead(
-  pluginID: string, request: HostActionRequest, signal: AbortSignal, check: () => void,
+  pluginID: string, request: HostActionRequest, signal: AbortSignal, dispatch: () => void,
+  beforeDispatch: (() => Promise<void>) | undefined,
 ): Promise<Value | undefined> {
   let handle: string | undefined;
   try {
     const opened = await untilAbort(withHostActionConnectionReady(pluginID, request.route, async () => {
-      check();
+      dispatch();
       const result = await nativeUntilSettled(StreamAction(pluginID, request), signal);
       if (signal.aborted) releaseStream(result);
       else handle = result;
       return result;
-    }), signal);
-    check();
+    }, beforeDispatch), signal);
+    signal.throwIfAborted();
     return await terminalSnapshot(opened, signal);
   } finally {
     if (handle !== undefined) releaseStream(handle);
@@ -154,8 +226,15 @@ function displayResult(item: ActionItemV1, value: Value | undefined): { message:
 
 type Active = {
   readonly abort: AbortController;
+  readonly changed: () => void;
+};
+type Intent = {
+  readonly id: number;
+  readonly signal: AbortSignal;
   readonly current: () => boolean;
-  watch: boolean;
+  readonly check: () => void;
+  readonly sent: () => void;
+  readonly cancel: () => void;
 };
 
 /** One runner per window. The store supplies catalog-issued items with body-free targets. */
@@ -174,79 +253,185 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     for (const listener of listeners) listener();
   };
   const stopWatchingStore = store.subscribe(() => {
-    if (active?.watch && !active.current()) active.abort.abort(new RunIssue(stale));
+    active?.changed();
     if (resultCurrent !== undefined && !resultCurrent()) show(null);
   });
 
   const dismiss = (id: number) => {
     if (dialog?.id === id && (dialog.kind === 'result' || dialog.kind === 'failure')) show(null);
   };
-  const ask = (id: number, item: ActionItemV1, signal: AbortSignal, cancel: () => void): Promise<Value> => {
-    const response = new Promise<Value>(resolve => {
+  const ask = ({ id, signal, cancel }: Intent, item: ActionItemV1, validateInput: ValidateInput): Promise<Value> => {
+    return new Promise<Value>((resolve, reject) => {
+      const abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
       show({
-        id, kind: 'parameters', item, dismiss: cancel,
-        submit: value => { if (dialog?.id === id && dialog.kind === 'parameters') resolve(value); },
+        id, kind: 'parameters', item, validateInput, dismiss: cancel,
+        submit: value => {
+          if (dialog?.id !== id || dialog.kind !== 'parameters') return;
+          signal.removeEventListener('abort', abort);
+          resolve(value);
+        },
       });
     });
-    return untilAbort(response, signal);
   };
 
-  async function runAction(item: ActionItemV1, options?: RunOptions): Promise<void> {
+  async function invoke<T>(
+    available: () => boolean, options: LiveOptions | undefined, work: (intent: Intent) => Promise<T>, showErrors = true,
+  ): Promise<T> {
     if (disposed) throw new RunIssue(cancelled, false);
-    // A second press cannot replace a draft or an in-flight invocation. The active dialog remains visible.
-    if (active !== undefined) throw new RunIssue('Another action is already running in this window.', false);
     const id = ++nextID;
+    // A second press cannot replace a draft or in-flight invocation.
+    if (active !== undefined) {
+      const message = 'Another action is already running in this window.';
+      if (showErrors && dialog === null) show({ id, kind: 'failure', message, dismiss: () => dismiss(id) });
+      throw new RunIssue(message, false);
+    }
     const abort = new AbortController();
     const { signal } = abort;
-    const current = () => store.current(item) && (options?.current?.() ?? true);
+    const isLive = options?.current;
+    const current = () => available() && (isLive?.() ?? true);
     const check = () => {
       signal.throwIfAborted();
-      if (!current() || item.disabledReason !== undefined) throw new RunIssue(stale);
+      if (!current()) throw new RunIssue(stale);
     };
+    const demand = options?.signal;
+    const retire = () => abort.abort(new RunIssue(cancelled, false));
+    // The extension's demand cannot stop an action already dispatched via native admission.
+    const sent = () => demand?.removeEventListener('abort', retire);
     const cancel = () => {
-      if (dialog?.id === id && (dialog.kind === 'parameters' || dialog.kind === 'running')) {
-        abort.abort(new RunIssue(cancelled, false));
-      }
+      if (dialog?.id === id && (dialog.kind === 'parameters' || dialog.kind === 'running')) retire();
     };
-    const flight: Active = { abort, current, watch: true };
-    active = flight;
+    const changed = () => {
+      if (!signal.aborted && !current()) abort.abort(new RunIssue(stale));
+    };
+    // Delete observes its own cancellable receipt; do not race away acknowledged outcomes.
+    active = { abort, changed: showErrors ? changed : () => undefined };
+    let unwatch: (() => void) | undefined;
     try {
+      if (demand?.aborted) retire();
+      else demand?.addEventListener('abort', retire, { once: true });
+      if (showErrors) unwatch = options?.watch?.(changed);
       check();
-      const { descriptor, ref: { target: { pluginID } } } = item;
-      const input = options?.input ?? (needsParameters(descriptor) ? await ask(id, item, signal, cancel) : emptyParameters(descriptor));
-      check();
-      const request = requestFor(item, input);
-      const tracked = descriptor.effect === 'write' || descriptor.effect === 'destructive';
-      flight.watch = !tracked;
-      show({ id, kind: 'running', label: descriptor.label, dismiss: tracked ? undefined : cancel });
-      if (tracked) {
-        await untilAbort(withHostActionConnectionReady(pluginID, request.route, async () => {
-          check();
-          await nativeUntilSettled(startResourceAction({ pluginID, request, presentation: { title: descriptor.label } }), signal);
-        }), signal);
-        // Admission is not completion. The operation's host-owned activity reports its outcome.
-        signal.throwIfAborted();
-        show(null);
-        return;
-      }
-      check();
-      const value = descriptor.streaming
-        ? await streamRead(pluginID, request, signal, check)
-        : await callHostAction({ pluginID, request, signal, current });
-      check();
-      resultCurrent = current;
-      show({ id, kind: 'result', label: descriptor.label, ...displayResult(item, value), dismiss: () => dismiss(id) });
+      return await work({ id, signal, current, check, sent, cancel });
     } catch (error) {
+      if (!showErrors) throw error;
       const issue = publicIssue(signal.aborted ? signal.reason : error);
       if (!disposed) show(issue.show ? { id, kind: 'failure', message: issue.message, dismiss: () => dismiss(id) } : null);
       throw issue;
     } finally {
+      demand?.removeEventListener('abort', retire);
+      unwatch?.();
       active = undefined;
     }
   }
 
+  function runAction(item: ActionItemV1, options?: RunOptions): Promise<void> {
+    return invoke(() => item.disabledReason === undefined && store.current(item), options, async intent => {
+      const { descriptor, ref: { action, target: { pluginID } } } = item;
+      const { id, signal, check, current, sent, cancel } = intent;
+      const { authorize, retryOf } = options ?? {};
+      const tracked = descriptor.effect === 'write' || descriptor.effect === 'destructive';
+      if (action === BUILTIN_DELETE_ACTION || (retryOf !== undefined && (!tracked || retryOf === ''))) throw new RunIssue(stale);
+      const supplied = retryOf === undefined ? options?.input : undefined;
+      const input = supplied ?? (needsParameters(descriptor)
+        ? await ask(intent, item, value => assertHostActionRequestBudget(pluginID, singleEnvelope(item, value, tracked, retryOf)))
+        : emptyParameters(descriptor));
+      check();
+      const envelope = singleEnvelope(item, input, tracked, retryOf);
+      show({ id, kind: 'running', label: descriptor.label, dismiss: tracked ? undefined : cancel });
+      const beforeDispatch = authorize === undefined ? undefined : async () => {
+        check();
+        if (!await authorize()) throw new RunIssue(stale);
+      };
+      if (envelope.lane === 'tracked' || envelope.lane === 'retry') {
+        const record = await untilAbort(withHostActionConnectionReady(pluginID, envelope.request.request.route, () => {
+          check();
+          sent();
+          const call = envelope.lane === 'tracked'
+            ? startResourceAction(envelope.request)
+            : retryAction(pluginID, envelope.request);
+          return nativeUntilSettled(call, signal);
+        }, beforeDispatch), signal);
+        // Admission is not completion. The operation's host-owned activity reports its outcome.
+        signal.throwIfAborted();
+        requireKnownAdmission(record.task?.state);
+        show(null);
+        return;
+      }
+      check();
+      const value = envelope.lane === 'stream'
+        ? await streamRead(pluginID, envelope.request, signal, () => { check(); sent(); }, beforeDispatch)
+        : await callHostAction({ pluginID, request: envelope.request, signal, authorize, current: () => {
+          if (!current()) return false;
+          sent();
+          return true;
+        } });
+      check();
+      resultCurrent = current;
+      show({ id, kind: 'result', label: descriptor.label, ...displayResult(item, value), dismiss: () => dismiss(id) });
+    });
+  }
+
+  function runBulk(items: readonly ActionItemV1[], options?: BulkOptions): Promise<void> {
+    // The caller's selection may change while the common form is open. Never dispatch that new set.
+    const selected = items.length <= maxBulkTargets ? [...items] : [];
+    return invoke(() => selected.every(item => item.disabledReason === undefined && store.current(item)), options, async intent => {
+      assertBulk(selected);
+      const first = selected[0];
+      const { pluginID, route } = first.ref.target;
+      const { descriptor } = first;
+      const { id, signal, check, sent } = intent;
+      const request = (input: Value) => ({
+        requests: selected.map(({ ref }) => ({
+          route, reference: ref.target.reference, action: ref.action, expectedDescriptor: descriptor, input,
+        })),
+      });
+      const input = options?.input ?? (needsParameters(descriptor)
+        ? await ask(intent, first, value => assertHostActionRequestBudget(pluginID, { lane: 'bulk', request: request(value) }))
+        : emptyParameters(descriptor));
+      check();
+      show({ id, kind: 'running', label: descriptor.label, dismiss: undefined });
+      const record = await untilAbort(withHostActionConnectionReady(pluginID, route, () => {
+        check();
+        sent();
+        return nativeUntilSettled(runBulkAction(pluginID, request(input)), signal);
+      }), signal);
+      signal.throwIfAborted();
+      requireKnownAdmission(record.task?.state);
+      show(null);
+    });
+  }
+
+  function runDelete(item: ActionItemV1, { request, current: origin, watch, execute }: DeleteOptions): Promise<DeleteBatchResult> {
+    return invoke(() => item.disabledReason === undefined && store.current(item), { current: origin }, ({ current, signal }) => {
+      const { action, target: { pluginID, route, reference } } = item.ref;
+      if (action !== BUILTIN_DELETE_ACTION || reference === undefined || route.connection !== request.route.connection) {
+        throw new RunIssue(stale);
+      }
+      const anchor = resourceDeleteAddressKey(reference.address);
+      if (!request.targets.some(({ reference: exact }) => exact.incarnation === reference.incarnation &&
+           resourceDeleteAddressKey(exact.address) === anchor)) throw new RunIssue(stale);
+      show(null);
+      return execute({
+        pluginID, route, targets: request.targets, current: () => !signal.aborted && current(),
+        watch: changed => {
+          const unstore = store.subscribe(changed);
+          const unwatch = watch?.(changed);
+          signal.addEventListener('abort', changed, { once: true });
+          return () => {
+            unstore();
+            unwatch?.();
+            signal.removeEventListener('abort', changed);
+          };
+        },
+      });
+    }, false);
+  }
+
   return {
     runAction,
+    runBulk,
+    runDelete,
     subscribe: listener => {
       if (!disposed) listeners.add(listener);
       return () => { listeners.delete(listener); };

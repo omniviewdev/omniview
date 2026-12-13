@@ -9,7 +9,15 @@ export function ActionDialogs({ runner }: { readonly runner: ActionRunner }) {
   const messageId = useId();
   if (dialog === null) return null;
   if (dialog.kind === 'parameters') {
-    return <ActionParameters key={dialog.id} item={dialog.item} onSubmit={dialog.submit} onCancel={dialog.dismiss} />;
+    return (
+      <ActionParameters
+        key={dialog.id}
+        item={dialog.item}
+        validateInput={dialog.validateInput}
+        onSubmit={dialog.submit}
+        onCancel={dialog.dismiss}
+      />
+    );
   }
   if (dialog.kind === 'running') {
     const { dismiss } = dialog;

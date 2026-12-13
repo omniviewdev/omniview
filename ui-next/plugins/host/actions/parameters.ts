@@ -83,7 +83,7 @@ export type ParameterIssue = Issue & { readonly path: ParameterPath };
 type Reader = (path: ParameterPath, issue: Issue) => undefined;
 
 const INTEGER = /^-?(0|[1-9][0-9]*)$/;
-const DECIMAL = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$/;
+const DECIMAL = /^-?(0|[1-9][0-9]*)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))?$/;
 const SURROGATE = /\p{Surrogate}/u;
 const MIN_INT64 = -(1n << 63n);
 const MAX_INT64 = (1n << 63n) - 1n;
@@ -120,6 +120,21 @@ function compare([num, den]: Rational, bound: string): bigint {
   return num * otherDen - otherNum * den;
 }
 
+// Locate the last nonzero decimal digit. Compare its place to the exponent before IEEE rounding.
+function integralDecimal(match: RegExpExecArray): boolean {
+  const whole = match[1];
+  const fraction = match[2] ?? '';
+  const exponent = Number(match[3] ?? 0);
+  if (exponent >= fraction.length) return true;
+  for (let index = fraction.length - 1; index >= 0; index--) {
+    if (fraction[index] !== '0') return exponent >= index + 1;
+  }
+  for (let index = whole.length - 1; index >= 0; index--) {
+    if (whole[index] !== '0') return exponent >= index + 1 - whole.length;
+  }
+  return true;
+}
+
 function readNumber(draft: Extract<TypedDraft, { kind: 'numeric' }>, path: ParameterPath, issue: Reader): Value | undefined {
   const { type, minimum, maximum } = draft.schema;
   const text = draft.text.trim();
@@ -133,10 +148,11 @@ function readNumber(draft: Extract<TypedDraft, { kind: 'numeric' }>, path: Param
     if (numeric < MIN_INT64 || numeric > MAX_UINT64) return issue(path, { code: 'integer-range' });
     value = { kind: numeric > MAX_INT64 ? 'uint64' : 'int64', value: numeric.toString() };
   } else {
-    if (!DECIMAL.test(text)) return issue(path, { code: type === 'integer' ? 'integer' : 'number' });
+    const decimal = DECIMAL.exec(text);
+    if (decimal === null) return issue(path, { code: type === 'integer' ? 'integer' : 'number' });
+    if (type === 'integer' && !integralDecimal(decimal)) return issue(path, { code: 'integer' });
     numeric = Number(text);
     if (!Number.isFinite(numeric)) return issue(path, { code: 'finite' });
-    if (type === 'integer' && !Number.isInteger(numeric)) return issue(path, { code: 'integer' });
     value = { kind: 'double', value: numeric };
   }
   if (minimum !== undefined || maximum !== undefined) {

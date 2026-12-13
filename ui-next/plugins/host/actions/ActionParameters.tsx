@@ -9,6 +9,7 @@ import type { ActionItemV1 } from './types';
 import styles from './ActionParameters.module.css';
 
 type IssueMap = ReadonlyMap<string, ParameterIssue>;
+type SubmissionProblem = { readonly kind: 'fields'; readonly issues: IssueMap } | { readonly kind: 'envelope' };
 type EditorContext = { readonly issues: IssueMap | undefined; readonly submit: () => void };
 type EditorProps<Draft> = {
   readonly draft: Draft;
@@ -192,7 +193,7 @@ function TypedEditor({ draft, onChange, path, label, required, description, cont
       ? <TextArea rows={2} value={draft.text ?? ''} onValueChange={(text) => onChange({ ...draft, text })} onCommit={context.submit} />
       : <Select
           value={draft.text === undefined ? '' : String(choices.indexOf(draft.text))}
-          options={choices.map((text, index) => ({ label: text === '' ? '(empty string)' : text, value: String(index) }))}
+          options={choices.map((text, index) => ({ label: JSON.stringify(text), value: String(index) }))}
           placeholder="Choose a value"
           onValueChange={(next) => onChange({ ...draft, text: choices[Number(next)] })}
         />;
@@ -204,15 +205,18 @@ function ParameterEditor(props: EditorProps<ParameterDraft>) {
   return props.draft.kind === 'choice' ? <ChoiceEditor {...props} draft={props.draft} /> : <TypedEditor {...props} draft={props.draft} />;
 }
 
-export function ActionParameters({ item, onSubmit, onCancel }: {
+export function ActionParameters({ item, validateInput, onSubmit, onCancel }: {
   readonly item: ActionItemV1;
+  /** Preflight the exact dispatch envelope without closing or dispatching. */
+  readonly validateInput?: ((input: Value) => void) | undefined;
   readonly onSubmit: (input: Value) => void;
   readonly onCancel: () => void;
 }) {
   const { descriptor } = item;
   const schema = descriptor.paramsSchema;
   const [draft, setDraft] = useState(() => schema === undefined ? undefined : objectDraft(schema));
-  const [issues, setIssues] = useState<IssueMap>();
+  const [problem, setProblem] = useState<SubmissionProblem>();
+  const issues = problem?.kind === 'fields' ? problem.issues : undefined;
   const root = useRef<HTMLDivElement>(null);
   const descriptionId = useId();
 
@@ -222,12 +226,22 @@ export function ActionParameters({ item, onSubmit, onCancel }: {
 
   const submit = () => {
     const result = draft === undefined ? { input: emptyParameters(descriptor) } : readParameters(draft);
-    if ('issues' in result) setIssues(new Map(result.issues.map((issue) => [JSON.stringify(issue.path), issue])));
-    else onSubmit(result.input);
+    if ('issues' in result) {
+      setProblem({ kind: 'fields', issues: new Map(result.issues.map((issue) => [JSON.stringify(issue.path), issue])) });
+      return;
+    }
+    try {
+      validateInput?.(result.input);
+    } catch (error) {
+      if (!(error instanceof RangeError || error instanceof TypeError)) throw error;
+      setProblem({ kind: 'envelope' });
+      return;
+    }
+    onSubmit(result.input);
   };
   const change = (next: ObjectDraft) => {
     setDraft(next);
-    setIssues(undefined);
+    setProblem(undefined);
   };
 
   return (
@@ -242,7 +256,13 @@ export function ActionParameters({ item, onSubmit, onCancel }: {
       <div ref={root} className={styles.body}>
         <Stack gap={12} align="stretch">
           {schema?.description ? <div id={descriptionId}><Text as="p">{schema.description}</Text></div> : null}
-          {issues !== undefined && <Notice tone="error" live="alert">Correct the highlighted parameters before continuing.</Notice>}
+          {problem !== undefined && (
+            <Notice tone="error" live="alert">
+              {problem.kind === 'fields'
+                ? 'Correct the highlighted parameters before continuing.'
+                : 'The parameters exceed an action request limit or cannot be encoded. Shorten or simplify them.'}
+            </Notice>
+          )}
           {draft === undefined || (!draft.open && draft.fields.length === 0)
             ? <Text as="p" tone="muted">This action has no parameters.</Text>
             : <ObjectFields draft={draft} onChange={change} path={[]} context={{ issues, submit }} />}
