@@ -1188,7 +1188,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const ownerKey = useMemo(() => page.kind === 'filter-list' ? JSON.stringify([entry.id, pageId]) : undefined, [entry.id, pageId, page.kind]);
   const withMenus: NonNullable<ListPageProps<TRow>['withMenus']> = (rows, draw, scope, visibleRows, verifyFilter) => (
     <>
-      {actionPage.bind === undefined ? null : <ListActionPublication bind={actionPage.bind} rows={visibleRows} scope={scope} verifyFilter={verifyFilter} />}
+      {actionPage.bind === undefined ? null : <ListActionPublication bind={actionPage.bind} clear={actionPage.clear} rows={visibleRows} scope={scope} verifyFilter={verifyFilter} />}
       {deletion === undefined || rows === undefined || (scope === undefined && state.kind !== 'ready') ? null : (
         <ListDeleteBinding rows={visibleRows} chosen={chosen} scope={scope}
           bind={bindDelete} clear={clearDelete} verifyFilter={verifyFilter} />
@@ -1682,6 +1682,7 @@ type HostPageProps = {
   /** What the person chose in each connection (SC1), told to the pages of a connection. Absent: the window keeps no choice. */
   readonly selection: ScopeSelectionStore | undefined;
   readonly deletes: ResourceDeletes;
+  readonly actions: WindowActionHost;
   /** Whoever holds `key` is about to open `route` (`createWarmup`): the pointer resting on a link of a page says so, and what the link opens is read ahead. */
   readonly intent: Warmup['intent'];
 };
@@ -2140,6 +2141,20 @@ function useSidebarMenuNavigation(
 function WindowActionDialogs({ actions }: { readonly actions: ActionHost }) {
   const runner = useSyncExternalStore(actions.subscribe, () => actions.runner);
   return <ActionDialogs runner={runner} />;
+}
+
+function WindowProviders({ actions, navigation, children }: {
+  readonly actions: ActionHost;
+  readonly navigation: ExtensionMenuNavigation;
+  readonly children: ReactNode;
+}) {
+  return (
+    <ActionHostContext value={actions}>
+      <ExtensionMenuNavigationContext.Provider value={navigation}>
+        {children}
+      </ExtensionMenuNavigationContext.Provider>
+    </ActionHostContext>
+  );
 }
 
 export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, panel: given, session, savedNotices, terminals: terminalOptions, connections: connectionsApi, resourceSearch, activity, networker, userActivation, ports: portsOptions, windows, scopes, statusItems, history, rail: arrangement, devtools }: PluginHostProps) {
@@ -2696,8 +2711,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
 
   const sidebar = shown?.phase === 'ready' ? shown.contribution.sidebar : undefined;
   return (
-    <ActionHostContext value={host.actions}>
-    <ExtensionMenuNavigationContext.Provider value={menuNavigation}>
+    <WindowProviders actions={host.actions} navigation={menuNavigation}>
       {verifiedTree && shown?.phase === 'ready' && railRoute !== undefined && sidebar?.useNodes !== undefined ? (
         <ContributionBoundary key={shown.id} name={`${shown.id} sidebar`} fallback={() => <NoNodes plugin={shown.id} nodes={sidebarNodes} />}>
           <NodesSource plugin={shown.id} route={railRoute} useNodes={sidebar.useNodes} nodes={sidebarNodes} open={host.sidebarOpen} panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} />
@@ -2769,7 +2783,6 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       <ResourceDeleteQuestion deletes={host.deletes} />
       <WindowActionDialogs actions={host.actions} />
       <SlotOverlay slots={host.slots} authority={authority} name={(plugin) => contributorName(entries, authority, plugin)} />
-    </ExtensionMenuNavigationContext.Provider>
-    </ActionHostContext>
+    </WindowProviders>
   );
 }

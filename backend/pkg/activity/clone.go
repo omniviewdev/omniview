@@ -34,15 +34,38 @@ func cloneSource(source sdk.Source) sdk.Source {
 	return source
 }
 
-func viewRecord(record sdk.Record, stored *storedActor) Record {
-	var actor *Actor
-	if stored != nil {
-		actor = &Actor{Kind: stored.Kind, SessionLabel: ""}
-		if stored.Kind == actorAgent {
-			actor.SessionLabel = stored.SessionID[:8]
+func cloneTypeTarget(target *resourcev2.TypeActionTarget) *resourcev2.TypeActionTarget {
+	if target == nil {
+		return nil
+	}
+	out := *target
+	out.Scope = slices.Clone(target.Scope)
+	for i, constraint := range out.Scope {
+		if constraint.Values != nil {
+			out.Scope[i].Values = new(slices.Clone(*constraint.Values))
 		}
 	}
-	return Record{Record: cloneRecord(record), Actor: actor}
+	return &out
+}
+
+func viewRecord(stored storedRecord) Record {
+	out := Record{
+		Record: cloneRecord(stored.Record), Actor: nil, RetryRootID: "", Attempt: 0, RetryEligible: false,
+		TypeTarget: nil, BatchSize: 0, BatchChild: false,
+	}
+	if actor := stored.Actor; actor != nil {
+		out.Actor = &Actor{Kind: actor.Kind, SessionLabel: ""}
+		if actor.Kind == actorAgent {
+			out.Actor.SessionLabel = actor.SessionID[:8]
+		}
+	}
+	if meta := stored.NativeAction; meta != nil {
+		out.RetryRootID, out.Attempt = meta.RetryRootID, meta.Attempt
+		out.RetryEligible = retryEligible(stored)
+		out.TypeTarget = cloneTypeTarget(meta.TypeTarget)
+		out.BatchSize, out.BatchChild = meta.BatchSize, meta.BatchChild
+	}
+	return out
 }
 
 func viewChange(revision uint64, records []*storedRecord, removed []string) Change {
@@ -50,7 +73,7 @@ func viewChange(revision uint64, records []*storedRecord, removed []string) Chan
 	if len(records) != 0 {
 		out.Records = make([]Record, len(records))
 		for i, stored := range records {
-			out.Records[i] = viewRecord(stored.Record, stored.Actor)
+			out.Records[i] = viewRecord(*stored)
 		}
 	}
 	return out

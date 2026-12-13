@@ -51,7 +51,7 @@ export interface WindowActionHost extends ActionHost {
 type HostDeps = {
   readonly plugins: PluginSource;
   readonly tabs: Pick<TabsStore, 'getSnapshot' | 'subscribe'>;
-  readonly connections?: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe' | 'refresh'> | undefined;
+  readonly connections?: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe' | 'changed'> | undefined;
   readonly load?: Parameters<typeof createActionStore>[0];
 };
 
@@ -81,6 +81,7 @@ type Publication = {
 type Projection = {
   readonly target: ActionTargetV1;
   readonly version: number;
+  readonly evidence: number;
   readonly items: readonly ActionItemV1[];
 };
 
@@ -124,6 +125,8 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
   let dirty = false;
   let foreground: Foreground | undefined;
   let publication: Publication | undefined;
+  let typeEvidence = 0;
+  let instanceEvidence = 0;
   let projected: readonly (Projection | undefined)[] = [];
   let items = EMPTY;
 
@@ -164,6 +167,8 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
 
   function releasePage() {
     publication = undefined;
+    typeEvidence++;
+    instanceEvidence++;
     for (const release of pageLeases.values()) release();
     pageLeases.clear();
   }
@@ -269,8 +274,15 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
     const next = targets.map((target, index): Projection | undefined => {
       if (target === undefined) return undefined;
       const previous = projected[index];
-      if (previous?.target === target && (previous.version === revision || (previous.items.length > 0 && previous.items.every(store.current)))) return previous;
-      return { target, version: revision, items: store.items(target) };
+      const evidence = index === 2 ? typeEvidence : index === 3 ? instanceEvidence : 0;
+      if (previous?.target === target && previous.evidence === evidence &&
+        (previous.version === revision || (previous.items.length > 0 && previous.items.every(store.current)))) return previous;
+      try {
+        return { target, version: revision, evidence, items: store.items(target) };
+      } catch {
+        // A malformed contribution record is not eligible action evidence.
+        return undefined;
+      }
     });
     if (next.some((entry, i) => entry !== projected[i])) {
       projected = next;
@@ -311,8 +323,11 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
         const type = sameTarget(previous?.type, nextType) ? previous?.type : nextType;
         const instance = previous?.evidence.instanceRevision === evidence.instanceRevision && sameTarget(previous?.instance, nextInstance) ? previous?.instance : nextInstance;
         publication = { slot, foreground: visit, type, instance, evidence, wasCurrent };
+        const changedReadiness = wasCurrent !== previous?.wasCurrent;
+        if (changedReadiness || type !== previous?.type) typeEvidence++;
+        if (changedReadiness || instance !== previous?.instance || evidence.instanceRevision !== previous?.evidence.instanceRevision) instanceEvidence++;
         syncPageLeases(type, instance);
-        if (!previous || type !== previous.type || instance !== previous.instance || wasCurrent !== previous.wasCurrent) changed();
+        if (changedReadiness || type !== previous?.type || instance !== previous?.instance || evidence.instanceRevision !== previous?.evidence.instanceRevision) changed();
       });
     },
     clear(slot) {
@@ -352,7 +367,7 @@ export function createActionHost({ plugins, tabs, connections, load = loadAction
         waitingForConnections = connections !== undefined;
         if (!eventsDown) {
           blocked.clear();
-          void connections?.refresh().then(() => {
+          void connections?.changed().then(() => {
             if (attached && runtime === lifecycle && eventsEpoch === epoch) {
               waitingForConnections = false;
               catalogsChanged();

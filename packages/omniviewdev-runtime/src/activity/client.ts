@@ -1,5 +1,5 @@
 import { Call, Events, type CancellablePromise } from '@wailsio/runtime';
-import { runAction } from '../action/service';
+import { startResourceAction } from '../action/native';
 import { encodeActivityRequestJSON } from '../resource/v2/requestJSON';
 import { projectActivityRecord, projectActivityRecords } from './proposals';
 import type {
@@ -68,10 +68,6 @@ async function heartbeat(): Promise<void> {
   }
 }
 
-export const startResourceAction = (request: StartResourceActionRequest) =>
-  runAction(request.pluginID, 'tracked', encodeActivityRequestJSON(request, [request.pluginID, 'tracked']))
-    .then(({ record }) => projectActivityRecord(record));
-
 export const activityClient = {
   heartbeat,
   subscribe,
@@ -110,6 +106,6 @@ export const activityClient = {
   clearHistory: () => invoke<void>('ClearHistory'),
   requestCancellation: (id: string) =>
     invoke<ActivityRecord>('RequestCancellation', id).then(projectActivityRecord),
-  startResourceAction,
+  startResourceAction: (request: StartResourceActionRequest) => startResourceAction(request, true),
 };
 export type ActivityClient = typeof activityClient;

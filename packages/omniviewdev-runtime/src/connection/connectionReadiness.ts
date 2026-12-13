@@ -72,6 +72,7 @@ let cancelEvents: (() => void)[] = [];
 let generation = 0;
 let eventsLink: EventsLink = 'unknown';
 let actionEventsEpoch = 0;
+const actionEventsListeners = new Set<() => void>();
 const checking: Snapshot = { phase: 'checking' };
 
 function getEntry(pluginID: string, connectionID: string): Entry {
@@ -188,16 +189,21 @@ function fromHost(sender: string | undefined): boolean {
   return sender === undefined || sender === '';
 }
 
+function advanceActionEventsEpoch() {
+  actionEventsEpoch++;
+  for (const listener of actionEventsListeners) listener();
+}
+
 function listen() {
   if (cancelEvents.length) return;
   cancelEvents = [
     observeEventsLink((link) => {
       if (link !== eventsLink) {
         eventsLink = link;
-        actionEventsEpoch++;
+        advanceActionEventsEpoch();
       }
     }),
-    onEventsReconnect(() => { actionEventsEpoch++; }),
+    onEventsReconnect(advanceActionEventsEpoch),
     Events.On('connection/status', ({ data, sender }) => {
       if (!fromHost(sender)) return;
       const entry = entries.get(JSON.stringify([data.pluginID, data.connectionID]));
@@ -393,8 +399,9 @@ export function withActionConnectionReady<T>(
   pluginID: string,
   connectionID: string,
   operation: () => Promise<T>,
+  beforeDispatch?: () => Promise<void>,
 ): Promise<T> {
-  return withReadyConnection(pluginID, connectionID, operation, true, true);
+  return withReadyConnection(pluginID, connectionID, operation, true, true, beforeDispatch);
 }
 
 function freshConnected(entry: Entry): boolean {
@@ -407,12 +414,49 @@ function freshConnected(entry: Entry): boolean {
   return age >= 0 && age < READINESS_FRESH_MS;
 }
 
+function resetBeforeStart(connectionID: string): Error {
+  const message = `Connection ${connectionID} changed before the operation began.`;
+  return Object.assign(new Error(message), parseAppError({ code: 'RESET_REQUIRED', title: 'Connection changed', message }));
+}
+
+function readyGeneration(entry: Entry, generation: number, eventsEpoch: number | undefined): boolean {
+  return entry.generation === generation && entry.snapshot.phase === 'connected'
+    && (eventsEpoch === undefined || eventsEpoch === actionEventsEpoch);
+}
+
+/** Observe the already ready route across an action's result lifetime. */
+export function watchActionConnectionReadiness(pluginID: string, connectionID: string, invalidated: () => void): () => void {
+  const entry = entries.get(JSON.stringify([pluginID, connectionID]));
+  if (!entry || entry.snapshot.phase !== 'connected') {
+    invalidated();
+    return () => {};
+  }
+
+  const { generation } = entry;
+  const epoch = actionEventsEpoch;
+  const release = retain(entry);
+  const stop = () => {
+    if (!actionEventsListeners.delete(check)) return;
+    entry.listeners.delete(check);
+    release();
+  };
+  const check = () => {
+    if (readyGeneration(entry, generation, epoch)) return;
+    stop();
+    invalidated();
+  };
+  entry.listeners.add(check);
+  actionEventsListeners.add(check);
+  return stop;
+}
+
 async function withReadyConnection<T>(
   pluginID: string,
   connectionID: string,
   operation: () => Promise<T>,
   pinGeneration: boolean,
   reuseFreshSnapshot = false,
+  beforeDispatch?: () => Promise<void>,
 ): Promise<T> {
   const entry = getEntry(pluginID, connectionID);
   const initialGeneration = entry.generation;
@@ -439,13 +483,17 @@ async function withReadyConnection<T>(
     }
     const startedGeneration = entry.generation;
     if (pinGeneration && startedGeneration !== initialGeneration) {
-      const message = `Connection ${connectionID} changed before the operation began.`;
-      throw Object.assign(new Error(message), parseAppError({ code: 'RESET_REQUIRED', title: 'Connection changed', message }));
+      throw resetBeforeStart(connectionID);
     }
-    const startedEventsEpoch = actionEventsEpoch;
+    const startedEventsEpoch = reuseFreshSnapshot ? actionEventsEpoch : undefined;
+    if (beforeDispatch) {
+      await beforeDispatch();
+      if (!readyGeneration(entry, startedGeneration, startedEventsEpoch)) {
+        throw resetBeforeStart(connectionID);
+      }
+    }
     const result = await operation();
-    if (entry.generation !== startedGeneration || entry.snapshot.phase !== 'connected'
-      || (reuseFreshSnapshot && startedEventsEpoch !== actionEventsEpoch)) {
+    if (!readyGeneration(entry, startedGeneration, startedEventsEpoch)) {
       throw new Error(`Connection ${connectionID} changed while the operation was in progress. Retry after connecting.`);
     }
     return result;
@@ -523,6 +571,7 @@ export function resetConnectionReadinessForTests() {
     entry.version++;
   }
   entries.clear();
+  actionEventsListeners.clear();
   activeUsers = 0;
   idleEntries = 0;
   stopIfUnused();

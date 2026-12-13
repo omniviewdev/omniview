@@ -11,6 +11,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 const (
@@ -29,7 +30,13 @@ type Actor struct {
 // Record is the activity view. Producers only report and receive SDK records.
 type Record struct {
 	sdk.Record
-	Actor *Actor `json:"actor,omitempty"`
+	Actor         *Actor                       `json:"actor,omitempty"`
+	RetryRootID   string                       `json:"retryRootId,omitempty"`
+	Attempt       uint32                       `json:"attempt,omitempty"`
+	RetryEligible bool                         `json:"retryEligible,omitempty"`
+	TypeTarget    *resourcev2.TypeActionTarget `json:"typeTarget,omitempty"`
+	BatchSize     int                          `json:"batchSize,omitempty"`
+	BatchChild    bool                         `json:"batchChild,omitempty"`
 }
 
 type Snapshot struct {
@@ -316,5 +323,16 @@ func (f *FrontendService) RequestCancellation(ctx context.Context, id string) (R
 	if _, err := f.caller(ctx); err != nil {
 		return Record{}, err
 	}
-	return f.Service.RequestCancellation(id)
+	// Unlike legacy report-only controls, a batch callback belongs to the
+	// exact initiating principal. Never authenticate a Wails fallback window.
+	var authenticated context.Context
+	switch realm := f.Realm.(type) {
+	case *invocation.WindowRealm:
+		authenticated = invocation.NewAuthenticatedWindows(realm).Context(ctx)
+	case invocation.AuthenticatedWindows:
+		authenticated = realm.Context(ctx)
+	case *invocation.AuthenticatedWindows:
+		authenticated = realm.Context(ctx)
+	}
+	return f.Service.requestCancellation(id, authenticated, true)
 }

@@ -119,12 +119,12 @@ func validateSourceResource(source *sdk.Source, pluginID string) error {
 func (s *Service) publishMessage(owner string, spec sdk.Spec) (sdk.Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, err := s.specLocked(owner, spec)
+	r, err := s.specLocked(owner, spec, now())
 	if err != nil {
 		return r, err
 	}
 	r.Kind = kindMessage
-	return s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: nil})
+	return s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: nil, NativeAction: nil})
 }
 
 func (s *Service) upsertAlert(owner string, req sdk.AlertRequest) (sdk.Record, error) {
@@ -169,10 +169,10 @@ func (s *Service) upsertAlert(owner string, req sdk.AlertRequest) (sdk.Record, e
 		}
 		return s.commitLocked(v)
 	}
-	if err := s.admitRecordLocked(owner, kindAlert); err != nil {
+	if err := s.admitRecordsLocked(owner, kindAlert, 1); err != nil {
 		return sdk.Record{}, err
 	}
-	r, err := s.specLocked(owner, req.Spec)
+	r, err := s.specLocked(owner, req.Spec, now())
 	if err != nil {
 		return r, err
 	}
@@ -185,7 +185,7 @@ func (s *Service) upsertAlert(owner string, req sdk.AlertRequest) (sdk.Record, e
 		AcknowledgedAt: "",
 		SnoozedUntil:   "",
 	}
-	return s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: nil})
+	return s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: nil, NativeAction: nil})
 }
 
 func (s *Service) resolveAlert(owner string, req sdk.ResolveAlertRequest) (sdk.Record, error) {
@@ -283,15 +283,19 @@ func (s *Service) ClearHistory() error {
 }
 
 func (s *Service) RequestCancellation(id string) (Record, error) {
+	return s.requestCancellation(id, nil, false)
+}
+
+func (s *Service) requestCancellation(id string, ctx context.Context, frontend bool) (Record, error) {
 	s.mu.Lock()
 	v, ok := s.state.Records[id]
 	cancel := s.cancellations[id]
-	if !ok || !active(v.Record) || cancel == nil {
+	if !ok || !active(v.Record) || cancel.run == nil || (v.NativeAction.isBatch() && !cancel.batchAllowed(ctx, frontend)) {
 		s.mu.Unlock()
 		return Record{}, errors.New("cancellation unavailable")
 	}
 	if v.Record.Task.Cancellation == cancellationRequested {
-		r := viewRecord(v.Record, v.Actor)
+		r := viewRecord(v)
 		s.mu.Unlock()
 		return r, nil
 	}
@@ -302,10 +306,14 @@ func (s *Service) RequestCancellation(id string) (Record, error) {
 	if err != nil {
 		return r, err
 	}
-	if err = cancel(); err != nil {
-		return r, err
+	return r, cancel.run()
+}
+
+func (c taskCancellation) batchAllowed(ctx context.Context, frontend bool) bool {
+	if c.caller.ID() == "" {
+		return !frontend
 	}
-	return r, nil
+	return ctx != nil && c.caller.OwnedBy(ctx) && c.caller.Principal().WindowLifetime().Err() == nil
 }
 
 // RetireProducer fences late reports and records lost observations as unknown.

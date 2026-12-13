@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
@@ -58,9 +59,10 @@ const (
 )
 
 type storedRecord struct {
-	Record sdk.Record   `json:"record"`
-	Owner  string       `json:"owner"`
-	Actor  *storedActor `json:"actor,omitempty"`
+	Record       sdk.Record          `json:"record"`
+	Owner        string              `json:"owner"`
+	Actor        *storedActor        `json:"actor,omitempty"`
+	NativeAction *storedNativeAction `json:"nativeAction,omitempty"`
 }
 
 const (
@@ -84,6 +86,11 @@ type subscription struct {
 	armed bool
 }
 
+type taskCancellation struct {
+	run    func() error
+	caller invocation.Request
+}
+
 // Service serializes persistence and publication. An event never precedes its durable commit.
 type Service struct {
 	mu            sync.Mutex
@@ -91,7 +98,7 @@ type Service struct {
 	state         diskState
 	subscriptions map[string]subscription
 	producers     map[string]bool
-	cancellations map[string]func() error
+	cancellations map[string]taskCancellation
 	emit          func(string, Change)
 	loadFailure   *LoadFailure
 	stopping      bool
@@ -120,7 +127,7 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change)) (*Service,
 		state:         diskState{Version: activityDiskVersion, Revision: 0, Records: map[string]storedRecord{}},
 		subscriptions: map[string]subscription{},
 		producers:     map[string]bool{},
-		cancellations: map[string]func() error{},
+		cancellations: map[string]taskCancellation{},
 		emit:          emit,
 		afterActionProgress: func(delay time.Duration, flush func()) actionProgressTimer {
 			return time.AfterFunc(delay, flush)
@@ -379,15 +386,28 @@ func (s *Service) commitViewLocked(v storedRecord) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	return viewRecord(r, v.Actor), nil
+	v.Record = r
+	return viewRecord(v), nil
 }
+
+var errActivityRevisionExhausted = errors.New("activity revision exhausted")
 
 // persistAndPublishLocked returns a record borrowed from the service.
 func (s *Service) persistAndPublishLocked(v storedRecord) (sdk.Record, error) {
 	if s.state.Revision == math.MaxUint64 {
-		return sdk.Record{}, errors.New("activity revision exhausted")
+		return sdk.Record{}, errActivityRevisionExhausted
 	}
-	v.Record.Revision = s.state.Revision + 1
+	if err := s.prepareCommitLocked(&v, s.state.Revision+1, time.Now().UTC()); err != nil {
+		return sdk.Record{}, err
+	}
+	if err := s.commitPreparedLocked(v.Record.ID, &v); err != nil {
+		return sdk.Record{}, err
+	}
+	return v.Record, nil
+}
+
+func (s *Service) prepareCommitLocked(v *storedRecord, revision uint64, at time.Time) error {
+	v.Record.Revision = revision
 	previous := s.state.Records[v.Record.ID].Record
 	// A wall-clock correction must not move an observation before its prior
 	// revision (or before its creation when committing the first revision).
@@ -395,31 +415,49 @@ func (s *Service) persistAndPublishLocked(v storedRecord) (sdk.Record, error) {
 	if v.Record.UpdatedAt == "" {
 		v.Record.UpdatedAt = v.Record.CreatedAt
 	}
-	if at := time.Now().UTC(); newerThanTimestamp(at, v.Record.UpdatedAt) {
+	if newerThanTimestamp(at, v.Record.UpdatedAt) {
 		v.Record.UpdatedAt = at.Format(time.RFC3339Nano)
 	}
 	if v.Record.Task != nil && !active(v.Record) && active(previous) {
 		v.Record.FinishedAt = v.Record.UpdatedAt
 	}
-	if err := validatePersistedRecord(v.Record.ID, v, v.Record.Revision); err != nil {
-		return sdk.Record{}, fmt.Errorf("invalid activity record: %w", err)
+	if err := validatePersistedRecord(v.Record.ID, *v, revision); err != nil {
+		return fmt.Errorf("invalid activity record: %w", err)
+	}
+	return nil
+}
+
+// commitPreparedLocked persists validated changes in revision order and emits
+// only records retained by history and storage limits.
+func (s *Service) commitPreparedLocked(keep string, records ...*storedRecord) error {
+	revision := records[len(records)-1].Record.Revision
+	if revision == math.MaxUint64 {
+		return errActivityRevisionExhausted
 	}
 	old := diskState{Version: s.state.Version, Revision: s.state.Revision, Records: maps.Clone(s.state.Records)}
-	s.state.Revision = v.Record.Revision
-	s.state.Records[v.Record.ID] = v
+	s.state.Revision = revision
+	for _, v := range records {
+		s.state.Records[v.Record.ID] = *v
+	}
 	removed := s.pruneLocked()
-	fitted, err := s.persistFittedLocked(v.Record.ID)
+	if uint64(len(s.state.Records)) > math.MaxUint64-revision {
+		s.state = old
+		return errActivityRevisionExhausted
+	}
+	fitted, err := s.persistFittedLocked(keep)
 	if err != nil {
 		s.state = old
-		return sdk.Record{}, err
+		return err
 	}
 	removed = append(removed, fitted...)
-	if _, retained := s.state.Records[v.Record.ID]; retained {
-		s.publishLocked(removed, &v)
-	} else {
-		s.publishLocked(removed)
+	retained := records[:0]
+	for _, v := range records {
+		if _, ok := s.state.Records[v.Record.ID]; ok {
+			retained = append(retained, v)
+		}
 	}
-	return v.Record, nil
+	s.publishLocked(removed, retained...)
+	return nil
 }
 
 func (s *Service) snapshotLocked() Snapshot {
@@ -430,8 +468,7 @@ func (s *Service) snapshotLocked() Snapshot {
 	sortActivityTimes(order)
 	out := Snapshot{Revision: s.state.Revision, Records: make([]Record, 0, len(order))}
 	for _, entry := range order {
-		v := s.state.Records[entry.id]
-		out.Records = append(out.Records, viewRecord(v.Record, v.Actor))
+		out.Records = append(out.Records, viewRecord(s.state.Records[entry.id]))
 	}
 	return out
 }
@@ -518,7 +555,7 @@ func (s *Service) CurrentOwnedTaskOr(owner, id string, last sdk.Record) sdk.Reco
 	return cloneRecord(last)
 }
 
-func (s *Service) specLocked(owner string, spec sdk.Spec) (sdk.Record, error) {
+func (s *Service) specLocked(owner string, spec sdk.Spec, createdAt string) (sdk.Record, error) {
 	if _, err := persistedOwnerPlugin(owner); err != nil {
 		return sdk.Record{}, err
 	}
@@ -529,14 +566,9 @@ func (s *Service) specLocked(owner string, spec sdk.Spec) (sdk.Record, error) {
 		return sdk.Record{}, err
 	}
 	if spec.ParentID != "" {
-		if strings.HasPrefix(owner, "native:") {
-			if _, ok := s.state.Records[spec.ParentID]; !ok {
-				return sdk.Record{}, errors.New("parent activity unavailable")
-			}
-		} else {
-			if _, err := s.ownedLocked(owner, spec.ParentID); err != nil {
-				return sdk.Record{}, err
-			}
+		parent, ok := s.state.Records[spec.ParentID]
+		if !ok || parent.NativeAction.isBatch() || (owner != parent.Owner && !strings.HasPrefix(owner, "native:")) {
+			return sdk.Record{}, errors.New("parent activity unavailable")
 		}
 	}
 	severity := spec.Severity
@@ -551,7 +583,7 @@ func (s *Service) specLocked(owner string, spec sdk.Spec) (sdk.Record, error) {
 		ID:           newID(),
 		Source:       source,
 		Severity:     severity,
-		CreatedAt:    now(),
+		CreatedAt:    createdAt,
 		Presentation: clonePresentation(spec.Presentation),
 		ParentID:     spec.ParentID,
 	}, nil
@@ -580,10 +612,22 @@ func (s *Service) BeginOwnedTask(owner string, spec sdk.Spec, cancel func() erro
 func (s *Service) beginOwnedTask(owner string, spec sdk.Spec, cancel func() error, actor *storedActor) (sdk.Record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.admitRecordLocked(owner, kindTask); err != nil {
+	if err := s.admitRecordsLocked(owner, kindTask, 1); err != nil {
 		return sdk.Record{}, err
 	}
-	r, err := s.specLocked(owner, spec)
+	r, err := s.taskLocked(owner, spec, now(), cancel != nil)
+	if err != nil {
+		return r, err
+	}
+	r, err = s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: actor, NativeAction: nil})
+	if err == nil && cancel != nil {
+		s.cancellations[r.ID] = taskCancellation{run: cancel, caller: invocation.Request{}}
+	}
+	return r, err
+}
+
+func (s *Service) taskLocked(owner string, spec sdk.Spec, createdAt string, cancellable bool) (sdk.Record, error) {
+	r, err := s.specLocked(owner, spec, createdAt)
 	if err != nil {
 		return r, err
 	}
@@ -594,15 +638,11 @@ func (s *Service) beginOwnedTask(owner string, spec sdk.Spec, cancel func() erro
 		CancelEffect:  "",
 		UnknownReason: "",
 	}
-	if cancel != nil {
+	if cancellable {
 		r.Task.Cancellation = cancellationAvailable
 		r.Task.CancelEffect = cancelEffectStop
 	}
-	r, err = s.commitLocked(storedRecord{Record: r, Owner: owner, Actor: actor})
-	if err == nil && cancel != nil {
-		s.cancellations[r.ID] = cancel
-	}
-	return r, err
+	return r, nil
 }
 
 var errTaskDataUnsupported = errors.New("typed task data is not supported")
@@ -812,7 +852,7 @@ func (s *Service) DropSubscriptions(owner string) {
 	}
 }
 
-func (s *Service) admitRecordLocked(owner, kind string) error {
+func (s *Service) admitRecordsLocked(owner, kind string, count int) error {
 	if s.stopping {
 		return errActivityStopping
 	}
@@ -837,13 +877,13 @@ func (s *Service) admitRecordLocked(owner, kind string) error {
 			unresolvedAlerts++
 		}
 	}
-	if nonterminal >= maxNonterminalActivities {
+	if nonterminal+count > maxNonterminalActivities {
 		return errors.New("active activity limit reached")
 	}
-	if kind == kindTask && activeTasks >= maxActiveTasksPerProducer {
+	if kind == kindTask && activeTasks+count > maxActiveTasksPerProducer {
 		return errors.New("producer active task limit reached")
 	}
-	if kind == kindAlert && unresolvedAlerts >= maxUnresolvedAlertsPerProducer {
+	if kind == kindAlert && unresolvedAlerts+count > maxUnresolvedAlertsPerProducer {
 		return errors.New("producer unresolved alert limit reached")
 	}
 	return nil

@@ -1,6 +1,7 @@
 import { Call, type CancellablePromise } from '@wailsio/runtime';
 import type { ActivityRecord } from '../activity/types';
 import type { Value } from '../resource/v2/domain';
+import type { DeleteBatchResult } from './hostTypes';
 
 const service = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service';
 
@@ -16,6 +17,10 @@ type RunResults = {
   unary: { value: Value };
   stream: { handle: string };
   tracked: { record: ActivityRecord };
+  bulk: { record: ActivityRecord };
+  retry: { record: ActivityRecord };
+  delete: { delete: DeleteBatchResult };
+  command: { value: Value };
 };
 
 export function runAction<Lane extends keyof RunResults>(

@@ -1,10 +1,11 @@
+import { valueToJSONText, type ActivityRecord } from '@omniviewdev/runtime';
+import { ErrorTypes, parseAppError, type AccessRoute, type ResourceReference, type Value } from '@omniviewdev/runtime/ui/v2';
 import {
   AttachStreamAction, CancelStreamAction, ListenStreamAction, StreamAction,
   assertHostActionRequestBudget, callHostAction, retryAction, runBulkAction, startResourceAction,
-  valueToJSONText, withHostActionConnectionReady,
+  watchHostActionReadiness, withHostActionConnectionReady,
   type ActionSnapshot, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
-} from '@omniviewdev/runtime';
-import { parseAppError, type ResourceReference, type Value } from '@omniviewdev/runtime/ui/v2';
+} from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { resourceDeleteAddressKey } from '../../../../packages/omniviewdev-runtime/src/resource/v2/delete';
 import { emptyParameters, needsParameters } from './parameters';
 import type { ActionStore } from './store';
@@ -45,6 +46,7 @@ export type ActionRunner = {
   readonly runDelete: (item: ActionItemV1, options: DeleteOptions) => Promise<DeleteBatchResult>;
   readonly subscribe: (listener: () => void) => () => void;
   readonly getSnapshot: () => ActionDialog | null;
+  readonly busy: () => boolean;
   readonly dispose: () => void;
 };
 
@@ -158,6 +160,23 @@ async function nativeUntilSettled<T>(call: Promise<T> & NativeCall, signal: Abor
   }
 }
 
+async function admitMutation(
+  pluginID: string, route: AccessRoute, signal: AbortSignal,
+  send: () => Promise<ActivityRecord> & NativeCall, beforeDispatch?: () => Promise<void>,
+): Promise<void> {
+  let receipt: ActivityRecord | undefined;
+  const work = withHostActionConnectionReady(pluginID, route, async () => {
+    receipt = await nativeUntilSettled(send(), signal);
+    return receipt;
+  }, beforeDispatch);
+  const record = await untilAbort(work, signal).catch((error: unknown) => {
+    // A lost readiness fence cannot undo a durable admission the host acknowledged.
+    if (receipt === undefined) throw error;
+    return receipt;
+  });
+  requireKnownAdmission(record.task?.state);
+}
+
 function releaseStream(handle: string): void {
   // A closed window or changed epoch can already have released this owner-bound handle.
   void Promise.resolve(CancelStreamAction(handle)).catch(() => undefined);
@@ -193,24 +212,21 @@ async function terminalSnapshot(handle: string, signal: AbortSignal): Promise<Va
   }
 }
 
-async function streamRead(
+function streamRead(
   pluginID: string, request: HostActionRequest, signal: AbortSignal, dispatch: () => void,
   beforeDispatch: (() => Promise<void>) | undefined,
 ): Promise<Value | undefined> {
-  let handle: string | undefined;
-  try {
-    const opened = await untilAbort(withHostActionConnectionReady(pluginID, request.route, async () => {
-      dispatch();
-      const result = await nativeUntilSettled(StreamAction(pluginID, request), signal);
-      if (signal.aborted) releaseStream(result);
-      else handle = result;
-      return result;
-    }, beforeDispatch), signal);
-    signal.throwIfAborted();
-    return await terminalSnapshot(opened, signal);
-  } finally {
-    if (handle !== undefined) releaseStream(handle);
-  }
+  const work = withHostActionConnectionReady(pluginID, request.route, async () => {
+    dispatch();
+    const handle = await nativeUntilSettled(StreamAction(pluginID, request), signal);
+    try {
+      signal.throwIfAborted();
+      return await terminalSnapshot(handle, signal);
+    } finally {
+      releaseStream(handle);
+    }
+  }, beforeDispatch);
+  return untilAbort(work, signal);
 }
 
 function displayResult(item: ActionItemV1, value: Value | undefined): { message: string; text: string | undefined } {
@@ -233,7 +249,7 @@ type Intent = {
   readonly signal: AbortSignal;
   readonly current: () => boolean;
   readonly check: () => void;
-  readonly sent: () => void;
+  readonly sent: (pluginID: string, route: AccessRoute) => void;
   readonly cancel: () => void;
 };
 
@@ -241,6 +257,7 @@ type Intent = {
 export function createActionRunner(store: ActionStore): ActionRunner {
   let dialog: ActionDialog | null = null;
   let resultCurrent: (() => boolean) | undefined;
+  let releaseResult: (() => void) | undefined;
   let active: Active | undefined;
   let disposed = false;
   let nextID = 0;
@@ -249,7 +266,12 @@ export function createActionRunner(store: ActionStore): ActionRunner {
   const show = (next: ActionDialog | null) => {
     if (next === dialog) return;
     dialog = next;
-    if (next?.kind !== 'result') resultCurrent = undefined;
+    if (next?.kind !== 'result') {
+      resultCurrent = undefined;
+      const release = releaseResult;
+      releaseResult = undefined;
+      release?.();
+    }
     for (const listener of listeners) listener();
   };
   const stopWatchingStore = store.subscribe(() => {
@@ -289,20 +311,30 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     const abort = new AbortController();
     const { signal } = abort;
     const isLive = options?.current;
-    const current = () => available() && (isLive?.() ?? true);
+    let ready = true;
+    const current = () => ready && available() && (isLive?.() ?? true);
     const check = () => {
       signal.throwIfAborted();
       if (!current()) throw new RunIssue(stale);
     };
     const demand = options?.signal;
     const retire = () => abort.abort(new RunIssue(cancelled, false));
-    // The extension's demand cannot stop an action already dispatched via native admission.
-    const sent = () => demand?.removeEventListener('abort', retire);
     const cancel = () => {
       if (dialog?.id === id && (dialog.kind === 'parameters' || dialog.kind === 'running')) retire();
     };
     const changed = () => {
-      if (!signal.aborted && !current()) abort.abort(new RunIssue(stale));
+      if (dialog?.kind === 'result' && dialog.id === id) {
+        if (!current()) show(null);
+      } else if (!signal.aborted && !current()) abort.abort(new RunIssue(stale));
+    };
+    let unwatchReadiness: (() => void) | undefined;
+    const sent = (pluginID: string, route: AccessRoute) => {
+      unwatchReadiness = watchHostActionReadiness(pluginID, route, () => {
+        ready = false;
+        changed();
+      });
+      // The extension's demand cannot stop an action already dispatched via native admission.
+      demand?.removeEventListener('abort', retire);
     };
     // Delete observes its own cancellable receipt; do not race away acknowledged outcomes.
     active = { abort, changed: showErrors ? changed : () => undefined };
@@ -320,8 +352,13 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       throw issue;
     } finally {
       demand?.removeEventListener('abort', retire);
-      unwatch?.();
       active = undefined;
+      if (dialog?.kind === 'result' && dialog.id === id) {
+        releaseResult = () => { unwatch?.(); unwatchReadiness?.(); };
+      } else {
+        unwatch?.();
+        unwatchReadiness?.();
+      }
     }
   }
 
@@ -333,9 +370,9 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       const tracked = descriptor.effect === 'write' || descriptor.effect === 'destructive';
       if (action === BUILTIN_DELETE_ACTION || (retryOf !== undefined && (!tracked || retryOf === ''))) throw new RunIssue(stale);
       const supplied = retryOf === undefined ? options?.input : undefined;
-      const input = supplied ?? (needsParameters(descriptor)
+      const input = supplied !== undefined ? structuredClone(supplied) : needsParameters(descriptor)
         ? await ask(intent, item, value => assertHostActionRequestBudget(pluginID, singleEnvelope(item, value, tracked, retryOf)))
-        : emptyParameters(descriptor));
+        : emptyParameters(descriptor);
       check();
       const envelope = singleEnvelope(item, input, tracked, retryOf);
       show({ id, kind: 'running', label: descriptor.label, dismiss: tracked ? undefined : cancel });
@@ -344,27 +381,31 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         if (!await authorize()) throw new RunIssue(stale);
       };
       if (envelope.lane === 'tracked' || envelope.lane === 'retry') {
-        const record = await untilAbort(withHostActionConnectionReady(pluginID, envelope.request.request.route, () => {
+        const { route } = envelope.request.request;
+        await admitMutation(pluginID, route, signal, () => {
           check();
-          sent();
-          const call = envelope.lane === 'tracked'
+          sent(pluginID, route);
+          signal.throwIfAborted();
+          return envelope.lane === 'tracked'
             ? startResourceAction(envelope.request)
             : retryAction(pluginID, envelope.request);
-          return nativeUntilSettled(call, signal);
-        }, beforeDispatch), signal);
+        }, beforeDispatch);
         // Admission is not completion. The operation's host-owned activity reports its outcome.
-        signal.throwIfAborted();
-        requireKnownAdmission(record.task?.state);
         show(null);
         return;
       }
       check();
+      const { request } = envelope;
       const value = envelope.lane === 'stream'
-        ? await streamRead(pluginID, envelope.request, signal, () => { check(); sent(); }, beforeDispatch)
-        : await callHostAction({ pluginID, request: envelope.request, signal, authorize, current: () => {
+        ? await streamRead(pluginID, request, signal, () => {
+          check();
+          sent(pluginID, request.route);
+          signal.throwIfAborted();
+        }, beforeDispatch)
+        : await callHostAction({ pluginID, request, signal, authorize, current: () => {
           if (!current()) return false;
-          sent();
-          return true;
+          sent(pluginID, request.route);
+          return !signal.aborted;
         } });
       check();
       resultCurrent = current;
@@ -386,23 +427,24 @@ export function createActionRunner(store: ActionStore): ActionRunner {
           route, reference: ref.target.reference, action: ref.action, expectedDescriptor: descriptor, input,
         })),
       });
-      const input = options?.input ?? (needsParameters(descriptor)
+      const supplied = options?.input;
+      const input = supplied !== undefined ? structuredClone(supplied) : needsParameters(descriptor)
         ? await ask(intent, first, value => assertHostActionRequestBudget(pluginID, { lane: 'bulk', request: request(value) }))
-        : emptyParameters(descriptor));
+        : emptyParameters(descriptor);
       check();
       show({ id, kind: 'running', label: descriptor.label, dismiss: undefined });
-      const record = await untilAbort(withHostActionConnectionReady(pluginID, route, () => {
+      await admitMutation(pluginID, route, signal, () => {
         check();
-        sent();
-        return nativeUntilSettled(runBulkAction(pluginID, request(input)), signal);
-      }), signal);
-      signal.throwIfAborted();
-      requireKnownAdmission(record.task?.state);
+        sent(pluginID, route);
+        signal.throwIfAborted();
+        return runBulkAction(pluginID, request(input));
+      });
       show(null);
     });
   }
 
   function runDelete(item: ActionItemV1, { request, current: origin, watch, execute }: DeleteOptions): Promise<DeleteBatchResult> {
+    let delegated = false;
     return invoke(() => item.disabledReason === undefined && store.current(item), { current: origin }, ({ current, signal }) => {
       const { action, target: { pluginID, route, reference } } = item.ref;
       if (action !== BUILTIN_DELETE_ACTION || reference === undefined || route.connection !== request.route.connection) {
@@ -412,6 +454,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       if (!request.targets.some(({ reference: exact }) => exact.incarnation === reference.incarnation &&
            resourceDeleteAddressKey(exact.address) === anchor)) throw new RunIssue(stale);
       show(null);
+      delegated = true;
       return execute({
         pluginID, route, targets: request.targets, current: () => !signal.aborted && current(),
         watch: changed => {
@@ -425,7 +468,14 @@ export function createActionRunner(store: ActionStore): ActionRunner {
           };
         },
       });
-    }, false);
+    }, false).catch((error: unknown) => {
+      if (delegated) throw error;
+      const problem = publicIssue(error);
+      throw Object.assign(problem, {
+        type: ErrorTypes.RESOURCE_RESET_REQUIRED, status: 409, code: 'RESET_REQUIRED',
+        title: 'Delete not started', detail: problem.message, recovery: 'none', notDispatched: true,
+      });
+    });
   }
 
   return {
@@ -437,6 +487,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       return () => { listeners.delete(listener); };
     },
     getSnapshot: () => dialog,
+    busy: () => active !== undefined,
     dispose: () => {
       if (disposed) return;
       disposed = true;

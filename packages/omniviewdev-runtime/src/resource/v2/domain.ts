@@ -122,11 +122,3 @@ export type ActionRequest = {
   | { reference: ResourceReference; typeTarget?: never }
   | { reference?: never; typeTarget: TypeActionTarget }
 );
-
-/**
- * The host can also run an action with neither resource target. A nonempty route
- * selects connection scope; an empty connection selects plugin scope.
- */
-export type HostActionRequest = ActionRequest | (
-  Omit<ActionRequest, 'reference' | 'typeTarget'> & { reference?: never; typeTarget?: never }
-);

@@ -92,9 +92,9 @@ function usePageVisit({ actions, tabId, location, entry, connection }: PageOptio
   return { place, visit, slot };
 }
 
-function scopeMatches({ entry, selection, chosen, connection }: PageOptions): boolean {
+function scopeMatches({ entry, connection }: ActionPagePlace, selection: PageOptions['selection'], chosen: PageOptions['chosen']): boolean {
   const dimensions = entry.contribution.scopes;
-  return selection === undefined || connection === undefined || dimensions === undefined || dimensions.length === 0 ||
+  return selection === undefined || dimensions === undefined || dimensions.length === 0 ||
     selection.get(entry.id, connection, dimensions) === chosen;
 }
 
@@ -102,7 +102,7 @@ function scopeMatches({ entry, selection, chosen, connection }: PageOptions): bo
 export function useListActionPage<TRow>(options: PageOptions & {
   readonly view: Pick<ListPageViewV1<TRow>, 'actionRecord' | 'actionTypeTarget'>;
   readonly getRowKey: (row: TRow) => string;
-}): { readonly bind?: BindList<TRow> | undefined; readonly onRowFocus?: ((row: TRow | undefined, key: string | undefined) => void) | undefined } {
+}): { readonly bind?: BindList<TRow> | undefined; readonly clear: () => void; readonly onRowFocus?: ((row: TRow | undefined, key: string | undefined) => void) | undefined } {
   const { actions, view, getRowKey, chosen, selection } = options;
   const candidate = ownData(view, 'actionRecord');
   const recordOf = typeof candidate === 'function' ? candidate as ListPageViewV1<TRow>['actionRecord'] : undefined;
@@ -112,7 +112,7 @@ export function useListActionPage<TRow>(options: PageOptions & {
   const latest = useRef<ListBinding<TRow> | undefined>(undefined);
   const focus = useRef<Focus<TRow> | undefined>(undefined);
 
-  useLayoutEffect(() => () => {
+  const clear = useCallback(() => {
     latest.current = undefined;
     focus.current = undefined;
     actions.clear(slot);
@@ -139,14 +139,12 @@ export function useListActionPage<TRow>(options: PageOptions & {
 
   const bind = useCallback<BindList<TRow>>((rows, scope, verifyFilter) => {
     if (place === undefined || visit === undefined || actions.visit(place) !== visit) {
-      latest.current = undefined;
-      focus.current = undefined;
-      actions.clear(slot);
+      clear();
       return;
     }
     const previous = latest.current;
     const generation = getConnectionReadinessGeneration(place.entry.id, place.connection);
-    const current = () => rows !== undefined && scopeMatches({ ...place, actions, selection, chosen }) &&
+    const current = () => rows !== undefined && scopeMatches(place, selection, chosen) &&
       getConnectionReadinessGeneration(place.entry.id, place.connection) === generation;
     const binding = { place, visit, type, chosen, rows, scope, recordOf, getRowKey, current, verifyFilter };
     latest.current = binding;
@@ -158,7 +156,7 @@ export function useListActionPage<TRow>(options: PageOptions & {
       focus.current = undefined;
     }
     publish(binding);
-  }, [actions, place, visit, slot, chosen, selection, type, recordOf, getRowKey, publish]);
+  }, [actions, place, visit, clear, chosen, selection, type, recordOf, getRowKey, publish]);
 
   const onRowFocus = useCallback((row: TRow | undefined, key: string | undefined) => {
     const binding = latest.current;
@@ -166,9 +164,13 @@ export function useListActionPage<TRow>(options: PageOptions & {
     const resolve = binding.recordOf;
     const before = focus.current;
     let witness: Witness | undefined;
-    if (row !== undefined && key !== undefined && resolve !== undefined && binding.current() && binding.verifyFilter?.() !== false &&
-      binding.rows?.includes(row) === true && binding.getRowKey(row) === key) {
-      witness = instanceAt(binding.place, () => resolve(row), binding.type?.typeTarget);
+    try {
+      if (row !== undefined && key !== undefined && resolve !== undefined && binding.current() && binding.verifyFilter?.() !== false &&
+        binding.rows?.includes(row) === true && binding.getRowKey(row) === key) {
+        witness = instanceAt(binding.place, () => resolve(row), binding.type?.typeTarget);
+      }
+    } catch {
+      // A stale or malformed view cannot supply new focus evidence.
     }
     if (witness !== undefined && row !== undefined && key !== undefined) {
       if (before?.row === row && before.key === key && matchesWitness(before.witness, witness, witness.target.reference)) return;
@@ -180,16 +182,18 @@ export function useListActionPage<TRow>(options: PageOptions & {
     publish(binding);
   }, [actions, publish]);
 
-  return { bind: place === undefined ? undefined : bind, onRowFocus: recordOf === undefined || place === undefined ? undefined : onRowFocus };
+  return { bind: place === undefined ? undefined : bind, clear, onRowFocus: recordOf === undefined || place === undefined ? undefined : onRowFocus };
 }
 
 /** Bind what the list layout can actually act on, not the complete source or its retained rows. */
-export function ListActionPublication<TRow>({ bind, rows, scope, verifyFilter }: {
+export function ListActionPublication<TRow>({ bind, clear, rows, scope, verifyFilter }: {
   readonly bind: BindList<TRow>;
+  readonly clear: () => void;
   readonly rows: readonly TRow[] | undefined;
   readonly scope: string | undefined;
   readonly verifyFilter: (() => boolean) | undefined;
 }): null {
+  useLayoutEffect(() => clear, [clear]);
   useLayoutEffect(() => { bind(rows, scope, verifyFilter); }, [bind, rows, scope, verifyFilter]);
   return null;
 }
@@ -210,7 +214,7 @@ export function useDetailActionPage(options: PageOptions, view: DetailPageViewV1
       return;
     }
     const generation = getConnectionReadinessGeneration(place.entry.id, place.connection);
-    const current = () => scopeMatches({ ...place, actions, selection, chosen }) &&
+    const current = () => scopeMatches(place, selection, chosen) &&
       getConnectionReadinessGeneration(place.entry.id, place.connection) === generation;
     const witness = current() ? instanceAt(place, resolve, undefined, expected) : undefined;
     if (witness === undefined) {

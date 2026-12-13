@@ -1,5 +1,5 @@
 import type { ActionCancellation, ActionEffect, ActionOutcome, ActionScope } from '../action/types';
-import type { AccessRoute, ActionRequest, HostActionRequest, ResourceReference, Value } from '../resource/v2/domain';
+import type { AccessRoute, ActionRequest, ResourceReference, TypeActionTarget, Value } from '../resource/v2/domain';
 
 export type ActivitySeverity = 'info' | 'success' | 'warning' | 'error';
 export type ActivityProgress =
@@ -69,6 +69,12 @@ export type ActivityRecord = {
   presentation: ActivityPresentation;
   readonly actor?: ActivityActor;
   action?: ActionPin;
+  readonly retryRootId?: string;
+  readonly attempt?: number;
+  readonly retryEligible?: boolean;
+  readonly typeTarget?: TypeActionTarget;
+  readonly batchSize?: number;
+  readonly batchChild?: boolean;
   data?: Value;
   task?: {
     state: TaskState;
@@ -119,9 +125,8 @@ export type SetPresentationRequest = {
 };
 export type StartResourceActionRequest = {
   pluginID: string;
-  request: HostActionRequest;
+  request: ActionRequest;
   presentation: ActivityPresentation;
-  parentId?: string;
 };
 export type ActivityFilter = 'all' | 'active' | 'attention';
 /** Callbacks are trusted, same-session UI behavior. They never cross the host bridge. */

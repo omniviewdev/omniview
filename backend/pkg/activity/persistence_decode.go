@@ -26,6 +26,7 @@ var errSavedActivityControlLimit = errors.New("activity presentation exceeds con
 type savedActivityRecord struct {
 	owner        string
 	actor        *storedActor
+	nativeAction *storedNativeAction
 	record       sdk.Record
 	pin          json.RawMessage
 	presentation savedActivityPresentation
@@ -80,6 +81,9 @@ func decodePersistedState(data []byte) (diskState, error) {
 }
 
 func (entry *savedActivityRecord) decode(legacy bool) (storedRecord, error) {
+	if legacy && entry.nativeAction != nil {
+		return storedRecord{}, errors.New("legacy activity cannot carry native action lineage")
+	}
 	if err := entry.decodePin(legacy); err != nil {
 		return storedRecord{}, err
 	}
@@ -88,7 +92,7 @@ func (entry *savedActivityRecord) decode(legacy bool) (storedRecord, error) {
 		return storedRecord{}, err
 	}
 	entry.record.Presentation = presentation
-	return storedRecord{Owner: entry.owner, Record: entry.record, Actor: entry.actor}, nil
+	return storedRecord{Owner: entry.owner, Record: entry.record, Actor: entry.actor, NativeAction: entry.nativeAction}, nil
 }
 
 func (entry *savedActivityRecord) decodePin(legacy bool) error {
@@ -125,6 +129,8 @@ func decodeSavedActivityRecords(decoder *json.Decoder) (map[string]savedActivity
 				return decoder.Decode(&entry.owner)
 			case "actor":
 				return entry.decodeActor(decoder)
+			case "nativeAction":
+				return entry.decodeNativeAction(decoder)
 			case "record":
 				return entry.decodeRecord(decoder)
 			default:
@@ -151,6 +157,29 @@ func (entry *savedActivityRecord) decodeActor(decoder *json.Decoder) error {
 			return decoder.Decode(&actor.SessionID)
 		default:
 			return errors.New("unknown activity actor field")
+		}
+	})
+}
+
+func (entry *savedActivityRecord) decodeNativeAction(decoder *json.Decoder) error {
+	m := new(storedNativeAction)
+	entry.nativeAction = m
+	return decodeActivityObject(decoder, "native action metadata", func(key string) error {
+		switch key {
+		case "retryRootId":
+			return decoder.Decode(&m.RetryRootID)
+		case "attempt":
+			return decoder.Decode(&m.Attempt)
+		case "superseded":
+			return decoder.Decode(&m.Superseded)
+		case "typeTarget":
+			return decoder.Decode(&m.TypeTarget)
+		case "batchSize":
+			return decoder.Decode(&m.BatchSize)
+		case "batchChild":
+			return decoder.Decode(&m.BatchChild)
+		default:
+			return errors.New("unknown native action field")
 		}
 	})
 }

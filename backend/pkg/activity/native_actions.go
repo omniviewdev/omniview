@@ -1,0 +1,252 @@
+package activity
+
+import (
+	"errors"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+const maxActionBatchChildren = 50
+
+// ErrActionRetryUnavailable does not distinguish missing, foreign, changed or
+// ineligible attempts. A retry must resolve and authorize the target afresh.
+var ErrActionRetryUnavailable = errors.New("action retry unavailable")
+
+type storedNativeAction struct {
+	RetryRootID string                       `json:"retryRootId,omitempty"`
+	Attempt     uint32                       `json:"attempt,omitempty"`
+	Superseded  bool                         `json:"superseded,omitempty"`
+	TypeTarget  *resourcev2.TypeActionTarget `json:"typeTarget,omitempty"`
+	BatchSize   int                          `json:"batchSize,omitempty"`
+	BatchChild  bool                         `json:"batchChild,omitempty"`
+}
+
+func (m *storedNativeAction) isBatch() bool {
+	return m != nil && (m.BatchSize != 0 || m.BatchChild)
+}
+
+// BeginUserActionAttempt admits an independently tracked native user action.
+// retryOf is empty for a first attempt, or names the last retryable attempt.
+func (s *Service) BeginUserActionAttempt(owner string, spec sdk.Spec, pin sdk.ActionPin, retryOf string) (sdk.Record, error) {
+	return s.beginUserActionAttempt(owner, spec, pin, nil, retryOf)
+}
+
+// BeginUserTypeActionAttempt pins the query target without inventing a resource
+// reference or storing the action's input.
+func (s *Service) BeginUserTypeActionAttempt(owner string, spec sdk.Spec, pin sdk.ActionPin, target resourcev2.TypeActionTarget, retryOf string) (sdk.Record, error) {
+	return s.beginUserActionAttempt(owner, spec, pin, &target, retryOf)
+}
+
+func (s *Service) beginUserActionAttempt(owner string, spec sdk.Spec, pin sdk.ActionPin, target *resourcev2.TypeActionTarget, retryOf string) (sdk.Record, error) {
+	if !strings.HasPrefix(owner, "native:") || spec.ParentID != "" {
+		return sdk.Record{}, errors.New("action attempt requires a native owner and no parent")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.admitRecordsLocked(owner, kindTask, 1); err != nil {
+		return sdk.Record{}, err
+	}
+	r, err := s.taskLocked(owner, spec, now(), false)
+	if err != nil {
+		return sdk.Record{}, err
+	}
+	r.Action = &pin
+	if resource := r.Source.Resource; resource != nil {
+		slices.SortFunc(resource.Reference.Address.Scope, func(a, b resourcev2.ScopeEntry) int {
+			return strings.Compare(a.Dimension, b.Dimension)
+		})
+	}
+	target = cloneTypeTarget(target)
+	if target != nil {
+		slices.SortFunc(target.Scope, func(a, b resourcev2.ScopeConstraint) int {
+			return strings.Compare(a.Dimension, b.Dimension)
+		})
+		for _, constraint := range target.Scope {
+			if constraint.Values != nil {
+				slices.Sort(*constraint.Values)
+				*constraint.Values = slices.Compact(*constraint.Values)
+			}
+		}
+	}
+	current := storedRecord{
+		Record: r, Owner: owner, Actor: &storedActor{Kind: actorYou, SessionID: ""},
+		NativeAction: &storedNativeAction{
+			RetryRootID: r.ID, Attempt: 1, Superseded: false, TypeTarget: target, BatchSize: 0, BatchChild: false,
+		},
+	}
+	if retryOf == "" {
+		return s.commitLocked(current)
+	}
+
+	previous, ok := s.state.Records[retryOf]
+	if !ok || !retryEligible(previous) || !sameRetryIdentity(previous, current) {
+		return sdk.Record{}, ErrActionRetryUnavailable
+	}
+	if math.MaxUint64-s.state.Revision < 2 {
+		return sdk.Record{}, errActivityRevisionExhausted
+	}
+	current.NativeAction.RetryRootID = previous.NativeAction.RetryRootID
+	current.NativeAction.Attempt = previous.NativeAction.Attempt + 1
+	if err = s.prepareCommitLocked(&current, s.state.Revision+2, time.Now().UTC()); err != nil {
+		return sdk.Record{}, err
+	}
+	// Keep history ordering independent of supersession. A trim may remove
+	// either attempt; the predecessor must never become eligible again.
+	metadata := *previous.NativeAction
+	metadata.Superseded = true
+	previous.NativeAction = &metadata
+	previous.Record.Revision = s.state.Revision + 1
+	if err = s.commitPreparedLocked(current.Record.ID, &previous, &current); err != nil {
+		return sdk.Record{}, err
+	}
+	return cloneRecord(current.Record), nil
+}
+
+func retryableOutcome(state string) bool {
+	return state == stateFailed || state == stateDenied || state == stateCancelled
+}
+
+func retryEligible(v storedRecord) bool {
+	m := v.NativeAction
+	return m != nil && m.Attempt > 0 && m.Attempt < math.MaxUint32 && !m.Superseded &&
+		v.Actor != nil && v.Actor.Kind == actorYou && v.Record.Action != nil &&
+		v.Record.Task != nil && retryableOutcome(v.Record.Task.State) && v.Record.FinishedAt != ""
+}
+
+func sameRetryIdentity(a, b storedRecord) bool {
+	if a.Owner != b.Owner || *a.Record.Action != *b.Record.Action {
+		return false
+	}
+	as, bs := a.Record.Source, b.Record.Source
+	if as.PluginID != bs.PluginID || as.ConnectionID != bs.ConnectionID {
+		return false
+	}
+	ar, br := as.Resource, bs.Resource
+	if ar == nil || br == nil {
+		if ar != br {
+			return false
+		}
+	} else if !sameActionReference(ar.Reference, br.Reference) {
+		return false
+	}
+	at, bt := a.NativeAction.TypeTarget, b.NativeAction.TypeTarget
+	if at == nil || bt == nil {
+		return at == bt
+	}
+	return at.Provider == bt.Provider && at.Authority == bt.Authority && at.Type == bt.Type &&
+		slices.EqualFunc(at.Scope, bt.Scope, sameActionScopeConstraint)
+}
+
+func sameActionReference(a, b resourcev2.ResourceReference) bool {
+	aa, ba := a.Address, b.Address
+	return aa.Provider == ba.Provider && aa.Authority == ba.Authority && aa.Type == ba.Type && aa.ID == ba.ID &&
+		slices.Equal(aa.Scope, ba.Scope) && equalOptional(a.Incarnation, b.Incarnation)
+}
+
+func equalOptional[T comparable](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func sameActionScopeConstraint(a, b resourcev2.ScopeConstraint) bool {
+	if a.Dimension != b.Dimension || a.Match != b.Match {
+		return false
+	}
+	if a.Values == nil || b.Values == nil {
+		return a.Values == b.Values
+	}
+	return slices.Equal(*a.Values, *b.Values)
+}
+
+// BeginUserActionBatch commits a native user's parent and all of its children
+// together. If supplied, cancel is callable only by native Go code.
+func (s *Service) BeginUserActionBatch(owner string, parent sdk.Spec, children []sdk.Spec, cancel func() error) (sdk.Record, []sdk.Record, error) {
+	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: invocation.Request{}})
+}
+
+// BeginUserActionBatchForCaller grants cancellation of the aggregate to the
+// same authenticated window principal that admitted the batch.
+func (s *Service) BeginUserActionBatchForCaller(owner string, caller invocation.Request, parent sdk.Spec, children []sdk.Spec, cancel func() error) (sdk.Record, []sdk.Record, error) {
+	principal := caller.Principal()
+	if caller.ID() == "" || principal.Origin() != invocation.TrustedUI || principal.WindowLifetime().Err() != nil {
+		return sdk.Record{}, nil, errors.New("authenticated batch caller unavailable")
+	}
+	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: caller})
+}
+
+func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children []sdk.Spec, cancel taskCancellation) (sdk.Record, []sdk.Record, error) {
+	if !strings.HasPrefix(owner, "native:") || parent.ParentID != "" {
+		return sdk.Record{}, nil, errors.New("action batch requires a native owner and no parent")
+	}
+	if len(children) == 0 || len(children) > maxActionBatchChildren {
+		return sdk.Record{}, nil, errors.New("invalid action batch size")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	count := len(children) + 1
+	if err := s.admitRecordsLocked(owner, kindTask, count); err != nil {
+		return sdk.Record{}, nil, err
+	}
+	if uint64(count) > math.MaxUint64-s.state.Revision {
+		return sdk.Record{}, nil, errActivityRevisionExhausted
+	}
+	at := time.Now().UTC()
+	createdAt := at.Format(time.RFC3339Nano)
+	root, err := s.taskLocked(owner, parent, createdAt, cancel.run != nil)
+	if err != nil {
+		return sdk.Record{}, nil, err
+	}
+	actor := &storedActor{Kind: actorYou, SessionID: ""}
+	staged := make([]storedRecord, count)
+	staged[0] = storedRecord{
+		Record: root, Owner: owner, Actor: actor,
+		NativeAction: &storedNativeAction{
+			RetryRootID: "", Attempt: 0, Superseded: false, TypeTarget: nil, BatchSize: len(children), BatchChild: false,
+		},
+	}
+	childMetadata := &storedNativeAction{
+		RetryRootID: "", Attempt: 0, Superseded: false, TypeTarget: nil, BatchSize: 0, BatchChild: true,
+	}
+	for i, child := range children {
+		if child.ParentID != "" {
+			return sdk.Record{}, nil, errors.New("action batch child cannot supply a parent")
+		}
+		r, childErr := s.taskLocked(owner, child, createdAt, false)
+		if childErr != nil {
+			return sdk.Record{}, nil, childErr
+		}
+		if !sameBatchSource(root.Source, r.Source) {
+			return sdk.Record{}, nil, errors.New("action batch child does not match its parent's source")
+		}
+		r.ParentID = root.ID
+		staged[i+1] = storedRecord{Record: r, Owner: owner, Actor: actor, NativeAction: childMetadata}
+	}
+	var pending [maxActionBatchChildren + 1]*storedRecord
+	for i := range staged {
+		entry := &staged[i]
+		if err = s.prepareCommitLocked(entry, s.state.Revision+uint64(i+1), at); err != nil {
+			return sdk.Record{}, nil, err
+		}
+		pending[i] = entry
+	}
+	if err = s.commitPreparedLocked("", pending[:count]...); err != nil {
+		return sdk.Record{}, nil, err
+	}
+	if cancel.run != nil {
+		s.cancellations[root.ID] = cancel
+	}
+	result := make([]sdk.Record, len(children))
+	for i := range result {
+		result[i] = cloneRecord(staged[i+1].Record)
+	}
+	return cloneRecord(staged[0].Record), result, nil
+}
+
