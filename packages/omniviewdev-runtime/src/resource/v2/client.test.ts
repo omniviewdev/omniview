@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GetActions as getHostActions } from '../../action/native';
+import { actionDescriptorDigestOf, GetActions as getHostActions } from '../../action/pinnedCatalog';
 import type { ActionRequest, SchemaDocumentRequest, SchemaRequest } from './domain';
 import type { HostGetRequest } from './host';
 import type { QuerySpec } from './query';
@@ -125,18 +125,25 @@ describe('action service transport', () => {
   it.each([
     ['plugin', ''],
     ['connection', 'route/雪'],
-  ] as const)('requests the %s catalog without substituting a resource type', async (scope, connection) => {
+  ] as const)('observes the %s catalog and pins the exact decoded descriptor instance', async (scope, connection) => {
     const route = { connection };
-    const descriptor = {
-      id: 'rotate', label: 'Rotate', description: '', icon: '', scope, effect: 'write', streaming: false,
-    };
-    transport.call.mockResolvedValueOnce(JSON.stringify([descriptor]));
+    const digest = 'f'.repeat(64);
+    transport.call.mockResolvedValueOnce(`[{
+      "digest":"${digest}",
+      "descriptor":{
+        "id":"rotate","label":"Rotate","description":"","icon":"","scope":"${scope}","effect":"write","streaming":false,
+        "paramsSchema":{"type":"object","properties":{"limit":{"type":"integer","maximum":18446744073709551615}}}
+      }
+    }]`);
 
     expect(() => GetActions('provider', route, '')).toThrow('The action requires a resource target.');
     expect(transport.call).not.toHaveBeenCalled();
 
-    await expect(getHostActions('provider', route, '')).resolves.toEqual([descriptor]);
-    expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${actionService}.List`, 'provider', route, '');
+    const [descriptor] = await getHostActions('provider', route, '');
+    expect(descriptor!.paramsSchema?.properties?.limit).toEqual({ type: 'integer', maximum: '18446744073709551615' });
+    expect(actionDescriptorDigestOf(descriptor!)).toBe(digest);
+    expect(actionDescriptorDigestOf({ ...descriptor! })).toBeUndefined();
+    expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${actionService}.ListPinned`, 'provider', route, '');
   });
 
   it('opens one stream with exact input and only cancels the returned handle', async () => {

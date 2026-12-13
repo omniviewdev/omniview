@@ -366,6 +366,24 @@ describe('imperative connection readiness', () => {
     expect(transport.start).not.toHaveBeenCalled();
   });
 
+  it('withdraws one blocked readiness waiter without cancelling the shared probe', async () => {
+    const checked = deferred();
+    transport.check.mockReturnValueOnce(checked.promise);
+    const origin = new AbortController();
+    const withdrawn = new Error('The caller left before dispatch.');
+    const operation = vi.fn().mockResolvedValue('remaining work');
+    const leaving = withConnectionReady('plugin', 'opaque/id', operation, { signal: origin.signal });
+    const staying = withConnectionReady('plugin', 'opaque/id', operation);
+    origin.abort(withdrawn);
+
+    await expect(leaving).rejects.toBe(withdrawn);
+    expect(operation).not.toHaveBeenCalled();
+    checked.resolve(status('CONNECTED'));
+    await expect(staying).resolves.toBe('remaining work');
+    expect(operation).toHaveBeenCalledOnce();
+    expect(transport.check).toHaveBeenCalledOnce();
+  });
+
   it.each(['connection/status', 'plugin/crash'])('rejects detached I/O invalidated by %s while retaining event listeners', async (event) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     transport.check.mockResolvedValue(status('CONNECTED'));

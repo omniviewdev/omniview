@@ -4,7 +4,7 @@ import type { ActivityRecord } from '../activity/types';
 import { ErrorTypes } from '../errors/types';
 import type { ActionRequest } from '../resource/v2/domain';
 import { decodeActionDescriptor } from './catalogJSON';
-import { confirmExtensionCommand, retryAction, runBulkAction, runDeleteBatch } from './hostClient';
+import { confirmExtensionCommand, retryAction, runBulkAction, runDeleteBatch, withdrawDeleteBatch } from './hostClient';
 import type { ConfirmExtensionCommandRequest, DeleteBatchResult } from './hostTypes';
 
 const native = vi.hoisted(() => ({ invoke: vi.fn() }));
@@ -13,6 +13,7 @@ vi.mock('@wailsio/runtime', () => ({ Call: { ByName: native.invoke } }));
 const run = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service.Run';
 const pluginID = 'inventory/plugin';
 const route = { connection: 'route/雪' };
+const deleteToken = 'a9f08d14-3210-4f61-a3ba-49d07d978586';
 const reference = { address: { provider: 'p', authority: 'a', type: 'disk', scope: [], id: 'worker-03' }, incarnation: 'original/3' };
 const second = { ...reference, address: { ...reference.address, id: 'worker-04' }, incarnation: 'original/4' };
 const descriptor = decodeActionDescriptor(`{
@@ -78,10 +79,32 @@ describe('host action run lanes', () => {
     ] };
     native.invoke.mockResolvedValueOnce({ delete: result });
 
-    await expect(runDeleteBatch(pluginID, { route, targets })).resolves.toEqual(result);
+    await expect(runDeleteBatch(pluginID, { route, targets }, deleteToken)).resolves.toEqual(result);
     const encoded = native.invoke.mock.calls[0][3] as string;
     expect(native.invoke).toHaveBeenCalledExactlyOnceWith(run, pluginID, 'delete', encoded);
-    expect(JSON.parse(encoded)).toEqual({ route, targets });
+    expect(JSON.parse(encoded)).toEqual({ route, targets, token: deleteToken });
+  });
+
+  it.each([true, false])('returns native delete withdrawal match %s without replacing the original reply', async matched => {
+    const original = CancellablePromise.withResolvers<{ delete: DeleteBatchResult }>();
+    const cancel = vi.fn();
+    original.oncancelled = cancel;
+    native.invoke.mockReturnValueOnce(original.promise)
+      .mockResolvedValueOnce({ value: { kind: 'bool', value: matched } });
+    const targets = [{ reference }];
+    const pending = runDeleteBatch(pluginID, { route, targets }, deleteToken);
+
+    await expect(withdrawDeleteBatch(pluginID, { token: deleteToken })).resolves.toBe(matched);
+
+    const encoded = native.invoke.mock.calls[1][3] as string;
+    expect(native.invoke).toHaveBeenNthCalledWith(2, run, pluginID, 'delete-withdraw', encoded);
+    expect(JSON.parse(encoded)).toEqual({ token: deleteToken });
+    expect(cancel).not.toHaveBeenCalled();
+    const result: DeleteBatchResult = { record, outcomes: [
+      { target: targets[0]!, status: 'accepted', reference },
+    ] };
+    original.resolve({ delete: result });
+    await expect(pending).resolves.toEqual(result);
   });
 
   it.each([true, false])('returns the broker decision %s without changing the demand identity', async decision => {

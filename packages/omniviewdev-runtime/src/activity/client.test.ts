@@ -1,7 +1,7 @@
 import { CancellablePromise } from '@wailsio/runtime/cancellable';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HostStartResourceActionRequest } from '../action/hostTypes';
-import { startResourceAction } from '../action/native';
+import { startResourceAction } from '../action/tracked';
 import type { ActivityClient } from './client';
 import type {
   ActivityChange,

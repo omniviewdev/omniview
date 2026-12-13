@@ -7,20 +7,20 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func nativeDeleteBatchRequest(t *testing.T, ctrl *controller, ids ...string) actions.DeleteBatchRequest {
 	t.Helper()
 	mutation := deleteConsentRequest(t, ctrl)
-	input := actions.DeleteBatchRequest{Route: mutation.Route, Targets: make([]actions.DeleteBatchTarget, len(ids))}
+	input := actions.DeleteBatchRequest{Route: mutation.Route, Targets: make([]actions.DeleteBatchTarget, len(ids)), Token: uuid.NewString()}
 	for i, id := range ids {
 		reference := mutation.Reference
 		reference.Address.ID = id
@@ -69,7 +69,7 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 		return record, nil
 	}
 	var dispatches []resourcev2.MutationRequest
-	var atFirstSend []sdkactivity.Record
+	var atFirstSend []hostactivity.Record
 	provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
 		if len(dispatches) == 0 {
 			atFirstSend = activity.Snapshot().Records
@@ -132,6 +132,16 @@ func TestNativeDeleteBatchConfirmsOneExactSetAndRecordsPartialOutcome(t *testing
 	require.False(t, result.Outcomes[1].Error.NotDispatched)
 	require.Equal(t, "accepted", result.Outcomes[2].Status)
 	require.NotEqual(t, string(sdkaction.OutcomeSucceeded), result.Record.Task.State)
+	requestID := result.Outcomes[1].Error.RequestID
+	require.NotEmpty(t, requestID)
+	for _, record := range activity.Snapshot().Records {
+		if record.Source.Resource != nil && record.Source.Resource.Reference.Address.ID == "two" {
+			require.Contains(t, record.Presentation.Message, "The delete reply was lost.")
+			require.Contains(t, record.Presentation.Message, requestID)
+			return
+		}
+	}
+	t.Fatal("the lost reply must have a durable child diagnosis")
 }
 
 func TestNativeDeleteBatchRechecksEachTargetAfterApproval(t *testing.T) {
@@ -262,6 +272,10 @@ func TestNativeDeleteBatchDetachesTransportButParentCanCancel(t *testing.T) {
 	}()
 
 	execution := waitForDeleteConsent(t, running)
+	acknowledged, err := ctrl.WithdrawDelete(windows.Context(window), "p1", input.Token)
+	require.NoError(t, err)
+	require.True(t, acknowledged)
+	require.NoError(t, execution.Err(), "withdrawal after native commit must not cancel the delete")
 	_, bounded := execution.Deadline()
 	require.True(t, bounded, "detached execution must retain a deadline")
 	cancel()
@@ -275,7 +289,7 @@ func TestNativeDeleteBatchDetachesTransportButParentCanCancel(t *testing.T) {
 	}
 	require.NotEmpty(t, parentID)
 	frontend := &hostactivity.FrontendService{Service: activity, Realm: windows.WindowRealm}
-	_, err := frontend.RequestCancellation(window, parentID)
+	_, err = frontend.RequestCancellation(window, parentID)
 	require.NoError(t, err)
 
 	out := waitForDeleteConsent(t, done)
@@ -285,6 +299,53 @@ func TestNativeDeleteBatchDetachesTransportButParentCanCancel(t *testing.T) {
 	require.Equal(t, "skipped", out.result.Outcomes[1].Status)
 	require.Equal(t, "skipped", out.result.Outcomes[2].Status)
 	require.Empty(t, running)
+	acknowledged, err = ctrl.WithdrawDelete(windows.Context(window), "p1", input.Token)
+	require.NoError(t, err)
+	require.True(t, acknowledged, "a late withdrawal must not discard an already completed reply")
+}
+
+func TestNativeDeleteWithdrawalRevokesOnlyItsPendingOwner(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	newTestActionRecorder(t, ctrl)
+	provider := finiteTestProvider("native")
+	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) { return batchDeleteRecord(req), nil }
+	var sent atomic.Int32
+	provider.MutateFunc = func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error) {
+		sent.Add(1)
+		return resourcev2.Record{}, nil
+	}
+	registerMockPlugin(ctrl, "p1", provider)
+	input := nativeDeleteBatchRequest(t, ctrl, "one")
+	windows, open := newActionTestWindows(t.Context(), t, ctrl.RetireSourceOwner)
+	owner, other := windows.Context(open(1)), windows.Context(open(2))
+	found, err := ctrl.WithdrawDelete(owner, "p1", input.Token)
+	require.NoError(t, err)
+	require.False(t, found, "unknown token allows caller to cancel its original transport")
+
+	presented, _ := holdDeleteConsent(ctrl)
+	done := make(chan error, 1)
+	go func() {
+		_, err := ctrl.RunDeleteBatch(owner, "p1", input)
+		done <- err
+	}()
+	waitForDeleteConsent(t, presented)
+
+	found, err = ctrl.WithdrawDelete(other, "p1", input.Token)
+	require.NoError(t, err)
+	require.False(t, found)
+	found, err = ctrl.WithdrawDelete(owner, "different-plugin", input.Token)
+	require.NoError(t, err)
+	require.False(t, found)
+	_, err = ctrl.RunDeleteBatch(owner, "p1", input)
+	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
+
+	found, err = ctrl.WithdrawDelete(owner, "p1", input.Token)
+	require.NoError(t, err)
+	require.True(t, found)
+	problem := requireAppError(t, waitForDeleteConsent(t, done))
+	require.Equal(t, "CANCELLED", problem.Code)
+	require.True(t, problem.NotDispatched)
+	require.Zero(t, sent.Load())
 }
 
 func TestNativeDeleteBatchFencesEpochAfterFinalAuthorization(t *testing.T) {

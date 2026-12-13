@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,6 +76,82 @@ func TestNativeRecorderPinsInstanceWithoutRecordingActionData(t *testing.T) {
 	require.NotContains(t, string(snapshot), secret.String)
 }
 
+func batchRecorderTestContext(t *testing.T, first resourcev2.ActionRequest) context.Context {
+	t.Helper()
+	window := invocation.NewScope(invocation.TrustedUI)
+	ctx, err := invocation.NewBoundary(nil).Admit(window.Context(t.Context()), "resource.Action", actionTarget(pipelineGuardPlugin, first))
+	require.NoError(t, err)
+	return ctx
+}
+
+func TestNativeRecorderBatchFallsBackForInvalidParentTitle(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		title string
+		label string
+		want  string
+	}{
+		{name: "empty", title: "", label: "", want: "restart"},
+		{name: "over 512 bytes", title: strings.Repeat("é", 257), label: "Restart", want: "Restart"},
+		{name: "exactly 512 bytes", title: strings.Repeat("é", 256), label: "Restart", want: strings.Repeat("é", 256)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := newRegistryFixture(t, 1, 1)
+			descriptor := &fixture.list[0]
+			descriptor.ID, descriptor.Label = "restart", tc.label
+			descriptor.Scope, descriptor.Effect = sdkaction.ScopeInstance, sdkaction.EffectWrite
+			request := recorderInstanceRequest(fixture, "object", nil)
+			request.ExpectedDescriptor = descriptor
+			ctx := batchRecorderTestContext(t, request)
+			recorder := NewRecorder(newRecorderTestService(t), nil).(*nativeRecorder)
+
+			parent, children, err := recorder.beginBatch(ctx, pipelineGuardPlugin, tc.title, []resourcev2.ActionRequest{request}, nil)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, parent.Current().Presentation.Title)
+			require.Len(t, children, 1)
+			require.Equal(t, parent.ID(), children[0].Current().ParentID)
+		})
+	}
+}
+
+func TestNativeRecorderSkippedChildSurvivesRejectedPresentation(t *testing.T) {
+	fixture := newRegistryFixture(t, 1, 1)
+	request := recorderInstanceRequest(fixture, "object", nil)
+	ctx := batchRecorderTestContext(t, request)
+	service := newRecorderTestService(t)
+	notices := make(chan recorderNotice, 2)
+	recorder := NewRecorder(service, func(plugin, id string, err error, unavailable bool) {
+		notices <- recorderNotice{plugin: plugin, id: id, err: err, unavailable: unavailable}
+	}).(*nativeRecorder)
+	_, children, err := recorder.beginBatch(ctx, pipelineGuardPlugin, "Change resources", []resourcev2.ActionRequest{request}, nil)
+	require.NoError(t, err)
+	require.Len(t, children, 1)
+	child := children[0]
+	initial := child.Current().Presentation
+
+	var invalid sdkactivity.Presentation
+	skipBatchRecording(child, invalid)
+	notice := receiveConsentTest(t, notices)
+	require.Equal(t, child.ID(), notice.id)
+	require.ErrorIs(t, notice.err, hostactivity.ErrTaskPresentation)
+	require.False(t, notice.unavailable)
+
+	child.Observe(ActionSnapshot{
+		Sequence: 2, Event: ActionEventDTO{Type: sdkaction.EventComplete, Activity: nil, Data: nil, Error: nil},
+		Terminal: true, ResultUnavailable: false,
+	})
+	record := child.Current()
+	require.Equal(t, string(sdkaction.OutcomeCancelled), record.Task.State)
+	require.Equal(t, initial, record.Presentation)
+	for _, item := range service.Snapshot().Records {
+		if item.ID == child.ID() {
+			require.True(t, item.BatchSkipped)
+			return
+		}
+	}
+	t.Fatal("skipped child missing from activity")
+}
+
 func TestNativeRecorderBatchRequiresOwnedCallerAndCommitsExactChildren(t *testing.T) {
 	fixture := newRegistryFixture(t, 1, 1)
 	fixture.list[0].Scope = sdkaction.ScopeInstance
@@ -85,12 +162,10 @@ func TestNativeRecorderBatchRequiresOwnedCallerAndCommitsExactChildren(t *testin
 	requests := []resourcev2.ActionRequest{first, second}
 	service := newRecorderTestService(t)
 	recorder := NewRecorder(service, nil).(*nativeRecorder)
-	window := invocation.NewScope(invocation.TrustedUI)
-	ctx, err := invocation.NewBoundary(nil).Admit(window.Context(t.Context()), "resource.Action", actionTarget(pipelineGuardPlugin, first))
-	require.NoError(t, err)
+	ctx := batchRecorderTestContext(t, first)
 
 	foreign := invocation.NewScope(invocation.TrustedUI).Context(ctx)
-	_, _, err = recorder.beginBatch(foreign, pipelineGuardPlugin, "Change resources", requests, nil)
+	_, _, err := recorder.beginBatch(foreign, pipelineGuardPlugin, "Change resources", requests, nil)
 	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
 	_, _, err = recorder.beginBatch(ctx, "other-plugin", "Change resources", requests, nil)
 	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))

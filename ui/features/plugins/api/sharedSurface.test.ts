@@ -30,6 +30,8 @@ const HOST_ONLY_NAMES = [
   'CopyClientSetup',
   'EstateInventoryBinding',
   'AttachEstateInventory',
+  'ListPinned',
+  'actionDescriptorDigestOf',
   'assertHostActionRequestBudget',
   'callHostAction',
   'confirmExtensionCommand',
@@ -37,6 +39,7 @@ const HOST_ONLY_NAMES = [
   'runBulkAction',
   'runDeleteBatch',
   'watchHostActionReadiness',
+  'withdrawDeleteBatch',
   'withHostActionConnectionReady',
 ] as const;
 
