@@ -141,8 +141,10 @@ type Core = {
   composing: boolean;
   /** The chosen row ID; empty while Enter follows the first available result. */
   active: string;
-  /** Keep a deferred choice by ID, even after the index drops that row. */
+  /** Keep a targeted choice by ID, even after the source drops that row. */
   guardedFocus: boolean;
+  /** An implicit targeted choice stays pinned until the next search or explicit selection. */
+  guardedDefault: string;
   current: Route | undefined;
   running: string;
   notice: string;
@@ -155,9 +157,15 @@ type Wanted = { readonly list: readonly AsyncSource[]; readonly overflow: number
 
 const EMPTY = Object.freeze([]);
 
-const fresh = (recents: readonly Recent[], reusedTab = false): Core => ({ open: false, reusedTab, query: '', applied: '', kind: 'all', view: 'results', chips: EMPTY, memo: EMPTY, chip: -1, composing: false, active: '', guardedFocus: false, current: undefined, running: '', notice: '', recents });
+const fresh = (recents: readonly Recent[], reusedTab = false): Core => ({ open: false, reusedTab, query: '', applied: '', kind: 'all', view: 'results', chips: EMPTY, memo: EMPTY, chip: -1, composing: false, active: '', guardedFocus: false, guardedDefault: '', current: undefined, running: '', notice: '', recents });
 
-const selectionOf = (row: Row | undefined): Selection => ({ active: row?.id ?? '', guardedFocus: row?.action.type === 'resolve' });
+function guardsCommand(row: Row | undefined): boolean {
+  return row?.action.type === 'run' && row.action.command.requireReselection === true;
+}
+
+function selectionOf(row: Row | undefined): Selection {
+  return { active: row?.id ?? '', guardedFocus: row?.action.type === 'resolve' || guardsCommand(row) };
+}
 
 const isTabReuse = (result: OpenResult | TabResult): boolean =>
   result.status === 'done' && (!('change' in result) || (result.change === 'activated' && result.focused));
@@ -378,10 +386,15 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     }
 
     let selected: Selection = view === 'results' ? core : detailChoice;
-    let index = selected.active === '' ? rows.findIndex(canPreselect) : rows.findIndex((row) => row.id === selected.active);
-    if (selected.active === '') {
+    const target = selected.active || (view === 'results' ? core.guardedDefault : '');
+    let index = target === '' ? rows.findIndex(canPreselect) : rows.findIndex((row) => row.id === target);
+    if (target === '') {
       index = index < 0 && rows.length > 0 ? 0 : index;
-    } else if (index < 0 && !selected.guardedFocus) {
+      const row = rows[index];
+      if (view === 'results' && row !== undefined && guardsCommand(row)) {
+        core = { ...core, guardedDefault: row.id };
+      }
+    } else if (index < 0 && selected.active !== '' && !selected.guardedFocus) {
       index = rows.length === 0 ? -1 : Math.min(Math.max(fallback, 0), rows.length - 1);
       selected = selectionOf(rows[index]);
       if (view === 'results') {
@@ -667,7 +680,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       cancelOpening();
     }
 
-    core = { ...core, ...(next.active === undefined ? {} : { guardedFocus: false }), ...next, notice: '' };
+    core = { ...core, ...(next.active === undefined ? {} : { guardedFocus: false, guardedDefault: '' }), ...next, notice: '' };
   };
 
   // ---- the registry

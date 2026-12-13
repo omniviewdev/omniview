@@ -387,6 +387,19 @@ describe('kinds and their prefixes (S67)', () => {
   });
 });
 
+it('falls back to another ordinary command when the focused command disappears', () => {
+  const f = makePalette();
+  let current = command('first', 'Switch view');
+  f.palette.registerProvider(host(() => [current]));
+  f.palette.open({ kind: 'commands' });
+  f.palette.setQuery('Switch view');
+  expect(f.palette.focus(rows(f)[0]?.id ?? '')).toBe(true);
+  current = command('second', 'Switch view');
+  f.palette.refresh();
+  expect(f.palette.key({ target: 'input', key: 'Enter' }).result).toMatchObject({ status: 'ran', outcome: 'done' });
+  expect(f.ran).toEqual([expect.objectContaining({ id: 'second' })]);
+});
+
 describe('no result (S73)', () => {
   it('says so, offers the plugin homes, and keeps the query editable', () => {
     const f = makePalette();

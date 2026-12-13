@@ -43,6 +43,10 @@ import { openable } from '../contract/admit';
 import { readKeywords } from '../contract/sidebarKeywords';
 import { readTarget } from '../contract/sidebarTargets';
 import type { ContributionV1, FrameV1, PanelHostV1, SidebarNodeV1 } from '../contract/v1';
+import type { ActionHost } from './actions/host';
+import { findPaletteAction, projectPalette, RUN_PALETTE_ACTION } from './actions/project/palette';
+import { triggerAction } from './actions/run';
+import type { ActionItemV1 } from './actions/types';
 import { laneNameOf, type ConnectionNames } from './connectionName';
 import type { HostConnections } from './connections';
 import type { HostConnection } from './connections/types';
@@ -85,13 +89,12 @@ function lostConnection(previous: readonly HostConnection[], next: readonly Host
 // with, and what it keeps up to date while the window lives. The model is plugin-agnostic and so is this: what a plugin is called, where its pages are and whether a route can open all come from
 // what the host already answers (`Contributions`, the plugin source, the sidebar nodes a plugin's hook published), and the host's own words are the only ones written here.
 //
-// There are three sources, all of the host's, and each answers synchronously from what the host holds at the moment it is asked: nothing is kept between one question and the next, so there is
-// nothing to go stale. The model scores, filters and ranks what a source returns; a source returns the candidates that could answer and does not look at the query. While the palette is narrowed
-// to a plugin (ch16 S69) the places of the others are not offered, and the host's commands still are.
+// The host's sources answer synchronously from current window state. A source returns candidates without looking at the query; the model scores, filters and ranks them.
+// While the palette is narrowed to a plugin (ch16 S69), it offers that plugin's places and actions alongside the host's own commands.
 //   Pages     the home of each plugin, whatever state it is in, and a row for each page of a plugin that is ready that its sidebar opens (section Go to). A page's row says where it is as the design lab's kind rows do
 //             ("Workloads", the connection first when the palette is not narrowed to it) and is found by the keywords its sidebar entry gives it (`contract/sidebarKeywords.ts`), which the palette ranks as names.
 //   Tabs      the open tabs, in the strip's order (section Tabs).
-//   Commands  what the host can do from here, each with the reason it cannot when it cannot (section Commands).
+//   Commands  what the host can do from here, including actions for the foreground, each with the reason it cannot when it cannot (section Commands).
 // And one more for each provider a plugin that is ready declares (contract/v1.ts, `palette`; `paletteProviders.ts` makes them): registered when the plugin is ready and taken away, with its pending requests and its rows,
 // when it is not (PO1). A plugin's rows open through the tab model exactly as the host's own do, and a command a row names runs the plugin's own function, looked up again immediately before it runs.
 
@@ -149,6 +152,8 @@ export type HostPaletteDeps = {
   /** The slot overlay's switch, and where what a choice came to is said (EX5b). Absent: the window has no extension slots, and the command is not offered. */
   readonly slots?: { readonly overlay: SlotSwitch; readonly say: (text: string) => void } | undefined;
   readonly resources?: { readonly transport: ObservedResourceTransport; readonly open: NonNullable<PaletteSeam['openDeferred']>; readonly context: ObservedRankingContextSource } | undefined;
+  /** The window's single catalog and runner for actions eligible in the foreground. */
+  readonly actions?: Pick<ActionHost, 'active' | 'current' | 'snapshot' | 'subscribe' | 'runner'> | undefined;
 };
 
 /** A thing a plugin's provider did that the palette did not take: which provider (`<plugin>:<its own id>`), and a sentence for the plugin's author. */
@@ -685,6 +690,9 @@ function activeRoute(tabs: TabsStore): Route | undefined {
 /** The command a connection's row runs: the plugin and the connection's key are its argument. */
 const GO_CONNECTION = 'host.connection.go';
 
+const ACTION_UNAVAILABLE: PaletteCommandOutcome = Object.freeze({ ok: false, reason: 'This action is no longer available for the current target.' });
+const ACTION_BUSY: PaletteCommandOutcome = Object.freeze({ ok: false, reason: 'Another action is already running in this window.' });
+
 /**
  * A row for each connection of each plugin that is ready (HM1): found by its NAME, saying the plugin and the state it is in, and by the words "connection" and "switch". Choosing one runs `host.connection.go`: the tab on screen goes to it when
  * the tab is the plugin's, else a tab opens at the plugin's first page in it, and a connection that is not connected is started first, with the palette saying why when it cannot be. A palette narrowed to one connection lists none: they are
@@ -725,7 +733,7 @@ function connectionsOf({ plugins, connections }: HostPaletteDeps, scope: Palette
  * calls `attach` once it is on screen.
  */
 export function createHostPalette(deps: HostPaletteDeps): HostPalette {
-  const { tabs, plugins, contributions, nodes, frames, names, platform, themePreview } = deps;
+  const { tabs, plugins, contributions, nodes, frames, names, platform, themePreview, actions } = deps;
   /**
    * What the model is told of a place when it lists Recent: the plugin's description, which says a connection by its name or not at all (`contributions.describe`). A route that carries no key has no scope, but its page's lane
    * still says which connection it is read in, as Go to and Tabs say it: Recent says it too, in a scope that has no key to give.
@@ -760,6 +768,9 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       },
     },
   }));
+  let actionLaunchPending = false;
+  let lastActionReceipt = 0;
+  const actionReceipts = new WeakMap<ActionItemV1, number>();
   // The command is looked up again, and checked against what is true now, immediately before it runs: the palette may have listed it a moment ago, and the host answers for the rest. The app menu runs its items through it too.
   const run = (command: PaletteCommandRef): PaletteCommandOutcome | Promise<PaletteCommandOutcome> => {
     // The app menu's Search opens the palette, as its chord does. The palette never lists it: it is open when a person could choose it.
@@ -794,6 +805,39 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
 
       return deps.connections.actions.goOrSwitch(target, connection).then((result): PaletteCommandOutcome =>
         result.ok ? true : result.cancelled ? { keepOpen: true } : { ok: false, reason: result.reason });
+    }
+
+    if (command.id === RUN_PALETTE_ACTION) {
+      const { arg } = command;
+      const state = store.getSnapshot();
+      if (actions === undefined || !state.open || !state.frameCurrent || state.picker !== undefined ||
+          !Array.isArray(arg) || arg.length !== 2 || typeof arg[0] !== 'string' || typeof arg[1] !== 'number') {
+        return ACTION_UNAVAILABLE;
+      }
+
+      const [plugin, ...chips] = state.chips;
+      const item = findPaletteAction(actions.active(), { plugin: plugin?.plugin ?? null, chips, scope: chips[0] ?? null, kind: state.kind }, arg[0]);
+      if (item === undefined || actionReceipts.get(item) !== arg[1] || !actions.current(item)) {
+        return ACTION_UNAVAILABLE;
+      }
+
+      if (item.disabledReason !== undefined) {
+        return { ok: false, reason: item.disabledReason };
+      }
+
+      const runner = actions.runner;
+      if (actionLaunchPending || runner.busy()) {
+        return ACTION_BUSY;
+      }
+
+      // The palette returns focus when it closes. Let it close before the runner can open a parameter sheet.
+      actionLaunchPending = true;
+      setTimeout(() => {
+        actionLaunchPending = false;
+        // The receipt fences the pick; the exact catalog item and foreground visit fence the draft.
+        triggerAction(runner, item, { current: () => actions.current(item), watch: changed => actions.subscribe(changed) });
+      }, 0);
+      return true;
     }
 
     // A command a plugin's row names, by the id the plugin and the command make together: the plugin may have left since the row was listed.
@@ -859,6 +903,13 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
     }
   };
 
+  // A receipt names one live item, not the window-wide snapshot. Unrelated loads do not rewrite a pressed row.
+  let actionRows: {
+    revision: number;
+    readonly items: readonly ActionItemV1[];
+    readonly scope: PaletteScope;
+    readonly rows: readonly PaletteCandidate[];
+  } | undefined;
   const sources: readonly PaletteSource[] = [
     { id: 'host:pages', ...OWN, title: 'Pages', section: 'goto', match: (_query, scope) => pagesOf(deps, scope, tell) },
     { id: 'host:tabs', ...OWN, title: 'Tabs', section: 'tabs', match: (_query, scope) => tabsOf(deps, scope.plugin) },
@@ -868,8 +919,38 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       ...OWN,
       title: 'Commands',
       section: 'commands',
-      match: () =>
-        commandsOf(deps, changeTheme).map(({ id, title, context, icon, shortcut, unavailable }) => ({ id, kind: 'command', title, context, icon, shortcut, unavailable, keywords: title.toLowerCase(), command: { id } })),
+      match: (_query, scope) => {
+        const rows = commandsOf(deps, changeTheme).map<PaletteCandidate>(({ id, title, context, icon, shortcut, unavailable }) => ({ id, kind: 'command', title, context, icon, shortcut, unavailable, keywords: title.toLowerCase(), command: { id } }));
+        if (actions === undefined) {
+          return rows;
+        }
+
+        const revision = actions.snapshot();
+        const previous = actionRows;
+        const items = previous?.revision === revision ? previous.items : actions.active();
+        let currentRows: readonly PaletteCandidate[];
+        if (previous?.items !== items || previous.scope.kind !== scope.kind ||
+            previous.scope.plugin !== scope.plugin || previous.scope.chips.length !== scope.chips.length ||
+            scope.chips.some((chip, index) => chip.kind !== previous.scope.chips[index]?.kind || chip.id !== previous.scope.chips[index]?.id)) {
+          for (const item of items) {
+            if (!actionReceipts.has(item)) {
+              actionReceipts.set(item, ++lastActionReceipt);
+            }
+          }
+
+          currentRows = projectPalette(items, scope, actionReceipts);
+          actionRows = { revision, items, scope, rows: currentRows };
+        } else {
+          previous.revision = revision;
+          currentRows = previous.rows;
+        }
+
+        for (const row of currentRows) {
+          rows.push(row);
+        }
+
+        return rows;
+      },
     },
     ...(deps.resources === undefined ? [] : [observedResourceSource(deps.resources.transport, deps.resources.context, names?.named.bind(names))]),
   ];
@@ -1036,6 +1117,7 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
         refresh();
       }),
       nodes.subscribe(refresh),
+      ...(actions === undefined ? [] : [actions.subscribe(refresh)]),
       ...(deps.panel === undefined || deps.filterButton === undefined ? [] : [deps.panel.subscribeTo(state => state.maximized, () => {
         refresh(); 
       })]),

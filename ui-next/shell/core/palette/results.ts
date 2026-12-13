@@ -111,7 +111,11 @@ function readCommand(raw: unknown): CommandRef | undefined {
     return undefined;
   }
 
-  return Object.freeze({ id, ...(arg === undefined ? {} : { arg }), ...(target === undefined ? {} : { target }), ...(raw.keepOpen === true ? { keepOpen: true } : {}) });
+  return Object.freeze({
+    id, ...(arg === undefined ? {} : { arg }), ...(target === undefined ? {} : { target }),
+    ...(raw.keepOpen === true ? { keepOpen: true } : {}),
+    ...(raw.requireReselection === true ? { requireReselection: true } : {}),
+  });
 }
 
 function readInto(raw: unknown): Into | undefined {

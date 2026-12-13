@@ -75,6 +75,8 @@ export type CommandRef = {
   readonly target?: Json | undefined;
   /** The palette stays open after it ran. */
   readonly keepOpen?: boolean | undefined;
+  /** Do not transfer selection to another row if this command disappears. */
+  readonly requireReselection?: boolean | undefined;
 };
 
 /** A step inward (S69): what the chip it adds says. */

@@ -1,10 +1,14 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { isIconName } from '@omniviewdev/kit';
+import type { AccessRoute, ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, createTabsStore, ACCESSIBLE_VIEW_COMMAND, NEW_TERMINAL, seedChips, SCREEN_READER_COMMAND, TERMINAL_TOOL, TERMINAL_TOOL_ID, type Destination, type PaletteStore, type PanelStore, type Route, type TabsStore } from '../../shell';
 import type { FrameV1, PaletteCommandV1, PaletteJsonV1, PaletteMatchProviderV1, PaletteRowV1, PaletteSearchProviderV1, PaletteV1, PanelHostV1, SidebarNodeV1 } from '../contract/v1';
 import { acme, answering, widgetPage } from '../testing';
+import { createActionRunner } from './actions/run';
+import { createActionStore } from './actions/store';
+import type { ActionItemV1, ActionTargetV1 } from './actions/types';
 import { ConnectionNames } from './connectionName';
 import { createContributions, HOME_PAGE, routeKey, type PluginSource } from './contributions';
 import { connection, connectionStore } from './homeTesting';
@@ -12,6 +16,14 @@ import { createHostPalette, type HostPalette, type HostPaletteDeps } from './pal
 import { createSlotSwitch } from './slotSwitch';
 import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
+
+const startPaletteAction = vi.hoisted(() => vi.fn());
+vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original => ({
+  ...await original<Record<string, unknown>>(),
+  startResourceAction: startPaletteAction,
+  watchHostActionReadiness: vi.fn(() => () => undefined),
+  withHostActionConnectionReady: async (_plugin: string, _route: AccessRoute, dispatch: () => Promise<unknown>) => dispatch(),
+}));
 
 // The host's side of the command palette (palette.ts): the three sources it registers (pages, tabs, commands), the commands it runs, what the palette opens with, and what it keeps up to date while
 // the window lives. Built over a plugin source, a tab store and a contributions object made the way contributions.test.ts and PluginHost.test.tsx make theirs; the palette store is the real one
@@ -169,6 +181,7 @@ type Setup = {
   /** Present, the palette offers the command that shows and hides the extension slots. */
   readonly slots?: HostPaletteDeps['slots'];
   readonly filterButton?: HostPaletteDeps['filterButton'];
+  readonly actions?: HostPaletteDeps['actions'];
   /** The names the window learned and the host's list that gives them: what a row of the palette says a connection by. */
   readonly names?: ConnectionNames;
 };
@@ -214,7 +227,7 @@ function build(setup: Setup = {}): World {
     },
   });
   const watched = watching(setup.tabs === undefined ? tabs : setup.tabs(tabs));
-  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots });
+  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots, actions: setup.actions });
   return {
     palette,
     store: palette.store,
@@ -257,6 +270,247 @@ function nameConnection(w: World, route: Route, name: string, title = 'Widgets',
 
 const rowsOf = (w: World, section: string) => w.store.getSnapshot().sections.find((candidate) => candidate.id === section)?.rows ?? [];
 const titlesOf = (w: World, section: string): string[] => rowsOf(w, section).map((row) => row.title.text);
+
+describe('foreground actions in the Commands source', () => {
+  const descriptor: ActionDescriptor = {
+    id: 'review', label: 'Review focused item', description: '', icon: 'box', scope: 'instance', effect: 'write', streaming: false,
+    presentation: { palette: true }, paramsSchema: { type: 'object', properties: { note: { type: 'string' } } },
+  };
+
+  function fixture() {
+    const catalog = createActionStore(async () => [descriptor, { ...descriptor, id: 'preview', label: 'Preview focused item' }]);
+    const runner = createActionRunner(catalog);
+    const target = (id: string, connection = 'west'): ActionTargetV1 => ({
+      pluginID: 'acme', route: { connection },
+      reference: { address: { provider: 'acme', authority: 'realm', type: 'acme/item', scope: [], id } },
+    });
+    let focused = target('one');
+    const origins = new WeakMap<ActionItemV1, ActionTargetV1>();
+    let projection: { readonly target: ActionTargetV1; readonly version: number; readonly items: readonly ActionItemV1[] } | undefined;
+    let revision = 0;
+    const listeners = new Set<() => void>();
+    const publish = () => {
+      revision += 1;
+      for (const listener of listeners) {
+        listener();
+      }
+    };
+
+    const stopCatalog = catalog.subscribe(publish);
+    const actions: NonNullable<HostPaletteDeps['actions']> = {
+      active: () => {
+        const version = catalog.snapshot();
+        if (projection?.target === focused && (projection.version === version ||
+            (projection.items.length > 0 && projection.items.every(catalog.current)))) {
+          return projection.items;
+        }
+
+        const items = catalog.items(focused);
+        for (const item of items) {
+          origins.set(item, focused);
+        }
+
+        projection = { target: focused, version, items };
+        return items;
+      },
+      current: item => origins.get(item) === focused && catalog.current(item),
+      snapshot: () => revision, runner,
+      subscribe: listener => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener); 
+        };
+      },
+    };
+    const w = build({ actions });
+    let stopPalette: (() => void) | undefined = w.palette.attach();
+    function detachPalette() {
+      stopPalette?.();
+      stopPalette = undefined;
+    }
+
+    const release = catalog.retain(focused);
+    w.store.open({ kind: 'commands' });
+    w.store.setQuery('Review focused item');
+
+    return {
+      ...w, catalog, runner, listeners, target, detachPalette,
+      focus(id: string, notify = true) {
+        focused = target(id);
+        if (notify) {
+          publish();
+        }
+      },
+      pick(title = descriptor.label) {
+        const row = rowsOf(w, 'commands').find(candidate => candidate.title.text === title);
+        if (row?.action.type !== 'run') {
+          throw new Error('Missing action row');
+        }
+
+        return { id: row.id, command: row.action.command };
+      },
+      dispose() {
+        detachPalette();
+        runner.dispose();
+        stopCatalog();
+        release();
+        catalog.dispose();
+      },
+    };
+  }
+
+  it('refreshes open results when the catalog arrives and replaces old picks without changing the row identity', async () => {
+    const w = fixture();
+    try {
+      expect(titlesOf(w, 'commands')).not.toContain(descriptor.label);
+      await Promise.resolve();
+      const original = w.pick();
+      w.catalog.invalidate('acme', 'west');
+      expect(titlesOf(w, 'commands')).not.toContain(descriptor.label);
+      await Promise.resolve();
+      const refreshed = w.pick();
+      expect(refreshed.id).toBe(original.id);
+      expect(w.palette.run(original.command)).toMatchObject({ ok: false });
+      expect(w.runner.getSnapshot()).toBeNull();
+      expect(w.store.activate(refreshed.id)).toMatchObject({ status: 'ran', outcome: 'done' });
+      expect(w.store.getSnapshot().open).toBe(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(w.runner.getSnapshot()).toMatchObject({ kind: 'parameters' });
+      expect(w.listeners.size).toBe(2);
+      w.detachPalette();
+      expect(w.listeners.size).toBe(1);
+    } finally {
+      w.dispose();
+    }
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(w.listeners.size).toBe(0);
+  });
+
+  it.each([false, true])('does not let Enter run a replacement target (explicit selection: %s)', async explicit => {
+    const w = fixture();
+    try {
+      await Promise.resolve();
+      const original = w.pick();
+      expect(w.store.getSnapshot().active).toBe(original.id);
+      if (explicit) {
+        expect(w.store.focus(original.id)).toBe(true);
+      }
+
+      w.focus('two');
+      const replacement = w.pick();
+      expect(w.store.key({ target: 'input', key: 'Enter' }).result).toMatchObject({ status: 'refused', reason: 'none' });
+      expect(w.store.getSnapshot().open).toBe(true);
+      expect(w.store.focus(replacement.id)).toBe(true);
+      expect(w.store.key({ target: 'input', key: 'Enter' }).result).toMatchObject({ status: 'ran', outcome: 'done' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(w.runner.getSnapshot()).toMatchObject({
+        kind: 'parameters', item: { ref: { target: { reference: { address: { id: 'two' } } } } },
+      });
+    } finally {
+      w.dispose();
+    }
+  });
+
+  it('accepts a pressed action after a different connection loads its catalog before release', async () => {
+    const w = fixture();
+    try {
+      await Promise.resolve();
+      const original = w.pick();
+      const before = w.store.getSnapshot().frameRevision;
+      const releaseOther = w.catalog.retain(w.target('one', 'east'));
+      try {
+        await Promise.resolve();
+        expect(w.store.activate(original.id, undefined, before)).toMatchObject({ status: 'ran', outcome: 'done' });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(w.runner.getSnapshot()).toMatchObject({ kind: 'parameters' });
+      } finally {
+        releaseOther();
+      }
+    } finally {
+      w.dispose();
+    }
+  });
+
+  it('submits the same draft after a different connection loads its catalog', async () => {
+    const w = fixture();
+    try {
+      await Promise.resolve();
+      w.store.activate(w.pick().id);
+      await vi.advanceTimersByTimeAsync(0);
+      const form = w.runner.getSnapshot();
+      if (form?.kind !== 'parameters') {
+        throw new Error('Missing parameter form');
+      }
+
+      const releaseOther = w.catalog.retain(w.target('one', 'east'));
+      await Promise.resolve();
+      const input = { kind: 'map', value: { note: { kind: 'string', value: 'Keep this draft' } } } as const;
+      startPaletteAction.mockResolvedValueOnce({ id: 'admitted' });
+      form.submit(input);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(startPaletteAction).toHaveBeenCalledOnce();
+      expect(startPaletteAction.mock.calls[0]?.[0]).toMatchObject({
+        pluginID: 'acme', request: { action: 'review', route: { connection: 'west' }, input },
+      });
+      expect(w.runner.getSnapshot()).toBeNull();
+      releaseOther();
+    } finally {
+      startPaletteAction.mockReset();
+      w.dispose();
+    }
+  });
+
+  it('refuses a second action and keeps search open while a draft is active', async () => {
+    const w = fixture();
+    try {
+      await Promise.resolve();
+      w.store.activate(w.pick().id);
+      await vi.advanceTimersByTimeAsync(0);
+      const first = w.runner.getSnapshot();
+      expect(first).toMatchObject({ kind: 'parameters' });
+      w.store.open({ kind: 'commands' });
+      w.store.setQuery('Preview focused item');
+      expect(w.store.activate(w.pick('Preview focused item').id)).toMatchObject({ status: 'ran', outcome: 'refused' });
+      expect(w.store.getSnapshot()).toMatchObject({ open: true, notice: 'Preview focused item: Another action is already running in this window.' });
+      expect(w.runner.getSnapshot()).toBe(first);
+    } finally {
+      w.dispose();
+    }
+  });
+
+  it('rechecks focus before accepting an old pick and before submitting parameters', async () => {
+    const w = fixture();
+    try {
+      await Promise.resolve();
+      const first = w.pick();
+      // The foreground changed before its notification was delivered.
+      w.focus('two', false);
+      expect(w.palette.run(first.command)).toMatchObject({ ok: false });
+      expect(w.runner.getSnapshot()).toBeNull();
+      w.focus('two');
+      const second = w.pick();
+      expect(second.id).not.toBe(first.id);
+      expect(w.store.activate(second.id)).toMatchObject({ status: 'ran', outcome: 'done' });
+      await vi.advanceTimersByTimeAsync(0);
+      const form = w.runner.getSnapshot();
+      if (form?.kind !== 'parameters') {
+        throw new Error('Missing parameter form');
+      }
+
+      // A visit that leaves and returns to the same resource does not revive the draft.
+      w.focus('three', false);
+      w.focus('two', false);
+      form.submit({ kind: 'map', value: {} });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(w.runner.getSnapshot()).toMatchObject({
+        kind: 'failure', message: 'This action is no longer available for the current target.',
+      });
+    } finally {
+      w.dispose();
+    }
+  });
+});
 
 it('drops retained host rows when their plugin leaves, even if it declared no search provider', () => {
   const w = build({ entries: [ACME] });
