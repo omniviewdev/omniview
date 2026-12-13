@@ -21,6 +21,10 @@ type BulkOptions = LiveOptions & { readonly input?: Value };
 type RunOptions = BulkOptions & {
   readonly authorize?: () => Promise<boolean>;
   readonly retryOf?: string;
+  /** Optional predecessor guard, used only until the retry request is sent. */
+  readonly retryCurrent?: () => boolean;
+  /** Releases caller demand after admission/failure or after any visible read result closes. */
+  readonly release?: () => void;
 };
 type DeleteOptions = {
   readonly request: DeleteBatchRequest;
@@ -42,7 +46,8 @@ type ActionDialog = DialogBase & (
 
 export type ActionRunner = {
   readonly runAction: (item: ActionItemV1, options?: RunOptions) => Promise<void>;
-  readonly runBulk: (items: readonly ActionItemV1[], options?: BulkOptions) => Promise<void>;
+  /** Returns the admitted parent; its terminal outcome is reported by the activity feed. */
+  readonly runBulk: (items: readonly ActionItemV1[], options?: BulkOptions) => Promise<ActivityRecord>;
   readonly runDelete: (item: ActionItemV1, options: DeleteOptions) => Promise<DeleteBatchResult>;
   readonly subscribe: (listener: () => void) => () => void;
   readonly getSnapshot: () => ActionDialog | null;
@@ -57,6 +62,7 @@ const cancelled = 'The action was cancelled.';
 const invalidBatch = 'This set of targets cannot run the action together.';
 const maxBulkTargets = 50;
 const resultLimit = 8192;
+const activityTitleLimit = 512;
 
 class RunIssue extends Error {
   constructor(message: string, readonly show: boolean = true) {
@@ -88,13 +94,20 @@ function requestFor(item: ActionItemV1, input: Value): HostActionRequest {
   return base;
 }
 
+function fitsActivityTitle(title: string): boolean {
+  return title.length > 0 && title.length <= activityTitleLimit &&
+    (title.length * 3 <= activityTitleLimit || new TextEncoder().encode(title).length <= activityTitleLimit);
+}
+
 function singleEnvelope(
   item: ActionItemV1, input: Value, tracked: boolean, retryOf: string | undefined,
 ): Exclude<HostActionBudgetRequest, { lane: 'bulk' }> {
   const request = requestFor(item, input);
   if (retryOf !== undefined) return { lane: 'retry', request: { request, retryOf } };
   if (tracked) {
-    return { lane: 'tracked', request: { pluginID: item.ref.target.pluginID, request, presentation: { title: item.descriptor.label } } };
+    const { label } = item.descriptor;
+    const title = fitsActivityTitle(label) ? label : fitsActivityTitle(request.action) ? request.action : 'Resource action';
+    return { lane: 'tracked', request: { pluginID: item.ref.target.pluginID, request, presentation: { title } } };
   }
   return { lane: item.descriptor.streaming ? 'stream' : 'unary', request };
 }
@@ -163,11 +176,28 @@ async function nativeUntilSettled<T>(call: Promise<T> & NativeCall, signal: Abor
 async function admitMutation(
   pluginID: string, route: AccessRoute, signal: AbortSignal,
   send: () => Promise<ActivityRecord> & NativeCall, beforeDispatch?: () => Promise<void>,
-): Promise<void> {
+): Promise<ActivityRecord> {
   let receipt: ActivityRecord | undefined;
-  const work = withHostActionConnectionReady(pluginID, route, async () => {
-    receipt = await nativeUntilSettled(send(), signal);
-    return receipt;
+  const work = withHostActionConnectionReady(pluginID, route, () => {
+    const call = send();
+    let settled = false;
+    // Let any already-queued settlement win over a synchronous readiness change.
+    const stop = () => queueMicrotask(() => { if (!settled) stopNative(call); });
+    const finish = () => {
+      settled = true;
+      signal.removeEventListener('abort', stop);
+    };
+    const direct = call.then(record => {
+      receipt = record;
+      finish();
+      return record;
+    }, (error: unknown) => {
+      finish();
+      throw error;
+    });
+    if (signal.aborted) stop();
+    else signal.addEventListener('abort', stop, { once: true });
+    return direct;
   }, beforeDispatch);
   const record = await untilAbort(work, signal).catch((error: unknown) => {
     // A lost readiness fence cannot undo a durable admission the host acknowledged.
@@ -175,6 +205,7 @@ async function admitMutation(
     return receipt;
   });
   requireKnownAdmission(record.task?.state);
+  return record;
 }
 
 function releaseStream(handle: string): void {
@@ -298,27 +329,38 @@ export function createActionRunner(store: ActionStore): ActionRunner {
   };
 
   async function invoke<T>(
-    available: () => boolean, options: LiveOptions | undefined, work: (intent: Intent) => Promise<T>, showErrors = true,
+    available: () => boolean, options: LiveOptions | undefined, work: (intent: Intent) => Promise<T>,
+    { showErrors = true, currentBeforeSend, release }: {
+      readonly showErrors?: boolean; readonly currentBeforeSend?: () => boolean; readonly release?: () => void;
+    } = {},
   ): Promise<T> {
-    if (disposed) throw new RunIssue(cancelled, false);
+    if (disposed) {
+      release?.();
+      throw new RunIssue(cancelled, false);
+    }
     const id = ++nextID;
     // A second press cannot replace a draft or in-flight invocation.
     if (active !== undefined) {
       const message = 'Another action is already running in this window.';
       if (showErrors && dialog === null) show({ id, kind: 'failure', message, dismiss: () => dismiss(id) });
+      release?.();
       throw new RunIssue(message, false);
     }
     const abort = new AbortController();
     const { signal } = abort;
     const isLive = options?.current;
     let ready = true;
-    const current = () => ready && available() && (isLive?.() ?? true);
+    let preflight = currentBeforeSend;
+    const current = () => ready && available() && (isLive?.() ?? true) && (preflight?.() ?? true);
     const check = () => {
       signal.throwIfAborted();
       if (!current()) throw new RunIssue(stale);
     };
     const demand = options?.signal;
-    const retire = () => abort.abort(new RunIssue(cancelled, false));
+    const retire = () => {
+      if (dialog?.id === id && dialog.kind === 'result') show(null);
+      else abort.abort(new RunIssue(cancelled, false));
+    };
     const cancel = () => {
       if (dialog?.id === id && (dialog.kind === 'parameters' || dialog.kind === 'running')) retire();
     };
@@ -329,12 +371,12 @@ export function createActionRunner(store: ActionStore): ActionRunner {
     };
     let unwatchReadiness: (() => void) | undefined;
     const sent = (pluginID: string, route: AccessRoute) => {
+      // Native retry admission publishes a successor before consent, retiring the predecessor.
+      preflight = undefined;
       unwatchReadiness = watchHostActionReadiness(pluginID, route, () => {
         ready = false;
         changed();
       });
-      // The extension's demand cannot stop an action already dispatched via native admission.
-      demand?.removeEventListener('abort', retire);
     };
     // Delete observes its own cancellable receipt; do not race away acknowledged outcomes.
     active = { abort, changed: showErrors ? changed : () => undefined };
@@ -351,14 +393,15 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       if (!disposed) show(issue.show ? { id, kind: 'failure', message: issue.message, dismiss: () => dismiss(id) } : null);
       throw issue;
     } finally {
-      demand?.removeEventListener('abort', retire);
       active = undefined;
-      if (dialog?.kind === 'result' && dialog.id === id) {
-        releaseResult = () => { unwatch?.(); unwatchReadiness?.(); };
-      } else {
+      const clean = () => {
+        demand?.removeEventListener('abort', retire);
         unwatch?.();
         unwatchReadiness?.();
-      }
+        release?.();
+      };
+      if (dialog?.kind === 'result' && dialog.id === id) releaseResult = clean;
+      else clean();
     }
   }
 
@@ -367,6 +410,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       const { descriptor, ref: { action, target: { pluginID } } } = item;
       const { id, signal, check, current, sent, cancel } = intent;
       const { authorize, retryOf } = options ?? {};
+      if (descriptor.effect === 'open-ui') throw new RunIssue('This action requires a local UI handler.');
       const tracked = descriptor.effect === 'write' || descriptor.effect === 'destructive';
       if (action === BUILTIN_DELETE_ACTION || (retryOf !== undefined && (!tracked || retryOf === ''))) throw new RunIssue(stale);
       const supplied = retryOf === undefined ? options?.input : undefined;
@@ -410,10 +454,13 @@ export function createActionRunner(store: ActionStore): ActionRunner {
       check();
       resultCurrent = current;
       show({ id, kind: 'result', label: descriptor.label, ...displayResult(item, value), dismiss: () => dismiss(id) });
+    }, {
+      currentBeforeSend: options?.retryOf === undefined ? undefined : options.retryCurrent,
+      release: options?.release,
     });
   }
 
-  function runBulk(items: readonly ActionItemV1[], options?: BulkOptions): Promise<void> {
+  function runBulk(items: readonly ActionItemV1[], options?: BulkOptions): Promise<ActivityRecord> {
     // The caller's selection may change while the common form is open. Never dispatch that new set.
     const selected = items.length <= maxBulkTargets ? [...items] : [];
     return invoke(() => selected.every(item => item.disabledReason === undefined && store.current(item)), options, async intent => {
@@ -433,13 +480,15 @@ export function createActionRunner(store: ActionStore): ActionRunner {
         : emptyParameters(descriptor);
       check();
       show({ id, kind: 'running', label: descriptor.label, dismiss: undefined });
-      await admitMutation(pluginID, route, signal, () => {
+      const record = await admitMutation(pluginID, route, signal, () => {
         check();
         sent(pluginID, route);
         signal.throwIfAborted();
         return runBulkAction(pluginID, request(input));
       });
+      if (record.task === undefined) throw new RunIssue(unknown);
       show(null);
+      return record;
     });
   }
 
@@ -468,7 +517,7 @@ export function createActionRunner(store: ActionStore): ActionRunner {
           };
         },
       });
-    }, false).catch((error: unknown) => {
+    }, { showErrors: false }).catch((error: unknown) => {
       if (delegated) throw error;
       const problem = publicIssue(error);
       throw Object.assign(problem, {

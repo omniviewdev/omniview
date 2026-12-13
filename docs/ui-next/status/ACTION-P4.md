@@ -13,9 +13,14 @@ Land the shared store, runner and runtime bridge as foundation work. Plan separa
 ## Progress
 
 - 2026-12-12 — Recorded the worktree, branch, baseline and PR plan. Next: record implementation and verification evidence as it arrives. No blocker reported.
+- 2026-12-12 — Foundation and surface implementations are under Astra review; not shipped. Kit verification passed. Focused store and page-evidence tests passed (37); consent renderer tests passed (50); the native window provenance and close package and ordinary notice tests also passed. Next: fix the delete-batch test fixture compile error, then record real-host and CI results.
 
 ## Exit evidence
 
 - PR URLs: not recorded.
-- Exit tests: no results recorded. Acceptance requires the palette, MNR-T6 and render-count tests and real-host bulk restart of three deployments showing one confirmation and one parent operation with three children.
-- Verification not recorded: every surface reading the shared store; removal of the five old `ui-next` confirmation paths; browser server mode and native WKWebView coverage.
+- Exit tests: pending. Acceptance requires the palette, MNR-T6 and render-count tests and real-host bulk restart of three deployments showing one confirmation and one parent operation with three children.
+- Verification not recorded: every surface reading the shared store; removal of the five old `ui-next` confirmation paths; browser server mode and native WKWebView coverage. Real-host proof and CI are pending.
++
++## Dev tools
++
++- A disposable fixture with three ready Deployments was prepared for the real-host bulk restart proof; the proof has not been run.
