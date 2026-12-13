@@ -39,20 +39,36 @@ func actionTarget(pluginID string, request resourcev2.ActionRequest) invocation.
 			},
 		}
 	}
-	target := referenceTarget(pluginID, request.Route, request.Reference)
-	target.Action = request.Action
-	return target
+	if request.Scope() == sdkaction.ScopeInstance {
+		target := referenceTarget(pluginID, request.Route, request.Reference)
+		target.Action = request.Action
+		return target
+	}
+	return invocation.Target{Provider: pluginID, Connection: request.Route.Connection, Action: request.Action}
 }
 
-func validateHostActionRequest(request resourcev2.ActionRequest) error {
+func validateHostActionRequest(ctx context.Context, request resourcev2.ActionRequest) error {
 	if request.OperationID != "" {
 		return resourcev2.NewError("INVALID_REQUEST", "Action operation IDs are reserved for the host.")
 	}
 	if err := resourcev2.ValidateActionRequest(request); err != nil {
 		return err
 	}
-	if scope := request.Scope(); scope != sdkaction.ScopeInstance && scope != sdkaction.ScopeType {
-		return resourcev2.NewError("UNSUPPORTED", "This operation requires an instance or type action.")
+	switch request.Scope() {
+	case sdkaction.ScopeConnection, sdkaction.ScopePlugin:
+		return requireNativeActionScope(ctx)
+	default:
+		return nil
+	}
+}
+
+func requireNativeActionScope(ctx context.Context) error {
+	request, ok := invocation.FromContext(ctx)
+	if !ok || !request.OwnedBy(ctx) {
+		return resourcev2.NewError("FORBIDDEN", "Scoped actions require a host-issued invocation.")
+	}
+	if request.Principal().Origin() == invocation.ExternalAgent {
+		return resourcev2.NewError("UNSUPPORTED", "External actions require a resource instance or type target.")
 	}
 	return nil
 }
@@ -72,9 +88,12 @@ func (h *Hub) ObserveActions(ctx context.Context, pluginID string, route resourc
 	)
 	var err error
 	defer end(&err)
-	var reference resourcev2.ResourceReference
-	reference.Address.Type = typ
-	target := referenceTarget(pluginID, route, reference)
+	target := invocation.Target{Provider: pluginID, Connection: route.Connection}
+	if typ != "" {
+		var reference resourcev2.ResourceReference
+		reference.Address.Type = typ
+		target = referenceTarget(pluginID, route, reference)
+	}
 	ctx, err = h.host.Admit(ctx, "resource.GetActions", target)
 	if err != nil {
 		return nil, ActionObservation{}, err
@@ -90,14 +109,23 @@ func (h *Hub) ObserveActions(ctx context.Context, pluginID string, route resourc
 
 func (h *Hub) discoverActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, ActionObservation, error) {
 	if typ == "" {
-		return nil, ActionObservation{}, resourcev2.NewError("UNSUPPORTED", "This operation requires a resource type.")
+		if err := requireNativeActionScope(ctx); err != nil {
+			return nil, ActionObservation{}, err
+		}
 	}
 	source, cleanup, err := h.host.Acquire(ctx, pluginID, route)
 	if err != nil {
 		return nil, ActionObservation{}, err
 	}
 	defer cleanup()
-	return h.registry.list(source.Context, source, pluginID, route, typ)
+	list, observation, err := h.registry.list(source.Context, source, pluginID, route, typ)
+	if err == nil && typ == "" {
+		// The native owner or policy can change while the provider answers.
+		if err = invocation.Recheck(source.Context); err != nil {
+			return nil, ActionObservation{}, err
+		}
+	}
+	return list, observation, err
 }
 
 type preparedAction struct {
@@ -107,7 +135,7 @@ type preparedAction struct {
 }
 
 func (h *Hub) resolve(ctx context.Context, pluginID string, request resourcev2.ActionRequest, streaming *bool) (preparedAction, func(), error) {
-	if err := validateHostActionRequest(request); err != nil {
+	if err := validateHostActionRequest(ctx, request); err != nil {
 		return preparedAction{}, nil, err
 	}
 	source, cleanup, err := h.host.Acquire(ctx, pluginID, request.Route)
@@ -176,8 +204,9 @@ func (a preparedAction) revalidate(ctx context.Context) (retErr error) {
 			a.Invalidate()
 		}
 	}()
-	route, typ := a.Request.Route, a.Type.Type
-	before, err := sourceStamp(ctx, a.source)
+	route := a.Request.Route
+	typ, authority := registryTypeIdentity(a.Request)
+	before, err := actionCatalogStamp(ctx, a.source, route)
 	if err != nil {
 		return err
 	}
@@ -185,16 +214,11 @@ func (a preparedAction) revalidate(ctx context.Context) (retErr error) {
 	if err != nil {
 		return err
 	}
-	fresh, err := resourcev2.AdmitCatalogOperation(catalog.Resource, a.Request)
-	if err != nil || !reflect.DeepEqual(fresh, a.Type) {
-		return errRegistryChanged
-	}
-	authority := a.Request.Reference.Address.Authority
-	if target := a.Request.TypeTarget; target != nil {
-		authority = target.Authority
-	}
-	if catalog.Authorities[typ] != authority {
-		return errRegistryChanged
+	if typ != "" {
+		fresh, err := resourcev2.AdmitCatalogOperation(catalog.Resource, a.Request)
+		if err != nil || !reflect.DeepEqual(fresh, a.Type) || catalog.Authorities[typ] != authority {
+			return errRegistryChanged
+		}
 	}
 	provider, ok := a.source.Provider.(resourcev2.ActionCatalog)
 	if !ok {

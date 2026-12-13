@@ -82,11 +82,22 @@ func (h actionHost) Acquire(ctx context.Context, plugin string, route sdkresourc
 		admission: captureCatalogAdmission(sessionCtx, generation),
 	}
 	discovery, _ := sessionCtx.Value(discoveryKey{}).(bool)
-	return actions.Source{
-		Context: sessionCtx, Lifetime: generation.ctx, Provider: provider,
-		Stamp: source.stamp, Load: source.load, Verify: source.verify, Current: source.current,
+	acquired := actions.Source{
+		Context: sessionCtx, Lifetime: generation.ctx, Provider: provider, Current: source.current,
 		Discovery: discovery,
-	}, cleanup, nil
+	}
+	if route.Connection == "" {
+		// A plugin action owns the plugin generation, not a connection catalog.
+		acquired.Stamp = func(ctx context.Context) (actions.Stamp, error) {
+			if err := source.current(ctx); err != nil {
+				return actions.Stamp{}, err
+			}
+			return actions.Stamp{Generation: generation.ctx}, nil
+		}
+	} else {
+		acquired.Stamp, acquired.Load, acquired.Verify = source.stamp, source.load, source.verify
+	}
+	return acquired, cleanup, nil
 }
 
 func (h actionHost) Log(ctx context.Context, message string, fields ...any) {

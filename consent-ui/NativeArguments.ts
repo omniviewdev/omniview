@@ -1,0 +1,214 @@
+export type NativeStage = 'action-batch' | 'resource-delete' | 'command';
+
+type JSONObject = Readonly<Record<string, unknown>>;
+
+type Address = {
+  readonly provider: string;
+  readonly authority: string;
+  readonly type: string;
+  readonly scope: readonly { readonly dimension: string; readonly value: string }[];
+  readonly id: string;
+};
+
+type Reference = { readonly address: Address; readonly incarnation?: string };
+
+type DeleteEvidence = {
+  readonly propagation?: string;
+  readonly finalizers?: readonly string[];
+  readonly dependents?: readonly Reference[];
+  readonly warnings?: readonly string[];
+};
+
+type BatchTarget = {
+  readonly reference: Reference;
+  readonly expectedRevision?: string;
+  readonly evidence?: DeleteEvidence;
+};
+
+export type NativeDetails =
+  | { readonly kind: 'batch'; readonly targets: readonly BatchTarget[]; readonly inputJSON: string }
+  | { readonly kind: 'command'; readonly point: string; readonly label: string; readonly targetLabel?: string; readonly inputJSON: string };
+
+type TargetBinding = {
+  readonly Provider: string;
+  readonly Connection: string;
+  readonly ResourceType: string;
+  readonly Object: string;
+  readonly Action: string;
+  readonly Scope: Readonly<Record<string, string>> | null;
+};
+
+function isObject(value: unknown): value is JSONObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function text(value: unknown): value is string {
+  return typeof value === 'string' && value !== '';
+}
+
+function optionalText(value: unknown): value is string | undefined {
+  return value === undefined || text(value);
+}
+
+function onlyFields(value: JSONObject, fields: readonly string[]): boolean {
+  return Object.keys(value).every(key => fields.includes(key));
+}
+
+// JSON.parse validates the grammar. Scan the already valid text to retain the
+// exact input token and reject duplicate envelope members without rounding it.
+function inputToken(raw: string): string | undefined {
+  let depth = 0;
+  let member: string | undefined;
+  let start = 0;
+  let input: string | undefined;
+  const seen = new Set<string>();
+  for (let index = 0; index < raw.length; index++) {
+    const character = raw[index];
+    if (character === '"') {
+      const quote = index++;
+      while (raw[index] !== '"') {
+        index += raw[index] === '\\' ? 2 : 1;
+      }
+      if (depth === 1 && start === 0) {
+        const key: string = JSON.parse(raw.slice(quote, index + 1));
+        if (seen.has(key)) {
+          return undefined;
+        }
+        seen.add(key);
+        member = key;
+      }
+    } else if (character === '{' || character === '[') {
+      depth++;
+    } else if (character === ':' && depth === 1) {
+      start = index + 1;
+    } else if (character === ',' || character === '}' || character === ']') {
+      if (depth === 1) {
+        if (member === 'input') {
+          input = raw.slice(start, index).trim();
+        }
+        member = undefined;
+        start = 0;
+      }
+      if (character !== ',') {
+        depth--;
+      }
+    }
+  }
+  return input;
+}
+
+function isScopeEntry(value: unknown): value is Address['scope'][number] {
+  return isObject(value) && onlyFields(value, ['dimension', 'value'])
+    && text(value.dimension) && typeof value.value === 'string';
+}
+
+function isAddress(value: unknown): value is Address {
+  return isObject(value) && onlyFields(value, ['provider', 'authority', 'type', 'scope', 'id'])
+    && text(value.provider) && text(value.authority) && text(value.type) && text(value.id)
+    && Array.isArray(value.scope) && value.scope.every(isScopeEntry)
+    && new Set(value.scope.map(entry => entry.dimension)).size === value.scope.length;
+}
+
+function isReference(value: unknown): value is Reference {
+  return isObject(value) && onlyFields(value, ['address', 'incarnation'])
+    && isAddress(value.address) && optionalText(value.incarnation);
+}
+
+function isEvidence(value: unknown): value is DeleteEvidence {
+  return isObject(value) && onlyFields(value, ['propagation', 'finalizers', 'dependents', 'warnings'])
+    && optionalText(value.propagation)
+    && (value.finalizers === undefined || (Array.isArray(value.finalizers) && value.finalizers.every(text)))
+    && (value.dependents === undefined || (Array.isArray(value.dependents) && value.dependents.every(isReference)))
+    && (value.warnings === undefined || (Array.isArray(value.warnings) && value.warnings.every(text)));
+}
+
+function isBatchTarget(value: unknown, deleting: boolean): value is BatchTarget {
+  return isObject(value) && onlyFields(value, ['reference', 'expectedRevision', 'evidence'])
+    && isReference(value.reference) && optionalText(value.expectedRevision)
+    && (value.evidence === undefined || (deleting && isEvidence(value.evidence)));
+}
+
+function isActionInput(value: unknown): value is JSONObject & { readonly kind: string } {
+  if (!isObject(value) || !onlyFields(value, ['kind', 'value'])) {
+    return false;
+  }
+
+  // SDK Value supplies the semantic validation. Check its outer tag before
+  // presenting the untouched JSON, including all nested values, for approval.
+  switch (value.kind) {
+    case 'null': return !Object.hasOwn(value, 'value');
+    case 'bool': return typeof value.value === 'boolean';
+    case 'string':
+    case 'int64':
+    case 'uint64':
+    case 'timestamp': return typeof value.value === 'string';
+    case 'double': return typeof value.value === 'number' && Number.isFinite(value.value);
+    case 'list': return Array.isArray(value.value);
+    case 'map': return isObject(value.value);
+    default: return false;
+  }
+}
+
+function readBatch(stage: NativeStage, body: JSONObject, inputJSON: string, target: TargetBinding): NativeDetails | undefined {
+  const { route, input, targets } = body;
+  const deleting = stage === 'resource-delete';
+  if (!onlyFields(body, ['route', 'input', 'targets']) || !isObject(route) || !onlyFields(route, ['connection'])
+    || !text(route.connection) || route.connection !== target.Connection
+    || !isActionInput(input) || (deleting && (target.Action !== '@host/delete' || input.kind !== 'null'))
+    || !Array.isArray(targets) || targets.length === 0 || targets.length > 50
+    || !targets.every((candidate): candidate is BatchTarget => isBatchTarget(candidate, deleting))) {
+    return undefined;
+  }
+  const first = targets[0]!.reference.address;
+  if (target.Object !== '' && (!deleting || targets.length !== 1 || target.Object !== first.id)) {
+    return undefined;
+  }
+
+  const identities = new Set<string>();
+  for (const { reference: { address } } of targets) {
+    if (address.type !== target.ResourceType || address.provider !== first.provider || address.authority !== first.authority) {
+      return undefined;
+    }
+    // Scope order does not distinguish otherwise identical addresses.
+    const scope = address.scope.map(({ dimension, value }) => JSON.stringify([dimension, value]));
+    const identity = JSON.stringify([address.id, scope.sort()]);
+    if (identities.has(identity)) {
+      return undefined;
+    }
+    identities.add(identity);
+  }
+  return { kind: 'batch', targets, inputJSON };
+}
+
+function readCommand(body: JSONObject, inputJSON: string, target: TargetBinding): NativeDetails | undefined {
+  const { point, offer, label, target: context, input } = body;
+  if (!onlyFields(body, ['point', 'offer', 'label', 'target', 'input']) || !text(point)
+    || offer !== target.Action || !text(label) || !isObject(context) || !isObject(input)
+    || !onlyFields(context, ['subject', 'scopeKey', 'connection', 'label'])
+    || !text(context.subject) || !text(context.scopeKey)
+    || !optionalText(context.connection) || (context.connection ?? '') !== target.Connection
+    || !optionalText(context.label) || target.Object !== '' || target.Scope !== null) {
+    return undefined;
+  }
+  // Subject and scopeKey bind the operation. They are opaque, not display labels.
+  return context.label === undefined
+    ? { kind: 'command', point, label, inputJSON }
+    : { kind: 'command', point, label, targetLabel: context.label, inputJSON };
+}
+
+export function readNativeDetails(stage: NativeStage, raw: string, target: TargetBinding): NativeDetails | undefined {
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  if (!isObject(body)) {
+    return undefined;
+  }
+  const inputJSON = inputToken(raw);
+  if (!inputJSON) {
+    return undefined;
+  }
+  return stage === 'command' ? readCommand(body, inputJSON, target) : readBatch(stage, body, inputJSON, target);
+}

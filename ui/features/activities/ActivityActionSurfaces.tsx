@@ -270,7 +270,6 @@ export function ActivityActionSurfaces({ onNavigateResource }: Props) {
                 (action) => action.kind === 'navigate-resource',
               ),
             },
-            parentId: review.record.id,
           }),
         );
       }

@@ -505,8 +505,10 @@ func (s actionCatalogSource) load(ctx context.Context, typ string) (actions.Cata
 		return actions.Catalog{}, err
 	}
 	if o, reused := retainedDiscovery(ctx); reused {
-		if _, exists := o.discovery.authorities[typ]; !exists {
-			return actions.Catalog{}, resourcev2.NewError("NOT_FOUND", "Resource type is not in the observed catalog.")
+		if typ != "" {
+			if _, exists := o.discovery.authorities[typ]; !exists {
+				return actions.Catalog{}, resourcev2.NewError("NOT_FOUND", "Resource type is not in the observed catalog.")
+			}
 		}
 		return actions.Catalog{Resource: o.discovery.catalog, Authorities: nil, Stamp: before, Digest: o.digest}, nil
 	}

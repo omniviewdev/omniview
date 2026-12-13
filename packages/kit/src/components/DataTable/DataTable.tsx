@@ -82,7 +82,9 @@ export function DataTable<TRow>({
   const probeRef = useRef<HTMLSpanElement>(null);
   const [scrolled, setScrolled] = useState(false);
   const scrolledRef = useRef(false);
-  const pressedRef = useRef(false);
+  // False outside a press, null until a press reports a row, then that row's mounted element.
+  const pressedRef = useRef<Element | null | false>(false);
+  const pressedRowRef = useRef<SortedRow<TRow> | undefined>(undefined);
 
   const sorted = useRowModel({ rows, getRowKey, columns, sort, rowsAreImmutable });
   const rowHeight = useMeasure(probeRef, heightOf, lines === 2 ? TWO_LINES : ONE_LINE);
@@ -123,19 +125,35 @@ export function DataTable<TRow>({
       return;
     }
 
+    // A plain cell press can focus the region. Keep the last report from this press only if that exact row is still mounted.
+    const pressed = pressedRef.current;
+    const fallback = target === region;
+    const element = fallback && pressed !== false ? pressed : target.closest('tr[data-ov-index]');
     // React events can bubble from portals. Only a row of this table supplies evidence, never a nested table's index.
-    const element = target.closest('tr[data-ov-index]');
     const row = element?.parentElement?.parentElement?.parentElement === region
       ? sorted[Number(element.getAttribute('data-ov-index'))]
       : undefined;
-    onRowFocus(row?.original, row?.id);
+    const previous = pressedRowRef.current;
+    if (element === pressed && row !== undefined && previous !== undefined && row.id === previous.id && Object.is(row.original, previous.original)) {
+      return;
+    }
+
+    const focused = fallback ? undefined : row;
+    if (pressed !== false) {
+      pressedRef.current = focused === undefined ? null : element;
+      pressedRowRef.current = focused;
+    }
+
+    onRowFocus(focused?.original, focused?.id);
   };
 
   // A press gives its control the focus in the same task as its mousedown, so the flag lasts that long: a table that moves under the pointer loses the click, and `:focus-visible` does not tell a press from a key on a text field.
   const onPress = (event: MouseEvent<HTMLDivElement>) => {
-    pressedRef.current = true;
+    pressedRef.current = null;
+    pressedRowRef.current = undefined;
     setTimeout(() => {
       pressedRef.current = false;
+      pressedRowRef.current = undefined;
     });
     reportRowFocus(event.currentTarget, event.target);
   };
@@ -144,7 +162,7 @@ export function DataTable<TRow>({
   // The region itself has no place to be moved to, the controls of a pinned cell are the pins, and a press is left alone: none of them is scrolled. WebKit scrolls to a whole pixel, so the shift that clears the end pin is rounded up, or a fraction of the control stays under it.
   const onFocus = (event: FocusEvent<HTMLDivElement>) => {
     const { currentTarget: region, target } = event;
-    if (pressedRef.current || coverStart + coverEnd === 0 || target === region || !(target instanceof Element) || target.closest('[data-ov-pin]') !== null) {
+    if (pressedRef.current !== false || coverStart + coverEnd === 0 || target === region || !(target instanceof Element) || target.closest('[data-ov-pin]') !== null) {
       return;
     }
 
@@ -201,10 +219,7 @@ export function DataTable<TRow>({
         }
       }}
       onFocusCapture={onRowFocus === undefined ? undefined : (event) => {
-        // A plain cell press may give focus to the region, not the row. Keep the row that received the press.
-        if (!pressedRef.current) {
-          reportRowFocus(event.currentTarget, event.target);
-        }
+        reportRowFocus(event.currentTarget, event.target);
       }}
       onFocus={onFocus}
       onMouseDownCapture={onPress}

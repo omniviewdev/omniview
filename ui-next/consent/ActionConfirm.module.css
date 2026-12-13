@@ -8,6 +8,15 @@
     margin: 0;
   }
 
+  .details :where(ol, ul) {
+    margin: 0;
+    padding-inline-start: var(--ov-spacing-16);
+  }
+
+  .details :where(ol > li + li) {
+    margin-block-start: var(--ov-spacing-8);
+  }
+
   .details dl {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
@@ -20,7 +29,7 @@
     font-weight: 600;
   }
 
-  .details :where(p + p, pre + p, p + dl) {
+  .details :where(p + p, pre + p, p + dl, pre + dl, dl + dl, h2 + ol, p + ol) {
     margin-block-start: var(--ov-spacing-4);
   }
 

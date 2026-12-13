@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
+import { readNativeDetails, type NativeDetails, type NativeStage } from './NativeArguments';
 
 const REQUEST_PATH = '/__omniview_consent/request';
 const ANSWER_PATH = '/__omniview_consent/answer';
@@ -14,12 +15,16 @@ const targetFields = ['Provider', 'Connection', 'ResourceType', 'Object', 'Actio
 type Target = Readonly<Record<typeof targetFields[number], string>> & {
   readonly Scope: Readonly<Record<string, string>> | null;
 };
-type Confirmation = Readonly<Record<typeof requestFields[number], string>> & {
+type BaseConfirmation = Readonly<Record<typeof requestFields[number], string>> & {
   readonly origin: 'trusted-ui' | 'external-agent';
-  readonly stage: 'group' | 'exact' | 'settings' | 'credential';
   readonly providerDeclared: boolean;
   readonly target: Target;
 };
+
+type Confirmation = BaseConfirmation & (
+  | { readonly stage: 'group' | 'exact' | 'settings' | 'credential' }
+  | { readonly stage: NativeStage; readonly details: NativeDetails }
+);
 
 type Prompt = { readonly request: Confirmation; readonly challenge: string };
 
@@ -38,20 +43,36 @@ function isTarget(target: unknown): target is Target {
     && (scope === null || (typeof scope === 'object' && !Array.isArray(scope) && Object.values(scope).every(item => typeof item === 'string')));
 }
 
-function isPrompt(value: unknown): value is Prompt {
+function decodePrompt(value: unknown): Prompt | undefined {
   if (typeof value !== 'object' || value === null || !('challenge' in value)
     || typeof value.challenge !== 'string' || !value.challenge || !('request' in value)
     || typeof value.request !== 'object' || value.request === null) {
-    return false;
+    return undefined;
   }
 
-  const request = value.request as Partial<Confirmation>;
-  return (request.origin === 'trusted-ui' || request.origin === 'external-agent')
-    && (request.stage === 'group' || request.stage === 'exact' || request.stage === 'settings' || request.stage === 'credential')
-    && typeof request.providerDeclared === 'boolean'
-    && requestFields.every(field => typeof request[field] === 'string')
-    && request.id !== '' && request.sessionID !== '' && request.effect !== ''
-    && isTarget(request.target) && (request.stage === 'group' || request.target.Action !== '');
+  const data = value.request as Partial<BaseConfirmation> & { readonly stage?: unknown; readonly pluginID?: unknown };
+  const { stage } = data;
+  if ((data.origin !== 'trusted-ui' && data.origin !== 'external-agent')
+    || typeof data.providerDeclared !== 'boolean'
+    || !requestFields.every(field => typeof data[field] === 'string')
+    || !data.id || !data.sessionID || !data.effect
+    || !isTarget(data.target) || (stage !== 'group' && data.target.Action === '')) {
+    return undefined;
+  }
+
+  const request = data as BaseConfirmation;
+  const { challenge } = value;
+  if (stage === 'group' || stage === 'exact' || stage === 'settings' || stage === 'credential') {
+    return { challenge, request: { ...request, stage } };
+  }
+  if ((stage !== 'action-batch' && stage !== 'resource-delete' && stage !== 'command')
+    || request.origin !== 'trusted-ui' || !request.target.Provider || data.pluginID !== request.target.Provider
+    || (request.effect !== 'write' && request.effect !== 'destructive')
+    || (stage === 'resource-delete' && (request.effect !== 'destructive' || request.providerDeclared))) {
+    return undefined;
+  }
+  const details = readNativeDetails(stage, request.argumentsJSON, request.target);
+  return details === undefined ? undefined : { challenge, request: { ...request, stage, details } };
 }
 
 async function getPrompt(signal: AbortSignal): Promise<Prompt> {
@@ -60,12 +81,12 @@ async function getPrompt(signal: AbortSignal): Promise<Prompt> {
     throw new Error('Consent request unavailable');
   }
 
-  const body: unknown = await response.json();
-  if (!isPrompt(body)) {
+  const prompt = decodePrompt(await response.json());
+  if (!prompt) {
     throw new Error('Invalid consent request');
   }
 
-  return body;
+  return prompt;
 }
 
 async function sendDecision(challenge: string, approved: boolean): Promise<void> {
