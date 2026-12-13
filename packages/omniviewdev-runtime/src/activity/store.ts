@@ -64,8 +64,8 @@ function mergeSameRevisionView(current: ActivityRecord, view: ActivityRecord): A
   return next;
 }
 
-function withBatchCancellation(record: ActivityRecord, observed: ActivityRecord['task']): ActivityRecord {
-  if (record.batchSize === undefined || record.task === undefined || !isActiveTask(record)) return record;
+function withCancellation(record: ActivityRecord, observed: ActivityRecord['task']): ActivityRecord {
+  if (record.task === undefined || !isActiveTask(record)) return record;
 
   const cancellation = observed?.cancellation ?? 'unsupported';
   const cancelEffect = observed?.cancelEffect;
@@ -77,13 +77,23 @@ function withBatchCancellation(record: ActivityRecord, observed: ActivityRecord[
   return { ...record, task };
 }
 
-type RecordFrame = 'receipt' | 'change' | 'snapshot';
+type RecordFrame = 'receipt' | 'change' | 'snapshot' | 'stale-snapshot';
+type CancellationProjection = { revision: number; deniedThroughRequest: number };
+type ReconnectRead = { suppressedGrantRevision: number; followUp: () => void };
+
+// Internal to ActivityProvider; reconnect is not an activity consumer operation.
+export const captureReconnectSnapshot = Symbol('captureReconnectSnapshot');
 
 /** One read model; presentation surfaces never own a second history. */
 export class ActivityStore {
   private records = new Map<string, ActivityRecord>();
+  // Scoped projection can lag the durable revision while SDK receipts update progress.
+  private cancellationProjections = new Map<string, CancellationProjection>();
   private tombstones = new Map<string, number>();
   private snapshotRevision = -1;
+  // Only current-caller snapshots and socket replacement fence scoped events.
+  private callerChangeFloor = -1;
+  private reconnectRead?: ReconnectRead;
   private snapshotRequest = 0;
   private listeners = new Set<() => void>();
   private diagnostics = new Map<string, DiagnosticAction[]>();
@@ -121,7 +131,6 @@ export class ActivityStore {
     for (const listener of this.listeners) listener();
   }
   applyChange = ({ revision, records, removedIds }: ActivityChange) => {
-    if (revision < this.snapshotRevision) return;
     let changed = false;
     if (removedIds && revision > this.snapshotRevision) {
       for (const id of removedIds) {
@@ -129,6 +138,7 @@ export class ActivityStore {
         if ((this.records.get(id)?.revision ?? -1) > revision) continue;
         this.tombstones.set(id, revision);
         this.records.delete(id);
+        this.cancellationProjections.delete(id);
         this.diagnostics.delete(id);
         changed = true;
       }
@@ -138,42 +148,89 @@ export class ActivityStore {
         // An authoritative snapshot can split the revision range of a batch.
         // An equal-revision frame may still narrow an existing record's
         // projection, but cannot reinsert anything absent from the snapshot.
-        if ((record.revision > this.snapshotRevision || this.records.get(record.id)?.revision === record.revision) &&
-            this.put(record, 'change')) changed = true;
+        const hydrate = revision >= this.snapshotRevision &&
+          (record.revision > this.snapshotRevision || this.records.get(record.id)?.revision === record.revision);
+        if ((hydrate || record.action?.streaming === true || record.batchSize !== undefined) &&
+            this.put(record, 'change', hydrate, revision)) changed = true;
       }
     }
     if (changed) this.emit();
   };
-  private put(record: ActivityRecord, frame: RecordFrame) {
+  private put(record: ActivityRecord, frame: RecordFrame, hydrate = true, changeRevision = -1) {
     if (record.revision <= (this.tombstones.get(record.id) ?? -1)) return false;
     const current = this.records.get(record.id);
-    if (!current) {
-      this.records.set(record.id, record);
-      return true;
-    }
-    if (record.revision <= current.revision) {
-      let next = current;
-      if (frame !== 'receipt' && record.revision === current.revision) {
-        next = mergeSameRevisionView(current, record);
-        // A snapshot projects the current caller. Changes covered by that
-        // snapshot may still withdraw an alert proposal, but their scoped
-        // cancellation was already superseded by the snapshot.
-        if (frame === 'snapshot' ||
-            (record.revision > this.snapshotRevision && record.task?.cancellation === 'unsupported')) {
-          next = withBatchCancellation(next, record.task);
+    if (!hydrate && !current) return false;
+
+    let next = current ?? record;
+    if (hydrate) {
+      if (current && record.revision <= current.revision) {
+        if (frame !== 'receipt' && record.revision === current.revision) {
+          next = mergeSameRevisionView(current, record);
+        } else if (current.actor === undefined && record.actor !== undefined) {
+          next = { ...current, actor: record.actor };
         }
-      } else if (current.actor === undefined && record.actor !== undefined) {
-        next = { ...current, actor: record.actor };
+      } else {
+        next = frame === 'receipt' && current ? fillHostFields(record, current) : record;
+        if (next.actor === undefined && current?.actor !== undefined) next = { ...next, actor: current.actor };
       }
-      if (next === current) return false;
-      this.records.set(record.id, next);
-      return true;
     }
-    const next = frame === 'receipt' ? fillHostFields(record, current) : record;
-    this.records.set(record.id, next.actor === undefined && current.actor !== undefined
-      ? { ...next, actor: current.actor }
-      : next);
+
+    if (next.action?.streaming === true || next.batchSize !== undefined) {
+      next = this.projectCancellation(next, record, current, frame, changeRevision);
+    }
+    if (next === current) return false;
+    this.records.set(record.id, next);
     return true;
+  }
+  private projectCancellation(
+    record: ActivityRecord,
+    incoming: ActivityRecord,
+    current: ActivityRecord | undefined,
+    frame: RecordFrame,
+    changeRevision: number,
+  ) {
+    const { id } = record;
+    if (!isActiveTask(record)) {
+      this.cancellationProjections.delete(id);
+      return record;
+    }
+    const revision = incoming.revision;
+    const projection = this.cancellationProjections.get(id);
+    const observedRevision = projection?.revision ?? -1;
+    const task = incoming.task;
+    const denied = task?.cancellation === 'unsupported';
+
+    // The host can withdraw Stop without a durable write. A native denial
+    // wins at equal revision, including over a snapshot already in flight.
+    const withdrawal = frame === 'change' && denied && revision >= observedRevision &&
+      (changeRevision > this.callerChangeFloor ||
+        (record.action?.streaming === true && changeRevision === this.callerChangeFloor));
+    const freshSnapshot = frame === 'snapshot' && revision >= observedRevision &&
+      (denied || this.snapshotRequest > (projection?.deniedThroughRequest ?? -1));
+    const eligibleChange = frame === 'change' && revision > observedRevision &&
+      changeRevision > this.callerChangeFloor;
+    // A Stop reply may confirm pending only for an existing grant. Receipts
+    // can update the durable row but cannot grant cancellation.
+    const pendingReply = frame === 'receipt' && revision > observedRevision &&
+      current?.task?.cancellation === 'available' && task?.cancellation === 'requested' &&
+      (incoming.retryRootId !== undefined || incoming.batchSize !== undefined);
+
+    const reconnect = this.reconnectRead;
+    if (reconnect && eligibleChange && (task?.cancellation === 'available' || task?.cancellation === 'requested')) {
+      // Remember only the gap, not the queued event's unverified authority.
+      reconnect.suppressedGrantRevision = Math.max(reconnect.suppressedGrantRevision, revision);
+    }
+    if (withdrawal || (!reconnect && (freshSnapshot || eligibleChange || pendingReply))) {
+      const deniedThroughRequest = withdrawal ? this.snapshotRequest : -1;
+      if (projection) {
+        projection.revision = revision;
+        projection.deniedThroughRequest = deniedThroughRequest;
+      } else {
+        this.cancellationProjections.set(id, { revision, deniedThroughRequest });
+      }
+      return withCancellation(record, task);
+    }
+    return withCancellation(record, reconnect ? undefined : current?.task);
   }
   applyRecord = (record: ActivityRecord) => {
     if (record.revision > this.snapshotRevision && this.put(record, 'receipt')) this.emit();
@@ -187,23 +244,49 @@ export class ActivityStore {
     const request = ++this.snapshotRequest;
     return (snapshot: ActivitySnapshot) => this.reconcileSnapshot(snapshot, request === this.snapshotRequest);
   };
-  private reconcileSnapshot(snapshot: ActivitySnapshot, refreshCaller: boolean) {
-    if (snapshot.revision < this.snapshotRevision) return;
-    const present = new Set(snapshot.records.map((record) => record.id));
+  [captureReconnectSnapshot](followUp: () => void) {
+    const apply = this.captureSnapshot();
+    this.reconnectRead = { suppressedGrantRevision: -1, followUp };
+    let changed = false;
+    this.callerChangeFloor = Math.max(this.callerChangeFloor, this.snapshotRevision);
     for (const [id, record] of this.records) {
-      if (!present.has(id) && record.revision <= snapshot.revision) {
-        this.records.delete(id);
-        this.tombstones.set(id, snapshot.revision);
-        this.diagnostics.delete(id);
+      this.callerChangeFloor = Math.max(this.callerChangeFloor, record.revision);
+      if (record.batchSize === undefined && record.action?.streaming !== true) continue;
+      const cleared = withCancellation(record, undefined);
+      if (cleared === record) continue;
+      this.records.set(id, cleared);
+      changed = true;
+    }
+    if (changed) this.emit();
+    return apply;
+  }
+  private reconcileSnapshot(snapshot: ActivitySnapshot, refreshCaller: boolean) {
+    const hydrate = snapshot.revision >= this.snapshotRevision;
+    if (!hydrate && !refreshCaller) return;
+    if (hydrate) {
+      const present = new Set(snapshot.records.map((record) => record.id));
+      for (const [id, record] of this.records) {
+        if (!present.has(id) && record.revision <= snapshot.revision) {
+          this.records.delete(id);
+          this.tombstones.set(id, snapshot.revision);
+          this.cancellationProjections.delete(id);
+          this.diagnostics.delete(id);
+        }
       }
+      this.snapshotRevision = snapshot.revision;
     }
+    const reconnect = refreshCaller ? this.reconnectRead : undefined;
+    if (refreshCaller) {
+      this.reconnectRead = undefined;
+      this.callerChangeFloor = Math.max(this.callerChangeFloor, snapshot.revision);
+    }
+
+    // Even an obsolete caller's reply can hydrate durable records. It never
+    // advances the caller fence or overrides a current Stop projection.
     for (const record of snapshot.records) {
-      // Even a late response can fill the durable hydration gap before
-      // Attach. Only the latest read may replace the caller's availability.
-      const projected = refreshCaller ? record : withBatchCancellation(record, this.records.get(record.id)?.task);
-      this.put(projected, 'snapshot');
+      this.put(record, refreshCaller ? 'snapshot' : 'stale-snapshot', hydrate);
     }
-    this.snapshotRevision = snapshot.revision;
+    if (reconnect && reconnect.suppressedGrantRevision > snapshot.revision) reconnect.followUp();
     this.emit();
   }
   setDiagnosticActions = (id: string, actions: DiagnosticAction[]) => {

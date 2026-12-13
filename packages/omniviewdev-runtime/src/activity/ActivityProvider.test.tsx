@@ -11,6 +11,7 @@ import type {
   ActivityChange,
   ActivityObservationError,
   ActivityRecord,
+  ActivitySnapshot,
   ActivitySubscription,
   NotificationOptions,
 } from './types';
@@ -1064,6 +1065,100 @@ describe("when the page's events socket opens", () => {
     records = [record('Told while the socket was down')];
     open();
     await screen.findByRole('article', { name: 'Told while the socket was down' });
+    expect(native.snapshot).toHaveBeenCalledTimes(1);
+    expect(native.subscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['attempt', 'batch'] as const)('removes scoped %s Cancel even if reconnect cannot read a snapshot', async (kind) => {
+    const scoped: ActivityRecord = {
+      ...record('Scoped work', true),
+      ...(kind === 'batch' ? { batchSize: 2 } : {
+        retryRootId: 'Scoped work',
+        attempt: 1,
+        action: {
+          id: 'run', label: 'Run', streaming: true, effect: 'write', scope: 'type', digest: 'a'.repeat(64),
+        },
+      }),
+      task: { state: 'running', cancellation: 'available', cancelEffect: 'stop' },
+    };
+    const ordinary = record('Ordinary work', true);
+    records = [scoped, ordinary];
+    mount();
+    fireEvent.click(screen.getByText('Notifications'));
+    const center = within(screen.getByRole('region', { name: 'Notifications' }));
+    const scopedRow = within(await center.findByRole('article', { name: 'Scoped work' }));
+    const ordinaryRow = within(center.getByRole('article', { name: 'Ordinary work' }));
+    expect(scopedRow.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(ordinaryRow.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+
+    const refresh = Promise.withResolvers<ActivitySnapshot>();
+    native.snapshot.mockReturnValueOnce(refresh.promise);
+    open();
+    expect(scopedRow.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    const replayGrant = () => {
+      const queued = { ...scoped, revision: ++revision };
+      act(() => listener({ revision, records: [queued] }));
+      expect(scopedRow.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    };
+    replayGrant();
+    await act(async () => { refresh.reject(new Error('The host is not there.')); });
+    replayGrant();
+    expect(ordinaryRow.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+
+    const withdrawn: ActivityRecord = {
+      ...scoped, revision, task: { state: 'running', cancellation: 'unsupported' },
+    };
+    const newOwner = {
+      ...scoped,
+      ...(kind === 'attempt' ? { retryRootId: 'New work' } : {}),
+      id: 'New work', revision: ++revision, presentation: { title: 'New work' },
+    };
+    records = [withdrawn, ordinary, newOwner];
+    open();
+    const newRow = within(await center.findByRole('article', { name: 'New work' }));
+    expect(newRow.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(scopedRow.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  });
+
+  it('reads once more when Ready arrives above a slow reconnect snapshot', async () => {
+    mount();
+    await waitFor(() => expect(native.attach).toHaveBeenCalled());
+    fireEvent.click(screen.getByText('Notifications'));
+    const center = within(screen.getByRole('region', { name: 'Notifications' }));
+    const initialRead = Promise.withResolvers<ActivitySnapshot>();
+    const followUp = Promise.withResolvers<ActivitySnapshot>();
+    native.snapshot.mockReturnValueOnce(initialRead.promise).mockReturnValueOnce(followUp.promise);
+
+    const starting: ActivityRecord = {
+      ...record('New stream', true),
+      retryRootId: 'New stream',
+      attempt: 1,
+      action: {
+        id: 'run', label: 'Run', streaming: true, effect: 'write', scope: 'type', digest: 'a'.repeat(64),
+      },
+      task: { state: 'starting', cancellation: 'unsupported' },
+    };
+    open();
+    const ready: ActivityRecord = {
+      ...starting, revision: ++revision,
+      task: { state: 'running', cancellation: 'available', cancelEffect: 'stop' },
+    };
+    act(() => publish(ready));
+    const readyRow = within(await center.findByRole('article', { name: 'New stream' }));
+    expect(readyRow.queryByRole('button', { name: 'Cancel' })).toBeNull();
+
+    await act(async () => { initialRead.resolve({ revision: starting.revision, records: [starting] }); });
+    expect(readyRow.queryByRole('button', { name: 'Cancel' })).toBeNull();
+
+    const next = record('Next stream', true);
+    act(() => publish({ ...ready, ...next, retryRootId: next.id, task: ready.task }));
+    const nextRow = within(center.getByRole('article', { name: 'Next stream' }));
+    expect(nextRow.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+
+    await act(async () => { followUp.resolve({ revision: ready.revision, records: [ready] }); });
+    expect(readyRow.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(nextRow.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(native.snapshot).toHaveBeenCalledTimes(2);
     expect(native.subscribe).toHaveBeenCalledTimes(1);
   });
 

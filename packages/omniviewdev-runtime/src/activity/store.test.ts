@@ -138,7 +138,7 @@ describe('revisioned activity read model', () => {
     { kind: 'streaming retry', available: streamingAttempt(2).projected },
   ])('$kind cancellation', ({ available }) => {
     it.each(['available', 'unsupported'] as const)(
-      'keeps the rebound caller’s %s projection after late frames',
+      'reconciles the rebound caller’s %s projection with late frames',
       (cancellation) => {
         const store = new ActivityStore();
         const unsupported: ActivityRecord = {
@@ -158,6 +158,10 @@ describe('revisioned activity read model', () => {
         oldSnapshot({ revision: 3, records: [before] });
         expect(store.getSnapshot().records).toEqual([after]);
         store.applyChange({ revision: 3, records: [before] });
+        if (available.action?.streaming && cancellation === 'available') {
+          expect(store.getSnapshot().records).toEqual([unsupported]);
+          store.applySnapshot({ revision: 3, records: [available] });
+        }
         expect(store.getSnapshot().records).toEqual([after]);
         store.applyRecord(before);
         expect(store.getSnapshot().records).toEqual([after]);
@@ -169,6 +173,91 @@ describe('revisioned activity read model', () => {
         expect(store.getSnapshot().records).toEqual([finished]);
       },
     );
+  });
+
+  it.each(['before Ready', 'after Ready'] as const)('keeps the Ready Stop grant when Attach arrives %s', (order) => {
+    const store = new ActivityStore();
+    const { receipt, projected } = streamingAttempt(1);
+    const ready: ActivityRecord = {
+      ...projected, revision: 3, task: { state: 'running', cancellation: 'available', cancelEffect: 'stop' },
+    };
+    const attach = store.captureSnapshot();
+    const starting = { revision: 2, records: [{ ...projected, task: receipt.task }] };
+    if (order === 'before Ready') attach(starting);
+    store.applyChange({ revision: ready.revision, records: [ready] });
+    if (order === 'after Ready') attach(starting);
+    expect(store.getSnapshot().records).toEqual([ready]);
+  });
+
+  it.each(['snapshot', 'change'] as const)(
+    'accepts a caller denial from a %s despite newer durable hydration',
+    (source) => {
+      const store = new ActivityStore();
+      const { receipt, projected } = streamingAttempt(1);
+      store.applyChange({ revision: projected.revision, records: [projected] });
+      const formerCaller = store.captureSnapshot();
+      const replacementCaller = store.captureSnapshot();
+      const newer: ActivityRecord = {
+        ...projected, revision: 3, presentation: { ...projected.presentation, message: 'Still working' },
+      };
+      formerCaller({ revision: 4, records: [newer] });
+      expect(store.getSnapshot().records).toEqual([newer]);
+
+      const withdrawn = { ...newer, task: receipt.task };
+      replacementCaller({
+        revision: projected.revision,
+        records: [source === 'snapshot' ? { ...projected, task: receipt.task } : projected],
+      });
+      if (source === 'change') {
+        expect(store.getSnapshot().records).toEqual([newer]);
+        store.applyChange({ revision: withdrawn.revision, records: [withdrawn] });
+      }
+      expect(store.getSnapshot().records).toEqual([withdrawn]);
+    },
+  );
+
+  it('keeps an equal-revision Stop withdrawal until a read requested after the denial offers Stop', () => {
+    const store = new ActivityStore();
+    const { receipt, projected } = streamingAttempt(1);
+    const offer = { revision: projected.revision, records: [projected] };
+    store.applySnapshot(offer);
+    const obsolete = store.captureSnapshot();
+    const current = store.captureSnapshot();
+    const withdrawn = { ...projected, task: receipt.task };
+    store.applyChange({ revision: projected.revision, records: [withdrawn] });
+    expect(store.getSnapshot().records).toEqual([withdrawn]);
+
+    store.applyChange(offer);
+    obsolete(offer);
+    expect(store.getSnapshot().records).toEqual([withdrawn]);
+
+    current(offer);
+    expect(store.getSnapshot().records).toEqual([withdrawn]);
+
+    const fresh = store.captureSnapshot();
+    fresh(offer);
+    expect(store.getSnapshot().records).toEqual([projected]);
+  });
+
+  it.each(['before', 'after'] as const)('does not regrant batch Cancel from a newer receipt delivered %s caller denial', (order) => {
+    const store = new ActivityStore();
+    const granted: ActivityRecord = {
+      ...record('batch', 2), batchSize: 2,
+      task: { state: 'running', cancellation: 'available', cancelEffect: 'stop' },
+    };
+    store.applySnapshot({ revision: granted.revision, records: [granted] });
+    const updated = { ...granted, revision: 4, visibility: { ...granted.visibility, read: true } };
+    const denied: ActivityRecord = {
+      ...granted, revision: 3, task: { state: 'running', cancellation: 'unsupported' },
+    };
+    const snapshot = store.captureSnapshot();
+    if (order === 'before') {
+      store.applyRecord(updated);
+      expect(store.getSnapshot().records).toEqual([updated]);
+    }
+    snapshot({ revision: denied.revision, records: [denied] });
+    if (order === 'after') store.applyRecord(updated);
+    expect(store.getSnapshot().records).toEqual([{ ...updated, task: denied.task }]);
   });
 
   it.each([1, 2] as const)('shows a pending Stop only to the current owner of streaming attempt %i', (attempt) => {
