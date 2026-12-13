@@ -6,6 +6,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { Profiler, useMemo, useState, useSyncExternalStore } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import * as resourceService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';
+import { ConnectionStatusCode } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
+import {
+  READINESS_LINGER_MS, getConnectionReadinessGeneration, invalidateConnectionReadiness,
+  requireConnectionReady, resetConnectionReadinessForTests,
+} from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import type { MenuOutlet, RowDetail } from '../../page';
 import { useNotices, type NoticesStore, type TabsStore } from '../../shell';
 import { STATE_VERSION } from '../../shell/core/tabs';
@@ -17,6 +23,9 @@ import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/se
 import { memoryStorage } from '../../shell/session/testing';
 import type { ContextV1, CustomPageContextV1, CustomPageV1, DetailPageV1, DetailPageViewV1, DetailSource, FilterListPageV1, ListPageV1, ListPageViewV1, SidebarNodeV1 } from '../contract/v1';
 import { acme } from '../testing';
+import { joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
+import { createActionStore } from './actions/store';
+import type { ActionTargetV1 } from './actions/types';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { pluginSource, unusedVerbs } from './homeTesting';
@@ -41,11 +50,7 @@ const nativeActions = vi.hoisted(() => ({
   GetActions: vi.fn(), callHostAction: vi.fn(),
   startResourceAction: vi.fn(), withHostActionConnectionReady: vi.fn(), watchHostActionReadiness: () => () => undefined,
 }));
-const readinessGeneration = vi.hoisted(() => vi.fn<() => number | undefined>());
 vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...nativeActions }));
-vi.mock('../../../packages/omniviewdev-runtime/src/connection/connectionReadiness', async original => ({
-  ...await original<Record<string, unknown>>(), getConnectionReadinessGeneration: readinessGeneration,
-}));
 const network = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected transport outside the page menu fixture'));
 const features = `System.register([],function(ex){return {execute:function(){
   ex('always',function(){return {text:'Always told'};});
@@ -395,7 +400,6 @@ beforeEach(() => {
   nativeActions.GetActions.mockReset().mockResolvedValue([]);
   nativeActions.callHostAction.mockReset().mockResolvedValue({ kind: 'null' });
   nativeActions.startResourceAction.mockReset();
-  readinessGeneration.mockReset().mockReturnValue(undefined);
   nativeActions.withHostActionConnectionReady.mockReset().mockImplementation(async (_plugin, _route, run) => run());
   rowOutlet.mockClear();
   rowDetail.mockClear();
@@ -409,6 +413,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  resetConnectionReadinessForTests();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   expect(network).not.toHaveBeenCalled();
 });
@@ -519,8 +525,9 @@ it.each([false, true])('admits the first tracked row action on cold readiness an
   const restart = { ...actionBase, id: 'restart', label: 'Restart item', effect: 'write',
     confirmation: { title: 'Restart item?', label: 'Restart' } } satisfies ActionDescriptor;
   nativeActions.GetActions.mockImplementation(async (_plugin, _route, type) => type === actionTypeTarget.type ? [restart] : []);
-  nativeActions.withHostActionConnectionReady.mockImplementation(async (_plugin, _route, run) => {
-    readinessGeneration.mockReturnValue(1);
+  vi.spyOn(resourceService, 'CheckConnection').mockResolvedValue({ status: ConnectionStatusCode.ConnectionStatusConnected, connection: null, error: '', details: '' });
+  nativeActions.withHostActionConnectionReady.mockImplementation(async (plugin, route, run) => {
+    await requireConnectionReady(plugin, route.connection);
     return run();
   });
   const admission = Promise.withResolvers<{ task: { state: string } }>();
@@ -552,6 +559,54 @@ it.each([false, true])('admits the first tracked row action on cold readiness an
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(cancel).not.toHaveBeenCalled();
   }
+});
+
+it.each([false, true])('keeps idle readiness through the row popup and draft, but still rejects revocation (%s)', async revoke => {
+  const report = { ...actionBase, id: 'report', label: 'Report item', paramsSchema: { type: 'object' } } satisfies ActionDescriptor;
+  nativeActions.GetActions.mockImplementation(async (_plugin, _route, type) => type === actionTypeTarget.type ? [report] : []);
+  await mount('list', { rows: [observedRow(ROWS[0])], actionRecord: row => row.record, menu: false, outlet: false });
+  await act(async () => undefined);
+
+  const check = vi.spyOn(resourceService, 'CheckConnection').mockResolvedValue({ status: ConnectionStatusCode.ConnectionStatusConnected, connection: null, error: '', details: '' });
+  const start = vi.spyOn(resourceService, 'StartConnection');
+  vi.useFakeTimers();
+  await requireConnectionReady('owner', 'west');
+
+  openRow('alpha');
+  act(() => {
+    vi.advanceTimersByTime(READINESS_LINGER_MS);
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Report item' }));
+  });
+  expect(screen.getByRole('dialog', { name: 'Report item' })).toBeVisible();
+
+  act(() => {
+    vi.advanceTimersByTime(READINESS_LINGER_MS);
+  });
+  const draft = screen.getByRole('dialog', { name: 'Report item' });
+  if (revoke) {
+    await act(async () => {
+      invalidateConnectionReadiness('owner', 'west', true);
+    });
+    expect(draft).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Action failed' })).toHaveTextContent('This action is no longer available for the current target.');
+    expect(nativeActions.callHostAction).not.toHaveBeenCalled();
+  } else {
+    await act(async () => {
+      fireEvent.click(within(draft).getByRole('button', { name: 'Continue' }));
+    });
+    const result = screen.getByRole('dialog', { name: 'Action result' });
+    fireEvent.click(within(result).getByRole('button', { name: 'Done' }));
+    expect(nativeActions.callHostAction).toHaveBeenCalledOnce();
+  }
+
+  act(() => {
+    vi.advanceTimersByTime(READINESS_LINGER_MS);
+  });
+  expect(getConnectionReadinessGeneration('owner', 'west')).toBeUndefined();
+  expect(check).toHaveBeenCalledOnce();
+  expect(start).not.toHaveBeenCalled();
 });
 
 it.each(['replaced', 'revised in place', 'filtered out', 'on a retired visit'] as const)(
@@ -636,6 +691,55 @@ it('MNR-T6: opens one row popup and resolves no action targets on list render or
   expect(nativeActions.GetActions).toHaveBeenCalledTimes(calls);
   expect(counts.usePage).toBe(renders);
 });
+
+// This isolates warm action lookup and menu projection from DOM, layout and transport.
+it.runIf(process.env.OMNIVIEW_ACTION_BASELINE === '1')('action baseline: warm row projection in a 5,000-row list', async () => {
+  const descriptors = Array.from({ length: 30 }, (_, index): ActionDescriptor => ({
+    id: `inspect-${index}`, label: `Inspect ${index}`, description: '', icon: '', scope: 'instance', streaming: false,
+    effect: index >= 28 ? 'destructive' : 'read', group: index % 2 === 0 ? 'inspect' : 'maintenance', order: 30 - index,
+    ...(index >= 28 ? { confirmation: { title: 'Remove item?', label: 'Remove' } } : {}),
+  }));
+  const targets = Array.from({ length: 5_000 }, (_, index): ActionTargetV1 => ({
+    pluginID: 'fixture', route: { connection: 'west' },
+    reference: { address: { provider: 'fixture', authority: 'realm', type: 'fixture/item', scope: [], id: `item-${index}` }, incarnation: `birth-${index}` },
+  }));
+  const load = vi.fn(async () => descriptors);
+  const store = createActionStore(load);
+  const stop = store.retain(targets[0]);
+  try {
+    await Promise.resolve();
+    const select = () => undefined;
+    const open = (target: ActionTargetV1) => {
+      const sections = projectRowMenu(store.items(target), select);
+      return sections === undefined ? [] : joinRowMenu([], sections);
+    };
+
+    const warmup = 20;
+    for (let index = 0; index < warmup; index += 1) {
+      open(targets[index]);
+    }
+
+    const samplesMs = Array.from({ length: 100 }, (_, index) => {
+      const start = performance.now();
+      const menu = open(targets[targets.length - 1 - index]);
+      const elapsed = performance.now() - start;
+      expect(menu.filter(item => item.kind === 'action')).toHaveLength(descriptors.length);
+      return elapsed;
+    });
+    const ranked = samplesMs.slice().sort((a, b) => a - b);
+    const p95Ms = ranked[Math.ceil(ranked.length * 0.95) - 1];
+    const budgetMs = 16;
+    console.log(`ACTION_BASELINE ${JSON.stringify({
+      scenario: 'warm-row-menu-projection', rows: targets.length, actions: descriptors.length, warmup,
+      samplesMs, p95Ms, budgetMs, catalogLoads: load.mock.calls.length,
+    })}`);
+    expect(p95Ms).toBeLessThan(budgetMs);
+    expect(load).toHaveBeenCalledOnce();
+  } finally {
+    stop();
+    store.dispose();
+  }
+}, 30_000);
 
 // Opt in to collect raw timings. jsdom measures JS and React work, not layout, paint, or a native round trip.
 it.runIf(process.env.OMNIVIEW_ACTION_BASELINE === '1')('action baseline: lazy row menus, scroll and activity progress', async () => {
