@@ -16,15 +16,36 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+func requireNativeScopedActionContext(t *testing.T, ctx context.Context, plugin string, route resourcev2.AccessRoute, action string) {
+	t.Helper()
+	request, ok := invocation.FromContext(ctx)
+	require.True(t, ok && request.OwnedBy(ctx))
+	require.Equal(t, invocation.TrustedUI, request.Principal().Origin())
+	require.Equal(t, invocation.Target{Provider: plugin, Connection: route.Connection, Action: action}, request.Target())
+
+	session, ok := resourcev2.SessionFromContext(ctx)
+	require.True(t, ok)
+	_, pinned := resourcev2.CatalogRevisionFromContext(ctx)
+	require.Equal(t, route.Connection != "", pinned)
+	if route.Connection == "" {
+		require.Nil(t, session.Connection)
+		return
+	}
+	require.NotNil(t, session.Connection)
+	require.Equal(t, route.Connection, session.Connection.ID)
+}
+
 func TestNativeScopedActionsListAndRun(t *testing.T) {
 	const plugin = "p1"
 	connection := resourcev2.AccessRoute{Connection: "conn-1"}
+	pluginRoute := resourcev2.AccessRoute{}
 	cases := []struct {
-		route resourcev2.AccessRoute
-		scope sdkaction.Scope
+		route      resourcev2.AccessRoute
+		wrongRoute resourcev2.AccessRoute
+		scope      sdkaction.Scope
 	}{
-		{connection, sdkaction.ScopeConnection},
-		{resourcev2.AccessRoute{}, sdkaction.ScopePlugin},
+		{connection, pluginRoute, sdkaction.ScopeConnection},
+		{pluginRoute, connection, sdkaction.ScopePlugin},
 	}
 	for _, tc := range cases {
 		t.Run(string(tc.scope), func(t *testing.T) {
@@ -46,25 +67,6 @@ func TestNativeScopedActionsListAndRun(t *testing.T) {
 				}
 			})))
 			result := resourcev2.Value{Kind: "int64", Int: "9007199254740993"}
-			checkScope := func(ctx context.Context, route resourcev2.AccessRoute, action string) {
-				t.Helper()
-				require.Equal(t, tc.route, route)
-				request, ok := invocation.FromContext(ctx)
-				require.True(t, ok && request.OwnedBy(ctx))
-				require.Equal(t, invocation.TrustedUI, request.Principal().Origin())
-				require.Equal(t, invocation.Target{Provider: plugin, Connection: tc.route.Connection, Action: action}, request.Target())
-				session, ok := resourcev2.SessionFromContext(ctx)
-				require.True(t, ok)
-				_, pinned := resourcev2.CatalogRevisionFromContext(ctx)
-				if tc.scope == sdkaction.ScopePlugin {
-					require.Nil(t, session.Connection)
-					require.False(t, pinned)
-				} else {
-					require.NotNil(t, session.Connection)
-					require.Equal(t, tc.route.Connection, session.Connection.ID)
-					require.True(t, pinned)
-				}
-			}
 			dispatches := 0
 			provider := &mockProvider{
 				CatalogFunc: func(_ context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
@@ -84,12 +86,13 @@ func TestNativeScopedActionsListAndRun(t *testing.T) {
 					if request.Operation() == "resource.Action" {
 						action = descriptor.ID
 					}
-					checkScope(ctx, route, action)
+					requireNativeScopedActionContext(t, ctx, plugin, route, action)
 					require.Empty(t, typ)
 					return []sdkaction.Descriptor{descriptor}, nil
 				},
 				ActionFunc: func(ctx context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
-					checkScope(ctx, request.Route, descriptor.ID)
+					require.Equal(t, tc.route, request.Route)
+					requireNativeScopedActionContext(t, ctx, plugin, request.Route, descriptor.ID)
 					require.Equal(t, tc.scope, request.Scope())
 					dispatches++
 					return result, nil
@@ -124,10 +127,7 @@ func TestNativeScopedActionsListAndRun(t *testing.T) {
 			_, err = run(invocation.WithNativeWindowID(owner, 2), request)
 			require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
 			wrongScope := request
-			wrongScope.Route = connection
-			if tc.scope == sdkaction.ScopeConnection {
-				wrongScope.Route = resourcev2.AccessRoute{}
-			}
+			wrongScope.Route = tc.wrongRoute
 			_, err = run(owner, wrongScope)
 			require.Equal(t, "RESET_REQUIRED", requireAppError(t, err).Code)
 			forged := request

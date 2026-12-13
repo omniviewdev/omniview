@@ -240,7 +240,7 @@ describe('renders', () => {
     expect(onRowFocus).not.toHaveBeenCalled();
 
     table.settle();
-    const row = rows[60]!;
+    const row = rows[60];
     act(() => {
       table.view.getByRole('checkbox', { name: `Select ${row.name}` }).focus();
     });

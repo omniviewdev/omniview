@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"strings"
@@ -29,11 +30,15 @@ type wailsTestPage struct {
 func (p *wailsTestPage) ID() uint         { return p.id }
 func (p *wailsTestPage) ClientID() string { return p.client }
 
-func requireActionBindingCode(t *testing.T, err error, code string) *apperror.AppError {
+func requireActionBindingCode(t *testing.T, err error, code string) {
+	t.Helper()
+	require.Equal(t, code, requireActionBindingFailure(t, err).Code)
+}
+
+func requireActionBindingFailure(t *testing.T, err error) *apperror.AppError {
 	t.Helper()
 	var app *apperror.AppError
 	require.ErrorAs(t, err, &app)
-	require.Equal(t, code, app.Code)
 	require.NotEmpty(t, app.RequestID)
 	return app
 }
@@ -217,7 +222,8 @@ func TestWailsRunRejectsUntrustedLaneArguments(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			result, err := service.Run(ctx, "p1", test.lane, test.encoded)
-			app := requireActionBindingCode(t, err, "INVALID_REQUEST")
+			app := requireActionBindingFailure(t, err)
+			require.Equal(t, "INVALID_REQUEST", app.Code)
 			switch test.lane {
 			case laneDelete:
 				require.True(t, app.NotDispatched)
@@ -272,7 +278,11 @@ func TestWailsRunDispatchesWithWindowPrincipal(t *testing.T) {
 		requireCaller(ctx, pluginID)
 		require.Equal(t, "g2", input.ContributorGeneration)
 		require.Equal(t, "selected", input.Target.ScopeKey)
-		require.Equal(t, json.RawMessage(`9007199254740993`), input.Input["count"])
+		decoder := json.NewDecoder(bytes.NewReader(input.Input["count"]))
+		decoder.UseNumber()
+		var count any
+		require.NoError(t, decoder.Decode(&count))
+		require.Equal(t, json.Number("9007199254740993"), count)
 		return answer, nil
 	}
 
@@ -306,11 +316,11 @@ func TestWailsRunDispatchesWithWindowPrincipal(t *testing.T) {
 		{true, `{"value":{"kind":"bool","value":true}}`},
 	} {
 		answer = test.answer
-		result, err := service.Run(ctx, "p1", laneCommand, wailsTestCommandJSON)
-		require.NoError(t, err)
-		encoded, err := json.Marshal(result)
-		require.NoError(t, err)
-		require.JSONEq(t, test.wire, string(encoded))
+		commandResult, commandErr := service.Run(ctx, "p1", laneCommand, wailsTestCommandJSON)
+		require.NoError(t, commandErr)
+		commandWire, marshalErr := json.Marshal(commandResult)
+		require.NoError(t, marshalErr)
+		require.JSONEq(t, test.wire, string(commandWire))
 	}
 }
 
@@ -325,7 +335,8 @@ func TestWailsRunRejectsOversizedCommandBeforeDecoding(t *testing.T) {
 func TestWailsRunRejectsOversizedDeleteWithdrawal(t *testing.T) {
 	service, ctx, _ := newWailsLaneFixture(t, &wailsLaneController{})
 	result, err := service.Run(ctx, "p1", laneDeleteWithdraw, `{"token":"`+strings.Repeat("x", 512)+`"}`)
-	app := requireActionBindingCode(t, err, "RESOURCE_LIMIT")
+	app := requireActionBindingFailure(t, err)
+	require.Equal(t, "RESOURCE_LIMIT", app.Code)
 	require.False(t, app.NotDispatched)
 	require.Empty(t, result)
 }
@@ -344,9 +355,8 @@ func TestWailsRunReportsNativeFailureWithoutForgingConsent(t *testing.T) {
 	}
 	service, ctx, _ := newWailsLaneFixture(t, controller)
 	deleteResult, err := service.Run(ctx, "p1", laneDelete, `{"route":{"connection":"conn-1"},"targets":[{"reference":`+wailsTestDeleteReferenceJSON+`}],"token":"`+wailsTestDeleteToken+`"}`)
-	requireActionBindingCode(t, err, "CONFLICT")
-	var app *apperror.AppError
-	require.ErrorAs(t, err, &app)
+	app := requireActionBindingFailure(t, err)
+	require.Equal(t, "CONFLICT", app.Code)
 	require.True(t, app.NotDispatched)
 	require.Equal(t, "native-request", app.RequestID)
 	require.Empty(t, deleteResult)
@@ -371,10 +381,12 @@ func TestWailsRunCorrelatesEarlyNativeRefusals(t *testing.T) {
 	}
 	service, ctx, _ := newWailsLaneFixture(t, controller)
 	_, err := service.Run(ctx, "p1", laneBulk, `{"requests":[]}`)
-	bulk := requireActionBindingCode(t, err, "INVALID_REQUEST")
+	bulk := requireActionBindingFailure(t, err)
+	require.Equal(t, "INVALID_REQUEST", bulk.Code)
 
 	_, err = service.Run(ctx, "p1", laneDelete, `{"route":{"connection":"conn-1"},"targets":[],"token":"`+wailsTestDeleteToken+`"}`)
-	deletion := requireActionBindingCode(t, err, "INVALID_REQUEST")
+	deletion := requireActionBindingFailure(t, err)
+	require.Equal(t, "INVALID_REQUEST", deletion.Code)
 	require.True(t, deletion.NotDispatched)
 	require.NotEqual(t, bulk.RequestID, deletion.RequestID)
 	require.Empty(t, refusal.RequestID, "classification must not mutate native errors")
@@ -388,7 +400,8 @@ func TestWailsRunAdmitsCallerBeforeDecodingNewLanes(t *testing.T) {
 			fallback := context.WithValue(invocation.HostContext(t.Context()), application.WindowKey, page)
 			for _, caller := range []context.Context{fallback, invocation.WithNativeWindowID(ctx, 17)} {
 				result, err := service.Run(caller, "p1", lane, `malformed JSON`)
-				app := requireActionBindingCode(t, err, "FORBIDDEN")
+				app := requireActionBindingFailure(t, err)
+				require.Equal(t, "FORBIDDEN", app.Code)
 				if lane == laneDelete {
 					require.True(t, app.NotDispatched)
 				}

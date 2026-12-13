@@ -27,6 +27,13 @@ func newRecorderTestService(t *testing.T) *hostactivity.Service {
 	return service
 }
 
+func newNativeRecorderForTest(t *testing.T, service *hostactivity.Service, onError func(plugin, id string, err error, unavailable bool)) *nativeRecorder {
+	t.Helper()
+	recorder, ok := NewRecorder(service, onError).(*nativeRecorder)
+	require.True(t, ok, "a configured activity service must supply a native recorder")
+	return recorder
+}
+
 func recorderInstanceRequest(fixture *registryFixture, id string, incarnation *string) resourcev2.ActionRequest {
 	request := pipelineGuardRequest(fixture)
 	target := request.TypeTarget
@@ -103,7 +110,7 @@ func TestNativeRecorderBatchFallsBackForInvalidParentTitle(t *testing.T) {
 			request := recorderInstanceRequest(fixture, "object", nil)
 			request.ExpectedDescriptor = descriptor
 			ctx := batchRecorderTestContext(t, request)
-			recorder := NewRecorder(newRecorderTestService(t), nil).(*nativeRecorder)
+			recorder := newNativeRecorderForTest(t, newRecorderTestService(t), nil)
 
 			parent, children, err := recorder.beginBatch(ctx, pipelineGuardPlugin, tc.title, []resourcev2.ActionRequest{request}, nil)
 			require.NoError(t, err)
@@ -120,9 +127,9 @@ func TestNativeRecorderSkippedChildSurvivesRejectedPresentation(t *testing.T) {
 	ctx := batchRecorderTestContext(t, request)
 	service := newRecorderTestService(t)
 	notices := make(chan recorderNotice, 2)
-	recorder := NewRecorder(service, func(plugin, id string, err error, unavailable bool) {
+	recorder := newNativeRecorderForTest(t, service, func(plugin, id string, err error, unavailable bool) {
 		notices <- recorderNotice{plugin: plugin, id: id, err: err, unavailable: unavailable}
-	}).(*nativeRecorder)
+	})
 	_, children, err := recorder.beginBatch(ctx, pipelineGuardPlugin, "Change resources", []resourcev2.ActionRequest{request}, nil)
 	require.NoError(t, err)
 	require.Len(t, children, 1)
@@ -161,7 +168,7 @@ func TestNativeRecorderBatchRequiresOwnedCallerAndCommitsExactChildren(t *testin
 	first.ExpectedDescriptor, second.ExpectedDescriptor = &fixture.list[0], &fixture.list[0]
 	requests := []resourcev2.ActionRequest{first, second}
 	service := newRecorderTestService(t)
-	recorder := NewRecorder(service, nil).(*nativeRecorder)
+	recorder := newNativeRecorderForTest(t, service, nil)
 	ctx := batchRecorderTestContext(t, first)
 
 	foreign := invocation.NewScope(invocation.TrustedUI).Context(ctx)
