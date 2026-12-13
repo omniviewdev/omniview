@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ContextV1, SidebarContextV1, SidebarNodeV1 } from '../contract/v1';
+import type { ContextV1, SidebarContextV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';

@@ -15,7 +15,7 @@ import type {
   LogSourceRowV1,
   LogSourceRuleV1,
   LogSourceSelectionV1,
-} from '../../contract/v1';
+} from '@omniviewdev/runtime/ui/pages/v1';
 // eslint-disable-next-line no-restricted-imports -- the feed's buffer, wake-ups and pause are the kit's synthetic feed's, which no entry of the kit exports (it is development and documentation only); build.mjs lets this one file into the bundle (docs/ui-next/status/P1b-3a.md, "Fixture plugin")
 import { SyntheticFeed } from '../../../../packages/kit/src/components/LogView/syntheticFeed';
 

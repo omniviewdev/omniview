@@ -1,5 +1,5 @@
 import { isIconName, type IconName, type VisualRef } from '@omniviewdev/kit';
-import type { PaletteJsonV1, RouteV1 } from './v1';
+import type { PaletteJsonV1, RouteV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { visualRefOf } from './visualRef';
 
 // Admission of what a plugin's palette provider answers (C1c). A provider is plugin code and what it answers is `unknown` until this says otherwise: each row is read once, member by member, and becomes a clean copy

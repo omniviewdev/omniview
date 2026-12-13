@@ -1,4 +1,4 @@
-import type { ScopeDimensionV1, ScopeSelectionV1 } from '../../contract/v1';
+import type { ScopeDimensionV1, ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 
 // What a person chose of each scope dimension of each connection (SC1): one, several or every value. Framework-free, like the connection store: React reads it through `useSyncExternalStore`, and `get` answers the same
 // array, holding the same entries, until the choice it describes changes, so a hook that reads it neither draws again nor opens a source again for a change that was none.

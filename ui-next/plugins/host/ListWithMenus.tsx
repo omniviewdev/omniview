@@ -1,8 +1,8 @@
 import type { MenuItem } from '@omniviewdev/kit';
 import { resourceKeyOf, type TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useLayoutEffect, useMemo, useState, type ReactElement } from 'react';
-import type { ListPageDefinition, ListPageProps } from '../../page';
-import type { ContextV1, ListPageViewV1 } from '../contract/v1';
+import type { ListPageProps } from '../../page';
+import type { ContextV1, ListPageDefinition, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { useActionHost } from './actions/context';
 import { joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
 import { pinActionReadiness } from './actions/readiness';

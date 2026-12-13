@@ -26,7 +26,7 @@ import { MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
 import { QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Profiler, useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { ContributionV1 } from '../../../plugins/contract/v1';
+import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { registerHostPage, type HostPageProps } from '../../../plugins/host/hostPages';
 import { describePlugins } from '../../../plugins/host/inventory';
 import { listenForLifecycle } from '../../../plugins/host/lifecycle';

@@ -6,7 +6,7 @@ import type { ListSelectionAction, ListSelectionBatch, ListSelectionOptions } fr
 import type { NoticesStore } from '../../shell';
 import { LIMITS } from '../../shell/core/notices';
 import { line } from '../../shell/core/notices/text';
-import type { ResourceDeleteTargetV1 } from '../contract/v1';
+import type { ResourceDeleteTargetV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { runBuiltinDelete, type DeleteActionHost } from './actions/project/delete';
 import { BUILTIN_DELETE_ACTION } from './actions/types';
 import type { PluginSource } from './contributions';

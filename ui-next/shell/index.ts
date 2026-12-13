@@ -3,20 +3,14 @@ export { Shell } from './Shell';
 export type { ShellProps } from './Shell';
 export { inspectorRoom } from './useInspectorRoom';
 export type {
-  ShellAccent,
-  ShellApproximateCount,
-  ShellCount,
   ShellInspector,
   ShellLaneFace,
   ShellRail,
   ShellRailEntry,
   ShellRailFooter,
   ShellRegistration,
-  ShellRowStatus,
-  ShellScopeFace,
   ShellScopePicker,
   ShellSidebar,
-  ShellTreeNode,
 } from './registration';
 export type { PageTab } from './tabs/PageHost';
 export { useDrawnPage, usePageLocation } from './tabs/drawn';

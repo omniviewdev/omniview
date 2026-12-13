@@ -1,11 +1,10 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createElement, useLayoutEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ListPageDefinition } from '../../page/definition';
+import type { FrameV1, ListPageDefinition } from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage } from '../../page/ListPage';
 import { SCROLL_SETTLE_MS } from '../../page/useScrollMemory';
 import { createTabsStore, Shell, type TabId, type TabsStore } from '../../shell';
-import type { FrameV1 } from '../contract/v1';
 import { acme } from '../testing';
 import { createContributions, type PluginSource } from './contributions';
 import { pageMemoryOf, usePageMemory, type TabPageMemory } from './pageMemory';

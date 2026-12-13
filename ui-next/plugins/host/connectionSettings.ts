@@ -1,6 +1,6 @@
 import { SettingsService, type ConnectionResult } from '@omniviewdev/runtime/api';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
-import type { ConnectionSettingsResetV1, ConnectionSettingsResultV1, ConnectionSettingsV1, ConnectionsHostV1 } from '../contract/v1';
+import type { ConnectionSettingsResetV1, ConnectionSettingsResultV1, ConnectionSettingsV1, ConnectionsHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
 
 // What a plugin's own pages ask of the host about the settings each of its connections holds (LH5, `ConnectionSettingsV1`): the host's settings service, asked for ONE plugin and a key of its own list of connections, whatever a page names. Nothing rejects, and nothing is said of a value but in the answer.
 const REASONS = ['invalid', 'notRunning', 'unsupported', 'corrupt'] as const;

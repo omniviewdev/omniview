@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { NoticesStore } from '../../shell/core/notices';
-import type { ScopeDimensionV1, ScopeSelectionV1 } from '../contract/v1';
+import type { ScopeDimensionV1, ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ScopeControl, ScopeControls } from './connectionName';
 import { faceText, MAX_CHOICES, MAX_VALUES, pickerOf, type HostScopes, type ScopeSelectionStore, type ScopeValuesState, type ScopeValuesStore } from './scopes';
 

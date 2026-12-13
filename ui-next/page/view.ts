@@ -1,5 +1,5 @@
 import type { ChipTone, CollectionFooterProps, DataViewState } from '@omniviewdev/kit';
-import type { ListPageDefinition, ListSource } from './definition';
+import type { ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
 
 /** What the person asked of the list. Both are the applied values: the search after its delay, the filter as chosen. */
 export type ListQuery = {

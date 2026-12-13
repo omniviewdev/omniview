@@ -7,7 +7,7 @@ import type { PaletteCandidate, PaletteScope, PaletteSeam, PaletteSource, Palett
 import { navigationOrigin, sameRoute, staleOrigin } from '../../shell/core/tabs';
 import { fitsUtf8, isPlainObject } from '../../shell/core/tabs/json';
 import { LIMITS, type PaletteState } from '../../shell/core/palette/types';
-import type { ContributionV1, PageV1, PaletteResourceAddressV1 } from '../contract/v1';
+import type { ContributionV1, PageV1, PaletteResourceAddressV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { isVisualKey } from '../contract/visualRef';
 import { askedPage, type PluginSource } from './contributions';
 import { HOST_PLUGIN } from './hostPages';

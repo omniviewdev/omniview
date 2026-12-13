@@ -10,7 +10,7 @@ import { loadExtensionBody } from './extensionRoleLoader';
 import { installDialog } from '../../shell/palette/testing';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
-import type { ContributionV1, CustomPageV1, DetailPageV1, SidebarContextV1 } from '../contract/v1';
+import type { ContributionV1, CustomPageV1, DetailPageV1, SidebarContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';

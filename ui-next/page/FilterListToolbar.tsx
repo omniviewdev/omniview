@@ -1,6 +1,6 @@
 import { Button, Count, FacetLabel, Icon, IconButton, ListFilterBar, Pending, SearchField, tip, type ListFilterBarField, type ListFilterBarRule } from '@omniviewdev/kit';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ListFilterCatalog, ListFilterField, ListFilterSource } from './definition';
+import type { ListFilterCatalog, ListFilterField, ListFilterSource } from '@omniviewdev/runtime/ui/pages/v1';
 import styles from './FilterListToolbar.module.css';
 import { EMPTY_LIST_FILTER, listFilterValueLabel, startListFilterOptions, type AppliedListFilter, type CompiledListFilter, type ListFilterOptions } from './listFilters';
 import { useFilterSuggestionFocus } from './useFilterSuggestionFocus';

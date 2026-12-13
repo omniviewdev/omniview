@@ -1,7 +1,7 @@
 import type { IconName } from '@omniviewdev/kit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPaletteStore, type PaletteScope, type PaletteSeam, type PaletteStore } from '../../shell';
-import type { DetailPageV1, PaletteCommandV1, PaletteMatchProviderV1, PaletteProviderV1, PaletteRowV1, PaletteSearchProviderV1, PaletteV1 } from '../contract/v1';
+import type { DetailPageV1, PaletteCommandV1, PaletteMatchProviderV1, PaletteProviderV1, PaletteRowV1, PaletteSearchProviderV1, PaletteV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering } from '../testing';
 import { commandOf, providersOf, runCommand } from './paletteProviders';
 import type { PluginEntry } from './pluginStore';

@@ -1,5 +1,5 @@
 import { useConnections } from '@omniviewdev/runtime/ui/v2';
-import type { ContributionV1 } from '../../contract/v1';
+import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { scopedItemsPage, scopedOverviewPage, ZONES } from './scope-pages';
 
 // The scope fixture's bundle (`writeConnectionsPlugin(…, { scopes: true })`, build.mjs): the connections plugin (`fixture-f-conn`, `entry-connections.tsx`) with one dimension, zones, whose face is placed on its list of items, where the rows depend on what is chosen, and on its

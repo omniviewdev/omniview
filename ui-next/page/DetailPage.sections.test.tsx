@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DetailPageDefinition, DetailSection, DetailSource, DetailView } from './detailDefinition';
+import type { DetailPageDefinition, DetailSection, DetailSource, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { DetailPage } from './DetailPage';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view, and it has no canvas to measure text on.

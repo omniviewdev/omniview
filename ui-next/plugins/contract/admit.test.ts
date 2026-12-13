@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { ShellTreeNode } from '../../shell';
+import type { ContributionV1, ListPageDefinition, PageV1, PanelV1, ScopeDimensionV1, ShellTreeNode, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { ContractError } from '../loader/failure';
 import { admit, admitOrThrow, openable, CONTRIBUTION_EXPORT_V1 } from './admit';
-import type { ContributionV1, ListPageDefinition, PageV1, PanelV1, ScopeDimensionV1, SidebarNodeV1 } from './v1';
 
 // Admission reads what a bundle hands the host as `unknown`. Each test breaks one thing in an otherwise good contribution, and the problem must name it:
 // that is what a plugin author reads in the log. The names are invented (Acme, widgets); the host knows no plugin.

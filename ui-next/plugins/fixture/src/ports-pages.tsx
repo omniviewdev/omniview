@@ -1,6 +1,6 @@
 import { Button, Stack, Text, type DataTableColumn } from '@omniviewdev/kit';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ContextV1, FrameV1, ListPageV1, ListPageViewV1, ListSource, PanelHostV1, PortForwardRequestV1, PortForwardSessionV1 } from '../../contract/v1';
+import type { ContextV1, FrameV1, ListPageV1, ListPageViewV1, ListSource, PanelHostV1, PortForwardRequestV1, PortForwardSessionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { connectionFace, useChosenConnection, type PageConnection } from './connection';
 import {
   AGAIN_LABEL,

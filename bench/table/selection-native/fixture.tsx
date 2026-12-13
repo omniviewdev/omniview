@@ -2,7 +2,7 @@ import '@omniviewdev/kit/styles.css';
 import '#host/global.css';
 import { MenuHost, ThemeProvider } from '@omniviewdev/kit';
 import { createRoot } from 'react-dom/client';
-import type { ContextV1, ResourceDeleteTargetV1 } from '#host/plugins/contract/v1';
+import type { ContextV1, ResourceDeleteTargetV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { PluginHost } from '#host/plugins/host/PluginHost';
 import type { ConnectionsApi } from '#host/plugins/host/connections/api';
 import { listPage } from '#kube/kinds/list';

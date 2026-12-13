@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { jsonBytes } from '../shell/core/tabs/json';
-import type { ListFilterCatalog, ListFilterDefinition, ListFilterField, ListFilterSource } from './definition';
+import type { ListFilterCatalog, ListFilterDefinition, ListFilterField, ListFilterSource } from '@omniviewdev/runtime/ui/pages/v1';
 import {
   EMPTY_LIST_FILTER,
   checkListFilterMemory,

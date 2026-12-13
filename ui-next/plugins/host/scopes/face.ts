@@ -1,4 +1,4 @@
-import type { ScopeDimensionV1, ScopeSelectionV1 } from '../../contract/v1';
+import type { ScopeDimensionV1, ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 
 // What a scope face says of what is chosen (SC1): at most 24 characters (`ShellScopeFace.text`), in the plugin's words.
 

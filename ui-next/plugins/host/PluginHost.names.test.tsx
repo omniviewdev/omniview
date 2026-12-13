@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { memoryStorage } from '../../shell/session/testing';
-import type { ContextV1, CustomPageV1, DetailPageV1, DetailSource, DetailView } from '../contract/v1';
+import type { ContextV1, CustomPageV1, DetailPageV1, DetailSource, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
 import { unusedVerbs } from './homeTesting';

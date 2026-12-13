@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { DetailPageDefinition, DetailSection, DetailSource, DetailState, DetailView } from './detailDefinition';
+import type { DetailPageDefinition, DetailSection, DetailSource, DetailState, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { DEFAULT_PRIORITY, deriveDetailModel, hasContent, overviewColumns } from './detailView';
 
 // The page is plugin-agnostic, so the tests are too: an invented widget in an invented bay.

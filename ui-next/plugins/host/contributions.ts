@@ -1,7 +1,7 @@
-import { facetsOf, nameOf, titleOf, type DetailPageDefinition } from '../../page';
+import { facetsOf, nameOf, titleOf } from '../../page';
 import type { Contributions, Description, Route, RouteInput } from '../../shell';
 import type { TabRoute } from '../../shell/core/tabs';
-import type { CustomPageV1, FrameV1, OverviewPageDefinition, PageV1, SidebarNodeV1 } from '../contract/v1';
+import type { CustomPageV1, DetailPageDefinition, FrameV1, OverviewPageDefinition, PageV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { failureWords } from '../loader/failure';
 import { ConnectionNames, laneNameOf, pathSaid, restoredContext, restoredFace } from './connectionName';
 import { HOME_ROUTE, hostPageOf } from './hostPages';

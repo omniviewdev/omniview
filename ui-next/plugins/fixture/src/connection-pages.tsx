@@ -1,6 +1,6 @@
 import { Button, Link, Text, type DataTableColumn } from '@omniviewdev/kit';
 import { useMemo } from 'react';
-import type { ContextV1, DetailPageViewV1, DetailSource, DetailView, FrameV1, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1, PanelHostV1 } from '../../contract/v1';
+import type { ContextV1, DetailPageViewV1, DetailSource, DetailView, FrameV1, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { connectionFace, useChosenConnection, type PageConnection } from './connection';
 import { connectionLogTargetOf } from './logs';
 

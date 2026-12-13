@@ -1,6 +1,6 @@
 import { Text } from '@omniviewdev/kit';
 import { useEffect, useState } from 'react';
-import type { PanelBodyPropsV1, PanelCardV1, PanelSessionOpenV1, PanelSessionV1, PanelToolV1 } from '../../contract/v1';
+import type { PanelBodyPropsV1, PanelCardV1, PanelSessionOpenV1, PanelSessionV1, PanelToolV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import styles from './fixture.module.css';
 
 // The fixture's tool in the bottom panel: "Streams", the proof of the panel contribution (contract/v1.ts, `panel`) from outside the host's bundle. A session of it is a neutral stream of lines that

@@ -2,7 +2,7 @@ import type { DataTableColumn } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ListPageDefinition, ListSource } from './definition';
+import type { ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage } from './ListPage';
 import type { PageMemory } from './memory';
 import { SEARCH_DELAY_MS } from './useSearchDraft';

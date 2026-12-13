@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ContributionV1, RailV1 } from '../contract/v1';
+import type { ContributionV1, RailV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { unloadedFailure, type LoadFailure } from '../loader/failure';
 import type { PluginEntry } from './pluginStore';
 import { compareRail, currentRail, DEFAULT_RAIL_ICON, failedOf, inRailOrder, listedOf, railOf } from './rail';

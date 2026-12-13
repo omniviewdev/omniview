@@ -4,7 +4,7 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, type PanelStore } from '../../shell';
 import { fakeFeed, type FakeFeed } from '../../shell/panel/logs/testing';
-import type { ContextV1, LogSessionV1, LogTargetV1, PanelHostV1 } from '../contract/v1';
+import type { ContextV1, LogSessionV1, LogTargetV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from './pluginStore';

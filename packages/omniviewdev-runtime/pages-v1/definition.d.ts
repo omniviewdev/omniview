@@ -21,7 +21,8 @@ export type ListQuickFilters<TRow> = {
   readonly filters: ReadonlyArray<ListQuickFilter<TRow>>;
 };
 
-type ListFilterLabel = {
+/** Display label shared by a filter field and its fixed choices. */
+export type ListFilterLabel = {
   readonly label: string;
   readonly visual?: FacetVisual | undefined;
   /** Additional plain text, separate from the label. */

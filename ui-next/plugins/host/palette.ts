@@ -44,7 +44,7 @@ import { ACTION_SHORTCUTS_SETTINGS_TARGET } from '../../shell/settings/model/tar
 import { openable } from '../contract/admit';
 import { readKeywords } from '../contract/sidebarKeywords';
 import { readTarget } from '../contract/sidebarTargets';
-import type { ContributionV1, FrameV1, PanelHostV1, SidebarNodeV1 } from '../contract/v1';
+import type { ContributionV1, FrameV1, PanelHostV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ActionHost } from './actions/host';
 import { projectChords, type ActionChordBinding, type ActionChordBindings } from './actions/project/chords';
 import { findPaletteAction, projectPalette, RUN_PALETTE_ACTION } from './actions/project/palette';

@@ -1,6 +1,6 @@
 import { Button, CardGrid, DataView, KindTile, Link, Notice, PageHeader, QuickFilters, ResourceCard, SearchField, SegmentedControl, Stack, Status, Text, TextInput, WorkspaceToolbar, useMenu, type DataTableColumn, type MenuItem, type SegmentedOption, type StatusRole } from '@omniviewdev/kit';
 import { useState, useSyncExternalStore } from 'react';
-import type { ConnectionBusyV1, ConnectionV1, ConnectionVerbResultV1, ConnectionsHostV1, CustomPageContextV1, CustomPageV1 } from '../../contract/v1';
+import type { ConnectionBusyV1, ConnectionV1, ConnectionVerbResultV1, ConnectionsHostV1, CustomPageContextV1, CustomPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { FILTERS, inFilter, isFilter, isSort, paramsOf, SORTS, type Filter, type Sort } from './landing-navigator';
 
 // The pages of the connections fixture's landing variant (KL2; `entry-landing.tsx`): two custom pages that are read in no connection, drawn whole from the kit. The landing is the page the host opens when the plugin is opened and no connection is named; it lists the plugin's

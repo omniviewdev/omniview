@@ -1,4 +1,4 @@
-import type { PortForwardRequestV1 } from '../../contract/v1';
+import type { PortForwardRequestV1 } from '@omniviewdev/runtime/ui/pages/v1';
 
 // The ports fixture (`fixture-g-ports`, ../build.mjs `writePortsPlugin`): what its page, its build and the seam check that drives it all say, written once. The Go side that serves it says the same things in `../portforward` and
 // `../ports-process` (a Go file cannot import this one, so `ports.test.ts` reads those two as text and holds them to these). Nothing here imports anything of the host but a type, so Node can read this file as it is.

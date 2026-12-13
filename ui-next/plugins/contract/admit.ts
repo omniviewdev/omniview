@@ -4,7 +4,7 @@ import { isListFilterCatalog } from '../../page/listFilters';
 import { ContractError } from '../loader/failure';
 import { PALETTE_LIMITS } from './paletteRows';
 import { dressed, dressProblems, readTarget } from './sidebarTargets';
-import type { ContributionV1, SidebarNodeV1 } from './v1';
+import type { ContributionV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { isVisualKey } from './visualRef';
 
 // Admission: what a bundle's exports must be before the host builds anything from them. A bundle is plugin code, and what it hands over is

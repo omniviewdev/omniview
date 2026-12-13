@@ -36,7 +36,8 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { ListPage, type ListPageDefinition, type ListSource } from '..';
+import type { ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
+import { ListPage } from '..';
 import type { ShellRegistration } from '../../shell';
 import { StaticShell, STATIC_RAIL, staticTabs } from '../../shell/testing';
 import { DetailCase, type DetailStart } from './detailCase';

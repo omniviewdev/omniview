@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTreeMemory } from './core/tree';
-import type { ShellTreeNode } from './registration';
+import type { ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
 import { fakeVisuals, type FakeVisuals } from './testingVisuals';
 import { Tree } from './Tree';
 

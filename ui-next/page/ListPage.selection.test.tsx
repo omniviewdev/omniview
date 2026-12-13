@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ListPageDefinition, ListSource } from './definition';
+import type { ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage, type ListPageProps } from './ListPage';
 import type { ListSelectionBatch, ListSelectionOptions } from './selection';
 import { SEARCH_DELAY_MS } from './useSearchDraft';

@@ -21,7 +21,7 @@ import '../../global.css';
 import { ThemeProvider, TooltipHost } from '@omniviewdev/kit';
 import { Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { ContributionV1, DetailPageV1, FrameV1, SidebarNodeV1 } from '../../plugins/contract/v1';
+import type { ContributionV1, DetailPageV1, FrameV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { createFixturePalette } from '../../plugins/fixture/src/palette';
 import { connectionOf, createContributions, routeKey, type PluginSource } from '../../plugins/host/contributions';
 import { createHostPalette } from '../../plugins/host/palette';

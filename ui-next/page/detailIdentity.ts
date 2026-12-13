@@ -1,4 +1,4 @@
-import type { DetailPageDefinition } from './detailDefinition';
+import type { DetailPageDefinition } from '@omniviewdev/runtime/ui/pages/v1';
 
 // What a detail route says about its object, read from its parameters and the page's definition: the object's name, the tab's title and the qualifiers that tell two tabs of one name
 // apart (design 16 TI1, DM1). Pure and synchronous, so the tab model can ask before any data is read and before the page's hook has run; the page draws its heading from the same words.

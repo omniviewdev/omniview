@@ -1,4 +1,4 @@
-import type { ListFilterSource } from '../../page';
+import type { ListFilterSource } from '@omniviewdev/runtime/ui/pages/v1';
 import type { SlotRow } from './core/slots';
 import type { Row } from './core/types';
 import type { CredentialsSnapshot, CredentialsStore } from './store';

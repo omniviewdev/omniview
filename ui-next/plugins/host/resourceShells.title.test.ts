@@ -5,7 +5,7 @@ import { createPanelStore, LIMITS, restorePanel } from '../../shell/core/panel';
 import type { ResourceShellFrame, ResourceShellTransport } from '../../shell/panel/terminal/resourceShellFeed';
 import { createTerminalSessions } from '../../shell/panel/terminal/TerminalSessions';
 import { TERMINAL_TOOL } from '../../shell/panel/terminal/tool';
-import type { DetailPageV1, ResourceShellRequestV1 } from '../contract/v1';
+import type { DetailPageV1, ResourceShellRequestV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import type { ConnectionsState } from './connections/store';
 import { pluginSource } from './homeTesting';

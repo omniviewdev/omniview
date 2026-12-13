@@ -1,7 +1,7 @@
 import type { LogFeed, LogFeedLine, LogFeedSource, LogFeedStats } from '@omniviewdev/kit';
 import type { LogLine, LogSessionSource, LogStreamStats } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import type { LogFeedSnapshotV1, LogFeedV1 } from './v1';
+import type { LogFeedSnapshotV1, LogFeedV1 } from '@omniviewdev/runtime/ui/pages/v1';
 
 // A plugin hands the host a log session as the contract's `LogFeedV1`, and the kit's `LogView` reads a `LogFeed`. What this file proves is TYPES about a feed a plugin writes itself, and about the line and the count that the runtime's session gives it (the
 // session's own proofs are in `logFeedSession.test.ts`): the proof is the compiler's, `tsc -p tsconfig.test.json` (CI's typecheck) fails on any line below when a feed stops being a kit feed. Vitest does not typecheck, so the runtime half of each

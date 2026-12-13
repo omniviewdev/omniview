@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, type PanelStore } from '../../shell';
 import { fakeFeed, type FakeFeed } from '../../shell/panel/logs/testing';
 import { CONTRIBUTION_EXPORT_V1 } from '../contract/admit';
-import type { ContextV1, ContributionV1, LogSessionV1, PanelBodyPropsV1 } from '../contract/v1';
+import type { ContextV1, ContributionV1, LogSessionV1, PanelBodyPropsV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, fakeEvents, startedOn, widgetPage, WIDGETS, type FakeEvents } from '../testing';
 import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';

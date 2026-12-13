@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PortForwardRequestV1, PortForwardSessionV1 } from '../contract/v1';
+import type { PortForwardRequestV1, PortForwardSessionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import {
   MAX_FORWARDS_PER_CONNECTION,
   MAX_FORWARDS_PER_WINDOW,

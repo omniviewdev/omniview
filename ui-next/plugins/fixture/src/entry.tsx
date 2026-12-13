@@ -1,7 +1,7 @@
 import { Text, useTheme } from '@omniviewdev/kit';
 import { useConnections } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useState } from 'react';
-import type { ContributionV1, SidebarContextV1, SidebarNodeV1 } from '../../contract/v1';
+import type { ContributionV1, SidebarContextV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { itemPage } from './detail';
 import { createFixturePalette } from './palette';
 import { streamsTool } from './panel';

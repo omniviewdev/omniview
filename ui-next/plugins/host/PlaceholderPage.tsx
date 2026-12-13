@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { ListPage, type ListPageDefinition, type ListSource, type ListSourceState } from '../../page';
+import type { ListPageDefinition, ListSource, ListSourceState } from '@omniviewdev/runtime/ui/pages/v1';
+import { ListPage } from '../../page';
 
 // The page the host draws when it has no page of a plugin to draw: the plugin's interface is loading, did not load, or its page failed. It is the list page over a source with no rows, so the
 // state is the kit's own collection state (a loading skeleton, or the one notice with its Retry), drawn where the page would be. The frame around it (the sidebar to leave by, the strip, the

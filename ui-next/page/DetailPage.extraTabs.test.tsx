@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { DetailPageDefinition, DetailSource, DetailView } from './detailDefinition';
+import type { DetailPageDefinition, DetailSource, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { DetailPage } from './DetailPage';
 import type { PageMemory } from './memory';
 

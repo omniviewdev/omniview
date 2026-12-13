@@ -1,8 +1,8 @@
 import type { MenuItem, MenuSource, PageHeaderProps } from '@omniviewdev/kit';
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ListPageDefinition, ListPageProps } from '../../page';
+import type { ListPageProps } from '../../page';
 import { useMaybeNotices } from '../../shell/notices/context';
-import type { CustomPageContextV1 } from '../contract/v1';
+import type { CustomPageContextV1, ListPageDefinition } from '@omniviewdev/runtime/ui/pages/v1';
 import { useActionHost } from './actions/context';
 import { useHeaderMenu } from './DetailOutlets';
 import { outletOf } from './detailPlacements';

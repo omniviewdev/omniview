@@ -4,7 +4,8 @@ import { countText, type CountText } from './core/count';
 import { platformOf } from './core/chords';
 import { dispositionOf, type ModifierEvent } from './core/tabs';
 import { expandedIds, hasNode, press, revealed, startingOpen, stopOf, toggled, visibleRows, type TreeMemory } from './core/tree';
-import type { ShellAccent, ShellCount, ShellRowStatus, ShellSidebar, ShellTreeNode } from './registration';
+import type { ShellAccent, ShellCount, ShellRowStatus, ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ShellSidebar } from './registration';
 import styles from './Tree.module.css';
 
 /** Which of the two an intent is: the pointer resting on an entry, or the focus on it. */

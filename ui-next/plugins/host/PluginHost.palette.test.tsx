@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WindowAppearance, type AppearanceSource } from '../../appearance';
 import { createPanelStore, type PanelStore } from '../../shell';
 import type { ThemeCatalogSource } from '../../themeCatalog';
-import type { ContextV1, PaletteCommandV1, PaletteProviderV1, PaletteRowV1, PaletteV1, SidebarNodeV1 } from '../contract/v1';
+import type { ContextV1, PaletteCommandV1, PaletteProviderV1, PaletteRowV1, PaletteV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage } from '../testing';
 import * as palette from './palette';
 import { PluginHost } from './PluginHost';

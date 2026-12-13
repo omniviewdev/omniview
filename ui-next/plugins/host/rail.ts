@@ -1,5 +1,5 @@
 import { isIconName, type IconName, type StatusRole } from '@omniviewdev/kit';
-import type { RailV1, ShellAccent } from '../contract/v1';
+import type { RailV1, ShellAccent } from '@omniviewdev/runtime/ui/pages/v1';
 import { failureWords } from '../loader/failure';
 import type { PluginEntry } from './pluginStore';
 

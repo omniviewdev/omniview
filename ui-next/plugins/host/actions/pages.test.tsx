@@ -3,7 +3,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CollectionRootSource } from '../../../../packages/omniviewdev-runtime/src/resource/v2/extensionRoot';
 import { createTabsStore } from '../../../shell';
-import type { DetailPageViewV1 } from '../../contract/v1';
+import type { DetailPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../../testing';
 import { connection, connectionStore, pluginSource } from '../homeTesting';
 import { createActionHost } from './host';

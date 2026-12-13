@@ -15,7 +15,7 @@ import { fakeEngineLoader, fakeTerminalFeed } from '../../shell/panel/terminal/t
 import { DEFAULT_PREFERENCES_SOURCE } from '../../shell/panel/terminal/preferences';
 import type { ResourceShellFrame, ResourceShellTransport } from '../../shell/panel/terminal/resourceShellFeed';
 import { StaticShell, staticTabs } from '../../shell/testing';
-import type { DetailPageV1, ResourceShellRequestV1, TerminalMenuOriginV1 } from '../contract/v1';
+import type { DetailPageV1, ResourceShellRequestV1, TerminalMenuOriginV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import { createActionRunner } from './actions/run';
 import { createActionStore } from './actions/store';

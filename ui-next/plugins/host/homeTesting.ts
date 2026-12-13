@@ -1,6 +1,6 @@
 import type { IconName } from '@omniviewdev/kit';
 import { vi, type Mock } from 'vitest';
-import type { ShellAccent } from '../../shell';
+import type { ShellAccent } from '@omniviewdev/runtime/ui/pages/v1';
 import { createRecents, type ActionResult, type ConnectionActions, type ConnectionsApi, type ConnectionState, type ConnectionsState, type ConnectionsStore, type HostConnection, type HostConnections, type RecentsStore } from './connections';
 import type { PluginSource } from './contributions';
 import type { PluginEntry } from './pluginStore';

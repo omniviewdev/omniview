@@ -1,5 +1,5 @@
 import type { ConfirmSubject } from '@omniviewdev/kit';
-import type { ConnectionVerbResultV1 } from '../../contract/v1';
+import type { ConnectionVerbResultV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ConnectionsApi } from './api';
 import { createQuestions, type Question, type Questions } from './questions';
 import type { Reach } from './reach';

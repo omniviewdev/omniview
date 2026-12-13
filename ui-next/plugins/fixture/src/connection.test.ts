@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Connection } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { admit } from '../../contract/admit';
-import type { LogTargetV1, PanelHostV1 } from '../../contract/v1';
+import type { LogTargetV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { chooseConnection, connectionFace, sourceOf } from './connection';
 import { itemsFrame, itemsOf, overviewViewOf } from './connection-pages';
 import { contributionV1 } from './entry-connections';

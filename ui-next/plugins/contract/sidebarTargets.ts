@@ -1,6 +1,5 @@
 import { DATA_COLORS, type DataColor, type StatusRole } from '@omniviewdev/kit';
-import type { ShellRowStatus } from '../../shell';
-import type { SidebarNodeV1 } from './v1';
+import type { ShellRowStatus, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { isVisualKey } from './visualRef';
 
 // What a sidebar leaf opens, which leaf is the page on screen, and what of its row the shell draws (KL5). A node is plugin data, and so is every answer of the sidebar's hook: the host's gate for those answers (`openable`, `admit.ts`), the admission of the

@@ -32,7 +32,7 @@ import '../../global.css';
 import { MenuHost, ThemeProvider, type IconName } from '@omniviewdev/kit';
 import { Profiler, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { ContextV1, ContributionV1, ListPageViewV1, PageV1, PanelHostV1, SidebarContextV1, SidebarNodeV1 } from '../../plugins/contract/v1';
+import type { ContextV1, ContributionV1, ListPageViewV1, PageV1, PanelHostV1, SidebarContextV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { logTargetsOf } from '../../plugins/fixture/src/logs';
 import { streamsTool } from '../../plugins/fixture/src/panel';
 import { PluginHost } from '../../plugins/host/PluginHost';

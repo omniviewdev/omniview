@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { admit } from '../../contract/admit';
-import type { ScopeSelectionV1 } from '../../contract/v1';
+import type { ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { itemsOf } from './connection-pages';
 import { contributionV1 } from './entry-scopes';
 import { scopedFrame, zoneItemsOf, ZONE_OF } from './scope-pages';

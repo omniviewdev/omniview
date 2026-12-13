@@ -1,6 +1,5 @@
 import { useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
-import type { DetailSource } from '../../page';
-import type { DetailIdentity } from '../../page/detailDefinition';
+import type { DetailIdentity, DetailSource } from '@omniviewdev/runtime/ui/pages/v1';
 import type { Route, TabId, TabsStore } from '../../shell';
 import type { ConnectionsStore } from './connections';
 import type { ExtensionAuthority } from './extensionAuthority';

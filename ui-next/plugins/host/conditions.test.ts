@@ -1,7 +1,7 @@
 import type { AppError } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 import type { ActivityRecordLike, ActivitySeverity, SourceResolver } from '../../shell/panel/activity';
-import type { ContributionV1 } from '../contract/v1';
+import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { incompatibleFailure, unloadedFailure, type LoadFailure } from '../loader/failure';
 import { devPlugin as devPluginWire } from '../../shell/dev-plugins-page/testing';
 import { pluginOf } from '../../shell/dev-plugins-page/core/read';

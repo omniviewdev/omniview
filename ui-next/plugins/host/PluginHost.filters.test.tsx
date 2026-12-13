@@ -8,7 +8,7 @@ import { createPanelStore, type PanelStore, type TabsStore } from '../../shell';
 import { installPopover, teardown } from '../../shell/notices/testing';
 import type { LoadedSession } from '../../shell/session';
 import { admitOrThrow } from '../contract/admit';
-import type { DetailPageV1, FilterListPageV1, ListFilterSource, ListPageV1 } from '../contract/v1';
+import type { DetailPageV1, FilterListPageV1, ListFilterSource, ListPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
 import { pluginSource } from './homeTesting';
 import { PluginHost } from './PluginHost';

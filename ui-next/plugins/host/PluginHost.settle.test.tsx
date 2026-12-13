@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PAGE_HOLD_MS, createPanelStore, type TabsStore } from '../../shell';
 import type { LoadedSession } from '../../shell/session';
-import type { ContextV1, CustomPageV1, DetailPageV1, DetailSource, DetailView, FilterListPageV1, ListFilterSource, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1 } from '../contract/v1';
+import type { ContextV1, CustomPageV1, DetailPageV1, DetailSource, DetailView, FilterListPageV1, ListFilterSource, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
 import { HOME_PAGE_ID, HOST_PLUGIN } from './hostPages';
 import { pluginSource } from './homeTesting';

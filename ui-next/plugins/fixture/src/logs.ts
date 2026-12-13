@@ -1,5 +1,5 @@
 import type { LogFeedCause, LogFeedSource } from '@omniviewdev/kit';
-import type { LogFeedSummaryV1, LogFeedV1, LogOpenOptionsV1, LogTargetV1, PanelHostV1 } from '../../contract/v1';
+import type { LogFeedSummaryV1, LogFeedV1, LogOpenOptionsV1, LogTargetV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
 // eslint-disable-next-line no-restricted-imports -- the lines come from the kit's synthetic feed, which no entry of the kit exports (it is development and documentation only); build.mjs lets this one file into the bundle (docs/ui-next/status/P1b-3a.md, "Fixture plugin")
 import { SyntheticFeed } from '../../../../packages/kit/src/components/LogView/syntheticFeed';
 import { SourcesFeed, type FixtureCatalogCall, type FixtureLine, type SourcesSpec } from './sourcesFeed';

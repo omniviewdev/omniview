@@ -1,6 +1,6 @@
 import { Text, type DataTableColumn } from '@omniviewdev/kit';
 import { useMemo } from 'react';
-import type { ContextV1, FrameV1, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1, ScopeDimensionV1, ShellScopeFace } from '../../contract/v1';
+import type { ContextV1, FrameV1, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1, ScopeDimensionV1, ShellScopeFace } from '@omniviewdev/runtime/ui/pages/v1';
 import { connectionFace, useChosenConnection, type PageConnection } from './connection';
 import { connectionOverviewPage, itemsFrame, itemsOf, type ConnectionItem } from './connection-pages';
 

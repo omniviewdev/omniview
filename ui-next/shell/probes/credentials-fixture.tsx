@@ -29,7 +29,7 @@ import { acme, listedPlugin } from '../../plugins/testing';
 import { createQueryClient } from '../../queryClient';
 import { createCredentialsPage } from '../credentials-page/CredentialsPage';
 import { createTwin, FILLED_CONNECTIONS, withLease, worlds, type Call } from '../credentials-page/testing';
-import type { ShellAccent } from '../registration';
+import type { ShellAccent } from '@omniviewdev/runtime/ui/pages/v1';
 
 const params = new URLSearchParams(window.location.search);
 const SCENE = params.get('scene') ?? 'filled';

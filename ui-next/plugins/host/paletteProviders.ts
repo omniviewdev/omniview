@@ -1,6 +1,6 @@
 import type { PaletteAnswer, PaletteCandidate, PaletteCommandOutcome, PaletteScope, PaletteSource } from '../../shell';
 import { admitRows, oneLine, PALETTE_LIMITS, type AdmittedRow, type RowRules } from '../contract/paletteRows';
-import type { PaletteCommandV1, PaletteJsonV1, PaletteProviderV1, PaletteScopeV1, PanelHostV1 } from '../contract/v1';
+import type { PaletteCommandV1, PaletteJsonV1, PaletteProviderV1, PaletteScopeV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { routeInputOf } from './panel';
 import type { PluginEntry } from './pluginStore';
 

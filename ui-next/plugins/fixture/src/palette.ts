@@ -1,5 +1,5 @@
 import type { IconName } from '@omniviewdev/kit';
-import type { PaletteProviderV1, PaletteRowV1, PaletteSearchProviderV1, PaletteV1, RouteV1 } from '../../contract/v1';
+import type { PaletteProviderV1, PaletteRowV1, PaletteSearchProviderV1, PaletteV1, RouteV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { ITEMS } from './items';
 
 // The fixture's palette contribution (C1c): the providers a plugin brings to the command palette, as small as they can be and still be the real thing. One `match` provider offers the plugin's own pages and its one

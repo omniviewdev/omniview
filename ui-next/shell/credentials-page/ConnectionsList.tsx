@@ -1,6 +1,7 @@
 import { IconButton, IdentityCell, KindTile, MissingValue, Status, type DataTableColumn } from '@omniviewdev/kit';
 import { createContext, useContext, useMemo } from 'react';
-import { ListPage, type ListFilterDefinition, type PageMemory } from '../../page';
+import type { ListFilterDefinition } from '@omniviewdev/runtime/ui/pages/v1';
+import { ListPage, type PageMemory } from '../../page';
 import { pluginChoicesOf, slotFiltersOf, slotSearchTextOf } from './catalog';
 import type { SlotRow } from './core/slots';
 import { SLOTS } from './core/words';

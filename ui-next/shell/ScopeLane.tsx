@@ -1,6 +1,7 @@
 import { Icon, ScopePicker, Status, Text, tip, useScopePicker } from '@omniviewdev/kit';
 import { useId } from 'react';
-import type { ShellLaneFace, ShellScopeFace, ShellScopePicker } from './registration';
+import type { ShellScopeFace } from '@omniviewdev/runtime/ui/pages/v1';
+import type { ShellLaneFace, ShellScopePicker } from './registration';
 import { restoreFocus } from './palette/focus';
 import styles from './ScopeLane.module.css';
 

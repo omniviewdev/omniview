@@ -1,6 +1,6 @@
 import { extensionRootOf, type ExtensionRootV1, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { extensionRootProof, subscribeExtensionRoot } from '@omniviewdev/runtime/internal/extensions-v1';
-import type { PanelHostV1, ResourceShellRequestV1, TerminalMenuOriginV1 } from '../contract/v1';
+import type { PanelHostV1, ResourceShellRequestV1, TerminalMenuOriginV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { line } from '../../shell/core/notices/text';
 import { LIMITS } from '../../shell/core/panel';
 import { openResourceShellFeed, type ResourceShellLaunch, type ResourceShellTransport } from '../../shell/panel/terminal/resourceShellFeed';

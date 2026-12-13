@@ -1,6 +1,6 @@
 import { Icon, Link, MiddleEllipsis, Text, type DataTableColumn, type KeyValueRow } from '@omniviewdev/kit';
 import { useEffect, useState } from 'react';
-import type { ContextV1, DetailPageV1, DetailPageViewV1, DetailSection, DetailSource, DetailTableSection, DetailView, PanelHostV1 } from '../../contract/v1';
+import type { ContextV1, DetailPageV1, DetailPageViewV1, DetailSection, DetailSource, DetailTableSection, DetailView, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { restartItem } from './failure';
 import styles from './fixture.module.css';
 import { modeOf, READ_MS } from './items';
