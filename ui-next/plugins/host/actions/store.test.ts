@@ -1,0 +1,181 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
+import { createActionStore, type ActionStore } from './store';
+import type { ActionTargetV1 } from './types';
+
+const a: ActionTargetV1 = {
+  pluginID: 'example',
+  route: { connection: 'a' },
+  reference: { address: { provider: 'example', authority: 'one', type: 'widget', scope: [], id: 'one' } },
+};
+const b: ActionTargetV1 = { ...a, route: { connection: 'b' } };
+const type: ActionTargetV1 = {
+  pluginID: a.pluginID, route: a.route,
+  typeTarget: { provider: 'example', authority: 'one', type: 'widget', scope: [] },
+};
+
+function descriptor(id: string, patch: Partial<ActionDescriptor> = {}): ActionDescriptor {
+  return { id, label: id, description: '', icon: '', scope: 'instance', streaming: false, effect: 'write', ...patch };
+}
+
+function deferredCatalog() {
+  const requests: { connection: string; type: string; resolve: (list: readonly ActionDescriptor[]) => void }[] = [];
+  const store = createActionStore((_plugin, route, key) => {
+    const { promise, resolve } = Promise.withResolvers<readonly ActionDescriptor[]>();
+    requests.push({ connection: route.connection, type: key, resolve });
+    return promise;
+  });
+  return { store, requests };
+}
+
+const ids = (store: ActionStore, target: ActionTargetV1) => store.items(target).map((item) => item.ref.action);
+
+describe('window action store', () => {
+  it('loads on retain, shares a catalog across instance and type, and projects only their own scopes', async () => {
+    const { store, requests } = deferredCatalog();
+    const connection = { pluginID: a.pluginID, route: a.route };
+    const plugin = { ...connection, route: { connection: '' } };
+    const otherType: ActionTargetV1 = { ...type, typeTarget: { ...type.typeTarget!, type: 'gadget' } };
+    expect(ids(store, a)).toEqual([]);
+    expect(requests).toHaveLength(0);
+    const releaseA = store.retain(a);
+    const releaseType = store.retain(type);
+    store.retain(connection);
+    store.retain(plugin);
+    store.retain(otherType);
+    expect(requests.map(({ connection, type }) => [connection, type])).toEqual([
+      ['a', 'widget'], ['a', ''], ['', ''], ['a', 'gadget'],
+    ]);
+    requests[0].resolve([
+      descriptor('hidden', { hidden: true }),
+      descriptor('read-by-caller', { effect: 'read', confirmation: { title: 'Read?', label: 'Read' } }),
+      descriptor('read', { effect: 'read' }),
+      descriptor('write', { confirmation: { title: 'Write?', label: 'Write' } }),
+      descriptor('type', { scope: 'type' }),
+    ]);
+    requests[1].resolve([descriptor('connection', { scope: 'connection' })]);
+    requests[2].resolve([descriptor('plugin', { scope: 'plugin' })]);
+    requests[3].resolve([descriptor('gadget', { scope: 'type' })]);
+    await Promise.resolve();
+    expect(ids(store, a)).toEqual(['read', 'write']);
+    expect(ids(store, type)).toEqual(['type']);
+    expect(ids(store, connection)).toEqual(['connection']);
+    expect(ids(store, plugin)).toEqual(['plugin']);
+    expect(ids(store, otherType)).toEqual(['gadget']);
+    const [item] = store.items(a);
+    expect(store.current(item)).toBe(true);
+    expect(store.current({ ...item })).toBe(false);
+    releaseA();
+    releaseA();
+    expect(store.current(item)).toBe(true);
+    releaseType();
+    expect(store.current(item)).toBe(false);
+    expect(ids(store, a)).toEqual([]);
+  });
+
+  it('does not resurrect a released A request after switching A–B–A', async () => {
+    const { store, requests } = deferredCatalog();
+    const releaseA = store.retain(a);
+    releaseA();
+    const releaseB = store.retain(b);
+    releaseB();
+    const releaseNewA = store.retain(a);
+    requests[0].resolve([descriptor('old-a')]);
+    requests[1].resolve([descriptor('old-b')]);
+    await Promise.resolve();
+    expect(ids(store, a)).toEqual([]);
+    expect(ids(store, b)).toEqual([]);
+    requests[2].resolve([descriptor('new-a')]);
+    await Promise.resolve();
+    releaseA();
+    expect(ids(store, a)).toEqual(['new-a']);
+    releaseNewA();
+    expect(ids(store, a)).toEqual([]);
+  });
+
+  it('retires only invalidated generations and ignores their in-flight completions', async () => {
+    const { store, requests } = deferredCatalog();
+    store.retain(a);
+    store.retain(b);
+    requests[0].resolve([descriptor('same')]);
+    requests[1].resolve([descriptor('other')]);
+    await Promise.resolve();
+    const [oldA] = store.items(a);
+    const [oldB] = store.items(b);
+    store.invalidate(a.pluginID, a.route.connection);
+    expect(store.current(oldA)).toBe(false);
+    expect(store.current(oldB)).toBe(true);
+    expect(ids(store, a)).toEqual([]);
+    store.invalidate(a.pluginID, a.route.connection);
+    requests[3].resolve([descriptor('same')]);
+    await Promise.resolve();
+    const [newA] = store.items(a);
+    requests[2].resolve([descriptor('stale')]);
+    await Promise.resolve();
+    expect(ids(store, a)).toEqual(['same']);
+    expect(store.current(oldA)).toBe(false);
+    expect(store.current(newA)).toBe(true);
+    store.invalidate(a.pluginID);
+    expect(store.current(newA)).toBe(false);
+    expect(store.current(oldB)).toBe(false);
+  });
+
+  it('observes new snapshots after subscribing without delivering an older publication to replacement subscriptions', async () => {
+    const { store, requests } = deferredCatalog();
+    const before = store.snapshot();
+    store.retain(a);
+    requests[0].resolve([descriptor('ready')]);
+    await Promise.resolve();
+    const observed: number[] = [];
+    const listener = () => observed.push(store.snapshot());
+    const unsubscribeFirst = store.subscribe(() => {
+      unsubscribeFirst();
+      unsubscribeOld();
+      store.subscribe(listener);
+    });
+    const unsubscribeOld = store.subscribe(listener);
+    expect(store.snapshot()).not.toBe(before);
+    expect(ids(store, a)).toEqual(['ready']);
+    store.invalidate(a.pluginID);
+    expect(observed).toEqual([]);
+    requests[1].resolve([descriptor('reloaded')]);
+    await Promise.resolve();
+    expect(observed).toEqual([store.snapshot()]);
+  });
+
+  it('suppresses errors until explicit refresh, and dispose fences later completion', async () => {
+    const finish = Promise.withResolvers<readonly ActionDescriptor[]>();
+    const load = vi.fn(() => finish.promise);
+    load.mockRejectedValueOnce(new Error('disconnected'));
+    const store = createActionStore(load);
+    store.retain(a);
+    await Promise.resolve();
+    expect(ids(store, a)).toEqual([]);
+    expect(load).toHaveBeenCalledTimes(1);
+    store.invalidate(a.pluginID);
+    expect(load).toHaveBeenCalledTimes(2);
+    store.dispose();
+    const retired = store.snapshot();
+    finish.resolve([descriptor('too-late')]);
+    await Promise.resolve();
+    expect(ids(store, a)).toEqual([]);
+    expect(store.snapshot()).toBe(retired);
+  });
+
+  it('uses matching record evidence without retaining it on the item', async () => {
+    const { store, requests } = deferredCatalog();
+    store.retain(a);
+    requests[0].resolve([descriptor('run', { availability: {
+      representation: 'native', reason: 'Already paused.', when: [{ field: ['paused'], op: 'absent' }],
+    } })]);
+    await Promise.resolve();
+    const [withEvidence] = store.items({ ...a, record: {
+      reference: a.reference!, representation: { id: 'native', revision: '1' }, coverage: { kind: 'complete', paths: [] },
+      body: { kind: 'map', value: {} },
+    } });
+    const [withoutEvidence] = store.items(a);
+    expect(withEvidence.disabledReason).toBeUndefined();
+    expect(withEvidence.ref.target).not.toHaveProperty('record');
+    expect(withoutEvidence.disabledReason).toMatch(/unavailable/i);
+  });
+});
