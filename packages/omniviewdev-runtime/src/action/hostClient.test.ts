@@ -35,7 +35,9 @@ const question: ConfirmExtensionCommandRequest = {
   input: { view: 'detail', row: 3, paths: ['spec', 'status'] },
 };
 
-beforeEach(() => native.invoke.mockReset());
+beforeEach(() => {
+  native.invoke.mockReset();
+});
 
 describe('host action run lanes', () => {
   it('sends one exact batch without losing bounds in individual descriptors', async () => {

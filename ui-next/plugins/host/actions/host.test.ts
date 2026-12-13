@@ -1,0 +1,129 @@
+import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
+import { afterEach, expect, it } from 'vitest';
+import { createTabsStore, type Route } from '../../../shell';
+import { acme } from '../../testing';
+import { connection, connectionStore, pluginSource } from '../homeTesting';
+import { createActionHost, type ActionPagePlace } from './host';
+import type { ActionTargetV1 } from './types';
+
+const owner = { id: 'acme', name: 'Acme', phase: 'ready', generation: 'first', contribution: acme() } as const;
+const north = connection(owner.id, 'north', 'North');
+const south = connection(owner.id, 'south', 'South');
+const widget: NonNullable<ActionTargetV1['typeTarget']> = { provider: 'acme', authority: 'native', type: 'widgets', scope: [] };
+const pluginTarget: ActionTargetV1 = { pluginID: owner.id, route: { connection: '' } };
+const stops: (() => void)[] = [];
+
+afterEach(() => {
+  for (const stop of stops.splice(0).reverse()) stop();
+});
+
+function descriptor(id: string, scope: ActionDescriptor['scope']): ActionDescriptor {
+  return { id, scope, label: id, description: '', icon: '', streaming: false, effect: 'write' };
+}
+
+function windowHost() {
+  const plugins = pluginSource([owner]);
+  const connections = connectionStore([north, south]);
+  const tabs = createTabsStore({ contributions: { describe: () => undefined, availability: () => ({ state: 'available' }) } });
+  const requests: { connection: string; type: string; resolve: (list: readonly ActionDescriptor[]) => void }[] = [];
+  const actions = createActionHost({ plugins, connections, tabs, load: (_plugin, route, type) => {
+    const { promise, resolve } = Promise.withResolvers<readonly ActionDescriptor[]>();
+    requests.push({ connection: route.connection, type, resolve });
+    return promise;
+  } });
+  const route = (connection: string): Route => ({ plugin: owner.id, contribution: 'widgets', params: { connection } });
+  function open(connection: string): ActionPagePlace {
+    tabs.open({ route: route(connection) }, { how: 'new' });
+    const { active, tabs: byId } = tabs.getSnapshot();
+    if (active === null) throw new Error('Expected an active tab');
+    const opened = byId[active]?.location.route;
+    if (opened === undefined || opened.kind === 'extension-view') throw new Error('Expected a list route');
+    return { entry: owner, route: opened, tabId: active, connection };
+  }
+  const stop = actions.attach();
+  stops.push(stop);
+  const ids = () => actions.active().map(action => action.ref.action);
+  return { actions, requests, tabs, plugins, connections, ids, open, stop };
+}
+
+it('warms the ready plugin and both live connections, but projects only the active tab', async () => {
+  const { actions, open, ids, requests, tabs } = windowHost();
+  expect(requests.map(({ connection, type }) => [connection, type])).toEqual([['', ''], ['north', ''], ['south', '']]);
+  requests[0].resolve([descriptor('Plugin', 'plugin')]);
+  requests[1].resolve([descriptor('North', 'connection')]);
+  requests[2].resolve([descriptor('South', 'connection')]);
+  await Promise.resolve();
+  expect(ids()).toEqual([]);
+  const first = open('north');
+  expect(ids()).toEqual(['Plugin', 'North']);
+  const [pluginAction, northAction] = actions.active();
+  open('south');
+  expect(ids()).toEqual(['Plugin', 'South']);
+  expect(actions.current(pluginAction)).toBe(false);
+  expect(actions.current(northAction)).toBe(false);
+  tabs.activate(first.tabId);
+  expect(ids()).toEqual(['Plugin', 'North']);
+  expect(actions.current(northAction)).toBe(false);
+  expect(requests).toHaveLength(3);
+});
+
+it('does not reuse focus or an old type reply when another tab takes over', async () => {
+  const { actions, open, ids, requests, tabs } = windowHost();
+  const place = open('north');
+  const slot = {};
+  const route = { connection: 'north' };
+  const type: ActionTargetV1 = { pluginID: owner.id, route, typeTarget: widget };
+  const instance: ActionTargetV1 = { pluginID: owner.id, route, reference: { address: { provider: widget.provider, authority: widget.authority, type: widget.type, scope: [], id: 'a' } } };
+  actions.publish(slot, place, { type, instance, current: () => true });
+  expect(requests.slice(3).map(({ connection, type }) => [connection, type])).toEqual([['north', 'widgets']]);
+  open('south');
+  requests[3].resolve([descriptor('Stale', 'instance')]);
+  await Promise.resolve();
+  expect(ids()).toEqual([]);
+  tabs.activate(place.tabId);
+  actions.publish(slot, place, { type, current: () => true });
+  requests[4].resolve([descriptor('Type', 'type'), descriptor('Row', 'instance')]);
+  await Promise.resolve();
+  expect(ids()).toEqual(['Type']);
+
+  let filterCurrent = true;
+  actions.publish(slot, place, { type, instance, current: () => filterCurrent });
+  const item = actions.active().find(action => action.ref.action === 'Row')!;
+  filterCurrent = false;
+  expect(actions.current(item)).toBe(false);
+  expect(ids()).toEqual([]);
+  expect(requests).toHaveLength(5);
+});
+
+it('retires a changed load or connection before late replies can restore its actions', async () => {
+  const { actions, open, requests, ids, plugins, connections } = windowHost();
+  open('north');
+  requests[1].resolve([descriptor('North', 'connection')]);
+  await Promise.resolve();
+  const [item] = actions.active();
+  connections.set({ connections: [connection(owner.id, 'north', 'North', 'disconnected'), south] });
+  expect(ids()).toEqual([]);
+  expect(actions.current(item)).toBe(false);
+  connections.set({ connections: [north, south] });
+  plugins.set([{ ...owner, generation: 'second' }]);
+  requests[0].resolve([descriptor('Stale plugin', 'plugin')]);
+  requests[3].resolve([descriptor('Stale connection', 'connection')]);
+  await Promise.resolve();
+  expect(ids()).toEqual([]);
+  requests[4].resolve([descriptor('Fresh plugin', 'plugin')]);
+  await Promise.resolve();
+  expect(ids()).toEqual(['Fresh plugin']);
+});
+
+it('releases a window and can attach with new stores on StrictMode replay', async () => {
+  const { actions, requests, stop } = windowHost();
+  const oldStore = actions.store;
+  stop();
+  const detach = actions.attach();
+  stops.push(detach);
+  requests[0].resolve([descriptor('Old', 'plugin')]);
+  requests[3].resolve([descriptor('New', 'plugin')]);
+  await Promise.resolve();
+  expect(oldStore.items(pluginTarget)).toEqual([]);
+  expect(actions.store.items(pluginTarget).map(item => item.ref.action)).toEqual(['New']);
+});

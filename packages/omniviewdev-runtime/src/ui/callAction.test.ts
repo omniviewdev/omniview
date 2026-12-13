@@ -238,6 +238,41 @@ describe('callAction', () => {
     expect(transport.call).not.toHaveBeenCalled();
   });
 
+  it.each(['connection generation', 'event link', 'selected target'])('refuses a dispatch when %s changes during authorization', async change => {
+    const awaiting = Promise.withResolvers<void>();
+    const authorization = Promise.withResolvers<boolean>();
+    let current = true;
+    const pending = callHostAction({
+      pluginID, request, current: () => current,
+      authorize: () => {
+        awaiting.resolve();
+        return authorization.promise;
+      },
+    });
+    await awaiting.promise;
+    expect(transport.check).toHaveBeenCalledExactlyOnceWith(pluginID, request.route.connection);
+
+    if (change === 'selected target') {
+      current = false;
+    } else if (change === 'event link') {
+      emitEventsLink('down');
+    } else {
+      emitConnectionStatus('DISCONNECTED');
+      emitConnectionStatus('CONNECTED');
+    }
+    authorization.resolve(true);
+
+    expect(await failureOf(pending)).toMatchObject({ code: 'RESET_REQUIRED' });
+    expect(transport.call).not.toHaveBeenCalled();
+  });
+
+  it('does not dispatch after authorization refuses the action', async () => {
+    const pending = callHostAction({ pluginID, request, authorize: async () => false });
+
+    expect(await failureOf(pending)).toMatchObject({ code: 'FORBIDDEN' });
+    expect(transport.call).not.toHaveBeenCalled();
+  });
+
   it('still drops a connection action answer when the connection changes', async () => {
     const running = inFlight();
     const sent = Promise.withResolvers<void>();

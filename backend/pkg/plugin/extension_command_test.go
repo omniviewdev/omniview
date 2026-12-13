@@ -1,0 +1,129 @@
+package plugin
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+)
+
+const commandOwnerManifest = `{
+  "schemaVersion":1,"id":"owner",
+  "points":[
+    {"id":"tasks","label":"Tasks","kind":"menu","placement":"context-menu","protocol":"owner/task@1","fields":{"tags":"list","rank":"number","area":"string"},"optional":["area"],"contract":{"package":"@fixture/owner","version":"1.0.0","export":"tasks"}},
+    {"id":"other","label":"Other tasks","kind":"menu","placement":"context-menu","protocol":"owner/task@1","fields":{"tags":"list","rank":"number","area":"string"},"optional":["area"],"contract":{"package":"@fixture/owner","version":"1.0.0","export":"other"}}
+  ],"offers":[],"bindings":[]
+}`
+
+const commandContributorManifest = `{
+  "schemaVersion":1,"id":"peer","points":[],
+  "offers":[
+    {"id":"purge","label":"Purge task","kind":"menu","protocol":"owner/task@1","fields":{"area":"string","rank":"number","tags":"list"},"optional":["area"],"requests":["rank","tags"],"action":{"kind":"command","confirm":{"title":"Purge task?","body":"This removes queued work.","verb":"Purge","destructive":true}}},
+    {"id":"probe","label":"Probe task","kind":"menu","protocol":"owner/task@1","fields":{"area":"string","rank":"number","tags":"list"},"optional":["area"],"requests":[],"action":{"kind":"command"}}
+  ],"bindings":[
+    {"offer":"purge","target":"owner/tasks","when":[{"field":"tags","includes":"active"}]},
+    {"offer":"probe","target":"owner/tasks"}
+  ]
+}`
+
+func commandPluginFixture(t *testing.T) (*pluginManager, actions.CommandRequest) {
+	t.Helper()
+	t.Setenv("OMNIVIEW_DISABLE_UI_EXTENSIONS", "")
+	pm := newTestManager(t)
+	_, err := pm.InstallPluginFromPath(extensionPackage(t, "owner", commandOwnerManifest, tarEntry{name: "assets/entry.js", mode: 0644, body: "page"}))
+	require.NoError(t, err)
+	_, err = pm.InstallPluginFromPath(extensionPackage(t, "peer", commandContributorManifest))
+	require.NoError(t, err)
+	return pm, actions.CommandRequest{
+		Point: "owner/tasks", Offer: "peer/purge",
+		OwnerGeneration: extensionGeneration(t, pm, "owner"), ContributorGeneration: extensionGeneration(t, pm, "peer"),
+		Target: actions.CommandTarget{Subject: "page", ScopeKey: "object-uid", Connection: "west", Label: "Task one"},
+		Input:  map[string]json.RawMessage{"rank": json.RawMessage(`7`), "tags": json.RawMessage(`["active"]`)},
+	}
+}
+
+func TestResolveExtensionCommandRequiresTheExactManifestBinding(t *testing.T) {
+	pm, request := commandPluginFixture(t)
+	contract, ok := pm.ResolveExtensionCommand(request)
+	require.True(t, ok)
+	require.Equal(t, "Purge task?", contract.Title)
+	require.Equal(t, "This removes queued work.", contract.Body)
+	require.Equal(t, "Purge", contract.Verb)
+	require.Equal(t, "Purge task", contract.Label)
+	require.True(t, contract.Destructive)
+	for why, change := range map[string]func(*actions.CommandRequest){
+		"another point of the same protocol": func(req *actions.CommandRequest) { req.Point = "owner/other" },
+		"command with no question":          func(req *actions.CommandRequest) { req.Offer = "peer/probe" },
+		"uninstalled contributor":           func(req *actions.CommandRequest) { req.Offer = "absent/purge" },
+		"wrong owner generation":            func(req *actions.CommandRequest) { req.OwnerGeneration = req.ContributorGeneration },
+		"wrong contributor generation":      func(req *actions.CommandRequest) { req.ContributorGeneration = req.OwnerGeneration },
+		"masked field":                       func(req *actions.CommandRequest) { req.Input["area"] = json.RawMessage(`"private"`) },
+		"wrong condition":                    func(req *actions.CommandRequest) { req.Input["tags"] = json.RawMessage(`["inactive"]`) },
+		"null list member":                   func(req *actions.CommandRequest) { req.Input["tags"] = json.RawMessage(`["active",null]`) },
+		"wrong scalar type":                  func(req *actions.CommandRequest) { req.Input["rank"] = json.RawMessage(`"7"`) },
+		"missing required fact":             func(req *actions.CommandRequest) { delete(req.Input, "rank") },
+	} {
+		t.Run(why, func(t *testing.T) {
+			probe := request
+			probe.Input = map[string]json.RawMessage{"rank": request.Input["rank"], "tags": request.Input["tags"]}
+			change(&probe)
+			_, current := pm.ResolveExtensionCommand(probe)
+			require.False(t, current)
+		})
+	}
+}
+
+func TestResolveExtensionCommandRetiresEitherInstallation(t *testing.T) {
+	pm, request := commandPluginFixture(t)
+	for _, pluginID := range []string{"peer", "owner"} {
+		before, ok := pm.ResolveExtensionCommand(request)
+		require.True(t, ok)
+		_, err := pm.ReloadPlugin(pluginID)
+		require.NoError(t, err)
+		_, ok = pm.ResolveExtensionCommand(request)
+		require.False(t, ok, "old manifest generation cannot be prompted")
+		if pluginID == "peer" {
+			require.ErrorIs(t, before.ContributorLife.Err(), context.Canceled)
+			require.NoError(t, before.OwnerLife.Err())
+			request.ContributorGeneration = extensionGeneration(t, pm, pluginID)
+		} else {
+			require.ErrorIs(t, before.OwnerLife.Err(), context.Canceled)
+			require.NoError(t, before.ContributorLife.Err())
+			request.OwnerGeneration = extensionGeneration(t, pm, pluginID)
+		}
+	}
+	_, ok := pm.ResolveExtensionCommand(request)
+	require.True(t, ok)
+}
+
+func TestResolveExtensionCommandRefusesMalformedQuestionAndChangedPoint(t *testing.T) {
+	pm, request := commandPluginFixture(t)
+	before, ok := pm.ResolveExtensionCommand(request)
+	require.True(t, ok)
+	peerPath := "peer/assets/" + extensionManifestFile
+	for name, bad := range map[string]string{
+		"duplicate body":  strings.Replace(commandContributorManifest, `"body":"This removes queued work."`, `"body":"This removes queued work.","body":"Another question."`, 1),
+		"explicit false":  strings.Replace(commandContributorManifest, `"destructive":true`, `"destructive":false`, 1),
+		"mixed action":    strings.Replace(commandContributorManifest, `"kind":"command","confirm"`, `"kind":"command","point":"owner/tasks","confirm"`, 1),
+		"wrong manifest ID": strings.Replace(commandContributorManifest, `"id":"peer"`, `"id":"impostor"`, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.NoError(t, pm.pluginsRoot.WriteFile(peerPath, []byte(bad), 0644))
+			_, ok := pm.ResolveExtensionCommand(request)
+			require.False(t, ok)
+		})
+	}
+	updated := strings.Replace(commandContributorManifest, "This removes queued work.", "This removes completed work too.", 1)
+	require.NoError(t, pm.pluginsRoot.WriteFile(peerPath, []byte(updated), 0644))
+	after, ok := pm.ResolveExtensionCommand(request)
+	require.True(t, ok)
+	require.NotEqual(t, before.ManifestDigest, after.ManifestDigest, "a different native question cannot accept the original answer")
+	owner := strings.Replace(commandOwnerManifest, `"rank":"number"`, `"rank":"string"`, 1)
+	require.NoError(t, pm.pluginsRoot.WriteFile("owner/assets/"+extensionManifestFile, []byte(owner), 0644))
+	_, ok = pm.ResolveExtensionCommand(request)
+	require.False(t, ok, "the contributor's protocol must match the owner's actual point")
+}

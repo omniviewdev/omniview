@@ -3,6 +3,7 @@
 package consent
 
 import (
+	"bytes"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -54,7 +55,7 @@ func TestConsentPromptDoesNotTruncateOverflowingArguments(t *testing.T) {
 	require.NoError(t, err)
 
 	var decoded prompt
-	require.NoError(t, decodeJSON(strings.NewReader(string(body)), &decoded))
+	require.NoError(t, decodeJSON(bytes.NewReader(body), &decoded))
 	require.Equal(t, request.Request.ArgumentsJSON, decoded.Request.ArgumentsJSON)
 
 	// These bytes fit before JSON escaping, but the real prompt envelope exceeds the cap.

@@ -19,6 +19,7 @@ function setup() {
     current: () => true, subscribe: () => () => undefined,
     snapshot: () => 0, items: () => [], retain: () => () => undefined,
     invalidate: () => undefined, dispose: () => undefined,
+    instanceDescriptors: () => [], registerBuiltinDelete: () => undefined,
   };
   const runner = createActionRunner(store);
   render(<ActionDialogs runner={runner} />);

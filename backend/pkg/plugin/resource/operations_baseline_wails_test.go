@@ -69,7 +69,7 @@ func newActionBaselineWailsFixture(ctx context.Context, t *testing.T, catalog sd
 	})
 	return actionBaselineWailsFixture{
 		owner: owner, other: other, resource: &ServiceWrapper{Ctrl: ctrl, Realm: windows.WindowRealm, MutationWindows: windows},
-		actions:  actions.NewService(ctrl, windows),
+		actions:  actions.NewService(ctrl, windows, nil),
 		activity: &hostactivity.FrontendService{Service: service, Realm: windows.WindowRealm}, wire: wire, events: events,
 		complete: complete, activityChanged: activityChanged,
 	}
@@ -235,7 +235,7 @@ func TestActionBaselineWailsBoundary(t *testing.T) {
 				value := actionBaselineResult()
 				run, err := f.actions.Run(f.owner, actionBaselinePlugin, "unary", encodeActionBaselineWails(t, request))
 				require.NoError(t, err)
-				require.Equal(t, actions.RunResult{Value: &value}, run)
+				require.Equal(t, actions.RunResult{Value: &value, Handle: "", Record: nil, Delete: nil}, run)
 			}
 			require.Equal(t, lane.dispatches(), f.wire.since(mark), "include every warm RPC, including readiness, discovery and feature negotiation")
 			if !lane.tracked {

@@ -1,0 +1,398 @@
+package activity
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+const nativeAttemptOwner = "native:alpha"
+
+func nativeAttemptSpec() sdk.Spec {
+	spec := taskSpec("Restart")
+	spec.Source = &sdk.Source{PluginID: "alpha", ConnectionID: "cluster", Resource: nil}
+	return spec
+}
+
+func nativeAttemptPin(scope sdkaction.Scope) sdk.ActionPin {
+	return sdk.ActionPin{
+		ID: "restart", Label: "Restart", Streaming: false, Effect: sdkaction.EffectWrite,
+		Scope: string(scope), Digest: strings.Repeat("a", 64),
+	}
+}
+
+func finishNativeAttempt(t *testing.T, s *Service, record sdk.Record, state string) {
+	t.Helper()
+	_, err := s.FinishOwnedTask(nativeAttemptOwner, sdk.FinishTaskRequest{
+		ID: record.ID, State: state, Presentation: nil, Data: nil,
+	})
+	require.NoError(t, err)
+}
+
+func nativeActionView(t *testing.T, snapshot Snapshot, id string) Record {
+	t.Helper()
+	for _, record := range snapshot.Records {
+		if record.ID == id {
+			return record
+		}
+	}
+	t.Fatalf("record %s missing at revision %d", id, snapshot.Revision)
+	return Record{}
+}
+
+func TestNativeActionRetryPersistsLineageAndTypeQuery(t *testing.T) {
+	s, root := newActionBaselineService(t)
+	spec := nativeAttemptSpec()
+	pin := nativeAttemptPin(sdkaction.ScopeType)
+	zones := []string{"b", "a"}
+	target := resourcev2.TypeActionTarget{
+		Provider: "provider", Authority: "authority", Type: "type", Scope: resourcev2.QueryScope{
+			{Dimension: "zone", Match: resourcev2.ScopeOneOf, Values: &zones},
+			{Dimension: "namespace", Match: resourcev2.ScopeAny, Values: nil},
+		},
+	}
+	first, err := s.BeginUserTypeActionAttempt(nativeAttemptOwner, spec, pin, target, "")
+	require.NoError(t, err)
+	finishNativeAttempt(t, s, first, stateDenied)
+	zones[0] = "changed"
+	view := nativeActionView(t, s.Snapshot(), first.ID)
+	require.Equal(t, &Actor{Kind: "you", SessionLabel: ""}, view.Actor)
+	require.True(t, view.RetryEligible)
+	require.NoError(t, func() error {
+		_, retryErr := s.BeginUserTypeActionAttempt(nativeAttemptOwner, spec, pin, target, first.ID)
+		require.ErrorIs(t, retryErr, ErrActionRetryUnavailable)
+		return nil
+	}())
+
+	reopened, err := NewService(root, nil)
+	require.NoError(t, err)
+	require.Nil(t, reopened.LoadFailure())
+	zones = []string{"a", "b"}
+	target.Scope[0], target.Scope[1] = target.Scope[1], target.Scope[0]
+	originView := nativeActionView(t, reopened.Snapshot(), first.ID)
+	require.Equal(t, &target, originView.TypeTarget)
+	(*originView.TypeTarget.Scope[1].Values)[0] = "mutated snapshot"
+
+	var changes []Change
+	watchActionBaseline(t, reopened, func(_ string, c Change) { changes = append(changes, c) })
+	second, err := reopened.BeginUserTypeActionAttempt(nativeAttemptOwner, spec, pin, target, first.ID)
+	require.NoError(t, err)
+	require.NotEqual(t, first.ID, second.ID)
+	require.Empty(t, second.ParentID)
+	require.Len(t, changes, 1)
+	require.Len(t, changes[0].Records, 2)
+	require.False(t, changes[0].Records[0].RetryEligible)
+	require.Equal(t, first.ID, changes[0].Records[1].RetryRootID)
+	finishNativeAttempt(t, reopened, second, stateFailed)
+
+	loaded, err := NewService(root, nil)
+	require.NoError(t, err)
+	require.Nil(t, loaded.LoadFailure())
+	got := nativeActionView(t, loaded.Snapshot(), second.ID)
+	require.Equal(t, first.ID, got.RetryRootID)
+	require.EqualValues(t, 2, got.Attempt)
+	require.Equal(t, &pin, got.Action)
+	require.Equal(t, &target, got.TypeTarget)
+	require.True(t, got.RetryEligible)
+	require.Nil(t, got.Source.Resource)
+	require.Nil(t, got.Data)
+}
+
+func TestNativeActionRetryFencesIdentityAndOutcome(t *testing.T) {
+	s, _ := newActionBaselineService(t)
+	pin := nativeAttemptPin(sdkaction.ScopeInstance)
+	spec := nativeAttemptSpec()
+	spec.Source.Resource = &resourcev2.ResourceNavigationIntent{
+		PluginID: "alpha", TargetID: "type", Representation: "default", Route: resourcev2.AccessRoute{Connection: "cluster"},
+		Reference: resourcev2.ResourceReference{
+			Address: resourcev2.ResourceAddress{Provider: "provider", Authority: "authority", Type: "type", Scope: nil, ID: "item"},
+			Incarnation: new("old"),
+		},
+	}
+	first, err := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, "")
+	require.NoError(t, err)
+	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID)
+	require.ErrorIs(t, err, ErrActionRetryUnavailable)
+	finishNativeAttempt(t, s, first, stateFailed)
+	before := s.Snapshot()
+
+	other := spec
+	other.Source = &sdk.Source{PluginID: "beta", ConnectionID: "cluster", Resource: nil}
+	_, err = s.BeginUserActionAttempt("native:beta", other, nativeAttemptPin(sdkaction.ScopeConnection), first.ID)
+	require.ErrorIs(t, err, ErrActionRetryUnavailable)
+	wrong := pin
+	wrong.Digest = strings.Repeat("b", 64)
+	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, wrong, first.ID)
+	require.ErrorIs(t, err, ErrActionRetryUnavailable)
+	*spec.Source.Resource.Reference.Incarnation = "new"
+	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID)
+	require.ErrorIs(t, err, ErrActionRetryUnavailable)
+	*spec.Source.Resource.Reference.Incarnation = "old"
+	spec.ParentID = first.ID
+	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID)
+	require.Error(t, err)
+	spec.ParentID = ""
+	require.Equal(t, before, s.Snapshot())
+
+	for _, outcome := range []string{stateUnknown, stateSucceeded} {
+		record, startErr := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, "")
+		require.NoError(t, startErr)
+		finishNativeAttempt(t, s, record, outcome)
+		_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, record.ID)
+		require.ErrorIs(t, err, ErrActionRetryUnavailable)
+	}
+	legacy, err := s.BeginUserActionTask(nativeAttemptOwner, spec)
+	require.NoError(t, err)
+	finishNativeAttempt(t, s, legacy, stateFailed)
+	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, legacy.ID)
+	require.ErrorIs(t, err, ErrActionRetryUnavailable)
+
+	pluginOwner := "plugin:alpha:generation"
+	require.NoError(t, s.ActivateProducer(pluginOwner))
+	_, err = s.BeginUserActionAttempt(pluginOwner, spec, pin, "")
+	require.Error(t, err)
+	wrong.Digest = "invalid"
+	_, err = s.BeginUserActionAttempt(nativeAttemptOwner, spec, wrong, "")
+	require.Error(t, err)
+}
+
+func TestNativeActionRetryAllowsOnlyOneConcurrentSuccessor(t *testing.T) {
+	s, root := newActionBaselineService(t)
+	spec, pin := nativeAttemptSpec(), nativeAttemptPin(sdkaction.ScopeConnection)
+	first, err := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, "")
+	require.NoError(t, err)
+	finishNativeAttempt(t, s, first, stateFailed)
+
+	var retries sync.WaitGroup
+	start := make(chan struct{})
+	accepted := make(chan sdk.Record, 2)
+	failures := make(chan error, 2)
+	for range 2 {
+		retries.Go(func() {
+			<-start
+			if next, retryErr := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID); retryErr != nil {
+				failures <- retryErr
+			} else {
+				accepted <- next
+			}
+		})
+	}
+	close(start)
+	retries.Wait()
+	require.Len(t, accepted, 1)
+	require.Len(t, failures, 1)
+	require.ErrorIs(t, <-failures, ErrActionRetryUnavailable)
+	second := <-accepted
+
+	// A wall-clock correction or a presentation edit can make the first attempt
+	// newer in history order than its successor. Trimming must not revive it.
+	firstStored := s.state.Records[first.ID]
+	firstStored.Record.UpdatedAt = "9999-01-01T00:00:00Z"
+	s.state.Records[first.ID] = firstStored
+	for i := range historyLimit - 1 {
+		id := fmt.Sprintf("%032x", i)
+		s.state.Revision++
+		s.state.Records[id] = storedRecord{Owner: "ui", Actor: nil, NativeAction: nil, Record: sdk.Record{
+			ID: id, Revision: s.state.Revision, Kind: kindMessage, Severity: "info",
+			CreatedAt: "9999-01-01T00:00:00Z", UpdatedAt: "9999-01-01T00:00:00Z",
+			Presentation: taskSpec("Retained history").Presentation,
+		}}
+	}
+	finishNativeAttempt(t, s, second, stateCancelled)
+	_, err = s.CurrentOwnedTask(nativeAttemptOwner, second.ID)
+	require.Error(t, err)
+	reopened, err := NewService(root, nil)
+	require.NoError(t, err)
+	require.Nil(t, reopened.LoadFailure())
+	require.False(t, nativeActionView(t, reopened.Snapshot(), first.ID).RetryEligible)
+	_, err = reopened.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID)
+	require.ErrorIs(t, err, ErrActionRetryUnavailable)
+}
+
+func TestNativeActionBatchCommitsOnceAndRejectsRelinking(t *testing.T) {
+	s, root := newActionBaselineService(t)
+	var emitted []Change
+	watchActionBaseline(t, s, func(_ string, change Change) {
+		emitted = append(emitted, change)
+		disk := readActionBaselineSnapshot(t, root)
+		require.Equal(t, change.Records, disk.Records)
+		require.Equal(t, change.Revision, disk.Revision)
+	})
+	parent, children, err := s.BeginUserActionBatch(nativeAttemptOwner, taskSpec("Batch"),
+		[]sdk.Spec{taskSpec("First"), taskSpec("Second")}, nil)
+	require.NoError(t, err)
+	require.Len(t, emitted, 1)
+	require.Len(t, children, 2)
+	require.EqualValues(t, len(children), emitted[0].Records[0].BatchSize)
+	require.Empty(t, parent.ParentID)
+	require.Equal(t, parent.Revision+1, children[0].Revision)
+	require.Equal(t, children[0].Revision+1, children[1].Revision)
+	for i, child := range children {
+		require.Equal(t, parent.ID, child.ParentID)
+		require.True(t, emitted[0].Records[i+1].BatchChild)
+		require.Equal(t, &Actor{Kind: "you", SessionLabel: ""}, emitted[0].Records[i+1].Actor)
+	}
+	for _, id := range []string{parent.ID, children[0].ID} {
+		for _, owner := range []string{nativeAttemptOwner, "native:beta"} {
+			forged := taskSpec("Late child")
+			forged.ParentID = id
+			_, err = s.BeginOwnedTask(owner, forged, nil)
+			require.Error(t, err)
+			_, err = s.BeginUserActionTask(owner, forged)
+			require.Error(t, err)
+		}
+	}
+	require.Len(t, emitted, 1)
+}
+
+func TestNativeActionBatchFailureLeavesNoPartialAdmission(t *testing.T) {
+	s, root := newActionBaselineService(t)
+	var changes []Change
+	watchActionBaseline(t, s, func(_ string, c Change) { changes = append(changes, c) })
+	before := s.Snapshot()
+	spec := taskSpec("Batch")
+	cancel := func() error { t.Error("aborted batch left a cancellation callback"); return nil }
+
+	for _, children := range [][]sdk.Spec{
+		nil,
+		make([]sdk.Spec, 51),
+		{taskSpec("First"), taskSpec("")},
+	} {
+		parent, recorded, err := s.BeginUserActionBatch(nativeAttemptOwner, spec, children, cancel)
+		require.Error(t, err)
+		require.Empty(t, parent.ID)
+		require.Empty(t, recorded)
+	}
+	children := []sdk.Spec{taskSpec("First")}
+	restore := obstructActionProgressStore(t, root)
+	parent, recorded, err := s.BeginUserActionBatch(nativeAttemptOwner, spec, children, cancel)
+	restore()
+	require.Error(t, err)
+	require.Empty(t, parent.ID)
+	require.Empty(t, recorded)
+	require.Empty(t, s.cancellations)
+	require.Equal(t, before, s.Snapshot())
+	require.Equal(t, before, readActionBaselineSnapshot(t, root))
+	require.Empty(t, changes)
+}
+
+func TestNativeActionBatchCountsEveryActivityAgainstCapacity(t *testing.T) {
+	s, _ := newActionBaselineService(t)
+	fixture := persistedValidationFixture()
+	for _, template := range fixture.Records {
+		for i := range maxActiveTasksPerProducer - 1 {
+			id := fmt.Sprintf("%032x", i)
+			s.state.Revision++
+			record := template
+			record.Record.ID = id
+			record.Record.Revision = s.state.Revision
+			s.state.Records[id] = record
+		}
+	}
+	before := s.Snapshot()
+	_, _, err := s.BeginUserActionBatch(nativeAttemptOwner, taskSpec("Batch"), []sdk.Spec{taskSpec("First")}, nil)
+	require.Error(t, err)
+	require.Equal(t, before, s.Snapshot())
+}
+
+type batchTestWindow struct{ activityTestWindow }
+
+func (batchTestWindow) OnWindowEvent(events.WindowEventType, func(*application.WindowEvent)) func() {
+	return func() {}
+}
+
+func batchTestCaller(id uint) context.Context {
+	ctx := context.WithValue(context.Background(), application.WindowKey, batchTestWindow{activityTestWindow: activityTestWindow{id: id}})
+	return invocation.WithNativeWindowID(ctx, id)
+}
+
+func TestNativeActionBatchCancellationRequiresItsAuthenticatedWindow(t *testing.T) {
+	s, _ := newActionBaselineService(t)
+	realm := invocation.NewWindowRealm(nil)
+	frontend := &FrontendService{Service: s, Realm: realm}
+	first := batchTestCaller(1)
+	ctx, err := invocation.NewBoundary(nil).Admit(invocation.NewAuthenticatedWindows(realm).Context(first), "actions.bulk", invocation.Target{})
+	require.NoError(t, err)
+	caller, ok := invocation.FromContext(ctx)
+	require.True(t, ok)
+	calls := 0
+	parent, children, err := s.BeginUserActionBatchForCaller(nativeAttemptOwner, caller, taskSpec("Batch"),
+		[]sdk.Spec{taskSpec("First")}, func() error { calls++; return nil })
+	require.NoError(t, err)
+	_, err = frontend.RequestCancellation(batchTestCaller(2), parent.ID)
+	require.Error(t, err)
+	_, err = frontend.RequestCancellation(frontendCaller(1), parent.ID)
+	require.Error(t, err, "Wails fallback is not an authenticated window")
+	_, err = frontend.RequestCancellation(first, children[0].ID)
+	require.Error(t, err)
+	require.Zero(t, calls)
+	for range 2 {
+		got, cancelErr := frontend.RequestCancellation(first, parent.ID)
+		require.NoError(t, cancelErr)
+		require.Equal(t, cancellationRequested, got.Task.Cancellation)
+	}
+	require.Equal(t, 1, calls)
+}
+
+func TestNativeActionDiskValidationRejectsSpoofedLineage(t *testing.T) {
+	s, root := newActionBaselineService(t)
+	spec, pin := nativeAttemptSpec(), nativeAttemptPin(sdkaction.ScopeConnection)
+	first, err := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, "")
+	require.NoError(t, err)
+	finishNativeAttempt(t, s, first, stateFailed)
+	second, err := s.BeginUserActionAttempt(nativeAttemptOwner, spec, pin, first.ID)
+	require.NoError(t, err)
+	parent, children, err := s.BeginUserActionBatch(nativeAttemptOwner, taskSpec("Batch"), []sdk.Spec{taskSpec("Child")}, nil)
+	require.NoError(t, err)
+	data, err := root.ReadFile("activities.json")
+	require.NoError(t, err)
+
+	for name, spoof := range map[string]func(*diskState){
+		"missing host actor": func(d *diskState) {
+			entry := d.Records[second.ID]
+			entry.Actor = nil
+			d.Records[second.ID] = entry
+		},
+		"foreign owner": func(d *diskState) {
+			entry := d.Records[second.ID]
+			entry.Owner, entry.Record.Source.PluginID = "native:beta", "beta"
+			d.Records[second.ID] = entry
+		},
+		"different digest": func(d *diskState) {
+			d.Records[second.ID].Record.Action.Digest = strings.Repeat("b", 64)
+		},
+		"false retry root": func(d *diskState) {
+			d.Records[second.ID].NativeAction.RetryRootID = parent.ID
+		},
+		"unconsumed predecessor": func(d *diskState) {
+			d.Records[first.ID].NativeAction.Superseded = false
+		},
+		"forged batch child": func(d *diskState) {
+			entry := d.Records[children[0].ID]
+			entry.NativeAction = nil
+			d.Records[children[0].ID] = entry
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			state, decodeErr := decodePersistedState(data)
+			require.NoError(t, decodeErr)
+			spoof(&state)
+			bad, marshalErr := json.Marshal(state)
+			require.NoError(t, marshalErr)
+			_, reloadErr := decodePersistedState(bad)
+			require.Error(t, reloadErr)
+		})
+	}
+}

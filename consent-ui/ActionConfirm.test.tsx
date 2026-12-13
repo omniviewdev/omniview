@@ -242,7 +242,11 @@ const nativeBatch = {
   ...request,
   stage: 'action-batch',
   origin: 'trusted-ui',
-  target: { ...request.target, Object: '', Scope: null, Action: 'restart' },
+  pluginID: 'routing-plugin',
+  credentialID: '',
+  mcpName: '',
+  incarnation: '',
+  target: { ...request.target, Provider: 'routing-plugin', Object: '', Scope: null, Action: 'restart' },
 };
 
 function batchArguments(targets: readonly unknown[]) {
@@ -347,9 +351,9 @@ it('does not offer native deletion approval when evidence cannot be displayed', 
 
 const commandParameters = `{"fraction":0.123456789012345678900,"number":9007199254740993,"nested":{"input":{"different":true}},"text":"${inert}"}`;
 const nativeCommand = {
-  ...request,
+  ...nativeBatch,
   stage: 'command',
-  origin: 'trusted-ui',
+  pluginID: 'sample-plugin',
   providerDeclared: true,
   effect: 'write',
   target: {

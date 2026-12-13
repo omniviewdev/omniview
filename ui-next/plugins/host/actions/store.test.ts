@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { createActionStore, type ActionStore } from './store';
-import type { ActionTargetV1 } from './types';
+import { BUILTIN_DELETE_ACTION, type ActionTargetV1 } from './types';
 
 const a: ActionTargetV1 = {
   pluginID: 'example',
@@ -94,6 +94,36 @@ describe('window action store', () => {
     expect(ids(store, type)).toEqual(['type']);
     release();
     expect(store.instanceDescriptors(type)).toEqual([]);
+  });
+
+  it('keeps only explicitly registered native deletes current and out of plugin discovery', async () => {
+    const { store, requests } = deferredCatalog();
+    const target = { ...a, reference: { ...a.reference!, incarnation: 'birth' } };
+    const deletion = descriptor(BUILTIN_DELETE_ACTION, { effect: 'destructive' });
+    expect(store.registerBuiltinDelete(a, deletion)).toBeUndefined();
+    expect(store.registerBuiltinDelete(target, descriptor('plugin-delete', { effect: 'destructive' }))).toBeUndefined();
+    const first = store.registerBuiltinDelete(target, deletion)!;
+    expect(store.current(first.item)).toBe(true);
+    expect(store.current({ ...first.item })).toBe(false);
+
+    store.retain(type);
+    requests[0].resolve([deletion, descriptor('legitimate-plugin-action')]);
+    await Promise.resolve();
+    expect(ids(store, target)).toEqual(['legitimate-plugin-action']);
+    expect(store.instanceDescriptors(type).map(({ id }) => id)).toEqual(['legitimate-plugin-action']);
+    store.invalidate(a.pluginID, b.route.connection);
+    expect(store.current(first.item)).toBe(true);
+    store.invalidate(a.pluginID, a.route.connection);
+    expect(store.current(first.item)).toBe(false);
+
+    const second = store.registerBuiltinDelete(target, deletion)!;
+    first.release();
+    expect(store.current(second.item)).toBe(true);
+    second.release();
+    expect(store.current(second.item)).toBe(false);
+    const atClose = store.registerBuiltinDelete(target, deletion)!;
+    store.dispose();
+    expect(store.current(atClose.item)).toBe(false);
   });
 
   it('does not resurrect a released A request after switching A–B–A', async () => {
