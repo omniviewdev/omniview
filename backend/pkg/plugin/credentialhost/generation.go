@@ -317,6 +317,22 @@ func (g *Generation) Remove(id string) {
 	releaseAll(ended)
 }
 
+// RemoveLive revokes the references of the connection's committed set when it is the one of the revision, and does nothing for any other:
+// a set that is being prepared, or that replaced the one the caller meant, is left as it is. Like Remove, it keeps the revision, so that
+// the next Prepare for the connection uses a greater one.
+func (g *Generation) RemoveLive(id string, revision uint64) {
+	g.mu.Lock()
+	c := g.connections[id]
+	if g.closed || c == nil || len(c.live) == 0 || c.live[0].revision != revision {
+		g.mu.Unlock()
+		return
+	}
+	ended := g.revokeLocked(c.live)
+	c.live = nil
+	g.mu.Unlock()
+	releaseAll(ended)
+}
+
 // Close retires the Generation: every later Get, Invalidate and Watch is refused, every reference is revoked and every
 // open watch has ended. All of that holds when Close returns, and Done is closed. A handler that has not been authorized
 // yet, or that is waiting on the lease source, is refused when it goes on, and the lease it was waiting for is given back to

@@ -61,6 +61,8 @@ func (p *registrationProbe) RestartRunningConnection(context.Context, string, st
 	return false, nil
 }
 
+func (p *registrationProbe) ConnectionStarted(string, string) bool { return false }
+
 // probedChanges is the controller's own ordering of a change, with a note that the registration is held while the change runs.
 type probedChanges struct {
 	connectionCredentialChanges
@@ -88,6 +90,8 @@ func (*unreachableConnection) RestartRunningConnection(context.Context, string, 
 	return false, nil
 }
 
+func (*unreachableConnection) ConnectionStarted(string, string) bool { return false }
+
 // pausingConnection is a controller that holds the changes that it is given, once they were written to the records and before they
 // are made to the table, until a test lets them go.
 type pausingConnection struct {
@@ -113,6 +117,8 @@ func (p *pausingConnection) ChangeConnectionCredentials(ctx context.Context, _, 
 func (*pausingConnection) RestartRunningConnection(context.Context, string, string) (bool, error) {
 	return false, nil
 }
+
+func (*pausingConnection) ConnectionStarted(string, string) bool { return false }
 
 // said is what the host logged of the bindings, with the fields, as one text.
 func (f *bindingFixture) said() string {

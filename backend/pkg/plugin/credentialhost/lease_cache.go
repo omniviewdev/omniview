@@ -384,10 +384,10 @@ type IssuerBackend interface {
 	// Renew extends the lease that the call names in place, and answers as Issue does.
 	Renew(ctx context.Context, call RenewCall) (Issued, error)
 	// Retire is told once of each lease that Issue or Renew returned, when the cache will not serve it again and nothing reads
-	// it: it was replaced, withdrawn at its expiry or for a rejection, evicted, or the cache was closed, and for a lease that was
-	// refused or not wanted when it landed, at once. It is the place where a later change revokes a lease upstream, now or
-	// later; for a lease that ends of itself there is nothing to do. It is called with none of the cache's locks held, from the
-	// goroutine that ended the lease, and must not block.
+	// it: it was replaced, withdrawn at its expiry, for a rejection or because the plugin that held it reads the recipe no more
+	// (Withdraw), evicted, or the cache was closed, and for a lease that was refused or not wanted when it landed, at once. It is the
+	// place where a later change revokes a lease upstream, now or later; for a lease that ends of itself there is nothing to do. It
+	// is called with none of the cache's locks held, from the goroutine that ended the lease, and must not block.
 	Retire(call RetireCall)
 }
 
@@ -513,6 +513,9 @@ type entry struct {
 	// changed is closed, and made again, whenever a caller that waits could have something to find.
 	changed chan struct{}
 	removed bool
+	// withdrawn is set with removed when the entry was ended because its plugin reads the recipe no more (Withdraw), so that a caller
+	// that waits for its lease is not answered by an entry made anew: the reference that it asked through is gone.
+	withdrawn bool
 }
 
 // LeaseCache is the lease source of the credentials that issuers make. The zero value is not usable: make one with
@@ -597,14 +600,21 @@ func newLeaseCache(backend IssuerBackend, recipes RecipeBook, clk clock) *LeaseC
 // is not waited for, and one that failed lately is not tried again before its backoff: the failure is answered at once (see
 // Failures).
 func (c *LeaseCache) Lease(ctx context.Context, who Requester, id CredentialID) (credential.Lease, error) {
+	var waited *entry
 	for {
 		if err := ctx.Err(); err != nil {
 			// A caller that has gone is not worth an attempt.
 			return credential.Lease{}, err
 		}
-		e, err := c.entryFor(ctx, who, id)
-		if err != nil {
-			return credential.Lease{}, err
+		e, withdrawn := c.waitedEntry(waited)
+		if withdrawn {
+			return credential.Lease{}, ErrUnavailable
+		}
+		var err error
+		if e == nil {
+			if e, err = c.entryFor(ctx, who, id); err != nil {
+				return credential.Lease{}, err
+			}
 		}
 		now := c.clock.Now()
 		e.activity = now
@@ -634,7 +644,27 @@ func (c *LeaseCache) Lease(ctx context.Context, who Requester, id CredentialID) 
 		case <-ctx.Done():
 			return credential.Lease{}, ctx.Err()
 		}
+		waited = e
 	}
+}
+
+// waitedEntry is the entry that a caller waited for, locked, when it is still the cache's, and nil with no lock held when it was evicted,
+// so that the caller looks the recipe up again. It says that the entry was withdrawn, which is decided under the lock that finds it, so
+// that no withdrawal falls between and the caller does not make an entry anew for what it asked through, which is gone.
+func (c *LeaseCache) waitedEntry(waited *entry) (*entry, bool) {
+	if waited == nil {
+		return nil, false
+	}
+	c.mu.Lock()
+	switch {
+	case waited.withdrawn:
+		c.mu.Unlock()
+		return nil, true
+	case !c.closed && c.entries[waited.key] == waited:
+		return waited, false
+	}
+	c.mu.Unlock()
+	return nil, false
 }
 
 // refusal is the answer of an entry that has no lease to serve and is not to be asked for one now: it needs a person, or
@@ -1008,22 +1038,50 @@ func (c *LeaseCache) Forget(match func(plugin string, id CredentialID, issuer cr
 	c.forgets++
 	var drop []*grant
 	for _, e := range c.entries {
-		if !match(e.key.plugin, e.key.id, e.recipe.Issuer) {
-			continue
+		if match(e.key.plugin, e.key.id, e.recipe.Issuer) {
+			drop = append(drop, c.endEntryLocked(e)...)
 		}
-		c.removeLocked(e)
-		if fl := e.flight; fl != nil {
-			fl.cancel()
-		}
-		cur := e.cur
-		e.cur = nil
-		drop = append(drop, c.endLocked(cur)...)
-		c.publishLocked(e, credential.StatusUnbound)
-		clear(e.subs)
 	}
 	c.retiring.Add(len(drop))
 	c.mu.Unlock()
 	c.retireCounted(drop)
+}
+
+// Withdraw ends the lease that the plugin has of the recipe because the plugin reads the recipe no more: the last binding of a connection
+// of it to the recipe was cleared and no running connection holds it. It does what Forget does for the entry (the lease is retired, an
+// attempt that is under way is ended, nothing is renewed or issued for it, and its subscribers are told that it is unbound), and a caller
+// that waits for a lease of the entry is answered ErrUnavailable and not served another: it asked through what is gone. A caller that asks
+// afterwards, through a reference that a new binding minted, makes the entry anew and the issuer is asked afresh. wanted is called with
+// the cache's lock held, once the entry is found, and must not call the cache: an entry that it says is wanted (a binding was made since
+// the caller looked) is left as it is. Withdraw reports whether it ended an entry.
+func (c *LeaseCache) Withdraw(plugin string, id CredentialID, wanted func() bool) bool {
+	c.mu.Lock()
+	e := c.entries[entryKey{plugin: plugin, id: id}]
+	if e == nil || wanted() {
+		c.mu.Unlock()
+		return false
+	}
+	e.withdrawn = true
+	drop := c.endEntryLocked(e)
+	c.retiring.Add(len(drop))
+	c.mu.Unlock()
+	c.retireCounted(drop)
+	return true
+}
+
+// endEntryLocked takes the entry out of the cache and ends what it serves: an attempt that is under way is cancelled, the lease is
+// withdrawn, and the subscribers are told that the recipe is unbound. It returns the grants to retire.
+func (c *LeaseCache) endEntryLocked(e *entry) []*grant {
+	c.removeLocked(e)
+	if fl := e.flight; fl != nil {
+		fl.cancel()
+	}
+	cur := e.cur
+	e.cur = nil
+	drop := c.endLocked(cur)
+	c.publishLocked(e, credential.StatusUnbound)
+	clear(e.subs)
+	return drop
 }
 
 // InputGone is told that the credential was deleted: the recipes of every plugin that name it as one of their inputs cannot be issued
@@ -1172,7 +1230,7 @@ func (c *LeaseCache) newEntryLocked(key entryKey, recipe Recipe) *entry {
 		protected: protected{}, key: key, recipe: recipe, limit: leaseLimit(recipe),
 		status: credential.StatusIssuing, revision: c.revision, cur: nil, blocked: nil, parked: ParkNone, failed: nil, failures: 0, input: "",
 		retryAt: time.Time{}, rejectedAt: time.Time{}, flight: nil, attempt: nil, epoch: 0, idle: nil,
-		activity: c.clock.Now(), clones: 0, subs: make(map[*subscription]struct{}), changed: make(chan struct{}), removed: false,
+		activity: c.clock.Now(), clones: 0, subs: make(map[*subscription]struct{}), changed: make(chan struct{}), removed: false, withdrawn: false,
 	}
 	c.entries[key] = e
 	c.noteLocked(e)

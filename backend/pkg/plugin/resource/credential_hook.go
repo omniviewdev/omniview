@@ -46,8 +46,8 @@ type CredentialSources interface {
 	// RevokeCredentialSources revokes, in the host, every reference of the sources of the connections. It is called
 	// before the plugin sees what retires them: a profile that is replaced or removed, a configuration that the plugin
 	// changed itself, or sources that the plugin has lost and the host took for current. It runs under profilesMu where a
-	// transaction calls it, so it makes no call to the plugin or the controller and does not wait for anything. It does
-	// not keep connectionIDs.
+	// transaction calls it, so it makes no call to the plugin, and none to the controller but the read of whether a
+	// connection runs (ConnectionStarted), and does not wait for anything. It does not keep connectionIDs.
 	RevokeCredentialSources(pluginID string, connectionIDs []string)
 }
 
@@ -107,6 +107,24 @@ type CredentialRefusals interface {
 	// that the SDK lets a host say to it, and fails its start as unauthorized or forbidden: the host is what knows better. It forgets
 	// the refusal, so that it is told of once, and reads the host's own table, as TakeTargetRefusal does.
 	TakeUnusableCredential(pluginID, connectionID string) bool
+}
+
+// CredentialStops is what a CredentialSources may also be, as the plugin manager's is: the controller tells it that a connection was stopped.
+type CredentialStops interface {
+	// ConnectionStopped says that the host stopped the connection (StopConnection): it does not run any more, and the set of credential
+	// sources that was attached to it holds nothing that a running connection serves, so that a credential that only it held is read by
+	// no connection of the plugin. A plain stop revokes nothing, and the set stays attached until the next start replaces it. It is
+	// called with the connection's registration held and none of the controller's locks, and makes no call to the plugin.
+	ConnectionStopped(pluginID, connectionID string)
+}
+
+// credentialStops is the hook's notice of stopped connections, read under profilesMu, which guards the hook. It is nil for a hook that
+// does not take it. It is read before a stop registers its call, which a profile transaction waits for while it holds profilesMu.
+func (c *controller) credentialStops() CredentialStops {
+	c.profilesMu.Lock()
+	defer c.profilesMu.Unlock()
+	stops, _ := c.credentialSources.(CredentialStops)
+	return stops
 }
 
 // CredentialAttachment is what attaching the credential sources of a connection for a start would do to what its plugin
@@ -612,6 +630,13 @@ func (c *controller) connectionStarted(pluginID, connectionID string) bool {
 	}
 	epoch, registered := state.borrowableStarts[connectionID]
 	return registered && epoch == state.sourceEpoch[connectionID]
+}
+
+// ConnectionStarted says whether the host takes the connection to be running, by its own account, as ChangeConnectionCredentials
+// says it when its change is done. It reads the controller's records and waits for nothing. It is native composition for the
+// plugin manager, which asks it whether a connection still holds the credentials that its set was attached with, not a Wails method.
+func (c *controller) ConnectionStarted(pluginID, connectionID string) bool {
+	return c.connectionStarted(pluginID, connectionID)
 }
 
 // restartGuard turns a start into the restart that a change of a connection's bindings asks for: the start is made only if the

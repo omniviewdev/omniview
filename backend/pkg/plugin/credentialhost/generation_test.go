@@ -383,3 +383,23 @@ func TestClosingAGenerationFencesItCompletely(t *testing.T) {
 	require.Zero(t, open)
 	require.Empty(t, b.gen.refs, "nothing of the generation is left")
 }
+
+// RemoveLive revokes the committed set of the revision it is given and no other: a set that a start is preparing for the connection while the
+// caller decides (which Prepare has already put in the place of the one the caller meant) is left to be committed, and a committed set of
+// another revision is left as it is.
+func TestRemoveLiveRevokesOnlyTheCommittedSetOfItsRevision(t *testing.T) {
+	source := newFakeSource()
+	source.set("cred", 1, canaryHandle, canaryMaterial)
+	gen := NewGeneration(testPlugin, source)
+	old := prepareAndCommit(t, gen, "conn", map[string]CredentialID{"api": "cred"})
+	next := prepare(t, gen, "conn", map[string]CredentialID{"api": "cred"})
+
+	gen.RemoveLive("conn", old.Revision())
+
+	require.NoError(t, gen.Commit(next), "the set that was being prepared is committed all the same")
+	requireUsable(t, gen, refsOf(next)[0], "and is served")
+	gen.RemoveLive("conn", old.Revision())
+	requireUsable(t, gen, refsOf(next)[0], "a set of another revision is left")
+	gen.RemoveLive("conn", next.Revision())
+	requireRefusesEverywhere(t, gen, refsOf(next)[0], "the committed set of the revision is revoked")
+}

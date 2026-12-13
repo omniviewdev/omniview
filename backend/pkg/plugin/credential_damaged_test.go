@@ -361,6 +361,8 @@ func (s scriptedChanges) RestartRunningConnection(context.Context, string, strin
 	return s.declined, s.restart
 }
 
+func (s scriptedChanges) ConnectionStarted(string, string) bool { return false }
+
 // The outcome of a change that asked for a restart says what became of the connection: restarted; saved for the next start with the
 // failure of the restart; or saved for the next start because the host no longer took the connection to be running when the restart was
 // due, which is true whether a user stopped it, the plugin crashed or its profile was retired, and only then.

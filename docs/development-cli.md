@@ -814,7 +814,10 @@ it offers: the key of a candidate is the `candidate` of the parameters below.
 longest lease and a label. Nothing is issued by it. The host asks the issuer for a
 lease when a connection that is bound to the recipe starts (bind it as a stored
 credential is bound, by its ID), renews the lease at a random point between 60 %
-and 80 % of its life, and asks for a new one when the issuer cannot renew it.
+and 80 % of its life, and asks for a new one when the issuer cannot renew it. A plugin's lease ends with its last binding to the
+recipe: when no connection of the plugin is bound to it and no connection that runs still holds it (a connection keeps what it was
+started on until it starts again), the host stops renewing it and drops the plugin from READ BY, and a binding made later has the issuer
+make a lease afresh.
 `list` shows the recipe with its kind (`issued`; `stored` for one that was
 entered), its issuer and where its lease stands, which is the one of the plugins
 that read it that needs a person most (a recipe that two plugins read has a lease for

@@ -51,6 +51,8 @@ func (*givingUpConnection) RestartRunningConnection(context.Context, string, str
 	return false, nil
 }
 
+func (*givingUpConnection) ConnectionStarted(string, string) bool { return false }
+
 // users is how many changes hold the writers' lock of the plugin's connection or wait for it.
 func (l *bindingLocks) users(pluginID, connectionID string) int {
 	l.mu.Lock()

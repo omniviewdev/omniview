@@ -225,6 +225,8 @@ type connectionCredentialChanges interface {
 		ctx context.Context, pluginID, connectionID string, change func(context.Context) error,
 	) (running bool, err error)
 	RestartRunningConnection(ctx context.Context, pluginID, connectionID string) (declined bool, err error)
+	// ConnectionStarted says whether the host takes the connection to be running now, by the controller's own account.
+	ConnectionStarted(pluginID, connectionID string) bool
 }
 
 var _ resource.CredentialBinder = (*pluginManager)(nil)
@@ -526,10 +528,14 @@ func (pm *pluginManager) applyBinding(
 	ctx context.Context, pluginID, connectionID string, wrote bindingWrite, apply BindingApply, turn *bindingTurn,
 ) (BindingOutcome, error) {
 	b := &pm.credentialBinds
-	land := func(context.Context) error {
+	land, ended := pm.landingOf(pluginID, connectionID, func() error {
 		return b.apply(pluginID, connectionID, wrote.next, wrote.pins, wrote.dropped)
-	}
+	})
 	running, err := pm.underConnectionCall(ctx, pluginID, connectionID, land)
+	if err == nil {
+		// What the change took out of the table may be read by no connection now, and a lease that nothing reads ends with it.
+		ended()
+	}
 	switch {
 	case errors.Is(err, errBindingsMoved):
 		return refusedBinding(err)
@@ -537,7 +543,7 @@ func (pm *pluginManager) applyBinding(
 		// The change is in the records and the connection could not be reached: the caller's context ended while it waited for the
 		// connection's registration, or the controller refused it. The table is made all the same, and the caller is told that the
 		// change is saved.
-		pm.finishLater(ctx, pluginID, connectionID, land, turn.leave())
+		pm.finishLater(ctx, pluginID, connectionID, land, ended, turn.leave())
 		return BindingOutcome{Applied: BindingSavedForNextStart, Restart: nil, StoppedMeanwhile: false}, storedFailure(err)
 	case apply != BindingApplyNow || !running || b.changes == nil:
 		return BindingOutcome{Applied: BindingSavedForNextStart, Restart: nil, StoppedMeanwhile: false}, wrote.owed
@@ -560,7 +566,7 @@ func (pm *pluginManager) applyBinding(
 // that does not end (it orders nothing, or the change was made from inside a start of its own connection, which would wait for
 // itself) is not asked again: the table is made as a manager with no controller makes it.
 func (pm *pluginManager) finishLater(
-	ctx context.Context, pluginID, connectionID string, land func(context.Context) error, unlock func(),
+	ctx context.Context, pluginID, connectionID string, land func(context.Context) error, ended func(), unlock func(),
 ) {
 	b := &pm.credentialBinds
 	ctx = context.WithoutCancel(ctx)
@@ -570,8 +576,12 @@ func (pm *pluginManager) finishLater(
 		defer b.landing.Done()
 		defer unlock()
 		defer made()
-		if _, err := pm.underConnectionCall(ctx, pluginID, connectionID, land); err != nil && !errors.Is(err, errBindingsMoved) {
-			_ = land(ctx)
+		_, err := pm.underConnectionCall(ctx, pluginID, connectionID, land)
+		if err != nil && !errors.Is(err, errBindingsMoved) {
+			err = land(ctx)
+		}
+		if err == nil {
+			ended()
 		}
 	}()
 }
@@ -911,10 +921,14 @@ func (pm *pluginManager) forgetBinding(ctx context.Context, stored *StoredCreden
 	}
 	owe()
 	dropped, _ := b.marks(pluginID)
-	land := func(context.Context) error { return b.apply(pluginID, connectionID, nil, nil, dropped) }
-	if _, err := pm.underConnectionCall(ctx, pluginID, connectionID, land); err != nil && !errors.Is(err, errBindingsMoved) {
+	land, ended := pm.landingOf(pluginID, connectionID, func() error { return b.apply(pluginID, connectionID, nil, nil, dropped) })
+	_, err := pm.underConnectionCall(ctx, pluginID, connectionID, land)
+	if err != nil && !errors.Is(err, errBindingsMoved) {
 		// The connection could not be reached: the entry goes all the same, as it does for a manager with no controller.
-		_ = land(ctx)
+		err = land(ctx)
+	}
+	if err == nil {
+		ended()
 	}
 	return nil
 }
