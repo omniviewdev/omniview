@@ -42,7 +42,8 @@ type Hub struct {
 func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 	lifetime, stop := context.WithCancel(context.Background())
 	return &Hub{
-		host: host, runs: newRuns(emit), deletions: deleteFlights{}, registry: NewRegistry(), recorder: nil, tracer: resourceTracer(),
+		host: host, runs: newRuns(emit), deletions: deleteFlights{mu: sync.Mutex{}, entries: nil},
+		registry: NewRegistry(), recorder: nil, tracer: resourceTracer(),
 		broker: nil, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
 		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{},
 	}
@@ -232,25 +233,7 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 	}
 	prepared, hasPrepared := action.source.Provider.(preparedActioner)
 	usePrepared := hasPrepared && action.PreparedActions
-	var admissionErr error
-	if proof == nil {
-		admissionErr = h.validateActionDispatch(ctx, pluginID, action, usePrepared)
-	} else {
-		// Cancellation can revoke admission, but must not discard observation
-		// of an invocation that already reached the native dispatch gate.
-		gateCtx, cancel := context.WithCancel(ctx)
-		stop := watchCancellation(action.Context, cancel)
-		admissionErr = h.validateActionDispatch(gateCtx, pluginID, action, false)
-		stop()
-		cancel()
-	}
-	if admissionErr == nil {
-		admissionErr = action.consent.commit()
-	}
-	if admissionErr == nil && proof != nil {
-		admissionErr = proof.consume(ctx, action.Request)
-	}
-	if admissionErr != nil {
+	if admissionErr := h.commitUnaryDispatch(ctx, pluginID, action, usePrepared, proof); admissionErr != nil {
 		if observation != nil {
 			observation.reject(admissionErr, action.consent)
 		}
@@ -284,14 +267,29 @@ func (h *Hub) executePreparedAction(ctx context.Context, pluginID string, action
 		return resourcev2.Value{}, true, replyErr
 	}
 	if observation != nil {
-		if proof != nil {
-			// A batch observes only the validated outcome, not the result data.
-			observation.complete(ctx, nil)
-		} else {
-			observation.complete(ctx, &value)
-		}
+		// A batch observes only the validated outcome, not the result data.
+		observation.complete(ctx, &value, proof == nil)
 	}
 	return value, true, nil
+}
+
+func (h *Hub) commitUnaryDispatch(ctx context.Context, pluginID string, action preparedAction, usePrepared bool, proof *bulkChildProof) error {
+	admissionCtx := ctx
+	if proof != nil {
+		// Batch preparation already refreshed the native evidence under a
+		// cancellable wait. Retain the caller fence until the dispatch commits.
+		admissionCtx = action.Context
+	}
+	if err := h.validateActionDispatch(admissionCtx, pluginID, action, usePrepared || proof != nil); err != nil {
+		return err
+	}
+	if err := action.consent.commit(); err != nil {
+		return err
+	}
+	if proof != nil {
+		return proof.consume(ctx, admissionCtx, action.Request)
+	}
+	return nil
 }
 
 func (a preparedAction) callUnary(ctx context.Context, prepared preparedActioner, usePrepared bool) (resourcev2.Value, error) {
@@ -330,9 +328,9 @@ func (o *unaryObservation) reject(err error, consent *pendingConsent) {
 	}
 }
 
-func (o *unaryObservation) complete(ctx context.Context, value *resourcev2.Value) {
+func (o *unaryObservation) complete(ctx context.Context, value *resourcev2.Value, includeResult bool) {
 	complete := ActionEventDTO{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
-	if o.observer == nil {
+	if o.observer == nil || !includeResult {
 		o.publish(ctx, complete, false, nil)
 		return
 	}

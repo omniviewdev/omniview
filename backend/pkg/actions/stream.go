@@ -114,13 +114,7 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 		}
 	}()
 
-	var proof *bulkChildProof
-	if batch == nil {
-		recording, err = h.admitExecution(reservationCtx, pluginID, &action, presentation, parentID, reservation)
-	} else {
-		recording, proof = batch.recording, batch.proof
-		err = h.runs.beginRecord(reservation)
-	}
+	recording, proof, err := h.admitStreamExecution(reservationCtx, pluginID, &action, presentation, parentID, reservation, batch)
 	if err != nil {
 		return "", recording, err
 	}
@@ -160,6 +154,14 @@ func (h *Hub) openStream(ctx context.Context, pluginID string, action preparedAc
 		h.runActionStream(observationCtx, handle, inbox.events, inbox.result, inbox.completed, inbox.resultErr, validators, fence)
 	}()
 	return handle.id, recording, nil
+}
+
+func (h *Hub) admitStreamExecution(ctx context.Context, pluginID string, action *preparedAction, presentation *sdkactivity.Presentation, parentID string, reservation *actionReservation, batch *bulkStreamAdmission) (Recording, *bulkChildProof, error) {
+	if batch != nil {
+		return batch.recording, batch.proof, h.runs.beginRecord(reservation)
+	}
+	recording, err := h.admitExecution(ctx, pluginID, action, presentation, parentID, reservation)
+	return recording, nil, err
 }
 
 func configureStreamReservation(ctx context.Context, reservation *actionReservation, action preparedAction, cancelCause context.CancelCauseFunc, recording Recording, observer func(ActionSnapshot), private bool) {
@@ -272,7 +274,7 @@ func (s *streamEstablishment) beginDispatch(ctx, producerCtx context.Context, ac
 		err = action.consent.commit()
 	}
 	if err == nil && proof != nil {
-		err = proof.consume(producerCtx, action.Request)
+		err = proof.consume(producerCtx, ctx, action.Request)
 	}
 	s.dispatched = err == nil
 	return err
@@ -346,7 +348,7 @@ func (h *Hub) startStreamProducer(ctx, producerCtx context.Context, opening *str
 }
 
 func (h *Hub) produceStream(ctx, producerCtx context.Context, opening *streamEstablishment, pluginID string, action preparedAction, dispatch streamDispatch, events chan<- actionStreamEvent, proof *bulkChildProof) error {
-	if err := h.validateActionDispatch(producerCtx, pluginID, action, dispatch.prepared != nil && proof == nil); err != nil {
+	if err := h.validateActionDispatch(producerCtx, pluginID, action, dispatch.prepared != nil || proof != nil); err != nil {
 		return err
 	}
 	if err := opening.beginDispatch(ctx, producerCtx, action, proof); err != nil {
