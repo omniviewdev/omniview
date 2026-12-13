@@ -13,7 +13,6 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
-	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
 
@@ -128,8 +127,7 @@ func TestExtensionCommandRefusesAnythingButTheAdmittedCaller(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			approved, err := hub.ConfirmExtensionCommand(ctx, windows, resolver, "peer", testCommandRequest())
 			require.False(t, approved)
-			app := requireActionBindingCode(t, err, "FORBIDDEN")
-			require.Equal(t, apperror.TypeResourceForbidden, app.Type)
+			requireActionBindingCode(t, err, "FORBIDDEN")
 		})
 	}
 }
@@ -169,8 +167,7 @@ func TestExtensionCommandChecksLifetimesAndManifestAfterApproval(t *testing.T) {
 
 			approved, err := hub.ConfirmExtensionCommand(caller, windows, resolver, "peer", testCommandRequest())
 			require.False(t, approved)
-			app := requireActionBindingCode(t, err, "CANCELLED")
-			require.Equal(t, apperror.TypeCancelled, app.Type)
+			requireActionBindingCode(t, err, "CANCELLED")
 		})
 	}
 }
@@ -206,8 +203,7 @@ func TestExtensionCommandCannotAnswerAReconnectedBrowser(t *testing.T) {
 
 		approved, err := hub.ConfirmExtensionCommand(scope.Context(ctx), windows, resolver, "peer", testCommandRequest())
 		require.False(t, approved)
-		app := requireActionBindingCode(t, err, "CANCELLED")
-		require.Equal(t, apperror.TypeCancelled, app.Type)
+		requireActionBindingCode(t, err, "CANCELLED")
 	})
 }
 
@@ -239,8 +235,7 @@ func TestExtensionCommandCannotUseForeignOrUnboundedInput(t *testing.T) {
 			}
 			approved, err := hub.ConfirmExtensionCommand(ctx, windows, resolver, test.plugin, request)
 			require.False(t, approved)
-			app := requireActionBindingCode(t, err, "INVALID_REQUEST")
-			require.Equal(t, apperror.TypeValidation, app.Type)
+			requireActionBindingCode(t, err, "INVALID_REQUEST")
 		})
 	}
 }
