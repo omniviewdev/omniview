@@ -475,6 +475,52 @@ describe('row focus', () => {
     expect(onRowFocus.mock.calls).toEqual([[rows[0], 'k0'], [rows[1], 'k1']]);
   });
 
+  it.each(['unchanged', 'replaced', 'removed'] as const)('restores region focus from a dialog with the pressed row %s', (update) => {
+    vi.useFakeTimers();
+    try {
+      const rows = items(3);
+      const onRowFocus = vi.fn();
+      const draw = (shown: readonly Item[], dialog: boolean) => (
+        <>
+          <button type="button">Before the table</button>
+          <DataTable label="Items" rows={shown} getRowKey={getRowKey} columns={columns} onRowFocus={onRowFocus} />
+          {dialog ? <dialog open><button type="button">Inside the dialog</button></dialog> : null}
+        </>
+      );
+      const { rerender } = render(draw(rows, false));
+      const region = screen.getByRole('region', { name: 'Items' });
+      fireEvent.mouseDown(screen.getByText('item-0'));
+      act(() => {
+        region.focus();
+        vi.advanceTimersByTime(1);
+      });
+      rerender(draw(rows, true));
+      act(() => {
+        screen.getByRole('button', { name: 'Inside the dialog' }).focus();
+      });
+      const shown = update === 'replaced' ? rows.map((row) => row.key === 'k0' ? { ...row, name: 'New item-0' } : row)
+        : update === 'removed' ? rows.slice(1) : rows;
+      rerender(draw(shown, false));
+      act(() => {
+        region.focus();
+      });
+
+      expect(onRowFocus.mock.calls).toEqual(update === 'unchanged'
+        ? [[rows[0], 'k0']]
+        : [[rows[0], 'k0'], [undefined, undefined]]);
+
+      if (update === 'unchanged') {
+        act(() => {
+          screen.getByRole('button', { name: 'Before the table' }).focus();
+          region.focus();
+        });
+        expect(onRowFocus).toHaveBeenLastCalledWith(undefined, undefined);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not keep the pressed row when it unmounts before the region takes focus', () => {
     const rows = items(3);
     const onRowFocus = vi.fn();

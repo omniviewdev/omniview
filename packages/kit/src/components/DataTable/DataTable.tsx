@@ -22,6 +22,12 @@ const TWO_LINES = 40;
 const INTERACTIVE =
   'button, a[href], input, select, textarea, label, summary, [role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="menuitem"], [role="textbox"], [role="combobox"], [contenteditable]:not([contenteditable="false"]), [tabindex]';
 
+const OPEN_DIALOG = 'dialog[open], [role="dialog"][aria-modal="true"]';
+
+/** Native modal focus can pass through the viewport when the invoker becomes inert or the dialog is detached. */
+function viewportFocus(doc: Document, target: EventTarget | null | undefined): boolean {
+  return target === null || target === doc || target === doc.body || target === doc.documentElement;
+}
 
 function nextDirection(sort: DataTableSort | undefined, column: string): DataTableDirection {
   // The first press sorts ascending, a press on the active column turns it round and back: there is no third state (the mock's rule).
@@ -82,9 +88,11 @@ export function DataTable<TRow>({
   const probeRef = useRef<HTMLSpanElement>(null);
   const [scrolled, setScrolled] = useState(false);
   const scrolledRef = useRef(false);
-  // False outside a press, null until a press reports a row, then that row's mounted element.
-  const pressedRef = useRef<Element | null | false>(false);
+  const pressedRef = useRef(false);
+  // A cell press can leave the region itself focused. Keep the exact row for that fallback and a dialog's focus return.
+  const pressedElementRef = useRef<Element | null>(null);
   const pressedRowRef = useRef<SortedRow<TRow> | undefined>(undefined);
+  const restoringRegion = useRef(false);
 
   const sorted = useRowModel({ rows, getRowKey, columns, sort, rowsAreImmutable });
   const rowHeight = useMeasure(probeRef, heightOf, lines === 2 ? TWO_LINES : ONE_LINE);
@@ -120,40 +128,57 @@ export function DataTable<TRow>({
   const coverStart = lastPinned < 0 ? 0 : (plan.offsets[lastPinned] ?? 0) + (plan.widths[lastPinned] ?? 0);
   const coverEnd = plan.end < 0 ? 0 : (plan.widths[plan.end] ?? 0);
 
-  const reportRowFocus = (region: HTMLDivElement, target: EventTarget) => {
+  const reportRowFocus = (region: HTMLDivElement, target: EventTarget, from?: EventTarget | null) => {
     if (onRowFocus === undefined || !(target instanceof Element) || !region.contains(target)) {
       return;
     }
 
-    // A plain cell press can focus the region. Keep the last report from this press only if that exact row is still mounted.
+    // Mousedown is a new interaction. A dialog can already be closed or removed when it sends focus back.
+    const fromPress = from === undefined;
+    const restoring = restoringRegion.current && (viewportFocus(region.ownerDocument, from) ||
+      (from instanceof Element && from.closest('dialog, [role="dialog"][aria-modal="true"]') !== null));
+    restoringRegion.current = false;
     const pressed = pressedRef.current;
     const fallback = target === region;
-    const element = fallback && pressed !== false ? pressed : target.closest('tr[data-ov-index]');
-    // React events can bubble from portals. Only a row of this table supplies evidence, never a nested table's index.
+    const keep = fallback && !fromPress && (pressed || restoring);
+    const element = keep ? pressedElementRef.current : target.closest('tr[data-ov-index]');
+    // Only a row of this table supplies evidence, never a nested table's index or an unmounted row.
     const row = element?.parentElement?.parentElement?.parentElement === region
       ? sorted[Number(element.getAttribute('data-ov-index'))]
       : undefined;
     const previous = pressedRowRef.current;
-    if (element === pressed && row !== undefined && row.id === previous?.id && Object.is(row.original, previous.original)) {
+    if (!fromPress && (pressed || keep) && element === pressedElementRef.current &&
+        row !== undefined && row.id === previous?.id && Object.is(row.original, previous.original)) {
       return;
     }
 
     const focused = fallback ? undefined : row;
-    if (pressed !== false) {
-      pressedRef.current = focused === undefined ? null : element;
-      pressedRowRef.current = focused;
+    pressedElementRef.current = pressed && focused !== undefined ? element : null;
+    pressedRowRef.current = pressed ? focused : undefined;
+    onRowFocus(focused?.original, focused?.id);
+  };
+
+  const onRegionBlur = (event: FocusEvent<HTMLDivElement>) => {
+    const { currentTarget: region, target, relatedTarget: next } = event;
+    if (target !== region || pressedElementRef.current === null || (next instanceof Node && region.contains(next))) {
+      return;
     }
 
-    onRowFocus(focused?.original, focused?.id);
+    // showModal may blur the now-inert table before focus reaches a control in the dialog.
+    restoringRegion.current = viewportFocus(region.ownerDocument, next)
+      ? region.ownerDocument.querySelector(OPEN_DIALOG) !== null
+      : next instanceof Element && next.closest(OPEN_DIALOG) !== null;
+    if (!restoringRegion.current) {
+      pressedElementRef.current = null;
+      pressedRowRef.current = undefined;
+    }
   };
 
   // A press gives its control the focus in the same task as its mousedown, so the flag lasts that long: a table that moves under the pointer loses the click, and `:focus-visible` does not tell a press from a key on a text field.
   const onPress = (event: MouseEvent<HTMLDivElement>) => {
-    pressedRef.current = null;
-    pressedRowRef.current = undefined;
+    pressedRef.current = true;
     setTimeout(() => {
       pressedRef.current = false;
-      pressedRowRef.current = undefined;
     });
     reportRowFocus(event.currentTarget, event.target);
   };
@@ -162,7 +187,7 @@ export function DataTable<TRow>({
   // The region itself has no place to be moved to, the controls of a pinned cell are the pins, and a press is left alone: none of them is scrolled. WebKit scrolls to a whole pixel, so the shift that clears the end pin is rounded up, or a fraction of the control stays under it.
   const onFocus = (event: FocusEvent<HTMLDivElement>) => {
     const { currentTarget: region, target } = event;
-    if (pressedRef.current !== false || coverStart + coverEnd === 0 || target === region || !(target instanceof Element) || target.closest('[data-ov-pin]') !== null) {
+    if (pressedRef.current || coverStart + coverEnd === 0 || target === region || !(target instanceof Element) || target.closest('[data-ov-pin]') !== null) {
       return;
     }
 
@@ -219,8 +244,9 @@ export function DataTable<TRow>({
         }
       }}
       onFocusCapture={onRowFocus === undefined ? undefined : (event) => {
-        reportRowFocus(event.currentTarget, event.target);
+        reportRowFocus(event.currentTarget, event.target, event.relatedTarget);
       }}
+      onBlurCapture={onRowFocus === undefined ? undefined : onRegionBlur}
       onFocus={onFocus}
       onMouseDownCapture={onPress}
     >

@@ -101,7 +101,8 @@ export type DataTableProps<TRow> = {
   readonly onRowActivate?: ((row: TRow, event: MouseEvent<HTMLElement>) => void) | undefined;
   /**
    * Reports the row and its existing key when a control takes focus or a mouse press lands in the row.
-   * A focus or press elsewhere in the table reports `undefined` for both. Leaving the table does not report.
+   * A focus or press elsewhere in the table reports `undefined` for both, except when a dialog restores focus to the region
+   * that held a pressed row which is still mounted and unchanged. Leaving the table does not report.
    * This does not activate or select the row and adds no Tab stops.
    */
   readonly onRowFocus?: ((row: TRow | undefined, key: string | undefined) => void) | undefined;
