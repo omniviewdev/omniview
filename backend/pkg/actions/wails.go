@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
@@ -123,11 +124,6 @@ func (s *Service) List(ctx context.Context, pluginID string, route CatalogRoute,
 	return encodeActionDescriptors(catalog)
 }
 
-type pinnedActionDescriptor struct {
-	Descriptor *sdkaction.Descriptor `json:"descriptor"`
-	Digest     string                `json:"digest"`
-}
-
 // ListPinned carries admitted descriptors and the native digest of each as JSON
 // text, so retry selectors can compare pins without rounding schema numbers.
 func (s *Service) ListPinned(ctx context.Context, pluginID string, route CatalogRoute, typ string) (string, error) {
@@ -135,15 +131,60 @@ func (s *Service) ListPinned(ctx context.Context, pluginID string, route Catalog
 	if err != nil {
 		return "", err
 	}
-	pinned := make([]pinnedActionDescriptor, len(catalog))
-	for i := range catalog {
-		digest, digestErr := sdkaction.DescriptorDigest(catalog[i])
-		if digestErr != nil {
-			return "", apperror.ForResource(digestErr, uuid.NewString())
-		}
-		pinned[i] = pinnedActionDescriptor{Descriptor: &catalog[i], Digest: digest}
+	return encodePinnedActionCatalog(catalog)
+}
+
+func encodePinnedActionCatalog(catalog []sdkaction.Descriptor) (string, error) {
+	if len(catalog) == 0 {
+		return "[]", nil
 	}
-	return encodeActionDescriptors(pinned)
+
+	// Build the same compact descriptor array as List, saving element
+	// boundaries so projection can reuse its bytes after SDK validation.
+	var raw bytes.Buffer
+	encoder := json.NewEncoder(&raw)
+	ends := make([]int, len(catalog))
+	raw.WriteByte('[')
+	for i := range catalog {
+		if i != 0 {
+			raw.WriteByte(',')
+		}
+		if err := encoder.Encode(&catalog[i]); err != nil {
+			return "", apperror.ForResource(err, "")
+		}
+		raw.Truncate(raw.Len() - 1) // Encode appends a newline.
+		ends[i] = raw.Len()
+	}
+	raw.WriteByte(']')
+	if err := resourcev2.ValidateJSON(raw.Bytes()); err != nil {
+		return "", apperror.ForResource(err, "")
+	}
+
+	// Host-generated metadata adds only this fixed overhead per descriptor;
+	// descriptor count is already bounded by the SDK node limit.
+	const prefix, digestKey, suffix = `{"descriptor":`, `,"digest":"`, `"}`
+	const digestHexBytes = 64
+	var projected strings.Builder
+	projected.Grow(raw.Len() + len(ends)*(len(prefix)+len(digestKey)+digestHexBytes+len(suffix)))
+	projected.WriteByte('[')
+	start := 1
+	for i, end := range ends {
+		digest, err := sdkaction.DescriptorDigest(catalog[i])
+		if err != nil {
+			return "", apperror.ForResource(err, uuid.NewString())
+		}
+		if i != 0 {
+			projected.WriteByte(',')
+		}
+		projected.WriteString(prefix)
+		projected.Write(raw.Bytes()[start:end])
+		projected.WriteString(digestKey)
+		projected.WriteString(digest)
+		projected.WriteString(suffix)
+		start = end + 1
+	}
+	projected.WriteByte(']')
+	return projected.String(), nil
 }
 
 // Get carries one admitted descriptor as JSON text, using the same catalog as List.

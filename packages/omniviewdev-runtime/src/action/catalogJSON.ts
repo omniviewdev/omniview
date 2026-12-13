@@ -2,6 +2,10 @@ import type { ActionDescriptor } from './types';
 
 const number = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE]([+-]?\d+))?$/;
 const schemaNumberMember = /("(?:[^"\\]|\\[\s\S])*")([\t\n\r ]*:[\t\n\r ]*(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=[\t\n\r ,}]))?/g;
+const actionCatalogLimit = 32 << 20;
+// The native pin adds at most 91 bytes per descriptor to the admitted array.
+// Even the SDK's 262,144 node budget allows at most 52,428 descriptors.
+const pinnedCatalogLimit = 37 << 20;
 
 export function actionNumberToken(value: unknown, count: boolean): string {
   if (typeof value === 'string' && value.length <= 4096) {
@@ -14,8 +18,8 @@ export function actionNumberToken(value: unknown, count: boolean): string {
 }
 
 // The host returns admitted descriptors as text, before Wails can round their schema bounds.
-function decodeActionJSON<T>(encoded: string): T {
-  if (encoded.length > 32 << 20) throw new RangeError('Action catalog JSON byte limit');
+function decodeActionJSON<T>(encoded: string, limit = actionCatalogLimit): T {
+  if (encoded.length > limit) throw new RangeError('Action catalog JSON byte limit');
   // In the descriptor vocabulary, only schema assertions use these keys with a scalar number.
   // Match whole JSON strings so escaped quotes in names and descriptions cannot hide a member.
   const projected = encoded.replace(schemaNumberMember, (member: string, key: string, _: string, token?: string) => {
@@ -32,7 +36,7 @@ export function decodeActionCatalog(encoded: string): ActionDescriptor[] | null 
 }
 
 export function decodePinnedActionCatalog(encoded: string): { descriptor: ActionDescriptor; digest: string }[] {
-  return decodeActionJSON(encoded);
+  return decodeActionJSON(encoded, pinnedCatalogLimit);
 }
 
 export function decodeActionDescriptor(encoded: string): ActionDescriptor {
