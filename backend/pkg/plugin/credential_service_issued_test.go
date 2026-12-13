@@ -136,7 +136,7 @@ func issuedRequest(candidate string) CreateIssuedCredentialRequest {
 // issue makes a credential through the service for the consumer, and requires that it is made.
 func (f *issuedService) issue(candidate string) CredentialInfo {
 	f.t.Helper()
-	info, err := f.service.CreateIssuedCredential(f.t.Context(), bindingPluginA, issuedRequest(candidate))
+	info, err := f.service.CreateIssuedCredential(f.t.Context(), issuedRequest(candidate))
 	require.NoError(f.t, err)
 	return info
 }
@@ -144,7 +144,7 @@ func (f *issuedService) issue(candidate string) CredentialInfo {
 // leaseState is where the lease of the credential stands, as the list tells it.
 func (f *issuedService) leaseState(id credentialhost.CredentialID) IssuedLease {
 	f.t.Helper()
-	listed, err := f.service.ListCredentials(f.t.Context(), bindingPluginA)
+	listed, err := f.service.ListCredentials(f.t.Context())
 	require.NoError(f.t, err)
 	for _, info := range listed {
 		if info.ID == id {
@@ -338,14 +338,14 @@ func TestAnIssuedCredentialIsMadeListedBesideTheOnesThatWereEnteredBoundAndDelet
 	f.pm.StoredCredentials().now, f.pm.IssuedCredentials().now = next, next
 	enteredFirst := f.createToken(bindingPluginA, "entered-one")
 
-	made, err := f.service.CreateIssuedCredential(ctx, bindingPluginA, CreateIssuedCredentialRequest{
+	made, err := f.service.CreateIssuedCredential(ctx, CreateIssuedCredentialRequest{
 		IssuerPlugin: issuerOne, Issuer: "k8s", Label: "the issued one", Parameters: IssuedParameters{Candidate: "ttl60s", MaxLeaseSeconds: 5400},
 	})
 	require.NoError(t, err)
 	enteredLast := f.createToken(bindingPluginA, "entered-two")
 
 	require.Equal(t, CredentialInfo{
-		ID: made.ID, Plugin: bindingPluginA, Type: credential.TypeBearer, Label: "the issued one", Created: base.Add(2 * time.Second), Updated: made.Updated,
+		ID: made.ID, Type: credential.TypeBearer, Label: "the issued one", Created: base.Add(2 * time.Second), Updated: made.Updated,
 		Revision: 0, Status: CredentialReady, Kind: CredentialKindIssued,
 		Issued: &CredentialIssuance{
 			IssuerPlugin: issuerOne, Issuer: "k8s", Parameters: IssuedParameters{Candidate: "ttl60s", MaxLeaseSeconds: 5400}, IssuerParameters: map[string]string{},
@@ -355,10 +355,10 @@ func TestAnIssuedCredentialIsMadeListedBesideTheOnesThatWereEnteredBoundAndDelet
 	}, made, "the type is the issuer's, and nothing has asked for a lease")
 	require.True(t, strings.HasPrefix(string(made.ID), issuedIDPrefix))
 	require.Contains(t, f.events.told(EventCredentialChanged),
-		any(CredentialChangedPayload{PluginID: bindingPluginA, CredentialID: made.ID, Change: CredentialChangeCreated}),
+		any(CredentialChangedPayload{CredentialID: made.ID, Change: CredentialChangeCreated}),
 		"the windows are told that a credential was made")
 
-	listed, err := f.service.ListCredentials(ctx, bindingPluginA)
+	listed, err := f.service.ListCredentials(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []credentialhost.CredentialID{enteredFirst, made.ID, enteredLast}, idsOf(listed), "oldest first, the kinds together")
 	require.Equal(t, []CredentialKind{CredentialKindStored, CredentialKindIssued, CredentialKindStored}, kindsOf(listed))
@@ -370,16 +370,16 @@ func TestAnIssuedCredentialIsMadeListedBesideTheOnesThatWereEnteredBoundAndDelet
 		Plugin: bindingPluginA, Connection: bindingConnection("one"), Slot: api, Credential: made.ID, Exists: true, Status: CredentialReady, Damaged: false,
 	}}, views, "an issued credential is bound as one that was entered is, and its binding is not dangling")
 
-	require.NoError(t, f.service.DeleteCredential(ctx, bindingPluginA, string(made.ID)))
+	require.NoError(t, f.service.DeleteCredential(ctx, string(made.ID)))
 
-	listed, err = f.service.ListCredentials(ctx, bindingPluginA)
+	listed, err = f.service.ListCredentials(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []credentialhost.CredentialID{enteredFirst, enteredLast}, idsOf(listed), "an issued credential is deleted as the others are")
 	views, err = f.service.ListCredentialBindings(ctx, bindingPluginA, "")
 	require.NoError(t, err)
 	require.False(t, views[0].Exists, "and a binding of it is dangling then")
 	require.Contains(t, f.events.told(EventCredentialChanged),
-		any(CredentialChangedPayload{PluginID: bindingPluginA, CredentialID: made.ID, Change: CredentialChangeDeleted}),
+		any(CredentialChangedPayload{CredentialID: made.ID, Change: CredentialChangeDeleted}),
 		"the windows are told that a credential was deleted, as they are told of one that was made: for each plugin that runs")
 }
 
@@ -398,72 +398,68 @@ func TestACreateOfAnIssuedCredentialIsRefusedWithATypedErrorBeforeAnythingIsWrit
 		return changed
 	}
 	for name, tc := range map[string]struct {
-		plugin  string
 		request CreateIssuedCredentialRequest
 		code    string
 		kind    string
 	}{
 		"a candidate that the issuer does not offer": {
-			bindingPluginA, change(func(r *CreateIssuedCredentialRequest) { r.Parameters.Candidate = "nothing" }),
+			change(func(r *CreateIssuedCredentialRequest) { r.Parameters.Candidate = "nothing" }),
 			"CREDENTIAL_CANDIDATE_INVALID", apperror.TypeValidation,
 		},
 		"a candidate that is not text": {
-			bindingPluginA, change(func(r *CreateIssuedCredentialRequest) { r.Parameters.Candidate = "" }),
+			change(func(r *CreateIssuedCredentialRequest) { r.Parameters.Candidate = "" }),
 			"CREDENTIAL_ISSUED_ARGUMENT_INVALID", apperror.TypeValidation,
 		},
 		"an issuer that the plugin does not have": {
-			bindingPluginA, change(func(r *CreateIssuedCredentialRequest) { r.Issuer = "nothing" }),
+			change(func(r *CreateIssuedCredentialRequest) { r.Issuer = "nothing" }),
 			"CREDENTIAL_ISSUER_INVALID", apperror.TypeValidation,
 		},
 		"an issuer that is not served": {
-			bindingPluginA, change(func(r *CreateIssuedCredentialRequest) { r.IssuerPlugin, r.Issuer = issuerTwo, "asking" }),
+			change(func(r *CreateIssuedCredentialRequest) { r.IssuerPlugin, r.Issuer = issuerTwo, "asking" }),
 			"CREDENTIAL_ISSUER_INVALID", apperror.TypeValidation,
 		},
 		"an issuer plugin that does not run": {
-			bindingPluginA, change(func(r *CreateIssuedCredentialRequest) { r.IssuerPlugin = "not-installed" }),
+			change(func(r *CreateIssuedCredentialRequest) { r.IssuerPlugin = "not-installed" }),
 			"CREDENTIAL_ISSUER_NOT_RUNNING", apperror.TypePluginNotLoaded,
 		},
 		"a label that is empty": {
-			bindingPluginA, change(func(r *CreateIssuedCredentialRequest) { r.Label = "" }),
+			change(func(r *CreateIssuedCredentialRequest) { r.Label = "" }),
 			"CREDENTIAL_LABEL_INVALID", apperror.TypeValidation,
 		},
 		"a label that is not printable": {
-			bindingPluginA, change(func(r *CreateIssuedCredentialRequest) { r.Label = "a\x00b" }),
+			change(func(r *CreateIssuedCredentialRequest) { r.Label = "a\x00b" }),
 			"CREDENTIAL_LABEL_INVALID", apperror.TypeValidation,
 		},
 		"a cap that is below the least that is served": {
-			bindingPluginA, change(func(r *CreateIssuedCredentialRequest) { r.Parameters.MaxLeaseSeconds = 1 }),
+			change(func(r *CreateIssuedCredentialRequest) { r.Parameters.MaxLeaseSeconds = 1 }),
 			"CREDENTIAL_LEASE_CAP_INVALID", apperror.TypeValidation,
 		},
 		"a cap that is beyond the most that is served": {
-			bindingPluginA, change(func(r *CreateIssuedCredentialRequest) { r.Parameters.MaxLeaseSeconds = 86401 }),
+			change(func(r *CreateIssuedCredentialRequest) { r.Parameters.MaxLeaseSeconds = 86401 }),
 			"CREDENTIAL_LEASE_CAP_INVALID", apperror.TypeValidation,
 		},
 		"a cap that is negative": {
-			bindingPluginA, change(func(r *CreateIssuedCredentialRequest) { r.Parameters.MaxLeaseSeconds = -1 }),
+			change(func(r *CreateIssuedCredentialRequest) { r.Parameters.MaxLeaseSeconds = -1 }),
 			"CREDENTIAL_LEASE_CAP_INVALID", apperror.TypeValidation,
 		},
 		"a cap that would overflow a duration": {
-			bindingPluginA, change(func(r *CreateIssuedCredentialRequest) { r.Parameters.MaxLeaseSeconds = 1 << 62 }),
+			change(func(r *CreateIssuedCredentialRequest) { r.Parameters.MaxLeaseSeconds = 1 << 62 }),
 			"CREDENTIAL_LEASE_CAP_INVALID", apperror.TypeValidation,
 		},
 		"a type that no slot of the plugin takes": {
-			bindingPluginA, change(func(r *CreateIssuedCredentialRequest) {
+			change(func(r *CreateIssuedCredentialRequest) {
 				r.IssuerPlugin, r.Issuer, r.Parameters.Candidate = issuerTwo, "ssh", "key"
 			}),
 			"CREDENTIAL_TYPE_INVALID", apperror.TypeValidation,
 		},
-		"a consumer that does not run": {
-			"not-installed", good, "CREDENTIAL_PLUGIN_NOT_BOUND", apperror.TypePluginNotLoaded,
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			info, err := f.service.CreateIssuedCredential(t.Context(), tc.plugin, tc.request)
+			info, err := f.service.CreateIssuedCredential(t.Context(), tc.request)
 
 			requireRefusal(t, err, tc.code, tc.kind)
 			require.Empty(t, asAppError(t, err).Instance, "no field of the user is named by a refusal that does not name one")
 			require.Equal(t, CredentialInfo{}, info)
-			listed, listErr := f.service.ListCredentials(t.Context(), bindingPluginA)
+			listed, listErr := f.service.ListCredentials(t.Context())
 			require.NoError(t, listErr)
 			require.Empty(t, listed, "nothing was written")
 			require.Empty(t, f.events.names(), "and nobody was told")
@@ -545,7 +541,7 @@ func TestAnIssuedCredentialWhoseIssuerFailsIsToldWithHowTheLastAttemptFailedAndN
 			lease := f.leaseState(id)
 			require.Equal(t, IssuedLeaseIssuing, lease.State, "there is no lease, and the host tries again after a wait")
 			require.Equal(t, tc.want, lease.Failure)
-			listed, err := f.service.ListCredentials(t.Context(), bindingPluginA)
+			listed, err := f.service.ListCredentials(t.Context())
 			require.NoError(t, err)
 			encoded, err := json.Marshal(listed)
 			require.NoError(t, err)
@@ -562,7 +558,7 @@ func TestAnIssuedCredentialThatNeedsAPersonIsToldAsNeedingAttentionAndAResetMake
 	require.ErrorIs(t, f.takeLease(id), credentialhost.ErrSignInRequired)
 	require.Len(t, f.client.asked(), 1)
 
-	listed, err := f.service.ListCredentials(t.Context(), bindingPluginA)
+	listed, err := f.service.ListCredentials(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, CredentialNeedsAttention, listed[0].Status, "the credential needs attention, as a stored one that the target rejected does")
 	require.Equal(t, IssuedLeaseNeedsAttention, listed[0].Issued.Lease.State)
@@ -574,7 +570,7 @@ func TestAnIssuedCredentialThatNeedsAPersonIsToldAsNeedingAttentionAndAResetMake
 	f.issuing()
 	before := len(f.events.told(EventCredentialLeaseChanged))
 
-	reset, err := f.service.ResetIssuedCredential(t.Context(), bindingPluginA, string(id))
+	reset, err := f.service.ResetIssuedCredential(t.Context(), string(id))
 
 	require.NoError(t, err)
 	require.Equal(t, IssuedCredentialReset{Reset: true}, reset)
@@ -582,11 +578,11 @@ func TestAnIssuedCredentialThatNeedsAPersonIsToldAsNeedingAttentionAndAResetMake
 	require.Eventually(t, func() bool { return f.leaseState(id).State == IssuedLeaseActive }, issuedBackstop, time.Millisecond,
 		"the host asked the issuer again, and the lease landed")
 	require.Len(t, f.client.asked(), 2, "one more issue, which the reset caused")
-	listed, err = f.service.ListCredentials(t.Context(), bindingPluginA)
+	listed, err = f.service.ListCredentials(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, CredentialReady, listed[0].Status)
 
-	reset, err = f.service.ResetIssuedCredential(t.Context(), bindingPluginA, string(id))
+	reset, err = f.service.ResetIssuedCredential(t.Context(), string(id))
 	require.NoError(t, err)
 	require.Equal(t, IssuedCredentialReset{Reset: false}, reset, "a credential that the host had not stopped asking for is left as it is")
 	require.Len(t, f.client.asked(), 2)
@@ -597,7 +593,7 @@ func TestAResetIsRefusedForWhatIsNotAnIssuedCredentialOfThePluginAndChangesNothi
 	issued := f.issue("ttl60s").ID
 	entered := f.createToken(bindingPluginA, "entered-secret")
 	deleted := f.issue("ttl60s").ID
-	require.NoError(t, f.service.DeleteCredential(t.Context(), bindingPluginA, string(deleted)))
+	require.NoError(t, f.service.DeleteCredential(t.Context(), string(deleted)))
 	before := len(f.events.names())
 
 	for name, tc := range map[string]struct {
@@ -611,7 +607,7 @@ func TestAResetIsRefusedForWhatIsNotAnIssuedCredentialOfThePluginAndChangesNothi
 		"an id that is not an id":        {bindingPluginA, "../../x", "CREDENTIAL_ARGUMENT_INVALID"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			reset, err := f.service.ResetIssuedCredential(t.Context(), tc.plugin, tc.id)
+			reset, err := f.service.ResetIssuedCredential(t.Context(), tc.id)
 
 			var app *apperror.AppError
 			require.ErrorAs(t, err, &app)
@@ -623,7 +619,7 @@ func TestAResetIsRefusedForWhatIsNotAnIssuedCredentialOfThePluginAndChangesNothi
 	require.Len(t, f.events.names(), before, "and nobody was told of anything")
 
 	// A recipe is the host's, and a plugin that holds no lease of it has nothing to reset: that is no refusal, and it changes nothing.
-	reset, err := f.service.ResetIssuedCredential(t.Context(), issuerOne, string(issued))
+	reset, err := f.service.ResetIssuedCredential(t.Context(), string(issued))
 	require.NoError(t, err)
 	require.Equal(t, IssuedCredentialReset{Reset: false}, reset)
 	require.Len(t, f.events.names(), before, "and nobody was told")
@@ -633,15 +629,15 @@ func TestAnIssuedCredentialIsNotAStoredOneAndTheCallsThatChangeTheMaterialOrTheL
 	f := newIssuedService(t)
 	made := f.issue("ttl60s")
 	told := f.events.names()
-	before, err := f.service.ListCredentials(t.Context(), bindingPluginA)
+	before, err := f.service.ListCredentials(t.Context())
 	require.NoError(t, err)
 
-	_, err = f.service.ReplaceCredentialMaterial(t.Context(), bindingPluginA, string(made.ID), materialOf(t, map[string]string{"token": "x"}))
+	_, err = f.service.ReplaceCredentialMaterial(t.Context(), string(made.ID), materialOf(t, map[string]string{"token": "x"}))
 	requireRefusal(t, err, "CREDENTIAL_NOT_FOUND", apperror.TypeResourceNotFound)
-	_, err = f.service.RenameCredential(t.Context(), bindingPluginA, string(made.ID), "another name")
+	_, err = f.service.RenameCredential(t.Context(), string(made.ID), "another name")
 	requireRefusal(t, err, "CREDENTIAL_NOT_FOUND", apperror.TypeResourceNotFound)
 
-	after, err := f.service.ListCredentials(t.Context(), bindingPluginA)
+	after, err := f.service.ListCredentials(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, before, after, "the credential is as it was")
 	require.Equal(t, told, f.events.names(), "and nothing was told beyond its creation")
@@ -803,7 +799,7 @@ func TestARecipeThatTwoPluginsReadIsToldWithALeaseForEachAndTheOneThatNeedsAPers
 // leaseListed is the issuance of the credential, as the list tells it.
 func (f *issuedService) leaseListed(id credentialhost.CredentialID) CredentialIssuance {
 	f.t.Helper()
-	listed, err := f.service.ListCredentials(f.t.Context(), bindingPluginA)
+	listed, err := f.service.ListCredentials(f.t.Context())
 	require.NoError(f.t, err)
 	for _, info := range listed {
 		if info.ID == id {

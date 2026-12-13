@@ -124,15 +124,17 @@ describe('pluginsOf and statusOf', () => {
 
 describe('eventOf: the five events of the host', () => {
   it('reads a change of a credential, where a lease stands, a change of a binding, the new state of the store and a reset', () => {
-    expect(eventOf(EVENTS.changed, { pluginID: 'p', credentialID: 'c', change: 'deleted' })).toEqual({ kind: 'changed', plugin: 'p', credential: 'c', change: 'deleted' });
+    expect(eventOf(EVENTS.changed, { pluginID: 'p', credentialID: 'c', change: 'deleted' })).toEqual({ kind: 'changed', credential: 'c', change: 'deleted' });
     expect(eventOf(EVENTS.lease, { pluginID: 'p', credentialID: 'c' })).toEqual({ kind: 'lease', plugin: 'p', credential: 'c' });
     expect(eventOf(EVENTS.binding, { pluginID: 'p', connectionID: 'k', slot: 's', change: 'set' })).toEqual({ kind: 'binding', plugin: 'p', connection: 'k', slot: 's', change: 'set' });
     expect(eventOf(EVENTS.status, { usable: false, reason: 'damaged', recovery: 'user' })).toEqual({ kind: 'status', status: { usable: false, reason: 'damaged', recovery: 'user' } });
     expect(eventOf(EVENTS.reset, undefined)).toEqual({ kind: 'reset' });
   });
 
-  it('ignores a message that names no plugin and a name it does not know, and reads nothing but ids and words from a payload', () => {
+  it('ignores a message that names no credential (or, for the events of a plugin, no plugin) and a name it does not know, and reads nothing but ids and words from a payload', () => {
     expect(eventOf(EVENTS.changed, {})).toBeUndefined();
+    expect(eventOf(EVENTS.changed, { pluginID: 'p' })).toBeUndefined();
+    expect(eventOf(EVENTS.binding, { connectionID: 'k', slot: 's', change: 'set' })).toBeUndefined();
     expect(eventOf(EVENTS.lease, null)).toBeUndefined();
     expect(eventOf('credential/other', { pluginID: 'p' })).toBeUndefined();
     expect(JSON.stringify(eventOf(EVENTS.changed, { pluginID: 'p', credentialID: 'c', change: 'created', label: SENTINEL, handle: SENTINEL }))).not.toContain(SENTINEL);

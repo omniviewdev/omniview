@@ -30,15 +30,15 @@ export type Occurrence = CredentialEvent | { readonly kind: 'inventory' } | { re
 const added = (set: ReadonlySet<string>, id: string): ReadonlySet<string> => new Set([...set, id]);
 
 /**
- * What an event adds to what is wanted. A change of a credential, and where a lease stands, read that plugin's credentials; a credential that was deleted also reads its bindings (a binding that names it is dangling now); a change of a binding reads
- * that plugin's bindings. The new state of the store (`status`) is not read at all: the event carries it, and the store acts on it. A reset reads everything. An events connection that came back reads the status, which never prompts: what
+ * What an event adds to what is wanted. A change of a credential reads everything: a credential is the host's, the event names no plugin, and any plugin's list, and the bindings that name it, may be what it changed. Where a lease stands reads that plugin's credentials; a change of a binding reads that plugin's bindings.
+ * The new state of the store (`status`) is not read at all: the event carries it, and the store acts on it. A reset reads everything. An events connection that came back reads the status, which never prompts: what
  * was told while it was down is lost, and the lists are only marked as possibly out of date. A window shown again reads everything, as the page does when it is shown (the status first, which never prompts, and the lists only where the store can be read): what the host
  * said while the window was hidden may never have been heard. It is one read with whatever was already wanted: a burst of events and a visibility change are one plan.
  */
 export function wantsAfter(wants: Wants, event: Occurrence): Wants {
   switch (event.kind) {
     case 'changed':
-      return { ...wants, credentials: added(wants.credentials, event.plugin), bindings: event.change === 'deleted' ? added(wants.bindings, event.plugin) : wants.bindings };
+      return { ...wants, all: true };
     case 'lease':
       return { ...wants, credentials: added(wants.credentials, event.plugin) };
     case 'binding':

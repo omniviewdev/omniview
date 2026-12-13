@@ -1022,7 +1022,7 @@ describe('resetting the credential store', () => {
     await act(async () => {
       twin.emit({ kind: 'reset' });
       twin.emit({ kind: 'status', status: unusable('damaged', 'user') });
-      twin.emit({ kind: 'changed', plugin: 'atlas', credential: 'cr-ci-token', change: 'deleted' });
+      twin.emit({ kind: 'changed', credential: 'cr-ci-token', change: 'deleted' });
       twin.emitInventory();
       twin.emitReconnect();
       timers.fire(COALESCE_MS);

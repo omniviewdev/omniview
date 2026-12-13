@@ -85,7 +85,7 @@ func storedReasonWordsFor(keychain bool) map[StoredReason]credentialText {
 	fieldLimit := fmt.Sprintf("Omniview keeps at most %d KiB of one field. Shorten it.", maxMaterialFieldBytes/kibibyte)
 	return map[StoredReason]credentialText{
 		StoredReasonType: invalidWords("CREDENTIAL_TYPE_INVALID", "Credential type not accepted",
-			"This plugin does not accept that kind of credential. Choose one of the types that the plugin lists.", ""),
+			"No running plugin takes that kind of credential. Choose one of the types that Omniview lists.", ""),
 		StoredReasonLabel: invalidWords("CREDENTIAL_LABEL_INVALID", "Credential name not valid",
 			fmt.Sprintf("A credential's name must be 1 to %d bytes of printable text. Enter another name.", maxStoredLabelBytes), ""),
 		StoredReasonTooManyFields: invalidWords("CREDENTIAL_TOO_MANY_FIELDS", "Too many fields",

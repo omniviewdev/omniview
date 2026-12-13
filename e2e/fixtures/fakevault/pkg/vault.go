@@ -33,8 +33,9 @@ const (
 	namespaceParameter = "namespace"
 	// refusedRole is the one role that the typed issuer refuses, for good, as an issuer refuses a role that it does not have.
 	refusedRole = "forbidden"
-	// awsSlot is the one slot of the plugin, which takes the AWS type (slots).
-	awsSlot = "aws"
+	// awsSlot is the slot of the plugin that takes the AWS type, and loginSlot the one that takes its own login type (slots).
+	awsSlot   = "aws"
+	loginSlot = "login"
 	// tokenLife is how long a token lives when the host gives no shorter cap: short, so that a renewal can be watched in minutes. A
 	// recipe's cap, which the host keeps within 2 seconds and 24 hours, makes it shorter.
 	tokenLife = 2 * time.Minute
@@ -194,13 +195,21 @@ func (v *vault) typedIssuer() credential.Issuer {
 	}
 }
 
-// slots is the one slot of the plugin. The fixture has no connection to bind it to: it takes the AWS credential type so that a recipe of an
-// issuer of AWS credentials, which no plugin takes yet, can be made for it in a development workspace.
+// slots are the two slots of the plugin. The fixture has no connection to bind them to. The first takes the AWS credential type, so that a
+// recipe of an issuer of AWS credentials, which no plugin takes yet, can be made for it in a development workspace. The second takes the
+// plugin's own login type, because the host offers a person only the types that a plugin that runs takes: without a slot that takes it, the
+// type could not be entered, and the words that it carries could not be seen on the Credentials page.
 func slots() []credential.Slot {
-	return []credential.Slot{{
-		Name: awsSlot, Accepts: []string{credential.TypeAWSCredentials},
-		Title: "Cloud access", Description: "Takes AWS credentials, which no other plugin takes yet.",
-	}}
+	return []credential.Slot{
+		{
+			Name: awsSlot, Accepts: []string{credential.TypeAWSCredentials},
+			Title: "Cloud access", Description: "Takes AWS credentials, which no other plugin takes yet.",
+		},
+		{
+			Name: loginSlot, Accepts: []string{loginTypeID},
+			Title: "Vault login", Description: "Takes the login of the fake vault, so that one can be entered.",
+		},
+	}
 }
 
 // loginTypeID is the one type that the plugin declares: the login of a secrets vault, which a person may enter by hand.

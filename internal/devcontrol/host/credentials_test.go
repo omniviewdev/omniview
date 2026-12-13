@@ -198,17 +198,18 @@ func TestARefusalOfTheServiceReachesTheClientInTheServicesWords(t *testing.T) {
 		direct    func() error
 		exit      int
 	}{
-		{"credentials.list", devcontrol.CredentialPluginParams{PluginID: "p"}, func() error { _, e := service.ListCredentials(ctx, "p"); return e }, 5},
-		{"credentials.create", devcontrol.CredentialCreateParams{PluginID: "p", Type: "t", Label: "l", Material: devcontrol.CredentialMaterial{"token": hostCanary}},
+		{"credentials.list", devcontrol.EmptyParams{}, func() error { _, e := service.ListCredentials(ctx); return e }, 5},
+		{"credentials.uses", devcontrol.CredentialUsesParams{CredentialID: "c"}, func() error { _, e := service.ListCredentialUses(ctx, "c"); return e }, 5},
+		{"credentials.create", devcontrol.CredentialCreateParams{Type: "t", Label: "l", Material: devcontrol.CredentialMaterial{"token": hostCanary}},
 			func() error {
-				_, e := service.CreateCredential(ctx, "p", plugin.CreateCredentialRequest{Type: "t", Label: "l", Material: material})
+				_, e := service.CreateCredential(ctx, plugin.CreateCredentialRequest{Type: "t", Label: "l", Material: material})
 				return e
 			}, 5},
-		{"credentials.replace", devcontrol.CredentialReplaceParams{PluginID: "p", CredentialID: "c", Material: devcontrol.CredentialMaterial{"token": hostCanary}},
-			func() error { _, e := service.ReplaceCredentialMaterial(ctx, "p", "c", material); return e }, 5},
-		{"credentials.rename", devcontrol.CredentialRenameParams{PluginID: "p", CredentialID: "c", Label: "l"},
-			func() error { _, e := service.RenameCredential(ctx, "p", "c", "l"); return e }, 5},
-		{"credentials.delete", devcontrol.CredentialDeleteParams{PluginID: "p", CredentialID: "c"}, func() error { return service.DeleteCredential(ctx, "p", "c") }, 5},
+		{"credentials.replace", devcontrol.CredentialReplaceParams{CredentialID: "c", Material: devcontrol.CredentialMaterial{"token": hostCanary}},
+			func() error { _, e := service.ReplaceCredentialMaterial(ctx, "c", material); return e }, 5},
+		{"credentials.rename", devcontrol.CredentialRenameParams{CredentialID: "c", Label: "l"},
+			func() error { _, e := service.RenameCredential(ctx, "c", "l"); return e }, 5},
+		{"credentials.delete", devcontrol.CredentialDeleteParams{CredentialID: "c"}, func() error { return service.DeleteCredential(ctx, "c") }, 5},
 		{"credentials.bind", devcontrol.CredentialBindParams{PluginID: "p", ConnectionID: "k", Slot: "s", CredentialID: "c", Apply: "later"},
 			func() error { _, e := service.SetCredentialBinding(ctx, "p", "k", "s", "c", "later"); return e }, 2},
 		{"credentials.unbind", devcontrol.CredentialUnbindParams{PluginID: "p", ConnectionID: "k", Slot: "s", Apply: ""},
@@ -413,6 +414,9 @@ func TestEveryAnswerTheClientReadsHasTheShapeThatTheServiceWrites(t *testing.T) 
 		{reflect.TypeFor[devcontrol.CredentialDeclarations](), reflect.TypeFor[plugin.CredentialDeclarations]()},
 		{reflect.TypeFor[devcontrol.CredentialBinding](), reflect.TypeFor[plugin.CredentialBindingView]()},
 		{reflect.TypeFor[devcontrol.CredentialBindingResult](), reflect.TypeFor[plugin.CredentialBindingResult]()},
+		{reflect.TypeFor[devcontrol.CredentialUse](), reflect.TypeFor[plugin.CredentialUse]()},
+		{reflect.TypeFor[devcontrol.CredentialTypeDeclaration](), reflect.TypeFor[plugin.CredentialTypeDeclaration]()},
+		{reflect.TypeFor[devcontrol.CredentialConsumerLease](), reflect.TypeFor[plugin.IssuedConsumerLease]()},
 	} {
 		if problem := shapeProblem(pair.client.Name(), pair.client, pair.service); problem != "" {
 			t.Errorf("%s", problem)
@@ -423,6 +427,21 @@ func TestEveryAnswerTheClientReadsHasTheShapeThatTheServiceWrites(t *testing.T) 
 		Gone int `json:"gone"`
 	}](), reflect.TypeFor[devcontrol.CredentialInfo]()) == "" {
 		t.Fatal("a field that the service does not write was not found")
+	}
+}
+
+// The host-wide reads are the service's own: a host with no store and no plugin that runs has no type that a credential can be entered of, which is
+// an empty list on the wire, and says so as the service does.
+func TestTheHostWideTypesAreTheServicesOwnAnswer(t *testing.T) {
+	_, _, service, client := newCredentialFixture(t)
+	response, err := call(t, client, "credentials.types", devcontrol.EmptyParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []devcontrol.CredentialTypeDeclaration
+	strictDecode(t, response.Result, &got)
+	if got == nil || len(got) != 0 || len(service.ListCredentialTypes()) != 0 {
+		t.Fatalf("types %s, the service says %+v", response.Result, service.ListCredentialTypes())
 	}
 }
 

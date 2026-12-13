@@ -162,6 +162,19 @@ func (s *StoredCredentials) Rejected(pluginID string, id credentialhost.Credenti
 	return false
 }
 
+// RejectedByAny says whether a grant of any plugin to the credential is one that a target rejected and that nothing has ended since (Rejected),
+// which is when the host-wide list tells the credential as needing attention.
+func (s *StoredCredentials) RejectedByAny(id credentialhost.CredentialID) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, state := range s.grants[id] {
+		if state.rejectedAt != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // forgetGrants forgets what this run remembers of the plugin's grants: its bind ended (a stop, a reload, a crash, an uninstall), and what
 // it reads next it reads through references of a bind that is new, whose revisions are counted from the start again.
 func (s *StoredCredentials) forgetGrants(pluginID string) {

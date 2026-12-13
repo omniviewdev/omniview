@@ -59,6 +59,10 @@ func TestThePluginDescribesItselfWithItsWordsToAHostThatReadsThemAndWithoutThemT
 	if inventory.Slots[0].Title != "Cloud access" || inventory.Issuers[1].Parameters[0].Default != "view" || inventory.Issuers[0].Title == "" {
 		t.Fatalf("the slot, the issuers and the parameters have their words too: %+v", inventory)
 	}
+	// The host offers a person only the types that a plugin that runs takes, so the plugin's own type has a slot that takes it.
+	if len(inventory.Slots) != 2 || inventory.Slots[1].Name != loginSlot || len(inventory.Slots[1].Accepts) != 1 || inventory.Slots[1].Accepts[0] != loginTypeID {
+		t.Fatalf("a slot takes the login type, which a person could not enter otherwise: %+v", inventory.Slots)
+	}
 
 	moving := timeutil.NewFakeClock()
 	v := newVault(moving.Now, rand.Reader, func(string, ...any) {})

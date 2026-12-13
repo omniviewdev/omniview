@@ -278,8 +278,8 @@ func TestAListHasMetadataOnlyAndATypeThatCannotHoldAnythingElse(t *testing.T) {
 	// No field of the type, nor of a type that it holds, can hold bytes, a handle or material: only text, numbers and times.
 	typ := reflect.TypeFor[CredentialInfo]()
 	requireMetadataOnly(t, typ)
+	require.Equal(t, reflect.TypeFor[time.Time](), typ.FieldByIndex([]int{3}).Type)
 	require.Equal(t, reflect.TypeFor[time.Time](), typ.FieldByIndex([]int{4}).Type)
-	require.Equal(t, reflect.TypeFor[time.Time](), typ.FieldByIndex([]int{5}).Type)
 
 	// What the list says of the credential, in every rendering, has its label and nothing of its material.
 	encoded, err := json.Marshal(infos)

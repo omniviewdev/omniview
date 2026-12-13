@@ -15,9 +15,9 @@ func TestAUserWhoSavedABindingForTheNextStartAndAsksForItToApplyNowHasTheConnect
 	ctx := t.Context()
 	const conn = "conn-1"
 	plugin := credentialPluginID
-	one, err := c.svc.CreateCredential(ctx, plugin, tokenRequest(t, "one", "secret-1"))
+	one, err := c.svc.CreateCredential(ctx, tokenRequest(t, "one", "secret-1"))
 	require.NoError(t, err)
-	two, err := c.svc.CreateCredential(ctx, plugin, tokenRequest(t, "two", "secret-2"))
+	two, err := c.svc.CreateCredential(ctx, tokenRequest(t, "two", "secret-2"))
 	require.NoError(t, err)
 	bind := func(id CredentialInfo, apply BindingApplyMode) CredentialBindingResult {
 		t.Helper()

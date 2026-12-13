@@ -13,8 +13,15 @@ const issuers = vi.hoisted(() => vi.fn());
 const offered = vi.hoisted(() => vi.fn());
 const makeIssued = vi.hoisted(() => vi.fn());
 const resetRecipe = vi.hoisted(() => vi.fn());
+const listAll = vi.hoisted(() => vi.fn());
+const declared = vi.hoisted(() => vi.fn());
+const remove = vi.hoisted(() => vi.fn());
+const plain = vi.hoisted(() => vi.fn());
+const create = vi.hoisted(() => vi.fn());
+const replace = vi.hoisted(() => vi.fn());
+const rename = vi.hoisted(() => vi.fn());
 
-vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice', () => ({ ResetCredentialStore: reset, SetCredentialBinding: set, ClearCredentialBinding: clear, ListCredentialIssuers: issuers, ListCredentialCandidates: offered, CreateIssuedCredential: makeIssued, ResetIssuedCredential: resetRecipe }));
+vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice', () => ({ ResetCredentialStore: reset, SetCredentialBinding: set, ClearCredentialBinding: clear, ListCredentialIssuers: issuers, ListCredentialCandidates: offered, CreateIssuedCredential: makeIssued, ResetIssuedCredential: resetRecipe, ListCredentials: listAll, GetCredentialDeclarations: declared, DeleteCredential: remove, GetCredentialPlainFields: plain, CreateCredential: create, ReplaceCredentialMaterial: replace, RenameCredential: rename }));
 vi.mock('@omniviewdev/runtime/api', () => ({ PluginManager: {} }));
 const handlers = vi.hoisted(() => new Map<string, Set<(event: { readonly data?: unknown }) => void>>());
 vi.mock('@omniviewdev/runtime/runtime', () => ({
@@ -86,9 +93,9 @@ describe('the calls of the issued credentials', () => {
     expect(offered.mock.calls).toEqual([['vault', 'tokens']]);
     const request = { issuerPlugin: 'vault', issuer: 'tokens', parameters: { candidate: 'k', maxLeaseSeconds: 900 }, issuerParameters: { audience: 'x' }, inputs: { login: 'cr-1' }, label: 'ci robot' };
     await expect(credentialsClient.createIssued('atlas', request)).resolves.toBe('issue-1');
-    expect(makeIssued.mock.calls).toEqual([['atlas', request]]);
+    expect(makeIssued.mock.calls).toEqual([[request]]);
     await expect(credentialsClient.resetRecipe('atlas', 'issue-1')).resolves.toEqual({ reset: true });
-    expect(resetRecipe.mock.calls).toEqual([['atlas', 'issue-1']]);
+    expect(resetRecipe.mock.calls).toEqual([['issue-1']]);
   });
 
   it('start no call for a signal that has ended, and reject with what the host rejected with', async () => {
@@ -101,6 +108,44 @@ describe('the calls of the issued credentials', () => {
     resetRecipe.mockRejectedValue(refusal);
     await expect(credentialsClient.createIssued('atlas', { issuerPlugin: 'v', issuer: 't', parameters: { candidate: 'k', maxLeaseSeconds: 0 }, issuerParameters: {}, inputs: {}, label: 'l' })).rejects.toBe(refusal);
     await expect(credentialsClient.resetRecipe('atlas', 'issue-1')).rejects.toBe(refusal);
+  });
+});
+
+describe('the calls that keep a credential', () => {
+  it('name no plugin: a credential is the host\'s, and the plugin that the page makes a call from is the page\'s own', async () => {
+    const signal = new AbortController().signal;
+    plain.mockResolvedValue({ server: 'https://x' });
+    await expect(credentialsClient.plainFields('atlas', 'cr-1', signal)).resolves.toEqual({ server: 'https://x' });
+    expect(plain.mock.calls).toEqual([['cr-1']]);
+    await credentialsClient.create('atlas', { type: 'core.bearer/v1', label: 'l', material: { token: 'x' } });
+    expect(create.mock.calls).toEqual([[{ type: 'core.bearer/v1', label: 'l', material: { token: 'x' } }]]);
+    await credentialsClient.replace('atlas', 'cr-1', { token: 'y' });
+    expect(replace.mock.calls).toEqual([['cr-1', { token: 'y' }]]);
+    await credentialsClient.rename('atlas', 'cr-1', 'another');
+    expect(rename.mock.calls).toEqual([['cr-1', 'another']]);
+    await credentialsClient.remove('atlas', 'cr-1');
+    expect(remove.mock.calls).toEqual([['cr-1']]);
+  });
+
+  it('are listed under a plugin by the types that it takes: what its slots take, what its issuers take for their inputs and what it declares, and the records of no known type', async () => {
+    const signal = new AbortController().signal;
+    listAll.mockResolvedValue([
+      { id: 'bearer', type: 'core.bearer/v1' },
+      { id: 'mine', type: 'atlas.token/v1' },
+      { id: 'vault-login', type: 'vault.login/v1' },
+      { id: 'other', type: 'borealis.token/v1' },
+      { id: 'basic', type: 'core.basic/v1' },
+      { id: 'damaged', type: '' },
+      { id: 'atlas-like', type: 'atlasx.token/v1' },
+    ]);
+    declared.mockResolvedValue({ slots: [{ name: 'api', accepts: ['core.bearer/v1'] }] });
+    issuers.mockResolvedValue([{ plugin: 'atlas', issuer: 'robot', inputs: [{ name: 'login', accepts: ['vault.login/v1'] }] }, { plugin: 'borealis', issuer: 'robot', inputs: [{ name: 'basic', accepts: ['core.basic/v1'] }] }]);
+    const listed = await credentialsClient.credentials('atlas', signal);
+    expect(declared.mock.calls).toEqual([['atlas']]);
+    expect(listed?.map(({ id }) => id)).toEqual(['bearer', 'mine', 'vault-login', 'damaged']);
+    await expect(credentialsClient.credentials('atlas', (() => {
+      const ended = new AbortController(); ended.abort(); return ended.signal; 
+    })())).rejects.toThrow();
   });
 });
 

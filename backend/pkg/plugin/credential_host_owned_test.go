@@ -394,7 +394,7 @@ func TestTheGrantThatARecipeRecordsIsItsIssuersAndNoOtherPlugins(t *testing.T) {
 	session := f.createToken(issuerTwo, "session-secret")
 	approver := &answeringApprover{}
 	svc := NewCredentialService(f.pm, &testRecordingEmitter{}, approver)
-	_, err := svc.CreateIssuedCredential(t.Context(), bindingPluginA, chainedRequest(map[string]string{"session": string(session)}))
+	_, err := svc.CreateIssuedCredential(t.Context(), chainedRequest(map[string]string{"session": string(session)}))
 	require.NoError(t, err)
 	inventory := bindingInventory("bound-c")
 	for i := range inventory.Slots {
