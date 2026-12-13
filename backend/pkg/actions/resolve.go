@@ -44,7 +44,10 @@ func actionTarget(pluginID string, request resourcev2.ActionRequest) invocation.
 		target.Action = request.Action
 		return target
 	}
-	return invocation.Target{Provider: pluginID, Connection: request.Route.Connection, Action: request.Action}
+	return invocation.Target{
+		Provider: pluginID, Connection: request.Route.Connection, Action: request.Action,
+		ResourceType: "", Object: "", Scope: nil,
+	}
 }
 
 func validateHostActionRequest(ctx context.Context, request resourcev2.ActionRequest) error {
@@ -54,12 +57,10 @@ func validateHostActionRequest(ctx context.Context, request resourcev2.ActionReq
 	if err := resourcev2.ValidateActionRequest(request); err != nil {
 		return err
 	}
-	switch request.Scope() {
-	case sdkaction.ScopeConnection, sdkaction.ScopePlugin:
+	if scope := request.Scope(); scope == sdkaction.ScopeConnection || scope == sdkaction.ScopePlugin {
 		return requireNativeActionScope(ctx)
-	default:
-		return nil
 	}
+	return nil
 }
 
 func requireNativeActionScope(ctx context.Context) error {
@@ -88,7 +89,9 @@ func (h *Hub) ObserveActions(ctx context.Context, pluginID string, route resourc
 	)
 	var err error
 	defer end(&err)
-	target := invocation.Target{Provider: pluginID, Connection: route.Connection}
+	target := invocation.Target{
+		Provider: pluginID, Connection: route.Connection, ResourceType: "", Object: "", Action: "", Scope: nil,
+	}
 	if typ != "" {
 		var reference resourcev2.ResourceReference
 		reference.Address.Type = typ
@@ -124,7 +127,7 @@ func (h *Hub) discoverActions(ctx context.Context, pluginID string, route resour
 	}
 	// Policy may change during discovery, and the source may retire while
 	// reauthorization runs. Fence the observation after the policy check.
-	if err := invocation.Recheck(source.Context); err != nil {
+	if err = invocation.Recheck(source.Context); err != nil {
 		return nil, ActionObservation{}, err
 	}
 	stamp, err := actionCatalogStamp(source.Context, source, route)
@@ -224,8 +227,8 @@ func (a preparedAction) revalidate(ctx context.Context) (retErr error) {
 		return err
 	}
 	if typ != "" {
-		fresh, err := resourcev2.AdmitCatalogOperation(catalog.Resource, a.Request)
-		if err != nil || !reflect.DeepEqual(fresh, a.Type) || catalog.Authorities[typ] != authority {
+		fresh, admitErr := resourcev2.AdmitCatalogOperation(catalog.Resource, a.Request)
+		if admitErr != nil || !reflect.DeepEqual(fresh, a.Type) || catalog.Authorities[typ] != authority {
 			return errRegistryChanged
 		}
 	}

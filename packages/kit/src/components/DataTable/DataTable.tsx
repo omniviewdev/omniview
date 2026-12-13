@@ -134,7 +134,7 @@ export function DataTable<TRow>({
       ? sorted[Number(element.getAttribute('data-ov-index'))]
       : undefined;
     const previous = pressedRowRef.current;
-    if (element === pressed && row !== undefined && previous !== undefined && row.id === previous.id && Object.is(row.original, previous.original)) {
+    if (element === pressed && row !== undefined && row.id === previous?.id && Object.is(row.original, previous.original)) {
       return;
     }
 
