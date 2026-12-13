@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -705,24 +706,8 @@ func decodeActionBaselineRBACPages(data []byte) (*actionBaselineRBACPageExport, 
 	if len(fixture.Pages) != actionBaselineReadPages {
 		return nil, fmt.Errorf("got %d RBAC pages, want %d", len(fixture.Pages), actionBaselineReadPages)
 	}
-	descriptor := fixture.Descriptor
-	if descriptor.ID != actionBaselineRBACPermissions || descriptor.Scope != sdkaction.ScopeInstance ||
-		descriptor.Effect != sdkaction.EffectRead || descriptor.Streaming {
-		return nil, fmt.Errorf("fixture must advertise the unary RBAC instance read")
-	}
-	if descriptor.ParamsSchema == nil || !slices.Contains(descriptor.ParamsSchema.Required, "resourceVersion") ||
-		descriptor.OutputSchema == nil || !slices.Contains(descriptor.OutputSchema.Required, "rows") {
-		return nil, fmt.Errorf("fixture must include the RBAC input and output schemas")
-	}
-	if err := sdkresource.ValidateActionCatalogResponse(actionBaselineRoute(), actionBaselineRBACRole, []sdkaction.Descriptor{descriptor}); err != nil {
-		return nil, fmt.Errorf("RBAC fixture descriptor: %w", err)
-	}
-	if err := sdkresource.ValidateActionInput(descriptor, fixture.Input); err != nil {
-		return nil, fmt.Errorf("RBAC fixture input: %w", err)
-	}
-	version, size := fixture.Input.Map["resourceVersion"], fixture.Input.Map["pageSize"]
-	if version.Kind != "string" || version.String == "" || size.Kind != "int64" || size.Int != strconv.Itoa(actionBaselineReadPageRows) {
-		return nil, fmt.Errorf("fixture input must include resourceVersion and pageSize=%d", actionBaselineReadPageRows)
+	if err := fixture.validateRequest(); err != nil {
+		return nil, err
 	}
 	for i, page := range fixture.Pages {
 		if page.ProviderNanos <= 0 {
@@ -744,6 +729,29 @@ func decodeActionBaselineRBACPages(data []byte) (*actionBaselineRBACPageExport, 
 		}
 	}
 	return &fixture, nil
+}
+
+func (fixture *actionBaselineRBACPageExport) validateRequest() error {
+	descriptor := fixture.Descriptor
+	if descriptor.ID != actionBaselineRBACPermissions || descriptor.Scope != sdkaction.ScopeInstance ||
+		descriptor.Effect != sdkaction.EffectRead || descriptor.Streaming {
+		return errors.New("fixture must advertise the unary RBAC instance read")
+	}
+	if descriptor.ParamsSchema == nil || !slices.Contains(descriptor.ParamsSchema.Required, "resourceVersion") ||
+		descriptor.OutputSchema == nil || !slices.Contains(descriptor.OutputSchema.Required, "rows") {
+		return errors.New("fixture must include the RBAC input and output schemas")
+	}
+	if err := sdkresource.ValidateActionCatalogResponse(actionBaselineRoute(), actionBaselineRBACRole, []sdkaction.Descriptor{descriptor}); err != nil {
+		return fmt.Errorf("RBAC fixture descriptor: %w", err)
+	}
+	if err := sdkresource.ValidateActionInput(descriptor, fixture.Input); err != nil {
+		return fmt.Errorf("RBAC fixture input: %w", err)
+	}
+	version, size := fixture.Input.Map["resourceVersion"], fixture.Input.Map["pageSize"]
+	if version.Kind != "string" || version.String == "" || size.Kind != "int64" || size.Int != strconv.Itoa(actionBaselineReadPageRows) {
+		return fmt.Errorf("fixture input must include resourceVersion and pageSize=%d", actionBaselineReadPageRows)
+	}
+	return nil
 }
 
 func TestActionBaselineRBACFixtureRejectsUnpopulated(t *testing.T) {
@@ -779,7 +787,7 @@ func TestActionBaselineWarmPageP95(t *testing.T) {
 	ctx, cancel := context.WithTimeout(invocation.HostContext(t.Context()), 30*time.Second)
 	defer cancel()
 	var samples [actionBaselineReadPages]time.Duration
-	runActionBaselinePagedReadIsQuiet(t, ctx, fixture, samples[:])
+	runActionBaselinePagedReadIsQuiet(ctx, t, fixture, samples[:])
 	requireActionBaselineP95(t, "warm RBAC page (host dispatch + provider)", samples[:], 200*time.Millisecond)
 }
 
@@ -824,10 +832,10 @@ func actionBaselineQuietReadFixture() *actionBaselineRBACPageExport {
 }
 
 func TestActionBaselinePagedReadIsQuiet(t *testing.T) {
-	runActionBaselinePagedReadIsQuiet(t, actionBaselineContext(t), actionBaselineQuietReadFixture(), nil)
+	runActionBaselinePagedReadIsQuiet(actionBaselineContext(t), t, actionBaselineQuietReadFixture(), nil)
 }
 
-func runActionBaselinePagedReadIsQuiet(t *testing.T, ctx context.Context, fixture *actionBaselineRBACPageExport, samples []time.Duration) {
+func runActionBaselinePagedReadIsQuiet(ctx context.Context, t *testing.T, fixture *actionBaselineRBACPageExport, samples []time.Duration) {
 	// Native history binds owned UI actions, not internal host calls.
 	ctx = invocation.NewScope(invocation.TrustedUI).Context(ctx)
 	catalog := makeActionBaselineCatalog()
